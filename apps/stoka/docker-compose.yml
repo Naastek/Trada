@@ -27,7 +27,7 @@ services:
       AUTH_BRIDGE_SECRET: ${AUTH_BRIDGE_SECRET:?AUTH_BRIDGE_SECRET is required}
       TRADA_INTERNAL_TOKEN: ${TRADA_INTERNAL_TOKEN:?TRADA_INTERNAL_TOKEN is required}
       PLATFORM_AUTH_MODE: ${PLATFORM_AUTH_MODE:-bridge}
-      PLATFORM_AUTH_VERIFY_URL: ${PLATFORM_AUTH_VERIFY_URL:-http://127.0.0.1:5176/internal/passauth}
+      PLATFORM_AUTH_VERIFY_URL: ${PLATFORM_AUTH_VERIFY_URL:-http://host.docker.internal:5176/internal/passauth}
       PLATFORM_SESSION_COOKIE_NAME: ${PLATFORM_SESSION_COOKIE_NAME:-passauth_session}
       COMPAT_USER_PASSWORDS_JSON: ${STOKA_COMPAT_USER_PASSWORDS_JSON:-}
       SESSION_COOKIE_NAME: stoka_session
@@ -40,6 +40,8 @@ services:
       BACKUP_CRON: "0 2 * * *"
     ports:
       - "127.0.0.1:3000:3000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       postgres:
         condition: service_healthy
