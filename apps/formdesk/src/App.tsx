@@ -190,8 +190,8 @@ const BLANK_PREVIEW_FIELD_VALUES = Object.fromEntries(
 ) as PreviewFieldValues
 
 const apiBasePath = (import.meta.env.VITE_API_BASE_PATH?.replace(/\/$/, '') || '/api')
-const BRIDGE_BOOTSTRAP_STORAGE_KEY = 'formdesk:bridge-bootstrap'
 const BOOTSTRAP_CACHE_STORAGE_KEY = 'formdesk:bootstrap-cache'
+const LEGACY_BRIDGE_BOOTSTRAP_STORAGE_KEY = 'formdesk:bridge-bootstrap'
 
 interface BootstrapCacheRecord {
   etag: string
@@ -345,19 +345,11 @@ async function fetchBootstrapWithCache(): Promise<BootstrapPayload> {
   return payload
 }
 
-function consumeBridgeBootstrapHandoff(): BootstrapPayload | null {
+function clearLegacyBridgeBootstrapHandoff() {
   try {
-    const raw = window.sessionStorage.getItem(BRIDGE_BOOTSTRAP_STORAGE_KEY)
-
-    if (!raw) {
-      return null
-    }
-
-    window.sessionStorage.removeItem(BRIDGE_BOOTSTRAP_STORAGE_KEY)
-    const parsed = JSON.parse(raw) as unknown
-    return isBootstrapPayload(parsed) ? parsed : null
+    window.sessionStorage.removeItem(LEGACY_BRIDGE_BOOTSTRAP_STORAGE_KEY)
   } catch {
-    return null
+    // Storage can be unavailable in private browsing modes.
   }
 }
 
@@ -824,15 +816,14 @@ type InitialAppState = {
 }
 
 function createInitialAppState(): InitialAppState {
-  const bootstrap = consumeBridgeBootstrapHandoff()
-  const draft = bootstrap ? createDraftWithBootstrap(bootstrap) : null
+  clearLegacyBridgeBootstrapHandoff()
 
   return {
-    bootstrap,
-    cleanDraftSnapshot: serializeDraftState(draft),
-    draft,
-    loading: !bootstrap,
-    themeMode: bootstrap ? getStoredThemeModeForUser(bootstrap.currentUser) : getInitialThemeMode(),
+    bootstrap: null,
+    cleanDraftSnapshot: '',
+    draft: null,
+    loading: true,
+    themeMode: getInitialThemeMode(),
   }
 }
 

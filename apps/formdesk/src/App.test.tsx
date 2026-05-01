@@ -393,14 +393,13 @@ describe('App', () => {
     }))
   })
 
-  it('uses bridge bootstrap handoff without refetching bootstrap', async () => {
+  it('ignores stale bridge bootstrap handoff and refetches bootstrap', async () => {
     window.sessionStorage.setItem('formdesk:bridge-bootstrap', JSON.stringify(bootstrap))
 
     render(<App />)
 
-    expect(screen.queryByText('正在准备制单台。')).not.toBeInTheDocument()
     expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
-    expect(fetch).not.toHaveBeenCalledWith(expect.stringContaining('/api/bootstrap'), expect.anything())
+    expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/bootstrap'), expect.anything())
     expect(window.sessionStorage.getItem('formdesk:bridge-bootstrap')).toBeNull()
   })
 
