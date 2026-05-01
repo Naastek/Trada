@@ -226,6 +226,17 @@ describe('createApp', () => {
     expect(response.headers['server-timing']).toMatch(/app;dur=\d+\.\d/)
   })
 
+  it('adds server timing for malformed api json requests', async () => {
+    const app = createApp(repository, { sessionCookieName: 'test_session' })
+    const response = await request(app)
+      .post('/api/auth/login')
+      .set('Content-Type', 'application/json')
+      .send('{"username":')
+      .expect(400)
+
+    expect(response.headers['server-timing']).toMatch(/app;dur=\d+\.\d/)
+  })
+
   it('refreshes seeded customers when old data stored the short name as the full name', () => {
     const sqlitePath = join(tempDir, 'test.sqlite')
     repository.close()

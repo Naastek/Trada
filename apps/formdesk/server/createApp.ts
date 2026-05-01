@@ -171,8 +171,8 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   const secureSessionCookie = options.secureSessionCookie ?? false
   const renderPdf = options.renderPdf ?? renderDocumentPdf
 
-  app.use(express.json({ limit: '12mb' }))
   app.use('/api', requestTimingMiddleware())
+  app.use(express.json({ limit: '12mb' }))
 
   app.use((request, _, next) => {
     const authRequest = request as AuthenticatedRequest
