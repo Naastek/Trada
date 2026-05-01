@@ -1,0 +1,41 @@
+:root {
+  color-scheme: light;
+  background: #f7f8f5;
+  color: #17211d;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+body {
+  margin: 0;
+}
+
+.passauth-shell {
+  min-height: 100vh;
+  display: grid;
+  align-items: start;
+  padding: 48px 24px;
+}
+
+.passauth-panel {
+  width: min(720px, 100%);
+}
+
+.passauth-kicker {
+  margin: 0 0 12px;
+  color: #4d625b;
+  font-size: 14px;
+  font-weight: 750;
+}
+
+h1 {
+  margin: 0 0 16px;
+  font-size: 42px;
+  line-height: 1.1;
+  letter-spacing: 0;
+}
+
+p {
+  max-width: 560px;
+  color: #596961;
+  line-height: 1.7;
+}

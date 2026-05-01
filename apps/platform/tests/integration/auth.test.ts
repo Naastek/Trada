@@ -1,0 +1,151 @@
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import request from 'supertest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+
+import { createApp } from '../../server/createApp'
+import { loadPlatformConfig } from '../../server/env'
+import { PLATFORM_SCHEMA_SQL } from '../../server/db/schema'
+import { createRepository, type PlatformRepository } from '../../server/db/repository'
+import { hashPassword } from '../../server/auth/password'
+
+let tempDir = ''
+let repository: PlatformRepository
+
+function cookieHeader(response: request.Response): string {
+  const header = response.headers['set-cookie']
+
+  return Array.isArray(header) ? header.join('\n') : (header ?? '')
+}
+
+async function createTestRepository() {
+  tempDir = await mkdtemp(join(tmpdir(), 'platform-auth-'))
+  repository = createRepository({ sqlitePath: join(tempDir, 'platform.sqlite') })
+}
+
+async function createAccount(
+  username: string,
+  password: string,
+  options: { status?: 'active' | 'disabled'; isPlatformAdmin?: boolean } = {},
+) {
+  return repository.createAccount({
+    username,
+    passwordHash: hashPassword(password),
+    status: options.status ?? 'active',
+    isPlatformAdmin: options.isPlatformAdmin ?? false,
+  })
+}
+
+beforeEach(async () => {
+  await createTestRepository()
+})
+
+afterEach(async () => {
+  repository.close()
+  await rm(tempDir, { recursive: true, force: true })
+})
+
+describe('PassAuth platform auth API', () => {
+  it('login succeeds for active account and sets an HTTP-only cookie', async () => {
+    await createAccount('alice', 'correct-password')
+    const app = createApp(repository, {
+      sessionCookieName: 'passauth_test',
+      secureSessionCookie: false,
+    })
+
+    const response = await request(app)
+      .post('/api/auth/login')
+      .send({ username: 'alice', password: 'correct-password' })
+      .expect(200)
+
+    expect(response.body.account).toMatchObject({
+      username: 'alice',
+      status: 'active',
+      isPlatformAdmin: false,
+    })
+    expect(response.body.account).not.toHaveProperty('passwordHash')
+    expect(cookieHeader(response)).toMatch(/passauth_test=.*HttpOnly/)
+  })
+
+  it('login fails for disabled account', async () => {
+    await createAccount('disabled-user', 'correct-password', { status: 'disabled' })
+    const app = createApp(repository)
+
+    await request(app)
+      .post('/api/auth/login')
+      .send({ username: 'disabled-user', password: 'correct-password' })
+      .expect(401)
+  })
+
+  it('/api/auth/me returns minimal account data without a password hash', async () => {
+    await createAccount('me-user', 'correct-password', { isPlatformAdmin: true })
+    const app = createApp(repository, { sessionCookieName: 'passauth_test' })
+    const agent = request.agent(app)
+
+    await agent.post('/api/auth/login').send({ username: 'me-user', password: 'correct-password' }).expect(200)
+    const response = await agent.get('/api/auth/me').expect(200)
+
+    expect(response.body.account).toMatchObject({
+      username: 'me-user',
+      status: 'active',
+      isPlatformAdmin: true,
+    })
+    expect(response.body.account).not.toHaveProperty('passwordHash')
+    expect(response.body.account).not.toHaveProperty('password_hash')
+  })
+
+  it('logout revokes the session and clears the cookie', async () => {
+    await createAccount('logout-user', 'correct-password')
+    const app = createApp(repository, { sessionCookieName: 'passauth_test' })
+    const agent = request.agent(app)
+
+    await agent.post('/api/auth/login').send({ username: 'logout-user', password: 'correct-password' }).expect(200)
+    await agent.get('/api/auth/me').expect(200)
+    const response = await agent.post('/api/auth/logout').expect(200)
+
+    expect(cookieHeader(response)).toMatch(/passauth_test=;/)
+    await agent.get('/api/auth/me').expect(200, { account: null })
+  })
+
+  it('password change requires current password and then allows login with the new password', async () => {
+    await createAccount('password-user', 'old-password')
+    const app = createApp(repository)
+    const agent = request.agent(app)
+
+    await agent.post('/api/auth/login').send({ username: 'password-user', password: 'old-password' }).expect(200)
+    await agent
+      .post('/api/auth/password')
+      .send({ currentPassword: 'wrong-password', newPassword: 'new-password' })
+      .expect(400)
+
+    await agent
+      .post('/api/auth/password')
+      .send({ currentPassword: 'old-password', newPassword: 'new-password' })
+      .expect(200)
+
+    await request(app).post('/api/auth/login').send({ username: 'password-user', password: 'old-password' }).expect(401)
+    await request(app).post('/api/auth/login').send({ username: 'password-user', password: 'new-password' }).expect(200)
+  })
+
+  it('production env refuses missing or default PLATFORM_SESSION_SECRET', () => {
+    expect(() => loadPlatformConfig({ NODE_ENV: 'production' }, tempDir)).toThrow(/PLATFORM_SESSION_SECRET/)
+    expect(() =>
+      loadPlatformConfig(
+        {
+          NODE_ENV: 'production',
+          PLATFORM_SESSION_SECRET: 'dev-session-secret',
+          PLATFORM_INITIAL_ADMIN_PASSWORD: 'set-explicitly',
+        },
+        tempDir,
+      ),
+    ).toThrow(/PLATFORM_SESSION_SECRET/)
+  })
+
+  it('platform auth tables do not include forbidden module business fields', () => {
+    expect(PLATFORM_SCHEMA_SQL).not.toMatch(
+      /signature|phone|customerIds|customer_ids|role|operationLog|operation_log|warehouse|product/i,
+    )
+  })
+})

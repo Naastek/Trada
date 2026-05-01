@@ -1,0 +1,41 @@
+export const PLATFORM_SCHEMA_SQL = `
+pragma foreign_keys = on;
+
+create table if not exists shared_accounts (
+  id text primary key,
+  username text not null unique,
+  password_hash text not null,
+  status text not null check (status in ('active', 'disabled')),
+  is_platform_admin integer not null default 0,
+  created_at text not null,
+  updated_at text not null
+);
+
+create table if not exists shared_sessions (
+  id text primary key,
+  account_id text not null references shared_accounts(id) on delete cascade,
+  token_hash text not null unique,
+  created_at text not null,
+  expires_at text not null,
+  revoked_at text
+);
+
+create table if not exists module_grants (
+  account_id text not null references shared_accounts(id) on delete cascade,
+  module_key text not null,
+  enabled integer not null default 0,
+  created_at text not null,
+  updated_at text not null,
+  primary key (account_id, module_key)
+);
+
+create table if not exists platform_audit_logs (
+  id text primary key,
+  actor_account_id text not null,
+  target_account_id text,
+  action text not null,
+  module_key text,
+  detail_json text not null default '{}',
+  created_at text not null
+);
+`

@@ -5,6 +5,7 @@
   "workspaces": [
     "apps/formdesk",
     "apps/stoka",
+    "apps/platform",
     "packages/*"
   ],
   "scripts": {
@@ -13,6 +14,6 @@
     "build": "npm run build --workspaces --if-present",
     "lint": "npm run lint --workspaces --if-present",
     "test": "npm run test:run --workspaces --if-present && npm run test:platform",
-    "test:platform": "node apps/platform/static/index.test.mjs"
+    "test:platform": "node apps/platform/static/index.test.mjs && npm --workspace ./apps/platform run test:run"
   }
 }

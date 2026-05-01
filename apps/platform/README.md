@@ -1,10 +1,25 @@
-# Trada Platform
+# Trada Platform / PassAuth
 
-Platform 是 Trada 未来的共享登录、会话加载、模块切换和账号中心壳层。
+Platform 是 Trada 的共享登录、会话加载、模块切换和账号中心壳层。Phase 5 开始建立 PassAuth 服务端基础。
 
-Platform/auth 只能拥有共享账号用户名、密码哈希、账号状态和登录 session 状态。
+Platform/PassAuth 只能拥有共享账号用户名、密码哈希、账号状态、平台管理员标记、登录 session 状态和模块访问授权。
 
 FormDesk 和 Stoka 的业务 profile、业务权限、操作日志、备份和业务数据必须继续留在各自应用中。
+
+## 本地运行
+
+```bash
+npm --workspace ./apps/platform run dev
+```
+
+默认服务端端口为 `5176`，SQLite 路径为 `data/platform.sqlite`，可通过 `PLATFORM_SQLITE_PATH` 覆盖。
+
+生产环境必须设置非默认 `PLATFORM_SESSION_SECRET`。如需启动时创建初始平台管理员，显式设置：
+
+```bash
+PLATFORM_INITIAL_ADMIN_USERNAME=admin
+PLATFORM_INITIAL_ADMIN_PASSWORD=<set-locally>
+```
 
 详细规则见：
 
