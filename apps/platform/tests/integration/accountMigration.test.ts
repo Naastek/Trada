@@ -1,0 +1,184 @@
+import { describe, expect, it } from 'vitest'
+
+import { createAccountMigrationDryRun, applyAccountMigrationDryRun } from '../../server/migration/accountMigration'
+import { createDiscoveredModuleAccount } from '../../server/migration/accountDiscovery'
+
+describe('PassAuth account migration dry-run', () => {
+  it('maps the same username with a compatible password hash to one shared account', () => {
+    const dryRun = createAccountMigrationDryRun({
+      formdeskProfiles: [
+        createDiscoveredModuleAccount({
+          profileId: 'fd-1',
+          username: 'alice',
+          passwordHash: 'hash-compatible',
+        }),
+      ],
+      stokaProfiles: [
+        createDiscoveredModuleAccount({
+          profileId: 'sk-1',
+          username: 'alice',
+          passwordHash: 'hash-compatible',
+        }),
+      ],
+    })
+
+    expect(dryRun.createAccounts).toEqual([{ username: 'alice', sources: ['formdesk', 'stoka'] }])
+    expect(dryRun.linkProfiles).toEqual([
+      { username: 'alice', module: 'formdesk', profileId: 'fd-1' },
+      { username: 'alice', module: 'stoka', profileId: 'sk-1' },
+    ])
+    expect(dryRun.passwordConflicts).toEqual([])
+    expect(dryRun.unlinkedProfiles).toEqual([])
+  })
+
+  it('reports the same username with conflicting password hashes as a conflict', () => {
+    const dryRun = createAccountMigrationDryRun({
+      formdeskProfiles: [
+        createDiscoveredModuleAccount({
+          profileId: 'fd-1',
+          username: 'alice',
+          passwordHash: 'formdesk-hash',
+        }),
+      ],
+      stokaProfiles: [
+        createDiscoveredModuleAccount({
+          profileId: 'sk-1',
+          username: 'alice',
+          passwordHash: 'stoka-hash',
+        }),
+      ],
+    })
+
+    expect(dryRun.createAccounts).toEqual([])
+    expect(dryRun.linkProfiles).toEqual([])
+    expect(dryRun.passwordConflicts).toEqual([{ username: 'alice', sources: ['formdesk', 'stoka'] }])
+    expect(dryRun.unlinkedProfiles).toEqual([
+      { module: 'formdesk', profileId: 'fd-1', reason: 'password-conflict' },
+      { module: 'stoka', profileId: 'sk-1', reason: 'password-conflict' },
+    ])
+  })
+
+  it('reports a FormDesk-only user as a create candidate', () => {
+    const dryRun = createAccountMigrationDryRun({
+      formdeskProfiles: [
+        createDiscoveredModuleAccount({
+          profileId: 'fd-1',
+          username: 'formdesk-only',
+          passwordHash: 'formdesk-hash',
+        }),
+      ],
+      stokaProfiles: [],
+    })
+
+    expect(dryRun.createAccounts).toEqual([{ username: 'formdesk-only', sources: ['formdesk'] }])
+    expect(dryRun.linkProfiles).toEqual([{ username: 'formdesk-only', module: 'formdesk', profileId: 'fd-1' }])
+    expect(dryRun.passwordConflicts).toEqual([])
+    expect(dryRun.unlinkedProfiles).toEqual([])
+  })
+
+  it('reports a Stoka-only user as a create candidate', () => {
+    const dryRun = createAccountMigrationDryRun({
+      formdeskProfiles: [],
+      stokaProfiles: [
+        createDiscoveredModuleAccount({
+          profileId: 'sk-1',
+          username: 'stoka-only',
+          passwordHash: 'stoka-hash',
+        }),
+      ],
+    })
+
+    expect(dryRun.createAccounts).toEqual([{ username: 'stoka-only', sources: ['stoka'] }])
+    expect(dryRun.linkProfiles).toEqual([{ username: 'stoka-only', module: 'stoka', profileId: 'sk-1' }])
+    expect(dryRun.passwordConflicts).toEqual([])
+    expect(dryRun.unlinkedProfiles).toEqual([])
+  })
+
+  it('refuses apply unless the latest dry-run has no unresolved conflicts', () => {
+    const conflictingDryRun = createAccountMigrationDryRun({
+      formdeskProfiles: [
+        createDiscoveredModuleAccount({
+          profileId: 'fd-1',
+          username: 'alice',
+          passwordHash: 'formdesk-hash',
+        }),
+      ],
+      stokaProfiles: [
+        createDiscoveredModuleAccount({
+          profileId: 'sk-1',
+          username: 'alice',
+          passwordHash: 'stoka-hash',
+        }),
+      ],
+    })
+
+    expect(() =>
+      applyAccountMigrationDryRun({
+        latestDryRun: conflictingDryRun,
+        operatorConfirmation: '确认迁移',
+        formdeskSqliteBackupPath: '/backups/formdesk.sqlite',
+        stokaPostgresBackupIdentifier: 'stoka-2026-05-01T10-00-00Z',
+      }),
+    ).toThrow(/password conflicts/)
+
+    const cleanDryRun = createAccountMigrationDryRun({
+      formdeskProfiles: [
+        createDiscoveredModuleAccount({
+          profileId: 'fd-1',
+          username: 'alice',
+          passwordHash: 'same-hash',
+        }),
+      ],
+      stokaProfiles: [
+        createDiscoveredModuleAccount({
+          profileId: 'sk-1',
+          username: 'alice',
+          passwordHash: 'same-hash',
+        }),
+      ],
+    })
+
+    expect(() =>
+      applyAccountMigrationDryRun({
+        latestDryRun: cleanDryRun,
+        operatorConfirmation: 'migrate',
+        formdeskSqliteBackupPath: '/backups/formdesk.sqlite',
+        stokaPostgresBackupIdentifier: 'stoka-2026-05-01T10-00-00Z',
+      }),
+    ).toThrow(/确认迁移/)
+
+    expect(() =>
+      applyAccountMigrationDryRun({
+        latestDryRun: cleanDryRun,
+        operatorConfirmation: '确认迁移',
+        formdeskSqliteBackupPath: '',
+        stokaPostgresBackupIdentifier: 'stoka-2026-05-01T10-00-00Z',
+      }),
+    ).toThrow(/FormDesk SQLite backup/)
+
+    expect(() =>
+      applyAccountMigrationDryRun({
+        latestDryRun: cleanDryRun,
+        operatorConfirmation: '确认迁移',
+        formdeskSqliteBackupPath: '/backups/formdesk.sqlite',
+        stokaPostgresBackupIdentifier: '',
+      }),
+    ).toThrow(/Stoka PostgreSQL backup/)
+
+    expect(
+      applyAccountMigrationDryRun({
+        latestDryRun: cleanDryRun,
+        operatorConfirmation: '确认迁移',
+        formdeskSqliteBackupPath: '/backups/formdesk.sqlite',
+        stokaPostgresBackupIdentifier: 'stoka-2026-05-01T10-00-00Z',
+      }),
+    ).toMatchObject({
+      ok: true,
+      createAccounts: [{ username: 'alice', sources: ['formdesk', 'stoka'] }],
+      linkProfiles: [
+        { username: 'alice', module: 'formdesk', profileId: 'fd-1' },
+        { username: 'alice', module: 'stoka', profileId: 'sk-1' },
+      ],
+    })
+  })
+})
