@@ -28,6 +28,29 @@ stoka_health:200
 stoka_me:200
 ```
 
+Static asset headers should keep hashed Vite assets cacheable while app shells stay fresh:
+
+```bash
+formdesk_asset="$(curl -sS http://111.231.23.215/formdesk/ | grep -oE '(src|href)="\./assets/[^"]+' | head -n 1 | sed -E 's/^(src|href)="\.//; s#^#/formdesk#')"
+stoka_asset="$(curl -sS http://111.231.23.215/stoka/ | grep -oE '(src|href)="\./assets/[^"]+' | head -n 1 | sed -E 's/^(src|href)="\.//; s#^#/stoka#')"
+
+curl -sSI "http://111.231.23.215${formdesk_asset}" | sed -n '1,20p'
+curl -sSI http://111.231.23.215/formdesk/ | sed -n '1,20p'
+curl -sSI "http://111.231.23.215${stoka_asset}" | sed -n '1,20p'
+curl -sSI http://111.231.23.215/stoka/ | sed -n '1,20p'
+curl -sSI -H 'Accept-Encoding: gzip' "http://111.231.23.215${formdesk_asset}" | sed -n '1,20p'
+```
+
+Expected headers:
+
+```text
+/formdesk/assets/...: Cache-Control: public, max-age=31536000, immutable
+/formdesk/: Cache-Control: no-cache
+/stoka/assets/...: Cache-Control: public, max-age=31536000, immutable
+/stoka/: Cache-Control: no-cache
+gzip request: Content-Encoding: gzip
+```
+
 ## Services
 
 - FormDesk systemd service: `formdesk`
@@ -39,3 +62,24 @@ stoka_me:200
 - Local env examples: `apps/formdesk/.env.example`, `apps/stoka/.env.example`
 
 Keep secret values in `.private/ops/` locally and `/opt/stoka/.env` on the server. Do not commit them.
+
+## Nginx Config Deployment
+
+After copying the tracked template into the active site config, test Nginx before reload:
+
+```bash
+sudo nginx -t
+```
+
+Expected result includes:
+
+```text
+nginx: the configuration file /etc/nginx/nginx.conf syntax is ok
+nginx: configuration file /etc/nginx/nginx.conf test is successful
+```
+
+Reload only after the config test succeeds:
+
+```bash
+sudo systemctl reload nginx
+```
