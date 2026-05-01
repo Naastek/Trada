@@ -107,7 +107,7 @@ Apply 前必须先备份 FormDesk SQLite 和 Stoka PostgreSQL。
 
 ### 账号迁移 dry-run / apply 安全契约
 
-Phase 6 的账号迁移实现先只接受注入的已发现模块账号/profile 数据，不能直接连接或扫描生产 FormDesk SQLite、Stoka PostgreSQL。发现层输出只包含迁移判断需要的最小身份字段：模块、本地 profile ID、用户名和密码哈希；不能把电话、签章、客户权限、Stoka 角色、仓库、产品、备份权限或操作日志等业务字段写入 platform 表。
+Phase 6 的账号迁移实现先只接受注入的已发现模块账号/profile 数据和现有共享账号记录，不能直接连接或扫描生产 FormDesk SQLite、Stoka PostgreSQL。发现层输出只包含迁移判断需要的最小身份字段：模块、本地 profile ID、用户名和密码哈希；现有共享账号记录只包含用户名和密码哈希。不能把电话、签章、客户权限、Stoka 角色、仓库、产品、备份权限或操作日志等业务字段写入 platform 表。
 
 Dry-run 输出固定为：
 
@@ -124,7 +124,7 @@ type AccountMigrationDryRun = {
 
 - `createAccounts`：当前共享 auth 中需要创建的账号候选；`sources` 只记录来源模块，例如 `formdesk`、`stoka`。
 - `linkProfiles`：密码哈希兼容、可写回模块本地 profile 的 `auth_user_id` 关联计划。
-- `passwordConflicts`：同一用户名在来源模块之间存在不同密码哈希，必须人工处理；不能静默选择来源。
+- `passwordConflicts`：同一用户名在来源模块或现有共享账号之间存在不同密码哈希，必须人工处理；不能静默选择来源。`sources` 可包含 `platform`、`formdesk`、`stoka`。
 - `unlinkedProfiles`：本轮 dry-run 不能自动关联的模块 profile，例如缺少用户名、缺少密码哈希或存在密码冲突。
 
 Apply 必须基于最新 dry-run 结果，并同时满足：

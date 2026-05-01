@@ -7,10 +7,15 @@ export interface AccountMigrationDryRun {
   unlinkedProfiles: Array<{ module: AccountMigrationModule; profileId: string; reason: string }>
 }
 
+export interface ExistingPlatformAccount {
+  username: string
+  passwordHash: string
+}
+
 export interface CreateAccountMigrationDryRunInput {
   formdeskProfiles: readonly DiscoveredModuleAccount[]
   stokaProfiles: readonly DiscoveredModuleAccount[]
-  existingAccountUsernames?: readonly string[]
+  existingAccounts?: readonly ExistingPlatformAccount[]
 }
 
 export interface ApplyAccountMigrationInput {
@@ -55,10 +60,18 @@ function uniqueSources(profiles: readonly ProfileCandidate[]): string[] {
   return [...sources]
 }
 
+function sourcesForUsername(profiles: readonly ProfileCandidate[], existingAccount: ExistingPlatformAccount | undefined): string[] {
+  return existingAccount ? ['platform', ...uniqueSources(profiles)] : uniqueSources(profiles)
+}
+
 function profileSortKey(profile: Pick<ProfileCandidate, 'module' | 'profileId'>): string {
   const moduleOrder = profile.module === 'formdesk' ? '0' : '1'
 
   return `${moduleOrder}:${profile.profileId}`
+}
+
+function unlinkedProfileSortKey(profile: AccountMigrationDryRun['unlinkedProfiles'][number]): string {
+  return `${profileSortKey(profile)}:${profile.reason}`
 }
 
 export function createAccountMigrationDryRun(input: CreateAccountMigrationDryRunInput): AccountMigrationDryRun {
@@ -68,8 +81,17 @@ export function createAccountMigrationDryRun(input: CreateAccountMigrationDryRun
     passwordConflicts: [],
     unlinkedProfiles: [],
   }
-  const existingUsernames = new Set((input.existingAccountUsernames ?? []).map((username) => username.trim()))
+  const existingAccountsByUsername = new Map<string, ExistingPlatformAccount>()
   const profilesByUsername = new Map<string, ProfileCandidate[]>()
+
+  for (const account of input.existingAccounts ?? []) {
+    const username = account.username.trim()
+    const passwordHash = account.passwordHash.trim()
+
+    if (username && passwordHash) {
+      existingAccountsByUsername.set(username, { username, passwordHash })
+    }
+  }
 
   for (const profile of collectProfiles(input)) {
     if (!profile.profileId) {
@@ -100,8 +122,13 @@ export function createAccountMigrationDryRun(input: CreateAccountMigrationDryRun
 
   for (const username of usernames) {
     const profiles = profilesByUsername.get(username) ?? []
+    const existingAccount = existingAccountsByUsername.get(username)
     const passwordHashes = new Set(profiles.map((profile) => profile.passwordHash))
-    const sources = uniqueSources(profiles)
+    const sources = sourcesForUsername(profiles, existingAccount)
+
+    if (existingAccount) {
+      passwordHashes.add(existingAccount.passwordHash)
+    }
 
     if (passwordHashes.size > 1) {
       result.passwordConflicts.push({ username, sources })
@@ -113,7 +140,7 @@ export function createAccountMigrationDryRun(input: CreateAccountMigrationDryRun
       continue
     }
 
-    if (!existingUsernames.has(username)) {
+    if (!existingAccount) {
       result.createAccounts.push({ username, sources })
     }
 
@@ -123,6 +150,8 @@ export function createAccountMigrationDryRun(input: CreateAccountMigrationDryRun
         .map((profile) => ({ username, module: profile.module, profileId: profile.profileId })),
     )
   }
+
+  result.unlinkedProfiles.sort((first, second) => unlinkedProfileSortKey(first).localeCompare(unlinkedProfileSortKey(second)))
 
   return result
 }

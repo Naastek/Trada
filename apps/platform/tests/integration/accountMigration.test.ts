@@ -58,6 +58,34 @@ describe('PassAuth account migration dry-run', () => {
     ])
   })
 
+  it('reports an existing shared username with a mismatched module hash as a conflict', () => {
+    const dryRun = createAccountMigrationDryRun({
+      existingAccounts: [{ username: 'alice', passwordHash: 'platform-hash' }],
+      formdeskProfiles: [
+        createDiscoveredModuleAccount({
+          profileId: 'fd-1',
+          username: 'alice',
+          passwordHash: 'formdesk-hash',
+        }),
+      ],
+      stokaProfiles: [
+        createDiscoveredModuleAccount({
+          profileId: 'sk-1',
+          username: 'alice',
+          passwordHash: 'platform-hash',
+        }),
+      ],
+    })
+
+    expect(dryRun.createAccounts).toEqual([])
+    expect(dryRun.linkProfiles).toEqual([])
+    expect(dryRun.passwordConflicts).toEqual([{ username: 'alice', sources: ['platform', 'formdesk', 'stoka'] }])
+    expect(dryRun.unlinkedProfiles).toEqual([
+      { module: 'formdesk', profileId: 'fd-1', reason: 'password-conflict' },
+      { module: 'stoka', profileId: 'sk-1', reason: 'password-conflict' },
+    ])
+  })
+
   it('reports a FormDesk-only user as a create candidate', () => {
     const dryRun = createAccountMigrationDryRun({
       formdeskProfiles: [
@@ -92,6 +120,42 @@ describe('PassAuth account migration dry-run', () => {
     expect(dryRun.linkProfiles).toEqual([{ username: 'stoka-only', module: 'stoka', profileId: 'sk-1' }])
     expect(dryRun.passwordConflicts).toEqual([])
     expect(dryRun.unlinkedProfiles).toEqual([])
+  })
+
+  it('sorts invalid unlinked profiles by module, profile id, and reason', () => {
+    const dryRun = createAccountMigrationDryRun({
+      formdeskProfiles: [
+        createDiscoveredModuleAccount({
+          profileId: 'fd-b',
+          username: '',
+          passwordHash: 'formdesk-hash',
+        }),
+        createDiscoveredModuleAccount({
+          profileId: '',
+          username: 'missing-id',
+          passwordHash: 'formdesk-hash',
+        }),
+      ],
+      stokaProfiles: [
+        createDiscoveredModuleAccount({
+          profileId: 'sk-z',
+          username: 'missing-password',
+          passwordHash: '',
+        }),
+        createDiscoveredModuleAccount({
+          profileId: 'sk-a',
+          username: '',
+          passwordHash: 'stoka-hash',
+        }),
+      ],
+    })
+
+    expect(dryRun.unlinkedProfiles).toEqual([
+      { module: 'formdesk', profileId: '', reason: 'missing-profile-id' },
+      { module: 'formdesk', profileId: 'fd-b', reason: 'missing-username' },
+      { module: 'stoka', profileId: 'sk-a', reason: 'missing-username' },
+      { module: 'stoka', profileId: 'sk-z', reason: 'missing-password-hash' },
+    ])
   })
 
   it('refuses apply unless the latest dry-run has no unresolved conflicts', () => {
