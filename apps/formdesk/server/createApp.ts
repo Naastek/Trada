@@ -20,6 +20,7 @@ import { renderDocumentPdf } from './documentPdfRenderer.js'
 import { requestTimingMiddleware } from './metrics.js'
 import type { Repository } from './repository.js'
 import { createAuthBridgeToken, verifyAuthBridgeToken } from './authBridge.js'
+import { createBootstrapEtag } from './bootstrapCache.js'
 
 type AuthenticatedRequest = express.Request & {
   currentUser?: UserRecord | null
@@ -263,7 +264,22 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   })
 
   app.get('/api/bootstrap', (request, response) => {
-    response.json(buildBootstrap(repository, request as AuthenticatedRequest))
+    const authRequest = request as AuthenticatedRequest
+    const authenticatedUser = requireUser(authRequest)
+    const etag = createBootstrapEtag({
+      userId: authenticatedUser.id,
+      simulatedUserId: authRequest.simulatedUser?.id ?? '',
+      dataVersion: repository.getDataVersion(),
+    })
+
+    response.setHeader('ETag', etag)
+
+    if (request.headers['if-none-match'] === etag) {
+      response.status(304).send()
+      return
+    }
+
+    response.json(buildBootstrap(repository, authRequest))
   })
 
   app.post('/api/auth/impersonation', (request, response) => {

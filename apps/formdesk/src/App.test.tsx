@@ -404,6 +404,48 @@ describe('App', () => {
     expect(window.sessionStorage.getItem('formdesk:bridge-bootstrap')).toBeNull()
   })
 
+  it('reuses cached bootstrap when the server reports it unchanged', async () => {
+    window.sessionStorage.setItem(
+      'formdesk:bootstrap-cache',
+      JSON.stringify({ etag: '"bootstrap-cached"', currentUserId: bootstrap.currentUser.id, payload: bootstrap }),
+    )
+    vi.mocked(fetch).mockImplementationOnce(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      expect(new Headers(init?.headers).get('If-None-Match')).toBe('"bootstrap-cached"')
+      return new Response(null, { status: 304, headers: { ETag: '"bootstrap-cached"' } })
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('replaces cached bootstrap after the server sends a new payload', async () => {
+    const nextBootstrap: BootstrapPayload = {
+      ...bootstrap,
+      currentUser: { ...bootstrap.currentUser, id: 'user-2', username: 'next-user', name: '新用户' },
+      documentDefaults: { operatorName: '新用户', operatorPhone: bootstrap.documentDefaults.operatorPhone },
+    }
+    window.sessionStorage.setItem(
+      'formdesk:bootstrap-cache',
+      JSON.stringify({ etag: '"bootstrap-old"', currentUserId: bootstrap.currentUser.id, payload: bootstrap }),
+    )
+    vi.mocked(fetch).mockImplementationOnce(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      expect(new Headers(init?.headers).get('If-None-Match')).toBe('"bootstrap-old"')
+      return new Response(JSON.stringify(nextBootstrap), {
+        status: 200,
+        headers: { ETag: '"bootstrap-new"' },
+      })
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
+    expect(window.sessionStorage.getItem('formdesk:bootstrap-cache')).toBe(
+      JSON.stringify({ etag: '"bootstrap-new"', currentUserId: 'user-2', payload: nextBootstrap }),
+    )
+  })
+
   it('opens the usable draft workbench after bootstrap', async () => {
     render(<App />)
 

@@ -29,6 +29,7 @@ import { HttpError } from './httpError.js'
 
 export interface Repository {
   close(): void
+  getDataVersion(): number
   authenticateUser(username: string, password: string): UserRecord | null
   createSession(userId: string): string
   getUserByUsername(username: string): UserRecord | null
@@ -366,6 +367,11 @@ function ensureSchema(db: DatabaseSync) {
       is_default integer not null default 0,
       created_at text not null,
       updated_at text not null
+    );
+
+    create table if not exists repository_metadata (
+      key text primary key,
+      value text not null
     );
   `)
 
@@ -1164,6 +1170,25 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
   const db = new DatabaseSync(sqlitePath)
   ensureSchema(db)
   seedDefaults(db)
+  let dataVersion = readDataVersion()
+
+  function readDataVersion(): number {
+    const row = db
+      .prepare("select value from repository_metadata where key = 'data_version'")
+      .get() as { value: string } | undefined
+    const version = Number(row?.value ?? 0)
+
+    return Number.isFinite(version) ? version : 0
+  }
+
+  function bumpDataVersion() {
+    dataVersion += 1
+    db.prepare(
+      `insert into repository_metadata(key, value)
+       values('data_version', ?)
+       on conflict(key) do update set value = excluded.value`,
+    ).run(String(dataVersion))
+  }
 
   function listCustomerIdsForUser(userId: string): string[] {
     return (
@@ -1726,6 +1751,9 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
     close() {
       db.close()
     },
+    getDataVersion() {
+      return dataVersion
+    },
     authenticateUser(username, password) {
       const normalizedUsername = username.trim()
 
@@ -1886,13 +1914,14 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
 
       const session = db
         .prepare(
-          `select user_id as userId
+          `select user_id as userId,
+                  simulated_user_id as simulatedUserId
            from user_sessions
            where session_token_hash = ?
              and revoked_at is null
              and expires_at > ?`,
         )
-        .get(hashToken(token), nowIso()) as { userId: string } | undefined
+        .get(hashToken(token), nowIso()) as { userId: string; simulatedUserId: string | null } | undefined
 
       if (!session) {
         throw new HttpError(401, '请先登录')
@@ -1900,6 +1929,9 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
 
       if (userId === null) {
         db.prepare('update user_sessions set simulated_user_id = null where session_token_hash = ?').run(hashToken(token))
+        if (session.simulatedUserId !== null) {
+          bumpDataVersion()
+        }
         return null
       }
 
@@ -1913,6 +1945,9 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
         simulatedUser.id,
         hashToken(token),
       )
+      if (session.simulatedUserId !== simulatedUser.id) {
+        bumpDataVersion()
+      }
 
       return simulatedUser
     },
@@ -1994,6 +2029,7 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
 
       const savedUser = getUserById(id) ?? user
       syncUserSignaturePreset(savedUser)
+      bumpDataVersion()
 
       return savedUser
     },
@@ -2083,6 +2119,7 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
       }
 
       syncUserSignaturePreset(user)
+      bumpDataVersion()
 
       return user
     },
@@ -2106,6 +2143,8 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
       if (!updatedUser) {
         throw new HttpError(404, '账号不存在')
       }
+
+      bumpDataVersion()
 
       return updatedUser
     },
@@ -2131,6 +2170,8 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
       if (!updatedUser) {
         throw new HttpError(404, '账号不存在')
       }
+
+      bumpDataVersion()
 
       return updatedUser
     },
@@ -2265,6 +2306,8 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
         throw new HttpError(500, '资料创建失败')
       }
 
+      bumpDataVersion()
+
       return created
     },
     updateRecord(resource, id, payload, user) {
@@ -2364,13 +2407,19 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
         throw new HttpError(404, '资料不存在')
       }
 
+      bumpDataVersion()
+
       return updated
     },
     deleteRecord(resource, id, user) {
       assertResource(resource)
       assertMutableUser(user)
       assertExistingRecordAccess(resource, id, user)
-      db.prepare(`delete from ${tableForResource(resource)} where id = ?`).run(id)
+      const deleted = db.prepare(`delete from ${tableForResource(resource)} where id = ?`).run(id)
+
+      if (Number(deleted.changes) > 0) {
+        bumpDataVersion()
+      }
     },
     listSigningPresets,
     createSigningPreset(input, user) {
@@ -2410,6 +2459,8 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
       if (!created) {
         throw new HttpError(500, '签章素材创建失败')
       }
+
+      bumpDataVersion()
 
       return created
     },
@@ -2454,6 +2505,8 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
         throw new HttpError(404, '签章素材不存在')
       }
 
+      bumpDataVersion()
+
       return updated
     },
     deleteSigningPreset(id, user) {
@@ -2467,6 +2520,7 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
       assertSigningPresetMutationAccess(existing, existing.kind, user)
       db.prepare('delete from signing_presets where id = ?').run(id)
       ensureDefaultSigningPreset(existing.kind, existing.userId ?? '')
+      bumpDataVersion()
     },
   }
 }

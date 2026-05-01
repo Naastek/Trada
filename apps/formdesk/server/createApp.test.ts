@@ -237,6 +237,37 @@ describe('createApp', () => {
     expect(response.headers['server-timing']).toMatch(/app;dur=\d+\.\d/)
   })
 
+  it('returns 304 for unchanged bootstrap and a new ETag after bootstrap data changes', async () => {
+    const app = createApp(repository, { sessionCookieName: 'test_session' })
+    const agent = request.agent(app)
+
+    await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
+
+    const firstBootstrap = await agent.get('/api/bootstrap').expect(200)
+    const firstEtag = firstBootstrap.headers.etag
+
+    expect(firstEtag).toMatch(/^"bootstrap-[a-f0-9]{64}"$/)
+    expect(firstBootstrap.body.masterData.upstreamCompanies).toEqual(expect.any(Array))
+
+    const unchanged = await agent.get('/api/bootstrap').set('If-None-Match', firstEtag).expect(304)
+
+    expect(unchanged.headers.etag).toBe(firstEtag)
+    expect(unchanged.text).toBe('')
+
+    await agent
+      .post('/api/master-data/upstreamCompanies')
+      .send({ name: '缓存测试上游', shortName: '缓存测试' })
+      .expect(201)
+
+    const changed = await agent.get('/api/bootstrap').set('If-None-Match', firstEtag).expect(200)
+
+    expect(changed.headers.etag).toMatch(/^"bootstrap-[a-f0-9]{64}"$/)
+    expect(changed.headers.etag).not.toBe(firstEtag)
+    expect(changed.body.masterData.upstreamCompanies).toContainEqual(
+      expect.objectContaining({ name: '缓存测试上游', shortName: '缓存测试' }),
+    )
+  })
+
   it('refreshes seeded customers when old data stored the short name as the full name', () => {
     const sqlitePath = join(tempDir, 'test.sqlite')
     repository.close()

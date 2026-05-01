@@ -191,6 +191,13 @@ const BLANK_PREVIEW_FIELD_VALUES = Object.fromEntries(
 
 const apiBasePath = (import.meta.env.VITE_API_BASE_PATH?.replace(/\/$/, '') || '/api')
 const BRIDGE_BOOTSTRAP_STORAGE_KEY = 'formdesk:bridge-bootstrap'
+const BOOTSTRAP_CACHE_STORAGE_KEY = 'formdesk:bootstrap-cache'
+
+interface BootstrapCacheRecord {
+  etag: string
+  currentUserId: string
+  payload: BootstrapPayload
+}
 
 function apiUrl(url: string): string {
   return url.startsWith('/api') ? `${apiBasePath}${url.slice('/api'.length)}` : url
@@ -229,6 +236,76 @@ function isBootstrapPayload(value: unknown): value is BootstrapPayload {
       payload.masterData &&
       Array.isArray(payload.signingPresets),
   )
+}
+
+function isBootstrapCacheRecord(value: unknown): value is BootstrapCacheRecord {
+  if (!value || typeof value !== 'object') {
+    return false
+  }
+
+  const record = value as Partial<BootstrapCacheRecord>
+  return Boolean(
+    typeof record.etag === 'string' &&
+      typeof record.currentUserId === 'string' &&
+      isBootstrapPayload(record.payload) &&
+      record.payload.currentUser.id === record.currentUserId,
+  )
+}
+
+function readCachedBootstrap(): BootstrapCacheRecord | null {
+  try {
+    const raw = window.sessionStorage.getItem(BOOTSTRAP_CACHE_STORAGE_KEY)
+
+    if (!raw) {
+      return null
+    }
+
+    const parsed = JSON.parse(raw) as unknown
+    return isBootstrapCacheRecord(parsed) ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+function storeCachedBootstrap(etag: string | null, payload: BootstrapPayload) {
+  if (!etag) {
+    return
+  }
+
+  try {
+    window.sessionStorage.setItem(
+      BOOTSTRAP_CACHE_STORAGE_KEY,
+      JSON.stringify({ etag, currentUserId: payload.currentUser.id, payload }),
+    )
+  } catch {
+    // Storage can be unavailable in private browsing modes; boot still works without caching.
+  }
+}
+
+async function fetchBootstrapWithCache(): Promise<BootstrapPayload> {
+  const cached = readCachedBootstrap()
+  const response = await fetch(apiUrl('/api/bootstrap'), {
+    credentials: 'include',
+    headers: cached ? { 'If-None-Match': cached.etag } : {},
+  })
+
+  if (response.status === 304 && cached) {
+    return cached.payload
+  }
+
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as { message?: string } | null
+    throw new Error(body?.message ?? '请求失败')
+  }
+
+  const payload = (await response.json()) as BootstrapPayload
+
+  if (!isBootstrapPayload(payload)) {
+    throw new Error('启动数据格式错误')
+  }
+
+  storeCachedBootstrap(response.headers.get('ETag'), payload)
+  return payload
 }
 
 function consumeBridgeBootstrapHandoff(): BootstrapPayload | null {
@@ -974,7 +1051,7 @@ function LoginScreen({ onLogin }: { onLogin: (bootstrap: BootstrapPayload) => vo
         await requestJson('/api/auth/logout', { method: 'POST' }).catch(() => undefined)
         throw syncError
       }
-      onLogin(await requestJson<BootstrapPayload>('/api/bootstrap'))
+      onLogin(await fetchBootstrapWithCache())
     } catch (loginError) {
       setError(loginError instanceof Error ? loginError.message : '登录失败')
     } finally {
@@ -3880,7 +3957,7 @@ export default function App() {
     async function loadBootstrap() {
       setLoading(true)
       try {
-        const payload = await requestJson<BootstrapPayload>('/api/bootstrap')
+        const payload = await fetchBootstrapWithCache()
         setThemeMode(getStoredThemeModeForUser(payload.currentUser))
         setBootstrap(payload)
         setDraft((current) => {
