@@ -260,7 +260,7 @@ describe('createApp', () => {
       }),
     })
 
-    await request(app).get('/api/bootstrap').set('Cookie', 'passauth_test=allowed-session').expect(401)
+    await request(app).get('/api/bootstrap').set('Cookie', 'passauth_test=allowed-session').expect(403)
   })
 
   it('required platform auth mode denies mismatched FormDesk auth_user_id bindings', async () => {
@@ -275,7 +275,7 @@ describe('createApp', () => {
       }),
     })
 
-    await request(app).get('/api/bootstrap').set('Cookie', 'passauth_test=allowed-session').expect(401)
+    await request(app).get('/api/bootstrap').set('Cookie', 'passauth_test=allowed-session').expect(403)
   })
 
   it('rejects invalid switch-token targets', async () => {

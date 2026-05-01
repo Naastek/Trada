@@ -216,7 +216,7 @@ describe('auth', () => {
       }),
     })
 
-    await request(app).get('/api/me').set('Cookie', 'passauth_test=allowed-session').expect(401)
+    await request(app).get('/api/me').set('Cookie', 'passauth_test=allowed-session').expect(403)
   })
 
   it('required platform auth mode denies mismatched Stoka auth_user_id bindings', async () => {
@@ -234,7 +234,7 @@ describe('auth', () => {
       }),
     })
 
-    await request(app).get('/api/me').set('Cookie', 'passauth_test=allowed-session').expect(401)
+    await request(app).get('/api/me').set('Cookie', 'passauth_test=allowed-session').expect(403)
   })
 
   it('rejects invalid switch-token targets', async () => {

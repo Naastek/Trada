@@ -135,7 +135,7 @@ export function createApp(options: CreateAppOptions = {}) {
         : await findActiveUserByUsername(request.pool, access.username)
 
       if (!user) {
-        throw new HttpError(401, 'Stoka 本地账号不存在或已停用')
+        throw new HttpError(platformAuthMode === 'required' ? 403 : 401, 'Stoka 本地账号不存在或已停用')
       }
 
       request.currentUser = {

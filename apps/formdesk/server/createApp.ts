@@ -255,7 +255,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         : repository.getUserByUsername(access.username)
 
       if (!user) {
-        throw new HttpError(401, 'FormDesk 本地账号不存在')
+        throw new HttpError(platformAuthMode === 'required' ? 403 : 401, 'FormDesk 本地账号不存在')
       }
 
       const authRequest = request as AuthenticatedRequest
