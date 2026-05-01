@@ -61,7 +61,7 @@ gzip request: Content-Encoding: gzip
 - Tracked Nginx template: `docs/ops/nginx-trada-dual-app.conf`
 - Local env examples: `apps/formdesk/.env.example`, `apps/stoka/.env.example`
 
-Keep secret values in `.private/ops/` locally and `/opt/stoka/.env` on the server. Do not commit them.
+Keep secret values in `.private/ops/` locally and in the deployed Stoka compose env file, for example `/opt/trada/apps/stoka/.env` on the server. Do not commit them.
 
 ## Nginx Config Deployment
 
