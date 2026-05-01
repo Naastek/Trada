@@ -112,6 +112,41 @@ describe('App account management', () => {
     expect(screen.queryByRole('button', { name: '登录' })).not.toBeInTheDocument()
   })
 
+  it('logs out of PassAuth when leaving Stoka', async () => {
+    const requests: Array<{ url: string; init?: RequestInit }> = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input)
+      requests.push({ url, init })
+
+      if (url === '/api/me') {
+        return jsonResponse({ user: adminUser })
+      }
+
+      if (url === '/api/auth/logout' || url === '/passauth/api/auth/logout') {
+        return jsonResponse({ ok: true })
+      }
+
+      if (url === '/api/users') {
+        return rowsResponse(initialUsers)
+      }
+
+      return rowsResponse()
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '账号管理' })).toBeInTheDocument()
+    await userEvent.click(screen.getByTitle('退出'))
+
+    expect(await screen.findByRole('heading', { name: 'PassAuth 登录' })).toBeInTheDocument()
+    expect(requests).toContainEqual(
+      expect.objectContaining({
+        url: '/passauth/api/auth/logout',
+        init: expect.objectContaining({ credentials: 'include', method: 'POST' }),
+      }),
+    )
+  })
+
   it('lets admins edit and permanently delete existing Stoka accounts', async () => {
     const requests: Array<{ url: string; init?: RequestInit }> = []
     let users = initialUsers.map((user) => ({ ...user }))

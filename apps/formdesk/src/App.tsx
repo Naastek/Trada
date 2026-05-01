@@ -246,6 +246,13 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T
 }
 
+async function revokePassAuthSession(): Promise<void> {
+  await fetch('/passauth/api/auth/logout', {
+    method: 'POST',
+    credentials: 'include',
+  }).catch(() => undefined)
+}
+
 function isBootstrapPayload(value: unknown): value is BootstrapPayload {
   if (!value || typeof value !== 'object') {
     return false
@@ -4019,7 +4026,10 @@ export default function App() {
     }
 
     clearCachedBootstrap()
-    await requestJson('/api/auth/logout', { method: 'POST' }).catch(() => undefined)
+    await Promise.allSettled([
+      requestJson('/api/auth/logout', { method: 'POST' }),
+      revokePassAuthSession(),
+    ])
     setBootstrap(null)
     setDraft(null)
     setCleanDraftSnapshot('')

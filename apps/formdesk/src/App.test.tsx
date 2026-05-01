@@ -460,6 +460,10 @@ describe('App', () => {
     expect(await screen.findByRole('heading', { name: 'PassAuth 登录' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '使用 PassAuth 登录' })).toHaveAttribute('href', '/login?next=/formdesk/')
     expect(window.sessionStorage.getItem('formdesk:bootstrap-cache')).toBeNull()
+    expect(fetch).toHaveBeenCalledWith(
+      '/passauth/api/auth/logout',
+      expect.objectContaining({ credentials: 'include', method: 'POST' }),
+    )
   })
 
   it('routes unauthenticated users to PassAuth without local login', async () => {

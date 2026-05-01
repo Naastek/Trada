@@ -487,6 +487,13 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T
 }
 
+async function revokePassAuthSession(): Promise<void> {
+  await fetch('/passauth/api/auth/logout', {
+    method: 'POST',
+    credentials: 'include',
+  }).catch(() => undefined)
+}
+
 async function rows<T>(url: string): Promise<T[]> {
   return requestJson<{ rows: T[] }>(url).then((data) => data.rows)
 }
@@ -3887,7 +3894,10 @@ function AppShell({ user, onLogout }: { user: User; onLogout: () => void }) {
   }, [activeView, user])
 
   async function logout() {
-    await requestJson('/api/auth/logout', { method: 'POST', body: JSON.stringify({}) }).catch(() => null)
+    await Promise.allSettled([
+      requestJson('/api/auth/logout', { method: 'POST', body: JSON.stringify({}) }),
+      revokePassAuthSession(),
+    ])
     onLogout()
   }
 
