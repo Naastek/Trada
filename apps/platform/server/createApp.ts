@@ -2,7 +2,7 @@ import express from 'express'
 
 import { parseModuleKey, type ModuleKey } from '@trada/shared/moduleAccess'
 import { verifyPassword } from './auth/password.js'
-import { toPublicAccount, type PlatformRepository } from './db/repository.js'
+import { toPublicAccount, type PlatformAccountStatus, type PlatformRepository } from './db/repository.js'
 
 interface AuthenticatedRequest extends express.Request {
   currentAccount?: ReturnType<PlatformRepository['getAccountBySessionToken']>
@@ -84,6 +84,16 @@ function stringField(payload: Record<string, unknown>, key: string): string {
 
 function booleanField(payload: Record<string, unknown>, key: string): boolean {
   return payload[key] === true
+}
+
+function accountStatusField(payload: Record<string, unknown>, key: string): PlatformAccountStatus {
+  const value = payload[key]
+
+  if (value === 'active' || value === 'disabled') {
+    return value
+  }
+
+  throw new HttpError(400, '账号状态无效')
 }
 
 function moduleKeyFromParam(value: string): ModuleKey {
@@ -186,6 +196,59 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
       secure: secureSessionCookie,
       path: sessionCookiePath,
     })
+    response.json({ ok: true })
+  })
+
+  app.get('/api/passauth/accounts', (request, response) => {
+    requirePlatformAdmin(request as AuthenticatedRequest)
+
+    response.json({
+      accounts: repository.listAccounts().map((account) => ({
+        ...toPublicAccount(account),
+        grants: repository.listModuleGrants(account.id),
+      })),
+    })
+  })
+
+  app.patch('/api/passauth/accounts/:id/status', (request, response) => {
+    requirePlatformAdmin(request as AuthenticatedRequest)
+
+    const payload = isPlainObject(request.body) ? request.body : {}
+    const account = repository.getAccountById(request.params.id)
+
+    if (!account) {
+      throw new HttpError(404, '共享账号不存在')
+    }
+
+    if (stringField(payload, 'confirmation') !== account.username) {
+      throw new HttpError(400, '请确认目标账号用户名')
+    }
+
+    const status = accountStatusField(payload, 'status')
+    response.json({ account: toPublicAccount(repository.setAccountStatus(account.id, status)) })
+  })
+
+  app.post('/api/passauth/accounts/:id/password-reset', (request, response) => {
+    requirePlatformAdmin(request as AuthenticatedRequest)
+
+    const payload = isPlainObject(request.body) ? request.body : {}
+    const account = repository.getAccountById(request.params.id)
+    const newPassword = stringField(payload, 'newPassword').trim()
+
+    if (!account) {
+      throw new HttpError(404, '共享账号不存在')
+    }
+
+    if (stringField(payload, 'confirmation') !== account.username) {
+      throw new HttpError(400, '请确认目标账号用户名')
+    }
+
+    if (newPassword.length < 8) {
+      throw new HttpError(400, '临时密码至少需要 8 个字符')
+    }
+
+    repository.setAccountPassword(account.id, newPassword)
+    repository.revokeSessionsForAccount(account.id)
     response.json({ ok: true })
   })
 

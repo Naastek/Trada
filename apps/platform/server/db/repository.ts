@@ -43,10 +43,12 @@ export interface PlatformRepository {
   getAccountById(accountId: string): PlatformAccount | null
   getAccountByUsername(username: string): PlatformAccount | null
   getModuleGrant(accountId: string, moduleKey: ModuleKey): ModuleGrant
+  listAccounts(): PlatformAccount[]
   listModuleGrants(accountId: string): ModuleGrant[]
   revokeSessionsForAccount(accountId: string): void
   revokeSessionToken(token: string): void
   setAccountPassword(accountId: string, password: string): PlatformAccount
+  setAccountStatus(accountId: string, status: PlatformAccountStatus): PlatformAccount
   setModuleGrant(accountId: string, moduleKey: ModuleKey, enabled: boolean): ModuleGrant
 }
 
@@ -229,6 +231,14 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Platf
       return toModuleGrant(accountId, moduleKey, row?.enabled === 1)
     },
 
+    listAccounts() {
+      const rows = db
+        .prepare('select * from shared_accounts order by is_platform_admin asc, username asc')
+        .all() as unknown as AccountRow[]
+
+      return rows.map(toAccount)
+    },
+
     listModuleGrants(accountId) {
       return [
         this.getModuleGrant(accountId, 'formdesk'),
@@ -264,6 +274,24 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Platf
         updatedAt,
         accountId,
       )
+
+      const account = getAccountById(accountId)
+
+      if (!account) {
+        throw new Error('Platform account not found')
+      }
+
+      return account
+    },
+
+    setAccountStatus(accountId, status) {
+      const updatedAt = nowIso()
+
+      db.prepare('update shared_accounts set status = ?, updated_at = ? where id = ?').run(status, updatedAt, accountId)
+
+      if (status === 'disabled') {
+        this.revokeSessionsForAccount(accountId)
+      }
 
       const account = getAccountById(accountId)
 
