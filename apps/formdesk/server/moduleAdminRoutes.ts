@@ -27,12 +27,18 @@ function requireInternalToken(expectedToken: string): RequestHandler {
   }
 }
 
-function customerIdsValue(value: unknown): string[] | undefined {
+function customerIdsValue(value: unknown): string[] {
   if (!Array.isArray(value)) {
-    return undefined
+    throw new HttpError(400, 'customerIds 必须是字符串数组')
   }
 
-  return value.filter((item): item is string => typeof item === 'string').map((item) => item.trim()).filter(Boolean)
+  return value.map((item) => {
+    if (typeof item !== 'string') {
+      throw new HttpError(400, 'customerIds 必须是字符串数组')
+    }
+
+    return item.trim()
+  })
 }
 
 function toProfile(authUserId: string, user: UserRecord) {
@@ -72,7 +78,7 @@ export function createModuleAdminRoutes(repository: Repository, internalPlatform
     const payload = request.body as Record<string, unknown>
     const updatedUser = repository.setUserCustomerPermissionsByAuthUserId(
       authUserId,
-      customerIdsValue(payload.customerIds) ?? [],
+      customerIdsValue(payload.customerIds),
     )
 
     response.json({ profile: toProfile(authUserId, updatedUser) })

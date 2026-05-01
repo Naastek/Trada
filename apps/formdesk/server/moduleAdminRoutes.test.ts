@@ -110,4 +110,27 @@ describe('FormDesk internal platform admin routes', () => {
 
     expect(repository.getUserByAuthUserId('auth-user-jessie')?.customerIds).toEqual(existingCustomerIds)
   })
+
+  it('rejects malformed customerIds without changing existing customer permissions', async () => {
+    linkAuthUser('jessie', 'auth-user-jessie')
+    const existingCustomerIds = repository.listRecords('customers').slice(0, 1).map((customer) => customer.id)
+    const malformedPayloads = [
+      {},
+      { customerIds: 'customer-tastient' },
+      { customerIds: [...existingCustomerIds, 123] },
+    ]
+    const app = createApp(repository, { internalPlatformToken: 'internal-secret' })
+
+    for (const payload of malformedPayloads) {
+      repository.setUserCustomerPermissionsByAuthUserId('auth-user-jessie', existingCustomerIds)
+
+      await request(app)
+        .put('/internal/platform/users/auth-user-jessie/customer-permissions')
+        .set('X-Trada-Internal-Token', 'internal-secret')
+        .send(payload)
+        .expect(400)
+
+      expect(repository.getUserByAuthUserId('auth-user-jessie')?.customerIds).toEqual(existingCustomerIds)
+    }
+  })
 })
