@@ -95,6 +95,23 @@ describe('App account management', () => {
     expect(requests).toEqual(['/api/me'])
   })
 
+  it('shows access denied instead of redirecting when PassAuth denies Stoka access', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input) === '/api/me') {
+        return jsonResponse({ message: 'Stoka module access denied' }, 403)
+      }
+
+      return rowsResponse()
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: 'Stoka access denied' })).toBeInTheDocument()
+    expect(screen.getByText('Stoka module access denied')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '使用 PassAuth 登录' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '登录' })).not.toBeInTheDocument()
+  })
+
   it('lets admins edit and permanently delete existing Stoka accounts', async () => {
     const requests: Array<{ url: string; init?: RequestInit }> = []
     let users = initialUsers.map((user) => ({ ...user }))

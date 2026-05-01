@@ -449,6 +449,27 @@ function apiUrl(url: string): string {
   return url.startsWith('/api') ? `${apiBasePath}${url.slice('/api'.length)}` : url
 }
 
+interface RequestError extends Error {
+  status?: number
+}
+
+function createRequestError(message: string, status: number): RequestError {
+  return Object.assign(new Error(message), { status })
+}
+
+function requestErrorStatus(error: unknown): number | null {
+  return typeof error === 'object' &&
+    error !== null &&
+    'status' in error &&
+    typeof (error as { status?: unknown }).status === 'number'
+    ? (error as { status: number }).status
+    : null
+}
+
+function requestErrorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error ? error.message : fallback
+}
+
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const isForm = init?.body instanceof FormData
   const response = await fetch(apiUrl(url), {
@@ -461,7 +482,7 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   })
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as { message?: string } | null
-    throw new Error(body?.message ?? '请求失败')
+    throw createRequestError(body?.message ?? '请求失败', response.status)
   }
   return (await response.json()) as T
 }
@@ -726,6 +747,21 @@ function PassAuthRedirectPage() {
             Stoka
           </a>
         </div>
+      </section>
+    </main>
+  )
+}
+
+function AccessDeniedPage({ message }: { message: string }) {
+  return (
+    <main className="login-shell">
+      <section className="login-panel" aria-labelledby="access-denied-title">
+        <p className="eyebrow">STOKA</p>
+        <h1 id="access-denied-title">Stoka access denied</h1>
+        <p className="inline-error">{message}</p>
+        <a className="secondary-button" href="/passauth/">
+          打开 PassAuth
+        </a>
       </section>
     </main>
   )
@@ -3993,12 +4029,20 @@ function AppShell({ user, onLogout }: { user: User; onLogout: () => void }) {
 
 export function App() {
   const [user, setUser] = useState<User | null>(null)
+  const [accessDeniedMessage, setAccessDeniedMessage] = useState('')
   const [ready, setReady] = useState(false)
 
   useEffect(() => {
     requestJson<{ user: User | null }>('/api/me')
-      .then((data) => setUser(data.user))
-      .catch(() => setUser(null))
+      .then((data) => {
+        setUser(data.user)
+        setAccessDeniedMessage('')
+      })
+      .catch((error) => {
+        const status = requestErrorStatus(error)
+        setUser(null)
+        setAccessDeniedMessage(status === 401 ? '' : requestErrorMessage(error, 'Stoka access denied'))
+      })
       .finally(() => setReady(true))
   }, [])
 
@@ -4006,11 +4050,18 @@ export function App() {
     return <main className="loading-screen">Stoka</main>
   }
 
+  if (accessDeniedMessage) {
+    return <AccessDeniedPage message={accessDeniedMessage} />
+  }
+
   if (!user) {
     return <PassAuthRedirectPage />
   }
 
-  return <AppShell user={user} onLogout={() => setUser(null)} />
+  return <AppShell user={user} onLogout={() => {
+    setAccessDeniedMessage('')
+    setUser(null)
+  }} />
 }
 
 export default App

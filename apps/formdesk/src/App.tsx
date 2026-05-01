@@ -199,6 +199,27 @@ interface BootstrapCacheRecord {
   payload: BootstrapPayload
 }
 
+interface RequestError extends Error {
+  status?: number
+}
+
+function createRequestError(message: string, status: number): RequestError {
+  return Object.assign(new Error(message), { status })
+}
+
+function requestErrorStatus(error: unknown): number | null {
+  return typeof error === 'object' &&
+    error !== null &&
+    'status' in error &&
+    typeof (error as { status?: unknown }).status === 'number'
+    ? (error as { status: number }).status
+    : null
+}
+
+function requestErrorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error ? error.message : fallback
+}
+
 function apiUrl(url: string): string {
   return url.startsWith('/api') ? `${apiBasePath}${url.slice('/api'.length)}` : url
 }
@@ -215,7 +236,7 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as { message?: string } | null
-    throw new Error(body?.message ?? '请求失败')
+    throw createRequestError(body?.message ?? '请求失败', response.status)
   }
 
   if (response.status === 204) {
@@ -302,11 +323,9 @@ async function fetchBootstrapWithCache(): Promise<BootstrapPayload> {
   }
 
   if (!response.ok) {
-    if (response.status === 401) {
-      clearCachedBootstrap()
-    }
+    clearCachedBootstrap()
     const body = (await response.json().catch(() => null)) as { message?: string } | null
-    throw new Error(body?.message ?? '请求失败')
+    throw createRequestError(body?.message ?? '请求失败', response.status)
   }
 
   const payload = (await response.json()) as BootstrapPayload
@@ -1014,6 +1033,23 @@ function PassAuthRedirectScreen() {
             Stoka
           </a>
         </div>
+      </section>
+    </main>
+  )
+}
+
+function AccessDeniedScreen({ message }: { message: string }) {
+  return (
+    <main className="login-shell">
+      <section className="login-panel" aria-labelledby="access-denied-title">
+        <div>
+          <p className="eyebrow">{APP_NAME} 1.0</p>
+          <h1 id="access-denied-title">FormDesk access denied</h1>
+        </div>
+        <p className="inline-error">{message}</p>
+        <a className="secondary-button" href="/passauth/">
+          打开 PassAuth
+        </a>
       </section>
     </main>
   )
@@ -3840,6 +3876,7 @@ export default function App() {
   const [themeMode, setThemeMode] = useState<ThemeMode>(initialAppState.themeMode)
   const [loading, setLoading] = useState(initialAppState.loading)
   const [needsLogin, setNeedsLogin] = useState(false)
+  const [accessDeniedMessage, setAccessDeniedMessage] = useState('')
   const [toast, setToast] = useState<ToastState | null>(null)
 
   function pushToast(text: string, tone: ToastTone = 'info') {
@@ -3879,8 +3916,13 @@ export default function App() {
           return nextDraft
         })
         setNeedsLogin(false)
-      } catch {
-        setNeedsLogin(true)
+        setAccessDeniedMessage('')
+      } catch (error) {
+        const status = requestErrorStatus(error)
+        setBootstrap(null)
+        setDraft(null)
+        setNeedsLogin(status === 401)
+        setAccessDeniedMessage(status === 401 ? '' : requestErrorMessage(error, 'FormDesk access denied'))
       } finally {
         setLoading(false)
       }
@@ -3983,11 +4025,16 @@ export default function App() {
     setCleanDraftSnapshot('')
     setRawInputDirty(false)
     setSignatureLayers(createEmptySignatureLayers())
+    setAccessDeniedMessage('')
     setNeedsLogin(true)
   }
 
   if (loading) {
     return <main className="loading-screen">正在准备制单台。</main>
+  }
+
+  if (accessDeniedMessage) {
+    return <AccessDeniedScreen message={accessDeniedMessage} />
   }
 
   if (needsLogin || !bootstrap || !draft || !resolved) {
