@@ -1,0 +1,99 @@
+import { Router } from 'express'
+import { z } from 'zod'
+import { unauthorized } from '../../shared/errors'
+import { authenticateUser, findActiveUserByUsername } from './authService'
+import { createAuthBridgeToken, verifyAuthBridgeToken } from './authBridge'
+
+const loginSchema = z.object({
+  username: z.string().min(1),
+  password: z.string().min(1),
+})
+
+const bridgeLoginSchema = z.object({
+  token: z.string().min(1),
+})
+
+export function createAuthRoutes(authBridgeSecret: string) {
+  const router = Router()
+
+  router.post('/auth/login', async (request, response, next) => {
+    try {
+      const input = loginSchema.parse(request.body)
+      const user = await authenticateUser(request.pool, input.username, input.password)
+      request.session.userId = user.id
+      response.json({ user })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  router.post('/auth/bridge-login', async (request, response, next) => {
+    try {
+      const input = bridgeLoginSchema.parse(request.body)
+      let username = ''
+
+      try {
+        username = verifyAuthBridgeToken(input.token, authBridgeSecret, 'stoka').username
+      } catch {
+        unauthorized('登录桥接已失效，请重新登录')
+      }
+
+      const user = await findActiveUserByUsername(request.pool, username)
+
+      if (!user) {
+        unauthorized('账号不存在')
+      }
+
+      request.session.userId = user.id
+      response.json({
+        user: {
+          id: user.id,
+          username: user.username,
+          displayName: user.displayName,
+          role: user.role,
+        },
+      })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  router.get('/auth/switch-token', (request, response, next) => {
+    try {
+      if (!request.currentUser) {
+        unauthorized()
+      }
+      const target = request.query.target
+
+      if (target !== 'formdesk') {
+        response.status(400).json({ message: '无效目标系统' })
+        return
+      }
+
+      response.json({
+        token: createAuthBridgeToken(
+          { target, username: request.currentUser.username },
+          authBridgeSecret,
+        ),
+      })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  router.post('/auth/logout', (request, response, next) => {
+    request.session.destroy((error) => {
+      if (error) {
+        next(error)
+        return
+      }
+      response.json({ ok: true })
+    })
+  })
+
+  router.get('/me', (request, response) => {
+    response.json({ user: request.currentUser ?? null })
+  })
+
+  return router
+}

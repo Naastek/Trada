@@ -1,0 +1,136 @@
+# 统一认证边界
+
+本文档收拢 Trada 统一登录、账号中心和跨应用身份边界。它描述目标架构和迁移规则；当前已经实现到哪个阶段，以代码和部署文档为准。
+
+## 目标
+
+FormDesk、Stoka 和未来 platform host 最终应共用一套登录入口，同时保持业务数据、业务权限、操作日志、备份和模块配置隔离。
+
+共享认证只解决“这个人是谁、账号是否可用、是否已经登录”。业务模块自己决定“这个人在本模块能做什么”。
+
+## 共享 Auth 可拥有的数据
+
+共享 platform/auth 只能拥有：
+
+- 账号用户名
+- 密码哈希
+- 账号状态，例如 active 或 disabled
+- 登录 session 状态
+- 必要的账号创建/更新时间
+
+`authUserId` 是 FormDesk 和 Stoka 之间唯一稳定的身份桥。
+
+## 共享 Auth 禁止拥有的数据
+
+共享 platform/auth 不应保存或管理：
+
+- FormDesk 电话、签章、客户权限、客户资料、主体、上游、产品、合同、仓库、PDF/export 数据和 FormDesk 备份策略。
+- Stoka 角色、模块权限、客户、客户 DC、仓库、产品、库存、需求、船期、计算结果、操作日志、备份和业务表。
+- 跨模块业务权限。
+- 跨模块业务操作日志。
+
+## 模块本地身份
+
+FormDesk 和 Stoka 都可以在本地业务库中保存 `auth_user_id` 映射。
+
+FormDesk 本地 profile 可以保存：
+
+- 姓名或展示名
+- 电话
+- 签章图片
+- FormDesk 客户权限
+- FormDesk 专属配置
+
+Stoka 本地 profile 可以保存：
+
+- 展示名
+- Stoka 角色
+- Stoka 状态
+- Stoka 模块权限
+- 操作日志归属
+- 备份和恢复操作归属
+
+## 目标路由
+
+目标平台路由：
+
+- `/login`：共享登录页。
+- `/formdesk`：FormDesk 模块。
+- `/stoka`：Stoka 模块。
+- `/account-center`：共享账号中心。
+- `/api/auth/*`：共享登录、退出、当前账号、密码和账号状态 API。
+- `/api/formdesk/*`：FormDesk API。
+- `/api/stoka/*`：Stoka API。
+
+## 账号中心范围
+
+账号中心只处理共享账号字段：
+
+- 用户名
+- 账号状态
+- 密码修改或重置
+- 必要的创建/更新时间
+
+账号中心不处理：
+
+- FormDesk 电话、签章、客户权限或资料权限。
+- Stoka 角色、备份权限、操作日志权限或业务权限。
+
+模块权限必须回到各自模块管理。
+
+## Session 规则
+
+优先使用服务端 session 和安全 cookie。Stoka 已采用 Express session 方向，因此统一平台也应优先沿用这一方向，除非后续有明确理由改为显式 token session。
+
+Session 中只保存共享身份需要的最小信息，例如 `authUserId`。不要把 FormDesk 或 Stoka 业务权限塞进共享 session。
+
+## 账号迁移规则
+
+从旧 FormDesk、旧 Stoka 迁移到共享 auth 时：
+
+- 同名账号映射到一个共享 auth 账号。
+- 同名账号密码哈希不一致时，不能静默选择其中一个密码源。
+- 密码冲突必须由操作人选择来源或重置密码。
+- FormDesk 和 Stoka 的本地 profile 必须继续分开保存。
+- 迁移完成后，把共享 `auth_user_id` 写回两个模块的本地 profile。
+
+迁移脚本必须支持 dry-run 和 apply 两种模式。
+
+Dry-run 至少输出：
+
+- 将创建的共享账号
+- 将关联的模块账号
+- 需要人工处理的冲突
+- 迁移后仍未关联的模块 profile
+
+Apply 前必须先备份 FormDesk SQLite 和 Stoka PostgreSQL。
+
+## 回滚和验证
+
+认证迁移文档应包含：
+
+- FormDesk SQLite 备份命令。
+- Stoka PostgreSQL 备份命令。
+- 共享 auth 迁移 dry-run 命令。
+- 共享 auth 迁移 apply 命令。
+- 回滚命令。
+- 迁移后登录验证步骤。
+
+统一认证或账号中心相关改动完成后，至少验证：
+
+- 登录一次后可以进入 FormDesk 和 Stoka。
+- 禁用共享账号后两个模块都不可访问。
+- 修改共享密码后两个模块都使用新密码。
+- 普通用户无法进入账号中心。
+- FormDesk 权限仍由 FormDesk 控制。
+- Stoka 权限仍由 Stoka 控制。
+
+## 隔离检查
+
+涉及 platform/auth 的改动完成后，使用搜索确认没有把业务字段持久化到共享 auth：
+
+```bash
+rg -n "signature|phone|customerIds|backup|operationLog|warehouse|product" server/platform src/platform apps/platform packages/shared
+```
+
+命中结果必须逐条解释；共享 auth 不应持久化业务数据。

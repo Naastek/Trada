@@ -1,0 +1,132 @@
+# Agent 工作指南
+
+本文件给 Codex、Claude Code、Cursor Agent 等 coding agent 使用。除非用户明确要求覆盖，这些约定适用于整个 Trada 仓库。
+
+## 项目定位
+
+Trada 是 FormDesk、Stoka 和未来共享 platform/auth host 的统一工作区。仓库当前是 npm workspaces monorepo，业务应用之间需要保持数据和权限边界清晰。
+
+## 先读上下文
+
+开始改动前先查看：
+
+- 根目录 `README.md`
+- 根目录 `AGENTS.md`
+- 当前应用自己的 README，例如 `apps/formdesk/README.md`
+- 根目录和目标应用的 `package.json`
+- 认证、边界或账号相关任务：`docs/architecture/auth-boundaries.md`
+- Stoka 业务规则相关任务：`docs/domain/stoka-rules.md`
+- 与任务相关的 `docs/`、测试和已有实现
+
+不要基于猜测扩展架构。优先沿用现有目录、命名、测试方式和错误处理风格。
+
+## 目录边界
+
+- `apps/formdesk/`：FormDesk 制单台，拥有自己的服务、资料库、签章、客户权限、SQLite 数据、日志和备份。
+- `apps/stoka/`：Stoka 进销存/调度应用，拥有自己的服务、Postgres 数据、操作日志、备份和业务规则。
+- `apps/platform/`：未来共享登录、会话加载、模块切换和账号中心壳层。
+- `packages/shared/`：仅放跨应用安全共享的代码。
+- `docs/`：迁移、运维、设计和执行计划文档。
+- `.codex-local/`、`.private/`：本地私有目录，不进入版本控制。
+
+## 数据和权限规则
+
+- FormDesk 和 Stoka 的业务数据必须隔离，不能把客户、产品、仓库、单据、库存、操作日志、签章等数据混进共享 platform 或 `packages/shared/`。
+- Platform/auth 只能拥有共享账号用户名、密码哈希、账号状态和登录会话状态。
+- `authUserId` 是跨应用唯一稳定身份桥。业务权限、业务 profile 和操作日志归属仍由各应用自己维护。
+- `packages/shared/` 不能包含应用专属权限、业务资料、数据库凭据、备份逻辑或生产配置。
+- 任何跨应用认证桥接都必须显式校验边界，并避免把一个应用的业务权限隐式带到另一个应用。
+
+## 认证和账号中心
+
+- 目标共享路由为 `/login`、`/formdesk`、`/stoka`、`/account-center`、`/api/auth/*`、`/api/formdesk/*`、`/api/stoka/*`。
+- 账号中心只管理共享账号用户名、账号状态、密码修改或重置，以及必要的创建/更新时间。
+- 账号中心不能管理 FormDesk 电话、签章、客户权限，也不能管理 Stoka 角色、备份权限、操作日志权限或业务权限。
+- 共享 session 只保存最小认证信息，例如 `authUserId`。不要把模块业务权限塞进共享 session。
+- 账号迁移必须先 dry-run，列出将创建、将关联、冲突和未关联的账号/profile；密码哈希冲突不能静默选择来源。
+
+详细规则见 `docs/architecture/auth-boundaries.md`。
+
+## Stoka 业务规则
+
+- Stoka 角色、业务权限、操作日志、备份和恢复权限属于 Stoka，不属于 platform/auth。
+- SKU 必须独立计算，不同 SKU 不能互相替代。
+- 产品不是默认对所有客户开放，需求必须校验启用的产品客户绑定。
+- 客户 DC 必须归属于单个客户，同名 DC 也不能跨客户共享。
+- 客户 DC 到仓库的默认/备用映射必须按 `customer_id + customer_dc_id` 查询。
+- 计算引擎必须确定、可测试、可重复执行。
+- 关键业务修改、人工调整、账号角色状态修改、备份恢复操作必须记录操作日志。
+
+详细规则见 `docs/domain/stoka-rules.md`。
+
+## 常用命令
+
+根目录：
+
+```bash
+npm install
+npm run dev:formdesk
+npm run dev:stoka
+npm run lint
+npm run test
+npm run build
+```
+
+应用目录：
+
+```bash
+npm run dev
+npm run lint
+npm run test:run
+npm run build
+```
+
+Stoka 还包含数据库脚本：
+
+```bash
+npm run db:generate
+npm run db:migrate
+npm run db:seed
+```
+
+## 变更原则
+
+- 改动保持小而聚焦，不顺手重构无关代码。
+- 修改前后用 `git status --short` 确认工作区，不覆盖用户已有改动。
+- 新增行为优先补对应测试；修 bug 时先用失败用例或明确复现锁定问题。
+- 前端改动要遵循现有视觉风格和交互密度，避免把业务工具做成营销页。
+- 内部运营 UI 保持紧凑、表格优先、8px 圆角、lucide-react 图标；不要做营销页、大 Hero 或装饰性强的页面。
+- 后端改动要明确输入校验、错误返回、会话权限和数据持久化边界。
+- 文档要写当前真实状态；不确定的规划内容标明是未来目标。
+
+## 安全和私密信息
+
+禁止提交：
+
+- 明文密码、token、private key、证书和生产数据库连接串
+- 真实生产 `.env`、服务器登录信息、SSH 密钥和会话日志
+- SQLite/Postgres 数据文件、备份文件、导出的敏感业务资料
+- `.private/`、`.codex-local/`、`.playwright-cli/`、`tmp/`、`output/`、`outputs/` 里的内容
+- 本地日志、上传文件、备份目录和浏览器验证产物
+
+`.env.example` 可以作为模板提交。仓库中如果出现 `.env.production`，提交前必须逐项确认它只包含占位符或非敏感模板值。
+
+服务器访问细节只放在本地私有文件：
+
+```text
+/Users/junyu/DevProjects/Trada/.private/ops/server-access.md
+```
+
+不要复制到 README、应用目录或提交记录中。
+
+## 完成前检查
+
+根据改动范围运行最小但有效的验证：
+
+- 文档改动：检查链接、命令和路径是否真实存在。
+- 单应用改动：运行该应用的测试、lint 或 build。
+- 跨应用/共享改动：运行根目录 `npm run test`、`npm run lint`、`npm run build` 中相关命令。
+- 认证或账号中心改动：额外检查共享 auth 没有持久化 FormDesk/Stoka 业务字段。
+- 重要前端流程改动：用浏览器或 Playwright 验证登录、切换模块、普通用户权限和退出流程。
+
+如果验证命令因为环境或依赖问题无法运行，最终回复要说明具体原因和未覆盖风险。

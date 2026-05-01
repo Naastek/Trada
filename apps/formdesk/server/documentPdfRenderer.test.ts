@@ -1,0 +1,249 @@
+import { describe, expect, it } from 'vitest'
+
+import { resolveDocument } from '../shared/documentResolver'
+import type { BootstrapPayload, DraftFormValues } from '../shared/types'
+import { buildDocumentHtml } from './documentPdfRenderer'
+
+const bootstrap: BootstrapPayload = {
+  currentUser: {
+    id: 'user-1',
+    username: 'chen',
+    role: 'user',
+    name: '陈经理',
+    phone: '13800000000',
+    createdAt: '2026-04-27T00:00:00.000Z',
+    updatedAt: '2026-04-27T00:00:00.000Z',
+  },
+  masterData: {
+    customers: [{ id: 'customer-tastient', name: '塔斯汀餐饮管理有限公司', shortName: '塔斯汀' }],
+    upstreamCompanies: [
+      { id: 'upstream-xingshuangyao', name: '星双耀食品供应链有限公司', shortName: '星双耀' },
+    ],
+    serviceCompanies: [{ id: 'service-giverny', name: '吉维尼（上海）实业发展有限公司', shortName: '吉维尼' }],
+    products: [
+      {
+        id: 'product-butter',
+        officialName: '维艺起酥油',
+        aliasName: '维益起酥油-16kg',
+        specification: '16kg/箱',
+        unit: '箱',
+      },
+    ],
+    contracts: [],
+    warehouses: [],
+  },
+  documentDefaults: {
+    operatorName: '陈经理',
+    operatorPhone: '13800000000',
+  },
+  signingPresets: [
+    {
+      id: 'preset-stamp',
+      kind: 'stamp',
+      name: '默认图章',
+      imageData: 'data:image/svg+xml,%3Csvg%3E%3C/svg%3E',
+      isDefault: true,
+    },
+  ],
+}
+
+const draft: DraftFormValues = {
+  serviceCompanyId: 'service-giverny',
+  customerId: 'customer-tastient',
+  productId: 'product-butter',
+  upstreamCompanyName: '星双耀食品供应链有限公司',
+  pickupWarehouseName: '天津仓',
+  originName: '天津',
+  destinationName: '武汉',
+  receiverWarehouseName: '武汉冷链仓',
+  receiverName: '王丽',
+  receiverPhone: '13900000000',
+  receiverAddress: '武汉市东西湖区冷链物流园',
+  vehicleNumber: '沪A12345',
+  vehicleType: '冷藏车',
+  driverName: '李强',
+  driverPhone: '13700000000',
+  driverIdCard: '310101199001011234',
+  pickupDate: '2026-04-27',
+  shippingDate: '2026-04-27',
+  arrivalDate: '2026-04-28',
+  fillDate: '2026-04-27',
+  pickupTonnage: '30吨',
+  shipmentQuantity: '1875',
+  sealNumber: '1个',
+  upstreamContractNumber: 'UP-2026-001',
+  downstreamContractNumber: 'DOWN-2026-001',
+  customerReceivingTime: '上午收货',
+  pickupNotes: '注意温控',
+  deliveryNotes: '到仓联系接收人',
+  lineItems: [
+    {
+      productId: 'product-butter',
+      vehicleNumber: '沪A12345',
+      vehicleType: '冷藏车',
+      driverName: '李强',
+      driverPhone: '13700000000',
+      driverIdCard: '310101199001011234',
+      pickupTonnage: '30吨',
+      shipmentQuantity: '1875',
+      pickupNotes: '注意温控',
+    },
+  ],
+}
+
+function cssRule(html: string, selector: string): string {
+  const escapedSelector = selector.replaceAll('.', '\\.')
+
+  return html.match(new RegExp(`(?:^|\\n)\\s*${escapedSelector}\\s*\\{(?<body>[\\s\\S]*?)\\}`))?.groups?.body ?? ''
+}
+
+describe('buildDocumentHtml', () => {
+  it('keeps the original pickup document structure and full A4 canvas', () => {
+    const html = buildDocumentHtml(resolveDocument(bootstrap, draft), 'pickup')
+
+    expect(html).toContain('@page')
+    expect(html).toContain('size: A4 landscape')
+    expect(cssRule(html, '.paper-sheet')).toContain('width: 100%')
+    expect(html).toContain('paper-sheet pickup-sheet')
+    expect(html).toContain('提货仓库')
+    expect(html).toContain('关联上游采购合同编号（必填）')
+    expect(html).toContain('pickup-sheet__instructions')
+    expect(html).toContain('请填写您的联系方式')
+    expect(html).toContain('委托方盖章')
+  })
+
+  it('prints the formal sheet at full A4 landscape size without an outer sheet border', () => {
+    const html = buildDocumentHtml(resolveDocument(bootstrap, draft), 'pickup')
+
+    expect(html).toMatch(/html,\s*body\s*\{[\s\S]*width:\s*297mm;[\s\S]*height:\s*210mm;/)
+    expect(cssRule(html, 'body')).toContain('display: block')
+    expect(cssRule(html, '.paper-sheet')).toContain('width: 100%')
+    expect(cssRule(html, '.paper-sheet')).toContain('height: 100%')
+    expect(cssRule(html, '.paper-sheet')).toContain('border: 0')
+    expect(cssRule(html, '.paper-sheet')).toContain('border-radius: 0.42rem')
+    expect(cssRule(html, '.paper-table-shell')).toContain('border-radius: 0.56rem')
+    expect(cssRule(html, '.signature-canvas')).toContain('border-radius: 0.68rem')
+  })
+
+  it('keeps the original delivery document structure and signature grid', () => {
+    const html = buildDocumentHtml(resolveDocument(bootstrap, draft), 'delivery')
+
+    expect(html).toContain('@page')
+    expect(html).toContain('size: A4 landscape')
+    expect(cssRule(html, '.paper-sheet')).toContain('width: 100%')
+    expect(html).toContain('paper-sheet delivery-sheet')
+    expect(html).toContain('客户收货时间')
+    expect(html).toContain('发运信息')
+    expect(html).toContain('运输信息')
+    expect(html).toContain('delivery-sheet__detail')
+    expect(html).toContain('铅封号')
+    expect(html).toContain('发货方盖章')
+  })
+
+  it('preserves original static PDF slash placeholders for empty quantity cells', () => {
+    const html = buildDocumentHtml(
+      resolveDocument(bootstrap, {
+        ...draft,
+        productId: '',
+        pickupTonnage: '',
+        shipmentQuantity: '',
+        lineItems: [
+          {
+            productId: '',
+            vehicleNumber: '',
+            vehicleType: '',
+            driverName: '',
+            driverPhone: '',
+            driverIdCard: '',
+            pickupTonnage: '',
+            shipmentQuantity: '',
+            pickupNotes: '',
+          },
+        ],
+      }),
+      'delivery',
+    )
+
+    const detailHtml = html.slice(html.lastIndexOf('<section class="delivery-sheet__detail-wrap">'))
+    const firstDetailRow = detailHtml.match(/<tr>\s*<td>1<\/td>([\s\S]*?)<\/tr>/)?.[1] ?? ''
+    const cells = Array.from(firstDetailRow.matchAll(/<td>([\s\S]*?)<\/td>/g), (match) => match[1])
+
+    expect(cells[3]).toContain('>/</span>')
+  })
+
+  it('renders temporary signature and stamp layers into the formal PDF HTML', () => {
+    const html = buildDocumentHtml(
+      resolveDocument(bootstrap, draft, {
+        pickup: [
+          {
+            id: 'layer-pickup-stamp',
+            kind: 'stamp',
+            name: '委托方图章',
+            imageUrl: 'data:image/svg+xml,%3Csvg%20data-kind%3D%22stamp%22%3E%3C/svg%3E',
+            x: 360,
+            y: 18,
+            width: 132,
+            height: 82,
+            rotation: 0,
+          },
+        ],
+        delivery: [],
+      }),
+      'pickup',
+    )
+
+    expect(html).toContain('signature-layer-static')
+    expect(html).toContain('委托方图章')
+    expect(html).toContain('data:image/svg+xml,%3Csvg%20data-kind%3D%22stamp%22%3E%3C/svg%3E')
+  })
+
+  it('keeps exported signing layers above the signature grid', () => {
+    const html = buildDocumentHtml(resolveDocument(bootstrap, draft), 'pickup')
+    const signatureLayerRule = html.match(/\.signature-layer-static\s*\{(?<body>[\s\S]*?)\}/)?.groups?.body ?? ''
+    const signatureCanvasRule = html.match(/\.signature-canvas\s*\{(?<body>[\s\S]*?)\}/)?.groups?.body ?? ''
+    const pickupGridRule = html.match(/\.pickup-sheet__signature-grid\s*\{(?<body>[\s\S]*?)\}/)?.groups?.body ?? ''
+    const deliveryGridRule = html.match(/\.delivery-sheet__signature-grid\s*\{(?<body>[\s\S]*?)\}/)?.groups?.body ?? ''
+
+    expect(signatureLayerRule).toContain('z-index: 20')
+    expect(signatureCanvasRule).toContain('overflow: visible')
+    expect(pickupGridRule).toContain('z-index: 1')
+    expect(deliveryGridRule).toContain('z-index: 1')
+  })
+
+  it('renders exported stamp layers above signature layers regardless of insertion order', () => {
+    const html = buildDocumentHtml(
+      resolveDocument(bootstrap, draft, {
+        pickup: [
+          {
+            id: 'layer-pickup-stamp',
+            kind: 'stamp',
+            name: '委托方图章',
+            imageUrl: 'data:image/svg+xml,%3Csvg%20data-kind%3D%22stamp%22%3E%3C/svg%3E',
+            x: 360,
+            y: 18,
+            width: 132,
+            height: 82,
+            rotation: 0,
+          },
+          {
+            id: 'layer-pickup-signature',
+            kind: 'signature',
+            name: '负责人签名',
+            imageUrl: 'data:image/svg+xml,%3Csvg%20data-kind%3D%22signature%22%3E%3C/svg%3E',
+            x: 360,
+            y: 18,
+            width: 132,
+            height: 82,
+            rotation: 0,
+          },
+        ],
+        delivery: [],
+      }),
+      'pickup',
+    )
+
+    expect(html).toContain('z-index:30')
+    expect(html).toContain('z-index:20')
+    expect(html.indexOf('alt="负责人签名"')).toBeLessThan(html.indexOf('alt="委托方图章"'))
+  })
+})

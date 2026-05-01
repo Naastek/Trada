@@ -1,0 +1,268 @@
+import crypto from 'node:crypto'
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
+import path from 'node:path'
+import { Router } from 'express'
+import multer from 'multer'
+import { env } from '../../env'
+import { HttpError } from '../../shared/errors'
+import { createId } from '../../shared/ids'
+import type { Queryable, TransactionCapable } from '../../shared/types'
+import { requireAuth, requireRole } from '../auth/permissions'
+import { logOperation } from '../operationLog/operationLogService'
+
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 30 * 1024 * 1024 } })
+const restoreConfirmationText = '确认恢复'
+
+const backupTables = [
+  'products',
+  'customers',
+  'product_customer_bindings',
+  'customer_dcs',
+  'warehouses',
+  'customer_dc_warehouse_routes',
+  'parameters',
+  'demand_plans',
+  'historical_sales',
+  'inventories',
+  'shipments',
+  'calculation_runs',
+  'allocations',
+  'shortages',
+  'alerts',
+] as const
+
+type BackupPayload = {
+  schemaVersion: 1
+  createdAt: string
+  tables: Record<string, Record<string, unknown>[]>
+}
+
+const backupTableSet = new Set<string>(backupTables)
+
+function backupDir() {
+  return path.resolve(env.BACKUP_DIR)
+}
+
+function safeFileName(name: string) {
+  return name.replace(/[^a-zA-Z0-9._-]/g, '_')
+}
+
+function canConnect(pool: Queryable): pool is Queryable & TransactionCapable {
+  return typeof (pool as Partial<TransactionCapable>).connect === 'function'
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+function isSafeIdentifier(value: string) {
+  return /^[a-z_][a-z0-9_]*$/i.test(value)
+}
+
+function quoteIdentifier(value: string) {
+  if (!isSafeIdentifier(value)) {
+    throw new HttpError(400, '备份文件格式不正确')
+  }
+  return `"${value}"`
+}
+
+function parseBackupPayload(raw: string): BackupPayload {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    throw new HttpError(400, '备份文件格式不正确')
+  }
+
+  if (!isRecord(parsed) || parsed.schemaVersion !== 1 || typeof parsed.createdAt !== 'string' || !isRecord(parsed.tables)) {
+    throw new HttpError(400, '备份文件格式不正确')
+  }
+
+  const tableNames = Object.keys(parsed.tables)
+  if (tableNames.some((table) => !backupTableSet.has(table))) {
+    throw new HttpError(400, '备份文件格式不正确')
+  }
+
+  for (const table of backupTables) {
+    const rows = parsed.tables[table]
+    if (!Array.isArray(rows)) {
+      throw new HttpError(400, '备份文件格式不正确')
+    }
+    for (const row of rows) {
+      if (!isRecord(row) || Object.keys(row).some((column) => !isSafeIdentifier(column))) {
+        throw new HttpError(400, '备份文件格式不正确')
+      }
+    }
+  }
+
+  return parsed as BackupPayload
+}
+
+async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => Promise<T>) {
+  if (!canConnect(pool)) {
+    return work(pool)
+  }
+  const client = await pool.connect()
+  try {
+    await client.query('begin')
+    const result = await work(client)
+    await client.query('commit')
+    return result
+  } catch (error) {
+    await client.query('rollback')
+    throw error
+  } finally {
+    client.release()
+  }
+}
+
+async function createBackup(pool: Queryable, userId: string | undefined, backupType: 'manual' | 'pre_restore') {
+  await mkdir(backupDir(), { recursive: true })
+  const tables: BackupPayload['tables'] = {}
+  for (const table of backupTables) {
+    const result = await pool.query(`select * from ${table}`)
+    tables[table] = result.rows as Record<string, unknown>[]
+  }
+
+  const payload: BackupPayload = {
+    schemaVersion: 1,
+    createdAt: new Date().toISOString(),
+    tables,
+  }
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..+/, '').replace('T', '-')
+  const fileName = `${backupType}-stoka-${stamp}.json`
+  const filePath = path.join(backupDir(), fileName)
+  const body = JSON.stringify(payload, null, 2)
+  await writeFile(filePath, body)
+  const fileStats = await stat(filePath)
+  const checksum = crypto.createHash('sha256').update(body).digest('hex')
+  const id = createId('BACKUP')
+  await pool.query(
+    `insert into backup_files
+      (id, file_name, file_path, file_size_bytes, checksum, backup_type, status, created_by, completed_at, message)
+     values ($1, $2, $3, $4, $5, $6, 'completed', $7, now(), $8)`,
+    [id, fileName, filePath, fileStats.size, checksum, backupType, userId ?? null, '备份完成'],
+  )
+  await logOperation(pool, {
+    userId,
+    actionType: 'create',
+    objectType: 'backup',
+    objectId: id,
+    newValue: { fileName, backupType, checksum },
+  })
+  return { id, fileName, filePath, fileSizeBytes: fileStats.size, checksum, backupType, status: 'completed' }
+}
+
+async function readBackup(pool: Queryable, id: string): Promise<BackupPayload> {
+  const result = await pool.query<{ file_path: string }>('select file_path from backup_files where id = $1', [id])
+  const row = result.rows[0]
+  if (!row) {
+    throw new HttpError(404, '备份文件不存在')
+  }
+  const body = await readFile(row.file_path, 'utf8')
+  return parseBackupPayload(body)
+}
+
+async function restoreBackup(pool: Queryable, backupId: string, userId: string | undefined) {
+  const payload = await readBackup(pool, backupId)
+  const preRestore = await createBackup(pool, userId, 'pre_restore')
+  const jobId = createId('RESTORE')
+
+  await withTransaction(pool, async (client) => {
+    await client.query(
+      `insert into restore_jobs
+        (id, backup_file_id, status, requested_by, pre_restore_backup_file_id, started_at, message)
+       values ($1, $2, 'running', $3, $4, now(), '恢复中')`,
+      [jobId, backupId, userId ?? null, preRestore.id],
+    )
+    for (const table of [...backupTables].reverse()) {
+      await client.query(`delete from ${table}`)
+    }
+    for (const table of backupTables) {
+      const rows = payload.tables[table] ?? []
+      for (const row of rows) {
+        const columns = Object.keys(row)
+        if (columns.length === 0) continue
+        const placeholders = columns.map((_, index) => `$${index + 1}`).join(', ')
+        await client.query(
+          `insert into ${table} (${columns.map(quoteIdentifier).join(', ')}) values (${placeholders})`,
+          columns.map((column) => row[column]),
+        )
+      }
+    }
+    await client.query(
+      `update restore_jobs set status = 'completed', completed_at = now(), message = '恢复完成' where id = $1`,
+      [jobId],
+    )
+  })
+
+  await logOperation(pool, {
+    userId,
+    actionType: 'restore',
+    objectType: 'backup',
+    objectId: backupId,
+    newValue: { restoreJobId: jobId, preRestoreBackupFileId: preRestore.id },
+  })
+  return { id: jobId, backupFileId: backupId, preRestoreBackupFileId: preRestore.id, status: 'completed' }
+}
+
+export function createBackupRoutes() {
+  const router = Router()
+
+  router.get('/backups', requireAuth, requireRole('admin'), async (request, response, next) => {
+    try {
+      const result = await request.pool.query('select * from backup_files order by created_at desc')
+      response.json({ rows: result.rows })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  router.post('/backups', requireAuth, requireRole('admin'), async (request, response, next) => {
+    try {
+      response.status(201).json({ row: await createBackup(request.pool, request.currentUser?.id, 'manual') })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  router.post('/backups/import', requireAuth, requireRole('admin'), upload.single('file'), async (request, response, next) => {
+    try {
+      if (!request.file) {
+        response.status(400).json({ message: '请选择备份文件' })
+        return
+      }
+      const payload = parseBackupPayload(request.file.buffer.toString('utf8'))
+      await mkdir(backupDir(), { recursive: true })
+      const id = createId('BACKUP')
+      const fileName = `imported-${Date.now()}-${safeFileName(request.file.originalname || 'backup.json')}`
+      const filePath = path.join(backupDir(), fileName)
+      const body = JSON.stringify(payload, null, 2)
+      await writeFile(filePath, body)
+      const fileStats = await stat(filePath)
+      const checksum = crypto.createHash('sha256').update(body).digest('hex')
+      await request.pool.query(
+        `insert into backup_files
+          (id, file_name, file_path, file_size_bytes, checksum, backup_type, status, created_by, completed_at, message)
+         values ($1, $2, $3, $4, $5, 'imported', 'completed', $6, now(), '导入完成')`,
+        [id, fileName, filePath, fileStats.size, checksum, request.currentUser?.id ?? null],
+      )
+      response.status(201).json({ row: { id, fileName, filePath, fileSizeBytes: fileStats.size, checksum } })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  router.post('/backups/:id/restore', requireAuth, requireRole('admin'), async (request, response, next) => {
+    try {
+      if (!isRecord(request.body) || request.body.confirmation !== restoreConfirmationText) {
+        throw new HttpError(400, `请输入${restoreConfirmationText}后再恢复备份`)
+      }
+      response.json({ row: await restoreBackup(request.pool, String(request.params.id), request.currentUser?.id) })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  return router
+}

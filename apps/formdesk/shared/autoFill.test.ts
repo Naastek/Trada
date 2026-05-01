@@ -1,0 +1,183 @@
+import { describe, expect, it } from 'vitest'
+
+import { createBlankDraftValues } from './draftModel'
+import { recognizeDraftFromRawInput } from './autoFill'
+import type { BootstrapPayload } from './types'
+
+const bootstrap: BootstrapPayload = {
+  currentUser: {
+    id: 'user-1',
+    username: 'chen',
+    role: 'user',
+    name: '陈经理',
+    phone: '13800000000',
+    createdAt: '',
+    updatedAt: '',
+  },
+  masterData: {
+    customers: [{ id: 'customer-tastient', name: '塔斯汀餐饮管理有限公司', shortName: '塔斯汀' }],
+    upstreamCompanies: [
+      { id: 'upstream-xingshuangyao', name: '星双耀食品供应链有限公司', shortName: '星双耀' },
+    ],
+    serviceCompanies: [{ id: 'service-giverny', name: '吉维尼（上海）实业发展有限公司', shortName: '吉维尼' }],
+    products: [
+      {
+        id: 'product-butter',
+        officialName: '维艺起酥油',
+        aliasName: '起酥油',
+        specification: '16kg/箱',
+        unit: '箱',
+      },
+    ],
+    contracts: [
+      {
+        id: 'contract-downstream',
+        customerId: 'customer-tastient',
+        contractNumber: 'DOWN-2026-001',
+        contractType: 'downstream',
+        addedDate: '2026-04-27',
+        description: '销售合同',
+      },
+    ],
+    warehouses: [
+      {
+        id: 'warehouse-xuzhou',
+        customerId: 'customer-tastient',
+        destinationName: '徐州',
+        warehouseName: '徐州',
+        receiverName: '塔斯汀单证室',
+        receiverPhone: '19306220816',
+        receiverAddress: '江苏省徐州市泉山区苏山街道二环北路西延线（万纬冷链物流园）',
+      },
+    ],
+  },
+  documentDefaults: {
+    operatorName: '陈经理',
+    operatorPhone: '13800000000',
+  },
+  signingPresets: [],
+}
+
+describe('recognizeDraftFromRawInput', () => {
+  it('matches remembered customer and product while filling free text route and driver fields', () => {
+    const result = recognizeDraftFromRawInput(
+      bootstrap,
+      createBlankDraftValues(bootstrap),
+      '4月27日 塔斯汀 起酥油 天津-武汉 1875箱 车号沪A12345 车型4.2米 司机李强 13700000000 身份证310101199001011234 铅封1个',
+    )
+
+    expect(result.draftValues.customerId).toBe('customer-tastient')
+    expect(result.draftValues.productId).toBe('product-butter')
+    expect(result.draftValues.pickupWarehouseName).toBe('天津')
+    expect(result.draftValues.originName).toBe('天津')
+    expect(result.draftValues.destinationName).toBe('武汉')
+    expect(result.draftValues.receiverWarehouseName).toBe('武汉')
+    expect(result.draftValues.vehicleNumber).toBe('沪A12345')
+    expect(result.draftValues.shipmentQuantity).toBe('1875')
+    expect(result.draftValues.pickupTonnage).toBe('30吨')
+    expect(result.stats.recognizedCount).toBe(11)
+    expect(result.stats.matchedCount).toBe(11)
+    expect(result.stats.pendingCount).toBe(0)
+  })
+
+  it('matches remembered contract numbers into the corresponding contract field', () => {
+    const result = recognizeDraftFromRawInput(
+      bootstrap,
+      createBlankDraftValues(bootstrap),
+      '合同编号DOWN-2026-001 塔斯汀 起酥油 天津-武汉',
+    )
+
+    expect(result.draftValues.downstreamContractNumber).toBe('DOWN-2026-001')
+    expect(result.draftValues.upstreamContractNumber).toBe('')
+    expect(result.stats.matchedCount).toBe(4)
+  })
+
+  it('matches remembered upstream company names from raw text', () => {
+    const result = recognizeDraftFromRawInput(
+      bootstrap,
+      createBlankDraftValues(bootstrap),
+      '星双耀 塔斯汀 起酥油 天津-武汉 1875箱',
+    )
+
+    expect(result.draftValues.upstreamCompanyName).toBe('星双耀食品供应链有限公司')
+    expect(result.stats.matchedCount).toBeGreaterThanOrEqual(3)
+  })
+
+  it('fills receiver data when the recognized destination matches a customer warehouse', () => {
+    const draft = {
+      ...createBlankDraftValues(bootstrap, new Date('2026-04-27T12:00:00+08:00')),
+      customerId: 'customer-tastient',
+    }
+    const result = recognizeDraftFromRawInput(
+      bootstrap,
+      draft,
+      '4月2日 青岛-徐州 1875箱 车号鲁BH3059 签封号：（2个）',
+    )
+
+    expect(result.draftValues.pickupWarehouseName).toBe('青岛')
+    expect(result.draftValues.originName).toBe('青岛')
+    expect(result.draftValues.destinationName).toBe('徐州')
+    expect(result.draftValues.receiverWarehouseName).toBe('徐州')
+    expect(result.draftValues.receiverName).toBe('塔斯汀单证室')
+    expect(result.draftValues.receiverPhone).toBe('19306220816')
+    expect(result.draftValues.receiverAddress).toBe('江苏省徐州市泉山区苏山街道二环北路西延线（万纬冷链物流园）')
+    expect(result.draftValues.sealNumber).toBe('两个')
+    expect(result.draftValues.shipmentQuantity).toBe('1875')
+    expect(result.draftValues.pickupTonnage).toBe('')
+    expect(result.draftValues.pickupDate).toBe('2026-04-02')
+    expect(result.draftValues.shippingDate).toBe('2026-04-02')
+    expect(result.draftValues.arrivalDate).toBe('2026-04-03')
+    expect(result.draftValues.fillDate).toBe('2026-04-27')
+  })
+
+  it('treats the recognized date as the pickup date and derives arrival one day later', () => {
+    const result = recognizeDraftFromRawInput(
+      bootstrap,
+      createBlankDraftValues(bootstrap, new Date('2026-04-27T12:00:00+08:00')),
+      '日期：4月30日 起止地：青岛-徐州 装运数量：1875件',
+    )
+
+    expect(result.draftValues.pickupDate).toBe('2026-04-30')
+    expect(result.draftValues.shippingDate).toBe('2026-04-30')
+    expect(result.draftValues.arrivalDate).toBe('2026-05-01')
+  })
+
+  it('calculates pickup tonnage from shipment quantity and product kilogram specification', () => {
+    const result = recognizeDraftFromRawInput(
+      bootstrap,
+      createBlankDraftValues(bootstrap),
+      '塔斯汀 起酥油 日期：4月2日 起止地：青岛-徐州 装运数量：1875件',
+    )
+
+    expect(result.draftValues.productId).toBe('product-butter')
+    expect(result.draftValues.shipmentQuantity).toBe('1875')
+    expect(result.draftValues.pickupTonnage).toBe('30吨')
+    expect(result.draftValues.lineItems[0].pickupTonnage).toBe('30吨')
+  })
+
+  it('does not fill an empty vehicle type from the next labeled field', () => {
+    const result = recognizeDraftFromRawInput(
+      bootstrap,
+      createBlankDraftValues(bootstrap, new Date('2026-04-27T12:00:00+08:00')),
+      `客户：塔斯汀
+产品：紫维艺
+日期：4月2日
+起止地：青岛-徐州
+车号：
+车型：
+装运数量：1875件
+司机姓名：李德彬
+电话：15376122555
+身份证：372926198610073915
+运价：待定
+铅封号：(1个)`,
+    )
+
+    expect(result.draftValues.vehicleNumber).toBe('')
+    expect(result.draftValues.vehicleType).toBe('')
+    expect(result.draftValues.lineItems[0].vehicleType).toBe('')
+    expect(result.draftValues.shipmentQuantity).toBe('1875')
+    expect(result.draftValues.lineItems[0].shipmentQuantity).toBe('1875')
+    expect(result.draftValues.driverName).toBe('李德彬')
+  })
+})

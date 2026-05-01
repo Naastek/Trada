@@ -1,0 +1,164 @@
+import { describe, expect, it } from 'vitest'
+
+import { resolveDocument } from './documentResolver'
+import type { BootstrapPayload, DraftFormValues } from './types'
+
+const bootstrap: BootstrapPayload = {
+  currentUser: {
+    id: 'user-1',
+    username: 'chen',
+    role: 'user',
+    name: '陈经理',
+    phone: '13800000000',
+    createdAt: '2026-04-27T00:00:00.000Z',
+    updatedAt: '2026-04-27T00:00:00.000Z',
+  },
+  masterData: {
+    customers: [{ id: 'customer-tastient', name: '塔斯汀餐饮管理有限公司', shortName: '塔斯汀' }],
+    upstreamCompanies: [
+      { id: 'upstream-xingshuangyao', name: '星双耀食品供应链有限公司', shortName: '星双耀' },
+    ],
+    serviceCompanies: [
+      { id: 'service-giverny', name: '吉维尼（上海）实业发展有限公司', shortName: '吉维尼' },
+      {
+        id: 'service-nanjing-hengwei',
+        name: '南京恒伟供应链管理有限公司',
+        shortName: '南京恒伟',
+      },
+      {
+        id: 'service-hengwei-shichuang',
+        name: '恒伟实创（上海）食品科技有限公司',
+        shortName: '恒伟实创',
+      },
+    ],
+    products: [
+      {
+        id: 'product-butter',
+        officialName: '维艺起酥油',
+        aliasName: '维益起酥油-16kg',
+        specification: '16kg/箱',
+        unit: '箱',
+      },
+    ],
+    contracts: [],
+    warehouses: [],
+  },
+  documentDefaults: {
+    operatorName: '陈经理',
+    operatorPhone: '13800000000',
+  },
+  signingPresets: [
+    {
+      id: 'preset-signature',
+      kind: 'signature',
+      name: '默认签名',
+      imageData: 'data:image/svg+xml,%3Csvg%3E%3C/svg%3E',
+      isDefault: true,
+    },
+  ],
+}
+
+const draft: DraftFormValues = {
+  serviceCompanyId: 'service-giverny',
+  customerId: 'customer-tastient',
+  productId: 'product-butter',
+  upstreamCompanyName: '星双耀食品供应链有限公司',
+  pickupWarehouseName: '天津仓',
+  originName: '天津',
+  destinationName: '武汉',
+  receiverWarehouseName: '武汉冷链仓',
+  receiverName: '王丽',
+  receiverPhone: '13900000000',
+  receiverAddress: '武汉市东西湖区冷链物流园',
+  vehicleNumber: '沪A12345',
+  vehicleType: '冷藏车',
+  driverName: '李强',
+  driverPhone: '13700000000',
+  driverIdCard: '310101199001011234',
+  pickupDate: '2026-04-27',
+  shippingDate: '2026-04-27',
+  arrivalDate: '2026-04-28',
+  fillDate: '2026-04-27',
+  pickupTonnage: '30吨',
+  shipmentQuantity: '1875',
+  sealNumber: '1个',
+  upstreamContractNumber: 'UP-2026-001',
+  downstreamContractNumber: 'DOWN-2026-001',
+  customerReceivingTime: '上午收货',
+  pickupNotes: '注意温控',
+  deliveryNotes: '到仓联系接收人',
+  lineItems: [
+    {
+      productId: 'product-butter',
+      vehicleNumber: '沪A12345',
+      vehicleType: '冷藏车',
+      driverName: '李强',
+      driverPhone: '13700000000',
+      driverIdCard: '310101199001011234',
+      pickupTonnage: '30吨',
+      shipmentQuantity: '1875',
+      pickupNotes: '注意温控',
+    },
+  ],
+}
+
+describe('resolveDocument', () => {
+  it('resolves remembered customer, service company and product with free text transport fields', () => {
+    const resolved = resolveDocument(bootstrap, draft)
+
+    expect(resolved.pickupDocument.serviceCompanyName).toBe('吉维尼（上海）实业发展有限公司')
+    expect(resolved.pickupDocument.upstreamCompanyName).toBe('星双耀食品供应链有限公司')
+    expect(resolved.pickupDocument.productName).toBe('维艺起酥油')
+    expect(resolved.deliveryDocument.customerName).toBe('塔斯汀餐饮管理有限公司')
+    expect(resolved.deliveryDocument.receiverWarehouseName).toBe('武汉冷链仓')
+    expect(resolved.deliveryDocument.lineItems).toHaveLength(4)
+  })
+
+  it('resolves separate pickup and delivery service companies', () => {
+    const resolved = resolveDocument(bootstrap, {
+      ...draft,
+      pickupServiceCompanyId: 'service-nanjing-hengwei',
+      deliveryServiceCompanyId: 'service-hengwei-shichuang',
+    })
+
+    expect(resolved.pickupDocument.serviceCompanyName).toBe('南京恒伟供应链管理有限公司')
+    expect(resolved.deliveryDocument.serviceCompanyName).toBe('恒伟实创（上海）食品科技有限公司')
+  })
+
+  it('renders empty optional values as slash placeholders', () => {
+    const resolved = resolveDocument(bootstrap, {
+      ...draft,
+      receiverPhone: '',
+      receiverAddress: '',
+      lineItems: [],
+    })
+
+    expect(resolved.deliveryDocument.receiverPhone).toBe('/')
+    expect(resolved.deliveryDocument.receiverAddress).toBe('/')
+    expect(resolved.pickupDocument.lineItems[1].productName).toBe('/')
+  })
+
+  it('carries temporary signature layers without saving document history', () => {
+    const resolved = resolveDocument(bootstrap, draft, {
+      pickup: [
+        {
+          id: 'layer-pickup-signature',
+          kind: 'signature',
+          name: '负责人签名',
+          imageUrl: 'data:image/svg+xml,%3Csvg%3E%3C/svg%3E',
+          x: 720,
+          y: 54,
+          width: 108,
+          height: 36,
+          rotation: -2,
+        },
+      ],
+      delivery: [],
+    })
+
+    expect(resolved.pickupDocument.signatureLayers.pickup).toEqual([
+      expect.objectContaining({ id: 'layer-pickup-signature', name: '负责人签名' }),
+    ])
+    expect(resolved.deliveryDocument.signatureLayers.pickup).toHaveLength(1)
+  })
+})

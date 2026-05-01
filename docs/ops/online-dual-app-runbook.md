@@ -1,0 +1,40 @@
+# Online Dual App Runbook
+
+## Public Routes
+
+- Selector: `http://111.231.23.215/`
+- FormDesk: `http://111.231.23.215/formdesk/`
+- Stoka: `http://111.231.23.215/stoka/`
+
+## Verification
+
+```bash
+curl -sS -o /tmp/verify-root.html -w 'root:%{http_code}\n' http://111.231.23.215/
+curl -sS -o /tmp/verify-formdesk.html -w 'formdesk:%{http_code}\n' http://111.231.23.215/formdesk/
+curl -sS -o /tmp/verify-stoka.html -w 'stoka:%{http_code}\n' http://111.231.23.215/stoka/
+curl -sS -o /tmp/verify-formdesk-bootstrap.json -w 'formdesk_api:%{http_code}\n' http://111.231.23.215/formdesk/api/bootstrap
+curl -sS -o /tmp/verify-stoka-health.json -w 'stoka_health:%{http_code}\n' http://111.231.23.215/stoka/api/health
+curl -sS -o /tmp/verify-stoka-me.json -w 'stoka_me:%{http_code}\n' http://111.231.23.215/stoka/api/me
+```
+
+Expected status codes:
+
+```text
+root:200
+formdesk:200
+stoka:200
+formdesk_api:401
+stoka_health:200
+stoka_me:200
+```
+
+## Services
+
+- FormDesk systemd service: `formdesk`
+- Stoka compose root: `/opt/stoka`
+- Stoka compose command: `sudo docker compose --env-file .env up -d --build`
+- Nginx site config: `/etc/nginx/sites-available/formdesk`
+- Tracked Nginx template: `docs/ops/nginx-trada-dual-app.conf`
+- Local env examples: `apps/formdesk/.env.example`, `apps/stoka/.env.example`
+
+Keep secret values in `.private/ops/` locally and `/opt/stoka/.env` on the server. Do not commit them.

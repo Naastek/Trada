@@ -1,0 +1,127 @@
+# Trada
+
+Trada 是 FormDesk、Stoka 和未来共享 platform/auth host 的统一 Codex 工作区。当前仓库已经初始化 Git，但还没有首个提交。
+
+## 应用组成
+
+- `apps/formdesk/`：FormDesk 制单台。负责新单录入、资料维护、双 A4 预览和提货单/送货单 PDF 导出。
+- `apps/stoka/`：Stoka 进销存/调度应用。负责库存、需求、发运、参数、主数据、备份、账号和操作记录。
+- `apps/platform/`：未来共享登录、会话加载、模块切换和账号中心壳层。
+- `packages/shared/`：跨应用安全共享的代码。
+
+## 目录说明
+
+- `docs/`：迁移记录、运维文档、设计文档和执行计划。
+- `docs/architecture/auth-boundaries.md`：统一认证、账号中心、账号迁移和跨模块身份边界。
+- `docs/domain/stoka-rules.md`：Stoka 业务、计算、权限、备份和 UI 规则。
+- `docs/ops/online-dual-app-runbook.md`：当前线上双应用验证和服务信息。
+- `.codex-local/`：本地 Codex 备份和会话记录，不进入版本控制。
+- `.private/`：本地运维秘密和服务器访问说明，不进入版本控制。
+- `AGENTS.md`：给 coding agent 使用的中文工作指南。
+
+## 快速开始
+
+在根目录安装依赖：
+
+```bash
+npm install
+```
+
+运行 FormDesk：
+
+```bash
+npm run dev:formdesk
+```
+
+- 前端：http://127.0.0.1:5174
+- 后端：http://127.0.0.1:8791
+
+运行 Stoka：
+
+```bash
+npm run dev:stoka
+```
+
+- 前端：http://127.0.0.1:5175
+- 后端默认端口来自 `apps/stoka/server/env.ts`，未配置时为 `3000`
+
+Platform 目前是静态壳层原型，位于 `apps/platform/static/`。
+
+## 常用命令
+
+根目录命令：
+
+```bash
+npm run build
+npm run lint
+npm run test
+```
+
+应用目录命令：
+
+```bash
+npm run dev
+npm run build
+npm run lint
+npm run test:run
+```
+
+Stoka 数据库命令：
+
+```bash
+npm run db:generate
+npm run db:migrate
+npm run db:seed
+```
+
+## 边界规则
+
+FormDesk 和 Stoka 的业务数据必须隔离。客户、产品、仓库、单据、库存、发运、操作日志、签章、备份和应用内权限都属于各自应用，不能混进共享 platform 或 `packages/shared/`。
+
+共享 platform/auth 只能拥有账号用户名、密码哈希、账号状态和登录会话状态。
+
+`packages/shared/` 只放跨应用安全共享的代码，不能放应用专属业务资料、权限逻辑、数据库凭据或生产配置。
+
+更完整的认证和账号迁移规则见 `docs/architecture/auth-boundaries.md`。
+
+Stoka 的 SKU 独立计算、产品客户绑定、客户 DC、仓库映射、操作日志和备份恢复规则见 `docs/domain/stoka-rules.md`。
+
+## 验证
+
+文档改动至少检查路径和链接是否真实存在。
+
+单应用代码改动优先在应用目录运行：
+
+```bash
+npm run test:run
+npm run lint
+npm run build
+```
+
+跨应用、共享包或 platform/auth 改动优先在根目录运行：
+
+```bash
+npm run test
+npm run lint
+npm run build
+```
+
+认证、账号中心或模块切换改动还需要验证登录、切换 FormDesk/Stoka、普通用户权限、账号禁用和退出流程。
+
+## 配置和安全
+
+可以提交 `.env.example` 作为模板。不要提交真实密码、token、private key、证书、生产数据库连接串、生产 `.env`、SQLite/Postgres 数据文件、备份文件或原始 Codex 会话日志。
+
+如果仓库中出现 `.env.production`，提交前必须确认它只包含占位符或非敏感模板值。
+
+服务器访问上下文只保存在本地：
+
+```text
+/Users/junyu/DevProjects/Trada/.private/ops/server-access.md
+```
+
+不要把 SSH 密码、私钥、服务器地址细节或生产凭据复制到 README、应用目录或提交记录里。
+
+## Agent 说明
+
+使用 coding agent 修改本仓库前，请先阅读 `AGENTS.md`。该文件记录了项目边界、常用命令、验证要求和敏感信息处理规则。

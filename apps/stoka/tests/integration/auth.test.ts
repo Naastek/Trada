@@ -1,0 +1,176 @@
+import { createHmac } from 'node:crypto'
+import request from 'supertest'
+import { describe, expect, it } from 'vitest'
+import { createApp } from '../../server/createApp'
+import { createTestPool } from '../fixtures/testDb'
+import { createSeededTestApp } from '../fixtures/testApp'
+
+function authBridgeToken(
+  payload: { username: string; target: 'formdesk' | 'stoka'; exp: number },
+  secret = 'test-bridge-secret',
+): string {
+  const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url')
+  const signature = createHmac('sha256', secret).update(body).digest('base64url')
+  return `${body}.${signature}`
+}
+
+function decodeAuthBridgePayload(token: string): { username: string; target: string; exp: number } {
+  return JSON.parse(Buffer.from(token.split('.')[0], 'base64url').toString('utf8')) as {
+    username: string
+    target: string
+    exp: number
+  }
+}
+
+describe('auth', () => {
+  it('logs in admin and returns current user', async () => {
+    const { app } = await createSeededTestApp()
+    const agent = request.agent(app)
+
+    const login = await agent
+      .post('/api/auth/login')
+      .send({ username: 'admin', password: 'Admin123!' })
+      .expect(200)
+
+    expect(login.body.user.role).toBe('admin')
+    expect(login.headers['set-cookie']?.[0]).toMatch(/^stoka_session=/)
+
+    const me = await agent.get('/api/me').expect(200)
+    expect(me.body.user.username).toBe('admin')
+  })
+
+  it('seeds FormDesk-compatible operator accounts', async () => {
+    const { app } = await createSeededTestApp()
+
+    await request(app)
+      .post('/api/auth/login')
+      .send({ username: 'junyu', password: 'hwscjunyu123321@#' })
+      .expect(200)
+    await request(app)
+      .post('/api/auth/login')
+      .send({ username: 'jessie', password: 'hwscjessie123321@#' })
+      .expect(200)
+    await request(app)
+      .post('/api/auth/login')
+      .send({ username: 'lizizhao', password: 'hwsclizizhao123321@#' })
+      .expect(200)
+  })
+
+  it('issues and accepts authenticated bridge login tokens', async () => {
+    const pool = await createTestPool(true)
+    const app = createApp({ authBridgeSecret: 'test-bridge-secret', pool, useMemorySession: true })
+    const agent = request.agent(app)
+
+    await agent.post('/api/auth/login').send({ username: 'junyu', password: 'hwscjunyu123321@#' }).expect(200)
+
+    const switchToken = await agent.get('/api/auth/switch-token?target=formdesk').expect(200)
+    expect(decodeAuthBridgePayload(switchToken.body.token)).toMatchObject({
+      target: 'formdesk',
+      username: 'junyu',
+    })
+
+    const bridged = request.agent(app)
+    await bridged
+      .post('/api/auth/bridge-login')
+      .send({
+        token: authBridgeToken({
+          exp: Date.now() + 60_000,
+          target: 'stoka',
+          username: 'junyu',
+        }),
+      })
+      .expect(200)
+
+    const me = await bridged.get('/api/me').expect(200)
+    expect(me.body.user.username).toBe('junyu')
+  })
+
+  it('rejects unauthenticated and wrong-target bridge requests', async () => {
+    const pool = await createTestPool(true)
+    const app = createApp({ authBridgeSecret: 'test-bridge-secret', pool, useMemorySession: true })
+
+    await request(app).get('/api/auth/switch-token?target=formdesk').expect(401)
+    await request(app)
+      .post('/api/auth/bridge-login')
+      .send({
+        token: authBridgeToken({
+          exp: Date.now() + 60_000,
+          target: 'formdesk',
+          username: 'junyu',
+        }),
+      })
+      .expect(401)
+  })
+
+  it('rejects expired, forged, malformed, and unknown-user bridge tokens', async () => {
+    const pool = await createTestPool(true)
+    const app = createApp({ authBridgeSecret: 'test-bridge-secret', pool, useMemorySession: true })
+    const expiredToken = authBridgeToken({
+      exp: Date.now() - 1,
+      target: 'stoka',
+      username: 'junyu',
+    })
+    const forgedToken = authBridgeToken(
+      {
+        exp: Date.now() + 60_000,
+        target: 'stoka',
+        username: 'junyu',
+      },
+      'wrong-secret',
+    )
+    const unknownUserToken = authBridgeToken({
+      exp: Date.now() + 60_000,
+      target: 'stoka',
+      username: 'missing-user',
+    })
+
+    await request(app).post('/api/auth/bridge-login').send({ token: expiredToken }).expect(401)
+    await request(app).post('/api/auth/bridge-login').send({ token: forgedToken }).expect(401)
+    await request(app).post('/api/auth/bridge-login').send({ token: 'not-a-token' }).expect(401)
+    await request(app).post('/api/auth/bridge-login').send({ token: unknownUserToken }).expect(401)
+  })
+
+  it('rejects invalid switch-token targets', async () => {
+    const pool = await createTestPool(true)
+    const app = createApp({ authBridgeSecret: 'test-bridge-secret', pool, useMemorySession: true })
+    const agent = request.agent(app)
+
+    await agent.post('/api/auth/login').send({ username: 'junyu', password: 'hwscjunyu123321@#' }).expect(200)
+    await agent.get('/api/auth/switch-token?target=stoka').expect(400)
+  })
+
+  it('rejects wrong password', async () => {
+    const { app } = await createSeededTestApp()
+    await request(app)
+      .post('/api/auth/login')
+      .send({ username: 'admin', password: 'bad' })
+      .expect(401)
+  })
+
+  it('rejects unauthenticated protected routes', async () => {
+    const { app } = await createSeededTestApp()
+    await request(app).get('/api/parameters').expect(401)
+  })
+
+  it('returns a JSON 404 for unknown api routes', async () => {
+    const { app } = await createSeededTestApp()
+    const response = await request(app)
+      .get('/api/route-that-does-not-exist')
+      .expect('Content-Type', /json/)
+      .expect(404)
+
+    expect(response.body.message).toBe('接口不存在')
+  })
+
+  it('allows only admin to access backup management', async () => {
+    const { app, pool } = await createSeededTestApp()
+    await pool.query(
+      `insert into users (id, username, display_name, role, password_hash, status)
+       select 'USER-PLANNER', 'planner', '计划员', 'planner', password_hash, 'active'
+       from users where username = 'admin'`,
+    )
+    const agent = request.agent(app)
+    await agent.post('/api/auth/login').send({ username: 'planner', password: 'Admin123!' }).expect(200)
+    await agent.get('/api/backups').expect(403)
+  })
+})

@@ -1,0 +1,214 @@
+import type {
+  BootstrapPayload,
+  DraftFormValues,
+  SignatureLayer,
+  SignatureLayerState,
+  SigningLayerGeometry,
+  SigningPresetDefaultLayers,
+  SigningPresetRecord,
+} from './types'
+
+export type DocumentSide = 'pickup' | 'delivery'
+
+const SERVICE_STAMP_LAYER_PREFIX = 'auto-service-stamp'
+const USER_SIGNATURE_LAYER_PREFIX = 'auto-user-signature'
+
+export const DEFAULT_LAYER_GEOMETRY = {
+  pickup: {
+    stamp: { x: 307, y: -21, width: 252, height: 156, rotation: -6 },
+    signature: { x: 636, y: 37, width: 232, height: 84, rotation: -3 },
+  },
+  delivery: {
+    stamp: { x: 257, y: -29, width: 252, height: 156, rotation: -6 },
+    signature: { x: 577, y: 27, width: 232, height: 84, rotation: -3 },
+  },
+} satisfies Record<DocumentSide, Record<SigningPresetRecord['kind'], SigningLayerGeometry>>
+
+export function getSigningPresetDefaultLayers(
+  preset: Pick<SigningPresetRecord, 'kind' | 'defaultLayers'>,
+): SigningPresetDefaultLayers {
+  return {
+    pickup: {
+      ...DEFAULT_LAYER_GEOMETRY.pickup[preset.kind],
+      ...(preset.defaultLayers?.pickup ?? {}),
+    },
+    delivery: {
+      ...DEFAULT_LAYER_GEOMETRY.delivery[preset.kind],
+      ...(preset.defaultLayers?.delivery ?? {}),
+    },
+  }
+}
+
+export function createEmptySignatureLayers(): SignatureLayerState {
+  return { pickup: [], delivery: [] }
+}
+
+export function createSignatureLayerFromPreset(
+  preset: SigningPresetRecord,
+  side: DocumentSide,
+  offsetIndex: number,
+  id = `${preset.kind}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+): SignatureLayer {
+  const base = getSigningPresetDefaultLayers(preset)[side]
+
+  return {
+    id,
+    presetId: preset.id,
+    kind: preset.kind,
+    name: preset.name,
+    imageUrl: preset.imageData,
+    x: base.x + offsetIndex * 10,
+    y: base.y + offsetIndex * 8,
+    width: base.width,
+    height: base.height,
+    rotation: base.rotation,
+  }
+}
+
+function serviceStampLayerId(side: DocumentSide, presetId: string): string {
+  return `${SERVICE_STAMP_LAYER_PREFIX}-${side}-${presetId}`
+}
+
+function isServiceStampLayer(layer: SignatureLayer): boolean {
+  return layer.id.startsWith(`${SERVICE_STAMP_LAYER_PREFIX}-`)
+}
+
+function userSignatureLayerId(side: DocumentSide, userId: string): string {
+  return `${USER_SIGNATURE_LAYER_PREFIX}-${side}-${userId}`
+}
+
+function isUserSignatureLayer(layer: SignatureLayer): boolean {
+  return layer.id.startsWith(`${USER_SIGNATURE_LAYER_PREFIX}-`)
+}
+
+function applySideServiceStamp(
+  layers: SignatureLayer[],
+  preset: SigningPresetRecord | null,
+  side: DocumentSide,
+): SignatureLayer[] {
+  const expectedLayerId = preset ? serviceStampLayerId(side, preset.id) : ''
+  const preservedLayers = layers.filter((layer) => {
+    if (!isServiceStampLayer(layer)) {
+      return true
+    }
+
+    return layer.id === expectedLayerId
+  })
+
+  if (!preset || preservedLayers.some((layer) => layer.id === expectedLayerId)) {
+    return preservedLayers
+  }
+
+  return [
+    ...preservedLayers,
+    createSignatureLayerFromPreset(preset, side, 0, expectedLayerId),
+  ]
+}
+
+export function applyServiceCompanyStampLayers(
+  bootstrap: BootstrapPayload,
+  draft: Pick<DraftFormValues, 'serviceCompanyId' | 'pickupServiceCompanyId' | 'deliveryServiceCompanyId'>,
+  signatureLayers: SignatureLayerState = createEmptySignatureLayers(),
+): SignatureLayerState {
+  const pickupPreset =
+    bootstrap.signingPresets.find(
+      (record) =>
+        record.kind === 'stamp' &&
+        record.serviceCompanyId === (draft.pickupServiceCompanyId || draft.serviceCompanyId),
+    ) ?? null
+  const deliveryPreset =
+    bootstrap.signingPresets.find(
+      (record) =>
+        record.kind === 'stamp' &&
+        record.serviceCompanyId === (draft.deliveryServiceCompanyId || draft.serviceCompanyId),
+    ) ?? null
+  const next: SignatureLayerState = {
+    pickup: applySideServiceStamp(signatureLayers.pickup ?? [], pickupPreset, 'pickup'),
+    delivery: applySideServiceStamp(signatureLayers.delivery ?? [], deliveryPreset, 'delivery'),
+  }
+
+  if (next.pickup === signatureLayers.pickup && next.delivery === signatureLayers.delivery) {
+    return signatureLayers
+  }
+
+  return next
+}
+
+function applySideUserSignature(
+  layers: SignatureLayer[],
+  preset: SigningPresetRecord | null,
+  side: DocumentSide,
+  userId: string,
+): SignatureLayer[] {
+  const expectedLayerId = side === 'pickup' && preset ? userSignatureLayerId(side, userId) : ''
+  const preservedLayers = layers.filter((layer) => {
+    if (!isUserSignatureLayer(layer)) {
+      return true
+    }
+
+    return layer.id === expectedLayerId
+  })
+
+  if (side !== 'pickup' || !preset || preservedLayers.some((layer) => layer.id === expectedLayerId)) {
+    return preservedLayers
+  }
+
+  return [
+    ...preservedLayers,
+    createSignatureLayerFromPreset(preset, side, 0, expectedLayerId),
+  ]
+}
+
+export function applyUserSignatureLayers(
+  bootstrap: BootstrapPayload,
+  signatureLayers: SignatureLayerState = createEmptySignatureLayers(),
+): SignatureLayerState {
+  const signatureImage = bootstrap.currentUser.signatureImage?.trim() ?? ''
+  const ownedPresets = bootstrap.signingPresets.filter(
+    (record) => record.kind === 'signature' && record.userId === bootstrap.currentUser.id,
+  )
+  const preset: SigningPresetRecord | null =
+    ownedPresets.find((record) => record.isDefault) ??
+    ownedPresets[0] ??
+    (signatureImage
+      ? {
+          id: `user-signature-${bootstrap.currentUser.id}`,
+          kind: 'signature',
+          name: `${bootstrap.currentUser.name || bootstrap.currentUser.username}签名`,
+          imageData: signatureImage,
+          userId: bootstrap.currentUser.id,
+          isDefault: false,
+        }
+      : null)
+  const next: SignatureLayerState = {
+    pickup: applySideUserSignature(
+      signatureLayers.pickup ?? [],
+      preset,
+      'pickup',
+      bootstrap.currentUser.id,
+    ),
+    delivery: applySideUserSignature(
+      signatureLayers.delivery ?? [],
+      preset,
+      'delivery',
+      bootstrap.currentUser.id,
+    ),
+  }
+
+  if (next.pickup === signatureLayers.pickup && next.delivery === signatureLayers.delivery) {
+    return signatureLayers
+  }
+
+  return next
+}
+
+export function applyAutomaticSigningLayers(
+  bootstrap: BootstrapPayload,
+  draft: Pick<DraftFormValues, 'serviceCompanyId' | 'pickupServiceCompanyId' | 'deliveryServiceCompanyId'>,
+  signatureLayers: SignatureLayerState = createEmptySignatureLayers(),
+): SignatureLayerState {
+  return applyUserSignatureLayers(
+    bootstrap,
+    applyServiceCompanyStampLayers(bootstrap, draft, signatureLayers),
+  )
+}

@@ -1,0 +1,426 @@
+import type { BootstrapPayload, DraftFormValues, DraftLineItem, ProductRecord, WarehouseRecord } from './types'
+
+const DETAIL_LINE_COUNT = 4
+export const DEFAULT_ARRIVAL_OFFSET_DAYS = 1
+const MS_PER_DAY = 24 * 60 * 60 * 1000
+
+export function todayInputValue(now = new Date()): string {
+  const year = now.getFullYear()
+  const month = `${now.getMonth() + 1}`.padStart(2, '0')
+  const day = `${now.getDate()}`.padStart(2, '0')
+
+  return `${year}-${month}-${day}`
+}
+
+function parseInputDate(value: string): Date | null {
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+
+  if (!match) {
+    return null
+  }
+
+  const [, yearText, monthText, dayText] = match
+  const year = Number.parseInt(yearText, 10)
+  const month = Number.parseInt(monthText, 10)
+  const day = Number.parseInt(dayText, 10)
+  const date = new Date(Date.UTC(year, month - 1, day))
+
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    return null
+  }
+
+  return date
+}
+
+function formatInputDate(date: Date): string {
+  const year = date.getUTCFullYear()
+  const month = `${date.getUTCMonth() + 1}`.padStart(2, '0')
+  const day = `${date.getUTCDate()}`.padStart(2, '0')
+
+  return `${year}-${month}-${day}`
+}
+
+export function addDaysToInputDate(value: string, days: number): string {
+  const date = parseInputDate(value)
+
+  if (!date || !Number.isFinite(days)) {
+    return value
+  }
+
+  date.setUTCDate(date.getUTCDate() + Math.trunc(days))
+
+  return formatInputDate(date)
+}
+
+export function calculateArrivalDate(
+  pickupDate: string,
+  offsetDays = DEFAULT_ARRIVAL_OFFSET_DAYS,
+): string {
+  return pickupDate ? addDaysToInputDate(pickupDate, offsetDays) : ''
+}
+
+export function calculateDateOffsetDays(startDate: string, endDate: string): number | null {
+  const start = parseInputDate(startDate)
+  const end = parseInputDate(endDate)
+
+  if (!start || !end) {
+    return null
+  }
+
+  return Math.round((end.getTime() - start.getTime()) / MS_PER_DAY)
+}
+
+export function readArrivalOffsetDays(
+  pickupDate: string,
+  arrivalDate: string,
+  fallback = DEFAULT_ARRIVAL_OFFSET_DAYS,
+): number {
+  return calculateDateOffsetDays(pickupDate, arrivalDate) ?? fallback
+}
+
+export function createEmptyLineItem(): DraftLineItem {
+  return {
+    productId: '',
+    vehicleNumber: '',
+    vehicleType: '',
+    driverName: '',
+    driverPhone: '',
+    driverIdCard: '',
+    pickupTonnage: '',
+    shipmentQuantity: '',
+    pickupNotes: '',
+  }
+}
+
+export function parseKilogramsPerUnit(specification: string): number | null {
+  const match = specification.replace(/\s+/g, '').match(/(\d+(?:\.\d+)?)(?:kg|千克|公斤)/i)
+
+  if (!match) {
+    return null
+  }
+
+  const value = Number.parseFloat(match[1])
+
+  return Number.isFinite(value) && value > 0 ? value : null
+}
+
+function parseShipmentQuantity(value: string): number | null {
+  const match = value.replace(/,/g, '').match(/\d+(?:\.\d+)?/)
+
+  if (!match) {
+    return null
+  }
+
+  const quantity = Number.parseFloat(match[0])
+
+  return Number.isFinite(quantity) && quantity > 0 ? quantity : null
+}
+
+function formatTons(value: number): string {
+  const rounded = Math.round(value * 1000) / 1000
+  const text = Number.isInteger(rounded)
+    ? String(rounded)
+    : rounded.toFixed(3).replace(/0+$/, '').replace(/\.$/, '')
+
+  return `${text}吨`
+}
+
+export function calculatePickupTonnage(
+  product: ProductRecord | null | undefined,
+  shipmentQuantity: string,
+): string {
+  const kilogramsPerUnit = product ? parseKilogramsPerUnit(product.specification) : null
+  const quantity = parseShipmentQuantity(shipmentQuantity)
+
+  if (!kilogramsPerUnit || !quantity) {
+    return ''
+  }
+
+  return formatTons((quantity * kilogramsPerUnit) / 1000)
+}
+
+function pickExistingId<T extends { id: string }>(records: T[], current: string): string {
+  return records.some((record) => record.id === current) ? current : ''
+}
+
+function matchesKeyword(record: { name: string; shortName?: string }, keyword: string): boolean {
+  return record.name.includes(keyword) || Boolean(record.shortName?.includes(keyword))
+}
+
+function findDefaultServiceCompanyId(bootstrap: BootstrapPayload): string {
+  const username = bootstrap.currentUser.username
+  const keyword = username === 'lizizhao' ? '恒伟实创' : username === 'jessie' ? '吉维尼' : ''
+
+  if (keyword) {
+    const matched = bootstrap.masterData.serviceCompanies.find((company) =>
+      matchesKeyword(company, keyword),
+    )
+
+    if (matched) {
+      return matched.id
+    }
+  }
+
+  return bootstrap.masterData.serviceCompanies[0]?.id ?? ''
+}
+
+function findPermittedCustomerId(bootstrap: BootstrapPayload): string {
+  return bootstrap.currentUser.customerIds?.find((customerId) =>
+    bootstrap.masterData.customers.some((customer) => customer.id === customerId),
+  ) ?? ''
+}
+
+function findDefaultCustomerId(bootstrap: BootstrapPayload): string {
+  const username = bootstrap.currentUser.username
+  const keyword = username === 'lizizhao' ? '正新' : username === 'jessie' ? '塔斯汀' : ''
+
+  if (!keyword) {
+    return findPermittedCustomerId(bootstrap)
+  }
+
+  return bootstrap.masterData.customers.find((customer) => matchesKeyword(customer, keyword))?.id ??
+    findPermittedCustomerId(bootstrap)
+}
+
+function pickServiceCompanyId(bootstrap: BootstrapPayload, serviceCompanyId: string | undefined): string {
+  return bootstrap.masterData.serviceCompanies.some((company) => company.id === serviceCompanyId)
+    ? serviceCompanyId ?? ''
+    : ''
+}
+
+export function applyCustomerServiceCompanyDefaults(
+  values: DraftFormValues,
+  bootstrap: BootstrapPayload,
+): DraftFormValues {
+  const customer = bootstrap.masterData.customers.find((record) => record.id === values.customerId) ?? null
+  const pickupServiceCompanyId = pickServiceCompanyId(
+    bootstrap,
+    customer?.pickupServiceCompanyId || values.pickupServiceCompanyId || values.serviceCompanyId,
+  )
+  const deliveryServiceCompanyId = pickServiceCompanyId(
+    bootstrap,
+    customer?.deliveryServiceCompanyId || values.deliveryServiceCompanyId || values.serviceCompanyId,
+  )
+  const serviceCompanyId = deliveryServiceCompanyId || pickupServiceCompanyId || values.serviceCompanyId
+
+  return {
+    ...values,
+    serviceCompanyId,
+    pickupServiceCompanyId,
+    deliveryServiceCompanyId,
+  }
+}
+
+function normalizeWarehouseKey(value: string): string {
+  return value
+    .replace(/[（）()]/g, '')
+    .replace(/\s+/g, '')
+    .replace(/仓库?$/, '')
+    .trim()
+}
+
+export function findReceiverWarehouseMatch(
+  bootstrap: BootstrapPayload,
+  customerId: string,
+  warehouseName: string,
+): WarehouseRecord | null {
+  const source = normalizeWarehouseKey(warehouseName)
+
+  if (!customerId || !source) {
+    return null
+  }
+
+  return (
+    bootstrap.masterData.warehouses.find((warehouse) => {
+      if (warehouse.customerId !== customerId) {
+        return false
+      }
+
+      return [warehouse.destinationName, warehouse.warehouseName]
+        .map(normalizeWarehouseKey)
+        .filter(Boolean)
+        .some((candidate) => candidate === source)
+    }) ?? null
+  )
+}
+
+export function syncReceiverWarehouseFromMasterData(
+  values: DraftFormValues,
+  bootstrap: BootstrapPayload,
+): DraftFormValues {
+  const warehouse = findReceiverWarehouseMatch(
+    bootstrap,
+    values.customerId,
+    values.receiverWarehouseName || values.destinationName,
+  )
+
+  if (!warehouse) {
+    return values
+  }
+
+  return {
+    ...values,
+    destinationName: warehouse.destinationName,
+    receiverWarehouseName: warehouse.warehouseName,
+    receiverName: warehouse.receiverName,
+    receiverPhone: warehouse.receiverPhone,
+    receiverAddress: warehouse.receiverAddress,
+  }
+}
+
+export function normalizeLineItems(
+  bootstrap: BootstrapPayload,
+  current?: Partial<DraftFormValues>,
+): DraftLineItem[] {
+  const source =
+    current?.lineItems && current.lineItems.length > 0
+      ? current.lineItems
+      : [
+          {
+            productId: current?.productId ?? '',
+            vehicleNumber: current?.vehicleNumber ?? '',
+            vehicleType: current?.vehicleType ?? '',
+            driverName: current?.driverName ?? '',
+            driverPhone: current?.driverPhone ?? '',
+            driverIdCard: current?.driverIdCard ?? '',
+            pickupTonnage: current?.pickupTonnage ?? '',
+            shipmentQuantity: current?.shipmentQuantity ?? '',
+            pickupNotes: current?.pickupNotes ?? '',
+          },
+        ]
+
+  const normalized = source.slice(0, DETAIL_LINE_COUNT).map((item) => ({
+    productId: pickExistingId(bootstrap.masterData.products, item.productId ?? ''),
+    vehicleNumber: item.vehicleNumber ?? '',
+    vehicleType: item.vehicleType ?? '',
+    driverName: item.driverName ?? '',
+    driverPhone: item.driverPhone ?? '',
+    driverIdCard: item.driverIdCard ?? '',
+    pickupTonnage: item.pickupTonnage ?? '',
+    shipmentQuantity: item.shipmentQuantity ?? '',
+    pickupNotes: item.pickupNotes ?? '',
+  }))
+
+  while (normalized.length < DETAIL_LINE_COUNT) {
+    normalized.push(createEmptyLineItem())
+  }
+
+  return normalized
+}
+
+export function syncDraftFromLineItems(
+  values: DraftFormValues,
+  bootstrap?: BootstrapPayload,
+): DraftFormValues {
+  const lineItems = values.lineItems.map((item, index) => {
+    const productId = item.productId || (index === 0 ? values.productId : '')
+    const product = bootstrap?.masterData.products.find((record) => record.id === productId) ?? null
+    const calculatedTonnage = calculatePickupTonnage(product, item.shipmentQuantity || values.shipmentQuantity)
+
+    return {
+      ...item,
+      productId,
+      pickupTonnage: calculatedTonnage || item.pickupTonnage,
+    }
+  })
+  const primary =
+    lineItems.find((item) => item.productId.trim() || item.shipmentQuantity.trim()) ??
+    lineItems[0] ??
+    createEmptyLineItem()
+
+  return {
+    ...values,
+    lineItems,
+    productId: primary.productId || values.productId,
+    vehicleNumber: primary.vehicleNumber || values.vehicleNumber,
+    vehicleType: primary.vehicleType || values.vehicleType,
+    driverName: primary.driverName || values.driverName,
+    driverPhone: primary.driverPhone || values.driverPhone,
+    driverIdCard: primary.driverIdCard || values.driverIdCard,
+    pickupTonnage: primary.pickupTonnage || calculatePickupTonnage(
+      bootstrap?.masterData.products.find((record) => record.id === (primary.productId || values.productId)),
+      primary.shipmentQuantity || values.shipmentQuantity,
+    ) || values.pickupTonnage,
+    shipmentQuantity: primary.shipmentQuantity || values.shipmentQuantity,
+    pickupNotes: primary.pickupNotes || values.pickupNotes,
+  }
+}
+
+export function createBlankDraftValues(
+  bootstrap: BootstrapPayload,
+  now = new Date(),
+): DraftFormValues {
+  const today = todayInputValue(now)
+  const values: DraftFormValues = {
+    serviceCompanyId: findDefaultServiceCompanyId(bootstrap),
+    customerId: findDefaultCustomerId(bootstrap),
+    productId: '',
+    upstreamCompanyName: bootstrap.masterData.upstreamCompanies[0]?.name ?? '',
+    pickupWarehouseName: '',
+    originName: '',
+    destinationName: '',
+    receiverWarehouseName: '',
+    receiverName: '',
+    receiverPhone: '',
+    receiverAddress: '',
+    vehicleNumber: '',
+    vehicleType: '',
+    driverName: '',
+    driverPhone: '',
+    driverIdCard: '',
+    pickupDate: today,
+    shippingDate: today,
+    arrivalDate: calculateArrivalDate(today),
+    fillDate: today,
+    pickupTonnage: '',
+    shipmentQuantity: '',
+    sealNumber: '',
+    upstreamContractNumber: '',
+    downstreamContractNumber: '',
+    customerReceivingTime: '',
+    pickupNotes: '',
+    deliveryNotes: '',
+    lineItems: normalizeLineItems(bootstrap),
+  }
+
+  return syncDraftFromLineItems(applyCustomerServiceCompanyDefaults(values, bootstrap), bootstrap)
+}
+
+export function getDraftExportMissingFields(values: DraftFormValues): string[] {
+  const missing: string[] = []
+
+  if (!(values.pickupServiceCompanyId || values.serviceCompanyId).trim()) missing.push('提货抬头')
+  if (!(values.deliveryServiceCompanyId || values.serviceCompanyId).trim()) missing.push('送货抬头')
+  if (!values.customerId.trim()) missing.push('客户')
+  if (!values.productId.trim()) missing.push('产品')
+  if (!values.upstreamCompanyName.trim()) missing.push('上游公司')
+  if (!values.pickupWarehouseName.trim()) missing.push('提货仓')
+  if (!values.receiverWarehouseName.trim()) missing.push('收货仓')
+  if (!values.receiverName.trim()) missing.push('接收人')
+  if (!values.upstreamContractNumber.trim()) missing.push('合同编号')
+  if (!values.vehicleNumber.trim()) missing.push('车牌号')
+  if (!values.driverName.trim()) missing.push('司机')
+
+  return missing
+}
+
+export function getDraftAttentionMissingFields(values: DraftFormValues): string[] {
+  const missing = new Set(getDraftExportMissingFields(values))
+
+  if (!values.pickupDate.trim()) missing.add('提货日期')
+  if (!values.receiverPhone.trim()) missing.add('接收电话')
+  if (!values.receiverAddress.trim()) missing.add('接收地址')
+  if (!values.arrivalDate.trim()) missing.add('到货日期')
+  if (!values.customerReceivingTime.trim()) missing.add('客户收货时间')
+  if (!values.vehicleType.trim()) missing.add('车型')
+  if (!values.driverPhone.trim()) missing.add('司机电话')
+  if (!values.driverIdCard.trim()) missing.add('司机身份证')
+  if (!values.sealNumber.trim()) missing.add('铅封号')
+  if (!values.fillDate.trim()) missing.add('填表日期')
+
+  return Array.from(missing)
+}

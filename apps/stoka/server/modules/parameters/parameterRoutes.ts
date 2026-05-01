@@ -1,0 +1,22 @@
+import { Router } from 'express'
+import { requireAuth, requireRole } from '../auth/permissions'
+import { listParameters, updateParameter } from './parameterService'
+
+export function createParameterRoutes() {
+  const router = Router()
+  router.get('/parameters', requireAuth, async (request, response, next) => {
+    try {
+      response.json({ rows: await listParameters(request.pool) })
+    } catch (error) {
+      next(error)
+    }
+  })
+  router.patch('/parameters/:key', requireAuth, requireRole('admin', 'planner'), async (request, response, next) => {
+    try {
+      response.json({ row: await updateParameter(request.pool, request.currentUser?.id, String(request.params.key), request.body.value) })
+    } catch (error) {
+      next(error)
+    }
+  })
+  return router
+}

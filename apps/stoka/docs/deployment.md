@@ -1,0 +1,79 @@
+# Stoka 部署说明
+
+## 服务器访问上下文
+
+Server access is shared at the Trada project level.
+Use local-only details in `/Users/junyu/DevProjects/Trada/.private/ops/server-access.md`.
+Do not duplicate SSH passwords or private keys inside app folders.
+
+运行时数据仍按应用隔离：Stoka 的服务、数据库、日志和备份路径只属于 Stoka，不与 FormDesk 或未来 platform auth 数据混用。
+
+## 本地开发
+
+1. 安装 Node.js 24+。
+2. 安装依赖：
+
+```bash
+npm install
+```
+
+3. 配置 `.env`，可从 `.env.example` 复制。
+4. 启动开发服务：
+
+```bash
+npm run dev
+```
+
+没有 Docker 命令时，可以用测试内置的 `pg-mem` 运行自动化测试；生产仍使用 PostgreSQL。
+
+## macOS 本机 Docker 验证
+
+本机可用 Homebrew 安装 Docker CLI、Compose 插件和 Colima：
+
+```bash
+brew install docker docker-compose colima
+colima start --cpu 2 --memory 4 --disk 30
+docker context use colima
+```
+
+验证 Docker 与 Compose：
+
+```bash
+docker run --rm hello-world
+docker compose config
+```
+
+## Ubuntu + Docker Compose
+
+1. 安装 Docker 和 Docker Compose。
+2. 上传项目到服务器。
+3. 在服务器 `/opt/stoka/.env` 设置生产环境变量，至少修改：
+
+```env
+STOKA_POSTGRES_PASSWORD=replace-with-long-random-password
+STOKA_SESSION_SECRET=replace-with-long-random-secret
+AUTH_BRIDGE_SECRET=replace-with-same-secret-as-formdesk
+STOKA_INITIAL_ADMIN_PASSWORD=replace-before-first-seed
+# Optional: {"junyu":"replace-with-password","jessie":"replace-with-password","lizizhao":"replace-with-password"}
+STOKA_COMPAT_USER_PASSWORDS_JSON=
+```
+
+生产环境必须显式配置 `STOKA_SESSION_SECRET` 和 `AUTH_BRIDGE_SECRET`，不能使用开发默认值。FormDesk 兼容账号只会在 `STOKA_COMPAT_USER_PASSWORDS_JSON` 中显式提供初始密码时创建。
+
+4. 启动服务：
+
+```bash
+docker compose --env-file .env up -d --build
+```
+
+容器启动时会自动执行数据库迁移和 seed。首次生产 seed 必须提供 `STOKA_INITIAL_ADMIN_PASSWORD`；已有 admin 用户时不会覆盖现有密码。
+
+5. 查看服务状态：
+
+```bash
+docker compose logs -f app
+```
+
+## 备份目录
+
+备份文件挂载到 Docker volume `backups`，容器内路径为 `/app/backups`。第一版备份恢复 API 在后续 Task 11 完整实现；Task 0-9 先保留表结构和管理员权限入口。

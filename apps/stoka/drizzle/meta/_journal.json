@@ -1,0 +1,48 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1777469561615,
+      "tag": "0000_clumsy_thunderball",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1777474400000,
+      "tag": "0001_editable_operations",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1777476540000,
+      "tag": "0002_dc_safety_default_routes",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1777520000000,
+      "tag": "0003_dc_demand_split_ratio",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1777522000000,
+      "tag": "0004_remove_inventory_batch_no",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1777524000000,
+      "tag": "0005_normalize_inventory_unallocated_qty",
+      "breakpoints": true
+    }
+  ]
+}

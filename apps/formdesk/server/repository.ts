@@ -1,0 +1,2472 @@
+import { randomBytes, randomUUID, createHash, pbkdf2Sync, timingSafeEqual } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+
+import type {
+  CreateRecordInputMap,
+  CreateUserInput,
+  ContractRecord,
+  ContractType,
+  CustomerRecord,
+  MasterDataResourceName,
+  MasterDataSet,
+  ProductRecord,
+  ServiceCompanyRecord,
+  SigningPresetInput,
+  SigningPresetDefaultLayers,
+  SigningPresetKind,
+  SigningPresetRecord,
+  UpdateUserInput,
+  UpdateRecordInputMap,
+  UpstreamCompanyRecord,
+  UserRole,
+  UserRecord,
+  WarehouseRecord,
+} from '../shared/types'
+import { todayInputValue } from '../shared/draftModel'
+import { HttpError } from './httpError'
+
+export interface Repository {
+  close(): void
+  authenticateUser(username: string, password: string): UserRecord | null
+  createSession(userId: string): string
+  getUserByUsername(username: string): UserRecord | null
+  revokeSession(token: string): void
+  getUserBySessionToken(token: string): UserRecord | null
+  getSimulatedUserBySessionToken(token: string): UserRecord | null
+  setSessionSimulatedUser(token: string, userId: string | null): UserRecord | null
+  listUsers(): UserRecord[]
+  createUser(input: CreateUserInput): UserRecord
+  updateUser(id: string, input: UpdateUserInput): UserRecord
+  setUserPassword(id: string, password: string): UserRecord
+  resetUserToInitialPassword(id: string): UserRecord
+  listMasterData(user?: UserRecord): MasterDataSet
+  listRecords<K extends MasterDataResourceName>(resource: K, user?: UserRecord): MasterDataSet[K]
+  createRecord<K extends MasterDataResourceName>(
+    resource: K,
+    payload: CreateRecordInputMap[K],
+    user?: UserRecord,
+  ): MasterDataSet[K][number]
+  updateRecord<K extends MasterDataResourceName>(
+    resource: K,
+    id: string,
+    payload: UpdateRecordInputMap[K],
+    user?: UserRecord,
+  ): MasterDataSet[K][number]
+  deleteRecord(resource: MasterDataResourceName, id: string, user?: UserRecord): void
+  listSigningPresets(user?: UserRecord): SigningPresetRecord[]
+  createSigningPreset(input: SigningPresetInput, user?: UserRecord): SigningPresetRecord
+  updateSigningPreset(id: string, input: SigningPresetInput, user?: UserRecord): SigningPresetRecord
+  deleteSigningPreset(id: string, user?: UserRecord): void
+}
+
+interface CreateRepositoryOptions {
+  sqlitePath: string
+}
+
+const DEFAULT_WAREHOUSES = [
+  ['赣州', '肖体庆', '15867436763', '江西省赣州市经济技术开发区万吉智慧供应链物流园'],
+  ['合肥', '刘国民', '18019971672', '安徽省合肥市瑶海区荆山路与梅山路交叉口丰树现代综合产业园2B-4'],
+  ['济南', '王小林', '15236198198', '山东省济南市长清区顺达路777号'],
+  ['嘉兴', '汪群平', '17758291811', '浙江省桐乡市崇骑线普洛斯物流园a8库二楼一分区'],
+  ['丽水', '兰少华', '18967066283', '浙江省丽水市莲都区南明山街道惠民街963号交普丽水物流园'],
+  ['南昌', '李冲', '13675957524', '江西省南昌市临空经济区龙头岗三路万纬临空物流园3号库'],
+  ['南京', '赵鹏', '13913965485', '江苏省南京市江宁区江宁街道威狮路5号恒伟冷链园2期27号-30号'],
+  ['青岛', '张家于', '15159336009', '山东省青岛市即墨区大信镇天山三路26号的万纬青即墨园区'],
+  ['苏州', '刘宁一', '15962642076', '江苏省苏州市常熟市苏东路3号熙麦长三角时尚供应链枢纽'],
+  ['长春', '林敏杰', '18129420327', '吉林省长春市宽城区机场大路7299号3号库'],
+  ['徐州', '塔斯汀单证室', '19306220816', '江苏省徐州市泉山区苏山街道二环北路西延线（万纬冷链物流园）'],
+  ['兰州', '王占龙', '18993093993', '甘肃省兰州市皋兰县途虎养车兰州仓库西侧230米兰州丰恩皋兰现代物流园'],
+  ['郑州', '贾海洋', '19339973146', '郑州市上街区通航四路与蓝天路交汇往西200米路北普洛斯园区二期B2号库三分区'],
+  ['哈尔滨', '哈尔滨仓', '15331882433', '黑龙江省哈尔滨平房区哈平路集中区哈啤路5号'],
+  ['北京', '刘磊', '18501129255', '北京市平谷区马坊镇陆港西一路1号院3号楼A01一层（劢迪鸿运物流产业园）'],
+  ['呼和浩特', '呼和浩特仓', '18347107254', '内蒙古自治区呼和浩特市土默特左旗台阁牧镇金山热电厂二期东侧热电厂南街北侧1号库、2号库'],
+  ['沈阳', '沈阳仓', '17696652981', '辽宁省沈阳市铁西经济技术开发区十三号路19甲维龙物流园A3-2号库'],
+  ['咸阳', '郭飞飞', '17730631663', '陕西省咸阳市秦都区马庄街道天马大道万纬物流园2-20  外冻库：陕西省西咸新区景平大街27号华瀚冷库1号冷库'],
+  ['天津', '刘双明', '18522637085', '天津市北辰区嘉民陆路港物流中心13号库3单元1323门'],
+  ['驻马店', '杨勇', '13193702505', '河南省驻马店市经济开发区丰树现代综合物流园'],
+  ['乌鲁木齐', '吕新峰', '18599091735', '新疆乌鲁木齐市(第十二师)头屯河区头屯河农场酒花路东四巷11号新疆丽生恒伟供应链管理有限公司'],
+] as const
+
+function nowIso(): string {
+  return new Date().toISOString()
+}
+
+function createId(prefix: string): string {
+  return `${prefix}-${randomUUID()}`
+}
+
+function hashToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex')
+}
+
+function hashPassword(password: string): string {
+  const salt = randomBytes(16).toString('hex')
+  const hash = pbkdf2Sync(password, salt, 120_000, 32, 'sha256').toString('hex')
+
+  return `pbkdf2_sha256$120000$${salt}$${hash}`
+}
+
+function createInitialPassword(username: string): string {
+  return `hwsc${username}123321@#`
+}
+
+const previousInitialPasswords = ['admin123'] as const
+const DEFAULT_ADMIN_USER_ID = 'user-admin'
+const DEFAULT_ADMIN_USERNAME = 'junyu'
+const DEFAULT_GUEST_USER_ID = 'user-guest'
+const DEFAULT_GUEST_USERNAME = 'guest'
+const DEFAULT_GUEST_PASSWORD = 'hwscguest111'
+
+function svgDataUrl(svg: string): string {
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+}
+
+function createDefaultSigningImage(kind: SigningPresetKind): string {
+  if (kind === 'signature') {
+    return svgDataUrl(`
+      <svg xmlns="http://www.w3.org/2000/svg" width="260" height="96" viewBox="0 0 260 96">
+        <rect width="260" height="96" fill="none"/>
+        <text x="24" y="62" fill="#1f2937" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="38" font-weight="600">负责人签名</text>
+      </svg>
+    `)
+  }
+
+  return svgDataUrl(`
+    <svg xmlns="http://www.w3.org/2000/svg" width="220" height="220" viewBox="0 0 220 220">
+      <circle cx="110" cy="110" r="96" fill="none" stroke="#c03232" stroke-width="9"/>
+      <circle cx="110" cy="110" r="54" fill="none" stroke="#c03232" stroke-width="4"/>
+      <text x="110" y="104" text-anchor="middle" fill="#c03232" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="28" font-weight="700">默认图章</text>
+      <text x="110" y="138" text-anchor="middle" fill="#c03232" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="18">FORMDESK</text>
+    </svg>
+  `)
+}
+
+function initialPasswordForUsername(username: string): string {
+  return username === DEFAULT_GUEST_USERNAME ? DEFAULT_GUEST_PASSWORD : createInitialPassword(username)
+}
+
+function cloneGuestDemoMasterData(): MasterDataSet {
+  return {
+    customers: [
+      {
+        id: 'guest-customer-demo',
+        name: '示例客户有限公司',
+        shortName: '示例客户',
+        pickupServiceCompanyId: 'guest-service-demo',
+        deliveryServiceCompanyId: 'guest-service-demo',
+      },
+    ],
+    upstreamCompanies: [
+      { id: 'guest-upstream-demo', name: '示例上游食品有限公司', shortName: '示例上游' },
+    ],
+    serviceCompanies: [
+      { id: 'guest-service-demo', name: '示例供应链服务有限公司', shortName: '示例服务' },
+    ],
+    products: [
+      {
+        id: 'guest-product-demo',
+        officialName: '示例冷冻牛肉粒',
+        aliasName: '示例牛肉粒',
+        specification: '10kg/箱',
+        unit: '箱',
+      },
+    ],
+    contracts: [
+      {
+        id: 'guest-contract-upstream-demo',
+        customerId: 'guest-customer-demo',
+        contractNumber: 'DEMO-UP-2026-001',
+        contractType: 'upstream',
+        addedDate: '2026-04-29',
+        description: '示例采购合同',
+      },
+      {
+        id: 'guest-contract-downstream-demo',
+        customerId: 'guest-customer-demo',
+        contractNumber: 'DEMO-DOWN-2026-001',
+        contractType: 'downstream',
+        addedDate: '2026-04-29',
+        description: '示例销售合同',
+      },
+    ],
+    warehouses: [
+      {
+        id: 'guest-warehouse-demo',
+        customerId: 'guest-customer-demo',
+        destinationName: '示例城市',
+        warehouseName: '示例冷链仓',
+        receiverName: '示例收货人',
+        receiverPhone: '13800000000',
+        receiverAddress: '示例省示例市示例区演示路 1 号',
+      },
+    ],
+  }
+}
+
+function createGuestDemoSigningPresets(): SigningPresetRecord[] {
+  return [
+    {
+      id: 'guest-signing-stamp-demo',
+      kind: 'stamp',
+      name: '示例业务章',
+      imageData: svgDataUrl(`
+        <svg xmlns="http://www.w3.org/2000/svg" width="220" height="220" viewBox="0 0 220 220">
+          <circle cx="110" cy="110" r="96" fill="none" stroke="#c03232" stroke-width="9"/>
+          <circle cx="110" cy="110" r="54" fill="none" stroke="#c03232" stroke-width="4"/>
+          <text x="110" y="104" text-anchor="middle" fill="#c03232" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="28" font-weight="700">示例业务章</text>
+          <text x="110" y="138" text-anchor="middle" fill="#c03232" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="18">DEMO</text>
+        </svg>
+      `),
+      serviceCompanyId: 'guest-service-demo',
+      isDefault: true,
+      defaultLayers: {
+        pickup: { x: 742, y: 10, width: 132, height: 132, rotation: -6 },
+        delivery: { x: 742, y: 618, width: 132, height: 132, rotation: -6 },
+      },
+    },
+  ]
+}
+
+function imageAssetDataUrl(
+  fileName: string,
+  mimeType: string,
+  fallbackKind: SigningPresetKind = 'stamp',
+): string {
+  try {
+    const bytes = readFileSync(new URL(`./assets/${fileName}`, import.meta.url))
+
+    return `data:${mimeType};base64,${bytes.toString('base64')}`
+  } catch {
+    try {
+      const bytes = readFileSync(join(process.cwd(), 'server', 'assets', fileName))
+
+      return `data:${mimeType};base64,${bytes.toString('base64')}`
+    } catch {
+      return createDefaultSigningImage(fallbackKind)
+    }
+  }
+}
+
+function isPlaceholderAccountSignature(imageData: string): boolean {
+  if (!imageData.startsWith('data:image/svg+xml')) {
+    return false
+  }
+
+  return imageData.includes('负责人签名') || imageData.includes(encodeURIComponent('负责人签名'))
+}
+
+function verifyPassword(password: string, storedHash: string): boolean {
+  const [algorithm, iterationsRaw, salt, expectedHash] = storedHash.split('$')
+
+  if (algorithm !== 'pbkdf2_sha256' || !iterationsRaw || !salt || !expectedHash) {
+    return false
+  }
+
+  const iterations = Number.parseInt(iterationsRaw, 10)
+  const actual = pbkdf2Sync(password, salt, iterations, 32, 'sha256')
+  const expected = Buffer.from(expectedHash, 'hex')
+
+  return expected.length === actual.length && timingSafeEqual(actual, expected)
+}
+
+function usesPreviousInitialPassword(passwordHash: string): boolean {
+  return previousInitialPasswords.some((password) => verifyPassword(password, passwordHash))
+}
+
+function ensureSchema(db: DatabaseSync) {
+  db.exec(`
+    pragma foreign_keys = on;
+
+    create table if not exists users (
+      id text primary key,
+      username text not null unique,
+      role text not null default 'user',
+      name text not null,
+      phone text not null default '',
+      signature_image text not null default '',
+      password_hash text not null,
+      initial_password_hash text,
+      created_at text not null,
+      updated_at text not null
+    );
+
+    create table if not exists user_sessions (
+      id text primary key,
+      user_id text not null references users(id) on delete cascade,
+      simulated_user_id text references users(id) on delete set null,
+      session_token_hash text not null unique,
+      created_at text not null,
+      expires_at text not null,
+      revoked_at text
+    );
+
+    create table if not exists user_customer_permissions (
+      user_id text not null references users(id) on delete cascade,
+      customer_id text not null references customers(id) on delete cascade,
+      primary key (user_id, customer_id)
+    );
+
+    create table if not exists customers (
+      id text primary key,
+      name text not null unique,
+      short_name text not null default '',
+      pickup_service_company_id text not null default '',
+      delivery_service_company_id text not null default ''
+    );
+
+    create table if not exists upstream_companies (
+      id text primary key,
+      name text not null unique,
+      short_name text not null default ''
+    );
+
+    create table if not exists service_companies (
+      id text primary key,
+      name text not null unique,
+      short_name text not null default ''
+    );
+
+    create table if not exists products (
+      id text primary key,
+      official_name text not null,
+      alias_name text not null default '',
+      specification text not null default '',
+      unit text not null default ''
+    );
+
+    create table if not exists contracts (
+      id text primary key,
+      customer_id text not null references customers(id) on delete cascade,
+      contract_number text not null unique,
+      contract_type text not null default 'general',
+      added_date text not null default '',
+      description text not null default ''
+    );
+
+    create table if not exists warehouses (
+      id text primary key,
+      customer_id text not null references customers(id) on delete cascade,
+      destination_name text not null,
+      warehouse_name text not null,
+      receiver_name text not null default '',
+      receiver_phone text not null default '',
+      receiver_address text not null default ''
+    );
+
+    create table if not exists signing_presets (
+      id text primary key,
+      kind text not null,
+      name text not null,
+      image_data text not null,
+      user_id text not null default '',
+      service_company_id text not null default '',
+      default_layers text not null default '',
+      is_default integer not null default 0,
+      created_at text not null,
+      updated_at text not null
+    );
+  `)
+
+  const userColumns = (
+    db.prepare('pragma table_info(users)').all() as Array<{ name: string }>
+  ).map((column) => column.name)
+
+  if (!userColumns.includes('initial_password_hash')) {
+    db.exec('alter table users add column initial_password_hash text')
+  }
+
+  if (!userColumns.includes('signature_image')) {
+    db.exec("alter table users add column signature_image text not null default ''")
+  }
+
+  if (!userColumns.includes('role')) {
+    db.exec("alter table users add column role text not null default 'user'")
+  }
+
+  db.prepare("update users set role = 'admin' where id = ? or username = ?").run(
+    DEFAULT_ADMIN_USER_ID,
+    DEFAULT_ADMIN_USERNAME,
+  )
+
+  const sessionColumns = (
+    db.prepare('pragma table_info(user_sessions)').all() as Array<{ name: string }>
+  ).map((column) => column.name)
+
+  if (!sessionColumns.includes('simulated_user_id')) {
+    db.exec("alter table user_sessions add column simulated_user_id text")
+  }
+
+  const signingPresetColumns = (
+    db.prepare('pragma table_info(signing_presets)').all() as Array<{ name: string }>
+  ).map((column) => column.name)
+
+  if (!signingPresetColumns.includes('service_company_id')) {
+    db.exec("alter table signing_presets add column service_company_id text not null default ''")
+  }
+
+  if (!signingPresetColumns.includes('user_id')) {
+    db.exec("alter table signing_presets add column user_id text not null default ''")
+  }
+
+  if (!signingPresetColumns.includes('default_layers')) {
+    db.exec("alter table signing_presets add column default_layers text not null default ''")
+  }
+
+  const customerColumns = (
+    db.prepare('pragma table_info(customers)').all() as Array<{ name: string }>
+  ).map((column) => column.name)
+
+  if (!customerColumns.includes('pickup_service_company_id')) {
+    db.exec("alter table customers add column pickup_service_company_id text not null default ''")
+  }
+
+  if (!customerColumns.includes('delivery_service_company_id')) {
+    db.exec("alter table customers add column delivery_service_company_id text not null default ''")
+  }
+
+  const contractColumns = (
+    db.prepare('pragma table_info(contracts)').all() as Array<{ name: string }>
+  ).map((column) => column.name)
+
+  if (!contractColumns.includes('customer_id')) {
+    db.exec("alter table contracts add column customer_id text not null default ''")
+  }
+
+  if (!contractColumns.includes('added_date')) {
+    db.exec("alter table contracts add column added_date text not null default ''")
+  }
+
+  db.exec("delete from contracts where customer_id = ''")
+  db.prepare("update contracts set added_date = ? where added_date = ''").run(todayInputValue())
+
+  const initialPasswordRows = db
+    .prepare(
+      `select
+         id,
+         username,
+         password_hash as passwordHash,
+         initial_password_hash as initialPasswordHash
+       from users`,
+    )
+    .all() as Array<{
+    id: string
+    username: string
+    passwordHash: string
+    initialPasswordHash: string | null
+  }>
+  const updateInitialPassword = db.prepare('update users set initial_password_hash = ? where id = ?')
+  const updateCurrentAndInitialPassword = db.prepare(
+    `update users
+     set password_hash = ?,
+         initial_password_hash = ?
+     where id = ?`,
+  )
+
+  initialPasswordRows.forEach((row) => {
+    const initialPassword = initialPasswordForUsername(row.username)
+    const nextInitialPasswordHash = hashPassword(initialPassword)
+    const initialHashUsesCurrentFormula = row.initialPasswordHash
+      ? verifyPassword(initialPassword, row.initialPasswordHash)
+      : false
+    const currentPasswordUsesCurrentFormula = verifyPassword(initialPassword, row.passwordHash)
+    const currentPasswordUsesPreviousInitialPassword = usesPreviousInitialPassword(row.passwordHash)
+
+    if (initialHashUsesCurrentFormula) {
+      if (currentPasswordUsesPreviousInitialPassword) {
+        updateCurrentAndInitialPassword.run(nextInitialPasswordHash, nextInitialPasswordHash, row.id)
+      }
+      return
+    }
+
+    if (
+      (row.initialPasswordHash && row.passwordHash === row.initialPasswordHash) ||
+      currentPasswordUsesCurrentFormula ||
+      currentPasswordUsesPreviousInitialPassword
+    ) {
+      updateCurrentAndInitialPassword.run(nextInitialPasswordHash, nextInitialPasswordHash, row.id)
+      return
+    }
+
+    updateInitialPassword.run(nextInitialPasswordHash, row.id)
+  })
+
+  const defaultAdmin = db
+    .prepare(
+      `select
+         id,
+         username,
+         password_hash as passwordHash,
+         initial_password_hash as initialPasswordHash
+       from users
+       where id = ?
+       limit 1`,
+    )
+    .get(DEFAULT_ADMIN_USER_ID) as
+    | {
+        id: string
+        username: string
+        passwordHash: string
+        initialPasswordHash: string | null
+      }
+    | undefined
+
+  if (defaultAdmin) {
+    const existingJunyu = db
+      .prepare('select id from users where username = ?')
+      .get(DEFAULT_ADMIN_USERNAME) as { id: string } | undefined
+    const nextInitialPasswordHash = hashPassword(initialPasswordForUsername(DEFAULT_ADMIN_USERNAME))
+    const currentPasswordUsesInitialPassword =
+      Boolean(defaultAdmin.initialPasswordHash && defaultAdmin.passwordHash === defaultAdmin.initialPasswordHash) ||
+      verifyPassword(initialPasswordForUsername(defaultAdmin.username), defaultAdmin.passwordHash) ||
+      usesPreviousInitialPassword(defaultAdmin.passwordHash)
+
+    if (!existingJunyu || existingJunyu.id === defaultAdmin.id) {
+      db.prepare(
+        `update users
+         set username = ?,
+             role = 'admin',
+             password_hash = ?,
+             initial_password_hash = ?,
+             updated_at = ?
+         where id = ?`,
+      ).run(
+        DEFAULT_ADMIN_USERNAME,
+        currentPasswordUsesInitialPassword ? nextInitialPasswordHash : defaultAdmin.passwordHash,
+        nextInitialPasswordHash,
+        nowIso(),
+        defaultAdmin.id,
+      )
+    }
+  }
+}
+
+function seedDefaults(db: DatabaseSync) {
+  const createdAt = nowIso()
+
+  function ensureUser(
+    id: string,
+    username: string,
+    role: UserRole,
+    name: string,
+    phone: string,
+    signatureImage = '',
+  ): string {
+    const existing = db.prepare(
+      `select id, signature_image as signatureImage
+       from users
+       where id = ? or username = ?
+       order by case when id = ? then 0 else 1 end
+       limit 1`,
+    ).get(id, username, id) as { id: string; signatureImage: string } | undefined
+
+    if (existing) {
+      if (
+        signatureImage &&
+        (!existing.signatureImage || isPlaceholderAccountSignature(existing.signatureImage))
+      ) {
+        db.prepare('update users set signature_image = ?, updated_at = ? where id = ?').run(
+          signatureImage,
+          createdAt,
+          existing.id,
+        )
+      }
+      return existing.id
+    }
+
+    const initialPasswordHash = hashPassword(initialPasswordForUsername(username))
+
+    db.prepare(
+      `insert into users(
+         id,
+         username,
+         role,
+         name,
+         phone,
+         signature_image,
+         password_hash,
+         initial_password_hash,
+         created_at,
+         updated_at
+       ) values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      id,
+      username,
+      role,
+      name,
+      phone,
+      signatureImage,
+      initialPasswordHash,
+      initialPasswordHash,
+      createdAt,
+      createdAt,
+    )
+
+    return id
+  }
+
+  function ensureFixedSeedUser(
+    id: string,
+    username: string,
+    role: UserRole,
+    name: string,
+    phone: string,
+    initialPassword: string,
+  ): string {
+    const existing = db
+      .prepare(
+        `select
+           id,
+           username,
+           password_hash as passwordHash,
+           initial_password_hash as initialPasswordHash
+         from users
+         where id = ? or username = ?
+         order by case when id = ? then 0 else 1 end
+         limit 1`,
+      )
+      .get(id, username, id) as
+      | { id: string; username: string; passwordHash: string; initialPasswordHash: string | null }
+      | undefined
+    const initialPasswordHash = hashPassword(initialPassword)
+
+    if (existing) {
+      const currentPasswordUsesInitialPassword =
+        Boolean(existing.initialPasswordHash && existing.passwordHash === existing.initialPasswordHash) ||
+        verifyPassword(initialPasswordForUsername(existing.username), existing.passwordHash) ||
+        usesPreviousInitialPassword(existing.passwordHash)
+      const nextPasswordHash = currentPasswordUsesInitialPassword ? initialPasswordHash : existing.passwordHash
+
+      db.prepare(
+        `update users
+         set username = ?,
+             role = ?,
+             name = ?,
+             phone = ?,
+             password_hash = ?,
+             initial_password_hash = ?,
+             updated_at = ?
+         where id = ?`,
+      ).run(
+        username,
+        role,
+        name,
+        phone,
+        nextPasswordHash,
+        initialPasswordHash,
+        createdAt,
+        existing.id,
+      )
+
+      return existing.id
+    }
+
+    const timestamp = createdAt
+
+    db.prepare(
+      `insert into users(
+         id,
+         username,
+         role,
+         name,
+         phone,
+         signature_image,
+         password_hash,
+         initial_password_hash,
+         created_at,
+         updated_at
+       ) values(?, ?, ?, ?, ?, '', ?, ?, ?, ?)`,
+    ).run(id, username, role, name, phone, initialPasswordHash, initialPasswordHash, timestamp, timestamp)
+
+    return id
+  }
+
+  function ensureCustomer(id: string, name: string, shortName: string, keyword: string): string {
+    const existing = db
+      .prepare(
+        `select id, name, short_name as shortName
+         from customers
+         where id = ? or name like ? or short_name like ?
+         order by case when id = ? then 0 else 1 end, name asc
+         limit 1`,
+      )
+      .get(id, `%${keyword}%`, `%${keyword}%`, id) as
+      | { id: string; name: string; shortName: string }
+      | undefined
+
+    if (existing) {
+      const hasOnlySeedShortNameAsName =
+        existing.name.trim() === shortName && (!existing.shortName.trim() || existing.shortName.trim() === shortName)
+
+      if (hasOnlySeedShortNameAsName) {
+        db.prepare('update customers set name = ?, short_name = ? where id = ?').run(
+          name,
+          shortName,
+          existing.id,
+        )
+      }
+
+      return existing.id
+    }
+
+    db.prepare('insert into customers(id, name, short_name) values(?, ?, ?)').run(
+      id,
+      name,
+      shortName,
+    )
+
+    return id
+  }
+
+  function ensureServiceCompany(id: string, name: string, shortName: string, keyword: string): string {
+    const existing = db
+      .prepare(
+        `select id from service_companies
+         where id = ? or name like ? or short_name like ?
+         order by case when id = ? then 0 else 1 end, name asc
+         limit 1`,
+      )
+      .get(id, `%${keyword}%`, `%${keyword}%`, id) as { id: string } | undefined
+
+    if (existing) {
+      db.prepare('update service_companies set name = ?, short_name = ? where id = ?').run(
+        name,
+        shortName,
+        existing.id,
+      )
+      return existing.id
+    }
+
+    db.prepare('insert into service_companies(id, name, short_name) values(?, ?, ?)').run(
+      id,
+      name,
+      shortName,
+    )
+
+    return id
+  }
+
+  function ensurePermission(userId: string, customerId: string) {
+    db.prepare(
+      `insert or ignore into user_customer_permissions(user_id, customer_id)
+       values(?, ?)`,
+    ).run(userId, customerId)
+  }
+
+  ensureUser(DEFAULT_ADMIN_USER_ID, DEFAULT_ADMIN_USERNAME, 'admin', '管理员', '')
+  ensureFixedSeedUser(DEFAULT_GUEST_USER_ID, DEFAULT_GUEST_USERNAME, 'guest', '游客', '', DEFAULT_GUEST_PASSWORD)
+  const tastientCustomerId = ensureCustomer(
+    'customer-tastient',
+    '塔斯汀餐饮管理有限公司',
+    '塔斯汀',
+    '塔斯汀',
+  )
+  const zhengxinCustomerId = ensureCustomer('customer-zhengxin', '正新集团', '正新', '正新')
+  const jessieSignatureImage = imageAssetDataUrl('jessie-signature.png', 'image/png', 'signature')
+  const lizizhaoSignatureImage = imageAssetDataUrl('lizizhao-signature.png', 'image/png', 'signature')
+  const jessieUserId = ensureUser(
+    'user-jessie',
+    'jessie',
+    'user',
+    'Jessie',
+    '',
+    jessieSignatureImage,
+  )
+  const lizizhaoUserId = ensureUser(
+    'user-lizizhao',
+    'lizizhao',
+    'user',
+    '李子钊',
+    '',
+    lizizhaoSignatureImage,
+  )
+
+  ensurePermission(jessieUserId, tastientCustomerId)
+  ensurePermission(lizizhaoUserId, zhengxinCustomerId)
+
+  const givernyServiceCompanyId = ensureServiceCompany(
+    'service-giverny',
+    '吉维尼（上海）实业发展有限公司',
+    '吉维尼',
+    '吉维尼',
+  )
+  const nanjingHengweiServiceCompanyId = ensureServiceCompany(
+    'service-nanjing-hengwei',
+    '南京恒伟供应链管理有限公司',
+    '南京恒伟',
+    '南京恒伟',
+  )
+  const hengweiShichuangServiceCompanyId = ensureServiceCompany(
+    'service-hengwei-shichuang',
+    '恒伟实创（上海）食品科技有限公司',
+    '恒伟实创',
+    '恒伟实创',
+  )
+
+  const updateCustomerServiceCompanyDefaults = db.prepare(
+    `update customers
+     set pickup_service_company_id = ?,
+         delivery_service_company_id = ?
+     where id = ?`,
+  )
+  updateCustomerServiceCompanyDefaults.run(givernyServiceCompanyId, givernyServiceCompanyId, tastientCustomerId)
+  updateCustomerServiceCompanyDefaults.run(
+    nanjingHengweiServiceCompanyId,
+    hengweiShichuangServiceCompanyId,
+    zhengxinCustomerId,
+  )
+
+  const upstreamCompanyCount = db.prepare('select count(*) as count from upstream_companies').get() as { count: number }
+  if (Number(upstreamCompanyCount.count) === 0) {
+    db.prepare('insert into upstream_companies(id, name, short_name) values(?, ?, ?)').run(
+      'upstream-xingshuangyao',
+      '星双耀食品供应链有限公司',
+      '星双耀',
+    )
+  }
+
+  const productCount = db.prepare('select count(*) as count from products').get() as { count: number }
+  if (Number(productCount.count) === 0) {
+    db.prepare(
+      `insert into products(id, official_name, alias_name, specification, unit)
+       values(?, ?, ?, ?, ?)`,
+    ).run('product-sample', '示例产品', '示例产品', '规格待填写', '箱')
+  }
+
+  const warehouseCount = db.prepare('select count(*) as count from warehouses').get() as { count: number }
+  if (Number(warehouseCount.count) === 0) {
+    const preferredCustomer = db
+      .prepare(
+        `select id from customers
+         order by case when name like '%塔斯汀%' or short_name like '%塔斯汀%' then 0 else 1 end, name asc
+         limit 1`,
+      )
+      .get() as { id: string } | undefined
+    const customerId = preferredCustomer?.id ?? 'customer-sample'
+    const insert = db.prepare(
+      `insert into warehouses(
+         id,
+         customer_id,
+         destination_name,
+         warehouse_name,
+         receiver_name,
+         receiver_phone,
+         receiver_address
+       ) values(?, ?, ?, ?, ?, ?, ?)`,
+    )
+
+    DEFAULT_WAREHOUSES.forEach(([destinationName, receiverName, receiverPhone, receiverAddress]) => {
+      insert.run(
+        `warehouse-${destinationName}`,
+        customerId,
+        destinationName,
+        destinationName,
+        receiverName,
+        receiverPhone,
+        receiverAddress,
+      )
+    })
+  }
+
+  const oldShippingWarehouseNames = new Set(['广州仓', '重庆仓', '上海仓', '武汉仓', '青岛仓', '天津仓'])
+  const updateDefaultWarehouse = db.prepare(
+    `update warehouses
+     set warehouse_name = ?,
+         receiver_name = ?,
+         receiver_phone = ?,
+         receiver_address = ?
+     where id = ? and warehouse_name = ?`,
+  )
+
+  DEFAULT_WAREHOUSES.forEach(([destinationName, receiverName, receiverPhone, receiverAddress]) => {
+    oldShippingWarehouseNames.forEach((oldName) => {
+      updateDefaultWarehouse.run(
+        destinationName,
+        receiverName,
+        receiverPhone,
+        receiverAddress,
+        `warehouse-${destinationName}`,
+        oldName,
+      )
+    })
+  })
+
+  function ensureSigningPreset(id: string, kind: SigningPresetKind, name: string) {
+    const existing = db
+      .prepare("select id from signing_presets where kind = ? and user_id = '' order by is_default desc, name asc limit 1")
+      .get(kind) as { id: string } | undefined
+
+    if (existing) {
+      return
+    }
+
+    db.prepare(
+      `insert into signing_presets(id, kind, name, image_data, user_id, service_company_id, default_layers, is_default, created_at, updated_at)
+       values(?, ?, ?, ?, '', '', '', 1, ?, ?)`,
+    ).run(id, kind, name, createDefaultSigningImage(kind), createdAt, createdAt)
+  }
+
+  function ensureLinkedSigningPreset(
+    id: string,
+    kind: SigningPresetKind,
+    name: string,
+    imageData: string,
+    serviceCompanyId: string,
+  ) {
+    const existing = db
+      .prepare(
+        `select id, is_default as isDefault
+         from signing_presets
+         where id = ? or (kind = ? and name = ? and user_id = '')
+         order by case when id = ? then 0 else 1 end
+         limit 1`,
+      )
+      .get(id, kind, name, id) as { id: string; isDefault: number } | undefined
+
+    if (existing) {
+      db.prepare(
+        `update signing_presets
+         set kind = ?,
+             name = ?,
+             image_data = ?,
+             user_id = '',
+             service_company_id = ?,
+             updated_at = ?
+         where id = ?`,
+      ).run(kind, name, imageData, serviceCompanyId, createdAt, existing.id)
+      return
+    }
+
+    db.prepare(
+      `insert into signing_presets(id, kind, name, image_data, user_id, service_company_id, default_layers, is_default, created_at, updated_at)
+       values(?, ?, ?, ?, '', ?, '', 0, ?, ?)`,
+    ).run(id, kind, name, imageData, serviceCompanyId, createdAt, createdAt)
+  }
+
+  function ensureUserSignaturePreset(id: string, userId: string, name: string, imageData: string) {
+    if (!imageData.trim()) {
+      return
+    }
+
+    const existing = db
+      .prepare(
+        `select id, image_data as imageData
+         from signing_presets
+         where kind = 'signature' and user_id = ?
+         order by is_default desc, name asc
+         limit 1`,
+      )
+      .get(userId) as { id: string; imageData: string } | undefined
+
+    if (existing) {
+      if (!existing.imageData || isPlaceholderAccountSignature(existing.imageData)) {
+        db.prepare(
+          `update signing_presets
+           set image_data = ?,
+               updated_at = ?
+           where id = ?`,
+        ).run(imageData, createdAt, existing.id)
+      }
+      return
+    }
+
+    db.prepare(
+      `insert into signing_presets(id, kind, name, image_data, user_id, service_company_id, default_layers, is_default, created_at, updated_at)
+       values(?, 'signature', ?, ?, ?, '', '', 1, ?, ?)`,
+    ).run(id, name, imageData, userId, createdAt, createdAt)
+  }
+
+  ensureSigningPreset('signing-preset-default-signature', 'signature', '默认签名')
+  ensureSigningPreset('signing-preset-default-stamp', 'stamp', '默认图章')
+  db.prepare(
+    `update signing_presets
+     set image_data = ?,
+         updated_at = ?
+     where id = 'signing-preset-default-stamp'
+       and image_data like '%TRADA%'`,
+  ).run(createDefaultSigningImage('stamp'), createdAt)
+  ensureUserSignaturePreset('signing-preset-user-jessie-signature', jessieUserId, 'Jessie签名', jessieSignatureImage)
+  ensureUserSignaturePreset('signing-preset-user-lizizhao-signature', lizizhaoUserId, '李子钊签名', lizizhaoSignatureImage)
+  ensureLinkedSigningPreset(
+    'signing-preset-giverny-business-stamp',
+    'stamp',
+    '吉维尼业务章',
+    imageAssetDataUrl('giverny-business-stamp.png', 'image/png'),
+    givernyServiceCompanyId,
+  )
+}
+
+function mapUser(row: {
+  id: string
+  username: string
+  role?: string
+  name: string
+  phone: string
+  signatureImage?: string
+  createdAt: string
+  updatedAt: string
+}, customerIds: string[] = []): UserRecord {
+  return {
+    id: row.id,
+    username: row.username,
+    role: row.role === 'admin' || row.role === 'guest' ? row.role : 'user',
+    name: row.name,
+    phone: row.phone,
+    signatureImage: row.signatureImage ?? '',
+    customerIds,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  }
+}
+
+function assertResource(resource: string): MasterDataResourceName {
+  if (
+    resource === 'customers' ||
+    resource === 'upstreamCompanies' ||
+    resource === 'serviceCompanies' ||
+    resource === 'products' ||
+    resource === 'contracts' ||
+    resource === 'warehouses'
+  ) {
+    return resource
+  }
+
+  throw new HttpError(400, '不支持的资料类型')
+}
+
+function tableForResource(resource: MasterDataResourceName): string {
+  switch (resource) {
+    case 'customers':
+      return 'customers'
+    case 'upstreamCompanies':
+      return 'upstream_companies'
+    case 'serviceCompanies':
+      return 'service_companies'
+    case 'products':
+      return 'products'
+    case 'contracts':
+      return 'contracts'
+    case 'warehouses':
+      return 'warehouses'
+  }
+}
+
+function validateName(value: string, message: string): string {
+  const normalized = value.trim()
+
+  if (!normalized) {
+    throw new HttpError(400, message)
+  }
+
+  return normalized
+}
+
+function validateUsername(value: string): string {
+  const username = validateName(value, '用户名不能为空')
+
+  if (username.toLowerCase() === 'admin') {
+    throw new HttpError(400, 'admin 仅作为管理员角色保留，不能作为用户名')
+  }
+
+  return username
+}
+
+function validateContractType(value: string): ContractType {
+  if (value === 'upstream' || value === 'downstream' || value === 'general') {
+    return value
+  }
+
+  throw new HttpError(400, '合同类型不支持')
+}
+
+function normalizeContractAddedDate(value: string | undefined): string {
+  const normalized = value?.trim() ?? ''
+
+  if (!normalized) {
+    return todayInputValue()
+  }
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(normalized)) {
+    throw new HttpError(400, '合同添加日期格式不支持')
+  }
+
+  return normalized
+}
+
+function validateSigningPresetKind(value: string): SigningPresetKind {
+  if (value === 'signature' || value === 'stamp') {
+    return value
+  }
+
+  throw new HttpError(400, '签章素材类型不支持')
+}
+
+function validateUserRole(value: string | undefined): UserRole {
+  if (!value || value === 'user') {
+    return 'user'
+  }
+
+  if (value === 'admin') {
+    return 'admin'
+  }
+
+  if (value === 'guest') {
+    return 'guest'
+  }
+
+  throw new HttpError(400, '账号角色不支持')
+}
+
+interface ServiceCompanyAccess {
+  linkedServiceCompanyIds: Set<string>
+  allowedServiceCompanyIds: Set<string>
+}
+
+function addCustomerServiceCompanyIds(customer: CustomerRecord, target: Set<string>) {
+  if (customer.pickupServiceCompanyId) {
+    target.add(customer.pickupServiceCompanyId)
+  }
+
+  if (customer.deliveryServiceCompanyId) {
+    target.add(customer.deliveryServiceCompanyId)
+  }
+}
+
+function createServiceCompanyAccess(
+  customers: CustomerRecord[],
+  allowedCustomerIds: Set<string>,
+): ServiceCompanyAccess {
+  const linkedServiceCompanyIds = new Set<string>()
+  const allowedServiceCompanyIds = new Set<string>()
+
+  customers.forEach((customer) => {
+    addCustomerServiceCompanyIds(customer, linkedServiceCompanyIds)
+
+    if (allowedCustomerIds.has(customer.id)) {
+      addCustomerServiceCompanyIds(customer, allowedServiceCompanyIds)
+    }
+  })
+
+  return { linkedServiceCompanyIds, allowedServiceCompanyIds }
+}
+
+function isServiceCompanyVisibleForAccess(
+  serviceCompanyId: string,
+  access: ServiceCompanyAccess | null,
+): boolean {
+  return !access ||
+    !access.linkedServiceCompanyIds.has(serviceCompanyId) ||
+    access.allowedServiceCompanyIds.has(serviceCompanyId)
+}
+
+export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repository {
+  const db = new DatabaseSync(sqlitePath)
+  ensureSchema(db)
+  seedDefaults(db)
+
+  function listCustomerIdsForUser(userId: string): string[] {
+    return (
+      db
+        .prepare(
+          `select customer_id as customerId
+           from user_customer_permissions
+           where user_id = ?
+           order by customer_id asc`,
+        )
+        .all(userId) as Array<{ customerId: string }>
+    ).map((row) => row.customerId)
+  }
+
+  function customerFilterForUser(user?: UserRecord): Set<string> | null {
+    const ids = user?.customerIds ?? []
+
+    return ids.length > 0 ? new Set(ids) : null
+  }
+
+  function isGuestUserRecord(user?: UserRecord): boolean {
+    return user?.role === 'guest'
+  }
+
+  function assertMutableUser(user?: UserRecord) {
+    if (isGuestUserRecord(user)) {
+      throw new HttpError(403, '游客账号仅可浏览演示数据')
+    }
+  }
+
+  function assertCustomerAccess(user: UserRecord | undefined, customerId: string) {
+    const allowedCustomerIds = customerFilterForUser(user)
+
+    if (allowedCustomerIds && !allowedCustomerIds.has(customerId)) {
+      throw new HttpError(403, '无权访问该客户资料')
+    }
+  }
+
+  function assertExistingRecordAccess(resource: MasterDataResourceName, id: string, user?: UserRecord) {
+    if (!customerFilterForUser(user)) {
+      return
+    }
+
+    if (resource === 'customers') {
+      assertCustomerAccess(user, id)
+      return
+    }
+
+    if (resource === 'warehouses') {
+      const row = db
+        .prepare('select customer_id as customerId from warehouses where id = ?')
+        .get(id) as { customerId: string } | undefined
+
+      if (row) {
+        assertCustomerAccess(user, row.customerId)
+      }
+    }
+
+    if (resource === 'contracts') {
+      const row = db
+        .prepare('select customer_id as customerId from contracts where id = ?')
+        .get(id) as { customerId: string } | undefined
+
+      if (row) {
+        assertCustomerAccess(user, row.customerId)
+      }
+    }
+
+    if (resource === 'serviceCompanies') {
+      const access = serviceCompanyAccessForUser(user)
+
+      if (access && !isServiceCompanyVisibleForAccess(id, access)) {
+        throw new HttpError(403, '无权访问该主体资料')
+      }
+    }
+  }
+
+  function filterMasterDataForUser(masterData: MasterDataSet, user?: UserRecord): MasterDataSet {
+    if (isGuestUserRecord(user)) {
+      return cloneGuestDemoMasterData()
+    }
+
+    const allowedCustomerIds = customerFilterForUser(user)
+
+    if (!allowedCustomerIds) {
+      return masterData
+    }
+
+    const customers = masterData.customers.filter((customer) => allowedCustomerIds.has(customer.id))
+    const serviceCompanyAccess = createServiceCompanyAccess(masterData.customers, allowedCustomerIds)
+
+    return {
+      ...masterData,
+      customers,
+      serviceCompanies: masterData.serviceCompanies.filter((company) =>
+        isServiceCompanyVisibleForAccess(company.id, serviceCompanyAccess),
+      ),
+      contracts: masterData.contracts.filter((contract) => allowedCustomerIds.has(contract.customerId)),
+      warehouses: masterData.warehouses.filter((warehouse) => allowedCustomerIds.has(warehouse.customerId)),
+    }
+  }
+
+  function serviceCompanyAccessForUser(user?: UserRecord): ServiceCompanyAccess | null {
+    const allowedCustomerIds = customerFilterForUser(user)
+
+    return allowedCustomerIds ? createServiceCompanyAccess(listCustomers(), allowedCustomerIds) : null
+  }
+
+  function getUserById(id: string): UserRecord | null {
+    const row = db
+      .prepare(
+        `select
+           id,
+           username,
+           role,
+           name,
+           phone,
+           signature_image as signatureImage,
+           created_at as createdAt,
+           updated_at as updatedAt
+         from users where id = ?`,
+      )
+      .get(id) as
+      | {
+          id: string
+          username: string
+          role: string
+          name: string
+          phone: string
+          signatureImage: string
+          createdAt: string
+          updatedAt: string
+        }
+      | undefined
+
+    return row ? mapUser(row, listCustomerIdsForUser(row.id)) : null
+  }
+
+  function getUserByUsername(username: string): UserRecord | null {
+    const normalizedUsername = username.trim()
+    const row = db
+      .prepare(
+        `select
+           id,
+           username,
+           role,
+           name,
+           phone,
+           signature_image as signatureImage,
+           created_at as createdAt,
+           updated_at as updatedAt
+         from users where username = ?`,
+      )
+      .get(normalizedUsername) as
+      | {
+          id: string
+          username: string
+          role: string
+          name: string
+          phone: string
+          signatureImage: string
+          createdAt: string
+          updatedAt: string
+        }
+      | undefined
+
+    return row ? mapUser(row, listCustomerIdsForUser(row.id)) : null
+  }
+
+  function getUserPasswordState(id: string): { passwordHash: string; initialPasswordHash: string | null } | null {
+    const row = db
+      .prepare(
+        `select
+           password_hash as passwordHash,
+           initial_password_hash as initialPasswordHash
+         from users
+         where id = ?`,
+      )
+      .get(id) as { passwordHash: string; initialPasswordHash: string | null } | undefined
+
+    return row ?? null
+  }
+
+  function replaceUserCustomerPermissions(userId: string, customerIds: string[] | undefined) {
+    db.prepare('delete from user_customer_permissions where user_id = ?').run(userId)
+
+    if (!customerIds?.length) {
+      return
+    }
+
+    const insertPermission = db.prepare(
+      `insert or ignore into user_customer_permissions(user_id, customer_id)
+       values(?, ?)`,
+    )
+
+    customerIds.forEach((customerId) => {
+      const existing = db.prepare('select id from customers where id = ?').get(customerId)
+
+      if (!existing) {
+        throw new HttpError(400, '客户不存在')
+      }
+
+      insertPermission.run(userId, customerId)
+    })
+  }
+
+  function listCustomers(): CustomerRecord[] {
+    return db
+      .prepare(
+        `select
+           id,
+           name,
+           short_name as shortName,
+           pickup_service_company_id as pickupServiceCompanyId,
+           delivery_service_company_id as deliveryServiceCompanyId
+         from customers
+         order by name asc`,
+      )
+      .all() as unknown as CustomerRecord[]
+  }
+
+  function listServiceCompanies(): ServiceCompanyRecord[] {
+    return db
+      .prepare('select id, name, short_name as shortName from service_companies order by name asc')
+      .all() as unknown as ServiceCompanyRecord[]
+  }
+
+  function listUpstreamCompanies(): UpstreamCompanyRecord[] {
+    return db
+      .prepare('select id, name, short_name as shortName from upstream_companies order by name asc')
+      .all() as unknown as UpstreamCompanyRecord[]
+  }
+
+  function listProducts(): ProductRecord[] {
+    return db
+      .prepare(
+        `select
+           id,
+           official_name as officialName,
+           alias_name as aliasName,
+           specification,
+           unit
+         from products
+         order by official_name asc, alias_name asc`,
+      )
+      .all() as unknown as ProductRecord[]
+  }
+
+  function listContracts(): ContractRecord[] {
+    return db
+      .prepare(
+         `select
+           id,
+           customer_id as customerId,
+           contract_number as contractNumber,
+           contract_type as contractType,
+           added_date as addedDate,
+           description
+         from contracts
+         order by added_date desc, contract_number asc`,
+      )
+      .all() as unknown as ContractRecord[]
+  }
+
+  function listWarehouses(): WarehouseRecord[] {
+    return db
+      .prepare(
+        `select
+           id,
+           customer_id as customerId,
+           destination_name as destinationName,
+           warehouse_name as warehouseName,
+           receiver_name as receiverName,
+           receiver_phone as receiverPhone,
+           receiver_address as receiverAddress
+         from warehouses
+         order by destination_name asc, warehouse_name asc`,
+      )
+      .all() as unknown as WarehouseRecord[]
+  }
+
+  function mapSigningPreset(row: {
+    id: string
+    kind: string
+    name: string
+    imageData: string
+    userId: string
+    serviceCompanyId: string
+    defaultLayers: string
+    isDefault: number
+  }): SigningPresetRecord {
+    const defaultLayers = parseSigningPresetDefaultLayers(row.defaultLayers)
+
+    return {
+      id: row.id,
+      kind: validateSigningPresetKind(row.kind),
+      name: row.name,
+      imageData: row.imageData,
+      userId: row.userId,
+      serviceCompanyId: row.serviceCompanyId,
+      isDefault: Boolean(row.isDefault),
+      ...(defaultLayers ? { defaultLayers } : {}),
+    }
+  }
+
+  function listSigningPresets(user?: UserRecord): SigningPresetRecord[] {
+    if (isGuestUserRecord(user)) {
+      return createGuestDemoSigningPresets()
+    }
+
+    const isScopedUser = Boolean(user && user.role !== 'admin')
+    const serviceCompanyAccess = serviceCompanyAccessForUser(user)
+    const query = `select
+             id,
+             kind,
+             name,
+             image_data as imageData,
+             user_id as userId,
+             service_company_id as serviceCompanyId,
+             default_layers as defaultLayers,
+             is_default as isDefault
+           from signing_presets
+           ${isScopedUser ? "where kind <> 'signature' or user_id = ?" : ''}
+           order by kind asc, user_id asc, is_default desc, service_company_id desc, name asc`
+
+    return (
+      db
+        .prepare(query)
+        .all(...(isScopedUser ? [user?.id ?? ''] : [])) as Array<{
+        id: string
+        kind: string
+        name: string
+        imageData: string
+        userId: string
+        serviceCompanyId: string
+        defaultLayers: string
+        isDefault: number
+      }>
+    )
+      .map(mapSigningPreset)
+      .filter((preset) =>
+        preset.kind !== 'stamp' ||
+        !preset.serviceCompanyId ||
+        isServiceCompanyVisibleForAccess(preset.serviceCompanyId, serviceCompanyAccess),
+      )
+  }
+
+  function getSigningPreset(id: string): SigningPresetRecord | null {
+    const row = db
+      .prepare(
+        `select
+           id,
+           kind,
+           name,
+           image_data as imageData,
+           user_id as userId,
+           service_company_id as serviceCompanyId,
+           default_layers as defaultLayers,
+           is_default as isDefault
+         from signing_presets
+         where id = ?`,
+      )
+      .get(id) as
+      | {
+          id: string
+          kind: string
+          name: string
+          imageData: string
+          userId: string
+          serviceCompanyId: string
+          defaultLayers: string
+          isDefault: number
+        }
+      | undefined
+
+    return row ? mapSigningPreset(row) : null
+  }
+
+  function normalizeSigningServiceCompanyId(value: string | undefined): string {
+    const serviceCompanyId = value?.trim() ?? ''
+
+    if (!serviceCompanyId) {
+      return ''
+    }
+
+    const existing = db.prepare('select id from service_companies where id = ?').get(serviceCompanyId)
+
+    if (!existing) {
+      throw new HttpError(400, '关联抬头不存在')
+    }
+
+    return serviceCompanyId
+  }
+
+  function isAdminUserRecord(user?: UserRecord): boolean {
+    return !user || user.role === 'admin'
+  }
+
+  function normalizeSigningPresetUserId(
+    kind: SigningPresetKind,
+    value: string | undefined,
+    user?: UserRecord,
+  ): string {
+    if (kind !== 'signature') {
+      return ''
+    }
+
+    if (!isAdminUserRecord(user)) {
+      return user!.id
+    }
+
+    const userId = value?.trim() ?? ''
+
+    if (!userId) {
+      return ''
+    }
+
+    if (!getUserById(userId)) {
+      throw new HttpError(400, '关联用户不存在')
+    }
+
+    return userId
+  }
+
+  function assertSigningPresetMutationAccess(
+    existing: SigningPresetRecord | null,
+    kind: SigningPresetKind,
+    user?: UserRecord,
+  ) {
+    if (isAdminUserRecord(user)) {
+      return
+    }
+
+    if (kind !== 'signature') {
+      throw new HttpError(403, '仅管理员可管理公共签章')
+    }
+
+    if (existing && existing.userId !== user!.id) {
+      throw new HttpError(403, '无权调整其他用户的签名')
+    }
+  }
+
+  function normalizeServiceCompanyId(value: string | undefined): string {
+    return normalizeSigningServiceCompanyId(value)
+  }
+
+  function normalizeGeometryNumber(value: unknown, fallback: number): number {
+    const numericValue = typeof value === 'number' ? value : Number.parseFloat(String(value ?? ''))
+    return Number.isFinite(numericValue) ? Math.round(numericValue) : fallback
+  }
+
+  function normalizeSigningPresetDefaultLayers(value: SigningPresetInput['defaultLayers']): string {
+    if (!value) {
+      return ''
+    }
+
+    const normalizeSide = (side: keyof SigningPresetDefaultLayers) => ({
+      x: normalizeGeometryNumber(value[side]?.x, 0),
+      y: normalizeGeometryNumber(value[side]?.y, 0),
+      width: Math.max(1, normalizeGeometryNumber(value[side]?.width, 1)),
+      height: Math.max(1, normalizeGeometryNumber(value[side]?.height, 1)),
+      rotation: normalizeGeometryNumber(value[side]?.rotation, 0),
+    })
+
+    return JSON.stringify({
+      pickup: normalizeSide('pickup'),
+      delivery: normalizeSide('delivery'),
+    })
+  }
+
+  function parseSigningPresetDefaultLayers(value: string): SigningPresetDefaultLayers | undefined {
+    if (!value.trim()) {
+      return undefined
+    }
+
+    try {
+      const parsed = JSON.parse(value) as Partial<SigningPresetDefaultLayers>
+      const serialized = normalizeSigningPresetDefaultLayers(parsed as SigningPresetInput['defaultLayers'])
+      return serialized ? JSON.parse(serialized) as SigningPresetDefaultLayers : undefined
+    } catch {
+      return undefined
+    }
+  }
+
+  function ensureDefaultSigningPreset(kind: SigningPresetKind, userId: string) {
+    const current = db
+      .prepare('select id from signing_presets where kind = ? and user_id = ? and is_default = 1 limit 1')
+      .get(kind, userId) as { id: string } | undefined
+
+    if (current) {
+      return
+    }
+
+    const nextDefault = db
+      .prepare('select id from signing_presets where kind = ? and user_id = ? order by name asc limit 1')
+      .get(kind, userId) as { id: string } | undefined
+
+    if (nextDefault) {
+      db.prepare('update signing_presets set is_default = 1, updated_at = ? where id = ?').run(
+        nowIso(),
+        nextDefault.id,
+      )
+    }
+  }
+
+  function syncUserSignaturePreset(user: Pick<UserRecord, 'id' | 'username' | 'name' | 'signatureImage'>) {
+    const imageData = user.signatureImage?.trim() ?? ''
+
+    if (!imageData) {
+      return
+    }
+
+    const existing = db
+      .prepare(
+        `select id
+         from signing_presets
+         where kind = 'signature' and user_id = ?
+         order by is_default desc, name asc
+         limit 1`,
+      )
+      .get(user.id) as { id: string } | undefined
+    const timestamp = nowIso()
+
+    if (existing) {
+      db.prepare(
+        `update signing_presets
+         set image_data = ?,
+             updated_at = ?
+         where id = ?`,
+      ).run(imageData, timestamp, existing.id)
+      ensureDefaultSigningPreset('signature', user.id)
+      return
+    }
+
+    db.prepare(
+      `insert into signing_presets(
+         id,
+         kind,
+         name,
+         image_data,
+         user_id,
+         service_company_id,
+         default_layers,
+         is_default,
+         created_at,
+         updated_at
+       ) values(?, 'signature', ?, ?, ?, '', '', 1, ?, ?)`,
+    ).run(
+      createId('signing-preset'),
+      `${user.name || user.username}签名`,
+      imageData,
+      user.id,
+      timestamp,
+      timestamp,
+    )
+    ensureDefaultSigningPreset('signature', user.id)
+  }
+
+  return {
+    close() {
+      db.close()
+    },
+    authenticateUser(username, password) {
+      const normalizedUsername = username.trim()
+
+      if (normalizedUsername.toLowerCase() === 'admin') {
+        return null
+      }
+
+      const row = db
+        .prepare(
+          `select
+             id,
+             username,
+             role,
+             name,
+             phone,
+             signature_image as signatureImage,
+             password_hash as passwordHash,
+             created_at as createdAt,
+             updated_at as updatedAt
+           from users
+           where username = ?`,
+        )
+        .get(normalizedUsername) as
+        | {
+            id: string
+            username: string
+            role: string
+            name: string
+            phone: string
+            signatureImage: string
+            passwordHash: string
+            createdAt: string
+            updatedAt: string
+          }
+        | undefined
+
+      if (!row || !verifyPassword(password, row.passwordHash)) {
+        return null
+      }
+
+      return mapUser(row, listCustomerIdsForUser(row.id))
+    },
+    getUserByUsername,
+    createSession(userId) {
+      const user = getUserById(userId)
+
+      if (!user) {
+        throw new HttpError(404, '账号不存在')
+      }
+
+      const token = randomBytes(32).toString('base64url')
+      const createdAt = nowIso()
+      const expiresAt = new Date(Date.now() + 1000 * 60 * 60 * 24 * 30).toISOString()
+
+      if (user.role !== 'guest') {
+        db.prepare(
+          `update user_sessions
+           set revoked_at = ?
+           where user_id = ?
+             and revoked_at is null
+             and expires_at > ?`,
+        ).run(createdAt, userId, createdAt)
+      }
+
+      db.prepare(
+        `insert into user_sessions(id, user_id, session_token_hash, created_at, expires_at)
+         values(?, ?, ?, ?, ?)`,
+      ).run(createId('session'), userId, hashToken(token), createdAt, expiresAt)
+
+      return token
+    },
+    revokeSession(token) {
+      db.prepare('update user_sessions set revoked_at = ? where session_token_hash = ?').run(
+        nowIso(),
+        hashToken(token),
+      )
+    },
+    getUserBySessionToken(token) {
+      if (!token) {
+        return null
+      }
+
+      const row = db
+        .prepare(
+          `select
+             users.id,
+             users.username,
+             users.role,
+             users.name,
+             users.phone,
+             users.signature_image as signatureImage,
+             users.created_at as createdAt,
+             users.updated_at as updatedAt
+           from user_sessions
+           join users on users.id = user_sessions.user_id
+           where user_sessions.session_token_hash = ?
+             and user_sessions.revoked_at is null
+             and user_sessions.expires_at > ?`,
+        )
+        .get(hashToken(token), nowIso()) as
+        | {
+            id: string
+            username: string
+            role: string
+            name: string
+            phone: string
+            signatureImage: string
+            createdAt: string
+            updatedAt: string
+          }
+        | undefined
+
+      return row ? mapUser(row, listCustomerIdsForUser(row.id)) : null
+    },
+    getSimulatedUserBySessionToken(token) {
+      if (!token) {
+        return null
+      }
+
+      const row = db
+        .prepare(
+          `select
+             simulated_users.id,
+             simulated_users.username,
+             simulated_users.role,
+             simulated_users.name,
+             simulated_users.phone,
+             simulated_users.signature_image as signatureImage,
+             simulated_users.created_at as createdAt,
+             simulated_users.updated_at as updatedAt
+           from user_sessions
+           join users as simulated_users on simulated_users.id = user_sessions.simulated_user_id
+           join users as session_users on session_users.id = user_sessions.user_id
+           where user_sessions.session_token_hash = ?
+             and user_sessions.revoked_at is null
+             and user_sessions.expires_at > ?
+             and session_users.role = 'admin'`,
+        )
+        .get(hashToken(token), nowIso()) as
+        | {
+            id: string
+            username: string
+            role: string
+            name: string
+            phone: string
+            signatureImage: string
+            createdAt: string
+            updatedAt: string
+          }
+        | undefined
+
+      return row ? mapUser(row, listCustomerIdsForUser(row.id)) : null
+    },
+    setSessionSimulatedUser(token, userId) {
+      if (!token) {
+        throw new HttpError(401, '请先登录')
+      }
+
+      const session = db
+        .prepare(
+          `select user_id as userId
+           from user_sessions
+           where session_token_hash = ?
+             and revoked_at is null
+             and expires_at > ?`,
+        )
+        .get(hashToken(token), nowIso()) as { userId: string } | undefined
+
+      if (!session) {
+        throw new HttpError(401, '请先登录')
+      }
+
+      if (userId === null) {
+        db.prepare('update user_sessions set simulated_user_id = null where session_token_hash = ?').run(hashToken(token))
+        return null
+      }
+
+      const simulatedUser = getUserById(userId)
+
+      if (!simulatedUser) {
+        throw new HttpError(404, '账号不存在')
+      }
+
+      db.prepare('update user_sessions set simulated_user_id = ? where session_token_hash = ?').run(
+        simulatedUser.id,
+        hashToken(token),
+      )
+
+      return simulatedUser
+    },
+    listUsers() {
+      return (
+        db
+          .prepare(
+            `select
+               id,
+               username,
+               role,
+               name,
+               phone,
+               signature_image as signatureImage,
+               created_at as createdAt,
+               updated_at as updatedAt
+             from users order by username asc`,
+          )
+          .all() as Array<{
+          id: string
+          username: string
+          role: string
+          name: string
+          phone: string
+          signatureImage: string
+          createdAt: string
+          updatedAt: string
+        }>
+      ).map((row) => mapUser(row, listCustomerIdsForUser(row.id)))
+    },
+    createUser(input) {
+      const username = validateUsername(input.username)
+      const role = validateUserRole(input.role)
+      const name = validateName(input.name, '姓名不能为空')
+      const id = createId('user')
+      const createdAt = nowIso()
+      const initialPasswordHash = hashPassword(initialPasswordForUsername(username))
+
+      try {
+        db.prepare(
+          `insert into users(
+             id,
+             username,
+             role,
+             name,
+             phone,
+             signature_image,
+             password_hash,
+             initial_password_hash,
+             created_at,
+             updated_at
+           ) values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          id,
+          username,
+          role,
+          name,
+          input.phone?.trim() ?? '',
+          input.signatureImage?.trim() ?? '',
+          initialPasswordHash,
+          initialPasswordHash,
+          createdAt,
+          createdAt,
+        )
+      } catch (error) {
+        if (error instanceof Error && error.message.includes('UNIQUE')) {
+          throw new HttpError(409, '用户名已存在')
+        }
+        throw error
+      }
+
+      const user = getUserById(id)
+
+      if (!user) {
+        throw new HttpError(500, '账号创建失败')
+      }
+
+      replaceUserCustomerPermissions(user.id, input.customerIds)
+
+      const savedUser = getUserById(id) ?? user
+      syncUserSignaturePreset(savedUser)
+
+      return savedUser
+    },
+    updateUser(id, input) {
+      const username = validateUsername(input.username)
+      const role = validateUserRole(input.role)
+      const name = validateName(input.name, '姓名不能为空')
+
+      const existing = getUserById(id)
+
+      if (!existing) {
+        throw new HttpError(404, '账号不存在')
+      }
+
+      const passwordState = getUserPasswordState(id)
+      const nextInitialPasswordHash = hashPassword(initialPasswordForUsername(username))
+      const currentPasswordUsesInitialPassword = passwordState
+        ? Boolean(
+            (passwordState.initialPasswordHash && passwordState.passwordHash === passwordState.initialPasswordHash) ||
+            verifyPassword(initialPasswordForUsername(existing.username), passwordState.passwordHash) ||
+            usesPreviousInitialPassword(passwordState.passwordHash),
+          )
+        : false
+      const signatureImage =
+        input.signatureImage === undefined ? existing.signatureImage ?? '' : input.signatureImage.trim()
+      const updatedAt = nowIso()
+
+      try {
+        if (currentPasswordUsesInitialPassword) {
+          db.prepare(
+            `update users
+             set username = ?,
+                 role = ?,
+                 name = ?,
+                 phone = ?,
+                 signature_image = ?,
+                 password_hash = ?,
+                 initial_password_hash = ?,
+                 updated_at = ?
+             where id = ?`,
+          ).run(
+            username,
+            role,
+            name,
+            input.phone?.trim() ?? '',
+            signatureImage,
+            nextInitialPasswordHash,
+            nextInitialPasswordHash,
+            updatedAt,
+            id,
+          )
+        } else {
+          db.prepare(
+            `update users
+             set username = ?,
+                 role = ?,
+                 name = ?,
+                 phone = ?,
+                 signature_image = ?,
+                 initial_password_hash = ?,
+                 updated_at = ?
+             where id = ?`,
+          ).run(
+            username,
+            role,
+            name,
+            input.phone?.trim() ?? '',
+            signatureImage,
+            nextInitialPasswordHash,
+            updatedAt,
+            id,
+          )
+        }
+      } catch (error) {
+        if (error instanceof Error && error.message.includes('UNIQUE')) {
+          throw new HttpError(409, '用户名已存在')
+        }
+        throw error
+      }
+
+      replaceUserCustomerPermissions(id, input.customerIds)
+
+      const user = getUserById(id)
+
+      if (!user) {
+        throw new HttpError(404, '账号不存在')
+      }
+
+      syncUserSignaturePreset(user)
+
+      return user
+    },
+    setUserPassword(id, password) {
+      const user = getUserById(id)
+
+      if (!user) {
+        throw new HttpError(404, '账号不存在')
+      }
+
+      const nextPassword = validateName(password, '密码不能为空')
+
+      db.prepare('update users set password_hash = ?, updated_at = ? where id = ?').run(
+        hashPassword(nextPassword),
+        nowIso(),
+        id,
+      )
+
+      const updatedUser = getUserById(id)
+
+      if (!updatedUser) {
+        throw new HttpError(404, '账号不存在')
+      }
+
+      return updatedUser
+    },
+    resetUserToInitialPassword(id) {
+      const user = getUserById(id)
+
+      if (!user) {
+        throw new HttpError(404, '账号不存在')
+      }
+
+      const initialPasswordHash = hashPassword(initialPasswordForUsername(user.username))
+
+      db.prepare(
+        `update users
+         set password_hash = ?,
+             initial_password_hash = ?,
+             updated_at = ?
+         where id = ?`,
+      ).run(initialPasswordHash, initialPasswordHash, nowIso(), id)
+
+      const updatedUser = getUserById(id)
+
+      if (!updatedUser) {
+        throw new HttpError(404, '账号不存在')
+      }
+
+      return updatedUser
+    },
+    listMasterData(user) {
+      return filterMasterDataForUser({
+        customers: listCustomers(),
+        upstreamCompanies: listUpstreamCompanies(),
+        serviceCompanies: listServiceCompanies(),
+        products: listProducts(),
+        contracts: listContracts(),
+        warehouses: listWarehouses(),
+      }, user)
+    },
+    listRecords(resource, user) {
+      const masterData = this.listMasterData(user)
+
+      switch (resource) {
+        case 'customers':
+          return masterData.customers as MasterDataSet[typeof resource]
+        case 'upstreamCompanies':
+          return masterData.upstreamCompanies as MasterDataSet[typeof resource]
+        case 'serviceCompanies':
+          return masterData.serviceCompanies as MasterDataSet[typeof resource]
+        case 'products':
+          return masterData.products as MasterDataSet[typeof resource]
+        case 'contracts':
+          return masterData.contracts as MasterDataSet[typeof resource]
+        case 'warehouses':
+          return masterData.warehouses as MasterDataSet[typeof resource]
+      }
+    },
+    createRecord(resource, payload, user) {
+      assertResource(resource)
+      assertMutableUser(user)
+      const id = createId(tableForResource(resource).replace('_', '-'))
+
+      if (resource === 'customers') {
+        const body = payload as CreateRecordInputMap['customers']
+        const pickupServiceCompanyId = normalizeServiceCompanyId(body.pickupServiceCompanyId)
+        const deliveryServiceCompanyId = normalizeServiceCompanyId(body.deliveryServiceCompanyId)
+        db.prepare(
+          `insert into customers(
+             id,
+             name,
+             short_name,
+             pickup_service_company_id,
+             delivery_service_company_id
+           ) values(?, ?, ?, ?, ?)`,
+        ).run(
+          id,
+          validateName(body.name, '客户名称不能为空'),
+          body.shortName?.trim() ?? '',
+          pickupServiceCompanyId,
+          deliveryServiceCompanyId,
+        )
+        if (customerFilterForUser(user) && user) {
+          db.prepare(
+            `insert or ignore into user_customer_permissions(user_id, customer_id)
+             values(?, ?)`,
+          ).run(user.id, id)
+        }
+      } else if (resource === 'upstreamCompanies') {
+        const body = payload as CreateRecordInputMap['upstreamCompanies']
+        db.prepare('insert into upstream_companies(id, name, short_name) values(?, ?, ?)').run(
+          id,
+          validateName(body.name, '上游公司不能为空'),
+          body.shortName?.trim() ?? '',
+        )
+      } else if (resource === 'serviceCompanies') {
+        const body = payload as CreateRecordInputMap['serviceCompanies']
+        db.prepare('insert into service_companies(id, name, short_name) values(?, ?, ?)').run(
+          id,
+          validateName(body.name, '我方抬头不能为空'),
+          body.shortName?.trim() ?? '',
+        )
+      } else if (resource === 'products') {
+        const body = payload as CreateRecordInputMap['products']
+        db.prepare(
+          `insert into products(id, official_name, alias_name, specification, unit)
+           values(?, ?, ?, ?, ?)`,
+        ).run(
+          id,
+          validateName(body.officialName, '产品正式名称不能为空'),
+          body.aliasName?.trim() ?? '',
+          body.specification?.trim() ?? '',
+          body.unit?.trim() ?? '',
+        )
+      } else if (resource === 'contracts') {
+        const body = payload as CreateRecordInputMap['contracts']
+        const customerId = validateName(body.customerId, '绑定客户不能为空')
+        assertCustomerAccess(user, customerId)
+        db.prepare(
+          `insert into contracts(id, customer_id, contract_number, contract_type, added_date, description)
+           values(?, ?, ?, ?, ?, ?)`,
+        ).run(
+          id,
+          customerId,
+          validateName(body.contractNumber, '合同编号不能为空'),
+          validateContractType(body.contractType),
+          normalizeContractAddedDate(body.addedDate),
+          body.description?.trim() ?? '',
+        )
+      } else if (resource === 'warehouses') {
+        const body = payload as CreateRecordInputMap['warehouses']
+        const destinationName = validateName(body.destinationName, '目的地仓库不能为空')
+        const customerId = validateName(body.customerId, '绑定客户不能为空')
+        assertCustomerAccess(user, customerId)
+        db.prepare(
+          `insert into warehouses(
+             id,
+             customer_id,
+             destination_name,
+             warehouse_name,
+             receiver_name,
+             receiver_phone,
+             receiver_address
+           ) values(?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          id,
+          customerId,
+          destinationName,
+          body.warehouseName?.trim() || destinationName,
+          body.receiverName?.trim() ?? '',
+          body.receiverPhone?.trim() ?? '',
+          body.receiverAddress?.trim() ?? '',
+        )
+      }
+
+      const created = this.listRecords(resource, user).find((record) => record.id === id)
+
+      if (!created) {
+        throw new HttpError(500, '资料创建失败')
+      }
+
+      return created
+    },
+    updateRecord(resource, id, payload, user) {
+      assertResource(resource)
+      assertMutableUser(user)
+      assertExistingRecordAccess(resource, id, user)
+
+      if (resource === 'customers') {
+        const body = payload as UpdateRecordInputMap['customers']
+        const pickupServiceCompanyId = normalizeServiceCompanyId(body.pickupServiceCompanyId)
+        const deliveryServiceCompanyId = normalizeServiceCompanyId(body.deliveryServiceCompanyId)
+        db.prepare(
+          `update customers
+           set name = ?,
+               short_name = ?,
+               pickup_service_company_id = ?,
+               delivery_service_company_id = ?
+           where id = ?`,
+        ).run(
+          validateName(body.name, '客户名称不能为空'),
+          body.shortName?.trim() ?? '',
+          pickupServiceCompanyId,
+          deliveryServiceCompanyId,
+          id,
+        )
+      } else if (resource === 'upstreamCompanies') {
+        const body = payload as UpdateRecordInputMap['upstreamCompanies']
+        db.prepare('update upstream_companies set name = ?, short_name = ? where id = ?').run(
+          validateName(body.name, '上游公司不能为空'),
+          body.shortName?.trim() ?? '',
+          id,
+        )
+      } else if (resource === 'serviceCompanies') {
+        const body = payload as UpdateRecordInputMap['serviceCompanies']
+        db.prepare('update service_companies set name = ?, short_name = ? where id = ?').run(
+          validateName(body.name, '我方抬头不能为空'),
+          body.shortName?.trim() ?? '',
+          id,
+        )
+      } else if (resource === 'products') {
+        const body = payload as UpdateRecordInputMap['products']
+        db.prepare(
+          `update products
+           set official_name = ?, alias_name = ?, specification = ?, unit = ?
+           where id = ?`,
+        ).run(
+          validateName(body.officialName, '产品正式名称不能为空'),
+          body.aliasName?.trim() ?? '',
+          body.specification?.trim() ?? '',
+          body.unit?.trim() ?? '',
+          id,
+        )
+      } else if (resource === 'contracts') {
+        const body = payload as UpdateRecordInputMap['contracts']
+        const customerId = validateName(body.customerId, '绑定客户不能为空')
+        assertCustomerAccess(user, customerId)
+        db.prepare(
+          `update contracts
+           set customer_id = ?, contract_number = ?, contract_type = ?, added_date = ?, description = ?
+           where id = ?`,
+        ).run(
+          customerId,
+          validateName(body.contractNumber, '合同编号不能为空'),
+          validateContractType(body.contractType),
+          normalizeContractAddedDate(body.addedDate),
+          body.description?.trim() ?? '',
+          id,
+        )
+      } else if (resource === 'warehouses') {
+        const body = payload as UpdateRecordInputMap['warehouses']
+        const destinationName = validateName(body.destinationName, '目的地仓库不能为空')
+        const customerId = validateName(body.customerId, '绑定客户不能为空')
+        assertCustomerAccess(user, customerId)
+        db.prepare(
+          `update warehouses
+           set customer_id = ?,
+               destination_name = ?,
+               warehouse_name = ?,
+               receiver_name = ?,
+               receiver_phone = ?,
+               receiver_address = ?
+           where id = ?`,
+        ).run(
+          customerId,
+          destinationName,
+          body.warehouseName?.trim() || destinationName,
+          body.receiverName?.trim() ?? '',
+          body.receiverPhone?.trim() ?? '',
+          body.receiverAddress?.trim() ?? '',
+          id,
+        )
+      }
+
+      const updated = this.listRecords(resource, user).find((record) => record.id === id)
+
+      if (!updated) {
+        throw new HttpError(404, '资料不存在')
+      }
+
+      return updated
+    },
+    deleteRecord(resource, id, user) {
+      assertResource(resource)
+      assertMutableUser(user)
+      assertExistingRecordAccess(resource, id, user)
+      db.prepare(`delete from ${tableForResource(resource)} where id = ?`).run(id)
+    },
+    listSigningPresets,
+    createSigningPreset(input, user) {
+      assertMutableUser(user)
+      const kind = validateSigningPresetKind(input.kind)
+      assertSigningPresetMutationAccess(null, kind, user)
+      const name = validateName(input.name, '签章素材名称不能为空')
+      const imageData = validateName(input.imageData, '签章图片不能为空')
+      const userId = normalizeSigningPresetUserId(kind, input.userId, user)
+      const serviceCompanyId = kind === 'stamp' ? normalizeSigningServiceCompanyId(input.serviceCompanyId) : ''
+      const defaultLayers = normalizeSigningPresetDefaultLayers(input.defaultLayers)
+      const id = createId('signing-preset')
+      const timestamp = nowIso()
+
+      if (input.isDefault) {
+        db.prepare('update signing_presets set is_default = 0 where kind = ? and user_id = ?').run(kind, userId)
+      }
+
+      db.prepare(
+        `insert into signing_presets(
+           id,
+           kind,
+           name,
+           image_data,
+           user_id,
+           service_company_id,
+           default_layers,
+           is_default,
+           created_at,
+           updated_at
+         ) values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(id, kind, name, imageData, userId, serviceCompanyId, defaultLayers, input.isDefault ? 1 : 0, timestamp, timestamp)
+      ensureDefaultSigningPreset(kind, userId)
+
+      const created = getSigningPreset(id)
+
+      if (!created) {
+        throw new HttpError(500, '签章素材创建失败')
+      }
+
+      return created
+    },
+    updateSigningPreset(id, input, user) {
+      assertMutableUser(user)
+      const existing = getSigningPreset(id)
+
+      if (!existing) {
+        throw new HttpError(404, '签章素材不存在')
+      }
+
+      const kind = validateSigningPresetKind(input.kind)
+      assertSigningPresetMutationAccess(existing, kind, user)
+      const name = validateName(input.name, '签章素材名称不能为空')
+      const imageData = validateName(input.imageData, '签章图片不能为空')
+      const userId = normalizeSigningPresetUserId(kind, input.userId ?? existing.userId, user)
+      const serviceCompanyId = kind === 'stamp' ? normalizeSigningServiceCompanyId(input.serviceCompanyId) : ''
+      const defaultLayers = normalizeSigningPresetDefaultLayers(input.defaultLayers)
+
+      if (input.isDefault) {
+        db.prepare('update signing_presets set is_default = 0 where kind = ? and user_id = ?').run(kind, userId)
+      }
+
+      db.prepare(
+        `update signing_presets
+         set kind = ?,
+             name = ?,
+             image_data = ?,
+             user_id = ?,
+             service_company_id = ?,
+             default_layers = ?,
+             is_default = ?,
+             updated_at = ?
+         where id = ?`,
+      ).run(kind, name, imageData, userId, serviceCompanyId, defaultLayers, input.isDefault ? 1 : 0, nowIso(), id)
+      ensureDefaultSigningPreset(existing.kind, existing.userId ?? '')
+      ensureDefaultSigningPreset(kind, userId)
+
+      const updated = getSigningPreset(id)
+
+      if (!updated) {
+        throw new HttpError(404, '签章素材不存在')
+      }
+
+      return updated
+    },
+    deleteSigningPreset(id, user) {
+      assertMutableUser(user)
+      const existing = getSigningPreset(id)
+
+      if (!existing) {
+        return
+      }
+
+      assertSigningPresetMutationAccess(existing, existing.kind, user)
+      db.prepare('delete from signing_presets where id = ?').run(id)
+      ensureDefaultSigningPreset(existing.kind, existing.userId ?? '')
+    },
+  }
+}
