@@ -42,6 +42,15 @@ test('PassAuth API routes proxy to the platform service before legacy /api compa
   assert.match(locationBlock('/api/'), /proxy_pass\s+http:\/\/127\.0\.0\.1:8791\/api\/;/)
 })
 
+test('internal PassAuth module checks are limited to localhost and Docker bridge clients', () => {
+  const block = locationBlock('/internal/passauth/')
+
+  assert.match(block, /allow\s+127\.0\.0\.1;/)
+  assert.match(block, /allow\s+172\.16\.0\.0\/12;/)
+  assert.match(block, /deny\s+all;/)
+  assert.match(block, /proxy_pass\s+http:\/\/127\.0\.0\.1:5176\/internal\/passauth\/;/)
+})
+
 test('PassAuth hashed assets are cacheable from both login and /passauth shells', () => {
   assert.match(locationBlock('/assets/'), /root\s+\/var\/www\/passauth;/)
   assert.match(locationBlock('/assets/'), /Cache-Control\s+"public, max-age=31536000, immutable";/)

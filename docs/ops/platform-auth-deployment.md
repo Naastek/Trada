@@ -26,7 +26,7 @@ PassAuth is the shared account authority for Trada. It owns shared usernames, pa
 /stoka/api/*
 ```
 
-`/internal/passauth/*`, `/internal/platform/*`, and module-internal admin routes are not public Nginx routes. PassAuth uses `/internal/passauth/*` for module-access checks only; FormDesk/Stoka business permissions remain managed inside their own apps.
+`/internal/passauth/*`, `/internal/platform/*`, and module-internal admin routes are not public app routes. In production, Nginx may expose a restricted `/internal/passauth/` proxy for Docker bridge clients only, so containerized Stoka can reach PassAuth while public clients are denied. PassAuth uses `/internal/passauth/*` for module-access checks only; FormDesk/Stoka business permissions remain managed inside their own apps.
 
 ## Required Env
 
@@ -63,7 +63,7 @@ Stoka:
 ```env
 TRADA_INTERNAL_TOKEN=<same-internal-token>
 PLATFORM_AUTH_MODE=bridge
-PLATFORM_AUTH_VERIFY_URL=http://host.docker.internal:5176/internal/passauth
+PLATFORM_AUTH_VERIFY_URL=http://host.docker.internal/internal/passauth
 PLATFORM_SESSION_COOKIE_NAME=passauth_session
 ```
 
