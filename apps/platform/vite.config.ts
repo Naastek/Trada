@@ -5,6 +5,9 @@ import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
   base: './',
+  define: {
+    'import.meta.env.VITE_API_BASE_PATH': JSON.stringify(process.env.VITE_API_BASE_PATH ?? '/api'),
+  },
   plugins: [react()],
   resolve: {
     alias: {

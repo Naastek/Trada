@@ -18,7 +18,7 @@ curl -sS -o /tmp/verify-passauth.html -w 'passauth:%{http_code}\n' http://111.23
 curl -sS -o /tmp/verify-account-center.html -w 'account_center:%{http_code}\n' http://111.231.23.215/account-center
 curl -sS -o /tmp/verify-formdesk.html -w 'formdesk:%{http_code}\n' http://111.231.23.215/formdesk/
 curl -sS -o /tmp/verify-stoka.html -w 'stoka:%{http_code}\n' http://111.231.23.215/stoka/
-curl -sS -o /tmp/verify-passauth-me.json -w 'passauth_me:%{http_code}\n' http://111.231.23.215/api/auth/me
+curl -sS -o /tmp/verify-passauth-me.json -w 'passauth_me:%{http_code}\n' http://111.231.23.215/passauth/api/auth/me
 curl -sS -o /tmp/verify-formdesk-bootstrap.json -w 'formdesk_api:%{http_code}\n' http://111.231.23.215/formdesk/api/bootstrap
 curl -sS -o /tmp/verify-stoka-health.json -w 'stoka_health:%{http_code}\n' http://111.231.23.215/stoka/api/health
 curl -sS -o /tmp/verify-stoka-me.json -w 'stoka_me:%{http_code}\n' http://111.231.23.215/stoka/api/me

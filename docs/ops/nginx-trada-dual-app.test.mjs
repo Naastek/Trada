@@ -37,8 +37,8 @@ test('HTML app shells stay no-cache', () => {
 })
 
 test('PassAuth API routes proxy to the platform service before legacy /api compatibility', () => {
-  assert.match(locationBlock('/api/auth/'), /proxy_pass\s+http:\/\/127\.0\.0\.1:5176\/api\/auth\/;/)
-  assert.match(locationBlock('/api/passauth/'), /proxy_pass\s+http:\/\/127\.0\.0\.1:5176\/api\/passauth\/;/)
+  assert.match(locationBlock('/passauth/api/auth/'), /proxy_pass\s+http:\/\/127\.0\.0\.1:5176\/api\/auth\/;/)
+  assert.match(locationBlock('/passauth/api/passauth/'), /proxy_pass\s+http:\/\/127\.0\.0\.1:5176\/api\/passauth\/;/)
   assert.match(locationBlock('/api/'), /proxy_pass\s+http:\/\/127\.0\.0\.1:8791\/api\/;/)
 })
 

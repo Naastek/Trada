@@ -18,8 +18,8 @@ PassAuth is the shared account authority for Trada. It owns shared usernames, pa
 /login
 /passauth/
 /account-center
-/api/auth/*
-/api/passauth/*
+/passauth/api/auth/*
+/passauth/api/passauth/*
 /formdesk/
 /formdesk/api/*
 /stoka/
@@ -62,6 +62,7 @@ Stoka:
 ```env
 TRADA_INTERNAL_TOKEN=<same-internal-token>
 PLATFORM_AUTH_MODE=bridge
+PLATFORM_AUTH_VERIFY_URL=http://127.0.0.1:5176/internal/passauth
 PLATFORM_SESSION_COOKIE_NAME=passauth_session
 ```
 
@@ -84,7 +85,7 @@ sudo docker compose --env-file .env exec -T postgres pg_dump -U stoka -d stoka >
 3. Build shared code and apps:
 
 ```bash
-npm run build
+VITE_API_BASE_PATH=/passauth/api npm run build
 ```
 
 4. Copy static shells:

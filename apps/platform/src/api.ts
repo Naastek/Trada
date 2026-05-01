@@ -53,8 +53,14 @@ interface ApiErrorBody {
   message?: string
 }
 
+const apiBasePath = (import.meta.env.VITE_API_BASE_PATH?.replace(/\/$/, '') || '/api')
+
+function apiUrl(path: string): string {
+  return path.startsWith('/api') ? `${apiBasePath}${path.slice('/api'.length)}` : path
+}
+
 async function requestJson<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const response = await fetch(path, {
+  const response = await fetch(apiUrl(path), {
     credentials: 'same-origin',
     ...options,
     headers: {
