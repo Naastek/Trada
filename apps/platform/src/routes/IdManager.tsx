@@ -77,12 +77,12 @@ export function IdManager({ currentAccount }: IdManagerProps) {
 
   const selectedAccount = accounts.find((account) => account.id === selectedAccountId) ?? null
 
-  async function updateGrant(moduleKey: ModuleKey, enabled: boolean) {
+  async function updateGrant(moduleKey: ModuleKey, enabled: boolean, confirmation?: string) {
     if (!selectedAccount) {
       throw new Error('Select an account first')
     }
 
-    const response = await setModuleGrant(selectedAccount.id, moduleKey, enabled)
+    const response = await setModuleGrant(selectedAccount.id, moduleKey, enabled, confirmation)
     setAccounts((currentAccounts) =>
       currentAccounts.map((account) => (account.id === selectedAccount.id ? mergeGrant(account, response.grant) : account)),
     )
@@ -155,6 +155,7 @@ export function IdManager({ currentAccount }: IdManagerProps) {
 
         <AccountDetailPanel
           account={selectedAccount}
+          isCurrentAccount={selectedAccount?.id === currentAccount.id}
           onClose={() => setSelectedAccountId(null)}
           onGrantChange={updateGrant}
           onPasswordReset={resetAccountPassword}
@@ -170,14 +171,16 @@ export function IdManager({ currentAccount }: IdManagerProps) {
 
 interface AccountDetailPanelProps {
   account: AccountWithGrants | null
+  isCurrentAccount: boolean
   onClose: () => void
-  onGrantChange: (moduleKey: ModuleKey, enabled: boolean) => Promise<ModuleGrant>
+  onGrantChange: (moduleKey: ModuleKey, enabled: boolean, confirmation?: string) => Promise<ModuleGrant>
   onPasswordReset: (accountId: string, newPassword: string, confirmation: string) => Promise<{ ok: true }>
   onStatusChange: (account: AccountWithGrants, status: AccountStatus, confirmation: string) => Promise<void>
 }
 
 function AccountDetailPanel({
   account,
+  isCurrentAccount,
   onClose,
   onGrantChange,
   onPasswordReset,
@@ -277,50 +280,75 @@ function AccountDetailPanel({
       <ModuleGrantPanel account={activeAccount} onChange={onGrantChange} />
       <ModulePermissionPanel account={activeAccount} />
 
-      <section className="detail-section" aria-labelledby="password-reset-title">
-        <div className="section-title-row">
-          <KeyRound aria-hidden="true" size={16} />
-          <h3 id="password-reset-title">Password reset</h3>
-        </div>
-        {!resetOpen ? (
-          <button className="secondary-button" type="button" onClick={() => setResetOpen(true)}>
-            Reset password
-          </button>
-        ) : (
-          <div className="confirm-stack">
-            <label>
-              Temporary password
-              <input
-                type="password"
-                value={temporaryPassword}
-                onChange={(event) => setTemporaryPassword(event.target.value)}
-              />
-            </label>
-            <label>
-              Type {activeAccount.username} to confirm
-              <input value={resetConfirmation} onChange={(event) => setResetConfirmation(event.target.value)} />
-            </label>
-            <button className="danger-button" disabled={!canReset} type="button" onClick={() => void submitPasswordReset()}>
-              Confirm reset
-            </button>
+      {isCurrentAccount ? (
+        <section className="detail-section" aria-labelledby="self-admin-title">
+          <div className="section-title-row">
+            <KeyRound aria-hidden="true" size={16} />
+            <h3 id="self-admin-title">Self-admin guard</h3>
           </div>
-        )}
-        {resetMessage ? <p className="sync-message">{resetMessage}</p> : null}
-      </section>
+          <p className="summary-copy">
+            Current admin self-management is restricted. Use the normal password change flow or another platform admin
+            for account status changes.
+          </p>
+        </section>
+      ) : (
+        <>
+          <section className="detail-section" aria-labelledby="password-reset-title">
+            <div className="section-title-row">
+              <KeyRound aria-hidden="true" size={16} />
+              <h3 id="password-reset-title">Password reset</h3>
+            </div>
+            {!resetOpen ? (
+              <button className="secondary-button" type="button" onClick={() => setResetOpen(true)}>
+                Reset password
+              </button>
+            ) : (
+              <div className="confirm-stack">
+                <label>
+                  Temporary password
+                  <input
+                    type="password"
+                    value={temporaryPassword}
+                    onChange={(event) => setTemporaryPassword(event.target.value)}
+                  />
+                </label>
+                <label>
+                  Type {activeAccount.username} to confirm
+                  <input value={resetConfirmation} onChange={(event) => setResetConfirmation(event.target.value)} />
+                </label>
+                <button
+                  className="danger-button"
+                  disabled={!canReset}
+                  type="button"
+                  onClick={() => void submitPasswordReset()}
+                >
+                  Confirm reset
+                </button>
+              </div>
+            )}
+            {resetMessage ? <p className="sync-message">{resetMessage}</p> : null}
+          </section>
 
-      <section className="detail-section" aria-labelledby="status-change-title">
-        <h3 id="status-change-title">Account status</h3>
-        <div className="confirm-stack">
-          <label>
-            Confirm status change by typing {activeAccount.username}
-            <input value={statusConfirmation} onChange={(event) => setStatusConfirmation(event.target.value)} />
-          </label>
-          <button className="secondary-button" disabled={!canChangeStatus} type="button" onClick={() => void submitStatusChange()}>
-            {nextStatus === 'disabled' ? 'Disable account' : 'Enable account'}
-          </button>
-        </div>
-        {statusMessage ? <p className="sync-message">{statusMessage}</p> : null}
-      </section>
+          <section className="detail-section" aria-labelledby="status-change-title">
+            <h3 id="status-change-title">Account status</h3>
+            <div className="confirm-stack">
+              <label>
+                Confirm status change by typing {activeAccount.username}
+                <input value={statusConfirmation} onChange={(event) => setStatusConfirmation(event.target.value)} />
+              </label>
+              <button
+                className="secondary-button"
+                disabled={!canChangeStatus}
+                type="button"
+                onClick={() => void submitStatusChange()}
+              >
+                {nextStatus === 'disabled' ? 'Disable account' : 'Enable account'}
+              </button>
+            </div>
+            {statusMessage ? <p className="sync-message">{statusMessage}</p> : null}
+          </section>
+        </>
+      )}
     </aside>
   )
 }

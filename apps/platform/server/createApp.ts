@@ -83,7 +83,13 @@ function stringField(payload: Record<string, unknown>, key: string): string {
 }
 
 function booleanField(payload: Record<string, unknown>, key: string): boolean {
-  return payload[key] === true
+  const value = payload[key]
+
+  if (typeof value === 'boolean') {
+    return value
+  }
+
+  throw new HttpError(400, '模块授权状态必须是布尔值')
 }
 
 function accountStatusField(payload: Record<string, unknown>, key: string): PlatformAccountStatus {
@@ -211,7 +217,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
   })
 
   app.patch('/api/passauth/accounts/:id/status', (request, response) => {
-    requirePlatformAdmin(request as AuthenticatedRequest)
+    const actor = requirePlatformAdmin(request as AuthenticatedRequest)
 
     const payload = isPlainObject(request.body) ? request.body : {}
     const account = repository.getAccountById(request.params.id)
@@ -225,11 +231,20 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     }
 
     const status = accountStatusField(payload, 'status')
+
+    if (status === 'disabled' && account.id === actor.id) {
+      throw new HttpError(400, '当前管理员不能禁用自己的共享账号')
+    }
+
+    if (status === 'disabled' && account.isPlatformAdmin && repository.countActivePlatformAdmins() <= 1) {
+      throw new HttpError(400, '不能禁用最后一个启用的 PassAuth 管理员')
+    }
+
     response.json({ account: toPublicAccount(repository.setAccountStatus(account.id, status)) })
   })
 
   app.post('/api/passauth/accounts/:id/password-reset', (request, response) => {
-    requirePlatformAdmin(request as AuthenticatedRequest)
+    const actor = requirePlatformAdmin(request as AuthenticatedRequest)
 
     const payload = isPlainObject(request.body) ? request.body : {}
     const account = repository.getAccountById(request.params.id)
@@ -237,6 +252,10 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
 
     if (!account) {
       throw new HttpError(404, '共享账号不存在')
+    }
+
+    if (account.id === actor.id) {
+      throw new HttpError(400, '当前管理员不能重置自己的共享密码')
     }
 
     if (stringField(payload, 'confirmation') !== account.username) {
@@ -275,7 +294,13 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
       throw new HttpError(404, '共享账号不存在')
     }
 
-    response.json({ grant: repository.setModuleGrant(account.id, moduleKey, booleanField(payload, 'enabled')) })
+    const enabled = booleanField(payload, 'enabled')
+
+    if (!enabled && stringField(payload, 'confirmation') !== account.username) {
+      throw new HttpError(400, '请确认目标账号用户名后撤销模块访问')
+    }
+
+    response.json({ grant: repository.setModuleGrant(account.id, moduleKey, enabled) })
   })
 
   app.get('/internal/passauth/module-access/:moduleKey', (request, response) => {

@@ -419,6 +419,11 @@ label {
   gap: 9px;
 }
 
+.grant-item {
+  display: grid;
+  gap: 8px;
+}
+
 .grant-row {
   display: flex;
   align-items: center;
@@ -440,6 +445,21 @@ label {
   height: 22px;
   min-height: 22px;
   accent-color: #1f5b3d;
+}
+
+.grant-confirm {
+  display: grid;
+  gap: 8px;
+  border: 1px solid #eed0cb;
+  border-radius: 6px;
+  background: #fff8f6;
+  padding: 9px;
+}
+
+.confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .permission-grid {

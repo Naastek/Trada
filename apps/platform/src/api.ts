@@ -77,9 +77,9 @@ export async function resetAccountPassword(accountId: string, newPassword: strin
   })
 }
 
-export async function setModuleGrant(accountId: string, moduleKey: ModuleKey, enabled: boolean) {
+export async function setModuleGrant(accountId: string, moduleKey: ModuleKey, enabled: boolean, confirmation?: string) {
   return requestJson<{ grant: ModuleGrant }>(`/api/passauth/accounts/${accountId}/module-grants/${moduleKey}`, {
     method: 'PUT',
-    body: JSON.stringify({ enabled }),
+    body: JSON.stringify(confirmation ? { enabled, confirmation } : { enabled }),
   })
 }

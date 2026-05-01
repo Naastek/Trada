@@ -36,6 +36,7 @@ export interface CreateAccountInput {
 
 export interface PlatformRepository {
   close(): void
+  countActivePlatformAdmins(): number
   createAccount(input: CreateAccountInput): PlatformAccount
   authenticateAccount(username: string, password: string): PlatformAccount | null
   createSession(accountId: string): string
@@ -120,6 +121,14 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Platf
   return {
     close() {
       db.close()
+    },
+
+    countActivePlatformAdmins() {
+      const row = db
+        .prepare("select count(*) as count from shared_accounts where status = 'active' and is_platform_admin = 1")
+        .get() as { count: number }
+
+      return row.count
     },
 
     createAccount(input) {

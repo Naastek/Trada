@@ -89,13 +89,55 @@ describe('PassAuth module grants', () => {
 
     const updated = await admin
       .put(`/api/passauth/accounts/${target.id}/module-grants/stoka`)
-      .send({ enabled: false })
+      .send({ enabled: false, confirmation: 'operator' })
       .expect(200)
 
     expect(updated.body.grant).toEqual({
       accountId: target.id,
       moduleKey: 'stoka',
       enabled: false,
+    })
+  })
+
+  it('requires exact username confirmation before revoking module access', async () => {
+    await createAccount('admin', { isPlatformAdmin: true })
+    const target = await createAccount('operator')
+    const app = createApp(repository)
+    const admin = request.agent(app)
+
+    await login(admin, 'admin')
+    await admin.put(`/api/passauth/accounts/${target.id}/module-grants/formdesk`).send({ enabled: true }).expect(200)
+
+    await admin
+      .put(`/api/passauth/accounts/${target.id}/module-grants/formdesk`)
+      .send({ enabled: false, confirmation: 'wrong-name' })
+      .expect(400)
+
+    expect(repository.getModuleGrant(target.id, 'formdesk')).toEqual({
+      accountId: target.id,
+      moduleKey: 'formdesk',
+      enabled: true,
+    })
+  })
+
+  it('rejects malformed module grant payloads without changing the existing grant', async () => {
+    await createAccount('admin', { isPlatformAdmin: true })
+    const target = await createAccount('operator')
+    const app = createApp(repository)
+    const admin = request.agent(app)
+
+    await login(admin, 'admin')
+    await admin.put(`/api/passauth/accounts/${target.id}/module-grants/stoka`).send({ enabled: true }).expect(200)
+
+    await admin
+      .put(`/api/passauth/accounts/${target.id}/module-grants/stoka`)
+      .send({ enabled: 'false', confirmation: 'operator' })
+      .expect(400)
+
+    expect(repository.getModuleGrant(target.id, 'stoka')).toEqual({
+      accountId: target.id,
+      moduleKey: 'stoka',
+      enabled: true,
     })
   })
 

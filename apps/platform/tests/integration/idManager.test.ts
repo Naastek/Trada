@@ -107,6 +107,22 @@ describe('PassAuth account administration API', () => {
     await request(app).post('/api/auth/login').send({ username: 'operator', password: 'new-password' }).expect(200)
   })
 
+  it('rejects an admin password reset targeting the current admin account', async () => {
+    const currentAdmin = await createAccount('admin', { isPlatformAdmin: true, password: 'old-password' })
+    const app = createApp(repository)
+    const admin = request.agent(app)
+
+    await login(admin, 'admin', 'old-password')
+
+    await admin
+      .post(`/api/passauth/accounts/${currentAdmin.id}/password-reset`)
+      .send({ newPassword: 'new-password', confirmation: 'admin' })
+      .expect(400)
+
+    await request(app).post('/api/auth/login').send({ username: 'admin', password: 'old-password' }).expect(200)
+    await request(app).post('/api/auth/login').send({ username: 'admin', password: 'new-password' }).expect(401)
+  })
+
   it('allows a platform admin to disable a shared account and revoke sessions', async () => {
     await createAccount('admin', { isPlatformAdmin: true })
     const operator = await createAccount('operator')
@@ -128,5 +144,38 @@ describe('PassAuth account administration API', () => {
       status: 'disabled',
     })
     await operatorAgent.get('/api/auth/me').expect(200, { account: null })
+  })
+
+  it('rejects self-disable for the current platform admin', async () => {
+    const currentAdmin = await createAccount('admin', { isPlatformAdmin: true })
+    await createAccount('backup-admin', { isPlatformAdmin: true })
+    const app = createApp(repository)
+    const admin = request.agent(app)
+
+    await login(admin, 'admin')
+
+    await admin
+      .patch(`/api/passauth/accounts/${currentAdmin.id}/status`)
+      .send({ status: 'disabled', confirmation: 'admin' })
+      .expect(400)
+
+    expect(repository.getAccountById(currentAdmin.id)?.status).toBe('active')
+    await admin.get('/api/auth/me').expect(200)
+  })
+
+  it('rejects disabling the last active platform admin', async () => {
+    const currentAdmin = await createAccount('admin', { isPlatformAdmin: true })
+    await createAccount('disabled-admin', { isPlatformAdmin: true, status: 'disabled' })
+    const app = createApp(repository)
+    const admin = request.agent(app)
+
+    await login(admin, 'admin')
+
+    await admin
+      .patch(`/api/passauth/accounts/${currentAdmin.id}/status`)
+      .send({ status: 'disabled', confirmation: 'admin' })
+      .expect(400)
+
+    expect(repository.getAccountById(currentAdmin.id)?.status).toBe('active')
   })
 })

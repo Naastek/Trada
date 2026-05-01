@@ -16,6 +16,14 @@ const adminAccount = {
   updatedAt: '2026-05-01T00:00:00.000Z',
 }
 
+const adminListAccount = {
+  ...adminAccount,
+  grants: [
+    { accountId: 'auth-user-admin', moduleKey: 'formdesk', enabled: false },
+    { accountId: 'auth-user-admin', moduleKey: 'stoka', enabled: false },
+  ],
+}
+
 const operatorAccount = {
   id: 'auth-user-operator',
   username: 'operator',
@@ -59,12 +67,18 @@ function mockFetchForAdmin() {
     }
 
     if (url === '/api/passauth/accounts' && method === 'GET') {
-      return jsonResponse({ accounts: [operatorAccount, disabledAccount] })
+      return jsonResponse({ accounts: [operatorAccount, disabledAccount, adminListAccount] })
     }
 
     if (url === '/api/passauth/accounts/auth-user-operator/module-grants/stoka' && method === 'PUT') {
       return jsonResponse({
         grant: { accountId: 'auth-user-operator', moduleKey: 'stoka', enabled: true },
+      })
+    }
+
+    if (url === '/api/passauth/accounts/auth-user-operator/module-grants/formdesk' && method === 'PUT') {
+      return jsonResponse({
+        grant: { accountId: 'auth-user-operator', moduleKey: 'formdesk', enabled: false },
       })
     }
 
@@ -137,6 +151,34 @@ describe('PassAuth UI', () => {
     expect(await screen.findByText(/Stoka access synced: enabled/i)).toBeInTheDocument()
   })
 
+  it('module access revocation requires exact username confirmation', async () => {
+    const fetchMock = mockFetchForAdmin()
+    const user = userEvent.setup()
+
+    render(<App />)
+
+    await user.click(await screen.findByRole('button', { name: /open operator/i }))
+    await user.click(screen.getByRole('switch', { name: /formdesk module access/i }))
+
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      '/api/passauth/accounts/auth-user-operator/module-grants/formdesk',
+      expect.anything(),
+    )
+    expect(screen.getByRole('button', { name: /confirm revoke formdesk access/i })).toBeDisabled()
+
+    await user.type(screen.getByLabelText(/type operator to revoke formdesk access/i), 'operator')
+    await user.click(screen.getByRole('button', { name: /confirm revoke formdesk access/i }))
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/passauth/accounts/auth-user-operator/module-grants/formdesk',
+      expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify({ enabled: false, confirmation: 'operator' }),
+      }),
+    )
+    expect(await screen.findByText(/FormDesk access synced: disabled/i)).toBeInTheDocument()
+  })
+
   it('password reset requires confirmation', async () => {
     const fetchMock = mockFetchForAdmin()
     const user = userEvent.setup()
@@ -163,6 +205,19 @@ describe('PassAuth UI', () => {
         body: JSON.stringify({ newPassword: 'new-password', confirmation: 'operator' }),
       }),
     )
+  })
+
+  it('self-admin destructive controls are not offered in the UI', async () => {
+    const user = userEvent.setup()
+    mockFetchForAdmin()
+
+    render(<App />)
+
+    await user.click(await screen.findByRole('button', { name: /open admin/i }))
+
+    expect(screen.getByText(/Current admin self-management is restricted/i)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /reset password/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /disable account/i })).not.toBeInTheDocument()
   })
 
   it('module permission panel displays FormDesk and Stoka permission summaries separately', async () => {
