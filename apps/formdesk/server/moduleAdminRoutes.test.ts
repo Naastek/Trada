@@ -1,0 +1,109 @@
+import { mkdtemp, rm } from 'node:fs/promises'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { DatabaseSync } from 'node:sqlite'
+
+import request from 'supertest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+
+import { createApp } from './createApp'
+import { createRepository, type Repository } from './repository'
+
+let tempDir = ''
+let repository: Repository
+
+function databasePath() {
+  return join(tempDir, 'test.sqlite')
+}
+
+function linkAuthUser(username: string, authUserId: string) {
+  const db = new DatabaseSync(databasePath())
+  db.prepare('update users set auth_user_id = ? where username = ?').run(authUserId, username)
+  db.close()
+}
+
+beforeEach(async () => {
+  tempDir = await mkdtemp(join(tmpdir(), 'formdesk-module-admin-'))
+  repository = createRepository({ sqlitePath: databasePath() })
+})
+
+afterEach(async () => {
+  repository.close()
+  await rm(tempDir, { recursive: true, force: true })
+})
+
+describe('FormDesk internal platform admin routes', () => {
+  it('rejects missing and wrong internal tokens', async () => {
+    linkAuthUser('junyu', 'auth-user-junyu')
+    const app = createApp(repository, { internalPlatformToken: 'internal-secret' })
+
+    await request(app).get('/internal/platform/users/auth-user-junyu/profile').expect(401)
+    await request(app)
+      .get('/internal/platform/users/auth-user-junyu/profile')
+      .set('X-Trada-Internal-Token', 'wrong-secret')
+      .expect(401)
+  })
+
+  it('allows platform to update only FormDesk-owned profile fields', async () => {
+    linkAuthUser('junyu', 'auth-user-junyu')
+    const app = createApp(repository, { internalPlatformToken: 'internal-secret' })
+
+    const response = await request(app)
+      .put('/internal/platform/users/auth-user-junyu/profile')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .send({
+        username: 'hijacked',
+        password: 'bad-password',
+        status: 'disabled',
+        role: 'guest',
+        name: '平台姓名',
+        displayName: '平台展示名',
+        phone: '13900000001',
+        signatureImage: 'data:image/png;base64,updated',
+      })
+      .expect(200)
+
+    expect(response.body.profile).toMatchObject({
+      authUserId: 'auth-user-junyu',
+      username: 'junyu',
+      role: 'admin',
+      name: '平台展示名',
+      displayName: '平台展示名',
+      phone: '13900000001',
+      signatureImage: 'data:image/png;base64,updated',
+    })
+    expect(repository.getUserByAuthUserId('auth-user-junyu')).toMatchObject({
+      username: 'junyu',
+      role: 'admin',
+      name: '平台展示名',
+      phone: '13900000001',
+      signatureImage: 'data:image/png;base64,updated',
+    })
+    expect(repository.authenticateUser('junyu', 'hwscjunyu123321@#')).not.toBeNull()
+    expect(repository.authenticateUser('hijacked', 'bad-password')).toBeNull()
+  })
+
+  it('allows platform to update FormDesk customer permissions as module-owned fields', async () => {
+    linkAuthUser('jessie', 'auth-user-jessie')
+    const customerIds = repository.listRecords('customers').slice(0, 2).map((customer) => customer.id)
+    const app = createApp(repository, { internalPlatformToken: 'internal-secret' })
+
+    const response = await request(app)
+      .put('/internal/platform/users/auth-user-jessie/customer-permissions')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .send({
+        customerIds,
+        role: 'admin',
+        username: 'not-owned-by-formdesk-adapter',
+      })
+      .expect(200)
+
+    expect(response.body.profile).toMatchObject({
+      authUserId: 'auth-user-jessie',
+      username: 'jessie',
+      customerIds,
+    })
+    expect(repository.getUserByAuthUserId('auth-user-jessie')?.customerIds).toEqual(customerIds)
+    expect(repository.getUserByAuthUserId('auth-user-jessie')?.username).toBe('jessie')
+  })
+})

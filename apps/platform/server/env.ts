@@ -9,6 +9,9 @@ export interface PlatformConfig {
   sessionCookiePath: string
   secureSessionCookie: boolean
   sessionSecret: string
+  internalToken?: string
+  formdeskInternalBaseUrl?: string
+  stokaInternalBaseUrl?: string
   initialAdminUsername: string
   initialAdminPassword: string | null
 }
@@ -33,6 +36,9 @@ export function loadPlatformConfig(env: NodeJS.ProcessEnv = process.env, cwd = p
   const nodeEnv = env.NODE_ENV?.trim() ?? ''
   const isProduction = nodeEnv === 'production'
   const sessionSecret = env.PLATFORM_SESSION_SECRET?.trim() || DEFAULT_SESSION_SECRET
+  const internalToken = env.TRADA_INTERNAL_TOKEN?.trim() || undefined
+  const formdeskInternalBaseUrl = env.FORMDESK_INTERNAL_BASE_URL?.trim() || undefined
+  const stokaInternalBaseUrl = env.STOKA_INTERNAL_BASE_URL?.trim() || undefined
   const initialAdminUsername = env.PLATFORM_INITIAL_ADMIN_USERNAME?.trim() || 'admin'
   const initialAdminPassword = env.PLATFORM_INITIAL_ADMIN_PASSWORD?.trim() || null
 
@@ -48,6 +54,12 @@ export function loadPlatformConfig(env: NodeJS.ProcessEnv = process.env, cwd = p
     throw new Error('生产环境设置 PLATFORM_INITIAL_ADMIN_USERNAME 时必须同时设置 PLATFORM_INITIAL_ADMIN_PASSWORD')
   }
 
+  if (isProduction && (formdeskInternalBaseUrl || stokaInternalBaseUrl)) {
+    if (!internalToken || DEFAULT_LIKE_SECRETS.has(internalToken) || internalToken === 'dev-internal-token') {
+      throw new Error('生产环境启用模块内部适配器时必须设置非默认 TRADA_INTERNAL_TOKEN')
+    }
+  }
+
   return {
     host: env.HOST?.trim() || '127.0.0.1',
     port,
@@ -56,6 +68,9 @@ export function loadPlatformConfig(env: NodeJS.ProcessEnv = process.env, cwd = p
     sessionCookiePath: env.PLATFORM_SESSION_COOKIE_PATH?.trim() || '/',
     secureSessionCookie: parseBoolean(env.PLATFORM_SESSION_COOKIE_SECURE, isProduction),
     sessionSecret,
+    internalToken,
+    formdeskInternalBaseUrl,
+    stokaInternalBaseUrl,
     initialAdminUsername,
     initialAdminPassword,
   }

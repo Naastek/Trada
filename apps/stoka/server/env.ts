@@ -29,6 +29,7 @@ const envSchema = z.object({
   DATABASE_URL: z.string().default('postgres://stoka:stoka@localhost:5432/stoka'),
   SESSION_SECRET: z.string().default(devSessionSecret),
   AUTH_BRIDGE_SECRET: z.string().optional(),
+  TRADA_INTERNAL_TOKEN: z.string().optional(),
   PLATFORM_AUTH_MODE: z.enum(['off', 'bridge', 'required']).default('bridge'),
   PLATFORM_AUTH_VERIFY_URL: z.string().optional(),
   PLATFORM_SESSION_COOKIE_NAME: z.string().default('passauth_session'),
@@ -47,6 +48,7 @@ const envSchema = z.object({
 const parsedEnv = envSchema.parse(process.env)
 const sessionSecret = process.env.SESSION_SECRET?.trim()
 const authBridgeSecret = process.env.AUTH_BRIDGE_SECRET?.trim()
+const internalToken = process.env.TRADA_INTERNAL_TOKEN?.trim()
 
 if (parsedEnv.NODE_ENV === 'production') {
   if (!sessionSecret || sessionSecret === devSessionSecret) {
@@ -54,6 +56,9 @@ if (parsedEnv.NODE_ENV === 'production') {
   }
   if (!authBridgeSecret || authBridgeSecret === devSessionSecret) {
     throw new Error('AUTH_BRIDGE_SECRET is required in production and cannot use the development default')
+  }
+  if (!internalToken || internalToken === devSessionSecret || internalToken === 'dev-internal-token') {
+    throw new Error('TRADA_INTERNAL_TOKEN is required in production and cannot use a development default')
   }
 }
 
@@ -63,5 +68,6 @@ const compatUserPasswordsJson =
 export const env = {
   ...parsedEnv,
   AUTH_BRIDGE_SECRET: parsedEnv.AUTH_BRIDGE_SECRET?.trim() || parsedEnv.SESSION_SECRET,
+  TRADA_INTERNAL_TOKEN: parsedEnv.TRADA_INTERNAL_TOKEN?.trim() || 'dev-internal-token',
   COMPAT_USER_PASSWORDS_JSON: compatUserPasswordsJson,
 }

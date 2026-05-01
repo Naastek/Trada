@@ -8,6 +8,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { hashPassword } from '../../server/auth/password'
 import { createApp } from '../../server/createApp'
 import { createRepository, type PlatformRepository } from '../../server/db/repository'
+import { createFormDeskAdapter } from '../../server/modules/formdeskAdapter'
+import { createStokaAdapter } from '../../server/modules/stokaAdapter'
 
 let tempDir = ''
 let repository: PlatformRepository
@@ -177,5 +179,211 @@ describe('PassAuth account administration API', () => {
       .expect(400)
 
     expect(repository.getAccountById(currentAdmin.id)?.status).toBe('active')
+  })
+
+  it('fetches module permission summaries through configured adapters', async () => {
+    await createAccount('admin', { isPlatformAdmin: true })
+    const operator = await createAccount('operator')
+    const fetchCalls: Array<{ url: string; token: string }> = []
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      const url = input.toString()
+      fetchCalls.push({
+        url,
+        token: String(new Headers(init?.headers).get('X-Trada-Internal-Token') ?? ''),
+      })
+
+      if (url === `http://formdesk.test/internal/platform/users/${operator.id}/profile`) {
+        return Response.json({
+          profile: {
+            authUserId: operator.id,
+            username: 'operator',
+            name: '操作员',
+            displayName: '操作员',
+            phone: '13900000000',
+            customerIds: ['customer-a'],
+          },
+        })
+      }
+
+      if (url === `http://stoka.test/internal/platform/users/${operator.id}/profile`) {
+        return Response.json({
+          profile: {
+            authUserId: operator.id,
+            username: 'operator',
+            displayName: '计划员',
+            status: 'active',
+            role: 'planner',
+            modulePermissions: { mode: 'role-only', role: 'planner' },
+          },
+        })
+      }
+
+      return Response.json({ message: 'not found' }, { status: 404 })
+    }
+    const app = createApp(repository, {
+      moduleAdapters: {
+        formdesk: createFormDeskAdapter({ baseUrl: 'http://formdesk.test', internalToken: 'internal-secret', fetch }),
+        stoka: createStokaAdapter({ baseUrl: 'http://stoka.test', internalToken: 'internal-secret', fetch }),
+      },
+    })
+    const admin = request.agent(app)
+
+    await login(admin, 'admin')
+    const response = await admin.get(`/api/passauth/accounts/${operator.id}/module-permissions`).expect(200)
+
+    expect(fetchCalls).toEqual([
+      {
+        url: `http://formdesk.test/internal/platform/users/${operator.id}/profile`,
+        token: 'internal-secret',
+      },
+      {
+        url: `http://stoka.test/internal/platform/users/${operator.id}/profile`,
+        token: 'internal-secret',
+      },
+    ])
+    expect(response.body.modules).toMatchObject({
+      formdesk: {
+        available: true,
+        profile: {
+          authUserId: operator.id,
+          username: 'operator',
+          displayName: '操作员',
+          customerIds: ['customer-a'],
+        },
+      },
+      stoka: {
+        available: true,
+        profile: {
+          authUserId: operator.id,
+          username: 'operator',
+          role: 'planner',
+          modulePermissions: { mode: 'role-only', role: 'planner' },
+        },
+      },
+    })
+  })
+
+  it('normalizes adapter failures and reports unavailable modules without persistence', async () => {
+    await createAccount('admin', { isPlatformAdmin: true })
+    const operator = await createAccount('operator')
+    const fetch: typeof globalThis.fetch = async (input) => {
+      const url = input.toString()
+
+      if (url.includes('formdesk')) {
+        return Response.json({ message: 'FormDesk profile missing' }, { status: 404 })
+      }
+
+      return Response.json({ message: 'Stoka unavailable' }, { status: 503 })
+    }
+    const app = createApp(repository, {
+      moduleAdapters: {
+        formdesk: createFormDeskAdapter({ baseUrl: 'http://formdesk.test', internalToken: 'internal-secret', fetch }),
+        stoka: createStokaAdapter({ baseUrl: 'http://stoka.test', internalToken: 'internal-secret', fetch }),
+      },
+    })
+    const admin = request.agent(app)
+
+    await login(admin, 'admin')
+    const response = await admin.get(`/api/passauth/accounts/${operator.id}/module-permissions`).expect(200)
+
+    expect(response.body.modules.formdesk).toMatchObject({
+      available: false,
+      status: 404,
+      message: 'FormDesk profile missing',
+    })
+    expect(response.body.modules.stoka).toMatchObject({
+      available: false,
+      status: 503,
+      message: 'Stoka unavailable',
+    })
+  })
+
+  it('reports module permission summaries as unavailable when adapters are not configured', async () => {
+    await createAccount('admin', { isPlatformAdmin: true })
+    const operator = await createAccount('operator')
+    const app = createApp(repository)
+    const admin = request.agent(app)
+
+    await login(admin, 'admin')
+    const response = await admin.get(`/api/passauth/accounts/${operator.id}/module-permissions`).expect(200)
+
+    expect(response.body.modules).toMatchObject({
+      formdesk: {
+        available: false,
+        status: 503,
+        message: 'formdesk adapter is not configured',
+      },
+      stoka: {
+        available: false,
+        status: 503,
+        message: 'stoka adapter is not configured',
+      },
+    })
+  })
+
+  it('updates module permissions through adapters, records platform audit, and does not store business permissions', async () => {
+    await createAccount('admin', { isPlatformAdmin: true })
+    const operator = await createAccount('operator')
+    const requests: Array<{ url: string; body: unknown }> = []
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      const body = init?.body ? JSON.parse(String(init.body)) as unknown : null
+      requests.push({ url: input.toString(), body })
+
+      if (input.toString() === `http://formdesk.test/internal/platform/users/${operator.id}/customer-permissions`) {
+        return Response.json({
+          profile: {
+            authUserId: operator.id,
+            username: 'operator',
+            customerIds: ['customer-a', 'customer-b'],
+          },
+        })
+      }
+
+      return Response.json({ message: 'not found' }, { status: 404 })
+    }
+    const app = createApp(repository, {
+      moduleAdapters: {
+        formdesk: createFormDeskAdapter({ baseUrl: 'http://formdesk.test', internalToken: 'internal-secret', fetch }),
+      },
+    })
+    const admin = request.agent(app)
+
+    await login(admin, 'admin')
+    const response = await admin
+      .put(`/api/passauth/accounts/${operator.id}/module-permissions/formdesk/customer-permissions`)
+      .send({ customerIds: ['customer-a', 'customer-b'], confirmation: 'operator' })
+      .expect(200)
+
+    expect(response.body.result).toMatchObject({
+      available: true,
+      profile: {
+        authUserId: operator.id,
+        username: 'operator',
+        customerIds: ['customer-a', 'customer-b'],
+      },
+    })
+    expect(requests).toEqual([
+      {
+        url: `http://formdesk.test/internal/platform/users/${operator.id}/customer-permissions`,
+        body: {
+          actorAuthUserId: expect.any(String),
+          customerIds: ['customer-a', 'customer-b'],
+        },
+      },
+    ])
+    expect(repository.listModuleGrants(operator.id)).toEqual([
+      { accountId: operator.id, moduleKey: 'formdesk', enabled: false },
+      { accountId: operator.id, moduleKey: 'stoka', enabled: false },
+    ])
+    expect(repository.listAuditLogs()).toEqual([
+      expect.objectContaining({
+        actorAccountId: expect.any(String),
+        targetAccountId: operator.id,
+        action: 'module.formdesk.customer_permissions.update',
+        moduleKey: 'formdesk',
+      }),
+    ])
+    expect(JSON.stringify(repository.listAuditLogs())).not.toContain('customer-a')
+    expect(JSON.stringify(repository.listAuditLogs())).not.toContain('customer-b')
   })
 })

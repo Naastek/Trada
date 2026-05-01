@@ -26,12 +26,14 @@ import { createCalculationRoutes } from './modules/calculation/calculationRoutes
 import { createBackupRoutes } from './modules/backup/backupRoutes'
 import { createUserRoutes } from './modules/users/userRoutes'
 import { createOperationLogRoutes } from './modules/operationLog/operationLogRoutes'
+import { createPlatformAdminRoutes } from './modules/platformAdminRoutes'
 
 type CreateAppOptions = {
   authBridgeSecret?: string
   platformAuthMode?: PlatformAuthMode
   platformAuthVerifyUrl?: string
   platformSessionCookieName?: string
+  internalPlatformToken?: string
   verifyPlatformAccess?: VerifyPlatformModuleAccess
   pool?: Queryable
   useMemorySession?: boolean
@@ -57,6 +59,7 @@ export function createApp(options: CreateAppOptions = {}) {
   const platformAuthMode = parsePlatformAuthMode(options.platformAuthMode ?? env.PLATFORM_AUTH_MODE)
   const platformAuthVerifyUrl = options.platformAuthVerifyUrl ?? env.PLATFORM_AUTH_VERIFY_URL
   const platformSessionCookieName = options.platformSessionCookieName ?? env.PLATFORM_SESSION_COOKIE_NAME
+  const internalPlatformToken = options.internalPlatformToken ?? env.TRADA_INTERNAL_TOKEN
   const verifyPlatformAccess = options.verifyPlatformAccess ?? (
     platformAuthVerifyUrl
       ? createPlatformModuleAccessVerifier({
@@ -97,6 +100,7 @@ export function createApp(options: CreateAppOptions = {}) {
     }),
   )
   app.use(loadCurrentUser)
+  app.use('/internal', createPlatformAdminRoutes(internalPlatformToken))
   app.use('/api', async (request, _response, next) => {
     try {
       if (platformAuthMode === 'off' || request.path === '/health') {

@@ -6,6 +6,7 @@ import { parsePlatformAuthMode, type PlatformAuthMode } from '@trada/shared/modu
 export interface RuntimeConfig {
   authBridgeSecret: string
   host: string
+  internalPlatformToken: string
   port: number
   platformAuthMode: PlatformAuthMode
   platformAuthVerifyUrl?: string
@@ -23,6 +24,7 @@ function resolveRuntimePath(cwd: string, value: string): string {
 export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env, cwd = process.cwd()): RuntimeConfig {
   const port = Number.parseInt(env.PORT ?? '8791', 10)
   const authBridgeSecret = env.AUTH_BRIDGE_SECRET?.trim()
+  const internalPlatformToken = env.TRADA_INTERNAL_TOKEN?.trim()
 
   if (!Number.isInteger(port) || port <= 0 || port > 65_535) {
     throw new Error(`无效端口: ${env.PORT ?? ''}`)
@@ -32,9 +34,17 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env, cwd = pr
     throw new Error('生产环境必须设置 AUTH_BRIDGE_SECRET')
   }
 
+  if (
+    env.NODE_ENV === 'production' &&
+    (!internalPlatformToken || internalPlatformToken === 'dev-session-secret' || internalPlatformToken === 'dev-internal-token')
+  ) {
+    throw new Error('生产环境必须设置非默认 TRADA_INTERNAL_TOKEN')
+  }
+
   return {
     authBridgeSecret: authBridgeSecret || 'dev-session-secret',
     host: env.HOST?.trim() || '127.0.0.1',
+    internalPlatformToken: internalPlatformToken || 'dev-internal-token',
     port,
     platformAuthMode: parsePlatformAuthMode(env.PLATFORM_AUTH_MODE),
     platformAuthVerifyUrl: env.PLATFORM_AUTH_VERIFY_URL?.trim() || undefined,

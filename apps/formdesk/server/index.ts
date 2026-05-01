@@ -9,6 +9,7 @@ ensureRuntimeDirectories(config)
 const repository = createRepository({ sqlitePath: config.sqlitePath })
 const app = createApp(repository, {
   authBridgeSecret: config.authBridgeSecret,
+  internalPlatformToken: config.internalPlatformToken,
   platformAuthMode: config.platformAuthMode,
   platformAuthVerifyUrl: config.platformAuthVerifyUrl,
   platformSessionCookieName: config.platformSessionCookieName,

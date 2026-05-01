@@ -472,6 +472,39 @@ label {
   padding-top: 14px;
 }
 
+.module-summary-list {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 10px;
+}
+
+.module-summary-list div {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 8px;
+}
+
+.module-summary-list dt {
+  color: #5d6963;
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.module-summary-list dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: #17201c;
+  font-size: 12px;
+}
+
+.module-permission-form {
+  border: 1px solid #e2e7e2;
+  border-radius: 6px;
+  background: #fbfcfb;
+  padding: 10px;
+}
+
 .summary-state,
 .summary-copy,
 .sync-message,

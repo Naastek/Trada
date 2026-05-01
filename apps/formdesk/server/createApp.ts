@@ -27,6 +27,7 @@ import { requestTimingMiddleware } from './metrics.js'
 import type { Repository } from './repository.js'
 import { createAuthBridgeToken, verifyAuthBridgeToken } from './authBridge.js'
 import { createBootstrapEtag } from './bootstrapCache.js'
+import { createModuleAdminRoutes } from './moduleAdminRoutes.js'
 
 type AuthenticatedRequest = express.Request & {
   currentUser?: UserRecord | null
@@ -42,6 +43,7 @@ export interface CreateAppOptions {
   platformAuthMode?: PlatformAuthMode
   platformAuthVerifyUrl?: string
   platformSessionCookieName?: string
+  internalPlatformToken?: string
   verifyPlatformAccess?: VerifyPlatformModuleAccess
   renderPdf?: (input: ReturnType<typeof resolveDocument>, side: ExportDocumentSide) => Promise<Buffer>
 }
@@ -194,6 +196,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   const secureSessionCookie = options.secureSessionCookie ?? false
   const platformAuthMode = parsePlatformAuthMode(options.platformAuthMode)
   const platformSessionCookieName = options.platformSessionCookieName ?? 'passauth_session'
+  const internalPlatformToken = options.internalPlatformToken ?? 'dev-internal-token'
   const verifyPlatformAccess = options.verifyPlatformAccess ?? (
     options.platformAuthVerifyUrl
       ? createPlatformModuleAccessVerifier({
@@ -206,6 +209,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
 
   app.use('/api', requestTimingMiddleware())
   app.use(express.json({ limit: '12mb' }))
+  app.use('/internal', createModuleAdminRoutes(repository, internalPlatformToken))
 
   app.use((request, _, next) => {
     const authRequest = request as AuthenticatedRequest

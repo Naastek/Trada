@@ -15,6 +15,44 @@ export interface AccountWithGrants extends PublicAccount {
   grants: ModuleGrant[]
 }
 
+export type ModuleAdapterResult<TProfile> =
+  | {
+      available: true
+      profile: TProfile
+    }
+  | {
+      available: false
+      status: number
+      message: string
+    }
+
+export interface FormDeskModuleProfile {
+  authUserId: string
+  username: string
+  displayName?: string
+  name?: string
+  phone?: string
+  signatureImage?: string
+  customerIds?: string[]
+}
+
+export interface StokaModuleProfile {
+  authUserId: string
+  username: string
+  displayName?: string
+  role?: string
+  status?: string
+  modulePermissions?: {
+    mode: 'role-only'
+    role: string
+  }
+}
+
+export interface ModulePermissionSummaries {
+  formdesk: ModuleAdapterResult<FormDeskModuleProfile>
+  stoka: ModuleAdapterResult<StokaModuleProfile>
+}
+
 interface ApiErrorBody {
   message?: string
 }
@@ -82,4 +120,35 @@ export async function setModuleGrant(accountId: string, moduleKey: ModuleKey, en
     method: 'PUT',
     body: JSON.stringify(confirmation ? { enabled, confirmation } : { enabled }),
   })
+}
+
+export async function getModulePermissionSummaries(accountId: string) {
+  return requestJson<{ modules: ModulePermissionSummaries }>(`/api/passauth/accounts/${accountId}/module-permissions`)
+}
+
+export async function updateFormDeskCustomerPermissions(
+  accountId: string,
+  customerIds: string[],
+  confirmation: string,
+) {
+  return requestJson<{ result: ModuleAdapterResult<FormDeskModuleProfile> }>(
+    `/api/passauth/accounts/${accountId}/module-permissions/formdesk/customer-permissions`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ customerIds, confirmation }),
+    },
+  )
+}
+
+export async function updateStokaRole(
+  accountId: string,
+  input: { role: string; displayName?: string; status?: string; confirmation: string },
+) {
+  return requestJson<{ result: ModuleAdapterResult<StokaModuleProfile> }>(
+    `/api/passauth/accounts/${accountId}/module-permissions/stoka/role`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    },
+  )
 }

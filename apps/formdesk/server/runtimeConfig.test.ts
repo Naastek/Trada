@@ -14,8 +14,17 @@ describe('loadRuntimeConfig', () => {
     expect(() => loadRuntimeConfig({ NODE_ENV: 'production' }, '/tmp/formdesk')).toThrow(
       /AUTH_BRIDGE_SECRET/,
     )
-    expect(loadRuntimeConfig({ AUTH_BRIDGE_SECRET: 'shared-secret', NODE_ENV: 'production' }, '/tmp/formdesk').authBridgeSecret).toBe(
-      'shared-secret',
+    expect(
+      loadRuntimeConfig(
+        { AUTH_BRIDGE_SECRET: 'shared-secret', NODE_ENV: 'production', TRADA_INTERNAL_TOKEN: 'internal-secret' },
+        '/tmp/formdesk',
+      ).authBridgeSecret,
+    ).toBe('shared-secret')
+  })
+
+  it('requires an explicit internal platform token in production', () => {
+    expect(() => loadRuntimeConfig({ AUTH_BRIDGE_SECRET: 'shared-secret', NODE_ENV: 'production' }, '/tmp/formdesk')).toThrow(
+      /TRADA_INTERNAL_TOKEN/,
     )
   })
 

@@ -18,6 +18,16 @@ export interface PlatformAccount {
   updatedAt: string
 }
 
+export interface PlatformAuditLog {
+  id: string
+  actorAccountId: string
+  targetAccountId: string | null
+  action: string
+  moduleKey: ModuleKey | null
+  detail: Record<string, unknown>
+  createdAt: string
+}
+
 export interface PublicPlatformAccount {
   id: string
   username: string
@@ -45,7 +55,15 @@ export interface PlatformRepository {
   getAccountByUsername(username: string): PlatformAccount | null
   getModuleGrant(accountId: string, moduleKey: ModuleKey): ModuleGrant
   listAccounts(): PlatformAccount[]
+  listAuditLogs(): PlatformAuditLog[]
   listModuleGrants(accountId: string): ModuleGrant[]
+  recordAuditLog(input: {
+    actorAccountId: string
+    targetAccountId?: string | null
+    action: string
+    moduleKey?: ModuleKey | null
+    detail?: Record<string, unknown>
+  }): PlatformAuditLog
   revokeSessionsForAccount(accountId: string): void
   revokeSessionToken(token: string): void
   setAccountPassword(accountId: string, password: string): PlatformAccount
@@ -73,6 +91,16 @@ interface ModuleGrantRow {
   enabled: 0 | 1
 }
 
+interface AuditLogRow {
+  id: string
+  actor_account_id: string
+  target_account_id: string | null
+  action: string
+  module_key: ModuleKey | null
+  detail_json: string
+  created_at: string
+}
+
 function nowIso(): string {
   return new Date().toISOString()
 }
@@ -95,6 +123,27 @@ function toAccount(row: AccountRow): PlatformAccount {
 
 function toModuleGrant(accountId: string, moduleKey: ModuleKey, enabled: boolean): ModuleGrant {
   return { accountId, moduleKey, enabled }
+}
+
+function toAuditLog(row: AuditLogRow): PlatformAuditLog {
+  let detail: Record<string, unknown> = {}
+
+  try {
+    const parsed = JSON.parse(row.detail_json) as unknown
+    detail = typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {}
+  } catch {
+    detail = {}
+  }
+
+  return {
+    id: row.id,
+    actorAccountId: row.actor_account_id,
+    targetAccountId: row.target_account_id,
+    action: row.action,
+    moduleKey: row.module_key,
+    detail,
+    createdAt: row.created_at,
+  }
 }
 
 export function toPublicAccount(account: PlatformAccount): PublicPlatformAccount {
@@ -248,6 +297,14 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Platf
       return rows.map(toAccount)
     },
 
+    listAuditLogs() {
+      const rows = db
+        .prepare('select * from platform_audit_logs order by created_at asc, id asc')
+        .all() as unknown as AuditLogRow[]
+
+      return rows.map(toAuditLog)
+    },
+
     listModuleGrants(accountId) {
       return [
         this.getModuleGrant(accountId, 'formdesk'),
@@ -273,6 +330,41 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Platf
          set revoked_at = ?
          where token_hash = ? and revoked_at is null`,
       ).run(nowIso(), hashSessionToken(token))
+    },
+
+    recordAuditLog(input) {
+      const createdAt = nowIso()
+      const log: PlatformAuditLog = {
+        id: createId('audit'),
+        actorAccountId: input.actorAccountId,
+        targetAccountId: input.targetAccountId ?? null,
+        action: input.action,
+        moduleKey: input.moduleKey ?? null,
+        detail: input.detail ?? {},
+        createdAt,
+      }
+
+      db.prepare(
+        `insert into platform_audit_logs (
+          id,
+          actor_account_id,
+          target_account_id,
+          action,
+          module_key,
+          detail_json,
+          created_at
+        ) values (?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        log.id,
+        log.actorAccountId,
+        log.targetAccountId,
+        log.action,
+        log.moduleKey,
+        JSON.stringify(log.detail),
+        log.createdAt,
+      )
+
+      return log
     },
 
     setAccountPassword(accountId, password) {

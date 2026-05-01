@@ -50,6 +50,32 @@ const disabledAccount = {
   ],
 }
 
+const operatorModuleSummaries = {
+  modules: {
+    formdesk: {
+      available: true,
+      profile: {
+        authUserId: 'auth-user-operator',
+        username: 'operator',
+        displayName: '单证操作员',
+        phone: '13900000000',
+        customerIds: ['customer-a', 'customer-b'],
+      },
+    },
+    stoka: {
+      available: true,
+      profile: {
+        authUserId: 'auth-user-operator',
+        username: 'operator',
+        displayName: '计划操作员',
+        status: 'active',
+        role: 'planner',
+        modulePermissions: { mode: 'role-only', role: 'planner' },
+      },
+    },
+  },
+}
+
 function jsonResponse(body: unknown, init: ResponseInit = {}) {
   return new Response(JSON.stringify(body), {
     status: init.status ?? 200,
@@ -79,6 +105,47 @@ function mockFetchForAdmin() {
     if (url === '/api/passauth/accounts/auth-user-operator/module-grants/formdesk' && method === 'PUT') {
       return jsonResponse({
         grant: { accountId: 'auth-user-operator', moduleKey: 'formdesk', enabled: false },
+      })
+    }
+
+    if (url === '/api/passauth/accounts/auth-user-operator/module-permissions' && method === 'GET') {
+      return jsonResponse(operatorModuleSummaries)
+    }
+
+    if (url.endsWith('/module-permissions') && method === 'GET') {
+      return jsonResponse({
+        modules: {
+          formdesk: { available: false, status: 503, message: 'FormDesk adapter is not configured' },
+          stoka: { available: false, status: 503, message: 'Stoka adapter is not configured' },
+        },
+      })
+    }
+
+    if (
+      url === '/api/passauth/accounts/auth-user-operator/module-permissions/formdesk/customer-permissions' &&
+      method === 'PUT'
+    ) {
+      return jsonResponse({
+        result: {
+          available: true,
+          profile: {
+            ...operatorModuleSummaries.modules.formdesk.profile,
+            customerIds: ['customer-c', 'customer-d'],
+          },
+        },
+      })
+    }
+
+    if (url === '/api/passauth/accounts/auth-user-operator/module-permissions/stoka/role' && method === 'PUT') {
+      return jsonResponse({
+        result: {
+          available: true,
+          profile: {
+            ...operatorModuleSummaries.modules.stoka.profile,
+            role: 'dashboard_viewer',
+            modulePermissions: { mode: 'role-only', role: 'dashboard_viewer' },
+          },
+        },
       })
     }
 
@@ -220,7 +287,19 @@ describe('PassAuth UI', () => {
     expect(screen.queryByRole('button', { name: /disable account/i })).not.toBeInTheDocument()
   })
 
-  it('module permission panel displays FormDesk and Stoka permission summaries separately', async () => {
+  it('module permission panel shows unavailable states when adapters are not configured', async () => {
+    const user = userEvent.setup()
+    mockFetchForAdmin()
+
+    render(<App />)
+
+    await user.click(await screen.findByRole('button', { name: /open admin/i }))
+
+    expect(await screen.findByText(/FormDesk unavailable: FormDesk adapter is not configured/i)).toBeInTheDocument()
+    expect(await screen.findByText(/Stoka unavailable: Stoka adapter is not configured/i)).toBeInTheDocument()
+  })
+
+  it('module permission panel displays adapter-backed FormDesk and Stoka permission summaries separately', async () => {
     const user = userEvent.setup()
     mockFetchForAdmin()
 
@@ -231,9 +310,52 @@ describe('PassAuth UI', () => {
     const formdesk = screen.getByRole('region', { name: /formdesk permission summary/i })
     const stoka = screen.getByRole('region', { name: /stoka permission summary/i })
 
-    expect(within(formdesk).getByText(/FormDesk adapter pending/i)).toBeInTheDocument()
-    expect(within(formdesk).getByText(/customer permissions stay in FormDesk/i)).toBeInTheDocument()
-    expect(within(stoka).getByText(/Stoka adapter pending/i)).toBeInTheDocument()
-    expect(within(stoka).getByText(/roles and business permissions stay in Stoka/i)).toBeInTheDocument()
+    expect(await within(formdesk).findByText(/单证操作员/i)).toBeInTheDocument()
+    expect(within(formdesk).getByText(/customer-a, customer-b/i)).toBeInTheDocument()
+    expect((await within(stoka).findAllByText(/planner/i)).length).toBeGreaterThan(0)
+    expect(within(stoka).getByText(/role-only/i)).toBeInTheDocument()
+  })
+
+  it('admin can submit module-owned permission updates through adapters', async () => {
+    const fetchMock = mockFetchForAdmin()
+    const user = userEvent.setup()
+
+    render(<App />)
+
+    await user.click(await screen.findByRole('button', { name: /open operator/i }))
+    await screen.findByText(/customer-a, customer-b/i)
+
+    await user.clear(screen.getByLabelText(/FormDesk customer IDs/i))
+    await user.type(screen.getByLabelText(/FormDesk customer IDs/i), 'customer-c, customer-d')
+    await user.type(screen.getByLabelText(/Confirm FormDesk customer update/i), 'operator')
+    await user.click(screen.getByRole('button', { name: /Save FormDesk customers/i }))
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/passauth/accounts/auth-user-operator/module-permissions/formdesk/customer-permissions',
+      expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify({
+          customerIds: ['customer-c', 'customer-d'],
+          confirmation: 'operator',
+        }),
+      }),
+    )
+
+    await user.selectOptions(screen.getByLabelText(/^Stoka role$/i), 'dashboard_viewer')
+    await user.type(screen.getByLabelText(/Confirm Stoka role update/i), 'operator')
+    await user.click(screen.getByRole('button', { name: /Save Stoka role/i }))
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/passauth/accounts/auth-user-operator/module-permissions/stoka/role',
+      expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify({
+          role: 'dashboard_viewer',
+          displayName: '计划操作员',
+          status: 'active',
+          confirmation: 'operator',
+        }),
+      }),
+    )
   })
 })
