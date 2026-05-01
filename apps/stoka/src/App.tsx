@@ -4059,6 +4059,10 @@ function AppShell({ user, onLogout }: { user: User; onLogout: () => void }) {
               <span className="sidebar-app-switch__option-name">FormDesk</span>
               <span className="sidebar-app-switch__action">进入</span>
             </a>
+            <a className="sidebar-app-switch__option" href="/passauth/">
+              <span className="sidebar-app-switch__option-name">PassAuth</span>
+              <span className="sidebar-app-switch__action">管理</span>
+            </a>
           </div>
         </details>
         <div className="sidebar-footer">

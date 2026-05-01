@@ -6,7 +6,7 @@ const config = await readFile(new URL('./nginx-trada-dual-app.conf', import.meta
 
 function locationBlock(path) {
   const escapedPath = path.replaceAll('/', '\\/')
-  const match = config.match(new RegExp(`location\\s+${escapedPath}\\s+\\{[\\s\\S]*?\\n    \\}`, 'm'))
+  const match = config.match(new RegExp(`location\\s+(?:=\\s+)?${escapedPath}\\s+\\{[\\s\\S]*?\\n    \\}`, 'm'))
   assert.ok(match, `expected location ${path} to exist`)
   return match[0]
 }
@@ -29,8 +29,24 @@ test('Stoka hashed assets use immutable caching through the app asset proxy', ()
 })
 
 test('HTML app shells stay no-cache', () => {
+  assert.match(locationBlock('/login'), /add_header\s+Cache-Control\s+"no-cache";/)
+  assert.match(locationBlock('/account-center'), /add_header\s+Cache-Control\s+"no-cache";/)
+  assert.match(locationBlock('/passauth/'), /add_header\s+Cache-Control\s+"no-cache";/)
   assert.match(locationBlock('/formdesk/'), /add_header\s+Cache-Control\s+"no-cache";/)
   assert.match(locationBlock('/stoka/'), /add_header\s+Cache-Control\s+"no-cache";/)
+})
+
+test('PassAuth API routes proxy to the platform service before legacy /api compatibility', () => {
+  assert.match(locationBlock('/api/auth/'), /proxy_pass\s+http:\/\/127\.0\.0\.1:5176\/api\/auth\/;/)
+  assert.match(locationBlock('/api/passauth/'), /proxy_pass\s+http:\/\/127\.0\.0\.1:5176\/api\/passauth\/;/)
+  assert.match(locationBlock('/api/'), /proxy_pass\s+http:\/\/127\.0\.0\.1:8791\/api\/;/)
+})
+
+test('PassAuth hashed assets are cacheable from both login and /passauth shells', () => {
+  assert.match(locationBlock('/assets/'), /root\s+\/var\/www\/passauth;/)
+  assert.match(locationBlock('/assets/'), /Cache-Control\s+"public, max-age=31536000, immutable";/)
+  assert.match(locationBlock('/passauth/assets/'), /root\s+\/var\/www;/)
+  assert.match(locationBlock('/passauth/assets/'), /Cache-Control\s+"public, max-age=31536000, immutable";/)
 })
 
 test('gzip is enabled for text app assets and API responses', () => {

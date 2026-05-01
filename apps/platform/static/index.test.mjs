@@ -114,7 +114,7 @@ test('app sidebars expose a C-mode app switch menu above the account footer', ()
   assert.match(formDeskApp, /className="brand-block"/)
   assert.match(
     formDeskApp,
-    /<details[\s\S]*className="sidebar-app-switch"[\s\S]*<summary[\s\S]*className="sidebar-app-switch__summary"[\s\S]*切换软件[\s\S]*ChevronDown[\s\S]*className="sidebar-app-switch__menu"[\s\S]*href="\/formdesk\/"[\s\S]*aria-current="page"[\s\S]*FormDesk[\s\S]*href="\/stoka\/"[\s\S]*Stoka/,
+    /<details[\s\S]*className="sidebar-app-switch"[\s\S]*<summary[\s\S]*className="sidebar-app-switch__summary"[\s\S]*切换软件[\s\S]*ChevronDown[\s\S]*className="sidebar-app-switch__menu"[\s\S]*href="\/formdesk\/"[\s\S]*aria-current="page"[\s\S]*FormDesk[\s\S]*href="\/stoka\/"[\s\S]*Stoka[\s\S]*href="\/passauth\/"[\s\S]*PassAuth/,
   )
   assert.doesNotMatch(formDeskSwitchSummary, /FormDesk|Stoka|Document Desk|Supply Plan/)
   assert.match(
@@ -128,7 +128,7 @@ test('app sidebars expose a C-mode app switch menu above the account footer', ()
   assert.match(stokaApp, /className="brand-block"/)
   assert.match(
     stokaApp,
-    /<details[\s\S]*className="sidebar-app-switch"[\s\S]*<summary[\s\S]*className="sidebar-app-switch__summary"[\s\S]*切换软件[\s\S]*ChevronDown[\s\S]*className="sidebar-app-switch__menu"[\s\S]*href="\/stoka\/"[\s\S]*aria-current="page"[\s\S]*Stoka[\s\S]*href="\/formdesk\/"[\s\S]*FormDesk[\s\S]*className="sidebar-footer"/,
+    /<details[\s\S]*className="sidebar-app-switch"[\s\S]*<summary[\s\S]*className="sidebar-app-switch__summary"[\s\S]*切换软件[\s\S]*ChevronDown[\s\S]*className="sidebar-app-switch__menu"[\s\S]*href="\/stoka\/"[\s\S]*aria-current="page"[\s\S]*Stoka[\s\S]*href="\/formdesk\/"[\s\S]*FormDesk[\s\S]*href="\/passauth\/"[\s\S]*PassAuth[\s\S]*className="sidebar-footer"/,
   )
   assert.doesNotMatch(stokaSwitchSummary, /FormDesk|Stoka|Document Desk|Supply Plan/)
   assert.doesNotMatch(stokaApp, /className="sidebar-app-switch__target"/)

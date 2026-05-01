@@ -1209,6 +1209,10 @@ function Sidebar({
             <span className="sidebar-app-switch__option-name">Stoka</span>
             <span className="sidebar-app-switch__action">进入</span>
           </a>
+          <a className="sidebar-app-switch__option" href="/passauth/">
+            <span className="sidebar-app-switch__option-name">PassAuth</span>
+            <span className="sidebar-app-switch__action">管理</span>
+          </a>
         </div>
       </details>
       <div className="sidebar-footer">
