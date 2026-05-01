@@ -1,8 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import { resolveDocument } from '../shared/documentResolver'
 import type { BootstrapPayload, DraftFormValues } from '../shared/types'
-import { buildDocumentHtml } from './documentPdfRenderer'
+import { buildDocumentHtml, closePdfRenderer, createPdfRenderer } from './documentPdfRenderer'
 
 const bootstrap: BootstrapPayload = {
   currentUser: {
@@ -96,6 +96,43 @@ function cssRule(html: string, selector: string): string {
 
   return html.match(new RegExp(`(?:^|\\n)\\s*${escapedSelector}\\s*\\{(?<body>[\\s\\S]*?)\\}`))?.groups?.body ?? ''
 }
+
+function deferred() {
+  let resolve!: () => void
+  let reject!: (error: unknown) => void
+  const promise = new Promise<void>((promiseResolve, promiseReject) => {
+    resolve = promiseResolve
+    reject = promiseReject
+  })
+
+  return { promise, reject, resolve }
+}
+
+function createTestRenderer(overrides: Partial<Parameters<typeof createPdfRenderer>[0]> = {}) {
+  let workspaceIndex = 0
+
+  return createPdfRenderer({
+    createWorkspace: async (side) => {
+      workspaceIndex += 1
+
+      return {
+        workspace: `/tmp/formdesk-test-${workspaceIndex}`,
+        htmlPath: `/tmp/formdesk-test-${workspaceIndex}/${side}.html`,
+        pdfPath: `/tmp/formdesk-test-${workspaceIndex}/${side}.pdf`,
+      }
+    },
+    execFile: async () => undefined,
+    readFile: async () => Buffer.from('%PDF-1.4 test'),
+    removeWorkspace: async () => undefined,
+    resolveChromeExecutable: async () => '/Applications/Test Chrome',
+    writeFile: async () => undefined,
+    ...overrides,
+  })
+}
+
+afterEach(async () => {
+  await closePdfRenderer()
+})
 
 describe('buildDocumentHtml', () => {
   it('keeps the original pickup document structure and full A4 canvas', () => {
@@ -245,5 +282,100 @@ describe('buildDocumentHtml', () => {
     expect(html).toContain('z-index:30')
     expect(html).toContain('z-index:20')
     expect(html.indexOf('alt="负责人签名"')).toBeLessThan(html.indexOf('alt="委托方图章"'))
+  })
+})
+
+describe('createPdfRenderer', () => {
+  const resolved = resolveDocument(bootstrap, draft)
+
+  it('resolves the Chrome executable only once across repeated exports', async () => {
+    let resolveCount = 0
+    const renderer = createTestRenderer({
+      resolveChromeExecutable: async () => {
+        resolveCount += 1
+        return '/Applications/Test Chrome'
+      },
+    })
+
+    await renderer.render(resolved, 'pickup')
+    await renderer.render(resolved, 'delivery')
+
+    expect(resolveCount).toBe(1)
+  })
+
+  it('queues concurrent exports so only one Chrome process runs at a time', async () => {
+    const firstStarted = deferred()
+    const releaseFirst = deferred()
+    const startedSides: string[] = []
+    let activeProcesses = 0
+    let maxActiveProcesses = 0
+    const renderer = createTestRenderer({
+      execFile: async (_chrome, args) => {
+        activeProcesses += 1
+        maxActiveProcesses = Math.max(maxActiveProcesses, activeProcesses)
+        startedSides.push(args.at(-1) ?? '')
+
+        if (startedSides.length === 1) {
+          firstStarted.resolve()
+          await releaseFirst.promise
+        }
+
+        activeProcesses -= 1
+      },
+    })
+
+    const firstExport = renderer.render(resolved, 'pickup')
+    await firstStarted.promise
+    const secondExport = renderer.render(resolved, 'delivery')
+
+    await Promise.resolve()
+
+    expect(startedSides).toHaveLength(1)
+    expect(maxActiveProcesses).toBe(1)
+
+    releaseFirst.resolve()
+    await Promise.all([firstExport, secondExport])
+
+    expect(startedSides).toHaveLength(2)
+    expect(maxActiveProcesses).toBe(1)
+  })
+
+  it('waits for active exports before closing and resets cached Chrome resolution', async () => {
+    const firstStarted = deferred()
+    const releaseFirst = deferred()
+    let resolveCount = 0
+    let closeSettled = false
+    const renderer = createTestRenderer({
+      execFile: async () => {
+        firstStarted.resolve()
+        await releaseFirst.promise
+      },
+      resolveChromeExecutable: async () => {
+        resolveCount += 1
+        return '/Applications/Test Chrome'
+      },
+    })
+
+    const exportPromise = renderer.render(resolved, 'pickup')
+    await firstStarted.promise
+    const closePromise = renderer.close().then(() => {
+      closeSettled = true
+    })
+
+    await Promise.resolve()
+
+    expect(closeSettled).toBe(false)
+
+    releaseFirst.resolve()
+    await Promise.all([exportPromise, closePromise])
+    await renderer.render(resolved, 'delivery')
+
+    expect(resolveCount).toBe(2)
+  })
+
+  it('can close safely when no export has started', async () => {
+    const renderer = createTestRenderer()
+
+    await expect(renderer.close()).resolves.toBeUndefined()
   })
 })

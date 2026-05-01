@@ -1,4 +1,5 @@
 import { createApp } from './createApp.js'
+import { closePdfRenderer } from './documentPdfRenderer.js'
 import { createRepository } from './repository.js'
 import { ensureRuntimeDirectories, loadRuntimeConfig } from './runtimeConfig.js'
 
@@ -17,10 +18,23 @@ const server = app.listen(config.port, config.host, () => {
   console.log(`FormDesk 制单台 API listening on http://${config.host}:${config.port}`)
 })
 
+let isShuttingDown = false
+
 function shutdown() {
+  if (isShuttingDown) {
+    return
+  }
+
+  isShuttingDown = true
   server.close(() => {
-    repository.close()
-    process.exit(0)
+    void (async () => {
+      try {
+        await closePdfRenderer()
+      } finally {
+        repository.close()
+        process.exit(0)
+      }
+    })()
   })
 }
 

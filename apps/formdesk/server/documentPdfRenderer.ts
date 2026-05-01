@@ -871,40 +871,186 @@ async function resolveChromeExecutable(): Promise<string> {
   throw new Error('服务器缺少可用的 Chrome/Chromium，无法生成正式 PDF。')
 }
 
+interface PdfWorkspace {
+  htmlPath: string
+  pdfPath: string
+  workspace: string
+}
+
+interface PdfQueueItem<T> {
+  reject: (error: unknown) => void
+  resolve: (value: T) => void
+  task: () => Promise<T>
+}
+
+export interface PdfRenderer {
+  close: () => Promise<void>
+  render: (resolved: ResolvedDocumentDraft, side: ExportDocumentSide) => Promise<Buffer>
+}
+
+export interface PdfRendererDependencies {
+  buildHtml?: (resolved: ResolvedDocumentDraft, side: ExportDocumentSide) => string
+  concurrency?: number
+  createWorkspace?: (side: ExportDocumentSide) => Promise<PdfWorkspace>
+  execFile?: (file: string, args: string[], options: { maxBuffer: number }) => Promise<unknown>
+  readFile?: (path: string) => Promise<Buffer>
+  removeWorkspace?: (workspace: string) => Promise<void>
+  resolveChromeExecutable?: () => Promise<string>
+  writeFile?: (path: string, data: string, encoding: BufferEncoding) => Promise<void>
+}
+
+async function createChromeCliWorkspace(side: ExportDocumentSide): Promise<PdfWorkspace> {
+  const workspace = await mkdtemp(join(tmpdir(), 'formdesk-pdf-'))
+
+  return {
+    htmlPath: join(workspace, `${side}.html`),
+    pdfPath: join(workspace, `${side}.pdf`),
+    workspace,
+  }
+}
+
+class ChromeCliPdfRenderer implements PdfRenderer {
+  private readonly buildHtml: (resolved: ResolvedDocumentDraft, side: ExportDocumentSide) => string
+  private readonly concurrency: number
+  private readonly createWorkspace: (side: ExportDocumentSide) => Promise<PdfWorkspace>
+  private readonly execFile: (file: string, args: string[], options: { maxBuffer: number }) => Promise<unknown>
+  private readonly readFile: (path: string) => Promise<Buffer>
+  private readonly removeWorkspace: (workspace: string) => Promise<void>
+  private readonly resolveChromeExecutable: () => Promise<string>
+  private readonly writeFile: (path: string, data: string, encoding: BufferEncoding) => Promise<void>
+
+  private activeCount = 0
+  private cachedChromeExecutable: Promise<string> | null = null
+  private readonly idleResolvers: Array<() => void> = []
+  private readonly queue: Array<PdfQueueItem<Buffer>> = []
+
+  constructor(dependencies: PdfRendererDependencies = {}) {
+    this.buildHtml = dependencies.buildHtml ?? buildDocumentHtml
+    this.concurrency = Math.max(1, Math.floor(dependencies.concurrency ?? 1))
+    this.createWorkspace = dependencies.createWorkspace ?? createChromeCliWorkspace
+    this.execFile = dependencies.execFile ?? execFileAsync
+    this.readFile = dependencies.readFile ?? readFile
+    this.removeWorkspace =
+      dependencies.removeWorkspace ??
+      (async (workspace) => {
+        await rm(workspace, { recursive: true, force: true })
+      })
+    this.resolveChromeExecutable = dependencies.resolveChromeExecutable ?? resolveChromeExecutable
+    this.writeFile = dependencies.writeFile ?? writeFile
+  }
+
+  async close(): Promise<void> {
+    await this.waitForIdle()
+    this.cachedChromeExecutable = null
+  }
+
+  render(resolved: ResolvedDocumentDraft, side: ExportDocumentSide): Promise<Buffer> {
+    return this.enqueue(() => this.renderWithChromeCli(resolved, side))
+  }
+
+  private enqueue(task: () => Promise<Buffer>): Promise<Buffer> {
+    return new Promise((resolve, reject) => {
+      this.queue.push({ reject, resolve, task })
+      this.runNext()
+    })
+  }
+
+  private getChromeExecutable(): Promise<string> {
+    this.cachedChromeExecutable ??= this.resolveChromeExecutable()
+
+    return this.cachedChromeExecutable
+  }
+
+  private notifyIdleIfNeeded() {
+    if (this.activeCount > 0 || this.queue.length > 0) {
+      return
+    }
+
+    for (const resolve of this.idleResolvers.splice(0)) {
+      resolve()
+    }
+  }
+
+  private runNext() {
+    while (this.activeCount < this.concurrency) {
+      const item = this.queue.shift()
+
+      if (!item) {
+        this.notifyIdleIfNeeded()
+        return
+      }
+
+      this.activeCount += 1
+      void item
+        .task()
+        .then(item.resolve, item.reject)
+        .finally(() => {
+          this.activeCount -= 1
+          this.runNext()
+        })
+    }
+  }
+
+  private async waitForIdle(): Promise<void> {
+    if (this.activeCount === 0 && this.queue.length === 0) {
+      return
+    }
+
+    await new Promise<void>((resolve) => {
+      this.idleResolvers.push(resolve)
+    })
+  }
+
+  private async renderWithChromeCli(
+    resolved: ResolvedDocumentDraft,
+    side: ExportDocumentSide,
+  ): Promise<Buffer> {
+    const chrome = await this.getChromeExecutable()
+    const { htmlPath, pdfPath, workspace } = await this.createWorkspace(side)
+
+    try {
+      await this.writeFile(htmlPath, this.buildHtml(resolved, side), 'utf8')
+      await this.execFile(
+        chrome,
+        [
+          '--headless=new',
+          '--disable-gpu',
+          '--no-sandbox',
+          '--no-first-run',
+          '--no-default-browser-check',
+          '--no-pdf-header-footer',
+          `--print-to-pdf=${pdfPath}`,
+          htmlPath,
+        ],
+        { maxBuffer: 10 * 1024 * 1024 },
+      )
+
+      return await this.readFile(pdfPath)
+    } catch (error) {
+      if (error instanceof Error) {
+        throw new Error(`正式 PDF 生成失败：${error.message}`)
+      }
+
+      throw new Error('正式 PDF 生成失败。')
+    } finally {
+      await this.removeWorkspace(workspace)
+    }
+  }
+}
+
+export function createPdfRenderer(dependencies: PdfRendererDependencies = {}): PdfRenderer {
+  return new ChromeCliPdfRenderer(dependencies)
+}
+
+const pdfRenderer = createPdfRenderer()
+
+export async function closePdfRenderer(): Promise<void> {
+  await pdfRenderer.close()
+}
+
 export async function renderDocumentPdf(
   resolved: ResolvedDocumentDraft,
   side: ExportDocumentSide,
 ): Promise<Buffer> {
-  const chrome = await resolveChromeExecutable()
-  const workspace = await mkdtemp(join(tmpdir(), 'formdesk-pdf-'))
-  const htmlPath = join(workspace, `${side}.html`)
-  const pdfPath = join(workspace, `${side}.pdf`)
-
-  try {
-    await writeFile(htmlPath, buildDocumentHtml(resolved, side), 'utf8')
-    await execFileAsync(
-      chrome,
-      [
-        '--headless=new',
-        '--disable-gpu',
-        '--no-sandbox',
-        '--no-first-run',
-        '--no-default-browser-check',
-        '--no-pdf-header-footer',
-        `--print-to-pdf=${pdfPath}`,
-        htmlPath,
-      ],
-      { maxBuffer: 10 * 1024 * 1024 },
-    )
-
-    return await readFile(pdfPath)
-  } catch (error) {
-    if (error instanceof Error) {
-      throw new Error(`正式 PDF 生成失败：${error.message}`)
-    }
-
-    throw new Error('正式 PDF 生成失败。')
-  } finally {
-    await rm(workspace, { recursive: true, force: true })
-  }
+  return pdfRenderer.render(resolved, side)
 }
