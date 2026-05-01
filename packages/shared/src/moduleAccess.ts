@@ -41,7 +41,15 @@ export function parsePlatformAuthMode(value: string | undefined, fallback: Platf
 
   const normalized = value.trim().toLowerCase()
 
-  return PLATFORM_AUTH_MODES.includes(normalized as PlatformAuthMode) ? (normalized as PlatformAuthMode) : fallback
+  if (!normalized) {
+    return fallback
+  }
+
+  if (!PLATFORM_AUTH_MODES.includes(normalized as PlatformAuthMode)) {
+    throw new Error(`Invalid PLATFORM_AUTH_MODE: ${value}`)
+  }
+
+  return normalized as PlatformAuthMode
 }
 
 export function createPlatformModuleAccessVerifier({

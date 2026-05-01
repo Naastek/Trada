@@ -46,6 +46,12 @@ function decodeAuthBridgePayload(token: string): { username: string; target: str
   }
 }
 
+function setFormDeskAuthUserId(username: string, authUserId: string | null) {
+  const db = new DatabaseSync(join(tempDir, 'test.sqlite'))
+  db.prepare('update users set auth_user_id = ? where username = ?').run(authUserId, username)
+  db.close()
+}
+
 function attachmentFilename(response: request.Response): string {
   const disposition = response.headers['content-disposition']
   const matched = disposition?.match(/filename\*=UTF-8''([^;]+)/i)
@@ -193,6 +199,23 @@ describe('createApp', () => {
       .expect(200)
   })
 
+  it('bridge platform auth mode keeps legacy login working when platform verification fails', async () => {
+    const app = createApp(repository, {
+      sessionCookieName: 'test_session',
+      verifyPlatformAccess: async () => {
+        const error = new Error('stale PassAuth session')
+        Object.assign(error, { status: 401 })
+        throw error
+      },
+    })
+
+    await request(app)
+      .post('/api/auth/login')
+      .set('Cookie', 'passauth_session=stale-platform-session')
+      .send({ username: adminUsername, password: initialPasswordFor(adminUsername) })
+      .expect(200)
+  })
+
   it('required platform auth mode denies PassAuth sessions without a FormDesk grant', async () => {
     const app = createApp(repository, {
       platformAuthMode: 'required',
@@ -208,6 +231,7 @@ describe('createApp', () => {
   })
 
   it('required platform auth mode allows an enabled grant with a local FormDesk profile', async () => {
+    setFormDeskAuthUserId(adminUsername, 'auth-user-junyu')
     const app = createApp(repository, {
       platformAuthMode: 'required',
       platformSessionCookieName: 'passauth_test',
@@ -223,6 +247,35 @@ describe('createApp', () => {
     expect(bootstrap.body.currentUser.username).toBe(adminUsername)
     expect(bootstrap.body.currentUser).toHaveProperty('customerIds')
     expect(bootstrap.body.currentUser).not.toHaveProperty('passwordHash')
+  })
+
+  it('required platform auth mode denies username-only local FormDesk profile matches', async () => {
+    const app = createApp(repository, {
+      platformAuthMode: 'required',
+      platformSessionCookieName: 'passauth_test',
+      verifyPlatformAccess: async () => ({
+        accountId: 'auth-user-not-linked',
+        moduleKey: 'formdesk',
+        username: adminUsername,
+      }),
+    })
+
+    await request(app).get('/api/bootstrap').set('Cookie', 'passauth_test=allowed-session').expect(401)
+  })
+
+  it('required platform auth mode denies mismatched FormDesk auth_user_id bindings', async () => {
+    setFormDeskAuthUserId(adminUsername, 'auth-user-other')
+    const app = createApp(repository, {
+      platformAuthMode: 'required',
+      platformSessionCookieName: 'passauth_test',
+      verifyPlatformAccess: async () => ({
+        accountId: 'auth-user-junyu',
+        moduleKey: 'formdesk',
+        username: adminUsername,
+      }),
+    })
+
+    await request(app).get('/api/bootstrap').set('Cookie', 'passauth_test=allowed-session').expect(401)
   })
 
   it('rejects invalid switch-token targets', async () => {

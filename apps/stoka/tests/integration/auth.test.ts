@@ -141,6 +141,25 @@ describe('auth', () => {
       .expect(200)
   })
 
+  it('bridge platform auth mode keeps legacy login working when platform verification fails', async () => {
+    const pool = await createTestPool(true)
+    const app = createApp({
+      pool,
+      useMemorySession: true,
+      verifyPlatformAccess: async () => {
+        const error = new Error('stale PassAuth session')
+        Object.assign(error, { status: 401 })
+        throw error
+      },
+    })
+
+    await request(app)
+      .post('/api/auth/login')
+      .set('Cookie', 'passauth_session=stale-platform-session')
+      .send({ username: 'admin', password: 'Admin123!' })
+      .expect(200)
+  })
+
   it('required platform auth mode denies PassAuth sessions without a Stoka grant', async () => {
     const pool = await createTestPool(true)
     const app = createApp({
@@ -160,6 +179,7 @@ describe('auth', () => {
 
   it('required platform auth mode allows an enabled grant with an active local Stoka profile', async () => {
     const pool = await createTestPool(true)
+    await pool.query("update users set auth_user_id = 'auth-user-junyu' where username = 'junyu'")
     const app = createApp({
       pool,
       useMemorySession: true,
@@ -179,6 +199,41 @@ describe('auth', () => {
       role: 'admin',
     })
     expect(me.body.user).not.toHaveProperty('passwordHash')
+  })
+
+  it('required platform auth mode denies username-only local Stoka profile matches', async () => {
+    const pool = await createTestPool(true)
+    const app = createApp({
+      pool,
+      useMemorySession: true,
+      platformAuthMode: 'required',
+      platformSessionCookieName: 'passauth_test',
+      verifyPlatformAccess: async () => ({
+        accountId: 'auth-user-not-linked',
+        moduleKey: 'stoka',
+        username: 'junyu',
+      }),
+    })
+
+    await request(app).get('/api/me').set('Cookie', 'passauth_test=allowed-session').expect(401)
+  })
+
+  it('required platform auth mode denies mismatched Stoka auth_user_id bindings', async () => {
+    const pool = await createTestPool(true)
+    await pool.query("update users set auth_user_id = 'auth-user-other' where username = 'junyu'")
+    const app = createApp({
+      pool,
+      useMemorySession: true,
+      platformAuthMode: 'required',
+      platformSessionCookieName: 'passauth_test',
+      verifyPlatformAccess: async () => ({
+        accountId: 'auth-user-junyu',
+        moduleKey: 'stoka',
+        username: 'junyu',
+      }),
+    })
+
+    await request(app).get('/api/me').set('Cookie', 'passauth_test=allowed-session').expect(401)
   })
 
   it('rejects invalid switch-token targets', async () => {

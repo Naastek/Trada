@@ -16,7 +16,7 @@ import type { Queryable } from './shared/types'
 import { HttpError } from './shared/errors'
 import { loadCurrentUser } from './modules/auth/permissions'
 import { createAuthRoutes } from './modules/auth/authRoutes'
-import { findActiveUserByUsername } from './modules/auth/authService'
+import { findActiveUserByAuthUserId, findActiveUserByUsername } from './modules/auth/authService'
 import { createMasterDataRoutes } from './modules/masterData/masterDataRoutes'
 import { createParameterRoutes } from './modules/parameters/parameterRoutes'
 import { createDemandRoutes } from './modules/demand/demandRoutes'
@@ -126,7 +126,9 @@ export function createApp(options: CreateAppOptions = {}) {
         moduleKey: 'stoka',
         sessionToken: platformSessionToken,
       })
-      const user = await findActiveUserByUsername(request.pool, access.username)
+      const user = platformAuthMode === 'required'
+        ? await findActiveUserByAuthUserId(request.pool, access.accountId)
+        : await findActiveUserByUsername(request.pool, access.username)
 
       if (!user) {
         throw new HttpError(401, 'Stoka 本地账号不存在或已停用')
@@ -140,6 +142,10 @@ export function createApp(options: CreateAppOptions = {}) {
       }
       next()
     } catch (error) {
+      if (platformAuthMode !== 'required') {
+        next()
+        return
+      }
       next(new HttpError(statusFromError(error), error instanceof Error ? error.message : 'PassAuth 校验失败'))
     }
   })

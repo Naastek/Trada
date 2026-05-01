@@ -32,6 +32,7 @@ export interface Repository {
   getDataVersion(): number
   authenticateUser(username: string, password: string): UserRecord | null
   createSession(userId: string): string
+  getUserByAuthUserId(authUserId: string): UserRecord | null
   getUserByUsername(username: string): UserRecord | null
   revokeSession(token: string): void
   getUserBySessionToken(token: string): UserRecord | null
@@ -289,6 +290,7 @@ function ensureSchema(db: DatabaseSync) {
       name text not null,
       phone text not null default '',
       signature_image text not null default '',
+      auth_user_id text unique,
       password_hash text not null,
       initial_password_hash text,
       created_at text not null,
@@ -392,6 +394,12 @@ function ensureSchema(db: DatabaseSync) {
   if (!userColumns.includes('role')) {
     db.exec("alter table users add column role text not null default 'user'")
   }
+
+  if (!userColumns.includes('auth_user_id')) {
+    db.exec('alter table users add column auth_user_id text')
+  }
+
+  db.exec('create unique index if not exists users_auth_user_id_unique on users(auth_user_id) where auth_user_id is not null')
 
   db.prepare("update users set role = 'admin' where id = ? or username = ?").run(
     DEFAULT_ADMIN_USER_ID,
@@ -1514,6 +1522,42 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
     return row ? mapUser(row, listCustomerIdsForUser(row.id)) : null
   }
 
+  function getUserByAuthUserId(authUserId: string): UserRecord | null {
+    const normalizedAuthUserId = authUserId.trim()
+
+    if (!normalizedAuthUserId) {
+      return null
+    }
+
+    const row = db
+      .prepare(
+        `select
+           id,
+           username,
+           role,
+           name,
+           phone,
+           signature_image as signatureImage,
+           created_at as createdAt,
+           updated_at as updatedAt
+         from users where auth_user_id = ?`,
+      )
+      .get(normalizedAuthUserId) as
+      | {
+          id: string
+          username: string
+          role: string
+          name: string
+          phone: string
+          signatureImage: string
+          createdAt: string
+          updatedAt: string
+        }
+      | undefined
+
+    return row ? mapUser(row, listCustomerIdsForUser(row.id)) : null
+  }
+
   function getUserPasswordState(id: string): { passwordHash: string; initialPasswordHash: string | null } | null {
     const row = db
       .prepare(
@@ -1953,6 +1997,7 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
       return mapUser(row, listCustomerIdsForUser(row.id))
     },
     getUserByUsername,
+    getUserByAuthUserId,
     createSession(userId) {
       const user = getUserById(userId)
 

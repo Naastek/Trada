@@ -8,7 +8,7 @@
     "dev:web": "vite --host 127.0.0.1 --port 5174",
     "dev:server": "tsx watch server/index.ts",
     "start:server": "node dist-server/server/index.js",
-    "build": "tsc -b && npm run build:server && vite build",
+    "build": "npm --prefix ../../packages/shared run build && tsc -b && npm run build:server && vite build",
     "build:server": "tsc -p tsconfig.server.json",
     "test": "vitest",
     "test:run": "vitest run --fileParallelism=false",

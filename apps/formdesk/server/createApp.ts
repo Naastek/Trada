@@ -246,7 +246,9 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         moduleKey: 'formdesk',
         sessionToken: platformSessionToken,
       })
-      const user = repository.getUserByUsername(access.username)
+      const user = platformAuthMode === 'required'
+        ? repository.getUserByAuthUserId(access.accountId)
+        : repository.getUserByUsername(access.username)
 
       if (!user) {
         throw new HttpError(401, 'FormDesk 本地账号不存在')
@@ -257,6 +259,10 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       authRequest.simulatedUser = null
       next()
     } catch (error) {
+      if (platformAuthMode !== 'required') {
+        next()
+        return
+      }
       next(new HttpError(statusFromError(error), error instanceof Error ? error.message : 'PassAuth 校验失败'))
     }
   })

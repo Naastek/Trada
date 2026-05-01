@@ -3,10 +3,15 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "lint": "tsc -p tsconfig.json --noEmit"
+  },
   "exports": {
     "./moduleAccess": {
-      "types": "./src/moduleAccess.ts",
-      "default": "./src/moduleAccess.ts"
+      "types": "./dist/moduleAccess.d.ts",
+      "default": "./dist/moduleAccess.js"
     }
-  }
+  },
+  "files": ["dist"]
 }

@@ -2,6 +2,7 @@ export const schemaSql = `
 CREATE TABLE IF NOT EXISTS users (
   id text PRIMARY KEY,
   username text NOT NULL UNIQUE,
+  auth_user_id text UNIQUE,
   display_name text NOT NULL,
   role text NOT NULL,
   password_hash text NOT NULL,

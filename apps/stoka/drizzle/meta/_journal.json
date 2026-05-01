@@ -43,6 +43,13 @@
       "when": 1777524000000,
       "tag": "0005_normalize_inventory_unallocated_qty",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1777590000000,
+      "tag": "0006_add_user_auth_user_id",
+      "breakpoints": true
     }
   ]
 }

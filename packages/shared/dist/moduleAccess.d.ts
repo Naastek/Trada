@@ -1,0 +1,26 @@
+export declare const MODULE_KEYS: readonly ["formdesk", "stoka"];
+export type ModuleKey = (typeof MODULE_KEYS)[number];
+export declare const PLATFORM_AUTH_MODES: readonly ["off", "bridge", "required"];
+export type PlatformAuthMode = (typeof PLATFORM_AUTH_MODES)[number];
+export interface ModuleGrant {
+    accountId: string;
+    moduleKey: ModuleKey;
+    enabled: boolean;
+}
+export interface PlatformModuleAccess {
+    accountId: string;
+    username: string;
+    moduleKey: ModuleKey;
+}
+export interface VerifyPlatformModuleAccessInput {
+    moduleKey: ModuleKey;
+    sessionToken: string;
+}
+export type VerifyPlatformModuleAccess = (input: VerifyPlatformModuleAccessInput) => Promise<PlatformModuleAccess>;
+export interface PlatformModuleAccessVerifierOptions {
+    endpointBaseUrl: string;
+    sessionCookieName?: string;
+}
+export declare function parseModuleKey(value: string): ModuleKey | null;
+export declare function parsePlatformAuthMode(value: string | undefined, fallback?: PlatformAuthMode): PlatformAuthMode;
+export declare function createPlatformModuleAccessVerifier({ endpointBaseUrl, sessionCookieName, }: PlatformModuleAccessVerifierOptions): VerifyPlatformModuleAccess;

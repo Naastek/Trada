@@ -24,4 +24,10 @@ describe('loadRuntimeConfig', () => {
       '/formdesk',
     )
   })
+
+  it('rejects invalid platform auth mode values', () => {
+    expect(() => loadRuntimeConfig({ PLATFORM_AUTH_MODE: 'requried' }, '/tmp/formdesk')).toThrow(
+      /PLATFORM_AUTH_MODE/,
+    )
+  })
 })

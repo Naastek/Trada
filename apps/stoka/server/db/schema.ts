@@ -20,6 +20,7 @@ const timestamps = {
 export const users = pgTable('users', {
   id: text('id').primaryKey(),
   username: text('username').notNull().unique(),
+  authUserId: text('auth_user_id').unique(),
   displayName: text('display_name').notNull(),
   role: text('role').notNull(),
   passwordHash: text('password_hash').notNull(),

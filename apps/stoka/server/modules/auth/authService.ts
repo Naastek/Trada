@@ -52,3 +52,38 @@ export async function findActiveUserByUsername(
     role: row.role,
   }
 }
+
+export async function findActiveUserByAuthUserId(
+  pool: Queryable,
+  authUserId: string,
+): Promise<CurrentUser | null> {
+  const normalizedAuthUserId = authUserId.trim()
+
+  if (!normalizedAuthUserId) {
+    return null
+  }
+
+  const result = await pool.query<{
+    id: string
+    username: string
+    display_name: string
+    role: Role
+  }>(
+    `select id, username, display_name, role
+     from users
+     where auth_user_id = $1 and status = 'active'`,
+    [normalizedAuthUserId],
+  )
+  const row = result.rows[0]
+
+  if (!row) {
+    return null
+  }
+
+  return {
+    id: row.id,
+    username: row.username,
+    displayName: row.display_name,
+    role: row.role,
+  }
+}
