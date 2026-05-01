@@ -45,6 +45,10 @@ PLATFORM_INITIAL_ADMIN_USERNAME=admin
 PLATFORM_INITIAL_ADMIN_PASSWORD=<set-only-for-first-admin-bootstrap>
 ```
 
+After the first admin account exists, remove both `PLATFORM_INITIAL_ADMIN_USERNAME` and
+`PLATFORM_INITIAL_ADMIN_PASSWORD` from `/etc/passauth/passauth.env`, then restart
+`passauth`. Keeping only one of these bootstrap variables set is invalid in production.
+
 FormDesk:
 
 ```env
