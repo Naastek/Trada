@@ -303,6 +303,28 @@ describe('createPdfRenderer', () => {
     expect(resolveCount).toBe(1)
   })
 
+  it('retries Chrome executable resolution after a failed attempt', async () => {
+    let resolveCount = 0
+    const renderer = createTestRenderer({
+      resolveChromeExecutable: async () => {
+        resolveCount += 1
+
+        if (resolveCount === 1) {
+          throw new Error('Chrome temporarily unavailable')
+        }
+
+        return '/Applications/Test Chrome'
+      },
+    })
+
+    await expect(renderer.render(resolved, 'pickup')).rejects.toThrow(
+      '正式 PDF 生成失败：Chrome temporarily unavailable',
+    )
+    await expect(renderer.render(resolved, 'delivery')).resolves.toEqual(Buffer.from('%PDF-1.4 test'))
+
+    expect(resolveCount).toBe(2)
+  })
+
   it('queues concurrent exports so only one Chrome process runs at a time', async () => {
     const firstStarted = deferred()
     const releaseFirst = deferred()

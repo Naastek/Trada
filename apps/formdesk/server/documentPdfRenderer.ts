@@ -956,7 +956,17 @@ class ChromeCliPdfRenderer implements PdfRenderer {
   }
 
   private getChromeExecutable(): Promise<string> {
-    this.cachedChromeExecutable ??= this.resolveChromeExecutable()
+    if (!this.cachedChromeExecutable) {
+      const chromeExecutable = this.resolveChromeExecutable().catch((error: unknown) => {
+        if (this.cachedChromeExecutable === chromeExecutable) {
+          this.cachedChromeExecutable = null
+        }
+
+        throw error
+      })
+
+      this.cachedChromeExecutable = chromeExecutable
+    }
 
     return this.cachedChromeExecutable
   }
@@ -1005,11 +1015,14 @@ class ChromeCliPdfRenderer implements PdfRenderer {
     resolved: ResolvedDocumentDraft,
     side: ExportDocumentSide,
   ): Promise<Buffer> {
-    const chrome = await this.getChromeExecutable()
-    const { htmlPath, pdfPath, workspace } = await this.createWorkspace(side)
+    let workspace: string | null = null
 
     try {
-      await this.writeFile(htmlPath, this.buildHtml(resolved, side), 'utf8')
+      const chrome = await this.getChromeExecutable()
+      const paths = await this.createWorkspace(side)
+      workspace = paths.workspace
+
+      await this.writeFile(paths.htmlPath, this.buildHtml(resolved, side), 'utf8')
       await this.execFile(
         chrome,
         [
@@ -1019,13 +1032,13 @@ class ChromeCliPdfRenderer implements PdfRenderer {
           '--no-first-run',
           '--no-default-browser-check',
           '--no-pdf-header-footer',
-          `--print-to-pdf=${pdfPath}`,
-          htmlPath,
+          `--print-to-pdf=${paths.pdfPath}`,
+          paths.htmlPath,
         ],
         { maxBuffer: 10 * 1024 * 1024 },
       )
 
-      return await this.readFile(pdfPath)
+      return await this.readFile(paths.pdfPath)
     } catch (error) {
       if (error instanceof Error) {
         throw new Error(`正式 PDF 生成失败：${error.message}`)
@@ -1033,7 +1046,9 @@ class ChromeCliPdfRenderer implements PdfRenderer {
 
       throw new Error('正式 PDF 生成失败。')
     } finally {
-      await this.removeWorkspace(workspace)
+      if (workspace) {
+        await this.removeWorkspace(workspace)
+      }
     }
   }
 }
