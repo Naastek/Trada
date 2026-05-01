@@ -12,4 +12,8 @@ describe('package scripts', () => {
     expect(packageJson.scripts['build:server']).toBe('tsc -p tsconfig.server.json')
     expect(packageJson.scripts['start:server']).toBe('node dist-server/server/index.js')
   })
+
+  it('runs tests without file parallelism for process-level server fixtures', () => {
+    expect(packageJson.scripts['test:run']).toContain('--fileParallelism=false')
+  })
 })
