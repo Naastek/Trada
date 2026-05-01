@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import { applySchema } from '../../server/db/migrate'
 import { createTestPool } from '../fixtures/testDb'

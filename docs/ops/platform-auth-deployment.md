@@ -85,7 +85,9 @@ sudo docker compose --env-file .env exec -T postgres pg_dump -U stoka -d stoka >
 3. Build shared code and apps:
 
 ```bash
-VITE_API_BASE_PATH=/passauth/api npm run build
+npm --workspace ./packages/shared run build
+npm --workspace ./apps/formdesk run build
+VITE_API_BASE_PATH=/passauth/api npm --workspace ./apps/platform run build
 ```
 
 4. Copy static shells:

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import crypto from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import request from 'supertest'

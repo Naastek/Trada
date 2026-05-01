@@ -1,3 +1,4 @@
+// @vitest-environment node
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
 import { createSeededTestApp } from '../fixtures/testApp'

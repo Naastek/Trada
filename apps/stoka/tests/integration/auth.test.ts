@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { createHmac } from 'node:crypto'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
