@@ -55,8 +55,8 @@ gzip request: Content-Encoding: gzip
 
 - FormDesk systemd service: `formdesk`
 - FormDesk production command: run compiled Node output with `npm --workspace ./apps/formdesk run start:server` after `npm --workspace ./apps/formdesk run build`; production systemd should not run `tsx`.
-- Stoka compose root: `/opt/stoka`
-- Stoka compose command: `sudo docker compose --env-file .env up -d --build`
+- Stoka compose root: full Trada repo checkout, for example `/opt/trada`; the compose file lives at `apps/stoka/docker-compose.yml` and builds with repo-root context so it can access the root lockfile and `packages/shared`.
+- Stoka compose command: from `apps/stoka`, run `sudo docker compose --env-file .env up -d --build`; from repo root, run `sudo docker compose -f apps/stoka/docker-compose.yml --env-file apps/stoka/.env up -d --build`.
 - Nginx site config: `/etc/nginx/sites-available/formdesk`
 - Tracked Nginx template: `docs/ops/nginx-trada-dual-app.conf`
 - Local env examples: `apps/formdesk/.env.example`, `apps/stoka/.env.example`

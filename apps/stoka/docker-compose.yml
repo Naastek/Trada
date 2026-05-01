@@ -15,7 +15,8 @@ services:
       retries: 10
   app:
     build:
-      context: .
+      context: ../..
+      dockerfile: apps/stoka/Dockerfile
       args:
         VITE_API_BASE_PATH: /stoka/api
     environment:
