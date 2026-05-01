@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Build Trada into a unified platform with a dedicated PassAuth module for shared accounts and global permission administration, while improving FormDesk startup, bootstrap, PDF export, and production runtime performance.
+**Goal:** Build Trada into a unified platform with a dedicated PassAuth module for shared accounts and global module access administration, while improving FormDesk startup, bootstrap, PDF export, and production runtime performance.
 
-**Architecture:** Trada should become four bounded runtime surfaces: `apps/platform` owns shared login, account state, module access, and the PassAuth UI; `apps/formdesk` keeps FormDesk business profiles, signatures, customer permissions, document generation, SQLite data, and PDF rendering; `apps/stoka` keeps Stoka roles, module permissions, operation logs, backups, and PostgreSQL business data; `packages/shared` contains only safe cross-app primitives such as auth types and validation helpers. Platform coordinates module permissions through explicit app-owned APIs or adapters, but the apps remain the final enforcers of their own business permissions.
+**Architecture:** Trada should become four bounded runtime surfaces: `apps/platform` owns shared login, account state, module access, and the PassAuth UI; `apps/formdesk` keeps FormDesk business profiles, signatures, customer permissions, document generation, SQLite data, and PDF rendering; `apps/stoka` keeps Stoka roles, module permissions, operation logs, backups, and PostgreSQL business data; `packages/shared` contains only safe cross-app primitives such as auth types and validation helpers. Platform grants or revokes access to whole modules only; each app owns and enforces its own business permissions.
 
 **Tech Stack:** npm workspaces, TypeScript, React, Vite, Express, SQLite for FormDesk business data, PostgreSQL/Drizzle for Stoka business data, a separate platform auth database, secure HTTP-only cookies, module bridge tokens during migration, Vitest, Node test runner for static platform checks, ESLint, Nginx, systemd, Docker Compose where appropriate.
 
@@ -17,7 +17,7 @@ This plan intentionally covers several related subsystems, but they should be im
 1. **Measure and stabilize FormDesk performance first.** This gives immediate user-facing improvement without changing account semantics.
 2. **Introduce platform auth and PassAuth as a separate module.** This removes the current two-app password synchronization problem.
 3. **Migrate FormDesk and Stoka to `authUserId`.** Shared account data moves to platform; module-local profile and permission data stays in each app.
-4. **Add global permission administration.** The PassAuth UI can edit module permissions, but it does so through explicit module APIs and audit logs.
+4. **Add global access administration.** The PassAuth UI can grant or revoke access to FormDesk and Stoka. FormDesk customer permissions and Stoka roles/module permissions remain managed inside their own apps.
 
 Do not merge FormDesk and Stoka business databases. Do not store FormDesk signatures, phone numbers, customer permissions, Stoka roles, Stoka operation logs, warehouses, products, inventory, or backups in shared auth tables.
 
@@ -35,11 +35,11 @@ apps/platform
   - sessions
   - module access grants
   - PassAuth UI
-  - permission orchestration/audit
+  - platform audit for shared-account actions
 
-  | internal signed API calls, no business data ownership
-  |------------------------------------------------------|
-  v                                                      v
+  | module-access checks only
+  |----------------------------------------------|
+  v                                              v
 apps/formdesk                                      apps/stoka
   - FormDesk profile                              - Stoka profile
   - signature/phone                               - roles/status
@@ -65,8 +65,6 @@ apps/formdesk                                      apps/stoka
 - Create: `apps/platform/server/auth/password.ts`
 - Create: `apps/platform/server/auth/session.ts`
 - Create: `apps/platform/server/modules/moduleRegistry.ts`
-- Create: `apps/platform/server/modules/formdeskAdapter.ts`
-- Create: `apps/platform/server/modules/stokaAdapter.ts`
 - Create: `apps/platform/src/App.tsx`
 - Create: `apps/platform/src/api.ts`
 - Create: `apps/platform/src/main.tsx`
@@ -96,7 +94,6 @@ Only put shared types and safe pure helpers here. Do not put database credential
 - Create: `apps/formdesk/server/metrics.ts`
 - Create: `apps/formdesk/server/bootstrapCache.ts`
 - Modify: `apps/formdesk/server/documentPdfRenderer.ts`
-- Create: `apps/formdesk/server/moduleAdminRoutes.ts`
 - Modify: `apps/formdesk/src/App.tsx`
 - Modify: `apps/formdesk/server/createApp.test.ts`
 - Create: `apps/formdesk/server/bootstrapCache.test.ts`
@@ -810,7 +807,7 @@ git commit -m "feat(platform): enforce module access grants"
 
 ## Phase 8: PassAuth UI
 
-**Purpose:** Provide an admin-only UI for account, module access, and module permission assignment.
+**Purpose:** Provide an admin-only UI for shared account and module access assignment.
 
 **Files:**
 - Create: `apps/platform/src/App.tsx`
@@ -819,7 +816,6 @@ git commit -m "feat(platform): enforce module access grants"
 - Create: `apps/platform/src/routes/Login.tsx`
 - Create: `apps/platform/src/components/AccountTable.tsx`
 - Create: `apps/platform/src/components/ModuleGrantPanel.tsx`
-- Create: `apps/platform/src/components/ModulePermissionPanel.tsx`
 - Create: `apps/platform/src/styles.css`
 - Create: `apps/platform/src/App.test.tsx`
 
@@ -831,7 +827,7 @@ Tests:
 - normal user cannot open PassAuth
 - admin can enable/disable module access
 - password reset requires confirmation
-- module permission panel displays FormDesk and Stoka permission summaries separately
+- PassAuth UI does not expose FormDesk customer permission or Stoka role/module permission forms
 
 Expected first run: fail.
 
@@ -843,9 +839,9 @@ UI requirements:
 - Account table first screen.
 - Filter by username/status/module access.
 - Account drawer for details.
-- Separate sections for shared account fields, FormDesk profile/permissions, Stoka profile/permissions.
+- Separate sections for shared account fields and module access grants.
 - Every destructive action needs confirmation.
-- Show last sync status per module permission write.
+- Show last sync status per module grant update.
 
 - [ ] **Step 3: Verify UI**
 
@@ -865,81 +861,67 @@ git add apps/platform/src
 git commit -m "feat(platform): add id manager ui"
 ```
 
-## Phase 9: Module Permission Adapters
+## Phase 9: Auth Boundary Guard
 
-**Purpose:** Let PassAuth administer module-specific permissions from one UI without moving those permissions into platform auth tables.
+**Purpose:** Keep PassAuth out of module-specific business permissions while preserving module-owned enforcement and audit paths.
 
 **Files:**
-- Create: `apps/formdesk/server/moduleAdminRoutes.ts`
-- Modify: `apps/formdesk/server/repository.ts`
-- Create: `apps/formdesk/server/moduleAdminRoutes.test.ts`
-- Create: `apps/stoka/server/modules/platformAdminRoutes.ts`
-- Create: `apps/stoka/tests/integration/platformAdmin.test.ts`
-- Modify: `apps/platform/server/modules/formdeskAdapter.ts`
-- Modify: `apps/platform/server/modules/stokaAdapter.ts`
+- Modify: `apps/platform/server/createApp.ts`
+- Modify: `apps/platform/src/routes/IdManager.tsx`
+- Modify: `apps/platform/src/App.test.tsx`
 - Modify: `apps/platform/tests/integration/idManager.test.ts`
 
-- [ ] **Step 1: Define internal API contract**
+- [ ] **Step 1: Define internal boundary contract**
 
-Internal module admin APIs should be protected by a separate internal secret:
-
-```text
-X-Trada-Internal-Token: <server-only secret>
-```
-
-FormDesk internal routes:
+Internal routes must not be exposed through public Nginx routes. PassAuth may expose only the module-access check used by FormDesk/Stoka during platform-auth bridge mode:
 
 ```text
-GET /internal/platform/users/:authUserId/profile
-PUT /internal/platform/users/:authUserId/profile
-PUT /internal/platform/users/:authUserId/customer-permissions
+GET /internal/passauth/module-access/:moduleKey
 ```
 
-Stoka internal routes:
+Forbidden PassAuth API surface:
 
 ```text
-GET /internal/platform/users/:authUserId/profile
-PUT /internal/platform/users/:authUserId/role
-PUT /internal/platform/users/:authUserId/module-permissions
+GET /api/passauth/accounts/:id/module-permissions
+PUT /api/passauth/accounts/:id/module-permissions/formdesk/*
+PUT /api/passauth/accounts/:id/module-permissions/stoka/*
 ```
 
-- [ ] **Step 2: Write module route tests**
+- [ ] **Step 2: Write boundary tests**
 
 Test that:
 
-- missing internal token returns 401
-- wrong internal token returns 401
-- platform can update only module-owned fields
-- module operation logs are written for permission changes
+- old PassAuth business-permission routes return 404
+- PassAuth UI does not render module business-permission forms
+- shared auth schema still contains no module business fields
 
 Expected first run: fail.
 
-- [ ] **Step 3: Implement adapters**
+- [ ] **Step 3: Remove platform business-permission adapters**
 
-Platform adapters should:
+Platform should:
 
-- call module internal APIs
-- normalize success/failure shape
-- record platform audit log
-- never write module business permission fields directly into platform tables
+- keep only module grant APIs
+- keep `/internal/passauth/module-access/:moduleKey` for module entry checks
+- not call FormDesk customer-permission or Stoka role/module-permission routes
+- leave FormDesk customer permissions and Stoka roles/module permissions in their apps
 
 - [ ] **Step 4: Verify**
 
 Run:
 
 ```bash
-npm --workspace ./apps/formdesk run test:run -- server/moduleAdminRoutes.test.ts
-npm --workspace ./apps/stoka run test:run -- tests/integration/platformAdmin.test.ts
 npm --workspace ./apps/platform run test:run -- tests/integration/idManager.test.ts
+npm run test
 ```
 
-Expected: each module owns and enforces its own permission writes.
+Expected: PassAuth can grant module access but cannot read or write module-owned business permissions.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add apps/formdesk apps/stoka apps/platform
-git commit -m "feat(platform): manage module permissions through adapters"
+git add apps/platform
+git commit -m "fix(platform): keep PassAuth within auth boundary"
 ```
 
 ## Phase 10: Production Deployment
@@ -1042,7 +1024,7 @@ git commit -m "docs(ops): document platform auth deployment"
 ## Risk Register
 
 - **Account conflict risk:** Same username may have different password hashes across FormDesk and Stoka. Mitigation: dry-run must block apply until manually resolved.
-- **Permission boundary risk:** PassAuth could accidentally become the owner of module business permissions. Mitigation: store only module grants in platform; write module permissions through app-owned APIs and tests that search shared auth for forbidden fields.
+- **Permission boundary risk:** PassAuth could accidentally become the owner of module business permissions. Mitigation: store only module grants in platform; keep module permission management inside each app; test that old PassAuth business-permission routes are absent and shared auth has no forbidden fields.
 - **Bootstrap cache staleness:** Users could see old FormDesk master data. Mitigation: repository data version must increment on every write that affects bootstrap.
 - **PDF renderer memory leak:** Persistent browser may accumulate pages. Mitigation: one page per export, `finally` close, shutdown hook, test lifecycle, monitor RSS.
 - **Cutover lockout:** Platform auth deployment could block all users. Mitigation: bridge mode first, preserve rollback instructions, verify admin access before required mode.
@@ -1057,7 +1039,7 @@ git commit -m "docs(ops): document platform auth deployment"
 - `apps/platform` is a real workspace package with auth tests, build, lint, and deployment docs.
 - Platform owns shared accounts, passwords, account status, sessions, and module access grants.
 - FormDesk and Stoka local users are linked by stable `authUserId`.
-- PassAuth can grant/revoke app access and edit module permissions through explicit module adapters.
+- PassAuth can grant/revoke app access; module-specific permissions remain in FormDesk and Stoka.
 - Shared auth stores no FormDesk signatures, phone numbers, customer permissions, Stoka roles, operation logs, warehouses, products, inventory, backups, or app-specific business data.
 - Root verification passes:
 
