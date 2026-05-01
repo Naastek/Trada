@@ -29,10 +29,6 @@ export type ModuleAdapterResult<TProfile> =
 export interface FormDeskModuleProfile {
   authUserId: string
   username: string
-  displayName?: string
-  name?: string
-  phone?: string
-  signatureImage?: string
   customerIds?: string[]
 }
 

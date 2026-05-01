@@ -41,6 +41,7 @@ export interface Repository {
   listUsers(): UserRecord[]
   createUser(input: CreateUserInput): UserRecord
   updateUser(id: string, input: UpdateUserInput): UserRecord
+  setUserCustomerPermissionsByAuthUserId(authUserId: string, customerIds: string[]): UserRecord
   setUserPassword(id: string, password: string): UserRecord
   resetUserToInitialPassword(id: string): UserRecord
   listMasterData(user?: UserRecord): MasterDataSet
@@ -1573,26 +1574,56 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
   }
 
   function replaceUserCustomerPermissions(userId: string, customerIds: string[] | undefined) {
-    db.prepare('delete from user_customer_permissions where user_id = ?').run(userId)
+    const normalizedCustomerIds = [...new Set(customerIds ?? [])]
 
-    if (!customerIds?.length) {
-      return
-    }
-
-    const insertPermission = db.prepare(
-      `insert or ignore into user_customer_permissions(user_id, customer_id)
-       values(?, ?)`,
-    )
-
-    customerIds.forEach((customerId) => {
+    normalizedCustomerIds.forEach((customerId) => {
       const existing = db.prepare('select id from customers where id = ?').get(customerId)
 
       if (!existing) {
         throw new HttpError(400, '客户不存在')
       }
-
-      insertPermission.run(userId, customerId)
     })
+
+    db.exec('begin immediate')
+
+    try {
+      db.prepare('delete from user_customer_permissions where user_id = ?').run(userId)
+
+      if (normalizedCustomerIds.length) {
+        const insertPermission = db.prepare(
+          `insert or ignore into user_customer_permissions(user_id, customer_id)
+           values(?, ?)`,
+        )
+
+        normalizedCustomerIds.forEach((customerId) => {
+          insertPermission.run(userId, customerId)
+        })
+      }
+
+      db.exec('commit')
+    } catch (error) {
+      db.exec('rollback')
+      throw error
+    }
+  }
+
+  function setUserCustomerPermissionsByAuthUserId(authUserId: string, customerIds: string[]): UserRecord {
+    const user = getUserByAuthUserId(authUserId)
+
+    if (!user) {
+      throw new HttpError(404, '账号不存在')
+    }
+
+    replaceUserCustomerPermissions(user.id, customerIds)
+    bumpDataVersion()
+
+    const updatedUser = getUserByAuthUserId(authUserId)
+
+    if (!updatedUser) {
+      throw new HttpError(404, '账号不存在')
+    }
+
+    return updatedUser
   }
 
   function listCustomers(): CustomerRecord[] {
@@ -2317,6 +2348,7 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
 
       return user
     },
+    setUserCustomerPermissionsByAuthUserId,
     setUserPassword(id, password) {
       const user = getUserById(id)
 

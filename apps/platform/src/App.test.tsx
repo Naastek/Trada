@@ -57,8 +57,6 @@ const operatorModuleSummaries = {
       profile: {
         authUserId: 'auth-user-operator',
         username: 'operator',
-        displayName: '单证操作员',
-        phone: '13900000000',
         customerIds: ['customer-a', 'customer-b'],
       },
     },
@@ -310,8 +308,8 @@ describe('PassAuth UI', () => {
     const formdesk = screen.getByRole('region', { name: /formdesk permission summary/i })
     const stoka = screen.getByRole('region', { name: /stoka permission summary/i })
 
-    expect(await within(formdesk).findByText(/单证操作员/i)).toBeInTheDocument()
-    expect(within(formdesk).getByText(/customer-a, customer-b/i)).toBeInTheDocument()
+    expect(await within(formdesk).findByText(/customer-a, customer-b/i)).toBeInTheDocument()
+    expect(within(formdesk).queryByText(/phone/i)).not.toBeInTheDocument()
     expect((await within(stoka).findAllByText(/planner/i)).length).toBeGreaterThan(0)
     expect(within(stoka).getByText(/role-only/i)).toBeInTheDocument()
   })

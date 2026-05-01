@@ -57,12 +57,6 @@ export function createFormDeskAdapter(options: CreateFormDeskAdapterOptions): Fo
     getProfile(authUserId) {
       return requestProfile(options, `/internal/platform/users/${encodeURIComponent(authUserId)}/profile`)
     },
-    updateProfile(authUserId, input) {
-      return requestProfile(options, `/internal/platform/users/${encodeURIComponent(authUserId)}/profile`, {
-        method: 'PUT',
-        body: JSON.stringify(input),
-      })
-    },
     updateCustomerPermissions(authUserId, input) {
       return requestProfile(options, `/internal/platform/users/${encodeURIComponent(authUserId)}/customer-permissions`, {
         method: 'PUT',

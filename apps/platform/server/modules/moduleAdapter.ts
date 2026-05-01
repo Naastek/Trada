@@ -15,10 +15,6 @@ export interface FormDeskModuleProfile {
   authUserId: string
   id?: string
   username: string
-  name?: string
-  displayName?: string
-  phone?: string
-  signatureImage?: string
   customerIds?: string[]
   updatedAt?: string
 }
@@ -40,16 +36,6 @@ export interface StokaModuleProfile {
 export interface FormDeskModuleAdapter {
   moduleKey: 'formdesk'
   getProfile(authUserId: string): Promise<ModuleAdapterResult<FormDeskModuleProfile>>
-  updateProfile(
-    authUserId: string,
-    input: {
-      displayName?: string
-      name?: string
-      phone?: string
-      signatureImage?: string
-      actorAuthUserId?: string
-    },
-  ): Promise<ModuleAdapterResult<FormDeskModuleProfile>>
   updateCustomerPermissions(
     authUserId: string,
     input: { customerIds: string[]; actorAuthUserId?: string },

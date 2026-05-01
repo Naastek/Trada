@@ -2,9 +2,9 @@ import { timingSafeEqual } from 'node:crypto'
 import { Router, type RequestHandler } from 'express'
 import { z } from 'zod'
 
-import { HttpError, notFound } from '../shared/errors'
+import { forbidden, HttpError, notFound } from '../shared/errors'
 import { logOperation } from './operationLog/operationLogService'
-import type { Queryable, Role } from '../shared/types'
+import type { Queryable, Role, TransactionCapable } from '../shared/types'
 
 const INTERNAL_TOKEN_HEADER = 'x-trada-internal-token'
 const roleSchema = z.enum(['admin', 'planner', 'upstream_china', 'upstream_singapore', 'dashboard_viewer'])
@@ -14,7 +14,7 @@ const roleUpdateSchema = z.object({
   displayName: z.string().min(1).optional(),
   status: statusSchema.optional(),
   role: roleSchema,
-  actorAuthUserId: z.string().optional(),
+  actorAuthUserId: z.string().min(1),
 })
 
 type StokaUserProfile = {
@@ -67,12 +67,18 @@ async function actorUserIdForAuthUserId(pool: Queryable, actorAuthUserId: string
   const normalized = actorAuthUserId?.trim()
 
   if (!normalized) {
-    return null
+    forbidden('PassAuth 操作人未关联 Stoka 本地账号')
   }
 
   const result = await pool.query<{ id: string }>('select id from users where auth_user_id = $1', [normalized])
 
-  return result.rows[0]?.id ?? null
+  const actorUserId = result.rows[0]?.id
+
+  if (!actorUserId) {
+    forbidden('PassAuth 操作人未关联 Stoka 本地账号')
+  }
+
+  return actorUserId
 }
 
 function toProfile(user: StokaUserProfile) {
@@ -91,6 +97,26 @@ function toProfile(user: StokaUserProfile) {
   }
 }
 
+function canConnect(pool: Queryable): pool is Queryable & TransactionCapable {
+  return typeof (pool as Partial<TransactionCapable>).connect === 'function'
+}
+
+async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => Promise<T>) {
+  if (!canConnect(pool)) return work(pool)
+  const client = await pool.connect()
+  try {
+    await client.query('begin')
+    const result = await work(client)
+    await client.query('commit')
+    return result
+  } catch (error) {
+    await client.query('rollback')
+    throw error
+  } finally {
+    client.release()
+  }
+}
+
 async function updateRoleOwnedFields(
   pool: Queryable,
   authUserId: string,
@@ -98,38 +124,38 @@ async function updateRoleOwnedFields(
   actionType: string,
   objectType = 'user',
 ) {
-  const oldValue = await findUserByAuthUserId(pool, authUserId)
-  const nextDisplayName = input.displayName?.trim() || oldValue.display_name
-  const nextStatus = input.status ?? oldValue.status
+  return withTransaction(pool, async (client) => {
+    const actorUserId = await actorUserIdForAuthUserId(client, input.actorAuthUserId)
+    const oldValue = await findUserByAuthUserId(client, authUserId)
+    const nextDisplayName = input.displayName?.trim() || oldValue.display_name
+    const nextStatus = input.status ?? oldValue.status
 
-  await pool.query(
-    `update users
-     set display_name = $2,
-         role = $3,
-         status = $4,
-         updated_at = now()
-     where id = $1`,
-    [oldValue.id, nextDisplayName, input.role, nextStatus],
-  )
+    await client.query(
+      `update users
+       set display_name = $2,
+           role = $3,
+           status = $4,
+           updated_at = now()
+       where id = $1`,
+      [oldValue.id, nextDisplayName, input.role, nextStatus],
+    )
 
-  const updatedUser = await findUserByAuthUserId(pool, authUserId)
-  const actorUserId = await actorUserIdForAuthUserId(pool, input.actorAuthUserId)
+    const updatedUser = await findUserByAuthUserId(client, authUserId)
 
-  await logOperation(pool, {
-    userId: actorUserId,
-    actionType,
-    objectType,
-    objectId: updatedUser.id,
-    oldValue: toProfile(oldValue),
-    newValue: objectType === 'user_module_permissions'
-      ? { mode: 'role-only', role: updatedUser.role }
-      : toProfile(updatedUser),
-    reason: input.actorAuthUserId
-      ? `PassAuth adapter role update by ${input.actorAuthUserId}`
-      : 'PassAuth adapter role update',
+    await logOperation(client, {
+      userId: actorUserId,
+      actionType,
+      objectType,
+      objectId: updatedUser.id,
+      oldValue: toProfile(oldValue),
+      newValue: objectType === 'user_module_permissions'
+        ? { mode: 'role-only', role: updatedUser.role }
+        : toProfile(updatedUser),
+      reason: `PassAuth adapter role update by ${input.actorAuthUserId}`,
+    })
+
+    return updatedUser
   })
-
-  return updatedUser
 }
 
 export function createPlatformAdminRoutes(internalPlatformToken: string) {

@@ -20,6 +20,7 @@ describe('Stoka internal platform admin routes', () => {
   it('allows platform to update Stoka role fields and writes an operation log', async () => {
     const pool = await createTestPool(true)
     await pool.query("update users set auth_user_id = 'auth-user-junyu' where username = 'junyu'")
+    await pool.query("update users set auth_user_id = 'auth-user-admin' where username = 'admin'")
     const app = createApp({ pool, useMemorySession: true, internalPlatformToken: 'internal-secret' })
 
     const response = await request(app)
@@ -74,6 +75,7 @@ describe('Stoka internal platform admin routes', () => {
   it('keeps Stoka module permissions explicit when role is the only representation', async () => {
     const pool = await createTestPool(true)
     await pool.query("update users set auth_user_id = 'auth-user-jessie' where username = 'jessie'")
+    await pool.query("update users set auth_user_id = 'auth-user-admin' where username = 'admin'")
     const app = createApp({ pool, useMemorySession: true, internalPlatformToken: 'internal-secret' })
 
     const response = await request(app)
@@ -114,5 +116,32 @@ describe('Stoka internal platform admin routes', () => {
       mode: 'role-only',
       role: 'dashboard_viewer',
     })
+  })
+
+  it('rejects unmapped platform actors and leaves Stoka role unchanged without an operation log', async () => {
+    const pool = await createTestPool(true)
+    await pool.query("update users set auth_user_id = 'auth-user-jessie' where username = 'jessie'")
+    const before = await pool.query("select role from users where auth_user_id = 'auth-user-jessie'")
+    const app = createApp({ pool, useMemorySession: true, internalPlatformToken: 'internal-secret' })
+
+    await request(app)
+      .put('/internal/platform/users/auth-user-jessie/role')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .send({
+        role: 'dashboard_viewer',
+        actorAuthUserId: 'auth-user-unmapped',
+      })
+      .expect(403)
+
+    const after = await pool.query("select role from users where auth_user_id = 'auth-user-jessie'")
+    expect(after.rows[0].role).toBe(before.rows[0].role)
+
+    const logResult = await pool.query(
+      `select count(*)::int as count
+       from operation_logs
+       where action_type = 'platform_role_update'
+         and object_id = (select id from users where auth_user_id = 'auth-user-jessie')`,
+    )
+    expect(logResult.rows[0].count).toBe(0)
   })
 })

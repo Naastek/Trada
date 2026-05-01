@@ -197,9 +197,6 @@ describe('PassAuth account administration API', () => {
           profile: {
             authUserId: operator.id,
             username: 'operator',
-            name: '操作员',
-            displayName: '操作员',
-            phone: '13900000000',
             customerIds: ['customer-a'],
           },
         })
@@ -247,7 +244,6 @@ describe('PassAuth account administration API', () => {
         profile: {
           authUserId: operator.id,
           username: 'operator',
-          displayName: '操作员',
           customerIds: ['customer-a'],
         },
       },
@@ -319,6 +315,25 @@ describe('PassAuth account administration API', () => {
         message: 'stoka adapter is not configured',
       },
     })
+  })
+
+  it('does not expose platform APIs or adapter methods for FormDesk profile updates', async () => {
+    await createAccount('admin', { isPlatformAdmin: true })
+    const operator = await createAccount('operator')
+    const adapter = createFormDeskAdapter({
+      baseUrl: 'http://formdesk.test',
+      internalToken: 'internal-secret',
+      fetch: async () => Response.json({ profile: { authUserId: operator.id, username: 'operator' } }),
+    })
+    const app = createApp(repository, { moduleAdapters: { formdesk: adapter } })
+    const admin = request.agent(app)
+
+    await login(admin, 'admin')
+    await admin
+      .put(`/api/passauth/accounts/${operator.id}/module-permissions/formdesk/profile`)
+      .send({ displayName: 'bad', phone: '13900000000', signatureImage: 'data:image/png;base64,bad' })
+      .expect(404)
+    expect(Object.prototype.hasOwnProperty.call(adapter, 'updateProfile')).toBe(false)
   })
 
   it('updates module permissions through adapters, records platform audit, and does not store business permissions', async () => {

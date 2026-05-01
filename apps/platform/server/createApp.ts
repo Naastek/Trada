@@ -360,29 +360,6 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     })
   })
 
-  app.put('/api/passauth/accounts/:id/module-permissions/formdesk/profile', async (request, response) => {
-    const actor = requirePlatformAdmin(request as AuthenticatedRequest)
-    const account = repository.getAccountById(request.params.id)
-
-    if (!account) {
-      throw new HttpError(404, '共享账号不存在')
-    }
-
-    const payload = isPlainObject(request.body) ? request.body : {}
-    const result = moduleAdapters.formdesk
-      ? await moduleAdapters.formdesk.updateProfile(account.id, {
-          actorAuthUserId: actor.id,
-          displayName: stringField(payload, 'displayName') || undefined,
-          name: stringField(payload, 'name') || undefined,
-          phone: stringField(payload, 'phone') || undefined,
-          signatureImage: stringField(payload, 'signatureImage') || undefined,
-        })
-      : unavailableModule('formdesk')
-
-    recordModuleAdapterAudit(repository, actor.id, account.id, 'module.formdesk.profile.update', 'formdesk', result)
-    response.status(result.available ? 200 : result.status).json({ result })
-  })
-
   app.put('/api/passauth/accounts/:id/module-permissions/formdesk/customer-permissions', async (request, response) => {
     const actor = requirePlatformAdmin(request as AuthenticatedRequest)
     const account = repository.getAccountById(request.params.id)

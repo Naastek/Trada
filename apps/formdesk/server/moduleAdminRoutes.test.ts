@@ -44,11 +44,11 @@ describe('FormDesk internal platform admin routes', () => {
       .expect(401)
   })
 
-  it('allows platform to update only FormDesk-owned profile fields', async () => {
+  it('does not expose a platform profile update route for FormDesk-owned profile fields', async () => {
     linkAuthUser('junyu', 'auth-user-junyu')
     const app = createApp(repository, { internalPlatformToken: 'internal-secret' })
 
-    const response = await request(app)
+    await request(app)
       .put('/internal/platform/users/auth-user-junyu/profile')
       .set('X-Trada-Internal-Token', 'internal-secret')
       .send({
@@ -61,23 +61,12 @@ describe('FormDesk internal platform admin routes', () => {
         phone: '13900000001',
         signatureImage: 'data:image/png;base64,updated',
       })
-      .expect(200)
+      .expect(404)
 
-    expect(response.body.profile).toMatchObject({
-      authUserId: 'auth-user-junyu',
-      username: 'junyu',
-      role: 'admin',
-      name: '平台展示名',
-      displayName: '平台展示名',
-      phone: '13900000001',
-      signatureImage: 'data:image/png;base64,updated',
-    })
     expect(repository.getUserByAuthUserId('auth-user-junyu')).toMatchObject({
       username: 'junyu',
       role: 'admin',
-      name: '平台展示名',
-      phone: '13900000001',
-      signatureImage: 'data:image/png;base64,updated',
+      name: '管理员',
     })
     expect(repository.authenticateUser('junyu', 'hwscjunyu123321@#')).not.toBeNull()
     expect(repository.authenticateUser('hijacked', 'bad-password')).toBeNull()
@@ -105,5 +94,20 @@ describe('FormDesk internal platform admin routes', () => {
     })
     expect(repository.getUserByAuthUserId('auth-user-jessie')?.customerIds).toEqual(customerIds)
     expect(repository.getUserByAuthUserId('auth-user-jessie')?.username).toBe('jessie')
+  })
+
+  it('keeps existing customer permissions unchanged when an invalid customer ID is submitted', async () => {
+    linkAuthUser('jessie', 'auth-user-jessie')
+    const existingCustomerIds = repository.listRecords('customers').slice(0, 1).map((customer) => customer.id)
+    repository.setUserCustomerPermissionsByAuthUserId('auth-user-jessie', existingCustomerIds)
+    const app = createApp(repository, { internalPlatformToken: 'internal-secret' })
+
+    await request(app)
+      .put('/internal/platform/users/auth-user-jessie/customer-permissions')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .send({ customerIds: [...existingCustomerIds, 'customer-does-not-exist'] })
+      .expect(400)
+
+    expect(repository.getUserByAuthUserId('auth-user-jessie')?.customerIds).toEqual(existingCustomerIds)
   })
 })

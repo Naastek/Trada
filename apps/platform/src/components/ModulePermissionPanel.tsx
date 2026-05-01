@@ -217,12 +217,8 @@ function FormDeskSection({
         <>
           <dl className="module-summary-list">
             <div>
-              <dt>Display name</dt>
-              <dd>{profile.displayName ?? profile.name ?? profile.username}</dd>
-            </div>
-            <div>
-              <dt>Phone</dt>
-              <dd>{profile.phone || 'Unset'}</dd>
+              <dt>Username</dt>
+              <dd>{profile.username}</dd>
             </div>
             <div>
               <dt>Customers</dt>
