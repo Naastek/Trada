@@ -2,6 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import bcrypt from 'bcrypt'
 import request from 'supertest'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
@@ -77,6 +78,19 @@ describe('PassAuth platform auth API', () => {
       .post('/api/auth/login')
       .send({ username: 'disabled-user', password: 'correct-password' })
       .expect(401)
+  })
+
+  it('login supports migrated Stoka bcrypt password hashes', async () => {
+    repository.createAccount({
+      username: 'stoka-user',
+      passwordHash: bcrypt.hashSync('stoka-password', 4),
+      status: 'active',
+      isPlatformAdmin: false,
+    })
+    const app = createApp(repository)
+
+    await request(app).post('/api/auth/login').send({ username: 'stoka-user', password: 'wrong-password' }).expect(401)
+    await request(app).post('/api/auth/login').send({ username: 'stoka-user', password: 'stoka-password' }).expect(200)
   })
 
   it('login rejects missing or null JSON bodies without a server error', async () => {

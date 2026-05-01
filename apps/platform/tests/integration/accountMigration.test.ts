@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { createAccountMigrationDryRun, applyAccountMigrationDryRun } from '../../server/migration/accountMigration'
 import { createDiscoveredModuleAccount } from '../../server/migration/accountDiscovery'
+import { createRequiredCutoverPlan } from '../../server/migration/requiredCutover'
 
 describe('PassAuth account migration dry-run', () => {
   it('maps the same username with a compatible password hash to one shared account', () => {
@@ -244,5 +245,78 @@ describe('PassAuth account migration dry-run', () => {
         { username: 'alice', module: 'stoka', profileId: 'sk-1' },
       ],
     })
+  })
+})
+
+describe('PassAuth required-mode cutover plan', () => {
+  it('promotes junyu, disables legacy admin, preserves source hashes, and grants module access', () => {
+    const plan = createRequiredCutoverPlan({
+      primaryAdminUsername: 'junyu',
+      legacyAdminUsername: 'admin',
+      existingPlatformAccounts: [
+        { id: 'auth-admin', username: 'admin', passwordHash: 'old-admin-hash' },
+      ],
+      formdeskUsers: [
+        { id: 'fd-junyu', username: 'junyu', passwordHash: 'fd-junyu-hash' },
+        { id: 'fd-jessie', username: 'jessie', passwordHash: 'fd-jessie-hash' },
+        { id: 'fd-guest', username: 'guest', passwordHash: 'fd-guest-hash' },
+      ],
+      stokaUsers: [
+        { id: 'sk-junyu', username: 'junyu', passwordHash: 'sk-junyu-bcrypt', status: 'active' },
+        { id: 'sk-jessie', username: 'jessie', passwordHash: 'sk-jessie-bcrypt', status: 'active' },
+        { id: 'sk-upstream', username: 'AAstar', passwordHash: 'sk-upstream-bcrypt', status: 'active' },
+        { id: 'sk-admin', username: 'admin', passwordHash: 'sk-admin-bcrypt', status: 'active' },
+      ],
+    })
+
+    expect(plan.accountsToUpsert).toEqual([
+      {
+        username: 'AAstar',
+        passwordHash: 'sk-upstream-bcrypt',
+        status: 'active',
+        isPlatformAdmin: false,
+        sources: ['stoka'],
+      },
+      {
+        username: 'guest',
+        passwordHash: 'fd-guest-hash',
+        status: 'active',
+        isPlatformAdmin: false,
+        sources: ['formdesk'],
+      },
+      {
+        username: 'jessie',
+        passwordHash: 'fd-jessie-hash',
+        status: 'active',
+        isPlatformAdmin: false,
+        sources: ['formdesk', 'stoka'],
+      },
+      {
+        username: 'junyu',
+        passwordHash: 'fd-junyu-hash',
+        status: 'active',
+        isPlatformAdmin: true,
+        sources: ['formdesk', 'stoka'],
+      },
+    ])
+    expect(plan.platformAccountsToDisable).toEqual(['admin'])
+    expect(plan.moduleGrants).toEqual([
+      { username: 'AAstar', moduleKey: 'formdesk', enabled: false },
+      { username: 'AAstar', moduleKey: 'stoka', enabled: true },
+      { username: 'guest', moduleKey: 'formdesk', enabled: true },
+      { username: 'guest', moduleKey: 'stoka', enabled: false },
+      { username: 'jessie', moduleKey: 'formdesk', enabled: true },
+      { username: 'jessie', moduleKey: 'stoka', enabled: true },
+      { username: 'junyu', moduleKey: 'formdesk', enabled: true },
+      { username: 'junyu', moduleKey: 'stoka', enabled: true },
+    ])
+    expect(plan.profileLinks).toEqual([
+      { username: 'AAstar', module: 'stoka', profileId: 'sk-upstream' },
+      { username: 'guest', module: 'formdesk', profileId: 'fd-guest' },
+      { username: 'jessie', module: 'formdesk', profileId: 'fd-jessie' },
+      { username: 'jessie', module: 'stoka', profileId: 'sk-jessie' },
+      { username: 'junyu', module: 'formdesk', profileId: 'fd-junyu' },
+      { username: 'junyu', module: 'stoka', profileId: 'sk-junyu' },
+    ])
   })
 })

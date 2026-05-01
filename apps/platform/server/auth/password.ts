@@ -1,4 +1,5 @@
 import { pbkdf2Sync, randomBytes, timingSafeEqual } from 'node:crypto'
+import bcrypt from 'bcrypt'
 
 const PASSWORD_ALGORITHM = 'pbkdf2_sha256'
 const PASSWORD_ITERATIONS = 120_000
@@ -12,6 +13,10 @@ export function hashPassword(password: string): string {
 }
 
 export function verifyPassword(password: string, storedHash: string): boolean {
+  if (/^\$2[aby]\$/.test(storedHash)) {
+    return bcrypt.compareSync(password, storedHash)
+  }
+
   const [algorithm, iterationsRaw, salt, expectedHash] = storedHash.split('$')
 
   if (algorithm !== PASSWORD_ALGORITHM || !iterationsRaw || !salt || !expectedHash) {
