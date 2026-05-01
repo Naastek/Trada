@@ -173,11 +173,7 @@ describe('PassAuth platform auth API', () => {
     const app = createApp(repository)
     const agent = request.agent(app)
 
-    await request(app)
-      .post('/api/auth/login')
-      .send({ username: 'password-user', password: 'legacy-stoka-password' })
-      .expect(200)
-    await agent.post('/api/auth/login').send({ username: 'password-user', password: 'old-password' }).expect(200)
+    await agent.post('/api/auth/login').send({ username: 'password-user', password: 'legacy-stoka-password' }).expect(200)
     await agent
       .post('/api/auth/password')
       .send({ currentPassword: 'wrong-password', newPassword: 'new-password' })
@@ -185,7 +181,7 @@ describe('PassAuth platform auth API', () => {
 
     await agent
       .post('/api/auth/password')
-      .send({ currentPassword: 'old-password', newPassword: 'new-password' })
+      .send({ currentPassword: 'legacy-stoka-password', newPassword: 'new-password' })
       .expect(200)
 
     await request(app).post('/api/auth/login').send({ username: 'password-user', password: 'old-password' }).expect(401)

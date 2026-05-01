@@ -988,38 +988,24 @@ function viewLabel(view: ViewKey): string {
   return settingsPanelLabels[view]
 }
 
-function LoginScreen({ onLogin }: { onLogin: (bootstrap: BootstrapPayload) => void }) {
-  const [username, setUsername] = useState('')
-  const [password, setPassword] = useState('')
-  const [pending, setPending] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+function PassAuthRedirectScreen() {
+  const loginUrl = '/login?next=/formdesk/'
 
-  async function handleSubmit(event: React.FormEvent) {
-    event.preventDefault()
-    setPending(true)
-    setError(null)
-
-    try {
-      await requestJson('/api/auth/login', {
-        method: 'POST',
-        body: JSON.stringify({ username, password }),
-      })
-      onLogin(await fetchBootstrapWithCache())
-    } catch (loginError) {
-      clearCachedBootstrap()
-      setError(loginError instanceof Error ? loginError.message : '登录失败')
-    } finally {
-      setPending(false)
-    }
-  }
+  useEffect(() => {
+    window.location.replace(loginUrl)
+  }, [loginUrl])
 
   return (
     <main className="login-shell">
-      <form autoComplete="off" className="login-panel" onSubmit={(event) => void handleSubmit(event)}>
+      <section className="login-panel" aria-labelledby="passauth-login-title">
         <div>
           <p className="eyebrow">{APP_NAME} 1.0</p>
-          <h1>制单台登录</h1>
+          <h1 id="passauth-login-title">PassAuth 登录</h1>
         </div>
+        <p className="summary-copy">正在打开统一账号入口。</p>
+        <a className="primary-button" href={loginUrl}>
+          使用 PassAuth 登录
+        </a>
         <div className="login-system-switcher" aria-label="选择登录系统">
           <a className="login-system-option login-system-option--active" href="/login?next=/formdesk/">
             FormDesk
@@ -1028,28 +1014,7 @@ function LoginScreen({ onLogin }: { onLogin: (bootstrap: BootstrapPayload) => vo
             Stoka
           </a>
         </div>
-        <label className="field">
-          <span>用户名</span>
-          <input
-            autoComplete="off"
-            value={username}
-            onChange={(event) => setUsername(event.target.value)}
-          />
-        </label>
-        <label className="field">
-          <span>密码</span>
-          <input
-            autoComplete="new-password"
-            type="password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-          />
-        </label>
-        {error ? <p className="inline-error">{error}</p> : null}
-        <button className="primary-button" disabled={pending} type="submit">
-          {pending ? '登录中' : '登录'}
-        </button>
-      </form>
+      </section>
     </main>
   )
 }
@@ -4026,14 +3991,7 @@ export default function App() {
   }
 
   if (needsLogin || !bootstrap || !draft || !resolved) {
-    return (
-          <LoginScreen
-        onLogin={(payload) => {
-          replaceBootstrapForActiveUser(payload)
-          setNeedsLogin(false)
-        }}
-      />
-    )
+    return <PassAuthRedirectScreen />
   }
 
   return (

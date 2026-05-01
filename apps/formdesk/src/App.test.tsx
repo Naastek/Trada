@@ -446,7 +446,7 @@ describe('App', () => {
     )
   })
 
-  it('clears cached bootstrap on logout', async () => {
+  it('routes to PassAuth on logout', async () => {
     window.sessionStorage.setItem(
       'formdesk:bootstrap-cache',
       JSON.stringify({ etag: '"bootstrap-cached"', currentUserId: bootstrap.currentUser.id, payload: bootstrap }),
@@ -457,13 +457,14 @@ describe('App', () => {
     expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: '退出登录' }))
 
-    expect(await screen.findByRole('heading', { name: '制单台登录' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'PassAuth 登录' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '使用 PassAuth 登录' })).toHaveAttribute('href', '/login?next=/formdesk/')
     expect(window.sessionStorage.getItem('formdesk:bootstrap-cache')).toBeNull()
   })
 
-  it('clears cached bootstrap when login cannot load bootstrap', async () => {
+  it('routes unauthenticated users to PassAuth without local login', async () => {
     const urls: string[] = []
-    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
       const url = String(input)
       urls.push(url)
 
@@ -471,30 +472,20 @@ describe('App', () => {
         return new Response(JSON.stringify({ message: '请先登录' }), { status: 401 })
       }
 
-      if (url.endsWith('/api/auth/login') && init?.method === 'POST') {
-        return new Response(JSON.stringify({ user: bootstrap.currentUser }), { status: 200 })
-      }
-
-      if (url.endsWith('/api/auth/logout')) {
-        return new Response(null, { status: 204 })
-      }
-
       return new Response('{}', { status: 200 })
     })
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '制单台登录' })).toBeInTheDocument()
     window.sessionStorage.setItem(
       'formdesk:bootstrap-cache',
       JSON.stringify({ etag: '"bootstrap-cached"', currentUserId: bootstrap.currentUser.id, payload: bootstrap }),
     )
-    await userEvent.type(screen.getByLabelText('用户名'), 'junyu')
-    await userEvent.type(screen.getByLabelText('密码'), 'secret')
-    await userEvent.click(screen.getByRole('button', { name: '登录' }))
 
-    expect(await screen.findByText('请先登录')).toBeInTheDocument()
-    expect(window.sessionStorage.getItem('formdesk:bootstrap-cache')).toBeNull()
+    expect(await screen.findByRole('heading', { name: 'PassAuth 登录' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '使用 PassAuth 登录' })).toHaveAttribute('href', '/login?next=/formdesk/')
+    expect(screen.queryByRole('button', { name: '登录' })).not.toBeInTheDocument()
+    expect(urls.some((url) => url.endsWith('/api/auth/login'))).toBe(false)
     expect(urls.some((url) => url.endsWith('/stoka/api/auth/login'))).toBe(false)
   })
 
@@ -508,21 +499,16 @@ describe('App', () => {
     expect(screen.getByText('提货委托书（汽车自提）')).toBeInTheDocument()
   })
 
-  it('does not prefill login credentials when authentication is required', async () => {
+  it('does not expose local credentials when authentication is required', async () => {
     vi.mocked(fetch).mockImplementationOnce(async () => (
       new Response(JSON.stringify({ message: '请先登录' }), { status: 401 })
     ))
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '制单台登录' })).toBeInTheDocument()
-    const usernameInput = screen.getByLabelText('用户名')
-    const passwordInput = screen.getByLabelText('密码')
-
-    expect(usernameInput).toHaveValue('')
-    expect(passwordInput).toHaveValue('')
-    expect(usernameInput).toHaveAttribute('autocomplete', 'off')
-    expect(passwordInput).toHaveAttribute('autocomplete', 'new-password')
+    expect(await screen.findByRole('heading', { name: 'PassAuth 登录' })).toBeInTheDocument()
+    expect(screen.queryByLabelText('用户名')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('密码')).not.toBeInTheDocument()
   })
 
   it('opens the module named by the URL hash after bootstrap', async () => {

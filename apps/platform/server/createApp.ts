@@ -1,7 +1,6 @@
 import express from 'express'
 
 import { parseModuleKey, type ModuleKey } from '@trada/shared/moduleAccess'
-import { verifyPassword } from './auth/password.js'
 import { toPublicAccount, type PlatformAccountStatus, type PlatformRepository } from './db/repository.js'
 
 interface AuthenticatedRequest extends express.Request {
@@ -186,7 +185,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     const currentPassword = stringField(payload, 'currentPassword')
     const newPassword = stringField(payload, 'newPassword').trim()
 
-    if (!verifyPassword(currentPassword, account.passwordHash)) {
+    if (repository.authenticateAccount(account.username, currentPassword)?.id !== account.id) {
       throw new HttpError(400, '当前密码错误')
     }
 

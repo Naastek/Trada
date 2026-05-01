@@ -702,30 +702,22 @@ function customerProducts(data: AppData, customerId: string) {
   return data.products.filter((product) => productIds.has(product.id) && product.status === 'active')
 }
 
-function LoginPage({ onLogin }: { onLogin: (user: User) => void }) {
-  const [username, setUsername] = useState('admin')
-  const [password, setPassword] = useState('')
-  const [error, setError] = useState('')
+function PassAuthRedirectPage() {
+  const loginUrl = '/login?next=/stoka/'
 
-  async function submit(event: React.FormEvent) {
-    event.preventDefault()
-    setError('')
-    try {
-      const data = await requestJson<{ user: User }>('/api/auth/login', {
-        method: 'POST',
-        body: JSON.stringify({ username, password }),
-      })
-      onLogin(data.user)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '登录失败')
-    }
-  }
+  useEffect(() => {
+    window.location.replace(loginUrl)
+  }, [loginUrl])
 
   return (
     <main className="login-shell">
-      <form className="login-panel" onSubmit={submit}>
+      <section className="login-panel" aria-labelledby="passauth-login-title">
         <p className="eyebrow">STOKA</p>
-        <h1>供应链需求与库存匹配系统</h1>
+        <h1 id="passauth-login-title">PassAuth 登录</h1>
+        <p className="summary-copy">正在打开统一账号入口。</p>
+        <a className="primary-button" href={loginUrl}>
+          使用 PassAuth 登录
+        </a>
         <div className="login-system-switcher" aria-label="选择登录系统">
           <a className="login-system-option" href="/login?next=/formdesk/">
             FormDesk
@@ -734,22 +726,7 @@ function LoginPage({ onLogin }: { onLogin: (user: User) => void }) {
             Stoka
           </a>
         </div>
-        <label className="field">
-          <span>账号</span>
-          <input value={username} onChange={(event) => setUsername(event.target.value)} />
-        </label>
-        <label className="field">
-          <span>密码</span>
-          <input
-            type="password"
-            autoComplete="current-password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-          />
-        </label>
-        {error ? <p className="inline-error">{error}</p> : null}
-        <button className="primary-button" type="submit">登录</button>
-      </form>
+      </section>
     </main>
   )
 }
@@ -4030,7 +4007,7 @@ export function App() {
   }
 
   if (!user) {
-    return <LoginPage onLogin={setUser} />
+    return <PassAuthRedirectPage />
   }
 
   return <AppShell user={user} onLogout={() => setUser(null)} />

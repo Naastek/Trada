@@ -74,6 +74,27 @@ describe('App account management', () => {
     document.documentElement.removeAttribute('data-theme')
   })
 
+  it('routes unauthenticated users to PassAuth without local login', async () => {
+    const requests: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+      requests.push(url)
+
+      if (url === '/api/me') {
+        return jsonResponse({ message: '请先登录 PassAuth' }, 401)
+      }
+
+      return rowsResponse()
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: 'PassAuth 登录' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '使用 PassAuth 登录' })).toHaveAttribute('href', '/login?next=/stoka/')
+    expect(screen.queryByRole('button', { name: '登录' })).not.toBeInTheDocument()
+    expect(requests).toEqual(['/api/me'])
+  })
+
   it('lets admins edit and permanently delete existing Stoka accounts', async () => {
     const requests: Array<{ url: string; init?: RequestInit }> = []
     let users = initialUsers.map((user) => ({ ...user }))

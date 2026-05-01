@@ -97,6 +97,7 @@ function mockFetchForAdmin() {
 describe('PassAuth UI', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
+    window.history.replaceState(null, '', '/')
   })
 
   it('platform admin sees account list', async () => {
@@ -142,6 +143,26 @@ describe('PassAuth UI', () => {
     expect(safeNextPath('https://example.com')).toBeNull()
     expect(safeNextPath('//example.com/path')).toBeNull()
     expect(safeNextPath('/api/auth/logout')).toBeNull()
+  })
+
+  it('existing authenticated sessions follow the login next target', async () => {
+    window.history.replaceState(null, '', '/login?next=/stoka/')
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === '/api/auth/me') {
+        return jsonResponse({
+          account: { ...adminAccount, id: 'auth-user-normal', username: 'normal-user', isPlatformAdmin: false },
+        })
+      }
+
+      throw new Error(`Unexpected request: ${String(input)}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: /opening stoka/i })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /open stoka/i })).toHaveAttribute('href', '/stoka/')
+    expect(fetchMock).not.toHaveBeenCalledWith('/api/passauth/accounts', expect.anything())
   })
 
   it('admin can enable module access', async () => {
