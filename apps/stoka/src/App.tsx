@@ -445,8 +445,6 @@ function writeStoredTheme(user: User, theme: ThemeMode) {
 }
 
 const apiBasePath = (import.meta.env.VITE_API_BASE_PATH?.replace(/\/$/, '') || '/api')
-const FORMDESK_BRIDGE_BOOTSTRAP_STORAGE_KEY = 'formdesk:bridge-bootstrap'
-
 function apiUrl(url: string): string {
   return url.startsWith('/api') ? `${apiBasePath}${url.slice('/api'.length)}` : url
 }
@@ -466,56 +464,6 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
     throw new Error(body?.message ?? '请求失败')
   }
   return (await response.json()) as T
-}
-
-async function syncPeerLogin(loginUrl: string, username: string, password: string): Promise<void> {
-  try {
-    await requestJson(loginUrl, {
-      method: 'POST',
-      body: JSON.stringify({ username, password }),
-    })
-  } catch (error) {
-    const message = error instanceof Error ? error.message : '请求失败'
-    throw new Error(`FormDesk 登录同步失败：${message}`)
-  }
-}
-
-type PeerAppSwitchOptions = {
-  handoffStorageKey?: string
-  loginUrl: string
-  targetUrl: string
-  tokenUrl: string
-}
-
-function storePeerAppHandoff(storageKey: string | undefined, payload: unknown) {
-  if (!storageKey) {
-    return
-  }
-
-  try {
-    window.sessionStorage.setItem(storageKey, JSON.stringify(payload))
-  } catch {
-    // Continue with normal navigation if browser storage is unavailable.
-  }
-}
-
-async function switchToPeerApp(
-  event: React.MouseEvent<HTMLAnchorElement>,
-  options: PeerAppSwitchOptions,
-): Promise<void> {
-  event.preventDefault()
-
-  try {
-    const { token } = await requestJson<{ token: string }>(options.tokenUrl)
-    const handoffPayload = await requestJson<unknown>(options.loginUrl, {
-      method: 'POST',
-      body: JSON.stringify({ token }),
-    })
-    storePeerAppHandoff(options.handoffStorageKey, handoffPayload)
-    window.location.assign(options.targetUrl)
-  } catch {
-    window.alert('切换会话同步失败，请刷新后重试。')
-  }
 }
 
 async function rows<T>(url: string): Promise<T[]> {
@@ -767,12 +715,6 @@ function LoginPage({ onLogin }: { onLogin: (user: User) => void }) {
         method: 'POST',
         body: JSON.stringify({ username, password }),
       })
-      try {
-        await syncPeerLogin('/formdesk/api/auth/login', username, password)
-      } catch (syncError) {
-        await requestJson('/api/auth/logout', { method: 'POST', body: JSON.stringify({}) }).catch(() => null)
-        throw syncError
-      }
       onLogin(data.user)
     } catch (err) {
       setError(err instanceof Error ? err.message : '登录失败')
@@ -785,10 +727,10 @@ function LoginPage({ onLogin }: { onLogin: (user: User) => void }) {
         <p className="eyebrow">STOKA</p>
         <h1>供应链需求与库存匹配系统</h1>
         <div className="login-system-switcher" aria-label="选择登录系统">
-          <a className="login-system-option" href="/?app=formdesk">
+          <a className="login-system-option" href="/login?next=/formdesk/">
             FormDesk
           </a>
-          <a className="login-system-option login-system-option--active" href="/?app=stoka">
+          <a className="login-system-option login-system-option--active" href="/login?next=/stoka/">
             Stoka
           </a>
         </div>
@@ -4047,14 +3989,6 @@ function AppShell({ user, onLogout }: { user: User; onLogout: () => void }) {
             <a
               className="sidebar-app-switch__option"
               href="/formdesk/"
-              onClick={(event) =>
-                void switchToPeerApp(event, {
-                  handoffStorageKey: FORMDESK_BRIDGE_BOOTSTRAP_STORAGE_KEY,
-                  loginUrl: '/formdesk/api/auth/bridge-login',
-                  targetUrl: '/formdesk/',
-                  tokenUrl: '/api/auth/switch-token?target=formdesk',
-                })
-              }
             >
               <span className="sidebar-app-switch__option-name">FormDesk</span>
               <span className="sidebar-app-switch__action">进入</span>

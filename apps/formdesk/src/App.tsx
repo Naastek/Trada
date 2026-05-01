@@ -335,18 +335,6 @@ function consumeBridgeBootstrapHandoff(): BootstrapPayload | null {
   }
 }
 
-function storeBridgeBootstrapHandoff(payload: unknown) {
-  if (!isBootstrapPayload(payload)) {
-    return
-  }
-
-  try {
-    window.sessionStorage.setItem(BRIDGE_BOOTSTRAP_STORAGE_KEY, JSON.stringify(payload))
-  } catch {
-    // Storage can be unavailable in private browsing modes; navigation still works.
-  }
-}
-
 function copyTextWithLegacyCommand(text: string): boolean {
   if (typeof document.execCommand !== 'function') {
     return false
@@ -1000,46 +988,6 @@ function viewLabel(view: ViewKey): string {
   return settingsPanelLabels[view]
 }
 
-async function syncPeerLogin(loginUrl: string, username: string, password: string): Promise<void> {
-  try {
-    await requestJson(loginUrl, {
-      method: 'POST',
-      body: JSON.stringify({ username, password }),
-    })
-  } catch (error) {
-    const message = error instanceof Error ? error.message : '请求失败'
-    throw new Error(`Stoka 登录同步失败：${message}`)
-  }
-}
-
-type PeerAppSwitchOptions = {
-  handoffStorageKey?: string
-  loginUrl: string
-  targetUrl: string
-  tokenUrl: string
-}
-
-async function switchToPeerApp(
-  event: React.MouseEvent<HTMLAnchorElement>,
-  options: PeerAppSwitchOptions,
-): Promise<void> {
-  event.preventDefault()
-
-  try {
-    const { token } = await requestJson<{ token: string }>(options.tokenUrl)
-    const handoffPayload = await requestJson<unknown>(options.loginUrl, {
-      method: 'POST',
-      body: JSON.stringify({ token }),
-    })
-    if (options.handoffStorageKey === BRIDGE_BOOTSTRAP_STORAGE_KEY) {
-      storeBridgeBootstrapHandoff(handoffPayload)
-    }
-    window.location.assign(options.targetUrl)
-  } catch {
-    window.alert('切换会话同步失败，请刷新后重试。')
-  }
-}
-
 function LoginScreen({ onLogin }: { onLogin: (bootstrap: BootstrapPayload) => void }) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -1056,12 +1004,6 @@ function LoginScreen({ onLogin }: { onLogin: (bootstrap: BootstrapPayload) => vo
         method: 'POST',
         body: JSON.stringify({ username, password }),
       })
-      try {
-        await syncPeerLogin('/stoka/api/auth/login', username, password)
-      } catch (syncError) {
-        await requestJson('/api/auth/logout', { method: 'POST' }).catch(() => undefined)
-        throw syncError
-      }
       onLogin(await fetchBootstrapWithCache())
     } catch (loginError) {
       clearCachedBootstrap()
@@ -1079,10 +1021,10 @@ function LoginScreen({ onLogin }: { onLogin: (bootstrap: BootstrapPayload) => vo
           <h1>制单台登录</h1>
         </div>
         <div className="login-system-switcher" aria-label="选择登录系统">
-          <a className="login-system-option login-system-option--active" href="/?app=formdesk">
+          <a className="login-system-option login-system-option--active" href="/login?next=/formdesk/">
             FormDesk
           </a>
-          <a className="login-system-option" href="/?app=stoka">
+          <a className="login-system-option" href="/login?next=/stoka/">
             Stoka
           </a>
         </div>
@@ -1198,13 +1140,6 @@ function Sidebar({
           <a
             className="sidebar-app-switch__option"
             href="/stoka/"
-            onClick={(event) =>
-              void switchToPeerApp(event, {
-                loginUrl: '/stoka/api/auth/bridge-login',
-                targetUrl: '/stoka/',
-                tokenUrl: '/api/auth/switch-token?target=stoka',
-              })
-            }
           >
             <span className="sidebar-app-switch__option-name">Stoka</span>
             <span className="sidebar-app-switch__action">进入</span>
@@ -1251,13 +1186,6 @@ function MobileHeader({
         aria-label="切换到 Stoka"
         className="mobile-header__brand mobile-header__brand--link"
         href="/stoka/"
-        onClick={(event) =>
-          void switchToPeerApp(event, {
-            loginUrl: '/stoka/api/auth/bridge-login',
-            targetUrl: '/stoka/',
-            tokenUrl: '/api/auth/switch-token?target=stoka',
-          })
-        }
       >
         <strong>{APP_NAME}</strong>
         <span>{viewLabel(activeView)}</span>

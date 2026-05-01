@@ -2,6 +2,7 @@ import { FormEvent, useState } from 'react'
 import { LogIn } from 'lucide-react'
 
 import { getCurrentAccount, login, type PublicAccount } from '../api'
+import { safeNextPath } from './loginNextPath'
 
 interface LoginProps {
   onAuthenticated: (account: PublicAccount) => void
@@ -24,6 +25,13 @@ export function Login({ onAuthenticated }: LoginProps) {
 
       if (!response.account) {
         throw new Error('Login session was not created')
+      }
+
+      const nextPath = safeNextPath(new URLSearchParams(window.location.search).get('next'))
+
+      if (nextPath) {
+        window.location.assign(nextPath)
+        return
       }
 
       onAuthenticated(response.account)

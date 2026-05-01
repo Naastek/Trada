@@ -98,6 +98,7 @@ function summarizePlan(plan) {
       status: account.status,
       isPlatformAdmin: account.isPlatformAdmin,
       sources: account.sources,
+      passwordAliasSources: account.passwordAliases.map((alias) => alias.source),
     })),
     platformAccountsToDisable: plan.platformAccountsToDisable,
     profileLinks: plan.profileLinks,
@@ -112,12 +113,27 @@ function assertBackupInputs(options) {
     throw new Error('--backup-dir must point to an existing backup directory')
   }
 
-  const requiredFiles = ['formdesk.sqlite', 'stoka.sql']
+  const requiredFiles = ['formdesk.sqlite', 'stoka.sql', 'passauth.sqlite']
   const missing = requiredFiles.filter((file) => !existsSync(`${backupDir}/${file}`))
 
   if (missing.length > 0) {
     throw new Error(`Backup directory is missing: ${missing.join(', ')}`)
   }
+}
+
+function ensurePasswordAliasTable(db) {
+  db.exec(`
+create table if not exists shared_password_aliases (
+  account_id text not null references shared_accounts(id) on delete cascade,
+  source_module text not null,
+  password_hash text not null,
+  created_at text not null,
+  primary key (account_id, source_module, password_hash)
+);
+
+create index if not exists idx_shared_password_aliases_account_id
+  on shared_password_aliases(account_id);
+`)
 }
 
 function applyPlatform(plan, platformSqlitePath) {
@@ -126,6 +142,7 @@ function applyPlatform(plan, platformSqlitePath) {
   const timestamp = nowIso()
 
   try {
+    ensurePasswordAliasTable(db)
     db.exec('begin immediate')
 
     for (const account of plan.accountsToUpsert) {
@@ -158,6 +175,15 @@ function applyPlatform(plan, platformSqlitePath) {
       }
 
       usernameToAccountId.set(account.username, accountId)
+      db.prepare('delete from shared_password_aliases where account_id = ?').run(accountId)
+
+      for (const alias of account.passwordAliases) {
+        db.prepare(
+          `insert into shared_password_aliases (
+            account_id, source_module, password_hash, created_at
+          ) values (?, ?, ?, ?)`,
+        ).run(accountId, alias.source, alias.passwordHash, timestamp)
+      }
     }
 
     for (const username of plan.platformAccountsToDisable) {

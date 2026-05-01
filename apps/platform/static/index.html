@@ -3,134 +3,20 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Trada 工作台</title>
+    <title>Trada</title>
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
     <main class="shell">
       <section class="panel" aria-labelledby="page-title">
         <div class="brand">Trada</div>
-        <h1 id="page-title">登录工作台</h1>
-        <p class="intro">选择要进入的软件，使用同一组常用账号登录。</p>
-        <div class="app-switcher" aria-label="选择登录软件">
-          <button class="app-option app-option--active" type="button" data-app="formdesk">
-            FormDesk
-          </button>
-          <button class="app-option" type="button" data-app="stoka">
-            Stoka
-          </button>
-        </div>
-        <form id="platform-login-form" class="login-form" novalidate>
-          <label class="field">
-            <span>账号</span>
-            <input id="username" name="username" autocomplete="username" />
-          </label>
-          <label class="field">
-            <span>密码</span>
-            <input id="password" name="password" type="password" autocomplete="current-password" />
-          </label>
-          <p id="login-error" class="inline-error" role="alert" hidden></p>
-          <button id="login-submit" class="primary-button" type="submit">登录 FormDesk</button>
-        </form>
+        <h1 id="page-title">PassAuth</h1>
+        <p class="intro">正在打开统一账号入口。</p>
+        <a class="primary-button" href="/login">打开 PassAuth</a>
       </section>
     </main>
     <script>
-      const apps = {
-        formdesk: {
-          label: 'FormDesk',
-          loginUrl: '/formdesk/api/auth/login',
-          logoutUrl: '/formdesk/api/auth/logout',
-          redirectUrl: '/formdesk/',
-          username: 'junyu',
-        },
-        stoka: {
-          label: 'Stoka',
-          loginUrl: '/stoka/api/auth/login',
-          logoutUrl: '/stoka/api/auth/logout',
-          redirectUrl: '/stoka/',
-          username: 'junyu',
-        },
-      }
-
-      const form = document.querySelector('#platform-login-form')
-      const usernameInput = document.querySelector('#username')
-      const passwordInput = document.querySelector('#password')
-      const submitButton = document.querySelector('#login-submit')
-      const errorMessage = document.querySelector('#login-error')
-      const options = Array.from(document.querySelectorAll('.app-option'))
-      let selectedApp = new URLSearchParams(window.location.search).get('app') === 'stoka' ? 'stoka' : 'formdesk'
-
-      function setSelectedApp(appKey) {
-        selectedApp = appKey
-        options.forEach((option) => {
-          const isActive = option.dataset.app === appKey
-          option.classList.toggle('app-option--active', isActive)
-          option.setAttribute('aria-pressed', String(isActive))
-        })
-        if (!usernameInput.value.trim() || ['admin', 'junyu'].includes(usernameInput.value.trim())) {
-          usernameInput.value = apps[appKey].username
-        }
-        submitButton.textContent = `登录 ${apps[appKey].label}`
-        errorMessage.hidden = true
-        errorMessage.textContent = ''
-      }
-
-      options.forEach((option) => {
-        option.addEventListener('click', () => setSelectedApp(option.dataset.app))
-      })
-
-      form.addEventListener('submit', async (event) => {
-        event.preventDefault()
-        const app = apps[selectedApp]
-        const loginTargets = selectedApp === 'formdesk' ? ['formdesk', 'stoka'] : ['stoka', 'formdesk']
-        submitButton.disabled = true
-        submitButton.textContent = '登录中'
-        errorMessage.hidden = true
-        errorMessage.textContent = ''
-
-        try {
-          const login = async (appKey) => {
-            const response = await fetch(apps[appKey].loginUrl, {
-              method: 'POST',
-              credentials: 'include',
-              headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({
-                username: usernameInput.value,
-                password: passwordInput.value,
-              }),
-            })
-            if (!response.ok) {
-              const payload = await response.json().catch(() => ({}))
-              throw new Error(payload.message || '账号或密码错误')
-            }
-          }
-          const logout = async (appKey) => {
-            await fetch(apps[appKey].logoutUrl, {
-              method: 'POST',
-              credentials: 'include',
-            }).catch(() => undefined)
-          }
-          const results = await Promise.allSettled(loginTargets.map((appKey) => login(appKey)))
-          const failedIndex = results.findIndex((result) => result.status === 'rejected')
-          if (failedIndex !== -1) {
-            await Promise.allSettled(loginTargets.map((appKey) => logout(appKey)))
-            const failedReason = results[failedIndex].reason
-            if (failedIndex === 0) {
-              throw failedReason
-            }
-            const detail = failedReason instanceof Error ? failedReason.message : '请求失败'
-            throw new Error(`${apps[loginTargets[failedIndex]].label} 登录同步失败：${detail}`)
-          }
-          window.location.assign(app.redirectUrl)
-        } catch (error) {
-          errorMessage.textContent = error instanceof Error ? error.message : '登录失败'
-          errorMessage.hidden = false
-          submitButton.disabled = false
-          submitButton.textContent = `登录 ${app.label}`
-        }
-      })
-
-      setSelectedApp(selectedApp)
+      window.location.replace('/login')
     </script>
   </body>
 </html>

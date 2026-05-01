@@ -1,6 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 
 import bcrypt from 'bcrypt'
 import request from 'supertest'
@@ -37,6 +38,20 @@ async function createAccount(
     status: options.status ?? 'active',
     isPlatformAdmin: options.isPlatformAdmin ?? false,
   })
+}
+
+function addPasswordAlias(accountId: string, sourceModule: string, passwordHash: string) {
+  const db = new DatabaseSync(join(tempDir, 'platform.sqlite'))
+
+  try {
+    db.prepare(
+      `insert into shared_password_aliases (
+        account_id, source_module, password_hash, created_at
+      ) values (?, ?, ?, ?)`,
+    ).run(accountId, sourceModule, passwordHash, new Date().toISOString())
+  } finally {
+    db.close()
+  }
 }
 
 beforeEach(async () => {
@@ -93,6 +108,22 @@ describe('PassAuth platform auth API', () => {
     await request(app).post('/api/auth/login').send({ username: 'stoka-user', password: 'stoka-password' }).expect(200)
   })
 
+  it('login accepts legacy password aliases merged from module accounts', async () => {
+    const account = await createAccount('merged-user', 'formdesk-password')
+    addPasswordAlias(account.id, 'stoka', bcrypt.hashSync('stoka-password', 4))
+    const app = createApp(repository)
+
+    await request(app)
+      .post('/api/auth/login')
+      .send({ username: 'merged-user', password: 'formdesk-password' })
+      .expect(200)
+    await request(app)
+      .post('/api/auth/login')
+      .send({ username: 'merged-user', password: 'stoka-password' })
+      .expect(200)
+    await request(app).post('/api/auth/login').send({ username: 'merged-user', password: 'wrong-password' }).expect(401)
+  })
+
   it('login rejects missing or null JSON bodies without a server error', async () => {
     const app = createApp(repository)
 
@@ -137,10 +168,15 @@ describe('PassAuth platform auth API', () => {
   })
 
   it('password change requires current password and then allows login with the new password', async () => {
-    await createAccount('password-user', 'old-password')
+    const account = await createAccount('password-user', 'old-password')
+    addPasswordAlias(account.id, 'stoka', bcrypt.hashSync('legacy-stoka-password', 4))
     const app = createApp(repository)
     const agent = request.agent(app)
 
+    await request(app)
+      .post('/api/auth/login')
+      .send({ username: 'password-user', password: 'legacy-stoka-password' })
+      .expect(200)
     await agent.post('/api/auth/login').send({ username: 'password-user', password: 'old-password' }).expect(200)
     await agent
       .post('/api/auth/password')
@@ -153,6 +189,10 @@ describe('PassAuth platform auth API', () => {
       .expect(200)
 
     await request(app).post('/api/auth/login').send({ username: 'password-user', password: 'old-password' }).expect(401)
+    await request(app)
+      .post('/api/auth/login')
+      .send({ username: 'password-user', password: 'legacy-stoka-password' })
+      .expect(401)
     await request(app).post('/api/auth/login').send({ username: 'password-user', password: 'new-password' }).expect(200)
   })
 

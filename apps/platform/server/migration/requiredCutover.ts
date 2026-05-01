@@ -31,6 +31,10 @@ export interface CreateRequiredCutoverPlanInput {
 export interface RequiredCutoverAccountPlan {
   username: string
   passwordHash: string
+  passwordAliases: Array<{
+    source: AccountMigrationModule | 'platform'
+    passwordHash: string
+  }>
   status: 'active'
   isPlatformAdmin: boolean
   sources: Array<AccountMigrationModule>
@@ -63,11 +67,41 @@ function sortByUsername<T extends { username: string }>(items: T[]): T[] {
   return items.sort((first, second) => first.username.localeCompare(second.username))
 }
 
+function uniquePasswordAliases(
+  primaryPasswordHash: string,
+  candidates: Array<{ source: AccountMigrationModule | 'platform'; passwordHash: string | undefined }>,
+): RequiredCutoverAccountPlan['passwordAliases'] {
+  const seen = new Set([primaryPasswordHash])
+  const aliases: RequiredCutoverAccountPlan['passwordAliases'] = []
+
+  for (const candidate of candidates) {
+    const passwordHash = candidate.passwordHash?.trim()
+
+    if (!passwordHash || seen.has(passwordHash)) {
+      continue
+    }
+
+    seen.add(passwordHash)
+    aliases.push({ source: candidate.source, passwordHash })
+  }
+
+  return aliases
+}
+
 export function createRequiredCutoverPlan(input: CreateRequiredCutoverPlanInput): RequiredCutoverPlan {
   const primaryAdminUsername = normalizeUsername(input.primaryAdminUsername)
   const legacyAdminUsername = normalizeUsername(input.legacyAdminUsername)
+  const existingByUsername = new Map<string, RequiredCutoverPlatformAccount>()
   const formdeskByUsername = new Map<string, RequiredCutoverFormDeskUser>()
   const stokaByUsername = new Map<string, RequiredCutoverStokaUser>()
+
+  for (const account of input.existingPlatformAccounts) {
+    const username = normalizeUsername(account.username)
+
+    if (username && username !== legacyAdminUsername && account.passwordHash) {
+      existingByUsername.set(username, { ...account, username })
+    }
+  }
 
   for (const user of input.formdeskUsers) {
     const username = normalizeUsername(user.username)
@@ -90,16 +124,23 @@ export function createRequiredCutoverPlan(input: CreateRequiredCutoverPlanInput)
   const moduleGrants: RequiredCutoverModuleGrant[] = []
 
   for (const username of usernames) {
+    const existingAccount = existingByUsername.get(username)
     const formdeskUser = formdeskByUsername.get(username)
     const stokaUser = stokaByUsername.get(username)
     const sources: Array<AccountMigrationModule> = []
+    const passwordHash = formdeskUser?.passwordHash ?? stokaUser?.passwordHash ?? existingAccount?.passwordHash ?? ''
 
     if (formdeskUser) sources.push('formdesk')
     if (stokaUser) sources.push('stoka')
 
     accountsToUpsert.push({
       username,
-      passwordHash: formdeskUser?.passwordHash ?? stokaUser?.passwordHash ?? '',
+      passwordHash,
+      passwordAliases: uniquePasswordAliases(passwordHash, [
+        { source: 'formdesk', passwordHash: formdeskUser?.passwordHash },
+        { source: 'stoka', passwordHash: stokaUser?.passwordHash },
+        { source: 'platform', passwordHash: existingAccount?.passwordHash },
+      ]),
       status: 'active',
       isPlatformAdmin: username === primaryAdminUsername,
       sources,

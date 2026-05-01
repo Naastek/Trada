@@ -134,6 +134,49 @@ label {
   gap: 12px;
 }
 
+.module-launcher-shell {
+  justify-items: center;
+  align-content: center;
+}
+
+.module-launcher-panel {
+  width: min(520px, 100%);
+}
+
+.module-launcher-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.module-launcher-link {
+  display: grid;
+  gap: 4px;
+  min-height: 76px;
+  border: 1px solid #cfd8d2;
+  border-radius: 8px;
+  background: #fbfcfb;
+  color: #17201c;
+  padding: 12px;
+  text-decoration: none;
+}
+
+.module-launcher-link:hover {
+  border-color: #8fb3a2;
+  background: #f4faf6;
+}
+
+.module-launcher-link span {
+  color: #607069;
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.module-launcher-link strong {
+  font-size: 14px;
+}
+
 .admin-header {
   display: flex;
   align-items: flex-start;
@@ -570,5 +613,9 @@ label {
   .field-list div {
     grid-template-columns: 1fr;
     gap: 2px;
+  }
+
+  .module-launcher-grid {
+    grid-template-columns: 1fr;
   }
 }

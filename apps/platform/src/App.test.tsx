@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { App } from './App'
+import { safeNextPath } from './routes/loginNextPath'
 
 const adminAccount = {
   id: 'auth-user-admin',
@@ -113,7 +114,7 @@ describe('PassAuth UI', () => {
     ).toBeInTheDocument()
   })
 
-  it('normal user cannot open PassAuth', async () => {
+  it('normal user sees module launcher without PassAuth admin controls', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       if (String(input) === '/api/auth/me') {
         return jsonResponse({
@@ -127,9 +128,20 @@ describe('PassAuth UI', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: /access denied/i })).toBeInTheDocument()
-    expect(screen.getByText(/PassAuth 管理员/)).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /trada apps/i })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /open formdesk/i })).toHaveAttribute('href', '/formdesk/')
+    expect(screen.getByRole('link', { name: /open stoka/i })).toHaveAttribute('href', '/stoka/')
+    expect(screen.queryByRole('table', { name: /shared accounts/i })).not.toBeInTheDocument()
     expect(fetchMock).not.toHaveBeenCalledWith('/api/passauth/accounts', expect.anything())
+  })
+
+  it('login next path only allows Trada module destinations', () => {
+    expect(safeNextPath('/formdesk/')).toBe('/formdesk/')
+    expect(safeNextPath('/stoka/?view=inventory')).toBe('/stoka/?view=inventory')
+    expect(safeNextPath('/passauth/')).toBe('/passauth/')
+    expect(safeNextPath('https://example.com')).toBeNull()
+    expect(safeNextPath('//example.com/path')).toBeNull()
+    expect(safeNextPath('/api/auth/logout')).toBeNull()
   })
 
   it('admin can enable module access', async () => {

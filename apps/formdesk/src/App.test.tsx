@@ -461,16 +461,14 @@ describe('App', () => {
     expect(window.sessionStorage.getItem('formdesk:bootstrap-cache')).toBeNull()
   })
 
-  it('clears cached bootstrap when peer login synchronization rolls back', async () => {
+  it('clears cached bootstrap when login cannot load bootstrap', async () => {
+    const urls: string[] = []
     vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
+      urls.push(url)
 
       if (url.endsWith('/api/bootstrap')) {
         return new Response(JSON.stringify({ message: '请先登录' }), { status: 401 })
-      }
-
-      if (url.endsWith('/stoka/api/auth/login')) {
-        return new Response(JSON.stringify({ message: 'Stoka 不可用' }), { status: 503 })
       }
 
       if (url.endsWith('/api/auth/login') && init?.method === 'POST') {
@@ -495,8 +493,9 @@ describe('App', () => {
     await userEvent.type(screen.getByLabelText('密码'), 'secret')
     await userEvent.click(screen.getByRole('button', { name: '登录' }))
 
-    expect(await screen.findByText('Stoka 登录同步失败：Stoka 不可用')).toBeInTheDocument()
+    expect(await screen.findByText('请先登录')).toBeInTheDocument()
     expect(window.sessionStorage.getItem('formdesk:bootstrap-cache')).toBeNull()
+    expect(urls.some((url) => url.endsWith('/stoka/api/auth/login'))).toBe(false)
   })
 
   it('opens the usable draft workbench after bootstrap', async () => {

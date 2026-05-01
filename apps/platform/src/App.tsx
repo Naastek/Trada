@@ -4,6 +4,28 @@ import { getCurrentAccount, type PublicAccount } from './api'
 import { IdManager } from './routes/IdManager'
 import { Login } from './routes/Login'
 
+function ModuleLauncher({ account }: { account: PublicAccount }) {
+  return (
+    <main className="admin-shell module-launcher-shell">
+      <section className="message-panel module-launcher-panel" aria-labelledby="module-launcher-title">
+        <p className="eyebrow">Trada</p>
+        <h1 id="module-launcher-title">Trada Apps</h1>
+        <p>Signed in as {account.username}. Choose a module to continue.</p>
+        <div className="module-launcher-grid">
+          <a className="module-launcher-link" href="/formdesk/">
+            <span>FormDesk</span>
+            <strong>Open FormDesk</strong>
+          </a>
+          <a className="module-launcher-link" href="/stoka/">
+            <span>Stoka</span>
+            <strong>Open Stoka</strong>
+          </a>
+        </div>
+      </section>
+    </main>
+  )
+}
+
 export function App() {
   const [account, setAccount] = useState<PublicAccount | null>(null)
   const [isLoading, setIsLoading] = useState(true)
@@ -51,15 +73,7 @@ export function App() {
   }
 
   if (!account.isPlatformAdmin) {
-    return (
-      <main className="admin-shell">
-        <section className="message-panel" aria-labelledby="access-denied-title">
-          <p className="eyebrow">PassAuth</p>
-          <h1 id="access-denied-title">Access denied</h1>
-          <p>Only PassAuth 管理员 can open account administration controls.</p>
-        </section>
-      </main>
-    )
+    return <ModuleLauncher account={account} />
   }
 
   return <IdManager currentAccount={account} />

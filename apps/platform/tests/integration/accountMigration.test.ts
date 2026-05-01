@@ -273,6 +273,7 @@ describe('PassAuth required-mode cutover plan', () => {
       {
         username: 'AAstar',
         passwordHash: 'sk-upstream-bcrypt',
+        passwordAliases: [],
         status: 'active',
         isPlatformAdmin: false,
         sources: ['stoka'],
@@ -280,6 +281,7 @@ describe('PassAuth required-mode cutover plan', () => {
       {
         username: 'guest',
         passwordHash: 'fd-guest-hash',
+        passwordAliases: [],
         status: 'active',
         isPlatformAdmin: false,
         sources: ['formdesk'],
@@ -287,6 +289,7 @@ describe('PassAuth required-mode cutover plan', () => {
       {
         username: 'jessie',
         passwordHash: 'fd-jessie-hash',
+        passwordAliases: [{ source: 'stoka', passwordHash: 'sk-jessie-bcrypt' }],
         status: 'active',
         isPlatformAdmin: false,
         sources: ['formdesk', 'stoka'],
@@ -294,6 +297,7 @@ describe('PassAuth required-mode cutover plan', () => {
       {
         username: 'junyu',
         passwordHash: 'fd-junyu-hash',
+        passwordAliases: [{ source: 'stoka', passwordHash: 'sk-junyu-bcrypt' }],
         status: 'active',
         isPlatformAdmin: true,
         sources: ['formdesk', 'stoka'],
