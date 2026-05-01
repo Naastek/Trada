@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { hashPassword, verifyPassword } from '../auth/password.js'
 import { createSessionToken, hashSessionToken } from '../auth/session.js'
 import { migratePlatformDatabase } from './migrate.js'
+import type { ModuleGrant, ModuleKey } from '@trada/shared/moduleAccess'
 
 export type PlatformAccountStatus = 'active' | 'disabled'
 
@@ -39,10 +40,14 @@ export interface PlatformRepository {
   authenticateAccount(username: string, password: string): PlatformAccount | null
   createSession(accountId: string): string
   getAccountBySessionToken(token: string): PlatformAccount | null
+  getAccountById(accountId: string): PlatformAccount | null
   getAccountByUsername(username: string): PlatformAccount | null
+  getModuleGrant(accountId: string, moduleKey: ModuleKey): ModuleGrant
+  listModuleGrants(accountId: string): ModuleGrant[]
   revokeSessionsForAccount(accountId: string): void
   revokeSessionToken(token: string): void
   setAccountPassword(accountId: string, password: string): PlatformAccount
+  setModuleGrant(accountId: string, moduleKey: ModuleKey, enabled: boolean): ModuleGrant
 }
 
 interface CreateRepositoryOptions {
@@ -57,6 +62,12 @@ interface AccountRow {
   is_platform_admin: 0 | 1
   created_at: string
   updated_at: string
+}
+
+interface ModuleGrantRow {
+  account_id: string
+  module_key: ModuleKey
+  enabled: 0 | 1
 }
 
 function nowIso(): string {
@@ -77,6 +88,10 @@ function toAccount(row: AccountRow): PlatformAccount {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }
+}
+
+function toModuleGrant(accountId: string, moduleKey: ModuleKey, enabled: boolean): ModuleGrant {
+  return { accountId, moduleKey, enabled }
 }
 
 export function toPublicAccount(account: PlatformAccount): PublicPlatformAccount {
@@ -195,6 +210,8 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Platf
       return row ? toAccount(row) : null
     },
 
+    getAccountById,
+
     getAccountByUsername(username) {
       const normalized = username.trim()
       const row = db.prepare('select * from shared_accounts where username = ?').get(normalized) as
@@ -202,6 +219,21 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Platf
         | undefined
 
       return row ? toAccount(row) : null
+    },
+
+    getModuleGrant(accountId, moduleKey) {
+      const row = db
+        .prepare('select account_id, module_key, enabled from module_grants where account_id = ? and module_key = ?')
+        .get(accountId, moduleKey) as ModuleGrantRow | undefined
+
+      return toModuleGrant(accountId, moduleKey, row?.enabled === 1)
+    },
+
+    listModuleGrants(accountId) {
+      return [
+        this.getModuleGrant(accountId, 'formdesk'),
+        this.getModuleGrant(accountId, 'stoka'),
+      ]
     },
 
     revokeSessionsForAccount(accountId) {
@@ -240,6 +272,28 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Platf
       }
 
       return account
+    },
+
+    setModuleGrant(accountId, moduleKey, enabled) {
+      if (!getAccountById(accountId)) {
+        throw new Error('Platform account not found')
+      }
+
+      const timestamp = nowIso()
+      db.prepare(
+        `insert into module_grants (
+          account_id,
+          module_key,
+          enabled,
+          created_at,
+          updated_at
+        ) values (?, ?, ?, ?, ?)
+        on conflict(account_id, module_key) do update set
+          enabled = excluded.enabled,
+          updated_at = excluded.updated_at`,
+      ).run(accountId, moduleKey, enabled ? 1 : 0, timestamp, timestamp)
+
+      return toModuleGrant(accountId, moduleKey, enabled)
     },
   }
 }

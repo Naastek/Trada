@@ -130,6 +130,57 @@ describe('auth', () => {
     await request(app).post('/api/auth/bridge-login').send({ token: unknownUserToken }).expect(401)
   })
 
+  it('bridge platform auth mode keeps legacy login working when no platform verifier is configured', async () => {
+    const pool = await createTestPool(true)
+    const app = createApp({ pool, useMemorySession: true })
+
+    await request(app)
+      .post('/api/auth/login')
+      .set('Cookie', 'passauth_session=existing-platform-session')
+      .send({ username: 'admin', password: 'Admin123!' })
+      .expect(200)
+  })
+
+  it('required platform auth mode denies PassAuth sessions without a Stoka grant', async () => {
+    const pool = await createTestPool(true)
+    const app = createApp({
+      pool,
+      useMemorySession: true,
+      platformAuthMode: 'required',
+      platformSessionCookieName: 'passauth_test',
+      verifyPlatformAccess: async () => {
+        const error = new Error('Stoka access is not enabled')
+        Object.assign(error, { status: 403 })
+        throw error
+      },
+    })
+
+    await request(app).get('/api/me').set('Cookie', 'passauth_test=denied-session').expect(403)
+  })
+
+  it('required platform auth mode allows an enabled grant with an active local Stoka profile', async () => {
+    const pool = await createTestPool(true)
+    const app = createApp({
+      pool,
+      useMemorySession: true,
+      platformAuthMode: 'required',
+      platformSessionCookieName: 'passauth_test',
+      verifyPlatformAccess: async () => ({
+        accountId: 'auth-user-junyu',
+        moduleKey: 'stoka',
+        username: 'junyu',
+      }),
+    })
+
+    const me = await request(app).get('/api/me').set('Cookie', 'passauth_test=allowed-session').expect(200)
+
+    expect(me.body.user).toMatchObject({
+      username: 'junyu',
+      role: 'admin',
+    })
+    expect(me.body.user).not.toHaveProperty('passwordHash')
+  })
+
   it('rejects invalid switch-token targets', async () => {
     const pool = await createTestPool(true)
     const app = createApp({ authBridgeSecret: 'test-bridge-secret', pool, useMemorySession: true })

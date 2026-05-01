@@ -1,5 +1,6 @@
 import { Router } from 'express'
 import { z } from 'zod'
+import type { PlatformAuthMode } from '@trada/shared/moduleAccess'
 import { unauthorized } from '../../shared/errors'
 import { authenticateUser, findActiveUserByUsername } from './authService'
 import { createAuthBridgeToken, verifyAuthBridgeToken } from './authBridge'
@@ -13,11 +14,16 @@ const bridgeLoginSchema = z.object({
   token: z.string().min(1),
 })
 
-export function createAuthRoutes(authBridgeSecret: string) {
+export function createAuthRoutes(authBridgeSecret: string, platformAuthMode: PlatformAuthMode = 'bridge') {
   const router = Router()
 
   router.post('/auth/login', async (request, response, next) => {
     try {
+      if (platformAuthMode === 'required') {
+        response.status(403).json({ message: 'Stoka 已启用 PassAuth 登录' })
+        return
+      }
+
       const input = loginSchema.parse(request.body)
       const user = await authenticateUser(request.pool, input.username, input.password)
       request.session.userId = user.id
@@ -29,6 +35,11 @@ export function createAuthRoutes(authBridgeSecret: string) {
 
   router.post('/auth/bridge-login', async (request, response, next) => {
     try {
+      if (platformAuthMode === 'required') {
+        response.status(403).json({ message: 'Stoka 已启用 PassAuth 登录' })
+        return
+      }
+
       const input = bridgeLoginSchema.parse(request.body)
       let username = ''
 

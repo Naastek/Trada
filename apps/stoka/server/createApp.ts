@@ -4,12 +4,19 @@ import cookieParser from 'cookie-parser'
 import express, { type NextFunction, type Request, type Response } from 'express'
 import session from 'express-session'
 import connectPgSimple from 'connect-pg-simple'
+import {
+  createPlatformModuleAccessVerifier,
+  parsePlatformAuthMode,
+  type PlatformAuthMode,
+  type VerifyPlatformModuleAccess,
+} from '@trada/shared/moduleAccess'
 import { env } from './env'
 import { createPool } from './db/client'
 import type { Queryable } from './shared/types'
 import { HttpError } from './shared/errors'
 import { loadCurrentUser } from './modules/auth/permissions'
 import { createAuthRoutes } from './modules/auth/authRoutes'
+import { findActiveUserByUsername } from './modules/auth/authService'
 import { createMasterDataRoutes } from './modules/masterData/masterDataRoutes'
 import { createParameterRoutes } from './modules/parameters/parameterRoutes'
 import { createDemandRoutes } from './modules/demand/demandRoutes'
@@ -22,8 +29,24 @@ import { createOperationLogRoutes } from './modules/operationLog/operationLogRou
 
 type CreateAppOptions = {
   authBridgeSecret?: string
+  platformAuthMode?: PlatformAuthMode
+  platformAuthVerifyUrl?: string
+  platformSessionCookieName?: string
+  verifyPlatformAccess?: VerifyPlatformModuleAccess
   pool?: Queryable
   useMemorySession?: boolean
+}
+
+function statusFromError(error: unknown): number {
+  if (error instanceof HttpError) {
+    return error.status
+  }
+
+  if (typeof error === 'object' && error !== null && 'status' in error && typeof error.status === 'number') {
+    return error.status
+  }
+
+  return 401
 }
 
 export function createApp(options: CreateAppOptions = {}) {
@@ -31,6 +54,17 @@ export function createApp(options: CreateAppOptions = {}) {
   const pool = options.pool ?? createPool()
   const PgSession = connectPgSimple(session)
   const authBridgeSecret = options.authBridgeSecret ?? env.AUTH_BRIDGE_SECRET
+  const platformAuthMode = parsePlatformAuthMode(options.platformAuthMode ?? env.PLATFORM_AUTH_MODE)
+  const platformAuthVerifyUrl = options.platformAuthVerifyUrl ?? env.PLATFORM_AUTH_VERIFY_URL
+  const platformSessionCookieName = options.platformSessionCookieName ?? env.PLATFORM_SESSION_COOKIE_NAME
+  const verifyPlatformAccess = options.verifyPlatformAccess ?? (
+    platformAuthVerifyUrl
+      ? createPlatformModuleAccessVerifier({
+          endpointBaseUrl: platformAuthVerifyUrl,
+          sessionCookieName: platformSessionCookieName,
+        })
+      : undefined
+  )
 
   if (env.TRUST_PROXY) {
     app.set('trust proxy', 1)
@@ -63,11 +97,57 @@ export function createApp(options: CreateAppOptions = {}) {
     }),
   )
   app.use(loadCurrentUser)
+  app.use('/api', async (request, _response, next) => {
+    try {
+      if (platformAuthMode === 'off' || request.path === '/health') {
+        next()
+        return
+      }
+
+      const platformSessionToken = String(request.cookies?.[platformSessionCookieName] ?? '')
+
+      if (!platformSessionToken) {
+        if (platformAuthMode === 'required') {
+          throw new HttpError(401, '请先登录 PassAuth')
+        }
+        next()
+        return
+      }
+
+      if (!verifyPlatformAccess) {
+        if (platformAuthMode === 'required') {
+          throw new HttpError(503, 'PassAuth 模块访问校验未配置')
+        }
+        next()
+        return
+      }
+
+      const access = await verifyPlatformAccess({
+        moduleKey: 'stoka',
+        sessionToken: platformSessionToken,
+      })
+      const user = await findActiveUserByUsername(request.pool, access.username)
+
+      if (!user) {
+        throw new HttpError(401, 'Stoka 本地账号不存在或已停用')
+      }
+
+      request.currentUser = {
+        id: user.id,
+        username: user.username,
+        displayName: user.displayName,
+        role: user.role,
+      }
+      next()
+    } catch (error) {
+      next(new HttpError(statusFromError(error), error instanceof Error ? error.message : 'PassAuth 校验失败'))
+    }
+  })
 
   app.get('/api/health', (_request, response) => {
     response.json({ ok: true })
   })
-  app.use('/api', createAuthRoutes(authBridgeSecret))
+  app.use('/api', createAuthRoutes(authBridgeSecret, platformAuthMode))
   app.use('/api', createMasterDataRoutes())
   app.use('/api', createParameterRoutes())
   app.use('/api', createDemandRoutes())

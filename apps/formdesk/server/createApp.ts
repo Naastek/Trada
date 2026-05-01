@@ -1,5 +1,11 @@
 import express from 'express'
 
+import {
+  createPlatformModuleAccessVerifier,
+  parsePlatformAuthMode,
+  type PlatformAuthMode,
+  type VerifyPlatformModuleAccess,
+} from '@trada/shared/moduleAccess'
 import { resolveDocument } from '../shared/documentResolver.js'
 import { applyAutomaticSigningLayers } from '../shared/signingLayers.js'
 import type {
@@ -33,6 +39,10 @@ export interface CreateAppOptions {
   sessionCookieName?: string
   sessionCookiePath?: string
   secureSessionCookie?: boolean
+  platformAuthMode?: PlatformAuthMode
+  platformAuthVerifyUrl?: string
+  platformSessionCookieName?: string
+  verifyPlatformAccess?: VerifyPlatformModuleAccess
   renderPdf?: (input: ReturnType<typeof resolveDocument>, side: ExportDocumentSide) => Promise<Buffer>
 }
 
@@ -51,6 +61,18 @@ function parseCookies(cookieHeader: string | undefined): Record<string, string> 
         return [name, decodeURIComponent(valueParts.join('='))]
       }),
   )
+}
+
+function statusFromError(error: unknown): number {
+  if (error instanceof HttpError) {
+    return error.status
+  }
+
+  if (typeof error === 'object' && error !== null && 'status' in error && typeof error.status === 'number') {
+    return error.status
+  }
+
+  return 401
 }
 
 function requireUser(request: AuthenticatedRequest): UserRecord {
@@ -170,6 +192,16 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   const sessionCookieName = options.sessionCookieName ?? 'formdesk_session'
   const sessionCookiePath = options.sessionCookiePath ?? '/'
   const secureSessionCookie = options.secureSessionCookie ?? false
+  const platformAuthMode = parsePlatformAuthMode(options.platformAuthMode)
+  const platformSessionCookieName = options.platformSessionCookieName ?? 'passauth_session'
+  const verifyPlatformAccess = options.verifyPlatformAccess ?? (
+    options.platformAuthVerifyUrl
+      ? createPlatformModuleAccessVerifier({
+          endpointBaseUrl: options.platformAuthVerifyUrl,
+          sessionCookieName: platformSessionCookieName,
+        })
+      : undefined
+  )
   const renderPdf = options.renderPdf ?? renderDocumentPdf
 
   app.use('/api', requestTimingMiddleware())
@@ -185,7 +217,55 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     next()
   })
 
+  app.use('/api', async (request, _, next) => {
+    try {
+      if (platformAuthMode === 'off') {
+        next()
+        return
+      }
+
+      const platformSessionToken = parseCookies(request.headers.cookie)[platformSessionCookieName] ?? ''
+
+      if (!platformSessionToken) {
+        if (platformAuthMode === 'required') {
+          throw new HttpError(401, '请先登录 PassAuth')
+        }
+        next()
+        return
+      }
+
+      if (!verifyPlatformAccess) {
+        if (platformAuthMode === 'required') {
+          throw new HttpError(503, 'PassAuth 模块访问校验未配置')
+        }
+        next()
+        return
+      }
+
+      const access = await verifyPlatformAccess({
+        moduleKey: 'formdesk',
+        sessionToken: platformSessionToken,
+      })
+      const user = repository.getUserByUsername(access.username)
+
+      if (!user) {
+        throw new HttpError(401, 'FormDesk 本地账号不存在')
+      }
+
+      const authRequest = request as AuthenticatedRequest
+      authRequest.currentUser = user
+      authRequest.simulatedUser = null
+      next()
+    } catch (error) {
+      next(new HttpError(statusFromError(error), error instanceof Error ? error.message : 'PassAuth 校验失败'))
+    }
+  })
+
   app.post('/api/auth/login', (request, response) => {
+    if (platformAuthMode === 'required') {
+      throw new HttpError(403, 'FormDesk 已启用 PassAuth 登录')
+    }
+
     const payload = request.body as { username?: string; password?: string }
     const user = repository.authenticateUser(payload.username ?? '', payload.password ?? '')
 
@@ -205,6 +285,10 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   })
 
   app.post('/api/auth/bridge-login', (request, response) => {
+    if (platformAuthMode === 'required') {
+      throw new HttpError(403, 'FormDesk 已启用 PassAuth 登录')
+    }
+
     const payload = request.body as { token?: string }
     let username = ''
 

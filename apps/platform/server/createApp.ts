@@ -1,5 +1,6 @@
 import express from 'express'
 
+import { parseModuleKey, type ModuleKey } from '@trada/shared/moduleAccess'
 import { verifyPassword } from './auth/password.js'
 import { toPublicAccount, type PlatformRepository } from './db/repository.js'
 
@@ -61,6 +62,16 @@ function requireAccount(request: AuthenticatedRequest) {
   return request.currentAccount
 }
 
+function requirePlatformAdmin(request: AuthenticatedRequest) {
+  const account = requireAccount(request)
+
+  if (!account.isPlatformAdmin) {
+    throw new HttpError(403, '仅 PassAuth 管理员可管理模块授权')
+  }
+
+  return account
+}
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -69,6 +80,20 @@ function stringField(payload: Record<string, unknown>, key: string): string {
   const value = payload[key]
 
   return typeof value === 'string' ? value : ''
+}
+
+function booleanField(payload: Record<string, unknown>, key: string): boolean {
+  return payload[key] === true
+}
+
+function moduleKeyFromParam(value: string): ModuleKey {
+  const moduleKey = parseModuleKey(value)
+
+  if (!moduleKey) {
+    throw new HttpError(404, '模块不存在')
+  }
+
+  return moduleKey
 }
 
 function statusFromError(error: unknown): number | null {
@@ -162,6 +187,50 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
       path: sessionCookiePath,
     })
     response.json({ ok: true })
+  })
+
+  app.get('/api/passauth/accounts/:id/module-grants', (request, response) => {
+    requirePlatformAdmin(request as AuthenticatedRequest)
+
+    const account = repository.getAccountById(request.params.id)
+
+    if (!account) {
+      throw new HttpError(404, '共享账号不存在')
+    }
+
+    response.json({ grants: repository.listModuleGrants(account.id) })
+  })
+
+  app.put('/api/passauth/accounts/:id/module-grants/:moduleKey', (request, response) => {
+    requirePlatformAdmin(request as AuthenticatedRequest)
+
+    const moduleKey = moduleKeyFromParam(request.params.moduleKey)
+    const payload = isPlainObject(request.body) ? request.body : {}
+    const account = repository.getAccountById(request.params.id)
+
+    if (!account) {
+      throw new HttpError(404, '共享账号不存在')
+    }
+
+    response.json({ grant: repository.setModuleGrant(account.id, moduleKey, booleanField(payload, 'enabled')) })
+  })
+
+  app.get('/internal/passauth/module-access/:moduleKey', (request, response) => {
+    const moduleKey = moduleKeyFromParam(request.params.moduleKey)
+    const account = requireAccount(request as AuthenticatedRequest)
+    const grant = repository.getModuleGrant(account.id, moduleKey)
+
+    if (!grant.enabled) {
+      throw new HttpError(403, '模块访问未启用')
+    }
+
+    response.json({
+      access: {
+        accountId: account.id,
+        username: account.username,
+        moduleKey,
+      },
+    })
   })
 
   app.use((error: unknown, _request: express.Request, response: express.Response, next: express.NextFunction) => {

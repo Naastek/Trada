@@ -1,0 +1,131 @@
+import { DatabaseSync } from 'node:sqlite'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import request from 'supertest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+
+import { hashPassword } from '../../server/auth/password'
+import { createApp } from '../../server/createApp'
+import { createRepository, type PlatformRepository } from '../../server/db/repository'
+
+let tempDir = ''
+let sqlitePath = ''
+let repository: PlatformRepository
+
+async function createTestRepository() {
+  tempDir = await mkdtemp(join(tmpdir(), 'platform-module-access-'))
+  sqlitePath = join(tempDir, 'platform.sqlite')
+  repository = createRepository({ sqlitePath })
+}
+
+async function createAccount(
+  username: string,
+  options: { status?: 'active' | 'disabled'; isPlatformAdmin?: boolean } = {},
+) {
+  return repository.createAccount({
+    username,
+    passwordHash: hashPassword('correct-password'),
+    status: options.status ?? 'active',
+    isPlatformAdmin: options.isPlatformAdmin ?? false,
+  })
+}
+
+async function login(agent: request.Agent, username: string) {
+  await agent.post('/api/auth/login').send({ username, password: 'correct-password' }).expect(200)
+}
+
+function disableAccount(accountId: string) {
+  const db = new DatabaseSync(sqlitePath)
+  db.prepare("update shared_accounts set status = 'disabled' where id = ?").run(accountId)
+  db.close()
+}
+
+beforeEach(async () => {
+  await createTestRepository()
+})
+
+afterEach(async () => {
+  repository.close()
+  await rm(tempDir, { recursive: true, force: true })
+})
+
+describe('PassAuth module grants', () => {
+  it('allows a platform admin to grant FormDesk access', async () => {
+    await createAccount('admin', { isPlatformAdmin: true })
+    const target = await createAccount('operator')
+    const app = createApp(repository)
+    const admin = request.agent(app)
+
+    await login(admin, 'admin')
+
+    const updated = await admin
+      .put(`/api/passauth/accounts/${target.id}/module-grants/formdesk`)
+      .send({ enabled: true })
+      .expect(200)
+
+    expect(updated.body.grant).toEqual({
+      accountId: target.id,
+      moduleKey: 'formdesk',
+      enabled: true,
+    })
+
+    const grants = await admin.get(`/api/passauth/accounts/${target.id}/module-grants`).expect(200)
+    expect(grants.body.grants).toEqual([
+      { accountId: target.id, moduleKey: 'formdesk', enabled: true },
+      { accountId: target.id, moduleKey: 'stoka', enabled: false },
+    ])
+  })
+
+  it('allows a platform admin to revoke Stoka access', async () => {
+    await createAccount('admin', { isPlatformAdmin: true })
+    const target = await createAccount('operator')
+    const app = createApp(repository)
+    const admin = request.agent(app)
+
+    await login(admin, 'admin')
+    await admin.put(`/api/passauth/accounts/${target.id}/module-grants/stoka`).send({ enabled: true }).expect(200)
+
+    const updated = await admin
+      .put(`/api/passauth/accounts/${target.id}/module-grants/stoka`)
+      .send({ enabled: false })
+      .expect(200)
+
+    expect(updated.body.grant).toEqual({
+      accountId: target.id,
+      moduleKey: 'stoka',
+      enabled: false,
+    })
+  })
+
+  it('rejects non-admin grant mutations', async () => {
+    await createAccount('operator')
+    const target = await createAccount('target')
+    const app = createApp(repository)
+    const operator = request.agent(app)
+
+    await login(operator, 'operator')
+
+    await operator
+      .put(`/api/passauth/accounts/${target.id}/module-grants/formdesk`)
+      .send({ enabled: true })
+      .expect(403)
+  })
+
+  it('does not verify module access for a disabled shared account', async () => {
+    await createAccount('admin', { isPlatformAdmin: true })
+    const target = await createAccount('operator')
+    const app = createApp(repository, { sessionCookieName: 'passauth_test' })
+    const admin = request.agent(app)
+    const operator = request.agent(app)
+
+    await login(admin, 'admin')
+    await admin.put(`/api/passauth/accounts/${target.id}/module-grants/formdesk`).send({ enabled: true }).expect(200)
+
+    await login(operator, 'operator')
+    disableAccount(target.id)
+
+    await operator.get('/internal/passauth/module-access/formdesk').expect(401)
+  })
+})

@@ -10,13 +10,14 @@
     "start:server": "tsx server/index.ts",
     "build": "tsc -b && vite build",
     "test": "vitest",
-    "test:run": "vitest run",
+    "test:run": "vitest run --fileParallelism=false",
     "lint": "eslint .",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx server/db/migrate.ts",
     "db:seed": "tsx server/db/seed.ts"
   },
   "dependencies": {
+    "@trada/shared": "file:../../packages/shared",
     "@vitejs/plugin-react": "^6.0.1",
     "bcrypt": "^6.0.0",
     "concurrently": "^9.2.1",

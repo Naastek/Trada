@@ -1,0 +1,12 @@
+{
+  "name": "@trada/shared",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    "./moduleAccess": {
+      "types": "./src/moduleAccess.ts",
+      "default": "./src/moduleAccess.ts"
+    }
+  }
+}

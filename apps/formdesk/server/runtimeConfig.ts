@@ -1,10 +1,15 @@
 import { mkdirSync } from 'node:fs'
 import { dirname, isAbsolute, resolve } from 'node:path'
 
+import { parsePlatformAuthMode, type PlatformAuthMode } from '@trada/shared/moduleAccess'
+
 export interface RuntimeConfig {
   authBridgeSecret: string
   host: string
   port: number
+  platformAuthMode: PlatformAuthMode
+  platformAuthVerifyUrl?: string
+  platformSessionCookieName: string
   sqlitePath: string
   sessionCookieName: string
   sessionCookiePath: string
@@ -31,6 +36,9 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env, cwd = pr
     authBridgeSecret: authBridgeSecret || 'dev-session-secret',
     host: env.HOST?.trim() || '127.0.0.1',
     port,
+    platformAuthMode: parsePlatformAuthMode(env.PLATFORM_AUTH_MODE),
+    platformAuthVerifyUrl: env.PLATFORM_AUTH_VERIFY_URL?.trim() || undefined,
+    platformSessionCookieName: env.PLATFORM_SESSION_COOKIE_NAME?.trim() || 'passauth_session',
     sqlitePath: resolveRuntimePath(cwd, env.SQLITE_PATH?.trim() || 'data/formdesk.sqlite'),
     sessionCookieName: env.SESSION_COOKIE_NAME?.trim() || 'formdesk_session',
     sessionCookiePath: env.SESSION_COOKIE_PATH?.trim() || '/',

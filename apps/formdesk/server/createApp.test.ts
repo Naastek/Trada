@@ -183,6 +183,48 @@ describe('createApp', () => {
     await request(app).post('/api/auth/bridge-login').send({ token: unknownUserToken }).expect(401)
   })
 
+  it('bridge platform auth mode keeps legacy login working when no platform verifier is configured', async () => {
+    const app = createApp(repository, { sessionCookieName: 'test_session' })
+
+    await request(app)
+      .post('/api/auth/login')
+      .set('Cookie', 'passauth_session=existing-platform-session')
+      .send({ username: adminUsername, password: initialPasswordFor(adminUsername) })
+      .expect(200)
+  })
+
+  it('required platform auth mode denies PassAuth sessions without a FormDesk grant', async () => {
+    const app = createApp(repository, {
+      platformAuthMode: 'required',
+      platformSessionCookieName: 'passauth_test',
+      verifyPlatformAccess: async () => {
+        const error = new Error('FormDesk access is not enabled')
+        Object.assign(error, { status: 403 })
+        throw error
+      },
+    })
+
+    await request(app).get('/api/bootstrap').set('Cookie', 'passauth_test=denied-session').expect(403)
+  })
+
+  it('required platform auth mode allows an enabled grant with a local FormDesk profile', async () => {
+    const app = createApp(repository, {
+      platformAuthMode: 'required',
+      platformSessionCookieName: 'passauth_test',
+      verifyPlatformAccess: async () => ({
+        accountId: 'auth-user-junyu',
+        moduleKey: 'formdesk',
+        username: adminUsername,
+      }),
+    })
+
+    const bootstrap = await request(app).get('/api/bootstrap').set('Cookie', 'passauth_test=allowed-session').expect(200)
+
+    expect(bootstrap.body.currentUser.username).toBe(adminUsername)
+    expect(bootstrap.body.currentUser).toHaveProperty('customerIds')
+    expect(bootstrap.body.currentUser).not.toHaveProperty('passwordHash')
+  })
+
   it('rejects invalid switch-token targets', async () => {
     const app = createApp(repository, {
       authBridgeSecret: 'test-bridge-secret',
