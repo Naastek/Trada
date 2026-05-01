@@ -103,6 +103,12 @@ describe('PassAuth platform auth API', () => {
     expect(response.body.account).not.toHaveProperty('password_hash')
   })
 
+  it('/api/auth/me treats malformed session cookies as unauthenticated', async () => {
+    const app = createApp(repository)
+
+    await request(app).get('/api/auth/me').set('Cookie', 'passauth_session=%').expect(200, { account: null })
+  })
+
   it('logout revokes the session and clears the cookie', async () => {
     await createAccount('logout-user', 'correct-password')
     const app = createApp(repository, { sessionCookieName: 'passauth_test' })

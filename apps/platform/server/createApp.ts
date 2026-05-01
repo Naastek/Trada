@@ -28,16 +28,29 @@ function parseCookies(cookieHeader: string | undefined): Record<string, string> 
     return {}
   }
 
-  return Object.fromEntries(
-    cookieHeader
-      .split(';')
-      .map((part) => part.trim())
-      .filter(Boolean)
-      .map((part) => {
-        const [name, ...valueParts] = part.split('=')
-        return [name, decodeURIComponent(valueParts.join('='))]
-      }),
-  )
+  const cookies: Record<string, string> = {}
+
+  for (const part of cookieHeader.split(';')) {
+    const trimmed = part.trim()
+
+    if (!trimmed) {
+      continue
+    }
+
+    const [name, ...valueParts] = trimmed.split('=')
+
+    if (!name) {
+      continue
+    }
+
+    try {
+      cookies[name] = decodeURIComponent(valueParts.join('='))
+    } catch {
+      continue
+    }
+  }
+
+  return cookies
 }
 
 function requireAccount(request: AuthenticatedRequest) {
