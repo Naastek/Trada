@@ -26,7 +26,7 @@ PassAuth is the shared account authority for Trada. It owns shared usernames, pa
 /stoka/api/*
 ```
 
-`/internal/passauth/*`, `/internal/platform/*`, and module-internal admin routes are not public Nginx routes. They are called on loopback with `X-Trada-Internal-Token`.
+`/internal/passauth/*`, `/internal/platform/*`, and module-internal admin routes are not public Nginx routes. PassAuth uses `/internal/passauth/*` for module-access checks only; FormDesk/Stoka business permissions remain managed inside their own apps.
 
 ## Required Env
 
@@ -41,9 +41,6 @@ PLATFORM_SESSION_SECRET=<long-random-secret>
 PLATFORM_SESSION_COOKIE_NAME=passauth_session
 PLATFORM_SESSION_COOKIE_PATH=/
 PLATFORM_SESSION_COOKIE_SECURE=false
-TRADA_INTERNAL_TOKEN=<long-random-shared-internal-token>
-FORMDESK_INTERNAL_BASE_URL=http://127.0.0.1:8791/internal/platform/
-STOKA_INTERNAL_BASE_URL=http://127.0.0.1:3000/internal/platform/
 PLATFORM_INITIAL_ADMIN_USERNAME=admin
 PLATFORM_INITIAL_ADMIN_PASSWORD=<set-only-for-first-admin-bootstrap>
 ```

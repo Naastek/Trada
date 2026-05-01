@@ -3,8 +3,6 @@ import express from 'express'
 import { parseModuleKey, type ModuleKey } from '@trada/shared/moduleAccess'
 import { verifyPassword } from './auth/password.js'
 import { toPublicAccount, type PlatformAccountStatus, type PlatformRepository } from './db/repository.js'
-import type { ModuleAdapters, ModuleAdapterResult } from './modules/moduleAdapter.js'
-import { unavailableModule } from './modules/moduleAdapter.js'
 
 interface AuthenticatedRequest extends express.Request {
   currentAccount?: ReturnType<PlatformRepository['getAccountBySessionToken']>
@@ -15,7 +13,6 @@ export interface CreateAppOptions {
   sessionCookieName?: string
   sessionCookiePath?: string
   secureSessionCookie?: boolean
-  moduleAdapters?: ModuleAdapters
 }
 
 class HttpError extends Error {
@@ -95,16 +92,6 @@ function booleanField(payload: Record<string, unknown>, key: string): boolean {
   throw new HttpError(400, '模块授权状态必须是布尔值')
 }
 
-function stringArrayField(payload: Record<string, unknown>, key: string): string[] {
-  const value = payload[key]
-
-  if (!Array.isArray(value)) {
-    throw new HttpError(400, '字段格式无效')
-  }
-
-  return value.filter((item): item is string => typeof item === 'string').map((item) => item.trim()).filter(Boolean)
-}
-
 function accountStatusField(payload: Record<string, unknown>, key: string): PlatformAccountStatus {
   const value = payload[key]
 
@@ -135,28 +122,8 @@ function statusFromError(error: unknown): number | null {
   return typeof status === 'number' && status >= 400 && status < 500 ? status : null
 }
 
-function recordModuleAdapterAudit(
-  repository: PlatformRepository,
-  actorAccountId: string,
-  targetAccountId: string,
-  action: string,
-  moduleKey: ModuleKey,
-  result: ModuleAdapterResult<unknown>,
-) {
-  repository.recordAuditLog({
-    actorAccountId,
-    targetAccountId,
-    action,
-    moduleKey,
-    detail: result.available
-      ? { outcome: 'success' }
-      : { outcome: 'failure', status: result.status, message: result.message },
-  })
-}
-
 export function createApp(repository: PlatformRepository, options: CreateAppOptions = {}) {
   const app = express()
-  const moduleAdapters = options.moduleAdapters ?? {}
   const sessionCookieName = options.sessionCookieName ?? 'passauth_session'
   const sessionCookiePath = options.sessionCookiePath ?? '/'
   const secureSessionCookie = options.secureSessionCookie ?? false
@@ -334,114 +301,6 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     }
 
     response.json({ grant: repository.setModuleGrant(account.id, moduleKey, enabled) })
-  })
-
-  app.get('/api/passauth/accounts/:id/module-permissions', async (request, response) => {
-    requirePlatformAdmin(request as AuthenticatedRequest)
-
-    const account = repository.getAccountById(request.params.id)
-
-    if (!account) {
-      throw new HttpError(404, '共享账号不存在')
-    }
-
-    const formdesk = moduleAdapters.formdesk
-      ? await moduleAdapters.formdesk.getProfile(account.id)
-      : unavailableModule('formdesk')
-    const stoka = moduleAdapters.stoka
-      ? await moduleAdapters.stoka.getProfile(account.id)
-      : unavailableModule('stoka')
-
-    response.json({
-      modules: {
-        formdesk,
-        stoka,
-      },
-    })
-  })
-
-  app.put('/api/passauth/accounts/:id/module-permissions/formdesk/customer-permissions', async (request, response) => {
-    const actor = requirePlatformAdmin(request as AuthenticatedRequest)
-    const account = repository.getAccountById(request.params.id)
-
-    if (!account) {
-      throw new HttpError(404, '共享账号不存在')
-    }
-
-    const payload = isPlainObject(request.body) ? request.body : {}
-
-    if (stringField(payload, 'confirmation') !== account.username) {
-      throw new HttpError(400, '请确认目标账号用户名后修改 FormDesk 客户权限')
-    }
-
-    const result = moduleAdapters.formdesk
-      ? await moduleAdapters.formdesk.updateCustomerPermissions(account.id, {
-          actorAuthUserId: actor.id,
-          customerIds: stringArrayField(payload, 'customerIds'),
-        })
-      : unavailableModule('formdesk')
-
-    recordModuleAdapterAudit(
-      repository,
-      actor.id,
-      account.id,
-      'module.formdesk.customer_permissions.update',
-      'formdesk',
-      result,
-    )
-    response.status(result.available ? 200 : result.status).json({ result })
-  })
-
-  app.put('/api/passauth/accounts/:id/module-permissions/stoka/role', async (request, response) => {
-    const actor = requirePlatformAdmin(request as AuthenticatedRequest)
-    const account = repository.getAccountById(request.params.id)
-
-    if (!account) {
-      throw new HttpError(404, '共享账号不存在')
-    }
-
-    const payload = isPlainObject(request.body) ? request.body : {}
-
-    if (stringField(payload, 'confirmation') !== account.username) {
-      throw new HttpError(400, '请确认目标账号用户名后修改 Stoka 角色')
-    }
-
-    const result = moduleAdapters.stoka
-      ? await moduleAdapters.stoka.updateRole(account.id, {
-          actorAuthUserId: actor.id,
-          displayName: stringField(payload, 'displayName') || undefined,
-          role: stringField(payload, 'role'),
-          status: stringField(payload, 'status') || undefined,
-        })
-      : unavailableModule('stoka')
-
-    recordModuleAdapterAudit(repository, actor.id, account.id, 'module.stoka.role.update', 'stoka', result)
-    response.status(result.available ? 200 : result.status).json({ result })
-  })
-
-  app.put('/api/passauth/accounts/:id/module-permissions/stoka/module-permissions', async (request, response) => {
-    const actor = requirePlatformAdmin(request as AuthenticatedRequest)
-    const account = repository.getAccountById(request.params.id)
-
-    if (!account) {
-      throw new HttpError(404, '共享账号不存在')
-    }
-
-    const payload = isPlainObject(request.body) ? request.body : {}
-
-    if (stringField(payload, 'confirmation') !== account.username) {
-      throw new HttpError(400, '请确认目标账号用户名后修改 Stoka 模块权限')
-    }
-
-    const result = moduleAdapters.stoka
-      ? await moduleAdapters.stoka.updateModulePermissions(account.id, {
-          actorAuthUserId: actor.id,
-          role: stringField(payload, 'role'),
-        })
-      : unavailableModule('stoka')
-
-    recordModuleAdapterAudit(repository, actor.id, account.id, 'module.stoka.module_permissions.update', 'stoka', result)
-    response.status(result.available ? 200 : result.status).json({ result })
   })
 
   app.get('/internal/passauth/module-access/:moduleKey', (request, response) => {

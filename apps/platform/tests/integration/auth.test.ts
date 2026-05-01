@@ -185,39 +185,6 @@ describe('PassAuth platform auth API', () => {
     ).toThrow(/PLATFORM_SESSION_SECRET/)
   })
 
-  it('rejects unsafe internal adapter URLs unless the host is explicitly allowlisted', () => {
-    const baseEnv = {
-      NODE_ENV: 'production',
-      PLATFORM_SESSION_SECRET: 'platform-session-secret',
-      PLATFORM_INITIAL_ADMIN_PASSWORD: 'set-explicitly',
-      TRADA_INTERNAL_TOKEN: 'internal-secret',
-    }
-
-    expect(() =>
-      loadPlatformConfig({ ...baseEnv, FORMDESK_INTERNAL_BASE_URL: 'https://user:pass@formdesk.local' }, tempDir),
-    ).toThrow(/FORMDESK_INTERNAL_BASE_URL/)
-    expect(() =>
-      loadPlatformConfig({ ...baseEnv, FORMDESK_INTERNAL_BASE_URL: 'https://formdesk.example.com/#token' }, tempDir),
-    ).toThrow(/FORMDESK_INTERNAL_BASE_URL/)
-    expect(() =>
-      loadPlatformConfig({ ...baseEnv, FORMDESK_INTERNAL_BASE_URL: 'ftp://127.0.0.1:8791' }, tempDir),
-    ).toThrow(/FORMDESK_INTERNAL_BASE_URL/)
-    expect(() =>
-      loadPlatformConfig({ ...baseEnv, FORMDESK_INTERNAL_BASE_URL: 'https://formdesk.example.com' }, tempDir),
-    ).toThrow(/FORMDESK_INTERNAL_BASE_URL/)
-
-    expect(
-      loadPlatformConfig(
-        {
-          ...baseEnv,
-          FORMDESK_INTERNAL_BASE_URL: 'https://formdesk.example.com',
-          TRADA_INTERNAL_ADAPTER_HOST_ALLOWLIST: 'formdesk.example.com',
-        },
-        tempDir,
-      ).formdeskInternalBaseUrl,
-    ).toBe('https://formdesk.example.com/')
-  })
-
   it('platform auth tables do not include forbidden module business fields', () => {
     expect(PLATFORM_SCHEMA_SQL).not.toMatch(
       /signature|phone|customerIds|customer_ids|role|operationLog|operation_log|warehouse|product/i,

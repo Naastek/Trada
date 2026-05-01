@@ -13,7 +13,6 @@ import {
 } from '../api'
 import { AccountTable } from '../components/AccountTable'
 import { ModuleGrantPanel } from '../components/ModuleGrantPanel'
-import { ModulePermissionPanel } from '../components/ModulePermissionPanel'
 
 interface IdManagerProps {
   currentAccount: PublicAccount
@@ -207,7 +206,7 @@ function AccountDetailPanel({
   if (!account) {
     return (
       <aside className="detail-panel detail-panel-empty" aria-label="Account detail">
-        <p>Select an account to review shared fields, module grants, and adapter summaries.</p>
+        <p>Select an account to review shared fields and module grants.</p>
       </aside>
     )
   }
@@ -278,7 +277,6 @@ function AccountDetailPanel({
       </dl>
 
       <ModuleGrantPanel account={activeAccount} onChange={onGrantChange} />
-      <ModulePermissionPanel account={activeAccount} />
 
       {isCurrentAccount ? (
         <section className="detail-section" aria-labelledby="self-admin-title">
