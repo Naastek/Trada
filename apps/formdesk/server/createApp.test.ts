@@ -317,6 +317,32 @@ describe('createApp', () => {
     expect(afterRepair.headers.etag).not.toBe(beforeRepairEtag)
   })
 
+  it('keeps bootstrap data version and ETag stable across no-op repository restarts', async () => {
+    const sqlitePath = join(tempDir, 'test.sqlite')
+    const app = createApp(repository, { sessionCookieName: 'test_session' })
+    const agent = request.agent(app)
+
+    await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
+    const firstBootstrap = await agent.get('/api/bootstrap').expect(200)
+    const firstVersion = repository.getDataVersion()
+    const firstEtag = firstBootstrap.headers.etag
+
+    repository.close()
+    repository = createRepository({ sqlitePath })
+
+    const restartedApp = createApp(repository, { sessionCookieName: 'test_session' })
+    const restartedAgent = request.agent(restartedApp)
+
+    await restartedAgent
+      .post('/api/auth/login')
+      .send({ username: adminUsername, password: initialPasswordFor(adminUsername) })
+      .expect(200)
+    const restartedBootstrap = await restartedAgent.get('/api/bootstrap').expect(200)
+
+    expect(repository.getDataVersion()).toBe(firstVersion)
+    expect(restartedBootstrap.headers.etag).toBe(firstEtag)
+  })
+
   it('refreshes seeded customers when old data stored the short name as the full name', () => {
     const sqlitePath = join(tempDir, 'test.sqlite')
     repository.close()

@@ -525,12 +525,19 @@ function ensureSchema(db: DatabaseSync) {
       .prepare('select id from users where username = ?')
       .get(DEFAULT_ADMIN_USERNAME) as { id: string } | undefined
     const nextInitialPasswordHash = hashPassword(initialPasswordForUsername(DEFAULT_ADMIN_USERNAME))
+    const initialHashUsesNextInitialPassword = defaultAdmin.initialPasswordHash
+      ? verifyPassword(initialPasswordForUsername(DEFAULT_ADMIN_USERNAME), defaultAdmin.initialPasswordHash)
+      : false
     const currentPasswordUsesInitialPassword =
       Boolean(defaultAdmin.initialPasswordHash && defaultAdmin.passwordHash === defaultAdmin.initialPasswordHash) ||
       verifyPassword(initialPasswordForUsername(defaultAdmin.username), defaultAdmin.passwordHash) ||
       usesPreviousInitialPassword(defaultAdmin.passwordHash)
+    const needsCanonicalFields = defaultAdmin.username !== DEFAULT_ADMIN_USERNAME
 
-    if (!existingJunyu || existingJunyu.id === defaultAdmin.id) {
+    if (
+      (!existingJunyu || existingJunyu.id === defaultAdmin.id) &&
+      (needsCanonicalFields || !initialHashUsesNextInitialPassword || usesPreviousInitialPassword(defaultAdmin.passwordHash))
+    ) {
       db.prepare(
         `update users
          set username = ?,
@@ -697,6 +704,9 @@ function seedDefaults(db: DatabaseSync) {
         `select
            id,
            username,
+           role,
+           name,
+           phone,
            password_hash as passwordHash,
            initial_password_hash as initialPasswordHash
          from users
@@ -705,16 +715,43 @@ function seedDefaults(db: DatabaseSync) {
          limit 1`,
       )
       .get(id, username, id) as
-      | { id: string; username: string; passwordHash: string; initialPasswordHash: string | null }
+      | {
+          id: string
+          username: string
+          role: string
+          name: string
+          phone: string
+          passwordHash: string
+          initialPasswordHash: string | null
+        }
       | undefined
-    const initialPasswordHash = hashPassword(initialPassword)
 
     if (existing) {
-      const currentPasswordUsesInitialPassword =
+      const initialHashUsesDesiredInitialPassword = existing.initialPasswordHash
+        ? verifyPassword(initialPassword, existing.initialPasswordHash)
+        : false
+      const passwordUsesDesiredInitialPassword = verifyPassword(initialPassword, existing.passwordHash)
+      const passwordUsesInitialPassword =
         Boolean(existing.initialPasswordHash && existing.passwordHash === existing.initialPasswordHash) ||
+        passwordUsesDesiredInitialPassword ||
         verifyPassword(initialPasswordForUsername(existing.username), existing.passwordHash) ||
         usesPreviousInitialPassword(existing.passwordHash)
-      const nextPasswordHash = currentPasswordUsesInitialPassword ? initialPasswordHash : existing.passwordHash
+      const needsVisibleRepair =
+        existing.username !== username ||
+        existing.role !== role ||
+        existing.name !== name ||
+        existing.phone !== phone
+
+      if (
+        !needsVisibleRepair &&
+        initialHashUsesDesiredInitialPassword &&
+        (passwordUsesDesiredInitialPassword || !passwordUsesInitialPassword)
+      ) {
+        return existing.id
+      }
+
+      const initialPasswordHash = hashPassword(initialPassword)
+      const nextPasswordHash = passwordUsesInitialPassword ? initialPasswordHash : existing.passwordHash
 
       db.prepare(
         `update users
@@ -741,6 +778,7 @@ function seedDefaults(db: DatabaseSync) {
     }
 
     const timestamp = createdAt
+    const initialPasswordHash = hashPassword(initialPassword)
 
     db.prepare(
       `insert into users(
@@ -994,15 +1032,40 @@ function seedDefaults(db: DatabaseSync) {
   ) {
     const existing = db
       .prepare(
-        `select id, is_default as isDefault
+        `select
+           id,
+           kind,
+           name,
+           image_data as imageData,
+           user_id as userId,
+           service_company_id as serviceCompanyId
          from signing_presets
          where id = ? or (kind = ? and name = ? and user_id = '')
          order by case when id = ? then 0 else 1 end
          limit 1`,
       )
-      .get(id, kind, name, id) as { id: string; isDefault: number } | undefined
+      .get(id, kind, name, id) as
+      | {
+          id: string
+          kind: string
+          name: string
+          imageData: string
+          userId: string
+          serviceCompanyId: string
+        }
+      | undefined
 
     if (existing) {
+      if (
+        existing.kind === kind &&
+        existing.name === name &&
+        existing.imageData === imageData &&
+        existing.userId === '' &&
+        existing.serviceCompanyId === serviceCompanyId
+      ) {
+        return
+      }
+
       db.prepare(
         `update signing_presets
          set kind = ?,
