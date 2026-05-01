@@ -1,4 +1,4 @@
-import type { ProductRecord } from './types'
+import type { ProductRecord } from './types.js'
 
 export function getProductFormalName(product: ProductRecord | null | undefined): string {
   return product?.officialName.trim() || product?.aliasName.trim() || ''

@@ -1,4 +1,4 @@
-import type { BootstrapPayload, DraftFormValues, DraftLineItem, ProductRecord, WarehouseRecord } from './types'
+import type { BootstrapPayload, DraftFormValues, DraftLineItem, ProductRecord, WarehouseRecord } from './types.js'
 
 const DETAIL_LINE_COUNT = 4
 export const DEFAULT_ARRIVAL_OFFSET_DAYS = 1

@@ -31,6 +31,7 @@ stoka_me:200
 ## Services
 
 - FormDesk systemd service: `formdesk`
+- FormDesk production command: run compiled Node output with `npm --workspace ./apps/formdesk run start:server` after `npm --workspace ./apps/formdesk run build`; production systemd should not run `tsx`.
 - Stoka compose root: `/opt/stoka`
 - Stoka compose command: `sudo docker compose --env-file .env up -d --build`
 - Nginx site config: `/etc/nginx/sites-available/formdesk`

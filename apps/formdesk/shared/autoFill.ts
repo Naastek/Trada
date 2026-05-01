@@ -3,15 +3,15 @@ import {
   calculateArrivalDate,
   syncDraftFromLineItems,
   syncReceiverWarehouseFromMasterData,
-} from './draftModel'
-import { parseRawInput } from './intake'
+} from './draftModel.js'
+import { parseRawInput } from './intake.js'
 import type {
   BootstrapPayload,
   ContractRecord,
   DraftFormValues,
   ProductRecord,
   UpstreamCompanyRecord,
-} from './types'
+} from './types.js'
 
 export interface RecognitionResult {
   draftValues: DraftFormValues

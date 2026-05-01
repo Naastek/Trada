@@ -6,7 +6,7 @@ import type {
   SigningLayerGeometry,
   SigningPresetDefaultLayers,
   SigningPresetRecord,
-} from './types'
+} from './types.js'
 
 export type DocumentSide = 'pickup' | 'delivery'
 

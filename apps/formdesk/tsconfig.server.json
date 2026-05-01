@@ -10,8 +10,11 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
-    "noEmit": true,
-    "types": ["node", "vitest/globals"]
+    "outDir": "dist-server",
+    "rootDir": ".",
+    "noEmit": false,
+    "types": ["node"]
   },
-  "include": ["server", "shared"]
+  "include": ["server/**/*.ts", "shared/**/*.ts"],
+  "exclude": ["**/*.test.ts"]
 }

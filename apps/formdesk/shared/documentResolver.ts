@@ -1,4 +1,4 @@
-import { getProductFormalName } from './productDisplay'
+import { getProductFormalName } from './productDisplay.js'
 import type {
   BootstrapPayload,
   DraftFormValues,
@@ -6,7 +6,7 @@ import type {
   ResolvedDocumentLineItem,
   SignatureLayer,
   SignatureLayerState,
-} from './types'
+} from './types.js'
 
 const DETAIL_LINE_COUNT = 4
 

@@ -23,9 +23,9 @@ import type {
   UserRole,
   UserRecord,
   WarehouseRecord,
-} from '../shared/types'
-import { todayInputValue } from '../shared/draftModel'
-import { HttpError } from './httpError'
+} from '../shared/types.js'
+import { todayInputValue } from '../shared/draftModel.js'
+import { HttpError } from './httpError.js'
 
 export interface Repository {
   close(): void

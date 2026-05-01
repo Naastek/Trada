@@ -9,7 +9,7 @@ import type {
   ResolvedDocumentDraft,
   ResolvedDocumentLineItem,
   SignatureLayer,
-} from '../shared/types'
+} from '../shared/types.js'
 
 const execFileAsync = promisify(execFile)
 const A4_LANDSCAPE_WIDTH_MM = 297

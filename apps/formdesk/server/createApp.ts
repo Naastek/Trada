@@ -1,7 +1,7 @@
 import express from 'express'
 
-import { resolveDocument } from '../shared/documentResolver'
-import { applyAutomaticSigningLayers } from '../shared/signingLayers'
+import { resolveDocument } from '../shared/documentResolver.js'
+import { applyAutomaticSigningLayers } from '../shared/signingLayers.js'
 import type {
   CreateRecordInputMap,
   CreateUserInput,
@@ -14,12 +14,12 @@ import type {
   UpdateRecordInputMap,
   UpdateUserInput,
   UserRecord,
-} from '../shared/types'
-import { HttpError } from './httpError'
-import { renderDocumentPdf } from './documentPdfRenderer'
-import { requestTimingMiddleware } from './metrics'
-import type { Repository } from './repository'
-import { createAuthBridgeToken, verifyAuthBridgeToken } from './authBridge'
+} from '../shared/types.js'
+import { HttpError } from './httpError.js'
+import { renderDocumentPdf } from './documentPdfRenderer.js'
+import { requestTimingMiddleware } from './metrics.js'
+import type { Repository } from './repository.js'
+import { createAuthBridgeToken, verifyAuthBridgeToken } from './authBridge.js'
 
 type AuthenticatedRequest = express.Request & {
   currentUser?: UserRecord | null

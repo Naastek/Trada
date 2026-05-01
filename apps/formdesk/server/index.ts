@@ -1,6 +1,6 @@
-import { createApp } from './createApp'
-import { createRepository } from './repository'
-import { ensureRuntimeDirectories, loadRuntimeConfig } from './runtimeConfig'
+import { createApp } from './createApp.js'
+import { createRepository } from './repository.js'
+import { ensureRuntimeDirectories, loadRuntimeConfig } from './runtimeConfig.js'
 
 const config = loadRuntimeConfig()
 ensureRuntimeDirectories(config)
