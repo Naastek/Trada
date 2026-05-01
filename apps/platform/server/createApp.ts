@@ -48,6 +48,26 @@ function requireAccount(request: AuthenticatedRequest) {
   return request.currentAccount
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function stringField(payload: Record<string, unknown>, key: string): string {
+  const value = payload[key]
+
+  return typeof value === 'string' ? value : ''
+}
+
+function statusFromError(error: unknown): number | null {
+  if (!isPlainObject(error)) {
+    return null
+  }
+
+  const status = error.status ?? error.statusCode
+
+  return typeof status === 'number' && status >= 400 && status < 500 ? status : null
+}
+
 export function createApp(repository: PlatformRepository, options: CreateAppOptions = {}) {
   const app = express()
   const sessionCookieName = options.sessionCookieName ?? 'passauth_session'
@@ -66,8 +86,8 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
   })
 
   app.post('/api/auth/login', (request, response) => {
-    const payload = request.body as { username?: string; password?: string }
-    const account = repository.authenticateAccount(payload.username ?? '', payload.password ?? '')
+    const payload = isPlainObject(request.body) ? request.body : {}
+    const account = repository.authenticateAccount(stringField(payload, 'username'), stringField(payload, 'password'))
 
     if (!account) {
       throw new HttpError(401, '用户名或密码错误')
@@ -103,10 +123,16 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
 
   app.post('/api/auth/password', (request, response) => {
     const account = requireAccount(request as AuthenticatedRequest)
-    const payload = request.body as { currentPassword?: string; newPassword?: string }
-    const newPassword = payload.newPassword?.trim() ?? ''
+    const payload = request.body
 
-    if (!verifyPassword(payload.currentPassword ?? '', account.passwordHash)) {
+    if (!isPlainObject(payload)) {
+      throw new HttpError(400, '请求内容无效')
+    }
+
+    const currentPassword = stringField(payload, 'currentPassword')
+    const newPassword = stringField(payload, 'newPassword').trim()
+
+    if (!verifyPassword(currentPassword, account.passwordHash)) {
       throw new HttpError(400, '当前密码错误')
     }
 
@@ -115,6 +141,13 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     }
 
     repository.setAccountPassword(account.id, newPassword)
+    repository.revokeSessionsForAccount(account.id)
+    response.clearCookie(sessionCookieName, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: secureSessionCookie,
+      path: sessionCookiePath,
+    })
     response.json({ ok: true })
   })
 
@@ -126,6 +159,13 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
 
     if (error instanceof HttpError) {
       response.status(error.status).json({ message: error.message })
+      return
+    }
+
+    const status = statusFromError(error)
+
+    if (status) {
+      response.status(status).json({ message: '请求内容无效' })
       return
     }
 

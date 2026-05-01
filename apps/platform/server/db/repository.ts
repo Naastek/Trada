@@ -40,6 +40,7 @@ export interface PlatformRepository {
   createSession(accountId: string): string
   getAccountBySessionToken(token: string): PlatformAccount | null
   getAccountByUsername(username: string): PlatformAccount | null
+  revokeSessionsForAccount(accountId: string): void
   revokeSessionToken(token: string): void
   setAccountPassword(accountId: string, password: string): PlatformAccount
 }
@@ -201,6 +202,14 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Platf
         | undefined
 
       return row ? toAccount(row) : null
+    },
+
+    revokeSessionsForAccount(accountId) {
+      db.prepare(
+        `update shared_sessions
+         set revoked_at = ?
+         where account_id = ? and revoked_at is null`,
+      ).run(nowIso(), accountId)
     },
 
     revokeSessionToken(token) {

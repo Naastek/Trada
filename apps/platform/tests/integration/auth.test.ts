@@ -79,6 +79,13 @@ describe('PassAuth platform auth API', () => {
       .expect(401)
   })
 
+  it('login rejects missing or null JSON bodies without a server error', async () => {
+    const app = createApp(repository)
+
+    await request(app).post('/api/auth/login').expect(401)
+    await request(app).post('/api/auth/login').set('content-type', 'application/json').send('null').expect(400)
+  })
+
   it('/api/auth/me returns minimal account data without a password hash', async () => {
     await createAccount('me-user', 'correct-password', { isPlatformAdmin: true })
     const app = createApp(repository, { sessionCookieName: 'passauth_test' })
@@ -127,6 +134,35 @@ describe('PassAuth platform auth API', () => {
 
     await request(app).post('/api/auth/login').send({ username: 'password-user', password: 'old-password' }).expect(401)
     await request(app).post('/api/auth/login').send({ username: 'password-user', password: 'new-password' }).expect(200)
+  })
+
+  it('password change rejects missing or null JSON bodies without a server error', async () => {
+    await createAccount('password-body-user', 'old-password')
+    const app = createApp(repository)
+    const agent = request.agent(app)
+
+    await agent.post('/api/auth/login').send({ username: 'password-body-user', password: 'old-password' }).expect(200)
+    await agent.post('/api/auth/password').expect(400)
+    await agent.post('/api/auth/password').set('content-type', 'application/json').send('null').expect(400)
+  })
+
+  it('password change revokes existing sessions for the account', async () => {
+    await createAccount('session-user', 'old-password')
+    const app = createApp(repository)
+    const firstAgent = request.agent(app)
+    const secondAgent = request.agent(app)
+
+    await firstAgent.post('/api/auth/login').send({ username: 'session-user', password: 'old-password' }).expect(200)
+    await secondAgent.post('/api/auth/login').send({ username: 'session-user', password: 'old-password' }).expect(200)
+
+    await firstAgent
+      .post('/api/auth/password')
+      .send({ currentPassword: 'old-password', newPassword: 'new-password' })
+      .expect(200)
+
+    await firstAgent.get('/api/auth/me').expect(200, { account: null })
+    await secondAgent.get('/api/auth/me').expect(200, { account: null })
+    await request(app).post('/api/auth/login').send({ username: 'session-user', password: 'new-password' }).expect(200)
   })
 
   it('production env refuses missing or default PLATFORM_SESSION_SECRET', () => {
