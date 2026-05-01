@@ -219,6 +219,13 @@ describe('createApp', () => {
     expect(response.headers['access-control-allow-credentials']).toBeUndefined()
   })
 
+  it('adds server timing for api requests', async () => {
+    const app = createApp(repository, { sessionCookieName: 'test_session' })
+    const response = await request(app).get('/api/bootstrap').expect(401)
+
+    expect(response.headers['server-timing']).toMatch(/app;dur=\d+\.\d/)
+  })
+
   it('refreshes seeded customers when old data stored the short name as the full name', () => {
     const sqlitePath = join(tempDir, 'test.sqlite')
     repository.close()

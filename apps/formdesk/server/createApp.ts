@@ -17,6 +17,7 @@ import type {
 } from '../shared/types'
 import { HttpError } from './httpError'
 import { renderDocumentPdf } from './documentPdfRenderer'
+import { requestTimingMiddleware } from './metrics'
 import type { Repository } from './repository'
 import { createAuthBridgeToken, verifyAuthBridgeToken } from './authBridge'
 
@@ -171,6 +172,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   const renderPdf = options.renderPdf ?? renderDocumentPdf
 
   app.use(express.json({ limit: '12mb' }))
+  app.use('/api', requestTimingMiddleware())
 
   app.use((request, _, next) => {
     const authRequest = request as AuthenticatedRequest
