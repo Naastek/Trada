@@ -446,6 +446,59 @@ describe('App', () => {
     )
   })
 
+  it('clears cached bootstrap on logout', async () => {
+    window.sessionStorage.setItem(
+      'formdesk:bootstrap-cache',
+      JSON.stringify({ etag: '"bootstrap-cached"', currentUserId: bootstrap.currentUser.id, payload: bootstrap }),
+    )
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '退出登录' }))
+
+    expect(await screen.findByRole('heading', { name: '制单台登录' })).toBeInTheDocument()
+    expect(window.sessionStorage.getItem('formdesk:bootstrap-cache')).toBeNull()
+  })
+
+  it('clears cached bootstrap when peer login synchronization rolls back', async () => {
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+
+      if (url.endsWith('/api/bootstrap')) {
+        return new Response(JSON.stringify({ message: '请先登录' }), { status: 401 })
+      }
+
+      if (url.endsWith('/stoka/api/auth/login')) {
+        return new Response(JSON.stringify({ message: 'Stoka 不可用' }), { status: 503 })
+      }
+
+      if (url.endsWith('/api/auth/login') && init?.method === 'POST') {
+        return new Response(JSON.stringify({ user: bootstrap.currentUser }), { status: 200 })
+      }
+
+      if (url.endsWith('/api/auth/logout')) {
+        return new Response(null, { status: 204 })
+      }
+
+      return new Response('{}', { status: 200 })
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '制单台登录' })).toBeInTheDocument()
+    window.sessionStorage.setItem(
+      'formdesk:bootstrap-cache',
+      JSON.stringify({ etag: '"bootstrap-cached"', currentUserId: bootstrap.currentUser.id, payload: bootstrap }),
+    )
+    await userEvent.type(screen.getByLabelText('用户名'), 'junyu')
+    await userEvent.type(screen.getByLabelText('密码'), 'secret')
+    await userEvent.click(screen.getByRole('button', { name: '登录' }))
+
+    expect(await screen.findByText('Stoka 登录同步失败：Stoka 不可用')).toBeInTheDocument()
+    expect(window.sessionStorage.getItem('formdesk:bootstrap-cache')).toBeNull()
+  })
+
   it('opens the usable draft workbench after bootstrap', async () => {
     render(<App />)
 

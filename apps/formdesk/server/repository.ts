@@ -119,6 +119,8 @@ const DEFAULT_ADMIN_USERNAME = 'junyu'
 const DEFAULT_GUEST_USER_ID = 'user-guest'
 const DEFAULT_GUEST_USERNAME = 'guest'
 const DEFAULT_GUEST_PASSWORD = 'hwscguest111'
+const DATA_VERSION_METADATA_KEY = 'data_version'
+const BOOTSTRAP_FINGERPRINT_METADATA_KEY = 'bootstrap_fingerprint'
 
 function svgDataUrl(svg: string): string {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
@@ -546,6 +548,76 @@ function ensureSchema(db: DatabaseSync) {
       )
     }
   }
+}
+
+function createBootstrapDataFingerprint(db: DatabaseSync): string {
+  const snapshot = {
+    users: db
+      .prepare(
+        `select id, username, role, name, phone, signature_image, created_at, updated_at
+         from users
+         order by id asc`,
+      )
+      .all(),
+    userCustomerPermissions: db
+      .prepare(
+        `select user_id, customer_id
+         from user_customer_permissions
+         order by user_id asc, customer_id asc`,
+      )
+      .all(),
+    customers: db
+      .prepare(
+        `select id, name, short_name, pickup_service_company_id, delivery_service_company_id
+         from customers
+         order by id asc`,
+      )
+      .all(),
+    upstreamCompanies: db
+      .prepare(
+        `select id, name, short_name
+         from upstream_companies
+         order by id asc`,
+      )
+      .all(),
+    serviceCompanies: db
+      .prepare(
+        `select id, name, short_name
+         from service_companies
+         order by id asc`,
+      )
+      .all(),
+    products: db
+      .prepare(
+        `select id, official_name, alias_name, specification, unit
+         from products
+         order by id asc`,
+      )
+      .all(),
+    contracts: db
+      .prepare(
+        `select id, customer_id, contract_number, contract_type, added_date, description
+         from contracts
+         order by id asc`,
+      )
+      .all(),
+    warehouses: db
+      .prepare(
+        `select id, customer_id, destination_name, warehouse_name, receiver_name, receiver_phone, receiver_address
+         from warehouses
+         order by id asc`,
+      )
+      .all(),
+    signingPresets: db
+      .prepare(
+        `select id, kind, name, image_data, user_id, service_company_id, default_layers, is_default, created_at, updated_at
+         from signing_presets
+         order by id asc`,
+      )
+      .all(),
+  }
+
+  return createHash('sha256').update(JSON.stringify(snapshot)).digest('hex')
 }
 
 function seedDefaults(db: DatabaseSync) {
@@ -1171,23 +1243,44 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
   ensureSchema(db)
   seedDefaults(db)
   let dataVersion = readDataVersion()
+  let bootstrapFingerprint = readMetadata(BOOTSTRAP_FINGERPRINT_METADATA_KEY)
+  refreshBootstrapFingerprint()
 
   function readDataVersion(): number {
-    const row = db
-      .prepare("select value from repository_metadata where key = 'data_version'")
-      .get() as { value: string } | undefined
-    const version = Number(row?.value ?? 0)
+    const version = Number(readMetadata(DATA_VERSION_METADATA_KEY) ?? 0)
 
     return Number.isFinite(version) ? version : 0
   }
 
-  function bumpDataVersion() {
-    dataVersion += 1
+  function readMetadata(key: string): string | null {
+    const row = db
+      .prepare('select value from repository_metadata where key = ?')
+      .get(key) as { value: string } | undefined
+
+    return row?.value ?? null
+  }
+
+  function writeMetadata(key: string, value: string) {
     db.prepare(
       `insert into repository_metadata(key, value)
-       values('data_version', ?)
+       values(?, ?)
        on conflict(key) do update set value = excluded.value`,
-    ).run(String(dataVersion))
+    ).run(key, value)
+  }
+
+  function refreshBootstrapFingerprint() {
+    const currentFingerprint = createBootstrapDataFingerprint(db)
+
+    if (bootstrapFingerprint !== currentFingerprint) {
+      bumpDataVersion(currentFingerprint)
+    }
+  }
+
+  function bumpDataVersion(nextBootstrapFingerprint = createBootstrapDataFingerprint(db)) {
+    dataVersion += 1
+    bootstrapFingerprint = nextBootstrapFingerprint
+    writeMetadata(DATA_VERSION_METADATA_KEY, String(dataVersion))
+    writeMetadata(BOOTSTRAP_FINGERPRINT_METADATA_KEY, bootstrapFingerprint)
   }
 
   function listCustomerIdsForUser(userId: string): string[] {
@@ -1914,14 +2007,13 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
 
       const session = db
         .prepare(
-          `select user_id as userId,
-                  simulated_user_id as simulatedUserId
+          `select user_id as userId
            from user_sessions
            where session_token_hash = ?
              and revoked_at is null
              and expires_at > ?`,
         )
-        .get(hashToken(token), nowIso()) as { userId: string; simulatedUserId: string | null } | undefined
+        .get(hashToken(token), nowIso()) as { userId: string } | undefined
 
       if (!session) {
         throw new HttpError(401, '请先登录')
@@ -1929,9 +2021,6 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
 
       if (userId === null) {
         db.prepare('update user_sessions set simulated_user_id = null where session_token_hash = ?').run(hashToken(token))
-        if (session.simulatedUserId !== null) {
-          bumpDataVersion()
-        }
         return null
       }
 
@@ -1945,9 +2034,6 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
         simulatedUser.id,
         hashToken(token),
       )
-      if (session.simulatedUserId !== simulatedUser.id) {
-        bumpDataVersion()
-      }
 
       return simulatedUser
     },

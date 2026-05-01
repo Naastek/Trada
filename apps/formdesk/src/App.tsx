@@ -282,6 +282,14 @@ function storeCachedBootstrap(etag: string | null, payload: BootstrapPayload) {
   }
 }
 
+function clearCachedBootstrap() {
+  try {
+    window.sessionStorage.removeItem(BOOTSTRAP_CACHE_STORAGE_KEY)
+  } catch {
+    // Storage can be unavailable in private browsing modes.
+  }
+}
+
 async function fetchBootstrapWithCache(): Promise<BootstrapPayload> {
   const cached = readCachedBootstrap()
   const response = await fetch(apiUrl('/api/bootstrap'), {
@@ -294,6 +302,9 @@ async function fetchBootstrapWithCache(): Promise<BootstrapPayload> {
   }
 
   if (!response.ok) {
+    if (response.status === 401) {
+      clearCachedBootstrap()
+    }
     const body = (await response.json().catch(() => null)) as { message?: string } | null
     throw new Error(body?.message ?? '请求失败')
   }
@@ -1053,6 +1064,7 @@ function LoginScreen({ onLogin }: { onLogin: (bootstrap: BootstrapPayload) => vo
       }
       onLogin(await fetchBootstrapWithCache())
     } catch (loginError) {
+      clearCachedBootstrap()
       setError(loginError instanceof Error ? loginError.message : '登录失败')
     } finally {
       setPending(false)
@@ -4067,6 +4079,7 @@ export default function App() {
       return
     }
 
+    clearCachedBootstrap()
     await requestJson('/api/auth/logout', { method: 'POST' }).catch(() => undefined)
     setBootstrap(null)
     setDraft(null)

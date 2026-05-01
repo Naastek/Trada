@@ -268,6 +268,55 @@ describe('createApp', () => {
     )
   })
 
+  it('changes bootstrap ETag when repository initialization repairs bootstrap-visible seed data', async () => {
+    const sqlitePath = join(tempDir, 'test.sqlite')
+    const app = createApp(repository, { sessionCookieName: 'test_session' })
+    const agent = request.agent(app)
+
+    await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
+    const beforeRepair = await agent.get('/api/bootstrap').expect(200)
+    const beforeRepairEtag = beforeRepair.headers.etag
+    const beforeRepairVersion = repository.getDataVersion()
+
+    repository.close()
+
+    const db = new DatabaseSync(sqlitePath)
+    db.prepare("update customers set name = '塔斯汀', short_name = '塔斯汀' where id = 'customer-tastient'").run()
+    db.prepare(
+      `insert into repository_metadata(key, value)
+       values('bootstrap_fingerprint', 'stale-bootstrap-fingerprint')
+       on conflict(key) do update set value = excluded.value`,
+    ).run()
+    db.prepare(
+      `insert into repository_metadata(key, value)
+       values('data_version', ?)
+       on conflict(key) do update set value = excluded.value`,
+    ).run(String(beforeRepairVersion))
+    db.close()
+
+    repository = createRepository({ sqlitePath })
+
+    expect(repository.getDataVersion()).toBeGreaterThan(beforeRepairVersion)
+    expect(repository.listMasterData().customers).toContainEqual(
+      expect.objectContaining({
+        id: 'customer-tastient',
+        name: '塔斯汀餐饮管理有限公司',
+        shortName: '塔斯汀',
+      }),
+    )
+
+    const repairedApp = createApp(repository, { sessionCookieName: 'test_session' })
+    const repairedAgent = request.agent(repairedApp)
+
+    await repairedAgent
+      .post('/api/auth/login')
+      .send({ username: adminUsername, password: initialPasswordFor(adminUsername) })
+      .expect(200)
+    const afterRepair = await repairedAgent.get('/api/bootstrap').set('If-None-Match', beforeRepairEtag).expect(200)
+
+    expect(afterRepair.headers.etag).not.toBe(beforeRepairEtag)
+  })
+
   it('refreshes seeded customers when old data stored the short name as the full name', () => {
     const sqlitePath = join(tempDir, 'test.sqlite')
     repository.close()
@@ -1025,6 +1074,36 @@ describe('createApp', () => {
     }).expect(200)
 
     expect(elevated.body.role).toBe('admin')
+  })
+
+  it('changes only the simulated session bootstrap ETag without bumping the global data version', async () => {
+    const app = createApp(repository, { sessionCookieName: 'test_session' })
+    const admin = request.agent(app)
+
+    await admin.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
+    const users = await admin.get('/api/users').expect(200)
+    const jessieUser = users.body.find((user: { username: string }) => user.username === 'jessie')
+    const initialBootstrap = await admin.get('/api/bootstrap').expect(200)
+    const initialEtag = initialBootstrap.headers.etag
+    const initialDataVersion = repository.getDataVersion()
+
+    await admin.post('/api/auth/impersonation').send({ userId: jessieUser.id }).expect(200)
+
+    expect(repository.getDataVersion()).toBe(initialDataVersion)
+
+    const simulatedBootstrap = await admin.get('/api/bootstrap').expect(200)
+
+    expect(simulatedBootstrap.headers.etag).not.toBe(initialEtag)
+    expect(simulatedBootstrap.body.simulatedUser).toEqual(expect.objectContaining({ username: 'jessie' }))
+
+    await admin.delete('/api/auth/impersonation').expect(200)
+
+    expect(repository.getDataVersion()).toBe(initialDataVersion)
+
+    const restoredBootstrap = await admin.get('/api/bootstrap').expect(200)
+
+    expect(restoredBootstrap.headers.etag).toBe(initialEtag)
+    expect(restoredBootstrap.body.simulatedUser).toBeUndefined()
   })
 
   it('serves guest-only demo data and blocks guest mutations and exports', async () => {
