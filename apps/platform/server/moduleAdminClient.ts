@@ -1,0 +1,204 @@
+export interface FormDeskCustomerPermissionOption {
+  id: string
+  name: string
+  shortName: string
+  status: string
+}
+
+export interface FormDeskPermissionProfile {
+  authUserId: string
+  id: string
+  username: string
+  customerIds: string[]
+  updatedAt: unknown
+}
+
+export type StokaRole = 'admin' | 'planner' | 'upstream_china' | 'upstream_singapore' | 'dashboard_viewer'
+export type StokaLocalStatus = 'active' | 'inactive'
+
+export interface StokaPermissionProfile {
+  authUserId: string
+  id: string
+  username: string
+  displayName: string
+  role: StokaRole
+  status: string
+  modulePermissions: {
+    mode: 'role-only'
+    role: StokaRole
+  }
+  updatedAt: unknown
+}
+
+export interface ModuleBusinessPermissions {
+  formdesk: {
+    profile: FormDeskPermissionProfile | null
+    customers: FormDeskCustomerPermissionOption[]
+  }
+  stoka: {
+    profile: StokaPermissionProfile | null
+  }
+}
+
+export interface ModuleAdminClient {
+  getFormDeskPermissions(authUserId: string): Promise<ModuleBusinessPermissions['formdesk']>
+  setFormDeskCustomerPermissions(authUserId: string, customerIds: string[]): Promise<FormDeskPermissionProfile>
+  getStokaPermissions(authUserId: string): Promise<ModuleBusinessPermissions['stoka']>
+  setStokaRole(
+    authUserId: string,
+    input: {
+      actorAuthUserId: string
+      role: StokaRole
+      status?: StokaLocalStatus
+    },
+  ): Promise<StokaPermissionProfile>
+}
+
+interface CreateHttpModuleAdminClientOptions {
+  formdeskBaseUrl?: string
+  stokaBaseUrl?: string
+  internalToken?: string
+}
+
+interface ApiErrorBody {
+  message?: string
+}
+
+export class ModuleAdminHttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message)
+  }
+}
+
+function trimTrailingSlash(value: string): string {
+  return value.replace(/\/$/, '')
+}
+
+function normalizeBaseUrl(value: string | undefined): string | null {
+  const normalized = value?.trim()
+  return normalized ? trimTrailingSlash(normalized) : null
+}
+
+async function parseResponseMessage(response: Response): Promise<string> {
+  try {
+    const body = (await response.json()) as ApiErrorBody
+    return body.message ?? '模块权限接口请求失败'
+  } catch {
+    return '模块权限接口请求失败'
+  }
+}
+
+async function requestJson<T>(
+  baseUrl: string,
+  internalToken: string,
+  path: string,
+  options: RequestInit = {},
+): Promise<T> {
+  const response = await fetch(`${baseUrl}${path}`, {
+    ...options,
+    headers: {
+      ...(options.body ? { 'content-type': 'application/json' } : {}),
+      'x-trada-internal-token': internalToken,
+      ...options.headers,
+    },
+  })
+
+  if (!response.ok) {
+    throw new ModuleAdminHttpError(response.status, await parseResponseMessage(response))
+  }
+
+  return (await response.json()) as T
+}
+
+async function nullableRequest<T>(request: () => Promise<T>): Promise<T | null> {
+  try {
+    return await request()
+  } catch (error) {
+    if (error instanceof ModuleAdminHttpError && error.status === 404) {
+      return null
+    }
+
+    throw error
+  }
+}
+
+export function createHttpModuleAdminClient({
+  formdeskBaseUrl,
+  stokaBaseUrl,
+  internalToken,
+}: CreateHttpModuleAdminClientOptions): ModuleAdminClient | null {
+  const normalizedFormDeskBaseUrl = normalizeBaseUrl(formdeskBaseUrl)
+  const normalizedStokaBaseUrl = normalizeBaseUrl(stokaBaseUrl)
+  const normalizedInternalToken = internalToken?.trim()
+
+  if (!normalizedFormDeskBaseUrl || !normalizedStokaBaseUrl || !normalizedInternalToken) {
+    return null
+  }
+
+  return {
+    async getFormDeskPermissions(authUserId) {
+      const [profileResponse, customerResponse] = await Promise.all([
+        nullableRequest(() =>
+          requestJson<{ profile: FormDeskPermissionProfile }>(
+            normalizedFormDeskBaseUrl,
+            normalizedInternalToken,
+            `/users/${encodeURIComponent(authUserId)}/profile`,
+          ),
+        ),
+        requestJson<{ customers: FormDeskCustomerPermissionOption[] }>(
+          normalizedFormDeskBaseUrl,
+          normalizedInternalToken,
+          '/customers',
+        ),
+      ])
+
+      return {
+        profile: profileResponse?.profile ?? null,
+        customers: customerResponse.customers,
+      }
+    },
+
+    async setFormDeskCustomerPermissions(authUserId, customerIds) {
+      const response = await requestJson<{ profile: FormDeskPermissionProfile }>(
+        normalizedFormDeskBaseUrl,
+        normalizedInternalToken,
+        `/users/${encodeURIComponent(authUserId)}/customer-permissions`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({ customerIds }),
+        },
+      )
+
+      return response.profile
+    },
+
+    async getStokaPermissions(authUserId) {
+      const response = await nullableRequest(() =>
+        requestJson<{ profile: StokaPermissionProfile }>(
+          normalizedStokaBaseUrl,
+          normalizedInternalToken,
+          `/users/${encodeURIComponent(authUserId)}/profile`,
+        ),
+      )
+
+      return { profile: response?.profile ?? null }
+    },
+
+    async setStokaRole(authUserId, input) {
+      const response = await requestJson<{ profile: StokaPermissionProfile }>(
+        normalizedStokaBaseUrl,
+        normalizedInternalToken,
+        `/users/${encodeURIComponent(authUserId)}/role`,
+        {
+          method: 'PUT',
+          body: JSON.stringify(input),
+        },
+      )
+
+      return response.profile
+    },
+  }
+}

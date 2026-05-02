@@ -2,6 +2,7 @@ import { hashPassword } from './auth/password.js'
 import { createApp } from './createApp.js'
 import { createRepository } from './db/repository.js'
 import { ensurePlatformRuntimeDirectories, loadPlatformConfig } from './env.js'
+import { createHttpModuleAdminClient } from './moduleAdminClient.js'
 
 const config = loadPlatformConfig()
 ensurePlatformRuntimeDirectories(config)
@@ -23,6 +24,11 @@ const app = createApp(repository, {
   sessionCookieName: config.sessionCookieName,
   sessionCookiePath: config.sessionCookiePath,
   secureSessionCookie: config.secureSessionCookie,
+  moduleAdminClient: createHttpModuleAdminClient({
+    formdeskBaseUrl: config.formdeskInternalBaseUrl,
+    stokaBaseUrl: config.stokaInternalBaseUrl,
+    internalToken: config.internalToken,
+  }),
 })
 
 app.listen(config.port, config.host, () => {

@@ -15,6 +15,48 @@ export interface AccountWithGrants extends PublicAccount {
   grants: ModuleGrant[]
 }
 
+export interface FormDeskCustomerPermissionOption {
+  id: string
+  name: string
+  shortName: string
+  status: string
+}
+
+export interface FormDeskPermissionProfile {
+  authUserId: string
+  id: string
+  username: string
+  customerIds: string[]
+  updatedAt: string
+}
+
+export type StokaRole = 'admin' | 'planner' | 'upstream_china' | 'upstream_singapore' | 'dashboard_viewer'
+export type StokaLocalStatus = 'active' | 'inactive'
+
+export interface StokaPermissionProfile {
+  authUserId: string
+  id: string
+  username: string
+  displayName: string
+  role: StokaRole
+  status: StokaLocalStatus
+  modulePermissions: {
+    mode: 'role-only'
+    role: StokaRole
+  }
+  updatedAt: string
+}
+
+export interface BusinessPermissions {
+  formdesk: {
+    profile: FormDeskPermissionProfile | null
+    customers: FormDeskCustomerPermissionOption[]
+  }
+  stoka: {
+    profile: StokaPermissionProfile | null
+  }
+}
+
 interface ApiErrorBody {
   message?: string
 }
@@ -65,6 +107,13 @@ export async function logout() {
   return requestJson<{ ok: true }>('/api/auth/logout', { method: 'POST' })
 }
 
+export async function changeOwnPassword(currentPassword: string, newPassword: string) {
+  return requestJson<{ ok: true }>('/api/auth/password', {
+    method: 'POST',
+    body: JSON.stringify({ currentPassword, newPassword }),
+  })
+}
+
 export async function listAccounts() {
   return requestJson<{ accounts: AccountWithGrants[] }>('/api/passauth/accounts')
 }
@@ -88,4 +137,33 @@ export async function setModuleGrant(accountId: string, moduleKey: ModuleKey, en
     method: 'PUT',
     body: JSON.stringify(confirmation ? { enabled, confirmation } : { enabled }),
   })
+}
+
+export async function getBusinessPermissions(accountId: string) {
+  return requestJson<BusinessPermissions>(`/api/passauth/accounts/${accountId}/business-permissions`)
+}
+
+export async function setFormDeskCustomerPermissions(accountId: string, customerIds: string[], confirmation: string) {
+  return requestJson<{ profile: FormDeskPermissionProfile }>(
+    `/api/passauth/accounts/${accountId}/business-permissions/formdesk/customer-permissions`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ customerIds, confirmation }),
+    },
+  )
+}
+
+export async function setStokaBusinessRole(
+  accountId: string,
+  role: StokaRole,
+  status: StokaLocalStatus,
+  confirmation: string,
+) {
+  return requestJson<{ profile: StokaPermissionProfile }>(
+    `/api/passauth/accounts/${accountId}/business-permissions/stoka/role`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ role, status, confirmation }),
+    },
+  )
 }

@@ -2,9 +2,9 @@
 
 Platform 是 Trada 的共享登录、会话加载、模块切换和账号中心壳层。Phase 5 开始建立 PassAuth 服务端基础。
 
-Platform/PassAuth 只能拥有共享账号用户名、密码哈希、账号状态、平台管理员标记、登录 session 状态和模块访问授权。
+Platform/PassAuth 只能持久化共享账号用户名、密码哈希、账号状态、平台管理员标记、登录 session 状态和模块访问授权。
 
-FormDesk 和 Stoka 的业务 profile、业务权限、操作日志、备份和业务数据必须继续留在各自应用中。
+PassAuth 管理员界面可以通过 FormDesk/Stoka 的内部管理 API 查询和设置模块业务权限，例如 FormDesk 客户权限和 Stoka 角色权限。FormDesk 和 Stoka 的业务 profile、业务权限、操作日志、备份和业务数据必须继续留在各自应用中。
 
 ## 本地运行
 

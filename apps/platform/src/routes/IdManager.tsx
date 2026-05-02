@@ -3,15 +3,24 @@ import { KeyRound, Search, ShieldCheck, X } from 'lucide-react'
 import type { ModuleGrant, ModuleKey } from '@trada/shared/moduleAccess'
 
 import {
+  getBusinessPermissions,
   listAccounts,
   resetAccountPassword,
+  setFormDeskCustomerPermissions,
   setAccountStatus,
   setModuleGrant,
+  setStokaBusinessRole,
   type AccountStatus,
   type AccountWithGrants,
+  type BusinessPermissions,
+  type FormDeskPermissionProfile,
   type PublicAccount,
+  type StokaLocalStatus,
+  type StokaPermissionProfile,
+  type StokaRole,
 } from '../api'
 import { AccountTable } from '../components/AccountTable'
+import { ChangeOwnPasswordPanel } from '../components/ChangeOwnPasswordPanel'
 import { ModuleGrantPanel } from '../components/ModuleGrantPanel'
 
 interface IdManagerProps {
@@ -20,6 +29,14 @@ interface IdManagerProps {
 
 type ModuleFilter = 'all' | ModuleKey
 type StatusFilter = 'all' | AccountStatus
+
+const STOKA_ROLE_OPTIONS: Array<{ value: StokaRole; label: string }> = [
+  { value: 'admin', label: 'Admin' },
+  { value: 'planner', label: 'Planner' },
+  { value: 'upstream_china', label: 'Upstream China' },
+  { value: 'upstream_singapore', label: 'Upstream Singapore' },
+  { value: 'dashboard_viewer', label: 'Dashboard viewer' },
+]
 
 function accountMatchesModule(account: AccountWithGrants, moduleFilter: ModuleFilter) {
   if (moduleFilter === 'all') {
@@ -53,6 +70,7 @@ export function IdManager({ currentAccount }: IdManagerProps) {
       try {
         const response = await listAccounts()
         setAccounts(response.accounts)
+        setSelectedAccountId((currentSelectedAccountId) => currentSelectedAccountId ?? response.accounts[0]?.id ?? null)
       } catch (requestError) {
         setError(requestError instanceof Error ? requestError.message : 'Unable to load accounts')
       } finally {
@@ -110,6 +128,8 @@ export function IdManager({ currentAccount }: IdManagerProps) {
           Platform admin
         </span>
       </header>
+
+      <ChangeOwnPasswordPanel />
 
       <section className="filters-bar" aria-label="Account filters">
         <label className="search-field">
@@ -277,6 +297,7 @@ function AccountDetailPanel({
       </dl>
 
       <ModuleGrantPanel account={activeAccount} onChange={onGrantChange} />
+      <BusinessPermissionPanel account={activeAccount} />
 
       {isCurrentAccount ? (
         <section className="detail-section" aria-labelledby="self-admin-title">
@@ -348,5 +369,229 @@ function AccountDetailPanel({
         </>
       )}
     </aside>
+  )
+}
+
+function BusinessPermissionPanel({ account }: { account: AccountWithGrants }) {
+  const [permissions, setPermissions] = useState<BusinessPermissions | null>(null)
+  const [selectedCustomerIds, setSelectedCustomerIds] = useState<string[]>([])
+  const [formDeskConfirmation, setFormDeskConfirmation] = useState('')
+  const [formDeskMessage, setFormDeskMessage] = useState('')
+  const [stokaRole, setStokaRole] = useState<StokaRole>('planner')
+  const [stokaStatus, setStokaStatus] = useState<StokaLocalStatus>('active')
+  const [stokaConfirmation, setStokaConfirmation] = useState('')
+  const [stokaMessage, setStokaMessage] = useState('')
+  const [isLoading, setIsLoading] = useState(false)
+  const [isSavingFormDesk, setIsSavingFormDesk] = useState(false)
+  const [isSavingStoka, setIsSavingStoka] = useState(false)
+
+  useEffect(() => {
+    let isCurrent = true
+
+    async function loadPermissions() {
+      setIsLoading(true)
+      setPermissions(null)
+      setSelectedCustomerIds([])
+      setFormDeskConfirmation('')
+      setFormDeskMessage('')
+      setStokaConfirmation('')
+      setStokaMessage('')
+
+      try {
+        const response = await getBusinessPermissions(account.id)
+
+        if (!isCurrent) return
+
+        setPermissions(response)
+        setSelectedCustomerIds(response.formdesk.profile?.customerIds ?? [])
+        setStokaRole(response.stoka.profile?.role ?? 'planner')
+        setStokaStatus(response.stoka.profile?.status === 'inactive' ? 'inactive' : 'active')
+      } catch (error) {
+        if (!isCurrent) return
+        const message = error instanceof Error ? error.message : 'Business permissions unavailable'
+        setFormDeskMessage(message)
+        setStokaMessage(message)
+      } finally {
+        if (isCurrent) {
+          setIsLoading(false)
+        }
+      }
+    }
+
+    void loadPermissions()
+
+    return () => {
+      isCurrent = false
+    }
+  }, [account.id])
+
+  function toggleCustomer(customerId: string, enabled: boolean) {
+    setSelectedCustomerIds((currentIds) => {
+      if (enabled) {
+        return currentIds.includes(customerId) ? currentIds : [...currentIds, customerId]
+      }
+
+      return currentIds.filter((currentId) => currentId !== customerId)
+    })
+  }
+
+  function mergeFormDeskProfile(profile: FormDeskPermissionProfile) {
+    setPermissions((currentPermissions) =>
+      currentPermissions
+        ? {
+            ...currentPermissions,
+            formdesk: {
+              ...currentPermissions.formdesk,
+              profile,
+            },
+          }
+        : currentPermissions,
+    )
+  }
+
+  function mergeStokaProfile(profile: StokaPermissionProfile) {
+    setPermissions((currentPermissions) =>
+      currentPermissions
+        ? {
+            ...currentPermissions,
+            stoka: {
+              profile,
+            },
+          }
+        : currentPermissions,
+    )
+  }
+
+  async function saveFormDeskCustomerAccess() {
+    setIsSavingFormDesk(true)
+    setFormDeskMessage('')
+
+    try {
+      const response = await setFormDeskCustomerPermissions(account.id, selectedCustomerIds, formDeskConfirmation)
+      mergeFormDeskProfile(response.profile)
+      setSelectedCustomerIds(response.profile.customerIds)
+      setFormDeskConfirmation('')
+      setFormDeskMessage('FormDesk customer access saved')
+    } catch (error) {
+      setFormDeskMessage(error instanceof Error ? error.message : 'FormDesk customer access update failed')
+    } finally {
+      setIsSavingFormDesk(false)
+    }
+  }
+
+  async function saveStokaRole() {
+    setIsSavingStoka(true)
+    setStokaMessage('')
+
+    try {
+      const response = await setStokaBusinessRole(account.id, stokaRole, stokaStatus, stokaConfirmation)
+      mergeStokaProfile(response.profile)
+      setStokaRole(response.profile.role)
+      setStokaStatus(response.profile.status === 'inactive' ? 'inactive' : 'active')
+      setStokaConfirmation('')
+      setStokaMessage('Stoka role saved')
+    } catch (error) {
+      setStokaMessage(error instanceof Error ? error.message : 'Stoka role update failed')
+    } finally {
+      setIsSavingStoka(false)
+    }
+  }
+
+  const formDeskProfile = permissions?.formdesk.profile ?? null
+  const stokaProfile = permissions?.stoka.profile ?? null
+
+  return (
+    <section className="detail-section business-permission-section" aria-labelledby="business-permissions-title">
+      <div className="section-title-row">
+        <ShieldCheck aria-hidden="true" size={16} />
+        <h3 id="business-permissions-title">Business permissions</h3>
+      </div>
+
+      {isLoading ? <p className="summary-copy">Loading business permissions...</p> : null}
+
+      <section className="permission-section" aria-labelledby="formdesk-customer-access-title">
+        <h3 id="formdesk-customer-access-title">FormDesk customer access</h3>
+        {formDeskProfile ? (
+          <>
+            <div className="checkbox-grid">
+              {(permissions?.formdesk.customers ?? []).map((customer) => (
+                <label className="checkbox-row" key={customer.id}>
+                  <input
+                    checked={selectedCustomerIds.includes(customer.id)}
+                    type="checkbox"
+                    onChange={(event) => toggleCustomer(customer.id, event.currentTarget.checked)}
+                  />
+                  <span>
+                    {customer.name}
+                    {customer.shortName && customer.shortName !== customer.name ? ` (${customer.shortName})` : ''}
+                  </span>
+                </label>
+              ))}
+            </div>
+            <div className="confirm-stack">
+              <label>
+                Confirm FormDesk customer changes by typing {account.username}
+                <input
+                  value={formDeskConfirmation}
+                  onChange={(event) => setFormDeskConfirmation(event.target.value)}
+                />
+              </label>
+              <button
+                className="secondary-button"
+                disabled={formDeskConfirmation !== account.username || isSavingFormDesk}
+                type="button"
+                onClick={() => void saveFormDeskCustomerAccess()}
+              >
+                Save FormDesk customer access
+              </button>
+            </div>
+          </>
+        ) : (
+          <p className="summary-copy">No linked FormDesk profile for this shared account.</p>
+        )}
+        {formDeskMessage ? <p className="sync-message">{formDeskMessage}</p> : null}
+      </section>
+
+      <section className="permission-section" aria-labelledby="stoka-role-title">
+        <h3 id="stoka-role-title">Stoka role permissions</h3>
+        {stokaProfile ? (
+          <div className="confirm-stack">
+            <label>
+              Stoka role
+              <select value={stokaRole} onChange={(event) => setStokaRole(event.target.value as StokaRole)}>
+                {STOKA_ROLE_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Stoka local status
+              <select value={stokaStatus} onChange={(event) => setStokaStatus(event.target.value as StokaLocalStatus)}>
+                <option value="active">Active</option>
+                <option value="inactive">Inactive</option>
+              </select>
+            </label>
+            <label>
+              Confirm Stoka role changes by typing {account.username}
+              <input value={stokaConfirmation} onChange={(event) => setStokaConfirmation(event.target.value)} />
+            </label>
+            <button
+              className="secondary-button"
+              disabled={stokaConfirmation !== account.username || isSavingStoka}
+              type="button"
+              onClick={() => void saveStokaRole()}
+            >
+              Save Stoka role
+            </button>
+            <p className="summary-copy">Current Stoka business permissions are role-only and remain stored in Stoka.</p>
+          </div>
+        ) : (
+          <p className="summary-copy">No linked Stoka profile for this shared account.</p>
+        )}
+        {stokaMessage ? <p className="sync-message">{stokaMessage}</p> : null}
+      </section>
+    </section>
   )
 }

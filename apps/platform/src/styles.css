@@ -143,6 +143,10 @@ label {
   width: min(520px, 100%);
 }
 
+.password-panel {
+  width: min(720px, 100%);
+}
+
 .module-launcher-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -229,6 +233,13 @@ label {
   border-radius: 8px;
   background: #ffffff;
   padding: 10px;
+}
+
+.inline-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(160px, 1fr)) auto;
+  gap: 10px;
+  align-items: end;
 }
 
 .search-field {
@@ -448,6 +459,11 @@ label {
   border-bottom: 1px solid #e5e9e5;
 }
 
+.business-permission-section {
+  display: grid;
+  gap: 12px;
+}
+
 .section-title-row {
   display: flex;
   align-items: center;
@@ -548,6 +564,33 @@ label {
   padding: 10px;
 }
 
+.checkbox-grid {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0;
+  max-height: 180px;
+  overflow: auto;
+  border: 1px solid #e2e7e2;
+  border-radius: 6px;
+  background: #fbfcfb;
+  padding: 8px;
+}
+
+.checkbox-row {
+  display: flex;
+  align-items: center;
+  grid-template-columns: none;
+  gap: 8px;
+  color: #17201c;
+  font-weight: 600;
+}
+
+.checkbox-row input {
+  width: 16px;
+  min-height: 16px;
+  accent-color: #1f5b3d;
+}
+
 .summary-state,
 .summary-copy,
 .sync-message,
@@ -604,6 +647,10 @@ label {
 
   .filters-bar {
     display: grid;
+  }
+
+  .inline-form-grid {
+    grid-template-columns: 1fr;
   }
 
   .search-field {

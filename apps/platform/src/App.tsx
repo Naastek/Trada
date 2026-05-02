@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 
 import { getCurrentAccount, type PublicAccount } from './api'
+import { ChangeOwnPasswordPanel } from './components/ChangeOwnPasswordPanel'
 import { IdManager } from './routes/IdManager'
 import { Login } from './routes/Login'
 import { safeNextPath } from './routes/loginNextPath'
@@ -50,6 +51,7 @@ function ModuleLauncher({ account }: { account: PublicAccount }) {
           </a>
         </div>
       </section>
+      <ChangeOwnPasswordPanel />
     </main>
   )
 }

@@ -235,6 +235,29 @@ describe('PassAuth platform auth API', () => {
     ).toThrow(/PLATFORM_SESSION_SECRET/)
   })
 
+  it('production env refuses missing or default TRADA_INTERNAL_TOKEN', () => {
+    expect(() =>
+      loadPlatformConfig(
+        {
+          NODE_ENV: 'production',
+          PLATFORM_SESSION_SECRET: 'real-platform-session-secret',
+        },
+        tempDir,
+      ),
+    ).toThrow(/TRADA_INTERNAL_TOKEN/)
+
+    expect(() =>
+      loadPlatformConfig(
+        {
+          NODE_ENV: 'production',
+          PLATFORM_SESSION_SECRET: 'real-platform-session-secret',
+          TRADA_INTERNAL_TOKEN: 'dev-internal-token',
+        },
+        tempDir,
+      ),
+    ).toThrow(/TRADA_INTERNAL_TOKEN/)
+  })
+
   it('platform auth tables do not include forbidden module business fields', () => {
     expect(PLATFORM_SCHEMA_SQL).not.toMatch(
       /signature|phone|customerIds|customer_ids|role|operationLog|operation_log|warehouse|product/i,

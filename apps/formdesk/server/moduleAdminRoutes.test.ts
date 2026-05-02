@@ -96,6 +96,27 @@ describe('FormDesk internal platform admin routes', () => {
     expect(repository.getUserByAuthUserId('auth-user-jessie')?.username).toBe('jessie')
   })
 
+  it('lists customers for the PassAuth customer permission editor', async () => {
+    const app = createApp(repository, { internalPlatformToken: 'internal-secret' })
+
+    const response = await request(app)
+      .get('/internal/platform/customers')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .expect(200)
+
+    expect(response.body.customers.length).toBeGreaterThan(0)
+    expect(response.body.customers[0]).toEqual(
+      expect.objectContaining({
+        id: expect.any(String),
+        name: expect.any(String),
+        shortName: expect.any(String),
+        status: expect.any(String),
+      }),
+    )
+    expect(response.body.customers[0]).not.toHaveProperty('phone')
+    expect(response.body.customers[0]).not.toHaveProperty('customerIds')
+  })
+
   it('keeps existing customer permissions unchanged when an invalid customer ID is submitted', async () => {
     linkAuthUser('jessie', 'auth-user-jessie')
     const existingCustomerIds = repository.listRecords('customers').slice(0, 1).map((customer) => customer.id)

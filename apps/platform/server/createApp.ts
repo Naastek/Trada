@@ -2,6 +2,7 @@ import express from 'express'
 
 import { parseModuleKey, type ModuleKey } from '@trada/shared/moduleAccess'
 import { toPublicAccount, type PlatformAccountStatus, type PlatformRepository } from './db/repository.js'
+import { ModuleAdminHttpError, type ModuleAdminClient, type StokaLocalStatus, type StokaRole } from './moduleAdminClient.js'
 
 interface AuthenticatedRequest extends express.Request {
   currentAccount?: ReturnType<PlatformRepository['getAccountBySessionToken']>
@@ -12,6 +13,7 @@ export interface CreateAppOptions {
   sessionCookieName?: string
   sessionCookiePath?: string
   secureSessionCookie?: boolean
+  moduleAdminClient?: ModuleAdminClient | null
 }
 
 class HttpError extends Error {
@@ -101,6 +103,52 @@ function accountStatusField(payload: Record<string, unknown>, key: string): Plat
   throw new HttpError(400, '账号状态无效')
 }
 
+function stokaRoleField(payload: Record<string, unknown>, key: string): StokaRole {
+  const value = payload[key]
+
+  if (
+    value === 'admin' ||
+    value === 'planner' ||
+    value === 'upstream_china' ||
+    value === 'upstream_singapore' ||
+    value === 'dashboard_viewer'
+  ) {
+    return value
+  }
+
+  throw new HttpError(400, 'Stoka 角色无效')
+}
+
+function stokaStatusField(payload: Record<string, unknown>, key: string): StokaLocalStatus | undefined {
+  const value = payload[key]
+
+  if (value == null || value === '') {
+    return undefined
+  }
+
+  if (value === 'active' || value === 'inactive') {
+    return value
+  }
+
+  throw new HttpError(400, 'Stoka 本地状态无效')
+}
+
+function stringArrayField(payload: Record<string, unknown>, key: string): string[] {
+  const value = payload[key]
+
+  if (!Array.isArray(value)) {
+    throw new HttpError(400, '客户权限必须是字符串数组')
+  }
+
+  return value.map((item) => {
+    if (typeof item !== 'string') {
+      throw new HttpError(400, '客户权限必须是字符串数组')
+    }
+
+    return item.trim()
+  })
+}
+
 function moduleKeyFromParam(value: string): ModuleKey {
   const moduleKey = parseModuleKey(value)
 
@@ -126,6 +174,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
   const sessionCookieName = options.sessionCookieName ?? 'passauth_session'
   const sessionCookiePath = options.sessionCookiePath ?? '/'
   const secureSessionCookie = options.secureSessionCookie ?? false
+  const moduleAdminClient = options.moduleAdminClient ?? null
 
   app.use(express.json({ limit: '1mb' }))
 
@@ -282,6 +331,80 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     response.json({ grants: repository.listModuleGrants(account.id) })
   })
 
+  app.get('/api/passauth/accounts/:id/business-permissions', async (request, response) => {
+    requirePlatformAdmin(request as AuthenticatedRequest)
+
+    const account = repository.getAccountById(request.params.id)
+
+    if (!account) {
+      throw new HttpError(404, '共享账号不存在')
+    }
+
+    if (!moduleAdminClient) {
+      throw new HttpError(503, '模块权限管理未配置')
+    }
+
+    const [formdesk, stoka] = await Promise.all([
+      moduleAdminClient.getFormDeskPermissions(account.id),
+      moduleAdminClient.getStokaPermissions(account.id),
+    ])
+
+    response.json({ formdesk, stoka })
+  })
+
+  app.put('/api/passauth/accounts/:id/business-permissions/formdesk/customer-permissions', async (request, response) => {
+    requirePlatformAdmin(request as AuthenticatedRequest)
+
+    const payload = isPlainObject(request.body) ? request.body : {}
+    const account = repository.getAccountById(request.params.id)
+
+    if (!account) {
+      throw new HttpError(404, '共享账号不存在')
+    }
+
+    if (!moduleAdminClient) {
+      throw new HttpError(503, '模块权限管理未配置')
+    }
+
+    if (stringField(payload, 'confirmation') !== account.username) {
+      throw new HttpError(400, '请确认目标账号用户名')
+    }
+
+    const profile = await moduleAdminClient.setFormDeskCustomerPermissions(
+      account.id,
+      stringArrayField(payload, 'customerIds'),
+    )
+
+    response.json({ profile })
+  })
+
+  app.put('/api/passauth/accounts/:id/business-permissions/stoka/role', async (request, response) => {
+    const actor = requirePlatformAdmin(request as AuthenticatedRequest)
+
+    const payload = isPlainObject(request.body) ? request.body : {}
+    const account = repository.getAccountById(request.params.id)
+
+    if (!account) {
+      throw new HttpError(404, '共享账号不存在')
+    }
+
+    if (!moduleAdminClient) {
+      throw new HttpError(503, '模块权限管理未配置')
+    }
+
+    if (stringField(payload, 'confirmation') !== account.username) {
+      throw new HttpError(400, '请确认目标账号用户名')
+    }
+
+    const profile = await moduleAdminClient.setStokaRole(account.id, {
+      actorAuthUserId: actor.id,
+      role: stokaRoleField(payload, 'role'),
+      status: stokaStatusField(payload, 'status'),
+    })
+
+    response.json({ profile })
+  })
+
   app.put('/api/passauth/accounts/:id/module-grants/:moduleKey', (request, response) => {
     requirePlatformAdmin(request as AuthenticatedRequest)
 
@@ -327,6 +450,11 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     }
 
     if (error instanceof HttpError) {
+      response.status(error.status).json({ message: error.message })
+      return
+    }
+
+    if (error instanceof ModuleAdminHttpError) {
       response.status(error.status).json({ message: error.message })
       return
     }

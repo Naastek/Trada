@@ -51,6 +51,15 @@ function toProfile(authUserId: string, user: UserRecord) {
   }
 }
 
+function toCustomerPermissionOption(customer: { id: string; name: string; shortName: string }) {
+  return {
+    id: customer.id,
+    name: customer.name,
+    shortName: customer.shortName,
+    status: 'active',
+  }
+}
+
 function findUser(repository: Repository, authUserId: string): UserRecord {
   const user = repository.getUserByAuthUserId(authUserId)
 
@@ -71,6 +80,12 @@ export function createModuleAdminRoutes(repository: Repository, internalPlatform
     const user = findUser(repository, authUserId)
 
     response.json({ profile: toProfile(authUserId, user) })
+  })
+
+  router.get('/platform/customers', (_request, response) => {
+    response.json({
+      customers: repository.listRecords('customers').map(toCustomerPermissionOption),
+    })
   })
 
   router.put('/platform/users/:authUserId/customer-permissions', (request, response) => {
