@@ -918,6 +918,14 @@ describe('createApp', () => {
         description: '无权限合同',
       })
       .expect(403)
+
+    await operator
+      .post('/api/master-data/customers')
+      .send({ name: '自授权客户有限公司', shortName: '自授权' })
+      .expect(403)
+
+    const afterCreateAttempt = await operator.get('/api/bootstrap').expect(200)
+    expect(afterCreateAttempt.body.masterData.customers).toEqual([])
   })
 
   it('stores contract added dates and returns newest contracts first', async () => {

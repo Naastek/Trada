@@ -2439,6 +2439,10 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
       const id = createId(tableForResource(resource).replace('_', '-'))
 
       if (resource === 'customers') {
+        if (!isAdminUserRecord(user)) {
+          throw new HttpError(403, '仅管理员可新增客户')
+        }
+
         const body = payload as CreateRecordInputMap['customers']
         const pickupServiceCompanyId = normalizeServiceCompanyId(body.pickupServiceCompanyId)
         const deliveryServiceCompanyId = normalizeServiceCompanyId(body.deliveryServiceCompanyId)
