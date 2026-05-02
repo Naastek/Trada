@@ -301,6 +301,7 @@ describe('PassAuth UI', () => {
   })
 
   it('login next path only allows Trada module destinations', () => {
+    expect(safeNextPath('/')).toBe('/')
     expect(safeNextPath('/formdesk/')).toBe('/formdesk/')
     expect(safeNextPath('/stoka/?view=inventory')).toBe('/stoka/?view=inventory')
     expect(safeNextPath('/passauth/')).toBe('/passauth/')
@@ -328,6 +329,25 @@ describe('PassAuth UI', () => {
     expect(screen.getByRole('link', { name: /打开 stoka/i })).toHaveAttribute('href', '/stoka/')
     expect(fetchMock).not.toHaveBeenCalledWith('/api/passauth/accounts', expect.anything())
     expect(fetchMock).toHaveBeenCalledWith('/passauth/api/auth/me', expect.anything())
+  })
+
+  it('existing authenticated sessions can return to the Trada root launcher', async () => {
+    window.history.replaceState(null, '', '/login?next=/')
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === '/passauth/api/auth/me') {
+        return jsonResponse({
+          account: { ...adminAccount, id: 'auth-user-normal', username: 'normal-user', isPlatformAdmin: false },
+        })
+      }
+
+      throw new Error(`Unexpected request: ${String(input)}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: /正在打开 Trada/i })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /打开 Trada/i })).toHaveAttribute('href', '/')
   })
 
   it('admin can enable module access', async () => {

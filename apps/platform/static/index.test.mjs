@@ -7,9 +7,15 @@ const html = await readFile(new URL('./index.html', import.meta.url), 'utf8')
 const formDeskApp = await readFile(new URL('../../formdesk/src/App.tsx', import.meta.url), 'utf8')
 const stokaApp = await readFile(new URL('../../stoka/src/App.tsx', import.meta.url), 'utf8')
 
-test('root page delegates all login to PassAuth', () => {
-  assert.match(html, /href="\/login"/)
-  assert.match(html, /location\.replace\('\/login'\)/)
+test('root page checks PassAuth session before showing the Trada launcher', () => {
+  assert.match(html, /恒伟实创贸易数字化解决方案/)
+  assert.match(html, /\/passauth\/api\/auth\/me/)
+  assert.match(html, /const loginPath = '\/login\?next=\/'/)
+  assert.match(html, /location\.replace\(loginPath\)/)
+  assert.match(html, /href="\/formdesk\/"[\s\S]*FormDesk[\s\S]*制单/)
+  assert.match(html, /href="\/stoka\/"[\s\S]*Stoka[\s\S]*计划/)
+  assert.match(html, /href="\/passauth\/"[\s\S]*PassAuth[\s\S]*账号/)
+  assert.match(html, /\/passauth\/api\/auth\/logout/)
   assert.doesNotMatch(html, /id="platform-login-form"/)
   assert.doesNotMatch(html, /\/formdesk\/api\/auth\/login/)
   assert.doesNotMatch(html, /\/stoka\/api\/auth\/login/)

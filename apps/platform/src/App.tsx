@@ -22,6 +22,7 @@ const PLATFORM_SWITCH_OPTIONS = [
 ]
 
 function nextModuleLabel(nextPath: string): string {
+  if (nextPath === '/') return 'Trada'
   if (nextPath.startsWith('/formdesk')) return 'FormDesk'
   if (nextPath.startsWith('/stoka')) return 'Stoka'
   return 'PassAuth'
