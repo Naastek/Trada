@@ -65,7 +65,8 @@ afterEach(async () => {
 
 describe('PassAuth platform auth API', () => {
   it('login succeeds for active account and sets an HTTP-only cookie', async () => {
-    await createAccount('alice', 'correct-password')
+    const account = await createAccount('alice', 'correct-password')
+    repository.setModuleGrant(account.id, 'stoka', true)
     const app = createApp(repository, {
       sessionCookieName: 'passauth_test',
       secureSessionCookie: false,
@@ -80,6 +81,10 @@ describe('PassAuth platform auth API', () => {
       username: 'alice',
       status: 'active',
       isPlatformAdmin: false,
+      grants: [
+        { accountId: account.id, moduleKey: 'formdesk', enabled: false },
+        { accountId: account.id, moduleKey: 'stoka', enabled: true },
+      ],
     })
     expect(response.body.account).not.toHaveProperty('passwordHash')
     expect(cookieHeader(response)).toMatch(/passauth_test=.*HttpOnly/)
@@ -133,6 +138,13 @@ describe('PassAuth platform auth API', () => {
 
   it('/api/auth/me returns minimal account data without a password hash', async () => {
     await createAccount('me-user', 'correct-password', { isPlatformAdmin: true })
+    const account = repository.getAccountByUsername('me-user')
+
+    if (!account) {
+      throw new Error('test account missing')
+    }
+
+    repository.setModuleGrant(account.id, 'formdesk', true)
     const app = createApp(repository, { sessionCookieName: 'passauth_test' })
     const agent = request.agent(app)
 
@@ -143,6 +155,10 @@ describe('PassAuth platform auth API', () => {
       username: 'me-user',
       status: 'active',
       isPlatformAdmin: true,
+      grants: [
+        { accountId: account.id, moduleKey: 'formdesk', enabled: true },
+        { accountId: account.id, moduleKey: 'stoka', enabled: false },
+      ],
     })
     expect(response.body.account).not.toHaveProperty('passwordHash')
     expect(response.body.account).not.toHaveProperty('password_hash')

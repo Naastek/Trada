@@ -2,7 +2,11 @@ import { useState, type FormEvent } from 'react'
 
 import { changeOwnPassword } from '../api'
 
-export function ChangeOwnPasswordPanel() {
+interface ChangeOwnPasswordPanelProps {
+  onPasswordChanged?: () => void
+}
+
+export function ChangeOwnPasswordPanel({ onPasswordChanged }: ChangeOwnPasswordPanelProps) {
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [message, setMessage] = useState('')
@@ -18,7 +22,8 @@ export function ChangeOwnPasswordPanel() {
       await changeOwnPassword(currentPassword, newPassword.trim())
       setCurrentPassword('')
       setNewPassword('')
-      setMessage('密码修改成功')
+      setMessage('密码修改成功，请重新登录')
+      onPasswordChanged?.()
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '密码修改失败')
     } finally {

@@ -1,11 +1,11 @@
 import { FormEvent, useState } from 'react'
 import { LogIn } from 'lucide-react'
 
-import { getCurrentAccount, login, type PublicAccount } from '../api'
+import { getCurrentAccount, login, type CurrentAccount } from '../api'
 import { safeNextPath } from './loginNextPath'
 
 interface LoginProps {
-  onAuthenticated: (account: PublicAccount) => void
+  onAuthenticated: (account: CurrentAccount) => void
 }
 
 export function Login({ onAuthenticated }: LoginProps) {

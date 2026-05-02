@@ -20,7 +20,6 @@ import {
   type StokaRole,
 } from '../api'
 import { AccountTable } from '../components/AccountTable'
-import { ChangeOwnPasswordPanel } from '../components/ChangeOwnPasswordPanel'
 import { ModuleGrantPanel } from '../components/ModuleGrantPanel'
 
 interface IdManagerProps {
@@ -124,11 +123,11 @@ export function IdManager({ currentAccount }: IdManagerProps) {
   }
 
   return (
-    <main className="admin-shell">
+    <section className="manager-screen" aria-labelledby="permission-management-title">
       <header className="admin-header">
         <div>
           <p className="eyebrow">PassAuth</p>
-          <h1>PassAuth 账号管理</h1>
+          <h1 id="permission-management-title">权限管理</h1>
           <p className="header-copy">当前登录：{currentAccount.username}。统一管理账号状态、模块访问和业务权限入口。</p>
         </div>
         <span className="admin-badge">
@@ -136,8 +135,6 @@ export function IdManager({ currentAccount }: IdManagerProps) {
           平台管理员
         </span>
       </header>
-
-      <ChangeOwnPasswordPanel />
 
       <section className="filters-bar" aria-label="账号筛选">
         <label className="search-field">
@@ -192,7 +189,7 @@ export function IdManager({ currentAccount }: IdManagerProps) {
           }}
         />
       </div>
-    </main>
+    </section>
   )
 }
 

@@ -15,6 +15,10 @@ const adminAccount = {
   isPlatformAdmin: true,
   createdAt: '2026-05-01T00:00:00.000Z',
   updatedAt: '2026-05-01T00:00:00.000Z',
+  grants: [
+    { accountId: 'auth-user-admin', moduleKey: 'formdesk', enabled: true },
+    { accountId: 'auth-user-admin', moduleKey: 'stoka', enabled: true },
+  ],
 }
 
 const adminListAccount = {
@@ -88,6 +92,10 @@ function mockFetchForAdmin() {
     }
 
     if (url === '/api/auth/password' && method === 'POST') {
+      return jsonResponse({ ok: true })
+    }
+
+    if (url === '/api/auth/logout' && method === 'POST') {
       return jsonResponse({ ok: true })
     }
 
@@ -166,18 +174,35 @@ function mockFetchForAdmin() {
   return fetchMock
 }
 
+async function openPermissionManagement(user: ReturnType<typeof userEvent.setup>) {
+  await screen.findByRole('heading', { name: /我的账号/i })
+  await user.click(screen.getByRole('button', { name: /权限管理/i }))
+  await screen.findByRole('heading', { name: /权限管理/i })
+}
+
 describe('PassAuth UI', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
     window.history.replaceState(null, '', '/')
   })
 
-  it('platform admin sees account list', async () => {
-    mockFetchForAdmin()
+  it('platform admin lands on their own account before opening permission management', async () => {
+    const fetchMock = mockFetchForAdmin()
+    const user = userEvent.setup()
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: /passauth 账号管理/i })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /我的账号/i })).toBeInTheDocument()
+    expect(screen.getByText(/当前登录：admin/i)).toBeInTheDocument()
+    expect(screen.getAllByRole('link', { name: /打开 FormDesk/i })[0]).toHaveAttribute('href', '/formdesk/')
+    expect(screen.getAllByRole('link', { name: /打开 Stoka/i })[0]).toHaveAttribute('href', '/stoka/')
+    expect(screen.getByRole('button', { name: /权限管理/i })).toBeInTheDocument()
+    expect(screen.queryByRole('table', { name: /共享账号/i })).not.toBeInTheDocument()
+    expect(fetchMock).not.toHaveBeenCalledWith('/api/passauth/accounts', expect.anything())
+
+    await user.click(screen.getByRole('button', { name: /权限管理/i }))
+
+    expect(await screen.findByRole('heading', { name: /权限管理/i })).toBeInTheDocument()
     expect(screen.getByRole('table', { name: /共享账号/i })).toBeInTheDocument()
     const operatorRow = (await screen.findByRole('button', { name: 'operator' })).closest('tr')
     const disabledRow = screen.getByRole('button', { name: 'disabled-user' }).closest('tr')
@@ -189,13 +214,26 @@ describe('PassAuth UI', () => {
     expect(within(disabledRow as HTMLTableRowElement).getByText('✓')).toBeInTheDocument()
     expect(within(disabledRow as HTMLTableRowElement).getByLabelText('未开通')).toBeInTheDocument()
     expect(within(screen.getByRole('table', { name: /共享账号/i })).queryByText(/已开通|未开通/)).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /我的账号/i }))
+    expect(screen.getByRole('heading', { name: /我的账号/i })).toBeInTheDocument()
+    expect(screen.queryByRole('table', { name: /共享账号/i })).not.toBeInTheDocument()
   })
 
-  it('normal user sees module launcher without PassAuth admin controls', async () => {
+  it('normal user sees their own account and platform switch without PassAuth admin controls', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       if (String(input) === '/api/auth/me') {
         return jsonResponse({
-          account: { ...adminAccount, id: 'auth-user-normal', username: 'normal-user', isPlatformAdmin: false },
+          account: {
+            ...adminAccount,
+            id: 'auth-user-normal',
+            username: 'normal-user',
+            isPlatformAdmin: false,
+            grants: [
+              { accountId: 'auth-user-normal', moduleKey: 'formdesk', enabled: true },
+              { accountId: 'auth-user-normal', moduleKey: 'stoka', enabled: false },
+            ],
+          },
         })
       }
 
@@ -209,10 +247,13 @@ describe('PassAuth UI', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: /trada 应用/i })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /打开 formdesk/i })).toHaveAttribute('href', '/formdesk/')
-    expect(screen.getByRole('link', { name: /打开 stoka/i })).toHaveAttribute('href', '/stoka/')
+    expect(await screen.findByRole('heading', { name: /我的账号/i })).toBeInTheDocument()
+    expect(screen.getAllByText(/normal-user/i).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/普通用户/i).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('link', { name: /打开 FormDesk/i })[0]).toHaveAttribute('href', '/formdesk/')
+    expect(screen.getAllByRole('link', { name: /打开 Stoka/i })[0]).toHaveAttribute('href', '/stoka/')
     expect(screen.getByRole('heading', { name: /修改密码/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /权限管理/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('table', { name: /共享账号/i })).not.toBeInTheDocument()
     expect(fetchMock).not.toHaveBeenCalledWith('/api/passauth/accounts', expect.anything())
   })
@@ -252,6 +293,7 @@ describe('PassAuth UI', () => {
 
     render(<App />)
 
+    await openPermissionManagement(user)
     await user.click(await screen.findByRole('button', { name: /查看 operator/i }))
     await user.click(screen.getByRole('switch', { name: /stoka 模块访问/i }))
 
@@ -271,6 +313,7 @@ describe('PassAuth UI', () => {
 
     render(<App />)
 
+    await openPermissionManagement(user)
     await user.click(await screen.findByRole('button', { name: /查看 operator/i }))
     await user.click(screen.getByRole('switch', { name: /formdesk 模块访问/i }))
 
@@ -299,6 +342,7 @@ describe('PassAuth UI', () => {
 
     render(<App />)
 
+    await openPermissionManagement(user)
     await user.click(await screen.findByRole('button', { name: /查看 operator/i }))
     await user.type(screen.getByLabelText(/输入 operator 确认状态变更/i), 'operator')
     await user.click(screen.getByRole('button', { name: /停用账号/i }))
@@ -319,6 +363,7 @@ describe('PassAuth UI', () => {
 
     render(<App />)
 
+    await openPermissionManagement(user)
     await user.click(await screen.findByRole('button', { name: /查看 operator/i }))
     await user.click(screen.getByRole('button', { name: /重置密码/i }))
     await user.type(screen.getByLabelText(/临时密码/i), 'new-password')
@@ -347,7 +392,7 @@ describe('PassAuth UI', () => {
 
     render(<App />)
 
-    await screen.findByRole('heading', { name: /passauth 账号管理/i })
+    await screen.findByRole('heading', { name: /我的账号/i })
     await user.type(screen.getByLabelText(/当前密码/i), 'old-password')
     await user.type(screen.getByLabelText(/^新密码$/i), 'new-password')
     await user.click(screen.getByRole('button', { name: /修改密码/i }))
@@ -359,7 +404,25 @@ describe('PassAuth UI', () => {
         body: JSON.stringify({ currentPassword: 'old-password', newPassword: 'new-password' }),
       }),
     )
-    expect(await screen.findByText(/密码修改成功/i)).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /PassAuth 登录/i })).toBeInTheDocument()
+  })
+
+  it('sidebar logout exits PassAuth back to login', async () => {
+    const fetchMock = mockFetchForAdmin()
+    const user = userEvent.setup()
+
+    render(<App />)
+
+    await screen.findByRole('heading', { name: /我的账号/i })
+    await user.click(screen.getByRole('button', { name: /退出登录/i }))
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/auth/logout',
+      expect.objectContaining({
+        method: 'POST',
+      }),
+    )
+    expect(await screen.findByRole('heading', { name: /PassAuth 登录/i })).toBeInTheDocument()
   })
 
   it('admin can manage FormDesk customer permissions and Stoka role from PassAuth', async () => {
@@ -368,6 +431,7 @@ describe('PassAuth UI', () => {
 
     render(<App />)
 
+    await openPermissionManagement(user)
     await user.click(await screen.findByRole('button', { name: /查看 operator/i }))
 
     expect(await screen.findByRole('heading', { name: /FormDesk 客户权限/i })).toBeInTheDocument()
@@ -407,6 +471,7 @@ describe('PassAuth UI', () => {
 
     render(<App />)
 
+    await openPermissionManagement(user)
     await user.click(await screen.findByRole('button', { name: /查看 admin/i }))
 
     expect(screen.getByText(/当前登录管理员不能在这里修改自己的账号状态/i)).toBeInTheDocument()
@@ -420,6 +485,7 @@ describe('PassAuth UI', () => {
 
     render(<App />)
 
+    await openPermissionManagement(user)
     await user.click(await screen.findByRole('button', { name: /查看 operator/i }))
     await screen.findByRole('heading', { name: /FormDesk 客户权限/i })
 

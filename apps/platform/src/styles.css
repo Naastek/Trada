@@ -1,5 +1,10 @@
 :root {
   color-scheme: light;
+  --accent: #1f5b3d;
+  --sidebar-bg: #102f27;
+  --sidebar-text: #f7f4ec;
+  --sidebar-muted: rgba(247, 244, 236, 0.7);
+  --sidebar-hover: rgba(247, 244, 236, 0.12);
   background: #f4f5f2;
   color: #17201c;
   font-family:
@@ -169,6 +174,170 @@ label {
 .module-launcher-link:hover {
   border-color: #8fb3a2;
   background: #f4faf6;
+}
+
+.passauth-layout {
+  display: grid;
+  grid-template-columns: 244px minmax(0, 1fr);
+  min-height: 100vh;
+}
+
+.passauth-sidebar {
+  position: sticky;
+  top: 0;
+  display: grid;
+  grid-template-rows: auto auto auto 1fr auto;
+  gap: 16px;
+  height: 100vh;
+  overflow: auto;
+  background: var(--sidebar-bg);
+  color: var(--sidebar-text);
+  padding: 18px 14px;
+}
+
+.passauth-sidebar-brand {
+  display: grid;
+  gap: 2px;
+}
+
+.passauth-sidebar-brand .eyebrow {
+  color: var(--sidebar-muted);
+}
+
+.passauth-sidebar-brand strong {
+  font-size: 18px;
+  line-height: 1.2;
+}
+
+.passauth-sidebar-account {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid rgba(247, 244, 236, 0.14);
+  border-radius: 8px;
+  background: rgba(247, 244, 236, 0.08);
+  padding: 10px;
+}
+
+.passauth-sidebar-account div {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.passauth-sidebar-account strong,
+.passauth-sidebar-account span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.passauth-sidebar-account span,
+.passauth-platform-switch p {
+  color: var(--sidebar-muted);
+  font-size: 12px;
+}
+
+.passauth-sidebar-nav,
+.passauth-platform-switch {
+  display: grid;
+  gap: 7px;
+}
+
+.passauth-platform-switch {
+  align-self: start;
+}
+
+.passauth-platform-switch p {
+  margin: 0;
+  font-weight: 750;
+}
+
+.passauth-nav-item,
+.passauth-platform-link {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 36px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--sidebar-muted);
+  padding: 8px 10px;
+  text-align: left;
+  text-decoration: none;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.passauth-nav-item:hover,
+.passauth-nav-item:focus-visible,
+.passauth-nav-item.is-active,
+.passauth-platform-link:hover,
+.passauth-platform-link:focus-visible {
+  background: var(--sidebar-hover);
+  color: var(--sidebar-text);
+}
+
+.passauth-nav-item.is-active {
+  font-weight: 750;
+}
+
+.passauth-logout {
+  align-self: end;
+}
+
+.passauth-main {
+  min-width: 0;
+  padding: 20px;
+}
+
+.account-dashboard,
+.manager-screen {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+}
+
+.account-dashboard-header {
+  border-bottom: 1px solid #d8ddd8;
+}
+
+.account-summary-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 0.8fr);
+  gap: 14px;
+  align-items: stretch;
+}
+
+.account-card,
+.platform-switch-panel {
+  width: 100%;
+}
+
+.compact-field-list {
+  border-bottom: 0;
+  padding: 0;
+}
+
+.account-module-grid {
+  display: grid;
+  gap: 8px;
+}
+
+.account-module-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 34px;
+  border: 1px solid #e2e7e2;
+  border-radius: 6px;
+  background: #fbfcfb;
+  padding: 6px 9px;
+  color: #17201c;
+  font-size: 13px;
+  font-weight: 700;
 }
 
 .module-launcher-link span {
@@ -645,6 +814,21 @@ label {
 }
 
 @media (max-width: 960px) {
+  .passauth-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .passauth-sidebar {
+    position: static;
+    grid-template-rows: none;
+    height: auto;
+  }
+
+  .passauth-sidebar-nav,
+  .passauth-platform-switch {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .manager-layout {
     grid-template-columns: 1fr;
   }
@@ -656,12 +840,17 @@ label {
 
 @media (max-width: 640px) {
   .admin-shell,
-  .login-shell {
+  .login-shell,
+  .passauth-main {
     padding: 12px;
   }
 
   .admin-header {
     display: grid;
+  }
+
+  .account-summary-grid {
+    grid-template-columns: 1fr;
   }
 
   .filters-bar {
@@ -682,6 +871,11 @@ label {
   }
 
   .module-launcher-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .passauth-sidebar-nav,
+  .passauth-platform-switch {
     grid-template-columns: 1fr;
   }
 }

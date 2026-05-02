@@ -169,6 +169,17 @@ function statusFromError(error: unknown): number | null {
   return typeof status === 'number' && status >= 400 && status < 500 ? status : null
 }
 
+function toCurrentAccount(repository: PlatformRepository, account: ReturnType<PlatformRepository['getAccountById']>) {
+  if (!account) {
+    return null
+  }
+
+  return {
+    ...toPublicAccount(account),
+    grants: repository.listModuleGrants(account.id),
+  }
+}
+
 export function createApp(repository: PlatformRepository, options: CreateAppOptions = {}) {
   const app = express()
   const sessionCookieName = options.sessionCookieName ?? 'passauth_session'
@@ -203,7 +214,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
       path: sessionCookiePath,
       maxAge: 1000 * 60 * 60 * 24 * 30,
     })
-    response.json({ account: toPublicAccount(account) })
+    response.json({ account: toCurrentAccount(repository, account) })
   })
 
   app.post('/api/auth/logout', (request, response) => {
@@ -220,7 +231,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
 
   app.get('/api/auth/me', (request, response) => {
     const account = (request as AuthenticatedRequest).currentAccount
-    response.json({ account: account ? toPublicAccount(account) : null })
+    response.json({ account: toCurrentAccount(repository, account ?? null) })
   })
 
   app.post('/api/auth/password', (request, response) => {

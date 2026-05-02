@@ -11,9 +11,11 @@ export interface PublicAccount {
   updatedAt: string
 }
 
-export interface AccountWithGrants extends PublicAccount {
+export interface CurrentAccount extends PublicAccount {
   grants: ModuleGrant[]
 }
+
+export type AccountWithGrants = CurrentAccount
 
 export interface FormDeskCustomerPermissionOption {
   id: string
@@ -93,11 +95,11 @@ async function requestJson<T>(path: string, options: RequestInit = {}): Promise<
 }
 
 export async function getCurrentAccount() {
-  return requestJson<{ account: PublicAccount | null }>('/api/auth/me')
+  return requestJson<{ account: CurrentAccount | null }>('/api/auth/me')
 }
 
 export async function login(username: string, password: string) {
-  return requestJson<{ account: PublicAccount }>('/api/auth/login', {
+  return requestJson<{ account: CurrentAccount }>('/api/auth/login', {
     method: 'POST',
     body: JSON.stringify({ username, password }),
   })
