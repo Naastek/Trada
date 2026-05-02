@@ -62,7 +62,10 @@ describe('seed data', () => {
       "select count(*)::int as count from customer_dc_warehouse_routes where route_role = 'backup'",
     )
     const parameterLabels = await pool.query(
-      "select key, label from parameters where key in ('production_days', 'shipment_delay_alert_days') order by key",
+      "select key, label, value_json from parameters where key in ('production_days', 'safety_stock_ratio') order by key",
+    )
+    const removedParameters = await pool.query(
+      "select key from parameters where key in ('planning_horizon_days', 'safety_stock_days', 'shipment_delay_alert_days') order by key",
     )
     const users = await pool.query("select count(*)::int as count from users where username = 'admin'")
 
@@ -160,9 +163,10 @@ describe('seed data', () => {
     ])
     expect(backupRoutes.rows[0].count).toBe(0)
     expect(parameterLabels.rows).toEqual([
-      { key: 'production_days', label: '上游准备周期' },
-      { key: 'shipment_delay_alert_days', label: '未来供应延误预警阈值' },
+      { key: 'production_days', label: '上游准备周期', value_json: 15 },
+      { key: 'safety_stock_ratio', label: '默认安全库存比例', value_json: 10 },
     ])
+    expect(removedParameters.rows).toEqual([])
     expect(users.rows[0].count).toBe(1)
   })
 

@@ -326,6 +326,71 @@ describe('App account management', () => {
     expect(screen.getByRole('button', { name: '打开手机菜单' })).toBeInTheDocument()
   })
 
+  it('turns the alert center into a focused risk workspace with filters', async () => {
+    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'alerts')
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+
+      if (url === '/api/me') {
+        return jsonResponse({ user: adminUser })
+      }
+
+      if (url === '/api/alerts') {
+        return rowsResponse([
+          {
+            id: 'ALERT-1',
+            alert_type: 'current_shortage',
+            risk_level: 'P1',
+            customer_id: 'CUST-1',
+            dc_id: 'DC-1',
+            product_id: 'PROD-1',
+            affected_qty_ton: '80.000',
+            affected_date: '2026-05-02',
+            reason: '当前库存不足',
+            suggested_action: '补充未来供应',
+            status: 'open',
+            created_at: '2026-05-02T08:00:00.000Z',
+          },
+          {
+            id: 'ALERT-2',
+            alert_type: 'master_data_missing',
+            risk_level: 'P2',
+            customer_id: 'CUST-2',
+            dc_id: 'DC-2',
+            product_id: 'PROD-2',
+            affected_qty_ton: null,
+            affected_date: null,
+            reason: '客户 DC 未配置供货仓映射',
+            suggested_action: '维护默认供货仓',
+            status: 'completed',
+            created_at: '2026-05-02T09:00:00.000Z',
+          },
+        ])
+      }
+
+      return rowsResponse()
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '预警中心' })).toBeInTheDocument()
+    expect(screen.getByText('未处理预警')).toBeInTheDocument()
+    expect(screen.getByText('高优先级')).toBeInTheDocument()
+    expect(screen.getByText('主数据预警')).toBeInTheDocument()
+    expect(screen.getByLabelText('风险等级')).toBeInTheDocument()
+    expect(screen.getByLabelText('预警类型')).toBeInTheDocument()
+    expect(screen.getByLabelText('处理状态')).toBeInTheDocument()
+
+    await userEvent.selectOptions(screen.getByLabelText('风险等级'), 'P1')
+
+    expect(screen.getByText('当前库存不足')).toBeInTheDocument()
+    expect(screen.queryByText('客户 DC 未配置供货仓映射')).not.toBeInTheDocument()
+
+    await userEvent.selectOptions(screen.getByLabelText('处理状态'), 'completed')
+
+    expect(screen.getByText('暂无匹配预警')).toBeInTheDocument()
+  })
+
   it('requires typed confirmation before restoring a backup from settings', async () => {
     window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'settings')
     const requests: Array<{ url: string; init?: RequestInit }> = []

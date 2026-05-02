@@ -38,6 +38,7 @@ type BackupPayload = {
 }
 
 const backupTableSet = new Set<string>(backupTables)
+const retiredParameterKeys = new Set(['planning_horizon_days', 'safety_stock_days', 'shipment_delay_alert_days'])
 
 function backupDir() {
   return path.resolve(env.BACKUP_DIR)
@@ -99,17 +100,15 @@ function parseBackupPayload(raw: string): BackupPayload {
 }
 
 async function readBackupTableColumns(pool: Queryable): Promise<Map<string, Set<string>>> {
-  const result = await pool.query<{ table_name: string; column_name: string }>(
-    `select table_name, column_name
-     from information_schema.columns
-     where table_schema = 'public' and table_name = any($1)`,
-    [backupTables],
-  )
   const columnsByTable = new Map<string, Set<string>>()
-  for (const row of result.rows) {
-    const columns = columnsByTable.get(row.table_name) ?? new Set<string>()
-    columns.add(row.column_name)
-    columnsByTable.set(row.table_name, columns)
+  for (const table of backupTables) {
+    const result = await pool.query<{ column_name: string }>(
+      `select column_name
+       from information_schema.columns
+       where table_schema = 'public' and table_name = $1`,
+      [table],
+    )
+    columnsByTable.set(table, new Set(result.rows.map((row) => row.column_name)))
   }
   return columnsByTable
 }
@@ -117,6 +116,28 @@ async function readBackupTableColumns(pool: Queryable): Promise<Map<string, Set<
 function normalizeBackupRow(table: (typeof backupTables)[number], row: Record<string, unknown>) {
   if (table === 'product_customer_bindings' && row.status !== undefined && row.status !== 'active') {
     return null
+  }
+  if (table === 'parameters') {
+    const key = String(row.key ?? '')
+    if (retiredParameterKeys.has(key)) {
+      return null
+    }
+    if (key === 'safety_stock_ratio') {
+      return {
+        ...row,
+        value_json: row.value_json === 0.1 || row.value_json === '0.1' ? 10 : row.value_json,
+        label: '默认安全库存比例',
+        category: 'inventory',
+      }
+    }
+  }
+  if (table === 'demand_plans') {
+    const demandDate = row.demand_date
+    return {
+      ...row,
+      demand_start_date: row.demand_start_date ?? demandDate,
+      demand_end_date: row.demand_end_date ?? demandDate,
+    }
   }
   return row
 }

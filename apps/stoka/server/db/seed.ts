@@ -94,6 +94,7 @@ const futureSupplyParameterLabelMigration = 'future_supply_parameter_label_2026_
 const productionParameterLabelMigration = 'production_parameter_label_2026_05_01'
 const productCatalogMigration = 'product_catalog_tuweiyi_ziweiyi_2026_05_01'
 const productBindingMigration = 'product_customer_binding_scope_2026_05_01'
+const activeParameterDefaultsMigration = 'active_parameter_defaults_2026_05_02'
 
 const formDeskCompatibleUsers = [
   ['USER-JUNYU', 'junyu', '王钧宇', 'admin'],
@@ -107,10 +108,7 @@ const defaultParameters = [
   ['customs_days', 7, '清关周期', 'time'],
   ['port_to_warehouse_days', 3, '港到仓周期', 'time'],
   ['inspection_delay_days', 0, '查验延误天数', 'time'],
-  ['safety_stock_days', 7, '安全库存天数', 'inventory'],
-  ['safety_stock_ratio', 0.1, '安全库存比例', 'inventory'],
-  ['shipment_delay_alert_days', 3, '未来供应延误预警阈值', 'alert'],
-  ['planning_horizon_days', 180, '计划周期', 'calculation'],
+  ['safety_stock_ratio', 10, '默认安全库存比例', 'inventory'],
 ] as const
 
 function createInitialPassword(username: string): string {
@@ -484,6 +482,35 @@ async function applyProductionParameterLabel(pool: Queryable): Promise<void> {
   )
 }
 
+async function applyActiveParameterDefaults(pool: Queryable): Promise<void> {
+  await ensureSeedDataMigrationsTable(pool)
+  const applied = await pool.query('select 1 from seed_data_migrations where migration_name = $1', [
+    activeParameterDefaultsMigration,
+  ])
+  if (applied.rowCount && applied.rowCount > 0) {
+    return
+  }
+
+  await pool.query(
+    `delete from parameters
+     where key in ('planning_horizon_days', 'safety_stock_days', 'shipment_delay_alert_days')`,
+  )
+  await pool.query(
+    `update parameters
+     set label = '默认安全库存比例',
+         value_json = case when value_json = '0.1'::jsonb then '10'::jsonb else value_json end,
+         category = 'inventory',
+         updated_at = now()
+     where key = 'safety_stock_ratio'`,
+  )
+  await pool.query(
+    `insert into seed_data_migrations (migration_name)
+     values ($1)
+     on conflict (migration_name) do nothing`,
+    [activeParameterDefaultsMigration],
+  )
+}
+
 async function applyProductCatalogMigration(pool: Queryable): Promise<void> {
   await pool.query(`
     create table if not exists seed_data_migrations (
@@ -609,6 +636,7 @@ export async function seedDatabase(pool: Queryable = createPool(), options: Seed
   }
   await applyProductionParameterLabel(pool)
   await applyFutureSupplyParameterLabel(pool)
+  await applyActiveParameterDefaults(pool)
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

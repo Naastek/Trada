@@ -287,6 +287,25 @@ describe('master data api', () => {
     expect(updated.body.row.warehouseType).toBe('星双耀港口大仓')
   })
 
+  it('uses the default safety stock ratio when creating a customer DC without an override', async () => {
+    const { app } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await agent.patch('/api/parameters/safety_stock_ratio').send({ value: 12 }).expect(200)
+
+    const created = await agent
+      .post('/api/customer-dcs')
+      .send({
+        id: 'DC-SAFETY-DEFAULT',
+        customerId: 'CUST-001',
+        dcCode: 'DC-SAFETY-DEFAULT',
+        dcName: '默认安全库存 DC',
+      })
+      .expect(201)
+
+    expect(created.body.row.safetyStockRatio).toBe('12.00')
+  })
+
   it('does not allow changing current supply relation identity or status', async () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)

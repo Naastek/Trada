@@ -49,6 +49,19 @@ describe('schema', () => {
     expect(result.rows.map((row) => row.column_name)).toContain('demand_split_ratio')
   })
 
+  it('stores demand-level start and end dates', async () => {
+    const pool = await createTestPool(false)
+    const result = await pool.query<{ column_name: string }>(
+      `select column_name
+       from information_schema.columns
+       where table_schema = 'public' and table_name = 'demand_plans'`,
+    )
+    const columns = result.rows.map((row) => row.column_name)
+
+    expect(columns).toContain('demand_start_date')
+    expect(columns).toContain('demand_end_date')
+  })
+
   it('does not store inventory batch fields', async () => {
     const pool = await createTestPool(false)
     const result = await pool.query<{ column_name: string }>(

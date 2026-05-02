@@ -139,6 +139,8 @@ type DemandRow = {
   product_id: string
   demand_type: string
   demand_date: string
+  demand_start_date: string
+  demand_end_date: string
   quantity_ton: string
   source: string
   status: string
@@ -177,6 +179,8 @@ type ShipmentRow = {
   etd: string | null
   atd: string | null
   ata: string | null
+  production_days: number
+  ocean_days: number
   customs_days: number
   inspection_delay_days: number
   port_to_warehouse_days: number
@@ -555,6 +559,23 @@ function parameterLabel(row: ParameterRow | Record<string, unknown>) {
   return String(row.key) === 'production_days' ? '上游准备周期' : String(row.label)
 }
 
+function parameterNumber(data: AppData, key: string, fallback: number) {
+  const value = data.parameters.find((row) => row.key === key)?.value_json
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? parsed : fallback
+}
+
+function parameterInputText(data: AppData, key: string, fallback: number) {
+  return numberInputText(parameterNumber(data, key, fallback))
+}
+
+function demandRangeText(row: DemandRow | Record<string, unknown>) {
+  const start = dateOnly(String(row.demand_start_date ?? row.demand_date ?? ''))
+  const end = dateOnly(String(row.demand_end_date ?? row.demand_date ?? ''))
+  if (!start && !end) return '-'
+  return start === end || !end ? start : `${start} 至 ${end}`
+}
+
 function compactDateTime(value: string | null | undefined) {
   if (!value) return '-'
   const text = String(value)
@@ -607,6 +628,26 @@ const shipmentStatusOptions = [
   { value: 'inspection', label: '查验' },
   { value: 'stored', label: '入库' },
   { value: 'exception', label: '异常' },
+  { value: 'cancelled', label: '已取消' },
+]
+
+const alertRiskOptions = [
+  { value: 'P0', label: 'P0' },
+  { value: 'P1', label: 'P1' },
+  { value: 'P2', label: 'P2' },
+  { value: 'P3', label: 'P3' },
+]
+
+const alertTypeOptions = [
+  { value: 'current_shortage', label: '当前缺口' },
+  { value: 'future_shortage', label: '未来缺口' },
+  { value: 'master_data_missing', label: '主数据缺失' },
+  { value: 'master_data_invalid', label: '主数据异常' },
+]
+
+const alertStatusOptions = [
+  { value: 'open', label: '未处理' },
+  { value: 'completed', label: '已完成' },
   { value: 'cancelled', label: '已取消' },
 ]
 
@@ -1024,6 +1065,10 @@ function optionLabel(options: Array<{ value: string; label: string }>, value: st
   return options.find((option) => option.value === value)?.label ?? value
 }
 
+function alertTypeLabel(value: unknown) {
+  return optionLabel(alertTypeOptions, String(value))
+}
+
 function Badge({ value }: { value: string | null | undefined }) {
   const text = value ?? '-'
   return <span className={`badge badge--${text.toLowerCase()}`}>{statusLabels[text] ?? text}</span>
@@ -1244,14 +1289,16 @@ function DemandPage({ data, reload }: { data: AppData; reload: () => Promise<voi
     dcId: '',
     productId: '',
     demandType: 'estimated',
-    demandDate: todayLocalDate(),
+    demandStartDate: todayLocalDate(),
+    demandEndDate: todayLocalDate(),
     quantityTon: '',
   }
   const blankHistoricalForm = {
     customerId: defaultHistoricalCustomerId,
     dcId: '',
     productId: '',
-    demandDate: todayLocalDate(),
+    demandStartDate: todayLocalDate(),
+    demandEndDate: todayLocalDate(),
     lastYearQtyTon: '',
     twoYearsAgoQtyTon: '',
     manualAdjustmentRate: '0',
@@ -1272,7 +1319,7 @@ function DemandPage({ data, reload }: { data: AppData; reload: () => Promise<voi
   const historicalBase = (n(historicalForm.lastYearQtyTon) + n(historicalForm.twoYearsAgoQtyTon)) / 2
   const historicalFinal = historicalBase * (1 + n(historicalForm.manualAdjustmentRate) / 100)
   const rowsByDate = useMemo(
-    () => [...data.demands].sort((a, b) => `${a.demand_date}${a.customer_name}${a.dc_name}`.localeCompare(`${b.demand_date}${b.customer_name}${b.dc_name}`)),
+    () => [...data.demands].sort((a, b) => `${a.demand_start_date ?? a.demand_date}${a.customer_name}${a.dc_name}`.localeCompare(`${b.demand_start_date ?? b.demand_date}${b.customer_name}${b.dc_name}`)),
     [data.demands],
   )
   const visibleDemandIds = useMemo(() => rowsByDate.map((row) => row.id), [rowsByDate])
@@ -1304,7 +1351,8 @@ function DemandPage({ data, reload }: { data: AppData; reload: () => Promise<voi
     setForm({
       ...blankForm,
       customerId: defaultCustomerId,
-      demandDate: todayLocalDate(),
+      demandStartDate: todayLocalDate(),
+      demandEndDate: todayLocalDate(),
     })
     setShowModal(true)
   }
@@ -1313,7 +1361,8 @@ function DemandPage({ data, reload }: { data: AppData; reload: () => Promise<voi
     setHistoricalForm({
       ...blankHistoricalForm,
       customerId: defaultHistoricalCustomerId,
-      demandDate: todayLocalDate(),
+      demandStartDate: todayLocalDate(),
+      demandEndDate: todayLocalDate(),
     })
     setShowHistoricalModal(true)
   }
@@ -1326,7 +1375,8 @@ function DemandPage({ data, reload }: { data: AppData; reload: () => Promise<voi
       dcId: row.dc_id,
       productId: row.product_id,
       demandType: row.demand_type === 'estimated' ? 'estimated' : 'precise',
-      demandDate: dateOnly(row.demand_date),
+      demandStartDate: dateOnly(row.demand_start_date ?? row.demand_date),
+      demandEndDate: dateOnly(row.demand_end_date ?? row.demand_date),
       quantityTon: numberInputText(row.quantity_ton),
     })
     setShowModal(true)
@@ -1341,7 +1391,8 @@ function DemandPage({ data, reload }: { data: AppData; reload: () => Promise<voi
         dcId: isCustomerTotalEstimate ? undefined : form.dcId,
         productId: form.productId,
         demandType: form.demandType,
-        demandDate: form.demandDate,
+        demandStartDate: form.demandStartDate,
+        demandEndDate: form.demandEndDate,
         quantityTon: form.quantityTon,
       }
       if (editingId) {
@@ -1372,7 +1423,7 @@ function DemandPage({ data, reload }: { data: AppData; reload: () => Promise<voi
 
   async function deleteDemand(row: DemandRow) {
     setMessage('')
-    if (!window.confirm(`确认删除 ${row.customer_name} ${dateOnly(row.demand_date)} 的需求？`)) return
+    if (!window.confirm(`确认删除 ${row.customer_name} ${demandRangeText(row)} 的需求？`)) return
     try {
       await deleteJson(`/api/demands/${row.id}`)
       await reload()
@@ -1445,7 +1496,8 @@ function DemandPage({ data, reload }: { data: AppData; reload: () => Promise<voi
                 { value: 'precise', label: '精确' },
               ]}
             />
-            <Field label="需求日期" required type="date" value={form.demandDate} onChange={(demandDate) => setForm({ ...form, demandDate })} />
+            <Field label="需求开始日期" required type="date" value={form.demandStartDate} onChange={(demandStartDate) => setForm({ ...form, demandStartDate })} />
+            <Field label="需求结束日期" required type="date" value={form.demandEndDate} onChange={(demandEndDate) => setForm({ ...form, demandEndDate })} />
             <Field label="吨数" required type="number" value={form.quantityTon} onChange={(quantityTon) => setForm({ ...form, quantityTon })} />
             <div className="form-actions">
               <button className="primary-button" type="submit">{editingId ? '保存修改' : '新增需求'}</button>
@@ -1476,7 +1528,8 @@ function DemandPage({ data, reload }: { data: AppData; reload: () => Promise<voi
               onChange={(productId) => setHistoricalForm({ ...historicalForm, productId })}
               options={historicalProductOptions.map((row) => ({ value: row.id, label: row.product_name }))}
             />
-            <Field label="需求日期" required type="date" value={historicalForm.demandDate} onChange={(demandDate) => setHistoricalForm({ ...historicalForm, demandDate })} />
+            <Field label="需求开始日期" required type="date" value={historicalForm.demandStartDate} onChange={(demandStartDate) => setHistoricalForm({ ...historicalForm, demandStartDate })} />
+            <Field label="需求结束日期" required type="date" value={historicalForm.demandEndDate} onChange={(demandEndDate) => setHistoricalForm({ ...historicalForm, demandEndDate })} />
             <Field label="去年同期吨数" required type="number" value={historicalForm.lastYearQtyTon} onChange={(lastYearQtyTon) => setHistoricalForm({ ...historicalForm, lastYearQtyTon })} />
             <Field label="前年同期吨数" required type="number" value={historicalForm.twoYearsAgoQtyTon} onChange={(twoYearsAgoQtyTon) => setHistoricalForm({ ...historicalForm, twoYearsAgoQtyTon })} />
             <Field label="人工调整%" type="number" value={historicalForm.manualAdjustmentRate} onChange={(manualAdjustmentRate) => setHistoricalForm({ ...historicalForm, manualAdjustmentRate })} />
@@ -1520,14 +1573,14 @@ function DemandPage({ data, reload }: { data: AppData; reload: () => Promise<voi
                     <input
                       className="row-checkbox"
                       type="checkbox"
-                      aria-label={`选择 ${String(row.customer_name)} ${dateOnly(String(row.demand_date))}`}
+                      aria-label={`选择 ${String(row.customer_name)} ${demandRangeText(row)}`}
                       checked={selectedDemandIds.includes(id)}
                       onChange={() => setSelectedDemandIds((prev) => toggleSelection(prev, id))}
                     />
                   )
                 },
               },
-              { key: 'date', title: '日期', render: (row) => dateOnly(String(row.demand_date)) },
+              { key: 'date', title: '需求周期', render: (row) => demandRangeText(row) },
               { key: 'customer', title: '客户', render: (row) => String(row.customer_name) },
               { key: 'dc', title: 'DC', render: (row) => cleanDcDisplay(String(row.dc_name), String(row.customer_name)) },
               { key: 'product', title: '产品', render: (row) => String(row.product_name) },
@@ -1894,10 +1947,13 @@ function ShipmentPage({ data, reload }: { data: AppData; reload: () => Promise<v
     origin: string
     destinationPort: string
     targetWarehouseId: string
+    plannedProductionDate: string
     etd: string
     atd: string
     eta: string
     ata: string
+    productionDays: string
+    oceanDays: string
     customsDays: string
     inspectionDelayDays: string
     portToWarehouseDays: string
@@ -1918,13 +1974,16 @@ function ShipmentPage({ data, reload }: { data: AppData; reload: () => Promise<v
     origin: '印尼',
     destinationPort: defaultWarehouse?.port_name ?? '',
     targetWarehouseId: defaultWarehouse?.id ?? '',
+    plannedProductionDate: '',
     etd: '',
     atd: '',
     eta: '',
     ata: '',
-    customsDays: '7',
-    inspectionDelayDays: '0',
-    portToWarehouseDays: '3',
+    productionDays: parameterInputText(data, 'production_days', 15),
+    oceanDays: parameterInputText(data, 'ocean_days', 30),
+    customsDays: parameterInputText(data, 'customs_days', 7),
+    inspectionDelayDays: parameterInputText(data, 'inspection_delay_days', 0),
+    portToWarehouseDays: parameterInputText(data, 'port_to_warehouse_days', 3),
     status: 'planned',
     remark: '',
   }
@@ -2048,6 +2107,7 @@ function ShipmentPage({ data, reload }: { data: AppData; reload: () => Promise<v
       origin: '印尼',
       destinationPort: defaultWarehouse?.port_name ?? '',
       targetWarehouseId: defaultWarehouse?.id ?? '',
+      plannedProductionDate: '',
       eta: todayLocalDate(),
     })
     setShipmentLines([blankLine()])
@@ -2063,10 +2123,13 @@ function ShipmentPage({ data, reload }: { data: AppData; reload: () => Promise<v
       origin: row.origin ?? '印尼',
       destinationPort: targetWarehouse?.port_name ?? row.destination_port,
       targetWarehouseId: row.target_warehouse_id,
+      plannedProductionDate: dateOnly(row.planned_production_date),
       etd: dateOnly(row.etd),
       atd: dateOnly(row.atd),
       eta: dateOnly(row.eta),
       ata: dateOnly(row.ata),
+      productionDays: String(row.production_days),
+      oceanDays: String(row.ocean_days),
       customsDays: String(row.customs_days),
       inspectionDelayDays: String(row.inspection_delay_days),
       portToWarehouseDays: String(row.port_to_warehouse_days),
@@ -2183,9 +2246,12 @@ function ShipmentPage({ data, reload }: { data: AppData; reload: () => Promise<v
                 </div>
               ))}
             </div>
+            <Field label="计划生产日期" type="date" value={form.plannedProductionDate} onChange={(plannedProductionDate) => setForm({ ...form, plannedProductionDate })} />
+            <Field label="上游准备天数" type="number" value={form.productionDays} onChange={(productionDays) => setForm({ ...form, productionDays })} />
+            <Field label="海运天数" type="number" value={form.oceanDays} onChange={(oceanDays) => setForm({ ...form, oceanDays })} />
             <Field label="ETD" type="date" value={form.etd} onChange={(etd) => setForm({ ...form, etd })} />
             <Field label="ATD" type="date" value={form.atd} onChange={(atd) => setForm({ ...form, atd })} />
-            <Field label="ETA" required type="date" value={form.eta} onChange={(eta) => setForm({ ...form, eta })} />
+            <Field label="ETA" type="date" value={form.eta} onChange={(eta) => setForm({ ...form, eta })} />
             <Field label="ATA" type="date" value={form.ata} onChange={(ata) => setForm({ ...form, ata })} />
             <Field label="清关天数" type="number" value={form.customsDays} onChange={(customsDays) => setForm({ ...form, customsDays })} />
             <Field label="查验延误" type="number" value={form.inspectionDelayDays} onChange={(inspectionDelayDays) => setForm({ ...form, inspectionDelayDays })} />
@@ -2506,25 +2572,76 @@ function ShortagePage({ data }: { data: AppData }) {
   )
 }
 
+type AlertFilters = {
+  riskLevel: string
+  alertType: string
+  status: string
+}
+
 function AlertPage({ data }: { data: AppData }) {
+  const [filters, setFilters] = useState<AlertFilters>({ riskLevel: '', alertType: '', status: '' })
+  const visibleAlerts = data.alerts.filter((alert) => {
+    if (filters.riskLevel && alert.risk_level !== filters.riskLevel) return false
+    if (filters.alertType && alert.alert_type !== filters.alertType) return false
+    if (filters.status && alert.status !== filters.status) return false
+    return true
+  })
+  const openAlerts = data.alerts.filter((alert) => alert.status === 'open')
+  const urgentAlerts = data.alerts.filter((alert) => ['P0', 'P1'].includes(alert.risk_level))
+  const masterDataAlerts = data.alerts.filter((alert) => alert.alert_type.startsWith('master_data'))
+
   return (
     <Page eyebrow="ALERT" title="预警中心">
-      <Panel title="预警列表">
-        <DataTable
-          rows={data.alerts as unknown as Record<string, unknown>[]}
-          columns={[
-            { key: 'type', title: '类型', render: (row) => String(row.alert_type) },
-            { key: 'risk', title: '等级', render: (row) => <Badge value={String(row.risk_level)} /> },
-            { key: 'customer', title: '客户', render: (row) => customerName(data, String(row.customer_id ?? '')) },
-            { key: 'dc', title: 'DC', render: (row) => dcName(data, String(row.dc_id ?? '')) },
-            { key: 'product', title: '产品', render: (row) => productName(data, String(row.product_id ?? '')) },
-            { key: 'qty', title: '影响吨数', render: (row) => row.affected_qty_ton ? ton(row.affected_qty_ton) : '-' },
-            { key: 'date', title: '影响日期', render: (row) => dateOnly(String(row.affected_date ?? '')) },
-            { key: 'reason', title: '原因', render: (row) => String(row.reason) },
-            { key: 'status', title: '状态', render: (row) => <Badge value={String(row.status)} /> },
+      <div className="stack">
+        <StatGrid
+          stats={[
+            { label: '未处理预警', value: openAlerts.length, tone: openAlerts.length > 0 ? 'danger' : 'ok' },
+            { label: '高优先级', value: urgentAlerts.length, tone: urgentAlerts.length > 0 ? 'danger' : 'ok' },
+            { label: '主数据预警', value: masterDataAlerts.length, tone: masterDataAlerts.length > 0 ? 'danger' : 'ok' },
+            { label: '当前筛选结果', value: `${visibleAlerts.length} / ${data.alerts.length}` },
           ]}
         />
-      </Panel>
+        <Panel title="预警筛选">
+          <div className="form-grid form-grid--filters">
+            <SelectField
+              label="风险等级"
+              value={filters.riskLevel}
+              onChange={(riskLevel) => setFilters((prev) => ({ ...prev, riskLevel }))}
+              options={alertRiskOptions}
+            />
+            <SelectField
+              label="预警类型"
+              value={filters.alertType}
+              onChange={(alertType) => setFilters((prev) => ({ ...prev, alertType }))}
+              options={alertTypeOptions}
+            />
+            <SelectField
+              label="处理状态"
+              value={filters.status}
+              onChange={(status) => setFilters((prev) => ({ ...prev, status }))}
+              options={alertStatusOptions}
+            />
+          </div>
+        </Panel>
+        <Panel title="预警列表">
+          <DataTable
+            rows={visibleAlerts as unknown as Record<string, unknown>[]}
+            empty="暂无匹配预警"
+            columns={[
+              { key: 'type', title: '类型', render: (row) => alertTypeLabel(row.alert_type) },
+              { key: 'risk', title: '等级', render: (row) => <Badge value={String(row.risk_level)} /> },
+              { key: 'customer', title: '客户', render: (row) => customerName(data, String(row.customer_id ?? '')) },
+              { key: 'dc', title: 'DC', render: (row) => dcName(data, String(row.dc_id ?? '')) },
+              { key: 'product', title: '产品', render: (row) => productName(data, String(row.product_id ?? '')) },
+              { key: 'qty', title: '影响吨数', render: (row) => row.affected_qty_ton ? ton(row.affected_qty_ton) : '-' },
+              { key: 'date', title: '影响日期', render: (row) => dateOnly(String(row.affected_date ?? '')) },
+              { key: 'reason', title: '原因', render: (row) => String(row.reason) },
+              { key: 'action', title: '建议动作', render: (row) => String(row.suggested_action) },
+              { key: 'status', title: '状态', render: (row) => <Badge value={String(row.status)} /> },
+            ]}
+          />
+        </Panel>
+      </div>
     </Page>
   )
 }
@@ -2846,7 +2963,16 @@ function CustomerCenterPage({ data, reload }: { data: AppData; reload: () => Pro
   const [selectedCustomerId, setSelectedCustomerId] = useState(data.customers[0]?.id ?? '')
   const blankCustomer: CustomerForm = { id: '', customerCode: '', customerName: '', demandMode: 'estimated_precise', defaultForecastMethod: '' }
   const blankBinding: BindingForm = { productId: '', customerId: selectedCustomerId }
-  const blankDc: DcForm = { id: '', customerId: selectedCustomerId, dcCode: '', dcName: '', region: '未分区', safetyStockRatio: '0', demandSplitRatio: '0', status: 'active' }
+  const blankDc: DcForm = {
+    id: '',
+    customerId: selectedCustomerId,
+    dcCode: '',
+    dcName: '',
+    region: '未分区',
+    safetyStockRatio: parameterInputText(data, 'safety_stock_ratio', 0),
+    demandSplitRatio: '0',
+    status: 'active',
+  }
   const blankRoute: RouteForm = { customerId: selectedCustomerId, dcId: '', warehouseId: '', routeRole: 'default', priority: '1', transportDays: '2', status: 'active' }
   const [customer, setCustomer] = useState(blankCustomer)
   const [binding, setBinding] = useState(blankBinding)

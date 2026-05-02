@@ -8,8 +8,49 @@ import { badRequest, notFound } from '../../shared/errors'
 const allowedDemandTypes = new Set(['estimated', 'precise'])
 const customerTotalEstimateSplitSource = 'customer_total_estimate_split'
 
-function dateInSourceYear(demandDate: string, sourceYear: number) {
-  return `${sourceYear}${demandDate.slice(4, 10)}`
+function shiftDateYears(date: string, yearOffset: number) {
+  const [year, month, day] = date.split('-').map(Number)
+  const shifted = new Date(Date.UTC(year + yearOffset, month - 1, day))
+  if (shifted.getUTCMonth() !== month - 1 || shifted.getUTCDate() !== day) {
+    badRequest('历史同期日期不存在')
+  }
+  return shifted.toISOString().slice(0, 10)
+}
+
+function dateText(value: unknown, label: string): string {
+  if (value instanceof Date) {
+    return value.toISOString().slice(0, 10)
+  }
+  const text = String(value ?? '').trim()
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+    badRequest(`${label}格式不正确`)
+  }
+  const [year, month, day] = text.split('-').map(Number)
+  const parsed = new Date(Date.UTC(year, month - 1, day))
+  if (
+    parsed.getUTCFullYear() !== year ||
+    parsed.getUTCMonth() !== month - 1 ||
+    parsed.getUTCDate() !== day
+  ) {
+    badRequest(`${label}格式不正确`)
+  }
+  return text
+}
+
+function demandPeriodFromInput(input: Record<string, unknown>, fallback?: { demandDate: string; start: string; end: string }) {
+  const start = dateText(input.demandStartDate ?? input.demandDate ?? fallback?.start, '需求开始日期')
+  const end = dateText(input.demandEndDate ?? input.demandDate ?? fallback?.end ?? start, '需求结束日期')
+  if (end < start) {
+    badRequest('需求结束日期不能早于开始日期')
+  }
+  const demandDate = dateText(
+    input.demandDate ?? (input.demandStartDate !== undefined || input.demandEndDate !== undefined ? end : fallback?.demandDate) ?? end,
+    '需求日期',
+  )
+  if (demandDate < start || demandDate > end) {
+    badRequest('需求日期必须在需求起止日期范围内')
+  }
+  return { demandDate, demandStartDate: start, demandEndDate: end }
 }
 
 function demandType(value: unknown) {
@@ -59,6 +100,8 @@ type DemandPayload = {
   productId: string
   demandType: string
   demandDate: string
+  demandStartDate: string
+  demandEndDate: string
   quantityTon: string
   source: string
 }
@@ -66,8 +109,8 @@ type DemandPayload = {
 async function insertDemand(pool: Queryable, userId: string | undefined, payload: DemandPayload): Promise<void> {
   await pool.query(
     `insert into demand_plans
-      (id, customer_id, dc_id, product_id, demand_type, demand_date, quantity_ton, source, status, created_by)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, 'confirmed', $9)`,
+      (id, customer_id, dc_id, product_id, demand_type, demand_date, demand_start_date, demand_end_date, quantity_ton, source, status, created_by)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'confirmed', $11)`,
     [
       payload.id,
       payload.customerId,
@@ -75,6 +118,8 @@ async function insertDemand(pool: Queryable, userId: string | undefined, payload
       payload.productId,
       payload.demandType,
       payload.demandDate,
+      payload.demandStartDate,
+      payload.demandEndDate,
       payload.quantityTon,
       payload.source,
       userId ?? null,
@@ -112,6 +157,8 @@ async function createCustomerTotalEstimatedDemand(
     productId: basePayload.productId,
     demandType: 'estimated',
     demandDate: basePayload.demandDate,
+    demandStartDate: basePayload.demandStartDate,
+    demandEndDate: basePayload.demandEndDate,
     quantityTon: splitQuantities[index],
     source: customerTotalEstimateSplitSource,
   }))
@@ -126,6 +173,8 @@ async function createCustomerTotalEstimatedDemand(
     productId: basePayload.productId,
     demandType: 'estimated',
     demandDate: basePayload.demandDate,
+    demandStartDate: basePayload.demandStartDate,
+    demandEndDate: basePayload.demandEndDate,
     totalQuantityTon: toFixedTon(basePayload.quantityTon),
     source: customerTotalEstimateSplitSource,
     rows,
@@ -145,6 +194,7 @@ export async function createDemand(pool: Queryable, userId: string | undefined, 
   const productId = String(input.productId)
   const nextDemandType = demandType(input.demandType)
   const nextQuantityTon = requiredDemandQuantity(input.quantityTon)
+  const period = demandPeriodFromInput(input)
   const dcId = dcIdOrEmpty(input.dcId)
   if (!dcId) {
     if (nextDemandType !== 'estimated') {
@@ -154,7 +204,9 @@ export async function createDemand(pool: Queryable, userId: string | undefined, 
       customerId,
       productId,
       demandType: nextDemandType,
-      demandDate: String(input.demandDate),
+      demandDate: period.demandDate,
+      demandStartDate: period.demandStartDate,
+      demandEndDate: period.demandEndDate,
       quantityTon: nextQuantityTon,
     })
   }
@@ -168,7 +220,9 @@ export async function createDemand(pool: Queryable, userId: string | undefined, 
     dcId,
     productId,
     demandType: nextDemandType,
-    demandDate: String(input.demandDate),
+    demandDate: period.demandDate,
+    demandStartDate: period.demandStartDate,
+    demandEndDate: period.demandEndDate,
     quantityTon: String(input.quantityTon),
     source: String(input.source ?? 'manual'),
   }
@@ -185,7 +239,8 @@ export async function createHistoricalForecastDemand(
   const customerId = String(input.customerId)
   const dcId = String(input.dcId)
   const productId = String(input.productId)
-  const demandDate = String(input.demandDate)
+  const period = demandPeriodFromInput(input)
+  const demandDate = period.demandDate
   const demandYear = Number(demandDate.slice(0, 4))
   if (!Number.isFinite(demandYear)) {
     badRequest('需求日期格式不正确')
@@ -216,7 +271,9 @@ export async function createHistoricalForecastDemand(
   ]
 
   for (const row of historyRows) {
-    const periodDate = dateInSourceYear(demandDate, row.sourceYear)
+    const yearOffset = row.sourceYear - demandYear
+    const periodStart = shiftDateYears(period.demandStartDate, yearOffset)
+    const periodEnd = shiftDateYears(period.demandEndDate, yearOffset)
     await pool.query(
       `insert into historical_sales
         (id, customer_id, dc_id, product_id, period_start, period_end, quantity_ton, source_year)
@@ -226,8 +283,8 @@ export async function createHistoricalForecastDemand(
         customerId,
         dcId,
         productId,
-        periodDate,
-        periodDate,
+        periodStart,
+        periodEnd,
         toFixedTon(row.quantityTon),
         row.sourceYear,
       ],
@@ -239,7 +296,8 @@ export async function createHistoricalForecastDemand(
     dcId,
     productId,
     demandType: 'estimated',
-    demandDate,
+    demandStartDate: period.demandStartDate,
+    demandEndDate: period.demandEndDate,
     quantityTon: toFixedTon(finalForecastQtyTon),
     source: 'historical_manual',
   })
@@ -250,6 +308,8 @@ export async function createHistoricalForecastDemand(
     dcId,
     productId,
     demandDate,
+    demandStartDate: period.demandStartDate,
+    demandEndDate: period.demandEndDate,
     baseForecastQtyTon: toFixedTon(baseForecastQtyTon),
     finalForecastQtyTon: toFixedTon(finalForecastQtyTon),
     manualAdjustmentRate,
@@ -280,13 +340,20 @@ export async function updateDemand(
     badRequest('需求状态不允许在编辑接口中修改')
   }
 
+  const period = demandPeriodFromInput(input, {
+    demandDate: String(oldValue.demand_date),
+    start: String(oldValue.demand_start_date ?? oldValue.demand_date),
+    end: String(oldValue.demand_end_date ?? oldValue.demand_date),
+  })
   const payload = {
     id,
     customerId: String(input.customerId ?? oldValue.customer_id),
     dcId: String(input.dcId ?? oldValue.dc_id),
     productId: String(input.productId ?? oldValue.product_id),
     demandType: input.demandType === undefined ? String(oldValue.demand_type) : demandType(input.demandType),
-    demandDate: String(input.demandDate ?? oldValue.demand_date),
+    demandDate: period.demandDate,
+    demandStartDate: period.demandStartDate,
+    demandEndDate: period.demandEndDate,
     quantityTon: String(input.quantityTon ?? oldValue.quantity_ton),
     source: String(input.source ?? oldValue.source ?? 'manual'),
     status: 'confirmed',
@@ -306,9 +373,11 @@ export async function updateDemand(
          product_id = $4,
          demand_type = $5,
          demand_date = $6,
-         quantity_ton = $7,
-         source = $8,
-         status = $9,
+         demand_start_date = $7,
+         demand_end_date = $8,
+         quantity_ton = $9,
+         source = $10,
+         status = $11,
          updated_at = now()
      where id = $1`,
     [
@@ -318,6 +387,8 @@ export async function updateDemand(
       payload.productId,
       payload.demandType,
       payload.demandDate,
+      payload.demandStartDate,
+      payload.demandEndDate,
       payload.quantityTon,
       payload.source,
       payload.status,

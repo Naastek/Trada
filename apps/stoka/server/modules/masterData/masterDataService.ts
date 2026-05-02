@@ -2,6 +2,7 @@ import { badRequest, notFound } from '../../shared/errors'
 import { createId } from '../../shared/ids'
 import type { Queryable, TransactionCapable } from '../../shared/types'
 import { logOperation } from '../operationLog/operationLogService'
+import { getParameterNumber } from '../parameters/parameterService'
 
 const ownedWarehouseType = '星双耀港口大仓'
 const internalUnpartitionedRegion = '未分区'
@@ -610,7 +611,8 @@ export async function deleteProductCustomerBinding(pool: Queryable, userId: stri
 
 export async function createCustomerDc(pool: Queryable, userId: string | undefined, input: Record<string, unknown>) {
   const id = String(input.id || createId('DC'))
-  const safetyStockRatio = nonNegativeNumber(input.safetyStockRatio, 0)
+  const defaultSafetyStockRatio = await getParameterNumber(pool, 'safety_stock_ratio', 0)
+  const safetyStockRatio = nonNegativeNumber(input.safetyStockRatio, defaultSafetyStockRatio)
   const demandSplitRatio = nonNegativeNumber(input.demandSplitRatio, 0)
   const payload = {
     id,
