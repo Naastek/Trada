@@ -63,10 +63,25 @@ interface ApiErrorBody {
   message?: string
 }
 
-const apiBasePath = (import.meta.env.VITE_API_BASE_PATH?.replace(/\/$/, '') || '/api')
+function defaultApiBasePath(): string {
+  if (typeof window === 'undefined') {
+    return '/api'
+  }
+
+  const pathname = window.location.pathname
+  if (pathname === '/login' || pathname.startsWith('/passauth') || pathname.startsWith('/account-center')) {
+    return '/passauth/api'
+  }
+
+  return '/api'
+}
+
+function apiBasePath(): string {
+  return import.meta.env.VITE_API_BASE_PATH?.replace(/\/$/, '') || defaultApiBasePath()
+}
 
 function apiUrl(path: string): string {
-  return path.startsWith('/api') ? `${apiBasePath}${path.slice('/api'.length)}` : path
+  return path.startsWith('/api') ? `${apiBasePath()}${path.slice('/api'.length)}` : path
 }
 
 async function requestJson<T>(path: string, options: RequestInit = {}): Promise<T> {

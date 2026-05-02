@@ -283,6 +283,23 @@ describe('PassAuth UI', () => {
     expect(fetchMock).not.toHaveBeenCalledWith('/api/passauth/accounts', expect.anything())
   })
 
+  it('uses the PassAuth API prefix on public PassAuth routes', async () => {
+    window.history.replaceState(null, '', '/passauth/')
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === '/passauth/api/auth/me') {
+        return jsonResponse({ account: null })
+      }
+
+      throw new Error(`Unexpected request: ${String(input)}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: /PassAuth 登录/i })).toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledWith('/passauth/api/auth/me', expect.anything())
+  })
+
   it('login next path only allows Trada module destinations', () => {
     expect(safeNextPath('/formdesk/')).toBe('/formdesk/')
     expect(safeNextPath('/stoka/?view=inventory')).toBe('/stoka/?view=inventory')
@@ -295,7 +312,7 @@ describe('PassAuth UI', () => {
   it('existing authenticated sessions follow the login next target', async () => {
     window.history.replaceState(null, '', '/login?next=/stoka/')
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      if (String(input) === '/api/auth/me') {
+      if (String(input) === '/passauth/api/auth/me') {
         return jsonResponse({
           account: { ...adminAccount, id: 'auth-user-normal', username: 'normal-user', isPlatformAdmin: false },
         })
@@ -310,6 +327,7 @@ describe('PassAuth UI', () => {
     expect(await screen.findByRole('heading', { name: /正在打开 stoka/i })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /打开 stoka/i })).toHaveAttribute('href', '/stoka/')
     expect(fetchMock).not.toHaveBeenCalledWith('/api/passauth/accounts', expect.anything())
+    expect(fetchMock).toHaveBeenCalledWith('/passauth/api/auth/me', expect.anything())
   })
 
   it('admin can enable module access', async () => {
