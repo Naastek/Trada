@@ -4,9 +4,9 @@ Trada 是 FormDesk、Stoka 和未来共享 platform/auth host 的统一 Codex �
 
 ## 应用组成
 
-- `apps/formdesk/`：FormDesk 制单台。负责新单录入、资料维护、双 A4 预览和提货单/送货单 PDF 导出。
-- `apps/stoka/`：Stoka 进销存/调度应用。负责库存、需求、发运、参数、主数据、备份、账号和操作记录。
-- `apps/platform/`：未来共享登录、会话加载、模块切换和账号中心壳层。
+- `apps/formdesk/`：FormDesk 制单台。负责新单录入、资料维护、双 A4 预览、提货单/送货单 PDF 导出，以及当前账号的 FormDesk 签名维护。
+- `apps/stoka/`：Stoka 进销存/调度应用。负责库存、需求、发运、参数、主数据、备份、角色权限和操作记录。
+- `apps/platform/`：PassAuth 共享登录、会话加载、模块切换和账号中心壳层。
 - `packages/shared/`：跨应用安全共享的代码。
 
 ## 目录说明
@@ -14,6 +14,7 @@ Trada 是 FormDesk、Stoka 和未来共享 platform/auth host 的统一 Codex �
 - `docs/`：迁移记录、运维文档、设计文档和执行计划。
 - `docs/architecture/auth-boundaries.md`：统一认证、账号中心、账号迁移和跨模块身份边界。
 - `docs/domain/stoka-rules.md`：Stoka 业务、计算、权限、备份和 UI 规则。
+- `docs/ui/trada-ui-design-system.md`：PassAuth、FormDesk、Stoka 和未来新软件的统一 UI 设计规范与接入规范。
 - `docs/ops/online-dual-app-runbook.md`：当前线上双应用验证和服务信息。
 - `.codex-local/`：本地 Codex 备份和会话记录，不进入版本控制。
 - `.private/`：本地运维秘密和服务器访问说明，不进入版本控制。
@@ -78,7 +79,9 @@ npm run db:seed
 
 FormDesk 和 Stoka 的业务数据必须隔离。客户、产品、仓库、单据、库存、发运、操作日志、签章、备份和应用内权限都属于各自应用，不能混进共享 platform 或 `packages/shared/`。
 
-共享 platform/auth 只能持久化账号用户名、密码哈希、账号状态、平台管理员标记、模块访问授权和登录会话状态。PassAuth 可以作为管理员统一入口调用 FormDesk/Stoka 的内部管理 API 来查询和设置模块业务权限，但这些业务权限仍由各自应用存储、校验和审计。
+共享 platform/auth 只能持久化账号用户名、密码哈希、账号状态、平台管理员标记、模块访问授权和登录会话状态。账号创建、账号状态、密码修改或重置统一在 PassAuth 完成。PassAuth 可以作为管理员统一入口调用 FormDesk/Stoka 的内部管理 API 来查询和设置模块业务权限，但这些业务权限仍由各自应用存储、校验和审计。
+
+FormDesk 不提供本地账号创建、密码修改或客户权限管理页面，只保留当前账号的签名维护、角色和客户权限查看。Stoka 不提供本地账号管理页面；Stoka 角色、状态和权限修改通过 PassAuth 转发到 Stoka 内部管理 API。
 
 `packages/shared/` 只放跨应用安全共享的代码，不能放应用专属业务资料、权限逻辑、数据库凭据或生产配置。
 

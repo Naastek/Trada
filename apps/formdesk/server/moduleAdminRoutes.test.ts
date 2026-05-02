@@ -44,6 +44,24 @@ describe('FormDesk internal platform admin routes', () => {
       .expect(401)
   })
 
+  it('returns the FormDesk-owned display name in platform profiles', async () => {
+    linkAuthUser('junyu', 'auth-user-junyu')
+    const app = createApp(repository, { internalPlatformToken: 'internal-secret' })
+
+    const response = await request(app)
+      .get('/internal/platform/users/auth-user-junyu/profile')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .expect(200)
+
+    expect(response.body.profile).toMatchObject({
+      authUserId: 'auth-user-junyu',
+      username: 'junyu',
+      displayName: '管理员',
+    })
+    expect(response.body.profile).not.toHaveProperty('phone')
+    expect(response.body.profile).not.toHaveProperty('signatureImage')
+  })
+
   it('does not expose a platform profile update route for FormDesk-owned profile fields', async () => {
     linkAuthUser('junyu', 'auth-user-junyu')
     const app = createApp(repository, { internalPlatformToken: 'internal-secret' })

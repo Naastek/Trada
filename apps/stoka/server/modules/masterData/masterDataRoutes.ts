@@ -95,11 +95,12 @@ export function createMasterDataRoutes() {
 
   router.get('/product-customer-bindings', requireAuth, async (request, response, next) => {
     try {
-      const result = await request.pool.query(
-        `select pcb.*
-         from product_customer_bindings pcb
-         order by pcb.customer_id, pcb.product_id`,
-      )
+	      const result = await request.pool.query(
+	        `select pcb.*
+	         from product_customer_bindings pcb
+	         join products p on p.id = pcb.product_id and p.status = 'active'
+	         order by pcb.customer_id, pcb.product_id`,
+	      )
       response.json({ rows: result.rows })
     } catch (error) {
       next(error)
@@ -113,6 +114,7 @@ export function createMasterDataRoutes() {
           request.currentUser?.id,
           String(request.body.productId),
           String(request.body.customerId),
+          request.body.status,
         ),
       })
     } catch (error) {

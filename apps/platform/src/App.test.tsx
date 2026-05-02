@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
 
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -8,9 +10,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from './App'
 import { safeNextPath } from './routes/loginNextPath'
 
+const appStyles = readFileSync(resolve(__dirname, 'styles.css'), 'utf8')
+
 const adminAccount = {
   id: 'auth-user-admin',
   username: 'admin',
+  displayName: '管理员',
   status: 'active',
   isPlatformAdmin: true,
   createdAt: '2026-05-01T00:00:00.000Z',
@@ -32,6 +37,7 @@ const adminListAccount = {
 const operatorAccount = {
   id: 'auth-user-operator',
   username: 'operator',
+  displayName: '运营账号',
   status: 'active',
   isPlatformAdmin: false,
   createdAt: '2026-05-01T00:00:00.000Z',
@@ -45,6 +51,7 @@ const operatorAccount = {
 const disabledAccount = {
   id: 'auth-user-disabled',
   username: 'disabled-user',
+  displayName: '停用账号',
   status: 'disabled',
   isPlatformAdmin: false,
   createdAt: '2026-05-01T00:00:00.000Z',
@@ -73,6 +80,28 @@ function mockFetchForAdmin() {
 
     if (url === '/api/passauth/accounts' && method === 'GET') {
       return jsonResponse({ accounts: [operatorAccount, disabledAccount, adminListAccount] })
+    }
+
+    if (url === '/api/passauth/accounts' && method === 'POST') {
+      const body = JSON.parse(String(init?.body))
+      return jsonResponse(
+        {
+          account: {
+            id: 'auth-user-created',
+            username: body.username,
+            displayName: body.username,
+            status: 'active',
+            isPlatformAdmin: body.isPlatformAdmin,
+            createdAt: '2026-05-02T00:00:00.000Z',
+            updatedAt: '2026-05-02T00:00:00.000Z',
+            grants: [
+              { accountId: 'auth-user-created', moduleKey: 'formdesk', enabled: false },
+              { accountId: 'auth-user-created', moduleKey: 'stoka', enabled: false },
+            ],
+          },
+        },
+        { status: 201 },
+      )
     }
 
     if (url === '/api/passauth/accounts/auth-user-operator/module-grants/stoka' && method === 'PUT') {
@@ -112,6 +141,7 @@ function mockFetchForAdmin() {
             authUserId: 'auth-user-operator',
             id: 'fd-operator',
             username: 'operator',
+            displayName: '运营账号',
             customerIds: ['customer-a'],
             updatedAt: '2026-05-01T00:00:00.000Z',
           },
@@ -121,6 +151,24 @@ function mockFetchForAdmin() {
           ],
         },
         stoka: {
+          rolePermissions: [
+            {
+              role: 'planner',
+              label: '内部计划员',
+              permissions: [
+                { label: '需求、分配、缺口处理', access: '读写' },
+                { label: '库存和未来供应', access: '读写' },
+              ],
+            },
+            {
+              role: 'dashboard_viewer',
+              label: '总览看板账号',
+              permissions: [
+                { label: '总览、缺口、预警', access: '只读' },
+                { label: '业务数据维护', access: '无权限' },
+              ],
+            },
+          ],
           profile: {
             authUserId: 'auth-user-operator',
             id: 'sk-operator',
@@ -128,7 +176,14 @@ function mockFetchForAdmin() {
             displayName: 'Operator',
             role: 'planner',
             status: 'active',
-            modulePermissions: { mode: 'role-only', role: 'planner' },
+            modulePermissions: {
+              mode: 'role-only',
+              role: 'planner',
+              permissions: [
+                { label: '需求、分配、缺口处理', access: '读写' },
+                { label: '库存和未来供应', access: '读写' },
+              ],
+            },
             updatedAt: '2026-05-01T00:00:00.000Z',
           },
         },
@@ -145,6 +200,7 @@ function mockFetchForAdmin() {
           authUserId: 'auth-user-operator',
           id: 'fd-operator',
           username: 'operator',
+          displayName: '运营账号',
           customerIds: body.customerIds,
           updatedAt: '2026-05-01T00:00:00.000Z',
         },
@@ -161,7 +217,13 @@ function mockFetchForAdmin() {
           displayName: 'Operator',
           role: body.role,
           status: body.status ?? 'active',
-          modulePermissions: { mode: 'role-only', role: body.role },
+          modulePermissions: {
+            mode: 'role-only',
+            role: body.role,
+            permissions: [
+              { label: body.role === 'dashboard_viewer' ? '总览、缺口、预警' : '需求、分配、缺口处理', access: body.role === 'dashboard_viewer' ? '只读' : '读写' },
+            ],
+          },
           updatedAt: '2026-05-01T00:00:00.000Z',
         },
       })
@@ -204,6 +266,8 @@ describe('PassAuth UI', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: /我的账号/i })).toBeInTheDocument()
+    expect(screen.getAllByText('管理员').length).toBeGreaterThan(0)
+    expect(screen.getByText('显示名')).toBeInTheDocument()
     expect(screen.queryByText(/当前登录：admin/i)).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: /FormDesk 制单/i })).toHaveAttribute('href', '/formdesk/')
     expect(screen.getByRole('link', { name: /Stoka 计划/i })).toHaveAttribute('href', '/stoka/')
@@ -219,11 +283,14 @@ describe('PassAuth UI', () => {
     const table = screen.getByRole('table', { name: /共享账号/i })
     expect(table).toBeInTheDocument()
     expect(within(table).getByRole('columnheader', { name: '账号类型' })).toBeInTheDocument()
+    expect(within(table).getByRole('columnheader', { name: '显示名' })).toBeInTheDocument()
+    expect(within(table).getByRole('columnheader', { name: '用户名' })).toBeInTheDocument()
     expect(within(table).queryByRole('columnheader', { name: '平台管理员' })).not.toBeInTheDocument()
     expect(within(table).queryByRole('button', { name: /查看/i })).not.toBeInTheDocument()
 
     const rows = within(table).getAllByRole('row').slice(1)
     expect(rows[0]).toHaveTextContent('admin')
+    expect(rows[0]).toHaveTextContent('管理员')
     expect(rows[0]).toHaveTextContent('平台管理员')
     expect(rows.slice(1).every((row) => row.textContent?.includes('普通账号'))).toBe(true)
 
@@ -237,7 +304,8 @@ describe('PassAuth UI', () => {
     expect(within(table).queryByText(/已开通|未开通/)).not.toBeInTheDocument()
 
     await user.click(operatorRow)
-    expect(await screen.findByRole('dialog', { name: /共享账号设置.*operator/i })).toBeInTheDocument()
+    const dialog = await screen.findByRole('dialog', { name: /共享账号设置.*运营账号.*operator/i })
+    expect(within(dialog).getByText('运营账号')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: /我的账号/i }))
     expect(screen.getByRole('heading', { name: /我的账号/i })).toBeInTheDocument()
@@ -252,6 +320,7 @@ describe('PassAuth UI', () => {
             ...adminAccount,
             id: 'auth-user-normal',
             username: 'normal-user',
+            displayName: '普通用户',
             isPlatformAdmin: false,
             grants: [
               { accountId: 'auth-user-normal', moduleKey: 'formdesk', enabled: true },
@@ -375,6 +444,32 @@ describe('PassAuth UI', () => {
       }),
     )
     expect(await screen.findByText(/共享设置已保存/i)).toBeInTheDocument()
+  })
+
+  it('admin can create shared accounts from PassAuth before assigning module access', async () => {
+    const fetchMock = mockFetchForAdmin()
+    const user = userEvent.setup()
+
+    render(<App />)
+
+    await openPermissionManagement(user)
+    await user.type(screen.getByLabelText(/^用户名$/i), 'new-operator')
+    await user.type(screen.getByLabelText(/初始密码/i), 'new-password')
+    await user.click(screen.getByRole('button', { name: /创建账号/i }))
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/passauth/accounts',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({
+          username: 'new-operator',
+          password: 'new-password',
+          isPlatformAdmin: false,
+        }),
+      }),
+    )
+    expect(await screen.findByText(/共享账号已创建/i)).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: /共享账号设置.*new-operator/i })).toBeInTheDocument()
   })
 
   it('module access revocation requires exact username confirmation', async () => {
@@ -544,6 +639,9 @@ describe('PassAuth UI', () => {
     expect(screen.getByRole('checkbox', { name: /Customer B/i })).not.toBeChecked()
     const stokaRoleSelect = screen.getByRole('combobox', { name: /^Stoka 角色$/i })
     expect(stokaRoleSelect).toHaveValue('planner')
+    expect(screen.getByRole('heading', { name: /角色权限明细/i })).toBeInTheDocument()
+    expect(screen.getByText('需求、分配、缺口处理')).toBeInTheDocument()
+    expect(screen.getAllByText('读写').length).toBeGreaterThan(0)
 
     await user.click(screen.getByRole('checkbox', { name: /Customer B/i }))
     await user.type(screen.getByLabelText(/输入 operator 确认 FormDesk 客户权限变更/i), 'operator')
@@ -558,6 +656,8 @@ describe('PassAuth UI', () => {
     )
 
     await user.selectOptions(stokaRoleSelect, 'dashboard_viewer')
+    expect(screen.getByText('总览、缺口、预警')).toBeInTheDocument()
+    expect(screen.getAllByText('只读').length).toBeGreaterThan(0)
     await user.type(screen.getByLabelText(/输入 operator 确认 Stoka 角色变更/i), 'operator')
     await user.click(screen.getByRole('button', { name: /确认保存 Stoka 角色/i }))
 
@@ -597,5 +697,30 @@ describe('PassAuth UI', () => {
     expect(screen.queryByLabelText(/phone/i)).not.toBeInTheDocument()
     expect(screen.queryByLabelText(/signature/i)).not.toBeInTheDocument()
     expect(screen.queryByLabelText(/raw permissions/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/role-only/i)).not.toBeInTheDocument()
+  })
+
+  it('uses the unified sidebar width tokens for PassAuth', async () => {
+    expect(appStyles).toContain('--sidebar-width: 210px;')
+    expect(appStyles).toContain('--sidebar-collapsed-width: 72px;')
+    expect(appStyles).toContain('grid-template-columns: var(--sidebar-width) minmax(0, 1fr);')
+  })
+
+  it('uses the unified mobile top menu for PassAuth instead of a full-width mobile sidebar', async () => {
+    const user = userEvent.setup()
+    mockFetchForAdmin()
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '我的账号' })).toBeInTheDocument()
+    expect(appStyles).toContain('@media (max-width: 1023px)')
+    expect(appStyles).toContain('.mobile-header')
+    expect(appStyles).toContain('.passauth-sidebar {\n    display: none;')
+
+    await user.click(screen.getByRole('button', { name: '打开手机菜单' }))
+
+    expect(screen.getByRole('menuitem', { name: '我的账号' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: '权限管理' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: '退出' })).toBeInTheDocument()
   })
 })

@@ -52,12 +52,29 @@ describe('schema', () => {
   it('does not store inventory batch fields', async () => {
     const pool = await createTestPool(false)
     const result = await pool.query<{ column_name: string }>(
-      `select column_name
-       from information_schema.columns
-       where table_schema = 'public' and table_name = 'inventories'`,
-    )
+	      `select column_name
+	       from information_schema.columns
+	       where table_schema = 'public' and table_name = 'inventories'`,
+	    )
 
     expect(result.rows.map((row) => row.column_name)).not.toContain('batch_no')
+  })
+
+  it('does not keep customer status or current-supply status columns', async () => {
+    const pool = await createTestPool(false)
+    const result = await pool.query<{ table_name: string; column_name: string }>(
+      `select table_name, column_name
+       from information_schema.columns
+       where table_schema = 'public'
+         and table_name in ('customers', 'product_customer_bindings')`,
+    )
+    const columnsByTable = new Map<string, string[]>()
+    for (const row of result.rows) {
+      columnsByTable.set(row.table_name, [...(columnsByTable.get(row.table_name) ?? []), row.column_name])
+    }
+
+    expect(columnsByTable.get('customers')).not.toContain('status')
+    expect(columnsByTable.get('product_customer_bindings')).not.toContain('status')
   })
 
   it('tracks and reuses drizzle migrations', async () => {

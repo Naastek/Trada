@@ -98,6 +98,29 @@ function parseBackupPayload(raw: string): BackupPayload {
   return parsed as BackupPayload
 }
 
+async function readBackupTableColumns(pool: Queryable): Promise<Map<string, Set<string>>> {
+  const result = await pool.query<{ table_name: string; column_name: string }>(
+    `select table_name, column_name
+     from information_schema.columns
+     where table_schema = 'public' and table_name = any($1)`,
+    [backupTables],
+  )
+  const columnsByTable = new Map<string, Set<string>>()
+  for (const row of result.rows) {
+    const columns = columnsByTable.get(row.table_name) ?? new Set<string>()
+    columns.add(row.column_name)
+    columnsByTable.set(row.table_name, columns)
+  }
+  return columnsByTable
+}
+
+function normalizeBackupRow(table: (typeof backupTables)[number], row: Record<string, unknown>) {
+  if (table === 'product_customer_bindings' && row.status !== undefined && row.status !== 'active') {
+    return null
+  }
+  return row
+}
+
 async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => Promise<T>) {
   if (!canConnect(pool)) {
     return work(pool)
@@ -169,6 +192,7 @@ async function restoreBackup(pool: Queryable, backupId: string, userId: string |
   const jobId = createId('RESTORE')
 
   await withTransaction(pool, async (client) => {
+    const columnsByTable = await readBackupTableColumns(client)
     await client.query(
       `insert into restore_jobs
         (id, backup_file_id, status, requested_by, pre_restore_backup_file_id, started_at, message)
@@ -181,12 +205,15 @@ async function restoreBackup(pool: Queryable, backupId: string, userId: string |
     for (const table of backupTables) {
       const rows = payload.tables[table] ?? []
       for (const row of rows) {
-        const columns = Object.keys(row)
+        const normalizedRow = normalizeBackupRow(table, row)
+        if (!normalizedRow) continue
+        const tableColumns = columnsByTable.get(table) ?? new Set<string>()
+        const columns = Object.keys(normalizedRow).filter((column) => tableColumns.has(column))
         if (columns.length === 0) continue
         const placeholders = columns.map((_, index) => `$${index + 1}`).join(', ')
         await client.query(
           `insert into ${table} (${columns.map(quoteIdentifier).join(', ')}) values (${placeholders})`,
-          columns.map((column) => row[column]),
+          columns.map((column) => normalizedRow[column]),
         )
       }
     }

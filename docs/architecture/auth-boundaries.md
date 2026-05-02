@@ -68,6 +68,7 @@ Stoka 本地 profile 可以保存：
 账号中心直接处理共享账号字段：
 
 - 用户名
+- 账号创建
 - 账号状态
 - 密码修改或重置
 - 模块访问授权
@@ -87,6 +88,12 @@ Stoka 本地 profile 可以保存：
 - Stoka 备份权限、操作日志权限或业务表字段。
 
 模块权限的最终规则和数据归属必须回到各自模块管理。
+
+业务应用内的账号入口必须收敛：
+
+- FormDesk 只显示当前账号的 FormDesk 本地 profile：角色、客户权限和签名。签名可以由本人修改；账号创建、密码和客户权限调整在 PassAuth 完成。
+- Stoka 不显示本地账号管理页面。Stoka 本地 profile 只保留 `auth_user_id` 绑定、显示名、角色、状态和操作日志归属；角色和状态由 PassAuth 通过 Stoka 内部管理 API 调整。
+- 在 `PLATFORM_AUTH_MODE=required` 下，FormDesk/Stoka 的本地账号生命周期 API 必须拒绝创建账号、修改密码、重置密码、删除账号、模拟账号或直接改角色。
 
 ## Session 规则
 
@@ -163,6 +170,8 @@ Phase 6 的 apply 保持最小副作用：只执行前置条件校验并返回�
 - 禁用共享账号后两个模块都不可访问。
 - 修改共享密码后两个模块都使用新密码。
 - 普通用户无法进入账号中心。
+- FormDesk 内只能维护自己的签名，并只能查看自己的角色和客户权限。
+- Stoka 内不显示账号管理入口，也不请求本地账号列表。
 - FormDesk 客户权限通过 PassAuth 调整后仍只保存在 FormDesk。
 - Stoka 角色或业务权限通过 PassAuth 调整后仍只保存在 Stoka，并由 Stoka 写操作日志。
 

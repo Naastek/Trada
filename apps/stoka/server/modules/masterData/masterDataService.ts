@@ -39,6 +39,20 @@ function nonNegativeNumber(value: unknown, fallback = 0): number {
   return parsed
 }
 
+function statusValue(value: unknown, fallback = 'active'): string {
+  const status = String(value ?? fallback)
+  if (!['active', 'inactive'].includes(status)) {
+    badRequest('状态只能是 active 或 inactive')
+  }
+  return status
+}
+
+function rejectCustomerSupplyStatus(value: unknown): void {
+  if (value !== undefined && String(value) !== 'active') {
+    badRequest('客户供应产品只表示当前供应，不支持停用状态；请删除供应关系')
+  }
+}
+
 function conversionRateFromWeight(boxWeightKg: number): string {
   return (1000 / boxWeightKg).toFixed(3)
 }
@@ -71,7 +85,7 @@ export async function assertCustomerOwnsDc(pool: Queryable, customerId: string, 
   const result = await pool.query(
     `select 1
      from customer_dcs dc
-     join customers c on c.id = dc.customer_id and c.status = 'active'
+     join customers c on c.id = dc.customer_id
      where dc.id = $1 and dc.customer_id = $2 and dc.status = 'active'`,
     [dcId, customerId],
   )
@@ -101,14 +115,14 @@ export async function assertCustomerProductBinding(
 ): Promise<void> {
   const result = await pool.query(
     `select 1
-     from product_customer_bindings pcb
-     join customers c on c.id = pcb.customer_id and c.status = 'active'
-     join products p on p.id = pcb.product_id and p.status = 'active'
-     where pcb.customer_id = $1 and pcb.product_id = $2 and pcb.status = 'active'`,
+	     from product_customer_bindings pcb
+	     join customers c on c.id = pcb.customer_id
+	     join products p on p.id = pcb.product_id and p.status = 'active'
+	     where pcb.customer_id = $1 and pcb.product_id = $2`,
     [customerId, productId],
   )
   if (result.rowCount === 0) {
-    badRequest('客户未绑定该产品')
+    badRequest('该客户未供应该产品')
   }
 }
 
@@ -126,7 +140,7 @@ export async function createProduct(pool: Queryable, userId: string | undefined,
     boxConversionRate: conversionRateFromWeight(boxWeightKg),
     shelfLifeDays: nullableNumber(input.shelfLifeDays),
     minProductionQty: nullableNumber(input.minProductionQty),
-    status: String(input.status ?? 'active'),
+    status: statusValue(input.status),
   }
   await pool.query(
     `insert into products
@@ -174,7 +188,7 @@ export async function updateProduct(
       input.shelfLifeDays === undefined ? oldValue.shelf_life_days : nullableNumber(input.shelfLifeDays),
     minProductionQty:
       input.minProductionQty === undefined ? oldValue.min_production_qty : nullableNumber(input.minProductionQty),
-    status: String(input.status ?? oldValue.status),
+    status: statusValue(input.status, String(oldValue.status)),
   }
   await pool.query(
     `update products
@@ -283,18 +297,16 @@ export async function createCustomer(pool: Queryable, userId: string | undefined
     customerName: String(input.customerName),
     demandMode: String(input.demandMode ?? 'estimated_precise'),
     defaultForecastMethod: input.defaultForecastMethod ? String(input.defaultForecastMethod) : null,
-    status: String(input.status ?? 'active'),
   }
   await pool.query(
-    `insert into customers (id, customer_code, customer_name, demand_mode, default_forecast_method, status)
-     values ($1, $2, $3, $4, $5, $6)`,
+    `insert into customers (id, customer_code, customer_name, demand_mode, default_forecast_method)
+     values ($1, $2, $3, $4, $5)`,
     [
       payload.id,
       payload.customerCode,
       payload.customerName,
       payload.demandMode,
       payload.defaultForecastMethod,
-      payload.status,
     ],
   )
   await logOperation(pool, { userId, actionType: 'create', objectType: 'customer', objectId: id, newValue: payload })
@@ -321,7 +333,6 @@ export async function updateCustomer(
         : input.defaultForecastMethod
           ? String(input.defaultForecastMethod)
           : null,
-    status: String(input.status ?? oldValue.status),
   }
   await pool.query(
     `update customers
@@ -329,7 +340,6 @@ export async function updateCustomer(
          customer_name = $3,
          demand_mode = $4,
          default_forecast_method = $5,
-         status = $6,
          updated_at = now()
      where id = $1`,
     [
@@ -338,7 +348,6 @@ export async function updateCustomer(
       payload.customerName,
       payload.demandMode,
       payload.defaultForecastMethod,
-      payload.status,
     ],
   )
   await logOperation(pool, {
@@ -407,7 +416,7 @@ export async function createWarehouse(pool: Queryable, userId: string | undefine
     portName,
     region: String(input.region ?? internalUnpartitionedRegion),
     warehouseType: ownedWarehouseType,
-    status: String(input.status ?? 'active'),
+    status: statusValue(input.status),
   }
   await pool.query(
     `insert into warehouses
@@ -444,7 +453,7 @@ export async function updateWarehouse(
     portName,
     region: String(input.region ?? oldValue.region ?? internalUnpartitionedRegion),
     warehouseType: ownedWarehouseType,
-    status: String(input.status ?? oldValue.status),
+    status: statusValue(input.status, String(oldValue.status)),
   }
   await pool.query(
     `update warehouses
@@ -524,12 +533,25 @@ export async function bindProductToCustomer(
   userId: string | undefined,
   productId: string,
   customerId: string,
+  statusInput: unknown = 'active',
 ) {
   const id = `PCB-${productId}-${customerId}`
+  rejectCustomerSupplyStatus(statusInput)
+  await assertProductActive(pool, productId)
+  const customer = await pool.query('select 1 from customers where id = $1', [customerId])
+  if (customer.rowCount === 0) {
+    badRequest('客户不存在')
+  }
+  const existing = await pool.query('select 1 from product_customer_bindings where product_id = $1 and customer_id = $2', [
+    productId,
+    customerId,
+  ])
+  if (existing.rowCount && existing.rowCount > 0) {
+    badRequest('该客户已在供应此产品')
+  }
   await pool.query(
-    `insert into product_customer_bindings (id, product_id, customer_id, status)
-     values ($1, $2, $3, 'active')
-     on conflict (product_id, customer_id) do update set status = 'active'`,
+    `insert into product_customer_bindings (id, product_id, customer_id)
+     values ($1, $2, $3)`,
     [id, productId, customerId],
   )
   await logOperation(pool, {
@@ -539,7 +561,7 @@ export async function bindProductToCustomer(
     objectId: id,
     newValue: { productId, customerId },
   })
-  return { id, productId, customerId, status: 'active' }
+  return { id, productId, customerId }
 }
 
 export async function updateProductCustomerBinding(
@@ -550,34 +572,22 @@ export async function updateProductCustomerBinding(
 ) {
   const current = await pool.query<Record<string, string>>('select * from product_customer_bindings where id = $1', [id])
   const oldValue = current.rows[0]
-  if (!oldValue) notFound('产品客户绑定不存在')
+  if (!oldValue) notFound('供应关系不存在')
   if (
     (input.productId !== undefined && String(input.productId) !== oldValue.product_id) ||
     (input.customerId !== undefined && String(input.customerId) !== oldValue.customer_id)
   ) {
-    badRequest('已有绑定不允许直接修改客户或产品，请新增绑定并停用旧绑定')
+    badRequest('已有供应关系不允许直接修改客户或产品，请新增供应关系并删除旧关系')
+  }
+  if (input.status !== undefined) {
+    badRequest('客户供应产品不支持启停状态；请删除供应关系')
   }
   const payload = {
     id,
     productId: String(oldValue.product_id),
     customerId: String(oldValue.customer_id),
-    status: String(input.status ?? oldValue.status),
   }
-  await pool.query(
-    `update product_customer_bindings
-     set status = $2,
-         updated_at = now()
-     where id = $1`,
-    [payload.id, payload.status],
-  )
-  await logOperation(pool, {
-    userId,
-    actionType: 'update',
-    objectType: 'product_customer_binding',
-    objectId: id,
-    oldValue,
-    newValue: payload,
-  })
+  void userId
   return payload
 }
 
@@ -586,16 +596,7 @@ export async function deleteProductCustomerBinding(pool: Queryable, userId: stri
     id,
   ])
   const oldValue = current.rows[0]
-  if (!oldValue) notFound('产品客户绑定不存在')
-  const usage = await pool.query<{ demand_count: number }>(
-    `select count(*)::int as demand_count
-     from demand_plans
-     where customer_id = $1 and product_id = $2`,
-    [oldValue.customer_id, oldValue.product_id],
-  )
-  if (Number(usage.rows[0].demand_count) > 0) {
-    badRequest(`产品客户绑定已有需求${usage.rows[0].demand_count}条，不能彻底删除`)
-  }
+  if (!oldValue) notFound('供应关系不存在')
   await pool.query('delete from product_customer_bindings where id = $1', [id])
   await logOperation(pool, {
     userId,
@@ -619,7 +620,7 @@ export async function createCustomerDc(pool: Queryable, userId: string | undefin
     region: String(input.region ?? internalUnpartitionedRegion),
     safetyStockRatio: safetyStockRatio.toFixed(2),
     demandSplitRatio: demandSplitRatio.toFixed(2),
-    status: String(input.status ?? 'active'),
+    status: statusValue(input.status),
   }
   await pool.query(
     `insert into customer_dcs (id, customer_id, dc_code, dc_name, region, safety_stock_ratio, demand_split_ratio, status)
@@ -660,7 +661,7 @@ export async function updateCustomerDc(
     region: String(input.region ?? oldValue.region ?? internalUnpartitionedRegion),
     safetyStockRatio: safetyStockRatio.toFixed(2),
     demandSplitRatio: demandSplitRatio.toFixed(2),
-    status: String(input.status ?? oldValue.status),
+    status: statusValue(input.status, String(oldValue.status)),
   }
   await pool.query(
     `update customer_dcs
@@ -781,7 +782,7 @@ export async function createCustomerDcWarehouseRoute(
     routeRole,
     priority: Number(input.priority ?? 1),
     transportDays: Number(input.transportDays ?? 0),
-    status: String(input.status ?? 'active'),
+    status: statusValue(input.status),
   }
   await pool.query(
     `insert into customer_dc_warehouse_routes
@@ -854,7 +855,7 @@ export async function updateCustomerDcWarehouseRoute(
     routeRole,
     priority: Number(input.priority ?? oldValue.priority),
     transportDays: Number(input.transportDays ?? oldValue.transport_days),
-    status: String(input.status ?? oldValue.status),
+    status: statusValue(input.status, String(oldValue.status)),
   }
   const duplicate = await pool.query<Record<string, string>>(
     `select id

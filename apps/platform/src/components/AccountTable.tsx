@@ -16,6 +16,10 @@ function isGranted(account: AccountWithGrants, moduleKey: 'formdesk' | 'stoka') 
   return account.grants.find((grant) => grant.moduleKey === moduleKey)?.enabled ?? false
 }
 
+function accountDisplayName(account: AccountWithGrants) {
+  return account.displayName?.trim() || account.username
+}
+
 function ModuleGrantCell({ account, moduleKey }: { account: AccountWithGrants; moduleKey: 'formdesk' | 'stoka' }) {
   const enabled = isGranted(account, moduleKey)
 
@@ -42,6 +46,7 @@ export function AccountTable({ accounts, selectedAccountId, onSelect }: AccountT
       <table className="account-table" aria-label="共享账号">
         <thead>
           <tr>
+            <th scope="col">显示名</th>
             <th scope="col">用户名</th>
             <th scope="col">状态</th>
             <th scope="col">FormDesk</th>
@@ -60,6 +65,9 @@ export function AccountTable({ accounts, selectedAccountId, onSelect }: AccountT
               onClick={() => onSelect(account)}
               onKeyDown={(event) => handleRowKeyDown(event, account)}
             >
+              <td>
+                <span className="account-display-name">{accountDisplayName(account)}</span>
+              </td>
               <td>
                 <span className="account-name">{account.username}</span>
               </td>

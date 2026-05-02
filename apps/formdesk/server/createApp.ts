@@ -10,15 +10,12 @@ import { resolveDocument } from '../shared/documentResolver.js'
 import { applyAutomaticSigningLayers } from '../shared/signingLayers.js'
 import type {
   CreateRecordInputMap,
-  CreateUserInput,
   ExportDocumentInput,
   ExportDocumentSide,
   MasterDataSet,
   MasterDataResourceName,
-  SetUserPasswordInput,
   SigningPresetInput,
   UpdateRecordInputMap,
-  UpdateUserInput,
   UserRecord,
 } from '../shared/types.js'
 import { HttpError } from './httpError.js'
@@ -77,6 +74,10 @@ function statusFromError(error: unknown): number {
   return 401
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
 function requireUser(request: AuthenticatedRequest): UserRecord {
   if (!request.currentUser) {
     throw new HttpError(401, '请先登录')
@@ -85,19 +86,12 @@ function requireUser(request: AuthenticatedRequest): UserRecord {
   return request.currentUser
 }
 
-function requireAdmin(request: AuthenticatedRequest): UserRecord {
-  const user = requireUser(request)
-
-  if (user.role !== 'admin') {
-    throw new HttpError(403, '仅管理员可管理账号')
-  }
-
-  return user
+function rejectLocalAccountManagement(): never {
+  throw new HttpError(410, 'FormDesk 账号创建、密码和权限管理已迁移到 PassAuth')
 }
 
 function effectiveUser(request: AuthenticatedRequest): UserRecord {
-  const user = requireUser(request)
-  return request.simulatedUser ?? user
+  return requireUser(request)
 }
 
 function requireMutableEffectiveUser(request: AuthenticatedRequest): UserRecord {
@@ -114,12 +108,10 @@ function buildBootstrapForUsers(
   repository: Repository,
   authenticatedUser: UserRecord,
   currentUser: UserRecord,
-  simulatedUser?: UserRecord,
 ) {
   return {
     currentUser,
     authenticatedUser,
-    ...(simulatedUser ? { simulatedUser } : {}),
     masterData: repository.listMasterData(currentUser),
     documentDefaults: {
       operatorName: currentUser.name,
@@ -133,7 +125,7 @@ function buildBootstrap(repository: Repository, request: AuthenticatedRequest) {
   const authenticatedUser = requireUser(request)
   const currentUser = effectiveUser(request)
 
-  return buildBootstrapForUsers(repository, authenticatedUser, currentUser, request.simulatedUser ?? undefined)
+  return buildBootstrapForUsers(repository, authenticatedUser, currentUser)
 }
 
 function extractResource(resource: string): MasterDataResourceName {
@@ -217,7 +209,10 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
 
     authRequest.sessionToken = token
     authRequest.currentUser = repository.getUserBySessionToken(token)
-    authRequest.simulatedUser = repository.getSimulatedUserBySessionToken(token)
+    authRequest.simulatedUser = null
+    if (authRequest.currentUser && token) {
+      repository.setSessionSimulatedUser(token, null)
+    }
     next()
   })
 
@@ -362,7 +357,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     const authenticatedUser = requireUser(authRequest)
     const etag = createBootstrapEtag({
       userId: authenticatedUser.id,
-      simulatedUserId: authRequest.simulatedUser?.id ?? '',
+      simulatedUserId: '',
       dataVersion: repository.getDataVersion(),
     })
 
@@ -376,52 +371,60 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     response.json(buildBootstrap(repository, authRequest))
   })
 
-  app.post('/api/auth/impersonation', (request, response) => {
-    const authRequest = request as AuthenticatedRequest
-    requireAdmin(authRequest)
+  app.post('/api/auth/impersonation', () => {
+    rejectLocalAccountManagement()
+  })
 
-    const payload = request.body as { userId?: string }
-    authRequest.simulatedUser = repository.setSessionSimulatedUser(
-      authRequest.sessionToken ?? '',
-      payload.userId?.trim() ?? '',
-    )
+  app.delete('/api/auth/impersonation', () => {
+    rejectLocalAccountManagement()
+  })
+
+  app.put('/api/account/signature', (request, response) => {
+    const authRequest = request as AuthenticatedRequest
+    const user = requireUser(authRequest)
+
+    if (user.role === 'guest') {
+      throw new HttpError(403, '游客账号不能修改签名')
+    }
+
+    const payload = isPlainObject(request.body) ? request.body : {}
+    const signatureImage = payload.signatureImage
+
+    if (typeof signatureImage !== 'string') {
+      throw new HttpError(400, '签名图片无效')
+    }
+
+    const updatedUser = repository.updateUser(user.id, {
+      username: user.username,
+      role: user.role,
+      name: user.name,
+      phone: user.phone,
+      signatureImage: signatureImage.trim(),
+      customerIds: user.customerIds ?? [],
+    })
+
+    authRequest.currentUser = updatedUser
     response.json(buildBootstrap(repository, authRequest))
   })
 
-  app.delete('/api/auth/impersonation', (request, response) => {
-    const authRequest = request as AuthenticatedRequest
-    requireAdmin(authRequest)
-
-    repository.setSessionSimulatedUser(authRequest.sessionToken ?? '', null)
-    authRequest.simulatedUser = null
-    response.json(buildBootstrap(repository, authRequest))
+  app.get('/api/users', () => {
+    rejectLocalAccountManagement()
   })
 
-  app.get('/api/users', (request, response) => {
-    requireAdmin(request as AuthenticatedRequest)
-    response.json(repository.listUsers())
+  app.post('/api/users', () => {
+    rejectLocalAccountManagement()
   })
 
-  app.post('/api/users', (request, response) => {
-    requireAdmin(request as AuthenticatedRequest)
-    response.status(201).json(repository.createUser(request.body as CreateUserInput))
+  app.put('/api/users/:id', () => {
+    rejectLocalAccountManagement()
   })
 
-  app.put('/api/users/:id', (request, response) => {
-    requireAdmin(request as AuthenticatedRequest)
-    response.json(repository.updateUser(request.params.id, request.body as UpdateUserInput))
+  app.put('/api/users/:id/password', () => {
+    rejectLocalAccountManagement()
   })
 
-  app.put('/api/users/:id/password', (request, response) => {
-    requireAdmin(request as AuthenticatedRequest)
-    const payload = request.body as SetUserPasswordInput
-
-    response.json(repository.setUserPassword(request.params.id, payload.password ?? ''))
-  })
-
-  app.post('/api/users/:id/reset-initial-password', (request, response) => {
-    requireAdmin(request as AuthenticatedRequest)
-    response.json(repository.resetUserToInitialPassword(request.params.id))
+  app.post('/api/users/:id/reset-initial-password', () => {
+    rejectLocalAccountManagement()
   })
 
   app.get('/api/master-data/:resource', (request, response) => {

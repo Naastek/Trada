@@ -64,7 +64,7 @@ describe('App account management', () => {
       configurable: true,
       value: localStorageMock,
     })
-    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'users')
+    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'dashboard')
     vi.spyOn(window, 'confirm').mockReturnValue(true)
   })
 
@@ -126,16 +126,12 @@ describe('App account management', () => {
         return jsonResponse({ ok: true })
       }
 
-      if (url === '/api/users') {
-        return rowsResponse(initialUsers)
-      }
-
       return rowsResponse()
     })
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '账号管理' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '首页总览看板' })).toBeInTheDocument()
     await userEvent.click(screen.getByTitle('退出'))
 
     expect(await screen.findByRole('heading', { name: 'PassAuth 登录' })).toBeInTheDocument()
@@ -155,16 +151,12 @@ describe('App account management', () => {
         return jsonResponse({ user: adminUser })
       }
 
-      if (url === '/api/users') {
-        return rowsResponse(initialUsers)
-      }
-
       return rowsResponse()
     })
 
     const { container } = render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '账号管理' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '首页总览看板' })).toBeInTheDocument()
 
     const switcher = container.querySelector('.sidebar-app-switch')
     expect(switcher).not.toBeNull()
@@ -181,9 +173,9 @@ describe('App account management', () => {
     expect(switcherScope.queryByText('管理')).not.toBeInTheDocument()
   })
 
-  it('lets admins edit and permanently delete existing Stoka accounts', async () => {
+  it('does not expose local account management in Stoka', async () => {
     const requests: Array<{ url: string; init?: RequestInit }> = []
-    let users = initialUsers.map((user) => ({ ...user }))
+    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'users')
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = String(input)
@@ -193,80 +185,15 @@ describe('App account management', () => {
         return jsonResponse({ user: adminUser })
       }
 
-      if (url === '/api/users/USER-JESSIE' && init?.method === 'PUT') {
-        const body = JSON.parse(String(init.body))
-        users = users.map((user) =>
-          user.id === 'USER-JESSIE'
-            ? {
-                id: user.id,
-                username: body.username,
-                display_name: body.displayName,
-                role: body.role,
-                status: body.status,
-              }
-            : user,
-        )
-        return jsonResponse({
-          row: users.find((user) => user.id === 'USER-JESSIE'),
-        })
-      }
-
-      if (url === '/api/users/USER-JESSIE' && init?.method === 'DELETE') {
-        users = users.filter((user) => user.id !== 'USER-JESSIE')
-        return jsonResponse({
-          row: { id: 'USER-JESSIE', deleted: true },
-        })
-      }
-
-      if (url === '/api/users') {
-        return rowsResponse(users)
-      }
-
       return rowsResponse()
     })
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '账号管理' })).toBeInTheDocument()
-
-    await userEvent.click(screen.getByRole('button', { name: '编辑账号 jessie' }))
-    await userEvent.clear(screen.getByLabelText('编辑用户名'))
-    await userEvent.type(screen.getByLabelText('编辑用户名'), 'jessie.ops')
-    await userEvent.clear(screen.getByLabelText('编辑显示名'))
-    await userEvent.type(screen.getByLabelText('编辑显示名'), 'Jessie Ops')
-    await userEvent.selectOptions(screen.getByLabelText('编辑角色'), 'dashboard_viewer')
-    await userEvent.click(screen.getByRole('button', { name: '保存账号 jessie' }))
-
-    await waitFor(() => {
-      expect(requests).toContainEqual(
-        expect.objectContaining({
-          url: '/api/users/USER-JESSIE',
-          init: expect.objectContaining({ method: 'PUT' }),
-        }),
-      )
-    })
-    expect(requests.find((request) => request.init?.method === 'PUT')?.init?.body).toBe(
-      JSON.stringify({
-        username: 'jessie.ops',
-        displayName: 'Jessie Ops',
-        role: 'dashboard_viewer',
-        status: 'active',
-      }),
-    )
-
-    await userEvent.click(screen.getByRole('button', { name: '删除账号 jessie.ops' }))
-
-    await waitFor(() => {
-      expect(requests).toContainEqual(
-        expect.objectContaining({
-          url: '/api/users/USER-JESSIE',
-          init: expect.objectContaining({ method: 'DELETE' }),
-        }),
-      )
-    })
-    await waitFor(() => {
-      expect(screen.queryByText('jessie.ops')).not.toBeInTheDocument()
-    })
+    expect(await screen.findByRole('heading', { name: '首页总览看板' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '账号管理' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '账号管理' })).not.toBeInTheDocument()
+    expect(requests.map((request) => request.url)).not.toContain('/api/users')
   })
 
   it('splits business parameters from system settings and removes the footer theme toggle', async () => {
@@ -370,6 +297,35 @@ describe('App account management', () => {
     })
   })
 
+  it('uses the unified shell tokens and mobile top menu instead of a full-width mobile sidebar', async () => {
+    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'parameters')
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+
+      if (url === '/api/me') {
+        return jsonResponse({ user: adminUser })
+      }
+
+      if (url === '/api/users') {
+        return rowsResponse(initialUsers)
+      }
+
+      return rowsResponse()
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '参数管理' })).toBeInTheDocument()
+    expect(appStyles).toContain('--sidebar-width: 210px;')
+    expect(appStyles).toContain('--sidebar-collapsed-width: 72px;')
+    expect(appStyles).toContain('grid-template-columns: var(--sidebar-width) minmax(0, 1fr);')
+    expect(appStyles).toContain('@media (max-width: 1023px)')
+    expect(appStyles).toContain('.mobile-header')
+    expect(appStyles).toContain('.sidebar {\n    display: none;')
+
+    expect(screen.getByRole('button', { name: '打开手机菜单' })).toBeInTheDocument()
+  })
+
   it('requires typed confirmation before restoring a backup from settings', async () => {
     window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'settings')
     const requests: Array<{ url: string; init?: RequestInit }> = []
@@ -432,7 +388,7 @@ describe('App account management', () => {
     })
   })
 
-  it('keeps inactive customer bindings deletable as real records', async () => {
+  it('shows customer supplied products without binding status or customer status clutter', async () => {
     window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'customers')
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
@@ -452,14 +408,14 @@ describe('App account management', () => {
             id: 'SKU-001',
             product_code: 'SKU-001',
             product_name: '土维艺起酥油',
-            product_family: '起酥油系列',
-            specification: '16kg/箱',
-            box_weight_kg: '16.000',
-            box_conversion_rate: '62.500',
-            shelf_life_days: null,
-            min_production_qty: null,
-            status: 'active',
-          },
+	            product_family: '起酥油系列',
+	            specification: '16kg/箱',
+	            box_weight_kg: '16.000',
+	            box_conversion_rate: '62.500',
+	            shelf_life_days: null,
+	            min_production_qty: null,
+	            status: 'active',
+	          },
           {
             id: 'SKU-002',
             product_code: 'SKU-002',
@@ -467,11 +423,11 @@ describe('App account management', () => {
             product_family: '起酥油系列',
             specification: '16kg/箱',
             box_weight_kg: '16.000',
-            box_conversion_rate: '62.500',
-            shelf_life_days: null,
-            min_production_qty: null,
-            status: 'active',
-          },
+	            box_conversion_rate: '62.500',
+	            shelf_life_days: null,
+	            min_production_qty: null,
+	            status: 'inactive',
+	          },
         ])
       }
 
@@ -480,20 +436,19 @@ describe('App account management', () => {
           {
             id: 'CUST-001',
             customer_code: 'CUST-001',
-            customer_name: '塔斯汀',
-            demand_mode: 'estimated_precise',
-            default_forecast_method: null,
-            status: 'active',
-          },
-        ])
-      }
+	            customer_name: '塔斯汀',
+	            demand_mode: 'estimated_precise',
+	            default_forecast_method: null,
+	          },
+	        ])
+	      }
 
-      if (url === '/api/product-customer-bindings') {
-        return rowsResponse([
-          { id: 'PCB-ACTIVE', product_id: 'SKU-001', customer_id: 'CUST-001', status: 'active' },
-          { id: 'PCB-INACTIVE', product_id: 'SKU-002', customer_id: 'CUST-001', status: 'inactive' },
-        ])
-      }
+	      if (url === '/api/product-customer-bindings') {
+	        return rowsResponse([
+	          { id: 'PCB-ACTIVE', product_id: 'SKU-001', customer_id: 'CUST-001' },
+	          { id: 'PCB-STOPPED-PRODUCT', product_id: 'SKU-002', customer_id: 'CUST-001' },
+	        ])
+	      }
 
       return rowsResponse()
     })
@@ -501,14 +456,15 @@ describe('App account management', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '客户中心' })).toBeInTheDocument()
-    const activeRow = screen.getByRole('row', { name: /土维艺起酥油/ })
-    const inactiveRow = screen.getByRole('row', { name: /紫维艺起酥油/ })
+    const suppliedRow = screen.getByRole('row', { name: /土维艺起酥油/ })
 
-    expect(within(activeRow).getByText('启用')).toBeInTheDocument()
-    expect(within(activeRow).getByRole('button', { name: '删除' })).toBeInTheDocument()
-    expect(within(inactiveRow).getByText('停用')).toBeInTheDocument()
-    expect(within(inactiveRow).getByRole('button', { name: '删除' })).toBeInTheDocument()
-    expect(within(inactiveRow).queryByText('inactive')).not.toBeInTheDocument()
+    expect(within(suppliedRow).getByRole('button', { name: '删除' })).toBeInTheDocument()
+    expect(screen.queryByRole('row', { name: /紫维艺起酥油/ })).not.toBeInTheDocument()
+    expect(screen.queryByText('绑定产品')).not.toBeInTheDocument()
+    expect(screen.queryByText('启用产品')).not.toBeInTheDocument()
+    expect(screen.queryByText('客户状态')).not.toBeInTheDocument()
+    expect(screen.queryByText('绑定状态')).not.toBeInTheDocument()
+    expect(screen.queryByText('停用')).not.toBeInTheDocument()
   })
 
   it('keeps decimal precision for customer DC percentage fields', async () => {
@@ -649,9 +605,9 @@ describe('App account management', () => {
 
       if (url === '/api/product-customer-bindings') {
         return rowsResponse([
-          { id: 'PCB-TST', product_id: 'SKU-001', customer_id: 'CUST-001', status: 'active' },
-          { id: 'PCB-ZX', product_id: 'SKU-001', customer_id: 'CUST-002', status: 'active' },
-        ])
+	          { id: 'PCB-TST', product_id: 'SKU-001', customer_id: 'CUST-001' },
+	          { id: 'PCB-ZX', product_id: 'SKU-001', customer_id: 'CUST-002' },
+	        ])
       }
 
       if (url === '/api/customer-dcs') {

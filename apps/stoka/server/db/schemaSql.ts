@@ -34,7 +34,6 @@ CREATE TABLE IF NOT EXISTS customers (
   customer_name text NOT NULL,
   demand_mode text NOT NULL DEFAULT 'estimated_precise',
   default_forecast_method text,
-  status text NOT NULL DEFAULT 'active',
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
@@ -43,7 +42,6 @@ CREATE TABLE IF NOT EXISTS product_customer_bindings (
   id text PRIMARY KEY,
   product_id text NOT NULL REFERENCES products(id),
   customer_id text NOT NULL REFERENCES customers(id),
-  status text NOT NULL DEFAULT 'active',
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE(product_id, customer_id),
@@ -117,8 +115,7 @@ CREATE TABLE IF NOT EXISTS demand_plans (
   created_by text REFERENCES users(id),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
-  FOREIGN KEY (customer_id, dc_id) REFERENCES customer_dcs(customer_id, id),
-  FOREIGN KEY (customer_id, product_id) REFERENCES product_customer_bindings(customer_id, product_id)
+  FOREIGN KEY (customer_id, dc_id) REFERENCES customer_dcs(customer_id, id)
 );
 
 CREATE TABLE IF NOT EXISTS historical_sales (

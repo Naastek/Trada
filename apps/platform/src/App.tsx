@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowLeftRight, ChevronDown, Home, LogOut, ShieldCheck, UserRound, Users } from 'lucide-react'
+import { ArrowLeftRight, ChevronDown, Home, LogOut, Menu, ShieldCheck, UserRound, Users, X } from 'lucide-react'
 import type { ModuleKey } from '@trada/shared/moduleAccess'
 
 import { getCurrentAccount, logout, type CurrentAccount } from './api'
@@ -55,6 +55,10 @@ function accountStatusLabel(status: CurrentAccount['status']) {
 
 function accountRoleLabel(account: CurrentAccount) {
   return account.isPlatformAdmin ? '平台管理员' : '普通用户'
+}
+
+function accountDisplayName(account: CurrentAccount) {
+  return account.displayName?.trim() || account.username
 }
 
 function moduleGrantEnabled(account: CurrentAccount, moduleKey: ModuleKey) {
@@ -124,8 +128,10 @@ function PassAuthSidebar({ account, view, onLogout, onViewChange }: PassAuthSide
 
       <div className="passauth-sidebar-footer">
         <div>
-          <strong>{accountRoleLabel(account)}</strong>
-          <span>{account.username}</span>
+          <strong>{accountDisplayName(account)}</strong>
+          <span>
+            {account.username} · {accountRoleLabel(account)}
+          </span>
         </div>
         <button className="icon-button" type="button" aria-label="退出登录" onClick={onLogout}>
           <LogOut aria-hidden="true" size={16} />
@@ -194,6 +200,10 @@ function MyAccountDashboard({ account, onOpenPermissions, onPasswordChanged }: M
           </div>
           <dl className="field-list compact-field-list">
             <div>
+              <dt>显示名</dt>
+              <dd>{accountDisplayName(account)}</dd>
+            </div>
+            <div>
               <dt>用户名</dt>
               <dd>{account.username}</dd>
             </div>
@@ -226,6 +236,8 @@ interface PassAuthWorkspaceProps {
 
 function PassAuthWorkspace({ account, onLogout, onPasswordChanged }: PassAuthWorkspaceProps) {
   const [view, setView] = useState<PassAuthView>('account')
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const activeViewLabel = view === 'permissions' ? '权限管理' : '我的账号'
 
   useEffect(() => {
     if (!account.isPlatformAdmin && view === 'permissions') {
@@ -233,9 +245,78 @@ function PassAuthWorkspace({ account, onLogout, onPasswordChanged }: PassAuthWor
     }
   }, [account.isPlatformAdmin, view])
 
+  useEffect(() => {
+    setMobileMenuOpen(false)
+  }, [view])
+
+  function changeView(nextView: PassAuthView) {
+    setView(nextView)
+  }
+
   return (
     <div className="passauth-layout">
-      <PassAuthSidebar account={account} view={view} onLogout={onLogout} onViewChange={setView} />
+      <header className="mobile-header passauth-mobile-header">
+        <div className="mobile-header__brand">
+          <strong>PassAuth</strong>
+          <span>{activeViewLabel}</span>
+        </div>
+        <button
+          aria-expanded={mobileMenuOpen}
+          aria-label={mobileMenuOpen ? '关闭手机菜单' : '打开手机菜单'}
+          className="icon-button mobile-menu-toggle"
+          onClick={() => setMobileMenuOpen((value) => !value)}
+          type="button"
+        >
+          {mobileMenuOpen ? <X aria-hidden="true" size={18} /> : <Menu aria-hidden="true" size={18} />}
+        </button>
+        {mobileMenuOpen ? (
+          <nav aria-label="手机导航" className="mobile-menu" role="menu">
+            <button
+              className={view === 'account' ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
+              onClick={() => changeView('account')}
+              role="menuitem"
+              type="button"
+            >
+              <Home aria-hidden="true" size={16} />
+              <span>我的账号</span>
+            </button>
+            {account.isPlatformAdmin ? (
+              <button
+                className={view === 'permissions' ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
+                onClick={() => changeView('permissions')}
+                role="menuitem"
+                type="button"
+              >
+                <Users aria-hidden="true" size={16} />
+                <span>权限管理</span>
+              </button>
+            ) : null}
+            {PLATFORM_SWITCH_OPTIONS.map((option) => (
+              <a
+                aria-current={option.current ? 'page' : undefined}
+                className="mobile-menu__item"
+                href={option.href}
+                key={option.label}
+                onClick={option.current ? (event) => event.preventDefault() : undefined}
+                role="menuitem"
+              >
+                <span>{option.label}</span>
+                <strong>{option.description}</strong>
+              </a>
+            ))}
+            <button
+              className="mobile-menu__item mobile-menu__item--logout"
+              onClick={onLogout}
+              role="menuitem"
+              type="button"
+            >
+              <LogOut aria-hidden="true" size={16} />
+              <span>退出</span>
+            </button>
+          </nav>
+        ) : null}
+      </header>
+      <PassAuthSidebar account={account} view={view} onLogout={onLogout} onViewChange={changeView} />
       <main className="passauth-main">
         {view === 'permissions' && account.isPlatformAdmin ? (
           <IdManager currentAccount={account} />

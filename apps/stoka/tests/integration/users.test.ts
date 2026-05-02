@@ -1,81 +1,65 @@
 // @vitest-environment node
 import request from 'supertest'
-import { describe, expect, it } from 'vitest'
+import { describe, it } from 'vitest'
+import { createApp } from '../../server/createApp'
 import { createSeededTestApp } from '../fixtures/testApp'
+import { createTestPool } from '../fixtures/testDb'
 
 describe('users', () => {
-  it('lets admins edit accounts, change passwords, and permanently delete accounts', async () => {
-    const { app, pool } = await createSeededTestApp()
-    const admin = request.agent(app)
-    await admin.post('/api/auth/login').send({ username: 'admin', password: 'Admin123!' }).expect(200)
-
-    const users = await admin.get('/api/users').expect(200)
-    const jessie = users.body.rows.find((user: { username: string }) => user.username === 'jessie')
-    expect(jessie).toBeTruthy()
-
-    const updated = await admin.put(`/api/users/${jessie.id}`).send({
-      username: 'jessie.ops',
-      displayName: 'Jessie Ops',
-      role: 'dashboard_viewer',
-      status: 'active',
-    }).expect(200)
-
-    expect(updated.body.row).toEqual(
-      expect.objectContaining({
-        id: jessie.id,
-        username: 'jessie.ops',
-        display_name: 'Jessie Ops',
-        role: 'dashboard_viewer',
-        status: 'active',
-      }),
-    )
-
-    await admin.put(`/api/users/${jessie.id}/password`).send({ password: 'NewJessie123!' }).expect(200)
-    await request(app).post('/api/auth/login').send({ username: 'jessie.ops', password: 'NewJessie123!' }).expect(200)
-
-    const deleted = await admin.delete(`/api/users/${jessie.id}`).expect(200)
-    expect(deleted.body.row).toEqual(expect.objectContaining({ id: jessie.id, deleted: true }))
-    await request(app).post('/api/auth/login').send({ username: 'jessie.ops', password: 'NewJessie123!' }).expect(401)
-
-    const stored = await pool.query('select 1 from users where id = $1', [jessie.id])
-    expect(stored.rowCount).toBe(0)
-
-    const visibleUsers = await admin.get('/api/users').expect(200)
-    expect(visibleUsers.body.rows.some((user: { id: string }) => user.id === jessie.id)).toBe(false)
-
-    const deleteLog = await pool.query(
-      `select old_value, new_value
-       from operation_logs
-       where object_type = 'user'
-         and object_id = $1
-         and action_type = 'delete'`,
-      [jessie.id],
-    )
-    expect(deleteLog.rows[0].old_value).toBeNull()
-    expect(deleteLog.rows[0].new_value).toEqual({ id: jessie.id, deleted: true })
-  })
-
-  it('prevents non-admins from managing accounts and admins from deleting themselves', async () => {
+  it('disables local account lifecycle APIs for every Stoka role', async () => {
     const { app } = await createSeededTestApp()
     const admin = request.agent(app)
     await admin.post('/api/auth/login').send({ username: 'admin', password: 'Admin123!' }).expect(200)
 
-    const users = await admin.get('/api/users').expect(200)
-    const adminUser = users.body.rows.find((user: { username: string }) => user.username === 'admin')
-    const jessie = users.body.rows.find((user: { username: string }) => user.username === 'jessie')
+    await admin.get('/api/users').expect(410)
+    await admin
+      .post('/api/users')
+      .send({ username: 'blocked', displayName: 'Blocked', role: 'planner', password: 'Blocked123!' })
+      .expect(410)
+    await admin
+      .put('/api/users/USER-JESSIE')
+      .send({ username: 'jessie.ops', displayName: 'Jessie Ops', role: 'dashboard_viewer', status: 'active' })
+      .expect(410)
+    await admin.put('/api/users/USER-JESSIE/password').send({ password: 'NewJessie123!' }).expect(410)
+    await admin.delete('/api/users/USER-JESSIE').expect(410)
 
     const nonAdmin = request.agent(app)
     await nonAdmin.post('/api/auth/login').send({ username: 'jessie', password: 'hwscjessie123321@#' }).expect(200)
+    await nonAdmin.get('/api/users').expect(410)
+  })
 
-    await nonAdmin.put(`/api/users/${jessie.id}`).send({
-      username: 'blocked',
-      displayName: 'Blocked',
-      role: 'planner',
-      status: 'active',
-    }).expect(403)
-    await nonAdmin.put(`/api/users/${jessie.id}/password`).send({ password: 'Blocked123!' }).expect(403)
-    await nonAdmin.delete(`/api/users/${jessie.id}`).expect(403)
+  it('requires authentication before returning the Stoka account migration boundary', async () => {
+    const { app } = await createSeededTestApp()
 
-    await admin.delete(`/api/users/${adminUser.id}`).expect(400)
+    await request(app).get('/api/users').expect(401)
+  })
+
+  it('disables local account lifecycle APIs in required PassAuth mode', async () => {
+    const pool = await createTestPool(true)
+    await pool.query("update users set auth_user_id = 'auth-user-junyu' where username = 'junyu'")
+    const app = createApp({
+      pool,
+      useMemorySession: true,
+      platformAuthMode: 'required',
+      platformSessionCookieName: 'passauth_test',
+      verifyPlatformAccess: async () => ({
+        accountId: 'auth-user-junyu',
+        moduleKey: 'stoka',
+        username: 'junyu',
+      }),
+    })
+    const cookie = 'passauth_test=allowed-session'
+
+    await request(app).get('/api/users').set('Cookie', cookie).expect(410)
+    await request(app)
+      .post('/api/users')
+      .set('Cookie', cookie)
+      .send({ username: 'blocked', displayName: 'Blocked', role: 'planner', password: 'Blocked123!' })
+      .expect(410)
+    await request(app)
+      .put('/api/users/USER-JESSIE/password')
+      .set('Cookie', cookie)
+      .send({ password: 'Blocked123!' })
+      .expect(410)
   })
 })

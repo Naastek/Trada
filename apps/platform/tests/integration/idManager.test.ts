@@ -47,7 +47,11 @@ describe('PassAuth account administration API', () => {
     await createAccount('admin', { isPlatformAdmin: true })
     const operator = await createAccount('operator')
     await repository.setModuleGrant(operator.id, 'formdesk', true)
-    const app = createApp(repository)
+    const app = createApp(repository, {
+      moduleAdminClient: {
+        getAccountDisplayName: async (authUserId: string) => (authUserId === operator.id ? '运营账号' : '管理员'),
+      } as never,
+    })
     const admin = request.agent(app)
 
     await login(admin, 'admin')
@@ -57,6 +61,7 @@ describe('PassAuth account administration API', () => {
       expect.objectContaining({
         id: operator.id,
         username: 'operator',
+        displayName: '运营账号',
         status: 'active',
         isPlatformAdmin: false,
         grants: [
@@ -98,6 +103,71 @@ describe('PassAuth account administration API', () => {
     await login(operator, 'operator')
 
     await operator.get('/api/passauth/accounts').expect(403)
+  })
+
+  it('creates shared accounts only in PassAuth with default closed module grants', async () => {
+    const adminAccount = await createAccount('admin', { isPlatformAdmin: true })
+    const app = createApp(repository)
+    const admin = request.agent(app)
+
+    await login(admin, 'admin')
+
+    const response = await admin
+      .post('/api/passauth/accounts')
+      .send({ username: 'operator', password: 'initial-password', isPlatformAdmin: false })
+      .expect(201)
+
+    expect(response.body.account).toEqual(
+      expect.objectContaining({
+        username: 'operator',
+        displayName: 'operator',
+        status: 'active',
+        isPlatformAdmin: false,
+        grants: [
+          expect.objectContaining({ moduleKey: 'formdesk', enabled: false }),
+          expect.objectContaining({ moduleKey: 'stoka', enabled: false }),
+        ],
+      }),
+    )
+    expect(response.body.account).not.toHaveProperty('passwordHash')
+    expect(response.body.account).not.toHaveProperty('password_hash')
+    expect(repository.authenticateAccount('operator', 'initial-password')).toEqual(
+      expect.objectContaining({ username: 'operator' }),
+    )
+
+    const auditLog = repository.listAuditLogs().find((log) => log.action === 'create_shared_account')
+    expect(auditLog).toEqual(
+      expect.objectContaining({
+        actorAccountId: adminAccount.id,
+        targetAccountId: response.body.account.id,
+      }),
+    )
+  })
+
+  it('rejects invalid or duplicate shared account creation', async () => {
+    await createAccount('admin', { isPlatformAdmin: true })
+    await createAccount('operator')
+    const app = createApp(repository)
+    const admin = request.agent(app)
+    const operator = request.agent(app)
+
+    await login(admin, 'admin')
+    await login(operator, 'operator')
+
+    await operator
+      .post('/api/passauth/accounts')
+      .send({ username: 'blocked', password: 'initial-password' })
+      .expect(403)
+    await admin.post('/api/passauth/accounts').send({ username: 'x', password: 'initial-password' }).expect(400)
+    await admin.post('/api/passauth/accounts').send({ username: 'new-user', password: 'short' }).expect(400)
+    await admin
+      .post('/api/passauth/accounts')
+      .send({ username: 'normal-user', password: 'initial-password', isPlatformAdmin: 'false' })
+      .expect(400)
+    await admin
+      .post('/api/passauth/accounts')
+      .send({ username: 'operator', password: 'initial-password' })
+      .expect(409)
   })
 
   it('requires exact username confirmation before an admin password reset', async () => {
@@ -206,6 +276,7 @@ describe('PassAuth account administration API', () => {
             authUserId,
             id: 'fd-operator',
             username: 'operator',
+            displayName: '运营账号',
             customerIds: ['customer-a'],
             updatedAt: '2026-05-01T00:00:00.000Z',
           },
@@ -218,6 +289,13 @@ describe('PassAuth account administration API', () => {
           throw new Error('unexpected update')
         },
         getStokaPermissions: async (authUserId) => ({
+          rolePermissions: [
+            {
+              role: 'planner',
+              label: '内部计划员',
+              permissions: [{ label: '需求、分配、缺口处理', access: '读写' }],
+            },
+          ],
           profile: {
             authUserId,
             id: 'sk-operator',
@@ -225,7 +303,11 @@ describe('PassAuth account administration API', () => {
             displayName: 'Operator',
             role: 'planner',
             status: 'active',
-            modulePermissions: { mode: 'role-only', role: 'planner' },
+            modulePermissions: {
+              mode: 'role-only',
+              role: 'planner',
+              permissions: [{ label: '需求、分配、缺口处理', access: '读写' }],
+            },
             updatedAt: '2026-05-01T00:00:00.000Z',
           },
         }),
@@ -245,6 +327,7 @@ describe('PassAuth account administration API', () => {
           authUserId: operator.id,
           id: 'fd-operator',
           username: 'operator',
+          displayName: '运营账号',
           customerIds: ['customer-a'],
           updatedAt: '2026-05-01T00:00:00.000Z',
         },
@@ -254,6 +337,13 @@ describe('PassAuth account administration API', () => {
         ],
       },
       stoka: {
+        rolePermissions: [
+          {
+            role: 'planner',
+            label: '内部计划员',
+            permissions: [{ label: '需求、分配、缺口处理', access: '读写' }],
+          },
+        ],
         profile: {
           authUserId: operator.id,
           id: 'sk-operator',
@@ -261,7 +351,11 @@ describe('PassAuth account administration API', () => {
           displayName: 'Operator',
           role: 'planner',
           status: 'active',
-          modulePermissions: { mode: 'role-only', role: 'planner' },
+          modulePermissions: {
+            mode: 'role-only',
+            role: 'planner',
+            permissions: [{ label: '需求、分配、缺口处理', access: '读写' }],
+          },
           updatedAt: '2026-05-01T00:00:00.000Z',
         },
       },
@@ -275,7 +369,7 @@ describe('PassAuth account administration API', () => {
     const app = createApp(repository, {
       moduleAdminClient: {
         getFormDeskPermissions: async () => ({ profile: null, customers: [] }),
-        getStokaPermissions: async () => ({ profile: null }),
+        getStokaPermissions: async () => ({ profile: null, rolePermissions: [] }),
         setStokaRole: async () => {
           throw new Error('unexpected stoka update')
         },
@@ -285,6 +379,7 @@ describe('PassAuth account administration API', () => {
             authUserId,
             id: 'fd-operator',
             username: 'operator',
+            displayName: '运营账号',
             customerIds,
             updatedAt: '2026-05-01T00:00:00.000Z',
           }
@@ -322,18 +417,21 @@ describe('PassAuth account administration API', () => {
         setFormDeskCustomerPermissions: async () => {
           throw new Error('unexpected formdesk update')
         },
-        getStokaPermissions: async () => ({ profile: null }),
+        getStokaPermissions: async () => ({ profile: null, rolePermissions: [] }),
         setStokaRole: async (authUserId, input) => {
           calls.push({ authUserId, input })
           return {
-            authUserId,
-            id: 'sk-operator',
-            username: 'operator',
-            displayName: 'Operator',
-            role: input.role,
-            status: input.status ?? 'active',
-            modulePermissions: { mode: 'role-only', role: input.role },
-            updatedAt: '2026-05-01T00:00:00.000Z',
+            rolePermissions: [],
+            profile: {
+              authUserId,
+              id: 'sk-operator',
+              username: 'operator',
+              displayName: 'Operator',
+              role: input.role,
+              status: input.status ?? 'active',
+              modulePermissions: { mode: 'role-only', role: input.role, permissions: [] },
+              updatedAt: '2026-05-01T00:00:00.000Z',
+            },
           }
         },
       },
@@ -366,7 +464,7 @@ describe('PassAuth account administration API', () => {
       username: 'operator',
       role: 'dashboard_viewer',
       status: 'inactive',
-      modulePermissions: { mode: 'role-only', role: 'dashboard_viewer' },
+      modulePermissions: { mode: 'role-only', role: 'dashboard_viewer', permissions: [] },
     })
   })
 })

@@ -16,6 +16,7 @@ Trada 是 FormDesk、Stoka 和未来共享 platform/auth host 的统一工作区
 - 根目录和目标应用的 `package.json`
 - 认证、边界或账号相关任务：`docs/architecture/auth-boundaries.md`
 - Stoka 业务规则相关任务：`docs/domain/stoka-rules.md`
+- UI、壳层、权限展示或新软件接入任务：`docs/ui/trada-ui-design-system.md`
 - 与任务相关的 `docs/`、测试和已有实现
 
 不要基于猜测扩展架构。优先沿用现有目录、命名、测试方式和错误处理风格。
@@ -97,6 +98,7 @@ npm run db:seed
 - 新增行为优先补对应测试；修 bug 时先用失败用例或明确复现锁定问题。
 - 前端改动要遵循现有视觉风格和交互密度，避免把业务工具做成营销页。
 - 内部运营 UI 保持紧凑、表格优先、8px 圆角、lucide-react 图标；不要做营销页、大 Hero 或装饰性强的页面。
+- PassAuth、FormDesk、Stoka 和新软件的 UI 壳层、侧栏、主题、权限展示必须遵循 `docs/ui/trada-ui-design-system.md`。
 - 后端改动要明确输入校验、错误返回、会话权限和数据持久化边界。
 - 文档要写当前真实状态；不确定的规划内容标明是未来目标。
 

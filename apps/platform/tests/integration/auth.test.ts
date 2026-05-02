@@ -145,7 +145,12 @@ describe('PassAuth platform auth API', () => {
     }
 
     repository.setModuleGrant(account.id, 'formdesk', true)
-    const app = createApp(repository, { sessionCookieName: 'passauth_test' })
+    const app = createApp(repository, {
+      sessionCookieName: 'passauth_test',
+      moduleAdminClient: {
+        getAccountDisplayName: async () => '模块显示名',
+      } as never,
+    })
     const agent = request.agent(app)
 
     await agent.post('/api/auth/login').send({ username: 'me-user', password: 'correct-password' }).expect(200)
@@ -153,6 +158,7 @@ describe('PassAuth platform auth API', () => {
 
     expect(response.body.account).toMatchObject({
       username: 'me-user',
+      displayName: '模块显示名',
       status: 'active',
       isPlatformAdmin: true,
       grants: [

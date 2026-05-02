@@ -10,7 +10,7 @@ async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
 }
 
 describe('master data api', () => {
-  it('creates product, customer, binding, owned DC and route with logs', async () => {
+  it('creates product, customer, current supply relation, owned DC and route with logs', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -50,6 +50,62 @@ describe('master data api', () => {
 
     const logs = await pool.query('select count(*)::int as count from operation_logs')
     expect(logs.rows[0].count).toBeGreaterThanOrEqual(5)
+  })
+
+  it('rejects inactive status when creating a customer supplied product', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await agent
+      .post('/api/products')
+      .send({ id: 'SKU-INACTIVE-BIND', productCode: 'SKU-INACTIVE-BIND', productName: '待供应产品', boxWeightKg: 16 })
+      .expect(201)
+    await agent
+      .post('/api/product-customer-bindings')
+      .send({ productId: 'SKU-INACTIVE-BIND', customerId: 'CUST-001', status: 'inactive' })
+      .expect(400)
+
+    const binding = await pool.query(
+      "select 1 from product_customer_bindings where id = 'PCB-SKU-INACTIVE-BIND-CUST-001'",
+    )
+    expect(binding.rowCount).toBe(0)
+  })
+
+  it('rejects customer supply for a stopped product', async () => {
+    const { app } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await agent
+      .post('/api/products')
+      .send({
+        id: 'SKU-STOPPED-SUPPLY',
+        productCode: 'SKU-STOPPED-SUPPLY',
+        productName: '停止供应产品',
+        boxWeightKg: 16,
+        status: 'inactive',
+      })
+      .expect(201)
+    const response = await agent
+      .post('/api/product-customer-bindings')
+      .send({ productId: 'SKU-STOPPED-SUPPLY', customerId: 'CUST-001' })
+      .expect(400)
+
+    expect(response.body.message).toBe('产品已停用')
+  })
+
+  it('does not create duplicate customer supplied products', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await agent
+      .post('/api/product-customer-bindings')
+      .send({ productId: 'SKU-001', customerId: 'CUST-001' })
+      .expect(400)
+
+    const binding = await pool.query(
+      "select count(*)::int as count from product_customer_bindings where product_id = 'SKU-001' and customer_id = 'CUST-001'",
+    )
+    expect(binding.rows[0].count).toBe(1)
   })
 
   it('rejects route when DC belongs to another customer', async () => {
@@ -104,18 +160,31 @@ describe('master data api', () => {
     )).toBe(true)
   })
 
-  it('lists inactive seed bindings so admins can audit cross-customer product access', async () => {
+  it('lists only customer supplied products whose SKU is still supplied', async () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
+    await agent
+      .post('/api/products')
+      .send({
+        id: 'SKU-STOPPED-LIST',
+        productCode: 'SKU-STOPPED-LIST',
+        productName: '列表过滤停供产品',
+        boxWeightKg: 16,
+      })
+      .expect(201)
+    await agent
+      .post('/api/product-customer-bindings')
+      .send({ productId: 'SKU-STOPPED-LIST', customerId: 'CUST-001' })
+      .expect(201)
+    await agent.patch('/api/products/SKU-STOPPED-LIST').send({ status: 'inactive' }).expect(200)
+
     const visibleBindings = await agent.get('/api/product-customer-bindings').expect(200)
 
-    expect(visibleBindings.body.rows).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ id: 'PCB-SKU-001-CUST-002', status: 'inactive' }),
-        expect.objectContaining({ id: 'PCB-SKU-002-CUST-001', status: 'inactive' }),
-      ]),
-    )
+    expect(visibleBindings.body.rows.map((row: { id: string }) => row.id)).toEqual([
+      'PCB-SKU-001-CUST-001',
+      'PCB-SKU-002-CUST-002',
+    ])
   })
 
   it('rejects backup warehouse route because formal mapping only uses default routes', async () => {
@@ -133,7 +202,7 @@ describe('master data api', () => {
       .expect(400)
   })
 
-  it('updates product specs, customer details, bindings and route mappings', async () => {
+  it('updates product specs, customer details and route mappings', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -162,12 +231,6 @@ describe('master data api', () => {
       })
       .expect(200)
     expect(customer.body.row.customerName).toBe('塔斯汀供应链')
-
-    const binding = await agent
-      .patch('/api/product-customer-bindings/PCB-SKU-002-CUST-001')
-      .send({ status: 'inactive' })
-      .expect(200)
-    expect(binding.body.row.status).toBe('inactive')
 
     const route = await agent
       .patch('/api/customer-dc-warehouse-routes/ROUTE-TST-DC-001-WH-001')
@@ -224,7 +287,7 @@ describe('master data api', () => {
     expect(updated.body.row.warehouseType).toBe('星双耀港口大仓')
   })
 
-  it('does not allow changing the product or customer identity of an existing binding', async () => {
+  it('does not allow changing current supply relation identity or status', async () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -234,7 +297,32 @@ describe('master data api', () => {
       .expect(400)
   })
 
-  it('permanently deletes binding and route records that are no longer needed', async () => {
+  it('deletes a current supply relation even when historical demands reference the same customer and product', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await agent
+      .post('/api/demands')
+      .send({
+        id: 'DEMAND-SUPPLY-DELETE',
+        customerId: 'CUST-001',
+        dcId: 'TST-DC-001',
+        productId: 'SKU-001',
+        demandType: 'precise',
+        demandDate: '2026-06-01',
+        quantityTon: 10,
+      })
+      .expect(201)
+
+    await agent.delete('/api/product-customer-bindings/PCB-SKU-001-CUST-001').expect(200)
+
+    const binding = await pool.query("select 1 from product_customer_bindings where id = 'PCB-SKU-001-CUST-001'")
+    expect(binding.rowCount).toBe(0)
+    const demand = await pool.query("select 1 from demand_plans where id = 'DEMAND-SUPPLY-DELETE'")
+    expect(demand.rowCount).toBe(1)
+  })
+
+  it('permanently deletes supply and route records that are no longer needed', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 

@@ -3,6 +3,7 @@ import express from 'express'
 import { parseModuleKey, type ModuleKey } from '@trada/shared/moduleAccess'
 import { toPublicAccount, type PlatformAccountStatus, type PlatformRepository } from './db/repository.js'
 import { ModuleAdminHttpError, type ModuleAdminClient, type StokaLocalStatus, type StokaRole } from './moduleAdminClient.js'
+import { hashPassword } from './auth/password.js'
 
 interface AuthenticatedRequest extends express.Request {
   currentAccount?: ReturnType<PlatformRepository['getAccountBySessionToken']>
@@ -169,13 +170,30 @@ function statusFromError(error: unknown): number | null {
   return typeof status === 'number' && status >= 400 && status < 500 ? status : null
 }
 
-function toCurrentAccount(repository: PlatformRepository, account: ReturnType<PlatformRepository['getAccountById']>) {
+async function accountDisplayName(moduleAdminClient: ModuleAdminClient | null, account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>) {
+  if (!moduleAdminClient?.getAccountDisplayName) {
+    return account.username
+  }
+
+  try {
+    return (await moduleAdminClient.getAccountDisplayName(account.id))?.trim() || account.username
+  } catch {
+    return account.username
+  }
+}
+
+async function toCurrentAccount(
+  repository: PlatformRepository,
+  moduleAdminClient: ModuleAdminClient | null,
+  account: ReturnType<PlatformRepository['getAccountById']>,
+) {
   if (!account) {
     return null
   }
 
   return {
     ...toPublicAccount(account),
+    displayName: await accountDisplayName(moduleAdminClient, account),
     grants: repository.listModuleGrants(account.id),
   }
 }
@@ -198,7 +216,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     next()
   })
 
-  app.post('/api/auth/login', (request, response) => {
+  app.post('/api/auth/login', async (request, response) => {
     const payload = isPlainObject(request.body) ? request.body : {}
     const account = repository.authenticateAccount(stringField(payload, 'username'), stringField(payload, 'password'))
 
@@ -214,7 +232,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
       path: sessionCookiePath,
       maxAge: 1000 * 60 * 60 * 24 * 30,
     })
-    response.json({ account: toCurrentAccount(repository, account) })
+    response.json({ account: await toCurrentAccount(repository, moduleAdminClient, account) })
   })
 
   app.post('/api/auth/logout', (request, response) => {
@@ -229,9 +247,9 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     response.json({ ok: true })
   })
 
-  app.get('/api/auth/me', (request, response) => {
+  app.get('/api/auth/me', async (request, response) => {
     const account = (request as AuthenticatedRequest).currentAccount
-    response.json({ account: toCurrentAccount(repository, account ?? null) })
+    response.json({ account: await toCurrentAccount(repository, moduleAdminClient, account ?? null) })
   })
 
   app.post('/api/auth/password', (request, response) => {
@@ -264,21 +282,75 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     response.json({ ok: true })
   })
 
-  app.get('/api/passauth/accounts', (request, response) => {
+  app.get('/api/passauth/accounts', async (request, response) => {
     requirePlatformAdmin(request as AuthenticatedRequest)
-
-    response.json({
-      accounts: repository
+    const accounts = await Promise.all(
+      repository
         .listAccounts()
         .filter((account) => !(account.username === 'admin' && account.status === 'disabled'))
-        .map((account) => ({
+        .map(async (account) => ({
           ...toPublicAccount(account),
+          displayName: await accountDisplayName(moduleAdminClient, account),
           grants: repository.listModuleGrants(account.id),
         })),
+    )
+
+    response.json({
+      accounts,
     })
   })
 
-  app.patch('/api/passauth/accounts/:id/status', (request, response) => {
+  app.post('/api/passauth/accounts', async (request, response) => {
+    const actor = requirePlatformAdmin(request as AuthenticatedRequest)
+    const payload = isPlainObject(request.body) ? request.body : {}
+    const username = stringField(payload, 'username').trim()
+    const password = stringField(payload, 'password')
+    const isPlatformAdminValue = payload.isPlatformAdmin
+
+    if (isPlatformAdminValue != null && typeof isPlatformAdminValue !== 'boolean') {
+      throw new HttpError(400, '平台管理员标记必须是布尔值')
+    }
+
+    const isPlatformAdmin = isPlatformAdminValue === true
+
+    if (username.length < 2) {
+      throw new HttpError(400, '用户名至少需要 2 个字符')
+    }
+
+    if (password.length < 8) {
+      throw new HttpError(400, '初始密码至少需要 8 个字符')
+    }
+
+    if (repository.getAccountByUsername(username)) {
+      throw new HttpError(409, '共享账号用户名已存在')
+    }
+
+    const account = repository.createAccount({
+      username,
+      passwordHash: hashPassword(password),
+      status: 'active',
+      isPlatformAdmin,
+    })
+    repository.recordAuditLog({
+      actorAccountId: actor.id,
+      targetAccountId: account.id,
+      action: 'create_shared_account',
+      detail: {
+        username: account.username,
+        isPlatformAdmin: account.isPlatformAdmin,
+      },
+    })
+
+    response.status(201).json({
+      account: {
+        ...toPublicAccount(account),
+        displayName: await accountDisplayName(moduleAdminClient, account),
+        grants: repository.listModuleGrants(account.id),
+      },
+    })
+  })
+
+  app.patch('/api/passauth/accounts/:id/status', async (request, response) => {
     const actor = requirePlatformAdmin(request as AuthenticatedRequest)
 
     const payload = isPlainObject(request.body) ? request.body : {}
@@ -302,7 +374,13 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
       throw new HttpError(400, '不能禁用最后一个启用的 PassAuth 管理员')
     }
 
-    response.json({ account: toPublicAccount(repository.setAccountStatus(account.id, status)) })
+    const updatedAccount = repository.setAccountStatus(account.id, status)
+    response.json({
+      account: {
+        ...toPublicAccount(updatedAccount),
+        displayName: await accountDisplayName(moduleAdminClient, updatedAccount),
+      },
+    })
   })
 
   app.post('/api/passauth/accounts/:id/password-reset', (request, response) => {
@@ -410,13 +488,13 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
       throw new HttpError(400, '请确认目标账号用户名')
     }
 
-    const profile = await moduleAdminClient.setStokaRole(account.id, {
+    const stoka = await moduleAdminClient.setStokaRole(account.id, {
       actorAuthUserId: actor.id,
       role: stokaRoleField(payload, 'role'),
       status: stokaStatusField(payload, 'status'),
     })
 
-    response.json({ profile })
+    response.json(stoka)
   })
 
   app.put('/api/passauth/accounts/:id/module-grants/:moduleKey', (request, response) => {

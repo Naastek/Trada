@@ -30,7 +30,7 @@ describe('operations api', () => {
     const agent = await loginAdmin(app)
     await agent
       .post('/api/products')
-      .send({ id: 'SKU-009', productCode: 'SKU-009', productName: '未绑定产品', boxConversionRate: 50 })
+      .send({ id: 'SKU-009', productCode: 'SKU-009', productName: '未供应产品', boxConversionRate: 50 })
       .expect(201)
     await agent
       .post('/api/demands')

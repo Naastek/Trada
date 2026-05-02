@@ -63,8 +63,8 @@ describe('calculation flow', () => {
     expect(filtered.body.rows).toHaveLength(0)
   })
 
-  it('skips demands when product binding is disabled before calculation', async () => {
-    const { app, pool } = await createSeededTestApp()
+  it('skips demands when customer supply relationship is no longer current before calculation', async () => {
+	    const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
     await agent
@@ -83,9 +83,7 @@ describe('calculation flow', () => {
       .post('/api/inventories')
       .send({ id: 'INV-DISABLED-BINDING', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 50 })
       .expect(201)
-    await pool.query(
-      "update product_customer_bindings set status = 'inactive' where customer_id = 'CUST-001' and product_id = 'SKU-001'",
-    )
+	    await agent.delete('/api/product-customer-bindings/PCB-SKU-001-CUST-001').expect(200)
 
     await agent.post('/api/calculation/run').send({}).expect(200)
     const allocations = await agent.get('/api/allocations').expect(200)
@@ -93,7 +91,7 @@ describe('calculation flow', () => {
 
     expect(allocations.body.rows).toHaveLength(0)
     expect(alerts.body.rows.some((row: { alert_type: string; reason: string }) =>
-      row.alert_type === 'master_data_invalid' && row.reason === '客户未绑定该产品',
+      row.alert_type === 'master_data_invalid' && row.reason === '该客户未供应该产品',
     )).toBe(true)
   })
 

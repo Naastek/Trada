@@ -1734,7 +1734,7 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
       return createGuestDemoSigningPresets()
     }
 
-    const isScopedUser = Boolean(user && user.role !== 'admin')
+    const isScopedUser = Boolean(user)
     const serviceCompanyAccess = serviceCompanyAccessForUser(user)
     const query = `select
              id,
@@ -1831,8 +1831,8 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
       return ''
     }
 
-    if (!isAdminUserRecord(user)) {
-      return user!.id
+    if (user) {
+      return user.id
     }
 
     const userId = value?.trim() ?? ''
@@ -1853,15 +1853,18 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
     kind: SigningPresetKind,
     user?: UserRecord,
   ) {
-    if (isAdminUserRecord(user)) {
+    if (!user) {
       return
     }
 
     if (kind !== 'signature') {
-      throw new HttpError(403, '仅管理员可管理公共签章')
+      if (user.role !== 'admin') {
+        throw new HttpError(403, '仅管理员可管理公共签章')
+      }
+      return
     }
 
-    if (existing && existing.userId !== user!.id) {
+    if (existing && existing.userId !== user.id) {
       throw new HttpError(403, '无权调整其他用户的签名')
     }
   }

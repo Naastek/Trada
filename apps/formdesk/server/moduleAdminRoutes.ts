@@ -46,6 +46,7 @@ function toProfile(authUserId: string, user: UserRecord) {
     authUserId,
     id: user.id,
     username: user.username,
+    displayName: user.name || user.username,
     customerIds: user.customerIds ?? [],
     updatedAt: user.updatedAt,
   }

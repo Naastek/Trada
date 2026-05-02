@@ -5,6 +5,7 @@ export type AccountStatus = 'active' | 'disabled'
 export interface PublicAccount {
   id: string
   username: string
+  displayName: string
   status: AccountStatus
   isPlatformAdmin: boolean
   createdAt: string
@@ -28,12 +29,24 @@ export interface FormDeskPermissionProfile {
   authUserId: string
   id: string
   username: string
+  displayName: string
   customerIds: string[]
   updatedAt: string
 }
 
 export type StokaRole = 'admin' | 'planner' | 'upstream_china' | 'upstream_singapore' | 'dashboard_viewer'
 export type StokaLocalStatus = 'active' | 'inactive'
+
+export interface StokaRolePermissionItem {
+  label: string
+  access: string
+}
+
+export interface StokaRolePermissionSet {
+  role: StokaRole
+  label: string
+  permissions: StokaRolePermissionItem[]
+}
 
 export interface StokaPermissionProfile {
   authUserId: string
@@ -45,6 +58,7 @@ export interface StokaPermissionProfile {
   modulePermissions: {
     mode: 'role-only'
     role: StokaRole
+    permissions: StokaRolePermissionItem[]
   }
   updatedAt: string
 }
@@ -56,6 +70,7 @@ export interface BusinessPermissions {
   }
   stoka: {
     profile: StokaPermissionProfile | null
+    rolePermissions: StokaRolePermissionSet[]
   }
 }
 
@@ -135,6 +150,13 @@ export async function listAccounts() {
   return requestJson<{ accounts: AccountWithGrants[] }>('/api/passauth/accounts')
 }
 
+export async function createAccount(username: string, password: string, isPlatformAdmin: boolean) {
+  return requestJson<{ account: AccountWithGrants }>('/api/passauth/accounts', {
+    method: 'POST',
+    body: JSON.stringify({ username, password, isPlatformAdmin }),
+  })
+}
+
 export async function setAccountStatus(accountId: string, status: AccountStatus, confirmation: string) {
   return requestJson<{ account: PublicAccount }>(`/api/passauth/accounts/${accountId}/status`, {
     method: 'PATCH',
@@ -176,7 +198,7 @@ export async function setStokaBusinessRole(
   status: StokaLocalStatus,
   confirmation: string,
 ) {
-  return requestJson<{ profile: StokaPermissionProfile }>(
+  return requestJson<{ profile: StokaPermissionProfile; rolePermissions?: StokaRolePermissionSet[] }>(
     `/api/passauth/accounts/${accountId}/business-permissions/stoka/role`,
     {
       method: 'PUT',

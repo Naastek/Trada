@@ -1,3 +1,5 @@
+import { parsePlatformAuthMode, type PlatformAuthMode } from '@trada/shared/moduleAccess'
+
 import { createPool } from './client'
 import { applySchema } from './migrate'
 import { env } from '../env'
@@ -8,6 +10,7 @@ type SeedOptions = {
   adminPassword?: string
   compatibleUserPasswords?: Record<string, string>
   nodeEnv?: string
+  platformAuthMode?: PlatformAuthMode
 }
 
 const products = [
@@ -21,10 +24,8 @@ const customers = [
 ] as const
 
 const productCustomerBindings = [
-  ['PCB-SKU-001-CUST-001', 'SKU-001', 'CUST-001', 'active'],
-  ['PCB-SKU-001-CUST-002', 'SKU-001', 'CUST-002', 'inactive'],
-  ['PCB-SKU-002-CUST-001', 'SKU-002', 'CUST-001', 'inactive'],
-  ['PCB-SKU-002-CUST-002', 'SKU-002', 'CUST-002', 'active'],
+  ['PCB-SKU-001-CUST-001', 'SKU-001', 'CUST-001'],
+  ['PCB-SKU-002-CUST-002', 'SKU-002', 'CUST-002'],
 ] as const
 
 const customerDcTemplates = [
@@ -137,6 +138,15 @@ function parseCompatibleUserPasswords(raw: string | undefined): Record<string, s
   return passwords
 }
 
+async function ensureSeedDataMigrationsTable(pool: Queryable): Promise<void> {
+  await pool.query(`
+    create table if not exists seed_data_migrations (
+      migration_name text primary key,
+      applied_at timestamptz not null default now()
+    )
+  `)
+}
+
 async function ensureFormDeskCompatibleUsers(pool: Queryable, options: SeedOptions): Promise<void> {
   const nodeEnv = options.nodeEnv ?? env.NODE_ENV
   const configuredPasswords =
@@ -158,6 +168,42 @@ async function ensureFormDeskCompatibleUsers(pool: Queryable, options: SeedOptio
       [...user, passwordHash],
     )
   }
+}
+
+async function seedInitialProductCustomerBindings(pool: Queryable): Promise<void> {
+  await ensureSeedDataMigrationsTable(pool)
+  const applied = await pool.query('select 1 from seed_data_migrations where migration_name = $1', [
+    productBindingMigration,
+  ])
+  if (applied.rowCount && applied.rowCount > 0) {
+    return
+  }
+
+  const existingBindings = await pool.query<{ count: number }>('select count(*)::int as count from product_customer_bindings')
+  if (Number(existingBindings.rows[0]?.count ?? 0) > 0) {
+    await pool.query(
+      `insert into seed_data_migrations (migration_name)
+       values ($1)
+       on conflict (migration_name) do nothing`,
+      [productBindingMigration],
+    )
+    return
+  }
+
+  for (const binding of productCustomerBindings) {
+    await pool.query(
+      `insert into product_customer_bindings (id, product_id, customer_id)
+       values ($1, $2, $3)
+       on conflict (product_id, customer_id) do nothing`,
+      [...binding],
+    )
+  }
+  await pool.query(
+    `insert into seed_data_migrations (migration_name)
+     values ($1)
+     on conflict (migration_name) do nothing`,
+    [productBindingMigration],
+  )
 }
 
 async function applyWarehousePortSeed(pool: Queryable): Promise<void> {
@@ -482,43 +528,13 @@ async function applyProductCatalogMigration(pool: Queryable): Promise<void> {
   )
 }
 
-async function applyProductBindingMigration(pool: Queryable): Promise<void> {
-  await pool.query(`
-    create table if not exists seed_data_migrations (
-      migration_name text primary key,
-      applied_at timestamptz not null default now()
-    )
-  `)
-  const applied = await pool.query('select 1 from seed_data_migrations where migration_name = $1', [
-    productBindingMigration,
-  ])
-  if (applied.rowCount && applied.rowCount > 0) {
-    return
-  }
-
-  for (const binding of productCustomerBindings) {
-    await pool.query(
-      `update product_customer_bindings
-       set status = $2,
-           updated_at = now()
-       where id = $1`,
-      [binding[0], binding[3]],
-    )
-  }
-
-  await pool.query(
-    `insert into seed_data_migrations (migration_name)
-     values ($1)
-     on conflict (migration_name) do nothing`,
-    [productBindingMigration],
-  )
-}
-
 export async function seedDatabase(pool: Queryable = createPool(), options: SeedOptions = {}): Promise<void> {
   await applySchema(pool)
   const nodeEnv = options.nodeEnv ?? env.NODE_ENV
+  const platformAuthMode = parsePlatformAuthMode(options.platformAuthMode ?? env.PLATFORM_AUTH_MODE)
+  const shouldSeedLegacyAdmin = platformAuthMode !== 'required'
   const existingAdmin = await pool.query("select 1 from users where username = 'admin'")
-  if (existingAdmin.rowCount === 0) {
+  if (shouldSeedLegacyAdmin && existingAdmin.rowCount === 0) {
     const initialPassword =
       options.adminPassword ?? env.INITIAL_ADMIN_PASSWORD ?? (nodeEnv === 'production' ? undefined : 'Admin123!')
     if (!initialPassword) {
@@ -545,8 +561,8 @@ export async function seedDatabase(pool: Queryable = createPool(), options: Seed
 
   for (const customer of customers) {
     await pool.query(
-      `insert into customers (id, customer_code, customer_name, demand_mode, status)
-       values ($1, $2, $3, $4, 'active')
+      `insert into customers (id, customer_code, customer_name, demand_mode)
+       values ($1, $2, $3, $4)
        on conflict (id) do nothing`,
       [...customer],
     )
@@ -554,15 +570,7 @@ export async function seedDatabase(pool: Queryable = createPool(), options: Seed
 
   await applyProductCatalogMigration(pool)
 
-  for (const binding of productCustomerBindings) {
-    await pool.query(
-      `insert into product_customer_bindings (id, product_id, customer_id, status)
-       values ($1, $2, $3, $4)
-       on conflict (product_id, customer_id) do nothing`,
-      [...binding],
-    )
-  }
-  await applyProductBindingMigration(pool)
+  await seedInitialProductCustomerBindings(pool)
 
   await applyWarehousePortSeed(pool)
   await applyWarehouseTypeRename(pool)

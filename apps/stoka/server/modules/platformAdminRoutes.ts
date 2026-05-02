@@ -27,6 +27,69 @@ type StokaUserProfile = {
   updated_at: unknown
 }
 
+type RolePermissionItem = {
+  label: string
+  access: string
+}
+
+type RolePermissionSet = {
+  role: Role
+  label: string
+  permissions: RolePermissionItem[]
+}
+
+const rolePermissions: RolePermissionSet[] = [
+  {
+    role: 'admin',
+    label: '管理员',
+    permissions: [
+      { label: '全部业务模块', access: '读写' },
+      { label: '账号、备份、恢复', access: '管理' },
+      { label: '操作日志', access: '查看' },
+    ],
+  },
+  {
+    role: 'planner',
+    label: '内部计划员',
+    permissions: [
+      { label: '需求、分配、缺口处理', access: '读写' },
+      { label: '库存和未来供应', access: '读写' },
+      { label: '客户、产品、仓库、参数', access: '维护' },
+      { label: '操作日志', access: '查看' },
+    ],
+  },
+  {
+    role: 'upstream_china',
+    label: '上游中国库存账号',
+    permissions: [
+      { label: '当前库存', access: '读写' },
+      { label: '总览看板', access: '查看' },
+      { label: '其他业务配置', access: '无权限' },
+    ],
+  },
+  {
+    role: 'upstream_singapore',
+    label: '上游新加坡船期账号',
+    permissions: [
+      { label: '总览看板', access: '查看' },
+      { label: '未来供应写入', access: '暂未开放' },
+      { label: '其他业务配置', access: '无权限' },
+    ],
+  },
+  {
+    role: 'dashboard_viewer',
+    label: '总览看板账号',
+    permissions: [
+      { label: '总览、缺口、预警', access: '只读' },
+      { label: '业务数据维护', access: '无权限' },
+    ],
+  },
+]
+
+function permissionsForRole(role: Role): RolePermissionItem[] {
+  return rolePermissions.find((permissionSet) => permissionSet.role === role)?.permissions ?? []
+}
+
 function constantTimeEqual(left: string, right: string): boolean {
   const leftBuffer = Buffer.from(left)
   const rightBuffer = Buffer.from(right)
@@ -92,6 +155,7 @@ function toProfile(user: StokaUserProfile) {
     modulePermissions: {
       mode: 'role-only',
       role: user.role,
+      permissions: permissionsForRole(user.role),
     },
     updatedAt: user.updated_at,
   }
@@ -149,7 +213,7 @@ async function updateRoleOwnedFields(
       objectId: updatedUser.id,
       oldValue: toProfile(oldValue),
       newValue: objectType === 'user_module_permissions'
-        ? { mode: 'role-only', role: updatedUser.role }
+        ? { mode: 'role-only', role: updatedUser.role, permissions: permissionsForRole(updatedUser.role) }
         : toProfile(updatedUser),
       reason: `PassAuth adapter role update by ${input.actorAuthUserId}`,
     })
@@ -165,7 +229,10 @@ export function createPlatformAdminRoutes(internalPlatformToken: string) {
 
   router.get('/platform/users/:authUserId/profile', async (request, response, next) => {
     try {
-      response.json({ profile: toProfile(await findUserByAuthUserId(request.pool, request.params.authUserId)) })
+      response.json({
+        profile: toProfile(await findUserByAuthUserId(request.pool, request.params.authUserId)),
+        rolePermissions,
+      })
     } catch (error) {
       next(error)
     }
@@ -181,7 +248,7 @@ export function createPlatformAdminRoutes(internalPlatformToken: string) {
         'platform_role_update',
       )
 
-      response.json({ profile: toProfile(updatedUser) })
+      response.json({ profile: toProfile(updatedUser), rolePermissions })
     } catch (error) {
       next(error)
     }
@@ -198,7 +265,7 @@ export function createPlatformAdminRoutes(internalPlatformToken: string) {
         'user_module_permissions',
       )
 
-      response.json({ profile: toProfile(updatedUser) })
+      response.json({ profile: toProfile(updatedUser), rolePermissions })
     } catch (error) {
       next(error)
     }

@@ -1,6 +1,6 @@
 # Stoka
 
-Stoka 是 Trada 中的供应链需求与库存匹配应用，负责库存、需求、船期、参数、主数据、分配建议、缺口、预警、备份、账号和操作记录。
+Stoka 是 Trada 中的供应链需求与库存匹配应用，负责库存、需求、船期、参数、主数据、分配建议、缺口、预警、备份和操作记录。
 
 业务规则、计算规则、权限边界和备份恢复规则见：
 
@@ -33,6 +33,8 @@ npm run dev
 Stoka 的服务、PostgreSQL 数据、角色权限、操作日志、备份、客户、客户 DC、产品、仓库、需求、库存、船期和计算结果只属于 Stoka。
 
 这些数据不能进入 FormDesk、共享 platform/auth 或 `packages/shared/`。
+
+账号创建、共享账号状态、密码修改或重置统一在 PassAuth 完成。Stoka 不提供本地账号管理页面；Stoka 本地 profile 只保留 `auth_user_id` 绑定、显示名、角色、状态和操作日志归属，并由 PassAuth 通过内部管理 API 调整角色和状态。
 
 ## 验证
 

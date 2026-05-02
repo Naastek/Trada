@@ -8,11 +8,9 @@ import {
   Database,
   Download,
   FileText,
-  KeyRound,
   LogOut,
   Menu,
   Minus,
-  Monitor,
   Package,
   PanelLeftClose,
   PanelLeftOpen,
@@ -61,7 +59,6 @@ import type {
   ContractRecord,
   CreateRecordInputMap,
   MasterDataSet,
-  CreateUserInput,
   CustomerRecord,
   DraftFormValues,
   DraftLineItem,
@@ -70,13 +67,11 @@ import type {
   SignatureLayer,
   SignatureLayerState,
   SigningLayerGeometry,
-  SetUserPasswordInput,
   SigningPresetDefaultLayers,
   SigningPresetInput,
   SigningPresetKind,
   SigningPresetRecord,
   UpstreamCompanyRecord,
-  UpdateUserInput,
   UserRecord,
 } from '../shared/types'
 
@@ -541,7 +536,7 @@ function writeActiveViewHash(view: ViewKey, mode: LocationHashMode = 'push') {
 }
 
 function isSigningPresetVisibleForUser(preset: SigningPresetRecord, user: UserRecord): boolean {
-  return isAdminUser(user) || preset.kind !== 'signature' || preset.userId === user.id
+  return preset.kind !== 'signature' || preset.userId === user.id
 }
 
 function canManageSigningPreset(preset: SigningPresetRecord, user: UserRecord): boolean {
@@ -549,7 +544,7 @@ function canManageSigningPreset(preset: SigningPresetRecord, user: UserRecord): 
     return false
   }
 
-  return isAdminUser(user) || (preset.kind === 'signature' && preset.userId === user.id)
+  return preset.kind === 'signature' ? preset.userId === user.id : isAdminUser(user)
 }
 
 function signingPresetDefaultScopeMatches(
@@ -903,10 +898,6 @@ function downloadJsonFile(fileName: string, payload: unknown) {
   URL.revokeObjectURL(url)
 }
 
-function createEmptyAccountForm(): CreateUserInput {
-  return { username: '', role: 'user', name: '', phone: '', signatureImage: '', customerIds: [] }
-}
-
 const settingsPanelLabels: Record<SettingsPanel, string> = {
   customers: '客户',
   serviceCompanies: '主体',
@@ -960,16 +951,6 @@ const settingsTableColumns: Record<MasterDataSettingsPanel, DataTableColumn[]> =
   ],
 }
 
-const accountTableColumns: DataTableColumn[] = [
-  { label: '用户名', kind: 'username', nowrap: true },
-  { label: '角色', kind: 'role', nowrap: true },
-  { label: '姓名', kind: 'name' },
-  { label: '电话', kind: 'phone', nowrap: true },
-  { label: '签名', kind: 'signature' },
-  { label: '客户权限', kind: 'permissions' },
-  { label: '操作', kind: 'actions' },
-]
-
 const settingsNavItems: Array<{ id: SettingsPanel; label: string; icon: typeof FileText }> = [
   { id: 'customers', label: settingsPanelLabels.customers, icon: BookUser },
   { id: 'serviceCompanies', label: settingsPanelLabels.serviceCompanies, icon: Building2 },
@@ -984,18 +965,13 @@ function isSettingsPanel(view: ViewKey): view is SettingsPanel {
   return view !== 'draft' && view !== 'settings' && view !== 'accounts'
 }
 
-function createNavigationItems(currentUser: UserRecord): NavItem[] {
-  const items: NavItem[] = [
+function createNavigationItems(): NavItem[] {
+  return [
     { id: 'draft', label: '制单台', icon: FileText },
     ...settingsNavItems,
     { id: 'settings', label: '设置', icon: Settings },
+    { id: 'accounts', label: '账号', icon: UserRound },
   ]
-
-  if (isAdminUser(currentUser)) {
-    items.push({ id: 'accounts', label: '账号', icon: UserRound })
-  }
-
-  return items
 }
 
 function viewLabel(view: ViewKey): string {
@@ -1068,7 +1044,7 @@ function Sidebar({
   onNavigate: (view: ViewKey) => void
   onToggle: () => void
 }) {
-  const navItems = createNavigationItems(currentUser)
+  const navItems = createNavigationItems()
   const mainNavItems = navItems.filter((item) => item.id !== 'accounts')
   const accountItem = navItems.find((item) => item.id === 'accounts')
   const renderItem = (item: NavItem) => {
@@ -1164,20 +1140,18 @@ function Sidebar({
 
 function MobileHeader({
   activeView,
-  currentUser,
   menuOpen,
   onLogout,
   onNavigate,
   onToggleMenu,
 }: {
   activeView: ViewKey
-  currentUser: UserRecord
   menuOpen: boolean
   onLogout: () => void
   onNavigate: (view: ViewKey) => void
   onToggleMenu: () => void
 }) {
-  const navItems = createNavigationItems(currentUser)
+  const navItems = createNavigationItems()
 
   return (
     <header className="mobile-header">
@@ -2404,7 +2378,7 @@ function SettingsWorkspace({
     () => bootstrap.signingPresets.filter((preset) => isSigningPresetVisibleForUser(preset, bootstrap.currentUser)),
     [bootstrap.currentUser, bootstrap.signingPresets],
   )
-  const signingOwnerOptions = isAdminUser(bootstrap.currentUser) ? signingUsers : [bootstrap.currentUser]
+  const signingOwnerOptions = signingUsers
   const signingPresetDefaultLayers = signingPresetForm.defaultLayers ?? getSigningPresetDefaultLayers(signingPresetForm)
   const signingPresetPreviewLayers = useMemo(
     () => createSigningPresetPreviewLayers({
@@ -2457,28 +2431,7 @@ function SettingsWorkspace({
       return
     }
 
-    if (!isAdminUser(bootstrap.currentUser)) {
-      setSigningUsers([bootstrap.currentUser])
-      return
-    }
-
-    let ignore = false
-
-    void requestJson<UserRecord[]>('/api/users')
-      .then((users) => {
-        if (!ignore) {
-          setSigningUsers(users)
-        }
-      })
-      .catch(() => {
-        if (!ignore) {
-          setSigningUsers([bootstrap.currentUser])
-        }
-      })
-
-    return () => {
-      ignore = true
-    }
+    setSigningUsers([bootstrap.currentUser])
   }, [activePanel, bootstrap.currentUser])
 
   function getFormPayload(resource: MasterDataSettingsPanel): CreateRecordInputMap[MasterDataSettingsPanel] {
@@ -3238,7 +3191,7 @@ function SettingsWorkspace({
               />
               {signingPresetForm.kind === 'signature' ? (
                 <SelectField
-                  disabled={!isAdminUser(bootstrap.currentUser)}
+                  disabled
                   label="关联用户"
                   value={signingPresetForm.userId || bootstrap.currentUser.id}
                   onChange={(value) => setSigningPresetForm((current) => ({ ...current, userId: value }))}
@@ -3499,31 +3452,13 @@ function AccountsWorkspace({
   onBootstrapChange: (bootstrap: BootstrapPayload) => void
   onToast: (text: string, tone?: ToastTone) => void
 }) {
-  const [users, setUsers] = useState<UserRecord[]>([])
-  const [form, setForm] = useState<CreateUserInput>(createEmptyAccountForm)
-  const [editingUserId, setEditingUserId] = useState<string | null>(null)
-  const isEditing = Boolean(editingUserId)
+  const account = bootstrap.authenticatedUser ?? bootstrap.currentUser
+  const [signatureImage, setSignatureImage] = useState(account.signatureImage ?? '')
+  const [isSaving, setIsSaving] = useState(false)
 
   useEffect(() => {
-    void requestJson<UserRecord[]>('/api/users').then(setUsers)
-  }, [])
-
-  function resetAccountForm() {
-    setForm(createEmptyAccountForm())
-    setEditingUserId(null)
-  }
-
-  function editAccount(user: UserRecord) {
-    setEditingUserId(user.id)
-    setForm({
-      username: user.username,
-      role: user.role,
-      name: user.name,
-      phone: user.phone,
-      signatureImage: user.signatureImage ?? '',
-      customerIds: user.customerIds ?? [],
-    })
-  }
+    setSignatureImage(account.signatureImage ?? '')
+  }, [account.id, account.signatureImage])
 
   function readAccountSignatureFile(file: File | undefined) {
     if (!file) {
@@ -3532,67 +3467,80 @@ function AccountsWorkspace({
 
     const reader = new FileReader()
     reader.onload = () => {
-      setForm((current) => ({
-        ...current,
-        signatureImage: typeof reader.result === 'string' ? reader.result : '',
-      }))
+      setSignatureImage(typeof reader.result === 'string' ? reader.result : '')
     }
     reader.readAsDataURL(file)
   }
 
-  function toggleCustomerPermission(customerId: string, checked: boolean) {
-    setForm((current) => {
-      const currentIds = current.customerIds ?? []
-
-      return {
-        ...current,
-        customerIds: checked
-          ? Array.from(new Set([...currentIds, customerId]))
-          : currentIds.filter((id) => id !== customerId),
-      }
-    })
-  }
-
-  function renderCustomerPermissions(user: UserRecord): string {
-    const customerIds = user.customerIds ?? []
+  function renderCustomerPermissions(): string {
+    const customerIds = account.customerIds ?? []
 
     if (customerIds.length === 0) {
       return '无客户权限'
     }
 
-    return customerIds
+    const customerNames = customerIds
       .map((customerId) => bootstrap.masterData.customers.find((customer) => customer.id === customerId))
       .filter(Boolean)
       .map((customer) => formatCustomerName(customer))
-      .join('、')
+
+    return customerNames.length > 0 ? customerNames.join('、') : '无客户权限'
   }
 
-  function renderAccountFields() {
-    return (
-      <>
-        <div className="form-grid">
-          <TextField label="用户名" value={form.username} onChange={(value) => setForm((current) => ({ ...current, username: value }))} />
-          <label className="field">
-            <span>角色</span>
-            <select
-              value={form.role ?? 'user'}
-              onChange={(event) =>
-                setForm((current) => ({
-                  ...current,
-                  role:
-                    event.target.value === 'admin' || event.target.value === 'guest'
-                      ? event.target.value
-                      : 'user',
-                }))
-              }
-            >
-              <option value="user">普通用户</option>
-              <option value="admin">管理员</option>
-              <option value="guest">游客</option>
-            </select>
-          </label>
-          <TextField label="姓名" value={form.name} onChange={(value) => setForm((current) => ({ ...current, name: value }))} />
-          <TextField label="电话" value={form.phone ?? ''} onChange={(value) => setForm((current) => ({ ...current, phone: value }))} />
+  async function saveSignature() {
+    setIsSaving(true)
+    try {
+      const payload = await requestJson<BootstrapPayload>('/api/account/signature', {
+        method: 'PUT',
+        body: JSON.stringify({ signatureImage }),
+      })
+      onBootstrapChange(payload)
+      onToast('签名已更新。', 'success')
+    } catch (error) {
+      onToast(error instanceof Error ? error.message : '签名保存失败。', 'error')
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  return (
+    <section className="workspace">
+      <div className="workspace-header">
+        <div>
+          <p className="eyebrow">FormDesk profile</p>
+          <h1>账号</h1>
+          <p className="muted">账号创建、状态、密码和权限调整由 PassAuth 统一管理。</p>
+        </div>
+      </div>
+      <div className="settings-layout settings-layout--single accounts-layout accounts-layout--single">
+        <section className="panel account-profile-panel" aria-labelledby="account-profile-title">
+          <div className="panel-heading">
+            <h2 id="account-profile-title">当前账号</h2>
+          </div>
+          <dl className="account-profile-list">
+            <div>
+              <dt>用户名</dt>
+              <dd>{account.username}</dd>
+            </div>
+            <div>
+              <dt>姓名</dt>
+              <dd>{account.name || '/'}</dd>
+            </div>
+            <div>
+              <dt>角色</dt>
+              <dd>{userRoleLabel(account)}</dd>
+            </div>
+            <div>
+              <dt>客户权限</dt>
+              <dd>{renderCustomerPermissions()}</dd>
+            </div>
+          </dl>
+        </section>
+
+        <section className="panel account-signature-panel" aria-labelledby="account-signature-title">
+          <div className="panel-heading">
+            <h2 id="account-signature-title">我的签名</h2>
+          </div>
           <label className="field">
             <span>签名图片</span>
             <input
@@ -3602,259 +3550,21 @@ function AccountsWorkspace({
               onChange={(event) => readAccountSignatureFile(event.target.files?.[0])}
             />
           </label>
-        </div>
-        {form.signatureImage ? (
-          <div className="account-signature-preview">
-            <img alt="当前账号签名" src={form.signatureImage} />
-            <button
-              className="secondary-button"
-              onClick={() => setForm((current) => ({ ...current, signatureImage: '' }))}
-              type="button"
-            >
-              移除签名
+          {signatureImage ? (
+            <div className="account-signature-preview">
+              <img alt="当前账号签名" src={signatureImage} />
+              <button className="secondary-button" onClick={() => setSignatureImage('')} type="button">
+                移除签名
+              </button>
+            </div>
+          ) : (
+            <p className="muted account-signature-empty">未配置签名图片。</p>
+          )}
+          <div className="form-actions">
+            <button className="primary-button" disabled={isSaving} onClick={() => void saveSignature()} type="button">
+              保存签名
             </button>
           </div>
-        ) : (
-          <p className="muted account-signature-empty">未配置签名图片。</p>
-        )}
-        <div className="account-permissions">
-          <strong>客户权限</strong>
-          <p className="muted">只允许访问已勾选的客户；不勾选则没有客户权限。</p>
-          <div className="account-permissions__grid">
-            {bootstrap.masterData.customers.map((customer) => (
-              <label className="checkbox-field" key={customer.id}>
-                <input
-                  checked={(form.customerIds ?? []).includes(customer.id)}
-                  type="checkbox"
-                  onChange={(event) => toggleCustomerPermission(customer.id, event.target.checked)}
-                />
-                <span>{customer.shortName || customer.name}</span>
-              </label>
-            ))}
-          </div>
-        </div>
-      </>
-    )
-  }
-
-  function renderAccountEditor(user: UserRecord) {
-    if (editingUserId !== user.id) {
-      return null
-    }
-
-    return (
-      <tr className="settings-edit-row account-edit-row">
-        <td colSpan={accountTableColumns.length} data-label="编辑">
-          <section aria-label={`编辑账号 ${user.username}`} className="settings-inline-editor" role="region">
-            {renderAccountFields()}
-            <div className="form-actions">
-              <button className="primary-button" onClick={() => void handleSave()} type="button">
-                保存修改
-              </button>
-              <button className="secondary-button" onClick={resetAccountForm} type="button">
-                取消编辑
-              </button>
-            </div>
-          </section>
-        </td>
-      </tr>
-    )
-  }
-
-  async function handleSave() {
-    if (editingUserId) {
-      const payload: UpdateUserInput = {
-        username: form.username,
-        role: form.role ?? 'user',
-        name: form.name,
-        phone: form.phone,
-        signatureImage: form.signatureImage ?? '',
-        customerIds: form.customerIds ?? [],
-      }
-      const updated = await requestJson<UserRecord>(`/api/users/${editingUserId}`, {
-        method: 'PUT',
-        body: JSON.stringify(payload),
-      })
-
-      setUsers((current) => current.map((user) => (user.id === updated.id ? updated : user)))
-      resetAccountForm()
-      onToast('账号信息已更新。', 'success')
-      return
-    }
-
-    const created = await requestJson<UserRecord>('/api/users', {
-      method: 'POST',
-      body: JSON.stringify(form),
-    })
-
-    setUsers((current) => [...current, created])
-    resetAccountForm()
-    onToast('账号已创建。', 'success')
-  }
-
-  async function handleChangePassword(user: UserRecord) {
-    const password = window.prompt(`请输入 ${user.username} 的新密码`, '')
-
-    if (password === null) {
-      return
-    }
-
-    if (!password.trim()) {
-      onToast('密码不能为空。', 'error')
-      return
-    }
-
-    const payload: SetUserPasswordInput = { password }
-    const updated = await requestJson<UserRecord>(`/api/users/${user.id}/password`, {
-      method: 'PUT',
-      body: JSON.stringify(payload),
-    })
-
-    setUsers((current) => current.map((item) => (item.id === updated.id ? updated : item)))
-    onToast(`${updated.username} 的密码已修改。`, 'success')
-  }
-
-  async function handleResetInitialPassword(user: UserRecord) {
-    if (!window.confirm(`确定将 ${user.username} 的密码重置为初始密码？`)) {
-      return
-    }
-
-    const updated = await requestJson<UserRecord>(`/api/users/${user.id}/reset-initial-password`, {
-      method: 'POST',
-    })
-
-    setUsers((current) => current.map((item) => (item.id === updated.id ? updated : item)))
-    onToast(`${updated.username} 的密码已重置为初始密码。`, 'success')
-  }
-
-  async function handleStartSimulation(user: UserRecord) {
-    const payload = await requestJson<BootstrapPayload>('/api/auth/impersonation', {
-      method: 'POST',
-      body: JSON.stringify({ userId: user.id }),
-    })
-
-    onBootstrapChange(payload)
-    onToast(`已切换为 ${user.name || user.username} 的权限视图。`, 'success')
-  }
-
-  async function handleStopSimulation() {
-    const payload = await requestJson<BootstrapPayload>('/api/auth/impersonation', {
-      method: 'DELETE',
-    })
-
-    onBootstrapChange(payload)
-    onToast('已退出模拟权限。', 'success')
-  }
-
-  return (
-    <section className="workspace">
-      <div className="workspace-header">
-        <div>
-          <p className="eyebrow">客户权限登录</p>
-          <h1>账号</h1>
-          <p className="muted">管理员可维护账号、分配客户权限，并模拟普通账号排查页面问题。</p>
-        </div>
-        {bootstrap.simulatedUser ? (
-          <button className="secondary-button" onClick={() => void handleStopSimulation()} type="button">
-            退出模拟：{bootstrap.simulatedUser.name || bootstrap.simulatedUser.username}
-          </button>
-        ) : null}
-      </div>
-      <div className="settings-layout settings-layout--single accounts-layout accounts-layout--single">
-        {!isEditing ? (
-          <section className="panel settings-create-panel account-create-panel">
-            <div className="panel-heading">
-              <h2>新增账号</h2>
-            </div>
-            {renderAccountFields()}
-            <div className="form-actions">
-              <button className="primary-button" onClick={() => void handleSave()} type="button">
-                创建账号
-              </button>
-            </div>
-          </section>
-        ) : null}
-        <section className="panel accounts-table-panel">
-          <table className="data-table accounts-table">
-            <colgroup>
-              {accountTableColumns.map((column) => (
-                <col className={tableColumnClassName('accounts-table', column)} key={column.label} />
-              ))}
-            </colgroup>
-            <thead>
-              <tr>
-                {accountTableColumns.map((column) => (
-                  <th key={column.label}>{column.label}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {users.map((user) => (
-                <Fragment key={user.id}>
-                  <tr>
-                    <td className={tableCellClassName(accountTableColumns[0])} data-label="用户名">{user.username}</td>
-                    <td className={tableCellClassName(accountTableColumns[1])} data-label="角色">{userRoleLabel(user)}</td>
-                    <td className={tableCellClassName(accountTableColumns[2])} data-label="姓名">{user.name}</td>
-                    <td className={tableCellClassName(accountTableColumns[3])} data-label="电话">{user.phone || '/'}</td>
-                    <td className={tableCellClassName(accountTableColumns[4])} data-label="签名">
-                      {user.signatureImage ? (
-                        <img
-                          alt={`${user.username} 签名`}
-                          className="account-signature-thumb"
-                          src={user.signatureImage}
-                        />
-                      ) : (
-                        '/'
-                      )}
-                    </td>
-                    <td className={tableCellClassName(accountTableColumns[5])} data-label="客户权限">{renderCustomerPermissions(user)}</td>
-                    <td className={tableCellClassName(accountTableColumns[6])} data-label="操作">
-                      <div className="data-table__actions">
-                        <button
-                          aria-label={`编辑账号 ${user.username}`}
-                          className="table-action"
-                          onClick={() => editAccount(user)}
-                          type="button"
-                        >
-                          <Pencil aria-hidden="true" size={14} />
-                          编辑
-                        </button>
-                        <button
-                          aria-label={`修改密码 ${user.username}`}
-                          className="table-action"
-                          onClick={() => void handleChangePassword(user)}
-                          type="button"
-                        >
-                          <KeyRound aria-hidden="true" size={14} />
-                          修改密码
-                        </button>
-                        <button
-                          aria-label={`重置初始密码 ${user.username}`}
-                          className="table-action"
-                          onClick={() => void handleResetInitialPassword(user)}
-                          type="button"
-                        >
-                          <KeyRound aria-hidden="true" size={14} />
-                          重置初始密码
-                        </button>
-                        <button
-                          aria-label={`模拟账号 ${user.username}`}
-                          className="table-action"
-                          disabled={bootstrap.currentUser.id === user.id}
-                          onClick={() => void handleStartSimulation(user)}
-                          type="button"
-                        >
-                          <Monitor aria-hidden="true" size={14} />
-                          模拟
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                  {renderAccountEditor(user)}
-                </Fragment>
-              ))}
-            </tbody>
-          </table>
         </section>
       </div>
     </section>
@@ -3945,14 +3655,6 @@ export default function App() {
     document.documentElement.dataset.theme = themeMode
   }, [bootstrap, themeMode])
 
-  useEffect(() => {
-    if (bootstrap && activeView === 'accounts' && !isAdminUser(bootstrap.authenticatedUser ?? bootstrap.currentUser)) {
-      setActiveView('draft')
-      writeActiveViewHash('draft', 'replace')
-    }
-  }, [activeView, bootstrap])
-
-  const canManageAccounts = bootstrap ? isAdminUser(bootstrap.authenticatedUser ?? bootstrap.currentUser) : false
   const hasUnsavedDraftWork =
     Boolean(draft && cleanDraftSnapshot && serializeDraftState(draft) !== cleanDraftSnapshot) ||
     rawInputDirty ||
@@ -4046,7 +3748,6 @@ export default function App() {
     <div className={sidebarCollapsed ? 'app-shell app-shell--sidebar-collapsed' : 'app-shell'}>
       <MobileHeader
         activeView={activeView}
-        currentUser={bootstrap.authenticatedUser ?? bootstrap.currentUser}
         menuOpen={mobileMenuOpen}
         onLogout={() => void handleLogout()}
         onNavigate={handleMobileNavigate}
@@ -4106,7 +3807,7 @@ export default function App() {
             onToast={pushToast}
           />
         ) : null}
-        {activeView === 'accounts' && canManageAccounts ? (
+        {activeView === 'accounts' ? (
           <AccountsWorkspace
             bootstrap={bootstrap}
             onBootstrapChange={replaceBootstrapForActiveUser}

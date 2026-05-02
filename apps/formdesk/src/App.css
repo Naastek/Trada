@@ -39,6 +39,8 @@
   --control-height: 36px;
   --panel-gap: 14px;
   --panel-padding: 14px;
+  --sidebar-width: 210px;
+  --sidebar-collapsed-width: 72px;
   --font-serif: "IBM Plex Serif", "Noto Serif SC", "Songti SC", serif;
   color: var(--color-text);
   background: var(--color-app-bg);
@@ -393,7 +395,7 @@ button {
 
 .app-shell {
   display: grid;
-  grid-template-columns: 176px minmax(0, 1fr);
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
   min-height: 100vh;
   transition: grid-template-columns 160ms ease;
 }
@@ -403,7 +405,7 @@ button {
 }
 
 .app-shell--sidebar-collapsed {
-  grid-template-columns: 72px minmax(0, 1fr);
+  grid-template-columns: var(--sidebar-collapsed-width) minmax(0, 1fr);
 }
 
 .sidebar {
@@ -1188,8 +1190,7 @@ button {
   min-width: 0;
 }
 
-.settings-table-panel,
-.accounts-table-panel {
+.settings-table-panel {
   overflow-x: auto;
 }
 
@@ -1199,8 +1200,7 @@ button {
   gap: 13px 14px;
 }
 
-.settings-create-panel,
-.account-create-panel {
+.settings-create-panel {
   padding-bottom: 18px;
 }
 
@@ -1308,10 +1308,6 @@ button {
   min-width: 980px;
 }
 
-.accounts-table {
-  min-width: 1180px;
-}
-
 .settings-data-table__col--actions {
   width: 176px;
 }
@@ -1360,34 +1356,6 @@ button {
 
 .settings-data-table__col--spec {
   width: 16%;
-}
-
-.accounts-table__col--username {
-  width: 13%;
-}
-
-.accounts-table__col--role {
-  width: 10%;
-}
-
-.accounts-table__col--name {
-  width: 11%;
-}
-
-.accounts-table__col--phone {
-  width: 12%;
-}
-
-.accounts-table__col--signature {
-  width: 10%;
-}
-
-.accounts-table__col--permissions {
-  width: 22%;
-}
-
-.accounts-table__col--actions {
-  width: 22%;
 }
 
 .table-action {
@@ -1495,13 +1463,39 @@ button {
   align-self: center;
 }
 
-.account-signature-thumb {
-  width: 64px;
-  height: 30px;
-  object-fit: contain;
-  border: 1px solid var(--color-border-subtle);
-  border-radius: 4px;
-  background: var(--color-surface-control);
+.account-profile-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+}
+
+.account-profile-list div {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  min-height: 30px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.account-profile-list div:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.account-profile-list dt {
+  color: var(--color-text-muted);
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.account-profile-list dd {
+  margin: 0;
+  color: var(--color-text);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 
 .account-signature-preview {
@@ -1539,23 +1533,6 @@ button {
   border-top: 1px solid color-mix(in srgb, var(--color-brand-strong) 8%, transparent);
   background: color-mix(in srgb, var(--color-surface) 96%, transparent);
   backdrop-filter: blur(10px);
-}
-
-.account-permissions {
-  display: grid;
-  gap: 8px;
-  margin-top: 16px;
-}
-
-.account-permissions > strong {
-  color: var(--color-text-secondary);
-  font-size: 13px;
-}
-
-.account-permissions__grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: 8px 12px;
 }
 
 .settings-form-panel > .primary-button {
@@ -2696,8 +2673,7 @@ button {
   .form-grid,
   .form-grid--dense,
   .form-grid--document,
-  .settings-form-panel .form-grid,
-  .account-permissions__grid {
+  .settings-form-panel .form-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -2856,8 +2832,7 @@ button {
     border-spacing: 0;
   }
 
-  .settings-data-table,
-  .accounts-table {
+  .settings-data-table {
     min-width: 0;
   }
 
@@ -2912,10 +2887,6 @@ button {
   }
 
   .settings-data-table td::before {
-    content: attr(data-label);
-  }
-
-  .accounts-table td::before {
     content: attr(data-label);
   }
 

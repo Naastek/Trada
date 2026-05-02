@@ -10,10 +10,10 @@ import {
   Edit3,
   FileClock,
   Home,
-  KeyRound,
   ListChecks,
   ListFilter,
   LogOut,
+  Menu,
   Package,
   PanelLeftClose,
   PanelLeftOpen,
@@ -24,6 +24,7 @@ import {
   Trash2,
   Users,
   Warehouse,
+  X,
 } from 'lucide-react'
 import {
   filterAndSortCustomerDcRouteRows,
@@ -83,7 +84,6 @@ type Customer = {
   customer_name: string
   demand_mode: string
   default_forecast_method: string | null
-  status: string
 }
 
 type CustomerDc = {
@@ -111,7 +111,6 @@ type Binding = {
   id: string
   product_id: string
   customer_id: string
-  status: string
 }
 
 type RouteRow = {
@@ -260,14 +259,6 @@ type BackupRow = {
   message: string | null
 }
 
-type UserRow = {
-  id: string
-  username: string
-  display_name: string
-  role: string
-  status: string
-}
-
 type OperationLogRow = {
   id: string
   username: string | null
@@ -295,7 +286,6 @@ type AppData = {
   alerts: AlertRow[]
   results: ResultRow[]
   backups: BackupRow[]
-  users: UserRow[]
   logs: OperationLogRow[]
 }
 
@@ -315,7 +305,6 @@ const emptyData: AppData = {
   alerts: [],
   results: [],
   backups: [],
-  users: [],
   logs: [],
 }
 
@@ -367,7 +356,6 @@ const navGroups: NavGroup[] = [
     label: '系统管理',
     items: [
       { id: 'settings', label: '系统设置', icon: Cog },
-      { id: 'users', label: '账号管理', icon: Users, adminOnly: true },
       { id: 'logs', label: '操作日志', icon: FileClock },
     ],
   },
@@ -510,10 +498,6 @@ function patchJson<T>(url: string, payload: Record<string, unknown>): Promise<T>
   return requestJson<T>(url, { method: 'PATCH', body: JSON.stringify(payload) })
 }
 
-function putJson<T>(url: string, payload: Record<string, unknown>): Promise<T> {
-  return requestJson<T>(url, { method: 'PUT', body: JSON.stringify(payload) })
-}
-
 function deleteJson<T>(url: string): Promise<T> {
   return requestJson<T>(url, { method: 'DELETE' })
 }
@@ -605,12 +589,9 @@ const activeStatusOptions = [
   { value: 'inactive', label: '停用' },
 ]
 
-const userRoleOptions = [
-  { value: 'admin', label: '管理员' },
-  { value: 'planner', label: '内部计划员' },
-  { value: 'upstream_china', label: '上游中国库存账号' },
-  { value: 'upstream_singapore', label: '上游新加坡船期账号' },
-  { value: 'dashboard_viewer', label: '总览看板账号' },
+const productSupplyStatusOptions = [
+  { value: 'active', label: '供应中' },
+  { value: 'inactive', label: '停止供应' },
 ]
 
 const inventoryStatusOptions = [
@@ -700,7 +681,7 @@ function activeProducts(data: AppData) {
 }
 
 function activeCustomers(data: AppData) {
-  return data.customers.filter((customer) => customer.status === 'active')
+  return data.customers
 }
 
 function activeWarehouses(data: AppData) {
@@ -723,9 +704,7 @@ function allCustomerDcs(data: AppData, customerId: string) {
 
 function customerProducts(data: AppData, customerId: string) {
   const productIds = new Set(
-    data.bindings
-      .filter((binding) => binding.customer_id === customerId && binding.status === 'active')
-      .map((binding) => binding.product_id),
+    data.bindings.filter((binding) => binding.customer_id === customerId).map((binding) => binding.product_id),
   )
   return data.products.filter((product) => productIds.has(product.id) && product.status === 'active')
 }
@@ -1048,6 +1027,11 @@ function optionLabel(options: Array<{ value: string; label: string }>, value: st
 function Badge({ value }: { value: string | null | undefined }) {
   const text = value ?? '-'
   return <span className={`badge badge--${text.toLowerCase()}`}>{statusLabels[text] ?? text}</span>
+}
+
+function SupplyBadge({ value }: { value: string | null | undefined }) {
+  const text = value ?? '-'
+  return <span className={`badge badge--${text.toLowerCase()}`}>{optionLabel(productSupplyStatusOptions, text)}</span>
 }
 
 function demandSourceLabel(value: unknown) {
@@ -2732,7 +2716,7 @@ function MasterDataPage({
               <Field label="规格" value={product.specification} onChange={(specification) => setProduct({ ...product, specification })} placeholder="16kg/箱" />
               <Field label="单箱重量 kg" required type="number" value={product.boxWeightKg} onChange={(boxWeightKg) => setProduct({ ...product, boxWeightKg })} />
               <Field label="保质期天数" type="number" value={product.shelfLifeDays} onChange={(shelfLifeDays) => setProduct({ ...product, shelfLifeDays })} />
-              <SelectField label="状态" value={product.status} onChange={(status) => setProduct({ ...product, status })} options={activeStatusOptions} />
+              <SelectField label="供应情况" value={product.status} onChange={(status) => setProduct({ ...product, status })} options={productSupplyStatusOptions} />
               <div className="form-summary">系统换算：<strong>{n(product.boxWeightKg) > 0 ? boxRate(1000 / n(product.boxWeightKg)) : '-'}</strong> 箱/吨</div>
               <div className="form-actions">
                 <button className="primary-button">{editingProductId ? '保存产品' : '新增产品'}</button>
@@ -2776,11 +2760,11 @@ function MasterDataPage({
             { key: 'shelf', title: '保质期', render: (row) => editingProductId === row.id ? (
               <input className="table-input table-input--number" type="number" value={product.shelfLifeDays} onChange={(event) => setProduct({ ...product, shelfLifeDays: event.target.value })} />
             ) : row.shelf_life_days ? `${row.shelf_life_days} 天` : '-' },
-            { key: 'status', title: '状态', render: (row) => editingProductId === row.id ? (
+            { key: 'status', title: '供应情况', render: (row) => editingProductId === row.id ? (
               <select className="table-input" value={product.status} onChange={(event) => setProduct({ ...product, status: event.target.value })}>
-                {activeStatusOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                {productSupplyStatusOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
               </select>
-            ) : <Badge value={String(row.status)} /> },
+            ) : <SupplyBadge value={String(row.status)} /> },
             { key: 'action', title: '操作', render: (row) => editingProductId === row.id ? (
               <span className="table-actions">
                 <button className="text-action" type="button" onClick={() => void saveProduct()}>保存</button>
@@ -2831,12 +2815,10 @@ function CustomerCenterPage({ data, reload }: { data: AppData; reload: () => Pro
     customerName: string
     demandMode: string
     defaultForecastMethod: string
-    status: string
   }
   type BindingForm = {
     productId: string
     customerId: string
-    status: string
   }
   type DcForm = {
     id: string
@@ -2862,8 +2844,8 @@ function CustomerCenterPage({ data, reload }: { data: AppData; reload: () => Pro
   }
 
   const [selectedCustomerId, setSelectedCustomerId] = useState(data.customers[0]?.id ?? '')
-  const blankCustomer: CustomerForm = { id: '', customerCode: '', customerName: '', demandMode: 'estimated_precise', defaultForecastMethod: '', status: 'active' }
-  const blankBinding: BindingForm = { productId: '', customerId: selectedCustomerId, status: 'active' }
+  const blankCustomer: CustomerForm = { id: '', customerCode: '', customerName: '', demandMode: 'estimated_precise', defaultForecastMethod: '' }
+  const blankBinding: BindingForm = { productId: '', customerId: selectedCustomerId }
   const blankDc: DcForm = { id: '', customerId: selectedCustomerId, dcCode: '', dcName: '', region: '未分区', safetyStockRatio: '0', demandSplitRatio: '0', status: 'active' }
   const blankRoute: RouteForm = { customerId: selectedCustomerId, dcId: '', warehouseId: '', routeRole: 'default', priority: '1', transportDays: '2', status: 'active' }
   const [customer, setCustomer] = useState(blankCustomer)
@@ -2871,7 +2853,6 @@ function CustomerCenterPage({ data, reload }: { data: AppData; reload: () => Pro
   const [dc, setDc] = useState(blankDc)
   const [route, setRoute] = useState(blankRoute)
   const [editingCustomerId, setEditingCustomerId] = useState<string | null>(null)
-  const [editingBindingId, setEditingBindingId] = useState<string | null>(null)
   const [editingDcId, setEditingDcId] = useState<string | null>(null)
   const [editingRouteId, setEditingRouteId] = useState<string | null>(null)
   const [showCustomerModal, setShowCustomerModal] = useState(false)
@@ -2903,10 +2884,11 @@ function CustomerCenterPage({ data, reload }: { data: AppData; reload: () => Pro
 
   const selectedCustomer = data.customers.find((row) => row.id === selectedCustomerId)
   const selectedDcs = allCustomerDcs(data, selectedCustomerId)
-  const selectedBindings = data.bindings.filter((row) => row.customer_id === selectedCustomerId)
+	  const selectedBindings = data.bindings.filter((row) =>
+	    row.customer_id === selectedCustomerId &&
+	    data.products.some((product) => product.id === row.product_id && product.status === 'active'),
+	  )
   const selectedRoutes = data.routes.filter((row) => row.customer_id === selectedCustomerId && row.route_role === 'default')
-  const selectedActiveBindings = selectedBindings.filter((row) => row.status === 'active')
-  const selectedActiveDcs = selectedDcs.filter((row) => row.status === 'active')
   const selectedActiveRoutes = selectedRoutes.filter((row) => row.status === 'active')
   const bindingCustomerOptions = includeSelectedById(activeCustomerOptions, data.customers, binding.customerId)
   const bindingProductOptions = includeSelectedById(activeProductOptions, data.products, binding.productId)
@@ -2970,8 +2952,6 @@ function CustomerCenterPage({ data, reload }: { data: AppData; reload: () => Pro
       routeSort.field !== 'dc' ||
       routeSort.direction !== 'asc',
   )
-  const selectedDemandModeLabel = selectedCustomer?.demand_mode === 'historical_manual' ? '历史预测 + 人工调整' : '预估 + 精确'
-
   function openCustomer(row?: Customer) {
     setEditingCustomerId(row?.id ?? null)
     setCustomer(
@@ -2982,21 +2962,17 @@ function CustomerCenterPage({ data, reload }: { data: AppData; reload: () => Pro
             customerName: row.customer_name,
             demandMode: row.demand_mode,
             defaultForecastMethod: row.default_forecast_method ?? '',
-            status: row.status,
           }
         : blankCustomer,
     )
     if (!row) setShowCustomerModal(true)
   }
 
-  function openBinding(row?: Binding) {
-    setEditingBindingId(row?.id ?? null)
+  function openBinding() {
     setBinding(
-      row
-        ? { productId: row.product_id, customerId: row.customer_id, status: row.status }
-        : { ...blankBinding, customerId: selectedCustomerId, productId: activeProductOptions[0]?.id ?? '' },
+      { ...blankBinding, customerId: selectedCustomerId, productId: activeProductOptions[0]?.id ?? '' },
     )
-    if (!row) setShowBindingModal(true)
+    setShowBindingModal(true)
   }
 
   function openDc(row?: CustomerDc) {
@@ -3081,19 +3057,6 @@ function CustomerCenterPage({ data, reload }: { data: AppData; reload: () => Pro
     }
   }
 
-  async function saveBindingRow() {
-    if (!editingBindingId) return
-    setMessage('')
-    try {
-      await patchJson(`/api/product-customer-bindings/${editingBindingId}`, binding)
-      await reload()
-      setEditingBindingId(null)
-      setMessage('产品绑定已更新')
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : '保存失败')
-    }
-  }
-
   async function remove(endpoint: string, success: string) {
     setMessage('')
     if (!window.confirm('确认删除这条记录？')) return
@@ -3164,7 +3127,6 @@ function CustomerCenterPage({ data, reload }: { data: AppData; reload: () => Pro
                 { value: 'estimated_precise', label: '预估 + 精确' },
                 { value: 'historical_manual', label: '历史预测 + 人工调整' },
               ]} />
-              <SelectField label="状态" value={customer.status} onChange={(status) => setCustomer({ ...customer, status })} options={activeStatusOptions} />
               <div className="form-actions">
                 <button className="primary-button">{editingCustomerId ? '保存客户' : '新增客户'}</button>
                 <button className="secondary-button" type="button" onClick={() => setShowCustomerModal(false)}>取消</button>
@@ -3172,23 +3134,18 @@ function CustomerCenterPage({ data, reload }: { data: AppData; reload: () => Pro
             </form>
         </Modal>
 
-        <Modal title={editingBindingId ? '编辑产品绑定' : '绑定产品'} open={showBindingModal} onClose={() => setShowBindingModal(false)}>
+        <Modal title="添加供应产品" open={showBindingModal} onClose={() => setShowBindingModal(false)}>
           <form className="form-grid form-grid--compact" onSubmit={(event) => {
             event.preventDefault()
-            if (editingBindingId) {
-              void patch(`/api/product-customer-bindings/${editingBindingId}`, binding, '产品绑定已更新', () => setShowBindingModal(false))
-            } else {
-              void submit('/api/product-customer-bindings', binding, () => {
-                setBinding({ ...blankBinding, customerId: selectedCustomerId, productId: '' })
-                setShowBindingModal(false)
-              }, '产品绑定已保存')
-            }
+            void submit('/api/product-customer-bindings', binding, () => {
+              setBinding({ ...blankBinding, customerId: selectedCustomerId, productId: '' })
+              setShowBindingModal(false)
+            }, '供应产品已添加')
           }}>
-            <SelectField disabled={Boolean(editingBindingId)} label="客户" required value={binding.customerId} onChange={(customerId) => setBinding({ ...binding, customerId })} options={bindingCustomerOptions.map((row) => ({ value: row.id, label: row.customer_name }))} />
-            <SelectField disabled={Boolean(editingBindingId)} label="产品" required value={binding.productId} onChange={(productId) => setBinding({ ...binding, productId })} options={bindingProductOptions.map((row) => ({ value: row.id, label: `${row.product_name} / ${productSpec(row)}` }))} />
-            <SelectField label="状态" value={binding.status} onChange={(status) => setBinding({ ...binding, status })} options={activeStatusOptions} />
+            <SelectField label="客户" required value={binding.customerId} onChange={(customerId) => setBinding({ ...binding, customerId })} options={bindingCustomerOptions.map((row) => ({ value: row.id, label: row.customer_name }))} />
+            <SelectField label="产品" required value={binding.productId} onChange={(productId) => setBinding({ ...binding, productId })} options={bindingProductOptions.map((row) => ({ value: row.id, label: `${row.product_name} / ${productSpec(row)}` }))} />
             <div className="form-actions">
-              <button className="primary-button">{editingBindingId ? '保存绑定' : '绑定产品'}</button>
+              <button className="primary-button">添加供应产品</button>
               <button className="secondary-button" type="button" onClick={() => setShowBindingModal(false)}>取消</button>
             </div>
           </form>
@@ -3234,11 +3191,6 @@ function CustomerCenterPage({ data, reload }: { data: AppData; reload: () => Pro
                   <option value="historical_manual">历史预测 + 人工调整</option>
                 </select>
               ) : row.demand_mode === 'historical_manual' ? '历史预测 + 人工调整' : '预估 + 精确' },
-              { key: 'status', title: '状态', render: (row) => editingCustomerId === row.id ? (
-                <select className="table-input" value={customer.status} onChange={(event) => setCustomer({ ...customer, status: event.target.value })}>
-                  {activeStatusOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                </select>
-              ) : <Badge value={String(row.status)} /> },
               { key: 'action', title: '操作', render: (row) => editingCustomerId === row.id ? (
                 <span className="table-actions">
                   <button className="text-action" type="button" onClick={() => void saveCustomerRow()}>保存</button>
@@ -3278,48 +3230,22 @@ function CustomerCenterPage({ data, reload }: { data: AppData; reload: () => Pro
               >
                 <strong>{row.customer_name}</strong>
                 <span>{row.customer_code}</span>
-                <Badge value={row.status} />
               </button>
             ))}
           </div>
         </Panel>
 
-        <Panel title={selectedCustomer ? `${selectedCustomer.customer_name} 配置` : '客户配置'} hint="产品、需求模式、安全库存策略按当前客户维护">
-          <div className="customer-config-header">
-            <div className="summary-strip">
-              <span>绑定产品 <strong>{selectedBindings.length}</strong></span>
-              <span>启用产品 <strong>{selectedActiveBindings.length}</strong></span>
-              <span>客户 DC <strong>{selectedDcs.length}</strong></span>
-              <span>启用 DC <strong>{selectedActiveDcs.length}</strong></span>
-              <span>默认映射 <strong>{selectedActiveRoutes.length}</strong></span>
-            </div>
-            <div className="customer-config-facts" aria-label="当前客户配置概览">
-              <span><small>当前客户</small><strong>{selectedCustomer?.customer_name ?? '未选择'}</strong></span>
-              <span><small>需求模式</small><strong>{selectedCustomer ? selectedDemandModeLabel : '-'}</strong></span>
-              <span><small>客户状态</small>{selectedCustomer ? <Badge value={selectedCustomer.status} /> : '-'}</span>
-            </div>
-          </div>
+        <Panel title={selectedCustomer ? `${selectedCustomer.customer_name} 配置` : '客户配置'} hint="当前客户的供应产品、客户 DC 与默认供货仓">
           <div className="section-heading-row">
-            <strong>绑定产品</strong>
-            <button className="primary-button" type="button" onClick={() => openBinding()}><Plus size={15} />绑定产品</button>
+            <strong>正在供应产品</strong>
+            <button className="primary-button" type="button" onClick={() => openBinding()}><Plus size={15} />添加供应产品</button>
           </div>
             <DataTable rows={selectedBindings as unknown as Record<string, unknown>[]} columns={[
               { key: 'product', title: '产品', render: (row) => productName(data, String(row.product_id)) },
               { key: 'spec', title: '规格', render: (row) => productSpec(data.products.find((product) => product.id === row.product_id)) },
-              { key: 'status', title: '状态', render: (row) => editingBindingId === row.id ? (
-                <select className="table-input" value={binding.status} onChange={(event) => setBinding({ ...binding, status: event.target.value })}>
-                  {activeStatusOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                </select>
-              ) : <Badge value={String(row.status)} /> },
-              { key: 'action', title: '操作', render: (row) => editingBindingId === row.id ? (
+              { key: 'action', title: '操作', render: (row) => (
                 <span className="table-actions">
-                  <button className="text-action" type="button" onClick={() => void saveBindingRow()}>保存</button>
-                  <button className="text-action" type="button" onClick={() => setEditingBindingId(null)}>取消</button>
-                </span>
-              ) : (
-                <span className="table-actions">
-                  <button className="text-action" type="button" onClick={() => openBinding(row as unknown as Binding)}><Edit3 size={13} />编辑</button>
-                  <button className="text-action text-action--danger" type="button" onClick={() => void remove(`/api/product-customer-bindings/${String(row.id)}`, '产品绑定已删除')}><Trash2 size={13} />删除</button>
+                  <button className="text-action text-action--danger" type="button" onClick={() => void remove(`/api/product-customer-bindings/${String(row.id)}`, '供应产品已移除')}><Trash2 size={13} />删除</button>
                 </span>
               ) },
             ]} />
@@ -3451,94 +3377,6 @@ function CustomerCenterPage({ data, reload }: { data: AppData; reload: () => Pro
   )
 }
 
-function BindingPage({ data, reload }: { data: AppData; reload: () => Promise<void> }) {
-  const [form, setForm] = useState({ productId: '', customerId: '' })
-  const [message, setMessage] = useState('')
-  const productOptions = activeProducts(data)
-  const customerOptions = activeCustomers(data)
-  async function submit(event: React.FormEvent) {
-    event.preventDefault()
-    setMessage('')
-    try {
-      await postJson('/api/product-customer-bindings', form)
-      await reload()
-      setMessage('绑定已保存')
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : '保存失败')
-    }
-  }
-  return (
-    <Page eyebrow="BINDING" title="产品客户绑定">
-      <div className="two-column">
-        <Panel title="新增绑定">
-          <form className="form-grid" onSubmit={(event) => void submit(event)}>
-            <SelectField label="产品" required value={form.productId} onChange={(productId) => setForm({ ...form, productId })} options={productOptions.map((row) => ({ value: row.id, label: row.product_name }))} />
-            <SelectField label="客户" required value={form.customerId} onChange={(customerId) => setForm({ ...form, customerId })} options={customerOptions.map((row) => ({ value: row.id, label: row.customer_name }))} />
-            <div className="form-actions"><button className="primary-button">保存绑定</button><Message value={message} /></div>
-          </form>
-        </Panel>
-        <Panel title="绑定列表">
-          <DataTable rows={data.bindings as unknown as Record<string, unknown>[]} columns={[
-            { key: 'product', title: '产品', render: (row) => productName(data, String(row.product_id)) },
-            { key: 'customer', title: '客户', render: (row) => customerName(data, String(row.customer_id)) },
-            { key: 'status', title: '状态', render: (row) => <Badge value={String(row.status)} /> },
-          ]} />
-        </Panel>
-      </div>
-    </Page>
-  )
-}
-
-function RoutePage({ data, reload }: { data: AppData; reload: () => Promise<void> }) {
-  const [form, setForm] = useState({ customerId: '', dcId: '', warehouseId: '', routeRole: 'default', priority: '1', transportDays: '2' })
-  const [message, setMessage] = useState('')
-  const customerOptions = activeCustomers(data)
-  const warehouseOptions = activeWarehouses(data)
-  const dcs = customerDcs(data, form.customerId)
-  async function submit(event: React.FormEvent) {
-    event.preventDefault()
-    setMessage('')
-    try {
-      await postJson('/api/customer-dc-warehouse-routes', form)
-      await reload()
-      setMessage('映射已保存')
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : '保存失败')
-    }
-  }
-  return (
-    <Page eyebrow="ROUTE" title="客户 DC 仓库映射">
-      <div className="two-column">
-        <Panel title="新增映射">
-          <form className="form-grid" onSubmit={(event) => void submit(event)}>
-            <SelectField label="客户" required value={form.customerId} onChange={(customerId) => setForm({ ...form, customerId, dcId: '' })} options={customerOptions.map((row) => ({ value: row.id, label: row.customer_name }))} />
-            <SelectField label="客户 DC" required value={form.dcId} onChange={(dcId) => setForm({ ...form, dcId })} options={dcs.map((row) => ({ value: row.id, label: cleanDcDisplay(row.dc_name, customerName(data, row.customer_id)) }))} />
-            <SelectField label="我方仓库" required value={form.warehouseId} onChange={(warehouseId) => setForm({ ...form, warehouseId })} options={warehouseOptions.map((row) => ({ value: row.id, label: formatWarehouseName(row) }))} />
-            <label className="field">
-              <span>角色</span>
-              <input value="default" readOnly />
-            </label>
-            <Field label="优先级" type="number" value={form.priority} onChange={(priority) => setForm({ ...form, priority })} />
-            <Field label="运输天数" type="number" value={form.transportDays} onChange={(transportDays) => setForm({ ...form, transportDays })} />
-            <div className="form-actions"><button className="primary-button">保存映射</button><Message value={message} /></div>
-          </form>
-        </Panel>
-        <Panel title="映射列表">
-          <DataTable rows={data.routes as unknown as Record<string, unknown>[]} columns={[
-            { key: 'customer', title: '客户', render: (row) => customerName(data, String(row.customer_id)) },
-            { key: 'dc', title: 'DC', render: (row) => dcName(data, String(row.dc_id)) },
-            { key: 'warehouse', title: '仓库', render: (row) => warehouseName(data, String(row.warehouse_id)) },
-            { key: 'role', title: '角色', render: (row) => String(row.route_role) },
-            { key: 'priority', title: '优先级', render: (row) => String(row.priority) },
-            { key: 'days', title: '运输天数', render: (row) => String(row.transport_days) },
-            { key: 'status', title: '状态', render: (row) => <Badge value={String(row.status)} /> },
-          ]} />
-        </Panel>
-      </div>
-    </Page>
-  )
-}
-
 function BackupManagementPanels({ data, reload }: { data: AppData; reload: () => Promise<void> }) {
   const [message, setMessage] = useState('')
   const [file, setFile] = useState<File | null>(null)
@@ -3614,171 +3452,6 @@ function BackupManagementPanels({ data, reload }: { data: AppData; reload: () =>
   )
 }
 
-function UserPage({ data, reload, currentUserId }: { data: AppData; reload: () => Promise<void>; currentUserId: string }) {
-  const [form, setForm] = useState({ username: '', displayName: '', role: 'planner', password: '' })
-  const [editingUserId, setEditingUserId] = useState<string | null>(null)
-  const [editForm, setEditForm] = useState({ username: '', displayName: '', role: 'planner', status: 'active' })
-  const [message, setMessage] = useState('')
-
-  function startEdit(row: UserRow) {
-    setMessage('')
-    setEditingUserId(row.id)
-    setEditForm({
-      username: row.username,
-      displayName: row.display_name,
-      role: row.role,
-      status: row.status,
-    })
-  }
-
-  function cancelEdit() {
-    setEditingUserId(null)
-    setEditForm({ username: '', displayName: '', role: 'planner', status: 'active' })
-  }
-
-  async function submit(event: React.FormEvent) {
-    event.preventDefault()
-    setMessage('')
-    try {
-      await postJson('/api/users', form)
-      setForm({ username: '', displayName: '', role: 'planner', password: '' })
-      await reload()
-      setMessage('账号已创建')
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : '创建失败')
-    }
-  }
-
-  async function saveUser(row: UserRow) {
-    setMessage('')
-    try {
-      await putJson(`/api/users/${row.id}`, editForm)
-      cancelEdit()
-      await reload()
-      setMessage('账号已更新')
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : '更新失败')
-    }
-  }
-
-  async function changePassword(row: UserRow) {
-    const password = window.prompt(`请输入 ${row.username} 的新密码`, '')
-    if (password === null) return
-    if (!password.trim()) {
-      setMessage('密码不能为空')
-      return
-    }
-    setMessage('')
-    try {
-      await putJson(`/api/users/${row.id}/password`, { password })
-      setMessage('密码已修改')
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : '密码修改失败')
-    }
-  }
-
-  async function deleteUser(row: UserRow) {
-    if (!window.confirm(`确认删除账号 ${row.username}？删除后该账号将无法登录。`)) return
-    setMessage('')
-    try {
-      await deleteJson(`/api/users/${row.id}`)
-      await reload()
-      if (editingUserId === row.id) cancelEdit()
-      setMessage('账号已删除')
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : '删除失败')
-    }
-  }
-
-  return (
-    <Page eyebrow="ACCOUNT" title="账号管理">
-      <div className="two-column">
-        <Panel title="新增账号">
-          <form className="form-grid" onSubmit={(event) => void submit(event)}>
-            <Field label="用户名" required value={form.username} onChange={(username) => setForm({ ...form, username })} />
-            <Field label="显示名" required value={form.displayName} onChange={(displayName) => setForm({ ...form, displayName })} />
-            <SelectField label="角色" value={form.role} onChange={(role) => setForm({ ...form, role })} options={userRoleOptions} />
-            <Field label="初始密码" required type="password" value={form.password} onChange={(password) => setForm({ ...form, password })} />
-            <div className="form-actions"><button className="primary-button">创建账号</button><Message value={message} /></div>
-          </form>
-        </Panel>
-        <Panel title="账号列表">
-          <DataTable rows={data.users as unknown as Record<string, unknown>[]} columns={[
-            { key: 'username', title: '用户名', render: (row) => editingUserId === row.id ? (
-              <input
-                aria-label="编辑用户名"
-                className="table-input table-input--wide"
-                value={editForm.username}
-                onChange={(event) => setEditForm({ ...editForm, username: event.target.value })}
-              />
-            ) : String(row.username) },
-            { key: 'display', title: '显示名', render: (row) => editingUserId === row.id ? (
-              <input
-                aria-label="编辑显示名"
-                className="table-input table-input--wide"
-                value={editForm.displayName}
-                onChange={(event) => setEditForm({ ...editForm, displayName: event.target.value })}
-              />
-            ) : String(row.display_name) },
-            { key: 'role', title: '角色', render: (row) => editingUserId === row.id ? (
-              <select
-                aria-label="编辑角色"
-                className="table-input table-input--wide"
-                value={editForm.role}
-                onChange={(event) => setEditForm({ ...editForm, role: event.target.value })}
-              >
-                {userRoleOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-              </select>
-            ) : optionLabel(userRoleOptions, String(row.role)) },
-            { key: 'status', title: '状态', render: (row) => editingUserId === row.id ? (
-              <select
-                aria-label="编辑状态"
-                className="table-input"
-                value={editForm.status}
-                onChange={(event) => setEditForm({ ...editForm, status: event.target.value })}
-              >
-                {activeStatusOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-              </select>
-            ) : <Badge value={String(row.status)} /> },
-            { key: 'action', title: '操作', render: (row) => {
-              const userRow = row as unknown as UserRow
-              if (editingUserId === userRow.id) {
-                return (
-                  <div className="table-actions">
-                    <button className="text-action" type="button" aria-label={`保存账号 ${userRow.username}`} onClick={() => void saveUser(userRow)}>
-                      保存
-                    </button>
-                    <button className="text-action" type="button" onClick={cancelEdit}>取消</button>
-                  </div>
-                )
-              }
-              return (
-                <div className="table-actions">
-                  <button className="text-action" type="button" aria-label={`编辑账号 ${userRow.username}`} onClick={() => startEdit(userRow)}>
-                    <Edit3 size={13} />编辑
-                  </button>
-                  <button className="text-action" type="button" aria-label={`修改密码 ${userRow.username}`} onClick={() => void changePassword(userRow)}>
-                    <KeyRound size={13} />改密码
-                  </button>
-                  <button
-                    className="text-action text-action--danger"
-                    type="button"
-                    aria-label={`删除账号 ${userRow.username}`}
-                    disabled={userRow.id === currentUserId}
-                    onClick={() => void deleteUser(userRow)}
-                  >
-                    <Trash2 size={13} />删除
-                  </button>
-                </div>
-              )
-            } },
-          ]} />
-        </Panel>
-      </div>
-    </Page>
-  )
-}
-
 function LogsPage({ data }: { data: AppData }) {
   return (
     <Page eyebrow="LOG" title="操作日志">
@@ -3801,6 +3474,7 @@ function AppShell({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(true)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem('stoka:sidebar') === 'collapsed')
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [theme, setTheme] = useState<ThemeMode>(() => readStoredTheme(user))
   const visibleNavGroups = useMemo(
     () =>
@@ -3811,6 +3485,10 @@ function AppShell({ user, onLogout }: { user: User; onLogout: () => void }) {
         }))
         .filter((group) => group.items.length > 0),
     [user.role],
+  )
+  const activeViewLabel = useMemo(
+    () => visibleNavGroups.flatMap((group) => group.items).find((item) => item.id === activeView)?.label ?? '总览看板',
+    [activeView, visibleNavGroups],
   )
 
   async function reload(filters?: ResultFilters) {
@@ -3836,7 +3514,6 @@ function AppShell({ user, onLogout }: { user: User; onLogout: () => void }) {
       alerts,
       results,
       backups,
-      users,
       logs,
     ] = await Promise.all([
       rows<Product>('/api/products'),
@@ -3854,10 +3531,9 @@ function AppShell({ user, onLogout }: { user: User; onLogout: () => void }) {
       rows<AlertRow>('/api/alerts'),
       rows<ResultRow>(resultUrl),
       optionalRows<BackupRow>('/api/backups'),
-      optionalRows<UserRow>('/api/users'),
       optionalRows<OperationLogRow>('/api/operation-logs'),
     ])
-    setData({ products, customers, dcs, warehouses, bindings, routes, parameters, demands, inventories, shipments, allocations, shortages, alerts, results, backups, users, logs })
+    setData({ products, customers, dcs, warehouses, bindings, routes, parameters, demands, inventories, shipments, allocations, shortages, alerts, results, backups, logs })
   }
 
   async function recalculate(filters?: ResultFilters) {
@@ -3892,6 +3568,10 @@ function AppShell({ user, onLogout }: { user: User; onLogout: () => void }) {
     }
     writeStoredActiveView(user, activeView)
   }, [activeView, user])
+
+  useEffect(() => {
+    setMobileMenuOpen(false)
+  }, [activeView])
 
   async function logout() {
     await Promise.allSettled([
@@ -3938,12 +3618,6 @@ function AppShell({ user, onLogout }: { user: User; onLogout: () => void }) {
         return <MasterDataPage data={data} reload={reload} />
       case 'customers':
         return <CustomerCenterPage data={data} reload={reload} />
-      case 'bindings':
-        return <BindingPage data={data} reload={reload} />
-      case 'routes':
-        return <RoutePage data={data} reload={reload} />
-      case 'users':
-        return <UserPage data={data} reload={reload} currentUserId={user.id} />
       case 'logs':
         return <LogsPage data={data} />
       default:
@@ -3953,6 +3627,51 @@ function AppShell({ user, onLogout }: { user: User; onLogout: () => void }) {
 
   return (
     <div className={sidebarCollapsed ? 'app-shell app-shell--collapsed' : 'app-shell'}>
+      <header className="mobile-header">
+        <div className="mobile-header__brand">
+          <strong>Stoka</strong>
+          <span>{activeViewLabel}</span>
+        </div>
+        <button
+          aria-expanded={mobileMenuOpen}
+          aria-label={mobileMenuOpen ? '关闭手机菜单' : '打开手机菜单'}
+          className="icon-button mobile-menu-toggle"
+          onClick={() => setMobileMenuOpen((value) => !value)}
+          type="button"
+        >
+          {mobileMenuOpen ? <X size={18} /> : <Menu size={18} />}
+        </button>
+        {mobileMenuOpen ? (
+          <nav aria-label="手机导航" className="mobile-menu" role="menu">
+            {visibleNavGroups.flatMap((group) =>
+              group.items.map((item) => {
+                const Icon = item.icon
+                return (
+                  <button
+                    key={`${group.label}-${item.id}`}
+                    className={activeView === item.id ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
+                    onClick={() => setActiveView(item.id)}
+                    role="menuitem"
+                    type="button"
+                  >
+                    <Icon aria-hidden="true" size={16} />
+                    <span>{item.label}</span>
+                  </button>
+                )
+              }),
+            )}
+            <button
+              className="mobile-menu__item mobile-menu__item--logout"
+              onClick={() => void logout()}
+              role="menuitem"
+              type="button"
+            >
+              <LogOut aria-hidden="true" size={16} />
+              <span>退出</span>
+            </button>
+          </nav>
+        ) : null}
+      </header>
       <aside className="sidebar">
         <div className="brand-row">
           <div className="brand-block">

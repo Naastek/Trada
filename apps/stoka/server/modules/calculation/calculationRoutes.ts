@@ -62,21 +62,21 @@ export function createCalculationRoutes() {
         }>(
           `select d.id, d.customer_id, d.dc_id, d.product_id, d.demand_date, d.quantity_ton,
                   case
-                    when c.id is null then '客户已停用'
+                    when c.id is null then '客户不存在'
                     when p.id is null then '产品已停用'
                     when dc.id is null then '客户 DC 归属不匹配'
-                    when pcb.id is null then '客户未绑定该产品'
+                    when pcb.id is null then '该客户未供应该产品'
                     else '主数据异常'
                   end as invalid_reason
            from demand_plans d
            left join customers c
-             on c.id = d.customer_id and c.status = 'active'
+             on c.id = d.customer_id
            left join products p
              on p.id = d.product_id and p.status = 'active'
            left join customer_dcs dc
              on dc.id = d.dc_id and dc.customer_id = d.customer_id and dc.status = 'active'
            left join product_customer_bindings pcb
-             on pcb.customer_id = d.customer_id and pcb.product_id = d.product_id and pcb.status = 'active'
+             on pcb.customer_id = d.customer_id and pcb.product_id = d.product_id
            where d.status = 'confirmed'
              and (c.id is null or p.id is null or dc.id is null or pcb.id is null)`,
         )
@@ -95,7 +95,7 @@ export function createCalculationRoutes() {
               invalid.quantity_ton,
               dateOnly(invalid.demand_date),
               invalid.invalid_reason,
-              '修正客户 DC 或产品客户绑定后重新计算',
+              '修正客户 DC 或客户供应产品后重新计算',
             ],
           )
         }
@@ -106,13 +106,13 @@ export function createCalculationRoutes() {
                   dc.safety_stock_ratio as "safetyStockRatio"
            from demand_plans d
            join customers c
-             on c.id = d.customer_id and c.status = 'active'
+             on c.id = d.customer_id
            join customer_dcs dc
              on dc.id = d.dc_id and dc.customer_id = d.customer_id and dc.status = 'active'
            join products p
              on p.id = d.product_id and p.status = 'active'
            join product_customer_bindings pcb
-             on pcb.customer_id = d.customer_id and pcb.product_id = d.product_id and pcb.status = 'active'
+             on pcb.customer_id = d.customer_id and pcb.product_id = d.product_id
            where d.status = 'confirmed'`,
         )
         const inventories = await client.query<InventoryInput & { available_qty_ton: string }>(
@@ -134,7 +134,7 @@ export function createCalculationRoutes() {
           `select r.customer_id as "customerId", r.dc_id as "dcId", r.warehouse_id as "warehouseId",
                   r.route_role as "routeRole", r.priority, r.transport_days as "transportDays"
            from customer_dc_warehouse_routes r
-           join customers c on c.id = r.customer_id and c.status = 'active'
+           join customers c on c.id = r.customer_id
            join customer_dcs dc on dc.id = r.dc_id and dc.customer_id = r.customer_id and dc.status = 'active'
            join warehouses w on w.id = r.warehouse_id and w.status = 'active'
            where r.status = 'active' and r.route_role = 'default'

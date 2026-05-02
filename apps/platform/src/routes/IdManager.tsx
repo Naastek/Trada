@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { KeyRound, Search, ShieldCheck, X } from 'lucide-react'
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { KeyRound, Search, ShieldCheck, UserPlus, X } from 'lucide-react'
 import type { ModuleGrant, ModuleKey } from '@trada/shared/moduleAccess'
 
 import {
+  createAccount,
   getBusinessPermissions,
   listAccounts,
   resetAccountPassword,
@@ -16,6 +17,7 @@ import {
   type PublicAccount,
   type StokaLocalStatus,
   type StokaRole,
+  type StokaRolePermissionItem,
 } from '../api'
 import { AccountTable } from '../components/AccountTable'
 
@@ -43,6 +45,10 @@ function accountStatusLabel(status: AccountStatus) {
   return status === 'active' ? '启用' : '停用'
 }
 
+function accountDisplayName(account: PublicAccount) {
+  return account.displayName?.trim() || account.username
+}
+
 function stokaLocalStatusLabel(status: StokaLocalStatus) {
   return status === 'active' ? '启用' : '停用'
 }
@@ -60,7 +66,10 @@ function compareAccountsByType(left: AccountWithGrants, right: AccountWithGrants
     return left.isPlatformAdmin ? -1 : 1
   }
 
-  return left.username.localeCompare(right.username, 'zh-CN')
+  return (
+    accountDisplayName(left).localeCompare(accountDisplayName(right), 'zh-CN') ||
+    left.username.localeCompare(right.username, 'zh-CN')
+  )
 }
 
 function accountGrantEnabled(account: AccountWithGrants, moduleKey: ModuleKey) {
@@ -83,6 +92,20 @@ function mergeGrant(account: AccountWithGrants, grant: ModuleGrant): AccountWith
   }
 }
 
+function rolePermissionDetails(
+  permissions: BusinessPermissions | null,
+  role: StokaRole,
+): StokaRolePermissionItem[] {
+  const roleSet = (permissions?.stoka.rolePermissions ?? []).find((permissionSet) => permissionSet.role === role)
+
+  if (roleSet) {
+    return roleSet.permissions
+  }
+
+  const profile = permissions?.stoka.profile
+  return profile?.modulePermissions.role === role ? profile.modulePermissions.permissions : []
+}
+
 export function IdManager({ currentAccount }: IdManagerProps) {
   const [accounts, setAccounts] = useState<AccountWithGrants[]>([])
   const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null)
@@ -92,6 +115,11 @@ export function IdManager({ currentAccount }: IdManagerProps) {
   const [moduleFilter, setModuleFilter] = useState<ModuleFilter>('all')
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState('')
+  const [newUsername, setNewUsername] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [newIsPlatformAdmin, setNewIsPlatformAdmin] = useState(false)
+  const [createMessage, setCreateMessage] = useState('')
+  const [isCreating, setIsCreating] = useState(false)
   const saveSelectedAccountRef = useRef<(() => Promise<boolean>) | null>(null)
 
   useEffect(() => {
@@ -117,7 +145,9 @@ export function IdManager({ currentAccount }: IdManagerProps) {
 
     return accounts
       .filter((account) => {
-        const matchesUsername = normalizedUsername ? account.username.toLowerCase().includes(normalizedUsername) : true
+        const matchesUsername = normalizedUsername
+          ? `${accountDisplayName(account)} ${account.username}`.toLowerCase().includes(normalizedUsername)
+          : true
         const matchesStatus = statusFilter === 'all' || account.status === statusFilter
 
         return matchesUsername && matchesStatus && accountMatchesModule(account, moduleFilter)
@@ -188,13 +218,38 @@ export function IdManager({ currentAccount }: IdManagerProps) {
     setHasUnsavedDetailChanges(false)
   }
 
+  async function submitNewAccount(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setCreateMessage('')
+    setIsCreating(true)
+
+    try {
+      const response = await createAccount(newUsername, newPassword, newIsPlatformAdmin)
+      setAccounts((currentAccounts) => [...currentAccounts, response.account])
+      setSelectedAccountId(response.account.id)
+      setNewUsername('')
+      setNewPassword('')
+      setNewIsPlatformAdmin(false)
+      setHasUnsavedDetailChanges(false)
+      setCreateMessage('共享账号已创建。请在详情中开通模块访问和业务权限。')
+    } catch (requestError) {
+      setCreateMessage(requestError instanceof Error ? requestError.message : '共享账号创建失败')
+    } finally {
+      setIsCreating(false)
+    }
+  }
+
+  const canCreateAccount = newUsername.trim().length >= 2 && newPassword.length >= 8 && !isCreating
+
   return (
     <section className="manager-screen" aria-labelledby="permission-management-title">
       <header className="admin-header">
         <div>
           <p className="eyebrow">PassAuth</p>
           <h1 id="permission-management-title">权限管理</h1>
-          <p className="header-copy">当前登录：{currentAccount.username}。统一管理账号状态、模块访问和业务权限入口。</p>
+          <p className="header-copy">
+            当前登录：{accountDisplayName(currentAccount)}（{currentAccount.username}）。统一管理账号状态、模块访问和业务权限入口。
+          </p>
         </div>
         <span className="admin-badge">
           <ShieldCheck aria-hidden="true" size={16} />
@@ -202,13 +257,51 @@ export function IdManager({ currentAccount }: IdManagerProps) {
         </span>
       </header>
 
+      <section className="create-account-panel" aria-labelledby="create-account-title">
+        <div className="section-title-row">
+          <UserPlus aria-hidden="true" size={16} />
+          <h2 id="create-account-title">新增共享账号</h2>
+        </div>
+        <form className="create-account-form" onSubmit={(event) => void submitNewAccount(event)}>
+          <label>
+            用户名
+            <input
+              autoComplete="username"
+              value={newUsername}
+              onChange={(event) => setNewUsername(event.target.value)}
+            />
+          </label>
+          <label>
+            初始密码
+            <input
+              autoComplete="new-password"
+              type="password"
+              value={newPassword}
+              onChange={(event) => setNewPassword(event.target.value)}
+            />
+          </label>
+          <label className="checkbox-inline">
+            <input
+              checked={newIsPlatformAdmin}
+              type="checkbox"
+              onChange={(event) => setNewIsPlatformAdmin(event.currentTarget.checked)}
+            />
+            <span>平台管理员</span>
+          </label>
+          <button className="primary-button" disabled={!canCreateAccount} type="submit">
+            创建账号
+          </button>
+        </form>
+        {createMessage ? <p className="sync-message">{createMessage}</p> : null}
+      </section>
+
       <section className="filters-bar" aria-label="账号筛选">
         <label className="search-field">
           <Search aria-hidden="true" size={16} />
-          <span className="sr-only">按用户名筛选</span>
+          <span className="sr-only">按显示名或用户名筛选</span>
           <input
-            aria-label="按用户名筛选"
-            placeholder="筛选用户名"
+            aria-label="按显示名或用户名筛选"
+            placeholder="筛选显示名或用户名"
             value={usernameFilter}
             onChange={(event) => setUsernameFilter(event.target.value)}
           />
@@ -424,6 +517,7 @@ function AccountDetailPanel({
   }
 
   const activeAccount = account
+  const activeAccountDisplayName = accountDisplayName(activeAccount)
   const canReset = temporaryPassword.trim().length >= 8 && resetConfirmation === activeAccount.username && !isResetting
   const canSaveAny =
     (hasSharedChanges || businessPermissionDirty) &&
@@ -452,7 +546,9 @@ function AccountDetailPanel({
         <div className="detail-header">
           <div>
             <p className="eyebrow">共享账号</p>
-            <h2 id="account-detail-title">共享账号设置：{activeAccount.username}</h2>
+            <h2 id="account-detail-title">
+              共享账号设置：{activeAccountDisplayName}（{activeAccount.username}）
+            </h2>
           </div>
           <button className="icon-button" type="button" aria-label="关闭账号详情" onClick={onClose}>
             <X aria-hidden="true" size={16} />
@@ -461,6 +557,14 @@ function AccountDetailPanel({
 
         <div className="account-dialog-body">
           <dl className="field-list">
+            <div>
+              <dt>显示名</dt>
+              <dd>{activeAccountDisplayName}</dd>
+            </div>
+            <div>
+              <dt>用户名</dt>
+              <dd>{activeAccount.username}</dd>
+            </div>
             <div>
               <dt>认证用户 ID</dt>
               <dd>{activeAccount.id}</dd>
@@ -739,7 +843,9 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
           ? {
               ...currentPermissions,
               stoka: {
+                ...currentPermissions.stoka,
                 profile: response.profile,
+                rolePermissions: response.rolePermissions ?? currentPermissions.stoka.rolePermissions,
               },
             }
           : currentPermissions,
@@ -761,6 +867,7 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
 
   const formDeskProfile = permissions?.formdesk.profile ?? null
   const stokaProfile = permissions?.stoka.profile ?? null
+  const stokaRolePermissionDetails = rolePermissionDetails(permissions, stokaRole)
   const formDeskDirty = Boolean(formDeskProfile) && !sameStringSet(selectedCustomerIds, savedCustomerIds)
   const stokaDirty = Boolean(stokaProfile) && (stokaRole !== savedStokaRole || stokaStatus !== savedStokaStatus)
 
@@ -871,6 +978,27 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
             >
               确认保存 Stoka 角色
             </button>
+            <section
+              className="role-permission-summary"
+              aria-labelledby="stoka-role-permission-detail-title"
+            >
+              <h4 id="stoka-role-permission-detail-title">角色权限明细</h4>
+              {stokaRolePermissionDetails.length > 0 ? (
+                <div className="role-permission-list">
+                  {stokaRolePermissionDetails.map((permission) => (
+                    <div
+                      className="role-permission-item"
+                      key={`${permission.label}-${permission.access}`}
+                    >
+                      <span>{permission.label}</span>
+                      <strong>{permission.access}</strong>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="summary-copy">Stoka 暂未返回这个角色的权限明细。</p>
+              )}
+            </section>
             <p className="summary-copy">当前 Stoka 业务权限按角色控制，并继续保存在 Stoka。</p>
           </div>
         ) : (

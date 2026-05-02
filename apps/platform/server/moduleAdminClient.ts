@@ -9,12 +9,24 @@ export interface FormDeskPermissionProfile {
   authUserId: string
   id: string
   username: string
+  displayName: string
   customerIds: string[]
   updatedAt: unknown
 }
 
 export type StokaRole = 'admin' | 'planner' | 'upstream_china' | 'upstream_singapore' | 'dashboard_viewer'
 export type StokaLocalStatus = 'active' | 'inactive'
+
+export interface StokaRolePermissionItem {
+  label: string
+  access: string
+}
+
+export interface StokaRolePermissionSet {
+  role: StokaRole
+  label: string
+  permissions: StokaRolePermissionItem[]
+}
 
 export interface StokaPermissionProfile {
   authUserId: string
@@ -26,6 +38,7 @@ export interface StokaPermissionProfile {
   modulePermissions: {
     mode: 'role-only'
     role: StokaRole
+    permissions: StokaRolePermissionItem[]
   }
   updatedAt: unknown
 }
@@ -37,10 +50,12 @@ export interface ModuleBusinessPermissions {
   }
   stoka: {
     profile: StokaPermissionProfile | null
+    rolePermissions: StokaRolePermissionSet[]
   }
 }
 
 export interface ModuleAdminClient {
+  getAccountDisplayName?(authUserId: string): Promise<string | null>
   getFormDeskPermissions(authUserId: string): Promise<ModuleBusinessPermissions['formdesk']>
   setFormDeskCustomerPermissions(authUserId: string, customerIds: string[]): Promise<FormDeskPermissionProfile>
   getStokaPermissions(authUserId: string): Promise<ModuleBusinessPermissions['stoka']>
@@ -51,7 +66,7 @@ export interface ModuleAdminClient {
       role: StokaRole
       status?: StokaLocalStatus
     },
-  ): Promise<StokaPermissionProfile>
+  ): Promise<{ profile: StokaPermissionProfile; rolePermissions: StokaRolePermissionSet[] }>
 }
 
 interface CreateHttpModuleAdminClientOptions {
@@ -138,16 +153,40 @@ export function createHttpModuleAdminClient({
     return null
   }
 
+  const getFormDeskProfile = (authUserId: string) =>
+    nullableRequest(() =>
+      requestJson<{ profile: FormDeskPermissionProfile }>(
+        normalizedFormDeskBaseUrl,
+        normalizedInternalToken,
+        `/users/${encodeURIComponent(authUserId)}/profile`,
+      ),
+    )
+
+  const getStokaProfile = (authUserId: string) =>
+    nullableRequest(() =>
+      requestJson<{ profile: StokaPermissionProfile; rolePermissions?: StokaRolePermissionSet[] }>(
+        normalizedStokaBaseUrl,
+        normalizedInternalToken,
+        `/users/${encodeURIComponent(authUserId)}/profile`,
+      ),
+    )
+
   return {
+    async getAccountDisplayName(authUserId) {
+      const [formDeskResult, stokaResult] = await Promise.allSettled([
+        getFormDeskProfile(authUserId),
+        getStokaProfile(authUserId),
+      ])
+      const formDeskDisplayName =
+        formDeskResult.status === 'fulfilled' ? formDeskResult.value?.profile.displayName.trim() : ''
+      const stokaDisplayName = stokaResult.status === 'fulfilled' ? stokaResult.value?.profile.displayName.trim() : ''
+
+      return formDeskDisplayName || stokaDisplayName || null
+    },
+
     async getFormDeskPermissions(authUserId) {
       const [profileResponse, customerResponse] = await Promise.all([
-        nullableRequest(() =>
-          requestJson<{ profile: FormDeskPermissionProfile }>(
-            normalizedFormDeskBaseUrl,
-            normalizedInternalToken,
-            `/users/${encodeURIComponent(authUserId)}/profile`,
-          ),
-        ),
+        getFormDeskProfile(authUserId),
         requestJson<{ customers: FormDeskCustomerPermissionOption[] }>(
           normalizedFormDeskBaseUrl,
           normalizedInternalToken,
@@ -176,19 +215,13 @@ export function createHttpModuleAdminClient({
     },
 
     async getStokaPermissions(authUserId) {
-      const response = await nullableRequest(() =>
-        requestJson<{ profile: StokaPermissionProfile }>(
-          normalizedStokaBaseUrl,
-          normalizedInternalToken,
-          `/users/${encodeURIComponent(authUserId)}/profile`,
-        ),
-      )
+      const response = await getStokaProfile(authUserId)
 
-      return { profile: response?.profile ?? null }
+      return { profile: response?.profile ?? null, rolePermissions: response?.rolePermissions ?? [] }
     },
 
     async setStokaRole(authUserId, input) {
-      const response = await requestJson<{ profile: StokaPermissionProfile }>(
+      const response = await requestJson<{ profile: StokaPermissionProfile; rolePermissions?: StokaRolePermissionSet[] }>(
         normalizedStokaBaseUrl,
         normalizedInternalToken,
         `/users/${encodeURIComponent(authUserId)}/role`,
@@ -198,7 +231,7 @@ export function createHttpModuleAdminClient({
         },
       )
 
-      return response.profile
+      return { profile: response.profile, rolePermissions: response.rolePermissions ?? [] }
     },
   }
 }

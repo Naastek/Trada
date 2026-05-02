@@ -16,11 +16,11 @@ describe('seed data', () => {
     )
     const customers = await pool.query('select count(*)::int as count from customers')
     const bindings = await pool.query('select count(*)::int as count from product_customer_bindings')
-    const seededBindings = await pool.query(
-      `select id, status
-       from product_customer_bindings
-       order by id`,
-    )
+	    const seededBindings = await pool.query(
+	      `select id
+	       from product_customer_bindings
+	       order by id`,
+	    )
     const dcs = await pool.query('select count(*)::int as count from customer_dcs')
     const warehouses = await pool.query('select count(*)::int as count from warehouses')
     const warehousePorts = await pool.query(
@@ -90,13 +90,8 @@ describe('seed data', () => {
       },
     ])
     expect(customers.rows[0].count).toBe(2)
-    expect(bindings.rows[0].count).toBe(4)
-    expect(seededBindings.rows).toEqual([
-      { id: 'PCB-SKU-001-CUST-001', status: 'active' },
-      { id: 'PCB-SKU-001-CUST-002', status: 'inactive' },
-      { id: 'PCB-SKU-002-CUST-001', status: 'inactive' },
-      { id: 'PCB-SKU-002-CUST-002', status: 'active' },
-    ])
+	    expect(bindings.rows[0].count).toBe(2)
+	    expect(seededBindings.rows).toEqual([{ id: 'PCB-SKU-001-CUST-001' }, { id: 'PCB-SKU-002-CUST-002' }])
     expect(dcs.rows[0].count).toBe(38)
     expect(warehouses.rows[0].count).toBe(10)
     expect(warehousePorts.rows.map((row) => row.port_name)).toEqual([
@@ -180,7 +175,6 @@ describe('seed data', () => {
        where id = 'SKU-001'`,
     )
     await pool.query("update customers set customer_name = '用户修改客户' where id = 'CUST-001'")
-    await pool.query("update product_customer_bindings set status = 'inactive' where id = 'PCB-SKU-001-CUST-001'")
     await pool.query(
       `update customer_dc_warehouse_routes
        set route_role = 'backup', priority = 9, status = 'inactive'
@@ -203,15 +197,22 @@ describe('seed data', () => {
     const customer = await pool.query("select customer_name from customers where id = 'CUST-001'")
     expect(customer.rows[0].customer_name).toBe('用户修改客户')
 
-    const binding = await pool.query("select status from product_customer_bindings where id = 'PCB-SKU-001-CUST-001'")
-    expect(binding.rows[0].status).toBe('inactive')
-
     const route = await pool.query(
       `select route_role, priority, status
        from customer_dc_warehouse_routes where id = 'ROUTE-TST-DC-001-WH-001'`,
     )
     expect(route.rows[0]).toMatchObject({ route_role: 'backup', priority: 9, status: 'inactive' })
   })
+
+	  it('does not recreate a deleted customer supplied product when seed runs again', async () => {
+	    const pool = await createTestPool()
+
+	    await pool.query("delete from product_customer_bindings where id = 'PCB-SKU-001-CUST-001'")
+	    await seedDatabase(pool)
+
+	    const binding = await pool.query("select 1 from product_customer_bindings where id = 'PCB-SKU-001-CUST-001'")
+	    expect(binding.rowCount).toBe(0)
+	  })
 
   it('does not overwrite existing compatible account passwords when seed runs again', async () => {
     const pool = await createTestPool()
@@ -241,6 +242,21 @@ describe('seed data', () => {
 
     expect(compatibleUsers.rows).toEqual([])
     expect(await verifyPassword('ProdAdmin123!', admin.rows[0].password_hash)).toBe(true)
+  })
+
+  it('does not seed the legacy local admin when PassAuth is required', async () => {
+    const pool = await createTestPool(false)
+    const options = {
+      adminPassword: 'ProdAdmin123!',
+      nodeEnv: 'production',
+      platformAuthMode: 'required',
+    } as const
+
+    await seedDatabase(pool, options)
+
+    const admin = await pool.query("select username from users where username = 'admin'")
+
+    expect(admin.rows).toEqual([])
   })
 
   it('uses explicit compatible account passwords in production seed', async () => {

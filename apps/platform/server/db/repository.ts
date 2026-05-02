@@ -31,6 +31,7 @@ export interface PlatformAuditLog {
 export interface PublicPlatformAccount {
   id: string
   username: string
+  displayName: string
   status: PlatformAccountStatus
   isPlatformAdmin: boolean
   createdAt: string
@@ -166,6 +167,7 @@ export function toPublicAccount(account: PlatformAccount): PublicPlatformAccount
   return {
     id: account.id,
     username: account.username,
+    displayName: account.username,
     status: account.status,
     isPlatformAdmin: account.isPlatformAdmin,
     createdAt: account.createdAt,

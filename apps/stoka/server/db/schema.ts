@@ -50,7 +50,6 @@ export const customers = pgTable('customers', {
   customerName: text('customer_name').notNull(),
   demandMode: text('demand_mode').notNull().default('estimated_precise'),
   defaultForecastMethod: text('default_forecast_method'),
-  status: text('status').notNull().default('active'),
   ...timestamps,
 })
 
@@ -64,7 +63,6 @@ export const productCustomerBindings = pgTable(
     customerId: text('customer_id')
       .notNull()
       .references(() => customers.id),
-    status: text('status').notNull().default('active'),
     ...timestamps,
   },
   (table) => [unique().on(table.productId, table.customerId), unique().on(table.customerId, table.productId)],
@@ -161,10 +159,6 @@ export const demandPlans = pgTable('demand_plans', {
   foreignKey({
     columns: [table.customerId, table.dcId],
     foreignColumns: [customerDcs.customerId, customerDcs.id],
-  }),
-  foreignKey({
-    columns: [table.customerId, table.productId],
-    foreignColumns: [productCustomerBindings.customerId, productCustomerBindings.productId],
   }),
 ])
 

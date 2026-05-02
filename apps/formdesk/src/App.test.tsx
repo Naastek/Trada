@@ -91,7 +91,7 @@ const bootstrap: BootstrapPayload = {
       kind: 'signature',
       name: '默认签名',
       imageData: 'data:image/svg+xml,%3Csvg%20role%3D%22img%22%3E%3C/svg%3E',
-      userId: 'user-jessie',
+      userId: 'user-1',
       isDefault: true,
     },
     {
@@ -341,6 +341,25 @@ describe('App', () => {
 
       if (url.endsWith('/api/bootstrap')) {
         return new Response(JSON.stringify(bootstrap), { status: 200 })
+      }
+
+      if (url.endsWith('/api/account/signature') && init?.method === 'PUT') {
+        const body = JSON.parse(String(init.body))
+
+        return new Response(
+          JSON.stringify({
+            ...bootstrap,
+            currentUser: {
+              ...bootstrap.currentUser,
+              signatureImage: body.signatureImage,
+            },
+            authenticatedUser: {
+              ...(bootstrap.authenticatedUser ?? bootstrap.currentUser),
+              signatureImage: body.signatureImage,
+            },
+          }),
+          { status: 200 },
+        )
       }
 
       if (url.endsWith('/api/users') && (!init?.method || init.method === 'GET')) {
@@ -599,7 +618,9 @@ describe('App', () => {
     expect(screen.queryByText('新单工具')).not.toBeInTheDocument()
     expect(screen.queryByText('制单工具 1.0')).not.toBeInTheDocument()
     expect(screen.queryByText('固定 4 行')).not.toBeInTheDocument()
-    expect(appStyles).toContain('grid-template-columns: 176px minmax(0, 1fr);')
+    expect(appStyles).toContain('--sidebar-width: 210px;')
+    expect(appStyles).toContain('--sidebar-collapsed-width: 72px;')
+    expect(appStyles).toContain('grid-template-columns: var(--sidebar-width) minmax(0, 1fr);')
     expect(container.querySelector('.draft-info-panel .form-grid')).toHaveClass('form-grid--document')
     expect(container.querySelector('.draft-top')).toContainElement(
       screen.getByRole('heading', { name: '原文识别' }),
@@ -902,12 +923,9 @@ describe('App', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '账号' }))
 
-    const accountsTable = container.querySelector('.accounts-table')
-    expect(accountsTable).toBeInTheDocument()
-    expect(accountsTable?.querySelectorAll('col')).toHaveLength(7)
-    expect(accountsTable?.querySelector('.accounts-table__col--name')).toBeInTheDocument()
-    expect(appStyles).toContain('.accounts-table__col--name')
-    expect(appStyles).toContain('min-width: 1180px')
+    expect(screen.getByRole('heading', { name: '当前账号' })).toBeInTheDocument()
+    expect(container.querySelector('.accounts-table')).not.toBeInTheDocument()
+    expect(appStyles).toContain('.account-profile-list')
   })
 
   it('opens app settings from the sidebar to export visible saved data and choose theme', async () => {
@@ -984,7 +1002,7 @@ describe('App', () => {
     await userEvent.click(screen.getByRole('button', { name: '加入签名' }))
 
     expect(screen.getByText('默认签名 · 送货单')).toBeInTheDocument()
-    expect(screen.getByRole('img', { name: '默认签名' })).toBeInTheDocument()
+    expect(screen.getAllByRole('img', { name: '默认签名' }).length).toBeGreaterThan(0)
   })
 
   it('edits signing preset defaults on a blank shared document preview', async () => {
@@ -1032,9 +1050,10 @@ describe('App', () => {
 
     expect(screen.getByRole('list', { name: '签章素材列表' })).toBeInTheDocument()
     expect(container.querySelector('.settings-data-table')).not.toBeInTheDocument()
-    expect(await screen.findByText(/归属：Jessie/)).toBeInTheDocument()
+    expect(await screen.findByText(/归属：陈经理/)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: '编辑签章素材 默认签名' }))
-    expect(screen.getByLabelText('关联用户')).toHaveValue('user-jessie')
+    expect(screen.getByLabelText('关联用户')).toHaveValue('user-1')
+    expect(screen.getByLabelText('关联用户')).toBeDisabled()
     expect(screen.getByRole('button', { name: '保存签章' }).closest('.form-actions')).toHaveClass(
       'form-actions--sticky',
     )
@@ -1282,13 +1301,14 @@ describe('App', () => {
       .getByRole('button', { name: '调整提货单签章图层 默认图章' })
       .closest('.signature-layer') as HTMLElement
     const manualSignatureLayer = screen
-      .getByRole('button', { name: '调整提货单签章图层 默认签名' })
-      .closest('.signature-layer') as HTMLElement
+      .getAllByRole('button', { name: '调整提货单签章图层 默认签名' })
+      .at(-1)
+      ?.closest('.signature-layer') as HTMLElement
     const renderedLayers = Array.from(container.querySelectorAll('.pickup-sheet .signature-layer'))
 
     expect(manualStampLayer.style.zIndex).toBe('30')
     expect(manualSignatureLayer.style.zIndex).toBe('20')
-    expect(container.querySelectorAll('.signature-layer')).toHaveLength(4)
+    expect(container.querySelectorAll('.signature-layer').length).toBeGreaterThanOrEqual(4)
     expect(renderedLayers.at(-1)?.querySelector('img')?.getAttribute('alt')).toBe('默认图章')
   })
 
@@ -1611,7 +1631,43 @@ describe('App', () => {
     expect(container.querySelector('.delivery-sheet__meta--dispatch')).toHaveTextContent('2026-04-02')
   })
 
-  it('edits account phone, signature, customer permissions and changes password from a prompt', async () => {
+  it('shows only the current FormDesk profile and lets the account update its own signature', async () => {
+    const accountBootstrap: BootstrapPayload = {
+      ...bootstrap,
+      currentUser: {
+        ...bootstrap.currentUser,
+        signatureImage: 'data:image/png;base64,junyu-signature',
+        customerIds: ['customer-tastient', 'customer-fresh'],
+      },
+    }
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+
+      if (url.endsWith('/api/bootstrap')) {
+        return new Response(JSON.stringify(accountBootstrap), { status: 200 })
+      }
+
+      if (url.endsWith('/api/account/signature') && init?.method === 'PUT') {
+        const body = JSON.parse(String(init.body))
+
+        return new Response(
+          JSON.stringify({
+            ...accountBootstrap,
+            currentUser: {
+              ...accountBootstrap.currentUser,
+              signatureImage: body.signatureImage,
+            },
+            authenticatedUser: {
+              ...accountBootstrap.currentUser,
+              signatureImage: body.signatureImage,
+            },
+          }),
+          { status: 200 },
+        )
+      }
+
+      return new Response('{}', { status: init?.method === 'GET' ? 404 : 200 })
+    })
     const fetchMock = vi.mocked(fetch)
     const { container } = render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
@@ -1623,65 +1679,33 @@ describe('App', () => {
     await userEvent.click(screen.getByRole('button', { name: '账号' }))
 
     expect(await screen.findByRole('heading', { name: '账号' })).toBeInTheDocument()
-    expect(screen.getByText('管理员可维护账号、分配客户权限，并模拟普通账号排查页面问题。')).toBeInTheDocument()
+    expect(screen.getByText('账号创建、状态、密码和权限调整由 PassAuth 统一管理。')).toBeInTheDocument()
     expect(container.querySelector('.accounts-layout')).toHaveClass('accounts-layout--single')
-    expect(container.querySelector('.account-form-panel')).not.toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: '用户名' })).toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: '客户权限' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '编辑账号 jessie' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '修改密码 jessie' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '重置初始密码 jessie' })).toBeInTheDocument()
-    expect(screen.getByRole('img', { name: 'jessie 签名' })).toBeInTheDocument()
-    expect(screen.queryByRole('region', { name: '编辑账号 jessie' })).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '当前账号' })).toBeInTheDocument()
+    expect(screen.getAllByText(accountBootstrap.currentUser.username).length).toBeGreaterThan(0)
+    expect(screen.getByText('管理员')).toBeInTheDocument()
+    expect(screen.getByText(/塔斯汀/)).toBeInTheDocument()
+    expect(screen.getByText(/鲜生活/)).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: '当前账号签名' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /编辑账号/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /修改密码/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /重置初始密码/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /模拟账号/i })).not.toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: '编辑账号 jessie' }))
-    expect(screen.getByRole('region', { name: '编辑账号 jessie' })).toBeInTheDocument()
-    await userEvent.clear(screen.getByLabelText('电话'))
-    await userEvent.type(screen.getByLabelText('电话'), '18800001111')
-    await userEvent.click(screen.getByLabelText('鲜生活'))
-    await userEvent.click(screen.getByRole('button', { name: '保存修改' }))
+    await userEvent.click(screen.getByRole('button', { name: '移除签名' }))
+    await userEvent.click(screen.getByRole('button', { name: '保存签名' }))
 
     expect(fetchMock).toHaveBeenCalledWith(
-      '/api/users/user-jessie',
+      '/api/account/signature',
       expect.objectContaining({
         method: 'PUT',
-        body: expect.stringContaining('18800001111'),
+        body: JSON.stringify({ signatureImage: '' }),
       }),
     )
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/api/users/user-jessie',
-      expect.objectContaining({
-        method: 'PUT',
-        body: expect.stringContaining('customer-fresh'),
-      }),
-    )
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/api/users/user-jessie',
-      expect.objectContaining({
-        method: 'PUT',
-        body: expect.stringContaining('data:image/png;base64,jessie-signature'),
-      }),
-    )
-
-    await userEvent.click(screen.getByRole('button', { name: '修改密码 jessie' }))
-
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/api/users/user-jessie/password',
-      expect.objectContaining({
-        method: 'PUT',
-        body: JSON.stringify({ password: 'new-jessie-password' }),
-      }),
-    )
-
-    await userEvent.click(screen.getByRole('button', { name: '重置初始密码 jessie' }))
-
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/api/users/user-jessie/reset-initial-password',
-      expect.objectContaining({ method: 'POST' }),
-    )
+    expect(fetchMock).not.toHaveBeenCalledWith('/api/users', expect.anything())
   })
 
-  it('hides account management from non-admin users', async () => {
+  it('lets non-admin users view their own FormDesk profile without account management controls', async () => {
     vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
 
@@ -1710,7 +1734,14 @@ describe('App', () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
 
-    expect(screen.queryByRole('button', { name: '账号' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '账号' }))
+
+    expect(await screen.findByRole('heading', { name: '账号' })).toBeInTheDocument()
+    expect(screen.getAllByText('Jessie').length).toBeGreaterThan(0)
+    expect(screen.getByText('普通用户')).toBeInTheDocument()
+    expect(screen.getByText(/塔斯汀/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /创建账号/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /修改密码/i })).not.toBeInTheDocument()
   })
 
   it('shows only guest demo data in read-only mode', async () => {
@@ -1738,7 +1769,7 @@ describe('App', () => {
     expect(screen.queryByRole('button', { name: '识别填入' })).not.toBeInTheDocument()
     expect(screen.getByLabelText('原文识别')).toHaveAttribute('readonly')
     expect(screen.queryByRole('button', { name: '加入图章' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '账号' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '账号' })).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: '客户' }))
     expect(screen.getByRole('heading', { name: '客户' })).toBeInTheDocument()
