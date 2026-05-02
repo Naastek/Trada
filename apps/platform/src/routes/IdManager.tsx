@@ -31,12 +31,20 @@ type ModuleFilter = 'all' | ModuleKey
 type StatusFilter = 'all' | AccountStatus
 
 const STOKA_ROLE_OPTIONS: Array<{ value: StokaRole; label: string }> = [
-  { value: 'admin', label: 'Admin' },
-  { value: 'planner', label: 'Planner' },
-  { value: 'upstream_china', label: 'Upstream China' },
-  { value: 'upstream_singapore', label: 'Upstream Singapore' },
-  { value: 'dashboard_viewer', label: 'Dashboard viewer' },
+  { value: 'admin', label: '管理员' },
+  { value: 'planner', label: '计划员' },
+  { value: 'upstream_china', label: '上游中国库存' },
+  { value: 'upstream_singapore', label: '上游新加坡船期' },
+  { value: 'dashboard_viewer', label: '总览看板' },
 ]
+
+function accountStatusLabel(status: AccountStatus) {
+  return status === 'active' ? '启用' : '停用'
+}
+
+function stokaLocalStatusLabel(status: StokaLocalStatus) {
+  return status === 'active' ? '启用' : '停用'
+}
 
 function accountMatchesModule(account: AccountWithGrants, moduleFilter: ModuleFilter) {
   if (moduleFilter === 'all') {
@@ -72,7 +80,7 @@ export function IdManager({ currentAccount }: IdManagerProps) {
         setAccounts(response.accounts)
         setSelectedAccountId((currentSelectedAccountId) => currentSelectedAccountId ?? response.accounts[0]?.id ?? null)
       } catch (requestError) {
-        setError(requestError instanceof Error ? requestError.message : 'Unable to load accounts')
+        setError(requestError instanceof Error ? requestError.message : '无法加载账号')
       } finally {
         setIsLoading(false)
       }
@@ -96,7 +104,7 @@ export function IdManager({ currentAccount }: IdManagerProps) {
 
   async function updateGrant(moduleKey: ModuleKey, enabled: boolean, confirmation?: string) {
     if (!selectedAccount) {
-      throw new Error('Select an account first')
+      throw new Error('请先选择账号')
     }
 
     const response = await setModuleGrant(selectedAccount.id, moduleKey, enabled, confirmation)
@@ -120,51 +128,51 @@ export function IdManager({ currentAccount }: IdManagerProps) {
       <header className="admin-header">
         <div>
           <p className="eyebrow">PassAuth</p>
-          <h1>PassAuth Accounts</h1>
-          <p className="header-copy">Signed in as {currentAccount.username}. Shared account state and module grants only.</p>
+          <h1>PassAuth 账号管理</h1>
+          <p className="header-copy">当前登录：{currentAccount.username}。统一管理账号状态、模块访问和业务权限入口。</p>
         </div>
         <span className="admin-badge">
           <ShieldCheck aria-hidden="true" size={16} />
-          Platform admin
+          平台管理员
         </span>
       </header>
 
       <ChangeOwnPasswordPanel />
 
-      <section className="filters-bar" aria-label="Account filters">
+      <section className="filters-bar" aria-label="账号筛选">
         <label className="search-field">
           <Search aria-hidden="true" size={16} />
-          <span className="sr-only">Filter by username</span>
+          <span className="sr-only">按用户名筛选</span>
           <input
-            aria-label="Filter by username"
-            placeholder="Filter username"
+            aria-label="按用户名筛选"
+            placeholder="筛选用户名"
             value={usernameFilter}
             onChange={(event) => setUsernameFilter(event.target.value)}
           />
         </label>
         <label>
-          Status
+          状态
           <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}>
-            <option value="all">All status</option>
-            <option value="active">Active</option>
-            <option value="disabled">Disabled</option>
+            <option value="all">全部状态</option>
+            <option value="active">启用</option>
+            <option value="disabled">停用</option>
           </select>
         </label>
         <label>
-          Module access
+          模块访问
           <select value={moduleFilter} onChange={(event) => setModuleFilter(event.target.value as ModuleFilter)}>
-            <option value="all">All modules</option>
-            <option value="formdesk">FormDesk enabled</option>
-            <option value="stoka">Stoka enabled</option>
+            <option value="all">全部模块</option>
+            <option value="formdesk">已开通 FormDesk</option>
+            <option value="stoka">已开通 Stoka</option>
           </select>
         </label>
       </section>
 
       {error ? <p className="error-message">{error}</p> : null}
-      {isLoading ? <p className="loading-state">Loading shared accounts...</p> : null}
+      {isLoading ? <p className="loading-state">正在加载共享账号...</p> : null}
 
       <div className="manager-layout">
-        <section className="table-panel" aria-label="Account table">
+        <section className="table-panel" aria-label="账号表格">
           <AccountTable
             accounts={filteredAccounts}
             selectedAccountId={selectedAccountId}
@@ -225,8 +233,8 @@ function AccountDetailPanel({
 
   if (!account) {
     return (
-      <aside className="detail-panel detail-panel-empty" aria-label="Account detail">
-        <p>Select an account to review shared fields and module grants.</p>
+      <aside className="detail-panel detail-panel-empty" aria-label="账号详情">
+        <p>请选择一个账号，查看共享字段和模块授权。</p>
       </aside>
     )
   }
@@ -242,11 +250,11 @@ function AccountDetailPanel({
 
     try {
       await onPasswordReset(activeAccount.id, temporaryPassword.trim(), resetConfirmation)
-      setResetMessage('Password reset completed')
+      setResetMessage('密码重置完成')
       setTemporaryPassword('')
       setResetConfirmation('')
     } catch (error) {
-      setResetMessage(error instanceof Error ? error.message : 'Password reset failed')
+      setResetMessage(error instanceof Error ? error.message : '密码重置失败')
     } finally {
       setIsResetting(false)
     }
@@ -258,41 +266,41 @@ function AccountDetailPanel({
 
     try {
       await onStatusChange(activeAccount, nextStatus, statusConfirmation)
-      setStatusMessage(`Account ${nextStatus}`)
+      setStatusMessage(`账号已${accountStatusLabel(nextStatus)}`)
       setStatusConfirmation('')
     } catch (error) {
-      setStatusMessage(error instanceof Error ? error.message : 'Account status update failed')
+      setStatusMessage(error instanceof Error ? error.message : '账号状态更新失败')
     } finally {
       setIsChangingStatus(false)
     }
   }
 
   return (
-    <aside className="detail-panel" aria-label="Account detail">
+    <aside className="detail-panel" aria-label="账号详情">
       <div className="detail-header">
         <div>
-          <p className="eyebrow">Shared account</p>
+          <p className="eyebrow">共享账号</p>
           <h2>{activeAccount.username}</h2>
         </div>
-        <button className="icon-button" type="button" aria-label="Close account detail" onClick={onClose}>
+        <button className="icon-button" type="button" aria-label="关闭账号详情" onClick={onClose}>
           <X aria-hidden="true" size={16} />
         </button>
       </div>
 
       <dl className="field-list">
         <div>
-          <dt>Auth user ID</dt>
+          <dt>认证用户 ID</dt>
           <dd>{activeAccount.id}</dd>
         </div>
         <div>
-          <dt>Status</dt>
+          <dt>状态</dt>
           <dd>
-            <span className={`status-pill status-${activeAccount.status}`}>{activeAccount.status}</span>
+            <span className={`status-pill status-${activeAccount.status}`}>{accountStatusLabel(activeAccount.status)}</span>
           </dd>
         </div>
         <div>
-          <dt>Admin</dt>
-          <dd>{activeAccount.isPlatformAdmin ? 'Yes' : 'No'}</dd>
+          <dt>平台管理员</dt>
+          <dd>{activeAccount.isPlatformAdmin ? '是' : '否'}</dd>
         </div>
       </dl>
 
@@ -303,11 +311,10 @@ function AccountDetailPanel({
         <section className="detail-section" aria-labelledby="self-admin-title">
           <div className="section-title-row">
             <KeyRound aria-hidden="true" size={16} />
-            <h3 id="self-admin-title">Self-admin guard</h3>
+            <h3 id="self-admin-title">当前管理员保护</h3>
           </div>
           <p className="summary-copy">
-            Current admin self-management is restricted. Use the normal password change flow or another platform admin
-            for account status changes.
+            当前登录管理员不能在这里修改自己的账号状态。请使用普通密码修改流程，或由另一位平台管理员处理账号状态变更。
           </p>
         </section>
       ) : (
@@ -315,16 +322,16 @@ function AccountDetailPanel({
           <section className="detail-section" aria-labelledby="password-reset-title">
             <div className="section-title-row">
               <KeyRound aria-hidden="true" size={16} />
-              <h3 id="password-reset-title">Password reset</h3>
+              <h3 id="password-reset-title">重置密码</h3>
             </div>
             {!resetOpen ? (
               <button className="secondary-button" type="button" onClick={() => setResetOpen(true)}>
-                Reset password
+                重置密码
               </button>
             ) : (
               <div className="confirm-stack">
                 <label>
-                  Temporary password
+                  临时密码
                   <input
                     type="password"
                     value={temporaryPassword}
@@ -332,7 +339,7 @@ function AccountDetailPanel({
                   />
                 </label>
                 <label>
-                  Type {activeAccount.username} to confirm
+                  输入 {activeAccount.username} 确认
                   <input value={resetConfirmation} onChange={(event) => setResetConfirmation(event.target.value)} />
                 </label>
                 <button
@@ -341,7 +348,7 @@ function AccountDetailPanel({
                   type="button"
                   onClick={() => void submitPasswordReset()}
                 >
-                  Confirm reset
+                  确认重置
                 </button>
               </div>
             )}
@@ -349,10 +356,10 @@ function AccountDetailPanel({
           </section>
 
           <section className="detail-section" aria-labelledby="status-change-title">
-            <h3 id="status-change-title">Account status</h3>
+            <h3 id="status-change-title">账号状态</h3>
             <div className="confirm-stack">
               <label>
-                Confirm status change by typing {activeAccount.username}
+                输入 {activeAccount.username} 确认状态变更
                 <input value={statusConfirmation} onChange={(event) => setStatusConfirmation(event.target.value)} />
               </label>
               <button
@@ -361,7 +368,7 @@ function AccountDetailPanel({
                 type="button"
                 onClick={() => void submitStatusChange()}
               >
-                {nextStatus === 'disabled' ? 'Disable account' : 'Enable account'}
+                {nextStatus === 'disabled' ? '停用账号' : '启用账号'}
               </button>
             </div>
             {statusMessage ? <p className="sync-message">{statusMessage}</p> : null}
@@ -408,7 +415,7 @@ function BusinessPermissionPanel({ account }: { account: AccountWithGrants }) {
         setStokaStatus(response.stoka.profile?.status === 'inactive' ? 'inactive' : 'active')
       } catch (error) {
         if (!isCurrent) return
-        const message = error instanceof Error ? error.message : 'Business permissions unavailable'
+        const message = error instanceof Error ? error.message : '业务权限暂不可用'
         setFormDeskMessage(message)
         setStokaMessage(message)
       } finally {
@@ -471,9 +478,9 @@ function BusinessPermissionPanel({ account }: { account: AccountWithGrants }) {
       mergeFormDeskProfile(response.profile)
       setSelectedCustomerIds(response.profile.customerIds)
       setFormDeskConfirmation('')
-      setFormDeskMessage('FormDesk customer access saved')
+      setFormDeskMessage('FormDesk 客户权限已保存')
     } catch (error) {
-      setFormDeskMessage(error instanceof Error ? error.message : 'FormDesk customer access update failed')
+      setFormDeskMessage(error instanceof Error ? error.message : 'FormDesk 客户权限更新失败')
     } finally {
       setIsSavingFormDesk(false)
     }
@@ -489,9 +496,9 @@ function BusinessPermissionPanel({ account }: { account: AccountWithGrants }) {
       setStokaRole(response.profile.role)
       setStokaStatus(response.profile.status === 'inactive' ? 'inactive' : 'active')
       setStokaConfirmation('')
-      setStokaMessage('Stoka role saved')
+      setStokaMessage('Stoka 角色权限已保存')
     } catch (error) {
-      setStokaMessage(error instanceof Error ? error.message : 'Stoka role update failed')
+      setStokaMessage(error instanceof Error ? error.message : 'Stoka 角色权限更新失败')
     } finally {
       setIsSavingStoka(false)
     }
@@ -504,13 +511,13 @@ function BusinessPermissionPanel({ account }: { account: AccountWithGrants }) {
     <section className="detail-section business-permission-section" aria-labelledby="business-permissions-title">
       <div className="section-title-row">
         <ShieldCheck aria-hidden="true" size={16} />
-        <h3 id="business-permissions-title">Business permissions</h3>
+        <h3 id="business-permissions-title">业务权限</h3>
       </div>
 
-      {isLoading ? <p className="summary-copy">Loading business permissions...</p> : null}
+      {isLoading ? <p className="summary-copy">正在加载业务权限...</p> : null}
 
       <section className="permission-section" aria-labelledby="formdesk-customer-access-title">
-        <h3 id="formdesk-customer-access-title">FormDesk customer access</h3>
+        <h3 id="formdesk-customer-access-title">FormDesk 客户权限</h3>
         {formDeskProfile ? (
           <>
             <div className="checkbox-grid">
@@ -530,7 +537,7 @@ function BusinessPermissionPanel({ account }: { account: AccountWithGrants }) {
             </div>
             <div className="confirm-stack">
               <label>
-                Confirm FormDesk customer changes by typing {account.username}
+                输入 {account.username} 确认 FormDesk 客户权限变更
                 <input
                   value={formDeskConfirmation}
                   onChange={(event) => setFormDeskConfirmation(event.target.value)}
@@ -542,22 +549,22 @@ function BusinessPermissionPanel({ account }: { account: AccountWithGrants }) {
                 type="button"
                 onClick={() => void saveFormDeskCustomerAccess()}
               >
-                Save FormDesk customer access
+                保存 FormDesk 客户权限
               </button>
             </div>
           </>
         ) : (
-          <p className="summary-copy">No linked FormDesk profile for this shared account.</p>
+          <p className="summary-copy">这个共享账号还没有关联 FormDesk 本地账号。</p>
         )}
         {formDeskMessage ? <p className="sync-message">{formDeskMessage}</p> : null}
       </section>
 
       <section className="permission-section" aria-labelledby="stoka-role-title">
-        <h3 id="stoka-role-title">Stoka role permissions</h3>
+        <h3 id="stoka-role-title">Stoka 角色权限</h3>
         {stokaProfile ? (
           <div className="confirm-stack">
             <label>
-              Stoka role
+              Stoka 角色
               <select value={stokaRole} onChange={(event) => setStokaRole(event.target.value as StokaRole)}>
                 {STOKA_ROLE_OPTIONS.map((option) => (
                   <option key={option.value} value={option.value}>
@@ -567,14 +574,14 @@ function BusinessPermissionPanel({ account }: { account: AccountWithGrants }) {
               </select>
             </label>
             <label>
-              Stoka local status
+              Stoka 本地状态
               <select value={stokaStatus} onChange={(event) => setStokaStatus(event.target.value as StokaLocalStatus)}>
-                <option value="active">Active</option>
-                <option value="inactive">Inactive</option>
+                <option value="active">{stokaLocalStatusLabel('active')}</option>
+                <option value="inactive">{stokaLocalStatusLabel('inactive')}</option>
               </select>
             </label>
             <label>
-              Confirm Stoka role changes by typing {account.username}
+              输入 {account.username} 确认 Stoka 角色变更
               <input value={stokaConfirmation} onChange={(event) => setStokaConfirmation(event.target.value)} />
             </label>
             <button
@@ -583,12 +590,12 @@ function BusinessPermissionPanel({ account }: { account: AccountWithGrants }) {
               type="button"
               onClick={() => void saveStokaRole()}
             >
-              Save Stoka role
+              保存 Stoka 角色
             </button>
-            <p className="summary-copy">Current Stoka business permissions are role-only and remain stored in Stoka.</p>
+            <p className="summary-copy">当前 Stoka 业务权限按角色控制，并继续保存在 Stoka。</p>
           </div>
         ) : (
-          <p className="summary-copy">No linked Stoka profile for this shared account.</p>
+          <p className="summary-copy">这个共享账号还没有关联 Stoka 本地账号。</p>
         )}
         {stokaMessage ? <p className="sync-message">{stokaMessage}</p> : null}
       </section>

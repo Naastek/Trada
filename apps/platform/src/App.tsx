@@ -23,10 +23,10 @@ function NextRedirect({ nextPath }: { nextPath: string }) {
     <main className="admin-shell module-launcher-shell">
       <section className="message-panel module-launcher-panel" aria-labelledby="next-redirect-title">
         <p className="eyebrow">PassAuth</p>
-        <h1 id="next-redirect-title">Opening {moduleLabel}</h1>
-        <p>Your PassAuth session is ready.</p>
+        <h1 id="next-redirect-title">正在打开 {moduleLabel}</h1>
+        <p>PassAuth 会话已准备好。</p>
         <a className="primary-button" href={nextPath}>
-          Open {moduleLabel}
+          打开 {moduleLabel}
         </a>
       </section>
     </main>
@@ -38,16 +38,16 @@ function ModuleLauncher({ account }: { account: PublicAccount }) {
     <main className="admin-shell module-launcher-shell">
       <section className="message-panel module-launcher-panel" aria-labelledby="module-launcher-title">
         <p className="eyebrow">Trada</p>
-        <h1 id="module-launcher-title">Trada Apps</h1>
-        <p>Signed in as {account.username}. Choose a module to continue.</p>
+        <h1 id="module-launcher-title">Trada 应用</h1>
+        <p>已登录：{account.username}。请选择要进入的模块。</p>
         <div className="module-launcher-grid">
           <a className="module-launcher-link" href="/formdesk/">
             <span>FormDesk</span>
-            <strong>Open FormDesk</strong>
+            <strong>打开 FormDesk</strong>
           </a>
           <a className="module-launcher-link" href="/stoka/">
             <span>Stoka</span>
-            <strong>Open Stoka</strong>
+            <strong>打开 Stoka</strong>
           </a>
         </div>
       </section>
@@ -71,7 +71,7 @@ export function App() {
         const response = await getCurrentAccount()
         setAccount(response.account)
       } catch (requestError) {
-        setError(requestError instanceof Error ? requestError.message : 'Unable to load PassAuth session')
+        setError(requestError instanceof Error ? requestError.message : '无法加载 PassAuth 会话')
       } finally {
         setIsLoading(false)
       }
@@ -83,7 +83,7 @@ export function App() {
   if (isLoading) {
     return (
       <main className="admin-shell">
-        <p className="loading-state">Loading PassAuth...</p>
+        <p className="loading-state">正在加载 PassAuth...</p>
       </main>
     )
   }
@@ -92,7 +92,7 @@ export function App() {
     return (
       <main className="admin-shell">
         <section className="message-panel">
-          <h1>PassAuth unavailable</h1>
+          <h1>PassAuth 暂不可用</h1>
           <p>{error}</p>
         </section>
       </main>

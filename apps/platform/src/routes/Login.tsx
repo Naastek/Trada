@@ -24,7 +24,7 @@ export function Login({ onAuthenticated }: LoginProps) {
       const response = await getCurrentAccount()
 
       if (!response.account) {
-        throw new Error('Login session was not created')
+        throw new Error('登录会话未创建')
       }
 
       const nextPath = safeNextPath(new URLSearchParams(window.location.search).get('next'))
@@ -36,7 +36,7 @@ export function Login({ onAuthenticated }: LoginProps) {
 
       onAuthenticated(response.account)
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : 'Login failed')
+      setError(requestError instanceof Error ? requestError.message : '登录失败')
     } finally {
       setIsSubmitting(false)
     }
@@ -45,14 +45,14 @@ export function Login({ onAuthenticated }: LoginProps) {
   return (
     <main className="login-shell">
       <form className="login-panel" onSubmit={(event) => void submit(event)}>
-        <p className="eyebrow">Trada Platform</p>
-        <h1>PassAuth Login</h1>
+        <p className="eyebrow">Trada 平台</p>
+        <h1>PassAuth 登录</h1>
         <label>
-          Username
+          用户名
           <input autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} />
         </label>
         <label>
-          Password
+          密码
           <input
             autoComplete="current-password"
             type="password"
@@ -63,7 +63,7 @@ export function Login({ onAuthenticated }: LoginProps) {
         {error ? <p className="error-message">{error}</p> : null}
         <button className="primary-button" disabled={isSubmitting || !username || !password} type="submit">
           <LogIn aria-hidden="true" size={16} />
-          <span>{isSubmitting ? 'Signing in' : 'Sign in'}</span>
+          <span>{isSubmitting ? '登录中' : '登录'}</span>
         </button>
       </form>
     </main>

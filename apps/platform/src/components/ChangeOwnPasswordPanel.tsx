@@ -18,9 +18,9 @@ export function ChangeOwnPasswordPanel() {
       await changeOwnPassword(currentPassword, newPassword.trim())
       setCurrentPassword('')
       setNewPassword('')
-      setMessage('Password changed')
+      setMessage('密码修改成功')
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Password change failed')
+      setMessage(error instanceof Error ? error.message : '密码修改失败')
     } finally {
       setIsSaving(false)
     }
@@ -28,10 +28,10 @@ export function ChangeOwnPasswordPanel() {
 
   return (
     <section className="message-panel password-panel" aria-labelledby="own-password-title">
-      <h2 id="own-password-title">Change password</h2>
+      <h2 id="own-password-title">修改密码</h2>
       <form className="inline-form-grid" onSubmit={(event) => void submitPasswordChange(event)}>
         <label>
-          Current password
+          当前密码
           <input
             autoComplete="current-password"
             type="password"
@@ -40,7 +40,7 @@ export function ChangeOwnPasswordPanel() {
           />
         </label>
         <label>
-          New password
+          新密码
           <input
             autoComplete="new-password"
             type="password"
@@ -49,7 +49,7 @@ export function ChangeOwnPasswordPanel() {
           />
         </label>
         <button className="secondary-button" disabled={!canSubmit} type="submit">
-          Change password
+          修改密码
         </button>
       </form>
       {message ? <p className="sync-message">{message}</p> : null}

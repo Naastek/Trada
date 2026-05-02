@@ -30,11 +30,11 @@ export function ModuleGrantPanel({ account, onChange }: ModuleGrantPanelProps) {
 
     try {
       const grant = await onChange(moduleKey, enabled, confirmation)
-      setSyncMessage(`${MODULE_LABELS[moduleKey]} access synced: ${grant.enabled ? 'enabled' : 'disabled'}`)
+      setSyncMessage(`${MODULE_LABELS[moduleKey]} 访问权限已同步：${grant.enabled ? '已开通' : '已关闭'}`)
       setRevokingModule(null)
       setRevokeConfirmation('')
     } catch (error) {
-      setSyncMessage(error instanceof Error ? error.message : 'Module access sync failed')
+      setSyncMessage(error instanceof Error ? error.message : '模块访问同步失败')
     } finally {
       setPendingModule(null)
     }
@@ -44,7 +44,7 @@ export function ModuleGrantPanel({ account, onChange }: ModuleGrantPanelProps) {
     if (!enabled) {
       setRevokingModule(moduleKey)
       setRevokeConfirmation('')
-      setSyncMessage(`Type ${account.username} to revoke ${MODULE_LABELS[moduleKey]} access.`)
+      setSyncMessage(`输入 ${account.username} 以收回 ${MODULE_LABELS[moduleKey]} 访问权限。`)
       return
     }
 
@@ -55,7 +55,7 @@ export function ModuleGrantPanel({ account, onChange }: ModuleGrantPanelProps) {
     <section className="detail-section" aria-labelledby="module-grants-title">
       <div className="section-title-row">
         <RefreshCw aria-hidden="true" size={16} />
-        <h3 id="module-grants-title">Module access</h3>
+        <h3 id="module-grants-title">模块访问</h3>
       </div>
 
       <div className="grant-list">
@@ -68,10 +68,10 @@ export function ModuleGrantPanel({ account, onChange }: ModuleGrantPanelProps) {
               <label className="grant-row">
                 <span>
                   <strong>{label}</strong>
-                  <span>{enabled ? 'Enabled for shared access' : 'No shared access'}</span>
+                  <span>{enabled ? '已开通共享访问' : '未开通共享访问'}</span>
                 </span>
                 <input
-                  aria-label={`${label} module access`}
+                  aria-label={`${label} 模块访问`}
                   checked={enabled}
                   disabled={pendingModule === moduleKey}
                   role="switch"
@@ -83,7 +83,7 @@ export function ModuleGrantPanel({ account, onChange }: ModuleGrantPanelProps) {
               {revokingModule === moduleKey ? (
                 <div className="grant-confirm">
                   <label>
-                    Type {account.username} to revoke {label} access
+                    输入 {account.username} 以收回 {label} 访问权限
                     <input value={revokeConfirmation} onChange={(event) => setRevokeConfirmation(event.target.value)} />
                   </label>
                   <div className="confirm-actions">
@@ -93,7 +93,7 @@ export function ModuleGrantPanel({ account, onChange }: ModuleGrantPanelProps) {
                       type="button"
                       onClick={() => void updateGrant(moduleKey, false, revokeConfirmation)}
                     >
-                      Confirm revoke {label} access
+                      确认收回 {label} 访问权限
                     </button>
                     <button
                       className="secondary-button"
@@ -104,7 +104,7 @@ export function ModuleGrantPanel({ account, onChange }: ModuleGrantPanelProps) {
                         setSyncMessage('')
                       }}
                     >
-                      Cancel
+                      取消
                     </button>
                   </div>
                 </div>
@@ -115,7 +115,7 @@ export function ModuleGrantPanel({ account, onChange }: ModuleGrantPanelProps) {
       </div>
 
       <p className="sync-message" aria-live="polite">
-        {syncMessage || 'Module grants are stored in PassAuth; business permissions remain in each app.'}
+        {syncMessage || '模块访问授权保存在 PassAuth；业务权限仍保存在各应用。'}
       </p>
     </section>
   )
