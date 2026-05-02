@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
 
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -179,12 +179,16 @@ describe('PassAuth UI', () => {
 
     expect(await screen.findByRole('heading', { name: /passauth 账号管理/i })).toBeInTheDocument()
     expect(screen.getByRole('table', { name: /共享账号/i })).toBeInTheDocument()
-    expect(
-      await screen.findByRole('row', { name: /operator 启用 formdesk 已开通 stoka 未开通/i }),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole('row', { name: /disabled-user 停用 formdesk 未开通 stoka 已开通/i }),
-    ).toBeInTheDocument()
+    const operatorRow = (await screen.findByRole('button', { name: 'operator' })).closest('tr')
+    const disabledRow = screen.getByRole('button', { name: 'disabled-user' }).closest('tr')
+
+    expect(operatorRow).not.toBeNull()
+    expect(disabledRow).not.toBeNull()
+    expect(within(operatorRow as HTMLTableRowElement).getByText('✓')).toBeInTheDocument()
+    expect(within(operatorRow as HTMLTableRowElement).getByLabelText('未开通')).toBeInTheDocument()
+    expect(within(disabledRow as HTMLTableRowElement).getByText('✓')).toBeInTheDocument()
+    expect(within(disabledRow as HTMLTableRowElement).getByLabelText('未开通')).toBeInTheDocument()
+    expect(within(screen.getByRole('table', { name: /共享账号/i })).queryByText(/已开通|未开通/)).not.toBeInTheDocument()
   })
 
   it('normal user sees module launcher without PassAuth admin controls', async () => {

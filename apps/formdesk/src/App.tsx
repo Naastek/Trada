@@ -3557,7 +3557,7 @@ function AccountsWorkspace({
     const customerIds = user.customerIds ?? []
 
     if (customerIds.length === 0) {
-      return '全部客户'
+      return '无客户权限'
     }
 
     return customerIds
@@ -3619,7 +3619,7 @@ function AccountsWorkspace({
         )}
         <div className="account-permissions">
           <strong>客户权限</strong>
-          <p className="muted">不勾选时默认可访问全部客户。</p>
+          <p className="muted">只允许访问已勾选的客户；不勾选则没有客户权限。</p>
           <div className="account-permissions__grid">
             {bootstrap.masterData.customers.map((customer) => (
               <label className="checkbox-field" key={customer.id}>

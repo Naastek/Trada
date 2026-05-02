@@ -395,6 +395,25 @@ label {
   color: #8a2c22;
 }
 
+.module-check {
+  display: inline-grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border-radius: 6px;
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.module-check-on {
+  color: var(--accent);
+}
+
+.module-check-off {
+  color: transparent;
+}
+
 .detail-panel {
   display: grid;
   gap: 0;

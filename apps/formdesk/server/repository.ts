@@ -909,6 +909,8 @@ function seedDefaults(db: DatabaseSync) {
 
   ensurePermission(jessieUserId, tastientCustomerId)
   ensurePermission(lizizhaoUserId, zhengxinCustomerId)
+  ensurePermission(DEFAULT_ADMIN_USER_ID, tastientCustomerId)
+  ensurePermission(DEFAULT_ADMIN_USER_ID, zhengxinCustomerId)
 
   const givernyServiceCompanyId = ensureServiceCompany(
     'service-giverny',
@@ -1369,9 +1371,11 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
   }
 
   function customerFilterForUser(user?: UserRecord): Set<string> | null {
-    const ids = user?.customerIds ?? []
+    if (!user) {
+      return null
+    }
 
-    return ids.length > 0 ? new Set(ids) : null
+    return new Set(user.customerIds ?? [])
   }
 
   function isGuestUserRecord(user?: UserRecord): boolean {
@@ -2526,7 +2530,8 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
         )
       }
 
-      const created = this.listRecords(resource, user).find((record) => record.id === id)
+      const createdUser = resource === 'customers' && user ? getUserById(user.id) ?? user : user
+      const created = this.listRecords(resource, createdUser).find((record) => record.id === id)
 
       if (!created) {
         throw new HttpError(500, '资料创建失败')

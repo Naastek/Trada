@@ -73,6 +73,23 @@ describe('PassAuth account administration API', () => {
     expect(response.body.accounts[0]).not.toHaveProperty('password_hash')
   })
 
+  it('omits the disabled legacy admin placeholder from account listings', async () => {
+    await createAccount('junyu', { isPlatformAdmin: true })
+    await createAccount('admin', { status: 'disabled', isPlatformAdmin: true })
+    const operator = await createAccount('operator')
+    const app = createApp(repository)
+    const admin = request.agent(app)
+
+    await login(admin, 'junyu')
+    const response = await admin.get('/api/passauth/accounts').expect(200)
+
+    expect(response.body.accounts).toEqual([
+      expect.objectContaining({ id: operator.id, username: 'operator' }),
+      expect.objectContaining({ username: 'junyu' }),
+    ])
+    expect(response.body.accounts).not.toContainEqual(expect.objectContaining({ username: 'admin' }))
+  })
+
   it('rejects non-admin account listing', async () => {
     await createAccount('operator')
     const app = createApp(repository)

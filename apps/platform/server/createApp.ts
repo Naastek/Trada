@@ -257,10 +257,13 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     requirePlatformAdmin(request as AuthenticatedRequest)
 
     response.json({
-      accounts: repository.listAccounts().map((account) => ({
-        ...toPublicAccount(account),
-        grants: repository.listModuleGrants(account.id),
-      })),
+      accounts: repository
+        .listAccounts()
+        .filter((account) => !(account.username === 'admin' && account.status === 'disabled'))
+        .map((account) => ({
+          ...toPublicAccount(account),
+          grants: repository.listModuleGrants(account.id),
+        })),
     })
   })
 

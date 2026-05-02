@@ -883,6 +883,43 @@ describe('createApp', () => {
     expect(forbidden.status).toBe(403)
   })
 
+  it('treats an empty customer permission list as no customer access', async () => {
+    const app = createApp(repository, { sessionCookieName: 'test_session' })
+    const admin = request.agent(app)
+    await admin.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
+    const bootstrap = await admin.get('/api/bootstrap').expect(200)
+    const tastientCustomer = bootstrap.body.masterData.customers.find(
+      (customer: { shortName: string }) => customer.shortName === '塔斯汀',
+    )
+
+    await admin.post('/api/users').send({
+      username: 'no-customer',
+      name: '无客户权限账号',
+      role: 'user',
+      customerIds: [],
+    }).expect(201)
+
+    const operator = request.agent(app)
+    await operator
+      .post('/api/auth/login')
+      .send({ username: 'no-customer', password: initialPasswordFor('no-customer') })
+      .expect(200)
+    const operatorBootstrap = await operator.get('/api/bootstrap').expect(200)
+
+    expect(operatorBootstrap.body.currentUser.customerIds).toEqual([])
+    expect(operatorBootstrap.body.masterData.customers).toEqual([])
+
+    await operator
+      .post('/api/master-data/contracts')
+      .send({
+        customerId: tastientCustomer.id,
+        contractNumber: 'NO-CUSTOMER-2026-001',
+        contractType: 'downstream',
+        description: '无权限合同',
+      })
+      .expect(403)
+  })
+
   it('stores contract added dates and returns newest contracts first', async () => {
     const app = createApp(repository, { sessionCookieName: 'test_session' })
     const admin = request.agent(app)

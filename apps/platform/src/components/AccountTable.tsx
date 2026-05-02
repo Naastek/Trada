@@ -8,12 +8,25 @@ interface AccountTableProps {
   onSelect: (account: AccountWithGrants) => void
 }
 
-function grantLabel(account: AccountWithGrants, moduleKey: 'formdesk' | 'stoka') {
-  return account.grants.find((grant) => grant.moduleKey === moduleKey)?.enabled ? '已开通' : '未开通'
-}
-
 function statusLabel(status: AccountWithGrants['status']) {
   return status === 'active' ? '启用' : '停用'
+}
+
+function isGranted(account: AccountWithGrants, moduleKey: 'formdesk' | 'stoka') {
+  return account.grants.find((grant) => grant.moduleKey === moduleKey)?.enabled ?? false
+}
+
+function ModuleGrantCell({ account, moduleKey }: { account: AccountWithGrants; moduleKey: 'formdesk' | 'stoka' }) {
+  const enabled = isGranted(account, moduleKey)
+
+  return (
+    <span
+      aria-label={enabled ? '已开通' : '未开通'}
+      className={`module-check ${enabled ? 'module-check-on' : 'module-check-off'}`}
+    >
+      {enabled ? '✓' : ''}
+    </span>
+  )
 }
 
 export function AccountTable({ accounts, selectedAccountId, onSelect }: AccountTableProps) {
@@ -44,8 +57,12 @@ export function AccountTable({ accounts, selectedAccountId, onSelect }: AccountT
               <td>
                 <span className={`status-pill status-${account.status}`}>{statusLabel(account.status)}</span>
               </td>
-              <td>FormDesk {grantLabel(account, 'formdesk')}</td>
-              <td>Stoka {grantLabel(account, 'stoka')}</td>
+              <td>
+                <ModuleGrantCell account={account} moduleKey="formdesk" />
+              </td>
+              <td>
+                <ModuleGrantCell account={account} moduleKey="stoka" />
+              </td>
               <td>{account.isPlatformAdmin ? '平台管理员' : '普通账号'}</td>
               <td>{new Date(account.updatedAt).toLocaleDateString('zh-CN')}</td>
               <td className="action-cell">
