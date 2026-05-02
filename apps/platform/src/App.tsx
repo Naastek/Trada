@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowLeftRight, Home, LogOut, ShieldCheck, UserRound, Users } from 'lucide-react'
+import { ArrowLeftRight, ChevronDown, Home, LogOut, ShieldCheck, UserRound, Users } from 'lucide-react'
 import type { ModuleKey } from '@trada/shared/moduleAccess'
 
 import { getCurrentAccount, logout, type CurrentAccount } from './api'
@@ -13,6 +13,12 @@ type PassAuthView = 'account' | 'permissions'
 const MODULES: Array<{ key: ModuleKey; label: string; href: string }> = [
   { key: 'formdesk', label: 'FormDesk', href: '/formdesk/' },
   { key: 'stoka', label: 'Stoka', href: '/stoka/' },
+]
+
+const PLATFORM_SWITCH_OPTIONS = [
+  { href: '/formdesk/', label: 'FormDesk', description: '制单' },
+  { href: '/stoka/', label: 'Stoka', description: '计划' },
+  { href: '/passauth/', label: 'PassAuth', description: '账号', current: true },
 ]
 
 function nextModuleLabel(nextPath: string): string {
@@ -50,10 +56,6 @@ function accountRoleLabel(account: CurrentAccount) {
   return account.isPlatformAdmin ? '平台管理员' : '普通用户'
 }
 
-function viewLabel(view: PassAuthView) {
-  return view === 'permissions' ? '权限管理' : '我的账号'
-}
-
 function moduleGrantEnabled(account: CurrentAccount, moduleKey: ModuleKey) {
   return account.grants.some((grant) => grant.moduleKey === moduleKey && grant.enabled)
 }
@@ -69,16 +71,8 @@ function PassAuthSidebar({ account, view, onLogout, onViewChange }: PassAuthSide
   return (
     <aside className="passauth-sidebar" aria-label="PassAuth 侧边栏">
       <div className="passauth-sidebar-brand">
-        <p className="eyebrow">PassAuth</p>
-        <strong>{viewLabel(view)}</strong>
-      </div>
-
-      <div className="passauth-sidebar-account">
-        <UserRound aria-hidden="true" size={18} />
-        <div>
-          <strong>{account.username}</strong>
-          <span>{accountRoleLabel(account)}</span>
-        </div>
+        <strong>PassAuth</strong>
+        <span>账号权限中心</span>
       </div>
 
       <nav className="passauth-sidebar-nav" aria-label="PassAuth 导航">
@@ -102,20 +96,40 @@ function PassAuthSidebar({ account, view, onLogout, onViewChange }: PassAuthSide
         ) : null}
       </nav>
 
-      <div className="passauth-platform-switch" aria-label="切换平台">
-        <p>切换平台</p>
-        {MODULES.map((module) => (
-          <a className="passauth-platform-link" href={module.href} key={module.key}>
-            <ArrowLeftRight aria-hidden="true" size={15} />
-            <span>打开 {module.label}</span>
-          </a>
-        ))}
-      </div>
+      <details className="sidebar-app-switch passauth-app-switch">
+        <summary className="sidebar-app-switch__summary">
+          <span aria-hidden="true" className="sidebar-app-switch__icon">
+            <ArrowLeftRight size={15} />
+          </span>
+          <span className="sidebar-app-switch__label">切换软件</span>
+          <ChevronDown aria-hidden="true" className="sidebar-app-switch__chevron" size={15} />
+        </summary>
+        <div className="sidebar-app-switch__menu">
+          {PLATFORM_SWITCH_OPTIONS.map((option) => (
+            <a
+              aria-current={option.current ? 'page' : undefined}
+              aria-label={`${option.label} ${option.description}`}
+              className="sidebar-app-switch__option"
+              href={option.href}
+              key={option.label}
+              onClick={option.current ? (event) => event.preventDefault() : undefined}
+            >
+              <span className="sidebar-app-switch__option-name">{option.label}</span>
+              <span className="sidebar-app-switch__action">{option.description}</span>
+            </a>
+          ))}
+        </div>
+      </details>
 
-      <button className="passauth-nav-item passauth-logout" type="button" onClick={onLogout}>
-        <LogOut aria-hidden="true" size={16} />
-        <span>退出登录</span>
-      </button>
+      <div className="passauth-sidebar-footer">
+        <div>
+          <strong>{accountRoleLabel(account)}</strong>
+          <span>{account.username}</span>
+        </div>
+        <button className="icon-button" type="button" aria-label="退出登录" onClick={onLogout}>
+          <LogOut aria-hidden="true" size={16} />
+        </button>
+      </div>
     </aside>
   )
 }
@@ -161,7 +175,7 @@ function MyAccountDashboard({ account, onOpenPermissions, onPasswordChanged }: M
         <div>
           <p className="eyebrow">PassAuth</p>
           <h1 id="my-account-title">我的账号</h1>
-          <p className="header-copy">当前登录：{account.username}。这里显示你的账号状态、平台开通情况和密码修改入口。</p>
+          <p className="header-copy">查看共享账号状态、平台开通情况和密码修改入口。</p>
         </div>
         {account.isPlatformAdmin ? (
           <button className="primary-button" type="button" onClick={onOpenPermissions}>
@@ -197,21 +211,6 @@ function MyAccountDashboard({ account, onOpenPermissions, onPasswordChanged }: M
 
         <ModuleAccessCard account={account} />
       </div>
-
-      <section className="message-panel platform-switch-panel" aria-labelledby="platform-switch-title">
-        <div className="section-title-row">
-          <ArrowLeftRight aria-hidden="true" size={16} />
-          <h2 id="platform-switch-title">切换平台</h2>
-        </div>
-        <div className="module-launcher-grid">
-          {MODULES.map((module) => (
-            <a className="module-launcher-link" href={module.href} key={module.key}>
-              <span>{module.label}</span>
-              <strong>打开 {module.label}</strong>
-            </a>
-          ))}
-        </div>
-      </section>
 
       <ChangeOwnPasswordPanel onPasswordChanged={onPasswordChanged} />
     </section>

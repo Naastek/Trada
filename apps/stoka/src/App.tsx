@@ -4007,18 +4007,18 @@ function AppShell({ user, onLogout }: { user: User; onLogout: () => void }) {
               onClick={(event) => event.preventDefault()}
             >
               <span className="sidebar-app-switch__option-name">Stoka</span>
-              <span className="sidebar-app-switch__action">当前</span>
+              <span className="sidebar-app-switch__action">计划</span>
             </a>
             <a
               className="sidebar-app-switch__option"
               href="/formdesk/"
             >
               <span className="sidebar-app-switch__option-name">FormDesk</span>
-              <span className="sidebar-app-switch__action">进入</span>
+              <span className="sidebar-app-switch__action">制单</span>
             </a>
             <a className="sidebar-app-switch__option" href="/passauth/">
               <span className="sidebar-app-switch__option-name">PassAuth</span>
-              <span className="sidebar-app-switch__action">管理</span>
+              <span className="sidebar-app-switch__action">账号</span>
             </a>
           </div>
         </details>

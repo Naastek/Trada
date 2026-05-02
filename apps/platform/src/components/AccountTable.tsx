@@ -1,4 +1,4 @@
-import { ArrowRight } from 'lucide-react'
+import type { KeyboardEvent } from 'react'
 
 import type { AccountWithGrants } from '../api'
 
@@ -30,6 +30,13 @@ function ModuleGrantCell({ account, moduleKey }: { account: AccountWithGrants; m
 }
 
 export function AccountTable({ accounts, selectedAccountId, onSelect }: AccountTableProps) {
+  function handleRowKeyDown(event: KeyboardEvent<HTMLTableRowElement>, account: AccountWithGrants) {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault()
+      onSelect(account)
+    }
+  }
+
   return (
     <div className="table-wrap">
       <table className="account-table" aria-label="共享账号">
@@ -39,20 +46,22 @@ export function AccountTable({ accounts, selectedAccountId, onSelect }: AccountT
             <th scope="col">状态</th>
             <th scope="col">FormDesk</th>
             <th scope="col">Stoka</th>
-            <th scope="col">平台管理员</th>
+            <th scope="col">账号类型</th>
             <th scope="col">更新时间</th>
-            <th scope="col">
-              <span className="sr-only">操作</span>
-            </th>
           </tr>
         </thead>
         <tbody>
           {accounts.map((account) => (
-            <tr key={account.id} className={selectedAccountId === account.id ? 'is-selected' : undefined}>
+            <tr
+              key={account.id}
+              aria-selected={selectedAccountId === account.id}
+              className={`account-table-row ${selectedAccountId === account.id ? 'is-selected' : ''}`}
+              tabIndex={0}
+              onClick={() => onSelect(account)}
+              onKeyDown={(event) => handleRowKeyDown(event, account)}
+            >
               <td>
-                <button className="link-button account-name" type="button" onClick={() => onSelect(account)}>
-                  {account.username}
-                </button>
+                <span className="account-name">{account.username}</span>
               </td>
               <td>
                 <span className={`status-pill status-${account.status}`}>{statusLabel(account.status)}</span>
@@ -65,12 +74,6 @@ export function AccountTable({ accounts, selectedAccountId, onSelect }: AccountT
               </td>
               <td>{account.isPlatformAdmin ? '平台管理员' : '普通账号'}</td>
               <td>{new Date(account.updatedAt).toLocaleDateString('zh-CN')}</td>
-              <td className="action-cell">
-                <button className="icon-text-button" type="button" onClick={() => onSelect(account)}>
-                  <ArrowRight aria-hidden="true" size={16} />
-                  <span>查看 {account.username}</span>
-                </button>
-              </td>
             </tr>
           ))}
         </tbody>

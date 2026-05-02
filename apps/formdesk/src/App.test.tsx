@@ -445,6 +445,26 @@ describe('App', () => {
     )
   })
 
+  it('labels software switch choices by what each platform does', async () => {
+    const { container } = render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
+
+    const switcher = container.querySelector('.sidebar-app-switch')
+    expect(switcher).not.toBeNull()
+    const switcherScope = within(switcher as HTMLElement)
+
+    expect(switcherScope.getByText('FormDesk')).toBeInTheDocument()
+    expect(switcherScope.getByText('制单')).toBeInTheDocument()
+    expect(switcherScope.getByText('Stoka')).toBeInTheDocument()
+    expect(switcherScope.getByText('计划')).toBeInTheDocument()
+    expect(switcherScope.getByText('PassAuth')).toBeInTheDocument()
+    expect(switcherScope.getByText('账号')).toBeInTheDocument()
+    expect(switcherScope.queryByText('当前')).not.toBeInTheDocument()
+    expect(switcherScope.queryByText('进入')).not.toBeInTheDocument()
+    expect(switcherScope.queryByText('管理')).not.toBeInTheDocument()
+  })
+
   it('routes to PassAuth on logout', async () => {
     window.sessionStorage.setItem(
       'formdesk:bootstrap-cache',

@@ -147,6 +147,40 @@ describe('App account management', () => {
     )
   })
 
+  it('labels software switch choices by what each platform does', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+
+      if (url === '/api/me') {
+        return jsonResponse({ user: adminUser })
+      }
+
+      if (url === '/api/users') {
+        return rowsResponse(initialUsers)
+      }
+
+      return rowsResponse()
+    })
+
+    const { container } = render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '账号管理' })).toBeInTheDocument()
+
+    const switcher = container.querySelector('.sidebar-app-switch')
+    expect(switcher).not.toBeNull()
+    const switcherScope = within(switcher as HTMLElement)
+
+    expect(switcherScope.getByText('Stoka')).toBeInTheDocument()
+    expect(switcherScope.getByText('计划')).toBeInTheDocument()
+    expect(switcherScope.getByText('FormDesk')).toBeInTheDocument()
+    expect(switcherScope.getByText('制单')).toBeInTheDocument()
+    expect(switcherScope.getByText('PassAuth')).toBeInTheDocument()
+    expect(switcherScope.getByText('账号')).toBeInTheDocument()
+    expect(switcherScope.queryByText('当前')).not.toBeInTheDocument()
+    expect(switcherScope.queryByText('进入')).not.toBeInTheDocument()
+    expect(switcherScope.queryByText('管理')).not.toBeInTheDocument()
+  })
+
   it('lets admins edit and permanently delete existing Stoka accounts', async () => {
     const requests: Array<{ url: string; init?: RequestInit }> = []
     let users = initialUsers.map((user) => ({ ...user }))

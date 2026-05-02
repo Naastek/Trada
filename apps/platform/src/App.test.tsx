@@ -180,6 +180,17 @@ async function openPermissionManagement(user: ReturnType<typeof userEvent.setup>
   await screen.findByRole('heading', { name: /权限管理/i })
 }
 
+function getAccountRow(username: string) {
+  return within(screen.getByRole('table', { name: /共享账号/i })).getByRole('row', {
+    name: new RegExp(username, 'i'),
+  })
+}
+
+async function openAccountDetail(user: ReturnType<typeof userEvent.setup>, username: string) {
+  await user.click(getAccountRow(username))
+  return screen.findByRole('dialog', { name: new RegExp(`共享账号设置.*${username}`, 'i') })
+}
+
 describe('PassAuth UI', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
@@ -193,27 +204,40 @@ describe('PassAuth UI', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: /我的账号/i })).toBeInTheDocument()
-    expect(screen.getByText(/当前登录：admin/i)).toBeInTheDocument()
-    expect(screen.getAllByRole('link', { name: /打开 FormDesk/i })[0]).toHaveAttribute('href', '/formdesk/')
-    expect(screen.getAllByRole('link', { name: /打开 Stoka/i })[0]).toHaveAttribute('href', '/stoka/')
+    expect(screen.queryByText(/当前登录：admin/i)).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /FormDesk 制单/i })).toHaveAttribute('href', '/formdesk/')
+    expect(screen.getByRole('link', { name: /Stoka 计划/i })).toHaveAttribute('href', '/stoka/')
+    expect(screen.getByRole('link', { name: /PassAuth 账号/i })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByRole('button', { name: /权限管理/i })).toBeInTheDocument()
     expect(screen.queryByRole('table', { name: /共享账号/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /切换平台/i })).not.toBeInTheDocument()
     expect(fetchMock).not.toHaveBeenCalledWith('/api/passauth/accounts', expect.anything())
 
     await user.click(screen.getByRole('button', { name: /权限管理/i }))
 
     expect(await screen.findByRole('heading', { name: /权限管理/i })).toBeInTheDocument()
-    expect(screen.getByRole('table', { name: /共享账号/i })).toBeInTheDocument()
-    const operatorRow = (await screen.findByRole('button', { name: 'operator' })).closest('tr')
-    const disabledRow = screen.getByRole('button', { name: 'disabled-user' }).closest('tr')
+    const table = screen.getByRole('table', { name: /共享账号/i })
+    expect(table).toBeInTheDocument()
+    expect(within(table).getByRole('columnheader', { name: '账号类型' })).toBeInTheDocument()
+    expect(within(table).queryByRole('columnheader', { name: '平台管理员' })).not.toBeInTheDocument()
+    expect(within(table).queryByRole('button', { name: /查看/i })).not.toBeInTheDocument()
 
-    expect(operatorRow).not.toBeNull()
-    expect(disabledRow).not.toBeNull()
-    expect(within(operatorRow as HTMLTableRowElement).getByText('✓')).toBeInTheDocument()
-    expect(within(operatorRow as HTMLTableRowElement).getByLabelText('未开通')).toBeInTheDocument()
-    expect(within(disabledRow as HTMLTableRowElement).getByText('✓')).toBeInTheDocument()
-    expect(within(disabledRow as HTMLTableRowElement).getByLabelText('未开通')).toBeInTheDocument()
-    expect(within(screen.getByRole('table', { name: /共享账号/i })).queryByText(/已开通|未开通/)).not.toBeInTheDocument()
+    const rows = within(table).getAllByRole('row').slice(1)
+    expect(rows[0]).toHaveTextContent('admin')
+    expect(rows[0]).toHaveTextContent('平台管理员')
+    expect(rows.slice(1).every((row) => row.textContent?.includes('普通账号'))).toBe(true)
+
+    const operatorRow = getAccountRow('operator')
+    const disabledRow = getAccountRow('disabled-user')
+
+    expect(within(operatorRow).getByText('✓')).toBeInTheDocument()
+    expect(within(operatorRow).getByLabelText('未开通')).toBeInTheDocument()
+    expect(within(disabledRow).getByText('✓')).toBeInTheDocument()
+    expect(within(disabledRow).getByLabelText('未开通')).toBeInTheDocument()
+    expect(within(table).queryByText(/已开通|未开通/)).not.toBeInTheDocument()
+
+    await user.click(operatorRow)
+    expect(await screen.findByRole('dialog', { name: /共享账号设置.*operator/i })).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: /我的账号/i }))
     expect(screen.getByRole('heading', { name: /我的账号/i })).toBeInTheDocument()
@@ -250,8 +274,9 @@ describe('PassAuth UI', () => {
     expect(await screen.findByRole('heading', { name: /我的账号/i })).toBeInTheDocument()
     expect(screen.getAllByText(/normal-user/i).length).toBeGreaterThan(0)
     expect(screen.getAllByText(/普通用户/i).length).toBeGreaterThan(0)
-    expect(screen.getAllByRole('link', { name: /打开 FormDesk/i })[0]).toHaveAttribute('href', '/formdesk/')
-    expect(screen.getAllByRole('link', { name: /打开 Stoka/i })[0]).toHaveAttribute('href', '/stoka/')
+    expect(screen.getByRole('link', { name: /FormDesk 制单/i })).toHaveAttribute('href', '/formdesk/')
+    expect(screen.getByRole('link', { name: /Stoka 计划/i })).toHaveAttribute('href', '/stoka/')
+    expect(screen.getByRole('link', { name: /PassAuth 账号/i })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByRole('heading', { name: /修改密码/i })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /权限管理/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('table', { name: /共享账号/i })).not.toBeInTheDocument()
@@ -294,8 +319,15 @@ describe('PassAuth UI', () => {
     render(<App />)
 
     await openPermissionManagement(user)
-    await user.click(await screen.findByRole('button', { name: /查看 operator/i }))
-    await user.click(screen.getByRole('switch', { name: /stoka 模块访问/i }))
+    const dialog = await openAccountDetail(user, 'operator')
+    await user.click(within(dialog).getByRole('switch', { name: /stoka 模块访问/i }))
+
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      '/api/passauth/accounts/auth-user-operator/module-grants/stoka',
+      expect.anything(),
+    )
+
+    await user.click(within(dialog).getByRole('button', { name: /^确认保存$/i }))
 
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/passauth/accounts/auth-user-operator/module-grants/stoka',
@@ -304,7 +336,7 @@ describe('PassAuth UI', () => {
         body: JSON.stringify({ enabled: true }),
       }),
     )
-    expect(await screen.findByText(/Stoka 访问权限已同步：已开通/i)).toBeInTheDocument()
+    expect(await screen.findByText(/共享设置已保存/i)).toBeInTheDocument()
   })
 
   it('module access revocation requires exact username confirmation', async () => {
@@ -314,17 +346,17 @@ describe('PassAuth UI', () => {
     render(<App />)
 
     await openPermissionManagement(user)
-    await user.click(await screen.findByRole('button', { name: /查看 operator/i }))
-    await user.click(screen.getByRole('switch', { name: /formdesk 模块访问/i }))
+    const dialog = await openAccountDetail(user, 'operator')
+    await user.click(within(dialog).getByRole('switch', { name: /formdesk 模块访问/i }))
 
     expect(fetchMock).not.toHaveBeenCalledWith(
       '/api/passauth/accounts/auth-user-operator/module-grants/formdesk',
       expect.anything(),
     )
-    expect(screen.getByRole('button', { name: /确认收回 formdesk 访问权限/i })).toBeDisabled()
+    expect(within(dialog).getByRole('button', { name: /^确认保存$/i })).toBeDisabled()
 
-    await user.type(screen.getByLabelText(/输入 operator 以收回 formdesk 访问权限/i), 'operator')
-    await user.click(screen.getByRole('button', { name: /确认收回 formdesk 访问权限/i }))
+    await user.type(within(dialog).getByLabelText(/输入 operator 确认共享设置变更/i), 'operator')
+    await user.click(within(dialog).getByRole('button', { name: /^确认保存$/i }))
 
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/passauth/accounts/auth-user-operator/module-grants/formdesk',
@@ -333,7 +365,41 @@ describe('PassAuth UI', () => {
         body: JSON.stringify({ enabled: false, confirmation: 'operator' }),
       }),
     )
-    expect(await screen.findByText(/FormDesk 访问权限已同步：已关闭/i)).toBeInTheDocument()
+    expect(await screen.findByText(/共享设置已保存/i)).toBeInTheDocument()
+  })
+
+  it('prompts before switching accounts with unsaved shared changes', async () => {
+    mockFetchForAdmin()
+    const user = userEvent.setup()
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
+
+    render(<App />)
+
+    await openPermissionManagement(user)
+    const dialog = await openAccountDetail(user, 'operator')
+    await user.click(within(dialog).getByRole('switch', { name: /stoka 模块访问/i }))
+    await user.click(getAccountRow('disabled-user'))
+
+    expect(confirmSpy).toHaveBeenCalledWith(expect.stringMatching(/是否保存/))
+    expect(screen.getByRole('dialog', { name: /共享账号设置.*operator/i })).toBeInTheDocument()
+  })
+
+  it('prompts before switching accounts with unsaved business permission changes', async () => {
+    mockFetchForAdmin()
+    const user = userEvent.setup()
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
+
+    render(<App />)
+
+    await openPermissionManagement(user)
+    const dialog = await openAccountDetail(user, 'operator')
+
+    await screen.findByRole('heading', { name: /FormDesk 客户权限/i })
+    await user.click(within(dialog).getByRole('checkbox', { name: /Customer B/i }))
+    await user.click(getAccountRow('disabled-user'))
+
+    expect(confirmSpy).toHaveBeenCalledWith(expect.stringMatching(/是否保存/))
+    expect(screen.getByRole('dialog', { name: /共享账号设置.*operator/i })).toBeInTheDocument()
   })
 
   it('admin can disable accounts from PassAuth after username confirmation', async () => {
@@ -343,9 +409,10 @@ describe('PassAuth UI', () => {
     render(<App />)
 
     await openPermissionManagement(user)
-    await user.click(await screen.findByRole('button', { name: /查看 operator/i }))
-    await user.type(screen.getByLabelText(/输入 operator 确认状态变更/i), 'operator')
-    await user.click(screen.getByRole('button', { name: /停用账号/i }))
+    const dialog = await openAccountDetail(user, 'operator')
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: /共享账号状态/i }), 'disabled')
+    await user.type(within(dialog).getByLabelText(/输入 operator 确认共享设置变更/i), 'operator')
+    await user.click(within(dialog).getByRole('button', { name: /^确认保存$/i }))
 
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/passauth/accounts/auth-user-operator/status',
@@ -354,7 +421,7 @@ describe('PassAuth UI', () => {
         body: JSON.stringify({ status: 'disabled', confirmation: 'operator' }),
       }),
     )
-    expect(await screen.findByText(/账号已停用/i)).toBeInTheDocument()
+    expect(await screen.findByText(/共享设置已保存/i)).toBeInTheDocument()
   })
 
   it('password reset requires confirmation', async () => {
@@ -364,18 +431,18 @@ describe('PassAuth UI', () => {
     render(<App />)
 
     await openPermissionManagement(user)
-    await user.click(await screen.findByRole('button', { name: /查看 operator/i }))
-    await user.click(screen.getByRole('button', { name: /重置密码/i }))
-    await user.type(screen.getByLabelText(/临时密码/i), 'new-password')
+    const dialog = await openAccountDetail(user, 'operator')
+    await user.click(within(dialog).getByRole('button', { name: /重置密码/i }))
+    await user.type(within(dialog).getByLabelText(/临时密码/i), 'new-password')
 
-    expect(screen.getByRole('button', { name: /确认重置/i })).toBeDisabled()
+    expect(within(dialog).getByRole('button', { name: /确认重置/i })).toBeDisabled()
     expect(fetchMock).not.toHaveBeenCalledWith(
       '/api/passauth/accounts/auth-user-operator/password-reset',
       expect.anything(),
     )
 
-    await user.type(screen.getByLabelText(/^输入 operator 确认$/i), 'operator')
-    await user.click(screen.getByRole('button', { name: /确认重置/i }))
+    await user.type(within(dialog).getByLabelText(/^输入 operator 确认$/i), 'operator')
+    await user.click(within(dialog).getByRole('button', { name: /确认重置/i }))
 
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/passauth/accounts/auth-user-operator/password-reset',
@@ -432,7 +499,7 @@ describe('PassAuth UI', () => {
     render(<App />)
 
     await openPermissionManagement(user)
-    await user.click(await screen.findByRole('button', { name: /查看 operator/i }))
+    await openAccountDetail(user, 'operator')
 
     expect(await screen.findByRole('heading', { name: /FormDesk 客户权限/i })).toBeInTheDocument()
     expect(screen.getByRole('checkbox', { name: /Customer A/i })).toBeChecked()
@@ -442,7 +509,7 @@ describe('PassAuth UI', () => {
 
     await user.click(screen.getByRole('checkbox', { name: /Customer B/i }))
     await user.type(screen.getByLabelText(/输入 operator 确认 FormDesk 客户权限变更/i), 'operator')
-    await user.click(screen.getByRole('button', { name: /保存 FormDesk 客户权限/i }))
+    await user.click(screen.getByRole('button', { name: /确认保存 FormDesk 客户权限/i }))
 
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/passauth/accounts/auth-user-operator/business-permissions/formdesk/customer-permissions',
@@ -454,7 +521,7 @@ describe('PassAuth UI', () => {
 
     await user.selectOptions(stokaRoleSelect, 'dashboard_viewer')
     await user.type(screen.getByLabelText(/输入 operator 确认 Stoka 角色变更/i), 'operator')
-    await user.click(screen.getByRole('button', { name: /保存 Stoka 角色/i }))
+    await user.click(screen.getByRole('button', { name: /确认保存 Stoka 角色/i }))
 
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/passauth/accounts/auth-user-operator/business-permissions/stoka/role',
@@ -472,7 +539,7 @@ describe('PassAuth UI', () => {
     render(<App />)
 
     await openPermissionManagement(user)
-    await user.click(await screen.findByRole('button', { name: /查看 admin/i }))
+    await openAccountDetail(user, 'admin')
 
     expect(screen.getByText(/当前登录管理员不能在这里修改自己的账号状态/i)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /重置密码/i })).not.toBeInTheDocument()
@@ -486,7 +553,7 @@ describe('PassAuth UI', () => {
     render(<App />)
 
     await openPermissionManagement(user)
-    await user.click(await screen.findByRole('button', { name: /查看 operator/i }))
+    await openAccountDetail(user, 'operator')
     await screen.findByRole('heading', { name: /FormDesk 客户权限/i })
 
     expect(screen.queryByLabelText(/phone/i)).not.toBeInTheDocument()

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { KeyRound, Search, ShieldCheck, X } from 'lucide-react'
 import type { ModuleGrant, ModuleKey } from '@trada/shared/moduleAccess'
 
@@ -13,14 +13,11 @@ import {
   type AccountStatus,
   type AccountWithGrants,
   type BusinessPermissions,
-  type FormDeskPermissionProfile,
   type PublicAccount,
   type StokaLocalStatus,
-  type StokaPermissionProfile,
   type StokaRole,
 } from '../api'
 import { AccountTable } from '../components/AccountTable'
-import { ModuleGrantPanel } from '../components/ModuleGrantPanel'
 
 interface IdManagerProps {
   currentAccount: PublicAccount
@@ -35,6 +32,11 @@ const STOKA_ROLE_OPTIONS: Array<{ value: StokaRole; label: string }> = [
   { value: 'upstream_china', label: '上游中国库存' },
   { value: 'upstream_singapore', label: '上游新加坡船期' },
   { value: 'dashboard_viewer', label: '总览看板' },
+]
+
+const MODULE_OPTIONS: Array<{ key: ModuleKey; label: string }> = [
+  { key: 'formdesk', label: 'FormDesk' },
+  { key: 'stoka', label: 'Stoka' },
 ]
 
 function accountStatusLabel(status: AccountStatus) {
@@ -53,6 +55,27 @@ function accountMatchesModule(account: AccountWithGrants, moduleFilter: ModuleFi
   return account.grants.some((grant) => grant.moduleKey === moduleFilter && grant.enabled)
 }
 
+function compareAccountsByType(left: AccountWithGrants, right: AccountWithGrants) {
+  if (left.isPlatformAdmin !== right.isPlatformAdmin) {
+    return left.isPlatformAdmin ? -1 : 1
+  }
+
+  return left.username.localeCompare(right.username, 'zh-CN')
+}
+
+function accountGrantEnabled(account: AccountWithGrants, moduleKey: ModuleKey) {
+  return account.grants.find((grant) => grant.moduleKey === moduleKey)?.enabled ?? false
+}
+
+function sameStringSet(left: string[], right: string[]) {
+  if (left.length !== right.length) return false
+
+  const normalizedLeft = [...left].sort()
+  const normalizedRight = [...right].sort()
+
+  return normalizedLeft.every((value, index) => value === normalizedRight[index])
+}
+
 function mergeGrant(account: AccountWithGrants, grant: ModuleGrant): AccountWithGrants {
   return {
     ...account,
@@ -63,11 +86,13 @@ function mergeGrant(account: AccountWithGrants, grant: ModuleGrant): AccountWith
 export function IdManager({ currentAccount }: IdManagerProps) {
   const [accounts, setAccounts] = useState<AccountWithGrants[]>([])
   const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null)
+  const [hasUnsavedDetailChanges, setHasUnsavedDetailChanges] = useState(false)
   const [usernameFilter, setUsernameFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const [moduleFilter, setModuleFilter] = useState<ModuleFilter>('all')
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState('')
+  const saveSelectedAccountRef = useRef<(() => Promise<boolean>) | null>(null)
 
   useEffect(() => {
     async function load() {
@@ -77,7 +102,6 @@ export function IdManager({ currentAccount }: IdManagerProps) {
       try {
         const response = await listAccounts()
         setAccounts(response.accounts)
-        setSelectedAccountId((currentSelectedAccountId) => currentSelectedAccountId ?? response.accounts[0]?.id ?? null)
       } catch (requestError) {
         setError(requestError instanceof Error ? requestError.message : '无法加载账号')
       } finally {
@@ -91,12 +115,14 @@ export function IdManager({ currentAccount }: IdManagerProps) {
   const filteredAccounts = useMemo(() => {
     const normalizedUsername = usernameFilter.trim().toLowerCase()
 
-    return accounts.filter((account) => {
-      const matchesUsername = normalizedUsername ? account.username.toLowerCase().includes(normalizedUsername) : true
-      const matchesStatus = statusFilter === 'all' || account.status === statusFilter
+    return accounts
+      .filter((account) => {
+        const matchesUsername = normalizedUsername ? account.username.toLowerCase().includes(normalizedUsername) : true
+        const matchesStatus = statusFilter === 'all' || account.status === statusFilter
 
-      return matchesUsername && matchesStatus && accountMatchesModule(account, moduleFilter)
-    })
+        return matchesUsername && matchesStatus && accountMatchesModule(account, moduleFilter)
+      })
+      .sort(compareAccountsByType)
   }, [accounts, moduleFilter, statusFilter, usernameFilter])
 
   const selectedAccount = accounts.find((account) => account.id === selectedAccountId) ?? null
@@ -120,6 +146,46 @@ export function IdManager({ currentAccount }: IdManagerProps) {
         currentAccount.id === account.id ? { ...currentAccount, ...account } : currentAccount,
       ),
     )
+  }
+
+  const registerDetailSaveHandler = useCallback((handler: (() => Promise<boolean>) | null) => {
+    saveSelectedAccountRef.current = handler
+  }, [])
+
+  async function selectAccount(account: AccountWithGrants) {
+    if (selectedAccountId && selectedAccountId !== account.id && hasUnsavedDetailChanges) {
+      const shouldSave = window.confirm('是否保存当前未保存的修改？')
+
+      if (!shouldSave) {
+        return
+      }
+
+      const saved = await saveSelectedAccountRef.current?.()
+      if (!saved) {
+        return
+      }
+    }
+
+    setSelectedAccountId(account.id)
+    setHasUnsavedDetailChanges(false)
+  }
+
+  async function closeAccountDetail() {
+    if (hasUnsavedDetailChanges) {
+      const shouldSave = window.confirm('是否保存当前未保存的修改？')
+
+      if (!shouldSave) {
+        return
+      }
+
+      const saved = await saveSelectedAccountRef.current?.()
+      if (!saved) {
+        return
+      }
+    }
+
+    setSelectedAccountId(null)
+    setHasUnsavedDetailChanges(false)
   }
 
   return (
@@ -173,16 +239,18 @@ export function IdManager({ currentAccount }: IdManagerProps) {
           <AccountTable
             accounts={filteredAccounts}
             selectedAccountId={selectedAccountId}
-            onSelect={(account) => setSelectedAccountId(account.id)}
+            onSelect={(account) => void selectAccount(account)}
           />
         </section>
 
         <AccountDetailPanel
           account={selectedAccount}
           isCurrentAccount={selectedAccount?.id === currentAccount.id}
-          onClose={() => setSelectedAccountId(null)}
+          onClose={() => void closeAccountDetail()}
           onGrantChange={updateGrant}
           onPasswordReset={resetAccountPassword}
+          onDirtyChange={setHasUnsavedDetailChanges}
+          onRegisterSaveHandler={registerDetailSaveHandler}
           onStatusChange={async (account, status, confirmation) => {
             const response = await setAccountStatus(account.id, status, confirmation)
             updateAccountStatusInState(response.account)
@@ -198,7 +266,9 @@ interface AccountDetailPanelProps {
   isCurrentAccount: boolean
   onClose: () => void
   onGrantChange: (moduleKey: ModuleKey, enabled: boolean, confirmation?: string) => Promise<ModuleGrant>
+  onDirtyChange: (dirty: boolean) => void
   onPasswordReset: (accountId: string, newPassword: string, confirmation: string) => Promise<{ ok: true }>
+  onRegisterSaveHandler: (handler: (() => Promise<boolean>) | null) => void
   onStatusChange: (account: AccountWithGrants, status: AccountStatus, confirmation: string) => Promise<void>
 }
 
@@ -206,40 +276,159 @@ function AccountDetailPanel({
   account,
   isCurrentAccount,
   onClose,
+  onDirtyChange,
   onGrantChange,
   onPasswordReset,
+  onRegisterSaveHandler,
   onStatusChange,
 }: AccountDetailPanelProps) {
+  const [draftGrantValues, setDraftGrantValues] = useState<Record<ModuleKey, boolean>>({
+    formdesk: false,
+    stoka: false,
+  })
+  const [draftStatus, setDraftStatus] = useState<AccountStatus>('active')
+  const [sharedConfirmation, setSharedConfirmation] = useState('')
+  const [sharedMessage, setSharedMessage] = useState('')
   const [resetOpen, setResetOpen] = useState(false)
   const [temporaryPassword, setTemporaryPassword] = useState('')
   const [resetConfirmation, setResetConfirmation] = useState('')
   const [resetMessage, setResetMessage] = useState('')
-  const [statusConfirmation, setStatusConfirmation] = useState('')
-  const [statusMessage, setStatusMessage] = useState('')
+  const [isSavingShared, setIsSavingShared] = useState(false)
   const [isResetting, setIsResetting] = useState(false)
-  const [isChangingStatus, setIsChangingStatus] = useState(false)
+  const [businessPermissionDirty, setBusinessPermissionDirty] = useState(false)
+  const previousAccountIdRef = useRef<string | null>(null)
+  const businessSaveHandlerRef = useRef<(() => Promise<boolean>) | null>(null)
 
   useEffect(() => {
-    setResetOpen(false)
-    setTemporaryPassword('')
-    setResetConfirmation('')
-    setResetMessage('')
-    setStatusConfirmation('')
-    setStatusMessage('')
-  }, [account?.id])
+    if (!account) {
+      previousAccountIdRef.current = null
+      setDraftGrantValues({ formdesk: false, stoka: false })
+      setDraftStatus('active')
+      setSharedConfirmation('')
+      setSharedMessage('')
+      return
+    }
+
+    const isNewAccount = previousAccountIdRef.current !== account.id
+    previousAccountIdRef.current = account.id
+
+    setDraftGrantValues({
+      formdesk: accountGrantEnabled(account, 'formdesk'),
+      stoka: accountGrantEnabled(account, 'stoka'),
+    })
+    setDraftStatus(account.status)
+
+    if (isNewAccount) {
+      setResetOpen(false)
+      setTemporaryPassword('')
+      setResetConfirmation('')
+      setResetMessage('')
+      setSharedConfirmation('')
+      setSharedMessage('')
+    }
+  }, [account])
+
+  const changedGrantKeys = useMemo(() => {
+    if (!account) return []
+
+    return MODULE_OPTIONS.filter(({ key }) => draftGrantValues[key] !== accountGrantEnabled(account, key)).map(
+      ({ key }) => key,
+    )
+  }, [account, draftGrantValues])
+
+  const hasStatusChange = Boolean(account && !isCurrentAccount && draftStatus !== account.status)
+  const hasSharedChanges = changedGrantKeys.length > 0 || hasStatusChange
+  const requiresSharedConfirmation = Boolean(
+    account && (hasStatusChange || changedGrantKeys.some((moduleKey) => !draftGrantValues[moduleKey])),
+  )
+
+  useEffect(() => {
+    onDirtyChange(hasSharedChanges || businessPermissionDirty)
+  }, [businessPermissionDirty, hasSharedChanges, onDirtyChange])
+
+  const submitSharedChanges = useCallback(async () => {
+    if (!account) return false
+
+    const changedModules = MODULE_OPTIONS.filter(
+      ({ key }) => draftGrantValues[key] !== accountGrantEnabled(account, key),
+    ).map(({ key }) => key)
+    const statusChanged = !isCurrentAccount && draftStatus !== account.status
+    const needsConfirmation = statusChanged || changedModules.some((moduleKey) => !draftGrantValues[moduleKey])
+
+    if (changedModules.length === 0 && !statusChanged) {
+      setSharedMessage('没有未保存的共享设置')
+      return true
+    }
+
+    if (needsConfirmation && sharedConfirmation !== account.username) {
+      setSharedMessage(`请输入 ${account.username} 确认共享设置变更`)
+      return false
+    }
+
+    setIsSavingShared(true)
+    setSharedMessage('')
+
+    try {
+      for (const moduleKey of changedModules) {
+        const enabled = draftGrantValues[moduleKey]
+        await onGrantChange(moduleKey, enabled, enabled ? undefined : sharedConfirmation)
+      }
+
+      if (statusChanged) {
+        await onStatusChange(account, draftStatus, sharedConfirmation)
+      }
+
+      setSharedConfirmation('')
+      setSharedMessage('共享设置已保存')
+      return true
+    } catch (error) {
+      setSharedMessage(error instanceof Error ? error.message : '共享设置保存失败')
+      return false
+    } finally {
+      setIsSavingShared(false)
+    }
+  }, [account, draftGrantValues, draftStatus, isCurrentAccount, onGrantChange, onStatusChange, sharedConfirmation])
+
+  const registerBusinessSaveHandler = useCallback((handler: (() => Promise<boolean>) | null) => {
+    businessSaveHandlerRef.current = handler
+  }, [])
+
+  const submitAllChanges = useCallback(async () => {
+    if (hasSharedChanges) {
+      const sharedSaved = await submitSharedChanges()
+
+      if (!sharedSaved) {
+        return false
+      }
+    }
+
+    if (businessPermissionDirty) {
+      const businessSaved = await businessSaveHandlerRef.current?.()
+
+      if (!businessSaved) {
+        return false
+      }
+    }
+
+    return true
+  }, [businessPermissionDirty, hasSharedChanges, submitSharedChanges])
+
+  useEffect(() => {
+    onRegisterSaveHandler(submitAllChanges)
+
+    return () => onRegisterSaveHandler(null)
+  }, [onRegisterSaveHandler, submitAllChanges])
 
   if (!account) {
-    return (
-      <aside className="detail-panel detail-panel-empty" aria-label="账号详情">
-        <p>请选择一个账号，查看共享字段和模块授权。</p>
-      </aside>
-    )
+    return null
   }
 
   const activeAccount = account
-  const nextStatus: AccountStatus = activeAccount.status === 'active' ? 'disabled' : 'active'
   const canReset = temporaryPassword.trim().length >= 8 && resetConfirmation === activeAccount.username && !isResetting
-  const canChangeStatus = statusConfirmation === activeAccount.username && !isChangingStatus
+  const canSaveAny =
+    (hasSharedChanges || businessPermissionDirty) &&
+    !isSavingShared &&
+    (!requiresSharedConfirmation || sharedConfirmation === activeAccount.username)
 
   async function submitPasswordReset() {
     setIsResetting(true)
@@ -257,132 +446,184 @@ function AccountDetailPanel({
     }
   }
 
-  async function submitStatusChange() {
-    setIsChangingStatus(true)
-    setStatusMessage('')
-
-    try {
-      await onStatusChange(activeAccount, nextStatus, statusConfirmation)
-      setStatusMessage(`账号已${accountStatusLabel(nextStatus)}`)
-      setStatusConfirmation('')
-    } catch (error) {
-      setStatusMessage(error instanceof Error ? error.message : '账号状态更新失败')
-    } finally {
-      setIsChangingStatus(false)
-    }
-  }
-
   return (
-    <aside className="detail-panel" aria-label="账号详情">
-      <div className="detail-header">
-        <div>
-          <p className="eyebrow">共享账号</p>
-          <h2>{activeAccount.username}</h2>
-        </div>
-        <button className="icon-button" type="button" aria-label="关闭账号详情" onClick={onClose}>
-          <X aria-hidden="true" size={16} />
-        </button>
-      </div>
-
-      <dl className="field-list">
-        <div>
-          <dt>认证用户 ID</dt>
-          <dd>{activeAccount.id}</dd>
-        </div>
-        <div>
-          <dt>状态</dt>
-          <dd>
-            <span className={`status-pill status-${activeAccount.status}`}>{accountStatusLabel(activeAccount.status)}</span>
-          </dd>
-        </div>
-        <div>
-          <dt>平台管理员</dt>
-          <dd>{activeAccount.isPlatformAdmin ? '是' : '否'}</dd>
-        </div>
-      </dl>
-
-      <ModuleGrantPanel account={activeAccount} onChange={onGrantChange} />
-      <BusinessPermissionPanel account={activeAccount} />
-
-      {isCurrentAccount ? (
-        <section className="detail-section" aria-labelledby="self-admin-title">
-          <div className="section-title-row">
-            <KeyRound aria-hidden="true" size={16} />
-            <h3 id="self-admin-title">当前管理员保护</h3>
+    <div className="account-dialog-layer">
+      <aside className="account-dialog" role="dialog" aria-labelledby="account-detail-title">
+        <div className="detail-header">
+          <div>
+            <p className="eyebrow">共享账号</p>
+            <h2 id="account-detail-title">共享账号设置：{activeAccount.username}</h2>
           </div>
-          <p className="summary-copy">
-            当前登录管理员不能在这里修改自己的账号状态。请使用普通密码修改流程，或由另一位平台管理员处理账号状态变更。
-          </p>
-        </section>
-      ) : (
-        <>
-          <section className="detail-section" aria-labelledby="password-reset-title">
-            <div className="section-title-row">
-              <KeyRound aria-hidden="true" size={16} />
-              <h3 id="password-reset-title">重置密码</h3>
+          <button className="icon-button" type="button" aria-label="关闭账号详情" onClick={onClose}>
+            <X aria-hidden="true" size={16} />
+          </button>
+        </div>
+
+        <div className="account-dialog-body">
+          <dl className="field-list">
+            <div>
+              <dt>认证用户 ID</dt>
+              <dd>{activeAccount.id}</dd>
             </div>
-            {!resetOpen ? (
-              <button className="secondary-button" type="button" onClick={() => setResetOpen(true)}>
-                重置密码
-              </button>
-            ) : (
-              <div className="confirm-stack">
-                <label>
-                  临时密码
+            <div>
+              <dt>状态</dt>
+              <dd>
+                <span className={`status-pill status-${activeAccount.status}`}>
+                  {accountStatusLabel(activeAccount.status)}
+                </span>
+              </dd>
+            </div>
+            <div>
+              <dt>账号类型</dt>
+              <dd>{activeAccount.isPlatformAdmin ? '平台管理员' : '普通账号'}</dd>
+            </div>
+          </dl>
+
+          <section className="detail-section" aria-labelledby="shared-settings-title">
+            <div className="section-title-row">
+              <ShieldCheck aria-hidden="true" size={16} />
+              <h3 id="shared-settings-title">共享设置</h3>
+            </div>
+            <div className="grant-list">
+              {MODULE_OPTIONS.map((module) => (
+                <label className="grant-row" key={module.key}>
+                  <span>
+                    {module.label}
+                    <span>模块访问</span>
+                  </span>
                   <input
-                    type="password"
-                    value={temporaryPassword}
-                    onChange={(event) => setTemporaryPassword(event.target.value)}
+                    aria-label={`${module.label} 模块访问`}
+                    checked={draftGrantValues[module.key]}
+                    role="switch"
+                    type="checkbox"
+                    onChange={(event) =>
+                      setDraftGrantValues((currentValues) => ({
+                        ...currentValues,
+                        [module.key]: event.currentTarget.checked,
+                      }))
+                    }
                   />
                 </label>
-                <label>
-                  输入 {activeAccount.username} 确认
-                  <input value={resetConfirmation} onChange={(event) => setResetConfirmation(event.target.value)} />
-                </label>
-                <button
-                  className="danger-button"
-                  disabled={!canReset}
-                  type="button"
-                  onClick={() => void submitPasswordReset()}
+              ))}
+            </div>
+
+            {isCurrentAccount ? (
+              <p className="summary-copy">账号状态需要由另一位平台管理员处理。</p>
+            ) : (
+              <label className="status-edit-field">
+                共享账号状态
+                <select
+                  value={draftStatus}
+                  onChange={(event) => setDraftStatus(event.target.value as AccountStatus)}
                 >
-                  确认重置
-                </button>
-              </div>
+                  <option value="active">{accountStatusLabel('active')}</option>
+                  <option value="disabled">{accountStatusLabel('disabled')}</option>
+                </select>
+              </label>
             )}
-            {resetMessage ? <p className="sync-message">{resetMessage}</p> : null}
+
+            {requiresSharedConfirmation ? (
+              <label className="shared-confirm-field">
+                输入 {activeAccount.username} 确认共享设置变更
+                <input
+                  value={sharedConfirmation}
+                  onChange={(event) => setSharedConfirmation(event.target.value)}
+                />
+              </label>
+            ) : null}
+
+            {sharedMessage ? <p className="sync-message">{sharedMessage}</p> : null}
           </section>
 
-          <section className="detail-section" aria-labelledby="status-change-title">
-            <h3 id="status-change-title">账号状态</h3>
-            <div className="confirm-stack">
-              <label>
-                输入 {activeAccount.username} 确认状态变更
-                <input value={statusConfirmation} onChange={(event) => setStatusConfirmation(event.target.value)} />
-              </label>
-              <button
-                className="secondary-button"
-                disabled={!canChangeStatus}
-                type="button"
-                onClick={() => void submitStatusChange()}
-              >
-                {nextStatus === 'disabled' ? '停用账号' : '启用账号'}
-              </button>
-            </div>
-            {statusMessage ? <p className="sync-message">{statusMessage}</p> : null}
-          </section>
-        </>
-      )}
-    </aside>
+          <BusinessPermissionPanel
+            account={activeAccount}
+            onDirtyChange={setBusinessPermissionDirty}
+            onRegisterSaveHandler={registerBusinessSaveHandler}
+          />
+
+          {isCurrentAccount ? (
+            <section className="detail-section" aria-labelledby="self-admin-title">
+              <div className="section-title-row">
+                <KeyRound aria-hidden="true" size={16} />
+                <h3 id="self-admin-title">当前管理员保护</h3>
+              </div>
+              <p className="summary-copy">
+                当前登录管理员不能在这里修改自己的账号状态。请使用普通密码修改流程，或由另一位平台管理员处理账号状态变更。
+              </p>
+            </section>
+          ) : (
+            <section className="detail-section" aria-labelledby="password-reset-title">
+              <div className="section-title-row">
+                <KeyRound aria-hidden="true" size={16} />
+                <h3 id="password-reset-title">重置密码</h3>
+              </div>
+              {!resetOpen ? (
+                <button className="secondary-button" type="button" onClick={() => setResetOpen(true)}>
+                  重置密码
+                </button>
+              ) : (
+                <div className="confirm-stack">
+                  <label>
+                    临时密码
+                    <input
+                      type="password"
+                      value={temporaryPassword}
+                      onChange={(event) => setTemporaryPassword(event.target.value)}
+                    />
+                  </label>
+                  <label>
+                    输入 {activeAccount.username} 确认
+                    <input value={resetConfirmation} onChange={(event) => setResetConfirmation(event.target.value)} />
+                  </label>
+                  <button
+                    className="danger-button"
+                    disabled={!canReset}
+                    type="button"
+                    onClick={() => void submitPasswordReset()}
+                  >
+                    确认重置
+                  </button>
+                </div>
+              )}
+              {resetMessage ? <p className="sync-message">{resetMessage}</p> : null}
+            </section>
+          )}
+        </div>
+
+        <footer className="account-dialog-footer">
+          <button className="secondary-button" type="button" onClick={onClose}>
+            关闭
+          </button>
+          <button
+            className="primary-button"
+            disabled={!canSaveAny}
+            type="button"
+            onClick={() => void submitAllChanges()}
+          >
+            确认保存
+          </button>
+        </footer>
+      </aside>
+    </div>
   )
 }
 
-function BusinessPermissionPanel({ account }: { account: AccountWithGrants }) {
+interface BusinessPermissionPanelProps {
+  account: AccountWithGrants
+  onDirtyChange: (dirty: boolean) => void
+  onRegisterSaveHandler: (handler: (() => Promise<boolean>) | null) => void
+}
+
+function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler }: BusinessPermissionPanelProps) {
   const [permissions, setPermissions] = useState<BusinessPermissions | null>(null)
   const [selectedCustomerIds, setSelectedCustomerIds] = useState<string[]>([])
+  const [savedCustomerIds, setSavedCustomerIds] = useState<string[]>([])
   const [formDeskConfirmation, setFormDeskConfirmation] = useState('')
   const [formDeskMessage, setFormDeskMessage] = useState('')
   const [stokaRole, setStokaRole] = useState<StokaRole>('planner')
+  const [savedStokaRole, setSavedStokaRole] = useState<StokaRole>('planner')
   const [stokaStatus, setStokaStatus] = useState<StokaLocalStatus>('active')
+  const [savedStokaStatus, setSavedStokaStatus] = useState<StokaLocalStatus>('active')
   const [stokaConfirmation, setStokaConfirmation] = useState('')
   const [stokaMessage, setStokaMessage] = useState('')
   const [isLoading, setIsLoading] = useState(false)
@@ -396,6 +637,7 @@ function BusinessPermissionPanel({ account }: { account: AccountWithGrants }) {
       setIsLoading(true)
       setPermissions(null)
       setSelectedCustomerIds([])
+      setSavedCustomerIds([])
       setFormDeskConfirmation('')
       setFormDeskMessage('')
       setStokaConfirmation('')
@@ -407,9 +649,16 @@ function BusinessPermissionPanel({ account }: { account: AccountWithGrants }) {
         if (!isCurrent) return
 
         setPermissions(response)
-        setSelectedCustomerIds(response.formdesk.profile?.customerIds ?? [])
-        setStokaRole(response.stoka.profile?.role ?? 'planner')
-        setStokaStatus(response.stoka.profile?.status === 'inactive' ? 'inactive' : 'active')
+        const nextCustomerIds = response.formdesk.profile?.customerIds ?? []
+        const nextStokaRole = response.stoka.profile?.role ?? 'planner'
+        const nextStokaStatus = response.stoka.profile?.status === 'inactive' ? 'inactive' : 'active'
+
+        setSelectedCustomerIds(nextCustomerIds)
+        setSavedCustomerIds(nextCustomerIds)
+        setStokaRole(nextStokaRole)
+        setSavedStokaRole(nextStokaRole)
+        setStokaStatus(nextStokaStatus)
+        setSavedStokaStatus(nextStokaStatus)
       } catch (error) {
         if (!isCurrent) return
         const message = error instanceof Error ? error.message : '业务权限暂不可用'
@@ -439,70 +688,103 @@ function BusinessPermissionPanel({ account }: { account: AccountWithGrants }) {
     })
   }
 
-  function mergeFormDeskProfile(profile: FormDeskPermissionProfile) {
-    setPermissions((currentPermissions) =>
-      currentPermissions
-        ? {
-            ...currentPermissions,
-            formdesk: {
-              ...currentPermissions.formdesk,
-              profile,
-            },
-          }
-        : currentPermissions,
-    )
-  }
+  const saveFormDeskCustomerAccess = useCallback(async () => {
+    if (formDeskConfirmation !== account.username) {
+      setFormDeskMessage(`请输入 ${account.username} 确认 FormDesk 客户权限变更`)
+      return false
+    }
 
-  function mergeStokaProfile(profile: StokaPermissionProfile) {
-    setPermissions((currentPermissions) =>
-      currentPermissions
-        ? {
-            ...currentPermissions,
-            stoka: {
-              profile,
-            },
-          }
-        : currentPermissions,
-    )
-  }
-
-  async function saveFormDeskCustomerAccess() {
     setIsSavingFormDesk(true)
     setFormDeskMessage('')
 
     try {
       const response = await setFormDeskCustomerPermissions(account.id, selectedCustomerIds, formDeskConfirmation)
-      mergeFormDeskProfile(response.profile)
+      setPermissions((currentPermissions) =>
+        currentPermissions
+          ? {
+              ...currentPermissions,
+              formdesk: {
+                ...currentPermissions.formdesk,
+                profile: response.profile,
+              },
+            }
+          : currentPermissions,
+      )
       setSelectedCustomerIds(response.profile.customerIds)
+      setSavedCustomerIds(response.profile.customerIds)
       setFormDeskConfirmation('')
       setFormDeskMessage('FormDesk 客户权限已保存')
+      return true
     } catch (error) {
       setFormDeskMessage(error instanceof Error ? error.message : 'FormDesk 客户权限更新失败')
+      return false
     } finally {
       setIsSavingFormDesk(false)
     }
-  }
+  }, [account.id, account.username, formDeskConfirmation, selectedCustomerIds])
 
-  async function saveStokaRole() {
+  const saveStokaRole = useCallback(async () => {
+    if (stokaConfirmation !== account.username) {
+      setStokaMessage(`请输入 ${account.username} 确认 Stoka 角色变更`)
+      return false
+    }
+
     setIsSavingStoka(true)
     setStokaMessage('')
 
     try {
       const response = await setStokaBusinessRole(account.id, stokaRole, stokaStatus, stokaConfirmation)
-      mergeStokaProfile(response.profile)
+      setPermissions((currentPermissions) =>
+        currentPermissions
+          ? {
+              ...currentPermissions,
+              stoka: {
+                profile: response.profile,
+              },
+            }
+          : currentPermissions,
+      )
       setStokaRole(response.profile.role)
       setStokaStatus(response.profile.status === 'inactive' ? 'inactive' : 'active')
+      setSavedStokaRole(response.profile.role)
+      setSavedStokaStatus(response.profile.status === 'inactive' ? 'inactive' : 'active')
       setStokaConfirmation('')
       setStokaMessage('Stoka 角色权限已保存')
+      return true
     } catch (error) {
       setStokaMessage(error instanceof Error ? error.message : 'Stoka 角色权限更新失败')
+      return false
     } finally {
       setIsSavingStoka(false)
     }
-  }
+  }, [account.id, account.username, stokaConfirmation, stokaRole, stokaStatus])
 
   const formDeskProfile = permissions?.formdesk.profile ?? null
   const stokaProfile = permissions?.stoka.profile ?? null
+  const formDeskDirty = Boolean(formDeskProfile) && !sameStringSet(selectedCustomerIds, savedCustomerIds)
+  const stokaDirty = Boolean(stokaProfile) && (stokaRole !== savedStokaRole || stokaStatus !== savedStokaStatus)
+
+  useEffect(() => {
+    onDirtyChange(formDeskDirty || stokaDirty)
+  }, [formDeskDirty, onDirtyChange, stokaDirty])
+
+  useEffect(() => {
+    onRegisterSaveHandler(async () => {
+      let saved = true
+
+      if (formDeskDirty) {
+        saved = (await saveFormDeskCustomerAccess()) && saved
+      }
+
+      if (stokaDirty) {
+        saved = (await saveStokaRole()) && saved
+      }
+
+      return saved
+    })
+
+    return () => onRegisterSaveHandler(null)
+  }, [formDeskDirty, onRegisterSaveHandler, saveFormDeskCustomerAccess, saveStokaRole, stokaDirty])
 
   return (
     <section className="detail-section business-permission-section" aria-labelledby="business-permissions-title">
@@ -546,7 +828,7 @@ function BusinessPermissionPanel({ account }: { account: AccountWithGrants }) {
                 type="button"
                 onClick={() => void saveFormDeskCustomerAccess()}
               >
-                保存 FormDesk 客户权限
+                确认保存 FormDesk 客户权限
               </button>
             </div>
           </>
@@ -587,7 +869,7 @@ function BusinessPermissionPanel({ account }: { account: AccountWithGrants }) {
               type="button"
               onClick={() => void saveStokaRole()}
             >
-              保存 Stoka 角色
+              确认保存 Stoka 角色
             </button>
             <p className="summary-copy">当前 Stoka 业务权限按角色控制，并继续保存在 Stoka。</p>
           </div>
