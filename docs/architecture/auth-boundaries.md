@@ -51,17 +51,32 @@ Stoka 本地 profile 可以保存：
 - 操作日志归属
 - 备份和恢复操作归属
 
-## 目标路由
+## 当前部署路由
 
-目标平台路由：
+当前代码、Nginx 模板和部署文档采用模块前缀路由：
 
 - `/login`：共享登录页。
 - `/formdesk`：FormDesk 模块。
 - `/stoka`：Stoka 模块。
 - `/account-center`：共享账号中心。
-- `/api/auth/*`：共享登录、退出、当前账号、密码和账号状态 API。
-- `/api/formdesk/*`：FormDesk API。
-- `/api/stoka/*`：Stoka API。
+- `/passauth/api/auth/*`：共享登录、退出、当前账号、密码和账号状态 API。
+- `/passauth/api/passauth/*`：PassAuth 账号中心和模块授权 API。
+- `/formdesk/api/*`：FormDesk API。
+- `/stoka/api/*`：Stoka API。
+
+根 `/api/*` 当前只作为 FormDesk 兼容路由保留，不能作为新模块或新接口的默认入口。旧写法 `/api/auth/*`、`/api/formdesk/*`、`/api/stoka/*` 不是当前部署事实；如果未来要重新采用，需要同步更新 Nginx、前端 base path、部署 runbook 和测试。
+
+## 模块进入条件
+
+模块访问授权只表示 PassAuth 共享开关已经打开，不等于用户一定能进入模块。模块能否进入必须同时满足：
+
+- 共享账号必须是 `active`。
+- PassAuth 对应模块 grant 必须 enabled。
+- 模块本地 profile 必须存在，并关联同一个 `auth_user_id`。
+- 模块本地 profile 必须满足本模块状态要求，例如 Stoka 本地账号必须是 `active`。
+- 进入模块后的业务能力仍由模块本地权限决定，例如 FormDesk 客户权限和 Stoka 角色权限。
+
+PassAuth UI 和 API 应把这些条件表达为“共享访问开关 + 本地 profile 状态 + 可进入状态”，避免把 module grant 保存成功误读为完整授权完成。
 
 ## 账号中心范围
 
@@ -77,7 +92,7 @@ Stoka 本地 profile 可以保存：
 账号中心可以作为统一入口，通过模块内部管理 API 查询和设置：
 
 - FormDesk 客户权限。
-- Stoka 角色和当前角色模型下的业务权限。
+- Stoka 角色和当前角色模型下的权限明细。
 - Stoka 本地 profile 启用状态。
 
 这些数据必须继续由各自模块持久化、校验和审计。Platform 只做请求鉴权、确认门槛和转发，不在共享 auth 表中保存业务权限。
@@ -94,6 +109,10 @@ Stoka 本地 profile 可以保存：
 - FormDesk 只显示当前账号的 FormDesk 本地 profile：角色、客户权限和签名。签名可以由本人修改；账号创建、密码和客户权限调整在 PassAuth 完成。
 - Stoka 不显示本地账号管理页面。Stoka 本地 profile 只保留 `auth_user_id` 绑定、显示名、角色、状态和操作日志归属；角色和状态由 PassAuth 通过 Stoka 内部管理 API 调整。
 - 在 `PLATFORM_AUTH_MODE=required` 下，FormDesk/Stoka 的本地账号生命周期 API 必须拒绝创建账号、修改密码、重置密码、删除账号、模拟账号或直接改角色。
+
+Stoka 当前权限模型是 role-only：PassAuth 展示“角色权限明细”，不能把 Stoka 的 `/internal/platform/users/:authUserId/module-permissions` 兼容接口描述成独立细粒度 module permissions。
+
+当前 Stoka 角色或状态由 PassAuth 修改时，Stoka 会要求操作人自己的 `actorAuthUserId` 也能映射到 Stoka 本地用户，用于 operation log 审计归属。若操作人没有 Stoka 本地 profile，Stoka 会拒绝修改。这是当前实现的显式前置条件；后续如果改为 platform actor snapshot，应先更新 Stoka 日志结构、测试和本文档。
 
 ## Session 规则
 

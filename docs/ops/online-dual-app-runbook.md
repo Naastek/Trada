@@ -9,6 +9,17 @@
 - FormDesk: `http://111.231.23.215/formdesk/`
 - Stoka: `http://111.231.23.215/stoka/`
 
+The current public API contract uses module prefixes:
+
+```text
+/passauth/api/*
+/formdesk/api/*
+/stoka/api/*
+```
+
+Root `/api/*` is a FormDesk compatibility route only. Do not use it for new modules
+or new platform APIs.
+
 ## Verification
 
 ```bash
@@ -36,7 +47,7 @@ stoka:200
 passauth_me:200
 formdesk_api:401
 stoka_health:200
-stoka_me:200
+stoka_me:401
 ```
 
 Static asset headers should keep hashed Vite assets cacheable while app shells stay fresh:
@@ -78,6 +89,10 @@ gzip request: Content-Encoding: gzip
 Keep secret values in `.private/ops/` locally and in deployed server env files such as `/etc/passauth/passauth.env`, `/etc/formdesk/auth-bridge.env`, and `/opt/trada/apps/stoka/.env`. Do not commit them.
 
 PassAuth should initially run with module auth in `bridge` mode for FormDesk and Stoka. Switch modules to `PLATFORM_AUTH_MODE=required` only after migration dry-run, backups, apply, and manual login checks have completed.
+
+Stoka UI backups are application-level JSON business-data snapshots. They do not
+replace PostgreSQL `pg_dump` / `pg_restore` disaster-recovery backups for the full
+database.
 
 ## Nginx Config Deployment
 

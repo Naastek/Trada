@@ -149,14 +149,34 @@ export function createHttpModuleAdminClient({
   const normalizedStokaBaseUrl = normalizeBaseUrl(stokaBaseUrl)
   const normalizedInternalToken = internalToken?.trim()
 
-  if (!normalizedFormDeskBaseUrl || !normalizedStokaBaseUrl || !normalizedInternalToken) {
+  if (!normalizedInternalToken) {
     return null
+  }
+
+  if (!normalizedFormDeskBaseUrl && !normalizedStokaBaseUrl) {
+    return null
+  }
+
+  function requireFormDeskBaseUrl() {
+    if (!normalizedFormDeskBaseUrl) {
+      throw new ModuleAdminHttpError(503, 'FormDesk 模块权限管理未配置')
+    }
+
+    return normalizedFormDeskBaseUrl
+  }
+
+  function requireStokaBaseUrl() {
+    if (!normalizedStokaBaseUrl) {
+      throw new ModuleAdminHttpError(503, 'Stoka 模块权限管理未配置')
+    }
+
+    return normalizedStokaBaseUrl
   }
 
   const getFormDeskProfile = (authUserId: string) =>
     nullableRequest(() =>
       requestJson<{ profile: FormDeskPermissionProfile }>(
-        normalizedFormDeskBaseUrl,
+        requireFormDeskBaseUrl(),
         normalizedInternalToken,
         `/users/${encodeURIComponent(authUserId)}/profile`,
       ),
@@ -165,7 +185,7 @@ export function createHttpModuleAdminClient({
   const getStokaProfile = (authUserId: string) =>
     nullableRequest(() =>
       requestJson<{ profile: StokaPermissionProfile; rolePermissions?: StokaRolePermissionSet[] }>(
-        normalizedStokaBaseUrl,
+        requireStokaBaseUrl(),
         normalizedInternalToken,
         `/users/${encodeURIComponent(authUserId)}/profile`,
       ),
@@ -188,7 +208,7 @@ export function createHttpModuleAdminClient({
       const [profileResponse, customerResponse] = await Promise.all([
         getFormDeskProfile(authUserId),
         requestJson<{ customers: FormDeskCustomerPermissionOption[] }>(
-          normalizedFormDeskBaseUrl,
+          requireFormDeskBaseUrl(),
           normalizedInternalToken,
           '/customers',
         ),
@@ -202,7 +222,7 @@ export function createHttpModuleAdminClient({
 
     async setFormDeskCustomerPermissions(authUserId, customerIds) {
       const response = await requestJson<{ profile: FormDeskPermissionProfile }>(
-        normalizedFormDeskBaseUrl,
+        requireFormDeskBaseUrl(),
         normalizedInternalToken,
         `/users/${encodeURIComponent(authUserId)}/customer-permissions`,
         {
@@ -222,7 +242,7 @@ export function createHttpModuleAdminClient({
 
     async setStokaRole(authUserId, input) {
       const response = await requestJson<{ profile: StokaPermissionProfile; rolePermissions?: StokaRolePermissionSet[] }>(
-        normalizedStokaBaseUrl,
+        requireStokaBaseUrl(),
         normalizedInternalToken,
         `/users/${encodeURIComponent(authUserId)}/role`,
         {

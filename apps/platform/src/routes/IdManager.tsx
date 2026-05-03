@@ -14,7 +14,9 @@ import {
   type AccountStatus,
   type AccountWithGrants,
   type BusinessPermissions,
+  type FormDeskBusinessPermissions,
   type PublicAccount,
+  type StokaBusinessPermissions,
   type StokaLocalStatus,
   type StokaRole,
   type StokaRolePermissionItem,
@@ -93,17 +95,25 @@ function mergeGrant(account: AccountWithGrants, grant: ModuleGrant): AccountWith
 }
 
 function rolePermissionDetails(
-  permissions: BusinessPermissions | null,
+  permissions: StokaBusinessPermissions | null,
   role: StokaRole,
 ): StokaRolePermissionItem[] {
-  const roleSet = (permissions?.stoka.rolePermissions ?? []).find((permissionSet) => permissionSet.role === role)
+  const roleSet = (permissions?.rolePermissions ?? []).find((permissionSet) => permissionSet.role === role)
 
   if (roleSet) {
     return roleSet.permissions
   }
 
-  const profile = permissions?.stoka.profile
+  const profile = permissions?.profile
   return profile?.modulePermissions.role === role ? profile.modulePermissions.permissions : []
+}
+
+function moduleData<T>(result: BusinessPermissions[keyof BusinessPermissions] | null | undefined): T | null {
+  return result?.ok ? (result.data as T) : null
+}
+
+function moduleErrorMessage(result: BusinessPermissions[keyof BusinessPermissions] | null | undefined) {
+  return result && !result.ok ? result.error.message : ''
 }
 
 export function IdManager({ currentAccount }: IdManagerProps) {
@@ -753,9 +763,11 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
         if (!isCurrent) return
 
         setPermissions(response)
-        const nextCustomerIds = response.formdesk.profile?.customerIds ?? []
-        const nextStokaRole = response.stoka.profile?.role ?? 'planner'
-        const nextStokaStatus = response.stoka.profile?.status === 'inactive' ? 'inactive' : 'active'
+        const formdesk = moduleData<FormDeskBusinessPermissions>(response.formdesk)
+        const stoka = moduleData<StokaBusinessPermissions>(response.stoka)
+        const nextCustomerIds = formdesk?.profile?.customerIds ?? []
+        const nextStokaRole = stoka?.profile?.role ?? 'planner'
+        const nextStokaStatus = stoka?.profile?.status === 'inactive' ? 'inactive' : 'active'
 
         setSelectedCustomerIds(nextCustomerIds)
         setSavedCustomerIds(nextCustomerIds)
@@ -809,7 +821,11 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
               ...currentPermissions,
               formdesk: {
                 ...currentPermissions.formdesk,
-                profile: response.profile,
+                ok: true,
+                data: {
+                  ...(moduleData<FormDeskBusinessPermissions>(currentPermissions.formdesk) ?? { customers: [] }),
+                  profile: response.profile,
+                },
               },
             }
           : currentPermissions,
@@ -844,8 +860,15 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
               ...currentPermissions,
               stoka: {
                 ...currentPermissions.stoka,
-                profile: response.profile,
-                rolePermissions: response.rolePermissions ?? currentPermissions.stoka.rolePermissions,
+                ok: true,
+                data: {
+                  ...(moduleData<StokaBusinessPermissions>(currentPermissions.stoka) ?? { rolePermissions: [] }),
+                  profile: response.profile,
+                  rolePermissions:
+                    response.rolePermissions ??
+                    moduleData<StokaBusinessPermissions>(currentPermissions.stoka)?.rolePermissions ??
+                    [],
+                },
               },
             }
           : currentPermissions,
@@ -865,9 +888,11 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
     }
   }, [account.id, account.username, stokaConfirmation, stokaRole, stokaStatus])
 
-  const formDeskProfile = permissions?.formdesk.profile ?? null
-  const stokaProfile = permissions?.stoka.profile ?? null
-  const stokaRolePermissionDetails = rolePermissionDetails(permissions, stokaRole)
+  const formDeskPermissions = moduleData<FormDeskBusinessPermissions>(permissions?.formdesk)
+  const stokaPermissions = moduleData<StokaBusinessPermissions>(permissions?.stoka)
+  const formDeskProfile = formDeskPermissions?.profile ?? null
+  const stokaProfile = stokaPermissions?.profile ?? null
+  const stokaRolePermissionDetails = rolePermissionDetails(stokaPermissions, stokaRole)
   const formDeskDirty = Boolean(formDeskProfile) && !sameStringSet(selectedCustomerIds, savedCustomerIds)
   const stokaDirty = Boolean(stokaProfile) && (stokaRole !== savedStokaRole || stokaStatus !== savedStokaStatus)
 
@@ -907,7 +932,7 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
         {formDeskProfile ? (
           <>
             <div className="checkbox-grid">
-              {(permissions?.formdesk.customers ?? []).map((customer) => (
+              {(formDeskPermissions?.customers ?? []).map((customer) => (
                 <label className="checkbox-row" key={customer.id}>
                   <input
                     checked={selectedCustomerIds.includes(customer.id)}
@@ -940,7 +965,9 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
             </div>
           </>
         ) : (
-          <p className="summary-copy">这个共享账号还没有关联 FormDesk 本地账号。</p>
+          <p className="summary-copy">
+            {moduleErrorMessage(permissions?.formdesk) || '这个共享账号还没有关联 FormDesk 本地账号。'}
+          </p>
         )}
         {formDeskMessage ? <p className="sync-message">{formDeskMessage}</p> : null}
       </section>
@@ -1002,7 +1029,9 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
             <p className="summary-copy">当前 Stoka 业务权限按角色控制，并继续保存在 Stoka。</p>
           </div>
         ) : (
-          <p className="summary-copy">这个共享账号还没有关联 Stoka 本地账号。</p>
+          <p className="summary-copy">
+            {moduleErrorMessage(permissions?.stoka) || '这个共享账号还没有关联 Stoka 本地账号。'}
+          </p>
         )}
         {stokaMessage ? <p className="sync-message">{stokaMessage}</p> : null}
       </section>

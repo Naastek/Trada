@@ -26,6 +26,10 @@ class HttpError extends Error {
   }
 }
 
+type ModulePermissionResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; error: { status: number; message: string; category: string } }
+
 function parseCookies(cookieHeader: string | undefined): Record<string, string> {
   if (!cookieHeader) {
     return {}
@@ -168,6 +172,40 @@ function statusFromError(error: unknown): number | null {
   const status = error.status ?? error.statusCode
 
   return typeof status === 'number' && status >= 400 && status < 500 ? status : null
+}
+
+function moduleErrorCategory(error: unknown) {
+  const status = error instanceof ModuleAdminHttpError ? error.status : statusFromError(error)
+
+  if (status === 401) return 'unauthorized'
+  if (status === 403) return 'forbidden'
+  if (status === 404) return 'not_found'
+  if (status === 503) return 'unconfigured'
+  if (status) return 'module_error'
+  return 'connection'
+}
+
+function moduleErrorStatus(error: unknown) {
+  return error instanceof ModuleAdminHttpError ? error.status : statusFromError(error) ?? 502
+}
+
+function moduleErrorMessage(error: unknown) {
+  return error instanceof Error ? error.message : '模块权限接口请求失败'
+}
+
+async function modulePermissionResult<T>(request: () => Promise<T>): Promise<ModulePermissionResult<T>> {
+  try {
+    return { ok: true, data: await request() }
+  } catch (error) {
+    return {
+      ok: false,
+      error: {
+        status: moduleErrorStatus(error),
+        message: moduleErrorMessage(error),
+        category: moduleErrorCategory(error),
+      },
+    }
+  }
 }
 
 async function accountDisplayName(moduleAdminClient: ModuleAdminClient | null, account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>) {
@@ -432,13 +470,19 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
       throw new HttpError(404, '共享账号不存在')
     }
 
-    if (!moduleAdminClient) {
-      throw new HttpError(503, '模块权限管理未配置')
-    }
-
     const [formdesk, stoka] = await Promise.all([
-      moduleAdminClient.getFormDeskPermissions(account.id),
-      moduleAdminClient.getStokaPermissions(account.id),
+      moduleAdminClient
+        ? modulePermissionResult(() => moduleAdminClient.getFormDeskPermissions(account.id))
+        : Promise.resolve({
+            ok: false as const,
+            error: { status: 503, message: 'FormDesk 模块权限管理未配置', category: 'unconfigured' },
+          }),
+      moduleAdminClient
+        ? modulePermissionResult(() => moduleAdminClient.getStokaPermissions(account.id))
+        : Promise.resolve({
+            ok: false as const,
+            error: { status: 503, message: 'Stoka 模块权限管理未配置', category: 'unconfigured' },
+          }),
     ])
 
     response.json({ formdesk, stoka })

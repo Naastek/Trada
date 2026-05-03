@@ -14,6 +14,20 @@ const adminUser = {
   role: 'admin',
 }
 
+const plannerUser = {
+  id: 'USER-PLANNER',
+  username: 'planner',
+  displayName: '计划员',
+  role: 'planner',
+}
+
+const dashboardViewerUser = {
+  id: 'USER-DASHBOARD',
+  username: 'viewer',
+  displayName: '看板账号',
+  role: 'dashboard_viewer',
+}
+
 const initialUsers = [
   {
     id: 'USER-ADMIN',
@@ -216,6 +230,52 @@ describe('App account management', () => {
     expect(screen.queryByRole('button', { name: '账号管理' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '账号管理' })).not.toBeInTheDocument()
     expect(requests.map((request) => request.url)).not.toContain('/api/users')
+  })
+
+  it('hides operation logs from roles without backend log permission', async () => {
+    const requests: string[] = []
+    window.localStorage.setItem('stoka:active-view:USER-DASHBOARD', 'logs')
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+      requests.push(url)
+
+      if (url === '/api/me') {
+        return jsonResponse({ user: dashboardViewerUser })
+      }
+
+      return rowsResponse()
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '首页总览看板' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '操作日志' })).not.toBeInTheDocument()
+    expect(requests).not.toContain('/api/operation-logs')
+  })
+
+  it('does not turn operation log permission failures into an empty log table', async () => {
+    window.localStorage.setItem('stoka:active-view:USER-PLANNER', 'logs')
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+
+      if (url === '/api/me') {
+        return jsonResponse({ user: plannerUser })
+      }
+
+      if (url === '/api/operation-logs') {
+        return jsonResponse({ message: '仅管理员或计划员可查看操作日志' }, 403)
+      }
+
+      return rowsResponse()
+    })
+
+    render(<App />)
+
+    expect(await screen.findByText('数据加载失败')).toBeInTheDocument()
+    expect(screen.getByText('仅管理员或计划员可查看操作日志')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '操作日志' })).not.toBeInTheDocument()
   })
 
   it('splits business parameters from system settings and removes the footer theme toggle', async () => {

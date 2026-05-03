@@ -137,54 +137,60 @@ function mockFetchForAdmin() {
     if (url === '/api/passauth/accounts/auth-user-operator/business-permissions' && method === 'GET') {
       return jsonResponse({
         formdesk: {
-          profile: {
-            authUserId: 'auth-user-operator',
-            id: 'fd-operator',
-            username: 'operator',
-            displayName: '运营账号',
-            customerIds: ['customer-a'],
-            updatedAt: '2026-05-01T00:00:00.000Z',
+          ok: true,
+          data: {
+            profile: {
+              authUserId: 'auth-user-operator',
+              id: 'fd-operator',
+              username: 'operator',
+              displayName: '运营账号',
+              customerIds: ['customer-a'],
+              updatedAt: '2026-05-01T00:00:00.000Z',
+            },
+            customers: [
+              { id: 'customer-a', name: 'Customer A', shortName: 'A', status: 'active' },
+              { id: 'customer-b', name: 'Customer B', shortName: 'B', status: 'active' },
+            ],
           },
-          customers: [
-            { id: 'customer-a', name: 'Customer A', shortName: 'A', status: 'active' },
-            { id: 'customer-b', name: 'Customer B', shortName: 'B', status: 'active' },
-          ],
         },
         stoka: {
-          rolePermissions: [
-            {
+          ok: true,
+          data: {
+            rolePermissions: [
+              {
+                role: 'planner',
+                label: '内部计划员',
+                permissions: [
+                  { label: '需求、分配、缺口处理', access: '读写' },
+                  { label: '库存和未来供应', access: '读写' },
+                ],
+              },
+              {
+                role: 'dashboard_viewer',
+                label: '总览看板账号',
+                permissions: [
+                  { label: '总览、缺口、预警', access: '只读' },
+                  { label: '业务数据维护', access: '无权限' },
+                ],
+              },
+            ],
+            profile: {
+              authUserId: 'auth-user-operator',
+              id: 'sk-operator',
+              username: 'operator',
+              displayName: 'Operator',
               role: 'planner',
-              label: '内部计划员',
-              permissions: [
-                { label: '需求、分配、缺口处理', access: '读写' },
-                { label: '库存和未来供应', access: '读写' },
-              ],
+              status: 'active',
+              modulePermissions: {
+                mode: 'role-only',
+                role: 'planner',
+                permissions: [
+                  { label: '需求、分配、缺口处理', access: '读写' },
+                  { label: '库存和未来供应', access: '读写' },
+                ],
+              },
+              updatedAt: '2026-05-01T00:00:00.000Z',
             },
-            {
-              role: 'dashboard_viewer',
-              label: '总览看板账号',
-              permissions: [
-                { label: '总览、缺口、预警', access: '只读' },
-                { label: '业务数据维护', access: '无权限' },
-              ],
-            },
-          ],
-          profile: {
-            authUserId: 'auth-user-operator',
-            id: 'sk-operator',
-            username: 'operator',
-            displayName: 'Operator',
-            role: 'planner',
-            status: 'active',
-            modulePermissions: {
-              mode: 'role-only',
-              role: 'planner',
-              permissions: [
-                { label: '需求、分配、缺口处理', access: '读写' },
-                { label: '库存和未来供应', access: '读写' },
-              ],
-            },
-            updatedAt: '2026-05-01T00:00:00.000Z',
           },
         },
       })

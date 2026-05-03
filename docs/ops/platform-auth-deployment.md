@@ -26,6 +26,10 @@ PassAuth is the shared account authority for Trada. It owns shared usernames, pa
 /stoka/api/*
 ```
 
+These module-prefixed API routes are the current deployment contract. Root `/api/*`
+is retained only as a FormDesk compatibility route in the Nginx template and should
+not be used for new PassAuth, FormDesk, or Stoka APIs.
+
 `/internal/passauth/*`, `/internal/platform/*`, and module-internal admin routes are not public app routes. In production, Nginx may expose a restricted `/internal/passauth/` proxy for Docker bridge clients only, so containerized Stoka can reach PassAuth while public clients are denied. PassAuth uses `/internal/passauth/*` for module-access checks only; FormDesk/Stoka business permissions remain managed inside their own apps.
 
 ## Required Env
@@ -122,6 +126,10 @@ Disabled shared account cannot open either app.
 FormDesk permissions still come from FormDesk.
 Stoka roles still come from Stoka.
 ```
+
+Granting module access in PassAuth is only one gate. A user can open a module only
+when the shared account is active, the module grant is enabled, and the target
+module has an active local profile linked by the same `auth_user_id`.
 
 ## Rollback
 

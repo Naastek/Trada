@@ -323,41 +323,110 @@ describe('PassAuth account administration API', () => {
 
     expect(response.body).toEqual({
       formdesk: {
-        profile: {
-          authUserId: operator.id,
-          id: 'fd-operator',
-          username: 'operator',
-          displayName: '运营账号',
-          customerIds: ['customer-a'],
-          updatedAt: '2026-05-01T00:00:00.000Z',
+        ok: true,
+        data: {
+          profile: {
+            authUserId: operator.id,
+            id: 'fd-operator',
+            username: 'operator',
+            displayName: '运营账号',
+            customerIds: ['customer-a'],
+            updatedAt: '2026-05-01T00:00:00.000Z',
+          },
+          customers: [
+            { id: 'customer-a', name: 'Customer A', shortName: 'A', status: 'active' },
+            { id: 'customer-b', name: 'Customer B', shortName: 'B', status: 'active' },
+          ],
         },
-        customers: [
-          { id: 'customer-a', name: 'Customer A', shortName: 'A', status: 'active' },
-          { id: 'customer-b', name: 'Customer B', shortName: 'B', status: 'active' },
-        ],
       },
       stoka: {
-        rolePermissions: [
-          {
+        ok: true,
+        data: {
+          rolePermissions: [
+            {
+              role: 'planner',
+              label: '内部计划员',
+              permissions: [{ label: '需求、分配、缺口处理', access: '读写' }],
+            },
+          ],
+          profile: {
+            authUserId: operator.id,
+            id: 'sk-operator',
+            username: 'operator',
+            displayName: 'Operator',
             role: 'planner',
-            label: '内部计划员',
-            permissions: [{ label: '需求、分配、缺口处理', access: '读写' }],
+            status: 'active',
+            modulePermissions: {
+              mode: 'role-only',
+              role: 'planner',
+              permissions: [{ label: '需求、分配、缺口处理', access: '读写' }],
+            },
+            updatedAt: '2026-05-01T00:00:00.000Z',
           },
-        ],
-        profile: {
-          authUserId: operator.id,
-          id: 'sk-operator',
-          username: 'operator',
-          displayName: 'Operator',
-          role: 'planner',
-          status: 'active',
-          modulePermissions: {
-            mode: 'role-only',
-            role: 'planner',
-            permissions: [{ label: '需求、分配、缺口处理', access: '读写' }],
-          },
-          updatedAt: '2026-05-01T00:00:00.000Z',
         },
+      },
+    })
+  })
+
+  it('returns module-level business permission errors without hiding the healthy module', async () => {
+    await createAccount('admin', { isPlatformAdmin: true })
+    const operator = await createAccount('operator')
+    const app = createApp(repository, {
+      moduleAdminClient: {
+        getFormDeskPermissions: async () => ({
+          profile: null,
+          customers: [{ id: 'customer-a', name: 'Customer A', shortName: 'A', status: 'active' }],
+        }),
+        getStokaPermissions: async () => {
+          throw Object.assign(new Error('Stoka 内部管理接口不可用'), { status: 503 })
+        },
+        setFormDeskCustomerPermissions: async () => {
+          throw new Error('unexpected formdesk update')
+        },
+        setStokaRole: async () => {
+          throw new Error('unexpected stoka update')
+        },
+      } as never,
+    })
+    const admin = request.agent(app)
+
+    await login(admin, 'admin')
+    const response = await admin.get(`/api/passauth/accounts/${operator.id}/business-permissions`).expect(200)
+
+    expect(response.body.formdesk).toEqual({
+      ok: true,
+      data: {
+        profile: null,
+        customers: [{ id: 'customer-a', name: 'Customer A', shortName: 'A', status: 'active' }],
+      },
+    })
+    expect(response.body.stoka).toEqual({
+      ok: false,
+      error: {
+        status: 502,
+        message: 'Stoka 内部管理接口不可用',
+        category: 'connection',
+      },
+    })
+  })
+
+  it('returns per-module unconfigured results when module permission management is not configured', async () => {
+    await createAccount('admin', { isPlatformAdmin: true })
+    const operator = await createAccount('operator')
+    const app = createApp(repository)
+    const admin = request.agent(app)
+
+    await login(admin, 'admin')
+    const response = await admin.get(`/api/passauth/accounts/${operator.id}/business-permissions`).expect(200)
+
+    expect(response.body).toEqual({
+      formdesk: {
+        ok: false,
+        error: { status: 503, message: 'FormDesk 模块权限管理未配置', category: 'unconfigured' },
+      },
+      stoka: {
+        ok: false,
+        error: { status: 503, message: 'Stoka 模块权限管理未配置', category: 'unconfigured' },
       },
     })
   })

@@ -63,15 +63,23 @@ export interface StokaPermissionProfile {
   updatedAt: string
 }
 
+export type ModulePermissionResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; error: { status: number; message: string; category: string } }
+
+export interface FormDeskBusinessPermissions {
+  profile: FormDeskPermissionProfile | null
+  customers: FormDeskCustomerPermissionOption[]
+}
+
+export interface StokaBusinessPermissions {
+  profile: StokaPermissionProfile | null
+  rolePermissions: StokaRolePermissionSet[]
+}
+
 export interface BusinessPermissions {
-  formdesk: {
-    profile: FormDeskPermissionProfile | null
-    customers: FormDeskCustomerPermissionOption[]
-  }
-  stoka: {
-    profile: StokaPermissionProfile | null
-    rolePermissions: StokaRolePermissionSet[]
-  }
+  formdesk: ModulePermissionResult<FormDeskBusinessPermissions>
+  stoka: ModulePermissionResult<StokaBusinessPermissions>
 }
 
 interface ApiErrorBody {

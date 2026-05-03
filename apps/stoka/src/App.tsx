@@ -314,6 +314,7 @@ type NavItem = {
   label: string
   icon: typeof Home
   adminOnly?: boolean
+  roles?: string[]
 }
 
 type NavGroup = {
@@ -354,7 +355,7 @@ const navGroups: NavGroup[] = [
     label: '系统管理',
     items: [
       { id: 'settings', label: '系统设置', icon: Cog },
-      { id: 'logs', label: '操作日志', icon: FileClock },
+      { id: 'logs', label: '操作日志', icon: FileClock, roles: ['admin', 'planner'] },
     ],
   },
 ]
@@ -396,10 +397,16 @@ function isResultWorkspaceTab(value: string | null): value is ResultWorkspaceTab
   return resultWorkspaceTabs.includes(value as ResultWorkspaceTab)
 }
 
+function canAccessNavItem(item: NavItem, role: string) {
+  if (item.adminOnly && role !== 'admin') {
+    return false
+  }
+
+  return item.roles ? item.roles.includes(role) : true
+}
+
 function canAccessView(viewId: string, role: string) {
-  return navGroups.some((group) =>
-    group.items.some((item) => item.id === viewId && (!item.adminOnly || role === 'admin')),
-  )
+  return navGroups.some((group) => group.items.some((item) => item.id === viewId && canAccessNavItem(item, role)))
 }
 
 function readStoredActiveView(user: User) {
@@ -537,7 +544,14 @@ async function rows<T>(url: string): Promise<T[]> {
 }
 
 async function optionalRows<T>(url: string): Promise<T[]> {
-  return rows<T>(url).catch(() => [])
+  return rows<T>(url).catch((error) => {
+    const status = requestErrorStatus(error)
+    if (status === 401 || status === 403) {
+      throw error
+    }
+
+    return []
+  })
 }
 
 function postJson<T>(url: string, payload: Record<string, unknown>): Promise<T> {
@@ -3671,6 +3685,7 @@ function AppShell({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [data, setData] = useState<AppData>(emptyData)
   const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem('stoka:sidebar') === 'collapsed')
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [theme, setTheme] = useState<ThemeMode>(() => readStoredTheme(user))
@@ -3679,7 +3694,7 @@ function AppShell({ user, onLogout }: { user: User; onLogout: () => void }) {
       navGroups
         .map((group) => ({
           ...group,
-          items: group.items.filter((item) => !item.adminOnly || user.role === 'admin'),
+          items: group.items.filter((item) => canAccessNavItem(item, user.role)),
         }))
         .filter((group) => group.items.length > 0),
     [user.role],
@@ -3690,6 +3705,7 @@ function AppShell({ user, onLogout }: { user: User; onLogout: () => void }) {
   )
 
   async function reload(filters?: ResultFilters) {
+    setLoadError('')
     const params = new URLSearchParams()
     if (filters?.date) params.set('date', filters.date)
     if (filters?.customerId) params.set('customerId', filters.customerId)
@@ -3728,8 +3744,12 @@ function AppShell({ user, onLogout }: { user: User; onLogout: () => void }) {
       rows<ShortageRow>('/api/shortages'),
       rows<AlertRow>('/api/alerts'),
       rows<ResultRow>(resultUrl),
-      optionalRows<BackupRow>('/api/backups'),
-      optionalRows<OperationLogRow>('/api/operation-logs'),
+      user.role === 'admin' ? optionalRows<BackupRow>('/api/backups') : Promise.resolve([]),
+      canAccessView('logs', user.role)
+        ? activeView === 'logs'
+          ? rows<OperationLogRow>('/api/operation-logs')
+          : optionalRows<OperationLogRow>('/api/operation-logs')
+        : Promise.resolve([]),
     ])
     setData({ products, customers, dcs, warehouses, bindings, routes, parameters, demands, inventories, shipments, allocations, shortages, alerts, results, backups, logs })
   }
@@ -3746,7 +3766,7 @@ function AppShell({ user, onLogout }: { user: User; onLogout: () => void }) {
 
   useEffect(() => {
     reload()
-      .catch(() => null)
+      .catch((error) => setLoadError(requestErrorMessage(error, '数据加载失败')))
       .finally(() => setLoading(false))
   }, [])
 
@@ -3793,6 +3813,15 @@ function AppShell({ user, onLogout }: { user: User; onLogout: () => void }) {
 
   function renderActiveView() {
     if (loading) return <main className="loading-screen">读取数据中</main>
+    if (loadError) {
+      return (
+        <main className="loading-screen">
+          <strong>数据加载失败</strong>
+          <span>{loadError}</span>
+        </main>
+      )
+    }
+
     switch (activeView) {
       case 'dashboard':
         return <DashboardPage data={data} onRecalculate={recalculate} busy={busy} />
