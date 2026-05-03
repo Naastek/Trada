@@ -1,5 +1,18 @@
 import { useEffect, useState } from 'react'
-import { ArrowLeftRight, ChevronDown, Home, LogOut, Menu, ShieldCheck, UserRound, Users, X } from 'lucide-react'
+import {
+  ArrowLeftRight,
+  ChevronDown,
+  Home,
+  LogOut,
+  Menu,
+  Palette,
+  PanelLeftClose,
+  PanelLeftOpen,
+  ShieldCheck,
+  UserRound,
+  Users,
+  X,
+} from 'lucide-react'
 import type { ModuleKey } from '@trada/shared/moduleAccess'
 
 import { getCurrentAccount, logout, type CurrentAccount } from './api'
@@ -9,6 +22,16 @@ import { Login } from './routes/Login'
 import { safeNextPath } from './routes/loginNextPath'
 
 type PassAuthView = 'account' | 'permissions'
+type ThemeMode = 'sage' | 'blue' | 'clay'
+
+const THEME_OPTIONS: Array<{ mode: ThemeMode; label: string }> = [
+  { mode: 'sage', label: '松石绿' },
+  { mode: 'blue', label: '海港蓝' },
+  { mode: 'clay', label: '暖陶土' },
+]
+
+const DEFAULT_THEME_MODE: ThemeMode = 'sage'
+const PASSAUTH_THEME_STORAGE_PREFIX = 'passauth-theme'
 
 const MODULES: Array<{ key: ModuleKey; label: string; href: string }> = [
   { key: 'formdesk', label: 'FormDesk', href: '/formdesk/' },
@@ -65,19 +88,60 @@ function moduleGrantEnabled(account: CurrentAccount, moduleKey: ModuleKey) {
   return account.grants.some((grant) => grant.moduleKey === moduleKey && grant.enabled)
 }
 
+function isThemeMode(value: string | null): value is ThemeMode {
+  return THEME_OPTIONS.some((option) => option.mode === value)
+}
+
+function getThemeStorageKey(account: CurrentAccount) {
+  return `${PASSAUTH_THEME_STORAGE_PREFIX}:${account.id}`
+}
+
+function readStoredThemeMode(account: CurrentAccount): ThemeMode {
+  try {
+    const storedTheme = window.localStorage.getItem(getThemeStorageKey(account))
+    return isThemeMode(storedTheme) ? storedTheme : DEFAULT_THEME_MODE
+  } catch {
+    return DEFAULT_THEME_MODE
+  }
+}
+
+function writeStoredThemeMode(account: CurrentAccount, themeMode: ThemeMode) {
+  try {
+    window.localStorage.setItem(getThemeStorageKey(account), themeMode)
+  } catch {
+    // Theme persistence is best-effort; the visible theme still updates for this session.
+  }
+}
+
 interface PassAuthSidebarProps {
   account: CurrentAccount
+  collapsed: boolean
   view: PassAuthView
   onLogout: () => void
+  onToggle: () => void
   onViewChange: (view: PassAuthView) => void
 }
 
-function PassAuthSidebar({ account, view, onLogout, onViewChange }: PassAuthSidebarProps) {
+function PassAuthSidebar({ account, collapsed, view, onLogout, onToggle, onViewChange }: PassAuthSidebarProps) {
   return (
     <aside className="passauth-sidebar" aria-label="PassAuth 侧边栏">
-      <div className="passauth-sidebar-brand">
-        <strong>PassAuth</strong>
-        <span>账号权限中心</span>
+      <div className="passauth-sidebar-top">
+        <div aria-hidden={collapsed ? 'true' : undefined} className="passauth-sidebar-brand">
+          <strong>PassAuth</strong>
+          <span>账号权限中心</span>
+        </div>
+        <button
+          aria-label={collapsed ? '展开菜单' : '折叠菜单'}
+          className="icon-button passauth-sidebar-toggle"
+          onClick={onToggle}
+          type="button"
+        >
+          {collapsed ? (
+            <PanelLeftOpen aria-hidden="true" size={16} />
+          ) : (
+            <PanelLeftClose aria-hidden="true" size={16} />
+          )}
+        </button>
       </div>
 
       <nav className="passauth-sidebar-nav" aria-label="PassAuth 导航">
@@ -87,7 +151,7 @@ function PassAuthSidebar({ account, view, onLogout, onViewChange }: PassAuthSide
           onClick={() => onViewChange('account')}
         >
           <Home aria-hidden="true" size={16} />
-          <span>我的账号</span>
+          <span className="passauth-nav-label">我的账号</span>
         </button>
         {account.isPlatformAdmin ? (
           <button
@@ -96,12 +160,12 @@ function PassAuthSidebar({ account, view, onLogout, onViewChange }: PassAuthSide
             onClick={() => onViewChange('permissions')}
           >
             <Users aria-hidden="true" size={16} />
-            <span>权限管理</span>
+            <span className="passauth-nav-label">权限管理</span>
           </button>
         ) : null}
       </nav>
 
-      <details className="sidebar-app-switch passauth-app-switch">
+      <details aria-hidden={collapsed ? 'true' : undefined} className="sidebar-app-switch passauth-app-switch">
         <summary className="sidebar-app-switch__summary">
           <span aria-hidden="true" className="sidebar-app-switch__icon">
             <ArrowLeftRight size={15} />
@@ -169,13 +233,54 @@ function ModuleAccessCard({ account }: { account: CurrentAccount }) {
   )
 }
 
-interface MyAccountDashboardProps {
-  account: CurrentAccount
-  onOpenPermissions: () => void
-  onPasswordChanged: () => void
+interface ThemePanelProps {
+  themeMode: ThemeMode
+  onThemeModeChange: (themeMode: ThemeMode) => void
 }
 
-function MyAccountDashboard({ account, onOpenPermissions, onPasswordChanged }: MyAccountDashboardProps) {
+function ThemePanel({ themeMode, onThemeModeChange }: ThemePanelProps) {
+  return (
+    <section className="message-panel account-card" aria-labelledby="theme-panel-title">
+      <div className="section-title-row">
+        <Palette aria-hidden="true" size={16} />
+        <div>
+          <h2 id="theme-panel-title">主题</h2>
+          <p className="muted theme-panel-copy">主题会按当前账号保存。</p>
+        </div>
+      </div>
+      <div className="theme-choice-group" role="group" aria-label="主题">
+        {THEME_OPTIONS.map((option) => (
+          <button
+            aria-pressed={themeMode === option.mode}
+            className={themeMode === option.mode ? 'theme-choice theme-choice--active' : 'theme-choice'}
+            key={option.mode}
+            onClick={() => onThemeModeChange(option.mode)}
+            type="button"
+          >
+            <span aria-hidden="true" className={`theme-choice__swatch theme-choice__swatch--${option.mode}`} />
+            <span>{option.label}</span>
+          </button>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+interface MyAccountDashboardProps {
+  account: CurrentAccount
+  themeMode: ThemeMode
+  onOpenPermissions: () => void
+  onPasswordChanged: () => void
+  onThemeModeChange: (themeMode: ThemeMode) => void
+}
+
+function MyAccountDashboard({
+  account,
+  themeMode,
+  onOpenPermissions,
+  onPasswordChanged,
+  onThemeModeChange,
+}: MyAccountDashboardProps) {
   return (
     <section className="account-dashboard" aria-labelledby="my-account-title">
       <header className="admin-header account-dashboard-header">
@@ -224,6 +329,7 @@ function MyAccountDashboard({ account, onOpenPermissions, onPasswordChanged }: M
       </div>
 
       <ChangeOwnPasswordPanel onPasswordChanged={onPasswordChanged} />
+      <ThemePanel themeMode={themeMode} onThemeModeChange={onThemeModeChange} />
     </section>
   )
 }
@@ -236,7 +342,9 @@ interface PassAuthWorkspaceProps {
 
 function PassAuthWorkspace({ account, onLogout, onPasswordChanged }: PassAuthWorkspaceProps) {
   const [view, setView] = useState<PassAuthView>('account')
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const [themeMode, setThemeMode] = useState<ThemeMode>(() => readStoredThemeMode(account))
   const activeViewLabel = view === 'permissions' ? '权限管理' : '我的账号'
 
   useEffect(() => {
@@ -249,12 +357,21 @@ function PassAuthWorkspace({ account, onLogout, onPasswordChanged }: PassAuthWor
     setMobileMenuOpen(false)
   }, [view])
 
+  useEffect(() => {
+    setThemeMode(readStoredThemeMode(account))
+  }, [account])
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = themeMode
+    writeStoredThemeMode(account, themeMode)
+  }, [account, themeMode])
+
   function changeView(nextView: PassAuthView) {
     setView(nextView)
   }
 
   return (
-    <div className="passauth-layout">
+    <div className={sidebarCollapsed ? 'passauth-layout passauth-layout--sidebar-collapsed' : 'passauth-layout'}>
       <header className="mobile-header passauth-mobile-header">
         <div className="mobile-header__brand">
           <strong>PassAuth</strong>
@@ -316,15 +433,24 @@ function PassAuthWorkspace({ account, onLogout, onPasswordChanged }: PassAuthWor
           </nav>
         ) : null}
       </header>
-      <PassAuthSidebar account={account} view={view} onLogout={onLogout} onViewChange={changeView} />
+      <PassAuthSidebar
+        account={account}
+        collapsed={sidebarCollapsed}
+        view={view}
+        onLogout={onLogout}
+        onToggle={() => setSidebarCollapsed((current) => !current)}
+        onViewChange={changeView}
+      />
       <main className="passauth-main">
         {view === 'permissions' && account.isPlatformAdmin ? (
           <IdManager currentAccount={account} />
         ) : (
           <MyAccountDashboard
             account={account}
+            themeMode={themeMode}
             onOpenPermissions={() => setView('permissions')}
             onPasswordChanged={onPasswordChanged}
+            onThemeModeChange={setThemeMode}
           />
         )}
       </main>

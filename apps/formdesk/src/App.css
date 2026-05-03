@@ -2574,6 +2574,7 @@ button {
     color: var(--color-heading);
     font-weight: 650;
     text-align: left;
+    text-decoration: none;
   }
 
   .mobile-menu__item--active {
@@ -2583,6 +2584,12 @@ button {
 
   .mobile-menu__item--logout {
     color: var(--color-danger);
+  }
+
+  .mobile-menu__item strong {
+    margin-left: auto;
+    color: var(--color-text-muted);
+    font-size: 11px;
   }
 
   .main-area,

@@ -6,6 +6,9 @@ import { URL } from 'node:url'
 const html = await readFile(new URL('./index.html', import.meta.url), 'utf8')
 const formDeskApp = await readFile(new URL('../../formdesk/src/App.tsx', import.meta.url), 'utf8')
 const stokaApp = await readFile(new URL('../../stoka/src/App.tsx', import.meta.url), 'utf8')
+const platformApp = await readFile(new URL('../src/App.tsx', import.meta.url), 'utf8')
+const platformStyles = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8')
+const designSystem = await readFile(new URL('../../../docs/ui/trada-ui-design-system.md', import.meta.url), 'utf8')
 
 test('root page checks PassAuth session before showing the Trada launcher', () => {
   assert.match(html, /恒伟实创贸易数字化解决方案/)
@@ -60,7 +63,7 @@ test('app sidebars expose a C-mode app switch menu above the account footer', ()
   assert.doesNotMatch(formDeskApp, /className="sidebar-app-switch__target"/)
   assert.doesNotMatch(formDeskApp, /app-switch-menu/)
   assert.doesNotMatch(formDeskApp, /className="brand brand-switcher__summary"/)
-  assert.match(formDeskApp, /className="mobile-header__brand mobile-header__brand--link"[\s\S]*href="\/stoka\/"/)
+  assert.doesNotMatch(formDeskApp, /className="mobile-header__brand mobile-header__brand--link"/)
   assert.match(stokaApp, /className="brand-block"/)
   assert.match(
     stokaApp,
@@ -70,6 +73,53 @@ test('app sidebars expose a C-mode app switch menu above the account footer', ()
   assert.doesNotMatch(stokaApp, /className="sidebar-app-switch__target"/)
   assert.doesNotMatch(stokaApp, /app-switch-menu/)
   assert.doesNotMatch(stokaApp, /className="brand brand-switcher__summary"/)
+})
+
+test('desktop sidebars implement the required unified collapse control', () => {
+  assert.match(designSystem, /桌面端侧栏必须支持折叠/)
+  assert.match(designSystem, /折叠控件必须放在侧栏品牌区同一行/)
+  assert.match(formDeskApp, /PanelLeftClose/)
+  assert.match(formDeskApp, /PanelLeftOpen/)
+  assert.match(formDeskApp, /aria-label=\{collapsed \? '展开菜单' : '折叠菜单'\}/)
+  assert.match(stokaApp, /PanelLeftClose/)
+  assert.match(stokaApp, /PanelLeftOpen/)
+  assert.match(stokaApp, /sidebarCollapsed \? '展开导航' : '收起导航'/)
+  assert.match(platformApp, /PanelLeftClose/)
+  assert.match(platformApp, /PanelLeftOpen/)
+  assert.match(platformApp, /aria-label=\{collapsed \? '展开菜单' : '折叠菜单'\}/)
+})
+
+test('mobile menus keep app switching available when desktop sidebars are hidden', () => {
+  assert.match(designSystem, /移动菜单必须提供软件切换入口/)
+  assert.match(
+    formDeskApp,
+    /const APP_SWITCH_OPTIONS = \[[\s\S]*href: '\/formdesk\/'[\s\S]*label: 'FormDesk'[\s\S]*description: '制单'[\s\S]*current: true[\s\S]*href: '\/stoka\/'[\s\S]*label: 'Stoka'[\s\S]*description: '计划'[\s\S]*href: '\/passauth\/'[\s\S]*label: 'PassAuth'[\s\S]*description: '账号'/,
+  )
+  assert.match(
+    formDeskApp,
+    /<nav aria-label="手机导航"[\s\S]*APP_SWITCH_OPTIONS\.map\(\(option\) => \([\s\S]*href=\{option\.href\}[\s\S]*role="menuitem"[\s\S]*\{option\.label\}[\s\S]*\{option\.description\}/,
+  )
+  assert.match(
+    stokaApp,
+    /const APP_SWITCH_OPTIONS = \[[\s\S]*href: '\/stoka\/'[\s\S]*label: 'Stoka'[\s\S]*description: '计划'[\s\S]*current: true[\s\S]*href: '\/formdesk\/'[\s\S]*label: 'FormDesk'[\s\S]*description: '制单'[\s\S]*href: '\/passauth\/'[\s\S]*label: 'PassAuth'[\s\S]*description: '账号'/,
+  )
+  assert.match(
+    stokaApp,
+    /<nav aria-label="手机导航"[\s\S]*APP_SWITCH_OPTIONS\.map\(\(option\) => \([\s\S]*href=\{option\.href\}[\s\S]*role="menuitem"[\s\S]*\{option\.label\}[\s\S]*\{option\.description\}/,
+  )
+  assert.match(
+    platformApp,
+    /<nav aria-label="手机导航"[\s\S]*href=\{option\.href\}[\s\S]*\{option\.label\}[\s\S]*\{option\.description\}/,
+  )
+})
+
+test('PassAuth implements the unified account-scoped theme model', () => {
+  assert.match(designSystem, /主题只有 `sage`、`blue`、`clay`，且按账号保存/)
+  assert.match(platformApp, /type ThemeMode = 'sage' \| 'blue' \| 'clay'/)
+  assert.match(platformApp, /PASSAUTH_THEME_STORAGE_PREFIX = 'passauth-theme'/)
+  assert.match(platformApp, /document\.documentElement\.dataset\.theme = themeMode/)
+  assert.match(platformStyles, /:root\[data-theme='blue'\]/)
+  assert.match(platformStyles, /:root\[data-theme='clay'\]/)
 })
 
 test('app switcher uses the PassAuth session with direct navigation', () => {

@@ -484,6 +484,18 @@ describe('App', () => {
     expect(switcherScope.queryByText('管理')).not.toBeInTheDocument()
   })
 
+  it('keeps software switching available inside the mobile menu', async () => {
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
+
+    expect(screen.getByRole('menuitem', { name: 'FormDesk 制单' })).toHaveAttribute('href', '/formdesk/')
+    expect(screen.getByRole('menuitem', { name: 'Stoka 计划' })).toHaveAttribute('href', '/stoka/')
+    expect(screen.getByRole('menuitem', { name: 'PassAuth 账号' })).toHaveAttribute('href', '/passauth/')
+  })
+
   it('routes to PassAuth on logout', async () => {
     window.sessionStorage.setItem(
       'formdesk:bootstrap-cache',

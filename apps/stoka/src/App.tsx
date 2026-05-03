@@ -1,8 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
-  AlertTriangle,
   ArrowLeftRight,
-  Boxes,
   ChevronDown,
   ChevronRight,
   ClipboardList,
@@ -10,7 +8,6 @@ import {
   Edit3,
   FileClock,
   Home,
-  ListChecks,
   ListFilter,
   LogOut,
   Menu,
@@ -340,12 +337,9 @@ const navGroups: NavGroup[] = [
     ],
   },
   {
-    label: '建议与预警',
+    label: '结果工作区',
     items: [
-      { id: 'result', label: '建议总览', icon: Search },
-      { id: 'allocations', label: '分配建议', icon: Boxes },
-      { id: 'shortages', label: '缺口列表', icon: ListChecks },
-      { id: 'alerts', label: '预警中心', icon: AlertTriangle },
+      { id: 'result', label: '结果工作区', icon: Search },
     ],
   },
   {
@@ -366,10 +360,40 @@ const navGroups: NavGroup[] = [
 ]
 
 const defaultActiveView = 'dashboard'
+const APP_SWITCH_OPTIONS = [
+  { href: '/stoka/', label: 'Stoka', description: '计划', current: true },
+  { href: '/formdesk/', label: 'FormDesk', description: '制单' },
+  { href: '/passauth/', label: 'PassAuth', description: '账号' },
+]
 const activeViewStoragePrefix = 'stoka:active-view:'
+const resultTabStoragePrefix = 'stoka:result-tab:'
+type ResultWorkspaceTab = 'shortages' | 'allocations' | 'alerts'
+const resultWorkspaceTabs: readonly ResultWorkspaceTab[] = ['shortages', 'allocations', 'alerts']
+
+const legacyResultViewTabs: Record<string, ResultWorkspaceTab> = {
+  allocations: 'allocations',
+  shortages: 'shortages',
+  alerts: 'alerts',
+}
+
+function resultTabFromView(viewId: string): ResultWorkspaceTab | null {
+  return legacyResultViewTabs[viewId] ?? null
+}
+
+function normalizeActiveView(viewId: string) {
+  return resultTabFromView(viewId) ? 'result' : viewId
+}
 
 function activeViewStorageKey(user: User) {
   return `${activeViewStoragePrefix}${user.id || user.username}`
+}
+
+function resultTabStorageKey(user: User) {
+  return `${resultTabStoragePrefix}${user.id || user.username}`
+}
+
+function isResultWorkspaceTab(value: string | null): value is ResultWorkspaceTab {
+  return resultWorkspaceTabs.includes(value as ResultWorkspaceTab)
 }
 
 function canAccessView(viewId: string, role: string) {
@@ -381,9 +405,31 @@ function canAccessView(viewId: string, role: string) {
 function readStoredActiveView(user: User) {
   try {
     const storedView = localStorage.getItem(activeViewStorageKey(user))
-    return storedView && canAccessView(storedView, user.role) ? storedView : defaultActiveView
+    const normalizedView = storedView ? normalizeActiveView(storedView) : ''
+    return normalizedView && canAccessView(normalizedView, user.role) ? normalizedView : defaultActiveView
   } catch {
     return defaultActiveView
+  }
+}
+
+function readStoredResultTab(user: User): ResultWorkspaceTab {
+  try {
+    const storedView = localStorage.getItem(activeViewStorageKey(user))
+    const legacyTab = storedView ? resultTabFromView(storedView) : null
+    if (legacyTab) return legacyTab
+
+    const storedTab = localStorage.getItem(resultTabStorageKey(user))
+    return isResultWorkspaceTab(storedTab) ? storedTab : 'shortages'
+  } catch {
+    return 'shortages'
+  }
+}
+
+function writeStoredResultTab(user: User, tab: ResultWorkspaceTab) {
+  try {
+    localStorage.setItem(resultTabStorageKey(user), tab)
+  } catch {
+    // Ignore storage failures so tab changes still work in the current page.
   }
 }
 
@@ -1210,23 +1256,46 @@ function ResultPage({
   data,
   onRecalculate,
   busy,
+  activeTab,
+  onTabChange,
 }: {
   data: AppData
   onRecalculate: (filters?: ResultFilters) => Promise<void>
   busy: boolean
+  activeTab: ResultWorkspaceTab
+  onTabChange: (tab: ResultWorkspaceTab) => void
 }) {
   const [filters, setFilters] = useState<ResultFilters>({})
   const customerOptions = activeCustomers(data)
   const filteredDcs = filters.customerId ? customerDcs(data, filters.customerId) : data.dcs.filter((row) => row.status === 'active')
   const filteredProducts = filters.customerId ? customerProducts(data, filters.customerId) : activeProducts(data)
+  const totalShortage = data.results.reduce((sum, row) => sum + n(row.shortageQtyTon), 0)
+  const totalAllocated = data.allocations.reduce((sum, row) => sum + n(row.allocated_qty_ton), 0)
+  const openAlerts = data.alerts.filter((alert) => alert.status === 'open')
+  const urgentAlerts = data.alerts.filter((alert) => ['P0', 'P1'].includes(alert.risk_level))
+  const tabs: Array<{ id: ResultWorkspaceTab; label: string }> = [
+    { id: 'shortages', label: '缺口与建议' },
+    { id: 'allocations', label: '分配明细' },
+    { id: 'alerts', label: '预警中心' },
+  ]
 
   return (
     <Page
-      eyebrow="SUGGESTION"
-      title="建议总览"
+      eyebrow="RESULT"
+      title="结果工作区"
       action={<button className="primary-button" onClick={() => void onRecalculate(filters)} disabled={busy}>{busy ? '计算中' : '重新计算'}</button>}
     >
       <div className="stack">
+        <StatGrid
+          stats={[
+            { label: '缺口条目', value: data.results.length, tone: data.results.length > 0 ? 'danger' : 'ok' },
+            { label: '总缺口', value: ton(totalShortage), tone: totalShortage > 0 ? 'danger' : 'ok' },
+            { label: '已分配吨数', value: ton(totalAllocated) },
+            { label: '分配明细', value: data.allocations.length },
+            { label: '未处理预警', value: openAlerts.length, tone: openAlerts.length > 0 ? 'danger' : 'ok' },
+            { label: '高优先级', value: urgentAlerts.length, tone: urgentAlerts.length > 0 ? 'danger' : 'ok' },
+          ]}
+        />
         <Panel title="筛选条件">
           <div className="form-grid form-grid--filters">
             <Field label="需求日期" type="date" value={filters.date ?? ''} onChange={(date) => setFilters((prev) => ({ ...prev, date }))} />
@@ -1250,23 +1319,53 @@ function ResultPage({
             />
           </div>
         </Panel>
-        <Panel title="缺口结果">
-          <DataTable
-            rows={data.results as unknown as Record<string, unknown>[]}
-            columns={[
-              { key: 'customerName', title: '客户', render: (row) => String(row.customerName) },
-              { key: 'dcName', title: 'DC', render: (row) => cleanDcDisplay(String(row.dcName), String(row.customerName)) },
-              { key: 'productName', title: '产品', render: (row) => String(row.productName) },
-              { key: 'demandDate', title: '日期', render: (row) => dateOnly(String(row.demandDate)) },
-              { key: 'requiredQtyTon', title: '需求', render: (row) => ton(row.requiredQtyTon) },
-              { key: 'allocatedQtyTon', title: '已分配', render: (row) => ton(row.allocatedQtyTon) },
-              { key: 'shortageQtyTon', title: '缺口', render: (row) => ton(row.shortageQtyTon) },
-              { key: 'riskLevel', title: '等级', render: (row) => <Badge value={String(row.riskLevel)} /> },
-              { key: 'reason', title: '原因', render: (row) => String(row.reason) },
-              { key: 'suggestedAction', title: '建议', render: (row) => String(row.suggestedAction) },
-            ]}
-          />
-        </Panel>
+        <div className="result-tabs" role="tablist" aria-label="结果工作区视图">
+          {tabs.map((tab) => (
+            <button
+              key={tab.id}
+              id={`result-tab-${tab.id}`}
+              role="tab"
+              type="button"
+              aria-selected={activeTab === tab.id}
+              aria-controls={`result-panel-${tab.id}`}
+              className={activeTab === tab.id ? 'result-tab result-tab--active' : 'result-tab'}
+              onClick={() => onTabChange(tab.id)}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+        {activeTab === 'shortages' ? (
+          <div id="result-panel-shortages" role="tabpanel" aria-labelledby="result-tab-shortages">
+            <Panel title="缺口与建议">
+              <DataTable
+                rows={data.results as unknown as Record<string, unknown>[]}
+                columns={[
+                  { key: 'customerName', title: '客户', render: (row) => String(row.customerName) },
+                  { key: 'dcName', title: 'DC', render: (row) => cleanDcDisplay(String(row.dcName), String(row.customerName)) },
+                  { key: 'productName', title: '产品', render: (row) => String(row.productName) },
+                  { key: 'demandDate', title: '日期', render: (row) => dateOnly(String(row.demandDate)) },
+                  { key: 'requiredQtyTon', title: '需求', render: (row) => ton(row.requiredQtyTon) },
+                  { key: 'allocatedQtyTon', title: '已分配', render: (row) => ton(row.allocatedQtyTon) },
+                  { key: 'shortageQtyTon', title: '缺口', render: (row) => ton(row.shortageQtyTon) },
+                  { key: 'riskLevel', title: '等级', render: (row) => <Badge value={String(row.riskLevel)} /> },
+                  { key: 'reason', title: '原因', render: (row) => String(row.reason) },
+                  { key: 'suggestedAction', title: '建议动作', render: (row) => String(row.suggestedAction) },
+                ]}
+              />
+            </Panel>
+          </div>
+        ) : null}
+        {activeTab === 'allocations' ? (
+          <div id="result-panel-allocations" role="tabpanel" aria-labelledby="result-tab-allocations">
+            <AllocationPanel data={data} />
+          </div>
+        ) : null}
+        {activeTab === 'alerts' ? (
+          <div id="result-panel-alerts" role="tabpanel" aria-labelledby="result-tab-alerts">
+            <AlertWorkspaceContent data={data} />
+          </div>
+        ) : null}
       </div>
     </Page>
   )
@@ -2526,49 +2625,23 @@ function SystemSettingsPage({
   )
 }
 
-function AllocationPage({ data }: { data: AppData }) {
+function AllocationPanel({ data }: { data: AppData }) {
   return (
-    <Page eyebrow="ALLOCATION" title="库存分配建议">
-      <Panel title="分配列表">
-        <DataTable
-          rows={data.allocations as unknown as Record<string, unknown>[]}
-          columns={[
-            { key: 'customer', title: '客户', render: (row) => customerName(data, String(row.customer_id)) },
-            { key: 'dc', title: 'DC', render: (row) => dcName(data, String(row.dc_id)) },
-            { key: 'product', title: '产品', render: (row) => productName(data, String(row.product_id)) },
-            { key: 'source', title: '来源', render: (row) => row.source_type === 'shipment' ? '未来供应' : '当前库存' },
-            { key: 'warehouse', title: '来源仓', render: (row) => warehouseName(data, String(row.source_warehouse_id)) },
-            { key: 'required', title: '需求日', render: (row) => dateOnly(String(row.required_date)) },
-            { key: 'available', title: '可用日', render: (row) => dateOnly(String(row.available_date)) },
-            { key: 'qty', title: '分配吨数', render: (row) => ton(row.allocated_qty_ton) },
-          ]}
-        />
-      </Panel>
-    </Page>
-  )
-}
-
-function ShortagePage({ data }: { data: AppData }) {
-  return (
-    <Page eyebrow="SHORTAGE" title="缺口列表">
-      <Panel title="缺口明细">
-        <DataTable
-          rows={data.shortages as unknown as Record<string, unknown>[]}
-          columns={[
-            { key: 'customer', title: '客户', render: (row) => customerName(data, String(row.customer_id)) },
-            { key: 'dc', title: 'DC', render: (row) => dcName(data, String(row.dc_id)) },
-            { key: 'product', title: '产品', render: (row) => productName(data, String(row.product_id)) },
-            { key: 'date', title: '需求日', render: (row) => dateOnly(String(row.demand_date)) },
-            { key: 'required', title: '需求', render: (row) => ton(row.required_qty_ton) },
-            { key: 'allocated', title: '已分配', render: (row) => ton(row.allocated_qty_ton) },
-            { key: 'shortage', title: '缺口', render: (row) => ton(row.shortage_qty_ton) },
-            { key: 'risk', title: '等级', render: (row) => <Badge value={String(row.risk_level)} /> },
-            { key: 'reason', title: '原因', render: (row) => String(row.reason) },
-            { key: 'action', title: '建议动作', render: (row) => String(row.suggested_action) },
-          ]}
-        />
-      </Panel>
-    </Page>
+    <Panel title="库存分配明细">
+      <DataTable
+        rows={data.allocations as unknown as Record<string, unknown>[]}
+        columns={[
+          { key: 'customer', title: '客户', render: (row) => customerName(data, String(row.customer_id)) },
+          { key: 'dc', title: 'DC', render: (row) => dcName(data, String(row.dc_id)) },
+          { key: 'product', title: '产品', render: (row) => productName(data, String(row.product_id)) },
+          { key: 'source', title: '来源', render: (row) => row.source_type === 'shipment' ? '未来供应' : '当前库存' },
+          { key: 'warehouse', title: '来源仓', render: (row) => warehouseName(data, String(row.source_warehouse_id)) },
+          { key: 'required', title: '需求日', render: (row) => dateOnly(String(row.required_date)) },
+          { key: 'available', title: '可用日', render: (row) => dateOnly(String(row.available_date)) },
+          { key: 'qty', title: '分配吨数', render: (row) => ton(row.allocated_qty_ton) },
+        ]}
+      />
+    </Panel>
   )
 }
 
@@ -2578,7 +2651,7 @@ type AlertFilters = {
   status: string
 }
 
-function AlertPage({ data }: { data: AppData }) {
+function AlertWorkspaceContent({ data }: { data: AppData }) {
   const [filters, setFilters] = useState<AlertFilters>({ riskLevel: '', alertType: '', status: '' })
   const visibleAlerts = data.alerts.filter((alert) => {
     if (filters.riskLevel && alert.risk_level !== filters.riskLevel) return false
@@ -2591,58 +2664,56 @@ function AlertPage({ data }: { data: AppData }) {
   const masterDataAlerts = data.alerts.filter((alert) => alert.alert_type.startsWith('master_data'))
 
   return (
-    <Page eyebrow="ALERT" title="预警中心">
-      <div className="stack">
-        <StatGrid
-          stats={[
-            { label: '未处理预警', value: openAlerts.length, tone: openAlerts.length > 0 ? 'danger' : 'ok' },
-            { label: '高优先级', value: urgentAlerts.length, tone: urgentAlerts.length > 0 ? 'danger' : 'ok' },
-            { label: '主数据预警', value: masterDataAlerts.length, tone: masterDataAlerts.length > 0 ? 'danger' : 'ok' },
-            { label: '当前筛选结果', value: `${visibleAlerts.length} / ${data.alerts.length}` },
+    <div className="stack">
+      <StatGrid
+        stats={[
+          { label: '未处理预警', value: openAlerts.length, tone: openAlerts.length > 0 ? 'danger' : 'ok' },
+          { label: '高优先级', value: urgentAlerts.length, tone: urgentAlerts.length > 0 ? 'danger' : 'ok' },
+          { label: '主数据预警', value: masterDataAlerts.length, tone: masterDataAlerts.length > 0 ? 'danger' : 'ok' },
+          { label: '当前筛选结果', value: `${visibleAlerts.length} / ${data.alerts.length}` },
+        ]}
+      />
+      <Panel title="预警筛选">
+        <div className="form-grid form-grid--filters">
+          <SelectField
+            label="风险等级"
+            value={filters.riskLevel}
+            onChange={(riskLevel) => setFilters((prev) => ({ ...prev, riskLevel }))}
+            options={alertRiskOptions}
+          />
+          <SelectField
+            label="预警类型"
+            value={filters.alertType}
+            onChange={(alertType) => setFilters((prev) => ({ ...prev, alertType }))}
+            options={alertTypeOptions}
+          />
+          <SelectField
+            label="处理状态"
+            value={filters.status}
+            onChange={(status) => setFilters((prev) => ({ ...prev, status }))}
+            options={alertStatusOptions}
+          />
+        </div>
+      </Panel>
+      <Panel title="预警列表">
+        <DataTable
+          rows={visibleAlerts as unknown as Record<string, unknown>[]}
+          empty="暂无匹配预警"
+          columns={[
+            { key: 'type', title: '类型', render: (row) => alertTypeLabel(row.alert_type) },
+            { key: 'risk', title: '等级', render: (row) => <Badge value={String(row.risk_level)} /> },
+            { key: 'customer', title: '客户', render: (row) => customerName(data, String(row.customer_id ?? '')) },
+            { key: 'dc', title: 'DC', render: (row) => dcName(data, String(row.dc_id ?? '')) },
+            { key: 'product', title: '产品', render: (row) => productName(data, String(row.product_id ?? '')) },
+            { key: 'qty', title: '影响吨数', render: (row) => row.affected_qty_ton ? ton(row.affected_qty_ton) : '-' },
+            { key: 'date', title: '影响日期', render: (row) => dateOnly(String(row.affected_date ?? '')) },
+            { key: 'reason', title: '原因', render: (row) => String(row.reason) },
+            { key: 'action', title: '建议动作', render: (row) => String(row.suggested_action) },
+            { key: 'status', title: '状态', render: (row) => <Badge value={String(row.status)} /> },
           ]}
         />
-        <Panel title="预警筛选">
-          <div className="form-grid form-grid--filters">
-            <SelectField
-              label="风险等级"
-              value={filters.riskLevel}
-              onChange={(riskLevel) => setFilters((prev) => ({ ...prev, riskLevel }))}
-              options={alertRiskOptions}
-            />
-            <SelectField
-              label="预警类型"
-              value={filters.alertType}
-              onChange={(alertType) => setFilters((prev) => ({ ...prev, alertType }))}
-              options={alertTypeOptions}
-            />
-            <SelectField
-              label="处理状态"
-              value={filters.status}
-              onChange={(status) => setFilters((prev) => ({ ...prev, status }))}
-              options={alertStatusOptions}
-            />
-          </div>
-        </Panel>
-        <Panel title="预警列表">
-          <DataTable
-            rows={visibleAlerts as unknown as Record<string, unknown>[]}
-            empty="暂无匹配预警"
-            columns={[
-              { key: 'type', title: '类型', render: (row) => alertTypeLabel(row.alert_type) },
-              { key: 'risk', title: '等级', render: (row) => <Badge value={String(row.risk_level)} /> },
-              { key: 'customer', title: '客户', render: (row) => customerName(data, String(row.customer_id ?? '')) },
-              { key: 'dc', title: 'DC', render: (row) => dcName(data, String(row.dc_id ?? '')) },
-              { key: 'product', title: '产品', render: (row) => productName(data, String(row.product_id ?? '')) },
-              { key: 'qty', title: '影响吨数', render: (row) => row.affected_qty_ton ? ton(row.affected_qty_ton) : '-' },
-              { key: 'date', title: '影响日期', render: (row) => dateOnly(String(row.affected_date ?? '')) },
-              { key: 'reason', title: '原因', render: (row) => String(row.reason) },
-              { key: 'action', title: '建议动作', render: (row) => String(row.suggested_action) },
-              { key: 'status', title: '状态', render: (row) => <Badge value={String(row.status)} /> },
-            ]}
-          />
-        </Panel>
-      </div>
-    </Page>
+      </Panel>
+    </div>
   )
 }
 
@@ -3596,6 +3667,7 @@ function LogsPage({ data }: { data: AppData }) {
 
 function AppShell({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [activeView, setActiveView] = useState(() => readStoredActiveView(user))
+  const [resultTab, setResultTab] = useState<ResultWorkspaceTab>(() => readStoredResultTab(user))
   const [data, setData] = useState<AppData>(emptyData)
   const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -3688,11 +3760,23 @@ function AppShell({ user, onLogout }: { user: User; onLogout: () => void }) {
   }, [sidebarCollapsed])
 
   useEffect(() => {
-    if (!canAccessView(activeView, user.role)) {
+    writeStoredResultTab(user, resultTab)
+  }, [resultTab, user])
+
+  useEffect(() => {
+    const normalizedView = normalizeActiveView(activeView)
+    if (normalizedView !== activeView) {
+      const legacyTab = resultTabFromView(activeView)
+      if (legacyTab) setResultTab(legacyTab)
+      setActiveView(normalizedView)
+      return
+    }
+
+    if (!canAccessView(normalizedView, user.role)) {
       setActiveView(defaultActiveView)
       return
     }
-    writeStoredActiveView(user, activeView)
+    writeStoredActiveView(user, normalizedView)
   }, [activeView, user])
 
   useEffect(() => {
@@ -3713,7 +3797,7 @@ function AppShell({ user, onLogout }: { user: User; onLogout: () => void }) {
       case 'dashboard':
         return <DashboardPage data={data} onRecalculate={recalculate} busy={busy} />
       case 'result':
-        return <ResultPage data={data} onRecalculate={recalculate} busy={busy} />
+        return <ResultPage data={data} onRecalculate={recalculate} busy={busy} activeTab={resultTab} onTabChange={setResultTab} />
       case 'parameters':
         return <ParameterPage data={data} reload={reload} />
       case 'settings':
@@ -3735,11 +3819,11 @@ function AppShell({ user, onLogout }: { user: User; onLogout: () => void }) {
       case 'shipments':
         return <ShipmentPage data={data} reload={reload} />
       case 'allocations':
-        return <AllocationPage data={data} />
+        return <ResultPage data={data} onRecalculate={recalculate} busy={busy} activeTab="allocations" onTabChange={setResultTab} />
       case 'shortages':
-        return <ShortagePage data={data} />
+        return <ResultPage data={data} onRecalculate={recalculate} busy={busy} activeTab="shortages" onTabChange={setResultTab} />
       case 'alerts':
-        return <AlertPage data={data} />
+        return <ResultPage data={data} onRecalculate={recalculate} busy={busy} activeTab="alerts" onTabChange={setResultTab} />
       case 'master':
         return <MasterDataPage data={data} reload={reload} />
       case 'customers':
@@ -3786,6 +3870,20 @@ function AppShell({ user, onLogout }: { user: User; onLogout: () => void }) {
                 )
               }),
             )}
+            {APP_SWITCH_OPTIONS.map((option) => (
+              <a
+                aria-current={option.current ? 'page' : undefined}
+                aria-label={`${option.label} ${option.description}`}
+                className="mobile-menu__item"
+                href={option.href}
+                key={option.label}
+                onClick={option.current ? (event) => event.preventDefault() : undefined}
+                role="menuitem"
+              >
+                <span>{option.label}</span>
+                <strong>{option.description}</strong>
+              </a>
+            ))}
             <button
               className="mobile-menu__item mobile-menu__item--logout"
               onClick={() => void logout()}

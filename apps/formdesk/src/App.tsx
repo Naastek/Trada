@@ -147,6 +147,11 @@ const RAW_INPUT_TEMPLATE = `产品：
 
 const BLANK_PREVIEW_VALUE = '\u200b'
 const APP_NAME = 'FormDesk'
+const APP_SWITCH_OPTIONS = [
+  { href: '/formdesk/', label: 'FormDesk', description: '制单', current: true },
+  { href: '/stoka/', label: 'Stoka', description: '计划' },
+  { href: '/passauth/', label: 'PassAuth', description: '账号' },
+]
 const THEME_STORAGE_KEY = 'formdesk-theme'
 const LEGACY_THEME_STORAGE_KEY = 'trada-theme'
 const PREVIEW_FIELDS: PreviewEditableField[] = [
@@ -1155,14 +1160,10 @@ function MobileHeader({
 
   return (
     <header className="mobile-header">
-      <a
-        aria-label="切换到 Stoka"
-        className="mobile-header__brand mobile-header__brand--link"
-        href="/stoka/"
-      >
+      <div className="mobile-header__brand">
         <strong>{APP_NAME}</strong>
         <span>{viewLabel(activeView)}</span>
-      </a>
+      </div>
       <button
         aria-expanded={menuOpen}
         aria-label={menuOpen ? '关闭手机菜单' : '打开手机菜单'}
@@ -1191,6 +1192,20 @@ function MobileHeader({
               </button>
             )
           })}
+          {APP_SWITCH_OPTIONS.map((option) => (
+            <a
+              aria-current={option.current ? 'page' : undefined}
+              aria-label={`${option.label} ${option.description}`}
+              className="mobile-menu__item"
+              href={option.href}
+              key={option.label}
+              onClick={option.current ? (event) => event.preventDefault() : undefined}
+              role="menuitem"
+            >
+              <span>{option.label}</span>
+              <strong>{option.description}</strong>
+            </a>
+          ))}
           <button className="mobile-menu__item mobile-menu__item--logout" onClick={onLogout} role="menuitem" type="button">
             <LogOut aria-hidden="true" size={16} />
             <span>退出登录</span>

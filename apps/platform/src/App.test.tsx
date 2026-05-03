@@ -256,6 +256,27 @@ async function openAccountDetail(user: ReturnType<typeof userEvent.setup>, usern
 describe('PassAuth UI', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
+    const localStorageStore = new Map<string, string>()
+    const localStorageMock: Storage = {
+      get length() {
+        return localStorageStore.size
+      },
+      clear: vi.fn(() => localStorageStore.clear()),
+      getItem: vi.fn((key: string) => localStorageStore.get(key) ?? null),
+      key: vi.fn((index: number) => Array.from(localStorageStore.keys())[index] ?? null),
+      removeItem: vi.fn((key: string) => {
+        localStorageStore.delete(key)
+      }),
+      setItem: vi.fn((key: string, value: string) => {
+        localStorageStore.set(key, value)
+      }),
+    }
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      value: localStorageMock,
+    })
+    window.localStorage.removeItem('passauth-theme:auth-user-admin')
+    document.documentElement.removeAttribute('data-theme')
     window.history.replaceState(null, '', '/')
   })
 
@@ -704,6 +725,41 @@ describe('PassAuth UI', () => {
     expect(appStyles).toContain('--sidebar-width: 210px;')
     expect(appStyles).toContain('--sidebar-collapsed-width: 72px;')
     expect(appStyles).toContain('grid-template-columns: var(--sidebar-width) minmax(0, 1fr);')
+  })
+
+  it('supports the unified desktop sidebar collapse control for PassAuth', async () => {
+    const user = userEvent.setup()
+    mockFetchForAdmin()
+
+    const { container } = render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '我的账号' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '折叠菜单' })).toBeInTheDocument()
+    expect(container.querySelector('.passauth-layout--sidebar-collapsed')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '折叠菜单' }))
+
+    expect(container.querySelector('.passauth-layout--sidebar-collapsed')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '展开菜单' })).toBeInTheDocument()
+  })
+
+  it('uses the account-scoped unified theme choices for PassAuth', async () => {
+    const user = userEvent.setup()
+    mockFetchForAdmin()
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '我的账号' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: '主题' })).toBeInTheDocument()
+    expect(screen.getByText('主题会按当前账号保存。')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '海港蓝' }))
+
+    expect(document.documentElement).toHaveAttribute('data-theme', 'blue')
+    expect(window.localStorage.getItem('passauth-theme:auth-user-admin')).toBe('blue')
+    expect(appStyles).toContain(":root[data-theme='blue']")
+    expect(appStyles).toContain(":root[data-theme='clay']")
+    expect(appStyles).not.toContain(":root[data-theme='dark']")
   })
 
   it('uses the unified mobile top menu for PassAuth instead of a full-width mobile sidebar', async () => {
