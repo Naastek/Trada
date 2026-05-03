@@ -13,7 +13,8 @@ ssh_key="${TRADA_DEPLOY_SSH_KEY:-$repo_root/.private/ops/keys/default.pem}"
 remote="${TRADA_DEPLOY_REMOTE:-ubuntu@111.231.23.215}"
 remote_root="${TRADA_DEPLOY_REMOTE_ROOT:-/opt/trada}"
 ssh_port="${TRADA_DEPLOY_SSH_PORT:-22}"
-ssh_cmd="ssh -i $ssh_key -p $ssh_port"
+ssh_args=(-i "$ssh_key" -p "$ssh_port")
+rsync_ssh_cmd="ssh -i $ssh_key -p $ssh_port"
 
 if [[ ! -r "$ssh_key" ]]; then
   echo "Deploy SSH key is not readable: $ssh_key" >&2
@@ -26,7 +27,7 @@ trap 'rm -rf "$tmpdir"' EXIT
 git archive --format=tar HEAD | tar -xf - -C "$tmpdir"
 
 rsync -az --delete \
-  -e "$ssh_cmd" \
+  -e "$rsync_ssh_cmd" \
   --exclude='/.env' \
   --exclude='/.env.*' \
   --exclude='/**/.env' \
@@ -59,7 +60,7 @@ rsync -az --delete \
   --exclude='/uploads/' \
   "$tmpdir/" "$remote:$remote_root/"
 
-"$ssh_cmd" "$remote" "set -euo pipefail
+ssh "${ssh_args[@]}" "$remote" "set -euo pipefail
 cd '$remote_root'
 npm --workspace ./apps/platform run build
 sudo rsync -a --delete apps/platform/dist/ /var/www/passauth/
