@@ -216,7 +216,29 @@ describe('auth', () => {
       }),
     })
 
-    await request(app).get('/api/me').set('Cookie', 'passauth_test=allowed-session').expect(403)
+    const response = await request(app).get('/api/me').set('Cookie', 'passauth_test=allowed-session').expect(403)
+
+    expect(response.body.message).toBe('Stoka 本地账号不存在或已停用')
+  })
+
+  it('required platform auth mode denies enabled grants when the linked Stoka profile is inactive', async () => {
+    const pool = await createTestPool(true)
+    await pool.query("update users set auth_user_id = 'auth-user-junyu', status = 'inactive' where username = 'junyu'")
+    const app = createApp({
+      pool,
+      useMemorySession: true,
+      platformAuthMode: 'required',
+      platformSessionCookieName: 'passauth_test',
+      verifyPlatformAccess: async () => ({
+        accountId: 'auth-user-junyu',
+        moduleKey: 'stoka',
+        username: 'junyu',
+      }),
+    })
+
+    const response = await request(app).get('/api/me').set('Cookie', 'passauth_test=allowed-session').expect(403)
+
+    expect(response.body.message).toBe('Stoka 本地账号不存在或已停用')
   })
 
   it('required platform auth mode denies mismatched Stoka auth_user_id bindings', async () => {

@@ -30,7 +30,7 @@ export function ModuleGrantPanel({ account, onChange }: ModuleGrantPanelProps) {
 
     try {
       const grant = await onChange(moduleKey, enabled, confirmation)
-      setSyncMessage(`${MODULE_LABELS[moduleKey]} 访问权限已同步：${grant.enabled ? '已开通' : '已关闭'}`)
+      setSyncMessage(`${MODULE_LABELS[moduleKey]} 共享访问开关已保存：${grant.enabled ? '已打开' : '已关闭'}`)
       setRevokingModule(null)
       setRevokeConfirmation('')
     } catch (error) {
@@ -115,7 +115,7 @@ export function ModuleGrantPanel({ account, onChange }: ModuleGrantPanelProps) {
       </div>
 
       <p className="sync-message" aria-live="polite">
-        {syncMessage || '模块访问授权保存在 PassAuth；业务权限仍保存在各应用。'}
+        {syncMessage || '模块访问开关保存在 PassAuth；能否进入还取决于本地账号关联和状态。'}
       </p>
     </section>
   )

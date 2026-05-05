@@ -394,8 +394,8 @@ Stoka 角色变更为了写 operation log，要求 PassAuth 操作人也能映�
 
 - [x] 锁定并翻转 A2 当前行为：PassAuth `GET /business-permissions` 在某模块内部 API 失败时不再整体失败，改为模块级 result。
 - [x] 锁定并翻转 A2 当前行为：模块内部 base URL 缺失时不再让两个模块一起不可用；`TRADA_INTERNAL_TOKEN` 缺失仍作为全局安全前置条件。
-- [ ] 锁定 A6 当前行为：`PLATFORM_AUTH_MODE=required` 下 module grant 已开但本地 profile 缺失返回的具体错误文案。
-- [ ] 锁定 A7 当前行为：unmapped platform actor 修改 Stoka 角色被拒绝且不写 operation log（已有部分覆盖，补齐边界）。
+- [x] 锁定 A6 当前行为：`PLATFORM_AUTH_MODE=required` 下 module grant 已开但本地 profile 缺失返回的具体错误文案。
+- [x] 锁定 A7 当前行为：unmapped platform actor 修改 Stoka 角色被拒绝且不写 operation log（已有部分覆盖，补齐边界）。
 - [x] 锁定并翻转 A8 当前行为：无操作日志权限角色不再看到入口或请求 `GET /api/operation-logs`；当前页权限错误不再伪装为空表。
 - [ ] 这些测试在后续 Phase 中应被显式更新，而不是删除——保留"旧行为 → 新行为"的可追溯断言。
 
@@ -441,12 +441,12 @@ Stoka 角色变更为了写 operation log，要求 PassAuth 操作人也能映�
 
 步骤：
 
-- [ ] 新增只读的模块 profile/link 状态查询，按模块返回 `grantEnabled`、`profileLinked`、`localStatus`、`canOpen`、`blockingReason`。
-- [ ] PassAuth 模块访问开关仍只保存 Platform grant，但保存成功后的文案改为“共享访问开关已保存”，不要暗示模块一定可进入。
-- [ ] 在账号详情页把 module grant、FormDesk profile、Stoka profile 合成一个“模块可进入状态”摘要。
-- [ ] 如果 grant enabled 但 profile 缺失，展示明确阻断原因，并引导先完成账号迁移或本地 profile 关联。
-- [ ] 如果 Stoka profile inactive，展示“Stoka 本地状态停用，模块仍不可进入”。
-- [ ] 为“grant enabled 但无 profile”的情况补前端和后端测试。
+- [x] 新增只读的模块 profile/link 状态查询，按模块返回 `grantEnabled`、`profileLinked`、`localStatus`、`canOpen`、`blockingReason`。
+- [x] PassAuth 模块访问开关仍只保存 Platform grant，但保存成功后的文案改为“共享访问开关已保存”，不要暗示模块一定可进入。
+- [x] 在账号详情页把 module grant、FormDesk profile、Stoka profile 合成一个“模块可进入状态”摘要。
+- [x] 如果 grant enabled 但 profile 缺失，展示明确阻断原因，并引导先完成账号迁移或本地 profile 关联。
+- [x] 如果 Stoka profile inactive，展示“Stoka 本地状态停用，模块仍不可进入”。
+- [x] 为“grant enabled 但无 profile”的情况补前端和后端测试。
 
 ### Phase 3：拆开 PassAuth 业务权限聚合和连接失败
 

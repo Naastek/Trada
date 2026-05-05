@@ -30,6 +30,17 @@ type ModulePermissionResult<T> =
   | { ok: true; data: T }
   | { ok: false; error: { status: number; message: string; category: string } }
 
+type ModuleAccessLocalStatus = 'active' | 'inactive' | null
+
+interface ModuleAccessStatus {
+  moduleKey: ModuleKey
+  grantEnabled: boolean
+  profileLinked: boolean
+  localStatus: ModuleAccessLocalStatus
+  canOpen: boolean
+  blockingReason: string | null
+}
+
 function parseCookies(cookieHeader: string | undefined): Record<string, string> {
   if (!cookieHeader) {
     return {}
@@ -206,6 +217,141 @@ async function modulePermissionResult<T>(request: () => Promise<T>): Promise<Mod
       },
     }
   }
+}
+
+function moduleLabel(moduleKey: ModuleKey) {
+  return moduleKey === 'formdesk' ? 'FormDesk' : 'Stoka'
+}
+
+function moduleAccessStatus({
+  accountStatus,
+  moduleKey,
+  grantEnabled,
+  profileLinked,
+  localStatus,
+  moduleErrorMessage,
+}: {
+  accountStatus: PlatformAccountStatus
+  moduleKey: ModuleKey
+  grantEnabled: boolean
+  profileLinked: boolean
+  localStatus: ModuleAccessLocalStatus
+  moduleErrorMessage?: string
+}): ModuleAccessStatus {
+  const label = moduleLabel(moduleKey)
+  const blockingReason =
+    accountStatus === 'disabled'
+      ? '共享账号已停用'
+      : !grantEnabled
+        ? `${label} 共享访问开关未打开`
+        : moduleErrorMessage
+          ? moduleErrorMessage
+          : !profileLinked
+            ? `${label} 本地账号未关联`
+            : moduleKey === 'stoka' && localStatus === 'inactive'
+              ? 'Stoka 本地状态停用，模块仍不可进入'
+              : null
+
+  return {
+    moduleKey,
+    grantEnabled,
+    profileLinked,
+    localStatus,
+    canOpen: blockingReason === null,
+    blockingReason,
+  }
+}
+
+async function formDeskAccessStatus(
+  repository: PlatformRepository,
+  moduleAdminClient: ModuleAdminClient | null,
+  account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
+) {
+  const grantEnabled = repository.getModuleGrant(account.id, 'formdesk').enabled
+
+  if (!moduleAdminClient) {
+    return moduleAccessStatus({
+      accountStatus: account.status,
+      moduleKey: 'formdesk',
+      grantEnabled,
+      profileLinked: false,
+      localStatus: null,
+      moduleErrorMessage: 'FormDesk 模块权限管理未配置',
+    })
+  }
+
+  const result = await modulePermissionResult(() =>
+    moduleAdminClient.getFormDeskProfile
+      ? moduleAdminClient.getFormDeskProfile(account.id)
+      : moduleAdminClient.getFormDeskPermissions(account.id).then((permissions) => permissions.profile),
+  )
+
+  if (!result.ok) {
+    return moduleAccessStatus({
+      accountStatus: account.status,
+      moduleKey: 'formdesk',
+      grantEnabled,
+      profileLinked: false,
+      localStatus: null,
+      moduleErrorMessage: result.error.message,
+    })
+  }
+
+  const profileLinked = Boolean(result.data)
+
+  return moduleAccessStatus({
+    accountStatus: account.status,
+    moduleKey: 'formdesk',
+    grantEnabled,
+    profileLinked,
+    localStatus: profileLinked ? 'active' : null,
+  })
+}
+
+async function stokaAccessStatus(
+  repository: PlatformRepository,
+  moduleAdminClient: ModuleAdminClient | null,
+  account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
+) {
+  const grantEnabled = repository.getModuleGrant(account.id, 'stoka').enabled
+
+  if (!moduleAdminClient) {
+    return moduleAccessStatus({
+      accountStatus: account.status,
+      moduleKey: 'stoka',
+      grantEnabled,
+      profileLinked: false,
+      localStatus: null,
+      moduleErrorMessage: 'Stoka 模块权限管理未配置',
+    })
+  }
+
+  const result = await modulePermissionResult(() =>
+    moduleAdminClient.getStokaProfile
+      ? moduleAdminClient.getStokaProfile(account.id)
+      : moduleAdminClient.getStokaPermissions(account.id).then((permissions) => permissions.profile),
+  )
+
+  if (!result.ok) {
+    return moduleAccessStatus({
+      accountStatus: account.status,
+      moduleKey: 'stoka',
+      grantEnabled,
+      profileLinked: false,
+      localStatus: null,
+      moduleErrorMessage: result.error.message,
+    })
+  }
+
+  const status = result.data?.status === 'inactive' ? 'inactive' : result.data ? 'active' : null
+
+  return moduleAccessStatus({
+    accountStatus: account.status,
+    moduleKey: 'stoka',
+    grantEnabled,
+    profileLinked: Boolean(result.data),
+    localStatus: status,
+  })
 }
 
 async function accountDisplayName(moduleAdminClient: ModuleAdminClient | null, account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>) {
@@ -483,6 +629,23 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
             ok: false as const,
             error: { status: 503, message: 'Stoka 模块权限管理未配置', category: 'unconfigured' },
           }),
+    ])
+
+    response.json({ formdesk, stoka })
+  })
+
+  app.get('/api/passauth/accounts/:id/module-access-status', async (request, response) => {
+    requirePlatformAdmin(request as AuthenticatedRequest)
+
+    const account = repository.getAccountById(request.params.id)
+
+    if (!account) {
+      throw new HttpError(404, '共享账号不存在')
+    }
+
+    const [formdesk, stoka] = await Promise.all([
+      formDeskAccessStatus(repository, moduleAdminClient, account),
+      stokaAccessStatus(repository, moduleAdminClient, account),
     ])
 
     response.json({ formdesk, stoka })

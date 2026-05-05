@@ -5,6 +5,7 @@ import type { ModuleGrant, ModuleKey } from '@trada/shared/moduleAccess'
 import {
   createAccount,
   getBusinessPermissions,
+  getModuleAccessStatus,
   listAccounts,
   resetAccountPassword,
   setFormDeskCustomerPermissions,
@@ -15,6 +16,8 @@ import {
   type AccountWithGrants,
   type BusinessPermissions,
   type FormDeskBusinessPermissions,
+  type ModuleAccessStatus,
+  type ModuleAccessStatusResponse,
   type PublicAccount,
   type StokaBusinessPermissions,
   type StokaLocalStatus,
@@ -114,6 +117,27 @@ function moduleData<T>(result: BusinessPermissions[keyof BusinessPermissions] | 
 
 function moduleErrorMessage(result: BusinessPermissions[keyof BusinessPermissions] | null | undefined) {
   return result && !result.ok ? result.error.message : ''
+}
+
+function moduleAccessStatusDescription(status: ModuleAccessStatus | null | undefined) {
+  if (!status) {
+    return '状态暂未返回'
+  }
+
+  const grant = status.grantEnabled ? '共享访问开关已打开' : '共享访问开关未打开'
+  const profile = status.profileLinked ? '本地账号已关联' : '本地账号未关联'
+  const localStatus =
+    status.localStatus === 'active'
+      ? '本地状态启用'
+      : status.localStatus === 'inactive'
+        ? '本地状态停用'
+        : '本地状态未返回'
+
+  return `${grant}；${profile}；${localStatus}`
+}
+
+function moduleAccessFollowUp(status: ModuleAccessStatus | null | undefined) {
+  return status?.grantEnabled && !status.profileLinked ? '先完成账号迁移或本地 profile 关联' : ''
 }
 
 export function IdManager({ currentAccount }: IdManagerProps) {
@@ -482,7 +506,7 @@ function AccountDetailPanel({
       }
 
       setSharedConfirmation('')
-      setSharedMessage('共享设置已保存')
+      setSharedMessage(changedModules.length > 0 && !statusChanged ? '共享访问开关已保存' : '共享设置已保存')
       return true
     } catch (error) {
       setSharedMessage(error instanceof Error ? error.message : '共享设置保存失败')
@@ -730,6 +754,8 @@ interface BusinessPermissionPanelProps {
 
 function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler }: BusinessPermissionPanelProps) {
   const [permissions, setPermissions] = useState<BusinessPermissions | null>(null)
+  const [moduleAccessStatus, setModuleAccessStatus] = useState<ModuleAccessStatusResponse | null>(null)
+  const [moduleAccessMessage, setModuleAccessMessage] = useState('')
   const [selectedCustomerIds, setSelectedCustomerIds] = useState<string[]>([])
   const [savedCustomerIds, setSavedCustomerIds] = useState<string[]>([])
   const [formDeskConfirmation, setFormDeskConfirmation] = useState('')
@@ -743,6 +769,16 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
   const [isLoading, setIsLoading] = useState(false)
   const [isSavingFormDesk, setIsSavingFormDesk] = useState(false)
   const [isSavingStoka, setIsSavingStoka] = useState(false)
+  const moduleGrantFingerprint = useMemo(
+    () => account.grants.map((grant) => `${grant.moduleKey}:${grant.enabled}`).sort().join('|'),
+    [account.grants],
+  )
+
+  const refreshModuleAccessStatus = useCallback(async () => {
+    const response = await getModuleAccessStatus(account.id)
+    setModuleAccessStatus(response)
+    setModuleAccessMessage('')
+  }, [account.id])
 
   useEffect(() => {
     let isCurrent = true
@@ -750,6 +786,8 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
     async function loadPermissions() {
       setIsLoading(true)
       setPermissions(null)
+      setModuleAccessStatus(null)
+      setModuleAccessMessage('')
       setSelectedCustomerIds([])
       setSavedCustomerIds([])
       setFormDeskConfirmation('')
@@ -758,11 +796,15 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
       setStokaMessage('')
 
       try {
-        const response = await getBusinessPermissions(account.id)
+        const [response, accessStatusResponse] = await Promise.all([
+          getBusinessPermissions(account.id),
+          getModuleAccessStatus(account.id),
+        ])
 
         if (!isCurrent) return
 
         setPermissions(response)
+        setModuleAccessStatus(accessStatusResponse)
         const formdesk = moduleData<FormDeskBusinessPermissions>(response.formdesk)
         const stoka = moduleData<StokaBusinessPermissions>(response.stoka)
         const nextCustomerIds = formdesk?.profile?.customerIds ?? []
@@ -780,6 +822,7 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
         const message = error instanceof Error ? error.message : '业务权限暂不可用'
         setFormDeskMessage(message)
         setStokaMessage(message)
+        setModuleAccessMessage(message)
       } finally {
         if (isCurrent) {
           setIsLoading(false)
@@ -792,7 +835,7 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
     return () => {
       isCurrent = false
     }
-  }, [account.id])
+  }, [account.id, account.status, moduleGrantFingerprint])
 
   function toggleCustomer(customerId: string, enabled: boolean) {
     setSelectedCustomerIds((currentIds) => {
@@ -832,6 +875,7 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
       )
       setSelectedCustomerIds(response.profile.customerIds)
       setSavedCustomerIds(response.profile.customerIds)
+      await refreshModuleAccessStatus()
       setFormDeskConfirmation('')
       setFormDeskMessage('FormDesk 客户权限已保存')
       return true
@@ -841,7 +885,7 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
     } finally {
       setIsSavingFormDesk(false)
     }
-  }, [account.id, account.username, formDeskConfirmation, selectedCustomerIds])
+  }, [account.id, account.username, formDeskConfirmation, refreshModuleAccessStatus, selectedCustomerIds])
 
   const saveStokaRole = useCallback(async () => {
     if (stokaConfirmation !== account.username) {
@@ -877,6 +921,7 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
       setStokaStatus(response.profile.status === 'inactive' ? 'inactive' : 'active')
       setSavedStokaRole(response.profile.role)
       setSavedStokaStatus(response.profile.status === 'inactive' ? 'inactive' : 'active')
+      await refreshModuleAccessStatus()
       setStokaConfirmation('')
       setStokaMessage('Stoka 角色权限已保存')
       return true
@@ -886,7 +931,7 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
     } finally {
       setIsSavingStoka(false)
     }
-  }, [account.id, account.username, stokaConfirmation, stokaRole, stokaStatus])
+  }, [account.id, account.username, refreshModuleAccessStatus, stokaConfirmation, stokaRole, stokaStatus])
 
   const formDeskPermissions = moduleData<FormDeskBusinessPermissions>(permissions?.formdesk)
   const stokaPermissions = moduleData<StokaBusinessPermissions>(permissions?.stoka)
@@ -926,6 +971,35 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
       </div>
 
       {isLoading ? <p className="summary-copy">正在加载业务权限...</p> : null}
+
+      <section className="module-entry-status" aria-labelledby="module-entry-status-title">
+        <h4 id="module-entry-status-title">模块可进入状态</h4>
+        {moduleAccessStatus ? (
+          <div className="module-entry-status-list">
+            {MODULE_OPTIONS.map((module) => {
+              const status = moduleAccessStatus[module.key]
+              const followUp = moduleAccessFollowUp(status)
+
+              return (
+                <div className="module-entry-status-item" key={module.key}>
+                  <div>
+                    <strong>{module.label}</strong>
+                    <span>{moduleAccessStatusDescription(status)}</span>
+                    <span>{status?.blockingReason ?? '已满足进入条件'}</span>
+                    {followUp ? <span>{followUp}</span> : null}
+                  </div>
+                  <span className={`status-pill ${status?.canOpen ? 'status-active' : 'status-disabled'}`}>
+                    {status?.canOpen ? '可进入' : '不可进入'}
+                  </span>
+                </div>
+              )
+            })}
+          </div>
+        ) : (
+          <p className="summary-copy">正在加载模块可进入状态...</p>
+        )}
+        {moduleAccessMessage ? <p className="sync-message">{moduleAccessMessage}</p> : null}
+      </section>
 
       <section className="permission-section" aria-labelledby="formdesk-customer-access-title">
         <h3 id="formdesk-customer-access-title">FormDesk 客户权限</h3>

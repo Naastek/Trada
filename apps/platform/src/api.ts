@@ -77,6 +77,17 @@ export interface StokaBusinessPermissions {
   rolePermissions: StokaRolePermissionSet[]
 }
 
+export interface ModuleAccessStatus {
+  moduleKey: ModuleKey
+  grantEnabled: boolean
+  profileLinked: boolean
+  localStatus: 'active' | 'inactive' | null
+  canOpen: boolean
+  blockingReason: string | null
+}
+
+export type ModuleAccessStatusResponse = Record<ModuleKey, ModuleAccessStatus>
+
 export interface BusinessPermissions {
   formdesk: ModulePermissionResult<FormDeskBusinessPermissions>
   stoka: ModulePermissionResult<StokaBusinessPermissions>
@@ -188,6 +199,10 @@ export async function setModuleGrant(accountId: string, moduleKey: ModuleKey, en
 
 export async function getBusinessPermissions(accountId: string) {
   return requestJson<BusinessPermissions>(`/api/passauth/accounts/${accountId}/business-permissions`)
+}
+
+export async function getModuleAccessStatus(accountId: string) {
+  return requestJson<ModuleAccessStatusResponse>(`/api/passauth/accounts/${accountId}/module-access-status`)
 }
 
 export async function setFormDeskCustomerPermissions(accountId: string, customerIds: string[], confirmation: string) {

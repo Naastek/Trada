@@ -431,6 +431,135 @@ describe('PassAuth account administration API', () => {
     })
   })
 
+  it('summarizes module entry state from shared grants and module-local profiles', async () => {
+    await createAccount('admin', { isPlatformAdmin: true })
+    const operator = await createAccount('operator')
+    await repository.setModuleGrant(operator.id, 'formdesk', true)
+    await repository.setModuleGrant(operator.id, 'stoka', true)
+    const app = createApp(repository, {
+      moduleAdminClient: {
+        getFormDeskProfile: async () => null,
+        getFormDeskPermissions: async () => {
+          throw new Error('module access status should not load FormDesk customer permissions')
+        },
+        getStokaProfile: async () => ({
+          authUserId: operator.id,
+          id: 'sk-operator',
+          username: 'operator',
+          displayName: 'Operator',
+          role: 'planner',
+          status: 'inactive',
+          modulePermissions: {
+            mode: 'role-only',
+            role: 'planner',
+            permissions: [],
+          },
+          updatedAt: '2026-05-01T00:00:00.000Z',
+        }),
+        getStokaPermissions: async () => {
+          throw new Error('module access status should not load Stoka role permissions')
+        },
+        setFormDeskCustomerPermissions: async () => {
+          throw new Error('unexpected formdesk update')
+        },
+        setStokaRole: async () => {
+          throw new Error('unexpected stoka update')
+        },
+      } as never,
+    })
+    const admin = request.agent(app)
+
+    await login(admin, 'admin')
+    const response = await admin.get(`/api/passauth/accounts/${operator.id}/module-access-status`).expect(200)
+
+    expect(response.body).toEqual({
+      formdesk: {
+        moduleKey: 'formdesk',
+        grantEnabled: true,
+        profileLinked: false,
+        localStatus: null,
+        canOpen: false,
+        blockingReason: 'FormDesk 本地账号未关联',
+      },
+      stoka: {
+        moduleKey: 'stoka',
+        grantEnabled: true,
+        profileLinked: true,
+        localStatus: 'inactive',
+        canOpen: false,
+        blockingReason: 'Stoka 本地状态停用，模块仍不可进入',
+      },
+    })
+  })
+
+  it('falls back to business permission adapters for module access status when profile adapters are absent', async () => {
+    await createAccount('admin', { isPlatformAdmin: true })
+    const operator = await createAccount('operator')
+    await repository.setModuleGrant(operator.id, 'formdesk', true)
+    await repository.setModuleGrant(operator.id, 'stoka', true)
+    const app = createApp(repository, {
+      moduleAdminClient: {
+        getFormDeskPermissions: async () => ({
+          profile: {
+            authUserId: operator.id,
+            id: 'fd-operator',
+            username: 'operator',
+            displayName: 'Operator',
+            customerIds: [],
+            updatedAt: '2026-05-01T00:00:00.000Z',
+          },
+          customers: [],
+        }),
+        getStokaPermissions: async () => ({
+          rolePermissions: [],
+          profile: {
+            authUserId: operator.id,
+            id: 'sk-operator',
+            username: 'operator',
+            displayName: 'Operator',
+            role: 'planner',
+            status: 'active',
+            modulePermissions: {
+              mode: 'role-only',
+              role: 'planner',
+              permissions: [],
+            },
+            updatedAt: '2026-05-01T00:00:00.000Z',
+          },
+        }),
+        setFormDeskCustomerPermissions: async () => {
+          throw new Error('unexpected formdesk update')
+        },
+        setStokaRole: async () => {
+          throw new Error('unexpected stoka update')
+        },
+      } as never,
+    })
+    const admin = request.agent(app)
+
+    await login(admin, 'admin')
+    const response = await admin.get(`/api/passauth/accounts/${operator.id}/module-access-status`).expect(200)
+
+    expect(response.body).toEqual({
+      formdesk: {
+        moduleKey: 'formdesk',
+        grantEnabled: true,
+        profileLinked: true,
+        localStatus: 'active',
+        canOpen: true,
+        blockingReason: null,
+      },
+      stoka: {
+        moduleKey: 'stoka',
+        grantEnabled: true,
+        profileLinked: true,
+        localStatus: 'active',
+        canOpen: true,
+        blockingReason: null,
+      },
+    })
+  })
+
   it('updates FormDesk customer permissions through the FormDesk internal adapter', async () => {
     await createAccount('admin', { isPlatformAdmin: true })
     const operator = await createAccount('operator')

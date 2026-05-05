@@ -1230,6 +1230,62 @@ label {
   color: #5c6761;
 }
 
+.module-entry-status {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid #e2e7e2;
+  border-radius: 8px;
+  background: #fbfcfb;
+}
+
+.module-entry-status h4 {
+  margin: 0;
+  color: #23302a;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.module-entry-status-list {
+  display: grid;
+  gap: 6px;
+}
+
+.module-entry-status-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  border: 1px solid #e8ece8;
+  border-radius: 6px;
+  background: #ffffff;
+  padding: 7px 8px;
+  color: #17201c;
+  font-size: 12px;
+}
+
+.module-entry-status-item div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.module-entry-status-item strong,
+.module-entry-status-item span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.module-entry-status-item strong {
+  font-size: 12px;
+}
+
+.module-entry-status-item div span {
+  color: #5c6761;
+  line-height: 1.35;
+}
+
 .role-permission-summary {
   display: grid;
   gap: 8px;

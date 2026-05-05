@@ -304,7 +304,9 @@ describe('createApp', () => {
       }),
     })
 
-    await request(app).get('/api/bootstrap').set('Cookie', 'passauth_test=allowed-session').expect(403)
+    const response = await request(app).get('/api/bootstrap').set('Cookie', 'passauth_test=allowed-session').expect(403)
+
+    expect(response.body.message).toBe('FormDesk 本地账号不存在')
   })
 
   it('required platform auth mode denies mismatched FormDesk auth_user_id bindings', async () => {

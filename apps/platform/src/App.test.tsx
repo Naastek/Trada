@@ -134,6 +134,27 @@ function mockFetchForAdmin() {
       })
     }
 
+    if (url === '/api/passauth/accounts/auth-user-operator/module-access-status' && method === 'GET') {
+      return jsonResponse({
+        formdesk: {
+          moduleKey: 'formdesk',
+          grantEnabled: true,
+          profileLinked: true,
+          localStatus: 'active',
+          canOpen: true,
+          blockingReason: null,
+        },
+        stoka: {
+          moduleKey: 'stoka',
+          grantEnabled: false,
+          profileLinked: true,
+          localStatus: 'active',
+          canOpen: false,
+          blockingReason: 'Stoka 共享访问开关未打开',
+        },
+      })
+    }
+
     if (url === '/api/passauth/accounts/auth-user-operator/business-permissions' && method === 'GET') {
       return jsonResponse({
         formdesk: {
@@ -470,7 +491,7 @@ describe('PassAuth UI', () => {
         body: JSON.stringify({ enabled: true }),
       }),
     )
-    expect(await screen.findByText(/共享设置已保存/i)).toBeInTheDocument()
+    expect(await screen.findByText(/共享访问开关已保存/i)).toBeInTheDocument()
   })
 
   it('admin can create shared accounts from PassAuth before assigning module access', async () => {
@@ -525,7 +546,7 @@ describe('PassAuth UI', () => {
         body: JSON.stringify({ enabled: false, confirmation: 'operator' }),
       }),
     )
-    expect(await screen.findByText(/共享设置已保存/i)).toBeInTheDocument()
+    expect(await screen.findByText(/共享访问开关已保存/i)).toBeInTheDocument()
   })
 
   it('prompts before switching accounts with unsaved shared changes', async () => {
@@ -695,6 +716,100 @@ describe('PassAuth UI', () => {
         body: JSON.stringify({ role: 'dashboard_viewer', status: 'active', confirmation: 'operator' }),
       }),
     )
+  })
+
+  it('shows module entry blockers separately from module business permission editors', async () => {
+    const blockedAccount = {
+      ...operatorAccount,
+      id: 'auth-user-blocked',
+      username: 'blocked-user',
+      displayName: '受阻账号',
+      grants: [
+        { accountId: 'auth-user-blocked', moduleKey: 'formdesk', enabled: true },
+        { accountId: 'auth-user-blocked', moduleKey: 'stoka', enabled: true },
+      ],
+    }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString()
+
+      if (url === '/api/auth/me') {
+        return jsonResponse({ account: adminAccount })
+      }
+
+      if (url === '/api/passauth/accounts') {
+        return jsonResponse({ accounts: [blockedAccount, adminListAccount] })
+      }
+
+      if (url === '/api/passauth/accounts/auth-user-blocked/module-access-status') {
+        return jsonResponse({
+          formdesk: {
+            moduleKey: 'formdesk',
+            grantEnabled: true,
+            profileLinked: false,
+            localStatus: null,
+            canOpen: false,
+            blockingReason: 'FormDesk 本地账号未关联',
+          },
+          stoka: {
+            moduleKey: 'stoka',
+            grantEnabled: true,
+            profileLinked: true,
+            localStatus: 'inactive',
+            canOpen: false,
+            blockingReason: 'Stoka 本地状态停用，模块仍不可进入',
+          },
+        })
+      }
+
+      if (url === '/api/passauth/accounts/auth-user-blocked/business-permissions') {
+        return jsonResponse({
+          formdesk: {
+            ok: true,
+            data: {
+              profile: null,
+              customers: [],
+            },
+          },
+          stoka: {
+            ok: true,
+            data: {
+              rolePermissions: [],
+              profile: {
+                authUserId: 'auth-user-blocked',
+                id: 'sk-blocked',
+                username: 'blocked-user',
+                displayName: 'Blocked User',
+                role: 'planner',
+                status: 'inactive',
+                modulePermissions: {
+                  mode: 'role-only',
+                  role: 'planner',
+                  permissions: [],
+                },
+                updatedAt: '2026-05-01T00:00:00.000Z',
+              },
+            },
+          },
+        })
+      }
+
+      throw new Error(`Unexpected request: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+
+    render(<App />)
+
+    await openPermissionManagement(user)
+    const dialog = await openAccountDetail(user, 'blocked-user')
+    const entryStatus = await within(dialog).findByRole('region', { name: /模块可进入状态/i })
+
+    expect(within(entryStatus).getByText('FormDesk')).toBeInTheDocument()
+    expect(within(entryStatus).getByText('Stoka')).toBeInTheDocument()
+    expect(within(entryStatus).getAllByText('不可进入')).toHaveLength(2)
+    expect(within(entryStatus).getByText('FormDesk 本地账号未关联')).toBeInTheDocument()
+    expect(within(entryStatus).getByText('先完成账号迁移或本地 profile 关联')).toBeInTheDocument()
+    expect(within(entryStatus).getByText('Stoka 本地状态停用，模块仍不可进入')).toBeInTheDocument()
   })
 
   it('self-admin destructive controls are not offered in the UI', async () => {
