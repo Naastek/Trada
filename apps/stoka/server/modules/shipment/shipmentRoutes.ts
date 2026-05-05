@@ -35,6 +35,7 @@ export function createShipmentRoutes() {
          from shipments s
          left join products p on p.id = s.product_id
          left join warehouses w on w.id = s.target_warehouse_id
+         where s.status not in ('cancelled', 'deleted')
          order by s.eta nulls last, s.expected_available_date nulls last`,
       )
       response.json({ rows: result.rows })

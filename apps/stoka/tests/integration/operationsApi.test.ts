@@ -604,6 +604,11 @@ describe('operations api', () => {
 
     await agent
       .post('/api/inventories')
+      .send({ id: 'INV-NEGATIVE-QTY', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: -1 })
+      .expect(400)
+
+    await agent
+      .post('/api/inventories')
       .send({ id: 'INV-BAD-QTY', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 100 })
       .expect(201)
 
@@ -611,6 +616,44 @@ describe('operations api', () => {
       .patch('/api/inventories/INV-BAD-QTY')
       .send({ onHandQtyTon: 'abc' })
       .expect(400)
+
+    await agent
+      .patch('/api/inventories/INV-BAD-QTY')
+      .send({ allocatedQtyTon: -5 })
+      .expect(400)
+
+    const storedInventory = await agent.get('/api/inventories').expect(200)
+    expect(storedInventory.body.rows.some((row: { id: string }) => row.id === 'INV-NEGATIVE-QTY')).toBe(false)
+  })
+
+  it('rejects invalid shipment quantities instead of relying on database errors', async () => {
+    const { app } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    const basePayload = {
+      shipmentCode: 'SHIP-BAD-QTY',
+      productId: 'SKU-001',
+      destinationPort: '上海港',
+      targetWarehouseId: 'WH-001',
+      eta: '2026-06-01',
+    }
+
+    await agent.post('/api/shipments').send({ ...basePayload, id: 'SHIP-NEGATIVE-QTY', quantityTon: -1 }).expect(400)
+    await agent.post('/api/shipments').send({ ...basePayload, id: 'SHIP-TEXT-QTY', quantityTon: 'abc' }).expect(400)
+    await agent.post('/api/shipments/bulk').send({
+      ...basePayload,
+      lines: [
+        { productId: 'SKU-001', quantityTon: 10 },
+        { productId: 'SKU-002', quantityTon: -2 },
+      ],
+    }).expect(400)
+
+    const visibleShipments = await agent.get('/api/shipments').expect(200)
+    expect(
+      visibleShipments.body.rows.some((row: { id: string }) =>
+        row.id === 'SHIP-NEGATIVE-QTY' || row.id === 'SHIP-TEXT-QTY',
+      ),
+    ).toBe(false)
   })
 
   it('deletes inventory and shipment records', async () => {

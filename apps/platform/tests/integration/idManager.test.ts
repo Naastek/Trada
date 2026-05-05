@@ -646,7 +646,7 @@ describe('PassAuth account administration API', () => {
   })
 
   it('updates FormDesk customer permissions through the FormDesk internal adapter', async () => {
-    await createAccount('admin', { isPlatformAdmin: true })
+    const adminAccount = await createAccount('admin', { isPlatformAdmin: true })
     const operator = await createAccount('operator')
     const calls: unknown[] = []
     const app = createApp(repository, {
@@ -656,14 +656,14 @@ describe('PassAuth account administration API', () => {
         setStokaRole: async () => {
           throw new Error('unexpected stoka update')
         },
-        setFormDeskCustomerPermissions: async (authUserId, customerIds) => {
-          calls.push({ authUserId, customerIds })
+        setFormDeskCustomerPermissions: async (authUserId, input) => {
+          calls.push({ authUserId, input })
           return {
             authUserId,
             id: 'fd-operator',
             username: 'operator',
             displayName: '运营账号',
-            customerIds,
+            customerIds: input.customerIds,
             updatedAt: '2026-05-01T00:00:00.000Z',
           }
         },
@@ -682,7 +682,17 @@ describe('PassAuth account administration API', () => {
       .send({ customerIds: ['customer-a', 'customer-b'], confirmation: 'operator' })
       .expect(200)
 
-    expect(calls).toEqual([{ authUserId: operator.id, customerIds: ['customer-a', 'customer-b'] }])
+    expect(calls).toEqual([
+      {
+        authUserId: operator.id,
+        input: {
+          customerIds: ['customer-a', 'customer-b'],
+          actorAuthUserId: adminAccount.id,
+          actorUsername: 'admin',
+          actorDisplayName: 'admin',
+        },
+      },
+    ])
     expect(response.body.profile).toMatchObject({
       authUserId: operator.id,
       username: 'operator',

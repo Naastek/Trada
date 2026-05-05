@@ -70,6 +70,8 @@ sudo rsync -a --delete apps/formdesk/dist/ /var/www/formdesk/
 sudo systemctl restart formdesk
 cd '$remote_root/apps/stoka'
 sudo docker compose --env-file .env up -d --build
+cd '$remote_root'
+sudo cp docs/ops/nginx-trada-dual-app.conf /etc/nginx/sites-available/formdesk
 sudo nginx -t
 sudo systemctl reload nginx
 "

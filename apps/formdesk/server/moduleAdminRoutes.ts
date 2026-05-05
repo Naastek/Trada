@@ -41,6 +41,24 @@ function customerIdsValue(value: unknown): string[] {
   })
 }
 
+function optionalStringValue(value: unknown): string | undefined {
+  return typeof value === 'string' ? value.trim() : undefined
+}
+
+function actorValue(payload: Record<string, unknown>) {
+  const actorAuthUserId = optionalStringValue(payload.actorAuthUserId)
+
+  if (!actorAuthUserId) {
+    throw new HttpError(400, 'actorAuthUserId 必须是非空字符串')
+  }
+
+  return {
+    actorAuthUserId,
+    actorUsername: optionalStringValue(payload.actorUsername),
+    actorDisplayName: optionalStringValue(payload.actorDisplayName),
+  }
+}
+
 function toProfile(authUserId: string, user: UserRecord) {
   return {
     authUserId,
@@ -100,6 +118,7 @@ export function createModuleAdminRoutes(repository: Repository, internalPlatform
     const updatedUser = repository.setUserCustomerPermissionsByAuthUserId(
       authUserId,
       customerIdsValue(payload.customerIds),
+      actorValue(payload),
     )
 
     response.json({ profile: toProfile(authUserId, updatedUser) })

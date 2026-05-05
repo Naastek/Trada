@@ -187,18 +187,43 @@ describe('master data api', () => {
     ])
   })
 
-  it('rejects backup warehouse route because formal mapping only uses default routes', async () => {
+  it('allows backup warehouse routes while keeping default route ownership customer-scoped', async () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
-    await agent
+    const route = await agent
       .post('/api/customer-dc-warehouse-routes')
       .send({
         customerId: 'CUST-001',
         dcId: 'TST-DC-001',
         warehouseId: 'WH-002',
         routeRole: 'backup',
+        priority: 2,
       })
+      .expect(201)
+
+    expect(route.body.row).toMatchObject({
+      customerId: 'CUST-001',
+      dcId: 'TST-DC-001',
+      warehouseId: 'WH-002',
+      routeRole: 'backup',
+      priority: 2,
+    })
+
+    await agent
+      .post('/api/customer-dc-warehouse-routes')
+      .send({
+        customerId: 'CUST-001',
+        dcId: 'TST-DC-001',
+        warehouseId: 'WH-008',
+        routeRole: 'backup',
+        priority: 0,
+      })
+      .expect(400)
+
+    await agent
+      .patch(`/api/customer-dc-warehouse-routes/${route.body.row.id}`)
+      .send({ transportDays: -1 })
       .expect(400)
   })
 
@@ -412,6 +437,77 @@ describe('master data api', () => {
     await expect(pool.query("select 1 from customers where id = 'CUST-002'")).resolves.toMatchObject({ rowCount: 0 })
     await expect(pool.query("select 1 from customer_dcs where id = 'TST-DC-005'")).resolves.toMatchObject({ rowCount: 0 })
     await expect(pool.query("select 1 from warehouses where id = 'WH-010'")).resolves.toMatchObject({ rowCount: 0 })
+  })
+
+  it('purges legacy soft-deleted operational rows before hard-deleting master data', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await pool.query(`
+      insert into demand_plans (
+        id,
+        customer_id,
+        dc_id,
+        product_id,
+        demand_type,
+        demand_date,
+        demand_start_date,
+        demand_end_date,
+        quantity_ton,
+        source,
+        status
+      )
+      values (
+        'DEM-LEGACY-CANCELLED',
+        'CUST-001',
+        'TST-DC-001',
+        'SKU-001',
+        'precise',
+        '2026-06-10',
+        '2026-06-10',
+        '2026-06-10',
+        10,
+        'manual',
+        'cancelled'
+      )
+    `)
+    await pool.query(`
+      insert into shipments (
+        id,
+        shipment_code,
+        product_id,
+        quantity_ton,
+        destination_port,
+        target_warehouse_id,
+        expected_available_date,
+        status
+      )
+      values (
+        'SHIP-LEGACY-DELETED',
+        'SHIP-LEGACY-DELETED',
+        'SKU-001',
+        10,
+        '上海',
+        'WH-001',
+        '2026-06-10',
+        'deleted'
+      )
+    `)
+
+    const demands = await agent.get('/api/demands').expect(200)
+    expect(demands.body.rows.some((row: { id: string }) => row.id === 'DEM-LEGACY-CANCELLED')).toBe(false)
+    const shipments = await agent.get('/api/shipments').expect(200)
+    expect(shipments.body.rows.some((row: { id: string }) => row.id === 'SHIP-LEGACY-DELETED')).toBe(false)
+
+    await agent.delete('/api/products/SKU-001').expect(200)
+
+    await expect(pool.query("select 1 from demand_plans where id = 'DEM-LEGACY-CANCELLED'")).resolves.toMatchObject({
+      rowCount: 0,
+    })
+    await expect(pool.query("select 1 from shipments where id = 'SHIP-LEGACY-DELETED'")).resolves.toMatchObject({
+      rowCount: 0,
+    })
+    await expect(pool.query("select 1 from products where id = 'SKU-001'")).resolves.toMatchObject({ rowCount: 0 })
   })
 
   it('permanently deletes an unused product SKU and its customer bindings', async () => {

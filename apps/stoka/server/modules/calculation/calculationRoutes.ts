@@ -128,7 +128,7 @@ export function createCalculationRoutes() {
            from shipments s
            join products p on p.id = s.product_id and p.status = 'active'
            join warehouses w on w.id = s.target_warehouse_id and w.status = 'active'
-           where s.status <> 'cancelled'`,
+           where s.status not in ('cancelled', 'deleted')`,
         )
         const routes = await client.query<RouteInput>(
           `select r.customer_id as "customerId", r.dc_id as "dcId", r.warehouse_id as "warehouseId",
@@ -137,7 +137,7 @@ export function createCalculationRoutes() {
            join customers c on c.id = r.customer_id
            join customer_dcs dc on dc.id = r.dc_id and dc.customer_id = r.customer_id and dc.status = 'active'
            join warehouses w on w.id = r.warehouse_id and w.status = 'active'
-           where r.status = 'active' and r.route_role = 'default'
+           where r.status = 'active' and r.route_role in ('default', 'backup')
            order by r.customer_id, r.dc_id, r.route_role, r.priority`,
         )
 

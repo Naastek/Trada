@@ -57,6 +57,17 @@ function dayCount(value: unknown, fallback: number): number {
   return parsed
 }
 
+function positiveQuantityTon(value: unknown): string {
+  if (value === undefined || value === null || String(value).trim() === '') {
+    badRequest('未来供应数量必须大于 0')
+  }
+  const parsed = Number(value)
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    badRequest('未来供应数量必须大于 0')
+  }
+  return String(value)
+}
+
 async function resolveShipmentTiming(pool: Queryable, input: Record<string, unknown>) {
   return {
     productionDays: dayCount(input.productionDays, await getParameterNumber(pool, 'production_days', 15)),
@@ -106,7 +117,7 @@ export async function createShipment(pool: Queryable, userId: string | undefined
     shipmentCode,
     vesselCode: String(input.vesselCode || shipmentCode),
     productId,
-    quantityTon: String(input.quantityTon),
+    quantityTon: positiveQuantityTon(input.quantityTon),
     origin,
     destinationPort,
     targetWarehouseId,
@@ -203,7 +214,7 @@ export async function updateShipment(
     shipmentCode: String(merged.shipmentCode),
     vesselCode: String(merged.vesselCode || merged.shipmentCode),
     productId: String(merged.productId),
-    quantityTon: String(merged.quantityTon),
+    quantityTon: positiveQuantityTon(merged.quantityTon),
     origin: merged.origin ? String(merged.origin) : null,
     destinationPort,
     targetWarehouseId: String(merged.targetWarehouseId),

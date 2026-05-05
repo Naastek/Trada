@@ -216,6 +216,38 @@ describe('createApp', () => {
       .expect(200)
   })
 
+  it('bridge platform auth mode denies a PassAuth session without a FormDesk grant on module APIs', async () => {
+    const app = createApp(repository, {
+      sessionCookieName: 'test_session',
+      platformSessionCookieName: 'passauth_test',
+      verifyPlatformAccess: async () => {
+        const error = new Error('FormDesk access is not enabled')
+        Object.assign(error, { status: 403 })
+        throw error
+      },
+    })
+
+    const response = await request(app).get('/api/bootstrap').set('Cookie', 'passauth_test=denied-session').expect(403)
+
+    expect(response.body.message).toBe('FormDesk access is not enabled')
+  })
+
+  it('bridge platform auth mode denies a PassAuth session without a linked local FormDesk profile', async () => {
+    const app = createApp(repository, {
+      sessionCookieName: 'test_session',
+      platformSessionCookieName: 'passauth_test',
+      verifyPlatformAccess: async () => ({
+        accountId: 'auth-user-missing',
+        moduleKey: 'formdesk',
+        username: 'missing-user',
+      }),
+    })
+
+    const response = await request(app).get('/api/bootstrap').set('Cookie', 'passauth_test=allowed-session').expect(403)
+
+    expect(response.body.message).toBe('FormDesk 本地账号不存在')
+  })
+
   it('required platform auth mode denies PassAuth sessions without a FormDesk grant', async () => {
     const app = createApp(repository, {
       platformAuthMode: 'required',

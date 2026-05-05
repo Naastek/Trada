@@ -12,6 +12,7 @@ export function createDemandRoutes() {
          left join customers c on c.id = d.customer_id
          left join customer_dcs dc on dc.id = d.dc_id
          left join products p on p.id = d.product_id
+         where d.status not in ('cancelled', 'deleted')
          order by d.demand_date`,
       )
       response.json({ rows: result.rows })

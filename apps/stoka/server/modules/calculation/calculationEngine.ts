@@ -72,7 +72,7 @@ function key(productId: string, warehouseId: string): string {
 
 function routesForDemand(routes: RouteInput[], demand: DemandInput): RouteInput[] {
   return routes
-    .filter((route) => route.customerId === demand.customerId && route.dcId === demand.dcId && route.routeRole === 'default')
+    .filter((route) => route.customerId === demand.customerId && route.dcId === demand.dcId)
     .sort((a, b) => {
       if (a.routeRole !== b.routeRole) return a.routeRole === 'default' ? -1 : 1
       return a.priority - b.priority

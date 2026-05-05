@@ -64,6 +64,13 @@
       "when": 1777701600000,
       "tag": "0008_demand_period_defaults_cleanup",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1777795200000,
+      "tag": "0009_purge_legacy_soft_deleted_operations",
+      "breakpoints": true
     }
   ]
 }

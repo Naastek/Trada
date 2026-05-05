@@ -74,6 +74,21 @@ function statusFromError(error: unknown): number {
   return 401
 }
 
+function bridgeAuthErrorStatus(error: unknown): number | null {
+  const status =
+    error instanceof HttpError
+      ? error.status
+      : typeof error === 'object' && error !== null && 'status' in error && typeof error.status === 'number'
+        ? error.status
+        : null
+
+  return status === 401 || status === 403 ? status : null
+}
+
+function isLocalAuthCompatibilityPath(path: string): boolean {
+  return path === '/auth/login' || path === '/auth/bridge-login'
+}
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -250,7 +265,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         : repository.getUserByUsername(access.username)
 
       if (!user) {
-        throw new HttpError(platformAuthMode === 'required' ? 403 : 401, 'FormDesk 本地账号不存在')
+        throw new HttpError(403, 'FormDesk 本地账号不存在')
       }
 
       const authRequest = request as AuthenticatedRequest
@@ -258,6 +273,15 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       authRequest.simulatedUser = null
       next()
     } catch (error) {
+      const bridgeStatus =
+        platformAuthMode === 'bridge' && !isLocalAuthCompatibilityPath(request.path)
+          ? bridgeAuthErrorStatus(error)
+          : null
+      if (bridgeStatus) {
+        next(new HttpError(bridgeStatus, error instanceof Error ? error.message : 'PassAuth 校验失败'))
+        return
+      }
+
       if (platformAuthMode !== 'required') {
         next()
         return

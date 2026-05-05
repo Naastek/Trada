@@ -14,6 +14,9 @@ function numberField(value: unknown, fallback = 0): number {
   if (!Number.isFinite(parsed)) {
     badRequest('库存数字字段格式不正确')
   }
+  if (parsed < 0) {
+    badRequest('库存数字字段不能小于 0')
+  }
   return parsed
 }
 
@@ -27,6 +30,9 @@ export async function upsertInventory(pool: Queryable, userId: string | undefine
   const allocated = numberField(input.allocatedQtyTon)
   const safety = numberField(input.safetyStockQtyTon)
   const available = onHand - allocated - safety
+  if (available < 0) {
+    badRequest('可用库存不能小于 0')
+  }
   const payload = {
     id,
     warehouseId,

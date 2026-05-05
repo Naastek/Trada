@@ -40,6 +40,14 @@ function nonNegativeNumber(value: unknown, fallback = 0): number {
   return parsed
 }
 
+function integerNumber(value: unknown, fallback: number, label: string, min: number): number {
+  const parsed = Number(value ?? fallback)
+  if (!Number.isInteger(parsed) || parsed < min) {
+    badRequest(`${label}必须是${min > 0 ? '正整数' : '非负整数'}`)
+  }
+  return parsed
+}
+
 function statusValue(value: unknown, fallback = 'active'): string {
   const status = String(value ?? fallback)
   if (!['active', 'inactive'].includes(status)) {
@@ -52,6 +60,14 @@ function rejectCustomerSupplyStatus(value: unknown): void {
   if (value !== undefined && String(value) !== 'active') {
     badRequest('客户供应产品只表示当前供应，不支持停用状态；请删除供应关系')
   }
+}
+
+function routeRoleValue(value: unknown): 'default' | 'backup' {
+  const routeRole = String(value ?? 'default')
+  if (routeRole !== 'default' && routeRole !== 'backup') {
+    badRequest('供货仓映射类型只能是 default 或 backup')
+  }
+  return routeRole
 }
 
 function conversionRateFromWeight(boxWeightKg: number): string {
@@ -80,6 +96,30 @@ async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => 
   } finally {
     client.release()
   }
+}
+
+async function purgeLegacySoftDeletedOperationalRows(pool: Queryable): Promise<void> {
+  await pool.query(
+    `delete from allocations
+     where demand_id in (
+       select id from demand_plans where status in ('cancelled', 'deleted')
+     )`,
+  )
+  await pool.query(
+    `delete from shortages
+     where demand_id in (
+       select id from demand_plans where status in ('cancelled', 'deleted')
+     )`,
+  )
+  await pool.query(
+    `delete from allocations
+     where source_type = 'shipment'
+       and source_id in (
+         select id from shipments where status in ('cancelled', 'deleted')
+       )`,
+  )
+  await pool.query("delete from demand_plans where status in ('cancelled', 'deleted')")
+  await pool.query("delete from shipments where status in ('cancelled', 'deleted')")
 }
 
 export async function assertCustomerOwnsDc(pool: Queryable, customerId: string, dcId: string): Promise<void> {
@@ -243,6 +283,7 @@ async function deleteProductPermanently(
   actionType: 'delete' | 'hard_delete',
 ) {
   return withTransaction(pool, async (client) => {
+    await purgeLegacySoftDeletedOperationalRows(client)
     const current = await client.query<Record<string, unknown>>('select * from products where id = $1', [id])
     const oldValue = current.rows[0]
     if (!oldValue) notFound('产品不存在')
@@ -254,10 +295,10 @@ async function deleteProductPermanently(
       shipment_count: number
     }>(
       `select
-         (select count(*)::int from demand_plans where product_id = $1) as demand_count,
+         (select count(*)::int from demand_plans where product_id = $1 and status not in ('cancelled', 'deleted')) as demand_count,
          (select count(*)::int from historical_sales where product_id = $1) as historical_sales_count,
          (select count(*)::int from inventories where product_id = $1) as inventory_count,
-         (select count(*)::int from shipments where product_id = $1) as shipment_count`,
+         (select count(*)::int from shipments where product_id = $1 and status not in ('cancelled', 'deleted')) as shipment_count`,
       [id],
     )
     const counts = usage.rows[0]
@@ -364,6 +405,7 @@ export async function updateCustomer(
 
 export async function deleteCustomer(pool: Queryable, userId: string | undefined, id: string) {
   return withTransaction(pool, async (client) => {
+    await purgeLegacySoftDeletedOperationalRows(client)
     const current = await client.query<Record<string, unknown>>('select * from customers where id = $1', [id])
     const oldValue = current.rows[0]
     if (!oldValue) notFound('客户不存在')
@@ -373,7 +415,7 @@ export async function deleteCustomer(pool: Queryable, userId: string | undefined
       historical_sales_count: number
     }>(
       `select
-         (select count(*)::int from demand_plans where customer_id = $1) as demand_count,
+         (select count(*)::int from demand_plans where customer_id = $1 and status not in ('cancelled', 'deleted')) as demand_count,
          (select count(*)::int from historical_sales where customer_id = $1) as historical_sales_count`,
       [id],
     )
@@ -489,6 +531,7 @@ export async function updateWarehouse(
 
 export async function deleteWarehouse(pool: Queryable, userId: string | undefined, id: string) {
   return withTransaction(pool, async (client) => {
+    await purgeLegacySoftDeletedOperationalRows(client)
     const current = await client.query<Record<string, unknown>>('select * from warehouses where id = $1', [id])
     const oldValue = current.rows[0]
     if (!oldValue) notFound('仓库不存在')
@@ -499,7 +542,7 @@ export async function deleteWarehouse(pool: Queryable, userId: string | undefine
     }>(
       `select
          (select count(*)::int from inventories where warehouse_id = $1) as inventory_count,
-         (select count(*)::int from shipments where target_warehouse_id = $1) as shipment_count`,
+         (select count(*)::int from shipments where target_warehouse_id = $1 and status not in ('cancelled', 'deleted')) as shipment_count`,
       [id],
     )
     const counts = usage.rows[0]
@@ -700,6 +743,7 @@ export async function updateCustomerDc(
 
 export async function deleteCustomerDc(pool: Queryable, userId: string | undefined, id: string) {
   return withTransaction(pool, async (client) => {
+    await purgeLegacySoftDeletedOperationalRows(client)
     const current = await client.query<Record<string, unknown>>('select * from customer_dcs where id = $1', [id])
     const oldValue = current.rows[0]
     if (!oldValue) notFound('客户 DC 不存在')
@@ -709,7 +753,7 @@ export async function deleteCustomerDc(pool: Queryable, userId: string | undefin
       historical_sales_count: number
     }>(
       `select
-         (select count(*)::int from demand_plans where dc_id = $1) as demand_count,
+         (select count(*)::int from demand_plans where dc_id = $1 and status not in ('cancelled', 'deleted')) as demand_count,
          (select count(*)::int from historical_sales where dc_id = $1) as historical_sales_count`,
       [id],
     )
@@ -769,10 +813,7 @@ export async function createCustomerDcWarehouseRoute(
 ) {
   const customerId = String(input.customerId)
   const dcId = String(input.dcId)
-  const routeRole = String(input.routeRole ?? 'default')
-  if (routeRole !== 'default') {
-    badRequest('第一版只允许 default 供货仓映射')
-  }
+  const routeRole = routeRoleValue(input.routeRole)
   await assertCustomerOwnsDc(pool, customerId, dcId)
   await assertWarehouseActive(pool, String(input.warehouseId))
   const id = String(input.id || createId('ROUTE'))
@@ -782,8 +823,8 @@ export async function createCustomerDcWarehouseRoute(
     dcId,
     warehouseId: String(input.warehouseId),
     routeRole,
-    priority: Number(input.priority ?? 1),
-    transportDays: Number(input.transportDays ?? 0),
+    priority: integerNumber(input.priority, 1, '供货仓优先级', 1),
+    transportDays: integerNumber(input.transportDays, 0, '运输天数', 0),
     status: statusValue(input.status),
   }
   await pool.query(
@@ -843,10 +884,7 @@ export async function updateCustomerDcWarehouseRoute(
   if (!oldValue) notFound('客户 DC 仓库映射不存在')
   const customerId = String(input.customerId ?? oldValue.customer_id)
   const dcId = String(input.dcId ?? oldValue.dc_id)
-  const routeRole = String(input.routeRole ?? oldValue.route_role)
-  if (routeRole !== 'default') {
-    badRequest('第一版只允许 default 供货仓映射')
-  }
+  const routeRole = routeRoleValue(input.routeRole ?? oldValue.route_role)
   await assertCustomerOwnsDc(pool, customerId, dcId)
   await assertWarehouseActive(pool, String(input.warehouseId ?? oldValue.warehouse_id))
   const payload = {
@@ -855,8 +893,8 @@ export async function updateCustomerDcWarehouseRoute(
     dcId,
     warehouseId: String(input.warehouseId ?? oldValue.warehouse_id),
     routeRole,
-    priority: Number(input.priority ?? oldValue.priority),
-    transportDays: Number(input.transportDays ?? oldValue.transport_days),
+    priority: integerNumber(input.priority ?? oldValue.priority, 1, '供货仓优先级', 1),
+    transportDays: integerNumber(input.transportDays ?? oldValue.transport_days, 0, '运输天数', 0),
     status: statusValue(input.status, String(oldValue.status)),
   }
   const duplicate = await pool.query<Record<string, string>>(

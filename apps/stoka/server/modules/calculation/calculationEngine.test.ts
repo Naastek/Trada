@@ -58,7 +58,7 @@ describe('calculation engine', () => {
     expect(result.shortages[0].shortageQtyTon).toBe(100)
   })
 
-  it('uses default warehouse and ignores backup warehouse for formal allocation', () => {
+  it('uses backup warehouse after default warehouse is insufficient', () => {
     const result = calculateAllocationPlan({
       today: '2026-06-01',
       demands: [
@@ -97,8 +97,8 @@ describe('calculation engine', () => {
         },
       ],
     })
-    expect(result.allocations.map((row) => row.sourceWarehouseId)).toEqual(['WH-003'])
-    expect(result.shortages[0].shortageQtyTon).toBe(200)
+    expect(result.allocations.map((row) => row.sourceWarehouseId)).toEqual(['WH-003', 'WH-002'])
+    expect(result.shortages[0].shortageQtyTon).toBe(100)
   })
 
   it('uses future shipment only when it can reach demand date', () => {

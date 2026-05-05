@@ -27,6 +27,24 @@ import type {
 import { todayInputValue } from '../shared/draftModel.js'
 import { HttpError } from './httpError.js'
 
+export interface CustomerPermissionAuditActor {
+  actorAuthUserId: string
+  actorUsername?: string
+  actorDisplayName?: string
+}
+
+export interface CustomerPermissionAuditLog {
+  id: string
+  actorAuthUserId: string
+  actorUsername: string
+  actorDisplayName: string
+  targetAuthUserId: string
+  targetUserId: string
+  oldCustomerIds: string[]
+  newCustomerIds: string[]
+  createdAt: string
+}
+
 export interface Repository {
   close(): void
   checkHealth(): void
@@ -42,7 +60,12 @@ export interface Repository {
   listUsers(): UserRecord[]
   createUser(input: CreateUserInput): UserRecord
   updateUser(id: string, input: UpdateUserInput): UserRecord
-  setUserCustomerPermissionsByAuthUserId(authUserId: string, customerIds: string[]): UserRecord
+  setUserCustomerPermissionsByAuthUserId(
+    authUserId: string,
+    customerIds: string[],
+    actor?: CustomerPermissionAuditActor,
+  ): UserRecord
+  listCustomerPermissionAuditLogs(): CustomerPermissionAuditLog[]
   setUserPassword(id: string, password: string): UserRecord
   resetUserToInitialPassword(id: string): UserRecord
   listMasterData(user?: UserRecord): MasterDataSet
@@ -313,6 +336,18 @@ function ensureSchema(db: DatabaseSync) {
       user_id text not null references users(id) on delete cascade,
       customer_id text not null references customers(id) on delete cascade,
       primary key (user_id, customer_id)
+    );
+
+    create table if not exists customer_permission_audit_logs (
+      id text primary key,
+      actor_auth_user_id text not null,
+      actor_username text not null default '',
+      actor_display_name text not null default '',
+      target_auth_user_id text not null,
+      target_user_id text not null references users(id) on delete cascade,
+      old_customer_ids text not null,
+      new_customer_ids text not null,
+      created_at text not null
     );
 
     create table if not exists customers (
@@ -1359,16 +1394,28 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
   }
 
   function listCustomerIdsForUser(userId: string): string[] {
-    return (
-      db
-        .prepare(
-          `select customer_id as customerId
-           from user_customer_permissions
-           where user_id = ?
-           order by customer_id asc`,
-        )
-        .all(userId) as Array<{ customerId: string }>
-    ).map((row) => row.customerId)
+    const rows = db
+      .prepare(
+        `select customer_id as customerId
+         from user_customer_permissions
+         where user_id = ?
+         order by customer_id asc`,
+      )
+      .all(userId) as Array<{ customerId: string }>
+
+    return rows.map((row) => row.customerId)
+  }
+
+  function parseCustomerIdSnapshot(value: string): string[] {
+    try {
+      const parsed = JSON.parse(value) as unknown
+
+      return Array.isArray(parsed) && parsed.every((item) => typeof item === 'string')
+        ? parsed
+        : []
+    } catch {
+      return []
+    }
   }
 
   function customerFilterForUser(user?: UserRecord): Set<string> | null {
@@ -1578,8 +1625,13 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
     return row ?? null
   }
 
-  function replaceUserCustomerPermissions(userId: string, customerIds: string[] | undefined) {
+  function replaceUserCustomerPermissions(
+    userId: string,
+    customerIds: string[] | undefined,
+    audit?: CustomerPermissionAuditActor & { targetAuthUserId: string },
+  ) {
     const normalizedCustomerIds = [...new Set(customerIds ?? [])]
+    const oldCustomerIds = audit ? listCustomerIdsForUser(userId) : []
 
     normalizedCustomerIds.forEach((customerId) => {
       const existing = db.prepare('select id from customers where id = ?').get(customerId)
@@ -1605,6 +1657,33 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
         })
       }
 
+      if (audit) {
+        db.prepare(
+          `insert into customer_permission_audit_logs(
+             id,
+             actor_auth_user_id,
+             actor_username,
+             actor_display_name,
+             target_auth_user_id,
+             target_user_id,
+             old_customer_ids,
+             new_customer_ids,
+             created_at
+           )
+           values(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          createId('CPA'),
+          audit.actorAuthUserId,
+          audit.actorUsername ?? '',
+          audit.actorDisplayName ?? '',
+          audit.targetAuthUserId,
+          userId,
+          JSON.stringify(oldCustomerIds),
+          JSON.stringify(normalizedCustomerIds),
+          nowIso(),
+        )
+      }
+
       db.exec('commit')
     } catch (error) {
       db.exec('rollback')
@@ -1612,14 +1691,31 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
     }
   }
 
-  function setUserCustomerPermissionsByAuthUserId(authUserId: string, customerIds: string[]): UserRecord {
+  function setUserCustomerPermissionsByAuthUserId(
+    authUserId: string,
+    customerIds: string[],
+    actor?: CustomerPermissionAuditActor,
+  ): UserRecord {
     const user = getUserByAuthUserId(authUserId)
 
     if (!user) {
       throw new HttpError(404, '账号不存在')
     }
 
-    replaceUserCustomerPermissions(user.id, customerIds)
+    const normalizedActor = actor
+      ? {
+          actorAuthUserId: actor.actorAuthUserId.trim(),
+          actorUsername: actor.actorUsername?.trim() ?? '',
+          actorDisplayName: actor.actorDisplayName?.trim() ?? '',
+          targetAuthUserId: authUserId,
+        }
+      : undefined
+
+    if (actor && !normalizedActor?.actorAuthUserId) {
+      throw new HttpError(400, 'actorAuthUserId 必须是非空字符串')
+    }
+
+    replaceUserCustomerPermissions(user.id, customerIds, normalizedActor)
     bumpDataVersion()
 
     const updatedUser = getUserByAuthUserId(authUserId)
@@ -1629,6 +1725,34 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
     }
 
     return updatedUser
+  }
+
+  function listCustomerPermissionAuditLogs(): CustomerPermissionAuditLog[] {
+    const rows = db
+      .prepare(
+        `select
+           id,
+           actor_auth_user_id as actorAuthUserId,
+           actor_username as actorUsername,
+           actor_display_name as actorDisplayName,
+           target_auth_user_id as targetAuthUserId,
+           target_user_id as targetUserId,
+           old_customer_ids as oldCustomerIds,
+           new_customer_ids as newCustomerIds,
+           created_at as createdAt
+         from customer_permission_audit_logs
+         order by created_at asc, id asc`,
+      )
+      .all() as Array<Omit<CustomerPermissionAuditLog, 'oldCustomerIds' | 'newCustomerIds'> & {
+        oldCustomerIds: string
+        newCustomerIds: string
+      }>
+
+    return rows.map((row) => ({
+      ...row,
+      oldCustomerIds: parseCustomerIdSnapshot(row.oldCustomerIds),
+      newCustomerIds: parseCustomerIdSnapshot(row.newCustomerIds),
+    }))
   }
 
   function listCustomers(): CustomerRecord[] {
@@ -2360,6 +2484,7 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
       return user
     },
     setUserCustomerPermissionsByAuthUserId,
+    listCustomerPermissionAuditLogs,
     setUserPassword(id, password) {
       const user = getUserById(id)
 

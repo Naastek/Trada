@@ -689,7 +689,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
   })
 
   app.put('/api/passauth/accounts/:id/business-permissions/formdesk/customer-permissions', async (request, response) => {
-    requirePlatformAdmin(request as AuthenticatedRequest)
+    const actor = requirePlatformAdmin(request as AuthenticatedRequest)
 
     const payload = isPlainObject(request.body) ? request.body : {}
     const account = repository.getAccountById(request.params.id)
@@ -708,7 +708,12 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
 
     const profile = await moduleAdminClient.setFormDeskCustomerPermissions(
       account.id,
-      stringArrayField(payload, 'customerIds'),
+      {
+        customerIds: stringArrayField(payload, 'customerIds'),
+        actorAuthUserId: actor.id,
+        actorUsername: actor.username,
+        actorDisplayName: actor.username,
+      },
     )
 
     response.json({ profile })

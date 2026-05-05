@@ -105,6 +105,7 @@ describe('FormDesk internal platform admin routes', () => {
 
   it('allows platform to update FormDesk customer permissions as module-owned fields', async () => {
     linkAuthUser('jessie', 'auth-user-jessie')
+    const existingCustomerIds = repository.getUserByAuthUserId('auth-user-jessie')?.customerIds ?? []
     const customerIds = repository.listRecords('customers').slice(0, 2).map((customer) => customer.id)
     const app = createApp(repository, { internalPlatformToken: 'internal-secret' })
 
@@ -113,6 +114,9 @@ describe('FormDesk internal platform admin routes', () => {
       .set('X-Trada-Internal-Token', 'internal-secret')
       .send({
         customerIds,
+        actorAuthUserId: 'auth-user-admin',
+        actorUsername: 'admin',
+        actorDisplayName: '平台管理员',
         role: 'admin',
         username: 'not-owned-by-formdesk-adapter',
       })
@@ -125,6 +129,17 @@ describe('FormDesk internal platform admin routes', () => {
     })
     expect(repository.getUserByAuthUserId('auth-user-jessie')?.customerIds).toEqual(customerIds)
     expect(repository.getUserByAuthUserId('auth-user-jessie')?.username).toBe('jessie')
+    expect(repository.listCustomerPermissionAuditLogs()).toEqual([
+      expect.objectContaining({
+        actorAuthUserId: 'auth-user-admin',
+        actorUsername: 'admin',
+        actorDisplayName: '平台管理员',
+        targetAuthUserId: 'auth-user-jessie',
+        targetUserId: 'user-jessie',
+        oldCustomerIds: existingCustomerIds,
+        newCustomerIds: customerIds,
+      }),
+    ])
   })
 
   it('lists customers for the PassAuth customer permission editor', async () => {
@@ -157,7 +172,10 @@ describe('FormDesk internal platform admin routes', () => {
     await request(app)
       .put('/internal/platform/users/auth-user-jessie/customer-permissions')
       .set('X-Trada-Internal-Token', 'internal-secret')
-      .send({ customerIds: [...existingCustomerIds, 'customer-does-not-exist'] })
+      .send({
+        customerIds: [...existingCustomerIds, 'customer-does-not-exist'],
+        actorAuthUserId: 'auth-user-admin',
+      })
       .expect(400)
 
     expect(repository.getUserByAuthUserId('auth-user-jessie')?.customerIds).toEqual(existingCustomerIds)
@@ -179,10 +197,29 @@ describe('FormDesk internal platform admin routes', () => {
       await request(app)
         .put('/internal/platform/users/auth-user-jessie/customer-permissions')
         .set('X-Trada-Internal-Token', 'internal-secret')
-        .send(payload)
+        .send({
+          ...payload,
+          actorAuthUserId: 'auth-user-admin',
+        })
         .expect(400)
 
       expect(repository.getUserByAuthUserId('auth-user-jessie')?.customerIds).toEqual(existingCustomerIds)
     }
+  })
+
+  it('requires an actor when PassAuth updates FormDesk customer permissions', async () => {
+    linkAuthUser('jessie', 'auth-user-jessie')
+    const existingCustomerIds = repository.getUserByAuthUserId('auth-user-jessie')?.customerIds ?? []
+    const customerIds = repository.listRecords('customers').slice(0, 1).map((customer) => customer.id)
+    const app = createApp(repository, { internalPlatformToken: 'internal-secret' })
+
+    await request(app)
+      .put('/internal/platform/users/auth-user-jessie/customer-permissions')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .send({ customerIds })
+      .expect(400)
+
+    expect(repository.getUserByAuthUserId('auth-user-jessie')?.customerIds).toEqual(existingCustomerIds)
+    expect(repository.listCustomerPermissionAuditLogs()).toEqual([])
   })
 })

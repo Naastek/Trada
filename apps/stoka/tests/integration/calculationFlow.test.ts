@@ -95,7 +95,7 @@ describe('calculation flow', () => {
     )).toBe(true)
   })
 
-  it('uses customer DC safety ratio and ignores backup routes in formal calculation', async () => {
+  it('uses customer DC safety ratio and backup routes in formal calculation', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -129,11 +129,18 @@ describe('calculation flow', () => {
 
     await agent.post('/api/calculation/run').send({}).expect(200)
     const result = await agent.get('/api/calculation/result').expect(200)
+    const allocations = await agent.get('/api/allocations').expect(200)
 
-    expect(result.body.rows).toHaveLength(1)
-    expect(result.body.rows[0].requiredQtyTon).toBe('110.000')
-    expect(result.body.rows[0].allocatedQtyTon).toBe('105.000')
-    expect(result.body.rows[0].shortageQtyTon).toBe('5.000')
+    expect(result.body.rows).toHaveLength(0)
+    expect(
+      allocations.body.rows.map((row: { source_warehouse_id: string; allocated_qty_ton: string }) => ({
+        warehouseId: row.source_warehouse_id,
+        quantityTon: Number(row.allocated_qty_ton),
+      })),
+    ).toEqual([
+      { warehouseId: 'WH-001', quantityTon: 105 },
+      { warehouseId: 'WH-002', quantityTon: 5 },
+    ])
   })
 
   it('blocks permanent deletion of master data that business records still reference', async () => {

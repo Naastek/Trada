@@ -51,6 +51,21 @@ function statusFromError(error: unknown): number {
   return 401
 }
 
+function bridgeAuthErrorStatus(error: unknown): number | null {
+  const status =
+    error instanceof HttpError
+      ? error.status
+      : typeof error === 'object' && error !== null && 'status' in error && typeof error.status === 'number'
+        ? error.status
+        : null
+
+  return status === 401 || status === 403 ? status : null
+}
+
+function isLocalAuthCompatibilityPath(path: string): boolean {
+  return path === '/auth/login' || path === '/auth/bridge-login'
+}
+
 export function createApp(options: CreateAppOptions = {}) {
   const app = express()
   const pool = options.pool ?? createPool()
@@ -135,7 +150,7 @@ export function createApp(options: CreateAppOptions = {}) {
         : await findActiveUserByUsername(request.pool, access.username)
 
       if (!user) {
-        throw new HttpError(platformAuthMode === 'required' ? 403 : 401, 'Stoka 本地账号不存在或已停用')
+        throw new HttpError(403, 'Stoka 本地账号不存在或已停用')
       }
 
       request.currentUser = {
@@ -146,6 +161,15 @@ export function createApp(options: CreateAppOptions = {}) {
       }
       next()
     } catch (error) {
+      const bridgeStatus =
+        platformAuthMode === 'bridge' && !isLocalAuthCompatibilityPath(request.path)
+          ? bridgeAuthErrorStatus(error)
+          : null
+      if (bridgeStatus) {
+        next(new HttpError(bridgeStatus, error instanceof Error ? error.message : 'PassAuth 校验失败'))
+        return
+      }
+
       if (platformAuthMode !== 'required') {
         next()
         return

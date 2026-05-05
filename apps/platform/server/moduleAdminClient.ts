@@ -81,11 +81,21 @@ export interface ModuleConnectionDiagnostic {
   checkedAt: string
 }
 
+export interface FormDeskCustomerPermissionUpdateInput {
+  customerIds: string[]
+  actorAuthUserId: string
+  actorUsername?: string
+  actorDisplayName?: string
+}
+
 export interface ModuleAdminClient {
   getAccountDisplayName?(authUserId: string): Promise<string | null>
   getFormDeskProfile?(authUserId: string): Promise<FormDeskPermissionProfile | null>
   getFormDeskPermissions(authUserId: string): Promise<ModuleBusinessPermissions['formdesk']>
-  setFormDeskCustomerPermissions(authUserId: string, customerIds: string[]): Promise<FormDeskPermissionProfile>
+  setFormDeskCustomerPermissions(
+    authUserId: string,
+    input: FormDeskCustomerPermissionUpdateInput,
+  ): Promise<FormDeskPermissionProfile>
   getStokaProfile?(authUserId: string): Promise<StokaPermissionProfile | null>
   getStokaPermissions(authUserId: string): Promise<ModuleBusinessPermissions['stoka']>
   setStokaRole(
@@ -383,14 +393,14 @@ export function createHttpModuleAdminClient({
       }
     },
 
-    async setFormDeskCustomerPermissions(authUserId, customerIds) {
+    async setFormDeskCustomerPermissions(authUserId, input) {
       const response = await requestJson<{ profile: FormDeskPermissionProfile }>(
         requireFormDeskBaseUrl(),
         normalizedInternalToken,
         `/users/${encodeURIComponent(authUserId)}/customer-permissions`,
         {
           method: 'PUT',
-          body: JSON.stringify({ customerIds }),
+          body: JSON.stringify(input),
         },
       )
 

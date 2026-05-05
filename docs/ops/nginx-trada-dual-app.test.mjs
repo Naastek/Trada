@@ -42,6 +42,10 @@ test('PassAuth API routes proxy to the platform service before legacy /api compa
   assert.match(locationBlock('/api/'), /proxy_pass\s+http:\/\/127\.0\.0\.1:8791\/api\/;/)
 })
 
+test('FormDesk app session cookies are scoped to /formdesk under the shared origin', () => {
+  assert.match(locationBlock('/formdesk/api/'), /proxy_cookie_path\s+\/\s+\/formdesk;/)
+})
+
 test('internal PassAuth module checks are limited to localhost and Docker bridge clients', () => {
   const block = locationBlock('/internal/passauth/')
 

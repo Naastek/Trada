@@ -161,6 +161,42 @@ describe('auth', () => {
       .expect(200)
   })
 
+  it('bridge platform auth mode denies a PassAuth session without a Stoka grant on module APIs', async () => {
+    const pool = await createTestPool(true)
+    const app = createApp({
+      pool,
+      useMemorySession: true,
+      platformSessionCookieName: 'passauth_test',
+      verifyPlatformAccess: async () => {
+        const error = new Error('Stoka access is not enabled')
+        Object.assign(error, { status: 403 })
+        throw error
+      },
+    })
+
+    const response = await request(app).get('/api/me').set('Cookie', 'passauth_test=denied-session').expect(403)
+
+    expect(response.body.message).toBe('Stoka access is not enabled')
+  })
+
+  it('bridge platform auth mode denies a PassAuth session without a linked local Stoka profile', async () => {
+    const pool = await createTestPool(true)
+    const app = createApp({
+      pool,
+      useMemorySession: true,
+      platformSessionCookieName: 'passauth_test',
+      verifyPlatformAccess: async () => ({
+        accountId: 'auth-user-missing',
+        moduleKey: 'stoka',
+        username: 'missing-user',
+      }),
+    })
+
+    const response = await request(app).get('/api/me').set('Cookie', 'passauth_test=allowed-session').expect(403)
+
+    expect(response.body.message).toBe('Stoka 本地账号不存在或已停用')
+  })
+
   it('required platform auth mode denies PassAuth sessions without a Stoka grant', async () => {
     const pool = await createTestPool(true)
     const app = createApp({
