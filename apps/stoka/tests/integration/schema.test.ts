@@ -19,10 +19,12 @@ describe('schema', () => {
     expect(tableNames).toContain('customer_dc_warehouse_routes')
     expect(tableNames).toContain('demand_plans')
     expect(tableNames).toContain('inventories')
+    expect(tableNames).toContain('inventory_snapshots')
     expect(tableNames).toContain('shipments')
     expect(tableNames).toContain('allocations')
     expect(tableNames).toContain('shortages')
     expect(tableNames).toContain('alerts')
+    expect(tableNames).toContain('dc_warehouse_quotas')
     expect(tableNames).toContain('backup_files')
     expect(tableNames).toContain('restore_jobs')
   })
@@ -60,6 +62,9 @@ describe('schema', () => {
 
     expect(columns).toContain('demand_start_date')
     expect(columns).toContain('demand_end_date')
+    expect(columns).toContain('demand_tier')
+    expect(columns).toContain('granularity')
+    expect(columns).toContain('supersedes_demand_id')
   })
 
   it('does not store inventory batch fields', async () => {

@@ -4,8 +4,12 @@ import { toFixedTon, toNumber } from '../../shared/numbers'
 import { today } from '../../shared/dates'
 import { requireAuth, requireRole } from '../auth/permissions'
 import { calculateAllocationPlan } from './calculationEngine'
-import type { DemandInput, InventoryInput, RouteInput, ShipmentInput } from './calculationTypes'
+import type { AlertParams, DemandInput, InventoryInput, RouteInput, ShipmentInput } from './calculationTypes'
 import type { Queryable, TransactionCapable } from '../../shared/types'
+import { listEffectiveDemandRows } from '../demand/demandService'
+import { getConsumptionRate } from '../inventory/inventoryService'
+import { getParameterNumber } from '../parameters/parameterService'
+import { logOperation } from '../operationLog/operationLogService'
 
 function dateOnly(value: unknown): string {
   if (value instanceof Date) return value.toISOString().slice(0, 10)
@@ -14,6 +18,38 @@ function dateOnly(value: unknown): string {
 
 function canConnect(pool: Queryable): pool is Queryable & TransactionCapable {
   return typeof (pool as Partial<TransactionCapable>).connect === 'function'
+}
+
+function calculationToday(value: unknown): string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return today()
+  }
+  return value
+}
+
+async function getParameterText(pool: Queryable, key: string, fallback: string): Promise<string> {
+  const result = await pool.query<{ value_json: unknown }>('select value_json from parameters where key = $1', [key])
+  const value = result.rows[0]?.value_json
+  return typeof value === 'string' ? value : fallback
+}
+
+async function getAlertParams(pool: Queryable): Promise<AlertParams> {
+  const quotaPeriodGranularity = await getParameterText(pool, 'quota_period_granularity', 'week')
+  return {
+    p0LeadDays: await getParameterNumber(pool, 'risk_lead_p0_days', 7),
+    p1LeadDays: await getParameterNumber(pool, 'risk_lead_p1_days', 14),
+    p2LeadDays: await getParameterNumber(pool, 'risk_lead_p2_days', 30),
+    runwayWarningDays: await getParameterNumber(pool, 'alert_runway_warning_days', 14),
+    runwayCriticalDays: await getParameterNumber(pool, 'alert_runway_critical_days', 7),
+    overstockDosThresholdDays: await getParameterNumber(pool, 'overstock_dos_threshold_days', 60),
+    shipmentDelayWarnDays: await getParameterNumber(pool, 'shipment_delay_warn_days', 5),
+    quotaPeriodGranularity: quotaPeriodGranularity === 'month' ? 'month' : 'week',
+  }
+}
+
+function csvCell(value: unknown): string {
+  const text = String(value ?? '')
+  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
 }
 
 async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => Promise<T>) {
@@ -41,6 +77,7 @@ export function createCalculationRoutes() {
     try {
       const payload = await withTransaction(request.pool, async (client) => {
         const runId = createId('RUN')
+        const runDate = calculationToday((request.body as Record<string, unknown> | undefined)?.today)
         await client.query('insert into calculation_runs (id, triggered_by) values ($1, $2)', [
           runId,
           request.currentUser?.id ?? null,
@@ -48,7 +85,11 @@ export function createCalculationRoutes() {
         await client.query('delete from allocations')
         await client.query('delete from shortages')
         await client.query(
-          "delete from alerts where alert_type in ('current_shortage', 'future_shortage', 'master_data_missing', 'master_data_invalid')",
+          `delete from alerts
+           where alert_type in (
+             'current_shortage', 'future_shortage', 'master_data_missing', 'master_data_invalid',
+             'inventory_runway', 'overstock', 'shipment_delay'
+           )`,
         )
 
         const invalidDemands = await client.query<{
@@ -100,23 +141,16 @@ export function createCalculationRoutes() {
           )
         }
 
-        const demands = await client.query<DemandInput & { quantity_ton: string; demandDate: unknown }>(
-          `select d.id, d.customer_id as "customerId", d.dc_id as "dcId", d.product_id as "productId",
-                  d.demand_type as "demandType", d.demand_date as "demandDate", d.quantity_ton,
-                  dc.safety_stock_ratio as "safetyStockRatio"
-           from demand_plans d
-           join customers c
-             on c.id = d.customer_id
-           join customer_dcs dc
-             on dc.id = d.dc_id and dc.customer_id = d.customer_id and dc.status = 'active'
-           join products p
-             on p.id = d.product_id and p.status = 'active'
-           join product_customer_bindings pcb
-             on pcb.customer_id = d.customer_id and pcb.product_id = d.product_id
-           where d.status = 'confirmed'`,
-        )
-        const inventories = await client.query<InventoryInput & { available_qty_ton: string }>(
+        const effectiveDemands = await listEffectiveDemandRows(client, { validOnly: true })
+        const inventories = await client.query<InventoryInput & {
+          available_qty_ton: string
+          onHandQtyTon: string
+          safetyStockQtyTon: string
+          frozenQtyTon: string
+        }>(
           `select i.id, i.warehouse_id as "warehouseId", i.product_id as "productId", i.available_qty_ton
+                  , i.on_hand_qty_ton as "onHandQtyTon", i.safety_stock_qty_ton as "safetyStockQtyTon",
+                  i.frozen_qty_ton as "frozenQtyTon"
            from inventories i
            join products p on p.id = i.product_id and p.status = 'active'
            join warehouses w on w.id = i.warehouse_id and w.status = 'active'
@@ -124,7 +158,7 @@ export function createCalculationRoutes() {
         )
         const shipments = await client.query<ShipmentInput & { quantity_ton: string; expectedAvailableDate: unknown }>(
           `select s.id, s.target_warehouse_id as "warehouseId", s.product_id as "productId",
-                  s.quantity_ton, s.expected_available_date as "expectedAvailableDate"
+                  s.quantity_ton, s.expected_available_date as "expectedAvailableDate", s.eta
            from shipments s
            join products p on p.id = s.product_id and p.status = 'active'
            join warehouses w on w.id = s.target_warehouse_id and w.status = 'active'
@@ -140,22 +174,42 @@ export function createCalculationRoutes() {
            where r.status = 'active' and r.route_role in ('default', 'backup')
            order by r.customer_id, r.dc_id, r.route_role, r.priority`,
         )
+        const lookbackDays = await getParameterNumber(client, 'demand_consumption_lookback_days', 30)
+        const consumptionRates = new Map<string, number>()
+        for (const inventory of inventories.rows) {
+          consumptionRates.set(
+            `${inventory.warehouseId}::${inventory.productId}`,
+            await getConsumptionRate(client, inventory.warehouseId, inventory.productId, lookbackDays, runDate),
+          )
+        }
 
         const result = calculateAllocationPlan({
-          today: today(),
-          demands: demands.rows.map((row) => ({
-            ...row,
-            demandDate: dateOnly(row.demandDate),
+          today: runDate,
+          params: await getAlertParams(client),
+          demands: effectiveDemands.map((row): DemandInput => ({
+            id: row.source_demand_id,
+            customerId: row.customer_id,
+            dcId: row.dc_id,
+            productId: row.product_id,
+            sourceTier: row.source_tier,
+            demandDate: row.demand_date,
             quantityTon: toNumber(row.quantity_ton),
-            safetyStockRatio: toNumber(row.safetyStockRatio),
+            safetyStockRatio: toNumber(row.safety_stock_ratio ?? 0),
           })),
-          inventories: inventories.rows.map((row) => ({ ...row, availableQtyTon: toNumber(row.available_qty_ton) })),
+          inventories: inventories.rows.map((row) => ({
+            ...row,
+            availableQtyTon: toNumber(row.available_qty_ton),
+            onHandQtyTon: toNumber(row.onHandQtyTon),
+            safetyStockQtyTon: toNumber(row.safetyStockQtyTon),
+            frozenQtyTon: toNumber(row.frozenQtyTon),
+          })),
           shipments: shipments.rows.map((row) => ({
             ...row,
             expectedAvailableDate: dateOnly(row.expectedAvailableDate),
             quantityTon: toNumber(row.quantity_ton),
           })),
           routes: routes.rows,
+          consumptionRates,
         })
 
         for (const allocation of result.allocations) {
@@ -228,6 +282,56 @@ export function createCalculationRoutes() {
             alert.suggestedAction,
           ],
         )
+        }
+
+        for (const quota of result.quotaSuggestions) {
+          await client.query(
+            `insert into dc_warehouse_quotas
+              (id, calculation_run_id, demand_id, customer_id, dc_id, warehouse_id, product_id,
+               period_start, period_end, required_qty_ton, reserved_qty_ton, shortage_qty_ton, source, status)
+             values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'auto','open')
+             on conflict (customer_id, dc_id, warehouse_id, product_id, period_start)
+             do update set
+               calculation_run_id = excluded.calculation_run_id,
+               demand_id = excluded.demand_id,
+               period_end = excluded.period_end,
+               required_qty_ton = case
+                 when dc_warehouse_quotas.source = 'manual' or dc_warehouse_quotas.status = 'locked'
+                   then dc_warehouse_quotas.required_qty_ton
+                 else excluded.required_qty_ton
+               end,
+               reserved_qty_ton = excluded.reserved_qty_ton,
+               shortage_qty_ton = case
+                 when dc_warehouse_quotas.source = 'manual' or dc_warehouse_quotas.status = 'locked'
+                   then greatest(dc_warehouse_quotas.required_qty_ton - excluded.reserved_qty_ton, 0)
+                 else excluded.shortage_qty_ton
+               end,
+               source = case
+                 when dc_warehouse_quotas.source = 'manual' or dc_warehouse_quotas.status = 'locked'
+                   then dc_warehouse_quotas.source
+                 else 'auto'
+               end,
+               status = case
+                 when dc_warehouse_quotas.source = 'manual' or dc_warehouse_quotas.status = 'locked'
+                   then dc_warehouse_quotas.status
+                 else 'open'
+               end,
+               updated_at = now()`,
+            [
+              createId('QUOTA'),
+              runId,
+              quota.demandId,
+              quota.customerId,
+              quota.dcId,
+              quota.warehouseId,
+              quota.productId,
+              quota.periodStart,
+              quota.periodEnd,
+              toFixedTon(quota.requiredQtyTon),
+              toFixedTon(quota.reservedQtyTon),
+              toFixedTon(quota.shortageQtyTon),
+            ],
+          )
         }
 
         return { calculationRunId: runId, result }
@@ -303,6 +407,115 @@ export function createCalculationRoutes() {
     try {
       const result = await request.pool.query('select * from alerts order by created_at desc')
       response.json({ rows: result.rows })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  router.get('/quotas', requireAuth, async (request, response, next) => {
+    try {
+      const result = await request.pool.query(
+        `select q.*, c.customer_name, dc.dc_name, w.warehouse_name, p.product_name
+         from dc_warehouse_quotas q
+         join customers c on c.id = q.customer_id
+         join customer_dcs dc on dc.id = q.dc_id
+         join warehouses w on w.id = q.warehouse_id
+         join products p on p.id = q.product_id
+         order by q.period_start, c.customer_name, dc.dc_name, w.warehouse_name, p.product_name`,
+      )
+      response.json({ rows: result.rows.map((row) => ({
+        ...row,
+        period_start: dateOnly(row.period_start),
+        period_end: dateOnly(row.period_end),
+      })) })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  router.post('/quotas/:id/lock', requireAuth, requireRole('admin', 'planner'), async (request, response, next) => {
+    try {
+      const result = await request.pool.query(
+        `update dc_warehouse_quotas
+         set source = 'manual', status = 'locked', updated_at = now()
+         where id = $1
+         returning *`,
+        [String(request.params.id)],
+      )
+      if (result.rowCount === 0) {
+        response.status(404).json({ message: '仓库额度不存在' })
+        return
+      }
+      await logOperation(request.pool, {
+        userId: request.currentUser?.id,
+        actionType: 'quota_lock',
+        objectType: 'dc_warehouse_quota',
+        objectId: String(request.params.id),
+        newValue: result.rows[0],
+      })
+      response.json({ row: result.rows[0] })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  router.post('/quotas/:id/unlock', requireAuth, requireRole('admin', 'planner'), async (request, response, next) => {
+    try {
+      const result = await request.pool.query(
+        `update dc_warehouse_quotas
+         set source = 'auto', status = 'open', updated_at = now()
+         where id = $1
+         returning *`,
+        [String(request.params.id)],
+      )
+      if (result.rowCount === 0) {
+        response.status(404).json({ message: '仓库额度不存在' })
+        return
+      }
+      await logOperation(request.pool, {
+        userId: request.currentUser?.id,
+        actionType: 'quota_unlock',
+        objectType: 'dc_warehouse_quota',
+        objectId: String(request.params.id),
+        newValue: result.rows[0],
+      })
+      response.json({ row: result.rows[0] })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  router.get('/quotas/export.csv', requireAuth, async (request, response, next) => {
+    try {
+      const result = await request.pool.query(
+        `select q.period_start, q.period_end, c.customer_name, dc.dc_name, w.warehouse_name, p.product_name,
+                q.required_qty_ton, q.reserved_qty_ton, q.shortage_qty_ton, q.source, q.status
+         from dc_warehouse_quotas q
+         join customers c on c.id = q.customer_id
+         join customer_dcs dc on dc.id = q.dc_id
+         join warehouses w on w.id = q.warehouse_id
+         join products p on p.id = q.product_id
+         order by q.period_start, c.customer_name, dc.dc_name, w.warehouse_name, p.product_name`,
+      )
+      const header = ['period_start', 'period_end', 'customer', 'dc', 'warehouse', 'product', 'required_qty_ton', 'reserved_qty_ton', 'shortage_qty_ton', 'source', 'status']
+      const lines = [
+        header.join(','),
+        ...result.rows.map((row) => [
+          dateOnly(row.period_start),
+          dateOnly(row.period_end),
+          row.customer_name,
+          row.dc_name,
+          row.warehouse_name,
+          row.product_name,
+          row.required_qty_ton,
+          row.reserved_qty_ton,
+          row.shortage_qty_ton,
+          row.source,
+          row.status,
+        ].map(csvCell).join(',')),
+      ]
+      response.setHeader('content-type', 'text/csv; charset=utf-8')
+      response.send(lines.join('\n'))
     } catch (error) {
       next(error)
     }

@@ -71,6 +71,14 @@ async function markMigrationApplied(pool: Queryable, migrationName: string): Pro
   )
 }
 
+function isPgMemEffectiveDemandViewLimit(statement: string, error: unknown): boolean {
+  return (
+    statement.startsWith('CREATE OR REPLACE VIEW "effective_demand"') &&
+    error instanceof Error &&
+    error.message.includes('pg-mem')
+  )
+}
+
 export async function applySchema(pool: Queryable = createPool()): Promise<void> {
   await createMigrationTable(pool)
   const journal = await readMigrationJournal()
@@ -92,7 +100,17 @@ export async function applySchema(pool: Queryable = createPool()): Promise<void>
     await pool.query('begin')
     try {
       for (const statement of splitMigration(migrationSql)) {
-        await pool.query(statement)
+        try {
+          await pool.query(statement)
+        } catch (error) {
+          // pg-mem does not support the recursive CTE needed by the production
+          // effective_demand view. Integration routes expand the same logic in
+          // TypeScript, so test schema setup can continue without that view.
+          if (isPgMemEffectiveDemandViewLimit(statement, error)) {
+            continue
+          }
+          throw error
+        }
       }
       await markMigrationApplied(pool, migrationName)
       await pool.query('commit')

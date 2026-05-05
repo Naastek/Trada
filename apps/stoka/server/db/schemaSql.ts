@@ -104,6 +104,9 @@ CREATE TABLE IF NOT EXISTS demand_plans (
   dc_id text NOT NULL REFERENCES customer_dcs(id),
   product_id text NOT NULL REFERENCES products(id),
   demand_type text NOT NULL,
+  demand_tier text NOT NULL DEFAULT 'detailed_nearterm',
+  granularity text NOT NULL DEFAULT 'day',
+  supersedes_demand_id text,
   demand_date date NOT NULL,
   demand_start_date date NOT NULL,
   demand_end_date date NOT NULL,
@@ -147,6 +150,19 @@ CREATE TABLE IF NOT EXISTS inventories (
   status text NOT NULL DEFAULT 'normal',
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS inventory_snapshots (
+  id text PRIMARY KEY,
+  warehouse_id text NOT NULL REFERENCES warehouses(id),
+  product_id text NOT NULL REFERENCES products(id),
+  on_hand_qty_ton numeric(12,3) NOT NULL,
+  allocated_qty_ton numeric(12,3) NOT NULL,
+  frozen_qty_ton numeric(12,3) NOT NULL,
+  safety_stock_qty_ton numeric(12,3) NOT NULL,
+  snapshot_at timestamptz NOT NULL DEFAULT now(),
+  source text NOT NULL,
+  UNIQUE(warehouse_id, product_id, snapshot_at)
 );
 
 CREATE TABLE IF NOT EXISTS shipments (
@@ -238,6 +254,27 @@ CREATE TABLE IF NOT EXISTS alerts (
   owner text,
   status text NOT NULL DEFAULT 'open',
   created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS dc_warehouse_quotas (
+  id text PRIMARY KEY,
+  calculation_run_id text REFERENCES calculation_runs(id),
+  demand_id text REFERENCES demand_plans(id),
+  customer_id text NOT NULL REFERENCES customers(id),
+  dc_id text NOT NULL REFERENCES customer_dcs(id),
+  warehouse_id text NOT NULL REFERENCES warehouses(id),
+  product_id text NOT NULL REFERENCES products(id),
+  period_start date NOT NULL,
+  period_end date NOT NULL,
+  required_qty_ton numeric(12,3) NOT NULL,
+  reserved_qty_ton numeric(12,3) NOT NULL DEFAULT 0,
+  shortage_qty_ton numeric(12,3) NOT NULL DEFAULT 0,
+  source text NOT NULL DEFAULT 'auto',
+  status text NOT NULL DEFAULT 'open',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE(customer_id, dc_id, warehouse_id, product_id, period_start),
+  FOREIGN KEY (customer_id, dc_id) REFERENCES customer_dcs(customer_id, id)
 );
 
 CREATE TABLE IF NOT EXISTS operation_logs (

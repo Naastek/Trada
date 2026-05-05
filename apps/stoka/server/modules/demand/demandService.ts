@@ -1,12 +1,38 @@
 import { createId } from '../../shared/ids'
 import { toFixedTon, toNumber } from '../../shared/numbers'
-import type { Queryable } from '../../shared/types'
+import type { Queryable, TransactionCapable } from '../../shared/types'
 import { assertCustomerOwnsDc, assertCustomerProductBinding } from '../masterData/masterDataService'
 import { logOperation } from '../operationLog/operationLogService'
 import { badRequest, notFound } from '../../shared/errors'
 
 const allowedDemandTypes = new Set(['estimated', 'precise'])
+const allowedDemandTiers = new Set(['rough_midterm', 'detailed_nearterm', 'actual_pickup'])
 const customerTotalEstimateSplitSource = 'customer_total_estimate_split'
+const effectiveTierPriority: Record<string, number> = {
+  actual_pickup: 1,
+  detailed_nearterm: 2,
+  rough_midterm: 3,
+}
+
+function canConnect(pool: Queryable): pool is Queryable & TransactionCapable {
+  return typeof (pool as Partial<TransactionCapable>).connect === 'function'
+}
+
+async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => Promise<T>) {
+  if (!canConnect(pool)) return work(pool)
+  const client = await pool.connect()
+  try {
+    await client.query('begin')
+    const result = await work(client)
+    await client.query('commit')
+    return result
+  } catch (error) {
+    await client.query('rollback')
+    throw error
+  } finally {
+    client.release()
+  }
+}
 
 function shiftDateYears(date: string, yearOffset: number) {
   const [year, month, day] = date.split('-').map(Number)
@@ -15,6 +41,23 @@ function shiftDateYears(date: string, yearOffset: number) {
     badRequest('历史同期日期不存在')
   }
   return shifted.toISOString().slice(0, 10)
+}
+
+function dateOnly(value: unknown): string {
+  if (value instanceof Date) return value.toISOString().slice(0, 10)
+  return String(value).slice(0, 10)
+}
+
+function addDays(date: string, days: number) {
+  const parsed = new Date(`${date}T00:00:00.000Z`)
+  parsed.setUTCDate(parsed.getUTCDate() + days)
+  return parsed.toISOString().slice(0, 10)
+}
+
+function daysInclusive(start: string, end: string) {
+  const startMs = Date.parse(`${start}T00:00:00.000Z`)
+  const endMs = Date.parse(`${end}T00:00:00.000Z`)
+  return Math.max(Math.floor((endMs - startMs) / 86_400_000) + 1, 1)
 }
 
 function dateText(value: unknown, label: string): string {
@@ -61,6 +104,30 @@ function demandType(value: unknown) {
   return next
 }
 
+function demandTierFromType(type: string) {
+  return type === 'estimated' ? 'rough_midterm' : 'detailed_nearterm'
+}
+
+function demandTypeFromTier(tier: string) {
+  return tier === 'rough_midterm' ? 'estimated' : 'precise'
+}
+
+function demandTier(value: unknown, fallbackType?: string) {
+  const next = String(value ?? (fallbackType ? demandTierFromType(fallbackType) : 'detailed_nearterm'))
+  if (!allowedDemandTiers.has(next)) {
+    badRequest('需求档位只支持粗略中期、详细近期或实际提货')
+  }
+  return next
+}
+
+function granularityValue(value: unknown) {
+  const next = String(value ?? 'day')
+  if (!['quarter', 'month', 'week', 'day'].includes(next)) {
+    badRequest('需求颗粒度只支持 quarter/month/week/day')
+  }
+  return next
+}
+
 function requiredDemandQuantity(value: unknown): number {
   const quantityTon = toNumber(value)
   if (!Number.isFinite(quantityTon) || quantityTon < 0) {
@@ -99,6 +166,8 @@ type DemandPayload = {
   dcId: string
   productId: string
   demandType: string
+  demandTier: string
+  granularity: string
   demandDate: string
   demandStartDate: string
   demandEndDate: string
@@ -106,17 +175,147 @@ type DemandPayload = {
   source: string
 }
 
+type RawEffectiveDemandRow = {
+  id: string
+  customer_id: string
+  dc_id: string
+  product_id: string
+  demand_tier: string
+  demand_start_date: unknown
+  demand_end_date: unknown
+  quantity_ton: string
+  updated_at: unknown
+  safety_stock_ratio?: string
+  customer_name?: string
+  dc_name?: string
+  product_name?: string
+}
+
+type EffectiveDemandRow = {
+  customer_id: string
+  dc_id: string
+  product_id: string
+  demand_date: string
+  quantity_ton: string
+  source_tier: string
+  source_demand_id: string
+  safety_stock_ratio?: string
+  customer_name?: string
+  dc_name?: string
+  product_name?: string
+}
+
+export function expandEffectiveDemandRows(rows: RawEffectiveDemandRow[]): EffectiveDemandRow[] {
+  const effectiveRows = new Map<string, EffectiveDemandRow & { priority: number; updatedAt: number }>()
+
+  for (const row of rows) {
+    const start = dateOnly(row.demand_start_date)
+    const end = dateOnly(row.demand_end_date)
+    const dayCount = daysInclusive(start, end)
+    const dailyQuantity = toNumber(row.quantity_ton) / dayCount
+    const priority = effectiveTierPriority[row.demand_tier] ?? 99
+    const updatedAt = Date.parse(row.updated_at instanceof Date ? row.updated_at.toISOString() : String(row.updated_at))
+
+    for (let cursor = start; cursor <= end; cursor = addDays(cursor, 1)) {
+      const key = `${row.customer_id}::${row.dc_id}::${row.product_id}::${cursor}`
+      const current = effectiveRows.get(key)
+      if (current && (current.priority < priority || (current.priority === priority && current.updatedAt >= updatedAt))) {
+        continue
+      }
+      effectiveRows.set(key, {
+        customer_id: row.customer_id,
+        dc_id: row.dc_id,
+        product_id: row.product_id,
+        demand_date: cursor,
+        quantity_ton: toFixedTon(dailyQuantity),
+        source_tier: row.demand_tier,
+        source_demand_id: row.id,
+        safety_stock_ratio: row.safety_stock_ratio,
+        customer_name: row.customer_name,
+        dc_name: row.dc_name,
+        product_name: row.product_name,
+        priority,
+        updatedAt,
+      })
+    }
+  }
+
+  return [...effectiveRows.values()]
+    .map((row) => ({
+      customer_id: row.customer_id,
+      dc_id: row.dc_id,
+      product_id: row.product_id,
+      demand_date: row.demand_date,
+      quantity_ton: row.quantity_ton,
+      source_tier: row.source_tier,
+      source_demand_id: row.source_demand_id,
+      safety_stock_ratio: row.safety_stock_ratio,
+      customer_name: row.customer_name,
+      dc_name: row.dc_name,
+      product_name: row.product_name,
+    }))
+    .sort((left, right) => (
+      left.demand_date.localeCompare(right.demand_date) ||
+      String(left.customer_name ?? '').localeCompare(String(right.customer_name ?? '')) ||
+      String(left.dc_name ?? '').localeCompare(String(right.dc_name ?? '')) ||
+      String(left.product_name ?? '').localeCompare(String(right.product_name ?? ''))
+    ))
+}
+
+export async function listEffectiveDemandRows(
+  pool: Queryable,
+  filters: { customerId?: unknown; dcId?: unknown; productId?: unknown; date?: unknown; validOnly?: boolean } = {},
+) {
+  const clauses = ["d.status = 'confirmed'"]
+  const values: string[] = []
+  const addFilter = (column: string, value: unknown) => {
+    if (typeof value !== 'string' || value.length === 0) return
+    values.push(value)
+    clauses.push(`${column} = $${values.length}`)
+  }
+  addFilter('d.customer_id', filters.customerId)
+  addFilter('d.dc_id', filters.dcId)
+  addFilter('d.product_id', filters.productId)
+  if (filters.validOnly) {
+    clauses.push(
+      'c.id is not null',
+      "dc.id is not null and dc.status = 'active'",
+      "p.id is not null and p.status = 'active'",
+      'pcb.id is not null',
+    )
+  }
+  const result = await pool.query<RawEffectiveDemandRow>(
+    `select d.id, d.customer_id, d.dc_id, d.product_id, d.demand_tier,
+            d.demand_start_date, d.demand_end_date, d.quantity_ton, d.updated_at,
+            dc.safety_stock_ratio::text, c.customer_name, dc.dc_name, p.product_name
+     from demand_plans d
+     left join customers c on c.id = d.customer_id
+     left join customer_dcs dc on dc.id = d.dc_id
+     left join products p on p.id = d.product_id
+     left join product_customer_bindings pcb on pcb.customer_id = d.customer_id and pcb.product_id = d.product_id
+     where ${clauses.join(' and ')}
+     order by d.demand_start_date, d.updated_at`,
+    values,
+  )
+  const rows = expandEffectiveDemandRows(result.rows)
+  return typeof filters.date === 'string' && filters.date
+    ? rows.filter((row) => row.demand_date === filters.date)
+    : rows
+}
+
 async function insertDemand(pool: Queryable, userId: string | undefined, payload: DemandPayload): Promise<void> {
   await pool.query(
     `insert into demand_plans
-      (id, customer_id, dc_id, product_id, demand_type, demand_date, demand_start_date, demand_end_date, quantity_ton, source, status, created_by)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'confirmed', $11)`,
+      (id, customer_id, dc_id, product_id, demand_type, demand_tier, granularity, demand_date, demand_start_date, demand_end_date, quantity_ton, source, status, created_by)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'confirmed', $13)`,
     [
       payload.id,
       payload.customerId,
       payload.dcId,
       payload.productId,
       payload.demandType,
+      payload.demandTier,
+      payload.granularity,
       payload.demandDate,
       payload.demandStartDate,
       payload.demandEndDate,
@@ -125,6 +324,59 @@ async function insertDemand(pool: Queryable, userId: string | undefined, payload
       userId ?? null,
     ],
   )
+}
+
+async function findOverlappingRows(pool: Queryable, payload: Pick<DemandPayload, 'id' | 'customerId' | 'dcId' | 'productId' | 'demandTier' | 'demandStartDate' | 'demandEndDate'>) {
+  const result = await pool.query<{ id: string }>(
+    `select id
+     from demand_plans
+     where customer_id = $1
+       and dc_id = $2
+       and product_id = $3
+       and demand_tier = $4
+       and status = 'confirmed'
+       and id <> $5
+       and demand_start_date <= $7
+       and demand_end_date >= $6
+     order by updated_at, id`,
+    [
+      payload.customerId,
+      payload.dcId,
+      payload.productId,
+      payload.demandTier,
+      payload.id,
+      payload.demandStartDate,
+      payload.demandEndDate,
+    ],
+  )
+  return result.rows
+}
+
+async function markSupersededRows(
+  pool: Queryable,
+  userId: string | undefined,
+  newDemandId: string,
+  overlaps: Array<{ id: string }>,
+) {
+  for (const row of overlaps) {
+    const old = await pool.query<Record<string, unknown>>('select * from demand_plans where id = $1', [row.id])
+    await pool.query(
+      `update demand_plans
+       set status = 'superseded',
+           supersedes_demand_id = $2,
+           updated_at = now()
+       where id = $1`,
+      [row.id, newDemandId],
+    )
+    await logOperation(pool, {
+      userId,
+      actionType: 'demand_supersede',
+      objectType: 'demand',
+      objectId: row.id,
+      oldValue: old.rows[0] ?? null,
+      newValue: { id: row.id, status: 'superseded', supersedesDemandId: newDemandId },
+    })
+  }
 }
 
 async function createCustomerTotalEstimatedDemand(
@@ -155,7 +407,9 @@ async function createCustomerTotalEstimatedDemand(
     customerId: basePayload.customerId,
     dcId: row.id,
     productId: basePayload.productId,
-    demandType: 'estimated',
+    demandType: demandTypeFromTier(basePayload.demandTier),
+    demandTier: basePayload.demandTier,
+    granularity: basePayload.granularity,
     demandDate: basePayload.demandDate,
     demandStartDate: basePayload.demandStartDate,
     demandEndDate: basePayload.demandEndDate,
@@ -163,21 +417,28 @@ async function createCustomerTotalEstimatedDemand(
     source: customerTotalEstimateSplitSource,
   }))
 
+  const supersededRows: string[] = []
   for (const row of rows) {
     await insertDemand(pool, userId, row)
+    const overlaps = await findOverlappingRows(pool, row)
+    await markSupersededRows(pool, userId, row.id, overlaps)
+    supersededRows.push(...overlaps.map((overlap) => overlap.id))
   }
 
   const payload = {
     id: baseId,
     customerId: basePayload.customerId,
     productId: basePayload.productId,
-    demandType: 'estimated',
+    demandType: demandTypeFromTier(basePayload.demandTier),
+    demandTier: basePayload.demandTier,
+    granularity: basePayload.granularity,
     demandDate: basePayload.demandDate,
     demandStartDate: basePayload.demandStartDate,
     demandEndDate: basePayload.demandEndDate,
     totalQuantityTon: toFixedTon(basePayload.quantityTon),
     source: customerTotalEstimateSplitSource,
     rows,
+    supersededRows,
   }
   await logOperation(pool, {
     userId,
@@ -190,45 +451,57 @@ async function createCustomerTotalEstimatedDemand(
 }
 
 export async function createDemand(pool: Queryable, userId: string | undefined, input: Record<string, unknown>) {
-  const customerId = String(input.customerId)
-  const productId = String(input.productId)
-  const nextDemandType = demandType(input.demandType)
-  const nextQuantityTon = requiredDemandQuantity(input.quantityTon)
-  const period = demandPeriodFromInput(input)
-  const dcId = dcIdOrEmpty(input.dcId)
-  if (!dcId) {
-    if (nextDemandType !== 'estimated') {
-      badRequest('精确需求必须选择客户 DC')
+  return withTransaction(pool, async (client) => {
+    const customerId = String(input.customerId)
+    const productId = String(input.productId)
+    const fallbackType = input.demandType === undefined ? undefined : demandType(input.demandType)
+    const nextDemandTier = demandTier(input.demandTier, fallbackType)
+    const nextDemandType = demandTypeFromTier(nextDemandTier)
+    const nextGranularity = granularityValue(input.granularity)
+    const nextQuantityTon = requiredDemandQuantity(input.quantityTon)
+    const period = demandPeriodFromInput(input)
+    const dcId = dcIdOrEmpty(input.dcId)
+    if (!dcId) {
+      if (nextDemandTier !== 'rough_midterm') {
+        badRequest('详细近期和实际提货需求必须选择客户 DC')
+      }
+      return createCustomerTotalEstimatedDemand(client, userId, input, {
+        customerId,
+        productId,
+        demandType: nextDemandType,
+        demandTier: nextDemandTier,
+        granularity: nextGranularity,
+        demandDate: period.demandDate,
+        demandStartDate: period.demandStartDate,
+        demandEndDate: period.demandEndDate,
+        quantityTon: nextQuantityTon,
+      })
     }
-    return createCustomerTotalEstimatedDemand(pool, userId, input, {
+
+    await assertCustomerOwnsDc(client, customerId, dcId)
+    await assertCustomerProductBinding(client, customerId, productId)
+    const id = String(input.id || createId('DEM'))
+    const payload: DemandPayload = {
+      id,
       customerId,
+      dcId,
       productId,
       demandType: nextDemandType,
+      demandTier: nextDemandTier,
+      granularity: nextGranularity,
       demandDate: period.demandDate,
       demandStartDate: period.demandStartDate,
       demandEndDate: period.demandEndDate,
-      quantityTon: nextQuantityTon,
-    })
-  }
-
-  await assertCustomerOwnsDc(pool, customerId, dcId)
-  await assertCustomerProductBinding(pool, customerId, productId)
-  const id = String(input.id || createId('DEM'))
-  const payload: DemandPayload = {
-    id,
-    customerId,
-    dcId,
-    productId,
-    demandType: nextDemandType,
-    demandDate: period.demandDate,
-    demandStartDate: period.demandStartDate,
-    demandEndDate: period.demandEndDate,
-    quantityTon: String(input.quantityTon),
-    source: String(input.source ?? 'manual'),
-  }
-  await insertDemand(pool, userId, payload)
-  await logOperation(pool, { userId, actionType: 'create', objectType: 'demand', objectId: id, newValue: payload })
-  return payload
+      quantityTon: String(input.quantityTon),
+      source: String(input.source ?? 'manual'),
+    }
+    await insertDemand(client, userId, payload)
+    const overlaps = await findOverlappingRows(client, payload)
+    await markSupersededRows(client, userId, id, overlaps)
+    const result = { ...payload, supersededRows: overlaps.map((row) => row.id) }
+    await logOperation(client, { userId, actionType: 'create', objectType: 'demand', objectId: id, newValue: result })
+    return result
+  })
 }
 
 export async function createHistoricalForecastDemand(
@@ -295,7 +568,7 @@ export async function createHistoricalForecastDemand(
     customerId,
     dcId,
     productId,
-    demandType: 'estimated',
+    demandTier: 'rough_midterm',
     demandStartDate: period.demandStartDate,
     demandEndDate: period.demandEndDate,
     quantityTon: toFixedTon(finalForecastQtyTon),
@@ -333,8 +606,8 @@ export async function updateDemand(
   const current = await pool.query<Record<string, string | null>>('select * from demand_plans where id = $1', [id])
   const oldValue = current.rows[0]
   if (!oldValue) notFound('需求不存在')
-  if (oldValue.status === 'cancelled') {
-    badRequest('已删除需求不能修改')
+  if (oldValue.status === 'cancelled' || oldValue.status === 'superseded') {
+    badRequest('已删除或已被覆盖需求不能修改')
   }
   if (input.status !== undefined && String(input.status) !== 'confirmed') {
     badRequest('需求状态不允许在编辑接口中修改')
@@ -345,12 +618,15 @@ export async function updateDemand(
     start: String(oldValue.demand_start_date ?? oldValue.demand_date),
     end: String(oldValue.demand_end_date ?? oldValue.demand_date),
   })
+  const requestedDemandType = input.demandType === undefined ? undefined : demandType(input.demandType)
+  const nextTierInput = input.demandTier ?? (requestedDemandType ? demandTierFromType(requestedDemandType) : oldValue.demand_tier)
   const payload = {
     id,
     customerId: String(input.customerId ?? oldValue.customer_id),
     dcId: String(input.dcId ?? oldValue.dc_id),
     productId: String(input.productId ?? oldValue.product_id),
-    demandType: input.demandType === undefined ? String(oldValue.demand_type) : demandType(input.demandType),
+    demandTier: demandTier(nextTierInput, requestedDemandType ?? String(oldValue.demand_type)),
+    granularity: granularityValue(input.granularity ?? oldValue.granularity ?? 'day'),
     demandDate: period.demandDate,
     demandStartDate: period.demandStartDate,
     demandEndDate: period.demandEndDate,
@@ -359,9 +635,7 @@ export async function updateDemand(
     status: 'confirmed',
   }
 
-  if (!allowedDemandTypes.has(payload.demandType)) {
-    badRequest('需求类型只支持预估或精确')
-  }
+  const nextDemandType = demandTypeFromTier(payload.demandTier)
 
   await assertCustomerOwnsDc(pool, payload.customerId, payload.dcId)
   await assertCustomerProductBinding(pool, payload.customerId, payload.productId)
@@ -369,23 +643,27 @@ export async function updateDemand(
   await pool.query(
     `update demand_plans
      set customer_id = $2,
-         dc_id = $3,
-         product_id = $4,
-         demand_type = $5,
-         demand_date = $6,
-         demand_start_date = $7,
-         demand_end_date = $8,
-         quantity_ton = $9,
-         source = $10,
-         status = $11,
-         updated_at = now()
-     where id = $1`,
+	         dc_id = $3,
+	         product_id = $4,
+	         demand_type = $5,
+	         demand_tier = $6,
+	         granularity = $7,
+	         demand_date = $8,
+	         demand_start_date = $9,
+	         demand_end_date = $10,
+	         quantity_ton = $11,
+	         source = $12,
+	         status = $13,
+	         updated_at = now()
+	     where id = $1`,
     [
       payload.id,
       payload.customerId,
       payload.dcId,
       payload.productId,
-      payload.demandType,
+      nextDemandType,
+      payload.demandTier,
+      payload.granularity,
       payload.demandDate,
       payload.demandStartDate,
       payload.demandEndDate,
@@ -393,7 +671,9 @@ export async function updateDemand(
       payload.source,
       payload.status,
     ],
-  )
+	  )
+  const overlaps = await findOverlappingRows(pool, { ...payload, id })
+  await markSupersededRows(pool, userId, id, overlaps)
 
   await logOperation(pool, {
     userId,
@@ -401,9 +681,9 @@ export async function updateDemand(
     objectType: 'demand',
     objectId: id,
     oldValue,
-    newValue: payload,
+    newValue: { ...payload, demandType: nextDemandType, supersededRows: overlaps.map((row) => row.id) },
   })
-  return payload
+  return { ...payload, demandType: nextDemandType, supersededRows: overlaps.map((row) => row.id) }
 }
 
 export async function deleteDemand(pool: Queryable, userId: string | undefined, id: string) {

@@ -3,7 +3,8 @@ export type DemandInput = {
   customerId: string
   dcId: string
   productId: string
-  demandType: string
+  demandType?: string
+  sourceTier?: string
   demandDate: string
   quantityTon: number
   safetyStockRatio: number
@@ -14,6 +15,9 @@ export type InventoryInput = {
   warehouseId: string
   productId: string
   availableQtyTon: number
+  onHandQtyTon?: number
+  safetyStockQtyTon?: number
+  frozenQtyTon?: number
 }
 
 export type ShipmentInput = {
@@ -22,6 +26,7 @@ export type ShipmentInput = {
   productId: string
   quantityTon: number
   expectedAvailableDate: string
+  eta?: string | null
 }
 
 export type RouteInput = {
@@ -73,16 +78,43 @@ export type AlertOutput = {
   suggestedAction: string
 }
 
+export type AlertParams = {
+  p0LeadDays: number
+  p1LeadDays: number
+  p2LeadDays: number
+  runwayWarningDays: number
+  runwayCriticalDays: number
+  overstockDosThresholdDays: number
+  shipmentDelayWarnDays: number
+  quotaPeriodGranularity: 'week' | 'month'
+}
+
+export type QuotaSuggestionOutput = {
+  demandId: string | null
+  customerId: string
+  dcId: string
+  warehouseId: string
+  productId: string
+  periodStart: string
+  periodEnd: string
+  requiredQtyTon: number
+  reservedQtyTon: number
+  shortageQtyTon: number
+}
+
 export type CalculationInput = {
   today: string
+  params?: AlertParams
   demands: DemandInput[]
   inventories: InventoryInput[]
   shipments: ShipmentInput[]
   routes: RouteInput[]
+  consumptionRates?: Map<string, number>
 }
 
 export type CalculationResult = {
   allocations: AllocationOutput[]
   shortages: ShortageOutput[]
   alerts: AlertOutput[]
+  quotaSuggestions: QuotaSuggestionOutput[]
 }

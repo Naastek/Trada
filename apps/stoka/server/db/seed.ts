@@ -95,6 +95,7 @@ const productionParameterLabelMigration = 'production_parameter_label_2026_05_01
 const productCatalogMigration = 'product_catalog_tuweiyi_ziweiyi_2026_05_01'
 const productBindingMigration = 'product_customer_binding_scope_2026_05_01'
 const activeParameterDefaultsMigration = 'active_parameter_defaults_2026_05_02'
+const threeTierParameterDefaultsMigration = 'three_tier_parameter_defaults_2026_05_05'
 
 const formDeskCompatibleUsers = [
   ['USER-JUNYU', 'junyu', '王钧宇', 'admin'],
@@ -109,6 +110,15 @@ const defaultParameters = [
   ['port_to_warehouse_days', 3, '港到仓周期', 'time'],
   ['inspection_delay_days', 0, '查验延误天数', 'time'],
   ['safety_stock_ratio', 10, '默认安全库存比例', 'inventory'],
+  ['alert_runway_warning_days', 14, '库存见底预警天数 (P1)', 'alert'],
+  ['alert_runway_critical_days', 7, '库存见底紧急天数 (P0)', 'alert'],
+  ['overstock_dos_threshold_days', 60, '压仓 DOS 阈值', 'alert'],
+  ['shipment_delay_warn_days', 5, '船期延误预警天数', 'alert'],
+  ['risk_lead_p0_days', 7, '风险 P0 提前天数', 'alert'],
+  ['risk_lead_p1_days', 14, '风险 P1 提前天数', 'alert'],
+  ['risk_lead_p2_days', 30, '风险 P2 提前天数', 'alert'],
+  ['demand_consumption_lookback_days', 30, '消耗速率回看天数', 'inventory'],
+  ['quota_period_granularity', 'week', '大仓额度周期粒度', 'inventory'],
 ] as const
 
 function createInitialPassword(username: string): string {
@@ -511,6 +521,34 @@ async function applyActiveParameterDefaults(pool: Queryable): Promise<void> {
   )
 }
 
+async function applyThreeTierParameterDefaults(pool: Queryable): Promise<void> {
+  await ensureSeedDataMigrationsTable(pool)
+  const applied = await pool.query('select 1 from seed_data_migrations where migration_name = $1', [
+    threeTierParameterDefaultsMigration,
+  ])
+  if (applied.rowCount && applied.rowCount > 0) {
+    return
+  }
+
+  for (const parameter of defaultParameters) {
+    await pool.query(
+      `insert into parameters (key, value_json, label, category)
+       values ($1, $2, $3, $4)
+       on conflict (key) do update
+       set label = excluded.label,
+           category = excluded.category`,
+      [parameter[0], JSON.stringify(parameter[1]), parameter[2], parameter[3]],
+    )
+  }
+
+  await pool.query(
+    `insert into seed_data_migrations (migration_name)
+     values ($1)
+     on conflict (migration_name) do nothing`,
+    [threeTierParameterDefaultsMigration],
+  )
+}
+
 async function applyProductCatalogMigration(pool: Queryable): Promise<void> {
   await pool.query(`
     create table if not exists seed_data_migrations (
@@ -637,6 +675,7 @@ export async function seedDatabase(pool: Queryable = createPool(), options: Seed
   await applyProductionParameterLabel(pool)
   await applyFutureSupplyParameterLabel(pool)
   await applyActiveParameterDefaults(pool)
+  await applyThreeTierParameterDefaults(pool)
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

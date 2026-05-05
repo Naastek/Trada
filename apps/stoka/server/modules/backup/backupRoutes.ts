@@ -24,11 +24,13 @@ const backupTables = [
   'demand_plans',
   'historical_sales',
   'inventories',
+  'inventory_snapshots',
   'shipments',
   'calculation_runs',
   'allocations',
   'shortages',
   'alerts',
+  'dc_warehouse_quotas',
 ] as const
 
 type BackupPayload = {
@@ -133,13 +135,23 @@ function normalizeBackupRow(table: (typeof backupTables)[number], row: Record<st
   }
   if (table === 'demand_plans') {
     const demandDate = row.demand_date
+    const demandType = String(row.demand_type ?? '')
     return {
       ...row,
       demand_start_date: row.demand_start_date ?? demandDate,
       demand_end_date: row.demand_end_date ?? demandDate,
+      demand_tier: row.demand_tier ?? (demandType === 'estimated' ? 'rough_midterm' : 'detailed_nearterm'),
+      granularity: row.granularity ?? 'day',
     }
   }
   return row
+}
+
+function restoreColumnValue(table: (typeof backupTables)[number], column: string, value: unknown) {
+  if (table === 'parameters' && column === 'value_json') {
+    return JSON.stringify(value)
+  }
+  return value
 }
 
 async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => Promise<T>) {
@@ -234,7 +246,7 @@ async function restoreBackup(pool: Queryable, backupId: string, userId: string |
         const placeholders = columns.map((_, index) => `$${index + 1}`).join(', ')
         await client.query(
           `insert into ${table} (${columns.map(quoteIdentifier).join(', ')}) values (${placeholders})`,
-          columns.map((column) => normalizedRow[column]),
+          columns.map((column) => restoreColumnValue(table, column, normalizedRow[column])),
         )
       }
     }

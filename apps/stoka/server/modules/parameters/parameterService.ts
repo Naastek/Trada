@@ -9,7 +9,19 @@ const integerDayParameterKeys = new Set([
   'port_to_warehouse_days',
   'inspection_delay_days',
 ])
+const boundedDayParameterKeys = new Set([
+  'alert_runway_warning_days',
+  'alert_runway_critical_days',
+  'overstock_dos_threshold_days',
+  'shipment_delay_warn_days',
+  'risk_lead_p0_days',
+  'risk_lead_p1_days',
+  'risk_lead_p2_days',
+  'demand_consumption_lookback_days',
+])
+const riskLeadKeys = ['risk_lead_p0_days', 'risk_lead_p1_days', 'risk_lead_p2_days'] as const
 const nonNegativeNumberParameterKeys = new Set(['safety_stock_ratio'])
+const quotaGranularityValues = new Set(['week', 'month'])
 
 function validatedParameterValue(key: string, value: unknown) {
   const parsed = Number(value)
@@ -19,13 +31,56 @@ function validatedParameterValue(key: string, value: unknown) {
     }
     return parsed
   }
+  if (boundedDayParameterKeys.has(key)) {
+    if (!Number.isInteger(parsed) || parsed < 1 || parsed > 365) {
+      badRequest('周期参数必须是 1-365 的整数')
+    }
+    return parsed
+  }
   if (nonNegativeNumberParameterKeys.has(key)) {
     if (!Number.isFinite(parsed) || parsed < 0) {
       badRequest('比例参数不能小于 0')
     }
     return parsed
   }
+  if (key === 'quota_period_granularity') {
+    const text = String(value)
+    if (!quotaGranularityValues.has(text)) {
+      badRequest('大仓额度周期粒度只支持 week 或 month')
+    }
+    return text
+  }
   return value
+}
+
+async function assertParameterRelationships(pool: Queryable, key: string, nextValue: unknown) {
+  if (![...riskLeadKeys, 'alert_runway_warning_days', 'alert_runway_critical_days'].includes(key)) return
+  const result = await pool.query<{ key: string; value_json: unknown }>(
+    `select key, value_json
+     from parameters
+     where key in (
+       'risk_lead_p0_days',
+       'risk_lead_p1_days',
+       'risk_lead_p2_days',
+       'alert_runway_warning_days',
+       'alert_runway_critical_days'
+     )`,
+  )
+  const values: Record<string, number> = {
+    risk_lead_p0_days: 7,
+    risk_lead_p1_days: 14,
+    risk_lead_p2_days: 30,
+    alert_runway_warning_days: 14,
+    alert_runway_critical_days: 7,
+    ...Object.fromEntries(result.rows.map((row) => [row.key, Number(row.value_json)])),
+  }
+  values[key] = Number(nextValue)
+  if (values.risk_lead_p0_days >= values.risk_lead_p1_days || values.risk_lead_p1_days >= values.risk_lead_p2_days) {
+    badRequest('风险提前天数必须满足 P0 < P1 < P2')
+  }
+  if (values.alert_runway_critical_days >= values.alert_runway_warning_days) {
+    badRequest('库存见底紧急天数必须小于预警天数')
+  }
 }
 
 export async function getParameterNumber(pool: Queryable, key: string, fallback: number): Promise<number> {
@@ -46,6 +101,7 @@ export async function updateParameter(
   value: unknown,
 ) {
   const nextValue = validatedParameterValue(key, value)
+  await assertParameterRelationships(pool, key, nextValue)
   const old = await pool.query('select * from parameters where key = $1', [key])
   const result = await pool.query(
     `update parameters set value_json = $2, updated_at = now() where key = $1 returning *`,

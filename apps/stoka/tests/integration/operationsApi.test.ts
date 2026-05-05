@@ -191,6 +191,122 @@ describe('operations api', () => {
     await agent.patch('/api/demands/DEM-STATUS').send({ quantityTon: 20 }).expect(404)
   })
 
+  it('creates three-tier demand rows and supersedes overlapping rows in the same tier', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await agent
+      .post('/api/demands')
+      .send({
+        id: 'DEM-NEARTERM-OLD',
+        customerId: 'CUST-001',
+        dcId: 'TST-DC-001',
+        productId: 'SKU-001',
+        demandTier: 'detailed_nearterm',
+        demandStartDate: '2026-04-01',
+        demandEndDate: '2026-04-30',
+        quantityTon: 200,
+      })
+      .expect(201)
+
+    const created = await agent
+      .post('/api/demands')
+      .send({
+        id: 'DEM-NEARTERM-NEW',
+        customerId: 'CUST-001',
+        dcId: 'TST-DC-001',
+        productId: 'SKU-001',
+        demandTier: 'detailed_nearterm',
+        demandStartDate: '2026-04-15',
+        demandEndDate: '2026-05-15',
+        quantityTon: 250,
+      })
+      .expect(201)
+
+    expect(created.body.row.demandTier).toBe('detailed_nearterm')
+    expect(created.body.row.supersededRows).toEqual(['DEM-NEARTERM-OLD'])
+
+    const stored = await pool.query(
+      `select id, demand_tier, demand_type, status, supersedes_demand_id
+       from demand_plans
+       where id in ('DEM-NEARTERM-OLD', 'DEM-NEARTERM-NEW')
+       order by id`,
+    )
+    expect(stored.rows).toEqual([
+      {
+        id: 'DEM-NEARTERM-NEW',
+        demand_tier: 'detailed_nearterm',
+        demand_type: 'precise',
+        status: 'confirmed',
+        supersedes_demand_id: null,
+      },
+      {
+        id: 'DEM-NEARTERM-OLD',
+        demand_tier: 'detailed_nearterm',
+        demand_type: 'precise',
+        status: 'superseded',
+        supersedes_demand_id: 'DEM-NEARTERM-NEW',
+      },
+    ])
+
+    const logs = await pool.query(
+      `select action_type, object_type, object_id
+       from operation_logs
+       where action_type = 'demand_supersede' and object_id = 'DEM-NEARTERM-OLD'`,
+    )
+    expect(logs.rowCount).toBe(1)
+  })
+
+  it('returns effective demand using the highest tier for each day', async () => {
+    const { app } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await agent.post('/api/demands').send({
+      id: 'DEM-MIDTERM-Q2',
+      customerId: 'CUST-001',
+      dcId: 'TST-DC-001',
+      productId: 'SKU-001',
+      demandTier: 'rough_midterm',
+      demandStartDate: '2026-04-01',
+      demandEndDate: '2026-06-30',
+      quantityTon: 910,
+    }).expect(201)
+    await agent.post('/api/demands').send({
+      id: 'DEM-NEARTERM-APRIL',
+      customerId: 'CUST-001',
+      dcId: 'TST-DC-001',
+      productId: 'SKU-001',
+      demandTier: 'detailed_nearterm',
+      demandStartDate: '2026-04-01',
+      demandEndDate: '2026-04-30',
+      quantityTon: 300,
+    }).expect(201)
+    await agent.post('/api/demands').send({
+      id: 'DEM-ACTUAL-APRIL-15',
+      customerId: 'CUST-001',
+      dcId: 'TST-DC-001',
+      productId: 'SKU-001',
+      demandTier: 'actual_pickup',
+      demandStartDate: '2026-04-15',
+      demandEndDate: '2026-04-15',
+      quantityTon: 80,
+    }).expect(201)
+
+    const effective = await agent
+      .get('/api/effective-demands?customerId=CUST-001&dcId=TST-DC-001&productId=SKU-001')
+      .expect(200)
+
+    const april15 = effective.body.rows.find((row: { demand_date: string }) => row.demand_date === '2026-04-15')
+    const april16 = effective.body.rows.find((row: { demand_date: string }) => row.demand_date === '2026-04-16')
+    const may01 = effective.body.rows.find((row: { demand_date: string }) => row.demand_date === '2026-05-01')
+
+    expect(april15).toMatchObject({ source_tier: 'actual_pickup', source_demand_id: 'DEM-ACTUAL-APRIL-15' })
+    expect(Number(april15.quantity_ton)).toBe(80)
+    expect(april16).toMatchObject({ source_tier: 'detailed_nearterm', source_demand_id: 'DEM-NEARTERM-APRIL' })
+    expect(Number(april16.quantity_ton)).toBe(10)
+    expect(may01).toMatchObject({ source_tier: 'rough_midterm', source_demand_id: 'DEM-MIDTERM-Q2' })
+  })
+
   it('splits customer-level estimated demand across active DCs by configured ratios', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
@@ -520,8 +636,8 @@ describe('operations api', () => {
       .patch('/api/inventories/INV-EDIT')
       .send({ onHandQtyTon: 120, allocatedQtyTon: 20, frozenQtyTon: 5, safetyStockQtyTon: 10, status: 'normal' })
       .expect(200)
-    expect(inventory.body.row.availableQtyTon).toBe('90.000')
-    expect(inventory.body.row).not.toHaveProperty('frozenQtyTon')
+    expect(inventory.body.row.availableQtyTon).toBe('85.000')
+    expect(inventory.body.row.frozenQtyTon).toBe('5.000')
 
     const sharedVessel = 'VESSEL-ALPHA-01'
     await agent

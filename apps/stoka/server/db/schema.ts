@@ -145,6 +145,9 @@ export const demandPlans = pgTable('demand_plans', {
     .notNull()
     .references(() => products.id),
   demandType: text('demand_type').notNull(),
+  demandTier: text('demand_tier').notNull().default('detailed_nearterm'),
+  granularity: text('granularity').notNull().default('day'),
+  supersedesDemandId: text('supersedes_demand_id'),
   demandDate: date('demand_date').notNull(),
   demandStartDate: date('demand_start_date').notNull(),
   demandEndDate: date('demand_end_date').notNull(),
@@ -201,6 +204,26 @@ export const inventories = pgTable('inventories', {
   status: text('status').notNull().default('normal'),
   ...timestamps,
 })
+
+export const inventorySnapshots = pgTable(
+  'inventory_snapshots',
+  {
+    id: text('id').primaryKey(),
+    warehouseId: text('warehouse_id')
+      .notNull()
+      .references(() => warehouses.id),
+    productId: text('product_id')
+      .notNull()
+      .references(() => products.id),
+    onHandQtyTon: numeric('on_hand_qty_ton', { precision: 12, scale: 3 }).notNull(),
+    allocatedQtyTon: numeric('allocated_qty_ton', { precision: 12, scale: 3 }).notNull(),
+    frozenQtyTon: numeric('frozen_qty_ton', { precision: 12, scale: 3 }).notNull(),
+    safetyStockQtyTon: numeric('safety_stock_qty_ton', { precision: 12, scale: 3 }).notNull(),
+    snapshotAt: timestamp('snapshot_at', { withTimezone: true }).notNull().defaultNow(),
+    source: text('source').notNull(),
+  },
+  (table) => [unique().on(table.warehouseId, table.productId, table.snapshotAt)],
+)
 
 export const shipments = pgTable('shipments', {
   id: text('id').primaryKey(),
@@ -319,6 +342,42 @@ export const alerts = pgTable('alerts', {
   status: text('status').notNull().default('open'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
+
+export const dcWarehouseQuotas = pgTable(
+  'dc_warehouse_quotas',
+  {
+    id: text('id').primaryKey(),
+    calculationRunId: text('calculation_run_id').references(() => calculationRuns.id),
+    demandId: text('demand_id').references(() => demandPlans.id),
+    customerId: text('customer_id')
+      .notNull()
+      .references(() => customers.id),
+    dcId: text('dc_id')
+      .notNull()
+      .references(() => customerDcs.id),
+    warehouseId: text('warehouse_id')
+      .notNull()
+      .references(() => warehouses.id),
+    productId: text('product_id')
+      .notNull()
+      .references(() => products.id),
+    periodStart: date('period_start').notNull(),
+    periodEnd: date('period_end').notNull(),
+    requiredQtyTon: numeric('required_qty_ton', { precision: 12, scale: 3 }).notNull(),
+    reservedQtyTon: numeric('reserved_qty_ton', { precision: 12, scale: 3 }).notNull().default('0'),
+    shortageQtyTon: numeric('shortage_qty_ton', { precision: 12, scale: 3 }).notNull().default('0'),
+    source: text('source').notNull().default('auto'),
+    status: text('status').notNull().default('open'),
+    ...timestamps,
+  },
+  (table) => [
+    unique().on(table.customerId, table.dcId, table.warehouseId, table.productId, table.periodStart),
+    foreignKey({
+      columns: [table.customerId, table.dcId],
+      foreignColumns: [customerDcs.customerId, customerDcs.id],
+    }),
+  ],
+)
 
 export const operationLogs = pgTable('operation_logs', {
   id: text('id').primaryKey(),

@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import { requireAuth, requireRole } from '../auth/permissions'
-import { deleteInventory, updateInventory, upsertInventory } from './inventoryService'
+import { deleteInventory, getConsumptionRate, updateInventory, upsertInventory } from './inventoryService'
+import { getParameterNumber } from '../parameters/parameterService'
 
 export function createInventoryRoutes() {
   const router = Router()
@@ -13,6 +14,7 @@ export function createInventoryRoutes() {
                 i.on_hand_qty_ton,
                 i.available_qty_ton,
                 i.allocated_qty_ton,
+                i.frozen_qty_ton,
                 i.safety_stock_qty_ton,
                 i.expiry_date,
                 i.update_source,
@@ -27,7 +29,25 @@ export function createInventoryRoutes() {
          left join products p on p.id = i.product_id
          order by w.warehouse_code, p.product_code`,
       )
-      response.json({ rows: result.rows })
+      const lookbackDays = await getParameterNumber(request.pool, 'demand_consumption_lookback_days', 30)
+      const rows = []
+      for (const row of result.rows) {
+        const dailyConsumptionTon = await getConsumptionRate(
+          request.pool,
+          String(row.warehouse_id),
+          String(row.product_id),
+          lookbackDays,
+        )
+        const onHand = Number(row.on_hand_qty_ton ?? 0)
+        const safety = Number(row.safety_stock_qty_ton ?? 0)
+        const frozen = Number(row.frozen_qty_ton ?? 0)
+        rows.push({
+          ...row,
+          daily_consumption_ton: dailyConsumptionTon.toFixed(3),
+          runway_days: dailyConsumptionTon > 0 ? ((onHand - safety - frozen) / dailyConsumptionTon).toFixed(1) : null,
+        })
+      }
+      response.json({ rows })
     } catch (error) {
       next(error)
     }

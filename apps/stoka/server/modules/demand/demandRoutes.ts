@@ -1,6 +1,6 @@
 import { Router } from 'express'
 import { requireAuth, requireRole } from '../auth/permissions'
-import { createDemand, createHistoricalForecastDemand, deleteDemand, updateDemand } from './demandService'
+import { createDemand, createHistoricalForecastDemand, deleteDemand, listEffectiveDemandRows, updateDemand } from './demandService'
 
 export function createDemandRoutes() {
   const router = Router()
@@ -16,6 +16,19 @@ export function createDemandRoutes() {
          order by d.demand_date`,
       )
       response.json({ rows: result.rows })
+    } catch (error) {
+      next(error)
+    }
+  })
+  router.get('/effective-demands', requireAuth, async (request, response, next) => {
+    try {
+      const rows = await listEffectiveDemandRows(request.pool, {
+        customerId: request.query.customerId,
+        dcId: request.query.dcId,
+        productId: request.query.productId,
+        date: request.query.date,
+      })
+      response.json({ rows })
     } catch (error) {
       next(error)
     }

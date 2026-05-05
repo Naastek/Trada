@@ -143,6 +143,121 @@ describe('calculation flow', () => {
     ])
   })
 
+  it('creates runway, overstock, shipment delay alerts and quota rows during calculation', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await agent.patch('/api/parameters/alert_runway_warning_days').send({ value: 14 }).expect(200)
+    await agent.patch('/api/parameters/alert_runway_critical_days').send({ value: 7 }).expect(200)
+    await agent.patch('/api/parameters/overstock_dos_threshold_days').send({ value: 50 }).expect(200)
+    await agent.patch('/api/parameters/shipment_delay_warn_days').send({ value: 5 }).expect(200)
+    await agent.patch('/api/parameters/demand_consumption_lookback_days').send({ value: 30 }).expect(200)
+
+    await agent
+      .post('/api/demands')
+      .send({
+        id: 'DEM-ACTUAL-RUNWAY',
+        customerId: 'CUST-001',
+        dcId: 'TST-DC-001',
+        productId: 'SKU-001',
+        demandTier: 'actual_pickup',
+        demandDate: '2026-04-30',
+        quantityTon: 300,
+      })
+      .expect(201)
+    await agent
+      .post('/api/demands')
+      .send({
+        id: 'DEM-ACTUAL-OVERSTOCK',
+        customerId: 'CUST-001',
+        dcId: 'TST-DC-002',
+        productId: 'SKU-001',
+        demandTier: 'actual_pickup',
+        demandDate: '2026-04-30',
+        quantityTon: 300,
+      })
+      .expect(201)
+    await agent
+      .post('/api/demands')
+      .send({
+        id: 'DEM-FUTURE-QUOTA',
+        customerId: 'CUST-001',
+        dcId: 'TST-DC-001',
+        productId: 'SKU-001',
+        demandTier: 'detailed_nearterm',
+        demandDate: '2026-06-20',
+        quantityTon: 70,
+      })
+      .expect(201)
+    await agent
+      .post('/api/inventories')
+      .send({
+        id: 'INV-RUNWAY',
+        warehouseId: 'WH-001',
+        productId: 'SKU-001',
+        onHandQtyTon: 100,
+        safetyStockQtyTon: 20,
+      })
+      .expect(201)
+    await agent
+      .post('/api/inventories')
+      .send({
+        id: 'INV-OVERSTOCK',
+        warehouseId: 'WH-003',
+        productId: 'SKU-001',
+        onHandQtyTon: 600,
+      })
+      .expect(201)
+    await agent
+      .post('/api/shipments')
+      .send({
+        id: 'SHIP-DELAY-ALERT',
+        shipmentCode: 'SHIP-DELAY-ALERT',
+        productId: 'SKU-001',
+        quantityTon: 10,
+        targetWarehouseId: 'WH-001',
+        eta: '2026-04-01',
+        customsDays: 1,
+        portToWarehouseDays: 1,
+      })
+      .expect(201)
+
+    await agent.post('/api/calculation/run').send({ today: '2026-05-01' }).expect(200)
+
+    const alerts = await agent.get('/api/alerts').expect(200)
+    expect(alerts.body.rows.some((row: { alert_type: string; risk_level: string }) =>
+      row.alert_type === 'inventory_runway' && row.risk_level === 'P1',
+    )).toBe(true)
+    expect(alerts.body.rows.some((row: { alert_type: string }) => row.alert_type === 'overstock')).toBe(true)
+    expect(alerts.body.rows.some((row: { alert_type: string }) => row.alert_type === 'shipment_delay')).toBe(true)
+
+    const quotas = await agent.get('/api/quotas').expect(200)
+    expect(quotas.body.rows.some((row: { demand_id: string; source: string }) =>
+      row.demand_id === 'DEM-FUTURE-QUOTA' && row.source === 'auto',
+    )).toBe(true)
+
+    const quotaId = quotas.body.rows.find((row: { demand_id: string; id: string }) => row.demand_id === 'DEM-FUTURE-QUOTA')?.id
+    expect(quotaId).toBeTruthy()
+    await agent.post(`/api/quotas/${quotaId}/lock`).send({}).expect(200)
+    await pool.query('update dc_warehouse_quotas set required_qty_ton = 999 where id = $1', [quotaId])
+    await pool.query(
+      `update inventories
+       set on_hand_qty_ton = 0,
+           available_qty_ton = 0,
+           safety_stock_qty_ton = 0
+       where id = 'INV-RUNWAY'`,
+    )
+    await agent.post('/api/calculation/run').send({ today: '2026-05-01' }).expect(200)
+    const locked = await pool.query(
+      'select required_qty_ton, reserved_qty_ton, shortage_qty_ton, source from dc_warehouse_quotas where id = $1',
+      [quotaId],
+    )
+    expect(Number(locked.rows[0].required_qty_ton)).toBe(999)
+    expect(Number(locked.rows[0].reserved_qty_ton)).toBe(0)
+    expect(Number(locked.rows[0].shortage_qty_ton)).toBe(999)
+    expect(locked.rows[0].source).toBe('manual')
+  })
+
   it('blocks permanent deletion of master data that business records still reference', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)

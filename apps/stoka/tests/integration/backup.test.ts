@@ -23,11 +23,13 @@ describe('backup api', () => {
     'demand_plans',
     'historical_sales',
     'inventories',
+    'inventory_snapshots',
     'shipments',
     'calculation_runs',
     'allocations',
     'shortages',
     'alerts',
+    'dc_warehouse_quotas',
   ].sort()
 
   it('creates and restores a business data backup', async () => {
@@ -205,11 +207,13 @@ describe('backup api', () => {
         demand_plans: [],
         historical_sales: [],
         inventories: [],
+        inventory_snapshots: [],
         shipments: [],
         calculation_runs: [],
         allocations: [],
         shortages: [],
         alerts: [],
+        dc_warehouse_quotas: [],
       },
     }
 
@@ -252,11 +256,13 @@ describe('backup api', () => {
         demand_plans: [],
         historical_sales: [],
         inventories: [],
+        inventory_snapshots: [],
         shipments: [],
         calculation_runs: [],
         allocations: [],
         shortages: [],
         alerts: [],
+        dc_warehouse_quotas: [],
       },
     }
 

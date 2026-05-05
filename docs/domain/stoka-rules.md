@@ -2,6 +2,34 @@
 
 本文档收拢旧 Stoka 项目中值得保留的业务、数据和运维约定。实现细节以 `apps/stoka/` 的代码、迁移和测试为准。
 
+> 进行中的演进计划见 [docs/architecture/stoka-three-tier-demand-plan.md](../architecture/stoka-three-tier-demand-plan.md)（三档需求覆盖 + 实时库存 runway + 大仓额度预留）。本文件中的「需求类型」「预警阈值」「计算引擎输入」等描述将在该计划落地后同步更新。
+
+## 三档需求覆盖规则
+
+三档需求演进的执行方案见 [docs/architecture/stoka-three-tier-demand-plan.md](../architecture/stoka-three-tier-demand-plan.md)。Stoka 需求档位固定为：
+
+- `rough_midterm`：粗略中期需求。
+- `detailed_nearterm`：详细近期需求。
+- `actual_pickup`：实际提货需求。
+
+覆盖规则：
+
+- 覆盖键为 `(customer_id, dc_id, product_id, day)`；同日生效需求取命中该日的最高档行。
+- 同档位重复录入时，旧行写 `status='superseded'`，`supersedes_demand_id` 指向新行；新行保持 `status='confirmed'`。
+- 历史档行不删除，用于审计与回溯，UI 也应能查看被覆盖的旧行。
+- 计算引擎只读 `effective_demand` 生效需求视图，不直接把三档原始行全部并入计算。
+- 同档跨周期重录按整条覆盖处理：时间区间相交即旧行整条 `superseded`，不做半覆盖拆行。
+
+## 实时库存与消耗速率
+
+实时库存规则：
+
+- 大仓库存以 `inventories` 为权威；每次写入必须在同事务内追加 `inventory_snapshots` 时间序列。
+- 消耗速率优先按最近 N 天 `actual_pickup` 求和除以 N；若为 0，则 fallback 到同窗口 `allocations`。
+- `runway = (on_hand_qty_ton - safety_stock_qty_ton - frozen_qty_ton) / daily_consumption_rate`。
+- 消耗速率为 0 时 runway 视为无限，不生成库存见底预警。
+- 大仓额度按 `parameters.quota_period_granularity` 聚合，默认按周。
+
 ## 产品定位
 
 Stoka 是供应链需求与库存匹配系统，第一版目标是跑通：
