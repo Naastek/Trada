@@ -1,5 +1,6 @@
 import { mkdirSync } from 'node:fs'
 import { dirname, isAbsolute, resolve } from 'node:path'
+import { defaultModuleInternalBaseUrl, TRADA_LOCAL_PORTS } from '@trada/shared/runtimeTopology'
 
 export interface PlatformConfig {
   host: string
@@ -33,7 +34,7 @@ function parseBoolean(value: string | undefined, fallback: boolean): boolean {
 }
 
 export function loadPlatformConfig(env: NodeJS.ProcessEnv = process.env, cwd = process.cwd()): PlatformConfig {
-  const port = Number.parseInt(env.PORT ?? '5176', 10)
+  const port = Number.parseInt(env.PORT ?? String(TRADA_LOCAL_PORTS.passauth), 10)
   const nodeEnv = env.NODE_ENV?.trim() ?? ''
   const isProduction = nodeEnv === 'production'
   const sessionSecret = env.PLATFORM_SESSION_SECRET?.trim() || DEFAULT_SESSION_SECRET
@@ -66,8 +67,8 @@ export function loadPlatformConfig(env: NodeJS.ProcessEnv = process.env, cwd = p
     secureSessionCookie: parseBoolean(env.PLATFORM_SESSION_COOKIE_SECURE, isProduction),
     sessionSecret,
     internalToken,
-    formdeskInternalBaseUrl: env.FORMDESK_INTERNAL_BASE_URL?.trim() || 'http://127.0.0.1:8791/internal/platform',
-    stokaInternalBaseUrl: env.STOKA_INTERNAL_BASE_URL?.trim() || 'http://127.0.0.1:3000/internal/platform',
+    formdeskInternalBaseUrl: env.FORMDESK_INTERNAL_BASE_URL?.trim() || defaultModuleInternalBaseUrl('formdesk'),
+    stokaInternalBaseUrl: env.STOKA_INTERNAL_BASE_URL?.trim() || defaultModuleInternalBaseUrl('stoka'),
     initialAdminUsername,
     initialAdminPassword,
   }

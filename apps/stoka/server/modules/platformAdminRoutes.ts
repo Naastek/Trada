@@ -15,6 +15,8 @@ const roleUpdateSchema = z.object({
   status: statusSchema.optional(),
   role: roleSchema,
   actorAuthUserId: z.string().min(1),
+  actorUsername: z.string().min(1).optional(),
+  actorDisplayName: z.string().min(1).optional(),
 })
 
 type StokaUserProfile = {
@@ -36,6 +38,14 @@ type RolePermissionSet = {
   role: Role
   label: string
   permissions: RolePermissionItem[]
+}
+
+type PlatformActorSnapshot = {
+  source: 'passauth'
+  actorAuthUserId: string
+  actorUsername: string | null
+  actorDisplayName: string | null
+  stokaUserId: string | null
 }
 
 const rolePermissions: RolePermissionSet[] = [
@@ -126,8 +136,16 @@ async function findUserByAuthUserId(pool: Queryable, authUserId: string): Promis
   return user
 }
 
-async function actorUserIdForAuthUserId(pool: Queryable, actorAuthUserId: string | undefined) {
-  const normalized = actorAuthUserId?.trim()
+function optionalTrimmed(value: string | undefined): string | null {
+  const trimmed = value?.trim()
+  return trimmed || null
+}
+
+async function platformActorForInput(
+  pool: Queryable,
+  input: z.infer<typeof roleUpdateSchema>,
+): Promise<{ userId: string | null; snapshot: PlatformActorSnapshot }> {
+  const normalized = input.actorAuthUserId.trim()
 
   if (!normalized) {
     forbidden('PassAuth 操作人未关联 Stoka 本地账号')
@@ -135,13 +153,18 @@ async function actorUserIdForAuthUserId(pool: Queryable, actorAuthUserId: string
 
   const result = await pool.query<{ id: string }>('select id from users where auth_user_id = $1', [normalized])
 
-  const actorUserId = result.rows[0]?.id
+  const stokaUserId = result.rows[0]?.id ?? null
 
-  if (!actorUserId) {
-    forbidden('PassAuth 操作人未关联 Stoka 本地账号')
+  return {
+    userId: stokaUserId,
+    snapshot: {
+      source: 'passauth',
+      actorAuthUserId: normalized,
+      actorUsername: optionalTrimmed(input.actorUsername),
+      actorDisplayName: optionalTrimmed(input.actorDisplayName),
+      stokaUserId,
+    },
   }
-
-  return actorUserId
 }
 
 function toProfile(user: StokaUserProfile) {
@@ -189,7 +212,7 @@ async function updateRoleOwnedFields(
   objectType = 'user',
 ) {
   return withTransaction(pool, async (client) => {
-    const actorUserId = await actorUserIdForAuthUserId(client, input.actorAuthUserId)
+    const platformActor = await platformActorForInput(client, input)
     const oldValue = await findUserByAuthUserId(client, authUserId)
     const nextDisplayName = input.displayName?.trim() || oldValue.display_name
     const nextStatus = input.status ?? oldValue.status
@@ -207,15 +230,20 @@ async function updateRoleOwnedFields(
     const updatedUser = await findUserByAuthUserId(client, authUserId)
 
     await logOperation(client, {
-      userId: actorUserId,
+      userId: platformActor.userId,
       actionType,
       objectType,
       objectId: updatedUser.id,
       oldValue: toProfile(oldValue),
       newValue: objectType === 'user_module_permissions'
-        ? { mode: 'role-only', role: updatedUser.role, permissions: permissionsForRole(updatedUser.role) }
-        : toProfile(updatedUser),
-      reason: `PassAuth adapter role update by ${input.actorAuthUserId}`,
+        ? {
+            mode: 'role-only',
+            role: updatedUser.role,
+            permissions: permissionsForRole(updatedUser.role),
+            platformActor: platformActor.snapshot,
+          }
+        : { ...toProfile(updatedUser), platformActor: platformActor.snapshot },
+      reason: `PassAuth adapter role update by ${platformActor.snapshot.actorAuthUserId}`,
     })
 
     return updatedUser
@@ -226,6 +254,15 @@ export function createPlatformAdminRoutes(internalPlatformToken: string) {
   const router = Router()
 
   router.use(requireInternalToken(internalPlatformToken))
+
+  router.get('/platform/health', async (request, response, next) => {
+    try {
+      await request.pool.query('select 1')
+      response.json({ ok: true, moduleKey: 'stoka' })
+    } catch (error) {
+      next(error)
+    }
+  })
 
   router.get('/platform/users/:authUserId/profile', async (request, response, next) => {
     try {

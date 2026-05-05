@@ -71,6 +71,27 @@ describe('Stoka internal platform admin routes', () => {
       object_id: response.body.profile.id,
       reason: 'PassAuth adapter role update by auth-user-admin',
     })
+    expect(logResult.rows[0].new_value).toMatchObject({
+      platformActor: {
+        source: 'passauth',
+        actorAuthUserId: 'auth-user-admin',
+        stokaUserId: expect.any(String),
+      },
+    })
+  })
+
+  it('exposes token-protected health for PassAuth connection diagnostics', async () => {
+    const pool = await createTestPool(true)
+    const app = createApp({ pool, useMemorySession: true, internalPlatformToken: 'internal-secret' })
+
+    await request(app).get('/internal/platform/health').expect(401)
+
+    const response = await request(app)
+      .get('/internal/platform/health')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .expect(200)
+
+    expect(response.body).toEqual({ ok: true, moduleKey: 'stoka' })
   })
 
   it('keeps Stoka module permissions explicit when role is the only representation', async () => {
@@ -116,13 +137,17 @@ describe('Stoka internal platform admin routes', () => {
     expect(logResult.rows[0].new_value).toMatchObject({
       mode: 'role-only',
       role: 'dashboard_viewer',
+      platformActor: {
+        source: 'passauth',
+        actorAuthUserId: 'auth-user-admin',
+        stokaUserId: expect.any(String),
+      },
     })
   })
 
-  it('rejects unmapped platform actors and leaves Stoka role unchanged without an operation log', async () => {
+  it('allows unmapped platform actors and records a platform actor snapshot without a Stoka user id', async () => {
     const pool = await createTestPool(true)
     await pool.query("update users set auth_user_id = 'auth-user-jessie' where username = 'jessie'")
-    const before = await pool.query("select role from users where auth_user_id = 'auth-user-jessie'")
     const app = createApp({ pool, useMemorySession: true, internalPlatformToken: 'internal-secret' })
 
     const response = await request(app)
@@ -131,27 +156,45 @@ describe('Stoka internal platform admin routes', () => {
       .send({
         role: 'dashboard_viewer',
         actorAuthUserId: 'auth-user-unmapped',
+        actorUsername: 'platform-admin',
+        actorDisplayName: 'PassAuth 管理员',
       })
-      .expect(403)
-
-    expect(response.body.message).toBe('PassAuth 操作人未关联 Stoka 本地账号')
+      .expect(200)
 
     const after = await pool.query("select role from users where auth_user_id = 'auth-user-jessie'")
-    expect(after.rows[0].role).toBe(before.rows[0].role)
+    expect(after.rows[0].role).toBe('dashboard_viewer')
 
     const logResult = await pool.query(
-      `select count(*)::int as count
+      `select user_id, action_type, object_type, object_id, reason, new_value
        from operation_logs
        where action_type = 'platform_role_update'
-         and object_id = (select id from users where auth_user_id = 'auth-user-jessie')`,
+         and object_id = $1
+       order by created_at desc
+       limit 1`,
+      [response.body.profile.id],
     )
-    expect(logResult.rows[0].count).toBe(0)
+    expect(logResult.rows[0]).toMatchObject({
+      user_id: null,
+      action_type: 'platform_role_update',
+      object_type: 'user',
+      object_id: response.body.profile.id,
+      reason: 'PassAuth adapter role update by auth-user-unmapped',
+    })
+    expect(logResult.rows[0].new_value).toMatchObject({
+      role: 'dashboard_viewer',
+      platformActor: {
+        source: 'passauth',
+        actorAuthUserId: 'auth-user-unmapped',
+        actorUsername: 'platform-admin',
+        actorDisplayName: 'PassAuth 管理员',
+        stokaUserId: null,
+      },
+    })
   })
 
-  it('rejects unmapped platform actors through the module-permissions compatibility route without logs', async () => {
+  it('allows unmapped platform actors through the module-permissions compatibility route with a snapshot', async () => {
     const pool = await createTestPool(true)
     await pool.query("update users set auth_user_id = 'auth-user-jessie' where username = 'jessie'")
-    const before = await pool.query("select role from users where auth_user_id = 'auth-user-jessie'")
     const app = createApp({ pool, useMemorySession: true, internalPlatformToken: 'internal-secret' })
 
     const response = await request(app)
@@ -160,20 +203,37 @@ describe('Stoka internal platform admin routes', () => {
       .send({
         role: 'dashboard_viewer',
         actorAuthUserId: 'auth-user-unmapped',
+        actorUsername: 'platform-admin',
       })
-      .expect(403)
-
-    expect(response.body.message).toBe('PassAuth 操作人未关联 Stoka 本地账号')
+      .expect(200)
 
     const after = await pool.query("select role from users where auth_user_id = 'auth-user-jessie'")
-    expect(after.rows[0].role).toBe(before.rows[0].role)
+    expect(after.rows[0].role).toBe('dashboard_viewer')
 
     const logResult = await pool.query(
-      `select count(*)::int as count
+      `select user_id, action_type, object_type, object_id, new_value
        from operation_logs
        where action_type = 'platform_module_permissions_update'
-         and object_id = (select id from users where auth_user_id = 'auth-user-jessie')`,
+         and object_id = $1
+       order by created_at desc
+       limit 1`,
+      [response.body.profile.id],
     )
-    expect(logResult.rows[0].count).toBe(0)
+    expect(logResult.rows[0]).toMatchObject({
+      user_id: null,
+      action_type: 'platform_module_permissions_update',
+      object_type: 'user_module_permissions',
+      object_id: response.body.profile.id,
+    })
+    expect(logResult.rows[0].new_value).toMatchObject({
+      mode: 'role-only',
+      role: 'dashboard_viewer',
+      platformActor: {
+        source: 'passauth',
+        actorAuthUserId: 'auth-user-unmapped',
+        actorUsername: 'platform-admin',
+        stokaUserId: null,
+      },
+    })
   })
 })

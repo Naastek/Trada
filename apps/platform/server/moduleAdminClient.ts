@@ -1,3 +1,5 @@
+import type { ModuleKey } from '@trada/shared/moduleAccess'
+
 export interface FormDeskCustomerPermissionOption {
   id: string
   name: string
@@ -54,6 +56,31 @@ export interface ModuleBusinessPermissions {
   }
 }
 
+export type ModuleConnectionStatus =
+  | 'ok'
+  | 'unconfigured'
+  | 'unauthorized'
+  | 'forbidden'
+  | 'not_found'
+  | 'module_error'
+  | 'connection'
+
+export interface SanitizedModuleBaseUrl {
+  origin: string
+  path: string
+}
+
+export interface ModuleConnectionDiagnostic {
+  moduleKey: ModuleKey
+  label: string
+  configured: boolean
+  baseUrl: SanitizedModuleBaseUrl | null
+  status: ModuleConnectionStatus
+  errorCategory: Exclude<ModuleConnectionStatus, 'ok'> | null
+  message: string
+  checkedAt: string
+}
+
 export interface ModuleAdminClient {
   getAccountDisplayName?(authUserId: string): Promise<string | null>
   getFormDeskProfile?(authUserId: string): Promise<FormDeskPermissionProfile | null>
@@ -65,6 +92,8 @@ export interface ModuleAdminClient {
     authUserId: string,
     input: {
       actorAuthUserId: string
+      actorUsername?: string
+      actorDisplayName?: string
       role: StokaRole
       status?: StokaLocalStatus
     },
@@ -76,6 +105,8 @@ interface CreateHttpModuleAdminClientOptions {
   stokaBaseUrl?: string
   internalToken?: string
 }
+
+export type ModuleConnectionDiagnosticsProvider = () => Promise<ModuleConnectionDiagnostic[]>
 
 interface ApiErrorBody {
   message?: string
@@ -97,6 +128,43 @@ function trimTrailingSlash(value: string): string {
 function normalizeBaseUrl(value: string | undefined): string | null {
   const normalized = value?.trim()
   return normalized ? trimTrailingSlash(normalized) : null
+}
+
+function moduleLabel(moduleKey: ModuleKey) {
+  return moduleKey === 'formdesk' ? 'FormDesk' : 'Stoka'
+}
+
+function sanitizedBaseUrl(value: string | null): SanitizedModuleBaseUrl | null {
+  if (!value) {
+    return null
+  }
+
+  try {
+    const url = new URL(value)
+    return {
+      origin: url.origin,
+      path: url.pathname.replace(/\/$/, '') || '/',
+    }
+  } catch {
+    return null
+  }
+}
+
+function connectionStatusFromHttpStatus(status: number): Exclude<ModuleConnectionStatus, 'ok'> {
+  if (status === 401) return 'unauthorized'
+  if (status === 403) return 'forbidden'
+  if (status === 404) return 'not_found'
+  if (status === 503) return 'unconfigured'
+  return 'module_error'
+}
+
+function healthCheckMessage(status: Exclude<ModuleConnectionStatus, 'ok'>): string {
+  if (status === 'unauthorized') return '内部健康检查认证失败'
+  if (status === 'forbidden') return '内部健康检查权限拒绝'
+  if (status === 'not_found') return '内部健康检查接口不存在'
+  if (status === 'unconfigured') return '模块内部管理未配置'
+  if (status === 'connection') return '模块内部健康检查连接失败'
+  return '模块内部健康检查返回错误'
 }
 
 async function parseResponseMessage(response: Response): Promise<string> {
@@ -140,6 +208,95 @@ async function nullableRequest<T>(request: () => Promise<T>): Promise<T | null> 
 
     throw error
   }
+}
+
+export function createModuleConnectionDiagnostics({
+  formdeskBaseUrl,
+  stokaBaseUrl,
+  internalToken,
+}: CreateHttpModuleAdminClientOptions): ModuleConnectionDiagnosticsProvider {
+  const normalizedFormDeskBaseUrl = normalizeBaseUrl(formdeskBaseUrl)
+  const normalizedStokaBaseUrl = normalizeBaseUrl(stokaBaseUrl)
+  const normalizedInternalToken = internalToken?.trim()
+
+  async function checkModule(moduleKey: ModuleKey, baseUrl: string | null): Promise<ModuleConnectionDiagnostic> {
+    const label = moduleLabel(moduleKey)
+    const checkedAt = new Date().toISOString()
+    const base = sanitizedBaseUrl(baseUrl)
+
+    if (!baseUrl) {
+      return {
+        moduleKey,
+        label,
+        configured: false,
+        baseUrl: base,
+        status: 'unconfigured',
+        errorCategory: 'unconfigured',
+        message: `${label} 内部管理 URL 未配置`,
+        checkedAt,
+      }
+    }
+
+    if (!normalizedInternalToken) {
+      return {
+        moduleKey,
+        label,
+        configured: false,
+        baseUrl: base,
+        status: 'unconfigured',
+        errorCategory: 'unconfigured',
+        message: 'TRADA_INTERNAL_TOKEN 未配置',
+        checkedAt,
+      }
+    }
+
+    try {
+      const response = await fetch(`${baseUrl}/health`, {
+        headers: { 'x-trada-internal-token': normalizedInternalToken },
+      })
+
+      if (response.ok) {
+        return {
+          moduleKey,
+          label,
+          configured: true,
+          baseUrl: base,
+          status: 'ok',
+          errorCategory: null,
+          message: '连接正常',
+          checkedAt,
+        }
+      }
+
+      const status = connectionStatusFromHttpStatus(response.status)
+      return {
+        moduleKey,
+        label,
+        configured: true,
+        baseUrl: base,
+        status,
+        errorCategory: status,
+        message: healthCheckMessage(status),
+        checkedAt,
+      }
+    } catch {
+      return {
+        moduleKey,
+        label,
+        configured: true,
+        baseUrl: base,
+        status: 'connection',
+        errorCategory: 'connection',
+        message: healthCheckMessage('connection'),
+        checkedAt,
+      }
+    }
+  }
+
+  return async () => Promise.all([
+    checkModule('formdesk', normalizedFormDeskBaseUrl),
+    checkModule('stoka', normalizedStokaBaseUrl),
+  ])
 }
 
 export function createHttpModuleAdminClient({

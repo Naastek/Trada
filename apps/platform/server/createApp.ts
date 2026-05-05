@@ -2,7 +2,13 @@ import express from 'express'
 
 import { parseModuleKey, type ModuleKey } from '@trada/shared/moduleAccess'
 import { toPublicAccount, type PlatformAccountStatus, type PlatformRepository } from './db/repository.js'
-import { ModuleAdminHttpError, type ModuleAdminClient, type StokaLocalStatus, type StokaRole } from './moduleAdminClient.js'
+import {
+  ModuleAdminHttpError,
+  type ModuleAdminClient,
+  type ModuleConnectionDiagnosticsProvider,
+  type StokaLocalStatus,
+  type StokaRole,
+} from './moduleAdminClient.js'
 import { hashPassword } from './auth/password.js'
 
 interface AuthenticatedRequest extends express.Request {
@@ -15,6 +21,7 @@ export interface CreateAppOptions {
   sessionCookiePath?: string
   secureSessionCookie?: boolean
   moduleAdminClient?: ModuleAdminClient | null
+  moduleConnectionDiagnostics?: ModuleConnectionDiagnosticsProvider
 }
 
 class HttpError extends Error {
@@ -388,6 +395,30 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
   const sessionCookiePath = options.sessionCookiePath ?? '/'
   const secureSessionCookie = options.secureSessionCookie ?? false
   const moduleAdminClient = options.moduleAdminClient ?? null
+  const moduleConnectionDiagnostics =
+    options.moduleConnectionDiagnostics ??
+    (async () => [
+      {
+        moduleKey: 'formdesk' as const,
+        label: 'FormDesk',
+        configured: false,
+        baseUrl: null,
+        status: 'unconfigured' as const,
+        errorCategory: 'unconfigured' as const,
+        message: 'FormDesk 模块权限管理未配置',
+        checkedAt: new Date().toISOString(),
+      },
+      {
+        moduleKey: 'stoka' as const,
+        label: 'Stoka',
+        configured: false,
+        baseUrl: null,
+        status: 'unconfigured' as const,
+        errorCategory: 'unconfigured' as const,
+        message: 'Stoka 模块权限管理未配置',
+        checkedAt: new Date().toISOString(),
+      },
+    ])
 
   app.use(express.json({ limit: '1mb' }))
 
@@ -482,6 +513,12 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     response.json({
       accounts,
     })
+  })
+
+  app.get('/api/passauth/system/connections', async (request, response) => {
+    requirePlatformAdmin(request as AuthenticatedRequest)
+
+    response.json({ connections: await moduleConnectionDiagnostics() })
   })
 
   app.post('/api/passauth/accounts', async (request, response) => {
@@ -697,6 +734,8 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
 
     const stoka = await moduleAdminClient.setStokaRole(account.id, {
       actorAuthUserId: actor.id,
+      actorUsername: actor.username,
+      actorDisplayName: actor.username,
       role: stokaRoleField(payload, 'role'),
       status: stokaStatusField(payload, 'status'),
     })

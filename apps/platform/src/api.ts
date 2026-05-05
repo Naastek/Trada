@@ -88,6 +88,29 @@ export interface ModuleAccessStatus {
 
 export type ModuleAccessStatusResponse = Record<ModuleKey, ModuleAccessStatus>
 
+export type ModuleConnectionStatus =
+  | 'ok'
+  | 'unconfigured'
+  | 'unauthorized'
+  | 'forbidden'
+  | 'not_found'
+  | 'module_error'
+  | 'connection'
+
+export interface ModuleConnectionDiagnostic {
+  moduleKey: ModuleKey
+  label: string
+  configured: boolean
+  baseUrl: {
+    origin: string
+    path: string
+  } | null
+  status: ModuleConnectionStatus
+  errorCategory: Exclude<ModuleConnectionStatus, 'ok'> | null
+  message: string
+  checkedAt: string
+}
+
 export interface BusinessPermissions {
   formdesk: ModulePermissionResult<FormDeskBusinessPermissions>
   stoka: ModulePermissionResult<StokaBusinessPermissions>
@@ -167,6 +190,10 @@ export async function changeOwnPassword(currentPassword: string, newPassword: st
 
 export async function listAccounts() {
   return requestJson<{ accounts: AccountWithGrants[] }>('/api/passauth/accounts')
+}
+
+export async function getSystemConnections() {
+  return requestJson<{ connections: ModuleConnectionDiagnostic[] }>('/api/passauth/system/connections')
 }
 
 export async function createAccount(username: string, password: string, isPlatformAdmin: boolean) {

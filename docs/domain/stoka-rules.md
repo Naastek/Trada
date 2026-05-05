@@ -202,6 +202,8 @@ MVP 默认规则：
 - 修改原因
 - 操作时间
 
+当 Stoka 角色或状态由 PassAuth 统一账号中心修改时，操作日志优先记录可映射的 Stoka 本地 `user_id`。如果 PassAuth 平台管理员没有 Stoka 本地 profile，Stoka 不应拒绝合法的平台管理操作，而是在 `new_value.platformActor` 里记录 `source=passauth`、`actorAuthUserId`、`actorUsername`、`actorDisplayName` 和 `stokaUserId=null`，用于审计归属。
+
 ## 备份和恢复
 
 Stoka 当前 UI 内的备份能力是应用层业务数据 JSON 快照/导入恢复，不是完整 PostgreSQL 数据库备份。它用于备份和恢复 Stoka 业务白名单表，并保留旧 JSON 备份 normalize 兼容。

@@ -264,11 +264,34 @@ type OperationLogRow = {
   id: string
   username: string | null
   display_name: string | null
+  new_value?: unknown
   action_type: string
   object_type: string
   object_id: string
   reason: string | null
   created_at: string
+}
+
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+function operationActorLabel(row: OperationLogRow): string {
+  const localActor = row.display_name ?? row.username
+  if (localActor) return localActor
+
+  const newValue = row.new_value
+  const platformActor = isObjectRecord(newValue) ? newValue.platformActor : null
+  if (!isObjectRecord(platformActor)) return '-'
+
+  const actorDisplayName = platformActor.actorDisplayName
+  if (typeof actorDisplayName === 'string' && actorDisplayName.trim()) return actorDisplayName.trim()
+
+  const actorUsername = platformActor.actorUsername
+  if (typeof actorUsername === 'string' && actorUsername.trim()) return actorUsername.trim()
+
+  const actorAuthUserId = platformActor.actorAuthUserId
+  return typeof actorAuthUserId === 'string' && actorAuthUserId.trim() ? actorAuthUserId.trim() : '-'
 }
 
 type AppData = {
@@ -3669,7 +3692,7 @@ function LogsPage({ data }: { data: AppData }) {
       <Panel title="最近 300 条操作">
         <DataTable rows={data.logs as unknown as Record<string, unknown>[]} columns={[
           { key: 'time', title: '时间', render: (row) => String(row.created_at).slice(0, 19).replace('T', ' ') },
-          { key: 'user', title: '操作人', render: (row) => String(row.display_name ?? row.username ?? '-') },
+          { key: 'user', title: '操作人', render: (row) => operationActorLabel(row as OperationLogRow) },
           { key: 'action', title: '动作', render: (row) => String(row.action_type) },
           { key: 'object', title: '对象', render: (row) => `${row.object_type} / ${row.object_id}` },
           { key: 'reason', title: '原因', render: (row) => String(row.reason ?? '-') },

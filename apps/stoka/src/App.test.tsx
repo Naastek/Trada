@@ -278,6 +278,49 @@ describe('App account management', () => {
     expect(screen.queryByRole('heading', { name: '操作日志' })).not.toBeInTheDocument()
   })
 
+  it('shows PassAuth platform actor snapshots in operation logs when no Stoka user is linked', async () => {
+    window.localStorage.setItem('stoka:active-view:USER-PLANNER', 'logs')
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+
+      if (url === '/api/me') {
+        return jsonResponse({ user: plannerUser })
+      }
+
+      if (url === '/api/operation-logs') {
+        return rowsResponse([
+          {
+            id: 'LOG-PASSAUTH',
+            username: null,
+            display_name: null,
+            action_type: 'platform_role_update',
+            object_type: 'user',
+            object_id: 'USER-JESSIE',
+            reason: 'PassAuth adapter role update by auth-user-unmapped',
+            created_at: '2026-05-05T00:00:00.000Z',
+            new_value: {
+              platformActor: {
+                source: 'passauth',
+                actorAuthUserId: 'auth-user-unmapped',
+                actorUsername: 'platform-admin',
+                actorDisplayName: 'PassAuth 管理员',
+                stokaUserId: null,
+              },
+            },
+          },
+        ])
+      }
+
+      return rowsResponse()
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '操作日志' })).toBeInTheDocument()
+    expect(screen.getByText('PassAuth 管理员')).toBeInTheDocument()
+  })
+
   it('splits business parameters from system settings and removes the footer theme toggle', async () => {
     window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'parameters')
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {

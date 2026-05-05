@@ -105,6 +105,91 @@ describe('PassAuth account administration API', () => {
     await operator.get('/api/passauth/accounts').expect(403)
   })
 
+  it('returns sanitized module connection diagnostics only to platform admins', async () => {
+    await createAccount('admin', { isPlatformAdmin: true })
+    await createAccount('operator')
+    const app = createApp(repository, {
+      moduleConnectionDiagnostics: async () => [
+        {
+          moduleKey: 'formdesk',
+          label: 'FormDesk',
+          configured: true,
+          baseUrl: {
+            origin: 'http://127.0.0.1:8791',
+            path: '/internal/platform',
+          },
+          status: 'ok',
+          errorCategory: null,
+          message: '连接正常',
+          checkedAt: '2026-05-05T00:00:00.000Z',
+        },
+        {
+          moduleKey: 'stoka',
+          label: 'Stoka',
+          configured: false,
+          baseUrl: {
+            origin: 'http://127.0.0.1:3000',
+            path: '/internal/platform',
+          },
+          status: 'unconfigured',
+          errorCategory: 'unconfigured',
+          message: 'TRADA_INTERNAL_TOKEN 未配置',
+          checkedAt: '2026-05-05T00:00:00.000Z',
+        },
+      ],
+    } as never)
+    const admin = request.agent(app)
+    const operator = request.agent(app)
+
+    await login(operator, 'operator')
+    await operator.get('/api/passauth/system/connections').expect(403)
+
+    await login(admin, 'admin')
+    const response = await admin.get('/api/passauth/system/connections').expect(200)
+
+    expect(response.body.connections).toEqual([
+      {
+        moduleKey: 'formdesk',
+        label: 'FormDesk',
+        configured: true,
+        baseUrl: {
+          origin: 'http://127.0.0.1:8791',
+          path: '/internal/platform',
+        },
+        status: 'ok',
+        errorCategory: null,
+        message: '连接正常',
+        checkedAt: '2026-05-05T00:00:00.000Z',
+      },
+      {
+        moduleKey: 'stoka',
+        label: 'Stoka',
+        configured: false,
+        baseUrl: {
+          origin: 'http://127.0.0.1:3000',
+          path: '/internal/platform',
+        },
+        status: 'unconfigured',
+        errorCategory: 'unconfigured',
+        message: 'TRADA_INTERNAL_TOKEN 未配置',
+        checkedAt: '2026-05-05T00:00:00.000Z',
+      },
+    ])
+    expect(JSON.stringify(response.body)).not.toContain('internal-secret')
+  })
+
+  it('keeps module connection settings read-only from PassAuth', async () => {
+    await createAccount('admin', { isPlatformAdmin: true })
+    const app = createApp(repository)
+    const admin = request.agent(app)
+
+    await login(admin, 'admin')
+    await admin
+      .put('/api/passauth/system/connections/formdesk')
+      .send({ baseUrl: 'http://127.0.0.1:9999/internal/platform' })
+      .expect(404)
+  })
+
   it('creates shared accounts only in PassAuth with default closed module grants', async () => {
     const adminAccount = await createAccount('admin', { isPlatformAdmin: true })
     const app = createApp(repository)
@@ -652,6 +737,8 @@ describe('PassAuth account administration API', () => {
         authUserId: operator.id,
         input: {
           actorAuthUserId: adminAccount.id,
+          actorUsername: 'admin',
+          actorDisplayName: 'admin',
           role: 'dashboard_viewer',
           status: 'inactive',
         },

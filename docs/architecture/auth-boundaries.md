@@ -112,7 +112,7 @@ PassAuth UI 和 API 应把这些条件表达为“共享访问开关 + 本地 pr
 
 Stoka 当前权限模型是 role-only：PassAuth 展示“角色权限明细”，不能把 Stoka 的 `/internal/platform/users/:authUserId/module-permissions` 兼容接口描述成独立细粒度 module permissions。
 
-当前 Stoka 角色或状态由 PassAuth 修改时，Stoka 会要求操作人自己的 `actorAuthUserId` 也能映射到 Stoka 本地用户，用于 operation log 审计归属。若操作人没有 Stoka 本地 profile，Stoka 会拒绝修改。这是当前实现的显式前置条件；后续如果改为 platform actor snapshot，应先更新 Stoka 日志结构、测试和本文档。
+当前 Stoka 角色或状态由 PassAuth 修改时，PassAuth 会把平台管理员的 `actorAuthUserId`、username 和 displayName 传给 Stoka 内部 API。Stoka 会优先把 `actorAuthUserId` 映射到本地用户并写入 `operation_logs.user_id`；如果平台管理员没有 Stoka 本地 profile，Stoka 仍允许本次平台管理操作，但会在 `operation_logs.new_value.platformActor` 中记录 `source=passauth`、`actorAuthUserId`、`actorUsername`、`actorDisplayName` 和 `stokaUserId=null`，避免为了审计而要求平台管理员伪装成本地业务用户。
 
 ## Session 规则
 

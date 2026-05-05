@@ -29,6 +29,7 @@ import { HttpError } from './httpError.js'
 
 export interface Repository {
   close(): void
+  checkHealth(): void
   getDataVersion(): number
   authenticateUser(username: string, password: string): UserRecord | null
   createSession(userId: string): string
@@ -1988,6 +1989,9 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
   return {
     close() {
       db.close()
+    },
+    checkHealth() {
+      db.prepare('select 1').get()
     },
     getDataVersion() {
       return dataVersion

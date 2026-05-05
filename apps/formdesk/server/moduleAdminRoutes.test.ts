@@ -62,6 +62,19 @@ describe('FormDesk internal platform admin routes', () => {
     expect(response.body.profile).not.toHaveProperty('signatureImage')
   })
 
+  it('exposes token-protected health for PassAuth connection diagnostics', async () => {
+    const app = createApp(repository, { internalPlatformToken: 'internal-secret' })
+
+    await request(app).get('/internal/platform/health').expect(401)
+
+    const response = await request(app)
+      .get('/internal/platform/health')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .expect(200)
+
+    expect(response.body).toEqual({ ok: true, moduleKey: 'formdesk' })
+  })
+
   it('does not expose a platform profile update route for FormDesk-owned profile fields', async () => {
     linkAuthUser('junyu', 'auth-user-junyu')
     const app = createApp(repository, { internalPlatformToken: 'internal-secret' })

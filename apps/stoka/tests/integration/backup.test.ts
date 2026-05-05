@@ -12,6 +12,24 @@ async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
 }
 
 describe('backup api', () => {
+  const businessBackupTables = [
+    'products',
+    'customers',
+    'product_customer_bindings',
+    'customer_dcs',
+    'warehouses',
+    'customer_dc_warehouse_routes',
+    'parameters',
+    'demand_plans',
+    'historical_sales',
+    'inventories',
+    'shipments',
+    'calculation_runs',
+    'allocations',
+    'shortages',
+    'alerts',
+  ].sort()
+
   it('creates and restores a business data backup', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
@@ -28,6 +46,21 @@ describe('backup api', () => {
     expect(result.rowCount).toBe(0)
     const restoredSeedProduct = await pool.query("select 1 from products where id = 'SKU-001'")
     expect(restoredSeedProduct.rowCount).toBe(1)
+  })
+
+  it('exports only Stoka business whitelist tables and excludes auth, audit, and backup state', async () => {
+    const { app } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    const backup = await agent.post('/api/backups').send({}).expect(201)
+    const backupBody = JSON.parse(await readFile(backup.body.row.filePath, 'utf8')) as {
+      tables: Record<string, unknown[]>
+    }
+
+    expect(Object.keys(backupBody.tables).sort()).toEqual(businessBackupTables)
+    expect(Object.keys(backupBody.tables)).not.toEqual(
+      expect.arrayContaining(['users', 'operation_logs', 'backup_files', 'restore_jobs']),
+    )
   })
 
   it('restores legacy demand backups by deriving missing demand range columns', async () => {
@@ -128,6 +161,24 @@ describe('backup api', () => {
     const response = await agent
       .post('/api/backups/import')
       .attach('file', Buffer.from(JSON.stringify(payload)), 'missing-tables.json')
+      .expect(400)
+
+    expect(response.body.message).toBe('备份文件格式不正确')
+  })
+
+  it('rejects imported backups that contain excluded auth, audit, or backup tables', async () => {
+    const { app } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    const payload = {
+      schemaVersion: 1,
+      createdAt: new Date().toISOString(),
+      tables: Object.fromEntries(businessBackupTables.map((table) => [table, []])),
+    }
+    payload.tables.users = []
+
+    const response = await agent
+      .post('/api/backups/import')
+      .attach('file', Buffer.from(JSON.stringify(payload)), 'with-users-table.json')
       .expect(400)
 
     expect(response.body.message).toBe('备份文件格式不正确')

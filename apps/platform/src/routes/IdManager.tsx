@@ -1,11 +1,12 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { KeyRound, Search, ShieldCheck, UserPlus, X } from 'lucide-react'
+import { KeyRound, Search, ServerCog, ShieldCheck, UserPlus, X } from 'lucide-react'
 import type { ModuleGrant, ModuleKey } from '@trada/shared/moduleAccess'
 
 import {
   createAccount,
   getBusinessPermissions,
   getModuleAccessStatus,
+  getSystemConnections,
   listAccounts,
   resetAccountPassword,
   setFormDeskCustomerPermissions,
@@ -18,6 +19,7 @@ import {
   type FormDeskBusinessPermissions,
   type ModuleAccessStatus,
   type ModuleAccessStatusResponse,
+  type ModuleConnectionDiagnostic,
   type PublicAccount,
   type StokaBusinessPermissions,
   type StokaLocalStatus,
@@ -138,6 +140,16 @@ function moduleAccessStatusDescription(status: ModuleAccessStatus | null | undef
 
 function moduleAccessFollowUp(status: ModuleAccessStatus | null | undefined) {
   return status?.grantEnabled && !status.profileLinked ? '先完成账号迁移或本地 profile 关联' : ''
+}
+
+function connectionStatusLabel(status: ModuleConnectionDiagnostic['status']) {
+  if (status === 'ok') return '连接正常'
+  if (status === 'unconfigured') return '未配置'
+  if (status === 'unauthorized') return '认证失败'
+  if (status === 'forbidden') return '权限拒绝'
+  if (status === 'not_found') return '接口不存在'
+  if (status === 'module_error') return '模块错误'
+  return '连接失败'
 }
 
 export function IdManager({ currentAccount }: IdManagerProps) {
@@ -291,6 +303,8 @@ export function IdManager({ currentAccount }: IdManagerProps) {
         </span>
       </header>
 
+      <SystemConnectionsPanel />
+
       <section className="create-account-panel" aria-labelledby="create-account-title">
         <div className="section-title-row">
           <UserPlus aria-hidden="true" size={16} />
@@ -384,6 +398,72 @@ export function IdManager({ currentAccount }: IdManagerProps) {
           }}
         />
       </div>
+    </section>
+  )
+}
+
+function SystemConnectionsPanel() {
+  const [connections, setConnections] = useState<ModuleConnectionDiagnostic[]>([])
+  const [isLoading, setIsLoading] = useState(true)
+  const [message, setMessage] = useState('')
+
+  useEffect(() => {
+    let isCurrent = true
+
+    async function load() {
+      setIsLoading(true)
+      setMessage('')
+
+      try {
+        const response = await getSystemConnections()
+        if (!isCurrent) return
+        setConnections(response.connections)
+      } catch (error) {
+        if (!isCurrent) return
+        setMessage(error instanceof Error ? error.message : '无法加载系统连接状态')
+      } finally {
+        if (isCurrent) {
+          setIsLoading(false)
+        }
+      }
+    }
+
+    void load()
+
+    return () => {
+      isCurrent = false
+    }
+  }, [])
+
+  return (
+    <section className="system-connections-panel" aria-labelledby="system-connections-title">
+      <div className="section-title-row">
+        <ServerCog aria-hidden="true" size={16} />
+        <div>
+          <h2 id="system-connections-title">系统连接</h2>
+          <p className="summary-copy">只读诊断模块内部管理接口；不会显示 token 或修改连接配置。</p>
+        </div>
+      </div>
+      {isLoading ? <p className="summary-copy">正在检查系统连接...</p> : null}
+      {message ? <p className="error-message">{message}</p> : null}
+      {connections.length > 0 ? (
+        <div className="system-connection-list">
+          {connections.map((connection) => (
+            <div className="system-connection-row" key={connection.moduleKey}>
+              <div>
+                <strong>{connection.label}</strong>
+                <span>{connection.baseUrl ? `${connection.baseUrl.origin}${connection.baseUrl.path}` : '内部 URL 未配置'}</span>
+              </div>
+              <div>
+                <span className={`status-pill ${connection.status === 'ok' ? 'status-active' : 'status-disabled'}`}>
+                  {connectionStatusLabel(connection.status)}
+                </span>
+                {connection.message !== connectionStatusLabel(connection.status) ? <span>{connection.message}</span> : null}
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : null}
     </section>
   )
 }

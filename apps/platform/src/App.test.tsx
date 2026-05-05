@@ -82,6 +82,39 @@ function mockFetchForAdmin() {
       return jsonResponse({ accounts: [operatorAccount, disabledAccount, adminListAccount] })
     }
 
+    if (url === '/api/passauth/system/connections' && method === 'GET') {
+      return jsonResponse({
+        connections: [
+          {
+            moduleKey: 'formdesk',
+            label: 'FormDesk',
+            configured: true,
+            baseUrl: {
+              origin: 'http://127.0.0.1:8791',
+              path: '/internal/platform',
+            },
+            status: 'ok',
+            errorCategory: null,
+            message: '连接正常',
+            checkedAt: '2026-05-05T00:00:00.000Z',
+          },
+          {
+            moduleKey: 'stoka',
+            label: 'Stoka',
+            configured: false,
+            baseUrl: {
+              origin: 'http://127.0.0.1:3000',
+              path: '/internal/platform',
+            },
+            status: 'unconfigured',
+            errorCategory: 'unconfigured',
+            message: 'TRADA_INTERNAL_TOKEN 未配置',
+            checkedAt: '2026-05-05T00:00:00.000Z',
+          },
+        ],
+      })
+    }
+
     if (url === '/api/passauth/accounts' && method === 'POST') {
       const body = JSON.parse(String(init?.body))
       return jsonResponse(
@@ -492,6 +525,23 @@ describe('PassAuth UI', () => {
       }),
     )
     expect(await screen.findByText(/共享访问开关已保存/i)).toBeInTheDocument()
+  })
+
+  it('shows sanitized system connection diagnostics to platform admins', async () => {
+    mockFetchForAdmin()
+    const user = userEvent.setup()
+
+    render(<App />)
+
+    await openPermissionManagement(user)
+
+    const connections = await screen.findByRole('region', { name: /系统连接/i })
+    expect(within(connections).getByText('FormDesk')).toBeInTheDocument()
+    expect(within(connections).getByText('连接正常')).toBeInTheDocument()
+    expect(within(connections).getByText('Stoka')).toBeInTheDocument()
+    expect(within(connections).getByText('TRADA_INTERNAL_TOKEN 未配置')).toBeInTheDocument()
+    expect(within(connections).getByText(/http:\/\/127\.0\.0\.1:8791/)).toBeInTheDocument()
+    expect(within(connections).queryByText(/internal-secret/i)).not.toBeInTheDocument()
   })
 
   it('admin can create shared accounts from PassAuth before assigning module access', async () => {

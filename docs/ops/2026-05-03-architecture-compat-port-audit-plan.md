@@ -25,7 +25,7 @@
 
 - PassAuth 的“模块访问授权”和模块本地 profile 关联是两个 gate。前者保存成功并不等于用户一定能进入模块；后者缺失时模块仍会拒绝。
 - PassAuth 的业务权限聚合把 FormDesk 和 Stoka 重新绑成 all-or-nothing，违背了“业务权限归模块隔离”的运行体验。
-- Stoka 角色从 PassAuth 修改时，平台管理员还必须自己也有关联的 Stoka 本地账号，否则 Stoka 拒绝写入操作日志并阻止修改。
+- Stoka 角色从 PassAuth 修改时，早期实现要求平台管理员自己也有关联的 Stoka 本地账号；Phase 5 已改为 platform actor snapshot 审计，不再阻止合法平台管理操作。
 - Stoka 操作日志前端入口和后端权限不一致，部分无权限角色能看到入口，但后端 403 被前端吞成空表。
 - 本地架构文档与部署文档的目标路由不一致，会误导后续实现者。
 
@@ -120,13 +120,13 @@
 
 管理员可能以为“开通 Stoka 模块访问”已经完成授权，但用户实际仍因缺少 Stoka 本地 profile、`auth_user_id` 未回填或本地状态 inactive 无法进入模块。这是统一平台权限落地中最容易误判的点。
 
-### A7. Stoka 角色管理要求平台管理员也必须关联 Stoka 本地账号
+### A7. Stoka 角色管理要求平台管理员也必须关联 Stoka 本地账号（已在 Phase 5 修复）
 
 证据：
 
 - PassAuth 修改 Stoka 角色时会把当前平台管理员 `actorAuthUserId` 传给 Stoka 内部 API。
-- Stoka 内部 API 的 `actorUserIdForAuthUserId` 会查操作人自己的 Stoka 本地用户；没有映射时返回 `PassAuth 操作人未关联 Stoka 本地账号`。
-- `apps/stoka/tests/integration/platformAdmin.test.ts` 明确覆盖了 unmapped platform actor 被拒绝且不写 operation log。
+- 早期 Stoka 内部 API 会查操作人自己的 Stoka 本地用户；没有映射时返回 `PassAuth 操作人未关联 Stoka 本地账号`。
+- Phase 5 后 `apps/stoka/tests/integration/platformAdmin.test.ts` 已翻转为：unmapped platform actor 可以修改 Stoka 角色，但 operation log 写入 `new_value.platformActor`，且 `operation_logs.user_id` 为 `null`。
 
 影响：
 
@@ -340,9 +340,9 @@ Seed 必须保持幂等和保守。更快的“清空并重新 seed”会破坏�
 - 模块本地 profile 必须满足模块自己的状态条件，例如 Stoka 必须 active。
 - 业务权限仍由模块本地 role/customer permissions 决定。
 
-### D4. 需要补写 Stoka 操作日志归属规则
+### D4. 需要补写 Stoka 操作日志归属规则（已在 Phase 5 修复）
 
-Stoka 角色变更为了写 operation log，要求 PassAuth 操作人也能映射到 Stoka 本地用户。这个规则当前由测试保护，但文档没有解释。应明确它是审计归属要求，或者改成支持 platform actor snapshot 后再更新文档。
+Stoka 角色变更的 operation log 已支持 PassAuth platform actor snapshot。能映射到 Stoka 本地用户时继续写 `operation_logs.user_id`；不能映射时不阻止平台管理操作，而是在 `new_value.platformActor` 里记录 `source=passauth`、`actorAuthUserId`、`actorUsername`、`actorDisplayName` 和 `stokaUserId=null`。
 
 ## 已确认不是问题的部分
 
@@ -395,7 +395,7 @@ Stoka 角色变更为了写 operation log，要求 PassAuth 操作人也能映�
 - [x] 锁定并翻转 A2 当前行为：PassAuth `GET /business-permissions` 在某模块内部 API 失败时不再整体失败，改为模块级 result。
 - [x] 锁定并翻转 A2 当前行为：模块内部 base URL 缺失时不再让两个模块一起不可用；`TRADA_INTERNAL_TOKEN` 缺失仍作为全局安全前置条件。
 - [x] 锁定 A6 当前行为：`PLATFORM_AUTH_MODE=required` 下 module grant 已开但本地 profile 缺失返回的具体错误文案。
-- [x] 锁定 A7 当前行为：unmapped platform actor 修改 Stoka 角色被拒绝且不写 operation log（已有部分覆盖，补齐边界）。
+- [x] 锁定并翻转 A7 行为：unmapped platform actor 修改 Stoka 角色不再被拒绝，operation log 写入 platform actor snapshot。
 - [x] 锁定并翻转 A8 当前行为：无操作日志权限角色不再看到入口或请求 `GET /api/operation-logs`；当前页权限错误不再伪装为空表。
 - [ ] 这些测试在后续 Phase 中应被显式更新，而不是删除——保留"旧行为 → 新行为"的可追溯断言。
 
@@ -419,7 +419,7 @@ Stoka 角色变更为了写 operation log，要求 PassAuth 操作人也能映�
 - [x] 把 `/api/auth/*`、`/api/formdesk/*`、`/api/stoka/*` 标成“未采用的未来目标”或移除，不能和当前部署并列为事实。
 - [x] 补写模块进入条件：共享账号 active、module grant enabled、本地 profile 存在、本地状态满足模块要求。
 - [x] 补写 Stoka role-only 权限模型：当前是角色权限明细，不是独立细粒度 module permissions。
-- [x] 补写 Stoka PassAuth 操作人审计归属规则，说明为什么修改 Stoka 角色需要操作人映射。
+- [x] 补写 Stoka PassAuth 操作人审计归属规则，说明 platform actor snapshot 如何承接未映射的平台操作人。
 - [x] 决定并修正 Stoka 备份契约文字：应用层 JSON 业务数据备份，或完整 PostgreSQL 备份/恢复。
 - [x] 检查所有文档路径和命令是否真实存在。
 
@@ -490,12 +490,12 @@ Stoka 角色变更为了写 operation log，要求 PassAuth 操作人也能映�
 
 步骤：
 
-- [ ] 新增管理员 endpoint，例如 `GET /api/passauth/system/connections`。
-- [ ] 返回脱敏信息：模块 key、base URL host/path、configured 状态、最近检查状态、最近错误类别。
-- [ ] 不返回 `TRADA_INTERNAL_TOKEN`、session secret、数据库路径或完整 secret-bearing env。
-- [ ] 增加按模块 health check；health check 不获取或持久化业务权限。
-- [ ] 在 PassAuth UI 增加紧凑“系统连接”区域。
-- [ ] 普通用户访问 endpoint 返回 403，UI 不显示。
+- [x] 新增管理员 endpoint，例如 `GET /api/passauth/system/connections`。
+- [x] 返回脱敏信息：模块 key、base URL host/path、configured 状态、最近检查状态、最近错误类别。
+- [x] 不返回 `TRADA_INTERNAL_TOKEN`、session secret、数据库路径或完整 secret-bearing env。
+- [x] 增加按模块 health check；health check 不获取或持久化业务权限。
+- [x] 在 PassAuth UI 增加紧凑“系统连接”区域。
+- [x] 普通用户访问 endpoint 返回 403，UI 不显示。
 
 ### Phase 5：处理 Stoka 操作人归属和角色修改链路
 
@@ -519,11 +519,11 @@ Stoka 角色变更为了写 operation log，要求 PassAuth 操作人也能映�
 
 步骤：
 
-- [ ] 先用测试锁定当前 unmapped actor 被拒绝的行为。
-- [ ] 决定采用方案 A 或 B。
-- [ ] 如果采用方案 A，PassAuth 在允许修改 Stoka 角色前先展示管理员自身 Stoka 关联状态。
-- [ ] 如果采用方案 B，调整 Stoka operation log schema 或 metadata，确保外部平台操作也能审计归属。
-- [ ] 不管采用哪种方案，都要更新文档和错误文案，避免“平台管理员为什么不能改 Stoka”的不透明失败。
+- [x] 先用测试锁定并翻转 unmapped actor 被拒绝的旧行为。
+- [x] 决定采用方案 B。
+- [x] 不采用方案 A，因此不新增“管理员自身必须有关联 Stoka profile”的前置 UI。
+- [x] 如果采用方案 B，调整 Stoka operation log schema 或 metadata，确保外部平台操作也能审计归属。
+- [x] 不管采用哪种方案，都要更新文档和错误文案，避免“平台管理员为什么不能改 Stoka”的不透明失败。
 
 ### Phase 6：修正 Stoka 前端权限可见性
 
@@ -559,11 +559,11 @@ Stoka 角色变更为了写 operation log，要求 PassAuth 操作人也能映�
 
 步骤：
 
-- [ ] 增加测试，锁定当前 JSON 备份边界：包含白名单表，排除 `users`、`operation_logs`、`backup_files`、`restore_jobs`，并覆盖旧 JSON normalize。
-- [ ] 明确决定：修订 domain 规则为应用层业务数据备份，还是实现 PostgreSQL 全量备份/恢复。
-- [ ] 如果修订文档，写清楚哪些表在范围内、哪些 auth/审计/恢复历史不在范围内。
-- [ ] 如果实现全量 PostgreSQL，设计恢复前备份、恢复审计、session/auth 状态、Docker 内 pg_dump/pg_restore 权限和回滚验证。
-- [ ] 无论哪种方向，都保留旧 JSON 导入兼容直到 C6 的退休 gate 满足。
+- [x] 增加测试，锁定当前 JSON 备份边界：包含白名单表，排除 `users`、`operation_logs`、`backup_files`、`restore_jobs`，并覆盖旧 JSON normalize。
+- [x] 明确决定：修订 domain 规则为应用层业务数据备份，完整 PostgreSQL 灾备继续由运维 `pg_dump` / `pg_restore` 处理。
+- [x] 如果修订文档，写清楚哪些表在范围内、哪些 auth/审计/恢复历史不在范围内。
+- [x] 不实现 UI 内全量 PostgreSQL 恢复；完整数据库恢复的恢复前备份、审计、session/auth 状态和 Docker 权限留在运维 runbook。
+- [x] 无论哪种方向，都保留旧 JSON 导入兼容直到 C6 的退休 gate 满足。
 
 ### Phase 8：集中本地/部署拓扑默认值，但不开放端口编辑
 
@@ -583,11 +583,11 @@ Stoka 角色变更为了写 operation log，要求 PassAuth 操作人也能映�
 
 步骤：
 
-- [ ] 定义 FormDesk、Stoka、PassAuth 的本地默认端口和部署 base path。
-- [ ] 让 Vite proxy 读取环境变量，并使用集中默认值。
-- [ ] 用 helper 生成 Platform 到模块内部 API 的默认 URL。
-- [ ] 保持 Nginx 和 systemd/Docker 为生产端口绑定事实来源，文档中标明对应 env。
-- [ ] 验证本地 dev proxy、Nginx 测试和部署 runbook。
+- [x] 定义 FormDesk、Stoka、PassAuth 的本地默认端口和部署 base path。
+- [x] 让 Vite proxy 读取环境变量，并使用集中默认值：`FORMDESK_DEV_SERVER_URL`、`STOKA_DEV_SERVER_URL`、`PASSAUTH_DEV_SERVER_URL`。
+- [x] 用 helper 生成 Platform 到模块内部 API 的默认 URL。
+- [x] 保持 Nginx 和 systemd/Docker 为生产端口绑定事实来源，文档中标明对应 env。
+- [x] 验证本地 dev proxy 默认值测试、Nginx 测试和部署 runbook路径。
 
 ### Phase 9：决定是否允许 UI 编辑运行时 URL
 
@@ -600,7 +600,14 @@ Stoka 角色变更为了写 operation log，要求 PassAuth 操作人也能映�
 - 可考虑 UI 编辑：PassAuth 调用 FormDesk/Stoka 内部管理 API 的 base URL。
 - 不建议 UI 编辑：后端监听端口、Docker 宿主机绑定、Nginx 代理端口。
 
-如果接受 URL 编辑，可能涉及文件：
+当前决策（2026-05-05）：
+
+- [x] 本轮不开放 UI 编辑运行时 URL。
+- [x] 保持 `FORMDESK_INTERNAL_BASE_URL`、`STOKA_INTERNAL_BASE_URL` 和 `TRADA_INTERNAL_TOKEN` 作为 env-only 运行配置。
+- [x] 用 Phase 4 的只读系统连接诊断展示已脱敏的 base URL、配置状态和错误分类。
+- [x] 用测试锁定 PassAuth 不提供 `PUT /api/passauth/system/connections/:moduleKey` 这类运行时写配置接口。
+
+如果后续重新接受 URL 编辑，可能涉及文件：
 
 - 修改：`apps/platform/server/db/schema.ts`
 - 修改：`apps/platform/server/db/repository.ts`
@@ -611,7 +618,7 @@ Stoka 角色变更为了写 operation log，要求 PassAuth 操作人也能映�
 - 测试：`apps/platform/tests/integration/idManager.test.ts`
 - 测试：`apps/platform/src/App.test.tsx`
 
-步骤：
+后续重新打开该能力时的 gate：
 
 - [ ] 新增 `module_connection_settings` 表，只保存允许编辑的模块内部 base URL。
 - [ ] 首次运行从 env seed 默认值，并定义 env override 和 DB override 的优先级。
@@ -625,6 +632,12 @@ Stoka 角色变更为了写 operation log，要求 PassAuth 操作人也能映�
 目标：
 
 有计划地移除旧路径，而不是为了性能直接删掉。
+
+执行结果（2026-05-05）：
+
+- [x] 新增并运行 `scripts/ops/check-compat-retirement-gates.mjs`。
+- [x] 本轮 gate 结果为 `ready: false`；以下移除 gate 均需要生产数据、访问日志或完整发布窗口证据，因此兼容路径继续保留。
+- [x] 已确认当前兼容表面仍存在：根 `/api` FormDesk 兼容代理、FormDesk/Stoka `/api/users*` 410、FormDesk impersonation 拒绝路径、Stoka `module-permissions` role-only 兼容接口、`shared_password_aliases`。
 
 移除 gate：
 
@@ -640,9 +653,9 @@ Stoka 角色变更为了写 operation log，要求 PassAuth 操作人也能映�
 
 验证：
 
-- [ ] 运行根目录 `npm run test`。
-- [ ] 运行根目录 `npm run lint`。
-- [ ] 运行根目录 `npm run build`。
+- [x] 运行根目录 `npm run test`。
+- [x] 运行根目录 `npm run lint`。
+- [x] 运行根目录 `npm run build`。
 - [ ] 验证登录、模块切换、业务权限管理、禁用账号拦截和退出登录。
 
 ## 建议采纳的架构决策

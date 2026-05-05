@@ -76,6 +76,11 @@ export function createModuleAdminRoutes(repository: Repository, internalPlatform
 
   router.use(requireInternalToken(internalPlatformToken))
 
+  router.get('/platform/health', (_request, response) => {
+    repository.checkHealth()
+    response.json({ ok: true, moduleKey: 'formdesk' })
+  })
+
   router.get('/platform/users/:authUserId/profile', (request, response) => {
     const authUserId = request.params.authUserId
     const user = findUser(repository, authUserId)

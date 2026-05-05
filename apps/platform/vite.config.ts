@@ -2,6 +2,9 @@ import { fileURLToPath, URL } from 'node:url'
 
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vitest/config'
+import { defaultViteApiProxyTarget } from '@trada/shared/runtimeTopology'
+
+const apiProxyTarget = process.env.PASSAUTH_DEV_SERVER_URL?.trim() || defaultViteApiProxyTarget('passauth')
 
 export default defineConfig({
   base: './',
@@ -17,7 +20,7 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': {
-        target: 'http://127.0.0.1:5176',
+        target: apiProxyTarget,
         changeOrigin: true,
       },
     },
