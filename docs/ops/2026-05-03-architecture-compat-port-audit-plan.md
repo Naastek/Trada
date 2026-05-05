@@ -373,8 +373,8 @@ Stoka 角色变更为了写 operation log，要求 PassAuth 操作人也能映�
 - [ ] 保持本审计文档只写已确认事实；新增问题必须写明证据和影响。
 - [x] 增加测试，明确根 `/api` 是 FormDesk 兼容路由，不是新模块默认入口。
 - [ ] 增加测试，确认 Platform/shared 不持久化 FormDesk/Stoka 业务字段。
-- [ ] 增加测试，复现 PassAuth 某一模块内部 API 失败会拖垮业务权限聚合。
-- [ ] 增加测试，复现 Stoka 无操作日志权限角色不应看到或不应误解日志入口。
+- [x] 增加测试，锁定并翻转 PassAuth 某一模块内部 API 失败不再拖垮业务权限聚合。
+- [x] 增加测试，覆盖 Stoka 无操作日志权限角色不应看到或不应误解日志入口。
 - [x] 运行 `node docs/ops/nginx-trada-dual-app.test.mjs`。
 
 ### Phase 0.5：行为锁定测试（先固化，再修改）
