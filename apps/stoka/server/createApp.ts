@@ -45,7 +45,7 @@ function statusFromError(error: unknown): number {
   }
 
   if (typeof error === 'object' && error !== null && 'status' in error && typeof error.status === 'number') {
-    return error.status
+    return [400, 401, 403, 404, 503].includes(error.status) ? error.status : 500
   }
 
   return 401

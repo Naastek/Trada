@@ -54,6 +54,7 @@ STOKA_POSTGRES_PASSWORD=replace-with-long-random-password
 STOKA_SESSION_SECRET=replace-with-long-random-secret
 AUTH_BRIDGE_SECRET=replace-with-same-secret-as-formdesk
 TRADA_INTERNAL_TOKEN=replace-with-same-internal-token-as-passauth-and-formdesk
+STOKA_PORT=3000
 PLATFORM_AUTH_MODE=bridge
 PLATFORM_AUTH_VERIFY_URL=http://host.docker.internal/internal/passauth
 PLATFORM_SESSION_COOKIE_NAME=passauth_session
@@ -62,7 +63,7 @@ STOKA_INITIAL_ADMIN_PASSWORD=replace-before-first-seed
 STOKA_COMPAT_USER_PASSWORDS_JSON=
 ```
 
-生产环境必须显式配置 `STOKA_SESSION_SECRET` 和 `AUTH_BRIDGE_SECRET`，不能使用开发默认值。FormDesk 兼容账号只会在 `STOKA_COMPAT_USER_PASSWORDS_JSON` 中显式提供初始密码时创建。
+生产环境必须显式配置 `STOKA_SESSION_SECRET` 和 `AUTH_BRIDGE_SECRET`，不能使用开发默认值。`STOKA_PORT` 默认 `3000`，需要和 Nginx 的 `/stoka/api/`、`/stoka/assets/`、`/stoka/` 代理目标保持一致。FormDesk 兼容账号只会在 `STOKA_COMPAT_USER_PASSWORDS_JSON` 中显式提供初始密码时创建。
 
 4. 启动服务：
 

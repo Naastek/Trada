@@ -21,7 +21,7 @@ services:
         VITE_API_BASE_PATH: /stoka/api
     environment:
       NODE_ENV: production
-      PORT: 3000
+      PORT: ${STOKA_PORT:-3000}
       DATABASE_URL: postgres://stoka:${STOKA_POSTGRES_PASSWORD:?STOKA_POSTGRES_PASSWORD is required}@postgres:5432/stoka
       SESSION_SECRET: ${STOKA_SESSION_SECRET:?STOKA_SESSION_SECRET is required}
       AUTH_BRIDGE_SECRET: ${AUTH_BRIDGE_SECRET:?AUTH_BRIDGE_SECRET is required}
@@ -39,7 +39,7 @@ services:
       BACKUP_RETENTION_DAYS: 30
       BACKUP_CRON: "0 2 * * *"
     ports:
-      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:${STOKA_PORT:-3000}:${STOKA_PORT:-3000}"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:

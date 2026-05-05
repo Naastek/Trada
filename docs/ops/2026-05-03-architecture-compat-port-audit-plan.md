@@ -40,9 +40,9 @@
 - FormDesk 后端在 `apps/formdesk/server/runtimeConfig.ts` 默认 `PORT=8791`。
 - Stoka 后端在 `apps/stoka/server/env.ts` 默认 `PORT=3000`。
 - PassAuth 后端在 `apps/platform/server/env.ts` 默认 `PORT=5176`。
-- 本地开发代理在 `apps/formdesk/vite.config.ts`、`apps/stoka/vite.config.ts`、`apps/platform/vite.config.ts` 中硬编码这些默认值。
+- 早期本地开发代理在 `apps/formdesk/vite.config.ts`、`apps/stoka/vite.config.ts`、`apps/platform/vite.config.ts` 中硬编码这些默认值；Phase 8 后已改为 env override + 集中默认值。
 - 生产代理目标重复写在 `docs/ops/nginx-trada-dual-app.conf`，并被 `docs/ops/nginx-trada-dual-app.test.mjs` 断言。
-- Stoka Docker Compose 同时硬编码 `PORT: 3000` 和 `127.0.0.1:3000:3000`。
+- 早期 Stoka Docker Compose 同时硬编码 `PORT: 3000` 和 `127.0.0.1:3000:3000`；Phase 8 补丁后已改为 `STOKA_PORT`，默认仍为 `3000`。
 
 影响：
 
@@ -188,14 +188,14 @@
 | FormDesk API 监听端口 | `apps/formdesk/server/runtimeConfig.ts`，`PORT` 默认 `8791` | 无 UI；FormDesk 前端请求 `/api` 或构建时 `VITE_API_BASE_PATH` | 改端口必须在 UI 外同步调整 env 和代理 |
 | Stoka API 监听端口 | `apps/stoka/server/env.ts`，`PORT` 默认 `3000` | 无 UI；Stoka 前端请求 `/api` 或构建时 `VITE_API_BASE_PATH` | 改端口必须同步调整 env、Docker、Vite proxy、Nginx |
 | PassAuth API 监听端口 | `apps/platform/server/env.ts`，`PORT` 默认 `5176` | 无 UI；PassAuth 前端在部署路径下推断 `/passauth/api` | 改端口必须同步调整 env、Vite proxy、Nginx |
-| FormDesk 本地开发代理目标 | `apps/formdesk/vite.config.ts` 硬编码 `http://127.0.0.1:8791` | 无 UI | 后端端口变化会导致本地开发失败 |
-| Stoka 本地开发代理目标 | `apps/stoka/vite.config.ts` 硬编码 `http://127.0.0.1:3000` | 无 UI | 后端端口变化会导致本地开发失败 |
-| PassAuth 本地开发代理目标 | `apps/platform/vite.config.ts` 硬编码 `http://127.0.0.1:5176` | 无 UI | 后端端口变化会导致本地开发失败 |
+| FormDesk 本地开发代理目标 | `FORMDESK_DEV_SERVER_URL`，默认来自 `packages/shared/src/runtimeTopology.ts` | 无 UI | 后端端口变化需要同步 env |
+| Stoka 本地开发代理目标 | `STOKA_DEV_SERVER_URL`，默认来自 `packages/shared/src/runtimeTopology.ts` | 无 UI | 后端端口变化需要同步 env |
+| PassAuth 本地开发代理目标 | `PASSAUTH_DEV_SERVER_URL`，默认来自 `packages/shared/src/runtimeTopology.ts` | 无 UI | 后端端口变化需要同步 env |
 | PassAuth 到 FormDesk 内部管理 URL | `apps/platform/server/env.ts`，`FORMDESK_INTERNAL_BASE_URL` 默认 `http://127.0.0.1:8791/internal/platform` | 无 UI 诊断或编辑入口 | URL 错误会阻塞 FormDesk 业务权限管理 |
 | PassAuth 到 Stoka 内部管理 URL | `apps/platform/server/env.ts`，`STOKA_INTERNAL_BASE_URL` 默认 `http://127.0.0.1:3000/internal/platform` | 无 UI 诊断或编辑入口 | URL 错误会阻塞 Stoka 角色/profile 管理 |
 | FormDesk/Stoka 到 PassAuth 校验 URL | 模块 env `PLATFORM_AUTH_VERIFY_URL` | 无 UI | URL 错误会破坏 `required` 模式，在 `bridge` 模式下还可能静默回退 |
 | Nginx 生产代理端口 | `docs/ops/nginx-trada-dual-app.conf` | 无 UI | 需要人工部署/reload；测试断言了固定端口 |
-| Stoka Docker 宿主机绑定 | `apps/stoka/docker-compose.yml` 硬编码 `127.0.0.1:3000:3000` | 无 UI | 端口冲突时必须改 compose 或做 env 化改造 |
+| Stoka Docker 宿主机绑定 | `STOKA_PORT`，默认 `3000`，由 `apps/stoka/docker-compose.yml` 绑定 `127.0.0.1:${STOKA_PORT:-3000}` | 无 UI | 改端口必须同步 Nginx 和 PassAuth `STOKA_INTERNAL_BASE_URL` |
 
 建议：
 
@@ -578,8 +578,9 @@ Stoka 角色变更的 operation log 已支持 PassAuth platform actor snapshot�
 - 修改：`apps/stoka/vite.config.ts`
 - 修改：`apps/platform/vite.config.ts`
 - 修改：`apps/platform/server/env.ts`
-- 修改：`docs/ops/nginx-trada-dual-app.conf`
-- 修改：`docs/ops/nginx-trada-dual-app.test.mjs`
+- 修改：`apps/stoka/docker-compose.yml`
+- 修改：`apps/stoka/.env.example`
+- 修改：`docs/ops/nginx-trada-dual-app.conf` 或相关拓扑测试
 
 步骤：
 
@@ -587,7 +588,8 @@ Stoka 角色变更的 operation log 已支持 PassAuth platform actor snapshot�
 - [x] 让 Vite proxy 读取环境变量，并使用集中默认值：`FORMDESK_DEV_SERVER_URL`、`STOKA_DEV_SERVER_URL`、`PASSAUTH_DEV_SERVER_URL`。
 - [x] 用 helper 生成 Platform 到模块内部 API 的默认 URL。
 - [x] 保持 Nginx 和 systemd/Docker 为生产端口绑定事实来源，文档中标明对应 env。
-- [x] 验证本地 dev proxy 默认值测试、Nginx 测试和部署 runbook路径。
+- [x] Stoka Docker Compose 使用 `STOKA_PORT`，默认 `3000`，并在 `.env.example` / runbook 中登记。
+- [x] 验证本地 dev proxy 默认值测试、Stoka Compose 拓扑测试、Nginx 测试和部署 runbook路径。
 
 ### Phase 9：决定是否允许 UI 编辑运行时 URL
 
@@ -638,6 +640,8 @@ Stoka 角色变更的 operation log 已支持 PassAuth platform actor snapshot�
 - [x] 新增并运行 `scripts/ops/check-compat-retirement-gates.mjs`。
 - [x] 本轮 gate 结果为 `ready: false`；以下移除 gate 均需要生产数据、访问日志或完整发布窗口证据，因此兼容路径继续保留。
 - [x] 已确认当前兼容表面仍存在：根 `/api` FormDesk 兼容代理、FormDesk/Stoka `/api/users*` 410、FormDesk impersonation 拒绝路径、Stoka `module-permissions` role-only 兼容接口、`shared_password_aliases`。
+
+以上 3 个勾选项表示“退休 gate 已接入并执行”，不是“兼容路径已退休”。真正允许删除兼容路径前，下面 9 个移除 gate 必须逐项满足并改为 `[x]`。
 
 移除 gate：
 

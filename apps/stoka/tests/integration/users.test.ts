@@ -62,4 +62,19 @@ describe('users', () => {
       .send({ password: 'Blocked123!' })
       .expect(410)
   })
+
+  it('does not leak unexpected verifier statuses as HTTP responses', async () => {
+    const pool = await createTestPool(true)
+    const app = createApp({
+      pool,
+      useMemorySession: true,
+      platformAuthMode: 'required',
+      platformSessionCookieName: 'passauth_test',
+      verifyPlatformAccess: async () => {
+        throw Object.assign(new Error('verifier did not implement this operation'), { status: 501 })
+      },
+    })
+
+    await request(app).get('/api/users').set('Cookie', 'passauth_test=allowed-session').expect(500)
+  })
 })

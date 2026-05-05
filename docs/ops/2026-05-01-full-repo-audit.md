@@ -50,7 +50,7 @@ Results:
 - FormDesk tests: 8 files, 95 tests passed.
 - Stoka tests: 15 files, 68 tests passed.
 - Build passed for both apps.
-- Stoka Compose config keeps app bound to `127.0.0.1:3000` and does not publish PostgreSQL.
+- Stoka Compose config keeps app bound to `127.0.0.1:${STOKA_PORT:-3000}` and does not publish PostgreSQL.
 - Production dependency audit: 0 vulnerabilities.
 
 Online after deploy:
