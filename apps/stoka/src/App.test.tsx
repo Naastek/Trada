@@ -218,6 +218,15 @@ describe('App account management', () => {
     expect(within(footer as HTMLElement).queryByText('dashboard_viewer')).not.toBeInTheDocument()
   })
 
+  it('uses theme surface tokens for the desktop software switch menu', async () => {
+    expect(appStyles).toContain('.sidebar-app-switch__menu')
+    expect(appStyles).toContain('background: var(--color-surface);')
+    expect(appStyles).toContain('color: var(--color-text);')
+    expect(appStyles).toContain('border: 1px solid var(--color-border-medium);')
+    expect(appStyles).toContain('background: color-mix(in srgb, var(--color-brand) 12%, var(--color-surface));')
+    expect(appStyles).not.toContain('background: color-mix(in srgb, var(--color-sidebar-bg) 92%, black 8%);')
+  })
+
   it('keeps software switching available inside the mobile menu', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)

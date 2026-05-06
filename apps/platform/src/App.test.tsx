@@ -982,6 +982,15 @@ describe('PassAuth UI', () => {
     expect(appStyles).not.toContain(":root[data-theme='dark']")
   })
 
+  it('uses theme surface tokens for the desktop software switch menu', async () => {
+    expect(appStyles).toContain('.sidebar-app-switch__menu')
+    expect(appStyles).toContain('background: var(--color-surface);')
+    expect(appStyles).toContain('color: var(--color-text);')
+    expect(appStyles).toContain('border: 1px solid var(--color-border-medium);')
+    expect(appStyles).toContain('background: color-mix(in srgb, var(--color-brand) 12%, var(--color-surface));')
+    expect(appStyles).not.toContain('background: #0d2821;')
+  })
+
   it('uses the unified mobile top menu for PassAuth instead of a full-width mobile sidebar', async () => {
     const user = userEvent.setup()
     mockFetchForAdmin()

@@ -528,10 +528,11 @@ label {
   left: 0;
   display: grid;
   gap: 4px;
-  border: 1px solid rgba(247, 244, 236, 0.14);
+  border: 1px solid var(--color-border-medium);
   border-radius: 8px;
-  background: #0d2821;
-  box-shadow: 0 18px 40px rgba(16, 47, 39, 0.28);
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: 0 18px 40px color-mix(in srgb, var(--color-brand-strong) 20%, transparent);
   padding: 6px;
 }
 
@@ -542,15 +543,19 @@ label {
   gap: 8px;
   min-height: 38px;
   border-radius: 7px;
-  color: var(--sidebar-text);
+  color: var(--color-text);
   padding: 7px 8px;
   text-decoration: none;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
 }
 
 .sidebar-app-switch__option:hover,
 .sidebar-app-switch__option:focus-visible,
 .sidebar-app-switch__option[aria-current='page'] {
-  background: rgba(247, 244, 236, 0.12);
+  background: color-mix(in srgb, var(--color-brand) 12%, var(--color-surface));
+  color: var(--color-brand-strong);
   outline: none;
 }
 
@@ -561,9 +566,15 @@ label {
 }
 
 .sidebar-app-switch__action {
-  color: var(--sidebar-muted);
+  color: var(--color-text-muted);
   font-size: 11px;
   font-weight: 750;
+}
+
+.sidebar-app-switch__option:hover .sidebar-app-switch__action,
+.sidebar-app-switch__option:focus-visible .sidebar-app-switch__action,
+.sidebar-app-switch__option[aria-current='page'] .sidebar-app-switch__action {
+  color: color-mix(in srgb, var(--color-brand-strong) 70%, var(--color-text-muted));
 }
 
 .passauth-main {
