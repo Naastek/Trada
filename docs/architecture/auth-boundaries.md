@@ -78,7 +78,7 @@ Stoka 本地 profile 可以保存：
 - 模块本地 profile 必须满足本模块状态要求，例如 Stoka 本地账号必须是 `active`。
 - 进入模块后的业务能力仍由模块本地权限决定，例如 FormDesk 客户权限和 Stoka 角色权限。
 
-PassAuth UI 和 API 应把这些条件表达为“共享访问开关 + 本地 profile 状态 + 可进入状态”，避免把 module grant 保存成功误读为完整授权完成。
+PassAuth 打开模块 grant 时必须通过模块内部管理 API 幂等初始化对应模块的最小 profile；已经打开 grant 但缺 profile 的历史账号，PassAuth 在读取模块进入状态或业务权限前也应自动补齐。PassAuth UI 和 API 应把这些条件表达为“共享访问开关 + 模块资料状态 + 可进入状态”，避免把 module grant 保存成功误读为完整授权完成。
 
 ## 账号中心范围
 
@@ -98,6 +98,7 @@ PassAuth UI 和 API 应把这些条件表达为“共享访问开关 + 本地 pr
 - FormDesk 客户权限。
 - Stoka 角色和当前角色模型下的权限明细。
 - Stoka 本地 profile 启用状态。
+- FormDesk/Stoka 最小模块 profile 初始化和显示名同步。
 
 这些数据必须继续由各自模块持久化、校验和审计。Platform 只做请求鉴权、确认门槛和转发，不在共享 auth 表中保存业务权限。
 
@@ -111,7 +112,7 @@ PassAuth UI 和 API 应把这些条件表达为“共享访问开关 + 本地 pr
 业务应用内的账号入口必须收敛：
 
 - FormDesk 只显示当前账号的 FormDesk 本地 profile：角色、客户权限和签名。签名可以由本人修改；账号创建、密码和客户权限调整在 PassAuth 完成。
-- Stoka 不显示本地账号管理页面。Stoka 本地 profile 只保留 `auth_user_id` 绑定、显示名、角色、状态和操作日志归属；角色和状态由 PassAuth 通过 Stoka 内部管理 API 调整。
+- Stoka 不显示本地账号管理页面。Stoka 本地 profile 只保留 `auth_user_id` 绑定、显示名、角色、状态和操作日志归属；profile 初始化、显示名同步、角色和状态由 PassAuth 通过 Stoka 内部管理 API 调整。
 - 在 `PLATFORM_AUTH_MODE=required` 下，FormDesk/Stoka 的本地账号生命周期 API 必须拒绝创建账号、修改密码、重置密码、删除账号、模拟账号或直接改角色。
 
 Stoka 当前权限模型是 role-only：PassAuth 展示“角色权限明细”，不能把 Stoka 的 `/internal/platform/users/:authUserId/module-permissions` 兼容接口描述成独立细粒度 module permissions。

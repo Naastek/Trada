@@ -7,8 +7,9 @@ import request from 'supertest'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { hashPassword } from '../../server/auth/password'
-import { createApp } from '../../server/createApp'
+import { createApp, type CreateAppOptions } from '../../server/createApp'
 import { createRepository, type PlatformRepository } from '../../server/db/repository'
+import type { ModuleAdminClient } from '../../server/moduleAdminClient'
 
 let tempDir = ''
 let sqlitePath = ''
@@ -42,6 +43,55 @@ function disableAccount(accountId: string) {
   db.close()
 }
 
+function createProvisioningModuleAdminClient(): ModuleAdminClient {
+  return {
+    async provisionFormDeskProfile(authUserId, input) {
+      return {
+        authUserId,
+        id: `fd-${authUserId}`,
+        username: input.username,
+        displayName: input.displayName,
+        customerIds: [],
+        updatedAt: '2026-05-01T00:00:00.000Z',
+      }
+    },
+    async getFormDeskPermissions() {
+      return { profile: null, customers: [] }
+    },
+    async setFormDeskCustomerPermissions() {
+      throw new Error('unexpected formdesk customer permission update')
+    },
+    async provisionStokaProfile(authUserId, input) {
+      return {
+        profile: {
+          authUserId,
+          id: `sk-${authUserId}`,
+          username: input.username,
+          displayName: input.displayName,
+          role: input.defaultRole,
+          status: 'active',
+          modulePermissions: { mode: 'role-only', role: input.defaultRole, permissions: [] },
+          updatedAt: '2026-05-01T00:00:00.000Z',
+        },
+        rolePermissions: [],
+      }
+    },
+    async getStokaPermissions() {
+      return { profile: null, rolePermissions: [] }
+    },
+    async setStokaRole() {
+      throw new Error('unexpected stoka role update')
+    },
+  }
+}
+
+function createTestApp(options: Omit<CreateAppOptions, 'moduleAdminClient'> = {}) {
+  return createApp(repository, {
+    ...options,
+    moduleAdminClient: createProvisioningModuleAdminClient(),
+  })
+}
+
 beforeEach(async () => {
   await createTestRepository()
 })
@@ -55,7 +105,7 @@ describe('PassAuth module grants', () => {
   it('allows a platform admin to grant FormDesk access', async () => {
     await createAccount('admin', { isPlatformAdmin: true })
     const target = await createAccount('operator')
-    const app = createApp(repository)
+    const app = createTestApp()
     const admin = request.agent(app)
 
     await login(admin, 'admin')
@@ -81,7 +131,7 @@ describe('PassAuth module grants', () => {
   it('allows a platform admin to revoke Stoka access', async () => {
     await createAccount('admin', { isPlatformAdmin: true })
     const target = await createAccount('operator')
-    const app = createApp(repository)
+    const app = createTestApp()
     const admin = request.agent(app)
 
     await login(admin, 'admin')
@@ -102,7 +152,7 @@ describe('PassAuth module grants', () => {
   it('requires exact username confirmation before revoking module access', async () => {
     await createAccount('admin', { isPlatformAdmin: true })
     const target = await createAccount('operator')
-    const app = createApp(repository)
+    const app = createTestApp()
     const admin = request.agent(app)
 
     await login(admin, 'admin')
@@ -123,7 +173,7 @@ describe('PassAuth module grants', () => {
   it('rejects malformed module grant payloads without changing the existing grant', async () => {
     await createAccount('admin', { isPlatformAdmin: true })
     const target = await createAccount('operator')
-    const app = createApp(repository)
+    const app = createTestApp()
     const admin = request.agent(app)
 
     await login(admin, 'admin')
@@ -144,7 +194,7 @@ describe('PassAuth module grants', () => {
   it('rejects non-admin grant mutations', async () => {
     await createAccount('operator')
     const target = await createAccount('target')
-    const app = createApp(repository)
+    const app = createTestApp()
     const operator = request.agent(app)
 
     await login(operator, 'operator')
@@ -158,7 +208,7 @@ describe('PassAuth module grants', () => {
   it('does not verify module access for a disabled shared account', async () => {
     await createAccount('admin', { isPlatformAdmin: true })
     const target = await createAccount('operator')
-    const app = createApp(repository, { sessionCookieName: 'passauth_test' })
+    const app = createTestApp({ sessionCookieName: 'passauth_test' })
     const admin = request.agent(app)
     const operator = request.agent(app)
 

@@ -12,6 +12,7 @@ import type {
   MasterDataResourceName,
   MasterDataSet,
   ProductRecord,
+  ProvisionPlatformUserProfileInput,
   ServiceCompanyRecord,
   SigningPresetInput,
   SigningPresetDefaultLayers,
@@ -59,6 +60,7 @@ export interface Repository {
   setSessionSimulatedUser(token: string, userId: string | null): UserRecord | null
   listUsers(): UserRecord[]
   createUser(input: CreateUserInput): UserRecord
+  provisionPlatformUserProfile(authUserId: string, input: ProvisionPlatformUserProfileInput): UserRecord
   updateUser(id: string, input: UpdateUserInput): UserRecord
   setUserCustomerPermissionsByAuthUserId(
     authUserId: string,
@@ -1727,6 +1729,97 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
     return updatedUser
   }
 
+  function provisionPlatformUserProfile(
+    authUserId: string,
+    input: ProvisionPlatformUserProfileInput,
+  ): UserRecord {
+    const normalizedAuthUserId = authUserId.trim()
+    const username = validateUsername(input.username)
+    const name = validateName(input.displayName || username, '显示名不能为空')
+
+    if (!normalizedAuthUserId) {
+      throw new HttpError(400, 'authUserId 必须是非空字符串')
+    }
+
+    const existingByAuthUserId = getUserByAuthUserId(normalizedAuthUserId)
+    const timestamp = nowIso()
+
+    if (existingByAuthUserId) {
+      try {
+        db.prepare(
+          `update users
+           set username = ?,
+               name = ?,
+               updated_at = ?
+           where id = ?`,
+        ).run(username, name, timestamp, existingByAuthUserId.id)
+      } catch (error) {
+        if (error instanceof Error && error.message.includes('UNIQUE')) {
+          throw new HttpError(409, '用户名已存在')
+        }
+        throw error
+      }
+
+      bumpDataVersion()
+      return getUserByAuthUserId(normalizedAuthUserId) ?? existingByAuthUserId
+    }
+
+    const existingUsernameRow = db
+      .prepare('select id, auth_user_id as authUserId from users where username = ?')
+      .get(username) as { id: string; authUserId: string | null } | undefined
+
+    if (existingUsernameRow) {
+      if (existingUsernameRow.authUserId && existingUsernameRow.authUserId !== normalizedAuthUserId) {
+        throw new HttpError(409, '用户名已关联其他共享账号')
+      }
+
+      db.prepare(
+        `update users
+         set auth_user_id = ?,
+             name = ?,
+             updated_at = ?
+         where id = ?`,
+      ).run(normalizedAuthUserId, name, timestamp, existingUsernameRow.id)
+
+      const linkedUser = getUserByAuthUserId(normalizedAuthUserId)
+
+      if (!linkedUser) {
+        throw new HttpError(500, 'FormDesk profile 初始化失败')
+      }
+
+      bumpDataVersion()
+      return linkedUser
+    }
+
+    const id = createId('user')
+    const passwordHash = hashPassword(randomUUID())
+
+    db.prepare(
+      `insert into users(
+         id,
+         username,
+         auth_user_id,
+         role,
+         name,
+         phone,
+         signature_image,
+         password_hash,
+         initial_password_hash,
+         created_at,
+         updated_at
+       ) values(?, ?, ?, 'user', ?, '', '', ?, null, ?, ?)`,
+    ).run(id, username, normalizedAuthUserId, name, passwordHash, timestamp, timestamp)
+
+    const user = getUserByAuthUserId(normalizedAuthUserId)
+
+    if (!user) {
+      throw new HttpError(500, 'FormDesk profile 初始化失败')
+    }
+
+    bumpDataVersion()
+    return user
+  }
+
   function listCustomerPermissionAuditLogs(): CustomerPermissionAuditLog[] {
     const rows = db
       .prepare(
@@ -2393,6 +2486,7 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
 
       return savedUser
     },
+    provisionPlatformUserProfile,
     updateUser(id, input) {
       const username = validateUsername(input.username)
       const role = validateUserRole(input.role)

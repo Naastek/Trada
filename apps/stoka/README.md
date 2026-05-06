@@ -34,7 +34,7 @@ Stoka 的服务、PostgreSQL 数据、角色权限、操作日志、备份、客
 
 这些数据不能进入 FormDesk、共享 platform/auth 或 `packages/shared/`。
 
-账号创建、共享账号状态、密码修改或重置统一在 PassAuth 完成。Stoka 不提供本地账号管理页面；Stoka 本地 profile 只保留 `auth_user_id` 绑定、显示名、角色、状态和操作日志归属，并由 PassAuth 通过内部管理 API 调整角色和状态。
+账号创建、共享账号状态、密码修改或重置统一在 PassAuth 完成。Stoka 不提供本地账号管理页面；Stoka 本地 profile 只保留 `auth_user_id` 绑定、显示名、角色、状态和操作日志归属，并由 PassAuth 通过内部管理 API 初始化 profile、同步显示名、调整角色和状态。
 
 ## 验证
 

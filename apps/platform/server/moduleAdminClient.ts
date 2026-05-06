@@ -88,15 +88,35 @@ export interface FormDeskCustomerPermissionUpdateInput {
   actorDisplayName?: string
 }
 
+export interface ModuleProfileProvisionInput {
+  username: string
+  displayName: string
+  actorAuthUserId: string
+  actorUsername?: string
+  actorDisplayName?: string
+}
+
+export interface StokaProfileProvisionInput extends ModuleProfileProvisionInput {
+  defaultRole: StokaRole
+}
+
 export interface ModuleAdminClient {
   getAccountDisplayName?(authUserId: string): Promise<string | null>
   getFormDeskProfile?(authUserId: string): Promise<FormDeskPermissionProfile | null>
+  provisionFormDeskProfile?(
+    authUserId: string,
+    input: ModuleProfileProvisionInput,
+  ): Promise<FormDeskPermissionProfile>
   getFormDeskPermissions(authUserId: string): Promise<ModuleBusinessPermissions['formdesk']>
   setFormDeskCustomerPermissions(
     authUserId: string,
     input: FormDeskCustomerPermissionUpdateInput,
   ): Promise<FormDeskPermissionProfile>
   getStokaProfile?(authUserId: string): Promise<StokaPermissionProfile | null>
+  provisionStokaProfile?(
+    authUserId: string,
+    input: StokaProfileProvisionInput,
+  ): Promise<{ profile: StokaPermissionProfile; rolePermissions: StokaRolePermissionSet[] }>
   getStokaPermissions(authUserId: string): Promise<ModuleBusinessPermissions['stoka']>
   setStokaRole(
     authUserId: string,
@@ -377,6 +397,20 @@ export function createHttpModuleAdminClient({
       return (await getFormDeskProfileResponse(authUserId))?.profile ?? null
     },
 
+    async provisionFormDeskProfile(authUserId, input) {
+      const response = await requestJson<{ profile: FormDeskPermissionProfile }>(
+        requireFormDeskBaseUrl(),
+        normalizedInternalToken,
+        `/users/${encodeURIComponent(authUserId)}/profile`,
+        {
+          method: 'PUT',
+          body: JSON.stringify(input),
+        },
+      )
+
+      return response.profile
+    },
+
     async getFormDeskPermissions(authUserId) {
       const [profileResponse, customerResponse] = await Promise.all([
         getFormDeskProfileResponse(authUserId),
@@ -409,6 +443,20 @@ export function createHttpModuleAdminClient({
 
     async getStokaProfile(authUserId) {
       return (await getStokaProfileResponse(authUserId))?.profile ?? null
+    },
+
+    async provisionStokaProfile(authUserId, input) {
+      const response = await requestJson<{ profile: StokaPermissionProfile; rolePermissions?: StokaRolePermissionSet[] }>(
+        requireStokaBaseUrl(),
+        normalizedInternalToken,
+        `/users/${encodeURIComponent(authUserId)}/profile`,
+        {
+          method: 'PUT',
+          body: JSON.stringify(input),
+        },
+      )
+
+      return { profile: response.profile, rolePermissions: response.rolePermissions ?? [] }
     },
 
     async getStokaPermissions(authUserId) {

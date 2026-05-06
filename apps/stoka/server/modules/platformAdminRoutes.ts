@@ -1,9 +1,10 @@
-import { timingSafeEqual } from 'node:crypto'
+import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { Router, type RequestHandler } from 'express'
 import { z } from 'zod'
 
 import { forbidden, HttpError, notFound } from '../shared/errors'
 import { logOperation } from './operationLog/operationLogService'
+import { hashPassword } from './auth/password'
 import type { Queryable, Role, TransactionCapable } from '../shared/types'
 
 const INTERNAL_TOKEN_HEADER = 'x-trada-internal-token'
@@ -19,6 +20,15 @@ const roleUpdateSchema = z.object({
   actorDisplayName: z.string().min(1).optional(),
 })
 
+const profileProvisionSchema = z.object({
+  username: z.string().trim().min(1),
+  displayName: z.string().trim().min(1).optional(),
+  defaultRole: roleSchema.default('dashboard_viewer'),
+  actorAuthUserId: z.string().min(1),
+  actorUsername: z.string().min(1).optional(),
+  actorDisplayName: z.string().min(1).optional(),
+})
+
 type StokaUserProfile = {
   id: string
   auth_user_id: string
@@ -28,6 +38,8 @@ type StokaUserProfile = {
   status: string
   updated_at: unknown
 }
+
+type NullableStokaUserProfile = Omit<StokaUserProfile, 'auth_user_id'> & { auth_user_id: string | null }
 
 type RolePermissionItem = {
   label: string
@@ -46,6 +58,12 @@ type PlatformActorSnapshot = {
   actorUsername: string | null
   actorDisplayName: string | null
   stokaUserId: string | null
+}
+
+type PlatformActorInput = {
+  actorAuthUserId: string
+  actorUsername?: string
+  actorDisplayName?: string
 }
 
 const rolePermissions: RolePermissionSet[] = [
@@ -136,6 +154,17 @@ async function findUserByAuthUserId(pool: Queryable, authUserId: string): Promis
   return user
 }
 
+async function maybeFindUserByAuthUserId(pool: Queryable, authUserId: string): Promise<StokaUserProfile | null> {
+  const result = await pool.query<StokaUserProfile>(
+    `select id, auth_user_id, username, display_name, role, status, updated_at
+     from users
+     where auth_user_id = $1`,
+    [authUserId.trim()],
+  )
+
+  return result.rows[0] ?? null
+}
+
 function optionalTrimmed(value: string | undefined): string | null {
   const trimmed = value?.trim()
   return trimmed || null
@@ -143,7 +172,7 @@ function optionalTrimmed(value: string | undefined): string | null {
 
 async function platformActorForInput(
   pool: Queryable,
-  input: z.infer<typeof roleUpdateSchema>,
+  input: PlatformActorInput,
 ): Promise<{ userId: string | null; snapshot: PlatformActorSnapshot }> {
   const normalized = input.actorAuthUserId.trim()
 
@@ -168,6 +197,23 @@ async function platformActorForInput(
 }
 
 function toProfile(user: StokaUserProfile) {
+  return {
+    authUserId: user.auth_user_id,
+    id: user.id,
+    username: user.username,
+    displayName: user.display_name,
+    role: user.role,
+    status: user.status,
+    modulePermissions: {
+      mode: 'role-only',
+      role: user.role,
+      permissions: permissionsForRole(user.role),
+    },
+    updatedAt: user.updated_at,
+  }
+}
+
+function toProfileSnapshot(user: NullableStokaUserProfile) {
   return {
     authUserId: user.auth_user_id,
     id: user.id,
@@ -250,6 +296,115 @@ async function updateRoleOwnedFields(
   })
 }
 
+async function provisionPlatformProfile(
+  pool: Queryable,
+  authUserId: string,
+  input: z.infer<typeof profileProvisionSchema>,
+) {
+  return withTransaction(pool, async (client) => {
+    const normalizedAuthUserId = authUserId.trim()
+    const username = input.username.trim()
+    const displayName = input.displayName?.trim() || username
+
+    if (!normalizedAuthUserId) {
+      throw new HttpError(400, 'authUserId 必须是非空字符串')
+    }
+
+    const platformActor = await platformActorForInput(client, input)
+    const existingByAuthUserId = await maybeFindUserByAuthUserId(client, normalizedAuthUserId)
+
+    if (existingByAuthUserId) {
+      await client.query(
+        `update users
+         set username = $2,
+             display_name = $3,
+             updated_at = now()
+         where id = $1`,
+        [existingByAuthUserId.id, username, displayName],
+      )
+
+      const updatedUser = await findUserByAuthUserId(client, normalizedAuthUserId)
+
+      await logOperation(client, {
+        userId: platformActor.userId,
+        actionType: 'platform_profile_provision',
+        objectType: 'user',
+        objectId: updatedUser.id,
+        oldValue: toProfile(existingByAuthUserId),
+        newValue: { ...toProfile(updatedUser), platformActor: platformActor.snapshot },
+        reason: `PassAuth adapter profile provision by ${platformActor.snapshot.actorAuthUserId}`,
+      })
+
+      return updatedUser
+    }
+
+    const existingUsername = await client.query<NullableStokaUserProfile>(
+      `select id, auth_user_id, username, display_name, role, status, updated_at
+       from users
+       where username = $1`,
+      [username],
+    )
+    const legacyUser = existingUsername.rows[0] ?? null
+
+    if (legacyUser) {
+      if (legacyUser.auth_user_id && legacyUser.auth_user_id !== normalizedAuthUserId) {
+        throw new HttpError(409, '用户名已关联其他共享账号')
+      }
+
+      await client.query(
+        `update users
+         set auth_user_id = $2,
+             display_name = $3,
+             updated_at = now()
+         where id = $1`,
+        [legacyUser.id, normalizedAuthUserId, displayName],
+      )
+
+      const updatedUser = await findUserByAuthUserId(client, normalizedAuthUserId)
+
+      await logOperation(client, {
+        userId: platformActor.userId,
+        actionType: 'platform_profile_provision',
+        objectType: 'user',
+        objectId: updatedUser.id,
+        oldValue: toProfileSnapshot(legacyUser),
+        newValue: { ...toProfile(updatedUser), platformActor: platformActor.snapshot },
+        reason: `PassAuth adapter profile provision by ${platformActor.snapshot.actorAuthUserId}`,
+      })
+
+      return updatedUser
+    }
+
+    const passwordHash = await hashPassword(randomUUID())
+    await client.query(
+      `insert into users (id, username, auth_user_id, display_name, role, password_hash, status)
+       values ($1, $2, $3, $4, $5, $6, 'active')`,
+      [
+        `USER-${randomUUID()}`,
+        username,
+        normalizedAuthUserId,
+        displayName,
+        input.defaultRole,
+        passwordHash,
+      ],
+    )
+
+    const createdUser = await findUserByAuthUserId(client, normalizedAuthUserId)
+
+    await logOperation(client, {
+      userId: platformActor.userId,
+      actionType: 'platform_profile_provision',
+      objectType: 'user',
+      objectId: createdUser.id,
+      oldValue: null,
+      newValue: { ...toProfile(createdUser), platformActor: platformActor.snapshot },
+      reason: `PassAuth adapter profile provision by ${platformActor.snapshot.actorAuthUserId}`,
+    })
+
+    return createdUser
+  })
+}
+
 export function createPlatformAdminRoutes(internalPlatformToken: string) {
   const router = Router()
 
@@ -270,6 +425,17 @@ export function createPlatformAdminRoutes(internalPlatformToken: string) {
         profile: toProfile(await findUserByAuthUserId(request.pool, request.params.authUserId)),
         rolePermissions,
       })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  router.put('/platform/users/:authUserId/profile', async (request, response, next) => {
+    try {
+      const input = profileProvisionSchema.parse(request.body)
+      const updatedUser = await provisionPlatformProfile(request.pool, request.params.authUserId, input)
+
+      response.json({ profile: toProfile(updatedUser), rolePermissions })
     } catch (error) {
       next(error)
     }

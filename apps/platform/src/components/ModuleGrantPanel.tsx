@@ -115,7 +115,7 @@ export function ModuleGrantPanel({ account, onChange }: ModuleGrantPanelProps) {
       </div>
 
       <p className="sync-message" aria-live="polite">
-        {syncMessage || '模块访问开关保存在 PassAuth；能否进入还取决于本地账号关联和状态。'}
+        {syncMessage || '模块访问开关保存在 PassAuth；打开后会自动初始化对应模块资料。'}
       </p>
     </section>
   )

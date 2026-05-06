@@ -75,32 +75,67 @@ describe('FormDesk internal platform admin routes', () => {
     expect(response.body).toEqual({ ok: true, moduleKey: 'formdesk' })
   })
 
-  it('does not expose a platform profile update route for FormDesk-owned profile fields', async () => {
-    linkAuthUser('junyu', 'auth-user-junyu')
+  it('allows PassAuth to provision a minimal FormDesk profile without owning FormDesk-only fields', async () => {
+    const app = createApp(repository, { internalPlatformToken: 'internal-secret' })
+
+    const response = await request(app)
+      .put('/internal/platform/users/auth-user-junyu/profile')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .send({
+        username: 'johnson',
+        password: 'bad-password',
+        status: 'disabled',
+        role: 'guest',
+        name: '不应写入姓名',
+        displayName: 'Johnson',
+        phone: '13900000001',
+        signatureImage: 'data:image/png;base64,updated',
+        actorAuthUserId: 'auth-user-admin',
+        actorUsername: 'admin',
+        actorDisplayName: '平台管理员',
+      })
+      .expect(200)
+
+    expect(repository.getUserByAuthUserId('auth-user-junyu')).toMatchObject({
+      username: 'johnson',
+      role: 'user',
+      name: 'Johnson',
+      phone: '',
+      signatureImage: '',
+    })
+    expect(repository.authenticateUser('johnson', 'bad-password')).toBeNull()
+    expect(response.body.profile).toMatchObject({
+      authUserId: 'auth-user-junyu',
+      username: 'johnson',
+      displayName: 'Johnson',
+      customerIds: [],
+    })
+    expect(response.body.profile).not.toHaveProperty('phone')
+    expect(response.body.profile).not.toHaveProperty('signatureImage')
+  })
+
+  it('binds a matching legacy FormDesk user when PassAuth provisions a profile', async () => {
+    const legacyUser = repository.getUserByUsername('junyu')
+    expect(legacyUser).not.toBeNull()
+    expect(repository.getUserByAuthUserId('auth-user-junyu')).toBeNull()
     const app = createApp(repository, { internalPlatformToken: 'internal-secret' })
 
     await request(app)
       .put('/internal/platform/users/auth-user-junyu/profile')
       .set('X-Trada-Internal-Token', 'internal-secret')
       .send({
-        username: 'hijacked',
-        password: 'bad-password',
-        status: 'disabled',
-        role: 'guest',
-        name: '平台姓名',
-        displayName: '平台展示名',
-        phone: '13900000001',
-        signatureImage: 'data:image/png;base64,updated',
+        username: 'junyu',
+        displayName: '管理员 Johnson',
+        actorAuthUserId: 'auth-user-admin',
       })
-      .expect(404)
+      .expect(200)
 
     expect(repository.getUserByAuthUserId('auth-user-junyu')).toMatchObject({
+      id: legacyUser?.id,
       username: 'junyu',
       role: 'admin',
-      name: '管理员',
+      name: '管理员 Johnson',
     })
-    expect(repository.authenticateUser('junyu', 'hwscjunyu123321@#')).not.toBeNull()
-    expect(repository.authenticateUser('hijacked', 'bad-password')).toBeNull()
   })
 
   it('allows platform to update FormDesk customer permissions as module-owned fields', async () => {

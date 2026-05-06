@@ -1,0 +1,104 @@
+import express from 'express'
+import { newDb } from 'pg-mem'
+import request from 'supertest'
+import { describe, expect, it } from 'vitest'
+
+import { schemaSql } from '../db/schemaSql'
+import { createPlatformAdminRoutes } from './platformAdminRoutes'
+
+async function createTestApp() {
+  const db = newDb({ autoCreateForeignKeyIndices: true })
+  db.public.none(schemaSql)
+  const { Pool } = db.adapters.createPg()
+  const pool = new Pool()
+  const app = express()
+  app.use(express.json())
+  app.use((request, _response, next) => {
+    request.pool = pool
+    next()
+  })
+  app.use('/internal', createPlatformAdminRoutes('internal-secret'))
+
+  return { app, pool }
+}
+
+describe('Stoka internal platform admin routes', () => {
+  it('allows PassAuth to provision a minimal Stoka profile without owning role or password fields', async () => {
+    const { app, pool } = await createTestApp()
+
+    const response = await request(app)
+      .put('/internal/platform/users/auth-user-johnson/profile')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .send({
+        username: 'johnson',
+        displayName: 'Johnson',
+        defaultRole: 'dashboard_viewer',
+        role: 'admin',
+        status: 'inactive',
+        passwordHash: 'bad-password-hash',
+        actorAuthUserId: 'auth-user-admin',
+        actorUsername: 'admin',
+        actorDisplayName: '平台管理员',
+      })
+      .expect(200)
+
+    expect(response.body.profile).toMatchObject({
+      authUserId: 'auth-user-johnson',
+      username: 'johnson',
+      displayName: 'Johnson',
+      role: 'dashboard_viewer',
+      status: 'active',
+    })
+
+    const users = await pool.query(
+      'select username, auth_user_id, display_name, role, status, password_hash from users where auth_user_id = $1',
+      ['auth-user-johnson'],
+    )
+    expect(users.rows).toEqual([
+      expect.objectContaining({
+        username: 'johnson',
+        auth_user_id: 'auth-user-johnson',
+        display_name: 'Johnson',
+        role: 'dashboard_viewer',
+        status: 'active',
+      }),
+    ])
+    expect(users.rows[0].password_hash).not.toBe('bad-password-hash')
+  })
+
+  it('updates only PassAuth-owned identity fields when provisioning an existing Stoka profile', async () => {
+    const { app, pool } = await createTestApp()
+
+    await pool.query(
+      `insert into users (id, username, auth_user_id, display_name, role, password_hash, status)
+       values ($1, $2, $3, $4, $5, $6, $7)`,
+      ['USER-JOHNSON', 'johnson', 'auth-user-johnson', 'Johnson', 'planner', 'local-hash', 'inactive'],
+    )
+
+    await request(app)
+      .put('/internal/platform/users/auth-user-johnson/profile')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .send({
+        username: 'johnson',
+        displayName: 'Johnson Updated',
+        defaultRole: 'dashboard_viewer',
+        actorAuthUserId: 'auth-user-admin',
+      })
+      .expect(200)
+
+    const users = await pool.query(
+      'select username, auth_user_id, display_name, role, status, password_hash from users where auth_user_id = $1',
+      ['auth-user-johnson'],
+    )
+    expect(users.rows).toEqual([
+      {
+        username: 'johnson',
+        auth_user_id: 'auth-user-johnson',
+        display_name: 'Johnson Updated',
+        role: 'planner',
+        status: 'inactive',
+        password_hash: 'local-hash',
+      },
+    ])
+  })
+})

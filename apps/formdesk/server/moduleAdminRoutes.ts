@@ -59,6 +59,21 @@ function actorValue(payload: Record<string, unknown>) {
   }
 }
 
+function profileProvisionValue(payload: Record<string, unknown>) {
+  const username = optionalStringValue(payload.username)
+
+  if (!username) {
+    throw new HttpError(400, 'username 必须是非空字符串')
+  }
+
+  const displayName = optionalStringValue(payload.displayName) || username
+
+  return {
+    username,
+    displayName,
+  }
+}
+
 function toProfile(authUserId: string, user: UserRecord) {
   return {
     authUserId,
@@ -102,6 +117,14 @@ export function createModuleAdminRoutes(repository: Repository, internalPlatform
   router.get('/platform/users/:authUserId/profile', (request, response) => {
     const authUserId = request.params.authUserId
     const user = findUser(repository, authUserId)
+
+    response.json({ profile: toProfile(authUserId, user) })
+  })
+
+  router.put('/platform/users/:authUserId/profile', (request, response) => {
+    const authUserId = request.params.authUserId
+    const payload = request.body as Record<string, unknown>
+    const user = repository.provisionPlatformUserProfile(authUserId, profileProvisionValue(payload))
 
     response.json({ profile: toProfile(authUserId, user) })
   })

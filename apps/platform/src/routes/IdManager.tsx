@@ -133,19 +133,19 @@ function moduleAccessStatusDescription(status: ModuleAccessStatus | null | undef
   }
 
   const grant = status.grantEnabled ? '共享访问开关已打开' : '共享访问开关未打开'
-  const profile = status.profileLinked ? '本地账号已关联' : '本地账号未关联'
+  const profile = status.profileLinked ? '模块资料已初始化' : '模块资料未初始化'
   const localStatus =
     status.localStatus === 'active'
-      ? '本地状态启用'
+      ? '模块状态启用'
       : status.localStatus === 'inactive'
-        ? '本地状态停用'
-        : '本地状态未返回'
+        ? '模块状态停用'
+        : '模块状态未返回'
 
   return `${grant}；${profile}；${localStatus}`
 }
 
 function moduleAccessFollowUp(status: ModuleAccessStatus | null | undefined) {
-  return status?.grantEnabled && !status.profileLinked ? '先完成账号迁移或本地 profile 关联' : ''
+  return status?.grantEnabled && !status.profileLinked ? 'PassAuth 会自动初始化模块资料；如果持续出现，请检查模块内部管理连接' : ''
 }
 
 function connectionStatusLabel(status: ModuleConnectionDiagnostic['status']) {
@@ -1187,7 +1187,7 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
           </>
         ) : (
           <p className="summary-copy">
-            {moduleErrorMessage(permissions?.formdesk) || '这个账号还没有关联 FormDesk 本地账号。'}
+            {moduleErrorMessage(permissions?.formdesk) || '这个账号的 FormDesk 模块资料正在初始化或未返回。'}
           </p>
         )}
         {formDeskMessage ? <p className="sync-message">{formDeskMessage}</p> : null}
@@ -1251,7 +1251,7 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
           </div>
         ) : (
           <p className="summary-copy">
-            {moduleErrorMessage(permissions?.stoka) || '这个账号还没有关联 Stoka 本地账号。'}
+            {moduleErrorMessage(permissions?.stoka) || '这个账号的 Stoka 模块资料正在初始化或未返回。'}
           </p>
         )}
         {stokaMessage ? <p className="sync-message">{stokaMessage}</p> : null}

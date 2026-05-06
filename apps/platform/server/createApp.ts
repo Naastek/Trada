@@ -290,6 +290,78 @@ function moduleLabel(moduleKey: ModuleKey) {
   return moduleKey === 'formdesk' ? 'FormDesk' : 'Stoka'
 }
 
+function moduleProfileProvisionInput(
+  account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
+  actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
+) {
+  return {
+    username: account.username,
+    displayName: account.displayName.trim() || account.username,
+    actorAuthUserId: actor.id,
+    actorUsername: actor.username,
+    actorDisplayName: actor.displayName.trim() || actor.username,
+  }
+}
+
+async function ensureFormDeskProfile(
+  moduleAdminClient: ModuleAdminClient,
+  account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
+  actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
+) {
+  if (!moduleAdminClient.provisionFormDeskProfile) {
+    throw new ModuleAdminHttpError(503, 'FormDesk profile 初始化接口未配置')
+  }
+
+  return moduleAdminClient.provisionFormDeskProfile(account.id, moduleProfileProvisionInput(account, actor))
+}
+
+async function ensureStokaProfile(
+  moduleAdminClient: ModuleAdminClient,
+  account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
+  actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
+) {
+  if (!moduleAdminClient.provisionStokaProfile) {
+    throw new ModuleAdminHttpError(503, 'Stoka profile 初始化接口未配置')
+  }
+
+  return moduleAdminClient.provisionStokaProfile(account.id, {
+    ...moduleProfileProvisionInput(account, actor),
+    defaultRole: 'dashboard_viewer',
+  })
+}
+
+async function ensureModuleProfile(
+  moduleKey: ModuleKey,
+  moduleAdminClient: ModuleAdminClient | null,
+  account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
+  actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
+) {
+  if (!moduleAdminClient) {
+    throw new ModuleAdminHttpError(503, `${moduleLabel(moduleKey)} 模块权限管理未配置`)
+  }
+
+  if (moduleKey === 'formdesk') {
+    await ensureFormDeskProfile(moduleAdminClient, account, actor)
+    return
+  }
+
+  await ensureStokaProfile(moduleAdminClient, account, actor)
+}
+
+async function ensureEnabledModuleProfiles(
+  repository: PlatformRepository,
+  moduleAdminClient: ModuleAdminClient | null,
+  account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
+  actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
+) {
+  await Promise.all(
+    repository
+      .listModuleGrants(account.id)
+      .filter((grant) => grant.enabled)
+      .map((grant) => ensureModuleProfile(grant.moduleKey, moduleAdminClient, account, actor)),
+  )
+}
+
 function moduleAccessStatus({
   accountStatus,
   moduleKey,
@@ -314,7 +386,7 @@ function moduleAccessStatus({
         : moduleErrorMessage
           ? moduleErrorMessage
           : !profileLinked
-            ? `${label} 本地账号未关联`
+            ? `${label} 模块资料未初始化`
             : moduleKey === 'stoka' && localStatus === 'inactive'
               ? 'Stoka 本地状态停用，模块仍不可进入'
               : null
@@ -333,6 +405,7 @@ async function formDeskAccessStatus(
   repository: PlatformRepository,
   moduleAdminClient: ModuleAdminClient | null,
   account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
+  actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
 ) {
   const grantEnabled = repository.getModuleGrant(account.id, 'formdesk').enabled
 
@@ -345,6 +418,21 @@ async function formDeskAccessStatus(
       localStatus: null,
       moduleErrorMessage: 'FormDesk 模块权限管理未配置',
     })
+  }
+
+  if (grantEnabled && moduleAdminClient.provisionFormDeskProfile) {
+    const provisionResult = await modulePermissionResult(() => ensureFormDeskProfile(moduleAdminClient, account, actor))
+
+    if (!provisionResult.ok) {
+      return moduleAccessStatus({
+        accountStatus: account.status,
+        moduleKey: 'formdesk',
+        grantEnabled,
+        profileLinked: false,
+        localStatus: null,
+        moduleErrorMessage: provisionResult.error.message,
+      })
+    }
   }
 
   const result = await modulePermissionResult(() =>
@@ -379,6 +467,7 @@ async function stokaAccessStatus(
   repository: PlatformRepository,
   moduleAdminClient: ModuleAdminClient | null,
   account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
+  actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
 ) {
   const grantEnabled = repository.getModuleGrant(account.id, 'stoka').enabled
 
@@ -391,6 +480,21 @@ async function stokaAccessStatus(
       localStatus: null,
       moduleErrorMessage: 'Stoka 模块权限管理未配置',
     })
+  }
+
+  if (grantEnabled && moduleAdminClient.provisionStokaProfile) {
+    const provisionResult = await modulePermissionResult(() => ensureStokaProfile(moduleAdminClient, account, actor))
+
+    if (!provisionResult.ok) {
+      return moduleAccessStatus({
+        accountStatus: account.status,
+        moduleKey: 'stoka',
+        grantEnabled,
+        profileLinked: false,
+        localStatus: null,
+        moduleErrorMessage: provisionResult.error.message,
+      })
+    }
   }
 
   const result = await modulePermissionResult(() =>
@@ -675,6 +779,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
       displayName,
       isPlatformAdmin,
     })
+    await ensureEnabledModuleProfiles(repository, moduleAdminClient, updatedAccount, actor)
     repository.recordAuditLog({
       actorAccountId: actor.id,
       targetAccountId: account.id,
@@ -769,7 +874,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
   })
 
   app.get('/api/passauth/accounts/:id/business-permissions', async (request, response) => {
-    requirePlatformAdmin(request as AuthenticatedRequest)
+    const actor = requirePlatformAdmin(request as AuthenticatedRequest)
 
     const account = repository.getAccountById(request.params.id)
 
@@ -779,13 +884,23 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
 
     const [formdesk, stoka] = await Promise.all([
       moduleAdminClient
-        ? modulePermissionResult(() => moduleAdminClient.getFormDeskPermissions(account.id))
+        ? modulePermissionResult(async () => {
+            if (repository.getModuleGrant(account.id, 'formdesk').enabled && moduleAdminClient.provisionFormDeskProfile) {
+              await ensureFormDeskProfile(moduleAdminClient, account, actor)
+            }
+            return moduleAdminClient.getFormDeskPermissions(account.id)
+          })
         : Promise.resolve({
             ok: false as const,
             error: { status: 503, message: 'FormDesk 模块权限管理未配置', category: 'unconfigured' },
           }),
       moduleAdminClient
-        ? modulePermissionResult(() => moduleAdminClient.getStokaPermissions(account.id))
+        ? modulePermissionResult(async () => {
+            if (repository.getModuleGrant(account.id, 'stoka').enabled && moduleAdminClient.provisionStokaProfile) {
+              await ensureStokaProfile(moduleAdminClient, account, actor)
+            }
+            return moduleAdminClient.getStokaPermissions(account.id)
+          })
         : Promise.resolve({
             ok: false as const,
             error: { status: 503, message: 'Stoka 模块权限管理未配置', category: 'unconfigured' },
@@ -796,7 +911,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
   })
 
   app.get('/api/passauth/accounts/:id/module-access-status', async (request, response) => {
-    requirePlatformAdmin(request as AuthenticatedRequest)
+    const actor = requirePlatformAdmin(request as AuthenticatedRequest)
 
     const account = repository.getAccountById(request.params.id)
 
@@ -805,8 +920,8 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     }
 
     const [formdesk, stoka] = await Promise.all([
-      formDeskAccessStatus(repository, moduleAdminClient, account),
-      stokaAccessStatus(repository, moduleAdminClient, account),
+      formDeskAccessStatus(repository, moduleAdminClient, account, actor),
+      stokaAccessStatus(repository, moduleAdminClient, account, actor),
     ])
 
     response.json({ formdesk, stoka })
@@ -872,8 +987,8 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     response.json(stoka)
   })
 
-  app.put('/api/passauth/accounts/:id/module-grants/:moduleKey', (request, response) => {
-    requirePlatformAdmin(request as AuthenticatedRequest)
+  app.put('/api/passauth/accounts/:id/module-grants/:moduleKey', async (request, response) => {
+    const actor = requirePlatformAdmin(request as AuthenticatedRequest)
 
     const moduleKey = moduleKeyFromParam(request.params.moduleKey)
     const payload = isPlainObject(request.body) ? request.body : {}
@@ -887,6 +1002,10 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
 
     if (!enabled && stringField(payload, 'confirmation') !== account.username) {
       throw new HttpError(400, '请确认目标账号用户名后撤销模块访问')
+    }
+
+    if (enabled) {
+      await ensureModuleProfile(moduleKey, moduleAdminClient, account, actor)
     }
 
     response.json({ grant: repository.setModuleGrant(account.id, moduleKey, enabled) })

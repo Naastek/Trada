@@ -288,6 +288,11 @@ export interface CreateUserInput {
   customerIds?: string[]
 }
 
+export interface ProvisionPlatformUserProfileInput {
+  username: string
+  displayName: string
+}
+
 export interface UpdateUserInput {
   username: string
   role?: UserRole

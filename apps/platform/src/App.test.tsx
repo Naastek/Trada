@@ -842,7 +842,7 @@ describe('PassAuth UI', () => {
             profileLinked: false,
             localStatus: null,
             canOpen: false,
-            blockingReason: 'FormDesk 本地账号未关联',
+            blockingReason: 'FormDesk 模块资料未初始化',
           },
           stoka: {
             moduleKey: 'stoka',
@@ -901,8 +901,10 @@ describe('PassAuth UI', () => {
     expect(within(entryStatus).getByText('FormDesk')).toBeInTheDocument()
     expect(within(entryStatus).getByText('Stoka')).toBeInTheDocument()
     expect(within(entryStatus).getAllByText('不可进入')).toHaveLength(2)
-    expect(within(entryStatus).getByText('FormDesk 本地账号未关联')).toBeInTheDocument()
-    expect(within(entryStatus).getByText('先完成账号迁移或本地 profile 关联')).toBeInTheDocument()
+    expect(within(entryStatus).getByText('FormDesk 模块资料未初始化')).toBeInTheDocument()
+    expect(
+      within(entryStatus).getByText('PassAuth 会自动初始化模块资料；如果持续出现，请检查模块内部管理连接'),
+    ).toBeInTheDocument()
     expect(within(entryStatus).getByText('Stoka 本地状态停用，模块仍不可进入')).toBeInTheDocument()
   })
 
