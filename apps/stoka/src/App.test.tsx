@@ -1,11 +1,20 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { dirname, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 
-const appStyles = readFileSync(resolve(__dirname, 'App.css'), 'utf8')
+function readCssWithImports(filePath: string, visited = new Set<string>()): string {
+  if (visited.has(filePath)) return ''
+  visited.add(filePath)
+  const css = readFileSync(filePath, 'utf8')
+  return css.replace(/@import ['"](.+)['"];/g, (_statement, importPath: string) =>
+    readCssWithImports(resolve(dirname(filePath), importPath), visited),
+  )
+}
+
+const appStyles = readCssWithImports(resolve(__dirname, 'App.css'))
 
 const adminUser = {
   id: 'USER-ADMIN',

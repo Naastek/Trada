@@ -3,6 +3,8 @@
 本文档收拢旧 Stoka 项目中值得保留的业务、数据和运维约定。实现细节以 `apps/stoka/` 的代码、迁移和测试为准。
 
 > 进行中的演进计划见 [docs/architecture/stoka-three-tier-demand-plan.md](../architecture/stoka-three-tier-demand-plan.md)（三档需求覆盖 + 实时库存 runway + 大仓额度预留）。本文件中的「需求类型」「预警阈值」「计算引擎输入」等描述将在该计划落地后同步更新。
+>
+> 业务驱动的 UX 重构方案（客户覆盖面板 / 周度矩阵 / 计划对比 / 演示模式 / 角色权限矩阵）见 [docs/ui/stoka-ux-redesign-plan.md](../ui/stoka-ux-redesign-plan.md)。本文件「UI 风格」「基础角色」章节将在该方案落地后同步更新。
 
 ## 三档需求覆盖规则
 
