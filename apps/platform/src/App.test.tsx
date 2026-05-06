@@ -122,9 +122,9 @@ function mockFetchForAdmin() {
           account: {
             id: 'auth-user-created',
             username: body.username,
-            displayName: body.username,
+            displayName: body.displayName || body.username,
             status: 'active',
-            isPlatformAdmin: body.isPlatformAdmin,
+            isPlatformAdmin: body.accountType === 'platform_admin',
             createdAt: '2026-05-02T00:00:00.000Z',
             updatedAt: '2026-05-02T00:00:00.000Z',
             grants: [
@@ -135,6 +135,17 @@ function mockFetchForAdmin() {
         },
         { status: 201 },
       )
+    }
+
+    if (url === '/api/passauth/accounts/auth-user-operator/profile' && method === 'PATCH') {
+      const body = JSON.parse(String(init?.body))
+      return jsonResponse({
+        account: {
+          ...operatorAccount,
+          displayName: body.displayName,
+          isPlatformAdmin: body.accountType === 'platform_admin',
+        },
+      })
     }
 
     if (url === '/api/passauth/accounts/auth-user-operator/module-grants/stoka' && method === 'PUT') {
@@ -303,14 +314,14 @@ async function openPermissionManagement(user: ReturnType<typeof userEvent.setup>
 }
 
 function getAccountRow(username: string) {
-  return within(screen.getByRole('table', { name: /共享账号/i })).getByRole('row', {
+  return within(screen.getByRole('table', { name: /^账号$/i })).getByRole('row', {
     name: new RegExp(username, 'i'),
   })
 }
 
 async function openAccountDetail(user: ReturnType<typeof userEvent.setup>, username: string) {
   await user.click(getAccountRow(username))
-  return screen.findByRole('dialog', { name: new RegExp(`共享账号设置.*${username}`, 'i') })
+  return screen.findByRole('dialog', { name: new RegExp(`账号设置.*${username}`, 'i') })
 }
 
 describe('PassAuth UI', () => {
@@ -354,16 +365,16 @@ describe('PassAuth UI', () => {
     expect(screen.getByRole('link', { name: /Stoka 计划/i })).toHaveAttribute('href', '/stoka/')
     expect(screen.getByRole('link', { name: /PassAuth 账号/i })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByRole('button', { name: /权限管理/i })).toBeInTheDocument()
-    expect(screen.queryByRole('table', { name: /共享账号/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('table', { name: /^账号$/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: /切换平台/i })).not.toBeInTheDocument()
     expect(fetchMock).not.toHaveBeenCalledWith('/api/passauth/accounts', expect.anything())
 
     await user.click(screen.getByRole('button', { name: /权限管理/i }))
 
     expect(await screen.findByRole('heading', { name: /权限管理/i })).toBeInTheDocument()
-    const table = screen.getByRole('table', { name: /共享账号/i })
+    const table = screen.getByRole('table', { name: /^账号$/i })
     expect(table).toBeInTheDocument()
-    expect(within(table).getByRole('columnheader', { name: '账号类型' })).toBeInTheDocument()
+    expect(within(table).getByRole('columnheader', { name: '账户类型' })).toBeInTheDocument()
     expect(within(table).getByRole('columnheader', { name: '显示名' })).toBeInTheDocument()
     expect(within(table).getByRole('columnheader', { name: '用户名' })).toBeInTheDocument()
     expect(within(table).queryByRole('columnheader', { name: '平台管理员' })).not.toBeInTheDocument()
@@ -385,12 +396,12 @@ describe('PassAuth UI', () => {
     expect(within(table).queryByText(/已开通|未开通/)).not.toBeInTheDocument()
 
     await user.click(operatorRow)
-    const dialog = await screen.findByRole('dialog', { name: /共享账号设置.*运营账号.*operator/i })
-    expect(within(dialog).getByText('运营账号')).toBeInTheDocument()
+    const dialog = await screen.findByRole('dialog', { name: /账号设置.*运营账号.*operator/i })
+    expect(within(dialog).getByLabelText(/^显示名$/i)).toHaveValue('运营账号')
 
     await user.click(screen.getByRole('button', { name: /我的账号/i }))
     expect(screen.getByRole('heading', { name: /我的账号/i })).toBeInTheDocument()
-    expect(screen.queryByRole('table', { name: /共享账号/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('table', { name: /^账号$/i })).not.toBeInTheDocument()
   })
 
   it('normal user sees their own account and platform switch without PassAuth admin controls', async () => {
@@ -429,7 +440,7 @@ describe('PassAuth UI', () => {
     expect(screen.getByRole('link', { name: /PassAuth 账号/i })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByRole('heading', { name: /修改密码/i })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /权限管理/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole('table', { name: /共享账号/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('table', { name: /^账号$/i })).not.toBeInTheDocument()
     expect(fetchMock).not.toHaveBeenCalledWith('/api/passauth/accounts', expect.anything())
   })
 
@@ -524,7 +535,7 @@ describe('PassAuth UI', () => {
         body: JSON.stringify({ enabled: true }),
       }),
     )
-    expect(await screen.findByText(/共享访问开关已保存/i)).toBeInTheDocument()
+    expect(await screen.findByText(/模块访问开关已保存/i)).toBeInTheDocument()
   })
 
   it('shows sanitized system connection diagnostics to platform admins', async () => {
@@ -544,15 +555,19 @@ describe('PassAuth UI', () => {
     expect(within(connections).queryByText(/internal-secret/i)).not.toBeInTheDocument()
   })
 
-  it('admin can create shared accounts from PassAuth before assigning module access', async () => {
+  it('admin can create accounts with display name and account type before assigning module access', async () => {
     const fetchMock = mockFetchForAdmin()
     const user = userEvent.setup()
 
     render(<App />)
 
     await openPermissionManagement(user)
+    expect(screen.getByRole('heading', { name: /^新增账号$/i })).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: /平台管理员/i })).not.toBeInTheDocument()
     await user.type(screen.getByLabelText(/^用户名$/i), 'new-operator')
+    await user.type(screen.getByLabelText(/^显示名$/i), '新运营')
     await user.type(screen.getByLabelText(/初始密码/i), 'new-password')
+    await user.selectOptions(screen.getByRole('combobox', { name: /账户类型/i }), 'platform_admin')
     await user.click(screen.getByRole('button', { name: /创建账号/i }))
 
     expect(fetchMock).toHaveBeenCalledWith(
@@ -561,13 +576,42 @@ describe('PassAuth UI', () => {
         method: 'POST',
         body: JSON.stringify({
           username: 'new-operator',
+          displayName: '新运营',
           password: 'new-password',
-          isPlatformAdmin: false,
+          accountType: 'platform_admin',
         }),
       }),
     )
-    expect(await screen.findByText(/共享账号已创建/i)).toBeInTheDocument()
-    expect(screen.getByRole('dialog', { name: /共享账号设置.*new-operator/i })).toBeInTheDocument()
+    expect(await screen.findByText(/账号已创建/i)).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: /账号设置.*新运营.*new-operator/i })).toBeInTheDocument()
+  })
+
+  it('admin can edit an existing account display name and account type', async () => {
+    const fetchMock = mockFetchForAdmin()
+    const user = userEvent.setup()
+
+    render(<App />)
+
+    await openPermissionManagement(user)
+    const dialog = await openAccountDetail(user, 'operator')
+    await user.clear(within(dialog).getByLabelText(/^显示名$/i))
+    await user.type(within(dialog).getByLabelText(/^显示名$/i), '运营负责人')
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: /账户类型/i }), 'platform_admin')
+    await user.type(within(dialog).getByLabelText(/输入 operator 确认账号设置变更/i), 'operator')
+    await user.click(within(dialog).getByRole('button', { name: /^确认保存$/i }))
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/passauth/accounts/auth-user-operator/profile',
+      expect.objectContaining({
+        method: 'PATCH',
+        body: JSON.stringify({
+          displayName: '运营负责人',
+          accountType: 'platform_admin',
+          confirmation: 'operator',
+        }),
+      }),
+    )
+    expect(await screen.findByText(/账号设置已保存/i)).toBeInTheDocument()
   })
 
   it('module access revocation requires exact username confirmation', async () => {
@@ -586,7 +630,7 @@ describe('PassAuth UI', () => {
     )
     expect(within(dialog).getByRole('button', { name: /^确认保存$/i })).toBeDisabled()
 
-    await user.type(within(dialog).getByLabelText(/输入 operator 确认共享设置变更/i), 'operator')
+    await user.type(within(dialog).getByLabelText(/输入 operator 确认账号设置变更/i), 'operator')
     await user.click(within(dialog).getByRole('button', { name: /^确认保存$/i }))
 
     expect(fetchMock).toHaveBeenCalledWith(
@@ -596,7 +640,7 @@ describe('PassAuth UI', () => {
         body: JSON.stringify({ enabled: false, confirmation: 'operator' }),
       }),
     )
-    expect(await screen.findByText(/共享访问开关已保存/i)).toBeInTheDocument()
+    expect(await screen.findByText(/模块访问开关已保存/i)).toBeInTheDocument()
   })
 
   it('prompts before switching accounts with unsaved shared changes', async () => {
@@ -612,7 +656,7 @@ describe('PassAuth UI', () => {
     await user.click(getAccountRow('disabled-user'))
 
     expect(confirmSpy).toHaveBeenCalledWith(expect.stringMatching(/是否保存/))
-    expect(screen.getByRole('dialog', { name: /共享账号设置.*operator/i })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: /账号设置.*operator/i })).toBeInTheDocument()
   })
 
   it('prompts before switching accounts with unsaved business permission changes', async () => {
@@ -630,7 +674,7 @@ describe('PassAuth UI', () => {
     await user.click(getAccountRow('disabled-user'))
 
     expect(confirmSpy).toHaveBeenCalledWith(expect.stringMatching(/是否保存/))
-    expect(screen.getByRole('dialog', { name: /共享账号设置.*operator/i })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: /账号设置.*operator/i })).toBeInTheDocument()
   })
 
   it('admin can disable accounts from PassAuth after username confirmation', async () => {
@@ -641,8 +685,8 @@ describe('PassAuth UI', () => {
 
     await openPermissionManagement(user)
     const dialog = await openAccountDetail(user, 'operator')
-    await user.selectOptions(within(dialog).getByRole('combobox', { name: /共享账号状态/i }), 'disabled')
-    await user.type(within(dialog).getByLabelText(/输入 operator 确认共享设置变更/i), 'operator')
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: /^账号状态$/i }), 'disabled')
+    await user.type(within(dialog).getByLabelText(/输入 operator 确认账号设置变更/i), 'operator')
     await user.click(within(dialog).getByRole('button', { name: /^确认保存$/i }))
 
     expect(fetchMock).toHaveBeenCalledWith(
@@ -652,7 +696,7 @@ describe('PassAuth UI', () => {
         body: JSON.stringify({ status: 'disabled', confirmation: 'operator' }),
       }),
     )
-    expect(await screen.findByText(/共享设置已保存/i)).toBeInTheDocument()
+    expect(await screen.findByText(/账号设置已保存/i)).toBeInTheDocument()
   })
 
   it('password reset requires confirmation', async () => {

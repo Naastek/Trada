@@ -6,6 +6,8 @@ import { URL } from 'node:url'
 const html = await readFile(new URL('./index.html', import.meta.url), 'utf8')
 const formDeskApp = await readFile(new URL('../../formdesk/src/App.tsx', import.meta.url), 'utf8')
 const stokaApp = await readFile(new URL('../../stoka/src/App.tsx', import.meta.url), 'utf8')
+const stokaAuthPages = await readFile(new URL('../../stoka/src/pages/auth/AuthPages.tsx', import.meta.url), 'utf8')
+const stokaNavigation = await readFile(new URL('../../stoka/src/navigation.ts', import.meta.url), 'utf8')
 const platformApp = await readFile(new URL('../src/App.tsx', import.meta.url), 'utf8')
 const platformStyles = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8')
 const designSystem = await readFile(new URL('../../../docs/ui/trada-ui-design-system.md', import.meta.url), 'utf8')
@@ -29,10 +31,10 @@ test('root page checks PassAuth session before showing the Trada launcher', () =
 test('app login screens route users through PassAuth', () => {
   assert.match(formDeskApp, /href="\/login\?next=\/formdesk\/"/)
   assert.match(formDeskApp, /href="\/login\?next=\/stoka\/"/)
-  assert.match(stokaApp, /href="\/login\?next=\/formdesk\/"/)
-  assert.match(stokaApp, /href="\/login\?next=\/stoka\/"/)
+  assert.match(stokaAuthPages, /href="\/login\?next=\/formdesk\/"/)
+  assert.match(stokaAuthPages, /href="\/login\?next=\/stoka\/"/)
   assert.doesNotMatch(formDeskApp, /href="\/\?app=/)
-  assert.doesNotMatch(stokaApp, /href="\/\?app=/)
+  assert.doesNotMatch(stokaAuthPages, /href="\/\?app=/)
 })
 
 test('app login screens do not sync raw passwords to the peer app', () => {
@@ -100,7 +102,7 @@ test('mobile menus keep app switching available when desktop sidebars are hidden
     /<nav aria-label="手机导航"[\s\S]*APP_SWITCH_OPTIONS\.map\(\(option\) => \([\s\S]*href=\{option\.href\}[\s\S]*role="menuitem"[\s\S]*\{option\.label\}[\s\S]*\{option\.description\}/,
   )
   assert.match(
-    stokaApp,
+    stokaNavigation,
     /const APP_SWITCH_OPTIONS = \[[\s\S]*href: '\/stoka\/'[\s\S]*label: 'Stoka'[\s\S]*description: '计划'[\s\S]*current: true[\s\S]*href: '\/formdesk\/'[\s\S]*label: 'FormDesk'[\s\S]*description: '制单'[\s\S]*href: '\/passauth\/'[\s\S]*label: 'PassAuth'[\s\S]*description: '账号'/,
   )
   assert.match(

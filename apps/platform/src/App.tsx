@@ -287,7 +287,7 @@ function MyAccountDashboard({
         <div>
           <p className="eyebrow">PassAuth</p>
           <h1 id="my-account-title">我的账号</h1>
-          <p className="header-copy">查看共享账号状态、平台开通情况和密码修改入口。</p>
+          <p className="header-copy">查看账号状态、平台开通情况和密码修改入口。</p>
         </div>
         {account.isPlatformAdmin ? (
           <button className="primary-button" type="button" onClick={onOpenPermissions}>

@@ -2,6 +2,21 @@ import { DatabaseSync } from 'node:sqlite'
 
 import { PLATFORM_SCHEMA_SQL } from './schema.js'
 
+interface TableInfoRow {
+  name: string
+}
+
+function ensureColumn(db: DatabaseSync, tableName: string, columnName: string, columnDefinition: string) {
+  const columns = db.prepare(`pragma table_info(${tableName})`).all() as unknown as TableInfoRow[]
+
+  if (columns.some((column) => column.name === columnName)) {
+    return
+  }
+
+  db.exec(`alter table ${tableName} add column ${columnDefinition}`)
+}
+
 export function migratePlatformDatabase(db: DatabaseSync) {
   db.exec(PLATFORM_SCHEMA_SQL)
+  ensureColumn(db, 'shared_accounts', 'display_name', "display_name text not null default ''")
 }

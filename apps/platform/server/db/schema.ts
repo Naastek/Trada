@@ -4,6 +4,7 @@ pragma foreign_keys = on;
 create table if not exists shared_accounts (
   id text primary key,
   username text not null unique,
+  display_name text not null default '',
   password_hash text not null,
   status text not null check (status in ('active', 'disabled')),
   is_platform_admin integer not null default 0,

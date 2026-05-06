@@ -9,11 +9,13 @@ import {
   getSystemConnections,
   listAccounts,
   resetAccountPassword,
+  setAccountProfile,
   setFormDeskCustomerPermissions,
   setAccountStatus,
   setModuleGrant,
   setStokaBusinessRole,
   type AccountStatus,
+  type AccountType,
   type AccountWithGrants,
   type BusinessPermissions,
   type FormDeskBusinessPermissions,
@@ -54,6 +56,10 @@ function accountStatusLabel(status: AccountStatus) {
 
 function accountDisplayName(account: PublicAccount) {
   return account.displayName?.trim() || account.username
+}
+
+function accountTypeFromAccount(account: PublicAccount): AccountType {
+  return account.isPlatformAdmin ? 'platform_admin' : 'standard'
 }
 
 function stokaLocalStatusLabel(status: StokaLocalStatus) {
@@ -162,8 +168,9 @@ export function IdManager({ currentAccount }: IdManagerProps) {
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState('')
   const [newUsername, setNewUsername] = useState('')
+  const [newDisplayName, setNewDisplayName] = useState('')
   const [newPassword, setNewPassword] = useState('')
-  const [newIsPlatformAdmin, setNewIsPlatformAdmin] = useState(false)
+  const [newAccountType, setNewAccountType] = useState<AccountType>('standard')
   const [createMessage, setCreateMessage] = useState('')
   const [isCreating, setIsCreating] = useState(false)
   const saveSelectedAccountRef = useRef<(() => Promise<boolean>) | null>(null)
@@ -270,16 +277,17 @@ export function IdManager({ currentAccount }: IdManagerProps) {
     setIsCreating(true)
 
     try {
-      const response = await createAccount(newUsername, newPassword, newIsPlatformAdmin)
+      const response = await createAccount(newUsername, newDisplayName, newPassword, newAccountType)
       setAccounts((currentAccounts) => [...currentAccounts, response.account])
       setSelectedAccountId(response.account.id)
       setNewUsername('')
+      setNewDisplayName('')
       setNewPassword('')
-      setNewIsPlatformAdmin(false)
+      setNewAccountType('standard')
       setHasUnsavedDetailChanges(false)
-      setCreateMessage('共享账号已创建。请在详情中开通模块访问和业务权限。')
+      setCreateMessage('账号已创建。请在详情中开通模块访问和业务权限。')
     } catch (requestError) {
-      setCreateMessage(requestError instanceof Error ? requestError.message : '共享账号创建失败')
+      setCreateMessage(requestError instanceof Error ? requestError.message : '账号创建失败')
     } finally {
       setIsCreating(false)
     }
@@ -308,7 +316,7 @@ export function IdManager({ currentAccount }: IdManagerProps) {
       <section className="create-account-panel" aria-labelledby="create-account-title">
         <div className="section-title-row">
           <UserPlus aria-hidden="true" size={16} />
-          <h2 id="create-account-title">新增共享账号</h2>
+          <h2 id="create-account-title">新增账号</h2>
         </div>
         <form className="create-account-form" onSubmit={(event) => void submitNewAccount(event)}>
           <label>
@@ -320,6 +328,14 @@ export function IdManager({ currentAccount }: IdManagerProps) {
             />
           </label>
           <label>
+            显示名
+            <input
+              autoComplete="name"
+              value={newDisplayName}
+              onChange={(event) => setNewDisplayName(event.target.value)}
+            />
+          </label>
+          <label>
             初始密码
             <input
               autoComplete="new-password"
@@ -328,13 +344,12 @@ export function IdManager({ currentAccount }: IdManagerProps) {
               onChange={(event) => setNewPassword(event.target.value)}
             />
           </label>
-          <label className="checkbox-inline">
-            <input
-              checked={newIsPlatformAdmin}
-              type="checkbox"
-              onChange={(event) => setNewIsPlatformAdmin(event.currentTarget.checked)}
-            />
-            <span>平台管理员</span>
+          <label>
+            账户类型
+            <select value={newAccountType} onChange={(event) => setNewAccountType(event.target.value as AccountType)}>
+              <option value="standard">普通账号</option>
+              <option value="platform_admin">平台管理员</option>
+            </select>
           </label>
           <button className="primary-button" disabled={!canCreateAccount} type="submit">
             创建账号
@@ -373,7 +388,7 @@ export function IdManager({ currentAccount }: IdManagerProps) {
       </section>
 
       {error ? <p className="error-message">{error}</p> : null}
-      {isLoading ? <p className="loading-state">正在加载共享账号...</p> : null}
+      {isLoading ? <p className="loading-state">正在加载账号...</p> : null}
 
       <div className="manager-layout">
         <section className="table-panel" aria-label="账号表格">
@@ -391,6 +406,10 @@ export function IdManager({ currentAccount }: IdManagerProps) {
           onGrantChange={updateGrant}
           onPasswordReset={resetAccountPassword}
           onDirtyChange={setHasUnsavedDetailChanges}
+          onProfileChange={async (account, displayName, accountType, confirmation) => {
+            const response = await setAccountProfile(account.id, displayName, accountType, confirmation)
+            updateAccountStatusInState(response.account)
+          }}
           onRegisterSaveHandler={registerDetailSaveHandler}
           onStatusChange={async (account, status, confirmation) => {
             const response = await setAccountStatus(account.id, status, confirmation)
@@ -475,6 +494,12 @@ interface AccountDetailPanelProps {
   onGrantChange: (moduleKey: ModuleKey, enabled: boolean, confirmation?: string) => Promise<ModuleGrant>
   onDirtyChange: (dirty: boolean) => void
   onPasswordReset: (accountId: string, newPassword: string, confirmation: string) => Promise<{ ok: true }>
+  onProfileChange: (
+    account: AccountWithGrants,
+    displayName: string,
+    accountType: AccountType,
+    confirmation?: string,
+  ) => Promise<void>
   onRegisterSaveHandler: (handler: (() => Promise<boolean>) | null) => void
   onStatusChange: (account: AccountWithGrants, status: AccountStatus, confirmation: string) => Promise<void>
 }
@@ -486,9 +511,12 @@ function AccountDetailPanel({
   onDirtyChange,
   onGrantChange,
   onPasswordReset,
+  onProfileChange,
   onRegisterSaveHandler,
   onStatusChange,
 }: AccountDetailPanelProps) {
+  const [draftDisplayName, setDraftDisplayName] = useState('')
+  const [draftAccountType, setDraftAccountType] = useState<AccountType>('standard')
   const [draftGrantValues, setDraftGrantValues] = useState<Record<ModuleKey, boolean>>({
     formdesk: false,
     stoka: false,
@@ -509,6 +537,8 @@ function AccountDetailPanel({
   useEffect(() => {
     if (!account) {
       previousAccountIdRef.current = null
+      setDraftDisplayName('')
+      setDraftAccountType('standard')
       setDraftGrantValues({ formdesk: false, stoka: false })
       setDraftStatus('active')
       setSharedConfirmation('')
@@ -519,6 +549,8 @@ function AccountDetailPanel({
     const isNewAccount = previousAccountIdRef.current !== account.id
     previousAccountIdRef.current = account.id
 
+    setDraftDisplayName(accountDisplayName(account))
+    setDraftAccountType(accountTypeFromAccount(account))
     setDraftGrantValues({
       formdesk: accountGrantEnabled(account, 'formdesk'),
       stoka: accountGrantEnabled(account, 'stoka'),
@@ -543,10 +575,13 @@ function AccountDetailPanel({
     )
   }, [account, draftGrantValues])
 
+  const hasDisplayNameChange = Boolean(account && draftDisplayName.trim() !== accountDisplayName(account))
+  const hasAccountTypeChange = Boolean(account && draftAccountType !== accountTypeFromAccount(account))
   const hasStatusChange = Boolean(account && !isCurrentAccount && draftStatus !== account.status)
-  const hasSharedChanges = changedGrantKeys.length > 0 || hasStatusChange
+  const hasSharedChanges = changedGrantKeys.length > 0 || hasStatusChange || hasDisplayNameChange || hasAccountTypeChange
   const requiresSharedConfirmation = Boolean(
-    account && (hasStatusChange || changedGrantKeys.some((moduleKey) => !draftGrantValues[moduleKey])),
+    account &&
+      (hasStatusChange || hasAccountTypeChange || changedGrantKeys.some((moduleKey) => !draftGrantValues[moduleKey])),
   )
 
   useEffect(() => {
@@ -560,15 +595,19 @@ function AccountDetailPanel({
       ({ key }) => draftGrantValues[key] !== accountGrantEnabled(account, key),
     ).map(({ key }) => key)
     const statusChanged = !isCurrentAccount && draftStatus !== account.status
-    const needsConfirmation = statusChanged || changedModules.some((moduleKey) => !draftGrantValues[moduleKey])
+    const displayNameChanged = draftDisplayName.trim() !== accountDisplayName(account)
+    const accountTypeChanged = draftAccountType !== accountTypeFromAccount(account)
+    const profileChanged = displayNameChanged || accountTypeChanged
+    const needsConfirmation =
+      statusChanged || accountTypeChanged || changedModules.some((moduleKey) => !draftGrantValues[moduleKey])
 
-    if (changedModules.length === 0 && !statusChanged) {
-      setSharedMessage('没有未保存的共享设置')
+    if (changedModules.length === 0 && !statusChanged && !profileChanged) {
+      setSharedMessage('没有未保存的账号设置')
       return true
     }
 
     if (needsConfirmation && sharedConfirmation !== account.username) {
-      setSharedMessage(`请输入 ${account.username} 确认共享设置变更`)
+      setSharedMessage(`请输入 ${account.username} 确认账号设置变更`)
       return false
     }
 
@@ -576,6 +615,15 @@ function AccountDetailPanel({
     setSharedMessage('')
 
     try {
+      if (profileChanged) {
+        await onProfileChange(
+          account,
+          draftDisplayName.trim(),
+          draftAccountType,
+          accountTypeChanged ? sharedConfirmation : undefined,
+        )
+      }
+
       for (const moduleKey of changedModules) {
         const enabled = draftGrantValues[moduleKey]
         await onGrantChange(moduleKey, enabled, enabled ? undefined : sharedConfirmation)
@@ -586,15 +634,26 @@ function AccountDetailPanel({
       }
 
       setSharedConfirmation('')
-      setSharedMessage(changedModules.length > 0 && !statusChanged ? '共享访问开关已保存' : '共享设置已保存')
+      setSharedMessage(changedModules.length > 0 && !statusChanged && !profileChanged ? '模块访问开关已保存' : '账号设置已保存')
       return true
     } catch (error) {
-      setSharedMessage(error instanceof Error ? error.message : '共享设置保存失败')
+      setSharedMessage(error instanceof Error ? error.message : '账号设置保存失败')
       return false
     } finally {
       setIsSavingShared(false)
     }
-  }, [account, draftGrantValues, draftStatus, isCurrentAccount, onGrantChange, onStatusChange, sharedConfirmation])
+  }, [
+    account,
+    draftAccountType,
+    draftDisplayName,
+    draftGrantValues,
+    draftStatus,
+    isCurrentAccount,
+    onGrantChange,
+    onProfileChange,
+    onStatusChange,
+    sharedConfirmation,
+  ])
 
   const registerBusinessSaveHandler = useCallback((handler: (() => Promise<boolean>) | null) => {
     businessSaveHandlerRef.current = handler
@@ -659,9 +718,9 @@ function AccountDetailPanel({
       <aside className="account-dialog" role="dialog" aria-labelledby="account-detail-title">
         <div className="detail-header">
           <div>
-            <p className="eyebrow">共享账号</p>
+            <p className="eyebrow">账号</p>
             <h2 id="account-detail-title">
-              共享账号设置：{activeAccountDisplayName}（{activeAccount.username}）
+              账号设置：{activeAccountDisplayName}（{activeAccount.username}）
             </h2>
           </div>
           <button className="icon-button" type="button" aria-label="关闭账号详情" onClick={onClose}>
@@ -671,10 +730,6 @@ function AccountDetailPanel({
 
         <div className="account-dialog-body">
           <dl className="field-list">
-            <div>
-              <dt>显示名</dt>
-              <dd>{activeAccountDisplayName}</dd>
-            </div>
             <div>
               <dt>用户名</dt>
               <dd>{activeAccount.username}</dd>
@@ -691,16 +746,28 @@ function AccountDetailPanel({
                 </span>
               </dd>
             </div>
-            <div>
-              <dt>账号类型</dt>
-              <dd>{activeAccount.isPlatformAdmin ? '平台管理员' : '普通账号'}</dd>
-            </div>
           </dl>
 
           <section className="detail-section" aria-labelledby="shared-settings-title">
             <div className="section-title-row">
               <ShieldCheck aria-hidden="true" size={16} />
-              <h3 id="shared-settings-title">共享设置</h3>
+              <h3 id="shared-settings-title">账号设置</h3>
+            </div>
+            <div className="shared-profile-grid">
+              <label>
+                显示名
+                <input
+                  value={draftDisplayName}
+                  onChange={(event) => setDraftDisplayName(event.target.value)}
+                />
+              </label>
+              <label>
+                账户类型
+                <select value={draftAccountType} onChange={(event) => setDraftAccountType(event.target.value as AccountType)}>
+                  <option value="standard">普通账号</option>
+                  <option value="platform_admin">平台管理员</option>
+                </select>
+              </label>
             </div>
             <div className="grant-list">
               {MODULE_OPTIONS.map((module) => (
@@ -729,7 +796,7 @@ function AccountDetailPanel({
               <p className="summary-copy">账号状态需要由另一位平台管理员处理。</p>
             ) : (
               <label className="status-edit-field">
-                共享账号状态
+                账号状态
                 <select
                   value={draftStatus}
                   onChange={(event) => setDraftStatus(event.target.value as AccountStatus)}
@@ -742,7 +809,7 @@ function AccountDetailPanel({
 
             {requiresSharedConfirmation ? (
               <label className="shared-confirm-field">
-                输入 {activeAccount.username} 确认共享设置变更
+                输入 {activeAccount.username} 确认账号设置变更
                 <input
                   value={sharedConfirmation}
                   onChange={(event) => setSharedConfirmation(event.target.value)}
@@ -1120,7 +1187,7 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
           </>
         ) : (
           <p className="summary-copy">
-            {moduleErrorMessage(permissions?.formdesk) || '这个共享账号还没有关联 FormDesk 本地账号。'}
+            {moduleErrorMessage(permissions?.formdesk) || '这个账号还没有关联 FormDesk 本地账号。'}
           </p>
         )}
         {formDeskMessage ? <p className="sync-message">{formDeskMessage}</p> : null}
@@ -1184,7 +1251,7 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
           </div>
         ) : (
           <p className="summary-copy">
-            {moduleErrorMessage(permissions?.stoka) || '这个共享账号还没有关联 Stoka 本地账号。'}
+            {moduleErrorMessage(permissions?.stoka) || '这个账号还没有关联 Stoka 本地账号。'}
           </p>
         )}
         {stokaMessage ? <p className="sync-message">{stokaMessage}</p> : null}

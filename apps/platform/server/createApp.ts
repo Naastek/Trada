@@ -11,6 +11,8 @@ import {
 } from './moduleAdminClient.js'
 import { hashPassword } from './auth/password.js'
 
+type AccountType = 'standard' | 'platform_admin'
+
 interface AuthenticatedRequest extends express.Request {
   currentAccount?: ReturnType<PlatformRepository['getAccountBySessionToken']>
   sessionToken?: string
@@ -114,6 +116,64 @@ function booleanField(payload: Record<string, unknown>, key: string): boolean {
   }
 
   throw new HttpError(400, '模块授权状态必须是布尔值')
+}
+
+function hasOwnField(payload: Record<string, unknown>, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(payload, key)
+}
+
+function displayNameField(payload: Record<string, unknown>, key: string, fallback = ''): string {
+  if (!hasOwnField(payload, key)) {
+    return fallback
+  }
+
+  const value = payload[key]
+
+  if (typeof value !== 'string') {
+    throw new HttpError(400, '显示名必须是文本')
+  }
+
+  const displayName = value.trim()
+
+  if (displayName.length > 60) {
+    throw new HttpError(400, '显示名最多 60 个字符')
+  }
+
+  return displayName
+}
+
+function accountTypeField(payload: Record<string, unknown>, key: string): AccountType | null {
+  if (!hasOwnField(payload, key)) {
+    return null
+  }
+
+  const value = payload[key]
+
+  if (value === 'standard' || value === 'platform_admin') {
+    return value
+  }
+
+  throw new HttpError(400, '账户类型必须是普通账号或平台管理员')
+}
+
+function accountTypeToIsPlatformAdmin(accountType: AccountType): boolean {
+  return accountType === 'platform_admin'
+}
+
+function accountTypeFromPayload(payload: Record<string, unknown>): AccountType {
+  const accountType = accountTypeField(payload, 'accountType')
+
+  if (accountType) {
+    return accountType
+  }
+
+  const isPlatformAdminValue = payload.isPlatformAdmin
+
+  if (isPlatformAdminValue != null && typeof isPlatformAdminValue !== 'boolean') {
+    throw new HttpError(400, '平台管理员标记必须是布尔值')
+  }
+
+  return isPlatformAdminValue === true ? 'platform_admin' : 'standard'
 }
 
 function accountStatusField(payload: Record<string, unknown>, key: string): PlatformAccountStatus {
@@ -362,14 +422,20 @@ async function stokaAccessStatus(
 }
 
 async function accountDisplayName(moduleAdminClient: ModuleAdminClient | null, account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>) {
+  const platformDisplayName = account.displayName.trim()
+
+  if (platformDisplayName && platformDisplayName !== account.username) {
+    return platformDisplayName
+  }
+
   if (!moduleAdminClient?.getAccountDisplayName) {
-    return account.username
+    return platformDisplayName || account.username
   }
 
   try {
-    return (await moduleAdminClient.getAccountDisplayName(account.id))?.trim() || account.username
+    return (await moduleAdminClient.getAccountDisplayName(account.id))?.trim() || platformDisplayName || account.username
   } catch {
-    return account.username
+    return platformDisplayName || account.username
   }
 }
 
@@ -525,14 +591,10 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     const actor = requirePlatformAdmin(request as AuthenticatedRequest)
     const payload = isPlainObject(request.body) ? request.body : {}
     const username = stringField(payload, 'username').trim()
+    const displayName = displayNameField(payload, 'displayName')
     const password = stringField(payload, 'password')
-    const isPlatformAdminValue = payload.isPlatformAdmin
-
-    if (isPlatformAdminValue != null && typeof isPlatformAdminValue !== 'boolean') {
-      throw new HttpError(400, '平台管理员标记必须是布尔值')
-    }
-
-    const isPlatformAdmin = isPlatformAdminValue === true
+    const accountType = accountTypeFromPayload(payload)
+    const isPlatformAdmin = accountTypeToIsPlatformAdmin(accountType)
 
     if (username.length < 2) {
       throw new HttpError(400, '用户名至少需要 2 个字符')
@@ -543,11 +605,12 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     }
 
     if (repository.getAccountByUsername(username)) {
-      throw new HttpError(409, '共享账号用户名已存在')
+      throw new HttpError(409, '账号用户名已存在')
     }
 
     const account = repository.createAccount({
       username,
+      displayName,
       passwordHash: hashPassword(password),
       status: 'active',
       isPlatformAdmin,
@@ -558,6 +621,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
       action: 'create_shared_account',
       detail: {
         username: account.username,
+        displayName: account.displayName,
         isPlatformAdmin: account.isPlatformAdmin,
       },
     })
@@ -567,6 +631,66 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
         ...toPublicAccount(account),
         displayName: await accountDisplayName(moduleAdminClient, account),
         grants: repository.listModuleGrants(account.id),
+      },
+    })
+  })
+
+  app.patch('/api/passauth/accounts/:id/profile', async (request, response) => {
+    const actor = requirePlatformAdmin(request as AuthenticatedRequest)
+    const payload = isPlainObject(request.body) ? request.body : {}
+    const account = repository.getAccountById(request.params.id)
+
+    if (!account) {
+      throw new HttpError(404, '账号不存在')
+    }
+
+    const accountType = accountTypeField(payload, 'accountType')
+    const displayName = displayNameField(payload, 'displayName', account.displayName)
+    const isPlatformAdmin = accountType ? accountTypeToIsPlatformAdmin(accountType) : account.isPlatformAdmin
+    const accountTypeChanged = isPlatformAdmin !== account.isPlatformAdmin
+
+    if (!hasOwnField(payload, 'displayName') && !accountType) {
+      throw new HttpError(400, '没有可更新的账号资料')
+    }
+
+    if (accountTypeChanged && stringField(payload, 'confirmation') !== account.username) {
+      throw new HttpError(400, '请确认目标账号用户名')
+    }
+
+    if (accountTypeChanged && account.id === actor.id && !isPlatformAdmin) {
+      throw new HttpError(400, '当前管理员不能取消自己的平台管理员权限')
+    }
+
+    if (
+      accountTypeChanged &&
+      account.status === 'active' &&
+      account.isPlatformAdmin &&
+      !isPlatformAdmin &&
+      repository.countActivePlatformAdmins() <= 1
+    ) {
+      throw new HttpError(400, '不能取消最后一个启用的 PassAuth 管理员')
+    }
+
+    const updatedAccount = repository.setAccountProfile(account.id, {
+      displayName,
+      isPlatformAdmin,
+    })
+    repository.recordAuditLog({
+      actorAccountId: actor.id,
+      targetAccountId: account.id,
+      action: 'update_shared_account_profile',
+      detail: {
+        username: account.username,
+        displayName: updatedAccount.displayName,
+        isPlatformAdmin: updatedAccount.isPlatformAdmin,
+      },
+    })
+
+    response.json({
+      account: {
+        ...toPublicAccount(updatedAccount),
+        displayName: await accountDisplayName(moduleAdminClient, updatedAccount),
+        grants: repository.listModuleGrants(updatedAccount.id),
       },
     })
   })

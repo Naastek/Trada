@@ -33,7 +33,7 @@ Trada 是 FormDesk、Stoka 和未来共享 platform/auth host 的统一工作区
 ## 数据和权限规则
 
 - FormDesk 和 Stoka 的业务数据必须隔离，不能把客户、产品、仓库、单据、库存、操作日志、签章等数据混进共享 platform 或 `packages/shared/`。
-- Platform/auth 只能持久化共享账号用户名、密码哈希、账号状态、平台管理员标记、模块访问授权和登录会话状态。
+- Platform/auth 只能持久化共享账号用户名、显示名、密码哈希、账号状态、平台管理员标记、模块访问授权和登录会话状态。
 - PassAuth 可以作为管理员统一入口调用 FormDesk/Stoka 的内部管理 API 来查询和设置模块业务权限；业务权限仍由各自应用存储、校验和审计，不能持久化到 platform/auth。
 - `authUserId` 是跨应用唯一稳定身份桥。业务权限、业务 profile 和操作日志归属仍由各应用自己维护。
 - `packages/shared/` 不能包含应用专属权限、业务资料、数据库凭据、备份逻辑或生产配置。
@@ -42,7 +42,7 @@ Trada 是 FormDesk、Stoka 和未来共享 platform/auth host 的统一工作区
 ## 认证和账号中心
 
 - 目标共享路由为 `/login`、`/formdesk`、`/stoka`、`/account-center`、`/api/auth/*`、`/api/formdesk/*`、`/api/stoka/*`。
-- 账号中心直接管理共享账号用户名、账号状态、密码修改或重置、模块访问授权，以及必要的创建/更新时间。
+- 账号中心直接管理共享账号用户名、显示名、账号类型、账号状态、密码修改或重置、模块访问授权，以及必要的创建/更新时间。
 - 账号中心可以通过模块内部 API 管理 FormDesk 客户权限和 Stoka 角色/业务权限，但不能管理 FormDesk 电话、签章，也不能把 Stoka 备份权限、操作日志权限或业务权限持久化到 platform/auth。
 - 共享 session 只保存最小认证信息，例如 `authUserId`。不要把模块业务权限塞进共享 session。
 - 账号迁移必须先 dry-run，列出将创建、将关联、冲突和未关联的账号/profile；密码哈希冲突不能静默选择来源。

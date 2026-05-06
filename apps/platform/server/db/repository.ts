@@ -11,6 +11,7 @@ export type PlatformAccountStatus = 'active' | 'disabled'
 export interface PlatformAccount {
   id: string
   username: string
+  displayName: string
   passwordHash: string
   status: PlatformAccountStatus
   isPlatformAdmin: boolean
@@ -40,6 +41,7 @@ export interface PublicPlatformAccount {
 
 export interface CreateAccountInput {
   username: string
+  displayName?: string
   passwordHash: string
   status?: PlatformAccountStatus
   isPlatformAdmin?: boolean
@@ -67,6 +69,7 @@ export interface PlatformRepository {
   }): PlatformAuditLog
   revokeSessionsForAccount(accountId: string): void
   revokeSessionToken(token: string): void
+  setAccountProfile(accountId: string, input: { displayName: string; isPlatformAdmin: boolean }): PlatformAccount
   setAccountPassword(accountId: string, password: string): PlatformAccount
   setAccountStatus(accountId: string, status: PlatformAccountStatus): PlatformAccount
   setModuleGrant(accountId: string, moduleKey: ModuleKey, enabled: boolean): ModuleGrant
@@ -79,6 +82,7 @@ interface CreateRepositoryOptions {
 interface AccountRow {
   id: string
   username: string
+  display_name: string
   password_hash: string
   status: PlatformAccountStatus
   is_platform_admin: 0 | 1
@@ -114,10 +118,15 @@ function createId(prefix: string): string {
   return `${prefix}-${randomUUID()}`
 }
 
+function normalizeDisplayName(value: string | undefined, fallback = ''): string {
+  return value?.trim() || fallback.trim()
+}
+
 function toAccount(row: AccountRow): PlatformAccount {
   return {
     id: row.id,
     username: row.username,
+    displayName: row.display_name ?? '',
     passwordHash: row.password_hash,
     status: row.status,
     isPlatformAdmin: row.is_platform_admin === 1,
@@ -167,7 +176,7 @@ export function toPublicAccount(account: PlatformAccount): PublicPlatformAccount
   return {
     id: account.id,
     username: account.username,
-    displayName: account.username,
+    displayName: account.displayName.trim() || account.username,
     status: account.status,
     isPlatformAdmin: account.isPlatformAdmin,
     createdAt: account.createdAt,
@@ -203,6 +212,7 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Platf
       const account: PlatformAccount = {
         id: createId('auth-user'),
         username: input.username.trim(),
+        displayName: normalizeDisplayName(input.displayName, input.username),
         passwordHash: input.passwordHash,
         status: input.status ?? 'active',
         isPlatformAdmin: input.isPlatformAdmin ?? false,
@@ -214,15 +224,17 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Platf
         `insert into shared_accounts (
           id,
           username,
+          display_name,
           password_hash,
           status,
           is_platform_admin,
           created_at,
           updated_at
-        ) values (?, ?, ?, ?, ?, ?, ?)`,
+        ) values (?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         account.id,
         account.username,
+        account.displayName,
         account.passwordHash,
         account.status,
         account.isPlatformAdmin ? 1 : 0,
@@ -348,6 +360,25 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Platf
          set revoked_at = ?
          where token_hash = ? and revoked_at is null`,
       ).run(nowIso(), hashSessionToken(token))
+    },
+
+    setAccountProfile(accountId, input) {
+      const updatedAt = nowIso()
+      const displayName = normalizeDisplayName(input.displayName)
+
+      db.prepare(
+        `update shared_accounts
+         set display_name = ?, is_platform_admin = ?, updated_at = ?
+         where id = ?`,
+      ).run(displayName, input.isPlatformAdmin ? 1 : 0, updatedAt, accountId)
+
+      const account = getAccountById(accountId)
+
+      if (!account) {
+        throw new Error('Platform account not found')
+      }
+
+      return account
     },
 
     recordAuditLog(input) {

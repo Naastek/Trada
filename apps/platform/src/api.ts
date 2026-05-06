@@ -1,6 +1,7 @@
 import type { ModuleGrant, ModuleKey } from '@trada/shared/moduleAccess'
 
 export type AccountStatus = 'active' | 'disabled'
+export type AccountType = 'standard' | 'platform_admin'
 
 export interface PublicAccount {
   id: string
@@ -196,10 +197,22 @@ export async function getSystemConnections() {
   return requestJson<{ connections: ModuleConnectionDiagnostic[] }>('/api/passauth/system/connections')
 }
 
-export async function createAccount(username: string, password: string, isPlatformAdmin: boolean) {
+export async function createAccount(username: string, displayName: string, password: string, accountType: AccountType) {
   return requestJson<{ account: AccountWithGrants }>('/api/passauth/accounts', {
     method: 'POST',
-    body: JSON.stringify({ username, password, isPlatformAdmin }),
+    body: JSON.stringify({ username, displayName, password, accountType }),
+  })
+}
+
+export async function setAccountProfile(
+  accountId: string,
+  displayName: string,
+  accountType: AccountType,
+  confirmation?: string,
+) {
+  return requestJson<{ account: AccountWithGrants }>(`/api/passauth/accounts/${accountId}/profile`, {
+    method: 'PATCH',
+    body: JSON.stringify(confirmation ? { displayName, accountType, confirmation } : { displayName, accountType }),
   })
 }
 

@@ -43,7 +43,7 @@ export function AccountTable({ accounts, selectedAccountId, onSelect }: AccountT
 
   return (
     <div className="table-wrap">
-      <table className="account-table" aria-label="共享账号">
+      <table className="account-table" aria-label="账号">
         <thead>
           <tr>
             <th scope="col">显示名</th>
@@ -51,7 +51,7 @@ export function AccountTable({ accounts, selectedAccountId, onSelect }: AccountT
             <th scope="col">状态</th>
             <th scope="col">FormDesk</th>
             <th scope="col">Stoka</th>
-            <th scope="col">账号类型</th>
+            <th scope="col">账户类型</th>
             <th scope="col">更新时间</th>
           </tr>
         </thead>

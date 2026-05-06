@@ -190,7 +190,7 @@ describe('PassAuth account administration API', () => {
       .expect(404)
   })
 
-  it('creates shared accounts only in PassAuth with default closed module grants', async () => {
+  it('creates accounts with a display name and account type only in PassAuth with default closed module grants', async () => {
     const adminAccount = await createAccount('admin', { isPlatformAdmin: true })
     const app = createApp(repository)
     const admin = request.agent(app)
@@ -199,15 +199,20 @@ describe('PassAuth account administration API', () => {
 
     const response = await admin
       .post('/api/passauth/accounts')
-      .send({ username: 'operator', password: 'initial-password', isPlatformAdmin: false })
+      .send({
+        username: 'operator',
+        displayName: '运营账号',
+        password: 'initial-password',
+        accountType: 'platform_admin',
+      })
       .expect(201)
 
     expect(response.body.account).toEqual(
       expect.objectContaining({
         username: 'operator',
-        displayName: 'operator',
+        displayName: '运营账号',
         status: 'active',
-        isPlatformAdmin: false,
+        isPlatformAdmin: true,
         grants: [
           expect.objectContaining({ moduleKey: 'formdesk', enabled: false }),
           expect.objectContaining({ moduleKey: 'stoka', enabled: false }),
@@ -225,6 +230,43 @@ describe('PassAuth account administration API', () => {
       expect.objectContaining({
         actorAccountId: adminAccount.id,
         targetAccountId: response.body.account.id,
+      }),
+    )
+  })
+
+  it('updates account display name and account type through PassAuth', async () => {
+    const adminAccount = await createAccount('admin', { isPlatformAdmin: true })
+    const operator = await createAccount('operator')
+    const app = createApp(repository)
+    const admin = request.agent(app)
+
+    await login(admin, 'admin')
+
+    const response = await admin
+      .patch(`/api/passauth/accounts/${operator.id}/profile`)
+      .send({ displayName: '运营负责人', accountType: 'platform_admin', confirmation: 'operator' })
+      .expect(200)
+
+    expect(response.body.account).toMatchObject({
+      id: operator.id,
+      username: 'operator',
+      displayName: '运营负责人',
+      isPlatformAdmin: true,
+    })
+    expect(repository.getAccountById(operator.id)).toMatchObject({
+      displayName: '运营负责人',
+      isPlatformAdmin: true,
+    })
+
+    const auditLog = repository.listAuditLogs().find((log) => log.action === 'update_shared_account_profile')
+    expect(auditLog).toEqual(
+      expect.objectContaining({
+        actorAccountId: adminAccount.id,
+        targetAccountId: operator.id,
+        detail: expect.objectContaining({
+          displayName: '运营负责人',
+          isPlatformAdmin: true,
+        }),
       }),
     )
   })
