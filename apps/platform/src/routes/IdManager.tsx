@@ -66,6 +66,10 @@ function stokaLocalStatusLabel(status: StokaLocalStatus) {
   return status === 'active' ? '启用' : '停用'
 }
 
+function stokaRoleLabel(role: StokaRole) {
+  return STOKA_ROLE_OPTIONS.find((option) => option.value === role)?.label ?? role
+}
+
 function accountMatchesModule(account: AccountWithGrants, moduleFilter: ModuleFilter) {
   if (moduleFilter === 'all') {
     return true
@@ -1132,6 +1136,9 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
                   <div>
                     <strong>{module.label}</strong>
                     <span>{moduleAccessStatusDescription(status)}</span>
+                    {module.key === 'stoka' && stokaProfile ? (
+                      <span>当前角色：{stokaRoleLabel(stokaProfile.role)}</span>
+                    ) : null}
                     <span>{status?.blockingReason ?? '已满足进入条件'}</span>
                     {followUp ? <span>{followUp}</span> : null}
                   </div>
@@ -1197,8 +1204,9 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
         <h3 id="stoka-role-title">Stoka 角色权限</h3>
         {stokaProfile ? (
           <div className="confirm-stack">
+            <p className="role-current-summary">Stoka 角色：{stokaRoleLabel(stokaRole)}</p>
             <label>
-              Stoka 角色
+              修改 Stoka 角色
               <select value={stokaRole} onChange={(event) => setStokaRole(event.target.value as StokaRole)}>
                 {STOKA_ROLE_OPTIONS.map((option) => (
                   <option key={option.value} value={option.value}>

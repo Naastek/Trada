@@ -23,6 +23,19 @@ import { CustomerCenterPage } from './pages/config/CustomerCenterPage'
 import { CustomerWorkbenchPage } from './pages/config/CustomerWorkbenchPage'
 import { SystemSettingsPage } from './pages/system/SystemSettingsPage'
 import { LogsPage } from './pages/system/LogsPage'
+
+const STOKA_ROLE_LABELS: Record<string, string> = {
+  admin: '管理员',
+  planner: '计划员',
+  upstream_china: '上游中国库存',
+  upstream_singapore: '上游新加坡船期',
+  dashboard_viewer: '总览看板',
+}
+
+function stokaRoleLabel(role: string) {
+  return STOKA_ROLE_LABELS[role] ?? role
+}
+
 export function AppShell({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [activeView, setActiveView] = useViewState(readStoredActiveView(user))
   const [resultTab, setResultTab] = useState<ResultWorkspaceTab>(() => readStoredResultTab(user))
@@ -288,7 +301,7 @@ export function AppShell({ user, onLogout }: { user: User; onLogout: () => void 
         <div className="sidebar-footer">
           <div>
             <strong>{user.displayName}</strong>
-            <span>{user.role}</span>
+            <span>{stokaRoleLabel(user.role)}</span>
           </div>
           <button className="icon-button" onClick={() => void logout()} title="退出" type="button">
             <LogOut size={16} />

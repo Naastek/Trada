@@ -197,6 +197,27 @@ describe('App account management', () => {
     expect(switcherScope.queryByText('管理')).not.toBeInTheDocument()
   })
 
+  it('shows the Stoka role label instead of the raw role id in the sidebar footer', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+
+      if (url === '/api/me') {
+        return jsonResponse({ user: dashboardViewerUser })
+      }
+
+      return rowsResponse()
+    })
+
+    const { container } = render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '覆盖看板' })).toBeInTheDocument()
+
+    const footer = container.querySelector('.sidebar-footer')
+    expect(footer).not.toBeNull()
+    expect(within(footer as HTMLElement).getByText('总览看板')).toBeInTheDocument()
+    expect(within(footer as HTMLElement).queryByText('dashboard_viewer')).not.toBeInTheDocument()
+  })
+
   it('keeps software switching available inside the mobile menu', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)

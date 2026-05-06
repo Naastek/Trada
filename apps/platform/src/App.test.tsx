@@ -777,9 +777,11 @@ describe('PassAuth UI', () => {
     await openAccountDetail(user, 'operator')
 
     expect(await screen.findByRole('heading', { name: /FormDesk 客户权限/i })).toBeInTheDocument()
+    expect(screen.getByText('Stoka 角色：计划员')).toBeInTheDocument()
+    expect(screen.getByText('当前角色：计划员')).toBeInTheDocument()
     expect(screen.getByRole('checkbox', { name: /Customer A/i })).toBeChecked()
     expect(screen.getByRole('checkbox', { name: /Customer B/i })).not.toBeChecked()
-    const stokaRoleSelect = screen.getByRole('combobox', { name: /^Stoka 角色$/i })
+    const stokaRoleSelect = screen.getByRole('combobox', { name: /^修改 Stoka 角色$/i })
     expect(stokaRoleSelect).toHaveValue('planner')
     expect(screen.getByRole('heading', { name: /角色权限明细/i })).toBeInTheDocument()
     expect(screen.getByText('需求、分配、缺口处理')).toBeInTheDocument()
@@ -798,6 +800,7 @@ describe('PassAuth UI', () => {
     )
 
     await user.selectOptions(stokaRoleSelect, 'dashboard_viewer')
+    expect(screen.getByText('Stoka 角色：总览看板')).toBeInTheDocument()
     expect(screen.getByText('总览、缺口、预警')).toBeInTheDocument()
     expect(screen.getAllByText('只读').length).toBeGreaterThan(0)
     await user.type(screen.getByLabelText(/输入 operator 确认 Stoka 角色变更/i), 'operator')
