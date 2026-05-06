@@ -68,8 +68,8 @@ export type RouteRow = {
   customer_id: string
   dc_id: string
   warehouse_id: string
-  route_role: string
-  priority: number
+  route_role?: string
+  priority?: number
   transport_days: number
   status: string
 }
@@ -100,6 +100,58 @@ export type DemandRow = {
   customer_name: string
   dc_name: string
   product_name: string
+}
+
+export type CustomerPlanSplitRow = {
+  id: string
+  planId: string
+  customerId: string
+  dcId: string
+  productId: string
+  mappedWarehouseId: string
+  warehouseId: string
+  splitQtyTon: string
+  splitBoxQty: number
+  bufferedQtyTon: string
+  bufferedBoxQty: number
+  bufferExtraQtyTon: string
+}
+
+export type CustomerPlanRow = {
+  id: string
+  customerId: string
+  productId: string
+  planStartDate: string
+  planEndDate: string
+  totalQtyTon: string
+  totalBoxQty: number
+  planningBufferPct: string
+  totalBufferedQtyTon: string
+  totalBufferExtraQtyTon: string
+  source: string
+  status: string
+  createdBy: string | null
+  createdAt: string
+  updatedAt: string
+  splits: CustomerPlanSplitRow[]
+}
+
+export type ActualPickupRow = {
+  id: string
+  customerId: string
+  dcId: string
+  warehouseId: string
+  productId: string
+  outboundDate: string
+  qtyTon: string
+  boxQty: number
+  status: string
+  source: string
+  createdBy: string | null
+  createdAt: string
+  cancelledBy: string | null
+  cancelledAt: string | null
+  remark: string | null
 }
 
 export type EffectiveDemandRow = {
@@ -152,6 +204,11 @@ export type ShipmentRow = {
   ocean_days: number
   customs_days: number
   inspection_delay_days: number
+  ciq_days: number
+  expected_arrival_date: string | null
+  expected_customs_complete_date: string | null
+  expected_ciq_certification_date: string | null
+  expected_warehouse_date: string | null
   port_to_warehouse_days: number
   expected_available_date: string
   status: string
@@ -410,6 +467,8 @@ export type AppData = {
   parameters: ParameterRow[]
   demands: DemandRow[]
   effectiveDemands: EffectiveDemandRow[]
+  customerPlans: CustomerPlanRow[]
+  actualPickups: ActualPickupRow[]
   inventories: InventoryRow[]
   shipments: ShipmentRow[]
   allocations: AllocationRow[]
@@ -431,6 +490,8 @@ export const emptyData: AppData = {
   parameters: [],
   demands: [],
   effectiveDemands: [],
+  customerPlans: [],
+  actualPickups: [],
   inventories: [],
   shipments: [],
   allocations: [],

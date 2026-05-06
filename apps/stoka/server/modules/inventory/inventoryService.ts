@@ -165,37 +165,28 @@ export async function getConsumptionRate(
     return parsed.toISOString().slice(0, 10)
   })()
   const actual = await pool.query<{ daily_rate: string }>(
-    `select coalesce(sum(o.quantity_ton), 0) / $2::numeric as daily_rate
-     from outbound_logs o
-     where o.status = 'posted'
-       and o.product_id = $1
-       and o.warehouse_id = $3
-       and o.pickup_date >= $4
-       and o.pickup_date <= $5`,
+    `select coalesce(sum(qty), 0) / $2::numeric as daily_rate
+     from (
+       select o.quantity_ton as qty
+       from outbound_logs o
+       where o.status = 'posted'
+         and o.product_id = $1
+         and o.warehouse_id = $3
+         and o.pickup_date >= $4
+         and o.pickup_date <= $5
+       union all
+       select p.qty_ton as qty
+       from actual_pickups p
+       where p.status = 'posted'
+         and p.product_id = $1
+         and p.warehouse_id = $3
+         and p.outbound_date >= $4
+         and p.outbound_date <= $5
+     ) usage`,
     [productId, lookbackDays, warehouseId, startDate, asOfDate],
   )
   const actualRate = Number(actual.rows[0]?.daily_rate ?? 0)
   if (actualRate > 0) return actualRate
-
-  const manualActual = await pool.query<{ daily_rate: string }>(
-    `select coalesce(sum(d.quantity_ton), 0) / $2::numeric as daily_rate
-     from demand_plans d
-     where d.demand_tier = 'actual_pickup'
-       and d.status = 'confirmed'
-       and d.source <> 'outbound_registration'
-       and d.product_id = $1
-       and d.demand_date >= $4
-       and d.demand_date <= $5
-       and d.dc_id in (
-         select r.dc_id
-         from customer_dc_warehouse_routes r
-         where r.warehouse_id = $3
-           and r.status = 'active'
-       )`,
-    [productId, lookbackDays, warehouseId, startDate, asOfDate],
-  )
-  const manualActualRate = Number(manualActual.rows[0]?.daily_rate ?? 0)
-  if (manualActualRate > 0) return manualActualRate
 
   const allocated = await pool.query<{ daily_rate: string }>(
     `select coalesce(sum(a.allocated_qty_ton), 0) / $2::numeric as daily_rate

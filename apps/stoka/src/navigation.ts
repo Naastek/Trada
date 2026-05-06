@@ -1,4 +1,4 @@
-import { BarChart3, ClipboardList, Cog, FileClock, Grid3X3, History, Home, ListFilter, Package, Search, Ship, SlidersHorizontal, Truck, Users, Warehouse } from 'lucide-react'
+import { BarChart3, ClipboardList, Cog, FileClock, Grid3X3, History, Home, Package, Search, Ship, SlidersHorizontal, Truck, Users, Warehouse } from 'lucide-react'
 import { User, ThemeMode, themeModes, defaultThemeMode, themeStoragePrefix, legacyThemeStorageKey } from './types'
 export type NavItem = {
   id: string
@@ -25,18 +25,17 @@ export const navGroups: NavGroup[] = [
   {
     label: '数据录入',
     items: [
-      { id: 'demands', label: '客户需求', icon: ClipboardList },
-      { id: 'outbound_registration', label: '出库登记', icon: Truck, roles: ['admin', 'planner'] },
+      { id: 'demands', label: '客户计划', icon: ClipboardList },
+      { id: 'outbound_registration', label: '实际提货', icon: Truck, roles: ['admin', 'planner'] },
       { id: 'inventory', label: '当前库存', icon: Warehouse },
-      { id: 'shipments', label: '未来供应', icon: Ship },
-      { id: 'quotas', label: '仓库额度', icon: ListFilter },
+      { id: 'shipments', label: '船期安排', icon: Ship },
     ],
   },
   {
     label: '分析',
     items: [
       { id: 'result', label: '结果工作区', icon: Search },
-      { id: 'inventoryTimeline', label: '库存水位', icon: BarChart3 },
+      { id: 'inventoryTimeline', label: '检视看板', icon: BarChart3 },
     ],
   },
   {

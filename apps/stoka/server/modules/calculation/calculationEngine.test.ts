@@ -58,7 +58,7 @@ describe('calculation engine', () => {
     expect(result.shortages[0].shortageQtyTon).toBe(100)
   })
 
-  it('uses backup warehouse after default warehouse is insufficient', () => {
+  it('does not use another warehouse when the service warehouse is insufficient', () => {
     const result = calculateAllocationPlan({
       today: '2026-06-01',
       demands: [
@@ -87,18 +87,10 @@ describe('calculation engine', () => {
           priority: 1,
           transportDays: 2,
         },
-        {
-          customerId: 'CUST-001',
-          dcId: 'TST-DC-002',
-          warehouseId: 'WH-002',
-          routeRole: 'backup',
-          priority: 2,
-          transportDays: 4,
-        },
       ],
     })
-    expect(result.allocations.map((row) => row.sourceWarehouseId)).toEqual(['WH-003', 'WH-002'])
-    expect(result.shortages[0].shortageQtyTon).toBe(100)
+    expect(result.allocations.map((row) => row.sourceWarehouseId)).toEqual(['WH-003'])
+    expect(result.shortages[0].shortageQtyTon).toBe(200)
   })
 
   it('uses future shipment only when it can reach demand date', () => {
@@ -133,7 +125,7 @@ describe('calculation engine', () => {
     expect(result.shortages).toHaveLength(0)
   })
 
-  it('does not use current inventory when route transit cannot meet demand date', () => {
+  it('uses current warehouse inventory by demand date without route transit delay', () => {
     const result = calculateAllocationPlan({
       today: '2026-06-01',
       demands: [
@@ -162,8 +154,9 @@ describe('calculation engine', () => {
       ],
     })
 
-    expect(result.allocations).toHaveLength(0)
-    expect(result.shortages[0].shortageQtyTon).toBe(100)
+    expect(result.allocations).toHaveLength(1)
+    expect(result.allocations[0].allocatedQtyTon).toBe(100)
+    expect(result.shortages).toHaveLength(0)
   })
 
   it('creates a master data alert when route mapping is missing', () => {

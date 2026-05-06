@@ -181,9 +181,16 @@ export function createMasterDataRoutes() {
   router.get('/customer-dc-warehouse-routes', requireAuth, async (request, response, next) => {
     try {
       const result = await request.pool.query(
-        `select r.*
+        `select r.id,
+                r.customer_id,
+                r.dc_id,
+                r.warehouse_id,
+                r.transport_days,
+                r.status,
+                r.created_at,
+                r.updated_at
          from customer_dc_warehouse_routes r
-         order by r.customer_id, r.dc_id, r.priority`,
+         order by r.customer_id, r.dc_id, r.updated_at desc`,
       )
       response.json({ rows: result.rows })
     } catch (error) {

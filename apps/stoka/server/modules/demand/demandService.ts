@@ -115,7 +115,7 @@ function demandTypeFromTier(tier: string) {
 function demandTier(value: unknown, fallbackType?: string) {
   const next = String(value ?? (fallbackType ? demandTierFromType(fallbackType) : 'detailed_nearterm'))
   if (!allowedDemandTiers.has(next)) {
-    badRequest('需求档位只支持粗略中期、详细近期或实际提货')
+    badRequest('旧需求接口已废弃，请使用客户计划或实际提货接口')
   }
   return next
 }
@@ -472,7 +472,7 @@ export async function createDemand(pool: Queryable, userId: string | undefined, 
     const dcId = dcIdOrEmpty(input.dcId)
     if (!dcId) {
       if (nextDemandTier !== 'rough_midterm') {
-        badRequest('详细近期和实际提货需求必须选择客户 DC')
+        badRequest('客户计划或实际提货必须选择客户 DC')
       }
       return createCustomerTotalEstimatedDemand(client, userId, input, {
         customerId,

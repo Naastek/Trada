@@ -1,14 +1,20 @@
 export class HttpError extends Error {
   status: number
+  details: Record<string, unknown> | undefined
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, details?: Record<string, unknown>) {
     super(message)
     this.status = status
+    this.details = details
   }
 }
 
 export function badRequest(message: string): never {
   throw new HttpError(400, message)
+}
+
+export function badRequestWithDetails(message: string, details: Record<string, unknown>): never {
+  throw new HttpError(400, message, details)
 }
 
 export function unauthorized(message = '请先登录'): never {
@@ -22,4 +28,3 @@ export function forbidden(message = '无权访问'): never {
 export function notFound(message = '记录不存在'): never {
   throw new HttpError(404, message)
 }
-

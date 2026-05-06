@@ -94,6 +94,7 @@ export const statusLabels: Record<string, string> = {
   locked: '已锁定',
   completed: '已完成',
   cancelled: '已取消',
+  posted: '已保存',
   manual: '手动',
   default: '默认',
   estimated: '预估',
@@ -263,9 +264,9 @@ export function demandSourceLabel(value: unknown) {
 }
 
 export function demandTierLabel(value: unknown) {
-  if (value === 'rough_midterm') return '粗略中期'
-  if (value === 'detailed_nearterm') return '详细近期'
-  if (value === 'actual_pickup') return '实际提货'
+  if (value === 'rough_midterm' || value === 'detailed_nearterm') return '历史计划'
+  if (value === 'actual_pickup') return '历史提货'
+  if (value === 'customer_plan') return '客户计划'
   return String(value ?? '-')
 }
 

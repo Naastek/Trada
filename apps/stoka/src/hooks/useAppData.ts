@@ -7,8 +7,8 @@ import {
   Binding,
   Customer,
   CustomerDc,
-  DemandRow,
-  EffectiveDemandRow,
+  ActualPickupRow,
+  CustomerPlanRow,
   emptyData,
   InventoryRow,
   OperationLogRow,
@@ -48,8 +48,8 @@ export function useAppData({ user, activeView }: { user: User; activeView: strin
       bindings,
       routes,
       parameters,
-      demands,
-      effectiveDemands,
+      customerPlans,
+      actualPickups,
       inventories,
       shipments,
       allocations,
@@ -67,8 +67,8 @@ export function useAppData({ user, activeView }: { user: User; activeView: strin
       rows<Binding>('/api/product-customer-bindings'),
       rows<RouteRow>('/api/customer-dc-warehouse-routes'),
       rows<ParameterRow>('/api/parameters'),
-      rows<DemandRow>('/api/demands'),
-      rows<EffectiveDemandRow>('/api/effective-demands'),
+      rows<CustomerPlanRow>('/api/customer-plans'),
+      rows<ActualPickupRow>('/api/actual-pickups'),
       rows<InventoryRow>('/api/inventories'),
       rows<ShipmentRow>('/api/shipments'),
       rows<AllocationRow>('/api/allocations'),
@@ -83,7 +83,28 @@ export function useAppData({ user, activeView }: { user: User; activeView: strin
           : optionalRows<OperationLogRow>('/api/operation-logs')
         : Promise.resolve([]),
     ])
-    setData({ products, customers, dcs, warehouses, bindings, routes, parameters, demands, effectiveDemands, inventories, shipments, allocations, shortages, alerts, quotas, results, backups, logs })
+    setData({
+      products,
+      customers,
+      dcs,
+      warehouses,
+      bindings,
+      routes,
+      parameters,
+      demands: [],
+      effectiveDemands: [],
+      customerPlans,
+      actualPickups,
+      inventories,
+      shipments,
+      allocations,
+      shortages,
+      alerts,
+      quotas,
+      results,
+      backups,
+      logs,
+    })
   }
 
   async function recalculate(filters?: ResultFilters) {

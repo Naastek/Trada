@@ -1,20 +1,20 @@
 import { useEffect, useMemo, useState } from 'react'
-import { RotateCcw, Save } from 'lucide-react'
-import { AppData, OutboundLogRow } from '../../types'
+import { Save, Search } from 'lucide-react'
+import { AppData } from '../../types'
 import { postJson, requestJson } from '../../api/client'
-import { cleanDcDisplay, customerDcs, customerName, customerProducts, n, productName, todayLocalDate, warehouseName } from '../../utils/format'
-import { useApi } from '../../hooks/useApi'
+import { cleanDcDisplay, customerDcs, customerName, customerProducts, n, productName, todayLocalDate, ton, warehouseName } from '../../utils/format'
 import { Page, Panel, DataTable, Field, SelectField, Message } from '../../components/Primitives'
-import { ToastContainer } from '../../components/Toast'
-import { useToast } from '../../hooks/useToast'
 import { Badge } from '../../components/Badge'
-import { ConfirmDialog } from '../../components/ConfirmDialog'
 
-const emptyOutbound: { rows: OutboundLogRow[] } = { rows: [] }
-
-function isWithinUndoWindow(row: OutboundLogRow) {
-  const createdAt = Date.parse(String(row.createdAt))
-  return Number.isFinite(createdAt) && Date.now() - createdAt <= 24 * 60 * 60 * 1000
+type Feasibility = {
+  canSave: boolean
+  warehouseId: string
+  requestedQtyTon: string
+  availableQtyTon: string
+  shortageQtyTon: string
+  currentStockQtyTon: string
+  inboundBeforeOutboundQtyTon: string
+  alreadyPostedPickupQtyTon: string
 }
 
 export function OutboundRegistrationPage({
@@ -31,43 +31,21 @@ export function OutboundRegistrationPage({
     customerId: customerOptions[0]?.id ?? '',
     dcId: '',
     productId: '',
-    warehouseId: '',
-    inventoryId: '',
-    pickupDate: todayLocalDate(),
-    quantityTon: '',
+    outboundDate: todayLocalDate(),
+    qtyTon: '',
     remark: '',
   })
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
-  const [pendingUndo, setPendingUndo] = useState<OutboundLogRow | null>(null)
-  const logs = useApi<{ rows: OutboundLogRow[] }>('/api/outbound', emptyOutbound)
-  const { toasts, pushToast } = useToast()
-  const dcOptions = customerDcs(data, form.customerId)
-  const productOptions = customerProducts(data, form.customerId)
-  const inventoryOptions = useMemo(
-    () => data.inventories.filter((row) =>
-      row.status === 'normal' &&
-      (!form.productId || row.product_id === form.productId) &&
-      (!form.warehouseId || row.warehouse_id === form.warehouseId) &&
-      n(row.available_qty_ton) > 0,
-    ),
-    [data.inventories, form.productId, form.warehouseId],
+  const [feasibility, setFeasibility] = useState<Feasibility | null>(null)
+  const dcOptions = useMemo(() => customerDcs(data, form.customerId), [data, form.customerId])
+  const productOptions = useMemo(() => customerProducts(data, form.customerId), [data, form.customerId])
+  const route = data.routes.find((row) => row.customer_id === form.customerId && row.dc_id === form.dcId && row.status === 'active')
+  const rows = useMemo(
+    () => [...data.actualPickups].sort((left, right) => `${right.outboundDate}${right.createdAt}`.localeCompare(`${left.outboundDate}${left.createdAt}`)),
+    [data.actualPickups],
   )
-  const warehouseOptions = useMemo(() => {
-    const ids = new Set(data.inventories
-      .filter((row) => !form.productId || row.product_id === form.productId)
-      .map((row) => row.warehouse_id))
-    return data.warehouses.filter((row) => row.status === 'active' && ids.has(row.id))
-  }, [data.inventories, data.warehouses, form.productId])
-  const selectedInventory = data.inventories.find((row) => row.id === form.inventoryId)
-  const availableQtyTon = selectedInventory
-    ? n(selectedInventory.available_qty_ton)
-    : inventoryOptions.reduce((sum, row) => sum + n(row.available_qty_ton), 0)
-  const requestedQtyTon = n(form.quantityTon)
-  const stockShortageMessage = requestedQtyTon > 0 && availableQtyTon < requestedQtyTon
-    ? `库存不足，当前 ${availableQtyTon.toLocaleString('zh-CN')} 吨，需 ${requestedQtyTon.toLocaleString('zh-CN')} 吨`
-    : ''
-  const canSubmit = Boolean(form.customerId && form.dcId && form.productId && form.warehouseId && form.pickupDate && requestedQtyTon > 0 && !stockShortageMessage)
+  const canSubmit = Boolean(form.customerId && form.dcId && form.productId && form.outboundDate && n(form.qtyTon) > 0)
 
   useEffect(() => {
     if (!form.customerId && customerOptions[0]) {
@@ -80,71 +58,55 @@ export function OutboundRegistrationPage({
       setForm((prev) => ({ ...prev, dcId: '' }))
     }
     if (form.productId && !productOptions.some((row) => row.id === form.productId)) {
-      setForm((prev) => ({ ...prev, productId: '', warehouseId: '', inventoryId: '' }))
+      setForm((prev) => ({ ...prev, productId: '' }))
     }
+    setFeasibility(null)
   }, [dcOptions, form.dcId, form.productId, productOptions])
+
+  async function checkFeasibility() {
+    setMessage('')
+    const result = await requestJson<Feasibility>('/api/actual-pickups/feasibility', {
+      method: 'POST',
+      body: JSON.stringify(form),
+    })
+    setFeasibility(result)
+    setMessage(result.canSave ? '库存满足实际提货' : '库存不足，请先手动调拨或修改大仓库存')
+    return result
+  }
 
   async function submit(event: React.FormEvent) {
     event.preventDefault()
     setMessage('')
-    if (stockShortageMessage) {
-      setMessage(stockShortageMessage)
-      pushToast(stockShortageMessage, 'error')
-      return
-    }
     setBusy(true)
     try {
-      await postJson('/api/outbound', {
-        ...form,
-        qtyTon: form.quantityTon,
-        occurredOn: form.pickupDate,
-        inventoryId: form.inventoryId || undefined,
-      })
+      await postJson('/api/actual-pickups', form)
       await onRecalculate()
-      await Promise.all([reload(), logs.reload()])
-      setForm((prev) => ({ ...prev, quantityTon: '', remark: '' }))
-      pushToast('出库登记已完成', 'success')
+      await reload()
+      setForm((prev) => ({ ...prev, qtyTon: '', remark: '' }))
+      setFeasibility(null)
+      setMessage('实际提货已保存')
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : '出库登记失败')
-      pushToast(error instanceof Error ? error.message : '出库登记失败', 'error')
+      setMessage(error instanceof Error ? error.message : '保存失败')
     } finally {
       setBusy(false)
     }
   }
 
-  async function undo(row: OutboundLogRow) {
-    setMessage('')
-    try {
-      if (!isWithinUndoWindow(row)) {
-        throw new Error('已超撤销窗口，请联系管理员')
-      }
-      await requestJson(`/api/outbound/${row.id}/undo`, { method: 'POST', body: JSON.stringify({}) })
-      await onRecalculate()
-      await Promise.all([reload(), logs.reload()])
-      pushToast('出库登记已撤销', 'success')
-      setPendingUndo(null)
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : '撤销失败')
-      pushToast(error instanceof Error ? error.message : '撤销失败', 'error')
-    }
-  }
-
   return (
     <Page
-      eyebrow="OUTBOUND"
-      title="出库登记"
-      action={<span className="muted">实际提货会同步写入最高优先级需求</span>}
+      eyebrow="ACTUAL PICKUP"
+      title="实际提货"
+      action={<span className="muted">库存不足时不能保存，只能先手动调拨或修改大仓库存</span>}
     >
-      <ToastContainer toasts={toasts} />
       <div className="stack">
         <Message value={message} />
-        <Panel title="登记出库" hint="库存不足时后端会拒绝提交，避免库存被扣成负数">
+        <Panel title="实际提货录入" hint="发货日期指我方大仓出库日期；服务大仓由客户 DC 映射自动确定">
           <form className="form-grid" onSubmit={(event) => void submit(event)}>
             <SelectField
               label="客户"
               required
               value={form.customerId}
-              onChange={(customerId) => setForm({ ...form, customerId, dcId: '', productId: '', warehouseId: '', inventoryId: '' })}
+              onChange={(customerId) => setForm({ ...form, customerId, dcId: '', productId: '' })}
               options={customerOptions.map((row) => ({ value: row.id, label: row.customer_name }))}
             />
             <SelectField
@@ -158,75 +120,47 @@ export function OutboundRegistrationPage({
               label="SKU"
               required
               value={form.productId}
-              onChange={(productId) => setForm({ ...form, productId, warehouseId: '', inventoryId: '' })}
-              options={productOptions.map((row) => ({ value: row.id, label: row.product_name }))}
+              onChange={(productId) => setForm({ ...form, productId })}
+              options={productOptions.map((row) => ({ value: row.id, label: `${row.product_name} / ${row.specification}` }))}
             />
-            <SelectField
-              label="港口大仓"
-              required
-              value={form.warehouseId}
-              onChange={(warehouseId) => setForm({ ...form, warehouseId, inventoryId: '' })}
-              options={warehouseOptions.map((row) => ({ value: row.id, label: warehouseName(data, row.id) }))}
-            />
-            <SelectField
-              label="库存行"
-              value={form.inventoryId}
-              onChange={(inventoryId) => setForm({ ...form, inventoryId })}
-              options={inventoryOptions.map((row) => ({ value: row.id, label: `${warehouseName(data, row.warehouse_id)} / 可用 ${n(row.available_qty_ton).toLocaleString('zh-CN')} 吨` }))}
-            />
-            <Field label="提货日期" required type="date" value={form.pickupDate} onChange={(pickupDate) => setForm({ ...form, pickupDate })} />
-            <Field label="出库吨数" required type="number" value={form.quantityTon} onChange={(quantityTon) => setForm({ ...form, quantityTon })} />
+            <Field label="发货日期" required type="date" value={form.outboundDate} onChange={(outboundDate) => setForm({ ...form, outboundDate })} />
+            <Field label="提货吨数" required type="number" value={form.qtyTon} onChange={(qtyTon) => setForm({ ...form, qtyTon })} />
             <Field label="备注" value={form.remark} onChange={(remark) => setForm({ ...form, remark })} />
             <div className="form-summary">
-              当前可用：<strong>{availableQtyTon.toLocaleString('zh-CN')}</strong> 吨
+              服务大仓：<strong>{route ? warehouseName(data, route.warehouse_id) : '-'}</strong>
+              {feasibility ? (
+                <span>
+                  可用 {ton(feasibility.availableQtyTon)} 吨，缺口 {ton(feasibility.shortageQtyTon)} 吨
+                </span>
+              ) : null}
             </div>
-            {stockShortageMessage ? <Message value={stockShortageMessage} /> : null}
+            {feasibility ? (
+              <div className="form-summary">
+                当前库存 {ton(feasibility.currentStockQtyTon)} 吨 / 已入仓船期 {ton(feasibility.inboundBeforeOutboundQtyTon)} 吨 / 已保存提货 {ton(feasibility.alreadyPostedPickupQtyTon)} 吨
+              </div>
+            ) : null}
             <div className="form-actions">
-              <button className="primary-button" type="submit" disabled={!canSubmit || busy}><Save size={15} />{busy ? '提交中' : '登记出库'}</button>
+              <button className="secondary-button" type="button" disabled={!canSubmit} onClick={() => void checkFeasibility()}><Search size={15} />校验库存</button>
+              <button className="primary-button" type="submit" disabled={!canSubmit || busy}><Save size={15} />{busy ? '保存中' : '保存实际提货'}</button>
             </div>
           </form>
         </Panel>
-        <Panel title="最近出库记录" hint="24 小时内可撤销；创建者本人或管理员可操作">
-          <DataTable rows={logs.data.rows as unknown as Record<string, unknown>[]} columns={[
-            { key: 'date', title: '提货日期', render: (row) => String(row.pickupDate).slice(0, 10) },
-            { key: 'customer', title: '客户', render: (row) => customerName(data, String(row.customerId)) },
-            { key: 'dc', title: 'DC', render: (row) => cleanDcDisplay(data.dcs.find((dc) => dc.id === row.dcId)?.dc_name, customerName(data, String(row.customerId))) },
-            { key: 'product', title: 'SKU', render: (row) => productName(data, String(row.productId)) },
-            { key: 'warehouse', title: '仓库', render: (row) => warehouseName(data, String(row.warehouseId)) },
-            { key: 'qty', title: '吨数', render: (row) => n(row.quantityTon).toLocaleString('zh-CN') },
-            { key: 'status', title: '状态', render: (row) => <Badge value={String(row.status)} /> },
-            {
-              key: 'action',
-              title: '操作',
-              render: (row) => {
-                const outbound = row as unknown as OutboundLogRow
-                if (outbound.status !== 'posted') return '-'
-                if (!isWithinUndoWindow(outbound)) return <span className="muted">已超撤销窗口，请联系管理员</span>
-                return (
-                  <button className="text-action" type="button" onClick={() => setPendingUndo(outbound)}>
-                    <RotateCcw size={13} />撤销
-                  </button>
-                )
-              },
-            },
-          ]} />
+        <Panel title="实际提货记录" hint="记录只用于计算，不自动扣减库存；库存调整由人工库存修改完成">
+          <DataTable
+            rows={rows as unknown as Record<string, unknown>[]}
+            columns={[
+              { key: 'date', title: '发货日期', render: (row) => String(row.outboundDate).slice(0, 10) },
+              { key: 'customer', title: '客户', render: (row) => customerName(data, String(row.customerId)) },
+              { key: 'dc', title: 'DC', render: (row) => cleanDcDisplay(data.dcs.find((dc) => dc.id === row.dcId)?.dc_name, customerName(data, String(row.customerId))) },
+              { key: 'product', title: 'SKU', render: (row) => productName(data, String(row.productId)) },
+              { key: 'warehouse', title: '服务大仓', render: (row) => warehouseName(data, String(row.warehouseId)) },
+              { key: 'qty', title: '吨数', render: (row) => ton(row.qtyTon) },
+              { key: 'boxes', title: '箱数', render: (row) => Number(row.boxQty ?? 0).toLocaleString('zh-CN') },
+              { key: 'status', title: '状态', render: (row) => <Badge value={String(row.status)} /> },
+            ]}
+          />
         </Panel>
       </div>
-      <ConfirmDialog
-        open={Boolean(pendingUndo)}
-        title="确认撤销出库"
-        message="撤销后会把库存数字加回，并取消这条出库对应的 actual_pickup 需求。"
-        impact={pendingUndo ? [
-          `${warehouseName(data, pendingUndo.warehouseId)} / ${productName(data, pendingUndo.productId)} +${n(pendingUndo.quantityTon).toLocaleString('zh-CN')} 吨`,
-          `${customerName(data, pendingUndo.customerId)} / ${cleanDcDisplay(data.dcs.find((dc) => dc.id === pendingUndo.dcId)?.dc_name, customerName(data, pendingUndo.customerId))} 的实际提货需求将标记为 cancelled`,
-        ] : []}
-        requiredText="确认"
-        confirmLabel="撤销出库"
-        onCancel={() => setPendingUndo(null)}
-        onConfirm={() => {
-          if (pendingUndo) void undo(pendingUndo)
-        }}
-      />
     </Page>
   )
 }

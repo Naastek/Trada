@@ -33,7 +33,7 @@ export type RouteInput = {
   customerId: string
   dcId: string
   warehouseId: string
-  routeRole: 'default' | 'backup'
+  routeRole: 'default'
   priority: number
   transportDays: number
 }

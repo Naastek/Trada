@@ -13,7 +13,7 @@ const params = {
   quotaPeriodGranularity: 'week' as const,
 }
 
-describe('three tier demand calculation helpers', () => {
+describe('customer plan calculation helpers', () => {
   it('uses configurable risk thresholds for shortages', () => {
     const result = calculateAllocationPlan({
       today: '2026-06-01',
@@ -23,7 +23,7 @@ describe('three tier demand calculation helpers', () => {
         customerId: 'CUST-001',
         dcId: 'TST-DC-001',
         productId: 'SKU-001',
-        sourceTier: 'actual_pickup',
+        sourceTier: 'customer_plan',
         demandDate: '2026-06-08',
         quantityTon: 100,
         safetyStockRatio: 0,
@@ -72,7 +72,7 @@ describe('three tier demand calculation helpers', () => {
           customerId: 'CUST-001',
           dcId: 'TST-DC-001',
           productId: 'SKU-001',
-          sourceTier: 'detailed_nearterm',
+          sourceTier: 'customer_plan',
           demandDate: '2026-06-08',
           quantityTon: 100,
           safetyStockRatio: 0,
@@ -82,7 +82,7 @@ describe('three tier demand calculation helpers', () => {
           customerId: 'CUST-001',
           dcId: 'TST-DC-001',
           productId: 'SKU-001',
-          sourceTier: 'detailed_nearterm',
+          sourceTier: 'customer_plan',
           demandDate: '2026-06-09',
           quantityTon: 100,
           safetyStockRatio: 0,
@@ -95,14 +95,12 @@ describe('three tier demand calculation helpers', () => {
       shipments: [],
       routes: [
         { customerId: 'CUST-001', dcId: 'TST-DC-001', warehouseId: 'WH-001', routeRole: 'default', priority: 1, transportDays: 1 },
-        { customerId: 'CUST-001', dcId: 'TST-DC-001', warehouseId: 'WH-002', routeRole: 'backup', priority: 2, transportDays: 1 },
       ],
       consumptionRates: new Map(),
     })
 
     expect(result.quotaSuggestions).toEqual([
-      expect.objectContaining({ warehouseId: 'WH-001', requiredQtyTon: 100, reservedQtyTon: 100, shortageQtyTon: 0 }),
-      expect.objectContaining({ warehouseId: 'WH-002', requiredQtyTon: 100, reservedQtyTon: 100, shortageQtyTon: 0 }),
+      expect.objectContaining({ warehouseId: 'WH-001', requiredQtyTon: 200, reservedQtyTon: 100, shortageQtyTon: 100 }),
     ])
   })
 

@@ -21,11 +21,13 @@ const backupTables = [
   'warehouses',
   'customer_dc_warehouse_routes',
   'parameters',
-  'demand_plans',
+  'customer_plans',
+  'customer_plan_splits',
+  'actual_pickups',
+  'business_calendar_days',
   'historical_sales',
   'inventories',
   'inventory_snapshots',
-  'outbound_logs',
   'shipments',
   'calculation_runs',
   'plan_snapshots',
@@ -42,7 +44,13 @@ type BackupPayload = {
 }
 
 const backupTableSet = new Set<string>(backupTables)
-const optionalBackupTableSet = new Set<string>(['plan_snapshots', 'outbound_logs'])
+const optionalBackupTableSet = new Set<string>([
+  'customer_plans',
+  'customer_plan_splits',
+  'actual_pickups',
+  'business_calendar_days',
+  'plan_snapshots',
+])
 const retiredParameterKeys = new Set(['planning_horizon_days', 'safety_stock_days', 'shipment_delay_alert_days'])
 
 function backupDir() {
@@ -142,16 +150,11 @@ function normalizeBackupRow(table: (typeof backupTables)[number], row: Record<st
         category: 'inventory',
       }
     }
-  }
-  if (table === 'demand_plans') {
-    const demandDate = row.demand_date
-    const demandType = String(row.demand_type ?? '')
-    return {
-      ...row,
-      demand_start_date: row.demand_start_date ?? demandDate,
-      demand_end_date: row.demand_end_date ?? demandDate,
-      demand_tier: row.demand_tier ?? (demandType === 'estimated' ? 'rough_midterm' : 'detailed_nearterm'),
-      granularity: row.granularity ?? 'day',
+    if (key === 'planning_buffer_pct') {
+      return { ...row, label: '计划安全库存放大比例', category: 'inventory' }
+    }
+    if (key === 'ciq_days') {
+      return { ...row, label: 'CIQ 发证周期', category: 'time' }
     }
   }
   return row

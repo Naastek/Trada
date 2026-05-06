@@ -33,8 +33,6 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
     customerId: string
     dcId: string
     warehouseId: string
-    routeRole: string
-    priority: string
     transportDays: string
     status: string
   }
@@ -55,7 +53,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
     demandSplitRatio: '0',
     status: 'active',
   }
-  const blankRoute: RouteForm = { customerId: selectedCustomerId, dcId: '', warehouseId: '', routeRole: 'default', priority: '1', transportDays: '2', status: 'active' }
+  const blankRoute: RouteForm = { customerId: selectedCustomerId, dcId: '', warehouseId: '', transportDays: '2', status: 'active' }
   const [customer, setCustomer] = useState(blankCustomer)
   const [binding, setBinding] = useState(blankBinding)
   const [dc, setDc] = useState(blankDc)
@@ -96,7 +94,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
 	    row.customer_id === selectedCustomerId &&
 	    data.products.some((product) => product.id === row.product_id && product.status === 'active'),
 	  )
-  const selectedRoutes = data.routes.filter((row) => row.customer_id === selectedCustomerId && row.route_role === 'default')
+  const selectedRoutes = data.routes.filter((row) => row.customer_id === selectedCustomerId)
   const selectedActiveRoutes = selectedRoutes.filter((row) => row.status === 'active')
   const bindingCustomerOptions = includeSelectedById(activeCustomerOptions, data.customers, binding.customerId)
   const bindingProductOptions = includeSelectedById(activeProductOptions, data.products, binding.productId)
@@ -124,7 +122,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
   )
   const routeSortLabels: Record<CustomerDcRouteSortField, string> = {
     dc: 'DC',
-    warehouse: '默认供应商/供货仓',
+    warehouse: '服务大仓',
     transportDays: '运输天数',
     safetyStock: '安全库存',
     demandSplit: '预估分摊',
@@ -141,7 +139,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
     routeFilters.warehouseId
       ? {
           key: 'warehouse',
-          label: `供货仓：${warehouseName(data, routeFilters.warehouseId)}`,
+          label: `服务大仓：${warehouseName(data, routeFilters.warehouseId)}`,
           onClear: () => setRouteFilters((prev) => ({ ...prev, warehouseId: '' })),
         }
       : null,
@@ -220,7 +218,6 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
       customerId: dcRow.customer_id,
       dcId: dcRow.id,
       warehouseId: routeRow?.warehouse_id ?? activeWarehouseOptions[0]?.id ?? '',
-      priority: String(routeRow?.priority ?? 1),
       transportDays: String(routeRow?.transport_days ?? 2),
       status: routeRow?.status ?? 'active',
     })
@@ -290,8 +287,8 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
     setMessage('')
     try {
       if (!dc.dcName.trim()) throw new Error('请填写 DC 名称')
-      if (dc.status === 'active' && !route.warehouseId) throw new Error('请选择默认供货仓')
-      const routePayload = { ...route, routeRole: 'default', status: dc.status === 'active' ? 'active' : 'inactive' }
+      if (dc.status === 'active' && !route.warehouseId) throw new Error('请选择服务大仓')
+      const routePayload = { ...route, status: dc.status === 'active' ? 'active' : 'inactive' }
       if (editingRouteId && dc.status !== 'active') {
         await patchJson(`/api/customer-dc-warehouse-routes/${editingRouteId}`, routePayload)
       }
@@ -306,7 +303,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
       await reload()
       setEditingDcId(null)
       setEditingRouteId(null)
-      setMessage('客户 DC 与默认供货仓已更新')
+      setMessage('客户 DC 与服务大仓已更新')
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '保存失败')
     }
@@ -443,7 +440,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
           </div>
         </Panel>
 
-        <Panel title={selectedCustomer ? `${selectedCustomer.customer_name} 配置` : '客户配置'} hint="当前客户的供应产品、客户 DC 与默认供货仓">
+        <Panel title={selectedCustomer ? `${selectedCustomer.customer_name} 配置` : '客户配置'} hint="当前客户的供应产品、客户 DC 与服务大仓">
           <div className="section-heading-row">
             <strong>正在供应产品</strong>
             <button className="primary-button" type="button" onClick={() => openBinding()}><Plus size={15} />添加供应产品</button>
@@ -508,13 +505,13 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
                 <input className="table-input table-input--wide" required value={dc.dcName} onChange={(event) => setDc({ ...dc, dcName: event.target.value })} />
               ) : String(row.dc_name),
             },
-            { key: 'warehouse', title: '默认供应商/供货仓', sortField: 'warehouse', filterActive: Boolean(routeFilters.warehouseId), filterControl: (
+            { key: 'warehouse', title: '服务大仓', sortField: 'warehouse', filterActive: Boolean(routeFilters.warehouseId), filterControl: (
               <TableFilterSelect
-                label="筛选默认供应商/供货仓"
+                label="筛选服务大仓"
                 value={routeFilters.warehouseId}
                 onChange={(warehouseId) => setRouteFilters((prev) => ({ ...prev, warehouseId }))}
                 options={data.warehouses.map((row) => ({ value: row.id, label: formatWarehouseName(row) }))}
-                allLabel="全部供应商/供货仓"
+                allLabel="全部服务大仓"
               />
             ), render: (row) => {
               const routeRow = row.route as RouteRow | null
@@ -570,12 +567,10 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
           ]} />
         </Panel>
 
-        <CollapsiblePanel title="当前客户全部映射记录" defaultOpen={false}>
+        <CollapsiblePanel title="当前客户全部服务大仓记录" defaultOpen={false}>
           <DataTable rows={selectedRoutes as unknown as Record<string, unknown>[]} columns={[
             { key: 'dc', title: 'DC', render: (row) => dcName(data, String(row.dc_id)) },
             { key: 'warehouse', title: '仓库', render: (row) => warehouseName(data, String(row.warehouse_id)) },
-            { key: 'role', title: '角色', render: (row) => String(row.route_role) },
-            { key: 'priority', title: '优先级', render: (row) => String(row.priority) },
             { key: 'days', title: '运输天数', render: (row) => `${String(row.transport_days)} 天` },
             { key: 'status', title: '映射状态', render: (row) => <Badge value={String(row.status)} /> },
           ]} />

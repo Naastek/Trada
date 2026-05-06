@@ -37,6 +37,13 @@ type DrillPayload = {
   }
 }
 
+function sourceLabel(value: unknown) {
+  if (value === 'customer_plan') return '客户计划'
+  if (value === 'actual_pickup') return '历史提货'
+  if (value === 'rough_midterm' || value === 'detailed_nearterm') return '历史计划'
+  return String(value ?? '-')
+}
+
 function rowKeyFor(lens: CoverageLens, row: CoverageBoardRow, product: CoverageProduct) {
   if (lens === 'customer_product') return `${row.customerId}::${product.productId}`
   return row.customerId
@@ -230,7 +237,7 @@ export function CoverageBoardPage({
               <>
                 <Panel title="生效需求" hint={`${drill.effectiveDemand?.totalQtyTon ?? '0.000'} 吨`}>
                   <DataTable rows={[drill.effectiveDemand ?? {}] as Record<string, unknown>[]} columns={[
-                    { key: 'tier', title: '来源档位', render: (row) => String(row.sourceTier ?? '-') },
+                    { key: 'tier', title: '需求来源', render: (row) => sourceLabel(row.sourceTier) },
                     { key: 'qty', title: '吨数', render: (row) => String(row.totalQtyTon ?? '-') },
                     { key: 'ids', title: '需求单', render: (row) => Array.isArray(row.sourceDemandIds) ? row.sourceDemandIds.join(', ') : '-' },
                   ]} />

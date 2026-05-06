@@ -1,7 +1,7 @@
 import { dateOnly, endOfIsoWeekNumber, getIsoWeek, resolvePeriod, startOfIsoWeekNumber, today, weekBuckets } from '../../shared/dates'
 import { toFixedTon, toNumber } from '../../shared/numbers'
 import type { Queryable } from '../../shared/types'
-import { listEffectiveDemandRows } from '../demand/demandService'
+import { listCustomerPlanDemandRows } from '../customerPlan/customerPlanService'
 
 export type CoverageLens = 'customer_product' | 'warehouse_product' | 'customer_dc'
 
@@ -163,7 +163,7 @@ function splitLabel(label: string) {
 
 async function loadCoverageData(pool: Queryable) {
   const [demands, allocations, shortages, alerts, quotas] = await Promise.all([
-    listEffectiveDemandRows(pool, { validOnly: true }),
+    listCustomerPlanDemandRows(pool, { validOnly: true }),
     pool.query<AllocationLookupRow>(
       `select a.*, c.customer_name, dc.dc_name, p.product_name, w.warehouse_name
        from allocations a

@@ -6,7 +6,7 @@ import { requireAuth, requireRole } from '../auth/permissions'
 import { calculateAllocationPlan } from './calculationEngine'
 import type { AlertParams, DemandInput, InventoryInput, RouteInput, ShipmentInput } from './calculationTypes'
 import type { Queryable, TransactionCapable } from '../../shared/types'
-import { listEffectiveDemandRows } from '../demand/demandService'
+import { listCustomerPlanDemandRows } from '../customerPlan/customerPlanService'
 import { getConsumptionRate } from '../inventory/inventoryService'
 import { getParameterNumber } from '../parameters/parameterService'
 import { logOperation } from '../operationLog/operationLogService'
@@ -71,6 +71,48 @@ async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => 
   }
 }
 
+async function listInvalidCustomerPlanSplits(pool: Queryable) {
+  const result = await pool.query<{
+    id: string
+    customer_id: string
+    dc_id: string
+    product_id: string
+    plan_start_date: unknown
+    buffered_qty_ton: string
+    invalid_reason: string
+  }>(
+    `select s.id,
+            s.customer_id,
+            s.dc_id,
+            s.product_id,
+            p.plan_start_date,
+            s.buffered_qty_ton,
+            case
+              when c.id is null then '客户不存在'
+              when product.id is null or product.status <> 'active' then '产品已停用'
+              when dc.id is null or dc.status <> 'active' then '客户 DC 归属不匹配'
+              when pcb.id is null then '该客户未供应该产品'
+              else '主数据异常'
+            end as invalid_reason
+     from customer_plan_splits s
+     join customer_plans p on p.id = s.plan_id
+     left join products product on product.id = s.product_id
+     left join customers c on c.id = s.customer_id
+     left join customer_dcs dc on dc.id = s.dc_id and dc.customer_id = s.customer_id
+     left join product_customer_bindings pcb on pcb.customer_id = s.customer_id and pcb.product_id = s.product_id
+     where p.status = 'active'
+       and (
+         c.id is null
+         or product.id is null
+         or product.status <> 'active'
+         or dc.id is null
+         or dc.status <> 'active'
+         or pcb.id is null
+       )`,
+  )
+  return result.rows
+}
+
 export function createCalculationRoutes() {
   const router = Router()
 
@@ -93,36 +135,8 @@ export function createCalculationRoutes() {
            )`,
         )
 
-        const invalidDemands = await client.query<{
-          id: string
-          customer_id: string
-          dc_id: string
-          product_id: string
-          demand_date: unknown
-          quantity_ton: string
-          invalid_reason: string
-        }>(
-          `select d.id, d.customer_id, d.dc_id, d.product_id, d.demand_date, d.quantity_ton,
-                  case
-                    when c.id is null then '客户不存在'
-                    when p.id is null then '产品已停用'
-                    when dc.id is null then '客户 DC 归属不匹配'
-                    when pcb.id is null then '该客户未供应该产品'
-                    else '主数据异常'
-                  end as invalid_reason
-           from demand_plans d
-           left join customers c
-             on c.id = d.customer_id
-           left join products p
-             on p.id = d.product_id and p.status = 'active'
-           left join customer_dcs dc
-             on dc.id = d.dc_id and dc.customer_id = d.customer_id and dc.status = 'active'
-           left join product_customer_bindings pcb
-             on pcb.customer_id = d.customer_id and pcb.product_id = d.product_id
-           where d.status = 'confirmed'
-             and (c.id is null or p.id is null or dc.id is null or pcb.id is null)`,
-        )
-        for (const invalid of invalidDemands.rows) {
+        const invalidCustomerPlanSplits = await listInvalidCustomerPlanSplits(client)
+        for (const invalid of invalidCustomerPlanSplits) {
           await client.query(
             `insert into alerts
               (id, calculation_run_id, alert_type, risk_level, customer_id, dc_id, product_id,
@@ -134,24 +148,25 @@ export function createCalculationRoutes() {
               invalid.customer_id,
               invalid.dc_id,
               invalid.product_id,
-              invalid.quantity_ton,
-              dateOnly(invalid.demand_date),
+              invalid.buffered_qty_ton,
+              dateOnly(invalid.plan_start_date),
               invalid.invalid_reason,
               '修正客户 DC 或客户供应产品后重新计算',
             ],
           )
         }
 
-        const effectiveDemands = await listEffectiveDemandRows(client, { validOnly: true })
+        const customerPlanDemands = await listCustomerPlanDemandRows(client, { validOnly: true })
         const inventories = await client.query<InventoryInput & {
           available_qty_ton: string
           onHandQtyTon: string
+          allocatedQtyTon: string
           safetyStockQtyTon: string
           frozenQtyTon: string
         }>(
           `select i.id, i.warehouse_id as "warehouseId", i.product_id as "productId", i.available_qty_ton
                   , i.on_hand_qty_ton as "onHandQtyTon", i.safety_stock_qty_ton as "safetyStockQtyTon",
-                  i.frozen_qty_ton as "frozenQtyTon"
+                  i.allocated_qty_ton as "allocatedQtyTon", i.frozen_qty_ton as "frozenQtyTon"
            from inventories i
            join products p on p.id = i.product_id and p.status = 'active'
            join warehouses w on w.id = i.warehouse_id and w.status = 'active'
@@ -159,7 +174,7 @@ export function createCalculationRoutes() {
         )
         const shipments = await client.query<ShipmentInput & { quantity_ton: string; expectedAvailableDate: unknown }>(
           `select s.id, s.target_warehouse_id as "warehouseId", s.product_id as "productId",
-                  s.quantity_ton, s.expected_available_date as "expectedAvailableDate", s.eta
+                  s.quantity_ton, coalesce(s.expected_warehouse_date, s.expected_available_date) as "expectedAvailableDate", s.eta
            from shipments s
            join products p on p.id = s.product_id and p.status = 'active'
            join warehouses w on w.id = s.target_warehouse_id and w.status = 'active'
@@ -172,7 +187,7 @@ export function createCalculationRoutes() {
            join customers c on c.id = r.customer_id
            join customer_dcs dc on dc.id = r.dc_id and dc.customer_id = r.customer_id and dc.status = 'active'
            join warehouses w on w.id = r.warehouse_id and w.status = 'active'
-           where r.status = 'active' and r.route_role in ('default', 'backup')
+           where r.status = 'active' and r.route_role = 'default'
            order by r.customer_id, r.dc_id, r.route_role, r.priority`,
         )
         const lookbackDays = await getParameterNumber(client, 'demand_consumption_lookback_days', 30)
@@ -187,7 +202,7 @@ export function createCalculationRoutes() {
         const result = calculateAllocationPlan({
           today: runDate,
           params: await getAlertParams(client),
-          demands: effectiveDemands.map((row): DemandInput => ({
+          demands: customerPlanDemands.map((row): DemandInput => ({
             id: row.source_demand_id,
             customerId: row.customer_id,
             dcId: row.dc_id,
@@ -199,8 +214,12 @@ export function createCalculationRoutes() {
           })),
           inventories: inventories.rows.map((row) => ({
             ...row,
-            availableQtyTon: toNumber(row.available_qty_ton),
+            availableQtyTon: Math.max(
+              0,
+              toNumber(row.onHandQtyTon) - toNumber(row.allocatedQtyTon) - toNumber(row.frozenQtyTon),
+            ),
             onHandQtyTon: toNumber(row.onHandQtyTon),
+            allocatedQtyTon: toNumber(row.allocatedQtyTon),
             safetyStockQtyTon: toNumber(row.safetyStockQtyTon),
             frozenQtyTon: toNumber(row.frozenQtyTon),
           })),
@@ -321,7 +340,7 @@ export function createCalculationRoutes() {
             [
               createId('QUOTA'),
               runId,
-              quota.demandId,
+              null,
               quota.customerId,
               quota.dcId,
               quota.warehouseId,

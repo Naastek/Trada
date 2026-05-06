@@ -187,11 +187,11 @@ describe('master data api', () => {
     ])
   })
 
-  it('allows backup warehouse routes while keeping default route ownership customer-scoped', async () => {
+  it('rejects backup warehouse routes and keeps one service warehouse per customer DC', async () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
-    const route = await agent
+    await agent
       .post('/api/customer-dc-warehouse-routes')
       .send({
         customerId: 'CUST-001',
@@ -200,26 +200,25 @@ describe('master data api', () => {
         routeRole: 'backup',
         priority: 2,
       })
+      .expect(400)
+
+    const route = await agent
+      .post('/api/customer-dc-warehouse-routes')
+      .send({
+        id: 'ROUTE-TST-DC-001-WH-002-ONLY',
+        customerId: 'CUST-001',
+        dcId: 'TST-DC-001',
+        warehouseId: 'WH-002',
+        transportDays: 2,
+      })
       .expect(201)
 
     expect(route.body.row).toMatchObject({
       customerId: 'CUST-001',
       dcId: 'TST-DC-001',
       warehouseId: 'WH-002',
-      routeRole: 'backup',
-      priority: 2,
+      transportDays: 2,
     })
-
-    await agent
-      .post('/api/customer-dc-warehouse-routes')
-      .send({
-        customerId: 'CUST-001',
-        dcId: 'TST-DC-001',
-        warehouseId: 'WH-008',
-        routeRole: 'backup',
-        priority: 0,
-      })
-      .expect(400)
 
     await agent
       .patch(`/api/customer-dc-warehouse-routes/${route.body.row.id}`)
@@ -341,20 +340,20 @@ describe('master data api', () => {
       .expect(400)
   })
 
-  it('deletes a current supply relation even when historical demands reference the same customer and product', async () => {
+  it('deletes a current supply relation while preserving existing customer plans for audit', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
     await agent
-      .post('/api/demands')
+      .post('/api/customer-plans')
       .send({
-        id: 'DEMAND-SUPPLY-DELETE',
+        id: 'PLAN-SUPPLY-DELETE',
         customerId: 'CUST-001',
-        dcId: 'TST-DC-001',
         productId: 'SKU-001',
-        demandType: 'precise',
-        demandDate: '2026-06-01',
-        quantityTon: 10,
+        planStartDate: '2026-06-01',
+        planEndDate: '2026-06-01',
+        totalQtyTon: 16,
+        splits: [{ dcId: 'TST-DC-001', splitQtyTon: 16 }],
       })
       .expect(201)
 
@@ -362,8 +361,8 @@ describe('master data api', () => {
 
     const binding = await pool.query("select 1 from product_customer_bindings where id = 'PCB-SKU-001-CUST-001'")
     expect(binding.rowCount).toBe(0)
-    const demand = await pool.query("select 1 from demand_plans where id = 'DEMAND-SUPPLY-DELETE'")
-    expect(demand.rowCount).toBe(1)
+    const plan = await pool.query("select 1 from customer_plans where id = 'PLAN-SUPPLY-DELETE'")
+    expect(plan.rowCount).toBe(1)
   })
 
   it('permanently deletes supply and route records that are no longer needed', async () => {
@@ -494,8 +493,7 @@ describe('master data api', () => {
       )
     `)
 
-    const demands = await agent.get('/api/demands').expect(200)
-    expect(demands.body.rows.some((row: { id: string }) => row.id === 'DEM-LEGACY-CANCELLED')).toBe(false)
+    await agent.get('/api/demands').expect(410)
     const shipments = await agent.get('/api/shipments').expect(200)
     expect(shipments.body.rows.some((row: { id: string }) => row.id === 'SHIP-LEGACY-DELETED')).toBe(false)
 
@@ -544,15 +542,15 @@ describe('master data api', () => {
       .send({ productId: 'SKU-HARD-BLOCK', customerId: 'CUST-001' })
       .expect(201)
     await agent
-      .post('/api/demands')
+      .post('/api/customer-plans')
       .send({
-        id: 'DEMAND-HARD-BLOCK',
+        id: 'PLAN-HARD-BLOCK',
         customerId: 'CUST-001',
-        dcId: 'TST-DC-001',
         productId: 'SKU-HARD-BLOCK',
-        demandType: 'precise',
-        demandDate: '2026-06-01',
-        quantityTon: 10,
+        planStartDate: '2026-06-01',
+        planEndDate: '2026-06-01',
+        totalQtyTon: 16,
+        splits: [{ dcId: 'TST-DC-001', splitQtyTon: 16 }],
       })
       .expect(201)
 

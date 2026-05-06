@@ -2,7 +2,7 @@ import { Router } from 'express'
 import { badRequest } from '../../shared/errors'
 import type { Queryable, TransactionCapable } from '../../shared/types'
 import { requireAuth, requireRole } from '../auth/permissions'
-import { createShipment, deleteShipment, updateShipment } from './shipmentService'
+import { calculateShipmentDates, createShipment, deleteShipment, updateShipment } from './shipmentService'
 
 function canConnect(pool: Queryable): pool is Queryable & TransactionCapable {
   return typeof (pool as Partial<TransactionCapable>).connect === 'function'
@@ -46,6 +46,13 @@ export function createShipmentRoutes() {
   router.post('/shipments', requireAuth, requireRole('admin', 'planner'), async (request, response, next) => {
     try {
       response.status(201).json({ row: await createShipment(request.pool, request.currentUser?.id, request.body) })
+    } catch (error) {
+      next(error)
+    }
+  })
+  router.post('/shipments/calculate-dates', requireAuth, async (request, response, next) => {
+    try {
+      response.json(await calculateShipmentDates(request.pool, request.body ?? {}))
     } catch (error) {
       next(error)
     }

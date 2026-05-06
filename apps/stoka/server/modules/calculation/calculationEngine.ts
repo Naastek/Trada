@@ -278,7 +278,7 @@ export function calculateAllocationPlan(input: CalculationInput): CalculationRes
         affectedQtyTon: requiredQtyTon,
         affectedDate: demand.demandDate,
         reason: '客户 DC 未配置供货仓映射',
-        suggestedAction: '维护该客户 DC 的默认供货仓映射',
+        suggestedAction: '维护该客户 DC 的服务大仓映射',
       })
       shortages.push({
         demandId: demand.id,
@@ -292,7 +292,7 @@ export function calculateAllocationPlan(input: CalculationInput): CalculationRes
         affectedWarehouseId: null,
         reason: '客户 DC 未配置供货仓映射',
         riskLevel: riskLevel(input.today, demand.demandDate, params),
-        suggestedAction: '先维护仓库映射，再重新计算',
+        suggestedAction: '先维护服务大仓映射，再重新计算',
       })
       continue
     }
@@ -307,7 +307,7 @@ export function calculateAllocationPlan(input: CalculationInput): CalculationRes
       lastWarehouseId = route.warehouseId
       const bucketKey = key(demand.productId, route.warehouseId)
       const inventoryBucket = inventoryBuckets.get(bucketKey) ?? []
-      const currentInventoryCanArrive = addDays(input.today, route.transportDays) <= demand.demandDate
+      const currentInventoryCanArrive = input.today <= demand.demandDate
       if (currentInventoryCanArrive) {
         for (const inventory of inventoryBucket) {
           if (remaining <= 0) break
@@ -325,7 +325,7 @@ export function calculateAllocationPlan(input: CalculationInput): CalculationRes
             sourceId: inventory.id,
             sourceWarehouseId: route.warehouseId,
             requiredDate: demand.demandDate,
-            availableDate: addDays(input.today, route.transportDays),
+            availableDate: input.today,
             allocatedQtyTon: qty,
           })
         }
@@ -334,7 +334,7 @@ export function calculateAllocationPlan(input: CalculationInput): CalculationRes
       const shipmentBucket = shipmentBuckets.get(bucketKey) ?? []
       for (const shipment of shipmentBucket) {
         if (remaining <= 0) break
-        const canArrive = addDays(shipment.expectedAvailableDate, route.transportDays) <= demand.demandDate
+        const canArrive = shipment.expectedAvailableDate <= demand.demandDate
         if (!canArrive) continue
         const qty = Math.min(remaining, shipment.quantityTon)
         if (qty <= 0) continue

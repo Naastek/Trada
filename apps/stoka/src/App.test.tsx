@@ -513,7 +513,7 @@ describe('App account management', () => {
             affected_qty_ton: null,
             affected_date: null,
             reason: '客户 DC 未配置供货仓映射',
-            suggested_action: '维护默认供货仓',
+            suggested_action: '维护服务大仓',
             status: 'completed',
             created_at: '2026-05-02T09:00:00.000Z',
           },

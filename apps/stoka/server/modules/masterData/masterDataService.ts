@@ -62,10 +62,10 @@ function rejectCustomerSupplyStatus(value: unknown): void {
   }
 }
 
-function routeRoleValue(value: unknown): 'default' | 'backup' {
+function routeRoleValue(value: unknown): 'default' {
   const routeRole = String(value ?? 'default')
-  if (routeRole !== 'default' && routeRole !== 'backup') {
-    badRequest('供货仓映射类型只能是 default 或 backup')
+  if (routeRole !== 'default') {
+    badRequest('每个客户 DC 只能绑定一个服务大仓')
   }
   return routeRole
 }
@@ -289,13 +289,15 @@ async function deleteProductPermanently(
     if (!oldValue) notFound('产品不存在')
 
     const usage = await client.query<{
-      demand_count: number
+      customer_plan_count: number
+      actual_pickup_count: number
       historical_sales_count: number
       inventory_count: number
       shipment_count: number
     }>(
       `select
-         (select count(*)::int from demand_plans where product_id = $1 and status not in ('cancelled', 'deleted')) as demand_count,
+         (select count(*)::int from customer_plans where product_id = $1 and status not in ('cancelled', 'deleted')) as customer_plan_count,
+         (select count(*)::int from actual_pickups where product_id = $1 and status not in ('cancelled', 'deleted')) as actual_pickup_count,
          (select count(*)::int from historical_sales where product_id = $1) as historical_sales_count,
          (select count(*)::int from inventories where product_id = $1) as inventory_count,
          (select count(*)::int from shipments where product_id = $1 and status not in ('cancelled', 'deleted')) as shipment_count`,
@@ -303,7 +305,8 @@ async function deleteProductPermanently(
     )
     const counts = usage.rows[0]
     const blockers = [
-      ['需求', counts.demand_count],
+      ['客户计划', counts.customer_plan_count],
+      ['实际提货', counts.actual_pickup_count],
       ['历史销量', counts.historical_sales_count],
       ['库存', counts.inventory_count],
       ['未来供应', counts.shipment_count],
@@ -411,17 +414,20 @@ export async function deleteCustomer(pool: Queryable, userId: string | undefined
     if (!oldValue) notFound('客户不存在')
 
     const usage = await client.query<{
-      demand_count: number
+      customer_plan_count: number
+      actual_pickup_count: number
       historical_sales_count: number
     }>(
       `select
-         (select count(*)::int from demand_plans where customer_id = $1 and status not in ('cancelled', 'deleted')) as demand_count,
+         (select count(*)::int from customer_plans where customer_id = $1 and status not in ('cancelled', 'deleted')) as customer_plan_count,
+         (select count(*)::int from actual_pickups where customer_id = $1 and status not in ('cancelled', 'deleted')) as actual_pickup_count,
          (select count(*)::int from historical_sales where customer_id = $1) as historical_sales_count`,
       [id],
     )
     const counts = usage.rows[0]
     const blockers = [
-      ['需求', counts.demand_count],
+      ['客户计划', counts.customer_plan_count],
+      ['实际提货', counts.actual_pickup_count],
       ['历史销量', counts.historical_sales_count],
     ].filter(([, count]) => Number(count) > 0)
     if (blockers.length > 0) {
@@ -537,16 +543,22 @@ export async function deleteWarehouse(pool: Queryable, userId: string | undefine
     if (!oldValue) notFound('仓库不存在')
 
     const usage = await client.query<{
+      customer_plan_count: number
+      actual_pickup_count: number
       inventory_count: number
       shipment_count: number
     }>(
       `select
+         (select count(*)::int from customer_plan_splits where warehouse_id = $1) as customer_plan_count,
+         (select count(*)::int from actual_pickups where warehouse_id = $1 and status not in ('cancelled', 'deleted')) as actual_pickup_count,
          (select count(*)::int from inventories where warehouse_id = $1) as inventory_count,
          (select count(*)::int from shipments where target_warehouse_id = $1 and status not in ('cancelled', 'deleted')) as shipment_count`,
       [id],
     )
     const counts = usage.rows[0]
     const blockers = [
+      ['客户计划', counts.customer_plan_count],
+      ['实际提货', counts.actual_pickup_count],
       ['库存', counts.inventory_count],
       ['未来供应', counts.shipment_count],
     ].filter(([, count]) => Number(count) > 0)
@@ -749,17 +761,20 @@ export async function deleteCustomerDc(pool: Queryable, userId: string | undefin
     if (!oldValue) notFound('客户 DC 不存在')
 
     const usage = await client.query<{
-      demand_count: number
+      customer_plan_count: number
+      actual_pickup_count: number
       historical_sales_count: number
     }>(
       `select
-         (select count(*)::int from demand_plans where dc_id = $1 and status not in ('cancelled', 'deleted')) as demand_count,
+         (select count(*)::int from customer_plan_splits where dc_id = $1) as customer_plan_count,
+         (select count(*)::int from actual_pickups where dc_id = $1 and status not in ('cancelled', 'deleted')) as actual_pickup_count,
          (select count(*)::int from historical_sales where dc_id = $1) as historical_sales_count`,
       [id],
     )
     const counts = usage.rows[0]
     const blockers = [
-      ['需求', counts.demand_count],
+      ['客户计划', counts.customer_plan_count],
+      ['实际提货', counts.actual_pickup_count],
       ['历史销量', counts.historical_sales_count],
     ].filter(([, count]) => Number(count) > 0)
     if (blockers.length > 0) {
@@ -792,18 +807,42 @@ async function deactivateOtherActiveDefaultRoutes(pool: Queryable, route: {
   routeRole: string
   status: string
 }) {
-  if (route.routeRole !== 'default' || route.status !== 'active') return
+  if (route.status !== 'active') return
   await pool.query(
     `update customer_dc_warehouse_routes
      set status = 'inactive',
          updated_at = now()
      where customer_id = $1
        and dc_id = $2
-       and route_role = 'default'
        and status = 'active'
        and id <> $3`,
     [route.customerId, route.dcId, route.id],
   )
+}
+
+export async function resolveActiveWarehouseRoute(pool: Queryable, customerId: string, dcId: string) {
+  const result = await pool.query<{ id: string; warehouse_id: string; transport_days: number }>(
+    `select id, warehouse_id, transport_days
+     from customer_dc_warehouse_routes
+     where customer_id = $1
+       and dc_id = $2
+       and status = 'active'
+     order by updated_at desc, id
+     limit 2`,
+    [customerId, dcId],
+  )
+  if (result.rows.length === 0) {
+    badRequest('该客户 DC 未绑定服务大仓')
+  }
+  if (result.rows.length > 1) {
+    badRequest('该客户 DC 存在多个服务大仓，请先保留一个有效映射')
+  }
+  const row = result.rows[0]
+  return {
+    routeId: row.id,
+    warehouseId: row.warehouse_id,
+    transportDays: Number(row.transport_days ?? 0),
+  }
 }
 
 export async function createCustomerDcWarehouseRoute(
@@ -811,46 +850,61 @@ export async function createCustomerDcWarehouseRoute(
   userId: string | undefined,
   input: Record<string, unknown>,
 ) {
-  const customerId = String(input.customerId)
-  const dcId = String(input.dcId)
-  const routeRole = routeRoleValue(input.routeRole)
-  await assertCustomerOwnsDc(pool, customerId, dcId)
-  await assertWarehouseActive(pool, String(input.warehouseId))
-  const id = String(input.id || createId('ROUTE'))
-  const payload = {
-    id,
-    customerId,
-    dcId,
-    warehouseId: String(input.warehouseId),
-    routeRole,
-    priority: integerNumber(input.priority, 1, '供货仓优先级', 1),
-    transportDays: integerNumber(input.transportDays, 0, '运输天数', 0),
-    status: statusValue(input.status),
-  }
-  await pool.query(
-    `insert into customer_dc_warehouse_routes
-      (id, customer_id, dc_id, warehouse_id, route_role, priority, transport_days, status)
-     values ($1, $2, $3, $4, $5, $6, $7, $8)`,
-    [
-      payload.id,
-      payload.customerId,
-      payload.dcId,
-      payload.warehouseId,
-      payload.routeRole,
-      payload.priority,
-      payload.transportDays,
-      payload.status,
-    ],
-  )
-  await deactivateOtherActiveDefaultRoutes(pool, payload)
-  await logOperation(pool, {
-    userId,
-    actionType: 'create',
-    objectType: 'customer_dc_warehouse_route',
-    objectId: id,
-    newValue: payload,
+  return withTransaction(pool, async (client) => {
+    const customerId = String(input.customerId)
+    const dcId = String(input.dcId)
+    const routeRole = routeRoleValue(input.routeRole)
+    await assertCustomerOwnsDc(client, customerId, dcId)
+    await assertWarehouseActive(client, String(input.warehouseId))
+    const id = String(input.id || createId('ROUTE'))
+    const payload = {
+      id,
+      customerId,
+      dcId,
+      warehouseId: String(input.warehouseId),
+      routeRole,
+      priority: 1,
+      transportDays: integerNumber(input.transportDays, 0, '运输天数', 0),
+      status: statusValue(input.status),
+    }
+    await client.query(
+      `insert into customer_dc_warehouse_routes
+        (id, customer_id, dc_id, warehouse_id, route_role, priority, transport_days, status)
+       values ($1, $2, $3, $4, $5, $6, $7, $8)
+       on conflict (customer_id, dc_id, warehouse_id) do update
+       set route_role = 'default',
+           priority = 1,
+           transport_days = excluded.transport_days,
+           status = excluded.status,
+           updated_at = now()`,
+      [
+        payload.id,
+        payload.customerId,
+        payload.dcId,
+        payload.warehouseId,
+        payload.routeRole,
+        payload.priority,
+        payload.transportDays,
+        payload.status,
+      ],
+    )
+    const saved = await client.query<{ id: string }>(
+      `select id from customer_dc_warehouse_routes
+       where customer_id = $1 and dc_id = $2 and warehouse_id = $3
+       limit 1`,
+      [payload.customerId, payload.dcId, payload.warehouseId],
+    )
+    payload.id = saved.rows[0]?.id ?? payload.id
+    await deactivateOtherActiveDefaultRoutes(client, payload)
+    await logOperation(client, {
+      userId,
+      actionType: 'create',
+      objectType: 'customer_dc_warehouse_route',
+      objectId: payload.id,
+      newValue: payload,
+    })
+    return payload
   })
-  return payload
 }
 
 export async function deleteCustomerDcWarehouseRoute(pool: Queryable, userId: string | undefined, id: string) {
@@ -893,7 +947,7 @@ export async function updateCustomerDcWarehouseRoute(
     dcId,
     warehouseId: String(input.warehouseId ?? oldValue.warehouse_id),
     routeRole,
-    priority: integerNumber(input.priority ?? oldValue.priority, 1, '供货仓优先级', 1),
+    priority: 1,
     transportDays: integerNumber(input.transportDays ?? oldValue.transport_days, 0, '运输天数', 0),
     status: statusValue(input.status, String(oldValue.status)),
   }

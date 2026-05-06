@@ -95,7 +95,7 @@ const productionParameterLabelMigration = 'production_parameter_label_2026_05_01
 const productCatalogMigration = 'product_catalog_tuweiyi_ziweiyi_2026_05_01'
 const productBindingMigration = 'product_customer_binding_scope_2026_05_01'
 const activeParameterDefaultsMigration = 'active_parameter_defaults_2026_05_02'
-const threeTierParameterDefaultsMigration = 'three_tier_parameter_defaults_2026_05_05'
+const planPickupParameterDefaultsMigration = 'plan_pickup_parameter_defaults_2026_05_06'
 
 const formDeskCompatibleUsers = [
   ['USER-JUNYU', 'junyu', '王钧宇', 'admin'],
@@ -108,8 +108,11 @@ const defaultParameters = [
   ['ocean_days', 30, '海运周期', 'time'],
   ['customs_days', 7, '清关周期', 'time'],
   ['port_to_warehouse_days', 3, '港到仓周期', 'time'],
-  ['inspection_delay_days', 0, '查验延误天数', 'time'],
+  ['inspection_delay_days', 0, '兼容字段：旧查验延误天数', 'time'],
+  ['ciq_days', 0, 'CIQ 发证周期', 'time'],
+  ['use_business_days_for_clearance', true, '清关和 CIQ 使用工作日', 'time'],
   ['safety_stock_ratio', 10, '默认安全库存比例', 'inventory'],
+  ['planning_buffer_pct', 120, '计划安全库存放大比例', 'inventory'],
   ['alert_runway_warning_days', 14, '库存见底预警天数 (P1)', 'alert'],
   ['alert_runway_critical_days', 7, '库存见底紧急天数 (P0)', 'alert'],
   ['overstock_dos_threshold_days', 60, '压仓 DOS 阈值', 'alert'],
@@ -522,10 +525,10 @@ async function applyActiveParameterDefaults(pool: Queryable): Promise<void> {
   )
 }
 
-async function applyThreeTierParameterDefaults(pool: Queryable): Promise<void> {
+async function applyPlanPickupParameterDefaults(pool: Queryable): Promise<void> {
   await ensureSeedDataMigrationsTable(pool)
   const applied = await pool.query('select 1 from seed_data_migrations where migration_name = $1', [
-    threeTierParameterDefaultsMigration,
+    planPickupParameterDefaultsMigration,
   ])
   if (applied.rowCount && applied.rowCount > 0) {
     return
@@ -546,7 +549,7 @@ async function applyThreeTierParameterDefaults(pool: Queryable): Promise<void> {
     `insert into seed_data_migrations (migration_name)
      values ($1)
      on conflict (migration_name) do nothing`,
-    [threeTierParameterDefaultsMigration],
+    [planPickupParameterDefaultsMigration],
   )
 }
 
@@ -676,7 +679,7 @@ export async function seedDatabase(pool: Queryable = createPool(), options: Seed
   await applyProductionParameterLabel(pool)
   await applyFutureSupplyParameterLabel(pool)
   await applyActiveParameterDefaults(pool)
-  await applyThreeTierParameterDefaults(pool)
+  await applyPlanPickupParameterDefaults(pool)
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

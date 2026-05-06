@@ -22,7 +22,7 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
     productionDays: string
     oceanDays: string
     customsDays: string
-    inspectionDelayDays: string
+    ciqDays: string
     portToWarehouseDays: string
     status: string
     remark: string
@@ -49,7 +49,7 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
     productionDays: parameterInputText(data, 'production_days', 15),
     oceanDays: parameterInputText(data, 'ocean_days', 30),
     customsDays: parameterInputText(data, 'customs_days', 7),
-    inspectionDelayDays: parameterInputText(data, 'inspection_delay_days', 0),
+    ciqDays: parameterInputText(data, 'ciq_days', 0),
     portToWarehouseDays: parameterInputText(data, 'port_to_warehouse_days', 3),
     status: 'planned',
     remark: '',
@@ -106,9 +106,9 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
     destination: '到港港口',
     warehouse: '目标仓',
     etd: 'ETD',
-    eta_available: 'ETA + 最快可用日',
+    eta_available: 'ETA + 预计入仓',
     eta: 'ETA',
-    available: '最快可用日',
+    available: '预计入仓',
     status: '状态',
     updated: '更新时间',
   }
@@ -198,7 +198,7 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
       productionDays: String(row.production_days),
       oceanDays: String(row.ocean_days),
       customsDays: String(row.customs_days),
-      inspectionDelayDays: String(row.inspection_delay_days),
+      ciqDays: String(row.ciq_days ?? row.inspection_delay_days ?? 0),
       portToWarehouseDays: String(row.port_to_warehouse_days),
       status: row.status,
       remark: row.remark ?? '',
@@ -321,7 +321,7 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
             <Field label="ETA" type="date" value={form.eta} onChange={(eta) => setForm({ ...form, eta })} />
             <Field label="ATA" type="date" value={form.ata} onChange={(ata) => setForm({ ...form, ata })} />
             <Field label="清关天数" type="number" value={form.customsDays} onChange={(customsDays) => setForm({ ...form, customsDays })} />
-            <Field label="查验延误" type="number" value={form.inspectionDelayDays} onChange={(inspectionDelayDays) => setForm({ ...form, inspectionDelayDays })} />
+            <Field label="CIQ 发证天数" type="number" value={form.ciqDays} onChange={(ciqDays) => setForm({ ...form, ciqDays })} />
             <Field label="港到仓天数" type="number" value={form.portToWarehouseDays} onChange={(portToWarehouseDays) => setForm({ ...form, portToWarehouseDays })} />
             <SelectField label="状态" value={form.status} onChange={(status) => setForm({ ...form, status })} options={shipmentStatusOptions} />
             <Field label="备注" value={form.remark} onChange={(remark) => setForm({ ...form, remark })} />
@@ -443,7 +443,9 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
               },
               { key: 'etd', title: 'ETD', sortField: 'etd', render: (row) => dateOnly(String(row.etd ?? '')) || '-' },
               { key: 'eta', title: 'ETA', sortField: 'eta_available', render: (row) => dateOnly(String(row.eta ?? '')) || '-' },
-              { key: 'available', title: '最快可用日', sortField: 'available', render: (row) => dateOnly(String(row.expected_available_date)) },
+              { key: 'customs', title: '清关完成', render: (row) => dateOnly(String(row.expected_customs_complete_date ?? row.expected_available_date)) },
+              { key: 'ciq', title: 'CIQ 发证', render: (row) => dateOnly(String(row.expected_ciq_certification_date ?? row.expected_available_date)) },
+              { key: 'available', title: '预计入仓', sortField: 'available', render: (row) => dateOnly(String(row.expected_warehouse_date ?? row.expected_available_date)) },
               { key: 'updated', title: '更新', sortField: 'updated', render: (row) => compactDateTime(String(row.updated_at ?? '')) },
               {
                 key: 'status',

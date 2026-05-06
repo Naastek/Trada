@@ -20,6 +20,13 @@ type DrillPayload = {
   alerts?: unknown[]
 }
 
+function sourceLabel(value: unknown) {
+  if (value === 'customer_plan') return '客户计划'
+  if (value === 'actual_pickup') return '历史提货'
+  if (value === 'rough_midterm' || value === 'detailed_nearterm') return '历史计划'
+  return String(value ?? '-')
+}
+
 function matrixLabelText(label: CoverageMatrixResponse['rows'][number]['label']) {
   return label.secondary ? `${label.primary} / ${label.secondary}` : label.primary
 }
@@ -122,7 +129,7 @@ export function WeeklyMatrixPage() {
             <Panel title="需求链路" hint={`${drill.demands?.length ?? 0} 条`}>
               <DataTable rows={(drill.demands ?? []) as Record<string, unknown>[]} columns={[
                 { key: 'date', title: '日期', render: (row) => String(row.demand_date ?? '-') },
-                { key: 'tier', title: '档位', render: (row) => String(row.source_tier ?? '-') },
+                { key: 'tier', title: '来源', render: (row) => sourceLabel(row.source_tier) },
                 { key: 'qty', title: '吨数', render: (row) => String(row.quantity_ton ?? '-') },
               ]} />
             </Panel>

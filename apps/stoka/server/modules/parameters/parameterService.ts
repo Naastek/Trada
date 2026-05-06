@@ -8,6 +8,7 @@ const integerDayParameterKeys = new Set([
   'customs_days',
   'port_to_warehouse_days',
   'inspection_delay_days',
+  'ciq_days',
 ])
 const boundedDayParameterKeys = new Set([
   'alert_runway_warning_days',
@@ -21,7 +22,8 @@ const boundedDayParameterKeys = new Set([
   'snapshot_retention_days',
 ])
 const riskLeadKeys = ['risk_lead_p0_days', 'risk_lead_p1_days', 'risk_lead_p2_days'] as const
-const nonNegativeNumberParameterKeys = new Set(['safety_stock_ratio'])
+const nonNegativeNumberParameterKeys = new Set(['safety_stock_ratio', 'planning_buffer_pct'])
+const booleanParameterKeys = new Set(['use_business_days_for_clearance'])
 const quotaGranularityValues = new Set(['week', 'month'])
 
 function validatedParameterValue(key: string, value: unknown) {
@@ -50,6 +52,12 @@ function validatedParameterValue(key: string, value: unknown) {
       badRequest('大仓额度周期粒度只支持 week 或 month')
     }
     return text
+  }
+  if (booleanParameterKeys.has(key)) {
+    if (typeof value === 'boolean') return value
+    if (String(value) === 'true') return true
+    if (String(value) === 'false') return false
+    badRequest('开关参数只能是 true 或 false')
   }
   return value
 }
