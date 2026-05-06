@@ -165,6 +165,25 @@ CREATE TABLE IF NOT EXISTS inventory_snapshots (
   UNIQUE(warehouse_id, product_id, snapshot_at)
 );
 
+CREATE TABLE IF NOT EXISTS outbound_logs (
+  id text PRIMARY KEY,
+  customer_id text NOT NULL REFERENCES customers(id),
+  dc_id text NOT NULL REFERENCES customer_dcs(id),
+  warehouse_id text NOT NULL REFERENCES warehouses(id),
+  product_id text NOT NULL REFERENCES products(id),
+  inventory_id text NOT NULL REFERENCES inventories(id),
+  demand_id text NOT NULL REFERENCES demand_plans(id),
+  quantity_ton numeric(12,3) NOT NULL,
+  pickup_date date NOT NULL,
+  status text NOT NULL DEFAULT 'posted',
+  created_by text REFERENCES users(id),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  undone_by text REFERENCES users(id),
+  undone_at timestamptz,
+  remark text,
+  FOREIGN KEY (customer_id, dc_id) REFERENCES customer_dcs(customer_id, id)
+);
+
 CREATE TABLE IF NOT EXISTS shipments (
   id text PRIMARY KEY,
   shipment_code text NOT NULL UNIQUE,
@@ -196,6 +215,14 @@ CREATE TABLE IF NOT EXISTS calculation_runs (
   id text PRIMARY KEY,
   triggered_by text REFERENCES users(id),
   created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS plan_snapshots (
+  id text PRIMARY KEY,
+  calculation_run_id text NOT NULL REFERENCES calculation_runs(id),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  summary_json jsonb NOT NULL,
+  pinned boolean NOT NULL DEFAULT false
 );
 
 CREATE TABLE IF NOT EXISTS allocations (

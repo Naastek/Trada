@@ -42,7 +42,7 @@ rsync -az --delete \
   --exclude='/dist-server/' \
   --exclude='/**/dist-server/' \
   --exclude='/coverage/' \
-  --exclude='/**/coverage/' \
+  --exclude='/apps/*/coverage/' \
   --exclude='/tmp/' \
   --exclude='/output/' \
   --exclude='/outputs/' \

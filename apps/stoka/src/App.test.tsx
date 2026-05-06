@@ -87,7 +87,8 @@ describe('App account management', () => {
       configurable: true,
       value: localStorageMock,
     })
-    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'dashboard')
+    window.history.replaceState(null, '', '/stoka/')
+    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'coverage_board')
     vi.spyOn(window, 'confirm').mockReturnValue(true)
   })
 
@@ -154,7 +155,7 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '首页总览看板' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '覆盖看板' })).toBeInTheDocument()
     await userEvent.click(screen.getByTitle('退出'))
 
     expect(await screen.findByRole('heading', { name: 'PassAuth 登录' })).toBeInTheDocument()
@@ -179,7 +180,7 @@ describe('App account management', () => {
 
     const { container } = render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '首页总览看板' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '覆盖看板' })).toBeInTheDocument()
 
     const switcher = container.querySelector('.sidebar-app-switch')
     expect(switcher).not.toBeNull()
@@ -209,13 +210,30 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '首页总览看板' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '覆盖看板' })).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
 
     expect(screen.getByRole('menuitem', { name: 'Stoka 计划' })).toHaveAttribute('href', '/stoka/')
     expect(screen.getByRole('menuitem', { name: 'FormDesk 制单' })).toHaveAttribute('href', '/formdesk/')
     expect(screen.getByRole('menuitem', { name: 'PassAuth 账号' })).toHaveAttribute('href', '/passauth/')
+  })
+
+  it('redirects the legacy dashboard view to the coverage board', async () => {
+    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'dashboard')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input) === '/api/me') {
+        return jsonResponse({ user: adminUser })
+      }
+      return rowsResponse()
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '覆盖看板' })).toBeInTheDocument()
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('legacy view "dashboard"'))
+    expect(window.localStorage.setItem).toHaveBeenCalledWith('stoka:active-view:USER-ADMIN', 'coverage_board')
   })
 
   it('does not expose local account management in Stoka', async () => {
@@ -235,7 +253,7 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '首页总览看板' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '覆盖看板' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '账号管理' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '账号管理' })).not.toBeInTheDocument()
     expect(requests.map((request) => request.url)).not.toContain('/api/users')
@@ -258,7 +276,7 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '首页总览看板' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '覆盖看板' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '操作日志' })).not.toBeInTheDocument()
     expect(requests).not.toContain('/api/operation-logs')
   })
@@ -794,7 +812,7 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '客户中心' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '客户工作台' })).toBeInTheDocument()
     const suppliedRow = screen.getByRole('row', { name: /土维艺起酥油/ })
 
     expect(within(suppliedRow).getByRole('button', { name: '删除' })).toBeInTheDocument()
@@ -882,7 +900,7 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '客户中心' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '客户工作台' })).toBeInTheDocument()
     const dcRow = screen.getAllByRole('row', { name: /华东/ })[0]
 
     expect(within(dcRow).getByText('0.1')).toBeInTheDocument()
@@ -1018,7 +1036,7 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '客户中心' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '客户工作台' })).toBeInTheDocument()
     const customerListHeading = await screen.findByRole('heading', { name: '客户列表' })
     const switchHeading = screen.getByRole('heading', { name: '切换客户' })
     const selectedConfigHeading = await screen.findByRole('heading', { name: '塔斯汀 配置' })

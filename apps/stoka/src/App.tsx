@@ -1,24 +1,30 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowLeftRight, ChevronDown, LogOut, Menu, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
 import { User, ThemeMode } from './types'
-import { navGroups, defaultActiveView, APP_SWITCH_OPTIONS, ResultWorkspaceTab, resultTabFromView, normalizeActiveView, canAccessNavItem, canAccessView, readStoredActiveView, readStoredResultTab, writeStoredResultTab, writeStoredActiveView, readStoredTheme, writeStoredTheme } from './navigation'
+import { navGroups, defaultActiveViewForRole, APP_SWITCH_OPTIONS, ResultWorkspaceTab, resultTabFromView, normalizeActiveView, canAccessNavItem, canAccessView, readStoredActiveView, readStoredResultTab, writeStoredResultTab, writeStoredActiveView, readStoredTheme, writeStoredTheme } from './navigation'
 import { requestErrorStatus, requestErrorMessage, requestJson, revokePassAuthSession } from './api/client'
 import { useAppData } from './hooks/useAppData'
+import { useViewState } from './hooks/useViewState'
 import { PassAuthRedirectPage, AccessDeniedPage } from './pages/auth/AuthPages'
-import { DashboardPage } from './pages/overview/DashboardPage'
+import { CoverageBoardPage } from './pages/workbench/CoverageBoardPage'
+import { WeeklyMatrixPage } from './pages/workbench/WeeklyMatrixPage'
+import { SnapshotDiffPage } from './pages/workbench/SnapshotDiffPage'
+import { ComponentDemoPage } from './pages/workbench/ComponentDemoPage'
 import { ResultPage } from './pages/analytics/ResultPage'
 import { InventoryTimelinePage } from './pages/analytics/InventoryTimelinePage'
 import { DemandPage } from './pages/entry/DemandPage'
 import { InventoryPage } from './pages/entry/InventoryPage'
 import { QuotaPage } from './pages/entry/QuotaPage'
 import { ShipmentPage } from './pages/entry/ShipmentPage'
+import { OutboundRegistrationPage } from './pages/entry/OutboundRegistrationPage'
 import { ParameterPage } from './pages/config/ParameterPage'
 import { MasterDataPage } from './pages/config/MasterDataPage'
 import { CustomerCenterPage } from './pages/config/CustomerCenterPage'
+import { CustomerWorkbenchPage } from './pages/config/CustomerWorkbenchPage'
 import { SystemSettingsPage } from './pages/system/SystemSettingsPage'
 import { LogsPage } from './pages/system/LogsPage'
 export function AppShell({ user, onLogout }: { user: User; onLogout: () => void }) {
-  const [activeView, setActiveView] = useState(() => readStoredActiveView(user))
+  const [activeView, setActiveView] = useViewState(readStoredActiveView(user))
   const [resultTab, setResultTab] = useState<ResultWorkspaceTab>(() => readStoredResultTab(user))
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem('stoka:sidebar') === 'collapsed')
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
@@ -35,7 +41,7 @@ export function AppShell({ user, onLogout }: { user: User; onLogout: () => void 
     [user.role],
   )
   const activeViewLabel = useMemo(
-    () => visibleNavGroups.flatMap((group) => group.items).find((item) => item.id === activeView)?.label ?? '总览看板',
+    () => visibleNavGroups.flatMap((group) => group.items).find((item) => item.id === activeView)?.label ?? '覆盖看板',
     [activeView, visibleNavGroups],
   )
 
@@ -62,11 +68,11 @@ export function AppShell({ user, onLogout }: { user: User; onLogout: () => void 
     }
 
     if (!canAccessView(normalizedView, user.role)) {
-      setActiveView(defaultActiveView)
+      setActiveView(defaultActiveViewForRole(user.role))
       return
     }
     writeStoredActiveView(user, normalizedView)
-  }, [activeView, user])
+  }, [activeView, setActiveView, user])
 
   useEffect(() => {
     setMobileMenuOpen(false)
@@ -92,8 +98,16 @@ export function AppShell({ user, onLogout }: { user: User; onLogout: () => void 
     }
 
     switch (activeView) {
+      case 'coverage_board':
+        return <CoverageBoardPage onRecalculate={() => recalculate()} busy={busy} />
+      case 'weekly_matrix':
+        return <WeeklyMatrixPage />
+      case 'snapshot_diff':
+        return <SnapshotDiffPage />
+      case 'component_demo':
+        return <ComponentDemoPage />
       case 'dashboard':
-        return <DashboardPage data={data} onRecalculate={recalculate} busy={busy} />
+        return <CoverageBoardPage onRecalculate={() => recalculate()} busy={busy} />
       case 'result':
         return <ResultPage data={data} onRecalculate={recalculate} busy={busy} activeTab={resultTab} onTabChange={setResultTab} />
       case 'parameters':
@@ -111,7 +125,9 @@ export function AppShell({ user, onLogout }: { user: User; onLogout: () => void 
           />
         )
       case 'demands':
-        return <DemandPage data={data} reload={reload} />
+        return <DemandPage data={data} reload={reload} onOpenOutbound={() => setActiveView('outbound_registration')} />
+      case 'outbound_registration':
+        return <OutboundRegistrationPage data={data} reload={reload} onRecalculate={() => recalculate()} />
       case 'inventory':
         return <InventoryPage data={data} reload={reload} />
       case 'inventoryTimeline':
@@ -130,10 +146,12 @@ export function AppShell({ user, onLogout }: { user: User; onLogout: () => void 
         return <MasterDataPage data={data} reload={reload} />
       case 'customers':
         return <CustomerCenterPage data={data} reload={reload} />
+      case 'customer_workbench':
+        return <CustomerWorkbenchPage data={data} reload={reload} />
       case 'logs':
         return <LogsPage data={data} />
       default:
-        return <DashboardPage data={data} onRecalculate={recalculate} busy={busy} />
+        return <CoverageBoardPage onRecalculate={() => recalculate()} busy={busy} />
     }
   }
 

@@ -1,4 +1,4 @@
-import { ClipboardList, Cog, FileClock, Home, ListFilter, Package, Search, Ship, SlidersHorizontal, Users, Warehouse } from 'lucide-react'
+import { BarChart3, ClipboardList, Cog, FileClock, Grid3X3, History, Home, ListFilter, Package, Search, Ship, SlidersHorizontal, Truck, Users, Warehouse } from 'lucide-react'
 import { User, ThemeMode, themeModes, defaultThemeMode, themeStoragePrefix, legacyThemeStorageKey } from './types'
 export type NavItem = {
   id: string
@@ -15,45 +15,47 @@ export type NavGroup = {
 
 export const navGroups: NavGroup[] = [
   {
-    label: '看板',
+    label: '工作台',
     items: [
-      { id: 'dashboard', label: '总览看板', icon: Home },
+      { id: 'coverage_board', label: '覆盖看板', icon: Home },
+      { id: 'weekly_matrix', label: '周度矩阵', icon: Grid3X3 },
+      { id: 'snapshot_diff', label: '快照对比', icon: History, roles: ['admin', 'planner'] },
     ],
   },
   {
     label: '数据录入',
     items: [
       { id: 'demands', label: '客户需求', icon: ClipboardList },
+      { id: 'outbound_registration', label: '出库登记', icon: Truck, roles: ['admin', 'planner'] },
       { id: 'inventory', label: '当前库存', icon: Warehouse },
-      { id: 'inventoryTimeline', label: '库存水位', icon: FileClock },
       { id: 'shipments', label: '未来供应', icon: Ship },
       { id: 'quotas', label: '仓库额度', icon: ListFilter },
     ],
   },
   {
-    label: '结果工作区',
+    label: '分析',
     items: [
       { id: 'result', label: '结果工作区', icon: Search },
+      { id: 'inventoryTimeline', label: '库存水位', icon: BarChart3 },
     ],
   },
   {
-    label: '基础配置',
+    label: '配置',
     items: [
-      { id: 'customers', label: '客户中心', icon: Users },
+      { id: 'customer_workbench', label: '客户工作台', icon: Users },
       { id: 'master', label: '产品与仓库', icon: Package },
       { id: 'parameters', label: '参数管理', icon: SlidersHorizontal },
-    ],
-  },
-  {
-    label: '系统管理',
-    items: [
       { id: 'settings', label: '系统设置', icon: Cog },
       { id: 'logs', label: '操作日志', icon: FileClock, roles: ['admin', 'planner'] },
     ],
   },
 ]
 
-export const defaultActiveView = 'dashboard'
+export const defaultActiveView = 'coverage_board'
+export function defaultActiveViewForRole(role: string) {
+  void role
+  return defaultActiveView
+}
 export const APP_SWITCH_OPTIONS = [
   { href: '/stoka/', label: 'Stoka', description: '计划', current: true },
   { href: '/formdesk/', label: 'FormDesk', description: '制单' },
@@ -70,12 +72,18 @@ export const legacyResultViewTabs: Record<string, ResultWorkspaceTab> = {
   alerts: 'alerts',
 }
 
+export const legacyViewRedirects: Record<string, string> = {
+  dashboard: 'coverage_board',
+  customers: 'customer_workbench',
+}
+
 export function resultTabFromView(viewId: string): ResultWorkspaceTab | null {
   return legacyResultViewTabs[viewId] ?? null
 }
 
 export function normalizeActiveView(viewId: string) {
-  return resultTabFromView(viewId) ? 'result' : viewId
+  if (resultTabFromView(viewId)) return 'result'
+  return legacyViewRedirects[viewId] ?? viewId
 }
 
 export function activeViewStorageKey(user: User) {
@@ -99,16 +107,24 @@ export function canAccessNavItem(item: NavItem, role: string) {
 }
 
 export function canAccessView(viewId: string, role: string) {
+  if (viewId === 'component_demo') return true
   return navGroups.some((group) => group.items.some((item) => item.id === viewId && canAccessNavItem(item, role)))
 }
 
 export function readStoredActiveView(user: User) {
   try {
-    const storedView = localStorage.getItem(activeViewStorageKey(user))
+    if (window.location.pathname.endsWith('/_components')) {
+      return 'component_demo'
+    }
+    const urlView = new URLSearchParams(window.location.search).get('view')
+    const storedView = urlView || localStorage.getItem(activeViewStorageKey(user))
+    if (storedView && legacyViewRedirects[storedView]) {
+      console.warn(`[Stoka] legacy view "${storedView}" redirected to "${legacyViewRedirects[storedView]}"`)
+    }
     const normalizedView = storedView ? normalizeActiveView(storedView) : ''
-    return normalizedView && canAccessView(normalizedView, user.role) ? normalizedView : defaultActiveView
+    return normalizedView && canAccessView(normalizedView, user.role) ? normalizedView : defaultActiveViewForRole(user.role)
   } catch {
-    return defaultActiveView
+    return defaultActiveViewForRole(user.role)
   }
 }
 

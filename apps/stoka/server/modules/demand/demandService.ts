@@ -199,6 +199,7 @@ type EffectiveDemandRow = {
   quantity_ton: string
   source_tier: string
   source_demand_id: string
+  source_demand_ids?: string[]
   safety_stock_ratio?: string
   customer_name?: string
   dc_name?: string
@@ -206,7 +207,7 @@ type EffectiveDemandRow = {
 }
 
 export function expandEffectiveDemandRows(rows: RawEffectiveDemandRow[]): EffectiveDemandRow[] {
-  const effectiveRows = new Map<string, EffectiveDemandRow & { priority: number; updatedAt: number }>()
+  const effectiveRows = new Map<string, EffectiveDemandRow & { priority: number; updatedAt: number; sourceDemandIds: string[] }>()
 
   for (const row of rows) {
     const start = dateOnly(row.demand_start_date)
@@ -219,6 +220,12 @@ export function expandEffectiveDemandRows(rows: RawEffectiveDemandRow[]): Effect
     for (let cursor = start; cursor <= end; cursor = addDays(cursor, 1)) {
       const key = `${row.customer_id}::${row.dc_id}::${row.product_id}::${cursor}`
       const current = effectiveRows.get(key)
+      if (current?.source_tier === 'actual_pickup' && row.demand_tier === 'actual_pickup' && current.priority === priority) {
+        current.quantity_ton = toFixedTon(toNumber(current.quantity_ton) + dailyQuantity)
+        current.sourceDemandIds.push(row.id)
+        current.updatedAt = Math.max(current.updatedAt, updatedAt)
+        continue
+      }
       if (current && (current.priority < priority || (current.priority === priority && current.updatedAt >= updatedAt))) {
         continue
       }
@@ -230,6 +237,7 @@ export function expandEffectiveDemandRows(rows: RawEffectiveDemandRow[]): Effect
         quantity_ton: toFixedTon(dailyQuantity),
         source_tier: row.demand_tier,
         source_demand_id: row.id,
+        sourceDemandIds: [row.id],
         safety_stock_ratio: row.safety_stock_ratio,
         customer_name: row.customer_name,
         dc_name: row.dc_name,
@@ -249,6 +257,7 @@ export function expandEffectiveDemandRows(rows: RawEffectiveDemandRow[]): Effect
       quantity_ton: row.quantity_ton,
       source_tier: row.source_tier,
       source_demand_id: row.source_demand_id,
+      source_demand_ids: row.sourceDemandIds,
       safety_stock_ratio: row.safety_stock_ratio,
       customer_name: row.customer_name,
       dc_name: row.dc_name,
@@ -606,6 +615,9 @@ export async function updateDemand(
   const current = await pool.query<Record<string, string | null>>('select * from demand_plans where id = $1', [id])
   const oldValue = current.rows[0]
   if (!oldValue) notFound('需求不存在')
+  if (oldValue.source === 'outbound_registration') {
+    badRequest('出库登记生成的实际提货需求不能直接编辑，请通过出库撤销处理')
+  }
   if (oldValue.status === 'cancelled' || oldValue.status === 'superseded') {
     badRequest('已删除或已被覆盖需求不能修改')
   }
@@ -690,6 +702,9 @@ export async function deleteDemand(pool: Queryable, userId: string | undefined, 
   const current = await pool.query<Record<string, unknown>>('select * from demand_plans where id = $1', [id])
   const oldValue = current.rows[0]
   if (!oldValue) notFound('需求不存在')
+  if (oldValue.source === 'outbound_registration') {
+    badRequest('出库登记生成的实际提货需求不能直接删除，请通过出库撤销处理')
+  }
   await pool.query('delete from allocations where demand_id = $1', [id])
   await pool.query('delete from shortages where demand_id = $1', [id])
   await pool.query('delete from demand_plans where id = $1', [id])

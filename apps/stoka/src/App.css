@@ -1,6 +1,8 @@
 @import './styles/tokens-controls.css';
+@import './styles/statusTokens.css';
 @import './styles/shell.css';
 @import './styles/workspace-layout.css';
 @import './styles/tables.css';
+@import './styles/workbench.css';
 @import './styles/status-config.css';
 @import './styles/settings-responsive.css';

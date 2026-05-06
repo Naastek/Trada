@@ -4,7 +4,7 @@
 
 > 进行中的演进计划见 [docs/architecture/stoka-three-tier-demand-plan.md](../architecture/stoka-three-tier-demand-plan.md)（三档需求覆盖 + 实时库存 runway + 大仓额度预留）。本文件中的「需求类型」「预警阈值」「计算引擎输入」等描述将在该计划落地后同步更新。
 >
-> 业务驱动的 UX 重构方案（客户覆盖面板 / 周度矩阵 / 计划对比 / 演示模式 / 角色权限矩阵）见 [docs/ui/stoka-ux-redesign-plan.md](../ui/stoka-ux-redesign-plan.md)。本文件「UI 风格」「基础角色」章节将在该方案落地后同步更新。
+> 业务驱动的 UX 重构方案（客户覆盖面板 / 周度矩阵 / 计划对比 / 出库登记 / 角色权限矩阵）见 [docs/ui/stoka-ux-redesign-plan.md](../ui/stoka-ux-redesign-plan.md)。当前 UI 风格章节已同步工作台、覆盖率状态和出库登记规则。
 
 ## 三档需求覆盖规则
 
@@ -18,6 +18,7 @@
 
 - 覆盖键为 `(customer_id, dc_id, product_id, day)`；同日生效需求取命中该日的最高档行。
 - 同档位重复录入时，旧行写 `status='superseded'`，`supersedes_demand_id` 指向新行；新行保持 `status='confirmed'`。
+- `source='outbound_registration'` 的 `actual_pickup` 是例外：每次出库登记保留一条独立 demand 行，同日多次出库按吨数相加；撤销时只把对应 demand 行标记为 `cancelled`。
 - 历史档行不删除，用于审计与回溯，UI 也应能查看被覆盖的旧行。
 - 计算引擎只读 `effective_demand` 生效需求视图，不直接把三档原始行全部并入计算。
 - 同档跨周期重录按整条覆盖处理：时间区间相交即旧行整条 `superseded`，不做半覆盖拆行。
@@ -27,7 +28,7 @@
 实时库存规则：
 
 - 大仓库存以 `inventories` 为权威；每次写入必须在同事务内追加 `inventory_snapshots` 时间序列。
-- 消耗速率优先按最近 N 天 `actual_pickup` 求和除以 N；若为 0，则 fallback 到同窗口 `allocations`。
+- 消耗速率优先按最近 N 天 `outbound_logs` 的真实出库仓求和除以 N；若无出库日志，则 fallback 到手工 `actual_pickup`，再 fallback 到同窗口 `allocations`。
 - `runway = (on_hand_qty_ton - safety_stock_qty_ton - frozen_qty_ton) / daily_consumption_rate`。
 - 消耗速率为 0 时 runway 视为无限，不生成库存见底预警。
 - 大仓额度按 `parameters.quota_period_granularity` 聚合，默认按周。
@@ -220,6 +221,8 @@ MVP 默认规则：
 - 上传备份文件。
 - 执行数据库恢复。
 - 删除或清理备份文件。
+- 出库登记和出库撤销。
+- 计划快照标记重要或取消标记。
 
 每条日志应记录：
 
@@ -246,6 +249,8 @@ UI 备份范围不包含：
 - `restore_jobs`
 - session/auth 状态
 - 白名单外的其他 PostgreSQL 状态
+
+UI 备份范围包含计划计算和出库追溯相关业务表，例如 `plan_snapshots`、`outbound_logs`、`dc_warehouse_quotas` 和 `inventory_snapshots`。旧 JSON 备份可以缺少后续新增的快照/出库表；恢复时按空表兼容。
 
 UI 备份规则：
 
@@ -280,6 +285,10 @@ Stoka 是内部运营工具，界面应保持：
 - 面板圆角 8px。
 - 表单控件紧凑。
 - 管理页面以表格为主。
+- 工作台首屏进入覆盖看板；旧 `dashboard` 入口重定向到覆盖看板。
+- 覆盖看板、周度矩阵、计划快照对比属于工作台；出库登记属于数据录入；客户配置使用客户工作台承载客户、DC、默认供货仓和在售产品。
+- 覆盖率状态阈值为 `100 / 80 / 50 / 0`，主屏使用覆盖徽章和矩阵状态单元格，明细使用抽屉。
+- 浏览器全屏即为会议展示状态，不另做独立投屏路由。
 - 使用 lucide-react 图标。
 - 不做营销落地页风格。
 - 不做大 Hero。

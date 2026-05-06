@@ -391,6 +391,55 @@ export const operationLogs = pgTable('operation_logs', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
 
+export const planSnapshots = pgTable('plan_snapshots', {
+  id: text('id').primaryKey(),
+  calculationRunId: text('calculation_run_id')
+    .notNull()
+    .references(() => calculationRuns.id),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  summaryJson: jsonb('summary_json').notNull(),
+  pinned: boolean('pinned').notNull().default(false),
+})
+
+export const outboundLogs = pgTable(
+  'outbound_logs',
+  {
+    id: text('id').primaryKey(),
+    customerId: text('customer_id')
+      .notNull()
+      .references(() => customers.id),
+    dcId: text('dc_id')
+      .notNull()
+      .references(() => customerDcs.id),
+    warehouseId: text('warehouse_id')
+      .notNull()
+      .references(() => warehouses.id),
+    productId: text('product_id')
+      .notNull()
+      .references(() => products.id),
+    inventoryId: text('inventory_id')
+      .notNull()
+      .references(() => inventories.id),
+    demandId: text('demand_id')
+      .notNull()
+      .references(() => demandPlans.id),
+    quantityTon: numeric('quantity_ton', { precision: 12, scale: 3 }).notNull(),
+    pickupDate: date('pickup_date').notNull(),
+    status: text('status').notNull().default('posted'),
+    createdBy: text('created_by').references(() => users.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    undoneBy: text('undone_by').references(() => users.id),
+    undoneAt: timestamp('undone_at', { withTimezone: true }),
+    remark: text('remark'),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.customerId, table.dcId],
+      foreignColumns: [customerDcs.customerId, customerDcs.id],
+    }),
+  ],
+)
+
 export const backupFiles = pgTable('backup_files', {
   id: text('id').primaryKey(),
   fileName: text('file_name').notNull(),

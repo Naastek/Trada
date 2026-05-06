@@ -1,0 +1,13 @@
+:root {
+  --font-display: "IBM Plex Sans", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --coverage-covered-bg: #d9f0df;
+  --coverage-covered-fg: #0d4a2b;
+  --coverage-warning-bg: #fff4ce;
+  --coverage-warning-fg: #6f4d00;
+  --coverage-risk-bg: #ffe5c7;
+  --coverage-risk-fg: #7c3500;
+  --coverage-critical-bg: #ffd7d7;
+  --coverage-critical-fg: #842121;
+  --coverage-missing-bg: #e6e8ec;
+  --coverage-missing-fg: #374151;
+}

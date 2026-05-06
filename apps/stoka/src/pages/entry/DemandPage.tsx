@@ -6,7 +6,7 @@ import { dateOnly, todayLocalDate, n, numberInputText, ton, box, demandRangeText
 import { Page, Panel, Modal, DataTable, Field, SelectField, Message } from '../../components/Primitives'
 import { pruneSelection, toggleAllSelection, toggleSelection } from '../../demandBulkSelection'
 import { Badge } from '../../components/Badge'
-export function DemandPage({ data, reload }: { data: AppData; reload: () => Promise<void> }) {
+export function DemandPage({ data, reload, onOpenOutbound }: { data: AppData; reload: () => Promise<void>; onOpenOutbound?: () => void }) {
   const customerOptions = activeCustomers(data)
   const defaultCustomerId = customerOptions[0]?.id ?? ''
   const defaultHistoricalCustomerId = customerOptions.find((row) => row.demand_mode === 'historical_manual')?.id ?? defaultCustomerId
@@ -34,6 +34,7 @@ export function DemandPage({ data, reload }: { data: AppData; reload: () => Prom
   const [form, setForm] = useState(blankForm)
   const [historicalForm, setHistoricalForm] = useState(blankHistoricalForm)
   const [editingId, setEditingId] = useState<string | null>(null)
+  const [activeDemandSection, setActiveDemandSection] = useState<'plan' | 'actual'>('plan')
   const [activeDemandTab, setActiveDemandTab] = useState<'rough_midterm' | 'detailed_nearterm' | 'actual_pickup' | 'effective'>('rough_midterm')
   const [showModal, setShowModal] = useState(false)
   const [showHistoricalModal, setShowHistoricalModal] = useState(false)
@@ -52,8 +53,12 @@ export function DemandPage({ data, reload }: { data: AppData; reload: () => Prom
     [data.demands],
   )
   const visibleDemandRows = useMemo(
-    () => activeDemandTab === 'effective' ? [] : rowsByDate.filter((row) => row.demand_tier === activeDemandTab),
-    [activeDemandTab, rowsByDate],
+    () => activeDemandSection === 'actual'
+      ? rowsByDate.filter((row) => row.demand_tier === 'actual_pickup')
+      : activeDemandTab === 'effective'
+        ? []
+        : rowsByDate.filter((row) => row.demand_tier === activeDemandTab),
+    [activeDemandSection, activeDemandTab, rowsByDate],
   )
   const visibleDemandIds = useMemo(() => visibleDemandRows.map((row) => row.id), [visibleDemandRows])
   const selectedDemandCount = selectedDemandIds.length
@@ -193,13 +198,36 @@ export function DemandPage({ data, reload }: { data: AppData; reload: () => Prom
       title="客户需求管理"
       action={(
         <div className="page-actions">
-          <button className="secondary-button" type="button" onClick={openHistoricalCreate}><Plus size={15} />历史/人工调整</button>
-          <button className="primary-button" type="button" onClick={openCreate}><Plus size={15} />新增需求</button>
+          {activeDemandSection === 'plan' ? (
+            <>
+              <button className="secondary-button" type="button" onClick={openHistoricalCreate}><Plus size={15} />历史/人工调整</button>
+              <button className="primary-button" type="button" onClick={openCreate}><Plus size={15} />新增需求</button>
+            </>
+          ) : (
+            <button className="primary-button" type="button" onClick={onOpenOutbound}><Plus size={15} />打开出库登记</button>
+          )}
         </div>
       )}
     >
       <div className="stack">
         <Message value={message} />
+        <div className="result-tabs" role="tablist" aria-label="需求模块">
+          {[
+            { id: 'plan', label: '计划录入' },
+            { id: 'actual', label: '实际提货' },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              className={activeDemandSection === tab.id ? 'result-tab result-tab--active' : 'result-tab'}
+              type="button"
+              role="tab"
+              aria-selected={activeDemandSection === tab.id}
+              onClick={() => setActiveDemandSection(tab.id as typeof activeDemandSection)}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
         <Modal title={editingId ? '编辑客户需求' : '新增客户需求'} open={showModal} onClose={() => setShowModal(false)}>
           <form className="form-grid" onSubmit={(event) => void submit(event)}>
             <SelectField
@@ -290,11 +318,11 @@ export function DemandPage({ data, reload }: { data: AppData; reload: () => Prom
             </div>
           </form>
         </Modal>
-        <div className="result-tabs" role="tablist" aria-label="需求视图">
+        {activeDemandSection === 'plan' ? (
+        <div className="result-tabs" role="tablist" aria-label="计划需求视图">
           {[
             { id: 'rough_midterm', label: '粗略中期' },
             { id: 'detailed_nearterm', label: '详细近期' },
-            { id: 'actual_pickup', label: '实际提货' },
             { id: 'effective', label: '生效需求' },
           ].map((tab) => (
             <button
@@ -309,10 +337,11 @@ export function DemandPage({ data, reload }: { data: AppData; reload: () => Prom
             </button>
           ))}
         </div>
+        ) : null}
         <Panel
-          title={activeDemandTab === 'effective' ? '生效需求' : `${demandTierLabel(activeDemandTab)}需求`}
-          hint={activeDemandTab === 'effective' ? `显示 ${data.effectiveDemands.length} 条每日生效需求` : '同客户、DC、产品、同档位重叠时保留最新；旧行会标记为已覆盖'}
-          actions={activeDemandTab !== 'effective' ? (
+          title={activeDemandSection === 'actual' ? '实际提货需求' : activeDemandTab === 'effective' ? '生效需求' : `${demandTierLabel(activeDemandTab)}需求`}
+          hint={activeDemandSection === 'actual' ? '实际提货由出库登记生成，作为最高优先级覆盖计划需求' : activeDemandTab === 'effective' ? `显示 ${data.effectiveDemands.length} 条每日生效需求` : '同客户、DC、产品、同档位重叠时保留最新；旧行会标记为已覆盖'}
+          actions={activeDemandSection === 'plan' && activeDemandTab !== 'effective' ? (
             <div className="bulk-actions">
               <label className="bulk-select">
                 <input
@@ -330,7 +359,7 @@ export function DemandPage({ data, reload }: { data: AppData; reload: () => Prom
             </div>
           ) : undefined}
         >
-          {activeDemandTab !== 'effective' ? (
+          {activeDemandSection === 'actual' || activeDemandTab !== 'effective' ? (
             <DataTable
               rows={visibleDemandRows as unknown as Record<string, unknown>[]}
               columns={[
@@ -363,12 +392,14 @@ export function DemandPage({ data, reload }: { data: AppData; reload: () => Prom
               {
                 key: 'action',
                 title: '操作',
-                render: (row) => (
-                  <span className="table-actions">
-                    <button className="text-action" type="button" onClick={() => openEdit(row as unknown as DemandRow)}><Edit3 size={13} />编辑</button>
-                    <button className="text-action text-action--danger" type="button" onClick={() => void deleteDemand(row as unknown as DemandRow)}><Trash2 size={13} />删除</button>
-                  </span>
-                ),
+                render: (row) => row.source === 'outbound_registration' ? (
+                  <span className="muted">由出库登记维护</span>
+                ) : (
+                    <span className="table-actions">
+                      <button className="text-action" type="button" onClick={() => openEdit(row as unknown as DemandRow)}><Edit3 size={13} />编辑</button>
+                      <button className="text-action text-action--danger" type="button" onClick={() => void deleteDemand(row as unknown as DemandRow)}><Trash2 size={13} />删除</button>
+                    </span>
+                  ),
               },
               ]}
             />

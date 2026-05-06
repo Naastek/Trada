@@ -23,6 +23,9 @@ import { createDemandRoutes } from './modules/demand/demandRoutes'
 import { createInventoryRoutes } from './modules/inventory/inventoryRoutes'
 import { createShipmentRoutes } from './modules/shipment/shipmentRoutes'
 import { createCalculationRoutes } from './modules/calculation/calculationRoutes'
+import { createCoverageRoutes } from './modules/coverage/coverageRoutes'
+import { createSnapshotRoutes } from './modules/snapshots/snapshotRoutes'
+import { createOutboundRoutes } from './modules/outbound/outboundRoutes'
 import { createBackupRoutes } from './modules/backup/backupRoutes'
 import { createUserRoutes } from './modules/users/userRoutes'
 import { createOperationLogRoutes } from './modules/operationLog/operationLogRoutes'
@@ -188,6 +191,9 @@ export function createApp(options: CreateAppOptions = {}) {
   app.use('/api', createInventoryRoutes())
   app.use('/api', createShipmentRoutes())
   app.use('/api', createCalculationRoutes())
+  app.use('/api', createCoverageRoutes())
+  app.use('/api', createSnapshotRoutes())
+  app.use('/api', createOutboundRoutes())
   app.use('/api', createBackupRoutes())
   app.use('/api', createUserRoutes())
   app.use('/api', createOperationLogRoutes())

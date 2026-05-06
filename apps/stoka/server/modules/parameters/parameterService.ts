@@ -18,6 +18,7 @@ const boundedDayParameterKeys = new Set([
   'risk_lead_p1_days',
   'risk_lead_p2_days',
   'demand_consumption_lookback_days',
+  'snapshot_retention_days',
 ])
 const riskLeadKeys = ['risk_lead_p0_days', 'risk_lead_p1_days', 'risk_lead_p2_days'] as const
 const nonNegativeNumberParameterKeys = new Set(['safety_stock_ratio'])

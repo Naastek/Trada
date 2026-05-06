@@ -33,6 +33,7 @@ describe('parameters api', () => {
     expect(values.risk_lead_p2_days).toBe(30)
     expect(values.demand_consumption_lookback_days).toBe(30)
     expect(values.quota_period_granularity).toBe('week')
+    expect(values.snapshot_retention_days).toBe(180)
     expect(labels.safety_stock_ratio).toBe('默认安全库存比例')
     expect(values.safety_stock_days).toBeUndefined()
     expect(values.shipment_delay_alert_days).toBeUndefined()

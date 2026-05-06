@@ -10,6 +10,7 @@ import { listEffectiveDemandRows } from '../demand/demandService'
 import { getConsumptionRate } from '../inventory/inventoryService'
 import { getParameterNumber } from '../parameters/parameterService'
 import { logOperation } from '../operationLog/operationLogService'
+import { createPlanSnapshot } from '../snapshots/snapshotService'
 
 function dateOnly(value: unknown): string {
   if (value instanceof Date) return value.toISOString().slice(0, 10)
@@ -334,7 +335,8 @@ export function createCalculationRoutes() {
           )
         }
 
-        return { calculationRunId: runId, result }
+        const snapshot = await createPlanSnapshot(client, runId, runDate)
+        return { calculationRunId: runId, snapshot, result }
       })
 
       response.json(payload)

@@ -25,8 +25,10 @@ const backupTables = [
   'historical_sales',
   'inventories',
   'inventory_snapshots',
+  'outbound_logs',
   'shipments',
   'calculation_runs',
+  'plan_snapshots',
   'allocations',
   'shortages',
   'alerts',
@@ -40,6 +42,7 @@ type BackupPayload = {
 }
 
 const backupTableSet = new Set<string>(backupTables)
+const optionalBackupTableSet = new Set<string>(['plan_snapshots', 'outbound_logs'])
 const retiredParameterKeys = new Set(['planning_horizon_days', 'safety_stock_days', 'shipment_delay_alert_days'])
 
 function backupDir() {
@@ -88,6 +91,13 @@ function parseBackupPayload(raw: string): BackupPayload {
 
   for (const table of backupTables) {
     const rows = parsed.tables[table]
+    if (rows === undefined) {
+      if (optionalBackupTableSet.has(table)) {
+        parsed.tables[table] = []
+        continue
+      }
+      throw new HttpError(400, '备份文件格式不正确')
+    }
     if (!Array.isArray(rows)) {
       throw new HttpError(400, '备份文件格式不正确')
     }

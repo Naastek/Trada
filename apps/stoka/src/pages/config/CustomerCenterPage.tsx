@@ -7,7 +7,7 @@ import { Page, Panel, CollapsiblePanel, Modal, DataTable, TableFilterSelect, Tab
 import { filterAndSortCustomerDcRouteRows, CustomerDcRouteSortField, CustomerDcRouteTableFilters, CustomerDcRouteTableRow, CustomerDcRouteTableSort } from '../../customerDcRouteTable'
 import { nextTableSort } from '../../tableControls'
 import { Badge } from '../../components/Badge'
-export function CustomerCenterPage({ data, reload }: { data: AppData; reload: () => Promise<void> }) {
+export function CustomerCenterPage({ data, reload, title = '客户中心' }: { data: AppData; reload: () => Promise<void>; title?: string }) {
   type CustomerForm = {
     id: string
     customerCode: string
@@ -315,7 +315,7 @@ export function CustomerCenterPage({ data, reload }: { data: AppData; reload: ()
   return (
     <Page
       eyebrow="CUSTOMER"
-      title="客户中心"
+      title={title}
     >
       <div className="stack customer-center-layout">
         <Modal title={editingCustomerId ? '编辑客户' : '新增客户'} open={showCustomerModal} onClose={() => setShowCustomerModal(false)}>

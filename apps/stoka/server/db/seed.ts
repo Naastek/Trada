@@ -119,6 +119,7 @@ const defaultParameters = [
   ['risk_lead_p2_days', 30, '风险 P2 提前天数', 'alert'],
   ['demand_consumption_lookback_days', 30, '消耗速率回看天数', 'inventory'],
   ['quota_period_granularity', 'week', '大仓额度周期粒度', 'inventory'],
+  ['snapshot_retention_days', 180, '计划快照保留天数', 'system'],
 ] as const
 
 function createInitialPassword(username: string): string {
