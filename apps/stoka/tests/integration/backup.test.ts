@@ -24,16 +24,15 @@ describe('backup api', () => {
     'customer_plan_splits',
     'actual_pickups',
     'business_calendar_days',
-    'historical_sales',
     'inventories',
     'inventory_snapshots',
     'shipments',
     'calculation_runs',
-    'plan_snapshots',
+    'coverage_period_cells',
     'allocations',
     'shortages',
     'alerts',
-    'dc_warehouse_quotas',
+    'warehouse_replenishment_requirements',
   ].sort()
 
   it('creates and restores a business data backup', async () => {
@@ -73,7 +72,7 @@ describe('backup api', () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)
     const payload = {
-      schemaVersion: 1,
+      schemaVersion: 2,
       createdAt: new Date().toISOString(),
       tables: {
         ...Object.fromEntries(businessBackupTables.map((table) => [table, []])),
@@ -123,7 +122,7 @@ describe('backup api', () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)
     const payload = {
-      schemaVersion: 1,
+      schemaVersion: 2,
       createdAt: new Date().toISOString(),
       tables: Object.fromEntries(businessBackupTables.map((table) => [table, []])),
     }
@@ -141,7 +140,7 @@ describe('backup api', () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)
     const payload = {
-      schemaVersion: 1,
+      schemaVersion: 2,
       createdAt: new Date().toISOString(),
       tables: {
         products: [
@@ -155,15 +154,19 @@ describe('backup api', () => {
         warehouses: [],
         customer_dc_warehouse_routes: [],
         parameters: [],
-        historical_sales: [],
+        customer_plans: [],
+        customer_plan_splits: [],
+        actual_pickups: [],
+        business_calendar_days: [],
         inventories: [],
         inventory_snapshots: [],
         shipments: [],
         calculation_runs: [],
+        coverage_period_cells: [],
         allocations: [],
         shortages: [],
         alerts: [],
-        dc_warehouse_quotas: [],
+        warehouse_replenishment_requirements: [],
       },
     }
 
@@ -193,7 +196,7 @@ describe('backup api', () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)
     const payload = {
-      schemaVersion: 1,
+      schemaVersion: 2,
       createdAt: new Date().toISOString(),
       tables: {
         products: [],
@@ -203,15 +206,19 @@ describe('backup api', () => {
         warehouses: [],
         customer_dc_warehouse_routes: [],
         parameters: [],
-        historical_sales: [],
+        customer_plans: [],
+        customer_plan_splits: [],
+        actual_pickups: [],
+        business_calendar_days: [],
         inventories: [],
         inventory_snapshots: [],
         shipments: [],
         calculation_runs: [],
+        coverage_period_cells: [],
         allocations: [],
         shortages: [],
         alerts: [],
-        dc_warehouse_quotas: [],
+        warehouse_replenishment_requirements: [],
       },
     }
 

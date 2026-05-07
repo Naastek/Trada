@@ -50,7 +50,7 @@ describe('calculation flow', () => {
       .expect(201)
 
     await agent.post('/api/calculation/run').send({ today: '2026-06-01' }).expect(200)
-    const result = await agent.get('/api/calculation/result').expect(200)
+    const result = await agent.get('/api/shortage-worklist?customerId=CUST-001&productId=SKU-001').expect(200)
 
     expect(result.body.rows).toHaveLength(1)
     expect(result.body.rows[0].customerName).toBe('塔斯汀')
@@ -110,7 +110,7 @@ describe('calculation flow', () => {
     await pool.query(
       `insert into customer_dc_warehouse_routes
         (id, customer_id, dc_id, warehouse_id, route_role, priority, transport_days, status)
-       values ('ROUTE-TST-DC-SUZHOU-WH-002-BACKUP', 'CUST-001', 'TST-DC-SUZHOU', 'WH-002', 'backup', 2, 2, 'active')
+       values ('ROUTE-TST-DC-SUZHOU-WH-002-INACTIVE', 'CUST-001', 'TST-DC-SUZHOU', 'WH-002', 'default', 2, 2, 'inactive')
        on conflict do nothing`,
     )
     await agent
@@ -123,7 +123,7 @@ describe('calculation flow', () => {
       .expect(201)
 
     await agent.post('/api/calculation/run').send({ today: '2026-06-01' }).expect(200)
-    const result = await agent.get('/api/calculation/result').expect(200)
+    const result = await agent.get('/api/shortage-worklist?customerId=CUST-001&productId=SKU-001').expect(200)
     const allocations = await agent.get('/api/allocations').expect(200)
 
     expect(result.body.rows).toHaveLength(1)
@@ -138,7 +138,7 @@ describe('calculation flow', () => {
     ).toEqual([{ warehouseId: 'WH-001', quantityTon: 105 }])
   })
 
-  it('creates runway, overstock, shipment delay alerts and quota rows during calculation', async () => {
+  it('creates runway, overstock, shipment delay alerts and replenishment requirements during calculation', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -211,21 +211,9 @@ describe('calculation flow', () => {
     expect(alerts.body.rows.some((row: { alert_type: string }) => row.alert_type === 'overstock')).toBe(true)
     expect(alerts.body.rows.some((row: { alert_type: string }) => row.alert_type === 'shipment_delay')).toBe(true)
 
-    const quotas = await agent.get('/api/quotas').expect(200)
-    expect(quotas.body.rows.some((row: { demand_id: string; source: string }) =>
-      row.demand_id === 'PLAN-SPLIT' || row.source === 'auto',
-    )).toBe(true)
-
-    const quotaId = quotas.body.rows.find((row: { id: string }) => row.id)?.id
-    expect(quotaId).toBeTruthy()
-    await agent.post(`/api/quotas/${quotaId}/lock`).send({}).expect(200)
-    await pool.query('update dc_warehouse_quotas set required_qty_ton = 999 where id = $1', [quotaId])
-    await agent.post('/api/calculation/run').send({ today: '2026-05-01' }).expect(200)
-    const locked = await pool.query(
-      'select required_qty_ton, source from dc_warehouse_quotas where id = $1',
-      [quotaId],
+    const requirements = await pool.query<{ demand_id: string; source: string }>(
+      'select demand_id, source from warehouse_replenishment_requirements',
     )
-    expect(Number(locked.rows[0].required_qty_ton)).toBe(999)
-    expect(locked.rows[0].source).toBe('manual')
+    expect(requirements.rows.some((row) => row.demand_id === 'PLAN-SPLIT' || row.source === 'auto')).toBe(true)
   })
 })

@@ -106,6 +106,13 @@
       "when": 1778148000000,
       "tag": "0014_inventory_balance_date",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1778151600000,
+      "tag": "0015_stoka_coverage_redesign",
+      "breakpoints": true
     }
   ]
 }

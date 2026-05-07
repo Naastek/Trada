@@ -13,6 +13,7 @@
     "test:run": "vitest run --fileParallelism=false",
     "lint": "eslint .",
     "db:generate": "drizzle-kit generate",
+    "db:audit-retired-model": "tsx server/db/auditRetiredModel.ts",
     "db:migrate": "tsx server/db/migrate.ts",
     "db:seed": "tsx server/db/seed.ts"
   },

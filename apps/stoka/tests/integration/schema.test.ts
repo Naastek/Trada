@@ -17,18 +17,21 @@ describe('schema', () => {
     expect(tableNames).toContain('product_customer_bindings')
     expect(tableNames).toContain('customer_dcs')
     expect(tableNames).toContain('customer_dc_warehouse_routes')
-    expect(tableNames).toContain('demand_plans')
     expect(tableNames).toContain('inventories')
     expect(tableNames).toContain('inventory_snapshots')
-    expect(tableNames).toContain('outbound_logs')
     expect(tableNames).toContain('shipments')
     expect(tableNames).toContain('allocations')
     expect(tableNames).toContain('shortages')
     expect(tableNames).toContain('alerts')
-    expect(tableNames).toContain('dc_warehouse_quotas')
-    expect(tableNames).toContain('plan_snapshots')
+    expect(tableNames).toContain('warehouse_replenishment_requirements')
+    expect(tableNames).toContain('coverage_period_cells')
     expect(tableNames).toContain('backup_files')
     expect(tableNames).toContain('restore_jobs')
+    expect(tableNames).not.toContain('demand_plans')
+    expect(tableNames).not.toContain('historical_sales')
+    expect(tableNames).not.toContain('outbound_logs')
+    expect(tableNames).not.toContain('dc_warehouse_quotas')
+    expect(tableNames).not.toContain('plan_snapshots')
   })
 
   it('stores DC-level safety stock ratio', async () => {
@@ -53,20 +56,25 @@ describe('schema', () => {
     expect(result.rows.map((row) => row.column_name)).toContain('demand_split_ratio')
   })
 
-  it('stores demand-level start and end dates', async () => {
+  it('retires old demand and shipment compatibility fields', async () => {
     const pool = await createTestPool(false)
-    const result = await pool.query<{ column_name: string }>(
+    const oldDemandTables = await pool.query<{ table_name: string }>(
+      `select table_name
+       from information_schema.tables
+       where table_schema = 'public'
+         and table_name in ('demand_plans', 'historical_sales', 'outbound_logs')`,
+    )
+    expect(oldDemandTables.rows).toEqual([])
+
+    const shipmentColumns = await pool.query<{ column_name: string }>(
       `select column_name
        from information_schema.columns
-       where table_schema = 'public' and table_name = 'demand_plans'`,
+       where table_schema = 'public' and table_name = 'shipments'`,
     )
-    const columns = result.rows.map((row) => row.column_name)
+    const columns = shipmentColumns.rows.map((row) => row.column_name)
 
-    expect(columns).toContain('demand_start_date')
-    expect(columns).toContain('demand_end_date')
-    expect(columns).toContain('demand_tier')
-    expect(columns).toContain('granularity')
-    expect(columns).toContain('supersedes_demand_id')
+    expect(columns).not.toContain('inspection_delay_days')
+    expect(columns).toContain('ciq_days')
   })
 
   it('does not store inventory batch fields', async () => {

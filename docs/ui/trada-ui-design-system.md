@@ -2,7 +2,7 @@
 
 本文档约束 Trada 平台下已有 UI 软件和未来新增软件。当前适用范围包括 PassAuth、FormDesk、Stoka，以及未来平行于 `apps/formdesk/` 和 `apps/stoka/` 的新应用。
 
-> Stoka 模块 UX 重构方案（覆盖率色板、抽屉、矩阵、出库登记等组件）见 [stoka-ux-redesign-plan.md](stoka-ux-redesign-plan.md)。当前 Stoka 已落地覆盖看板、周度矩阵、计划快照对比和出库登记，相关 token 与组件规范以本文为准。
+> 当前 Stoka 以覆盖看板、缺口处理、SKU 趋势、计算历史作为主要业务路径，相关 token 与组件规范以本文为准。
 
 ## 设计目标
 
@@ -154,7 +154,7 @@ Stoka 的覆盖率状态组件作为平台运营工具的参考组件：
 - 覆盖率色板使用 `--coverage-covered-*`、`--coverage-warning-*`、`--coverage-risk-*`、`--coverage-critical-*`、`--coverage-missing-*` token。
 - 覆盖率阈值：`>=100%` 为已覆盖，`80-99.9%` 为需关注，`50-79.9%` 为有风险，`0-49.9%` 为高风险，`0%` 为无覆盖。
 - 覆盖型页面优先使用 `CoverageBadge`、`StatusCell`、`LensSwitch`、`DrillDrawer`、`MiniTimeline` 这类可复用组件；主屏只显示摘要，明细走抽屉。
-- 内部会议/全屏展示不新增独立营销式投屏页；浏览器全屏下，覆盖看板和周度矩阵自身要保持 16px 以上正文、28px 以上关键数字和可读对比度。
+- 内部会议/全屏展示不新增独立营销式投屏页；浏览器全屏下，覆盖看板四周期表格自身要保持 16px 以上正文、28px 以上关键数字和可读对比度。
 - 数据加载、空数据、错误和危险确认必须有明确状态组件，不用静默空表代替失败。
 
 ## 权限展示规则

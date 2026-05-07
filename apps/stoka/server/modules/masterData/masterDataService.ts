@@ -101,24 +101,11 @@ async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => 
 async function purgeLegacySoftDeletedOperationalRows(pool: Queryable): Promise<void> {
   await pool.query(
     `delete from allocations
-     where demand_id in (
-       select id from demand_plans where status in ('cancelled', 'deleted')
-     )`,
-  )
-  await pool.query(
-    `delete from shortages
-     where demand_id in (
-       select id from demand_plans where status in ('cancelled', 'deleted')
-     )`,
-  )
-  await pool.query(
-    `delete from allocations
      where source_type = 'shipment'
        and source_id in (
          select id from shipments where status in ('cancelled', 'deleted')
        )`,
   )
-  await pool.query("delete from demand_plans where status in ('cancelled', 'deleted')")
   await pool.query("delete from shipments where status in ('cancelled', 'deleted')")
 }
 
@@ -291,14 +278,12 @@ async function deleteProductPermanently(
     const usage = await client.query<{
       customer_plan_count: number
       actual_pickup_count: number
-      historical_sales_count: number
       inventory_count: number
       shipment_count: number
     }>(
       `select
          (select count(*)::int from customer_plans where product_id = $1 and status not in ('cancelled', 'deleted')) as customer_plan_count,
          (select count(*)::int from actual_pickups where product_id = $1 and status not in ('cancelled', 'deleted')) as actual_pickup_count,
-         (select count(*)::int from historical_sales where product_id = $1) as historical_sales_count,
          (select count(*)::int from inventories where product_id = $1) as inventory_count,
          (select count(*)::int from shipments where product_id = $1 and status not in ('cancelled', 'deleted')) as shipment_count`,
       [id],
@@ -307,7 +292,6 @@ async function deleteProductPermanently(
     const blockers = [
       ['客户计划', counts.customer_plan_count],
       ['实际提货', counts.actual_pickup_count],
-      ['历史销量', counts.historical_sales_count],
       ['库存', counts.inventory_count],
       ['未来供应', counts.shipment_count],
     ].filter(([, count]) => Number(count) > 0)
@@ -401,19 +385,16 @@ export async function deleteCustomer(pool: Queryable, userId: string | undefined
     const usage = await client.query<{
       customer_plan_count: number
       actual_pickup_count: number
-      historical_sales_count: number
     }>(
       `select
          (select count(*)::int from customer_plans where customer_id = $1 and status not in ('cancelled', 'deleted')) as customer_plan_count,
-         (select count(*)::int from actual_pickups where customer_id = $1 and status not in ('cancelled', 'deleted')) as actual_pickup_count,
-         (select count(*)::int from historical_sales where customer_id = $1) as historical_sales_count`,
+         (select count(*)::int from actual_pickups where customer_id = $1 and status not in ('cancelled', 'deleted')) as actual_pickup_count`,
       [id],
     )
     const counts = usage.rows[0]
     const blockers = [
       ['客户计划', counts.customer_plan_count],
       ['实际提货', counts.actual_pickup_count],
-      ['历史销量', counts.historical_sales_count],
     ].filter(([, count]) => Number(count) > 0)
     if (blockers.length > 0) {
       badRequest(`客户已有业务记录，不能彻底删除：${blockers.map(([label, count]) => `${label}${count}条`).join('、')}`)
@@ -748,19 +729,16 @@ export async function deleteCustomerDc(pool: Queryable, userId: string | undefin
     const usage = await client.query<{
       customer_plan_count: number
       actual_pickup_count: number
-      historical_sales_count: number
     }>(
       `select
          (select count(*)::int from customer_plan_splits where dc_id = $1) as customer_plan_count,
-         (select count(*)::int from actual_pickups where dc_id = $1 and status not in ('cancelled', 'deleted')) as actual_pickup_count,
-         (select count(*)::int from historical_sales where dc_id = $1) as historical_sales_count`,
+         (select count(*)::int from actual_pickups where dc_id = $1 and status not in ('cancelled', 'deleted')) as actual_pickup_count`,
       [id],
     )
     const counts = usage.rows[0]
     const blockers = [
       ['客户计划', counts.customer_plan_count],
       ['实际提货', counts.actual_pickup_count],
-      ['历史销量', counts.historical_sales_count],
     ].filter(([, count]) => Number(count) > 0)
     if (blockers.length > 0) {
       badRequest(`客户 DC 已有业务记录，不能彻底删除：${blockers.map(([label, count]) => `${label}${count}条`).join('、')}`)

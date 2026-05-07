@@ -10,7 +10,6 @@ const params = {
   runwayCriticalDays: 7,
   overstockDosThresholdDays: 50,
   shipmentDelayWarnDays: 5,
-  quotaPeriodGranularity: 'week' as const,
 }
 
 describe('customer plan calculation helpers', () => {
@@ -23,7 +22,6 @@ describe('customer plan calculation helpers', () => {
         customerId: 'CUST-001',
         dcId: 'TST-DC-001',
         productId: 'SKU-001',
-        sourceTier: 'customer_plan',
         demandDate: '2026-06-08',
         quantityTon: 100,
         safetyStockRatio: 0,
@@ -62,7 +60,7 @@ describe('customer plan calculation helpers', () => {
     expect(runways[0].dailyConsumptionTon).toBe(10)
   })
 
-  it('aggregates quota suggestions by period and actual warehouse allocation', () => {
+  it('aggregates replenishment requirements by period and actual warehouse allocation', () => {
     const result = calculateAllocationPlan({
       today: '2026-06-01',
       params,
@@ -72,7 +70,6 @@ describe('customer plan calculation helpers', () => {
           customerId: 'CUST-001',
           dcId: 'TST-DC-001',
           productId: 'SKU-001',
-          sourceTier: 'customer_plan',
           demandDate: '2026-06-08',
           quantityTon: 100,
           safetyStockRatio: 0,
@@ -82,7 +79,6 @@ describe('customer plan calculation helpers', () => {
           customerId: 'CUST-001',
           dcId: 'TST-DC-001',
           productId: 'SKU-001',
-          sourceTier: 'customer_plan',
           demandDate: '2026-06-09',
           quantityTon: 100,
           safetyStockRatio: 0,
@@ -99,7 +95,7 @@ describe('customer plan calculation helpers', () => {
       consumptionRates: new Map(),
     })
 
-    expect(result.quotaSuggestions).toEqual([
+    expect(result.replenishmentRequirements).toEqual([
       expect.objectContaining({ warehouseId: 'WH-001', requiredQtyTon: 200, reservedQtyTon: 100, shortageQtyTon: 100 }),
     ])
   })

@@ -169,7 +169,6 @@ export type ShipmentRow = {
   production_days: number
   ocean_days: number
   customs_days: number
-  inspection_delay_days: number
   ciq_days: number
   expected_arrival_date: string | null
   expected_customs_complete_date: string | null
@@ -182,200 +181,6 @@ export type ShipmentRow = {
   updated_at: string
   product_name: string
   warehouse_name: string
-}
-
-export type AllocationRow = {
-  id: string
-  demand_id: string
-  customer_id: string
-  dc_id: string
-  product_id: string
-  source_type: string
-  source_id: string
-  source_warehouse_id: string
-  required_date: string
-  available_date: string
-  allocated_qty_ton: string
-  status: string
-}
-
-export type ShortageRow = {
-  id: string
-  demand_id: string
-  customer_id: string
-  dc_id: string
-  product_id: string
-  demand_date: string
-  required_qty_ton: string
-  allocated_qty_ton: string
-  shortage_qty_ton: string
-  reason: string
-  risk_level: string
-  suggested_action: string
-  status: string
-}
-
-export type AlertRow = {
-  id: string
-  alert_type: string
-  risk_level: string
-  customer_id: string | null
-  dc_id: string | null
-  product_id: string | null
-  affected_qty_ton: string | null
-  affected_date: string | null
-  reason: string
-  suggested_action: string
-  status: string
-  created_at: string
-}
-
-export type QuotaRow = {
-  id: string
-  calculation_run_id: string | null
-  demand_id: string | null
-  customer_id: string
-  dc_id: string
-  warehouse_id: string
-  product_id: string
-  period_start: string
-  period_end: string
-  required_qty_ton: string
-  reserved_qty_ton: string
-  shortage_qty_ton: string
-  source: string
-  status: string
-  customer_name: string
-  dc_name: string
-  warehouse_name: string
-  product_name: string
-}
-
-export type ResultRow = {
-  demandId: string
-  customerName: string
-  dcName: string
-  productName: string
-  demandDate: string
-  requiredQtyTon: string
-  allocatedQtyTon: string
-  shortageQtyTon: string
-  riskLevel: string
-  reason: string
-  suggestedAction: string
-}
-
-export type CoverageProduct = {
-  productId: string
-  productName: string
-  meta?: Record<string, unknown>
-  requiredQtyTon: string
-  allocatedQtyTon: string
-  shortageQtyTon: string
-  coveragePercent: string
-  status: 'covered' | 'warning' | 'risk' | 'critical' | 'missing'
-}
-
-export type CoverageBoardRow = {
-  customerId: string
-  customerName: string
-  requiredQtyTon: string
-  allocatedQtyTon: string
-  shortageQtyTon: string
-  coveragePercent: string
-  deltaVsPreviousPeriod: { coveragePercent: string; shortageQtyTon: string } | null
-  status: 'covered' | 'warning' | 'risk' | 'critical' | 'missing'
-  meta?: Record<string, unknown>
-  alertCounts: { total: number; open: number; P0: number; P1: number; P2: number; P3: number }
-  products: CoverageProduct[]
-}
-
-export type CoverageBoardResponse = {
-  asOf?: string
-  lastCalculationAt?: string | null
-  period: { start: string; end: string; from?: string; to?: string; label?: string }
-  rows: CoverageBoardRow[]
-}
-
-export type MatrixCell = {
-  isoYear?: number
-  isoWeek?: number
-  weekStart: string
-  weekEnd: string
-  requiredQtyTon: string
-  allocatedQtyTon: string
-  shortageQtyTon: string
-  coveragePercent: string
-  status: 'covered' | 'warning' | 'risk' | 'critical' | 'missing'
-  tooltip?: string | null
-}
-
-export type CoverageMatrixRow = {
-  key: string
-  label: { primary: string; secondary: string }
-  meta: Record<string, unknown>
-  cells: MatrixCell[]
-}
-
-export type CoverageMatrixResponse = {
-  lens: 'customer_product' | 'warehouse_product' | 'customer_dc'
-  weeks: Array<{ index?: number; isoYear: number; isoWeek: number; start?: string; end?: string; from: string; to: string; label: string }>
-  rows: CoverageMatrixRow[]
-}
-
-export type OutboundLogRow = {
-  id: string
-  customerId: string
-  dcId: string
-  warehouseId: string
-  productId: string
-  inventoryId: string
-  demandId: string
-  quantityTon: string
-  pickupDate: string
-  status: string
-  createdBy: string | null
-  createdAt: string
-  undoneBy: string | null
-  undoneAt: string | null
-  remark: string | null
-}
-
-export type SnapshotRow = {
-  id: string
-  calculationRunId: string
-  createdAt: string
-  pinned: boolean
-  summaryJson: Record<string, unknown>
-}
-
-export type SnapshotDiffRow = {
-  customerName?: string
-  productName?: string
-  weekStart?: string
-  weekEnd?: string
-  fromCoveragePercent: number
-  toCoveragePercent: number
-  fromShortageQtyTon: string
-  toShortageQtyTon: string
-}
-
-export type SnapshotDiffResponse = {
-  baseline: { id: string; createdAt: string }
-  target: { id: string; createdAt: string }
-  from: SnapshotRow
-  to: SnapshotRow
-  improved?: SnapshotDiffRow[]
-  worsened?: SnapshotDiffRow[]
-  newRisks?: SnapshotDiffRow[]
-  resolved?: SnapshotDiffRow[]
-  categories: {
-    totalsDelta: { coveragePercent: number; shortageQtyTon: string; openAlerts: number }
-    improved: SnapshotDiffRow[]
-    worsened: SnapshotDiffRow[]
-    newRisks: SnapshotDiffRow[]
-    resolved: SnapshotDiffRow[]
-  }
 }
 
 export type BackupRow = {
@@ -435,11 +240,6 @@ export type AppData = {
   actualPickups: ActualPickupRow[]
   inventories: InventoryRow[]
   shipments: ShipmentRow[]
-  allocations: AllocationRow[]
-  shortages: ShortageRow[]
-  alerts: AlertRow[]
-  quotas: QuotaRow[]
-  results: ResultRow[]
   backups: BackupRow[]
   logs: OperationLogRow[]
 }
@@ -456,11 +256,6 @@ export const emptyData: AppData = {
   actualPickups: [],
   inventories: [],
   shipments: [],
-  allocations: [],
-  shortages: [],
-  alerts: [],
-  quotas: [],
-  results: [],
   backups: [],
   logs: [],
 }

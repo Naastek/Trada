@@ -4,7 +4,7 @@
 
 > 进行中的演进计划见 [docs/architecture/stoka-plan-pickup-implementation-plan.md](../architecture/stoka-plan-pickup-implementation-plan.md)（客户计划线 + 实际提货线 + 单 SKU 趋势看板）。旧三档需求方案已废弃，保留在 [docs/architecture/stoka-three-tier-demand-plan.md](../architecture/stoka-three-tier-demand-plan.md) 作为废弃说明。
 >
-> 业务驱动的 UX 重构方案（客户覆盖面板 / 周度矩阵 / 计划对比 / 出库登记 / 角色权限矩阵）见 [docs/ui/stoka-ux-redesign-plan.md](../ui/stoka-ux-redesign-plan.md)。当前 UI 风格章节已同步工作台、覆盖率状态和出库登记规则。
+> 当前业务路径收敛为：覆盖看板发现风险 -> 缺口处理解释和处理风险 -> SKU 趋势判断库存/船期走势 -> 计算历史复盘变化。
 
 ## 客户计划与实际提货规则
 
@@ -206,7 +206,7 @@ MVP 默认规则：
 
 - 修改需求数量。
 - 修改人工预测调整比例。
-- 修改船期 ETA。
+- 修改未来供应预计到港日期。
 - 修改清关或 CIQ 发证工作日天数。
 - 修改库存数量。
 - 手动调整库存分配。
@@ -222,7 +222,7 @@ MVP 默认规则：
 - 执行数据库恢复。
 - 删除或清理备份文件。
 - 实际提货保存和撤销。
-- 计划快照标记重要或取消标记。
+- 手动触发计算并生成计算历史。
 
 每条日志应记录：
 
@@ -239,7 +239,7 @@ MVP 默认规则：
 
 ## 备份和恢复
 
-Stoka 当前 UI 内的备份能力是应用层业务数据 JSON 快照/导入恢复，不是完整 PostgreSQL 数据库备份。它用于备份和恢复 Stoka 业务白名单表，并保留旧 JSON 备份 normalize 兼容。
+Stoka 当前 UI 内的备份能力是应用层业务数据 JSON 快照/导入恢复，不是完整 PostgreSQL 数据库备份。当前备份格式为 `schemaVersion: 2`。
 
 UI 备份范围不包含：
 
@@ -250,7 +250,7 @@ UI 备份范围不包含：
 - session/auth 状态
 - 白名单外的其他 PostgreSQL 状态
 
-UI 备份范围包含计划计算和实际提货追溯相关业务表，例如 `customer_plans`、`customer_plan_splits`、`actual_pickups`、`plan_snapshots`、`business_calendar_days` 和 `inventory_snapshots`。旧 JSON 备份可以缺少后续新增表；恢复时按空表兼容。
+UI 备份范围包含计划计算和实际提货追溯相关业务表，例如 `customer_plans`、`customer_plan_splits`、`actual_pickups`、`coverage_period_cells`、`warehouse_replenishment_requirements`、`business_calendar_days` 和 `inventory_snapshots`。旧三档需求表和旧 `schemaVersion: 1` 备份已退役；恢复时明确拒绝旧模型 payload。
 
 UI 备份规则：
 
@@ -264,7 +264,7 @@ UI 备份规则：
 UI 恢复规则：
 
 - 只允许管理员操作。
-- 只接受系统生成或仍在兼容窗口内的 Stoka JSON 备份文件。
+- 只接受当前 `schemaVersion: 2` 的 Stoka JSON 备份文件。
 - 恢复前必须显示高风险提示，说明恢复会覆盖当前业务数据快照范围。
 - 恢复前必须要求管理员输入确认文本，例如 `确认恢复`。
 - 恢复前系统必须自动生成一份恢复前 JSON 备份，用于回滚当前 UI 备份范围。
@@ -285,9 +285,11 @@ Stoka 是内部运营工具，界面应保持：
 - 面板圆角 8px。
 - 表单控件紧凑。
 - 管理页面以表格为主。
-- 工作台首屏进入覆盖看板；旧 `dashboard` 入口重定向到覆盖看板。
-- 覆盖看板、周度矩阵、计划快照对比属于工作台；实际提货属于数据录入；客户配置使用客户工作台承载客户、DC、服务大仓和在售产品。
-- 覆盖率状态阈值为 `100 / 80 / 50 / 0`，主屏使用覆盖徽章和矩阵状态单元格，明细使用抽屉。
+- 工作台首屏进入覆盖看板；旧本地 view 记录统一回落到覆盖看板。
+- 覆盖看板展示客户 x SKU 的本周、下周、本月、下月四周期表格，自定义日期通过右侧日期选择器显示单周期结果。
+- 缺口处理承载缺口清单、分配明细、预警和补货需求解释区；SKU 趋势承接覆盖看板和缺口处理的客户、DC、仓库、SKU、周期上下文。
+- 计算历史使用计算批次对比，不再暴露旧快照概念。
+- 覆盖率状态阈值为 `100 / 80 / 50 / 0`，主屏使用覆盖徽章和状态单元格，明细使用抽屉。
 - 浏览器全屏即为会议展示状态，不另做独立投屏路由。
 - 使用 lucide-react 图标。
 - 不做营销落地页风格。

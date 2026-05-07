@@ -22,7 +22,7 @@ describe('parameters api', () => {
     expect(values.ocean_days).toBe(30)
     expect(values.customs_days).toBe(7)
     expect(values.port_to_warehouse_days).toBe(3)
-    expect(values.inspection_delay_days).toBe(0)
+    expect(values.ciq_days).toBe(0)
     expect(values.safety_stock_ratio).toBe(10)
     expect(values.alert_runway_warning_days).toBe(14)
     expect(values.alert_runway_critical_days).toBe(7)
@@ -32,12 +32,13 @@ describe('parameters api', () => {
     expect(values.risk_lead_p1_days).toBe(14)
     expect(values.risk_lead_p2_days).toBe(30)
     expect(values.demand_consumption_lookback_days).toBe(30)
-    expect(values.quota_period_granularity).toBe('week')
-    expect(values.snapshot_retention_days).toBe(180)
     expect(labels.safety_stock_ratio).toBe('默认安全库存比例')
     expect(values.safety_stock_days).toBeUndefined()
     expect(values.shipment_delay_alert_days).toBeUndefined()
     expect(values.planning_horizon_days).toBeUndefined()
+    expect(values.inspection_delay_days).toBeUndefined()
+    expect(values.quota_period_granularity).toBeUndefined()
+    expect(values.snapshot_retention_days).toBeUndefined()
 
     await agent.patch('/api/parameters/customs_days').send({ value: 8 }).expect(200)
     const logs = await pool.query(
@@ -55,8 +56,7 @@ describe('parameters api', () => {
     await agent.patch('/api/parameters/safety_stock_ratio').send({ value: 12.5 }).expect(200)
     await agent.patch('/api/parameters/risk_lead_p0_days').send({ value: 15 }).expect(400)
     await agent.patch('/api/parameters/alert_runway_warning_days').send({ value: 366 }).expect(400)
-    await agent.patch('/api/parameters/quota_period_granularity').send({ value: 'month' }).expect(200)
-    await agent.patch('/api/parameters/quota_period_granularity').send({ value: 'quarter' }).expect(400)
+    await agent.patch('/api/parameters/quota_period_granularity').send({ value: 'month' }).expect(400)
   })
 
   it('requires authentication for master data reads', async () => {

@@ -1,4 +1,4 @@
-import { BarChart3, ClipboardList, Cog, FileClock, Grid3X3, History, Home, Package, Search, Ship, SlidersHorizontal, Truck, Users, Warehouse } from 'lucide-react'
+import { BarChart3, ClipboardList, Cog, FileClock, History, Home, Package, Search, Ship, SlidersHorizontal, Truck, Users, Warehouse } from 'lucide-react'
 import { User, ThemeMode, themeModes, defaultThemeMode, themeStoragePrefix, legacyThemeStorageKey } from './types'
 export type NavItem = {
   id: string
@@ -18,8 +18,6 @@ export const navGroups: NavGroup[] = [
     label: '工作台',
     items: [
       { id: 'coverage_board', label: '覆盖看板', icon: Home },
-      { id: 'weekly_matrix', label: '周度矩阵', icon: Grid3X3 },
-      { id: 'snapshot_diff', label: '快照对比', icon: History, roles: ['admin', 'planner'] },
     ],
   },
   {
@@ -32,18 +30,19 @@ export const navGroups: NavGroup[] = [
     ],
   },
   {
-    label: '分析',
+    label: '分析处理',
     items: [
-      { id: 'result', label: '结果工作区', icon: Search },
-      { id: 'inventoryTimeline', label: '检视看板', icon: BarChart3 },
+      { id: 'shortage_worklist', label: '缺口处理', icon: Search },
+      { id: 'sku_trend', label: 'SKU 趋势', icon: BarChart3 },
     ],
   },
   {
-    label: '配置',
+    label: '配置系统',
     items: [
       { id: 'customer_workbench', label: '客户工作台', icon: Users },
       { id: 'master', label: '产品与仓库', icon: Package },
       { id: 'parameters', label: '参数管理', icon: SlidersHorizontal },
+      { id: 'calculation_history', label: '计算历史', icon: History, roles: ['admin', 'planner'] },
       { id: 'settings', label: '系统设置', icon: Cog },
       { id: 'logs', label: '操作日志', icon: FileClock, roles: ['admin', 'planner'] },
     ],
@@ -61,40 +60,13 @@ export const APP_SWITCH_OPTIONS = [
   { href: '/passauth/', label: 'PassAuth', description: '账号' },
 ]
 export const activeViewStoragePrefix = 'stoka:active-view:'
-export const resultTabStoragePrefix = 'stoka:result-tab:'
-export type ResultWorkspaceTab = 'shortages' | 'allocations' | 'alerts'
-export const resultWorkspaceTabs: readonly ResultWorkspaceTab[] = ['shortages', 'allocations', 'alerts']
-
-export const legacyResultViewTabs: Record<string, ResultWorkspaceTab> = {
-  allocations: 'allocations',
-  shortages: 'shortages',
-  alerts: 'alerts',
-}
-
-export const legacyViewRedirects: Record<string, string> = {
-  dashboard: 'coverage_board',
-  customers: 'customer_workbench',
-}
-
-export function resultTabFromView(viewId: string): ResultWorkspaceTab | null {
-  return legacyResultViewTabs[viewId] ?? null
-}
 
 export function normalizeActiveView(viewId: string) {
-  if (resultTabFromView(viewId)) return 'result'
-  return legacyViewRedirects[viewId] ?? viewId
+  return viewId
 }
 
 export function activeViewStorageKey(user: User) {
   return `${activeViewStoragePrefix}${user.id || user.username}`
-}
-
-export function resultTabStorageKey(user: User) {
-  return `${resultTabStoragePrefix}${user.id || user.username}`
-}
-
-export function isResultWorkspaceTab(value: string | null): value is ResultWorkspaceTab {
-  return resultWorkspaceTabs.includes(value as ResultWorkspaceTab)
 }
 
 export function canAccessNavItem(item: NavItem, role: string) {
@@ -117,34 +89,10 @@ export function readStoredActiveView(user: User) {
     }
     const urlView = new URLSearchParams(window.location.search).get('view')
     const storedView = urlView || localStorage.getItem(activeViewStorageKey(user))
-    if (storedView && legacyViewRedirects[storedView]) {
-      console.warn(`[Stoka] legacy view "${storedView}" redirected to "${legacyViewRedirects[storedView]}"`)
-    }
     const normalizedView = storedView ? normalizeActiveView(storedView) : ''
     return normalizedView && canAccessView(normalizedView, user.role) ? normalizedView : defaultActiveViewForRole(user.role)
   } catch {
     return defaultActiveViewForRole(user.role)
-  }
-}
-
-export function readStoredResultTab(user: User): ResultWorkspaceTab {
-  try {
-    const storedView = localStorage.getItem(activeViewStorageKey(user))
-    const legacyTab = storedView ? resultTabFromView(storedView) : null
-    if (legacyTab) return legacyTab
-
-    const storedTab = localStorage.getItem(resultTabStorageKey(user))
-    return isResultWorkspaceTab(storedTab) ? storedTab : 'shortages'
-  } catch {
-    return 'shortages'
-  }
-}
-
-export function writeStoredResultTab(user: User, tab: ResultWorkspaceTab) {
-  try {
-    localStorage.setItem(resultTabStorageKey(user), tab)
-  } catch {
-    // Ignore storage failures so tab changes still work in the current page.
   }
 }
 

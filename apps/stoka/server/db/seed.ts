@@ -141,7 +141,6 @@ const defaultParameters = [
   ['ocean_days', 30, '海运周期', 'time'],
   ['customs_days', 7, '清关周期', 'time'],
   ['port_to_warehouse_days', 3, '港到仓周期', 'time'],
-  ['inspection_delay_days', 0, '兼容字段：旧查验延误天数', 'time'],
   ['ciq_days', 0, 'CIQ 发证周期', 'time'],
   ['use_business_days_for_clearance', true, '清关和 CIQ 使用工作日', 'time'],
   ['safety_stock_ratio', 10, '默认安全库存比例', 'inventory'],
@@ -154,8 +153,6 @@ const defaultParameters = [
   ['risk_lead_p1_days', 14, '风险 P1 提前天数', 'alert'],
   ['risk_lead_p2_days', 30, '风险 P2 提前天数', 'alert'],
   ['demand_consumption_lookback_days', 30, '消耗速率回看天数', 'inventory'],
-  ['quota_period_granularity', 'week', '大仓额度周期粒度', 'inventory'],
-  ['snapshot_retention_days', 180, '计划快照保留天数', 'system'],
 ] as const
 
 function createInitialPassword(username: string): string {
@@ -430,21 +427,6 @@ async function applyTastienCityDcDefaultRoutes(pool: Queryable): Promise<void> {
       [legacyDcId, replacementDcId, warehouseId],
     )
     await pool.query(
-      `update demand_plans
-       set dc_id = $2,
-           updated_at = now()
-       where customer_id = 'CUST-001'
-         and dc_id = $1`,
-      [legacyDcId, replacementDcId],
-    )
-    await pool.query(
-      `update historical_sales
-       set dc_id = $2
-       where customer_id = 'CUST-001'
-         and dc_id = $1`,
-      [legacyDcId, replacementDcId],
-    )
-    await pool.query(
       `update allocations
        set dc_id = $2
        where customer_id = 'CUST-001'
@@ -473,18 +455,10 @@ async function applyTastienCityDcDefaultRoutes(pool: Queryable): Promise<void> {
       [legacyDcId, replacementDcId],
     )
     await pool.query(
-      `update dc_warehouse_quotas
+      `update warehouse_replenishment_requirements
        set dc_id = $2,
            warehouse_id = $3,
            updated_at = now()
-       where customer_id = 'CUST-001'
-         and dc_id = $1`,
-      [legacyDcId, replacementDcId, warehouseId],
-    )
-    await pool.query(
-      `update outbound_logs
-       set dc_id = $2,
-           warehouse_id = $3
        where customer_id = 'CUST-001'
          and dc_id = $1`,
       [legacyDcId, replacementDcId, warehouseId],

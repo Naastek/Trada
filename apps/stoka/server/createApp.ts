@@ -25,7 +25,6 @@ import { createShipmentRoutes } from './modules/shipment/shipmentRoutes'
 import { createBusinessCalendarRoutes } from './modules/businessCalendar/businessCalendarRoutes'
 import { createCalculationRoutes } from './modules/calculation/calculationRoutes'
 import { createCoverageRoutes } from './modules/coverage/coverageRoutes'
-import { createSnapshotRoutes } from './modules/snapshots/snapshotRoutes'
 import { createActualPickupRoutes } from './modules/actualPickup/actualPickupRoutes'
 import { createInspectionRoutes } from './modules/inspection/inspectionRoutes'
 import { createBackupRoutes } from './modules/backup/backupRoutes'
@@ -69,6 +68,17 @@ function bridgeAuthErrorStatus(error: unknown): number | null {
 
 function isLocalAuthCompatibilityPath(path: string): boolean {
   return path === '/auth/login' || path === '/auth/bridge-login'
+}
+
+function isRetiredApiPath(path: string): boolean {
+  return path === '/coverage/board' ||
+    path === '/coverage/matrix' ||
+    path === '/coverage/cell' ||
+    path === '/snapshots' ||
+    path.startsWith('/snapshots/') ||
+    path === '/calculation/result' ||
+    path === '/quotas' ||
+    path.startsWith('/quotas/')
 }
 
 export function createApp(options: CreateAppOptions = {}) {
@@ -186,6 +196,13 @@ export function createApp(options: CreateAppOptions = {}) {
   app.get('/api/health', (_request, response) => {
     response.json({ ok: true })
   })
+  app.use('/api', (request, response, next) => {
+    if (isRetiredApiPath(request.path)) {
+      response.status(404).json({ message: '接口不存在' })
+      return
+    }
+    next()
+  })
   app.use('/api', createAuthRoutes(authBridgeSecret, platformAuthMode))
   app.use('/api', createMasterDataRoutes())
   app.use('/api', createParameterRoutes())
@@ -195,7 +212,6 @@ export function createApp(options: CreateAppOptions = {}) {
   app.use('/api', createBusinessCalendarRoutes())
   app.use('/api', createCalculationRoutes())
   app.use('/api', createCoverageRoutes())
-  app.use('/api', createSnapshotRoutes())
   app.use('/api', createActualPickupRoutes())
   app.use('/api', createInspectionRoutes())
   app.use('/api', createBackupRoutes())

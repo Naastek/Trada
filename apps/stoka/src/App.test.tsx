@@ -249,9 +249,8 @@ describe('App account management', () => {
     expect(screen.getByRole('menuitem', { name: 'PassAuth 账号' })).toHaveAttribute('href', '/passauth/')
   })
 
-  it('redirects the legacy dashboard view to the coverage board', async () => {
+  it('falls back from the legacy dashboard view to the coverage board', async () => {
     window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'dashboard')
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       if (String(input) === '/api/me') {
         return jsonResponse({ user: adminUser })
@@ -262,7 +261,6 @@ describe('App account management', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '覆盖看板' })).toBeInTheDocument()
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('legacy view "dashboard"'))
     expect(window.localStorage.setItem).toHaveBeenCalledWith('stoka:active-view:USER-ADMIN', 'coverage_board')
   })
 
@@ -508,7 +506,7 @@ describe('App account management', () => {
     expect(screen.getByRole('button', { name: '打开手机菜单' })).toBeInTheDocument()
   })
 
-  it('turns the alert center into a focused risk workspace with filters', async () => {
+  it('falls back to coverage board when an old localStorage view is saved', async () => {
     window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'alerts')
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)
@@ -517,37 +515,8 @@ describe('App account management', () => {
         return jsonResponse({ user: adminUser })
       }
 
-      if (url === '/api/alerts') {
-        return rowsResponse([
-          {
-            id: 'ALERT-1',
-            alert_type: 'current_shortage',
-            risk_level: 'P1',
-            customer_id: 'CUST-1',
-            dc_id: 'DC-1',
-            product_id: 'PROD-1',
-            affected_qty_ton: '80.000',
-            affected_date: '2026-05-02',
-            reason: '当前库存不足',
-            suggested_action: '补充未来供应',
-            status: 'open',
-            created_at: '2026-05-02T08:00:00.000Z',
-          },
-          {
-            id: 'ALERT-2',
-            alert_type: 'master_data_missing',
-            risk_level: 'P2',
-            customer_id: 'CUST-2',
-            dc_id: 'DC-2',
-            product_id: 'PROD-2',
-            affected_qty_ton: null,
-            affected_date: null,
-            reason: '客户 DC 未配置供货仓映射',
-            suggested_action: '维护服务大仓',
-            status: 'completed',
-            created_at: '2026-05-02T09:00:00.000Z',
-          },
-        ])
+      if (url === '/api/coverage/overview?lens=customer_product') {
+        return jsonResponse({ calculationRunId: null, periods: [], rows: [] })
       }
 
       return rowsResponse()
@@ -555,27 +524,12 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '结果工作区' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: '预警中心' })).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getAllByText('未处理预警').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('高优先级').length).toBeGreaterThan(0)
-    expect(screen.getByText('主数据预警')).toBeInTheDocument()
-    expect(screen.getByLabelText('风险等级')).toBeInTheDocument()
-    expect(screen.getByLabelText('预警类型')).toBeInTheDocument()
-    expect(screen.getByLabelText('处理状态')).toBeInTheDocument()
-
-    await userEvent.selectOptions(screen.getByLabelText('风险等级'), 'P1')
-
-    expect(screen.getByText('当前库存不足')).toBeInTheDocument()
-    expect(screen.queryByText('客户 DC 未配置供货仓映射')).not.toBeInTheDocument()
-
-    await userEvent.selectOptions(screen.getByLabelText('处理状态'), 'completed')
-
-    expect(screen.getByText('暂无匹配预警')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '覆盖看板' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '缺口处理' })).not.toBeInTheDocument()
   })
 
-  it('combines suggestion, allocation, shortage, and alert pages into one result workspace', async () => {
-    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'result')
+  it('shows shortage handling as the single analysis worklist entry', async () => {
+    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'shortage_worklist')
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)
 
@@ -583,10 +537,15 @@ describe('App account management', () => {
         return jsonResponse({ user: adminUser })
       }
 
-      if (url === '/api/calculation/result') {
-        return rowsResponse([
+      if (url === '/api/shortage-worklist') {
+        return jsonResponse({
+          rows: [
           {
-            demandId: 'DEM-1',
+            id: 'SHORT-1',
+            demandId: 'PLAN-SPLIT-1',
+            customerId: 'CUST-1',
+            dcId: 'DC-1',
+            productId: 'PROD-1',
             customerName: '塔斯汀',
             dcName: '华南 DC',
             productName: '土维艺起酥油',
@@ -597,42 +556,11 @@ describe('App account management', () => {
             riskLevel: 'P1',
             reason: '当前库存不足',
             suggestedAction: '补充未来供应',
-          },
-        ])
-      }
-
-      if (url === '/api/allocations') {
-        return rowsResponse([
-          {
-            id: 'ALLOC-1',
-            customer_id: 'CUST-1',
-            dc_id: 'DC-1',
-            product_id: 'PROD-1',
-            source_type: 'shipment',
-            source_warehouse_id: 'WH-1',
-            required_date: '2026-05-10',
-            available_date: '2026-05-08',
-            allocated_qty_ton: '40.000',
-          },
-        ])
-      }
-
-      if (url === '/api/alerts') {
-        return rowsResponse([
-          {
-            id: 'ALERT-1',
-            alert_type: 'current_shortage',
-            risk_level: 'P1',
-            customer_id: 'CUST-1',
-            dc_id: 'DC-1',
-            product_id: 'PROD-1',
-            affected_qty_ton: '60.000',
-            affected_date: '2026-05-10',
-            reason: '当前库存不足',
-            suggested_action: '补充未来供应',
             status: 'open',
+            rowKey: 'CUST-1::PROD-1',
           },
-        ])
+          ],
+        })
       }
 
       return rowsResponse()
@@ -640,37 +568,27 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '结果工作区' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '缺口处理' })).toBeInTheDocument()
     const mainNav = screen.getByRole('navigation', { name: '主导航' })
-    expect(within(mainNav).getByRole('button', { name: '结果工作区' })).toBeInTheDocument()
+    expect(within(mainNav).getByRole('button', { name: '缺口处理' })).toBeInTheDocument()
+    expect(within(mainNav).getByRole('button', { name: 'SKU 趋势' })).toBeInTheDocument()
     expect(within(mainNav).queryByRole('button', { name: '建议总览' })).not.toBeInTheDocument()
     expect(within(mainNav).queryByRole('button', { name: '分配建议' })).not.toBeInTheDocument()
     expect(within(mainNav).queryByRole('button', { name: '缺口列表' })).not.toBeInTheDocument()
     expect(within(mainNav).queryByRole('button', { name: '预警中心' })).not.toBeInTheDocument()
-
-    expect(screen.getByRole('tab', { name: '缺口与建议' })).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getByRole('tabpanel', { name: '缺口与建议' })).toBeInTheDocument()
-    expect(screen.getByText('补充未来供应')).toBeInTheDocument()
-
-    await userEvent.click(screen.getByRole('tab', { name: '分配明细' }))
-
-    expect(screen.getByRole('tabpanel', { name: '分配明细' })).toBeInTheDocument()
-    const allocationPanel = screen.getByRole('heading', { name: '库存分配明细' }).closest('section')
-    expect(allocationPanel).not.toBeNull()
-    expect(within(allocationPanel as HTMLElement).getByText('未来供应')).toBeInTheDocument()
-
-    await userEvent.click(screen.getByRole('tab', { name: '预警中心' }))
-
-    expect(screen.getByRole('tabpanel', { name: '预警中心' })).toBeInTheDocument()
-    expect(screen.getByText('预警筛选')).toBeInTheDocument()
-    expect(screen.getAllByText('未处理预警').length).toBeGreaterThan(0)
+    expect(within(mainNav).queryByRole('button', { name: '结果工作区' })).not.toBeInTheDocument()
+    expect(await screen.findByText('土维艺起酥油')).toBeInTheDocument()
+    expect(await screen.findByText('补充未来供应')).toBeInTheDocument()
   })
 
   it.each([
-    ['allocations', '分配明细'],
-    ['shortages', '缺口与建议'],
-    ['alerts', '预警中心'],
-  ])('opens the result workspace %s tab when a user had a legacy page saved', async (storedView, tabLabel) => {
+    'result',
+    'allocations',
+    'shortages',
+    'weekly_matrix',
+    'snapshot_diff',
+    'quotas',
+  ])('falls back to coverage board when a legacy page %s was saved', async (storedView) => {
     window.localStorage.setItem('stoka:active-view:USER-ADMIN', storedView)
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)
@@ -679,38 +597,16 @@ describe('App account management', () => {
         return jsonResponse({ user: adminUser })
       }
 
-      return rowsResponse()
-    })
-
-    render(<App />)
-
-    expect(await screen.findByRole('heading', { name: '结果工作区' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: tabLabel })).toHaveAttribute('aria-selected', 'true')
-  })
-
-  it('persists the selected result workspace tab across remounts', async () => {
-    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'result')
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-      const url = String(input)
-
-      if (url === '/api/me') {
-        return jsonResponse({ user: adminUser })
+      if (url === '/api/coverage/overview?lens=customer_product') {
+        return jsonResponse({ calculationRunId: null, periods: [], rows: [] })
       }
 
       return rowsResponse()
     })
 
-    const { unmount } = render(<App />)
-
-    expect(await screen.findByRole('heading', { name: '结果工作区' })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('tab', { name: '预警中心' }))
-    expect(window.localStorage.setItem).toHaveBeenCalledWith('stoka:result-tab:USER-ADMIN', 'alerts')
-
-    unmount()
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '结果工作区' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: '预警中心' })).toHaveAttribute('aria-selected', 'true')
+    expect(await screen.findByRole('heading', { name: '覆盖看板' })).toBeInTheDocument()
   })
 
   it('requires typed confirmation before restoring a backup from settings', async () => {
@@ -776,7 +672,7 @@ describe('App account management', () => {
   })
 
   it('shows customer supplied products without binding status or customer status clutter', async () => {
-    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'customers')
+    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'customer_workbench')
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)
@@ -853,7 +749,7 @@ describe('App account management', () => {
   })
 
   it('keeps decimal precision for customer DC percentage fields', async () => {
-    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'customers')
+    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'customer_workbench')
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)
@@ -935,7 +831,7 @@ describe('App account management', () => {
   })
 
   it('uses the customer list as the selector and removes legacy demand mode labels', async () => {
-    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'customers')
+    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'customer_workbench')
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)

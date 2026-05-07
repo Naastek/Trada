@@ -1,4 +1,4 @@
-export type CoverageStatus = 'covered' | 'warning' | 'risk' | 'critical' | 'missing'
+export type CoverageStatus = 'covered' | 'warning' | 'risk' | 'critical' | 'missing' | 'none'
 
 export function coverageStatus(percent: number): CoverageStatus {
   if (percent >= 100) return 'covered'
@@ -15,6 +15,7 @@ export function coverageStatusLabel(status: CoverageStatus) {
     risk: '有风险',
     critical: '高风险',
     missing: '无覆盖',
+    none: '无需求',
   }
   return labels[status]
 }

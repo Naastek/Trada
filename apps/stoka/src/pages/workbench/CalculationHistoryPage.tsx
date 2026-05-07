@@ -1,0 +1,116 @@
+import { useMemo, useState } from 'react'
+import { DataTable, Page, Panel, SelectField, StatGrid } from '../../components/Primitives'
+import { EmptyState, ErrorState, Skeleton } from '../../components/states'
+import { useApi } from '../../hooks/useApi'
+import { compactDateTime, ton } from '../../utils/format'
+
+type CalculationHistoryRow = {
+  id: string
+  createdAt: string
+  pinned: boolean
+  summary: {
+    requiredQtyTon?: string
+    allocatedQtyTon?: string
+    shortageQtyTon?: string
+    coveragePercent?: string
+    openAlerts?: number
+  }
+}
+
+type CalculationHistoryResponse = {
+  rows: CalculationHistoryRow[]
+}
+
+type CalculationDiffRow = {
+  rowKey: string
+  labelPrimary: string
+  labelSecondary: string
+  periodKey: string
+  fromCoveragePercent: number
+  toCoveragePercent: number
+  fromShortageQtyTon: string
+  toShortageQtyTon: string
+}
+
+type CalculationDiffResponse = {
+  baseline: string
+  target: string
+  rows: CalculationDiffRow[]
+}
+
+const emptyHistory: CalculationHistoryResponse = { rows: [] }
+const emptyDiff: CalculationDiffResponse = { baseline: '', target: '', rows: [] }
+
+function runLabel(row: CalculationHistoryRow | undefined) {
+  return row ? `${compactDateTime(row.createdAt)} · ${row.id}` : ''
+}
+
+export function CalculationHistoryPage() {
+  const history = useApi<CalculationHistoryResponse>('/api/calculation-history', emptyHistory)
+  const [baselineId, setBaselineId] = useState('')
+  const [targetId, setTargetId] = useState('')
+  const effectiveTarget = targetId || history.data.rows[0]?.id || ''
+  const effectiveBaseline = baselineId || history.data.rows.find((row) => row.id !== effectiveTarget)?.id || ''
+  const diffUrl = effectiveBaseline && effectiveTarget
+    ? `/api/calculation-history/diff?baseline=${effectiveBaseline}&target=${effectiveTarget}`
+    : '/api/calculation-history/diff'
+  const diff = useApi<CalculationDiffResponse>(diffUrl, emptyDiff)
+  const latest = history.data.rows[0]
+  const options = history.data.rows.map((row) => ({ value: row.id, label: runLabel(row) }))
+  const changedRows = useMemo(() => diff.data.rows.filter((row) => (
+    row.fromCoveragePercent !== row.toCoveragePercent || row.fromShortageQtyTon !== row.toShortageQtyTon
+  )), [diff.data.rows])
+
+  return (
+    <Page eyebrow="HISTORY" title="计算历史">
+      <div className="stack">
+        <StatGrid
+          stats={[
+            { label: '计算批次', value: history.data.rows.length },
+            { label: '最新覆盖', value: `${Number(latest?.summary.coveragePercent ?? 0).toFixed(1)}%` },
+            { label: '最新缺口', value: `${ton(latest?.summary.shortageQtyTon)} 吨`, tone: Number(latest?.summary.shortageQtyTon ?? 0) > 0 ? 'danger' : 'ok' },
+            { label: '未处理预警', value: latest?.summary.openAlerts ?? 0, tone: Number(latest?.summary.openAlerts ?? 0) > 0 ? 'danger' : 'ok' },
+          ]}
+        />
+        {history.loading ? <Skeleton label="计算历史加载中" /> : null}
+        {history.error ? <ErrorState message={history.error} /> : null}
+        {!history.loading && !history.error && history.data.rows.length === 0 ? <EmptyState title="暂无计算历史，请先运行计算" /> : null}
+        {history.data.rows.length > 0 ? (
+          <>
+            <Panel title="批次列表">
+              <DataTable
+                rows={history.data.rows as unknown as Record<string, unknown>[]}
+                columns={[
+                  { key: 'createdAt', title: '计算时间', render: (row) => compactDateTime(String(row.createdAt ?? '')) },
+                  { key: 'id', title: '批次', render: (row) => String(row.id ?? '-') },
+                  { key: 'coverage', title: '覆盖率', render: (row) => `${Number((row.summary as CalculationHistoryRow['summary'])?.coveragePercent ?? 0).toFixed(1)}%` },
+                  { key: 'shortage', title: '缺口吨数', render: (row) => `${ton((row.summary as CalculationHistoryRow['summary'])?.shortageQtyTon)} 吨` },
+                  { key: 'alerts', title: '未处理预警', render: (row) => String((row.summary as CalculationHistoryRow['summary'])?.openAlerts ?? 0) },
+                ]}
+              />
+            </Panel>
+            <Panel title="批次对比" hint={`${changedRows.length} 个变化单元`}>
+              <div className="form-grid form-grid--filters">
+                <SelectField label="基准批次" value={effectiveBaseline} onChange={setBaselineId} options={options} />
+                <SelectField label="目标批次" value={effectiveTarget} onChange={setTargetId} options={options} />
+              </div>
+              {diff.loading ? <Skeleton label="批次变化加载中" /> : null}
+              {diff.error ? <ErrorState message={diff.error} /> : null}
+              {!diff.loading && !diff.error ? (
+                <DataTable
+                  rows={changedRows as unknown as Record<string, unknown>[]}
+                  columns={[
+                    { key: 'row', title: '客户 x SKU', render: (row) => `${row.labelPrimary ?? '-'} / ${row.labelSecondary ?? '-'}` },
+                    { key: 'period', title: '周期', render: (row) => String(row.periodKey ?? '-') },
+                    { key: 'coverage', title: '覆盖变化', render: (row) => `${Number(row.fromCoveragePercent ?? 0).toFixed(1)}% -> ${Number(row.toCoveragePercent ?? 0).toFixed(1)}%` },
+                    { key: 'shortage', title: '缺口变化', render: (row) => `${ton(row.fromShortageQtyTon)} -> ${ton(row.toShortageQtyTon)} 吨` },
+                  ]}
+                />
+              ) : null}
+            </Panel>
+          </>
+        ) : null}
+      </div>
+    </Page>
+  )
+}

@@ -77,7 +77,7 @@ describe('filterAndSortShipmentRows', () => {
     expect(visibleRows.map((row) => row.quantity_ton)).toEqual(['100', '80', '60'])
   })
 
-  it('sorts by ETA first and fastest available date second by default', () => {
+  it('sorts by expected arrival first and fastest available date second by default', () => {
     const visibleRows = filterAndSortShipmentRows(rows, {
       filters: { vesselCode: '', productId: '', origin: '', destinationPort: '', warehouseId: '', status: '' },
       sort: { field: 'eta_available', direction: 'asc' },

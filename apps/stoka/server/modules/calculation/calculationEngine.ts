@@ -7,7 +7,7 @@ import type {
   CalculationResult,
   DemandInput,
   InventoryInput,
-  QuotaSuggestionOutput,
+  ReplenishmentRequirementOutput,
   RouteInput,
   ShipmentInput,
   ShortageOutput,
@@ -21,19 +21,6 @@ const defaultAlertParams: AlertParams = {
   runwayCriticalDays: 7,
   overstockDosThresholdDays: 60,
   shipmentDelayWarnDays: 5,
-  quotaPeriodGranularity: 'week',
-}
-
-const demandPriority: Record<string, number> = {
-  precise: 1,
-  manual_adjustment: 2,
-  historical_forecast: 3,
-  estimated: 4,
-}
-const tierPriority: Record<string, number> = {
-  actual_pickup: 1,
-  detailed_nearterm: 2,
-  rough_midterm: 3,
 }
 
 export function calculateAvailableDate(input: {
@@ -42,11 +29,11 @@ export function calculateAvailableDate(input: {
   productionDays: number
   oceanDays: number
   customsDays: number
-  inspectionDelayDays: number
+  ciqDays: number
   portToWarehouseDays: number
 }): string {
   if (input.eta) {
-    return addDays(input.eta, input.customsDays + input.inspectionDelayDays + input.portToWarehouseDays)
+    return addDays(input.eta, input.customsDays + input.ciqDays + input.portToWarehouseDays)
   }
   if (!input.plannedProductionDate) {
     throw new Error('plannedProductionDate is required when eta is missing')
@@ -56,7 +43,7 @@ export function calculateAvailableDate(input: {
     input.productionDays +
       input.oceanDays +
       input.customsDays +
-      input.inspectionDelayDays +
+      input.ciqDays +
       input.portToWarehouseDays,
   )
 }
@@ -72,9 +59,7 @@ export function calculateCurrentAvailableInventory(input: {
 export function sortDemandsForAllocation(demands: DemandInput[]): DemandInput[] {
   return [...demands].sort((a, b) => {
     if (a.demandDate !== b.demandDate) return a.demandDate.localeCompare(b.demandDate)
-    const leftPriority = tierPriority[a.sourceTier ?? ''] ?? demandPriority[a.demandType ?? ''] ?? 99
-    const rightPriority = tierPriority[b.sourceTier ?? ''] ?? demandPriority[b.demandType ?? ''] ?? 99
-    return leftPriority - rightPriority
+    return a.id.localeCompare(b.id)
   })
 }
 
@@ -110,36 +95,25 @@ function endOfWeek(date: string): string {
   return addDays(startOfWeek(date), 6)
 }
 
-function startOfMonth(date: string): string {
-  return `${date.slice(0, 7)}-01`
-}
-
-function endOfMonth(date: string): string {
-  const parsed = new Date(`${startOfMonth(date)}T00:00:00.000Z`)
-  parsed.setUTCMonth(parsed.getUTCMonth() + 1)
-  parsed.setUTCDate(0)
-  return parsed.toISOString().slice(0, 10)
-}
-
-function quotaPeriod(date: string, granularity: 'week' | 'month') {
-  return granularity === 'month'
-    ? { start: startOfMonth(date), end: endOfMonth(date) }
-    : { start: startOfWeek(date), end: endOfWeek(date) }
+function replenishmentPeriod(date: string) {
+  return { start: startOfWeek(date), end: endOfWeek(date) }
 }
 
 function bucketKeyFromParts(warehouseId: string, productId: string) {
   return `${warehouseId}::${productId}`
 }
 
-function quotaKey(input: Pick<QuotaSuggestionOutput, 'customerId' | 'dcId' | 'warehouseId' | 'productId' | 'periodStart'>) {
+function replenishmentRequirementKey(
+  input: Pick<ReplenishmentRequirementOutput, 'customerId' | 'dcId' | 'warehouseId' | 'productId' | 'periodStart'>,
+) {
   return `${input.customerId}::${input.dcId}::${input.warehouseId}::${input.productId}::${input.periodStart}`
 }
 
-function addQuotaSuggestion(
-  buckets: Map<string, QuotaSuggestionOutput>,
-  next: QuotaSuggestionOutput,
+function addReplenishmentRequirement(
+  buckets: Map<string, ReplenishmentRequirementOutput>,
+  next: ReplenishmentRequirementOutput,
 ) {
-  const keyValue = quotaKey(next)
+  const keyValue = replenishmentRequirementKey(next)
   const current = buckets.get(keyValue)
   if (!current) {
     buckets.set(keyValue, next)
@@ -218,7 +192,7 @@ export function detectInventoryAlerts(
         affectedQtyTon: (runway.runwayDays - params.overstockDosThresholdDays) * runway.dailyConsumptionTon,
         affectedDate: null,
         reason: `库存 DOS ${runway.runwayDays.toFixed(1)} 天，高于压仓阈值`,
-        suggestedAction: '减少叫货或调整仓库额度',
+        suggestedAction: '减少叫货或调整补货需求',
       })
     }
   }
@@ -241,7 +215,7 @@ export function detectShipmentDelayAlerts(
       affectedQtyTon: shipment.quantityTon,
       affectedDate: shipment.expectedAvailableDate,
       reason: '未来供应最快可用日已超过预警阈值',
-      suggestedAction: '确认船期 ETA、清关或查验延误',
+      suggestedAction: '确认船期 ETA、清关或 CIQ 发证延误',
     }))
 }
 
@@ -249,7 +223,7 @@ export function calculateAllocationPlan(input: CalculationInput): CalculationRes
   const allocations: AllocationOutput[] = []
   const shortages: ShortageOutput[] = []
   const alerts: AlertOutput[] = []
-  const quotaSuggestionBuckets = new Map<string, QuotaSuggestionOutput>()
+  const replenishmentRequirementBuckets = new Map<string, ReplenishmentRequirementOutput>()
   const params = input.params ?? defaultAlertParams
   const inventoryBuckets = new Map<string, InventoryInput[]>()
   const shipmentBuckets = new Map<string, ShipmentInput[]>()
@@ -356,7 +330,7 @@ export function calculateAllocationPlan(input: CalculationInput): CalculationRes
       }
     }
 
-    const period = quotaPeriod(demand.demandDate, params.quotaPeriodGranularity)
+    const period = replenishmentPeriod(demand.demandDate)
     const reservedByWarehouse = new Map<string, number>()
     for (const allocation of allocations.slice(allocationStartIndex)) {
       reservedByWarehouse.set(
@@ -366,7 +340,7 @@ export function calculateAllocationPlan(input: CalculationInput): CalculationRes
     }
     const shortageWarehouseId = lastWarehouseId ?? demandRoutes[0].warehouseId
     if (reservedByWarehouse.size === 0) {
-      addQuotaSuggestion(quotaSuggestionBuckets, {
+      addReplenishmentRequirement(replenishmentRequirementBuckets, {
         demandId: demand.id,
         customerId: demand.customerId,
         dcId: demand.dcId,
@@ -381,7 +355,7 @@ export function calculateAllocationPlan(input: CalculationInput): CalculationRes
     } else {
       for (const [warehouseId, reservedQtyTon] of reservedByWarehouse) {
         const shortageQtyTon = warehouseId === shortageWarehouseId ? Math.max(remaining, 0) : 0
-        addQuotaSuggestion(quotaSuggestionBuckets, {
+        addReplenishmentRequirement(replenishmentRequirementBuckets, {
           demandId: demand.id,
           customerId: demand.customerId,
           dcId: demand.dcId,
@@ -395,7 +369,7 @@ export function calculateAllocationPlan(input: CalculationInput): CalculationRes
         })
       }
       if (remaining > 0 && !reservedByWarehouse.has(shortageWarehouseId)) {
-        addQuotaSuggestion(quotaSuggestionBuckets, {
+        addReplenishmentRequirement(replenishmentRequirementBuckets, {
           demandId: demand.id,
           customerId: demand.customerId,
           dcId: demand.dcId,
@@ -453,6 +427,6 @@ export function calculateAllocationPlan(input: CalculationInput): CalculationRes
       ...detectInventoryAlerts(runways, params),
       ...detectShipmentDelayAlerts(input.shipments, input.today, params),
     ],
-    quotaSuggestions: [...quotaSuggestionBuckets.values()],
+    replenishmentRequirements: [...replenishmentRequirementBuckets.values()],
   }
 }

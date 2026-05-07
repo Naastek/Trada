@@ -14,11 +14,12 @@ const initialRuntimeTables = [
   'allocations',
   'backup_files',
   'calculation_runs',
+  'coverage_period_cells',
   'customer_dc_warehouse_routes',
   'customer_dcs',
   'customers',
-  'demand_plans',
-  'historical_sales',
+  'customer_plan_splits',
+  'customer_plans',
   'inventories',
   'operation_logs',
   'parameters',
@@ -29,6 +30,7 @@ const initialRuntimeTables = [
   'shortages',
   'users',
   'warehouses',
+  'warehouse_replenishment_requirements',
 ]
 
 function splitMigration(sql: string): string[] {

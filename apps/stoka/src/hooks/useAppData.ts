@@ -1,7 +1,5 @@
 import { useEffect, useState } from 'react'
 import {
-  AllocationRow,
-  AlertRow,
   AppData,
   BackupRow,
   Binding,
@@ -14,17 +12,13 @@ import {
   OperationLogRow,
   ParameterRow,
   Product,
-  QuotaRow,
-  ResultRow,
   RouteRow,
   ShipmentRow,
-  ShortageRow,
   User,
   WarehouseRow,
 } from '../types'
 import { canAccessView } from '../navigation'
 import { optionalRows, requestErrorMessage, requestJson, rows } from '../api/client'
-import { ResultFilters } from '../pages/analytics/ResultPage'
 
 export function useAppData({ user, activeView }: { user: User; activeView: string }) {
   const [data, setData] = useState<AppData>(emptyData)
@@ -32,14 +26,8 @@ export function useAppData({ user, activeView }: { user: User; activeView: strin
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
 
-  async function reload(filters?: ResultFilters) {
+  async function reload() {
     setLoadError('')
-    const params = new URLSearchParams()
-    if (filters?.date) params.set('date', filters.date)
-    if (filters?.customerId) params.set('customerId', filters.customerId)
-    if (filters?.dcId) params.set('dcId', filters.dcId)
-    if (filters?.productId) params.set('productId', filters.productId)
-    const resultUrl = params.toString() ? `/api/calculation/result?${params}` : '/api/calculation/result'
     const [
       products,
       customers,
@@ -52,11 +40,6 @@ export function useAppData({ user, activeView }: { user: User; activeView: strin
       actualPickups,
       inventories,
       shipments,
-      allocations,
-      shortages,
-      alerts,
-      quotas,
-      results,
       backups,
       logs,
     ] = await Promise.all([
@@ -71,11 +54,6 @@ export function useAppData({ user, activeView }: { user: User; activeView: strin
       rows<ActualPickupRow>('/api/actual-pickups'),
       rows<InventoryRow>('/api/inventories'),
       rows<ShipmentRow>('/api/shipments'),
-      rows<AllocationRow>('/api/allocations'),
-      rows<ShortageRow>('/api/shortages'),
-      rows<AlertRow>('/api/alerts'),
-      rows<QuotaRow>('/api/quotas'),
-      rows<ResultRow>(resultUrl),
       user.role === 'admin' ? optionalRows<BackupRow>('/api/backups') : Promise.resolve([]),
       canAccessView('logs', user.role)
         ? activeView === 'logs'
@@ -95,21 +73,16 @@ export function useAppData({ user, activeView }: { user: User; activeView: strin
       actualPickups,
       inventories,
       shipments,
-      allocations,
-      shortages,
-      alerts,
-      quotas,
-      results,
       backups,
       logs,
     })
   }
 
-  async function recalculate(filters?: ResultFilters) {
+  async function recalculate() {
     setBusy(true)
     try {
       await requestJson('/api/calculation/run', { method: 'POST', body: JSON.stringify({}) })
-      await reload(filters)
+      await reload()
     } finally {
       setBusy(false)
     }

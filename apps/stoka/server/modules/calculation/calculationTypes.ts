@@ -3,8 +3,6 @@ export type DemandInput = {
   customerId: string
   dcId: string
   productId: string
-  demandType?: string
-  sourceTier?: string
   demandDate: string
   quantityTon: number
   safetyStockRatio: number
@@ -86,10 +84,9 @@ export type AlertParams = {
   runwayCriticalDays: number
   overstockDosThresholdDays: number
   shipmentDelayWarnDays: number
-  quotaPeriodGranularity: 'week' | 'month'
 }
 
-export type QuotaSuggestionOutput = {
+export type ReplenishmentRequirementOutput = {
   demandId: string | null
   customerId: string
   dcId: string
@@ -116,5 +113,5 @@ export type CalculationResult = {
   allocations: AllocationOutput[]
   shortages: ShortageOutput[]
   alerts: AlertOutput[]
-  quotaSuggestions: QuotaSuggestionOutput[]
+  replenishmentRequirements: ReplenishmentRequirementOutput[]
 }

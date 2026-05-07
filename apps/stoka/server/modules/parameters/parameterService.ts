@@ -7,7 +7,6 @@ const integerDayParameterKeys = new Set([
   'ocean_days',
   'customs_days',
   'port_to_warehouse_days',
-  'inspection_delay_days',
   'ciq_days',
 ])
 const boundedDayParameterKeys = new Set([
@@ -19,12 +18,10 @@ const boundedDayParameterKeys = new Set([
   'risk_lead_p1_days',
   'risk_lead_p2_days',
   'demand_consumption_lookback_days',
-  'snapshot_retention_days',
 ])
 const riskLeadKeys = ['risk_lead_p0_days', 'risk_lead_p1_days', 'risk_lead_p2_days'] as const
 const nonNegativeNumberParameterKeys = new Set(['safety_stock_ratio', 'planning_buffer_pct'])
 const booleanParameterKeys = new Set(['use_business_days_for_clearance'])
-const quotaGranularityValues = new Set(['week', 'month'])
 
 function validatedParameterValue(key: string, value: unknown) {
   const parsed = Number(value)
@@ -45,13 +42,6 @@ function validatedParameterValue(key: string, value: unknown) {
       badRequest('比例参数不能小于 0')
     }
     return parsed
-  }
-  if (key === 'quota_period_granularity') {
-    const text = String(value)
-    if (!quotaGranularityValues.has(text)) {
-      badRequest('大仓额度周期粒度只支持 week 或 month')
-    }
-    return text
   }
   if (booleanParameterKeys.has(key)) {
     if (typeof value === 'boolean') return value
@@ -116,6 +106,9 @@ export async function updateParameter(
     `update parameters set value_json = $2, updated_at = now() where key = $1 returning *`,
     [key, JSON.stringify(nextValue)],
   )
+  if (!result.rows[0]) {
+    badRequest('参数不存在')
+  }
   await logOperation(pool, {
     userId,
     actionType: 'update',

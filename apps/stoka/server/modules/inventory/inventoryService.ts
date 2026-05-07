@@ -190,14 +190,6 @@ export async function getConsumptionRate(
   const actual = await pool.query<{ daily_rate: string }>(
     `select coalesce(sum(qty), 0) / $2::numeric as daily_rate
      from (
-       select o.quantity_ton as qty
-       from outbound_logs o
-       where o.status = 'posted'
-         and o.product_id = $1
-         and o.warehouse_id = $3
-         and o.pickup_date >= $4
-         and o.pickup_date <= $5
-       union all
        select p.qty_ton as qty
        from actual_pickups p
        where p.status = 'posted'

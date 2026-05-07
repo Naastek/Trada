@@ -74,10 +74,7 @@ async function resolveShipmentTiming(pool: Queryable, input: Record<string, unkn
     productionDays: dayCount(input.productionDays, await getParameterNumber(pool, 'production_days', 15)),
     oceanDays: dayCount(input.oceanDays, await getParameterNumber(pool, 'ocean_days', 30)),
     customsDays: dayCount(input.customsDays, await getParameterNumber(pool, 'customs_days', 7)),
-    ciqDays: dayCount(
-      input.ciqDays ?? input.inspectionDelayDays,
-      await getParameterNumber(pool, 'ciq_days', await getParameterNumber(pool, 'inspection_delay_days', 0)),
-    ),
+    ciqDays: dayCount(input.ciqDays, await getParameterNumber(pool, 'ciq_days', 0)),
     portToWarehouseDays: dayCount(input.portToWarehouseDays, await getParameterNumber(pool, 'port_to_warehouse_days', 3)),
   }
 }
@@ -144,7 +141,6 @@ export async function createShipment(pool: Queryable, userId: string | undefined
     oceanDays: dates.oceanDays,
     customsDays: dates.customsDays,
     ciqDays: dates.ciqDays,
-    inspectionDelayDays: dates.ciqDays,
     portToWarehouseDays: dates.portToWarehouseDays,
     expectedArrivalDate: dates.expectedArrivalDate,
     expectedCustomsCompleteDate: dates.expectedCustomsCompleteDate,
@@ -158,11 +154,11 @@ export async function createShipment(pool: Queryable, userId: string | undefined
     `insert into shipments
       (id, shipment_code, vessel_code, product_id, quantity_ton, origin, destination_port, target_warehouse_id,
        planned_production_date, production_finish_date, etd, atd, eta, ata, production_days, ocean_days,
-       customs_days, inspection_delay_days, ciq_days, port_to_warehouse_days, expected_arrival_date,
+       customs_days, ciq_days, port_to_warehouse_days, expected_arrival_date,
        expected_customs_complete_date, expected_ciq_certification_date, expected_warehouse_date,
        expected_available_date, status, remark)
      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-             $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)`,
+             $17, $18, $19, $20, $21, $22, $23, $24, $25, $26)`,
     [
       payload.id,
       payload.shipmentCode,
@@ -181,7 +177,6 @@ export async function createShipment(pool: Queryable, userId: string | undefined
       payload.productionDays,
       payload.oceanDays,
       payload.customsDays,
-      payload.inspectionDelayDays,
       payload.ciqDays,
       payload.portToWarehouseDays,
       payload.expectedArrivalDate,
@@ -225,13 +220,7 @@ export async function updateShipment(
     productionDays: input.productionDays ?? oldValue.production_days,
     oceanDays: input.oceanDays ?? oldValue.ocean_days,
     customsDays: input.customsDays ?? oldValue.customs_days,
-    ciqDays:
-      input.ciqDays !== undefined
-        ? input.ciqDays
-        : input.inspectionDelayDays !== undefined
-          ? input.inspectionDelayDays
-          : oldValue.ciq_days ?? oldValue.inspection_delay_days,
-    inspectionDelayDays: input.inspectionDelayDays ?? oldValue.inspection_delay_days,
+    ciqDays: input.ciqDays ?? oldValue.ciq_days,
     portToWarehouseDays: input.portToWarehouseDays ?? oldValue.port_to_warehouse_days,
     status: input.status ?? oldValue.status,
     remark: input.remark === undefined ? oldValue.remark : input.remark,
@@ -258,7 +247,6 @@ export async function updateShipment(
     oceanDays: dates.oceanDays,
     customsDays: dates.customsDays,
     ciqDays: dates.ciqDays,
-    inspectionDelayDays: dates.ciqDays,
     portToWarehouseDays: dates.portToWarehouseDays,
     expectedArrivalDate: dates.expectedArrivalDate,
     expectedCustomsCompleteDate: dates.expectedCustomsCompleteDate,
@@ -286,16 +274,15 @@ export async function updateShipment(
          production_days = $15,
          ocean_days = $16,
          customs_days = $17,
-         inspection_delay_days = $18,
-         ciq_days = $19,
-         port_to_warehouse_days = $20,
-         expected_arrival_date = $21,
-         expected_customs_complete_date = $22,
-         expected_ciq_certification_date = $23,
-         expected_warehouse_date = $24,
-         expected_available_date = $25,
-         status = $26,
-         remark = $27,
+         ciq_days = $18,
+         port_to_warehouse_days = $19,
+         expected_arrival_date = $20,
+         expected_customs_complete_date = $21,
+         expected_ciq_certification_date = $22,
+         expected_warehouse_date = $23,
+         expected_available_date = $24,
+         status = $25,
+         remark = $26,
          updated_at = now()
      where id = $1`,
     [
@@ -316,7 +303,6 @@ export async function updateShipment(
       payload.productionDays,
       payload.oceanDays,
       payload.customsDays,
-      payload.inspectionDelayDays,
       payload.ciqDays,
       payload.portToWarehouseDays,
       payload.expectedArrivalDate,

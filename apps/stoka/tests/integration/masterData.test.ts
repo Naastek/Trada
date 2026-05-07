@@ -465,38 +465,10 @@ describe('master data api', () => {
     await expect(pool.query("select 1 from warehouses where id = 'WH-010'")).resolves.toMatchObject({ rowCount: 0 })
   })
 
-  it('purges legacy soft-deleted operational rows before hard-deleting master data', async () => {
+  it('purges soft-deleted shipments before hard-deleting master data', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
-    await pool.query(`
-      insert into demand_plans (
-        id,
-        customer_id,
-        dc_id,
-        product_id,
-        demand_type,
-        demand_date,
-        demand_start_date,
-        demand_end_date,
-        quantity_ton,
-        source,
-        status
-      )
-      values (
-        'DEM-LEGACY-CANCELLED',
-        'CUST-001',
-        'TST-DC-SUZHOU',
-        'SKU-001',
-        'precise',
-        '2026-06-10',
-        '2026-06-10',
-        '2026-06-10',
-        10,
-        'manual',
-        'cancelled'
-      )
-    `)
     await pool.query(`
       insert into shipments (
         id,
@@ -526,9 +498,6 @@ describe('master data api', () => {
 
     await agent.delete('/api/products/SKU-001').expect(200)
 
-    await expect(pool.query("select 1 from demand_plans where id = 'DEM-LEGACY-CANCELLED'")).resolves.toMatchObject({
-      rowCount: 0,
-    })
     await expect(pool.query("select 1 from shipments where id = 'SHIP-LEGACY-DELETED'")).resolves.toMatchObject({
       rowCount: 0,
     })

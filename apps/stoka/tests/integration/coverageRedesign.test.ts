@@ -1,0 +1,181 @@
+// @vitest-environment node
+import request from 'supertest'
+import { describe, expect, it } from 'vitest'
+import { createSeededTestApp } from '../fixtures/testApp'
+
+async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
+  const agent = request.agent(app)
+  await agent.post('/api/auth/login').send({ username: 'admin', password: 'Admin123!' }).expect(200)
+  return agent
+}
+
+describe('coverage redesigned read model', () => {
+  it('persists four-period customer SKU coverage cells and exposes overview, drill, and shortage worklist APIs', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await agent
+      .post('/api/customer-plans')
+      .send({
+        id: 'PLAN-COVERAGE-THIS-WEEK',
+        customerId: 'CUST-001',
+        productId: 'SKU-001',
+        planStartDate: '2026-05-08',
+        planEndDate: '2026-05-08',
+        totalQtyTon: 24,
+        planningBufferPct: 100,
+        splits: [{ dcId: 'TST-DC-SUZHOU', splitQtyTon: 24 }],
+      })
+      .expect(201)
+    await agent
+      .post('/api/customer-plans')
+      .send({
+        id: 'PLAN-COVERAGE-NEXT-WEEK',
+        customerId: 'CUST-001',
+        productId: 'SKU-001',
+        planStartDate: '2026-05-12',
+        planEndDate: '2026-05-12',
+        totalQtyTon: 32,
+        planningBufferPct: 100,
+        splits: [{ dcId: 'TST-DC-SUZHOU', splitQtyTon: 32 }],
+      })
+      .expect(201)
+
+    await agent.post('/api/calculation/run').send({ today: '2026-05-07' }).expect(200)
+
+    const cells = await pool.query<{ period_key: string; lens: string; row_key: string }>(
+      `select period_key, lens, row_key
+       from coverage_period_cells
+       where lens = 'customer_product'
+       order by period_key`,
+    )
+    expect(cells.rows.map((row) => row.period_key)).toEqual(
+      expect.arrayContaining(['this_week', 'next_week', 'this_month', 'next_month']),
+    )
+
+    const overview = await agent.get('/api/coverage/overview?lens=customer_product').expect(200)
+    expect(overview.body.periods.map((period: { key: string }) => period.key)).toEqual([
+      'this_week',
+      'next_week',
+      'this_month',
+      'next_month',
+    ])
+    const customerSku = overview.body.rows.find((row: { rowKey: string }) => row.rowKey === 'CUST-001::SKU-001')
+    expect(customerSku).toMatchObject({
+      customerId: 'CUST-001',
+      productId: 'SKU-001',
+      cells: {
+        this_week: expect.objectContaining({ shortageQtyTon: expect.any(String), status: expect.any(String) }),
+        next_week: expect.objectContaining({ shortageQtyTon: expect.any(String), status: expect.any(String) }),
+        next_month: expect.objectContaining({ shortageQtyTon: '0.000', status: 'none' }),
+      },
+    })
+
+    await pool.query(
+      `insert into alerts
+        (id, calculation_run_id, alert_type, risk_level, customer_id, dc_id, product_id,
+         affected_qty_ton, affected_date, reason, suggested_action)
+       values ('ALERT-OUTSIDE-PERIOD', $1, 'future_shortage', 'P1', 'CUST-001', 'TST-DC-SUZHOU', 'SKU-001',
+         10, '2026-06-10', '其它周期预警', '稍后处理')`,
+      [overview.body.calculationRunId],
+    )
+
+    const drillParams = new URLSearchParams({
+      lens: 'customer_product',
+      periodKey: 'this_week',
+      rowKey: 'CUST-001::SKU-001',
+    })
+    const drill = await agent
+      .get(`/api/coverage/drill?${drillParams}`)
+      .expect(200)
+    expect(drill.body.context).toMatchObject({ customerId: 'CUST-001', productId: 'SKU-001' })
+    expect(drill.body.demands.length).toBeGreaterThan(0)
+    expect(drill.body.replenishmentRequirements).toBeInstanceOf(Array)
+    expect(drill.body.period).toMatchObject({ start: '2026-05-04', end: '2026-05-10' })
+    expect(drill.body.alerts).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: 'ALERT-OUTSIDE-PERIOD' })]),
+    )
+
+    const warehouseOverview = await agent.get('/api/coverage/overview?lens=warehouse_product').expect(200)
+    const warehouseSku = warehouseOverview.body.rows.find((row: { productId: string }) => row.productId === 'SKU-001')
+    expect(warehouseSku).toBeTruthy()
+    await pool.query(
+      `insert into alerts
+        (id, calculation_run_id, alert_type, risk_level, customer_id, dc_id, product_id,
+         affected_qty_ton, affected_date, reason, suggested_action)
+       values ('ALERT-WAREHOUSE-LENS-PRODUCT-ONLY', $1, 'future_shortage', 'P1', 'CUST-001', 'TST-DC-SUZHOU', 'SKU-001',
+         10, '2026-05-08', '客户维度预警', '按客户缺口处理')`,
+      [overview.body.calculationRunId],
+    )
+    const warehouseDrillParams = new URLSearchParams({
+      lens: 'warehouse_product',
+      periodKey: 'this_week',
+      rowKey: warehouseSku.rowKey,
+    })
+    const warehouseDrill = await agent.get(`/api/coverage/drill?${warehouseDrillParams}`).expect(200)
+    expect(warehouseDrill.body.alerts).toEqual([])
+
+    const worklist = await agent.get('/api/shortage-worklist?customerId=CUST-001&productId=SKU-001').expect(200)
+    expect(worklist.body.rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          customerId: 'CUST-001',
+          productId: 'SKU-001',
+          suggestedAction: expect.any(String),
+        }),
+      ]),
+    )
+  })
+
+  it('retires old coverage, snapshot, result, and quota APIs', async () => {
+    const { app } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await agent.get('/api/coverage/board?period=this_week').expect(404, { message: '接口不存在' })
+    await agent.get('/api/coverage/matrix?lens=customer_product&from=2026-05-07&weeks=4').expect(404, { message: '接口不存在' })
+    await agent.get('/api/coverage/cell?lens=customer_product&rowKey=CUST-001::SKU-001').expect(404, { message: '接口不存在' })
+    await agent.get('/api/snapshots').expect(404, { message: '接口不存在' })
+    await agent.get('/api/snapshots/diff').expect(404, { message: '接口不存在' })
+    await agent.get('/api/calculation/result').expect(404, { message: '接口不存在' })
+    await agent.get('/api/quotas').expect(404, { message: '接口不存在' })
+    await agent.get('/api/quotas/export.csv').expect(404, { message: '接口不存在' })
+  })
+
+  it('uses persisted calculation periods and keeps old coverage cells for calculation history diff', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await agent
+      .post('/api/customer-plans')
+      .send({
+        id: 'PLAN-HISTORY-APRIL',
+        customerId: 'CUST-001',
+        productId: 'SKU-001',
+        planStartDate: '2026-04-01',
+        planEndDate: '2026-04-01',
+        totalQtyTon: 18,
+        planningBufferPct: 100,
+        splits: [{ dcId: 'TST-DC-SUZHOU', splitQtyTon: 18 }],
+      })
+      .expect(201)
+
+    const firstRun = await agent.post('/api/calculation/run').send({ today: '2026-04-01' }).expect(200)
+    const firstRunId = firstRun.body.calculationRunId
+    const aprilOverview = await agent.get('/api/coverage/overview?lens=customer_product').expect(200)
+    expect(aprilOverview.body.periods[0]).toMatchObject({ key: 'this_week', start: '2026-03-30', end: '2026-04-05' })
+
+    const secondRun = await agent.post('/api/calculation/run').send({ today: '2026-05-07' }).expect(200)
+    const secondRunId = secondRun.body.calculationRunId
+    const oldCells = await pool.query<{ count: string }>(
+      'select count(*)::text as count from coverage_period_cells where calculation_run_id = $1',
+      [firstRunId],
+    )
+    expect(Number(oldCells.rows[0]?.count ?? 0)).toBeGreaterThan(0)
+
+    const diff = await agent
+      .get(`/api/calculation-history/diff?baselineId=${firstRunId}&targetId=${secondRunId}`)
+      .expect(200)
+    expect(diff.body).toMatchObject({ baseline: firstRunId, target: secondRunId })
+    expect(diff.body.rows.length).toBeGreaterThan(0)
+  })
+})

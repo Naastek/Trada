@@ -1,9 +1,14 @@
-import { dateOnly, endOfIsoWeekNumber, getIsoWeek, resolvePeriod, startOfIsoWeekNumber, today, weekBuckets } from '../../shared/dates'
+import { addDays, dateOnly, endOfIsoWeek, getIsoWeek, startOfIsoWeek, today } from '../../shared/dates'
+import { badRequest, notFound } from '../../shared/errors'
+import { createId } from '../../shared/ids'
 import { toFixedTon, toNumber } from '../../shared/numbers'
 import type { Queryable } from '../../shared/types'
 import { listCustomerPlanDemandRows } from '../customerPlan/customerPlanService'
 
 export type CoverageLens = 'customer_product' | 'warehouse_product' | 'customer_dc'
+export type CoverageStatus = 'covered' | 'warning' | 'risk' | 'critical' | 'missing' | 'none'
+
+type Period = { key: string; label: string; start: string; end: string }
 
 type AllocationLookupRow = {
   id: string
@@ -61,9 +66,10 @@ type AlertLookupRow = {
   created_at: unknown
 }
 
-type QuotaLookupRow = {
+type ReplenishmentRequirementRow = {
   id: string
   calculation_run_id: string | null
+  demand_id: string | null
   customer_id: string
   dc_id: string
   warehouse_id: string
@@ -81,18 +87,65 @@ type QuotaLookupRow = {
   product_name: string
 }
 
-type Period = { start: string; end: string; from?: string; to?: string; label?: string }
+type CoverageCellRow = {
+  period_key: string
+  period_label: string
+  period_start: unknown
+  period_end: unknown
+  lens: CoverageLens
+  row_key: string
+  row_label_primary: string
+  row_label_secondary: string
+  customer_id: string | null
+  dc_id: string | null
+  warehouse_id: string | null
+  product_id: string | null
+  required_qty_ton: string
+  allocated_qty_ton: string
+  shortage_qty_ton: string
+  coverage_percent: string
+  open_alert_count: number
+  total_alert_count: number
+  status: CoverageStatus
+}
 
-function within(date: unknown, period: Period) {
+function addMonths(date: string, months: number) {
+  const value = new Date(`${date.slice(0, 7)}-01T00:00:00.000Z`)
+  value.setUTCMonth(value.getUTCMonth() + months)
+  return value.toISOString().slice(0, 10)
+}
+
+function endOfMonth(date: string) {
+  const value = new Date(`${date.slice(0, 7)}-01T00:00:00.000Z`)
+  value.setUTCMonth(value.getUTCMonth() + 1)
+  value.setUTCDate(0)
+  return value.toISOString().slice(0, 10)
+}
+
+export function coveragePeriods(asOf = today()): Period[] {
+  const thisWeekStart = startOfIsoWeek(asOf)
+  const nextWeekStart = addDays(thisWeekStart, 7)
+  const thisMonthStart = `${asOf.slice(0, 7)}-01`
+  const nextMonthStart = addMonths(asOf, 1)
+  return [
+    { key: 'this_week', label: `本周 (W${getIsoWeek(thisWeekStart).isoWeek})`, start: thisWeekStart, end: endOfIsoWeek(asOf) },
+    { key: 'next_week', label: `下周 (W${getIsoWeek(nextWeekStart).isoWeek})`, start: nextWeekStart, end: addDays(nextWeekStart, 6) },
+    { key: 'this_month', label: `${thisMonthStart.slice(0, 7)}`, start: thisMonthStart, end: endOfMonth(asOf) },
+    { key: 'next_month', label: `${nextMonthStart.slice(0, 7)}`, start: nextMonthStart, end: endOfMonth(nextMonthStart) },
+  ]
+}
+
+function within(date: unknown, period: Pick<Period, 'start' | 'end'>) {
   const value = dateOnly(date)
   return value >= period.start && value <= period.end
 }
 
-function overlaps(start: unknown, end: unknown, period: Period) {
+function overlaps(start: unknown, end: unknown, period: Pick<Period, 'start' | 'end'>) {
   return dateOnly(start) <= period.end && dateOnly(end) >= period.start
 }
 
-export function coverageStatus(coveragePercent: number): 'covered' | 'warning' | 'risk' | 'critical' | 'missing' {
+export function coverageStatus(coveragePercent: number, requiredQtyTon = 1): CoverageStatus {
+  if (requiredQtyTon <= 0) return 'none'
   if (coveragePercent >= 100) return 'covered'
   if (coveragePercent >= 80) return 'warning'
   if (coveragePercent >= 50) return 'risk'
@@ -100,60 +153,13 @@ export function coverageStatus(coveragePercent: number): 'covered' | 'warning' |
   return 'missing'
 }
 
-function add(map: Map<string, number>, key: string, value: unknown) {
-  map.set(key, (map.get(key) ?? 0) + toNumber(value))
+function percent(allocated: number, required: number) {
+  if (required <= 0) return 100
+  return Math.min((allocated / required) * 100, 999)
 }
 
 function formatNumber(value: number) {
   return toFixedTon(Math.max(value, 0))
-}
-
-function formatPercent(value: number) {
-  return value.toFixed(1)
-}
-
-function percent(allocated: number, required: number) {
-  if (required <= 0) return allocated > 0 ? 100 : 0
-  return Math.min((allocated / required) * 100, 999)
-}
-
-function signedPercent(value: number) {
-  return `${value >= 0 ? '+' : ''}${formatPercent(value)}`
-}
-
-function signedTon(value: number) {
-  return `${value >= 0 ? '+' : ''}${value.toFixed(3)}`
-}
-
-function formatTimestampShanghai(value: unknown = new Date()) {
-  const parsed = value instanceof Date ? value : new Date(String(value))
-  if (Number.isNaN(parsed.getTime())) return null
-  return new Date(parsed.getTime() + 8 * 60 * 60 * 1000).toISOString().slice(0, 19) + '+08:00'
-}
-
-async function getLastCalculationAt(pool: Queryable) {
-  const result = await pool.query<{ created_at: unknown }>('select created_at from calculation_runs order by created_at desc limit 1')
-  return result.rows[0] ? formatTimestampShanghai(result.rows[0].created_at) : null
-}
-
-function periodLabel(period: Period, periodName?: unknown) {
-  const { isoWeek } = getIsoWeek(period.start)
-  const name = String(periodName ?? '')
-  if (name === 'next_week') return `下周 (W${isoWeek})`
-  if (name === 'this_month') return `${period.start.slice(0, 7)}`
-  if (name === 'next_30_days') return '未来 30 天'
-  if (name === 'custom') return `自定义 (${period.start}~${period.end})`
-  return `本周 (W${isoWeek})`
-}
-
-function periodResponse(period: Period, periodName?: unknown) {
-  return {
-    start: period.start,
-    end: period.end,
-    from: period.start,
-    to: period.end,
-    label: period.label ?? periodLabel(period, periodName),
-  }
 }
 
 function splitLabel(label: string) {
@@ -161,8 +167,50 @@ function splitLabel(label: string) {
   return { primary: primary || label, secondary: rest.join(' / ') }
 }
 
+function lensKey(lens: CoverageLens, row: { customer_id?: string | null; dc_id?: string | null; product_id?: string | null; warehouse_id?: string | null; source_warehouse_id?: string | null; affected_warehouse_id?: string | null }) {
+  if (lens === 'warehouse_product') return `${row.warehouse_id ?? row.source_warehouse_id ?? row.affected_warehouse_id ?? ''}::${row.product_id ?? ''}`
+  if (lens === 'customer_dc') return `${row.customer_id ?? ''}::${row.dc_id ?? ''}`
+  return `${row.customer_id ?? ''}::${row.product_id ?? ''}`
+}
+
+function groupMeta(
+  lens: CoverageLens,
+  row: {
+    customer_id?: string | null
+    dc_id?: string | null
+    product_id?: string | null
+    warehouse_id?: string | null
+    source_warehouse_id?: string | null
+    affected_warehouse_id?: string | null
+    customer_name?: string | null
+    dc_name?: string | null
+    product_name?: string | null
+    warehouse_name?: string | null
+  },
+) {
+  if (lens === 'warehouse_product') {
+    return {
+      warehouseId: row.warehouse_id ?? row.source_warehouse_id ?? row.affected_warehouse_id ?? '',
+      productId: row.product_id ?? '',
+      label: `${row.warehouse_name ?? row.warehouse_id ?? row.source_warehouse_id ?? row.affected_warehouse_id ?? '未配置仓'} / ${row.product_name ?? row.product_id ?? '未配置 SKU'}`,
+    }
+  }
+  if (lens === 'customer_dc') {
+    return {
+      customerId: row.customer_id ?? '',
+      dcId: row.dc_id ?? '',
+      label: `${row.customer_name ?? row.customer_id ?? '未配置客户'} / ${row.dc_name ?? row.dc_id ?? '未配置 DC'}`,
+    }
+  }
+  return {
+    customerId: row.customer_id ?? '',
+    productId: row.product_id ?? '',
+    label: `${row.customer_name ?? row.customer_id ?? '未配置客户'} / ${row.product_name ?? row.product_id ?? '未配置 SKU'}`,
+  }
+}
+
 async function loadCoverageData(pool: Queryable) {
-  const [demands, allocations, shortages, alerts, quotas] = await Promise.all([
+  const [demands, allocations, shortages, alerts, requirements] = await Promise.all([
     listCustomerPlanDemandRows(pool, { validOnly: true }),
     pool.query<AllocationLookupRow>(
       `select a.*, c.customer_name, dc.dc_name, p.product_name, w.warehouse_name
@@ -181,579 +229,522 @@ async function loadCoverageData(pool: Queryable) {
        left join warehouses w on w.id = s.affected_warehouse_id`,
     ),
     pool.query<AlertLookupRow>('select * from alerts'),
-    pool.query<QuotaLookupRow>(
-      `select q.*, c.customer_name, dc.dc_name, w.warehouse_name, p.product_name
-       from dc_warehouse_quotas q
-       join customers c on c.id = q.customer_id
-       join customer_dcs dc on dc.id = q.dc_id
-       join warehouses w on w.id = q.warehouse_id
-       join products p on p.id = q.product_id`,
+    pool.query<ReplenishmentRequirementRow>(
+      `select r.*, c.customer_name, dc.dc_name, w.warehouse_name, p.product_name
+       from warehouse_replenishment_requirements r
+       join customers c on c.id = r.customer_id
+       join customer_dcs dc on dc.id = r.dc_id
+       join warehouses w on w.id = r.warehouse_id
+       join products p on p.id = r.product_id`,
     ),
   ])
-  return { demands, allocations: allocations.rows, shortages: shortages.rows, alerts: alerts.rows, quotas: quotas.rows }
+  return { demands, allocations: allocations.rows, shortages: shortages.rows, alerts: alerts.rows, requirements: requirements.rows }
 }
 
-function summarizeCustomerPeriod(data: Awaited<ReturnType<typeof loadCoverageData>>, period: Period) {
-  const requiredByCustomer = new Map<string, number>()
-  const allocatedByCustomer = new Map<string, number>()
-  const shortageByCustomer = new Map<string, number>()
-
-  for (const row of data.demands) {
-    if (within(row.demand_date, period)) add(requiredByCustomer, row.customer_id, row.quantity_ton)
-  }
-  for (const row of data.allocations) {
-    if (within(row.required_date, period)) add(allocatedByCustomer, row.customer_id, row.allocated_qty_ton)
-  }
-  for (const row of data.shortages) {
-    if (within(row.demand_date, period)) add(shortageByCustomer, row.customer_id, row.shortage_qty_ton)
-  }
-
-  return { requiredByCustomer, allocatedByCustomer, shortageByCustomer }
-}
-
-export async function getCoverageBoard(
-  pool: Queryable,
-  periodName: unknown,
-  asOf = today(),
-  lens: CoverageLens = 'customer_product',
-  customPeriod?: Period,
-) {
-  const period = customPeriod ?? resolvePeriod(periodName, asOf)
-  const data = await loadCoverageData(pool)
-  if (lens !== 'customer_product') {
-    return {
-      asOf: formatTimestampShanghai(),
-      lastCalculationAt: await getLastCalculationAt(pool),
-      ...buildLensCoverageBoard(data, period, lens, periodName),
-    }
-  }
-  const previousPeriodLength = Math.max(1, Math.floor((Date.parse(`${period.end}T00:00:00.000Z`) - Date.parse(`${period.start}T00:00:00.000Z`)) / 86_400_000) + 1)
-  const previousPeriod = resolvePeriod('next_30_days', period.start)
-  previousPeriod.end = dateOnly(new Date(Date.parse(`${period.start}T00:00:00.000Z`) - 86_400_000))
-  previousPeriod.start = dateOnly(new Date(Date.parse(`${period.start}T00:00:00.000Z`) - previousPeriodLength * 86_400_000))
-
-  const currentSummary = summarizeCustomerPeriod(data, period)
-  const previousSummary = summarizeCustomerPeriod(data, previousPeriod)
-  const productRows = new Map<string, {
-    customerId: string
-    customerName: string
-    productId: string
-    productName: string
-    requiredQtyTon: number
-    allocatedQtyTon: number
-    shortageQtyTon: number
-  }>()
-  const customerNames = new Map<string, string>()
-
-  for (const row of data.demands) {
-    if (!within(row.demand_date, period)) continue
-    const key = `${row.customer_id}::${row.product_id}`
-    customerNames.set(row.customer_id, row.customer_name ?? row.customer_id)
-    const current = productRows.get(key) ?? {
-      customerId: row.customer_id,
-      customerName: row.customer_name ?? row.customer_id,
-      productId: row.product_id,
-      productName: row.product_name ?? row.product_id,
-      requiredQtyTon: 0,
-      allocatedQtyTon: 0,
-      shortageQtyTon: 0,
-    }
-    current.requiredQtyTon += toNumber(row.quantity_ton)
-    productRows.set(key, current)
-  }
-
-  for (const row of data.allocations) {
-    if (!within(row.required_date, period)) continue
-    const key = `${row.customer_id}::${row.product_id}`
-    customerNames.set(row.customer_id, row.customer_name)
-    const current = productRows.get(key) ?? {
-      customerId: row.customer_id,
-      customerName: row.customer_name,
-      productId: row.product_id,
-      productName: row.product_name,
-      requiredQtyTon: 0,
-      allocatedQtyTon: 0,
-      shortageQtyTon: 0,
-    }
-    current.allocatedQtyTon += toNumber(row.allocated_qty_ton)
-    productRows.set(key, current)
-  }
-
-  for (const row of data.shortages) {
-    if (!within(row.demand_date, period)) continue
-    const key = `${row.customer_id}::${row.product_id}`
-    customerNames.set(row.customer_id, row.customer_name)
-    const current = productRows.get(key) ?? {
-      customerId: row.customer_id,
-      customerName: row.customer_name,
-      productId: row.product_id,
-      productName: row.product_name,
-      requiredQtyTon: 0,
-      allocatedQtyTon: 0,
-      shortageQtyTon: 0,
-    }
-    current.shortageQtyTon += toNumber(row.shortage_qty_ton)
-    productRows.set(key, current)
-  }
-
-  const alertCounts = new Map<string, { total: number; open: number; P0: number; P1: number; P2: number; P3: number }>()
-  for (const alert of data.alerts) {
-    if (!alert.customer_id) continue
-    const affectedDate = dateOnly(alert.affected_date)
-    const inPeriod = affectedDate ? affectedDate >= period.start && affectedDate <= period.end : true
-    if (!inPeriod) continue
-    const current = alertCounts.get(alert.customer_id) ?? { total: 0, open: 0, P0: 0, P1: 0, P2: 0, P3: 0 }
-    current.total += 1
-    if (alert.status === 'open') current.open += 1
-    if (alert.risk_level in current) current[alert.risk_level as 'P0' | 'P1' | 'P2' | 'P3'] += 1
-    alertCounts.set(alert.customer_id, current)
-  }
-
-  const customerIds = new Set([
-    ...currentSummary.requiredByCustomer.keys(),
-    ...currentSummary.allocatedByCustomer.keys(),
-    ...currentSummary.shortageByCustomer.keys(),
-    ...customerNames.keys(),
-  ])
-
-  const rows = [...customerIds].map((customerId) => {
-    const requiredQtyTon = currentSummary.requiredByCustomer.get(customerId) ?? 0
-    const allocatedQtyTon = currentSummary.allocatedByCustomer.get(customerId) ?? 0
-    const shortageQtyTon = currentSummary.shortageByCustomer.get(customerId) ?? Math.max(requiredQtyTon - allocatedQtyTon, 0)
-    const coveragePercent = percent(allocatedQtyTon, requiredQtyTon)
-    const previousCoverage = percent(
-      previousSummary.allocatedByCustomer.get(customerId) ?? 0,
-      previousSummary.requiredByCustomer.get(customerId) ?? 0,
-    )
-    const products = [...productRows.values()]
-      .filter((row) => row.customerId === customerId)
-      .map((row) => {
-        const rowCoverage = percent(row.allocatedQtyTon, row.requiredQtyTon)
-        return {
-          productId: row.productId,
-          productName: row.productName,
-          requiredQtyTon: formatNumber(row.requiredQtyTon),
-          allocatedQtyTon: formatNumber(row.allocatedQtyTon),
-          shortageQtyTon: formatNumber(row.shortageQtyTon || Math.max(row.requiredQtyTon - row.allocatedQtyTon, 0)),
-          coveragePercent: formatPercent(rowCoverage),
-          status: coverageStatus(rowCoverage),
-        }
-      })
-      .sort((left, right) => Number(right.shortageQtyTon) - Number(left.shortageQtyTon))
-
-    return {
-      customerId,
-      customerName: customerNames.get(customerId) ?? customerId,
-      period,
-      requiredQtyTon: formatNumber(requiredQtyTon),
-      allocatedQtyTon: formatNumber(allocatedQtyTon),
-      shortageQtyTon: formatNumber(shortageQtyTon),
-      coveragePercent: formatPercent(coveragePercent),
-      deltaVsPreviousPeriod: {
-        coveragePercent: signedPercent(coveragePercent - previousCoverage),
-        shortageQtyTon: signedTon(shortageQtyTon - (previousSummary.shortageByCustomer.get(customerId) ?? 0)),
-      },
-      status: coverageStatus(coveragePercent),
-      alertCounts: alertCounts.get(customerId) ?? { total: 0, open: 0, P0: 0, P1: 0, P2: 0, P3: 0 },
-      products,
-    }
-  })
-
-  rows.sort((left, right) => (
-    Number(right.shortageQtyTon) - Number(left.shortageQtyTon) ||
-    Number(left.coveragePercent) - Number(right.coveragePercent) ||
-    left.customerName.localeCompare(right.customerName)
-  ))
-
-  return {
-    asOf: formatTimestampShanghai(),
-    lastCalculationAt: await getLastCalculationAt(pool),
-    period: periodResponse(period, periodName),
-    rows,
-  }
-}
-
-function buildLensCoverageBoard(
-  data: Awaited<ReturnType<typeof loadCoverageData>>,
-  period: Period,
-  lens: CoverageLens,
-  periodName?: unknown,
-) {
+function buildCellsForPeriod(data: Awaited<ReturnType<typeof loadCoverageData>>, period: Period, lens: CoverageLens) {
   const groups = new Map<string, {
     key: string
     label: string
     meta: ReturnType<typeof groupMeta>
-    requiredQtyTon: number
-    allocatedQtyTon: number
-    shortageQtyTon: number
+    required: number
+    allocated: number
+    shortage: number
   }>()
   const ensure = (key: string, meta: ReturnType<typeof groupMeta>) => {
-    const current = groups.get(key) ?? {
-      key,
-      label: meta.label,
-      meta,
-      requiredQtyTon: 0,
-      allocatedQtyTon: 0,
-      shortageQtyTon: 0,
-    }
+    const current = groups.get(key) ?? { key, label: meta.label, meta, required: 0, allocated: 0, shortage: 0 }
     groups.set(key, current)
     return current
   }
+  const seedGroup = (row: Record<string, unknown>) => {
+    const key = lensKey(lens, row)
+    if (!key.replace(/:/g, '')) return
+    ensure(key, groupMeta(lens, row))
+  }
 
   if (lens === 'warehouse_product') {
-    for (const quota of data.quotas) {
-      if (!overlaps(quota.period_start, quota.period_end, period)) continue
-      ensure(lensKey(lens, quota), groupMeta(lens, quota)).requiredQtyTon += toNumber(quota.required_qty_ton)
-      ensure(lensKey(lens, quota), groupMeta(lens, quota)).allocatedQtyTon += toNumber(quota.reserved_qty_ton)
-      ensure(lensKey(lens, quota), groupMeta(lens, quota)).shortageQtyTon += toNumber(quota.shortage_qty_ton)
+    for (const row of data.requirements) seedGroup(row as unknown as Record<string, unknown>)
+    for (const row of data.allocations) seedGroup(row as unknown as Record<string, unknown>)
+    for (const row of data.shortages) seedGroup({ ...row, warehouse_id: row.affected_warehouse_id } as unknown as Record<string, unknown>)
+  } else {
+    for (const row of data.demands) seedGroup(row as unknown as Record<string, unknown>)
+    for (const row of data.allocations) seedGroup(row as unknown as Record<string, unknown>)
+    for (const row of data.shortages) seedGroup(row as unknown as Record<string, unknown>)
+  }
+
+  if (lens === 'warehouse_product') {
+    for (const row of data.requirements) {
+      if (!overlaps(row.period_start, row.period_end, period)) continue
+      const group = ensure(lensKey(lens, row), groupMeta(lens, row))
+      group.required += toNumber(row.required_qty_ton)
+      group.allocated += toNumber(row.reserved_qty_ton)
+      group.shortage += toNumber(row.shortage_qty_ton)
     }
   } else {
-    for (const demand of data.demands) {
-      if (!within(demand.demand_date, period)) continue
-      ensure(lensKey(lens, demand), groupMeta(lens, demand)).requiredQtyTon += toNumber(demand.quantity_ton)
+    for (const row of data.demands) {
+      if (!within(row.demand_date, period)) continue
+      ensure(lensKey(lens, row), groupMeta(lens, row)).required += toNumber(row.quantity_ton)
     }
   }
-
-  for (const allocation of data.allocations) {
-    if (!within(allocation.required_date, period)) continue
-    ensure(lensKey(lens, allocation), groupMeta(lens, allocation)).allocatedQtyTon += toNumber(allocation.allocated_qty_ton)
+  for (const row of data.allocations) {
+    if (!within(row.required_date, period)) continue
+    ensure(lensKey(lens, row), groupMeta(lens, row)).allocated += toNumber(row.allocated_qty_ton)
   }
-  for (const shortage of data.shortages) {
-    if (!within(shortage.demand_date, period)) continue
-    const source = lens === 'warehouse_product' ? { ...shortage, warehouse_id: shortage.affected_warehouse_id } : shortage
-    ensure(lensKey(lens, source), groupMeta(lens, source)).shortageQtyTon += toNumber(shortage.shortage_qty_ton)
+  for (const row of data.shortages) {
+    if (!within(row.demand_date, period)) continue
+    const source = lens === 'warehouse_product' ? { ...row, warehouse_id: row.affected_warehouse_id } : row
+    ensure(lensKey(lens, source), groupMeta(lens, source)).shortage += toNumber(row.shortage_qty_ton)
   }
 
-  const rows = [...groups.values()].map((group) => {
-    const coveragePercent = percent(group.allocatedQtyTon, group.requiredQtyTon)
-    const shortageQtyTon = group.shortageQtyTon || Math.max(group.requiredQtyTon - group.allocatedQtyTon, 0)
+  const alertCounts = new Map<string, { open: number; total: number }>()
+  for (const alert of data.alerts) {
+    const affectedDate = dateOnly(alert.affected_date)
+    if (affectedDate && (affectedDate < period.start || affectedDate > period.end)) continue
+    const key = lensKey(lens, alert)
+    if (!key.replace(/:/g, '')) continue
+    const current = alertCounts.get(key) ?? { open: 0, total: 0 }
+    current.total += 1
+    if (alert.status === 'open') current.open += 1
+    alertCounts.set(key, current)
+  }
+
+  return [...groups.values()].map((group) => {
+    const coveragePercent = percent(group.allocated, group.required)
+    const shortage = group.shortage || Math.max(group.required - group.allocated, 0)
+    const alertCount = alertCounts.get(group.key) ?? { open: 0, total: 0 }
+    const label = splitLabel(group.label)
     return {
-      customerId: group.key,
-      customerName: group.label,
-      meta: group.meta,
       period,
-      requiredQtyTon: formatNumber(group.requiredQtyTon),
-      allocatedQtyTon: formatNumber(group.allocatedQtyTon),
-      shortageQtyTon: formatNumber(shortageQtyTon),
-      coveragePercent: formatPercent(coveragePercent),
-      deltaVsPreviousPeriod: null,
-      status: coverageStatus(coveragePercent),
-      alertCounts: { total: 0, open: 0, P0: 0, P1: 0, P2: 0, P3: 0 },
-      products: [{
-        productId: String(group.meta.productId ?? group.meta.dcId ?? group.key),
-        productName: lens === 'warehouse_product' ? '仓库 SKU 汇总' : '客户 DC 汇总',
-        meta: group.meta,
-        requiredQtyTon: formatNumber(group.requiredQtyTon),
-        allocatedQtyTon: formatNumber(group.allocatedQtyTon),
-        shortageQtyTon: formatNumber(shortageQtyTon),
-        coveragePercent: formatPercent(coveragePercent),
-        status: coverageStatus(coveragePercent),
-      }],
+      lens,
+      rowKey: group.key,
+      rowLabelPrimary: label.primary,
+      rowLabelSecondary: label.secondary,
+      customerId: 'customerId' in group.meta ? group.meta.customerId : null,
+      dcId: 'dcId' in group.meta ? group.meta.dcId : null,
+      warehouseId: 'warehouseId' in group.meta ? group.meta.warehouseId : null,
+      productId: 'productId' in group.meta ? group.meta.productId : null,
+      requiredQtyTon: formatNumber(group.required),
+      allocatedQtyTon: formatNumber(group.allocated),
+      shortageQtyTon: formatNumber(shortage),
+      coveragePercent: coveragePercent.toFixed(1),
+      openAlertCount: alertCount.open,
+      totalAlertCount: alertCount.total,
+      status: coverageStatus(coveragePercent, group.required),
     }
   })
-  rows.sort((left, right) => (
-    Number(right.shortageQtyTon) - Number(left.shortageQtyTon) ||
-    Number(left.coveragePercent) - Number(right.coveragePercent) ||
-    left.customerName.localeCompare(right.customerName)
+}
+
+async function latestCalculationRunId(pool: Queryable) {
+  const result = await pool.query<{ id: string }>('select id from calculation_runs order by created_at desc limit 1')
+  return result.rows[0]?.id ?? null
+}
+
+export async function refreshCoveragePeriodCells(pool: Queryable, calculationRunId: string, asOf = today()) {
+  const periods = coveragePeriods(asOf)
+  const data = await loadCoverageData(pool)
+  await pool.query('delete from coverage_period_cells where calculation_run_id = $1', [calculationRunId])
+  const cells = periods.flatMap((period) => (
+    (['customer_product', 'warehouse_product', 'customer_dc'] as CoverageLens[])
+      .flatMap((lens) => buildCellsForPeriod(data, period, lens))
   ))
-  return { period: periodResponse(period, periodName), rows }
+  for (const cell of cells) {
+    await pool.query(
+      `insert into coverage_period_cells
+        (id, calculation_run_id, period_key, period_label, period_start, period_end, lens, row_key,
+         row_label_primary, row_label_secondary, customer_id, dc_id, warehouse_id, product_id,
+         required_qty_ton, allocated_qty_ton, shortage_qty_ton, coverage_percent,
+         open_alert_count, total_alert_count, status)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
+      [
+        createId('COV'),
+        calculationRunId,
+        cell.period.key,
+        cell.period.label,
+        cell.period.start,
+        cell.period.end,
+        cell.lens,
+        cell.rowKey,
+        cell.rowLabelPrimary,
+        cell.rowLabelSecondary,
+        cell.customerId || null,
+        cell.dcId || null,
+        cell.warehouseId || null,
+        cell.productId || null,
+        cell.requiredQtyTon,
+        cell.allocatedQtyTon,
+        cell.shortageQtyTon,
+        cell.coveragePercent,
+        cell.openAlertCount,
+        cell.totalAlertCount,
+        cell.status,
+      ],
+    )
+  }
+  const summary = summarizeCells(cells)
+  await pool.query('update calculation_runs set summary_json = $2 where id = $1', [calculationRunId, JSON.stringify(summary)])
+  return { periods, cells, summary }
 }
 
-function lensKey(lens: CoverageLens, row: { customer_id?: string | null; dc_id?: string | null; product_id?: string | null; warehouse_id?: string | null; source_warehouse_id?: string | null }) {
-  if (lens === 'warehouse_product') return `${row.warehouse_id ?? row.source_warehouse_id ?? ''}::${row.product_id ?? ''}`
-  if (lens === 'customer_dc') return `${row.customer_id ?? ''}::${row.dc_id ?? ''}`
-  return `${row.customer_id ?? ''}::${row.product_id ?? ''}`
-}
-
-function groupMeta(
-  lens: CoverageLens,
-  row: {
-    customer_id?: string | null
-    dc_id?: string | null
-    product_id?: string | null
-    warehouse_id?: string | null
-    source_warehouse_id?: string | null
-    customer_name?: string | null
-    dc_name?: string | null
-    product_name?: string | null
-    warehouse_name?: string | null
-  },
-) {
-  if (lens === 'warehouse_product') {
-    return {
-      warehouseId: row.warehouse_id ?? row.source_warehouse_id ?? '',
-      productId: row.product_id ?? '',
-      label: `${row.warehouse_name ?? row.warehouse_id ?? row.source_warehouse_id ?? '未配置仓'} / ${row.product_name ?? row.product_id ?? '未配置产品'}`,
-    }
-  }
-  if (lens === 'customer_dc') {
-    return {
-      customerId: row.customer_id ?? '',
-      dcId: row.dc_id ?? '',
-      label: `${row.customer_name ?? row.customer_id ?? '未配置客户'} / ${row.dc_name ?? row.dc_id ?? '未配置 DC'}`,
-    }
-  }
-  return {
-    customerId: row.customer_id ?? '',
-    productId: row.product_id ?? '',
-    label: `${row.customer_name ?? row.customer_id ?? '未配置客户'} / ${row.product_name ?? row.product_id ?? '未配置产品'}`,
-  }
-}
-
-export async function getCoverageMatrix(pool: Queryable, lens: CoverageLens, from: unknown, weeksValue: unknown) {
-  const weeks = Math.max(1, Math.min(Number(weeksValue ?? 8) || 8, 26))
-  const buckets = weekBuckets(typeof from === 'string' ? from : today(), weeks)
-  const data = await loadCoverageData(pool)
-  const groups = new Map<string, { key: string; label: string; meta: Record<string, unknown> }>()
-  const cells = new Map<string, { required: number; allocated: number; shortage: number }>()
-
-  const ensureCell = (key: string, bucketIndex: number) => {
-    const cellKey = `${key}::${bucketIndex}`
-    const cell = cells.get(cellKey) ?? { required: 0, allocated: 0, shortage: 0 }
-    cells.set(cellKey, cell)
-    return cell
-  }
-
-  const addGroup = (key: string, meta: ReturnType<typeof groupMeta>) => {
-    groups.set(key, { key, label: meta.label, meta })
-  }
-
-  if (lens === 'warehouse_product' && data.quotas.length > 0) {
-    for (const quota of data.quotas) {
-      const key = lensKey(lens, quota)
-      addGroup(key, groupMeta(lens, quota))
-      buckets.forEach((bucket) => {
-        if (!overlaps(quota.period_start, quota.period_end, bucket)) return
-        const cell = ensureCell(key, bucket.index)
-        cell.required += toNumber(quota.required_qty_ton)
-        cell.allocated += toNumber(quota.reserved_qty_ton)
-        cell.shortage += toNumber(quota.shortage_qty_ton)
-      })
-    }
-  } else {
-    for (const demand of data.demands) {
-      if (lens === 'warehouse_product') continue
-      const key = lensKey(lens, demand)
-      addGroup(key, groupMeta(lens, demand))
-      const bucket = buckets.find((item) => within(demand.demand_date, item))
-      if (bucket) ensureCell(key, bucket.index).required += toNumber(demand.quantity_ton)
-    }
-  }
-
-  for (const allocation of data.allocations) {
-    const key = lensKey(lens, allocation)
-    addGroup(key, groupMeta(lens, allocation))
-    const bucket = buckets.find((item) => within(allocation.required_date, item))
-    if (bucket) ensureCell(key, bucket.index).allocated += toNumber(allocation.allocated_qty_ton)
-  }
-  for (const shortage of data.shortages) {
-    const key = lensKey(lens, lens === 'warehouse_product' ? { ...shortage, warehouse_id: shortage.affected_warehouse_id } : shortage)
-    addGroup(key, groupMeta(lens, lens === 'warehouse_product' ? { ...shortage, warehouse_id: shortage.affected_warehouse_id } : shortage))
-    const bucket = buckets.find((item) => within(shortage.demand_date, item))
-    if (bucket) ensureCell(key, bucket.index).shortage += toNumber(shortage.shortage_qty_ton)
-  }
-
-  const rows = [...groups.values()]
-    .map((group) => ({
-      ...group,
-      cells: buckets.map((bucket) => {
-        const cell = cells.get(`${group.key}::${bucket.index}`) ?? { required: 0, allocated: 0, shortage: 0 }
-        const coveragePercent = percent(cell.allocated, cell.required)
-        return {
-          isoYear: bucket.isoYear,
-          isoWeek: bucket.isoWeek,
-          weekStart: bucket.start,
-          weekEnd: bucket.end,
-          from: bucket.from,
-          to: bucket.to,
-          requiredQtyTon: formatNumber(cell.required),
-          allocatedQtyTon: formatNumber(cell.allocated),
-          shortageQtyTon: formatNumber(cell.shortage || Math.max(cell.required - cell.allocated, 0)),
-          coveragePercent: formatPercent(coveragePercent),
-          status: coverageStatus(coveragePercent),
-          tooltip: coveragePercent > 150 ? '已分配 > 1.5× 需求，请检查压仓风险' : null,
-        }
-      }),
-    }))
-    .sort((left, right) => {
-      const leftShortage = left.cells.reduce((sum, cell) => sum + Number(cell.shortageQtyTon), 0)
-      const rightShortage = right.cells.reduce((sum, cell) => sum + Number(cell.shortageQtyTon), 0)
-      return rightShortage - leftShortage || left.label.localeCompare(right.label)
-    })
-
-  return {
-    lens,
-    weeks: buckets.map((bucket) => ({
-      index: bucket.index,
-      isoYear: bucket.isoYear,
-      isoWeek: bucket.isoWeek,
-      start: bucket.start,
-      end: bucket.end,
-      from: bucket.from,
-      to: bucket.to,
-      label: bucket.label,
-    })),
-    rows: rows.map((row) => ({ ...row, label: splitLabel(row.label) })),
-  }
-}
-
-export async function getCoverageCell(
-  pool: Queryable,
-  lens: CoverageLens,
-  query: Record<string, unknown>,
-) {
-  const rowKey = typeof query.rowKey === 'string' ? query.rowKey : ''
-  const isoYear = Number(query.isoYear)
-  const isoWeek = Number(query.isoWeek)
-  if (rowKey && Number.isInteger(isoYear) && Number.isInteger(isoWeek)) {
-    const [first, second] = rowKey.split('::')
-    query.weekStart = startOfIsoWeekNumber(isoYear, isoWeek)
-    query.weekEnd = endOfIsoWeekNumber(isoYear, isoWeek)
-    if (lens === 'warehouse_product') {
-      query.warehouseId = first
-      query.productId = second
-    } else if (lens === 'customer_dc') {
-      query.customerId = first
-      query.dcId = second
-    } else {
-      query.customerId = first
-      query.productId = second
-    }
-  }
-  const period = {
-    start: typeof query.weekStart === 'string' ? query.weekStart : today(),
-    end: typeof query.weekEnd === 'string' ? query.weekEnd : typeof query.weekStart === 'string' ? query.weekStart : today(),
-  }
-  const data = await loadCoverageData(pool)
-  const expectedKey =
-    lens === 'warehouse_product'
-      ? `${String(query.warehouseId ?? '')}::${String(query.productId ?? '')}`
-      : lens === 'customer_dc'
-        ? `${String(query.customerId ?? '')}::${String(query.dcId ?? '')}`
-        : `${String(query.customerId ?? '')}::${String(query.productId ?? '')}`
-
-  const matches = (row: Record<string, unknown>) => lensKey(lens, row) === expectedKey
-  const matchesWarehouseShortage = (row: ShortageLookupRow) =>
-    lens === 'warehouse_product'
-      ? `${row.affected_warehouse_id ?? ''}::${row.product_id}` === expectedKey
-      : matches(row as unknown as Record<string, unknown>)
-
-  const demands = data.demands.filter((row) => lens !== 'warehouse_product' && matches(row) && within(row.demand_date, period))
-  const allocations = data.allocations.filter((row) => matches(row as unknown as Record<string, unknown>) && within(row.required_date, period))
-  const shortages = data.shortages.filter((row) => matchesWarehouseShortage(row) && within(row.demand_date, period))
-  const quotas = data.quotas.filter((row) => matches(row as unknown as Record<string, unknown>) && overlaps(row.period_start, row.period_end, period))
-  const alerts = data.alerts.filter((row) => {
-    if (lens === 'warehouse_product') return row.product_id === query.productId
-    if (lens === 'customer_dc') return row.customer_id === query.customerId && row.dc_id === query.dcId
-    return row.customer_id === query.customerId && row.product_id === query.productId
-  })
-
-  const totalDemand = demands.reduce((sum, row) => sum + toNumber(row.quantity_ton), 0)
-  const sourceTiers = [...new Set(demands.map((row) => row.source_tier))]
-  const sourceDemandIds = [...new Set(demands.flatMap((row) => (
-    Array.isArray((row as { source_demand_ids?: unknown }).source_demand_ids)
-      ? (row as { source_demand_ids: string[] }).source_demand_ids
-      : [String(row.source_demand_id ?? '')]
-  )).filter(Boolean))]
-  const shortageQty = shortages.reduce((sum, row) => sum + toNumber(row.shortage_qty_ton), 0)
-  const firstShortage = shortages[0]
-  const contextSource = demands[0] ?? allocations[0] ?? shortages[0] ?? quotas[0]
-
-  return {
-    lens,
-    period,
-    group: query,
-    context: {
-      customerId: query.customerId ?? null,
-      customerName: contextSource && 'customer_name' in contextSource ? contextSource.customer_name ?? null : null,
-      dcId: query.dcId ?? null,
-      dcName: contextSource && 'dc_name' in contextSource ? contextSource.dc_name ?? null : null,
-      productId: query.productId ?? null,
-      productName: contextSource && 'product_name' in contextSource ? contextSource.product_name ?? null : null,
-      warehouseId: query.warehouseId ?? null,
-      warehouseName: contextSource && 'warehouse_name' in contextSource ? contextSource.warehouse_name ?? null : null,
-      isoYear: Number.isInteger(isoYear) ? isoYear : null,
-      isoWeek: Number.isInteger(isoWeek) ? isoWeek : null,
-      weekRange: `${period.start.slice(5)}-${period.end.slice(5)}`,
-    },
-    effectiveDemand: {
-      totalQtyTon: formatNumber(totalDemand),
-      sourceTier: sourceTiers[0] ?? null,
-      sourceDemandIds,
-      supersededHistory: [],
-    },
-    demands,
-    allocations: allocations.map((row) => ({
-      ...row,
-      required_date: dateOnly(row.required_date),
-      available_date: dateOnly(row.available_date),
-      sourceType: row.source_type,
-      warehouseId: row.source_warehouse_id,
-      warehouseName: row.warehouse_name,
-      qtyTon: row.allocated_qty_ton,
-      availableDate: dateOnly(row.available_date),
-    })),
-    shortage: firstShortage ? {
-      qtyTon: formatNumber(shortageQty),
-      reason: firstShortage.reason,
-      riskLevel: firstShortage.risk_level,
-      suggestedAction: firstShortage.suggested_action,
-    } : { qtyTon: '0.000', reason: null, riskLevel: null, suggestedAction: null },
-    shortages: shortages.map((row) => ({ ...row, demand_date: dateOnly(row.demand_date) })),
-    quotas: quotas.map((row) => ({ ...row, period_start: dateOnly(row.period_start), period_end: dateOnly(row.period_end) })),
-    alerts: alerts.map((row) => ({
-      ...row,
-      type: row.alert_type,
-      riskLevel: row.risk_level,
-      affected_date: dateOnly(row.affected_date),
-      created_at: dateOnly(row.created_at),
-    })),
-  }
-}
-
-export async function buildCoverageSnapshotSummary(pool: Queryable, asOf = today()) {
-  const board = await getCoverageBoard(pool, 'next_30_days', asOf)
-  const matrix = await getCoverageMatrix(pool, 'customer_product', asOf, 8)
-  const totals = board.rows.reduce(
-    (summary, row) => ({
-      requiredQtyTon: summary.requiredQtyTon + Number(row.requiredQtyTon),
-      allocatedQtyTon: summary.allocatedQtyTon + Number(row.allocatedQtyTon),
-      shortageQtyTon: summary.shortageQtyTon + Number(row.shortageQtyTon),
-      openAlerts: summary.openAlerts + row.alertCounts.open,
+function summarizeCells(cells: Array<ReturnType<typeof buildCellsForPeriod>[number]>) {
+  const primaryCells = cells.filter((cell) => cell.lens === 'customer_product' && cell.period.key === 'this_week')
+  const totals = primaryCells.reduce(
+    (summary, cell) => ({
+      requiredQtyTon: summary.requiredQtyTon + Number(cell.requiredQtyTon),
+      allocatedQtyTon: summary.allocatedQtyTon + Number(cell.allocatedQtyTon),
+      shortageQtyTon: summary.shortageQtyTon + Number(cell.shortageQtyTon),
+      openAlerts: summary.openAlerts + cell.openAlertCount,
     }),
     { requiredQtyTon: 0, allocatedQtyTon: 0, shortageQtyTon: 0, openAlerts: 0 },
   )
   return {
-    period: board.period,
-    totals: {
-      requiredQtyTon: formatNumber(totals.requiredQtyTon),
-      allocatedQtyTon: formatNumber(totals.allocatedQtyTon),
-      shortageQtyTon: formatNumber(totals.shortageQtyTon),
-      coveragePercent: Number(percent(totals.allocatedQtyTon, totals.requiredQtyTon).toFixed(1)),
-      openAlerts: totals.openAlerts,
-    },
-    customers: board.rows.map((row) => ({
+    periodKey: 'this_week',
+    requiredQtyTon: formatNumber(totals.requiredQtyTon),
+    allocatedQtyTon: formatNumber(totals.allocatedQtyTon),
+    shortageQtyTon: formatNumber(totals.shortageQtyTon),
+    coveragePercent: percent(totals.allocatedQtyTon, totals.requiredQtyTon).toFixed(1),
+    openAlerts: totals.openAlerts,
+  }
+}
+
+function cellDto(row: CoverageCellRow) {
+  return {
+    periodKey: row.period_key,
+    periodLabel: row.period_label,
+    periodStart: dateOnly(row.period_start),
+    periodEnd: dateOnly(row.period_end),
+    lens: row.lens,
+    rowKey: row.row_key,
+    labelPrimary: row.row_label_primary,
+    labelSecondary: row.row_label_secondary,
+    customerId: row.customer_id,
+    dcId: row.dc_id,
+    warehouseId: row.warehouse_id,
+    productId: row.product_id,
+    requiredQtyTon: formatNumber(toNumber(row.required_qty_ton)),
+    allocatedQtyTon: formatNumber(toNumber(row.allocated_qty_ton)),
+    shortageQtyTon: formatNumber(toNumber(row.shortage_qty_ton)),
+    coveragePercent: Number(row.coverage_percent).toFixed(1),
+    openAlertCount: Number(row.open_alert_count ?? 0),
+    totalAlertCount: Number(row.total_alert_count ?? 0),
+    status: row.status,
+  }
+}
+
+function periodDto(row: Pick<CoverageCellRow, 'period_key' | 'period_label' | 'period_start' | 'period_end'>): Period {
+  return {
+    key: row.period_key,
+    label: row.period_label,
+    start: dateOnly(row.period_start),
+    end: dateOnly(row.period_end),
+  }
+}
+
+export async function getCoverageOverview(
+  pool: Queryable,
+  lens: CoverageLens,
+  options: { period?: unknown; from?: unknown; to?: unknown } = {},
+) {
+  const latestRunId = await latestCalculationRunId(pool)
+  if (!latestRunId) {
+    return { calculationRunId: null, periods: coveragePeriods(), rows: [] }
+  }
+
+  const isCustom = options.period === 'custom'
+  if (isCustom) {
+    if (typeof options.from !== 'string' || typeof options.to !== 'string' || !options.from || !options.to || options.to < options.from) {
+      badRequest('自定义周期格式不正确')
+    }
+  }
+  const rows = isCustom
+    ? buildCellsForPeriod(await loadCoverageData(pool), {
+      key: 'custom',
+      label: '自定义',
+      start: String(options.from ?? ''),
+      end: String(options.to ?? ''),
+    }, lens).map((cell): CoverageCellRow => ({
+      period_key: cell.period.key,
+      period_label: `${cell.period.start} 至 ${cell.period.end}`,
+      period_start: cell.period.start,
+      period_end: cell.period.end,
+      lens: cell.lens,
+      row_key: cell.rowKey,
+      row_label_primary: cell.rowLabelPrimary,
+      row_label_secondary: cell.rowLabelSecondary,
+      customer_id: cell.customerId || null,
+      dc_id: cell.dcId || null,
+      warehouse_id: cell.warehouseId || null,
+      product_id: cell.productId || null,
+      required_qty_ton: cell.requiredQtyTon,
+      allocated_qty_ton: cell.allocatedQtyTon,
+      shortage_qty_ton: cell.shortageQtyTon,
+      coverage_percent: cell.coveragePercent,
+      open_alert_count: cell.openAlertCount,
+      total_alert_count: cell.totalAlertCount,
+      status: cell.status,
+    }))
+    : (await pool.query<CoverageCellRow>(
+      `select *
+       from coverage_period_cells
+       where calculation_run_id = $1 and lens = $2
+       order by row_label_primary, row_label_secondary, period_start`,
+      [latestRunId, lens],
+    )).rows
+
+  const periods = isCustom
+    ? [{ key: 'custom', label: `${String(options.from)} 至 ${String(options.to)}`, start: String(options.from), end: String(options.to) }]
+    : (await pool.query<CoverageCellRow>(
+      `select period_key, max(period_label) as period_label, min(period_start) as period_start, max(period_end) as period_end
+       from coverage_period_cells
+       where calculation_run_id = $1 and lens = $2
+       group by period_key
+       order by case period_key
+         when 'this_week' then 1
+         when 'next_week' then 2
+         when 'this_month' then 3
+         when 'next_month' then 4
+         else 99
+       end`,
+      [latestRunId, lens],
+    )).rows.map(periodDto)
+  const rowsByKey = new Map<string, ReturnType<typeof cellDto> & { cells: Record<string, ReturnType<typeof cellDto>> }>()
+  for (const row of rows) {
+    const cell = cellDto(row)
+    const current = rowsByKey.get(cell.rowKey) ?? { ...cell, cells: {} }
+    current.cells[cell.periodKey] = cell
+    rowsByKey.set(cell.rowKey, current)
+  }
+  const overviewRows = [...rowsByKey.values()]
+    .map((row) => ({
+      rowKey: row.rowKey,
+      labelPrimary: row.labelPrimary,
+      labelSecondary: row.labelSecondary,
       customerId: row.customerId,
-      customerName: row.customerName,
-      coveragePercent: row.coveragePercent,
-      shortageQtyTon: row.shortageQtyTon,
-      products: row.products.map((product) => ({
-        productId: product.productId,
-        productName: product.productName,
-        coveragePercent: product.coveragePercent,
-        shortageQtyTon: product.shortageQtyTon,
-      })),
+      dcId: row.dcId,
+      warehouseId: row.warehouseId,
+      productId: row.productId,
+      cells: row.cells,
+    }))
+    .sort((left, right) => {
+      const leftShortage = Object.values(left.cells).reduce((sum, cell) => sum + Number(cell.shortageQtyTon), 0)
+      const rightShortage = Object.values(right.cells).reduce((sum, cell) => sum + Number(cell.shortageQtyTon), 0)
+      return rightShortage - leftShortage || left.labelPrimary.localeCompare(right.labelPrimary)
+    })
+
+  return { calculationRunId: latestRunId, periods, rows: overviewRows }
+}
+
+async function periodFromQuery(pool: Queryable, lens: CoverageLens, rowKey: string, periodKey: unknown, from?: unknown, to?: unknown): Promise<Period> {
+  if (periodKey === 'custom') {
+    if (typeof from !== 'string' || typeof to !== 'string' || !from || !to || to < from) {
+      badRequest('自定义周期格式不正确')
+    }
+    return { key: 'custom', label: `${from} 至 ${to}`, start: from, end: to }
+  }
+  if (typeof periodKey !== 'string' || !periodKey) badRequest('周期参数不支持')
+  const latestRunId = await latestCalculationRunId(pool)
+  if (latestRunId) {
+    const stored = await pool.query<CoverageCellRow>(
+      `select period_key, period_label, period_start, period_end
+       from coverage_period_cells
+       where calculation_run_id = $1 and lens = $2 and row_key = $3 and period_key = $4
+       limit 1`,
+      [latestRunId, lens, rowKey, periodKey],
+    )
+    if (stored.rows[0]) return periodDto(stored.rows[0])
+  }
+  if (typeof from === 'string' && typeof to === 'string' && from && to && to >= from) {
+    return { key: periodKey, label: `${from} 至 ${to}`, start: from, end: to }
+  }
+  badRequest('周期参数不支持')
+}
+
+export async function getCoverageDrill(pool: Queryable, lens: CoverageLens, query: Record<string, unknown>) {
+  const rowKey = typeof query.rowKey === 'string' ? query.rowKey : ''
+  if (!rowKey) badRequest('rowKey 参数缺失')
+  const period = await periodFromQuery(pool, lens, rowKey, query.periodKey, query.from, query.to)
+  const [first, second] = rowKey.split('::')
+  const expectedKey = rowKey
+  const data = await loadCoverageData(pool)
+  const matches = (row: Record<string, unknown>) => lensKey(lens, row) === expectedKey
+  const demands = data.demands.filter((row) => lens !== 'warehouse_product' && matches(row) && within(row.demand_date, period))
+  const allocations = data.allocations.filter((row) => matches(row as unknown as Record<string, unknown>) && within(row.required_date, period))
+  const shortages = data.shortages.filter((row) => {
+    const source = lens === 'warehouse_product' ? { ...row, warehouse_id: row.affected_warehouse_id } : row
+    return matches(source as unknown as Record<string, unknown>) && within(row.demand_date, period)
+  })
+  const replenishmentRequirements = data.requirements.filter((row) => matches(row as unknown as Record<string, unknown>) && overlaps(row.period_start, row.period_end, period))
+	  const alerts = data.alerts.filter((row) => {
+	    const affectedDate = dateOnly(row.affected_date)
+	    if (affectedDate && (affectedDate < period.start || affectedDate > period.end)) return false
+	    if (lens === 'warehouse_product') return false
+	    if (lens === 'customer_dc') return row.customer_id === first && row.dc_id === second
+	    return row.customer_id === first && row.product_id === second
+	  })
+  const contextSource = demands[0] ?? allocations[0] ?? shortages[0] ?? replenishmentRequirements[0]
+  if (!contextSource) notFound('覆盖明细不存在')
+  return {
+    lens,
+    period,
+    context: {
+      customerId: lens === 'warehouse_product' ? null : first,
+      dcId: lens === 'customer_dc' ? second : null,
+      warehouseId: lens === 'warehouse_product' ? first : null,
+      productId: lens === 'customer_dc' ? null : second,
+      customerName: 'customer_name' in contextSource ? contextSource.customer_name ?? null : null,
+      dcName: 'dc_name' in contextSource ? contextSource.dc_name ?? null : null,
+      warehouseName: 'warehouse_name' in contextSource ? contextSource.warehouse_name ?? null : null,
+      productName: 'product_name' in contextSource ? contextSource.product_name ?? null : null,
+    },
+    demands,
+    allocations: allocations.map((row) => ({ ...row, required_date: dateOnly(row.required_date), available_date: dateOnly(row.available_date) })),
+    shortages: shortages.map((row) => ({ ...row, demand_date: dateOnly(row.demand_date) })),
+    replenishmentRequirements: replenishmentRequirements.map((row) => ({ ...row, period_start: dateOnly(row.period_start), period_end: dateOnly(row.period_end) })),
+    alerts: alerts.map((row) => ({ ...row, affected_date: dateOnly(row.affected_date), created_at: dateOnly(row.created_at) })),
+  }
+}
+
+export async function getShortageWorklist(pool: Queryable, query: Record<string, unknown>) {
+  const filters: string[] = []
+  const values: string[] = []
+  const addFilter = (column: string, value: unknown) => {
+    if (typeof value !== 'string' || !value) return
+    values.push(value)
+    filters.push(`${column} = $${values.length}`)
+  }
+  addFilter('s.customer_id', query.customerId)
+  addFilter('s.dc_id', query.dcId)
+  addFilter('s.product_id', query.productId)
+  addFilter('s.demand_date', query.date)
+  if (typeof query.from === 'string' && query.from) {
+    values.push(query.from)
+    filters.push(`s.demand_date >= $${values.length}`)
+  }
+  if (typeof query.to === 'string' && query.to) {
+    values.push(query.to)
+    filters.push(`s.demand_date <= $${values.length}`)
+  }
+  const whereClause = filters.length ? `where ${filters.join(' and ')}` : ''
+  const result = await pool.query<{
+    id: string
+    demand_id: string
+    customer_id: string
+    dc_id: string
+    product_id: string
+    demand_date: unknown
+    required_qty_ton: string
+    allocated_qty_ton: string
+    shortage_qty_ton: string
+    risk_level: string
+    reason: string
+    suggested_action: string
+    status: string
+    customer_name: string
+    dc_name: string
+    product_name: string
+  }>(
+    `select s.*, c.customer_name, dc.dc_name, p.product_name
+     from shortages s
+     join customers c on c.id = s.customer_id
+     join customer_dcs dc on dc.id = s.dc_id
+     join products p on p.id = s.product_id
+     ${whereClause}
+     order by s.demand_date, s.risk_level, c.customer_name, p.product_name`,
+    values,
+  )
+  return {
+    rows: result.rows.map((row) => ({
+      id: row.id,
+      demandId: row.demand_id,
+      customerId: row.customer_id,
+      dcId: row.dc_id,
+      productId: row.product_id,
+      customerName: row.customer_name,
+      dcName: row.dc_name,
+      productName: row.product_name,
+      demandDate: dateOnly(row.demand_date),
+      requiredQtyTon: formatNumber(toNumber(row.required_qty_ton)),
+      allocatedQtyTon: formatNumber(toNumber(row.allocated_qty_ton)),
+      shortageQtyTon: formatNumber(toNumber(row.shortage_qty_ton)),
+      riskLevel: row.risk_level,
+      reason: row.reason,
+      suggestedAction: row.suggested_action,
+      status: row.status,
+      rowKey: `${row.customer_id}::${row.product_id}`,
     })),
-    items: matrix.rows.flatMap((row) => row.cells.map((cell) => ({
-      key: `${String(row.meta.customerId ?? '')}::${String(row.meta.productId ?? '')}::${cell.weekStart}`,
-      customerId: String(row.meta.customerId ?? ''),
-      customerName: String(row.label.primary ?? ''),
-      productId: String(row.meta.productId ?? ''),
-      productName: String(row.label.secondary ?? ''),
-      weekStart: cell.weekStart,
-      weekEnd: cell.weekEnd,
-      coveragePercent: Number(cell.coveragePercent),
-      shortageQtyTon: cell.shortageQtyTon,
-    }))),
+  }
+}
+
+export async function getCalculationHistory(pool: Queryable) {
+  const result = await pool.query<{
+    id: string
+    created_at: unknown
+    pinned: boolean
+    summary_json: unknown
+  }>('select id, created_at, pinned, summary_json from calculation_runs order by created_at desc limit 50')
+  return { rows: result.rows.map((row) => ({ id: row.id, createdAt: row.created_at, pinned: row.pinned, summary: row.summary_json })) }
+}
+
+export async function getCalculationHistoryDiff(pool: Queryable, baselineId: unknown, targetId: unknown) {
+  const target = typeof targetId === 'string' && targetId
+    ? targetId
+    : (await pool.query<{ id: string }>('select id from calculation_runs order by created_at desc limit 1')).rows[0]?.id
+  const baseline = typeof baselineId === 'string' && baselineId
+    ? baselineId
+    : (await pool.query<{ id: string }>('select id from calculation_runs where id <> $1 order by created_at desc limit 1', [target])).rows[0]?.id
+  if (!target || !baseline) badRequest('至少需要两个计算批次才能比较')
+  type DiffCellRow = {
+    row_key: string
+    row_label_primary: string
+    row_label_secondary: string
+    period_key: string
+    period_start: unknown
+    coverage_percent: string
+    shortage_qty_ton: string
+  }
+  const [baselineRows, targetRows] = await Promise.all([
+    pool.query<DiffCellRow>(
+      `select row_key, row_label_primary, row_label_secondary, period_key, period_start,
+              coverage_percent, shortage_qty_ton
+       from coverage_period_cells
+       where calculation_run_id = $1 and lens = 'customer_product'`,
+      [baseline],
+    ),
+    pool.query<DiffCellRow>(
+      `select row_key, row_label_primary, row_label_secondary, period_key, period_start,
+              coverage_percent, shortage_qty_ton
+       from coverage_period_cells
+       where calculation_run_id = $1 and lens = 'customer_product'`,
+      [target],
+    ),
+  ])
+  const pairs = new Map<string, { baseline?: DiffCellRow; target?: DiffCellRow }>()
+  const keyOf = (row: DiffCellRow) => `${row.period_key}::${row.row_key}`
+  for (const row of baselineRows.rows) {
+    pairs.set(keyOf(row), { ...(pairs.get(keyOf(row)) ?? {}), baseline: row })
+  }
+  for (const row of targetRows.rows) {
+    pairs.set(keyOf(row), { ...(pairs.get(keyOf(row)) ?? {}), target: row })
+  }
+  const rows = [...pairs.values()].sort((left, right) => {
+    const leftRow = left.target ?? left.baseline
+    const rightRow = right.target ?? right.baseline
+    return dateOnly(leftRow?.period_start).localeCompare(dateOnly(rightRow?.period_start)) ||
+      String(leftRow?.row_label_primary ?? '').localeCompare(String(rightRow?.row_label_primary ?? ''))
+  })
+  return {
+    baseline,
+    target,
+    rows: rows.map((pair) => {
+      const row = pair.target ?? pair.baseline
+      return {
+        rowKey: row?.row_key ?? '',
+        labelPrimary: row?.row_label_primary ?? '',
+        labelSecondary: row?.row_label_secondary ?? '',
+        periodKey: row?.period_key ?? '',
+        fromCoveragePercent: Number(pair.baseline?.coverage_percent ?? 0),
+        toCoveragePercent: Number(pair.target?.coverage_percent ?? 0),
+        fromShortageQtyTon: formatNumber(toNumber(pair.baseline?.shortage_qty_ton ?? 0)),
+        toShortageQtyTon: formatNumber(toNumber(pair.target?.shortage_qty_ton ?? 0)),
+      }
+    }),
   }
 }

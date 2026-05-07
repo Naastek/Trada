@@ -21,6 +21,11 @@ describe('operations api', () => {
 
     await agent.get('/api/demands').expect(404, { message: '接口不存在' })
     await agent.get('/api/effective-demands').expect(404, { message: '接口不存在' })
+    await agent.get('/api/coverage/board?period=this_week').expect(404, { message: '接口不存在' })
+    await agent.get('/api/coverage/matrix?lens=customer_product&from=2026-05-07&weeks=4').expect(404, { message: '接口不存在' })
+    await agent.get('/api/snapshots').expect(404, { message: '接口不存在' })
+    await agent.get('/api/calculation/result').expect(404, { message: '接口不存在' })
+    await agent.get('/api/quotas').expect(404, { message: '接口不存在' })
   })
 
   it('uses parameter defaults for omitted future supply lead times', async () => {
@@ -48,7 +53,7 @@ describe('operations api', () => {
 
     expect(shipment.body.row.customsDays).toBe(8)
     expect(shipment.body.row.ciqDays).toBe(2)
-    expect(shipment.body.row.inspectionDelayDays).toBe(2)
+    expect(shipment.body.row).not.toHaveProperty('inspectionDelayDays')
     expect(shipment.body.row.portToWarehouseDays).toBe(4)
     expect(shipment.body.row.productionDays).toBe(20)
     expect(shipment.body.row.oceanDays).toBe(35)
@@ -65,14 +70,14 @@ describe('operations api', () => {
         targetWarehouseId: 'WH-003',
         eta: '2026-06-01',
         customsDays: '',
-        inspectionDelayDays: '',
+        ciqDays: '',
         portToWarehouseDays: '',
       })
       .expect(201)
 
     expect(blankTiming.body.row.customsDays).toBe(8)
     expect(blankTiming.body.row.ciqDays).toBe(2)
-    expect(blankTiming.body.row.inspectionDelayDays).toBe(2)
+    expect(blankTiming.body.row).not.toHaveProperty('inspectionDelayDays')
     expect(blankTiming.body.row.portToWarehouseDays).toBe(4)
 
     await agent

@@ -105,9 +105,9 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
     origin: '起运地',
     destination: '到港港口',
     warehouse: '目标仓',
-    etd: 'ETD',
-    eta_available: 'ETA + 预计入仓',
-    eta: 'ETA',
+    etd: '预计开船',
+    eta_available: '预计到港 + 预计入仓',
+    eta: '预计到港',
     available: '预计入仓',
     status: '状态',
     updated: '更新时间',
@@ -198,7 +198,7 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
       productionDays: String(row.production_days),
       oceanDays: String(row.ocean_days),
       customsDays: String(row.customs_days),
-      ciqDays: String(row.ciq_days ?? row.inspection_delay_days ?? 0),
+      ciqDays: String(row.ciq_days ?? 0),
       portToWarehouseDays: String(row.port_to_warehouse_days),
       status: row.status,
       remark: row.remark ?? '',
@@ -314,12 +314,11 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
               ))}
             </div>
             <Field label="计划生产日期" type="date" value={form.plannedProductionDate} onChange={(plannedProductionDate) => setForm({ ...form, plannedProductionDate })} />
-            <Field label="上游准备天数" type="number" value={form.productionDays} onChange={(productionDays) => setForm({ ...form, productionDays })} />
             <Field label="海运天数" type="number" value={form.oceanDays} onChange={(oceanDays) => setForm({ ...form, oceanDays })} />
-            <Field label="ETD" type="date" value={form.etd} onChange={(etd) => setForm({ ...form, etd })} />
-            <Field label="ATD" type="date" value={form.atd} onChange={(atd) => setForm({ ...form, atd })} />
-            <Field label="ETA" type="date" value={form.eta} onChange={(eta) => setForm({ ...form, eta })} />
-            <Field label="ATA" type="date" value={form.ata} onChange={(ata) => setForm({ ...form, ata })} />
+            <Field label="预计开船日期" type="date" value={form.etd} onChange={(etd) => setForm({ ...form, etd })} />
+            <Field label="实际开船日期" type="date" value={form.atd} onChange={(atd) => setForm({ ...form, atd })} />
+            <Field label="预计到港日期" type="date" value={form.eta} onChange={(eta) => setForm({ ...form, eta })} />
+            <Field label="实际到港日期" type="date" value={form.ata} onChange={(ata) => setForm({ ...form, ata })} />
             <Field label="清关天数" type="number" value={form.customsDays} onChange={(customsDays) => setForm({ ...form, customsDays })} />
             <Field label="CIQ 发证天数" type="number" value={form.ciqDays} onChange={(ciqDays) => setForm({ ...form, ciqDays })} />
             <Field label="港到仓天数" type="number" value={form.portToWarehouseDays} onChange={(portToWarehouseDays) => setForm({ ...form, portToWarehouseDays })} />
@@ -441,8 +440,8 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
                 ),
                 render: (row) => warehouseName(data, String(row.target_warehouse_id)),
               },
-              { key: 'etd', title: 'ETD', sortField: 'etd', render: (row) => dateOnly(String(row.etd ?? '')) || '-' },
-              { key: 'eta', title: 'ETA', sortField: 'eta_available', render: (row) => dateOnly(String(row.eta ?? '')) || '-' },
+              { key: 'etd', title: '预计开船', sortField: 'etd', render: (row) => dateOnly(String(row.etd ?? '')) || '-' },
+              { key: 'eta', title: '预计到港', sortField: 'eta_available', render: (row) => dateOnly(String(row.eta ?? '')) || '-' },
               { key: 'customs', title: '清关完成', render: (row) => dateOnly(String(row.expected_customs_complete_date ?? row.expected_available_date)) },
               { key: 'ciq', title: 'CIQ 发证', render: (row) => dateOnly(String(row.expected_ciq_certification_date ?? row.expected_available_date)) },
               { key: 'available', title: '预计入仓', sortField: 'available', render: (row) => dateOnly(String(row.expected_warehouse_date ?? row.expected_available_date)) },
