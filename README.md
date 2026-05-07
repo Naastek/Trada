@@ -1,6 +1,6 @@
 # Trada
 
-Trada 是 FormDesk、Stoka 和未来共享 platform/auth host 的统一 Codex 工作区。当前仓库已经初始化 Git，但还没有首个提交。
+Trada 是 FormDesk、Stoka 和 PassAuth 共享 platform/auth host 的统一 Codex 工作区。仓库当前是 npm workspaces monorepo，并已有 Git 提交历史。
 
 ## 应用组成
 
@@ -46,7 +46,16 @@ npm run dev:stoka
 - 前端：http://127.0.0.1:5175
 - 后端默认端口来自 `apps/stoka/server/env.ts`，未配置时为 `3000`
 
-Platform 目前是静态壳层原型，位于 `apps/platform/static/`。
+运行 PassAuth：
+
+```bash
+npm --workspace ./apps/platform run dev
+```
+
+- 前端：http://127.0.0.1:5173
+- 后端：http://127.0.0.1:5176
+
+`apps/platform/static/` 仍保留线上根地址的软件切换静态壳层；PassAuth 登录、账号中心和模块授权管理位于 `apps/platform/src/` 与 `apps/platform/server/`。
 
 ## 常用命令
 

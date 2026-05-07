@@ -1,6 +1,6 @@
 # Trada Platform / PassAuth
 
-Platform 是 Trada 的共享登录、会话加载、模块切换和账号中心壳层。Phase 5 开始建立 PassAuth 服务端基础。
+Platform 是 Trada 的共享登录、会话加载、模块切换和账号中心壳层。当前 PassAuth 已包含服务端认证、账号中心、模块授权和模块业务权限转发能力。
 
 Platform/PassAuth 只能持久化共享账号用户名、显示名、密码哈希、账号状态、平台管理员标记、登录 session 状态和模块访问授权。
 

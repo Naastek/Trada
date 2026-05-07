@@ -82,26 +82,6 @@ export type ParameterRow = {
   updated_at: string
 }
 
-export type DemandRow = {
-  id: string
-  customer_id: string
-  dc_id: string
-  product_id: string
-  demand_type: string
-  demand_tier: string
-  granularity: string
-  supersedes_demand_id: string | null
-  demand_date: string
-  demand_start_date: string
-  demand_end_date: string
-  quantity_ton: string
-  source: string
-  status: string
-  customer_name: string
-  dc_name: string
-  product_name: string
-}
-
 export type CustomerPlanSplitRow = {
   id: string
   planId: string
@@ -152,19 +132,6 @@ export type ActualPickupRow = {
   cancelledBy: string | null
   cancelledAt: string | null
   remark: string | null
-}
-
-export type EffectiveDemandRow = {
-  customer_id: string
-  dc_id: string
-  product_id: string
-  demand_date: string
-  quantity_ton: string
-  source_tier: string
-  source_demand_id: string
-  customer_name: string
-  dc_name: string
-  product_name: string
 }
 
 export type InventoryRow = {
@@ -465,8 +432,6 @@ export type AppData = {
   bindings: Binding[]
   routes: RouteRow[]
   parameters: ParameterRow[]
-  demands: DemandRow[]
-  effectiveDemands: EffectiveDemandRow[]
   customerPlans: CustomerPlanRow[]
   actualPickups: ActualPickupRow[]
   inventories: InventoryRow[]
@@ -488,8 +453,6 @@ export const emptyData: AppData = {
   bindings: [],
   routes: [],
   parameters: [],
-  demands: [],
-  effectiveDemands: [],
   customerPlans: [],
   actualPickups: [],
   inventories: [],

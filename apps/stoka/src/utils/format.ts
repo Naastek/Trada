@@ -1,4 +1,4 @@
-import { OWNED_WAREHOUSE_TYPE, LEGACY_OWNED_WAREHOUSE_TYPE, Product, WarehouseRow, ParameterRow, DemandRow, AppData } from '../types'
+import { OWNED_WAREHOUSE_TYPE, LEGACY_OWNED_WAREHOUSE_TYPE, Product, WarehouseRow, ParameterRow, AppData } from '../types'
 export function dateOnly(value: string | null | undefined) {
   return value ? String(value).slice(0, 10) : ''
 }
@@ -60,13 +60,6 @@ export function parameterNumber(data: AppData, key: string, fallback: number) {
 
 export function parameterInputText(data: AppData, key: string, fallback: number) {
   return numberInputText(parameterNumber(data, key, fallback))
-}
-
-export function demandRangeText(row: DemandRow | Record<string, unknown>) {
-  const start = dateOnly(String(row.demand_start_date ?? row.demand_date ?? ''))
-  const end = dateOnly(String(row.demand_end_date ?? row.demand_date ?? ''))
-  if (!start && !end) return '-'
-  return start === end || !end ? start : `${start} 至 ${end}`
 }
 
 export function compactDateTime(value: string | null | undefined) {
@@ -255,25 +248,4 @@ export function optionLabel(options: Array<{ value: string; label: string }>, va
 
 export function alertTypeLabel(value: unknown) {
   return optionLabel(alertTypeOptions, String(value))
-}
-
-export function demandSourceLabel(value: unknown) {
-  if (value === 'historical_manual') return '历史+人工'
-  if (value === 'customer_total_estimate_split') return '总量预估分摊'
-  return '手动录入'
-}
-
-export function demandTierLabel(value: unknown) {
-  if (value === 'rough_midterm' || value === 'detailed_nearterm') return '历史计划'
-  if (value === 'actual_pickup') return '历史提货'
-  if (value === 'customer_plan') return '客户计划'
-  return String(value ?? '-')
-}
-
-export function granularityLabel(value: unknown) {
-  if (value === 'quarter') return '季度'
-  if (value === 'month') return '月'
-  if (value === 'week') return '周'
-  if (value === 'day') return '日'
-  return String(value ?? '-')
 }

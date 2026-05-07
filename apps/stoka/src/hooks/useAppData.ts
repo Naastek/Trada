@@ -91,8 +91,6 @@ export function useAppData({ user, activeView }: { user: User; activeView: strin
       bindings,
       routes,
       parameters,
-      demands: [],
-      effectiveDemands: [],
       customerPlans,
       actualPickups,
       inventories,
