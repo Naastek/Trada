@@ -14,7 +14,7 @@
     "build": "npm --prefix ../../packages/shared run build && tsc -b && npm run build:server && vite build",
     "build:server": "tsc -p tsconfig.server.json",
     "test": "vitest",
-    "test:run": "vitest run",
+    "test:run": "vitest run --fileParallelism=false",
     "lint": "eslint ."
   },
   "dependencies": {

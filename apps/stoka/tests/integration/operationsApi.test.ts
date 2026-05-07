@@ -10,17 +10,17 @@ async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
 }
 
 describe('operations api', () => {
-  it('retires legacy demand and historical forecast write endpoints', async () => {
+  it('removes legacy demand and historical forecast endpoints', async () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
-    await agent.post('/api/demands').send({}).expect(410)
-    await agent.patch('/api/demands/DEMAND-OLD').send({ quantityTon: 1 }).expect(410)
-    await agent.delete('/api/demands/DEMAND-OLD').expect(410)
-    await agent.post('/api/historical-forecasts').send({}).expect(410)
+    await agent.post('/api/demands').send({}).expect(404, { message: '接口不存在' })
+    await agent.patch('/api/demands/DEMAND-OLD').send({ quantityTon: 1 }).expect(404, { message: '接口不存在' })
+    await agent.delete('/api/demands/DEMAND-OLD').expect(404, { message: '接口不存在' })
+    await agent.post('/api/historical-forecasts').send({}).expect(404, { message: '接口不存在' })
 
-    await agent.get('/api/demands').expect(410)
-    await agent.get('/api/effective-demands').expect(410)
+    await agent.get('/api/demands').expect(404, { message: '接口不存在' })
+    await agent.get('/api/effective-demands').expect(404, { message: '接口不存在' })
   })
 
   it('uses parameter defaults for omitted future supply lead times', async () => {

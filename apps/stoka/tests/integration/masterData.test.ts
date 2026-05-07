@@ -493,7 +493,7 @@ describe('master data api', () => {
       )
     `)
 
-    await agent.get('/api/demands').expect(410)
+    await agent.get('/api/demands').expect(404, { message: '接口不存在' })
     const shipments = await agent.get('/api/shipments').expect(200)
     expect(shipments.body.rows.some((row: { id: string }) => row.id === 'SHIP-LEGACY-DELETED')).toBe(false)
 

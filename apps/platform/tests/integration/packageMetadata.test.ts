@@ -9,6 +9,7 @@ const rootPackage = JSON.parse(await readFile(new URL('../../../../package.json'
 
 const platformPackage = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8')) as {
   engines?: { node?: string }
+  scripts?: Record<string, string>
 }
 
 describe('PassAuth package metadata', () => {
@@ -24,5 +25,6 @@ describe('PassAuth package metadata', () => {
     expect(rootPackage.scripts?.['test:platform']).toBe(
       'node apps/platform/static/index.test.mjs && node docs/ops/nginx-trada-dual-app.test.mjs && node docs/ops/stoka-compose-topology.test.mjs && node --test scripts/ops/check-compat-retirement-gates.test.mjs && npm --workspace ./apps/platform run test:run',
     )
+    expect(platformPackage.scripts?.['test:run']).toBe('vitest run --fileParallelism=false')
   })
 })

@@ -19,7 +19,6 @@ import { createAuthRoutes } from './modules/auth/authRoutes'
 import { findActiveUserByAuthUserId, findActiveUserByUsername } from './modules/auth/authService'
 import { createMasterDataRoutes } from './modules/masterData/masterDataRoutes'
 import { createParameterRoutes } from './modules/parameters/parameterRoutes'
-import { createDemandRoutes } from './modules/demand/demandRoutes'
 import { createCustomerPlanRoutes } from './modules/customerPlan/customerPlanRoutes'
 import { createInventoryRoutes } from './modules/inventory/inventoryRoutes'
 import { createShipmentRoutes } from './modules/shipment/shipmentRoutes'
@@ -191,7 +190,6 @@ export function createApp(options: CreateAppOptions = {}) {
   app.use('/api', createMasterDataRoutes())
   app.use('/api', createParameterRoutes())
   app.use('/api', createCustomerPlanRoutes())
-  app.use('/api', createDemandRoutes())
   app.use('/api', createInventoryRoutes())
   app.use('/api', createShipmentRoutes())
   app.use('/api', createBusinessCalendarRoutes())
