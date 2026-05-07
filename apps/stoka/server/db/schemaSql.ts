@@ -206,6 +206,7 @@ CREATE TABLE IF NOT EXISTS inventories (
   frozen_qty_ton numeric(12,3) NOT NULL DEFAULT 0,
   safety_stock_qty_ton numeric(12,3) NOT NULL DEFAULT 0,
   expiry_date date,
+  balance_date date,
   update_source text NOT NULL DEFAULT 'manual',
   update_time timestamptz NOT NULL DEFAULT now(),
   status text NOT NULL DEFAULT 'normal',
@@ -221,6 +222,7 @@ CREATE TABLE IF NOT EXISTS inventory_snapshots (
   allocated_qty_ton numeric(12,3) NOT NULL,
   frozen_qty_ton numeric(12,3) NOT NULL,
   safety_stock_qty_ton numeric(12,3) NOT NULL,
+  balance_date date,
   snapshot_at timestamptz NOT NULL DEFAULT now(),
   source text NOT NULL,
   UNIQUE(warehouse_id, product_id, snapshot_at)

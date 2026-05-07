@@ -28,6 +28,24 @@ function optionalText(value: unknown): string | null {
   return value === undefined || value === null || value === '' ? null : String(value)
 }
 
+function normalizedDateText(value: string): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null
+  const parsed = new Date(`${value}T00:00:00.000Z`)
+  if (Number.isNaN(parsed.valueOf())) return null
+  const normalized = parsed.toISOString().slice(0, 10)
+  return normalized === value ? normalized : null
+}
+
+function optionalDate(value: unknown): string | null {
+  const text = optionalText(value)
+  if (text === null) return null
+  const normalized = normalizedDateText(text)
+  if (!normalized) {
+    badRequest('余量日期格式不正确')
+  }
+  return normalized
+}
+
 function numberField(value: unknown, fallback = 0): number {
   if (value === '') return fallback
   const parsed = Number(value ?? fallback)
@@ -65,14 +83,15 @@ export async function upsertInventory(pool: Queryable, userId: string | undefine
       availableQtyTon: available.toFixed(3),
       frozenQtyTon: frozen.toFixed(3),
       expiryDate: optionalText(input.expiryDate),
+      balanceDate: optionalDate(input.balanceDate),
       updateSource: String(input.updateSource ?? 'manual'),
       status: String(input.status ?? 'normal'),
     }
     await client.query(
       `insert into inventories
         (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton,
-         frozen_qty_ton, safety_stock_qty_ton, expiry_date, update_source, status)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+         frozen_qty_ton, safety_stock_qty_ton, expiry_date, balance_date, update_source, status)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
        on conflict (id) do update set
          warehouse_id = excluded.warehouse_id,
          product_id = excluded.product_id,
@@ -82,6 +101,7 @@ export async function upsertInventory(pool: Queryable, userId: string | undefine
          frozen_qty_ton = excluded.frozen_qty_ton,
          safety_stock_qty_ton = excluded.safety_stock_qty_ton,
          expiry_date = excluded.expiry_date,
+         balance_date = excluded.balance_date,
          update_source = excluded.update_source,
          status = excluded.status,
          update_time = now(),
@@ -96,14 +116,15 @@ export async function upsertInventory(pool: Queryable, userId: string | undefine
         payload.frozenQtyTon,
         payload.safetyStockQtyTon,
         payload.expiryDate,
+        payload.balanceDate,
         payload.updateSource,
         payload.status,
       ],
     )
     await client.query(
       `insert into inventory_snapshots
-        (id, warehouse_id, product_id, on_hand_qty_ton, allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, source)
-       values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        (id, warehouse_id, product_id, on_hand_qty_ton, allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, balance_date, source)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
       [
         createId('IS'),
         payload.warehouseId,
@@ -112,6 +133,7 @@ export async function upsertInventory(pool: Queryable, userId: string | undefine
         payload.allocatedQtyTon,
         payload.frozenQtyTon,
         payload.safetyStockQtyTon,
+        payload.balanceDate,
         payload.updateSource,
       ],
     )
@@ -138,6 +160,7 @@ export async function updateInventory(
     frozenQtyTon: input.frozenQtyTon ?? oldValue.frozen_qty_ton,
     safetyStockQtyTon: input.safetyStockQtyTon ?? oldValue.safety_stock_qty_ton,
     expiryDate: input.expiryDate === undefined ? oldValue.expiry_date : input.expiryDate,
+    balanceDate: input.balanceDate === undefined ? oldValue.balance_date : input.balanceDate,
     updateSource: input.updateSource ?? oldValue.update_source,
     status: input.status ?? oldValue.status,
   })

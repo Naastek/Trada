@@ -79,4 +79,17 @@ describe('InventoryPage', () => {
     expect(within(dialog).queryByLabelText('安全库存（吨）')).not.toBeInTheDocument()
     expect(within(dialog).getByText(/未分配：/)).toHaveTextContent('未分配：80 吨')
   })
+
+  it('exposes inventory xlsx template actions from the current inventory page', async () => {
+    const user = userEvent.setup()
+
+    render(<InventoryPage data={data} reload={async () => undefined} />)
+
+    expect(screen.getByRole('button', { name: '下载库存模板' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '上传库存模板' }))
+
+    const dialog = await screen.findByRole('dialog', { name: '上传库存模板' })
+    expect(within(dialog).getByLabelText('库存模板文件')).toHaveAttribute('accept', '.xlsx')
+    expect(within(dialog).getByRole('button', { name: '预检库存模板' })).toBeDisabled()
+  })
 })

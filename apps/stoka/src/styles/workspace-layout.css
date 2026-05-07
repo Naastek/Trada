@@ -207,6 +207,17 @@
   margin: 0 4px;
 }
 
+.inventory-import-summary,
+.inventory-import-errors {
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+
+.inventory-import-errors {
+  color: var(--color-danger);
+}
+
 .trend-chart {
   width: 100%;
   min-height: 260px;

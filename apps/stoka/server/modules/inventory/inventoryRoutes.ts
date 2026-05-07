@@ -1,10 +1,19 @@
 import { Router } from 'express'
+import multer from 'multer'
 import { requireAuth, requireRole } from '../auth/permissions'
 import { deleteInventory, getConsumptionRate, updateInventory, upsertInventory } from './inventoryService'
 import { getParameterNumber } from '../parameters/parameterService'
+import {
+  confirmInventoryImport,
+  createInventoryTemplateWorkbook,
+  previewInventoryImport,
+} from './inventoryXlsxService'
 
 export function createInventoryRoutes() {
   const router = Router()
+  const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } })
+  const writeRoles = requireRole('admin', 'planner', 'upstream_china')
+
   router.get('/inventories', requireAuth, async (request, response, next) => {
     try {
       const result = await request.pool.query(
@@ -17,6 +26,7 @@ export function createInventoryRoutes() {
                 i.frozen_qty_ton,
                 i.safety_stock_qty_ton,
                 i.expiry_date,
+                i.balance_date,
                 i.update_source,
                 i.update_time,
                 i.status,
@@ -52,21 +62,53 @@ export function createInventoryRoutes() {
       next(error)
     }
   })
-  router.post('/inventories', requireAuth, requireRole('admin', 'planner', 'upstream_china'), async (request, response, next) => {
+  router.get('/inventories/template', requireAuth, writeRoles, async (request, response, next) => {
+    try {
+      const buffer = await createInventoryTemplateWorkbook(request.pool)
+      response.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      response.setHeader('Content-Disposition', 'attachment; filename="stoka-inventory-template.xlsx"')
+      response.send(buffer)
+    } catch (error) {
+      next(error)
+    }
+  })
+  router.post('/inventories/import/preview', requireAuth, writeRoles, upload.single('file'), async (request, response, next) => {
+    try {
+      if (!request.file?.buffer) {
+        response.status(400).json({ message: '请上传库存模板文件' })
+        return
+      }
+      response.json(await previewInventoryImport(request.pool, request.file.buffer))
+    } catch (error) {
+      next(error)
+    }
+  })
+  router.post('/inventories/import/confirm', requireAuth, writeRoles, upload.single('file'), async (request, response, next) => {
+    try {
+      if (!request.file?.buffer) {
+        response.status(400).json({ message: '请上传库存模板文件' })
+        return
+      }
+      response.json(await confirmInventoryImport(request.pool, request.currentUser?.id, request.file.buffer))
+    } catch (error) {
+      next(error)
+    }
+  })
+  router.post('/inventories', requireAuth, writeRoles, async (request, response, next) => {
     try {
       response.status(201).json({ row: await upsertInventory(request.pool, request.currentUser?.id, request.body) })
     } catch (error) {
       next(error)
     }
   })
-  router.patch('/inventories/:id', requireAuth, requireRole('admin', 'planner', 'upstream_china'), async (request, response, next) => {
+  router.patch('/inventories/:id', requireAuth, writeRoles, async (request, response, next) => {
     try {
       response.json({ row: await updateInventory(request.pool, request.currentUser?.id, String(request.params.id), request.body) })
     } catch (error) {
       next(error)
     }
   })
-  router.delete('/inventories/:id', requireAuth, requireRole('admin', 'planner', 'upstream_china'), async (request, response, next) => {
+  router.delete('/inventories/:id', requireAuth, writeRoles, async (request, response, next) => {
     try {
       response.json({ row: await deleteInventory(request.pool, request.currentUser?.id, String(request.params.id)) })
     } catch (error) {

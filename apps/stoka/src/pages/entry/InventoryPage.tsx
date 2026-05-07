@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
-import { Edit3, Plus, Trash2 } from 'lucide-react'
+import { Download, Edit3, Plus, Trash2, Upload } from 'lucide-react'
 import { Product, WarehouseRow, InventoryRow, AppData } from '../../types'
-import { postJson, patchJson, deleteJson } from '../../api/client'
+import { postJson, patchJson, deleteJson, requestJson, apiUrl } from '../../api/client'
 import { n, numberInputText, ton, compactDateTime, inventoryStatusOptions, productName, formatWarehouseName, warehouseName, activeProducts, activeWarehouses, includeSelectedById, optionLabel } from '../../utils/format'
 import { Page, Panel, Modal, DataTable, TableFilterSelect, TableFilterChip, TableControlSummary, Field, SelectField, Message, StatGrid } from '../../components/Primitives'
 import { filterAndSortInventoryRows, InventorySortField, InventoryTableFilters, InventoryTableSort } from '../../inventoryTable'
@@ -13,6 +13,20 @@ function displayUnallocated(row: Pick<InventoryRow, 'on_hand_qty_ton' | 'allocat
 }
 
 export function InventoryPage({ data, reload }: { data: AppData; reload: () => Promise<void> }) {
+  type InventoryImportSummary = {
+    totalRows: number
+    updateRows: number
+    zeroRows: number
+    skippedRows: number
+    missingSystemRows: number
+    errorRows: number
+  }
+
+  type InventoryImportPreview = {
+    summary: InventoryImportSummary
+    errors: Array<{ rowNumber: number; message: string }>
+  }
+
   type InventoryForm = {
     id: string
     warehouseId: string
@@ -52,6 +66,10 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
   const [sort, setSort] = useState<InventoryTableSort>({ field: 'warehouse', direction: 'asc' })
   const [editingId, setEditingId] = useState<string | null>(null)
   const [showModal, setShowModal] = useState(false)
+  const [showImportModal, setShowImportModal] = useState(false)
+  const [importFile, setImportFile] = useState<File | null>(null)
+  const [importPreview, setImportPreview] = useState<InventoryImportPreview | null>(null)
+  const [importBusy, setImportBusy] = useState(false)
   const [message, setMessage] = useState('')
   const warehouseOptions = activeWarehouses(data)
   const productOptions = activeProducts(data)
@@ -214,11 +232,91 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
     }
   }
 
+  function importFormData() {
+    const body = new FormData()
+    if (importFile) body.append('file', importFile)
+    return body
+  }
+
+  async function downloadTemplate() {
+    setMessage('')
+    try {
+      const response = await fetch(apiUrl('/api/inventories/template'), { credentials: 'include' })
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { message?: string } | null
+        throw new Error(body?.message ?? '下载失败')
+      }
+      const blob = await response.blob()
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'stoka-inventory-template.xlsx'
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      URL.revokeObjectURL(url)
+      setMessage('库存模板已下载')
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '下载失败')
+    }
+  }
+
+  async function previewImport(event: React.FormEvent) {
+    event.preventDefault()
+    if (!importFile) return
+    setMessage('')
+    setImportBusy(true)
+    setImportPreview(null)
+    try {
+      const preview = await requestJson<InventoryImportPreview>('/api/inventories/import/preview', {
+        method: 'POST',
+        body: importFormData(),
+      })
+      setImportPreview(preview)
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '预检失败')
+    } finally {
+      setImportBusy(false)
+    }
+  }
+
+  async function confirmImport() {
+    if (!importFile || !importPreview || importPreview.summary.errorRows > 0) return
+    if (!window.confirm(`确认同步 ${importPreview.summary.updateRows} 条库存余量？`)) return
+    setMessage('')
+    setImportBusy(true)
+    try {
+      const result = await requestJson<{ summary: InventoryImportSummary }>('/api/inventories/import/confirm', {
+        method: 'POST',
+        body: importFormData(),
+      })
+      await reload()
+      setShowImportModal(false)
+      setImportFile(null)
+      setImportPreview(null)
+      setMessage(`库存模板已同步：更新 ${result.summary.updateRows} 条，清零 ${result.summary.zeroRows} 条`)
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '同步失败')
+    } finally {
+      setImportBusy(false)
+    }
+  }
+
   return (
     <Page
       eyebrow="INVENTORY"
       title="当前库存"
-      action={<button className="primary-button" type="button" onClick={() => openInventory()}><Plus size={15} />新增库存记录</button>}
+      action={(
+        <div className="page-actions">
+          <button className="secondary-button" type="button" onClick={() => void downloadTemplate()}><Download size={15} />下载库存模板</button>
+          <button className="secondary-button" type="button" onClick={() => {
+            setImportFile(null)
+            setImportPreview(null)
+            setShowImportModal(true)
+          }}><Upload size={15} />上传库存模板</button>
+          <button className="primary-button" type="button" onClick={() => openInventory()}><Plus size={15} />新增库存记录</button>
+        </div>
+      )}
     >
       <div className="stack">
         <StatGrid
@@ -240,6 +338,53 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
             <div className="form-actions">
               <button className="primary-button">保存库存</button>
               <button className="secondary-button" type="button" onClick={() => setShowModal(false)}>取消</button>
+            </div>
+          </form>
+        </Modal>
+        <Modal title="上传库存模板" open={showImportModal} onClose={() => setShowImportModal(false)}>
+          <form className="form-grid" onSubmit={(event) => void previewImport(event)}>
+            <label className="field">
+              <span>库存模板文件</span>
+              <input
+                type="file"
+                accept=".xlsx"
+                onChange={(event) => {
+                  setImportFile(event.target.files?.[0] ?? null)
+                  setImportPreview(null)
+                }}
+              />
+            </label>
+            <div className="form-summary">
+              {importFile ? importFile.name : '请选择从当前库存页下载的 XLSX 模板'}
+            </div>
+            {importPreview ? (
+              <div className="form-summary inventory-import-summary">
+                <span>总行数：<strong>{importPreview.summary.totalRows}</strong></span>
+                <span>更新：<strong>{importPreview.summary.updateRows}</strong></span>
+                <span>清零：<strong>{importPreview.summary.zeroRows}</strong></span>
+                <span>跳过：<strong>{importPreview.summary.skippedRows}</strong></span>
+                <span>缺行保留：<strong>{importPreview.summary.missingSystemRows}</strong></span>
+                <span>错误：<strong>{importPreview.summary.errorRows}</strong></span>
+              </div>
+            ) : null}
+            {importPreview?.errors.length ? (
+              <div className="form-summary inventory-import-errors">
+                {importPreview.errors.slice(0, 5).map((error) => (
+                  <span key={`${error.rowNumber}-${error.message}`}>第 {error.rowNumber} 行：{error.message}</span>
+                ))}
+              </div>
+            ) : null}
+            <div className="form-actions">
+              <button className="secondary-button" type="submit" disabled={!importFile || importBusy}>预检库存模板</button>
+              <button
+                className="primary-button"
+                type="button"
+                disabled={!importPreview || importPreview.summary.errorRows > 0 || importPreview.summary.updateRows === 0 || importBusy}
+                onClick={() => void confirmImport()}
+              >
+                确认同步
+              </button>
+              <button className="secondary-button" type="button" onClick={() => setShowImportModal(false)}>取消</button>
             </div>
           </form>
         </Modal>

@@ -143,6 +143,7 @@ export type InventoryRow = {
   safety_stock_qty_ton: string
   daily_consumption_ton: string
   runway_days: string | null
+  balance_date?: string | null
   update_source: string
   update_time: string
   status: string
