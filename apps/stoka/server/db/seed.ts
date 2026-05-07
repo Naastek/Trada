@@ -60,6 +60,14 @@ const tastienCityDcRoutes = [
   ['GANZHOU', '赣州', 'WH-003'],
 ] as const
 
+const legacyTastienDcReplacements = [
+  ['TST-DC-001', 'TST-DC-SUZHOU', 'WH-001'],
+  ['TST-DC-002', 'TST-DC-GANZHOU', 'WH-003'],
+  ['TST-DC-003', 'TST-DC-BEIJING', 'WH-004'],
+  ['TST-DC-004', 'TST-DC-ZHENGZHOU', 'WH-002'],
+  ['TST-DC-005', 'TST-DC-LANZHOU', 'WH-007'],
+] as const
+
 const zhengxinCityDcRoutes = [
   ['JINJIANG', '晋江', 'WH-006'],
   ['SHANGHAI', '上海', 'WH-001'],
@@ -364,17 +372,6 @@ async function applyTastienCityDcDefaultRoutes(pool: Queryable): Promise<void> {
     return
   }
 
-  await pool.query(
-    `delete from customer_dc_warehouse_routes
-     where customer_id = 'CUST-001'
-       and dc_id in ('TST-DC-001', 'TST-DC-002', 'TST-DC-003', 'TST-DC-004', 'TST-DC-005')`,
-  )
-  await pool.query(
-    `delete from customer_dcs
-     where customer_id = 'CUST-001'
-       and id in ('TST-DC-001', 'TST-DC-002', 'TST-DC-003', 'TST-DC-004', 'TST-DC-005')`,
-  )
-
   for (const [code, cityName, warehouseId] of tastienCityDcRoutes) {
     const dcId = `TST-DC-${code}`
     await pool.query(
@@ -413,6 +410,97 @@ async function applyTastienCityDcDefaultRoutes(pool: Queryable): Promise<void> {
       [dcId, warehouseId],
     )
   }
+
+  for (const [legacyDcId, replacementDcId, warehouseId] of legacyTastienDcReplacements) {
+    await pool.query(
+      `update customer_plan_splits
+       set dc_id = $2,
+           warehouse_id = $3,
+           updated_at = now()
+       where customer_id = 'CUST-001'
+         and dc_id = $1`,
+      [legacyDcId, replacementDcId, warehouseId],
+    )
+    await pool.query(
+      `update actual_pickups
+       set dc_id = $2,
+           warehouse_id = $3
+       where customer_id = 'CUST-001'
+         and dc_id = $1`,
+      [legacyDcId, replacementDcId, warehouseId],
+    )
+    await pool.query(
+      `update demand_plans
+       set dc_id = $2,
+           updated_at = now()
+       where customer_id = 'CUST-001'
+         and dc_id = $1`,
+      [legacyDcId, replacementDcId],
+    )
+    await pool.query(
+      `update historical_sales
+       set dc_id = $2
+       where customer_id = 'CUST-001'
+         and dc_id = $1`,
+      [legacyDcId, replacementDcId],
+    )
+    await pool.query(
+      `update allocations
+       set dc_id = $2
+       where customer_id = 'CUST-001'
+         and dc_id = $1`,
+      [legacyDcId, replacementDcId],
+    )
+    await pool.query(
+      `update allocations
+       set target_dc_id = $2
+       where customer_id = 'CUST-001'
+         and target_dc_id = $1`,
+      [legacyDcId, replacementDcId],
+    )
+    await pool.query(
+      `update shortages
+       set dc_id = $2
+       where customer_id = 'CUST-001'
+         and dc_id = $1`,
+      [legacyDcId, replacementDcId],
+    )
+    await pool.query(
+      `update alerts
+       set dc_id = $2
+       where customer_id = 'CUST-001'
+         and dc_id = $1`,
+      [legacyDcId, replacementDcId],
+    )
+    await pool.query(
+      `update dc_warehouse_quotas
+       set dc_id = $2,
+           warehouse_id = $3,
+           updated_at = now()
+       where customer_id = 'CUST-001'
+         and dc_id = $1`,
+      [legacyDcId, replacementDcId, warehouseId],
+    )
+    await pool.query(
+      `update outbound_logs
+       set dc_id = $2,
+           warehouse_id = $3
+       where customer_id = 'CUST-001'
+         and dc_id = $1`,
+      [legacyDcId, replacementDcId, warehouseId],
+    )
+  }
+
+  await pool.query(
+    `delete from customer_dc_warehouse_routes
+     where customer_id = 'CUST-001'
+       and dc_id in ('TST-DC-001', 'TST-DC-002', 'TST-DC-003', 'TST-DC-004', 'TST-DC-005')`,
+  )
+  await pool.query(
+    `delete from customer_dcs
+     where customer_id = 'CUST-001'
+       and id in ('TST-DC-001', 'TST-DC-002', 'TST-DC-003', 'TST-DC-004', 'TST-DC-005')`,
+  )
 
   await pool.query(
     `insert into seed_data_migrations (migration_name)

@@ -259,6 +259,16 @@ describe('seed data', () => {
         (id, customer_id, dc_id, warehouse_id, route_role, priority, transport_days, status)
        values ('ROUTE-TST-DC-001-WH-001', 'CUST-001', 'TST-DC-001', 'WH-001', 'default', 1, 2, 'active')`,
     )
+    await pool.query(
+      `insert into customer_plans
+        (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty, planning_buffer_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton)
+       values ('PLAN-LEGACY-TST', 'CUST-001', 'SKU-001', '2026-06-01', '2026-06-01', 16, 1000, 120, 19.2, 3.2)`,
+    )
+    await pool.query(
+      `insert into customer_plan_splits
+        (id, plan_id, customer_id, dc_id, warehouse_id, product_id, split_qty_ton, split_box_qty, buffered_qty_ton, buffered_box_qty, buffer_extra_qty_ton)
+       values ('SPLIT-LEGACY-TST', 'PLAN-LEGACY-TST', 'CUST-001', 'TST-DC-001', 'WH-001', 'SKU-001', 16, 1000, 19.2, 1200, 3.2)`,
+    )
     await pool.query("delete from seed_data_migrations where migration_name = 'tastien_city_dc_default_routes_2026_05_07'")
 
     await seedDatabase(pool)
@@ -275,9 +285,15 @@ describe('seed data', () => {
        where customer_id = 'CUST-001'
          and dc_id in ('TST-DC-001', 'TST-DC-002', 'TST-DC-003', 'TST-DC-004', 'TST-DC-005')`,
     )
+    const migratedSplit = await pool.query(
+      `select dc_id, warehouse_id
+       from customer_plan_splits
+       where id = 'SPLIT-LEGACY-TST'`,
+    )
 
     expect(legacyRows.rows).toEqual([])
     expect(legacyRoutes.rows).toEqual([])
+    expect(migratedSplit.rows).toEqual([{ dc_id: 'TST-DC-SUZHOU', warehouse_id: 'WH-001' }])
   })
 
 	  it('does not recreate a deleted customer supplied product when seed runs again', async () => {
