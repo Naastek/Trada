@@ -1,14 +1,18 @@
 .workspace {
+  min-width: 0;
   min-height: 100vh;
+  overflow-x: hidden;
   padding: 18px 20px 22px;
 }
 
 .workspace-header {
+  min-width: 0;
   min-height: 54px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
+  flex-wrap: wrap;
   margin-bottom: 14px;
 }
 
@@ -31,6 +35,7 @@
 }
 
 .panel {
+  min-width: 0;
   padding: var(--panel-padding);
   border: 1px solid var(--color-border-panel);
   border-radius: 8px;
@@ -38,11 +43,13 @@
 }
 
 .stack {
+  min-width: 0;
   display: grid;
   gap: var(--panel-gap);
 }
 
 .two-column {
+  min-width: 0;
   display: grid;
   grid-template-columns: minmax(320px, 0.72fr) minmax(0, 1.28fr);
   gap: var(--panel-gap);
@@ -50,12 +57,14 @@
 }
 
 .grid-2 {
+  min-width: 0;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--panel-gap);
 }
 
 .subtables {
+  min-width: 0;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--panel-gap);

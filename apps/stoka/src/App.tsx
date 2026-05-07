@@ -35,7 +35,6 @@ function stokaRoleLabel(role: string) {
 
 type AnalysisContext = {
   customerId?: string | null
-  dcId?: string | null
   warehouseId?: string | null
   productId?: string | null
   periodKey?: string

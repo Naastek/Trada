@@ -5,10 +5,9 @@ import { toFixedTon, toNumber } from '../../shared/numbers'
 import { positiveTon, tonToBoxQty } from '../../shared/quantity'
 import type { Queryable, TransactionCapable } from '../../shared/types'
 import {
-  assertCustomerOwnsDc,
   assertCustomerProductBinding,
   assertProductActive,
-  resolveActiveWarehouseRoute,
+  assertWarehouseActive,
 } from '../masterData/masterDataService'
 import { logOperation } from '../operationLog/operationLogService'
 
@@ -20,7 +19,6 @@ type ProductRow = {
 type ActualPickupRow = {
   id: string
   customer_id: string
-  dc_id: string
   warehouse_id: string
   product_id: string
   outbound_date: unknown
@@ -37,7 +35,6 @@ type ActualPickupRow = {
 
 type ResolvedPickupInput = {
   customerId: string
-  dcId: string
   productId: string
   warehouseId: string
   outboundDate: string
@@ -94,7 +91,6 @@ function pickupDto(row: ActualPickupRow) {
   return {
     id: row.id,
     customerId: row.customer_id,
-    dcId: row.dc_id,
     warehouseId: row.warehouse_id,
     productId: row.product_id,
     outboundDate: dateOnly(row.outbound_date),
@@ -112,21 +108,19 @@ function pickupDto(row: ActualPickupRow) {
 
 async function resolvePickupInput(pool: Queryable, input: Record<string, unknown>) {
   const customerId = String(input.customerId ?? '')
-  const dcId = String(input.dcId ?? '')
+  const warehouseId = String(input.warehouseId ?? input.mappedWarehouseId ?? '')
   const productId = String(input.productId ?? '')
   const outboundDate = requiredDate(input.outboundDate ?? input.pickupDate ?? input.occurredOn, '发货日期')
   const qtyTon = positiveTon(input.qtyTon ?? input.quantityTon, '实际提货量')
-  await assertCustomerOwnsDc(pool, customerId, dcId)
+  await assertWarehouseActive(pool, warehouseId)
   await assertCustomerProductBinding(pool, customerId, productId)
   await assertProductActive(pool, productId)
   const product = await getProduct(pool, productId)
   const boxQty = tonToBoxQty(qtyTon, product, '实际提货量')
-  const route = await resolveActiveWarehouseRoute(pool, customerId, dcId)
   return {
     customerId,
-    dcId,
     productId,
-    warehouseId: route.warehouseId,
+    warehouseId,
     outboundDate,
     qtyTon,
     boxQty,
@@ -179,7 +173,6 @@ async function getActualPickupFeasibilityForResolved(pool: Queryable, resolved: 
   return {
     canSave: shortage <= 0.0005,
     customerId: resolved.customerId,
-    dcId: resolved.dcId,
     warehouseId: resolved.warehouseId,
     productId: resolved.productId,
     outboundDate: resolved.outboundDate,
@@ -208,13 +201,12 @@ export async function createActualPickup(pool: Queryable, userId: string | undef
     const id = String(input.id || createId('PICKUP'))
     const row = await client.query<ActualPickupRow>(
       `insert into actual_pickups
-        (id, customer_id, dc_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source, created_by, remark)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, 'posted', $9, $10, $11)
+        (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source, created_by, remark)
+       values ($1, $2, $3, $4, $5, $6, $7, 'posted', $8, $9, $10)
        returning *`,
       [
         id,
         feasibility.customerId,
-        feasibility.dcId,
         feasibility.warehouseId,
         feasibility.productId,
         feasibility.outboundDate,
@@ -242,7 +234,6 @@ export async function listActualPickups(pool: Queryable, filters: Record<string,
   const params: unknown[] = []
   for (const [field, column] of [
     ['customerId', 'customer_id'],
-    ['dcId', 'dc_id'],
     ['warehouseId', 'warehouse_id'],
     ['productId', 'product_id'],
   ] as const) {

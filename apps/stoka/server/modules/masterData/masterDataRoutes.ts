@@ -3,20 +3,14 @@ import { requireAuth, requireRole } from '../auth/permissions'
 import {
   bindProductToCustomer,
   createCustomer,
-  createCustomerDc,
-  createCustomerDcWarehouseRoute,
   createProduct,
   createWarehouse,
   deleteCustomer,
-  deleteCustomerDc,
-  deleteCustomerDcWarehouseRoute,
   deleteProduct,
   deleteProductCustomerBinding,
   deleteWarehouse,
   hardDeleteProduct,
   updateCustomer,
-  updateCustomerDc,
-  updateCustomerDcWarehouseRoute,
   updateProduct,
   updateProductCustomerBinding,
   updateWarehouse,
@@ -134,96 +128,6 @@ export function createMasterDataRoutes() {
     try {
       response.json({
         row: await deleteProductCustomerBinding(request.pool, request.currentUser?.id, String(request.params.id)),
-      })
-    } catch (error) {
-      next(error)
-    }
-  })
-
-  router.get('/customer-dcs', requireAuth, async (request, response, next) => {
-    try {
-      const result = await request.pool.query(
-        `select dc.*
-         from customer_dcs dc
-         order by dc.customer_id, dc.dc_code`,
-      )
-      response.json({ rows: result.rows })
-    } catch (error) {
-      next(error)
-    }
-  })
-  router.post('/customer-dcs', ...manage, async (request, response, next) => {
-    try {
-      response.status(201).json({ row: await createCustomerDc(request.pool, request.currentUser?.id, request.body) })
-    } catch (error) {
-      next(error)
-    }
-  })
-  router.patch('/customer-dcs/:id', ...manage, async (request, response, next) => {
-    try {
-      response.json({
-        row: await updateCustomerDc(request.pool, request.currentUser?.id, String(request.params.id), request.body),
-      })
-    } catch (error) {
-      next(error)
-    }
-  })
-  router.delete('/customer-dcs/:id', ...manage, async (request, response, next) => {
-    try {
-      response.json({
-        row: await deleteCustomerDc(request.pool, request.currentUser?.id, String(request.params.id)),
-      })
-    } catch (error) {
-      next(error)
-    }
-  })
-
-  router.get('/customer-dc-warehouse-routes', requireAuth, async (request, response, next) => {
-    try {
-      const result = await request.pool.query(
-        `select r.id,
-                r.customer_id,
-                r.dc_id,
-                r.warehouse_id,
-                r.transport_days,
-                r.status,
-                r.created_at,
-                r.updated_at
-         from customer_dc_warehouse_routes r
-         order by r.customer_id, r.dc_id, r.updated_at desc`,
-      )
-      response.json({ rows: result.rows })
-    } catch (error) {
-      next(error)
-    }
-  })
-  router.post('/customer-dc-warehouse-routes', ...manage, async (request, response, next) => {
-    try {
-      response.status(201).json({
-        row: await createCustomerDcWarehouseRoute(request.pool, request.currentUser?.id, request.body),
-      })
-    } catch (error) {
-      next(error)
-    }
-  })
-  router.patch('/customer-dc-warehouse-routes/:id', ...manage, async (request, response, next) => {
-    try {
-      response.json({
-        row: await updateCustomerDcWarehouseRoute(
-          request.pool,
-          request.currentUser?.id,
-          String(request.params.id),
-          request.body,
-        ),
-      })
-    } catch (error) {
-      next(error)
-    }
-  })
-  router.delete('/customer-dc-warehouse-routes/:id', ...manage, async (request, response, next) => {
-    try {
-      response.json({
-        row: await deleteCustomerDcWarehouseRoute(request.pool, request.currentUser?.id, String(request.params.id)),
       })
     } catch (error) {
       next(error)

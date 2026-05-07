@@ -544,10 +544,10 @@ describe('App account management', () => {
             id: 'SHORT-1',
             demandId: 'PLAN-SPLIT-1',
             customerId: 'CUST-1',
-            dcId: 'DC-1',
+            warehouseId: 'WH-1',
             productId: 'PROD-1',
             customerName: '塔斯汀',
-            dcName: '华南 DC',
+            warehouseName: '华南仓',
             productName: '土维艺起酥油',
             demandDate: '2026-05-10',
             requiredQtyTon: '100.000',
@@ -748,7 +748,7 @@ describe('App account management', () => {
     expect(screen.queryByText('停用')).not.toBeInTheDocument()
   })
 
-  it('keeps decimal precision for customer DC percentage fields', async () => {
+  it('keeps decimal precision for customer split template percentage fields', async () => {
     window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'customer_workbench')
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
@@ -773,21 +773,6 @@ describe('App account management', () => {
         ])
       }
 
-      if (url === '/api/customer-dcs') {
-        return rowsResponse([
-          {
-            id: 'DC-001',
-            customer_id: 'CUST-001',
-            dc_code: 'DC-001',
-            dc_name: '塔斯汀 华东 DC',
-            region: '华东',
-            safety_stock_ratio: '0.10',
-            demand_split_ratio: '33.33',
-            status: 'active',
-          },
-        ])
-      }
-
       if (url === '/api/warehouses') {
         return rowsResponse([
           {
@@ -802,17 +787,15 @@ describe('App account management', () => {
         ])
       }
 
-      if (url === '/api/customer-dc-warehouse-routes') {
+      if (url === '/api/customer-plan-split-templates') {
         return rowsResponse([
           {
-            id: 'ROUTE-001',
-            customer_id: 'CUST-001',
-            dc_id: 'DC-001',
-            warehouse_id: 'WH-001',
-            route_role: 'default',
-            priority: 1,
-            transport_days: 2,
+            id: 'TPL-001',
+            customerId: 'CUST-001',
+            templateName: '默认模板',
+            seasonLabel: null,
             status: 'active',
+            lines: [{ warehouseId: 'WH-001', splitRatioPct: '33.33' }],
           },
         ])
       }
@@ -823,11 +806,10 @@ describe('App account management', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '客户工作台' })).toBeInTheDocument()
-    const dcRow = screen.getAllByRole('row', { name: /华东/ })[0]
+    const templateRow = screen.getByRole('row', { name: /默认模板/ })
 
-    expect(within(dcRow).getByText('0.1')).toBeInTheDocument()
-    expect(within(dcRow).getByText('33.33')).toBeInTheDocument()
-    expect(within(dcRow).queryByText('33')).not.toBeInTheDocument()
+    expect(within(templateRow).getByText(/33.33%/)).toBeInTheDocument()
+    expect(within(templateRow).queryByText('33%')).not.toBeInTheDocument()
   })
 
   it('uses the customer list as the selector and removes legacy demand mode labels', async () => {
@@ -885,31 +867,6 @@ describe('App account management', () => {
 	        ])
       }
 
-      if (url === '/api/customer-dcs') {
-        return rowsResponse([
-          {
-            id: 'TST-DC-001',
-            customer_id: 'CUST-001',
-            dc_code: 'TST-DC-001',
-            dc_name: '塔斯汀华东 DC',
-            region: '华东',
-            safety_stock_ratio: '0.10',
-            demand_split_ratio: '50',
-            status: 'active',
-          },
-          {
-            id: 'ZX-DC-001',
-            customer_id: 'CUST-002',
-            dc_code: 'ZX-DC-001',
-            dc_name: '正新鸡排华东 DC',
-            region: '华东',
-            safety_stock_ratio: '0.20',
-            demand_split_ratio: '100',
-            status: 'active',
-          },
-        ])
-      }
-
       if (url === '/api/warehouses') {
         return rowsResponse([
           {
@@ -924,27 +881,23 @@ describe('App account management', () => {
         ])
       }
 
-      if (url === '/api/customer-dc-warehouse-routes') {
+      if (url === '/api/customer-plan-split-templates') {
         return rowsResponse([
           {
-            id: 'ROUTE-TST',
-            customer_id: 'CUST-001',
-            dc_id: 'TST-DC-001',
-            warehouse_id: 'WH-001',
-            route_role: 'default',
-            priority: 1,
-            transport_days: 2,
+            id: 'TPL-TST',
+            customerId: 'CUST-001',
+            templateName: '默认模板',
+            seasonLabel: null,
             status: 'active',
+            lines: [{ warehouseId: 'WH-001', splitRatioPct: '50.00' }],
           },
           {
-            id: 'ROUTE-ZX',
-            customer_id: 'CUST-002',
-            dc_id: 'ZX-DC-001',
-            warehouse_id: 'WH-001',
-            route_role: 'default',
-            priority: 1,
-            transport_days: 3,
+            id: 'TPL-ZX',
+            customerId: 'CUST-002',
+            templateName: '默认模板',
+            seasonLabel: null,
             status: 'active',
+            lines: [{ warehouseId: 'WH-001', splitRatioPct: '100.00' }],
           },
         ])
       }
@@ -956,8 +909,8 @@ describe('App account management', () => {
 
     expect(await screen.findByRole('heading', { name: '客户工作台' })).toBeInTheDocument()
     const customerListHeading = await screen.findByRole('heading', { name: '客户列表' })
-    const selectedConfigHeading = await screen.findByRole('heading', { name: '塔斯汀 配置' })
-    const mappingHeading = screen.getByRole('heading', { name: '客户 DC 与默认供应商映射' })
+    const selectedProductsHeading = await screen.findByRole('heading', { name: '塔斯汀 供应 SKU' })
+    const templateHeading = screen.getByRole('heading', { name: '塔斯汀 分摊模板' })
     const isBefore = (first: HTMLElement, second: HTMLElement) =>
       Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING)
 
@@ -965,20 +918,19 @@ describe('App account management', () => {
     expect(screen.queryByText('需求模式')).not.toBeInTheDocument()
     expect(screen.queryByText('预估 + 精确')).not.toBeInTheDocument()
     expect(screen.queryByText('历史预测 + 人工调整')).not.toBeInTheDocument()
-    expect(isBefore(selectedConfigHeading, mappingHeading)).toBe(true)
-    expect(isBefore(customerListHeading, selectedConfigHeading)).toBe(true)
+    expect(screen.queryByText(/客户 DC/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/启用 DC/)).not.toBeInTheDocument()
+    expect(isBefore(customerListHeading, selectedProductsHeading)).toBe(true)
+    expect(isBefore(selectedProductsHeading, templateHeading)).toBe(true)
 
-    const tastiRow = screen.getByRole('row', { name: /塔斯汀/ })
-    expect(within(tastiRow).getByText('1 个 SKU')).toBeInTheDocument()
-    expect(within(tastiRow).getByText('1 个启用 DC')).toBeInTheDocument()
-    expect(within(tastiRow).getByText('1/1 已配置')).toBeInTheDocument()
-    expect(within(tastiRow).getByText('50%')).toBeInTheDocument()
+    const tastiRow = screen.getAllByRole('row', { name: /塔斯汀/ }).find((row) => within(row).queryByText('CUST-001'))
+    if (!tastiRow) throw new Error('missing customer row')
+    expect(within(tastiRow).getAllByText('1 个').length).toBeGreaterThan(0)
 
-    const zhengxinSelector = screen.getByRole('button', { name: '在客户列表选择 正新鸡排' })
-    await userEvent.click(zhengxinSelector)
+    await userEvent.selectOptions(screen.getByLabelText('客户'), 'CUST-002')
 
-    expect(await screen.findByRole('heading', { name: '正新鸡排 配置' })).toBeInTheDocument()
-    expect(zhengxinSelector).toHaveAttribute('aria-pressed', 'true')
+    expect(await screen.findByRole('heading', { name: '正新鸡排 供应 SKU' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '正新鸡排 分摊模板' })).toBeInTheDocument()
   })
 
   it('uses the normal product delete action for permanent SKU deletion', async () => {

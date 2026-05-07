@@ -33,7 +33,7 @@ describe('calculation engine', () => {
         {
           id: 'DEM-001',
           customerId: 'CUST-001',
-          dcId: 'TST-DC-001',
+          warehouseId: 'WH-001',
           productId: 'SKU-001',
           demandDate: '2026-06-10',
           quantityTon: 100,
@@ -42,16 +42,6 @@ describe('calculation engine', () => {
       ],
       inventories: [{ id: 'INV-001', warehouseId: 'WH-001', productId: 'SKU-002', availableQtyTon: 100 }],
       shipments: [],
-      routes: [
-        {
-          customerId: 'CUST-001',
-          dcId: 'TST-DC-001',
-          warehouseId: 'WH-001',
-          routeRole: 'default',
-          priority: 1,
-          transportDays: 1,
-        },
-      ],
     })
     expect(result.allocations).toHaveLength(0)
     expect(result.shortages[0].shortageQtyTon).toBe(100)
@@ -64,7 +54,7 @@ describe('calculation engine', () => {
         {
           id: 'DEM-001',
           customerId: 'CUST-001',
-          dcId: 'TST-DC-002',
+          warehouseId: 'WH-003',
           productId: 'SKU-001',
           demandDate: '2026-06-20',
           quantityTon: 500,
@@ -76,16 +66,6 @@ describe('calculation engine', () => {
         { id: 'INV-BACKUP', warehouseId: 'WH-002', productId: 'SKU-001', availableQtyTon: 100 },
       ],
       shipments: [],
-      routes: [
-        {
-          customerId: 'CUST-001',
-          dcId: 'TST-DC-002',
-          warehouseId: 'WH-003',
-          routeRole: 'default',
-          priority: 1,
-          transportDays: 2,
-        },
-      ],
     })
     expect(result.allocations.map((row) => row.sourceWarehouseId)).toEqual(['WH-003'])
     expect(result.shortages[0].shortageQtyTon).toBe(200)
@@ -98,7 +78,7 @@ describe('calculation engine', () => {
         {
           id: 'DEM-001',
           customerId: 'CUST-001',
-          dcId: 'TST-DC-002',
+          warehouseId: 'WH-003',
           productId: 'SKU-001',
           demandDate: '2026-06-20',
           quantityTon: 100,
@@ -107,16 +87,6 @@ describe('calculation engine', () => {
       ],
       inventories: [],
       shipments: [{ id: 'SHIP-001', warehouseId: 'WH-003', productId: 'SKU-001', quantityTon: 100, expectedAvailableDate: '2026-06-18' }],
-      routes: [
-        {
-          customerId: 'CUST-001',
-          dcId: 'TST-DC-002',
-          warehouseId: 'WH-003',
-          routeRole: 'default',
-          priority: 1,
-          transportDays: 2,
-        },
-      ],
     })
     expect(result.allocations[0].sourceType).toBe('shipment')
     expect(result.shortages).toHaveLength(0)
@@ -129,7 +99,7 @@ describe('calculation engine', () => {
         {
           id: 'DEM-001',
           customerId: 'CUST-001',
-          dcId: 'TST-DC-002',
+          warehouseId: 'WH-003',
           productId: 'SKU-001',
           demandDate: '2026-06-03',
           quantityTon: 100,
@@ -138,16 +108,6 @@ describe('calculation engine', () => {
       ],
       inventories: [{ id: 'INV-001', warehouseId: 'WH-003', productId: 'SKU-001', availableQtyTon: 100 }],
       shipments: [],
-      routes: [
-        {
-          customerId: 'CUST-001',
-          dcId: 'TST-DC-002',
-          warehouseId: 'WH-003',
-          routeRole: 'default',
-          priority: 1,
-          transportDays: 5,
-        },
-      ],
     })
 
     expect(result.allocations).toHaveLength(1)
@@ -155,14 +115,14 @@ describe('calculation engine', () => {
     expect(result.shortages).toHaveLength(0)
   })
 
-  it('creates a master data alert when route mapping is missing', () => {
+  it('creates a shortage directly against the selected warehouse', () => {
     const result = calculateAllocationPlan({
       today: '2026-06-01',
       demands: [
         {
           id: 'DEM-001',
           customerId: 'CUST-001',
-          dcId: 'TST-DC-999',
+          warehouseId: 'WH-001',
           productId: 'SKU-001',
           demandDate: '2026-06-20',
           quantityTon: 100,
@@ -171,10 +131,10 @@ describe('calculation engine', () => {
       ],
       inventories: [],
       shipments: [],
-      routes: [],
     })
 
-    expect(result.alerts[0].alertType).toBe('master_data_missing')
-    expect(result.shortages[0].reason).toBe('客户 DC 未配置供货仓映射')
+    expect(result.alerts).toHaveLength(1)
+    expect(result.alerts[0].alertType).toBe('future_shortage')
+    expect(result.shortages[0].reason).toBe('当前库存不足')
   })
 })

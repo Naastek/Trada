@@ -156,24 +156,6 @@ export function customerName(data: AppData, id: string | null | undefined) {
   return findName(data.customers, id, (item) => item.customer_name)
 }
 
-export function cleanDcDisplay(name: string | null | undefined, customer?: string | null) {
-  const original = String(name ?? '').trim()
-  if (!original) return '-'
-  let text = original
-  if (customer && text.startsWith(customer)) {
-    text = text.slice(customer.length).trim()
-  }
-  text = text.replace(/\s*DC$/i, '').trim()
-  return text || original
-}
-
-export function dcName(data: AppData, id: string | null | undefined) {
-  if (!id) return '-'
-  const dc = data.dcs.find((item) => item.id === id)
-  if (!dc) return id
-  return cleanDcDisplay(dc.dc_name, customerName(data, dc.customer_id))
-}
-
 export function warehouseNameFromPort(portName: string | null | undefined) {
   const port = String(portName ?? '').trim().replace(/港口$/, '')
   if (!port) return ''
@@ -225,14 +207,6 @@ export function includeSelectedById<T extends { id: string }>(options: T[], allR
   if (!selectedId || options.some((row) => row.id === selectedId)) return options
   const selected = allRows.find((row) => row.id === selectedId)
   return selected ? [...options, selected] : options
-}
-
-export function customerDcs(data: AppData, customerId: string) {
-  return data.dcs.filter((dc) => dc.customer_id === customerId && dc.status === 'active')
-}
-
-export function allCustomerDcs(data: AppData, customerId: string) {
-  return data.dcs.filter((dc) => dc.customer_id === customerId)
 }
 
 export function customerProducts(data: AppData, customerId: string) {

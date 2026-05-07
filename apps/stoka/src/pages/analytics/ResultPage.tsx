@@ -5,14 +5,14 @@ import { DataTable, Field, Page, Panel, SelectField, StatGrid } from '../../comp
 import { EmptyState, ErrorState, Skeleton } from '../../components/states'
 import { useApi } from '../../hooks/useApi'
 import { AppData } from '../../types'
-import { activeCustomers, activeProducts, cleanDcDisplay, customerDcs, customerName, customerProducts, n, ton } from '../../utils/format'
+import { activeCustomers, activeProducts, activeWarehouses, customerProducts, n, ton, warehouseName } from '../../utils/format'
 import type { CoverageContext } from '../workbench/CoverageBoardPage'
 
 type ShortageWorklistRow = CoverageContext & {
   id: string
   demandId: string
   customerName: string
-  dcName: string
+  warehouseName: string
   productName: string
   demandDate: string
   requiredQtyTon: string
@@ -39,7 +39,7 @@ type ShortageFilters = {
   from?: string
   to?: string
   customerId?: string
-  dcId?: string
+  warehouseId?: string
   productId?: string
 }
 
@@ -50,7 +50,7 @@ function queryString(filters: ShortageFilters) {
   if (filters.from) params.set('from', filters.from)
   if (filters.to) params.set('to', filters.to)
   if (filters.customerId) params.set('customerId', filters.customerId)
-  if (filters.dcId) params.set('dcId', filters.dcId)
+  if (filters.warehouseId) params.set('warehouseId', filters.warehouseId)
   if (filters.productId) params.set('productId', filters.productId)
   const text = params.toString()
   return text ? `?${text}` : ''
@@ -61,7 +61,7 @@ function filtersFromContext(context: CoverageContext): ShortageFilters {
     from: context.from ?? '',
     to: context.to ?? '',
     customerId: context.customerId ?? '',
-    dcId: context.dcId ?? '',
+    warehouseId: context.warehouseId ?? '',
     productId: context.productId ?? '',
   }
 }
@@ -89,7 +89,7 @@ export function ResultPage({
     emptyWorklist,
   )
   const customerOptions = activeCustomers(data)
-  const filteredDcs = filters.customerId ? customerDcs(data, filters.customerId) : data.dcs.filter((row) => row.status === 'active')
+  const filteredWarehouses = activeWarehouses(data)
   const filteredProducts = filters.customerId ? customerProducts(data, filters.customerId) : activeProducts(data)
   const totals = useMemo(() => worklist.rows.reduce((summary, row) => ({
     required: summary.required + n(row.requiredQtyTon),
@@ -150,14 +150,14 @@ export function ResultPage({
             <SelectField
               label="客户"
               value={filters.customerId ?? ''}
-              onChange={(customerId) => setFilters((prev) => ({ ...prev, customerId, dcId: '', productId: '' }))}
+              onChange={(customerId) => setFilters((prev) => ({ ...prev, customerId, productId: '' }))}
               options={customerOptions.map((row) => ({ value: row.id, label: row.customer_name }))}
             />
             <SelectField
-              label="DC"
-              value={filters.dcId ?? ''}
-              onChange={(dcId) => setFilters((prev) => ({ ...prev, dcId }))}
-              options={filteredDcs.map((row) => ({ value: row.id, label: cleanDcDisplay(row.dc_name, customerName(data, row.customer_id)) }))}
+              label="港口大仓"
+              value={filters.warehouseId ?? ''}
+              onChange={(warehouseId) => setFilters((prev) => ({ ...prev, warehouseId }))}
+              options={filteredWarehouses.map((row) => ({ value: row.id, label: warehouseName(data, row.id) }))}
             />
             <SelectField
               label="SKU"
@@ -177,7 +177,7 @@ export function ResultPage({
               columns={[
                 { key: 'date', title: '需求日', render: (row) => String(row.demandDate ?? '-') },
                 { key: 'customer', title: '客户', render: (row) => String(row.customerName ?? '-') },
-                { key: 'dc', title: 'DC', render: (row) => String(row.dcName ?? '-') },
+                { key: 'warehouse', title: '港口大仓', render: (row) => String(row.warehouseName ?? '-') },
                 { key: 'product', title: 'SKU', render: (row) => String(row.productName ?? '-') },
                 { key: 'shortage', title: '缺口吨数', render: (row) => `${ton(row.shortageQtyTon)} 吨` },
                 { key: 'risk', title: '风险', render: (row) => String(row.riskLevel ?? '-') },

@@ -1,9 +1,17 @@
 import { Router } from 'express'
+import multer from 'multer'
 import { requireAuth, requireRole } from '../auth/permissions'
 import { createCustomerPlan, deleteCustomerPlan, listCustomerPlans } from './customerPlanService'
+import {
+  confirmCustomerPlanSplitTemplateImport,
+  createCustomerPlanSplitTemplateWorkbook,
+  listCustomerPlanSplitTemplates,
+  previewCustomerPlanSplitTemplateImport,
+} from './customerPlanTemplateService'
 
 export function createCustomerPlanRoutes() {
   const router = Router()
+  const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } })
   const manage = [requireAuth, requireRole('admin', 'planner')]
 
   router.get('/customer-plans', requireAuth, async (request, response, next) => {
@@ -19,6 +27,51 @@ export function createCustomerPlanRoutes() {
       response.status(201).json({
         row: await createCustomerPlan(request.pool, request.currentUser?.id, request.body ?? {}),
       })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  router.get('/customer-plan-split-templates', requireAuth, async (request, response, next) => {
+    try {
+      response.json({
+        rows: await listCustomerPlanSplitTemplates(request.pool, request.query as Record<string, unknown>),
+      })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  router.get('/customer-plan-split-templates/template', ...manage, async (request, response, next) => {
+    try {
+      const buffer = await createCustomerPlanSplitTemplateWorkbook(request.pool)
+      response.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      response.setHeader('Content-Disposition', 'attachment; filename="stoka-customer-plan-split-template.xlsx"')
+      response.send(buffer)
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  router.post('/customer-plan-split-templates/import/preview', ...manage, upload.single('file'), async (request, response, next) => {
+    try {
+      if (!request.file?.buffer) {
+        response.status(400).json({ message: '请上传客户计划分摊模板文件' })
+        return
+      }
+      response.json(await previewCustomerPlanSplitTemplateImport(request.pool, request.file.buffer))
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  router.post('/customer-plan-split-templates/import/confirm', ...manage, upload.single('file'), async (request, response, next) => {
+    try {
+      if (!request.file?.buffer) {
+        response.status(400).json({ message: '请上传客户计划分摊模板文件' })
+        return
+      }
+      response.json(await confirmCustomerPlanSplitTemplateImport(request.pool, request.currentUser?.id, request.file.buffer))
     } catch (error) {
       next(error)
     }

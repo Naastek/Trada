@@ -46,21 +46,6 @@ CREATE TABLE IF NOT EXISTS product_customer_bindings (
   UNIQUE(customer_id, product_id)
 );
 
-CREATE TABLE IF NOT EXISTS customer_dcs (
-  id text PRIMARY KEY,
-  customer_id text NOT NULL REFERENCES customers(id),
-  dc_code text NOT NULL,
-  dc_name text NOT NULL,
-  region text NOT NULL,
-  safety_stock_ratio numeric(5,2) NOT NULL DEFAULT 0,
-  demand_split_ratio numeric(5,2) NOT NULL DEFAULT 0,
-  status text NOT NULL DEFAULT 'active',
-  created_at timestamptz NOT NULL DEFAULT now(),
-  updated_at timestamptz NOT NULL DEFAULT now(),
-  UNIQUE(customer_id, dc_code),
-  UNIQUE(customer_id, id)
-);
-
 CREATE TABLE IF NOT EXISTS warehouses (
   id text PRIMARY KEY,
   warehouse_code text NOT NULL UNIQUE,
@@ -71,21 +56,6 @@ CREATE TABLE IF NOT EXISTS warehouses (
   status text NOT NULL DEFAULT 'active',
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
-);
-
-CREATE TABLE IF NOT EXISTS customer_dc_warehouse_routes (
-  id text PRIMARY KEY,
-  customer_id text NOT NULL REFERENCES customers(id),
-  dc_id text NOT NULL REFERENCES customer_dcs(id),
-  warehouse_id text NOT NULL REFERENCES warehouses(id),
-  route_role text NOT NULL,
-  priority integer NOT NULL DEFAULT 1,
-  transport_days integer NOT NULL DEFAULT 0,
-  status text NOT NULL DEFAULT 'active',
-  created_at timestamptz NOT NULL DEFAULT now(),
-  updated_at timestamptz NOT NULL DEFAULT now(),
-  UNIQUE(customer_id, dc_id, warehouse_id),
-  FOREIGN KEY (customer_id, dc_id) REFERENCES customer_dcs(customer_id, id)
 );
 
 CREATE TABLE IF NOT EXISTS customer_plans (
@@ -110,7 +80,6 @@ CREATE TABLE IF NOT EXISTS customer_plan_splits (
   id text PRIMARY KEY,
   plan_id text NOT NULL REFERENCES customer_plans(id) ON DELETE CASCADE,
   customer_id text NOT NULL REFERENCES customers(id),
-  dc_id text NOT NULL REFERENCES customer_dcs(id),
   warehouse_id text NOT NULL REFERENCES warehouses(id),
   product_id text NOT NULL REFERENCES products(id),
   split_qty_ton numeric(12,3) NOT NULL,
@@ -120,14 +89,34 @@ CREATE TABLE IF NOT EXISTS customer_plan_splits (
   buffer_extra_qty_ton numeric(12,3) NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
-  UNIQUE(plan_id, dc_id),
-  FOREIGN KEY (customer_id, dc_id) REFERENCES customer_dcs(customer_id, id)
+  UNIQUE(plan_id, warehouse_id)
+);
+
+CREATE TABLE IF NOT EXISTS customer_plan_split_templates (
+  id text PRIMARY KEY,
+  customer_id text NOT NULL REFERENCES customers(id),
+  template_name text NOT NULL,
+  season_label text,
+  status text NOT NULL DEFAULT 'active',
+  created_by text REFERENCES users(id),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS customer_plan_split_template_lines (
+  id text PRIMARY KEY,
+  template_id text NOT NULL REFERENCES customer_plan_split_templates(id) ON DELETE CASCADE,
+  customer_id text NOT NULL REFERENCES customers(id),
+  warehouse_id text NOT NULL REFERENCES warehouses(id),
+  split_ratio_pct numeric(6,2) NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE(template_id, warehouse_id)
 );
 
 CREATE TABLE IF NOT EXISTS actual_pickups (
   id text PRIMARY KEY,
   customer_id text NOT NULL REFERENCES customers(id),
-  dc_id text NOT NULL REFERENCES customer_dcs(id),
   warehouse_id text NOT NULL REFERENCES warehouses(id),
   product_id text NOT NULL REFERENCES products(id),
   outbound_date date NOT NULL,
@@ -139,8 +128,7 @@ CREATE TABLE IF NOT EXISTS actual_pickups (
   created_at timestamptz NOT NULL DEFAULT now(),
   cancelled_by text REFERENCES users(id),
   cancelled_at timestamptz,
-  remark text,
-  FOREIGN KEY (customer_id, dc_id) REFERENCES customer_dcs(customer_id, id)
+  remark text
 );
 
 CREATE TABLE IF NOT EXISTS business_calendar_days (
@@ -235,12 +223,10 @@ CREATE TABLE IF NOT EXISTS allocations (
   calculation_run_id text NOT NULL REFERENCES calculation_runs(id),
   demand_id text NOT NULL,
   customer_id text NOT NULL REFERENCES customers(id),
-  dc_id text NOT NULL REFERENCES customer_dcs(id),
   product_id text NOT NULL REFERENCES products(id),
   source_type text NOT NULL,
   source_id text NOT NULL,
   source_warehouse_id text NOT NULL REFERENCES warehouses(id),
-  target_dc_id text NOT NULL REFERENCES customer_dcs(id),
   required_date date NOT NULL,
   available_date date NOT NULL,
   allocated_qty_ton numeric(12,3) NOT NULL,
@@ -256,7 +242,7 @@ CREATE TABLE IF NOT EXISTS shortages (
   calculation_run_id text NOT NULL REFERENCES calculation_runs(id),
   demand_id text NOT NULL,
   customer_id text NOT NULL REFERENCES customers(id),
-  dc_id text NOT NULL REFERENCES customer_dcs(id),
+  warehouse_id text NOT NULL REFERENCES warehouses(id),
   product_id text NOT NULL REFERENCES products(id),
   demand_date date NOT NULL,
   required_qty_ton numeric(12,3) NOT NULL,
@@ -277,7 +263,7 @@ CREATE TABLE IF NOT EXISTS alerts (
   alert_type text NOT NULL,
   risk_level text NOT NULL,
   customer_id text REFERENCES customers(id),
-  dc_id text REFERENCES customer_dcs(id),
+  warehouse_id text REFERENCES warehouses(id),
   product_id text REFERENCES products(id),
   affected_qty_ton numeric(12,3),
   affected_date date,
@@ -293,7 +279,6 @@ CREATE TABLE IF NOT EXISTS warehouse_replenishment_requirements (
   calculation_run_id text REFERENCES calculation_runs(id),
   demand_id text,
   customer_id text NOT NULL REFERENCES customers(id),
-  dc_id text NOT NULL REFERENCES customer_dcs(id),
   warehouse_id text NOT NULL REFERENCES warehouses(id),
   product_id text NOT NULL REFERENCES products(id),
   period_start date NOT NULL,
@@ -305,8 +290,7 @@ CREATE TABLE IF NOT EXISTS warehouse_replenishment_requirements (
   status text NOT NULL DEFAULT 'open',
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
-  UNIQUE(customer_id, dc_id, warehouse_id, product_id, period_start),
-  FOREIGN KEY (customer_id, dc_id) REFERENCES customer_dcs(customer_id, id)
+  UNIQUE(customer_id, warehouse_id, product_id, period_start)
 );
 
 CREATE TABLE IF NOT EXISTS coverage_period_cells (
@@ -321,7 +305,6 @@ CREATE TABLE IF NOT EXISTS coverage_period_cells (
   row_label_primary text NOT NULL,
   row_label_secondary text NOT NULL DEFAULT '',
   customer_id text REFERENCES customers(id),
-  dc_id text REFERENCES customer_dcs(id),
   warehouse_id text REFERENCES warehouses(id),
   product_id text REFERENCES products(id),
   required_qty_ton numeric(12,3) NOT NULL DEFAULT 0,

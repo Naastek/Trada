@@ -1,7 +1,7 @@
 # Stoka 端到端业务流程图
 
-本文描述 Stoka 的新业务流。旧三档需求覆盖模型已废弃，权威落地方案见
-[stoka-plan-pickup-implementation-plan.md](stoka-plan-pickup-implementation-plan.md)。
+本文记录 2026-05-06 的业务流程图。旧三档需求覆盖模型已废弃，其中客户 DC 映射部分也已于 2026-05-07 被港口大仓直拆方案取代。当前权威规则见
+[../domain/stoka-rules.md](../domain/stoka-rules.md)。
 
 ---
 

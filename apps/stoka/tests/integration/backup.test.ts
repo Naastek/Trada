@@ -16,10 +16,10 @@ describe('backup api', () => {
     'products',
     'customers',
     'product_customer_bindings',
-    'customer_dcs',
     'warehouses',
-    'customer_dc_warehouse_routes',
     'parameters',
+    'customer_plan_split_templates',
+    'customer_plan_split_template_lines',
     'customer_plans',
     'customer_plan_splits',
     'actual_pickups',
@@ -72,7 +72,7 @@ describe('backup api', () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)
     const payload = {
-      schemaVersion: 2,
+      schemaVersion: 3,
       createdAt: new Date().toISOString(),
       tables: {
         ...Object.fromEntries(businessBackupTables.map((table) => [table, []])),
@@ -122,7 +122,7 @@ describe('backup api', () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)
     const payload = {
-      schemaVersion: 2,
+      schemaVersion: 3,
       createdAt: new Date().toISOString(),
       tables: Object.fromEntries(businessBackupTables.map((table) => [table, []])),
     }
@@ -140,7 +140,7 @@ describe('backup api', () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)
     const payload = {
-      schemaVersion: 2,
+      schemaVersion: 3,
       createdAt: new Date().toISOString(),
       tables: {
         products: [
@@ -150,10 +150,10 @@ describe('backup api', () => {
         ],
         customers: [],
         product_customer_bindings: [],
-        customer_dcs: [],
         warehouses: [],
-        customer_dc_warehouse_routes: [],
         parameters: [],
+        customer_plan_split_templates: [],
+        customer_plan_split_template_lines: [],
         customer_plans: [],
         customer_plan_splits: [],
         actual_pickups: [],
@@ -196,16 +196,16 @@ describe('backup api', () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)
     const payload = {
-      schemaVersion: 2,
+      schemaVersion: 3,
       createdAt: new Date().toISOString(),
       tables: {
         products: [],
         customers: [],
         product_customer_bindings: [],
-        customer_dcs: [],
         warehouses: [],
-        customer_dc_warehouse_routes: [],
         parameters: [],
+        customer_plan_split_templates: [],
+        customer_plan_split_template_lines: [],
         customer_plans: [],
         customer_plan_splits: [],
         actual_pickups: [],

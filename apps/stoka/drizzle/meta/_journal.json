@@ -113,6 +113,13 @@
       "when": 1778151600000,
       "tag": "0015_stoka_coverage_redesign",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1778227200000,
+      "tag": "0016_remove_customer_dc_model",
+      "breakpoints": true
     }
   ]
 }

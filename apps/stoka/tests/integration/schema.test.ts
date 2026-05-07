@@ -5,28 +5,36 @@ import { createTestPool } from '../fixtures/testDb'
 import journal from '../../drizzle/meta/_journal.json'
 
 describe('schema', () => {
-  it('creates all core tables', async () => {
+  it('creates warehouse-first core tables and removes the old customer DC model', async () => {
     const pool = await createTestPool(false)
     const result = await pool.query<{ table_name: string }>(
       `select table_name from information_schema.tables where table_schema = 'public'`,
     )
     const tableNames = result.rows.map((row) => row.table_name)
 
-    expect(tableNames).toContain('products')
-    expect(tableNames).toContain('customers')
-    expect(tableNames).toContain('product_customer_bindings')
-    expect(tableNames).toContain('customer_dcs')
-    expect(tableNames).toContain('customer_dc_warehouse_routes')
-    expect(tableNames).toContain('inventories')
-    expect(tableNames).toContain('inventory_snapshots')
-    expect(tableNames).toContain('shipments')
-    expect(tableNames).toContain('allocations')
-    expect(tableNames).toContain('shortages')
-    expect(tableNames).toContain('alerts')
-    expect(tableNames).toContain('warehouse_replenishment_requirements')
-    expect(tableNames).toContain('coverage_period_cells')
-    expect(tableNames).toContain('backup_files')
-    expect(tableNames).toContain('restore_jobs')
+    expect(tableNames).toEqual(expect.arrayContaining([
+      'products',
+      'customers',
+      'product_customer_bindings',
+      'warehouses',
+      'customer_plans',
+      'customer_plan_splits',
+      'customer_plan_split_templates',
+      'customer_plan_split_template_lines',
+      'actual_pickups',
+      'inventories',
+      'inventory_snapshots',
+      'shipments',
+      'allocations',
+      'shortages',
+      'alerts',
+      'warehouse_replenishment_requirements',
+      'coverage_period_cells',
+      'backup_files',
+      'restore_jobs',
+    ]))
+    expect(tableNames).not.toContain('customer_dcs')
+    expect(tableNames).not.toContain('customer_dc_warehouse_routes')
     expect(tableNames).not.toContain('demand_plans')
     expect(tableNames).not.toContain('historical_sales')
     expect(tableNames).not.toContain('outbound_logs')
@@ -34,29 +42,46 @@ describe('schema', () => {
     expect(tableNames).not.toContain('plan_snapshots')
   })
 
-  it('stores DC-level safety stock ratio', async () => {
+  it('stores customer plans and generated results by warehouse instead of DC', async () => {
     const pool = await createTestPool(false)
-    const result = await pool.query<{ column_name: string }>(
-      `select column_name
+    const result = await pool.query<{ table_name: string; column_name: string }>(
+      `select table_name, column_name
        from information_schema.columns
-       where table_schema = 'public' and table_name = 'customer_dcs'`,
+       where table_schema = 'public'
+         and table_name in (
+           'customer_plan_splits',
+           'actual_pickups',
+           'allocations',
+           'shortages',
+           'alerts',
+           'warehouse_replenishment_requirements',
+           'coverage_period_cells'
+         )`,
     )
+    const columnsByTable = new Map<string, string[]>()
+    for (const row of result.rows) {
+      columnsByTable.set(row.table_name, [...(columnsByTable.get(row.table_name) ?? []), row.column_name])
+    }
 
-    expect(result.rows.map((row) => row.column_name)).toContain('safety_stock_ratio')
+    for (const table of [
+      'customer_plan_splits',
+      'actual_pickups',
+      'allocations',
+      'shortages',
+      'alerts',
+      'warehouse_replenishment_requirements',
+      'coverage_period_cells',
+    ]) {
+      expect(columnsByTable.get(table)).not.toContain('dc_id')
+    }
+    expect(columnsByTable.get('customer_plan_splits')).toContain('warehouse_id')
+    expect(columnsByTable.get('actual_pickups')).toContain('warehouse_id')
+    expect(columnsByTable.get('shortages')).toContain('warehouse_id')
+    expect(columnsByTable.get('alerts')).toContain('warehouse_id')
+    expect(columnsByTable.get('warehouse_replenishment_requirements')).toContain('warehouse_id')
   })
 
-  it('stores DC-level demand split ratio', async () => {
-    const pool = await createTestPool(false)
-    const result = await pool.query<{ column_name: string }>(
-      `select column_name
-       from information_schema.columns
-       where table_schema = 'public' and table_name = 'customer_dcs'`,
-    )
-
-    expect(result.rows.map((row) => row.column_name)).toContain('demand_split_ratio')
-  })
-
-  it('retires old demand and shipment compatibility fields', async () => {
+  it('retires old demand, shipment and inventory compatibility fields', async () => {
     const pool = await createTestPool(false)
     const oldDemandTables = await pool.query<{ table_name: string }>(
       `select table_name
@@ -71,21 +96,15 @@ describe('schema', () => {
        from information_schema.columns
        where table_schema = 'public' and table_name = 'shipments'`,
     )
-    const columns = shipmentColumns.rows.map((row) => row.column_name)
+    const inventoryColumns = await pool.query<{ column_name: string }>(
+      `select column_name
+       from information_schema.columns
+       where table_schema = 'public' and table_name = 'inventories'`,
+    )
 
-    expect(columns).not.toContain('inspection_delay_days')
-    expect(columns).toContain('ciq_days')
-  })
-
-  it('does not store inventory batch fields', async () => {
-    const pool = await createTestPool(false)
-    const result = await pool.query<{ column_name: string }>(
-	      `select column_name
-	       from information_schema.columns
-	       where table_schema = 'public' and table_name = 'inventories'`,
-	    )
-
-    expect(result.rows.map((row) => row.column_name)).not.toContain('batch_no')
+    expect(shipmentColumns.rows.map((row) => row.column_name)).not.toContain('inspection_delay_days')
+    expect(shipmentColumns.rows.map((row) => row.column_name)).toContain('ciq_days')
+    expect(inventoryColumns.rows.map((row) => row.column_name)).not.toContain('batch_no')
   })
 
   it('does not keep customer status or current-supply status columns', async () => {

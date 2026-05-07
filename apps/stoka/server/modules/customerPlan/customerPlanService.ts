@@ -12,10 +12,9 @@ import {
 } from '../../shared/quantity'
 import type { Queryable, TransactionCapable } from '../../shared/types'
 import {
-  assertCustomerOwnsDc,
   assertCustomerProductBinding,
   assertProductActive,
-  resolveActiveWarehouseRoute,
+  assertWarehouseActive,
 } from '../masterData/masterDataService'
 import { logOperation } from '../operationLog/operationLogService'
 import { getParameterNumber } from '../parameters/parameterService'
@@ -47,7 +46,6 @@ type CustomerPlanSplitRow = {
   id: string
   plan_id: string
   customer_id: string
-  dc_id: string
   warehouse_id: string
   product_id: string
   split_qty_ton: string
@@ -59,7 +57,7 @@ type CustomerPlanSplitRow = {
 
 export type CustomerPlanDemandRow = {
   customer_id: string
-  dc_id: string
+  warehouse_id: string
   product_id: string
   demand_date: string
   quantity_ton: string
@@ -68,7 +66,7 @@ export type CustomerPlanDemandRow = {
   source_demand_ids: string[]
   safety_stock_ratio: string
   customer_name?: string
-  dc_name?: string
+  warehouse_name?: string
   product_name?: string
 }
 
@@ -115,7 +113,7 @@ async function getProduct(pool: Queryable, productId: string): Promise<ProductRo
 function splitInputRows(input: Record<string, unknown>): Array<Record<string, unknown>> {
   const splits = Array.isArray(input.splits) ? input.splits : []
   if (splits.length === 0) {
-    badRequest('请至少填写一个 DC 拆分')
+    badRequest('请至少填写一个大仓拆分')
   }
   return splits.map((split) => split as Record<string, unknown>)
 }
@@ -141,7 +139,6 @@ function planDto(row: CustomerPlanRow, splits: CustomerPlanSplitRow[]) {
       id: split.id,
       planId: split.plan_id,
       customerId: split.customer_id,
-      dcId: split.dc_id,
       productId: split.product_id,
       mappedWarehouseId: split.warehouse_id,
       warehouseId: split.warehouse_id,
@@ -180,11 +177,10 @@ export async function createCustomerPlan(pool: Queryable, userId: string | undef
     let splitMillis = 0
     let totalBufferedQtyTon = 0
     for (const split of splitInputRows(input)) {
-      const dcId = String(split.dcId ?? '')
-      await assertCustomerOwnsDc(client, customerId, dcId)
-      const route = await resolveActiveWarehouseRoute(client, customerId, dcId)
-      const splitQtyTon = positiveTon(split.splitQtyTon, 'DC 拆分量')
-      const splitBoxQty = tonToBoxQty(splitQtyTon, product, 'DC 拆分量')
+      const warehouseId = String(split.warehouseId ?? split.mappedWarehouseId ?? '')
+      await assertWarehouseActive(client, warehouseId)
+      const splitQtyTon = positiveTon(split.splitQtyTon, '大仓拆分量')
+      const splitBoxQty = tonToBoxQty(splitQtyTon, product, '大仓拆分量')
       const bufferedBoxQty = ceilBufferedBoxes(splitBoxQty, planningBufferPct)
       const bufferedQtyTon = boxQtyToTon(bufferedBoxQty, product)
       const bufferExtraQtyTon = Number(toFixedTon(bufferedQtyTon - splitQtyTon))
@@ -193,8 +189,7 @@ export async function createCustomerPlan(pool: Queryable, userId: string | undef
       preparedSplits.push({
         id: String(split.id || createId('PLAN-SPLIT')),
         customerId,
-        dcId,
-        warehouseId: route.warehouseId,
+        warehouseId,
         productId,
         splitQtyTon: toFixedTon(splitQtyTon),
         splitBoxQty,
@@ -204,7 +199,7 @@ export async function createCustomerPlan(pool: Queryable, userId: string | undef
       })
     }
     if (splitMillis !== tonMillis(totalQtyTon)) {
-      badRequest('DC 拆分总量必须完全等于计划总量')
+      badRequest('大仓拆分总量必须完全等于计划总量')
     }
 
     const payload = {
@@ -248,15 +243,14 @@ export async function createCustomerPlan(pool: Queryable, userId: string | undef
     for (const split of preparedSplits) {
       const insertedSplit = await client.query<CustomerPlanSplitRow>(
         `insert into customer_plan_splits
-          (id, plan_id, customer_id, dc_id, warehouse_id, product_id, split_qty_ton, split_box_qty,
+          (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty,
            buffered_qty_ton, buffered_box_qty, buffer_extra_qty_ton)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
          returning *`,
         [
           split.id,
           payload.id,
           split.customerId,
-          split.dcId,
           split.warehouseId,
           split.productId,
           split.splitQtyTon,
@@ -305,7 +299,7 @@ export async function listCustomerPlans(pool: Queryable, filters: Record<string,
     `select *
      from customer_plan_splits
      where plan_id = any($1)
-     order by plan_id, dc_id`,
+     order by plan_id, warehouse_id`,
     [plans.rows.map((row) => row.id)],
   )
   const splitsByPlan = new Map<string, CustomerPlanSplitRow[]>()
@@ -319,7 +313,7 @@ export async function listCustomerPlans(pool: Queryable, filters: Record<string,
 
 export async function listCustomerPlanDemandRows(
   pool: Queryable,
-  filters: { customerId?: unknown; dcId?: unknown; productId?: unknown; date?: unknown; validOnly?: boolean } = {},
+  filters: { customerId?: unknown; warehouseId?: unknown; productId?: unknown; date?: unknown; validOnly?: boolean } = {},
 ): Promise<CustomerPlanDemandRow[]> {
   const clauses = ["p.status = 'active'"]
   const params: unknown[] = []
@@ -329,12 +323,12 @@ export async function listCustomerPlanDemandRows(
     clauses.push(`${column} = $${params.length}`)
   }
   addFilter('s.customer_id', filters.customerId)
-  addFilter('s.dc_id', filters.dcId)
+  addFilter('s.warehouse_id', filters.warehouseId)
   addFilter('s.product_id', filters.productId)
   if (filters.validOnly) {
     clauses.push(
       'c.id is not null',
-      "dc.id is not null and dc.status = 'active'",
+      "warehouse.id is not null and warehouse.status = 'active'",
       "product.id is not null and product.status = 'active'",
       'pcb.id is not null',
     )
@@ -342,33 +336,33 @@ export async function listCustomerPlanDemandRows(
   const result = await pool.query<{
     split_id: string
     customer_id: string
-    dc_id: string
+    warehouse_id: string
     product_id: string
     plan_start_date: unknown
     plan_end_date: unknown
     buffered_qty_ton: string
     customer_name?: string
-    dc_name?: string
+    warehouse_name?: string
     product_name?: string
   }>(
     `select s.id as split_id,
             s.customer_id,
-            s.dc_id,
+            s.warehouse_id,
             s.product_id,
             p.plan_start_date,
             p.plan_end_date,
             s.buffered_qty_ton,
             c.customer_name,
-            dc.dc_name,
+            warehouse.warehouse_name,
             product.product_name
      from customer_plan_splits s
      join customer_plans p on p.id = s.plan_id
      left join products product on product.id = s.product_id
      left join customers c on c.id = s.customer_id
-     left join customer_dcs dc on dc.id = s.dc_id and dc.customer_id = s.customer_id
+     left join warehouses warehouse on warehouse.id = s.warehouse_id
      left join product_customer_bindings pcb on pcb.customer_id = s.customer_id and pcb.product_id = s.product_id
      where ${clauses.join(' and ')}
-     order by p.plan_start_date, s.customer_id, s.dc_id, s.product_id`,
+     order by p.plan_start_date, s.customer_id, s.warehouse_id, s.product_id`,
     params,
   )
 
@@ -382,7 +376,7 @@ export async function listCustomerPlanDemandRows(
       const demandDate = addDays(start, index)
       rows.push({
         customer_id: row.customer_id,
-        dc_id: row.dc_id,
+        warehouse_id: row.warehouse_id,
         product_id: row.product_id,
         demand_date: demandDate,
         quantity_ton: toFixedTon(dailyQty),
@@ -391,7 +385,7 @@ export async function listCustomerPlanDemandRows(
         source_demand_ids: [row.split_id],
         safety_stock_ratio: '0',
         customer_name: row.customer_name,
-        dc_name: row.dc_name,
+        warehouse_name: row.warehouse_name,
         product_name: row.product_name,
       })
     }

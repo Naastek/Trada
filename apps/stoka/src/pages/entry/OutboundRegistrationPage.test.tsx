@@ -15,7 +15,6 @@ function jsonResponse(body: unknown, status = 200) {
 const pickupRow: ActualPickupRow = {
   id: 'PICKUP-001',
   customerId: 'CUST-001',
-  dcId: 'DC-001',
   warehouseId: 'WH-001',
   productId: 'SKU-001',
   outboundDate: '2026-05-05',
@@ -33,11 +32,9 @@ const pickupRow: ActualPickupRow = {
 const data: AppData = {
   ...emptyData,
   customers: [{ id: 'CUST-001', customer_code: 'CUST-001', customer_name: '塔斯汀' }],
-  dcs: [{ id: 'DC-001', customer_id: 'CUST-001', dc_code: 'DC-001', dc_name: '华东 DC', region: '华东', safety_stock_ratio: '0', demand_split_ratio: '100', status: 'active' }],
   products: [{ id: 'SKU-001', product_code: 'SKU-001', product_name: '土维艺起酥油', product_family: '起酥油', specification: '10kg/箱', box_weight_kg: '10', box_conversion_rate: '100', shelf_life_days: null, min_production_qty: null, status: 'active' }],
   bindings: [{ id: 'PCB-001', customer_id: 'CUST-001', product_id: 'SKU-001' }],
   warehouses: [{ id: 'WH-001', warehouse_code: 'WH-001', warehouse_name: '上海仓', port_name: '上海', region: '华东', warehouse_type: '星双耀港口大仓', status: 'active' }],
-  routes: [{ id: 'ROUTE-001', customer_id: 'CUST-001', dc_id: 'DC-001', warehouse_id: 'WH-001', transport_days: 2, status: 'active' }],
   actualPickups: [pickupRow],
 }
 
@@ -47,7 +44,7 @@ describe('OutboundRegistrationPage', () => {
     vi.unstubAllGlobals()
   })
 
-  it('checks actual pickup feasibility against the mapped service warehouse', async () => {
+  it('checks actual pickup feasibility against the selected warehouse', async () => {
     const user = userEvent.setup()
     const fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
       const href = String(url)
@@ -69,7 +66,7 @@ describe('OutboundRegistrationPage', () => {
 
     render(<OutboundRegistrationPage data={data} reload={async () => undefined} onRecalculate={async () => undefined} />)
 
-    await user.selectOptions(screen.getByLabelText('客户 DC'), 'DC-001')
+    await user.selectOptions(screen.getByLabelText('港口大仓'), 'WH-001')
     await user.selectOptions(screen.getByLabelText('SKU'), 'SKU-001')
     await user.type(screen.getByLabelText('提货吨数'), '99')
     await user.click(screen.getByRole('button', { name: '校验库存' }))
@@ -94,7 +91,7 @@ describe('OutboundRegistrationPage', () => {
 
     render(<OutboundRegistrationPage data={data} reload={reload} onRecalculate={recalculate} />)
 
-    await user.selectOptions(screen.getByLabelText('客户 DC'), 'DC-001')
+    await user.selectOptions(screen.getByLabelText('港口大仓'), 'WH-001')
     await user.selectOptions(screen.getByLabelText('SKU'), 'SKU-001')
     await user.type(screen.getByLabelText('提货吨数'), '12')
     await user.click(screen.getByRole('button', { name: '保存实际提货' }))
@@ -110,7 +107,7 @@ describe('OutboundRegistrationPage', () => {
     render(<OutboundRegistrationPage data={data} reload={async () => undefined} onRecalculate={async () => undefined} />)
 
     expect(screen.getByText('2026-05-05')).toBeInTheDocument()
-    expect(screen.getByText('上海仓')).toBeInTheDocument()
+    expect(screen.getAllByText('上海仓').length).toBeGreaterThan(0)
     expect(screen.getByText('120')).toBeInTheDocument()
   })
 })

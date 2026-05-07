@@ -4,7 +4,7 @@ import { toFixedTon, toNumber } from '../../shared/numbers'
 import { today } from '../../shared/dates'
 import { requireAuth, requireRole } from '../auth/permissions'
 import { calculateAllocationPlan } from './calculationEngine'
-import type { AlertParams, DemandInput, InventoryInput, RouteInput, ShipmentInput } from './calculationTypes'
+import type { AlertParams, DemandInput, InventoryInput, ShipmentInput } from './calculationTypes'
 import type { Queryable, TransactionCapable } from '../../shared/types'
 import { listCustomerPlanDemandRows } from '../customerPlan/customerPlanService'
 import { getConsumptionRate } from '../inventory/inventoryService'
@@ -61,7 +61,7 @@ async function listInvalidCustomerPlanSplits(pool: Queryable) {
   const result = await pool.query<{
     id: string
     customer_id: string
-    dc_id: string
+    warehouse_id: string
     product_id: string
     plan_start_date: unknown
     buffered_qty_ton: string
@@ -69,14 +69,14 @@ async function listInvalidCustomerPlanSplits(pool: Queryable) {
   }>(
     `select s.id,
             s.customer_id,
-            s.dc_id,
+            s.warehouse_id,
             s.product_id,
             p.plan_start_date,
             s.buffered_qty_ton,
             case
               when c.id is null then '客户不存在'
               when product.id is null or product.status <> 'active' then '产品已停用'
-              when dc.id is null or dc.status <> 'active' then '客户 DC 归属不匹配'
+              when warehouse.id is null or warehouse.status <> 'active' then '仓库已停用'
               when pcb.id is null then '该客户未供应该产品'
               else '主数据异常'
             end as invalid_reason
@@ -84,15 +84,15 @@ async function listInvalidCustomerPlanSplits(pool: Queryable) {
      join customer_plans p on p.id = s.plan_id
      left join products product on product.id = s.product_id
      left join customers c on c.id = s.customer_id
-     left join customer_dcs dc on dc.id = s.dc_id and dc.customer_id = s.customer_id
+     left join warehouses warehouse on warehouse.id = s.warehouse_id
      left join product_customer_bindings pcb on pcb.customer_id = s.customer_id and pcb.product_id = s.product_id
      where p.status = 'active'
        and (
          c.id is null
          or product.id is null
          or product.status <> 'active'
-         or dc.id is null
-         or dc.status <> 'active'
+         or warehouse.id is null
+         or warehouse.status <> 'active'
          or pcb.id is null
        )`,
   )
@@ -125,19 +125,19 @@ export function createCalculationRoutes() {
         for (const invalid of invalidCustomerPlanSplits) {
           await client.query(
             `insert into alerts
-              (id, calculation_run_id, alert_type, risk_level, customer_id, dc_id, product_id,
+              (id, calculation_run_id, alert_type, risk_level, customer_id, warehouse_id, product_id,
                affected_qty_ton, affected_date, reason, suggested_action)
              values ($1,$2,'master_data_invalid','P1',$3,$4,$5,$6,$7,$8,$9)`,
             [
               createId('ALERT'),
               runId,
               invalid.customer_id,
-              invalid.dc_id,
+              invalid.warehouse_id,
               invalid.product_id,
               invalid.buffered_qty_ton,
               dateOnly(invalid.plan_start_date),
               invalid.invalid_reason,
-              '修正客户 DC 或客户供应产品后重新计算',
+              '修正计划仓库或客户供应产品后重新计算',
             ],
           )
         }
@@ -166,16 +166,6 @@ export function createCalculationRoutes() {
            join warehouses w on w.id = s.target_warehouse_id and w.status = 'active'
            where s.status not in ('cancelled', 'deleted')`,
         )
-        const routes = await client.query<RouteInput>(
-          `select r.customer_id as "customerId", r.dc_id as "dcId", r.warehouse_id as "warehouseId",
-                  r.route_role as "routeRole", r.priority, r.transport_days as "transportDays"
-           from customer_dc_warehouse_routes r
-           join customers c on c.id = r.customer_id
-           join customer_dcs dc on dc.id = r.dc_id and dc.customer_id = r.customer_id and dc.status = 'active'
-           join warehouses w on w.id = r.warehouse_id and w.status = 'active'
-           where r.status = 'active' and r.route_role = 'default'
-           order by r.customer_id, r.dc_id, r.route_role, r.priority`,
-        )
         const lookbackDays = await getParameterNumber(client, 'demand_consumption_lookback_days', 30)
         const consumptionRates = new Map<string, number>()
         for (const inventory of inventories.rows) {
@@ -191,7 +181,7 @@ export function createCalculationRoutes() {
           demands: customerPlanDemands.map((row): DemandInput => ({
             id: row.source_demand_id,
             customerId: row.customer_id,
-            dcId: row.dc_id,
+            warehouseId: row.warehouse_id,
             productId: row.product_id,
             demandDate: row.demand_date,
             quantityTon: toNumber(row.quantity_ton),
@@ -213,27 +203,24 @@ export function createCalculationRoutes() {
             expectedAvailableDate: dateOnly(row.expectedAvailableDate),
             quantityTon: toNumber(row.quantity_ton),
           })),
-          routes: routes.rows,
           consumptionRates,
         })
 
         for (const allocation of result.allocations) {
           await client.query(
           `insert into allocations
-            (id, calculation_run_id, demand_id, customer_id, dc_id, product_id, source_type, source_id,
-             source_warehouse_id, target_dc_id, required_date, available_date, allocated_qty_ton)
-           values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+            (id, calculation_run_id, demand_id, customer_id, product_id, source_type, source_id,
+             source_warehouse_id, required_date, available_date, allocated_qty_ton)
+           values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
           [
             createId('ALLOC'),
             runId,
             allocation.demandId,
             allocation.customerId,
-            allocation.dcId,
             allocation.productId,
             allocation.sourceType,
             allocation.sourceId,
             allocation.sourceWarehouseId,
-            allocation.dcId,
             allocation.requiredDate,
             allocation.availableDate,
             toFixedTon(allocation.allocatedQtyTon),
@@ -244,7 +231,7 @@ export function createCalculationRoutes() {
         for (const shortage of result.shortages) {
           await client.query(
           `insert into shortages
-            (id, calculation_run_id, demand_id, customer_id, dc_id, product_id, demand_date,
+            (id, calculation_run_id, demand_id, customer_id, warehouse_id, product_id, demand_date,
              required_qty_ton, allocated_qty_ton, shortage_qty_ton, affected_warehouse_id,
              reason, risk_level, suggested_action)
            values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
@@ -253,7 +240,7 @@ export function createCalculationRoutes() {
             runId,
             shortage.demandId,
             shortage.customerId,
-            shortage.dcId,
+            shortage.warehouseId,
             shortage.productId,
             shortage.demandDate,
             toFixedTon(shortage.requiredQtyTon),
@@ -270,7 +257,7 @@ export function createCalculationRoutes() {
         for (const alert of result.alerts) {
           await client.query(
           `insert into alerts
-            (id, calculation_run_id, alert_type, risk_level, customer_id, dc_id, product_id,
+            (id, calculation_run_id, alert_type, risk_level, customer_id, warehouse_id, product_id,
              affected_qty_ton, affected_date, reason, suggested_action)
            values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
           [
@@ -279,7 +266,7 @@ export function createCalculationRoutes() {
             alert.alertType,
             alert.riskLevel,
             alert.customerId,
-            alert.dcId,
+            alert.warehouseId,
             alert.productId,
             alert.affectedQtyTon == null ? null : toFixedTon(alert.affectedQtyTon),
             alert.affectedDate,
@@ -292,10 +279,10 @@ export function createCalculationRoutes() {
         for (const requirement of result.replenishmentRequirements) {
           await client.query(
             `insert into warehouse_replenishment_requirements
-              (id, calculation_run_id, demand_id, customer_id, dc_id, warehouse_id, product_id,
+              (id, calculation_run_id, demand_id, customer_id, warehouse_id, product_id,
                period_start, period_end, required_qty_ton, reserved_qty_ton, shortage_qty_ton, source, status)
-             values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'auto','open')
-             on conflict (customer_id, dc_id, warehouse_id, product_id, period_start)
+             values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'auto','open')
+             on conflict (customer_id, warehouse_id, product_id, period_start)
              do update set
                calculation_run_id = excluded.calculation_run_id,
                demand_id = excluded.demand_id,
@@ -327,7 +314,6 @@ export function createCalculationRoutes() {
               runId,
               null,
               requirement.customerId,
-              requirement.dcId,
               requirement.warehouseId,
               requirement.productId,
               requirement.periodStart,

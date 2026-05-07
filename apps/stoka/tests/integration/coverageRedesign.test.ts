@@ -24,7 +24,7 @@ describe('coverage redesigned read model', () => {
         planEndDate: '2026-05-08',
         totalQtyTon: 24,
         planningBufferPct: 100,
-        splits: [{ dcId: 'TST-DC-SUZHOU', splitQtyTon: 24 }],
+        splits: [{ warehouseId: 'WH-001', splitQtyTon: 24 }],
       })
       .expect(201)
     await agent
@@ -37,7 +37,7 @@ describe('coverage redesigned read model', () => {
         planEndDate: '2026-05-12',
         totalQtyTon: 32,
         planningBufferPct: 100,
-        splits: [{ dcId: 'TST-DC-SUZHOU', splitQtyTon: 32 }],
+        splits: [{ warehouseId: 'WH-001', splitQtyTon: 32 }],
       })
       .expect(201)
 
@@ -73,9 +73,9 @@ describe('coverage redesigned read model', () => {
 
     await pool.query(
       `insert into alerts
-        (id, calculation_run_id, alert_type, risk_level, customer_id, dc_id, product_id,
+        (id, calculation_run_id, alert_type, risk_level, customer_id, warehouse_id, product_id,
          affected_qty_ton, affected_date, reason, suggested_action)
-       values ('ALERT-OUTSIDE-PERIOD', $1, 'future_shortage', 'P1', 'CUST-001', 'TST-DC-SUZHOU', 'SKU-001',
+       values ('ALERT-OUTSIDE-PERIOD', $1, 'future_shortage', 'P1', 'CUST-001', 'WH-001', 'SKU-001',
          10, '2026-06-10', '其它周期预警', '稍后处理')`,
       [overview.body.calculationRunId],
     )
@@ -101,9 +101,9 @@ describe('coverage redesigned read model', () => {
     expect(warehouseSku).toBeTruthy()
     await pool.query(
       `insert into alerts
-        (id, calculation_run_id, alert_type, risk_level, customer_id, dc_id, product_id,
+        (id, calculation_run_id, alert_type, risk_level, customer_id, warehouse_id, product_id,
          affected_qty_ton, affected_date, reason, suggested_action)
-       values ('ALERT-WAREHOUSE-LENS-PRODUCT-ONLY', $1, 'future_shortage', 'P1', 'CUST-001', 'TST-DC-SUZHOU', 'SKU-001',
+       values ('ALERT-WAREHOUSE-LENS-PRODUCT-ONLY', $1, 'future_shortage', 'P1', 'CUST-001', 'WH-001', 'SKU-001',
          10, '2026-05-08', '客户维度预警', '按客户缺口处理')`,
       [overview.body.calculationRunId],
     )
@@ -155,7 +155,7 @@ describe('coverage redesigned read model', () => {
         planEndDate: '2026-04-01',
         totalQtyTon: 18,
         planningBufferPct: 100,
-        splits: [{ dcId: 'TST-DC-SUZHOU', splitQtyTon: 18 }],
+        splits: [{ warehouseId: 'WH-001', splitQtyTon: 18 }],
       })
       .expect(201)
 

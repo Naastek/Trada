@@ -1,8 +1,8 @@
-# Stoka UX 落地方案（客户计划线 + 实际提货线）
+# Stoka UX 落地方案（历史版）
 
-本文是 Stoka 新业务模型的前端落地方案。权威业务与技术计划见
-[docs/architecture/stoka-plan-pickup-implementation-plan.md](../architecture/stoka-plan-pickup-implementation-plan.md)，
-业务流程图见 [docs/architecture/stoka-business-flow.md](../architecture/stoka-business-flow.md)。
+本文记录 2026-05-06 的前端落地方案，其中客户 DC 与服务大仓映射部分已于 2026-05-07 被港口大仓直拆方案取代。当前权威业务规则见
+[docs/domain/stoka-rules.md](../domain/stoka-rules.md)，当前使用说明见
+[docs/user/stoka-user-guide.md](../user/stoka-user-guide.md)。
 
 ## 1. 设计原则
 

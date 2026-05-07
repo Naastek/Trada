@@ -11,7 +11,6 @@ import { n, todayLocalDate, ton } from '../../utils/format'
 
 export type CoverageContext = {
   customerId?: string | null
-  dcId?: string | null
   warehouseId?: string | null
   productId?: string | null
   periodKey?: string
@@ -54,7 +53,6 @@ type DrillPayload = {
   period: { key: string; label: string; start: string; end: string }
   context: CoverageContext & {
     customerName?: string | null
-    dcName?: string | null
     warehouseName?: string | null
     productName?: string | null
   }
@@ -87,7 +85,6 @@ function statusLabel(status: string) {
 function cellContext(row: CoverageOverviewRow, cell: CoverageCell): CoverageContext {
   return {
     customerId: cell.customerId ?? row.customerId ?? null,
-    dcId: cell.dcId ?? row.dcId ?? null,
     warehouseId: cell.warehouseId ?? row.warehouseId ?? null,
     productId: cell.productId ?? row.productId ?? null,
     periodKey: cell.periodKey,
@@ -223,7 +220,7 @@ export function CoverageBoardPage({
             <table className="coverage-overview-table">
               <thead>
                 <tr>
-                  <th>{lens === 'customer_product' ? '客户 x SKU' : lens === 'warehouse_product' ? '仓库 x SKU' : '客户 x DC'}</th>
+                  <th>{lens === 'customer_product' ? '客户 x SKU' : lens === 'warehouse_product' ? '仓库 x SKU' : '客户 x 大仓'}</th>
                   {periods.map((period) => (
                     <th key={period.key}>
                       <strong>{period.label}</strong>

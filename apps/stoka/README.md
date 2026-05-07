@@ -36,7 +36,7 @@ npm run dev
 
 ## 数据边界
 
-Stoka 的服务、PostgreSQL 数据、角色权限、操作日志、备份、客户、客户 DC、产品、仓库、需求、库存、船期和计算结果只属于 Stoka。
+Stoka 的服务、PostgreSQL 数据、角色权限、操作日志、备份、客户、港口大仓、产品、客户计划、实际提货、库存、船期和计算结果只属于 Stoka。
 
 这些数据不能进入 FormDesk、共享 platform/auth 或 `packages/shared/`。
 

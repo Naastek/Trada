@@ -2,7 +2,6 @@ import {
   bigint,
   boolean,
   date,
-  foreignKey,
   integer,
   jsonb,
   numeric,
@@ -66,24 +65,6 @@ export const productCustomerBindings = pgTable(
   (table) => [unique().on(table.productId, table.customerId), unique().on(table.customerId, table.productId)],
 )
 
-export const customerDcs = pgTable(
-  'customer_dcs',
-  {
-    id: text('id').primaryKey(),
-    customerId: text('customer_id')
-      .notNull()
-      .references(() => customers.id),
-    dcCode: text('dc_code').notNull(),
-    dcName: text('dc_name').notNull(),
-    region: text('region').notNull(),
-    safetyStockRatio: numeric('safety_stock_ratio', { precision: 5, scale: 2 }).notNull().default('0'),
-    demandSplitRatio: numeric('demand_split_ratio', { precision: 5, scale: 2 }).notNull().default('0'),
-    status: text('status').notNull().default('active'),
-    ...timestamps,
-  },
-  (table) => [unique().on(table.customerId, table.dcCode), unique().on(table.customerId, table.id)],
-)
-
 export const warehouses = pgTable('warehouses', {
   id: text('id').primaryKey(),
   warehouseCode: text('warehouse_code').notNull().unique(),
@@ -94,34 +75,6 @@ export const warehouses = pgTable('warehouses', {
   status: text('status').notNull().default('active'),
   ...timestamps,
 })
-
-export const customerDcWarehouseRoutes = pgTable(
-  'customer_dc_warehouse_routes',
-  {
-    id: text('id').primaryKey(),
-    customerId: text('customer_id')
-      .notNull()
-      .references(() => customers.id),
-    dcId: text('dc_id')
-      .notNull()
-      .references(() => customerDcs.id),
-    warehouseId: text('warehouse_id')
-      .notNull()
-      .references(() => warehouses.id),
-    routeRole: text('route_role').notNull(),
-    priority: integer('priority').notNull().default(1),
-    transportDays: integer('transport_days').notNull().default(0),
-    status: text('status').notNull().default('active'),
-    ...timestamps,
-  },
-  (table) => [
-    unique().on(table.customerId, table.dcId, table.warehouseId),
-    foreignKey({
-      columns: [table.customerId, table.dcId],
-      foreignColumns: [customerDcs.customerId, customerDcs.id],
-    }),
-  ],
-)
 
 export const customerPlans = pgTable('customer_plans', {
   id: text('id').primaryKey(),
@@ -154,9 +107,6 @@ export const customerPlanSplits = pgTable(
     customerId: text('customer_id')
       .notNull()
       .references(() => customers.id),
-    dcId: text('dc_id')
-      .notNull()
-      .references(() => customerDcs.id),
     warehouseId: text('warehouse_id')
       .notNull()
       .references(() => warehouses.id),
@@ -170,13 +120,38 @@ export const customerPlanSplits = pgTable(
     bufferExtraQtyTon: numeric('buffer_extra_qty_ton', { precision: 12, scale: 3 }).notNull(),
     ...timestamps,
   },
-  (table) => [
-    unique().on(table.planId, table.dcId),
-    foreignKey({
-      columns: [table.customerId, table.dcId],
-      foreignColumns: [customerDcs.customerId, customerDcs.id],
-    }),
-  ],
+  (table) => [unique().on(table.planId, table.warehouseId)],
+)
+
+export const customerPlanSplitTemplates = pgTable('customer_plan_split_templates', {
+  id: text('id').primaryKey(),
+  customerId: text('customer_id')
+    .notNull()
+    .references(() => customers.id),
+  templateName: text('template_name').notNull(),
+  seasonLabel: text('season_label'),
+  status: text('status').notNull().default('active'),
+  createdBy: text('created_by').references(() => users.id),
+  ...timestamps,
+})
+
+export const customerPlanSplitTemplateLines = pgTable(
+  'customer_plan_split_template_lines',
+  {
+    id: text('id').primaryKey(),
+    templateId: text('template_id')
+      .notNull()
+      .references(() => customerPlanSplitTemplates.id),
+    customerId: text('customer_id')
+      .notNull()
+      .references(() => customers.id),
+    warehouseId: text('warehouse_id')
+      .notNull()
+      .references(() => warehouses.id),
+    splitRatioPct: numeric('split_ratio_pct', { precision: 6, scale: 2 }).notNull(),
+    ...timestamps,
+  },
+  (table) => [unique().on(table.templateId, table.warehouseId)],
 )
 
 export const actualPickups = pgTable(
@@ -186,9 +161,6 @@ export const actualPickups = pgTable(
     customerId: text('customer_id')
       .notNull()
       .references(() => customers.id),
-    dcId: text('dc_id')
-      .notNull()
-      .references(() => customerDcs.id),
     warehouseId: text('warehouse_id')
       .notNull()
       .references(() => warehouses.id),
@@ -206,12 +178,6 @@ export const actualPickups = pgTable(
     cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
     remark: text('remark'),
   },
-  (table) => [
-    foreignKey({
-      columns: [table.customerId, table.dcId],
-      foreignColumns: [customerDcs.customerId, customerDcs.id],
-    }),
-  ],
 )
 
 export const businessCalendarDays = pgTable('business_calendar_days', {
@@ -323,9 +289,6 @@ export const allocations = pgTable('allocations', {
   customerId: text('customer_id')
     .notNull()
     .references(() => customers.id),
-  dcId: text('dc_id')
-    .notNull()
-    .references(() => customerDcs.id),
   productId: text('product_id')
     .notNull()
     .references(() => products.id),
@@ -334,9 +297,6 @@ export const allocations = pgTable('allocations', {
   sourceWarehouseId: text('source_warehouse_id')
     .notNull()
     .references(() => warehouses.id),
-  targetDcId: text('target_dc_id')
-    .notNull()
-    .references(() => customerDcs.id),
   requiredDate: date('required_date').notNull(),
   availableDate: date('available_date').notNull(),
   allocatedQtyTon: numeric('allocated_qty_ton', { precision: 12, scale: 3 }).notNull(),
@@ -357,9 +317,9 @@ export const shortages = pgTable('shortages', {
   customerId: text('customer_id')
     .notNull()
     .references(() => customers.id),
-  dcId: text('dc_id')
+  warehouseId: text('warehouse_id')
     .notNull()
-    .references(() => customerDcs.id),
+    .references(() => warehouses.id),
   productId: text('product_id')
     .notNull()
     .references(() => products.id),
@@ -382,7 +342,7 @@ export const alerts = pgTable('alerts', {
   alertType: text('alert_type').notNull(),
   riskLevel: text('risk_level').notNull(),
   customerId: text('customer_id').references(() => customers.id),
-  dcId: text('dc_id').references(() => customerDcs.id),
+  warehouseId: text('warehouse_id').references(() => warehouses.id),
   productId: text('product_id').references(() => products.id),
   affectedQtyTon: numeric('affected_qty_ton', { precision: 12, scale: 3 }),
   affectedDate: date('affected_date'),
@@ -402,9 +362,6 @@ export const warehouseReplenishmentRequirements = pgTable(
     customerId: text('customer_id')
       .notNull()
       .references(() => customers.id),
-    dcId: text('dc_id')
-      .notNull()
-      .references(() => customerDcs.id),
     warehouseId: text('warehouse_id')
       .notNull()
       .references(() => warehouses.id),
@@ -420,13 +377,7 @@ export const warehouseReplenishmentRequirements = pgTable(
     status: text('status').notNull().default('open'),
     ...timestamps,
   },
-  (table) => [
-    unique().on(table.customerId, table.dcId, table.warehouseId, table.productId, table.periodStart),
-    foreignKey({
-      columns: [table.customerId, table.dcId],
-      foreignColumns: [customerDcs.customerId, customerDcs.id],
-    }),
-  ],
+  (table) => [unique().on(table.customerId, table.warehouseId, table.productId, table.periodStart)],
 )
 
 export const coveragePeriodCells = pgTable(
@@ -445,7 +396,6 @@ export const coveragePeriodCells = pgTable(
     rowLabelPrimary: text('row_label_primary').notNull(),
     rowLabelSecondary: text('row_label_secondary').notNull().default(''),
     customerId: text('customer_id').references(() => customers.id),
-    dcId: text('dc_id').references(() => customerDcs.id),
     warehouseId: text('warehouse_id').references(() => warehouses.id),
     productId: text('product_id').references(() => products.id),
     requiredQtyTon: numeric('required_qty_ton', { precision: 12, scale: 3 }).notNull().default('0'),

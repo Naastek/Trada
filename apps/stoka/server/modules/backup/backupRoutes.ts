@@ -17,10 +17,10 @@ const backupTables = [
   'products',
   'customers',
   'product_customer_bindings',
-  'customer_dcs',
   'warehouses',
-  'customer_dc_warehouse_routes',
   'parameters',
+  'customer_plan_split_templates',
+  'customer_plan_split_template_lines',
   'customer_plans',
   'customer_plan_splits',
   'actual_pickups',
@@ -37,7 +37,7 @@ const backupTables = [
 ] as const
 
 type BackupPayload = {
-  schemaVersion: 2
+  schemaVersion: 3
   createdAt: string
   tables: Record<string, Record<string, unknown>[]>
 }
@@ -46,6 +46,8 @@ const backupTableSet = new Set<string>(backupTables)
 const optionalBackupTableSet = new Set<string>([
   'customer_plans',
   'customer_plan_splits',
+  'customer_plan_split_templates',
+  'customer_plan_split_template_lines',
   'actual_pickups',
   'business_calendar_days',
   'coverage_period_cells',
@@ -87,7 +89,7 @@ function parseBackupPayload(raw: string): BackupPayload {
     throw new HttpError(400, '备份文件格式不正确')
   }
 
-  if (!isRecord(parsed) || parsed.schemaVersion !== 2 || typeof parsed.createdAt !== 'string' || !isRecord(parsed.tables)) {
+  if (!isRecord(parsed) || parsed.schemaVersion !== 3 || typeof parsed.createdAt !== 'string' || !isRecord(parsed.tables)) {
     throw new HttpError(400, '备份文件格式不正确')
   }
 
@@ -193,7 +195,7 @@ async function createBackup(pool: Queryable, userId: string | undefined, backupT
   }
 
   const payload: BackupPayload = {
-    schemaVersion: 2,
+    schemaVersion: 3,
     createdAt: new Date().toISOString(),
     tables,
   }

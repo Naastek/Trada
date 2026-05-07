@@ -97,7 +97,7 @@ FormDesk 不提供本地账号创建、密码修改或客户权限管理页面�
 
 更完整的认证和账号迁移规则见 `docs/architecture/auth-boundaries.md`。
 
-Stoka 的 SKU 独立计算、产品客户绑定、客户 DC、仓库映射、操作日志和备份恢复规则见 `docs/domain/stoka-rules.md`。
+Stoka 的 SKU 独立计算、产品客户绑定、港口大仓直拆、分摊模板、操作日志和备份恢复规则见 `docs/domain/stoka-rules.md`。
 
 ## 验证
 

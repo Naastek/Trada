@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Plus, Split, Trash2 } from 'lucide-react'
+import { Download, Plus, Split, Trash2, Upload } from 'lucide-react'
 import { AppData, CustomerPlanRow } from '../../types'
-import { deleteJson, postJson } from '../../api/client'
+import { apiUrl, deleteJson, postJson, requestJson } from '../../api/client'
 import {
   activeCustomers,
+  activeWarehouses,
   box,
-  cleanDcDisplay,
-  customerDcs,
   customerName,
   customerProducts,
   dateOnly,
@@ -18,10 +17,9 @@ import {
   ton,
   warehouseName,
 } from '../../utils/format'
-import { Page, Panel, DataTable, Field, SelectField, Message } from '../../components/Primitives'
+import { Page, Panel, Modal, DataTable, Field, SelectField, Message } from '../../components/Primitives'
 
 type PlanForm = {
-  customerId: string
   productId: string
   planStartDate: string
   planEndDate: string
@@ -30,8 +28,21 @@ type PlanForm = {
 }
 
 type SplitForm = {
-  dcId: string
+  warehouseId: string
   splitQtyTon: string
+}
+
+type TemplateImportSummary = {
+  totalRows: number
+  templateRows: number
+  templateCount: number
+  overwriteTemplates: number
+  errorRows: number
+}
+
+type TemplateImportPreview = {
+  summary: TemplateImportSummary
+  errors: Array<{ rowNumber: number; message: string }>
 }
 
 function addDays(date: string, days: number) {
@@ -45,26 +56,48 @@ function boxesForQty(qtyTon: string, conversionRate: number) {
   return Number.isFinite(boxes) ? boxes : 0
 }
 
+function distributeBoxes(totalBoxes: number, ratios: Array<{ warehouseId: string; ratioPct: number }>) {
+  const floors = ratios.map((line) => {
+    const raw = (totalBoxes * line.ratioPct) / 100
+    return { ...line, boxes: Math.floor(raw), fraction: raw - Math.floor(raw) }
+  })
+  let remaining = totalBoxes - floors.reduce((sum, line) => sum + line.boxes, 0)
+  for (const line of [...floors].sort((left, right) => right.fraction - left.fraction)) {
+    if (remaining <= 0) break
+    line.boxes += 1
+    remaining -= 1
+  }
+  return floors
+}
+
 export function DemandPage({ data, reload, onOpenOutbound }: { data: AppData; reload: () => Promise<void>; onOpenOutbound?: () => void }) {
-  const customerOptions = activeCustomers(data)
-  const defaultCustomerId = customerOptions[0]?.id ?? ''
-  const defaultProductId = customerProducts(data, defaultCustomerId)[0]?.id ?? ''
+  const customerOptions = useMemo(() => activeCustomers(data), [data])
+  const warehouseOptions = useMemo(() => activeWarehouses(data), [data])
+  const [customerId, setCustomerId] = useState(customerOptions[0]?.id ?? '')
+  const productOptions = useMemo(() => customerProducts(data, customerId), [data, customerId])
   const [form, setForm] = useState<PlanForm>({
-    customerId: defaultCustomerId,
-    productId: defaultProductId,
+    productId: productOptions[0]?.id ?? '',
     planStartDate: todayLocalDate(),
     planEndDate: addDays(todayLocalDate(), 89),
     totalQtyTon: '',
     planningBufferPct: parameterInputText(data, 'planning_buffer_pct', 120),
   })
   const [splits, setSplits] = useState<SplitForm[]>([])
+  const [templateId, setTemplateId] = useState('')
   const [message, setMessage] = useState('')
-  const productOptions = customerProducts(data, form.customerId)
+  const [showTemplateImport, setShowTemplateImport] = useState(false)
+  const [templateFile, setTemplateFile] = useState<File | null>(null)
+  const [templatePreview, setTemplatePreview] = useState<TemplateImportPreview | null>(null)
+  const [templateBusy, setTemplateBusy] = useState(false)
   const product = data.products.find((row) => row.id === form.productId)
   const conversionRate = n(product?.box_conversion_rate)
   const totalBoxes = boxesForQty(form.totalQtyTon, conversionRate)
   const splitTotalQty = splits.reduce((sum, split) => sum + n(split.splitQtyTon), 0)
   const splitTotalBoxes = splits.reduce((sum, split) => sum + Math.round(boxesForQty(split.splitQtyTon, conversionRate)), 0)
+  const templateOptions = useMemo(
+    () => data.planSplitTemplates.filter((row) => row.customerId === customerId && row.status === 'active'),
+    [data.planSplitTemplates, customerId],
+  )
   const totalBufferExtra = data.customerPlans.reduce((sum, row) => sum + n(row.totalBufferExtraQtyTon), 0)
   const rows = useMemo(
     () => [...data.customerPlans].sort((left, right) => `${right.planStartDate}${right.createdAt}`.localeCompare(`${left.planStartDate}${left.createdAt}`)),
@@ -72,43 +105,68 @@ export function DemandPage({ data, reload, onOpenOutbound }: { data: AppData; re
   )
 
   useEffect(() => {
-    if (!form.customerId && defaultCustomerId) {
-      setForm((prev) => ({ ...prev, customerId: defaultCustomerId, productId: customerProducts(data, defaultCustomerId)[0]?.id ?? '' }))
+    if (!customerId && customerOptions[0]) {
+      setCustomerId(customerOptions[0].id)
     }
-  }, [data, defaultCustomerId, form.customerId])
+  }, [customerId, customerOptions])
 
   useEffect(() => {
-    const nextDcs = customerDcs(data, form.customerId)
+    if (form.productId && !productOptions.some((row) => row.id === form.productId)) {
+      setForm((prev) => ({ ...prev, productId: productOptions[0]?.id ?? '' }))
+    }
+    setTemplateId('')
+  }, [form.productId, productOptions])
+
+  useEffect(() => {
     setSplits((prev) => {
-      const existing = new Map(prev.map((row) => [row.dcId, row.splitQtyTon]))
-      return nextDcs.map((dc) => ({ dcId: dc.id, splitQtyTon: existing.get(dc.id) ?? '' }))
+      const existing = new Map(prev.map((row) => [row.warehouseId, row.splitQtyTon]))
+      return warehouseOptions.map((warehouse) => ({ warehouseId: warehouse.id, splitQtyTon: existing.get(warehouse.id) ?? '' }))
     })
-  }, [data, form.customerId])
+  }, [warehouseOptions])
+
+  function requireWholeBoxes() {
+    if (!product || conversionRate <= 0 || n(form.totalQtyTon) <= 0) {
+      setMessage('请先选择 SKU 并填写计划总量')
+      return null
+    }
+    if (Math.abs(totalBoxes - Math.round(totalBoxes)) > 1e-6) {
+      setMessage('计划总量必须符合整箱后才能分摊')
+      return null
+    }
+    return Math.round(totalBoxes)
+  }
 
   function averageSplit() {
     setMessage('')
-    if (!product || conversionRate <= 0 || n(form.totalQtyTon) <= 0) {
-      setMessage('请先选择 SKU 并填写计划总量')
+    const wholeBoxes = requireWholeBoxes()
+    if (wholeBoxes === null) return
+    if (warehouseOptions.length === 0) {
+      setMessage('没有可用港口大仓')
       return
     }
-    const totalBoxQty = totalBoxes
-    if (Math.abs(totalBoxQty - Math.round(totalBoxQty)) > 1e-6) {
-      setMessage('计划总量必须符合整箱后才能平均分摊')
+    const base = Math.floor(wholeBoxes / warehouseOptions.length)
+    const remainder = wholeBoxes % warehouseOptions.length
+    setSplits(warehouseOptions.map((warehouse, index) => {
+      const boxes = base + (index < remainder ? 1 : 0)
+      return { warehouseId: warehouse.id, splitQtyTon: numberInputText((boxes / conversionRate).toFixed(3)) }
+    }))
+  }
+
+  function templateSplit() {
+    setMessage('')
+    const wholeBoxes = requireWholeBoxes()
+    if (wholeBoxes === null) return
+    const template = templateOptions.find((row) => row.id === templateId)
+    if (!template) {
+      setMessage('请选择分摊模板')
       return
     }
-    if (splits.length === 0) {
-      setMessage('该客户没有可用 DC')
-      return
-    }
-    const wholeBoxes = Math.round(totalBoxQty)
-    const base = Math.floor(wholeBoxes / splits.length)
-    const remainder = wholeBoxes % splits.length
-    setSplits((prev) =>
-      prev.map((split, index) => {
-        const boxes = base + (index < remainder ? 1 : 0)
-        return { ...split, splitQtyTon: numberInputText((boxes / conversionRate).toFixed(3)) }
-      }),
+    const distributed = distributeBoxes(
+      wholeBoxes,
+      template.lines.map((line) => ({ warehouseId: line.warehouseId, ratioPct: n(line.splitRatioPct) })),
     )
+    const qtyByWarehouse = new Map(distributed.map((line) => [line.warehouseId, line.boxes > 0 ? numberInputText((line.boxes / conversionRate).toFixed(3)) : '']))
+    setSplits(warehouseOptions.map((warehouse) => ({ warehouseId: warehouse.id, splitQtyTon: qtyByWarehouse.get(warehouse.id) ?? '' })))
   }
 
   async function submit(event: React.FormEvent) {
@@ -116,8 +174,9 @@ export function DemandPage({ data, reload, onOpenOutbound }: { data: AppData; re
     setMessage('')
     try {
       await postJson('/api/customer-plans', {
+        customerId,
         ...form,
-        splits: splits.filter((split) => split.dcId && split.splitQtyTon !== ''),
+        splits: splits.filter((split) => split.warehouseId && split.splitQtyTon !== ''),
       })
       await reload()
       setForm((prev) => ({ ...prev, totalQtyTon: '' }))
@@ -140,23 +199,131 @@ export function DemandPage({ data, reload, onOpenOutbound }: { data: AppData; re
     }
   }
 
+  function templateFormData() {
+    const body = new FormData()
+    if (templateFile) body.append('file', templateFile)
+    return body
+  }
+
+  async function previewTemplateImport(event: React.FormEvent) {
+    event.preventDefault()
+    if (!templateFile) return
+    setMessage('')
+    setTemplateBusy(true)
+    setTemplatePreview(null)
+    try {
+      setTemplatePreview(await requestJson<TemplateImportPreview>('/api/customer-plan-split-templates/import/preview', {
+        method: 'POST',
+        body: templateFormData(),
+      }))
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '模板预检失败')
+    } finally {
+      setTemplateBusy(false)
+    }
+  }
+
+  async function confirmTemplateImport() {
+    if (!templateFile || !templatePreview || templatePreview.summary.errorRows > 0) return
+    if (!window.confirm(`确认同步 ${templatePreview.summary.templateCount} 个分摊模板？`)) return
+    setMessage('')
+    setTemplateBusy(true)
+    try {
+      const result = await requestJson<{ summary: TemplateImportSummary }>('/api/customer-plan-split-templates/import/confirm', {
+        method: 'POST',
+        body: templateFormData(),
+      })
+      await reload()
+      setShowTemplateImport(false)
+      setTemplateFile(null)
+      setTemplatePreview(null)
+      setMessage(`分摊模板已同步：模板 ${result.summary.templateCount} 个，覆盖 ${result.summary.overwriteTemplates} 个`)
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '模板同步失败')
+    } finally {
+      setTemplateBusy(false)
+    }
+  }
+
   return (
     <Page
       eyebrow="CUSTOMER PLAN"
       title="客户计划"
-      action={<button className="secondary-button" type="button" onClick={onOpenOutbound}><Plus size={15} />实际提货</button>}
+      action={(
+        <div className="page-actions">
+          <a className="secondary-button" href={apiUrl('/api/customer-plan-split-templates/template')} download="stoka-customer-plan-split-template.xlsx"><Download size={15} />下载分摊模板</a>
+          <button className="secondary-button" type="button" onClick={() => {
+            setTemplateFile(null)
+            setTemplatePreview(null)
+            setShowTemplateImport(true)
+          }}><Upload size={15} />上传分摊模板</button>
+          <button className="secondary-button" type="button" onClick={onOpenOutbound}><Plus size={15} />实际提货</button>
+        </div>
+      )}
     >
       <div className="stack">
         <Message value={message} />
-        <Panel title="计划录入" hint="每次仅录入一个客户的一个 SKU；DC 拆分总量必须等于计划总量，且所有数量必须符合整箱">
-          <form className="form-grid" onSubmit={(event) => void submit(event)}>
+        <Modal title="上传分摊模板" open={showTemplateImport} onClose={() => setShowTemplateImport(false)}>
+          <form className="form-grid" onSubmit={(event) => void previewTemplateImport(event)}>
+            <label className="field">
+              <span>分摊模板文件</span>
+              <input
+                type="file"
+                accept=".xlsx"
+                onChange={(event) => {
+                  setTemplateFile(event.target.files?.[0] ?? null)
+                  setTemplatePreview(null)
+                }}
+              />
+            </label>
+            <div className="form-summary">{templateFile ? templateFile.name : '请选择从客户计划页下载的 XLSX 模板'}</div>
+            {templatePreview ? (
+              <div className="form-summary inventory-import-summary">
+                <span>总行数：<strong>{templatePreview.summary.totalRows}</strong></span>
+                <span>有效行：<strong>{templatePreview.summary.templateRows}</strong></span>
+                <span>模板：<strong>{templatePreview.summary.templateCount}</strong></span>
+                <span>覆盖：<strong>{templatePreview.summary.overwriteTemplates}</strong></span>
+                <span>错误：<strong>{templatePreview.summary.errorRows}</strong></span>
+              </div>
+            ) : null}
+            {templatePreview?.errors.length ? (
+              <div className="form-summary inventory-import-errors">
+                {templatePreview.errors.slice(0, 5).map((error) => (
+                  <span key={`${error.rowNumber}-${error.message}`}>第 {error.rowNumber} 行：{error.message}</span>
+                ))}
+              </div>
+            ) : null}
+            <div className="form-actions">
+              <button className="secondary-button" type="submit" disabled={!templateFile || templateBusy}>预检模板</button>
+              <button
+                className="primary-button"
+                type="button"
+                disabled={!templatePreview || templatePreview.summary.errorRows > 0 || templatePreview.summary.templateCount === 0 || templateBusy}
+                onClick={() => void confirmTemplateImport()}
+              >
+                确认同步
+              </button>
+              <button className="secondary-button" type="button" onClick={() => setShowTemplateImport(false)}>取消</button>
+            </div>
+          </form>
+        </Modal>
+        <Panel title="操作客户" hint="后续计划录入、模板分摊和列表筛选都围绕当前客户">
+          <div className="form-grid form-grid--compact">
             <SelectField
               label="客户"
               required
-              value={form.customerId}
-              onChange={(customerId) => setForm({ ...form, customerId, productId: customerProducts(data, customerId)[0]?.id ?? '' })}
+              value={customerId}
+              onChange={(nextCustomerId) => {
+                setCustomerId(nextCustomerId)
+                setForm((prev) => ({ ...prev, productId: customerProducts(data, nextCustomerId)[0]?.id ?? '' }))
+              }}
               options={customerOptions.map((row) => ({ value: row.id, label: row.customer_name }))}
             />
+            <div className="form-summary">当前模板：<strong>{templateOptions.length}</strong> 个</div>
+          </div>
+        </Panel>
+        <Panel title="计划录入" hint="每次录入一个客户的一个 SKU；大仓拆分总量必须等于计划总量，且所有数量必须符合整箱">
+          <form className="form-grid" onSubmit={(event) => void submit(event)}>
             <SelectField
               label="SKU"
               required
@@ -168,33 +335,39 @@ export function DemandPage({ data, reload, onOpenOutbound }: { data: AppData; re
             <Field label="计划结束" required type="date" value={form.planEndDate} onChange={(planEndDate) => setForm({ ...form, planEndDate })} />
             <Field label="计划总量吨" required type="number" value={form.totalQtyTon} onChange={(totalQtyTon) => setForm({ ...form, totalQtyTon })} />
             <Field label="计划放大比例 %" required type="number" value={form.planningBufferPct} onChange={(planningBufferPct) => setForm({ ...form, planningBufferPct })} />
+            <SelectField
+              label="分摊模板"
+              value={templateId}
+              onChange={(value) => setTemplateId(value)}
+              options={templateOptions.map((row) => ({
+                value: row.id,
+                label: `${row.templateName}${row.seasonLabel ? ` / ${row.seasonLabel}` : ''}`,
+              }))}
+            />
             <div className="form-summary">
               总箱数：<strong>{Number.isFinite(totalBoxes) ? totalBoxes.toLocaleString('zh-CN', { maximumFractionDigits: 3 }) : '-'}</strong>
               <span>已拆分 {ton(splitTotalQty)} 吨 / {splitTotalBoxes.toLocaleString('zh-CN')} 箱</span>
             </div>
             <div className="form-actions">
               <button className="secondary-button" type="button" onClick={averageSplit}><Split size={15} />平均分摊</button>
+              <button className="secondary-button" type="button" onClick={templateSplit}><Split size={15} />模板分摊</button>
               <button className="primary-button" type="submit"><Plus size={15} />保存客户计划</button>
             </div>
           </form>
         </Panel>
-        <Panel title="DC 拆分" hint="每个 DC 独立放大，保存后会显示各 DC 放大量和总放大量">
+        <Panel title="大仓拆分" hint="客户计划直接拆到港口大仓；保存后会显示每个大仓放大量和总放大量">
           <DataTable
             rows={splits as unknown as Record<string, unknown>[]}
             columns={[
-              { key: 'dc', title: 'DC', render: (row) => cleanDcDisplay(data.dcs.find((dc) => dc.id === row.dcId)?.dc_name, customerName(data, form.customerId)) },
-              { key: 'warehouse', title: '服务大仓', render: (row) => {
-                const route = data.routes.find((item) => item.customer_id === form.customerId && item.dc_id === row.dcId && item.status === 'active')
-                return route ? warehouseName(data, route.warehouse_id) : '-'
-              } },
+              { key: 'warehouse', title: '港口大仓', render: (row) => warehouseName(data, String(row.warehouseId)) },
               { key: 'qty', title: '拆分吨数', render: (row) => (
                 <input
                   className="field-input"
                   type="number"
                   value={String(row.splitQtyTon ?? '')}
                   onChange={(event) => {
-                    const dcId = String(row.dcId)
-                    setSplits((prev) => prev.map((split) => split.dcId === dcId ? { ...split, splitQtyTon: event.target.value } : split))
+                    const warehouseId = String(row.warehouseId)
+                    setSplits((prev) => prev.map((split) => split.warehouseId === warehouseId ? { ...split, splitQtyTon: event.target.value } : split))
                   }}
                 />
               ) },
@@ -212,7 +385,7 @@ export function DemandPage({ data, reload, onOpenOutbound }: { data: AppData; re
               { key: 'qty', title: '计划吨数', render: (row) => ton(row.totalQtyTon) },
               { key: 'boxes', title: '箱数', render: (row) => Number(row.totalBoxQty ?? 0).toLocaleString('zh-CN') },
               { key: 'buffer', title: '放大后', render: (row) => `${ton(row.totalBufferedQtyTon)} 吨 (+${ton(row.totalBufferExtraQtyTon)})` },
-              { key: 'split', title: 'DC 明细', render: (row) => (row as unknown as CustomerPlanRow).splits.map((split) => `${cleanDcDisplay(data.dcs.find((dc) => dc.id === split.dcId)?.dc_name, customerName(data, split.customerId))} +${ton(split.bufferExtraQtyTon)}`).join(' / ') },
+              { key: 'split', title: '大仓明细', render: (row) => (row as unknown as CustomerPlanRow).splits.map((split) => `${warehouseName(data, split.warehouseId)} +${ton(split.bufferExtraQtyTon)}`).join(' / ') },
               { key: 'action', title: '操作', render: (row) => (
                 <button className="text-action text-action--danger" type="button" onClick={() => void deletePlan(row as unknown as CustomerPlanRow)}>
                   <Trash2 size={13} />删除

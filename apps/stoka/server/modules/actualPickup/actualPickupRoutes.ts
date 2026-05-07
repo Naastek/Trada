@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import multer from 'multer'
 import { requireAuth, requireRole } from '../auth/permissions'
 import {
   cancelActualPickup,
@@ -6,9 +7,15 @@ import {
   getActualPickupFeasibility,
   listActualPickups,
 } from './actualPickupService'
+import {
+  confirmActualPickupImport,
+  createActualPickupTemplateWorkbook,
+  previewActualPickupImport,
+} from './actualPickupXlsxService'
 
 export function createActualPickupRoutes() {
   const router = Router()
+  const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } })
   const manage = [requireAuth, requireRole('admin', 'planner')]
 
   router.get('/actual-pickups', requireAuth, async (request, response, next) => {
@@ -22,6 +29,41 @@ export function createActualPickupRoutes() {
   router.post('/actual-pickups/feasibility', requireAuth, async (request, response, next) => {
     try {
       response.json(await getActualPickupFeasibility(request.pool, request.body ?? {}))
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  router.get('/actual-pickups/template', ...manage, async (request, response, next) => {
+    try {
+      const buffer = await createActualPickupTemplateWorkbook(request.pool)
+      response.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      response.setHeader('Content-Disposition', 'attachment; filename="stoka-actual-pickup-template.xlsx"')
+      response.send(buffer)
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  router.post('/actual-pickups/import/preview', ...manage, upload.single('file'), async (request, response, next) => {
+    try {
+      if (!request.file?.buffer) {
+        response.status(400).json({ message: '请上传实际提货模板文件' })
+        return
+      }
+      response.json(await previewActualPickupImport(request.pool, request.file.buffer))
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  router.post('/actual-pickups/import/confirm', ...manage, upload.single('file'), async (request, response, next) => {
+    try {
+      if (!request.file?.buffer) {
+        response.status(400).json({ message: '请上传实际提货模板文件' })
+        return
+      }
+      response.json(await confirmActualPickupImport(request.pool, request.currentUser?.id, request.file.buffer))
     } catch (error) {
       next(error)
     }

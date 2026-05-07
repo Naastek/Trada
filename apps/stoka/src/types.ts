@@ -34,17 +34,6 @@ export type Customer = {
   customer_name: string
 }
 
-export type CustomerDc = {
-  id: string
-  customer_id: string
-  dc_code: string
-  dc_name: string
-  region: string
-  safety_stock_ratio: string
-  demand_split_ratio: string
-  status: string
-}
-
 export type WarehouseRow = {
   id: string
   warehouse_code: string
@@ -61,17 +50,6 @@ export type Binding = {
   customer_id: string
 }
 
-export type RouteRow = {
-  id: string
-  customer_id: string
-  dc_id: string
-  warehouse_id: string
-  route_role?: string
-  priority?: number
-  transport_days: number
-  status: string
-}
-
 export type ParameterRow = {
   key: string
   value_json: unknown
@@ -84,7 +62,6 @@ export type CustomerPlanSplitRow = {
   id: string
   planId: string
   customerId: string
-  dcId: string
   productId: string
   mappedWarehouseId: string
   warehouseId: string
@@ -114,10 +91,30 @@ export type CustomerPlanRow = {
   splits: CustomerPlanSplitRow[]
 }
 
+export type CustomerPlanSplitTemplateLineRow = {
+  id: string
+  templateId: string
+  customerId: string
+  warehouseId: string
+  warehouseName?: string
+  splitRatioPct: string
+}
+
+export type CustomerPlanSplitTemplateRow = {
+  id: string
+  customerId: string
+  templateName: string
+  seasonLabel: string | null
+  status: string
+  createdBy: string | null
+  createdAt: string
+  updatedAt: string
+  lines: CustomerPlanSplitTemplateLineRow[]
+}
+
 export type ActualPickupRow = {
   id: string
   customerId: string
-  dcId: string
   warehouseId: string
   productId: string
   outboundDate: string
@@ -231,11 +228,10 @@ export function operationActorLabel(row: OperationLogRow): string {
 export type AppData = {
   products: Product[]
   customers: Customer[]
-  dcs: CustomerDc[]
   warehouses: WarehouseRow[]
   bindings: Binding[]
-  routes: RouteRow[]
   parameters: ParameterRow[]
+  planSplitTemplates: CustomerPlanSplitTemplateRow[]
   customerPlans: CustomerPlanRow[]
   actualPickups: ActualPickupRow[]
   inventories: InventoryRow[]
@@ -247,11 +243,10 @@ export type AppData = {
 export const emptyData: AppData = {
   products: [],
   customers: [],
-  dcs: [],
   warehouses: [],
   bindings: [],
-  routes: [],
   parameters: [],
+  planSplitTemplates: [],
   customerPlans: [],
   actualPickups: [],
   inventories: [],

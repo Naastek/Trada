@@ -20,7 +20,7 @@ describe('customer plan calculation helpers', () => {
       demands: [{
         id: 'DEM-RISK',
         customerId: 'CUST-001',
-        dcId: 'TST-DC-001',
+        warehouseId: 'WH-001',
         productId: 'SKU-001',
         demandDate: '2026-06-08',
         quantityTon: 100,
@@ -28,14 +28,6 @@ describe('customer plan calculation helpers', () => {
       }],
       inventories: [],
       shipments: [],
-      routes: [{
-        customerId: 'CUST-001',
-        dcId: 'TST-DC-001',
-        warehouseId: 'WH-001',
-        routeRole: 'default',
-        priority: 1,
-        transportDays: 1,
-      }],
       consumptionRates: new Map(),
     })
 
@@ -68,7 +60,7 @@ describe('customer plan calculation helpers', () => {
         {
           id: 'DEM-Q1',
           customerId: 'CUST-001',
-          dcId: 'TST-DC-001',
+          warehouseId: 'WH-001',
           productId: 'SKU-001',
           demandDate: '2026-06-08',
           quantityTon: 100,
@@ -77,7 +69,7 @@ describe('customer plan calculation helpers', () => {
         {
           id: 'DEM-Q2',
           customerId: 'CUST-001',
-          dcId: 'TST-DC-001',
+          warehouseId: 'WH-001',
           productId: 'SKU-001',
           demandDate: '2026-06-09',
           quantityTon: 100,
@@ -89,9 +81,6 @@ describe('customer plan calculation helpers', () => {
         { id: 'INV-BACKUP', warehouseId: 'WH-002', productId: 'SKU-001', availableQtyTon: 100 },
       ],
       shipments: [],
-      routes: [
-        { customerId: 'CUST-001', dcId: 'TST-DC-001', warehouseId: 'WH-001', routeRole: 'default', priority: 1, transportDays: 1 },
-      ],
       consumptionRates: new Map(),
     })
 

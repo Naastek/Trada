@@ -25,16 +25,6 @@ const data = {
     status: 'active',
   }],
   customers: [{ id: 'CUST-001', customer_code: 'CUST-001', customer_name: '塔斯汀' }],
-  dcs: [{
-    id: 'DC-001',
-    customer_id: 'CUST-001',
-    dc_code: 'DC-001',
-    dc_name: '华南 DC',
-    region: '华南',
-    safety_stock_ratio: '0',
-    demand_split_ratio: '100',
-    status: 'active',
-  }],
   warehouses: [{
     id: 'WH-001',
     warehouse_code: 'WH-001',
@@ -59,7 +49,6 @@ describe('InventoryTimelinePage', () => {
       return jsonResponse({
         productId: 'SKU-001',
         customerId: 'CUST-001',
-        dcId: null,
         warehouseId: null,
         from: '2026-05-04',
         to: '2026-05-10',

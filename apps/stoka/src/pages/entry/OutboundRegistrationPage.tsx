@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Save, Search } from 'lucide-react'
+import { Download, Save, Search, Upload } from 'lucide-react'
 import { AppData } from '../../types'
-import { postJson, requestJson } from '../../api/client'
-import { cleanDcDisplay, customerDcs, customerName, customerProducts, n, productName, todayLocalDate, ton, warehouseName } from '../../utils/format'
-import { Page, Panel, DataTable, Field, SelectField, Message } from '../../components/Primitives'
+import { apiUrl, postJson, requestJson } from '../../api/client'
+import { activeWarehouses, customerName, customerProducts, n, productName, todayLocalDate, ton, warehouseName } from '../../utils/format'
+import { Page, Panel, Modal, DataTable, Field, SelectField, Message } from '../../components/Primitives'
 import { Badge } from '../../components/Badge'
 
 type Feasibility = {
@@ -17,6 +17,19 @@ type Feasibility = {
   alreadyPostedPickupQtyTon: string
 }
 
+type PickupImportSummary = {
+  totalRows: number
+  importRows: number
+  overwriteRows: number
+  skippedRows: number
+  errorRows: number
+}
+
+type PickupImportPreview = {
+  summary: PickupImportSummary
+  errors: Array<{ rowNumber: number; message: string }>
+}
+
 export function OutboundRegistrationPage({
   data,
   reload,
@@ -27,10 +40,12 @@ export function OutboundRegistrationPage({
   onRecalculate: () => Promise<void>
 }) {
   const customerOptions = data.customers
+  const warehouseOptions = useMemo(() => activeWarehouses(data), [data])
+  const [customerId, setCustomerId] = useState(customerOptions[0]?.id ?? '')
+  const productOptions = useMemo(() => customerProducts(data, customerId), [data, customerId])
   const [form, setForm] = useState({
-    customerId: customerOptions[0]?.id ?? '',
-    dcId: '',
-    productId: '',
+    warehouseId: warehouseOptions[0]?.id ?? '',
+    productId: productOptions[0]?.id ?? '',
     outboundDate: todayLocalDate(),
     qtyTon: '',
     remark: '',
@@ -38,36 +53,41 @@ export function OutboundRegistrationPage({
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [feasibility, setFeasibility] = useState<Feasibility | null>(null)
-  const dcOptions = useMemo(() => customerDcs(data, form.customerId), [data, form.customerId])
-  const productOptions = useMemo(() => customerProducts(data, form.customerId), [data, form.customerId])
-  const route = data.routes.find((row) => row.customer_id === form.customerId && row.dc_id === form.dcId && row.status === 'active')
+  const [showImportModal, setShowImportModal] = useState(false)
+  const [importFile, setImportFile] = useState<File | null>(null)
+  const [importPreview, setImportPreview] = useState<PickupImportPreview | null>(null)
+  const [importBusy, setImportBusy] = useState(false)
   const rows = useMemo(
     () => [...data.actualPickups].sort((left, right) => `${right.outboundDate}${right.createdAt}`.localeCompare(`${left.outboundDate}${left.createdAt}`)),
     [data.actualPickups],
   )
-  const canSubmit = Boolean(form.customerId && form.dcId && form.productId && form.outboundDate && n(form.qtyTon) > 0)
+  const canSubmit = Boolean(customerId && form.warehouseId && form.productId && form.outboundDate && n(form.qtyTon) > 0)
 
   useEffect(() => {
-    if (!form.customerId && customerOptions[0]) {
-      setForm((prev) => ({ ...prev, customerId: customerOptions[0].id }))
+    if (!customerId && customerOptions[0]) {
+      setCustomerId(customerOptions[0].id)
     }
-  }, [customerOptions, form.customerId])
+  }, [customerOptions, customerId])
 
   useEffect(() => {
-    if (form.dcId && !dcOptions.some((row) => row.id === form.dcId)) {
-      setForm((prev) => ({ ...prev, dcId: '' }))
-    }
     if (form.productId && !productOptions.some((row) => row.id === form.productId)) {
-      setForm((prev) => ({ ...prev, productId: '' }))
+      setForm((prev) => ({ ...prev, productId: productOptions[0]?.id ?? '' }))
+    }
+    if (form.warehouseId && !warehouseOptions.some((row) => row.id === form.warehouseId)) {
+      setForm((prev) => ({ ...prev, warehouseId: warehouseOptions[0]?.id ?? '' }))
     }
     setFeasibility(null)
-  }, [dcOptions, form.dcId, form.productId, productOptions])
+  }, [form.productId, form.warehouseId, productOptions, warehouseOptions])
+
+  function payload() {
+    return { customerId, ...form }
+  }
 
   async function checkFeasibility() {
     setMessage('')
     const result = await requestJson<Feasibility>('/api/actual-pickups/feasibility', {
       method: 'POST',
-      body: JSON.stringify(form),
+      body: JSON.stringify(payload()),
     })
     setFeasibility(result)
     setMessage(result.canSave ? '库存满足实际提货' : '库存不足，请先手动调拨或修改大仓库存')
@@ -79,7 +99,7 @@ export function OutboundRegistrationPage({
     setMessage('')
     setBusy(true)
     try {
-      await postJson('/api/actual-pickups', form)
+      await postJson('/api/actual-pickups', payload())
       await onRecalculate()
       await reload()
       setForm((prev) => ({ ...prev, qtyTon: '', remark: '' }))
@@ -92,29 +112,136 @@ export function OutboundRegistrationPage({
     }
   }
 
+  function importFormData() {
+    const body = new FormData()
+    if (importFile) body.append('file', importFile)
+    return body
+  }
+
+  async function previewImport(event: React.FormEvent) {
+    event.preventDefault()
+    if (!importFile) return
+    setMessage('')
+    setImportBusy(true)
+    setImportPreview(null)
+    try {
+      setImportPreview(await requestJson<PickupImportPreview>('/api/actual-pickups/import/preview', {
+        method: 'POST',
+        body: importFormData(),
+      }))
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '实际提货模板预检失败')
+    } finally {
+      setImportBusy(false)
+    }
+  }
+
+  async function confirmImport() {
+    if (!importFile || !importPreview || importPreview.summary.errorRows > 0) return
+    if (!window.confirm(`确认覆盖同步 ${importPreview.summary.importRows} 条实际提货记录？`)) return
+    setMessage('')
+    setImportBusy(true)
+    try {
+      const result = await requestJson<{ summary: PickupImportSummary }>('/api/actual-pickups/import/confirm', {
+        method: 'POST',
+        body: importFormData(),
+      })
+      await onRecalculate()
+      await reload()
+      setShowImportModal(false)
+      setImportFile(null)
+      setImportPreview(null)
+      setMessage(`实际提货模板已同步：导入 ${result.summary.importRows} 条，覆盖 ${result.summary.overwriteRows} 条`)
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '实际提货模板同步失败')
+    } finally {
+      setImportBusy(false)
+    }
+  }
+
   return (
     <Page
       eyebrow="ACTUAL PICKUP"
       title="实际提货"
-      action={<span className="muted">库存不足时不能保存，只能先手动调拨或修改大仓库存</span>}
+      action={(
+        <div className="page-actions">
+          <a className="secondary-button" href={apiUrl('/api/actual-pickups/template')} download="stoka-actual-pickup-template.xlsx"><Download size={15} />下载提货模板</a>
+          <button className="secondary-button" type="button" onClick={() => {
+            setImportFile(null)
+            setImportPreview(null)
+            setShowImportModal(true)
+          }}><Upload size={15} />上传提货模板</button>
+        </div>
+      )}
     >
       <div className="stack">
         <Message value={message} />
-        <Panel title="实际提货录入" hint="发货日期指我方大仓出库日期；服务大仓由客户 DC 映射自动确定">
-          <form className="form-grid" onSubmit={(event) => void submit(event)}>
+        <Modal title="上传实际提货模板" open={showImportModal} onClose={() => setShowImportModal(false)}>
+          <form className="form-grid" onSubmit={(event) => void previewImport(event)}>
+            <label className="field">
+              <span>实际提货模板文件</span>
+              <input
+                type="file"
+                accept=".xlsx"
+                onChange={(event) => {
+                  setImportFile(event.target.files?.[0] ?? null)
+                  setImportPreview(null)
+                }}
+              />
+            </label>
+            <div className="form-summary">{importFile ? importFile.name : '请选择从实际提货页下载的 XLSX 模板'}</div>
+            {importPreview ? (
+              <div className="form-summary inventory-import-summary">
+                <span>总行数：<strong>{importPreview.summary.totalRows}</strong></span>
+                <span>导入：<strong>{importPreview.summary.importRows}</strong></span>
+                <span>覆盖：<strong>{importPreview.summary.overwriteRows}</strong></span>
+                <span>跳过：<strong>{importPreview.summary.skippedRows}</strong></span>
+                <span>错误：<strong>{importPreview.summary.errorRows}</strong></span>
+              </div>
+            ) : null}
+            {importPreview?.errors.length ? (
+              <div className="form-summary inventory-import-errors">
+                {importPreview.errors.slice(0, 5).map((error) => (
+                  <span key={`${error.rowNumber}-${error.message}`}>第 {error.rowNumber} 行：{error.message}</span>
+                ))}
+              </div>
+            ) : null}
+            <div className="form-actions">
+              <button className="secondary-button" type="submit" disabled={!importFile || importBusy}>预检提货模板</button>
+              <button
+                className="primary-button"
+                type="button"
+                disabled={!importPreview || importPreview.summary.errorRows > 0 || importPreview.summary.importRows === 0 || importBusy}
+                onClick={() => void confirmImport()}
+              >
+                确认同步
+              </button>
+              <button className="secondary-button" type="button" onClick={() => setShowImportModal(false)}>取消</button>
+            </div>
+          </form>
+        </Modal>
+        <Panel title="操作客户" hint="实际提货按当前客户录入，适合不同专人分工处理">
+          <div className="form-grid form-grid--compact">
             <SelectField
               label="客户"
               required
-              value={form.customerId}
-              onChange={(customerId) => setForm({ ...form, customerId, dcId: '', productId: '' })}
+              value={customerId}
+              onChange={(nextCustomerId) => {
+                setCustomerId(nextCustomerId)
+                setForm((prev) => ({ ...prev, productId: customerProducts(data, nextCustomerId)[0]?.id ?? '' }))
+              }}
               options={customerOptions.map((row) => ({ value: row.id, label: row.customer_name }))}
             />
+          </div>
+        </Panel>
+        <Panel title="实际提货录入" hint="发货日期指我方港口大仓出库日期；实际提货直接记录到客户、SKU 和港口大仓">
+          <form className="form-grid" onSubmit={(event) => void submit(event)}>
             <SelectField
-              label="客户 DC"
+              label="港口大仓"
               required
-              value={form.dcId}
-              onChange={(dcId) => setForm({ ...form, dcId })}
-              options={dcOptions.map((row) => ({ value: row.id, label: cleanDcDisplay(row.dc_name, customerName(data, row.customer_id)) }))}
+              value={form.warehouseId}
+              onChange={(warehouseId) => setForm({ ...form, warehouseId })}
+              options={warehouseOptions.map((row) => ({ value: row.id, label: row.warehouse_name }))}
             />
             <SelectField
               label="SKU"
@@ -127,7 +254,7 @@ export function OutboundRegistrationPage({
             <Field label="提货吨数" required type="number" value={form.qtyTon} onChange={(qtyTon) => setForm({ ...form, qtyTon })} />
             <Field label="备注" value={form.remark} onChange={(remark) => setForm({ ...form, remark })} />
             <div className="form-summary">
-              服务大仓：<strong>{route ? warehouseName(data, route.warehouse_id) : '-'}</strong>
+              选择大仓：<strong>{warehouseName(data, form.warehouseId)}</strong>
               {feasibility ? (
                 <span>
                   可用 {ton(feasibility.availableQtyTon)} 吨，缺口 {ton(feasibility.shortageQtyTon)} 吨
@@ -151,9 +278,8 @@ export function OutboundRegistrationPage({
             columns={[
               { key: 'date', title: '发货日期', render: (row) => String(row.outboundDate).slice(0, 10) },
               { key: 'customer', title: '客户', render: (row) => customerName(data, String(row.customerId)) },
-              { key: 'dc', title: 'DC', render: (row) => cleanDcDisplay(data.dcs.find((dc) => dc.id === row.dcId)?.dc_name, customerName(data, String(row.customerId))) },
+              { key: 'warehouse', title: '港口大仓', render: (row) => warehouseName(data, String(row.warehouseId)) },
               { key: 'product', title: 'SKU', render: (row) => productName(data, String(row.productId)) },
-              { key: 'warehouse', title: '服务大仓', render: (row) => warehouseName(data, String(row.warehouseId)) },
               { key: 'qty', title: '吨数', render: (row) => ton(row.qtyTon) },
               { key: 'boxes', title: '箱数', render: (row) => Number(row.boxQty ?? 0).toLocaleString('zh-CN') },
               { key: 'status', title: '状态', render: (row) => <Badge value={String(row.status)} /> },

@@ -5,7 +5,7 @@ import { toFixedTon, toNumber } from '../../shared/numbers'
 import type { Queryable } from '../../shared/types'
 import { listCustomerPlanDemandRows } from '../customerPlan/customerPlanService'
 
-export type CoverageLens = 'customer_product' | 'warehouse_product' | 'customer_dc'
+export type CoverageLens = 'customer_product' | 'warehouse_product' | 'customer_warehouse'
 export type CoverageStatus = 'covered' | 'warning' | 'risk' | 'critical' | 'missing' | 'none'
 
 type Period = { key: string; label: string; start: string; end: string }
@@ -14,18 +14,15 @@ type AllocationLookupRow = {
   id: string
   demand_id: string
   customer_id: string
-  dc_id: string
   product_id: string
   source_type: string
   source_id: string
   source_warehouse_id: string
-  target_dc_id: string
   required_date: unknown
   available_date: unknown
   allocated_qty_ton: string
   status: string
   customer_name: string
-  dc_name: string
   product_name: string
   warehouse_name: string
 }
@@ -34,7 +31,7 @@ type ShortageLookupRow = {
   id: string
   demand_id: string
   customer_id: string
-  dc_id: string
+  warehouse_id: string
   product_id: string
   demand_date: unknown
   required_qty_ton: string
@@ -46,7 +43,6 @@ type ShortageLookupRow = {
   suggested_action: string
   status: string
   customer_name: string
-  dc_name: string
   product_name: string
   warehouse_name: string | null
 }
@@ -56,7 +52,7 @@ type AlertLookupRow = {
   alert_type: string
   risk_level: string
   customer_id: string | null
-  dc_id: string | null
+  warehouse_id: string | null
   product_id: string | null
   affected_qty_ton: string | null
   affected_date: unknown
@@ -71,7 +67,6 @@ type ReplenishmentRequirementRow = {
   calculation_run_id: string | null
   demand_id: string | null
   customer_id: string
-  dc_id: string
   warehouse_id: string
   product_id: string
   period_start: unknown
@@ -82,7 +77,6 @@ type ReplenishmentRequirementRow = {
   source: string
   status: string
   customer_name: string
-  dc_name: string
   warehouse_name: string
   product_name: string
 }
@@ -97,7 +91,6 @@ type CoverageCellRow = {
   row_label_primary: string
   row_label_secondary: string
   customer_id: string | null
-  dc_id: string | null
   warehouse_id: string | null
   product_id: string | null
   required_qty_ton: string
@@ -167,9 +160,9 @@ function splitLabel(label: string) {
   return { primary: primary || label, secondary: rest.join(' / ') }
 }
 
-function lensKey(lens: CoverageLens, row: { customer_id?: string | null; dc_id?: string | null; product_id?: string | null; warehouse_id?: string | null; source_warehouse_id?: string | null; affected_warehouse_id?: string | null }) {
+function lensKey(lens: CoverageLens, row: { customer_id?: string | null; product_id?: string | null; warehouse_id?: string | null; source_warehouse_id?: string | null; affected_warehouse_id?: string | null }) {
   if (lens === 'warehouse_product') return `${row.warehouse_id ?? row.source_warehouse_id ?? row.affected_warehouse_id ?? ''}::${row.product_id ?? ''}`
-  if (lens === 'customer_dc') return `${row.customer_id ?? ''}::${row.dc_id ?? ''}`
+  if (lens === 'customer_warehouse') return `${row.customer_id ?? ''}::${row.warehouse_id ?? row.source_warehouse_id ?? row.affected_warehouse_id ?? ''}`
   return `${row.customer_id ?? ''}::${row.product_id ?? ''}`
 }
 
@@ -177,13 +170,11 @@ function groupMeta(
   lens: CoverageLens,
   row: {
     customer_id?: string | null
-    dc_id?: string | null
     product_id?: string | null
     warehouse_id?: string | null
     source_warehouse_id?: string | null
     affected_warehouse_id?: string | null
     customer_name?: string | null
-    dc_name?: string | null
     product_name?: string | null
     warehouse_name?: string | null
   },
@@ -195,11 +186,11 @@ function groupMeta(
       label: `${row.warehouse_name ?? row.warehouse_id ?? row.source_warehouse_id ?? row.affected_warehouse_id ?? '未配置仓'} / ${row.product_name ?? row.product_id ?? '未配置 SKU'}`,
     }
   }
-  if (lens === 'customer_dc') {
+  if (lens === 'customer_warehouse') {
     return {
       customerId: row.customer_id ?? '',
-      dcId: row.dc_id ?? '',
-      label: `${row.customer_name ?? row.customer_id ?? '未配置客户'} / ${row.dc_name ?? row.dc_id ?? '未配置 DC'}`,
+      warehouseId: row.warehouse_id ?? row.source_warehouse_id ?? row.affected_warehouse_id ?? '',
+      label: `${row.customer_name ?? row.customer_id ?? '未配置客户'} / ${row.warehouse_name ?? row.warehouse_id ?? row.source_warehouse_id ?? row.affected_warehouse_id ?? '未配置仓'}`,
     }
   }
   return {
@@ -213,27 +204,24 @@ async function loadCoverageData(pool: Queryable) {
   const [demands, allocations, shortages, alerts, requirements] = await Promise.all([
     listCustomerPlanDemandRows(pool, { validOnly: true }),
     pool.query<AllocationLookupRow>(
-      `select a.*, c.customer_name, dc.dc_name, p.product_name, w.warehouse_name
+      `select a.*, c.customer_name, p.product_name, w.warehouse_name
        from allocations a
        join customers c on c.id = a.customer_id
-       join customer_dcs dc on dc.id = a.dc_id
        join products p on p.id = a.product_id
        join warehouses w on w.id = a.source_warehouse_id`,
     ),
     pool.query<ShortageLookupRow>(
-      `select s.*, c.customer_name, dc.dc_name, p.product_name, w.warehouse_name
+      `select s.*, c.customer_name, p.product_name, w.warehouse_name
        from shortages s
        join customers c on c.id = s.customer_id
-       join customer_dcs dc on dc.id = s.dc_id
        join products p on p.id = s.product_id
        left join warehouses w on w.id = s.affected_warehouse_id`,
     ),
     pool.query<AlertLookupRow>('select * from alerts'),
     pool.query<ReplenishmentRequirementRow>(
-      `select r.*, c.customer_name, dc.dc_name, w.warehouse_name, p.product_name
+      `select r.*, c.customer_name, w.warehouse_name, p.product_name
        from warehouse_replenishment_requirements r
        join customers c on c.id = r.customer_id
-       join customer_dcs dc on dc.id = r.dc_id
        join warehouses w on w.id = r.warehouse_id
        join products p on p.id = r.product_id`,
     ),
@@ -319,7 +307,6 @@ function buildCellsForPeriod(data: Awaited<ReturnType<typeof loadCoverageData>>,
       rowLabelPrimary: label.primary,
       rowLabelSecondary: label.secondary,
       customerId: 'customerId' in group.meta ? group.meta.customerId : null,
-      dcId: 'dcId' in group.meta ? group.meta.dcId : null,
       warehouseId: 'warehouseId' in group.meta ? group.meta.warehouseId : null,
       productId: 'productId' in group.meta ? group.meta.productId : null,
       requiredQtyTon: formatNumber(group.required),
@@ -343,17 +330,17 @@ export async function refreshCoveragePeriodCells(pool: Queryable, calculationRun
   const data = await loadCoverageData(pool)
   await pool.query('delete from coverage_period_cells where calculation_run_id = $1', [calculationRunId])
   const cells = periods.flatMap((period) => (
-    (['customer_product', 'warehouse_product', 'customer_dc'] as CoverageLens[])
+    (['customer_product', 'warehouse_product', 'customer_warehouse'] as CoverageLens[])
       .flatMap((lens) => buildCellsForPeriod(data, period, lens))
   ))
   for (const cell of cells) {
     await pool.query(
       `insert into coverage_period_cells
         (id, calculation_run_id, period_key, period_label, period_start, period_end, lens, row_key,
-         row_label_primary, row_label_secondary, customer_id, dc_id, warehouse_id, product_id,
+         row_label_primary, row_label_secondary, customer_id, warehouse_id, product_id,
          required_qty_ton, allocated_qty_ton, shortage_qty_ton, coverage_percent,
          open_alert_count, total_alert_count, status)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
       [
         createId('COV'),
         calculationRunId,
@@ -366,7 +353,6 @@ export async function refreshCoveragePeriodCells(pool: Queryable, calculationRun
         cell.rowLabelPrimary,
         cell.rowLabelSecondary,
         cell.customerId || null,
-        cell.dcId || null,
         cell.warehouseId || null,
         cell.productId || null,
         cell.requiredQtyTon,
@@ -416,7 +402,6 @@ function cellDto(row: CoverageCellRow) {
     labelPrimary: row.row_label_primary,
     labelSecondary: row.row_label_secondary,
     customerId: row.customer_id,
-    dcId: row.dc_id,
     warehouseId: row.warehouse_id,
     productId: row.product_id,
     requiredQtyTon: formatNumber(toNumber(row.required_qty_ton)),
@@ -470,7 +455,6 @@ export async function getCoverageOverview(
       row_label_primary: cell.rowLabelPrimary,
       row_label_secondary: cell.rowLabelSecondary,
       customer_id: cell.customerId || null,
-      dc_id: cell.dcId || null,
       warehouse_id: cell.warehouseId || null,
       product_id: cell.productId || null,
       required_qty_ton: cell.requiredQtyTon,
@@ -518,7 +502,6 @@ export async function getCoverageOverview(
       labelPrimary: row.labelPrimary,
       labelSecondary: row.labelSecondary,
       customerId: row.customerId,
-      dcId: row.dcId,
       warehouseId: row.warehouseId,
       productId: row.productId,
       cells: row.cells,
@@ -572,13 +555,13 @@ export async function getCoverageDrill(pool: Queryable, lens: CoverageLens, quer
     return matches(source as unknown as Record<string, unknown>) && within(row.demand_date, period)
   })
   const replenishmentRequirements = data.requirements.filter((row) => matches(row as unknown as Record<string, unknown>) && overlaps(row.period_start, row.period_end, period))
-	  const alerts = data.alerts.filter((row) => {
-	    const affectedDate = dateOnly(row.affected_date)
-	    if (affectedDate && (affectedDate < period.start || affectedDate > period.end)) return false
-	    if (lens === 'warehouse_product') return false
-	    if (lens === 'customer_dc') return row.customer_id === first && row.dc_id === second
-	    return row.customer_id === first && row.product_id === second
-	  })
+  const alerts = data.alerts.filter((row) => {
+    const affectedDate = dateOnly(row.affected_date)
+    if (affectedDate && (affectedDate < period.start || affectedDate > period.end)) return false
+    if (lens === 'warehouse_product') return false
+    if (lens === 'customer_warehouse') return row.customer_id === first && row.warehouse_id === second
+    return row.customer_id === first && row.product_id === second
+  })
   const contextSource = demands[0] ?? allocations[0] ?? shortages[0] ?? replenishmentRequirements[0]
   if (!contextSource) notFound('覆盖明细不存在')
   return {
@@ -586,11 +569,9 @@ export async function getCoverageDrill(pool: Queryable, lens: CoverageLens, quer
     period,
     context: {
       customerId: lens === 'warehouse_product' ? null : first,
-      dcId: lens === 'customer_dc' ? second : null,
-      warehouseId: lens === 'warehouse_product' ? first : null,
-      productId: lens === 'customer_dc' ? null : second,
+      warehouseId: lens === 'warehouse_product' ? first : lens === 'customer_warehouse' ? second : null,
+      productId: lens === 'customer_warehouse' ? null : second,
       customerName: 'customer_name' in contextSource ? contextSource.customer_name ?? null : null,
-      dcName: 'dc_name' in contextSource ? contextSource.dc_name ?? null : null,
       warehouseName: 'warehouse_name' in contextSource ? contextSource.warehouse_name ?? null : null,
       productName: 'product_name' in contextSource ? contextSource.product_name ?? null : null,
     },
@@ -611,7 +592,7 @@ export async function getShortageWorklist(pool: Queryable, query: Record<string,
     filters.push(`${column} = $${values.length}`)
   }
   addFilter('s.customer_id', query.customerId)
-  addFilter('s.dc_id', query.dcId)
+  addFilter('s.warehouse_id', query.warehouseId)
   addFilter('s.product_id', query.productId)
   addFilter('s.demand_date', query.date)
   if (typeof query.from === 'string' && query.from) {
@@ -627,7 +608,7 @@ export async function getShortageWorklist(pool: Queryable, query: Record<string,
     id: string
     demand_id: string
     customer_id: string
-    dc_id: string
+    warehouse_id: string
     product_id: string
     demand_date: unknown
     required_qty_ton: string
@@ -638,13 +619,13 @@ export async function getShortageWorklist(pool: Queryable, query: Record<string,
     suggested_action: string
     status: string
     customer_name: string
-    dc_name: string
+    warehouse_name: string
     product_name: string
   }>(
-    `select s.*, c.customer_name, dc.dc_name, p.product_name
+    `select s.*, c.customer_name, w.warehouse_name, p.product_name
      from shortages s
      join customers c on c.id = s.customer_id
-     join customer_dcs dc on dc.id = s.dc_id
+     join warehouses w on w.id = s.warehouse_id
      join products p on p.id = s.product_id
      ${whereClause}
      order by s.demand_date, s.risk_level, c.customer_name, p.product_name`,
@@ -655,10 +636,10 @@ export async function getShortageWorklist(pool: Queryable, query: Record<string,
       id: row.id,
       demandId: row.demand_id,
       customerId: row.customer_id,
-      dcId: row.dc_id,
+      warehouseId: row.warehouse_id,
       productId: row.product_id,
       customerName: row.customer_name,
-      dcName: row.dc_name,
+      warehouseName: row.warehouse_name,
       productName: row.product_name,
       demandDate: dateOnly(row.demand_date),
       requiredQtyTon: formatNumber(toNumber(row.required_qty_ton)),

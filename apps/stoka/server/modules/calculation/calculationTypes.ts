@@ -1,7 +1,7 @@
 export type DemandInput = {
   id: string
   customerId: string
-  dcId: string
+  warehouseId: string
   productId: string
   demandDate: string
   quantityTon: number
@@ -27,19 +27,9 @@ export type ShipmentInput = {
   eta?: string | null
 }
 
-export type RouteInput = {
-  customerId: string
-  dcId: string
-  warehouseId: string
-  routeRole: 'default'
-  priority: number
-  transportDays: number
-}
-
 export type AllocationOutput = {
   demandId: string
   customerId: string
-  dcId: string
   productId: string
   sourceType: 'current_inventory' | 'shipment'
   sourceId: string
@@ -52,7 +42,7 @@ export type AllocationOutput = {
 export type ShortageOutput = {
   demandId: string
   customerId: string
-  dcId: string
+  warehouseId: string
   productId: string
   demandDate: string
   requiredQtyTon: number
@@ -68,7 +58,7 @@ export type AlertOutput = {
   alertType: string
   riskLevel: 'P0' | 'P1' | 'P2' | 'P3'
   customerId: string | null
-  dcId: string | null
+  warehouseId: string | null
   productId: string | null
   affectedQtyTon: number | null
   affectedDate: string | null
@@ -89,7 +79,6 @@ export type AlertParams = {
 export type ReplenishmentRequirementOutput = {
   demandId: string | null
   customerId: string
-  dcId: string
   warehouseId: string
   productId: string
   periodStart: string
@@ -105,7 +94,6 @@ export type CalculationInput = {
   demands: DemandInput[]
   inventories: InventoryInput[]
   shipments: ShipmentInput[]
-  routes: RouteInput[]
   consumptionRates?: Map<string, number>
 }
 

@@ -24,8 +24,8 @@ describe('customer plan and actual pickup flow', () => {
         totalQtyTon: '16.000',
         planningBufferPct: '120',
         splits: [
-          { dcId: 'TST-DC-SUZHOU', splitQtyTon: '8.000' },
-          { dcId: 'TST-DC-GANZHOU', splitQtyTon: '7.984' },
+          { warehouseId: 'WH-001', splitQtyTon: '8.000' },
+          { warehouseId: 'WH-003', splitQtyTon: '7.984' },
         ],
       })
       .expect(400)
@@ -40,14 +40,14 @@ describe('customer plan and actual pickup flow', () => {
         totalQtyTon: '16.008',
         planningBufferPct: '120',
         splits: [
-          { dcId: 'TST-DC-SUZHOU', splitQtyTon: '8.000' },
-          { dcId: 'TST-DC-GANZHOU', splitQtyTon: '8.008' },
+          { warehouseId: 'WH-001', splitQtyTon: '8.000' },
+          { warehouseId: 'WH-003', splitQtyTon: '8.008' },
         ],
       })
       .expect(400)
   })
 
-  it('creates a customer plan with per-DC 120 percent buffered quantities', async () => {
+  it('creates a customer plan with per-warehouse 120 percent buffered quantities', async () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -62,8 +62,8 @@ describe('customer plan and actual pickup flow', () => {
         totalQtyTon: '16.000',
         planningBufferPct: '120',
         splits: [
-          { dcId: 'TST-DC-SUZHOU', splitQtyTon: '8.000' },
-          { dcId: 'TST-DC-GANZHOU', splitQtyTon: '8.000' },
+          { warehouseId: 'WH-001', splitQtyTon: '8.000' },
+          { warehouseId: 'WH-003', splitQtyTon: '8.000' },
         ],
       })
       .expect(201)
@@ -74,7 +74,7 @@ describe('customer plan and actual pickup flow', () => {
     expect(response.body.row.splits).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          dcId: 'TST-DC-SUZHOU',
+          warehouseId: 'WH-001',
           splitBoxQty: 500,
           bufferedQtyTon: '9.600',
           bufferExtraQtyTon: '1.600',
@@ -87,39 +87,21 @@ describe('customer plan and actual pickup flow', () => {
     expect(listed.body.rows.some((row: { id: string }) => row.id === 'PLAN-TST-SKU-001-JUNE')).toBe(true)
   })
 
-  it('rejects backup warehouse routes and keeps one service warehouse per customer DC', async () => {
+  it('lists customer split templates for warehouse-first allocation', async () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
-    await agent
-      .post('/api/customer-dc-warehouse-routes')
-      .send({
-        customerId: 'CUST-001',
-        dcId: 'TST-DC-SUZHOU',
-        warehouseId: 'WH-002',
-        routeRole: 'backup',
-        transportDays: 2,
-      })
-      .expect(400)
+    const templates = await agent.get('/api/customer-plan-split-templates?customerId=CUST-001').expect(200)
 
-    await agent
-      .post('/api/customer-dc-warehouse-routes')
-      .send({
-        id: 'ROUTE-TST-DC-SUZHOU-REPLACE',
+    expect(templates.body.rows).toEqual([
+      expect.objectContaining({
         customerId: 'CUST-001',
-        dcId: 'TST-DC-SUZHOU',
-        warehouseId: 'WH-002',
-        transportDays: 2,
-      })
-      .expect(201)
-
-    const routes = await agent.get('/api/customer-dc-warehouse-routes').expect(200)
-    const activeRoutes = routes.body.rows.filter((row: { customer_id: string; dc_id: string; status: string }) =>
-      row.customer_id === 'CUST-001' && row.dc_id === 'TST-DC-SUZHOU' && row.status === 'active',
-    )
-    expect(activeRoutes).toHaveLength(1)
-    expect(activeRoutes[0].warehouse_id).toBe('WH-002')
-    expect('route_role' in activeRoutes[0]).toBe(false)
+        templateName: '默认模板',
+        lines: expect.arrayContaining([
+          expect.objectContaining({ warehouseId: 'WH-001', splitRatioPct: '19.05' }),
+        ]),
+      }),
+    ])
   })
 
   it('rejects actual pickup when outbound-date stock is insufficient and allows safety stock to be consumed', async () => {
@@ -142,7 +124,7 @@ describe('customer plan and actual pickup flow', () => {
       .post('/api/actual-pickups')
       .send({
         customerId: 'CUST-001',
-        dcId: 'TST-DC-SUZHOU',
+        warehouseId: 'WH-001',
         productId: 'SKU-001',
         outboundDate: '2026-06-10',
         qtyTon: '8.000',
@@ -153,7 +135,7 @@ describe('customer plan and actual pickup flow', () => {
       .post('/api/actual-pickups')
       .send({
         customerId: 'CUST-001',
-        dcId: 'TST-DC-SUZHOU',
+        warehouseId: 'WH-001',
         productId: 'SKU-001',
         outboundDate: '2026-06-10',
         qtyTon: '16.000',
@@ -187,7 +169,7 @@ describe('customer plan and actual pickup flow', () => {
       .post('/api/actual-pickups/feasibility')
       .send({
         customerId: 'CUST-001',
-        dcId: 'TST-DC-SUZHOU',
+        warehouseId: 'WH-001',
         productId: 'SKU-001',
         outboundDate: '2026-06-10',
         qtyTon: '16.000',
@@ -238,14 +220,14 @@ describe('customer plan and actual pickup flow', () => {
         planEndDate: '2026-06-02',
         totalQtyTon: '16.000',
         planningBufferPct: '120',
-        splits: [{ dcId: 'TST-DC-SUZHOU', splitQtyTon: '16.000' }],
+        splits: [{ warehouseId: 'WH-001', splitQtyTon: '16.000' }],
       })
       .expect(201)
     await agent
       .post('/api/actual-pickups')
       .send({
         customerId: 'CUST-001',
-        dcId: 'TST-DC-SUZHOU',
+        warehouseId: 'WH-001',
         productId: 'SKU-001',
         outboundDate: '2026-06-01',
         qtyTon: '8.000',

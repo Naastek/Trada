@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { requestJson } from '../../api/client'
 import { AppData } from '../../types'
-import { activeCustomers, activeProducts, cleanDcDisplay, customerDcs, customerName, customerProducts, dateOnly, n, productName, todayLocalDate, ton } from '../../utils/format'
+import { activeCustomers, activeProducts, activeWarehouses, customerProducts, dateOnly, n, productName, todayLocalDate, ton, warehouseName } from '../../utils/format'
 import { Page, Panel, DataTable, Field, SelectField, Message } from '../../components/Primitives'
 import type { CoverageContext } from '../workbench/CoverageBoardPage'
 
@@ -18,7 +18,6 @@ type TrendPoint = {
 type TrendResponse = {
   productId: string
   customerId: string | null
-  dcId: string | null
   warehouseId: string | null
   from: string
   to: string
@@ -57,7 +56,6 @@ function linePoints(points: TrendPoint[], key: (typeof series)[number]['key'], m
 export function InventoryTimelinePage({ data, initialContext }: { data: AppData; initialContext: CoverageContext }) {
   const defaultProductId = initialContext.productId ?? data.products.find((row) => row.status === 'active')?.id ?? ''
   const [customerId, setCustomerId] = useState(initialContext.customerId ?? '')
-  const [dcId, setDcId] = useState(initialContext.dcId ?? '')
   const [warehouseId, setWarehouseId] = useState(initialContext.warehouseId ?? '')
   const [productId, setProductId] = useState(defaultProductId)
   const [from, setFrom] = useState(initialContext.from ?? todayLocalDate())
@@ -65,9 +63,8 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
   const [trend, setTrend] = useState<TrendResponse | null>(null)
   const [message, setMessage] = useState('')
   const customerOptions = activeCustomers(data)
-  const filteredDcs = customerId ? customerDcs(data, customerId) : data.dcs.filter((row) => row.status === 'active')
   const filteredProducts = customerId ? customerProducts(data, customerId) : activeProducts(data)
-  const activeWarehouses = data.warehouses.filter((row) => row.status === 'active')
+  const warehouseOptions = activeWarehouses(data)
   const maxValue = useMemo(() => {
     const values = trend?.points.flatMap((point) => series.map((item) => n(point[item.key]))) ?? [1]
     return Math.max(1, ...values) * 1.1
@@ -79,7 +76,6 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
     try {
       const params = new URLSearchParams({ productId, from, to })
       if (customerId) params.set('customerId', customerId)
-      if (dcId) params.set('dcId', dcId)
       if (warehouseId) params.set('warehouseId', warehouseId)
       setTrend(await requestJson<TrendResponse>(`/api/inspection/sku-trend?${params}`))
     } catch (error) {
@@ -94,11 +90,10 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
   useEffect(() => {
     void loadTrend()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [productId, customerId, dcId, warehouseId, from, to])
+  }, [productId, customerId, warehouseId, from, to])
 
   useEffect(() => {
     setCustomerId(initialContext.customerId ?? '')
-    setDcId(initialContext.dcId ?? '')
     setWarehouseId(initialContext.warehouseId ?? '')
     setProductId(initialContext.productId ?? defaultProductId)
     setFrom(initialContext.from ?? todayLocalDate())
@@ -121,22 +116,15 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
               value={customerId}
               onChange={(nextCustomerId) => {
                 setCustomerId(nextCustomerId)
-                setDcId('')
                 setProductId('')
               }}
               options={customerOptions.map((row) => ({ value: row.id, label: row.customer_name }))}
             />
             <SelectField
-              label="DC"
-              value={dcId}
-              onChange={setDcId}
-              options={filteredDcs.map((row) => ({ value: row.id, label: cleanDcDisplay(row.dc_name, customerName(data, row.customer_id)) }))}
-            />
-            <SelectField
-              label="仓库"
+              label="港口大仓"
               value={warehouseId}
               onChange={setWarehouseId}
-              options={activeWarehouses.map((row) => ({ value: row.id, label: row.warehouse_name }))}
+              options={warehouseOptions.map((row) => ({ value: row.id, label: warehouseName(data, row.id) }))}
             />
             <SelectField
               label="SKU"
