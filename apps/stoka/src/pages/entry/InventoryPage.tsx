@@ -7,6 +7,11 @@ import { Page, Panel, Modal, DataTable, TableFilterSelect, TableFilterChip, Tabl
 import { filterAndSortInventoryRows, InventorySortField, InventoryTableFilters, InventoryTableSort } from '../../inventoryTable'
 import { nextTableSort } from '../../tableControls'
 import { Badge } from '../../components/Badge'
+
+function displayUnallocated(row: Pick<InventoryRow, 'on_hand_qty_ton' | 'allocated_qty_ton'>) {
+  return n(row.on_hand_qty_ton) - n(row.allocated_qty_ton)
+}
+
 export function InventoryPage({ data, reload }: { data: AppData; reload: () => Promise<void> }) {
   type InventoryForm = {
     id: string
@@ -14,8 +19,6 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
     productId: string
     onHandQtyTon: string
     allocatedQtyTon: string
-    frozenQtyTon: string
-    safetyStockQtyTon: string
     status: string
   }
 
@@ -29,10 +32,6 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
     on_hand_qty_ton: string
     available_qty_ton: string
     allocated_qty_ton: string
-    frozen_qty_ton: string
-    safety_stock_qty_ton: string
-    daily_consumption_ton: string
-    runway_days: string | null
     update_time: string
     status: string
     hasRecord: boolean
@@ -44,8 +43,6 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
     productId: '',
     onHandQtyTon: '0',
     allocatedQtyTon: '0',
-    frozenQtyTon: '0',
-    safetyStockQtyTon: '0',
     status: 'normal',
   }
   const [form, setForm] = useState({
@@ -53,13 +50,12 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
   })
   const [filters, setFilters] = useState<InventoryTableFilters>({ warehouseId: '', productId: '', status: '' })
   const [sort, setSort] = useState<InventoryTableSort>({ field: 'warehouse', direction: 'asc' })
-  const [viewMode, setViewMode] = useState<'list' | 'matrix'>('list')
   const [editingId, setEditingId] = useState<string | null>(null)
   const [showModal, setShowModal] = useState(false)
   const [message, setMessage] = useState('')
   const warehouseOptions = activeWarehouses(data)
   const productOptions = activeProducts(data)
-  const unallocated = n(form.onHandQtyTon) - n(form.allocatedQtyTon) - n(form.frozenQtyTon) - n(form.safetyStockQtyTon)
+  const unallocated = n(form.onHandQtyTon) - n(form.allocatedQtyTon)
   const inventoryRows = useMemo<InventoryDisplayRow[]>(() => {
     const byPair = new Map<string, InventoryRow[]>()
     for (const row of data.inventories) {
@@ -74,12 +70,8 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
       warehouse_name: warehouse ? formatWarehouseName(warehouse) : String(existing.warehouse_name ?? existing.warehouse_id),
       product_name: product?.product_name ?? String(existing.product_name ?? existing.product_id),
       on_hand_qty_ton: existing.on_hand_qty_ton,
-      available_qty_ton: existing.available_qty_ton,
+      available_qty_ton: String(displayUnallocated(existing)),
       allocated_qty_ton: existing.allocated_qty_ton,
-      frozen_qty_ton: existing.frozen_qty_ton,
-      safety_stock_qty_ton: existing.safety_stock_qty_ton,
-      daily_consumption_ton: existing.daily_consumption_ton,
-      runway_days: existing.runway_days,
       update_time: existing.update_time,
       status: existing.status,
       hasRecord: true,
@@ -101,10 +93,6 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
             on_hand_qty_ton: '0',
             available_qty_ton: '0',
             allocated_qty_ton: '0',
-            frozen_qty_ton: '0',
-            safety_stock_qty_ton: '0',
-            daily_consumption_ton: '0',
-            runway_days: null,
             update_time: '',
             status: 'normal',
             hasRecord: false,
@@ -140,8 +128,6 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
       productId: row.product_id,
       onHandQtyTon: numberInputText(row.on_hand_qty_ton),
       allocatedQtyTon: numberInputText(row.allocated_qty_ton),
-      frozenQtyTon: numberInputText(row.frozen_qty_ton),
-      safetyStockQtyTon: numberInputText(row.safety_stock_qty_ton),
       status: row.status,
     })
     setShowModal(true)
@@ -197,8 +183,8 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
         productId: form.productId,
         onHandQtyTon: form.onHandQtyTon,
         allocatedQtyTon: form.allocatedQtyTon,
-        frozenQtyTon: form.frozenQtyTon,
-        safetyStockQtyTon: form.safetyStockQtyTon,
+        frozenQtyTon: '0',
+        safetyStockQtyTon: '0',
         status: form.status,
       }
       if (!window.confirm(`确认保存 ${warehouseName(data, form.warehouseId)} / ${productName(data, form.productId)} 的库存？`)) return
@@ -239,7 +225,7 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
           stats={[
             { label: '库存组合', value: inventoryRows.length },
             { label: '库存余量', value: ton(data.inventories.reduce((sum, row) => sum + n(row.on_hand_qty_ton), 0)) },
-            { label: '未分配', value: ton(data.inventories.reduce((sum, row) => sum + n(row.available_qty_ton), 0)) },
+            { label: '未分配', value: ton(data.inventories.reduce((sum, row) => sum + displayUnallocated(row), 0)) },
           ]}
         />
         <Message value={message} />
@@ -249,8 +235,6 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
             <SelectField label="产品" required value={form.productId} onChange={(productId) => setForm({ ...form, productId })} options={includeSelectedById(productOptions, data.products, form.productId).map((row) => ({ value: row.id, label: row.product_name }))} />
             <Field label="库存余量（吨）" required type="number" value={form.onHandQtyTon} onChange={(onHandQtyTon) => setForm({ ...form, onHandQtyTon })} />
             <Field label="已分配（吨）" type="number" value={form.allocatedQtyTon} onChange={(allocatedQtyTon) => setForm({ ...form, allocatedQtyTon })} />
-            <Field label="冻结（吨）" type="number" value={form.frozenQtyTon} onChange={(frozenQtyTon) => setForm({ ...form, frozenQtyTon })} />
-            <Field label="安全库存（吨）" type="number" value={form.safetyStockQtyTon} onChange={(safetyStockQtyTon) => setForm({ ...form, safetyStockQtyTon })} />
             <SelectField label="状态" value={form.status} onChange={(status) => setForm({ ...form, status })} options={inventoryStatusOptions} />
             <div className="form-summary">未分配：<strong>{ton(unallocated)}</strong> 吨</div>
             <div className="form-actions">
@@ -264,10 +248,6 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
           hint={`显示 ${visibleInventoryRows.length} / ${inventoryRows.length} 条`}
           actions={(
             <div className="page-actions">
-              <div className="result-tabs" role="tablist" aria-label="库存视图">
-                <button className={viewMode === 'list' ? 'result-tab result-tab--active' : 'result-tab'} type="button" onClick={() => setViewMode('list')}>列表</button>
-                <button className={viewMode === 'matrix' ? 'result-tab result-tab--active' : 'result-tab'} type="button" onClick={() => setViewMode('matrix')}>矩阵</button>
-              </div>
               <button
                 className="secondary-button"
                 type="button"
@@ -282,19 +262,18 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
             </div>
           )}
         >
-          {viewMode === 'list' ? (
-            <DataTable
-              rows={visibleInventoryRows as unknown as Record<string, unknown>[]}
-              controlMode
-              sort={sort}
-              onSort={(field) => setSort((prev) => nextTableSort(prev, field as InventorySortField))}
-              controlSummary={(
-                <TableControlSummary
-                  sortLabel={`${inventorySortLabels[sort.field]}${sort.direction === 'asc' ? '升序' : '降序'}`}
-                  filters={activeInventoryFilters}
-                />
-              )}
-              columns={[
+          <DataTable
+            rows={visibleInventoryRows as unknown as Record<string, unknown>[]}
+            controlMode
+            sort={sort}
+            onSort={(field) => setSort((prev) => nextTableSort(prev, field as InventorySortField))}
+            controlSummary={(
+              <TableControlSummary
+                sortLabel={`${inventorySortLabels[sort.field]}${sort.direction === 'asc' ? '升序' : '降序'}`}
+                filters={activeInventoryFilters}
+              />
+            )}
+            columns={[
               {
                 key: 'warehouse',
                 title: '仓库',
@@ -329,11 +308,7 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
               },
               { key: 'onHand', title: '库存余量', render: (row) => <button className="cell-edit-button" type="button" onClick={() => openInventory(row as unknown as InventoryDisplayRow)}>{ton(row.on_hand_qty_ton)}</button> },
               { key: 'allocated', title: '已分配', render: (row) => ton(row.allocated_qty_ton) },
-              { key: 'frozen', title: '冻结', render: (row) => ton(row.frozen_qty_ton) },
               { key: 'available', title: '未分配', render: (row) => ton(row.available_qty_ton) },
-              { key: 'safety', title: '安全库存', render: (row) => ton(row.safety_stock_qty_ton) },
-              { key: 'consumption', title: '日消耗', render: (row) => ton(row.daily_consumption_ton) },
-              { key: 'runway', title: '见底天数', render: (row) => row.runway_days ? `${row.runway_days} 天` : '-' },
               { key: 'updated', title: '更新', sortField: 'updated', render: (row) => compactDateTime(String(row.update_time)) },
               {
                 key: 'status',
@@ -358,23 +333,7 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
                 </span>
               ) },
               ]}
-            />
-          ) : (
-            <DataTable
-              rows={productOptions as unknown as Record<string, unknown>[]}
-              columns={[
-                { key: 'product', title: '产品', render: (row) => String(row.product_name) },
-                ...warehouseOptions.map((warehouse) => ({
-                  key: warehouse.id,
-                  title: warehouse.warehouse_name,
-                  render: (row: Record<string, unknown>) => {
-                    const inventory = inventoryRows.find((item) => item.product_id === row.id && item.warehouse_id === warehouse.id)
-                    return inventory?.runway_days ? `${inventory.runway_days} 天` : '-'
-                  },
-                })),
-              ]}
-            />
-          )}
+          />
         </Panel>
       </div>
     </Page>

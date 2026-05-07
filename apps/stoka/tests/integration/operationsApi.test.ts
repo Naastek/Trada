@@ -133,7 +133,7 @@ describe('operations api', () => {
       .patch('/api/inventories/INV-EDIT')
       .send({ onHandQtyTon: 120, allocatedQtyTon: 20, frozenQtyTon: 5, safetyStockQtyTon: 10, status: 'normal' })
       .expect(200)
-    expect(inventory.body.row.availableQtyTon).toBe('85.000')
+    expect(inventory.body.row.availableQtyTon).toBe('95.000')
 
     const sharedVessel = 'VESSEL-ALPHA-01'
     await agent

@@ -51,7 +51,7 @@ export async function upsertInventory(pool: Queryable, userId: string | undefine
     const allocated = numberField(input.allocatedQtyTon)
     const frozen = numberField(input.frozenQtyTon)
     const safety = numberField(input.safetyStockQtyTon)
-    const available = onHand - allocated - frozen - safety
+    const available = onHand - allocated - frozen
     if (available < 0) {
       badRequest('可用库存不能小于 0')
     }
