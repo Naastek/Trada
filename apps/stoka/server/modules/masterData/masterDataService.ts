@@ -340,18 +340,14 @@ export async function createCustomer(pool: Queryable, userId: string | undefined
     id,
     customerCode: String(input.customerCode || id),
     customerName: String(input.customerName),
-    demandMode: String(input.demandMode ?? 'estimated_precise'),
-    defaultForecastMethod: input.defaultForecastMethod ? String(input.defaultForecastMethod) : null,
   }
   await pool.query(
-    `insert into customers (id, customer_code, customer_name, demand_mode, default_forecast_method)
-     values ($1, $2, $3, $4, $5)`,
+    `insert into customers (id, customer_code, customer_name)
+     values ($1, $2, $3)`,
     [
       payload.id,
       payload.customerCode,
       payload.customerName,
-      payload.demandMode,
-      payload.defaultForecastMethod,
     ],
   )
   await logOperation(pool, { userId, actionType: 'create', objectType: 'customer', objectId: id, newValue: payload })
@@ -371,28 +367,17 @@ export async function updateCustomer(
     id,
     customerCode: String(input.customerCode ?? oldValue.customer_code),
     customerName: String(input.customerName ?? oldValue.customer_name),
-    demandMode: String(input.demandMode ?? oldValue.demand_mode),
-    defaultForecastMethod:
-      input.defaultForecastMethod === undefined
-        ? oldValue.default_forecast_method
-        : input.defaultForecastMethod
-          ? String(input.defaultForecastMethod)
-          : null,
   }
   await pool.query(
     `update customers
      set customer_code = $2,
          customer_name = $3,
-         demand_mode = $4,
-         default_forecast_method = $5,
          updated_at = now()
      where id = $1`,
     [
       payload.id,
       payload.customerCode,
       payload.customerName,
-      payload.demandMode,
-      payload.defaultForecastMethod,
     ],
   )
   await logOperation(pool, {

@@ -48,8 +48,6 @@ export const customers = pgTable('customers', {
   id: text('id').primaryKey(),
   customerCode: text('customer_code').notNull().unique(),
   customerName: text('customer_name').notNull(),
-  demandMode: text('demand_mode').notNull().default('estimated_precise'),
-  defaultForecastMethod: text('default_forecast_method'),
   ...timestamps,
 })
 

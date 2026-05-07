@@ -4,6 +4,20 @@ import { createTestPool } from '../fixtures/testDb'
 import { seedDatabase } from '../../server/db/seed'
 import { hashPassword, verifyPassword } from '../../server/modules/auth/password'
 
+function sortZh(values: string[]) {
+  return [...values].sort((left, right) => left.localeCompare(right, 'zh-Hans-CN'))
+}
+
+function groupDcNamesByWarehouse(rows: Array<{ dc_name: string; warehouse_id: string }>) {
+  const grouped: Record<string, string[]> = {}
+  for (const row of rows) {
+    const dcName = row.dc_name.replace(/^塔斯汀/, '').replace(/\s*DC$/i, '').trim()
+    grouped[row.warehouse_id] = grouped[row.warehouse_id] ?? []
+    grouped[row.warehouse_id].push(dcName)
+  }
+  return Object.fromEntries(Object.entries(grouped).map(([warehouseId, dcNames]) => [warehouseId, sortZh(dcNames)]))
+}
+
 describe('seed data', () => {
   it('creates products, customers, bindings, owned DCs, warehouses, routes and admin user', async () => {
     const pool = await createTestPool()
@@ -58,6 +72,22 @@ describe('seed data', () => {
        where customer_id = 'CUST-001'
        order by id`,
     )
+    const legacyTastienSampleDcs = await pool.query(
+      `select count(*)::int as count
+       from customer_dcs
+       where customer_id = 'CUST-001'
+         and id in ('TST-DC-001', 'TST-DC-002', 'TST-DC-003', 'TST-DC-004', 'TST-DC-005')`,
+    )
+    const tastienCityRoutes = await pool.query<{ dc_name: string; warehouse_id: string }>(
+      `select dc.dc_name, r.warehouse_id
+       from customer_dcs dc
+       join customer_dc_warehouse_routes r on r.customer_id = dc.customer_id and r.dc_id = dc.id
+       where dc.customer_id = 'CUST-001'
+         and dc.status = 'active'
+         and r.route_role = 'default'
+         and r.status = 'active'
+       order by dc.dc_code`,
+    )
     const backupRoutes = await pool.query(
       "select count(*)::int as count from customer_dc_warehouse_routes where route_role = 'backup'",
     )
@@ -95,7 +125,7 @@ describe('seed data', () => {
     expect(customers.rows[0].count).toBe(2)
 	    expect(bindings.rows[0].count).toBe(2)
 	    expect(seededBindings.rows).toEqual([{ id: 'PCB-SKU-001-CUST-001' }, { id: 'PCB-SKU-002-CUST-002' }])
-    expect(dcs.rows[0].count).toBe(38)
+    expect(dcs.rows[0].count).toBe(54)
     expect(warehouses.rows[0].count).toBe(10)
     expect(warehousePorts.rows.map((row) => row.port_name)).toEqual([
       '福建厦门',
@@ -122,9 +152,18 @@ describe('seed data', () => {
       '江苏南京仓',
     ])
     expect(new Set(warehousePorts.rows.map((row) => row.warehouse_type))).toEqual(new Set(['星双耀港口大仓']))
-    expect(defaultRoutes.rows[0].count).toBe(38)
+    expect(defaultRoutes.rows[0].count).toBe(54)
     expect(activeDefaultRoutesByDc.rows.every((row) => Number(row.count) === 1)).toBe(true)
-    expect(tastienDemandSplitRatios.rows.map((row) => Number(row.demand_split_ratio))).toEqual([20, 20, 20, 20, 20])
+    expect(tastienDemandSplitRatios.rows.map((row) => Number(row.demand_split_ratio))).toEqual(Array(21).fill(0))
+    expect(legacyTastienSampleDcs.rows[0].count).toBe(0)
+    expect(groupDcNamesByWarehouse(tastienCityRoutes.rows)).toEqual({
+      'WH-001': sortZh(['苏州', '嘉兴', '丽水', '南京']),
+      'WH-002': sortZh(['咸阳', '南昌', '合肥', '驻马店', '郑州']),
+      'WH-003': ['赣州'],
+      'WH-004': sortZh(['天津', '北京', '沈阳', '长春', '哈尔滨', '呼和浩特', '乌鲁木齐']),
+      'WH-005': sortZh(['济南', '徐州', '青岛']),
+      'WH-007': ['兰州'],
+    })
     expect(inactiveZhengxinSampleDcs.rows[0].count).toBe(0)
     expect(zhengxinCityRoutes.rows).toEqual([
       { dc_name: '正新鸡排长沙 DC', warehouse_id: 'WH-002' },
@@ -182,7 +221,7 @@ describe('seed data', () => {
     await pool.query(
       `update customer_dc_warehouse_routes
        set route_role = 'backup', priority = 9, status = 'inactive'
-       where id = 'ROUTE-TST-DC-001-WH-001'`,
+       where id = 'ROUTE-TST-DC-SUZHOU-WH-001'`,
     )
 
     await seedDatabase(pool)
@@ -203,9 +242,42 @@ describe('seed data', () => {
 
     const route = await pool.query(
       `select route_role, priority, status
-       from customer_dc_warehouse_routes where id = 'ROUTE-TST-DC-001-WH-001'`,
+       from customer_dc_warehouse_routes where id = 'ROUTE-TST-DC-SUZHOU-WH-001'`,
     )
     expect(route.rows[0]).toMatchObject({ route_role: 'backup', priority: 9, status: 'inactive' })
+  })
+
+  it('hard deletes legacy Tastien sample DCs when seed runs against existing data', async () => {
+    const pool = await createTestPool()
+
+    await pool.query(
+      `insert into customer_dcs (id, customer_id, dc_code, dc_name, region, safety_stock_ratio, demand_split_ratio, status)
+       values ('TST-DC-001', 'CUST-001', 'TST-DC-001', '塔斯汀华东 DC', '未分区', 0, 20, 'active')`,
+    )
+    await pool.query(
+      `insert into customer_dc_warehouse_routes
+        (id, customer_id, dc_id, warehouse_id, route_role, priority, transport_days, status)
+       values ('ROUTE-TST-DC-001-WH-001', 'CUST-001', 'TST-DC-001', 'WH-001', 'default', 1, 2, 'active')`,
+    )
+    await pool.query("delete from seed_data_migrations where migration_name = 'tastien_city_dc_default_routes_2026_05_07'")
+
+    await seedDatabase(pool)
+
+    const legacyRows = await pool.query(
+      `select id
+       from customer_dcs
+       where customer_id = 'CUST-001'
+         and id in ('TST-DC-001', 'TST-DC-002', 'TST-DC-003', 'TST-DC-004', 'TST-DC-005')`,
+    )
+    const legacyRoutes = await pool.query(
+      `select id
+       from customer_dc_warehouse_routes
+       where customer_id = 'CUST-001'
+         and dc_id in ('TST-DC-001', 'TST-DC-002', 'TST-DC-003', 'TST-DC-004', 'TST-DC-005')`,
+    )
+
+    expect(legacyRows.rows).toEqual([])
+    expect(legacyRoutes.rows).toEqual([])
   })
 
 	  it('does not recreate a deleted customer supplied product when seed runs again', async () => {

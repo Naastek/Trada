@@ -24,7 +24,7 @@ describe('calculation flow', () => {
         planEndDate: '2026-06-20',
         totalQtyTon: 500,
         planningBufferPct: 100,
-        splits: [{ dcId: 'TST-DC-002', splitQtyTon: 500 }],
+        splits: [{ dcId: 'TST-DC-GANZHOU', splitQtyTon: 500 }],
       })
       .expect(201)
 
@@ -54,7 +54,7 @@ describe('calculation flow', () => {
 
     expect(result.body.rows).toHaveLength(1)
     expect(result.body.rows[0].customerName).toBe('塔斯汀')
-    expect(result.body.rows[0].dcName).toContain('华南 DC')
+    expect(result.body.rows[0].dcName).toContain('赣州 DC')
     expect(result.body.rows[0].productName).toBe('土维艺起酥油')
     expect(result.body.rows[0].requiredQtyTon).toBe('500.000')
     expect(result.body.rows[0].allocatedQtyTon).toBe('400.000')
@@ -75,7 +75,7 @@ describe('calculation flow', () => {
         planEndDate: '2026-06-20',
         totalQtyTon: 16,
         planningBufferPct: 100,
-        splits: [{ dcId: 'TST-DC-001', splitQtyTon: 16 }],
+        splits: [{ dcId: 'TST-DC-SUZHOU', splitQtyTon: 16 }],
       })
       .expect(201)
     await agent.delete('/api/product-customer-bindings/PCB-SKU-001-CUST-001').expect(200)
@@ -104,13 +104,13 @@ describe('calculation flow', () => {
         planEndDate: '2026-06-20',
         totalQtyTon: 100,
         planningBufferPct: 110,
-        splits: [{ dcId: 'TST-DC-001', splitQtyTon: 100 }],
+        splits: [{ dcId: 'TST-DC-SUZHOU', splitQtyTon: 100 }],
       })
       .expect(201)
     await pool.query(
       `insert into customer_dc_warehouse_routes
         (id, customer_id, dc_id, warehouse_id, route_role, priority, transport_days, status)
-       values ('ROUTE-TST-DC-001-WH-002-BACKUP', 'CUST-001', 'TST-DC-001', 'WH-002', 'backup', 2, 2, 'active')
+       values ('ROUTE-TST-DC-SUZHOU-WH-002-BACKUP', 'CUST-001', 'TST-DC-SUZHOU', 'WH-002', 'backup', 2, 2, 'active')
        on conflict do nothing`,
     )
     await agent
@@ -173,7 +173,7 @@ describe('calculation flow', () => {
       .post('/api/actual-pickups')
       .send({
         customerId: 'CUST-001',
-        dcId: 'TST-DC-001',
+        dcId: 'TST-DC-SUZHOU',
         productId: 'SKU-001',
         outboundDate: '2026-04-30',
         qtyTon: 480,
@@ -183,7 +183,7 @@ describe('calculation flow', () => {
       .post('/api/actual-pickups')
       .send({
         customerId: 'CUST-001',
-        dcId: 'TST-DC-002',
+        dcId: 'TST-DC-GANZHOU',
         productId: 'SKU-001',
         outboundDate: '2026-04-30',
         qtyTon: 8,
@@ -199,7 +199,7 @@ describe('calculation flow', () => {
         planEndDate: '2026-06-20',
         totalQtyTon: 64,
         planningBufferPct: 100,
-        splits: [{ dcId: 'TST-DC-001', splitQtyTon: 64 }],
+        splits: [{ dcId: 'TST-DC-SUZHOU', splitQtyTon: 64 }],
       })
       .expect(201)
     await agent.post('/api/calculation/run').send({ today: '2026-05-01' }).expect(200)

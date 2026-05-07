@@ -12,8 +12,6 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
     id: string
     customerCode: string
     customerName: string
-    demandMode: string
-    defaultForecastMethod: string
   }
   type BindingForm = {
     productId: string
@@ -41,7 +39,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
   }
 
   const [selectedCustomerId, setSelectedCustomerId] = useState(data.customers[0]?.id ?? '')
-  const blankCustomer: CustomerForm = { id: '', customerCode: '', customerName: '', demandMode: 'estimated_precise', defaultForecastMethod: '' }
+  const blankCustomer: CustomerForm = { id: '', customerCode: '', customerName: '' }
   const blankBinding: BindingForm = { productId: '', customerId: selectedCustomerId }
   const blankDc: DcForm = {
     id: '',
@@ -158,6 +156,34 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
       routeSort.field !== 'dc' ||
       routeSort.direction !== 'asc',
   )
+
+  function customerActiveBindings(customerId: string) {
+    return data.bindings.filter((row) =>
+      row.customer_id === customerId &&
+      data.products.some((product) => product.id === row.product_id && product.status === 'active'),
+    )
+  }
+
+  function customerActiveDcs(customerId: string) {
+    return data.dcs.filter((row) => row.customer_id === customerId && row.status === 'active')
+  }
+
+  function configuredActiveDcCount(customerId: string) {
+    const activeRouteDcIds = new Set(
+      data.routes
+        .filter((row) => row.customer_id === customerId && row.status === 'active')
+        .map((row) => row.dc_id),
+    )
+    return customerActiveDcs(customerId).filter((dcRow) => activeRouteDcIds.has(dcRow.id)).length
+  }
+
+  function customerDemandSplitTotal(customerId: string) {
+    return customerActiveDcs(customerId).reduce(
+      (total, dcRow) => total + Number(dcRow.demand_split_ratio ?? 0),
+      0,
+    )
+  }
+
   function openCustomer(row?: Customer) {
     setEditingCustomerId(row?.id ?? null)
     setCustomer(
@@ -166,8 +192,6 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
             id: row.id,
             customerCode: row.customer_code,
             customerName: row.customer_name,
-            demandMode: row.demand_mode,
-            defaultForecastMethod: row.default_forecast_method ?? '',
           }
         : blankCustomer,
     )
@@ -328,10 +352,6 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
               }
             }}>
               <Field label="客户名称" required value={customer.customerName} onChange={(customerName) => setCustomer({ ...customer, customerName })} />
-              <SelectField label="需求模式" value={customer.demandMode} onChange={(demandMode) => setCustomer({ ...customer, demandMode })} options={[
-                { value: 'estimated_precise', label: '预估 + 精确' },
-                { value: 'historical_manual', label: '历史预测 + 人工调整' },
-              ]} />
               <div className="form-actions">
                 <button className="primary-button">{editingCustomerId ? '保存客户' : '新增客户'}</button>
                 <button className="secondary-button" type="button" onClick={() => setShowCustomerModal(false)}>取消</button>
@@ -383,19 +403,21 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
 
         <Panel
           title="客户列表"
-          hint="先维护客户主数据，再在下方选择客户查看配置"
+          hint="选择客户后，在下方维护供应 SKU、客户 DC 与服务大仓"
           actions={<button className="primary-button" type="button" onClick={() => openCustomer()}><Plus size={15} />新增客户</button>}
         >
+          <Message value={message} />
             <DataTable rows={data.customers as unknown as Record<string, unknown>[]} columns={[
               { key: 'name', title: '客户名称', render: (row) => editingCustomerId === row.id ? (
                 <input className="table-input table-input--wide" required value={customer.customerName} onChange={(event) => setCustomer({ ...customer, customerName: event.target.value })} />
               ) : String(row.customer_name) },
-              { key: 'mode', title: '需求模式', render: (row) => editingCustomerId === row.id ? (
-                <select className="table-input table-input--wide" value={customer.demandMode} onChange={(event) => setCustomer({ ...customer, demandMode: event.target.value })}>
-                  <option value="estimated_precise">预估 + 精确</option>
-                  <option value="historical_manual">历史预测 + 人工调整</option>
-                </select>
-              ) : row.demand_mode === 'historical_manual' ? '历史预测 + 人工调整' : '预估 + 精确' },
+              { key: 'supplied', title: '供应 SKU', render: (row) => `${customerActiveBindings(String(row.id)).length} 个 SKU` },
+              { key: 'activeDcs', title: '启用 DC', render: (row) => `${customerActiveDcs(String(row.id)).length} 个启用 DC` },
+              { key: 'warehouses', title: '服务大仓', render: (row) => {
+                const activeDcCount = customerActiveDcs(String(row.id)).length
+                return `${configuredActiveDcCount(String(row.id))}/${activeDcCount} 已配置`
+              } },
+              { key: 'split', title: 'DC 分摊', render: (row) => `${ratio(customerDemandSplitTotal(String(row.id)))}%` },
               { key: 'action', title: '操作', render: (row) => editingCustomerId === row.id ? (
                 <span className="table-actions">
                   <button className="text-action" type="button" onClick={() => void saveCustomerRow()}>保存</button>
@@ -417,27 +439,6 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
                 </span>
               ) },
             ]} />
-        </Panel>
-
-        <Panel title="切换客户" hint="控制下方配置与映射显示">
-          <Message value={message} />
-          <div className="customer-switcher" role="group" aria-label="切换客户">
-            {data.customers.length === 0 ? (
-              <p className="empty-inline">暂无客户，请先新增客户</p>
-            ) : data.customers.map((row) => (
-              <button
-                key={row.id}
-                className={selectedCustomerId === row.id ? 'customer-switch-option customer-switch-option--active' : 'customer-switch-option'}
-                type="button"
-                aria-label={`切换客户到 ${row.customer_name}`}
-                aria-pressed={selectedCustomerId === row.id}
-                onClick={() => setSelectedCustomerId(row.id)}
-              >
-                <strong>{row.customer_name}</strong>
-                <span>{row.customer_code}</span>
-              </button>
-            ))}
-          </div>
         </Panel>
 
         <Panel title={selectedCustomer ? `${selectedCustomer.customer_name} 配置` : '客户配置'} hint="当前客户的供应产品、客户 DC 与服务大仓">

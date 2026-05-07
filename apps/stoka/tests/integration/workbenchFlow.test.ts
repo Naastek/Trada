@@ -24,7 +24,7 @@ describe('workbench coverage and actual pickup flow', () => {
       .post('/api/actual-pickups')
       .send({
         customerId: 'CUST-001',
-        dcId: 'TST-DC-001',
+        dcId: 'TST-DC-SUZHOU',
         productId: 'SKU-001',
         outboundDate: '2026-05-10',
         qtyTon: 8,
@@ -35,7 +35,7 @@ describe('workbench coverage and actual pickup flow', () => {
       `select 1
        from demand_plans
        where customer_id = 'CUST-001'
-         and dc_id = 'TST-DC-001'
+         and dc_id = 'TST-DC-SUZHOU'
          and product_id = 'SKU-001'`,
     )
     expect(demandRows.rowCount).toBe(0)
@@ -56,7 +56,7 @@ describe('workbench coverage and actual pickup flow', () => {
         planEndDate: '2026-05-12',
         totalQtyTon: 16,
         planningBufferPct: 100,
-        splits: [{ dcId: 'TST-DC-001', splitQtyTon: 16 }],
+        splits: [{ dcId: 'TST-DC-SUZHOU', splitQtyTon: 16 }],
       })
       .expect(201)
     await agent
@@ -75,7 +75,7 @@ describe('workbench coverage and actual pickup flow', () => {
         planEndDate: '2026-05-19',
         totalQtyTon: 32,
         planningBufferPct: 100,
-        splits: [{ dcId: 'TST-DC-001', splitQtyTon: 32 }],
+        splits: [{ dcId: 'TST-DC-SUZHOU', splitQtyTon: 32 }],
       })
       .expect(201)
     await agent.post('/api/calculation/run').send({ today: '2026-05-06' }).expect(200)

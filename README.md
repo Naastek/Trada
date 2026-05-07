@@ -14,6 +14,7 @@ Trada 是 FormDesk、Stoka 和 PassAuth 共享 platform/auth host 的统一 Code
 - `docs/`：迁移记录、运维文档、设计文档和执行计划。
 - `docs/architecture/auth-boundaries.md`：统一认证、账号中心、账号迁移和跨模块身份边界。
 - `docs/domain/stoka-rules.md`：Stoka 业务、计算、权限、备份和 UI 规则。
+- `docs/user/stoka-user-guide.md`：Stoka 面向使用者的操作说明书。
 - `docs/ui/trada-ui-design-system.md`：PassAuth、FormDesk、Stoka 和未来新软件的统一 UI 设计规范与接入规范。
 - `docs/ops/online-dual-app-runbook.md`：当前线上双应用验证和服务信息。
 - `.codex-local/`：本地 Codex 备份和会话记录，不进入版本控制。

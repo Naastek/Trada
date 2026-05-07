@@ -824,8 +824,6 @@ describe('App account management', () => {
             id: 'CUST-001',
             customer_code: 'CUST-001',
 	            customer_name: '塔斯汀',
-	            demand_mode: 'estimated_precise',
-	            default_forecast_method: null,
 	          },
 	        ])
 	      }
@@ -874,8 +872,6 @@ describe('App account management', () => {
             id: 'CUST-001',
             customer_code: 'CUST-001',
             customer_name: '塔斯汀',
-            demand_mode: 'estimated_precise',
-            default_forecast_method: null,
             status: 'active',
           },
         ])
@@ -938,7 +934,7 @@ describe('App account management', () => {
     expect(within(dcRow).queryByText('33')).not.toBeInTheDocument()
   })
 
-  it('orders the customer center as list, switcher, then selected customer details', async () => {
+  it('uses the customer list as the selector and removes legacy demand mode labels', async () => {
     window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'customers')
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
@@ -958,16 +954,12 @@ describe('App account management', () => {
             id: 'CUST-001',
             customer_code: 'CUST-001',
             customer_name: '塔斯汀',
-            demand_mode: 'estimated_precise',
-            default_forecast_method: null,
             status: 'active',
           },
           {
             id: 'CUST-002',
             customer_code: 'CUST-002',
             customer_name: '正新鸡排',
-            demand_mode: 'historical_manual',
-            default_forecast_method: null,
             status: 'active',
           },
         ])
@@ -1068,21 +1060,29 @@ describe('App account management', () => {
 
     expect(await screen.findByRole('heading', { name: '客户工作台' })).toBeInTheDocument()
     const customerListHeading = await screen.findByRole('heading', { name: '客户列表' })
-    const switchHeading = screen.getByRole('heading', { name: '切换客户' })
     const selectedConfigHeading = await screen.findByRole('heading', { name: '塔斯汀 配置' })
     const mappingHeading = screen.getByRole('heading', { name: '客户 DC 与默认供应商映射' })
     const isBefore = (first: HTMLElement, second: HTMLElement) =>
       Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING)
 
-    expect(isBefore(customerListHeading, switchHeading)).toBe(true)
-    expect(isBefore(switchHeading, selectedConfigHeading)).toBe(true)
+    expect(screen.queryByRole('heading', { name: '切换客户' })).not.toBeInTheDocument()
+    expect(screen.queryByText('需求模式')).not.toBeInTheDocument()
+    expect(screen.queryByText('预估 + 精确')).not.toBeInTheDocument()
+    expect(screen.queryByText('历史预测 + 人工调整')).not.toBeInTheDocument()
     expect(isBefore(selectedConfigHeading, mappingHeading)).toBe(true)
+    expect(isBefore(customerListHeading, selectedConfigHeading)).toBe(true)
 
-    const zhengxinSwitch = screen.getByRole('button', { name: '切换客户到 正新鸡排' })
-    await userEvent.click(zhengxinSwitch)
+    const tastiRow = screen.getByRole('row', { name: /塔斯汀/ })
+    expect(within(tastiRow).getByText('1 个 SKU')).toBeInTheDocument()
+    expect(within(tastiRow).getByText('1 个启用 DC')).toBeInTheDocument()
+    expect(within(tastiRow).getByText('1/1 已配置')).toBeInTheDocument()
+    expect(within(tastiRow).getByText('50%')).toBeInTheDocument()
+
+    const zhengxinSelector = screen.getByRole('button', { name: '在客户列表选择 正新鸡排' })
+    await userEvent.click(zhengxinSelector)
 
     expect(await screen.findByRole('heading', { name: '正新鸡排 配置' })).toBeInTheDocument()
-    expect(zhengxinSwitch).toHaveAttribute('aria-pressed', 'true')
+    expect(zhengxinSelector).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('uses the normal product delete action for permanent SKU deletion', async () => {

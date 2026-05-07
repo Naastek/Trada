@@ -32,8 +32,6 @@ CREATE TABLE IF NOT EXISTS customers (
   id text PRIMARY KEY,
   customer_code text NOT NULL UNIQUE,
   customer_name text NOT NULL,
-  demand_mode text NOT NULL DEFAULT 'estimated_precise',
-  default_forecast_method text,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );

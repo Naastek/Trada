@@ -19,8 +19,8 @@ const products = [
 ] as const
 
 const customers = [
-  ['CUST-001', 'CUST-001', '塔斯汀', 'estimated_precise'],
-  ['CUST-002', 'CUST-002', '正新鸡排', 'historical_manual'],
+  ['CUST-001', 'CUST-001', '塔斯汀'],
+  ['CUST-002', 'CUST-002', '正新鸡排'],
 ] as const
 
 const productCustomerBindings = [
@@ -28,12 +28,36 @@ const productCustomerBindings = [
   ['PCB-SKU-002-CUST-002', 'SKU-002', 'CUST-002'],
 ] as const
 
-const customerDcTemplates = [
+const legacyCustomerDcTemplates = [
   ['001', '华东 DC', 'WH-001'],
   ['002', '华南 DC', 'WH-003'],
   ['003', '华北 DC', 'WH-004'],
   ['004', '华中 DC', 'WH-002'],
   ['005', '西南 DC', 'WH-007'],
+] as const
+
+const tastienCityDcRoutes = [
+  ['SUZHOU', '苏州', 'WH-001'],
+  ['JIAXING', '嘉兴', 'WH-001'],
+  ['LISHUI', '丽水', 'WH-001'],
+  ['NANJING', '南京', 'WH-001'],
+  ['LANZHOU', '兰州', 'WH-007'],
+  ['XIANYANG', '咸阳', 'WH-002'],
+  ['NANCHANG', '南昌', 'WH-002'],
+  ['HEFEI', '合肥', 'WH-002'],
+  ['ZHUMADIAN', '驻马店', 'WH-002'],
+  ['ZHENGZHOU', '郑州', 'WH-002'],
+  ['TIANJIN', '天津', 'WH-004'],
+  ['BEIJING', '北京', 'WH-004'],
+  ['SHENYANG', '沈阳', 'WH-004'],
+  ['CHANGCHUN', '长春', 'WH-004'],
+  ['HARBIN', '哈尔滨', 'WH-004'],
+  ['HUHEHAOTE', '呼和浩特', 'WH-004'],
+  ['WULUMUQI', '乌鲁木齐', 'WH-004'],
+  ['JINAN', '济南', 'WH-005'],
+  ['XUZHOU', '徐州', 'WH-005'],
+  ['QINGDAO', '青岛', 'WH-005'],
+  ['GANZHOU', '赣州', 'WH-003'],
 ] as const
 
 const zhengxinCityDcRoutes = [
@@ -88,6 +112,7 @@ const warehouses = [
 const warehousePortSeedMigration = 'warehouse_port_warehouse_type_2026_04_30'
 const warehouseTypeRenameMigration = 'warehouse_type_rename_2026_04_30'
 const warehouseDefaultRouteCleanupMigration = 'warehouse_default_route_cleanup_2026_04_30'
+const tastienCityDcDefaultRoutesMigration = 'tastien_city_dc_default_routes_2026_05_07'
 const zhengxinCityDcDefaultRoutesMigration = 'zx_city_dc_default_routes_2026_04_30'
 const tastienDemandSplitRatioMigration = 'tastien_dc_demand_split_ratio_2026_04_30'
 const futureSupplyParameterLabelMigration = 'future_supply_parameter_label_2026_04_30'
@@ -295,7 +320,7 @@ async function applyWarehouseDefaultRouteCleanup(pool: Queryable): Promise<void>
 
   for (const customer of customers) {
     const prefix = customer[0] === 'CUST-001' ? 'TST' : 'ZX'
-    for (const dcTemplate of customerDcTemplates) {
+    for (const dcTemplate of legacyCustomerDcTemplates) {
       const dcId = `${prefix}-DC-${dcTemplate[0]}`
       const desiredWarehouseId = dcTemplate[2]
       await pool.query(
@@ -327,6 +352,73 @@ async function applyWarehouseDefaultRouteCleanup(pool: Queryable): Promise<void>
      values ($1)
      on conflict (migration_name) do nothing`,
     [warehouseDefaultRouteCleanupMigration],
+  )
+}
+
+async function applyTastienCityDcDefaultRoutes(pool: Queryable): Promise<void> {
+  await ensureSeedDataMigrationsTable(pool)
+  const applied = await pool.query('select 1 from seed_data_migrations where migration_name = $1', [
+    tastienCityDcDefaultRoutesMigration,
+  ])
+  if (applied.rowCount && applied.rowCount > 0) {
+    return
+  }
+
+  await pool.query(
+    `delete from customer_dc_warehouse_routes
+     where customer_id = 'CUST-001'
+       and dc_id in ('TST-DC-001', 'TST-DC-002', 'TST-DC-003', 'TST-DC-004', 'TST-DC-005')`,
+  )
+  await pool.query(
+    `delete from customer_dcs
+     where customer_id = 'CUST-001'
+       and id in ('TST-DC-001', 'TST-DC-002', 'TST-DC-003', 'TST-DC-004', 'TST-DC-005')`,
+  )
+
+  for (const [code, cityName, warehouseId] of tastienCityDcRoutes) {
+    const dcId = `TST-DC-${code}`
+    await pool.query(
+      `insert into customer_dcs (id, customer_id, dc_code, dc_name, region, safety_stock_ratio, demand_split_ratio, status)
+       values ($1, 'CUST-001', $1, $2, '未分区', 0, 0, 'active')
+       on conflict (customer_id, dc_code) do update
+       set dc_name = excluded.dc_name,
+           region = excluded.region,
+           safety_stock_ratio = excluded.safety_stock_ratio,
+           demand_split_ratio = excluded.demand_split_ratio,
+           status = 'active',
+           updated_at = now()`,
+      [dcId, `塔斯汀${cityName} DC`],
+    )
+    await pool.query(
+      `insert into customer_dc_warehouse_routes
+        (id, customer_id, dc_id, warehouse_id, route_role, priority, transport_days, status)
+       values ($1, 'CUST-001', $2, $3, 'default', 1, 2, 'active')
+       on conflict (customer_id, dc_id, warehouse_id) do update
+       set route_role = 'default',
+           priority = 1,
+           transport_days = 2,
+           status = 'active',
+           updated_at = now()`,
+      [`ROUTE-${dcId}-${warehouseId}`, dcId, warehouseId],
+    )
+    await pool.query(
+      `update customer_dc_warehouse_routes
+       set status = 'inactive',
+           updated_at = now()
+       where customer_id = 'CUST-001'
+         and dc_id = $1
+         and route_role = 'default'
+         and warehouse_id <> $2
+         and status = 'active'`,
+      [dcId, warehouseId],
+    )
+  }
+
+  await pool.query(
+    `insert into seed_data_migrations (migration_name)
+     values ($1)
+     on conflict (migration_name) do nothing`,
+    [tastienCityDcDefaultRoutesMigration],
   )
 }
 
@@ -630,8 +722,8 @@ export async function seedDatabase(pool: Queryable = createPool(), options: Seed
 
   for (const customer of customers) {
     await pool.query(
-      `insert into customers (id, customer_code, customer_name, demand_mode)
-       values ($1, $2, $3, $4)
+      `insert into customers (id, customer_code, customer_name)
+       values ($1, $2, $3)
        on conflict (id) do nothing`,
       [...customer],
     )
@@ -644,26 +736,24 @@ export async function seedDatabase(pool: Queryable = createPool(), options: Seed
   await applyWarehousePortSeed(pool)
   await applyWarehouseTypeRename(pool)
 
-  for (const customer of customers.filter((customer) => customer[0] === 'CUST-001')) {
-    const prefix = 'TST'
-    for (const dcTemplate of customerDcTemplates) {
-      const dcId = `${prefix}-DC-${dcTemplate[0]}`
-      await pool.query(
-        `insert into customer_dcs (id, customer_id, dc_code, dc_name, region, safety_stock_ratio, demand_split_ratio, status)
-         values ($1, $2, $3, $4, $5, 0, 20, 'active')
-         on conflict (customer_id, dc_code) do nothing`,
-        [dcId, customer[0], dcId, `${customer[2]}${dcTemplate[1]}`, '未分区'],
-      )
-      await pool.query(
-        `insert into customer_dc_warehouse_routes
-          (id, customer_id, dc_id, warehouse_id, route_role, priority, transport_days, status)
-         values ($1, $2, $3, $4, 'default', 1, 2, 'active')
-         on conflict (customer_id, dc_id, warehouse_id) do nothing`,
-        [`ROUTE-${dcId}-${dcTemplate[2]}`, customer[0], dcId, dcTemplate[2]],
-      )
-    }
+  for (const [code, cityName, warehouseId] of tastienCityDcRoutes) {
+    const dcId = `TST-DC-${code}`
+    await pool.query(
+      `insert into customer_dcs (id, customer_id, dc_code, dc_name, region, safety_stock_ratio, demand_split_ratio, status)
+       values ($1, 'CUST-001', $1, $2, '未分区', 0, 0, 'active')
+       on conflict (customer_id, dc_code) do nothing`,
+      [dcId, `塔斯汀${cityName} DC`],
+    )
+    await pool.query(
+      `insert into customer_dc_warehouse_routes
+        (id, customer_id, dc_id, warehouse_id, route_role, priority, transport_days, status)
+       values ($1, 'CUST-001', $2, $3, 'default', 1, 2, 'active')
+       on conflict (customer_id, dc_id, warehouse_id) do nothing`,
+      [`ROUTE-${dcId}-${warehouseId}`, dcId, warehouseId],
+    )
   }
 
+  await applyTastienCityDcDefaultRoutes(pool)
   await applyTastienDemandSplitRatios(pool)
   await applyWarehouseDefaultRouteCleanup(pool)
   await applyZhengxinCityDcDefaultRoutes(pool)

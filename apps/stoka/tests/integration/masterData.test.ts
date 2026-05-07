@@ -52,6 +52,35 @@ describe('master data api', () => {
     expect(logs.rows[0].count).toBeGreaterThanOrEqual(5)
   })
 
+  it('does not keep legacy demand mode fields on customer records', async () => {
+    const { app } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    const created = await agent
+      .post('/api/customers')
+      .send({
+        id: 'CUST-LEGACY-MODE',
+        customerCode: 'CUST-LEGACY-MODE',
+        customerName: '旧模式测试客户',
+        demandMode: 'historical_manual',
+        defaultForecastMethod: 'manual_split',
+      })
+      .expect(201)
+
+    expect(created.body.row).toMatchObject({
+      id: 'CUST-LEGACY-MODE',
+      customerCode: 'CUST-LEGACY-MODE',
+      customerName: '旧模式测试客户',
+    })
+    expect(created.body.row).not.toHaveProperty('demandMode')
+    expect(created.body.row).not.toHaveProperty('defaultForecastMethod')
+
+    const listed = await agent.get('/api/customers').expect(200)
+    const row = listed.body.rows.find((customer: { id: string }) => customer.id === 'CUST-LEGACY-MODE')
+    expect(row).not.toHaveProperty('demand_mode')
+    expect(row).not.toHaveProperty('default_forecast_method')
+  })
+
   it('rejects inactive status when creating a customer supplied product', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
@@ -130,9 +159,9 @@ describe('master data api', () => {
     await agent
       .post('/api/customer-dc-warehouse-routes')
       .send({
-        id: 'ROUTE-TST-DC-001-WH-002',
+        id: 'ROUTE-TST-DC-SUZHOU-WH-002',
         customerId: 'CUST-001',
-        dcId: 'TST-DC-001',
+        dcId: 'TST-DC-SUZHOU',
         warehouseId: 'WH-002',
         routeRole: 'default',
         priority: 1,
@@ -144,19 +173,19 @@ describe('master data api', () => {
       `select id, warehouse_id, status
        from customer_dc_warehouse_routes
        where customer_id = 'CUST-001'
-         and dc_id = 'TST-DC-001'
+         and dc_id = 'TST-DC-SUZHOU'
          and route_role = 'default'
        order by id`,
     )
 
     expect(routes.rows).toEqual([
-      { id: 'ROUTE-TST-DC-001-WH-001', warehouse_id: 'WH-001', status: 'inactive' },
-      { id: 'ROUTE-TST-DC-001-WH-002', warehouse_id: 'WH-002', status: 'active' },
+      { id: 'ROUTE-TST-DC-SUZHOU-WH-001', warehouse_id: 'WH-001', status: 'inactive' },
+      { id: 'ROUTE-TST-DC-SUZHOU-WH-002', warehouse_id: 'WH-002', status: 'active' },
     ])
 
     const visibleRoutes = await agent.get('/api/customer-dc-warehouse-routes').expect(200)
     expect(visibleRoutes.body.rows.some((row: { id: string; status: string }) =>
-      row.id === 'ROUTE-TST-DC-001-WH-001' && row.status === 'inactive',
+      row.id === 'ROUTE-TST-DC-SUZHOU-WH-001' && row.status === 'inactive',
     )).toBe(true)
   })
 
@@ -195,7 +224,7 @@ describe('master data api', () => {
       .post('/api/customer-dc-warehouse-routes')
       .send({
         customerId: 'CUST-001',
-        dcId: 'TST-DC-001',
+        dcId: 'TST-DC-SUZHOU',
         warehouseId: 'WH-002',
         routeRole: 'backup',
         priority: 2,
@@ -205,9 +234,9 @@ describe('master data api', () => {
     const route = await agent
       .post('/api/customer-dc-warehouse-routes')
       .send({
-        id: 'ROUTE-TST-DC-001-WH-002-ONLY',
+        id: 'ROUTE-TST-DC-SUZHOU-WH-002-ONLY',
         customerId: 'CUST-001',
-        dcId: 'TST-DC-001',
+        dcId: 'TST-DC-SUZHOU',
         warehouseId: 'WH-002',
         transportDays: 2,
       })
@@ -215,7 +244,7 @@ describe('master data api', () => {
 
     expect(route.body.row).toMatchObject({
       customerId: 'CUST-001',
-      dcId: 'TST-DC-001',
+      dcId: 'TST-DC-SUZHOU',
       warehouseId: 'WH-002',
       transportDays: 2,
     })
@@ -249,22 +278,20 @@ describe('master data api', () => {
       .patch('/api/customers/CUST-001')
       .send({
         customerName: '塔斯汀供应链',
-        demandMode: 'estimated_precise',
-        defaultForecastMethod: 'manual_split',
         status: 'active',
       })
       .expect(200)
     expect(customer.body.row.customerName).toBe('塔斯汀供应链')
 
     const route = await agent
-      .patch('/api/customer-dc-warehouse-routes/ROUTE-TST-DC-001-WH-001')
+      .patch('/api/customer-dc-warehouse-routes/ROUTE-TST-DC-SUZHOU-WH-001')
       .send({ warehouseId: 'WH-003', routeRole: 'default', priority: 3, transportDays: 5, status: 'active' })
       .expect(200)
     expect(route.body.row.warehouseId).toBe('WH-003')
     expect(route.body.row.transportDays).toBe(5)
 
     const dc = await agent
-      .patch('/api/customer-dcs/TST-DC-001')
+      .patch('/api/customer-dcs/TST-DC-SUZHOU')
       .send({ safetyStockRatio: 15, demandSplitRatio: 45 })
       .expect(200)
     expect(dc.body.row.safetyStockRatio).toBe('15.00')
@@ -272,7 +299,7 @@ describe('master data api', () => {
 
     const visibleDcs = await agent.get('/api/customer-dcs').expect(200)
     expect(
-      Number(visibleDcs.body.rows.find((row: { id: string }) => row.id === 'TST-DC-001')?.demand_split_ratio),
+      Number(visibleDcs.body.rows.find((row: { id: string }) => row.id === 'TST-DC-SUZHOU')?.demand_split_ratio),
     ).toBe(45)
 
     const logs = await pool.query(
@@ -353,7 +380,7 @@ describe('master data api', () => {
         planStartDate: '2026-06-01',
         planEndDate: '2026-06-01',
         totalQtyTon: 16,
-        splits: [{ dcId: 'TST-DC-001', splitQtyTon: 16 }],
+        splits: [{ dcId: 'TST-DC-SUZHOU', splitQtyTon: 16 }],
       })
       .expect(201)
 
@@ -417,7 +444,7 @@ describe('master data api', () => {
 
     await agent.delete('/api/products/SKU-001').expect(200)
     await agent.delete('/api/customers/CUST-002').expect(200)
-    await agent.delete('/api/customer-dcs/TST-DC-005').expect(200)
+    await agent.delete('/api/customer-dcs/TST-DC-GANZHOU').expect(200)
     await agent.delete('/api/warehouses/WH-010').expect(200)
 
     const [products, customers, dcs, warehouses] = await Promise.all([
@@ -429,12 +456,12 @@ describe('master data api', () => {
 
     expect(products.body.rows.some((row: { id: string }) => row.id === 'SKU-001')).toBe(false)
     expect(customers.body.rows.some((row: { id: string }) => row.id === 'CUST-002')).toBe(false)
-    expect(dcs.body.rows.some((row: { id: string }) => row.id === 'TST-DC-005')).toBe(false)
+    expect(dcs.body.rows.some((row: { id: string }) => row.id === 'TST-DC-GANZHOU')).toBe(false)
     expect(warehouses.body.rows.some((row: { id: string }) => row.id === 'WH-010')).toBe(false)
 
     await expect(pool.query("select 1 from products where id = 'SKU-001'")).resolves.toMatchObject({ rowCount: 0 })
     await expect(pool.query("select 1 from customers where id = 'CUST-002'")).resolves.toMatchObject({ rowCount: 0 })
-    await expect(pool.query("select 1 from customer_dcs where id = 'TST-DC-005'")).resolves.toMatchObject({ rowCount: 0 })
+    await expect(pool.query("select 1 from customer_dcs where id = 'TST-DC-GANZHOU'")).resolves.toMatchObject({ rowCount: 0 })
     await expect(pool.query("select 1 from warehouses where id = 'WH-010'")).resolves.toMatchObject({ rowCount: 0 })
   })
 
@@ -459,7 +486,7 @@ describe('master data api', () => {
       values (
         'DEM-LEGACY-CANCELLED',
         'CUST-001',
-        'TST-DC-001',
+        'TST-DC-SUZHOU',
         'SKU-001',
         'precise',
         '2026-06-10',
@@ -550,7 +577,7 @@ describe('master data api', () => {
         planStartDate: '2026-06-01',
         planEndDate: '2026-06-01',
         totalQtyTon: 16,
-        splits: [{ dcId: 'TST-DC-001', splitQtyTon: 16 }],
+        splits: [{ dcId: 'TST-DC-SUZHOU', splitQtyTon: 16 }],
       })
       .expect(201)
 

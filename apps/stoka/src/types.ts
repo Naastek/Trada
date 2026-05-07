@@ -32,8 +32,6 @@ export type Customer = {
   id: string
   customer_code: string
   customer_name: string
-  demand_mode: string
-  default_forecast_method: string | null
 }
 
 export type CustomerDc = {
