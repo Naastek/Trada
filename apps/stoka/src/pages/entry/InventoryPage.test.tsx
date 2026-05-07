@@ -85,7 +85,10 @@ describe('InventoryPage', () => {
 
     render(<InventoryPage data={data} reload={async () => undefined} />)
 
-    expect(screen.getByRole('button', { name: '下载库存模板' })).toBeInTheDocument()
+    const downloadLink = screen.getByRole('link', { name: '下载库存模板' })
+    expect(downloadLink).toHaveAttribute('href', '/api/inventories/template')
+    expect(downloadLink).toHaveAttribute('download', 'stoka-inventory-template.xlsx')
+
     await user.click(screen.getByRole('button', { name: '上传库存模板' }))
 
     const dialog = await screen.findByRole('dialog', { name: '上传库存模板' })

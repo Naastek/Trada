@@ -238,29 +238,6 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
     return body
   }
 
-  async function downloadTemplate() {
-    setMessage('')
-    try {
-      const response = await fetch(apiUrl('/api/inventories/template'), { credentials: 'include' })
-      if (!response.ok) {
-        const body = (await response.json().catch(() => null)) as { message?: string } | null
-        throw new Error(body?.message ?? '下载失败')
-      }
-      const blob = await response.blob()
-      const url = URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = 'stoka-inventory-template.xlsx'
-      document.body.appendChild(link)
-      link.click()
-      link.remove()
-      URL.revokeObjectURL(url)
-      setMessage('库存模板已下载')
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : '下载失败')
-    }
-  }
-
   async function previewImport(event: React.FormEvent) {
     event.preventDefault()
     if (!importFile) return
@@ -308,7 +285,7 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
       title="当前库存"
       action={(
         <div className="page-actions">
-          <button className="secondary-button" type="button" onClick={() => void downloadTemplate()}><Download size={15} />下载库存模板</button>
+          <a className="secondary-button" href={apiUrl('/api/inventories/template')} download="stoka-inventory-template.xlsx"><Download size={15} />下载库存模板</a>
           <button className="secondary-button" type="button" onClick={() => {
             setImportFile(null)
             setImportPreview(null)
