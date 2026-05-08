@@ -4,7 +4,7 @@ import { createId } from '../../shared/ids'
 import type { Queryable, TransactionCapable } from '../../shared/types'
 import { logOperation } from '../operationLog/operationLogService'
 
-const headers = ['模板名称', '季节', '客户名称', '仓库名称', '分摊比例%'] as const
+const headers = ['模板名称', '仓库名称', '分摊比例%'] as const
 
 type HeaderName = (typeof headers)[number]
 
@@ -44,7 +44,6 @@ type MasterWarehouse = {
 type ParsedLine = {
   rowNumber: number
   templateName: string
-  seasonLabel: string | null
   customer: MasterCustomer
   warehouse: MasterWarehouse
   ratioPct: number
@@ -69,7 +68,6 @@ export type PlanSplitTemplateImportPreview = {
   rows: Array<{
     rowNumber: number
     templateName: string
-    seasonLabel: string | null
     customerName: string
     warehouseName: string
     ratioPct: string
@@ -117,8 +115,8 @@ function ratioValue(cell: ExcelJS.Cell): number | null | 'invalid' {
   return parsed
 }
 
-function groupKey(customerId: string, templateName: string, seasonLabel: string | null) {
-  return `${customerId}\u0000${templateName.trim()}\u0000${seasonLabel ?? ''}`
+function groupKey(customerId: string, templateName: string) {
+  return `${customerId}\u0000${templateName.trim()}`
 }
 
 function templateDto(row: TemplateRow, lines: TemplateLineRow[]) {
@@ -143,9 +141,15 @@ function templateDto(row: TemplateRow, lines: TemplateLineRow[]) {
   }
 }
 
-async function getMasters(pool: Queryable) {
+async function getMasters(pool: Queryable, customerId?: string) {
   const [customers, warehouses] = await Promise.all([
-    pool.query<MasterCustomer>('select id, customer_name, customer_code from customers order by customer_code'),
+    pool.query<MasterCustomer>(
+      `select id, customer_name, customer_code
+       from customers
+       ${customerId ? 'where id = $1' : ''}
+       order by customer_code`,
+      customerId ? [customerId] : [],
+    ),
     pool.query<MasterWarehouse>(
       `select id, warehouse_name, warehouse_code
        from warehouses
@@ -154,6 +158,13 @@ async function getMasters(pool: Queryable) {
     ),
   ])
   return { customers: customers.rows, warehouses: warehouses.rows }
+}
+
+async function getSelectedCustomer(pool: Queryable, customerId: string): Promise<MasterCustomer> {
+  const { customers } = await getMasters(pool, customerId)
+  const customer = customers[0]
+  if (!customer) badRequest('请选择有效客户')
+  return customer
 }
 
 export async function listCustomerPlanSplitTemplates(pool: Queryable, filters: Record<string, unknown> = {}) {
@@ -190,14 +201,58 @@ export async function listCustomerPlanSplitTemplates(pool: Queryable, filters: R
   return templates.rows.map((row) => templateDto(row, byTemplate.get(row.id) ?? []))
 }
 
-export async function createCustomerPlanSplitTemplateWorkbook(pool: Queryable): Promise<Buffer> {
+export async function createCustomerPlanSplitTemplateWorkbook(pool: Queryable, customerId: string): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook()
   const sheet = workbook.addWorksheet('客户计划分摊模板')
   sheet.addRow([...headers])
-  const { customers, warehouses } = await getMasters(pool)
-  for (const customer of customers) {
+  const customer = await getSelectedCustomer(pool, customerId)
+  const { warehouses } = await getMasters(pool, customerId)
+  const templates = await pool.query<{ id: string; template_name: string }>(
+    `select id, template_name
+     from customer_plan_split_templates
+     where customer_id = $1
+       and status = 'active'
+     order by template_name,
+              case when season_label is null then 0 else 1 end,
+              updated_at desc,
+              id`,
+    [customer.id],
+  )
+  const canonicalTemplateIds: string[] = []
+  const seenTemplateNames = new Set<string>()
+  for (const template of templates.rows) {
+    if (seenTemplateNames.has(template.template_name)) continue
+    seenTemplateNames.add(template.template_name)
+    canonicalTemplateIds.push(template.id)
+  }
+  let existingRows: Array<{
+    template_name: string
+    warehouse_name: string
+    split_ratio_pct: string
+  }> = []
+  if (canonicalTemplateIds.length > 0) {
+    const result = await pool.query<{
+      template_name: string
+      warehouse_name: string
+      split_ratio_pct: string
+    }>(
+      `select t.template_name, w.warehouse_name, l.split_ratio_pct
+       from customer_plan_split_templates t
+       join customer_plan_split_template_lines l on l.template_id = t.id
+       join warehouses w on w.id = l.warehouse_id
+       where t.id in (${canonicalTemplateIds.map((_, index) => `$${index + 1}`).join(', ')})
+       order by t.template_name, w.warehouse_code`,
+      canonicalTemplateIds,
+    )
+    existingRows = result.rows
+  }
+  if (existingRows.length > 0) {
+    for (const row of existingRows) {
+      sheet.addRow([row.template_name, row.warehouse_name, row.split_ratio_pct])
+    }
+  } else {
     for (const warehouse of warehouses) {
-      sheet.addRow(['默认模板', '', customer.customer_name, warehouse.warehouse_name, ''])
+      sheet.addRow(['默认模板', warehouse.warehouse_name, ''])
     }
   }
   sheet.columns.forEach((column) => {
@@ -208,19 +263,18 @@ export async function createCustomerPlanSplitTemplateWorkbook(pool: Queryable): 
   return Buffer.from(buffer)
 }
 
-async function existingTemplateCount(pool: Queryable, customerId: string, templateName: string, seasonLabel: string | null) {
+async function existingTemplateCount(pool: Queryable, customerId: string, templateName: string) {
   const result = await pool.query<{ count: number }>(
     `select count(*)::int as count
      from customer_plan_split_templates
      where customer_id = $1
-       and template_name = $2
-       and coalesce(season_label, '') = coalesce($3, '')`,
-    [customerId, templateName, seasonLabel],
+       and template_name = $2`,
+    [customerId, templateName],
   )
   return Number(result.rows[0]?.count ?? 0)
 }
 
-async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
+async function parseWorkbook(pool: Queryable, customerId: string, buffer: Buffer): Promise<{
   summary: ImportSummary
   errors: RowError[]
   parsedLines: ParsedLine[]
@@ -230,8 +284,8 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
   const sheet = workbook.worksheets[0]
   if (!sheet) badRequest('客户计划分摊模板没有工作表')
 
-  const { customers, warehouses } = await getMasters(pool)
-  const customerByName = new Map(customers.map((row) => [row.customer_name.trim(), row]))
+  const customer = await getSelectedCustomer(pool, customerId)
+  const { warehouses } = await getMasters(pool)
   const warehouseByName = new Map(warehouses.map((row) => [row.warehouse_name.trim(), row]))
   const headerMap = new Map<HeaderName, number>()
   const unknownHeaders: string[] = []
@@ -255,12 +309,10 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
   for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber += 1) {
     const row = sheet.getRow(rowNumber)
     const templateName = cellText(row.getCell(headerMap.get('模板名称') ?? 1))
-    const seasonLabelText = cellText(row.getCell(headerMap.get('季节') ?? 2))
-    const customerName = cellText(row.getCell(headerMap.get('客户名称') ?? 3))
-    const warehouseName = cellText(row.getCell(headerMap.get('仓库名称') ?? 4))
-    const ratioPct = ratioValue(row.getCell(headerMap.get('分摊比例%') ?? 5))
+    const warehouseName = cellText(row.getCell(headerMap.get('仓库名称') ?? 2))
+    const ratioPct = ratioValue(row.getCell(headerMap.get('分摊比例%') ?? 3))
 
-    if (!templateName && !seasonLabelText && !customerName && !warehouseName && ratioPct === null) {
+    if (!templateName && !warehouseName && ratioPct === null) {
       continue
     }
     if (ratioPct === null) {
@@ -269,11 +321,6 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
     totalRows += 1
     if (!templateName) {
       errors.push({ rowNumber, message: '模板名称必填' })
-      continue
-    }
-    const customer = customerByName.get(customerName)
-    if (!customer) {
-      errors.push({ rowNumber, message: '客户名称不属于系统客户' })
       continue
     }
     const warehouse = warehouseByName.get(warehouseName)
@@ -288,7 +335,6 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
     parsedLines.push({
       rowNumber,
       templateName,
-      seasonLabel: seasonLabelText || null,
       customer,
       warehouse,
       ratioPct,
@@ -296,9 +342,9 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
   }
 
   const seenWarehouseByGroup = new Map<string, Set<string>>()
-  const groupTotals = new Map<string, { total: number; rowNumber: number; customerId: string; templateName: string; seasonLabel: string | null }>()
+  const groupTotals = new Map<string, { total: number; rowNumber: number; customerId: string; templateName: string }>()
   for (const line of parsedLines) {
-    const key = groupKey(line.customer.id, line.templateName, line.seasonLabel)
+    const key = groupKey(line.customer.id, line.templateName)
     const seen = seenWarehouseByGroup.get(key) ?? new Set<string>()
     if (seen.has(line.warehouse.id)) {
       errors.push({ rowNumber: line.rowNumber, message: '同一个模板内同一仓库不能重复配置' })
@@ -310,7 +356,6 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
       rowNumber: line.rowNumber,
       customerId: line.customer.id,
       templateName: line.templateName,
-      seasonLabel: line.seasonLabel,
     }
     group.total += line.ratioPct
     groupTotals.set(key, group)
@@ -323,7 +368,7 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
 
   let overwriteTemplates = 0
   for (const group of groupTotals.values()) {
-    if (await existingTemplateCount(pool, group.customerId, group.templateName, group.seasonLabel)) {
+    if (await existingTemplateCount(pool, group.customerId, group.templateName)) {
       overwriteTemplates += 1
     }
   }
@@ -343,16 +388,16 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
 
 export async function previewCustomerPlanSplitTemplateImport(
   pool: Queryable,
+  customerId: string,
   buffer: Buffer,
 ): Promise<PlanSplitTemplateImportPreview> {
-  const parsed = await parseWorkbook(pool, buffer)
+  const parsed = await parseWorkbook(pool, customerId, buffer)
   return {
     summary: parsed.summary,
     errors: parsed.errors,
     rows: parsed.parsedLines.map((line) => ({
       rowNumber: line.rowNumber,
       templateName: line.templateName,
-      seasonLabel: line.seasonLabel,
       customerName: line.customer.customer_name,
       warehouseName: line.warehouse.warehouse_name,
       ratioPct: line.ratioPct.toFixed(2),
@@ -363,16 +408,17 @@ export async function previewCustomerPlanSplitTemplateImport(
 export async function confirmCustomerPlanSplitTemplateImport(
   pool: Queryable,
   userId: string | undefined,
+  customerId: string,
   buffer: Buffer,
 ) {
-  const parsed = await parseWorkbook(pool, buffer)
+  const parsed = await parseWorkbook(pool, customerId, buffer)
   if (parsed.errors.length) {
     badRequestWithDetails('客户计划分摊模板存在错误', { summary: parsed.summary, errors: parsed.errors })
   }
 
   const byGroup = new Map<string, ParsedLine[]>()
   for (const line of parsed.parsedLines) {
-    const key = groupKey(line.customer.id, line.templateName, line.seasonLabel)
+    const key = groupKey(line.customer.id, line.templateName)
     byGroup.set(key, [...(byGroup.get(key) ?? []), line])
   }
 
@@ -384,9 +430,8 @@ export async function confirmCustomerPlanSplitTemplateImport(
          from customer_plan_split_templates
          where customer_id = $1
            and template_name = $2
-           and coalesce(season_label, '') = coalesce($3, '')
-         order by updated_at desc, id`,
-        [first.customer.id, first.templateName, first.seasonLabel],
+         order by season_label nulls first, updated_at desc, id`,
+        [first.customer.id, first.templateName],
       )
       const templateId = existing.rows[0]?.id ?? createId('SPLIT-TPL')
       if (existing.rows.length > 1) {
@@ -399,11 +444,11 @@ export async function confirmCustomerPlanSplitTemplateImport(
         await client.query(
           `update customer_plan_split_templates
            set template_name = $2,
-               season_label = $3,
+               season_label = null,
                status = 'active',
                updated_at = now()
            where id = $1`,
-          [templateId, first.templateName, first.seasonLabel],
+          [templateId, first.templateName],
         )
         await client.query('delete from customer_plan_split_template_lines where template_id = $1', [templateId])
       } else {
@@ -411,7 +456,7 @@ export async function confirmCustomerPlanSplitTemplateImport(
           `insert into customer_plan_split_templates
             (id, customer_id, template_name, season_label, status, created_by)
            values ($1, $2, $3, $4, 'active', $5)`,
-          [templateId, first.customer.id, first.templateName, first.seasonLabel, userId ?? null],
+          [templateId, first.customer.id, first.templateName, null, userId ?? null],
         )
       }
       for (const line of lines) {
@@ -431,7 +476,6 @@ export async function confirmCustomerPlanSplitTemplateImport(
           templateId,
           customerId: first.customer.id,
           templateName: first.templateName,
-          seasonLabel: first.seasonLabel,
           lineCount: lines.length,
         },
       })
@@ -443,7 +487,6 @@ export async function confirmCustomerPlanSplitTemplateImport(
     rows: parsed.parsedLines.map((line) => ({
       rowNumber: line.rowNumber,
       templateName: line.templateName,
-      seasonLabel: line.seasonLabel,
       customerName: line.customer.customer_name,
       warehouseName: line.warehouse.warehouse_name,
       ratioPct: line.ratioPct.toFixed(2),

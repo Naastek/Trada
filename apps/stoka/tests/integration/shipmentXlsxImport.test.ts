@@ -27,6 +27,14 @@ async function loadWorkbook(buffer: Buffer) {
   return workbook
 }
 
+function visibleHeaders(sheet: ExcelJS.Worksheet) {
+  const values: string[] = []
+  sheet.getRow(1).eachCell((cell, columnNumber) => {
+    if (!sheet.getColumn(columnNumber).hidden) values.push(String(cell.value))
+  })
+  return values
+}
+
 async function shipmentWorkbook(rows: unknown[][]): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook()
   const sheet = workbook.addWorksheet('未来供应')
@@ -36,8 +44,7 @@ async function shipmentWorkbook(rows: unknown[][]): Promise<Buffer> {
     '起运地',
     '到港港口',
     '目标仓库',
-    'SKU 名称',
-    'SKU 编码',
+    '产品名称',
     '数量吨',
     '计划生产日期',
     '预计开船日期',
@@ -63,8 +70,8 @@ describe('shipment xlsx import', () => {
     const agent = await loginAdmin(app)
 
     for (const [path, filename] of [
-      ['/api/customer-plan-split-templates/template', 'stoka-customer-plan-split-template.xlsx'],
-      ['/api/actual-pickups/template', 'stoka-actual-pickup-template.xlsx'],
+      ['/api/customer-plan-split-templates/template?customerId=CUST-001', 'stoka-customer-plan-split-template.xlsx'],
+      ['/api/actual-pickups/template?customerId=CUST-001', 'stoka-actual-pickup-template.xlsx'],
       ['/api/inventories/template', 'stoka-inventory-template.xlsx'],
       ['/api/shipments/template', 'stoka-shipment-template.xlsx'],
     ] as const) {
@@ -76,6 +83,66 @@ describe('shipment xlsx import', () => {
       expect(Number(response.headers['content-length'])).toBe(response.body.length)
       expect(workbook.worksheets[0]?.rowCount).toBeGreaterThan(0)
     }
+  })
+
+  it('downloads customer-scoped planning and pickup templates without internal columns', async () => {
+    const { app } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    const splitResponse = await agent
+      .get('/api/customer-plan-split-templates/template?customerId=CUST-001')
+      .buffer(true)
+      .parse(parseBinary)
+      .expect(200)
+    const splitWorkbook = await loadWorkbook(splitResponse.body)
+    expect(visibleHeaders(splitWorkbook.worksheets[0]!)).toEqual([
+      '模板名称',
+      '仓库名称',
+      '分摊比例%',
+    ])
+
+    const pickupResponse = await agent
+      .get('/api/actual-pickups/template?customerId=CUST-002')
+      .buffer(true)
+      .parse(parseBinary)
+      .expect(200)
+    const pickupWorkbook = await loadWorkbook(pickupResponse.body)
+    const pickupSheet = pickupWorkbook.worksheets[0]!
+    expect(visibleHeaders(pickupSheet)).toEqual([
+      '仓库名称',
+      '产品名称',
+      '发货日期',
+      '提货吨数',
+      '备注',
+    ])
+    expect(pickupSheet?.getColumn(2).values.slice(2)).toEqual(Array(10).fill('紫维艺起酥油'))
+  })
+
+  it('downloads one canonical split template version when old seasonal rows exist', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    await pool.query(
+      `insert into customer_plan_split_templates (id, customer_id, template_name, season_label, status)
+       values ('SPLIT-TPL-CUST-001-SUMMER', 'CUST-001', '默认模板', '夏季', 'active')`,
+    )
+    await pool.query(
+      `insert into customer_plan_split_template_lines (id, template_id, customer_id, warehouse_id, split_ratio_pct)
+       values
+         ('SPLIT-TPL-CUST-001-SUMMER-LINE-1', 'SPLIT-TPL-CUST-001-SUMMER', 'CUST-001', 'WH-001', '60.00'),
+         ('SPLIT-TPL-CUST-001-SUMMER-LINE-2', 'SPLIT-TPL-CUST-001-SUMMER', 'CUST-001', 'WH-003', '40.00')`,
+    )
+
+    const response = await agent
+      .get('/api/customer-plan-split-templates/template?customerId=CUST-001')
+      .buffer(true)
+      .parse(parseBinary)
+      .expect(200)
+    const workbook = await loadWorkbook(response.body)
+    const sheet = workbook.worksheets[0]
+    const duplicateRows = sheet.getRows(2, sheet.rowCount - 1)
+      ?.filter((row) => row.getCell(1).value === '默认模板' && row.getCell(2).value === '上海仓')
+
+    expect(duplicateRows).toHaveLength(1)
   })
 
   it('creates and updates future supply rows from the unified xlsx template', async () => {
@@ -106,7 +173,6 @@ describe('shipment xlsx import', () => {
         '上海',
         '上海仓',
         '土维艺起酥油',
-        'SKU-001',
         12,
         '',
         '',
@@ -126,7 +192,6 @@ describe('shipment xlsx import', () => {
         '上海',
         '上海仓',
         '土维艺起酥油',
-        'SKU-001',
         20,
         '',
         '',
@@ -165,6 +230,60 @@ describe('shipment xlsx import', () => {
     expect(rows.rows[1].remark).toBe('新增')
   })
 
+  it('round-trips downloaded future supply data by hidden product id when product names duplicate', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    await pool.query(
+      `insert into products
+        (id, product_code, product_name, product_family, specification, box_weight_kg, box_conversion_rate)
+       values ('SKU-DUP-SHIPMENT', 'SKU-DUP-SHIPMENT', '土维艺起酥油', '起酥油系列', '16kg/箱', '16.000', '62.500')`,
+    )
+    await agent
+      .post('/api/shipments')
+      .send({
+        shipmentCode: 'SUP-DUP-SHIPMENT',
+        vesselCode: 'VESSEL-DUP-SHIPMENT',
+        origin: '印尼',
+        targetWarehouseId: 'WH-001',
+        productId: 'SKU-DUP-SHIPMENT',
+        quantityTon: '8.000',
+        eta: '2026-10-01',
+        customsDays: 1,
+        ciqDays: 1,
+        portToWarehouseDays: 1,
+      })
+      .expect(201)
+
+    const response = await agent.get('/api/shipments/template').buffer(true).parse(parseBinary).expect(200)
+    const workbook = await loadWorkbook(response.body)
+    const sheet = workbook.worksheets[0]
+    expect(sheet.getColumn(18).hidden).toBe(true)
+    expect(sheet.getRow(1).getCell(18).value).toBe('产品系统ID')
+    let foundDuplicateProductRow = false
+    for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber += 1) {
+      const row = sheet.getRow(rowNumber)
+      if (row.getCell(1).value === 'SUP-DUP-SHIPMENT' && row.getCell(18).value === 'SKU-DUP-SHIPMENT') {
+        row.getCell(7).value = 14
+        row.getCell(17).value = '隐藏 ID 回传'
+        foundDuplicateProductRow = true
+        break
+      }
+    }
+    expect(foundDuplicateProductRow).toBe(true)
+    const buffer = Buffer.from(await workbook.xlsx.writeBuffer())
+
+    await agent.post('/api/shipments/import/confirm').attach('file', buffer, 'shipments.xlsx').expect(200)
+
+    const updated = await pool.query<{ quantity_ton: string; remark: string | null }>(
+      `select quantity_ton, remark
+       from shipments
+       where product_id = 'SKU-DUP-SHIPMENT'
+         and shipment_code = 'SUP-DUP-SHIPMENT'`,
+    )
+    expect(Number(updated.rows[0].quantity_ton)).toBe(14)
+    expect(updated.rows[0].remark).toBe('隐藏 ID 回传')
+  })
+
   it('uses the business key to avoid duplicate future supply rows when supply id is blank', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
@@ -193,7 +312,6 @@ describe('shipment xlsx import', () => {
         '上海',
         '上海仓',
         '土维艺起酥油',
-        'SKU-001',
         16,
         '',
         '',
@@ -254,7 +372,6 @@ describe('shipment xlsx import', () => {
         '上海',
         '上海仓',
         '土维艺起酥油',
-        'SKU-001',
         18,
         '',
         '',

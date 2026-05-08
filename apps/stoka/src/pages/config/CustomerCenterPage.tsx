@@ -188,7 +188,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
             rows={selectedTemplates as unknown as Record<string, unknown>[]}
             empty="当前客户暂无分摊模板"
             columns={[
-              { key: 'template', title: '模板', render: (row) => `${String(row.templateName)}${row.seasonLabel ? ` / ${String(row.seasonLabel)}` : ''}` },
+              { key: 'template', title: '模板', render: (row) => String(row.templateName) },
               { key: 'warehouses', title: '大仓比例', render: (row) => (
                 (row.lines as Array<{ warehouseId: string; splitRatioPct: string }> | undefined ?? [])
                   .map((line) => `${warehouseName(data, line.warehouseId)} ${Number(line.splitRatioPct).toLocaleString('zh-CN', { maximumFractionDigits: 2 })}%`)

@@ -10,8 +10,7 @@ const headers = [
   '起运地',
   '到港港口',
   '目标仓库',
-  'SKU 名称',
-  'SKU 编码',
+  '产品名称',
   '数量吨',
   '计划生产日期',
   '预计开船日期',
@@ -24,6 +23,7 @@ const headers = [
   '状态',
   '备注',
 ] as const
+const productIdHeader = '产品系统ID'
 
 type HeaderName = (typeof headers)[number]
 
@@ -114,7 +114,6 @@ export type ShipmentImportPreview = {
     vesselCode: string
     warehouseName: string
     productName: string
-    skuCode: string
     eta: string
     quantityTon: string
   }>
@@ -183,8 +182,12 @@ function shipmentDate(value: string | Date | null): string {
   return dateText(value) ?? ''
 }
 
-function businessKey(vesselCode: string, skuCode: string, warehouseId: string, eta: string) {
-  return `${vesselCode.trim()}\u0000${skuCode.trim()}\u0000${warehouseId}\u0000${eta}`
+function businessKey(vesselCode: string, productCode: string, warehouseId: string, eta: string) {
+  return `${vesselCode.trim()}\u0000${productCode.trim()}\u0000${warehouseId}\u0000${eta}`
+}
+
+function productIdKey(productId: string) {
+  return productId.trim()
 }
 
 async function getMasters(pool: Queryable) {
@@ -224,6 +227,7 @@ export async function createShipmentTemplateWorkbook(pool: Queryable): Promise<B
   const workbook = new ExcelJS.Workbook()
   const sheet = workbook.addWorksheet('未来供应')
   sheet.addRow([...headers])
+  sheet.getRow(1).getCell(headers.length + 1).value = productIdHeader
   const { shipments } = await getMasters(pool)
   for (const row of shipments) {
     sheet.addRow([
@@ -233,7 +237,6 @@ export async function createShipmentTemplateWorkbook(pool: Queryable): Promise<B
       row.destination_port,
       row.warehouse_name,
       row.product_name,
-      row.product_code,
       row.quantity_ton,
       shipmentDate(row.planned_production_date),
       shipmentDate(row.etd),
@@ -245,14 +248,16 @@ export async function createShipmentTemplateWorkbook(pool: Queryable): Promise<B
       row.port_to_warehouse_days,
       row.status,
       row.remark ?? '',
+      row.product_id,
     ])
   }
   sheet.columns.forEach((column) => {
     column.width = 18
   })
   sheet.getColumn(1).width = 22
-  sheet.getColumn(9).width = 16
-  sheet.getColumn(12).width = 16
+  sheet.getColumn(8).width = 16
+  sheet.getColumn(11).width = 16
+  sheet.getColumn(headers.length + 1).hidden = true
   sheet.getRow(1).font = { bold: true }
   const buffer = await workbook.xlsx.writeBuffer()
   return Buffer.from(buffer)
@@ -269,7 +274,15 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
   if (!sheet) badRequest('未来供应模板没有工作表')
 
   const { products, warehouses, shipments } = await getMasters(pool)
-  const productByCode = new Map(products.map((row) => [row.product_code.trim(), row]))
+  const productByName = new Map<string, ProductMaster>()
+  const productById = new Map<string, ProductMaster>()
+  const ambiguousProductNames = new Set<string>()
+  for (const product of products) {
+    const name = product.product_name.trim()
+    if (productByName.has(name)) ambiguousProductNames.add(name)
+    productByName.set(name, product)
+    productById.set(productIdKey(product.id), product)
+  }
   const warehouseByName = new Map(warehouses.map((row) => [row.warehouse_name.trim(), row]))
   const shipmentByCode = new Map(shipments.map((row) => [row.shipment_code.trim(), row]))
   const shipmentsByBusinessKey = new Map<string, ShipmentMaster[]>()
@@ -279,12 +292,15 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
   }
 
   const headerMap = new Map<HeaderName, number>()
+  let productIdColumn: number | null = null
   const unknownHeaders: string[] = []
   sheet.getRow(1).eachCell((cell, columnNumber) => {
     const text = cellText(cell)
     if (!text) return
     if ((headers as readonly string[]).includes(text)) {
       headerMap.set(text as HeaderName, columnNumber)
+    } else if (text === productIdHeader) {
+      productIdColumn = columnNumber
     } else {
       unknownHeaders.push(text)
     }
@@ -309,20 +325,20 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
     const origin = originText || '印尼'
     const destinationPort = cellText(row.getCell(headerMap.get('到港港口') ?? 4))
     const targetWarehouseName = cellText(row.getCell(headerMap.get('目标仓库') ?? 5))
-    const productName = cellText(row.getCell(headerMap.get('SKU 名称') ?? 6))
-    const productCode = cellText(row.getCell(headerMap.get('SKU 编码') ?? 7))
-    const quantityTon = positiveQuantity(row.getCell(headerMap.get('数量吨') ?? 8))
-    const plannedProductionDate = optionalDate(row.getCell(headerMap.get('计划生产日期') ?? 9))
-    const etd = optionalDate(row.getCell(headerMap.get('预计开船日期') ?? 10))
-    const atd = optionalDate(row.getCell(headerMap.get('实际开船日期') ?? 11))
-    const eta = optionalDate(row.getCell(headerMap.get('预计到港日期') ?? 12))
-    const ata = optionalDate(row.getCell(headerMap.get('实际到港日期') ?? 13))
-    const customsDays = nonNegativeInteger(row.getCell(headerMap.get('清关天数') ?? 14))
-    const ciqDays = nonNegativeInteger(row.getCell(headerMap.get('CIQ 发证天数') ?? 15))
-    const portToWarehouseDays = nonNegativeInteger(row.getCell(headerMap.get('港到仓天数') ?? 16))
-    const statusText = cellText(row.getCell(headerMap.get('状态') ?? 17))
+    const productName = cellText(row.getCell(headerMap.get('产品名称') ?? 6))
+    const quantityTon = positiveQuantity(row.getCell(headerMap.get('数量吨') ?? 7))
+    const plannedProductionDate = optionalDate(row.getCell(headerMap.get('计划生产日期') ?? 8))
+    const etd = optionalDate(row.getCell(headerMap.get('预计开船日期') ?? 9))
+    const atd = optionalDate(row.getCell(headerMap.get('实际开船日期') ?? 10))
+    const eta = optionalDate(row.getCell(headerMap.get('预计到港日期') ?? 11))
+    const ata = optionalDate(row.getCell(headerMap.get('实际到港日期') ?? 12))
+    const customsDays = nonNegativeInteger(row.getCell(headerMap.get('清关天数') ?? 13))
+    const ciqDays = nonNegativeInteger(row.getCell(headerMap.get('CIQ 发证天数') ?? 14))
+    const portToWarehouseDays = nonNegativeInteger(row.getCell(headerMap.get('港到仓天数') ?? 15))
+    const statusText = cellText(row.getCell(headerMap.get('状态') ?? 16))
     const status = statusText || 'planned'
-    const remark = cellText(row.getCell(headerMap.get('备注') ?? 18))
+    const remark = cellText(row.getCell(headerMap.get('备注') ?? 17))
+    const productId = productIdColumn ? cellText(row.getCell(productIdColumn)) : ''
 
     if (
       !shipmentCode &&
@@ -331,7 +347,6 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
       !destinationPort &&
       !targetWarehouseName &&
       !productName &&
-      !productCode &&
       quantityTon === null &&
       plannedProductionDate === null &&
       etd === null &&
@@ -349,9 +364,22 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
     }
     totalRows += 1
 
-    const product = productByCode.get(productCode)
-    if (!product || (productName && product.product_name !== productName)) {
-      errors.push({ rowNumber, message: 'SKU 名称或 SKU 编码不属于系统启用产品' })
+    const productByHiddenId = productId ? productById.get(productIdKey(productId)) : null
+    if (productId && !productByHiddenId) {
+      errors.push({ rowNumber, message: '产品系统标识不属于系统启用产品' })
+      continue
+    }
+    if (productByHiddenId && productName && productByHiddenId.product_name.trim() !== productName.trim()) {
+      errors.push({ rowNumber, message: '产品系统标识与产品名称不匹配' })
+      continue
+    }
+    const product = productByHiddenId ?? productByName.get(productName)
+    if (!product) {
+      errors.push({ rowNumber, message: '产品名称不属于系统启用产品' })
+      continue
+    }
+    if (!productByHiddenId && ambiguousProductNames.has(productName)) {
+      errors.push({ rowNumber, message: '系统存在重复产品名称，请联系管理员修复产品名称后再导入' })
       continue
     }
     const warehouse = warehouseByName.get(targetWarehouseName)
@@ -385,7 +413,7 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
     const existingByCode = shipmentCode ? shipmentByCode.get(shipmentCode) : null
     const existingId = existingByCode?.id ?? (existingByKey.length === 1 ? existingByKey[0].id : null)
     if (!existingByCode && existingByKey.length > 1) {
-      errors.push({ rowNumber, message: '同一船只、SKU、目标仓库和预计到港日期匹配多条记录，请填写供应编号' })
+      errors.push({ rowNumber, message: '同一船只、产品、目标仓库和预计到港日期匹配多条记录，请填写供应编号' })
       continue
     }
     if (shipmentCode) {
@@ -396,7 +424,7 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
       seenShipmentCodes.add(shipmentCode)
     } else {
       if (seenBusinessKeys.has(key)) {
-        errors.push({ rowNumber, message: '同一船只、SKU、目标仓库和预计到港日期在模板中重复出现' })
+        errors.push({ rowNumber, message: '同一船只、产品、目标仓库和预计到港日期在模板中重复出现' })
         continue
       }
       seenBusinessKeys.add(key)
@@ -470,7 +498,6 @@ function previewRow(row: ParsedRow) {
     vesselCode: row.vesselCode,
     warehouseName: row.warehouse.warehouse_name,
     productName: row.product.product_name,
-    skuCode: row.product.product_code,
     eta: row.eta,
     quantityTon: row.quantityTon.toFixed(3),
   }

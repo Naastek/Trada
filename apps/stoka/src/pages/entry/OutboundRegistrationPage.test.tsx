@@ -3,7 +3,16 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyData, type ActualPickupRow, type AppData } from '../../types'
+import { downloadXlsx } from '../../api/client'
 import { OutboundRegistrationPage } from './OutboundRegistrationPage'
+
+vi.mock('../../api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../api/client')>()
+  return {
+    ...actual,
+    downloadXlsx: vi.fn(async () => undefined),
+  }
+})
 
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -40,6 +49,7 @@ const data: AppData = {
 
 describe('OutboundRegistrationPage', () => {
   afterEach(() => {
+    vi.mocked(downloadXlsx).mockClear()
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
   })
@@ -139,5 +149,69 @@ describe('OutboundRegistrationPage', () => {
     expect(entryPanel).not.toBeNull()
     expect(within(entryPanel as HTMLElement).getByRole('button', { name: '下载提货模板' })).toBeInTheDocument()
     expect(within(entryPanel as HTMLElement).getByRole('button', { name: '上传提货数据' })).toBeInTheDocument()
+    await user.click(within(entryPanel as HTMLElement).getByRole('button', { name: '下载提货模板' }))
+    expect(vi.mocked(downloadXlsx)).toHaveBeenCalledWith(
+      '/api/actual-pickups/template?customerId=CUST-002',
+      'stoka-actual-pickup-template-CUST-002.xlsx',
+    )
+  })
+
+  it('uploads pickup data with the active customer id', async () => {
+    const user = userEvent.setup()
+    const twoCustomerData: AppData = {
+      ...data,
+      customers: [
+        ...data.customers,
+        { id: 'CUST-002', customer_code: 'CUST-002', customer_name: '正新鸡排' },
+      ],
+      bindings: [
+        ...data.bindings,
+        { id: 'PCB-002', customer_id: 'CUST-002', product_id: 'SKU-001' },
+      ],
+    }
+    const fetchMock = vi.fn(async (url: RequestInfo | URL) => {
+      const href = String(url)
+      if (href.includes('/api/actual-pickups/import/preview?customerId=CUST-002')) {
+        return jsonResponse({
+          summary: { totalRows: 1, importRows: 1, overwriteRows: 0, skippedRows: 0, errorRows: 0 },
+          errors: [],
+        })
+      }
+      if (href.includes('/api/actual-pickups/import/confirm?customerId=CUST-002')) {
+        return jsonResponse({
+          summary: { totalRows: 1, importRows: 1, overwriteRows: 0, skippedRows: 0, errorRows: 0 },
+        })
+      }
+      return jsonResponse({ rows: [] })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const reload = vi.fn(async () => undefined)
+    const recalculate = vi.fn(async () => undefined)
+    render(<OutboundRegistrationPage data={twoCustomerData} reload={reload} onRecalculate={recalculate} />)
+
+    const customerGroup = screen.getByRole('group', { name: '客户' })
+    await user.click(within(customerGroup).getByRole('button', { name: '正新鸡排' }))
+    const entryPanel = screen.getByRole('heading', { name: '实际提货录入' }).closest('section')
+    await user.click(within(entryPanel as HTMLElement).getByRole('button', { name: '上传提货数据' }))
+    await user.upload(screen.getByLabelText('已填写提货数据文件'), new File(['xlsx'], 'pickups.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
+    await user.click(screen.getByRole('button', { name: '预检提货数据' }))
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('/api/actual-pickups/import/preview?customerId=CUST-002'),
+        expect.objectContaining({ method: 'POST' }),
+      )
+    })
+    await user.click(screen.getByRole('button', { name: '确认同步' }))
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('/api/actual-pickups/import/confirm?customerId=CUST-002'),
+        expect.objectContaining({ method: 'POST' }),
+      )
+    })
+    expect(recalculate).toHaveBeenCalledTimes(1)
+    expect(reload).toHaveBeenCalledTimes(1)
   })
 })

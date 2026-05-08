@@ -15,7 +15,7 @@ async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
 async function inventoryWorkbook(rows: unknown[][]): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook()
   const sheet = workbook.addWorksheet('当前库存')
-  sheet.addRow(['仓库名称', '产品名称', 'SKU 名称', '当前库存余量', '余量日期', '备注'])
+  sheet.addRow(['仓库名称', '产品名称', '当前库存余量', '余量日期', '备注'])
   for (const row of rows) {
     sheet.addRow(row)
   }
@@ -44,24 +44,32 @@ async function completedInventoryTemplate(
   const sheet = workbook.worksheets[0]
   for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber += 1) {
     const row = sheet.getRow(rowNumber)
-    row.getCell(4).value = 1
-    row.getCell(5).value = '20260506'
+    row.getCell(3).value = 1
+    row.getCell(4).value = '20260506'
   }
   customize?.(sheet)
   const buffer = await workbook.xlsx.writeBuffer()
   return Buffer.from(buffer)
 }
 
-function findTemplateRow(sheet: ExcelJS.Worksheet, warehouseName: string, skuName: string): ExcelJS.Row {
+function findTemplateRow(sheet: ExcelJS.Worksheet, warehouseName: string, productName: string): ExcelJS.Row {
   for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber += 1) {
     const row = sheet.getRow(rowNumber)
-    if (row.getCell(1).value === warehouseName && row.getCell(3).value === skuName) return row
+    if (row.getCell(1).value === warehouseName && row.getCell(2).value === productName) return row
   }
-  throw new Error(`Missing template row for ${warehouseName}/${skuName}`)
+  throw new Error(`Missing template row for ${warehouseName}/${productName}`)
 }
 
 function dateText(value: unknown): string {
   return value instanceof Date ? value.toISOString().slice(0, 10) : String(value)
+}
+
+function visibleHeaders(sheet: ExcelJS.Worksheet) {
+  const values: string[] = []
+  sheet.getRow(1).eachCell((cell, columnNumber) => {
+    if (!sheet.getColumn(columnNumber).hidden) values.push(String(cell.value))
+  })
+  return values
 }
 
 type TransactionClientLike = Queryable & { connect: () => Promise<never>; release: () => void }
@@ -89,7 +97,7 @@ function productionLikePool(pool: Queryable): ProductionLikePool {
 }
 
 describe('inventory xlsx import', () => {
-  it('downloads a fixed template expanded by every active warehouse and SKU', async () => {
+  it('downloads a fixed template expanded by every active warehouse and product without SKU columns', async () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -98,27 +106,59 @@ describe('inventory xlsx import', () => {
     await workbook.xlsx.load(response.body)
 
     const sheet = workbook.worksheets[0]
-    expect(sheet.getRow(1).values).toEqual([
-      undefined,
+    expect(visibleHeaders(sheet)).toEqual([
       '仓库名称',
       '产品名称',
-      'SKU 名称',
       '当前库存余量',
       '余量日期',
       '备注',
     ])
+    expect(sheet.getColumn(6).hidden).toBe(true)
+    expect(sheet.getRow(1).getCell(6).value).toBe('产品系统ID')
     expect(sheet.rowCount).toBe(21)
     expect(
       sheet
         .getRows(2, 20)
-        ?.some((row) => row.getCell(1).value === '上海仓' && row.getCell(2).value === '土维艺起酥油' && row.getCell(3).value === 'SKU-001'),
+        ?.some((row) => row.getCell(1).value === '上海仓' && row.getCell(2).value === '土维艺起酥油'),
     ).toBe(true)
   })
 
-  it('rejects workbooks that omit enabled warehouse and SKU rows', async () => {
+  it('round-trips downloaded inventory data by hidden product id when product names duplicate', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    await pool.query(
+      `insert into products
+        (id, product_code, product_name, product_family, specification, box_weight_kg, box_conversion_rate)
+       values ('SKU-DUP-INVENTORY', 'SKU-DUP-INVENTORY', '土维艺起酥油', '起酥油系列', '16kg/箱', '16.000', '62.500')`,
+    )
+
+    const workbook = await completedInventoryTemplate(agent)
+    const preview = await agent
+      .post('/api/inventories/import/preview')
+      .attach('file', workbook, 'inventory.xlsx')
+      .expect(200)
+
+    expect(preview.body.summary).toMatchObject({
+      totalRows: 30,
+      updateRows: 30,
+      missingSystemRows: 0,
+      errorRows: 0,
+    })
+
+    await agent.post('/api/inventories/import/confirm').attach('file', workbook, 'inventory.xlsx').expect(200)
+
+    const imported = await pool.query<{ count: string }>(
+      `select count(*)::text as count
+       from inventories
+       where product_id = 'SKU-DUP-INVENTORY'`,
+    )
+    expect(imported.rows[0].count).toBe('10')
+  })
+
+  it('rejects workbooks that omit enabled warehouse and product rows', async () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)
-    const workbook = await inventoryWorkbook([['上海仓', '土维艺起酥油', 'SKU-001', 0, '2026-05-06', '盘库清零']])
+    const workbook = await inventoryWorkbook([['上海仓', '土维艺起酥油', 0, '2026-05-06', '盘库清零']])
 
     const preview = await agent
       .post('/api/inventories/import/preview')
@@ -135,7 +175,7 @@ describe('inventory xlsx import', () => {
     })
     expect(preview.body.errors[0]).toMatchObject({
       rowNumber: 1,
-      message: '库存模板缺少 19 个系统仓库和 SKU 组合，请从当前模板完整上传',
+      message: '库存模板缺少 19 个系统仓库和产品组合，请从当前模板完整上传',
     })
 
     await agent.post('/api/inventories/import/confirm').attach('file', workbook, 'inventory.xlsx').expect(400)
@@ -157,9 +197,9 @@ describe('inventory xlsx import', () => {
       .expect(201)
 
     const workbook = await completedInventoryTemplate(agent, (sheet) => {
-      const shanghaiSku = findTemplateRow(sheet, '上海仓', 'SKU-001')
-      shanghaiSku.getCell(4).value = 0
-      shanghaiSku.getCell(6).value = '盘库清零'
+      const shanghaiSku = findTemplateRow(sheet, '上海仓', '土维艺起酥油')
+      shanghaiSku.getCell(3).value = 0
+      shanghaiSku.getCell(5).value = '盘库清零'
     })
 
     const preview = await agent
@@ -231,10 +271,10 @@ describe('inventory xlsx import', () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)
     const workbook = await completedInventoryTemplate(agent, (sheet) => {
-      const shanghaiSku = findTemplateRow(sheet, '上海仓', 'SKU-001')
-      shanghaiSku.getCell(4).value = 100
-      shanghaiSku.getCell(5).value = '2026-02-31'
-      shanghaiSku.getCell(6).value = '非法日期'
+      const shanghaiSku = findTemplateRow(sheet, '上海仓', '土维艺起酥油')
+      shanghaiSku.getCell(3).value = 100
+      shanghaiSku.getCell(4).value = '2026-02-31'
+      shanghaiSku.getCell(5).value = '非法日期'
     })
 
     const preview = await agent
@@ -268,9 +308,9 @@ describe('inventory xlsx import', () => {
       })
       .expect(201)
     const workbook = await completedInventoryTemplate(agent, (sheet) => {
-      const shanghaiSku = findTemplateRow(sheet, '上海仓', 'SKU-001')
-      shanghaiSku.getCell(4).value = 99
-      shanghaiSku.getCell(6).value = '保留到期日'
+      const shanghaiSku = findTemplateRow(sheet, '上海仓', '土维艺起酥油')
+      shanghaiSku.getCell(3).value = 99
+      shanghaiSku.getCell(5).value = '保留到期日'
     })
 
     await agent.post('/api/inventories/import/confirm').attach('file', workbook, 'inventory.xlsx').expect(200)

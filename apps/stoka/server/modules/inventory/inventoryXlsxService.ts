@@ -5,7 +5,8 @@ import type { Queryable, TransactionCapable } from '../../shared/types'
 import { logOperation } from '../operationLog/operationLogService'
 import { upsertInventory } from './inventoryService'
 
-const headers = ['仓库名称', '产品名称', 'SKU 名称', '当前库存余量', '余量日期', '备注'] as const
+const headers = ['仓库名称', '产品名称', '当前库存余量', '余量日期', '备注'] as const
+const productIdHeader = '产品系统ID'
 const importSource = 'xlsx_import'
 
 type HeaderName = (typeof headers)[number]
@@ -82,7 +83,6 @@ export type InventoryImportPreview = {
     rowNumber: number
     warehouseName: string
     productName: string
-    skuName: string
     quantityTon: string | null
     balanceDate: string | null
     remark: string
@@ -137,12 +137,16 @@ function quantityValue(cell: ExcelJS.Cell): number | null | 'invalid' {
   return parsed
 }
 
-function systemKey(warehouseName: string, skuName: string): string {
-  return `${warehouseName.trim()}\u0000${skuName.trim()}`
+function systemKey(warehouseId: string, productId: string): string {
+  return `${warehouseId}\u0000${productId}`
 }
 
-function masterLookupKey(warehouseName: string, productName: string, skuName: string): string {
-  return `${warehouseName.trim()}\u0000${productName.trim()}\u0000${skuName.trim()}`
+function masterLookupKey(warehouseName: string, productName: string): string {
+  return `${warehouseName.trim()}\u0000${productName.trim()}`
+}
+
+function masterProductIdLookupKey(warehouseName: string, productId: string): string {
+  return `${warehouseName.trim()}\u0000${productId.trim()}`
 }
 
 async function getMasterRows(pool: Queryable): Promise<MasterRow[]> {
@@ -206,19 +210,21 @@ export async function createInventoryTemplateWorkbook(pool: Queryable): Promise<
   const workbook = new ExcelJS.Workbook()
   const sheet = workbook.addWorksheet('当前库存')
   sheet.addRow([...headers])
+  sheet.getRow(1).getCell(headers.length + 1).value = productIdHeader
   for (const row of await getMasterRows(pool)) {
     sheet.addRow([
       row.warehouse_name,
       row.product_name,
-      row.product_code,
       row.on_hand_qty_ton ?? '',
       dateText(row.balance_date) ?? '',
       '',
+      row.product_id,
     ])
   }
   sheet.columns.forEach((column) => {
     column.width = 18
   })
+  sheet.getColumn(headers.length + 1).hidden = true
   sheet.getRow(1).font = { bold: true }
   const buffer = await workbook.xlsx.writeBuffer()
   return Buffer.from(buffer)
@@ -235,18 +241,26 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
   if (!sheet) badRequest('库存模板没有工作表')
 
   const masterRows = await getMasterRows(pool)
-  const mastersByFullKey = new Map(masterRows.map((row) => [
-    masterLookupKey(row.warehouse_name, row.product_name, row.product_code),
-    row,
-  ]))
-  const masterKeys = new Set(masterRows.map((row) => systemKey(row.warehouse_name, row.product_code)))
+  const mastersByFullKey = new Map<string, MasterRow>()
+  const mastersByProductId = new Map<string, MasterRow>()
+  const ambiguousKeys = new Set<string>()
+  for (const row of masterRows) {
+    const lookupKey = masterLookupKey(row.warehouse_name, row.product_name)
+    if (mastersByFullKey.has(lookupKey)) ambiguousKeys.add(lookupKey)
+    mastersByFullKey.set(lookupKey, row)
+    mastersByProductId.set(masterProductIdLookupKey(row.warehouse_name, row.product_id), row)
+  }
+  const masterKeys = new Set(masterRows.map((row) => systemKey(row.warehouse_id, row.product_id)))
   const headerMap = new Map<HeaderName, number>()
+  let productIdColumn: number | null = null
   const unknownHeaders: string[] = []
   sheet.getRow(1).eachCell((cell, columnNumber) => {
     const text = cellText(cell)
     if (!text) return
     if ((headers as readonly string[]).includes(text)) {
       headerMap.set(text as HeaderName, columnNumber)
+    } else if (text === productIdHeader) {
+      productIdColumn = columnNumber
     } else {
       unknownHeaders.push(text)
     }
@@ -269,24 +283,38 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
     const row = sheet.getRow(rowNumber)
     const warehouseName = cellText(row.getCell(headerMap.get('仓库名称') ?? 1))
     const productName = cellText(row.getCell(headerMap.get('产品名称') ?? 2))
-    const skuName = cellText(row.getCell(headerMap.get('SKU 名称') ?? 3))
-    const quantity = quantityValue(row.getCell(headerMap.get('当前库存余量') ?? 4))
-    const balanceDate = dateText(row.getCell(headerMap.get('余量日期') ?? 5).value)
-    const remark = cellText(row.getCell(headerMap.get('备注') ?? 6))
+    const quantity = quantityValue(row.getCell(headerMap.get('当前库存余量') ?? 3))
+    const balanceDate = dateText(row.getCell(headerMap.get('余量日期') ?? 4).value)
+    const remark = cellText(row.getCell(headerMap.get('备注') ?? 5))
+    const productId = productIdColumn ? cellText(row.getCell(productIdColumn)) : ''
 
-    if (!warehouseName && !productName && !skuName && quantity === null && !balanceDate && !remark) {
+    if (!warehouseName && !productName && quantity === null && !balanceDate && !remark) {
       continue
     }
     totalRows += 1
 
-    const rowKey = systemKey(warehouseName, skuName)
-    const master = mastersByFullKey.get(masterLookupKey(warehouseName, productName, skuName))
-    if (!master) {
-      errors.push({ rowNumber, message: '仓库、产品或 SKU 名称不属于系统启用主数据' })
+    const lookupKey = masterLookupKey(warehouseName, productName)
+    const masterById = productId ? mastersByProductId.get(masterProductIdLookupKey(warehouseName, productId)) : null
+    if (productId && !masterById) {
+      errors.push({ rowNumber, message: '产品系统标识不属于系统启用主数据' })
       continue
     }
+    if (masterById && productName && masterById.product_name.trim() !== productName.trim()) {
+      errors.push({ rowNumber, message: '产品系统标识与产品名称不匹配' })
+      continue
+    }
+    const master = masterById ?? mastersByFullKey.get(lookupKey)
+    if (!master) {
+      errors.push({ rowNumber, message: '仓库或产品名称不属于系统启用主数据' })
+      continue
+    }
+    if (!masterById && ambiguousKeys.has(lookupKey)) {
+      errors.push({ rowNumber, message: '系统存在重复产品名称，请联系管理员修复产品名称后再导入' })
+      continue
+    }
+    const rowKey = systemKey(master.warehouse_id, master.product_id)
     if (seenTemplateKeys.has(rowKey)) {
-      errors.push({ rowNumber, message: '同一个仓库和 SKU 在模板中重复出现' })
+      errors.push({ rowNumber, message: '同一个仓库和产品在模板中重复出现' })
       continue
     }
     seenTemplateKeys.add(rowKey)
@@ -313,7 +341,7 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
   if (missingSystemRows > 0) {
     errors.push({
       rowNumber: 1,
-      message: `库存模板缺少 ${missingSystemRows} 个系统仓库和 SKU 组合，请从当前模板完整上传`,
+      message: `库存模板缺少 ${missingSystemRows} 个系统仓库和产品组合，请从当前模板完整上传`,
     })
   }
 
@@ -342,7 +370,6 @@ export async function previewInventoryImport(pool: Queryable, buffer: Buffer): P
         rowNumber: row.rowNumber,
         warehouseName: row.master.warehouse_name,
         productName: row.master.product_name,
-        skuName: row.master.product_code,
         quantityTon: row.quantityTon === null ? null : row.quantityTon.toFixed(3),
         balanceDate: row.balanceDate,
         remark: row.remark,
@@ -400,7 +427,6 @@ export async function confirmInventoryImport(pool: Queryable, userId: string | u
       rowNumber: row.rowNumber,
       warehouseName: row.master.warehouse_name,
       productName: row.master.product_name,
-      skuName: row.master.product_code,
       quantityTon: row.quantityTon?.toFixed(3) ?? null,
       balanceDate: row.balanceDate,
       remark: row.remark,

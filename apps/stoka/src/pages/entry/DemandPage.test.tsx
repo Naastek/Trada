@@ -1,9 +1,18 @@
 // @vitest-environment jsdom
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyData, type AppData } from '../../types'
+import { downloadXlsx } from '../../api/client'
 import { DemandPage } from './DemandPage'
+
+vi.mock('../../api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../api/client')>()
+  return {
+    ...actual,
+    downloadXlsx: vi.fn(async () => undefined),
+  }
+})
 
 const data: AppData = {
   ...emptyData,
@@ -133,6 +142,12 @@ const data: AppData = {
 }
 
 describe('DemandPage template workflow UI', () => {
+  afterEach(() => {
+    vi.mocked(downloadXlsx).mockClear()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
   it('keeps customer plan actions inside the plan entry panel and filters saved plans to the active customer', async () => {
     const user = userEvent.setup()
     const { container } = render(<DemandPage data={data} reload={vi.fn(async () => undefined)} />)
@@ -149,6 +164,11 @@ describe('DemandPage template workflow UI', () => {
     expect(planPanel).not.toBeNull()
     expect(within(planPanel as HTMLElement).getByRole('button', { name: '下载分摊模板' })).toBeInTheDocument()
     expect(within(planPanel as HTMLElement).getByRole('button', { name: '上传分摊模板' })).toBeInTheDocument()
+    await user.click(within(planPanel as HTMLElement).getByRole('button', { name: '下载分摊模板' }))
+    expect(vi.mocked(downloadXlsx)).toHaveBeenCalledWith(
+      '/api/customer-plan-split-templates/template?customerId=CUST-001',
+      'stoka-customer-plan-split-template-CUST-001.xlsx',
+    )
 
     expect(screen.getByText('2026-05-01 至 2026-05-31')).toBeInTheDocument()
     expect(screen.queryByText('2026-06-01 至 2026-06-30')).not.toBeInTheDocument()
@@ -158,5 +178,49 @@ describe('DemandPage template workflow UI', () => {
 
     expect(screen.getByText('2026-06-01 至 2026-06-30')).toBeInTheDocument()
     expect(screen.queryByText('2026-05-01 至 2026-05-31')).not.toBeInTheDocument()
+  })
+
+  it('uploads split template data with the active customer id', async () => {
+    const user = userEvent.setup()
+    const fetchMock = vi.fn(async (url: RequestInfo | URL) => {
+      const href = String(url)
+      if (href.includes('/api/customer-plan-split-templates/import/preview?customerId=CUST-001')) {
+        return new Response(JSON.stringify({
+          summary: { totalRows: 2, templateRows: 2, templateCount: 1, overwriteTemplates: 0, errorRows: 0 },
+          errors: [],
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
+      if (href.includes('/api/customer-plan-split-templates/import/confirm?customerId=CUST-001')) {
+        return new Response(JSON.stringify({
+          summary: { totalRows: 2, templateRows: 2, templateCount: 1, overwriteTemplates: 0, errorRows: 0 },
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
+      return new Response(JSON.stringify({ rows: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const reload = vi.fn(async () => undefined)
+    render(<DemandPage data={data} reload={reload} />)
+
+    const planPanel = screen.getByRole('heading', { name: '计划录入' }).closest('section')
+    await user.click(within(planPanel as HTMLElement).getByRole('button', { name: '上传分摊模板' }))
+    await user.upload(screen.getByLabelText('分摊模板文件'), new File(['xlsx'], 'split.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
+    await user.click(screen.getByRole('button', { name: '预检模板' }))
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('/api/customer-plan-split-templates/import/preview?customerId=CUST-001'),
+        expect.objectContaining({ method: 'POST' }),
+      )
+    })
+    await user.click(screen.getByRole('button', { name: '确认同步' }))
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('/api/customer-plan-split-templates/import/confirm?customerId=CUST-001'),
+        expect.objectContaining({ method: 'POST' }),
+      )
+    })
+    expect(reload).toHaveBeenCalledTimes(1)
   })
 })

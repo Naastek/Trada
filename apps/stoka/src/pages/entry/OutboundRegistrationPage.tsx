@@ -58,8 +58,10 @@ export function OutboundRegistrationPage({
   const [importPreview, setImportPreview] = useState<PickupImportPreview | null>(null)
   const [importBusy, setImportBusy] = useState(false)
   const rows = useMemo(
-    () => [...data.actualPickups].sort((left, right) => `${right.outboundDate}${right.createdAt}`.localeCompare(`${left.outboundDate}${left.createdAt}`)),
-    [data.actualPickups],
+    () => data.actualPickups
+      .filter((row) => row.customerId === customerId)
+      .sort((left, right) => `${right.outboundDate}${right.createdAt}`.localeCompare(`${left.outboundDate}${left.createdAt}`)),
+    [customerId, data.actualPickups],
   )
   const canSubmit = Boolean(customerId && form.warehouseId && form.productId && form.outboundDate && n(form.qtyTon) > 0)
 
@@ -118,6 +120,10 @@ export function OutboundRegistrationPage({
     return body
   }
 
+  function importEndpoint(path: string) {
+    return `${path}?customerId=${encodeURIComponent(customerId)}`
+  }
+
   async function previewImport(event: React.FormEvent) {
     event.preventDefault()
     if (!importFile) return
@@ -125,7 +131,7 @@ export function OutboundRegistrationPage({
     setImportBusy(true)
     setImportPreview(null)
     try {
-      setImportPreview(await requestJson<PickupImportPreview>('/api/actual-pickups/import/preview', {
+      setImportPreview(await requestJson<PickupImportPreview>(importEndpoint('/api/actual-pickups/import/preview'), {
         method: 'POST',
         body: importFormData(),
       }))
@@ -142,7 +148,7 @@ export function OutboundRegistrationPage({
     setMessage('')
     setImportBusy(true)
     try {
-      const result = await requestJson<{ summary: PickupImportSummary }>('/api/actual-pickups/import/confirm', {
+      const result = await requestJson<{ summary: PickupImportSummary }>(importEndpoint('/api/actual-pickups/import/confirm'), {
         method: 'POST',
         body: importFormData(),
       })
@@ -162,7 +168,7 @@ export function OutboundRegistrationPage({
   async function downloadTemplate() {
     setMessage('')
     try {
-      await downloadXlsx('/api/actual-pickups/template', 'stoka-actual-pickup-template.xlsx')
+      await downloadXlsx(importEndpoint('/api/actual-pickups/template'), `stoka-actual-pickup-template-${customerId}.xlsx`)
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '下载提货模板失败')
     }

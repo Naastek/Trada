@@ -207,6 +207,10 @@ export function DemandPage({ data, reload }: { data: AppData; reload: () => Prom
     return body
   }
 
+  function splitTemplateEndpoint(path: string) {
+    return `${path}?customerId=${encodeURIComponent(customerId)}`
+  }
+
   async function previewTemplateImport(event: React.FormEvent) {
     event.preventDefault()
     if (!templateFile) return
@@ -214,7 +218,7 @@ export function DemandPage({ data, reload }: { data: AppData; reload: () => Prom
     setTemplateBusy(true)
     setTemplatePreview(null)
     try {
-      setTemplatePreview(await requestJson<TemplateImportPreview>('/api/customer-plan-split-templates/import/preview', {
+      setTemplatePreview(await requestJson<TemplateImportPreview>(splitTemplateEndpoint('/api/customer-plan-split-templates/import/preview'), {
         method: 'POST',
         body: templateFormData(),
       }))
@@ -231,7 +235,7 @@ export function DemandPage({ data, reload }: { data: AppData; reload: () => Prom
     setMessage('')
     setTemplateBusy(true)
     try {
-      const result = await requestJson<{ summary: TemplateImportSummary }>('/api/customer-plan-split-templates/import/confirm', {
+      const result = await requestJson<{ summary: TemplateImportSummary }>(splitTemplateEndpoint('/api/customer-plan-split-templates/import/confirm'), {
         method: 'POST',
         body: templateFormData(),
       })
@@ -250,7 +254,7 @@ export function DemandPage({ data, reload }: { data: AppData; reload: () => Prom
   async function downloadTemplate() {
     setMessage('')
     try {
-      await downloadXlsx('/api/customer-plan-split-templates/template', 'stoka-customer-plan-split-template.xlsx')
+      await downloadXlsx(splitTemplateEndpoint('/api/customer-plan-split-templates/template'), `stoka-customer-plan-split-template-${customerId}.xlsx`)
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '下载分摊模板失败')
     }
@@ -276,7 +280,7 @@ export function DemandPage({ data, reload }: { data: AppData; reload: () => Prom
                 }}
               />
             </label>
-            <div className="form-summary">{templateFile ? templateFile.name : '请选择从客户计划页下载的 XLSX 模板'}</div>
+            <div className="form-summary">{templateFile ? templateFile.name : '请选择按当前客户分摊模板填写后的 XLSX 文件'}</div>
             {templatePreview ? (
               <div className="form-summary inventory-import-summary">
                 <span>总行数：<strong>{templatePreview.summary.totalRows}</strong></span>
@@ -340,7 +344,7 @@ export function DemandPage({ data, reload }: { data: AppData; reload: () => Prom
               onChange={(value) => setTemplateId(value)}
               options={templateOptions.map((row) => ({
                 value: row.id,
-                label: `${row.templateName}${row.seasonLabel ? ` / ${row.seasonLabel}` : ''}`,
+                label: row.templateName,
               }))}
             />
             <div className="form-summary">

@@ -1,5 +1,6 @@
 import { Router, type Response } from 'express'
 import multer from 'multer'
+import { badRequest } from '../../shared/errors'
 import { requireAuth, requireRole } from '../auth/permissions'
 import { createCustomerPlan, deleteCustomerPlan, listCustomerPlans } from './customerPlanService'
 import {
@@ -14,6 +15,12 @@ function sendXlsx(response: Response, buffer: Buffer, filename: string) {
   response.setHeader('Content-Disposition', `attachment; filename="${filename}"`)
   response.setHeader('Content-Length', String(buffer.length))
   response.end(buffer)
+}
+
+function queryCustomerId(value: unknown) {
+  const customerId = String(value ?? '').trim()
+  if (!customerId) badRequest('请选择客户')
+  return customerId
 }
 
 export function createCustomerPlanRoutes() {
@@ -51,7 +58,8 @@ export function createCustomerPlanRoutes() {
 
   router.get('/customer-plan-split-templates/template', ...manage, async (request, response, next) => {
     try {
-      const buffer = await createCustomerPlanSplitTemplateWorkbook(request.pool)
+      const customerId = queryCustomerId(request.query.customerId)
+      const buffer = await createCustomerPlanSplitTemplateWorkbook(request.pool, customerId)
       sendXlsx(response, buffer, 'stoka-customer-plan-split-template.xlsx')
     } catch (error) {
       next(error)
@@ -64,7 +72,8 @@ export function createCustomerPlanRoutes() {
         response.status(400).json({ message: '请上传客户计划分摊模板文件' })
         return
       }
-      response.json(await previewCustomerPlanSplitTemplateImport(request.pool, request.file.buffer))
+      const customerId = queryCustomerId(request.query.customerId)
+      response.json(await previewCustomerPlanSplitTemplateImport(request.pool, customerId, request.file.buffer))
     } catch (error) {
       next(error)
     }
@@ -76,7 +85,8 @@ export function createCustomerPlanRoutes() {
         response.status(400).json({ message: '请上传客户计划分摊模板文件' })
         return
       }
-      response.json(await confirmCustomerPlanSplitTemplateImport(request.pool, request.currentUser?.id, request.file.buffer))
+      const customerId = queryCustomerId(request.query.customerId)
+      response.json(await confirmCustomerPlanSplitTemplateImport(request.pool, request.currentUser?.id, customerId, request.file.buffer))
     } catch (error) {
       next(error)
     }

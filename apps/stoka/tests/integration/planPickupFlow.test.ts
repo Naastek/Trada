@@ -1,4 +1,5 @@
 // @vitest-environment node
+import ExcelJS from 'exceljs'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
 import { createSeededTestApp } from '../fixtures/testApp'
@@ -7,6 +8,16 @@ async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
   const agent = request.agent(app)
   await agent.post('/api/auth/login').send({ username: 'admin', password: 'Admin123!' }).expect(200)
   return agent
+}
+
+async function splitTemplateWorkbook(): Promise<Buffer> {
+  const workbook = new ExcelJS.Workbook()
+  const sheet = workbook.addWorksheet('客户计划分摊模板')
+  sheet.addRow(['模板名称', '仓库名称', '分摊比例%'])
+  sheet.addRow(['华东优先模板', '上海仓', 60])
+  sheet.addRow(['华东优先模板', '广州黄埔仓', 40])
+  const buffer = await workbook.xlsx.writeBuffer()
+  return Buffer.from(buffer)
 }
 
 describe('customer plan and actual pickup flow', () => {
@@ -102,6 +113,43 @@ describe('customer plan and actual pickup flow', () => {
         ]),
       }),
     ])
+  })
+
+  it('imports customer-scoped split templates without customer or season columns', async () => {
+    const { app } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    const workbook = await splitTemplateWorkbook()
+
+    const preview = await agent
+      .post('/api/customer-plan-split-templates/import/preview?customerId=CUST-001')
+      .attach('file', workbook, 'split.xlsx')
+      .expect(200)
+
+    expect(preview.body.summary).toMatchObject({
+      templateRows: 2,
+      templateCount: 1,
+      errorRows: 0,
+    })
+
+    await agent
+      .post('/api/customer-plan-split-templates/import/confirm?customerId=CUST-001')
+      .attach('file', workbook, 'split.xlsx')
+      .expect(200)
+
+    const templates = await agent.get('/api/customer-plan-split-templates?customerId=CUST-001').expect(200)
+    expect(templates.body.rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          customerId: 'CUST-001',
+          templateName: '华东优先模板',
+          seasonLabel: null,
+          lines: expect.arrayContaining([
+            expect.objectContaining({ warehouseId: 'WH-001', splitRatioPct: '60.00' }),
+            expect.objectContaining({ warehouseId: 'WH-003', splitRatioPct: '40.00' }),
+          ]),
+        }),
+      ]),
+    )
   })
 
   it('rejects actual pickup when outbound-date stock is insufficient and allows safety stock to be consumed', async () => {
