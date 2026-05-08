@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyData, type ActualPickupRow, type AppData } from '../../types'
 import { downloadXlsx } from '../../api/client'
+import { STOKA_TOAST_EVENT } from '../../components/toastEvents'
 import { OutboundRegistrationPage } from './OutboundRegistrationPage'
 
 vi.mock('../../api/client', async (importOriginal) => {
@@ -73,6 +74,9 @@ describe('OutboundRegistrationPage', () => {
       return jsonResponse({ rows: [] })
     })
     vi.stubGlobal('fetch', fetchMock)
+    const toastPromise = new Promise<CustomEvent<{ message: string; tone?: string }>>((resolve) => {
+      window.addEventListener(STOKA_TOAST_EVENT, (event) => resolve(event as CustomEvent<{ message: string; tone?: string }>), { once: true })
+    })
 
     render(<OutboundRegistrationPage data={data} reload={async () => undefined} onRecalculate={async () => undefined} />)
 
@@ -81,7 +85,10 @@ describe('OutboundRegistrationPage', () => {
     await user.type(screen.getByLabelText('提货吨数'), '99')
     await user.click(screen.getByRole('button', { name: '校验库存' }))
 
-    expect(await screen.findByText('库存不足，请先手动调拨或修改大仓库存')).toBeInTheDocument()
+    await expect(toastPromise).resolves.toMatchObject({
+      detail: { message: '库存不足，请先手动调拨或修改大仓库存', tone: 'error' },
+    })
+    expect(screen.queryByText('库存不足，请先手动调拨或修改大仓库存')).not.toBeInTheDocument()
     expect(screen.getByText(/可用 88 吨，缺口 11 吨/)).toBeInTheDocument()
     expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/api/actual-pickups/feasibility'), expect.objectContaining({ method: 'POST' }))
   })

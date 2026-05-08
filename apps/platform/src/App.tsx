@@ -17,6 +17,9 @@ import type { ModuleKey } from '@trada/shared/moduleAccess'
 
 import { getCurrentAccount, logout, type CurrentAccount } from './api'
 import { ChangeOwnPasswordPanel } from './components/ChangeOwnPasswordPanel'
+import { ToastContainer } from './components/Toast'
+import { PASSAUTH_TOAST_EVENT, type ToastEventDetail } from './components/toastEvents'
+import { useToast } from './hooks/useToast'
 import { IdManager } from './routes/IdManager'
 import { Login } from './routes/Login'
 import { safeNextPath } from './routes/loginNextPath'
@@ -345,6 +348,7 @@ function PassAuthWorkspace({ account, onLogout, onPasswordChanged }: PassAuthWor
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => readStoredThemeMode(account))
+  const { toasts, pushToast } = useToast()
   const activeViewLabel = view === 'permissions' ? '权限管理' : '我的账号'
 
   useEffect(() => {
@@ -365,6 +369,17 @@ function PassAuthWorkspace({ account, onLogout, onPasswordChanged }: PassAuthWor
     document.documentElement.dataset.theme = themeMode
     writeStoredThemeMode(account, themeMode)
   }, [account, themeMode])
+
+  useEffect(() => {
+    function handleToast(event: Event) {
+      const detail = (event as CustomEvent<ToastEventDetail>).detail
+      if (!detail?.message) return
+      pushToast(detail.message, detail.tone)
+    }
+
+    window.addEventListener(PASSAUTH_TOAST_EVENT, handleToast)
+    return () => window.removeEventListener(PASSAUTH_TOAST_EVENT, handleToast)
+  }, [pushToast])
 
   function changeView(nextView: PassAuthView) {
     setView(nextView)
@@ -454,6 +469,7 @@ function PassAuthWorkspace({ account, onLogout, onPasswordChanged }: PassAuthWor
           />
         )}
       </main>
+      <ToastContainer toasts={toasts} />
     </div>
   )
 }

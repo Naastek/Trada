@@ -29,6 +29,7 @@ import {
   type StokaRolePermissionItem,
 } from '../api'
 import { AccountTable } from '../components/AccountTable'
+import { ToastMessage } from '../components/Toast'
 
 interface IdManagerProps {
   currentAccount: PublicAccount
@@ -359,7 +360,7 @@ export function IdManager({ currentAccount }: IdManagerProps) {
             创建账号
           </button>
         </form>
-        {createMessage ? <p className="sync-message">{createMessage}</p> : null}
+        <ToastMessage value={createMessage} />
       </section>
 
       <section className="filters-bar" aria-label="账号筛选">
@@ -821,7 +822,7 @@ function AccountDetailPanel({
               </label>
             ) : null}
 
-            {sharedMessage ? <p className="sync-message">{sharedMessage}</p> : null}
+            <ToastMessage value={sharedMessage} />
           </section>
 
           <BusinessPermissionPanel
@@ -874,7 +875,7 @@ function AccountDetailPanel({
                   </button>
                 </div>
               )}
-              {resetMessage ? <p className="sync-message">{resetMessage}</p> : null}
+              <ToastMessage value={resetMessage} />
             </section>
           )}
         </div>
@@ -971,8 +972,6 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
       } catch (error) {
         if (!isCurrent) return
         const message = error instanceof Error ? error.message : '业务权限暂不可用'
-        setFormDeskMessage(message)
-        setStokaMessage(message)
         setModuleAccessMessage(message)
       } finally {
         if (isCurrent) {
@@ -1152,7 +1151,7 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
         ) : (
           <p className="summary-copy">正在加载模块可进入状态...</p>
         )}
-        {moduleAccessMessage ? <p className="sync-message">{moduleAccessMessage}</p> : null}
+        <ToastMessage value={moduleAccessMessage} />
       </section>
 
       <section className="permission-section" aria-labelledby="formdesk-customer-access-title">
@@ -1197,7 +1196,7 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
             {moduleErrorMessage(permissions?.formdesk) || '这个账号的 FormDesk 模块资料正在初始化或未返回。'}
           </p>
         )}
-        {formDeskMessage ? <p className="sync-message">{formDeskMessage}</p> : null}
+        <ToastMessage value={formDeskMessage} />
       </section>
 
       <section className="permission-section" aria-labelledby="stoka-role-title">
@@ -1262,7 +1261,7 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
             {moduleErrorMessage(permissions?.stoka) || '这个账号的 Stoka 模块资料正在初始化或未返回。'}
           </p>
         )}
-        {stokaMessage ? <p className="sync-message">{stokaMessage}</p> : null}
+        <ToastMessage value={stokaMessage} />
       </section>
     </section>
   )

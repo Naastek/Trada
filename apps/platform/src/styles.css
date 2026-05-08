@@ -1413,6 +1413,37 @@ label {
   font-weight: 700;
 }
 
+.toast-container {
+  position: fixed;
+  top: 18px;
+  right: 18px;
+  z-index: 120;
+  display: grid;
+  gap: 8px;
+  max-width: min(420px, calc(100vw - 32px));
+}
+
+.toast {
+  min-width: 220px;
+  max-width: 100%;
+  padding: 10px 12px;
+  border: 1px solid #d7dfd8;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #23302a;
+  box-shadow: 0 12px 32px rgba(24, 36, 30, 0.14);
+}
+
+.toast--success {
+  border-color: rgba(34, 117, 76, 0.24);
+  color: #1f5b3d;
+}
+
+.toast--error {
+  border-color: rgba(159, 47, 47, 0.26);
+  color: #8a2c22;
+}
+
 .empty-state {
   padding: 12px;
 }

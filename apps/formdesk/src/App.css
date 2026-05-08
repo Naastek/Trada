@@ -1674,17 +1674,16 @@ button {
 
 .toast {
   position: fixed;
-  left: 50%;
-  bottom: 24px;
-  width: min(560px, calc(100vw - 40px));
-  max-width: 560px;
+  top: 18px;
+  right: 18px;
+  width: min(420px, calc(100vw - 32px));
+  max-width: 420px;
   padding: 14px 18px;
   border: 1px solid color-mix(in srgb, var(--color-brand-strong) 14%, transparent);
   border-radius: 8px;
   background: var(--color-surface-raised);
   color: var(--color-text);
   box-shadow: var(--shadow-floating);
-  transform: translateX(-50%);
   backdrop-filter: blur(10px);
   animation: toast-slide-up 180ms ease-out;
   z-index: 100;
@@ -1701,12 +1700,12 @@ button {
 @keyframes toast-slide-up {
   from {
     opacity: 0;
-    transform: translate(-50%, 14px);
+    transform: translateY(-8px);
   }
 
   to {
     opacity: 1;
-    transform: translate(-50%, 0);
+    transform: translateY(0);
   }
 }
 
@@ -3007,7 +3006,8 @@ button {
   }
 
   .toast {
-    bottom: 14px;
+    top: 14px;
+    right: 12px;
     width: calc(100vw - 24px);
     padding: 12px 14px;
   }

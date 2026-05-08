@@ -20,6 +20,9 @@ import { MasterDataPage } from './pages/config/MasterDataPage'
 import { CustomerWorkbenchPage } from './pages/config/CustomerWorkbenchPage'
 import { SystemSettingsPage } from './pages/system/SystemSettingsPage'
 import { LogsPage } from './pages/system/LogsPage'
+import { ToastContainer } from './components/Toast'
+import { STOKA_TOAST_EVENT, type ToastEventDetail } from './components/toastEvents'
+import { useToast } from './hooks/useToast'
 
 const STOKA_ROLE_LABELS: Record<string, string> = {
   admin: '管理员',
@@ -50,6 +53,7 @@ export function AppShell({ user, onLogout }: { user: User; onLogout: () => void 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [theme, setTheme] = useState<ThemeMode>(() => readStoredTheme(user))
   const { data, busy, loading, loadError, reload, recalculate } = useAppData({ user, activeView })
+  const { toasts, pushToast } = useToast()
   const visibleNavGroups = useMemo(
     () =>
       navGroups
@@ -91,6 +95,17 @@ export function AppShell({ user, onLogout }: { user: User; onLogout: () => void 
   useEffect(() => {
     setMobileMenuOpen(false)
   }, [activeView])
+
+  useEffect(() => {
+    function handleToast(event: Event) {
+      const detail = (event as CustomEvent<ToastEventDetail>).detail
+      if (!detail?.message) return
+      pushToast(detail.message, detail.tone)
+    }
+
+    window.addEventListener(STOKA_TOAST_EVENT, handleToast)
+    return () => window.removeEventListener(STOKA_TOAST_EVENT, handleToast)
+  }, [pushToast])
 
   async function logout() {
     await Promise.allSettled([
@@ -320,6 +335,7 @@ export function AppShell({ user, onLogout }: { user: User; onLogout: () => void 
         </div>
       </aside>
       <main className="main-area">{renderActiveView()}</main>
+      <ToastContainer toasts={toasts} />
     </div>
   )
 }

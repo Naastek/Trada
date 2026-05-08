@@ -424,13 +424,15 @@
   position: fixed;
   top: 18px;
   right: 18px;
-  z-index: 60;
+  z-index: 120;
   display: grid;
   gap: 8px;
+  max-width: min(420px, calc(100vw - 32px));
 }
 
 .toast {
   min-width: 220px;
+  max-width: 100%;
   padding: 10px 12px;
   border: 1px solid var(--color-border-panel);
   border-radius: 8px;

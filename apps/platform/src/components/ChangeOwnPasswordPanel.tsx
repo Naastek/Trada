@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 
 import { changeOwnPassword } from '../api'
+import { ToastMessage } from './Toast'
 
 interface ChangeOwnPasswordPanelProps {
   onPasswordChanged?: () => void
@@ -57,7 +58,7 @@ export function ChangeOwnPasswordPanel({ onPasswordChanged }: ChangeOwnPasswordP
           修改密码
         </button>
       </form>
-      {message ? <p className="sync-message">{message}</p> : null}
+      <ToastMessage value={message} />
     </section>
   )
 }
