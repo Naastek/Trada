@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs'
 import { badRequest, badRequestWithDetails } from '../../shared/errors'
+import { parseDateOnly } from '../../shared/dates'
 import type { Queryable, TransactionCapable } from '../../shared/types'
 import { createShipment, updateShipment } from './shipmentService'
 
@@ -154,19 +155,7 @@ function cellText(cell: ExcelJS.Cell): string {
 }
 
 function dateText(value: unknown): string | null {
-  if (value === undefined || value === null || value === '') return null
-  if (value instanceof Date) {
-    if (Number.isNaN(value.valueOf())) return null
-    return value.toISOString().slice(0, 10)
-  }
-  const text = String(value).trim()
-  if (!text || !/^\d{4}-\d{2}-\d{2}$/.test(text)) return null
-  const [year, month, day] = text.split('-').map(Number)
-  const parsed = new Date(Date.UTC(year, month - 1, day))
-  if (parsed.getUTCFullYear() !== year || parsed.getUTCMonth() !== month - 1 || parsed.getUTCDate() !== day) {
-    return null
-  }
-  return text
+  return parseDateOnly(value)
 }
 
 function optionalDate(cell: ExcelJS.Cell): string | null | 'invalid' {

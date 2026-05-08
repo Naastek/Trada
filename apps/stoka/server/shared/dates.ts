@@ -18,13 +18,42 @@ export function daysBetween(start: DateOnly, end: DateOnly): number {
   return Math.floor((b - a) / dayMs)
 }
 
+function normalizedDate(year: number, month: number, day: number): DateOnly | null {
+  const parsed = new Date(Date.UTC(year, month - 1, day))
+  if (parsed.getUTCFullYear() !== year || parsed.getUTCMonth() !== month - 1 || parsed.getUTCDate() !== day) {
+    return null
+  }
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+}
+
+export function parseDateOnly(value: unknown): DateOnly | null {
+  if (value === undefined || value === null || value === '') return null
+  if (value instanceof Date) {
+    if (Number.isNaN(value.valueOf())) return null
+    return value.toISOString().slice(0, 10)
+  }
+  const text = String(value).trim()
+  if (!text) return null
+
+  const hyphenMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text)
+  if (hyphenMatch) {
+    return normalizedDate(Number(hyphenMatch[1]), Number(hyphenMatch[2]), Number(hyphenMatch[3]))
+  }
+
+  const compactMatch = /^(\d{4})(\d{2})(\d{2})$/.exec(text)
+  if (compactMatch) {
+    return normalizedDate(Number(compactMatch[1]), Number(compactMatch[2]), Number(compactMatch[3]))
+  }
+
+  return null
+}
+
 export function dateOnly(value: unknown): DateOnly {
-  if (value instanceof Date) return value.toISOString().slice(0, 10)
-  return String(value ?? '').slice(0, 10)
+  return parseDateOnly(value) ?? String(value ?? '').slice(0, 10)
 }
 
 export function isDateOnly(value: unknown): value is DateOnly {
-  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
+  return typeof value === 'string' && parseDateOnly(value) === value
 }
 
 export function startOfIsoWeek(date: DateOnly): DateOnly {

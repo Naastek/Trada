@@ -1,6 +1,6 @@
 import ExcelJS from 'exceljs'
 import { badRequest, badRequestWithDetails } from '../../shared/errors'
-import { dateOnly, isDateOnly } from '../../shared/dates'
+import { parseDateOnly } from '../../shared/dates'
 import { toFixedTon, toNumber } from '../../shared/numbers'
 import type { Queryable, TransactionCapable } from '../../shared/types'
 import { createActualPickup, getActualPickupFeasibility } from './actualPickupService'
@@ -95,9 +95,7 @@ function cellText(cell: ExcelJS.Cell): string {
 }
 
 function dateText(value: unknown): string | null {
-  const text = dateOnly(value)
-  if (!text) return null
-  return isDateOnly(text) ? text : null
+  return parseDateOnly(value)
 }
 
 function quantityValue(cell: ExcelJS.Cell): number | null | 'invalid' {

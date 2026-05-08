@@ -43,7 +43,7 @@ async function completedInventoryTemplate(
   for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber += 1) {
     const row = sheet.getRow(rowNumber)
     row.getCell(4).value = 1
-    row.getCell(5).value = '2026-05-06'
+    row.getCell(5).value = '20260506'
   }
   customize?.(sheet)
   const buffer = await workbook.xlsx.writeBuffer()
@@ -115,7 +115,7 @@ describe('inventory xlsx import', () => {
     await agent.post('/api/inventories/import/confirm').attach('file', workbook, 'inventory.xlsx').expect(400)
   })
 
-  it('imports a complete inventory template as a full stock sync', async () => {
+  it('imports a complete inventory template as a full stock sync and accepts compact dates', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 

@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs'
 import { badRequest, badRequestWithDetails } from '../../shared/errors'
+import { parseDateOnly } from '../../shared/dates'
 import type { Queryable, TransactionCapable } from '../../shared/types'
 import { logOperation } from '../operationLog/operationLogService'
 import { upsertInventory } from './inventoryService'
@@ -109,22 +110,7 @@ async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => 
 }
 
 function dateText(value: unknown): string | null {
-  if (value === undefined || value === null || value === '') return null
-  if (value instanceof Date) {
-    if (Number.isNaN(value.valueOf())) return null
-    return value.toISOString().slice(0, 10)
-  }
-  const text = String(value).trim()
-  if (!text) return null
-  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
-    const parsed = new Date(`${text}T00:00:00.000Z`)
-    if (Number.isNaN(parsed.valueOf())) return null
-    const normalized = parsed.toISOString().slice(0, 10)
-    return normalized === text ? normalized : null
-  }
-  const parsed = new Date(`${text}T00:00:00.000Z`)
-  if (!Number.isNaN(parsed.valueOf())) return parsed.toISOString().slice(0, 10)
-  return null
+  return parseDateOnly(value)
 }
 
 function cellText(cell: ExcelJS.Cell): string {
