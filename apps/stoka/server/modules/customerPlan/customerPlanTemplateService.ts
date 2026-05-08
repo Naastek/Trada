@@ -107,7 +107,24 @@ function cellText(cell: ExcelJS.Cell): string {
   return String(value).trim()
 }
 
+function numericCellValue(cell: ExcelJS.Cell): number | null {
+  const value = cell.value
+  if (typeof value === 'number') return value
+  if (value && typeof value === 'object' && 'result' in value && typeof value.result === 'number') return value.result
+  return null
+}
+
+function isPercentFormatted(cell: ExcelJS.Cell): boolean {
+  return typeof cell.numFmt === 'string' && cell.numFmt.includes('%')
+}
+
 function ratioValue(cell: ExcelJS.Cell): number | null | 'invalid' {
+  const numericValue = numericCellValue(cell)
+  if (numericValue !== null) {
+    if (!Number.isFinite(numericValue) || numericValue <= 0) return 'invalid'
+    return isPercentFormatted(cell) ? numericValue * 100 : numericValue
+  }
+
   const text = cellText(cell).replace(/%$/, '').trim()
   if (!text) return null
   const parsed = Number(text)
