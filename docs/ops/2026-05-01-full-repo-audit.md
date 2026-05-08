@@ -4,7 +4,8 @@
 
 - Local repo: `/Users/junyu/DevProjects/Trada`
 - Apps reviewed: FormDesk, Stoka, platform selector, shared docs/ops files
-- Online host: `http://111.231.23.215/`
+- Online host: `https://111.231.23.215/`
+- HTTPS note: as of 2026-05-08, public HTTP redirects to HTTPS except ACME challenge files.
 
 ## Fixed
 
@@ -82,9 +83,9 @@ Server status:
 2. The repo has no baseline commit yet, so all project files are currently untracked.
    - This makes normal diff review harder until the first commit is created.
 
-3. The online site is still HTTP-only.
-   - `SESSION_COOKIE_SECURE=false` is intentionally kept for the current IP-only HTTP deployment.
-   - After adding domain + TLS, set secure cookies to true and enable the normal HTTPS hardening headers.
+3. HTTPS was enabled after this audit.
+   - As of 2026-05-08, the public IP has a Let's Encrypt IP certificate and HTTP redirects to HTTPS except ACME challenge files.
+   - Secure cookie and HTTPS hardening headers can now be handled as a separate follow-up.
 
 4. Some historical docs still mention old source roots such as `Trada-pre`.
    - These are migration/history records, not active runtime configuration.

@@ -183,10 +183,10 @@ Run:
 
 ```bash
 for url in \
-  http://111.231.23.215/formdesk/ \
-  http://111.231.23.215/formdesk/assets/index-Cj9uZEdM.js \
-  http://111.231.23.215/formdesk/assets/index-DvIeWHiK.css \
-  http://111.231.23.215/formdesk/api/bootstrap; do
+  https://111.231.23.215/formdesk/ \
+  https://111.231.23.215/formdesk/assets/index-Cj9uZEdM.js \
+  https://111.231.23.215/formdesk/assets/index-DvIeWHiK.css \
+  https://111.231.23.215/formdesk/api/bootstrap; do
   printf '%s ' "$url"
   curl -sS -o /tmp/trada-perf-body -w 'status=%{http_code} ttfb=%{time_starttransfer}s total=%{time_total}s size=%{size_download}\n' "$url"
 done
@@ -397,8 +397,8 @@ Expected: reload succeeds without dropping service.
 Run:
 
 ```bash
-curl -sSI http://111.231.23.215/formdesk/assets/index-Cj9uZEdM.js | sed -n '1,20p'
-curl -sSI http://111.231.23.215/formdesk/ | sed -n '1,20p'
+curl -sSI https://111.231.23.215/formdesk/assets/index-Cj9uZEdM.js | sed -n '1,20p'
+curl -sSI https://111.231.23.215/formdesk/ | sed -n '1,20p'
 ```
 
 Expected: assets have long immutable caching; HTML has no-cache.
@@ -996,12 +996,12 @@ Restart platform, FormDesk, and Stoka in a controlled order.
 Run:
 
 ```bash
-curl -sS -o /tmp/trada-root.html -w 'root:%{http_code}\n' http://111.231.23.215/
-curl -sS -o /tmp/trada-login.html -w 'login:%{http_code}\n' http://111.231.23.215/login
-curl -sS -o /tmp/trada-passauth.html -w 'passauth:%{http_code}\n' http://111.231.23.215/passauth/
-curl -sS -o /tmp/trada-account-center.html -w 'account_center:%{http_code}\n' http://111.231.23.215/account-center
-curl -sS -o /tmp/trada-formdesk.html -w 'formdesk:%{http_code}\n' http://111.231.23.215/formdesk/
-curl -sS -o /tmp/trada-stoka.html -w 'stoka:%{http_code}\n' http://111.231.23.215/stoka/
+curl -sS -o /tmp/trada-root.html -w 'root:%{http_code}\n' https://111.231.23.215/
+curl -sS -o /tmp/trada-login.html -w 'login:%{http_code}\n' https://111.231.23.215/login
+curl -sS -o /tmp/trada-passauth.html -w 'passauth:%{http_code}\n' https://111.231.23.215/passauth/
+curl -sS -o /tmp/trada-account-center.html -w 'account_center:%{http_code}\n' https://111.231.23.215/account-center
+curl -sS -o /tmp/trada-formdesk.html -w 'formdesk:%{http_code}\n' https://111.231.23.215/formdesk/
+curl -sS -o /tmp/trada-stoka.html -w 'stoka:%{http_code}\n' https://111.231.23.215/stoka/
 ```
 
 Manual checks:
