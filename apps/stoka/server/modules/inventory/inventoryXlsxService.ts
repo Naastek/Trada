@@ -275,7 +275,7 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
   const parsedRows: ParsedRow[] = []
   const seenTemplateKeys = new Set<string>()
   let totalRows = 0
-  let skippedRows = 0
+  const skippedRows = 0
   let updateRows = 0
   let zeroRows = 0
 
@@ -310,8 +310,7 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
       continue
     }
     if (quantity === null) {
-      skippedRows += 1
-      parsedRows.push({ rowNumber, key: rowKey, master, quantityTon: null, balanceDate, remark })
+      errors.push({ rowNumber, message: '当前库存余量必填且必须是大于等于 0 的数字' })
       continue
     }
     if (!balanceDate) {
@@ -324,13 +323,21 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
     parsedRows.push({ rowNumber, key: rowKey, master, quantityTon: quantity, balanceDate, remark })
   }
 
+  const missingSystemRows = Math.max(0, masterKeys.size - seenTemplateKeys.size)
+  if (missingSystemRows > 0) {
+    errors.push({
+      rowNumber: 1,
+      message: `库存模板缺少 ${missingSystemRows} 个系统仓库和 SKU 组合，请从当前模板完整上传`,
+    })
+  }
+
   return {
     summary: {
       totalRows,
       updateRows,
       zeroRows,
       skippedRows,
-      missingSystemRows: Math.max(0, masterKeys.size - seenTemplateKeys.size),
+      missingSystemRows,
       errorRows: errors.length,
     },
     errors,

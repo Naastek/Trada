@@ -159,7 +159,7 @@ export function AppShell({ user, onLogout }: { user: User; onLogout: () => void 
           />
         )
       case 'demands':
-        return <DemandPage data={data} reload={reload} onOpenOutbound={() => setActiveView('outbound_registration')} />
+        return <DemandPage data={data} reload={reload} />
       case 'outbound_registration':
         return <OutboundRegistrationPage data={data} reload={reload} onRecalculate={() => recalculate()} />
       case 'inventory':

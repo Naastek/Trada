@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
-import { Download, Edit3, Plus, Trash2, Upload } from 'lucide-react'
+import { Download, Upload } from 'lucide-react'
 import { Product, WarehouseRow, InventoryRow, AppData } from '../../types'
-import { postJson, patchJson, deleteJson, requestJson, apiUrl } from '../../api/client'
-import { n, numberInputText, ton, compactDateTime, inventoryStatusOptions, productName, formatWarehouseName, warehouseName, activeProducts, activeWarehouses, includeSelectedById, optionLabel } from '../../utils/format'
-import { Page, Panel, Modal, DataTable, TableFilterSelect, TableFilterChip, TableControlSummary, Field, SelectField, Message, StatGrid } from '../../components/Primitives'
+import { downloadXlsx, requestJson } from '../../api/client'
+import { n, ton, compactDateTime, inventoryStatusOptions, productName, formatWarehouseName, warehouseName, activeProducts, activeWarehouses, optionLabel } from '../../utils/format'
+import { Page, Panel, Modal, DataTable, TableFilterSelect, TableFilterChip, TableControlSummary, Message, StatGrid } from '../../components/Primitives'
 import { filterAndSortInventoryRows, InventorySortField, InventoryTableFilters, InventoryTableSort } from '../../inventoryTable'
 import { nextTableSort } from '../../tableControls'
 import { Badge } from '../../components/Badge'
@@ -27,15 +27,6 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
     errors: Array<{ rowNumber: number; message: string }>
   }
 
-  type InventoryForm = {
-    id: string
-    warehouseId: string
-    productId: string
-    onHandQtyTon: string
-    allocatedQtyTon: string
-    status: string
-  }
-
   type InventoryDisplayRow = {
     key: string
     id: string
@@ -51,21 +42,8 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
     hasRecord: boolean
   }
 
-  const blankForm: InventoryForm = {
-    id: '',
-    warehouseId: '',
-    productId: '',
-    onHandQtyTon: '0',
-    allocatedQtyTon: '0',
-    status: 'normal',
-  }
-  const [form, setForm] = useState({
-    ...blankForm,
-  })
   const [filters, setFilters] = useState<InventoryTableFilters>({ warehouseId: '', productId: '', status: '' })
   const [sort, setSort] = useState<InventoryTableSort>({ field: 'warehouse', direction: 'asc' })
-  const [editingId, setEditingId] = useState<string | null>(null)
-  const [showModal, setShowModal] = useState(false)
   const [showImportModal, setShowImportModal] = useState(false)
   const [importFile, setImportFile] = useState<File | null>(null)
   const [importPreview, setImportPreview] = useState<InventoryImportPreview | null>(null)
@@ -73,7 +51,6 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
   const [message, setMessage] = useState('')
   const warehouseOptions = activeWarehouses(data)
   const productOptions = activeProducts(data)
-  const unallocated = n(form.onHandQtyTon) - n(form.allocatedQtyTon)
   const inventoryRows = useMemo<InventoryDisplayRow[]>(() => {
     const byPair = new Map<string, InventoryRow[]>()
     for (const row of data.inventories) {
@@ -132,25 +109,6 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
     return [...activePairRows, ...inactivePairRows]
   }, [data.inventories, data.products, data.warehouses, productOptions, warehouseOptions])
 
-  function openInventory(row?: InventoryDisplayRow) {
-    if (!row) {
-      setEditingId(null)
-      setForm({ ...blankForm, warehouseId: warehouseOptions[0]?.id ?? '', productId: productOptions[0]?.id ?? '' })
-      setShowModal(true)
-      return
-    }
-    setEditingId(row.id || null)
-    setForm({
-      id: row.id,
-      warehouseId: row.warehouse_id,
-      productId: row.product_id,
-      onHandQtyTon: numberInputText(row.on_hand_qty_ton),
-      allocatedQtyTon: numberInputText(row.allocated_qty_ton),
-      status: row.status,
-    })
-    setShowModal(true)
-  }
-
   const visibleInventoryRows = useMemo(
     () => filterAndSortInventoryRows(inventoryRows, { filters, sort }),
     [filters, inventoryRows, sort],
@@ -191,46 +149,6 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
       sort.field !== 'warehouse' ||
       sort.direction !== 'asc',
   )
-
-  async function submit(event: React.FormEvent) {
-    event.preventDefault()
-    setMessage('')
-    try {
-      const payload = {
-        warehouseId: form.warehouseId,
-        productId: form.productId,
-        onHandQtyTon: form.onHandQtyTon,
-        allocatedQtyTon: form.allocatedQtyTon,
-        frozenQtyTon: '0',
-        safetyStockQtyTon: '0',
-        status: form.status,
-      }
-      if (!window.confirm(`确认保存 ${warehouseName(data, form.warehouseId)} / ${productName(data, form.productId)} 的库存？`)) return
-      if (editingId) {
-        await patchJson(`/api/inventories/${editingId}`, payload)
-      } else {
-        await postJson('/api/inventories', payload)
-      }
-      await reload()
-      setShowModal(false)
-      setMessage(editingId ? '库存记录已更新' : '库存记录已录入')
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : '保存失败')
-    }
-  }
-
-  async function deleteRow(row: InventoryDisplayRow) {
-    if (!row.id) return
-    setMessage('')
-    if (!window.confirm('确认删除这条库存记录？')) return
-    try {
-      await deleteJson(`/api/inventories/${row.id}`)
-      await reload()
-      setMessage('库存记录已删除')
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : '删除失败')
-    }
-  }
 
   function importFormData() {
     const body = new FormData()
@@ -279,21 +197,19 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
     }
   }
 
+  async function downloadTemplate() {
+    setMessage('')
+    try {
+      await downloadXlsx('/api/inventories/template', 'stoka-inventory-template.xlsx')
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '下载库存模板失败')
+    }
+  }
+
   return (
     <Page
       eyebrow="INVENTORY"
       title="当前库存"
-      action={(
-        <div className="page-actions">
-          <a className="secondary-button" href={apiUrl('/api/inventories/template')} download="stoka-inventory-template.xlsx"><Download size={15} />下载库存模板</a>
-          <button className="secondary-button" type="button" onClick={() => {
-            setImportFile(null)
-            setImportPreview(null)
-            setShowImportModal(true)
-          }}><Upload size={15} />上传库存模板</button>
-          <button className="primary-button" type="button" onClick={() => openInventory()}><Plus size={15} />新增库存记录</button>
-        </div>
-      )}
     >
       <div className="stack">
         <StatGrid
@@ -304,20 +220,16 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
           ]}
         />
         <Message value={message} />
-        <Modal title={editingId ? '编辑库存记录' : '录入库存记录'} open={showModal} onClose={() => setShowModal(false)}>
-          <form className="form-grid" onSubmit={(event) => void submit(event)}>
-            <SelectField label="仓库" required value={form.warehouseId} onChange={(warehouseId) => setForm({ ...form, warehouseId })} options={includeSelectedById(warehouseOptions, data.warehouses, form.warehouseId).map((row) => ({ value: row.id, label: formatWarehouseName(row) }))} />
-            <SelectField label="产品" required value={form.productId} onChange={(productId) => setForm({ ...form, productId })} options={includeSelectedById(productOptions, data.products, form.productId).map((row) => ({ value: row.id, label: row.product_name }))} />
-            <Field label="库存余量（吨）" required type="number" value={form.onHandQtyTon} onChange={(onHandQtyTon) => setForm({ ...form, onHandQtyTon })} />
-            <Field label="已分配（吨）" type="number" value={form.allocatedQtyTon} onChange={(allocatedQtyTon) => setForm({ ...form, allocatedQtyTon })} />
-            <SelectField label="状态" value={form.status} onChange={(status) => setForm({ ...form, status })} options={inventoryStatusOptions} />
-            <div className="form-summary">未分配：<strong>{ton(unallocated)}</strong> 吨</div>
-            <div className="form-actions">
-              <button className="primary-button">保存库存</button>
-              <button className="secondary-button" type="button" onClick={() => setShowModal(false)}>取消</button>
-            </div>
-          </form>
-        </Modal>
+        <Panel title="库存模板同步" hint="当前库存以系统固定模板整体上传；缺行或空数量会报错，填 0 表示清零">
+          <div className="form-actions form-actions--inline">
+            <button className="secondary-button" type="button" onClick={() => void downloadTemplate()}><Download size={15} />下载库存模板</button>
+            <button className="secondary-button" type="button" onClick={() => {
+              setImportFile(null)
+              setImportPreview(null)
+              setShowImportModal(true)
+            }}><Upload size={15} />上传库存模板</button>
+          </div>
+        </Panel>
         <Modal title="上传库存模板" open={showImportModal} onClose={() => setShowImportModal(false)}>
           <form className="form-grid" onSubmit={(event) => void previewImport(event)}>
             <label className="field">
@@ -340,7 +252,7 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
                 <span>更新：<strong>{importPreview.summary.updateRows}</strong></span>
                 <span>清零：<strong>{importPreview.summary.zeroRows}</strong></span>
                 <span>跳过：<strong>{importPreview.summary.skippedRows}</strong></span>
-                <span>缺行保留：<strong>{importPreview.summary.missingSystemRows}</strong></span>
+                <span>缺少组合：<strong>{importPreview.summary.missingSystemRows}</strong></span>
                 <span>错误：<strong>{importPreview.summary.errorRows}</strong></span>
               </div>
             ) : null}
@@ -428,7 +340,7 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
                 ),
                 render: (row) => String(row.product_name),
               },
-              { key: 'onHand', title: '库存余量', render: (row) => <button className="cell-edit-button" type="button" onClick={() => openInventory(row as unknown as InventoryDisplayRow)}>{ton(row.on_hand_qty_ton)}</button> },
+              { key: 'onHand', title: '库存余量', render: (row) => ton(row.on_hand_qty_ton) },
               { key: 'allocated', title: '已分配', render: (row) => ton(row.allocated_qty_ton) },
               { key: 'available', title: '未分配', render: (row) => ton(row.available_qty_ton) },
               { key: 'updated', title: '更新', sortField: 'updated', render: (row) => compactDateTime(String(row.update_time)) },
@@ -448,12 +360,6 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
                 ),
                 render: (row) => <Badge value={String(row.status)} />,
               },
-              { key: 'action', title: '操作', render: (row) => (
-                <span className="table-actions">
-                  <button className="text-action" type="button" onClick={() => openInventory(row as unknown as InventoryDisplayRow)}><Edit3 size={13} />{row.id ? '编辑' : '录入'}</button>
-                  {row.id ? <button className="text-action text-action--danger" type="button" onClick={() => void deleteRow(row as unknown as InventoryDisplayRow)}><Trash2 size={13} />删除</button> : null}
-                </span>
-              ) },
               ]}
           />
         </Panel>

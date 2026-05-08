@@ -41,6 +41,46 @@ export async function requestJson<T>(url: string, init?: RequestInit): Promise<T
   return (await response.json()) as T
 }
 
+async function downloadError(response: Response): Promise<RequestError> {
+  const contentType = response.headers.get('Content-Type') ?? ''
+  let message = ''
+
+  if (contentType.includes('application/json')) {
+    const body = (await response.clone().json().catch(() => null)) as { message?: unknown; error?: unknown } | null
+    const bodyMessage = body?.message ?? body?.error
+    if (typeof bodyMessage === 'string' && bodyMessage.trim()) {
+      message = bodyMessage.trim()
+    }
+  }
+
+  if (!message) {
+    message = (await response.text().catch(() => '')).trim()
+  }
+
+  return createRequestError(message || '下载失败', response.status)
+}
+
+export async function downloadXlsx(url: string, filename: string): Promise<void> {
+  const response = await fetch(apiUrl(url), { credentials: 'include' })
+  if (!response.ok) {
+    throw await downloadError(response)
+  }
+
+  const blob = await response.blob()
+  const objectUrl = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = objectUrl
+  link.download = filename
+  link.style.display = 'none'
+  document.body.appendChild(link)
+  try {
+    link.click()
+  } finally {
+    link.remove()
+    URL.revokeObjectURL(objectUrl)
+  }
+}
+
 export async function revokePassAuthSession(): Promise<void> {
   await fetch('/passauth/api/auth/logout', {
     method: 'POST',

@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { render, screen, within } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { emptyData, type AppData } from '../../types'
 import { InventoryPage } from './InventoryPage'
@@ -54,9 +53,7 @@ const data: AppData = {
 }
 
 describe('InventoryPage', () => {
-  it('keeps the inventory page focused on on-hand, allocated, and unallocated quantities', async () => {
-    const user = userEvent.setup()
-
+  it('keeps the inventory page focused on on-hand, allocated, and unallocated quantities', () => {
     render(<InventoryPage data={data} reload={async () => undefined} />)
 
     const table = screen.getByRole('table')
@@ -67,29 +64,22 @@ describe('InventoryPage', () => {
     expect(within(table).queryByRole('columnheader', { name: '安全库存' })).not.toBeInTheDocument()
     expect(within(table).queryByRole('columnheader', { name: '日消耗' })).not.toBeInTheDocument()
     expect(within(table).queryByRole('columnheader', { name: '见底天数' })).not.toBeInTheDocument()
+    expect(within(table).queryByRole('columnheader', { name: '操作' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '矩阵' })).not.toBeInTheDocument()
     expect(screen.getByRole('row', { name: /上海仓.*土维艺起酥油.*100.*20.*80/ })).toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: '100' }))
-
-    const dialog = await screen.findByRole('dialog', { name: '编辑库存记录' })
-    expect(within(dialog).getByLabelText('库存余量（吨）')).toBeInTheDocument()
-    expect(within(dialog).getByLabelText('已分配（吨）')).toBeInTheDocument()
-    expect(within(dialog).queryByLabelText('冻结（吨）')).not.toBeInTheDocument()
-    expect(within(dialog).queryByLabelText('安全库存（吨）')).not.toBeInTheDocument()
-    expect(within(dialog).getByText(/未分配：/)).toHaveTextContent('未分配：80 吨')
+    expect(screen.queryByRole('button', { name: '100' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /编辑|录入|删除/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: /库存记录/ })).not.toBeInTheDocument()
   })
 
   it('exposes inventory xlsx template actions from the current inventory page', async () => {
-    const user = userEvent.setup()
-
     render(<InventoryPage data={data} reload={async () => undefined} />)
 
-    const downloadLink = screen.getByRole('link', { name: '下载库存模板' })
-    expect(downloadLink).toHaveAttribute('href', '/api/inventories/template')
-    expect(downloadLink).toHaveAttribute('download', 'stoka-inventory-template.xlsx')
+    expect(screen.queryByRole('button', { name: '新增库存记录' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '下载库存模板' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '下载库存模板' })).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: '上传库存模板' }))
+    await screen.getByRole('button', { name: '上传库存模板' }).click()
 
     const dialog = await screen.findByRole('dialog', { name: '上传库存模板' })
     expect(within(dialog).getByLabelText('库存模板文件')).toHaveAttribute('accept', '.xlsx')

@@ -1,4 +1,4 @@
-import { Router } from 'express'
+import { Router, type Response } from 'express'
 import multer from 'multer'
 import { requireAuth, requireRole } from '../auth/permissions'
 import {
@@ -12,6 +12,13 @@ import {
   createActualPickupTemplateWorkbook,
   previewActualPickupImport,
 } from './actualPickupXlsxService'
+
+function sendXlsx(response: Response, buffer: Buffer, filename: string) {
+  response.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+  response.setHeader('Content-Disposition', `attachment; filename="${filename}"`)
+  response.setHeader('Content-Length', String(buffer.length))
+  response.end(buffer)
+}
 
 export function createActualPickupRoutes() {
   const router = Router()
@@ -37,9 +44,7 @@ export function createActualPickupRoutes() {
   router.get('/actual-pickups/template', ...manage, async (request, response, next) => {
     try {
       const buffer = await createActualPickupTemplateWorkbook(request.pool)
-      response.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-      response.setHeader('Content-Disposition', 'attachment; filename="stoka-actual-pickup-template.xlsx"')
-      response.send(buffer)
+      sendXlsx(response, buffer, 'stoka-actual-pickup-template.xlsx')
     } catch (error) {
       next(error)
     }

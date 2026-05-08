@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Download, Plus, Split, Trash2, Upload } from 'lucide-react'
 import { AppData, CustomerPlanRow } from '../../types'
-import { apiUrl, deleteJson, postJson, requestJson } from '../../api/client'
+import { deleteJson, downloadXlsx, postJson, requestJson } from '../../api/client'
 import {
   activeCustomers,
   activeWarehouses,
@@ -17,7 +17,7 @@ import {
   ton,
   warehouseName,
 } from '../../utils/format'
-import { Page, Panel, Modal, DataTable, Field, SelectField, Message } from '../../components/Primitives'
+import { Page, Panel, Modal, DataTable, Field, SelectField, Message, SegmentedControl } from '../../components/Primitives'
 
 type PlanForm = {
   productId: string
@@ -70,7 +70,7 @@ function distributeBoxes(totalBoxes: number, ratios: Array<{ warehouseId: string
   return floors
 }
 
-export function DemandPage({ data, reload, onOpenOutbound }: { data: AppData; reload: () => Promise<void>; onOpenOutbound?: () => void }) {
+export function DemandPage({ data, reload }: { data: AppData; reload: () => Promise<void> }) {
   const customerOptions = useMemo(() => activeCustomers(data), [data])
   const warehouseOptions = useMemo(() => activeWarehouses(data), [data])
   const [customerId, setCustomerId] = useState(customerOptions[0]?.id ?? '')
@@ -98,11 +98,13 @@ export function DemandPage({ data, reload, onOpenOutbound }: { data: AppData; re
     () => data.planSplitTemplates.filter((row) => row.customerId === customerId && row.status === 'active'),
     [data.planSplitTemplates, customerId],
   )
-  const totalBufferExtra = data.customerPlans.reduce((sum, row) => sum + n(row.totalBufferExtraQtyTon), 0)
   const rows = useMemo(
-    () => [...data.customerPlans].sort((left, right) => `${right.planStartDate}${right.createdAt}`.localeCompare(`${left.planStartDate}${left.createdAt}`)),
-    [data.customerPlans],
+    () => data.customerPlans
+      .filter((row) => row.customerId === customerId)
+      .sort((left, right) => `${right.planStartDate}${right.createdAt}`.localeCompare(`${left.planStartDate}${left.createdAt}`)),
+    [customerId, data.customerPlans],
   )
+  const totalBufferExtra = rows.reduce((sum, row) => sum + n(row.totalBufferExtraQtyTon), 0)
 
   useEffect(() => {
     if (!customerId && customerOptions[0]) {
@@ -245,21 +247,19 @@ export function DemandPage({ data, reload, onOpenOutbound }: { data: AppData; re
     }
   }
 
+  async function downloadTemplate() {
+    setMessage('')
+    try {
+      await downloadXlsx('/api/customer-plan-split-templates/template', 'stoka-customer-plan-split-template.xlsx')
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '下载分摊模板失败')
+    }
+  }
+
   return (
     <Page
       eyebrow="CUSTOMER PLAN"
       title="客户计划"
-      action={(
-        <div className="page-actions">
-          <a className="secondary-button" href={apiUrl('/api/customer-plan-split-templates/template')} download="stoka-customer-plan-split-template.xlsx"><Download size={15} />下载分摊模板</a>
-          <button className="secondary-button" type="button" onClick={() => {
-            setTemplateFile(null)
-            setTemplatePreview(null)
-            setShowTemplateImport(true)
-          }}><Upload size={15} />上传分摊模板</button>
-          <button className="secondary-button" type="button" onClick={onOpenOutbound}><Plus size={15} />实际提货</button>
-        </div>
-      )}
     >
       <div className="stack">
         <Message value={message} />
@@ -308,16 +308,15 @@ export function DemandPage({ data, reload, onOpenOutbound }: { data: AppData; re
           </form>
         </Modal>
         <Panel title="操作客户" hint="后续计划录入、模板分摊和列表筛选都围绕当前客户">
-          <div className="form-grid form-grid--compact">
-            <SelectField
+          <div className="customer-switch-row">
+            <SegmentedControl
               label="客户"
-              required
               value={customerId}
+              options={customerOptions.map((row) => ({ value: row.id, label: row.customer_name }))}
               onChange={(nextCustomerId) => {
                 setCustomerId(nextCustomerId)
                 setForm((prev) => ({ ...prev, productId: customerProducts(data, nextCustomerId)[0]?.id ?? '' }))
               }}
-              options={customerOptions.map((row) => ({ value: row.id, label: row.customer_name }))}
             />
             <div className="form-summary">当前模板：<strong>{templateOptions.length}</strong> 个</div>
           </div>
@@ -349,6 +348,12 @@ export function DemandPage({ data, reload, onOpenOutbound }: { data: AppData; re
               <span>已拆分 {ton(splitTotalQty)} 吨 / {splitTotalBoxes.toLocaleString('zh-CN')} 箱</span>
             </div>
             <div className="form-actions">
+              <button className="secondary-button" type="button" onClick={() => void downloadTemplate()}><Download size={15} />下载分摊模板</button>
+              <button className="secondary-button" type="button" onClick={() => {
+                setTemplateFile(null)
+                setTemplatePreview(null)
+                setShowTemplateImport(true)
+              }}><Upload size={15} />上传分摊模板</button>
               <button className="secondary-button" type="button" onClick={averageSplit}><Split size={15} />平均分摊</button>
               <button className="secondary-button" type="button" onClick={templateSplit}><Split size={15} />模板分摊</button>
               <button className="primary-button" type="submit"><Plus size={15} />保存客户计划</button>
@@ -385,7 +390,15 @@ export function DemandPage({ data, reload, onOpenOutbound }: { data: AppData; re
               { key: 'qty', title: '计划吨数', render: (row) => ton(row.totalQtyTon) },
               { key: 'boxes', title: '箱数', render: (row) => Number(row.totalBoxQty ?? 0).toLocaleString('zh-CN') },
               { key: 'buffer', title: '放大后', render: (row) => `${ton(row.totalBufferedQtyTon)} 吨 (+${ton(row.totalBufferExtraQtyTon)})` },
-              { key: 'split', title: '大仓明细', render: (row) => (row as unknown as CustomerPlanRow).splits.map((split) => `${warehouseName(data, split.warehouseId)} +${ton(split.bufferExtraQtyTon)}`).join(' / ') },
+              { key: 'split', title: '大仓明细', render: (row) => (
+                <div className="split-detail-list">
+                  {(row as unknown as CustomerPlanRow).splits.map((split) => (
+                    <span className="split-detail-chip" key={split.id}>
+                      {warehouseName(data, split.warehouseId)} +{ton(split.bufferExtraQtyTon)}
+                    </span>
+                  ))}
+                </div>
+              ) },
               { key: 'action', title: '操作', render: (row) => (
                 <button className="text-action text-action--danger" type="button" onClick={() => void deletePlan(row as unknown as CustomerPlanRow)}>
                   <Trash2 size={13} />删除

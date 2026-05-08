@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { emptyData, type AppData, type ShipmentRow } from '../../types'
@@ -92,5 +92,22 @@ describe('ShipmentPage', () => {
     expect(screen.getByRole('button', { name: /^预计到港/ })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'ETD' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'ETA' })).not.toBeInTheDocument()
+  })
+
+  it('adds future supply template download and upload controls without removing single-row editing', async () => {
+    const user = userEvent.setup()
+    render(<ShipmentPage data={data} reload={vi.fn(async () => undefined)} />)
+
+    expect(screen.queryByRole('link', { name: '下载未来供应模板' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '下载未来供应模板' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '上传未来供应模板' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '新增未来供应' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '编辑' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '上传未来供应模板' }))
+
+    const dialog = await screen.findByRole('dialog', { name: '上传未来供应模板' })
+    expect(within(dialog).getByLabelText('未来供应模板文件')).toHaveAttribute('accept', '.xlsx')
+    expect(within(dialog).getByRole('button', { name: '预检未来供应模板' })).toBeDisabled()
   })
 })

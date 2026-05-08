@@ -1,0 +1,519 @@
+import ExcelJS from 'exceljs'
+import { badRequest, badRequestWithDetails } from '../../shared/errors'
+import type { Queryable, TransactionCapable } from '../../shared/types'
+import { createShipment, updateShipment } from './shipmentService'
+
+const headers = [
+  '供应编号',
+  '船只编号',
+  '起运地',
+  '到港港口',
+  '目标仓库',
+  'SKU 名称',
+  'SKU 编码',
+  '数量吨',
+  '计划生产日期',
+  '预计开船日期',
+  '实际开船日期',
+  '预计到港日期',
+  '实际到港日期',
+  '清关天数',
+  'CIQ 发证天数',
+  '港到仓天数',
+  '状态',
+  '备注',
+] as const
+
+type HeaderName = (typeof headers)[number]
+
+type ProductMaster = {
+  id: string
+  product_name: string
+  product_code: string
+}
+
+type WarehouseMaster = {
+  id: string
+  warehouse_name: string
+  warehouse_code: string
+  port_name: string
+}
+
+type ShipmentMaster = {
+  id: string
+  shipment_code: string
+  vessel_code: string
+  product_id: string
+  product_code: string
+  target_warehouse_id: string
+  warehouse_name: string
+  eta: string | Date | null
+  status: string
+}
+
+type ExistingShipmentRow = ShipmentMaster & {
+  product_name: string
+  quantity_ton: string
+  origin: string | null
+  destination_port: string
+  planned_production_date: string | Date | null
+  etd: string | Date | null
+  atd: string | Date | null
+  ata: string | Date | null
+  customs_days: number
+  ciq_days: number
+  port_to_warehouse_days: number
+  remark: string | null
+}
+
+type ParsedRow = {
+  rowNumber: number
+  existingId: string | null
+  mode: 'create' | 'update'
+  shipmentCode: string
+  vesselCode: string
+  origin: string
+  destinationPort: string
+  product: ProductMaster
+  warehouse: WarehouseMaster
+  quantityTon: number
+  plannedProductionDate: string | null
+  etd: string | null
+  atd: string | null
+  eta: string
+  ata: string | null
+  customsDays: number | null
+  ciqDays: number | null
+  portToWarehouseDays: number | null
+  status: string
+  remark: string
+}
+
+type RowError = {
+  rowNumber: number
+  message: string
+}
+
+type ImportSummary = {
+  totalRows: number
+  importRows: number
+  createRows: number
+  updateRows: number
+  skippedRows: number
+  errorRows: number
+}
+
+export type ShipmentImportPreview = {
+  summary: ImportSummary
+  errors: RowError[]
+  rows: Array<{
+    rowNumber: number
+    mode: 'create' | 'update'
+    shipmentCode: string
+    vesselCode: string
+    warehouseName: string
+    productName: string
+    skuCode: string
+    eta: string
+    quantityTon: string
+  }>
+}
+
+function canConnect(pool: Queryable): pool is Queryable & TransactionCapable {
+  return typeof (pool as Partial<TransactionCapable>).connect === 'function'
+}
+
+async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => Promise<T>) {
+  if (!canConnect(pool)) return work(pool)
+  const client = await pool.connect()
+  try {
+    await client.query('begin')
+    const result = await work(client)
+    await client.query('commit')
+    return result
+  } catch (error) {
+    await client.query('rollback')
+    throw error
+  } finally {
+    client.release()
+  }
+}
+
+function cellText(cell: ExcelJS.Cell): string {
+  const value = cell.value
+  if (value === undefined || value === null) return ''
+  if (value instanceof Date) return value.toISOString().slice(0, 10)
+  if (typeof value === 'object') {
+    if ('text' in value && typeof value.text === 'string') return value.text.trim()
+    if ('result' in value && value.result !== undefined && value.result !== null) return String(value.result).trim()
+    if ('richText' in value && Array.isArray(value.richText)) {
+      return value.richText.map((part) => part.text).join('').trim()
+    }
+  }
+  return String(value).trim()
+}
+
+function dateText(value: unknown): string | null {
+  if (value === undefined || value === null || value === '') return null
+  if (value instanceof Date) {
+    if (Number.isNaN(value.valueOf())) return null
+    return value.toISOString().slice(0, 10)
+  }
+  const text = String(value).trim()
+  if (!text || !/^\d{4}-\d{2}-\d{2}$/.test(text)) return null
+  const [year, month, day] = text.split('-').map(Number)
+  const parsed = new Date(Date.UTC(year, month - 1, day))
+  if (parsed.getUTCFullYear() !== year || parsed.getUTCMonth() !== month - 1 || parsed.getUTCDate() !== day) {
+    return null
+  }
+  return text
+}
+
+function optionalDate(cell: ExcelJS.Cell): string | null | 'invalid' {
+  if (cell.value === undefined || cell.value === null || cell.value === '') return null
+  return dateText(cell.value) ?? 'invalid'
+}
+
+function positiveQuantity(cell: ExcelJS.Cell): number | null | 'invalid' {
+  const text = cellText(cell)
+  if (!text) return null
+  const parsed = Number(text)
+  if (!Number.isFinite(parsed) || parsed <= 0) return 'invalid'
+  return parsed
+}
+
+function nonNegativeInteger(cell: ExcelJS.Cell): number | null | 'invalid' {
+  const text = cellText(cell)
+  if (!text) return null
+  const parsed = Number(text)
+  if (!Number.isInteger(parsed) || parsed < 0) return 'invalid'
+  return parsed
+}
+
+function shipmentDate(value: string | Date | null): string {
+  return dateText(value) ?? ''
+}
+
+function businessKey(vesselCode: string, skuCode: string, warehouseId: string, eta: string) {
+  return `${vesselCode.trim()}\u0000${skuCode.trim()}\u0000${warehouseId}\u0000${eta}`
+}
+
+async function getMasters(pool: Queryable) {
+  const [products, warehouses, shipments] = await Promise.all([
+    pool.query<ProductMaster>(
+      `select id, product_name, product_code
+       from products
+       where status = 'active'
+       order by product_code`,
+    ),
+    pool.query<WarehouseMaster>(
+      `select id, warehouse_name, warehouse_code, port_name
+       from warehouses
+       where status = 'active'
+       order by warehouse_code`,
+    ),
+    pool.query<ExistingShipmentRow>(
+      `select s.*,
+              p.product_name,
+              p.product_code,
+              w.warehouse_name
+       from shipments s
+       join products p on p.id = s.product_id
+       join warehouses w on w.id = s.target_warehouse_id
+       where s.status not in ('cancelled', 'deleted')
+       order by s.updated_at desc, s.id desc`,
+    ),
+  ])
+  return {
+    products: products.rows,
+    warehouses: warehouses.rows,
+    shipments: shipments.rows,
+  }
+}
+
+export async function createShipmentTemplateWorkbook(pool: Queryable): Promise<Buffer> {
+  const workbook = new ExcelJS.Workbook()
+  const sheet = workbook.addWorksheet('未来供应')
+  sheet.addRow([...headers])
+  const { shipments } = await getMasters(pool)
+  for (const row of shipments) {
+    sheet.addRow([
+      row.shipment_code,
+      row.vessel_code,
+      row.origin ?? '印尼',
+      row.destination_port,
+      row.warehouse_name,
+      row.product_name,
+      row.product_code,
+      row.quantity_ton,
+      shipmentDate(row.planned_production_date),
+      shipmentDate(row.etd),
+      shipmentDate(row.atd),
+      shipmentDate(row.eta),
+      shipmentDate(row.ata),
+      row.customs_days,
+      row.ciq_days,
+      row.port_to_warehouse_days,
+      row.status,
+      row.remark ?? '',
+    ])
+  }
+  sheet.columns.forEach((column) => {
+    column.width = 18
+  })
+  sheet.getColumn(1).width = 22
+  sheet.getColumn(9).width = 16
+  sheet.getColumn(12).width = 16
+  sheet.getRow(1).font = { bold: true }
+  const buffer = await workbook.xlsx.writeBuffer()
+  return Buffer.from(buffer)
+}
+
+async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
+  summary: ImportSummary
+  errors: RowError[]
+  parsedRows: ParsedRow[]
+}> {
+  const workbook = new ExcelJS.Workbook()
+  await workbook.xlsx.load(buffer as unknown as Parameters<typeof workbook.xlsx.load>[0])
+  const sheet = workbook.worksheets[0]
+  if (!sheet) badRequest('未来供应模板没有工作表')
+
+  const { products, warehouses, shipments } = await getMasters(pool)
+  const productByCode = new Map(products.map((row) => [row.product_code.trim(), row]))
+  const warehouseByName = new Map(warehouses.map((row) => [row.warehouse_name.trim(), row]))
+  const shipmentByCode = new Map(shipments.map((row) => [row.shipment_code.trim(), row]))
+  const shipmentsByBusinessKey = new Map<string, ShipmentMaster[]>()
+  for (const shipment of shipments) {
+    const key = businessKey(shipment.vessel_code, shipment.product_code, shipment.target_warehouse_id, shipmentDate(shipment.eta))
+    shipmentsByBusinessKey.set(key, [...(shipmentsByBusinessKey.get(key) ?? []), shipment])
+  }
+
+  const headerMap = new Map<HeaderName, number>()
+  const unknownHeaders: string[] = []
+  sheet.getRow(1).eachCell((cell, columnNumber) => {
+    const text = cellText(cell)
+    if (!text) return
+    if ((headers as readonly string[]).includes(text)) {
+      headerMap.set(text as HeaderName, columnNumber)
+    } else {
+      unknownHeaders.push(text)
+    }
+  })
+  const missingHeaders = headers.filter((header) => !headerMap.has(header))
+  if (missingHeaders.length || unknownHeaders.length) {
+    badRequestWithDetails('未来供应模板列名不正确', { missingHeaders, unknownHeaders })
+  }
+
+  const errors: RowError[] = []
+  const parsedRows: ParsedRow[] = []
+  const seenShipmentCodes = new Set<string>()
+  const seenBusinessKeys = new Set<string>()
+  let totalRows = 0
+  let skippedRows = 0
+
+  for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber += 1) {
+    const row = sheet.getRow(rowNumber)
+    const shipmentCode = cellText(row.getCell(headerMap.get('供应编号') ?? 1))
+    const vesselCode = cellText(row.getCell(headerMap.get('船只编号') ?? 2))
+    const originText = cellText(row.getCell(headerMap.get('起运地') ?? 3))
+    const origin = originText || '印尼'
+    const destinationPort = cellText(row.getCell(headerMap.get('到港港口') ?? 4))
+    const targetWarehouseName = cellText(row.getCell(headerMap.get('目标仓库') ?? 5))
+    const productName = cellText(row.getCell(headerMap.get('SKU 名称') ?? 6))
+    const productCode = cellText(row.getCell(headerMap.get('SKU 编码') ?? 7))
+    const quantityTon = positiveQuantity(row.getCell(headerMap.get('数量吨') ?? 8))
+    const plannedProductionDate = optionalDate(row.getCell(headerMap.get('计划生产日期') ?? 9))
+    const etd = optionalDate(row.getCell(headerMap.get('预计开船日期') ?? 10))
+    const atd = optionalDate(row.getCell(headerMap.get('实际开船日期') ?? 11))
+    const eta = optionalDate(row.getCell(headerMap.get('预计到港日期') ?? 12))
+    const ata = optionalDate(row.getCell(headerMap.get('实际到港日期') ?? 13))
+    const customsDays = nonNegativeInteger(row.getCell(headerMap.get('清关天数') ?? 14))
+    const ciqDays = nonNegativeInteger(row.getCell(headerMap.get('CIQ 发证天数') ?? 15))
+    const portToWarehouseDays = nonNegativeInteger(row.getCell(headerMap.get('港到仓天数') ?? 16))
+    const statusText = cellText(row.getCell(headerMap.get('状态') ?? 17))
+    const status = statusText || 'planned'
+    const remark = cellText(row.getCell(headerMap.get('备注') ?? 18))
+
+    if (
+      !shipmentCode &&
+      !vesselCode &&
+      !originText &&
+      !destinationPort &&
+      !targetWarehouseName &&
+      !productName &&
+      !productCode &&
+      quantityTon === null &&
+      plannedProductionDate === null &&
+      etd === null &&
+      atd === null &&
+      eta === null &&
+      ata === null &&
+      customsDays === null &&
+      ciqDays === null &&
+      portToWarehouseDays === null &&
+      !statusText &&
+      !remark
+    ) {
+      skippedRows += 1
+      continue
+    }
+    totalRows += 1
+
+    const product = productByCode.get(productCode)
+    if (!product || (productName && product.product_name !== productName)) {
+      errors.push({ rowNumber, message: 'SKU 名称或 SKU 编码不属于系统启用产品' })
+      continue
+    }
+    const warehouse = warehouseByName.get(targetWarehouseName)
+    if (!warehouse) {
+      errors.push({ rowNumber, message: '目标仓库不属于系统启用仓库' })
+      continue
+    }
+    if (!vesselCode) {
+      errors.push({ rowNumber, message: '船只编号必填' })
+      continue
+    }
+    if (quantityTon === null || quantityTon === 'invalid') {
+      errors.push({ rowNumber, message: '数量吨必须是大于 0 的数字' })
+      continue
+    }
+    if (eta === null || eta === 'invalid') {
+      errors.push({ rowNumber, message: '预计到港日期必填且格式必须正确' })
+      continue
+    }
+    if ([plannedProductionDate, etd, atd, ata].includes('invalid')) {
+      errors.push({ rowNumber, message: '日期格式必须为 YYYY-MM-DD' })
+      continue
+    }
+    if ([customsDays, ciqDays, portToWarehouseDays].includes('invalid')) {
+      errors.push({ rowNumber, message: '周期天数必须是非负整数' })
+      continue
+    }
+
+    const key = businessKey(vesselCode, product.product_code, warehouse.id, eta)
+    const existingByKey = shipmentsByBusinessKey.get(key) ?? []
+    const existingByCode = shipmentCode ? shipmentByCode.get(shipmentCode) : null
+    const existingId = existingByCode?.id ?? (existingByKey.length === 1 ? existingByKey[0].id : null)
+    if (!existingByCode && existingByKey.length > 1) {
+      errors.push({ rowNumber, message: '同一船只、SKU、目标仓库和预计到港日期匹配多条记录，请填写供应编号' })
+      continue
+    }
+    if (shipmentCode) {
+      if (seenShipmentCodes.has(shipmentCode)) {
+        errors.push({ rowNumber, message: '供应编号在模板中重复出现' })
+        continue
+      }
+      seenShipmentCodes.add(shipmentCode)
+    } else {
+      if (seenBusinessKeys.has(key)) {
+        errors.push({ rowNumber, message: '同一船只、SKU、目标仓库和预计到港日期在模板中重复出现' })
+        continue
+      }
+      seenBusinessKeys.add(key)
+    }
+
+    parsedRows.push({
+      rowNumber,
+      existingId,
+      mode: existingId ? 'update' : 'create',
+      shipmentCode,
+      vesselCode,
+      origin,
+      destinationPort: destinationPort || warehouse.port_name,
+      product,
+      warehouse,
+      quantityTon,
+      plannedProductionDate: plannedProductionDate === 'invalid' ? null : plannedProductionDate,
+      etd: etd === 'invalid' ? null : etd,
+      atd: atd === 'invalid' ? null : atd,
+      eta,
+      ata: ata === 'invalid' ? null : ata,
+      customsDays: customsDays === 'invalid' ? null : customsDays,
+      ciqDays: ciqDays === 'invalid' ? null : ciqDays,
+      portToWarehouseDays: portToWarehouseDays === 'invalid' ? null : portToWarehouseDays,
+      status,
+      remark,
+    })
+  }
+
+  return {
+    summary: {
+      totalRows,
+      importRows: parsedRows.length,
+      createRows: parsedRows.filter((row) => row.mode === 'create').length,
+      updateRows: parsedRows.filter((row) => row.mode === 'update').length,
+      skippedRows,
+      errorRows: errors.length,
+    },
+    errors,
+    parsedRows,
+  }
+}
+
+function payload(row: ParsedRow) {
+  return {
+    shipmentCode: row.shipmentCode,
+    vesselCode: row.vesselCode,
+    origin: row.origin,
+    destinationPort: row.destinationPort,
+    targetWarehouseId: row.warehouse.id,
+    productId: row.product.id,
+    quantityTon: row.quantityTon,
+    plannedProductionDate: row.plannedProductionDate ?? '',
+    etd: row.etd ?? '',
+    atd: row.atd ?? '',
+    eta: row.eta,
+    ata: row.ata ?? '',
+    customsDays: row.customsDays ?? undefined,
+    ciqDays: row.ciqDays ?? undefined,
+    portToWarehouseDays: row.portToWarehouseDays ?? undefined,
+    status: row.status,
+    remark: row.remark,
+  }
+}
+
+function previewRow(row: ParsedRow) {
+  return {
+    rowNumber: row.rowNumber,
+    mode: row.mode,
+    shipmentCode: row.shipmentCode,
+    vesselCode: row.vesselCode,
+    warehouseName: row.warehouse.warehouse_name,
+    productName: row.product.product_name,
+    skuCode: row.product.product_code,
+    eta: row.eta,
+    quantityTon: row.quantityTon.toFixed(3),
+  }
+}
+
+export async function previewShipmentImport(pool: Queryable, buffer: Buffer): Promise<ShipmentImportPreview> {
+  const parsed = await parseWorkbook(pool, buffer)
+  return {
+    summary: parsed.summary,
+    errors: parsed.errors,
+    rows: parsed.parsedRows.map(previewRow),
+  }
+}
+
+export async function confirmShipmentImport(pool: Queryable, userId: string | undefined, buffer: Buffer) {
+  const parsed = await parseWorkbook(pool, buffer)
+  if (parsed.errors.length) {
+    badRequestWithDetails('未来供应模板存在错误', { summary: parsed.summary, errors: parsed.errors })
+  }
+
+  await withTransaction(pool, async (client) => {
+    for (const row of parsed.parsedRows) {
+      if (row.existingId) {
+        await updateShipment(client, userId, row.existingId, payload(row))
+      } else {
+        await createShipment(client, userId, payload(row))
+      }
+    }
+  })
+
+  return {
+    summary: parsed.summary,
+    rows: parsed.parsedRows.map(previewRow),
+  }
+}

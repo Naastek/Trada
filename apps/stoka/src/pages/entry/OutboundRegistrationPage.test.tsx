@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyData, type ActualPickupRow, type AppData } from '../../types'
@@ -109,5 +109,35 @@ describe('OutboundRegistrationPage', () => {
     expect(screen.getByText('2026-05-05')).toBeInTheDocument()
     expect(screen.getAllByText('上海仓').length).toBeGreaterThan(0)
     expect(screen.getByText('120')).toBeInTheDocument()
+  })
+
+  it('moves actual pickup template actions into the entry panel and uses a segmented customer selector', async () => {
+    const user = userEvent.setup()
+    const twoCustomerData: AppData = {
+      ...data,
+      customers: [
+        ...data.customers,
+        { id: 'CUST-002', customer_code: 'CUST-002', customer_name: '正新鸡排' },
+      ],
+      bindings: [
+        ...data.bindings,
+        { id: 'PCB-002', customer_id: 'CUST-002', product_id: 'SKU-001' },
+      ],
+    }
+    const { container } = render(<OutboundRegistrationPage data={twoCustomerData} reload={async () => undefined} onRecalculate={async () => undefined} />)
+
+    expect(container.querySelector('.workspace-header .page-actions')).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '下载提货模板' })).not.toBeInTheDocument()
+
+    const customerGroup = screen.getByRole('group', { name: '客户' })
+    expect(within(customerGroup).getByRole('button', { name: '塔斯汀' })).toHaveAttribute('aria-pressed', 'true')
+    await user.click(within(customerGroup).getByRole('button', { name: '正新鸡排' }))
+    expect(within(customerGroup).getByRole('button', { name: '正新鸡排' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.queryByRole('combobox', { name: '客户' })).not.toBeInTheDocument()
+
+    const entryPanel = screen.getByRole('heading', { name: '实际提货录入' }).closest('section')
+    expect(entryPanel).not.toBeNull()
+    expect(within(entryPanel as HTMLElement).getByRole('button', { name: '下载提货模板' })).toBeInTheDocument()
+    expect(within(entryPanel as HTMLElement).getByRole('button', { name: '上传提货模板' })).toBeInTheDocument()
   })
 })

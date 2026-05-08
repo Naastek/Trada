@@ -1,5 +1,6 @@
 .workspace {
   min-width: 0;
+  max-width: 100%;
   min-height: 100vh;
   overflow-x: hidden;
   padding: 18px 20px 22px;
@@ -7,6 +8,7 @@
 
 .workspace-header {
   min-width: 0;
+  max-width: 100%;
   min-height: 54px;
   display: flex;
   align-items: center;
@@ -14,6 +16,10 @@
   gap: 14px;
   flex-wrap: wrap;
   margin-bottom: 14px;
+}
+
+.workspace-header > div {
+  min-width: 0;
 }
 
 .page-actions {
@@ -200,6 +206,11 @@
   align-items: center;
   gap: 10px;
   grid-column: 1 / -1;
+  flex-wrap: wrap;
+}
+
+.form-actions--inline {
+  grid-column: auto;
 }
 
 .form-summary {
@@ -225,6 +236,66 @@
 
 .inventory-import-errors {
   color: var(--color-danger);
+}
+
+.customer-switch-row {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.segmented-control {
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--color-border-medium);
+  border-radius: 8px;
+  background: var(--color-surface-subtle);
+  overflow-x: auto;
+}
+
+.segmented-button {
+  min-height: 30px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text-secondary);
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.segmented-button--active {
+  background: var(--color-surface);
+  color: var(--color-accent);
+  box-shadow: 0 6px 16px rgb(15 23 42 / 8%);
+}
+
+.split-detail-list {
+  max-width: min(520px, 60vw);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  white-space: normal;
+}
+
+.split-detail-chip {
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--color-border-medium);
+  border-radius: 999px;
+  padding: 0 8px;
+  background: var(--color-surface);
+  color: var(--color-heading);
+  font-size: 12px;
+  font-weight: 700;
 }
 
 .trend-chart {

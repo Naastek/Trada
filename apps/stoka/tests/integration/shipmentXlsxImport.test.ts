@@ -1,0 +1,296 @@
+// @vitest-environment node
+import ExcelJS from 'exceljs'
+import request from 'supertest'
+import { describe, expect, it } from 'vitest'
+import { createSeededTestApp } from '../fixtures/testApp'
+
+async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
+  const agent = request.agent(app)
+  await agent.post('/api/auth/login').send({ username: 'admin', password: 'Admin123!' }).expect(200)
+  return agent
+}
+
+function parseBinary(response: request.Response, callback: (error: Error | null, body: Buffer) => void) {
+  response.setEncoding('binary')
+  let data = ''
+  response.on('data', (chunk: string) => {
+    data += chunk
+  })
+  response.on('end', () => {
+    callback(null, Buffer.from(data, 'binary'))
+  })
+}
+
+async function loadWorkbook(buffer: Buffer) {
+  const workbook = new ExcelJS.Workbook()
+  await workbook.xlsx.load(buffer as unknown as Parameters<typeof workbook.xlsx.load>[0])
+  return workbook
+}
+
+async function shipmentWorkbook(rows: unknown[][]): Promise<Buffer> {
+  const workbook = new ExcelJS.Workbook()
+  const sheet = workbook.addWorksheet('未来供应')
+  sheet.addRow([
+    '供应编号',
+    '船只编号',
+    '起运地',
+    '到港港口',
+    '目标仓库',
+    'SKU 名称',
+    'SKU 编码',
+    '数量吨',
+    '计划生产日期',
+    '预计开船日期',
+    '实际开船日期',
+    '预计到港日期',
+    '实际到港日期',
+    '清关天数',
+    'CIQ 发证天数',
+    '港到仓天数',
+    '状态',
+    '备注',
+  ])
+  for (const row of rows) {
+    sheet.addRow(row)
+  }
+  const buffer = await workbook.xlsx.writeBuffer()
+  return Buffer.from(buffer)
+}
+
+describe('shipment xlsx import', () => {
+  it('downloads parseable xlsx templates with stable attachment headers', async () => {
+    const { app } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    for (const [path, filename] of [
+      ['/api/customer-plan-split-templates/template', 'stoka-customer-plan-split-template.xlsx'],
+      ['/api/actual-pickups/template', 'stoka-actual-pickup-template.xlsx'],
+      ['/api/inventories/template', 'stoka-inventory-template.xlsx'],
+      ['/api/shipments/template', 'stoka-shipment-template.xlsx'],
+    ] as const) {
+      const response = await agent.get(path).buffer(true).parse(parseBinary).expect(200)
+      const workbook = await loadWorkbook(response.body)
+
+      expect(response.headers['content-type']).toContain('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      expect(response.headers['content-disposition']).toContain(`filename="${filename}"`)
+      expect(Number(response.headers['content-length'])).toBe(response.body.length)
+      expect(workbook.worksheets[0]?.rowCount).toBeGreaterThan(0)
+    }
+  })
+
+  it('creates and updates future supply rows from the unified xlsx template', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await agent
+      .post('/api/shipments')
+      .send({
+        shipmentCode: 'SUP-XLSX-ID',
+        vesselCode: 'VESSEL-XLSX-ID',
+        origin: '印尼',
+        targetWarehouseId: 'WH-001',
+        productId: 'SKU-001',
+        quantityTon: '8.000',
+        eta: '2026-08-01',
+        customsDays: 1,
+        ciqDays: 1,
+        portToWarehouseDays: 1,
+      })
+      .expect(201)
+
+    const workbook = await shipmentWorkbook([
+      [
+        'SUP-XLSX-ID',
+        'VESSEL-XLSX-ID',
+        '印尼',
+        '上海',
+        '上海仓',
+        '土维艺起酥油',
+        'SKU-001',
+        12,
+        '',
+        '',
+        '',
+        '2026-08-01',
+        '',
+        1,
+        1,
+        1,
+        'planned',
+        '按编号更新',
+      ],
+      [
+        '',
+        'VESSEL-XLSX-NEW',
+        '印尼',
+        '上海',
+        '上海仓',
+        '土维艺起酥油',
+        'SKU-001',
+        20,
+        '',
+        '',
+        '',
+        '2026-08-10',
+        '',
+        1,
+        1,
+        1,
+        'planned',
+        '新增',
+      ],
+    ])
+
+    const preview = await agent.post('/api/shipments/import/preview').attach('file', workbook, 'shipments.xlsx').expect(200)
+    expect(preview.body.summary).toMatchObject({
+      totalRows: 2,
+      importRows: 2,
+      createRows: 1,
+      updateRows: 1,
+      errorRows: 0,
+    })
+
+    await agent.post('/api/shipments/import/confirm').attach('file', workbook, 'shipments.xlsx').expect(200)
+
+    const rows = await pool.query<{ shipment_code: string; quantity_ton: string; remark: string | null }>(
+      `select shipment_code, quantity_ton, remark
+       from shipments
+       where vessel_code in ('VESSEL-XLSX-ID', 'VESSEL-XLSX-NEW')
+       order by vessel_code`,
+    )
+    expect(rows.rows).toHaveLength(2)
+    expect(Number(rows.rows[0].quantity_ton)).toBe(12)
+    expect(rows.rows[0].remark).toBe('按编号更新')
+    expect(Number(rows.rows[1].quantity_ton)).toBe(20)
+    expect(rows.rows[1].remark).toBe('新增')
+  })
+
+  it('uses the business key to avoid duplicate future supply rows when supply id is blank', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await agent
+      .post('/api/shipments')
+      .send({
+        shipmentCode: 'SUP-XLSX-BKEY',
+        vesselCode: 'VESSEL-XLSX-BKEY',
+        origin: '印尼',
+        targetWarehouseId: 'WH-001',
+        productId: 'SKU-001',
+        quantityTon: '8.000',
+        eta: '2026-09-01',
+        customsDays: 1,
+        ciqDays: 1,
+        portToWarehouseDays: 1,
+      })
+      .expect(201)
+
+    const workbook = await shipmentWorkbook([
+      [
+        '',
+        'VESSEL-XLSX-BKEY',
+        '印尼',
+        '上海',
+        '上海仓',
+        '土维艺起酥油',
+        'SKU-001',
+        16,
+        '',
+        '',
+        '',
+        '2026-09-01',
+        '',
+        1,
+        1,
+        1,
+        'planned',
+        '按业务键覆盖',
+      ],
+    ])
+
+    await agent.post('/api/shipments/import/confirm').attach('file', workbook, 'shipments.xlsx').expect(200)
+    await agent.post('/api/shipments/import/confirm').attach('file', workbook, 'shipments.xlsx').expect(200)
+
+    const rows = await pool.query<{ count: string; qty: string; remark: string | null }>(
+      `select count(*)::text as count,
+              max(quantity_ton)::text as qty,
+              max(remark) as remark
+       from shipments
+       where vessel_code = 'VESSEL-XLSX-BKEY'
+         and product_id = 'SKU-001'
+         and target_warehouse_id = 'WH-001'
+         and eta = '2026-09-01'`,
+    )
+    expect(rows.rows[0].count).toBe('1')
+    expect(Number(rows.rows[0].qty)).toBe(16)
+    expect(rows.rows[0].remark).toBe('按业务键覆盖')
+  })
+
+  it('uses the business key to avoid duplicate rows when supply id is changed', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await agent
+      .post('/api/shipments')
+      .send({
+        shipmentCode: 'SUP-XLSX-OLD-CODE',
+        vesselCode: 'VESSEL-XLSX-RECODE',
+        origin: '印尼',
+        targetWarehouseId: 'WH-001',
+        productId: 'SKU-001',
+        quantityTon: '8.000',
+        eta: '2026-09-10',
+        customsDays: 1,
+        ciqDays: 1,
+        portToWarehouseDays: 1,
+      })
+      .expect(201)
+
+    const workbook = await shipmentWorkbook([
+      [
+        'SUP-XLSX-NEW-CODE',
+        'VESSEL-XLSX-RECODE',
+        '印尼',
+        '上海',
+        '上海仓',
+        '土维艺起酥油',
+        'SKU-001',
+        18,
+        '',
+        '',
+        '',
+        '2026-09-10',
+        '',
+        1,
+        1,
+        1,
+        'planned',
+        '按业务键改编号覆盖',
+      ],
+    ])
+
+    const preview = await agent.post('/api/shipments/import/preview').attach('file', workbook, 'shipments.xlsx').expect(200)
+    expect(preview.body.summary).toMatchObject({
+      createRows: 0,
+      updateRows: 1,
+      errorRows: 0,
+    })
+
+    await agent.post('/api/shipments/import/confirm').attach('file', workbook, 'shipments.xlsx').expect(200)
+
+    const rows = await pool.query<{ shipment_code: string; qty: string; remark: string | null }>(
+      `select shipment_code,
+              quantity_ton::text as qty,
+              remark
+       from shipments
+       where vessel_code = 'VESSEL-XLSX-RECODE'
+         and product_id = 'SKU-001'
+         and target_warehouse_id = 'WH-001'
+         and eta = '2026-09-10'`,
+    )
+    expect(rows.rows).toHaveLength(1)
+    expect(rows.rows[0].shipment_code).toBe('SUP-XLSX-NEW-CODE')
+    expect(Number(rows.rows[0].qty)).toBe(18)
+    expect(rows.rows[0].remark).toBe('按业务键改编号覆盖')
+  })
+})

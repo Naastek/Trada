@@ -1,4 +1,4 @@
-import { Router } from 'express'
+import { Router, type Response } from 'express'
 import multer from 'multer'
 import { requireAuth, requireRole } from '../auth/permissions'
 import { createCustomerPlan, deleteCustomerPlan, listCustomerPlans } from './customerPlanService'
@@ -8,6 +8,13 @@ import {
   listCustomerPlanSplitTemplates,
   previewCustomerPlanSplitTemplateImport,
 } from './customerPlanTemplateService'
+
+function sendXlsx(response: Response, buffer: Buffer, filename: string) {
+  response.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+  response.setHeader('Content-Disposition', `attachment; filename="${filename}"`)
+  response.setHeader('Content-Length', String(buffer.length))
+  response.end(buffer)
+}
 
 export function createCustomerPlanRoutes() {
   const router = Router()
@@ -45,9 +52,7 @@ export function createCustomerPlanRoutes() {
   router.get('/customer-plan-split-templates/template', ...manage, async (request, response, next) => {
     try {
       const buffer = await createCustomerPlanSplitTemplateWorkbook(request.pool)
-      response.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-      response.setHeader('Content-Disposition', 'attachment; filename="stoka-customer-plan-split-template.xlsx"')
-      response.send(buffer)
+      sendXlsx(response, buffer, 'stoka-customer-plan-split-template.xlsx')
     } catch (error) {
       next(error)
     }

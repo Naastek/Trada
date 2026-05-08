@@ -1,8 +1,21 @@
-import { Router } from 'express'
+import { Router, type Response } from 'express'
+import multer from 'multer'
 import { badRequest } from '../../shared/errors'
 import type { Queryable, TransactionCapable } from '../../shared/types'
 import { requireAuth, requireRole } from '../auth/permissions'
 import { calculateShipmentDates, createShipment, deleteShipment, updateShipment } from './shipmentService'
+import {
+  confirmShipmentImport,
+  createShipmentTemplateWorkbook,
+  previewShipmentImport,
+} from './shipmentXlsxService'
+
+function sendXlsx(response: Response, buffer: Buffer, filename: string) {
+  response.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+  response.setHeader('Content-Disposition', `attachment; filename="${filename}"`)
+  response.setHeader('Content-Length', String(buffer.length))
+  response.end(buffer)
+}
 
 function canConnect(pool: Queryable): pool is Queryable & TransactionCapable {
   return typeof (pool as Partial<TransactionCapable>).connect === 'function'
@@ -28,6 +41,9 @@ async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => 
 
 export function createShipmentRoutes() {
   const router = Router()
+  const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } })
+  const manage = [requireAuth, requireRole('admin', 'planner')]
+
   router.get('/shipments', requireAuth, async (request, response, next) => {
     try {
       const result = await request.pool.query(
@@ -43,7 +59,37 @@ export function createShipmentRoutes() {
       next(error)
     }
   })
-  router.post('/shipments', requireAuth, requireRole('admin', 'planner'), async (request, response, next) => {
+  router.get('/shipments/template', ...manage, async (request, response, next) => {
+    try {
+      const buffer = await createShipmentTemplateWorkbook(request.pool)
+      sendXlsx(response, buffer, 'stoka-shipment-template.xlsx')
+    } catch (error) {
+      next(error)
+    }
+  })
+  router.post('/shipments/import/preview', ...manage, upload.single('file'), async (request, response, next) => {
+    try {
+      if (!request.file?.buffer) {
+        response.status(400).json({ message: '请上传未来供应模板文件' })
+        return
+      }
+      response.json(await previewShipmentImport(request.pool, request.file.buffer))
+    } catch (error) {
+      next(error)
+    }
+  })
+  router.post('/shipments/import/confirm', ...manage, upload.single('file'), async (request, response, next) => {
+    try {
+      if (!request.file?.buffer) {
+        response.status(400).json({ message: '请上传未来供应模板文件' })
+        return
+      }
+      response.json(await confirmShipmentImport(request.pool, request.currentUser?.id, request.file.buffer))
+    } catch (error) {
+      next(error)
+    }
+  })
+  router.post('/shipments', ...manage, async (request, response, next) => {
     try {
       response.status(201).json({ row: await createShipment(request.pool, request.currentUser?.id, request.body) })
     } catch (error) {
@@ -57,7 +103,7 @@ export function createShipmentRoutes() {
       next(error)
     }
   })
-  router.post('/shipments/bulk', requireAuth, requireRole('admin', 'planner'), async (request, response, next) => {
+  router.post('/shipments/bulk', ...manage, async (request, response, next) => {
     try {
       const lines = Array.isArray(request.body?.lines) ? request.body.lines : []
       if (lines.length === 0) {
@@ -82,14 +128,14 @@ export function createShipmentRoutes() {
       next(error)
     }
   })
-  router.patch('/shipments/:id', requireAuth, requireRole('admin', 'planner'), async (request, response, next) => {
+  router.patch('/shipments/:id', ...manage, async (request, response, next) => {
     try {
       response.json({ row: await updateShipment(request.pool, request.currentUser?.id, String(request.params.id), request.body) })
     } catch (error) {
       next(error)
     }
   })
-  router.delete('/shipments/:id', requireAuth, requireRole('admin', 'planner'), async (request, response, next) => {
+  router.delete('/shipments/:id', ...manage, async (request, response, next) => {
     try {
       response.json({ row: await deleteShipment(request.pool, request.currentUser?.id, String(request.params.id)) })
     } catch (error) {

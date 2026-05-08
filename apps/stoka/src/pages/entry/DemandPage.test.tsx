@@ -1,0 +1,162 @@
+// @vitest-environment jsdom
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import { emptyData, type AppData } from '../../types'
+import { DemandPage } from './DemandPage'
+
+const data: AppData = {
+  ...emptyData,
+  customers: [
+    { id: 'CUST-001', customer_code: 'CUST-001', customer_name: '塔斯汀' },
+    { id: 'CUST-002', customer_code: 'CUST-002', customer_name: '正新鸡排' },
+  ],
+  products: [
+    {
+      id: 'SKU-001',
+      product_code: 'SKU-001',
+      product_name: '土维艺起酥油',
+      product_family: '起酥油',
+      specification: '10kg/箱',
+      box_weight_kg: '10',
+      box_conversion_rate: '100',
+      shelf_life_days: null,
+      min_production_qty: null,
+      status: 'active',
+    },
+  ],
+  bindings: [
+    { id: 'PCB-001', customer_id: 'CUST-001', product_id: 'SKU-001' },
+    { id: 'PCB-002', customer_id: 'CUST-002', product_id: 'SKU-001' },
+  ],
+  warehouses: [
+    {
+      id: 'WH-001',
+      warehouse_code: 'WH-001',
+      warehouse_name: '上海仓',
+      port_name: '上海',
+      region: '华东',
+      warehouse_type: '星双耀港口大仓',
+      status: 'active',
+    },
+    {
+      id: 'WH-002',
+      warehouse_code: 'WH-002',
+      warehouse_name: '广州仓',
+      port_name: '广州',
+      region: '华南',
+      warehouse_type: '星双耀港口大仓',
+      status: 'active',
+    },
+  ],
+  planSplitTemplates: [
+    {
+      id: 'TPL-001',
+      customerId: 'CUST-001',
+      templateName: '默认模板',
+      seasonLabel: null,
+      status: 'active',
+      createdBy: null,
+      createdAt: '2026-05-01T08:00:00.000Z',
+      updatedAt: '2026-05-01T08:00:00.000Z',
+      lines: [
+        { id: 'TPL-LINE-001', templateId: 'TPL-001', customerId: 'CUST-001', warehouseId: 'WH-001', splitRatioPct: '60.00' },
+        { id: 'TPL-LINE-002', templateId: 'TPL-001', customerId: 'CUST-001', warehouseId: 'WH-002', splitRatioPct: '40.00' },
+      ],
+    },
+  ],
+  customerPlans: [
+    {
+      id: 'PLAN-001',
+      customerId: 'CUST-001',
+      productId: 'SKU-001',
+      planStartDate: '2026-05-01',
+      planEndDate: '2026-05-31',
+      totalQtyTon: '50.000',
+      totalBoxQty: 5000,
+      planningBufferPct: '120',
+      totalBufferedQtyTon: '60.000',
+      totalBufferExtraQtyTon: '10.000',
+      source: 'manual',
+      status: 'confirmed',
+      createdBy: null,
+      createdAt: '2026-05-01T08:00:00.000Z',
+      updatedAt: '2026-05-01T08:00:00.000Z',
+      splits: [
+        {
+          id: 'SPLIT-001',
+          planId: 'PLAN-001',
+          customerId: 'CUST-001',
+          productId: 'SKU-001',
+          mappedWarehouseId: 'WH-001',
+          warehouseId: 'WH-001',
+          splitQtyTon: '30.000',
+          splitBoxQty: 3000,
+          bufferedQtyTon: '36.000',
+          bufferedBoxQty: 3600,
+          bufferExtraQtyTon: '6.000',
+        },
+        {
+          id: 'SPLIT-002',
+          planId: 'PLAN-001',
+          customerId: 'CUST-001',
+          productId: 'SKU-001',
+          mappedWarehouseId: 'WH-002',
+          warehouseId: 'WH-002',
+          splitQtyTon: '20.000',
+          splitBoxQty: 2000,
+          bufferedQtyTon: '24.000',
+          bufferedBoxQty: 2400,
+          bufferExtraQtyTon: '4.000',
+        },
+      ],
+    },
+    {
+      id: 'PLAN-002',
+      customerId: 'CUST-002',
+      productId: 'SKU-001',
+      planStartDate: '2026-06-01',
+      planEndDate: '2026-06-30',
+      totalQtyTon: '80.000',
+      totalBoxQty: 8000,
+      planningBufferPct: '120',
+      totalBufferedQtyTon: '96.000',
+      totalBufferExtraQtyTon: '16.000',
+      source: 'manual',
+      status: 'confirmed',
+      createdBy: null,
+      createdAt: '2026-05-02T08:00:00.000Z',
+      updatedAt: '2026-05-02T08:00:00.000Z',
+      splits: [],
+    },
+  ],
+}
+
+describe('DemandPage template workflow UI', () => {
+  it('keeps customer plan actions inside the plan entry panel and filters saved plans to the active customer', async () => {
+    const user = userEvent.setup()
+    const { container } = render(<DemandPage data={data} reload={vi.fn(async () => undefined)} />)
+
+    expect(container.querySelector('.workspace-header .page-actions')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '实际提货' })).not.toBeInTheDocument()
+
+    const customerGroup = screen.getByRole('group', { name: '客户' })
+    expect(within(customerGroup).getByRole('button', { name: '塔斯汀' })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(customerGroup).getByRole('button', { name: '正新鸡排' })).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.queryByRole('combobox', { name: '客户' })).not.toBeInTheDocument()
+
+    const planPanel = screen.getByRole('heading', { name: '计划录入' }).closest('section')
+    expect(planPanel).not.toBeNull()
+    expect(within(planPanel as HTMLElement).getByRole('button', { name: '下载分摊模板' })).toBeInTheDocument()
+    expect(within(planPanel as HTMLElement).getByRole('button', { name: '上传分摊模板' })).toBeInTheDocument()
+
+    expect(screen.getByText('2026-05-01 至 2026-05-31')).toBeInTheDocument()
+    expect(screen.queryByText('2026-06-01 至 2026-06-30')).not.toBeInTheDocument()
+    expect(container.querySelectorAll('.split-detail-chip')).toHaveLength(2)
+
+    await user.click(within(customerGroup).getByRole('button', { name: '正新鸡排' }))
+
+    expect(screen.getByText('2026-06-01 至 2026-06-30')).toBeInTheDocument()
+    expect(screen.queryByText('2026-05-01 至 2026-05-31')).not.toBeInTheDocument()
+  })
+})

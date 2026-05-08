@@ -130,7 +130,7 @@ async function getMasterRows(pool: Queryable): Promise<MasterRow[]> {
      from product_customer_bindings pcb
      join customers c on c.id = pcb.customer_id
      join products p on p.id = pcb.product_id and p.status = 'active'
-     cross join warehouses w
+     join warehouses w on true
      where w.status = 'active'
      order by c.customer_code, w.warehouse_code, p.product_code`,
   )

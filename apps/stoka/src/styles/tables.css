@@ -1,6 +1,8 @@
 .table-shell {
   min-width: 0;
   width: 100%;
+  max-width: 100%;
+  overflow: hidden;
 }
 
 .table-control-bar {

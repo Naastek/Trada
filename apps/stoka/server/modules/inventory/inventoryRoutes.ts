@@ -1,4 +1,4 @@
-import { Router } from 'express'
+import { Router, type Response } from 'express'
 import multer from 'multer'
 import { requireAuth, requireRole } from '../auth/permissions'
 import { deleteInventory, getConsumptionRate, updateInventory, upsertInventory } from './inventoryService'
@@ -8,6 +8,13 @@ import {
   createInventoryTemplateWorkbook,
   previewInventoryImport,
 } from './inventoryXlsxService'
+
+function sendXlsx(response: Response, buffer: Buffer, filename: string) {
+  response.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+  response.setHeader('Content-Disposition', `attachment; filename="${filename}"`)
+  response.setHeader('Content-Length', String(buffer.length))
+  response.end(buffer)
+}
 
 export function createInventoryRoutes() {
   const router = Router()
@@ -65,9 +72,7 @@ export function createInventoryRoutes() {
   router.get('/inventories/template', requireAuth, writeRoles, async (request, response, next) => {
     try {
       const buffer = await createInventoryTemplateWorkbook(request.pool)
-      response.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-      response.setHeader('Content-Disposition', 'attachment; filename="stoka-inventory-template.xlsx"')
-      response.send(buffer)
+      sendXlsx(response, buffer, 'stoka-inventory-template.xlsx')
     } catch (error) {
       next(error)
     }

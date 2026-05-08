@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Download, Save, Search, Upload } from 'lucide-react'
 import { AppData } from '../../types'
-import { apiUrl, postJson, requestJson } from '../../api/client'
+import { downloadXlsx, postJson, requestJson } from '../../api/client'
 import { activeWarehouses, customerName, customerProducts, n, productName, todayLocalDate, ton, warehouseName } from '../../utils/format'
-import { Page, Panel, Modal, DataTable, Field, SelectField, Message } from '../../components/Primitives'
+import { Page, Panel, Modal, DataTable, Field, SelectField, Message, SegmentedControl } from '../../components/Primitives'
 import { Badge } from '../../components/Badge'
 
 type Feasibility = {
@@ -159,20 +159,19 @@ export function OutboundRegistrationPage({
     }
   }
 
+  async function downloadTemplate() {
+    setMessage('')
+    try {
+      await downloadXlsx('/api/actual-pickups/template', 'stoka-actual-pickup-template.xlsx')
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '下载提货模板失败')
+    }
+  }
+
   return (
     <Page
       eyebrow="ACTUAL PICKUP"
       title="实际提货"
-      action={(
-        <div className="page-actions">
-          <a className="secondary-button" href={apiUrl('/api/actual-pickups/template')} download="stoka-actual-pickup-template.xlsx"><Download size={15} />下载提货模板</a>
-          <button className="secondary-button" type="button" onClick={() => {
-            setImportFile(null)
-            setImportPreview(null)
-            setShowImportModal(true)
-          }}><Upload size={15} />上传提货模板</button>
-        </div>
-      )}
     >
       <div className="stack">
         <Message value={message} />
@@ -221,16 +220,15 @@ export function OutboundRegistrationPage({
           </form>
         </Modal>
         <Panel title="操作客户" hint="实际提货按当前客户录入，适合不同专人分工处理">
-          <div className="form-grid form-grid--compact">
-            <SelectField
+          <div className="customer-switch-row">
+            <SegmentedControl
               label="客户"
-              required
               value={customerId}
+              options={customerOptions.map((row) => ({ value: row.id, label: row.customer_name }))}
               onChange={(nextCustomerId) => {
                 setCustomerId(nextCustomerId)
                 setForm((prev) => ({ ...prev, productId: customerProducts(data, nextCustomerId)[0]?.id ?? '' }))
               }}
-              options={customerOptions.map((row) => ({ value: row.id, label: row.customer_name }))}
             />
           </div>
         </Panel>
@@ -269,6 +267,12 @@ export function OutboundRegistrationPage({
             <div className="form-actions">
               <button className="secondary-button" type="button" disabled={!canSubmit} onClick={() => void checkFeasibility()}><Search size={15} />校验库存</button>
               <button className="primary-button" type="submit" disabled={!canSubmit || busy}><Save size={15} />{busy ? '保存中' : '保存实际提货'}</button>
+              <button className="secondary-button" type="button" onClick={() => void downloadTemplate()}><Download size={15} />下载提货模板</button>
+              <button className="secondary-button" type="button" onClick={() => {
+                setImportFile(null)
+                setImportPreview(null)
+                setShowImportModal(true)
+              }}><Upload size={15} />上传提货模板</button>
             </div>
           </form>
         </Panel>
