@@ -11,6 +11,17 @@ function locationBlock(path) {
   return match[0]
 }
 
+test('HTTPS listener is configured while HTTP keeps app and ACME reachable', () => {
+  assert.match(config, /listen\s+80\s+default_server;/)
+  assert.match(config, /location\s+\^~\s+\/\.well-known\/acme-challenge\//)
+  assert.match(config, /root\s+\/var\/www\/letsencrypt;/)
+  assert.match(locationBlock('/'), /try_files\s+\/index\.html\s+=404;/)
+  assert.doesNotMatch(config, /return\s+308\s+https:\/\/\$host\$request_uri;/)
+  assert.match(config, /listen\s+443\s+ssl\s+default_server;/)
+  assert.match(config, /ssl_certificate\s+\/etc\/letsencrypt\/live\/111\.231\.23\.215\/fullchain\.pem;/)
+  assert.match(config, /ssl_certificate_key\s+\/etc\/letsencrypt\/live\/111\.231\.23\.215\/privkey\.pem;/)
+})
+
 test('FormDesk hashed assets use immutable caching from /var/www', () => {
   const block = locationBlock('/formdesk/assets/')
 

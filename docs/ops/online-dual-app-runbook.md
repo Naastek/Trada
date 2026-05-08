@@ -2,12 +2,18 @@
 
 ## Public Routes
 
+Current public fallback routes on port 80:
+
 - Selector: `http://111.231.23.215/`
 - Shared login: `http://111.231.23.215/login`
 - PassAuth: `http://111.231.23.215/passauth/`
 - Account center: `http://111.231.23.215/account-center`
 - FormDesk: `http://111.231.23.215/formdesk/`
 - Stoka: `http://111.231.23.215/stoka/`
+
+HTTPS is configured on the VM at `https://111.231.23.215/`. Public clients can
+use it only after the cloud edge/security group allows inbound TCP 443. Until
+that is verified, keep HTTP serving the app instead of forcing a redirect.
 
 The current public API contract uses module prefixes:
 
@@ -86,6 +92,25 @@ gzip request: Content-Encoding: gzip
 - Nginx site config: `/etc/nginx/sites-available/formdesk`
 - Tracked Nginx template: `docs/ops/nginx-trada-dual-app.conf`
 - Local env examples: `apps/formdesk/.env.example`, `apps/stoka/.env.example`
+
+## HTTPS
+
+- Public traffic should move to `https://111.231.23.215/` after inbound TCP 443 is open and externally verified.
+- HTTP currently remains available as a fallback, with ACME challenge files served from `/var/www/letsencrypt`.
+- The current server uses a Let's Encrypt IP address certificate for `111.231.23.215`.
+- IP address certificates are short-lived certificates, so automatic renewal must stay enabled. Certbot should renew with `--preferred-profile shortlived --webroot --webroot-path /var/www/letsencrypt --ip-address 111.231.23.215` and reload Nginx from the deploy hook after successful renewal.
+- Certbot stores the active certificate at `/etc/letsencrypt/live/111.231.23.215/fullchain.pem` and key at `/etc/letsencrypt/live/111.231.23.215/privkey.pem`; do not copy certificate private keys into the repository.
+- Server-local HTTPS verification can bypass cloud edge routing while still checking Nginx and certificate trust:
+
+```bash
+curl -sS --resolve 111.231.23.215:443:127.0.0.1 -o /tmp/verify-https-root.html -w 'https_root:%{http_code} verify:%{ssl_verify_result}\n' https://111.231.23.215/
+```
+
+After the cloud edge/security group allows inbound TCP 443, verify from an external client:
+
+```bash
+curl -sS -o /tmp/verify-https-root.html -w 'https_root:%{http_code} verify:%{ssl_verify_result}\n' https://111.231.23.215/
+```
 
 Keep secret values in `.private/ops/` locally and in deployed server env files such as `/etc/passauth/passauth.env`, `/etc/formdesk/auth-bridge.env`, and `/opt/trada/apps/stoka/.env`. Do not commit them.
 
