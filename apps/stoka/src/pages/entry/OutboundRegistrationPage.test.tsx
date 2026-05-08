@@ -138,6 +138,6 @@ describe('OutboundRegistrationPage', () => {
     const entryPanel = screen.getByRole('heading', { name: '实际提货录入' }).closest('section')
     expect(entryPanel).not.toBeNull()
     expect(within(entryPanel as HTMLElement).getByRole('button', { name: '下载提货模板' })).toBeInTheDocument()
-    expect(within(entryPanel as HTMLElement).getByRole('button', { name: '上传提货模板' })).toBeInTheDocument()
+    expect(within(entryPanel as HTMLElement).getByRole('button', { name: '上传提货数据' })).toBeInTheDocument()
   })
 })

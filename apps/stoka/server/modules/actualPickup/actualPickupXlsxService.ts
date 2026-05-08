@@ -322,7 +322,7 @@ export async function previewActualPickupImport(pool: Queryable, buffer: Buffer)
 export async function confirmActualPickupImport(pool: Queryable, userId: string | undefined, buffer: Buffer) {
   const parsed = await parseWorkbook(pool, buffer)
   if (parsed.errors.length) {
-    badRequestWithDetails('实际提货模板存在错误', { summary: parsed.summary, errors: parsed.errors })
+    badRequestWithDetails('实际提货数据文件存在错误', { summary: parsed.summary, errors: parsed.errors })
   }
 
   await withTransaction(pool, async (client) => {

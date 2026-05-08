@@ -313,7 +313,7 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
         body: importFormData(),
       }))
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : '未来供应模板预检失败')
+      setMessage(error instanceof Error ? error.message : '未来供应数据预检失败')
     } finally {
       setImportBusy(false)
     }
@@ -333,9 +333,9 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
       setShowImportModal(false)
       setImportFile(null)
       setImportPreview(null)
-      setMessage(`未来供应模板已同步：新增 ${result.summary.createRows} 条，更新 ${result.summary.updateRows} 条`)
+      setMessage(`未来供应数据已同步：新增 ${result.summary.createRows} 条，更新 ${result.summary.updateRows} 条`)
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : '未来供应模板同步失败')
+      setMessage(error instanceof Error ? error.message : '未来供应数据同步失败')
     } finally {
       setImportBusy(false)
     }
@@ -352,7 +352,7 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
             setImportFile(null)
             setImportPreview(null)
             setShowImportModal(true)
-          }}><Upload size={15} />上传未来供应模板</button>
+          }}><Upload size={15} />上传未来供应数据</button>
           <button className="primary-button" type="button" onClick={openCreate}><Plus size={15} />新增未来供应</button>
         </div>
       )}
@@ -411,10 +411,10 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
             </div>
           </form>
         </Modal>
-        <Modal title="上传未来供应模板" open={showImportModal} onClose={() => setShowImportModal(false)}>
+        <Modal title="上传未来供应数据" open={showImportModal} onClose={() => setShowImportModal(false)}>
           <form className="form-grid" onSubmit={(event) => void previewImport(event)}>
             <label className="field">
-              <span>未来供应模板文件</span>
+              <span>已填写未来供应数据文件</span>
               <input
                 type="file"
                 accept=".xlsx"
@@ -424,7 +424,7 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
                 }}
               />
             </label>
-            <div className="form-summary">{importFile ? importFile.name : '请选择从未来供应页下载的 XLSX 模板'}</div>
+            <div className="form-summary">{importFile ? importFile.name : '请选择按未来供应模板填写后的 XLSX 文件'}</div>
             {importPreview ? (
               <div className="form-summary inventory-import-summary">
                 <span>总行数：<strong>{importPreview.summary.totalRows}</strong></span>
@@ -443,7 +443,7 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
               </div>
             ) : null}
             <div className="form-actions">
-              <button className="secondary-button" type="submit" disabled={!importFile || importBusy}>预检未来供应模板</button>
+              <button className="secondary-button" type="submit" disabled={!importFile || importBusy}>预检未来供应数据</button>
               <button
                 className="primary-button"
                 type="button"

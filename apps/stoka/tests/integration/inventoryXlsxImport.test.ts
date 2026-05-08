@@ -3,6 +3,8 @@ import ExcelJS from 'exceljs'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
 import { createSeededTestApp } from '../fixtures/testApp'
+import { confirmInventoryImport } from '../../server/modules/inventory/inventoryXlsxService'
+import type { Queryable } from '../../server/shared/types'
 
 async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
   const agent = request.agent(app)
@@ -60,6 +62,30 @@ function findTemplateRow(sheet: ExcelJS.Worksheet, warehouseName: string, skuNam
 
 function dateText(value: unknown): string {
   return value instanceof Date ? value.toISOString().slice(0, 10) : String(value)
+}
+
+type TransactionClientLike = Queryable & { connect: () => Promise<never>; release: () => void }
+type ProductionLikePool = Queryable & { connect: () => Promise<TransactionClientLike> }
+
+function productionLikePool(pool: Queryable): ProductionLikePool {
+  const connectable = pool as Queryable & { connect: () => Promise<Queryable & { release: () => void }> }
+  return {
+    query: connectable.query.bind(connectable),
+    connect: async () => {
+      const client = await connectable.connect()
+      return new Proxy(client, {
+        get(target, prop, receiver) {
+          if (prop === 'connect') {
+            return async () => {
+              throw new Error('nested connect attempted')
+            }
+          }
+          const value = Reflect.get(target, prop, receiver)
+          return typeof value === 'function' ? value.bind(target) : value
+        },
+      }) as TransactionClientLike
+    },
+  }
 }
 
 describe('inventory xlsx import', () => {
@@ -186,6 +212,19 @@ describe('inventory xlsx import', () => {
     )
     expect(dateText(importedSnapshot.rows[0].balance_date)).toBe('2026-05-06')
     expect(importedSnapshot.rows[0].source).toBe('xlsx_import')
+  })
+
+  it('does not reconnect a transaction client while confirming a filled inventory data file', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    const workbook = await completedInventoryTemplate(agent)
+
+    const result = await confirmInventoryImport(productionLikePool(pool), 'USER-ADMIN', workbook)
+
+    expect(result.summary).toMatchObject({
+      updateRows: 20,
+      errorRows: 0,
+    })
   })
 
   it('rejects impossible balance dates during preview', async () => {

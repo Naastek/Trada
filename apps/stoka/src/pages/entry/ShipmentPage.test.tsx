@@ -100,14 +100,14 @@ describe('ShipmentPage', () => {
 
     expect(screen.queryByRole('link', { name: '下载未来供应模板' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '下载未来供应模板' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '上传未来供应模板' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '上传未来供应数据' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '新增未来供应' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '编辑' })).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: '上传未来供应模板' }))
+    await user.click(screen.getByRole('button', { name: '上传未来供应数据' }))
 
-    const dialog = await screen.findByRole('dialog', { name: '上传未来供应模板' })
-    expect(within(dialog).getByLabelText('未来供应模板文件')).toHaveAttribute('accept', '.xlsx')
-    expect(within(dialog).getByRole('button', { name: '预检未来供应模板' })).toBeDisabled()
+    const dialog = await screen.findByRole('dialog', { name: '上传未来供应数据' })
+    expect(within(dialog).getByLabelText('已填写未来供应数据文件')).toHaveAttribute('accept', '.xlsx')
+    expect(within(dialog).getByRole('button', { name: '预检未来供应数据' })).toBeDisabled()
   })
 })

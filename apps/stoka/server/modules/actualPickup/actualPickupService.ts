@@ -43,7 +43,8 @@ type ResolvedPickupInput = {
 }
 
 function canConnect(pool: Queryable): pool is Queryable & TransactionCapable {
-  return typeof (pool as Partial<TransactionCapable>).connect === 'function'
+  const maybePool = pool as Partial<TransactionCapable> & { release?: unknown }
+  return typeof maybePool.connect === 'function' && typeof maybePool.release !== 'function'
 }
 
 async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => Promise<T>) {

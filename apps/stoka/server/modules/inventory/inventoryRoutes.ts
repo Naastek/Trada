@@ -80,7 +80,7 @@ export function createInventoryRoutes() {
   router.post('/inventories/import/preview', requireAuth, writeRoles, upload.single('file'), async (request, response, next) => {
     try {
       if (!request.file?.buffer) {
-        response.status(400).json({ message: '请上传库存模板文件' })
+        response.status(400).json({ message: '请上传已填写库存数据文件' })
         return
       }
       response.json(await previewInventoryImport(request.pool, request.file.buffer))
@@ -91,7 +91,7 @@ export function createInventoryRoutes() {
   router.post('/inventories/import/confirm', requireAuth, writeRoles, upload.single('file'), async (request, response, next) => {
     try {
       if (!request.file?.buffer) {
-        response.status(400).json({ message: '请上传库存模板文件' })
+        response.status(400).json({ message: '请上传已填写库存数据文件' })
         return
       }
       response.json(await confirmInventoryImport(request.pool, request.currentUser?.id, request.file.buffer))

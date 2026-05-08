@@ -488,7 +488,7 @@ export async function previewShipmentImport(pool: Queryable, buffer: Buffer): Pr
 export async function confirmShipmentImport(pool: Queryable, userId: string | undefined, buffer: Buffer) {
   const parsed = await parseWorkbook(pool, buffer)
   if (parsed.errors.length) {
-    badRequestWithDetails('未来供应模板存在错误', { summary: parsed.summary, errors: parsed.errors })
+    badRequestWithDetails('未来供应数据文件存在错误', { summary: parsed.summary, errors: parsed.errors })
   }
 
   await withTransaction(pool, async (client) => {

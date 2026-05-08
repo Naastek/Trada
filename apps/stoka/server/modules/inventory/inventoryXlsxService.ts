@@ -353,7 +353,7 @@ export async function previewInventoryImport(pool: Queryable, buffer: Buffer): P
 export async function confirmInventoryImport(pool: Queryable, userId: string | undefined, buffer: Buffer) {
   const parsed = await parseWorkbook(pool, buffer)
   if (parsed.errors.length) {
-    badRequestWithDetails('库存模板存在错误', { summary: parsed.summary, errors: parsed.errors })
+    badRequestWithDetails('库存数据文件存在错误', { summary: parsed.summary, errors: parsed.errors })
   }
 
   const updatedRows = parsed.parsedRows.filter((row) => row.quantityTon !== null)

@@ -130,7 +130,7 @@ export function OutboundRegistrationPage({
         body: importFormData(),
       }))
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : '实际提货模板预检失败')
+      setMessage(error instanceof Error ? error.message : '实际提货数据预检失败')
     } finally {
       setImportBusy(false)
     }
@@ -151,9 +151,9 @@ export function OutboundRegistrationPage({
       setShowImportModal(false)
       setImportFile(null)
       setImportPreview(null)
-      setMessage(`实际提货模板已同步：导入 ${result.summary.importRows} 条，覆盖 ${result.summary.overwriteRows} 条`)
+      setMessage(`实际提货数据已同步：导入 ${result.summary.importRows} 条，覆盖 ${result.summary.overwriteRows} 条`)
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : '实际提货模板同步失败')
+      setMessage(error instanceof Error ? error.message : '实际提货数据同步失败')
     } finally {
       setImportBusy(false)
     }
@@ -175,10 +175,10 @@ export function OutboundRegistrationPage({
     >
       <div className="stack">
         <Message value={message} />
-        <Modal title="上传实际提货模板" open={showImportModal} onClose={() => setShowImportModal(false)}>
+        <Modal title="上传实际提货数据" open={showImportModal} onClose={() => setShowImportModal(false)}>
           <form className="form-grid" onSubmit={(event) => void previewImport(event)}>
             <label className="field">
-              <span>实际提货模板文件</span>
+              <span>已填写提货数据文件</span>
               <input
                 type="file"
                 accept=".xlsx"
@@ -188,7 +188,7 @@ export function OutboundRegistrationPage({
                 }}
               />
             </label>
-            <div className="form-summary">{importFile ? importFile.name : '请选择从实际提货页下载的 XLSX 模板'}</div>
+            <div className="form-summary">{importFile ? importFile.name : '请选择按实际提货模板填写后的 XLSX 文件'}</div>
             {importPreview ? (
               <div className="form-summary inventory-import-summary">
                 <span>总行数：<strong>{importPreview.summary.totalRows}</strong></span>
@@ -206,7 +206,7 @@ export function OutboundRegistrationPage({
               </div>
             ) : null}
             <div className="form-actions">
-              <button className="secondary-button" type="submit" disabled={!importFile || importBusy}>预检提货模板</button>
+              <button className="secondary-button" type="submit" disabled={!importFile || importBusy}>预检提货数据</button>
               <button
                 className="primary-button"
                 type="button"
@@ -272,7 +272,7 @@ export function OutboundRegistrationPage({
                 setImportFile(null)
                 setImportPreview(null)
                 setShowImportModal(true)
-              }}><Upload size={15} />上传提货模板</button>
+              }}><Upload size={15} />上传提货数据</button>
             </div>
           </form>
         </Panel>

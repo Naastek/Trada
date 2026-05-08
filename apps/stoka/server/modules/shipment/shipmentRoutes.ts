@@ -70,7 +70,7 @@ export function createShipmentRoutes() {
   router.post('/shipments/import/preview', ...manage, upload.single('file'), async (request, response, next) => {
     try {
       if (!request.file?.buffer) {
-        response.status(400).json({ message: '请上传未来供应模板文件' })
+        response.status(400).json({ message: '请上传已填写未来供应数据文件' })
         return
       }
       response.json(await previewShipmentImport(request.pool, request.file.buffer))
@@ -81,7 +81,7 @@ export function createShipmentRoutes() {
   router.post('/shipments/import/confirm', ...manage, upload.single('file'), async (request, response, next) => {
     try {
       if (!request.file?.buffer) {
-        response.status(400).json({ message: '请上传未来供应模板文件' })
+        response.status(400).json({ message: '请上传已填写未来供应数据文件' })
         return
       }
       response.json(await confirmShipmentImport(request.pool, request.currentUser?.id, request.file.buffer))

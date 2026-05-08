@@ -169,7 +169,7 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
       })
       setImportPreview(preview)
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : '预检失败')
+      setMessage(error instanceof Error ? error.message : '库存数据预检失败')
     } finally {
       setImportBusy(false)
     }
@@ -189,9 +189,9 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
       setShowImportModal(false)
       setImportFile(null)
       setImportPreview(null)
-      setMessage(`库存模板已同步：更新 ${result.summary.updateRows} 条，清零 ${result.summary.zeroRows} 条`)
+      setMessage(`库存数据已同步：更新 ${result.summary.updateRows} 条，清零 ${result.summary.zeroRows} 条`)
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : '同步失败')
+      setMessage(error instanceof Error ? error.message : '库存数据同步失败')
     } finally {
       setImportBusy(false)
     }
@@ -227,13 +227,13 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
               setImportFile(null)
               setImportPreview(null)
               setShowImportModal(true)
-            }}><Upload size={15} />上传库存模板</button>
+            }}><Upload size={15} />上传库存数据</button>
           </div>
         </Panel>
-        <Modal title="上传库存模板" open={showImportModal} onClose={() => setShowImportModal(false)}>
+        <Modal title="上传库存数据" open={showImportModal} onClose={() => setShowImportModal(false)}>
           <form className="form-grid" onSubmit={(event) => void previewImport(event)}>
             <label className="field">
-              <span>库存模板文件</span>
+              <span>已填写库存数据文件</span>
               <input
                 type="file"
                 accept=".xlsx"
@@ -244,7 +244,7 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
               />
             </label>
             <div className="form-summary">
-              {importFile ? importFile.name : '请选择从当前库存页下载的 XLSX 模板'}
+              {importFile ? importFile.name : '请选择按当前库存模板填写后的 XLSX 文件'}
             </div>
             {importPreview ? (
               <div className="form-summary inventory-import-summary">
@@ -264,7 +264,7 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
               </div>
             ) : null}
             <div className="form-actions">
-              <button className="secondary-button" type="submit" disabled={!importFile || importBusy}>预检库存模板</button>
+              <button className="secondary-button" type="submit" disabled={!importFile || importBusy}>预检库存数据</button>
               <button
                 className="primary-button"
                 type="button"

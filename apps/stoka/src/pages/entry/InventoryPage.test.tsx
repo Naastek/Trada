@@ -72,17 +72,17 @@ describe('InventoryPage', () => {
     expect(screen.queryByRole('dialog', { name: /库存记录/ })).not.toBeInTheDocument()
   })
 
-  it('exposes inventory xlsx template actions from the current inventory page', async () => {
+  it('separates the inventory template download from filled data upload', async () => {
     render(<InventoryPage data={data} reload={async () => undefined} />)
 
     expect(screen.queryByRole('button', { name: '新增库存记录' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: '下载库存模板' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '下载库存模板' })).toBeInTheDocument()
 
-    await screen.getByRole('button', { name: '上传库存模板' }).click()
+    await screen.getByRole('button', { name: '上传库存数据' }).click()
 
-    const dialog = await screen.findByRole('dialog', { name: '上传库存模板' })
-    expect(within(dialog).getByLabelText('库存模板文件')).toHaveAttribute('accept', '.xlsx')
-    expect(within(dialog).getByRole('button', { name: '预检库存模板' })).toBeDisabled()
+    const dialog = await screen.findByRole('dialog', { name: '上传库存数据' })
+    expect(within(dialog).getByLabelText('已填写库存数据文件')).toHaveAttribute('accept', '.xlsx')
+    expect(within(dialog).getByRole('button', { name: '预检库存数据' })).toBeDisabled()
   })
 })

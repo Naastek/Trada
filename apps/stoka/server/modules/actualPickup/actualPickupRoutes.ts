@@ -53,7 +53,7 @@ export function createActualPickupRoutes() {
   router.post('/actual-pickups/import/preview', ...manage, upload.single('file'), async (request, response, next) => {
     try {
       if (!request.file?.buffer) {
-        response.status(400).json({ message: '请上传实际提货模板文件' })
+        response.status(400).json({ message: '请上传已填写实际提货数据文件' })
         return
       }
       response.json(await previewActualPickupImport(request.pool, request.file.buffer))
@@ -65,7 +65,7 @@ export function createActualPickupRoutes() {
   router.post('/actual-pickups/import/confirm', ...manage, upload.single('file'), async (request, response, next) => {
     try {
       if (!request.file?.buffer) {
-        response.status(400).json({ message: '请上传实际提货模板文件' })
+        response.status(400).json({ message: '请上传已填写实际提货数据文件' })
         return
       }
       response.json(await confirmActualPickupImport(request.pool, request.currentUser?.id, request.file.buffer))
