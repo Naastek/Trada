@@ -54,6 +54,10 @@
   gap: var(--panel-gap);
 }
 
+.stack--compact {
+  gap: 12px;
+}
+
 .two-column {
   min-width: 0;
   display: grid;

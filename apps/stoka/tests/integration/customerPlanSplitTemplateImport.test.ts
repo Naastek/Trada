@@ -30,6 +30,32 @@ async function percentFormattedSplitTemplate(): Promise<Buffer> {
 }
 
 describe('customer plan split template xlsx import', () => {
+  it('lists and deletes managed split templates', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    const list = await agent.get('/api/customer-plan-split-templates?customerId=CUST-001').expect(200)
+    expect(list.body.rows.length).toBeGreaterThan(0)
+    const templateId = list.body.rows[0].id
+
+    await agent.delete(`/api/customer-plan-split-templates/${templateId}`).expect(200)
+
+    const remaining = await pool.query<{ count: string }>(
+      `select count(*)::text as count
+       from customer_plan_split_templates
+       where id = $1`,
+      [templateId],
+    )
+    const remainingLines = await pool.query<{ count: string }>(
+      `select count(*)::text as count
+       from customer_plan_split_template_lines
+       where template_id = $1`,
+      [templateId],
+    )
+    expect(remaining.rows[0].count).toBe('0')
+    expect(remainingLines.rows[0].count).toBe('0')
+  })
+
   it('accepts Excel-native percentage cells as 0-100 split ratios', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)

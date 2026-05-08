@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Download, Plus, Split, Trash2, Upload } from 'lucide-react'
-import { AppData, CustomerPlanRow } from '../../types'
+import { Download, Plus, Settings, Trash2, Upload } from 'lucide-react'
+import { AppData, CustomerPlanRow, CustomerPlanSplitTemplateRow } from '../../types'
 import { deleteJson, downloadXlsx, postJson, requestJson } from '../../api/client'
 import {
   activeCustomers,
@@ -85,7 +85,7 @@ export function DemandPage({ data, reload }: { data: AppData; reload: () => Prom
   const [splits, setSplits] = useState<SplitForm[]>([])
   const [templateId, setTemplateId] = useState('')
   const [message, setMessage] = useState('')
-  const [showTemplateImport, setShowTemplateImport] = useState(false)
+  const [showTemplateManager, setShowTemplateManager] = useState(false)
   const [templateFile, setTemplateFile] = useState<File | null>(null)
   const [templatePreview, setTemplatePreview] = useState<TemplateImportPreview | null>(null)
   const [templateBusy, setTemplateBusy] = useState(false)
@@ -126,49 +126,32 @@ export function DemandPage({ data, reload }: { data: AppData; reload: () => Prom
     })
   }, [warehouseOptions])
 
-  function requireWholeBoxes() {
-    if (!product || conversionRate <= 0 || n(form.totalQtyTon) <= 0) {
-      setMessage('请先选择 SKU 并填写计划总量')
-      return null
-    }
-    if (Math.abs(totalBoxes - Math.round(totalBoxes)) > 1e-6) {
-      setMessage('计划总量必须符合整箱后才能分摊')
-      return null
-    }
-    return Math.round(totalBoxes)
-  }
-
-  function averageSplit() {
-    setMessage('')
-    const wholeBoxes = requireWholeBoxes()
-    if (wholeBoxes === null) return
-    if (warehouseOptions.length === 0) {
-      setMessage('没有可用港口大仓')
-      return
-    }
-    const base = Math.floor(wholeBoxes / warehouseOptions.length)
-    const remainder = wholeBoxes % warehouseOptions.length
-    setSplits(warehouseOptions.map((warehouse, index) => {
-      const boxes = base + (index < remainder ? 1 : 0)
-      return { warehouseId: warehouse.id, splitQtyTon: numberInputText((boxes / conversionRate).toFixed(3)) }
-    }))
-  }
-
-  function templateSplit() {
-    setMessage('')
-    const wholeBoxes = requireWholeBoxes()
-    if (wholeBoxes === null) return
+  useEffect(() => {
+    if (!templateId || !product || conversionRate <= 0 || n(form.totalQtyTon) <= 0 || Math.abs(totalBoxes - Math.round(totalBoxes)) > 1e-6) return
     const template = templateOptions.find((row) => row.id === templateId)
-    if (!template) {
-      setMessage('请选择分摊模板')
-      return
-    }
+    if (!template) return
+    const wholeBoxes = Math.round(totalBoxes)
     const distributed = distributeBoxes(
       wholeBoxes,
       template.lines.map((line) => ({ warehouseId: line.warehouseId, ratioPct: n(line.splitRatioPct) })),
     )
     const qtyByWarehouse = new Map(distributed.map((line) => [line.warehouseId, line.boxes > 0 ? numberInputText((line.boxes / conversionRate).toFixed(3)) : '']))
     setSplits(warehouseOptions.map((warehouse) => ({ warehouseId: warehouse.id, splitQtyTon: qtyByWarehouse.get(warehouse.id) ?? '' })))
+    setMessage('')
+  }, [conversionRate, form.totalQtyTon, product, templateId, templateOptions, totalBoxes, warehouseOptions])
+
+  function selectTemplate(nextTemplateId: string) {
+    setTemplateId(nextTemplateId)
+    if (!nextTemplateId) return
+    if (!product || conversionRate <= 0 || n(form.totalQtyTon) <= 0) {
+      setMessage('请先选择 SKU 并填写计划总量')
+      return
+    }
+    if (Math.abs(totalBoxes - Math.round(totalBoxes)) > 1e-6) {
+      setMessage('计划总量必须符合整箱后才能分摊')
+      return
+    }
+    setMessage('')
   }
 
   async function submit(event: React.FormEvent) {
@@ -198,6 +181,19 @@ export function DemandPage({ data, reload }: { data: AppData; reload: () => Prom
       setMessage('客户计划已删除')
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '删除失败')
+    }
+  }
+
+  async function deleteTemplate(row: CustomerPlanSplitTemplateRow) {
+    setMessage('')
+    if (!window.confirm(`确认删除分摊模板 ${row.templateName}？`)) return
+    try {
+      await deleteJson(`/api/customer-plan-split-templates/${row.id}`)
+      if (templateId === row.id) setTemplateId('')
+      await reload()
+      setMessage('分摊模板已删除')
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '删除分摊模板失败')
     }
   }
 
@@ -240,7 +236,6 @@ export function DemandPage({ data, reload }: { data: AppData; reload: () => Prom
         body: templateFormData(),
       })
       await reload()
-      setShowTemplateImport(false)
       setTemplateFile(null)
       setTemplatePreview(null)
       setMessage(`分摊模板已同步：模板 ${result.summary.templateCount} 个，覆盖 ${result.summary.overwriteTemplates} 个`)
@@ -267,51 +262,77 @@ export function DemandPage({ data, reload }: { data: AppData; reload: () => Prom
     >
       <div className="stack">
         <Message value={message} />
-        <Modal title="上传分摊模板" open={showTemplateImport} onClose={() => setShowTemplateImport(false)}>
-          <form className="form-grid" onSubmit={(event) => void previewTemplateImport(event)}>
-            <label className="field">
-              <span>分摊模板文件</span>
-              <input
-                type="file"
-                accept=".xlsx"
-                onChange={(event) => {
-                  setTemplateFile(event.target.files?.[0] ?? null)
-                  setTemplatePreview(null)
-                }}
-              />
-            </label>
-            <div className="form-summary">{templateFile ? templateFile.name : '请选择按当前客户分摊模板填写后的 XLSX 文件'}</div>
-            {templatePreview ? (
-              <div className="form-summary inventory-import-summary">
-                <span>总行数：<strong>{templatePreview.summary.totalRows}</strong></span>
-                <span>有效行：<strong>{templatePreview.summary.templateRows}</strong></span>
-                <span>模板：<strong>{templatePreview.summary.templateCount}</strong></span>
-                <span>覆盖：<strong>{templatePreview.summary.overwriteTemplates}</strong></span>
-                <span>错误：<strong>{templatePreview.summary.errorRows}</strong></span>
+        <Modal title="分摊模板管理" open={showTemplateManager} onClose={() => setShowTemplateManager(false)}>
+          <div className="stack stack--compact">
+            <DataTable
+              rows={templateOptions as unknown as Record<string, unknown>[]}
+              empty="当前客户暂无分摊模板"
+              columns={[
+                { key: 'name', title: '模板名称', render: (row) => String(row.templateName ?? '') },
+                { key: 'lines', title: '大仓比例', render: (row) => (
+                  <div className="split-detail-list">
+                    {(row as unknown as CustomerPlanSplitTemplateRow).lines.map((line) => (
+                      <span className="split-detail-chip" key={line.id}>
+                        {warehouseName(data, line.warehouseId)} {Number(line.splitRatioPct).toLocaleString('zh-CN', { maximumFractionDigits: 2 })}%
+                      </span>
+                    ))}
+                  </div>
+                ) },
+                { key: 'action', title: '操作', render: (row) => (
+                  <button className="text-action text-action--danger" type="button" onClick={() => void deleteTemplate(row as unknown as CustomerPlanSplitTemplateRow)}>
+                    <Trash2 size={13} />删除
+                  </button>
+                ) },
+              ]}
+            />
+            <form className="form-grid" onSubmit={(event) => void previewTemplateImport(event)}>
+              <label className="field">
+                <span>分摊模板文件</span>
+                <input
+                  type="file"
+                  accept=".xlsx"
+                  onChange={(event) => {
+                    setTemplateFile(event.target.files?.[0] ?? null)
+                    setTemplatePreview(null)
+                  }}
+                />
+              </label>
+              <div className="form-actions form-actions--inline">
+                <button className="secondary-button" type="button" onClick={() => void downloadTemplate()}><Download size={15} />下载模板</button>
+                <button className="secondary-button" type="submit" disabled={!templateFile || templateBusy}><Upload size={15} />预检上传</button>
               </div>
-            ) : null}
-            {templatePreview?.errors.length ? (
-              <div className="form-summary inventory-import-errors">
-                {templatePreview.errors.slice(0, 5).map((error) => (
-                  <span key={`${error.rowNumber}-${error.message}`}>第 {error.rowNumber} 行：{error.message}</span>
-                ))}
+              <div className="form-summary">{templateFile ? templateFile.name : '请选择按当前客户分摊模板填写后的 XLSX 文件'}</div>
+              {templatePreview ? (
+                <div className="form-summary inventory-import-summary">
+                  <span>总行数：<strong>{templatePreview.summary.totalRows}</strong></span>
+                  <span>有效行：<strong>{templatePreview.summary.templateRows}</strong></span>
+                  <span>模板：<strong>{templatePreview.summary.templateCount}</strong></span>
+                  <span>覆盖：<strong>{templatePreview.summary.overwriteTemplates}</strong></span>
+                  <span>错误：<strong>{templatePreview.summary.errorRows}</strong></span>
+                </div>
+              ) : null}
+              {templatePreview?.errors.length ? (
+                <div className="form-summary inventory-import-errors">
+                  {templatePreview.errors.slice(0, 5).map((error) => (
+                    <span key={`${error.rowNumber}-${error.message}`}>第 {error.rowNumber} 行：{error.message}</span>
+                  ))}
+                </div>
+              ) : null}
+              <div className="form-actions">
+                <button
+                  className="primary-button"
+                  type="button"
+                  disabled={!templatePreview || templatePreview.summary.errorRows > 0 || templatePreview.summary.templateCount === 0 || templateBusy}
+                  onClick={() => void confirmTemplateImport()}
+                >
+                  确认同步
+                </button>
+                <button className="secondary-button" type="button" onClick={() => setShowTemplateManager(false)}>关闭</button>
               </div>
-            ) : null}
-            <div className="form-actions">
-              <button className="secondary-button" type="submit" disabled={!templateFile || templateBusy}>预检模板</button>
-              <button
-                className="primary-button"
-                type="button"
-                disabled={!templatePreview || templatePreview.summary.errorRows > 0 || templatePreview.summary.templateCount === 0 || templateBusy}
-                onClick={() => void confirmTemplateImport()}
-              >
-                确认同步
-              </button>
-              <button className="secondary-button" type="button" onClick={() => setShowTemplateImport(false)}>取消</button>
-            </div>
-          </form>
+            </form>
+          </div>
         </Modal>
-        <Panel title="操作客户" hint="后续计划录入、模板分摊和列表筛选都围绕当前客户">
+        <Panel title="操作客户" hint="后续计划录入和列表筛选都围绕当前客户">
           <div className="customer-switch-row">
             <SegmentedControl
               label="客户"
@@ -323,6 +344,11 @@ export function DemandPage({ data, reload }: { data: AppData; reload: () => Prom
               }}
             />
             <div className="form-summary">当前模板：<strong>{templateOptions.length}</strong> 个</div>
+            <button className="secondary-button" type="button" onClick={() => {
+              setTemplateFile(null)
+              setTemplatePreview(null)
+              setShowTemplateManager(true)
+            }}><Settings size={15} />管理分摊模板</button>
           </div>
         </Panel>
         <Panel title="计划录入" hint="每次录入一个客户的一个 SKU；大仓拆分总量必须等于计划总量，且所有数量必须符合整箱">
@@ -341,7 +367,7 @@ export function DemandPage({ data, reload }: { data: AppData; reload: () => Prom
             <SelectField
               label="分摊模板"
               value={templateId}
-              onChange={(value) => setTemplateId(value)}
+              onChange={selectTemplate}
               options={templateOptions.map((row) => ({
                 value: row.id,
                 label: row.templateName,
@@ -352,14 +378,6 @@ export function DemandPage({ data, reload }: { data: AppData; reload: () => Prom
               <span>已拆分 {ton(splitTotalQty)} 吨 / {splitTotalBoxes.toLocaleString('zh-CN')} 箱</span>
             </div>
             <div className="form-actions">
-              <button className="secondary-button" type="button" onClick={() => void downloadTemplate()}><Download size={15} />下载分摊模板</button>
-              <button className="secondary-button" type="button" onClick={() => {
-                setTemplateFile(null)
-                setTemplatePreview(null)
-                setShowTemplateImport(true)
-              }}><Upload size={15} />上传分摊模板</button>
-              <button className="secondary-button" type="button" onClick={averageSplit}><Split size={15} />平均分摊</button>
-              <button className="secondary-button" type="button" onClick={templateSplit}><Split size={15} />模板分摊</button>
               <button className="primary-button" type="submit"><Plus size={15} />保存客户计划</button>
             </div>
           </form>

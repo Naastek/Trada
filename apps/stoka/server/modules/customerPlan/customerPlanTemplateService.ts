@@ -1,5 +1,5 @@
 import ExcelJS from 'exceljs'
-import { badRequest, badRequestWithDetails } from '../../shared/errors'
+import { badRequest, badRequestWithDetails, notFound } from '../../shared/errors'
 import { createId } from '../../shared/ids'
 import type { Queryable, TransactionCapable } from '../../shared/types'
 import { logOperation } from '../operationLog/operationLogService'
@@ -509,4 +509,33 @@ export async function confirmCustomerPlanSplitTemplateImport(
       ratioPct: line.ratioPct.toFixed(2),
     })),
   }
+}
+
+export async function deleteCustomerPlanSplitTemplate(pool: Queryable, userId: string | undefined, id: string) {
+  const existing = await pool.query<TemplateRow>(
+    `select *
+     from customer_plan_split_templates
+     where id = $1`,
+    [id],
+  )
+  const template = existing.rows[0]
+  if (!template) notFound('分摊模板不存在')
+
+  await withTransaction(pool, async (client) => {
+    await client.query('delete from customer_plan_split_templates where id = $1', [id])
+    await logOperation(client, {
+      userId,
+      actionType: 'delete',
+      objectType: 'customer_plan_split_template',
+      objectId: id,
+      oldValue: {
+        id,
+        customerId: template.customer_id,
+        templateName: template.template_name,
+      },
+      newValue: { id, deleted: true },
+    })
+  })
+
+  return { id, deleted: true }
 }

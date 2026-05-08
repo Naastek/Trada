@@ -162,13 +162,18 @@ describe('DemandPage template workflow UI', () => {
 
     const planPanel = screen.getByRole('heading', { name: '计划录入' }).closest('section')
     expect(planPanel).not.toBeNull()
-    expect(within(planPanel as HTMLElement).getByRole('button', { name: '下载分摊模板' })).toBeInTheDocument()
-    expect(within(planPanel as HTMLElement).getByRole('button', { name: '上传分摊模板' })).toBeInTheDocument()
-    await user.click(within(planPanel as HTMLElement).getByRole('button', { name: '下载分摊模板' }))
+    expect(within(planPanel as HTMLElement).queryByRole('button', { name: '下载分摊模板' })).not.toBeInTheDocument()
+    expect(within(planPanel as HTMLElement).queryByRole('button', { name: '上传分摊模板' })).not.toBeInTheDocument()
+    expect(within(planPanel as HTMLElement).queryByRole('button', { name: '平均分摊' })).not.toBeInTheDocument()
+    expect(within(planPanel as HTMLElement).queryByRole('button', { name: '模板分摊' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '管理分摊模板' }))
+    expect(screen.getByRole('dialog', { name: '分摊模板管理' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '下载模板' }))
     expect(vi.mocked(downloadXlsx)).toHaveBeenCalledWith(
       '/api/customer-plan-split-templates/template?customerId=CUST-001',
       'stoka-customer-plan-split-template-CUST-001.xlsx',
     )
+    await user.click(screen.getAllByRole('button', { name: '关闭' })[0])
 
     expect(screen.getByText('2026-05-01 至 2026-05-31')).toBeInTheDocument()
     expect(screen.queryByText('2026-06-01 至 2026-06-30')).not.toBeInTheDocument()
@@ -202,10 +207,9 @@ describe('DemandPage template workflow UI', () => {
     const reload = vi.fn(async () => undefined)
     render(<DemandPage data={data} reload={reload} />)
 
-    const planPanel = screen.getByRole('heading', { name: '计划录入' }).closest('section')
-    await user.click(within(planPanel as HTMLElement).getByRole('button', { name: '上传分摊模板' }))
+    await user.click(screen.getByRole('button', { name: '管理分摊模板' }))
     await user.upload(screen.getByLabelText('分摊模板文件'), new File(['xlsx'], 'split.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
-    await user.click(screen.getByRole('button', { name: '预检模板' }))
+    await user.click(screen.getByRole('button', { name: '预检上传' }))
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
@@ -219,6 +223,48 @@ describe('DemandPage template workflow UI', () => {
       expect(fetchMock).toHaveBeenCalledWith(
         expect.stringContaining('/api/customer-plan-split-templates/import/confirm?customerId=CUST-001'),
         expect.objectContaining({ method: 'POST' }),
+      )
+    })
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('applies the selected split template without a separate template split button', async () => {
+    const user = userEvent.setup()
+    render(<DemandPage data={data} reload={vi.fn(async () => undefined)} />)
+
+    await user.type(screen.getByLabelText('计划总量吨'), '10')
+    await user.selectOptions(screen.getByLabelText('分摊模板'), 'TPL-001')
+    const splitPanel = screen.getByRole('heading', { name: '大仓拆分' }).closest('section') as HTMLElement
+
+    await waitFor(() => {
+      expect(within(within(splitPanel).getByRole('row', { name: /上海仓/ })).getByRole('spinbutton')).toHaveValue(6)
+      expect(within(within(splitPanel).getByRole('row', { name: /广州仓/ })).getByRole('spinbutton')).toHaveValue(4)
+    })
+    expect(screen.queryByRole('button', { name: '模板分摊' })).not.toBeInTheDocument()
+  })
+
+  it('deletes split templates from the management dialog', async () => {
+    const user = userEvent.setup()
+    const fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      const href = String(url)
+      if (href.endsWith('/api/customer-plan-split-templates/TPL-001') && init?.method === 'DELETE') {
+        return new Response(JSON.stringify({ row: { id: 'TPL-001', deleted: true } }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
+      return new Response(JSON.stringify({ rows: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const reload = vi.fn(async () => undefined)
+    render(<DemandPage data={data} reload={reload} />)
+
+    await user.click(screen.getByRole('button', { name: '管理分摊模板' }))
+    const templateRow = screen.getByRole('row', { name: /默认模板/ })
+    await user.click(within(templateRow).getByRole('button', { name: '删除' }))
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('/api/customer-plan-split-templates/TPL-001'),
+        expect.objectContaining({ method: 'DELETE' }),
       )
     })
     expect(reload).toHaveBeenCalledTimes(1)

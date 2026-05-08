@@ -183,7 +183,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
             ]}
           />
         </Panel>
-        <Panel title={selectedCustomer ? `${selectedCustomer.customer_name} 分摊模板` : '分摊模板'} hint="模板在客户计划页下载或上传；这里仅展示当前客户可用模板">
+        <Panel title={selectedCustomer ? `${selectedCustomer.customer_name} 分摊模板` : '分摊模板'} hint="模板在客户计划页的管理弹窗维护；这里仅展示当前客户可用模板">
           <DataTable
             rows={selectedTemplates as unknown as Record<string, unknown>[]}
             empty="当前客户暂无分摊模板"

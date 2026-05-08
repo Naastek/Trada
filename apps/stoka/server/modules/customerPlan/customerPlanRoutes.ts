@@ -6,6 +6,7 @@ import { createCustomerPlan, deleteCustomerPlan, listCustomerPlans } from './cus
 import {
   confirmCustomerPlanSplitTemplateImport,
   createCustomerPlanSplitTemplateWorkbook,
+  deleteCustomerPlanSplitTemplate,
   listCustomerPlanSplitTemplates,
   previewCustomerPlanSplitTemplateImport,
 } from './customerPlanTemplateService'
@@ -87,6 +88,16 @@ export function createCustomerPlanRoutes() {
       }
       const customerId = queryCustomerId(request.query.customerId)
       response.json(await confirmCustomerPlanSplitTemplateImport(request.pool, request.currentUser?.id, customerId, request.file.buffer))
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  router.delete('/customer-plan-split-templates/:id', ...manage, async (request, response, next) => {
+    try {
+      response.json({
+        row: await deleteCustomerPlanSplitTemplate(request.pool, request.currentUser?.id, String(request.params.id)),
+      })
     } catch (error) {
       next(error)
     }
