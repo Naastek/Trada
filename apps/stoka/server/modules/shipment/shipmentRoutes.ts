@@ -3,6 +3,7 @@ import multer from 'multer'
 import { badRequest } from '../../shared/errors'
 import type { Queryable, TransactionCapable } from '../../shared/types'
 import { requireAuth, requireRole } from '../auth/permissions'
+import { withAutomaticCalculation } from '../calculation/autoCalculation'
 import { calculateShipmentDates, createShipment, deleteShipment, updateShipment } from './shipmentService'
 import {
   confirmShipmentImport,
@@ -84,14 +85,14 @@ export function createShipmentRoutes() {
         response.status(400).json({ message: '请上传已填写未来供应数据文件' })
         return
       }
-      response.json(await confirmShipmentImport(request.pool, request.currentUser?.id, request.file.buffer))
+      response.json(await withAutomaticCalculation(request, await confirmShipmentImport(request.pool, request.currentUser?.id, request.file.buffer)))
     } catch (error) {
       next(error)
     }
   })
   router.post('/shipments', ...manage, async (request, response, next) => {
     try {
-      response.status(201).json({ row: await createShipment(request.pool, request.currentUser?.id, request.body) })
+      response.status(201).json(await withAutomaticCalculation(request, { row: await createShipment(request.pool, request.currentUser?.id, request.body) }))
     } catch (error) {
       next(error)
     }
@@ -123,21 +124,21 @@ export function createShipmentRoutes() {
         }
         return created
       })
-      response.status(201).json({ rows })
+      response.status(201).json(await withAutomaticCalculation(request, { rows }))
     } catch (error) {
       next(error)
     }
   })
   router.patch('/shipments/:id', ...manage, async (request, response, next) => {
     try {
-      response.json({ row: await updateShipment(request.pool, request.currentUser?.id, String(request.params.id), request.body) })
+      response.json(await withAutomaticCalculation(request, { row: await updateShipment(request.pool, request.currentUser?.id, String(request.params.id), request.body) }))
     } catch (error) {
       next(error)
     }
   })
   router.delete('/shipments/:id', ...manage, async (request, response, next) => {
     try {
-      response.json({ row: await deleteShipment(request.pool, request.currentUser?.id, String(request.params.id)) })
+      response.json(await withAutomaticCalculation(request, { row: await deleteShipment(request.pool, request.currentUser?.id, String(request.params.id)) }))
     } catch (error) {
       next(error)
     }

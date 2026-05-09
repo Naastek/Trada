@@ -581,6 +581,57 @@ describe('App account management', () => {
     expect(await screen.findByText('补充未来供应')).toBeInTheDocument()
   })
 
+  it('keeps coverage analysis views in the workbench and embeds calculation history in the coverage board', async () => {
+    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'coverage_board')
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+
+      if (url === '/api/me') {
+        return jsonResponse({ user: adminUser })
+      }
+
+      if (url === '/api/coverage/overview?lens=customer_product') {
+        return jsonResponse({ calculationRunId: null, periods: [], rows: [] })
+      }
+
+      if (url === '/api/calculation-history') {
+        return jsonResponse({
+          rows: [
+            {
+              id: 'RUN-LATEST',
+              createdAt: '2026-05-09T10:00:00.000Z',
+              pinned: false,
+              summary: { coveragePercent: '80.0', shortageQtyTon: '12.000', openAlerts: 1 },
+            },
+            {
+              id: 'RUN-BASELINE',
+              createdAt: '2026-05-08T10:00:00.000Z',
+              pinned: false,
+              summary: { coveragePercent: '70.0', shortageQtyTon: '20.000', openAlerts: 2 },
+            },
+          ],
+        })
+      }
+
+      if (url === '/api/calculation-history/diff?baseline=RUN-BASELINE&target=RUN-LATEST') {
+        return jsonResponse({ baseline: 'RUN-BASELINE', target: 'RUN-LATEST', rows: [] })
+      }
+
+      return rowsResponse()
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '覆盖看板' })).toBeInTheDocument()
+    const mainNav = screen.getByRole('navigation', { name: '主导航' })
+    expect(within(mainNav).getByRole('button', { name: '覆盖看板' })).toBeInTheDocument()
+    expect(within(mainNav).getByRole('button', { name: '缺口处理' })).toBeInTheDocument()
+    expect(within(mainNav).getByRole('button', { name: 'SKU 趋势' })).toBeInTheDocument()
+    expect(within(mainNav).queryByText('分析处理')).not.toBeInTheDocument()
+    expect(within(mainNav).queryByRole('button', { name: '计算历史' })).not.toBeInTheDocument()
+    expect(await screen.findByText('批次列表')).toBeInTheDocument()
+  })
+
   it.each([
     'result',
     'allocations',

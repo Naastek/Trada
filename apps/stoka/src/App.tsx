@@ -7,7 +7,6 @@ import { useAppData } from './hooks/useAppData'
 import { useViewState } from './hooks/useViewState'
 import { PassAuthRedirectPage, AccessDeniedPage } from './pages/auth/AuthPages'
 import { CoverageBoardPage } from './pages/workbench/CoverageBoardPage'
-import { CalculationHistoryPage } from './pages/workbench/CalculationHistoryPage'
 import { ComponentDemoPage } from './pages/workbench/ComponentDemoPage'
 import { ResultPage } from './pages/analytics/ResultPage'
 import { InventoryTimelinePage } from './pages/analytics/InventoryTimelinePage'
@@ -52,7 +51,7 @@ export function AppShell({ user, onLogout }: { user: User; onLogout: () => void 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem('stoka:sidebar') === 'collapsed')
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [theme, setTheme] = useState<ThemeMode>(() => readStoredTheme(user))
-  const { data, busy, loading, loadError, reload, recalculate } = useAppData({ user, activeView })
+  const { data, loading, loadError, reload } = useAppData({ user, activeView })
   const { toasts, pushToast } = useToast()
   const visibleNavGroups = useMemo(
     () =>
@@ -130,8 +129,6 @@ export function AppShell({ user, onLogout }: { user: User; onLogout: () => void 
       case 'coverage_board':
         return (
           <CoverageBoardPage
-            onRecalculate={() => recalculate()}
-            busy={busy}
             onOpenShortage={(context) => {
               setAnalysisContext(context)
               setActiveView('shortage_worklist')
@@ -142,16 +139,12 @@ export function AppShell({ user, onLogout }: { user: User; onLogout: () => void 
             }}
           />
         )
-      case 'calculation_history':
-        return <CalculationHistoryPage />
       case 'component_demo':
         return <ComponentDemoPage />
       case 'shortage_worklist':
         return (
           <ResultPage
             data={data}
-            onRecalculate={recalculate}
-            busy={busy}
             initialContext={analysisContext}
             onOpenTrend={(context) => {
               setAnalysisContext(context)
@@ -176,7 +169,7 @@ export function AppShell({ user, onLogout }: { user: User; onLogout: () => void 
       case 'demands':
         return <DemandPage data={data} reload={reload} />
       case 'outbound_registration':
-        return <OutboundRegistrationPage data={data} reload={reload} onRecalculate={() => recalculate()} />
+        return <OutboundRegistrationPage data={data} reload={reload} />
       case 'inventory':
         return <InventoryPage data={data} reload={reload} />
       case 'sku_trend':
@@ -190,7 +183,7 @@ export function AppShell({ user, onLogout }: { user: User; onLogout: () => void 
       case 'logs':
         return <LogsPage data={data} />
       default:
-        return <CoverageBoardPage onRecalculate={() => recalculate()} busy={busy} onOpenShortage={() => undefined} onOpenTrend={() => undefined} />
+        return <CoverageBoardPage onOpenShortage={() => undefined} onOpenTrend={() => undefined} />
     }
   }
 

@@ -2,6 +2,7 @@ import { Router, type Response } from 'express'
 import multer from 'multer'
 import { badRequest } from '../../shared/errors'
 import { requireAuth, requireRole } from '../auth/permissions'
+import { withAutomaticCalculation } from '../calculation/autoCalculation'
 import {
   createCustomerOrder,
   deleteCustomerOrder,
@@ -79,7 +80,7 @@ export function createActualPickupRoutes() {
         return
       }
       const customerId = queryCustomerId(request.query.customerId)
-      response.json(await confirmActualPickupImport(request.pool, request.currentUser?.id, customerId, request.file.buffer))
+      response.json(await withAutomaticCalculation(request, await confirmActualPickupImport(request.pool, request.currentUser?.id, customerId, request.file.buffer)))
     } catch (error) {
       next(error)
     }
@@ -87,9 +88,9 @@ export function createActualPickupRoutes() {
 
   router.post('/customer-orders', ...manage, async (request, response, next) => {
     try {
-      response.status(201).json({
+      response.status(201).json(await withAutomaticCalculation(request, {
         row: await createCustomerOrder(request.pool, request.currentUser?.id, request.body ?? {}),
-      })
+      }))
     } catch (error) {
       next(error)
     }
@@ -97,9 +98,9 @@ export function createActualPickupRoutes() {
 
   router.patch('/customer-orders/:id', ...manage, async (request, response, next) => {
     try {
-      response.json({
+      response.json(await withAutomaticCalculation(request, {
         row: await updateCustomerOrder(request.pool, request.currentUser?.id, String(request.params.id), request.body ?? {}),
-      })
+      }))
     } catch (error) {
       next(error)
     }
@@ -107,9 +108,9 @@ export function createActualPickupRoutes() {
 
   router.delete('/customer-orders/:id', ...manage, async (request, response, next) => {
     try {
-      response.json({
+      response.json(await withAutomaticCalculation(request, {
         row: await deleteCustomerOrder(request.pool, request.currentUser?.id, String(request.params.id)),
-      })
+      }))
     } catch (error) {
       next(error)
     }

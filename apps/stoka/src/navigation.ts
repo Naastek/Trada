@@ -1,4 +1,4 @@
-import { BarChart3, ClipboardList, Cog, FileClock, History, Home, Package, Search, Ship, SlidersHorizontal, Truck, Users, Warehouse } from 'lucide-react'
+import { BarChart3, ClipboardList, Cog, FileClock, Home, Package, Search, Ship, SlidersHorizontal, Truck, Users, Warehouse } from 'lucide-react'
 import { User, ThemeMode, themeModes, defaultThemeMode, themeStoragePrefix, legacyThemeStorageKey } from './types'
 export type NavItem = {
   id: string
@@ -18,6 +18,8 @@ export const navGroups: NavGroup[] = [
     label: '工作台',
     items: [
       { id: 'coverage_board', label: '覆盖看板', icon: Home },
+      { id: 'shortage_worklist', label: '缺口处理', icon: Search },
+      { id: 'sku_trend', label: 'SKU 趋势', icon: BarChart3 },
     ],
   },
   {
@@ -30,19 +32,11 @@ export const navGroups: NavGroup[] = [
     ],
   },
   {
-    label: '分析处理',
-    items: [
-      { id: 'shortage_worklist', label: '缺口处理', icon: Search },
-      { id: 'sku_trend', label: 'SKU 趋势', icon: BarChart3 },
-    ],
-  },
-  {
     label: '配置系统',
     items: [
       { id: 'customer_workbench', label: '客户工作台', icon: Users },
       { id: 'master', label: '产品与仓库', icon: Package },
       { id: 'parameters', label: '参数管理', icon: SlidersHorizontal },
-      { id: 'calculation_history', label: '计算历史', icon: History, roles: ['admin', 'planner'] },
       { id: 'settings', label: '系统设置', icon: Cog },
       { id: 'logs', label: '操作日志', icon: FileClock, roles: ['admin', 'planner'] },
     ],

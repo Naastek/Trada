@@ -68,14 +68,10 @@ function filtersFromContext(context: CoverageContext): ShortageFilters {
 
 export function ResultPage({
   data,
-  onRecalculate,
-  busy,
   initialContext,
   onOpenTrend,
 }: {
   data: AppData
-  onRecalculate: () => Promise<void>
-  busy: boolean
   initialContext: CoverageContext
   onOpenTrend: (context: CoverageContext) => void
 }) {
@@ -102,8 +98,7 @@ export function ResultPage({
     setFilters(filtersFromContext(initialContext))
   }, [initialContext])
 
-  async function recalculate() {
-    await onRecalculate()
+  async function refreshWorklist() {
     await reload()
   }
 
@@ -132,7 +127,7 @@ export function ResultPage({
     <Page
       eyebrow="SHORTAGE"
       title="缺口处理"
-      action={<button className="primary-button" onClick={() => void recalculate()} disabled={busy}><RefreshCw size={15} />{busy ? '计算中' : '重新计算'}</button>}
+      action={<button className="primary-button" onClick={() => void refreshWorklist()} disabled={loading}><RefreshCw size={15} />刷新</button>}
     >
       <div className="stack">
         <StatGrid

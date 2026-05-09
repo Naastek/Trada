@@ -66,9 +66,8 @@ describe('OutboundRegistrationPage', () => {
     })
     vi.stubGlobal('fetch', fetchMock)
     const reload = vi.fn(async () => undefined)
-    const recalculate = vi.fn(async () => undefined)
 
-    render(<OutboundRegistrationPage data={data} reload={reload} onRecalculate={recalculate} />)
+    render(<OutboundRegistrationPage data={data} reload={reload} />)
 
     expect(screen.queryByRole('heading', { name: '客户订单录入' })).not.toBeInTheDocument()
     expect(screen.queryByLabelText('订单吨数')).not.toBeInTheDocument()
@@ -99,12 +98,54 @@ describe('OutboundRegistrationPage', () => {
         }),
       )
     })
-    expect(recalculate).toHaveBeenCalledTimes(1)
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('adds one-off customer orders as an editable records-table row', async () => {
+    const user = userEvent.setup()
+    const fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      const href = String(url)
+      if (href.endsWith('/api/customer-orders') && init?.method === 'POST') {
+        return jsonResponse({ row: { ...pickupRow, id: 'PICKUP-NEW' } }, 201)
+      }
+      return jsonResponse({ rows: [] })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const reload = vi.fn(async () => undefined)
+
+    render(<OutboundRegistrationPage data={data} reload={reload} />)
+
+    const recordsPanel = screen.getByRole('heading', { name: '客户订单记录' }).closest('section')
+    await user.click(within(recordsPanel as HTMLElement).getByRole('button', { name: '新增订单' }))
+
+    expect(screen.getByLabelText('编辑港口大仓')).toHaveValue('WH-001')
+    expect(screen.getByLabelText('编辑 SKU')).toHaveValue('SKU-001')
+    await user.type(screen.getByLabelText('编辑出货日期'), '2026-05-18')
+    await user.type(screen.getByLabelText('编辑订单吨数'), '8')
+    await user.type(screen.getByLabelText('编辑备注'), '临时加单')
+    await user.click(screen.getByRole('button', { name: '保存订单' }))
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('/api/customer-orders'),
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({
+            customerId: 'CUST-001',
+            warehouseId: 'WH-001',
+            productId: 'SKU-001',
+            outboundDate: '2026-05-18',
+            qtyTon: '8',
+            remark: '临时加单',
+          }),
+        }),
+      )
+    })
     expect(reload).toHaveBeenCalledTimes(1)
   })
 
   it('shows saved customer order rows with expired orders muted', () => {
-    render(<OutboundRegistrationPage data={data} reload={async () => undefined} onRecalculate={async () => undefined} />)
+    render(<OutboundRegistrationPage data={data} reload={async () => undefined} />)
 
     expect(screen.getByText('2026-05-05')).toBeInTheDocument()
     expect(screen.getAllByText('上海仓').length).toBeGreaterThan(0)
@@ -125,7 +166,7 @@ describe('OutboundRegistrationPage', () => {
         { id: 'PCB-002', customer_id: 'CUST-002', product_id: 'SKU-001' },
       ],
     }
-    const { container } = render(<OutboundRegistrationPage data={twoCustomerData} reload={async () => undefined} onRecalculate={async () => undefined} />)
+    const { container } = render(<OutboundRegistrationPage data={twoCustomerData} reload={async () => undefined} />)
 
     expect(container.querySelector('.workspace-header .page-actions')).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: '下载订单模板' })).not.toBeInTheDocument()
@@ -179,8 +220,7 @@ describe('OutboundRegistrationPage', () => {
     vi.stubGlobal('fetch', fetchMock)
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     const reload = vi.fn(async () => undefined)
-    const recalculate = vi.fn(async () => undefined)
-    render(<OutboundRegistrationPage data={twoCustomerData} reload={reload} onRecalculate={recalculate} />)
+    render(<OutboundRegistrationPage data={twoCustomerData} reload={reload} />)
 
     const customerGroup = screen.getByRole('group', { name: '客户' })
     await user.click(within(customerGroup).getByRole('button', { name: '正新鸡排' }))
@@ -203,7 +243,6 @@ describe('OutboundRegistrationPage', () => {
         expect.objectContaining({ method: 'POST' }),
       )
     })
-    expect(recalculate).toHaveBeenCalledTimes(1)
     expect(reload).toHaveBeenCalledTimes(1)
   })
 })

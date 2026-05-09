@@ -1,6 +1,7 @@
 // @vitest-environment node
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
+import { today } from '../../server/shared/dates'
 import { createSeededTestApp } from '../fixtures/testApp'
 
 async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
@@ -10,6 +11,62 @@ async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
 }
 
 describe('coverage redesigned read model', () => {
+  it('automatically refreshes coverage read model after customer plan data changes', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    const runDate = today()
+
+    await agent
+      .post('/api/customer-plans')
+      .send({
+        id: 'PLAN-AUTO-CALC',
+        customerId: 'CUST-001',
+        productId: 'SKU-001',
+        planStartDate: runDate,
+        planEndDate: runDate,
+        totalQtyTon: 24,
+        planningBufferPct: 100,
+        splits: [{ warehouseId: 'WH-001', splitQtyTon: 24 }],
+      })
+      .expect(201)
+
+    const runs = await pool.query<{ count: string }>('select count(*)::text as count from calculation_runs')
+    expect(Number(runs.rows[0]?.count ?? 0)).toBe(1)
+
+    const overview = await agent.get('/api/coverage/overview?lens=customer_product').expect(200)
+    expect(overview.body.calculationRunId).toEqual(expect.stringMatching(/^RUN-/))
+    const customerSku = overview.body.rows.find((row: { rowKey: string }) => row.rowKey === 'CUST-001::SKU-001')
+    expect(customerSku).toMatchObject({
+      customerId: 'CUST-001',
+      productId: 'SKU-001',
+      cells: {
+        this_week: expect.objectContaining({ requiredQtyTon: '24.000', shortageQtyTon: '24.000' }),
+      },
+    })
+
+    await agent
+      .post('/api/inventories')
+      .send({
+        id: 'INV-AUTO-CALC',
+        warehouseId: 'WH-001',
+        productId: 'SKU-001',
+        onHandQtyTon: 30,
+        balanceDate: runDate,
+      })
+      .expect(201)
+
+    const recalculatedRuns = await pool.query<{ count: string }>('select count(*)::text as count from calculation_runs')
+    expect(Number(recalculatedRuns.rows[0]?.count ?? 0)).toBe(2)
+
+    const refreshedOverview = await agent.get('/api/coverage/overview?lens=customer_product').expect(200)
+    const refreshedCustomerSku = refreshedOverview.body.rows.find((row: { rowKey: string }) => row.rowKey === 'CUST-001::SKU-001')
+    expect(refreshedCustomerSku).toMatchObject({
+      cells: {
+        this_week: expect.objectContaining({ allocatedQtyTon: '24.000', shortageQtyTon: '0.000' }),
+      },
+    })
+  })
+
   it('persists four-period customer SKU coverage cells and exposes overview, drill, and shortage worklist APIs', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)

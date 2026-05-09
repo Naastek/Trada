@@ -17,11 +17,10 @@ import {
   WarehouseRow,
 } from '../types'
 import { canAccessView } from '../navigation'
-import { optionalRows, requestErrorMessage, requestJson, rows } from '../api/client'
+import { optionalRows, requestErrorMessage, rows } from '../api/client'
 
 export function useAppData({ user, activeView }: { user: User; activeView: string }) {
   const [data, setData] = useState<AppData>(emptyData)
-  const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
 
@@ -74,16 +73,6 @@ export function useAppData({ user, activeView }: { user: User; activeView: strin
     })
   }
 
-  async function recalculate() {
-    setBusy(true)
-    try {
-      await requestJson('/api/calculation/run', { method: 'POST', body: JSON.stringify({}) })
-      await reload()
-    } finally {
-      setBusy(false)
-    }
-  }
-
   useEffect(() => {
     reload()
       .catch((error) => setLoadError(requestErrorMessage(error, '数据加载失败')))
@@ -92,5 +81,5 @@ export function useAppData({ user, activeView }: { user: User; activeView: strin
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  return { data, busy, loading, loadError, reload, recalculate }
+  return { data, loading, loadError, reload }
 }

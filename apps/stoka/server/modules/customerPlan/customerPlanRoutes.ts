@@ -2,6 +2,7 @@ import { Router, type Response } from 'express'
 import multer from 'multer'
 import { badRequest } from '../../shared/errors'
 import { requireAuth, requireRole } from '../auth/permissions'
+import { withAutomaticCalculation } from '../calculation/autoCalculation'
 import { createCustomerPlan, deleteCustomerPlan, listCustomerPlans } from './customerPlanService'
 import {
   confirmCustomerPlanSplitTemplateImport,
@@ -39,9 +40,9 @@ export function createCustomerPlanRoutes() {
 
   router.post('/customer-plans', ...manage, async (request, response, next) => {
     try {
-      response.status(201).json({
+      response.status(201).json(await withAutomaticCalculation(request, {
         row: await createCustomerPlan(request.pool, request.currentUser?.id, request.body ?? {}),
-      })
+      }))
     } catch (error) {
       next(error)
     }
@@ -105,9 +106,9 @@ export function createCustomerPlanRoutes() {
 
   router.delete('/customer-plans/:id', ...manage, async (request, response, next) => {
     try {
-      response.json({
+      response.json(await withAutomaticCalculation(request, {
         row: await deleteCustomerPlan(request.pool, request.currentUser?.id, String(request.params.id)),
-      })
+      }))
     } catch (error) {
       next(error)
     }

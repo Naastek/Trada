@@ -8,6 +8,7 @@ import { DataTable, Field, Page, Panel, StatGrid } from '../../components/Primit
 import { EmptyState, ErrorState, Skeleton } from '../../components/states'
 import { useApi } from '../../hooks/useApi'
 import { alertTypeLabel, n, todayLocalDate, ton } from '../../utils/format'
+import { CalculationHistoryPanel } from './CalculationHistoryPage'
 
 export type CoverageContext = {
   customerId?: string | null
@@ -95,13 +96,9 @@ function cellContext(row: CoverageOverviewRow, cell: CoverageCell): CoverageCont
 }
 
 export function CoverageBoardPage({
-  onRecalculate,
-  busy,
   onOpenShortage,
   onOpenTrend,
 }: {
-  onRecalculate: () => Promise<void>
-  busy: boolean
   onOpenShortage: (context: CoverageContext) => void
   onOpenTrend: (context: CoverageContext) => void
 }) {
@@ -134,8 +131,7 @@ export function CoverageBoardPage({
   const coveragePercent = totals.required > 0 ? Math.min((totals.allocated / totals.required) * 100, 999) : 0
   const summaryLabel = summaryPeriod?.key === 'custom' ? '自定义' : summaryPeriod?.label ?? '当前'
 
-  async function runCalculation() {
-    await onRecalculate()
+  async function refreshOverview() {
     await reload()
   }
 
@@ -165,8 +161,8 @@ export function CoverageBoardPage({
       eyebrow="COVERAGE"
       title="覆盖看板"
       action={(
-        <button className="primary-button" type="button" disabled={busy} onClick={() => void runCalculation()}>
-          <RefreshCw size={15} />{busy ? '计算中' : '重新计算'}
+        <button className="primary-button" type="button" disabled={loading} onClick={() => void refreshOverview()}>
+          <RefreshCw size={15} />刷新
         </button>
       )}
     >
@@ -213,7 +209,7 @@ export function CoverageBoardPage({
 
         {loading ? <Skeleton label="覆盖看板加载中" /> : null}
         {error ? <ErrorState message={error} /> : null}
-        {!loading && !error && overviewRows.length === 0 ? <EmptyState title="暂无覆盖数据，请先运行计算" /> : null}
+        {!loading && !error && overviewRows.length === 0 ? <EmptyState title="暂无覆盖数据" /> : null}
 
         {!loading && !error && overviewRows.length > 0 ? (
           <div className="coverage-table-wrap">
@@ -263,6 +259,7 @@ export function CoverageBoardPage({
             </table>
           </div>
         ) : null}
+        <CalculationHistoryPanel showHeading />
       </div>
 
       <DrillDrawer

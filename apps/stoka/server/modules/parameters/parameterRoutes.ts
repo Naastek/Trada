@@ -1,5 +1,6 @@
 import { Router } from 'express'
 import { requireAuth, requireRole } from '../auth/permissions'
+import { withAutomaticCalculation } from '../calculation/autoCalculation'
 import { listParameters, updateParameter } from './parameterService'
 
 export function createParameterRoutes() {
@@ -13,7 +14,7 @@ export function createParameterRoutes() {
   })
   router.patch('/parameters/:key', requireAuth, requireRole('admin', 'planner'), async (request, response, next) => {
     try {
-      response.json({ row: await updateParameter(request.pool, request.currentUser?.id, String(request.params.key), request.body.value) })
+      response.json(await withAutomaticCalculation(request, { row: await updateParameter(request.pool, request.currentUser?.id, String(request.params.key), request.body.value) }))
     } catch (error) {
       next(error)
     }

@@ -1,5 +1,6 @@
 import { Router } from 'express'
 import { requireAuth, requireRole } from '../auth/permissions'
+import { withAutomaticCalculation } from '../calculation/autoCalculation'
 import { listBusinessCalendarDays, upsertBusinessCalendarDay } from './businessCalendarService'
 
 export function createBusinessCalendarRoutes() {
@@ -22,9 +23,9 @@ export function createBusinessCalendarRoutes() {
 
   router.post('/business-calendar', ...manage, async (request, response, next) => {
     try {
-      response.status(201).json({
+      response.status(201).json(await withAutomaticCalculation(request, {
         row: await upsertBusinessCalendarDay(request.pool, request.currentUser?.id, request.body ?? {}),
-      })
+      }))
     } catch (error) {
       next(error)
     }

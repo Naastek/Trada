@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Download, Edit3, Save, Trash2, Upload, X } from 'lucide-react'
+import { Download, Edit3, Plus, Save, Trash2, Upload, X } from 'lucide-react'
 import { ActualPickupRow, AppData } from '../../types'
-import { deleteJson, downloadXlsx, patchJson, requestJson } from '../../api/client'
+import { deleteJson, downloadXlsx, patchJson, postJson, requestJson } from '../../api/client'
 import { activeWarehouses, customerName, customerProducts, n, productName, ton, warehouseName } from '../../utils/format'
 import { Page, Panel, Modal, DataTable, Message, SegmentedControl } from '../../components/Primitives'
 import { Badge } from '../../components/Badge'
@@ -13,6 +13,18 @@ type OrderEditForm = {
   qtyTon: string
   remark: string
 }
+
+type EditableOrder = {
+  id: string | null
+  customerId: string
+  form: OrderEditForm
+}
+
+type OrderTableRow = ActualPickupRow & {
+  isNew?: boolean
+}
+
+const newOrderRowId = '__new-customer-order__'
 
 type PickupImportSummary = {
   totalRows: number
@@ -37,11 +49,9 @@ function orderStatus(row: ActualPickupRow) {
 export function OutboundRegistrationPage({
   data,
   reload,
-  onRecalculate,
 }: {
   data: AppData
   reload: () => Promise<void>
-  onRecalculate: () => Promise<void>
 }) {
   const customerOptions = data.customers
   const warehouseOptions = useMemo(() => activeWarehouses(data), [data])
@@ -52,13 +62,37 @@ export function OutboundRegistrationPage({
   const [importFile, setImportFile] = useState<File | null>(null)
   const [importPreview, setImportPreview] = useState<PickupImportPreview | null>(null)
   const [importBusy, setImportBusy] = useState(false)
-  const [editingOrder, setEditingOrder] = useState<{ id: string; customerId: string; form: OrderEditForm } | null>(null)
+  const [editingOrder, setEditingOrder] = useState<EditableOrder | null>(null)
   const rows = useMemo(
     () => data.actualPickups
       .filter((row) => row.customerId === customerId)
       .sort((left, right) => `${right.outboundDate}${right.createdAt}`.localeCompare(`${left.outboundDate}${left.createdAt}`)),
     [customerId, data.actualPickups],
   )
+  const tableRows = useMemo<OrderTableRow[]>(() => {
+    if (editingOrder?.id !== null) return rows
+    return [
+      {
+        id: newOrderRowId,
+        customerId: editingOrder.customerId,
+        warehouseId: editingOrder.form.warehouseId,
+        productId: editingOrder.form.productId,
+        outboundDate: editingOrder.form.outboundDate,
+        qtyTon: editingOrder.form.qtyTon,
+        boxQty: 0,
+        status: 'draft',
+        isExpired: false,
+        source: 'manual',
+        createdBy: null,
+        createdAt: '',
+        cancelledBy: null,
+        cancelledAt: null,
+        remark: editingOrder.form.remark,
+        isNew: true,
+      },
+      ...rows,
+    ]
+  }, [editingOrder, rows])
   const canSaveEdit = editingOrder ? canSubmitForm(editingOrder.customerId, editingOrder.form) : false
 
   useEffect(() => {
@@ -80,13 +114,16 @@ export function OutboundRegistrationPage({
     setMessage('')
     setBusy(true)
     try {
-      await patchJson(`/api/customer-orders/${editingOrder.id}`, payload(editingOrder.form, editingOrder.customerId))
-      await onRecalculate()
+      if (editingOrder.id === null) {
+        await postJson('/api/customer-orders', payload(editingOrder.form, editingOrder.customerId))
+      } else {
+        await patchJson(`/api/customer-orders/${editingOrder.id}`, payload(editingOrder.form, editingOrder.customerId))
+      }
       await reload()
       setEditingOrder(null)
-      setMessage('客户订单已更新')
+      setMessage(editingOrder.id === null ? '客户订单已新增' : '客户订单已更新')
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : '更新失败')
+      setMessage(error instanceof Error ? error.message : '保存失败')
     } finally {
       setBusy(false)
     }
@@ -102,7 +139,6 @@ export function OutboundRegistrationPage({
     setBusy(true)
     try {
       await deleteJson(`/api/customer-orders/${id}`)
-      await onRecalculate()
       await reload()
       setMessage('客户订单已删除')
     } catch (error) {
@@ -150,7 +186,6 @@ export function OutboundRegistrationPage({
         method: 'POST',
         body: importFormData(),
       })
-      await onRecalculate()
       await reload()
       setShowImportModal(false)
       setImportFile(null)
@@ -186,11 +221,27 @@ export function OutboundRegistrationPage({
     })
   }
 
-  function isEditing(row: ActualPickupRow) {
-    return editingOrder?.id === row.id
+  function startCreate() {
+    const products = customerProducts(data, customerId)
+    setEditingOrder({
+      id: null,
+      customerId,
+      form: {
+        warehouseId: warehouseOptions[0]?.id ?? '',
+        productId: products[0]?.id ?? '',
+        outboundDate: '',
+        qtyTon: '',
+        remark: '',
+      },
+    })
   }
 
-  function editableDate(row: ActualPickupRow) {
+  function isEditing(row: OrderTableRow) {
+    if (!editingOrder) return false
+    return row.isNew ? editingOrder.id === null : editingOrder.id === row.id
+  }
+
+  function editableDate(row: OrderTableRow) {
     if (!isEditing(row) || !editingOrder) return String(row.outboundDate).slice(0, 10)
     return (
       <input
@@ -203,7 +254,7 @@ export function OutboundRegistrationPage({
     )
   }
 
-  function editableWarehouse(row: ActualPickupRow) {
+  function editableWarehouse(row: OrderTableRow) {
     if (!isEditing(row) || !editingOrder) return warehouseName(data, row.warehouseId)
     return (
       <select
@@ -220,7 +271,7 @@ export function OutboundRegistrationPage({
     )
   }
 
-  function editableProduct(row: ActualPickupRow) {
+  function editableProduct(row: OrderTableRow) {
     if (!isEditing(row) || !editingOrder) return productName(data, row.productId)
     return (
       <select
@@ -237,7 +288,7 @@ export function OutboundRegistrationPage({
     )
   }
 
-  function editableQty(row: ActualPickupRow) {
+  function editableQty(row: OrderTableRow) {
     if (!isEditing(row) || !editingOrder) return ton(row.qtyTon)
     return (
       <input
@@ -250,7 +301,7 @@ export function OutboundRegistrationPage({
     )
   }
 
-  function editableRemark(row: ActualPickupRow) {
+  function editableRemark(row: OrderTableRow) {
     if (!isEditing(row) || !editingOrder) return row.remark || '-'
     return (
       <input
@@ -331,6 +382,7 @@ export function OutboundRegistrationPage({
           hint="订单用于预测库存波动；实际库存仍以当前库存模块同步的数据为准"
           actions={(
             <>
+              <button className="primary-button" type="button" disabled={Boolean(editingOrder)} onClick={startCreate}><Plus size={15} />新增订单</button>
               <button className="secondary-button" type="button" onClick={() => void downloadTemplate()}><Download size={15} />下载订单模板</button>
               <button className="secondary-button" type="button" onClick={() => {
                 setImportFile(null)
@@ -341,30 +393,30 @@ export function OutboundRegistrationPage({
           )}
         >
           <DataTable
-            rows={rows as unknown as Record<string, unknown>[]}
+            rows={tableRows as unknown as Record<string, unknown>[]}
             rowClassName={(row) => {
-              const order = row as unknown as ActualPickupRow
+              const order = row as unknown as OrderTableRow
               if (isEditing(order)) return 'data-row--editing'
               return order.isExpired ? 'data-row--muted' : undefined
             }}
             columns={[
-              { key: 'date', title: '出货日期', render: (row) => editableDate(row as unknown as ActualPickupRow) },
+              { key: 'date', title: '出货日期', render: (row) => editableDate(row as unknown as OrderTableRow) },
               { key: 'customer', title: '客户', render: (row) => customerName(data, String(row.customerId)) },
-              { key: 'warehouse', title: '港口大仓', render: (row) => editableWarehouse(row as unknown as ActualPickupRow) },
-              { key: 'product', title: 'SKU', render: (row) => editableProduct(row as unknown as ActualPickupRow) },
-              { key: 'qty', title: '订单吨数', render: (row) => editableQty(row as unknown as ActualPickupRow) },
-              { key: 'boxes', title: '箱数', render: (row) => Number(row.boxQty ?? 0).toLocaleString('zh-CN') },
-              { key: 'remark', title: '备注', render: (row) => editableRemark(row as unknown as ActualPickupRow) },
+              { key: 'warehouse', title: '港口大仓', render: (row) => editableWarehouse(row as unknown as OrderTableRow) },
+              { key: 'product', title: 'SKU', render: (row) => editableProduct(row as unknown as OrderTableRow) },
+              { key: 'qty', title: '订单吨数', render: (row) => editableQty(row as unknown as OrderTableRow) },
+              { key: 'boxes', title: '箱数', render: (row) => (row.isNew ? '-' : Number(row.boxQty ?? 0).toLocaleString('zh-CN')) },
+              { key: 'remark', title: '备注', render: (row) => editableRemark(row as unknown as OrderTableRow) },
               {
                 key: 'status',
                 title: '状态',
-                render: (row) => <Badge value={orderStatus(row as unknown as ActualPickupRow)} />,
+                render: (row) => <Badge value={row.isNew ? '新增' : orderStatus(row as unknown as ActualPickupRow)} />,
               },
               {
                 key: 'actions',
                 title: '操作',
                 render: (row) => {
-                  const order = row as unknown as ActualPickupRow
+                  const order = row as unknown as OrderTableRow
                   if (isEditing(order)) {
                     return (
                       <div className="row-actions">

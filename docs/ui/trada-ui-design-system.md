@@ -2,7 +2,7 @@
 
 本文档约束 Trada 平台下已有 UI 软件和未来新增软件。当前适用范围包括 PassAuth、FormDesk、Stoka，以及未来平行于 `apps/formdesk/` 和 `apps/stoka/` 的新应用。
 
-> 当前 Stoka 以覆盖看板、缺口处理、SKU 趋势、计算历史作为主要业务路径，相关 token 与组件规范以本文为准。
+> 当前 Stoka 以覆盖看板、缺口处理、SKU 趋势作为主要工作台路径，计算历史并入覆盖看板，相关 token 与组件规范以本文为准。
 
 ## 设计目标
 

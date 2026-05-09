@@ -1,6 +1,7 @@
 import { Router, type Response } from 'express'
 import multer from 'multer'
 import { requireAuth, requireRole } from '../auth/permissions'
+import { withAutomaticCalculation } from '../calculation/autoCalculation'
 import { deleteInventory, getConsumptionRate, updateInventory, upsertInventory } from './inventoryService'
 import { getParameterNumber } from '../parameters/parameterService'
 import {
@@ -94,28 +95,28 @@ export function createInventoryRoutes() {
         response.status(400).json({ message: '请上传已填写库存数据文件' })
         return
       }
-      response.json(await confirmInventoryImport(request.pool, request.currentUser?.id, request.file.buffer))
+      response.json(await withAutomaticCalculation(request, await confirmInventoryImport(request.pool, request.currentUser?.id, request.file.buffer)))
     } catch (error) {
       next(error)
     }
   })
   router.post('/inventories', requireAuth, writeRoles, async (request, response, next) => {
     try {
-      response.status(201).json({ row: await upsertInventory(request.pool, request.currentUser?.id, request.body) })
+      response.status(201).json(await withAutomaticCalculation(request, { row: await upsertInventory(request.pool, request.currentUser?.id, request.body) }))
     } catch (error) {
       next(error)
     }
   })
   router.patch('/inventories/:id', requireAuth, writeRoles, async (request, response, next) => {
     try {
-      response.json({ row: await updateInventory(request.pool, request.currentUser?.id, String(request.params.id), request.body) })
+      response.json(await withAutomaticCalculation(request, { row: await updateInventory(request.pool, request.currentUser?.id, String(request.params.id), request.body) }))
     } catch (error) {
       next(error)
     }
   })
   router.delete('/inventories/:id', requireAuth, writeRoles, async (request, response, next) => {
     try {
-      response.json({ row: await deleteInventory(request.pool, request.currentUser?.id, String(request.params.id)) })
+      response.json(await withAutomaticCalculation(request, { row: await deleteInventory(request.pool, request.currentUser?.id, String(request.params.id)) }))
     } catch (error) {
       next(error)
     }

@@ -1,12 +1,18 @@
 import { useCallback, useEffect, useState } from 'react'
 import { requestErrorMessage, requestJson } from '../api/client'
 
-export function useApi<T>(url: string, initialValue: T) {
+export function useApi<T>(url: string | null, initialValue: T) {
   const [data, setData] = useState<T>(initialValue)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
   const reload = useCallback(async () => {
+    if (!url) {
+      setLoading(false)
+      setError('')
+      setData(initialValue)
+      return initialValue
+    }
     setLoading(true)
     setError('')
     try {
@@ -19,7 +25,7 @@ export function useApi<T>(url: string, initialValue: T) {
     } finally {
       setLoading(false)
     }
-  }, [url])
+  }, [initialValue, url])
 
   useEffect(() => {
     void reload().catch(() => undefined)
