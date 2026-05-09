@@ -5,7 +5,7 @@ import { DataTable, Field, Page, Panel, SelectField, StatGrid } from '../../comp
 import { EmptyState, ErrorState, Skeleton } from '../../components/states'
 import { useApi } from '../../hooks/useApi'
 import { AppData } from '../../types'
-import { activeCustomers, activeProducts, activeWarehouses, customerProducts, n, ton, warehouseName } from '../../utils/format'
+import { activeCustomers, activeProducts, activeWarehouses, alertTypeLabel, customerProducts, n, ton, warehouseName } from '../../utils/format'
 import type { CoverageContext } from '../workbench/CoverageBoardPage'
 
 type ShortageWorklistRow = CoverageContext & {
@@ -220,7 +220,7 @@ export function ResultPage({
                 </Panel>
                 <Panel title="预警" hint={`${drill.alerts.length} 条`}>
                   <DataTable rows={drill.alerts} columns={[
-                    { key: 'type', title: '类型', render: (row) => String(row.alert_type ?? '-') },
+                    { key: 'type', title: '类型', render: (row) => row.alert_type ? alertTypeLabel(row.alert_type) : '-' },
                     { key: 'risk', title: '风险', render: (row) => String(row.risk_level ?? '-') },
                     { key: 'date', title: '影响日期', render: (row) => String(row.affected_date ?? '-') },
                     { key: 'reason', title: '说明', render: (row) => String(row.reason ?? '-') },

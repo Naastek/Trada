@@ -7,7 +7,7 @@ import { LensSwitch, type CoverageLens } from '../../components/LensSwitch'
 import { DataTable, Field, Page, Panel, StatGrid } from '../../components/Primitives'
 import { EmptyState, ErrorState, Skeleton } from '../../components/states'
 import { useApi } from '../../hooks/useApi'
-import { n, todayLocalDate, ton } from '../../utils/format'
+import { alertTypeLabel, n, todayLocalDate, ton } from '../../utils/format'
 
 export type CoverageContext = {
   customerId?: string | null
@@ -313,7 +313,7 @@ export function CoverageBoardPage({
                 </Panel>
                 <Panel title="预警与补货需求" hint={`${drill.alerts.length + drill.replenishmentRequirements.length} 条`}>
                   <DataTable rows={[...drill.alerts, ...drill.replenishmentRequirements]} columns={[
-                    { key: 'type', title: '类型', render: (row) => row.alert_type ? '预警' : '补货需求' },
+                    { key: 'type', title: '类型', render: (row) => row.alert_type ? alertTypeLabel(row.alert_type) : '补货需求' },
                     { key: 'date', title: '周期/日期', render: (row) => String(row.affected_date ?? `${row.period_start ?? '-'} 至 ${row.period_end ?? '-'}`) },
                     { key: 'qty', title: '吨数', render: (row) => String(row.affected_qty_ton ?? row.shortage_qty_ton ?? row.required_qty_ton ?? '-') },
                     { key: 'reason', title: '说明', render: (row) => String(row.reason ?? row.status ?? '-') },

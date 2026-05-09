@@ -135,6 +135,7 @@ export const alertTypeOptions = [
   { value: 'inventory_runway', label: '库存见底' },
   { value: 'overstock', label: '压仓库存' },
   { value: 'shipment_delay', label: '船期延误' },
+  { value: 'order_coverage_shortage', label: '订单覆盖不足' },
 ]
 
 export const alertStatusOptions = [

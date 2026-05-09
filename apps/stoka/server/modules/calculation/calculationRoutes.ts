@@ -4,7 +4,7 @@ import { toFixedTon, toNumber } from '../../shared/numbers'
 import { today } from '../../shared/dates'
 import { requireAuth, requireRole } from '../auth/permissions'
 import { calculateAllocationPlan } from './calculationEngine'
-import type { AlertParams, DemandInput, InventoryInput, ShipmentInput } from './calculationTypes'
+import type { AlertParams, CustomerOrderInput, DemandInput, InventoryInput, ShipmentInput } from './calculationTypes'
 import type { Queryable, TransactionCapable } from '../../shared/types'
 import { listCustomerPlanDemandRows } from '../customerPlan/customerPlanService'
 import { getConsumptionRate } from '../inventory/inventoryService'
@@ -117,7 +117,7 @@ export function createCalculationRoutes() {
 	          `delete from alerts
            where alert_type in (
              'current_shortage', 'future_shortage', 'master_data_missing', 'master_data_invalid',
-             'inventory_runway', 'overstock', 'shipment_delay'
+             'inventory_runway', 'overstock', 'shipment_delay', 'order_coverage_shortage'
            )`,
         )
 
@@ -166,6 +166,22 @@ export function createCalculationRoutes() {
            join warehouses w on w.id = s.target_warehouse_id and w.status = 'active'
            where s.status not in ('cancelled', 'deleted')`,
         )
+        const customerOrders = await client.query<CustomerOrderInput & { quantity_ton: string; outboundDate: unknown }>(
+          `select ap.id,
+                  ap.customer_id as "customerId",
+                  ap.warehouse_id as "warehouseId",
+                  ap.product_id as "productId",
+                  ap.outbound_date as "outboundDate",
+                  ap.qty_ton as quantity_ton
+           from actual_pickups ap
+           join customers c on c.id = ap.customer_id
+           join products p on p.id = ap.product_id and p.status = 'active'
+           join warehouses w on w.id = ap.warehouse_id and w.status = 'active'
+           join product_customer_bindings pcb on pcb.customer_id = ap.customer_id and pcb.product_id = ap.product_id
+           where ap.status = 'posted'
+             and ap.outbound_date >= $1`,
+          [runDate],
+        )
         const lookbackDays = await getParameterNumber(client, 'demand_consumption_lookback_days', 30)
         const consumptionRates = new Map<string, number>()
         for (const inventory of inventories.rows) {
@@ -186,6 +202,14 @@ export function createCalculationRoutes() {
             demandDate: row.demand_date,
             quantityTon: toNumber(row.quantity_ton),
             safetyStockRatio: toNumber(row.safety_stock_ratio ?? 0),
+          })),
+          customerOrders: customerOrders.rows.map((row) => ({
+            id: row.id,
+            customerId: row.customerId,
+            warehouseId: row.warehouseId,
+            productId: row.productId,
+            outboundDate: dateOnly(row.outboundDate),
+            quantityTon: toNumber(row.quantity_ton),
           })),
           inventories: inventories.rows.map((row) => ({
             ...row,

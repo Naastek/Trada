@@ -9,6 +9,7 @@ export function DataTable({
   sort,
   onSort,
   controlSummary,
+  rowClassName,
 }: {
   columns: Array<{
     key: string
@@ -25,6 +26,7 @@ export function DataTable({
   sort?: { field: string; direction: 'asc' | 'desc' }
   onSort?: (field: string) => void
   controlSummary?: React.ReactNode
+  rowClassName?: (row: Record<string, unknown>) => string | undefined
 }) {
   const [openFilterKey, setOpenFilterKey] = useState<string | null>(null)
   const tableControlsEnabled = controlMode ?? columns.some((column) => column.sortField || column.filterControl)
@@ -93,7 +95,7 @@ export function DataTable({
               </tr>
             ) : (
               rows.map((row, index) => (
-                <tr key={String(row.id || row.key || index)}>
+                <tr key={String(row.id || row.key || index)} className={rowClassName?.(row)}>
                   {columns.map((column) => (
                     <td key={column.key}>{column.render(row)}</td>
                   ))}

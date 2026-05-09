@@ -1,12 +1,12 @@
 import ExcelJS from 'exceljs'
 import { badRequest, badRequestWithDetails } from '../../shared/errors'
 import { parseDateOnly } from '../../shared/dates'
-import { toFixedTon, toNumber } from '../../shared/numbers'
+import { toFixedTon } from '../../shared/numbers'
 import type { Queryable, TransactionCapable } from '../../shared/types'
-import { createActualPickup, getActualPickupFeasibility } from './actualPickupService'
+import { createCustomerOrder } from './actualPickupService'
 import { logOperation } from '../operationLog/operationLogService'
 
-const headers = ['仓库名称', '产品名称', '发货日期', '提货吨数', '备注'] as const
+const headers = ['仓库名称', 'SKU 编码', '出货日期', '订单吨数', '备注'] as const
 const productIdHeader = '产品系统ID'
 const importSource = 'xlsx_import'
 
@@ -108,8 +108,8 @@ function quantityValue(cell: ExcelJS.Cell): number | null | 'invalid' {
   return parsed
 }
 
-function masterKey(warehouseName: string, productName: string) {
-  return `${warehouseName.trim()}\u0000${productName.trim()}`
+function masterKey(warehouseName: string, productCode: string) {
+  return `${warehouseName.trim()}\u0000${productCode.trim()}`
 }
 
 function masterProductIdKey(warehouseName: string, productId: string) {
@@ -143,13 +143,13 @@ async function getMasterRows(pool: Queryable, customerId: string): Promise<Maste
 
 export async function createActualPickupTemplateWorkbook(pool: Queryable, customerId: string): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook()
-  const sheet = workbook.addWorksheet('实际提货')
+  const sheet = workbook.addWorksheet('客户订单')
   sheet.addRow([...headers])
   sheet.getRow(1).getCell(headers.length + 1).value = productIdHeader
   for (const row of await getMasterRows(pool, customerId)) {
     sheet.addRow([
       row.warehouse_name,
-      row.product_name,
+      row.product_code,
       '',
       '',
       '',
@@ -180,20 +180,6 @@ async function getOverwriteCount(pool: Queryable, row: ParsedRow): Promise<numbe
   return Number(result.rows[0]?.count ?? 0)
 }
 
-async function getExistingPostedQty(pool: Queryable, row: ParsedRow): Promise<number> {
-  const result = await pool.query<{ qty: string }>(
-    `select coalesce(sum(qty_ton), 0) as qty
-     from actual_pickups
-     where customer_id = $1
-       and warehouse_id = $2
-       and product_id = $3
-       and outbound_date = $4
-       and status = 'posted'`,
-    [row.master.customer_id, row.master.warehouse_id, row.master.product_id, row.outboundDate],
-  )
-  return toNumber(result.rows[0]?.qty)
-}
-
 async function parseWorkbook(pool: Queryable, customerId: string, buffer: Buffer): Promise<{
   summary: ImportSummary
   errors: RowError[]
@@ -202,14 +188,14 @@ async function parseWorkbook(pool: Queryable, customerId: string, buffer: Buffer
   const workbook = new ExcelJS.Workbook()
   await workbook.xlsx.load(buffer as unknown as Parameters<typeof workbook.xlsx.load>[0])
   const sheet = workbook.worksheets[0]
-  if (!sheet) badRequest('实际提货模板没有工作表')
+  if (!sheet) badRequest('客户订单模板没有工作表')
 
   const masterRows = await getMasterRows(pool, customerId)
   const masters = new Map<string, MasterRow>()
   const mastersByProductId = new Map<string, MasterRow>()
   const ambiguousKeys = new Set<string>()
   for (const row of masterRows) {
-    const key = masterKey(row.warehouse_name, row.product_name)
+    const key = masterKey(row.warehouse_name, row.product_code)
     if (masters.has(key)) ambiguousKeys.add(key)
     masters.set(key, row)
     mastersByProductId.set(masterProductIdKey(row.warehouse_name, row.product_id), row)
@@ -231,7 +217,7 @@ async function parseWorkbook(pool: Queryable, customerId: string, buffer: Buffer
 
   const missingHeaders = headers.filter((header) => !headerMap.has(header))
   if (missingHeaders.length || unknownHeaders.length) {
-    badRequestWithDetails('实际提货模板列名不正确', { missingHeaders, unknownHeaders })
+    badRequestWithDetails('客户订单模板列名不正确', { missingHeaders, unknownHeaders })
   }
 
   const errors: RowError[] = []
@@ -243,41 +229,41 @@ async function parseWorkbook(pool: Queryable, customerId: string, buffer: Buffer
   for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber += 1) {
     const row = sheet.getRow(rowNumber)
     const warehouseName = cellText(row.getCell(headerMap.get('仓库名称') ?? 1))
-    const productName = cellText(row.getCell(headerMap.get('产品名称') ?? 2))
-    const outboundDate = dateText(row.getCell(headerMap.get('发货日期') ?? 3).value)
-    const qtyTon = quantityValue(row.getCell(headerMap.get('提货吨数') ?? 4))
+    const productCode = cellText(row.getCell(headerMap.get('SKU 编码') ?? 2))
+    const outboundDate = dateText(row.getCell(headerMap.get('出货日期') ?? 3).value)
+    const qtyTon = quantityValue(row.getCell(headerMap.get('订单吨数') ?? 4))
     const remark = cellText(row.getCell(headerMap.get('备注') ?? 5))
     const productId = productIdColumn ? cellText(row.getCell(productIdColumn)) : ''
 
-    if (!warehouseName && !productName && !outboundDate && qtyTon === null && !remark) {
+    if (!warehouseName && !productCode && !outboundDate && qtyTon === null && !remark) {
       continue
     }
-    if ((warehouseName || productName) && !outboundDate && qtyTon === null && !remark) {
+    if ((warehouseName || productCode) && !outboundDate && qtyTon === null && !remark) {
       continue
     }
     totalRows += 1
 
-    const lookupKey = masterKey(warehouseName, productName)
+    const lookupKey = masterKey(warehouseName, productCode)
     const masterById = productId ? mastersByProductId.get(masterProductIdKey(warehouseName, productId)) : null
     if (productId && !masterById) {
       errors.push({ rowNumber, message: '产品系统标识不属于当前客户可用主数据' })
       continue
     }
-    if (masterById && productName && masterById.product_name.trim() !== productName.trim()) {
-      errors.push({ rowNumber, message: '产品系统标识与产品名称不匹配' })
+    if (masterById && productCode && masterById.product_code.trim() !== productCode.trim()) {
+      errors.push({ rowNumber, message: '产品系统标识与 SKU 编码不匹配' })
       continue
     }
     const master = masterById ?? masters.get(lookupKey)
     if (!master) {
-      errors.push({ rowNumber, message: '仓库或产品名称不属于当前客户可用主数据' })
+      errors.push({ rowNumber, message: '仓库或 SKU 编码不属于当前客户可用主数据' })
       continue
     }
     if (!masterById && ambiguousKeys.has(lookupKey)) {
-      errors.push({ rowNumber, message: '当前客户存在重复产品名称，请联系管理员修复产品名称后再导入' })
+      errors.push({ rowNumber, message: '当前客户存在重复 SKU 编码，请联系管理员修复 SKU 编码后再导入' })
       continue
     }
     if (!outboundDate) {
-      errors.push({ rowNumber, message: '发货日期必填且格式必须正确' })
+      errors.push({ rowNumber, message: '出货日期必填且格式必须正确' })
       continue
     }
     if (qtyTon === null) {
@@ -285,13 +271,13 @@ async function parseWorkbook(pool: Queryable, customerId: string, buffer: Buffer
       continue
     }
     if (qtyTon === 'invalid') {
-      errors.push({ rowNumber, message: '提货吨数必须是大于 0 的数字' })
+      errors.push({ rowNumber, message: '订单吨数必须是大于 0 的数字' })
       continue
     }
 
     const key = rowKey(master, outboundDate)
     if (seen.has(key)) {
-      errors.push({ rowNumber, message: '同一客户、仓库、产品和发货日期在模板中重复出现' })
+      errors.push({ rowNumber, message: '同一客户、仓库、产品和出货日期在数据文件中重复出现' })
       continue
     }
     seen.add(key)
@@ -300,22 +286,6 @@ async function parseWorkbook(pool: Queryable, customerId: string, buffer: Buffer
 
   for (const row of parsedRows) {
     row.overwriteCount = await getOverwriteCount(pool, row)
-    try {
-      const feasibility = await getActualPickupFeasibility(pool, {
-        customerId: row.master.customer_id,
-        warehouseId: row.master.warehouse_id,
-        productId: row.master.product_id,
-        outboundDate: row.outboundDate,
-        qtyTon: row.qtyTon,
-      })
-      const existingQty = await getExistingPostedQty(pool, row)
-      const shortage = Math.max(0, row.qtyTon - (toNumber(feasibility.availableQtyTon) + existingQty))
-      if (shortage > 0.0005) {
-        errors.push({ rowNumber: row.rowNumber, message: `库存不足，缺口 ${toFixedTon(shortage)} 吨` })
-      }
-    } catch (error) {
-      errors.push({ rowNumber: row.rowNumber, message: error instanceof Error ? error.message : '实际提货校验失败' })
-    }
   }
 
   return {
@@ -352,7 +322,7 @@ export async function previewActualPickupImport(pool: Queryable, customerId: str
 export async function confirmActualPickupImport(pool: Queryable, userId: string | undefined, customerId: string, buffer: Buffer) {
   const parsed = await parseWorkbook(pool, customerId, buffer)
   if (parsed.errors.length) {
-    badRequestWithDetails('实际提货数据文件存在错误', { summary: parsed.summary, errors: parsed.errors })
+    badRequestWithDetails('客户订单数据文件存在错误', { summary: parsed.summary, errors: parsed.errors })
   }
 
   await withTransaction(pool, async (client) => {
@@ -366,7 +336,7 @@ export async function confirmActualPickupImport(pool: Queryable, userId: string 
            and status = 'posted'`,
         [row.master.customer_id, row.master.warehouse_id, row.master.product_id, row.outboundDate],
       )
-      const pickup = await createActualPickup(client, userId, {
+      const pickup = await createCustomerOrder(client, userId, {
         customerId: row.master.customer_id,
         warehouseId: row.master.warehouse_id,
         productId: row.master.product_id,
@@ -377,8 +347,8 @@ export async function confirmActualPickupImport(pool: Queryable, userId: string 
       })
       await logOperation(client, {
         userId,
-        actionType: 'actual_pickup_xlsx_import',
-        objectType: 'actual_pickup',
+        actionType: 'customer_order_xlsx_import',
+        objectType: 'customer_order',
         objectId: String(pickup.id),
         newValue: { ...pickup, sourceRow: row.rowNumber, overwrittenRows: removed.rowCount ?? 0 },
       })

@@ -164,7 +164,7 @@ describe('calculation flow', () => {
       })
       .expect(201)
     await agent
-      .post('/api/actual-pickups')
+      .post('/api/customer-orders')
       .send({
         customerId: 'CUST-001',
         warehouseId: 'WH-001',
@@ -174,7 +174,7 @@ describe('calculation flow', () => {
       })
       .expect(201)
     await agent
-      .post('/api/actual-pickups')
+      .post('/api/customer-orders')
       .send({
         customerId: 'CUST-001',
         warehouseId: 'WH-003',

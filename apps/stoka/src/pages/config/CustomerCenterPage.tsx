@@ -67,7 +67,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
 
   async function deleteCustomer(row: Customer) {
     setMessage('')
-    if (!window.confirm(`确认彻底删除客户 ${row.customer_name}？已有计划或实际提货时会被系统拦截。`)) return
+    if (!window.confirm(`确认彻底删除客户 ${row.customer_name}？已有计划或客户订单时会被系统拦截。`)) return
     try {
       await deleteJson(`/api/customers/${row.id}`)
       await reload()
@@ -142,7 +142,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
             </div>
           </div>
         </Panel>
-        <Panel title="客户列表" hint="客户计划和实际提货已直接拆到港口大仓，不再维护客户配送中心映射">
+        <Panel title="客户列表" hint="客户计划和客户订单已直接拆到港口大仓，不再维护客户配送中心映射">
           <DataTable
             rows={customerRows as unknown as Record<string, unknown>[]}
             columns={[

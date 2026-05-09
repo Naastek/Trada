@@ -5,6 +5,7 @@ import type {
   AlertParams,
   CalculationInput,
   CalculationResult,
+  CustomerOrderInput,
   DemandInput,
   InventoryInput,
   ReplenishmentRequirementOutput,
@@ -118,6 +119,61 @@ function addReplenishmentRequirement(
   })
 }
 
+function reserveCustomerOrders(input: {
+  orders: CustomerOrderInput[]
+  inventoryBuckets: Map<string, InventoryInput[]>
+  shipmentBuckets: Map<string, ShipmentInput[]>
+  today: string
+  params: AlertParams
+}): AlertOutput[] {
+  const alerts: AlertOutput[] = []
+  const sortedOrders = [...input.orders].sort((a, b) => {
+    if (a.outboundDate !== b.outboundDate) return a.outboundDate.localeCompare(b.outboundDate)
+    return a.id.localeCompare(b.id)
+  })
+
+  for (const order of sortedOrders) {
+    if (order.outboundDate < input.today) continue
+    let remaining = order.quantityTon
+    const bucketKey = key(order.productId, order.warehouseId)
+    const inventoryBucket = input.inventoryBuckets.get(bucketKey) ?? []
+
+    for (const inventory of inventoryBucket) {
+      if (remaining <= 0) break
+      const qty = Math.min(remaining, inventory.availableQtyTon)
+      if (qty <= 0) continue
+      inventory.availableQtyTon -= qty
+      remaining -= qty
+    }
+
+    const shipmentBucket = input.shipmentBuckets.get(bucketKey) ?? []
+    for (const shipment of shipmentBucket) {
+      if (remaining <= 0) break
+      if (shipment.expectedAvailableDate > order.outboundDate) continue
+      const qty = Math.min(remaining, shipment.quantityTon)
+      if (qty <= 0) continue
+      shipment.quantityTon -= qty
+      remaining -= qty
+    }
+
+    if (remaining > 0.0001 && daysBetween(input.today, order.outboundDate) <= input.params.p1LeadDays) {
+      alerts.push({
+        alertType: 'order_coverage_shortage',
+        riskLevel: riskLevel(input.today, order.outboundDate, input.params),
+        customerId: order.customerId,
+        warehouseId: order.warehouseId,
+        productId: order.productId,
+        affectedQtyTon: remaining,
+        affectedDate: order.outboundDate,
+        reason: '近两周客户订单预测库存不足',
+        suggestedAction: '确认调货或补充到仓船期',
+      })
+    }
+  }
+
+  return alerts
+}
+
 export function calculateInventoryRunway(input: {
   inventories: InventoryInput[]
   consumptionRates: Map<string, number>
@@ -228,6 +284,14 @@ export function calculateAllocationPlan(input: CalculationInput): CalculationRes
     bucket.sort((a, b) => a.expectedAvailableDate.localeCompare(b.expectedAvailableDate))
     shipmentBuckets.set(bucketKey, bucket)
   }
+
+  alerts.push(...reserveCustomerOrders({
+    orders: input.customerOrders ?? [],
+    inventoryBuckets,
+    shipmentBuckets,
+    today: input.today,
+    params,
+  }))
 
   for (const demand of sortDemandsForAllocation(input.demands)) {
     const requiredQtyTon = demand.quantityTon * (1 + demand.safetyStockRatio / 100)

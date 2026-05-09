@@ -121,6 +121,7 @@ export type ActualPickupRow = {
   qtyTon: string
   boxQty: number
   status: string
+  isExpired?: boolean
   source: string
   createdBy: string | null
   createdAt: string

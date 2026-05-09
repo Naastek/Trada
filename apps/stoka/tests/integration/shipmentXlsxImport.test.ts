@@ -71,7 +71,7 @@ describe('shipment xlsx import', () => {
 
     for (const [path, filename] of [
       ['/api/customer-plan-split-templates/template?customerId=CUST-001', 'stoka-customer-plan-split-template.xlsx'],
-      ['/api/actual-pickups/template?customerId=CUST-001', 'stoka-actual-pickup-template.xlsx'],
+      ['/api/customer-orders/template?customerId=CUST-001', 'stoka-customer-order-template-CUST-001.xlsx'],
       ['/api/inventories/template', 'stoka-inventory-template.xlsx'],
       ['/api/shipments/template', 'stoka-shipment-template.xlsx'],
     ] as const) {
@@ -85,7 +85,7 @@ describe('shipment xlsx import', () => {
     }
   })
 
-  it('downloads customer-scoped planning and pickup templates without internal columns', async () => {
+  it('downloads customer-scoped planning and order templates without internal columns', async () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -102,7 +102,7 @@ describe('shipment xlsx import', () => {
     ])
 
     const pickupResponse = await agent
-      .get('/api/actual-pickups/template?customerId=CUST-002')
+      .get('/api/customer-orders/template?customerId=CUST-002')
       .buffer(true)
       .parse(parseBinary)
       .expect(200)
@@ -110,12 +110,12 @@ describe('shipment xlsx import', () => {
     const pickupSheet = pickupWorkbook.worksheets[0]!
     expect(visibleHeaders(pickupSheet)).toEqual([
       '仓库名称',
-      '产品名称',
-      '发货日期',
-      '提货吨数',
+      'SKU 编码',
+      '出货日期',
+      '订单吨数',
       '备注',
     ])
-    expect(pickupSheet?.getColumn(2).values.slice(2)).toEqual(Array(10).fill('紫维艺起酥油'))
+    expect(pickupSheet?.getColumn(2).values.slice(2)).toEqual(Array(10).fill('SKU-002'))
   })
 
   it('downloads one canonical split template version when old seasonal rows exist', async () => {

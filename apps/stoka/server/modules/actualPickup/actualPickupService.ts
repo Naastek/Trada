@@ -1,5 +1,5 @@
-import { dateOnly, isDateOnly } from '../../shared/dates'
-import { badRequest, badRequestWithDetails, notFound } from '../../shared/errors'
+import { dateOnly, isDateOnly, today } from '../../shared/dates'
+import { badRequest, notFound } from '../../shared/errors'
 import { createId } from '../../shared/ids'
 import { toFixedTon, toNumber } from '../../shared/numbers'
 import { positiveTon, tonToBoxQty } from '../../shared/quantity'
@@ -89,15 +89,17 @@ async function getProduct(pool: Queryable, productId: string): Promise<ProductRo
 }
 
 function pickupDto(row: ActualPickupRow) {
+  const outboundDate = dateOnly(row.outbound_date)
   return {
     id: row.id,
     customerId: row.customer_id,
     warehouseId: row.warehouse_id,
     productId: row.product_id,
-    outboundDate: dateOnly(row.outbound_date),
+    outboundDate,
     qtyTon: toFixedTon(toNumber(row.qty_ton)),
     boxQty: Number(row.box_qty),
     status: row.status,
+    isExpired: row.status === 'posted' && outboundDate < today(),
     source: row.source,
     createdBy: row.created_by,
     createdAt: row.created_at,
@@ -111,13 +113,13 @@ async function resolvePickupInput(pool: Queryable, input: Record<string, unknown
   const customerId = String(input.customerId ?? '')
   const warehouseId = String(input.warehouseId ?? input.mappedWarehouseId ?? '')
   const productId = String(input.productId ?? '')
-  const outboundDate = requiredDate(input.outboundDate ?? input.pickupDate ?? input.occurredOn, '发货日期')
-  const qtyTon = positiveTon(input.qtyTon ?? input.quantityTon, '实际提货量')
+  const outboundDate = requiredDate(input.outboundDate ?? input.pickupDate ?? input.occurredOn, '出货日期')
+  const qtyTon = positiveTon(input.qtyTon ?? input.quantityTon, '订单吨数')
   await assertWarehouseActive(pool, warehouseId)
   await assertCustomerProductBinding(pool, customerId, productId)
   await assertProductActive(pool, productId)
   const product = await getProduct(pool, productId)
-  const boxQty = tonToBoxQty(qtyTon, product, '实际提货量')
+  const boxQty = tonToBoxQty(qtyTon, product, '订单吨数')
   return {
     customerId,
     productId,
@@ -191,14 +193,10 @@ export async function getActualPickupFeasibility(pool: Queryable, input: Record<
   return getActualPickupFeasibilityForResolved(pool, await resolvePickupInput(pool, input))
 }
 
-export async function createActualPickup(pool: Queryable, userId: string | undefined, input: Record<string, unknown>) {
+export async function createCustomerOrder(pool: Queryable, userId: string | undefined, input: Record<string, unknown>) {
   return withTransaction(pool, async (client) => {
     const resolved = await resolvePickupInput(client, input)
     await lockPickupBucket(client, resolved)
-    const feasibility = await getActualPickupFeasibilityForResolved(client, resolved)
-    if (!feasibility.canSave) {
-      badRequestWithDetails('库存不足，不能保存实际提货；请先手动调拨或修改大仓库存', feasibility)
-    }
     const id = String(input.id || createId('PICKUP'))
     const row = await client.query<ActualPickupRow>(
       `insert into actual_pickups
@@ -207,12 +205,12 @@ export async function createActualPickup(pool: Queryable, userId: string | undef
        returning *`,
       [
         id,
-        feasibility.customerId,
-        feasibility.warehouseId,
-        feasibility.productId,
-        feasibility.outboundDate,
-        feasibility.requestedQtyTon,
-        feasibility.boxQty,
+        resolved.customerId,
+        resolved.warehouseId,
+        resolved.productId,
+        resolved.outboundDate,
+        toFixedTon(resolved.qtyTon),
+        resolved.boxQty,
         String(input.source ?? 'manual'),
         userId ?? null,
         optionalText(input.remark),
@@ -222,13 +220,15 @@ export async function createActualPickup(pool: Queryable, userId: string | undef
     await logOperation(client, {
       userId,
       actionType: 'create',
-      objectType: 'actual_pickup',
+      objectType: 'customer_order',
       objectId: id,
-      newValue: { ...dto, feasibility },
+      newValue: dto,
     })
-    return { ...dto, feasibility }
+    return dto
   })
 }
+
+export const createActualPickup = createCustomerOrder
 
 export async function listActualPickups(pool: Queryable, filters: Record<string, unknown>) {
   const clauses = ["status <> 'deleted'"]
@@ -253,10 +253,90 @@ export async function listActualPickups(pool: Queryable, filters: Record<string,
   return result.rows.map(pickupDto)
 }
 
+export async function updateCustomerOrder(
+  pool: Queryable,
+  userId: string | undefined,
+  id: string,
+  input: Record<string, unknown>,
+) {
+  return withTransaction(pool, async (client) => {
+    const currentResult = await client.query<ActualPickupRow>(
+      "select * from actual_pickups where id = $1 and status <> 'deleted'",
+      [id],
+    )
+    const current = currentResult.rows[0]
+    if (!current) notFound('客户订单不存在')
+
+    const resolved = await resolvePickupInput(client, {
+      customerId: input.customerId ?? current.customer_id,
+      warehouseId: input.warehouseId ?? current.warehouse_id,
+      productId: input.productId ?? current.product_id,
+      outboundDate: input.outboundDate ?? current.outbound_date,
+      qtyTon: input.qtyTon ?? current.qty_ton,
+    })
+    await lockPickupBucket(client, resolved)
+
+    const updated = await client.query<ActualPickupRow>(
+      `update actual_pickups
+       set customer_id = $2,
+           warehouse_id = $3,
+           product_id = $4,
+           outbound_date = $5,
+           qty_ton = $6,
+           box_qty = $7,
+           status = 'posted',
+           cancelled_by = null,
+           cancelled_at = null,
+           remark = $8
+       where id = $1
+       returning *`,
+      [
+        id,
+        resolved.customerId,
+        resolved.warehouseId,
+        resolved.productId,
+        resolved.outboundDate,
+        toFixedTon(resolved.qtyTon),
+        resolved.boxQty,
+        optionalText(input.remark ?? current.remark),
+      ],
+    )
+    const dto = pickupDto(updated.rows[0])
+    await logOperation(client, {
+      userId,
+      actionType: 'update',
+      objectType: 'customer_order',
+      objectId: id,
+      oldValue: pickupDto(current),
+      newValue: dto,
+    })
+    return dto
+  })
+}
+
+export async function deleteCustomerOrder(pool: Queryable, userId: string | undefined, id: string) {
+  return withTransaction(pool, async (client) => {
+    const row = await client.query<ActualPickupRow>(
+      "delete from actual_pickups where id = $1 and status <> 'deleted' returning *",
+      [id],
+    )
+    const deleted = row.rows[0]
+    if (!deleted) notFound('客户订单不存在')
+    await logOperation(client, {
+      userId,
+      actionType: 'delete',
+      objectType: 'customer_order',
+      objectId: id,
+      oldValue: pickupDto(deleted),
+    })
+    return { id, deleted: true }
+  })
+}
+
 export async function cancelActualPickup(pool: Queryable, userId: string | undefined, id: string) {
   const row = await pool.query<ActualPickupRow>('select * from actual_pickups where id = $1', [id])
   const current = row.rows[0]
-  if (!current) notFound('实际提货不存在')
+  if (!current) notFound('客户订单不存在')
   await pool.query(
     `update actual_pickups
      set status = 'cancelled',
@@ -268,7 +348,7 @@ export async function cancelActualPickup(pool: Queryable, userId: string | undef
   await logOperation(pool, {
     userId,
     actionType: 'cancel',
-    objectType: 'actual_pickup',
+    objectType: 'customer_order',
     objectId: id,
     oldValue: current,
     newValue: { id, status: 'cancelled' },

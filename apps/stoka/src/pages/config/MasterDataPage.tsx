@@ -150,7 +150,7 @@ export function MasterDataPage({
 
   async function deleteProductRow(id: string) {
     setMessage('')
-    if (!window.confirm('确认删除这个 SKU？如果已有客户计划、实际提货、库存或船期，系统会拒绝删除。')) return
+    if (!window.confirm('确认删除这个 SKU？如果已有客户计划、客户订单、库存或船期，系统会拒绝删除。')) return
     try {
       await deleteJson(`/api/products/${id}`)
       await reload()

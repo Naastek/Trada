@@ -48,7 +48,7 @@ export function useAppData({ user, activeView }: { user: User; activeView: strin
       rows<ParameterRow>('/api/parameters'),
       rows<CustomerPlanSplitTemplateRow>('/api/customer-plan-split-templates'),
       rows<CustomerPlanRow>('/api/customer-plans'),
-      rows<ActualPickupRow>('/api/actual-pickups'),
+      rows<ActualPickupRow>('/api/customer-orders'),
       rows<InventoryRow>('/api/inventories'),
       rows<ShipmentRow>('/api/shipments'),
       user.role === 'admin' ? optionalRows<BackupRow>('/api/backups') : Promise.resolve([]),

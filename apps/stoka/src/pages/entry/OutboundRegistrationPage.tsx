@@ -1,20 +1,17 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Download, Save, Search, Upload } from 'lucide-react'
-import { AppData } from '../../types'
-import { downloadXlsx, postJson, requestJson } from '../../api/client'
+import { Download, Edit3, Save, Trash2, Upload } from 'lucide-react'
+import { ActualPickupRow, AppData } from '../../types'
+import { deleteJson, downloadXlsx, patchJson, postJson, requestJson } from '../../api/client'
 import { activeWarehouses, customerName, customerProducts, n, productName, todayLocalDate, ton, warehouseName } from '../../utils/format'
 import { Page, Panel, Modal, DataTable, Field, SelectField, Message, SegmentedControl } from '../../components/Primitives'
 import { Badge } from '../../components/Badge'
 
-type Feasibility = {
-  canSave: boolean
+type OrderForm = {
   warehouseId: string
-  requestedQtyTon: string
-  availableQtyTon: string
-  shortageQtyTon: string
-  currentStockQtyTon: string
-  inboundBeforeOutboundQtyTon: string
-  alreadyPostedPickupQtyTon: string
+  productId: string
+  outboundDate: string
+  qtyTon: string
+  remark: string
 }
 
 type PickupImportSummary = {
@@ -30,6 +27,13 @@ type PickupImportPreview = {
   errors: Array<{ rowNumber: number; message: string }>
 }
 
+function orderStatus(row: ActualPickupRow) {
+  if (row.isExpired) return '已过期'
+  if (row.status === 'posted') return '有效'
+  if (row.status === 'cancelled') return '已取消'
+  return row.status
+}
+
 export function OutboundRegistrationPage({
   data,
   reload,
@@ -43,7 +47,7 @@ export function OutboundRegistrationPage({
   const warehouseOptions = useMemo(() => activeWarehouses(data), [data])
   const [customerId, setCustomerId] = useState(customerOptions[0]?.id ?? '')
   const productOptions = useMemo(() => customerProducts(data, customerId), [data, customerId])
-  const [form, setForm] = useState({
+  const [form, setForm] = useState<OrderForm>({
     warehouseId: warehouseOptions[0]?.id ?? '',
     productId: productOptions[0]?.id ?? '',
     outboundDate: todayLocalDate(),
@@ -52,18 +56,19 @@ export function OutboundRegistrationPage({
   })
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
-  const [feasibility, setFeasibility] = useState<Feasibility | null>(null)
   const [showImportModal, setShowImportModal] = useState(false)
   const [importFile, setImportFile] = useState<File | null>(null)
   const [importPreview, setImportPreview] = useState<PickupImportPreview | null>(null)
   const [importBusy, setImportBusy] = useState(false)
+  const [editingOrder, setEditingOrder] = useState<{ id: string; customerId: string; form: OrderForm } | null>(null)
   const rows = useMemo(
     () => data.actualPickups
       .filter((row) => row.customerId === customerId)
       .sort((left, right) => `${right.outboundDate}${right.createdAt}`.localeCompare(`${left.outboundDate}${left.createdAt}`)),
     [customerId, data.actualPickups],
   )
-  const canSubmit = Boolean(customerId && form.warehouseId && form.productId && form.outboundDate && n(form.qtyTon) > 0)
+  const canSubmit = canSubmitForm(customerId, form)
+  const canSaveEdit = editingOrder ? canSubmitForm(editingOrder.customerId, editingOrder.form) : false
 
   useEffect(() => {
     if (!customerId && customerOptions[0]) {
@@ -78,22 +83,14 @@ export function OutboundRegistrationPage({
     if (form.warehouseId && !warehouseOptions.some((row) => row.id === form.warehouseId)) {
       setForm((prev) => ({ ...prev, warehouseId: warehouseOptions[0]?.id ?? '' }))
     }
-    setFeasibility(null)
   }, [form.productId, form.warehouseId, productOptions, warehouseOptions])
 
-  function payload() {
-    return { customerId, ...form }
+  function payload(value: OrderForm, selectedCustomerId = customerId) {
+    return { customerId: selectedCustomerId, ...value }
   }
 
-  async function checkFeasibility() {
-    setMessage('')
-    const result = await requestJson<Feasibility>('/api/actual-pickups/feasibility', {
-      method: 'POST',
-      body: JSON.stringify(payload()),
-    })
-    setFeasibility(result)
-    setMessage(result.canSave ? '库存满足实际提货' : '库存不足，请先手动调拨或修改大仓库存')
-    return result
+  function canSubmitForm(selectedCustomerId: string, value: OrderForm) {
+    return Boolean(selectedCustomerId && value.warehouseId && value.productId && value.outboundDate && n(value.qtyTon) > 0)
   }
 
   async function submit(event: React.FormEvent) {
@@ -101,14 +98,47 @@ export function OutboundRegistrationPage({
     setMessage('')
     setBusy(true)
     try {
-      await postJson('/api/actual-pickups', payload())
+      await postJson('/api/customer-orders', payload(form))
       await onRecalculate()
       await reload()
       setForm((prev) => ({ ...prev, qtyTon: '', remark: '' }))
-      setFeasibility(null)
-      setMessage('实际提货已保存')
+      setMessage('客户订单已保存')
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '保存失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function saveEdit(event: React.FormEvent) {
+    event.preventDefault()
+    if (!editingOrder) return
+    setMessage('')
+    setBusy(true)
+    try {
+      await patchJson(`/api/customer-orders/${editingOrder.id}`, payload(editingOrder.form, editingOrder.customerId))
+      await onRecalculate()
+      await reload()
+      setEditingOrder(null)
+      setMessage('客户订单已更新')
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '更新失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function deleteOrder(id: string) {
+    if (!window.confirm('确认删除这条客户订单？')) return
+    setMessage('')
+    setBusy(true)
+    try {
+      await deleteJson(`/api/customer-orders/${id}`)
+      await onRecalculate()
+      await reload()
+      setMessage('客户订单已删除')
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '删除失败')
     } finally {
       setBusy(false)
     }
@@ -131,12 +161,12 @@ export function OutboundRegistrationPage({
     setImportBusy(true)
     setImportPreview(null)
     try {
-      setImportPreview(await requestJson<PickupImportPreview>(importEndpoint('/api/actual-pickups/import/preview'), {
+      setImportPreview(await requestJson<PickupImportPreview>(importEndpoint('/api/customer-orders/import/preview'), {
         method: 'POST',
         body: importFormData(),
       }))
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : '实际提货数据预检失败')
+      setMessage(error instanceof Error ? error.message : '客户订单数据预检失败')
     } finally {
       setImportBusy(false)
     }
@@ -144,11 +174,11 @@ export function OutboundRegistrationPage({
 
   async function confirmImport() {
     if (!importFile || !importPreview || importPreview.summary.errorRows > 0) return
-    if (!window.confirm(`确认覆盖同步 ${importPreview.summary.importRows} 条实际提货记录？`)) return
+    if (!window.confirm(`确认覆盖同步 ${importPreview.summary.importRows} 条客户订单记录？`)) return
     setMessage('')
     setImportBusy(true)
     try {
-      const result = await requestJson<{ summary: PickupImportSummary }>(importEndpoint('/api/actual-pickups/import/confirm'), {
+      const result = await requestJson<{ summary: PickupImportSummary }>(importEndpoint('/api/customer-orders/import/confirm'), {
         method: 'POST',
         body: importFormData(),
       })
@@ -157,9 +187,9 @@ export function OutboundRegistrationPage({
       setShowImportModal(false)
       setImportFile(null)
       setImportPreview(null)
-      setMessage(`实际提货数据已同步：导入 ${result.summary.importRows} 条，覆盖 ${result.summary.overwriteRows} 条`)
+      setMessage(`客户订单数据已同步：导入 ${result.summary.importRows} 条，覆盖 ${result.summary.overwriteRows} 条`)
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : '实际提货数据同步失败')
+      setMessage(error instanceof Error ? error.message : '客户订单数据同步失败')
     } finally {
       setImportBusy(false)
     }
@@ -168,23 +198,37 @@ export function OutboundRegistrationPage({
   async function downloadTemplate() {
     setMessage('')
     try {
-      await downloadXlsx(importEndpoint('/api/actual-pickups/template'), `stoka-actual-pickup-template-${customerId}.xlsx`)
+      await downloadXlsx(importEndpoint('/api/customer-orders/template'), `stoka-customer-order-template-${customerId}.xlsx`)
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : '下载提货模板失败')
+      setMessage(error instanceof Error ? error.message : '下载订单模板失败')
     }
+  }
+
+  function startEdit(row: ActualPickupRow) {
+    setEditingOrder({
+      id: row.id,
+      customerId: row.customerId,
+      form: {
+        warehouseId: row.warehouseId,
+        productId: row.productId,
+        outboundDate: row.outboundDate,
+        qtyTon: String(row.qtyTon ?? ''),
+        remark: row.remark ?? '',
+      },
+    })
   }
 
   return (
     <Page
-      eyebrow="ACTUAL PICKUP"
-      title="实际提货"
+      eyebrow="CUSTOMER ORDERS"
+      title="客户订单"
     >
       <div className="stack">
         <Message value={message} />
-        <Modal title="上传实际提货数据" open={showImportModal} onClose={() => setShowImportModal(false)}>
+        <Modal title="上传客户订单数据" open={showImportModal} onClose={() => setShowImportModal(false)}>
           <form className="form-grid" onSubmit={(event) => void previewImport(event)}>
             <label className="field">
-              <span>已填写提货数据文件</span>
+              <span>已填写订单数据文件</span>
               <input
                 type="file"
                 accept=".xlsx"
@@ -194,7 +238,7 @@ export function OutboundRegistrationPage({
                 }}
               />
             </label>
-            <div className="form-summary">{importFile ? importFile.name : '请选择按实际提货模板填写后的 XLSX 文件'}</div>
+            <div className="form-summary">{importFile ? importFile.name : '请选择按客户订单模板填写后的 XLSX 文件'}</div>
             {importPreview ? (
               <div className="form-summary inventory-import-summary">
                 <span>总行数：<strong>{importPreview.summary.totalRows}</strong></span>
@@ -212,7 +256,7 @@ export function OutboundRegistrationPage({
               </div>
             ) : null}
             <div className="form-actions">
-              <button className="secondary-button" type="submit" disabled={!importFile || importBusy}>预检提货数据</button>
+              <button className="secondary-button" type="submit" disabled={!importFile || importBusy}>预检订单数据</button>
               <button
                 className="primary-button"
                 type="button"
@@ -225,7 +269,50 @@ export function OutboundRegistrationPage({
             </div>
           </form>
         </Modal>
-        <Panel title="操作客户" hint="实际提货按当前客户录入，适合不同专人分工处理">
+        <Modal title="编辑客户订单" open={Boolean(editingOrder)} onClose={() => setEditingOrder(null)}>
+          {editingOrder ? (
+            <form className="form-grid" onSubmit={(event) => void saveEdit(event)}>
+              <SelectField
+                label="港口大仓"
+                required
+                value={editingOrder.form.warehouseId}
+                onChange={(warehouseId) => setEditingOrder((prev) => prev ? { ...prev, form: { ...prev.form, warehouseId } } : prev)}
+                options={warehouseOptions.map((row) => ({ value: row.id, label: row.warehouse_name }))}
+              />
+              <SelectField
+                label="SKU"
+                required
+                value={editingOrder.form.productId}
+                onChange={(productId) => setEditingOrder((prev) => prev ? { ...prev, form: { ...prev.form, productId } } : prev)}
+                options={customerProducts(data, editingOrder.customerId).map((row) => ({ value: row.id, label: `${row.product_name} / ${row.specification}` }))}
+              />
+              <Field
+                label="出货日期"
+                required
+                type="date"
+                value={editingOrder.form.outboundDate}
+                onChange={(outboundDate) => setEditingOrder((prev) => prev ? { ...prev, form: { ...prev.form, outboundDate } } : prev)}
+              />
+              <Field
+                label="订单吨数"
+                required
+                type="number"
+                value={editingOrder.form.qtyTon}
+                onChange={(qtyTon) => setEditingOrder((prev) => prev ? { ...prev, form: { ...prev.form, qtyTon } } : prev)}
+              />
+              <Field
+                label="备注"
+                value={editingOrder.form.remark}
+                onChange={(remark) => setEditingOrder((prev) => prev ? { ...prev, form: { ...prev.form, remark } } : prev)}
+              />
+              <div className="form-actions">
+                <button className="primary-button" type="submit" disabled={!canSaveEdit || busy}><Save size={15} />保存修改</button>
+                <button className="secondary-button" type="button" onClick={() => setEditingOrder(null)}>取消</button>
+              </div>
+            </form>
+          ) : null}
+        </Modal>
+        <Panel title="操作客户" hint="客户订单按当前客户录入，适合不同专人分工处理">
           <div className="customer-switch-row">
             <SegmentedControl
               label="客户"
@@ -238,7 +325,7 @@ export function OutboundRegistrationPage({
             />
           </div>
         </Panel>
-        <Panel title="实际提货录入" hint="发货日期指我方港口大仓出库日期；实际提货直接记录到客户、SKU 和港口大仓">
+        <Panel title="客户订单录入" hint="出货日期指客户预计提货/出库日期；订单只参与预测，不直接扣减实际库存">
           <form className="form-grid" onSubmit={(event) => void submit(event)}>
             <SelectField
               label="港口大仓"
@@ -254,45 +341,56 @@ export function OutboundRegistrationPage({
               onChange={(productId) => setForm({ ...form, productId })}
               options={productOptions.map((row) => ({ value: row.id, label: `${row.product_name} / ${row.specification}` }))}
             />
-            <Field label="发货日期" required type="date" value={form.outboundDate} onChange={(outboundDate) => setForm({ ...form, outboundDate })} />
-            <Field label="提货吨数" required type="number" value={form.qtyTon} onChange={(qtyTon) => setForm({ ...form, qtyTon })} />
+            <Field label="出货日期" required type="date" value={form.outboundDate} onChange={(outboundDate) => setForm({ ...form, outboundDate })} />
+            <Field label="订单吨数" required type="number" value={form.qtyTon} onChange={(qtyTon) => setForm({ ...form, qtyTon })} />
             <Field label="备注" value={form.remark} onChange={(remark) => setForm({ ...form, remark })} />
             <div className="form-summary">
-              选择大仓：<strong>{warehouseName(data, form.warehouseId)}</strong>
-              {feasibility ? (
-                <span>
-                  可用 {ton(feasibility.availableQtyTon)} 吨，缺口 {ton(feasibility.shortageQtyTon)} 吨
-                </span>
-              ) : null}
+              预测大仓：<strong>{warehouseName(data, form.warehouseId)}</strong>
             </div>
-            {feasibility ? (
-              <div className="form-summary">
-                当前库存 {ton(feasibility.currentStockQtyTon)} 吨 / 已入仓船期 {ton(feasibility.inboundBeforeOutboundQtyTon)} 吨 / 已保存提货 {ton(feasibility.alreadyPostedPickupQtyTon)} 吨
-              </div>
-            ) : null}
             <div className="form-actions">
-              <button className="secondary-button" type="button" disabled={!canSubmit} onClick={() => void checkFeasibility()}><Search size={15} />校验库存</button>
-              <button className="primary-button" type="submit" disabled={!canSubmit || busy}><Save size={15} />{busy ? '保存中' : '保存实际提货'}</button>
-              <button className="secondary-button" type="button" onClick={() => void downloadTemplate()}><Download size={15} />下载提货模板</button>
+              <button className="primary-button" type="submit" disabled={!canSubmit || busy}><Save size={15} />{busy ? '保存中' : '保存客户订单'}</button>
+              <button className="secondary-button" type="button" onClick={() => void downloadTemplate()}><Download size={15} />下载订单模板</button>
               <button className="secondary-button" type="button" onClick={() => {
                 setImportFile(null)
                 setImportPreview(null)
                 setShowImportModal(true)
-              }}><Upload size={15} />上传提货数据</button>
+              }}><Upload size={15} />上传订单数据</button>
             </div>
           </form>
         </Panel>
-        <Panel title="实际提货记录" hint="记录只用于计算，不自动扣减库存；库存调整由人工库存修改完成">
+        <Panel title="客户订单记录" hint="订单用于预测库存波动；实际库存仍以当前库存模块同步的数据为准">
           <DataTable
             rows={rows as unknown as Record<string, unknown>[]}
+            rowClassName={(row) => row.isExpired ? 'data-row--muted' : undefined}
             columns={[
-              { key: 'date', title: '发货日期', render: (row) => String(row.outboundDate).slice(0, 10) },
+              { key: 'date', title: '出货日期', render: (row) => String(row.outboundDate).slice(0, 10) },
               { key: 'customer', title: '客户', render: (row) => customerName(data, String(row.customerId)) },
               { key: 'warehouse', title: '港口大仓', render: (row) => warehouseName(data, String(row.warehouseId)) },
               { key: 'product', title: 'SKU', render: (row) => productName(data, String(row.productId)) },
-              { key: 'qty', title: '吨数', render: (row) => ton(row.qtyTon) },
+              { key: 'qty', title: '订单吨数', render: (row) => ton(row.qtyTon) },
               { key: 'boxes', title: '箱数', render: (row) => Number(row.boxQty ?? 0).toLocaleString('zh-CN') },
-              { key: 'status', title: '状态', render: (row) => <Badge value={String(row.status)} /> },
+              {
+                key: 'status',
+                title: '状态',
+                render: (row) => <Badge value={orderStatus(row as unknown as ActualPickupRow)} />,
+              },
+              {
+                key: 'actions',
+                title: '操作',
+                render: (row) => {
+                  const order = row as unknown as ActualPickupRow
+                  return (
+                    <div className="row-actions">
+                      <button className="icon-button" type="button" title="编辑订单" onClick={() => startEdit(order)}>
+                        <Edit3 size={14} />
+                      </button>
+                      <button className="icon-button" type="button" title="删除订单" disabled={busy} onClick={() => void deleteOrder(order.id)}>
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  )
+                },
+              },
             ]}
           />
         </Panel>

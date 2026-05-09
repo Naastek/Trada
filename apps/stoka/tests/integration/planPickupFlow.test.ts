@@ -20,7 +20,7 @@ async function splitTemplateWorkbook(): Promise<Buffer> {
   return Buffer.from(buffer)
 }
 
-describe('customer plan and actual pickup flow', () => {
+describe('customer plan and customer order flow', () => {
   it('rejects customer plan splits that do not sum to the total quantity or whole boxes', async () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)
@@ -152,8 +152,8 @@ describe('customer plan and actual pickup flow', () => {
     )
   })
 
-  it('rejects actual pickup when outbound-date stock is insufficient and allows safety stock to be consumed', async () => {
-    const { app } = await createSeededTestApp()
+  it('saves customer orders as forecast data without changing current inventory', async () => {
+    const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
     await agent
@@ -168,9 +168,33 @@ describe('customer plan and actual pickup flow', () => {
       })
       .expect(201)
 
-    await agent
-      .post('/api/actual-pickups')
+    const order = await agent
+      .post('/api/customer-orders')
       .send({
+        customerId: 'CUST-001',
+        warehouseId: 'WH-001',
+        productId: 'SKU-001',
+        outboundDate: '2026-06-10',
+        qtyTon: '16.000',
+      })
+      .expect(201)
+
+    expect(order.body.row.qtyTon).toBe('16.000')
+
+    const inventory = await pool.query<{ on_hand_qty_ton: string }>(
+      `select on_hand_qty_ton from inventories where id = 'INV-PICKUP-SAFETY'`,
+    )
+    expect(Number(inventory.rows[0].on_hand_qty_ton)).toBe(8)
+  })
+
+  it('updates and deletes customer orders', async () => {
+    const { app } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await agent
+      .post('/api/customer-orders')
+      .send({
+        id: 'ORDER-EDITABLE',
         customerId: 'CUST-001',
         warehouseId: 'WH-001',
         productId: 'SKU-001',
@@ -179,22 +203,53 @@ describe('customer plan and actual pickup flow', () => {
       })
       .expect(201)
 
-    const insufficient = await agent
-      .post('/api/actual-pickups')
+    const updated = await agent
+      .patch('/api/customer-orders/ORDER-EDITABLE')
       .send({
         customerId: 'CUST-001',
         warehouseId: 'WH-001',
         productId: 'SKU-001',
-        outboundDate: '2026-06-10',
+        outboundDate: '2026-06-12',
         qtyTon: '16.000',
       })
-      .expect(400)
+      .expect(200)
 
-    expect(insufficient.body.availableQtyTon).toBe('0.000')
-    expect(insufficient.body.shortageQtyTon).toBe('16.000')
+    expect(updated.body.row).toMatchObject({
+      id: 'ORDER-EDITABLE',
+      outboundDate: '2026-06-12',
+      qtyTon: '16.000',
+    })
+
+    await agent.delete('/api/customer-orders/ORDER-EDITABLE').expect(200)
+    const listed = await agent.get('/api/customer-orders').expect(200)
+    expect(listed.body.rows.some((row: { id: string }) => row.id === 'ORDER-EDITABLE')).toBe(false)
   })
 
-  it('uses already-warehoused shipments in actual pickup feasibility', async () => {
+  it('marks customer orders before the system date as expired', async () => {
+    const { app } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await agent
+      .post('/api/customer-orders')
+      .send({
+        id: 'ORDER-EXPIRED',
+        customerId: 'CUST-001',
+        warehouseId: 'WH-001',
+        productId: 'SKU-001',
+        outboundDate: '2000-01-01',
+        qtyTon: '8.000',
+      })
+      .expect(201)
+
+    const listed = await agent.get('/api/customer-orders').expect(200)
+    expect(listed.body.rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 'ORDER-EXPIRED', isExpired: true }),
+      ]),
+    )
+  })
+
+  it('uses already-warehoused shipments in the non-blocking customer order coverage estimate', async () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -214,7 +269,7 @@ describe('customer plan and actual pickup flow', () => {
       .expect(201)
 
     const feasibility = await agent
-      .post('/api/actual-pickups/feasibility')
+      .post('/api/customer-orders/feasibility')
       .send({
         customerId: 'CUST-001',
         warehouseId: 'WH-001',
@@ -250,7 +305,7 @@ describe('customer plan and actual pickup flow', () => {
     expect(response.body.expectedWarehouseDate).toBe('2026-06-06')
   })
 
-  it('returns SKU trend points for plan, buffered plan, actual pickup and inventory balance', async () => {
+  it('returns SKU trend points for plan, buffered plan, customer orders and forecast inventory balance', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -272,7 +327,7 @@ describe('customer plan and actual pickup flow', () => {
       })
       .expect(201)
     await agent
-      .post('/api/actual-pickups')
+      .post('/api/customer-orders')
       .send({
         customerId: 'CUST-001',
         warehouseId: 'WH-001',
@@ -293,14 +348,14 @@ describe('customer plan and actual pickup flow', () => {
         date: '2026-06-01',
         plannedQtyTon: '8.000',
         bufferedPlannedQtyTon: '9.600',
-        actualPickupQtyTon: '8.000',
+        customerOrderQtyTon: '8.000',
         inventoryBalanceQtyTon: '8.000',
       }),
       expect.objectContaining({
         date: '2026-06-02',
         plannedQtyTon: '8.000',
         bufferedPlannedQtyTon: '9.600',
-        actualPickupQtyTon: '0.000',
+        customerOrderQtyTon: '0.000',
       }),
     ])
   })

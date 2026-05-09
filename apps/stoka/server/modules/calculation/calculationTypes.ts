@@ -27,6 +27,15 @@ export type ShipmentInput = {
   eta?: string | null
 }
 
+export type CustomerOrderInput = {
+  id: string
+  customerId: string
+  warehouseId: string
+  productId: string
+  outboundDate: string
+  quantityTon: number
+}
+
 export type AllocationOutput = {
   demandId: string
   customerId: string
@@ -92,6 +101,7 @@ export type CalculationInput = {
   today: string
   params?: AlertParams
   demands: DemandInput[]
+  customerOrders?: CustomerOrderInput[]
   inventories: InventoryInput[]
   shipments: ShipmentInput[]
   consumptionRates?: Map<string, number>

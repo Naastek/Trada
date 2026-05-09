@@ -137,4 +137,62 @@ describe('calculation engine', () => {
     expect(result.alerts[0].alertType).toBe('future_shortage')
     expect(result.shortages[0].reason).toBe('当前库存不足')
   })
+
+  it('reserves future customer orders before allocating customer plans', () => {
+    const result = calculateAllocationPlan({
+      today: '2026-06-01',
+      customerOrders: [
+        {
+          id: 'ORDER-001',
+          customerId: 'CUST-001',
+          warehouseId: 'WH-001',
+          productId: 'SKU-001',
+          outboundDate: '2026-06-10',
+          quantityTon: 40,
+        },
+      ],
+      demands: [
+        {
+          id: 'DEM-001',
+          customerId: 'CUST-001',
+          warehouseId: 'WH-001',
+          productId: 'SKU-001',
+          demandDate: '2026-06-20',
+          quantityTon: 80,
+          safetyStockRatio: 0,
+        },
+      ],
+      inventories: [{ id: 'INV-001', warehouseId: 'WH-001', productId: 'SKU-001', availableQtyTon: 100 }],
+      shipments: [],
+    })
+
+    expect(result.allocations[0].allocatedQtyTon).toBe(60)
+    expect(result.shortages[0].shortageQtyTon).toBe(20)
+  })
+
+  it('raises a near-term order coverage alert without creating a plan shortage', () => {
+    const result = calculateAllocationPlan({
+      today: '2026-06-01',
+      customerOrders: [
+        {
+          id: 'ORDER-001',
+          customerId: 'CUST-001',
+          warehouseId: 'WH-001',
+          productId: 'SKU-001',
+          outboundDate: '2026-06-08',
+          quantityTon: 50,
+        },
+      ],
+      demands: [],
+      inventories: [{ id: 'INV-001', warehouseId: 'WH-001', productId: 'SKU-001', availableQtyTon: 20 }],
+      shipments: [],
+    })
+
+    expect(result.shortages).toHaveLength(0)
+    expect(result.alerts).toContainEqual(expect.objectContaining({
+      alertType: 'order_coverage_shortage',
+      affectedQtyTon: 30,
+      affectedDate: '2026-06-08',
+    }))
+  })
 })

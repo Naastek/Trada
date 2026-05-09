@@ -252,7 +252,7 @@ async function deleteProductPermanently(
     const counts = usage.rows[0]
     const blockers = [
       ['客户计划', counts.customer_plan_count],
-      ['实际提货', counts.actual_pickup_count],
+      ['客户订单', counts.actual_pickup_count],
       ['库存', counts.inventory_count],
       ['未来供应', counts.shipment_count],
     ].filter(([, count]) => Number(count) > 0)
@@ -355,7 +355,7 @@ export async function deleteCustomer(pool: Queryable, userId: string | undefined
     const counts = usage.rows[0]
     const blockers = [
       ['客户计划', counts.customer_plan_count],
-      ['实际提货', counts.actual_pickup_count],
+      ['客户订单', counts.actual_pickup_count],
     ].filter(([, count]) => Number(count) > 0)
     if (blockers.length > 0) {
       badRequest(`客户已有业务记录，不能彻底删除：${blockers.map(([label, count]) => `${label}${count}条`).join('、')}`)
@@ -489,7 +489,7 @@ export async function deleteWarehouse(pool: Queryable, userId: string | undefine
     const counts = usage.rows[0]
     const blockers = [
       ['客户计划', counts.customer_plan_count],
-      ['实际提货', counts.actual_pickup_count],
+      ['客户订单', counts.actual_pickup_count],
       ['库存', counts.inventory_count],
       ['未来供应', counts.shipment_count],
     ].filter(([, count]) => Number(count) > 0)

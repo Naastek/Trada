@@ -12,11 +12,11 @@ async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
   return agent
 }
 
-async function actualPickupWorkbook(): Promise<Buffer> {
+async function customerOrderWorkbook(): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook()
-  const sheet = workbook.addWorksheet('实际提货')
-  sheet.addRow(['仓库名称', '产品名称', '发货日期', '提货吨数', '备注'])
-  sheet.addRow(['上海仓', '土维艺起酥油', '20260508', 1.6, '批量导入'])
+  const sheet = workbook.addWorksheet('客户订单')
+  sheet.addRow(['仓库名称', 'SKU 编码', '出货日期', '订单吨数', '备注'])
+  sheet.addRow(['上海仓', 'SKU-001', '20260508', 1.6, '批量导入'])
   const buffer = await workbook.xlsx.writeBuffer()
   return Buffer.from(buffer)
 }
@@ -62,23 +62,11 @@ function productionLikePool(pool: Queryable): ProductionLikePool {
   }
 }
 
-describe('actual pickup xlsx import', () => {
-  it('does not reconnect a transaction client while confirming filled pickup data', async () => {
-    const { app, pool } = await createSeededTestApp()
-    const agent = await loginAdmin(app)
+describe('customer order xlsx import', () => {
+  it('does not reconnect a transaction client while confirming filled order data', async () => {
+    const { pool } = await createSeededTestApp()
 
-    await agent
-      .post('/api/inventories')
-      .send({
-        id: 'INV-PICKUP-XLSX',
-        warehouseId: 'WH-001',
-        productId: 'SKU-001',
-        onHandQtyTon: 10,
-        balanceDate: '2026-05-08',
-      })
-      .expect(201)
-
-    const result = await confirmActualPickupImport(productionLikePool(pool), 'USER-ADMIN', 'CUST-001', await actualPickupWorkbook())
+    const result = await confirmActualPickupImport(productionLikePool(pool), 'USER-ADMIN', 'CUST-001', await customerOrderWorkbook())
 
     expect(result.summary).toMatchObject({
       importRows: 1,
@@ -86,7 +74,7 @@ describe('actual pickup xlsx import', () => {
     })
   })
 
-  it('round-trips downloaded pickup data by hidden product id when product names duplicate', async () => {
+  it('round-trips downloaded order data by hidden product id when product names duplicate', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
     await pool.query(
@@ -110,7 +98,7 @@ describe('actual pickup xlsx import', () => {
       .expect(201)
 
     const response = await agent
-      .get('/api/actual-pickups/template?customerId=CUST-001')
+      .get('/api/customer-orders/template?customerId=CUST-001')
       .buffer(true)
       .parse(parseBinary)
       .expect(200)
@@ -133,8 +121,8 @@ describe('actual pickup xlsx import', () => {
     const buffer = Buffer.from(await workbook.xlsx.writeBuffer())
 
     await agent
-      .post('/api/actual-pickups/import/confirm?customerId=CUST-001')
-      .attach('file', buffer, 'pickups.xlsx')
+      .post('/api/customer-orders/import/confirm?customerId=CUST-001')
+      .attach('file', buffer, 'orders.xlsx')
       .expect(200)
 
     const imported = await pool.query<{ count: string }>(

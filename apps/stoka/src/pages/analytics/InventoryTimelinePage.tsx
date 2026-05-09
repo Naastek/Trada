@@ -10,7 +10,7 @@ type TrendPoint = {
   date: string
   plannedQtyTon: string
   bufferedPlannedQtyTon: string
-  actualPickupQtyTon: string
+  customerOrderQtyTon: string
   inboundQtyTon: string
   inventoryBalanceQtyTon: string
 }
@@ -27,10 +27,10 @@ type TrendResponse = {
 }
 
 const series = [
-  { key: 'actualPickupQtyTon', label: '已提货', color: '#c2410c' },
-  { key: 'plannedQtyTon', label: '计划提货', color: '#2563eb' },
+  { key: 'customerOrderQtyTon', label: '客户订单', color: '#c2410c' },
+  { key: 'plannedQtyTon', label: '客户计划', color: '#2563eb' },
   { key: 'bufferedPlannedQtyTon', label: '安全计划', color: '#7c3aed' },
-  { key: 'inventoryBalanceQtyTon', label: '库存余量', color: '#15803d' },
+  { key: 'inventoryBalanceQtyTon', label: '预测库存余量', color: '#15803d' },
 ] as const
 
 function addDays(date: string, days: number) {
@@ -139,7 +139,7 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
             </div>
           </div>
         </Panel>
-        <Panel title="SKU 趋势" hint="展示已提货、计划提货、安全计划和库存余量走势">
+        <Panel title="SKU 趋势" hint="展示客户订单、客户计划、安全计划和预测库存余量走势">
           <div className="form-summary">
             <strong>{productName(data, productId)}</strong>
             <span>期初库存 {ton(trend?.openingInventoryQtyTon)} 吨</span>
@@ -184,11 +184,11 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
             rows={(trend?.points ?? []) as unknown as Record<string, unknown>[]}
             columns={[
               { key: 'date', title: '日期', render: (row) => dateOnly(String(row.date)) },
-              { key: 'actual', title: '已提货', render: (row) => ton(row.actualPickupQtyTon) },
-              { key: 'plan', title: '计划提货', render: (row) => ton(row.plannedQtyTon) },
+              { key: 'actual', title: '客户订单', render: (row) => ton(row.customerOrderQtyTon) },
+              { key: 'plan', title: '客户计划', render: (row) => ton(row.plannedQtyTon) },
               { key: 'buffer', title: '放大计划', render: (row) => ton(row.bufferedPlannedQtyTon) },
               { key: 'inbound', title: '入仓补充', render: (row) => ton(row.inboundQtyTon) },
-              { key: 'balance', title: '库存余量', render: (row) => ton(row.inventoryBalanceQtyTon) },
+              { key: 'balance', title: '预测库存余量', render: (row) => ton(row.inventoryBalanceQtyTon) },
             ]}
           />
         </Panel>

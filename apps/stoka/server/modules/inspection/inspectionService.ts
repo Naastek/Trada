@@ -112,7 +112,7 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
     pickupFilters.push(`customer_id = $${pickupParams.length}`)
   }
   const pickupFilterClause = pickupFilters.length ? `and ${pickupFilters.join(' and ')}` : ''
-  const pickupRows = await pool.query<DailyQtyRow>(
+  const orderRows = await pool.query<DailyQtyRow>(
     `select outbound_date as date, coalesce(sum(qty_ton), 0) as qty
      from actual_pickups
      where product_id = $1
@@ -123,7 +123,7 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
      group by outbound_date`,
     pickupParams,
   )
-  const actualByDate = new Map(pickupRows.rows.map((row) => [dateOnly(row.date), toNumber(row.qty)]))
+  const orderByDate = new Map(orderRows.rows.map((row) => [dateOnly(row.date), toNumber(row.qty)]))
 
   const inboundValues: unknown[] = [productId, from, to, warehouseId]
   const inboundRows = await pool.query<DailyQtyRow>(
@@ -142,12 +142,14 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
   let inventoryBalance = toNumber(opening.rows[0]?.qty)
   const points = dates.map((date) => {
     inventoryBalance += inboundByDate.get(date) ?? 0
-    inventoryBalance -= actualByDate.get(date) ?? 0
+    inventoryBalance -= orderByDate.get(date) ?? 0
+    const customerOrderQtyTon = toFixedTon(orderByDate.get(date) ?? 0)
     return {
       date,
       plannedQtyTon: toFixedTon(plannedByDate.get(date) ?? 0),
       bufferedPlannedQtyTon: toFixedTon(bufferedByDate.get(date) ?? 0),
-      actualPickupQtyTon: toFixedTon(actualByDate.get(date) ?? 0),
+      customerOrderQtyTon,
+      actualPickupQtyTon: customerOrderQtyTon,
       inboundQtyTon: toFixedTon(inboundByDate.get(date) ?? 0),
       inventoryBalanceQtyTon: toFixedTon(inventoryBalance),
     }

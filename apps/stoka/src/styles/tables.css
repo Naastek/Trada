@@ -191,6 +191,21 @@
   padding: 6px 8px;
 }
 
+.data-row--muted td {
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+}
+
+.data-row--muted .badge {
+  opacity: 0.82;
+}
+
+.row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .empty-cell {
   color: var(--color-text-muted);
   text-align: center;

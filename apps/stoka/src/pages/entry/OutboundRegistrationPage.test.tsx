@@ -4,7 +4,6 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyData, type ActualPickupRow, type AppData } from '../../types'
 import { downloadXlsx } from '../../api/client'
-import { STOKA_TOAST_EVENT } from '../../components/toastEvents'
 import { OutboundRegistrationPage } from './OutboundRegistrationPage'
 
 vi.mock('../../api/client', async (importOriginal) => {
@@ -31,6 +30,7 @@ const pickupRow: ActualPickupRow = {
   qtyTon: '12.000',
   boxQty: 120,
   status: 'posted',
+  isExpired: true,
   source: 'manual',
   createdBy: 'USER-PLANNER',
   createdAt: new Date().toISOString(),
@@ -55,49 +55,11 @@ describe('OutboundRegistrationPage', () => {
     vi.unstubAllGlobals()
   })
 
-  it('checks actual pickup feasibility against the selected warehouse', async () => {
+  it('saves customer orders through the forecast endpoint', async () => {
     const user = userEvent.setup()
     const fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
       const href = String(url)
-      if (href.endsWith('/api/actual-pickups/feasibility') && init?.method === 'POST') {
-        return jsonResponse({
-          canSave: false,
-          warehouseId: 'WH-001',
-          requestedQtyTon: '99.000',
-          availableQtyTon: '88.000',
-          shortageQtyTon: '11.000',
-          currentStockQtyTon: '88.000',
-          inboundBeforeOutboundQtyTon: '0.000',
-          alreadyPostedPickupQtyTon: '0.000',
-        })
-      }
-      return jsonResponse({ rows: [] })
-    })
-    vi.stubGlobal('fetch', fetchMock)
-    const toastPromise = new Promise<CustomEvent<{ message: string; tone?: string }>>((resolve) => {
-      window.addEventListener(STOKA_TOAST_EVENT, (event) => resolve(event as CustomEvent<{ message: string; tone?: string }>), { once: true })
-    })
-
-    render(<OutboundRegistrationPage data={data} reload={async () => undefined} onRecalculate={async () => undefined} />)
-
-    await user.selectOptions(screen.getByLabelText('港口大仓'), 'WH-001')
-    await user.selectOptions(screen.getByLabelText('SKU'), 'SKU-001')
-    await user.type(screen.getByLabelText('提货吨数'), '99')
-    await user.click(screen.getByRole('button', { name: '校验库存' }))
-
-    await expect(toastPromise).resolves.toMatchObject({
-      detail: { message: '库存不足，请先手动调拨或修改大仓库存', tone: 'error' },
-    })
-    expect(screen.queryByText('库存不足，请先手动调拨或修改大仓库存')).not.toBeInTheDocument()
-    expect(screen.getByText(/可用 88 吨，缺口 11 吨/)).toBeInTheDocument()
-    expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/api/actual-pickups/feasibility'), expect.objectContaining({ method: 'POST' }))
-  })
-
-  it('saves actual pickup through the new calculation-only endpoint', async () => {
-    const user = userEvent.setup()
-    const fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
-      const href = String(url)
-      if (href.endsWith('/api/actual-pickups') && init?.method === 'POST') {
+      if (href.endsWith('/api/customer-orders') && init?.method === 'POST') {
         return jsonResponse({ row: pickupRow }, 201)
       }
       return jsonResponse({ rows: [] })
@@ -110,25 +72,26 @@ describe('OutboundRegistrationPage', () => {
 
     await user.selectOptions(screen.getByLabelText('港口大仓'), 'WH-001')
     await user.selectOptions(screen.getByLabelText('SKU'), 'SKU-001')
-    await user.type(screen.getByLabelText('提货吨数'), '12')
-    await user.click(screen.getByRole('button', { name: '保存实际提货' }))
+    await user.type(screen.getByLabelText('订单吨数'), '12')
+    await user.click(screen.getByRole('button', { name: '保存客户订单' }))
 
     await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/api/actual-pickups'), expect.objectContaining({ method: 'POST' }))
+      expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/api/customer-orders'), expect.objectContaining({ method: 'POST' }))
     })
     expect(recalculate).toHaveBeenCalledTimes(1)
     expect(reload).toHaveBeenCalledTimes(1)
   })
 
-  it('shows saved actual pickup rows', () => {
+  it('shows saved customer order rows with expired orders muted', () => {
     render(<OutboundRegistrationPage data={data} reload={async () => undefined} onRecalculate={async () => undefined} />)
 
     expect(screen.getByText('2026-05-05')).toBeInTheDocument()
     expect(screen.getAllByText('上海仓').length).toBeGreaterThan(0)
     expect(screen.getByText('120')).toBeInTheDocument()
+    expect(screen.getByText('已过期')).toBeInTheDocument()
   })
 
-  it('moves actual pickup template actions into the entry panel and uses a segmented customer selector', async () => {
+  it('keeps customer order template actions in the entry panel and uses a segmented customer selector', async () => {
     const user = userEvent.setup()
     const twoCustomerData: AppData = {
       ...data,
@@ -144,7 +107,7 @@ describe('OutboundRegistrationPage', () => {
     const { container } = render(<OutboundRegistrationPage data={twoCustomerData} reload={async () => undefined} onRecalculate={async () => undefined} />)
 
     expect(container.querySelector('.workspace-header .page-actions')).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: '下载提货模板' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '下载订单模板' })).not.toBeInTheDocument()
 
     const customerGroup = screen.getByRole('group', { name: '客户' })
     expect(within(customerGroup).getByRole('button', { name: '塔斯汀' })).toHaveAttribute('aria-pressed', 'true')
@@ -152,18 +115,18 @@ describe('OutboundRegistrationPage', () => {
     expect(within(customerGroup).getByRole('button', { name: '正新鸡排' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.queryByRole('combobox', { name: '客户' })).not.toBeInTheDocument()
 
-    const entryPanel = screen.getByRole('heading', { name: '实际提货录入' }).closest('section')
+    const entryPanel = screen.getByRole('heading', { name: '客户订单录入' }).closest('section')
     expect(entryPanel).not.toBeNull()
-    expect(within(entryPanel as HTMLElement).getByRole('button', { name: '下载提货模板' })).toBeInTheDocument()
-    expect(within(entryPanel as HTMLElement).getByRole('button', { name: '上传提货数据' })).toBeInTheDocument()
-    await user.click(within(entryPanel as HTMLElement).getByRole('button', { name: '下载提货模板' }))
+    expect(within(entryPanel as HTMLElement).getByRole('button', { name: '下载订单模板' })).toBeInTheDocument()
+    expect(within(entryPanel as HTMLElement).getByRole('button', { name: '上传订单数据' })).toBeInTheDocument()
+    await user.click(within(entryPanel as HTMLElement).getByRole('button', { name: '下载订单模板' }))
     expect(vi.mocked(downloadXlsx)).toHaveBeenCalledWith(
-      '/api/actual-pickups/template?customerId=CUST-002',
-      'stoka-actual-pickup-template-CUST-002.xlsx',
+      '/api/customer-orders/template?customerId=CUST-002',
+      'stoka-customer-order-template-CUST-002.xlsx',
     )
   })
 
-  it('uploads pickup data with the active customer id', async () => {
+  it('uploads customer order data with the active customer id', async () => {
     const user = userEvent.setup()
     const twoCustomerData: AppData = {
       ...data,
@@ -178,13 +141,13 @@ describe('OutboundRegistrationPage', () => {
     }
     const fetchMock = vi.fn(async (url: RequestInfo | URL) => {
       const href = String(url)
-      if (href.includes('/api/actual-pickups/import/preview?customerId=CUST-002')) {
+      if (href.includes('/api/customer-orders/import/preview?customerId=CUST-002')) {
         return jsonResponse({
           summary: { totalRows: 1, importRows: 1, overwriteRows: 0, skippedRows: 0, errorRows: 0 },
           errors: [],
         })
       }
-      if (href.includes('/api/actual-pickups/import/confirm?customerId=CUST-002')) {
+      if (href.includes('/api/customer-orders/import/confirm?customerId=CUST-002')) {
         return jsonResponse({
           summary: { totalRows: 1, importRows: 1, overwriteRows: 0, skippedRows: 0, errorRows: 0 },
         })
@@ -199,14 +162,14 @@ describe('OutboundRegistrationPage', () => {
 
     const customerGroup = screen.getByRole('group', { name: '客户' })
     await user.click(within(customerGroup).getByRole('button', { name: '正新鸡排' }))
-    const entryPanel = screen.getByRole('heading', { name: '实际提货录入' }).closest('section')
-    await user.click(within(entryPanel as HTMLElement).getByRole('button', { name: '上传提货数据' }))
-    await user.upload(screen.getByLabelText('已填写提货数据文件'), new File(['xlsx'], 'pickups.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
-    await user.click(screen.getByRole('button', { name: '预检提货数据' }))
+    const entryPanel = screen.getByRole('heading', { name: '客户订单录入' }).closest('section')
+    await user.click(within(entryPanel as HTMLElement).getByRole('button', { name: '上传订单数据' }))
+    await user.upload(screen.getByLabelText('已填写订单数据文件'), new File(['xlsx'], 'orders.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
+    await user.click(screen.getByRole('button', { name: '预检订单数据' }))
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
-        expect.stringContaining('/api/actual-pickups/import/preview?customerId=CUST-002'),
+        expect.stringContaining('/api/customer-orders/import/preview?customerId=CUST-002'),
         expect.objectContaining({ method: 'POST' }),
       )
     })
@@ -214,7 +177,7 @@ describe('OutboundRegistrationPage', () => {
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
-        expect.stringContaining('/api/actual-pickups/import/confirm?customerId=CUST-002'),
+        expect.stringContaining('/api/customer-orders/import/confirm?customerId=CUST-002'),
         expect.objectContaining({ method: 'POST' }),
       )
     })

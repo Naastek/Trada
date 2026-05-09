@@ -60,6 +60,9 @@ type AlertLookupRow = {
   suggested_action: string
   status: string
   created_at: unknown
+  customer_name?: string | null
+  product_name?: string | null
+  warehouse_name?: string | null
 }
 
 type ReplenishmentRequirementRow = {
@@ -217,7 +220,13 @@ async function loadCoverageData(pool: Queryable) {
        join products p on p.id = s.product_id
        left join warehouses w on w.id = s.affected_warehouse_id`,
     ),
-    pool.query<AlertLookupRow>('select * from alerts'),
+    pool.query<AlertLookupRow>(
+      `select a.*, c.customer_name, p.product_name, w.warehouse_name
+       from alerts a
+       left join customers c on c.id = a.customer_id
+       left join products p on p.id = a.product_id
+       left join warehouses w on w.id = a.warehouse_id`,
+    ),
     pool.query<ReplenishmentRequirementRow>(
       `select r.*, c.customer_name, w.warehouse_name, p.product_name
        from warehouse_replenishment_requirements r
@@ -289,6 +298,12 @@ function buildCellsForPeriod(data: Awaited<ReturnType<typeof loadCoverageData>>,
     if (affectedDate && (affectedDate < period.start || affectedDate > period.end)) continue
     const key = lensKey(lens, alert)
     if (!key.replace(/:/g, '')) continue
+    if (alert.alert_type === 'order_coverage_shortage') {
+      const group = ensure(key, groupMeta(lens, alert))
+      const affectedQtyTon = toNumber(alert.affected_qty_ton)
+      group.required += affectedQtyTon
+      group.shortage += affectedQtyTon
+    }
     const current = alertCounts.get(key) ?? { open: 0, total: 0 }
     current.total += 1
     if (alert.status === 'open') current.open += 1
@@ -558,11 +573,13 @@ export async function getCoverageDrill(pool: Queryable, lens: CoverageLens, quer
   const alerts = data.alerts.filter((row) => {
     const affectedDate = dateOnly(row.affected_date)
     if (affectedDate && (affectedDate < period.start || affectedDate > period.end)) return false
-    if (lens === 'warehouse_product') return false
+    if (lens === 'warehouse_product') {
+      return row.alert_type === 'order_coverage_shortage' && row.warehouse_id === first && row.product_id === second
+    }
     if (lens === 'customer_warehouse') return row.customer_id === first && row.warehouse_id === second
     return row.customer_id === first && row.product_id === second
   })
-  const contextSource = demands[0] ?? allocations[0] ?? shortages[0] ?? replenishmentRequirements[0]
+  const contextSource = demands[0] ?? allocations[0] ?? shortages[0] ?? replenishmentRequirements[0] ?? alerts[0]
   if (!contextSource) notFound('覆盖明细不存在')
   return {
     lens,
