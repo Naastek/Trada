@@ -243,6 +243,21 @@ describe('DemandPage template workflow UI', () => {
     expect(screen.queryByRole('button', { name: '模板分摊' })).not.toBeInTheDocument()
   })
 
+  it('rounds fractional boxes to whole warehouse boxes and lets tonnage follow the boxes', async () => {
+    const user = userEvent.setup()
+    render(<DemandPage data={data} reload={vi.fn(async () => undefined)} />)
+
+    await user.type(screen.getByLabelText('计划总量吨'), '0.175')
+    await user.selectOptions(screen.getByLabelText('分摊模板'), 'TPL-001')
+    const splitPanel = screen.getByRole('heading', { name: '大仓拆分' }).closest('section') as HTMLElement
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('计划总量吨')).toHaveValue(0.18)
+      expect(within(within(splitPanel).getByRole('row', { name: /上海仓/ })).getByRole('spinbutton')).toHaveValue(0.11)
+      expect(within(within(splitPanel).getByRole('row', { name: /广州仓/ })).getByRole('spinbutton')).toHaveValue(0.07)
+    })
+  })
+
   it('deletes split templates from the management dialog', async () => {
     const user = userEvent.setup()
     const fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {

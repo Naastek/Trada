@@ -56,6 +56,10 @@ function boxesForQty(qtyTon: string, conversionRate: number) {
   return Number.isFinite(boxes) ? boxes : 0
 }
 
+function qtyTextForBoxes(boxes: number, conversionRate: number) {
+  return boxes > 0 && conversionRate > 0 ? numberInputText((boxes / conversionRate).toFixed(3)) : ''
+}
+
 function distributeBoxes(totalBoxes: number, ratios: Array<{ warehouseId: string; ratioPct: number }>) {
   const floors = ratios.map((line) => {
     const raw = (totalBoxes * line.ratioPct) / 100
@@ -127,15 +131,19 @@ export function DemandPage({ data, reload }: { data: AppData; reload: () => Prom
   }, [warehouseOptions])
 
   useEffect(() => {
-    if (!templateId || !product || conversionRate <= 0 || n(form.totalQtyTon) <= 0 || Math.abs(totalBoxes - Math.round(totalBoxes)) > 1e-6) return
+    if (!templateId || !product || conversionRate <= 0 || n(form.totalQtyTon) <= 0) return
     const template = templateOptions.find((row) => row.id === templateId)
     if (!template) return
-    const wholeBoxes = Math.round(totalBoxes)
+    const wholeBoxes = Math.max(1, Math.round(totalBoxes))
+    const adjustedTotalQtyTon = qtyTextForBoxes(wholeBoxes, conversionRate)
     const distributed = distributeBoxes(
       wholeBoxes,
       template.lines.map((line) => ({ warehouseId: line.warehouseId, ratioPct: n(line.splitRatioPct) })),
     )
-    const qtyByWarehouse = new Map(distributed.map((line) => [line.warehouseId, line.boxes > 0 ? numberInputText((line.boxes / conversionRate).toFixed(3)) : '']))
+    const qtyByWarehouse = new Map(distributed.map((line) => [line.warehouseId, qtyTextForBoxes(line.boxes, conversionRate)]))
+    if (Math.abs(totalBoxes - wholeBoxes) > 1e-6 && adjustedTotalQtyTon !== form.totalQtyTon) {
+      setForm((prev) => ({ ...prev, totalQtyTon: adjustedTotalQtyTon }))
+    }
     setSplits(warehouseOptions.map((warehouse) => ({ warehouseId: warehouse.id, splitQtyTon: qtyByWarehouse.get(warehouse.id) ?? '' })))
     setMessage('')
   }, [conversionRate, form.totalQtyTon, product, templateId, templateOptions, totalBoxes, warehouseOptions])
@@ -145,10 +153,6 @@ export function DemandPage({ data, reload }: { data: AppData; reload: () => Prom
     if (!nextTemplateId) return
     if (!product || conversionRate <= 0 || n(form.totalQtyTon) <= 0) {
       setMessage('请先选择 SKU 并填写计划总量')
-      return
-    }
-    if (Math.abs(totalBoxes - Math.round(totalBoxes)) > 1e-6) {
-      setMessage('计划总量必须符合整箱后才能分摊')
       return
     }
     setMessage('')
@@ -351,7 +355,7 @@ export function DemandPage({ data, reload }: { data: AppData; reload: () => Prom
             }}><Settings size={15} />管理分摊模板</button>
           </div>
         </Panel>
-        <Panel title="计划录入" hint="每次录入一个客户的一个 SKU；大仓拆分总量必须等于计划总量，且所有数量必须符合整箱">
+        <Panel title="计划录入" hint="每次录入一个客户的一个 SKU；选择分摊模板后会按整箱折算箱数，吨数跟随箱数调整">
           <form className="form-grid" onSubmit={(event) => void submit(event)}>
             <SelectField
               label="SKU"
