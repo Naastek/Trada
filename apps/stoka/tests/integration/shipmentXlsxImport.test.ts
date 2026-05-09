@@ -110,12 +110,12 @@ describe('shipment xlsx import', () => {
     const pickupSheet = pickupWorkbook.worksheets[0]!
     expect(visibleHeaders(pickupSheet)).toEqual([
       '仓库名称',
-      'SKU 编码',
+      'SKU 名称',
       '出货日期',
       '订单吨数',
       '备注',
     ])
-    expect(pickupSheet?.getColumn(2).values.slice(2)).toEqual(Array(10).fill('SKU-002'))
+    expect(pickupSheet?.getColumn(2).values.slice(2)).toEqual(Array(140).fill('紫维艺起酥油'))
   })
 
   it('downloads one canonical split template version when old seasonal rows exist', async () => {

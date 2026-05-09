@@ -15,8 +15,18 @@ async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
 async function customerOrderWorkbook(): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook()
   const sheet = workbook.addWorksheet('客户订单')
-  sheet.addRow(['仓库名称', 'SKU 编码', '出货日期', '订单吨数', '备注'])
-  sheet.addRow(['上海仓', 'SKU-001', '20260508', 1.6, '批量导入'])
+  sheet.addRow(['仓库名称', 'SKU 名称', '出货日期', '订单吨数', '备注'])
+  sheet.addRow(['上海仓', '土维艺起酥油', '20260508', 1.6, '批量导入'])
+  const buffer = await workbook.xlsx.writeBuffer()
+  return Buffer.from(buffer)
+}
+
+async function multiDateCustomerOrderWorkbook(): Promise<Buffer> {
+  const workbook = new ExcelJS.Workbook()
+  const sheet = workbook.addWorksheet('客户订单')
+  sheet.addRow(['仓库名称', 'SKU 名称', '出货日期', '订单吨数', '备注'])
+  sheet.addRow(['上海仓', '土维艺起酥油', '20260508', 1.6, '第一天订单'])
+  sheet.addRow(['上海仓', '土维艺起酥油', '20260509', 2.4, '第二天订单'])
   const buffer = await workbook.xlsx.writeBuffer()
   return Buffer.from(buffer)
 }
@@ -74,24 +84,52 @@ describe('customer order xlsx import', () => {
     })
   })
 
-  it('round-trips downloaded order data by hidden product id when product names duplicate', async () => {
+  it('imports multiple outbound dates for the same warehouse and SKU from separate rows', async () => {
+    const { pool } = await createSeededTestApp()
+
+    const result = await confirmActualPickupImport(productionLikePool(pool), 'USER-ADMIN', 'CUST-001', await multiDateCustomerOrderWorkbook())
+
+    expect(result.summary).toMatchObject({
+      importRows: 2,
+      errorRows: 0,
+    })
+    const rows = await pool.query<{ outbound_date: Date | string; qty_ton: string; remark: string | null }>(
+      `select outbound_date, qty_ton::text, remark
+       from actual_pickups
+       where customer_id = 'CUST-001'
+         and warehouse_id = 'WH-001'
+         and product_id = 'SKU-001'
+         and outbound_date in ('2026-05-08', '2026-05-09')
+       order by outbound_date`,
+    )
+    expect(rows.rows.map((row) => ({
+      outbound_date: row.outbound_date instanceof Date ? row.outbound_date.toISOString().slice(0, 10) : String(row.outbound_date).slice(0, 10),
+      qty_ton: Number(row.qty_ton),
+      remark: row.remark,
+    }))).toEqual([
+      { outbound_date: '2026-05-08', qty_ton: 1.6, remark: '第一天订单' },
+      { outbound_date: '2026-05-09', qty_ton: 2.4, remark: '第二天订单' },
+    ])
+  })
+
+  it('downloads order templates with SKU names and no hidden product id column', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
     await pool.query(
       `insert into products
         (id, product_code, product_name, product_family, specification, box_weight_kg, box_conversion_rate)
-       values ('SKU-DUP-PICKUP', 'SKU-DUP-PICKUP', '土维艺起酥油', '起酥油系列', '16kg/箱', '16.000', '62.500')`,
+       values ('SKU-EXTRA-PICKUP', 'SKU-EXTRA-PICKUP', '额外测试起酥油', '起酥油系列', '16kg/箱', '16.000', '62.500')`,
     )
     await pool.query(
       `insert into product_customer_bindings (id, product_id, customer_id)
-       values ('PCB-SKU-DUP-PICKUP-CUST-001', 'SKU-DUP-PICKUP', 'CUST-001')`,
+       values ('PCB-SKU-EXTRA-PICKUP-CUST-001', 'SKU-EXTRA-PICKUP', 'CUST-001')`,
     )
     await agent
       .post('/api/inventories')
       .send({
-        id: 'INV-PICKUP-DUP',
+        id: 'INV-PICKUP-EXTRA',
         warehouseId: 'WH-001',
-        productId: 'SKU-DUP-PICKUP',
+        productId: 'SKU-EXTRA-PICKUP',
         onHandQtyTon: 10,
         balanceDate: '2026-05-08',
       })
@@ -104,34 +142,22 @@ describe('customer order xlsx import', () => {
       .expect(200)
     const workbook = await loadWorkbook(response.body)
     const sheet = workbook.worksheets[0]
-    expect(sheet.getColumn(6).hidden).toBe(true)
-    expect(sheet.getRow(1).getCell(6).value).toBe('产品系统ID')
-    let foundDuplicateProductRow = false
+    expect(sheet.getRow(1).values).toEqual([undefined, '仓库名称', 'SKU 名称', '出货日期', '订单吨数', '备注'])
+    expect(sheet.getRow(1).getCell(6).value).toBeNull()
+    expect(sheet.getColumn(6).hidden).toBe(false)
+
+    let foundProductRow = false
+    let firstWarehouseRows = 0
     for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber += 1) {
       const row = sheet.getRow(rowNumber)
-      if (row.getCell(1).value === '上海仓' && row.getCell(6).value === 'SKU-DUP-PICKUP') {
-        row.getCell(3).value = '20260508'
-        row.getCell(4).value = 2
-        row.getCell(5).value = '隐藏 ID 回传'
-        foundDuplicateProductRow = true
-        break
+      if (row.getCell(1).value === '上海仓' && row.getCell(2).value === '土维艺起酥油') {
+        firstWarehouseRows += 1
+      }
+      if (row.getCell(1).value === '上海仓' && row.getCell(2).value === '额外测试起酥油') {
+        foundProductRow = true
       }
     }
-    expect(foundDuplicateProductRow).toBe(true)
-    const buffer = Buffer.from(await workbook.xlsx.writeBuffer())
-
-    await agent
-      .post('/api/customer-orders/import/confirm?customerId=CUST-001')
-      .attach('file', buffer, 'orders.xlsx')
-      .expect(200)
-
-    const imported = await pool.query<{ count: string }>(
-      `select count(*)::text as count
-       from actual_pickups
-       where product_id = 'SKU-DUP-PICKUP'
-         and warehouse_id = 'WH-001'
-         and outbound_date = '2026-05-08'`,
-    )
-    expect(imported.rows[0].count).toBe('1')
+    expect(foundProductRow).toBe(true)
+    expect(firstWarehouseRows).toBe(14)
   })
 })

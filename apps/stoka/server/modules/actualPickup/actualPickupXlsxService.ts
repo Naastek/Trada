@@ -6,11 +6,14 @@ import type { Queryable, TransactionCapable } from '../../shared/types'
 import { createCustomerOrder } from './actualPickupService'
 import { logOperation } from '../operationLog/operationLogService'
 
-const headers = ['仓库名称', 'SKU 编码', '出货日期', '订单吨数', '备注'] as const
-const productIdHeader = '产品系统ID'
+const headers = ['仓库名称', 'SKU 名称', '出货日期', '订单吨数', '备注'] as const
+const legacyProductCodeHeader = 'SKU 编码'
+const legacyProductIdHeader = '产品系统ID'
 const importSource = 'xlsx_import'
+const templateRowsPerWarehouseSku = 14
 
 type HeaderName = (typeof headers)[number]
+type ProductColumnMode = 'name' | 'code'
 
 type MasterRow = {
   customer_id: string
@@ -108,8 +111,8 @@ function quantityValue(cell: ExcelJS.Cell): number | null | 'invalid' {
   return parsed
 }
 
-function masterKey(warehouseName: string, productCode: string) {
-  return `${warehouseName.trim()}\u0000${productCode.trim()}`
+function masterKey(warehouseName: string, productText: string) {
+  return `${warehouseName.trim()}\u0000${productText.trim()}`
 }
 
 function masterProductIdKey(warehouseName: string, productId: string) {
@@ -145,23 +148,35 @@ export async function createActualPickupTemplateWorkbook(pool: Queryable, custom
   const workbook = new ExcelJS.Workbook()
   const sheet = workbook.addWorksheet('客户订单')
   sheet.addRow([...headers])
-  sheet.getRow(1).getCell(headers.length + 1).value = productIdHeader
   for (const row of await getMasterRows(pool, customerId)) {
-    sheet.addRow([
-      row.warehouse_name,
-      row.product_code,
-      '',
-      '',
-      '',
-      row.product_id,
-    ])
+    for (let index = 0; index < templateRowsPerWarehouseSku; index += 1) {
+      sheet.addRow([
+        row.warehouse_name,
+        row.product_name,
+        '',
+        '',
+        '',
+      ])
+    }
   }
   sheet.columns.forEach((column) => {
     column.width = 18
   })
   sheet.getColumn(3).width = 14
-  sheet.getColumn(headers.length + 1).hidden = true
   sheet.getRow(1).font = { bold: true }
+
+  const instructions = workbook.addWorksheet('填写说明')
+  instructions.addRows([
+    ['字段', '说明'],
+    ['SKU 名称', '使用模板预填的 SKU 名称，不需要填写 SKU 编码或系统 ID。'],
+    ['出货日期', '一行代表一个出货日期；同一仓库和同一 SKU 如果有多个日期，请占用多行分别填写。'],
+    ['订单吨数', '填写该仓库、该 SKU、该出货日期对应的订单吨数。'],
+    ['空行', '没有用到的预留行保持空白即可，上传时会自动跳过。'],
+    ['覆盖规则', '确认上传时会按客户、仓库、SKU、出货日期覆盖同键旧订单。'],
+  ])
+  instructions.columns = [{ width: 14 }, { width: 76 }]
+  instructions.getRow(1).font = { bold: true }
+
   const buffer = await workbook.xlsx.writeBuffer()
   return Buffer.from(buffer)
 }
@@ -191,16 +206,22 @@ async function parseWorkbook(pool: Queryable, customerId: string, buffer: Buffer
   if (!sheet) badRequest('客户订单模板没有工作表')
 
   const masterRows = await getMasterRows(pool, customerId)
-  const masters = new Map<string, MasterRow>()
+  const mastersByName = new Map<string, MasterRow>()
+  const mastersByCode = new Map<string, MasterRow>()
   const mastersByProductId = new Map<string, MasterRow>()
-  const ambiguousKeys = new Set<string>()
+  const ambiguousNameKeys = new Set<string>()
+  const ambiguousCodeKeys = new Set<string>()
   for (const row of masterRows) {
-    const key = masterKey(row.warehouse_name, row.product_code)
-    if (masters.has(key)) ambiguousKeys.add(key)
-    masters.set(key, row)
+    const nameKey = masterKey(row.warehouse_name, row.product_name)
+    const codeKey = masterKey(row.warehouse_name, row.product_code)
+    if (mastersByName.has(nameKey)) ambiguousNameKeys.add(nameKey)
+    if (mastersByCode.has(codeKey)) ambiguousCodeKeys.add(codeKey)
+    mastersByName.set(nameKey, row)
+    mastersByCode.set(codeKey, row)
     mastersByProductId.set(masterProductIdKey(row.warehouse_name, row.product_id), row)
   }
   const headerMap = new Map<HeaderName, number>()
+  const productColumn = { mode: 'name' as ProductColumnMode }
   let productIdColumn: number | null = null
   const unknownHeaders: string[] = []
   sheet.getRow(1).eachCell((cell, columnNumber) => {
@@ -208,7 +229,11 @@ async function parseWorkbook(pool: Queryable, customerId: string, buffer: Buffer
     if (!text) return
     if ((headers as readonly string[]).includes(text)) {
       headerMap.set(text as HeaderName, columnNumber)
-    } else if (text === productIdHeader) {
+      if (text === 'SKU 名称') productColumn.mode = 'name'
+    } else if (text === legacyProductCodeHeader && !headerMap.has('SKU 名称')) {
+      headerMap.set('SKU 名称', columnNumber)
+      productColumn.mode = 'code'
+    } else if (text === legacyProductIdHeader) {
       productIdColumn = columnNumber
     } else {
       unknownHeaders.push(text)
@@ -229,37 +254,45 @@ async function parseWorkbook(pool: Queryable, customerId: string, buffer: Buffer
   for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber += 1) {
     const row = sheet.getRow(rowNumber)
     const warehouseName = cellText(row.getCell(headerMap.get('仓库名称') ?? 1))
-    const productCode = cellText(row.getCell(headerMap.get('SKU 编码') ?? 2))
+    const productText = cellText(row.getCell(headerMap.get('SKU 名称') ?? 2))
     const outboundDate = dateText(row.getCell(headerMap.get('出货日期') ?? 3).value)
     const qtyTon = quantityValue(row.getCell(headerMap.get('订单吨数') ?? 4))
     const remark = cellText(row.getCell(headerMap.get('备注') ?? 5))
     const productId = productIdColumn ? cellText(row.getCell(productIdColumn)) : ''
+    const productColumnMode = productColumn.mode
+    const productLabel = productColumnMode === 'code' ? 'SKU 编码' : 'SKU 名称'
 
-    if (!warehouseName && !productCode && !outboundDate && qtyTon === null && !remark) {
+    if (!warehouseName && !productText && !outboundDate && qtyTon === null && !remark) {
       continue
     }
-    if ((warehouseName || productCode) && !outboundDate && qtyTon === null && !remark) {
+    if ((warehouseName || productText) && !outboundDate && qtyTon === null && !remark) {
       continue
     }
     totalRows += 1
 
-    const lookupKey = masterKey(warehouseName, productCode)
+    const lookupKey = masterKey(warehouseName, productText)
     const masterById = productId ? mastersByProductId.get(masterProductIdKey(warehouseName, productId)) : null
     if (productId && !masterById) {
       errors.push({ rowNumber, message: '产品系统标识不属于当前客户可用主数据' })
       continue
     }
-    if (masterById && productCode && masterById.product_code.trim() !== productCode.trim()) {
-      errors.push({ rowNumber, message: '产品系统标识与 SKU 编码不匹配' })
+    if (
+      masterById
+      && productText
+      && (productColumnMode === 'code' ? masterById.product_code.trim() : masterById.product_name.trim()) !== productText.trim()
+    ) {
+      errors.push({ rowNumber, message: `产品系统标识与 ${productLabel} 不匹配` })
       continue
     }
-    const master = masterById ?? masters.get(lookupKey)
+    const masterMap = productColumnMode === 'code' ? mastersByCode : mastersByName
+    const ambiguousKeys = productColumnMode === 'code' ? ambiguousCodeKeys : ambiguousNameKeys
+    const master = masterById ?? masterMap.get(lookupKey)
     if (!master) {
-      errors.push({ rowNumber, message: '仓库或 SKU 编码不属于当前客户可用主数据' })
+      errors.push({ rowNumber, message: `仓库或 ${productLabel} 不属于当前客户可用主数据` })
       continue
     }
     if (!masterById && ambiguousKeys.has(lookupKey)) {
-      errors.push({ rowNumber, message: '当前客户存在重复 SKU 编码，请联系管理员修复 SKU 编码后再导入' })
+      errors.push({ rowNumber, message: `当前客户存在重复 ${productLabel}，请联系管理员修复 ${productLabel} 后再导入` })
       continue
     }
     if (!outboundDate) {
