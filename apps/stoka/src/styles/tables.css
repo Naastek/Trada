@@ -200,6 +200,10 @@
   opacity: 0.82;
 }
 
+.data-row--editing td {
+  background: var(--color-surface-alt);
+}
+
 .row-actions {
   display: inline-flex;
   align-items: center;

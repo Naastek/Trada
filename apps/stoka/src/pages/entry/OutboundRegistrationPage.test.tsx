@@ -55,11 +55,11 @@ describe('OutboundRegistrationPage', () => {
     vi.unstubAllGlobals()
   })
 
-  it('saves customer orders through the forecast endpoint', async () => {
+  it('edits customer orders inline from the records table', async () => {
     const user = userEvent.setup()
     const fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
       const href = String(url)
-      if (href.endsWith('/api/customer-orders') && init?.method === 'POST') {
+      if (href.endsWith('/api/customer-orders/PICKUP-001') && init?.method === 'PATCH') {
         return jsonResponse({ row: pickupRow }, 201)
       }
       return jsonResponse({ rows: [] })
@@ -70,13 +70,34 @@ describe('OutboundRegistrationPage', () => {
 
     render(<OutboundRegistrationPage data={data} reload={reload} onRecalculate={recalculate} />)
 
-    await user.selectOptions(screen.getByLabelText('港口大仓'), 'WH-001')
-    await user.selectOptions(screen.getByLabelText('SKU'), 'SKU-001')
-    await user.type(screen.getByLabelText('订单吨数'), '12')
-    await user.click(screen.getByRole('button', { name: '保存客户订单' }))
+    expect(screen.queryByRole('heading', { name: '客户订单录入' })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('订单吨数')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '编辑订单' }))
+    expect(screen.getByLabelText('编辑港口大仓')).toHaveValue('WH-001')
+    expect(screen.getByLabelText('编辑 SKU')).toHaveValue('SKU-001')
+    await user.clear(screen.getByLabelText('编辑出货日期'))
+    await user.type(screen.getByLabelText('编辑出货日期'), '2026-05-12')
+    await user.clear(screen.getByLabelText('编辑订单吨数'))
+    await user.type(screen.getByLabelText('编辑订单吨数'), '16')
+    await user.type(screen.getByLabelText('编辑备注'), '临时调整')
+    await user.click(screen.getByRole('button', { name: '保存订单' }))
 
     await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/api/customer-orders'), expect.objectContaining({ method: 'POST' }))
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('/api/customer-orders/PICKUP-001'),
+        expect.objectContaining({
+          method: 'PATCH',
+          body: JSON.stringify({
+            customerId: 'CUST-001',
+            warehouseId: 'WH-001',
+            productId: 'SKU-001',
+            outboundDate: '2026-05-12',
+            qtyTon: '16',
+            remark: '临时调整',
+          }),
+        }),
+      )
     })
     expect(recalculate).toHaveBeenCalledTimes(1)
     expect(reload).toHaveBeenCalledTimes(1)
@@ -91,7 +112,7 @@ describe('OutboundRegistrationPage', () => {
     expect(screen.getByText('已过期')).toBeInTheDocument()
   })
 
-  it('keeps customer order template actions in the entry panel and uses a segmented customer selector', async () => {
+  it('keeps customer order template actions in the records panel and uses a segmented customer selector', async () => {
     const user = userEvent.setup()
     const twoCustomerData: AppData = {
       ...data,
@@ -115,11 +136,12 @@ describe('OutboundRegistrationPage', () => {
     expect(within(customerGroup).getByRole('button', { name: '正新鸡排' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.queryByRole('combobox', { name: '客户' })).not.toBeInTheDocument()
 
-    const entryPanel = screen.getByRole('heading', { name: '客户订单录入' }).closest('section')
-    expect(entryPanel).not.toBeNull()
-    expect(within(entryPanel as HTMLElement).getByRole('button', { name: '下载订单模板' })).toBeInTheDocument()
-    expect(within(entryPanel as HTMLElement).getByRole('button', { name: '上传订单数据' })).toBeInTheDocument()
-    await user.click(within(entryPanel as HTMLElement).getByRole('button', { name: '下载订单模板' }))
+    expect(screen.queryByRole('heading', { name: '客户订单录入' })).not.toBeInTheDocument()
+    const recordsPanel = screen.getByRole('heading', { name: '客户订单记录' }).closest('section')
+    expect(recordsPanel).not.toBeNull()
+    expect(within(recordsPanel as HTMLElement).getByRole('button', { name: '下载订单模板' })).toBeInTheDocument()
+    expect(within(recordsPanel as HTMLElement).getByRole('button', { name: '上传订单数据' })).toBeInTheDocument()
+    await user.click(within(recordsPanel as HTMLElement).getByRole('button', { name: '下载订单模板' }))
     expect(vi.mocked(downloadXlsx)).toHaveBeenCalledWith(
       '/api/customer-orders/template?customerId=CUST-002',
       'stoka-customer-order-template-CUST-002.xlsx',
@@ -162,8 +184,8 @@ describe('OutboundRegistrationPage', () => {
 
     const customerGroup = screen.getByRole('group', { name: '客户' })
     await user.click(within(customerGroup).getByRole('button', { name: '正新鸡排' }))
-    const entryPanel = screen.getByRole('heading', { name: '客户订单录入' }).closest('section')
-    await user.click(within(entryPanel as HTMLElement).getByRole('button', { name: '上传订单数据' }))
+    const recordsPanel = screen.getByRole('heading', { name: '客户订单记录' }).closest('section')
+    await user.click(within(recordsPanel as HTMLElement).getByRole('button', { name: '上传订单数据' }))
     await user.upload(screen.getByLabelText('已填写订单数据文件'), new File(['xlsx'], 'orders.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
     await user.click(screen.getByRole('button', { name: '预检订单数据' }))
 
