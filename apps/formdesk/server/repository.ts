@@ -306,6 +306,71 @@ function usesPreviousInitialPassword(passwordHash: string): boolean {
   return previousInitialPasswords.some((password) => verifyPassword(password, passwordHash))
 }
 
+function quoteSqlIdentifier(identifier: string): string {
+  return `"${identifier.replaceAll('"', '""')}"`
+}
+
+function hasUniqueCustomerNameConstraint(db: DatabaseSync): boolean {
+  const indexes = db.prepare('pragma index_list(customers)').all() as Array<{
+    name: string
+    unique: number
+  }>
+
+  return indexes.some((index) => {
+    if (!Number(index.unique)) {
+      return false
+    }
+
+    const columns = db.prepare(`pragma index_info(${quoteSqlIdentifier(index.name)})`).all() as Array<{
+      name: string
+    }>
+
+    return columns.length === 1 && columns[0]?.name === 'name'
+  })
+}
+
+function removeGlobalCustomerNameConstraint(db: DatabaseSync) {
+  if (!hasUniqueCustomerNameConstraint(db)) {
+    return
+  }
+
+  db.exec('pragma foreign_keys = off')
+  try {
+    db.exec(`
+      create table customers_without_global_name_unique (
+        id text primary key,
+        name text not null,
+        short_name text not null default '',
+        created_by_user_id text not null default '',
+        pickup_service_company_id text not null default '',
+        delivery_service_company_id text not null default ''
+      );
+
+      insert into customers_without_global_name_unique(
+        id,
+        name,
+        short_name,
+        created_by_user_id,
+        pickup_service_company_id,
+        delivery_service_company_id
+      )
+      select
+        id,
+        name,
+        short_name,
+        created_by_user_id,
+        pickup_service_company_id,
+        delivery_service_company_id
+      from customers;
+
+      drop table customers;
+      alter table customers_without_global_name_unique rename to customers;
+    `)
+  } finally {
+    db.exec('pragma foreign_keys = on')
+  }
+}
+
 function ensureSchema(db: DatabaseSync) {
   db.exec(`
     pragma foreign_keys = on;
@@ -354,7 +419,7 @@ function ensureSchema(db: DatabaseSync) {
 
     create table if not exists customers (
       id text primary key,
-      name text not null unique,
+      name text not null,
       short_name text not null default '',
       created_by_user_id text not null default '',
       pickup_service_company_id text not null default '',
@@ -485,6 +550,9 @@ function ensureSchema(db: DatabaseSync) {
   if (!customerColumns.includes('created_by_user_id')) {
     db.exec("alter table customers add column created_by_user_id text not null default ''")
   }
+
+  removeGlobalCustomerNameConstraint(db)
+  db.exec('create unique index if not exists customers_name_creator_unique on customers(name, created_by_user_id)')
 
   const contractColumns = (
     db.prepare('pragma table_info(contracts)').all() as Array<{ name: string }>

@@ -535,6 +535,57 @@ describe('createApp', () => {
     )
   })
 
+  it('migrates legacy global customer-name uniqueness to creator-scoped uniqueness', () => {
+    const sqlitePath = join(tempDir, 'legacy-customer-name.sqlite')
+    repository.close()
+
+    const db = new DatabaseSync(sqlitePath)
+    db.exec(`
+      create table customers (
+        id text primary key,
+        name text not null unique,
+        short_name text not null default ''
+      );
+    `)
+    db.prepare('insert into customers(id, name, short_name) values(?, ?, ?)').run(
+      'customer-legacy',
+      '历史客户有限公司',
+      '历史客户',
+    )
+    db.close()
+
+    repository = createRepository({ sqlitePath })
+
+    const operatorA = repository.createUser({
+      username: 'legacy-a',
+      name: '旧库用户A',
+      role: 'user',
+      customerIds: [],
+    })
+    const customerA = repository.createRecord('customers', {
+      name: '迁移同名客户有限公司',
+      shortName: '迁移同名',
+    }, operatorA)
+    const operatorB = repository.createUser({
+      username: 'legacy-b',
+      name: '旧库用户B',
+      role: 'user',
+      customerIds: [],
+    })
+    const customerB = repository.createRecord('customers', {
+      name: '迁移同名客户有限公司',
+      shortName: '迁移同名',
+    }, operatorB)
+
+    expect(customerB.id).not.toBe(customerA.id)
+    expect(repository.listMasterData(repository.getUserByUsername('legacy-a') ?? undefined).customers).toEqual([
+      expect.objectContaining({ id: customerA.id, name: '迁移同名客户有限公司' }),
+    ])
+    expect(repository.listMasterData(repository.getUserByUsername('legacy-b') ?? undefined).customers).toEqual([
+      expect.objectContaining({ id: customerB.id, name: '迁移同名客户有限公司' }),
+    ])
+  })
+
   it('keeps the default admin username disabled while the canonical admin remains junyu', async () => {
     const sqlitePath = join(tempDir, 'test.sqlite')
     repository.close()
@@ -1045,6 +1096,65 @@ describe('createApp', () => {
     expect(adminAfterCreate.body.masterData.customers).toContainEqual(
       expect.objectContaining({ id: createdCustomer.body.id, name: '自授权客户有限公司' }),
     )
+  })
+
+  it('allows separate operators to create same-name customers when records are not shared by default', async () => {
+    const app = createApp(repository, { sessionCookieName: 'test_session' })
+    repository.createUser({
+      username: 'operator-a',
+      name: '操作员A',
+      role: 'user',
+      customerIds: [],
+    })
+    repository.createUser({
+      username: 'operator-b',
+      name: '操作员B',
+      role: 'user',
+      customerIds: [],
+    })
+
+    const operatorA = request.agent(app)
+    await operatorA
+      .post('/api/auth/login')
+      .send({ username: 'operator-a', password: initialPasswordFor('operator-a') })
+      .expect(200)
+    const customerA = await operatorA
+      .post('/api/master-data/customers')
+      .send({ name: '同名客户有限公司', shortName: '同名客户' })
+      .expect(201)
+
+    const operatorB = request.agent(app)
+    await operatorB
+      .post('/api/auth/login')
+      .send({ username: 'operator-b', password: initialPasswordFor('operator-b') })
+      .expect(200)
+    const customerB = await operatorB
+      .post('/api/master-data/customers')
+      .send({ name: '同名客户有限公司', shortName: '同名客户' })
+      .expect(201)
+
+    expect(customerB.body.id).not.toBe(customerA.body.id)
+
+    const operatorABootstrap = await operatorA.get('/api/bootstrap').expect(200)
+    expect(operatorABootstrap.body.masterData.customers).toEqual([
+      expect.objectContaining({ id: customerA.body.id, name: '同名客户有限公司' }),
+    ])
+
+    const operatorBBootstrap = await operatorB.get('/api/bootstrap').expect(200)
+    expect(operatorBBootstrap.body.masterData.customers).toEqual([
+      expect.objectContaining({ id: customerB.body.id, name: '同名客户有限公司' }),
+    ])
+
+    const admin = request.agent(app)
+    await admin.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
+    const adminBootstrap = await admin.get('/api/bootstrap').expect(200)
+    const sameNameCustomers = adminBootstrap.body.masterData.customers.filter(
+      (customer: { name: string }) => customer.name === '同名客户有限公司',
+    )
+
+    expect(sameNameCustomers).toHaveLength(2)
+    expect(sameNameCustomers).toContainEqual(expect.objectContaining({ id: customerA.body.id }))
+    expect(sameNameCustomers).toContainEqual(expect.objectContaining({ id: customerB.body.id }))
   })
 
   it('stores contract added dates and returns newest contracts first', async () => {
