@@ -177,6 +177,33 @@ describe('buildDocumentHtml', () => {
     expect(html).toContain('发货方盖章')
   })
 
+  it('prints delivery detail rows with product, seal and remark columns only', () => {
+    const html = buildDocumentHtml(resolveDocument(bootstrap, draft), 'delivery')
+    const detailHtml = html.slice(html.lastIndexOf('<section class="delivery-sheet__detail-wrap">'))
+    const headerHtml = detailHtml.match(/<thead>\s*<tr>([\s\S]*?)<\/tr>\s*<\/thead>/)?.[1] ?? ''
+    const firstDetailRow = detailHtml.match(/<tr>\s*<td>1<\/td>([\s\S]*?)<\/tr>/)?.[1] ?? ''
+
+    expect(headerHtml).toContain('<th>序号</th>')
+    expect(headerHtml).toContain('<th>品名</th>')
+    expect(headerHtml).toContain('<th>规格</th>')
+    expect(headerHtml).toContain('<th>单位</th>')
+    expect(headerHtml).toContain('<th>数量</th>')
+    expect(headerHtml).toContain('<th>签封号</th>')
+    expect(headerHtml).toContain('<th>备注</th>')
+    expect(headerHtml).not.toContain('<th>司机</th>')
+    expect(headerHtml).not.toContain('<th>车型</th>')
+    expect(headerHtml).not.toContain('<th>车号</th>')
+    expect(headerHtml).not.toContain('<th>电话</th>')
+    expect(headerHtml).not.toContain('<th>身份证</th>')
+    expect(firstDetailRow).toContain('1个')
+    expect(firstDetailRow).toContain('到仓联系接收人')
+    expect(firstDetailRow).not.toContain('李强')
+    expect(firstDetailRow).not.toContain('冷藏车')
+    expect(firstDetailRow).not.toContain('沪A12345')
+    expect(firstDetailRow).not.toContain('13700000000')
+    expect(firstDetailRow).not.toContain('310101199001011234')
+  })
+
   it('preserves original static PDF slash placeholders for empty quantity cells', () => {
     const html = buildDocumentHtml(
       resolveDocument(bootstrap, {

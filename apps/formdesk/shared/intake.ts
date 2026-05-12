@@ -11,6 +11,7 @@ export interface ParsedRawInput {
   phone: string
   idCard: string
   sealNumber: string
+  notes: string
 }
 
 function matchValue(source: string, pattern: RegExp): string {
@@ -24,6 +25,7 @@ const knownFieldLabels = [
   '合同号',
   '合同',
   '日期',
+  '提货日期',
   '起止地',
   '车牌',
   '车辆',
@@ -43,6 +45,7 @@ const knownFieldLabels = [
   '铅封',
   '封号',
   '运价',
+  '备注',
 ]
 
 function escapeRegExp(value: string): string {
@@ -97,6 +100,7 @@ function normalizeSealQuantity(value: string): string {
 export function parseRawInput(rawInput: string): ParsedRawInput {
   const compact = rawInput.replace(/\s+/g, ' ').trim()
   const labeledDate = matchLabeledField(rawInput, ['日期'])
+  const labeledPickupDate = matchLabeledField(rawInput, ['提货日期'])
   const labeledRoute = matchLabeledField(rawInput, ['起止地'])
   const labeledShipmentQuantity = matchLabeledField(rawInput, ['装运数量'])
   const labeledVehicleNumber = matchLabeledField(rawInput, ['车号', '车牌', '车辆', '汽车号'])
@@ -106,9 +110,10 @@ export function parseRawInput(rawInput: string): ParsedRawInput {
   const labeledIdCard = matchLabeledField(rawInput, ['身份证', '身份证号'])
   const labeledSealNumber = matchLabeledField(rawInput, ['签封号', '铅封号', '签封', '铅封', '封号'])
   const labeledContractNumber = matchLabeledField(rawInput, ['合同', '合同号', '合同编号'])
+  const labeledNotes = matchLabeledField(rawInput, ['备注'])
   const date =
-    matchValue(labeledDate ?? compact, /(\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}日?)/) ||
-    matchValue(labeledDate ?? compact, /(\d{1,2}月\d{1,2}日)/)
+    matchValue(labeledDate ?? labeledPickupDate ?? compact, /(\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}日?)/) ||
+    matchValue(labeledDate ?? labeledPickupDate ?? compact, /(\d{1,2}月\d{1,2}日)/)
   const phone =
     labeledPhone !== null
       ? matchValue(labeledPhone, /(1[3-9]\d{9})/)
@@ -166,5 +171,6 @@ export function parseRawInput(rawInput: string): ParsedRawInput {
     phone,
     idCard,
     sealNumber,
+    notes: labeledNotes ?? '',
   }
 }

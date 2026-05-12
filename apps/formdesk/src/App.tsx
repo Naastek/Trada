@@ -143,7 +143,8 @@ const RAW_INPUT_TEMPLATE = `产品：
 电话：
 身份证：
 运价：
-铅封号：？个`
+铅封号：？个
+备注：随货 COA`
 
 const BLANK_PREVIEW_VALUE = '\u200b'
 const APP_NAME = 'FormDesk'
@@ -2134,6 +2135,7 @@ function DraftWorkbench({
                 <h3>其他信息</h3>
                 <div className="form-grid form-grid--dense form-grid--document">
                   <TextField label="铅封号" value={draft.sealNumber} onChange={(value) => updateDraft('sealNumber', value)} highlight={hasMissingField('铅封号')} readOnly={isReadOnly} />
+                  <TextField label="备注" value={draft.deliveryNotes} onChange={(value) => updateDraft('deliveryNotes', value)} readOnly={isReadOnly} />
                   <TextField label="填表日期" type="date" value={draft.fillDate} onChange={(value) => updateDraft('fillDate', value)} highlight={hasMissingField('填表日期')} readOnly={isReadOnly} />
                   <TextField label="负责人签字" value={bootstrap.documentDefaults.operatorName} onChange={() => undefined} readOnly />
                   <TextField label="联系电话" value={bootstrap.documentDefaults.operatorPhone} onChange={() => undefined} readOnly />

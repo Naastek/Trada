@@ -675,6 +675,7 @@ describe('App', () => {
     expect(screen.getByLabelText('收货仓')).toHaveValue('')
     expect(screen.getByLabelText('客户收货时间').closest('.field')).toHaveClass('field--optional')
     expect(screen.getByLabelText('客户收货时间').closest('.field')).not.toHaveClass('field--missing')
+    expect(screen.getByLabelText('备注')).toHaveValue('')
     expect(screen.getByLabelText('负责人签字')).toHaveValue('陈经理')
     expect(screen.getByLabelText('联系电话')).toHaveValue('13800000000')
 
@@ -807,7 +808,15 @@ describe('App', () => {
     expect(container.querySelector('.paper-sheet.delivery-sheet')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '提货单第1行产品：点击选择' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '提货单第2行车牌号：点击填写' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '送货单第2行司机：点击填写' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '送货单第2行备注：点击填写' })).toBeInTheDocument()
+    const deliveryDetailHeader = container.querySelector('.delivery-sheet__detail thead')?.textContent ?? ''
+    expect(deliveryDetailHeader).toContain('签封号')
+    expect(deliveryDetailHeader).toContain('备注')
+    expect(deliveryDetailHeader).not.toContain('司机')
+    expect(deliveryDetailHeader).not.toContain('车型')
+    expect(deliveryDetailHeader).not.toContain('车号')
+    expect(deliveryDetailHeader).not.toContain('电话')
+    expect(deliveryDetailHeader).not.toContain('身份证')
     expect(screen.getByText('发运信息')).toBeInTheDocument()
     expect(container.querySelector('.delivery-sheet')).toHaveTextContent('运输信息')
   })
@@ -1517,11 +1526,12 @@ describe('App', () => {
 电话：15376122555
 身份证：372926198610073915
 运价：待定
-铅封号：(1个)`,
+铅封号：(1个)
+备注：随货 COA`,
     )
     await userEvent.click(screen.getByRole('button', { name: '识别填入' }))
 
-    expect(screen.getByText('识别填入 9/9 项，还有 0 项未填入。')).toBeInTheDocument()
+    expect(screen.getByText('识别填入 10/10 项，还有 0 项未填入。')).toBeInTheDocument()
     expect(screen.getByLabelText('提货日期')).toHaveValue('2026-04-02')
     expect(screen.getByLabelText('到货日期')).toHaveValue('2026-04-03')
     expect(screen.getByLabelText('到货偏移天数')).toHaveValue(1)
@@ -1536,6 +1546,7 @@ describe('App', () => {
     expect(screen.getByLabelText('司机电话')).toHaveValue('15376122555')
     expect(screen.getByLabelText('司机身份证')).toHaveValue('372926198610073915')
     expect(screen.getByLabelText('铅封号')).toHaveValue('一个')
+    expect(screen.getByLabelText('备注')).toHaveValue('随货 COA')
     expect(screen.getAllByPlaceholderText('提货吨数')[0]).toHaveValue('')
     expect(screen.getAllByPlaceholderText('装运数量')[0]).toHaveValue('1875')
     expect(screen.getByLabelText('客户').closest('.field')).toHaveClass('field--missing')
@@ -1611,7 +1622,8 @@ describe('App', () => {
 电话：
 身份证：
 运价：
-铅封号：？个`)
+铅封号：？个
+备注：随货 COA`)
     expect(screen.getByText('模板已复制。')).toBeInTheDocument()
   })
 

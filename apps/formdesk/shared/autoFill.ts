@@ -198,6 +198,10 @@ export function recognizeDraftFromRawInput(
     next.sealNumber = parsed.sealNumber
   }
 
+  if (parsed.notes) {
+    next.deliveryNotes = parsed.notes
+  }
+
   const recognizedItems = [
     customer,
     upstreamCompany,
@@ -212,6 +216,7 @@ export function recognizeDraftFromRawInput(
     parsed.phone,
     parsed.idCard,
     parsed.sealNumber,
+    parsed.notes,
   ].filter(Boolean)
   const filledItems = [
     customer ? next.customerId : '',
@@ -227,6 +232,7 @@ export function recognizeDraftFromRawInput(
     parsed.phone ? next.driverPhone : '',
     parsed.idCard ? next.driverIdCard : '',
     parsed.sealNumber ? next.sealNumber : '',
+    parsed.notes ? next.deliveryNotes : '',
   ].filter(Boolean)
 
   return {

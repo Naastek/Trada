@@ -113,7 +113,11 @@ function buildPickupRowsHtml(
     .join('')
 }
 
-function buildDeliveryRowsHtml(lineItems: ResolvedDocumentLineItem[], sealNumber: string): string {
+function buildDeliveryRowsHtml(
+  lineItems: ResolvedDocumentLineItem[],
+  sealNumber: string,
+  deliveryNotes: string,
+): string {
   return Array.from({ length: 4 }, (_, index) => lineItems[index] ?? createEmptyResolvedLineItem())
     .map((lineItem, index) => {
       const hasLineContent = Boolean(lineItem.productId)
@@ -126,12 +130,8 @@ function buildDeliveryRowsHtml(lineItems: ResolvedDocumentLineItem[], sealNumber
           <td>${renderValue(lineItem.productSpecification === '/' ? '' : lineItem.productSpecification)}</td>
           <td>${renderValue(lineItem.productUnit === '/' ? '' : lineItem.productUnit)}</td>
           <td>${renderValue(lineItem.shipmentQuantity)}</td>
-          <td>${renderSharedCell ? renderValue(slash(lineItem.driverName)) : '&nbsp;'}</td>
-          <td>${renderSharedCell ? renderValue(slash(lineItem.vehicleType)) : '&nbsp;'}</td>
-          <td>${renderSharedCell ? renderValue(slash(lineItem.vehicleNumber)) : '&nbsp;'}</td>
-          <td>${renderSharedCell ? renderValue(slash(lineItem.driverPhone)) : '&nbsp;'}</td>
-          <td>${renderSharedCell ? renderValue(slash(lineItem.driverIdCard)) : '&nbsp;'}</td>
           <td>${renderSharedCell ? renderValue(slash(sealNumber)) : '&nbsp;'}</td>
+          <td class="paper-cell--wrap">${renderSharedCell ? renderValue(slash(deliveryNotes)) : '&nbsp;'}</td>
         </tr>
       `
     })
@@ -355,12 +355,8 @@ function buildDeliveryHtml(resolved: ResolvedDocumentDraft): string {
               <col class="delivery-sheet__col delivery-sheet__col--spec" />
               <col class="delivery-sheet__col delivery-sheet__col--unit" />
               <col class="delivery-sheet__col delivery-sheet__col--quantity" />
-              <col class="delivery-sheet__col delivery-sheet__col--driver" />
-              <col class="delivery-sheet__col delivery-sheet__col--vehicle-type" />
-              <col class="delivery-sheet__col delivery-sheet__col--plate" />
-              <col class="delivery-sheet__col delivery-sheet__col--phone" />
-              <col class="delivery-sheet__col delivery-sheet__col--id-card" />
               <col class="delivery-sheet__col delivery-sheet__col--seal" />
+              <col class="delivery-sheet__col delivery-sheet__col--notes" />
             </colgroup>
             <thead>
               <tr>
@@ -369,20 +365,16 @@ function buildDeliveryHtml(resolved: ResolvedDocumentDraft): string {
                 <th>规格</th>
                 <th>单位</th>
                 <th>数量</th>
-                <th>司机</th>
-                <th>车型</th>
-                <th>车号</th>
-                <th>电话</th>
-                <th>身份证</th>
-                <th>铅封号</th>
+                <th>签封号</th>
+                <th>备注</th>
               </tr>
             </thead>
             <tbody>
-              ${buildDeliveryRowsHtml(draft.lineItems, draft.sealNumber)}
+              ${buildDeliveryRowsHtml(draft.lineItems, draft.sealNumber, draft.notes)}
               <tr class="delivery-sheet__total-row">
                 <td colspan="4">合计</td>
                 <td>${renderValue(draft.totalShipmentQuantity)}</td>
-                <td colspan="6">&nbsp;</td>
+                <td colspan="2">&nbsp;</td>
               </tr>
             </tbody>
           </table>
@@ -763,17 +755,13 @@ function buildStyles(): string {
     .delivery-sheet__col--compact { width: 14%; }
     .delivery-sheet__col--receiver-title { width: 10%; }
     .delivery-sheet__col--mid { width: 18%; }
-    .delivery-sheet__col--seq { width: 3.6%; }
-    .delivery-sheet__col--product { width: 18%; }
-    .delivery-sheet__col--spec { width: 9.2%; }
-    .delivery-sheet__col--unit { width: 5.2%; }
-    .delivery-sheet__col--quantity { width: 7.2%; }
-    .delivery-sheet__col--driver { width: 6.8%; }
-    .delivery-sheet__col--vehicle-type { width: 8.2%; }
-    .delivery-sheet__col--plate { width: 9.6%; }
-    .delivery-sheet__col--phone { width: 10.6%; }
-    .delivery-sheet__col--id-card { width: 16.4%; }
-    .delivery-sheet__col--seal { width: 5.2%; }
+    .delivery-sheet__col--seq { width: 4%; }
+    .delivery-sheet__col--product { width: 25%; }
+    .delivery-sheet__col--spec { width: 12%; }
+    .delivery-sheet__col--unit { width: 7%; }
+    .delivery-sheet__col--quantity { width: 10%; }
+    .delivery-sheet__col--seal { width: 14%; }
+    .delivery-sheet__col--notes { width: 28%; }
 
     .delivery-sheet__detail tbody tr td {
       height: 1.08rem;

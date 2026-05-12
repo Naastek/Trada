@@ -155,6 +155,22 @@ describe('recognizeDraftFromRawInput', () => {
     expect(result.draftValues.lineItems[0].pickupTonnage).toBe('30吨')
   })
 
+  it('recognizes labeled remarks into delivery notes', () => {
+    const result = recognizeDraftFromRawInput(
+      bootstrap,
+      createBlankDraftValues(bootstrap, new Date('2026-04-27T12:00:00+08:00')),
+      `产品：起酥油
+提货日期：4月2日
+起止地：青岛-徐州
+装运数量：1875件
+备注：随货 COA`,
+    )
+
+    expect(result.draftValues.deliveryNotes).toBe('随货 COA')
+    expect(result.stats.recognizedCount).toBe(5)
+    expect(result.stats.matchedCount).toBe(5)
+  })
+
   it('does not fill an empty vehicle type from the next labeled field', () => {
     const result = recognizeDraftFromRawInput(
       bootstrap,

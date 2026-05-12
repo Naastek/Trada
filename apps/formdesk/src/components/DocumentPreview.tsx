@@ -1286,12 +1286,8 @@ function DeliverySheet({
               <col className="delivery-sheet__col delivery-sheet__col--spec" />
               <col className="delivery-sheet__col delivery-sheet__col--unit" />
               <col className="delivery-sheet__col delivery-sheet__col--quantity" />
-              <col className="delivery-sheet__col delivery-sheet__col--driver" />
-              <col className="delivery-sheet__col delivery-sheet__col--vehicle-type" />
-              <col className="delivery-sheet__col delivery-sheet__col--plate" />
-              <col className="delivery-sheet__col delivery-sheet__col--phone" />
-              <col className="delivery-sheet__col delivery-sheet__col--id-card" />
               <col className="delivery-sheet__col delivery-sheet__col--seal" />
+              <col className="delivery-sheet__col delivery-sheet__col--notes" />
             </colgroup>
             <thead>
               <tr>
@@ -1300,12 +1296,8 @@ function DeliverySheet({
                 <th>规格</th>
                 <th>单位</th>
                 <th>数量</th>
-                <th>司机</th>
-                <th>车型</th>
-                <th>车号</th>
-                <th>电话</th>
-                <th>身份证</th>
-                <th>铅封号</th>
+                <th>签封号</th>
+                <th>备注</th>
               </tr>
             </thead>
             <tbody>
@@ -1350,96 +1342,30 @@ function DeliverySheet({
                         onChangeField={onChangeField}
                       />
                     </td>
-                    <td>
-                      <EditablePreviewValue
-                        displayValue={hasSharedContent ? slash(lineItem.driverName) : ''}
-                        editorValue={lineItem.driverName === '/' ? '' : lineItem.driverName}
-                        editableField={editableField}
-                        emptyHint="点击填写"
-                        editor="text"
-                        field="driverName"
-                        fieldOptions={fieldOptions}
-                        fieldValues={fieldValues}
-                        label={`${rowLabel}司机`}
-                        missing={index === 0 && missingFor('driverName', lineItem.driverName)}
-                        slot={`delivery-row-${index + 1}-driver`}
-                        onActivateField={onActivateField}
-                        onChangeField={onChangeField}
-                      />
-                    </td>
-                    <td>
-                      <EditablePreviewValue
-                        displayValue={hasSharedContent ? slash(lineItem.vehicleType) : ''}
-                        editorValue={lineItem.vehicleType === '/' ? '' : lineItem.vehicleType}
-                        editableField={editableField}
-                        emptyHint="点击填写"
-                        editor="text"
-                        field="vehicleType"
-                        fieldOptions={fieldOptions}
-                        fieldValues={fieldValues}
-                        label={`${rowLabel}车型`}
-                        slot={`delivery-row-${index + 1}-vehicle-type`}
-                        onActivateField={onActivateField}
-                        onChangeField={onChangeField}
-                      />
-                    </td>
-                    <td>
-                      <EditablePreviewValue
-                        displayValue={hasSharedContent ? slash(lineItem.vehicleNumber) : ''}
-                        editorValue={lineItem.vehicleNumber === '/' ? '' : lineItem.vehicleNumber}
-                        editableField={editableField}
-                        emptyHint="点击填写"
-                        editor="text"
-                        field="vehicleNumber"
-                        fieldOptions={fieldOptions}
-                        fieldValues={fieldValues}
-                        label={`${rowLabel}车号`}
-                        missing={index === 0 && missingFor('vehicleNumber', lineItem.vehicleNumber)}
-                        slot={`delivery-row-${index + 1}-vehicle-number`}
-                        onActivateField={onActivateField}
-                        onChangeField={onChangeField}
-                      />
-                    </td>
-                    <td>
-                      <EditablePreviewValue
-                        displayValue={hasSharedContent ? slash(lineItem.driverPhone) : ''}
-                        editorValue={lineItem.driverPhone === '/' ? '' : lineItem.driverPhone}
-                        editableField={editableField}
-                        emptyHint="点击填写"
-                        editor="text"
-                        field="driverPhone"
-                        fieldOptions={fieldOptions}
-                        fieldValues={fieldValues}
-                        label={`${rowLabel}电话`}
-                        slot={`delivery-row-${index + 1}-driver-phone`}
-                        onActivateField={onActivateField}
-                        onChangeField={onChangeField}
-                      />
-                    </td>
-                    <td>
-                      <EditablePreviewValue
-                        displayValue={hasSharedContent ? slash(lineItem.driverIdCard) : ''}
-                        editorValue={lineItem.driverIdCard === '/' ? '' : lineItem.driverIdCard}
-                        editableField={editableField}
-                        emptyHint="点击填写"
-                        editor="text"
-                        field="driverIdCard"
-                        fieldOptions={fieldOptions}
-                        fieldValues={fieldValues}
-                        label={`${rowLabel}身份证`}
-                        slot={`delivery-row-${index + 1}-driver-id-card`}
-                        onActivateField={onActivateField}
-                        onChangeField={onChangeField}
-                      />
-                    </td>
                     <td>{renderStaticValue(hasSharedContent ? slash(draft.sealNumber) : '')}</td>
+                    <td className="paper-cell--wrap">
+                      <EditablePreviewValue
+                        displayValue={hasSharedContent ? slash(draft.notes) : ''}
+                        editorValue={draft.notes === '/' ? '' : draft.notes}
+                        editableField={editableField}
+                        emptyHint="点击填写"
+                        editor="text"
+                        field="deliveryNotes"
+                        fieldOptions={fieldOptions}
+                        fieldValues={fieldValues}
+                        label={`${rowLabel}备注`}
+                        slot={`delivery-row-${index + 1}-notes`}
+                        onActivateField={onActivateField}
+                        onChangeField={onChangeField}
+                      />
+                    </td>
                   </tr>
                 )
               })}
               <tr className="delivery-sheet__total-row">
                 <td colSpan={4}>合计</td>
                 <td>{renderStaticValue(draft.totalShipmentQuantity)}</td>
-                <td colSpan={6} />
+                <td colSpan={2} />
               </tr>
             </tbody>
           </table>

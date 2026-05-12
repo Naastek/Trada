@@ -1674,8 +1674,8 @@ button {
 
 .toast {
   position: fixed;
-  top: 18px;
-  right: 18px;
+  bottom: 24px;
+  left: 50%;
   width: min(420px, calc(100vw - 32px));
   max-width: 420px;
   padding: 14px 18px;
@@ -1685,6 +1685,7 @@ button {
   color: var(--color-text);
   box-shadow: var(--shadow-floating);
   backdrop-filter: blur(10px);
+  transform: translateX(-50%);
   animation: toast-slide-up 180ms ease-out;
   z-index: 100;
 }
@@ -1700,12 +1701,12 @@ button {
 @keyframes toast-slide-up {
   from {
     opacity: 0;
-    transform: translateY(-8px);
+    transform: translateX(-50%) translateY(8px);
   }
 
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translateX(-50%) translateY(0);
   }
 }
 
@@ -2209,17 +2210,13 @@ button {
 .delivery-sheet__col--compact { width: 14%; }
 .delivery-sheet__col--receiver-title { width: 10%; }
 .delivery-sheet__col--mid { width: 18%; }
-.delivery-sheet__col--seq { width: 3.6%; }
-.delivery-sheet__col--product { width: 18%; }
-.delivery-sheet__col--spec { width: 9.2%; }
-.delivery-sheet__col--unit { width: 5.2%; }
-.delivery-sheet__col--quantity { width: 7.2%; }
-.delivery-sheet__col--driver { width: 6.8%; }
-.delivery-sheet__col--vehicle-type { width: 8.2%; }
-.delivery-sheet__col--plate { width: 9.6%; }
-.delivery-sheet__col--phone { width: 10.6%; }
-.delivery-sheet__col--id-card { width: 16.4%; }
-.delivery-sheet__col--seal { width: 5.2%; }
+.delivery-sheet__col--seq { width: 4%; }
+.delivery-sheet__col--product { width: 25%; }
+.delivery-sheet__col--spec { width: 12%; }
+.delivery-sheet__col--unit { width: 7%; }
+.delivery-sheet__col--quantity { width: 10%; }
+.delivery-sheet__col--seal { width: 14%; }
+.delivery-sheet__col--notes { width: 28%; }
 
 .delivery-sheet__detail td[colspan='4'] {
   font-size: 0.72rem;
@@ -3006,8 +3003,8 @@ button {
   }
 
   .toast {
-    top: 14px;
-    right: 12px;
+    bottom: 14px;
+    left: 50%;
     width: calc(100vw - 24px);
     padding: 12px 14px;
   }
