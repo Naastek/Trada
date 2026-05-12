@@ -62,7 +62,7 @@ const defaultSplitTemplates = [
   {
     id: 'SPLIT-TPL-CUST-002-DEFAULT',
     customerId: 'CUST-002',
-    templateName: '默认模板',
+    templateName: '正新默认模板',
     seasonLabel: null,
     lines: [
       ['WH-006', '3.03'],

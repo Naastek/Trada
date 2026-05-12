@@ -85,7 +85,7 @@ describe('seed data', () => {
       })),
     ).toEqual([
       { customer_id: 'CUST-001', template_name: '默认模板', ratio_sum: 100 },
-      { customer_id: 'CUST-002', template_name: '默认模板', ratio_sum: 100 },
+      { customer_id: 'CUST-002', template_name: '正新默认模板', ratio_sum: 100 },
     ])
     expect(legacyTables.rows).toEqual([])
     expect(parameterLabels.rows).toEqual([
