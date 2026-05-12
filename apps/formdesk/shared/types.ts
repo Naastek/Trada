@@ -20,6 +20,17 @@ export interface CustomerRecord {
   deliveryServiceCompanyId?: string
 }
 
+export interface CustomerAssignmentUser {
+  id: string
+  username: string
+  name: string
+}
+
+export interface CustomerAssignmentsPayload {
+  users: CustomerAssignmentUser[]
+  assignments: Record<string, string[]>
+}
+
 export interface UpstreamCompanyRecord {
   id: string
   name: string

@@ -366,6 +366,35 @@ describe('App', () => {
         return new Response(JSON.stringify(users), { status: 200 })
       }
 
+      if (url.endsWith('/api/customer-assignments') && (!init?.method || init.method === 'GET')) {
+        return new Response(
+          JSON.stringify({
+            users: users.filter((user) => user.role === 'user').map(({ id, username, name }) => ({ id, username, name })),
+            assignments: {
+              'customer-tastient': ['user-jessie'],
+              'customer-fresh': ['user-lizizhao'],
+            },
+          }),
+          { status: 200 },
+        )
+      }
+
+      if (url.includes('/api/customer-assignments/') && init?.method === 'PUT') {
+        const customerId = url.split('/').pop()
+        const body = JSON.parse(String(init.body))
+
+        return new Response(
+          JSON.stringify({
+            users: users.filter((user) => user.role === 'user').map(({ id, username, name }) => ({ id, username, name })),
+            assignments: {
+              'customer-tastient': customerId === 'customer-tastient' ? body.userIds : ['user-jessie'],
+              'customer-fresh': customerId === 'customer-fresh' ? body.userIds : ['user-lizizhao'],
+            },
+          }),
+          { status: 200 },
+        )
+      }
+
       if (url.includes('/api/users/') && init?.method === 'PUT') {
         const id = url.split('/').pop()
         const body = JSON.parse(String(init.body))
@@ -883,6 +912,7 @@ describe('App', () => {
     expect(screen.getByRole('columnheader', { name: '客户简称' })).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: '默认提货抬头' })).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: '默认送货抬头' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: '负责用户' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '删除客户 塔斯汀餐饮管理有限公司' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '编辑客户 塔斯汀餐饮管理有限公司' })).toBeInTheDocument()
 
@@ -926,6 +956,30 @@ describe('App', () => {
     expect(screen.getByLabelText('素材类型')).toBeInTheDocument()
     expect(screen.getByText('默认图章')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '删除签章素材 默认图章' })).toBeInTheDocument()
+  })
+
+  it('lets admins adjust customer assignees directly on the customer page', async () => {
+    const fetchMock = vi.mocked(fetch)
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+
+    await userEvent.click(screen.getByRole('button', { name: '客户' }))
+
+    const tastientRow = (await screen.findByText('塔斯汀餐饮管理有限公司')).closest('tr')
+    expect(tastientRow).not.toBeNull()
+    expect(within(tastientRow!).getByLabelText('Jessie')).toBeChecked()
+    expect(within(tastientRow!).getByLabelText('李子钊')).not.toBeChecked()
+
+    await userEvent.click(within(tastientRow!).getByLabelText('李子钊'))
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/customer-assignments/customer-tastient',
+      expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify({ userIds: ['user-jessie', 'user-lizizhao'] }),
+      }),
+    )
+    expect(await screen.findByText('客户权限已更新。')).toBeInTheDocument()
   })
 
   it('keeps dense desktop tables from squeezing phone and action columns', async () => {

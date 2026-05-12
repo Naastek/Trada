@@ -8,6 +8,7 @@ import type {
   CreateUserInput,
   ContractRecord,
   ContractType,
+  CustomerAssignmentsPayload,
   CustomerRecord,
   MasterDataResourceName,
   MasterDataSet,
@@ -72,6 +73,8 @@ export interface Repository {
   resetUserToInitialPassword(id: string): UserRecord
   listMasterData(user?: UserRecord): MasterDataSet
   listRecords<K extends MasterDataResourceName>(resource: K, user?: UserRecord): MasterDataSet[K]
+  listCustomerAssignments(): CustomerAssignmentsPayload
+  setCustomerAssignedUsers(customerId: string, userIds: string[]): CustomerAssignmentsPayload
   createRecord<K extends MasterDataResourceName>(
     resource: K,
     payload: CreateRecordInputMap[K],
@@ -310,64 +313,47 @@ function quoteSqlIdentifier(identifier: string): string {
   return `"${identifier.replaceAll('"', '""')}"`
 }
 
-function hasUniqueCustomerNameConstraint(db: DatabaseSync): boolean {
+function uniqueCustomerNameColumns(db: DatabaseSync): string[][] {
   const indexes = db.prepare('pragma index_list(customers)').all() as Array<{
     name: string
     unique: number
   }>
 
-  return indexes.some((index) => {
+  return indexes.flatMap((index) => {
     if (!Number(index.unique)) {
-      return false
+      return []
     }
 
     const columns = db.prepare(`pragma index_info(${quoteSqlIdentifier(index.name)})`).all() as Array<{
       name: string
     }>
 
-    return columns.length === 1 && columns[0]?.name === 'name'
+    return [columns.map((column) => column.name)]
   })
 }
 
-function removeGlobalCustomerNameConstraint(db: DatabaseSync) {
-  if (!hasUniqueCustomerNameConstraint(db)) {
+function hasGlobalCustomerNameConstraint(db: DatabaseSync): boolean {
+  return uniqueCustomerNameColumns(db).some((columns) => columns.length === 1 && columns[0] === 'name')
+}
+
+function migrateCustomerNameUniqueness(db: DatabaseSync) {
+  if (hasGlobalCustomerNameConstraint(db)) {
     return
   }
 
-  db.exec('pragma foreign_keys = off')
-  try {
-    db.exec(`
-      create table customers_without_global_name_unique (
-        id text primary key,
-        name text not null,
-        short_name text not null default '',
-        created_by_user_id text not null default '',
-        pickup_service_company_id text not null default '',
-        delivery_service_company_id text not null default ''
-      );
+  db.exec('drop index if exists customers_name_creator_unique')
+  const duplicate = db
+    .prepare(
+      `select name
+       from customers
+       group by name
+       having count(*) > 1
+       limit 1`,
+    )
+    .get()
 
-      insert into customers_without_global_name_unique(
-        id,
-        name,
-        short_name,
-        created_by_user_id,
-        pickup_service_company_id,
-        delivery_service_company_id
-      )
-      select
-        id,
-        name,
-        short_name,
-        created_by_user_id,
-        pickup_service_company_id,
-        delivery_service_company_id
-      from customers;
-
-      drop table customers;
-      alter table customers_without_global_name_unique rename to customers;
-    `)
-  } finally {
-    db.exec('pragma foreign_keys = on')
+  if (!duplicate) {
+    db.exec('create unique index if not exists customers_name_unique on customers(name)')
   }
 }
 
@@ -551,8 +537,7 @@ function ensureSchema(db: DatabaseSync) {
     db.exec("alter table customers add column created_by_user_id text not null default ''")
   }
 
-  removeGlobalCustomerNameConstraint(db)
-  db.exec('create unique index if not exists customers_name_creator_unique on customers(name, created_by_user_id)')
+  migrateCustomerNameUniqueness(db)
 
   const contractColumns = (
     db.prepare('pragma table_info(contracts)').all() as Array<{ name: string }>
@@ -1936,6 +1921,104 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
       .all() as unknown as CustomerRecord[]
   }
 
+  function duplicateCustomerMessage(): string {
+    return '客户已存在，请联系管理员开通该客户权限'
+  }
+
+  function assertCustomerNameAvailable(name: string, excludeId = '') {
+    const existing = db
+      .prepare(
+        `select id
+         from customers
+         where name = ?
+           and (? = '' or id <> ?)
+         limit 1`,
+      )
+      .get(name, excludeId, excludeId)
+
+    if (existing) {
+      throw new HttpError(409, duplicateCustomerMessage())
+    }
+  }
+
+  function listAssignableCustomerUsers() {
+    return (
+      db
+        .prepare(
+          `select id, username, name
+           from users
+           where role = 'user'
+           order by name asc, username asc`,
+        )
+        .all() as Array<{ id: string; username: string; name: string }>
+    )
+  }
+
+  function listCustomerAssignments(): CustomerAssignmentsPayload {
+    const users = listAssignableCustomerUsers()
+    const assignableUserIds = new Set(users.map((user) => user.id))
+    const assignments: Record<string, string[]> = Object.fromEntries(
+      listCustomers().map((customer) => [customer.id, [] as string[]]),
+    )
+    const rows = db
+      .prepare(
+        `select user_id as userId, customer_id as customerId
+         from user_customer_permissions
+         order by user_id asc, customer_id asc`,
+      )
+      .all() as Array<{ userId: string; customerId: string }>
+
+    rows.forEach((row) => {
+      if (assignableUserIds.has(row.userId) && assignments[row.customerId]) {
+        assignments[row.customerId].push(row.userId)
+      }
+    })
+
+    return { users, assignments }
+  }
+
+  function setCustomerAssignedUsers(customerId: string, userIds: string[]): CustomerAssignmentsPayload {
+    const existingCustomer = db.prepare('select id from customers where id = ?').get(customerId)
+
+    if (!existingCustomer) {
+      throw new HttpError(404, '客户不存在')
+    }
+
+    const assignableUserIds = new Set(listAssignableCustomerUsers().map((user) => user.id))
+    const normalizedUserIds = [...new Set(userIds.map((userId) => userId.trim()).filter(Boolean))]
+
+    normalizedUserIds.forEach((userId) => {
+      if (!assignableUserIds.has(userId)) {
+        throw new HttpError(400, '只能调配普通用户的客户权限')
+      }
+    })
+
+    db.exec('begin immediate')
+    try {
+      db.prepare(
+        `delete from user_customer_permissions
+         where customer_id = ?
+           and user_id in (select id from users where role = 'user')`,
+      ).run(customerId)
+
+      const insertPermission = db.prepare(
+        `insert or ignore into user_customer_permissions(user_id, customer_id)
+         values(?, ?)`,
+      )
+      normalizedUserIds.forEach((userId) => {
+        insertPermission.run(userId, customerId)
+      })
+      db.exec('commit')
+    } catch (error) {
+      db.exec('rollback')
+      throw error
+    }
+
+    bumpDataVersion()
+
+    return listCustomerAssignments()
+  }
+
   function listServiceCompanies(): ServiceCompanyRecord[] {
     return db
       .prepare('select id, name, short_name as shortName from service_companies order by name asc')
@@ -2732,6 +2815,8 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
           return masterData.warehouses as MasterDataSet[typeof resource]
       }
     },
+    listCustomerAssignments,
+    setCustomerAssignedUsers,
     createRecord(resource, payload, user) {
       assertResource(resource)
       assertMutableUser(user)
@@ -2739,25 +2824,34 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
 
       if (resource === 'customers') {
         const body = payload as CreateRecordInputMap['customers']
+        const customerName = validateName(body.name, '客户名称不能为空')
+        assertCustomerNameAvailable(customerName)
         const pickupServiceCompanyId = normalizeServiceCompanyId(body.pickupServiceCompanyId)
         const deliveryServiceCompanyId = normalizeServiceCompanyId(body.deliveryServiceCompanyId)
-        db.prepare(
-          `insert into customers(
-             id,
-             name,
-             short_name,
-             created_by_user_id,
-             pickup_service_company_id,
-             delivery_service_company_id
-           ) values(?, ?, ?, ?, ?, ?)`,
-        ).run(
-          id,
-          validateName(body.name, '客户名称不能为空'),
-          body.shortName?.trim() ?? '',
-          user?.id ?? '',
-          pickupServiceCompanyId,
-          deliveryServiceCompanyId,
-        )
+        try {
+          db.prepare(
+            `insert into customers(
+               id,
+               name,
+               short_name,
+               created_by_user_id,
+               pickup_service_company_id,
+               delivery_service_company_id
+             ) values(?, ?, ?, ?, ?, ?)`,
+          ).run(
+            id,
+            customerName,
+            body.shortName?.trim() ?? '',
+            '',
+            pickupServiceCompanyId,
+            deliveryServiceCompanyId,
+          )
+        } catch (error) {
+          if (error instanceof Error && error.message.includes('UNIQUE')) {
+            throw new HttpError(409, duplicateCustomerMessage())
+          }
+          throw error
+        }
         if (customerFilterForUser(user) && user) {
           db.prepare(
             `insert or ignore into user_customer_permissions(user_id, customer_id)
@@ -2849,22 +2943,31 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
 
       if (resource === 'customers') {
         const body = payload as UpdateRecordInputMap['customers']
+        const customerName = validateName(body.name, '客户名称不能为空')
+        assertCustomerNameAvailable(customerName, id)
         const pickupServiceCompanyId = normalizeServiceCompanyId(body.pickupServiceCompanyId)
         const deliveryServiceCompanyId = normalizeServiceCompanyId(body.deliveryServiceCompanyId)
-        db.prepare(
-          `update customers
-           set name = ?,
-               short_name = ?,
-               pickup_service_company_id = ?,
-               delivery_service_company_id = ?
-           where id = ?`,
-        ).run(
-          validateName(body.name, '客户名称不能为空'),
-          body.shortName?.trim() ?? '',
-          pickupServiceCompanyId,
-          deliveryServiceCompanyId,
-          id,
-        )
+        try {
+          db.prepare(
+            `update customers
+             set name = ?,
+                 short_name = ?,
+                 pickup_service_company_id = ?,
+                 delivery_service_company_id = ?
+             where id = ?`,
+          ).run(
+            customerName,
+            body.shortName?.trim() ?? '',
+            pickupServiceCompanyId,
+            deliveryServiceCompanyId,
+            id,
+          )
+        } catch (error) {
+          if (error instanceof Error && error.message.includes('UNIQUE')) {
+            throw new HttpError(409, duplicateCustomerMessage())
+          }
+          throw error
+        }
       } else if (resource === 'upstreamCompanies') {
         const body = payload as UpdateRecordInputMap['upstreamCompanies']
         db.prepare('update upstream_companies set name = ?, short_name = ? where id = ?').run(

@@ -119,6 +119,30 @@ function requireMutableEffectiveUser(request: AuthenticatedRequest): UserRecord 
   return user
 }
 
+function requireAdminUser(request: AuthenticatedRequest): UserRecord {
+  const user = requireMutableEffectiveUser(request)
+
+  if (user.role !== 'admin') {
+    throw new HttpError(403, '仅管理员可调整客户权限')
+  }
+
+  return user
+}
+
+function userIdsValue(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    throw new HttpError(400, 'userIds 必须是字符串数组')
+  }
+
+  return value.map((item) => {
+    if (typeof item !== 'string') {
+      throw new HttpError(400, 'userIds 必须是字符串数组')
+    }
+
+    return item.trim()
+  })
+}
+
 function buildBootstrapForUsers(
   repository: Repository,
   authenticatedUser: UserRecord,
@@ -449,6 +473,18 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
 
   app.post('/api/users/:id/reset-initial-password', () => {
     rejectLocalAccountManagement()
+  })
+
+  app.get('/api/customer-assignments', (request, response) => {
+    requireAdminUser(request as AuthenticatedRequest)
+    response.json(repository.listCustomerAssignments())
+  })
+
+  app.put('/api/customer-assignments/:customerId', (request, response) => {
+    requireAdminUser(request as AuthenticatedRequest)
+    const payload = isPlainObject(request.body) ? request.body : {}
+
+    response.json(repository.setCustomerAssignedUsers(request.params.customerId, userIdsValue(payload.userIds)))
   })
 
   app.get('/api/master-data/:resource', (request, response) => {

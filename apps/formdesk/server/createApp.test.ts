@@ -535,7 +535,7 @@ describe('createApp', () => {
     )
   })
 
-  it('migrates legacy global customer-name uniqueness to creator-scoped uniqueness', () => {
+  it('migrates creator-scoped customer-name uniqueness back to global uniqueness', () => {
     const sqlitePath = join(tempDir, 'legacy-customer-name.sqlite')
     repository.close()
 
@@ -543,14 +543,19 @@ describe('createApp', () => {
     db.exec(`
       create table customers (
         id text primary key,
-        name text not null unique,
-        short_name text not null default ''
+        name text not null,
+        short_name text not null default '',
+        created_by_user_id text not null default '',
+        pickup_service_company_id text not null default '',
+        delivery_service_company_id text not null default ''
       );
+      create unique index customers_name_creator_unique on customers(name, created_by_user_id);
     `)
-    db.prepare('insert into customers(id, name, short_name) values(?, ?, ?)').run(
+    db.prepare('insert into customers(id, name, short_name, created_by_user_id) values(?, ?, ?, ?)').run(
       'customer-legacy',
       '历史客户有限公司',
       '历史客户',
+      'user-legacy',
     )
     db.close()
 
@@ -572,18 +577,16 @@ describe('createApp', () => {
       role: 'user',
       customerIds: [],
     })
-    const customerB = repository.createRecord('customers', {
-      name: '迁移同名客户有限公司',
-      shortName: '迁移同名',
-    }, operatorB)
-
-    expect(customerB.id).not.toBe(customerA.id)
+    expect(() =>
+      repository.createRecord('customers', {
+        name: '迁移同名客户有限公司',
+        shortName: '迁移同名',
+      }, operatorB),
+    ).toThrow('客户已存在，请联系管理员开通该客户权限')
     expect(repository.listMasterData(repository.getUserByUsername('legacy-a') ?? undefined).customers).toEqual([
       expect.objectContaining({ id: customerA.id, name: '迁移同名客户有限公司' }),
     ])
-    expect(repository.listMasterData(repository.getUserByUsername('legacy-b') ?? undefined).customers).toEqual([
-      expect.objectContaining({ id: customerB.id, name: '迁移同名客户有限公司' }),
-    ])
+    expect(repository.listMasterData(repository.getUserByUsername('legacy-b') ?? undefined).customers).toEqual([])
   })
 
   it('keeps the default admin username disabled while the canonical admin remains junyu', async () => {
@@ -1098,7 +1101,7 @@ describe('createApp', () => {
     )
   })
 
-  it('allows separate operators to create same-name customers when records are not shared by default', async () => {
+  it('rejects same-name customers and tells operators to request admin permission', async () => {
     const app = createApp(repository, { sessionCookieName: 'test_session' })
     repository.createUser({
       username: 'operator-a',
@@ -1128,12 +1131,10 @@ describe('createApp', () => {
       .post('/api/auth/login')
       .send({ username: 'operator-b', password: initialPasswordFor('operator-b') })
       .expect(200)
-    const customerB = await operatorB
+    const duplicate = await operatorB
       .post('/api/master-data/customers')
       .send({ name: '同名客户有限公司', shortName: '同名客户' })
-      .expect(201)
-
-    expect(customerB.body.id).not.toBe(customerA.body.id)
+      .expect(409)
 
     const operatorABootstrap = await operatorA.get('/api/bootstrap').expect(200)
     expect(operatorABootstrap.body.masterData.customers).toEqual([
@@ -1141,9 +1142,8 @@ describe('createApp', () => {
     ])
 
     const operatorBBootstrap = await operatorB.get('/api/bootstrap').expect(200)
-    expect(operatorBBootstrap.body.masterData.customers).toEqual([
-      expect.objectContaining({ id: customerB.body.id, name: '同名客户有限公司' }),
-    ])
+    expect(duplicate.body.message).toBe('客户已存在，请联系管理员开通该客户权限')
+    expect(operatorBBootstrap.body.masterData.customers).toEqual([])
 
     const admin = request.agent(app)
     await admin.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
@@ -1152,9 +1152,42 @@ describe('createApp', () => {
       (customer: { name: string }) => customer.name === '同名客户有限公司',
     )
 
-    expect(sameNameCustomers).toHaveLength(2)
+    expect(sameNameCustomers).toHaveLength(1)
     expect(sameNameCustomers).toContainEqual(expect.objectContaining({ id: customerA.body.id }))
-    expect(sameNameCustomers).toContainEqual(expect.objectContaining({ id: customerB.body.id }))
+  })
+
+  it('lets admins assign a customer to FormDesk users from the customer page permissions API', async () => {
+    const app = createApp(repository, { sessionCookieName: 'test_session' })
+    const admin = request.agent(app)
+    await admin.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
+    const bootstrap = await admin.get('/api/bootstrap').expect(200)
+    const tastientCustomer = bootstrap.body.masterData.customers.find(
+      (customer: { shortName: string }) => customer.shortName === '塔斯汀',
+    )
+    const jessie = repository.getUserByUsername('jessie')
+    const lizizhao = repository.getUserByUsername('lizizhao')
+
+    const initialAssignments = await admin.get('/api/customer-assignments').expect(200)
+    expect(initialAssignments.body.users).toContainEqual(
+      expect.objectContaining({ id: jessie?.id, username: 'jessie', name: 'Jessie' }),
+    )
+    expect(initialAssignments.body.assignments[tastientCustomer.id]).toContain(jessie?.id)
+
+    const updatedAssignments = await admin
+      .put(`/api/customer-assignments/${tastientCustomer.id}`)
+      .send({ userIds: [lizizhao?.id] })
+      .expect(200)
+
+    expect(updatedAssignments.body.assignments[tastientCustomer.id]).toEqual([lizizhao?.id])
+    expect(repository.getUserByUsername('jessie')?.customerIds).not.toContain(tastientCustomer.id)
+    expect(repository.getUserByUsername('lizizhao')?.customerIds).toContain(tastientCustomer.id)
+
+    const normalUser = request.agent(app)
+    await normalUser.post('/api/auth/login').send({ username: 'jessie', password: initialPasswordFor('jessie') }).expect(200)
+    await normalUser
+      .put(`/api/customer-assignments/${tastientCustomer.id}`)
+      .send({ userIds: [jessie?.id] })
+      .expect(403)
   })
 
   it('stores contract added dates and returns newest contracts first', async () => {

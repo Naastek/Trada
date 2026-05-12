@@ -57,6 +57,7 @@ import { optimizeSigningImageDataUrl, readOptimizedSigningImage } from './signin
 import type {
   BootstrapPayload,
   ContractRecord,
+  CustomerAssignmentsPayload,
   CreateRecordInputMap,
   MasterDataSet,
   CustomerRecord,
@@ -95,6 +96,7 @@ type DataTableColumnKind =
   | 'name'
   | 'short-name'
   | 'company'
+  | 'assignees'
   | 'alias'
   | 'spec'
   | 'unit'
@@ -920,6 +922,7 @@ const settingsTableColumns: Record<MasterDataSettingsPanel, DataTableColumn[]> =
     { label: '客户简称', kind: 'short-name' },
     { label: '默认提货抬头', kind: 'company' },
     { label: '默认送货抬头', kind: 'company' },
+    { label: '负责用户', kind: 'assignees' },
     { label: '操作', kind: 'actions', nowrap: true },
   ],
   serviceCompanies: [
@@ -2389,7 +2392,10 @@ function SettingsWorkspace({
     createEmptySigningPresetForm('signature', bootstrap.currentUser),
   )
   const [signingUsers, setSigningUsers] = useState<UserRecord[]>(() => [bootstrap.currentUser])
+  const [customerAssignments, setCustomerAssignments] = useState<CustomerAssignmentsPayload | null>(null)
+  const [savingCustomerAssignmentId, setSavingCustomerAssignmentId] = useState<string | null>(null)
   const isReadOnly = isGuestUser(bootstrap.currentUser)
+  const canManageCustomerAssignments = isAdminUser(bootstrap.currentUser) && !isReadOnly
   const isEditingCurrentPanel = editingRecord?.resource === activePanel
   const visibleSigningPresets = useMemo(
     () => bootstrap.signingPresets.filter((preset) => isSigningPresetVisibleForUser(preset, bootstrap.currentUser)),
@@ -2450,6 +2456,29 @@ function SettingsWorkspace({
 
     setSigningUsers([bootstrap.currentUser])
   }, [activePanel, bootstrap.currentUser])
+
+  useEffect(() => {
+    if (activePanel !== 'customers' || !canManageCustomerAssignments) {
+      return
+    }
+
+    let active = true
+    requestJson<CustomerAssignmentsPayload>('/api/customer-assignments')
+      .then((payload) => {
+        if (active) {
+          setCustomerAssignments(payload)
+        }
+      })
+      .catch((error) => {
+        if (active) {
+          onToast(requestErrorMessage(error, '客户权限加载失败。'), 'error')
+        }
+      })
+
+    return () => {
+      active = false
+    }
+  }, [activePanel, canManageCustomerAssignments, onToast])
 
   function getFormPayload(resource: MasterDataSettingsPanel): CreateRecordInputMap[MasterDataSettingsPanel] {
     if (resource === 'customers') {
@@ -2530,29 +2559,33 @@ function SettingsWorkspace({
       return
     }
 
-    const payload = getFormPayload(resource)
-    const editing = editingRecord?.resource === resource ? editingRecord : null
-    const saved = await requestJson<MasterDataSet[MasterDataSettingsPanel][number]>(
-      editing ? `/api/master-data/${resource}/${editing.id}` : `/api/master-data/${resource}`,
-      { method: editing ? 'PUT' : 'POST', body: JSON.stringify(payload) },
-    )
-    const nextRecords = editing
-      ? bootstrap.masterData[resource].map((record) => (record.id === editing.id ? saved : record))
-      : [...bootstrap.masterData[resource], saved]
-    const orderedRecords =
-      resource === 'contracts'
-        ? sortContractsByAddedDateDesc(nextRecords as ContractRecord[])
-        : nextRecords
+    try {
+      const payload = getFormPayload(resource)
+      const editing = editingRecord?.resource === resource ? editingRecord : null
+      const saved = await requestJson<MasterDataSet[MasterDataSettingsPanel][number]>(
+        editing ? `/api/master-data/${resource}/${editing.id}` : `/api/master-data/${resource}`,
+        { method: editing ? 'PUT' : 'POST', body: JSON.stringify(payload) },
+      )
+      const nextRecords = editing
+        ? bootstrap.masterData[resource].map((record) => (record.id === editing.id ? saved : record))
+        : [...bootstrap.masterData[resource], saved]
+      const orderedRecords =
+        resource === 'contracts'
+          ? sortContractsByAddedDateDesc(nextRecords as ContractRecord[])
+          : nextRecords
 
-    onBootstrapChange({
-      ...bootstrap,
-      masterData: {
-        ...bootstrap.masterData,
-        [resource]: orderedRecords,
-      },
-    })
-    resetForms()
-    onToast(editing ? '资料已更新。' : '资料已保存。', 'success')
+      onBootstrapChange({
+        ...bootstrap,
+        masterData: {
+          ...bootstrap.masterData,
+          [resource]: orderedRecords,
+        },
+      })
+      resetForms()
+      onToast(editing ? '资料已更新。' : '资料已保存。', 'success')
+    } catch (error) {
+      onToast(requestErrorMessage(error, '资料保存失败。'), 'error')
+    }
   }
 
   async function deleteRecord(resource: MasterDataSettingsPanel, id: string, label: string) {
@@ -2738,6 +2771,70 @@ function SettingsWorkspace({
     if (resource === 'products') return '产品'
     if (resource === 'warehouses') return '仓库'
     return '合同'
+  }
+
+  function customerAssignmentLabel(customerId: string): string {
+    const userIds = customerAssignments?.assignments[customerId] ?? []
+    const names = userIds
+      .map((userId) => customerAssignments?.users.find((user) => user.id === userId))
+      .filter((user): user is CustomerAssignmentsPayload['users'][number] => Boolean(user))
+      .map((user) => user.name || user.username)
+
+    return names.length ? names.join('、') : '/'
+  }
+
+  async function updateCustomerAssignment(customerId: string, userId: string, checked: boolean) {
+    if (!customerAssignments) {
+      return
+    }
+
+    const currentIds = customerAssignments.assignments[customerId] ?? []
+    const nextUserIds = checked
+      ? [...new Set([...currentIds, userId])]
+      : currentIds.filter((currentUserId) => currentUserId !== userId)
+
+    setSavingCustomerAssignmentId(customerId)
+    try {
+      const payload = await requestJson<CustomerAssignmentsPayload>(`/api/customer-assignments/${customerId}`, {
+        method: 'PUT',
+        body: JSON.stringify({ userIds: nextUserIds }),
+      })
+      setCustomerAssignments(payload)
+      onToast('客户权限已更新。', 'success')
+    } catch (error) {
+      onToast(requestErrorMessage(error, '客户权限更新失败。'), 'error')
+    } finally {
+      setSavingCustomerAssignmentId(null)
+    }
+  }
+
+  function renderCustomerAssignmentCell(customerId: string) {
+    if (!canManageCustomerAssignments) {
+      return customerAssignmentLabel(customerId)
+    }
+
+    if (!customerAssignments) {
+      return <span className="muted">加载中</span>
+    }
+
+    const assignedUserIds = new Set(customerAssignments.assignments[customerId] ?? [])
+    const disabled = savingCustomerAssignmentId === customerId
+
+    return (
+      <div className="customer-assignment-list">
+        {customerAssignments.users.map((user) => (
+          <label className="customer-assignment-option" key={user.id}>
+            <input
+              checked={assignedUserIds.has(user.id)}
+              disabled={disabled}
+              type="checkbox"
+              onChange={(event) => void updateCustomerAssignment(customerId, user.id, event.target.checked)}
+            />
+            <span>{user.name || user.username}</span>
+          </label>
+        ))}
+      </div>
+    )
   }
 
   function renderRecordActions(
@@ -3023,6 +3120,7 @@ function SettingsWorkspace({
               <td className={tableCellClassName(columns[1])} data-label="客户简称">{record.shortName || '/'}</td>
               <td className={tableCellClassName(columns[2])} data-label="默认提货抬头">{pickupServiceCompany?.name ?? '/'}</td>
               <td className={tableCellClassName(columns[3])} data-label="默认送货抬头">{deliveryServiceCompany?.name ?? '/'}</td>
+              <td className={tableCellClassName(columns[4])} data-label="负责用户">{renderCustomerAssignmentCell(record.id)}</td>
               {renderRecordActions('customers', record, record.name)}
             </tr>
             {renderInlineEditRow('customers', record.id, record.name)}

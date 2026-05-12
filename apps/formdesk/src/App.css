@@ -1299,7 +1299,25 @@ button {
 }
 
 .settings-data-table--customers {
-  min-width: 920px;
+  min-width: 1080px;
+}
+
+.customer-assignment-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 180px;
+}
+
+.customer-assignment-option {
+  align-items: center;
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 6px;
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px 6px;
+  white-space: nowrap;
 }
 
 .settings-data-table--serviceCompanies,
