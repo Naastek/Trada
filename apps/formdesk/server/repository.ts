@@ -356,6 +356,7 @@ function ensureSchema(db: DatabaseSync) {
       id text primary key,
       name text not null unique,
       short_name text not null default '',
+      created_by_user_id text not null default '',
       pickup_service_company_id text not null default '',
       delivery_service_company_id text not null default ''
     );
@@ -479,6 +480,10 @@ function ensureSchema(db: DatabaseSync) {
 
   if (!customerColumns.includes('delivery_service_company_id')) {
     db.exec("alter table customers add column delivery_service_company_id text not null default ''")
+  }
+
+  if (!customerColumns.includes('created_by_user_id')) {
+    db.exec("alter table customers add column created_by_user_id text not null default ''")
   }
 
   const contractColumns = (
@@ -622,7 +627,7 @@ function createBootstrapDataFingerprint(db: DatabaseSync): string {
       .all(),
     customers: db
       .prepare(
-        `select id, name, short_name, pickup_service_company_id, delivery_service_company_id
+        `select id, name, short_name, created_by_user_id, pickup_service_company_id, delivery_service_company_id
          from customers
          order by id asc`,
       )
@@ -1421,7 +1426,7 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
   }
 
   function customerFilterForUser(user?: UserRecord): Set<string> | null {
-    if (!user) {
+    if (!user || isAdminUserRecord(user)) {
       return null
     }
 
@@ -2665,10 +2670,6 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
       const id = createId(tableForResource(resource).replace('_', '-'))
 
       if (resource === 'customers') {
-        if (!isAdminUserRecord(user)) {
-          throw new HttpError(403, '仅管理员可新增客户')
-        }
-
         const body = payload as CreateRecordInputMap['customers']
         const pickupServiceCompanyId = normalizeServiceCompanyId(body.pickupServiceCompanyId)
         const deliveryServiceCompanyId = normalizeServiceCompanyId(body.deliveryServiceCompanyId)
@@ -2677,13 +2678,15 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
              id,
              name,
              short_name,
+             created_by_user_id,
              pickup_service_company_id,
              delivery_service_company_id
-           ) values(?, ?, ?, ?, ?)`,
+           ) values(?, ?, ?, ?, ?, ?)`,
         ).run(
           id,
           validateName(body.name, '客户名称不能为空'),
           body.shortName?.trim() ?? '',
+          user?.id ?? '',
           pickupServiceCompanyId,
           deliveryServiceCompanyId,
         )

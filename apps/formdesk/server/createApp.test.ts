@@ -984,7 +984,7 @@ describe('createApp', () => {
     expect(forbidden.status).toBe(403)
   })
 
-  it('treats an empty customer permission list as no customer access', async () => {
+  it('lets an operator create a customer that is visible to themselves and admins only by default', async () => {
     const app = createApp(repository, { sessionCookieName: 'test_session' })
     const admin = request.agent(app)
     await admin.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
@@ -1020,13 +1020,31 @@ describe('createApp', () => {
       })
       .expect(403)
 
-    await operator
+    const createdCustomer = await operator
       .post('/api/master-data/customers')
       .send({ name: '自授权客户有限公司', shortName: '自授权' })
-      .expect(403)
+      .expect(201)
 
-    const afterCreateAttempt = await operator.get('/api/bootstrap').expect(200)
-    expect(afterCreateAttempt.body.masterData.customers).toEqual([])
+    const afterCreate = await operator.get('/api/bootstrap').expect(200)
+    expect(afterCreate.body.currentUser.customerIds).toEqual([createdCustomer.body.id])
+    expect(afterCreate.body.masterData.customers).toEqual([
+      expect.objectContaining({ id: createdCustomer.body.id, name: '自授权客户有限公司' }),
+    ])
+    expect(afterCreate.body.masterData.customers).not.toContainEqual(
+      expect.objectContaining({ id: tastientCustomer.id }),
+    )
+
+    const jessie = request.agent(app)
+    await jessie.post('/api/auth/login').send({ username: 'jessie', password: initialPasswordFor('jessie') }).expect(200)
+    const jessieBootstrap = await jessie.get('/api/bootstrap').expect(200)
+    expect(jessieBootstrap.body.masterData.customers).not.toContainEqual(
+      expect.objectContaining({ id: createdCustomer.body.id }),
+    )
+
+    const adminAfterCreate = await admin.get('/api/bootstrap').expect(200)
+    expect(adminAfterCreate.body.masterData.customers).toContainEqual(
+      expect.objectContaining({ id: createdCustomer.body.id, name: '自授权客户有限公司' }),
+    )
   })
 
   it('stores contract added dates and returns newest contracts first', async () => {
