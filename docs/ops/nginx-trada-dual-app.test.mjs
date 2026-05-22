@@ -54,7 +54,29 @@ test('PassAuth API routes proxy to the platform service before legacy /api compa
 })
 
 test('FormDesk app session cookies are scoped to /formdesk under the shared origin', () => {
-  assert.match(locationBlock('/formdesk/api/'), /proxy_cookie_path\s+\/\s+\/formdesk;/)
+  const block = locationBlock('/formdesk/api/')
+  const preservePrefixedPath = block.indexOf('proxy_cookie_path /formdesk /formdesk;')
+  const rewriteRootPath = block.indexOf('proxy_cookie_path / /formdesk;')
+
+  assert.ok(preservePrefixedPath >= 0, 'expected /formdesk cookies to keep their public path')
+  assert.ok(rewriteRootPath >= 0, 'expected backend root cookies to be scoped to /formdesk')
+  assert.ok(
+    preservePrefixedPath < rewriteRootPath,
+    'expected the /formdesk no-op cookie path rule before the root rewrite rule',
+  )
+})
+
+test('Stoka app session cookies are scoped to /stoka under the shared origin', () => {
+  const block = locationBlock('/stoka/api/')
+  const preservePrefixedPath = block.indexOf('proxy_cookie_path /stoka /stoka;')
+  const rewriteRootPath = block.indexOf('proxy_cookie_path / /stoka;')
+
+  assert.ok(preservePrefixedPath >= 0, 'expected /stoka cookies to keep their public path')
+  assert.ok(rewriteRootPath >= 0, 'expected backend root cookies to be scoped to /stoka')
+  assert.ok(
+    preservePrefixedPath < rewriteRootPath,
+    'expected the /stoka no-op cookie path rule before the root rewrite rule',
+  )
 })
 
 test('internal PassAuth module checks are limited to localhost and Docker bridge clients', () => {
