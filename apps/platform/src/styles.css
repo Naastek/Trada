@@ -1410,6 +1410,27 @@ label {
   line-height: 1.35;
 }
 
+.module-entry-status-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 180px;
+}
+
+.permission-debug-open-button {
+  min-height: 30px;
+  white-space: nowrap;
+}
+
+.module-entry-status-actions .status-active {
+  color: #17613f;
+}
+
+.module-entry-status-actions .status-disabled {
+  color: #8a2c22;
+}
+
 .role-permission-summary {
   display: grid;
   gap: 8px;

@@ -17,9 +17,9 @@ export const navGroups: NavGroup[] = [
   {
     label: '工作台',
     items: [
-      { id: 'coverage_board', label: '覆盖看板', icon: Home },
-      { id: 'shortage_worklist', label: '缺口处理', icon: Search },
-      { id: 'sku_trend', label: 'SKU 趋势', icon: BarChart3 },
+      { id: 'coverage_board', label: '供货总览', icon: Home },
+      { id: 'shortage_worklist', label: '补货清单', icon: Search },
+      { id: 'sku_trend', label: '库存走势', icon: BarChart3 },
     ],
   },
   {

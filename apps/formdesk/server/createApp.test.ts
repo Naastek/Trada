@@ -281,6 +281,31 @@ describe('createApp', () => {
     expect(bootstrap.body.currentUser).not.toHaveProperty('passwordHash')
   })
 
+  it('forwards the module-scoped PassAuth permission debug token during platform verification', async () => {
+    setFormDeskAuthUserId(adminUsername, 'auth-user-junyu')
+    const verifyPlatformAccess = vi.fn(async () => ({
+      accountId: 'auth-user-junyu',
+      moduleKey: 'formdesk' as const,
+      username: adminUsername,
+    }))
+    const app = createApp(repository, {
+      platformAuthMode: 'required',
+      platformSessionCookieName: 'passauth_test',
+      verifyPlatformAccess,
+    })
+
+    await request(app)
+      .get('/api/bootstrap')
+      .set('Cookie', 'passauth_test=allowed-session; passauth_debug_formdesk=debug-token')
+      .expect(200)
+
+    expect(verifyPlatformAccess).toHaveBeenCalledWith({
+      moduleKey: 'formdesk',
+      sessionToken: 'allowed-session',
+      debugToken: 'debug-token',
+    })
+  })
+
   it('required platform auth mode disables local account lifecycle while keeping own signature editable', async () => {
     setFormDeskAuthUserId(adminUsername, 'auth-user-junyu')
     const app = createApp(repository, {

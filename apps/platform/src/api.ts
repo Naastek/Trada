@@ -89,6 +89,14 @@ export interface ModuleAccessStatus {
 
 export type ModuleAccessStatusResponse = Record<ModuleKey, ModuleAccessStatus>
 
+export interface PermissionDebugLaunch {
+  actorAccountId: string
+  targetAccountId: string
+  moduleKey: ModuleKey
+  launchUrl: string
+  expiresAt: string
+}
+
 export type ModuleConnectionStatus =
   | 'ok'
   | 'unconfigured'
@@ -243,6 +251,13 @@ export async function getBusinessPermissions(accountId: string) {
 
 export async function getModuleAccessStatus(accountId: string) {
   return requestJson<ModuleAccessStatusResponse>(`/api/passauth/accounts/${accountId}/module-access-status`)
+}
+
+export async function createPermissionDebugLaunch(accountId: string, moduleKey: ModuleKey) {
+  return requestJson<{ debug: PermissionDebugLaunch }>(
+    `/api/passauth/accounts/${accountId}/permission-debug/${moduleKey}`,
+    { method: 'POST' },
+  )
 }
 
 export async function setFormDeskCustomerPermissions(accountId: string, customerIds: string[], confirmation: string) {

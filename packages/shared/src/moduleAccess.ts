@@ -19,6 +19,7 @@ export interface PlatformModuleAccess {
 export interface VerifyPlatformModuleAccessInput {
   moduleKey: ModuleKey
   sessionToken: string
+  debugToken?: string
 }
 
 export type VerifyPlatformModuleAccess = (
@@ -32,6 +33,10 @@ export interface PlatformModuleAccessVerifierOptions {
 
 export function parseModuleKey(value: string): ModuleKey | null {
   return MODULE_KEYS.includes(value as ModuleKey) ? (value as ModuleKey) : null
+}
+
+export function permissionDebugCookieName(moduleKey: ModuleKey): string {
+  return `passauth_debug_${moduleKey}`
 }
 
 export function parsePlatformAuthMode(value: string | undefined, fallback: PlatformAuthMode = 'bridge'): PlatformAuthMode {
@@ -58,11 +63,15 @@ export function createPlatformModuleAccessVerifier({
 }: PlatformModuleAccessVerifierOptions): VerifyPlatformModuleAccess {
   const normalizedBaseUrl = endpointBaseUrl.trim()
 
-  return async ({ moduleKey, sessionToken }) => {
+  return async ({ moduleKey, sessionToken, debugToken }) => {
     const url = new URL(`/internal/passauth/module-access/${moduleKey}`, normalizedBaseUrl)
+    const cookies = [`${sessionCookieName}=${encodeURIComponent(sessionToken)}`]
+    if (debugToken) {
+      cookies.push(`${permissionDebugCookieName(moduleKey)}=${encodeURIComponent(debugToken)}`)
+    }
     const response = await fetch(url, {
       headers: {
-        Cookie: `${sessionCookieName}=${encodeURIComponent(sessionToken)}`,
+        Cookie: cookies.join('; '),
       },
     })
 

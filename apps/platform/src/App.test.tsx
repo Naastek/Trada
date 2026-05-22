@@ -199,6 +199,18 @@ function mockFetchForAdmin() {
       })
     }
 
+    if (url === '/api/passauth/accounts/auth-user-operator/permission-debug/formdesk' && method === 'POST') {
+      return jsonResponse({
+        debug: {
+          actorAccountId: 'auth-user-admin',
+          targetAccountId: 'auth-user-operator',
+          moduleKey: 'formdesk',
+          launchUrl: '/formdesk/?passauthDebug=operator',
+          expiresAt: '2026-05-01T00:30:00.000Z',
+        },
+      })
+    }
+
     if (url === '/api/passauth/accounts/auth-user-operator/business-permissions' && method === 'GET') {
       return jsonResponse({
         formdesk: {
@@ -415,7 +427,7 @@ describe('PassAuth UI', () => {
     await user.click(screen.getByRole('button', { name: /权限调试/i }))
 
     expect(await screen.findByRole('heading', { name: /权限调试/i })).toBeInTheDocument()
-    expect(screen.getByText(/不会切换当前登录身份/i)).toBeInTheDocument()
+    expect(screen.getByText(/仅为当前管理员生成临时调试入口/i)).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: /选择调试账号/i })).toHaveValue('auth-user-operator')
     expect(await screen.findByText(/正在查看：运营账号（operator）/i)).toBeInTheDocument()
     expect(screen.getByText('Stoka 共享访问开关未打开')).toBeInTheDocument()
@@ -439,6 +451,33 @@ describe('PassAuth UI', () => {
       return String(input).includes('/api/passauth/accounts/auth-user-operator') && method !== 'GET'
     })
     expect(mutatingOperatorRequests).toHaveLength(0)
+  })
+
+  it('admin can launch an enabled module from permission debug while blocked modules stay disabled', async () => {
+    const fetchMock = mockFetchForAdmin()
+    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null)
+    const user = userEvent.setup()
+
+    render(<App />)
+
+    await screen.findByRole('heading', { name: /我的账号/i })
+    await user.click(screen.getByRole('button', { name: /权限调试/i }))
+    await screen.findByText(/正在查看：运营账号（operator）/i)
+
+    const openFormDesk = screen.getByRole('button', { name: /以运营账号打开 FormDesk/i })
+    expect(openFormDesk).toBeEnabled()
+    expect(screen.getByRole('button', { name: /以运营账号打开 Stoka/i })).toBeDisabled()
+
+    await user.click(openFormDesk)
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/passauth/accounts/auth-user-operator/permission-debug/formdesk',
+      expect.objectContaining({
+        credentials: 'same-origin',
+        method: 'POST',
+      }),
+    )
+    expect(openSpy).toHaveBeenCalledWith('/formdesk/?passauthDebug=operator', '_self', 'noopener')
   })
 
   it('normal user sees their own account and platform switch without PassAuth admin controls', async () => {

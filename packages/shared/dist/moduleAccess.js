@@ -3,6 +3,9 @@ export const PLATFORM_AUTH_MODES = ['off', 'bridge', 'required'];
 export function parseModuleKey(value) {
     return MODULE_KEYS.includes(value) ? value : null;
 }
+export function permissionDebugCookieName(moduleKey) {
+    return `passauth_debug_${moduleKey}`;
+}
 export function parsePlatformAuthMode(value, fallback = 'bridge') {
     if (!value) {
         return fallback;
@@ -18,11 +21,15 @@ export function parsePlatformAuthMode(value, fallback = 'bridge') {
 }
 export function createPlatformModuleAccessVerifier({ endpointBaseUrl, sessionCookieName = 'passauth_session', }) {
     const normalizedBaseUrl = endpointBaseUrl.trim();
-    return async ({ moduleKey, sessionToken }) => {
+    return async ({ moduleKey, sessionToken, debugToken }) => {
         const url = new URL(`/internal/passauth/module-access/${moduleKey}`, normalizedBaseUrl);
+        const cookies = [`${sessionCookieName}=${encodeURIComponent(sessionToken)}`];
+        if (debugToken) {
+            cookies.push(`${permissionDebugCookieName(moduleKey)}=${encodeURIComponent(debugToken)}`);
+        }
         const response = await fetch(url, {
             headers: {
-                Cookie: `${sessionCookieName}=${encodeURIComponent(sessionToken)}`,
+                Cookie: cookies.join('; '),
             },
         });
         if (!response.ok) {

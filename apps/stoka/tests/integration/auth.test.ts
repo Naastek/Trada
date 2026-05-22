@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { createHmac } from 'node:crypto'
 import request from 'supertest'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createApp } from '../../server/createApp'
 import { createTestPool } from '../fixtures/testDb'
 import { createSeededTestApp } from '../fixtures/testApp'
@@ -236,6 +236,34 @@ describe('auth', () => {
       role: 'admin',
     })
     expect(me.body.user).not.toHaveProperty('passwordHash')
+  })
+
+  it('forwards the module-scoped PassAuth permission debug token during platform verification', async () => {
+    const pool = await createTestPool(true)
+    await pool.query("update users set auth_user_id = 'auth-user-junyu' where username = 'junyu'")
+    const verifyPlatformAccess = vi.fn(async () => ({
+      accountId: 'auth-user-junyu',
+      moduleKey: 'stoka' as const,
+      username: 'junyu',
+    }))
+    const app = createApp({
+      pool,
+      useMemorySession: true,
+      platformAuthMode: 'required',
+      platformSessionCookieName: 'passauth_test',
+      verifyPlatformAccess,
+    })
+
+    await request(app)
+      .get('/api/me')
+      .set('Cookie', 'passauth_test=allowed-session; passauth_debug_stoka=debug-token')
+      .expect(200)
+
+    expect(verifyPlatformAccess).toHaveBeenCalledWith({
+      moduleKey: 'stoka',
+      sessionToken: 'allowed-session',
+      debugToken: 'debug-token',
+    })
   })
 
   it('required platform auth mode denies username-only local Stoka profile matches', async () => {

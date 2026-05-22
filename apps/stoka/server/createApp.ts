@@ -7,6 +7,7 @@ import connectPgSimple from 'connect-pg-simple'
 import {
   createPlatformModuleAccessVerifier,
   parsePlatformAuthMode,
+  permissionDebugCookieName,
   type PlatformAuthMode,
   type VerifyPlatformModuleAccess,
 } from '@trada/shared/moduleAccess'
@@ -159,6 +160,7 @@ export function createApp(options: CreateAppOptions = {}) {
       const access = await verifyPlatformAccess({
         moduleKey: 'stoka',
         sessionToken: platformSessionToken,
+        debugToken: String(request.cookies?.[permissionDebugCookieName('stoka')] ?? '') || undefined,
       })
       const user = platformAuthMode === 'required'
         ? await findActiveUserByAuthUserId(request.pool, access.accountId)

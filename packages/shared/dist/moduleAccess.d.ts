@@ -15,6 +15,7 @@ export interface PlatformModuleAccess {
 export interface VerifyPlatformModuleAccessInput {
     moduleKey: ModuleKey;
     sessionToken: string;
+    debugToken?: string;
 }
 export type VerifyPlatformModuleAccess = (input: VerifyPlatformModuleAccessInput) => Promise<PlatformModuleAccess>;
 export interface PlatformModuleAccessVerifierOptions {
@@ -22,5 +23,6 @@ export interface PlatformModuleAccessVerifierOptions {
     sessionCookieName?: string;
 }
 export declare function parseModuleKey(value: string): ModuleKey | null;
+export declare function permissionDebugCookieName(moduleKey: ModuleKey): string;
 export declare function parsePlatformAuthMode(value: string | undefined, fallback?: PlatformAuthMode): PlatformAuthMode;
 export declare function createPlatformModuleAccessVerifier({ endpointBaseUrl, sessionCookieName, }: PlatformModuleAccessVerifierOptions): VerifyPlatformModuleAccess;

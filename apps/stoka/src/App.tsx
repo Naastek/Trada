@@ -64,7 +64,7 @@ export function AppShell({ user, onLogout }: { user: User; onLogout: () => void 
     [user.role],
   )
   const activeViewLabel = useMemo(
-    () => visibleNavGroups.flatMap((group) => group.items).find((item) => item.id === activeView)?.label ?? '覆盖看板',
+    () => visibleNavGroups.flatMap((group) => group.items).find((item) => item.id === activeView)?.label ?? '供货总览',
     [activeView, visibleNavGroups],
   )
 
@@ -137,6 +137,7 @@ export function AppShell({ user, onLogout }: { user: User; onLogout: () => void 
               setAnalysisContext(context)
               setActiveView('sku_trend')
             }}
+            onOpenShipments={() => setActiveView('shipments')}
           />
         )
       case 'component_demo':
@@ -150,6 +151,7 @@ export function AppShell({ user, onLogout }: { user: User; onLogout: () => void 
               setAnalysisContext(context)
               setActiveView('sku_trend')
             }}
+            onOpenShipments={() => setActiveView('shipments')}
           />
         )
       case 'parameters':
@@ -183,7 +185,7 @@ export function AppShell({ user, onLogout }: { user: User; onLogout: () => void 
       case 'logs':
         return <LogsPage data={data} />
       default:
-        return <CoverageBoardPage onOpenShortage={() => undefined} onOpenTrend={() => undefined} />
+        return <CoverageBoardPage onOpenShortage={() => undefined} onOpenTrend={() => undefined} onOpenShipments={() => undefined} />
     }
   }
 

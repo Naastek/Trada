@@ -3,6 +3,7 @@ import express from 'express'
 import {
   createPlatformModuleAccessVerifier,
   parsePlatformAuthMode,
+  permissionDebugCookieName,
   type PlatformAuthMode,
   type VerifyPlatformModuleAccess,
 } from '@trada/shared/moduleAccess'
@@ -262,7 +263,8 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         return
       }
 
-      const platformSessionToken = parseCookies(request.headers.cookie)[platformSessionCookieName] ?? ''
+      const cookies = parseCookies(request.headers.cookie)
+      const platformSessionToken = cookies[platformSessionCookieName] ?? ''
 
       if (!platformSessionToken) {
         if (platformAuthMode === 'required') {
@@ -283,6 +285,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       const access = await verifyPlatformAccess({
         moduleKey: 'formdesk',
         sessionToken: platformSessionToken,
+        debugToken: cookies[permissionDebugCookieName('formdesk')] ?? undefined,
       })
       const user = platformAuthMode === 'required'
         ? repository.getUserByAuthUserId(access.accountId)

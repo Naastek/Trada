@@ -1,6 +1,6 @@
 import express from 'express'
 
-import { parseModuleKey, type ModuleKey } from '@trada/shared/moduleAccess'
+import { parseModuleKey, permissionDebugCookieName, type ModuleKey } from '@trada/shared/moduleAccess'
 import { toPublicAccount, type PlatformAccountStatus, type PlatformRepository } from './db/repository.js'
 import {
   ModuleAdminHttpError,
@@ -290,6 +290,14 @@ function moduleLabel(moduleKey: ModuleKey) {
   return moduleKey === 'formdesk' ? 'FormDesk' : 'Stoka'
 }
 
+function permissionDebugCookiePath(moduleKey: ModuleKey) {
+  return moduleKey === 'formdesk' ? '/formdesk' : '/stoka'
+}
+
+function moduleLaunchUrl(moduleKey: ModuleKey, username: string) {
+  return `${permissionDebugCookiePath(moduleKey)}/?passauthDebug=${encodeURIComponent(username)}`
+}
+
 function moduleProfileProvisionInput(
   account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
   actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
@@ -523,6 +531,18 @@ async function stokaAccessStatus(
     profileLinked: Boolean(result.data),
     localStatus: status,
   })
+}
+
+function moduleAccessStatusForModule(
+  moduleKey: ModuleKey,
+  repository: PlatformRepository,
+  moduleAdminClient: ModuleAdminClient | null,
+  account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
+  actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
+) {
+  return moduleKey === 'formdesk'
+    ? formDeskAccessStatus(repository, moduleAdminClient, account, actor)
+    : stokaAccessStatus(repository, moduleAdminClient, account, actor)
 }
 
 async function accountDisplayName(moduleAdminClient: ModuleAdminClient | null, account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>) {
@@ -987,6 +1007,63 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     response.json(stoka)
   })
 
+  app.post('/api/passauth/accounts/:id/permission-debug/:moduleKey', async (request, response) => {
+    const actor = requirePlatformAdmin(request as AuthenticatedRequest)
+    const moduleKey = moduleKeyFromParam(request.params.moduleKey)
+    const account = repository.getAccountById(request.params.id)
+
+    if (!account) {
+      throw new HttpError(404, '共享账号不存在')
+    }
+
+    if (account.id === actor.id) {
+      throw new HttpError(400, '不能对当前登录管理员自己启动权限调试')
+    }
+
+    const accessStatus = await moduleAccessStatusForModule(moduleKey, repository, moduleAdminClient, account, actor)
+
+    if (!accessStatus.canOpen) {
+      throw new HttpError(400, accessStatus.blockingReason ?? `${moduleLabel(moduleKey)} 入口条件未满足`)
+    }
+
+    const expiresAt = new Date(Date.now() + 1000 * 60 * 30).toISOString()
+    const { session, token } = repository.createPermissionDebugSession({
+      actorAccountId: actor.id,
+      targetAccountId: account.id,
+      moduleKey,
+      expiresAt,
+    })
+
+    repository.recordAuditLog({
+      actorAccountId: actor.id,
+      targetAccountId: account.id,
+      action: 'start_permission_debug_session',
+      moduleKey,
+      detail: {
+        targetUsername: account.username,
+        targetDisplayName: account.displayName,
+        expiresAt,
+      },
+    })
+
+    response.cookie(permissionDebugCookieName(moduleKey), token, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: secureSessionCookie,
+      path: permissionDebugCookiePath(moduleKey),
+      maxAge: 1000 * 60 * 30,
+    })
+    response.json({
+      debug: {
+        actorAccountId: session.actorAccountId,
+        targetAccountId: session.targetAccountId,
+        moduleKey: session.moduleKey,
+        launchUrl: moduleLaunchUrl(moduleKey, account.username),
+        expiresAt: session.expiresAt,
+      },
+    })
+  })
+
   app.put('/api/passauth/accounts/:id/module-grants/:moduleKey', async (request, response) => {
     const actor = requirePlatformAdmin(request as AuthenticatedRequest)
 
@@ -1014,6 +1091,40 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
   app.get('/internal/passauth/module-access/:moduleKey', (request, response) => {
     const moduleKey = moduleKeyFromParam(request.params.moduleKey)
     const account = requireAccount(request as AuthenticatedRequest)
+    const debugToken = parseCookies(request.headers.cookie)[permissionDebugCookieName(moduleKey)] ?? ''
+    const debugSession = repository.getPermissionDebugSessionByToken(debugToken, moduleKey)
+
+    if (debugToken) {
+      if (!debugSession) {
+        throw new HttpError(403, '权限调试会话已失效')
+      }
+
+      if (!account.isPlatformAdmin || debugSession.actorAccountId !== account.id) {
+        throw new HttpError(403, '权限调试会话不属于当前管理员')
+      }
+
+      const targetAccount = repository.getAccountById(debugSession.targetAccountId)
+
+      if (!targetAccount || targetAccount.status !== 'active') {
+        throw new HttpError(403, '目标共享账号不可用')
+      }
+
+      const targetGrant = repository.getModuleGrant(targetAccount.id, moduleKey)
+
+      if (!targetGrant.enabled) {
+        throw new HttpError(403, '目标账号模块访问未启用')
+      }
+
+      response.json({
+        access: {
+          accountId: targetAccount.id,
+          username: targetAccount.username,
+          moduleKey,
+        },
+      })
+      return
+    }
+
     const grant = repository.getModuleGrant(account.id, moduleKey)
 
     if (!grant.enabled) {

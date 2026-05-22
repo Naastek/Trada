@@ -50,4 +50,18 @@ create table if not exists platform_audit_logs (
   detail_json text not null default '{}',
   created_at text not null
 );
+
+create table if not exists permission_debug_sessions (
+  id text primary key,
+  actor_account_id text not null references shared_accounts(id) on delete cascade,
+  target_account_id text not null references shared_accounts(id) on delete cascade,
+  module_key text not null,
+  token_hash text not null unique,
+  created_at text not null,
+  expires_at text not null,
+  revoked_at text
+);
+
+create index if not exists idx_permission_debug_sessions_actor_module
+  on permission_debug_sessions(actor_account_id, module_key);
 `

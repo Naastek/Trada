@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Search, ShieldCheck } from 'lucide-react'
+import { ExternalLink, Search, ShieldCheck } from 'lucide-react'
 import type { ModuleKey } from '@trada/shared/moduleAccess'
 
 import {
+  createPermissionDebugLaunch,
   getBusinessPermissions,
   getModuleAccessStatus,
   listAccounts,
@@ -75,6 +76,10 @@ function moduleAccessStatusDescription(status: ModuleAccessStatus | undefined) {
   return '入口条件未满足'
 }
 
+function moduleLabel(moduleKey: ModuleKey) {
+  return MODULE_OPTIONS.find((module) => module.key === moduleKey)?.label ?? moduleKey
+}
+
 function rolePermissionDetails(
   permissions: StokaBusinessPermissions | null | undefined,
   role: StokaRole | undefined,
@@ -97,6 +102,7 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
   const [moduleAccessStatus, setModuleAccessStatus] = useState<ModuleAccessStatusResponse | null>(null)
   const [isLoadingAccounts, setIsLoadingAccounts] = useState(true)
   const [isLoadingPermissions, setIsLoadingPermissions] = useState(false)
+  const [launchingModule, setLaunchingModule] = useState<ModuleKey | null>(null)
   const [message, setMessage] = useState('')
 
   useEffect(() => {
@@ -190,6 +196,23 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
     formDeskPermissions?.customers.filter((customer) => formDeskProfile?.customerIds.includes(customer.id)) ?? []
   const stokaPermissionDetails = rolePermissionDetails(stokaPermissions, stokaProfile?.role)
 
+  async function launchModuleDebug(moduleKey: ModuleKey) {
+    if (!selectedAccount) return
+
+    setLaunchingModule(moduleKey)
+    setMessage('')
+
+    try {
+      const response = await createPermissionDebugLaunch(selectedAccount.id, moduleKey)
+      setMessage(`${moduleLabel(moduleKey)} 调试入口已生成，正在打开目标账号界面...`)
+      window.open(response.debug.launchUrl, '_self', 'noopener')
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '无法启动权限调试')
+    } finally {
+      setLaunchingModule(null)
+    }
+  }
+
   return (
     <section className="manager-screen permission-debug-screen" aria-labelledby="permission-debug-title">
       <header className="admin-header">
@@ -202,7 +225,7 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
         </div>
         <span className="admin-badge">
           <ShieldCheck aria-hidden="true" size={16} />
-          只读调试
+          临时模拟
         </span>
       </header>
 
@@ -212,7 +235,7 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
           <h2 id="permission-debug-boundary-title">调试边界</h2>
         </div>
         <p>
-          只读取目标用户当前权限结果；不会切换当前登录身份，不会写入 FormDesk 或 Stoka 业务权限，也不会代替该账号执行操作。
+          仅为当前管理员生成临时调试入口；实际界面由目标账号在 FormDesk 或 Stoka 的本地权限决定，不会把业务权限写入 PassAuth。
         </p>
       </section>
 
@@ -290,9 +313,20 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
                           <span>{moduleAccessStatusDescription(status)}</span>
                           <span>{status?.blockingReason ?? '已满足进入条件'}</span>
                         </div>
-                        <span className={`status-pill ${status?.canOpen ? 'status-active' : 'status-disabled'}`}>
-                          {status?.canOpen ? '可进入' : '不可进入'}
-                        </span>
+                        <div className="module-entry-status-actions">
+                          <span className={`status-pill ${status?.canOpen ? 'status-active' : 'status-disabled'}`}>
+                            {status?.canOpen ? '可进入' : '不可进入'}
+                          </span>
+                          <button
+                            className="secondary-button permission-debug-open-button"
+                            disabled={!status?.canOpen || launchingModule !== null}
+                            onClick={() => void launchModuleDebug(module.key)}
+                            type="button"
+                          >
+                            <ExternalLink aria-hidden="true" size={14} />
+                            以{accountDisplayName(selectedAccount)}打开 {module.label}
+                          </button>
+                        </div>
                       </div>
                     )
                   })}

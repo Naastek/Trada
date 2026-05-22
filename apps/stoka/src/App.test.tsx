@@ -528,7 +528,111 @@ describe('App account management', () => {
     expect(screen.queryByRole('heading', { name: '缺口处理' })).not.toBeInTheDocument()
   })
 
-  it('shows shortage handling as the single analysis worklist entry', async () => {
+  it('frames the workbench around supply decisions and surfaces the urgent replenishment priority', async () => {
+    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'coverage_board')
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+
+      if (url === '/api/me') {
+        return jsonResponse({ user: adminUser })
+      }
+
+      if (url === '/api/coverage/overview?lens=customer_product') {
+        return jsonResponse({
+          calculationRunId: 'RUN-SUPPLY',
+          periods: [
+            { key: 'this_week', label: '本周 (W19)', start: '2026-05-04', end: '2026-05-10' },
+            { key: 'next_week', label: '下周 (W20)', start: '2026-05-11', end: '2026-05-17' },
+          ],
+          rows: [
+            {
+              rowKey: 'CUST-001::SKU-001',
+              labelPrimary: '塔斯汀',
+              labelSecondary: '土维艺起酥油',
+              customerId: 'CUST-001',
+              productId: 'SKU-001',
+              cells: {
+                this_week: {
+                  periodKey: 'this_week',
+                  periodLabel: '本周 (W19)',
+                  periodStart: '2026-05-04',
+                  periodEnd: '2026-05-10',
+                  lens: 'customer_product',
+                  rowKey: 'CUST-001::SKU-001',
+                  requiredQtyTon: '500.000',
+                  allocatedQtyTon: '380.000',
+                  shortageQtyTon: '120.000',
+                  coveragePercent: '76.0',
+                  openAlertCount: 1,
+                  totalAlertCount: 1,
+                  status: 'risk',
+                },
+                next_week: {
+                  periodKey: 'next_week',
+                  periodLabel: '下周 (W20)',
+                  periodStart: '2026-05-11',
+                  periodEnd: '2026-05-17',
+                  lens: 'customer_product',
+                  rowKey: 'CUST-001::SKU-001',
+                  requiredQtyTon: '0.000',
+                  allocatedQtyTon: '0.000',
+                  shortageQtyTon: '0.000',
+                  coveragePercent: '100.0',
+                  openAlertCount: 0,
+                  totalAlertCount: 0,
+                  status: 'none',
+                },
+              },
+            },
+          ],
+        })
+      }
+
+      if (url === '/api/shortage-worklist') {
+        return jsonResponse({
+          rows: [
+            {
+              id: 'SHORT-1',
+              demandId: 'PLAN-SPLIT-1',
+              customerId: 'CUST-001',
+              warehouseId: 'WH-1',
+              productId: 'SKU-001',
+              customerName: '塔斯汀',
+              warehouseName: '广州黄埔仓',
+              productName: '土维艺起酥油',
+              demandDate: '2026-05-08',
+              requiredQtyTon: '500.000',
+              allocatedQtyTon: '380.000',
+              shortageQtyTon: '120.000',
+              riskLevel: 'P1',
+              reason: '当前库存不足',
+              suggestedAction: '补充未来供应',
+              status: 'open',
+              rowKey: 'CUST-001::SKU-001',
+            },
+          ],
+        })
+      }
+
+      return rowsResponse()
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
+    const mainNav = screen.getByRole('navigation', { name: '主导航' })
+    expect(within(mainNav).getByRole('button', { name: '供货总览' })).toBeInTheDocument()
+    expect(within(mainNav).getByRole('button', { name: '补货清单' })).toBeInTheDocument()
+    expect(within(mainNav).getByRole('button', { name: '库存走势' })).toBeInTheDocument()
+    expect(within(mainNav).queryByRole('button', { name: '覆盖看板' })).not.toBeInTheDocument()
+    expect(await screen.findByText('需要安排船期')).toBeInTheDocument()
+    expect(screen.getByText('塔斯汀 / 土维艺起酥油')).toBeInTheDocument()
+    expect(screen.getByText('2026-05-08 前入仓')).toBeInTheDocument()
+    expect(screen.getByText('广州黄埔仓')).toBeInTheDocument()
+    expect(screen.getByText('120 吨')).toBeInTheDocument()
+  })
+
+  it('shows replenishment handling as the single worklist entry', async () => {
     window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'shortage_worklist')
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)
@@ -568,10 +672,10 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '缺口处理' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '补货清单' })).toBeInTheDocument()
     const mainNav = screen.getByRole('navigation', { name: '主导航' })
-    expect(within(mainNav).getByRole('button', { name: '缺口处理' })).toBeInTheDocument()
-    expect(within(mainNav).getByRole('button', { name: 'SKU 趋势' })).toBeInTheDocument()
+    expect(within(mainNav).getByRole('button', { name: '补货清单' })).toBeInTheDocument()
+    expect(within(mainNav).getByRole('button', { name: '库存走势' })).toBeInTheDocument()
     expect(within(mainNav).queryByRole('button', { name: '建议总览' })).not.toBeInTheDocument()
     expect(within(mainNav).queryByRole('button', { name: '分配建议' })).not.toBeInTheDocument()
     expect(within(mainNav).queryByRole('button', { name: '缺口列表' })).not.toBeInTheDocument()
@@ -579,9 +683,11 @@ describe('App account management', () => {
     expect(within(mainNav).queryByRole('button', { name: '结果工作区' })).not.toBeInTheDocument()
     expect(await screen.findByText('土维艺起酥油')).toBeInTheDocument()
     expect(await screen.findByText('补充未来供应')).toBeInTheDocument()
+    expect(screen.getByText('到仓截止')).toBeInTheDocument()
+    expect(screen.getByText('需安排吨数')).toBeInTheDocument()
   })
 
-  it('keeps coverage analysis views in the workbench and embeds calculation history in the coverage board', async () => {
+  it('keeps supply analysis views in the workbench and embeds calculation history in the supply overview', async () => {
     window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'coverage_board')
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)
@@ -622,11 +728,11 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '覆盖看板' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
     const mainNav = screen.getByRole('navigation', { name: '主导航' })
-    expect(within(mainNav).getByRole('button', { name: '覆盖看板' })).toBeInTheDocument()
-    expect(within(mainNav).getByRole('button', { name: '缺口处理' })).toBeInTheDocument()
-    expect(within(mainNav).getByRole('button', { name: 'SKU 趋势' })).toBeInTheDocument()
+    expect(within(mainNav).getByRole('button', { name: '供货总览' })).toBeInTheDocument()
+    expect(within(mainNav).getByRole('button', { name: '补货清单' })).toBeInTheDocument()
+    expect(within(mainNav).getByRole('button', { name: '库存走势' })).toBeInTheDocument()
     expect(within(mainNav).queryByText('分析处理')).not.toBeInTheDocument()
     expect(within(mainNav).queryByRole('button', { name: '计算历史' })).not.toBeInTheDocument()
     expect(await screen.findByText('批次列表')).toBeInTheDocument()

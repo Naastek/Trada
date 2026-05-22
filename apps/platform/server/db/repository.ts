@@ -29,6 +29,16 @@ export interface PlatformAuditLog {
   createdAt: string
 }
 
+export interface PermissionDebugSession {
+  id: string
+  actorAccountId: string
+  targetAccountId: string
+  moduleKey: ModuleKey
+  createdAt: string
+  expiresAt: string
+  revokedAt: string | null
+}
+
 export interface PublicPlatformAccount {
   id: string
   username: string
@@ -51,10 +61,17 @@ export interface PlatformRepository {
   close(): void
   countActivePlatformAdmins(): number
   createAccount(input: CreateAccountInput): PlatformAccount
+  createPermissionDebugSession(input: {
+    actorAccountId: string
+    targetAccountId: string
+    moduleKey: ModuleKey
+    expiresAt: string
+  }): { session: PermissionDebugSession; token: string }
   authenticateAccount(username: string, password: string): PlatformAccount | null
   createSession(accountId: string): string
   getAccountBySessionToken(token: string): PlatformAccount | null
   getAccountById(accountId: string): PlatformAccount | null
+  getPermissionDebugSessionByToken(token: string, moduleKey: ModuleKey): PermissionDebugSession | null
   getAccountByUsername(username: string): PlatformAccount | null
   getModuleGrant(accountId: string, moduleKey: ModuleKey): ModuleGrant
   listAccounts(): PlatformAccount[]
@@ -110,6 +127,16 @@ interface AuditLogRow {
   created_at: string
 }
 
+interface PermissionDebugSessionRow {
+  id: string
+  actor_account_id: string
+  target_account_id: string
+  module_key: ModuleKey
+  created_at: string
+  expires_at: string
+  revoked_at: string | null
+}
+
 function nowIso(): string {
   return new Date().toISOString()
 }
@@ -157,6 +184,18 @@ function toAuditLog(row: AuditLogRow): PlatformAuditLog {
     moduleKey: row.module_key,
     detail,
     createdAt: row.created_at,
+  }
+}
+
+function toPermissionDebugSession(row: PermissionDebugSessionRow): PermissionDebugSession {
+  return {
+    id: row.id,
+    actorAccountId: row.actor_account_id,
+    targetAccountId: row.target_account_id,
+    moduleKey: row.module_key,
+    createdAt: row.created_at,
+    expiresAt: row.expires_at,
+    revokedAt: row.revoked_at,
   }
 }
 
@@ -245,6 +284,62 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Platf
       return account
     },
 
+    createPermissionDebugSession(input) {
+      if (!getAccountById(input.actorAccountId) || !getAccountById(input.targetAccountId)) {
+        throw new Error('Platform account not found')
+      }
+
+      const token = createSessionToken()
+      const createdAt = nowIso()
+      const session: PermissionDebugSession = {
+        id: createId('permission-debug'),
+        actorAccountId: input.actorAccountId,
+        targetAccountId: input.targetAccountId,
+        moduleKey: input.moduleKey,
+        createdAt,
+        expiresAt: input.expiresAt,
+        revokedAt: null,
+      }
+
+      db.exec('begin immediate')
+      try {
+        db.prepare(
+          `update permission_debug_sessions
+           set revoked_at = ?
+           where actor_account_id = ?
+             and module_key = ?
+             and revoked_at is null`,
+        ).run(createdAt, input.actorAccountId, input.moduleKey)
+
+        db.prepare(
+          `insert into permission_debug_sessions (
+            id,
+            actor_account_id,
+            target_account_id,
+            module_key,
+            token_hash,
+            created_at,
+            expires_at,
+            revoked_at
+          ) values (?, ?, ?, ?, ?, ?, ?, null)`,
+        ).run(
+          session.id,
+          session.actorAccountId,
+          session.targetAccountId,
+          session.moduleKey,
+          hashSessionToken(token),
+          session.createdAt,
+          session.expiresAt,
+        )
+        db.exec('commit')
+      } catch (error) {
+        db.exec('rollback')
+        throw error
+      }
+
+      return { session, token }
+    },
+
     authenticateAccount(username, password) {
       const account = this.getAccountByUsername(username)
 
@@ -301,6 +396,25 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Platf
     },
 
     getAccountById,
+
+    getPermissionDebugSessionByToken(token, moduleKey) {
+      if (!token) {
+        return null
+      }
+
+      const row = db
+        .prepare(
+          `select id, actor_account_id, target_account_id, module_key, created_at, expires_at, revoked_at
+           from permission_debug_sessions
+           where token_hash = ?
+             and module_key = ?
+             and revoked_at is null
+             and expires_at > ?`,
+        )
+        .get(hashSessionToken(token), moduleKey, nowIso()) as PermissionDebugSessionRow | undefined
+
+      return row ? toPermissionDebugSession(row) : null
+    },
 
     getAccountByUsername(username) {
       const normalized = username.trim()
