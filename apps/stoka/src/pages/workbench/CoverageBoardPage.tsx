@@ -85,6 +85,10 @@ type DrillPayload = {
   alerts: Record<string, unknown>[]
 }
 
+type PeriodDetailPayload = Pick<DrillPayload, 'lens' | 'period' | 'demands' | 'allocations' | 'shortages' | 'replenishmentRequirements' | 'alerts'>
+
+type SummaryDrillMode = 'shortages' | 'deadline' | 'coverage' | 'demands' | 'alerts'
+
 const emptyOverview: CoverageOverviewResponse = { calculationRunId: null, periods: [], rows: [] }
 const emptyWorklist: ShortageWorklistResponse = { rows: [] }
 
@@ -128,6 +132,38 @@ function cellContext(row: CoverageOverviewRow, cell: CoverageCell): CoverageCont
   }
 }
 
+const summaryCopy: Record<SummaryDrillMode, { title: string; label: string; description: string }> = {
+  shortages: {
+    title: '缺口明细',
+    label: '需补客户/SKU',
+    description: '有缺口的客户/SKU组合数。点击查看这些组合分别缺在哪个仓。',
+  },
+  deadline: {
+    title: '最近到仓截止明细',
+    label: '最近到仓截止',
+    description: '最早一条缺口必须入仓的日期，晚于这个日期就会断供。',
+  },
+  coverage: {
+    title: '覆盖率明细',
+    label: '覆盖',
+    description: '已覆盖吨数 / 应供吨数；低于100%说明还有缺口。',
+  },
+  demands: {
+    title: '需求明细',
+    label: '需求',
+    description: '已录入需求在当前周期内需要供货的总吨数。点击查看客户、SKU、仓库和日期。',
+  },
+  alerts: {
+    title: '未处理预警明细',
+    label: '未处理预警',
+    description: '当前周期仍为未处理状态的预警数量。点击查看具体预警。',
+  },
+}
+
+function sourceLabel(sourceType: unknown) {
+  return sourceType === 'shipment' ? '未来供应' : '当前库存'
+}
+
 export function CoverageBoardPage({
   onOpenShortage,
   onOpenTrend,
@@ -145,6 +181,10 @@ export function CoverageBoardPage({
   const [drill, setDrill] = useState<DrillPayload | null>(null)
   const [drillLoading, setDrillLoading] = useState(false)
   const [drillError, setDrillError] = useState('')
+  const [summaryDrill, setSummaryDrill] = useState<{ mode: SummaryDrillMode; title: string } | null>(null)
+  const [periodDetail, setPeriodDetail] = useState<PeriodDetailPayload | null>(null)
+  const [periodDetailLoading, setPeriodDetailLoading] = useState(false)
+  const [periodDetailError, setPeriodDetailError] = useState('')
   const url = periodMode === 'custom'
     ? `/api/coverage/overview?lens=${lens}&period=custom&from=${customFrom}&to=${customTo}`
     : `/api/coverage/overview?lens=${lens}`
@@ -191,6 +231,9 @@ export function CoverageBoardPage({
 
   async function openCell(row: CoverageOverviewRow, cell: CoverageCell) {
     setSelected({ row, cell })
+    setSummaryDrill(null)
+    setPeriodDetail(null)
+    setPeriodDetailError('')
     setDrill(null)
     setDrillError('')
     setDrillLoading(true)
@@ -210,6 +253,95 @@ export function CoverageBoardPage({
     }
   }
 
+  async function openPeriodDetail(mode: SummaryDrillMode) {
+    if (!summaryPeriod) return
+    setSelected(null)
+    setDrill(null)
+    setDrillError('')
+    setSummaryDrill({ mode, title: summaryCopy[mode].title })
+    setPeriodDetail(null)
+    setPeriodDetailError('')
+    setPeriodDetailLoading(true)
+    const params = new URLSearchParams({
+      lens,
+      periodKey: summaryPeriod.key,
+      from: summaryPeriod.start,
+      to: summaryPeriod.end,
+    })
+    try {
+      setPeriodDetail(await requestJson<PeriodDetailPayload>(`/api/coverage/period-detail?${params}`))
+    } catch (nextError) {
+      setPeriodDetailError(requestErrorMessage(nextError, '周期明细加载失败'))
+    } finally {
+      setPeriodDetailLoading(false)
+    }
+  }
+
+  function renderDemandTable(rows: Record<string, unknown>[]) {
+    return (
+      <DataTable rows={rows} empty="当前周期没有需求明细" columns={[
+        { key: 'date', title: '需求日期', render: (row) => String(row.demand_date ?? '-') },
+        { key: 'customer', title: '客户', render: (row) => String(row.customer_name ?? row.customer_id ?? '-') },
+        { key: 'product', title: 'SKU', render: (row) => String(row.product_name ?? row.product_id ?? '-') },
+        { key: 'warehouse', title: '目标仓', render: (row) => String(row.warehouse_name ?? row.warehouse_id ?? '-') },
+        { key: 'qty', title: '需求吨数', render: (row) => `${ton(row.quantity_ton ?? row.required_qty_ton)} 吨` },
+      ]} />
+    )
+  }
+
+  function renderShortageTable(rows: Record<string, unknown>[]) {
+    return (
+      <DataTable rows={rows} empty="当前周期没有缺口" columns={[
+        { key: 'date', title: '到仓截止', render: (row) => `${row.demand_date ?? '-'} 前入仓` },
+        { key: 'customer', title: '客户', render: (row) => String(row.customer_name ?? row.customerName ?? row.customer_id ?? '-') },
+        { key: 'product', title: 'SKU', render: (row) => String(row.product_name ?? row.productName ?? row.product_id ?? '-') },
+        { key: 'warehouse', title: '目标仓', render: (row) => String(row.warehouse_name ?? row.warehouseName ?? row.warehouse_id ?? row.affected_warehouse_id ?? '-') },
+        { key: 'qty', title: '需安排吨数', render: (row) => `${ton(row.shortage_qty_ton ?? row.shortageQtyTon)} 吨` },
+        { key: 'risk', title: '风险', render: (row) => String(row.risk_level ?? row.riskLevel ?? '-') },
+        { key: 'reason', title: '原因', render: (row) => String(row.reason ?? '-') },
+      ]} />
+    )
+  }
+
+  function renderAlertTable(rows: Record<string, unknown>[]) {
+    return (
+      <DataTable rows={rows} empty="当前周期没有未处理预警" columns={[
+        { key: 'type', title: '类型', render: (row) => row.alert_type ? alertTypeLabel(row.alert_type) : '-' },
+        { key: 'date', title: '影响日期', render: (row) => String(row.affected_date ?? '-') },
+        { key: 'customer', title: '客户', render: (row) => String(row.customer_name ?? row.customer_id ?? '-') },
+        { key: 'product', title: 'SKU', render: (row) => String(row.product_name ?? row.product_id ?? '-') },
+        { key: 'warehouse', title: '仓库', render: (row) => String(row.warehouse_name ?? row.warehouse_id ?? '-') },
+        { key: 'qty', title: '影响吨数', render: (row) => `${ton(row.affected_qty_ton)} 吨` },
+        { key: 'risk', title: '风险', render: (row) => String(row.risk_level ?? '-') },
+        { key: 'reason', title: '说明', render: (row) => String(row.reason ?? '-') },
+      ]} />
+    )
+  }
+
+  function renderAllocationTable(rows: Record<string, unknown>[]) {
+    return (
+      <DataTable rows={rows} empty="当前周期没有已覆盖来源" columns={[
+        { key: 'warehouse', title: '仓库', render: (row) => String(row.warehouse_name ?? row.source_warehouse_id ?? '-') },
+        { key: 'date', title: '可用日', render: (row) => String(row.available_date ?? '-') },
+        { key: 'qty', title: '分配吨数', render: (row) => `${ton(row.allocated_qty_ton)} 吨` },
+        { key: 'source', title: '来源', render: (row) => sourceLabel(row.source_type) },
+      ]} />
+    )
+  }
+
+  function renderRequirementTable(rows: Record<string, unknown>[]) {
+    return (
+      <DataTable rows={rows} empty="当前周期没有仓库补货基准" columns={[
+        { key: 'warehouse', title: '仓库', render: (row) => String(row.warehouse_name ?? row.warehouse_id ?? '-') },
+        { key: 'customer', title: '客户', render: (row) => String(row.customer_name ?? row.customer_id ?? '-') },
+        { key: 'product', title: 'SKU', render: (row) => String(row.product_name ?? row.product_id ?? '-') },
+        { key: 'period', title: '周期', render: (row) => `${row.period_start ?? '-'} 至 ${row.period_end ?? '-'}` },
+        { key: 'required', title: '应补基准', render: (row) => `${ton(row.required_qty_ton)} 吨` },
+        { key: 'shortage', title: '需安排吨数', render: (row) => `${ton(row.shortage_qty_ton)} 吨` },
+      ]} />
+    )
+  }
+
   return (
     <Page
       eyebrow="COVERAGE"
@@ -223,48 +355,58 @@ export function CoverageBoardPage({
       <div className="stack">
         <StatGrid
           stats={[
-            { label: '需补客户/SKU', value: replenishmentSummary.comboCount, tone: replenishmentSummary.comboCount > 0 ? 'danger' : 'ok' },
-            { label: '待安排吨数', value: `${ton(replenishmentSummary.totalShortage)} 吨`, tone: replenishmentSummary.totalShortage > 0 ? 'danger' : 'ok' },
-            { label: '最近到仓截止', value: replenishmentSummary.urgent ? replenishmentSummary.urgent.demandDate : '不断货', tone: replenishmentSummary.urgent ? 'danger' : 'ok' },
-            { label: `${summaryLabel}覆盖`, value: `${coveragePercent.toFixed(1)}%`, tone: coveragePercent >= 100 ? 'ok' : coveragePercent >= 80 ? 'warn' : 'danger' },
-            { label: `${summaryLabel}需求`, value: `${ton(totals.required)} 吨` },
-            { label: '未处理预警', value: totals.alerts, tone: totals.alerts > 0 ? 'danger' : 'ok' },
+            {
+              label: summaryCopy.shortages.label,
+              value: replenishmentSummary.comboCount,
+              tone: replenishmentSummary.comboCount > 0 ? 'danger' : 'ok',
+              description: summaryCopy.shortages.description,
+              onClick: () => void openPeriodDetail('shortages'),
+            },
+            {
+              label: '待安排吨数',
+              value: `${ton(replenishmentSummary.totalShortage)} 吨`,
+              tone: replenishmentSummary.totalShortage > 0 ? 'danger' : 'ok',
+              description: '当前所有缺口合计吨数，需要用船期、调拨或库存修正补足。',
+              onClick: () => void openPeriodDetail('shortages'),
+            },
+            {
+              label: summaryCopy.deadline.label,
+              value: replenishmentSummary.urgent ? replenishmentSummary.urgent.demandDate : '不断货',
+              tone: replenishmentSummary.urgent ? 'danger' : 'ok',
+              description: summaryCopy.deadline.description,
+              onClick: () => void openPeriodDetail('deadline'),
+            },
+            {
+              label: `${summaryLabel}${summaryCopy.coverage.label}`,
+              value: `${coveragePercent.toFixed(1)}%`,
+              tone: coveragePercent >= 100 ? 'ok' : coveragePercent >= 80 ? 'warn' : 'danger',
+              description: summaryCopy.coverage.description,
+              onClick: () => void openPeriodDetail('coverage'),
+            },
+            {
+              label: `${summaryLabel}${summaryCopy.demands.label}`,
+              value: `${ton(totals.required)} 吨`,
+              description: summaryCopy.demands.description,
+              onClick: () => void openPeriodDetail('demands'),
+            },
+            {
+              label: summaryCopy.alerts.label,
+              value: totals.alerts,
+              tone: totals.alerts > 0 ? 'danger' : 'ok',
+              description: summaryCopy.alerts.description,
+              onClick: () => void openPeriodDetail('alerts'),
+            },
           ]}
         />
         <Panel
-          title="需要安排船期"
-          hint={replenishmentSummary.urgent ? `${replenishmentSummary.urgent.demandDate} 前入仓` : '当前没有待补缺口'}
+          title="补货优先级"
+          hint="每一行=客户+SKU+目标仓+到仓截止的一条缺口；按到仓截止、风险、缺口吨数排序"
           actions={(
             <button className="secondary-button" type="button" onClick={onOpenShipments}>
               <Ship size={15} />未来供应
             </button>
           )}
         >
-          <div className={replenishmentSummary.urgent ? 'supply-decision supply-decision--danger' : 'supply-decision supply-decision--ok'}>
-            {replenishmentSummary.urgent ? (
-              <>
-                <div className="supply-decision__main">
-                  <strong>{replenishmentSummary.urgent.customerName} / {replenishmentSummary.urgent.productName}</strong>
-                  <span>{replenishmentSummary.urgent.demandDate} 前入仓</span>
-                </div>
-                <div className="supply-decision__meta">
-                  <span>{replenishmentSummary.urgent.warehouseName}</span>
-                  <strong>{ton(replenishmentSummary.urgent.shortageQtyTon)} 吨</strong>
-                  <span>{replenishmentSummary.urgent.riskLevel}</span>
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="supply-decision__main">
-                  <strong>当前库存和未来供应可覆盖已录入需求</strong>
-                  <span>继续关注客户计划、客户订单和未来供应变更</span>
-                </div>
-                <div className="supply-decision__meta">
-                  <strong>不断货</strong>
-                </div>
-              </>
-            )}
-          </div>
           {shortageError ? <p className="muted">{shortageError}</p> : null}
           {replenishmentSummary.priorityRows.length > 0 ? (
             <DataTable
@@ -282,7 +424,7 @@ export function CoverageBoardPage({
                 ) },
               ]}
             />
-          ) : null}
+          ) : <EmptyState title="当前没有待补缺口" />}
         </Panel>
         <Panel title="供货矩阵" hint="按客户、SKU、仓库和周期看能否供上">
           <div className="coverage-controls">
@@ -405,30 +547,72 @@ export function CoverageBoardPage({
             {drillError ? <ErrorState message={drillError} /> : null}
             {drill ? (
               <>
-                <Panel title="补货缺口" hint={`${drill.shortages.length} 条`}>
-                  <DataTable rows={drill.shortages} columns={[
-                    { key: 'date', title: '到仓截止', render: (row) => `${row.demand_date ?? '-'} 前入仓` },
-                    { key: 'qty', title: '需安排吨数', render: (row) => `${ton(row.shortage_qty_ton)} 吨` },
-                    { key: 'risk', title: '风险', render: (row) => String(row.risk_level ?? '-') },
-                    { key: 'reason', title: '原因', render: (row) => String(row.reason ?? '-') },
-                  ]} />
+                <Panel title="需求明细" hint={`${drill.demands.length} 条`}>
+                  {renderDemandTable(drill.demands)}
+                </Panel>
+                <Panel title="缺口明细" hint={`${drill.shortages.length} 条`}>
+                  {renderShortageTable(drill.shortages)}
                 </Panel>
                 <Panel title="已覆盖来源" hint={`${drill.allocations.length} 条`}>
-                  <DataTable rows={drill.allocations} columns={[
-                    { key: 'warehouse', title: '仓库', render: (row) => String(row.warehouse_name ?? row.source_warehouse_id ?? '-') },
-                    { key: 'date', title: '可用日', render: (row) => String(row.available_date ?? '-') },
-                    { key: 'qty', title: '分配吨数', render: (row) => String(row.allocated_qty_ton ?? '-') },
-                    { key: 'source', title: '来源', render: (row) => row.source_type === 'shipment' ? '未来供应' : '当前库存' },
-                  ]} />
+                  {renderAllocationTable(drill.allocations)}
                 </Panel>
-                <Panel title="预警与补货需求" hint={`${drill.alerts.length + drill.replenishmentRequirements.length} 条`}>
-                  <DataTable rows={[...drill.alerts, ...drill.replenishmentRequirements]} columns={[
-                    { key: 'type', title: '类型', render: (row) => row.alert_type ? alertTypeLabel(row.alert_type) : '补货需求' },
-                    { key: 'date', title: '到仓截止/周期', render: (row) => String(row.affected_date ?? `${row.period_start ?? '-'} 至 ${row.period_end ?? '-'}`) },
-                    { key: 'qty', title: '吨数', render: (row) => `${ton(row.affected_qty_ton ?? row.shortage_qty_ton ?? row.required_qty_ton)} 吨` },
-                    { key: 'reason', title: '说明', render: (row) => String(row.reason ?? row.status ?? '-') },
-                  ]} />
+                <Panel title="预警明细" hint={`${drill.alerts.length} 条`}>
+                  {renderAlertTable(drill.alerts)}
                 </Panel>
+                <Panel title="仓库补货基准" hint={`${drill.replenishmentRequirements.length} 条`}>
+                  {renderRequirementTable(drill.replenishmentRequirements)}
+                </Panel>
+              </>
+            ) : null}
+          </div>
+        ) : null}
+      </DrillDrawer>
+      <DrillDrawer
+        open={Boolean(summaryDrill)}
+        title={summaryDrill?.title ?? '周期明细'}
+        onClose={() => {
+          setSummaryDrill(null)
+          setPeriodDetail(null)
+          setPeriodDetailError('')
+          setPeriodDetailLoading(false)
+        }}
+      >
+        {summaryDrill ? (
+          <div className="stack">
+            <div className="summary-drill-note">
+              <strong>{summaryDrill.title}</strong>
+              <span>{summaryPeriod ? `${summaryPeriod.label}：${summaryPeriod.start} 至 ${summaryPeriod.end}` : '当前周期'}</span>
+              <p>{summaryCopy[summaryDrill.mode].description}</p>
+            </div>
+            {periodDetailLoading ? <Skeleton label="周期明细加载中" /> : null}
+            {periodDetailError ? <ErrorState message={periodDetailError} /> : null}
+            {periodDetail ? (
+              <>
+                {summaryDrill.mode === 'alerts' ? (
+                  <Panel title="具体预警" hint={`${periodDetail.alerts.length} 条`}>
+                    {renderAlertTable(periodDetail.alerts)}
+                  </Panel>
+                ) : null}
+                {summaryDrill.mode === 'demands' || summaryDrill.mode === 'coverage' ? (
+                  <Panel title="需求明细" hint={`${periodDetail.demands.length} 条`}>
+                    {renderDemandTable(periodDetail.demands)}
+                  </Panel>
+                ) : null}
+                {summaryDrill.mode !== 'demands' && summaryDrill.mode !== 'alerts' ? (
+                  <Panel title="缺口明细" hint={`${periodDetail.shortages.length} 条`}>
+                    {renderShortageTable(periodDetail.shortages)}
+                  </Panel>
+                ) : null}
+                {summaryDrill.mode === 'coverage' ? (
+                  <Panel title="已覆盖来源" hint={`${periodDetail.allocations.length} 条`}>
+                    {renderAllocationTable(periodDetail.allocations)}
+                  </Panel>
+                ) : null}
+                {summaryDrill.mode !== 'alerts' && summaryDrill.mode !== 'demands' ? (
+                  <Panel title="仓库补货基准" hint={`${periodDetail.replenishmentRequirements.length} 条`}>
+                    {renderRequirementTable(periodDetail.replenishmentRequirements)}
+                  </Panel>
+                ) : null}
               </>
             ) : null}
           </div>

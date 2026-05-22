@@ -168,6 +168,28 @@
   line-height: 1;
 }
 
+.summary-drill-note {
+  display: grid;
+  gap: 5px;
+  padding: 12px;
+  border: 1px solid var(--color-border-panel);
+  border-radius: 8px;
+  background: var(--color-surface-subtle);
+}
+
+.summary-drill-note strong {
+  color: var(--color-heading);
+  font-size: 15px;
+}
+
+.summary-drill-note span,
+.summary-drill-note p {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
 .coverage-custom-range {
   display: flex;
   align-items: end;

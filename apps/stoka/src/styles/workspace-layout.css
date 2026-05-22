@@ -87,19 +87,37 @@
 }
 
 .stat-card {
-  min-height: 78px;
+  min-height: 112px;
   display: grid;
   align-content: center;
-  gap: 7px;
+  gap: 6px;
   padding: 13px;
   border: 1px solid var(--color-border-panel);
   border-radius: 8px;
   background: var(--color-surface);
+  text-align: left;
+  color: var(--color-text);
 }
 
-.stat-card span {
+.stat-card--button {
+  cursor: pointer;
+  font: inherit;
+}
+
+.stat-card--button:hover {
+  border-color: var(--color-border-medium);
+  box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+}
+
+.stat-card__label {
   color: var(--color-text-muted);
   font-size: 12px;
+}
+
+.stat-card__description {
+  color: var(--color-text-secondary);
+  font-size: 11px;
+  line-height: 1.35;
 }
 
 .stat-card strong {
@@ -116,6 +134,11 @@
 .stat-card--ok {
   border-color: rgba(31, 111, 104, 0.18);
   background: #f0f7f4;
+}
+
+.stat-card--warn {
+  border-color: rgba(165, 107, 29, 0.25);
+  background: #fff8e7;
 }
 
 .result-tabs {

@@ -182,6 +182,34 @@ describe('coverage redesigned read model', () => {
         }),
       ]),
     )
+
+    const periodDetail = await agent
+      .get('/api/coverage/period-detail?lens=customer_product&periodKey=this_week&from=2026-05-04&to=2026-05-10')
+      .expect(200)
+    expect(periodDetail.body.period).toMatchObject({ key: 'this_week', start: '2026-05-04', end: '2026-05-10' })
+    expect(periodDetail.body.demands).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          customer_name: '塔斯汀',
+          product_name: '土维艺起酥油',
+          warehouse_name: expect.any(String),
+          demand_date: '2026-05-08',
+        }),
+      ]),
+    )
+    expect(periodDetail.body.shortages).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          customer_name: '塔斯汀',
+          product_name: '土维艺起酥油',
+          warehouse_name: expect.any(String),
+          demand_date: '2026-05-08',
+        }),
+      ]),
+    )
+    expect(periodDetail.body.alerts).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: 'ALERT-OUTSIDE-PERIOD' })]),
+    )
   })
 
   it('retires old coverage, snapshot, result, and quota APIs', async () => {

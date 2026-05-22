@@ -144,11 +144,35 @@ export function ResultPage({
       <div className="stack">
         <StatGrid
           stats={[
-            { label: '待补条目', value: worklist.rows.length, tone: worklist.rows.length > 0 ? 'danger' : 'ok' },
-            { label: '需安排吨数', value: `${ton(totals.shortage)} 吨`, tone: totals.shortage > 0 ? 'danger' : 'ok' },
-            { label: '最近到仓截止', value: urgent ? urgent.demandDate : '不断货', tone: urgent ? 'danger' : 'ok' },
-            { label: '已覆盖', value: `${ton(totals.allocated)} 吨` },
-            { label: 'P0 风险', value: totals.p0, tone: totals.p0 > 0 ? 'danger' : 'ok' },
+            {
+              label: '缺口行数',
+              value: worklist.rows.length,
+              tone: worklist.rows.length > 0 ? 'danger' : 'ok',
+              description: '每一行=客户+SKU+目标仓+到仓截止的一条缺口；不是单纯仓库数量。',
+            },
+            {
+              label: '需安排吨数',
+              value: `${ton(totals.shortage)} 吨`,
+              tone: totals.shortage > 0 ? 'danger' : 'ok',
+              description: '当前筛选条件下所有缺口的合计吨数。',
+            },
+            {
+              label: '最近到仓截止',
+              value: urgent ? urgent.demandDate : '不断货',
+              tone: urgent ? 'danger' : 'ok',
+              description: '最早一条缺口必须入仓的日期。',
+            },
+            {
+              label: '已覆盖',
+              value: `${ton(totals.allocated)} 吨`,
+              description: '已由当前库存或未来供应分配覆盖的吨数。',
+            },
+            {
+              label: 'P0 风险',
+              value: totals.p0,
+              tone: totals.p0 > 0 ? 'danger' : 'ok',
+              description: '最高优先级缺口数量，需要先安排。',
+            },
           ]}
         />
         <Panel title="筛选条件">

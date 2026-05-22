@@ -7,6 +7,7 @@ import {
   getCalculationHistoryDiff,
   getCoverageDrill,
   getCoverageOverview,
+  getCoveragePeriodDetail,
   getShortageWorklist,
   type CoverageLens,
 } from './coverageService'
@@ -33,6 +34,14 @@ export function createCoverageRoutes() {
         : {}
       if (customPeriod.to && customPeriod.to < customPeriod.from) badRequest('to 不能早于 from')
       response.json(await getCoverageOverview(request.pool, lensFromQuery(request.query.lens), { period, ...customPeriod }))
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  router.get('/coverage/period-detail', requireAuth, async (request, response, next) => {
+    try {
+      response.json(await getCoveragePeriodDetail(request.pool, lensFromQuery(request.query.lens), request.query))
     } catch (error) {
       next(error)
     }

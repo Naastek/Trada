@@ -555,6 +555,55 @@ async function periodFromQuery(pool: Queryable, lens: CoverageLens, rowKey: stri
   badRequest('周期参数不支持')
 }
 
+async function periodFromDetailQuery(pool: Queryable, lens: CoverageLens, periodKey: unknown, from?: unknown, to?: unknown): Promise<Period> {
+  if (periodKey === 'custom') {
+    if (typeof from !== 'string' || typeof to !== 'string' || !from || !to || to < from) {
+      badRequest('自定义周期格式不正确')
+    }
+    return { key: 'custom', label: `${from} 至 ${to}`, start: from, end: to }
+  }
+  if (typeof periodKey !== 'string' || !periodKey) badRequest('周期参数不支持')
+  const latestRunId = await latestCalculationRunId(pool)
+  if (latestRunId) {
+    const stored = await pool.query<CoverageCellRow>(
+      `select period_key, period_label, period_start, period_end
+       from coverage_period_cells
+       where calculation_run_id = $1 and lens = $2 and period_key = $3
+       limit 1`,
+      [latestRunId, lens, periodKey],
+    )
+    if (stored.rows[0]) return periodDto(stored.rows[0])
+  }
+  if (typeof from === 'string' && typeof to === 'string' && from && to && to >= from) {
+    return { key: periodKey, label: `${from} 至 ${to}`, start: from, end: to }
+  }
+  badRequest('周期参数不支持')
+}
+
+export async function getCoveragePeriodDetail(pool: Queryable, lens: CoverageLens, query: Record<string, unknown>) {
+  const period = await periodFromDetailQuery(pool, lens, query.periodKey, query.from, query.to)
+  const data = await loadCoverageData(pool)
+  const demands = data.demands.filter((row) => within(row.demand_date, period))
+  const allocations = data.allocations.filter((row) => within(row.required_date, period))
+  const shortages = data.shortages.filter((row) => within(row.demand_date, period))
+  const replenishmentRequirements = data.requirements.filter((row) => overlaps(row.period_start, row.period_end, period))
+  const alerts = data.alerts.filter((row) => {
+    if (row.status !== 'open') return false
+    const affectedDate = dateOnly(row.affected_date)
+    return !affectedDate || (affectedDate >= period.start && affectedDate <= period.end)
+  })
+
+  return {
+    lens,
+    period,
+    demands,
+    allocations: allocations.map((row) => ({ ...row, required_date: dateOnly(row.required_date), available_date: dateOnly(row.available_date) })),
+    shortages: shortages.map((row) => ({ ...row, demand_date: dateOnly(row.demand_date) })),
+    replenishmentRequirements: replenishmentRequirements.map((row) => ({ ...row, period_start: dateOnly(row.period_start), period_end: dateOnly(row.period_end) })),
+    alerts: alerts.map((row) => ({ ...row, affected_date: dateOnly(row.affected_date), created_at: dateOnly(row.created_at) })),
+  }
+}
+
 export async function getCoverageDrill(pool: Queryable, lens: CoverageLens, query: Record<string, unknown>) {
   const rowKey = typeof query.rowKey === 'string' ? query.rowKey : ''
   if (!rowKey) badRequest('rowKey 参数缺失')
@@ -571,6 +620,7 @@ export async function getCoverageDrill(pool: Queryable, lens: CoverageLens, quer
   })
   const replenishmentRequirements = data.requirements.filter((row) => matches(row as unknown as Record<string, unknown>) && overlaps(row.period_start, row.period_end, period))
   const alerts = data.alerts.filter((row) => {
+    if (row.status !== 'open') return false
     const affectedDate = dateOnly(row.affected_date)
     if (affectedDate && (affectedDate < period.start || affectedDate > period.end)) return false
     if (lens === 'warehouse_product') {

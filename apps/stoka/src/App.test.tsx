@@ -682,11 +682,265 @@ describe('App account management', () => {
     expect(within(mainNav).getByRole('button', { name: '补货清单' })).toBeInTheDocument()
     expect(within(mainNav).getByRole('button', { name: '库存走势' })).toBeInTheDocument()
     expect(within(mainNav).queryByRole('button', { name: '覆盖看板' })).not.toBeInTheDocument()
-    expect(await screen.findByText('需要安排船期')).toBeInTheDocument()
+    expect(await screen.findByText('补货优先级')).toBeInTheDocument()
+    expect(screen.getByText('每一行=客户+SKU+目标仓+到仓截止的一条缺口；按到仓截止、风险、缺口吨数排序')).toBeInTheDocument()
     expect(screen.getAllByText('塔斯汀 / 土维艺起酥油').length).toBeGreaterThan(0)
     expect(screen.getAllByText('2026-05-08 前入仓').length).toBeGreaterThan(0)
     expect(screen.getAllByText('广州黄埔仓').length).toBeGreaterThan(0)
     expect(screen.getAllByText('120 吨').length).toBeGreaterThan(0)
+  })
+
+  it('explains overview metrics and opens warning details from the supply overview', async () => {
+    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'coverage_board')
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+
+      if (url === '/api/me') {
+        return jsonResponse({ user: adminUser })
+      }
+
+      if (url === '/api/coverage/overview?lens=customer_product') {
+        return jsonResponse({
+          calculationRunId: 'RUN-SUPPLY',
+          periods: [
+            { key: 'this_week', label: '本周 (W19)', start: '2026-05-04', end: '2026-05-10' },
+          ],
+          rows: [
+            {
+              rowKey: 'CUST-001::SKU-001',
+              labelPrimary: '塔斯汀',
+              labelSecondary: '土维艺起酥油',
+              customerId: 'CUST-001',
+              productId: 'SKU-001',
+              cells: {
+                this_week: {
+                  periodKey: 'this_week',
+                  periodLabel: '本周 (W19)',
+                  periodStart: '2026-05-04',
+                  periodEnd: '2026-05-10',
+                  lens: 'customer_product',
+                  rowKey: 'CUST-001::SKU-001',
+                  requiredQtyTon: '500.000',
+                  allocatedQtyTon: '380.000',
+                  shortageQtyTon: '120.000',
+                  coveragePercent: '76.0',
+                  openAlertCount: 1,
+                  totalAlertCount: 1,
+                  status: 'risk',
+                },
+              },
+            },
+          ],
+        })
+      }
+
+      if (url === '/api/shortage-worklist') {
+        return jsonResponse({
+          rows: [
+            {
+              id: 'SHORT-1',
+              demandId: 'PLAN-SPLIT-1',
+              customerId: 'CUST-001',
+              warehouseId: 'WH-1',
+              productId: 'SKU-001',
+              customerName: '塔斯汀',
+              warehouseName: '广州黄埔仓',
+              productName: '土维艺起酥油',
+              demandDate: '2026-05-08',
+              requiredQtyTon: '500.000',
+              allocatedQtyTon: '380.000',
+              shortageQtyTon: '120.000',
+              riskLevel: 'P1',
+              reason: '当前库存不足',
+              suggestedAction: '补充未来供应',
+              status: 'open',
+              rowKey: 'CUST-001::SKU-001',
+            },
+          ],
+        })
+      }
+
+      if (url === '/api/coverage/period-detail?lens=customer_product&periodKey=this_week&from=2026-05-04&to=2026-05-10') {
+        return jsonResponse({
+          period: { key: 'this_week', label: '本周 (W19)', start: '2026-05-04', end: '2026-05-10' },
+          demands: [
+            {
+              source_demand_id: 'PLAN-SPLIT-1:2026-05-08',
+              customer_name: '塔斯汀',
+              product_name: '土维艺起酥油',
+              warehouse_name: '广州黄埔仓',
+              demand_date: '2026-05-08',
+              quantity_ton: '500.000',
+            },
+          ],
+          shortages: [
+            {
+              id: 'SHORT-1',
+              customer_name: '塔斯汀',
+              product_name: '土维艺起酥油',
+              warehouse_name: '广州黄埔仓',
+              demand_date: '2026-05-08',
+              shortage_qty_ton: '120.000',
+              reason: '当前库存不足',
+              risk_level: 'P1',
+            },
+          ],
+          alerts: [
+            {
+              id: 'ALERT-1',
+              alert_type: 'order_coverage_shortage',
+              risk_level: 'P1',
+              customer_name: '塔斯汀',
+              product_name: '土维艺起酥油',
+              warehouse_name: '广州黄埔仓',
+              affected_date: '2026-05-08',
+              affected_qty_ton: '120.000',
+              reason: '订单覆盖不足',
+            },
+          ],
+          allocations: [],
+          replenishmentRequirements: [],
+        })
+      }
+
+      return rowsResponse()
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
+    expect(screen.getByText('有缺口的客户/SKU组合数。点击查看这些组合分别缺在哪个仓。')).toBeInTheDocument()
+    expect(screen.getByText('已录入需求在当前周期内需要供货的总吨数。点击查看客户、SKU、仓库和日期。')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: /未处理预警/ }))
+
+    expect(await screen.findByRole('heading', { name: '未处理预警明细' })).toBeInTheDocument()
+    expect(screen.getAllByText('订单覆盖不足').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('广州黄埔仓').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('2026-05-08').length).toBeGreaterThan(0)
+  })
+
+  it('shows warehouse-level demand, shortage, and warning details when opening a matrix cell', async () => {
+    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'coverage_board')
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+
+      if (url === '/api/me') {
+        return jsonResponse({ user: adminUser })
+      }
+
+      if (url === '/api/coverage/overview?lens=customer_product') {
+        return jsonResponse({
+          calculationRunId: 'RUN-SUPPLY',
+          periods: [
+            { key: 'this_week', label: '本周 (W19)', start: '2026-05-04', end: '2026-05-10' },
+          ],
+          rows: [
+            {
+              rowKey: 'CUST-001::SKU-001',
+              labelPrimary: '塔斯汀',
+              labelSecondary: '土维艺起酥油',
+              customerId: 'CUST-001',
+              productId: 'SKU-001',
+              cells: {
+                this_week: {
+                  periodKey: 'this_week',
+                  periodLabel: '本周 (W19)',
+                  periodStart: '2026-05-04',
+                  periodEnd: '2026-05-10',
+                  lens: 'customer_product',
+                  rowKey: 'CUST-001::SKU-001',
+                  requiredQtyTon: '500.000',
+                  allocatedQtyTon: '380.000',
+                  shortageQtyTon: '120.000',
+                  coveragePercent: '76.0',
+                  openAlertCount: 1,
+                  totalAlertCount: 1,
+                  status: 'risk',
+                },
+              },
+            },
+          ],
+        })
+      }
+
+      if (url === '/api/shortage-worklist') {
+        return jsonResponse({ rows: [] })
+      }
+
+      if (url === '/api/coverage/drill?lens=customer_product&rowKey=CUST-001%3A%3ASKU-001&periodKey=this_week&from=2026-05-04&to=2026-05-10') {
+        return jsonResponse({
+          lens: 'customer_product',
+          period: { key: 'this_week', label: '本周 (W19)', start: '2026-05-04', end: '2026-05-10' },
+          context: {
+            customerId: 'CUST-001',
+            productId: 'SKU-001',
+            customerName: '塔斯汀',
+            productName: '土维艺起酥油',
+          },
+          demands: [
+            {
+              source_demand_id: 'PLAN-SPLIT-1:2026-05-08',
+              customer_name: '塔斯汀',
+              product_name: '土维艺起酥油',
+              warehouse_name: '广州黄埔仓',
+              demand_date: '2026-05-08',
+              quantity_ton: '500.000',
+            },
+          ],
+          shortages: [
+            {
+              id: 'SHORT-1',
+              customer_name: '塔斯汀',
+              product_name: '土维艺起酥油',
+              warehouse_name: '广州黄埔仓',
+              demand_date: '2026-05-08',
+              shortage_qty_ton: '120.000',
+              risk_level: 'P1',
+              reason: '当前库存不足',
+            },
+          ],
+          alerts: [
+            {
+              id: 'ALERT-1',
+              alert_type: 'order_coverage_shortage',
+              risk_level: 'P1',
+              customer_name: '塔斯汀',
+              product_name: '土维艺起酥油',
+              warehouse_name: '广州黄埔仓',
+              affected_date: '2026-05-08',
+              affected_qty_ton: '120.000',
+              reason: '订单覆盖不足',
+            },
+          ],
+          allocations: [
+            {
+              id: 'ALLOC-1',
+              warehouse_name: '广州黄埔仓',
+              available_date: '2026-05-06',
+              allocated_qty_ton: '380.000',
+              source_type: 'inventory',
+            },
+          ],
+          replenishmentRequirements: [],
+        })
+      }
+
+      return rowsResponse()
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('button', { name: /需求 500 吨/ }))
+
+    expect(await screen.findByRole('heading', { name: /塔斯汀/ })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '需求明细' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '缺口明细' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '预警明细' })).toBeInTheDocument()
+    expect(screen.getAllByText('广州黄埔仓').length).toBeGreaterThan(0)
+    expect(screen.getByText('当前库存不足')).toBeInTheDocument()
+    expect(screen.getAllByText('订单覆盖不足').length).toBeGreaterThan(0)
   })
 
   it('shows replenishment handling as the single worklist entry', async () => {
