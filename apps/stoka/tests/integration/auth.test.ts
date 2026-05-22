@@ -266,6 +266,48 @@ describe('auth', () => {
     })
   })
 
+  it('exposes PassAuth permission debug context and clears the module debug cookie', async () => {
+    const pool = await createTestPool(true)
+    await pool.query("update users set auth_user_id = 'auth-user-junyu' where username = 'junyu'")
+    const permissionDebug = {
+      actor: {
+        accountId: 'auth-user-admin',
+        username: 'admin',
+        displayName: '管理员',
+      },
+      target: {
+        accountId: 'auth-user-junyu',
+        username: 'junyu',
+        displayName: '陈经理',
+      },
+      moduleKey: 'stoka' as const,
+      expiresAt: '2026-05-22T08:30:00.000Z',
+    }
+    const app = createApp({
+      pool,
+      useMemorySession: true,
+      platformAuthMode: 'required',
+      platformSessionCookieName: 'passauth_test',
+      verifyPlatformAccess: async () => ({
+        accountId: 'auth-user-junyu',
+        moduleKey: 'stoka',
+        username: 'junyu',
+        permissionDebug,
+      }),
+    })
+    const cookie = 'passauth_test=allowed-session; passauth_debug_stoka=debug-token'
+
+    const me = await request(app).get('/api/me').set('Cookie', cookie).expect(200)
+
+    expect(me.body.user.permissionDebug).toEqual(permissionDebug)
+
+    const exit = await request(app).delete('/api/auth/permission-debug').set('Cookie', cookie).expect(200)
+
+    expect(exit.body).toEqual({ ok: true })
+    expect(String(exit.headers['set-cookie'])).toContain('passauth_debug_stoka=;')
+    expect(String(exit.headers['set-cookie'])).toContain('Path=/stoka')
+  })
+
   it('required platform auth mode denies username-only local Stoka profile matches', async () => {
     const pool = await createTestPool(true)
     const app = createApp({

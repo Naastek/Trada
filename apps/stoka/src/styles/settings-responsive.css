@@ -109,6 +109,14 @@
     backdrop-filter: blur(12px);
   }
 
+  .permission-debug-floating {
+    right: 12px;
+    bottom: 12px;
+    width: calc(100vw - 24px);
+    align-items: stretch;
+    flex-direction: column;
+  }
+
   .mobile-header__brand {
     min-width: 0;
     display: grid;

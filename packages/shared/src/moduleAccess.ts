@@ -14,6 +14,20 @@ export interface PlatformModuleAccess {
   accountId: string
   username: string
   moduleKey: ModuleKey
+  permissionDebug?: PermissionDebugContext
+}
+
+export interface PermissionDebugAccount {
+  accountId: string
+  username: string
+  displayName: string
+}
+
+export interface PermissionDebugContext {
+  actor: PermissionDebugAccount
+  target: PermissionDebugAccount
+  moduleKey: ModuleKey
+  expiresAt: string
 }
 
 export interface VerifyPlatformModuleAccessInput {
@@ -57,6 +71,50 @@ export function parsePlatformAuthMode(value: string | undefined, fallback: Platf
   return normalized as PlatformAuthMode
 }
 
+function parsePermissionDebugAccount(value: unknown): PermissionDebugAccount | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return null
+  }
+
+  const account = value as Partial<PermissionDebugAccount>
+
+  if (
+    typeof account.accountId !== 'string' ||
+    typeof account.username !== 'string' ||
+    typeof account.displayName !== 'string'
+  ) {
+    return null
+  }
+
+  return {
+    accountId: account.accountId,
+    username: account.username,
+    displayName: account.displayName,
+  }
+}
+
+function parsePermissionDebugContext(value: unknown, moduleKey: ModuleKey): PermissionDebugContext | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return undefined
+  }
+
+  const context = value as Partial<PermissionDebugContext>
+  const actor = parsePermissionDebugAccount(context.actor)
+  const target = parsePermissionDebugAccount(context.target)
+  const responseModuleKey = typeof context.moduleKey === 'string' ? parseModuleKey(context.moduleKey) : null
+
+  if (!actor || !target || responseModuleKey !== moduleKey || typeof context.expiresAt !== 'string') {
+    return undefined
+  }
+
+  return {
+    actor,
+    target,
+    moduleKey: responseModuleKey,
+    expiresAt: context.expiresAt,
+  }
+}
+
 export function createPlatformModuleAccessVerifier({
   endpointBaseUrl,
   sessionCookieName = 'passauth_session',
@@ -97,6 +155,7 @@ export function createPlatformModuleAccessVerifier({
       accountId: access.accountId,
       username: access.username,
       moduleKey: responseModuleKey,
+      permissionDebug: parsePermissionDebugContext(access.permissionDebug, responseModuleKey),
     }
   }
 }

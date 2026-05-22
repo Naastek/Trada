@@ -3686,6 +3686,49 @@ function AccountsWorkspace({
   )
 }
 
+function permissionDebugAccountLabel(account: { displayName: string; username: string }) {
+  return account.displayName.trim() || account.username
+}
+
+function removePassAuthDebugQuery() {
+  const url = new URL(window.location.href)
+
+  if (!url.searchParams.has('passauthDebug')) {
+    return
+  }
+
+  url.searchParams.delete('passauthDebug')
+  window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`)
+}
+
+function PermissionDebugFloatingNotice({
+  permissionDebug,
+  isExiting,
+  onExit,
+}: {
+  permissionDebug: NonNullable<BootstrapPayload['permissionDebug']>
+  isExiting: boolean
+  onExit: () => void
+}) {
+  return (
+    <aside aria-live="polite" className="permission-debug-floating">
+      <div>
+        <strong>正在模拟：{permissionDebugAccountLabel(permissionDebug.target)}</strong>
+        <span>默认账号：{permissionDebugAccountLabel(permissionDebug.actor)}</span>
+      </div>
+      <button
+        className="secondary-button permission-debug-floating__exit"
+        disabled={isExiting}
+        onClick={onExit}
+        type="button"
+      >
+        <LogOut aria-hidden="true" size={14} />
+        <span>{isExiting ? '正在退出模拟' : '退出模拟并回到默认账号'}</span>
+      </button>
+    </aside>
+  )
+}
+
 export default function App() {
   const [initialAppState] = useState(createInitialAppState)
   const [bootstrap, setBootstrap] = useState<BootstrapPayload | null>(initialAppState.bootstrap)
@@ -3701,6 +3744,7 @@ export default function App() {
   const [needsLogin, setNeedsLogin] = useState(false)
   const [accessDeniedMessage, setAccessDeniedMessage] = useState('')
   const [toast, setToast] = useState<ToastState | null>(null)
+  const [permissionDebugExiting, setPermissionDebugExiting] = useState(false)
 
   function pushToast(text: string, tone: ToastTone = 'info') {
     setToast({ text, tone })
@@ -3847,6 +3891,28 @@ export default function App() {
     setNeedsLogin(true)
   }
 
+  async function handlePermissionDebugExit() {
+    if (!confirmDraftExit()) {
+      return
+    }
+
+    setPermissionDebugExiting(true)
+    try {
+      await requestJson('/api/auth/permission-debug', { method: 'DELETE' })
+      clearCachedBootstrap()
+      removePassAuthDebugQuery()
+      const payload = await fetchBootstrapWithCache()
+      replaceBootstrapForActiveUser(payload)
+      setAccessDeniedMessage('')
+      setNeedsLogin(false)
+      pushToast('已回到默认账号。', 'success')
+    } catch (error) {
+      pushToast(error instanceof Error ? error.message : '退出模拟失败。', 'error')
+    } finally {
+      setPermissionDebugExiting(false)
+    }
+  }
+
   if (loading) {
     return <main className="loading-screen">正在准备制单台。</main>
   }
@@ -3877,6 +3943,13 @@ export default function App() {
         onToggle={() => setSidebarCollapsed((current) => !current)}
       />
       <main className="main-area">
+        {bootstrap.permissionDebug ? (
+          <PermissionDebugFloatingNotice
+            isExiting={permissionDebugExiting}
+            onExit={() => void handlePermissionDebugExit()}
+            permissionDebug={bootstrap.permissionDebug}
+          />
+        ) : null}
         {bootstrap.simulatedUser ? (
           <div className="simulation-banner">
             <span>正在模拟：{bootstrap.simulatedUser.name || bootstrap.simulatedUser.username}</span>

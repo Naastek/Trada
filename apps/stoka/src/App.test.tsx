@@ -167,6 +167,63 @@ describe('App account management', () => {
     )
   })
 
+  it('shows a floating PassAuth debug notice and exits back to the default account', async () => {
+    const requests: Array<{ url: string; init?: RequestInit }> = []
+    const debugUser = {
+      ...adminUser,
+      id: 'USER-OPERATOR',
+      username: 'operator',
+      displayName: '运营账号',
+      permissionDebug: {
+        actor: {
+          accountId: 'auth-user-admin',
+          username: 'admin',
+          displayName: '管理员',
+        },
+        target: {
+          accountId: 'auth-user-operator',
+          username: 'operator',
+          displayName: '运营账号',
+        },
+        moduleKey: 'stoka',
+        expiresAt: '2026-05-22T08:30:00.000Z',
+      },
+    }
+    let meRequests = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input)
+      requests.push({ url, init })
+
+      if (url === '/api/me') {
+        meRequests += 1
+        return jsonResponse({ user: meRequests === 1 ? debugUser : adminUser })
+      }
+
+      if (url === '/api/auth/permission-debug' && init?.method === 'DELETE') {
+        return jsonResponse({ ok: true })
+      }
+
+      return rowsResponse()
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
+    expect(screen.getByText(/正在模拟：运营账号/i)).toBeInTheDocument()
+    expect(screen.getByText(/默认账号：管理员/i)).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: /退出模拟并回到默认账号/i }))
+
+    expect(requests).toContainEqual(
+      expect.objectContaining({
+        url: '/api/auth/permission-debug',
+        init: expect.objectContaining({ method: 'DELETE' }),
+      }),
+    )
+    await waitFor(() => expect(screen.queryByText(/正在模拟：运营账号/i)).not.toBeInTheDocument())
+    expect(screen.getAllByText(/管理员/i).length).toBeGreaterThan(0)
+  })
+
   it('labels software switch choices by what each platform does', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)

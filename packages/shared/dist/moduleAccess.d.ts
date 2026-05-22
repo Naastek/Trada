@@ -11,6 +11,18 @@ export interface PlatformModuleAccess {
     accountId: string;
     username: string;
     moduleKey: ModuleKey;
+    permissionDebug?: PermissionDebugContext;
+}
+export interface PermissionDebugAccount {
+    accountId: string;
+    username: string;
+    displayName: string;
+}
+export interface PermissionDebugContext {
+    actor: PermissionDebugAccount;
+    target: PermissionDebugAccount;
+    moduleKey: ModuleKey;
+    expiresAt: string;
 }
 export interface VerifyPlatformModuleAccessInput {
     moduleKey: ModuleKey;

@@ -4,6 +4,7 @@ import {
   createPlatformModuleAccessVerifier,
   parsePlatformAuthMode,
   permissionDebugCookieName,
+  type PermissionDebugContext,
   type PlatformAuthMode,
   type VerifyPlatformModuleAccess,
 } from '@trada/shared/moduleAccess'
@@ -29,6 +30,7 @@ import { createModuleAdminRoutes } from './moduleAdminRoutes.js'
 
 type AuthenticatedRequest = express.Request & {
   currentUser?: UserRecord | null
+  permissionDebug?: PermissionDebugContext | null
   simulatedUser?: UserRecord | null
   sessionToken?: string
 }
@@ -148,10 +150,12 @@ function buildBootstrapForUsers(
   repository: Repository,
   authenticatedUser: UserRecord,
   currentUser: UserRecord,
+  permissionDebug?: PermissionDebugContext | null,
 ) {
   return {
     currentUser,
     authenticatedUser,
+    ...(permissionDebug ? { permissionDebug } : {}),
     masterData: repository.listMasterData(currentUser),
     documentDefaults: {
       operatorName: currentUser.name,
@@ -165,7 +169,7 @@ function buildBootstrap(repository: Repository, request: AuthenticatedRequest) {
   const authenticatedUser = requireUser(request)
   const currentUser = effectiveUser(request)
 
-  return buildBootstrapForUsers(repository, authenticatedUser, currentUser)
+  return buildBootstrapForUsers(repository, authenticatedUser, currentUser, request.permissionDebug)
 }
 
 function extractResource(resource: string): MasterDataResourceName {
@@ -249,6 +253,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
 
     authRequest.sessionToken = token
     authRequest.currentUser = repository.getUserBySessionToken(token)
+    authRequest.permissionDebug = null
     authRequest.simulatedUser = null
     if (authRequest.currentUser && token) {
       repository.setSessionSimulatedUser(token, null)
@@ -259,6 +264,11 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   app.use('/api', async (request, _, next) => {
     try {
       if (platformAuthMode === 'off') {
+        next()
+        return
+      }
+
+      if (request.path === '/auth/permission-debug') {
         next()
         return
       }
@@ -297,6 +307,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
 
       const authRequest = request as AuthenticatedRequest
       authRequest.currentUser = user
+      authRequest.permissionDebug = access.permissionDebug ?? null
       authRequest.simulatedUser = null
       next()
     } catch (error) {
@@ -380,6 +391,16 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
 
     response.clearCookie(sessionCookieName, { path: sessionCookiePath })
     response.status(204).send()
+  })
+
+  app.delete('/api/auth/permission-debug', (_request, response) => {
+    response.clearCookie(permissionDebugCookieName('formdesk'), {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: secureSessionCookie,
+      path: '/formdesk',
+    })
+    response.json({ ok: true })
   })
 
   app.use('/api', (request, _, next) => {

@@ -139,6 +139,11 @@ export function createApp(options: CreateAppOptions = {}) {
         return
       }
 
+      if (request.path === '/auth/permission-debug') {
+        next()
+        return
+      }
+
       const platformSessionToken = String(request.cookies?.[platformSessionCookieName] ?? '')
 
       if (!platformSessionToken) {
@@ -175,6 +180,7 @@ export function createApp(options: CreateAppOptions = {}) {
         username: user.username,
         displayName: user.displayName,
         role: user.role,
+        ...(access.permissionDebug ? { permissionDebug: access.permissionDebug } : {}),
       }
       next()
     } catch (error) {

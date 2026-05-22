@@ -1,3 +1,5 @@
+import type { PermissionDebugContext } from '@trada/shared/moduleAccess'
+
 export type UserRole = 'admin' | 'user' | 'guest'
 
 export interface UserRecord {
@@ -156,6 +158,7 @@ export interface SignatureLayerState {
 export interface BootstrapPayload {
   currentUser: UserRecord
   authenticatedUser?: UserRecord
+  permissionDebug?: PermissionDebugContext
   simulatedUser?: UserRecord
   masterData: MasterDataSet
   documentDefaults: DocumentDefaults

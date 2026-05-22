@@ -1,6 +1,6 @@
 import { Router } from 'express'
 import { z } from 'zod'
-import type { PlatformAuthMode } from '@trada/shared/moduleAccess'
+import { permissionDebugCookieName, type PlatformAuthMode } from '@trada/shared/moduleAccess'
 import { unauthorized } from '../../shared/errors'
 import { authenticateUser, findActiveUserByUsername } from './authService'
 import { createAuthBridgeToken, verifyAuthBridgeToken } from './authBridge'
@@ -100,6 +100,11 @@ export function createAuthRoutes(authBridgeSecret: string, platformAuthMode: Pla
       }
       response.json({ ok: true })
     })
+  })
+
+  router.delete('/auth/permission-debug', (_request, response) => {
+    response.clearCookie(permissionDebugCookieName('stoka'), { path: '/stoka' })
+    response.json({ ok: true })
   })
 
   router.get('/me', (request, response) => {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ArrowLeftRight, ChevronDown, LogOut, Menu, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
 import { User, ThemeMode } from './types'
 import { navGroups, defaultActiveViewForRole, APP_SWITCH_OPTIONS, normalizeActiveView, canAccessNavItem, canAccessView, readStoredActiveView, writeStoredActiveView, readStoredTheme, writeStoredTheme } from './navigation'
@@ -35,6 +35,55 @@ function stokaRoleLabel(role: string) {
   return STOKA_ROLE_LABELS[role] ?? role
 }
 
+function permissionDebugAccountLabel(account: { displayName: string; username: string }) {
+  return account.displayName.trim() || account.username
+}
+
+function removePassAuthDebugQuery() {
+  const url = new URL(window.location.href)
+
+  if (!url.searchParams.has('passauthDebug')) {
+    return
+  }
+
+  url.searchParams.delete('passauthDebug')
+  window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`)
+}
+
+function PermissionDebugFloatingNotice({
+  user,
+  isExiting,
+  onExit,
+}: {
+  user: User
+  isExiting: boolean
+  onExit: () => void
+}) {
+  const permissionDebug = user.permissionDebug
+
+  if (!permissionDebug) {
+    return null
+  }
+
+  return (
+    <aside aria-live="polite" className="permission-debug-floating">
+      <div>
+        <strong>正在模拟：{permissionDebugAccountLabel(permissionDebug.target)}</strong>
+        <span>默认账号：{permissionDebugAccountLabel(permissionDebug.actor)}</span>
+      </div>
+      <button
+        className="secondary-button permission-debug-floating__exit"
+        disabled={isExiting}
+        onClick={onExit}
+        type="button"
+      >
+        <LogOut aria-hidden="true" size={14} />
+        <span>{isExiting ? '正在退出模拟' : '退出模拟并回到默认账号'}</span>
+      </button>
+    </aside>
+  )
+}
+
 type AnalysisContext = {
   customerId?: string | null
   warehouseId?: string | null
@@ -45,12 +94,21 @@ type AnalysisContext = {
   rowKey?: string
 }
 
-export function AppShell({ user, onLogout }: { user: User; onLogout: () => void }) {
+export function AppShell({
+  user,
+  onLogout,
+  onPermissionDebugExit,
+}: {
+  user: User
+  onLogout: () => void
+  onPermissionDebugExit: () => Promise<void>
+}) {
   const [activeView, setActiveView] = useViewState(readStoredActiveView(user))
   const [analysisContext, setAnalysisContext] = useState<AnalysisContext>({})
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem('stoka:sidebar') === 'collapsed')
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [theme, setTheme] = useState<ThemeMode>(() => readStoredTheme(user))
+  const [permissionDebugExiting, setPermissionDebugExiting] = useState(false)
   const { data, loading, loadError, reload } = useAppData({ user, activeView })
   const { toasts, pushToast } = useToast()
   const visibleNavGroups = useMemo(
@@ -112,6 +170,20 @@ export function AppShell({ user, onLogout }: { user: User; onLogout: () => void 
       revokePassAuthSession(),
     ])
     onLogout()
+  }
+
+  async function exitPermissionDebug() {
+    setPermissionDebugExiting(true)
+    try {
+      await requestJson('/api/auth/permission-debug', { method: 'DELETE' })
+      removePassAuthDebugQuery()
+      await onPermissionDebugExit()
+      pushToast('已回到默认账号。', 'success')
+    } catch (error) {
+      pushToast(error instanceof Error ? error.message : '退出模拟失败。', 'error')
+    } finally {
+      setPermissionDebugExiting(false)
+    }
   }
 
   function renderActiveView() {
@@ -329,7 +401,14 @@ export function AppShell({ user, onLogout }: { user: User; onLogout: () => void 
           </button>
         </div>
       </aside>
-      <main className="main-area">{renderActiveView()}</main>
+      <main className="main-area">
+        <PermissionDebugFloatingNotice
+          isExiting={permissionDebugExiting}
+          onExit={() => void exitPermissionDebug()}
+          user={user}
+        />
+        {renderActiveView()}
+      </main>
       <ToastContainer toasts={toasts} />
     </div>
   )
@@ -340,8 +419,9 @@ export function App() {
   const [accessDeniedMessage, setAccessDeniedMessage] = useState('')
   const [ready, setReady] = useState(false)
 
-  useEffect(() => {
-    requestJson<{ user: User | null }>('/api/me')
+  const loadCurrentUser = useCallback(async () => {
+    setReady(false)
+    await requestJson<{ user: User | null }>('/api/me')
       .then((data) => {
         setUser(data.user)
         setAccessDeniedMessage('')
@@ -353,6 +433,10 @@ export function App() {
       })
       .finally(() => setReady(true))
   }, [])
+
+  useEffect(() => {
+    void loadCurrentUser()
+  }, [loadCurrentUser])
 
   if (!ready) {
     return <main className="loading-screen">Stoka</main>
@@ -366,10 +450,16 @@ export function App() {
     return <PassAuthRedirectPage />
   }
 
-  return <AppShell user={user} onLogout={() => {
-    setAccessDeniedMessage('')
-    setUser(null)
-  }} />
+  return (
+    <AppShell
+      user={user}
+      onLogout={() => {
+        setAccessDeniedMessage('')
+        setUser(null)
+      }}
+      onPermissionDebugExit={loadCurrentUser}
+    />
+  )
 }
 
 export default App

@@ -298,6 +298,14 @@ function moduleLaunchUrl(moduleKey: ModuleKey, username: string) {
   return `${permissionDebugCookiePath(moduleKey)}/?passauthDebug=${encodeURIComponent(username)}`
 }
 
+function permissionDebugAccount(account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>) {
+  return {
+    accountId: account.id,
+    username: account.username,
+    displayName: account.displayName.trim() || account.username,
+  }
+}
+
 function moduleProfileProvisionInput(
   account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
   actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
@@ -1120,6 +1128,12 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
           accountId: targetAccount.id,
           username: targetAccount.username,
           moduleKey,
+          permissionDebug: {
+            actor: permissionDebugAccount(account),
+            target: permissionDebugAccount(targetAccount),
+            moduleKey,
+            expiresAt: debugSession.expiresAt,
+          },
         },
       })
       return

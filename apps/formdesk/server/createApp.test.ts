@@ -306,6 +306,45 @@ describe('createApp', () => {
     })
   })
 
+  it('exposes PassAuth permission debug context and clears the module debug cookie', async () => {
+    setFormDeskAuthUserId(adminUsername, 'auth-user-junyu')
+    const permissionDebug = {
+      actor: {
+        accountId: 'auth-user-admin',
+        username: 'admin',
+        displayName: '管理员',
+      },
+      target: {
+        accountId: 'auth-user-junyu',
+        username: adminUsername,
+        displayName: '陈经理',
+      },
+      moduleKey: 'formdesk' as const,
+      expiresAt: '2026-05-22T08:30:00.000Z',
+    }
+    const app = createApp(repository, {
+      platformAuthMode: 'required',
+      platformSessionCookieName: 'passauth_test',
+      verifyPlatformAccess: async () => ({
+        accountId: 'auth-user-junyu',
+        moduleKey: 'formdesk',
+        username: adminUsername,
+        permissionDebug,
+      }),
+    })
+    const cookie = 'passauth_test=allowed-session; passauth_debug_formdesk=debug-token'
+
+    const bootstrap = await request(app).get('/api/bootstrap').set('Cookie', cookie).expect(200)
+
+    expect(bootstrap.body.permissionDebug).toEqual(permissionDebug)
+
+    const exit = await request(app).delete('/api/auth/permission-debug').set('Cookie', cookie).expect(200)
+
+    expect(exit.body).toEqual({ ok: true })
+    expect(String(exit.headers['set-cookie'])).toContain('passauth_debug_formdesk=;')
+    expect(String(exit.headers['set-cookie'])).toContain('Path=/formdesk')
+  })
+
   it('required platform auth mode disables local account lifecycle while keeping own signature editable', async () => {
     setFormDeskAuthUserId(adminUsername, 'auth-user-junyu')
     const app = createApp(repository, {

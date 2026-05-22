@@ -1,3 +1,5 @@
+import type { PermissionDebugContext } from '@trada/shared/moduleAccess'
+
 export const OWNED_WAREHOUSE_TYPE = '星双耀港口大仓'
 export const LEGACY_OWNED_WAREHOUSE_TYPE = '星双耀大仓'
 
@@ -6,6 +8,7 @@ export type User = {
   username: string
   displayName: string
   role: string
+  permissionDebug?: PermissionDebugContext
 }
 
 export type ThemeMode = 'sage' | 'blue' | 'clay'

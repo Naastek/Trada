@@ -711,6 +711,39 @@ button {
   color: var(--color-warning-text);
 }
 
+.permission-debug-floating {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 120;
+  width: min(420px, calc(100vw - 36px));
+  padding: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border: 1px solid var(--color-warning-border);
+  border-radius: 8px;
+  background: var(--color-warning-surface);
+  color: var(--color-warning-text);
+  box-shadow: var(--shadow-panel);
+}
+
+.permission-debug-floating div {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.permission-debug-floating strong,
+.permission-debug-floating span {
+  overflow-wrap: anywhere;
+}
+
+.permission-debug-floating__exit {
+  flex: 0 0 auto;
+}
+
 .workspace {
   min-height: 100vh;
   padding: 18px 20px 22px;
@@ -2988,6 +3021,14 @@ button {
     align-items: stretch;
     flex-direction: column;
     margin: 12px 12px 0;
+  }
+
+  .permission-debug-floating {
+    right: 12px;
+    bottom: 12px;
+    width: calc(100vw - 24px);
+    align-items: stretch;
+    flex-direction: column;
   }
 
   .document-preview-modal {

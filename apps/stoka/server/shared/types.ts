@@ -1,4 +1,5 @@
 import type { Pool, QueryResult, QueryResultRow } from 'pg'
+import type { PermissionDebugContext } from '@trada/shared/moduleAccess'
 
 export type Role =
   | 'admin'
@@ -27,6 +28,7 @@ export type CurrentUser = {
   username: string
   displayName: string
   role: Role
+  permissionDebug?: PermissionDebugContext
 }
 
 export type AppContext = {

@@ -554,6 +554,62 @@ describe('App', () => {
     )
   })
 
+  it('shows a floating PassAuth debug notice and exits back to the default account', async () => {
+    const permissionDebugBootstrap = {
+      ...bootstrap,
+      currentUser: {
+        ...bootstrap.currentUser,
+        id: 'user-operator',
+        username: 'operator',
+        name: '运营账号',
+      },
+      permissionDebug: {
+        actor: {
+          accountId: 'auth-user-admin',
+          username: 'admin',
+          displayName: '管理员',
+        },
+        target: {
+          accountId: 'auth-user-operator',
+          username: 'operator',
+          displayName: '运营账号',
+        },
+        moduleKey: 'formdesk' as const,
+        expiresAt: '2026-05-22T08:30:00.000Z',
+      },
+    } as BootstrapPayload
+    let bootstrapRequests = 0
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+
+      if (url.endsWith('/api/bootstrap')) {
+        bootstrapRequests += 1
+        return new Response(JSON.stringify(bootstrapRequests === 1 ? permissionDebugBootstrap : bootstrap), {
+          status: 200,
+        })
+      }
+
+      if (url.endsWith('/api/auth/permission-debug') && init?.method === 'DELETE') {
+        return new Response(JSON.stringify({ ok: true }), { status: 200 })
+      }
+
+      return new Response('{}', { status: 200 })
+    })
+
+    render(<App />)
+
+    expect(await screen.findByText(/正在模拟：运营账号/i)).toBeInTheDocument()
+    expect(screen.getByText(/默认账号：管理员/i)).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: /退出模拟并回到默认账号/i }))
+
+    expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/auth/permission-debug'), expect.objectContaining({
+      method: 'DELETE',
+    }))
+    await waitFor(() => expect(screen.queryByText(/正在模拟：运营账号/i)).not.toBeInTheDocument())
+    expect((await screen.findAllByText(/陈经理/i)).length).toBeGreaterThan(0)
+  })
+
   it('routes unauthenticated users to PassAuth without local login', async () => {
     const urls: string[] = []
     vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {

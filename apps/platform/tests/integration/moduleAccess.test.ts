@@ -279,6 +279,20 @@ describe('PassAuth module grants', () => {
       accountId: target.id,
       username: target.username,
       moduleKey: 'stoka',
+      permissionDebug: {
+        actor: {
+          accountId: actor.id,
+          username: actor.username,
+          displayName: actor.username,
+        },
+        target: {
+          accountId: target.id,
+          username: target.username,
+          displayName: target.username,
+        },
+        moduleKey: 'stoka',
+        expiresAt: launch.body.debug.expiresAt,
+      },
     })
 
     expect(repository.listAuditLogs()).toEqual([
