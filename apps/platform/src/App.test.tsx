@@ -365,6 +365,7 @@ describe('PassAuth UI', () => {
     expect(screen.getByRole('link', { name: /Stoka 计划/i })).toHaveAttribute('href', '/stoka/')
     expect(screen.getByRole('link', { name: /PassAuth 账号/i })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByRole('button', { name: /权限管理/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /权限调试/i })).toBeInTheDocument()
     expect(screen.queryByRole('table', { name: /^账号$/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: /切换平台/i })).not.toBeInTheDocument()
     expect(fetchMock).not.toHaveBeenCalledWith('/api/passauth/accounts', expect.anything())
@@ -404,6 +405,42 @@ describe('PassAuth UI', () => {
     expect(screen.queryByRole('table', { name: /^账号$/i })).not.toBeInTheDocument()
   })
 
+  it('admin can inspect another account permission debug view without impersonating it', async () => {
+    const fetchMock = mockFetchForAdmin()
+    const user = userEvent.setup()
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: /我的账号/i })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /权限调试/i }))
+
+    expect(await screen.findByRole('heading', { name: /权限调试/i })).toBeInTheDocument()
+    expect(screen.getByText(/不会切换当前登录身份/i)).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: /选择调试账号/i })).toHaveValue('auth-user-operator')
+    expect(await screen.findByText(/正在查看：运营账号（operator）/i)).toBeInTheDocument()
+    expect(screen.getByText('Stoka 共享访问开关未打开')).toBeInTheDocument()
+    expect(screen.getByText('Customer A')).toBeInTheDocument()
+    expect(screen.queryByText('Customer B')).not.toBeInTheDocument()
+    expect(screen.getByText('当前角色：计划员')).toBeInTheDocument()
+    expect(screen.getByText('需求、分配、缺口处理')).toBeInTheDocument()
+    expect(screen.getAllByText('读写').length).toBeGreaterThan(0)
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/passauth/accounts/auth-user-operator/module-access-status',
+      expect.objectContaining({ credentials: 'same-origin' }),
+    )
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/passauth/accounts/auth-user-operator/business-permissions',
+      expect.objectContaining({ credentials: 'same-origin' }),
+    )
+    expect(fetchMock).not.toHaveBeenCalledWith('/api/auth/login', expect.anything())
+    const mutatingOperatorRequests = fetchMock.mock.calls.filter(([input, init]) => {
+      const method = init?.method ?? 'GET'
+      return String(input).includes('/api/passauth/accounts/auth-user-operator') && method !== 'GET'
+    })
+    expect(mutatingOperatorRequests).toHaveLength(0)
+  })
+
   it('normal user sees their own account and platform switch without PassAuth admin controls', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       if (String(input) === '/api/auth/me') {
@@ -440,6 +477,7 @@ describe('PassAuth UI', () => {
     expect(screen.getByRole('link', { name: /PassAuth 账号/i })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByRole('heading', { name: /修改密码/i })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /权限管理/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /权限调试/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('table', { name: /^账号$/i })).not.toBeInTheDocument()
     expect(fetchMock).not.toHaveBeenCalledWith('/api/passauth/accounts', expect.anything())
   })
@@ -1006,6 +1044,7 @@ describe('PassAuth UI', () => {
 
     expect(screen.getByRole('menuitem', { name: '我的账号' })).toBeInTheDocument()
     expect(screen.getByRole('menuitem', { name: '权限管理' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: '权限调试' })).toBeInTheDocument()
     expect(screen.getByRole('menuitem', { name: '退出' })).toBeInTheDocument()
   })
 })

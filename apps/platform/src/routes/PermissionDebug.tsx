@@ -1,0 +1,387 @@
+import { useEffect, useMemo, useState } from 'react'
+import { Search, ShieldCheck } from 'lucide-react'
+import type { ModuleKey } from '@trada/shared/moduleAccess'
+
+import {
+  getBusinessPermissions,
+  getModuleAccessStatus,
+  listAccounts,
+  type AccountStatus,
+  type AccountWithGrants,
+  type BusinessPermissions,
+  type CurrentAccount,
+  type FormDeskBusinessPermissions,
+  type ModuleAccessStatus,
+  type ModuleAccessStatusResponse,
+  type ModulePermissionResult,
+  type StokaBusinessPermissions,
+  type StokaRole,
+  type StokaRolePermissionItem,
+} from '../api'
+
+const MODULE_OPTIONS: Array<{ key: ModuleKey; label: string }> = [
+  { key: 'formdesk', label: 'FormDesk' },
+  { key: 'stoka', label: 'Stoka' },
+]
+
+function accountDisplayName(account: AccountWithGrants | CurrentAccount) {
+  return account.displayName?.trim() || account.username
+}
+
+function accountStatusLabel(status: AccountStatus) {
+  return status === 'active' ? '启用' : '停用'
+}
+
+function accountTypeLabel(account: AccountWithGrants | CurrentAccount) {
+  return account.isPlatformAdmin ? '平台管理员' : '普通账号'
+}
+
+function accountGrantEnabled(account: AccountWithGrants, moduleKey: ModuleKey) {
+  return account.grants.some((grant) => grant.moduleKey === moduleKey && grant.enabled)
+}
+
+function stokaLocalStatusLabel(status: 'active' | 'inactive' | null | undefined) {
+  if (status === 'active') return '启用'
+  if (status === 'inactive') return '停用'
+  return '未返回'
+}
+
+function stokaRoleLabel(role: StokaRole) {
+  const labels: Record<StokaRole, string> = {
+    admin: '管理员',
+    planner: '计划员',
+    upstream_china: '中国上游',
+    upstream_singapore: '新加坡上游',
+    dashboard_viewer: '总览看板',
+  }
+
+  return labels[role] ?? role
+}
+
+function moduleData<T>(result: ModulePermissionResult<T> | undefined) {
+  return result?.ok ? result.data : null
+}
+
+function moduleErrorMessage<T>(result: ModulePermissionResult<T> | undefined) {
+  return result && !result.ok ? result.error.message : ''
+}
+
+function moduleAccessStatusDescription(status: ModuleAccessStatus | undefined) {
+  if (!status) return '模块未返回入口状态'
+  if (status.canOpen) return '共享访问和模块资料已满足'
+  if (!status.grantEnabled) return '共享访问未开通'
+  if (!status.profileLinked) return '模块资料未初始化'
+  if (status.localStatus === 'inactive') return '模块本地状态停用'
+  return '入口条件未满足'
+}
+
+function rolePermissionDetails(
+  permissions: StokaBusinessPermissions | null | undefined,
+  role: StokaRole | undefined,
+): StokaRolePermissionItem[] {
+  if (!role) return []
+  const fromProfile = permissions?.profile?.modulePermissions.permissions
+  if (fromProfile?.length) return fromProfile
+
+  return permissions?.rolePermissions.find((permissionSet) => permissionSet.role === role)?.permissions ?? []
+}
+
+interface PermissionDebugProps {
+  currentAccount: CurrentAccount
+}
+
+export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
+  const [accounts, setAccounts] = useState<AccountWithGrants[]>([])
+  const [selectedAccountId, setSelectedAccountId] = useState('')
+  const [permissions, setPermissions] = useState<BusinessPermissions | null>(null)
+  const [moduleAccessStatus, setModuleAccessStatus] = useState<ModuleAccessStatusResponse | null>(null)
+  const [isLoadingAccounts, setIsLoadingAccounts] = useState(true)
+  const [isLoadingPermissions, setIsLoadingPermissions] = useState(false)
+  const [message, setMessage] = useState('')
+
+  useEffect(() => {
+    let isCurrent = true
+
+    async function loadAccounts() {
+      setIsLoadingAccounts(true)
+      setMessage('')
+
+      try {
+        const response = await listAccounts()
+        if (!isCurrent) return
+
+        setAccounts(response.accounts)
+        setSelectedAccountId((currentSelectedId) => {
+          if (currentSelectedId && response.accounts.some((account) => account.id === currentSelectedId)) {
+            return currentSelectedId
+          }
+
+          return response.accounts.find((account) => account.id !== currentAccount.id)?.id ?? response.accounts[0]?.id ?? ''
+        })
+      } catch (error) {
+        if (!isCurrent) return
+        setMessage(error instanceof Error ? error.message : '无法加载账号列表')
+      } finally {
+        if (isCurrent) {
+          setIsLoadingAccounts(false)
+        }
+      }
+    }
+
+    void loadAccounts()
+
+    return () => {
+      isCurrent = false
+    }
+  }, [currentAccount.id])
+
+  const selectedAccount = useMemo(
+    () => accounts.find((account) => account.id === selectedAccountId) ?? null,
+    [accounts, selectedAccountId],
+  )
+
+  useEffect(() => {
+    if (!selectedAccount) {
+      setPermissions(null)
+      setModuleAccessStatus(null)
+      return
+    }
+
+    let isCurrent = true
+    const targetAccountId = selectedAccount.id
+
+    async function loadPermissionSnapshot() {
+      setIsLoadingPermissions(true)
+      setMessage('')
+      setPermissions(null)
+      setModuleAccessStatus(null)
+
+      try {
+        const [accessStatusResponse, permissionsResponse] = await Promise.all([
+          getModuleAccessStatus(targetAccountId),
+          getBusinessPermissions(targetAccountId),
+        ])
+
+        if (!isCurrent) return
+        setModuleAccessStatus(accessStatusResponse)
+        setPermissions(permissionsResponse)
+      } catch (error) {
+        if (!isCurrent) return
+        setMessage(error instanceof Error ? error.message : '无法加载权限调试视角')
+      } finally {
+        if (isCurrent) {
+          setIsLoadingPermissions(false)
+        }
+      }
+    }
+
+    void loadPermissionSnapshot()
+
+    return () => {
+      isCurrent = false
+    }
+  }, [selectedAccount])
+
+  const formDeskPermissions = moduleData<FormDeskBusinessPermissions>(permissions?.formdesk)
+  const stokaPermissions = moduleData<StokaBusinessPermissions>(permissions?.stoka)
+  const formDeskProfile = formDeskPermissions?.profile ?? null
+  const stokaProfile = stokaPermissions?.profile ?? null
+  const allowedCustomers =
+    formDeskPermissions?.customers.filter((customer) => formDeskProfile?.customerIds.includes(customer.id)) ?? []
+  const stokaPermissionDetails = rolePermissionDetails(stokaPermissions, stokaProfile?.role)
+
+  return (
+    <section className="manager-screen permission-debug-screen" aria-labelledby="permission-debug-title">
+      <header className="admin-header">
+        <div>
+          <p className="eyebrow">PassAuth</p>
+          <h1 id="permission-debug-title">权限调试</h1>
+          <p className="header-copy">
+            当前登录：{accountDisplayName(currentAccount)}（{currentAccount.username}）。查看其他账号实际会拿到的入口和业务权限结果。
+          </p>
+        </div>
+        <span className="admin-badge">
+          <ShieldCheck aria-hidden="true" size={16} />
+          只读调试
+        </span>
+      </header>
+
+      <section className="message-panel permission-debug-boundary" aria-labelledby="permission-debug-boundary-title">
+        <div className="section-title-row">
+          <ShieldCheck aria-hidden="true" size={16} />
+          <h2 id="permission-debug-boundary-title">调试边界</h2>
+        </div>
+        <p>
+          只读取目标用户当前权限结果；不会切换当前登录身份，不会写入 FormDesk 或 Stoka 业务权限，也不会代替该账号执行操作。
+        </p>
+      </section>
+
+      <section className="filters-bar permission-debug-picker" aria-label="权限调试筛选">
+        <label>
+          选择调试账号
+          <select
+            aria-label="选择调试账号"
+            disabled={isLoadingAccounts || accounts.length === 0}
+            value={selectedAccountId}
+            onChange={(event) => setSelectedAccountId(event.target.value)}
+          >
+            {accounts.map((account) => (
+              <option key={account.id} value={account.id}>
+                {accountDisplayName(account)}（{account.username}）
+              </option>
+            ))}
+          </select>
+        </label>
+      </section>
+
+      {message ? <p className="error-message">{message}</p> : null}
+      {isLoadingAccounts ? <p className="loading-state">正在加载账号...</p> : null}
+
+      {selectedAccount ? (
+        <div className="permission-debug-layout">
+          <section className="message-panel permission-debug-target-card" aria-labelledby="permission-debug-target-title">
+            <div className="section-title-row">
+              <Search aria-hidden="true" size={16} />
+              <h2 id="permission-debug-target-title">目标账号</h2>
+            </div>
+            <p className="permission-debug-viewing">
+              正在查看：{accountDisplayName(selectedAccount)}（{selectedAccount.username}）
+            </p>
+            <dl className="field-list compact-field-list">
+              <div>
+                <dt>认证用户 ID</dt>
+                <dd>{selectedAccount.id}</dd>
+              </div>
+              <div>
+                <dt>状态</dt>
+                <dd>
+                  <span className={`status-pill status-${selectedAccount.status}`}>
+                    {accountStatusLabel(selectedAccount.status)}
+                  </span>
+                </dd>
+              </div>
+              <div>
+                <dt>账户类型</dt>
+                <dd>{accountTypeLabel(selectedAccount)}</dd>
+              </div>
+              {MODULE_OPTIONS.map((module) => (
+                <div key={module.key}>
+                  <dt>{module.label} 共享访问</dt>
+                  <dd>{accountGrantEnabled(selectedAccount, module.key) ? '已开通' : '未开通'}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+
+          <div className="permission-debug-result">
+            {isLoadingPermissions ? <p className="loading-state">正在加载调试视角...</p> : null}
+
+            <section className="module-entry-status" aria-labelledby="permission-debug-entry-title">
+              <h2 id="permission-debug-entry-title">模块可进入状态</h2>
+              {moduleAccessStatus ? (
+                <div className="module-entry-status-list">
+                  {MODULE_OPTIONS.map((module) => {
+                    const status = moduleAccessStatus[module.key]
+
+                    return (
+                      <div className="module-entry-status-item" key={module.key}>
+                        <div>
+                          <strong>{module.label}</strong>
+                          <span>{moduleAccessStatusDescription(status)}</span>
+                          <span>{status?.blockingReason ?? '已满足进入条件'}</span>
+                        </div>
+                        <span className={`status-pill ${status?.canOpen ? 'status-active' : 'status-disabled'}`}>
+                          {status?.canOpen ? '可进入' : '不可进入'}
+                        </span>
+                      </div>
+                    )
+                  })}
+                </div>
+              ) : (
+                <p className="summary-copy">请选择账号后查看模块入口状态。</p>
+              )}
+            </section>
+
+            <div className="permission-debug-grid">
+              <section className="message-panel account-card" aria-labelledby="permission-debug-formdesk-title">
+                <div className="section-title-row">
+                  <ShieldCheck aria-hidden="true" size={16} />
+                  <h2 id="permission-debug-formdesk-title">FormDesk 客户权限</h2>
+                </div>
+                {formDeskProfile ? (
+                  <>
+                    <dl className="module-summary-list">
+                      <div>
+                        <dt>模块账号</dt>
+                        <dd>{formDeskProfile.displayName || formDeskProfile.username}</dd>
+                      </div>
+                      <div>
+                        <dt>客户数量</dt>
+                        <dd>{allowedCustomers.length}</dd>
+                      </div>
+                    </dl>
+                    <div className="debug-readonly-list">
+                      {allowedCustomers.length > 0 ? (
+                        allowedCustomers.map((customer) => (
+                          <div className="debug-readonly-item" key={customer.id}>
+                            <span>{customer.name}</span>
+                            <strong>{customer.shortName || customer.status}</strong>
+                          </div>
+                        ))
+                      ) : (
+                        <p className="summary-copy">未分配客户权限。</p>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <p className="summary-copy">
+                    {moduleErrorMessage(permissions?.formdesk) || '这个账号的 FormDesk 模块资料正在初始化或未返回。'}
+                  </p>
+                )}
+              </section>
+
+              <section className="message-panel account-card" aria-labelledby="permission-debug-stoka-title">
+                <div className="section-title-row">
+                  <ShieldCheck aria-hidden="true" size={16} />
+                  <h2 id="permission-debug-stoka-title">Stoka 角色权限</h2>
+                </div>
+                {stokaProfile ? (
+                  <>
+                    <dl className="module-summary-list">
+                      <div>
+                        <dt>当前角色</dt>
+                        <dd>当前角色：{stokaRoleLabel(stokaProfile.role)}</dd>
+                      </div>
+                      <div>
+                        <dt>本地状态</dt>
+                        <dd>{stokaLocalStatusLabel(stokaProfile.status)}</dd>
+                      </div>
+                    </dl>
+                    <div className="role-permission-list">
+                      {stokaPermissionDetails.length > 0 ? (
+                        stokaPermissionDetails.map((permission) => (
+                          <div className="role-permission-item" key={`${permission.label}-${permission.access}`}>
+                            <span>{permission.label}</span>
+                            <strong>{permission.access}</strong>
+                          </div>
+                        ))
+                      ) : (
+                        <p className="summary-copy">Stoka 暂未返回这个角色的权限明细。</p>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <p className="summary-copy">
+                    {moduleErrorMessage(permissions?.stoka) || '这个账号的 Stoka 模块资料正在初始化或未返回。'}
+                  </p>
+                )}
+              </section>
+            </div>
+          </div>
+        </div>
+      ) : !isLoadingAccounts ? (
+        <p className="empty-state">暂无可调试账号。</p>
+      ) : null}
+    </section>
+  )
+}

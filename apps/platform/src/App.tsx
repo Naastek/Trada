@@ -8,6 +8,7 @@ import {
   Palette,
   PanelLeftClose,
   PanelLeftOpen,
+  Search,
   ShieldCheck,
   UserRound,
   Users,
@@ -22,9 +23,10 @@ import { PASSAUTH_TOAST_EVENT, type ToastEventDetail } from './components/toastE
 import { useToast } from './hooks/useToast'
 import { IdManager } from './routes/IdManager'
 import { Login } from './routes/Login'
+import { PermissionDebug } from './routes/PermissionDebug'
 import { safeNextPath } from './routes/loginNextPath'
 
-type PassAuthView = 'account' | 'permissions'
+type PassAuthView = 'account' | 'permissions' | 'permission-debug'
 type ThemeMode = 'sage' | 'blue' | 'clay'
 
 const THEME_OPTIONS: Array<{ mode: ThemeMode; label: string }> = [
@@ -157,14 +159,24 @@ function PassAuthSidebar({ account, collapsed, view, onLogout, onToggle, onViewC
           <span className="passauth-nav-label">我的账号</span>
         </button>
         {account.isPlatformAdmin ? (
-          <button
-            className={`passauth-nav-item ${view === 'permissions' ? 'is-active' : ''}`}
-            type="button"
-            onClick={() => onViewChange('permissions')}
-          >
-            <Users aria-hidden="true" size={16} />
-            <span className="passauth-nav-label">权限管理</span>
-          </button>
+          <>
+            <button
+              className={`passauth-nav-item ${view === 'permissions' ? 'is-active' : ''}`}
+              type="button"
+              onClick={() => onViewChange('permissions')}
+            >
+              <Users aria-hidden="true" size={16} />
+              <span className="passauth-nav-label">权限管理</span>
+            </button>
+            <button
+              className={`passauth-nav-item ${view === 'permission-debug' ? 'is-active' : ''}`}
+              type="button"
+              onClick={() => onViewChange('permission-debug')}
+            >
+              <Search aria-hidden="true" size={16} />
+              <span className="passauth-nav-label">权限调试</span>
+            </button>
+          </>
         ) : null}
       </nav>
 
@@ -349,10 +361,10 @@ function PassAuthWorkspace({ account, onLogout, onPasswordChanged }: PassAuthWor
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => readStoredThemeMode(account))
   const { toasts, pushToast } = useToast()
-  const activeViewLabel = view === 'permissions' ? '权限管理' : '我的账号'
+  const activeViewLabel = view === 'permissions' ? '权限管理' : view === 'permission-debug' ? '权限调试' : '我的账号'
 
   useEffect(() => {
-    if (!account.isPlatformAdmin && view === 'permissions') {
+    if (!account.isPlatformAdmin && view !== 'account') {
       setView('account')
     }
   }, [account.isPlatformAdmin, view])
@@ -413,15 +425,28 @@ function PassAuthWorkspace({ account, onLogout, onPasswordChanged }: PassAuthWor
               <span>我的账号</span>
             </button>
             {account.isPlatformAdmin ? (
-              <button
-                className={view === 'permissions' ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
-                onClick={() => changeView('permissions')}
-                role="menuitem"
-                type="button"
-              >
-                <Users aria-hidden="true" size={16} />
-                <span>权限管理</span>
-              </button>
+              <>
+                <button
+                  className={view === 'permissions' ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
+                  onClick={() => changeView('permissions')}
+                  role="menuitem"
+                  type="button"
+                >
+                  <Users aria-hidden="true" size={16} />
+                  <span>权限管理</span>
+                </button>
+                <button
+                  className={
+                    view === 'permission-debug' ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'
+                  }
+                  onClick={() => changeView('permission-debug')}
+                  role="menuitem"
+                  type="button"
+                >
+                  <Search aria-hidden="true" size={16} />
+                  <span>权限调试</span>
+                </button>
+              </>
             ) : null}
             {PLATFORM_SWITCH_OPTIONS.map((option) => (
               <a
@@ -459,6 +484,8 @@ function PassAuthWorkspace({ account, onLogout, onPasswordChanged }: PassAuthWor
       <main className="passauth-main">
         {view === 'permissions' && account.isPlatformAdmin ? (
           <IdManager currentAccount={account} />
+        ) : view === 'permission-debug' && account.isPlatformAdmin ? (
+          <PermissionDebug currentAccount={account} />
         ) : (
           <MyAccountDashboard
             account={account}
