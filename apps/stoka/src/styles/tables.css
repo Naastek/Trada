@@ -121,6 +121,11 @@
   font-weight: 700;
 }
 
+.data-table tr.table-row--danger td {
+  background: #fff5f2;
+  color: #842121;
+}
+
 .table-control-head {
   position: relative;
 }

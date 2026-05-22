@@ -155,7 +155,7 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '覆盖看板' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
     await userEvent.click(screen.getByTitle('退出'))
 
     expect(await screen.findByRole('heading', { name: 'PassAuth 登录' })).toBeInTheDocument()
@@ -180,7 +180,7 @@ describe('App account management', () => {
 
     const { container } = render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '覆盖看板' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
 
     const switcher = container.querySelector('.sidebar-app-switch')
     expect(switcher).not.toBeNull()
@@ -210,7 +210,7 @@ describe('App account management', () => {
 
     const { container } = render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '覆盖看板' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
 
     const footer = container.querySelector('.sidebar-footer')
     expect(footer).not.toBeNull()
@@ -240,7 +240,7 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '覆盖看板' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
 
@@ -260,7 +260,7 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '覆盖看板' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
     expect(window.localStorage.setItem).toHaveBeenCalledWith('stoka:active-view:USER-ADMIN', 'coverage_board')
   })
 
@@ -281,7 +281,7 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '覆盖看板' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '账号管理' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '账号管理' })).not.toBeInTheDocument()
     expect(requests.map((request) => request.url)).not.toContain('/api/users')
@@ -304,7 +304,7 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '覆盖看板' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '操作日志' })).not.toBeInTheDocument()
     expect(requests).not.toContain('/api/operation-logs')
   })
@@ -524,8 +524,8 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '覆盖看板' })).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: '缺口处理' })).not.toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '补货清单' })).not.toBeInTheDocument()
   })
 
   it('frames the workbench around supply decisions and surfaces the urgent replenishment priority', async () => {
@@ -626,10 +626,10 @@ describe('App account management', () => {
     expect(within(mainNav).getByRole('button', { name: '库存走势' })).toBeInTheDocument()
     expect(within(mainNav).queryByRole('button', { name: '覆盖看板' })).not.toBeInTheDocument()
     expect(await screen.findByText('需要安排船期')).toBeInTheDocument()
-    expect(screen.getByText('塔斯汀 / 土维艺起酥油')).toBeInTheDocument()
-    expect(screen.getByText('2026-05-08 前入仓')).toBeInTheDocument()
-    expect(screen.getByText('广州黄埔仓')).toBeInTheDocument()
-    expect(screen.getByText('120 吨')).toBeInTheDocument()
+    expect(screen.getAllByText('塔斯汀 / 土维艺起酥油').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('2026-05-08 前入仓').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('广州黄埔仓').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('120 吨').length).toBeGreaterThan(0)
   })
 
   it('shows replenishment handling as the single worklist entry', async () => {
@@ -684,7 +684,7 @@ describe('App account management', () => {
     expect(await screen.findByText('土维艺起酥油')).toBeInTheDocument()
     expect(await screen.findByText('补充未来供应')).toBeInTheDocument()
     expect(screen.getByText('到仓截止')).toBeInTheDocument()
-    expect(screen.getByText('需安排吨数')).toBeInTheDocument()
+    expect(screen.getAllByText('需安排吨数').length).toBeGreaterThan(0)
   })
 
   it('keeps supply analysis views in the workbench and embeds calculation history in the supply overview', async () => {
@@ -763,7 +763,7 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '覆盖看板' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
   })
 
   it('requires typed confirmation before restoring a backup from settings', async () => {

@@ -117,6 +117,57 @@
   gap: 12px;
 }
 
+.supply-decision {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid var(--color-border-panel);
+  margin-bottom: 10px;
+}
+
+.supply-decision--danger {
+  border-color: rgba(159, 47, 47, 0.25);
+  background: #fff5f2;
+}
+
+.supply-decision--ok {
+  border-color: rgba(31, 111, 104, 0.18);
+  background: #f0f7f4;
+}
+
+.supply-decision__main,
+.supply-decision__meta {
+  display: grid;
+  gap: 5px;
+}
+
+.supply-decision__main strong {
+  color: var(--color-heading);
+  font-size: 16px;
+}
+
+.supply-decision__main span,
+.supply-decision__meta span {
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.supply-decision__meta {
+  justify-items: end;
+  text-align: right;
+}
+
+.supply-decision__meta strong {
+  color: var(--color-heading);
+  font-family: var(--font-display);
+  font-size: 24px;
+  line-height: 1;
+}
+
 .coverage-custom-range {
   display: flex;
   align-items: end;
@@ -473,6 +524,15 @@
 
   .coverage-controls {
     grid-template-columns: 1fr;
+  }
+
+  .supply-decision {
+    grid-template-columns: 1fr;
+  }
+
+  .supply-decision__meta {
+    justify-items: start;
+    text-align: left;
   }
 
   .coverage-custom-range {

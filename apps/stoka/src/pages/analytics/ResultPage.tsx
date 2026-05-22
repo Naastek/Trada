@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { BarChart3, RefreshCw } from 'lucide-react'
+import { BarChart3, RefreshCw, Ship } from 'lucide-react'
 import { requestErrorMessage, requestJson } from '../../api/client'
 import { DataTable, Field, Page, Panel, SelectField, StatGrid } from '../../components/Primitives'
 import { EmptyState, ErrorState, Skeleton } from '../../components/states'
@@ -66,14 +66,20 @@ function filtersFromContext(context: CoverageContext): ShortageFilters {
   }
 }
 
+function riskRank(riskLevel: string) {
+  return { P0: 0, P1: 1, P2: 2, P3: 3 }[riskLevel as 'P0' | 'P1' | 'P2' | 'P3'] ?? 9
+}
+
 export function ResultPage({
   data,
   initialContext,
   onOpenTrend,
+  onOpenShipments,
 }: {
   data: AppData
   initialContext: CoverageContext
   onOpenTrend: (context: CoverageContext) => void
+  onOpenShipments: () => void
 }) {
   const [filters, setFilters] = useState<ShortageFilters>(() => filtersFromContext(initialContext))
   const [selected, setSelected] = useState<ShortageWorklistRow | null>(null)
@@ -93,6 +99,12 @@ export function ResultPage({
     shortage: summary.shortage + n(row.shortageQtyTon),
     p0: summary.p0 + (row.riskLevel === 'P0' ? 1 : 0),
   }), { required: 0, allocated: 0, shortage: 0, p0: 0 }), [worklist.rows])
+  const sortedRows = useMemo(() => [...worklist.rows].sort((left, right) => (
+    left.demandDate.localeCompare(right.demandDate) ||
+    riskRank(left.riskLevel) - riskRank(right.riskLevel) ||
+    n(right.shortageQtyTon) - n(left.shortageQtyTon)
+  )), [worklist.rows])
+  const urgent = sortedRows[0] ?? null
 
   useEffect(() => {
     setFilters(filtersFromContext(initialContext))
@@ -125,15 +137,16 @@ export function ResultPage({
 
   return (
     <Page
-      eyebrow="SHORTAGE"
-      title="缺口处理"
+      eyebrow="REPLENISH"
+      title="补货清单"
       action={<button className="primary-button" onClick={() => void refreshWorklist()} disabled={loading}><RefreshCw size={15} />刷新</button>}
     >
       <div className="stack">
         <StatGrid
           stats={[
-            { label: '缺口条目', value: worklist.rows.length, tone: worklist.rows.length > 0 ? 'danger' : 'ok' },
-            { label: '总缺口', value: `${ton(totals.shortage)} 吨`, tone: totals.shortage > 0 ? 'danger' : 'ok' },
+            { label: '待补条目', value: worklist.rows.length, tone: worklist.rows.length > 0 ? 'danger' : 'ok' },
+            { label: '需安排吨数', value: `${ton(totals.shortage)} 吨`, tone: totals.shortage > 0 ? 'danger' : 'ok' },
+            { label: '最近到仓截止', value: urgent ? urgent.demandDate : '不断货', tone: urgent ? 'danger' : 'ok' },
             { label: '已覆盖', value: `${ton(totals.allocated)} 吨` },
             { label: 'P0 风险', value: totals.p0, tone: totals.p0 > 0 ? 'danger' : 'ok' },
           ]}
@@ -164,22 +177,27 @@ export function ResultPage({
         </Panel>
         {loading ? <Skeleton label="缺口清单加载中" /> : null}
         {error ? <ErrorState message={error} /> : null}
-        {!loading && !error && worklist.rows.length === 0 ? <EmptyState title="当前筛选没有缺口" /> : null}
+        {!loading && !error && worklist.rows.length === 0 ? <EmptyState title="当前筛选没有待补缺口" /> : null}
         {!loading && !error && worklist.rows.length > 0 ? (
-          <Panel title="缺口清单" hint="点击行查看分配明细、预警和补货需求">
+          <Panel
+            title="补货优先级"
+            hint={urgent ? `${urgent.customerName} / ${urgent.productName} ${urgent.demandDate} 前入仓` : undefined}
+            actions={<button className="secondary-button" type="button" onClick={onOpenShipments}><Ship size={15} />未来供应</button>}
+          >
             <DataTable
-              rows={worklist.rows as unknown as Record<string, unknown>[]}
+              rows={sortedRows as unknown as Record<string, unknown>[]}
               columns={[
-                { key: 'date', title: '需求日', render: (row) => String(row.demandDate ?? '-') },
+                { key: 'deadline', title: '到仓截止', render: (row) => `${row.demandDate ?? '-'} 前入仓` },
                 { key: 'customer', title: '客户', render: (row) => String(row.customerName ?? '-') },
-                { key: 'warehouse', title: '港口大仓', render: (row) => String(row.warehouseName ?? '-') },
                 { key: 'product', title: 'SKU', render: (row) => String(row.productName ?? '-') },
-                { key: 'shortage', title: '缺口吨数', render: (row) => `${ton(row.shortageQtyTon)} 吨` },
+                { key: 'warehouse', title: '目标仓', render: (row) => String(row.warehouseName ?? '-') },
+                { key: 'shortage', title: '需安排吨数', render: (row) => `${ton(row.shortageQtyTon)} 吨` },
+                { key: 'covered', title: '应供 / 已覆盖', render: (row) => `${ton(row.requiredQtyTon)} / ${ton(row.allocatedQtyTon)} 吨` },
                 { key: 'risk', title: '风险', render: (row) => String(row.riskLevel ?? '-') },
                 { key: 'suggestion', title: '处理建议', render: (row) => String(row.suggestedAction ?? '-') },
                 { key: 'action', title: '操作', render: (row) => (
                   <button className="text-action" type="button" onClick={() => void openRow(row as unknown as ShortageWorklistRow)}>
-                    解释处理
+                    看原因
                   </button>
                 ) },
               ]}
@@ -189,28 +207,34 @@ export function ResultPage({
         {selected ? (
           <>
             <Panel
-              title={`${selected.customerName} / ${selected.productName}`}
-              hint={`${selected.demandDate} 缺口 ${ton(selected.shortageQtyTon)} 吨`}
-              actions={<button className="secondary-button" type="button" onClick={() => onOpenTrend({ ...selected, from: filters.from, to: filters.to })}><BarChart3 size={15} />SKU 趋势</button>}
+              title={`安排建议：${selected.customerName} / ${selected.productName}`}
+              hint={`${selected.demandDate} 前入仓 ${ton(selected.shortageQtyTon)} 吨`}
+              actions={(
+                <div className="page-actions">
+                  <button className="secondary-button" type="button" onClick={() => onOpenTrend({ ...selected, from: filters.from, to: filters.to })}><BarChart3 size={15} />库存走势</button>
+                  <button className="secondary-button" type="button" onClick={onOpenShipments}><Ship size={15} />未来供应</button>
+                </div>
+              )}
             >
               <div className="drawer-metrics">
-                <div><span>需求</span><strong>{ton(selected.requiredQtyTon)} 吨</strong></div>
+                <div><span>到仓截止</span><strong>{selected.demandDate}</strong></div>
+                <div><span>需安排</span><strong>{ton(selected.shortageQtyTon)} 吨</strong></div>
+                <div><span>应供量</span><strong>{ton(selected.requiredQtyTon)} 吨</strong></div>
                 <div><span>已覆盖</span><strong>{ton(selected.allocatedQtyTon)} 吨</strong></div>
-                <div><span>缺口</span><strong>{ton(selected.shortageQtyTon)} 吨</strong></div>
                 <div><span>风险</span><strong>{selected.riskLevel}</strong></div>
               </div>
-              <p className="muted">{selected.reason} · {selected.suggestedAction}</p>
+              <p className="muted">预计入仓日期必须不晚于 {selected.demandDate}。{selected.reason} · {selected.suggestedAction}</p>
             </Panel>
             {drillLoading ? <Skeleton label="解释区加载中" /> : null}
             {drillError ? <ErrorState message={drillError} /> : null}
             {drill ? (
               <>
-                <Panel title="分配明细" hint={`${drill.allocations.length} 条`}>
+                <Panel title="已覆盖来源" hint={`${drill.allocations.length} 条`}>
                   <DataTable rows={drill.allocations} columns={[
                     { key: 'warehouse', title: '仓库', render: (row) => String(row.warehouse_name ?? row.source_warehouse_id ?? '-') },
                     { key: 'date', title: '可用日', render: (row) => String(row.available_date ?? '-') },
                     { key: 'qty', title: '分配吨数', render: (row) => String(row.allocated_qty_ton ?? '-') },
-                    { key: 'source', title: '来源', render: (row) => String(row.source_type ?? '-') },
+                    { key: 'source', title: '来源', render: (row) => row.source_type === 'shipment' ? '未来供应' : '当前库存' },
                   ]} />
                 </Panel>
                 <Panel title="预警" hint={`${drill.alerts.length} 条`}>
@@ -226,7 +250,7 @@ export function ResultPage({
                     { key: 'warehouse', title: '仓库', render: (row) => String(row.warehouse_name ?? row.warehouse_id ?? '-') },
                     { key: 'period', title: '周期', render: (row) => `${row.period_start ?? '-'} 至 ${row.period_end ?? '-'}` },
                     { key: 'required', title: '需求吨数', render: (row) => String(row.required_qty_ton ?? '-') },
-                    { key: 'shortage', title: '缺口吨数', render: (row) => String(row.shortage_qty_ton ?? '-') },
+                    { key: 'shortage', title: '需安排吨数', render: (row) => `${ton(row.shortage_qty_ton)} 吨` },
                   ]} />
                 </Panel>
               </>

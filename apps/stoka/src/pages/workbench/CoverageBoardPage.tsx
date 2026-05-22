@@ -131,6 +131,7 @@ function cellContext(row: CoverageOverviewRow, cell: CoverageCell): CoverageCont
 export function CoverageBoardPage({
   onOpenShortage,
   onOpenTrend,
+  onOpenShipments,
 }: {
   onOpenShortage: (context: CoverageContext) => void
   onOpenTrend: (context: CoverageContext) => void
