@@ -348,11 +348,6 @@ export function DemandPage({ data, reload }: { data: AppData; reload: () => Prom
               }}
             />
             <div className="form-summary">当前模板：<strong>{templateOptions.length}</strong> 个</div>
-            <button className="secondary-button" type="button" onClick={() => {
-              setTemplateFile(null)
-              setTemplatePreview(null)
-              setShowTemplateManager(true)
-            }}><Settings size={15} />管理分摊模板</button>
           </div>
         </Panel>
         <Panel title="计划录入" hint="每次录入一个客户的一个 SKU；选择分摊模板后会按整箱折算箱数，吨数跟随箱数调整">
@@ -377,6 +372,13 @@ export function DemandPage({ data, reload }: { data: AppData; reload: () => Prom
                 label: row.templateName,
               }))}
             />
+            <div className="form-actions form-actions--inline">
+              <button className="secondary-button" type="button" onClick={() => {
+                setTemplateFile(null)
+                setTemplatePreview(null)
+                setShowTemplateManager(true)
+              }}><Settings size={15} />管理分摊模板</button>
+            </div>
             <div className="form-summary">
               总箱数：<strong>{Number.isFinite(totalBoxes) ? totalBoxes.toLocaleString('zh-CN', { maximumFractionDigits: 3 }) : '-'}</strong>
               <span>已拆分 {ton(splitTotalQty)} 吨 / {splitTotalBoxes.toLocaleString('zh-CN')} 箱</span>

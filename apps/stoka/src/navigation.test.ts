@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { navGroups } from './navigation'
+import { canAccessView, navGroups } from './navigation'
 
 describe('Stoka navigation', () => {
   it('orders data entry by operational flow', () => {
@@ -11,5 +11,13 @@ describe('Stoka navigation', () => {
       '客户订单',
       '船期安排',
     ])
+  })
+
+  it('limits customer plan entry to customer-plan operators', () => {
+    expect(canAccessView('demands', 'admin')).toBe(true)
+    expect(canAccessView('demands', 'planner')).toBe(true)
+    expect(canAccessView('demands', 'dashboard_viewer')).toBe(false)
+    expect(canAccessView('demands', 'upstream_china')).toBe(false)
+    expect(canAccessView('demands', 'upstream_singapore')).toBe(false)
   })
 })

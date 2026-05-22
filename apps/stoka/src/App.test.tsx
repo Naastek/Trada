@@ -366,6 +366,33 @@ describe('App account management', () => {
     expect(requests).not.toContain('/api/operation-logs')
   })
 
+  it('hides the customer-plan switcher from roles without customer-plan responsibility', async () => {
+    window.localStorage.setItem('stoka:active-view:USER-DASHBOARD', 'demands')
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+
+      if (url === '/api/me') {
+        return jsonResponse({ user: dashboardViewerUser })
+      }
+
+      if (url === '/api/coverage/overview?lens=customer_product') {
+        return jsonResponse({ calculationRunId: null, periods: [], rows: [] })
+      }
+
+      return rowsResponse()
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
+    const mainNav = screen.getByRole('navigation', { name: '主导航' })
+
+    expect(within(mainNav).queryByRole('button', { name: '客户计划' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '客户计划' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '操作客户' })).not.toBeInTheDocument()
+  })
+
   it('does not turn operation log permission failures into an empty log table', async () => {
     window.localStorage.setItem('stoka:active-view:USER-PLANNER', 'logs')
 
@@ -1278,6 +1305,90 @@ describe('App account management', () => {
 
     expect(within(templateRow).getByText(/33.33%/)).toBeInTheDocument()
     expect(within(templateRow).queryByText('33%')).not.toBeInTheDocument()
+  })
+
+  it('keeps split-template management inside the plan entry panel', async () => {
+    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'demands')
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+
+      if (url === '/api/me') {
+        return jsonResponse({ user: adminUser })
+      }
+
+      if (url === '/api/customers') {
+        return rowsResponse([
+          {
+            id: 'CUST-001',
+            customer_code: 'CUST-001',
+            customer_name: '塔斯汀',
+            status: 'active',
+          },
+        ])
+      }
+
+      if (url === '/api/products') {
+        return rowsResponse([
+          {
+            id: 'SKU-001',
+            product_code: 'SKU-001',
+            product_name: '土维艺起酥油',
+            product_family: '起酥油系列',
+            specification: '16kg/箱',
+            box_weight_kg: '16.000',
+            box_conversion_rate: '62.500',
+            shelf_life_days: null,
+            min_production_qty: null,
+            status: 'active',
+          },
+        ])
+      }
+
+      if (url === '/api/product-customer-bindings') {
+        return rowsResponse([{ id: 'PCB-TST', product_id: 'SKU-001', customer_id: 'CUST-001' }])
+      }
+
+      if (url === '/api/warehouses') {
+        return rowsResponse([
+          {
+            id: 'WH-001',
+            warehouse_code: 'WH-001',
+            warehouse_name: '上海仓',
+            port_name: '上海',
+            region: '华东',
+            warehouse_type: '我方仓库',
+            status: 'active',
+          },
+        ])
+      }
+
+      if (url === '/api/customer-plan-split-templates') {
+        return rowsResponse([
+          {
+            id: 'TPL-TST',
+            customerId: 'CUST-001',
+            templateName: '默认模板',
+            seasonLabel: null,
+            status: 'active',
+            lines: [{ warehouseId: 'WH-001', splitRatioPct: '100.00' }],
+          },
+        ])
+      }
+
+      return rowsResponse()
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '客户计划' })).toBeInTheDocument()
+    const customerPanel = screen.getByRole('heading', { name: '操作客户' }).closest('section')
+    const planEntryPanel = screen.getByRole('heading', { name: '计划录入' }).closest('section')
+
+    expect(customerPanel).not.toBeNull()
+    expect(planEntryPanel).not.toBeNull()
+    expect(within(customerPanel as HTMLElement).queryByRole('button', { name: /管理分摊模板/ })).not.toBeInTheDocument()
+    expect(within(planEntryPanel as HTMLElement).getByRole('button', { name: /管理分摊模板/ })).toBeInTheDocument()
   })
 
   it('uses the customer list as the selector and removes legacy demand mode labels', async () => {
