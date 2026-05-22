@@ -186,13 +186,22 @@
   .two-column,
   .grid-2,
   .subtables,
-  .form-grid,
-  .form-grid--filters,
   .stat-grid,
   .settings-grid,
   .customer-config-facts,
   .line-item-row {
     grid-template-columns: 1fr;
+  }
+
+  .form-grid > .field,
+  .form-grid--filters > .field,
+  .form-grid--compact > .field {
+    flex-basis: 100%;
+    max-width: none;
+  }
+
+  .form-actions--inline {
+    flex-basis: 100%;
   }
 
   .workspace {

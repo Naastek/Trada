@@ -25,9 +25,9 @@ export const navGroups: NavGroup[] = [
   {
     label: '数据录入',
     items: [
+      { id: 'inventory', label: '当前库存', icon: Warehouse },
       { id: 'demands', label: '客户计划', icon: ClipboardList },
       { id: 'outbound_registration', label: '客户订单', icon: Truck, roles: ['admin', 'planner'] },
-      { id: 'inventory', label: '当前库存', icon: Warehouse },
       { id: 'shipments', label: '船期安排', icon: Ship },
     ],
   },

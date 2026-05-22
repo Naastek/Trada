@@ -1,0 +1,26 @@
+import { readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { describe, expect, it } from 'vitest'
+
+function readCssWithImports(filePath: string, visited = new Set<string>()): string {
+  if (visited.has(filePath)) return ''
+  visited.add(filePath)
+  const css = readFileSync(filePath, 'utf8')
+  return css.replace(/@import ['"](.+)['"];/g, (_statement, importPath: string) =>
+    readCssWithImports(resolve(dirname(filePath), importPath), visited),
+  )
+}
+
+const appStyles = readCssWithImports(resolve(__dirname, 'App.css'))
+
+describe('Stoka form layout', () => {
+  it('uses adaptive wrapping controls instead of fixed half-width columns', () => {
+    expect(appStyles).toContain('.form-grid {\n  --form-field-min-width: 160px;')
+    expect(appStyles).toContain('display: flex;\n  flex-wrap: wrap;')
+    expect(appStyles).toContain('.form-grid > .field {\n  flex: 1 1 var(--form-field-width);')
+    expect(appStyles).toContain('max-width: var(--form-field-max-width);')
+    expect(appStyles).toContain('.form-summary {\n  flex: 1 0 100%;')
+    expect(appStyles).toContain('.form-actions {\n  flex: 1 0 100%;')
+    expect(appStyles).not.toContain('.form-grid {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));')
+  })
+})
