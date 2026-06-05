@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Download, Pencil, Upload } from 'lucide-react'
-import { Product, WarehouseRow, InventoryRow, AppData } from '../../types'
+import { InventoryRow, Product, WarehouseRow, AppData } from '../../types'
 import { downloadXlsx, requestJson } from '../../api/client'
 import { n, ton, compactDateTime, inventoryStatusOptions, productName, formatWarehouseName, warehouseName, activeProducts, activeWarehouses, optionLabel, todayLocalDate } from '../../utils/format'
 import { Page, Panel, Modal, DataTable, TableFilterSelect, TableFilterChip, TableControlSummary, Message, StatGrid } from '../../components/Primitives'
@@ -116,6 +116,28 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
     () => filterAndSortInventoryRows(inventoryRows, { filters, sort }),
     [filters, inventoryRows, sort],
   )
+  const allInventoryTotals = useMemo(
+    () => inventoryRows.reduce(
+      (summary, row) => ({
+        onHandQtyTon: summary.onHandQtyTon + n(row.on_hand_qty_ton),
+        unallocatedQtyTon: summary.unallocatedQtyTon + n(row.available_qty_ton),
+        allocatedQtyTon: summary.allocatedQtyTon + n(row.allocated_qty_ton),
+      }),
+      { onHandQtyTon: 0, unallocatedQtyTon: 0, allocatedQtyTon: 0 },
+    ),
+    [inventoryRows],
+  )
+  const visibleInventoryTotals = useMemo(
+    () => visibleInventoryRows.reduce(
+      (summary, row) => ({
+        onHandQtyTon: summary.onHandQtyTon + n(row.on_hand_qty_ton),
+        unallocatedQtyTon: summary.unallocatedQtyTon + n(row.available_qty_ton),
+        allocatedQtyTon: summary.allocatedQtyTon + n(row.allocated_qty_ton),
+      }),
+      { onHandQtyTon: 0, unallocatedQtyTon: 0, allocatedQtyTon: 0 },
+    ),
+    [visibleInventoryRows],
+  )
   const inventorySortLabels: Record<InventorySortField, string> = {
     warehouse: '仓库',
     product: '产品',
@@ -145,6 +167,8 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
         }
       : null,
   ].filter((filter): filter is TableFilterChip => Boolean(filter))
+  const hasInventoryFilters = Boolean(filters.warehouseId || filters.productId || filters.status)
+  const tableInventoryTotals = hasInventoryFilters ? visibleInventoryTotals : allInventoryTotals
   const hasInventoryControls = Boolean(
     filters.warehouseId ||
       filters.productId ||
@@ -262,9 +286,9 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
       <div className="stack">
         <StatGrid
           stats={[
-            { label: '库存组合', value: inventoryRows.length },
-            { label: '库存余量', value: ton(data.inventories.reduce((sum, row) => sum + n(row.on_hand_qty_ton), 0)) },
-            { label: '未分配', value: ton(data.inventories.reduce((sum, row) => sum + displayUnallocated(row), 0)) },
+            { label: '库存项目', value: `${visibleInventoryRows.length} / ${inventoryRows.length}` },
+            { label: '库存余量', value: ton(tableInventoryTotals.onHandQtyTon) },
+            { label: '未分配', value: ton(tableInventoryTotals.unallocatedQtyTon) },
           ]}
         />
         <Message value={message} />
