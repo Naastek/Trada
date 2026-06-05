@@ -261,6 +261,12 @@ async function deleteProductPermanently(
     }
 
     const removed = {
+      coverageCells: (await client.query('delete from coverage_period_cells where product_id = $1', [id])).rowCount ?? 0,
+      warehouseReplenishmentRequirements: (await client.query(
+        'delete from warehouse_replenishment_requirements where product_id = $1',
+        [id],
+      )).rowCount ?? 0,
+      inventorySnapshots: (await client.query('delete from inventory_snapshots where product_id = $1', [id])).rowCount ?? 0,
       alerts: (await client.query('delete from alerts where product_id = $1', [id])).rowCount ?? 0,
       allocations: (await client.query('delete from allocations where product_id = $1', [id])).rowCount ?? 0,
       shortages: (await client.query('delete from shortages where product_id = $1', [id])).rowCount ?? 0,
@@ -362,6 +368,11 @@ export async function deleteCustomer(pool: Queryable, userId: string | undefined
     }
 
     const removed = {
+      coverageCells: (await client.query('delete from coverage_period_cells where customer_id = $1', [id])).rowCount ?? 0,
+      warehouseReplenishmentRequirements: (await client.query(
+        'delete from warehouse_replenishment_requirements where customer_id = $1',
+        [id],
+      )).rowCount ?? 0,
       alerts: (await client.query('delete from alerts where customer_id = $1', [id])).rowCount ?? 0,
       allocations: (await client.query('delete from allocations where customer_id = $1', [id])).rowCount ?? 0,
       shortages: (await client.query('delete from shortages where customer_id = $1', [id])).rowCount ?? 0,
@@ -498,6 +509,13 @@ export async function deleteWarehouse(pool: Queryable, userId: string | undefine
     }
 
     const removed = {
+      coverageCells: (await client.query('delete from coverage_period_cells where warehouse_id = $1', [id])).rowCount ?? 0,
+      warehouseReplenishmentRequirements: (await client.query(
+        'delete from warehouse_replenishment_requirements where warehouse_id = $1',
+        [id],
+      )).rowCount ?? 0,
+      inventorySnapshots: (await client.query('delete from inventory_snapshots where warehouse_id = $1', [id])).rowCount ?? 0,
+      alerts: (await client.query('delete from alerts where warehouse_id = $1', [id])).rowCount ?? 0,
       allocations: (await client.query('delete from allocations where source_warehouse_id = $1', [id])).rowCount ?? 0,
       shortages: (await client.query('delete from shortages where affected_warehouse_id = $1 or warehouse_id = $1', [id])).rowCount ?? 0,
       splitTemplateLines: (await client.query('delete from customer_plan_split_template_lines where warehouse_id = $1', [id])).rowCount ?? 0,

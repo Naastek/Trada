@@ -8,7 +8,6 @@ import { DataTable, Field, Page, Panel, StatGrid } from '../../components/Primit
 import { EmptyState, ErrorState, Skeleton } from '../../components/states'
 import { useApi } from '../../hooks/useApi'
 import { alertTypeLabel, n, todayLocalDate, ton } from '../../utils/format'
-import { CalculationHistoryPanel } from './CalculationHistoryPage'
 
 export type CoverageContext = {
   customerId?: string | null
@@ -510,7 +509,6 @@ export function CoverageBoardPage({
             </table>
           </div>
         ) : null}
-        <CalculationHistoryPanel showHeading />
       </div>
 
       <DrillDrawer

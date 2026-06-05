@@ -1025,7 +1025,7 @@ describe('App account management', () => {
     expect(screen.getAllByText('需安排吨数').length).toBeGreaterThan(0)
   })
 
-  it('keeps supply analysis views in the workbench and embeds calculation history in the supply overview', async () => {
+  it('keeps supply analysis views in the workbench without embedding calculation history in the supply overview', async () => {
     window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'coverage_board')
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)
@@ -1073,7 +1073,7 @@ describe('App account management', () => {
     expect(within(mainNav).getByRole('button', { name: '库存走势' })).toBeInTheDocument()
     expect(within(mainNav).queryByText('分析处理')).not.toBeInTheDocument()
     expect(within(mainNav).queryByRole('button', { name: '计算历史' })).not.toBeInTheDocument()
-    expect(await screen.findByText('批次列表')).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByText('批次列表')).not.toBeInTheDocument())
   })
 
   it.each([

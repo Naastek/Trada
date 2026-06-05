@@ -192,6 +192,48 @@ describe('master data api', () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
+    await pool.query(
+      `insert into calculation_runs (id, created_at)
+       values ('RUN-MASTER-HISTORY', '2026-06-01T00:00:00.000Z')`,
+    )
+    await pool.query(
+      `insert into coverage_period_cells
+        (id, calculation_run_id, period_key, period_label, period_start, period_end, lens, row_key,
+         row_label_primary, row_label_secondary, customer_id, warehouse_id, product_id,
+         required_qty_ton, allocated_qty_ton, shortage_qty_ton, coverage_percent,
+         open_alert_count, total_alert_count, status)
+       values
+        ('COV-HIST-PRODUCT', 'RUN-MASTER-HISTORY', 'this_week', '本周', '2026-06-01', '2026-06-07',
+         'customer_product', 'CUST-001::SKU-001', '塔斯汀', '土维艺起酥油',
+         'CUST-001', 'WH-001', 'SKU-001', 12, 0, 12, 0, 0, 0, 'missing'),
+        ('COV-HIST-CUSTOMER', 'RUN-MASTER-HISTORY', 'this_week', '本周', '2026-06-01', '2026-06-07',
+         'customer_product', 'CUST-002::SKU-002', '正新鸡排', '紫维艺起酥油',
+         'CUST-002', 'WH-006', 'SKU-002', 10, 0, 10, 0, 0, 0, 'missing'),
+        ('COV-HIST-WAREHOUSE', 'RUN-MASTER-HISTORY', 'this_week', '本周', '2026-06-01', '2026-06-07',
+         'warehouse_product', 'WH-010::SKU-002', '江苏南京仓', '紫维艺起酥油',
+         null, 'WH-010', 'SKU-002', 8, 0, 8, 0, 0, 0, 'missing')`,
+    )
+    await pool.query(
+      `insert into warehouse_replenishment_requirements
+        (id, calculation_run_id, customer_id, warehouse_id, product_id,
+         period_start, period_end, required_qty_ton, reserved_qty_ton, shortage_qty_ton, source, status)
+       values
+        ('WRR-HIST-PRODUCT', 'RUN-MASTER-HISTORY', 'CUST-001', 'WH-001', 'SKU-001',
+         '2026-06-01', '2026-06-07', 12, 0, 12, 'auto', 'open'),
+        ('WRR-HIST-CUSTOMER', 'RUN-MASTER-HISTORY', 'CUST-002', 'WH-006', 'SKU-002',
+         '2026-06-01', '2026-06-07', 10, 0, 10, 'auto', 'open'),
+        ('WRR-HIST-WAREHOUSE', 'RUN-MASTER-HISTORY', 'CUST-001', 'WH-010', 'SKU-002',
+         '2026-06-01', '2026-06-07', 8, 0, 8, 'auto', 'open')`,
+    )
+    await pool.query(
+      `insert into inventory_snapshots
+        (id, warehouse_id, product_id, on_hand_qty_ton, allocated_qty_ton, frozen_qty_ton,
+         safety_stock_qty_ton, balance_date, source)
+       values
+        ('IS-HIST-PRODUCT', 'WH-001', 'SKU-001', 1, 0, 0, 0, '2026-06-01', 'manual'),
+        ('IS-HIST-WAREHOUSE', 'WH-010', 'SKU-002', 1, 0, 0, 0, '2026-06-01', 'manual')`,
+    )
+
     await agent.delete('/api/products/SKU-001').expect(200)
     await agent.delete('/api/customers/CUST-002').expect(200)
     await agent.delete('/api/warehouses/WH-010').expect(200)
@@ -209,6 +251,27 @@ describe('master data api', () => {
     await expect(pool.query("select 1 from products where id = 'SKU-001'")).resolves.toMatchObject({ rowCount: 0 })
     await expect(pool.query("select 1 from customers where id = 'CUST-002'")).resolves.toMatchObject({ rowCount: 0 })
     await expect(pool.query("select 1 from warehouses where id = 'WH-010'")).resolves.toMatchObject({ rowCount: 0 })
+    await expect(
+      pool.query(
+        `select 1
+         from coverage_period_cells
+         where product_id = 'SKU-001' or customer_id = 'CUST-002' or warehouse_id = 'WH-010'`,
+      ),
+    ).resolves.toMatchObject({ rowCount: 0 })
+    await expect(
+      pool.query(
+        `select 1
+         from warehouse_replenishment_requirements
+         where product_id = 'SKU-001' or customer_id = 'CUST-002' or warehouse_id = 'WH-010'`,
+      ),
+    ).resolves.toMatchObject({ rowCount: 0 })
+    await expect(
+      pool.query(
+        `select 1
+         from inventory_snapshots
+         where product_id = 'SKU-001' or warehouse_id = 'WH-010'`,
+      ),
+    ).resolves.toMatchObject({ rowCount: 0 })
   })
 
   it('blocks product and warehouse deletion when business records still reference them', async () => {
