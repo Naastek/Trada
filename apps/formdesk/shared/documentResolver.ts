@@ -17,6 +17,10 @@ function slash(value: string | null | undefined): string {
   return normalized || '/'
 }
 
+function slashDate(value: string | null | undefined): string {
+  return slash(value).replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$1/$2/$3')
+}
+
 function sumQuantities(lineItems: ResolvedDocumentLineItem[]): string {
   const total = lineItems.reduce((sum, item) => {
     const numeric = Number.parseFloat(item.deliveryQuantity.replace(/[^\d.]/g, ''))
@@ -175,11 +179,11 @@ export function resolveDocument(
       driverName: slash(pickupPrimary.driverName !== '/' ? pickupPrimary.driverName : draft.driverName),
       driverPhone: slash(pickupPrimary.driverPhone !== '/' ? pickupPrimary.driverPhone : draft.driverPhone),
       driverIdCard: slash(pickupPrimary.driverIdCard !== '/' ? pickupPrimary.driverIdCard : draft.driverIdCard),
-      pickupDate: slash(draft.pickupDate),
+      pickupDate: slashDate(draft.pickupDate),
       pickupWarehouseName: slash(draft.pickupWarehouseName),
       pickupNotes: pickupPrimary.pickupNotes,
       contractNumber: slash(draft.upstreamContractNumber),
-      fillDate: slash(draft.fillDate),
+      fillDate: slashDate(draft.fillDate),
       operatorName: slash(bootstrap.documentDefaults.operatorName),
       operatorPhone: slash(bootstrap.documentDefaults.operatorPhone),
       lineItems: pickupLineItems,
@@ -190,8 +194,8 @@ export function resolveDocument(
       serviceCompanyName: deliveryServiceCompanyName,
       customerName: slash(customer?.name),
       downstreamContractNumber: slash(draft.downstreamContractNumber),
-      shippingDate: slash(draft.shippingDate),
-      arrivalDate: slash(draft.arrivalDate),
+      shippingDate: slashDate(draft.shippingDate),
+      arrivalDate: slashDate(draft.arrivalDate),
       originName: slash(draft.originName),
       destinationName: slash(draft.destinationName),
       receiverWarehouseName: slash(draft.receiverWarehouseName),

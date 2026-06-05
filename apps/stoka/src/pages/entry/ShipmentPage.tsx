@@ -2,13 +2,17 @@ import { useMemo, useState } from 'react'
 import { BellRing, Download, Edit3, Plus, Trash2, Upload } from 'lucide-react'
 import { ShipmentRow, AppData } from '../../types'
 import { deleteJson, downloadXlsx, patchJson, postJson, requestJson } from '../../api/client'
-import { dateOnly, todayLocalDate, numberInputText, ton, parameterInputText, compactDateTime, productName, formatWarehouseName, warehouseName, warehousePortName, activeProducts, activeWarehouses, includeSelectedById, n } from '../../utils/format'
+import { dateOnly, displayDate, todayLocalDate, numberInputText, ton, parameterInputText, compactDateTime, productName, formatWarehouseName, warehouseName, warehousePortName, activeProducts, activeWarehouses, includeSelectedById, n } from '../../utils/format'
 import { Page, Panel, Modal, DataTable, TableFilterSelect, TableFilterChip, TableControlSummary, Field, SelectField, Message, StatGrid } from '../../components/Primitives'
 import { filterAndSortShipmentRows, ShipmentSortField, ShipmentTableFilters, ShipmentTableSort } from '../../shipmentTable'
 import { nextTableSort } from '../../tableControls'
 
 function shipmentInboundDate(row: Pick<ShipmentRow, 'expected_warehouse_date' | 'expected_available_date'>): string {
   return dateOnly(row.expected_warehouse_date ?? row.expected_available_date)
+}
+
+function shipmentInboundDateLabel(row: Pick<ShipmentRow, 'expected_warehouse_date' | 'expected_available_date'>): string {
+  return displayDate(shipmentInboundDate(row))
 }
 
 function isInboundReady(row: Pick<ShipmentRow, 'expected_warehouse_date' | 'expected_available_date'>, today: string): boolean {
@@ -168,7 +172,7 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
     filters.inboundAvailableDate
       ? {
           key: 'inboundAvailableDate',
-          label: `入仓可发货：${filters.inboundAvailableDate}`,
+          label: `入仓可发货：${displayDate(filters.inboundAvailableDate)}`,
           onClear: () => setFilters((prev) => ({ ...prev, inboundAvailableDate: '' })),
         }
       : null,
@@ -394,7 +398,7 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
               <div className="shipment-reminder-meta">
                 <span>{String(activeReminder.product_name ?? '-')}</span>
                 <span>{ton(activeReminder.quantity_ton)} 吨</span>
-                <span>入仓可发货：{shipmentInboundDate(activeReminder)}</span>
+                <span>入仓可发货：{shipmentInboundDateLabel(activeReminder)}</span>
               </div>
               <div className="form-actions shipment-reminder-actions">
                 <button className="danger-button shipment-reminder-confirm" type="button" onClick={() => void confirmInventoryReminder(activeReminder)}>
@@ -604,12 +608,12 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
                 ),
                 render: (row) => warehouseName(data, String(row.target_warehouse_id)),
               },
-              { key: 'eta', title: '预计到港', sortField: 'eta_available', render: (row) => dateOnly(String(row.eta ?? '')) || '-' },
+              { key: 'eta', title: '预计到港', sortField: 'eta_available', render: (row) => displayDate(row.eta) },
               { key: 'arrivalDelay', title: '延迟天数', render: (row) => String(row.arrival_delay_days ?? 0) },
-              { key: 'arrival', title: '延迟后到港', render: (row) => dateOnly(String(row.expected_arrival_date ?? row.eta ?? '')) || '-' },
-              { key: 'customs', title: '清关完成', render: (row) => dateOnly(String(row.expected_customs_complete_date ?? row.expected_available_date)) },
-              { key: 'inspection', title: '查验完成', render: (row) => dateOnly(String(row.expected_customs_inspection_complete_date ?? row.expected_customs_complete_date ?? row.expected_available_date)) },
-              { key: 'ciq', title: 'CIQ 发证', render: (row) => dateOnly(String(row.expected_ciq_certification_date ?? row.expected_available_date)) },
+              { key: 'arrival', title: '延迟后到港', render: (row) => displayDate(row.expected_arrival_date ?? row.eta) },
+              { key: 'customs', title: '清关完成', render: (row) => displayDate(row.expected_customs_complete_date ?? row.expected_available_date) },
+              { key: 'inspection', title: '查验完成', render: (row) => displayDate(row.expected_customs_inspection_complete_date ?? row.expected_customs_complete_date ?? row.expected_available_date) },
+              { key: 'ciq', title: 'CIQ 发证', render: (row) => displayDate(row.expected_ciq_certification_date ?? row.expected_available_date) },
               {
                 key: 'available',
                 title: '入仓可发货',
@@ -623,7 +627,7 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
                     onChange={(event) => setFilters((prev) => ({ ...prev, inboundAvailableDate: event.target.value }))}
                   />
                 ),
-                render: (row) => dateOnly(String(row.expected_warehouse_date ?? row.expected_available_date)),
+                render: (row) => displayDate(row.expected_warehouse_date ?? row.expected_available_date),
               },
               { key: 'updated', title: '更新', sortField: 'updated', render: (row) => compactDateTime(String(row.updated_at ?? '')) },
               { key: 'action', title: '操作', render: (row) => (

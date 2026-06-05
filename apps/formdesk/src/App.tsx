@@ -88,6 +88,11 @@ type ViewKey = 'draft' | SettingsPanel | 'settings' | 'accounts'
 type DocumentSide = 'pickup' | 'delivery'
 type ToastTone = 'info' | 'success' | 'error'
 type FieldHighlight = false | 'required' | 'optional'
+
+function displayDate(value: string | null | undefined, fallback = '/') {
+  const normalized = value?.trim() ?? ''
+  return normalized ? normalized.replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$1/$2/$3') : fallback
+}
 type NavItem = { id: ViewKey; label: string; icon: typeof FileText }
 type ThemeMode = 'sage' | 'blue' | 'clay'
 type LocationHashMode = 'push' | 'replace'
@@ -458,7 +463,7 @@ function formatContractLabel(contract: ContractRecord): string {
 function formatContractOptionLabel(contract: ContractRecord): string {
   const label = formatContractLabel(contract)
 
-  return contract.addedDate ? `${label} - ${contract.addedDate}` : label
+  return contract.addedDate ? `${label} - ${displayDate(contract.addedDate)}` : label
 }
 
 function compareContractsByAddedDateDesc(a: ContractRecord, b: ContractRecord): number {
@@ -3295,7 +3300,7 @@ function SettingsWorkspace({
             <td className={tableCellClassName(columns[0])} data-label="绑定客户">{formatCustomerName(customer) || '/'}</td>
             <td className={tableCellClassName(columns[1])} data-label="合同编号">{record.contractNumber || '/'}</td>
             <td className={tableCellClassName(columns[2])} data-label="合同类型">{contractTypeLabel(record.contractType)}</td>
-            <td className={tableCellClassName(columns[3])} data-label="添加日期">{record.addedDate || '/'}</td>
+            <td className={tableCellClassName(columns[3])} data-label="添加日期">{displayDate(record.addedDate)}</td>
             <td className={tableCellClassName(columns[4])} data-label="说明">{record.description || '/'}</td>
             {renderRecordActions('contracts', record, record.contractNumber)}
           </tr>

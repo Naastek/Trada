@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type MouseEvent } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { requestJson } from '../../api/client'
 import { AppData } from '../../types'
-import { activeCustomers, activeProducts, activeWarehouses, customerProducts, dateOnly, n, productName, todayLocalDate, ton, warehouseName } from '../../utils/format'
+import { activeCustomers, activeProducts, activeWarehouses, customerProducts, displayDate, n, productName, todayLocalDate, ton, warehouseName } from '../../utils/format'
 import { Page, Panel, DataTable, Field, SelectField, Message, SegmentedControl, StatGrid } from '../../components/Primitives'
 import type { CoverageContext } from '../workbench/CoverageBoardPage'
 
@@ -186,7 +186,7 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
     const point = trend.points[hoveredPoint.index]
     const chartPoint = chartBalancePoints[hoveredPoint.index]
     if (!point) return null
-    const date = dateOnly(point.date)
+    const date = displayDate(point.date)
     const lines = series.map((item) => ({
       label: item.label,
       value: fixedTon(point[item.key]),
@@ -205,7 +205,7 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
     if (trendTableMode === 'day') {
       return points.map((point) => ({
         key: point.date,
-        label: dateOnly(point.date),
+        label: displayDate(point.date),
         openingBalanceQtyTon: fixedTon(point.openingBalanceQtyTon ?? point.inventoryBalanceQtyTon),
         customerOrderQtyTon: fixedTon(point.customerOrderQtyTon),
         plannedQtyTon: fixedTon(point.plannedQtyTon),
@@ -229,7 +229,7 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
       const periodEnd = boundedDate(weekEnd, trend?.from ?? weekStart, trend?.to ?? weekEnd)
       return {
         key: weekStart,
-        label: `${periodStart} 至 ${periodEnd}`,
+        label: `${displayDate(periodStart)} 至 ${displayDate(periodEnd)}`,
         openingBalanceQtyTon: fixedTon(first?.openingBalanceQtyTon ?? first?.inventoryBalanceQtyTon),
         customerOrderQtyTon: fixedTon(weekPoints.reduce((sum, point) => sum + n(point.customerOrderQtyTon), 0)),
         plannedQtyTon: fixedTon(weekPoints.reduce((sum, point) => sum + n(point.plannedQtyTon), 0)),
@@ -295,18 +295,18 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
             { label: '期初库存', value: `${ton(trend?.openingInventoryQtyTon)} 吨` },
             { label: '预计入仓', value: `${ton(trendSummary.inbound)} 吨` },
             { label: '客户订单', value: `${ton(trendSummary.orders)} 吨` },
-            { label: '最早断货日', value: trendSummary.firstStockout ? dateOnly(trendSummary.firstStockout.date) : '不断货', tone: trendSummary.firstStockout ? 'danger' : 'ok' },
+            { label: '最早断货日', value: trendSummary.firstStockout ? displayDate(trendSummary.firstStockout.date) : '不断货', tone: trendSummary.firstStockout ? 'danger' : 'ok' },
             { label: '最低余量', value: `${ton(trendSummary.minBalance)} 吨`, tone: trendSummary.minBalance < 0 ? 'danger' : 'ok' },
             { label: '期末余量', value: `${ton(trendSummary.endingBalance)} 吨`, tone: trendSummary.endingBalance < 0 ? 'danger' : 'ok' },
           ]}
         />
-        <Panel title="库存判断" hint={trendSummary.firstStockout ? `${dateOnly(trendSummary.firstStockout.date)} 前补货入仓` : '所选周期不断货'}>
+        <Panel title="库存判断" hint={trendSummary.firstStockout ? `${displayDate(trendSummary.firstStockout.date)} 前补货入仓` : '所选周期不断货'}>
           <div className={trendSummary.firstStockout ? 'supply-decision supply-decision--danger' : 'supply-decision supply-decision--ok'}>
             <div className="supply-decision__main">
               <strong>{productName(data, productId)}</strong>
               <span>
                 {trendSummary.firstStockout
-                  ? `预计 ${dateOnly(trendSummary.firstStockout.date)} 起库存为负，未来供应需在此前入仓`
+                  ? `预计 ${displayDate(trendSummary.firstStockout.date)} 起库存为负，未来供应需在此前入仓`
                   : '所选周期内预测库存余量未跌破 0'}
               </span>
             </div>
@@ -386,7 +386,7 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
               if (!changeDateIndexes.has(point.index)) return null
               return (
                 <text key={`${point.date}-x`} x={point.x} y="286" fontSize="11" fill="#68717d" textAnchor="middle">
-                  {dateOnly(point.date)}
+                  {displayDate(point.date)}
                 </text>
               )
             })}

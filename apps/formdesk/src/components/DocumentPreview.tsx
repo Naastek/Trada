@@ -102,6 +102,10 @@ function slash(value: string): string {
   return value.trim() || '/'
 }
 
+function displayDate(value: string): string {
+  return slash(value).replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$1/$2/$3')
+}
+
 function renderStaticValue(value: string, className = 'paper-value-text') {
   const normalizedValue = value.trim()
   const displayValue = normalizedValue || '\u00a0'
@@ -812,7 +816,7 @@ function PickupSheet({
         <div className="pickup-sheet__meta-item">
           <span>提货日期：</span>
           <EditablePreviewValue
-            displayValue={slash(draft.pickupDate)}
+            displayValue={displayDate(draft.pickupDate)}
             editableField={editableField}
             editor="date"
             field="pickupDate"
@@ -828,7 +832,7 @@ function PickupSheet({
         <div className="pickup-sheet__meta-item">
           <span>填写日期：</span>
           <EditablePreviewValue
-            displayValue={slash(draft.fillDate)}
+            displayValue={displayDate(draft.fillDate)}
             editableField={editableField}
             editor="date"
             field="fillDate"
@@ -980,7 +984,7 @@ function DeliverySheet({
               <th>发货日期</th>
               <td>
                 <EditablePreviewValue
-                  displayValue={slash(draft.shippingDate)}
+            displayValue={displayDate(draft.shippingDate)}
                   editableField={editableField}
                   editor="date"
                   field="shippingDate"
@@ -998,7 +1002,7 @@ function DeliverySheet({
               <th>到货日期</th>
               <td>
                 <EditablePreviewValue
-                  displayValue={slash(draft.arrivalDate)}
+            displayValue={displayDate(draft.arrivalDate)}
                   editableField={editableField}
                   editor="date"
                   field="arrivalDate"

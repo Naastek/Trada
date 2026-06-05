@@ -38,6 +38,10 @@ function slash(value: string | null | undefined): string {
   return normalized || '/'
 }
 
+function slashDate(value: string | null | undefined): string {
+  return slash(value).replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$1/$2/$3')
+}
+
 function renderValue(value: string | null | undefined): string {
   const normalized = typeof value === 'string' ? value.trim() : ''
   const displayValue = normalized || '&nbsp;'
@@ -202,11 +206,11 @@ function buildPickupHtml(resolved: ResolvedDocumentDraft): string {
         </div>
         <div class="pickup-sheet__meta-item">
           <span>提货日期：</span>
-          <span class="pickup-sheet__operator-value">${escapeHtml(slash(draft.pickupDate))}</span>
+          <span class="pickup-sheet__operator-value">${escapeHtml(slashDate(draft.pickupDate))}</span>
         </div>
         <div class="pickup-sheet__meta-item">
           <span>填写日期：</span>
-          <span class="pickup-sheet__operator-value">${escapeHtml(slash(draft.fillDate))}</span>
+          <span class="pickup-sheet__operator-value">${escapeHtml(slashDate(draft.fillDate))}</span>
         </div>
       </section>
 
@@ -268,11 +272,11 @@ function buildDeliveryHtml(resolved: ResolvedDocumentDraft): string {
               <th>下游销售合同编号</th>
               <td>${renderValue(slash(draft.downstreamContractNumber))}</td>
               <th>发货日期</th>
-              <td>${renderValue(slash(draft.shippingDate))}</td>
+              <td>${renderValue(slashDate(draft.shippingDate))}</td>
             </tr>
             <tr>
               <th>到货日期</th>
-              <td>${renderValue(slash(draft.arrivalDate))}</td>
+              <td>${renderValue(slashDate(draft.arrivalDate))}</td>
               <th>接收人</th>
               <td>${renderValue(slash(draft.receiverName))}</td>
               <th>收货电话</th>

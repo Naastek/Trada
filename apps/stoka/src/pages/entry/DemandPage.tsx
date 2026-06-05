@@ -8,7 +8,7 @@ import {
   box,
   customerName,
   customerProducts,
-  dateOnly,
+  displayDateRange,
   n,
   numberInputText,
   parameterInputText,
@@ -196,7 +196,7 @@ export function DemandPage({ data, reload }: { data: AppData; reload: () => Prom
 
   async function deletePlan(row: CustomerPlanRow) {
     setMessage('')
-    if (!window.confirm(`确认删除 ${productName(data, row.productId)} ${row.planStartDate} 至 ${row.planEndDate} 的客户计划？`)) return
+    if (!window.confirm(`确认删除 ${productName(data, row.productId)} ${displayDateRange(row.planStartDate, row.planEndDate)} 的客户计划？`)) return
     try {
       await deleteJson(`/api/customer-plans/${row.id}`)
       await reload()
@@ -265,7 +265,7 @@ export function DemandPage({ data, reload }: { data: AppData; reload: () => Prom
 
   function editablePeriod(row: CustomerPlanRow) {
     if (!isEditingPlan(row) || !editingPlan) {
-      return `${dateOnly(String(row.planStartDate))} 至 ${dateOnly(String(row.planEndDate))}`
+      return displayDateRange(row.planStartDate, row.planEndDate)
     }
     return (
       <div className="split-detail-list">

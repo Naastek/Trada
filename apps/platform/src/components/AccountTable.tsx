@@ -34,6 +34,15 @@ function formatCredential(credential: TemporaryPasswordCredential) {
   return `username: ${credential.username}\npassword: ${credential.password}`
 }
 
+function formatDate(value: string) {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}/${month}/${day}`
+}
+
 function ModuleGrantCell({ account, moduleKey }: { account: AccountWithGrants; moduleKey: 'formdesk' | 'stoka' }) {
   const enabled = isGranted(account, moduleKey)
 
@@ -114,7 +123,7 @@ export function AccountTable({
                   <ModuleGrantCell account={account} moduleKey="stoka" />
                 </td>
                 <td>{account.isPlatformAdmin ? '平台管理员' : '普通账号'}</td>
-                <td>{new Date(account.updatedAt).toLocaleDateString('zh-CN')}</td>
+                <td>{formatDate(account.updatedAt)}</td>
                 <td className="password-reset-cell" onClick={stopRowSelection}>
                   {isCurrentAccount ? (
                     <span className="summary-copy">当前账号</span>

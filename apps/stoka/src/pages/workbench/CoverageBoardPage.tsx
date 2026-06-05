@@ -7,7 +7,7 @@ import { LensSwitch, type CoverageLens } from '../../components/LensSwitch'
 import { DataTable, Field, Page, Panel, StatGrid } from '../../components/Primitives'
 import { EmptyState, ErrorState, Skeleton } from '../../components/states'
 import { useApi } from '../../hooks/useApi'
-import { alertTypeLabel, n, todayLocalDate, ton } from '../../utils/format'
+import { alertTypeLabel, displayDate, displayDateRange, n, todayLocalDate, ton } from '../../utils/format'
 
 export type CoverageContext = {
   customerId?: string | null
@@ -222,7 +222,11 @@ export function CoverageBoardPage({
     }
   }, [shortageRows])
   const coveragePercent = totals.required > 0 ? Math.min((totals.allocated / totals.required) * 100, 999) : 0
-  const summaryLabel = summaryPeriod?.key === 'custom' ? '自定义' : summaryPeriod?.label ?? '当前'
+  const summaryLabel = summaryPeriod?.key === 'custom'
+    ? '自定义'
+    : summaryPeriod
+      ? displayDateRange(summaryPeriod.start, summaryPeriod.end)
+      : '当前'
 
   async function refreshOverview() {
     await reload()
@@ -279,7 +283,7 @@ export function CoverageBoardPage({
   function renderDemandTable(rows: Record<string, unknown>[]) {
     return (
       <DataTable rows={rows} empty="当前周期没有需求明细" columns={[
-        { key: 'date', title: '需求日期', render: (row) => String(row.demand_date ?? '-') },
+        { key: 'date', title: '需求日期', render: (row) => displayDate(row.demand_date) },
         { key: 'customer', title: '客户', render: (row) => String(row.customer_name ?? row.customer_id ?? '-') },
         { key: 'product', title: 'SKU', render: (row) => String(row.product_name ?? row.product_id ?? '-') },
         { key: 'warehouse', title: '目标仓', render: (row) => String(row.warehouse_name ?? row.warehouse_id ?? '-') },
@@ -291,7 +295,7 @@ export function CoverageBoardPage({
   function renderShortageTable(rows: Record<string, unknown>[]) {
     return (
       <DataTable rows={rows} empty="当前周期没有缺口" columns={[
-        { key: 'date', title: '到仓截止', render: (row) => `${row.demand_date ?? '-'} 前入仓` },
+        { key: 'date', title: '到仓截止', render: (row) => `${displayDate(row.demand_date)} 前入仓` },
         { key: 'customer', title: '客户', render: (row) => String(row.customer_name ?? row.customerName ?? row.customer_id ?? '-') },
         { key: 'product', title: 'SKU', render: (row) => String(row.product_name ?? row.productName ?? row.product_id ?? '-') },
         { key: 'warehouse', title: '目标仓', render: (row) => String(row.warehouse_name ?? row.warehouseName ?? row.warehouse_id ?? row.affected_warehouse_id ?? '-') },
@@ -306,7 +310,7 @@ export function CoverageBoardPage({
     return (
       <DataTable rows={rows} empty="当前周期没有未处理预警" columns={[
         { key: 'type', title: '类型', render: (row) => row.alert_type ? alertTypeLabel(row.alert_type) : '-' },
-        { key: 'date', title: '影响日期', render: (row) => String(row.affected_date ?? '-') },
+        { key: 'date', title: '影响日期', render: (row) => displayDate(row.affected_date) },
         { key: 'customer', title: '客户', render: (row) => String(row.customer_name ?? row.customer_id ?? '-') },
         { key: 'product', title: 'SKU', render: (row) => String(row.product_name ?? row.product_id ?? '-') },
         { key: 'warehouse', title: '仓库', render: (row) => String(row.warehouse_name ?? row.warehouse_id ?? '-') },
@@ -321,7 +325,7 @@ export function CoverageBoardPage({
     return (
       <DataTable rows={rows} empty="当前周期没有已覆盖来源" columns={[
         { key: 'warehouse', title: '仓库', render: (row) => String(row.warehouse_name ?? row.source_warehouse_id ?? '-') },
-        { key: 'date', title: '可用日', render: (row) => String(row.available_date ?? '-') },
+        { key: 'date', title: '可用日', render: (row) => displayDate(row.available_date) },
         { key: 'qty', title: '分配吨数', render: (row) => `${ton(row.allocated_qty_ton)} 吨` },
         { key: 'source', title: '来源', render: (row) => sourceLabel(row.source_type) },
       ]} />
@@ -334,7 +338,7 @@ export function CoverageBoardPage({
         { key: 'warehouse', title: '仓库', render: (row) => String(row.warehouse_name ?? row.warehouse_id ?? '-') },
         { key: 'customer', title: '客户', render: (row) => String(row.customer_name ?? row.customer_id ?? '-') },
         { key: 'product', title: 'SKU', render: (row) => String(row.product_name ?? row.product_id ?? '-') },
-        { key: 'period', title: '周期', render: (row) => `${row.period_start ?? '-'} 至 ${row.period_end ?? '-'}` },
+        { key: 'period', title: '周期', render: (row) => displayDateRange(row.period_start, row.period_end) },
         { key: 'required', title: '应补基准', render: (row) => `${ton(row.required_qty_ton)} 吨` },
         { key: 'shortage', title: '需安排吨数', render: (row) => `${ton(row.shortage_qty_ton)} 吨` },
       ]} />
@@ -370,7 +374,7 @@ export function CoverageBoardPage({
             },
             {
               label: summaryCopy.deadline.label,
-              value: replenishmentSummary.urgent ? replenishmentSummary.urgent.demandDate : '不断货',
+              value: replenishmentSummary.urgent ? displayDate(replenishmentSummary.urgent.demandDate) : '不断货',
               tone: replenishmentSummary.urgent ? 'danger' : 'ok',
               description: summaryCopy.deadline.description,
               onClick: () => void openPeriodDetail('deadline'),
@@ -412,7 +416,7 @@ export function CoverageBoardPage({
               rows={replenishmentSummary.priorityRows.slice(0, 6) as unknown as Record<string, unknown>[]}
               columns={[
                 { key: 'identity', title: '客户 / SKU', render: (row) => <strong>{String(row.customerName)} / {String(row.productName)}</strong> },
-                { key: 'deadline', title: '到仓截止', render: (row) => `${row.demandDate} 前入仓` },
+                { key: 'deadline', title: '到仓截止', render: (row) => `${displayDate(row.demandDate)} 前入仓` },
                 { key: 'warehouse', title: '目标仓', render: (row) => String(row.warehouseName ?? '-') },
                 { key: 'shortage', title: '需安排吨数', render: (row) => `${ton(row.shortageQtyTon)} 吨` },
                 { key: 'risk', title: '风险', render: (row) => String(row.riskLevel ?? '-') },
@@ -469,8 +473,8 @@ export function CoverageBoardPage({
                   <th>{lens === 'customer_product' ? '客户 / SKU' : lens === 'warehouse_product' ? '仓库 / SKU' : '客户 / 大仓'}</th>
                   {periods.map((period) => (
                     <th key={period.key}>
-                      <strong>{period.label}</strong>
-                      <span>{period.start} 至 {period.end}</span>
+                      <strong>{displayDateRange(period.start, period.end)}</strong>
+                      <span>{period.key === 'custom' ? '自定义日期' : '固定周期'}</span>
                     </th>
                   ))}
                 </tr>
@@ -498,7 +502,7 @@ export function CoverageBoardPage({
                               <CoverageBadge percent={cell.status === 'none' ? undefined : Number(cell.coveragePercent)} status={cell.status} />
                             </span>
                             <span>需求 {ton(cell.requiredQtyTon)} 吨 / 已覆盖 {ton(cell.allocatedQtyTon)} 吨</span>
-                            <span>{n(cell.shortageQtyTon) > 0 ? `${cell.periodEnd} 前补足` : statusLabel(cell.status)} · 预警 {cell.openAlertCount}</span>
+                            <span>{n(cell.shortageQtyTon) > 0 ? `${displayDate(cell.periodEnd)} 前补足` : statusLabel(cell.status)} · 预警 {cell.openAlertCount}</span>
                           </button>
                         </td>
                       )
@@ -513,7 +517,7 @@ export function CoverageBoardPage({
 
       <DrillDrawer
         open={Boolean(selected)}
-        title={selected ? `${selected.row.labelPrimary} / ${selected.cell.periodLabel}` : '供货明细'}
+        title={selected ? `${selected.row.labelPrimary} / ${displayDateRange(selected.cell.periodStart, selected.cell.periodEnd)}` : '供货明细'}
         onClose={() => {
           setSelected(null)
           setDrill(null)

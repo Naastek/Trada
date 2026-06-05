@@ -1,6 +1,17 @@
 import { OWNED_WAREHOUSE_TYPE, LEGACY_OWNED_WAREHOUSE_TYPE, Product, WarehouseRow, ParameterRow, AppData } from '../types'
-export function dateOnly(value: string | null | undefined) {
-  return value ? String(value).slice(0, 10) : ''
+export function dateOnly(value: unknown) {
+  return value === null || value === undefined || value === '' ? '' : String(value).slice(0, 10)
+}
+
+export function displayDate(value: unknown, fallback = '-') {
+  const normalized = dateOnly(value)
+  return normalized ? normalized.replaceAll('-', '/') : fallback
+}
+
+export function displayDateRange(from: unknown, to: unknown, fallback = '-') {
+  const start = displayDate(from, '')
+  const end = displayDate(to, '')
+  return start || end ? `${start || fallback} 至 ${end || fallback}` : fallback
 }
 
 export function todayLocalDate() {
@@ -65,7 +76,8 @@ export function parameterInputText(data: AppData, key: string, fallback: number)
 export function compactDateTime(value: string | null | undefined) {
   if (!value) return '-'
   const text = String(value)
-  return text.length > 10 ? text.slice(5, 16).replace('T', ' ') : dateOnly(text)
+  const date = displayDate(text, '')
+  return text.length > 10 && date ? `${date} ${text.slice(11, 16)}` : displayDate(text)
 }
 
 export const statusLabels: Record<string, string> = {

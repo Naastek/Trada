@@ -5,7 +5,7 @@ import { DataTable, Field, Page, Panel, SelectField, StatGrid } from '../../comp
 import { EmptyState, ErrorState, Skeleton } from '../../components/states'
 import { useApi } from '../../hooks/useApi'
 import { AppData } from '../../types'
-import { activeCustomers, activeProducts, activeWarehouses, alertTypeLabel, customerProducts, n, ton, warehouseName } from '../../utils/format'
+import { activeCustomers, activeProducts, activeWarehouses, alertTypeLabel, customerProducts, displayDate, displayDateRange, n, ton, warehouseName } from '../../utils/format'
 import type { CoverageContext } from '../workbench/CoverageBoardPage'
 
 type ShortageWorklistRow = CoverageContext & {
@@ -158,7 +158,7 @@ export function ResultPage({
             },
             {
               label: '最近到仓截止',
-              value: urgent ? urgent.demandDate : '不断货',
+              value: urgent ? displayDate(urgent.demandDate) : '不断货',
               tone: urgent ? 'danger' : 'ok',
               description: '最早一条缺口必须入仓的日期。',
             },
@@ -205,13 +205,13 @@ export function ResultPage({
         {!loading && !error && worklist.rows.length > 0 ? (
           <Panel
             title="补货优先级"
-            hint={urgent ? `${urgent.customerName} / ${urgent.productName} ${urgent.demandDate} 前入仓` : undefined}
+            hint={urgent ? `${urgent.customerName} / ${urgent.productName} ${displayDate(urgent.demandDate)} 前入仓` : undefined}
             actions={<button className="secondary-button" type="button" onClick={onOpenShipments}><Ship size={15} />未来供应</button>}
           >
             <DataTable
               rows={sortedRows as unknown as Record<string, unknown>[]}
               columns={[
-                { key: 'deadline', title: '到仓截止', render: (row) => `${row.demandDate ?? '-'} 前入仓` },
+                { key: 'deadline', title: '到仓截止', render: (row) => `${displayDate(row.demandDate)} 前入仓` },
                 { key: 'customer', title: '客户', render: (row) => String(row.customerName ?? '-') },
                 { key: 'product', title: 'SKU', render: (row) => String(row.productName ?? '-') },
                 { key: 'warehouse', title: '目标仓', render: (row) => String(row.warehouseName ?? '-') },
@@ -232,7 +232,7 @@ export function ResultPage({
           <>
             <Panel
               title={`安排建议：${selected.customerName} / ${selected.productName}`}
-              hint={`${selected.demandDate} 前入仓 ${ton(selected.shortageQtyTon)} 吨`}
+              hint={`${displayDate(selected.demandDate)} 前入仓 ${ton(selected.shortageQtyTon)} 吨`}
               actions={(
                 <div className="page-actions">
                   <button className="secondary-button" type="button" onClick={() => onOpenTrend({ ...selected, from: filters.from, to: filters.to })}><BarChart3 size={15} />库存走势</button>
@@ -241,13 +241,13 @@ export function ResultPage({
               )}
             >
               <div className="drawer-metrics">
-                <div><span>到仓截止</span><strong>{selected.demandDate}</strong></div>
+                <div><span>到仓截止</span><strong>{displayDate(selected.demandDate)}</strong></div>
                 <div><span>需安排</span><strong>{ton(selected.shortageQtyTon)} 吨</strong></div>
                 <div><span>应供量</span><strong>{ton(selected.requiredQtyTon)} 吨</strong></div>
                 <div><span>已覆盖</span><strong>{ton(selected.allocatedQtyTon)} 吨</strong></div>
                 <div><span>风险</span><strong>{selected.riskLevel}</strong></div>
               </div>
-              <p className="muted">预计入仓日期必须不晚于 {selected.demandDate}。{selected.reason} · {selected.suggestedAction}</p>
+              <p className="muted">预计入仓日期必须不晚于 {displayDate(selected.demandDate)}。{selected.reason} · {selected.suggestedAction}</p>
             </Panel>
             {drillLoading ? <Skeleton label="解释区加载中" /> : null}
             {drillError ? <ErrorState message={drillError} /> : null}
@@ -256,7 +256,7 @@ export function ResultPage({
                 <Panel title="已覆盖来源" hint={`${drill.allocations.length} 条`}>
                   <DataTable rows={drill.allocations} columns={[
                     { key: 'warehouse', title: '仓库', render: (row) => String(row.warehouse_name ?? row.source_warehouse_id ?? '-') },
-                    { key: 'date', title: '可用日', render: (row) => String(row.available_date ?? '-') },
+                    { key: 'date', title: '可用日', render: (row) => displayDate(row.available_date) },
                     { key: 'qty', title: '分配吨数', render: (row) => String(row.allocated_qty_ton ?? '-') },
                     { key: 'source', title: '来源', render: (row) => row.source_type === 'shipment' ? '未来供应' : '当前库存' },
                   ]} />
@@ -265,14 +265,14 @@ export function ResultPage({
                   <DataTable rows={drill.alerts} columns={[
                     { key: 'type', title: '类型', render: (row) => row.alert_type ? alertTypeLabel(row.alert_type) : '-' },
                     { key: 'risk', title: '风险', render: (row) => String(row.risk_level ?? '-') },
-                    { key: 'date', title: '影响日期', render: (row) => String(row.affected_date ?? '-') },
+                    { key: 'date', title: '影响日期', render: (row) => displayDate(row.affected_date) },
                     { key: 'reason', title: '说明', render: (row) => String(row.reason ?? '-') },
                   ]} />
                 </Panel>
                 <Panel title="补货需求" hint={`${drill.replenishmentRequirements.length} 条`}>
                   <DataTable rows={drill.replenishmentRequirements} columns={[
                     { key: 'warehouse', title: '仓库', render: (row) => String(row.warehouse_name ?? row.warehouse_id ?? '-') },
-                    { key: 'period', title: '周期', render: (row) => `${row.period_start ?? '-'} 至 ${row.period_end ?? '-'}` },
+                    { key: 'period', title: '周期', render: (row) => displayDateRange(row.period_start, row.period_end) },
                     { key: 'required', title: '需求吨数', render: (row) => String(row.required_qty_ton ?? '-') },
                     { key: 'shortage', title: '需安排吨数', render: (row) => `${ton(row.shortage_qty_ton)} 吨` },
                   ]} />

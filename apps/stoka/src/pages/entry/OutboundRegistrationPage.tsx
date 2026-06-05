@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Download, Edit3, Plus, Save, Trash2, Upload, X } from 'lucide-react'
 import { ActualPickupRow, AppData } from '../../types'
 import { deleteJson, downloadXlsx, patchJson, postJson, requestJson } from '../../api/client'
-import { activeWarehouses, customerName, customerProducts, n, productName, ton, warehouseName } from '../../utils/format'
+import { activeWarehouses, customerName, customerProducts, displayDate, n, productName, ton, warehouseName } from '../../utils/format'
 import { Page, Panel, Modal, DataTable, Message, SegmentedControl } from '../../components/Primitives'
 import { Badge } from '../../components/Badge'
 
@@ -242,7 +242,7 @@ export function OutboundRegistrationPage({
   }
 
   function editableDate(row: OrderTableRow) {
-    if (!isEditing(row) || !editingOrder) return String(row.outboundDate).slice(0, 10)
+    if (!isEditing(row) || !editingOrder) return displayDate(row.outboundDate)
     return (
       <input
         className="table-input"
