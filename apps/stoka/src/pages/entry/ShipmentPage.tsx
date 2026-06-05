@@ -2,8 +2,8 @@ import { useMemo, useState } from 'react'
 import { BellRing, Download, Edit3, Plus, Trash2, Upload } from 'lucide-react'
 import { ShipmentRow, AppData } from '../../types'
 import { deleteJson, downloadXlsx, patchJson, postJson, requestJson } from '../../api/client'
-import { dateOnly, todayLocalDate, numberInputText, ton, parameterInputText, compactDateTime, productName, formatWarehouseName, warehouseName, warehousePortName, activeProducts, activeWarehouses, includeSelectedById } from '../../utils/format'
-import { Page, Panel, Modal, DataTable, TableFilterSelect, TableFilterChip, TableControlSummary, Field, SelectField, Message } from '../../components/Primitives'
+import { dateOnly, todayLocalDate, numberInputText, ton, parameterInputText, compactDateTime, productName, formatWarehouseName, warehouseName, warehousePortName, activeProducts, activeWarehouses, includeSelectedById, n } from '../../utils/format'
+import { Page, Panel, Modal, DataTable, TableFilterSelect, TableFilterChip, TableControlSummary, Field, SelectField, Message, StatGrid } from '../../components/Primitives'
 import { filterAndSortShipmentRows, ShipmentSortField, ShipmentTableFilters, ShipmentTableSort } from '../../shipmentTable'
 import { nextTableSort } from '../../tableControls'
 
@@ -107,6 +107,14 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
     () => filterAndSortShipmentRows(shipmentRows, { filters, sort }),
     [filters, shipmentRows, sort],
   )
+  const allShipmentTotals = useMemo(
+    () => shipmentRows.reduce((sum, row) => sum + n(row.quantity_ton), 0),
+    [shipmentRows],
+  )
+  const visibleShipmentTotals = useMemo(
+    () => visibleShipmentRows.reduce((sum, row) => sum + n(row.quantity_ton), 0),
+    [visibleShipmentRows],
+  )
   const activeReminder = useMemo(
     () =>
       shipmentRows.find((row) =>
@@ -156,7 +164,14 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
           onClear: () => setFilters((prev) => ({ ...prev, warehouseId: '' })),
         }
       : null,
-  ].filter((filter): filter is TableFilterChip => Boolean(filter))
+    ].filter((filter): filter is TableFilterChip => Boolean(filter))
+  const hasShipmentFilters = Boolean(
+    filters.vesselCode ||
+      filters.productId ||
+      filters.destinationPort ||
+      filters.warehouseId,
+  )
+  const tableShipmentTotals = hasShipmentFilters ? visibleShipmentTotals : allShipmentTotals
   const hasShipmentControls = Boolean(
     filters.vesselCode ||
     filters.productId ||
@@ -349,6 +364,12 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
       )}
     >
       <div className="stack">
+        <StatGrid
+          stats={[
+            { label: '未来供应条目', value: `${visibleShipmentRows.length} / ${shipmentRows.length}` },
+            { label: '总供量', value: ton(tableShipmentTotals) },
+          ]}
+        />
         <Message value={message} />
         {activeReminder ? (
           <div className="modal-backdrop shipment-reminder-backdrop" role="presentation">
