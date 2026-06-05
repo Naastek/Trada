@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type MouseEvent } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { requestJson } from '../../api/client'
 import { AppData } from '../../types'
@@ -96,8 +96,21 @@ function makeSeriesPoints(points: TrendPoint[], key: (typeof series)[number]['ke
   })
 }
 
-function makePolyline(points: ReturnType<typeof makeSeriesPoints>) {
-  return points.map((point) => `${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(' ')
+function makeStepPath(points: ReturnType<typeof makeSeriesPoints>) {
+  if (points.length === 0) return ''
+  if (points.length === 1) {
+    return `M ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`
+  }
+
+  const commands = [`M ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`]
+  for (let index = 1; index < points.length; index += 1) {
+    const current = points[index]
+    const previous = points[index - 1]
+    commands.push(`L ${current.x.toFixed(1)} ${previous.y.toFixed(1)}`)
+    commands.push(`L ${current.x.toFixed(1)} ${current.y.toFixed(1)}`)
+  }
+
+  return commands.join(' ')
 }
 
 export function InventoryTimelinePage({ data, initialContext }: { data: AppData; initialContext: CoverageContext }) {
@@ -109,7 +122,7 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
   const [to, setTo] = useState(initialContext.to ?? addDays(todayLocalDate(), 30))
   const [trend, setTrend] = useState<TrendResponse | null>(null)
   const [trendTableMode, setTrendTableMode] = useState<TrendTableMode>('day')
-  const [hoveredPoint, setHoveredPoint] = useState<{ x: number; y: number; index: number; key: (typeof series)[number]['key'] } | null>(null)
+  const [hoveredPoint, setHoveredPoint] = useState<{ index: number } | null>(null)
   const [message, setMessage] = useState('')
   const customerOptions = activeCustomers(data)
   const filteredProducts = customerId ? customerProducts(data, customerId) : activeProducts(data)
@@ -160,6 +173,7 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
     }
     return changed
   }, [chartSeries])
+  const chartBalancePoints = useMemo(() => chartSeries.find((item) => item.key === 'inventoryBalanceQtyTon')?.points ?? [], [chartSeries])
   const changeDateIndexes = useMemo(() => {
     const indexes = new Set<number>()
     for (const point of chartChangePoints) {
@@ -168,8 +182,9 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
     return indexes
   }, [chartChangePoints])
   const tooltipInfo = useMemo(() => {
-    if (!trend || !hoveredPoint) return null
+    if (!trend || !hoveredPoint || !chartBalancePoints[hoveredPoint.index]) return null
     const point = trend.points[hoveredPoint.index]
+    const chartPoint = chartBalancePoints[hoveredPoint.index]
     if (!point) return null
     const date = dateOnly(point.date)
     const lines = series.map((item) => ({
@@ -181,10 +196,10 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
     const width = 228
     const verticalPadding = 8
     const height = 20 + verticalPadding + lines.length * (lineHeight + 2) + verticalPadding
-    const x = clamp(hoveredPoint.x - width / 2, 46, 800 - width - 8)
-    const y = clamp(hoveredPoint.y - height - 12, 16, 264 - height - 8)
+    const x = clamp(chartPoint.x - width / 2, 46, 800 - width - 8)
+    const y = clamp(chartPoint.y - height - 12, 16, 264 - height - 8)
     return { x, y, width, height, date, lines }
-  }, [hoveredPoint, trend])
+  }, [chartBalancePoints, hoveredPoint, trend])
   const trendTableRows = useMemo((): TrendTableRow[] => {
     const points = trend?.points ?? []
     if (trendTableMode === 'day') {
@@ -224,6 +239,17 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
       }
     })
   }, [trend, trendTableMode])
+
+  function handleTrendPointerMove(event: MouseEvent<SVGSVGElement>) {
+    if (chartBalancePoints.length === 0) return
+    const rect = event.currentTarget.getBoundingClientRect()
+    const viewX = ((event.clientX - rect.left) / rect.width) * 840
+    const xStep = chartBalancePoints.length === 1 ? 0 : 760 / (chartBalancePoints.length - 1)
+    const nearestIndex = chartBalancePoints.length === 1
+      ? 0
+      : Math.round(clamp((viewX - 40) / xStep, 0, chartBalancePoints.length - 1))
+    setHoveredPoint({ index: nearestIndex })
+  }
 
   async function loadTrend() {
     if (!productId || !from || !to) return
@@ -324,7 +350,16 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
             <strong>{productName(data, productId)}</strong>
             <span>期初库存 {ton(trend?.openingInventoryQtyTon)} 吨</span>
           </div>
-          <svg aria-label="库存走势折线图" role="img" viewBox="0 0 840 300" className="trend-chart" onMouseLeave={() => setHoveredPoint(null)}>
+          <svg
+            aria-label="库存走势折线图"
+            role="img"
+            viewBox="0 0 840 300"
+            className="trend-chart"
+            onMouseMove={handleTrendPointerMove}
+            onMouseLeave={() => setHoveredPoint(null)}
+            onMouseEnter={handleTrendPointerMove}
+            style={{ cursor: 'crosshair' }}
+          >
             <line x1="40" y1="260" x2="800" y2="260" stroke="#d8dee4" />
             <line x1="40" y1="20" x2="40" y2="260" stroke="#d8dee4" />
             {[chartScale.min, (chartScale.min + chartScale.max) / 2, chartScale.max].map((value) => (
@@ -337,14 +372,14 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
               <line x1="40" y1={chartY(0, chartScale.min, chartScale.max)} x2="800" y2={chartY(0, chartScale.min, chartScale.max)} stroke="#9f2f2f" strokeDasharray="4 4" />
             ) : null}
             {trend ? chartSeries.map((seriesItem) => (
-              <polyline
+              <path
                 key={seriesItem.key}
                 fill="none"
                 stroke={seriesItem.color}
                 strokeLinecap="round"
-                strokeLinejoin="round"
+                strokeLinejoin="miter"
                 strokeWidth="3"
-                points={makePolyline(seriesItem.points)}
+                d={makeStepPath(seriesItem.points)}
               />
             )) : null}
             {chartSeries[0]?.points.map((point) => {
@@ -364,9 +399,9 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
                 fill="#ffffff"
                 stroke={point.color}
                 strokeWidth="2"
-                onMouseEnter={() => setHoveredPoint(point)}
+                onMouseEnter={() => setHoveredPoint({ index: point.index })}
                 onMouseLeave={() => setHoveredPoint(null)}
-                onFocus={() => setHoveredPoint(point)}
+                onFocus={() => setHoveredPoint({ index: point.index })}
                 onBlur={() => setHoveredPoint(null)}
                 data-testid={`trend-point-${point.key}-${point.index}`}
               />
