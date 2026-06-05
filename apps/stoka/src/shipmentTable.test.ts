@@ -6,7 +6,6 @@ const rows: ShipmentTableRow[] = [
     vessel_code: 'VESSEL-B',
     product_id: 'SKU-2',
     quantity_ton: '80',
-    origin: '印尼',
     target_warehouse_id: 'WH-2',
     destination_port: '上海',
     warehouse_name: '上海仓',
@@ -21,7 +20,6 @@ const rows: ShipmentTableRow[] = [
     vessel_code: 'VESSEL-A',
     product_id: 'SKU-1',
     quantity_ton: '100',
-    origin: '印尼',
     target_warehouse_id: 'WH-1',
     destination_port: '福建厦门',
     warehouse_name: '福建厦门仓',
@@ -36,7 +34,6 @@ const rows: ShipmentTableRow[] = [
     vessel_code: 'VESSEL-C',
     product_id: 'SKU-2',
     quantity_ton: '60',
-    origin: '马来西亚',
     target_warehouse_id: 'WH-1',
     destination_port: '福建厦门',
     warehouse_name: '福建厦门仓',
@@ -52,16 +49,16 @@ const rows: ShipmentTableRow[] = [
 describe('filterAndSortShipmentRows', () => {
   it('filters shipment rows by product, destination port, warehouse, and status', () => {
     const visibleRows = filterAndSortShipmentRows(rows, {
-      filters: { vesselCode: '', productId: 'SKU-2', origin: '', destinationPort: '福建厦门', warehouseId: 'WH-1', status: 'planned' },
+      filters: { vesselCode: '', productId: 'SKU-2', destinationPort: '福建厦门', warehouseId: 'WH-1', status: 'planned' },
       sort: { field: 'eta_available', direction: 'asc' },
     })
 
     expect(visibleRows.map((row) => row.product_id)).toEqual(['SKU-2'])
   })
 
-  it('filters shipment rows by vessel and origin', () => {
+  it('filters shipment rows by vessel and destination port', () => {
     const visibleRows = filterAndSortShipmentRows(rows, {
-      filters: { vesselCode: 'VESSEL-A', productId: '', origin: '印尼', destinationPort: '', warehouseId: '', status: '' },
+      filters: { vesselCode: 'VESSEL-A', productId: '', destinationPort: '福建厦门', warehouseId: '', status: '' },
       sort: { field: 'eta_available', direction: 'asc' },
     })
 
@@ -70,7 +67,7 @@ describe('filterAndSortShipmentRows', () => {
 
   it('sorts shipment rows by quantity', () => {
     const visibleRows = filterAndSortShipmentRows(rows, {
-      filters: { vesselCode: '', productId: '', origin: '', destinationPort: '', warehouseId: '', status: '' },
+      filters: { vesselCode: '', productId: '', destinationPort: '', warehouseId: '', status: '' },
       sort: { field: 'quantity', direction: 'desc' },
     })
 
@@ -79,7 +76,7 @@ describe('filterAndSortShipmentRows', () => {
 
   it('sorts by expected arrival first and fastest available date second by default', () => {
     const visibleRows = filterAndSortShipmentRows(rows, {
-      filters: { vesselCode: '', productId: '', origin: '', destinationPort: '', warehouseId: '', status: '' },
+      filters: { vesselCode: '', productId: '', destinationPort: '', warehouseId: '', status: '' },
       sort: { field: 'eta_available', direction: 'asc' },
     })
 

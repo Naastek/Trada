@@ -761,7 +761,8 @@ label {
   padding: 12px;
 }
 
-.system-connections-panel {
+.system-connections-panel,
+.login-records-panel {
   display: grid;
   gap: 10px;
   border: 1px solid #d8ddd8;
@@ -770,11 +771,29 @@ label {
   padding: 12px;
 }
 
-.system-connections-panel h2 {
+.system-connections-panel h2,
+.login-records-panel h2 {
   margin: 0;
   color: #17201c;
   font-size: 15px;
   line-height: 1.3;
+}
+
+.login-records-table {
+  min-width: 720px;
+}
+
+.login-records-table td:last-child {
+  max-width: 460px;
+  overflow-wrap: anywhere;
+  color: #5c6761;
+  font-size: 12px;
+}
+
+.login-records-table .account-display-name,
+.login-records-table .account-name {
+  display: block;
+  line-height: 1.35;
 }
 
 .system-connection-list {
@@ -874,7 +893,7 @@ label {
 
 .account-table {
   width: 100%;
-  min-width: 780px;
+  min-width: 980px;
   border-collapse: collapse;
   font-size: 13px;
 }
@@ -917,6 +936,42 @@ label {
 
 .account-name {
   color: #5a665f;
+}
+
+.password-reset-cell {
+  min-width: 220px;
+}
+
+.table-action-button {
+  min-height: 28px;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+
+.temporary-password-result {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.temporary-password-result pre {
+  margin: 0;
+  border: 1px solid #d8ddd8;
+  border-radius: 6px;
+  background: #f8faf7;
+  padding: 7px 8px;
+  color: #24312b;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.copy-state {
+  color: #1f5b3d;
+  font-size: 12px;
+  font-weight: 750;
 }
 
 .link-button,

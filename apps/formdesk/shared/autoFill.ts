@@ -149,11 +149,21 @@ export function recognizeDraftFromRawInput(
     next.arrivalDate = calculateArrivalDate(normalizedDate)
   }
 
-  if (parsed.shipmentQuantity) {
-    next.shipmentQuantity = parsed.shipmentQuantity
+  if (parsed.shipmentQuantity || parsed.loadedQuantity) {
+    const pickupQuantity = parsed.loadedQuantity || parsed.shipmentQuantity
+    const deliveryQuantity = parsed.loadedQuantity && parsed.shipmentQuantity
+      ? parsed.shipmentQuantity
+      : pickupQuantity
+    next.shipmentQuantity = pickupQuantity
+    next.pickupQuantity = pickupQuantity
+    next.deliveryQuantity = deliveryQuantity
     next.lineItems[0] = {
       ...next.lineItems[0],
-      shipmentQuantity: parsed.shipmentQuantity,
+      pickupQuantity,
+      deliveryQuantity,
+      shipmentQuantity: pickupQuantity,
+      isPickupQuantityManual: !!parsed.loadedQuantity,
+      isDeliveryQuantityManual: !!parsed.loadedQuantity && !!parsed.shipmentQuantity,
     }
   }
 
@@ -210,6 +220,7 @@ export function recognizeDraftFromRawInput(
     parsed.date,
     parsed.route,
     parsed.shipmentQuantity,
+    parsed.loadedQuantity,
     parsed.vehicleNumber,
     parsed.vehicleType,
     parsed.driverName,
@@ -226,6 +237,7 @@ export function recognizeDraftFromRawInput(
     parsed.date ? next.pickupDate : '',
     parsed.route ? next.pickupWarehouseName && next.receiverWarehouseName : '',
     parsed.shipmentQuantity ? next.shipmentQuantity : '',
+    parsed.loadedQuantity ? next.pickupQuantity : '',
     parsed.vehicleNumber ? next.vehicleNumber : '',
     parsed.vehicleType ? next.vehicleType : '',
     parsed.driverName ? next.driverName : '',

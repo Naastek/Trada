@@ -4,7 +4,13 @@ import { badRequest } from '../../shared/errors'
 import type { Queryable, TransactionCapable } from '../../shared/types'
 import { requireAuth, requireRole } from '../auth/permissions'
 import { withAutomaticCalculation } from '../calculation/autoCalculation'
-import { calculateShipmentDates, createShipment, deleteShipment, updateShipment } from './shipmentService'
+import {
+  calculateShipmentDates,
+  createShipment,
+  deleteShipment,
+  notifyShipmentInventoryReminder,
+  updateShipment,
+} from './shipmentService'
 import {
   confirmShipmentImport,
   createShipmentTemplateWorkbook,
@@ -125,6 +131,13 @@ export function createShipmentRoutes() {
         return created
       })
       response.status(201).json(await withAutomaticCalculation(request, { rows }))
+    } catch (error) {
+      next(error)
+    }
+  })
+  router.post('/shipments/:id/inventory-reminder/notify', requireAuth, async (request, response, next) => {
+    try {
+      response.json({ row: await notifyShipmentInventoryReminder(request.pool, request.currentUser?.id, String(request.params.id)) })
     } catch (error) {
       next(error)
     }

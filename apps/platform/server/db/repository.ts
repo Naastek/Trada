@@ -7,6 +7,7 @@ import { migratePlatformDatabase } from './migrate.js'
 import type { ModuleGrant, ModuleKey } from '@trada/shared/moduleAccess'
 
 export type PlatformAccountStatus = 'active' | 'disabled'
+export const PLATFORM_SESSION_IDLE_TIMEOUT_MS = 1000 * 60 * 60
 
 export interface PlatformAccount {
   id: string
@@ -15,6 +16,7 @@ export interface PlatformAccount {
   passwordHash: string
   status: PlatformAccountStatus
   isPlatformAdmin: boolean
+  mustChangePassword: boolean
   createdAt: string
   updatedAt: string
 }
@@ -27,6 +29,15 @@ export interface PlatformAuditLog {
   moduleKey: ModuleKey | null
   detail: Record<string, unknown>
   createdAt: string
+}
+
+export interface PlatformLoginRecord {
+  id: string
+  accountId: string
+  username: string
+  displayName: string
+  loggedInAt: string
+  userAgent: string
 }
 
 export interface PermissionDebugSession {
@@ -45,6 +56,7 @@ export interface PublicPlatformAccount {
   displayName: string
   status: PlatformAccountStatus
   isPlatformAdmin: boolean
+  mustChangePassword: boolean
   createdAt: string
   updatedAt: string
 }
@@ -55,6 +67,7 @@ export interface CreateAccountInput {
   passwordHash: string
   status?: PlatformAccountStatus
   isPlatformAdmin?: boolean
+  mustChangePassword?: boolean
 }
 
 export interface PlatformRepository {
@@ -70,12 +83,14 @@ export interface PlatformRepository {
   authenticateAccount(username: string, password: string): PlatformAccount | null
   createSession(accountId: string): string
   getAccountBySessionToken(token: string): PlatformAccount | null
+  refreshSessionToken(token: string): void
   getAccountById(accountId: string): PlatformAccount | null
   getPermissionDebugSessionByToken(token: string, moduleKey: ModuleKey): PermissionDebugSession | null
   getAccountByUsername(username: string): PlatformAccount | null
   getModuleGrant(accountId: string, moduleKey: ModuleKey): ModuleGrant
   listAccounts(): PlatformAccount[]
   listAuditLogs(): PlatformAuditLog[]
+  listLoginRecords(): PlatformLoginRecord[]
   listModuleGrants(accountId: string): ModuleGrant[]
   recordAuditLog(input: {
     actorAccountId: string
@@ -87,7 +102,7 @@ export interface PlatformRepository {
   revokeSessionsForAccount(accountId: string): void
   revokeSessionToken(token: string): void
   setAccountProfile(accountId: string, input: { displayName: string; isPlatformAdmin: boolean }): PlatformAccount
-  setAccountPassword(accountId: string, password: string): PlatformAccount
+  setAccountPassword(accountId: string, password: string, options?: { mustChangePassword?: boolean }): PlatformAccount
   setAccountStatus(accountId: string, status: PlatformAccountStatus): PlatformAccount
   setModuleGrant(accountId: string, moduleKey: ModuleKey, enabled: boolean): ModuleGrant
 }
@@ -103,6 +118,7 @@ interface AccountRow {
   password_hash: string
   status: PlatformAccountStatus
   is_platform_admin: 0 | 1
+  must_change_password: 0 | 1
   created_at: string
   updated_at: string
 }
@@ -141,6 +157,14 @@ function nowIso(): string {
   return new Date().toISOString()
 }
 
+function sessionExpiresAt(): string {
+  return new Date(Date.now() + PLATFORM_SESSION_IDLE_TIMEOUT_MS).toISOString()
+}
+
+function idleCutoffIso(): string {
+  return new Date(Date.now() - PLATFORM_SESSION_IDLE_TIMEOUT_MS).toISOString()
+}
+
 function createId(prefix: string): string {
   return `${prefix}-${randomUUID()}`
 }
@@ -157,6 +181,7 @@ function toAccount(row: AccountRow): PlatformAccount {
     passwordHash: row.password_hash,
     status: row.status,
     isPlatformAdmin: row.is_platform_admin === 1,
+    mustChangePassword: row.must_change_password === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }
@@ -184,6 +209,22 @@ function toAuditLog(row: AuditLogRow): PlatformAuditLog {
     moduleKey: row.module_key,
     detail,
     createdAt: row.created_at,
+  }
+}
+
+function toLoginRecord(row: AuditLogRow): PlatformLoginRecord {
+  const auditLog = toAuditLog(row)
+  const username = typeof auditLog.detail.username === 'string' ? auditLog.detail.username : ''
+  const displayName = typeof auditLog.detail.displayName === 'string' ? auditLog.detail.displayName : username
+  const userAgent = typeof auditLog.detail.userAgent === 'string' ? auditLog.detail.userAgent : ''
+
+  return {
+    id: auditLog.id,
+    accountId: auditLog.actorAccountId,
+    username,
+    displayName: displayName.trim() || username,
+    loggedInAt: auditLog.createdAt,
+    userAgent,
   }
 }
 
@@ -218,6 +259,7 @@ export function toPublicAccount(account: PlatformAccount): PublicPlatformAccount
     displayName: account.displayName.trim() || account.username,
     status: account.status,
     isPlatformAdmin: account.isPlatformAdmin,
+    mustChangePassword: account.mustChangePassword,
     createdAt: account.createdAt,
     updatedAt: account.updatedAt,
   }
@@ -255,6 +297,7 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Platf
         passwordHash: input.passwordHash,
         status: input.status ?? 'active',
         isPlatformAdmin: input.isPlatformAdmin ?? false,
+        mustChangePassword: input.mustChangePassword ?? false,
         createdAt,
         updatedAt: createdAt,
       }
@@ -267,9 +310,10 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Platf
           password_hash,
           status,
           is_platform_admin,
+          must_change_password,
           created_at,
           updated_at
-        ) values (?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) values (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         account.id,
         account.username,
@@ -277,6 +321,7 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Platf
         account.passwordHash,
         account.status,
         account.isPlatformAdmin ? 1 : 0,
+        account.mustChangePassword ? 1 : 0,
         account.createdAt,
         account.updatedAt,
       )
@@ -359,7 +404,7 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Platf
 
       const token = createSessionToken()
       const createdAt = nowIso()
-      const expiresAt = new Date(Date.now() + 1000 * 60 * 60 * 24 * 30).toISOString()
+      const expiresAt = sessionExpiresAt()
 
       db.prepare(
         `insert into shared_sessions (
@@ -367,10 +412,11 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Platf
           account_id,
           token_hash,
           created_at,
+          last_activity_at,
           expires_at,
           revoked_at
-        ) values (?, ?, ?, ?, ?, null)`,
-      ).run(createId('session'), accountId, hashSessionToken(token), createdAt, expiresAt)
+        ) values (?, ?, ?, ?, ?, ?, null)`,
+      ).run(createId('session'), accountId, hashSessionToken(token), createdAt, createdAt, expiresAt)
 
       return token
     },
@@ -388,11 +434,28 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Platf
            where shared_sessions.token_hash = ?
              and shared_sessions.revoked_at is null
              and shared_sessions.expires_at > ?
+             and coalesce(shared_sessions.last_activity_at, shared_sessions.created_at) > ?
              and shared_accounts.status = 'active'`,
         )
-        .get(hashSessionToken(token), nowIso()) as AccountRow | undefined
+        .get(hashSessionToken(token), nowIso(), idleCutoffIso()) as AccountRow | undefined
 
       return row ? toAccount(row) : null
+    },
+
+    refreshSessionToken(token) {
+      if (!token) {
+        return
+      }
+
+      const touchedAt = nowIso()
+      db.prepare(
+        `update shared_sessions
+         set last_activity_at = ?, expires_at = ?
+         where token_hash = ?
+           and revoked_at is null
+           and expires_at > ?
+           and coalesce(last_activity_at, created_at) > ?`,
+      ).run(touchedAt, sessionExpiresAt(), hashSessionToken(token), touchedAt, idleCutoffIso())
     },
 
     getAccountById,
@@ -447,6 +510,19 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Platf
         .all() as unknown as AuditLogRow[]
 
       return rows.map(toAuditLog)
+    },
+
+    listLoginRecords() {
+      const rows = db
+        .prepare(
+          `select * from platform_audit_logs
+           where action = 'login_success'
+           order by created_at desc, id desc
+           limit 200`,
+        )
+        .all() as unknown as AuditLogRow[]
+
+      return rows.map(toLoginRecord)
     },
 
     listModuleGrants(accountId) {
@@ -530,13 +606,19 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Platf
       return log
     },
 
-    setAccountPassword(accountId, password) {
+    setAccountPassword(accountId, password, options = {}) {
       const updatedAt = nowIso()
+      const mustChangePassword = options.mustChangePassword ?? false
 
       db.exec('begin immediate')
       try {
-        db.prepare('update shared_accounts set password_hash = ?, updated_at = ? where id = ?').run(
+        db.prepare(
+          `update shared_accounts
+           set password_hash = ?, must_change_password = ?, updated_at = ?
+           where id = ?`,
+        ).run(
           hashPassword(password),
+          mustChangePassword ? 1 : 0,
           updatedAt,
           accountId,
         )

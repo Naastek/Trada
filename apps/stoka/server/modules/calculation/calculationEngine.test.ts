@@ -1,21 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { calculateAllocationPlan, calculateAvailableDate, calculateCurrentAvailableInventory } from './calculationEngine'
+import { calculateAllocationPlan, calculateCurrentAvailableInventory } from './calculationEngine'
 
 describe('calculation engine', () => {
-  it('calculates expected available date from ETA', () => {
-    expect(
-      calculateAvailableDate({
-        eta: '2026-06-01',
-        productionDays: 15,
-        oceanDays: 30,
-        customsDays: 7,
-        ciqDays: 5,
-        portToWarehouseDays: 3,
-      }),
-    ).toBe('2026-06-16')
-  })
-
   it('calculates current available inventory', () => {
     expect(
       calculateCurrentAvailableInventory({

@@ -120,6 +120,27 @@
       "when": 1778227200000,
       "tag": "0016_remove_customer_dc_model",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1780560000000,
+      "tag": "0017_shipment_six_timing_parameters",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1780563600000,
+      "tag": "0018_remove_legacy_shipment_timing_parameters",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1780646400000,
+      "tag": "0019_shipment_inventory_reminders",
+      "breakpoints": true
     }
   ]
 }

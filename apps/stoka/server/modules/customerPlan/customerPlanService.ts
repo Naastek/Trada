@@ -55,6 +55,49 @@ type CustomerPlanSplitRow = {
   buffer_extra_qty_ton: string
 }
 
+type PreparedCustomerPlanSplit = {
+  id: string
+  customerId: string
+  warehouseId: string
+  productId: string
+  splitQtyTon: string
+  splitBoxQty: number
+  bufferedQtyTon: string
+  bufferedBoxQty: number
+  bufferExtraQtyTon: string
+}
+
+type PreparedCustomerPlan = {
+  payload: {
+    id: string
+    customerId: string
+    productId: string
+    planStartDate: string
+    planEndDate: string
+    totalQtyTon: string
+    totalBoxQty: number
+    planningBufferPct: string
+    totalBufferedQtyTon: string
+    totalBufferExtraQtyTon: string
+    source: string
+    status: string
+  }
+  splits: PreparedCustomerPlanSplit[]
+}
+
+type CustomerPlanDefaults = {
+  id?: string
+  customerId?: string
+  productId?: string
+  planStartDate?: unknown
+  planEndDate?: unknown
+  totalQtyTon?: unknown
+  planningBufferPct?: unknown
+  source?: string
+  status?: string
+  splits?: Array<Record<string, unknown>>
+}
+
 export type CustomerPlanDemandRow = {
   customer_id: string
   warehouse_id: string
@@ -118,6 +161,80 @@ function splitInputRows(input: Record<string, unknown>): Array<Record<string, un
   return splits.map((split) => split as Record<string, unknown>)
 }
 
+async function prepareCustomerPlanInput(
+  pool: Queryable,
+  input: Record<string, unknown>,
+  defaults: CustomerPlanDefaults = {},
+): Promise<PreparedCustomerPlan> {
+  const id = String(input.id ?? defaults.id ?? createId('PLAN'))
+  const customerId = String(input.customerId ?? defaults.customerId ?? '')
+  const productId = String(input.productId ?? defaults.productId ?? '')
+  const planStartDate = requiredDate(input.planStartDate ?? defaults.planStartDate, '计划开始日期')
+  const planEndDate = requiredDate(input.planEndDate ?? defaults.planEndDate, '计划结束日期')
+  if (daysBetween(planStartDate, planEndDate) < 0) {
+    badRequest('计划结束日期不能早于开始日期')
+  }
+
+  await assertProductActive(pool, productId)
+  await assertCustomerProductBinding(pool, customerId, productId)
+  const product = await getProduct(pool, productId)
+  const totalQtyTon = positiveTon(input.totalQtyTon ?? defaults.totalQtyTon, '计划总量')
+  const totalBoxQty = tonToBoxQty(totalQtyTon, product, '计划总量')
+  const planningBufferPct = nonNegativePercent(
+    input.planningBufferPct ?? defaults.planningBufferPct,
+    await getParameterNumber(pool, 'planning_buffer_pct', 120),
+    '计划放大比例',
+  )
+
+  const splitInput = Array.isArray(input.splits) ? input : { ...input, splits: defaults.splits ?? [] }
+  const preparedSplits: PreparedCustomerPlanSplit[] = []
+  let splitMillis = 0
+  let totalBufferedQtyTon = 0
+  for (const split of splitInputRows(splitInput)) {
+    const warehouseId = String(split.warehouseId ?? split.mappedWarehouseId ?? '')
+    await assertWarehouseActive(pool, warehouseId)
+    const splitQtyTon = positiveTon(split.splitQtyTon, '大仓拆分量')
+    const splitBoxQty = tonToBoxQty(splitQtyTon, product, '大仓拆分量')
+    const bufferedBoxQty = ceilBufferedBoxes(splitBoxQty, planningBufferPct)
+    const bufferedQtyTon = boxQtyToTon(bufferedBoxQty, product)
+    const bufferExtraQtyTon = Number(toFixedTon(bufferedQtyTon - splitQtyTon))
+    splitMillis += tonMillis(splitQtyTon)
+    totalBufferedQtyTon += bufferedQtyTon
+    preparedSplits.push({
+      id: String(split.id || createId('PLAN-SPLIT')),
+      customerId,
+      warehouseId,
+      productId,
+      splitQtyTon: toFixedTon(splitQtyTon),
+      splitBoxQty,
+      bufferedQtyTon: toFixedTon(bufferedQtyTon),
+      bufferedBoxQty,
+      bufferExtraQtyTon: toFixedTon(bufferExtraQtyTon),
+    })
+  }
+  if (splitMillis !== tonMillis(totalQtyTon)) {
+    badRequest('大仓拆分总量必须完全等于计划总量')
+  }
+
+  return {
+    payload: {
+      id,
+      customerId,
+      productId,
+      planStartDate,
+      planEndDate,
+      totalQtyTon: toFixedTon(totalQtyTon),
+      totalBoxQty,
+      planningBufferPct: planningBufferPct.toFixed(2),
+      totalBufferedQtyTon: toFixedTon(totalBufferedQtyTon),
+      totalBufferExtraQtyTon: toFixedTon(totalBufferedQtyTon - totalQtyTon),
+      source: String(input.source ?? defaults.source ?? 'manual'),
+      status: String(input.status ?? defaults.status ?? 'active'),
+    },
+    splits: preparedSplits,
+  }
+}
+
 function planDto(row: CustomerPlanRow, splits: CustomerPlanSplitRow[]) {
   return {
     id: row.id,
@@ -153,69 +270,7 @@ function planDto(row: CustomerPlanRow, splits: CustomerPlanSplitRow[]) {
 
 export async function createCustomerPlan(pool: Queryable, userId: string | undefined, input: Record<string, unknown>) {
   return withTransaction(pool, async (client) => {
-    const id = String(input.id || createId('PLAN'))
-    const customerId = String(input.customerId ?? '')
-    const productId = String(input.productId ?? '')
-    const planStartDate = requiredDate(input.planStartDate, '计划开始日期')
-    const planEndDate = requiredDate(input.planEndDate, '计划结束日期')
-    if (daysBetween(planStartDate, planEndDate) < 0) {
-      badRequest('计划结束日期不能早于开始日期')
-    }
-
-    await assertProductActive(client, productId)
-    await assertCustomerProductBinding(client, customerId, productId)
-    const product = await getProduct(client, productId)
-    const totalQtyTon = positiveTon(input.totalQtyTon, '计划总量')
-    const totalBoxQty = tonToBoxQty(totalQtyTon, product, '计划总量')
-    const planningBufferPct = nonNegativePercent(
-      input.planningBufferPct,
-      await getParameterNumber(client, 'planning_buffer_pct', 120),
-      '计划放大比例',
-    )
-
-    const preparedSplits = []
-    let splitMillis = 0
-    let totalBufferedQtyTon = 0
-    for (const split of splitInputRows(input)) {
-      const warehouseId = String(split.warehouseId ?? split.mappedWarehouseId ?? '')
-      await assertWarehouseActive(client, warehouseId)
-      const splitQtyTon = positiveTon(split.splitQtyTon, '大仓拆分量')
-      const splitBoxQty = tonToBoxQty(splitQtyTon, product, '大仓拆分量')
-      const bufferedBoxQty = ceilBufferedBoxes(splitBoxQty, planningBufferPct)
-      const bufferedQtyTon = boxQtyToTon(bufferedBoxQty, product)
-      const bufferExtraQtyTon = Number(toFixedTon(bufferedQtyTon - splitQtyTon))
-      splitMillis += tonMillis(splitQtyTon)
-      totalBufferedQtyTon += bufferedQtyTon
-      preparedSplits.push({
-        id: String(split.id || createId('PLAN-SPLIT')),
-        customerId,
-        warehouseId,
-        productId,
-        splitQtyTon: toFixedTon(splitQtyTon),
-        splitBoxQty,
-        bufferedQtyTon: toFixedTon(bufferedQtyTon),
-        bufferedBoxQty,
-        bufferExtraQtyTon: toFixedTon(bufferExtraQtyTon),
-      })
-    }
-    if (splitMillis !== tonMillis(totalQtyTon)) {
-      badRequest('大仓拆分总量必须完全等于计划总量')
-    }
-
-    const payload = {
-      id,
-      customerId,
-      productId,
-      planStartDate,
-      planEndDate,
-      totalQtyTon: toFixedTon(totalQtyTon),
-      totalBoxQty,
-      planningBufferPct: planningBufferPct.toFixed(2),
-      totalBufferedQtyTon: toFixedTon(totalBufferedQtyTon),
-      totalBufferExtraQtyTon: toFixedTon(totalBufferedQtyTon - totalQtyTon),
-      source: String(input.source ?? 'manual'),
-      status: String(input.status ?? 'active'),
-    }
+    const { payload, splits } = await prepareCustomerPlanInput(client, input)
     const inserted = await client.query<CustomerPlanRow>(
       `insert into customer_plans
         (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton,
@@ -240,7 +295,7 @@ export async function createCustomerPlan(pool: Queryable, userId: string | undef
       ],
     )
     const splitRows: CustomerPlanSplitRow[] = []
-    for (const split of preparedSplits) {
+    for (const split of splits) {
       const insertedSplit = await client.query<CustomerPlanSplitRow>(
         `insert into customer_plan_splits
           (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty,
@@ -269,6 +324,107 @@ export async function createCustomerPlan(pool: Queryable, userId: string | undef
       actionType: 'create',
       objectType: 'customer_plan',
       objectId: payload.id,
+      newValue: dto,
+    })
+    return dto
+  })
+}
+
+export async function updateCustomerPlan(pool: Queryable, userId: string | undefined, id: string, input: Record<string, unknown>) {
+  return withTransaction(pool, async (client) => {
+    const currentResult = await client.query<CustomerPlanRow>(
+      "select * from customer_plans where id = $1 and status <> 'deleted'",
+      [id],
+    )
+    const current = currentResult.rows[0]
+    if (!current) notFound('客户计划不存在')
+
+    const currentSplits = await client.query<CustomerPlanSplitRow>(
+      'select * from customer_plan_splits where plan_id = $1 order by warehouse_id',
+      [id],
+    )
+    const oldValue = planDto(current, currentSplits.rows)
+    const { payload, splits } = await prepareCustomerPlanInput(client, { ...input, id }, {
+      id,
+      customerId: current.customer_id,
+      productId: current.product_id,
+      planStartDate: current.plan_start_date,
+      planEndDate: current.plan_end_date,
+      totalQtyTon: current.total_qty_ton,
+      planningBufferPct: current.planning_buffer_pct,
+      source: current.source,
+      status: current.status,
+      splits: currentSplits.rows.map((split) => ({
+        id: split.id,
+        warehouseId: split.warehouse_id,
+        splitQtyTon: split.split_qty_ton,
+      })),
+    })
+
+    const updated = await client.query<CustomerPlanRow>(
+      `update customer_plans
+       set customer_id = $2,
+           product_id = $3,
+           plan_start_date = $4,
+           plan_end_date = $5,
+           total_qty_ton = $6,
+           total_box_qty = $7,
+           planning_buffer_pct = $8,
+           total_buffered_qty_ton = $9,
+           total_buffer_extra_qty_ton = $10,
+           source = $11,
+           status = $12,
+           updated_at = now()
+       where id = $1
+       returning *`,
+      [
+        id,
+        payload.customerId,
+        payload.productId,
+        payload.planStartDate,
+        payload.planEndDate,
+        payload.totalQtyTon,
+        payload.totalBoxQty,
+        payload.planningBufferPct,
+        payload.totalBufferedQtyTon,
+        payload.totalBufferExtraQtyTon,
+        payload.source,
+        payload.status,
+      ],
+    )
+
+    await client.query('delete from customer_plan_splits where plan_id = $1', [id])
+    const splitRows: CustomerPlanSplitRow[] = []
+    for (const split of splits) {
+      const insertedSplit = await client.query<CustomerPlanSplitRow>(
+        `insert into customer_plan_splits
+          (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty,
+           buffered_qty_ton, buffered_box_qty, buffer_extra_qty_ton)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+         returning *`,
+        [
+          split.id,
+          id,
+          split.customerId,
+          split.warehouseId,
+          split.productId,
+          split.splitQtyTon,
+          split.splitBoxQty,
+          split.bufferedQtyTon,
+          split.bufferedBoxQty,
+          split.bufferExtraQtyTon,
+        ],
+      )
+      splitRows.push(insertedSplit.rows[0])
+    }
+
+    const dto = planDto(updated.rows[0], splitRows)
+    await logOperation(client, {
+      userId,
+      actionType: 'update',
+      objectType: 'customer_plan',
+      objectId: id,
+      oldValue,
       newValue: dto,
     })
     return dto

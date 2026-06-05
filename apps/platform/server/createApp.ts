@@ -1,7 +1,13 @@
+import { randomBytes } from 'node:crypto'
 import express from 'express'
 
 import { parseModuleKey, permissionDebugCookieName, type ModuleKey } from '@trada/shared/moduleAccess'
-import { toPublicAccount, type PlatformAccountStatus, type PlatformRepository } from './db/repository.js'
+import {
+  PLATFORM_SESSION_IDLE_TIMEOUT_MS,
+  toPublicAccount,
+  type PlatformAccountStatus,
+  type PlatformRepository,
+} from './db/repository.js'
 import {
   ModuleAdminHttpError,
   type ModuleAdminClient,
@@ -93,6 +99,10 @@ function requirePlatformAdmin(request: AuthenticatedRequest) {
 
   if (!account.isPlatformAdmin) {
     throw new HttpError(403, '仅 PassAuth 管理员可管理模块授权')
+  }
+
+  if (account.mustChangePassword) {
+    throw new HttpError(403, '请先修改临时密码')
   }
 
   return account
@@ -269,6 +279,10 @@ function moduleErrorStatus(error: unknown) {
 
 function moduleErrorMessage(error: unknown) {
   return error instanceof Error ? error.message : '模块权限接口请求失败'
+}
+
+function generateTemporaryPassword() {
+  return randomBytes(16).toString('base64url')
 }
 
 async function modulePermissionResult<T>(request: () => Promise<T>): Promise<ModulePermissionResult<T>> {
@@ -618,14 +632,29 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
       },
     ])
 
+  function setSessionCookie(response: express.Response, token: string) {
+    response.cookie(sessionCookieName, token, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: secureSessionCookie,
+      path: sessionCookiePath,
+      maxAge: PLATFORM_SESSION_IDLE_TIMEOUT_MS,
+    })
+  }
+
   app.use(express.json({ limit: '1mb' }))
 
-  app.use((request, _, next) => {
+  app.use((request, response, next) => {
     const authRequest = request as AuthenticatedRequest
     const token = parseCookies(request.headers.cookie)[sessionCookieName] ?? ''
+    const currentAccount = repository.getAccountBySessionToken(token)
 
     authRequest.sessionToken = token
-    authRequest.currentAccount = repository.getAccountBySessionToken(token)
+    authRequest.currentAccount = currentAccount
+    if (currentAccount) {
+      repository.refreshSessionToken(token)
+      setSessionCookie(response, token)
+    }
     next()
   })
 
@@ -638,13 +667,16 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     }
 
     const token = repository.createSession(account.id)
-    response.cookie(sessionCookieName, token, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: secureSessionCookie,
-      path: sessionCookiePath,
-      maxAge: 1000 * 60 * 60 * 24 * 30,
+    repository.recordAuditLog({
+      actorAccountId: account.id,
+      action: 'login_success',
+      detail: {
+        username: account.username,
+        displayName: account.displayName.trim() || account.username,
+        userAgent: request.get('user-agent') ?? '',
+      },
     })
+    setSessionCookie(response, token)
     response.json({ account: await toCurrentAccount(repository, moduleAdminClient, account) })
   })
 
@@ -684,7 +716,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
       throw new HttpError(400, '新密码至少需要 8 个字符')
     }
 
-    repository.setAccountPassword(account.id, newPassword)
+    repository.setAccountPassword(account.id, newPassword, { mustChangePassword: false })
     repository.revokeSessionsForAccount(account.id)
     response.clearCookie(sessionCookieName, {
       httpOnly: true,
@@ -711,6 +743,11 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     response.json({
       accounts,
     })
+  })
+
+  app.get('/api/passauth/login-records', (request, response) => {
+    requirePlatformAdmin(request as AuthenticatedRequest)
+    response.json({ records: repository.listLoginRecords() })
   })
 
   app.get('/api/passauth/system/connections', async (request, response) => {
@@ -884,9 +921,38 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
       throw new HttpError(400, '临时密码至少需要 8 个字符')
     }
 
-    repository.setAccountPassword(account.id, newPassword)
+    repository.setAccountPassword(account.id, newPassword, { mustChangePassword: true })
     repository.revokeSessionsForAccount(account.id)
     response.json({ ok: true })
+  })
+
+  app.post('/api/passauth/accounts/:id/temporary-password', async (request, response) => {
+    const actor = requirePlatformAdmin(request as AuthenticatedRequest)
+    const account = repository.getAccountById(request.params.id)
+
+    if (!account) {
+      throw new HttpError(404, '共享账号不存在')
+    }
+
+    if (account.id === actor.id) {
+      throw new HttpError(400, '当前管理员不能重置自己的共享密码')
+    }
+
+    const temporaryPassword = generateTemporaryPassword()
+    const updatedAccount = repository.setAccountPassword(account.id, temporaryPassword, { mustChangePassword: true })
+    repository.revokeSessionsForAccount(account.id)
+
+    response.json({
+      account: {
+        ...toPublicAccount(updatedAccount),
+        displayName: await accountDisplayName(moduleAdminClient, updatedAccount),
+        grants: repository.listModuleGrants(updatedAccount.id),
+      },
+      credential: {
+        username: updatedAccount.username,
+        password: temporaryPassword,
+      },
+    })
   })
 
   app.get('/api/passauth/accounts/:id/module-grants', (request, response) => {

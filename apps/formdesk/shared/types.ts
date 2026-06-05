@@ -173,8 +173,15 @@ export interface DraftLineItem {
   driverPhone: string
   driverIdCard: string
   pickupTonnage: string
+  deliveryTonnage: string
+  pickupQuantity: string
+  deliveryQuantity: string
   shipmentQuantity: string
   pickupNotes: string
+  isPickupTonnageManual?: boolean
+  isDeliveryTonnageManual?: boolean
+  isPickupQuantityManual?: boolean
+  isDeliveryQuantityManual?: boolean
 }
 
 export interface DraftFormValues {
@@ -201,6 +208,9 @@ export interface DraftFormValues {
   arrivalDate: string
   fillDate: string
   pickupTonnage: string
+  deliveryTonnage: string
+  pickupQuantity: string
+  deliveryQuantity: string
   shipmentQuantity: string
   sealNumber: string
   upstreamContractNumber: string
@@ -222,6 +232,9 @@ export interface ResolvedDocumentLineItem {
   driverPhone: string
   driverIdCard: string
   pickupTonnage: string
+  deliveryTonnage: string
+  pickupQuantity: string
+  deliveryQuantity: string
   shipmentQuantity: string
   pickupNotes: string
 }
@@ -235,6 +248,7 @@ export interface ResolvedPickupDocument {
   productSpecification: string
   productUnit: string
   pickupTonnage: string
+  pickupQuantity: string
   shipmentQuantity: string
   driverName: string
   driverPhone: string
@@ -267,6 +281,8 @@ export interface ResolvedDeliveryDocument {
   productName: string
   productSpecification: string
   productUnit: string
+  deliveryTonnage: string
+  deliveryQuantity: string
   shipmentQuantity: string
   vehicleNumber: string
   vehicleType: string

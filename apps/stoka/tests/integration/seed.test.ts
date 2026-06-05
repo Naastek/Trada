@@ -33,7 +33,7 @@ describe('seed data', () => {
        order by table_name`,
     )
     const parameterLabels = await pool.query(
-      "select key, label, value_json from parameters where key in ('production_days', 'safety_stock_ratio') order by key",
+      "select key, label, value_json from parameters where key in ('arrival_delay_days', 'safety_stock_ratio') order by key",
     )
     const users = await pool.query("select count(*)::int as count from users where username = 'admin'")
 
@@ -89,7 +89,7 @@ describe('seed data', () => {
     ])
     expect(legacyTables.rows).toEqual([])
     expect(parameterLabels.rows).toEqual([
-      { key: 'production_days', label: '上游准备周期', value_json: 15 },
+      { key: 'arrival_delay_days', label: '可能延迟到港天数', value_json: 0 },
       { key: 'safety_stock_ratio', label: '默认安全库存比例', value_json: 10 },
     ])
     expect(users.rows[0].count).toBe(1)

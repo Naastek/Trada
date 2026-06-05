@@ -3,14 +3,28 @@ import { RefreshCw } from 'lucide-react'
 import { requestJson } from '../../api/client'
 import { AppData } from '../../types'
 import { activeCustomers, activeProducts, activeWarehouses, customerProducts, dateOnly, n, productName, todayLocalDate, ton, warehouseName } from '../../utils/format'
-import { Page, Panel, DataTable, Field, SelectField, Message, StatGrid } from '../../components/Primitives'
+import { Page, Panel, DataTable, Field, SelectField, Message, SegmentedControl, StatGrid } from '../../components/Primitives'
 import type { CoverageContext } from '../workbench/CoverageBoardPage'
 
 type TrendPoint = {
   date: string
+  openingBalanceQtyTon?: string
   plannedQtyTon: string
   bufferedPlannedQtyTon: string
   customerOrderQtyTon: string
+  inboundQtyTon: string
+  inventoryBalanceQtyTon: string
+}
+
+type TrendTableMode = 'day' | 'week'
+
+type TrendTableRow = {
+  key: string
+  label: string
+  openingBalanceQtyTon: string
+  customerOrderQtyTon: string
+  plannedQtyTon: string
+  bufferedPlannedQtyTon: string
   inboundQtyTon: string
   inventoryBalanceQtyTon: string
 }
@@ -37,6 +51,23 @@ function addDays(date: string, days: number) {
   const value = new Date(`${date}T00:00:00.000Z`)
   value.setUTCDate(value.getUTCDate() + days)
   return value.toISOString().slice(0, 10)
+}
+
+function startOfIsoWeek(date: string) {
+  const value = new Date(`${date}T00:00:00.000Z`)
+  const day = value.getUTCDay() || 7
+  value.setUTCDate(value.getUTCDate() - day + 1)
+  return value.toISOString().slice(0, 10)
+}
+
+function fixedTon(value: unknown) {
+  return n(value).toFixed(3)
+}
+
+function boundedDate(value: string, min: string, max: string) {
+  if (value < min) return min
+  if (value > max) return max
+  return value
 }
 
 function chartY(value: number, min: number, max: number) {
@@ -66,6 +97,7 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
   const [from, setFrom] = useState(initialContext.from ?? todayLocalDate())
   const [to, setTo] = useState(initialContext.to ?? addDays(todayLocalDate(), 30))
   const [trend, setTrend] = useState<TrendResponse | null>(null)
+  const [trendTableMode, setTrendTableMode] = useState<TrendTableMode>('day')
   const [message, setMessage] = useState('')
   const customerOptions = activeCustomers(data)
   const filteredProducts = customerId ? customerProducts(data, customerId) : activeProducts(data)
@@ -89,6 +121,45 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
     const minBalance = points.length ? Math.min(...points.map((point) => n(point.inventoryBalanceQtyTon))) : 0
     return { firstStockout, inbound, orders, endingBalance, minBalance }
   }, [trend])
+  const trendTableRows = useMemo((): TrendTableRow[] => {
+    const points = trend?.points ?? []
+    if (trendTableMode === 'day') {
+      return points.map((point) => ({
+        key: point.date,
+        label: dateOnly(point.date),
+        openingBalanceQtyTon: fixedTon(point.openingBalanceQtyTon ?? point.inventoryBalanceQtyTon),
+        customerOrderQtyTon: fixedTon(point.customerOrderQtyTon),
+        plannedQtyTon: fixedTon(point.plannedQtyTon),
+        bufferedPlannedQtyTon: fixedTon(point.bufferedPlannedQtyTon),
+        inboundQtyTon: fixedTon(point.inboundQtyTon),
+        inventoryBalanceQtyTon: fixedTon(point.inventoryBalanceQtyTon),
+      }))
+    }
+
+    const grouped = new Map<string, TrendPoint[]>()
+    for (const point of points) {
+      const weekStart = startOfIsoWeek(point.date)
+      grouped.set(weekStart, [...(grouped.get(weekStart) ?? []), point])
+    }
+
+    return [...grouped.entries()].map(([weekStart, weekPoints]) => {
+      const first = weekPoints[0]
+      const last = weekPoints[weekPoints.length - 1]
+      const weekEnd = addDays(weekStart, 6)
+      const periodStart = boundedDate(weekStart, trend?.from ?? weekStart, trend?.to ?? weekEnd)
+      const periodEnd = boundedDate(weekEnd, trend?.from ?? weekStart, trend?.to ?? weekEnd)
+      return {
+        key: weekStart,
+        label: `${periodStart} 至 ${periodEnd}`,
+        openingBalanceQtyTon: fixedTon(first?.openingBalanceQtyTon ?? first?.inventoryBalanceQtyTon),
+        customerOrderQtyTon: fixedTon(weekPoints.reduce((sum, point) => sum + n(point.customerOrderQtyTon), 0)),
+        plannedQtyTon: fixedTon(weekPoints.reduce((sum, point) => sum + n(point.plannedQtyTon), 0)),
+        bufferedPlannedQtyTon: fixedTon(weekPoints.reduce((sum, point) => sum + n(point.bufferedPlannedQtyTon), 0)),
+        inboundQtyTon: fixedTon(weekPoints.reduce((sum, point) => sum + n(point.inboundQtyTon), 0)),
+        inventoryBalanceQtyTon: fixedTon(last?.inventoryBalanceQtyTon),
+      }
+    })
+  }, [trend, trendTableMode])
 
   async function loadTrend() {
     if (!productId || !from || !to) return
@@ -227,16 +298,32 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
             ))}
           </div>
         </Panel>
-        <Panel title="日趋势明细" hint={`显示 ${trend?.points.length ?? 0} 天`}>
+        <Panel
+          title="库存变更总表"
+          hint={`显示 ${trendTableRows.length} ${trendTableMode === 'day' ? '天' : '周'}`}
+          actions={(
+            <SegmentedControl
+              label="库存变更表视图"
+              value={trendTableMode}
+              options={[
+                { value: 'day', label: '日' },
+                { value: 'week', label: '周' },
+              ]}
+              onChange={(value) => setTrendTableMode(value as TrendTableMode)}
+            />
+          )}
+        >
           <DataTable
-            rows={(trend?.points ?? []) as unknown as Record<string, unknown>[]}
+            ariaLabel="库存变更总表"
+            rows={trendTableRows as unknown as Record<string, unknown>[]}
             columns={[
-              { key: 'date', title: '日期', render: (row) => dateOnly(String(row.date)) },
-              { key: 'actual', title: '客户订单', render: (row) => ton(row.customerOrderQtyTon) },
-              { key: 'plan', title: '客户计划', render: (row) => ton(row.plannedQtyTon) },
-              { key: 'buffer', title: '放大计划', render: (row) => ton(row.bufferedPlannedQtyTon) },
-              { key: 'inbound', title: '入仓补充', render: (row) => ton(row.inboundQtyTon) },
-              { key: 'balance', title: '预测库存余量', render: (row) => ton(row.inventoryBalanceQtyTon) },
+              { key: 'date', title: '日期/周期', render: (row) => String(row.label) },
+              { key: 'opening', title: '期初余量', render: (row) => String(row.openingBalanceQtyTon) },
+              { key: 'actual', title: '客户订单', render: (row) => String(row.customerOrderQtyTon) },
+              { key: 'plan', title: '客户计划', render: (row) => String(row.plannedQtyTon) },
+              { key: 'buffer', title: '放大计划', render: (row) => String(row.bufferedPlannedQtyTon) },
+              { key: 'inbound', title: '入仓补充', render: (row) => String(row.inboundQtyTon) },
+              { key: 'balance', title: '期末余量', render: (row) => String(row.inventoryBalanceQtyTon) },
             ]}
             rowClassName={(row) => (n(row.inventoryBalanceQtyTon) < 0 ? 'table-row--danger' : undefined)}
           />

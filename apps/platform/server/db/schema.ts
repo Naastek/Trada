@@ -8,6 +8,7 @@ create table if not exists shared_accounts (
   password_hash text not null,
   status text not null check (status in ('active', 'disabled')),
   is_platform_admin integer not null default 0,
+  must_change_password integer not null default 0,
   created_at text not null,
   updated_at text not null
 );
@@ -17,6 +18,7 @@ create table if not exists shared_sessions (
   account_id text not null references shared_accounts(id) on delete cascade,
   token_hash text not null unique,
   created_at text not null,
+  last_activity_at text not null,
   expires_at text not null,
   revoked_at text
 );

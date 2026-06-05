@@ -37,6 +37,7 @@ export function SelectField({
   options,
   required = false,
   disabled = false,
+  emptyLabel = '请选择',
 }: {
   label: string
   value: string
@@ -44,12 +45,13 @@ export function SelectField({
   options: Array<{ value: string; label: string }>
   required?: boolean
   disabled?: boolean
+  emptyLabel?: string
 }) {
   return (
     <label className="field">
       <span>{label}</span>
       <select required={required} value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)}>
-        <option value="">请选择</option>
+        <option value="">{emptyLabel}</option>
         {options.map((option) => (
           <option key={option.value} value={option.value}>{option.label}</option>
         ))}

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyData, type AppData, type ShipmentRow } from '../../types'
 import { ShipmentPage } from './ShipmentPage'
 
@@ -20,16 +20,19 @@ const shipment: ShipmentRow = {
   etd: '2026-05-01',
   atd: null,
   ata: null,
-  production_days: 15,
-  ocean_days: 30,
   customs_days: 7,
+  arrival_delay_days: 2,
+  customs_inspection_days: 1,
   ciq_days: 0,
   expected_arrival_date: '2026-05-20',
   expected_customs_complete_date: '2026-05-27',
+  expected_customs_inspection_complete_date: '2026-05-28',
   expected_ciq_certification_date: '2026-05-27',
   expected_warehouse_date: '2026-05-30',
   port_to_warehouse_days: 3,
   expected_available_date: '2026-05-30',
+  inventory_reminder_notified_at: null,
+  inventory_reminder_notified_by: null,
   status: 'planned',
   remark: null,
   updated_at: '2026-05-01T08:00:00.000Z',
@@ -68,6 +71,10 @@ const data: AppData = {
 }
 
 describe('ShipmentPage', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
   it('uses clear Chinese shipment date labels and hides upstream preparation days from the modal', async () => {
     const user = userEvent.setup()
     render(<ShipmentPage data={data} reload={vi.fn(async () => undefined)} />)
@@ -75,10 +82,14 @@ describe('ShipmentPage', () => {
     await user.click(screen.getByRole('button', { name: '新增未来供应' }))
 
     expect(screen.queryByLabelText('上游准备天数')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('海运天数')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('起运地')).not.toBeInTheDocument()
     expect(screen.getByLabelText('预计开船日期')).toBeInTheDocument()
     expect(screen.getByLabelText('实际开船日期')).toBeInTheDocument()
-    expect(screen.getByLabelText('预计到港日期')).toBeInTheDocument()
+    expect(screen.getByLabelText('预计到港日期')).toBeRequired()
     expect(screen.getByLabelText('实际到港日期')).toBeInTheDocument()
+    expect(screen.getByLabelText('可能延迟到港天数')).toBeInTheDocument()
+    expect(screen.getByLabelText('海关抽检查验天数')).toBeInTheDocument()
     expect(screen.queryByLabelText('ETD')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('ATD')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('ETA')).not.toBeInTheDocument()
@@ -90,6 +101,10 @@ describe('ShipmentPage', () => {
 
     expect(screen.getByRole('button', { name: /^预计开船/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /^预计到港/ })).toBeInTheDocument()
+    expect(screen.getByText('清关完成')).toBeInTheDocument()
+    expect(screen.getByText('查验完成')).toBeInTheDocument()
+    expect(screen.getByText('入仓可发货')).toBeInTheDocument()
+    expect(screen.queryByText('起运地')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'ETD' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'ETA' })).not.toBeInTheDocument()
   })
@@ -109,5 +124,68 @@ describe('ShipmentPage', () => {
     const dialog = await screen.findByRole('dialog', { name: '上传未来供应数据' })
     expect(within(dialog).getByLabelText('已填写未来供应数据文件')).toHaveAttribute('accept', '.xlsx')
     expect(within(dialog).getByRole('button', { name: '预检未来供应数据' })).toBeDisabled()
+  })
+
+  it('shows due warehouse arrival reminders until a user confirms inventory notification', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ row: {} }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+    const reload = vi.fn(async () => undefined)
+    const dueShipment = {
+      ...shipment,
+      expected_warehouse_date: '2000-01-02',
+      expected_available_date: '2000-01-02',
+    }
+
+    render(<ShipmentPage data={{ ...data, shipments: [dueShipment] }} reload={reload} />)
+
+    const dialog = screen.getByRole('dialog', { name: '入仓可发货提醒' })
+    expect(dialog).toHaveTextContent('VESSEL-001 船的货物时间已经到达上海仓')
+    expect(within(dialog).getByRole('button', { name: '我已通知' })).toHaveClass('danger-button')
+    expect(within(dialog).getByRole('button', { name: '我不负责船期和库存，只是来看看' })).toHaveClass('black-button')
+
+    await user.click(within(dialog).getByRole('button', { name: '我不负责船期和库存，只是来看看' }))
+
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog', { name: '入仓可发货提醒' })).not.toBeInTheDocument()
+  })
+
+  it('acknowledges due shipment reminders and highlights acknowledged inbound rows', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ row: {} }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+    const reload = vi.fn(async () => undefined)
+    const dueShipment = {
+      ...shipment,
+      expected_warehouse_date: '2000-01-02',
+      expected_available_date: '2000-01-02',
+    }
+    const acknowledgedShipment = {
+      ...dueShipment,
+      inventory_reminder_notified_at: '2000-01-03T00:00:00.000Z',
+    }
+
+    const { rerender } = render(<ShipmentPage data={{ ...data, shipments: [dueShipment] }} reload={reload} />)
+
+    await user.click(screen.getByRole('button', { name: '我已通知' }))
+
+    expect(fetchMock).toHaveBeenCalledWith('/api/shipments/SHIP-001/inventory-reminder/notify', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    })
+    expect(reload).toHaveBeenCalledTimes(1)
+
+    rerender(<ShipmentPage data={{ ...data, shipments: [acknowledgedShipment] }} reload={reload} />)
+
+    expect(screen.queryByRole('dialog', { name: '入仓可发货提醒' })).not.toBeInTheDocument()
+    expect(screen.getByRole('row', { name: /VESSEL-001/ })).toHaveClass('table-row--inbound-ready')
   })
 })

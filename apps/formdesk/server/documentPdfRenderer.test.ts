@@ -69,6 +69,9 @@ const draft: DraftFormValues = {
   arrivalDate: '2026-04-28',
   fillDate: '2026-04-27',
   pickupTonnage: '30吨',
+  deliveryTonnage: '30吨',
+  pickupQuantity: '1875',
+  deliveryQuantity: '1875',
   shipmentQuantity: '1875',
   sealNumber: '1个',
   upstreamContractNumber: 'UP-2026-001',
@@ -85,6 +88,9 @@ const draft: DraftFormValues = {
       driverPhone: '13700000000',
       driverIdCard: '310101199001011234',
       pickupTonnage: '30吨',
+      deliveryTonnage: '30吨',
+      pickupQuantity: '1875',
+      deliveryQuantity: '1875',
       shipmentQuantity: '1875',
       pickupNotes: '注意温控',
     },
@@ -182,12 +188,14 @@ describe('buildDocumentHtml', () => {
     const detailHtml = html.slice(html.lastIndexOf('<section class="delivery-sheet__detail-wrap">'))
     const headerHtml = detailHtml.match(/<thead>\s*<tr>([\s\S]*?)<\/tr>\s*<\/thead>/)?.[1] ?? ''
     const firstDetailRow = detailHtml.match(/<tr>\s*<td>1<\/td>([\s\S]*?)<\/tr>/)?.[1] ?? ''
+    const detailRows = Array.from(detailHtml.matchAll(/<tr>\s*<td>[1-3]<\/td>[\s\S]*?<\/tr>/g))
 
     expect(headerHtml).toContain('<th>序号</th>')
     expect(headerHtml).toContain('<th>品名</th>')
     expect(headerHtml).toContain('<th>规格</th>')
     expect(headerHtml).toContain('<th>单位</th>')
-    expect(headerHtml).toContain('<th>数量</th>')
+    expect(headerHtml).toContain('<th>送货吨数</th>')
+    expect(headerHtml).toContain('<th>送货件数</th>')
     expect(headerHtml).toContain('<th>签封号</th>')
     expect(headerHtml).toContain('<th>备注</th>')
     expect(headerHtml).not.toContain('<th>司机</th>')
@@ -195,6 +203,8 @@ describe('buildDocumentHtml', () => {
     expect(headerHtml).not.toContain('<th>车号</th>')
     expect(headerHtml).not.toContain('<th>电话</th>')
     expect(headerHtml).not.toContain('<th>身份证</th>')
+    expect(detailRows).toHaveLength(3)
+    expect(detailHtml).not.toMatch(/<tr>\s*<td>4<\/td>/)
     expect(firstDetailRow).toContain('1个')
     expect(firstDetailRow).toContain('到仓联系接收人')
     expect(firstDetailRow).not.toContain('李强')
@@ -204,12 +214,61 @@ describe('buildDocumentHtml', () => {
     expect(firstDetailRow).not.toContain('310101199001011234')
   })
 
+  it('prints pickup and delivery detail quantities from their separate document values', () => {
+    const resolved = resolveDocument(bootstrap, {
+      ...draft,
+      pickupTonnage: '30吨',
+      deliveryTonnage: '28.8吨',
+      pickupQuantity: '1875',
+      deliveryQuantity: '1800',
+      shipmentQuantity: '1875',
+      lineItems: [
+        {
+          ...draft.lineItems[0],
+          pickupTonnage: '30吨',
+          deliveryTonnage: '28.8吨',
+          pickupQuantity: '1875',
+          deliveryQuantity: '1800',
+          shipmentQuantity: '1875',
+          isDeliveryQuantityManual: true,
+          isDeliveryTonnageManual: true,
+        },
+      ],
+    })
+    const pickupHtml = buildDocumentHtml(resolved, 'pickup')
+    const deliveryHtml = buildDocumentHtml(resolved, 'delivery')
+    const pickupDetail = pickupHtml.slice(pickupHtml.lastIndexOf('<tbody>'))
+    const deliveryDetail = deliveryHtml.slice(deliveryHtml.lastIndexOf('<section class="delivery-sheet__detail-wrap">'))
+
+    expect(pickupDetail).toContain('30吨')
+    expect(pickupDetail).toContain('1875 箱')
+    expect(pickupDetail).not.toContain('28.8吨')
+    expect(deliveryDetail).toContain('28.8吨')
+    expect(deliveryDetail).toContain('1800')
+    expect(deliveryDetail).not.toContain('30吨')
+    expect(deliveryDetail).not.toContain('1875')
+  })
+
+  it('prints driver ID card numbers in pickup PDF HTML only', () => {
+    const resolved = resolveDocument(bootstrap, draft)
+    const pickupHtml = buildDocumentHtml(resolved, 'pickup')
+    const deliveryHtml = buildDocumentHtml(resolved, 'delivery')
+
+    expect(pickupHtml).toContain('司机身份证号码')
+    expect(pickupHtml).toContain('310101199001011234')
+    expect(deliveryHtml).not.toContain('司机身份证')
+    expect(deliveryHtml).not.toContain('310101199001011234')
+  })
+
   it('preserves original static PDF slash placeholders for empty quantity cells', () => {
     const html = buildDocumentHtml(
       resolveDocument(bootstrap, {
         ...draft,
         productId: '',
         pickupTonnage: '',
+        deliveryTonnage: '',
+        pickupQuantity: '',
+        deliveryQuantity: '',
         shipmentQuantity: '',
         lineItems: [
           {
@@ -220,6 +279,9 @@ describe('buildDocumentHtml', () => {
             driverPhone: '',
             driverIdCard: '',
             pickupTonnage: '',
+            deliveryTonnage: '',
+            pickupQuantity: '',
+            deliveryQuantity: '',
             shipmentQuantity: '',
             pickupNotes: '',
           },

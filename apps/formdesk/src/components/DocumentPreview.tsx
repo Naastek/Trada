@@ -29,6 +29,9 @@ export type PreviewEditableField =
   | 'arrivalDate'
   | 'fillDate'
   | 'pickupTonnage'
+  | 'deliveryTonnage'
+  | 'pickupQuantity'
+  | 'deliveryQuantity'
   | 'shipmentQuantity'
   | 'sealNumber'
   | 'upstreamContractNumber'
@@ -297,6 +300,9 @@ function createEmptyResolvedLineItem(): ResolvedDocumentLineItem {
     driverPhone: '/',
     driverIdCard: '/',
     pickupTonnage: '',
+    deliveryTonnage: '',
+    pickupQuantity: '',
+    deliveryQuantity: '',
     shipmentQuantity: '',
     pickupNotes: '',
   }
@@ -655,9 +661,9 @@ function PickupSheet({
               const rowLabel = `提货单第${index + 1}行`
               const hasSharedContent = index === 0 || Boolean(lineItem.productId)
               const quantityDisplay =
-                lineItem.shipmentQuantity.trim() && lineItem.productUnit !== '/'
-                  ? `${lineItem.shipmentQuantity} ${lineItem.productUnit}`
-                  : slash(lineItem.shipmentQuantity)
+                lineItem.pickupQuantity.trim() && lineItem.productUnit !== '/'
+                  ? `${lineItem.pickupQuantity} ${lineItem.productUnit}`
+                  : slash(lineItem.pickupQuantity)
 
               return (
                 <tr key={rowLabel}>
@@ -715,11 +721,11 @@ function PickupSheet({
                   <td>
                     <EditablePreviewValue
                       displayValue={quantityDisplay === '/' ? '' : quantityDisplay}
-                      editorValue={lineItem.shipmentQuantity === '/' ? '' : lineItem.shipmentQuantity}
+                      editorValue={lineItem.pickupQuantity === '/' ? '' : lineItem.pickupQuantity}
                       editableField={editableField}
                       emptyHint="点击填写"
                       editor="text"
-                      field="shipmentQuantity"
+                      field="pickupQuantity"
                       fieldOptions={fieldOptions}
                       fieldValues={fieldValues}
                       label={`${rowLabel}提货件数`}
@@ -909,7 +915,7 @@ function DeliverySheet({
   selectedSignatureLayer?: SignatureLayerSelection | null
 }) {
   const deliveryRows = Array.from(
-    { length: 4 },
+    { length: 3 },
     (_, index) => draft.lineItems[index] ?? createEmptyResolvedLineItem(),
   )
   const missingFor = (field: PreviewEditableField, displayValue: string) =>
@@ -1241,7 +1247,7 @@ function DeliverySheet({
             </tr>
             <tr>
               <th>司机电话</th>
-              <td>
+              <td colSpan={3}>
                 <EditablePreviewValue
                   displayValue={slash(draft.driverPhone)}
                   editableField={editableField}
@@ -1252,22 +1258,6 @@ function DeliverySheet({
                   label="司机电话"
                   missing={missingFor('driverPhone', draft.driverPhone)}
                   slot="delivery-driver-phone"
-                  onActivateField={onActivateField}
-                  onChangeField={onChangeField}
-                />
-              </td>
-              <th>司机身份证</th>
-              <td>
-                <EditablePreviewValue
-                  displayValue={slash(draft.driverIdCard)}
-                  editableField={editableField}
-                  editor="text"
-                  field="driverIdCard"
-                  fieldOptions={fieldOptions}
-                  fieldValues={fieldValues}
-                  label="司机身份证"
-                  missing={missingFor('driverIdCard', draft.driverIdCard)}
-                  slot="delivery-driver-id-card"
                   onActivateField={onActivateField}
                   onChangeField={onChangeField}
                 />
@@ -1285,6 +1275,7 @@ function DeliverySheet({
               <col className="delivery-sheet__col delivery-sheet__col--product" />
               <col className="delivery-sheet__col delivery-sheet__col--spec" />
               <col className="delivery-sheet__col delivery-sheet__col--unit" />
+              <col className="delivery-sheet__col delivery-sheet__col--tonnage" />
               <col className="delivery-sheet__col delivery-sheet__col--quantity" />
               <col className="delivery-sheet__col delivery-sheet__col--seal" />
               <col className="delivery-sheet__col delivery-sheet__col--notes" />
@@ -1295,7 +1286,8 @@ function DeliverySheet({
                 <th>品名</th>
                 <th>规格</th>
                 <th>单位</th>
-                <th>数量</th>
+                <th>送货吨数</th>
+                <th>送货件数</th>
                 <th>签封号</th>
                 <th>备注</th>
               </tr>
@@ -1328,16 +1320,32 @@ function DeliverySheet({
                     <td>{renderStaticValue(lineItem.productUnit === '/' ? '' : lineItem.productUnit)}</td>
                     <td>
                       <EditablePreviewValue
-                        displayValue={lineItem.shipmentQuantity}
-                        editorValue={lineItem.shipmentQuantity === '/' ? '' : lineItem.shipmentQuantity}
+                        displayValue={lineItem.deliveryTonnage === '/' ? '' : lineItem.deliveryTonnage}
+                        editorValue={lineItem.deliveryTonnage === '/' ? '' : lineItem.deliveryTonnage}
                         editableField={editableField}
                         emptyHint="点击填写"
                         editor="text"
-                        field="shipmentQuantity"
+                        field="deliveryTonnage"
                         fieldOptions={fieldOptions}
                         fieldValues={fieldValues}
-                        label={`${rowLabel}数量`}
-                        slot={`delivery-row-${index + 1}-quantity`}
+                        label={`${rowLabel}送货吨数`}
+                        slot={`delivery-row-${index + 1}-delivery-tonnage`}
+                        onActivateField={onActivateField}
+                        onChangeField={onChangeField}
+                      />
+                    </td>
+                    <td>
+                      <EditablePreviewValue
+                        displayValue={lineItem.deliveryQuantity}
+                        editorValue={lineItem.deliveryQuantity === '/' ? '' : lineItem.deliveryQuantity}
+                        editableField={editableField}
+                        emptyHint="点击填写"
+                        editor="text"
+                        field="deliveryQuantity"
+                        fieldOptions={fieldOptions}
+                        fieldValues={fieldValues}
+                        label={`${rowLabel}送货件数`}
+                        slot={`delivery-row-${index + 1}-delivery-quantity`}
                         onActivateField={onActivateField}
                         onChangeField={onChangeField}
                       />
@@ -1363,7 +1371,7 @@ function DeliverySheet({
                 )
               })}
               <tr className="delivery-sheet__total-row">
-                <td colSpan={4}>合计</td>
+                <td colSpan={5}>合计</td>
                 <td>{renderStaticValue(draft.totalShipmentQuantity)}</td>
                 <td colSpan={2} />
               </tr>

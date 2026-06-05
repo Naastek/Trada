@@ -9,6 +9,7 @@ export interface PublicAccount {
   displayName: string
   status: AccountStatus
   isPlatformAdmin: boolean
+  mustChangePassword: boolean
   createdAt: string
   updatedAt: string
 }
@@ -95,6 +96,20 @@ export interface PermissionDebugLaunch {
   moduleKey: ModuleKey
   launchUrl: string
   expiresAt: string
+}
+
+export interface TemporaryPasswordCredential {
+  username: string
+  password: string
+}
+
+export interface LoginRecord {
+  id: string
+  accountId: string
+  username: string
+  displayName: string
+  loggedInAt: string
+  userAgent: string
 }
 
 export type ModuleConnectionStatus =
@@ -201,6 +216,10 @@ export async function listAccounts() {
   return requestJson<{ accounts: AccountWithGrants[] }>('/api/passauth/accounts')
 }
 
+export async function listLoginRecords() {
+  return requestJson<{ records: LoginRecord[] }>('/api/passauth/login-records')
+}
+
 export async function getSystemConnections() {
   return requestJson<{ connections: ModuleConnectionDiagnostic[] }>('/api/passauth/system/connections')
 }
@@ -236,6 +255,13 @@ export async function resetAccountPassword(accountId: string, newPassword: strin
     method: 'POST',
     body: JSON.stringify({ newPassword, confirmation }),
   })
+}
+
+export async function generateAccountTemporaryPassword(accountId: string) {
+  return requestJson<{ account: AccountWithGrants; credential: TemporaryPasswordCredential }>(
+    `/api/passauth/accounts/${accountId}/temporary-password`,
+    { method: 'POST' },
+  )
 }
 
 export async function setModuleGrant(accountId: string, moduleKey: ModuleKey, enabled: boolean, confirmation?: string) {

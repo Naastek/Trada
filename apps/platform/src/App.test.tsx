@@ -115,6 +115,29 @@ function mockFetchForAdmin() {
       })
     }
 
+    if (url === '/api/passauth/login-records' && method === 'GET') {
+      return jsonResponse({
+        records: [
+          {
+            id: 'login-operator',
+            accountId: 'auth-user-operator',
+            username: 'operator',
+            displayName: '运营账号',
+            loggedInAt: '2026-05-06T08:30:00.000Z',
+            userAgent: 'Operator Browser',
+          },
+          {
+            id: 'login-admin',
+            accountId: 'auth-user-admin',
+            username: 'admin',
+            displayName: '管理员',
+            loggedInAt: '2026-05-06T08:00:00.000Z',
+            userAgent: 'Admin Browser',
+          },
+        ],
+      })
+    }
+
     if (url === '/api/passauth/accounts' && method === 'POST') {
       const body = JSON.parse(String(init?.body))
       return jsonResponse(
@@ -162,6 +185,20 @@ function mockFetchForAdmin() {
 
     if (url === '/api/passauth/accounts/auth-user-operator/password-reset' && method === 'POST') {
       return jsonResponse({ ok: true })
+    }
+
+    if (url === '/api/passauth/accounts/auth-user-operator/temporary-password' && method === 'POST') {
+      return jsonResponse({
+        account: {
+          ...operatorAccount,
+          mustChangePassword: true,
+          updatedAt: '2026-05-03T00:00:00.000Z',
+        },
+        credential: {
+          username: 'operator',
+          password: 'TempPass-123456',
+        },
+      })
     }
 
     if (url === '/api/auth/password' && method === 'POST') {
@@ -521,6 +558,69 @@ describe('PassAuth UI', () => {
     expect(fetchMock).not.toHaveBeenCalledWith('/api/passauth/accounts', expect.anything())
   })
 
+  it('forces temporary-password users to change password before opening a next module', async () => {
+    window.history.replaceState(null, '', '/login?next=/stoka/')
+    const temporaryAccount = {
+      ...adminAccount,
+      id: 'auth-user-operator',
+      username: 'operator',
+      displayName: '运营账号',
+      isPlatformAdmin: false,
+      mustChangePassword: true,
+      grants: [
+        { accountId: 'auth-user-operator', moduleKey: 'formdesk', enabled: true },
+        { accountId: 'auth-user-operator', moduleKey: 'stoka', enabled: true },
+      ],
+    }
+    let isAuthenticated = false
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      const method = init?.method ?? 'GET'
+
+      if (url === '/passauth/api/auth/me' && method === 'GET') {
+        return jsonResponse({ account: isAuthenticated ? temporaryAccount : null })
+      }
+
+      if (url === '/passauth/api/auth/login' && method === 'POST') {
+        isAuthenticated = true
+        return jsonResponse({ account: temporaryAccount })
+      }
+
+      if (url === '/passauth/api/auth/password' && method === 'POST') {
+        isAuthenticated = false
+        return jsonResponse({ ok: true })
+      }
+
+      throw new Error(`Unexpected request: ${method} ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: /PassAuth 登录/i })).toBeInTheDocument()
+    await user.type(screen.getByLabelText(/^用户名$/i), 'operator')
+    await user.type(screen.getByLabelText(/^密码$/i), 'temporary-password')
+    await user.click(screen.getByRole('button', { name: /^登录$/i }))
+
+    expect(await screen.findByRole('heading', { name: /请先修改临时密码/i })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /正在打开 Stoka/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Stoka 计划/i })).not.toBeInTheDocument()
+
+    await user.type(screen.getByLabelText(/当前密码/i), 'temporary-password')
+    await user.type(screen.getByLabelText(/^新密码$/i), 'permanent-password')
+    await user.click(screen.getByRole('button', { name: /修改密码/i }))
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/passauth/api/auth/password',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ currentPassword: 'temporary-password', newPassword: 'permanent-password' }),
+      }),
+    )
+    expect(await screen.findByRole('heading', { name: /PassAuth 登录/i })).toBeInTheDocument()
+  })
+
   it('uses the PassAuth API prefix on public PassAuth routes', async () => {
     window.history.replaceState(null, '', '/passauth/')
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
@@ -630,6 +730,23 @@ describe('PassAuth UI', () => {
     expect(within(connections).getByText('TRADA_INTERNAL_TOKEN 未配置')).toBeInTheDocument()
     expect(within(connections).getByText(/http:\/\/127\.0\.0\.1:8791/)).toBeInTheDocument()
     expect(within(connections).queryByText(/internal-secret/i)).not.toBeInTheDocument()
+  })
+
+  it('shows all users login records to platform admins', async () => {
+    mockFetchForAdmin()
+    const user = userEvent.setup()
+
+    render(<App />)
+
+    await openPermissionManagement(user)
+
+    const records = await screen.findByRole('region', { name: /登录记录/i })
+    expect(within(records).getByRole('columnheader', { name: '登录时间' })).toBeInTheDocument()
+    expect(within(records).getByRole('columnheader', { name: '账号' })).toBeInTheDocument()
+    expect(within(records).getByText('运营账号')).toBeInTheDocument()
+    expect(within(records).getByText('operator')).toBeInTheDocument()
+    expect(within(records).getByText('Operator Browser')).toBeInTheDocument()
+    expect(within(records).getAllByText(/2026/).length).toBeGreaterThan(0)
   })
 
   it('admin can create accounts with display name and account type before assigning module access', async () => {
@@ -803,6 +920,37 @@ describe('PassAuth UI', () => {
         body: JSON.stringify({ newPassword: 'new-password', confirmation: 'operator' }),
       }),
     )
+  })
+
+  it('admin can generate and copy a table row temporary password', async () => {
+    const user = userEvent.setup()
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    })
+    const fetchMock = mockFetchForAdmin()
+
+    render(<App />)
+
+    await openPermissionManagement(user)
+    const operatorRow = getAccountRow('operator')
+    await user.click(within(operatorRow).getByRole('button', { name: /重置 operator 密码/i }))
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/passauth/accounts/auth-user-operator/temporary-password',
+      expect.objectContaining({ method: 'POST' }),
+    )
+    expect(
+      await within(operatorRow).findByText((text) =>
+        text.includes('username: operator') && text.includes('password: TempPass-123456'),
+      ),
+    ).toBeInTheDocument()
+
+    await user.click(within(operatorRow).getByRole('button', { name: /复制 operator 临时密码/i }))
+
+    expect(writeText).toHaveBeenCalledWith('username: operator\npassword: TempPass-123456')
+    expect(await within(operatorRow).findByText(/已复制/i)).toBeInTheDocument()
   })
 
   it('users can change their own password in PassAuth', async () => {

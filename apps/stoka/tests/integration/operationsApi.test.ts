@@ -33,10 +33,10 @@ describe('operations api', () => {
     const agent = await loginAdmin(app)
 
     await agent.patch('/api/parameters/customs_days').send({ value: 8 }).expect(200)
+    await agent.patch('/api/parameters/arrival_delay_days').send({ value: 2 }).expect(200)
+    await agent.patch('/api/parameters/customs_inspection_days').send({ value: 1 }).expect(200)
     await agent.patch('/api/parameters/ciq_days').send({ value: 2 }).expect(200)
     await agent.patch('/api/parameters/port_to_warehouse_days').send({ value: 4 }).expect(200)
-    await agent.patch('/api/parameters/production_days').send({ value: 20 }).expect(200)
-    await agent.patch('/api/parameters/ocean_days').send({ value: 35 }).expect(200)
 
     const shipment = await agent
       .post('/api/shipments')
@@ -51,13 +51,15 @@ describe('operations api', () => {
       })
       .expect(201)
 
+    expect(shipment.body.row.arrivalDelayDays).toBe(2)
     expect(shipment.body.row.customsDays).toBe(8)
+    expect(shipment.body.row.customsInspectionDays).toBe(1)
     expect(shipment.body.row.ciqDays).toBe(2)
     expect(shipment.body.row).not.toHaveProperty('inspectionDelayDays')
     expect(shipment.body.row.portToWarehouseDays).toBe(4)
-    expect(shipment.body.row.productionDays).toBe(20)
-    expect(shipment.body.row.oceanDays).toBe(35)
-    expect(shipment.body.row.expectedAvailableDate).toBe('2026-06-19')
+    expect(shipment.body.row).not.toHaveProperty('productionDays')
+    expect(shipment.body.row).not.toHaveProperty('oceanDays')
+    expect(shipment.body.row.expectedAvailableDate).toBe('2026-06-22')
 
     const blankTiming = await agent
       .post('/api/shipments')
@@ -69,13 +71,17 @@ describe('operations api', () => {
         destinationPort: '南沙港',
         targetWarehouseId: 'WH-003',
         eta: '2026-06-01',
+        arrivalDelayDays: '',
         customsDays: '',
+        customsInspectionDays: '',
         ciqDays: '',
         portToWarehouseDays: '',
       })
       .expect(201)
 
+    expect(blankTiming.body.row.arrivalDelayDays).toBe(2)
     expect(blankTiming.body.row.customsDays).toBe(8)
+    expect(blankTiming.body.row.customsInspectionDays).toBe(1)
     expect(blankTiming.body.row.ciqDays).toBe(2)
     expect(blankTiming.body.row).not.toHaveProperty('inspectionDelayDays')
     expect(blankTiming.body.row.portToWarehouseDays).toBe(4)
@@ -89,6 +95,19 @@ describe('operations api', () => {
         targetWarehouseId: 'WH-003',
         eta: '2026-06-01',
         customsDays: '1.5',
+      })
+      .expect(400)
+
+    await agent
+      .post('/api/shipments')
+      .send({
+        id: 'SHIP-MISSING-ETA',
+        shipmentCode: 'SHIP-MISSING-ETA',
+        productId: 'SKU-001',
+        quantityTon: 100,
+        destinationPort: '南沙港',
+        targetWarehouseId: 'WH-003',
+        plannedProductionDate: '2026-05-01',
       })
       .expect(400)
   })
@@ -126,19 +145,30 @@ describe('operations api', () => {
     expect(logs.rows[0].count).toBeGreaterThanOrEqual(2)
   })
 
-  it('updates inventory and allows one vessel to carry multiple product lines', async () => {
-    const { app } = await createSeededTestApp()
+  it('updates inventory timestamps and allows one vessel to carry multiple product lines', async () => {
+    const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
     await agent
       .post('/api/inventories')
       .send({ id: 'INV-EDIT', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 100 })
       .expect(201)
+    await pool.query(
+      `update inventories
+       set update_time = '2026-01-01T00:00:00.000Z',
+           updated_at = '2026-01-01T00:00:00.000Z'
+       where id = 'INV-EDIT'`,
+    )
     const inventory = await agent
       .patch('/api/inventories/INV-EDIT')
       .send({ onHandQtyTon: 120, allocatedQtyTon: 20, frozenQtyTon: 5, safetyStockQtyTon: 10, status: 'normal' })
       .expect(200)
     expect(inventory.body.row.availableQtyTon).toBe('95.000')
+    const timestampResult = await pool.query<{ update_time: string; updated_at: string }>(
+      `select update_time, updated_at from inventories where id = 'INV-EDIT'`,
+    )
+    expect(new Date(timestampResult.rows[0].update_time).getTime()).toBeGreaterThan(new Date('2026-01-01T00:00:00.000Z').getTime())
+    expect(new Date(timestampResult.rows[0].updated_at).getTime()).toBeGreaterThan(new Date('2026-01-01T00:00:00.000Z').getTime())
 
     const sharedVessel = 'VESSEL-ALPHA-01'
     await agent

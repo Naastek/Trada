@@ -910,9 +910,9 @@ button {
 }
 
 .line-item {
-  min-width: 800px;
+  min-width: 820px;
   display: grid;
-  grid-template-columns: 28px minmax(180px, 1.35fr) minmax(118px, 0.85fr) minmax(118px, 0.85fr) minmax(132px, 1fr) minmax(116px, 0.85fr);
+  grid-template-columns: 28px minmax(180px, 1fr) minmax(220px, 1.1fr) minmax(220px, 1.1fr);
   gap: 10px;
   align-items: center;
 }
@@ -920,6 +920,34 @@ button {
 .line-item strong {
   color: var(--color-text-muted);
   text-align: center;
+}
+
+.line-item__product {
+  min-width: 0;
+}
+
+.line-item__section {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 22px 10px 10px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-sm);
+  position: relative;
+  background: color-mix(in srgb, var(--color-surface) 86%, var(--color-surface-muted));
+}
+
+.line-item__section legend {
+  position: absolute;
+  top: 7px;
+  left: 10px;
+  padding: 0;
+  color: var(--color-text-muted);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
 }
 
 .draft-signing-panel {
@@ -2262,14 +2290,15 @@ button {
 .delivery-sheet__col--receiver-title { width: 10%; }
 .delivery-sheet__col--mid { width: 18%; }
 .delivery-sheet__col--seq { width: 4%; }
-.delivery-sheet__col--product { width: 25%; }
-.delivery-sheet__col--spec { width: 12%; }
-.delivery-sheet__col--unit { width: 7%; }
-.delivery-sheet__col--quantity { width: 10%; }
-.delivery-sheet__col--seal { width: 14%; }
-.delivery-sheet__col--notes { width: 28%; }
+.delivery-sheet__col--product { width: 23%; }
+.delivery-sheet__col--spec { width: 11%; }
+.delivery-sheet__col--unit { width: 6%; }
+.delivery-sheet__col--tonnage { width: 9%; }
+.delivery-sheet__col--quantity { width: 9%; }
+.delivery-sheet__col--seal { width: 13%; }
+.delivery-sheet__col--notes { width: 25%; }
 
-.delivery-sheet__detail td[colspan='4'] {
+.delivery-sheet__detail td[colspan='5'] {
   font-size: 0.72rem;
   font-weight: 700;
 }
@@ -2778,7 +2807,7 @@ button {
 
   .line-item {
     min-width: 0;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     gap: 9px;
     padding: 10px 0;
     border-top: 1px solid var(--color-border-subtle);
@@ -2801,7 +2830,11 @@ button {
     color: var(--color-brand-strong);
   }
 
-  .line-item select {
+  .line-item__product {
+    grid-column: 1 / -1;
+  }
+
+  .line-item__section {
     grid-column: 1 / -1;
   }
 

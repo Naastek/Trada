@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Download, Upload } from 'lucide-react'
+import { Download, Pencil, Upload } from 'lucide-react'
 import { Product, WarehouseRow, InventoryRow, AppData } from '../../types'
 import { downloadXlsx, requestJson } from '../../api/client'
 import { n, ton, compactDateTime, inventoryStatusOptions, productName, formatWarehouseName, warehouseName, activeProducts, activeWarehouses, optionLabel } from '../../utils/format'
@@ -48,6 +48,9 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
   const [importFile, setImportFile] = useState<File | null>(null)
   const [importPreview, setImportPreview] = useState<InventoryImportPreview | null>(null)
   const [importBusy, setImportBusy] = useState(false)
+  const [editingRow, setEditingRow] = useState<InventoryDisplayRow | null>(null)
+  const [editingOnHandQtyTon, setEditingOnHandQtyTon] = useState('')
+  const [editingBusy, setEditingBusy] = useState(false)
   const [message, setMessage] = useState('')
   const warehouseOptions = activeWarehouses(data)
   const productOptions = activeProducts(data)
@@ -154,6 +157,49 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
     const body = new FormData()
     if (importFile) body.append('file', importFile)
     return body
+  }
+
+  function openInventoryEditor(row: InventoryDisplayRow) {
+    setMessage('')
+    setEditingRow(row)
+    setEditingOnHandQtyTon(row.on_hand_qty_ton)
+  }
+
+  async function saveInventoryBalance(event: React.FormEvent) {
+    event.preventDefault()
+    if (!editingRow) return
+    setMessage('')
+    setEditingBusy(true)
+    try {
+      if (editingRow.hasRecord) {
+        await requestJson(`/api/inventories/${editingRow.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ onHandQtyTon: editingOnHandQtyTon }),
+        })
+      } else {
+        await requestJson('/api/inventories', {
+          method: 'POST',
+          body: JSON.stringify({
+            warehouseId: editingRow.warehouse_id,
+            productId: editingRow.product_id,
+            onHandQtyTon: editingOnHandQtyTon,
+            allocatedQtyTon: '0',
+            frozenQtyTon: '0',
+            safetyStockQtyTon: '0',
+            updateSource: 'manual',
+            status: 'normal',
+          }),
+        })
+      }
+      await reload()
+      setEditingRow(null)
+      setEditingOnHandQtyTon('')
+      setMessage('库存余量已更新，更新时间已同步')
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '库存余量更新失败')
+    } finally {
+      setEditingBusy(false)
+    }
   }
 
   async function previewImport(event: React.FormEvent) {
@@ -277,6 +323,53 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
             </div>
           </form>
         </Modal>
+        <Modal title="编辑库存余量" open={Boolean(editingRow)} onClose={() => {
+          if (editingBusy) return
+          setEditingRow(null)
+          setEditingOnHandQtyTon('')
+        }}>
+          {editingRow ? (
+            <form className="form-grid" onSubmit={(event) => void saveInventoryBalance(event)}>
+              <label className="field">
+                <span>仓库</span>
+                <input value={editingRow.warehouse_name} disabled readOnly />
+              </label>
+              <label className="field">
+                <span>产品</span>
+                <input value={editingRow.product_name} disabled readOnly />
+              </label>
+              <label className="field">
+                <span>库存余量</span>
+                <input
+                  required
+                  type="number"
+                  min="0"
+                  step="0.001"
+                  value={editingOnHandQtyTon}
+                  onChange={(event) => setEditingOnHandQtyTon(event.target.value)}
+                />
+              </label>
+              <div className="form-summary">
+                <span>已分配：<strong>{ton(editingRow.allocated_qty_ton)}</strong></span>
+                <span>修改后保存会刷新本行更新时间。</span>
+              </div>
+              <div className="form-actions">
+                <button className="primary-button" disabled={editingBusy}>保存库存余量</button>
+                <button
+                  className="secondary-button"
+                  type="button"
+                  disabled={editingBusy}
+                  onClick={() => {
+                    setEditingRow(null)
+                    setEditingOnHandQtyTon('')
+                  }}
+                >
+                  取消
+                </button>
+              </div>
+            </form>
+          ) : null}
+        </Modal>
         <Panel
           title="所有仓库 / 产品库存"
           hint={`显示 ${visibleInventoryRows.length} / ${inventoryRows.length} 条`}
@@ -359,6 +452,21 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
                   />
                 ),
                 render: (row) => <Badge value={String(row.status)} />,
+              },
+              {
+                key: 'actions',
+                title: '操作',
+                render: (row) => (
+                  <button
+                    className="icon-button icon-button--light"
+                    type="button"
+                    aria-label="编辑库存余量"
+                    title="编辑库存余量"
+                    onClick={() => openInventoryEditor(row as unknown as InventoryDisplayRow)}
+                  >
+                    <Pencil size={15} />
+                  </button>
+                ),
               },
               ]}
           />

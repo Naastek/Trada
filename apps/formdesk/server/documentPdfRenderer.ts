@@ -58,6 +58,9 @@ function createEmptyResolvedLineItem(): ResolvedDocumentLineItem {
     driverPhone: '/',
     driverIdCard: '/',
     pickupTonnage: '',
+    deliveryTonnage: '',
+    pickupQuantity: '',
+    deliveryQuantity: '',
     shipmentQuantity: '',
     pickupNotes: '',
   }
@@ -90,9 +93,9 @@ function buildPickupRowsHtml(
       const hasLineContent = Boolean(lineItem.productId)
       const renderSharedCell = index === 0 || hasLineContent
       const quantityDisplay =
-        lineItem.shipmentQuantity.trim() && lineItem.productUnit !== '/'
-          ? `${lineItem.shipmentQuantity} ${lineItem.productUnit}`
-          : slash(lineItem.shipmentQuantity)
+        lineItem.pickupQuantity.trim() && lineItem.productUnit !== '/'
+          ? `${lineItem.pickupQuantity} ${lineItem.productUnit}`
+          : slash(lineItem.pickupQuantity)
 
       return `
         <tr>
@@ -118,7 +121,7 @@ function buildDeliveryRowsHtml(
   sealNumber: string,
   deliveryNotes: string,
 ): string {
-  return Array.from({ length: 4 }, (_, index) => lineItems[index] ?? createEmptyResolvedLineItem())
+  return Array.from({ length: 3 }, (_, index) => lineItems[index] ?? createEmptyResolvedLineItem())
     .map((lineItem, index) => {
       const hasLineContent = Boolean(lineItem.productId)
       const renderSharedCell = index === 0 || hasLineContent
@@ -129,7 +132,8 @@ function buildDeliveryRowsHtml(
           <td>${renderValue(lineItem.productName === '/' ? '' : lineItem.productName)}</td>
           <td>${renderValue(lineItem.productSpecification === '/' ? '' : lineItem.productSpecification)}</td>
           <td>${renderValue(lineItem.productUnit === '/' ? '' : lineItem.productUnit)}</td>
-          <td>${renderValue(lineItem.shipmentQuantity)}</td>
+          <td>${renderValue(lineItem.deliveryTonnage)}</td>
+          <td>${renderValue(lineItem.deliveryQuantity)}</td>
           <td>${renderSharedCell ? renderValue(slash(sealNumber)) : '&nbsp;'}</td>
           <td class="paper-cell--wrap">${renderSharedCell ? renderValue(slash(deliveryNotes)) : '&nbsp;'}</td>
         </tr>
@@ -338,9 +342,7 @@ function buildDeliveryHtml(resolved: ResolvedDocumentDraft): string {
             </tr>
             <tr>
               <th>司机电话</th>
-              <td>${renderValue(slash(draft.driverPhone))}</td>
-              <th>司机身份证</th>
-              <td>${renderValue(slash(draft.driverIdCard))}</td>
+              <td colspan="3">${renderValue(slash(draft.driverPhone))}</td>
             </tr>
           </tbody>
         </table>
@@ -354,6 +356,7 @@ function buildDeliveryHtml(resolved: ResolvedDocumentDraft): string {
               <col class="delivery-sheet__col delivery-sheet__col--product" />
               <col class="delivery-sheet__col delivery-sheet__col--spec" />
               <col class="delivery-sheet__col delivery-sheet__col--unit" />
+              <col class="delivery-sheet__col delivery-sheet__col--tonnage" />
               <col class="delivery-sheet__col delivery-sheet__col--quantity" />
               <col class="delivery-sheet__col delivery-sheet__col--seal" />
               <col class="delivery-sheet__col delivery-sheet__col--notes" />
@@ -364,7 +367,8 @@ function buildDeliveryHtml(resolved: ResolvedDocumentDraft): string {
                 <th>品名</th>
                 <th>规格</th>
                 <th>单位</th>
-                <th>数量</th>
+                <th>送货吨数</th>
+                <th>送货件数</th>
                 <th>签封号</th>
                 <th>备注</th>
               </tr>
@@ -372,7 +376,7 @@ function buildDeliveryHtml(resolved: ResolvedDocumentDraft): string {
             <tbody>
               ${buildDeliveryRowsHtml(draft.lineItems, draft.sealNumber, draft.notes)}
               <tr class="delivery-sheet__total-row">
-                <td colspan="4">合计</td>
+                <td colspan="5">合计</td>
                 <td>${renderValue(draft.totalShipmentQuantity)}</td>
                 <td colspan="2">&nbsp;</td>
               </tr>
@@ -756,12 +760,13 @@ function buildStyles(): string {
     .delivery-sheet__col--receiver-title { width: 10%; }
     .delivery-sheet__col--mid { width: 18%; }
     .delivery-sheet__col--seq { width: 4%; }
-    .delivery-sheet__col--product { width: 25%; }
-    .delivery-sheet__col--spec { width: 12%; }
-    .delivery-sheet__col--unit { width: 7%; }
-    .delivery-sheet__col--quantity { width: 10%; }
-    .delivery-sheet__col--seal { width: 14%; }
-    .delivery-sheet__col--notes { width: 28%; }
+    .delivery-sheet__col--product { width: 23%; }
+    .delivery-sheet__col--spec { width: 11%; }
+    .delivery-sheet__col--unit { width: 6%; }
+    .delivery-sheet__col--tonnage { width: 9%; }
+    .delivery-sheet__col--quantity { width: 9%; }
+    .delivery-sheet__col--seal { width: 13%; }
+    .delivery-sheet__col--notes { width: 25%; }
 
     .delivery-sheet__detail tbody tr td {
       height: 1.08rem;

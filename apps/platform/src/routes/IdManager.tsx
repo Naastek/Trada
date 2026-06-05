@@ -1,13 +1,15 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { KeyRound, Search, ServerCog, ShieldCheck, UserPlus, X } from 'lucide-react'
+import { History, KeyRound, Search, ServerCog, ShieldCheck, UserPlus, X } from 'lucide-react'
 import type { ModuleGrant, ModuleKey } from '@trada/shared/moduleAccess'
 
 import {
   createAccount,
+  generateAccountTemporaryPassword,
   getBusinessPermissions,
   getModuleAccessStatus,
   getSystemConnections,
   listAccounts,
+  listLoginRecords,
   resetAccountPassword,
   setAccountProfile,
   setFormDeskCustomerPermissions,
@@ -19,6 +21,7 @@ import {
   type AccountWithGrants,
   type BusinessPermissions,
   type FormDeskBusinessPermissions,
+  type LoginRecord,
   type ModuleAccessStatus,
   type ModuleAccessStatusResponse,
   type ModuleConnectionDiagnostic,
@@ -29,6 +32,7 @@ import {
   type StokaRolePermissionItem,
 } from '../api'
 import { AccountTable } from '../components/AccountTable'
+import type { TemporaryPasswordRowState } from '../components/AccountTable'
 import { ToastMessage } from '../components/Toast'
 
 interface IdManagerProps {
@@ -163,9 +167,33 @@ function connectionStatusLabel(status: ModuleConnectionDiagnostic['status']) {
   return '连接失败'
 }
 
+function formatLoginTime(value: string) {
+  const date = new Date(value)
+
+  if (Number.isNaN(date.getTime())) {
+    return value
+  }
+
+  return new Intl.DateTimeFormat('zh-CN', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).format(date)
+}
+
+function formatTemporaryCredential(credential: TemporaryPasswordRowState['credential']) {
+  return `username: ${credential.username}\npassword: ${credential.password}`
+}
+
 export function IdManager({ currentAccount }: IdManagerProps) {
   const [accounts, setAccounts] = useState<AccountWithGrants[]>([])
   const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null)
+  const [temporaryPasswords, setTemporaryPasswords] = useState<Record<string, TemporaryPasswordRowState>>({})
+  const [resettingAccountId, setResettingAccountId] = useState<string | null>(null)
   const [hasUnsavedDetailChanges, setHasUnsavedDetailChanges] = useState(false)
   const [usernameFilter, setUsernameFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
@@ -298,6 +326,56 @@ export function IdManager({ currentAccount }: IdManagerProps) {
     }
   }
 
+  async function resetTemporaryPassword(account: AccountWithGrants) {
+    setResettingAccountId(account.id)
+    setError('')
+
+    try {
+      const response = await generateAccountTemporaryPassword(account.id)
+      setAccounts((currentAccounts) =>
+        currentAccounts.map((currentAccount) =>
+          currentAccount.id === response.account.id ? response.account : currentAccount,
+        ),
+      )
+      setTemporaryPasswords((currentPasswords) => ({
+        ...currentPasswords,
+        [account.id]: {
+          credential: response.credential,
+          copied: false,
+        },
+      }))
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : '临时密码生成失败')
+    } finally {
+      setResettingAccountId(null)
+    }
+  }
+
+  async function copyTemporaryPassword(account: AccountWithGrants) {
+    const temporaryPassword = temporaryPasswords[account.id]
+
+    if (!temporaryPassword) {
+      return
+    }
+
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error('clipboard unavailable')
+      }
+
+      await navigator.clipboard.writeText(formatTemporaryCredential(temporaryPassword.credential))
+      setTemporaryPasswords((currentPasswords) => ({
+        ...currentPasswords,
+        [account.id]: {
+          ...temporaryPassword,
+          copied: true,
+        },
+      }))
+    } catch {
+      setError('无法复制临时密码，请手动复制')
+    }
+  }
+
   const canCreateAccount = newUsername.trim().length >= 2 && newPassword.length >= 8 && !isCreating
 
   return (
@@ -317,6 +395,7 @@ export function IdManager({ currentAccount }: IdManagerProps) {
       </header>
 
       <SystemConnectionsPanel />
+      <LoginRecordsPanel />
 
       <section className="create-account-panel" aria-labelledby="create-account-title">
         <div className="section-title-row">
@@ -399,7 +478,12 @@ export function IdManager({ currentAccount }: IdManagerProps) {
         <section className="table-panel" aria-label="账号表格">
           <AccountTable
             accounts={filteredAccounts}
+            currentAccountId={currentAccount.id}
+            resettingAccountId={resettingAccountId}
             selectedAccountId={selectedAccountId}
+            temporaryPasswords={temporaryPasswords}
+            onCopyTemporaryPassword={(account) => void copyTemporaryPassword(account)}
+            onGenerateTemporaryPassword={(account) => void resetTemporaryPassword(account)}
             onSelect={(account) => void selectAccount(account)}
           />
         </section>
@@ -422,6 +506,80 @@ export function IdManager({ currentAccount }: IdManagerProps) {
           }}
         />
       </div>
+    </section>
+  )
+}
+
+function LoginRecordsPanel() {
+  const [records, setRecords] = useState<LoginRecord[]>([])
+  const [isLoading, setIsLoading] = useState(true)
+  const [message, setMessage] = useState('')
+
+  useEffect(() => {
+    let isCurrent = true
+
+    async function load() {
+      setIsLoading(true)
+      setMessage('')
+
+      try {
+        const response = await listLoginRecords()
+        if (!isCurrent) return
+        setRecords(response.records)
+      } catch (error) {
+        if (!isCurrent) return
+        setMessage(error instanceof Error ? error.message : '无法加载登录记录')
+      } finally {
+        if (isCurrent) {
+          setIsLoading(false)
+        }
+      }
+    }
+
+    void load()
+
+    return () => {
+      isCurrent = false
+    }
+  }, [])
+
+  return (
+    <section className="login-records-panel" aria-labelledby="login-records-title">
+      <div className="section-title-row">
+        <History aria-hidden="true" size={16} />
+        <div>
+          <h2 id="login-records-title">登录记录</h2>
+          <p className="summary-copy">最近 200 条成功登录</p>
+        </div>
+      </div>
+      {isLoading ? <p className="summary-copy">正在加载登录记录...</p> : null}
+      {message ? <p className="error-message">{message}</p> : null}
+      {!isLoading && !message && records.length === 0 ? <p className="empty-state">暂无登录记录。</p> : null}
+      {records.length > 0 ? (
+        <div className="table-wrap">
+          <table className="account-table login-records-table" aria-label="登录记录">
+            <thead>
+              <tr>
+                <th>登录时间</th>
+                <th>账号</th>
+                <th>用户代理</th>
+              </tr>
+            </thead>
+            <tbody>
+              {records.map((record) => (
+                <tr key={record.id}>
+                  <td>{formatLoginTime(record.loggedInAt)}</td>
+                  <td>
+                    <span className="account-display-name">{record.displayName || record.username}</span>
+                    <span className="account-name">{record.username}</span>
+                  </td>
+                  <td>{record.userAgent || '-'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
     </section>
   )
 }

@@ -29,6 +29,11 @@ export function Login({ onAuthenticated }: LoginProps) {
 
       const nextPath = safeNextPath(new URLSearchParams(window.location.search).get('next'))
 
+      if (response.account.mustChangePassword) {
+        onAuthenticated(response.account)
+        return
+      }
+
       if (nextPath) {
         window.location.assign(nextPath)
         return

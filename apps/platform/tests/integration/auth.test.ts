@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 
 import bcrypt from 'bcrypt'
 import request from 'supertest'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createApp } from '../../server/createApp'
 import { loadPlatformConfig } from '../../server/env'
@@ -59,6 +59,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  vi.useRealTimers()
   repository.close()
   await rm(tempDir, { recursive: true, force: true })
 })
@@ -88,6 +89,40 @@ describe('PassAuth platform auth API', () => {
     })
     expect(response.body.account).not.toHaveProperty('passwordHash')
     expect(cookieHeader(response)).toMatch(/passauth_test=.*HttpOnly/)
+    expect(cookieHeader(response)).toMatch(/Max-Age=3600/)
+  })
+
+  it('expires the current login after 1 hour without activity', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-05-01T00:00:00.000Z'))
+    await createAccount('idle-user', 'correct-password')
+    const app = createApp(repository, { sessionCookieName: 'passauth_test' })
+    const agent = request.agent(app)
+
+    await agent.post('/api/auth/login').send({ username: 'idle-user', password: 'correct-password' }).expect(200)
+
+    vi.setSystemTime(new Date('2026-05-01T01:00:01.000Z'))
+    await agent.get('/api/auth/me').expect(200, { account: null })
+  })
+
+  it('keeps the current login alive while the user continues making requests', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-05-01T00:00:00.000Z'))
+    await createAccount('active-user', 'correct-password')
+    const app = createApp(repository, { sessionCookieName: 'passauth_test' })
+    const agent = request.agent(app)
+
+    await agent.post('/api/auth/login').send({ username: 'active-user', password: 'correct-password' }).expect(200)
+
+    vi.setSystemTime(new Date('2026-05-01T00:59:30.000Z'))
+    await agent.get('/api/auth/me').expect(200)
+
+    vi.setSystemTime(new Date('2026-05-01T01:59:00.000Z'))
+    const activeResponse = await agent.get('/api/auth/me').expect(200)
+    expect(activeResponse.body.account).toMatchObject({ username: 'active-user' })
+
+    vi.setSystemTime(new Date('2026-05-01T02:59:01.000Z'))
+    await agent.get('/api/auth/me').expect(200, { account: null })
   })
 
   it('login fails for disabled account', async () => {
@@ -127,6 +162,53 @@ describe('PassAuth platform auth API', () => {
       .send({ username: 'merged-user', password: 'stoka-password' })
       .expect(200)
     await request(app).post('/api/auth/login').send({ username: 'merged-user', password: 'wrong-password' }).expect(401)
+  })
+
+  it('platform admins can list successful login records for all accounts', async () => {
+    await createAccount('admin', 'admin-password', { isPlatformAdmin: true })
+    const operator = await createAccount('operator', 'operator-password')
+    const app = createApp(repository, { sessionCookieName: 'passauth_test' })
+    const admin = request.agent(app)
+
+    await admin
+      .post('/api/auth/login')
+      .set('User-Agent', 'Admin Browser')
+      .send({ username: 'admin', password: 'admin-password' })
+      .expect(200)
+
+    await request(app)
+      .post('/api/auth/login')
+      .set('User-Agent', 'Operator Browser')
+      .send({ username: 'operator', password: 'operator-password' })
+      .expect(200)
+
+    const response = await admin.get('/api/passauth/login-records').expect(200)
+
+    expect(response.body.records).toEqual([
+      expect.objectContaining({
+        accountId: operator.id,
+        username: 'operator',
+        displayName: 'operator',
+        loggedInAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+        userAgent: 'Operator Browser',
+      }),
+      expect.objectContaining({
+        username: 'admin',
+        displayName: 'admin',
+        loggedInAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+        userAgent: 'Admin Browser',
+      }),
+    ])
+    expect(response.body.records[0]).not.toHaveProperty('passwordHash')
+  })
+
+  it('login records require a platform admin', async () => {
+    await createAccount('operator', 'correct-password')
+    const app = createApp(repository)
+    const operator = request.agent(app)
+
+    await operator.post('/api/auth/login').send({ username: 'operator', password: 'correct-password' }).expect(200)
+    await operator.get('/api/passauth/login-records').expect(403)
   })
 
   it('login rejects missing or null JSON bodies without a server error', async () => {

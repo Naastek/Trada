@@ -8,7 +8,8 @@ import type {
   SignatureLayerState,
 } from './types.js'
 
-const DETAIL_LINE_COUNT = 4
+const DETAIL_LINE_COUNT = 3
+const REDACTED_DRIVER_ID_CARD = '/'
 
 function slash(value: string | null | undefined): string {
   const normalized = value?.trim() ?? ''
@@ -18,7 +19,7 @@ function slash(value: string | null | undefined): string {
 
 function sumQuantities(lineItems: ResolvedDocumentLineItem[]): string {
   const total = lineItems.reduce((sum, item) => {
-    const numeric = Number.parseFloat(item.shipmentQuantity.replace(/[^\d.]/g, ''))
+    const numeric = Number.parseFloat(item.deliveryQuantity.replace(/[^\d.]/g, ''))
 
     return Number.isFinite(numeric) ? sum + numeric : sum
   }, 0)
@@ -38,6 +39,9 @@ function emptyLineItem(): ResolvedDocumentLineItem {
     driverPhone: '/',
     driverIdCard: '/',
     pickupTonnage: '/',
+    deliveryTonnage: '/',
+    pickupQuantity: '/',
+    deliveryQuantity: '/',
     shipmentQuantity: '/',
     pickupNotes: '/',
   }
@@ -71,6 +75,7 @@ function normalizeSignatureLayers(value?: Partial<SignatureLayerState>): Signatu
 function resolveLineItems(
   bootstrap: BootstrapPayload,
   draft: DraftFormValues,
+  options: { redactDriverIdCard?: boolean } = {},
 ): ResolvedDocumentLineItem[] {
   const source =
     draft.lineItems.length > 0
@@ -84,6 +89,9 @@ function resolveLineItems(
             driverPhone: draft.driverPhone,
             driverIdCard: draft.driverIdCard,
             pickupTonnage: draft.pickupTonnage,
+            deliveryTonnage: draft.deliveryTonnage,
+            pickupQuantity: draft.pickupQuantity,
+            deliveryQuantity: draft.deliveryQuantity,
             shipmentQuantity: draft.shipmentQuantity,
             pickupNotes: draft.pickupNotes,
           },
@@ -102,9 +110,12 @@ function resolveLineItems(
       vehicleType: slash(item.vehicleType),
       driverName: slash(item.driverName),
       driverPhone: slash(item.driverPhone),
-      driverIdCard: slash(item.driverIdCard),
+      driverIdCard: options.redactDriverIdCard ? REDACTED_DRIVER_ID_CARD : slash(item.driverIdCard),
       pickupTonnage: slash(item.pickupTonnage),
-      shipmentQuantity: slash(item.shipmentQuantity),
+      deliveryTonnage: slash(item.deliveryTonnage || item.pickupTonnage),
+      pickupQuantity: slash(item.pickupQuantity || item.shipmentQuantity),
+      deliveryQuantity: slash(item.deliveryQuantity || item.pickupQuantity || item.shipmentQuantity),
+      shipmentQuantity: slash(item.shipmentQuantity || item.pickupQuantity),
       pickupNotes: slash(item.pickupNotes),
     }
   })
@@ -118,7 +129,7 @@ function resolveLineItems(
 
 function pickPrimary(lineItems: ResolvedDocumentLineItem[]): ResolvedDocumentLineItem {
   return (
-    lineItems.find((item) => item.productId.trim() || item.shipmentQuantity !== '/') ??
+    lineItems.find((item) => item.productId.trim() || item.pickupQuantity !== '/' || item.deliveryQuantity !== '/') ??
     lineItems[0] ??
     emptyLineItem()
   )
@@ -141,8 +152,10 @@ export function resolveDocument(
     null
   const customer =
     bootstrap.masterData.customers.find((record) => record.id === draft.customerId) ?? null
-  const lineItems = resolveLineItems(bootstrap, draft)
-  const primary = pickPrimary(lineItems)
+  const pickupLineItems = resolveLineItems(bootstrap, draft)
+  const deliveryLineItems = resolveLineItems(bootstrap, draft, { redactDriverIdCard: true })
+  const pickupPrimary = pickPrimary(pickupLineItems)
+  const deliveryPrimary = pickPrimary(deliveryLineItems)
   const pickupServiceCompanyName = pickupServiceCompany?.name ?? ''
   const deliveryServiceCompanyName = deliveryServiceCompany?.name ?? ''
   const resolvedSignatureLayers = normalizeSignatureLayers(signatureLayers)
@@ -152,23 +165,24 @@ export function resolveDocument(
       title: '提货委托书（汽车自提）',
       upstreamCompanyName: slash(draft.upstreamCompanyName),
       serviceCompanyName: pickupServiceCompanyName,
-      vehicleNumber: slash(primary.vehicleNumber !== '/' ? primary.vehicleNumber : draft.vehicleNumber),
-      productName: primary.productName,
-      productSpecification: primary.productSpecification,
-      productUnit: primary.productUnit,
-      pickupTonnage: primary.pickupTonnage,
-      shipmentQuantity: primary.shipmentQuantity,
-      driverName: slash(primary.driverName !== '/' ? primary.driverName : draft.driverName),
-      driverPhone: slash(primary.driverPhone !== '/' ? primary.driverPhone : draft.driverPhone),
-      driverIdCard: slash(primary.driverIdCard !== '/' ? primary.driverIdCard : draft.driverIdCard),
+      vehicleNumber: slash(pickupPrimary.vehicleNumber !== '/' ? pickupPrimary.vehicleNumber : draft.vehicleNumber),
+      productName: pickupPrimary.productName,
+      productSpecification: pickupPrimary.productSpecification,
+      productUnit: pickupPrimary.productUnit,
+      pickupTonnage: pickupPrimary.pickupTonnage,
+      pickupQuantity: pickupPrimary.pickupQuantity,
+      shipmentQuantity: pickupPrimary.pickupQuantity,
+      driverName: slash(pickupPrimary.driverName !== '/' ? pickupPrimary.driverName : draft.driverName),
+      driverPhone: slash(pickupPrimary.driverPhone !== '/' ? pickupPrimary.driverPhone : draft.driverPhone),
+      driverIdCard: slash(pickupPrimary.driverIdCard !== '/' ? pickupPrimary.driverIdCard : draft.driverIdCard),
       pickupDate: slash(draft.pickupDate),
       pickupWarehouseName: slash(draft.pickupWarehouseName),
-      pickupNotes: primary.pickupNotes,
+      pickupNotes: pickupPrimary.pickupNotes,
       contractNumber: slash(draft.upstreamContractNumber),
       fillDate: slash(draft.fillDate),
       operatorName: slash(bootstrap.documentDefaults.operatorName),
       operatorPhone: slash(bootstrap.documentDefaults.operatorPhone),
-      lineItems,
+      lineItems: pickupLineItems,
       signatureLayers: resolvedSignatureLayers,
     },
     deliveryDocument: {
@@ -185,19 +199,21 @@ export function resolveDocument(
       receiverPhone: slash(draft.receiverPhone),
       receiverAddress: slash(draft.receiverAddress),
       customerReceivingTime: slash(draft.customerReceivingTime),
-      productName: primary.productName,
-      productSpecification: primary.productSpecification,
-      productUnit: primary.productUnit,
-      shipmentQuantity: primary.shipmentQuantity,
-      vehicleNumber: slash(primary.vehicleNumber !== '/' ? primary.vehicleNumber : draft.vehicleNumber),
-      vehicleType: slash(primary.vehicleType !== '/' ? primary.vehicleType : draft.vehicleType),
-      driverName: slash(primary.driverName !== '/' ? primary.driverName : draft.driverName),
-      driverPhone: slash(primary.driverPhone !== '/' ? primary.driverPhone : draft.driverPhone),
-      driverIdCard: slash(primary.driverIdCard !== '/' ? primary.driverIdCard : draft.driverIdCard),
+      productName: deliveryPrimary.productName,
+      productSpecification: deliveryPrimary.productSpecification,
+      productUnit: deliveryPrimary.productUnit,
+      deliveryTonnage: deliveryPrimary.deliveryTonnage,
+      deliveryQuantity: deliveryPrimary.deliveryQuantity,
+      shipmentQuantity: deliveryPrimary.deliveryQuantity,
+      vehicleNumber: slash(deliveryPrimary.vehicleNumber !== '/' ? deliveryPrimary.vehicleNumber : draft.vehicleNumber),
+      vehicleType: slash(deliveryPrimary.vehicleType !== '/' ? deliveryPrimary.vehicleType : draft.vehicleType),
+      driverName: slash(deliveryPrimary.driverName !== '/' ? deliveryPrimary.driverName : draft.driverName),
+      driverPhone: slash(deliveryPrimary.driverPhone !== '/' ? deliveryPrimary.driverPhone : draft.driverPhone),
+      driverIdCard: REDACTED_DRIVER_ID_CARD,
       sealNumber: slash(draft.sealNumber),
       notes: slash(draft.deliveryNotes),
-      lineItems,
-      totalShipmentQuantity: sumQuantities(lineItems),
+      lineItems: deliveryLineItems,
+      totalShipmentQuantity: sumQuantities(deliveryLineItems),
       signatureLayers: resolvedSignatureLayers,
     },
   }

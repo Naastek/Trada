@@ -295,14 +295,14 @@ describe('PassAuth module grants', () => {
       },
     })
 
-    expect(repository.listAuditLogs()).toEqual([
+    expect(repository.listAuditLogs().find((log) => log.action === 'start_permission_debug_session')).toEqual(
       expect.objectContaining({
         actorAccountId: actor.id,
         targetAccountId: target.id,
         action: 'start_permission_debug_session',
         moduleKey: 'stoka',
       }),
-    ])
+    )
   })
 
   it('does not apply a permission debug token across modules', async () => {

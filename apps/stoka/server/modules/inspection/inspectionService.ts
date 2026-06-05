@@ -35,10 +35,7 @@ function dateRange(from: string, to: string) {
 }
 
 export async function getSkuTrend(pool: Queryable, query: Record<string, unknown>) {
-  const productId = String(query.productId ?? '')
-  if (!productId) {
-    badRequest('请选择 SKU')
-  }
+  const productId = query.productId ? String(query.productId) : null
   const from = requiredDate(query.from, '开始日期')
   const to = requiredDate(query.to, '结束日期')
   const customerId = query.customerId ? String(query.customerId) : null
@@ -49,7 +46,7 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
   const opening = await pool.query<{ qty: string }>(
     `select coalesce(sum(on_hand_qty_ton - allocated_qty_ton - frozen_qty_ton), 0) as qty
      from inventories i
-     where i.product_id = $1
+     where ($1::text is null or i.product_id = $1)
        and i.status = 'normal'
        and ($2::text is null or i.warehouse_id = $2)`,
     openingValues,
@@ -58,7 +55,7 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
   const openingSnapshot = await pool.query<{ count: string }>(
     `select count(*)::int as count
      from inventory_snapshots snap
-     where snap.product_id = $1
+     where ($1::text is null or snap.product_id = $1)
        and snap.snapshot_at::date <= $2
        and ($3::text is null or snap.warehouse_id = $3)`,
     snapshotValues,
@@ -79,7 +76,7 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
     `select p.plan_start_date, p.plan_end_date, s.split_qty_ton, s.buffered_qty_ton
      from customer_plan_splits s
      join customer_plans p on p.id = s.plan_id
-     where p.product_id = $1
+     where ($1::text is null or p.product_id = $1)
        and p.status = 'active'
        and p.plan_start_date <= $3
        and p.plan_end_date >= $2
@@ -115,7 +112,7 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
   const orderRows = await pool.query<DailyQtyRow>(
     `select outbound_date as date, coalesce(sum(qty_ton), 0) as qty
      from actual_pickups
-     where product_id = $1
+     where ($1::text is null or product_id = $1)
        and status = 'posted'
        and outbound_date >= $2
        and outbound_date <= $3
@@ -129,7 +126,7 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
   const inboundRows = await pool.query<DailyQtyRow>(
     `select coalesce(expected_warehouse_date, expected_available_date) as date, coalesce(sum(quantity_ton), 0) as qty
      from shipments
-     where product_id = $1
+     where ($1::text is null or product_id = $1)
        and status not in ('cancelled', 'deleted')
        and coalesce(expected_warehouse_date, expected_available_date) >= $2
        and coalesce(expected_warehouse_date, expected_available_date) <= $3
@@ -141,16 +138,26 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
 
   let inventoryBalance = toNumber(opening.rows[0]?.qty)
   const points = dates.map((date) => {
-    inventoryBalance += inboundByDate.get(date) ?? 0
-    inventoryBalance -= orderByDate.get(date) ?? 0
-    const customerOrderQtyTon = toFixedTon(orderByDate.get(date) ?? 0)
+    const openingBalance = inventoryBalance
+    const inboundQty = inboundByDate.get(date) ?? 0
+    const plannedQty = plannedByDate.get(date) ?? 0
+    const customerOrderQty = orderByDate.get(date) ?? 0
+    const uncoveredPlannedQty = Math.max(plannedQty - customerOrderQty, 0)
+    const projectedDemandQty = customerOrderQty + uncoveredPlannedQty
+    inventoryBalance += inboundQty
+    inventoryBalance -= projectedDemandQty
+    const customerOrderQtyTon = toFixedTon(customerOrderQty)
     return {
       date,
-      plannedQtyTon: toFixedTon(plannedByDate.get(date) ?? 0),
+      openingBalanceQtyTon: toFixedTon(openingBalance),
+      plannedQtyTon: toFixedTon(plannedQty),
       bufferedPlannedQtyTon: toFixedTon(bufferedByDate.get(date) ?? 0),
       customerOrderQtyTon,
       actualPickupQtyTon: customerOrderQtyTon,
-      inboundQtyTon: toFixedTon(inboundByDate.get(date) ?? 0),
+      uncoveredPlannedQtyTon: toFixedTon(uncoveredPlannedQty),
+      projectedDemandQtyTon: toFixedTon(projectedDemandQty),
+      inboundQtyTon: toFixedTon(inboundQty),
+      netChangeQtyTon: toFixedTon(inboundQty - projectedDemandQty),
       inventoryBalanceQtyTon: toFixedTon(inventoryBalance),
     }
   })

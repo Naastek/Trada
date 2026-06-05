@@ -41,7 +41,6 @@ async function shipmentWorkbook(rows: unknown[][]): Promise<Buffer> {
   sheet.addRow([
     '供应编号',
     '船只编号',
-    '起运地',
     '到港港口',
     '目标仓库',
     '产品名称',
@@ -51,9 +50,11 @@ async function shipmentWorkbook(rows: unknown[][]): Promise<Buffer> {
     '实际开船日期',
     '预计到港日期',
     '实际到港日期',
-    '清关天数',
-    'CIQ 发证天数',
-    '港到仓天数',
+    '可能延迟到港天数',
+    '清关时间天数',
+    '海关抽检查验天数',
+    'CIQ 发证过程天数',
+    '港口运输入仓天数',
     '状态',
     '备注',
   ])
@@ -83,6 +84,35 @@ describe('shipment xlsx import', () => {
       expect(Number(response.headers['content-length'])).toBe(response.body.length)
       expect(workbook.worksheets[0]?.rowCount).toBeGreaterThan(0)
     }
+  })
+
+  it('downloads future supply templates with the six shipment timing parameters', async () => {
+    const { app } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    const response = await agent.get('/api/shipments/template').buffer(true).parse(parseBinary).expect(200)
+    const workbook = await loadWorkbook(response.body)
+
+    expect(visibleHeaders(workbook.worksheets[0]!)).toEqual([
+      '供应编号',
+      '船只编号',
+      '到港港口',
+      '目标仓库',
+      '产品名称',
+      '数量吨',
+      '计划生产日期',
+      '预计开船日期',
+      '实际开船日期',
+      '预计到港日期',
+      '实际到港日期',
+      '可能延迟到港天数',
+      '清关时间天数',
+      '海关抽检查验天数',
+      'CIQ 发证过程天数',
+      '港口运输入仓天数',
+      '状态',
+      '备注',
+    ])
   })
 
   it('downloads customer-scoped planning and order templates without internal columns', async () => {
@@ -169,7 +199,6 @@ describe('shipment xlsx import', () => {
       [
         'SUP-XLSX-ID',
         'VESSEL-XLSX-ID',
-        '印尼',
         '上海',
         '上海仓',
         '土维艺起酥油',
@@ -179,7 +208,9 @@ describe('shipment xlsx import', () => {
         '',
         '2026-08-01',
         '',
+        0,
         1,
+        0,
         1,
         1,
         'planned',
@@ -188,7 +219,6 @@ describe('shipment xlsx import', () => {
       [
         '',
         'VESSEL-XLSX-NEW',
-        '印尼',
         '上海',
         '上海仓',
         '土维艺起酥油',
@@ -198,7 +228,9 @@ describe('shipment xlsx import', () => {
         '',
         '2026-08-10',
         '',
+        0,
         1,
+        0,
         1,
         1,
         'planned',
@@ -257,14 +289,14 @@ describe('shipment xlsx import', () => {
     const response = await agent.get('/api/shipments/template').buffer(true).parse(parseBinary).expect(200)
     const workbook = await loadWorkbook(response.body)
     const sheet = workbook.worksheets[0]
-    expect(sheet.getColumn(18).hidden).toBe(true)
-    expect(sheet.getRow(1).getCell(18).value).toBe('产品系统ID')
+    expect(sheet.getColumn(19).hidden).toBe(true)
+    expect(sheet.getRow(1).getCell(19).value).toBe('产品系统ID')
     let foundDuplicateProductRow = false
     for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber += 1) {
       const row = sheet.getRow(rowNumber)
-      if (row.getCell(1).value === 'SUP-DUP-SHIPMENT' && row.getCell(18).value === 'SKU-DUP-SHIPMENT') {
-        row.getCell(7).value = 14
-        row.getCell(17).value = '隐藏 ID 回传'
+      if (row.getCell(1).value === 'SUP-DUP-SHIPMENT' && row.getCell(19).value === 'SKU-DUP-SHIPMENT') {
+        row.getCell(6).value = 14
+        row.getCell(18).value = '隐藏 ID 回传'
         foundDuplicateProductRow = true
         break
       }
@@ -308,7 +340,6 @@ describe('shipment xlsx import', () => {
       [
         '',
         'VESSEL-XLSX-BKEY',
-        '印尼',
         '上海',
         '上海仓',
         '土维艺起酥油',
@@ -318,7 +349,9 @@ describe('shipment xlsx import', () => {
         '',
         '20260901',
         '',
+        0,
         1,
+        0,
         1,
         1,
         'planned',
@@ -368,7 +401,6 @@ describe('shipment xlsx import', () => {
       [
         'SUP-XLSX-NEW-CODE',
         'VESSEL-XLSX-RECODE',
-        '印尼',
         '上海',
         '上海仓',
         '土维艺起酥油',
@@ -378,7 +410,9 @@ describe('shipment xlsx import', () => {
         '',
         '20260910',
         '',
+        0,
         1,
+        0,
         1,
         1,
         'planned',

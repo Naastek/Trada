@@ -83,12 +83,11 @@ const formDeskCompatibleUsers = [
 ] as const
 
 const defaultParameters = [
-  ['production_days', 15, '上游准备周期', 'time'],
-  ['ocean_days', 30, '海运周期', 'time'],
-  ['customs_days', 7, '清关周期', 'time'],
-  ['port_to_warehouse_days', 3, '港到仓周期', 'time'],
-  ['ciq_days', 0, 'CIQ 发证周期', 'time'],
-  ['use_business_days_for_clearance', true, '清关和 CIQ 使用工作日', 'time'],
+  ['arrival_delay_days', 0, '可能延迟到港天数', 'time'],
+  ['customs_days', 7, '清关时间天数', 'time'],
+  ['customs_inspection_days', 0, '海关抽检查验天数', 'time'],
+  ['ciq_days', 0, 'CIQ 发证过程天数', 'time'],
+  ['port_to_warehouse_days', 3, '港口运输入仓天数', 'time'],
   ['safety_stock_ratio', 10, '默认安全库存比例', 'inventory'],
   ['planning_buffer_pct', 120, '计划安全库存放大比例', 'inventory'],
   ['alert_runway_warning_days', 14, '库存见底预警天数 (P1)', 'alert'],

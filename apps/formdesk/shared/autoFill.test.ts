@@ -73,6 +73,8 @@ describe('recognizeDraftFromRawInput', () => {
     expect(result.draftValues.destinationName).toBe('武汉')
     expect(result.draftValues.receiverWarehouseName).toBe('武汉')
     expect(result.draftValues.vehicleNumber).toBe('沪A12345')
+    expect(result.draftValues.driverIdCard).toBe('310101199001011234')
+    expect(result.draftValues.lineItems[0].driverIdCard).toBe('310101199001011234')
     expect(result.draftValues.shipmentQuantity).toBe('1875')
     expect(result.draftValues.pickupTonnage).toBe('30吨')
     expect(result.stats.recognizedCount).toBe(11)
@@ -155,6 +157,38 @@ describe('recognizeDraftFromRawInput', () => {
     expect(result.draftValues.lineItems[0].pickupTonnage).toBe('30吨')
   })
 
+  it('uses loaded package count for pickup values while delivery keeps shipment quantity', () => {
+    const result = recognizeDraftFromRawInput(
+      bootstrap,
+      createBlankDraftValues(bootstrap),
+      `产品：起酥油
+提货日期：4月2日
+起止地：青岛-徐州
+装运数量：1875件
+备注：随货 COA
+本车实装1800件，需要换纸箱75个`,
+    )
+
+    expect(result.draftValues.productId).toBe('product-butter')
+    expect(result.draftValues.deliveryNotes).toBe('随货 COA')
+    expect(result.draftValues.shipmentQuantity).toBe('1800')
+    expect(result.draftValues.pickupQuantity).toBe('1800')
+    expect(result.draftValues.deliveryQuantity).toBe('1875')
+    expect(result.draftValues.pickupTonnage).toBe('28.8吨')
+    expect(result.draftValues.deliveryTonnage).toBe('30吨')
+    expect(result.draftValues.lineItems[0]).toMatchObject({
+      pickupQuantity: '1800',
+      deliveryQuantity: '1875',
+      pickupTonnage: '28.8吨',
+      deliveryTonnage: '30吨',
+      isPickupQuantityManual: true,
+      isDeliveryQuantityManual: true,
+      isDeliveryTonnageManual: false,
+    })
+    expect(result.stats.recognizedCount).toBe(6)
+    expect(result.stats.matchedCount).toBe(6)
+  })
+
   it('recognizes labeled remarks into delivery notes', () => {
     const result = recognizeDraftFromRawInput(
       bootstrap,
@@ -169,6 +203,20 @@ describe('recognizeDraftFromRawInput', () => {
     expect(result.draftValues.deliveryNotes).toBe('随货 COA')
     expect(result.stats.recognizedCount).toBe(5)
     expect(result.stats.matchedCount).toBe(5)
+  })
+
+  it('recognizes labeled remarks pasted directly after the previous field', () => {
+    const result = recognizeDraftFromRawInput(
+      bootstrap,
+      createBlankDraftValues(bootstrap, new Date('2026-04-27T12:00:00+08:00')),
+      `产品：起酥油
+提货日期：4月2日
+起止地：青岛-徐州
+装运数量：1875件
+铅封号：(1个)备注：随货 COA`,
+    )
+
+    expect(result.draftValues.deliveryNotes).toBe('随货 COA')
   })
 
   it('does not fill an empty vehicle type from the next labeled field', () => {
@@ -195,5 +243,7 @@ describe('recognizeDraftFromRawInput', () => {
     expect(result.draftValues.shipmentQuantity).toBe('1875')
     expect(result.draftValues.lineItems[0].shipmentQuantity).toBe('1875')
     expect(result.draftValues.driverName).toBe('李德彬')
+    expect(result.draftValues.driverIdCard).toBe('372926198610073915')
+    expect(result.draftValues.lineItems[0].driverIdCard).toBe('372926198610073915')
   })
 })

@@ -167,16 +167,19 @@ export type ShipmentRow = {
   etd: string | null
   atd: string | null
   ata: string | null
-  production_days: number
-  ocean_days: number
+  arrival_delay_days: number
   customs_days: number
+  customs_inspection_days: number
   ciq_days: number
   expected_arrival_date: string | null
   expected_customs_complete_date: string | null
+  expected_customs_inspection_complete_date: string | null
   expected_ciq_certification_date: string | null
   expected_warehouse_date: string | null
   port_to_warehouse_days: number
   expected_available_date: string
+  inventory_reminder_notified_at: string | null
+  inventory_reminder_notified_by: string | null
   status: string
   remark: string | null
   updated_at: string

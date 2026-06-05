@@ -1,6 +1,6 @@
 import type { BootstrapPayload, DraftFormValues, DraftLineItem, ProductRecord, WarehouseRecord } from './types.js'
 
-const DETAIL_LINE_COUNT = 4
+const DETAIL_LINE_COUNT = 3
 export const DEFAULT_ARRIVAL_OFFSET_DAYS = 1
 const MS_PER_DAY = 24 * 60 * 60 * 1000
 
@@ -91,6 +91,9 @@ export function createEmptyLineItem(): DraftLineItem {
     driverPhone: '',
     driverIdCard: '',
     pickupTonnage: '',
+    deliveryTonnage: '',
+    pickupQuantity: '',
+    deliveryQuantity: '',
     shipmentQuantity: '',
     pickupNotes: '',
   }
@@ -141,6 +144,18 @@ export function calculatePickupTonnage(
   }
 
   return formatTons((quantity * kilogramsPerUnit) / 1000)
+}
+
+function isManualFlag(value: unknown): boolean {
+  return value === true
+}
+
+function hasOwnString<T extends object>(source: T, key: keyof T): boolean {
+  return typeof source[key] === 'string'
+}
+
+function shouldTreatAsManual(value: string, fallback: string, flag: unknown): boolean {
+  return isManualFlag(flag) || (value.trim() !== '' && value !== fallback)
 }
 
 function pickExistingId<T extends { id: string }>(records: T[], current: string): string {
@@ -288,22 +303,48 @@ export function normalizeLineItems(
             driverPhone: current?.driverPhone ?? '',
             driverIdCard: current?.driverIdCard ?? '',
             pickupTonnage: current?.pickupTonnage ?? '',
+            deliveryTonnage: current?.deliveryTonnage ?? '',
+            pickupQuantity: current?.pickupQuantity ?? '',
+            deliveryQuantity: current?.deliveryQuantity ?? '',
             shipmentQuantity: current?.shipmentQuantity ?? '',
             pickupNotes: current?.pickupNotes ?? '',
           },
         ]
 
-  const normalized = source.slice(0, DETAIL_LINE_COUNT).map((item) => ({
-    productId: pickExistingId(bootstrap.masterData.products, item.productId ?? ''),
-    vehicleNumber: item.vehicleNumber ?? '',
-    vehicleType: item.vehicleType ?? '',
-    driverName: item.driverName ?? '',
-    driverPhone: item.driverPhone ?? '',
-    driverIdCard: item.driverIdCard ?? '',
-    pickupTonnage: item.pickupTonnage ?? '',
-    shipmentQuantity: item.shipmentQuantity ?? '',
-    pickupNotes: item.pickupNotes ?? '',
-  }))
+  const normalized: DraftLineItem[] = source.slice(0, DETAIL_LINE_COUNT).map((item) => {
+    const shipmentQuantity = item.shipmentQuantity ?? ''
+    const pickupQuantity = item.pickupQuantity ?? shipmentQuantity
+    const deliveryQuantity = (item.deliveryQuantity ?? shipmentQuantity) || pickupQuantity
+    const pickupTonnage = item.pickupTonnage ?? ''
+    const deliveryTonnage = item.deliveryTonnage ?? pickupTonnage
+
+    return {
+      productId: pickExistingId(bootstrap.masterData.products, item.productId ?? ''),
+      vehicleNumber: item.vehicleNumber ?? '',
+      vehicleType: item.vehicleType ?? '',
+      driverName: item.driverName ?? '',
+      driverPhone: item.driverPhone ?? '',
+      driverIdCard: item.driverIdCard ?? '',
+      pickupTonnage,
+      deliveryTonnage,
+      pickupQuantity,
+      deliveryQuantity,
+      shipmentQuantity: pickupQuantity || shipmentQuantity,
+      pickupNotes: item.pickupNotes ?? '',
+      isPickupTonnageManual: isManualFlag(item.isPickupTonnageManual),
+      isDeliveryTonnageManual: shouldTreatAsManual(
+        deliveryTonnage,
+        pickupTonnage,
+        item.isDeliveryTonnageManual,
+      ),
+      isPickupQuantityManual: isManualFlag(item.isPickupQuantityManual),
+      isDeliveryQuantityManual: shouldTreatAsManual(
+        deliveryQuantity,
+        pickupQuantity,
+        item.isDeliveryQuantityManual,
+      ),
+    }
+  })
 
   while (normalized.length < DETAIL_LINE_COUNT) {
     normalized.push(createEmptyLineItem())
@@ -319,18 +360,60 @@ export function syncDraftFromLineItems(
   const lineItems = values.lineItems.map((item, index) => {
     const productId = item.productId || (index === 0 ? values.productId : '')
     const product = bootstrap?.masterData.products.find((record) => record.id === productId) ?? null
-    const calculatedTonnage = calculatePickupTonnage(product, item.shipmentQuantity || values.shipmentQuantity)
+    const itemHasPickupQuantity = hasOwnString(item, 'pickupQuantity')
+    const itemHasDeliveryQuantity = hasOwnString(item, 'deliveryQuantity')
+    const legacyQuantity = item.shipmentQuantity || (index === 0 ? values.shipmentQuantity : '')
+    const pickupQuantity =
+      itemHasPickupQuantity && item.pickupQuantity.trim()
+        ? item.pickupQuantity
+        : legacyQuantity || (index === 0 ? values.pickupQuantity : '')
+    const deliveryQuantityManual =
+      isManualFlag(item.isDeliveryQuantityManual) && itemHasDeliveryQuantity
+    const deliveryQuantity = deliveryQuantityManual ? item.deliveryQuantity : pickupQuantity
+    const calculatedPickupTonnage = calculatePickupTonnage(product, pickupQuantity)
+    const calculatedDeliveryTonnage = calculatePickupTonnage(product, deliveryQuantity)
+    const pickupTonnageManual =
+      isManualFlag(item.isPickupTonnageManual) && item.pickupTonnage.trim() !== ''
+    const pickupTonnage = pickupTonnageManual
+      ? item.pickupTonnage
+      : calculatedPickupTonnage || item.pickupTonnage
+    const deliveryTonnageManual =
+      isManualFlag(item.isDeliveryTonnageManual) &&
+      typeof item.deliveryTonnage === 'string'
+    const deliveryTonnage = deliveryTonnageManual
+      ? item.deliveryTonnage
+      : deliveryQuantityManual
+        ? calculatedDeliveryTonnage || item.deliveryTonnage || pickupTonnage
+        : pickupTonnage
 
     return {
       ...item,
       productId,
-      pickupTonnage: calculatedTonnage || item.pickupTonnage,
+      pickupTonnage,
+      deliveryTonnage,
+      pickupQuantity,
+      deliveryQuantity,
+      shipmentQuantity: pickupQuantity || legacyQuantity,
+      isPickupTonnageManual: pickupTonnageManual,
+      isDeliveryTonnageManual: deliveryTonnageManual,
+      isPickupQuantityManual: isManualFlag(item.isPickupQuantityManual) && pickupQuantity.trim() !== '',
+      isDeliveryQuantityManual: deliveryQuantityManual,
     }
   })
   const primary =
-    lineItems.find((item) => item.productId.trim() || item.shipmentQuantity.trim()) ??
+    lineItems.find((item) => item.productId.trim() || item.pickupQuantity.trim() || item.shipmentQuantity.trim()) ??
     lineItems[0] ??
     createEmptyLineItem()
+  const primaryProduct =
+    bootstrap?.masterData.products.find((record) => record.id === (primary.productId || values.productId)) ??
+    null
+  const primaryPickupQuantity = primary.pickupQuantity || primary.shipmentQuantity || values.pickupQuantity || values.shipmentQuantity
+  const primaryPickupTonnage =
+    primary.pickupTonnage ||
+    calculatePickupTonnage(primaryProduct, primaryPickupQuantity) ||
+    values.pickupTonnage
+  const primaryDeliveryQuantity = primary.deliveryQuantity || primaryPickupQuantity || values.deliveryQuantity
+  const primaryDeliveryTonnage = primary.deliveryTonnage || primaryPickupTonnage || values.deliveryTonnage
 
   return {
     ...values,
@@ -341,11 +424,11 @@ export function syncDraftFromLineItems(
     driverName: primary.driverName || values.driverName,
     driverPhone: primary.driverPhone || values.driverPhone,
     driverIdCard: primary.driverIdCard || values.driverIdCard,
-    pickupTonnage: primary.pickupTonnage || calculatePickupTonnage(
-      bootstrap?.masterData.products.find((record) => record.id === (primary.productId || values.productId)),
-      primary.shipmentQuantity || values.shipmentQuantity,
-    ) || values.pickupTonnage,
-    shipmentQuantity: primary.shipmentQuantity || values.shipmentQuantity,
+    pickupTonnage: primaryPickupTonnage,
+    deliveryTonnage: primaryDeliveryTonnage,
+    pickupQuantity: primaryPickupQuantity,
+    deliveryQuantity: primaryDeliveryQuantity,
+    shipmentQuantity: primaryPickupQuantity || values.shipmentQuantity,
     pickupNotes: primary.pickupNotes || values.pickupNotes,
   }
 }
@@ -377,6 +460,9 @@ export function createBlankDraftValues(
     arrivalDate: calculateArrivalDate(today),
     fillDate: today,
     pickupTonnage: '',
+    deliveryTonnage: '',
+    pickupQuantity: '',
+    deliveryQuantity: '',
     shipmentQuantity: '',
     sealNumber: '',
     upstreamContractNumber: '',

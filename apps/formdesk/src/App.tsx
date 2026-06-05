@@ -146,7 +146,8 @@ const RAW_INPUT_TEMPLATE = `产品：
 身份证：
 运价：
 铅封号：？个
-备注：随货 COA`
+备注：随货 COA
+本车实装*件，需要换纸箱*个`
 
 const BLANK_PREVIEW_VALUE = '\u200b'
 const APP_NAME = 'FormDesk'
@@ -174,6 +175,9 @@ const PREVIEW_FIELDS: PreviewEditableField[] = [
   'arrivalDate',
   'fillDate',
   'pickupTonnage',
+  'deliveryTonnage',
+  'pickupQuantity',
+  'deliveryQuantity',
   'shipmentQuantity',
   'sealNumber',
   'upstreamContractNumber',
@@ -658,6 +662,9 @@ function createBlankPreviewLineItem(): ResolvedDocumentLineItem {
     driverPhone: BLANK_PREVIEW_VALUE,
     driverIdCard: BLANK_PREVIEW_VALUE,
     pickupTonnage: BLANK_PREVIEW_VALUE,
+    deliveryTonnage: BLANK_PREVIEW_VALUE,
+    pickupQuantity: BLANK_PREVIEW_VALUE,
+    deliveryQuantity: BLANK_PREVIEW_VALUE,
     shipmentQuantity: BLANK_PREVIEW_VALUE,
     pickupNotes: BLANK_PREVIEW_VALUE,
   }
@@ -685,7 +692,7 @@ function createSigningPresetPreviewLayers(form: SigningPresetInput): SignatureLa
 }
 
 function createBlankSigningPreviewDraft(signatureLayers: SignatureLayerState): ResolvedDocumentDraft {
-  const lineItems = Array.from({ length: 4 }, createBlankPreviewLineItem)
+  const lineItems = Array.from({ length: 3 }, createBlankPreviewLineItem)
 
   return {
     pickupDocument: {
@@ -697,6 +704,7 @@ function createBlankSigningPreviewDraft(signatureLayers: SignatureLayerState): R
       productSpecification: BLANK_PREVIEW_VALUE,
       productUnit: BLANK_PREVIEW_VALUE,
       pickupTonnage: BLANK_PREVIEW_VALUE,
+      pickupQuantity: BLANK_PREVIEW_VALUE,
       shipmentQuantity: BLANK_PREVIEW_VALUE,
       driverName: BLANK_PREVIEW_VALUE,
       driverPhone: BLANK_PREVIEW_VALUE,
@@ -728,6 +736,8 @@ function createBlankSigningPreviewDraft(signatureLayers: SignatureLayerState): R
       productName: BLANK_PREVIEW_VALUE,
       productSpecification: BLANK_PREVIEW_VALUE,
       productUnit: BLANK_PREVIEW_VALUE,
+      deliveryTonnage: BLANK_PREVIEW_VALUE,
+      deliveryQuantity: BLANK_PREVIEW_VALUE,
       shipmentQuantity: BLANK_PREVIEW_VALUE,
       vehicleNumber: BLANK_PREVIEW_VALUE,
       vehicleType: BLANK_PREVIEW_VALUE,
@@ -770,6 +780,9 @@ function createGuestDemoDraft(bootstrap: BootstrapPayload): DraftFormValues {
     driverPhone: '13800000001',
     driverIdCard: '310101199001011234',
     pickupTonnage: '30吨',
+    deliveryTonnage: '30吨',
+    pickupQuantity: '1875',
+    deliveryQuantity: '1875',
     shipmentQuantity: '1875',
   }
 
@@ -795,6 +808,9 @@ function createGuestDemoDraft(bootstrap: BootstrapPayload): DraftFormValues {
       driverPhone: lineItem.driverPhone,
       driverIdCard: lineItem.driverIdCard,
       pickupTonnage: lineItem.pickupTonnage,
+      deliveryTonnage: lineItem.deliveryTonnage,
+      pickupQuantity: lineItem.pickupQuantity,
+      deliveryQuantity: lineItem.deliveryQuantity,
       shipmentQuantity: lineItem.shipmentQuantity,
       sealNumber: '1个',
       upstreamContractNumber: upstreamContract?.contractNumber ?? '',
@@ -1425,7 +1441,7 @@ function DraftWorkbench({
 
     return attentionMissingFields.includes(label) ? 'optional' : false
   }
-  const hasLineMissing = ['产品', '车牌号', '司机'].some((label) => hasMissingField(label))
+  const hasLineMissing = ['产品'].some((label) => hasMissingField(label))
   const lineControlClass = (label: string, index: number) =>
     index === 0 && hasMissingField(label) ? 'line-item__control--missing' : undefined
   const upstreamContracts = filterContracts(bootstrap.masterData.contracts, 'upstream')
@@ -1478,6 +1494,9 @@ function DraftWorkbench({
       arrivalDate: draft.arrivalDate,
       fillDate: draft.fillDate,
       pickupTonnage: draft.pickupTonnage,
+      deliveryTonnage: draft.deliveryTonnage,
+      pickupQuantity: draft.pickupQuantity,
+      deliveryQuantity: draft.deliveryQuantity,
       shipmentQuantity: draft.shipmentQuantity,
       sealNumber: draft.sealNumber,
       upstreamContractNumber: draft.upstreamContractNumber,
@@ -1614,6 +1633,9 @@ function DraftWorkbench({
       driverName: 'driverName',
       driverPhone: 'driverPhone',
       driverIdCard: 'driverIdCard',
+      pickupQuantity: 'pickupQuantity',
+      deliveryQuantity: 'deliveryQuantity',
+      deliveryTonnage: 'deliveryTonnage',
     }
     const lineField = lineFieldMap[key]
 
@@ -1647,9 +1669,52 @@ function DraftWorkbench({
     }
 
     const nextLineItems = [...draft.lineItems]
+    const manualFlags: Partial<DraftLineItem> =
+      field === 'pickupTonnage'
+        ? { isPickupTonnageManual: value.trim().length > 0 }
+        : field === 'deliveryTonnage'
+          ? { isDeliveryTonnageManual: true }
+          : field === 'pickupQuantity'
+            ? { isPickupQuantityManual: value.trim().length > 0 }
+            : field === 'deliveryQuantity'
+              ? { isDeliveryQuantityManual: true }
+              : {}
+
     nextLineItems[index] = {
       ...(nextLineItems[index] ?? createEmptyLineItem()),
       [field]: value,
+      ...manualFlags,
+    }
+    onDraftChange(syncDraftFromLineItems({ ...draft, lineItems: nextLineItems }, bootstrap))
+  }
+
+  function commitLineItem(index: number, field: keyof DraftLineItem) {
+    if (isReadOnly) {
+      return
+    }
+
+    const currentItem = draft.lineItems[index] ?? createEmptyLineItem()
+    const value = currentItem[field]
+
+    if (typeof value !== 'string' || value.trim()) {
+      return
+    }
+
+    const nextLineItems = [...draft.lineItems]
+    const manualFlags: Partial<DraftLineItem> =
+      field === 'deliveryTonnage'
+        ? { isDeliveryTonnageManual: false }
+        : field === 'deliveryQuantity'
+          ? { isDeliveryQuantityManual: false }
+          : {}
+
+    if (Object.keys(manualFlags).length === 0) {
+      return
+    }
+
+    nextLineItems[index] = {
+      ...currentItem,
+      ...manualFlags,
     }
     onDraftChange(syncDraftFromLineItems({ ...draft, lineItems: nextLineItems }, bootstrap))
   }
@@ -1756,6 +1821,9 @@ function DraftWorkbench({
         driverPhone: 'driverPhone',
         driverIdCard: 'driverIdCard',
         pickupTonnage: 'pickupTonnage',
+        deliveryTonnage: 'deliveryTonnage',
+        pickupQuantity: 'pickupQuantity',
+        deliveryQuantity: 'deliveryQuantity',
         shipmentQuantity: 'shipmentQuantity',
         pickupNotes: 'pickupNotes',
       }
@@ -1763,6 +1831,9 @@ function DraftWorkbench({
 
       if (lineField) {
         updateLineItem(index, lineField, value)
+        if (interaction === 'commit') {
+          commitLineItem(index, lineField)
+        }
         return
       }
     }
@@ -1784,6 +1855,9 @@ function DraftWorkbench({
       arrivalDate: 'arrivalDate',
       fillDate: 'fillDate',
       pickupTonnage: 'pickupTonnage',
+      deliveryTonnage: 'deliveryTonnage',
+      pickupQuantity: 'pickupQuantity',
+      deliveryQuantity: 'deliveryQuantity',
       shipmentQuantity: 'shipmentQuantity',
       sealNumber: 'sealNumber',
       upstreamContractNumber: 'upstreamContractNumber',
@@ -2156,18 +2230,26 @@ function DraftWorkbench({
             {draft.lineItems.map((item, index) => (
               <div className="line-item" key={index}>
                 <strong>{index + 1}</strong>
-                <select className={lineControlClass('产品', index)} aria-invalid={index === 0 && hasMissingField('产品') ? true : undefined} disabled={isReadOnly} value={item.productId} onChange={(event) => updateLineItem(index, 'productId', event.target.value)}>
-                  <option value="">产品</option>
-                  {bootstrap.masterData.products.map((product) => (
-                    <option key={product.id} value={product.id}>
-                      {getProductInternalName(product)}
-                    </option>
-                  ))}
-                </select>
-                <input placeholder="提货吨数" readOnly={isReadOnly} value={item.pickupTonnage} onChange={(event) => updateLineItem(index, 'pickupTonnage', event.target.value)} />
-                <input placeholder="装运数量" readOnly={isReadOnly} value={item.shipmentQuantity} onChange={(event) => updateLineItem(index, 'shipmentQuantity', event.target.value)} />
-                <input className={lineControlClass('车牌号', index)} aria-invalid={index === 0 && hasMissingField('车牌号') ? true : undefined} placeholder="车号" readOnly={isReadOnly} value={item.vehicleNumber} onChange={(event) => updateLineItem(index, 'vehicleNumber', event.target.value)} />
-                <input className={lineControlClass('司机', index)} aria-invalid={index === 0 && hasMissingField('司机') ? true : undefined} placeholder="司机" readOnly={isReadOnly} value={item.driverName} onChange={(event) => updateLineItem(index, 'driverName', event.target.value)} />
+                <div className="line-item__product">
+                  <select className={lineControlClass('产品', index)} aria-invalid={index === 0 && hasMissingField('产品') ? true : undefined} disabled={isReadOnly} value={item.productId} onChange={(event) => updateLineItem(index, 'productId', event.target.value)}>
+                    <option value="">产品</option>
+                    {bootstrap.masterData.products.map((product) => (
+                      <option key={product.id} value={product.id}>
+                        {getProductInternalName(product)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <fieldset className="line-item__section line-item__section--pickup">
+                  <legend>提货单</legend>
+                  <input placeholder="提货吨数" readOnly={isReadOnly} value={item.pickupTonnage} onChange={(event) => updateLineItem(index, 'pickupTonnage', event.target.value)} />
+                  <input placeholder="提货件数" readOnly={isReadOnly} value={item.pickupQuantity} onChange={(event) => updateLineItem(index, 'pickupQuantity', event.target.value)} />
+                </fieldset>
+                <fieldset className="line-item__section line-item__section--delivery">
+                  <legend>送货单</legend>
+                  <input placeholder="送货吨数" readOnly={isReadOnly} value={item.deliveryTonnage} onBlur={() => commitLineItem(index, 'deliveryTonnage')} onChange={(event) => updateLineItem(index, 'deliveryTonnage', event.target.value)} />
+                  <input placeholder="送货件数" readOnly={isReadOnly} value={item.deliveryQuantity} onBlur={() => commitLineItem(index, 'deliveryQuantity')} onChange={(event) => updateLineItem(index, 'deliveryQuantity', event.target.value)} />
+                </fieldset>
               </div>
             ))}
           </div>

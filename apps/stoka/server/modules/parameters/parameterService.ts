@@ -3,9 +3,9 @@ import type { Queryable } from '../../shared/types'
 import { logOperation } from '../operationLog/operationLogService'
 
 const integerDayParameterKeys = new Set([
-  'production_days',
-  'ocean_days',
+  'arrival_delay_days',
   'customs_days',
+  'customs_inspection_days',
   'port_to_warehouse_days',
   'ciq_days',
 ])
@@ -21,7 +21,7 @@ const boundedDayParameterKeys = new Set([
 ])
 const riskLeadKeys = ['risk_lead_p0_days', 'risk_lead_p1_days', 'risk_lead_p2_days'] as const
 const nonNegativeNumberParameterKeys = new Set(['safety_stock_ratio', 'planning_buffer_pct'])
-const booleanParameterKeys = new Set(['use_business_days_for_clearance'])
+const booleanParameterKeys = new Set<string>()
 
 function validatedParameterValue(key: string, value: unknown) {
   const parsed = Number(value)

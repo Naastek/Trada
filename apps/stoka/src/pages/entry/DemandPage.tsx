@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Download, Plus, Settings, Trash2, Upload } from 'lucide-react'
+import { Download, Edit3, Plus, Save, Settings, Trash2, Upload, X } from 'lucide-react'
 import { AppData, CustomerPlanRow, CustomerPlanSplitTemplateRow } from '../../types'
-import { deleteJson, downloadXlsx, postJson, requestJson } from '../../api/client'
+import { deleteJson, downloadXlsx, patchJson, postJson, requestJson } from '../../api/client'
 import {
   activeCustomers,
   activeWarehouses,
@@ -30,6 +30,13 @@ type PlanForm = {
 type SplitForm = {
   warehouseId: string
   splitQtyTon: string
+}
+
+type EditablePlan = {
+  id: string
+  customerId: string
+  form: PlanForm
+  splits: SplitForm[]
 }
 
 type TemplateImportSummary = {
@@ -93,6 +100,8 @@ export function DemandPage({ data, reload }: { data: AppData; reload: () => Prom
   const [templateFile, setTemplateFile] = useState<File | null>(null)
   const [templatePreview, setTemplatePreview] = useState<TemplateImportPreview | null>(null)
   const [templateBusy, setTemplateBusy] = useState(false)
+  const [editingPlan, setEditingPlan] = useState<EditablePlan | null>(null)
+  const [busy, setBusy] = useState(false)
   const product = data.products.find((row) => row.id === form.productId)
   const conversionRate = n(product?.box_conversion_rate)
   const totalBoxes = boxesForQty(form.totalQtyTon, conversionRate)
@@ -109,6 +118,15 @@ export function DemandPage({ data, reload }: { data: AppData; reload: () => Prom
     [customerId, data.customerPlans],
   )
   const totalBufferExtra = rows.reduce((sum, row) => sum + n(row.totalBufferExtraQtyTon), 0)
+  const canSaveEditingPlan = editingPlan ? Boolean(
+    editingPlan.customerId &&
+    editingPlan.form.productId &&
+    editingPlan.form.planStartDate &&
+    editingPlan.form.planEndDate &&
+    n(editingPlan.form.totalQtyTon) > 0 &&
+    n(editingPlan.form.planningBufferPct) >= 0 &&
+    editingPlan.splits.some((split) => split.warehouseId && n(split.splitQtyTon) > 0),
+  ) : false
 
   useEffect(() => {
     if (!customerId && customerOptions[0]) {
@@ -186,6 +204,165 @@ export function DemandPage({ data, reload }: { data: AppData; reload: () => Prom
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '删除失败')
     }
+  }
+
+  function startEditPlan(row: CustomerPlanRow) {
+    const splitQtyByWarehouse = new Map(row.splits.map((split) => [split.warehouseId, split.splitQtyTon]))
+    setEditingPlan({
+      id: row.id,
+      customerId: row.customerId,
+      form: {
+        productId: row.productId,
+        planStartDate: row.planStartDate,
+        planEndDate: row.planEndDate,
+        totalQtyTon: String(row.totalQtyTon ?? ''),
+        planningBufferPct: String(row.planningBufferPct ?? ''),
+      },
+      splits: warehouseOptions.map((warehouse) => ({
+        warehouseId: warehouse.id,
+        splitQtyTon: splitQtyByWarehouse.get(warehouse.id) ?? '',
+      })),
+    })
+    setMessage('')
+  }
+
+  function updateEditingPlanForm(patch: Partial<PlanForm>) {
+    setEditingPlan((prev) => prev ? { ...prev, form: { ...prev.form, ...patch } } : prev)
+  }
+
+  function updateEditingPlanSplit(warehouseId: string, splitQtyTon: string) {
+    setEditingPlan((prev) => prev
+      ? {
+          ...prev,
+          splits: prev.splits.map((split) => split.warehouseId === warehouseId ? { ...split, splitQtyTon } : split),
+        }
+      : prev)
+  }
+
+  function isEditingPlan(row: CustomerPlanRow) {
+    return editingPlan?.id === row.id
+  }
+
+  async function saveEditingPlan() {
+    if (!editingPlan) return
+    setMessage('')
+    setBusy(true)
+    try {
+      await patchJson(`/api/customer-plans/${editingPlan.id}`, {
+        customerId: editingPlan.customerId,
+        ...editingPlan.form,
+        splits: editingPlan.splits.filter((split) => split.warehouseId && split.splitQtyTon !== ''),
+      })
+      await reload()
+      setEditingPlan(null)
+      setMessage('客户计划已更新')
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '保存失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function editablePeriod(row: CustomerPlanRow) {
+    if (!isEditingPlan(row) || !editingPlan) {
+      return `${dateOnly(String(row.planStartDate))} 至 ${dateOnly(String(row.planEndDate))}`
+    }
+    return (
+      <div className="split-detail-list">
+        <input
+          className="table-input"
+          aria-label="编辑计划开始"
+          type="date"
+          value={editingPlan.form.planStartDate}
+          onChange={(event) => updateEditingPlanForm({ planStartDate: event.target.value })}
+        />
+        <input
+          className="table-input"
+          aria-label="编辑计划结束"
+          type="date"
+          value={editingPlan.form.planEndDate}
+          onChange={(event) => updateEditingPlanForm({ planEndDate: event.target.value })}
+        />
+      </div>
+    )
+  }
+
+  function editableProduct(row: CustomerPlanRow) {
+    if (!isEditingPlan(row) || !editingPlan) return productName(data, row.productId)
+    return (
+      <select
+        className="table-input table-input--wide"
+        aria-label="编辑计划 SKU"
+        value={editingPlan.form.productId}
+        onChange={(event) => updateEditingPlanForm({ productId: event.target.value })}
+      >
+        <option value="">请选择</option>
+        {customerProducts(data, editingPlan.customerId).map((productRow) => (
+          <option key={productRow.id} value={productRow.id}>{productRow.product_name} / {productRow.specification}</option>
+        ))}
+      </select>
+    )
+  }
+
+  function editableTotalQty(row: CustomerPlanRow) {
+    if (!isEditingPlan(row) || !editingPlan) return ton(row.totalQtyTon)
+    return (
+      <input
+        className="table-input table-input--number"
+        aria-label="编辑计划总量吨"
+        type="number"
+        value={editingPlan.form.totalQtyTon}
+        onChange={(event) => updateEditingPlanForm({ totalQtyTon: event.target.value })}
+      />
+    )
+  }
+
+  function editableBuffer(row: CustomerPlanRow) {
+    if (!isEditingPlan(row) || !editingPlan) {
+      return `${ton(row.totalBufferedQtyTon)} 吨 (+${ton(row.totalBufferExtraQtyTon)})`
+    }
+    return (
+      <input
+        className="table-input table-input--number"
+        aria-label="编辑计划放大比例"
+        type="number"
+        value={editingPlan.form.planningBufferPct}
+        onChange={(event) => updateEditingPlanForm({ planningBufferPct: event.target.value })}
+      />
+    )
+  }
+
+  function editableSplits(row: CustomerPlanRow) {
+    if (!isEditingPlan(row) || !editingPlan) {
+      return (
+        <div className="split-detail-list">
+          {row.splits.map((split) => (
+            <span className="split-detail-chip" key={split.id}>
+              {warehouseName(data, split.warehouseId)} +{ton(split.bufferExtraQtyTon)}
+            </span>
+          ))}
+        </div>
+      )
+    }
+    return (
+      <div className="split-detail-list">
+        {editingPlan.splits.map((split) => {
+          const label = warehouseName(data, split.warehouseId)
+          return (
+            <label className="split-detail-chip" key={split.warehouseId}>
+              <span>{label}</span>
+              <input
+                className="table-input table-input--number"
+                aria-label={`编辑${label}拆分吨数`}
+                type="number"
+                value={split.splitQtyTon}
+                onChange={(event) => updateEditingPlanSplit(split.warehouseId, event.target.value)}
+              />
+            </label>
+          )
+        })}
+      </div>
+    )
   }
 
   async function deleteTemplate(row: CustomerPlanSplitTemplateRow) {
@@ -344,6 +521,7 @@ export function DemandPage({ data, reload }: { data: AppData; reload: () => Prom
               options={customerOptions.map((row) => ({ value: row.id, label: row.customer_name }))}
               onChange={(nextCustomerId) => {
                 setCustomerId(nextCustomerId)
+                setEditingPlan(null)
                 setForm((prev) => ({ ...prev, productId: customerProducts(data, nextCustomerId)[0]?.id ?? '' }))
               }}
             />
@@ -411,27 +589,40 @@ export function DemandPage({ data, reload }: { data: AppData; reload: () => Prom
         <Panel title="已保存计划" hint={`总放大量 ${ton(totalBufferExtra)} 吨`}>
           <DataTable
             rows={rows as unknown as Record<string, unknown>[]}
+            rowClassName={(row) => isEditingPlan(row as unknown as CustomerPlanRow) ? 'data-row--editing' : undefined}
             columns={[
-              { key: 'period', title: '周期', render: (row) => `${dateOnly(String(row.planStartDate))} 至 ${dateOnly(String(row.planEndDate))}` },
+              { key: 'period', title: '周期', render: (row) => editablePeriod(row as unknown as CustomerPlanRow) },
               { key: 'customer', title: '客户', render: (row) => customerName(data, String(row.customerId)) },
-              { key: 'product', title: 'SKU', render: (row) => productName(data, String(row.productId)) },
-              { key: 'qty', title: '计划吨数', render: (row) => ton(row.totalQtyTon) },
+              { key: 'product', title: 'SKU', render: (row) => editableProduct(row as unknown as CustomerPlanRow) },
+              { key: 'qty', title: '计划吨数', render: (row) => editableTotalQty(row as unknown as CustomerPlanRow) },
               { key: 'boxes', title: '箱数', render: (row) => Number(row.totalBoxQty ?? 0).toLocaleString('zh-CN') },
-              { key: 'buffer', title: '放大后', render: (row) => `${ton(row.totalBufferedQtyTon)} 吨 (+${ton(row.totalBufferExtraQtyTon)})` },
-              { key: 'split', title: '大仓明细', render: (row) => (
-                <div className="split-detail-list">
-                  {(row as unknown as CustomerPlanRow).splits.map((split) => (
-                    <span className="split-detail-chip" key={split.id}>
-                      {warehouseName(data, split.warehouseId)} +{ton(split.bufferExtraQtyTon)}
-                    </span>
-                  ))}
-                </div>
-              ) },
-              { key: 'action', title: '操作', render: (row) => (
-                <button className="text-action text-action--danger" type="button" onClick={() => void deletePlan(row as unknown as CustomerPlanRow)}>
-                  <Trash2 size={13} />删除
-                </button>
-              ) },
+              { key: 'buffer', title: '放大比例/放大后', render: (row) => editableBuffer(row as unknown as CustomerPlanRow) },
+              { key: 'split', title: '大仓明细', render: (row) => editableSplits(row as unknown as CustomerPlanRow) },
+              { key: 'action', title: '操作', render: (row) => {
+                const plan = row as unknown as CustomerPlanRow
+                if (isEditingPlan(plan)) {
+                  return (
+                    <div className="row-actions">
+                      <button className="icon-button icon-button--light" type="button" title="保存计划" aria-label="保存计划" disabled={!canSaveEditingPlan || busy} onClick={() => void saveEditingPlan()}>
+                        <Save size={14} />
+                      </button>
+                      <button className="icon-button icon-button--light" type="button" title="取消编辑" aria-label="取消编辑" onClick={() => setEditingPlan(null)}>
+                        <X size={14} />
+                      </button>
+                    </div>
+                  )
+                }
+                return (
+                  <div className="row-actions">
+                    <button className="icon-button icon-button--light" type="button" title="编辑计划" aria-label="编辑计划" disabled={Boolean(editingPlan) || busy} onClick={() => startEditPlan(plan)}>
+                      <Edit3 size={14} />
+                    </button>
+                    <button className="icon-button icon-button--light" type="button" title="删除计划" aria-label="删除计划" disabled={busy} onClick={() => void deletePlan(plan)}>
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                )
+              } },
             ]}
           />
         </Panel>

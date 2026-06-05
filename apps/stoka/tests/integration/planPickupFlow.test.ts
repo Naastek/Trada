@@ -98,6 +98,86 @@ describe('customer plan and customer order flow', () => {
     expect(listed.body.rows.some((row: { id: string }) => row.id === 'PLAN-TST-SKU-001-JUNE')).toBe(true)
   })
 
+  it('updates an existing customer plan and replaces its warehouse split rows', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await agent
+      .post('/api/customer-plans')
+      .send({
+        id: 'PLAN-EDITABLE',
+        customerId: 'CUST-001',
+        productId: 'SKU-001',
+        planStartDate: '2026-06-01',
+        planEndDate: '2026-06-10',
+        totalQtyTon: '16.000',
+        planningBufferPct: '120',
+        splits: [
+          { warehouseId: 'WH-001', splitQtyTon: '8.000' },
+          { warehouseId: 'WH-003', splitQtyTon: '8.000' },
+        ],
+      })
+      .expect(201)
+
+    const updated = await agent
+      .patch('/api/customer-plans/PLAN-EDITABLE')
+      .send({
+        customerId: 'CUST-001',
+        productId: 'SKU-001',
+        planStartDate: '2026-06-03',
+        planEndDate: '2026-06-12',
+        totalQtyTon: '24.000',
+        planningBufferPct: '125',
+        splits: [
+          { warehouseId: 'WH-001', splitQtyTon: '16.000' },
+          { warehouseId: 'WH-003', splitQtyTon: '8.000' },
+        ],
+      })
+      .expect(200)
+
+    expect(updated.body.row).toMatchObject({
+      id: 'PLAN-EDITABLE',
+      planStartDate: '2026-06-03',
+      planEndDate: '2026-06-12',
+      totalQtyTon: '24.000',
+      totalBoxQty: 1500,
+      planningBufferPct: '125.00',
+      totalBufferedQtyTon: '30.000',
+      totalBufferExtraQtyTon: '6.000',
+    })
+    expect(updated.body.row.splits).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          warehouseId: 'WH-001',
+          splitQtyTon: '16.000',
+          splitBoxQty: 1000,
+          bufferedQtyTon: '20.000',
+        }),
+        expect.objectContaining({
+          warehouseId: 'WH-003',
+          splitQtyTon: '8.000',
+          splitBoxQty: 500,
+          bufferedQtyTon: '10.000',
+        }),
+      ]),
+    )
+
+    const splitRows = await pool.query<{ split_qty_ton: string }>(
+      'select split_qty_ton from customer_plan_splits where plan_id = $1 order by warehouse_id',
+      ['PLAN-EDITABLE'],
+    )
+    expect(splitRows.rows.map((row) => Number(row.split_qty_ton))).toEqual([16, 8])
+
+    const logs = await pool.query<{ action_type: string; object_type: string }>(
+      "select action_type, object_type from operation_logs where object_id = 'PLAN-EDITABLE' order by created_at",
+    )
+    expect(logs.rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ action_type: 'update', object_type: 'customer_plan' }),
+      ]),
+    )
+  })
+
   it('lists customer split templates for warehouse-first allocation', async () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)
@@ -349,6 +429,8 @@ describe('customer plan and customer order flow', () => {
         plannedQtyTon: '8.000',
         bufferedPlannedQtyTon: '9.600',
         customerOrderQtyTon: '8.000',
+        uncoveredPlannedQtyTon: '0.000',
+        projectedDemandQtyTon: '8.000',
         inventoryBalanceQtyTon: '8.000',
       }),
       expect.objectContaining({
@@ -356,7 +438,20 @@ describe('customer plan and customer order flow', () => {
         plannedQtyTon: '8.000',
         bufferedPlannedQtyTon: '9.600',
         customerOrderQtyTon: '0.000',
+        uncoveredPlannedQtyTon: '8.000',
+        projectedDemandQtyTon: '8.000',
+        inventoryBalanceQtyTon: '0.000',
       }),
     ])
+
+    const aggregateTrend = await agent
+      .get('/api/inspection/sku-trend?from=2026-06-01&to=2026-06-02')
+      .expect(200)
+
+    expect(aggregateTrend.body.productId).toBeNull()
+    expect(aggregateTrend.body.points[1]).toEqual(expect.objectContaining({
+      projectedDemandQtyTon: '8.000',
+      inventoryBalanceQtyTon: '0.000',
+    }))
   })
 })

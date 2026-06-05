@@ -107,6 +107,31 @@ describe('PassAuth account administration API', () => {
     await operator.get('/api/passauth/accounts').expect(403)
   })
 
+  it('requires temporary-password platform admins to change password before account administration', async () => {
+    await createAccount('admin', { isPlatformAdmin: true })
+    const temporaryAdmin = await repository.createAccount({
+      username: 'temporary-admin',
+      displayName: '临时管理员',
+      passwordHash: hashPassword('temporary-password'),
+      status: 'active',
+      isPlatformAdmin: true,
+      mustChangePassword: true,
+    })
+    const app = createApp(repository)
+    const admin = request.agent(app)
+
+    await login(admin, 'temporary-admin', 'temporary-password')
+
+    await admin.get('/api/passauth/accounts').expect(403)
+    await admin
+      .post('/api/auth/password')
+      .send({ currentPassword: 'temporary-password', newPassword: 'permanent-password' })
+      .expect(200)
+
+    const changedAdmin = repository.getAccountById(temporaryAdmin.id)
+    expect(changedAdmin).toEqual(expect.objectContaining({ mustChangePassword: false }))
+  })
+
   it('returns sanitized module connection diagnostics only to platform admins', async () => {
     await createAccount('admin', { isPlatformAdmin: true })
     await createAccount('operator')
@@ -323,6 +348,75 @@ describe('PassAuth account administration API', () => {
     await request(app).post('/api/auth/login').send({ username: 'operator', password: 'new-password' }).expect(200)
   })
 
+  it('marks admin password resets as temporary until the user changes password', async () => {
+    await createAccount('admin', { isPlatformAdmin: true })
+    const operator = await createAccount('operator', { password: 'old-password' })
+    const app = createApp(repository)
+    const admin = request.agent(app)
+
+    await login(admin, 'admin')
+    await admin
+      .post(`/api/passauth/accounts/${operator.id}/password-reset`)
+      .send({ newPassword: 'temporary-password', confirmation: 'operator' })
+      .expect(200)
+
+    const temporaryLogin = await request(app)
+      .post('/api/auth/login')
+      .send({ username: 'operator', password: 'temporary-password' })
+      .expect(200)
+
+    expect(temporaryLogin.body.account).toEqual(expect.objectContaining({ mustChangePassword: true }))
+
+    const operatorAgent = request.agent(app)
+    await operatorAgent.post('/api/auth/login').send({ username: 'operator', password: 'temporary-password' }).expect(200)
+    await operatorAgent
+      .post('/api/auth/password')
+      .send({ currentPassword: 'temporary-password', newPassword: 'permanent-password' })
+      .expect(200)
+
+    const permanentLogin = await request(app)
+      .post('/api/auth/login')
+      .send({ username: 'operator', password: 'permanent-password' })
+      .expect(200)
+
+    expect(permanentLogin.body.account).toEqual(expect.objectContaining({ mustChangePassword: false }))
+  })
+
+  it('generates a one-time temporary password for a target account', async () => {
+    await createAccount('admin', { isPlatformAdmin: true })
+    const operator = await createAccount('operator', { password: 'old-password' })
+    const app = createApp(repository)
+    const admin = request.agent(app)
+
+    await login(admin, 'admin')
+
+    const response = await admin.post(`/api/passauth/accounts/${operator.id}/temporary-password`).send({}).expect(200)
+
+    expect(response.body).toEqual({
+      account: expect.objectContaining({
+        id: operator.id,
+        username: 'operator',
+        mustChangePassword: true,
+      }),
+      credential: {
+        username: 'operator',
+        password: expect.any(String),
+      },
+    })
+    expect(response.body.credential.password).toHaveLength(22)
+    expect(response.body.account).not.toHaveProperty('passwordHash')
+    expect(response.body.account).not.toHaveProperty('password_hash')
+
+    await request(app).post('/api/auth/login').send({ username: 'operator', password: 'old-password' }).expect(401)
+
+    const temporaryLogin = await request(app)
+      .post('/api/auth/login')
+      .send({ username: 'operator', password: response.body.credential.password })
+      .expect(200)
+
+    expect(temporaryLogin.body.account).toEqual(expect.objectContaining({ mustChangePassword: true }))
+  })
+
   it('rejects an admin password reset targeting the current admin account', async () => {
     const currentAdmin = await createAccount('admin', { isPlatformAdmin: true, password: 'old-password' })
     const app = createApp(repository)
@@ -337,6 +431,17 @@ describe('PassAuth account administration API', () => {
 
     await request(app).post('/api/auth/login').send({ username: 'admin', password: 'old-password' }).expect(200)
     await request(app).post('/api/auth/login').send({ username: 'admin', password: 'new-password' }).expect(401)
+  })
+
+  it('rejects generated temporary password reset targeting the current admin account', async () => {
+    const currentAdmin = await createAccount('admin', { isPlatformAdmin: true, password: 'old-password' })
+    const app = createApp(repository)
+    const admin = request.agent(app)
+
+    await login(admin, 'admin', 'old-password')
+
+    await admin.post(`/api/passauth/accounts/${currentAdmin.id}/temporary-password`).send({}).expect(400)
+    await request(app).post('/api/auth/login').send({ username: 'admin', password: 'old-password' }).expect(200)
   })
 
   it('allows a platform admin to disable a shared account and revoke sessions', async () => {

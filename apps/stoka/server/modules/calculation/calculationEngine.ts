@@ -23,31 +23,6 @@ const defaultAlertParams: AlertParams = {
   shipmentDelayWarnDays: 5,
 }
 
-export function calculateAvailableDate(input: {
-  eta?: string | null
-  plannedProductionDate?: string | null
-  productionDays: number
-  oceanDays: number
-  customsDays: number
-  ciqDays: number
-  portToWarehouseDays: number
-}): string {
-  if (input.eta) {
-    return addDays(input.eta, input.customsDays + input.ciqDays + input.portToWarehouseDays)
-  }
-  if (!input.plannedProductionDate) {
-    throw new Error('plannedProductionDate is required when eta is missing')
-  }
-  return addDays(
-    input.plannedProductionDate,
-    input.productionDays +
-      input.oceanDays +
-      input.customsDays +
-      input.ciqDays +
-      input.portToWarehouseDays,
-  )
-}
-
 export function calculateCurrentAvailableInventory(input: {
   onHandQtyTon: number
   allocatedQtyTon: number

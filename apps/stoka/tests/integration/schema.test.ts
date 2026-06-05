@@ -103,7 +103,14 @@ describe('schema', () => {
     )
 
     expect(shipmentColumns.rows.map((row) => row.column_name)).not.toContain('inspection_delay_days')
+    expect(shipmentColumns.rows.map((row) => row.column_name)).not.toContain('production_days')
+    expect(shipmentColumns.rows.map((row) => row.column_name)).not.toContain('ocean_days')
     expect(shipmentColumns.rows.map((row) => row.column_name)).toContain('ciq_days')
+    expect(shipmentColumns.rows.map((row) => row.column_name)).toContain('arrival_delay_days')
+    expect(shipmentColumns.rows.map((row) => row.column_name)).toContain('customs_inspection_days')
+    expect(shipmentColumns.rows.map((row) => row.column_name)).toContain('expected_customs_inspection_complete_date')
+    expect(shipmentColumns.rows.map((row) => row.column_name)).toContain('inventory_reminder_notified_at')
+    expect(shipmentColumns.rows.map((row) => row.column_name)).toContain('inventory_reminder_notified_by')
     expect(inventoryColumns.rows.map((row) => row.column_name)).not.toContain('batch_no')
   })
 

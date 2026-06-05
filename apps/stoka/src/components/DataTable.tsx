@@ -10,6 +10,7 @@ export function DataTable({
   onSort,
   controlSummary,
   rowClassName,
+  ariaLabel,
 }: {
   columns: Array<{
     key: string
@@ -27,6 +28,7 @@ export function DataTable({
   onSort?: (field: string) => void
   controlSummary?: React.ReactNode
   rowClassName?: (row: Record<string, unknown>) => string | undefined
+  ariaLabel?: string
 }) {
   const [openFilterKey, setOpenFilterKey] = useState<string | null>(null)
   const tableControlsEnabled = controlMode ?? columns.some((column) => column.sortField || column.filterControl)
@@ -49,7 +51,7 @@ export function DataTable({
         </div>
       ) : null}
       <div className="table-wrap">
-        <table className={compact ? 'data-table data-table--compact' : 'data-table'}>
+        <table aria-label={ariaLabel} className={compact ? 'data-table data-table--compact' : 'data-table'}>
           <thead>
             <tr>
               {columns.map((column) => (

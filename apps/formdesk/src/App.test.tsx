@@ -894,7 +894,23 @@ describe('App', () => {
     expect(screen.getByRole('button', { name: '提货单第1行产品：点击选择' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '提货单第2行车牌号：点击填写' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '送货单第2行备注：点击填写' })).toBeInTheDocument()
+    const lineEditor = container.querySelector('.draft-lines-panel') as HTMLElement
+    const lineEditorScope = within(lineEditor)
+    const lineItems = lineEditor.querySelectorAll('.line-item')
+    expect(lineItems).toHaveLength(3)
+    expect(lineEditorScope.getAllByPlaceholderText('提货吨数')[0]).toBeInTheDocument()
+    expect(lineEditorScope.getAllByPlaceholderText('送货吨数')[0]).toBeInTheDocument()
+    expect(lineEditorScope.getAllByPlaceholderText('提货件数')[0]).toBeInTheDocument()
+    expect(lineEditorScope.getAllByPlaceholderText('送货件数')[0]).toBeInTheDocument()
+    expect(within(lineItems[0] as HTMLElement).getByRole('group', { name: '提货单' })).toBeInTheDocument()
+    expect(within(lineItems[0] as HTMLElement).getByRole('group', { name: '送货单' })).toBeInTheDocument()
+    expect(within(lineItems[0] as HTMLElement).getAllByRole('combobox')).toHaveLength(1)
+    expect(lineEditorScope.queryByPlaceholderText('车号')).not.toBeInTheDocument()
+    expect(lineEditorScope.queryByPlaceholderText('司机')).not.toBeInTheDocument()
     const deliveryDetailHeader = container.querySelector('.delivery-sheet__detail thead')?.textContent ?? ''
+    expect(container.querySelectorAll('.delivery-sheet__detail tbody tr:not(.delivery-sheet__total-row)')).toHaveLength(3)
+    expect(deliveryDetailHeader).toContain('送货吨数')
+    expect(deliveryDetailHeader).toContain('送货件数')
     expect(deliveryDetailHeader).toContain('签封号')
     expect(deliveryDetailHeader).toContain('备注')
     expect(deliveryDetailHeader).not.toContain('司机')
@@ -904,6 +920,30 @@ describe('App', () => {
     expect(deliveryDetailHeader).not.toContain('身份证')
     expect(screen.getByText('发运信息')).toBeInTheDocument()
     expect(container.querySelector('.delivery-sheet')).toHaveTextContent('运输信息')
+    expect(container.querySelector('.delivery-sheet')).not.toHaveTextContent('司机身份证')
+  })
+
+  it('lets manual delivery detail quantities diverge from pickup detail quantities', async () => {
+    const { container } = render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+
+    const lineEditor = container.querySelector('.draft-lines-panel') as HTMLElement
+    const lineEditorScope = within(lineEditor)
+
+    await userEvent.selectOptions(lineEditorScope.getAllByRole('combobox')[0], 'product-butter')
+    await userEvent.clear(lineEditorScope.getAllByPlaceholderText('提货件数')[0])
+    await userEvent.type(lineEditorScope.getAllByPlaceholderText('提货件数')[0], '1875')
+    await userEvent.clear(lineEditorScope.getAllByPlaceholderText('送货件数')[0])
+    await userEvent.type(lineEditorScope.getAllByPlaceholderText('送货件数')[0], '1800')
+    await userEvent.clear(lineEditorScope.getAllByPlaceholderText('送货吨数')[0])
+    await userEvent.type(lineEditorScope.getAllByPlaceholderText('送货吨数')[0], '28.8吨')
+
+    expect(lineEditorScope.getAllByPlaceholderText('提货吨数')[0]).toHaveValue('30吨')
+    expect(container.querySelector('.pickup-sheet')).toHaveTextContent('30吨')
+    expect(container.querySelector('.pickup-sheet')).toHaveTextContent('1875 箱')
+    expect(container.querySelector('.delivery-sheet__detail')).toHaveTextContent('28.8吨')
+    expect(container.querySelector('.delivery-sheet__detail')).toHaveTextContent('1800')
+    expect(container.querySelector('.delivery-sheet__detail')).not.toHaveTextContent('1875')
   })
 
   it('opens the original enlarged paper review mode from the preview sheet', async () => {
@@ -1658,7 +1698,9 @@ describe('App', () => {
     expect(screen.getByLabelText('铅封号')).toHaveValue('一个')
     expect(screen.getByLabelText('备注')).toHaveValue('随货 COA')
     expect(screen.getAllByPlaceholderText('提货吨数')[0]).toHaveValue('')
-    expect(screen.getAllByPlaceholderText('装运数量')[0]).toHaveValue('1875')
+    expect(screen.getAllByPlaceholderText('送货吨数')[0]).toHaveValue('')
+    expect(screen.getAllByPlaceholderText('提货件数')[0]).toHaveValue('1875')
+    expect(screen.getAllByPlaceholderText('送货件数')[0]).toHaveValue('1875')
     expect(screen.getByLabelText('客户').closest('.field')).toHaveClass('field--missing')
     expect(screen.getByLabelText('产品').closest('.field')).toHaveClass('field--missing')
     expect(screen.getByLabelText('合同编号').closest('.field')).toHaveClass('field--missing')
@@ -1733,8 +1775,33 @@ describe('App', () => {
 身份证：
 运价：
 铅封号：？个
-备注：随货 COA`)
+备注：随货 COA
+本车实装*件，需要换纸箱*个`)
     expect(screen.getByText('模板已复制。')).toBeInTheDocument()
+  })
+
+  it('recognizes actual loaded packages as pickup values and keeps shipment quantity for delivery', async () => {
+    const { container } = render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+
+    await userEvent.type(
+      screen.getByLabelText('原文识别'),
+      `产品：起酥油
+提货日期：4月2日
+起止地：青岛-徐州
+装运数量：1875件
+本车实装1800件，需要换纸箱75个`,
+    )
+    await userEvent.click(screen.getByRole('button', { name: '识别填入' }))
+
+    expect(screen.getAllByPlaceholderText('提货件数')[0]).toHaveValue('1800')
+    expect(screen.getAllByPlaceholderText('送货件数')[0]).toHaveValue('1875')
+    expect(screen.getAllByPlaceholderText('提货吨数')[0]).toHaveValue('28.8吨')
+    expect(screen.getAllByPlaceholderText('送货吨数')[0]).toHaveValue('30吨')
+    expect(container.querySelector('.pickup-sheet')).toHaveTextContent('28.8吨')
+    expect(container.querySelector('.pickup-sheet')).toHaveTextContent('1800 箱')
+    expect(container.querySelector('.delivery-sheet__detail')).toHaveTextContent('30吨')
+    expect(container.querySelector('.delivery-sheet__detail')).toHaveTextContent('1875')
   })
 
   it('falls back to legacy copy when the Clipboard API is unavailable', async () => {
@@ -1762,8 +1829,8 @@ describe('App', () => {
     await screen.findByRole('heading', { name: '制单台' })
 
     await userEvent.selectOptions(screen.getByLabelText('产品'), 'product-butter')
-    await userEvent.clear(screen.getAllByPlaceholderText('装运数量')[0])
-    await userEvent.type(screen.getAllByPlaceholderText('装运数量')[0], '1875')
+    await userEvent.clear(screen.getAllByPlaceholderText('提货件数')[0])
+    await userEvent.type(screen.getAllByPlaceholderText('提货件数')[0], '1875')
 
     expect(screen.getAllByPlaceholderText('提货吨数')[0]).toHaveValue('30吨')
 

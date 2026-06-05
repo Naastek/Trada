@@ -4,10 +4,16 @@ import { changeOwnPassword } from '../api'
 import { ToastMessage } from './Toast'
 
 interface ChangeOwnPasswordPanelProps {
+  title?: string
+  description?: string
   onPasswordChanged?: () => void
 }
 
-export function ChangeOwnPasswordPanel({ onPasswordChanged }: ChangeOwnPasswordPanelProps) {
+export function ChangeOwnPasswordPanel({
+  title = '修改密码',
+  description,
+  onPasswordChanged,
+}: ChangeOwnPasswordPanelProps) {
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [message, setMessage] = useState('')
@@ -34,7 +40,8 @@ export function ChangeOwnPasswordPanel({ onPasswordChanged }: ChangeOwnPasswordP
 
   return (
     <section className="message-panel password-panel" aria-labelledby="own-password-title">
-      <h2 id="own-password-title">修改密码</h2>
+      <h2 id="own-password-title">{title}</h2>
+      {description ? <p className="summary-copy">{description}</p> : null}
       <form className="inline-form-grid" onSubmit={(event) => void submitPasswordChange(event)}>
         <label>
           当前密码

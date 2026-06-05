@@ -80,6 +80,9 @@ const draft: DraftFormValues = {
   arrivalDate: '2026-04-28',
   fillDate: '2026-04-27',
   pickupTonnage: '30吨',
+  deliveryTonnage: '30吨',
+  pickupQuantity: '1875',
+  deliveryQuantity: '1875',
   shipmentQuantity: '1875',
   sealNumber: '1个',
   upstreamContractNumber: 'UP-2026-001',
@@ -96,6 +99,9 @@ const draft: DraftFormValues = {
       driverPhone: '13700000000',
       driverIdCard: '310101199001011234',
       pickupTonnage: '30吨',
+      deliveryTonnage: '30吨',
+      pickupQuantity: '1875',
+      deliveryQuantity: '1875',
       shipmentQuantity: '1875',
       pickupNotes: '注意温控',
     },
@@ -111,7 +117,7 @@ describe('resolveDocument', () => {
     expect(resolved.pickupDocument.productName).toBe('维艺起酥油')
     expect(resolved.deliveryDocument.customerName).toBe('塔斯汀餐饮管理有限公司')
     expect(resolved.deliveryDocument.receiverWarehouseName).toBe('武汉冷链仓')
-    expect(resolved.deliveryDocument.lineItems).toHaveLength(4)
+    expect(resolved.deliveryDocument.lineItems).toHaveLength(3)
   })
 
   it('resolves separate pickup and delivery service companies', () => {
@@ -123,6 +129,52 @@ describe('resolveDocument', () => {
 
     expect(resolved.pickupDocument.serviceCompanyName).toBe('南京恒伟供应链管理有限公司')
     expect(resolved.deliveryDocument.serviceCompanyName).toBe('恒伟实创（上海）食品科技有限公司')
+  })
+
+  it('resolves separate pickup and delivery line quantities for the two documents', () => {
+    const resolved = resolveDocument(bootstrap, {
+      ...draft,
+      pickupTonnage: '30吨',
+      deliveryTonnage: '28.8吨',
+      pickupQuantity: '1875',
+      deliveryQuantity: '1800',
+      shipmentQuantity: '1875',
+      lineItems: [
+        {
+          ...draft.lineItems[0],
+          pickupTonnage: '30吨',
+          deliveryTonnage: '28.8吨',
+          pickupQuantity: '1875',
+          deliveryQuantity: '1800',
+          shipmentQuantity: '1875',
+          isDeliveryQuantityManual: true,
+          isDeliveryTonnageManual: true,
+        },
+      ],
+    })
+
+    expect(resolved.pickupDocument.pickupTonnage).toBe('30吨')
+    expect(resolved.pickupDocument.pickupQuantity).toBe('1875')
+    expect(resolved.pickupDocument.lineItems[0]).toMatchObject({
+      pickupTonnage: '30吨',
+      pickupQuantity: '1875',
+    })
+    expect(resolved.deliveryDocument.deliveryTonnage).toBe('28.8吨')
+    expect(resolved.deliveryDocument.deliveryQuantity).toBe('1800')
+    expect(resolved.deliveryDocument.totalShipmentQuantity).toBe('1800')
+    expect(resolved.deliveryDocument.lineItems[0]).toMatchObject({
+      deliveryTonnage: '28.8吨',
+      deliveryQuantity: '1800',
+    })
+  })
+
+  it('keeps driver ID cards in pickup documents and redacts them from delivery documents', () => {
+    const resolved = resolveDocument(bootstrap, draft)
+
+    expect(resolved.pickupDocument.driverIdCard).toBe('310101199001011234')
+    expect(resolved.deliveryDocument.driverIdCard).toBe('/')
+    expect(resolved.pickupDocument.lineItems[0].driverIdCard).toBe('310101199001011234')
+    expect(resolved.deliveryDocument.lineItems[0].driverIdCard).toBe('/')
   })
 
   it('renders empty optional values as slash placeholders', () => {

@@ -349,6 +349,42 @@ function MyAccountDashboard({
   )
 }
 
+interface ForcedPasswordChangeGateProps {
+  account: CurrentAccount
+  onLogout: () => void
+  onPasswordChanged: () => void
+}
+
+function ForcedPasswordChangeGate({ account, onLogout, onPasswordChanged }: ForcedPasswordChangeGateProps) {
+  return (
+    <main className="admin-shell forced-password-shell">
+      <section className="message-panel account-card" aria-labelledby="forced-password-account-title">
+        <p className="eyebrow">PassAuth</p>
+        <h1 id="forced-password-account-title">请先修改临时密码</h1>
+        <dl className="field-list compact-field-list">
+          <div>
+            <dt>显示名</dt>
+            <dd>{accountDisplayName(account)}</dd>
+          </div>
+          <div>
+            <dt>用户名</dt>
+            <dd>{account.username}</dd>
+          </div>
+        </dl>
+        <button className="secondary-button" type="button" onClick={onLogout}>
+          <LogOut aria-hidden="true" size={16} />
+          <span>退出登录</span>
+        </button>
+      </section>
+      <ChangeOwnPasswordPanel
+        title="修改临时密码"
+        description="当前密码请填写管理员提供的临时密码。修改成功后需要重新登录。"
+        onPasswordChanged={onPasswordChanged}
+      />
+    </main>
+  )
+}
+
 interface PassAuthWorkspaceProps {
   account: CurrentAccount
   onLogout: () => void
@@ -554,6 +590,16 @@ export function App() {
 
   if (!account) {
     return <Login onAuthenticated={setAccount} />
+  }
+
+  if (account.mustChangePassword) {
+    return (
+      <ForcedPasswordChangeGate
+        account={account}
+        onLogout={() => void handleLogout()}
+        onPasswordChanged={() => setAccount(null)}
+      />
+    )
   }
 
   if (nextPath) {

@@ -1,11 +1,21 @@
-import type { KeyboardEvent } from 'react'
+import type { KeyboardEvent, MouseEvent } from 'react'
 
-import type { AccountWithGrants } from '../api'
+import type { AccountWithGrants, TemporaryPasswordCredential } from '../api'
+
+export interface TemporaryPasswordRowState {
+  credential: TemporaryPasswordCredential
+  copied: boolean
+}
 
 interface AccountTableProps {
   accounts: AccountWithGrants[]
+  currentAccountId: string
+  resettingAccountId: string | null
   selectedAccountId: string | null
   onSelect: (account: AccountWithGrants) => void
+  onGenerateTemporaryPassword: (account: AccountWithGrants) => void
+  onCopyTemporaryPassword: (account: AccountWithGrants) => void
+  temporaryPasswords: Record<string, TemporaryPasswordRowState>
 }
 
 function statusLabel(status: AccountWithGrants['status']) {
@@ -18,6 +28,10 @@ function isGranted(account: AccountWithGrants, moduleKey: 'formdesk' | 'stoka') 
 
 function accountDisplayName(account: AccountWithGrants) {
   return account.displayName?.trim() || account.username
+}
+
+function formatCredential(credential: TemporaryPasswordCredential) {
+  return `username: ${credential.username}\npassword: ${credential.password}`
 }
 
 function ModuleGrantCell({ account, moduleKey }: { account: AccountWithGrants; moduleKey: 'formdesk' | 'stoka' }) {
@@ -33,12 +47,25 @@ function ModuleGrantCell({ account, moduleKey }: { account: AccountWithGrants; m
   )
 }
 
-export function AccountTable({ accounts, selectedAccountId, onSelect }: AccountTableProps) {
+export function AccountTable({
+  accounts,
+  currentAccountId,
+  resettingAccountId,
+  selectedAccountId,
+  temporaryPasswords,
+  onCopyTemporaryPassword,
+  onGenerateTemporaryPassword,
+  onSelect,
+}: AccountTableProps) {
   function handleRowKeyDown(event: KeyboardEvent<HTMLTableRowElement>, account: AccountWithGrants) {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault()
       onSelect(account)
     }
+  }
+
+  function stopRowSelection(event: MouseEvent<HTMLElement>) {
+    event.stopPropagation()
   }
 
   return (
@@ -53,37 +80,73 @@ export function AccountTable({ accounts, selectedAccountId, onSelect }: AccountT
             <th scope="col">Stoka</th>
             <th scope="col">账户类型</th>
             <th scope="col">更新时间</th>
+            <th scope="col">密码</th>
           </tr>
         </thead>
         <tbody>
-          {accounts.map((account) => (
-            <tr
-              key={account.id}
-              aria-selected={selectedAccountId === account.id}
-              className={`account-table-row ${selectedAccountId === account.id ? 'is-selected' : ''}`}
-              tabIndex={0}
-              onClick={() => onSelect(account)}
-              onKeyDown={(event) => handleRowKeyDown(event, account)}
-            >
-              <td>
-                <span className="account-display-name">{accountDisplayName(account)}</span>
-              </td>
-              <td>
-                <span className="account-name">{account.username}</span>
-              </td>
-              <td>
-                <span className={`status-pill status-${account.status}`}>{statusLabel(account.status)}</span>
-              </td>
-              <td>
-                <ModuleGrantCell account={account} moduleKey="formdesk" />
-              </td>
-              <td>
-                <ModuleGrantCell account={account} moduleKey="stoka" />
-              </td>
-              <td>{account.isPlatformAdmin ? '平台管理员' : '普通账号'}</td>
-              <td>{new Date(account.updatedAt).toLocaleDateString('zh-CN')}</td>
-            </tr>
-          ))}
+          {accounts.map((account) => {
+            const temporaryPassword = temporaryPasswords[account.id]
+            const isCurrentAccount = account.id === currentAccountId
+            const isResetting = resettingAccountId === account.id
+
+            return (
+              <tr
+                key={account.id}
+                aria-selected={selectedAccountId === account.id}
+                className={`account-table-row ${selectedAccountId === account.id ? 'is-selected' : ''}`}
+                tabIndex={0}
+                onClick={() => onSelect(account)}
+                onKeyDown={(event) => handleRowKeyDown(event, account)}
+              >
+                <td>
+                  <span className="account-display-name">{accountDisplayName(account)}</span>
+                </td>
+                <td>
+                  <span className="account-name">{account.username}</span>
+                </td>
+                <td>
+                  <span className={`status-pill status-${account.status}`}>{statusLabel(account.status)}</span>
+                </td>
+                <td>
+                  <ModuleGrantCell account={account} moduleKey="formdesk" />
+                </td>
+                <td>
+                  <ModuleGrantCell account={account} moduleKey="stoka" />
+                </td>
+                <td>{account.isPlatformAdmin ? '平台管理员' : '普通账号'}</td>
+                <td>{new Date(account.updatedAt).toLocaleDateString('zh-CN')}</td>
+                <td className="password-reset-cell" onClick={stopRowSelection}>
+                  {isCurrentAccount ? (
+                    <span className="summary-copy">当前账号</span>
+                  ) : (
+                    <button
+                      aria-label={`重置 ${account.username} 密码`}
+                      className="secondary-button table-action-button"
+                      disabled={isResetting}
+                      type="button"
+                      onClick={() => onGenerateTemporaryPassword(account)}
+                    >
+                      {isResetting ? '重置中' : '重置密码'}
+                    </button>
+                  )}
+                  {temporaryPassword ? (
+                    <div className="temporary-password-result">
+                      <pre>{formatCredential(temporaryPassword.credential)}</pre>
+                      <button
+                        aria-label={`复制 ${account.username} 临时密码`}
+                        className="secondary-button table-action-button"
+                        type="button"
+                        onClick={() => onCopyTemporaryPassword(account)}
+                      >
+                        一键复制
+                      </button>
+                      {temporaryPassword.copied ? <span className="copy-state">已复制</span> : null}
+                    </div>
+                  ) : null}
+                </td>
+              </tr>
+            )
+          })}
         </tbody>
       </table>
       {accounts.length === 0 ? <p className="empty-state">没有符合当前筛选条件的账号。</p> : null}

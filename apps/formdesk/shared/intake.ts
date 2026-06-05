@@ -5,6 +5,7 @@ export interface ParsedRawInput {
   date: string
   route: string
   shipmentQuantity: string
+  loadedQuantity: string
   vehicleNumber: string
   vehicleType: string
   driverName: string
@@ -44,6 +45,8 @@ const knownFieldLabels = [
   '签封',
   '铅封',
   '封号',
+  '本车实装',
+  '本车装',
   '运价',
   '备注',
 ]
@@ -59,7 +62,7 @@ function matchLabeledField(source: string, labels: string[]): string | null {
     .map(escapeRegExp)
     .join('|')
   const match = source.match(
-    new RegExp(`(?:^|[\\s,，;；])(?:${labelPattern})\\s*[:：]\\s*([\\s\\S]*?)(?=\\s*(?:${boundaryPattern})\\s*[:：]|$)`),
+    new RegExp(`(?:${labelPattern})\\s*[:：]\\s*([\\s\\S]*?)(?=\\s*(?:${boundaryPattern})\\s*[:：]|$)`),
   )
 
   return match ? match[1].trim() : null
@@ -97,6 +100,19 @@ function normalizeSealQuantity(value: string): string {
   return ''
 }
 
+const loadedQuantityPattern =
+  /本车\s*(?:实装|装)\s*(\d+(?:\.\d+)?)\s*(?:箱|件)\s*[，,、；;\s]*(?:需要|需)\s*换纸箱\s*(\d+(?:\.\d+)?)\s*个?/g
+
+function matchLoadedQuantity(source: string): string {
+  loadedQuantityPattern.lastIndex = 0
+  return loadedQuantityPattern.exec(source)?.[1] ?? ''
+}
+
+function stripLoadedQuantityText(source: string): string {
+  loadedQuantityPattern.lastIndex = 0
+  return source.replace(loadedQuantityPattern, '').trim()
+}
+
 export function parseRawInput(rawInput: string): ParsedRawInput {
   const compact = rawInput.replace(/\s+/g, ' ').trim()
   const labeledDate = matchLabeledField(rawInput, ['日期'])
@@ -111,6 +127,7 @@ export function parseRawInput(rawInput: string): ParsedRawInput {
   const labeledSealNumber = matchLabeledField(rawInput, ['签封号', '铅封号', '签封', '铅封', '封号'])
   const labeledContractNumber = matchLabeledField(rawInput, ['合同', '合同号', '合同编号'])
   const labeledNotes = matchLabeledField(rawInput, ['备注'])
+  const loadedQuantity = matchLoadedQuantity(rawInput)
   const date =
     matchValue(labeledDate ?? labeledPickupDate ?? compact, /(\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}日?)/) ||
     matchValue(labeledDate ?? labeledPickupDate ?? compact, /(\d{1,2}月\d{1,2}日)/)
@@ -165,12 +182,13 @@ export function parseRawInput(rawInput: string): ParsedRawInput {
       ? routeSource.match(/([\u4e00-\u9fa5A-Za-z0-9]+)\s*(?:->|→|—|–|-|~|至|到)\s*([\u4e00-\u9fa5A-Za-z0-9]+)/)?.[0] ?? ''
       : '',
     shipmentQuantity,
+    loadedQuantity,
     vehicleNumber,
     vehicleType,
     driverName,
     phone,
     idCard,
     sealNumber,
-    notes: labeledNotes ?? '',
+    notes: labeledNotes !== null ? stripLoadedQuantityText(labeledNotes) : '',
   }
 }

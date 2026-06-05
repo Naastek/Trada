@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Download, Edit3, Plus, Trash2, Upload } from 'lucide-react'
+import { BellRing, Download, Edit3, Plus, Trash2, Upload } from 'lucide-react'
 import { ShipmentRow, AppData } from '../../types'
 import { deleteJson, downloadXlsx, patchJson, postJson, requestJson } from '../../api/client'
 import { dateOnly, todayLocalDate, numberInputText, ton, parameterInputText, compactDateTime, shipmentStatusOptions, productName, formatWarehouseName, warehouseName, warehousePortName, activeProducts, activeWarehouses, includeSelectedById, optionLabel } from '../../utils/format'
@@ -7,11 +7,20 @@ import { Page, Panel, Modal, DataTable, TableFilterSelect, TableFilterChip, Tabl
 import { filterAndSortShipmentRows, ShipmentSortField, ShipmentTableFilters, ShipmentTableSort } from '../../shipmentTable'
 import { nextTableSort } from '../../tableControls'
 import { Badge } from '../../components/Badge'
+
+function shipmentInboundDate(row: Pick<ShipmentRow, 'expected_warehouse_date' | 'expected_available_date'>): string {
+  return dateOnly(row.expected_warehouse_date ?? row.expected_available_date)
+}
+
+function isInboundReady(row: Pick<ShipmentRow, 'expected_warehouse_date' | 'expected_available_date'>, today: string): boolean {
+  const inboundDate = shipmentInboundDate(row)
+  return Boolean(inboundDate && inboundDate <= today)
+}
+
 export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Promise<void> }) {
   type ShipmentForm = {
     shipmentCode: string
     vesselCode: string
-    origin: string
     destinationPort: string
     targetWarehouseId: string
     plannedProductionDate: string
@@ -19,9 +28,9 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
     atd: string
     eta: string
     ata: string
-    productionDays: string
-    oceanDays: string
+    arrivalDelayDays: string
     customsDays: string
+    customsInspectionDays: string
     ciqDays: string
     portToWarehouseDays: string
     status: string
@@ -50,7 +59,6 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
   const blankForm: ShipmentForm = {
     shipmentCode: '',
     vesselCode: '',
-    origin: '印尼',
     destinationPort: defaultWarehouse?.port_name ?? '',
     targetWarehouseId: defaultWarehouse?.id ?? '',
     plannedProductionDate: '',
@@ -58,9 +66,9 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
     atd: '',
     eta: '',
     ata: '',
-    productionDays: parameterInputText(data, 'production_days', 15),
-    oceanDays: parameterInputText(data, 'ocean_days', 30),
+    arrivalDelayDays: parameterInputText(data, 'arrival_delay_days', 0),
     customsDays: parameterInputText(data, 'customs_days', 7),
+    customsInspectionDays: parameterInputText(data, 'customs_inspection_days', 0),
     ciqDays: parameterInputText(data, 'ciq_days', 0),
     portToWarehouseDays: parameterInputText(data, 'port_to_warehouse_days', 3),
     status: 'planned',
@@ -76,10 +84,10 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
   const [importPreview, setImportPreview] = useState<ShipmentImportPreview | null>(null)
   const [importBusy, setImportBusy] = useState(false)
   const [message, setMessage] = useState('')
+  const [dismissedReminderIds, setDismissedReminderIds] = useState<Set<string>>(() => new Set())
   const [filters, setFilters] = useState<ShipmentTableFilters>({
     vesselCode: '',
     productId: '',
-    origin: '',
     destinationPort: '',
     warehouseId: '',
     status: '',
@@ -87,10 +95,6 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
   const [sort, setSort] = useState<ShipmentTableSort>({ field: 'eta_available', direction: 'asc' })
   const vesselOptions = useMemo(
     () => Array.from(new Set(data.shipments.map((row) => row.vessel_code).filter(Boolean))),
-    [data.shipments],
-  )
-  const originOptions = useMemo(
-    () => Array.from(new Set(data.shipments.map((row) => String(row.origin ?? '')).filter(Boolean))),
     [data.shipments],
   )
   const destinationPortOptions = useMemo(
@@ -101,6 +105,7 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
     form.destinationPort && !destinationPortOptions.includes(form.destinationPort)
       ? [...destinationPortOptions, form.destinationPort]
       : destinationPortOptions
+  const today = todayLocalDate()
   const shipmentRows = useMemo(
     () =>
       data.shipments.map((row) => ({
@@ -114,17 +119,25 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
     () => filterAndSortShipmentRows(shipmentRows, { filters, sort }),
     [filters, shipmentRows, sort],
   )
+  const activeReminder = useMemo(
+    () =>
+      shipmentRows.find((row) =>
+        isInboundReady(row, today) &&
+        !row.inventory_reminder_notified_at &&
+        !dismissedReminderIds.has(row.id),
+      ),
+    [dismissedReminderIds, shipmentRows, today],
+  )
   const shipmentSortLabels: Record<ShipmentSortField, string> = {
     vessel: '船只编号',
     product: '产品',
     quantity: '数量吨',
-    origin: '起运地',
     destination: '到港港口',
     warehouse: '目标仓',
     etd: '预计开船',
-    eta_available: '预计到港 + 预计入仓',
+    eta_available: '预计到港 + 入仓可发货',
     eta: '预计到港',
-    available: '预计入仓',
+    available: '入仓可发货',
     status: '状态',
     updated: '更新时间',
   }
@@ -141,13 +154,6 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
           key: 'product',
           label: `产品：${productName(data, filters.productId)}`,
           onClear: () => setFilters((prev) => ({ ...prev, productId: '' })),
-        }
-      : null,
-    filters.origin
-      ? {
-          key: 'origin',
-          label: `起运地：${filters.origin}`,
-          onClear: () => setFilters((prev) => ({ ...prev, origin: '' })),
         }
       : null,
     filters.destinationPort
@@ -175,7 +181,6 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
   const hasShipmentControls = Boolean(
     filters.vesselCode ||
     filters.productId ||
-      filters.origin ||
       filters.destinationPort ||
       filters.warehouseId ||
       filters.status ||
@@ -187,7 +192,6 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
     setEditingId(null)
     setForm({
       ...blankForm,
-      origin: '印尼',
       destinationPort: defaultWarehouse?.port_name ?? '',
       targetWarehouseId: defaultWarehouse?.id ?? '',
       plannedProductionDate: '',
@@ -203,7 +207,6 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
     setForm({
       shipmentCode: row.shipment_code,
       vesselCode: row.vessel_code,
-      origin: row.origin ?? '印尼',
       destinationPort: targetWarehouse?.port_name ?? row.destination_port,
       targetWarehouseId: row.target_warehouse_id,
       plannedProductionDate: dateOnly(row.planned_production_date),
@@ -211,9 +214,9 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
       atd: dateOnly(row.atd),
       eta: dateOnly(row.eta),
       ata: dateOnly(row.ata),
-      productionDays: String(row.production_days),
-      oceanDays: String(row.ocean_days),
+      arrivalDelayDays: String(row.arrival_delay_days ?? 0),
       customsDays: String(row.customs_days),
+      customsInspectionDays: String(row.customs_inspection_days ?? 0),
       ciqDays: String(row.ciq_days ?? 0),
       portToWarehouseDays: String(row.port_to_warehouse_days),
       status: row.status,
@@ -283,6 +286,22 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
       setMessage('未来供应记录已删除')
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '删除失败')
+    }
+  }
+
+  function dismissReminder(id: string) {
+    setDismissedReminderIds((prev) => new Set([...prev, id]))
+  }
+
+  async function confirmInventoryReminder(row: ShipmentRow) {
+    setMessage('')
+    try {
+      await postJson(`/api/shipments/${row.id}/inventory-reminder/notify`, {})
+      dismissReminder(row.id)
+      await reload()
+      setMessage('已记录库存通知')
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '库存通知确认失败')
     }
   }
 
@@ -359,10 +378,35 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
     >
       <div className="stack">
         <Message value={message} />
+        {activeReminder ? (
+          <div className="modal-backdrop shipment-reminder-backdrop" role="presentation">
+            <section className="modal-panel shipment-reminder-modal" role="dialog" aria-modal="true" aria-label="入仓可发货提醒">
+              <div className="shipment-reminder-title">
+                <BellRing size={18} />
+                <h2>入仓可发货提醒</h2>
+              </div>
+              <p className="shipment-reminder-copy">
+                {activeReminder.vessel_code} 船的货物时间已经到达{activeReminder.warehouse_name}，请通知立即库存管理员更新库存
+              </p>
+              <div className="shipment-reminder-meta">
+                <span>{String(activeReminder.product_name ?? '-')}</span>
+                <span>{ton(activeReminder.quantity_ton)} 吨</span>
+                <span>入仓可发货：{shipmentInboundDate(activeReminder)}</span>
+              </div>
+              <div className="form-actions shipment-reminder-actions">
+                <button className="danger-button shipment-reminder-confirm" type="button" onClick={() => void confirmInventoryReminder(activeReminder)}>
+                  我已通知
+                </button>
+                <button className="black-button" type="button" onClick={() => dismissReminder(activeReminder.id)}>
+                  我不负责船期和库存，只是来看看
+                </button>
+              </div>
+            </section>
+          </div>
+        ) : null}
         <Modal title={editingId ? '编辑未来供应' : '新增未来供应'} open={showModal} onClose={() => setShowModal(false)}>
           <form className="form-grid" onSubmit={(event) => void submit(event)}>
             <Field label="船只编号" required value={form.vesselCode} onChange={(vesselCode) => setForm({ ...form, vesselCode })} placeholder="VESSEL-001" />
-            <Field label="起运地" value={form.origin} onChange={(origin) => setForm({ ...form, origin })} />
             <SelectField label="到港港口" required value={form.destinationPort} onChange={selectDestinationPort} options={destinationPortFormOptions.map((portName) => ({ value: portName, label: portName }))} />
             <SelectField label="目标仓库" required value={form.targetWarehouseId} onChange={selectTargetWarehouse} options={includeSelectedById(warehouseOptions, data.warehouses, form.targetWarehouseId).map((row) => ({ value: row.id, label: formatWarehouseName(row) }))} />
             <div className="line-items">
@@ -395,14 +439,15 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
               ))}
             </div>
             <Field label="计划生产日期" type="date" value={form.plannedProductionDate} onChange={(plannedProductionDate) => setForm({ ...form, plannedProductionDate })} />
-            <Field label="海运天数" type="number" value={form.oceanDays} onChange={(oceanDays) => setForm({ ...form, oceanDays })} />
             <Field label="预计开船日期" type="date" value={form.etd} onChange={(etd) => setForm({ ...form, etd })} />
             <Field label="实际开船日期" type="date" value={form.atd} onChange={(atd) => setForm({ ...form, atd })} />
-            <Field label="预计到港日期" type="date" value={form.eta} onChange={(eta) => setForm({ ...form, eta })} />
+            <Field label="预计到港日期" required type="date" value={form.eta} onChange={(eta) => setForm({ ...form, eta })} />
             <Field label="实际到港日期" type="date" value={form.ata} onChange={(ata) => setForm({ ...form, ata })} />
-            <Field label="清关天数" type="number" value={form.customsDays} onChange={(customsDays) => setForm({ ...form, customsDays })} />
-            <Field label="CIQ 发证天数" type="number" value={form.ciqDays} onChange={(ciqDays) => setForm({ ...form, ciqDays })} />
-            <Field label="港到仓天数" type="number" value={form.portToWarehouseDays} onChange={(portToWarehouseDays) => setForm({ ...form, portToWarehouseDays })} />
+            <Field label="可能延迟到港天数" type="number" value={form.arrivalDelayDays} onChange={(arrivalDelayDays) => setForm({ ...form, arrivalDelayDays })} />
+            <Field label="清关时间天数" type="number" value={form.customsDays} onChange={(customsDays) => setForm({ ...form, customsDays })} />
+            <Field label="海关抽检查验天数" type="number" value={form.customsInspectionDays} onChange={(customsInspectionDays) => setForm({ ...form, customsInspectionDays })} />
+            <Field label="CIQ 发证过程天数" type="number" value={form.ciqDays} onChange={(ciqDays) => setForm({ ...form, ciqDays })} />
+            <Field label="港口运输入仓天数" type="number" value={form.portToWarehouseDays} onChange={(portToWarehouseDays) => setForm({ ...form, portToWarehouseDays })} />
             <SelectField label="状态" value={form.status} onChange={(status) => setForm({ ...form, status })} options={shipmentStatusOptions} />
             <Field label="备注" value={form.remark} onChange={(remark) => setForm({ ...form, remark })} />
             <div className="form-actions">
@@ -465,7 +510,7 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
               type="button"
               disabled={!hasShipmentControls}
               onClick={() => {
-                setFilters({ vesselCode: '', productId: '', origin: '', destinationPort: '', warehouseId: '', status: '' })
+                setFilters({ vesselCode: '', productId: '', destinationPort: '', warehouseId: '', status: '' })
                 setSort({ field: 'eta_available', direction: 'asc' })
               }}
             >
@@ -478,6 +523,11 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
             controlMode
             sort={sort}
             onSort={(field) => setSort((prev) => nextTableSort(prev, field as ShipmentSortField))}
+            rowClassName={(row) =>
+              row.inventory_reminder_notified_at && isInboundReady(row as unknown as ShipmentRow, today)
+                ? 'table-row--inbound-ready'
+                : undefined
+            }
             controlSummary={(
               <TableControlSummary
                 sortLabel={`${shipmentSortLabels[sort.field]}${sort.direction === 'asc' ? '升序' : '降序'}`}
@@ -519,22 +569,6 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
               },
               { key: 'qty', title: '数量吨', sortField: 'quantity', render: (row) => ton(row.quantity_ton) },
               {
-                key: 'origin',
-                title: '起运地',
-                sortField: 'origin',
-                filterActive: Boolean(filters.origin),
-                filterControl: (
-                  <TableFilterSelect
-                    label="筛选起运地"
-                    value={filters.origin}
-                    onChange={(origin) => setFilters((prev) => ({ ...prev, origin }))}
-                    options={originOptions.map((origin) => ({ value: origin, label: origin }))}
-                    allLabel="全部起运地"
-                  />
-                ),
-                render: (row) => String(row.origin ?? '-'),
-              },
-              {
                 key: 'destination',
                 title: '到港港口',
                 sortField: 'destination',
@@ -568,9 +602,12 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
               },
               { key: 'etd', title: '预计开船', sortField: 'etd', render: (row) => dateOnly(String(row.etd ?? '')) || '-' },
               { key: 'eta', title: '预计到港', sortField: 'eta_available', render: (row) => dateOnly(String(row.eta ?? '')) || '-' },
+              { key: 'arrivalDelay', title: '延迟天数', render: (row) => String(row.arrival_delay_days ?? 0) },
+              { key: 'arrival', title: '延迟后到港', render: (row) => dateOnly(String(row.expected_arrival_date ?? row.eta ?? '')) || '-' },
               { key: 'customs', title: '清关完成', render: (row) => dateOnly(String(row.expected_customs_complete_date ?? row.expected_available_date)) },
+              { key: 'inspection', title: '查验完成', render: (row) => dateOnly(String(row.expected_customs_inspection_complete_date ?? row.expected_customs_complete_date ?? row.expected_available_date)) },
               { key: 'ciq', title: 'CIQ 发证', render: (row) => dateOnly(String(row.expected_ciq_certification_date ?? row.expected_available_date)) },
-              { key: 'available', title: '预计入仓', sortField: 'available', render: (row) => dateOnly(String(row.expected_warehouse_date ?? row.expected_available_date)) },
+              { key: 'available', title: '入仓可发货', sortField: 'available', render: (row) => dateOnly(String(row.expected_warehouse_date ?? row.expected_available_date)) },
               { key: 'updated', title: '更新', sortField: 'updated', render: (row) => compactDateTime(String(row.updated_at ?? '')) },
               {
                 key: 'status',

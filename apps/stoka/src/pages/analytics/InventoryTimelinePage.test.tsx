@@ -1,4 +1,4 @@
-import { render, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyData } from '../../types'
 import { InventoryTimelinePage } from './InventoryTimelinePage'
@@ -79,5 +79,74 @@ describe('InventoryTimelinePage', () => {
     await waitFor(() => {
       expect(requests.some((url) => url.includes('from=2026-05-11') && url.includes('to=2026-05-17'))).toBe(true)
     })
+  })
+
+  it('shows a large inventory change table and aggregates it by week', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({
+      productId: 'SKU-001',
+      customerId: 'CUST-001',
+      warehouseId: 'WH-001',
+      from: '2026-06-01',
+      to: '2026-06-08',
+      openingInventoryQtyTon: '32.000',
+      openingInventoryWarning: null,
+      points: [
+        {
+          date: '2026-06-01',
+          openingBalanceQtyTon: '32.000',
+          plannedQtyTon: '8.000',
+          bufferedPlannedQtyTon: '9.600',
+          customerOrderQtyTon: '8.000',
+          uncoveredPlannedQtyTon: '0.000',
+          projectedDemandQtyTon: '8.000',
+          inboundQtyTon: '0.000',
+          inventoryBalanceQtyTon: '24.000',
+        },
+        {
+          date: '2026-06-02',
+          openingBalanceQtyTon: '24.000',
+          plannedQtyTon: '8.000',
+          bufferedPlannedQtyTon: '9.600',
+          customerOrderQtyTon: '0.000',
+          uncoveredPlannedQtyTon: '8.000',
+          projectedDemandQtyTon: '8.000',
+          inboundQtyTon: '0.000',
+          inventoryBalanceQtyTon: '16.000',
+        },
+        {
+          date: '2026-06-08',
+          openingBalanceQtyTon: '16.000',
+          plannedQtyTon: '4.000',
+          bufferedPlannedQtyTon: '4.800',
+          customerOrderQtyTon: '1.000',
+          uncoveredPlannedQtyTon: '3.000',
+          projectedDemandQtyTon: '4.000',
+          inboundQtyTon: '10.000',
+          inventoryBalanceQtyTon: '22.000',
+        },
+      ],
+    }))
+
+    render(
+      <InventoryTimelinePage
+        data={data}
+        initialContext={{ customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001', from: '2026-06-01', to: '2026-06-08' }}
+      />,
+    )
+
+    const table = await screen.findByRole('table', { name: '库存变更总表' })
+    expect(within(table).getByRole('columnheader', { name: '期初余量' })).toBeInTheDocument()
+    expect(within(table).getByRole('columnheader', { name: '期末余量' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '周' }))
+
+    await waitFor(() => {
+      expect(within(table).getByText('2026-06-01 至 2026-06-07')).toBeInTheDocument()
+      expect(within(table).getByText('2026-06-08 至 2026-06-08')).toBeInTheDocument()
+    })
+    expect(within(table).getByText('32.000')).toBeInTheDocument()
+    expect(within(table).getAllByText('16.000').length).toBeGreaterThan(0)
+    expect(within(table).getByText('10.000')).toBeInTheDocument()
+    expect(within(table).getByText('22.000')).toBeInTheDocument()
   })
 })

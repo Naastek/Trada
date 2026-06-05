@@ -2,7 +2,6 @@ export type ShipmentSortField =
   | 'vessel'
   | 'product'
   | 'quantity'
-  | 'origin'
   | 'destination'
   | 'warehouse'
   | 'etd'
@@ -17,7 +16,6 @@ export type ShipmentTableRow = {
   vessel_code: string
   product_id: string
   quantity_ton: string
-  origin: string | null
   target_warehouse_id: string
   destination_port: string
   warehouse_name: string
@@ -32,7 +30,6 @@ export type ShipmentTableRow = {
 export type ShipmentTableFilters = {
   vesselCode: string
   productId: string
-  origin: string
   destinationPort: string
   warehouseId: string
   status: string
@@ -51,7 +48,6 @@ export function filterAndSortShipmentRows<T extends ShipmentTableRow>(
   const filteredRows = rows.filter((row) => {
     if (filters.vesselCode && row.vessel_code !== filters.vesselCode) return false
     if (filters.productId && row.product_id !== filters.productId) return false
-    if (filters.origin && String(row.origin ?? '') !== filters.origin) return false
     if (filters.destinationPort && row.destination_port !== filters.destinationPort) return false
     if (filters.warehouseId && row.target_warehouse_id !== filters.warehouseId) return false
     if (filters.status && row.status !== filters.status) return false
@@ -83,7 +79,6 @@ function compareShipmentRows<T extends ShipmentTableRow>(a: T, b: T, sort: Shipm
 function valueForSort(row: ShipmentTableRow, field: ShipmentSortField): string {
   if (field === 'vessel') return row.vessel_code
   if (field === 'product') return row.product_name
-  if (field === 'origin') return String(row.origin ?? '')
   if (field === 'destination') return row.destination_port
   if (field === 'warehouse') return row.warehouse_name
   return row.status

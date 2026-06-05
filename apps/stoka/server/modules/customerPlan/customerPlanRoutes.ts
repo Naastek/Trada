@@ -3,7 +3,7 @@ import multer from 'multer'
 import { badRequest } from '../../shared/errors'
 import { requireAuth, requireRole } from '../auth/permissions'
 import { withAutomaticCalculation } from '../calculation/autoCalculation'
-import { createCustomerPlan, deleteCustomerPlan, listCustomerPlans } from './customerPlanService'
+import { createCustomerPlan, deleteCustomerPlan, listCustomerPlans, updateCustomerPlan } from './customerPlanService'
 import {
   confirmCustomerPlanSplitTemplateImport,
   createCustomerPlanSplitTemplateWorkbook,
@@ -42,6 +42,16 @@ export function createCustomerPlanRoutes() {
     try {
       response.status(201).json(await withAutomaticCalculation(request, {
         row: await createCustomerPlan(request.pool, request.currentUser?.id, request.body ?? {}),
+      }))
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  router.patch('/customer-plans/:id', ...manage, async (request, response, next) => {
+    try {
+      response.json(await withAutomaticCalculation(request, {
+        row: await updateCustomerPlan(request.pool, request.currentUser?.id, String(request.params.id), request.body ?? {}),
       }))
     } catch (error) {
       next(error)

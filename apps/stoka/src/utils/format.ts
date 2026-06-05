@@ -49,7 +49,7 @@ export function productSpec(product: Product | undefined) {
 }
 
 export function parameterLabel(row: ParameterRow | Record<string, unknown>) {
-  return String(row.key) === 'production_days' ? '上游准备周期' : String(row.label)
+  return String(row.label)
 }
 
 export function parameterNumber(data: AppData, key: string, fallback: number) {

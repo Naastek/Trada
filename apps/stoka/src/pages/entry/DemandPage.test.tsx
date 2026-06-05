@@ -258,6 +258,60 @@ describe('DemandPage template workflow UI', () => {
     })
   })
 
+  it('lets users edit and save an already saved customer plan from the table', async () => {
+    const user = userEvent.setup()
+    const fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      if (String(url) === '/api/customer-plans/PLAN-001' && init?.method === 'PATCH') {
+        return new Response(JSON.stringify({ row: { id: 'PLAN-001' } }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response(JSON.stringify({ rows: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const reload = vi.fn(async () => undefined)
+    render(<DemandPage data={data} reload={reload} />)
+
+    await user.click(screen.getByRole('button', { name: '编辑计划' }))
+    await user.clear(screen.getByLabelText('编辑计划开始'))
+    await user.type(screen.getByLabelText('编辑计划开始'), '2026-05-03')
+    await user.clear(screen.getByLabelText('编辑计划结束'))
+    await user.type(screen.getByLabelText('编辑计划结束'), '2026-06-02')
+    await user.clear(screen.getByLabelText('编辑计划总量吨'))
+    await user.type(screen.getByLabelText('编辑计划总量吨'), '60')
+    await user.clear(screen.getByLabelText('编辑上海仓拆分吨数'))
+    await user.type(screen.getByLabelText('编辑上海仓拆分吨数'), '36')
+    await user.clear(screen.getByLabelText('编辑广州仓拆分吨数'))
+    await user.type(screen.getByLabelText('编辑广州仓拆分吨数'), '24')
+    await user.click(screen.getByRole('button', { name: '保存计划' }))
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/customer-plans/PLAN-001',
+        expect.objectContaining({
+          method: 'PATCH',
+          body: JSON.stringify({
+            customerId: 'CUST-001',
+            productId: 'SKU-001',
+            planStartDate: '2026-05-03',
+            planEndDate: '2026-06-02',
+            totalQtyTon: '60',
+            planningBufferPct: '120',
+            splits: [
+              { warehouseId: 'WH-001', splitQtyTon: '36' },
+              { warehouseId: 'WH-002', splitQtyTon: '24' },
+            ],
+          }),
+        }),
+      )
+    })
+    expect(reload).toHaveBeenCalledTimes(1)
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: '保存计划' })).not.toBeInTheDocument()
+    })
+  })
+
   it('deletes split templates from the management dialog', async () => {
     const user = userEvent.setup()
     const fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {

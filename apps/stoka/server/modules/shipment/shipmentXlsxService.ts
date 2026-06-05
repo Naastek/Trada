@@ -7,7 +7,6 @@ import { createShipment, updateShipment } from './shipmentService'
 const headers = [
   '供应编号',
   '船只编号',
-  '起运地',
   '到港港口',
   '目标仓库',
   '产品名称',
@@ -17,13 +16,16 @@ const headers = [
   '实际开船日期',
   '预计到港日期',
   '实际到港日期',
-  '清关天数',
-  'CIQ 发证天数',
-  '港到仓天数',
+  '可能延迟到港天数',
+  '清关时间天数',
+  '海关抽检查验天数',
+  'CIQ 发证过程天数',
+  '港口运输入仓天数',
   '状态',
   '备注',
 ] as const
 const productIdHeader = '产品系统ID'
+const legacyOriginHeader = '起运地'
 
 type HeaderName = (typeof headers)[number]
 
@@ -61,7 +63,9 @@ type ExistingShipmentRow = ShipmentMaster & {
   etd: string | Date | null
   atd: string | Date | null
   ata: string | Date | null
+  arrival_delay_days: number
   customs_days: number
+  customs_inspection_days: number
   ciq_days: number
   port_to_warehouse_days: number
   remark: string | null
@@ -83,7 +87,9 @@ type ParsedRow = {
   atd: string | null
   eta: string
   ata: string | null
+  arrivalDelayDays: number | null
   customsDays: number | null
+  customsInspectionDays: number | null
   ciqDays: number | null
   portToWarehouseDays: number | null
   status: string
@@ -233,7 +239,6 @@ export async function createShipmentTemplateWorkbook(pool: Queryable): Promise<B
     sheet.addRow([
       row.shipment_code,
       row.vessel_code,
-      row.origin ?? '印尼',
       row.destination_port,
       row.warehouse_name,
       row.product_name,
@@ -243,7 +248,9 @@ export async function createShipmentTemplateWorkbook(pool: Queryable): Promise<B
       shipmentDate(row.atd),
       shipmentDate(row.eta),
       shipmentDate(row.ata),
+      row.arrival_delay_days,
       row.customs_days,
+      row.customs_inspection_days,
       row.ciq_days,
       row.port_to_warehouse_days,
       row.status,
@@ -255,8 +262,12 @@ export async function createShipmentTemplateWorkbook(pool: Queryable): Promise<B
     column.width = 18
   })
   sheet.getColumn(1).width = 22
-  sheet.getColumn(8).width = 16
-  sheet.getColumn(11).width = 16
+  sheet.getColumn(7).width = 16
+  sheet.getColumn(10).width = 16
+  sheet.getColumn(12).width = 18
+  sheet.getColumn(14).width = 20
+  sheet.getColumn(15).width = 20
+  sheet.getColumn(16).width = 20
   sheet.getColumn(headers.length + 1).hidden = true
   sheet.getRow(1).font = { bold: true }
   const buffer = await workbook.xlsx.writeBuffer()
@@ -293,12 +304,15 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
 
   const headerMap = new Map<HeaderName, number>()
   let productIdColumn: number | null = null
+  let legacyOriginColumn: number | null = null
   const unknownHeaders: string[] = []
   sheet.getRow(1).eachCell((cell, columnNumber) => {
     const text = cellText(cell)
     if (!text) return
     if ((headers as readonly string[]).includes(text)) {
       headerMap.set(text as HeaderName, columnNumber)
+    } else if (text === legacyOriginHeader) {
+      legacyOriginColumn = columnNumber
     } else if (text === productIdHeader) {
       productIdColumn = columnNumber
     } else {
@@ -321,29 +335,30 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
     const row = sheet.getRow(rowNumber)
     const shipmentCode = cellText(row.getCell(headerMap.get('供应编号') ?? 1))
     const vesselCode = cellText(row.getCell(headerMap.get('船只编号') ?? 2))
-    const originText = cellText(row.getCell(headerMap.get('起运地') ?? 3))
+    const originText = legacyOriginColumn ? cellText(row.getCell(legacyOriginColumn)) : ''
     const origin = originText || '印尼'
-    const destinationPort = cellText(row.getCell(headerMap.get('到港港口') ?? 4))
-    const targetWarehouseName = cellText(row.getCell(headerMap.get('目标仓库') ?? 5))
-    const productName = cellText(row.getCell(headerMap.get('产品名称') ?? 6))
-    const quantityTon = positiveQuantity(row.getCell(headerMap.get('数量吨') ?? 7))
-    const plannedProductionDate = optionalDate(row.getCell(headerMap.get('计划生产日期') ?? 8))
-    const etd = optionalDate(row.getCell(headerMap.get('预计开船日期') ?? 9))
-    const atd = optionalDate(row.getCell(headerMap.get('实际开船日期') ?? 10))
-    const eta = optionalDate(row.getCell(headerMap.get('预计到港日期') ?? 11))
-    const ata = optionalDate(row.getCell(headerMap.get('实际到港日期') ?? 12))
-    const customsDays = nonNegativeInteger(row.getCell(headerMap.get('清关天数') ?? 13))
-    const ciqDays = nonNegativeInteger(row.getCell(headerMap.get('CIQ 发证天数') ?? 14))
-    const portToWarehouseDays = nonNegativeInteger(row.getCell(headerMap.get('港到仓天数') ?? 15))
-    const statusText = cellText(row.getCell(headerMap.get('状态') ?? 16))
+    const destinationPort = cellText(row.getCell(headerMap.get('到港港口') ?? 3))
+    const targetWarehouseName = cellText(row.getCell(headerMap.get('目标仓库') ?? 4))
+    const productName = cellText(row.getCell(headerMap.get('产品名称') ?? 5))
+    const quantityTon = positiveQuantity(row.getCell(headerMap.get('数量吨') ?? 6))
+    const plannedProductionDate = optionalDate(row.getCell(headerMap.get('计划生产日期') ?? 7))
+    const etd = optionalDate(row.getCell(headerMap.get('预计开船日期') ?? 8))
+    const atd = optionalDate(row.getCell(headerMap.get('实际开船日期') ?? 9))
+    const eta = optionalDate(row.getCell(headerMap.get('预计到港日期') ?? 10))
+    const ata = optionalDate(row.getCell(headerMap.get('实际到港日期') ?? 11))
+    const arrivalDelayDays = nonNegativeInteger(row.getCell(headerMap.get('可能延迟到港天数') ?? 12))
+    const customsDays = nonNegativeInteger(row.getCell(headerMap.get('清关时间天数') ?? 13))
+    const customsInspectionDays = nonNegativeInteger(row.getCell(headerMap.get('海关抽检查验天数') ?? 14))
+    const ciqDays = nonNegativeInteger(row.getCell(headerMap.get('CIQ 发证过程天数') ?? 15))
+    const portToWarehouseDays = nonNegativeInteger(row.getCell(headerMap.get('港口运输入仓天数') ?? 16))
+    const statusText = cellText(row.getCell(headerMap.get('状态') ?? 17))
     const status = statusText || 'planned'
-    const remark = cellText(row.getCell(headerMap.get('备注') ?? 17))
+    const remark = cellText(row.getCell(headerMap.get('备注') ?? 18))
     const productId = productIdColumn ? cellText(row.getCell(productIdColumn)) : ''
 
     if (
       !shipmentCode &&
       !vesselCode &&
-      !originText &&
       !destinationPort &&
       !targetWarehouseName &&
       !productName &&
@@ -353,7 +368,9 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
       atd === null &&
       eta === null &&
       ata === null &&
+      arrivalDelayDays === null &&
       customsDays === null &&
+      customsInspectionDays === null &&
       ciqDays === null &&
       portToWarehouseDays === null &&
       !statusText &&
@@ -403,7 +420,7 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
       errors.push({ rowNumber, message: '日期格式必须为 YYYY-MM-DD' })
       continue
     }
-    if ([customsDays, ciqDays, portToWarehouseDays].includes('invalid')) {
+    if ([arrivalDelayDays, customsDays, customsInspectionDays, ciqDays, portToWarehouseDays].includes('invalid')) {
       errors.push({ rowNumber, message: '周期天数必须是非负整数' })
       continue
     }
@@ -446,7 +463,9 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
       atd: atd === 'invalid' ? null : atd,
       eta,
       ata: ata === 'invalid' ? null : ata,
+      arrivalDelayDays: arrivalDelayDays === 'invalid' ? null : arrivalDelayDays,
       customsDays: customsDays === 'invalid' ? null : customsDays,
+      customsInspectionDays: customsInspectionDays === 'invalid' ? null : customsInspectionDays,
       ciqDays: ciqDays === 'invalid' ? null : ciqDays,
       portToWarehouseDays: portToWarehouseDays === 'invalid' ? null : portToWarehouseDays,
       status,
@@ -482,7 +501,9 @@ function payload(row: ParsedRow) {
     atd: row.atd ?? '',
     eta: row.eta,
     ata: row.ata ?? '',
+    arrivalDelayDays: row.arrivalDelayDays ?? undefined,
     customsDays: row.customsDays ?? undefined,
+    customsInspectionDays: row.customsInspectionDays ?? undefined,
     ciqDays: row.ciqDays ?? undefined,
     portToWarehouseDays: row.portToWarehouseDays ?? undefined,
     status: row.status,

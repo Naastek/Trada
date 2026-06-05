@@ -1,8 +1,16 @@
 // @vitest-environment jsdom
-import { render, screen, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyData, type AppData } from '../../types'
 import { InventoryPage } from './InventoryPage'
+
+function jsonResponse(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
 
 const data: AppData = {
   ...emptyData,
@@ -53,6 +61,11 @@ const data: AppData = {
 }
 
 describe('InventoryPage', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
   it('keeps the inventory page focused on on-hand, allocated, and unallocated quantities', () => {
     render(<InventoryPage data={data} reload={async () => undefined} />)
 
@@ -64,12 +77,110 @@ describe('InventoryPage', () => {
     expect(within(table).queryByRole('columnheader', { name: '安全库存' })).not.toBeInTheDocument()
     expect(within(table).queryByRole('columnheader', { name: '日消耗' })).not.toBeInTheDocument()
     expect(within(table).queryByRole('columnheader', { name: '见底天数' })).not.toBeInTheDocument()
-    expect(within(table).queryByRole('columnheader', { name: '操作' })).not.toBeInTheDocument()
+    expect(within(table).getByRole('columnheader', { name: '操作' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '矩阵' })).not.toBeInTheDocument()
     expect(screen.getByRole('row', { name: /上海仓.*土维艺起酥油.*100.*20.*80/ })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '100' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /编辑|录入|删除/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('dialog', { name: /库存记录/ })).not.toBeInTheDocument()
+  })
+
+  it('edits an existing inventory balance from the all warehouse product table', async () => {
+    const user = userEvent.setup()
+    const fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      const href = String(url)
+      if (href.endsWith('/api/inventories/INV-001') && init?.method === 'PATCH') {
+        return jsonResponse({ row: { id: 'INV-001', onHandQtyTon: '128.000' } })
+      }
+      return jsonResponse({ rows: [] })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const reload = vi.fn(async () => undefined)
+
+    render(<InventoryPage data={data} reload={reload} />)
+
+    const row = screen.getByRole('row', { name: /上海仓.*土维艺起酥油.*100.*20.*80/ })
+    await user.click(within(row).getByRole('button', { name: '编辑库存余量' }))
+
+    const dialog = await screen.findByRole('dialog', { name: '编辑库存余量' })
+    expect(within(dialog).getByLabelText('仓库')).toHaveValue('上海仓')
+    expect(within(dialog).getByLabelText('产品')).toHaveValue('土维艺起酥油')
+    const balanceInput = within(dialog).getByLabelText('库存余量')
+    expect(balanceInput).toHaveValue(100)
+
+    await user.clear(balanceInput)
+    await user.type(balanceInput, '128')
+    await user.click(within(dialog).getByRole('button', { name: '保存库存余量' }))
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('/api/inventories/INV-001'),
+        expect.objectContaining({
+          method: 'PATCH',
+          body: JSON.stringify({ onHandQtyTon: '128' }),
+        }),
+      )
+    })
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('creates a missing warehouse product inventory record from a placeholder row', async () => {
+    const user = userEvent.setup()
+    const fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      const href = String(url)
+      if (href.endsWith('/api/inventories') && init?.method === 'POST') {
+        return jsonResponse({ row: { id: 'INV-NEW', onHandQtyTon: '36.000' } }, 201)
+      }
+      return jsonResponse({ rows: [] })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const reload = vi.fn(async () => undefined)
+    const expandedData: AppData = {
+      ...data,
+      products: [
+        ...data.products,
+        {
+          id: 'SKU-002',
+          product_code: 'SKU-002',
+          product_name: '紫维艺起酥油',
+          product_family: '起酥油',
+          specification: '10kg/箱',
+          box_weight_kg: '10',
+          box_conversion_rate: '100',
+          shelf_life_days: null,
+          min_production_qty: null,
+          status: 'active',
+        },
+      ],
+    }
+
+    render(<InventoryPage data={expandedData} reload={reload} />)
+
+    const placeholderRow = screen.getByRole('row', { name: /上海仓.*紫维艺起酥油.*0.*0.*0/ })
+    await user.click(within(placeholderRow).getByRole('button', { name: '编辑库存余量' }))
+    const dialog = await screen.findByRole('dialog', { name: '编辑库存余量' })
+    await user.clear(within(dialog).getByLabelText('库存余量'))
+    await user.type(within(dialog).getByLabelText('库存余量'), '36')
+    await user.click(within(dialog).getByRole('button', { name: '保存库存余量' }))
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('/api/inventories'),
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({
+            warehouseId: 'WH-001',
+            productId: 'SKU-002',
+            onHandQtyTon: '36',
+            allocatedQtyTon: '0',
+            frozenQtyTon: '0',
+            safetyStockQtyTon: '0',
+            updateSource: 'manual',
+            status: 'normal',
+          }),
+        }),
+      )
+    })
+    expect(reload).toHaveBeenCalledTimes(1)
   })
 
   it('separates the inventory template download from filled data upload', async () => {

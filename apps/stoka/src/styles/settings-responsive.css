@@ -79,6 +79,62 @@
   font-size: 18px;
 }
 
+.shipment-reminder-modal {
+  width: min(560px, 100%);
+  border-color: rgba(159, 47, 47, 0.42);
+  background: #fff5f2;
+}
+
+.shipment-reminder-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  color: var(--color-danger);
+}
+
+.shipment-reminder-title h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.shipment-reminder-copy {
+  margin: 0;
+  color: #6f2020;
+  font-size: 15px;
+  font-weight: 750;
+  line-height: 1.5;
+}
+
+.shipment-reminder-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.shipment-reminder-meta span {
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid rgba(159, 47, 47, 0.22);
+  border-radius: 999px;
+  padding: 0 8px;
+  background: #fffdf8;
+  color: #6f2020;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.shipment-reminder-actions {
+  margin-top: 14px;
+}
+
+.shipment-reminder-confirm {
+  background: var(--color-danger);
+  color: #fffdf8;
+}
+
 @media (max-width: 1023px) {
   .app-shell,
   .app-shell--collapsed {
