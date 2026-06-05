@@ -2,6 +2,7 @@
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
 import { today } from '../../server/shared/dates'
+import { coveragePeriods } from '../../server/modules/coverage/coverageService'
 import { createSeededTestApp } from '../fixtures/testApp'
 
 async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
@@ -107,6 +108,54 @@ describe('coverage redesigned read model', () => {
     expect(Number(activePlans.rows[0]?.count ?? 0)).toBe(0)
     expect(Number(requirements.rows[0]?.count ?? 0)).toBe(0)
     expect(refreshedOverview.body.rows).not.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ rowKey: 'WH-001::SKU-001' }),
+      ]),
+    )
+  })
+
+  it('ignores stale warehouse SKU snapshots when current demand sources are empty', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await pool.query(
+      `insert into calculation_runs (id, created_at)
+       values
+         ('RUN-STALE-WAREHOUSE-SKU', '2026-06-01T00:00:00.000Z'),
+         ('RUN-LATEST-EMPTY-DEMAND', '2026-06-05T00:00:00.000Z')`,
+    )
+    await pool.query(
+      `insert into warehouse_replenishment_requirements
+        (id, calculation_run_id, customer_id, warehouse_id, product_id,
+         period_start, period_end, required_qty_ton, reserved_qty_ton, shortage_qty_ton, source, status)
+       values
+        ('WRR-STALE-WAREHOUSE-SKU', 'RUN-STALE-WAREHOUSE-SKU', 'CUST-001', 'WH-001', 'SKU-001',
+         '2026-06-01', '2026-06-07', 127, 0, 127, 'auto', 'open')`,
+    )
+    await pool.query(
+      `insert into coverage_period_cells
+        (id, calculation_run_id, period_key, period_label, period_start, period_end, lens, row_key,
+         row_label_primary, row_label_secondary, warehouse_id, product_id,
+         required_qty_ton, allocated_qty_ton, shortage_qty_ton, coverage_percent,
+         open_alert_count, total_alert_count, status)
+       values
+        ('COV-STALE-WAREHOUSE-SKU', 'RUN-LATEST-EMPTY-DEMAND',
+         'this_week', '本周 (W23)', '2026-06-01', '2026-06-07', 'warehouse_product', 'WH-001::SKU-001',
+         '上海仓', '土维艺起酥油', 'WH-001', 'SKU-001',
+         127, 0, 127, 0, 0, 0, 'missing')`,
+    )
+
+    const activePlans = await pool.query<{ count: string }>(
+      "select count(*)::text as count from customer_plans where status = 'active'",
+    )
+    const futureOrders = await pool.query<{ count: string }>(
+      "select count(*)::text as count from actual_pickups where status = 'posted' and outbound_date >= '2026-06-05'",
+    )
+    const overview = await agent.get('/api/coverage/overview?lens=warehouse_product').expect(200)
+
+    expect(Number(activePlans.rows[0]?.count ?? 0)).toBe(0)
+    expect(Number(futureOrders.rows[0]?.count ?? 0)).toBe(0)
+    expect(overview.body.rows).not.toEqual(
       expect.arrayContaining([
         expect.objectContaining({ rowKey: 'WH-001::SKU-001' }),
       ]),
@@ -272,7 +321,7 @@ describe('coverage redesigned read model', () => {
     await agent.get('/api/quotas/export.csv').expect(404, { message: '接口不存在' })
   })
 
-  it('uses persisted calculation periods and keeps old coverage cells for calculation history diff', async () => {
+  it('uses current overview periods and keeps old coverage cells for calculation history diff', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -293,7 +342,7 @@ describe('coverage redesigned read model', () => {
     const firstRun = await agent.post('/api/calculation/run').send({ today: '2026-04-01' }).expect(200)
     const firstRunId = firstRun.body.calculationRunId
     const aprilOverview = await agent.get('/api/coverage/overview?lens=customer_product').expect(200)
-    expect(aprilOverview.body.periods[0]).toMatchObject({ key: 'this_week', start: '2026-03-30', end: '2026-04-05' })
+    expect(aprilOverview.body.periods[0]).toMatchObject(coveragePeriods(today())[0])
 
     const secondRun = await agent.post('/api/calculation/run').send({ today: '2026-05-07' }).expect(200)
     const secondRunId = secondRun.body.calculationRunId

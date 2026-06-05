@@ -105,6 +105,10 @@ type CoverageCellRow = {
   status: CoverageStatus
 }
 
+type LoadCoverageDataOptions = {
+  requirementCalculationRunId?: string | null
+}
+
 function addMonths(date: string, months: number) {
   const value = new Date(`${date.slice(0, 7)}-01T00:00:00.000Z`)
   value.setUTCMonth(value.getUTCMonth() + months)
@@ -203,7 +207,15 @@ function groupMeta(
   }
 }
 
-async function loadCoverageData(pool: Queryable) {
+async function loadCoverageData(pool: Queryable, options: LoadCoverageDataOptions = {}) {
+  const scopedRequirements = Object.prototype.hasOwnProperty.call(options, 'requirementCalculationRunId')
+  const requirementRunId = options.requirementCalculationRunId
+  const requirementWhere = scopedRequirements
+    ? requirementRunId
+      ? 'where r.calculation_run_id = $1'
+      : 'where false'
+    : ''
+  const requirementValues = scopedRequirements && requirementRunId ? [requirementRunId] : []
   const [demands, allocations, shortages, alerts, requirements] = await Promise.all([
     listCustomerPlanDemandRows(pool, { validOnly: true }),
     pool.query<AllocationLookupRow>(
@@ -232,7 +244,9 @@ async function loadCoverageData(pool: Queryable) {
        from warehouse_replenishment_requirements r
        join customers c on c.id = r.customer_id
        join warehouses w on w.id = r.warehouse_id
-       join products p on p.id = r.product_id`,
+       join products p on p.id = r.product_id
+       ${requirementWhere}`,
+      requirementValues,
     ),
   ])
   return { demands, allocations: allocations.rows, shortages: shortages.rows, alerts: alerts.rows, requirements: requirements.rows }
@@ -332,6 +346,33 @@ function buildCellsForPeriod(data: Awaited<ReturnType<typeof loadCoverageData>>,
   })
 }
 
+function builtCellToRow(cell: ReturnType<typeof buildCellsForPeriod>[number]): CoverageCellRow {
+  return {
+    period_key: cell.period.key,
+    period_label: cell.period.key === 'custom' ? `${cell.period.start} 至 ${cell.period.end}` : cell.period.label,
+    period_start: cell.period.start,
+    period_end: cell.period.end,
+    lens: cell.lens,
+    row_key: cell.rowKey,
+    row_label_primary: cell.rowLabelPrimary,
+    row_label_secondary: cell.rowLabelSecondary,
+    customer_id: cell.customerId || null,
+    warehouse_id: cell.warehouseId || null,
+    product_id: cell.productId || null,
+    required_qty_ton: cell.requiredQtyTon,
+    allocated_qty_ton: cell.allocatedQtyTon,
+    shortage_qty_ton: cell.shortageQtyTon,
+    coverage_percent: cell.coveragePercent,
+    open_alert_count: cell.openAlertCount,
+    total_alert_count: cell.totalAlertCount,
+    status: cell.status,
+  }
+}
+
+function buildRowsForPeriods(data: Awaited<ReturnType<typeof loadCoverageData>>, periods: Period[], lens: CoverageLens) {
+  return periods.flatMap((period) => buildCellsForPeriod(data, period, lens).map(builtCellToRow))
+}
+
 async function latestCalculationRunId(pool: Queryable) {
   const result = await pool.query<{ id: string }>('select id from calculation_runs order by created_at desc limit 1')
   return result.rows[0]?.id ?? null
@@ -339,7 +380,7 @@ async function latestCalculationRunId(pool: Queryable) {
 
 export async function refreshCoveragePeriodCells(pool: Queryable, calculationRunId: string, asOf = today()) {
   const periods = coveragePeriods(asOf)
-  const data = await loadCoverageData(pool)
+  const data = await loadCoverageData(pool, { requirementCalculationRunId: calculationRunId })
   await pool.query('delete from coverage_period_cells where calculation_run_id = $1', [calculationRunId])
   const cells = periods.flatMap((period) => (
     (['customer_product', 'warehouse_product', 'customer_warehouse'] as CoverageLens[])
@@ -451,56 +492,19 @@ export async function getCoverageOverview(
       badRequest('自定义周期格式不正确')
     }
   }
-  const rows = isCustom
-    ? buildCellsForPeriod(await loadCoverageData(pool), {
+  const periods = isCustom
+    ? [{
       key: 'custom',
-      label: '自定义',
+      label: `${String(options.from)} 至 ${String(options.to)}`,
       start: String(options.from ?? ''),
       end: String(options.to ?? ''),
-    }, lens).map((cell): CoverageCellRow => ({
-      period_key: cell.period.key,
-      period_label: `${cell.period.start} 至 ${cell.period.end}`,
-      period_start: cell.period.start,
-      period_end: cell.period.end,
-      lens: cell.lens,
-      row_key: cell.rowKey,
-      row_label_primary: cell.rowLabelPrimary,
-      row_label_secondary: cell.rowLabelSecondary,
-      customer_id: cell.customerId || null,
-      warehouse_id: cell.warehouseId || null,
-      product_id: cell.productId || null,
-      required_qty_ton: cell.requiredQtyTon,
-      allocated_qty_ton: cell.allocatedQtyTon,
-      shortage_qty_ton: cell.shortageQtyTon,
-      coverage_percent: cell.coveragePercent,
-      open_alert_count: cell.openAlertCount,
-      total_alert_count: cell.totalAlertCount,
-      status: cell.status,
-    }))
-    : (await pool.query<CoverageCellRow>(
-      `select *
-       from coverage_period_cells
-       where calculation_run_id = $1 and lens = $2
-       order by row_label_primary, row_label_secondary, period_start`,
-      [latestRunId, lens],
-    )).rows
-
-  const periods = isCustom
-    ? [{ key: 'custom', label: `${String(options.from)} 至 ${String(options.to)}`, start: String(options.from), end: String(options.to) }]
-    : (await pool.query<CoverageCellRow>(
-      `select period_key, max(period_label) as period_label, min(period_start) as period_start, max(period_end) as period_end
-       from coverage_period_cells
-       where calculation_run_id = $1 and lens = $2
-       group by period_key
-       order by case period_key
-         when 'this_week' then 1
-         when 'next_week' then 2
-         when 'this_month' then 3
-         when 'next_month' then 4
-         else 99
-       end`,
-      [latestRunId, lens],
-    )).rows.map(periodDto)
+    }]
+    : coveragePeriods()
+  const rows = buildRowsForPeriods(
+    await loadCoverageData(pool, { requirementCalculationRunId: latestRunId }),
+    periods,
+    lens,
+  )
   const rowsByKey = new Map<string, ReturnType<typeof cellDto> & { cells: Record<string, ReturnType<typeof cellDto>> }>()
   for (const row of rows) {
     const cell = cellDto(row)
@@ -535,6 +539,9 @@ async function periodFromQuery(pool: Queryable, lens: CoverageLens, rowKey: stri
     return { key: 'custom', label: `${from} 至 ${to}`, start: from, end: to }
   }
   if (typeof periodKey !== 'string' || !periodKey) badRequest('周期参数不支持')
+  if (typeof from === 'string' && typeof to === 'string' && from && to && to >= from) {
+    return { key: periodKey, label: `${from} 至 ${to}`, start: from, end: to }
+  }
   const latestRunId = await latestCalculationRunId(pool)
   if (latestRunId) {
     const stored = await pool.query<CoverageCellRow>(
@@ -545,9 +552,6 @@ async function periodFromQuery(pool: Queryable, lens: CoverageLens, rowKey: stri
       [latestRunId, lens, rowKey, periodKey],
     )
     if (stored.rows[0]) return periodDto(stored.rows[0])
-  }
-  if (typeof from === 'string' && typeof to === 'string' && from && to && to >= from) {
-    return { key: periodKey, label: `${from} 至 ${to}`, start: from, end: to }
   }
   badRequest('周期参数不支持')
 }
@@ -560,6 +564,9 @@ async function periodFromDetailQuery(pool: Queryable, lens: CoverageLens, period
     return { key: 'custom', label: `${from} 至 ${to}`, start: from, end: to }
   }
   if (typeof periodKey !== 'string' || !periodKey) badRequest('周期参数不支持')
+  if (typeof from === 'string' && typeof to === 'string' && from && to && to >= from) {
+    return { key: periodKey, label: `${from} 至 ${to}`, start: from, end: to }
+  }
   const latestRunId = await latestCalculationRunId(pool)
   if (latestRunId) {
     const stored = await pool.query<CoverageCellRow>(
@@ -571,15 +578,12 @@ async function periodFromDetailQuery(pool: Queryable, lens: CoverageLens, period
     )
     if (stored.rows[0]) return periodDto(stored.rows[0])
   }
-  if (typeof from === 'string' && typeof to === 'string' && from && to && to >= from) {
-    return { key: periodKey, label: `${from} 至 ${to}`, start: from, end: to }
-  }
   badRequest('周期参数不支持')
 }
 
 export async function getCoveragePeriodDetail(pool: Queryable, lens: CoverageLens, query: Record<string, unknown>) {
   const period = await periodFromDetailQuery(pool, lens, query.periodKey, query.from, query.to)
-  const data = await loadCoverageData(pool)
+  const data = await loadCoverageData(pool, { requirementCalculationRunId: await latestCalculationRunId(pool) })
   const demands = data.demands.filter((row) => within(row.demand_date, period))
   const allocations = data.allocations.filter((row) => within(row.required_date, period))
   const shortages = data.shortages.filter((row) => within(row.demand_date, period))
@@ -607,7 +611,7 @@ export async function getCoverageDrill(pool: Queryable, lens: CoverageLens, quer
   const period = await periodFromQuery(pool, lens, rowKey, query.periodKey, query.from, query.to)
   const [first, second] = rowKey.split('::')
   const expectedKey = rowKey
-  const data = await loadCoverageData(pool)
+  const data = await loadCoverageData(pool, { requirementCalculationRunId: await latestCalculationRunId(pool) })
   const matches = (row: Record<string, unknown>) => lensKey(lens, row) === expectedKey
   const demands = data.demands.filter((row) => lens !== 'warehouse_product' && matches(row) && within(row.demand_date, period))
   const allocations = data.allocations.filter((row) => matches(row as unknown as Record<string, unknown>) && within(row.required_date, period))
