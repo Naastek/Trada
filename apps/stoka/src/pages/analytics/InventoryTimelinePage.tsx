@@ -70,23 +70,34 @@ function boundedDate(value: string, min: string, max: string) {
   return value
 }
 
+function clamp(value: number, min: number, max: number) {
+  return Math.max(min, Math.min(max, value))
+}
+
 function chartY(value: number, min: number, max: number) {
   const height = 240
   const span = Math.max(max - min, 1)
   return 20 + ((max - value) / span) * height
 }
 
-function linePoints(points: TrendPoint[], key: (typeof series)[number]['key'], min: number, max: number) {
-  if (points.length === 0) return ''
+function makeSeriesPoints(points: TrendPoint[], key: (typeof series)[number]['key'], min: number, max: number) {
   const width = 760
   const xStep = points.length === 1 ? 0 : width / (points.length - 1)
-  return points
-    .map((point, index) => {
-      const x = 40 + index * xStep
-      const y = chartY(n(point[key]), min, max)
-      return `${x.toFixed(1)},${y.toFixed(1)}`
-    })
-    .join(' ')
+  return points.map((point, index) => {
+    const value = n(point[key])
+    return {
+      index,
+      date: point.date,
+      key,
+      value,
+      x: 40 + index * xStep,
+      y: chartY(value, min, max),
+    }
+  })
+}
+
+function makePolyline(points: ReturnType<typeof makeSeriesPoints>) {
+  return points.map((point) => `${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(' ')
 }
 
 export function InventoryTimelinePage({ data, initialContext }: { data: AppData; initialContext: CoverageContext }) {
@@ -98,6 +109,7 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
   const [to, setTo] = useState(initialContext.to ?? addDays(todayLocalDate(), 30))
   const [trend, setTrend] = useState<TrendResponse | null>(null)
   const [trendTableMode, setTrendTableMode] = useState<TrendTableMode>('day')
+  const [hoveredPoint, setHoveredPoint] = useState<{ x: number; y: number; index: number; key: (typeof series)[number]['key'] } | null>(null)
   const [message, setMessage] = useState('')
   const customerOptions = activeCustomers(data)
   const filteredProducts = customerId ? customerProducts(data, customerId) : activeProducts(data)
@@ -121,6 +133,58 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
     const minBalance = points.length ? Math.min(...points.map((point) => n(point.inventoryBalanceQtyTon))) : 0
     return { firstStockout, inbound, orders, endingBalance, minBalance }
   }, [trend])
+  const chartSeries = useMemo(() => {
+    return trend
+      ? series.map((item) => ({
+          ...item,
+          points: makeSeriesPoints(trend.points, item.key, chartScale.min, chartScale.max),
+        }))
+      : []
+  }, [trend, chartScale])
+  const chartChangePoints = useMemo(() => {
+    const changed: Array<{ index: number; date: string; x: number; y: number; key: (typeof series)[number]['key']; color: string }> = []
+    for (const seriesItem of chartSeries) {
+      for (const point of seriesItem.points) {
+        const previous = point.index === 0 ? null : seriesItem.points[point.index - 1]
+        if (point.index === 0 || Math.abs(point.value - (previous?.value ?? 0)) > 0.000001) {
+          changed.push({
+            index: point.index,
+            date: point.date,
+            x: point.x,
+            y: point.y,
+            key: point.key,
+            color: seriesItem.color,
+          })
+        }
+      }
+    }
+    return changed
+  }, [chartSeries])
+  const changeDateIndexes = useMemo(() => {
+    const indexes = new Set<number>()
+    for (const point of chartChangePoints) {
+      indexes.add(point.index)
+    }
+    return indexes
+  }, [chartChangePoints])
+  const tooltipInfo = useMemo(() => {
+    if (!trend || !hoveredPoint) return null
+    const point = trend.points[hoveredPoint.index]
+    if (!point) return null
+    const date = dateOnly(point.date)
+    const lines = series.map((item) => ({
+      label: item.label,
+      value: fixedTon(point[item.key]),
+      color: item.color,
+    }))
+    const lineHeight = 16
+    const width = 228
+    const verticalPadding = 8
+    const height = 20 + verticalPadding + lines.length * (lineHeight + 2) + verticalPadding
+    const x = clamp(hoveredPoint.x - width / 2, 46, 800 - width - 8)
+    const y = clamp(hoveredPoint.y - height - 12, 16, 264 - height - 8)
+    return { x, y, width, height, date, lines }
+  }, [hoveredPoint, trend])
   const trendTableRows = useMemo((): TrendTableRow[] => {
     const points = trend?.points ?? []
     if (trendTableMode === 'day') {
@@ -260,7 +324,7 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
             <strong>{productName(data, productId)}</strong>
             <span>期初库存 {ton(trend?.openingInventoryQtyTon)} 吨</span>
           </div>
-          <svg aria-label="库存走势折线图" role="img" viewBox="0 0 840 300" className="trend-chart">
+          <svg aria-label="库存走势折线图" role="img" viewBox="0 0 840 300" className="trend-chart" onMouseLeave={() => setHoveredPoint(null)}>
             <line x1="40" y1="260" x2="800" y2="260" stroke="#d8dee4" />
             <line x1="40" y1="20" x2="40" y2="260" stroke="#d8dee4" />
             {[chartScale.min, (chartScale.min + chartScale.max) / 2, chartScale.max].map((value) => (
@@ -272,22 +336,68 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
             {chartScale.min < 0 ? (
               <line x1="40" y1={chartY(0, chartScale.min, chartScale.max)} x2="800" y2={chartY(0, chartScale.min, chartScale.max)} stroke="#9f2f2f" strokeDasharray="4 4" />
             ) : null}
-            {trend ? series.map((item) => (
+            {trend ? chartSeries.map((seriesItem) => (
               <polyline
-                key={item.key}
+                key={seriesItem.key}
                 fill="none"
-                stroke={item.color}
+                stroke={seriesItem.color}
                 strokeLinecap="round"
                 strokeLinejoin="round"
                 strokeWidth="3"
-                points={linePoints(trend.points, item.key, chartScale.min, chartScale.max)}
+                points={makePolyline(seriesItem.points)}
               />
             )) : null}
-            {trend?.points.filter((_, index) => index === 0 || index === trend.points.length - 1).map((point, index) => (
-              <text key={`${point.date}-${index}`} x={index === 0 ? 40 : 740} y="286" fontSize="11" fill="#68717d">
-                {dateOnly(point.date)}
-              </text>
+            {chartSeries[0]?.points.map((point) => {
+              if (!changeDateIndexes.has(point.index)) return null
+              return (
+                <text key={`${point.date}-x`} x={point.x} y="286" fontSize="11" fill="#68717d" textAnchor="middle">
+                  {dateOnly(point.date)}
+                </text>
+              )
+            })}
+            {chartChangePoints.map((point) => (
+              <circle
+                key={`${point.key}-${point.index}-${point.date}`}
+                cx={point.x}
+                cy={point.y}
+                r="4.5"
+                fill="#ffffff"
+                stroke={point.color}
+                strokeWidth="2"
+                onMouseEnter={() => setHoveredPoint(point)}
+                onMouseLeave={() => setHoveredPoint(null)}
+                onFocus={() => setHoveredPoint(point)}
+                onBlur={() => setHoveredPoint(null)}
+                data-testid={`trend-point-${point.key}-${point.index}`}
+              />
             ))}
+            {tooltipInfo ? (
+              <g>
+                <rect
+                  x={tooltipInfo.x}
+                  y={tooltipInfo.y}
+                  width={tooltipInfo.width}
+                  height={tooltipInfo.height}
+                  rx="8"
+                  fill="#0f172a"
+                  fillOpacity="0.95"
+                />
+                <text x={tooltipInfo.x + 10} y={tooltipInfo.y + 20} fontSize="11" fill="#f8fafc">
+                  日期：{tooltipInfo.date}
+                </text>
+                {tooltipInfo.lines.map((line, lineIndex) => (
+                  <text
+                    key={line.label}
+                    x={tooltipInfo.x + 10}
+                    y={tooltipInfo.y + 38 + lineIndex * 18}
+                    fontSize="11"
+                    fill={line.color}
+                  >
+                    {line.label}: {line.value} 吨
+                  </text>
+                ))}
+              </g>
+            ) : null}
           </svg>
           <div className="legend-row">
             {series.map((item) => (

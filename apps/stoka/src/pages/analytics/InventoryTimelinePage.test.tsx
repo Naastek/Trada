@@ -150,3 +150,66 @@ describe('InventoryTimelinePage', () => {
     expect(within(table).getByText('22.000')).toBeInTheDocument()
   })
 })
+
+describe('InventoryTrendChartInteraction', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('shows date and quantities on hover point', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({
+      productId: 'SKU-001',
+      customerId: 'CUST-001',
+      warehouseId: 'WH-001',
+      from: '2026-06-01',
+      to: '2026-06-08',
+      openingInventoryQtyTon: '32.000',
+      openingInventoryWarning: null,
+      points: [
+        {
+          date: '2026-06-01',
+          openingBalanceQtyTon: '32.000',
+          plannedQtyTon: '8.000',
+          bufferedPlannedQtyTon: '9.600',
+          customerOrderQtyTon: '8.000',
+          uncoveredPlannedQtyTon: '0.000',
+          projectedDemandQtyTon: '8.000',
+          inboundQtyTon: '0.000',
+          inventoryBalanceQtyTon: '24.000',
+        },
+        {
+          date: '2026-06-02',
+          openingBalanceQtyTon: '24.000',
+          plannedQtyTon: '8.000',
+          bufferedPlannedQtyTon: '9.600',
+          customerOrderQtyTon: '0.000',
+          uncoveredPlannedQtyTon: '8.000',
+          projectedDemandQtyTon: '8.000',
+          inboundQtyTon: '0.000',
+          inventoryBalanceQtyTon: '16.000',
+        },
+      ],
+    }))
+
+    render(
+      <InventoryTimelinePage
+        data={data}
+        initialContext={{
+          customerId: 'CUST-001',
+          warehouseId: 'WH-001',
+          productId: 'SKU-001',
+          from: '2026-06-01',
+          to: '2026-06-08',
+        }}
+      />,
+    )
+
+    const changedNode = await screen.findByTestId('trend-point-inventoryBalanceQtyTon-1')
+    fireEvent.mouseOver(changedNode)
+
+    await waitFor(() => {
+      expect(screen.getByText('日期：2026-06-02')).toBeInTheDocument()
+      expect(screen.getByText('预测库存余量: 16.000 吨')).toBeInTheDocument()
+    })
+  })
+})
