@@ -102,6 +102,8 @@ function normalizeSealQuantity(value: string): string {
 
 const loadedQuantityPattern =
   /本车\s*(?:实装|装)\s*(\d+(?:\.\d+)?)\s*(?:箱|件)\s*[，,、；;\s]*(?:需要|需)\s*换纸箱\s*(\d+(?:\.\d+)?)\s*个?/g
+const loadedQuantityTextPattern =
+  /本车\s*(?:实装|装)\s*(?:\d+(?:\.\d+)?|\*)\s*(?:箱|件)\s*[，,、；;\s]*(?:需要|需)\s*换纸箱\s*(?:\d+(?:\.\d+)?|\*)\s*个?/g
 
 function matchLoadedQuantity(source: string): string {
   loadedQuantityPattern.lastIndex = 0
@@ -109,8 +111,8 @@ function matchLoadedQuantity(source: string): string {
 }
 
 function stripLoadedQuantityText(source: string): string {
-  loadedQuantityPattern.lastIndex = 0
-  return source.replace(loadedQuantityPattern, '').trim()
+  loadedQuantityTextPattern.lastIndex = 0
+  return source.replace(loadedQuantityTextPattern, '').trim()
 }
 
 export function parseRawInput(rawInput: string): ParsedRawInput {

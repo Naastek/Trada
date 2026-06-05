@@ -171,6 +171,8 @@ describe('recognizeDraftFromRawInput', () => {
 
     expect(result.draftValues.productId).toBe('product-butter')
     expect(result.draftValues.deliveryNotes).toBe('随货 COA')
+    expect(result.draftValues.pickupNotes).toBe('随货 COA')
+    expect(result.draftValues.lineItems[0].pickupNotes).toBe('随货 COA')
     expect(result.draftValues.shipmentQuantity).toBe('1800')
     expect(result.draftValues.pickupQuantity).toBe('1800')
     expect(result.draftValues.deliveryQuantity).toBe('1875')
@@ -201,8 +203,35 @@ describe('recognizeDraftFromRawInput', () => {
     )
 
     expect(result.draftValues.deliveryNotes).toBe('随货 COA')
+    expect(result.draftValues.pickupNotes).toBe('随货 COA')
+    expect(result.draftValues.lineItems[0].pickupNotes).toBe('随货 COA')
     expect(result.stats.recognizedCount).toBe(5)
     expect(result.stats.matchedCount).toBe(5)
+  })
+
+  it('ignores the default loaded quantity placeholder in remarks', () => {
+    const result = recognizeDraftFromRawInput(
+      bootstrap,
+      createBlankDraftValues(bootstrap, new Date('2026-04-27T12:00:00+08:00')),
+      `产品：起酥油
+提货日期：4月2日
+起止地：青岛-徐州
+装运数量：1875件
+备注：随货 COA
+本车实装*件，需要换纸箱*个`,
+    )
+
+    expect(result.draftValues.deliveryNotes).toBe('随货 COA')
+    expect(result.draftValues.pickupNotes).toBe('随货 COA')
+    expect(result.draftValues.lineItems[0].pickupNotes).toBe('随货 COA')
+    expect(result.draftValues.pickupQuantity).toBe('1875')
+    expect(result.draftValues.deliveryQuantity).toBe('1875')
+    expect(result.draftValues.lineItems[0]).toMatchObject({
+      pickupQuantity: '1875',
+      deliveryQuantity: '1875',
+      isPickupQuantityManual: false,
+      isDeliveryQuantityManual: false,
+    })
   })
 
   it('recognizes labeled remarks pasted directly after the previous field', () => {

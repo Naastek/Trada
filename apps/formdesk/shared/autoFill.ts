@@ -210,6 +210,8 @@ export function recognizeDraftFromRawInput(
 
   if (parsed.notes) {
     next.deliveryNotes = parsed.notes
+    next.pickupNotes = parsed.notes
+    next.lineItems[0] = { ...next.lineItems[0], pickupNotes: parsed.notes }
   }
 
   const recognizedItems = [
