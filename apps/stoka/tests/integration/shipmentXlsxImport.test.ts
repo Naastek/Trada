@@ -45,17 +45,12 @@ async function shipmentWorkbook(rows: unknown[][]): Promise<Buffer> {
     '目标仓库',
     '产品名称',
     '数量吨',
-    '计划生产日期',
-    '预计开船日期',
-    '实际开船日期',
     '预计到港日期',
-    '实际到港日期',
     '可能延迟到港天数',
     '清关时间天数',
     '海关抽检查验天数',
     'CIQ 发证过程天数',
     '港口运输入仓天数',
-    '状态',
     '备注',
   ])
   for (const row of rows) {
@@ -86,7 +81,7 @@ describe('shipment xlsx import', () => {
     }
   })
 
-  it('downloads future supply templates with the six shipment timing parameters', async () => {
+  it('downloads future supply templates without removed date or status fields', async () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -100,17 +95,12 @@ describe('shipment xlsx import', () => {
       '目标仓库',
       '产品名称',
       '数量吨',
-      '计划生产日期',
-      '预计开船日期',
-      '实际开船日期',
       '预计到港日期',
-      '实际到港日期',
       '可能延迟到港天数',
       '清关时间天数',
       '海关抽检查验天数',
       'CIQ 发证过程天数',
       '港口运输入仓天数',
-      '状态',
       '备注',
     ])
   })
@@ -203,17 +193,12 @@ describe('shipment xlsx import', () => {
         '上海仓',
         '土维艺起酥油',
         12,
-        '',
-        '',
-        '',
         '2026-08-01',
-        '',
         0,
         1,
         0,
         1,
         1,
-        'planned',
         '按编号更新',
       ],
       [
@@ -223,17 +208,12 @@ describe('shipment xlsx import', () => {
         '上海仓',
         '土维艺起酥油',
         20,
-        '',
-        '',
-        '',
         '2026-08-10',
-        '',
         0,
         1,
         0,
         1,
         1,
-        'planned',
         '新增',
       ],
     ])
@@ -289,14 +269,14 @@ describe('shipment xlsx import', () => {
     const response = await agent.get('/api/shipments/template').buffer(true).parse(parseBinary).expect(200)
     const workbook = await loadWorkbook(response.body)
     const sheet = workbook.worksheets[0]
-    expect(sheet.getColumn(19).hidden).toBe(true)
-    expect(sheet.getRow(1).getCell(19).value).toBe('产品系统ID')
+    expect(sheet.getColumn(14).hidden).toBe(true)
+    expect(sheet.getRow(1).getCell(14).value).toBe('产品系统ID')
     let foundDuplicateProductRow = false
     for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber += 1) {
       const row = sheet.getRow(rowNumber)
-      if (row.getCell(1).value === 'SUP-DUP-SHIPMENT' && row.getCell(19).value === 'SKU-DUP-SHIPMENT') {
+      if (row.getCell(1).value === 'SUP-DUP-SHIPMENT' && row.getCell(14).value === 'SKU-DUP-SHIPMENT') {
         row.getCell(6).value = 14
-        row.getCell(18).value = '隐藏 ID 回传'
+        row.getCell(13).value = '隐藏 ID 回传'
         foundDuplicateProductRow = true
         break
       }
@@ -344,17 +324,12 @@ describe('shipment xlsx import', () => {
         '上海仓',
         '土维艺起酥油',
         16,
-        '',
-        '',
-        '',
         '20260901',
-        '',
         0,
         1,
         0,
         1,
         1,
-        'planned',
         '按业务键覆盖',
       ],
     ])
@@ -405,17 +380,12 @@ describe('shipment xlsx import', () => {
         '上海仓',
         '土维艺起酥油',
         18,
-        '',
-        '',
-        '',
         '20260910',
-        '',
         0,
         1,
         0,
         1,
         1,
-        'planned',
         '按业务键改编号覆盖',
       ],
     ])

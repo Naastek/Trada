@@ -15,11 +15,6 @@ const shipment: ShipmentRow = {
   destination_port: '上海',
   target_warehouse_id: 'WH-001',
   eta: '2026-05-20',
-  planned_production_date: null,
-  production_finish_date: null,
-  etd: '2026-05-01',
-  atd: null,
-  ata: null,
   customs_days: 7,
   arrival_delay_days: 2,
   customs_inspection_days: 1,
@@ -33,7 +28,6 @@ const shipment: ShipmentRow = {
   expected_available_date: '2026-05-30',
   inventory_reminder_notified_at: null,
   inventory_reminder_notified_by: null,
-  status: 'planned',
   remark: null,
   updated_at: '2026-05-01T08:00:00.000Z',
   product_name: '土维艺起酥油',
@@ -75,7 +69,7 @@ describe('ShipmentPage', () => {
     vi.restoreAllMocks()
   })
 
-  it('uses clear Chinese shipment date labels and hides upstream preparation days from the modal', async () => {
+  it('shows only active future supply timing fields in the modal', async () => {
     const user = userEvent.setup()
     render(<ShipmentPage data={data} reload={vi.fn(async () => undefined)} />)
 
@@ -84,10 +78,12 @@ describe('ShipmentPage', () => {
     expect(screen.queryByLabelText('上游准备天数')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('海运天数')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('起运地')).not.toBeInTheDocument()
-    expect(screen.getByLabelText('预计开船日期')).toBeInTheDocument()
-    expect(screen.getByLabelText('实际开船日期')).toBeInTheDocument()
+    expect(screen.queryByLabelText('计划生产日期')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('预计开船日期')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('实际开船日期')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('实际到港日期')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('状态')).not.toBeInTheDocument()
     expect(screen.getByLabelText('预计到港日期')).toBeRequired()
-    expect(screen.getByLabelText('实际到港日期')).toBeInTheDocument()
     expect(screen.getByLabelText('可能延迟到港天数')).toBeInTheDocument()
     expect(screen.getByLabelText('海关抽检查验天数')).toBeInTheDocument()
     expect(screen.queryByLabelText('ETD')).not.toBeInTheDocument()
@@ -99,11 +95,12 @@ describe('ShipmentPage', () => {
   it('uses Chinese date headings in the future supply table', () => {
     render(<ShipmentPage data={data} reload={vi.fn(async () => undefined)} />)
 
-    expect(screen.getByRole('button', { name: /^预计开船/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^预计开船/ })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /^预计到港/ })).toBeInTheDocument()
     expect(screen.getByText('清关完成')).toBeInTheDocument()
     expect(screen.getByText('查验完成')).toBeInTheDocument()
     expect(screen.getByText('入仓可发货')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^状态/ })).not.toBeInTheDocument()
     expect(screen.queryByText('起运地')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'ETD' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'ETA' })).not.toBeInTheDocument()

@@ -112,6 +112,7 @@ export async function runCalculation(pool: Queryable, options: RunCalculationOpt
     ])
     await client.query('delete from allocations')
     await client.query('delete from shortages')
+    await client.query('delete from warehouse_replenishment_requirements')
     await client.query(
       `delete from alerts
        where alert_type in (

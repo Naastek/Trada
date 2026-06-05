@@ -260,8 +260,6 @@ function buildCellsForPeriod(data: Awaited<ReturnType<typeof loadCoverageData>>,
 
   if (lens === 'warehouse_product') {
     for (const row of data.requirements) seedGroup(row as unknown as Record<string, unknown>)
-    for (const row of data.allocations) seedGroup(row as unknown as Record<string, unknown>)
-    for (const row of data.shortages) seedGroup({ ...row, warehouse_id: row.affected_warehouse_id } as unknown as Record<string, unknown>)
   } else {
     for (const row of data.demands) seedGroup(row as unknown as Record<string, unknown>)
     for (const row of data.allocations) seedGroup(row as unknown as Record<string, unknown>)
@@ -281,15 +279,14 @@ function buildCellsForPeriod(data: Awaited<ReturnType<typeof loadCoverageData>>,
       if (!within(row.demand_date, period)) continue
       ensure(lensKey(lens, row), groupMeta(lens, row)).required += toNumber(row.quantity_ton)
     }
-  }
-  for (const row of data.allocations) {
-    if (!within(row.required_date, period)) continue
-    ensure(lensKey(lens, row), groupMeta(lens, row)).allocated += toNumber(row.allocated_qty_ton)
-  }
-  for (const row of data.shortages) {
-    if (!within(row.demand_date, period)) continue
-    const source = lens === 'warehouse_product' ? { ...row, warehouse_id: row.affected_warehouse_id } : row
-    ensure(lensKey(lens, source), groupMeta(lens, source)).shortage += toNumber(row.shortage_qty_ton)
+    for (const row of data.allocations) {
+      if (!within(row.required_date, period)) continue
+      ensure(lensKey(lens, row), groupMeta(lens, row)).allocated += toNumber(row.allocated_qty_ton)
+    }
+    for (const row of data.shortages) {
+      if (!within(row.demand_date, period)) continue
+      ensure(lensKey(lens, row), groupMeta(lens, row)).shortage += toNumber(row.shortage_qty_ton)
+    }
   }
 
   const alertCounts = new Map<string, { open: number; total: number }>()

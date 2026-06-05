@@ -4,11 +4,9 @@ export type ShipmentSortField =
   | 'quantity'
   | 'destination'
   | 'warehouse'
-  | 'etd'
   | 'eta_available'
   | 'eta'
   | 'available'
-  | 'status'
   | 'updated'
 export type ShipmentSortDirection = 'asc' | 'desc'
 
@@ -20,10 +18,8 @@ export type ShipmentTableRow = {
   destination_port: string
   warehouse_name: string
   product_name: string
-  etd: string | null
   eta: string | null
   expected_available_date: string
-  status: string
   updated_at: string
 }
 
@@ -32,7 +28,6 @@ export type ShipmentTableFilters = {
   productId: string
   destinationPort: string
   warehouseId: string
-  status: string
 }
 
 export type ShipmentTableSort = {
@@ -50,7 +45,6 @@ export function filterAndSortShipmentRows<T extends ShipmentTableRow>(
     if (filters.productId && row.product_id !== filters.productId) return false
     if (filters.destinationPort && row.destination_port !== filters.destinationPort) return false
     if (filters.warehouseId && row.target_warehouse_id !== filters.warehouseId) return false
-    if (filters.status && row.status !== filters.status) return false
     return true
   })
 
@@ -68,7 +62,6 @@ function compareShipmentRows<T extends ShipmentTableRow>(a: T, b: T, sort: Shipm
   if (sort.field === 'eta') return compareDateValues(a.eta, b.eta, sort.direction)
   if (sort.field === 'available') return compareDateValues(a.expected_available_date, b.expected_available_date, sort.direction)
   if (sort.field === 'updated') return compareDateValues(a.updated_at, b.updated_at, sort.direction)
-  if (sort.field === 'etd') return compareDateValues(a.etd, b.etd, sort.direction)
   if (sort.field === 'quantity') return compareNumberValues(a.quantity_ton, b.quantity_ton, sort.direction)
 
   const first = valueForSort(a, sort.field)
@@ -81,7 +74,7 @@ function valueForSort(row: ShipmentTableRow, field: ShipmentSortField): string {
   if (field === 'product') return row.product_name
   if (field === 'destination') return row.destination_port
   if (field === 'warehouse') return row.warehouse_name
-  return row.status
+  return row.vessel_code
 }
 
 function compareNumberValues(a: string | number | null | undefined, b: string | number | null | undefined, direction: ShipmentSortDirection): number {

@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyData, type AppData } from '../../types'
 import { InventoryPage } from './InventoryPage'
+import { todayLocalDate } from '../../utils/format'
 
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -116,7 +117,7 @@ describe('InventoryPage', () => {
         expect.stringContaining('/api/inventories/INV-001'),
         expect.objectContaining({
           method: 'PATCH',
-          body: JSON.stringify({ onHandQtyTon: '128' }),
+          body: JSON.stringify({ onHandQtyTon: '128', balanceDate: todayLocalDate() }),
         }),
       )
     })
@@ -171,6 +172,7 @@ describe('InventoryPage', () => {
             warehouseId: 'WH-001',
             productId: 'SKU-002',
             onHandQtyTon: '36',
+            balanceDate: todayLocalDate(),
             allocatedQtyTon: '0',
             frozenQtyTon: '0',
             safetyStockQtyTon: '0',

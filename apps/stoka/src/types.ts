@@ -162,11 +162,6 @@ export type ShipmentRow = {
   destination_port: string
   target_warehouse_id: string
   eta: string | null
-  planned_production_date: string | null
-  production_finish_date: string | null
-  etd: string | null
-  atd: string | null
-  ata: string | null
   arrival_delay_days: number
   customs_days: number
   customs_inspection_days: number
@@ -180,7 +175,6 @@ export type ShipmentRow = {
   expected_available_date: string
   inventory_reminder_notified_at: string | null
   inventory_reminder_notified_by: string | null
-  status: string
   remark: string | null
   updated_at: string
   product_name: string

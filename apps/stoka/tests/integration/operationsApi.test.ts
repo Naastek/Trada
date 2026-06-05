@@ -9,6 +9,14 @@ async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
   return agent
 }
 
+function currentLocalDate() {
+  const date = new Date()
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
 describe('operations api', () => {
   it('removes legacy demand and historical forecast endpoints', async () => {
     const { app } = await createSeededTestApp()
@@ -112,6 +120,113 @@ describe('operations api', () => {
       .expect(400)
   })
 
+  it('ignores removed future supply date and status fields in shipment writes', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    const created = await agent
+      .post('/api/shipments')
+      .send({
+        id: 'SHIP-REMOVED-FIELDS',
+        shipmentCode: 'SHIP-REMOVED-FIELDS',
+        productId: 'SKU-001',
+        quantityTon: 100,
+        origin: '越南',
+        destinationPort: '南沙港',
+        targetWarehouseId: 'WH-003',
+        eta: '2026-06-01',
+        arrivalDelayDays: 0,
+        customsDays: 0,
+        customsInspectionDays: 0,
+        ciqDays: 0,
+        portToWarehouseDays: 0,
+        plannedProductionDate: '2026-05-01',
+        etd: '2026-05-10',
+        atd: '2026-05-11',
+        ata: '2026-06-02',
+        status: 'inspection',
+      })
+      .expect(201)
+
+    expect(created.body.row.origin).toBe('印尼')
+    expect(created.body.row).not.toHaveProperty('plannedProductionDate')
+    expect(created.body.row).not.toHaveProperty('etd')
+    expect(created.body.row).not.toHaveProperty('atd')
+    expect(created.body.row).not.toHaveProperty('ata')
+    expect(created.body.row).not.toHaveProperty('status')
+    expect(created.body.row.expectedAvailableDate).toBe('2026-06-01')
+
+    let stored = await pool.query<{
+      planned_production_date: string | Date | null
+      etd: string | Date | null
+      atd: string | Date | null
+      ata: string | Date | null
+      origin: string | null
+      status: string
+    }>(
+      `select planned_production_date, etd, atd, ata, origin, status
+       from shipments
+       where id = 'SHIP-REMOVED-FIELDS'`,
+    )
+    expect(stored.rows[0]).toMatchObject({
+      planned_production_date: null,
+      etd: null,
+      atd: null,
+      ata: null,
+      origin: '印尼',
+      status: 'planned',
+    })
+
+    await pool.query(
+      `update shipments
+      set planned_production_date = '2026-05-03',
+           etd = '2026-05-12',
+           atd = '2026-05-13',
+           ata = '2026-06-03'
+       where id = 'SHIP-REMOVED-FIELDS'`,
+    )
+
+    const updated = await agent
+      .patch('/api/shipments/SHIP-REMOVED-FIELDS')
+      .send({
+        eta: '2026-06-02',
+        arrivalDelayDays: 0,
+        customsDays: 0,
+        customsInspectionDays: 0,
+        ciqDays: 0,
+        portToWarehouseDays: 0,
+        plannedProductionDate: '2026-05-04',
+        etd: '2026-05-14',
+        atd: '2026-05-15',
+        ata: '2026-06-04',
+        origin: '越南',
+        status: 'cancelled',
+      })
+      .expect(200)
+
+    expect(updated.body.row.origin).toBe('印尼')
+    expect(updated.body.row).not.toHaveProperty('plannedProductionDate')
+    expect(updated.body.row).not.toHaveProperty('etd')
+    expect(updated.body.row).not.toHaveProperty('atd')
+    expect(updated.body.row).not.toHaveProperty('ata')
+    expect(updated.body.row).not.toHaveProperty('status')
+    expect(updated.body.row.expectedAvailableDate).toBe('2026-06-02')
+
+    stored = await pool.query(
+      `select planned_production_date, etd, atd, ata, origin, status
+       from shipments
+       where id = 'SHIP-REMOVED-FIELDS'`,
+    )
+    expect(stored.rows[0]).toMatchObject({
+      planned_production_date: null,
+      etd: null,
+      atd: null,
+      ata: null,
+      origin: '印尼',
+      status: 'planned',
+    })
+  })
+
   it('creates inventory and shipment rows with calculated warehouse dates', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
@@ -151,7 +266,7 @@ describe('operations api', () => {
 
     await agent
       .post('/api/inventories')
-      .send({ id: 'INV-EDIT', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 100 })
+      .send({ id: 'INV-EDIT', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 100, balanceDate: '2026-01-01' })
       .expect(201)
     await pool.query(
       `update inventories
@@ -164,11 +279,13 @@ describe('operations api', () => {
       .send({ onHandQtyTon: 120, allocatedQtyTon: 20, frozenQtyTon: 5, safetyStockQtyTon: 10, status: 'normal' })
       .expect(200)
     expect(inventory.body.row.availableQtyTon).toBe('95.000')
-    const timestampResult = await pool.query<{ update_time: string; updated_at: string }>(
-      `select update_time, updated_at from inventories where id = 'INV-EDIT'`,
+    expect(inventory.body.row.balanceDate).toBe(currentLocalDate())
+    const timestampResult = await pool.query<{ update_time: string; updated_at: string; balance_date: Date | string }>(
+      `select update_time, updated_at, balance_date from inventories where id = 'INV-EDIT'`,
     )
     expect(new Date(timestampResult.rows[0].update_time).getTime()).toBeGreaterThan(new Date('2026-01-01T00:00:00.000Z').getTime())
     expect(new Date(timestampResult.rows[0].updated_at).getTime()).toBeGreaterThan(new Date('2026-01-01T00:00:00.000Z').getTime())
+    expect(new Date(timestampResult.rows[0].balance_date).toISOString().slice(0, 10)).toBe(currentLocalDate())
 
     const sharedVessel = 'VESSEL-ALPHA-01'
     await agent
@@ -208,10 +325,9 @@ describe('operations api', () => {
 
     const updatedShipment = await agent
       .patch('/api/shipments/SHIP-LINE-002')
-      .send({ eta: '2026-06-03', ciqDays: 2, status: 'inspection' })
+      .send({ eta: '2026-06-03', ciqDays: 2 })
       .expect(200)
     expect(updatedShipment.body.row.expectedAvailableDate).toBe('2026-06-19')
-    expect(updatedShipment.body.row.status).toBe('inspection')
   })
 
   it('creates multiple shipment lines in one bulk request', async () => {

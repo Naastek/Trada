@@ -110,16 +110,6 @@ export const inventoryStatusOptions = [
   { value: 'exception', label: '异常' },
 ]
 
-export const shipmentStatusOptions = [
-  { value: 'planned', label: '计划' },
-  { value: 'in_transit', label: '在途' },
-  { value: 'customs', label: '清关' },
-  { value: 'inspection', label: '查验' },
-  { value: 'stored', label: '入库' },
-  { value: 'exception', label: '异常' },
-  { value: 'cancelled', label: '已取消' },
-]
-
 export const alertRiskOptions = [
   { value: 'P0', label: 'P0' },
   { value: 'P1', label: 'P1' },

@@ -2,11 +2,10 @@ import { useMemo, useState } from 'react'
 import { BellRing, Download, Edit3, Plus, Trash2, Upload } from 'lucide-react'
 import { ShipmentRow, AppData } from '../../types'
 import { deleteJson, downloadXlsx, patchJson, postJson, requestJson } from '../../api/client'
-import { dateOnly, todayLocalDate, numberInputText, ton, parameterInputText, compactDateTime, shipmentStatusOptions, productName, formatWarehouseName, warehouseName, warehousePortName, activeProducts, activeWarehouses, includeSelectedById, optionLabel } from '../../utils/format'
+import { dateOnly, todayLocalDate, numberInputText, ton, parameterInputText, compactDateTime, productName, formatWarehouseName, warehouseName, warehousePortName, activeProducts, activeWarehouses, includeSelectedById } from '../../utils/format'
 import { Page, Panel, Modal, DataTable, TableFilterSelect, TableFilterChip, TableControlSummary, Field, SelectField, Message } from '../../components/Primitives'
 import { filterAndSortShipmentRows, ShipmentSortField, ShipmentTableFilters, ShipmentTableSort } from '../../shipmentTable'
 import { nextTableSort } from '../../tableControls'
-import { Badge } from '../../components/Badge'
 
 function shipmentInboundDate(row: Pick<ShipmentRow, 'expected_warehouse_date' | 'expected_available_date'>): string {
   return dateOnly(row.expected_warehouse_date ?? row.expected_available_date)
@@ -23,17 +22,12 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
     vesselCode: string
     destinationPort: string
     targetWarehouseId: string
-    plannedProductionDate: string
-    etd: string
-    atd: string
     eta: string
-    ata: string
     arrivalDelayDays: string
     customsDays: string
     customsInspectionDays: string
     ciqDays: string
     portToWarehouseDays: string
-    status: string
     remark: string
   }
   type ShipmentLine = {
@@ -61,17 +55,12 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
     vesselCode: '',
     destinationPort: defaultWarehouse?.port_name ?? '',
     targetWarehouseId: defaultWarehouse?.id ?? '',
-    plannedProductionDate: '',
-    etd: '',
-    atd: '',
     eta: '',
-    ata: '',
     arrivalDelayDays: parameterInputText(data, 'arrival_delay_days', 0),
     customsDays: parameterInputText(data, 'customs_days', 7),
     customsInspectionDays: parameterInputText(data, 'customs_inspection_days', 0),
     ciqDays: parameterInputText(data, 'ciq_days', 0),
     portToWarehouseDays: parameterInputText(data, 'port_to_warehouse_days', 3),
-    status: 'planned',
     remark: '',
   }
   const blankLine = (): ShipmentLine => ({ productId: productOptions[0]?.id ?? '', quantityTon: '' })
@@ -90,7 +79,6 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
     productId: '',
     destinationPort: '',
     warehouseId: '',
-    status: '',
   })
   const [sort, setSort] = useState<ShipmentTableSort>({ field: 'eta_available', direction: 'asc' })
   const vesselOptions = useMemo(
@@ -134,11 +122,9 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
     quantity: '数量吨',
     destination: '到港港口',
     warehouse: '目标仓',
-    etd: '预计开船',
     eta_available: '预计到港 + 入仓可发货',
     eta: '预计到港',
     available: '入仓可发货',
-    status: '状态',
     updated: '更新时间',
   }
   const activeShipmentFilters = [
@@ -170,20 +156,12 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
           onClear: () => setFilters((prev) => ({ ...prev, warehouseId: '' })),
         }
       : null,
-    filters.status
-      ? {
-          key: 'status',
-          label: `状态：${optionLabel(shipmentStatusOptions, filters.status)}`,
-          onClear: () => setFilters((prev) => ({ ...prev, status: '' })),
-        }
-      : null,
   ].filter((filter): filter is TableFilterChip => Boolean(filter))
   const hasShipmentControls = Boolean(
     filters.vesselCode ||
     filters.productId ||
       filters.destinationPort ||
       filters.warehouseId ||
-      filters.status ||
       sort.field !== 'eta_available' ||
       sort.direction !== 'asc',
   )
@@ -194,7 +172,6 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
       ...blankForm,
       destinationPort: defaultWarehouse?.port_name ?? '',
       targetWarehouseId: defaultWarehouse?.id ?? '',
-      plannedProductionDate: '',
       eta: todayLocalDate(),
     })
     setShipmentLines([blankLine()])
@@ -209,17 +186,12 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
       vesselCode: row.vessel_code,
       destinationPort: targetWarehouse?.port_name ?? row.destination_port,
       targetWarehouseId: row.target_warehouse_id,
-      plannedProductionDate: dateOnly(row.planned_production_date),
-      etd: dateOnly(row.etd),
-      atd: dateOnly(row.atd),
       eta: dateOnly(row.eta),
-      ata: dateOnly(row.ata),
       arrivalDelayDays: String(row.arrival_delay_days ?? 0),
       customsDays: String(row.customs_days),
       customsInspectionDays: String(row.customs_inspection_days ?? 0),
       ciqDays: String(row.ciq_days ?? 0),
       portToWarehouseDays: String(row.port_to_warehouse_days),
-      status: row.status,
       remark: row.remark ?? '',
     })
     setShipmentLines([{ productId: row.product_id, quantityTon: numberInputText(row.quantity_ton) }])
@@ -438,17 +410,12 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
                 </div>
               ))}
             </div>
-            <Field label="计划生产日期" type="date" value={form.plannedProductionDate} onChange={(plannedProductionDate) => setForm({ ...form, plannedProductionDate })} />
-            <Field label="预计开船日期" type="date" value={form.etd} onChange={(etd) => setForm({ ...form, etd })} />
-            <Field label="实际开船日期" type="date" value={form.atd} onChange={(atd) => setForm({ ...form, atd })} />
             <Field label="预计到港日期" required type="date" value={form.eta} onChange={(eta) => setForm({ ...form, eta })} />
-            <Field label="实际到港日期" type="date" value={form.ata} onChange={(ata) => setForm({ ...form, ata })} />
             <Field label="可能延迟到港天数" type="number" value={form.arrivalDelayDays} onChange={(arrivalDelayDays) => setForm({ ...form, arrivalDelayDays })} />
             <Field label="清关时间天数" type="number" value={form.customsDays} onChange={(customsDays) => setForm({ ...form, customsDays })} />
             <Field label="海关抽检查验天数" type="number" value={form.customsInspectionDays} onChange={(customsInspectionDays) => setForm({ ...form, customsInspectionDays })} />
             <Field label="CIQ 发证过程天数" type="number" value={form.ciqDays} onChange={(ciqDays) => setForm({ ...form, ciqDays })} />
             <Field label="港口运输入仓天数" type="number" value={form.portToWarehouseDays} onChange={(portToWarehouseDays) => setForm({ ...form, portToWarehouseDays })} />
-            <SelectField label="状态" value={form.status} onChange={(status) => setForm({ ...form, status })} options={shipmentStatusOptions} />
             <Field label="备注" value={form.remark} onChange={(remark) => setForm({ ...form, remark })} />
             <div className="form-actions">
               <button className="primary-button">保存未来供应</button>
@@ -510,7 +477,7 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
               type="button"
               disabled={!hasShipmentControls}
               onClick={() => {
-                setFilters({ vesselCode: '', productId: '', destinationPort: '', warehouseId: '', status: '' })
+                setFilters({ vesselCode: '', productId: '', destinationPort: '', warehouseId: '' })
                 setSort({ field: 'eta_available', direction: 'asc' })
               }}
             >
@@ -600,7 +567,6 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
                 ),
                 render: (row) => warehouseName(data, String(row.target_warehouse_id)),
               },
-              { key: 'etd', title: '预计开船', sortField: 'etd', render: (row) => dateOnly(String(row.etd ?? '')) || '-' },
               { key: 'eta', title: '预计到港', sortField: 'eta_available', render: (row) => dateOnly(String(row.eta ?? '')) || '-' },
               { key: 'arrivalDelay', title: '延迟天数', render: (row) => String(row.arrival_delay_days ?? 0) },
               { key: 'arrival', title: '延迟后到港', render: (row) => dateOnly(String(row.expected_arrival_date ?? row.eta ?? '')) || '-' },
@@ -609,22 +575,6 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
               { key: 'ciq', title: 'CIQ 发证', render: (row) => dateOnly(String(row.expected_ciq_certification_date ?? row.expected_available_date)) },
               { key: 'available', title: '入仓可发货', sortField: 'available', render: (row) => dateOnly(String(row.expected_warehouse_date ?? row.expected_available_date)) },
               { key: 'updated', title: '更新', sortField: 'updated', render: (row) => compactDateTime(String(row.updated_at ?? '')) },
-              {
-                key: 'status',
-                title: '状态',
-                sortField: 'status',
-                filterActive: Boolean(filters.status),
-                filterControl: (
-                  <TableFilterSelect
-                    label="筛选状态"
-                    value={filters.status}
-                    onChange={(status) => setFilters((prev) => ({ ...prev, status }))}
-                    options={shipmentStatusOptions}
-                    allLabel="全部状态"
-                  />
-                ),
-                render: (row) => <Badge value={String(row.status)} />,
-              },
               { key: 'action', title: '操作', render: (row) => (
                 <span className="table-actions">
                   <button className="text-action" type="button" onClick={() => openEdit(row as unknown as ShipmentRow)}><Edit3 size={13} />编辑</button>

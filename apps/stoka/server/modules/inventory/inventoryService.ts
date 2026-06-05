@@ -1,6 +1,7 @@
 import { createId } from '../../shared/ids'
 import type { Queryable, TransactionCapable } from '../../shared/types'
 import { badRequest, notFound } from '../../shared/errors'
+import { parseDateOnly } from '../../shared/dates'
 import { logOperation } from '../operationLog/operationLogService'
 import { assertProductActive, assertWarehouseActive } from '../masterData/masterDataService'
 
@@ -29,18 +30,17 @@ function optionalText(value: unknown): string | null {
   return value === undefined || value === null || value === '' ? null : String(value)
 }
 
-function normalizedDateText(value: string): string | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null
-  const parsed = new Date(`${value}T00:00:00.000Z`)
-  if (Number.isNaN(parsed.valueOf())) return null
-  const normalized = parsed.toISOString().slice(0, 10)
-  return normalized === value ? normalized : null
+function currentLocalDate(): string {
+  const date = new Date()
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
 }
 
 function optionalDate(value: unknown): string | null {
-  const text = optionalText(value)
-  if (text === null) return null
-  const normalized = normalizedDateText(text)
+  if (value === undefined || value === null || value === '') return null
+  const normalized = parseDateOnly(value)
   if (!normalized) {
     badRequest('余量日期格式不正确')
   }
@@ -84,7 +84,7 @@ export async function upsertInventory(pool: Queryable, userId: string | undefine
       availableQtyTon: available.toFixed(3),
       frozenQtyTon: frozen.toFixed(3),
       expiryDate: optionalText(input.expiryDate),
-      balanceDate: optionalDate(input.balanceDate),
+      balanceDate: optionalDate(input.balanceDate === undefined && input.onHandQtyTon !== undefined ? currentLocalDate() : input.balanceDate),
       updateSource: String(input.updateSource ?? 'manual'),
       status: String(input.status ?? 'normal'),
     }
@@ -161,7 +161,11 @@ export async function updateInventory(
     frozenQtyTon: input.frozenQtyTon ?? oldValue.frozen_qty_ton,
     safetyStockQtyTon: input.safetyStockQtyTon ?? oldValue.safety_stock_qty_ton,
     expiryDate: input.expiryDate === undefined ? oldValue.expiry_date : input.expiryDate,
-    balanceDate: input.balanceDate === undefined ? oldValue.balance_date : input.balanceDate,
+    balanceDate: input.balanceDate === undefined
+      ? input.onHandQtyTon !== undefined
+        ? currentLocalDate()
+        : oldValue.balance_date
+      : input.balanceDate,
     updateSource: input.updateSource ?? oldValue.update_source,
     status: input.status ?? oldValue.status,
   })

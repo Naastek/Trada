@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { Download, Pencil, Upload } from 'lucide-react'
 import { Product, WarehouseRow, InventoryRow, AppData } from '../../types'
 import { downloadXlsx, requestJson } from '../../api/client'
-import { n, ton, compactDateTime, inventoryStatusOptions, productName, formatWarehouseName, warehouseName, activeProducts, activeWarehouses, optionLabel } from '../../utils/format'
+import { n, ton, compactDateTime, inventoryStatusOptions, productName, formatWarehouseName, warehouseName, activeProducts, activeWarehouses, optionLabel, todayLocalDate } from '../../utils/format'
 import { Page, Panel, Modal, DataTable, TableFilterSelect, TableFilterChip, TableControlSummary, Message, StatGrid } from '../../components/Primitives'
 import { filterAndSortInventoryRows, InventorySortField, InventoryTableFilters, InventoryTableSort } from '../../inventoryTable'
 import { nextTableSort } from '../../tableControls'
@@ -171,10 +171,11 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
     setMessage('')
     setEditingBusy(true)
     try {
+      const balanceDate = todayLocalDate()
       if (editingRow.hasRecord) {
         await requestJson(`/api/inventories/${editingRow.id}`, {
           method: 'PATCH',
-          body: JSON.stringify({ onHandQtyTon: editingOnHandQtyTon }),
+          body: JSON.stringify({ onHandQtyTon: editingOnHandQtyTon, balanceDate }),
         })
       } else {
         await requestJson('/api/inventories', {
@@ -183,6 +184,7 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
             warehouseId: editingRow.warehouse_id,
             productId: editingRow.product_id,
             onHandQtyTon: editingOnHandQtyTon,
+            balanceDate,
             allocatedQtyTon: '0',
             frozenQtyTon: '0',
             safetyStockQtyTon: '0',

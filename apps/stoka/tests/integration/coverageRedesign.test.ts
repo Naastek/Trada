@@ -67,6 +67,52 @@ describe('coverage redesigned read model', () => {
     })
   })
 
+  it('clears warehouse SKU coverage when the last customer plan demand is deleted', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    const runDate = today()
+
+    await agent
+      .post('/api/customer-plans')
+      .send({
+        id: 'PLAN-CLEAR-WAREHOUSE-SKU',
+        customerId: 'CUST-001',
+        productId: 'SKU-001',
+        planStartDate: runDate,
+        planEndDate: runDate,
+        totalQtyTon: 24,
+        planningBufferPct: 100,
+        splits: [{ warehouseId: 'WH-001', splitQtyTon: 24 }],
+      })
+      .expect(201)
+
+    const initialOverview = await agent.get('/api/coverage/overview?lens=warehouse_product').expect(200)
+    const initialWarehouseSku = initialOverview.body.rows.find((row: { rowKey: string }) => row.rowKey === 'WH-001::SKU-001')
+    expect(initialWarehouseSku?.cells?.this_week).toMatchObject({
+      requiredQtyTon: '24.000',
+      allocatedQtyTon: '0.000',
+      shortageQtyTon: '24.000',
+    })
+
+    await agent.delete('/api/customer-plans/PLAN-CLEAR-WAREHOUSE-SKU').expect(200)
+
+    const activePlans = await pool.query<{ count: string }>(
+      "select count(*)::text as count from customer_plans where status = 'active'",
+    )
+    const requirements = await pool.query<{ count: string }>(
+      'select count(*)::text as count from warehouse_replenishment_requirements',
+    )
+    const refreshedOverview = await agent.get('/api/coverage/overview?lens=warehouse_product').expect(200)
+
+    expect(Number(activePlans.rows[0]?.count ?? 0)).toBe(0)
+    expect(Number(requirements.rows[0]?.count ?? 0)).toBe(0)
+    expect(refreshedOverview.body.rows).not.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ rowKey: 'WH-001::SKU-001' }),
+      ]),
+    )
+  })
+
   it('persists four-period customer SKU coverage cells and exposes overview, drill, and shortage worklist APIs', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
