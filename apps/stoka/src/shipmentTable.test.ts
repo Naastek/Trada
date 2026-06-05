@@ -12,6 +12,7 @@ const rows: ShipmentTableRow[] = [
     product_name: 'B 产品',
     eta: '2026-05-10',
     expected_available_date: '2026-05-20',
+    expected_warehouse_date: '2026-05-20',
     updated_at: '2026-04-20T08:00:00.000Z',
   },
   {
@@ -24,6 +25,7 @@ const rows: ShipmentTableRow[] = [
     product_name: 'A 产品',
     eta: '2026-05-09',
     expected_available_date: '2026-05-21',
+    expected_warehouse_date: null,
     updated_at: '2026-04-21T08:00:00.000Z',
   },
   {
@@ -36,6 +38,7 @@ const rows: ShipmentTableRow[] = [
     product_name: 'B 产品',
     eta: '2026-05-09',
     expected_available_date: '2026-05-18',
+    expected_warehouse_date: '2026-05-25',
     updated_at: '2026-04-22T08:00:00.000Z',
   },
 ]
@@ -43,7 +46,7 @@ const rows: ShipmentTableRow[] = [
 describe('filterAndSortShipmentRows', () => {
   it('filters shipment rows by product, destination port, and warehouse', () => {
     const visibleRows = filterAndSortShipmentRows(rows, {
-      filters: { vesselCode: '', productId: 'SKU-2', destinationPort: '福建厦门', warehouseId: 'WH-1' },
+      filters: { vesselCode: '', productId: 'SKU-2', destinationPort: '福建厦门', warehouseId: 'WH-1', inboundAvailableDate: '' },
       sort: { field: 'eta_available', direction: 'asc' },
     })
 
@@ -52,7 +55,7 @@ describe('filterAndSortShipmentRows', () => {
 
   it('filters shipment rows by vessel and destination port', () => {
     const visibleRows = filterAndSortShipmentRows(rows, {
-      filters: { vesselCode: 'VESSEL-A', productId: '', destinationPort: '福建厦门', warehouseId: '' },
+      filters: { vesselCode: 'VESSEL-A', productId: '', destinationPort: '福建厦门', warehouseId: '', inboundAvailableDate: '' },
       sort: { field: 'eta_available', direction: 'asc' },
     })
 
@@ -61,7 +64,7 @@ describe('filterAndSortShipmentRows', () => {
 
   it('sorts shipment rows by quantity', () => {
     const visibleRows = filterAndSortShipmentRows(rows, {
-      filters: { vesselCode: '', productId: '', destinationPort: '', warehouseId: '' },
+      filters: { vesselCode: '', productId: '', destinationPort: '', warehouseId: '', inboundAvailableDate: '' },
       sort: { field: 'quantity', direction: 'desc' },
     })
 
@@ -70,7 +73,7 @@ describe('filterAndSortShipmentRows', () => {
 
   it('sorts by expected arrival first and fastest available date second by default', () => {
     const visibleRows = filterAndSortShipmentRows(rows, {
-      filters: { vesselCode: '', productId: '', destinationPort: '', warehouseId: '' },
+      filters: { vesselCode: '', productId: '', destinationPort: '', warehouseId: '', inboundAvailableDate: '' },
       sort: { field: 'eta_available', direction: 'asc' },
     })
 
@@ -79,5 +82,20 @@ describe('filterAndSortShipmentRows', () => {
       '2026-05-21',
       '2026-05-20',
     ])
+  })
+
+  it('filters shipment rows by inbound available date', () => {
+    const visibleRows = filterAndSortShipmentRows(rows, {
+      filters: {
+        vesselCode: '',
+        productId: '',
+        destinationPort: '',
+        warehouseId: '',
+        inboundAvailableDate: '2026-05-25',
+      },
+      sort: { field: 'eta_available', direction: 'asc' },
+    })
+
+    expect(visibleRows.map((row) => row.product_id)).toEqual(['SKU-2'])
   })
 })

@@ -1,3 +1,5 @@
+import { dateOnly } from './utils/format'
+
 export type ShipmentSortField =
   | 'vessel'
   | 'product'
@@ -20,6 +22,7 @@ export type ShipmentTableRow = {
   product_name: string
   eta: string | null
   expected_available_date: string
+  expected_warehouse_date: string | null
   updated_at: string
 }
 
@@ -28,6 +31,7 @@ export type ShipmentTableFilters = {
   productId: string
   destinationPort: string
   warehouseId: string
+  inboundAvailableDate: string
 }
 
 export type ShipmentTableSort = {
@@ -45,6 +49,7 @@ export function filterAndSortShipmentRows<T extends ShipmentTableRow>(
     if (filters.productId && row.product_id !== filters.productId) return false
     if (filters.destinationPort && row.destination_port !== filters.destinationPort) return false
     if (filters.warehouseId && row.target_warehouse_id !== filters.warehouseId) return false
+    if (filters.inboundAvailableDate && dateOnly(row.expected_warehouse_date ?? row.expected_available_date) !== filters.inboundAvailableDate) return false
     return true
   })
 
@@ -60,7 +65,13 @@ function compareShipmentRows<T extends ShipmentTableRow>(a: T, b: T, sort: Shipm
     )
   }
   if (sort.field === 'eta') return compareDateValues(a.eta, b.eta, sort.direction)
-  if (sort.field === 'available') return compareDateValues(a.expected_available_date, b.expected_available_date, sort.direction)
+  if (sort.field === 'available') {
+    return compareDateValues(
+      dateOnly(a.expected_warehouse_date ?? a.expected_available_date),
+      dateOnly(b.expected_warehouse_date ?? b.expected_available_date),
+      sort.direction,
+    )
+  }
   if (sort.field === 'updated') return compareDateValues(a.updated_at, b.updated_at, sort.direction)
   if (sort.field === 'quantity') return compareNumberValues(a.quantity_ton, b.quantity_ton, sort.direction)
 

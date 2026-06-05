@@ -79,6 +79,7 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
     productId: '',
     destinationPort: '',
     warehouseId: '',
+    inboundAvailableDate: '',
   })
   const [sort, setSort] = useState<ShipmentTableSort>({ field: 'eta_available', direction: 'asc' })
   const vesselOptions = useMemo(
@@ -164,12 +165,20 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
           onClear: () => setFilters((prev) => ({ ...prev, warehouseId: '' })),
         }
       : null,
+    filters.inboundAvailableDate
+      ? {
+          key: 'inboundAvailableDate',
+          label: `入仓可发货：${filters.inboundAvailableDate}`,
+          onClear: () => setFilters((prev) => ({ ...prev, inboundAvailableDate: '' })),
+        }
+      : null,
     ].filter((filter): filter is TableFilterChip => Boolean(filter))
   const hasShipmentFilters = Boolean(
     filters.vesselCode ||
       filters.productId ||
       filters.destinationPort ||
-      filters.warehouseId,
+      filters.warehouseId ||
+      filters.inboundAvailableDate,
   )
   const tableShipmentTotals = hasShipmentFilters ? visibleShipmentTotals : allShipmentTotals
   const hasShipmentControls = Boolean(
@@ -177,6 +186,7 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
     filters.productId ||
       filters.destinationPort ||
       filters.warehouseId ||
+      filters.inboundAvailableDate ||
       sort.field !== 'eta_available' ||
       sort.direction !== 'asc',
   )
@@ -498,7 +508,13 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
               type="button"
               disabled={!hasShipmentControls}
               onClick={() => {
-                setFilters({ vesselCode: '', productId: '', destinationPort: '', warehouseId: '' })
+                setFilters({
+                  vesselCode: '',
+                  productId: '',
+                  destinationPort: '',
+                  warehouseId: '',
+                  inboundAvailableDate: '',
+                })
                 setSort({ field: 'eta_available', direction: 'asc' })
               }}
             >
@@ -594,7 +610,21 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
               { key: 'customs', title: '清关完成', render: (row) => dateOnly(String(row.expected_customs_complete_date ?? row.expected_available_date)) },
               { key: 'inspection', title: '查验完成', render: (row) => dateOnly(String(row.expected_customs_inspection_complete_date ?? row.expected_customs_complete_date ?? row.expected_available_date)) },
               { key: 'ciq', title: 'CIQ 发证', render: (row) => dateOnly(String(row.expected_ciq_certification_date ?? row.expected_available_date)) },
-              { key: 'available', title: '入仓可发货', sortField: 'available', render: (row) => dateOnly(String(row.expected_warehouse_date ?? row.expected_available_date)) },
+              {
+                key: 'available',
+                title: '入仓可发货',
+                sortField: 'available',
+                filterActive: Boolean(filters.inboundAvailableDate),
+                filterControl: (
+                  <input
+                    aria-label="筛选入仓可发货"
+                    type="date"
+                    value={filters.inboundAvailableDate}
+                    onChange={(event) => setFilters((prev) => ({ ...prev, inboundAvailableDate: event.target.value }))}
+                  />
+                ),
+                render: (row) => dateOnly(String(row.expected_warehouse_date ?? row.expected_available_date)),
+              },
               { key: 'updated', title: '更新', sortField: 'updated', render: (row) => compactDateTime(String(row.updated_at ?? '')) },
               { key: 'action', title: '操作', render: (row) => (
                 <span className="table-actions">
