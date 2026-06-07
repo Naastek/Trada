@@ -87,15 +87,9 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
   const bufferedByDate = new Map<string, number>()
   for (const plan of plans.rows) {
     const start = dateOnly(plan.plan_start_date)
-    const end = dateOnly(plan.plan_end_date)
-    const divisor = Math.max(daysBetween(start, end) + 1, 1)
-    const dailyPlan = toNumber(plan.split_qty_ton) / divisor
-    const dailyBuffered = toNumber(plan.buffered_qty_ton) / divisor
-    for (const date of dates) {
-      if (date < start || date > end) continue
-      plannedByDate.set(date, (plannedByDate.get(date) ?? 0) + dailyPlan)
-      bufferedByDate.set(date, (bufferedByDate.get(date) ?? 0) + dailyBuffered)
-    }
+    if (start < from || start > to) continue
+    plannedByDate.set(start, (plannedByDate.get(start) ?? 0) + toNumber(plan.split_qty_ton))
+    bufferedByDate.set(start, (bufferedByDate.get(start) ?? 0) + toNumber(plan.buffered_qty_ton))
   }
 
   const pickupParams: unknown[] = [productId, from, to]

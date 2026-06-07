@@ -10,6 +10,45 @@ async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
 }
 
 describe('calculation flow', () => {
+  it('requires first-day inventory to cover the full monthly customer plan', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await pool.query('delete from actual_pickups')
+    await pool.query('delete from shipments')
+    await pool.query('delete from inventories')
+    await pool.query('delete from customer_plans')
+
+    await agent
+      .post('/api/customer-plans')
+      .send({
+        id: 'PLAN-MONTHLY-FIRST-DAY',
+        customerId: 'CUST-001',
+        productId: 'SKU-001',
+        planStartDate: '2026-06-01',
+        planEndDate: '2026-06-30',
+        totalQtyTon: 300,
+        planningBufferPct: 100,
+        splits: [{ warehouseId: 'WH-001', splitQtyTon: 300 }],
+      })
+      .expect(201)
+
+    await agent
+      .post('/api/inventories')
+      .send({ id: 'INV-MONTHLY-FIRST-DAY', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 200 })
+      .expect(201)
+
+    await agent.post('/api/calculation/run').send({ today: '2026-06-01' }).expect(200)
+    const shortages = await agent.get('/api/shortages').expect(200)
+
+    expect(shortages.body.rows).toHaveLength(1)
+    expect(shortages.body.rows[0].demand_id).toContain('PLAN-SPLIT-')
+    expect(String(shortages.body.rows[0].demand_date).slice(0, 10)).toBe('2026-06-01')
+    expect(Number(shortages.body.rows[0].required_qty_ton)).toBe(300)
+    expect(Number(shortages.body.rows[0].allocated_qty_ton)).toBe(200)
+    expect(Number(shortages.body.rows[0].shortage_qty_ton)).toBe(100)
+  })
+
   it('calculates shortage from customer plan demand with current and future supply', async () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)

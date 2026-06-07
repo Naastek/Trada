@@ -3,7 +3,7 @@ import { Download, Edit3, Plus, Save, Trash2, Upload, X } from 'lucide-react'
 import { ActualPickupRow, AppData } from '../../types'
 import { deleteJson, downloadXlsx, patchJson, postJson, requestJson } from '../../api/client'
 import { activeWarehouses, customerName, customerProducts, displayDate, n, productName, ton, warehouseName } from '../../utils/format'
-import { Page, Panel, Modal, DataTable, Message, SegmentedControl } from '../../components/Primitives'
+import { DateInput, Page, Panel, Modal, DataTable, Message, SegmentedControl } from '../../components/Primitives'
 import { Badge } from '../../components/Badge'
 
 type OrderEditForm = {
@@ -244,12 +244,11 @@ export function OutboundRegistrationPage({
   function editableDate(row: OrderTableRow) {
     if (!isEditing(row) || !editingOrder) return displayDate(row.outboundDate)
     return (
-      <input
+      <DateInput
         className="table-input"
-        aria-label="编辑出货日期"
-        type="date"
+        ariaLabel="编辑出货日期"
         value={editingOrder.form.outboundDate}
-        onChange={(event) => updateEditForm({ outboundDate: event.target.value })}
+        onChange={(outboundDate) => updateEditForm({ outboundDate })}
       />
     )
   }

@@ -146,6 +146,17 @@ describe('DemandPage template workflow UI', () => {
     vi.mocked(downloadXlsx).mockClear()
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
+    vi.useRealTimers()
+  })
+
+  it('defaults the new customer plan period to the full current month', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-02-15T12:00:00+08:00'))
+
+    render(<DemandPage data={data} reload={vi.fn(async () => undefined)} />)
+
+    expect(screen.getByLabelText('计划开始')).toHaveValue('2026/02/01')
+    expect(screen.getByLabelText('计划结束')).toHaveValue('2026/02/28')
   })
 
   it('keeps customer plan actions inside the plan entry panel and filters saved plans to the active customer', async () => {
@@ -175,14 +186,14 @@ describe('DemandPage template workflow UI', () => {
     )
     await user.click(screen.getAllByRole('button', { name: '关闭' })[0])
 
-    expect(screen.getByText('2026-05-01 至 2026-05-31')).toBeInTheDocument()
-    expect(screen.queryByText('2026-06-01 至 2026-06-30')).not.toBeInTheDocument()
+    expect(screen.getByText('2026/05/01 至 2026/05/31')).toBeInTheDocument()
+    expect(screen.queryByText('2026/06/01 至 2026/06/30')).not.toBeInTheDocument()
     expect(container.querySelectorAll('.split-detail-chip')).toHaveLength(2)
 
     await user.click(within(customerGroup).getByRole('button', { name: '正新鸡排' }))
 
-    expect(screen.getByText('2026-06-01 至 2026-06-30')).toBeInTheDocument()
-    expect(screen.queryByText('2026-05-01 至 2026-05-31')).not.toBeInTheDocument()
+    expect(screen.getByText('2026/06/01 至 2026/06/30')).toBeInTheDocument()
+    expect(screen.queryByText('2026/05/01 至 2026/05/31')).not.toBeInTheDocument()
   })
 
   it('uploads split template data with the active customer id', async () => {

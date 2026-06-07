@@ -141,8 +141,8 @@ describe('InventoryTimelinePage', () => {
     fireEvent.click(screen.getByRole('button', { name: '周' }))
 
     await waitFor(() => {
-      expect(within(table).getByText('2026-06-01 至 2026-06-07')).toBeInTheDocument()
-      expect(within(table).getByText('2026-06-08 至 2026-06-08')).toBeInTheDocument()
+      expect(within(table).getByText('2026/06/01 至 2026/06/07')).toBeInTheDocument()
+      expect(within(table).getByText('2026/06/08 至 2026/06/08')).toBeInTheDocument()
     })
     expect(within(table).getByText('32.000')).toBeInTheDocument()
     expect(within(table).getAllByText('16.000').length).toBeGreaterThan(0)
@@ -208,7 +208,7 @@ describe('InventoryTrendChartInteraction', () => {
     fireEvent.mouseOver(changedNode)
 
     await waitFor(() => {
-      expect(screen.getByText('日期：2026-06-02')).toBeInTheDocument()
+      expect(screen.getByText('日期：2026/06/02')).toBeInTheDocument()
       expect(screen.getByText('预测库存余量: 16.000 吨')).toBeInTheDocument()
     })
   })

@@ -3,7 +3,7 @@ import { BellRing, Download, Edit3, Plus, Trash2, Upload } from 'lucide-react'
 import { ShipmentRow, AppData } from '../../types'
 import { deleteJson, downloadXlsx, patchJson, postJson, requestJson } from '../../api/client'
 import { dateOnly, displayDate, todayLocalDate, numberInputText, ton, parameterInputText, compactDateTime, productName, formatWarehouseName, warehouseName, warehousePortName, activeProducts, activeWarehouses, includeSelectedById, n } from '../../utils/format'
-import { Page, Panel, Modal, DataTable, TableFilterSelect, TableFilterChip, TableControlSummary, Field, SelectField, Message, StatGrid } from '../../components/Primitives'
+import { Page, Panel, Modal, DataTable, DateInput, TableFilterSelect, TableFilterChip, TableControlSummary, Field, SelectField, Message, StatGrid } from '../../components/Primitives'
 import { filterAndSortShipmentRows, ShipmentSortField, ShipmentTableFilters, ShipmentTableSort } from '../../shipmentTable'
 import { nextTableSort } from '../../tableControls'
 
@@ -620,11 +620,10 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
                 sortField: 'available',
                 filterActive: Boolean(filters.inboundAvailableDate),
                 filterControl: (
-                  <input
-                    aria-label="筛选入仓可发货"
-                    type="date"
+                  <DateInput
+                    ariaLabel="筛选入仓可发货"
                     value={filters.inboundAvailableDate}
-                    onChange={(event) => setFilters((prev) => ({ ...prev, inboundAvailableDate: event.target.value }))}
+                    onChange={(inboundAvailableDate) => setFilters((prev) => ({ ...prev, inboundAvailableDate }))}
                   />
                 ),
                 render: (row) => displayDate(row.expected_warehouse_date ?? row.expected_available_date),

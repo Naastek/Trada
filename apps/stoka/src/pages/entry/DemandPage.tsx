@@ -17,7 +17,7 @@ import {
   ton,
   warehouseName,
 } from '../../utils/format'
-import { Page, Panel, Modal, DataTable, Field, SelectField, Message, SegmentedControl } from '../../components/Primitives'
+import { Page, Panel, Modal, DataTable, DateInput, Field, SelectField, Message, SegmentedControl } from '../../components/Primitives'
 
 type PlanForm = {
   productId: string
@@ -52,10 +52,19 @@ type TemplateImportPreview = {
   errors: Array<{ rowNumber: number; message: string }>
 }
 
-function addDays(date: string, days: number) {
-  const value = new Date(`${date}T00:00:00.000Z`)
-  value.setUTCDate(value.getUTCDate() + days)
+function monthEnd(date: string) {
+  const value = new Date(`${date.slice(0, 7)}-01T00:00:00.000Z`)
+  value.setUTCMonth(value.getUTCMonth() + 1)
+  value.setUTCDate(0)
   return value.toISOString().slice(0, 10)
+}
+
+function currentMonthPlanPeriod() {
+  const currentDate = todayLocalDate()
+  return {
+    planStartDate: `${currentDate.slice(0, 7)}-01`,
+    planEndDate: monthEnd(currentDate),
+  }
 }
 
 function boxesForQty(qtyTon: string, conversionRate: number) {
@@ -86,13 +95,12 @@ export function DemandPage({ data, reload }: { data: AppData; reload: () => Prom
   const warehouseOptions = useMemo(() => activeWarehouses(data), [data])
   const [customerId, setCustomerId] = useState(customerOptions[0]?.id ?? '')
   const productOptions = useMemo(() => customerProducts(data, customerId), [data, customerId])
-  const [form, setForm] = useState<PlanForm>({
+  const [form, setForm] = useState<PlanForm>(() => ({
     productId: productOptions[0]?.id ?? '',
-    planStartDate: todayLocalDate(),
-    planEndDate: addDays(todayLocalDate(), 89),
+    ...currentMonthPlanPeriod(),
     totalQtyTon: '',
     planningBufferPct: parameterInputText(data, 'planning_buffer_pct', 120),
-  })
+  }))
   const [splits, setSplits] = useState<SplitForm[]>([])
   const [templateId, setTemplateId] = useState('')
   const [message, setMessage] = useState('')
@@ -269,19 +277,17 @@ export function DemandPage({ data, reload }: { data: AppData; reload: () => Prom
     }
     return (
       <div className="split-detail-list">
-        <input
+        <DateInput
           className="table-input"
-          aria-label="编辑计划开始"
-          type="date"
+          ariaLabel="编辑计划开始"
           value={editingPlan.form.planStartDate}
-          onChange={(event) => updateEditingPlanForm({ planStartDate: event.target.value })}
+          onChange={(planStartDate) => updateEditingPlanForm({ planStartDate })}
         />
-        <input
+        <DateInput
           className="table-input"
-          aria-label="编辑计划结束"
-          type="date"
+          ariaLabel="编辑计划结束"
           value={editingPlan.form.planEndDate}
-          onChange={(event) => updateEditingPlanForm({ planEndDate: event.target.value })}
+          onChange={(planEndDate) => updateEditingPlanForm({ planEndDate })}
         />
       </div>
     )

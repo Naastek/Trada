@@ -1,4 +1,4 @@
-import { addDays, dateOnly, daysBetween, isDateOnly } from '../../shared/dates'
+import { dateOnly, daysBetween, isDateOnly } from '../../shared/dates'
 import { badRequest, notFound } from '../../shared/errors'
 import { createId } from '../../shared/ids'
 import { toFixedTon, toNumber } from '../../shared/numbers'
@@ -525,26 +525,20 @@ export async function listCustomerPlanDemandRows(
   const rows: CustomerPlanDemandRow[] = []
   for (const row of result.rows) {
     const start = dateOnly(row.plan_start_date)
-    const end = dateOnly(row.plan_end_date)
-    const totalDays = Math.max(daysBetween(start, end) + 1, 1)
-    const dailyQty = toNumber(row.buffered_qty_ton) / totalDays
-    for (let index = 0; index < totalDays; index += 1) {
-      const demandDate = addDays(start, index)
-      rows.push({
-        customer_id: row.customer_id,
-        warehouse_id: row.warehouse_id,
-        product_id: row.product_id,
-        demand_date: demandDate,
-        quantity_ton: toFixedTon(dailyQty),
-        source_tier: 'customer_plan',
-        source_demand_id: `${row.split_id}:${demandDate}`,
-        source_demand_ids: [row.split_id],
-        safety_stock_ratio: '0',
-        customer_name: row.customer_name,
-        warehouse_name: row.warehouse_name,
-        product_name: row.product_name,
-      })
-    }
+    rows.push({
+      customer_id: row.customer_id,
+      warehouse_id: row.warehouse_id,
+      product_id: row.product_id,
+      demand_date: start,
+      quantity_ton: toFixedTon(toNumber(row.buffered_qty_ton)),
+      source_tier: 'customer_plan',
+      source_demand_id: `${row.split_id}:${start}`,
+      source_demand_ids: [row.split_id],
+      safety_stock_ratio: '0',
+      customer_name: row.customer_name,
+      warehouse_name: row.warehouse_name,
+      product_name: row.product_name,
+    })
   }
 
   return typeof filters.date === 'string' && filters.date

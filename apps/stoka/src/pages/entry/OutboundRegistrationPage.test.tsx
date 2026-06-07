@@ -147,7 +147,7 @@ describe('OutboundRegistrationPage', () => {
   it('shows saved customer order rows with expired orders muted', () => {
     render(<OutboundRegistrationPage data={data} reload={async () => undefined} />)
 
-    expect(screen.getByText('2026-05-05')).toBeInTheDocument()
+    expect(screen.getByText('2026/05/05')).toBeInTheDocument()
     expect(screen.getAllByText('上海仓').length).toBeGreaterThan(0)
     expect(screen.getByText('120')).toBeInTheDocument()
     expect(screen.getByText('已过期')).toBeInTheDocument()

@@ -426,20 +426,20 @@ describe('customer plan and customer order flow', () => {
     expect(trend.body.points).toEqual([
       expect.objectContaining({
         date: '2026-06-01',
-        plannedQtyTon: '8.000',
-        bufferedPlannedQtyTon: '9.600',
+        plannedQtyTon: '16.000',
+        bufferedPlannedQtyTon: '19.200',
         customerOrderQtyTon: '8.000',
-        uncoveredPlannedQtyTon: '0.000',
-        projectedDemandQtyTon: '8.000',
-        inventoryBalanceQtyTon: '8.000',
+        uncoveredPlannedQtyTon: '8.000',
+        projectedDemandQtyTon: '16.000',
+        inventoryBalanceQtyTon: '0.000',
       }),
       expect.objectContaining({
         date: '2026-06-02',
-        plannedQtyTon: '8.000',
-        bufferedPlannedQtyTon: '9.600',
+        plannedQtyTon: '0.000',
+        bufferedPlannedQtyTon: '0.000',
         customerOrderQtyTon: '0.000',
-        uncoveredPlannedQtyTon: '8.000',
-        projectedDemandQtyTon: '8.000',
+        uncoveredPlannedQtyTon: '0.000',
+        projectedDemandQtyTon: '0.000',
         inventoryBalanceQtyTon: '0.000',
       }),
     ])
@@ -450,7 +450,7 @@ describe('customer plan and customer order flow', () => {
 
     expect(aggregateTrend.body.productId).toBeNull()
     expect(aggregateTrend.body.points[1]).toEqual(expect.objectContaining({
-      projectedDemandQtyTon: '8.000',
+      projectedDemandQtyTon: '0.000',
       inventoryBalanceQtyTon: '0.000',
     }))
   })

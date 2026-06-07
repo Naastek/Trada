@@ -712,7 +712,7 @@ describe('App account management', () => {
     expect(await screen.findByText('补货优先级')).toBeInTheDocument()
     expect(screen.getByText('每一行=客户+SKU+目标仓+到仓截止的一条缺口；按到仓截止、风险、缺口吨数排序')).toBeInTheDocument()
     expect(screen.getAllByText('塔斯汀 / 土维艺起酥油').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('2026-05-08 前入仓').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('2026/05/08 前入仓').length).toBeGreaterThan(0)
     expect(screen.getAllByText('广州黄埔仓').length).toBeGreaterThan(0)
     expect(screen.getAllByText('120 吨').length).toBeGreaterThan(0)
   })
@@ -844,7 +844,7 @@ describe('App account management', () => {
     expect(await screen.findByRole('heading', { name: '未处理预警明细' })).toBeInTheDocument()
     expect(screen.getAllByText('订单覆盖不足').length).toBeGreaterThan(0)
     expect(screen.getAllByText('广州黄埔仓').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('2026-05-08').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('2026/05/08').length).toBeGreaterThan(0)
   })
 
   it('shows warehouse-level demand, shortage, and warning details when opening a matrix cell', async () => {
