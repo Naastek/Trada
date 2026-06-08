@@ -26,8 +26,8 @@ test('FormDesk hashed assets use immutable caching from /var/www', () => {
   const block = locationBlock('/formdesk/assets/')
 
   assert.match(block, /root\s+\/var\/www;/)
-  assert.match(block, /expires\s+1y;/)
   assert.match(block, /add_header\s+Cache-Control\s+"public, max-age=31536000, immutable";/)
+  assert.doesNotMatch(block, /expires\s+1y;/)
   assert.match(block, /try_files\s+\$uri\s+=404;/)
 })
 
@@ -36,7 +36,9 @@ test('Stoka hashed assets use immutable caching through the app asset proxy', ()
 
   assert.match(block, /proxy_pass\s+http:\/\/127\.0\.0\.1:3000\/assets\/;/)
   assert.match(block, /proxy_http_version\s+1\.1;/)
-  assert.match(block, /add_header\s+Cache-Control\s+"public, max-age=31536000, immutable";/)
+  assert.match(block, /proxy_hide_header\s+Cache-Control;/)
+  assert.match(block, /proxy_hide_header\s+Expires;/)
+  assert.match(block, /add_header\s+Cache-Control\s+"public, max-age=31536000, immutable"\s+always;/)
 })
 
 test('HTML app shells stay no-cache', () => {
@@ -44,7 +46,9 @@ test('HTML app shells stay no-cache', () => {
   assert.match(locationBlock('/account-center'), /add_header\s+Cache-Control\s+"no-cache";/)
   assert.match(locationBlock('/passauth/'), /add_header\s+Cache-Control\s+"no-cache";/)
   assert.match(locationBlock('/formdesk/'), /add_header\s+Cache-Control\s+"no-cache";/)
-  assert.match(locationBlock('/stoka/'), /add_header\s+Cache-Control\s+"no-cache";/)
+  assert.match(locationBlock('/stoka/'), /proxy_hide_header\s+Cache-Control;/)
+  assert.match(locationBlock('/stoka/'), /proxy_hide_header\s+Expires;/)
+  assert.match(locationBlock('/stoka/'), /add_header\s+Cache-Control\s+"no-cache"\s+always;/)
 })
 
 test('PassAuth API routes proxy to the platform service without root /api compatibility', () => {
