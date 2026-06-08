@@ -1,9 +1,9 @@
 import { Router } from 'express'
 import { z } from 'zod'
 import { permissionDebugCookieName, type PlatformAuthMode } from '@trada/shared/moduleAccess'
-import { unauthorized } from '../../shared/errors'
-import { authenticateUser, findActiveUserByUsername } from './authService'
-import { createAuthBridgeToken, verifyAuthBridgeToken } from './authBridge'
+import { unauthorized } from '../../shared/errors.js'
+import { authenticateUser, findActiveUserByUsername } from './authService.js'
+import { createAuthBridgeToken, verifyAuthBridgeToken } from './authBridge.js'
 
 const loginSchema = z.object({
   username: z.string().min(1),

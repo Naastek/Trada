@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import { requireAuth, requireRole } from '../auth/permissions'
+import { requireAuth, requireRole } from '../auth/permissions.js'
 
 export function createOperationLogRoutes() {
   const router = Router()

@@ -1,4 +1,4 @@
-import { addDays, daysBetween } from '../../shared/dates'
+import { addDays, daysBetween } from '../../shared/dates.js'
 import type {
   AllocationOutput,
   AlertOutput,
@@ -11,7 +11,7 @@ import type {
   ReplenishmentRequirementOutput,
   ShipmentInput,
   ShortageOutput,
-} from './calculationTypes'
+} from './calculationTypes.js'
 
 const defaultAlertParams: AlertParams = {
   p0LeadDays: 7,

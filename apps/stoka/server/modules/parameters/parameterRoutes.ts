@@ -1,7 +1,7 @@
 import { Router } from 'express'
-import { requireAuth, requireRole } from '../auth/permissions'
-import { withAutomaticCalculation } from '../calculation/autoCalculation'
-import { listParameters, updateParameter } from './parameterService'
+import { requireAuth, requireRole } from '../auth/permissions.js'
+import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
+import { listParameters, updateParameter } from './parameterService.js'
 
 export function createParameterRoutes() {
   const router = Router()

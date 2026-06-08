@@ -1,8 +1,8 @@
-import { addDays, dateOnly, daysBetween, endOfIsoWeek, getIsoWeek, isDateOnly, startOfIsoWeek } from '../../shared/dates'
-import { badRequest } from '../../shared/errors'
-import { toFixedTon, toNumber } from '../../shared/numbers'
-import type { Queryable } from '../../shared/types'
-import { getConsumptionRate } from '../inventory/inventoryService'
+import { addDays, dateOnly, daysBetween, endOfIsoWeek, getIsoWeek, isDateOnly, startOfIsoWeek } from '../../shared/dates.js'
+import { badRequest } from '../../shared/errors.js'
+import { toFixedTon, toNumber } from '../../shared/numbers.js'
+import type { Queryable } from '../../shared/types.js'
+import { getConsumptionRate } from '../inventory/inventoryService.js'
 
 type PlanSplitTrendRow = {
   plan_start_date: unknown

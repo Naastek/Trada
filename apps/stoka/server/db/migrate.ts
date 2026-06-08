@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
-import { createPool } from './client'
-import type { Queryable } from '../shared/types'
+import { createPool } from './client.js'
+import type { Queryable } from '../shared/types.js'
 
 type MigrationJournal = {
   entries: Array<{ idx: number; tag: string }>

@@ -1,8 +1,8 @@
-import { createApp } from './createApp'
-import { env } from './env'
+import { createApp } from './createApp.js'
+import { env } from './env.js'
 
 const pool = process.env.USE_MEMORY_DB === 'true'
-  ? await import('./db/memory').then((module) => module.createSeededMemoryPool())
+  ? await import('./db/memory.js').then((module) => module.createSeededMemoryPool())
   : undefined
 
 const app = createApp(pool ? { pool, useMemorySession: true } : undefined)

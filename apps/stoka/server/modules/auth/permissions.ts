@@ -1,6 +1,6 @@
 import type { NextFunction, Request, Response } from 'express'
-import { forbidden, unauthorized } from '../../shared/errors'
-import type { CurrentUser, Queryable, Role } from '../../shared/types'
+import { forbidden, unauthorized } from '../../shared/errors.js'
+import type { CurrentUser, Queryable, Role } from '../../shared/types.js'
 
 declare module 'express-session' {
   interface SessionData {

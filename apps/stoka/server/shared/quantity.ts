@@ -1,5 +1,5 @@
-import { badRequest } from './errors'
-import { toFixedTon, toNumber } from './numbers'
+import { badRequest } from './errors.js'
+import { toFixedTon, toNumber } from './numbers.js'
 
 type ProductBoxRow = {
   id: string

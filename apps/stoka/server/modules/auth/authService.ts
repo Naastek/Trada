@@ -1,6 +1,6 @@
-import { unauthorized } from '../../shared/errors'
-import type { CurrentUser, Queryable, Role } from '../../shared/types'
-import { verifyPassword } from './password'
+import { unauthorized } from '../../shared/errors.js'
+import type { CurrentUser, Queryable, Role } from '../../shared/types.js'
+import { verifyPassword } from './password.js'
 
 export async function authenticateUser(
   pool: Queryable,

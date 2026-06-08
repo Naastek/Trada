@@ -1,6 +1,6 @@
 import { Router } from 'express'
-import { requireAuth, requireRole } from '../auth/permissions'
-import { withAutomaticCalculation } from '../calculation/autoCalculation'
+import { requireAuth, requireRole } from '../auth/permissions.js'
+import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
 import {
   bindProductToCustomer,
   createCustomer,
@@ -15,7 +15,7 @@ import {
   updateProduct,
   updateProductCustomerBinding,
   updateWarehouse,
-} from './masterDataService'
+} from './masterDataService.js'
 
 export function createMasterDataRoutes() {
   const router = Router()

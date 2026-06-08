@@ -1,6 +1,6 @@
 import { Router } from 'express'
-import { requireAuth } from '../auth/permissions'
-import { getFullMatrix, getSkuTrend } from './inspectionService'
+import { requireAuth } from '../auth/permissions.js'
+import { getFullMatrix, getSkuTrend } from './inspectionService.js'
 
 export function createInspectionRoutes() {
   const router = Router()

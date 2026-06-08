@@ -1,5 +1,5 @@
-import type { Queryable } from '../../shared/types'
-import { createId } from '../../shared/ids'
+import type { Queryable } from '../../shared/types.js'
+import { createId } from '../../shared/ids.js'
 
 export async function logOperation(
   pool: Queryable,

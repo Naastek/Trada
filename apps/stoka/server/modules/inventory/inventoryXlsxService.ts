@@ -1,9 +1,9 @@
 import ExcelJS from 'exceljs'
-import { badRequest, badRequestWithDetails } from '../../shared/errors'
-import { parseDateOnly } from '../../shared/dates'
-import type { Queryable, TransactionCapable } from '../../shared/types'
-import { logOperation } from '../operationLog/operationLogService'
-import { upsertInventory } from './inventoryService'
+import { badRequest, badRequestWithDetails } from '../../shared/errors.js'
+import { parseDateOnly } from '../../shared/dates.js'
+import type { Queryable, TransactionCapable } from '../../shared/types.js'
+import { logOperation } from '../operationLog/operationLogService.js'
+import { upsertInventory } from './inventoryService.js'
 
 const headers = ['仓库名称', '产品名称', '当前库存余量', '余量日期', '备注'] as const
 const productIdHeader = '产品系统ID'

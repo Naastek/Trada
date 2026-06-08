@@ -1,7 +1,7 @@
 import { Router } from 'express'
-import { badRequest } from '../../shared/errors'
-import { isDateOnly } from '../../shared/dates'
-import { requireAuth, requireRole } from '../auth/permissions'
+import { badRequest } from '../../shared/errors.js'
+import { isDateOnly } from '../../shared/dates.js'
+import { requireAuth, requireRole } from '../auth/permissions.js'
 import {
   getCalculationHistory,
   getCalculationHistoryDiff,
@@ -10,7 +10,7 @@ import {
   getCoveragePeriodDetail,
   getShortageWorklist,
   type CoverageLens,
-} from './coverageService'
+} from './coverageService.js'
 
 const coverageLenses = new Set<CoverageLens>(['customer_product', 'warehouse_product', 'customer_warehouse'])
 

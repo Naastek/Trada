@@ -1,7 +1,7 @@
-import { addDays, dateOnly, isDateOnly, type DateOnly } from '../../shared/dates'
-import { badRequest } from '../../shared/errors'
-import type { Queryable } from '../../shared/types'
-import { logOperation } from '../operationLog/operationLogService'
+import { addDays, dateOnly, isDateOnly, type DateOnly } from '../../shared/dates.js'
+import { badRequest } from '../../shared/errors.js'
+import type { Queryable } from '../../shared/types.js'
+import { logOperation } from '../operationLog/operationLogService.js'
 
 export type CalendarKind = 'holiday' | 'makeup_workday'
 

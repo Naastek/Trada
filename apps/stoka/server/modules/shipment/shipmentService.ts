@@ -1,11 +1,11 @@
-import { addDays } from '../../shared/dates'
-import { badRequest, notFound } from '../../shared/errors'
-import { createId } from '../../shared/ids'
-import type { Queryable } from '../../shared/types'
-import { addBusinessDays } from '../businessCalendar/businessCalendarService'
-import { logOperation } from '../operationLog/operationLogService'
-import { assertProductActive } from '../masterData/masterDataService'
-import { getParameterNumber } from '../parameters/parameterService'
+import { addDays } from '../../shared/dates.js'
+import { badRequest, notFound } from '../../shared/errors.js'
+import { createId } from '../../shared/ids.js'
+import type { Queryable } from '../../shared/types.js'
+import { addBusinessDays } from '../businessCalendar/businessCalendarService.js'
+import { logOperation } from '../operationLog/operationLogService.js'
+import { assertProductActive } from '../masterData/masterDataService.js'
+import { getParameterNumber } from '../parameters/parameterService.js'
 
 async function getActiveWarehousePortName(pool: Queryable, warehouseId: string): Promise<string> {
   const result = await pool.query<{ port_name: string }>(

@@ -1,16 +1,16 @@
 import { Router, type Response } from 'express'
 import multer from 'multer'
-import { badRequest } from '../../shared/errors'
-import { requireAuth, requireRole } from '../auth/permissions'
-import { withAutomaticCalculation } from '../calculation/autoCalculation'
-import { createCustomerPlan, deleteCustomerPlan, listCustomerPlans, updateCustomerPlan } from './customerPlanService'
+import { badRequest } from '../../shared/errors.js'
+import { requireAuth, requireRole } from '../auth/permissions.js'
+import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
+import { createCustomerPlan, deleteCustomerPlan, listCustomerPlans, updateCustomerPlan } from './customerPlanService.js'
 import {
   confirmCustomerPlanSplitTemplateImport,
   createCustomerPlanSplitTemplateWorkbook,
   deleteCustomerPlanSplitTemplate,
   listCustomerPlanSplitTemplates,
   previewCustomerPlanSplitTemplateImport,
-} from './customerPlanTemplateService'
+} from './customerPlanTemplateService.js'
 
 function sendXlsx(response: Response, buffer: Buffer, filename: string) {
   response.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')

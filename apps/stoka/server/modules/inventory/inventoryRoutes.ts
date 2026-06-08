@@ -1,14 +1,14 @@
 import { Router, type Response } from 'express'
 import multer from 'multer'
-import { requireAuth, requireRole } from '../auth/permissions'
-import { withAutomaticCalculation } from '../calculation/autoCalculation'
-import { deleteInventory, getConsumptionRate, updateInventory, upsertInventory } from './inventoryService'
-import { getParameterNumber } from '../parameters/parameterService'
+import { requireAuth, requireRole } from '../auth/permissions.js'
+import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
+import { deleteInventory, getConsumptionRate, updateInventory, upsertInventory } from './inventoryService.js'
+import { getParameterNumber } from '../parameters/parameterService.js'
 import {
   confirmInventoryImport,
   createInventoryTemplateWorkbook,
   previewInventoryImport,
-} from './inventoryXlsxService'
+} from './inventoryXlsxService.js'
 
 function sendXlsx(response: Response, buffer: Buffer, filename: string) {
   response.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')

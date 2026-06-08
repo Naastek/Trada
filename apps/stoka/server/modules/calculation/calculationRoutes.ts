@@ -1,6 +1,6 @@
 import { Router } from 'express'
-import { requireAuth, requireRole } from '../auth/permissions'
-import { runCalculation } from './calculationService'
+import { requireAuth, requireRole } from '../auth/permissions.js'
+import { runCalculation } from './calculationService.js'
 
 export function createCalculationRoutes() {
   const router = Router()

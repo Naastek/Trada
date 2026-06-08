@@ -1,7 +1,7 @@
-import { badRequest, notFound } from '../../shared/errors'
-import { createId } from '../../shared/ids'
-import type { Queryable, TransactionCapable } from '../../shared/types'
-import { logOperation } from '../operationLog/operationLogService'
+import { badRequest, notFound } from '../../shared/errors.js'
+import { createId } from '../../shared/ids.js'
+import type { Queryable, TransactionCapable } from '../../shared/types.js'
+import { logOperation } from '../operationLog/operationLogService.js'
 
 const ownedWarehouseType = '星双耀港口大仓'
 const internalUnpartitionedRegion = '未分区'

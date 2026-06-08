@@ -1,6 +1,6 @@
-import { badRequest } from '../../shared/errors'
-import type { Queryable } from '../../shared/types'
-import { logOperation } from '../operationLog/operationLogService'
+import { badRequest } from '../../shared/errors.js'
+import type { Queryable } from '../../shared/types.js'
+import { logOperation } from '../operationLog/operationLogService.js'
 
 const integerDayParameterKeys = new Set([
   'arrival_delay_days',

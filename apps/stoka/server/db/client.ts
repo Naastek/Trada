@@ -1,6 +1,6 @@
 import pg from 'pg'
-import { env } from '../env'
-import type { Queryable, TransactionCapable } from '../shared/types'
+import { env } from '../env.js'
+import type { Queryable, TransactionCapable } from '../shared/types.js'
 
 export function createPool(): Queryable & TransactionCapable {
   return new pg.Pool({ connectionString: env.DATABASE_URL }) as Queryable & TransactionCapable

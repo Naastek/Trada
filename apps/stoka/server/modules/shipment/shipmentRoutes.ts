@@ -1,21 +1,21 @@
 import { Router, type Response } from 'express'
 import multer from 'multer'
-import { badRequest } from '../../shared/errors'
-import type { Queryable, TransactionCapable } from '../../shared/types'
-import { requireAuth, requireRole } from '../auth/permissions'
-import { withAutomaticCalculation } from '../calculation/autoCalculation'
+import { badRequest } from '../../shared/errors.js'
+import type { Queryable, TransactionCapable } from '../../shared/types.js'
+import { requireAuth, requireRole } from '../auth/permissions.js'
+import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
 import {
   calculateShipmentDates,
   createShipment,
   deleteShipment,
   notifyShipmentInventoryReminder,
   updateShipment,
-} from './shipmentService'
+} from './shipmentService.js'
 import {
   confirmShipmentImport,
   createShipmentTemplateWorkbook,
   previewShipmentImport,
-} from './shipmentXlsxService'
+} from './shipmentXlsxService.js'
 
 function sendXlsx(response: Response, buffer: Buffer, filename: string) {
   response.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')

@@ -1,15 +1,15 @@
-import { dateOnly, isDateOnly, today } from '../../shared/dates'
-import { badRequest, notFound } from '../../shared/errors'
-import { createId } from '../../shared/ids'
-import { toFixedTon, toNumber } from '../../shared/numbers'
-import { positiveTon, tonToBoxQty } from '../../shared/quantity'
-import type { Queryable, TransactionCapable } from '../../shared/types'
+import { dateOnly, isDateOnly, today } from '../../shared/dates.js'
+import { badRequest, notFound } from '../../shared/errors.js'
+import { createId } from '../../shared/ids.js'
+import { toFixedTon, toNumber } from '../../shared/numbers.js'
+import { positiveTon, tonToBoxQty } from '../../shared/quantity.js'
+import type { Queryable, TransactionCapable } from '../../shared/types.js'
 import {
   assertCustomerProductBinding,
   assertProductActive,
   assertWarehouseActive,
-} from '../masterData/masterDataService'
-import { logOperation } from '../operationLog/operationLogService'
+} from '../masterData/masterDataService.js'
+import { logOperation } from '../operationLog/operationLogService.js'
 
 type ProductRow = {
   id: string

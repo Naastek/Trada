@@ -1,9 +1,9 @@
-import { createId } from '../../shared/ids'
-import type { Queryable, TransactionCapable } from '../../shared/types'
-import { badRequest, notFound } from '../../shared/errors'
-import { parseDateOnly } from '../../shared/dates'
-import { logOperation } from '../operationLog/operationLogService'
-import { assertProductActive, assertWarehouseActive } from '../masterData/masterDataService'
+import { createId } from '../../shared/ids.js'
+import type { Queryable, TransactionCapable } from '../../shared/types.js'
+import { badRequest, notFound } from '../../shared/errors.js'
+import { parseDateOnly } from '../../shared/dates.js'
+import { logOperation } from '../operationLog/operationLogService.js'
+import { assertProductActive, assertWarehouseActive } from '../masterData/masterDataService.js'
 
 function canConnect(pool: Queryable): pool is Queryable & TransactionCapable {
   const maybePool = pool as Partial<TransactionCapable> & { release?: unknown }

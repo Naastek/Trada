@@ -1,10 +1,10 @@
 import { parsePlatformAuthMode, type PlatformAuthMode } from '@trada/shared/moduleAccess'
 
-import { createPool } from './client'
-import { applySchema } from './migrate'
-import { env } from '../env'
-import { hashPassword } from '../modules/auth/password'
-import type { Queryable } from '../shared/types'
+import { createPool } from './client.js'
+import { applySchema } from './migrate.js'
+import { env } from '../env.js'
+import { hashPassword } from '../modules/auth/password.js'
+import type { Queryable } from '../shared/types.js'
 
 type SeedOptions = {
   adminPassword?: string

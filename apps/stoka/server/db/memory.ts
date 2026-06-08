@@ -1,7 +1,7 @@
 import { newDb } from 'pg-mem'
-import { applySchema } from './migrate'
-import { seedDatabase } from './seed'
-import type { Queryable } from '../shared/types'
+import { applySchema } from './migrate.js'
+import { seedDatabase } from './seed.js'
+import type { Queryable } from '../shared/types.js'
 
 export async function createSeededMemoryPool(): Promise<Queryable> {
   const db = newDb({ autoCreateForeignKeyIndices: true, noAstCoverageCheck: true })

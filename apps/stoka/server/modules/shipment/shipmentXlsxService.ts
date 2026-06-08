@@ -1,8 +1,8 @@
 import ExcelJS from 'exceljs'
-import { badRequest, badRequestWithDetails } from '../../shared/errors'
-import { parseDateOnly } from '../../shared/dates'
-import type { Queryable, TransactionCapable } from '../../shared/types'
-import { createShipment, updateShipment } from './shipmentService'
+import { badRequest, badRequestWithDetails } from '../../shared/errors.js'
+import { parseDateOnly } from '../../shared/dates.js'
+import type { Queryable, TransactionCapable } from '../../shared/types.js'
+import { createShipment, updateShipment } from './shipmentService.js'
 
 const headers = [
   '供应编号',

@@ -2,10 +2,10 @@ import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { Router, type RequestHandler } from 'express'
 import { z } from 'zod'
 
-import { forbidden, HttpError, notFound } from '../shared/errors'
-import { logOperation } from './operationLog/operationLogService'
-import { hashPassword } from './auth/password'
-import type { Queryable, Role, TransactionCapable } from '../shared/types'
+import { forbidden, HttpError, notFound } from '../shared/errors.js'
+import { logOperation } from './operationLog/operationLogService.js'
+import { hashPassword } from './auth/password.js'
+import type { Queryable, Role, TransactionCapable } from '../shared/types.js'
 
 const INTERNAL_TOKEN_HEADER = 'x-trada-internal-token'
 const roleSchema = z.enum(['admin', 'planner', 'upstream_china', 'upstream_singapore', 'dashboard_viewer'])

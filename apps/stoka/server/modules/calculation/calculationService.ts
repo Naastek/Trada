@@ -1,13 +1,13 @@
-import { createId } from '../../shared/ids'
-import { toFixedTon, toNumber } from '../../shared/numbers'
-import { today } from '../../shared/dates'
-import type { Queryable, TransactionCapable } from '../../shared/types'
-import { listCustomerPlanDemandRows } from '../customerPlan/customerPlanService'
-import { getConsumptionRates } from '../inventory/inventoryService'
-import { getParameterNumber } from '../parameters/parameterService'
-import { refreshCoveragePeriodCells } from '../coverage/coverageService'
-import { calculateAllocationPlan } from './calculationEngine'
-import type { AlertParams, CustomerOrderInput, DemandInput, InventoryInput, ShipmentInput } from './calculationTypes'
+import { createId } from '../../shared/ids.js'
+import { toFixedTon, toNumber } from '../../shared/numbers.js'
+import { today } from '../../shared/dates.js'
+import type { Queryable, TransactionCapable } from '../../shared/types.js'
+import { listCustomerPlanDemandRows } from '../customerPlan/customerPlanService.js'
+import { getConsumptionRates } from '../inventory/inventoryService.js'
+import { getParameterNumber } from '../parameters/parameterService.js'
+import { refreshCoveragePeriodCells } from '../coverage/coverageService.js'
+import { calculateAllocationPlan } from './calculationEngine.js'
+import type { AlertParams, CustomerOrderInput, DemandInput, InventoryInput, ShipmentInput } from './calculationTypes.js'
 
 type RunCalculationOptions = {
   userId?: string | null

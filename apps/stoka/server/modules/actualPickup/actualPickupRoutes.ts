@@ -1,20 +1,20 @@
 import { Router, type Response } from 'express'
 import multer from 'multer'
-import { badRequest } from '../../shared/errors'
-import { requireAuth, requireRole } from '../auth/permissions'
-import { withAutomaticCalculation } from '../calculation/autoCalculation'
+import { badRequest } from '../../shared/errors.js'
+import { requireAuth, requireRole } from '../auth/permissions.js'
+import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
 import {
   createCustomerOrder,
   deleteCustomerOrder,
   getActualPickupFeasibility,
   listActualPickups,
   updateCustomerOrder,
-} from './actualPickupService'
+} from './actualPickupService.js'
 import {
   confirmActualPickupImport,
   createActualPickupTemplateWorkbook,
   previewActualPickupImport,
-} from './actualPickupXlsxService'
+} from './actualPickupXlsxService.js'
 
 function sendXlsx(response: Response, buffer: Buffer, filename: string) {
   response.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')

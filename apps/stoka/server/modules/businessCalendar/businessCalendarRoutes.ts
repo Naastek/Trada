@@ -1,7 +1,7 @@
 import { Router } from 'express'
-import { requireAuth, requireRole } from '../auth/permissions'
-import { withAutomaticCalculation } from '../calculation/autoCalculation'
-import { listBusinessCalendarDays, upsertBusinessCalendarDay } from './businessCalendarService'
+import { requireAuth, requireRole } from '../auth/permissions.js'
+import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
+import { listBusinessCalendarDays, upsertBusinessCalendarDay } from './businessCalendarService.js'
 
 export function createBusinessCalendarRoutes() {
   const router = Router()

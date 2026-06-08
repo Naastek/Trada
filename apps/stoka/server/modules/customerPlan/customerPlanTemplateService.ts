@@ -1,8 +1,8 @@
 import ExcelJS from 'exceljs'
-import { badRequest, badRequestWithDetails, notFound } from '../../shared/errors'
-import { createId } from '../../shared/ids'
-import type { Queryable, TransactionCapable } from '../../shared/types'
-import { logOperation } from '../operationLog/operationLogService'
+import { badRequest, badRequestWithDetails, notFound } from '../../shared/errors.js'
+import { createId } from '../../shared/ids.js'
+import type { Queryable, TransactionCapable } from '../../shared/types.js'
+import { logOperation } from '../operationLog/operationLogService.js'
 
 const headers = ['模板名称', '仓库名称', '分摊比例%'] as const
 
