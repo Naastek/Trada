@@ -169,9 +169,14 @@ describe('OutboundRegistrationPage', () => {
     const { container } = render(<OutboundRegistrationPage data={twoCustomerData} reload={async () => undefined} />)
 
     expect(container.querySelector('.workspace-header .page-actions')).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '操作客户' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: '下载订单模板' })).not.toBeInTheDocument()
 
-    const customerGroup = screen.getByRole('group', { name: '客户' })
+    const customerContextBar = container.querySelector('.customer-context-bar')
+    expect(customerContextBar).not.toBeNull()
+    expect(within(customerContextBar as HTMLElement).getByText('当前客户')).toBeInTheDocument()
+    expect(within(customerContextBar as HTMLElement).getByText('订单记录')).toBeInTheDocument()
+    const customerGroup = within(customerContextBar as HTMLElement).getByRole('group', { name: '客户' })
     expect(within(customerGroup).getByRole('button', { name: '塔斯汀' })).toHaveAttribute('aria-pressed', 'true')
     await user.click(within(customerGroup).getByRole('button', { name: '正新鸡排' }))
     expect(within(customerGroup).getByRole('button', { name: '正新鸡排' })).toHaveAttribute('aria-pressed', 'true')

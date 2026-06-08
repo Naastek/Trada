@@ -3,7 +3,7 @@ import { Download, Edit3, Plus, Save, Trash2, Upload, X } from 'lucide-react'
 import { ActualPickupRow, AppData } from '../../types'
 import { deleteJson, downloadXlsx, patchJson, postJson, requestJson } from '../../api/client'
 import { activeWarehouses, customerName, customerProducts, displayDate, n, productName, ton, warehouseName } from '../../utils/format'
-import { DateInput, Page, Panel, Modal, DataTable, Message, SegmentedControl } from '../../components/Primitives'
+import { DateInput, Page, Panel, Modal, DataTable, Message, CustomerContextBar } from '../../components/Primitives'
 import { Badge } from '../../components/Badge'
 
 type OrderEditForm = {
@@ -56,6 +56,7 @@ export function OutboundRegistrationPage({
   const customerOptions = data.customers
   const warehouseOptions = useMemo(() => activeWarehouses(data), [data])
   const [customerId, setCustomerId] = useState(customerOptions[0]?.id ?? '')
+  const selectedCustomer = customerOptions.find((row) => row.id === customerId)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [showImportModal, setShowImportModal] = useState(false)
@@ -363,19 +364,16 @@ export function OutboundRegistrationPage({
             </div>
           </form>
         </Modal>
-        <Panel title="操作客户" hint="客户订单按当前客户录入，适合不同专人分工处理">
-          <div className="customer-switch-row">
-            <SegmentedControl
-              label="客户"
-              value={customerId}
-              options={customerOptions.map((row) => ({ value: row.id, label: row.customer_name }))}
-              onChange={(nextCustomerId) => {
-                setCustomerId(nextCustomerId)
-                setEditingOrder(null)
-              }}
-            />
-          </div>
-        </Panel>
+        <CustomerContextBar
+          currentCustomerName={selectedCustomer?.customer_name ?? ''}
+          value={customerId}
+          options={customerOptions.map((row) => ({ value: row.id, label: row.customer_name }))}
+          facts={[{ label: '订单记录', value: `${rows.length} 条` }]}
+          onChange={(nextCustomerId) => {
+            setCustomerId(nextCustomerId)
+            setEditingOrder(null)
+          }}
+        />
         <Panel
           title="客户订单记录"
           hint="订单用于预测库存波动；实际库存仍以当前库存模块同步的数据为准"

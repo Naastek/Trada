@@ -164,9 +164,15 @@ describe('DemandPage template workflow UI', () => {
     const { container } = render(<DemandPage data={data} reload={vi.fn(async () => undefined)} />)
 
     expect(container.querySelector('.workspace-header .page-actions')).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '操作客户' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '实际提货' })).not.toBeInTheDocument()
 
-    const customerGroup = screen.getByRole('group', { name: '客户' })
+    const customerContextBar = container.querySelector('.customer-context-bar')
+    expect(customerContextBar).not.toBeNull()
+    expect(within(customerContextBar as HTMLElement).getByText('当前客户')).toBeInTheDocument()
+    expect(within(customerContextBar as HTMLElement).getByText('分摊模板')).toBeInTheDocument()
+    expect(within(customerContextBar as HTMLElement).getByText('1 个')).toBeInTheDocument()
+    const customerGroup = within(customerContextBar as HTMLElement).getByRole('group', { name: '客户' })
     expect(within(customerGroup).getByRole('button', { name: '塔斯汀' })).toHaveAttribute('aria-pressed', 'true')
     expect(within(customerGroup).getByRole('button', { name: '正新鸡排' })).toHaveAttribute('aria-pressed', 'false')
     expect(screen.queryByRole('combobox', { name: '客户' })).not.toBeInTheDocument()

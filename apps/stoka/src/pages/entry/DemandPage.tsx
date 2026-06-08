@@ -17,7 +17,7 @@ import {
   ton,
   warehouseName,
 } from '../../utils/format'
-import { Page, Panel, Modal, DataTable, DateInput, Field, SelectField, Message, SegmentedControl } from '../../components/Primitives'
+import { Page, Panel, Modal, DataTable, DateInput, Field, SelectField, Message, CustomerContextBar } from '../../components/Primitives'
 
 type PlanForm = {
   productId: string
@@ -111,6 +111,7 @@ export function DemandPage({ data, reload }: { data: AppData; reload: () => Prom
   const [editingPlan, setEditingPlan] = useState<EditablePlan | null>(null)
   const [busy, setBusy] = useState(false)
   const product = data.products.find((row) => row.id === form.productId)
+  const selectedCustomer = customerOptions.find((row) => row.id === customerId)
   const conversionRate = n(product?.box_conversion_rate)
   const totalBoxes = boxesForQty(form.totalQtyTon, conversionRate)
   const splitTotalQty = splits.reduce((sum, split) => sum + n(split.splitQtyTon), 0)
@@ -519,21 +520,17 @@ export function DemandPage({ data, reload }: { data: AppData; reload: () => Prom
             </form>
           </div>
         </Modal>
-        <Panel title="操作客户" hint="后续计划录入和列表筛选都围绕当前客户">
-          <div className="customer-switch-row">
-            <SegmentedControl
-              label="客户"
-              value={customerId}
-              options={customerOptions.map((row) => ({ value: row.id, label: row.customer_name }))}
-              onChange={(nextCustomerId) => {
-                setCustomerId(nextCustomerId)
-                setEditingPlan(null)
-                setForm((prev) => ({ ...prev, productId: customerProducts(data, nextCustomerId)[0]?.id ?? '' }))
-              }}
-            />
-            <div className="form-summary">当前模板：<strong>{templateOptions.length}</strong> 个</div>
-          </div>
-        </Panel>
+        <CustomerContextBar
+          currentCustomerName={selectedCustomer?.customer_name ?? ''}
+          value={customerId}
+          options={customerOptions.map((row) => ({ value: row.id, label: row.customer_name }))}
+          facts={[{ label: '分摊模板', value: `${templateOptions.length} 个` }]}
+          onChange={(nextCustomerId) => {
+            setCustomerId(nextCustomerId)
+            setEditingPlan(null)
+            setForm((prev) => ({ ...prev, productId: customerProducts(data, nextCustomerId)[0]?.id ?? '' }))
+          }}
+        />
         <Panel title="计划录入" hint="每次录入一个客户的一个 SKU；选择分摊模板后会按整箱折算箱数，吨数跟随箱数调整">
           <form className="form-grid" onSubmit={(event) => void submit(event)}>
             <SelectField

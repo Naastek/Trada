@@ -431,11 +431,11 @@ describe('App account management', () => {
     expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
     expect(screen.getByText('6 周')).toBeInTheDocument()
     const matrix = screen.getByRole('table', { name: '全盘透视矩阵' })
-    expect(within(matrix).getAllByText(/计划量/)).toHaveLength(1)
-    expect(within(matrix).getByText('计划量 300 吨')).toBeInTheDocument()
+    expect(within(matrix).getAllByText('客户需求 300 吨')).toHaveLength(1)
+    expect(within(matrix).getByText('订单 0 吨 · 计划 300 吨')).toBeInTheDocument()
     expect(within(matrix).getByText('W25 06-15~06-21')).toBeInTheDocument()
 
-    const planCellButton = within(matrix).getByText('计划量 300 吨').closest('button')
+    const planCellButton = within(matrix).getByText('客户需求 300 吨').closest('button')
     expect(planCellButton).not.toBeNull()
     await userEvent.click(planCellButton as HTMLButtonElement)
 
@@ -1502,15 +1502,16 @@ describe('App account management', () => {
       return rowsResponse()
     })
 
-    render(<App />)
+    const { container } = render(<App />)
 
     expect(await screen.findByRole('heading', { name: '客户计划' })).toBeInTheDocument()
-    const customerPanel = screen.getByRole('heading', { name: '操作客户' }).closest('section')
+    expect(screen.queryByRole('heading', { name: '操作客户' })).not.toBeInTheDocument()
+    const customerContextBar = container.querySelector('.customer-context-bar')
     const planEntryPanel = screen.getByRole('heading', { name: '计划录入' }).closest('section')
 
-    expect(customerPanel).not.toBeNull()
+    expect(customerContextBar).not.toBeNull()
     expect(planEntryPanel).not.toBeNull()
-    expect(within(customerPanel as HTMLElement).queryByRole('button', { name: /管理分摊模板/ })).not.toBeInTheDocument()
+    expect(within(customerContextBar as HTMLElement).queryByRole('button', { name: /管理分摊模板/ })).not.toBeInTheDocument()
     expect(within(planEntryPanel as HTMLElement).getByRole('button', { name: /管理分摊模板/ })).toBeInTheDocument()
   })
 
