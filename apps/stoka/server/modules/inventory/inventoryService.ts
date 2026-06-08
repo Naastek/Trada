@@ -180,6 +180,84 @@ export async function updateInventory(
   return payload
 }
 
+type ConsumptionRateKey = {
+  warehouseId: string
+  productId: string
+}
+
+function consumptionRateMapKey(warehouseId: string, productId: string) {
+  return `${warehouseId}::${productId}`
+}
+
+function consumptionRateStartDate(asOfDate: string, lookbackDays: number) {
+  const parsed = new Date(`${asOfDate}T00:00:00.000Z`)
+  parsed.setUTCDate(parsed.getUTCDate() - lookbackDays)
+  return parsed.toISOString().slice(0, 10)
+}
+
+export async function getConsumptionRates(
+  pool: Queryable,
+  keys: ConsumptionRateKey[],
+  lookbackDays: number,
+  asOfDate = new Date().toISOString().slice(0, 10),
+): Promise<Map<string, number>> {
+  const uniqueKeys = new Map<string, ConsumptionRateKey>()
+  for (const key of keys) {
+    uniqueKeys.set(consumptionRateMapKey(key.warehouseId, key.productId), key)
+  }
+  if (uniqueKeys.size === 0) return new Map()
+
+  const pairs = [...uniqueKeys.values()]
+  const pairValuesSql = pairs
+    .map((_, index) => `($${index * 2 + 1}::text, $${index * 2 + 2}::text)`)
+    .join(', ')
+  const pairParams = pairs.flatMap((key) => [key.warehouseId, key.productId])
+  const lookbackParam = pairParams.length + 1
+  const startDateParam = pairParams.length + 2
+  const asOfDateParam = pairParams.length + 3
+  const startDate = consumptionRateStartDate(asOfDate, lookbackDays)
+  const queryParams = [...pairParams, lookbackDays, startDate, asOfDate]
+
+  const actual = await pool.query<{ warehouse_id: string; product_id: string; daily_rate: string }>(
+    `with requested as (select * from (values ${pairValuesSql}) as v(warehouse_id, product_id))
+     select r.warehouse_id, r.product_id, coalesce(sum(p.qty_ton), 0) / $${lookbackParam}::numeric as daily_rate
+     from requested r
+     left join actual_pickups p
+       on p.status = 'posted'
+      and p.warehouse_id = r.warehouse_id
+      and p.product_id = r.product_id
+      and p.outbound_date >= $${startDateParam}
+      and p.outbound_date <= $${asOfDateParam}
+     group by r.warehouse_id, r.product_id`,
+    queryParams,
+  )
+  const allocated = await pool.query<{ warehouse_id: string; product_id: string; daily_rate: string }>(
+    `with requested as (select * from (values ${pairValuesSql}) as v(warehouse_id, product_id))
+     select r.warehouse_id, r.product_id, coalesce(sum(a.allocated_qty_ton), 0) / $${lookbackParam}::numeric as daily_rate
+     from requested r
+     left join allocations a
+       on a.source_warehouse_id = r.warehouse_id
+      and a.product_id = r.product_id
+      and a.required_date >= $${startDateParam}
+      and a.required_date <= $${asOfDateParam}
+     group by r.warehouse_id, r.product_id`,
+    queryParams,
+  )
+
+  const actualRates = new Map(
+    actual.rows.map((row) => [consumptionRateMapKey(row.warehouse_id, row.product_id), Number(row.daily_rate ?? 0)]),
+  )
+  const allocatedRates = new Map(
+    allocated.rows.map((row) => [consumptionRateMapKey(row.warehouse_id, row.product_id), Number(row.daily_rate ?? 0)]),
+  )
+  const rates = new Map<string, number>()
+  for (const key of uniqueKeys.keys()) {
+    const actualRate = actualRates.get(key) ?? 0
+    rates.set(key, actualRate > 0 ? actualRate : allocatedRates.get(key) ?? 0)
+  }
+  return rates
+}
+
 export async function getConsumptionRate(
   pool: Queryable,
   warehouseId: string,
@@ -187,37 +265,8 @@ export async function getConsumptionRate(
   lookbackDays: number,
   asOfDate = new Date().toISOString().slice(0, 10),
 ): Promise<number> {
-  const startDate = (() => {
-    const parsed = new Date(`${asOfDate}T00:00:00.000Z`)
-    parsed.setUTCDate(parsed.getUTCDate() - lookbackDays)
-    return parsed.toISOString().slice(0, 10)
-  })()
-  const actual = await pool.query<{ daily_rate: string }>(
-    `select coalesce(sum(qty), 0) / $2::numeric as daily_rate
-     from (
-       select p.qty_ton as qty
-       from actual_pickups p
-       where p.status = 'posted'
-         and p.product_id = $1
-         and p.warehouse_id = $3
-         and p.outbound_date >= $4
-         and p.outbound_date <= $5
-     ) usage`,
-    [productId, lookbackDays, warehouseId, startDate, asOfDate],
-  )
-  const actualRate = Number(actual.rows[0]?.daily_rate ?? 0)
-  if (actualRate > 0) return actualRate
-
-  const allocated = await pool.query<{ daily_rate: string }>(
-    `select coalesce(sum(a.allocated_qty_ton), 0) / $2::numeric as daily_rate
-     from allocations a
-     where a.product_id = $1
-       and a.source_warehouse_id = $3
-       and a.required_date >= $4
-       and a.required_date <= $5`,
-    [productId, lookbackDays, warehouseId, startDate, asOfDate],
-  )
-  return Number(allocated.rows[0]?.daily_rate ?? 0)
+  const rates = await getConsumptionRates(pool, [{ warehouseId, productId }], lookbackDays, asOfDate)
+  return rates.get(consumptionRateMapKey(warehouseId, productId)) ?? 0
 }
 
 export async function deleteInventory(pool: Queryable, userId: string | undefined, id: string) {

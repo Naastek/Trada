@@ -24,7 +24,8 @@ export function useAppData({ user, activeView }: { user: User; activeView: strin
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
 
-  async function reload() {
+  async function reload(options: { signal?: AbortSignal } = {}) {
+    const requestInit = options.signal ? { signal: options.signal } : undefined
     setLoadError('')
     const [
       products,
@@ -40,21 +41,21 @@ export function useAppData({ user, activeView }: { user: User; activeView: strin
       backups,
       logs,
     ] = await Promise.all([
-      rows<Product>('/api/products'),
-      rows<Customer>('/api/customers'),
-      rows<WarehouseRow>('/api/warehouses'),
-      rows<Binding>('/api/product-customer-bindings'),
-      rows<ParameterRow>('/api/parameters'),
-      rows<CustomerPlanSplitTemplateRow>('/api/customer-plan-split-templates'),
-      rows<CustomerPlanRow>('/api/customer-plans'),
-      rows<ActualPickupRow>('/api/customer-orders'),
-      rows<InventoryRow>('/api/inventories'),
-      rows<ShipmentRow>('/api/shipments'),
-      user.role === 'admin' ? optionalRows<BackupRow>('/api/backups') : Promise.resolve([]),
+      rows<Product>('/api/products', requestInit),
+      rows<Customer>('/api/customers', requestInit),
+      rows<WarehouseRow>('/api/warehouses', requestInit),
+      rows<Binding>('/api/product-customer-bindings', requestInit),
+      rows<ParameterRow>('/api/parameters', requestInit),
+      rows<CustomerPlanSplitTemplateRow>('/api/customer-plan-split-templates', requestInit),
+      rows<CustomerPlanRow>('/api/customer-plans', requestInit),
+      rows<ActualPickupRow>('/api/customer-orders', requestInit),
+      rows<InventoryRow>('/api/inventories', requestInit),
+      rows<ShipmentRow>('/api/shipments', requestInit),
+      user.role === 'admin' ? optionalRows<BackupRow>('/api/backups', requestInit) : Promise.resolve([]),
       canAccessView('logs', user.role)
         ? activeView === 'logs'
-          ? rows<OperationLogRow>('/api/operation-logs')
-          : optionalRows<OperationLogRow>('/api/operation-logs')
+          ? rows<OperationLogRow>('/api/operation-logs', requestInit)
+          : optionalRows<OperationLogRow>('/api/operation-logs', requestInit)
         : Promise.resolve([]),
     ])
     setData({
@@ -74,9 +75,19 @@ export function useAppData({ user, activeView }: { user: User; activeView: strin
   }
 
   useEffect(() => {
-    reload()
-      .catch((error) => setLoadError(requestErrorMessage(error, '数据加载失败')))
-      .finally(() => setLoading(false))
+    const controller = new AbortController()
+    reload({ signal: controller.signal })
+      .catch((error) => {
+        if (!controller.signal.aborted) {
+          setLoadError(requestErrorMessage(error, '数据加载失败'))
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLoading(false)
+        }
+      })
+    return () => controller.abort()
     // Initial bootstrap only; reload captures the current authenticated user and active view.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])

@@ -62,6 +62,7 @@ rsync -az --delete \
 
 ssh "${ssh_args[@]}" "$remote" "set -euo pipefail
 cd '$remote_root'
+npm ci
 npm --workspace ./apps/platform run build
 sudo rsync -a --delete apps/platform/dist/ /var/www/passauth/
 sudo systemctl restart passauth

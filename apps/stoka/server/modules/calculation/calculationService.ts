@@ -3,7 +3,7 @@ import { toFixedTon, toNumber } from '../../shared/numbers'
 import { today } from '../../shared/dates'
 import type { Queryable, TransactionCapable } from '../../shared/types'
 import { listCustomerPlanDemandRows } from '../customerPlan/customerPlanService'
-import { getConsumptionRate } from '../inventory/inventoryService'
+import { getConsumptionRates } from '../inventory/inventoryService'
 import { getParameterNumber } from '../parameters/parameterService'
 import { refreshCoveragePeriodCells } from '../coverage/coverageService'
 import { calculateAllocationPlan } from './calculationEngine'
@@ -183,13 +183,15 @@ export async function runCalculation(pool: Queryable, options: RunCalculationOpt
       [runDate],
     )
     const lookbackDays = await getParameterNumber(client, 'demand_consumption_lookback_days', 30)
-    const consumptionRates = new Map<string, number>()
-    for (const inventory of inventories.rows) {
-      consumptionRates.set(
-        `${inventory.warehouseId}::${inventory.productId}`,
-        await getConsumptionRate(client, inventory.warehouseId, inventory.productId, lookbackDays, runDate),
-      )
-    }
+    const consumptionRates = await getConsumptionRates(
+      client,
+      inventories.rows.map((inventory) => ({
+        warehouseId: inventory.warehouseId,
+        productId: inventory.productId,
+      })),
+      lookbackDays,
+      runDate,
+    )
 
     const result = calculateAllocationPlan({
       today: runDate,

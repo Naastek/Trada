@@ -1,8 +1,18 @@
 // @vitest-environment node
+import { readFile } from 'node:fs/promises'
 import { describe, expect, it } from 'vitest'
 import { applySchema } from '../../server/db/migrate'
+import { schemaSql } from '../../server/db/schemaSql'
 import { createTestPool } from '../fixtures/testDb'
 import journal from '../../drizzle/meta/_journal.json'
+
+const queryIndexNames = [
+  'idx_calculation_runs_created_at_desc',
+  'idx_customer_plans_active_start_window',
+  'idx_actual_pickups_posted_product_wh_date',
+  'idx_shipments_active_available_date_product_wh',
+  'idx_inventories_normal_product_wh',
+]
 
 describe('schema', () => {
   it('creates warehouse-first core tables and removes the old customer DC model', async () => {
@@ -142,5 +152,14 @@ describe('schema', () => {
     expect(result.rows.map((row) => row.migration_name)).toEqual(
       journal.entries.map((entry) => `${entry.tag}.sql`).sort(),
     )
+  })
+
+  it('declares query indexes for calculation and supply-demand hot paths', async () => {
+    const migrationSql = await readFile(new URL('../../drizzle/0020_query_indexes.sql', import.meta.url), 'utf8')
+
+    for (const indexName of queryIndexNames) {
+      expect(schemaSql).toContain(`CREATE INDEX IF NOT EXISTS ${indexName}`)
+      expect(migrationSql).toContain(`CREATE INDEX IF NOT EXISTS ${indexName}`)
+    }
   })
 })

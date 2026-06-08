@@ -23,10 +23,9 @@ RUN npm ci --omit=dev --workspace ./apps/stoka
 
 COPY --from=build /app/packages/shared/dist ./packages/shared/dist
 COPY --from=build /app/apps/stoka/dist ./apps/stoka/dist
+COPY --from=build /app/apps/stoka/dist-server ./apps/stoka/dist-server
 COPY --from=build /app/apps/stoka/drizzle ./apps/stoka/drizzle
-COPY --from=build /app/apps/stoka/server ./apps/stoka/server
-COPY --from=build /app/apps/stoka/tsconfig*.json ./apps/stoka/
 
 WORKDIR /app/apps/stoka
 EXPOSE 3000
-CMD ["sh", "-c", "npm run db:migrate && npm run db:seed && npm run start:server"]
+CMD ["sh", "-c", "npm run db:migrate:server && npm run db:seed:server && npm run start:server"]

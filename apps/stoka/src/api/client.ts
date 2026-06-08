@@ -88,12 +88,12 @@ export async function revokePassAuthSession(): Promise<void> {
   }).catch(() => undefined)
 }
 
-export async function rows<T>(url: string): Promise<T[]> {
-  return requestJson<{ rows: T[] }>(url).then((data) => data.rows)
+export async function rows<T>(url: string, init?: RequestInit): Promise<T[]> {
+  return requestJson<{ rows: T[] }>(url, init).then((data) => data.rows)
 }
 
-export async function optionalRows<T>(url: string): Promise<T[]> {
-  return rows<T>(url).catch((error) => {
+export async function optionalRows<T>(url: string, init?: RequestInit): Promise<T[]> {
+  return rows<T>(url, init).catch((error) => {
     const status = requestErrorStatus(error)
     if (status === 401 || status === 403) {
       throw error

@@ -429,7 +429,7 @@ describe('App account management', () => {
     await userEvent.click(within(mainNav).getByRole('button', { name: '全盘透视' }))
 
     expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
-    expect(screen.getByText('6 周')).toBeInTheDocument()
+    expect(await screen.findByText('6 周')).toBeInTheDocument()
     const matrix = screen.getByRole('table', { name: '全盘透视矩阵' })
     expect(within(matrix).getAllByText('客户需求 300 吨')).toHaveLength(1)
     expect(within(matrix).getByText('订单 0 吨 · 计划 300 吨')).toBeInTheDocument()
@@ -609,7 +609,7 @@ describe('App account management', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '系统设置' }))
 
-    expect(screen.getByRole('heading', { name: '系统设置' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
     expect(screen.getByRole('group', { name: '主题' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '松石绿' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '海港蓝' })).toBeInTheDocument()

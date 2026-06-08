@@ -83,6 +83,12 @@ function isRetiredApiPath(path: string): boolean {
     path.startsWith('/quotas/')
 }
 
+export function resolveClientDistPath(moduleUrl = import.meta.url) {
+  const dirname = path.dirname(fileURLToPath(moduleUrl))
+  const relativeDistPath = dirname.endsWith(`${path.sep}dist-server${path.sep}server`) ? '../../dist' : '../dist'
+  return path.resolve(dirname, relativeDistPath)
+}
+
 export function createApp(options: CreateAppOptions = {}) {
   const app = express()
   const pool = options.pool ?? createPool()
@@ -229,8 +235,7 @@ export function createApp(options: CreateAppOptions = {}) {
     response.status(404).json({ message: '接口不存在' })
   })
 
-  const dirname = path.dirname(fileURLToPath(import.meta.url))
-  const distPath = path.resolve(dirname, '../dist')
+  const distPath = resolveClientDistPath()
   app.use(express.static(distPath))
   app.get(/.*/, (_request, response, next) => {
     if (env.NODE_ENV !== 'production') {

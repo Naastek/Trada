@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { ArrowLeftRight, ChevronDown, LogOut, Menu, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
 import { User, ThemeMode } from './types'
 import { navGroups, defaultActiveViewForRole, APP_SWITCH_OPTIONS, normalizeActiveView, canAccessNavItem, canAccessView, readStoredActiveView, writeStoredActiveView, readStoredTheme, writeStoredTheme } from './navigation'
@@ -6,23 +6,52 @@ import { requestErrorStatus, requestErrorMessage, requestJson, revokePassAuthSes
 import { useAppData } from './hooks/useAppData'
 import { useViewState } from './hooks/useViewState'
 import { PassAuthRedirectPage, AccessDeniedPage } from './pages/auth/AuthPages'
-import { CoverageBoardPage } from './pages/workbench/CoverageBoardPage'
-import { FullMatrixPage } from './pages/workbench/FullMatrixPage'
-import { ComponentDemoPage } from './pages/workbench/ComponentDemoPage'
-import { ResultPage } from './pages/analytics/ResultPage'
-import { InventoryTimelinePage } from './pages/analytics/InventoryTimelinePage'
-import { DemandPage } from './pages/entry/DemandPage'
-import { InventoryPage } from './pages/entry/InventoryPage'
-import { ShipmentPage } from './pages/entry/ShipmentPage'
-import { OutboundRegistrationPage } from './pages/entry/OutboundRegistrationPage'
-import { ParameterPage } from './pages/config/ParameterPage'
-import { MasterDataPage } from './pages/config/MasterDataPage'
-import { CustomerWorkbenchPage } from './pages/config/CustomerWorkbenchPage'
-import { SystemSettingsPage } from './pages/system/SystemSettingsPage'
-import { LogsPage } from './pages/system/LogsPage'
 import { ToastContainer } from './components/Toast'
 import { STOKA_TOAST_EVENT, type ToastEventDetail } from './components/toastEvents'
 import { useToast } from './hooks/useToast'
+
+const CoverageBoardPage = lazy(() =>
+  import('./pages/workbench/CoverageBoardPage').then((module) => ({ default: module.CoverageBoardPage })),
+)
+const FullMatrixPage = lazy(() =>
+  import('./pages/workbench/FullMatrixPage').then((module) => ({ default: module.FullMatrixPage })),
+)
+const ComponentDemoPage = lazy(() =>
+  import('./pages/workbench/ComponentDemoPage').then((module) => ({ default: module.ComponentDemoPage })),
+)
+const ResultPage = lazy(() =>
+  import('./pages/analytics/ResultPage').then((module) => ({ default: module.ResultPage })),
+)
+const InventoryTimelinePage = lazy(() =>
+  import('./pages/analytics/InventoryTimelinePage').then((module) => ({ default: module.InventoryTimelinePage })),
+)
+const DemandPage = lazy(() =>
+  import('./pages/entry/DemandPage').then((module) => ({ default: module.DemandPage })),
+)
+const InventoryPage = lazy(() =>
+  import('./pages/entry/InventoryPage').then((module) => ({ default: module.InventoryPage })),
+)
+const ShipmentPage = lazy(() =>
+  import('./pages/entry/ShipmentPage').then((module) => ({ default: module.ShipmentPage })),
+)
+const OutboundRegistrationPage = lazy(() =>
+  import('./pages/entry/OutboundRegistrationPage').then((module) => ({ default: module.OutboundRegistrationPage })),
+)
+const ParameterPage = lazy(() =>
+  import('./pages/config/ParameterPage').then((module) => ({ default: module.ParameterPage })),
+)
+const MasterDataPage = lazy(() =>
+  import('./pages/config/MasterDataPage').then((module) => ({ default: module.MasterDataPage })),
+)
+const CustomerWorkbenchPage = lazy(() =>
+  import('./pages/config/CustomerWorkbenchPage').then((module) => ({ default: module.CustomerWorkbenchPage })),
+)
+const SystemSettingsPage = lazy(() =>
+  import('./pages/system/SystemSettingsPage').then((module) => ({ default: module.SystemSettingsPage })),
+)
+const LogsPage = lazy(() =>
+  import('./pages/system/LogsPage').then((module) => ({ default: module.LogsPage })),
+)
 
 const STOKA_ROLE_LABELS: Record<string, string> = {
   admin: '管理员',
@@ -423,7 +452,9 @@ export function AppShell({
           onExit={() => void exitPermissionDebug()}
           user={user}
         />
-        {renderActiveView()}
+        <Suspense fallback={<main className="loading-screen">读取页面中</main>}>
+          {renderActiveView()}
+        </Suspense>
       </main>
       <ToastContainer toasts={toasts} />
     </div>
