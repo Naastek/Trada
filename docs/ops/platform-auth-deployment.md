@@ -30,6 +30,11 @@ These module-prefixed API routes are the current deployment contract. Root `/api
 is retired and is not present in the Nginx template; do not use it for PassAuth,
 FormDesk, Stoka, compatibility routing, or future module APIs.
 
+`/hwsc/` and `/hwsc/api/*` are reserved for the HWSC WeChat mini-program backend,
+which runs outside Trada from `/opt/hwsc/current` on `127.0.0.1:3101`. PassAuth,
+FormDesk, Stoka, future Trada modules, and Nginx deployment cleanups must not
+reuse, remove, or retarget this prefix or port.
+
 `/internal/passauth/*`, `/internal/platform/*`, and module-internal admin routes are not public app routes. In production, Nginx may expose a restricted `/internal/passauth/` proxy for Docker bridge clients only, so containerized Stoka can reach PassAuth while public clients are denied. PassAuth uses `/internal/passauth/*` for module-access checks only; FormDesk/Stoka business permissions remain managed inside their own apps.
 
 ## Required Env

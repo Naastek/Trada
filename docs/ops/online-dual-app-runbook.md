@@ -10,6 +10,7 @@ Current public routes:
 - Account center: `https://111.231.23.215/account-center`
 - FormDesk: `https://111.231.23.215/formdesk/`
 - Stoka: `https://111.231.23.215/stoka/`
+- Reserved for HWSC mini program backend, not Trada: `https://111.231.23.215/hwsc/`
 
 HTTP is kept only for ACME challenge files and redirects all other requests to HTTPS.
 
@@ -24,6 +25,10 @@ The current public API contract uses module prefixes:
 Root `/api/*` is retired and must not be used as a compatibility entry point,
 new module entry point, or new platform API path.
 
+`/hwsc/api/*` is reserved for the HWSC WeChat mini-program backend and proxies to
+`127.0.0.1:3101`. Trada services, new Trada modules, and Nginx cleanups must not
+reuse or remove this prefix or port.
+
 ## Verification
 
 ```bash
@@ -37,6 +42,7 @@ curl -sS -o /tmp/verify-passauth-me.json -w 'passauth_me:%{http_code}\n' https:/
 curl -sS -o /tmp/verify-formdesk-bootstrap.json -w 'formdesk_api:%{http_code}\n' https://111.231.23.215/formdesk/api/bootstrap
 curl -sS -o /tmp/verify-stoka-health.json -w 'stoka_health:%{http_code}\n' https://111.231.23.215/stoka/api/health
 curl -sS -o /tmp/verify-stoka-me.json -w 'stoka_me:%{http_code}\n' https://111.231.23.215/stoka/api/me
+curl -sS -o /tmp/verify-hwsc-health.json -w 'hwsc_health:%{http_code}\n' https://111.231.23.215/hwsc/health
 curl -sS -o /tmp/verify-root-api.json -w 'root_api:%{http_code}\n' https://111.231.23.215/api/bootstrap
 ```
 
@@ -53,6 +59,7 @@ passauth_me:200
 formdesk_api:401
 stoka_health:200
 stoka_me:401
+hwsc_health:200
 root_api:404
 ```
 
@@ -89,6 +96,7 @@ gzip request: Content-Encoding: gzip
 - Stoka compose root: full Trada repo checkout, for example `/opt/trada`; the compose file lives at `apps/stoka/docker-compose.yml` and builds with repo-root context so it can access the root lockfile and `packages/shared`.
 - Stoka compose command: from `apps/stoka`, run `sudo docker compose --env-file .env up -d --build`; from repo root, run `sudo docker compose -f apps/stoka/docker-compose.yml --env-file apps/stoka/.env up -d --build`.
 - Stoka app port: `STOKA_PORT`, default `3000`. If this changes, update the Nginx Stoka proxy targets and PassAuth `STOKA_INTERNAL_BASE_URL` together.
+- Reserved non-Trada service: HWSC mini program backend, systemd `hwsc`, code root `/opt/hwsc/current`, data root `/var/lib/hwsc`, env file `/etc/hwsc/hwsc.env`, loopback port `127.0.0.1:3101`, public prefix `/hwsc/api/`. Do not change this from Trada deployments.
 - Nginx site config: `/etc/nginx/sites-available/formdesk`
 - Tracked Nginx template: `docs/ops/nginx-trada-dual-app.conf`
 - Local env examples: `apps/formdesk/.env.example`, `apps/stoka/.env.example`

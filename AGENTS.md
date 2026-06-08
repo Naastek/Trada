@@ -42,6 +42,7 @@ Trada 是 FormDesk、Stoka 和 PassAuth 共享 platform/auth host 的统一工�
 ## 认证和账号中心
 
 - 当前共享路由为 `/login`、`/formdesk`、`/stoka`、`/account-center`、`/passauth/api/auth/*`、`/passauth/api/passauth/*`、`/formdesk/api/*`、`/stoka/api/*`。
+- `https://111.231.23.215/hwsc/`、`/hwsc/api/*` 和服务器本机 `127.0.0.1:3101` 预留给 HWSC 微信小程序后端，不属于 Trada。Trada 代码、部署脚本、Nginx 改动和新模块规划不得复用、删除或改写这些地址/端口。
 - 根 `/api/*` 兼容路由已退役，不能作为兼容入口、新模块或新接口默认入口；旧写法 `/api/auth/*`、`/api/formdesk/*`、`/api/stoka/*` 不是当前部署事实。
 - 账号中心直接管理共享账号用户名、显示名、账号类型、账号状态、密码修改或重置、模块访问授权，以及必要的创建/更新时间。
 - 账号中心可以通过模块内部 API 管理 FormDesk 客户权限和 Stoka 角色/业务权限，但不能管理 FormDesk 电话、签章，也不能把 Stoka 备份权限、操作日志权限或业务权限持久化到 platform/auth。

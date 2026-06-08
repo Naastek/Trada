@@ -66,6 +66,8 @@ Stoka 本地 profile 可以保存：
 - `/formdesk/api/*`：FormDesk API。
 - `/stoka/api/*`：Stoka API。
 
+`https://111.231.23.215/hwsc/`、`/hwsc/api/*` 和服务器本机 `127.0.0.1:3101` 是 HWSC 微信小程序后端的保留入口，不属于 Trada。Trada 的新模块、兼容路由、Nginx 模板整理和端口调整不能占用、删除或改写这些地址；如果确需调整，必须先在 HWSC 小程序仓库和微信小程序 request 合法域名配置中同步变更。
+
 根 `/api/*` 兼容路由已退役，不能作为兼容入口、新模块或新接口的默认入口。旧写法 `/api/auth/*`、`/api/formdesk/*`、`/api/stoka/*` 不是当前部署事实；如果未来要重新采用，需要同步更新 Nginx、前端 base path、部署 runbook 和测试。
 
 ## 模块进入条件

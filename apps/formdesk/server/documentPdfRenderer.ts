@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer'
 import { execFile } from 'node:child_process'
 import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -22,6 +23,14 @@ const CHROME_CANDIDATES = [
   '/usr/bin/chromium',
   '/usr/bin/chromium-browser',
 ]
+// Chrome prints PingFang SC and IBM Plex as Type 3 fonts on macOS, which many PDF editors cannot edit.
+const PDF_SANS_FONT_STACK =
+  '"MiSans", "STHeiti", "Songti SC", "WenQuanYi Micro Hei", "Microsoft YaHei", "SimHei", sans-serif'
+const PDF_SERIF_FONT_STACK =
+  '"MiSans", "STHeiti", "Songti SC", "WenQuanYi Micro Hei", "Microsoft YaHei", "SimHei", serif'
+const PDF_SAFE_SVG_FONT_FAMILY =
+  'MiSans, STHeiti, Songti SC, WenQuanYi Micro Hei, Microsoft YaHei, SimHei, sans-serif'
+const TYPE3_PRONE_SVG_FONTS = /\b(?:IBM Plex(?: Sans| Serif)?|PingFang SC)\b/i
 
 function escapeHtml(value: string): string {
   return value
@@ -48,6 +57,49 @@ function renderValue(value: string | null | undefined): string {
   const emptyClass = !normalized || normalized === '/' ? ' paper-value-text--empty' : ''
 
   return `<span class="paper-value-text${emptyClass}">${normalized ? escapeHtml(normalized) : displayValue}</span>`
+}
+
+function normalizeSvgFontFamiliesForPdf(svg: string): string {
+  return svg.replace(/font-family=(["'])([^"']*)(["'])/gi, (match, openingQuote, fontFamily, closingQuote) => {
+    if (!TYPE3_PRONE_SVG_FONTS.test(fontFamily)) {
+      return match
+    }
+
+    return `font-family=${openingQuote}${PDF_SAFE_SVG_FONT_FAMILY}${closingQuote}`
+  })
+}
+
+function normalizeSigningLayerImageUrlForPdf(imageUrl: string): string {
+  if (!imageUrl.startsWith('data:image/svg+xml')) {
+    return imageUrl
+  }
+
+  const payloadStart = imageUrl.indexOf(',')
+
+  if (payloadStart === -1) {
+    return imageUrl
+  }
+
+  const metadata = imageUrl.slice(0, payloadStart)
+  const payload = imageUrl.slice(payloadStart + 1)
+  const isBase64 = metadata.toLowerCase().includes(';base64')
+
+  try {
+    const svg = isBase64 ? Buffer.from(payload, 'base64').toString('utf8') : decodeURIComponent(payload)
+    const normalizedSvg = normalizeSvgFontFamiliesForPdf(svg)
+
+    if (normalizedSvg === svg) {
+      return imageUrl
+    }
+
+    const normalizedPayload = isBase64
+      ? Buffer.from(normalizedSvg, 'utf8').toString('base64')
+      : encodeURIComponent(normalizedSvg)
+
+    return `${metadata},${normalizedPayload}`
+  } catch {
+    return imageUrl
+  }
 }
 
 function createEmptyResolvedLineItem(): ResolvedDocumentLineItem {
@@ -81,7 +133,7 @@ function renderSignatureLayers(layers: SignatureLayer[]): string {
           class="signature-layer-static"
           style="left:${layer.x}px;top:${layer.y}px;width:${layer.width}px;height:${layer.height}px;z-index:${layer.kind === 'stamp' ? 30 : 20};transform:rotate(${layer.rotation}deg)"
         >
-          <img alt="${escapeHtml(layer.name)}" src="${escapeHtml(layer.imageUrl)}" />
+          <img alt="${escapeHtml(layer.name)}" src="${escapeHtml(normalizeSigningLayerImageUrlForPdf(layer.imageUrl))}" />
         </div>
       `,
     )
@@ -422,7 +474,7 @@ function buildStyles(): string {
       height: ${A4_LANDSCAPE_HEIGHT_MM}mm;
       background: #ffffff;
       color: #1f1a15;
-      font-family: "IBM Plex Sans", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-family: ${PDF_SANS_FONT_STACK};
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
     }
@@ -538,7 +590,7 @@ function buildStyles(): string {
 
     .pickup-sheet__header h2 {
       margin: 0;
-      font-family: "IBM Plex Serif", "Noto Serif SC", serif;
+      font-family: ${PDF_SERIF_FONT_STACK};
       font-size: 1.34rem;
       font-weight: 700;
       letter-spacing: 0.08em;
@@ -733,7 +785,7 @@ function buildStyles(): string {
 
     .delivery-sheet__header h3 {
       margin: 0;
-      font-family: "IBM Plex Serif", "Noto Serif SC", serif;
+      font-family: ${PDF_SERIF_FONT_STACK};
       font-size: 1.4rem;
       font-weight: 700;
       letter-spacing: 0.08em;

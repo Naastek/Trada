@@ -53,6 +53,13 @@ test('PassAuth API routes proxy to the platform service without root /api compat
   assert.doesNotMatch(config, /location\s+\/api\/\s+\{/)
 })
 
+test('HWSC mini program route and port are reserved outside Trada apps', () => {
+  assert.match(config, /BEGIN HWSC mini program backend/)
+  assert.match(config, /Reserved for HWSC WeChat mini-program/)
+  assert.match(locationBlock('/hwsc/health'), /proxy_pass\s+http:\/\/127\.0\.0\.1:3101\/health;/)
+  assert.match(locationBlock('/hwsc/api/'), /proxy_pass\s+http:\/\/127\.0\.0\.1:3101\/api\/;/)
+})
+
 test('FormDesk app session cookies are scoped to /formdesk under the shared origin', () => {
   const block = locationBlock('/formdesk/api/')
   const preservePrefixedPath = block.indexOf('proxy_cookie_path /formdesk /formdesk;')

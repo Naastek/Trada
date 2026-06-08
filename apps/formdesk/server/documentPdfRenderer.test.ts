@@ -168,6 +168,19 @@ describe('buildDocumentHtml', () => {
     expect(cssRule(html, '.signature-canvas')).toContain('border-radius: 0.68rem')
   })
 
+  it('uses Chrome PDF editable font stacks instead of Type 3 prone preview fonts', () => {
+    const html = buildDocumentHtml(resolveDocument(bootstrap, draft), 'pickup')
+
+    expect(cssRule(html, 'html, body')).toContain(
+      'font-family: "MiSans", "STHeiti", "Songti SC", "WenQuanYi Micro Hei", "Microsoft YaHei", "SimHei", sans-serif;',
+    )
+    expect(html).toContain(
+      'font-family: "MiSans", "STHeiti", "Songti SC", "WenQuanYi Micro Hei", "Microsoft YaHei", "SimHei", serif;',
+    )
+    expect(html).not.toContain('PingFang SC')
+    expect(html).not.toContain('IBM Plex')
+  })
+
   it('keeps the original delivery document structure and signature grid', () => {
     const html = buildDocumentHtml(resolveDocument(bootstrap, draft), 'delivery')
 
@@ -321,6 +334,37 @@ describe('buildDocumentHtml', () => {
     expect(html).toContain('signature-layer-static')
     expect(html).toContain('委托方图章')
     expect(html).toContain('data:image/svg+xml,%3Csvg%20data-kind%3D%22stamp%22%3E%3C/svg%3E')
+  })
+
+  it('rewrites SVG signing layer fonts so embedded stamps do not reintroduce Type 3 families', () => {
+    const stampSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="220" height="220" viewBox="0 0 220 220"><text x="110" y="104" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif">默认图章</text></svg>`
+    const html = buildDocumentHtml(
+      resolveDocument(bootstrap, draft, {
+        pickup: [
+          {
+            id: 'layer-pickup-stamp',
+            kind: 'stamp',
+            name: '委托方图章',
+            imageUrl: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(stampSvg)}`,
+            x: 360,
+            y: 18,
+            width: 132,
+            height: 82,
+            rotation: 0,
+          },
+        ],
+        delivery: [],
+      }),
+      'pickup',
+    )
+
+    const imageSource = html.match(/<img[^>]+src="(?<source>[^"]+)"/)?.groups?.source ?? ''
+    const decodedSource = decodeURIComponent(imageSource)
+
+    expect(decodedSource).toContain(
+      'font-family="MiSans, STHeiti, Songti SC, WenQuanYi Micro Hei, Microsoft YaHei, SimHei, sans-serif"',
+    )
+    expect(decodedSource).not.toContain('PingFang SC')
   })
 
   it('keeps exported signing layers above the signature grid', () => {
