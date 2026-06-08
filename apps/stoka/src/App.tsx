@@ -264,6 +264,7 @@ export function AppShell({
           <ResultPage
             data={data}
             initialContext={analysisContext}
+            canManageWorklist={user.role === 'admin' || user.role === 'planner'}
             onOpenTrend={(context) => {
               setAnalysisContext(context)
               setActiveView('sku_trend')
@@ -414,26 +415,18 @@ export function AppShell({
             <ChevronDown aria-hidden="true" className="sidebar-app-switch__chevron" size={15} />
           </summary>
           <div className="sidebar-app-switch__menu">
-            <a
-              className="sidebar-app-switch__option"
-              href="/stoka/"
-              aria-current="page"
-              onClick={(event) => event.preventDefault()}
-            >
-              <span className="sidebar-app-switch__option-name">Stoka</span>
-              <span className="sidebar-app-switch__action">计划</span>
-            </a>
-            <a
-              className="sidebar-app-switch__option"
-              href="/formdesk/"
-            >
-              <span className="sidebar-app-switch__option-name">FormDesk</span>
-              <span className="sidebar-app-switch__action">制单</span>
-            </a>
-            <a className="sidebar-app-switch__option" href="/passauth/">
-              <span className="sidebar-app-switch__option-name">PassAuth</span>
-              <span className="sidebar-app-switch__action">账号</span>
-            </a>
+            {APP_SWITCH_OPTIONS.map((option) => (
+              <a
+                aria-current={option.current ? 'page' : undefined}
+                className="sidebar-app-switch__option"
+                href={option.href}
+                key={option.key}
+                onClick={option.current ? (event) => event.preventDefault() : undefined}
+              >
+                <span className="sidebar-app-switch__option-name">{option.label}</span>
+                <span className="sidebar-app-switch__action">{option.description}</span>
+              </a>
+            ))}
           </div>
         </details>
         <div className="sidebar-footer">

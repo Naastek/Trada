@@ -24,6 +24,13 @@ import {
   Warehouse,
   X,
 } from 'lucide-react'
+import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
+import {
+  DEFAULT_THEME_MODE,
+  TRADA_THEME_OPTIONS,
+  isTradaThemeMode,
+  type ThemeMode,
+} from '@trada/ui/theme'
 
 import { recognizeDraftFromRawInput } from '../shared/autoFill'
 import {
@@ -94,7 +101,6 @@ function displayDate(value: string | null | undefined, fallback = '/') {
   return normalized ? normalized.replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$1/$2/$3') : fallback
 }
 type NavItem = { id: ViewKey; label: string; icon: typeof FileText }
-type ThemeMode = 'sage' | 'blue' | 'clay'
 type LocationHashMode = 'push' | 'replace'
 type DataTableColumnKind =
   | 'customer'
@@ -132,9 +138,6 @@ const viewKeys: readonly ViewKey[] = [
   'settings',
   'accounts',
 ]
-const themeModes: readonly ThemeMode[] = ['sage', 'blue', 'clay']
-const DEFAULT_THEME_MODE: ThemeMode = 'sage'
-
 interface ToastState {
   text: string
   tone: ToastTone
@@ -156,11 +159,7 @@ const RAW_INPUT_TEMPLATE = `产品：
 
 const BLANK_PREVIEW_VALUE = '\u200b'
 const APP_NAME = 'FormDesk'
-const APP_SWITCH_OPTIONS = [
-  { href: '/formdesk/', label: 'FormDesk', description: '制单', current: true },
-  { href: '/stoka/', label: 'Stoka', description: '计划' },
-  { href: '/passauth/', label: 'PassAuth', description: '账号' },
-]
+const APP_SWITCH_OPTIONS = appSwitchOptionsFor('formdesk')
 const THEME_STORAGE_KEY = 'formdesk-theme'
 const LEGACY_THEME_STORAGE_KEY = 'trada-theme'
 const PREVIEW_FIELDS: PreviewEditableField[] = [
@@ -856,7 +855,7 @@ function hasManualSignatureLayers(layers: SignatureLayerState): boolean {
 }
 
 function isThemeMode(value: string | null): value is ThemeMode {
-  return themeModes.includes(value as ThemeMode)
+  return isTradaThemeMode(value)
 }
 
 function getThemeStorageKey(user: UserRecord): string {
@@ -1133,26 +1132,18 @@ function Sidebar({
           <ChevronDown aria-hidden="true" className="sidebar-app-switch__chevron" size={15} />
         </summary>
         <div className="sidebar-app-switch__menu">
-          <a
-            className="sidebar-app-switch__option"
-            href="/formdesk/"
-            aria-current="page"
-            onClick={(event) => event.preventDefault()}
-          >
-            <span className="sidebar-app-switch__option-name">FormDesk</span>
-            <span className="sidebar-app-switch__action">制单</span>
-          </a>
-          <a
-            className="sidebar-app-switch__option"
-            href="/stoka/"
-          >
-            <span className="sidebar-app-switch__option-name">Stoka</span>
-            <span className="sidebar-app-switch__action">计划</span>
-          </a>
-          <a className="sidebar-app-switch__option" href="/passauth/">
-            <span className="sidebar-app-switch__option-name">PassAuth</span>
-            <span className="sidebar-app-switch__action">账号</span>
-          </a>
+          {APP_SWITCH_OPTIONS.map((option) => (
+            <a
+              aria-current={option.current ? 'page' : undefined}
+              className="sidebar-app-switch__option"
+              href={option.href}
+              key={option.key}
+              onClick={option.current ? (event) => event.preventDefault() : undefined}
+            >
+              <span className="sidebar-app-switch__option-name">{option.label}</span>
+              <span className="sidebar-app-switch__action">{option.description}</span>
+            </a>
+          ))}
         </div>
       </details>
       <div className="sidebar-footer">
@@ -1531,6 +1522,12 @@ function DraftWorkbench({
   const selectedLayer = selectedSignatureLayer
     ? signatureLayers[selectedSignatureLayer.side].find((layer) => layer.id === selectedSignatureLayer.id) ?? null
     : null
+  const firstIncompleteField = missingFields.includes('合同编号')
+    ? '合同编号'
+    : missingFields[0] ?? attentionMissingFields[0] ?? null
+  const draftCompletionPercent = canExport
+    ? highlightMissing ? 92 : 100
+    : Math.max(12, Math.round(100 - Math.min(missingFields.length * 9 + attentionMissingFields.length * 3, 88)))
 
   useEffect(() => {
     const defaultSignature = signaturePresets.find((preset) => preset.isDefault) ?? signaturePresets[0]
@@ -2076,6 +2073,41 @@ function DraftWorkbench({
     }
   }
 
+  function focusFirstIncompleteField() {
+    if (!firstIncompleteField) {
+      return
+    }
+
+    const controls = Array.from(
+      document.querySelectorAll<HTMLElement>(
+        '.draft-info-panel input, .draft-info-panel select, .draft-info-panel textarea, .draft-lines-panel input, .draft-lines-panel select, .draft-lines-panel textarea',
+      ),
+    )
+    const target = controls.find((control) => {
+      if (control.getAttribute('aria-label') === firstIncompleteField) {
+        return true
+      }
+      if (control.getAttribute('placeholder') === firstIncompleteField) {
+        return true
+      }
+
+      const fieldLabel = control.closest('label')
+      const fieldLabelText = fieldLabel
+        ? Array.from(fieldLabel.children)
+            .find((child) => child.tagName === 'SPAN')
+            ?.textContent
+            ?.trim()
+        : ''
+
+      return fieldLabelText === firstIncompleteField
+    })
+
+    target?.focus({ preventScroll: true })
+    if (typeof target?.scrollIntoView === 'function') {
+      target.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    }
+  }
+
   return (
     <section className="workspace workspace--draft">
       <div className="workspace-header">
@@ -2087,6 +2119,25 @@ function DraftWorkbench({
             制单导出
           </button>
         ) : null}
+      </div>
+
+      <div className="draft-completion" role="status" aria-label="制单完成度">
+        <div className="draft-completion__summary">
+          <strong>{canExport ? '可导出' : '不可导出'}</strong>
+          <span>待补全 {missingFields.length} 项</span>
+          <span>建议补充 {attentionMissingFields.length} 项</span>
+        </div>
+        <div className="draft-completion__meter" aria-hidden="true">
+          <span style={{ width: `${draftCompletionPercent}%` }} />
+        </div>
+        <button
+          className="secondary-button"
+          disabled={!firstIncompleteField}
+          type="button"
+          onClick={focusFirstIncompleteField}
+        >
+          定位第一个缺失字段
+        </button>
       </div>
 
       <div className="draft-layout">
@@ -3562,11 +3613,6 @@ function AppSettingsWorkspace({
     ['仓库', bootstrap.masterData.warehouses.length],
     ['签章', bootstrap.signingPresets.length],
   ] as const
-  const themeOptions: Array<{ mode: ThemeMode; label: string }> = [
-    { mode: 'sage', label: '松石绿' },
-    { mode: 'blue', label: '海港蓝' },
-    { mode: 'clay', label: '暖陶土' },
-  ]
   const isReadOnly = isGuestUser(bootstrap.currentUser)
 
   function handleExport() {
@@ -3617,7 +3663,7 @@ function AppSettingsWorkspace({
             </div>
           </div>
           <div className="theme-choice-group" role="group" aria-label="主题">
-            {themeOptions.map((option) => {
+            {TRADA_THEME_OPTIONS.map((option) => {
               return (
                 <button
                   key={option.mode}

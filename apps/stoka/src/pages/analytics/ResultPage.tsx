@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { BarChart3, RefreshCw, Ship } from 'lucide-react'
 import { requestErrorMessage, requestJson } from '../../api/client'
-import { DataTable, Field, Page, Panel, SelectField, StatGrid } from '../../components/Primitives'
+import { DataTable, Field, Message, Page, Panel, SelectField, StatGrid } from '../../components/Primitives'
 import { EmptyState, ErrorState, Skeleton } from '../../components/states'
 import { useApi } from '../../hooks/useApi'
 import { AppData } from '../../types'
@@ -21,6 +21,7 @@ type ShortageWorklistRow = CoverageContext & {
   riskLevel: string
   reason: string
   suggestedAction: string
+  owner: string | null
   status: string
   rowKey: string
 }
@@ -70,23 +71,71 @@ function riskRank(riskLevel: string) {
   return { P0: 0, P1: 1, P2: 2, P3: 3 }[riskLevel as 'P0' | 'P1' | 'P2' | 'P3'] ?? 9
 }
 
+const shortageStatusOptions = [
+  { value: 'open', label: '未处理' },
+  { value: 'in_progress', label: '处理中' },
+  { value: 'waiting', label: '等待供应' },
+  { value: 'resolved', label: '已解决' },
+  { value: 'dismissed', label: '已忽略' },
+]
+
+function shortageStatusLabel(status: string) {
+  return shortageStatusOptions.find((option) => option.value === status)?.label ?? status
+}
+
+function ShortageOwnerInput({
+  row,
+  disabled,
+  onCommit,
+}: {
+  row: ShortageWorklistRow
+  disabled: boolean
+  onCommit: (owner: string | null) => void
+}) {
+  const [owner, setOwner] = useState(row.owner ?? '')
+
+  useEffect(() => {
+    setOwner(row.owner ?? '')
+  }, [row.id, row.owner])
+
+  return (
+    <input
+      aria-label={`负责人 ${row.customerName} ${row.productName}`}
+      className="shortage-owner-input"
+      disabled={disabled}
+      value={owner}
+      onChange={(event) => setOwner(event.currentTarget.value)}
+      onBlur={() => {
+        const normalizedOwner = owner.trim()
+        if (normalizedOwner !== (row.owner ?? '')) {
+          onCommit(normalizedOwner || null)
+        }
+      }}
+    />
+  )
+}
+
 export function ResultPage({
   data,
   initialContext,
   onOpenTrend,
   onOpenShipments,
+  canManageWorklist = false,
 }: {
   data: AppData
   initialContext: CoverageContext
   onOpenTrend: (context: CoverageContext) => void
   onOpenShipments: () => void
+  canManageWorklist?: boolean
 }) {
   const [filters, setFilters] = useState<ShortageFilters>(() => filtersFromContext(initialContext))
   const [selected, setSelected] = useState<ShortageWorklistRow | null>(null)
   const [drill, setDrill] = useState<DrillPayload | null>(null)
   const [drillLoading, setDrillLoading] = useState(false)
   const [drillError, setDrillError] = useState('')
-  const { data: worklist, loading, error, reload } = useApi<ShortageWorklistResponse>(
+  const [worklistMessage, setWorklistMessage] = useState('')
+  const [updatingShortageId, setUpdatingShortageId] = useState<string | null>(null)
+  const { data: worklist, setData: setWorklist, loading, error, reload } = useApi<ShortageWorklistResponse>(
     `/api/shortage-worklist${queryString(filters)}`,
     emptyWorklist,
   )
@@ -112,6 +161,27 @@ export function ResultPage({
 
   async function refreshWorklist() {
     await reload()
+  }
+
+  async function updateShortage(row: ShortageWorklistRow, patch: Partial<Pick<ShortageWorklistRow, 'owner' | 'status'>>) {
+    if (!canManageWorklist || updatingShortageId) return
+    setUpdatingShortageId(row.id)
+    setWorklistMessage('')
+    try {
+      const response = await requestJson<{ row: ShortageWorklistRow }>(`/api/shortage-worklist/${row.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      })
+      setWorklist((current) => ({
+        rows: current.rows.map((currentRow) => (currentRow.id === response.row.id ? response.row : currentRow)),
+      }))
+      setSelected((current) => (current?.id === response.row.id ? response.row : current))
+      setWorklistMessage('补货处理状态已更新')
+    } catch (nextError) {
+      setWorklistMessage(requestErrorMessage(nextError, '补货处理状态更新失败'))
+    } finally {
+      setUpdatingShortageId(null)
+    }
   }
 
   async function openRow(row: ShortageWorklistRow) {
@@ -201,6 +271,7 @@ export function ResultPage({
         </Panel>
         {loading ? <Skeleton label="缺口清单加载中" /> : null}
         {error ? <ErrorState message={error} /> : null}
+        <Message value={worklistMessage} />
         {!loading && !error && worklist.rows.length === 0 ? <EmptyState title="当前筛选没有待补缺口" /> : null}
         {!loading && !error && worklist.rows.length > 0 ? (
           <Panel
@@ -218,7 +289,43 @@ export function ResultPage({
                 { key: 'shortage', title: '需安排吨数', render: (row) => `${ton(row.shortageQtyTon)} 吨` },
                 { key: 'covered', title: '应供 / 已覆盖', render: (row) => `${ton(row.requiredQtyTon)} / ${ton(row.allocatedQtyTon)} 吨` },
                 { key: 'risk', title: '风险', render: (row) => String(row.riskLevel ?? '-') },
-                { key: 'suggestion', title: '处理建议', render: (row) => String(row.suggestedAction ?? '-') },
+                {
+                  key: 'owner',
+                  title: '负责人',
+                  render: (row) => {
+                    const shortage = row as unknown as ShortageWorklistRow
+                    if (!canManageWorklist) return shortage.owner || '-'
+                    return (
+                      <ShortageOwnerInput
+                        row={shortage}
+                        disabled={updatingShortageId === shortage.id}
+                        onCommit={(owner) => void updateShortage(shortage, { owner })}
+                      />
+                    )
+                  },
+                },
+                {
+                  key: 'status',
+                  title: '状态',
+                  render: (row) => {
+                    const shortage = row as unknown as ShortageWorklistRow
+                    if (!canManageWorklist) return shortageStatusLabel(shortage.status)
+                    return (
+                      <select
+                        aria-label={`状态 ${shortage.customerName} ${shortage.productName}`}
+                        className="shortage-status-select"
+                        disabled={updatingShortageId === shortage.id}
+                        value={shortage.status}
+                        onChange={(event) => void updateShortage(shortage, { status: event.currentTarget.value })}
+                      >
+                        {shortageStatusOptions.map((option) => (
+                          <option key={option.value} value={option.value}>{option.label}</option>
+                        ))}
+                      </select>
+                    )
+                  },
+                },
+                { key: 'suggestion', title: '下一步动作', render: (row) => <span className="shortage-next-action">{String(row.suggestedAction ?? '-')}</span> },
                 { key: 'action', title: '操作', render: (row) => (
                   <button className="text-action" type="button" onClick={() => void openRow(row as unknown as ShortageWorklistRow)}>
                     看原因
@@ -246,6 +353,8 @@ export function ResultPage({
                 <div><span>应供量</span><strong>{ton(selected.requiredQtyTon)} 吨</strong></div>
                 <div><span>已覆盖</span><strong>{ton(selected.allocatedQtyTon)} 吨</strong></div>
                 <div><span>风险</span><strong>{selected.riskLevel}</strong></div>
+                <div><span>状态</span><strong>{shortageStatusLabel(selected.status)}</strong></div>
+                <div><span>负责人</span><strong>{selected.owner || '-'}</strong></div>
               </div>
               <p className="muted">预计入仓日期必须不晚于 {displayDate(selected.demandDate)}。{selected.reason} · {selected.suggestedAction}</p>
             </Panel>

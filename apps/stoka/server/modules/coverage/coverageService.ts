@@ -2,8 +2,9 @@ import { addDays, dateOnly, endOfIsoWeek, getIsoWeek, startOfIsoWeek, today } fr
 import { badRequest, notFound } from '../../shared/errors.js'
 import { createId } from '../../shared/ids.js'
 import { toFixedTon, toNumber } from '../../shared/numbers.js'
-import type { Queryable } from '../../shared/types.js'
+import type { Queryable, TransactionCapable } from '../../shared/types.js'
 import { listCustomerPlanDemandRows } from '../customerPlan/customerPlanService.js'
+import { logOperation } from '../operationLog/operationLogService.js'
 
 export type CoverageLens = 'customer_product' | 'warehouse_product' | 'customer_warehouse'
 export type CoverageStatus = 'covered' | 'warning' | 'risk' | 'critical' | 'missing' | 'none'
@@ -41,6 +42,7 @@ type ShortageLookupRow = {
   reason: string
   risk_level: string
   suggested_action: string
+  owner: string | null
   status: string
   customer_name: string
   product_name: string
@@ -107,6 +109,28 @@ type CoverageCellRow = {
 
 type LoadCoverageDataOptions = {
   requirementCalculationRunId?: string | null
+}
+
+function canConnect(pool: Queryable): pool is Queryable & TransactionCapable {
+  return typeof (pool as Partial<TransactionCapable>).connect === 'function'
+}
+
+async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => Promise<T>) {
+  if (!canConnect(pool)) {
+    return work(pool)
+  }
+  const client = await pool.connect()
+  try {
+    await client.query('begin')
+    const result = await work(client)
+    await client.query('commit')
+    return result
+  } catch (error) {
+    await client.query('rollback')
+    throw error
+  } finally {
+    client.release()
+  }
 }
 
 function addMonths(date: string, months: number) {
@@ -672,24 +696,7 @@ export async function getShortageWorklist(pool: Queryable, query: Record<string,
     filters.push(`s.demand_date <= $${values.length}`)
   }
   const whereClause = filters.length ? `where ${filters.join(' and ')}` : ''
-  const result = await pool.query<{
-    id: string
-    demand_id: string
-    customer_id: string
-    warehouse_id: string
-    product_id: string
-    demand_date: unknown
-    required_qty_ton: string
-    allocated_qty_ton: string
-    shortage_qty_ton: string
-    risk_level: string
-    reason: string
-    suggested_action: string
-    status: string
-    customer_name: string
-    warehouse_name: string
-    product_name: string
-  }>(
+  const result = await pool.query<ShortageWorklistQueryRow>(
     `select s.*, c.customer_name, w.warehouse_name, p.product_name
      from shortages s
      join customers c on c.id = s.customer_id
@@ -700,26 +707,118 @@ export async function getShortageWorklist(pool: Queryable, query: Record<string,
     values,
   )
   return {
-    rows: result.rows.map((row) => ({
-      id: row.id,
-      demandId: row.demand_id,
-      customerId: row.customer_id,
-      warehouseId: row.warehouse_id,
-      productId: row.product_id,
-      customerName: row.customer_name,
-      warehouseName: row.warehouse_name,
-      productName: row.product_name,
-      demandDate: dateOnly(row.demand_date),
-      requiredQtyTon: formatNumber(toNumber(row.required_qty_ton)),
-      allocatedQtyTon: formatNumber(toNumber(row.allocated_qty_ton)),
-      shortageQtyTon: formatNumber(toNumber(row.shortage_qty_ton)),
-      riskLevel: row.risk_level,
-      reason: row.reason,
-      suggestedAction: row.suggested_action,
-      status: row.status,
-      rowKey: `${row.customer_id}::${row.product_id}`,
-    })),
+    rows: result.rows.map(shortageWorklistDto),
   }
+}
+
+type ShortageWorklistQueryRow = {
+  id: string
+  demand_id: string
+  customer_id: string
+  warehouse_id: string
+  product_id: string
+  demand_date: unknown
+  required_qty_ton: string
+  allocated_qty_ton: string
+  shortage_qty_ton: string
+  risk_level: string
+  reason: string
+  suggested_action: string
+  owner: string | null
+  status: string
+  customer_name: string
+  warehouse_name: string
+  product_name: string
+}
+
+const shortageWorklistStatuses = new Set(['open', 'in_progress', 'waiting', 'resolved', 'dismissed'])
+
+function normalizeShortageOwner(value: unknown, fallback: string | null) {
+  if (value === undefined) return fallback
+  if (value === null) return null
+  if (typeof value !== 'string') badRequest('负责人格式不正确')
+  const owner = value.trim()
+  if (owner.length > 80) badRequest('负责人最多 80 个字符')
+  return owner || null
+}
+
+function normalizeShortageStatus(value: unknown, fallback: string) {
+  if (value === undefined) return fallback
+  if (typeof value !== 'string' || !shortageWorklistStatuses.has(value)) {
+    badRequest('补货状态不支持')
+  }
+  return value
+}
+
+function shortageWorklistDto(row: ShortageWorklistQueryRow) {
+  return {
+    id: row.id,
+    demandId: row.demand_id,
+    customerId: row.customer_id,
+    warehouseId: row.warehouse_id,
+    productId: row.product_id,
+    customerName: row.customer_name,
+    warehouseName: row.warehouse_name,
+    productName: row.product_name,
+    demandDate: dateOnly(row.demand_date),
+    requiredQtyTon: formatNumber(toNumber(row.required_qty_ton)),
+    allocatedQtyTon: formatNumber(toNumber(row.allocated_qty_ton)),
+    shortageQtyTon: formatNumber(toNumber(row.shortage_qty_ton)),
+    riskLevel: row.risk_level,
+    reason: row.reason,
+    suggestedAction: row.suggested_action,
+    owner: row.owner,
+    status: row.status,
+    rowKey: `${row.customer_id}::${row.product_id}`,
+  }
+}
+
+export async function updateShortageWorklistItem(
+  pool: Queryable,
+  userId: string | null | undefined,
+  id: string,
+  input: Record<string, unknown>,
+) {
+  if (!id) badRequest('缺口 ID 缺失')
+  return withTransaction(pool, async (client) => {
+    const current = await client.query<{ id: string; owner: string | null; status: string }>(
+      'select id, owner, status from shortages where id = $1',
+      [id],
+    )
+    const oldValue = current.rows[0]
+    if (!oldValue) notFound('缺口不存在')
+
+    const nextOwner = normalizeShortageOwner(input.owner, oldValue.owner)
+    const nextStatus = normalizeShortageStatus(input.status, oldValue.status)
+
+    await client.query(
+      `update shortages
+       set owner = $2, status = $3
+       where id = $1`,
+      [id, nextOwner, nextStatus],
+    )
+    await logOperation(client, {
+      userId,
+      actionType: 'shortage_worklist_update',
+      objectType: 'shortage',
+      objectId: id,
+      oldValue,
+      newValue: { id, owner: nextOwner, status: nextStatus },
+    })
+
+    const result = await client.query<ShortageWorklistQueryRow>(
+      `select s.*, c.customer_name, w.warehouse_name, p.product_name
+       from shortages s
+       join customers c on c.id = s.customer_id
+       join warehouses w on w.id = s.warehouse_id
+       join products p on p.id = s.product_id
+       where s.id = $1`,
+      [id],
+    )
+    const row = result.rows[0]
+    if (!row) notFound('缺口不存在')
+    return { row: shortageWorklistDto(row) }
+  })
 }
 
 export async function getCalculationHistory(pool: Queryable) {

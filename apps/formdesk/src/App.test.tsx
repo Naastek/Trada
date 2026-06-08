@@ -660,6 +660,20 @@ describe('App', () => {
     expect(screen.getByText('提货委托书（汽车自提）')).toBeInTheDocument()
   })
 
+  it('shows draft completion status and jumps to the first missing field', async () => {
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
+
+    const completion = screen.getByRole('status', { name: '制单完成度' })
+    expect(completion).toHaveTextContent(/不可导出/)
+    expect(completion).toHaveTextContent(/待补全/)
+
+    await userEvent.click(screen.getByRole('button', { name: '定位第一个缺失字段' }))
+
+    expect(screen.getByLabelText('合同编号')).toHaveFocus()
+  })
+
   it('does not expose local credentials when authentication is required', async () => {
     vi.mocked(fetch).mockImplementationOnce(async () => (
       new Response(JSON.stringify({ message: '请先登录' }), { status: 401 })

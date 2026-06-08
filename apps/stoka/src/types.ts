@@ -1,4 +1,5 @@
 import type { PermissionDebugContext } from '@trada/shared/moduleAccess'
+export { DEFAULT_THEME_MODE as defaultThemeMode, THEME_MODES as themeModes, type ThemeMode } from '@trada/ui/theme'
 
 export const OWNED_WAREHOUSE_TYPE = '星双耀港口大仓'
 export const LEGACY_OWNED_WAREHOUSE_TYPE = '星双耀大仓'
@@ -11,10 +12,6 @@ export type User = {
   permissionDebug?: PermissionDebugContext
 }
 
-export type ThemeMode = 'sage' | 'blue' | 'clay'
-
-export const themeModes: readonly ThemeMode[] = ['sage', 'blue', 'clay']
-export const defaultThemeMode: ThemeMode = 'sage'
 export const themeStoragePrefix = 'stoka-theme:'
 export const legacyThemeStorageKey = 'stoka:theme'
 

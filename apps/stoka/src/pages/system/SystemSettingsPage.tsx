@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { ThemeMode, AppData } from '../../types'
+import { TRADA_THEME_OPTIONS } from '@trada/ui/theme'
 import { requestJson } from '../../api/client'
 import { n } from '../../utils/format'
 import { Page, Panel, DataTable, Message } from '../../components/Primitives'
@@ -21,19 +22,13 @@ export function SystemSettingsPage({
   onSidebarCollapsedChange: (collapsed: boolean) => void
   canManageBackups: boolean
 }) {
-  const themeOptions: Array<{ mode: ThemeMode; label: string }> = [
-    { mode: 'sage', label: '松石绿' },
-    { mode: 'blue', label: '海港蓝' },
-    { mode: 'clay', label: '暖陶土' },
-  ]
-
   return (
     <Page eyebrow="SYSTEM" title="系统设置">
       <div className="app-settings-layout">
         <Panel title="主题">
           <p className="muted setting-panel-copy">主题会按当前账号保存。</p>
           <div className="theme-choice-group" role="group" aria-label="主题">
-            {themeOptions.map((option) => (
+            {TRADA_THEME_OPTIONS.map((option) => (
               <button
                 key={option.mode}
                 aria-pressed={theme === option.mode}

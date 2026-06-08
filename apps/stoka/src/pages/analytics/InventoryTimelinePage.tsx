@@ -29,6 +29,14 @@ type TrendTableRow = {
   inventoryBalanceQtyTon: string
 }
 
+type StockoutWindow = {
+  startIndex: number
+  endIndex: number
+  startDate: string
+  endDate: string
+  minBalanceQtyTon: number
+}
+
 type TrendResponse = {
   productId: string
   customerId: string | null
@@ -113,6 +121,42 @@ function makeStepPath(points: ReturnType<typeof makeSeriesPoints>) {
   return commands.join(' ')
 }
 
+function findStockoutWindows(points: TrendPoint[]): StockoutWindow[] {
+  const windows: StockoutWindow[] = []
+  let current: StockoutWindow | null = null
+
+  points.forEach((point, index) => {
+    const balance = n(point.inventoryBalanceQtyTon)
+    if (balance < 0) {
+      if (!current) {
+        current = {
+          startIndex: index,
+          endIndex: index,
+          startDate: point.date,
+          endDate: point.date,
+          minBalanceQtyTon: balance,
+        }
+      } else {
+        current.endIndex = index
+        current.endDate = point.date
+        current.minBalanceQtyTon = Math.min(current.minBalanceQtyTon, balance)
+      }
+      return
+    }
+
+    if (current) {
+      windows.push(current)
+      current = null
+    }
+  })
+
+  if (current) {
+    windows.push(current)
+  }
+
+  return windows
+}
+
 export function InventoryTimelinePage({ data, initialContext }: { data: AppData; initialContext: CoverageContext }) {
   const defaultProductId = initialContext.productId ?? data.products.find((row) => row.status === 'active')?.id ?? ''
   const [customerId, setCustomerId] = useState(initialContext.customerId ?? '')
@@ -174,6 +218,7 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
     return changed
   }, [chartSeries])
   const chartBalancePoints = useMemo(() => chartSeries.find((item) => item.key === 'inventoryBalanceQtyTon')?.points ?? [], [chartSeries])
+  const stockoutWindows = useMemo(() => findStockoutWindows(trend?.points ?? []), [trend])
   const changeDateIndexes = useMemo(() => {
     const indexes = new Set<number>()
     for (const point of chartChangePoints) {
@@ -371,6 +416,30 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
             {chartScale.min < 0 ? (
               <line x1="40" y1={chartY(0, chartScale.min, chartScale.max)} x2="800" y2={chartY(0, chartScale.min, chartScale.max)} stroke="#9f2f2f" strokeDasharray="4 4" />
             ) : null}
+            {stockoutWindows.map((window, index) => {
+              const startPoint = chartBalancePoints[window.startIndex]
+              const endPoint = chartBalancePoints[window.endIndex]
+              if (!startPoint || !endPoint) return null
+              const step = chartBalancePoints.length <= 1 ? 32 : 760 / (chartBalancePoints.length - 1)
+              const x = clamp(startPoint.x - step / 2, 40, 800)
+              const right = clamp(endPoint.x + step / 2, 40, 800)
+              return (
+                <rect
+                  key={`${window.startDate}-${window.endDate}`}
+                  data-testid={`stockout-window-${index}`}
+                  x={x}
+                  y="20"
+                  width={Math.max(right - x, 6)}
+                  height="240"
+                  rx="6"
+                  fill="#b91c1c"
+                  fillOpacity="0.08"
+                  stroke="#b91c1c"
+                  strokeDasharray="4 4"
+                  strokeOpacity="0.35"
+                />
+              )
+            })}
             {trend ? chartSeries.map((seriesItem) => (
               <path
                 key={seriesItem.key}
@@ -442,6 +511,16 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
               </span>
             ))}
           </div>
+          {stockoutWindows.length > 0 ? (
+            <div className="stockout-window-list" aria-label="断货窗口">
+              {stockoutWindows.map((window) => (
+                <div className="stockout-window-item" key={`${window.startDate}-${window.endDate}`}>
+                  <strong>断货窗口：{displayDate(window.startDate)} 至 {displayDate(window.endDate)}</strong>
+                  <span>至少补 {ton(Math.abs(window.minBalanceQtyTon))} 吨可回正</span>
+                </div>
+              ))}
+            </div>
+          ) : null}
         </Panel>
         <Panel
           title="库存变更总表"

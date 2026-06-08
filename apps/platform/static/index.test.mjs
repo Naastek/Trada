@@ -10,6 +10,8 @@ const stokaAuthPages = await readFile(new URL('../../stoka/src/pages/auth/AuthPa
 const stokaNavigation = await readFile(new URL('../../stoka/src/navigation.ts', import.meta.url), 'utf8')
 const platformApp = await readFile(new URL('../src/App.tsx', import.meta.url), 'utf8')
 const platformStyles = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8')
+const uiAppSwitch = await readFile(new URL('../../../packages/ui/src/appSwitch.ts', import.meta.url), 'utf8')
+const uiTheme = await readFile(new URL('../../../packages/ui/src/theme.ts', import.meta.url), 'utf8')
 const designSystem = await readFile(new URL('../../../docs/ui/trada-ui-design-system.md', import.meta.url), 'utf8')
 
 test('root page checks PassAuth session before showing the Trada launcher', () => {
@@ -55,8 +57,9 @@ test('app sidebars expose a C-mode app switch menu above the account footer', ()
   assert.match(formDeskApp, /className="brand-block"/)
   assert.match(
     formDeskApp,
-    /<details[\s\S]*className="sidebar-app-switch"[\s\S]*<summary[\s\S]*className="sidebar-app-switch__summary"[\s\S]*切换软件[\s\S]*ChevronDown[\s\S]*className="sidebar-app-switch__menu"[\s\S]*href="\/formdesk\/"[\s\S]*aria-current="page"[\s\S]*FormDesk[\s\S]*href="\/stoka\/"[\s\S]*Stoka[\s\S]*href="\/passauth\/"[\s\S]*PassAuth/,
+    /<details[\s\S]*className="sidebar-app-switch"[\s\S]*<summary[\s\S]*className="sidebar-app-switch__summary"[\s\S]*切换软件[\s\S]*ChevronDown[\s\S]*className="sidebar-app-switch__menu"[\s\S]*APP_SWITCH_OPTIONS\.map[\s\S]*href=\{option\.href\}[\s\S]*aria-current=\{option\.current \? 'page' : undefined\}[\s\S]*\{option\.label\}[\s\S]*\{option\.description\}/,
   )
+  assert.match(formDeskApp, /const APP_SWITCH_OPTIONS = appSwitchOptionsFor\('formdesk'\)/)
   assert.doesNotMatch(formDeskSwitchSummary, /FormDesk|Stoka|Document Desk|Supply Plan/)
   assert.match(
     formDeskApp,
@@ -69,8 +72,16 @@ test('app sidebars expose a C-mode app switch menu above the account footer', ()
   assert.match(stokaApp, /className="brand-block"/)
   assert.match(
     stokaApp,
-    /<details[\s\S]*className="sidebar-app-switch"[\s\S]*<summary[\s\S]*className="sidebar-app-switch__summary"[\s\S]*切换软件[\s\S]*ChevronDown[\s\S]*className="sidebar-app-switch__menu"[\s\S]*href="\/stoka\/"[\s\S]*aria-current="page"[\s\S]*Stoka[\s\S]*href="\/formdesk\/"[\s\S]*FormDesk[\s\S]*href="\/passauth\/"[\s\S]*PassAuth[\s\S]*className="sidebar-footer"/,
+    /<details[\s\S]*className="sidebar-app-switch"[\s\S]*<summary[\s\S]*className="sidebar-app-switch__summary"[\s\S]*切换软件[\s\S]*ChevronDown[\s\S]*className="sidebar-app-switch__menu"[\s\S]*APP_SWITCH_OPTIONS\.map[\s\S]*aria-current=\{option\.current \? 'page' : undefined\}[\s\S]*href=\{option\.href\}[\s\S]*\{option\.label\}[\s\S]*\{option\.description\}/,
   )
+  assert.match(
+    stokaApp,
+    /className="nav-list"[\s\S]*className="sidebar-app-switch"[\s\S]*className="sidebar-footer"/,
+  )
+  assert.match(stokaNavigation, /const APP_SWITCH_OPTIONS = appSwitchOptionsFor\('stoka'\)/)
+  assert.match(uiAppSwitch, /href: '\/formdesk\/'[\s\S]*label: 'FormDesk'[\s\S]*description: '制单'/)
+  assert.match(uiAppSwitch, /href: '\/stoka\/'[\s\S]*label: 'Stoka'[\s\S]*description: '计划'/)
+  assert.match(uiAppSwitch, /href: '\/passauth\/'[\s\S]*label: 'PassAuth'[\s\S]*description: '账号'/)
   assert.doesNotMatch(stokaSwitchSummary, /FormDesk|Stoka|Document Desk|Supply Plan/)
   assert.doesNotMatch(stokaApp, /className="sidebar-app-switch__target"/)
   assert.doesNotMatch(stokaApp, /app-switch-menu/)
@@ -94,17 +105,15 @@ test('desktop sidebars implement the required unified collapse control', () => {
 test('mobile menus keep app switching available when desktop sidebars are hidden', () => {
   assert.match(designSystem, /移动菜单必须提供软件切换入口/)
   assert.match(
-    formDeskApp,
-    /const APP_SWITCH_OPTIONS = \[[\s\S]*href: '\/formdesk\/'[\s\S]*label: 'FormDesk'[\s\S]*description: '制单'[\s\S]*current: true[\s\S]*href: '\/stoka\/'[\s\S]*label: 'Stoka'[\s\S]*description: '计划'[\s\S]*href: '\/passauth\/'[\s\S]*label: 'PassAuth'[\s\S]*description: '账号'/,
+    uiAppSwitch,
+    /TRADA_APP_SWITCH_OPTIONS[\s\S]*href: '\/formdesk\/'[\s\S]*label: 'FormDesk'[\s\S]*description: '制单'[\s\S]*href: '\/stoka\/'[\s\S]*label: 'Stoka'[\s\S]*description: '计划'[\s\S]*href: '\/passauth\/'[\s\S]*label: 'PassAuth'[\s\S]*description: '账号'/,
   )
+  assert.match(formDeskApp, /const APP_SWITCH_OPTIONS = appSwitchOptionsFor\('formdesk'\)/)
   assert.match(
     formDeskApp,
     /<nav aria-label="手机导航"[\s\S]*APP_SWITCH_OPTIONS\.map\(\(option\) => \([\s\S]*href=\{option\.href\}[\s\S]*role="menuitem"[\s\S]*\{option\.label\}[\s\S]*\{option\.description\}/,
   )
-  assert.match(
-    stokaNavigation,
-    /const APP_SWITCH_OPTIONS = \[[\s\S]*href: '\/stoka\/'[\s\S]*label: 'Stoka'[\s\S]*description: '计划'[\s\S]*current: true[\s\S]*href: '\/formdesk\/'[\s\S]*label: 'FormDesk'[\s\S]*description: '制单'[\s\S]*href: '\/passauth\/'[\s\S]*label: 'PassAuth'[\s\S]*description: '账号'/,
-  )
+  assert.match(stokaNavigation, /const APP_SWITCH_OPTIONS = appSwitchOptionsFor\('stoka'\)/)
   assert.match(
     stokaApp,
     /<nav aria-label="手机导航"[\s\S]*APP_SWITCH_OPTIONS\.map\(\(option\) => \([\s\S]*href=\{option\.href\}[\s\S]*role="menuitem"[\s\S]*\{option\.label\}[\s\S]*\{option\.description\}/,
@@ -117,7 +126,8 @@ test('mobile menus keep app switching available when desktop sidebars are hidden
 
 test('PassAuth implements the unified account-scoped theme model', () => {
   assert.match(designSystem, /主题只有 `sage`、`blue`、`clay`，且按账号保存/)
-  assert.match(platformApp, /type ThemeMode = 'sage' \| 'blue' \| 'clay'/)
+  assert.match(uiTheme, /type ThemeMode = 'sage' \| 'blue' \| 'clay'/)
+  assert.match(platformApp, /type ThemeMode/)
   assert.match(platformApp, /PASSAUTH_THEME_STORAGE_PREFIX = 'passauth-theme'/)
   assert.match(platformApp, /document\.documentElement\.dataset\.theme = themeMode/)
   assert.match(platformStyles, /:root\[data-theme='blue'\]/)
@@ -125,8 +135,8 @@ test('PassAuth implements the unified account-scoped theme model', () => {
 })
 
 test('app switcher uses the PassAuth session with direct navigation', () => {
-  assert.match(formDeskApp, /href="\/stoka\/"/)
-  assert.match(stokaApp, /href="\/formdesk\/"/)
+  assert.match(uiAppSwitch, /href: '\/stoka\/'/)
+  assert.match(uiAppSwitch, /href: '\/formdesk\/'/)
   assert.doesNotMatch(formDeskApp, /\/api\/auth\/switch-token\?target=stoka/)
   assert.doesNotMatch(formDeskApp, /\/stoka\/api\/auth\/bridge-login/)
   assert.doesNotMatch(formDeskApp, /switchToPeerApp/)

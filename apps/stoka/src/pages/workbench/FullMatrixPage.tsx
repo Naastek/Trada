@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useId, useMemo, useState, type KeyboardEvent } from 'react'
 import { BarChart3, ClipboardList, RefreshCw, Ship } from 'lucide-react'
 import type { AppData } from '../../types'
 import { DrillDrawer } from '../../components/DrillDrawer'
@@ -143,24 +143,108 @@ function MultiSelectField({
   options: MultiSelectOption[]
   onChange: (values: string[]) => void
 }) {
+  const listId = useId()
+  const [query, setQuery] = useState('')
+  const [activeIndex, setActiveIndex] = useState(0)
   const visibleOptions = options.slice().sort((left, right) => left.label.localeCompare(right.label, 'zh-Hans-CN'))
+  const selectedOptions = visibleOptions.filter((option) => values.includes(option.value))
+  const normalizedQuery = query.trim().toLowerCase()
+  const availableOptions = visibleOptions.filter((option) => !values.includes(option.value))
+  const filteredOptions = normalizedQuery
+    ? availableOptions.filter((option) => option.label.toLowerCase().includes(normalizedQuery))
+    : []
+  const renderedOptions = filteredOptions.slice(0, 8)
+  const normalizedActiveIndex = Math.min(activeIndex, Math.max(renderedOptions.length - 1, 0))
+
+  function addValue(value: string) {
+    onChange([...values, value])
+    setQuery('')
+    setActiveIndex(0)
+  }
+
+  function removeValue(value: string) {
+    onChange(values.filter((current) => current !== value))
+  }
+
+  function updateQuery(value: string) {
+    setQuery(value)
+    setActiveIndex(0)
+  }
+
+  function handleQueryKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (renderedOptions.length === 0) return
+    if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      setActiveIndex((index) => Math.min(index + 1, renderedOptions.length - 1))
+      return
+    }
+    if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      setActiveIndex((index) => Math.max(index - 1, 0))
+      return
+    }
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      addValue(renderedOptions[normalizedActiveIndex].value)
+      return
+    }
+    if (event.key === 'Escape') {
+      setQuery('')
+      setActiveIndex(0)
+    }
+  }
+
   return (
-    <label className="field full-matrix-multiselect">
+    <div className="field full-matrix-multiselect-field">
       <span>{label}</span>
-      <select
-        aria-label={label}
-        multiple
-        size={Math.min(4, Math.max(2, visibleOptions.length))}
-        value={values}
-        onChange={(event) => {
-          onChange(Array.from(event.currentTarget.selectedOptions).map((option) => option.value))
-        }}
-      >
-        {visibleOptions.map((option) => (
-          <option key={option.value} value={option.value}>{option.label}</option>
-        ))}
-      </select>
-    </label>
+      <div className="full-matrix-multiselect">
+        <input
+          aria-activedescendant={renderedOptions.length > 0 ? `${listId}-${normalizedActiveIndex}` : undefined}
+          aria-autocomplete="list"
+          aria-controls={renderedOptions.length > 0 ? listId : undefined}
+          aria-expanded={filteredOptions.length > 0}
+          aria-label={`搜索${label}`}
+          role="combobox"
+          value={query}
+          onChange={(event) => updateQuery(event.target.value)}
+          onKeyDown={handleQueryKeyDown}
+          placeholder={`搜索${label}`}
+        />
+        {selectedOptions.length > 0 ? (
+          <div className="full-matrix-filter-chips" aria-label={`已选${label}`}>
+            {selectedOptions.map((option) => (
+              <button
+                key={option.value}
+                aria-label={`移除${label} ${option.label}`}
+                className="full-matrix-filter-chip"
+                type="button"
+                onClick={() => removeValue(option.value)}
+              >
+                {option.label}
+                <span aria-hidden="true">×</span>
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {renderedOptions.length > 0 ? (
+          <div className="full-matrix-option-list" id={listId} role="listbox" aria-label={`${label}选项`}>
+            {renderedOptions.map((option, index) => (
+              <button
+                key={option.value}
+                id={`${listId}-${index}`}
+                aria-selected={index === normalizedActiveIndex}
+                className={index === normalizedActiveIndex ? 'full-matrix-option full-matrix-option--active' : 'full-matrix-option'}
+                role="option"
+                type="button"
+                onClick={() => addValue(option.value)}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </div>
+    </div>
   )
 }
 

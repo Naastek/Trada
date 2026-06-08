@@ -722,6 +722,7 @@ describe('PassAuth UI', () => {
     render(<App />)
 
     await openPermissionManagement(user)
+    await user.click(screen.getByRole('button', { name: /打开诊断/i }))
 
     const connections = await screen.findByRole('region', { name: /系统连接/i })
     expect(within(connections).getByText('FormDesk')).toBeInTheDocument()
@@ -739,6 +740,7 @@ describe('PassAuth UI', () => {
     render(<App />)
 
     await openPermissionManagement(user)
+    await user.click(screen.getByRole('button', { name: /打开诊断/i }))
 
     const records = await screen.findByRole('region', { name: /登录记录/i })
     expect(within(records).getByRole('columnheader', { name: '登录时间' })).toBeInTheDocument()
@@ -749,6 +751,30 @@ describe('PassAuth UI', () => {
     expect(within(records).getAllByText(/2026/).length).toBeGreaterThan(0)
   })
 
+  it('keeps diagnostics and account creation behind explicit admin actions', async () => {
+    mockFetchForAdmin()
+    const user = userEvent.setup()
+
+    render(<App />)
+
+    await openPermissionManagement(user)
+
+    expect(screen.queryByRole('region', { name: /系统连接/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: /登录记录/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /^新增账号$/i })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /打开诊断/i }))
+
+    expect(await screen.findByRole('region', { name: /系统连接/i })).toBeInTheDocument()
+    expect(await screen.findByRole('region', { name: /登录记录/i })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /^新增账号$/i }))
+
+    const dialog = await screen.findByRole('dialog', { name: /^新增账号$/i })
+    expect(within(dialog).getByLabelText(/^用户名$/i)).toBeInTheDocument()
+    expect(within(dialog).getByLabelText(/初始密码/i)).toBeInTheDocument()
+  })
+
   it('admin can create accounts with display name and account type before assigning module access', async () => {
     const fetchMock = mockFetchForAdmin()
     const user = userEvent.setup()
@@ -756,13 +782,14 @@ describe('PassAuth UI', () => {
     render(<App />)
 
     await openPermissionManagement(user)
-    expect(screen.getByRole('heading', { name: /^新增账号$/i })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /^新增账号$/i }))
+    const createDialog = await screen.findByRole('dialog', { name: /^新增账号$/i })
     expect(screen.queryByRole('checkbox', { name: /平台管理员/i })).not.toBeInTheDocument()
-    await user.type(screen.getByLabelText(/^用户名$/i), 'new-operator')
-    await user.type(screen.getByLabelText(/^显示名$/i), '新运营')
-    await user.type(screen.getByLabelText(/初始密码/i), 'new-password')
-    await user.selectOptions(screen.getByRole('combobox', { name: /账户类型/i }), 'platform_admin')
-    await user.click(screen.getByRole('button', { name: /创建账号/i }))
+    await user.type(within(createDialog).getByLabelText(/^用户名$/i), 'new-operator')
+    await user.type(within(createDialog).getByLabelText(/^显示名$/i), '新运营')
+    await user.type(within(createDialog).getByLabelText(/初始密码/i), 'new-password')
+    await user.selectOptions(within(createDialog).getByRole('combobox', { name: /账户类型/i }), 'platform_admin')
+    await user.click(within(createDialog).getByRole('button', { name: /创建账号/i }))
 
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/passauth/accounts',

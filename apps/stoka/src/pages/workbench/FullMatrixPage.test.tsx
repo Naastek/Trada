@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyData } from '../../types'
 import { FullMatrixPage } from './FullMatrixPage'
@@ -156,5 +157,37 @@ describe('FullMatrixPage', () => {
     expect(projectedCell).toHaveTextContent('客户需求 300 吨')
     expect(projectedCell).toHaveTextContent('订单 80 吨')
     expect(projectedCell).toHaveTextContent('计划 300 吨')
+  })
+
+  it('uses searchable filter chips instead of native multi-select boxes', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(matrixResponse))
+    const user = userEvent.setup()
+
+    render(
+      <FullMatrixPage
+        data={data}
+        onOpenShortage={vi.fn()}
+        onOpenTrend={vi.fn()}
+        onOpenShipments={vi.fn()}
+      />,
+    )
+
+    await screen.findByRole('table', { name: '全盘透视矩阵' })
+
+    expect(screen.queryByRole('listbox', { name: '客户选项' })).not.toBeInTheDocument()
+
+    await user.type(screen.getByRole('combobox', { name: '搜索客户' }), '塔')
+    expect(screen.getByRole('listbox', { name: '客户选项' })).toBeInTheDocument()
+    await user.click(screen.getByRole('option', { name: '塔斯汀' }))
+
+    expect(screen.getByRole('button', { name: '移除客户 塔斯汀' })).toBeInTheDocument()
+
+    await user.type(screen.getByRole('combobox', { name: '搜索SKU' }), '起')
+    await user.keyboard('{Enter}')
+    expect(screen.getByRole('button', { name: '移除SKU 起酥油 (SKU-001)' })).toBeInTheDocument()
+
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.some(([input]) => String(input).includes('customerIds=CUST-001'))).toBe(true)
+    })
   })
 })

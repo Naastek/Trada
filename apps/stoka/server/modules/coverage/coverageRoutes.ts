@@ -9,6 +9,7 @@ import {
   getCoverageOverview,
   getCoveragePeriodDetail,
   getShortageWorklist,
+  updateShortageWorklistItem,
   type CoverageLens,
 } from './coverageService.js'
 
@@ -58,6 +59,19 @@ export function createCoverageRoutes() {
   router.get('/shortage-worklist', requireAuth, async (request, response, next) => {
     try {
       response.json(await getShortageWorklist(request.pool, request.query))
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  router.patch('/shortage-worklist/:id', requireAuth, requireRole('admin', 'planner'), async (request, response, next) => {
+    try {
+      response.json(await updateShortageWorklistItem(
+        request.pool,
+        request.currentUser?.id,
+        String(request.params.id),
+        request.body as Record<string, unknown>,
+      ))
     } catch (error) {
       next(error)
     }

@@ -212,4 +212,62 @@ describe('InventoryTrendChartInteraction', () => {
       expect(screen.getByText('预测库存余量: 16.000 吨')).toBeInTheDocument()
     })
   })
+
+  it('marks stockout windows directly on the trend chart', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({
+      productId: 'SKU-001',
+      customerId: 'CUST-001',
+      warehouseId: 'WH-001',
+      from: '2026-06-01',
+      to: '2026-06-04',
+      openingInventoryQtyTon: '10.000',
+      openingInventoryWarning: null,
+      points: [
+        {
+          date: '2026-06-01',
+          openingBalanceQtyTon: '10.000',
+          plannedQtyTon: '4.000',
+          bufferedPlannedQtyTon: '4.800',
+          customerOrderQtyTon: '4.000',
+          inboundQtyTon: '0.000',
+          inventoryBalanceQtyTon: '6.000',
+        },
+        {
+          date: '2026-06-02',
+          openingBalanceQtyTon: '6.000',
+          plannedQtyTon: '12.000',
+          bufferedPlannedQtyTon: '14.400',
+          customerOrderQtyTon: '12.000',
+          inboundQtyTon: '0.000',
+          inventoryBalanceQtyTon: '-6.000',
+        },
+        {
+          date: '2026-06-03',
+          openingBalanceQtyTon: '-6.000',
+          plannedQtyTon: '2.000',
+          bufferedPlannedQtyTon: '2.400',
+          customerOrderQtyTon: '2.000',
+          inboundQtyTon: '8.000',
+          inventoryBalanceQtyTon: '0.000',
+        },
+      ],
+    }))
+
+    render(
+      <InventoryTimelinePage
+        data={data}
+        initialContext={{
+          customerId: 'CUST-001',
+          warehouseId: 'WH-001',
+          productId: 'SKU-001',
+          from: '2026-06-01',
+          to: '2026-06-04',
+        }}
+      />,
+    )
+
+    expect(await screen.findByTestId('stockout-window-0')).toBeInTheDocument()
+    expect(screen.getByText('断货窗口：2026/06/02 至 2026/06/02')).toBeInTheDocument()
+    expect(screen.getByText('至少补 6 吨可回正')).toBeInTheDocument()
+  })
 })

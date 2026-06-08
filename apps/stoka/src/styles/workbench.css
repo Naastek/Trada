@@ -444,8 +444,96 @@
   height: 16px;
 }
 
-.full-matrix-multiselect select {
-  min-height: 86px;
+.full-matrix-multiselect-field {
+  min-width: 0;
+}
+
+.full-matrix-multiselect {
+  position: relative;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.full-matrix-multiselect input {
+  width: 100%;
+}
+
+.full-matrix-filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.full-matrix-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  min-height: 26px;
+  border: 1px solid var(--color-border-medium);
+  border-radius: 6px;
+  background: var(--color-surface-subtle);
+  color: var(--color-text-primary);
+  padding: 0 7px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.full-matrix-filter-chip span {
+  color: var(--color-text-muted);
+  line-height: 1;
+}
+
+.full-matrix-option-list {
+  display: grid;
+  gap: 4px;
+  max-height: 176px;
+  overflow: auto;
+  border: 1px solid var(--color-border-medium);
+  border-radius: 6px;
+  background: var(--color-surface);
+  padding: 4px;
+  box-shadow: var(--shadow-panel);
+}
+
+.full-matrix-option {
+  min-height: 28px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--color-text-primary);
+  padding: 0 7px;
+  text-align: left;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.full-matrix-option:hover,
+.full-matrix-option:focus-visible,
+.full-matrix-option--active {
+  background: var(--color-surface-subtle);
+}
+
+.shortage-owner-input,
+.shortage-status-select {
+  width: 100%;
+  min-width: 112px;
+  min-height: 30px;
+  border: 1px solid var(--color-border-medium);
+  border-radius: 6px;
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  padding: 0 8px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.shortage-next-action {
+  display: inline-block;
+  max-width: 220px;
+  color: var(--color-text-secondary);
+  line-height: 1.35;
 }
 
 .full-matrix-scroll {

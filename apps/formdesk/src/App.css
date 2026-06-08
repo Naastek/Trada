@@ -743,6 +743,48 @@ button {
   margin-bottom: 14px;
 }
 
+.draft-completion {
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(120px, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  margin-bottom: 14px;
+  border: 1px solid var(--color-border-panel);
+  border-radius: 8px;
+  background: var(--color-panel);
+  padding: 8px 10px;
+}
+
+.draft-completion__summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.draft-completion__summary strong {
+  color: var(--color-heading);
+  font-size: 13px;
+}
+
+.draft-completion__meter {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--color-surface-muted);
+}
+
+.draft-completion__meter span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-accent);
+}
+
 .draft-layout {
   display: grid;
   gap: var(--panel-gap);

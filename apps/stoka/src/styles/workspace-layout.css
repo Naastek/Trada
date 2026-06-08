@@ -429,6 +429,32 @@
   border-radius: 999px;
 }
 
+.stockout-window-list {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.stockout-window-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border: 1px solid color-mix(in srgb, var(--color-danger) 26%, var(--color-border-panel));
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--color-danger) 8%, var(--color-surface));
+  color: var(--color-heading);
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.stockout-window-item span {
+  color: var(--color-danger);
+  font-weight: 750;
+  white-space: nowrap;
+}
+
 .line-items {
   flex: 1 0 100%;
   display: grid;

@@ -198,6 +198,8 @@ export function IdManager({ currentAccount }: IdManagerProps) {
   const [moduleFilter, setModuleFilter] = useState<ModuleFilter>('all')
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState('')
+  const [showDiagnostics, setShowDiagnostics] = useState(false)
+  const [createAccountOpen, setCreateAccountOpen] = useState(false)
   const [newUsername, setNewUsername] = useState('')
   const [newDisplayName, setNewDisplayName] = useState('')
   const [newPassword, setNewPassword] = useState('')
@@ -317,6 +319,7 @@ export function IdManager({ currentAccount }: IdManagerProps) {
       setNewAccountType('standard')
       setHasUnsavedDetailChanges(false)
       setCreateMessage('账号已创建。请在详情中开通模块访问和业务权限。')
+      setCreateAccountOpen(false)
     } catch (requestError) {
       setCreateMessage(requestError instanceof Error ? requestError.message : '账号创建失败')
     } finally {
@@ -386,59 +389,37 @@ export function IdManager({ currentAccount }: IdManagerProps) {
             当前登录：{accountDisplayName(currentAccount)}（{currentAccount.username}）。统一管理账号状态、模块访问和业务权限入口。
           </p>
         </div>
-        <span className="admin-badge">
-          <ShieldCheck aria-hidden="true" size={16} />
-          平台管理员
-        </span>
+        <div className="admin-header-actions">
+          <button className="secondary-button" type="button" onClick={() => setShowDiagnostics(true)}>
+            <ServerCog aria-hidden="true" size={15} />
+            打开诊断
+          </button>
+          <button
+            className="primary-button"
+            type="button"
+            onClick={() => {
+              setCreateMessage('')
+              setCreateAccountOpen(true)
+            }}
+          >
+            <UserPlus aria-hidden="true" size={15} />
+            新增账号
+          </button>
+          <span className="admin-badge">
+            <ShieldCheck aria-hidden="true" size={16} />
+            平台管理员
+          </span>
+        </div>
       </header>
 
-      <SystemConnectionsPanel />
-      <LoginRecordsPanel />
+      <ToastMessage value={createMessage} />
 
-      <section className="create-account-panel" aria-labelledby="create-account-title">
-        <div className="section-title-row">
-          <UserPlus aria-hidden="true" size={16} />
-          <h2 id="create-account-title">新增账号</h2>
-        </div>
-        <form className="create-account-form" onSubmit={(event) => void submitNewAccount(event)}>
-          <label>
-            用户名
-            <input
-              autoComplete="username"
-              value={newUsername}
-              onChange={(event) => setNewUsername(event.target.value)}
-            />
-          </label>
-          <label>
-            显示名
-            <input
-              autoComplete="name"
-              value={newDisplayName}
-              onChange={(event) => setNewDisplayName(event.target.value)}
-            />
-          </label>
-          <label>
-            初始密码
-            <input
-              autoComplete="new-password"
-              type="password"
-              value={newPassword}
-              onChange={(event) => setNewPassword(event.target.value)}
-            />
-          </label>
-          <label>
-            账户类型
-            <select value={newAccountType} onChange={(event) => setNewAccountType(event.target.value as AccountType)}>
-              <option value="standard">普通账号</option>
-              <option value="platform_admin">平台管理员</option>
-            </select>
-          </label>
-          <button className="primary-button" disabled={!canCreateAccount} type="submit">
-            创建账号
-          </button>
-        </form>
-        <ToastMessage value={createMessage} />
-      </section>
+      {showDiagnostics ? (
+        <>
+          <SystemConnectionsPanel />
+          <LoginRecordsPanel />
+        </>
+      ) : null}
 
       <section className="filters-bar" aria-label="账号筛选">
         <label className="search-field">
@@ -504,6 +485,67 @@ export function IdManager({ currentAccount }: IdManagerProps) {
           }}
         />
       </div>
+
+      {createAccountOpen ? (
+        <div className="account-dialog-layer create-account-dialog-layer">
+          <section className="account-dialog create-account-dialog" role="dialog" aria-modal="true" aria-labelledby="create-account-title">
+            <div className="detail-header">
+              <div>
+                <p className="eyebrow">PassAuth</p>
+                <h2 id="create-account-title">新增账号</h2>
+              </div>
+              <button className="icon-button" type="button" aria-label="关闭新增账号" onClick={() => setCreateAccountOpen(false)}>
+                <X aria-hidden="true" size={16} />
+              </button>
+            </div>
+            <div className="account-dialog-body create-account-dialog-body">
+              <form id="create-account-form" className="create-account-form" onSubmit={(event) => void submitNewAccount(event)}>
+                <label>
+                  用户名
+                  <input
+                    autoComplete="username"
+                    value={newUsername}
+                    onChange={(event) => setNewUsername(event.target.value)}
+                  />
+                </label>
+                <label>
+                  显示名
+                  <input
+                    autoComplete="name"
+                    value={newDisplayName}
+                    onChange={(event) => setNewDisplayName(event.target.value)}
+                  />
+                </label>
+                <label>
+                  初始密码
+                  <input
+                    autoComplete="new-password"
+                    type="password"
+                    value={newPassword}
+                    onChange={(event) => setNewPassword(event.target.value)}
+                  />
+                </label>
+                <label>
+                  账户类型
+                  <select value={newAccountType} onChange={(event) => setNewAccountType(event.target.value as AccountType)}>
+                    <option value="standard">普通账号</option>
+                    <option value="platform_admin">平台管理员</option>
+                  </select>
+                </label>
+              </form>
+              <ToastMessage value={createMessage} />
+            </div>
+            <footer className="account-dialog-footer">
+              <button className="secondary-button" type="button" onClick={() => setCreateAccountOpen(false)}>
+                取消
+              </button>
+              <button className="primary-button" disabled={!canCreateAccount} type="submit" form="create-account-form">
+                创建账号
+              </button>
+            </footer>
+          </section>
+        </div>
+      ) : null}
     </section>
   )
 }

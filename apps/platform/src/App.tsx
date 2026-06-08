@@ -15,6 +15,13 @@ import {
   X,
 } from 'lucide-react'
 import type { ModuleKey } from '@trada/shared/moduleAccess'
+import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
+import {
+  DEFAULT_THEME_MODE,
+  TRADA_THEME_OPTIONS,
+  isTradaThemeMode,
+  type ThemeMode,
+} from '@trada/ui/theme'
 
 import { getCurrentAccount, logout, type CurrentAccount } from './api'
 import { ChangeOwnPasswordPanel } from './components/ChangeOwnPasswordPanel'
@@ -27,15 +34,7 @@ import { PermissionDebug } from './routes/PermissionDebug'
 import { safeNextPath } from './routes/loginNextPath'
 
 type PassAuthView = 'account' | 'permissions' | 'permission-debug'
-type ThemeMode = 'sage' | 'blue' | 'clay'
 
-const THEME_OPTIONS: Array<{ mode: ThemeMode; label: string }> = [
-  { mode: 'sage', label: '松石绿' },
-  { mode: 'blue', label: '海港蓝' },
-  { mode: 'clay', label: '暖陶土' },
-]
-
-const DEFAULT_THEME_MODE: ThemeMode = 'sage'
 const PASSAUTH_THEME_STORAGE_PREFIX = 'passauth-theme'
 
 const MODULES: Array<{ key: ModuleKey; label: string; href: string }> = [
@@ -43,11 +42,7 @@ const MODULES: Array<{ key: ModuleKey; label: string; href: string }> = [
   { key: 'stoka', label: 'Stoka', href: '/stoka/' },
 ]
 
-const PLATFORM_SWITCH_OPTIONS = [
-  { href: '/formdesk/', label: 'FormDesk', description: '制单' },
-  { href: '/stoka/', label: 'Stoka', description: '计划' },
-  { href: '/passauth/', label: 'PassAuth', description: '账号', current: true },
-]
+const PLATFORM_SWITCH_OPTIONS = appSwitchOptionsFor('passauth')
 
 function nextModuleLabel(nextPath: string): string {
   if (nextPath === '/') return 'Trada'
@@ -94,7 +89,7 @@ function moduleGrantEnabled(account: CurrentAccount, moduleKey: ModuleKey) {
 }
 
 function isThemeMode(value: string | null): value is ThemeMode {
-  return THEME_OPTIONS.some((option) => option.mode === value)
+  return isTradaThemeMode(value)
 }
 
 function getThemeStorageKey(account: CurrentAccount) {
@@ -264,7 +259,7 @@ function ThemePanel({ themeMode, onThemeModeChange }: ThemePanelProps) {
         </div>
       </div>
       <div className="theme-choice-group" role="group" aria-label="主题">
-        {THEME_OPTIONS.map((option) => (
+        {TRADA_THEME_OPTIONS.map((option) => (
           <button
             aria-pressed={themeMode === option.mode}
             className={themeMode === option.mode ? 'theme-choice theme-choice--active' : 'theme-choice'}

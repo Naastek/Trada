@@ -1095,7 +1095,27 @@ describe('App account management', () => {
 
   it('shows replenishment handling as the single worklist entry', async () => {
     window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'shortage_worklist')
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const worklistRow = {
+      id: 'SHORT-1',
+      demandId: 'PLAN-SPLIT-1',
+      customerId: 'CUST-1',
+      warehouseId: 'WH-1',
+      productId: 'PROD-1',
+      customerName: '塔斯汀',
+      warehouseName: '华南仓',
+      productName: '土维艺起酥油',
+      demandDate: '2026-05-10',
+      requiredQtyTon: '100.000',
+      allocatedQtyTon: '40.000',
+      shortageQtyTon: '60.000',
+      riskLevel: 'P1',
+      reason: '当前库存不足',
+      suggestedAction: '补充未来供应',
+      owner: '计划部',
+      status: 'open',
+      rowKey: 'CUST-1::PROD-1',
+    }
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = String(input)
 
       if (url === '/api/me') {
@@ -1104,32 +1124,22 @@ describe('App account management', () => {
 
       if (url === '/api/shortage-worklist') {
         return jsonResponse({
-          rows: [
-          {
-            id: 'SHORT-1',
-            demandId: 'PLAN-SPLIT-1',
-            customerId: 'CUST-1',
-            warehouseId: 'WH-1',
-            productId: 'PROD-1',
-            customerName: '塔斯汀',
-            warehouseName: '华南仓',
-            productName: '土维艺起酥油',
-            demandDate: '2026-05-10',
-            requiredQtyTon: '100.000',
-            allocatedQtyTon: '40.000',
-            shortageQtyTon: '60.000',
-            riskLevel: 'P1',
-            reason: '当前库存不足',
-            suggestedAction: '补充未来供应',
-            status: 'open',
-            rowKey: 'CUST-1::PROD-1',
+          rows: [worklistRow],
+        })
+      }
+
+      if (url === '/api/shortage-worklist/SHORT-1' && init?.method === 'PATCH') {
+        return jsonResponse({
+          row: {
+            ...worklistRow,
+            ...(JSON.parse(String(init.body)) as Record<string, unknown>),
           },
-          ],
         })
       }
 
       return rowsResponse()
     })
+    const user = userEvent.setup()
 
     render(<App />)
 
@@ -1144,8 +1154,30 @@ describe('App account management', () => {
     expect(within(mainNav).queryByRole('button', { name: '结果工作区' })).not.toBeInTheDocument()
     expect(await screen.findByText('土维艺起酥油')).toBeInTheDocument()
     expect(await screen.findByText('补充未来供应')).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: /负责人 塔斯汀 土维艺起酥油/i })).toHaveDisplayValue('计划部')
+    expect(screen.getByRole('combobox', { name: /状态 塔斯汀 土维艺起酥油/i })).toHaveDisplayValue('未处理')
     expect(screen.getByText('到仓截止')).toBeInTheDocument()
     expect(screen.getAllByText('需安排吨数').length).toBeGreaterThan(0)
+
+    await user.clear(screen.getByRole('textbox', { name: /负责人 塔斯汀 土维艺起酥油/i }))
+    await user.type(screen.getByRole('textbox', { name: /负责人 塔斯汀 土维艺起酥油/i }), 'Ada')
+    await user.tab()
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/shortage-worklist/SHORT-1',
+      expect.objectContaining({
+        method: 'PATCH',
+        body: JSON.stringify({ owner: 'Ada' }),
+      }),
+    )
+
+    await user.selectOptions(screen.getByRole('combobox', { name: /状态 塔斯汀 土维艺起酥油/i }), 'in_progress')
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/shortage-worklist/SHORT-1',
+      expect.objectContaining({
+        method: 'PATCH',
+        body: JSON.stringify({ status: 'in_progress' }),
+      }),
+    )
   })
 
   it('keeps supply analysis views in the workbench without embedding calculation history in the supply overview', async () => {

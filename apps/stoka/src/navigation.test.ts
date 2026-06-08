@@ -20,4 +20,10 @@ describe('Stoka navigation', () => {
     expect(canAccessView('demands', 'upstream_china')).toBe(false)
     expect(canAccessView('demands', 'upstream_singapore')).toBe(false)
   })
+
+  it('keeps the internal component demo out of production navigation', () => {
+    expect(canAccessView('component_demo', 'admin', { allowInternalDemo: true })).toBe(true)
+    expect(canAccessView('component_demo', 'admin', { allowInternalDemo: false })).toBe(false)
+    expect(canAccessView('component_demo', 'dashboard_viewer', { allowInternalDemo: false })).toBe(false)
+  })
 })
