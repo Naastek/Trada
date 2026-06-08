@@ -1,0 +1,160 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { emptyData } from '../../types'
+import { FullMatrixPage } from './FullMatrixPage'
+
+function jsonResponse(body: unknown) {
+  return new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+const data = {
+  ...emptyData,
+  customers: [{ id: 'CUST-001', customer_code: 'CUST-001', customer_name: '塔斯汀' }],
+  products: [{
+    id: 'SKU-001',
+    product_code: 'SKU-001',
+    product_name: '起酥油',
+    product_family: '起酥油',
+    specification: '16kg',
+    box_weight_kg: '16.000',
+    box_conversion_rate: '62.500',
+    shelf_life_days: null,
+    min_production_qty: null,
+    status: 'active',
+  }],
+  warehouses: [{
+    id: 'WH-001',
+    warehouse_code: 'WH-001',
+    warehouse_name: '南沙仓',
+    port_name: '南沙',
+    region: '华南',
+    warehouse_type: '星双耀港口大仓',
+    status: 'active',
+  }],
+  bindings: [{ id: 'BIND-001', product_id: 'SKU-001', customer_id: 'CUST-001' }],
+}
+
+const matrixResponse = {
+  from: '2026-06-01',
+  to: '2026-06-07',
+  grain: 'week',
+  planPostingMode: 'plan_start_date',
+  calculationRunId: null,
+  asOf: null,
+  periods: [{ key: '2026-06-01', label: 'W23 06-01~06-07', start: '2026-06-01', end: '2026-06-07' }],
+  summary: {
+    comboCount: 1,
+    totalRowCount: 1,
+    riskComboCount: 1,
+    p0p1ComboCount: 1,
+    openAlertCount: 0,
+    lowestProjectedBalanceQtyTon: '-100.000',
+    earliestStockoutDate: '2026-06-01',
+  },
+  rows: [{
+    rowKey: 'CUST-001::SKU-001::WH-001',
+    customerId: 'CUST-001',
+    customerName: '塔斯汀',
+    productId: 'SKU-001',
+    productCode: 'SKU-001',
+    productName: '起酥油',
+    warehouseId: 'WH-001',
+    warehouseCode: 'WH-001',
+    warehouseName: '南沙仓',
+    currentInventoryQtyTon: '200.000',
+    dailyConsumptionQtyTon: '30.000',
+    currentRunwayDays: 6.7,
+    lowestProjectedBalanceQtyTon: '-100.000',
+    earliestRiskDate: '2026-06-01',
+    nearestRiskLevel: 'P1',
+    hasRisk: true,
+    cells: {
+      '2026-06-01': {
+        periodKey: '2026-06-01',
+        periodLabel: 'W23 06-01~06-07',
+        periodStart: '2026-06-01',
+        periodEnd: '2026-06-07',
+        openingBalanceQtyTon: '200.000',
+        inboundQtyTon: '0.000',
+        customerOrderQtyTon: '80.000',
+        actualPickupQtyTon: '80.000',
+        plannedQtyTon: '300.000',
+        bufferedPlannedQtyTon: '360.000',
+        uncoveredPlannedQtyTon: '220.000',
+        projectedDemandQtyTon: '300.000',
+        shortageQtyTon: '100.000',
+        openAlertCount: 0,
+        alertRiskLevel: null,
+        riskLevel: 'P1',
+        status: 'critical',
+        netChangeQtyTon: '-300.000',
+        projectedBalanceQtyTon: '-100.000',
+        runwayDays: -3.3,
+      },
+    },
+  }],
+  truncated: false,
+  totalRowCount: 1,
+}
+
+describe('FullMatrixPage', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('shows customer period demand as the default matrix signal', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(matrixResponse))
+
+    render(
+      <FullMatrixPage
+        data={data}
+        onOpenShortage={vi.fn()}
+        onOpenTrend={vi.fn()}
+        onOpenShipments={vi.fn()}
+      />,
+    )
+
+    const table = await screen.findByRole('table', { name: '全盘透视矩阵' })
+    const demandCell = within(table).getByRole('button', { name: /塔斯汀.*客户需求 300 吨/ })
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('指标')).toHaveValue('demand')
+    })
+    expect(within(table).getByText('SKU-001')).toBeInTheDocument()
+    expect(demandCell).toHaveAccessibleName(/起酥油/)
+    expect(demandCell).toHaveAccessibleName(/SKU-001/)
+    expect(demandCell).toHaveAccessibleName(/南沙仓/)
+    expect(demandCell).toHaveAccessibleName(/2026\/06\/01 至 2026\/06\/07/)
+    expect(demandCell).toHaveTextContent('客户需求 300 吨')
+    expect(demandCell).toHaveTextContent('订单 80 吨')
+    expect(demandCell).toHaveTextContent('计划 300 吨')
+    expect(demandCell).toHaveTextContent('余量 -100 吨')
+    expect(demandCell).toHaveTextContent('未下单计划 220 吨')
+    expect(demandCell).toHaveTextContent('缺口 100 吨')
+  })
+
+  it('keeps customer demand details visible after switching matrix metric', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(matrixResponse))
+
+    render(
+      <FullMatrixPage
+        data={data}
+        onOpenShortage={vi.fn()}
+        onOpenTrend={vi.fn()}
+        onOpenShipments={vi.fn()}
+      />,
+    )
+
+    await screen.findByRole('table', { name: '全盘透视矩阵' })
+    fireEvent.change(screen.getByLabelText('指标'), { target: { value: 'projected' } })
+
+    const projectedCell = screen.getByRole('button', { name: /塔斯汀.*客户需求 300 吨/ })
+    expect(projectedCell).toHaveTextContent('预测余量 · 余量 -100 吨')
+    expect(projectedCell).toHaveTextContent('客户需求 300 吨')
+    expect(projectedCell).toHaveTextContent('订单 80 吨')
+    expect(projectedCell).toHaveTextContent('计划 300 吨')
+  })
+})

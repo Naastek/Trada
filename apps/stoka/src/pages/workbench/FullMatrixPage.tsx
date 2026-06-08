@@ -192,8 +192,8 @@ function statusLabel(status: MatrixStatus) {
 }
 
 function metricValue(cell: FullMatrixCell, metric: MatrixMetric) {
-  if (metric === 'planned') return `${ton(cell.plannedQtyTon)} 吨`
   if (metric === 'demand') return `${ton(cell.projectedDemandQtyTon)} 吨`
+  if (metric === 'planned') return `${ton(cell.plannedQtyTon)} 吨`
   if (metric === 'shortage') return `${ton(cell.shortageQtyTon)} 吨`
   if (metric === 'alerts') return `${cell.openAlertCount}`
   return `${ton(cell.projectedBalanceQtyTon)} 吨`
@@ -201,9 +201,9 @@ function metricValue(cell: FullMatrixCell, metric: MatrixMetric) {
 
 function metricLabel(metric: MatrixMetric) {
   return {
+    demand: '客户需求',
     projected: '预测余量',
     planned: '计划量',
-    demand: '预测消耗',
     shortage: '缺口',
     alerts: '预警',
   }[metric]
@@ -236,7 +236,7 @@ export function FullMatrixPage({
   const [to, setTo] = useState(() => addDays(todayLocalDate(), 41))
   const [grain, setGrain] = useState<'week' | 'day'>('week')
   const [riskOnly, setRiskOnly] = useState(false)
-  const [metric, setMetric] = useState<MatrixMetric>('projected')
+  const [metric, setMetric] = useState<MatrixMetric>('demand')
   const [customerIds, setCustomerIds] = useState<string[]>([])
   const [productIds, setProductIds] = useState<string[]>([])
   const [warehouseIds, setWarehouseIds] = useState<string[]>([])
@@ -305,9 +305,9 @@ export function FullMatrixPage({
               onChange={(value) => setMetric(value as MatrixMetric)}
               emptyLabel="请选择"
               options={[
+                { value: 'demand', label: '客户需求' },
                 { value: 'projected', label: '预测余量' },
                 { value: 'planned', label: '计划量' },
-                { value: 'demand', label: '预测消耗' },
                 { value: 'shortage', label: '缺口' },
                 { value: 'alerts', label: '预警' },
               ]}
@@ -359,6 +359,7 @@ export function FullMatrixPage({
                     <th scope="row">
                       <strong>{row.customerName}</strong>
                       <span>{row.productName}</span>
+                      <span>{row.productCode}</span>
                       <span>{row.warehouseName}</span>
                     </th>
                     <td className="full-matrix-current">
@@ -370,12 +371,25 @@ export function FullMatrixPage({
                       const cell = row.cells[period.key]
                       if (!cell) return <td key={period.key} className="full-matrix-empty">-</td>
                       const plannedQty = n(cell.plannedQtyTon)
+                      const orderQty = n(cell.customerOrderQtyTon)
                       const shortageQty = n(cell.shortageQtyTon)
+                      const demandLabel = `客户需求 ${ton(cell.projectedDemandQtyTon)} 吨`
                       return (
                         <td key={period.key}>
                           <button
                             className={`full-matrix-cell full-matrix-cell--${cell.status}`}
                             type="button"
+                            aria-label={[
+                              row.customerName,
+                              row.productName,
+                              row.productCode,
+                              row.warehouseName,
+                              displayDateRange(cell.periodStart, cell.periodEnd),
+                              demandLabel,
+                              `订单 ${ton(cell.customerOrderQtyTon)} 吨`,
+                              `计划 ${ton(cell.plannedQtyTon)} 吨`,
+                              `余量 ${ton(cell.projectedBalanceQtyTon)} 吨`,
+                            ].join(' · ')}
                             onClick={() => setSelected({ row, cell })}
                           >
                             <span className="full-matrix-cell__top">
@@ -383,7 +397,9 @@ export function FullMatrixPage({
                               <em>{cell.riskLevel ?? statusLabel(cell.status)}</em>
                             </span>
                             <span>{metricLabel(metric)} · 余量 {ton(cell.projectedBalanceQtyTon)} 吨</span>
-                            {plannedQty > 0 ? <span>计划量 {ton(cell.plannedQtyTon)} 吨</span> : null}
+                            <span className="full-matrix-cell__demand">{demandLabel}</span>
+                            <span>订单 {ton(cell.customerOrderQtyTon)} 吨 · 计划 {ton(cell.plannedQtyTon)} 吨</span>
+                            {plannedQty > orderQty ? <span>未下单计划 {ton(cell.uncoveredPlannedQtyTon)} 吨</span> : null}
                             {shortageQty > 0 ? <span>缺口 {ton(cell.shortageQtyTon)} 吨</span> : null}
                             {cell.openAlertCount > 0 ? <span>预警 {cell.openAlertCount}</span> : null}
                           </button>
@@ -400,7 +416,7 @@ export function FullMatrixPage({
 
       <DrillDrawer
         open={Boolean(selected)}
-        title={selected ? `${selected.row.customerName} / ${selected.row.productName} / ${selected.row.warehouseName}` : '全盘透视明细'}
+        title={selected ? `${selected.row.customerName} / ${selected.row.productName} (${selected.row.productCode}) / ${selected.row.warehouseName}` : '全盘透视明细'}
         onClose={() => setSelected(null)}
       >
         {selected ? (
@@ -408,7 +424,9 @@ export function FullMatrixPage({
             <div className="drawer-metrics">
               <div><span>周期</span><strong>{displayDateRange(selected.cell.periodStart, selected.cell.periodEnd)}</strong></div>
               <div><span>当前库存</span><strong>{ton(selected.row.currentInventoryQtyTon)} 吨</strong></div>
+              <div><span>客户需求</span><strong>{ton(selected.cell.projectedDemandQtyTon)} 吨</strong></div>
               <div><span>计划量</span><strong>{ton(selected.cell.plannedQtyTon)} 吨</strong></div>
+              <div><span>未下单计划</span><strong>{ton(selected.cell.uncoveredPlannedQtyTon)} 吨</strong></div>
               <div><span>安全计划</span><strong>{ton(selected.cell.bufferedPlannedQtyTon)} 吨</strong></div>
               <div><span>客户订单</span><strong>{ton(selected.cell.customerOrderQtyTon)} 吨</strong></div>
               <div><span>预测余量</span><strong>{ton(selected.cell.projectedBalanceQtyTon)} 吨</strong></div>

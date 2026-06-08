@@ -584,6 +584,11 @@
   line-height: 1.3;
 }
 
+.full-matrix-cell .full-matrix-cell__demand {
+  color: var(--color-heading);
+  font-weight: 800;
+}
+
 .full-matrix-cell--covered { background: var(--coverage-covered-bg); }
 .full-matrix-cell--warning { background: var(--coverage-warning-bg); }
 .full-matrix-cell--risk { background: var(--coverage-risk-bg); }
