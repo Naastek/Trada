@@ -69,3 +69,43 @@ export function canManageMasterData(user: CurrentUser): boolean {
   return user.role === 'admin' || user.role === 'planner'
 }
 
+export type CustomerScope = {
+  restricted: boolean
+  customerIds: string[]
+}
+
+export async function getCustomerScope(pool: Queryable, user: CurrentUser): Promise<CustomerScope> {
+  if (user.role === 'admin') return { restricted: false, customerIds: [] }
+  const result = await pool.query<{ customer_id: string }>(
+    `select customer_id
+     from user_customer_scopes
+     where user_id = $1
+     order by customer_id`,
+    [user.id],
+  )
+  const customerIds = result.rows.map((row) => row.customer_id)
+  return { restricted: customerIds.length > 0, customerIds }
+}
+
+export async function assertCanAccessCustomer(pool: Queryable, user: CurrentUser | undefined, customerId: string) {
+  if (!user) unauthorized()
+  const scope = await getCustomerScope(pool, user)
+  if (scope.restricted && !scope.customerIds.includes(customerId)) {
+    forbidden()
+  }
+}
+
+export async function customerScopeQuery(
+  pool: Queryable,
+  user: CurrentUser | undefined,
+  column: string,
+  params: unknown[] = [],
+): Promise<{ clause: string; params: unknown[] }> {
+  if (!user) unauthorized()
+  const scope = await getCustomerScope(pool, user)
+  if (!scope.restricted) return { clause: 'true', params }
+  if (scope.customerIds.length === 0) return { clause: 'false', params }
+  const scopedParams = [...params, ...scope.customerIds]
+  const placeholders = scope.customerIds.map((_, index) => `$${params.length + index + 1}`).join(', ')
+  return { clause: `${column} in (${placeholders})`, params: scopedParams }
+}

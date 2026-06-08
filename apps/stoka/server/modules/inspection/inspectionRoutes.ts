@@ -1,13 +1,25 @@
-import { Router } from 'express'
-import { requireAuth } from '../auth/permissions.js'
+import { Router, type Request } from 'express'
+import { assertCanAccessCustomer, getCustomerScope, requireAuth } from '../auth/permissions.js'
 import { getFullMatrix, getSkuTrend } from './inspectionService.js'
+
+async function scopedQuery(request: Request) {
+  const query: Record<string, unknown> = { ...request.query }
+  if (query.customerId) {
+    await assertCanAccessCustomer(request.pool, request.currentUser, String(query.customerId))
+  }
+  if (request.currentUser) {
+    const scope = await getCustomerScope(request.pool, request.currentUser)
+    if (scope.restricted) query.customerIds = scope.customerIds
+  }
+  return query
+}
 
 export function createInspectionRoutes() {
   const router = Router()
 
   router.get('/inspection/full-matrix', requireAuth, async (request, response, next) => {
     try {
-      response.json(await getFullMatrix(request.pool, request.query as Record<string, unknown>))
+      response.json(await getFullMatrix(request.pool, await scopedQuery(request)))
     } catch (error) {
       next(error)
     }
@@ -15,7 +27,7 @@ export function createInspectionRoutes() {
 
   router.get('/inspection/sku-trend', requireAuth, async (request, response, next) => {
     try {
-      response.json(await getSkuTrend(request.pool, request.query as Record<string, unknown>))
+      response.json(await getSkuTrend(request.pool, await scopedQuery(request)))
     } catch (error) {
       next(error)
     }

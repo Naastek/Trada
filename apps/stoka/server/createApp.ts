@@ -18,6 +18,7 @@ import { HttpError } from './shared/errors.js'
 import { loadCurrentUser } from './modules/auth/permissions.js'
 import { createAuthRoutes } from './modules/auth/authRoutes.js'
 import { findActiveUserByAuthUserId, findActiveUserByUsername } from './modules/auth/authService.js'
+import { createUserPreferencesRoutes } from './modules/userPreferences/userPreferencesRoutes.js'
 import { createMasterDataRoutes } from './modules/masterData/masterDataRoutes.js'
 import { createParameterRoutes } from './modules/parameters/parameterRoutes.js'
 import { createCustomerPlanRoutes } from './modules/customerPlan/customerPlanRoutes.js'
@@ -28,6 +29,7 @@ import { createCalculationRoutes } from './modules/calculation/calculationRoutes
 import { createCoverageRoutes } from './modules/coverage/coverageRoutes.js'
 import { createActualPickupRoutes } from './modules/actualPickup/actualPickupRoutes.js'
 import { createInspectionRoutes } from './modules/inspection/inspectionRoutes.js'
+import { createWarehouseInventoryRoutes } from './modules/warehouseInventory/warehouseInventoryRoutes.js'
 import { createBackupRoutes } from './modules/backup/backupRoutes.js'
 import { createOperationLogRoutes } from './modules/operationLog/operationLogRoutes.js'
 import { createPlatformAdminRoutes } from './modules/platformAdminRoutes.js'
@@ -219,6 +221,7 @@ export function createApp(options: CreateAppOptions = {}) {
     response.json({ ok: true })
   })
   app.use('/api', createAuthRoutes(authBridgeSecret, platformAuthMode))
+  app.use('/api', createUserPreferencesRoutes())
   app.use('/api', createMasterDataRoutes())
   app.use('/api', createParameterRoutes())
   app.use('/api', createCustomerPlanRoutes())
@@ -227,6 +230,7 @@ export function createApp(options: CreateAppOptions = {}) {
   app.use('/api', createBusinessCalendarRoutes())
   app.use('/api', createCalculationRoutes())
   app.use('/api', createCoverageRoutes())
+  app.use('/api', createWarehouseInventoryRoutes())
   app.use('/api', createActualPickupRoutes())
   app.use('/api', createInspectionRoutes())
   app.use('/api', createBackupRoutes())

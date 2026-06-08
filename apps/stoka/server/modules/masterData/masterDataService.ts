@@ -38,6 +38,16 @@ function statusValue(value: unknown, fallback = 'active'): string {
   return status
 }
 
+function booleanValue(value: unknown, fallback = false): boolean {
+  if (value === undefined || value === null || value === '') return fallback
+  if (typeof value === 'boolean') return value
+  if (typeof value === 'number') return value !== 0
+  const text = String(value).trim().toLowerCase()
+  if (['true', '1', 'yes', 'on'].includes(text)) return true
+  if (['false', '0', 'no', 'off'].includes(text)) return false
+  badRequest('布尔字段格式不正确')
+}
+
 function rejectCustomerSupplyStatus(value: unknown): void {
   if (value !== undefined && String(value) !== 'active') {
     badRequest('客户供应产品只表示当前供应，不支持停用状态；请删除供应关系')
@@ -50,6 +60,19 @@ function conversionRateFromWeight(boxWeightKg: number): string {
 
 function productSpecFromWeight(boxWeightKg: number): string {
   return `${boxWeightKg.toFixed(3).replace(/\.?0+$/, '')}kg/箱`
+}
+
+function stringList(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  const seen = new Set<string>()
+  const result: string[] = []
+  for (const item of value) {
+    const text = String(item ?? '').trim()
+    if (!text || seen.has(text)) continue
+    seen.add(text)
+    result.push(text)
+  }
+  return result
 }
 
 function canConnect(pool: Queryable): pool is Queryable & TransactionCapable {
@@ -129,13 +152,14 @@ export async function createProduct(pool: Queryable, userId: string | undefined,
     boxConversionRate: conversionRateFromWeight(boxWeightKg),
     shelfLifeDays: nullableNumber(input.shelfLifeDays),
     minProductionQty: nullableNumber(input.minProductionQty),
+    isSubstitutable: booleanValue(input.isSubstitutable),
     status: statusValue(input.status),
   }
   await pool.query(
     `insert into products
       (id, product_code, product_name, product_family, specification, box_weight_kg,
        box_conversion_rate, shelf_life_days, min_production_qty, is_substitutable, status)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, false, $10)`,
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
     [
       payload.id,
       payload.productCode,
@@ -146,6 +170,7 @@ export async function createProduct(pool: Queryable, userId: string | undefined,
       payload.boxConversionRate,
       payload.shelfLifeDays,
       payload.minProductionQty,
+      payload.isSubstitutable,
       payload.status,
     ],
   )
@@ -159,7 +184,7 @@ export async function updateProduct(
   id: string,
   input: Record<string, unknown>,
 ) {
-  const current = await pool.query<Record<string, string | number | null>>('select * from products where id = $1', [id])
+  const current = await pool.query<Record<string, string | number | boolean | null>>('select * from products where id = $1', [id])
   const oldValue = current.rows[0]
   if (!oldValue) notFound('产品不存在')
 
@@ -177,6 +202,7 @@ export async function updateProduct(
       input.shelfLifeDays === undefined ? oldValue.shelf_life_days : nullableNumber(input.shelfLifeDays),
     minProductionQty:
       input.minProductionQty === undefined ? oldValue.min_production_qty : nullableNumber(input.minProductionQty),
+    isSubstitutable: booleanValue(input.isSubstitutable, Boolean(oldValue.is_substitutable)),
     status: statusValue(input.status, String(oldValue.status)),
   }
   await pool.query(
@@ -189,7 +215,8 @@ export async function updateProduct(
          box_conversion_rate = $7,
          shelf_life_days = $8,
          min_production_qty = $9,
-         status = $10,
+         is_substitutable = $10,
+         status = $11,
          updated_at = now()
      where id = $1`,
     [
@@ -202,6 +229,7 @@ export async function updateProduct(
       payload.boxConversionRate,
       payload.shelfLifeDays,
       payload.minProductionQty,
+      payload.isSubstitutable,
       payload.status,
     ],
   )
@@ -303,6 +331,47 @@ export async function createCustomer(pool: Queryable, userId: string | undefined
   )
   await logOperation(pool, { userId, actionType: 'create', objectType: 'customer', objectId: id, newValue: payload })
   return payload
+}
+
+async function assertActiveProducts(pool: Queryable, productIds: string[]): Promise<void> {
+  if (productIds.length === 0) return
+  const placeholders = productIds.map((_, index) => `$${index + 1}`).join(', ')
+  const result = await pool.query<{ id: string }>(
+    `select id from products where id in (${placeholders}) and status = 'active'`,
+    productIds,
+  )
+  const activeIds = new Set(result.rows.map((row) => row.id))
+  const missing = productIds.filter((productId) => !activeIds.has(productId))
+  if (missing.length > 0) {
+    badRequest(`产品不存在或已停用：${missing.join('、')}`)
+  }
+}
+
+export async function createGuidedCustomer(
+  pool: Queryable,
+  userId: string | undefined,
+  input: Record<string, unknown>,
+) {
+  return withTransaction(pool, async (client) => {
+    const acceptedProductIds = stringList(input.acceptedProductIds ?? input.productIds)
+    if (acceptedProductIds.length === 0) {
+      badRequest('请至少选择一个认可产品')
+    }
+    await assertActiveProducts(client, acceptedProductIds)
+    const customer = await createCustomer(client, userId, input)
+    for (const productId of acceptedProductIds) {
+      await bindProductToCustomer(client, userId, productId, customer.id)
+    }
+    const result = { ...customer, acceptedProductIds }
+    await logOperation(client, {
+      userId,
+      actionType: 'configure_accepted_products',
+      objectType: 'customer',
+      objectId: customer.id,
+      newValue: result,
+    })
+    return result
+  })
 }
 
 export async function updateCustomer(
@@ -611,4 +680,54 @@ export async function deleteProductCustomerBinding(pool: Queryable, userId: stri
     newValue: { id, deleted: true },
   })
   return { id, deleted: true }
+}
+
+export async function replaceCustomerAcceptedProducts(
+  pool: Queryable,
+  userId: string | undefined,
+  customerId: string,
+  productIdsInput: unknown,
+) {
+  return withTransaction(pool, async (client) => {
+    const customer = await client.query('select 1 from customers where id = $1', [customerId])
+    if (customer.rowCount === 0) {
+      badRequest('客户不存在')
+    }
+
+    const productIds = stringList(productIdsInput)
+    if (productIds.length === 0) {
+      badRequest('请至少选择一个认可产品')
+    }
+    await assertActiveProducts(client, productIds)
+
+    const current = await client.query<{ id: string; product_id: string }>(
+      'select id, product_id from product_customer_bindings where customer_id = $1 order by product_id',
+      [customerId],
+    )
+    const desired = new Set(productIds)
+    const currentIds = new Set(current.rows.map((row) => row.product_id))
+    const oldValue = { customerId, acceptedProductIds: current.rows.map((row) => row.product_id) }
+
+    for (const binding of current.rows) {
+      if (!desired.has(binding.product_id)) {
+        await deleteProductCustomerBinding(client, userId, binding.id)
+      }
+    }
+    for (const productId of productIds) {
+      if (!currentIds.has(productId)) {
+        await bindProductToCustomer(client, userId, productId, customerId)
+      }
+    }
+
+    const result = { customerId, acceptedProductIds: productIds }
+    await logOperation(client, {
+      userId,
+      actionType: 'replace_accepted_products',
+      objectType: 'customer',
+      objectId: customerId,
+      oldValue,
+      newValue: result,
+    })
+    return result
+  })
 }

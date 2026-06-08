@@ -111,6 +111,10 @@ export function patchJson<T>(url: string, payload: Record<string, unknown>): Pro
   return requestJson<T>(url, { method: 'PATCH', body: JSON.stringify(payload) })
 }
 
+export function putJson<T>(url: string, payload: Record<string, unknown>): Promise<T> {
+  return requestJson<T>(url, { method: 'PUT', body: JSON.stringify(payload) })
+}
+
 export function deleteJson<T>(url: string): Promise<T> {
   return requestJson<T>(url, { method: 'DELETE' })
 }

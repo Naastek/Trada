@@ -34,6 +34,65 @@ describe('calculation engine', () => {
     expect(result.shortages[0].shortageQtyTon).toBe(100)
   })
 
+  it('uses customer accepted substitute products without double-counting inventory', () => {
+    const result = calculateAllocationPlan({
+      today: '2026-06-09',
+      demands: [
+        {
+          id: 'DEMAND-TASTIEN',
+          customerId: 'CUST-TASTIEN',
+          warehouseId: 'WH-001',
+          productId: 'SKU-TWY',
+          productFamily: '起酥油',
+          acceptedProductIds: ['SKU-TWY', 'SKU-ZWY'],
+          demandDate: '2026-06-20',
+          quantityTon: 120,
+          safetyStockRatio: 0,
+        },
+        {
+          id: 'DEMAND-A',
+          customerId: 'CUST-A',
+          warehouseId: 'WH-001',
+          productId: 'SKU-TWY',
+          productFamily: '起酥油',
+          acceptedProductIds: ['SKU-TWY'],
+          demandDate: '2026-06-20',
+          quantityTon: 70,
+          safetyStockRatio: 0,
+        },
+        {
+          id: 'DEMAND-B',
+          customerId: 'CUST-B',
+          warehouseId: 'WH-001',
+          productId: 'SKU-ZWY',
+          productFamily: '起酥油',
+          acceptedProductIds: ['SKU-ZWY'],
+          demandDate: '2026-06-20',
+          quantityTon: 50,
+          safetyStockRatio: 0,
+        },
+      ],
+      inventories: [
+        { id: 'INV-TWY', warehouseId: 'WH-001', productId: 'SKU-TWY', productFamily: '起酥油', availableQtyTon: 100 },
+        { id: 'INV-ZWY', warehouseId: 'WH-001', productId: 'SKU-ZWY', productFamily: '起酥油', availableQtyTon: 80 },
+      ],
+      shipments: [],
+    })
+
+    expect(result.shortages).toEqual([
+      expect.objectContaining({
+        demandId: 'DEMAND-TASTIEN',
+        productId: 'SKU-TWY',
+        allocatedQtyTon: 60,
+        shortageQtyTon: 60,
+      }),
+    ])
+    expect(result.allocations.filter((row) => row.demandId === 'DEMAND-TASTIEN')).toEqual([
+      expect.objectContaining({ productId: 'SKU-TWY', allocatedQtyTon: 30 }),
+      expect.objectContaining({ productId: 'SKU-ZWY', allocatedQtyTon: 30 }),
+    ])
+  })
+
   it('does not use another warehouse when the service warehouse is insufficient', () => {
     const result = calculateAllocationPlan({
       today: '2026-06-01',

@@ -1,0 +1,146 @@
+// @vitest-environment node
+import request from 'supertest'
+import { describe, expect, it } from 'vitest'
+import { createSeededTestApp } from '../fixtures/testApp'
+
+async function login(app: Parameters<typeof request.agent>[0], username: string, password: string) {
+  const agent = request.agent(app)
+  await agent.post('/api/auth/login').send({ username, password }).expect(200)
+  return agent
+}
+
+describe('user customer preferences', () => {
+  it('lets admins assign scoped customers and users choose a default customer', async () => {
+    const { app } = await createSeededTestApp()
+    const admin = await login(app, 'admin', 'Admin123!')
+    const planner = await login(app, 'jessie', 'hwscjessie123321@#')
+
+    const scope = await admin
+      .put('/api/user-preferences/customer-scope')
+      .send({ userId: 'USER-JESSIE', customerIds: ['CUST-001'] })
+      .expect(200)
+    expect(scope.body).toMatchObject({
+      userId: 'USER-JESSIE',
+      customerScope: { restricted: true, customerIds: ['CUST-001'] },
+    })
+
+    await planner
+      .put('/api/user-preferences/default-customer')
+      .send({ customerId: 'CUST-001' })
+      .expect(200)
+
+    const me = await planner.get('/api/me').expect(200)
+    expect(me.body.user).toMatchObject({
+      id: 'USER-JESSIE',
+      defaultCustomerId: 'CUST-001',
+      customerScope: { restricted: true, customerIds: ['CUST-001'] },
+    })
+  })
+
+  it('filters scoped user customer data and rejects out-of-scope writes', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const admin = await login(app, 'admin', 'Admin123!')
+
+    await admin
+      .put('/api/user-preferences/customer-scope')
+      .send({ userId: 'USER-JESSIE', customerIds: ['CUST-001'] })
+      .expect(200)
+
+    await admin
+      .post('/api/customer-plans')
+      .send({
+        id: 'PLAN-SCOPE-CUST-001',
+        customerId: 'CUST-001',
+        productId: 'SKU-001',
+        planStartDate: '2026-06-20',
+        planEndDate: '2026-06-20',
+        totalQtyTon: 16,
+        planningBufferPct: 100,
+        splits: [{ warehouseId: 'WH-001', splitQtyTon: 16 }],
+      })
+      .expect(201)
+    await admin
+      .post('/api/customer-plans')
+      .send({
+        id: 'PLAN-SCOPE-CUST-002',
+        customerId: 'CUST-002',
+        productId: 'SKU-002',
+        planStartDate: '2026-06-20',
+        planEndDate: '2026-06-20',
+        totalQtyTon: 16,
+        planningBufferPct: 100,
+        splits: [{ warehouseId: 'WH-001', splitQtyTon: 16 }],
+      })
+      .expect(201)
+    await pool.query(
+      `insert into alerts
+        (id, alert_type, risk_level, warehouse_id, product_id, affected_qty_ton, affected_date, reason, suggested_action, status)
+       values ('ALERT-SCOPE-GENERIC-SKU-001', 'inventory_runway', 'P2', 'WH-001', 'SKU-001', 8, '2026-06-20', '产品级库存告警', '安排入仓', 'open')`,
+    )
+
+    const planner = await login(app, 'jessie', 'hwscjessie123321@#')
+    const customers = await planner.get('/api/customers').expect(200)
+    expect(customers.body.rows.map((row: { id: string }) => row.id)).toEqual(['CUST-001'])
+
+    const plans = await planner.get('/api/customer-plans').expect(200)
+    expect(plans.body.rows.map((row: { id: string }) => row.id)).toEqual(['PLAN-SCOPE-CUST-001'])
+
+    const templates = await planner.get('/api/customer-plan-split-templates').expect(200)
+    expect(templates.body.rows.map((row: { customerId: string }) => row.customerId)).toEqual(['CUST-001'])
+
+    await planner
+      .post('/api/customer-plans')
+      .send({
+        id: 'PLAN-SCOPE-DENIED',
+        customerId: 'CUST-002',
+        productId: 'SKU-002',
+        planStartDate: '2026-06-21',
+        planEndDate: '2026-06-21',
+        totalQtyTon: 16,
+        planningBufferPct: 100,
+        splits: [{ warehouseId: 'WH-001', splitQtyTon: 16 }],
+      })
+      .expect(403)
+
+    const adminTemplates = await admin.get('/api/customer-plan-split-templates').expect(200)
+    const outOfScopeTemplate = adminTemplates.body.rows.find((row: { customerId: string }) => row.customerId === 'CUST-002')
+    expect(outOfScopeTemplate).toBeTruthy()
+    await planner.delete(`/api/customer-plan-split-templates/${outOfScopeTemplate.id}`).expect(403)
+
+    await planner.patch('/api/product-customer-bindings/PCB-SKU-002-CUST-002').send({}).expect(403)
+    await planner.delete('/api/product-customer-bindings/PCB-SKU-002-CUST-002').expect(403)
+
+    const fullMatrix = await planner
+      .get('/api/inspection/full-matrix?from=2026-06-01&to=2026-06-30&grain=week')
+      .expect(200)
+    expect(fullMatrix.body.rows.map((row: { customerId: string }) => row.customerId)).toEqual(['CUST-001'])
+    const scopedMatrixRow = fullMatrix.body.rows[0]
+    expect(Object.values(scopedMatrixRow.cells).some((cell) => Number((cell as { openAlertCount: number }).openAlertCount) > 0))
+      .toBe(true)
+
+    const scopedTrend = await planner
+      .get('/api/inspection/sku-trend?from=2026-06-20&to=2026-06-20&productId=SKU-002')
+      .expect(200)
+    expect(scopedTrend.body.points[0].plannedQtyTon).toBe('0.000')
+    await planner
+      .get('/api/inspection/sku-trend?from=2026-06-20&to=2026-06-20&productId=SKU-002&customerId=CUST-002')
+      .expect(403)
+
+    await admin.post('/api/calculation/run').send({ today: '2026-06-01' }).expect(200)
+    await pool.query(
+      `insert into alerts
+        (id, alert_type, risk_level, warehouse_id, product_id, affected_qty_ton, affected_date, reason, suggested_action, status)
+       values ('ALERT-SCOPE-GENERIC-SKU-001-AFTER-CALC', 'inventory_runway', 'P2', 'WH-001', 'SKU-001', 8, '2026-06-20', '产品级库存告警', '安排入仓', 'open')`,
+    )
+    const scopedCoverage = await planner
+      .get('/api/coverage/overview?lens=warehouse_product&period=custom&from=2026-06-20&to=2026-06-20')
+      .expect(200)
+    const scopedCoverageRow = scopedCoverage.body.rows.find((row: { productId: string }) => row.productId === 'SKU-001')
+    expect(scopedCoverageRow?.cells.custom.openAlertCount).toBeGreaterThan(0)
+
+    const shortage = await admin.get('/api/shortages').expect(200)
+    const outOfScopeShortage = shortage.body.rows.find((row: { customer_id: string }) => row.customer_id === 'CUST-002')
+    expect(outOfScopeShortage).toBeTruthy()
+    await planner.patch(`/api/shortage-worklist/${outOfScopeShortage.id}`).send({ status: 'in_progress' }).expect(403)
+  })
+})

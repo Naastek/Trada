@@ -243,6 +243,14 @@ export async function listActualPickups(pool: Queryable, filters: Record<string,
       clauses.push(`${column} = $${params.length}`)
     }
   }
+  if (Array.isArray(filters.customerIds) && filters.customerIds.length > 0) {
+    const customerIds = filters.customerIds.map((value) => String(value)).filter(Boolean)
+    if (customerIds.length > 0) {
+      const placeholders = customerIds.map((_, index) => `$${params.length + index + 1}`).join(', ')
+      params.push(...customerIds)
+      clauses.push(`customer_id in (${placeholders})`)
+    }
+  }
   const result = await pool.query<ActualPickupRow>(
     `select *
      from actual_pickups

@@ -206,6 +206,56 @@ button {
   box-shadow: 0 0 0 3px rgba(16, 54, 44, 0.08);
 }
 
+.field--checkbox {
+  align-content: start;
+}
+
+.field--checkbox input {
+  width: 18px;
+  min-height: 18px;
+  padding: 0;
+}
+
+.choice-grid {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+
+.choice-grid--products {
+  margin-bottom: 10px;
+}
+
+.choice-row {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 4px 8px;
+  align-items: center;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border-panel);
+  border-radius: 6px;
+  background: var(--color-surface);
+  font-size: 13px;
+}
+
+.choice-row input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+
+.choice-row span,
+.choice-row small {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.choice-row small {
+  grid-column: 2;
+  color: var(--color-text-muted);
+}
+
 .inline-error {
   margin: 0;
   color: var(--color-danger);

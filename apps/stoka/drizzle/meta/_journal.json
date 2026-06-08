@@ -148,6 +148,13 @@
       "when": 1780905600000,
       "tag": "0020_query_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1780992000000,
+      "tag": "0021_substitutable_inventory_scope",
+      "breakpoints": true
     }
   ]
 }

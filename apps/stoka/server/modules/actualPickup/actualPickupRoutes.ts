@@ -1,7 +1,7 @@
 import { Router, type Response } from 'express'
 import multer from 'multer'
 import { badRequest } from '../../shared/errors.js'
-import { requireAuth, requireRole } from '../auth/permissions.js'
+import { assertCanAccessCustomer, getCustomerScope, requireAuth, requireRole } from '../auth/permissions.js'
 import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
 import {
   createCustomerOrder,
@@ -29,6 +29,29 @@ function queryCustomerId(value: unknown) {
   return customerId
 }
 
+async function scopedFilters(request: Parameters<typeof withAutomaticCalculation>[0]) {
+  const filters: Record<string, unknown> = { ...request.query }
+  if (filters.customerId) {
+    await assertCanAccessCustomer(request.pool, request.currentUser, String(filters.customerId))
+  }
+  if (request.currentUser) {
+    const scope = await getCustomerScope(request.pool, request.currentUser)
+    if (scope.restricted) filters.customerIds = scope.customerIds
+  }
+  return filters
+}
+
+async function assertCurrentOrderCustomerScope(request: Parameters<typeof withAutomaticCalculation>[0], orderId: string) {
+  const result = await request.pool.query<{ customer_id: string }>(
+    "select customer_id from actual_pickups where id = $1 and status <> 'deleted'",
+    [orderId],
+  )
+  const customerId = result.rows[0]?.customer_id
+  if (customerId) {
+    await assertCanAccessCustomer(request.pool, request.currentUser, customerId)
+  }
+}
+
 export function createActualPickupRoutes() {
   const router = Router()
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } })
@@ -36,7 +59,7 @@ export function createActualPickupRoutes() {
 
   router.get('/customer-orders', requireAuth, async (request, response, next) => {
     try {
-      response.json({ rows: await listActualPickups(request.pool, request.query as Record<string, unknown>) })
+      response.json({ rows: await listActualPickups(request.pool, await scopedFilters(request)) })
     } catch (error) {
       next(error)
     }
@@ -44,6 +67,7 @@ export function createActualPickupRoutes() {
 
   router.post('/customer-orders/feasibility', requireAuth, async (request, response, next) => {
     try {
+      await assertCanAccessCustomer(request.pool, request.currentUser, String(request.body?.customerId ?? ''))
       response.json(await getActualPickupFeasibility(request.pool, request.body ?? {}))
     } catch (error) {
       next(error)
@@ -53,6 +77,7 @@ export function createActualPickupRoutes() {
   router.get('/customer-orders/template', ...manage, async (request, response, next) => {
     try {
       const customerId = queryCustomerId(request.query.customerId)
+      await assertCanAccessCustomer(request.pool, request.currentUser, customerId)
       const buffer = await createActualPickupTemplateWorkbook(request.pool, customerId)
       sendXlsx(response, buffer, `stoka-customer-order-template-${customerId}.xlsx`)
     } catch (error) {
@@ -67,6 +92,7 @@ export function createActualPickupRoutes() {
         return
       }
       const customerId = queryCustomerId(request.query.customerId)
+      await assertCanAccessCustomer(request.pool, request.currentUser, customerId)
       response.json(await previewActualPickupImport(request.pool, customerId, request.file.buffer))
     } catch (error) {
       next(error)
@@ -80,6 +106,7 @@ export function createActualPickupRoutes() {
         return
       }
       const customerId = queryCustomerId(request.query.customerId)
+      await assertCanAccessCustomer(request.pool, request.currentUser, customerId)
       response.json(await withAutomaticCalculation(request, await confirmActualPickupImport(request.pool, request.currentUser?.id, customerId, request.file.buffer)))
     } catch (error) {
       next(error)
@@ -88,6 +115,7 @@ export function createActualPickupRoutes() {
 
   router.post('/customer-orders', ...manage, async (request, response, next) => {
     try {
+      await assertCanAccessCustomer(request.pool, request.currentUser, String(request.body?.customerId ?? ''))
       response.status(201).json(await withAutomaticCalculation(request, {
         row: await createCustomerOrder(request.pool, request.currentUser?.id, request.body ?? {}),
       }))
@@ -98,6 +126,10 @@ export function createActualPickupRoutes() {
 
   router.patch('/customer-orders/:id', ...manage, async (request, response, next) => {
     try {
+      await assertCurrentOrderCustomerScope(request, String(request.params.id))
+      if (request.body?.customerId) {
+        await assertCanAccessCustomer(request.pool, request.currentUser, String(request.body.customerId))
+      }
       response.json(await withAutomaticCalculation(request, {
         row: await updateCustomerOrder(request.pool, request.currentUser?.id, String(request.params.id), request.body ?? {}),
       }))
@@ -108,6 +140,7 @@ export function createActualPickupRoutes() {
 
   router.delete('/customer-orders/:id', ...manage, async (request, response, next) => {
     try {
+      await assertCurrentOrderCustomerScope(request, String(request.params.id))
       response.json(await withAutomaticCalculation(request, {
         row: await deleteCustomerOrder(request.pool, request.currentUser?.id, String(request.params.id)),
       }))

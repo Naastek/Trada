@@ -1,0 +1,462 @@
+import { addDays, dateOnly, isDateOnly, today as currentDate } from '../../shared/dates.js'
+import { badRequest } from '../../shared/errors.js'
+import { toFixedTon, toNumber } from '../../shared/numbers.js'
+import type { Queryable } from '../../shared/types.js'
+import { planSubstitutableAllocation, type SubstitutionDemandInput, type SubstitutionSupplyInput } from '../substitution/substitutionPlanner.js'
+
+type ProductRow = {
+  id: string
+  product_code: string
+  product_name: string
+  product_family: string
+  is_substitutable: boolean
+}
+
+type WarehouseRow = {
+  id: string
+  warehouse_code: string
+  warehouse_name: string
+}
+
+type CustomerRow = {
+  id: string
+  customer_name: string
+}
+
+type BindingRow = {
+  customer_id: string
+  product_id: string
+  product_family: string
+  is_substitutable: boolean
+}
+
+type InventoryRow = {
+  id: string
+  warehouse_id: string
+  product_id: string
+  on_hand_qty_ton: string
+  available_qty_ton: string
+  allocated_qty_ton: string
+  frozen_qty_ton: string
+  safety_stock_qty_ton: string
+}
+
+type ShipmentRow = {
+  id: string
+  warehouse_id: string
+  product_id: string
+  quantity_ton: string
+  available_date: unknown
+}
+
+type DemandRow = {
+  id: string
+  customer_id: string
+  warehouse_id: string
+  product_id: string
+  demand_date: unknown
+  buffered_qty_ton: string
+}
+
+type ProductMetric = {
+  currentOnHandQtyTon: number
+  currentAvailableQtyTon: number
+  currentAllocatedQtyTon: number
+  frozenQtyTon: number
+  safetyStockQtyTon: number
+  futureInboundQtyTon: number
+}
+
+type DemandCustomerMetric = {
+  customerId: string
+  requiredQtyTon: number
+  allocatedQtyTon: number
+  shortageQtyTon: number
+  nearestShortageDate: string | null
+  acceptedProductIds: Set<string>
+}
+
+function optionDate(value: unknown): string {
+  return isDateOnly(value) ? value : currentDate()
+}
+
+function optionHorizonDays(value: unknown): number {
+  const parsed = Number(value ?? 90)
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 365) {
+    badRequest('horizonDays 必须是 1 到 365 之间的整数')
+  }
+  return parsed
+}
+
+function productKey(warehouseId: string, productId: string) {
+  return `${warehouseId}::${productId}`
+}
+
+function customerFamilyKey(customerId: string, productFamily: string) {
+  return `${customerId}::${productFamily}`
+}
+
+function blankMetrics(): ProductMetric {
+  return {
+    currentOnHandQtyTon: 0,
+    currentAvailableQtyTon: 0,
+    currentAllocatedQtyTon: 0,
+    frozenQtyTon: 0,
+    safetyStockQtyTon: 0,
+    futureInboundQtyTon: 0,
+  }
+}
+
+function addMetric(metrics: Map<string, ProductMetric>, key: string, updater: (metric: ProductMetric) => void) {
+  const metric = metrics.get(key) ?? blankMetrics()
+  updater(metric)
+  metrics.set(key, metric)
+}
+
+function acceptedProductIdsFor(input: {
+  customerId: string
+  productId: string
+  productById: Map<string, ProductRow>
+  acceptedByCustomerFamily: Map<string, string[]>
+}) {
+  const product = input.productById.get(input.productId)
+  if (!product?.is_substitutable) return [input.productId]
+  const accepted = input.acceptedByCustomerFamily.get(customerFamilyKey(input.customerId, product.product_family)) ?? []
+  return accepted.includes(input.productId) ? accepted : [input.productId, ...accepted]
+}
+
+function addDemandCustomer(
+  demandCustomers: Map<string, DemandCustomerMetric>,
+  customerId: string,
+  acceptedProductIds: string[],
+  requiredQtyTon: number,
+  allocatedQtyTon: number,
+  shortageQtyTon: number,
+  demandDate: string,
+) {
+  const current = demandCustomers.get(customerId) ?? {
+    customerId,
+    requiredQtyTon: 0,
+    allocatedQtyTon: 0,
+    shortageQtyTon: 0,
+    nearestShortageDate: null,
+    acceptedProductIds: new Set<string>(),
+  }
+  current.requiredQtyTon += requiredQtyTon
+  current.allocatedQtyTon += allocatedQtyTon
+  current.shortageQtyTon += shortageQtyTon
+  if (shortageQtyTon > 0 && (!current.nearestShortageDate || demandDate < current.nearestShortageDate)) {
+    current.nearestShortageDate = demandDate
+  }
+  acceptedProductIds.forEach((productId) => current.acceptedProductIds.add(productId))
+  demandCustomers.set(customerId, current)
+}
+
+export async function getWarehouseInventoryOverview(
+  pool: Queryable,
+  options: { today?: unknown; horizonDays?: unknown; customerIds?: unknown } = {},
+) {
+  const today = optionDate(options.today)
+  const horizonEnd = addDays(today, optionHorizonDays(options.horizonDays) - 1)
+  const scopedCustomerIds = Array.isArray(options.customerIds)
+    ? options.customerIds.map((value) => String(value)).filter(Boolean)
+    : null
+  const scopedCustomerSet = scopedCustomerIds ? new Set(scopedCustomerIds) : null
+  const [products, warehouses, customers, bindings, inventories, shipments, demands] = await Promise.all([
+    pool.query<ProductRow>(
+      `select id, product_code, product_name, product_family, is_substitutable
+       from products
+       where status = 'active'
+       order by product_code`,
+    ),
+    pool.query<WarehouseRow>(
+      `select id, warehouse_code, warehouse_name
+       from warehouses
+       where status = 'active'
+       order by warehouse_code`,
+    ),
+    pool.query<CustomerRow>(
+      `select id, customer_name
+       from customers
+       order by customer_code`,
+    ),
+    pool.query<BindingRow>(
+      `select pcb.customer_id, pcb.product_id, p.product_family, p.is_substitutable
+       from product_customer_bindings pcb
+       join products p on p.id = pcb.product_id and p.status = 'active'
+       join customers c on c.id = pcb.customer_id
+       order by pcb.product_id, pcb.customer_id`,
+    ),
+    pool.query<InventoryRow>(
+      `select i.id, i.warehouse_id, i.product_id, i.on_hand_qty_ton, i.available_qty_ton,
+              i.allocated_qty_ton, i.frozen_qty_ton, i.safety_stock_qty_ton
+       from inventories i
+       join products p on p.id = i.product_id and p.status = 'active'
+       join warehouses w on w.id = i.warehouse_id and w.status = 'active'
+       where i.status = 'normal'
+       order by i.warehouse_id, i.product_id, i.id`,
+    ),
+    pool.query<ShipmentRow>(
+      `select s.id,
+              s.target_warehouse_id as warehouse_id,
+              s.product_id,
+              s.quantity_ton,
+              coalesce(s.expected_warehouse_date, s.expected_available_date) as available_date
+       from shipments s
+       join products p on p.id = s.product_id and p.status = 'active'
+       join warehouses w on w.id = s.target_warehouse_id and w.status = 'active'
+       where s.status not in ('cancelled', 'deleted')
+         and coalesce(s.expected_warehouse_date, s.expected_available_date) <= $1
+       order by available_date, s.product_id, s.id`,
+      [horizonEnd],
+    ),
+    pool.query<DemandRow>(
+      `select s.id,
+              s.customer_id,
+              s.warehouse_id,
+              s.product_id,
+              p.plan_start_date as demand_date,
+              s.buffered_qty_ton
+       from customer_plan_splits s
+       join customer_plans p on p.id = s.plan_id and p.status = 'active'
+       join products product on product.id = s.product_id and product.status = 'active'
+       join warehouses w on w.id = s.warehouse_id and w.status = 'active'
+       join customers c on c.id = s.customer_id
+       join product_customer_bindings pcb on pcb.customer_id = s.customer_id and pcb.product_id = s.product_id
+       where p.plan_start_date >= $1
+         and p.plan_start_date <= $2
+       order by p.plan_start_date, s.customer_id, s.warehouse_id, s.product_id, s.id`,
+      [today, horizonEnd],
+    ),
+  ])
+
+  const productById = new Map(products.rows.map((product) => [product.id, product]))
+  const warehouseById = new Map(warehouses.rows.map((warehouse) => [warehouse.id, warehouse]))
+  const customerById = new Map(customers.rows.map((customer) => [customer.id, customer]))
+  const acceptedByCustomerFamily = new Map<string, string[]>()
+  const acceptedCustomersByProduct = new Map<string, Set<string>>()
+  for (const binding of bindings.rows.filter((row) => !scopedCustomerSet || scopedCustomerSet.has(row.customer_id))) {
+    const customerIds = acceptedCustomersByProduct.get(binding.product_id) ?? new Set<string>()
+    customerIds.add(binding.customer_id)
+    acceptedCustomersByProduct.set(binding.product_id, customerIds)
+    if (!binding.is_substitutable) continue
+    const key = customerFamilyKey(binding.customer_id, binding.product_family)
+    acceptedByCustomerFamily.set(key, [...(acceptedByCustomerFamily.get(key) ?? []), binding.product_id])
+  }
+
+  const metrics = new Map<string, ProductMetric>()
+  const rowKeys = new Set<string>()
+  const supplies: SubstitutionSupplyInput[] = []
+  for (const inventory of inventories.rows) {
+    const product = productById.get(inventory.product_id)
+    if (!product) continue
+    const key = productKey(inventory.warehouse_id, inventory.product_id)
+    rowKeys.add(key)
+    addMetric(metrics, key, (metric) => {
+      metric.currentOnHandQtyTon += toNumber(inventory.on_hand_qty_ton)
+      metric.currentAvailableQtyTon += toNumber(inventory.available_qty_ton)
+      metric.currentAllocatedQtyTon += toNumber(inventory.allocated_qty_ton)
+      metric.frozenQtyTon += toNumber(inventory.frozen_qty_ton)
+      metric.safetyStockQtyTon += toNumber(inventory.safety_stock_qty_ton)
+    })
+    supplies.push({
+      sourceId: inventory.id,
+      sourceType: 'current_inventory',
+      warehouseId: inventory.warehouse_id,
+      productId: inventory.product_id,
+      productFamily: product.product_family,
+      availableDate: today,
+      qtyTon: toNumber(inventory.available_qty_ton),
+    })
+  }
+
+  for (const shipment of shipments.rows) {
+    const product = productById.get(shipment.product_id)
+    if (!product) continue
+    const availableDate = dateOnly(shipment.available_date)
+    const key = productKey(shipment.warehouse_id, shipment.product_id)
+    rowKeys.add(key)
+    addMetric(metrics, key, (metric) => {
+      metric.futureInboundQtyTon += toNumber(shipment.quantity_ton)
+    })
+    supplies.push({
+      sourceId: shipment.id,
+      sourceType: 'shipment',
+      warehouseId: shipment.warehouse_id,
+      productId: shipment.product_id,
+      productFamily: product.product_family,
+      availableDate,
+      qtyTon: toNumber(shipment.quantity_ton),
+    })
+  }
+
+  const plannerDemands: SubstitutionDemandInput[] = []
+  for (const demand of demands.rows.filter((row) => !scopedCustomerSet || scopedCustomerSet.has(row.customer_id))) {
+    const product = productById.get(demand.product_id)
+    if (!product) continue
+    rowKeys.add(productKey(demand.warehouse_id, demand.product_id))
+    plannerDemands.push({
+      id: demand.id,
+      customerId: demand.customer_id,
+      warehouseId: demand.warehouse_id,
+      requestedProductId: demand.product_id,
+      productFamily: product.product_family,
+      demandDate: dateOnly(demand.demand_date),
+      qtyTon: toNumber(demand.buffered_qty_ton),
+      acceptedProductIds: acceptedProductIdsFor({
+        customerId: demand.customer_id,
+        productId: demand.product_id,
+        productById,
+        acceptedByCustomerFamily,
+      }),
+    })
+  }
+
+  const planned = planSubstitutableAllocation({ today, supplies, demands: plannerDemands })
+  const demandCustomersByKey = new Map<string, Map<string, DemandCustomerMetric>>()
+  for (const result of planned.demandResults) {
+    const key = productKey(result.warehouseId, result.requestedProductId)
+    const customersForRow = demandCustomersByKey.get(key) ?? new Map<string, DemandCustomerMetric>()
+    addDemandCustomer(
+      customersForRow,
+      result.customerId,
+      result.acceptedProductIds,
+      result.requiredQtyTon,
+      result.allocatedQtyTon,
+      result.shortageQtyTon,
+      result.demandDate,
+    )
+    demandCustomersByKey.set(key, customersForRow)
+  }
+
+  const rows = [...rowKeys].map((key) => {
+    const [warehouseId, productId] = key.split('::')
+    const product = productById.get(productId)
+    const warehouse = warehouseById.get(warehouseId)
+    const metric = metrics.get(key) ?? blankMetrics()
+    const shortages = planned.shortages.filter((shortage) =>
+      shortage.warehouseId === warehouseId && shortage.requestedProductId === productId,
+    )
+    const currentShortageQtyTon = shortages
+      .filter((shortage) => shortage.demandDate <= today)
+      .reduce((sum, shortage) => sum + shortage.shortageQtyTon, 0)
+    const futureShortageQtyTon = shortages
+      .filter((shortage) => shortage.demandDate > today)
+      .reduce((sum, shortage) => sum + shortage.shortageQtyTon, 0)
+    const nearestShortage = shortages
+      .sort((left, right) => {
+        if (left.demandDate !== right.demandDate) return left.demandDate.localeCompare(right.demandDate)
+        return left.customerId.localeCompare(right.customerId)
+      })[0]
+    const nearestCustomer = nearestShortage ? customerById.get(nearestShortage.customerId) : undefined
+    const riskLevel = currentShortageQtyTon > 0 ? 'critical' : futureShortageQtyTon > 0 ? 'warning' : 'ok'
+    return {
+      warehouseId,
+      warehouseCode: warehouse?.warehouse_code ?? warehouseId,
+      warehouseName: warehouse?.warehouse_name ?? warehouseId,
+      productId,
+      productCode: product?.product_code ?? productId,
+      productName: product?.product_name ?? productId,
+      productFamily: product?.product_family ?? productId,
+      isSubstitutable: Boolean(product?.is_substitutable),
+      currentOnHandQtyTon: toFixedTon(metric.currentOnHandQtyTon),
+      currentAvailableQtyTon: toFixedTon(metric.currentAvailableQtyTon),
+      currentAllocatedQtyTon: toFixedTon(metric.currentAllocatedQtyTon),
+      frozenQtyTon: toFixedTon(metric.frozenQtyTon),
+      safetyStockQtyTon: toFixedTon(metric.safetyStockQtyTon),
+      futureInboundQtyTon: toFixedTon(metric.futureInboundQtyTon),
+      currentShortageQtyTon: toFixedTon(currentShortageQtyTon),
+      futureShortageQtyTon: toFixedTon(futureShortageQtyTon),
+      nearestShortageDate: nearestShortage?.demandDate ?? null,
+      nearestShortageCustomerId: nearestShortage?.customerId ?? null,
+      nearestShortageCustomerName: nearestCustomer?.customer_name ?? null,
+      riskLevel,
+      acceptedCustomers: [...(acceptedCustomersByProduct.get(productId) ?? new Set<string>())]
+        .sort()
+        .map((customerId) => ({
+          customerId,
+          customerName: customerById.get(customerId)?.customer_name ?? customerId,
+        })),
+      demandCustomers: [...(demandCustomersByKey.get(key)?.values() ?? [])]
+        .sort((left, right) => left.customerId.localeCompare(right.customerId))
+        .map((customer) => ({
+          customerId: customer.customerId,
+          customerName: customerById.get(customer.customerId)?.customer_name ?? customer.customerId,
+          requiredQtyTon: toFixedTon(customer.requiredQtyTon),
+          allocatedQtyTon: toFixedTon(customer.allocatedQtyTon),
+          shortageQtyTon: toFixedTon(customer.shortageQtyTon),
+          nearestShortageDate: customer.nearestShortageDate,
+          acceptedProductIds: [...customer.acceptedProductIds].sort(),
+        })),
+      suggestedAction: nearestShortage
+        ? `${nearestShortage.demandDate}前为${nearestCustomer?.customer_name ?? nearestShortage.customerId}补足${toFixedTon(nearestShortage.shortageQtyTon)}吨，优先安排同类认可产品入仓。`
+        : '当前至预测窗口内库存满足已录入客户计划。',
+    }
+  })
+
+  rows.sort((left, right) => {
+    if (left.warehouseCode !== right.warehouseCode) return left.warehouseCode.localeCompare(right.warehouseCode)
+    if (left.riskLevel !== right.riskLevel) {
+      const order = { critical: 0, warning: 1, ok: 2 }
+      return order[left.riskLevel as keyof typeof order] - order[right.riskLevel as keyof typeof order]
+    }
+    return left.productCode.localeCompare(right.productCode)
+  })
+  return { today, horizonEnd, rows }
+}
+
+type SavedCustomerPlan = {
+  id: string
+  customerId: string
+  productId: string
+  splits?: Array<{
+    warehouseId?: string
+    mappedWarehouseId?: string
+    productId?: string
+  }>
+}
+
+export async function getForecastWarningsForCustomerPlan(
+  pool: Queryable,
+  plan: SavedCustomerPlan,
+  options: { today?: unknown; horizonDays?: unknown } = {},
+) {
+  const overview = await getWarehouseInventoryOverview(pool, {
+    today: options.today,
+    horizonDays: options.horizonDays ?? 180,
+  })
+  const warnings = []
+  const splitKeys = new Set(
+    (plan.splits ?? []).map((split) => productKey(String(split.warehouseId ?? split.mappedWarehouseId ?? ''), String(split.productId ?? plan.productId))),
+  )
+  for (const row of overview.rows) {
+    if (!splitKeys.has(productKey(row.warehouseId, row.productId))) continue
+    const demandCustomer = row.demandCustomers.find((customer) => customer.customerId === plan.customerId)
+    if (!demandCustomer || Number(demandCustomer.shortageQtyTon) <= 0) continue
+    warnings.push({
+      planId: plan.id,
+      customerId: plan.customerId,
+      customerName: demandCustomer.customerName,
+      warehouseId: row.warehouseId,
+      warehouseName: row.warehouseName,
+      productId: row.productId,
+      productName: row.productName,
+      productFamily: row.productFamily,
+      riskLevel: demandCustomer.nearestShortageDate && demandCustomer.nearestShortageDate <= overview.today ? 'critical' : 'warning',
+      shortageDate: demandCustomer.nearestShortageDate ?? row.nearestShortageDate,
+      latestWarehouseDate: demandCustomer.nearestShortageDate ?? row.nearestShortageDate,
+      requiredQtyTon: demandCustomer.requiredQtyTon,
+      allocatedQtyTon: demandCustomer.allocatedQtyTon,
+      shortageQtyTon: demandCustomer.shortageQtyTon,
+      suggestedProductIds: demandCustomer.acceptedProductIds,
+      suggestedAction: `${demandCustomer.nearestShortageDate ?? row.nearestShortageDate ?? '预测窗口内'}前安排${row.productFamily}认可 SKU 入仓，预计缺口${demandCustomer.shortageQtyTon}吨。`,
+    })
+  }
+  warnings.sort((left, right) => {
+    const leftDate = left.shortageDate ?? '9999-12-31'
+    const rightDate = right.shortageDate ?? '9999-12-31'
+    if (leftDate !== rightDate) return leftDate.localeCompare(rightDate)
+    return left.productId.localeCompare(right.productId)
+  })
+  return warnings
+}

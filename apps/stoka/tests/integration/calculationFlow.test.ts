@@ -100,6 +100,161 @@ describe('calculation flow', () => {
     expect(result.body.rows[0].shortageQtyTon).toBe('100.000')
   })
 
+  it('calculates customer plan shortage using accepted substitutable products across customers', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await pool.query('delete from actual_pickups')
+    await pool.query('delete from shipments')
+    await pool.query('delete from inventories')
+    await pool.query('delete from customer_plans')
+    await pool.query('delete from product_customer_bindings')
+    await pool.query(
+      `insert into customers (id, customer_code, customer_name)
+       values ('CUST-A', 'CUST-A', '客户A')
+       on conflict (id) do nothing`,
+    )
+    await pool.query(
+      `update products
+       set product_family = '起酥油', is_substitutable = true
+       where id in ('SKU-001', 'SKU-002')`,
+    )
+    await pool.query(
+      `insert into product_customer_bindings (id, product_id, customer_id)
+       values
+        ('PCB-SUB-TASTIEN-TWY', 'SKU-001', 'CUST-001'),
+        ('PCB-SUB-TASTIEN-ZWY', 'SKU-002', 'CUST-001'),
+        ('PCB-SUB-A-TWY', 'SKU-001', 'CUST-A'),
+        ('PCB-SUB-B-ZWY', 'SKU-002', 'CUST-002')`,
+    )
+
+    await agent
+      .post('/api/inventories')
+      .send({ id: 'INV-SUB-TWY', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 100 })
+      .expect(201)
+    await agent
+      .post('/api/inventories')
+      .send({ id: 'INV-SUB-ZWY', warehouseId: 'WH-001', productId: 'SKU-002', onHandQtyTon: 80 })
+      .expect(201)
+
+    await agent
+      .post('/api/customer-plans')
+      .send({
+        id: 'PLAN-SUB-TASTIEN',
+        customerId: 'CUST-001',
+        productId: 'SKU-001',
+        planStartDate: '2026-06-20',
+        planEndDate: '2026-06-20',
+        totalQtyTon: 120,
+        planningBufferPct: 100,
+        splits: [{ warehouseId: 'WH-001', splitQtyTon: 120 }],
+      })
+      .expect(201)
+    await agent
+      .post('/api/customer-plans')
+      .send({
+        id: 'PLAN-SUB-A',
+        customerId: 'CUST-A',
+        productId: 'SKU-001',
+        planStartDate: '2026-06-20',
+        planEndDate: '2026-06-20',
+        totalQtyTon: 70,
+        planningBufferPct: 100,
+        splits: [{ warehouseId: 'WH-001', splitQtyTon: 70 }],
+      })
+      .expect(201)
+    await agent
+      .post('/api/customer-plans')
+      .send({
+        id: 'PLAN-SUB-B',
+        customerId: 'CUST-002',
+        productId: 'SKU-002',
+        planStartDate: '2026-06-20',
+        planEndDate: '2026-06-20',
+        totalQtyTon: 50,
+        planningBufferPct: 100,
+        splits: [{ warehouseId: 'WH-001', splitQtyTon: 50 }],
+      })
+      .expect(201)
+
+    await agent.post('/api/calculation/run').send({ today: '2026-06-09' }).expect(200)
+
+    const shortages = await agent.get('/api/shortages').expect(200)
+    expect(shortages.body.rows).toHaveLength(1)
+    expect(shortages.body.rows[0]).toMatchObject({
+      customer_id: 'CUST-001',
+      product_id: 'SKU-001',
+    })
+    expect(Number(shortages.body.rows[0].shortage_qty_ton)).toBe(60)
+
+    const allocations = await agent.get('/api/allocations').expect(200)
+    const tastienAllocations = allocations.body.rows
+      .filter((row: { customer_id: string }) => row.customer_id === 'CUST-001')
+      .map((row: { product_id: string; allocated_qty_ton: string }) => ({
+        productId: row.product_id,
+        qtyTon: Number(row.allocated_qty_ton),
+      }))
+      .sort((left: { productId: string }, right: { productId: string }) => left.productId.localeCompare(right.productId))
+    expect(tastienAllocations).toEqual([
+      { productId: 'SKU-001', qtyTon: 30 },
+      { productId: 'SKU-002', qtyTon: 30 },
+    ])
+  })
+
+  it('does not substitute when the requested SKU is not marked substitutable', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await pool.query('delete from actual_pickups')
+    await pool.query('delete from shipments')
+    await pool.query('delete from inventories')
+    await pool.query('delete from customer_plans')
+    await pool.query('delete from product_customer_bindings')
+    await pool.query(
+      `update products
+       set product_family = '起酥油',
+           is_substitutable = case when id = 'SKU-002' then true else false end
+       where id in ('SKU-001', 'SKU-002')`,
+    )
+    await pool.query(
+      `insert into product_customer_bindings (id, product_id, customer_id)
+       values
+        ('PCB-NON-SUB-TWY', 'SKU-001', 'CUST-001'),
+        ('PCB-NON-SUB-ZWY', 'SKU-002', 'CUST-001')`,
+    )
+
+    await agent
+      .post('/api/inventories')
+      .send({ id: 'INV-NON-SUB-ZWY', warehouseId: 'WH-001', productId: 'SKU-002', onHandQtyTon: 100 })
+      .expect(201)
+    await agent
+      .post('/api/customer-plans')
+      .send({
+        id: 'PLAN-NON-SUB',
+        customerId: 'CUST-001',
+        productId: 'SKU-001',
+        planStartDate: '2026-06-20',
+        planEndDate: '2026-06-20',
+        totalQtyTon: 80,
+        planningBufferPct: 100,
+        splits: [{ warehouseId: 'WH-001', splitQtyTon: 80 }],
+      })
+      .expect(201)
+
+    await agent.post('/api/calculation/run').send({ today: '2026-06-09' }).expect(200)
+
+    const shortages = await agent.get('/api/shortages').expect(200)
+    expect(shortages.body.rows).toHaveLength(1)
+    expect(shortages.body.rows[0]).toMatchObject({
+      customer_id: 'CUST-001',
+      product_id: 'SKU-001',
+    })
+    expect(Number(shortages.body.rows[0].shortage_qty_ton)).toBe(80)
+
+    const allocations = await agent.get('/api/allocations').expect(200)
+    expect(allocations.body.rows.filter((row: { customer_id: string }) => row.customer_id === 'CUST-001')).toHaveLength(0)
+  })
+
   it('alerts when an active customer plan becomes invalid before calculation', async () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)

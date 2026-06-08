@@ -43,6 +43,96 @@ describe('master data api', () => {
     expect(logs.rows[0].count).toBeGreaterThanOrEqual(4)
   })
 
+  it('creates and updates products with substitutable flag', async () => {
+    const { app } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    const created = await agent
+      .post('/api/products')
+      .send({
+        id: 'SKU-SUB-API',
+        productCode: 'SKU-SUB-API',
+        productName: '可替代测试 SKU',
+        productFamily: '替代测试系列',
+        boxWeightKg: 16,
+        isSubstitutable: true,
+      })
+      .expect(201)
+
+    expect(created.body.row).toMatchObject({
+      id: 'SKU-SUB-API',
+      isSubstitutable: true,
+    })
+
+    const listed = await agent.get('/api/products').expect(200)
+    expect(listed.body.rows.find((row: { id: string }) => row.id === 'SKU-SUB-API')).toMatchObject({
+      is_substitutable: true,
+    })
+
+    const updated = await agent
+      .patch('/api/products/SKU-SUB-API')
+      .send({ isSubstitutable: false })
+      .expect(200)
+    expect(updated.body.row).toMatchObject({
+      id: 'SKU-SUB-API',
+      isSubstitutable: false,
+    })
+  })
+
+  it('creates guided customers and replaces accepted product pool atomically', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await agent
+      .post('/api/products')
+      .send({ id: 'SKU-GUIDE-A', productCode: 'SKU-GUIDE-A', productName: '引导产品 A', boxWeightKg: 16, isSubstitutable: true })
+      .expect(201)
+    await agent
+      .post('/api/products')
+      .send({ id: 'SKU-GUIDE-B', productCode: 'SKU-GUIDE-B', productName: '引导产品 B', boxWeightKg: 16, isSubstitutable: true })
+      .expect(201)
+
+    const created = await agent
+      .post('/api/customers/guided')
+      .send({
+        id: 'CUST-GUIDED',
+        customerCode: 'CUST-GUIDED',
+        customerName: '引导客户',
+        acceptedProductIds: ['SKU-GUIDE-A', 'SKU-GUIDE-B'],
+      })
+      .expect(201)
+
+    expect(created.body.row).toMatchObject({
+      id: 'CUST-GUIDED',
+      customerCode: 'CUST-GUIDED',
+      customerName: '引导客户',
+      acceptedProductIds: ['SKU-GUIDE-A', 'SKU-GUIDE-B'],
+    })
+
+    const replaced = await agent
+      .put('/api/customers/CUST-GUIDED/accepted-products')
+      .send({ productIds: ['SKU-GUIDE-B'] })
+      .expect(200)
+    expect(replaced.body.row).toMatchObject({
+      customerId: 'CUST-GUIDED',
+      acceptedProductIds: ['SKU-GUIDE-B'],
+    })
+
+    const bindings = await agent.get('/api/product-customer-bindings').expect(200)
+    expect(bindings.body.rows
+      .filter((row: { customer_id: string }) => row.customer_id === 'CUST-GUIDED')
+      .map((row: { product_id: string }) => row.product_id)
+      .sort()).toEqual(['SKU-GUIDE-B'])
+
+    const logs = await pool.query(
+      `select action_type, object_type
+       from operation_logs
+       where object_id like '%CUST-GUIDED%' or object_id like '%SKU-GUIDE%'
+       order by created_at`,
+    )
+    expect(logs.rows.some((row) => row.object_type === 'product_customer_binding')).toBe(true)
+  })
+
   it('does not expose the removed customer DC and route APIs', async () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)

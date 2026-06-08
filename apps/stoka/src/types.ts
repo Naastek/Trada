@@ -9,6 +9,12 @@ export type User = {
   username: string
   displayName: string
   role: string
+  customerScope?: {
+    restricted: boolean
+    customerIds: string[]
+    customers?: Array<{ customerId: string; customerName: string }>
+  }
+  defaultCustomerId?: string | null
   permissionDebug?: PermissionDebugContext
 }
 
@@ -23,6 +29,7 @@ export type Product = {
   specification: string
   box_weight_kg: string
   box_conversion_rate: string
+  is_substitutable?: boolean
   shelf_life_days: number | null
   min_production_qty: string | null
   status: string
@@ -89,6 +96,31 @@ export type CustomerPlanRow = {
   createdAt: string
   updatedAt: string
   splits: CustomerPlanSplitRow[]
+}
+
+export type ForecastWarning = {
+  planId: string
+  customerId: string
+  customerName: string
+  warehouseId: string
+  warehouseName: string
+  productId: string
+  productName: string
+  productFamily: string
+  riskLevel: string
+  shortageDate: string | null
+  latestWarehouseDate: string | null
+  requiredQtyTon: string
+  allocatedQtyTon: string
+  shortageQtyTon: string
+  suggestedProductIds: string[]
+  suggestedAction: string
+}
+
+export type CustomerPlanSaveResponse = {
+  row: CustomerPlanRow
+  calculation?: { calculationRunId: string }
+  forecastWarnings?: ForecastWarning[]
 }
 
 export type CustomerPlanSplitTemplateLineRow = {
@@ -176,6 +208,51 @@ export type ShipmentRow = {
   updated_at: string
   product_name: string
   warehouse_name: string
+}
+
+export type WarehouseInventoryCustomer = {
+  customerId: string
+  customerName: string
+}
+
+export type WarehouseInventoryDemandCustomer = WarehouseInventoryCustomer & {
+  requiredQtyTon: string
+  allocatedQtyTon: string
+  shortageQtyTon: string
+  nearestShortageDate: string | null
+  acceptedProductIds: string[]
+}
+
+export type WarehouseInventoryRow = {
+  warehouseId: string
+  warehouseCode: string
+  warehouseName: string
+  productId: string
+  productCode: string
+  productName: string
+  productFamily: string
+  isSubstitutable: boolean
+  currentOnHandQtyTon: string
+  currentAvailableQtyTon: string
+  currentAllocatedQtyTon: string
+  frozenQtyTon: string
+  safetyStockQtyTon: string
+  futureInboundQtyTon: string
+  currentShortageQtyTon: string
+  futureShortageQtyTon: string
+  nearestShortageDate: string | null
+  nearestShortageCustomerId: string | null
+  nearestShortageCustomerName: string | null
+  riskLevel: 'critical' | 'warning' | 'ok'
+  acceptedCustomers: WarehouseInventoryCustomer[]
+  demandCustomers: WarehouseInventoryDemandCustomer[]
+  suggestedAction: string
+}
+
+export type WarehouseInventoryOverview = {
+  today: string
+  horizonEnd: string
+  rows: WarehouseInventoryRow[]
 }
 
 export type BackupRow = {

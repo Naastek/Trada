@@ -109,10 +109,32 @@ type CoverageCellRow = {
 
 type LoadCoverageDataOptions = {
   requirementCalculationRunId?: string | null
+  customerIds?: string[]
 }
 
 function canConnect(pool: Queryable): pool is Queryable & TransactionCapable {
   return typeof (pool as Partial<TransactionCapable>).connect === 'function'
+}
+
+function inClause(params: unknown[], expression: string, values: string[]) {
+  if (!values.length) return
+  const placeholders = values.map((_, index) => `$${params.length + index + 1}`).join(', ')
+  params.push(...values)
+  return `${expression} in (${placeholders})`
+}
+
+async function acceptedProductIdsForCustomers(pool: Queryable, customerIds: string[]) {
+  if (customerIds.length === 0) return []
+  const params: unknown[] = []
+  const customerClause = inClause(params, 'customer_id', customerIds)
+  const result = await pool.query<{ product_id: string }>(
+    `select distinct product_id
+     from product_customer_bindings
+     where ${customerClause ?? 'false'}
+     order by product_id`,
+    params,
+  )
+  return result.rows.map((row) => row.product_id)
 }
 
 async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => Promise<T>) {
@@ -273,7 +295,22 @@ async function loadCoverageData(pool: Queryable, options: LoadCoverageDataOption
       requirementValues,
     ),
   ])
-  return { demands, allocations: allocations.rows, shortages: shortages.rows, alerts: alerts.rows, requirements: requirements.rows }
+  if (!options.customerIds?.length) {
+    return { demands, allocations: allocations.rows, shortages: shortages.rows, alerts: alerts.rows, requirements: requirements.rows }
+  }
+  const allowedCustomers = new Set(options.customerIds)
+  const allowedProducts = new Set(await acceptedProductIdsForCustomers(pool, options.customerIds))
+  return {
+    demands: demands.filter((row) => allowedCustomers.has(row.customer_id)),
+    allocations: allocations.rows.filter((row) => allowedCustomers.has(row.customer_id)),
+    shortages: shortages.rows.filter((row) => allowedCustomers.has(row.customer_id)),
+    alerts: alerts.rows.filter((row) => (
+      row.customer_id !== null
+        ? allowedCustomers.has(row.customer_id)
+        : Boolean(row.product_id && allowedProducts.has(row.product_id))
+    )),
+    requirements: requirements.rows.filter((row) => allowedCustomers.has(row.customer_id)),
+  }
 }
 
 function buildCellsForPeriod(data: Awaited<ReturnType<typeof loadCoverageData>>, period: Period, lens: CoverageLens) {
@@ -503,7 +540,7 @@ function periodDto(row: Pick<CoverageCellRow, 'period_key' | 'period_label' | 'p
 export async function getCoverageOverview(
   pool: Queryable,
   lens: CoverageLens,
-  options: { period?: unknown; from?: unknown; to?: unknown } = {},
+  options: { period?: unknown; from?: unknown; to?: unknown; customerIds?: string[] } = {},
 ) {
   const latestRunId = await latestCalculationRunId(pool)
   if (!latestRunId) {
@@ -525,7 +562,7 @@ export async function getCoverageOverview(
     }]
     : coveragePeriods()
   const rows = buildRowsForPeriods(
-    await loadCoverageData(pool, { requirementCalculationRunId: latestRunId }),
+    await loadCoverageData(pool, { requirementCalculationRunId: latestRunId, customerIds: options.customerIds }),
     periods,
     lens,
   )
@@ -607,7 +644,10 @@ async function periodFromDetailQuery(pool: Queryable, lens: CoverageLens, period
 
 export async function getCoveragePeriodDetail(pool: Queryable, lens: CoverageLens, query: Record<string, unknown>) {
   const period = await periodFromDetailQuery(pool, lens, query.periodKey, query.from, query.to)
-  const data = await loadCoverageData(pool, { requirementCalculationRunId: await latestCalculationRunId(pool) })
+  const data = await loadCoverageData(pool, {
+    requirementCalculationRunId: await latestCalculationRunId(pool),
+    customerIds: Array.isArray(query.customerIds) ? query.customerIds.map(String) : undefined,
+  })
   const demands = data.demands.filter((row) => within(row.demand_date, period))
   const allocations = data.allocations.filter((row) => within(row.required_date, period))
   const shortages = data.shortages.filter((row) => within(row.demand_date, period))
@@ -635,7 +675,10 @@ export async function getCoverageDrill(pool: Queryable, lens: CoverageLens, quer
   const period = await periodFromQuery(pool, lens, rowKey, query.periodKey, query.from, query.to)
   const [first, second] = rowKey.split('::')
   const expectedKey = rowKey
-  const data = await loadCoverageData(pool, { requirementCalculationRunId: await latestCalculationRunId(pool) })
+  const data = await loadCoverageData(pool, {
+    requirementCalculationRunId: await latestCalculationRunId(pool),
+    customerIds: Array.isArray(query.customerIds) ? query.customerIds.map(String) : undefined,
+  })
   const matches = (row: Record<string, unknown>) => lensKey(lens, row) === expectedKey
   const demands = data.demands.filter((row) => lens !== 'warehouse_product' && matches(row) && within(row.demand_date, period))
   const allocations = data.allocations.filter((row) => matches(row as unknown as Record<string, unknown>) && within(row.required_date, period))
@@ -684,6 +727,14 @@ export async function getShortageWorklist(pool: Queryable, query: Record<string,
     filters.push(`${column} = $${values.length}`)
   }
   addFilter('s.customer_id', query.customerId)
+  if (Array.isArray(query.customerIds) && query.customerIds.length > 0) {
+    const customerIds = query.customerIds.map((value) => String(value)).filter(Boolean)
+    if (customerIds.length > 0) {
+      const placeholders = customerIds.map((_, index) => `$${values.length + index + 1}`).join(', ')
+      values.push(...customerIds)
+      filters.push(`s.customer_id in (${placeholders})`)
+    }
+  }
   addFilter('s.warehouse_id', query.warehouseId)
   addFilter('s.product_id', query.productId)
   addFilter('s.demand_date', query.date)

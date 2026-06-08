@@ -1,7 +1,7 @@
-import { Router } from 'express'
+import { Router, type Request } from 'express'
 import { badRequest } from '../../shared/errors.js'
 import { isDateOnly } from '../../shared/dates.js'
-import { requireAuth, requireRole } from '../auth/permissions.js'
+import { assertCanAccessCustomer, getCustomerScope, requireAuth, requireRole } from '../auth/permissions.js'
 import {
   getCalculationHistory,
   getCalculationHistoryDiff,
@@ -24,6 +24,18 @@ function requireDate(value: unknown, label: string): string {
   return value
 }
 
+async function scopedQuery(request: Request) {
+  const query: Record<string, unknown> = { ...request.query }
+  if (query.customerId) {
+    await assertCanAccessCustomer(request.pool, request.currentUser, String(query.customerId))
+  }
+  if (request.currentUser) {
+    const scope = await getCustomerScope(request.pool, request.currentUser)
+    if (scope.restricted) query.customerIds = scope.customerIds
+  }
+  return query
+}
+
 export function createCoverageRoutes() {
   const router = Router()
 
@@ -34,7 +46,12 @@ export function createCoverageRoutes() {
         ? { from: requireDate(request.query.from, 'from'), to: requireDate(request.query.to, 'to') }
         : {}
       if (customPeriod.to && customPeriod.to < customPeriod.from) badRequest('to 不能早于 from')
-      response.json(await getCoverageOverview(request.pool, lensFromQuery(request.query.lens), { period, ...customPeriod }))
+      const query = await scopedQuery(request)
+      response.json(await getCoverageOverview(request.pool, lensFromQuery(request.query.lens), {
+        period,
+        ...customPeriod,
+        customerIds: Array.isArray(query.customerIds) ? query.customerIds.map(String) : undefined,
+      }))
     } catch (error) {
       next(error)
     }
@@ -42,7 +59,7 @@ export function createCoverageRoutes() {
 
   router.get('/coverage/period-detail', requireAuth, async (request, response, next) => {
     try {
-      response.json(await getCoveragePeriodDetail(request.pool, lensFromQuery(request.query.lens), request.query))
+      response.json(await getCoveragePeriodDetail(request.pool, lensFromQuery(request.query.lens), await scopedQuery(request)))
     } catch (error) {
       next(error)
     }
@@ -50,7 +67,7 @@ export function createCoverageRoutes() {
 
   router.get('/coverage/drill', requireAuth, async (request, response, next) => {
     try {
-      response.json(await getCoverageDrill(request.pool, lensFromQuery(request.query.lens), request.query))
+      response.json(await getCoverageDrill(request.pool, lensFromQuery(request.query.lens), await scopedQuery(request)))
     } catch (error) {
       next(error)
     }
@@ -58,7 +75,7 @@ export function createCoverageRoutes() {
 
   router.get('/shortage-worklist', requireAuth, async (request, response, next) => {
     try {
-      response.json(await getShortageWorklist(request.pool, request.query))
+      response.json(await getShortageWorklist(request.pool, await scopedQuery(request)))
     } catch (error) {
       next(error)
     }
@@ -66,6 +83,14 @@ export function createCoverageRoutes() {
 
   router.patch('/shortage-worklist/:id', requireAuth, requireRole('admin', 'planner'), async (request, response, next) => {
     try {
+      const result = await request.pool.query<{ customer_id: string }>(
+        'select customer_id from shortages where id = $1',
+        [String(request.params.id)],
+      )
+      const customerId = result.rows[0]?.customer_id
+      if (customerId) {
+        await assertCanAccessCustomer(request.pool, request.currentUser, customerId)
+      }
       response.json(await updateShortageWorklistItem(
         request.pool,
         request.currentUser?.id,

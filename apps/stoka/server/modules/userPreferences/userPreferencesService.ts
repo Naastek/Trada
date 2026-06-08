@@ -1,0 +1,170 @@
+import { badRequest, forbidden, notFound, unauthorized } from '../../shared/errors.js'
+import { createId } from '../../shared/ids.js'
+import type { CurrentUser, Queryable, TransactionCapable } from '../../shared/types.js'
+import { assertCanAccessCustomer } from '../auth/permissions.js'
+import { logOperation } from '../operationLog/operationLogService.js'
+
+type PreferenceCustomerRow = {
+  id: string
+  customer_name: string
+}
+
+type UserPreferenceRow = {
+  default_customer_id: string | null
+}
+
+function canConnect(pool: Queryable): pool is Queryable & TransactionCapable {
+  return typeof (pool as Partial<TransactionCapable>).connect === 'function'
+}
+
+async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => Promise<T>) {
+  if (!canConnect(pool)) return work(pool)
+  const client = await pool.connect()
+  try {
+    await client.query('begin')
+    const result = await work(client)
+    await client.query('commit')
+    return result
+  } catch (error) {
+    await client.query('rollback')
+    throw error
+  } finally {
+    client.release()
+  }
+}
+
+function normalizeCustomerIds(value: unknown) {
+  if (!Array.isArray(value)) badRequest('customerIds 必须是数组')
+  const seen = new Set<string>()
+  const ids: string[] = []
+  for (const item of value) {
+    const id = String(item ?? '').trim()
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    ids.push(id)
+  }
+  return ids
+}
+
+async function assertUserExists(pool: Queryable, userId: string) {
+  const result = await pool.query('select 1 from users where id = $1 and status = $2', [userId, 'active'])
+  if (!result.rowCount) notFound('用户不存在或已停用')
+}
+
+async function assertCustomersExist(pool: Queryable, customerIds: string[]) {
+  if (customerIds.length === 0) return
+  const placeholders = customerIds.map((_, index) => `$${index + 1}`).join(', ')
+  const result = await pool.query<{ id: string }>(
+    `select id from customers where id in (${placeholders})`,
+    customerIds,
+  )
+  const found = new Set(result.rows.map((row) => row.id))
+  const missing = customerIds.filter((id) => !found.has(id))
+  if (missing.length) badRequest(`客户不存在：${missing.join(', ')}`)
+}
+
+export async function getUserCustomerPreferences(pool: Queryable, userId: string) {
+  const [scope, preference] = await Promise.all([
+    pool.query<PreferenceCustomerRow>(
+      `select c.id, c.customer_name
+       from user_customer_scopes s
+       join customers c on c.id = s.customer_id
+       where s.user_id = $1
+       order by c.customer_code`,
+      [userId],
+    ),
+    pool.query<UserPreferenceRow>(
+      `select default_customer_id
+       from user_preferences
+       where user_id = $1`,
+      [userId],
+    ),
+  ])
+  return {
+    userId,
+    customerScope: {
+      restricted: scope.rows.length > 0,
+      customerIds: scope.rows.map((row) => row.id),
+      customers: scope.rows.map((row) => ({ customerId: row.id, customerName: row.customer_name })),
+    },
+    defaultCustomerId: preference.rows[0]?.default_customer_id ?? null,
+  }
+}
+
+export async function replaceUserCustomerScope(
+  pool: Queryable,
+  actor: CurrentUser | undefined,
+  targetUserId: string,
+  customerIdsInput: unknown,
+) {
+  if (!actor) unauthorized()
+  if (actor.role !== 'admin') forbidden()
+  const customerIds = normalizeCustomerIds(customerIdsInput)
+  return withTransaction(pool, async (client) => {
+    await assertUserExists(client, targetUserId)
+    await assertCustomersExist(client, customerIds)
+    const oldValue = await getUserCustomerPreferences(client, targetUserId)
+    await client.query('delete from user_customer_scopes where user_id = $1', [targetUserId])
+    for (const customerId of customerIds) {
+      await client.query(
+        `insert into user_customer_scopes (id, user_id, customer_id)
+         values ($1, $2, $3)
+         on conflict (user_id, customer_id) do nothing`,
+        [createId('UCS'), targetUserId, customerId],
+      )
+    }
+    const currentDefault = oldValue.defaultCustomerId
+    if (currentDefault && customerIds.length > 0 && !customerIds.includes(currentDefault)) {
+      await client.query(
+        `update user_preferences
+         set default_customer_id = null,
+             updated_at = now()
+         where user_id = $1`,
+        [targetUserId],
+      )
+    }
+    const newValue = await getUserCustomerPreferences(client, targetUserId)
+    await logOperation(client, {
+      userId: actor.id,
+      actionType: 'replace_customer_scope',
+      objectType: 'user_customer_scope',
+      objectId: targetUserId,
+      oldValue,
+      newValue,
+    })
+    return newValue
+  })
+}
+
+export async function setDefaultCustomer(
+  pool: Queryable,
+  actor: CurrentUser | undefined,
+  customerIdInput: unknown,
+) {
+  if (!actor) unauthorized()
+  const customerId = String(customerIdInput ?? '').trim()
+  if (!customerId) badRequest('请选择默认客户')
+  await assertCustomersExist(pool, [customerId])
+  await assertCanAccessCustomer(pool, actor, customerId)
+  return withTransaction(pool, async (client) => {
+    const oldValue = await getUserCustomerPreferences(client, actor.id)
+    await client.query(
+      `insert into user_preferences (user_id, default_customer_id)
+       values ($1, $2)
+       on conflict (user_id) do update set
+         default_customer_id = excluded.default_customer_id,
+         updated_at = now()`,
+      [actor.id, customerId],
+    )
+    const newValue = await getUserCustomerPreferences(client, actor.id)
+    await logOperation(client, {
+      userId: actor.id,
+      actionType: 'set_default_customer',
+      objectType: 'user_preferences',
+      objectId: actor.id,
+      oldValue,
+      newValue,
+    })
+    return newValue
+  })
+}

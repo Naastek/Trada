@@ -1,8 +1,9 @@
 import { Router, type Response } from 'express'
 import multer from 'multer'
 import { badRequest } from '../../shared/errors.js'
-import { requireAuth, requireRole } from '../auth/permissions.js'
+import { assertCanAccessCustomer, getCustomerScope, requireAuth, requireRole } from '../auth/permissions.js'
 import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
+import { getForecastWarningsForCustomerPlan } from '../warehouseInventory/warehouseInventoryService.js'
 import { createCustomerPlan, deleteCustomerPlan, listCustomerPlans, updateCustomerPlan } from './customerPlanService.js'
 import {
   confirmCustomerPlanSplitTemplateImport,
@@ -25,6 +26,55 @@ function queryCustomerId(value: unknown) {
   return customerId
 }
 
+async function withCustomerPlanForecast(
+  request: Parameters<typeof withAutomaticCalculation>[0],
+  row: Awaited<ReturnType<typeof createCustomerPlan>>,
+) {
+  const calculated = await withAutomaticCalculation(request, { row })
+  return {
+    ...calculated,
+    forecastWarnings: await getForecastWarningsForCustomerPlan(request.pool, row, {
+      today: request.query.today,
+    }),
+  }
+}
+
+async function customerScopedFilters(request: Parameters<typeof withAutomaticCalculation>[0]) {
+  const filters: Record<string, unknown> = { ...request.query }
+  if (filters.customerId) {
+    await assertCanAccessCustomer(request.pool, request.currentUser, String(filters.customerId))
+  }
+  if (request.currentUser) {
+    const scope = await getCustomerScope(request.pool, request.currentUser)
+    if (scope.restricted) {
+      filters.customerIds = scope.customerIds
+    }
+  }
+  return filters
+}
+
+async function assertCurrentPlanCustomerScope(request: Parameters<typeof withAutomaticCalculation>[0], planId: string) {
+  const result = await request.pool.query<{ customer_id: string }>(
+    "select customer_id from customer_plans where id = $1 and status <> 'deleted'",
+    [planId],
+  )
+  const customerId = result.rows[0]?.customer_id
+  if (customerId) {
+    await assertCanAccessCustomer(request.pool, request.currentUser, customerId)
+  }
+}
+
+async function assertTemplateCustomerScope(request: Parameters<typeof withAutomaticCalculation>[0], templateId: string) {
+  const result = await request.pool.query<{ customer_id: string }>(
+    'select customer_id from customer_plan_split_templates where id = $1',
+    [templateId],
+  )
+  const customerId = result.rows[0]?.customer_id
+  if (customerId) {
+    await assertCanAccessCustomer(request.pool, request.currentUser, customerId)
+  }
+}
+
 export function createCustomerPlanRoutes() {
   const router = Router()
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } })
@@ -32,7 +82,7 @@ export function createCustomerPlanRoutes() {
 
   router.get('/customer-plans', requireAuth, async (request, response, next) => {
     try {
-      response.json({ rows: await listCustomerPlans(request.pool, request.query as Record<string, unknown>) })
+      response.json({ rows: await listCustomerPlans(request.pool, await customerScopedFilters(request)) })
     } catch (error) {
       next(error)
     }
@@ -40,9 +90,9 @@ export function createCustomerPlanRoutes() {
 
   router.post('/customer-plans', ...manage, async (request, response, next) => {
     try {
-      response.status(201).json(await withAutomaticCalculation(request, {
-        row: await createCustomerPlan(request.pool, request.currentUser?.id, request.body ?? {}),
-      }))
+      await assertCanAccessCustomer(request.pool, request.currentUser, String(request.body?.customerId ?? ''))
+      const row = await createCustomerPlan(request.pool, request.currentUser?.id, request.body ?? {})
+      response.status(201).json(await withCustomerPlanForecast(request, row))
     } catch (error) {
       next(error)
     }
@@ -50,9 +100,12 @@ export function createCustomerPlanRoutes() {
 
   router.patch('/customer-plans/:id', ...manage, async (request, response, next) => {
     try {
-      response.json(await withAutomaticCalculation(request, {
-        row: await updateCustomerPlan(request.pool, request.currentUser?.id, String(request.params.id), request.body ?? {}),
-      }))
+      await assertCurrentPlanCustomerScope(request, String(request.params.id))
+      if (request.body?.customerId) {
+        await assertCanAccessCustomer(request.pool, request.currentUser, String(request.body.customerId))
+      }
+      const row = await updateCustomerPlan(request.pool, request.currentUser?.id, String(request.params.id), request.body ?? {})
+      response.json(await withCustomerPlanForecast(request, row))
     } catch (error) {
       next(error)
     }
@@ -61,7 +114,7 @@ export function createCustomerPlanRoutes() {
   router.get('/customer-plan-split-templates', requireAuth, async (request, response, next) => {
     try {
       response.json({
-        rows: await listCustomerPlanSplitTemplates(request.pool, request.query as Record<string, unknown>),
+        rows: await listCustomerPlanSplitTemplates(request.pool, await customerScopedFilters(request)),
       })
     } catch (error) {
       next(error)
@@ -71,6 +124,7 @@ export function createCustomerPlanRoutes() {
   router.get('/customer-plan-split-templates/template', ...manage, async (request, response, next) => {
     try {
       const customerId = queryCustomerId(request.query.customerId)
+      await assertCanAccessCustomer(request.pool, request.currentUser, customerId)
       const buffer = await createCustomerPlanSplitTemplateWorkbook(request.pool, customerId)
       sendXlsx(response, buffer, 'stoka-customer-plan-split-template.xlsx')
     } catch (error) {
@@ -85,6 +139,7 @@ export function createCustomerPlanRoutes() {
         return
       }
       const customerId = queryCustomerId(request.query.customerId)
+      await assertCanAccessCustomer(request.pool, request.currentUser, customerId)
       response.json(await previewCustomerPlanSplitTemplateImport(request.pool, customerId, request.file.buffer))
     } catch (error) {
       next(error)
@@ -98,6 +153,7 @@ export function createCustomerPlanRoutes() {
         return
       }
       const customerId = queryCustomerId(request.query.customerId)
+      await assertCanAccessCustomer(request.pool, request.currentUser, customerId)
       response.json(await confirmCustomerPlanSplitTemplateImport(request.pool, request.currentUser?.id, customerId, request.file.buffer))
     } catch (error) {
       next(error)
@@ -106,6 +162,7 @@ export function createCustomerPlanRoutes() {
 
   router.delete('/customer-plan-split-templates/:id', ...manage, async (request, response, next) => {
     try {
+      await assertTemplateCustomerScope(request, String(request.params.id))
       response.json({
         row: await deleteCustomerPlanSplitTemplate(request.pool, request.currentUser?.id, String(request.params.id)),
       })
@@ -116,6 +173,7 @@ export function createCustomerPlanRoutes() {
 
   router.delete('/customer-plans/:id', ...manage, async (request, response, next) => {
     try {
+      await assertCurrentPlanCustomerScope(request, String(request.params.id))
       response.json(await withAutomaticCalculation(request, {
         row: await deleteCustomerPlan(request.pool, request.currentUser?.id, String(request.params.id)),
       }))

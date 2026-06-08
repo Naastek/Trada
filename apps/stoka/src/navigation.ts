@@ -20,6 +20,7 @@ export const navGroups: NavGroup[] = [
     label: '工作台',
     items: [
       { id: 'coverage_board', label: '供货总览', icon: Home },
+      { id: 'warehouse_inventory', label: '仓库库存', icon: Warehouse },
       { id: 'full_matrix', label: '全盘透视', icon: Table2 },
       { id: 'shortage_worklist', label: '补货清单', icon: Search },
       { id: 'sku_trend', label: '库存走势', icon: BarChart3 },
@@ -37,7 +38,7 @@ export const navGroups: NavGroup[] = [
   {
     label: '配置系统',
     items: [
-      { id: 'customer_workbench', label: '客户工作台', icon: Users },
+      { id: 'customer_workbench', label: '客户管理', icon: Users },
       { id: 'master', label: '产品与仓库', icon: Package },
       { id: 'parameters', label: '参数管理', icon: SlidersHorizontal },
       { id: 'settings', label: '系统设置', icon: Cog },

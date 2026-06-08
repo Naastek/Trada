@@ -141,6 +141,35 @@ describe('schema', () => {
     expect(columnsByTable.get('product_customer_bindings')).not.toContain('status')
   })
 
+  it('stores substitutable product and Stoka-local customer scope schema', async () => {
+    const pool = await createTestPool(false)
+    const result = await pool.query<{ table_name: string; column_name: string }>(
+      `select table_name, column_name
+       from information_schema.columns
+       where table_schema = 'public'
+         and table_name in ('products', 'user_customer_scopes', 'user_preferences')`,
+    )
+    const columnsByTable = new Map<string, string[]>()
+    for (const row of result.rows) {
+      columnsByTable.set(row.table_name, [...(columnsByTable.get(row.table_name) ?? []), row.column_name])
+    }
+
+    expect(columnsByTable.get('products')).toContain('is_substitutable')
+    expect(columnsByTable.get('user_customer_scopes')).toEqual(expect.arrayContaining([
+      'id',
+      'user_id',
+      'customer_id',
+      'created_at',
+      'updated_at',
+    ]))
+    expect(columnsByTable.get('user_preferences')).toEqual(expect.arrayContaining([
+      'user_id',
+      'default_customer_id',
+      'created_at',
+      'updated_at',
+    ]))
+  })
+
   it('tracks and reuses drizzle migrations', async () => {
     const pool = await createTestPool(false)
 

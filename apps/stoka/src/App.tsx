@@ -16,6 +16,9 @@ const CoverageBoardPage = lazy(() =>
 const FullMatrixPage = lazy(() =>
   import('./pages/workbench/FullMatrixPage').then((module) => ({ default: module.FullMatrixPage })),
 )
+const WarehouseInventoryPage = lazy(() =>
+  import('./pages/workbench/WarehouseInventoryPage').then((module) => ({ default: module.WarehouseInventoryPage })),
+)
 const ComponentDemoPage = lazy(() =>
   import('./pages/workbench/ComponentDemoPage').then((module) => ({ default: module.ComponentDemoPage })),
 )
@@ -259,6 +262,8 @@ export function AppShell({
             onOpenShipments={() => setActiveView('shipments')}
           />
         )
+      case 'warehouse_inventory':
+        return <WarehouseInventoryPage />
       case 'shortage_worklist':
         return (
           <ResultPage
@@ -287,7 +292,7 @@ export function AppShell({
           />
         )
       case 'demands':
-        return <DemandPage data={data} reload={reload} />
+        return <DemandPage data={data} reload={reload} user={user} />
       case 'outbound_registration':
         return <OutboundRegistrationPage data={data} reload={reload} />
       case 'inventory':

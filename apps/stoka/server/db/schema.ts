@@ -52,6 +52,36 @@ export const customers = pgTable('customers', {
   ...timestamps,
 })
 
+export const userCustomerScopes = pgTable(
+  'user_customer_scopes',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    customerId: text('customer_id')
+      .notNull()
+      .references(() => customers.id, { onDelete: 'cascade' }),
+    ...timestamps,
+  },
+  (table) => [
+    unique().on(table.userId, table.customerId),
+    index('idx_user_customer_scopes_user').on(table.userId, table.customerId),
+  ],
+)
+
+export const userPreferences = pgTable(
+  'user_preferences',
+  {
+    userId: text('user_id')
+      .primaryKey()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    defaultCustomerId: text('default_customer_id').references(() => customers.id),
+    ...timestamps,
+  },
+  (table) => [index('idx_user_preferences_default_customer').on(table.defaultCustomerId)],
+)
+
 export const productCustomerBindings = pgTable(
   'product_customer_bindings',
   {

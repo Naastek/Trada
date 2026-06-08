@@ -191,6 +191,14 @@ export async function listCustomerPlanSplitTemplates(pool: Queryable, filters: R
     params.push(String(filters.customerId))
     clauses.push(`t.customer_id = $${params.length}`)
   }
+  if (Array.isArray(filters.customerIds) && filters.customerIds.length > 0) {
+    const customerIds = filters.customerIds.map((value) => String(value)).filter(Boolean)
+    if (customerIds.length > 0) {
+      const placeholders = customerIds.map((_, index) => `$${params.length + index + 1}`).join(', ')
+      params.push(...customerIds)
+      clauses.push(`t.customer_id in (${placeholders})`)
+    }
+  }
   const templates = await pool.query<TemplateRow>(
     `select t.*, c.customer_name
      from customer_plan_split_templates t

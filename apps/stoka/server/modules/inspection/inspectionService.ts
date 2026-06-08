@@ -124,10 +124,30 @@ function parseBoolean(value: unknown) {
   return ['1', 'true', 'yes', 'on'].includes(String(value).toLowerCase())
 }
 
-function addListFilter(params: unknown[], clause: string[], expression: string, values: string[]) {
+function inClause(params: unknown[], expression: string, values: string[]) {
   if (!values.length) return
-  params.push(values)
-  clause.push(`${expression} = any($${params.length}::text[])`)
+  const placeholders = values.map((_, index) => `$${params.length + index + 1}`).join(', ')
+  params.push(...values)
+  return `${expression} in (${placeholders})`
+}
+
+function addListFilter(params: unknown[], clause: string[], expression: string, values: string[]) {
+  const clauseText = inClause(params, expression, values)
+  if (clauseText) clause.push(clauseText)
+}
+
+async function acceptedProductIdsForCustomers(pool: Queryable, customerIds: string[]) {
+  if (customerIds.length === 0) return []
+  const params: unknown[] = []
+  const customerClause = inClause(params, 'customer_id', customerIds)
+  const result = await pool.query<{ product_id: string }>(
+    `select distinct product_id
+     from product_customer_bindings
+     where ${customerClause ?? 'false'}
+     order by product_id`,
+    params,
+  )
+  return result.rows.map((row) => row.product_id)
 }
 
 function buildFullMatrixPeriods(from: string, to: string, grain: FullMatrixGrain): FullMatrixPeriod[] {
@@ -270,6 +290,7 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
   const from = requiredDate(query.from, '开始日期')
   const to = requiredDate(query.to, '结束日期')
   const customerId = query.customerId ? String(query.customerId) : null
+  const customerIds = parseFilterList(query.customerIds)
   const warehouseId = query.warehouseId ? String(query.warehouseId) : null
   const dates = dateRange(from, to)
   const openingValues: unknown[] = [productId, warehouseId]
@@ -301,6 +322,8 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
   if (customerId) {
     planParams.push(customerId)
     planFilters.push(`s.customer_id = $${planParams.length}`)
+  } else if (customerIds.length) {
+    addListFilter(planParams, planFilters, 's.customer_id', customerIds)
   }
   const planFilterClause = planFilters.length ? `and ${planFilters.join(' and ')}` : ''
   const plans = await pool.query<PlanSplitTrendRow>(
@@ -332,6 +355,8 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
   if (customerId) {
     pickupParams.push(customerId)
     pickupFilters.push(`customer_id = $${pickupParams.length}`)
+  } else if (customerIds.length) {
+    addListFilter(pickupParams, pickupFilters, 'customer_id', customerIds)
   }
   const pickupFilterClause = pickupFilters.length ? `and ${pickupFilters.join(' and ')}` : ''
   const orderRows = await pool.query<DailyQtyRow>(
@@ -604,19 +629,12 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
   const alertValues: unknown[] = []
   const alertFilters: string[] = []
   if (customerIds.length) {
-    alertValues.push(customerIds)
-    alertFilters.push(`(
-      al.customer_id = any($${alertValues.length}::text[])
-      or (
-        al.customer_id is null
-        and exists (
-          select 1
-          from product_customer_bindings pcb
-          where pcb.product_id = al.product_id
-            and pcb.customer_id = any($${alertValues.length}::text[])
-        )
-      )
-    )`)
+    const scopedProductIds = await acceptedProductIdsForCustomers(pool, customerIds)
+    const customerClause = inClause(alertValues, 'al.customer_id', customerIds)
+    const productClause = inClause(alertValues, 'al.product_id', scopedProductIds)
+    alertFilters.push(productClause
+      ? `(${customerClause} or (al.customer_id is null and ${productClause}))`
+      : String(customerClause))
   }
   addListFilter(alertValues, alertFilters, 'al.product_id', productIds)
   addListFilter(alertValues, alertFilters, 'al.warehouse_id', warehouseIds)

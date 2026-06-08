@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react'
-import { Edit3, Plus, Trash2 } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { Check, Edit3, Plus, Trash2 } from 'lucide-react'
 import { AppData, Customer } from '../../types'
-import { deleteJson, patchJson, postJson } from '../../api/client'
+import { deleteJson, patchJson, postJson, putJson } from '../../api/client'
 import { activeProducts, customerName, productName, warehouseName } from '../../utils/format'
 import { Page, Panel, Modal, DataTable, Field, SelectField, Message } from '../../components/Primitives'
 
@@ -18,6 +18,8 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
   const [editingCustomerId, setEditingCustomerId] = useState<string | null>(null)
   const [showCustomerModal, setShowCustomerModal] = useState(false)
   const [bindingProductId, setBindingProductId] = useState('')
+  const [guidedProductIds, setGuidedProductIds] = useState<string[]>([])
+  const [acceptedDraftIds, setAcceptedDraftIds] = useState<string[]>([])
   const [message, setMessage] = useState('')
   const selectedCustomer = data.customers.find((row) => row.id === selectedCustomerId)
   const productOptions = activeProducts(data)
@@ -25,6 +27,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
   const visibleBindings = data.bindings.filter((row) => activeProductIds.has(row.product_id))
   const selectedBindings = visibleBindings.filter((row) => row.customer_id === selectedCustomerId)
   const selectedProductIds = new Set(selectedBindings.map((row) => row.product_id))
+  const selectedBindingKey = selectedBindings.map((row) => row.product_id).sort().join('|')
   const bindableProducts = productOptions.filter((row) => !selectedProductIds.has(row.id))
   const selectedTemplates = data.planSplitTemplates.filter((row) => row.customerId === selectedCustomerId)
   const customerRows = useMemo(
@@ -32,10 +35,16 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
     [data.customers],
   )
 
+  useEffect(() => {
+    setAcceptedDraftIds([...selectedProductIds])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedCustomerId, selectedBindingKey])
+
   function openCustomer(row?: Customer) {
     if (!row) {
       setEditingCustomerId(null)
       setCustomerForm(blankCustomer)
+      setGuidedProductIds(productOptions[0] ? [productOptions[0].id] : [])
       setShowCustomerModal(true)
       return
     }
@@ -55,7 +64,8 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
       if (editingCustomerId) {
         await patchJson(`/api/customers/${editingCustomerId}`, customerForm)
       } else {
-        await postJson('/api/customers', customerForm)
+        if (guidedProductIds.length === 0) throw new Error('请至少选择一个认可产品')
+        await postJson('/api/customers/guided', { ...customerForm, acceptedProductIds: guidedProductIds })
       }
       await reload()
       setShowCustomerModal(false)
@@ -94,6 +104,31 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
     }
   }
 
+  function toggleGuidedProduct(productId: string) {
+    setGuidedProductIds((prev) => prev.includes(productId)
+      ? prev.filter((id) => id !== productId)
+      : [...prev, productId])
+  }
+
+  function toggleAcceptedProduct(productId: string) {
+    setAcceptedDraftIds((prev) => prev.includes(productId)
+      ? prev.filter((id) => id !== productId)
+      : [...prev, productId])
+  }
+
+  async function saveAcceptedProducts() {
+    if (!selectedCustomerId) return
+    setMessage('')
+    try {
+      if (acceptedDraftIds.length === 0) throw new Error('请至少选择一个认可产品')
+      await putJson(`/api/customers/${selectedCustomerId}/accepted-products`, { productIds: acceptedDraftIds })
+      await reload()
+      setMessage('认可产品已更新')
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '保存失败')
+    }
+  }
+
   async function removeBinding(bindingId: string) {
     setMessage('')
     if (!window.confirm('确认删除这条客户供应 SKU？')) return
@@ -118,6 +153,24 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
           <form className="form-grid" onSubmit={(event) => void saveCustomer(event)}>
             <Field label="客户编码" required value={customerForm.customerCode} onChange={(customerCode) => setCustomerForm({ ...customerForm, customerCode })} />
             <Field label="客户名称" required value={customerForm.customerName} onChange={(customerNameValue) => setCustomerForm({ ...customerForm, customerName: customerNameValue })} />
+            {!editingCustomerId ? (
+              <div className="form-summary form-summary--full">
+                <span>认可产品</span>
+                <div className="choice-grid">
+                  {productOptions.map((row) => (
+                    <label className="choice-row" key={row.id}>
+                      <input
+                        type="checkbox"
+                        checked={guidedProductIds.includes(row.id)}
+                        onChange={() => toggleGuidedProduct(row.id)}
+                      />
+                      <span>{row.product_name}</span>
+                      <small>{row.product_family}</small>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            ) : null}
             <div className="form-actions">
               <button className="primary-button">{editingCustomerId ? '保存客户' : '新增客户'}</button>
               <button className="secondary-button" type="button" onClick={() => setShowCustomerModal(false)}>取消</button>
@@ -160,6 +213,22 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
           />
         </Panel>
         <Panel title={selectedCustomer ? `${selectedCustomer.customer_name} 供应 SKU` : '供应 SKU'} hint="客户只能录入当前供应的 SKU；产品本身在“产品与仓库”里维护">
+          <div className="choice-grid choice-grid--products">
+            {productOptions.map((row) => (
+              <label className="choice-row" key={row.id}>
+                <input
+                  type="checkbox"
+                  checked={acceptedDraftIds.includes(row.id)}
+                  onChange={() => toggleAcceptedProduct(row.id)}
+                />
+                <span>{row.product_name}</span>
+                <small>{row.product_family}{row.is_substitutable ? ' / 可替代' : ''}</small>
+              </label>
+            ))}
+          </div>
+          <div className="form-actions form-actions--inline">
+            <button className="secondary-button" type="button" disabled={!selectedCustomerId} onClick={() => void saveAcceptedProducts()}><Check size={15} />保存认可产品</button>
+          </div>
           <div className="form-grid form-grid--compact">
             <SelectField
               label="新增供应 SKU"

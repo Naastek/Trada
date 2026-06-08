@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Download, Edit3, Plus, Save, Settings, Trash2, Upload, X } from 'lucide-react'
-import { AppData, CustomerPlanRow, CustomerPlanSplitTemplateRow } from '../../types'
-import { deleteJson, downloadXlsx, patchJson, postJson, requestJson } from '../../api/client'
+import { AppData, CustomerPlanRow, CustomerPlanSaveResponse, CustomerPlanSplitTemplateRow, ForecastWarning, User } from '../../types'
+import { deleteJson, downloadXlsx, patchJson, postJson, putJson, requestJson } from '../../api/client'
 import {
   activeCustomers,
   activeWarehouses,
@@ -90,10 +90,13 @@ function distributeBoxes(totalBoxes: number, ratios: Array<{ warehouseId: string
   return floors
 }
 
-export function DemandPage({ data, reload }: { data: AppData; reload: () => Promise<void> }) {
+export function DemandPage({ data, reload, user }: { data: AppData; reload: () => Promise<void>; user?: User }) {
   const customerOptions = useMemo(() => activeCustomers(data), [data])
   const warehouseOptions = useMemo(() => activeWarehouses(data), [data])
-  const [customerId, setCustomerId] = useState(customerOptions[0]?.id ?? '')
+  const preferredCustomerId = user?.defaultCustomerId && customerOptions.some((row) => row.id === user.defaultCustomerId)
+    ? user.defaultCustomerId
+    : customerOptions[0]?.id ?? ''
+  const [customerId, setCustomerId] = useState(preferredCustomerId)
   const productOptions = useMemo(() => customerProducts(data, customerId), [data, customerId])
   const [form, setForm] = useState<PlanForm>(() => ({
     productId: productOptions[0]?.id ?? '',
@@ -110,6 +113,7 @@ export function DemandPage({ data, reload }: { data: AppData; reload: () => Prom
   const [templateBusy, setTemplateBusy] = useState(false)
   const [editingPlan, setEditingPlan] = useState<EditablePlan | null>(null)
   const [busy, setBusy] = useState(false)
+  const [forecastWarnings, setForecastWarnings] = useState<ForecastWarning[]>([])
   const product = data.products.find((row) => row.id === form.productId)
   const selectedCustomer = customerOptions.find((row) => row.id === customerId)
   const conversionRate = n(product?.box_conversion_rate)
@@ -138,10 +142,14 @@ export function DemandPage({ data, reload }: { data: AppData; reload: () => Prom
   ) : false
 
   useEffect(() => {
-    if (!customerId && customerOptions[0]) {
-      setCustomerId(customerOptions[0].id)
+    if (!customerId && preferredCustomerId) {
+      setCustomerId(preferredCustomerId)
+      return
     }
-  }, [customerId, customerOptions])
+    if (customerId && !customerOptions.some((row) => row.id === customerId)) {
+      setCustomerId(preferredCustomerId)
+    }
+  }, [customerId, customerOptions, preferredCustomerId])
 
   useEffect(() => {
     if (form.productId && !productOptions.some((row) => row.id === form.productId)) {
@@ -189,11 +197,12 @@ export function DemandPage({ data, reload }: { data: AppData; reload: () => Prom
     event.preventDefault()
     setMessage('')
     try {
-      await postJson('/api/customer-plans', {
+      const result = await postJson<CustomerPlanSaveResponse>('/api/customer-plans', {
         customerId,
         ...form,
         splits: splits.filter((split) => split.warehouseId && split.splitQtyTon !== ''),
       })
+      setForecastWarnings(result.forecastWarnings ?? [])
       await reload()
       setForm((prev) => ({ ...prev, totalQtyTon: '' }))
       setSplits((prev) => prev.map((split) => ({ ...split, splitQtyTon: '' })))
@@ -257,11 +266,12 @@ export function DemandPage({ data, reload }: { data: AppData; reload: () => Prom
     setMessage('')
     setBusy(true)
     try {
-      await patchJson(`/api/customer-plans/${editingPlan.id}`, {
+      const result = await patchJson<CustomerPlanSaveResponse>(`/api/customer-plans/${editingPlan.id}`, {
         customerId: editingPlan.customerId,
         ...editingPlan.form,
         splits: editingPlan.splits.filter((split) => split.warehouseId && split.splitQtyTon !== ''),
       })
+      setForecastWarnings(result.forecastWarnings ?? [])
       await reload()
       setEditingPlan(null)
       setMessage('客户计划已更新')
@@ -443,6 +453,17 @@ export function DemandPage({ data, reload }: { data: AppData; reload: () => Prom
     }
   }
 
+  async function saveDefaultCustomer() {
+    if (!customerId) return
+    setMessage('')
+    try {
+      await putJson('/api/user-preferences/default-customer', { customerId })
+      setMessage('默认客户已更新')
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '默认客户保存失败')
+    }
+  }
+
   return (
     <Page
       eyebrow="CUSTOMER PLAN"
@@ -450,6 +471,24 @@ export function DemandPage({ data, reload }: { data: AppData; reload: () => Prom
     >
       <div className="stack">
         <Message value={message} />
+        <Modal title="远期库存预警" open={forecastWarnings.length > 0} onClose={() => setForecastWarnings([])}>
+          <div className="stack stack--compact">
+            <DataTable
+              rows={forecastWarnings as unknown as Record<string, unknown>[]}
+              empty="暂无预警"
+              columns={[
+                { key: 'date', title: '缺口日期', render: (row) => String(row.shortageDate ?? '-') },
+                { key: 'warehouse', title: '仓库', render: (row) => String(row.warehouseName ?? row.warehouseId ?? '-') },
+                { key: 'product', title: '产品', render: (row) => String(row.productName ?? row.productId ?? '-') },
+                { key: 'qty', title: '缺口吨数', render: (row) => ton(row.shortageQtyTon) },
+                { key: 'action', title: '生产/船期建议', render: (row) => String(row.suggestedAction ?? '-') },
+              ]}
+            />
+            <div className="form-actions">
+              <button className="primary-button" type="button" onClick={() => setForecastWarnings([])}>知道了</button>
+            </div>
+          </div>
+        </Modal>
         <Modal title="分摊模板管理" open={showTemplateManager} onClose={() => setShowTemplateManager(false)}>
           <div className="stack stack--compact">
             <DataTable
@@ -531,6 +570,11 @@ export function DemandPage({ data, reload }: { data: AppData; reload: () => Prom
             setForm((prev) => ({ ...prev, productId: customerProducts(data, nextCustomerId)[0]?.id ?? '' }))
           }}
         />
+        <div className="form-actions form-actions--inline">
+          <button className="secondary-button" type="button" disabled={!customerId} onClick={() => void saveDefaultCustomer()}>
+            <Save size={15} />设为默认客户
+          </button>
+        </div>
         <Panel title="计划录入" hint="每次录入一个客户的一个 SKU；选择分摊模板后会按整箱折算箱数，吨数跟随箱数调整">
           <form className="form-grid" onSubmit={(event) => void submit(event)}>
             <SelectField

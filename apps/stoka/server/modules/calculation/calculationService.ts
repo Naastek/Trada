@@ -14,6 +14,12 @@ type RunCalculationOptions = {
   today?: unknown
 }
 
+type ProductMeta = {
+  id: string
+  product_family: string
+  is_substitutable: boolean
+}
+
 function dateOnly(value: unknown): string {
   if (value instanceof Date) return value.toISOString().slice(0, 10)
   return String(value).slice(0, 10)
@@ -102,6 +108,47 @@ async function listInvalidCustomerPlanSplits(pool: Queryable) {
   return result.rows
 }
 
+async function loadProductSubstitutionContext(pool: Queryable) {
+  const [products, bindings] = await Promise.all([
+    pool.query<ProductMeta>(
+      `select id, product_family, is_substitutable
+       from products
+       where status = 'active'`,
+    ),
+    pool.query<{
+      customer_id: string
+      product_id: string
+      product_family: string
+      is_substitutable: boolean
+    }>(
+      `select pcb.customer_id, p.id as product_id, p.product_family, p.is_substitutable
+       from product_customer_bindings pcb
+       join products p on p.id = pcb.product_id and p.status = 'active'
+       order by pcb.customer_id, p.product_family, p.id`,
+    ),
+  ])
+  const productById = new Map(products.rows.map((product) => [product.id, product]))
+  const acceptedByCustomerFamily = new Map<string, string[]>()
+  for (const binding of bindings.rows) {
+    if (!binding.is_substitutable) continue
+    const key = `${binding.customer_id}::${binding.product_family}`
+    acceptedByCustomerFamily.set(key, [...(acceptedByCustomerFamily.get(key) ?? []), binding.product_id])
+  }
+  return { productById, acceptedByCustomerFamily }
+}
+
+function acceptedProductIdsFor(input: {
+  customerId: string
+  productId: string
+  productById: Map<string, ProductMeta>
+  acceptedByCustomerFamily: Map<string, string[]>
+}) {
+  const product = input.productById.get(input.productId)
+  if (!product?.is_substitutable) return [input.productId]
+  const accepted = input.acceptedByCustomerFamily.get(`${input.customerId}::${product.product_family}`) ?? []
+  return accepted.includes(input.productId) ? accepted : [input.productId, ...accepted]
+}
+
 export async function runCalculation(pool: Queryable, options: RunCalculationOptions = {}) {
   return withTransaction(pool, async (client) => {
     const runId = createId('RUN')
@@ -143,6 +190,7 @@ export async function runCalculation(pool: Queryable, options: RunCalculationOpt
     }
 
     const customerPlanDemands = await listCustomerPlanDemandRows(client, { validOnly: true })
+    const substitutionContext = await loadProductSubstitutionContext(client)
     const inventories = await client.query<InventoryInput & {
       available_qty_ton: string
       onHandQtyTon: string
@@ -201,6 +249,12 @@ export async function runCalculation(pool: Queryable, options: RunCalculationOpt
         customerId: row.customer_id,
         warehouseId: row.warehouse_id,
         productId: row.product_id,
+        productFamily: substitutionContext.productById.get(row.product_id)?.product_family ?? row.product_id,
+        acceptedProductIds: acceptedProductIdsFor({
+          customerId: row.customer_id,
+          productId: row.product_id,
+          ...substitutionContext,
+        }),
         demandDate: row.demand_date,
         quantityTon: toNumber(row.quantity_ton),
         safetyStockRatio: toNumber(row.safety_stock_ratio ?? 0),
@@ -210,11 +264,18 @@ export async function runCalculation(pool: Queryable, options: RunCalculationOpt
         customerId: row.customerId,
         warehouseId: row.warehouseId,
         productId: row.productId,
+        productFamily: substitutionContext.productById.get(row.productId)?.product_family ?? row.productId,
+        acceptedProductIds: acceptedProductIdsFor({
+          customerId: row.customerId,
+          productId: row.productId,
+          ...substitutionContext,
+        }),
         outboundDate: dateOnly(row.outboundDate),
         quantityTon: toNumber(row.quantity_ton),
       })),
       inventories: inventories.rows.map((row) => ({
         ...row,
+        productFamily: substitutionContext.productById.get(row.productId)?.product_family ?? row.productId,
         availableQtyTon: Math.max(
           0,
           toNumber(row.onHandQtyTon) - toNumber(row.allocatedQtyTon) - toNumber(row.frozenQtyTon),
@@ -226,6 +287,7 @@ export async function runCalculation(pool: Queryable, options: RunCalculationOpt
       })),
       shipments: shipments.rows.map((row) => ({
         ...row,
+        productFamily: substitutionContext.productById.get(row.productId)?.product_family ?? row.productId,
         expectedAvailableDate: dateOnly(row.expectedAvailableDate),
         quantityTon: toNumber(row.quantity_ton),
       })),

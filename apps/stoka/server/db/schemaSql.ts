@@ -36,6 +36,22 @@ CREATE TABLE IF NOT EXISTS customers (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
+CREATE TABLE IF NOT EXISTS user_customer_scopes (
+  id text PRIMARY KEY,
+  user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  customer_id text NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE(user_id, customer_id)
+);
+
+CREATE TABLE IF NOT EXISTS user_preferences (
+  user_id text PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  default_customer_id text REFERENCES customers(id),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS product_customer_bindings (
   id text PRIMARY KEY,
   product_id text NOT NULL REFERENCES products(id),
@@ -377,4 +393,10 @@ CREATE INDEX IF NOT EXISTS idx_shipments_active_available_date_product_wh
 CREATE INDEX IF NOT EXISTS idx_inventories_normal_product_wh
   ON inventories (product_id, warehouse_id)
   WHERE status = 'normal';
+
+CREATE INDEX IF NOT EXISTS idx_user_customer_scopes_user
+  ON user_customer_scopes (user_id, customer_id);
+
+CREATE INDEX IF NOT EXISTS idx_user_preferences_default_customer
+  ON user_preferences (default_customer_id);
 `

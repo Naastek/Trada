@@ -3,6 +3,8 @@ export type DemandInput = {
   customerId: string
   warehouseId: string
   productId: string
+  productFamily?: string
+  acceptedProductIds?: string[]
   demandDate: string
   quantityTon: number
   safetyStockRatio: number
@@ -12,6 +14,7 @@ export type InventoryInput = {
   id: string
   warehouseId: string
   productId: string
+  productFamily?: string
   availableQtyTon: number
   onHandQtyTon?: number
   safetyStockQtyTon?: number
@@ -22,6 +25,7 @@ export type ShipmentInput = {
   id: string
   warehouseId: string
   productId: string
+  productFamily?: string
   quantityTon: number
   expectedAvailableDate: string
   eta?: string | null
@@ -32,6 +36,8 @@ export type CustomerOrderInput = {
   customerId: string
   warehouseId: string
   productId: string
+  productFamily?: string
+  acceptedProductIds?: string[]
   outboundDate: string
   quantityTon: number
 }

@@ -1386,7 +1386,7 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '客户工作台' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '客户管理' })).toBeInTheDocument()
     const suppliedRow = screen.getByRole('row', { name: /土维艺起酥油/ })
 
     expect(within(suppliedRow).getByRole('button', { name: '删除' })).toBeInTheDocument()
@@ -1455,7 +1455,7 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '客户工作台' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '客户管理' })).toBeInTheDocument()
     const templateRow = screen.getByRole('row', { name: /默认模板/ })
 
     expect(within(templateRow).getByText(/33.33%/)).toBeInTheDocument()
@@ -1642,7 +1642,7 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '客户工作台' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '客户管理' })).toBeInTheDocument()
     const customerListHeading = await screen.findByRole('heading', { name: '客户列表' })
     const selectedProductsHeading = await screen.findByRole('heading', { name: '塔斯汀 供应 SKU' })
     const templateHeading = screen.getByRole('heading', { name: '塔斯汀 分摊模板' })

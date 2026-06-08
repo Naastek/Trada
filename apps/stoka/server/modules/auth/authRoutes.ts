@@ -2,6 +2,7 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { permissionDebugCookieName, type PlatformAuthMode } from '@trada/shared/moduleAccess'
 import { unauthorized } from '../../shared/errors.js'
+import { getUserCustomerPreferences } from '../userPreferences/userPreferencesService.js'
 import { authenticateUser, findActiveUserByUsername } from './authService.js'
 import { createAuthBridgeToken, verifyAuthBridgeToken } from './authBridge.js'
 
@@ -107,8 +108,23 @@ export function createAuthRoutes(authBridgeSecret: string, platformAuthMode: Pla
     response.json({ ok: true })
   })
 
-  router.get('/me', (request, response) => {
-    response.json({ user: request.currentUser ?? null })
+  router.get('/me', async (request, response, next) => {
+    try {
+      if (!request.currentUser) {
+        response.json({ user: null })
+        return
+      }
+      const preferences = await getUserCustomerPreferences(request.pool, request.currentUser.id)
+      response.json({
+        user: {
+          ...request.currentUser,
+          customerScope: preferences.customerScope,
+          defaultCustomerId: preferences.defaultCustomerId,
+        },
+      })
+    } catch (error) {
+      next(error)
+    }
   })
 
   return router
