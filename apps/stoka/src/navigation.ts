@@ -1,4 +1,4 @@
-import { BarChart3, ClipboardList, Cog, FileClock, Home, Package, Search, Ship, SlidersHorizontal, Truck, Users, Warehouse } from 'lucide-react'
+import { BarChart3, ClipboardList, Cog, FileClock, Home, Package, Search, Ship, SlidersHorizontal, Table2, Truck, Users, Warehouse } from 'lucide-react'
 import { User, ThemeMode, themeModes, defaultThemeMode, themeStoragePrefix, legacyThemeStorageKey } from './types'
 export type NavItem = {
   id: string
@@ -18,6 +18,7 @@ export const navGroups: NavGroup[] = [
     label: '工作台',
     items: [
       { id: 'coverage_board', label: '供货总览', icon: Home },
+      { id: 'full_matrix', label: '全盘透视', icon: Table2 },
       { id: 'shortage_worklist', label: '补货清单', icon: Search },
       { id: 'sku_trend', label: '库存走势', icon: BarChart3 },
     ],

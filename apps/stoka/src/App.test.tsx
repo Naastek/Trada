@@ -321,6 +321,129 @@ describe('App account management', () => {
     expect(window.localStorage.setItem).toHaveBeenCalledWith('stoka:active-view:USER-ADMIN', 'coverage_board')
   })
 
+  it('opens the full matrix workbench and drills into the plan-start week', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+
+      if (url === '/api/me') {
+        return jsonResponse({ user: adminUser })
+      }
+
+      if (url.startsWith('/api/inspection/full-matrix')) {
+        return jsonResponse({
+          from: '2026-06-08',
+          to: '2026-07-19',
+          grain: 'week',
+          planPostingMode: 'plan_start_date',
+          periods: [
+            { key: '2026-06-08', label: 'W24 06-08~06-14', start: '2026-06-08', end: '2026-06-14' },
+            { key: '2026-06-15', label: 'W25 06-15~06-21', start: '2026-06-15', end: '2026-06-21' },
+            { key: '2026-06-22', label: 'W26 06-22~06-28', start: '2026-06-22', end: '2026-06-28' },
+            { key: '2026-06-29', label: 'W27 06-29~07-05', start: '2026-06-29', end: '2026-07-05' },
+            { key: '2026-07-06', label: 'W28 07-06~07-12', start: '2026-07-06', end: '2026-07-12' },
+            { key: '2026-07-13', label: 'W29 07-13~07-19', start: '2026-07-13', end: '2026-07-19' },
+          ],
+          summary: {
+            comboCount: 1,
+            totalRowCount: 1,
+            riskComboCount: 1,
+            p0p1ComboCount: 1,
+            openAlertCount: 1,
+            lowestProjectedBalanceQtyTon: '-100.000',
+            earliestStockoutDate: '2026-06-08',
+          },
+          rows: [{
+            rowKey: 'CUST-001::SKU-001::WH-001',
+            customerId: 'CUST-001',
+            customerName: '黄维芝',
+            productId: 'SKU-001',
+            productCode: 'SKU-001',
+            productName: '塔斯汀',
+            warehouseId: 'WH-001',
+            warehouseCode: 'SHA',
+            warehouseName: '上海仓',
+            currentInventoryQtyTon: '200.000',
+            dailyConsumptionQtyTon: '10.000',
+            currentRunwayDays: 20,
+            lowestProjectedBalanceQtyTon: '-100.000',
+            earliestRiskDate: '2026-06-08',
+            nearestRiskLevel: 'P1',
+            hasRisk: true,
+            cells: {
+              '2026-06-08': {
+                periodKey: '2026-06-08',
+                periodLabel: 'W24 06-08~06-14',
+                periodStart: '2026-06-08',
+                periodEnd: '2026-06-14',
+                openingBalanceQtyTon: '200.000',
+                inboundQtyTon: '0.000',
+                customerOrderQtyTon: '0.000',
+                actualPickupQtyTon: '0.000',
+                plannedQtyTon: '300.000',
+                bufferedPlannedQtyTon: '300.000',
+                uncoveredPlannedQtyTon: '300.000',
+                projectedDemandQtyTon: '300.000',
+                shortageQtyTon: '100.000',
+                openAlertCount: 1,
+                riskLevel: 'P1',
+                status: 'critical',
+                netChangeQtyTon: '-300.000',
+                projectedBalanceQtyTon: '-100.000',
+                runwayDays: -10,
+              },
+              '2026-06-15': {
+                periodKey: '2026-06-15',
+                periodLabel: 'W25 06-15~06-21',
+                periodStart: '2026-06-15',
+                periodEnd: '2026-06-21',
+                openingBalanceQtyTon: '-100.000',
+                inboundQtyTon: '0.000',
+                customerOrderQtyTon: '0.000',
+                actualPickupQtyTon: '0.000',
+                plannedQtyTon: '0.000',
+                bufferedPlannedQtyTon: '0.000',
+                uncoveredPlannedQtyTon: '0.000',
+                projectedDemandQtyTon: '0.000',
+                shortageQtyTon: '0.000',
+                openAlertCount: 0,
+                riskLevel: 'P1',
+                status: 'critical',
+                netChangeQtyTon: '0.000',
+                projectedBalanceQtyTon: '-100.000',
+                runwayDays: -10,
+              },
+            },
+          }],
+          truncated: false,
+          totalRowCount: 1,
+        })
+      }
+
+      return rowsResponse()
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
+    const mainNav = screen.getByRole('navigation', { name: '主导航' })
+    await userEvent.click(within(mainNav).getByRole('button', { name: '全盘透视' }))
+
+    expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
+    expect(screen.getByText('6 周')).toBeInTheDocument()
+    const matrix = screen.getByRole('table', { name: '全盘透视矩阵' })
+    expect(within(matrix).getAllByText(/计划量/)).toHaveLength(1)
+    expect(within(matrix).getByText('计划量 300 吨')).toBeInTheDocument()
+    expect(within(matrix).getByText('W25 06-15~06-21')).toBeInTheDocument()
+
+    const planCellButton = within(matrix).getByText('计划量 300 吨').closest('button')
+    expect(planCellButton).not.toBeNull()
+    await userEvent.click(planCellButton as HTMLButtonElement)
+
+    expect(await screen.findByRole('dialog', { name: /黄维芝/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /看补货清单/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /看库存走势/ })).toBeInTheDocument()
+  })
+
   it('does not expose local account management in Stoka', async () => {
     const requests: Array<{ url: string; init?: RequestInit }> = []
     window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'users')

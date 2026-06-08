@@ -7,6 +7,7 @@ import { useAppData } from './hooks/useAppData'
 import { useViewState } from './hooks/useViewState'
 import { PassAuthRedirectPage, AccessDeniedPage } from './pages/auth/AuthPages'
 import { CoverageBoardPage } from './pages/workbench/CoverageBoardPage'
+import { FullMatrixPage } from './pages/workbench/FullMatrixPage'
 import { ComponentDemoPage } from './pages/workbench/ComponentDemoPage'
 import { ResultPage } from './pages/analytics/ResultPage'
 import { InventoryTimelinePage } from './pages/analytics/InventoryTimelinePage'
@@ -214,6 +215,21 @@ export function AppShell({
         )
       case 'component_demo':
         return <ComponentDemoPage />
+      case 'full_matrix':
+        return (
+          <FullMatrixPage
+            data={data}
+            onOpenShortage={(context) => {
+              setAnalysisContext(context)
+              setActiveView('shortage_worklist')
+            }}
+            onOpenTrend={(context) => {
+              setAnalysisContext(context)
+              setActiveView('sku_trend')
+            }}
+            onOpenShipments={() => setActiveView('shipments')}
+          />
+        )
       case 'shortage_worklist':
         return (
           <ResultPage

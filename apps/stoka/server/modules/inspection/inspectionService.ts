@@ -1,7 +1,8 @@
-import { addDays, dateOnly, daysBetween, isDateOnly } from '../../shared/dates'
+import { addDays, dateOnly, daysBetween, endOfIsoWeek, getIsoWeek, isDateOnly, startOfIsoWeek } from '../../shared/dates'
 import { badRequest } from '../../shared/errors'
 import { toFixedTon, toNumber } from '../../shared/numbers'
 import type { Queryable } from '../../shared/types'
+import { getConsumptionRate } from '../inventory/inventoryService'
 
 type PlanSplitTrendRow = {
   plan_start_date: unknown
@@ -13,6 +14,236 @@ type PlanSplitTrendRow = {
 type DailyQtyRow = {
   date: unknown
   qty: string
+}
+
+type FullMatrixGrain = 'week' | 'day'
+type MatrixStatus = 'covered' | 'warning' | 'risk' | 'critical' | 'missing' | 'none'
+type RiskLevel = 'P0' | 'P1' | 'P2' | 'P3'
+
+type FullMatrixPeriod = {
+  key: string
+  label: string
+  start: string
+  end: string
+  isoYear?: number
+  isoWeek?: number
+}
+
+type RowMeta = {
+  customerId: string
+  customerName: string
+  productId: string
+  productCode: string
+  productName: string
+  warehouseId: string
+  warehouseCode: string
+  warehouseName: string
+}
+
+type FullMatrixSourceRow = RowMeta & {
+  event_date: unknown
+  qty: string
+  buffered_qty?: string | null
+  risk_level?: RiskLevel | string | null
+  open_alert_count?: number | string | null
+}
+
+type FullMatrixInventoryRow = RowMeta & {
+  current_inventory_qty_ton: string
+}
+
+type FullMatrixAlertRow = {
+  id: string
+  customer_id: string | null
+  product_id: string
+  warehouse_id: string
+  event_date: unknown
+  qty: string
+  risk_level: RiskLevel | string | null
+}
+
+type ProductMetaRow = {
+  id: string
+  product_code: string
+  product_name: string
+}
+
+type WarehouseMetaRow = {
+  id: string
+  warehouse_code: string
+  warehouse_name: string
+}
+
+type ProductCustomerBindingRow = {
+  product_id: string
+  customer_id: string
+  customer_name: string
+}
+
+type CellAccumulator = {
+  openingBalanceQty: number
+  inboundQty: number
+  customerOrderQty: number
+  plannedQty: number
+  bufferedPlannedQty: number
+  uncoveredPlannedQty: number
+  projectedDemandQty: number
+  shortageQty: number
+  projectedBalanceQty: number
+  openAlertCount: number
+  alertRiskLevel: RiskLevel | null
+  shortageRiskLevel: RiskLevel | null
+  riskLevel: RiskLevel | null
+  runwayDays: number | null
+  status: MatrixStatus
+}
+
+type RowAccumulator = RowMeta & {
+  rowKey: string
+  currentInventoryQty: number
+  dailyConsumptionQty: number
+  cells: Record<string, CellAccumulator>
+  lowestProjectedBalanceQty: number
+  earliestRiskDate: string | null
+  nearestRiskLevel: RiskLevel | null
+  hasRisk: boolean
+}
+
+const riskRank: Record<RiskLevel, number> = { P0: 0, P1: 1, P2: 2, P3: 3 }
+
+function parseFilterList(value: unknown) {
+  if (value === undefined || value === null || value === '') return []
+  return String(value)
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean)
+}
+
+function parseBoolean(value: unknown) {
+  if (value === undefined || value === null || value === '') return false
+  return ['1', 'true', 'yes', 'on'].includes(String(value).toLowerCase())
+}
+
+function addListFilter(params: unknown[], clause: string[], expression: string, values: string[]) {
+  if (!values.length) return
+  params.push(values)
+  clause.push(`${expression} = any($${params.length}::text[])`)
+}
+
+function buildFullMatrixPeriods(from: string, to: string, grain: FullMatrixGrain): FullMatrixPeriod[] {
+  const totalDays = daysBetween(from, to)
+  if (totalDays < 0) {
+    badRequest('结束日期不能早于开始日期')
+  }
+
+  if (grain === 'day') {
+    if (totalDays > 91) {
+      badRequest('按日检视时间段不能超过 92 天')
+    }
+    return Array.from({ length: totalDays + 1 }, (_, index) => {
+      const day = addDays(from, index)
+      return { key: day, label: `${day.slice(5, 7)}/${day.slice(8, 10)}`, start: day, end: day }
+    })
+  }
+
+  const periods: FullMatrixPeriod[] = []
+  for (let cursor = startOfIsoWeek(from); cursor <= to; cursor = addDays(cursor, 7)) {
+    const end = endOfIsoWeek(cursor)
+    const { isoYear, isoWeek } = getIsoWeek(cursor)
+    periods.push({
+      key: cursor,
+      label: `W${isoWeek} ${cursor.slice(5)}~${end.slice(5)}`,
+      start: cursor,
+      end,
+      isoYear,
+      isoWeek,
+    })
+  }
+  if (periods.length > 13) {
+    badRequest('按周检视时间段不能超过 13 周')
+  }
+  return periods
+}
+
+function periodKeyForDate(date: unknown, periods: FullMatrixPeriod[]) {
+  const value = dateOnly(date)
+  return periods.find((period) => value >= period.start && value <= period.end)?.key ?? null
+}
+
+function emptyCell(): CellAccumulator {
+  return {
+    openingBalanceQty: 0,
+    inboundQty: 0,
+    customerOrderQty: 0,
+    plannedQty: 0,
+    bufferedPlannedQty: 0,
+    uncoveredPlannedQty: 0,
+    projectedDemandQty: 0,
+    shortageQty: 0,
+    projectedBalanceQty: 0,
+    openAlertCount: 0,
+    alertRiskLevel: null,
+    shortageRiskLevel: null,
+    riskLevel: null,
+    runwayDays: null,
+    status: 'none',
+  }
+}
+
+function normalizeRiskLevel(value: unknown): RiskLevel | null {
+  if (value === 'P0' || value === 'P1' || value === 'P2' || value === 'P3') return value
+  return null
+}
+
+function minRiskLevel(left: RiskLevel | null, right: RiskLevel | null): RiskLevel | null {
+  if (!left) return right
+  if (!right) return left
+  return riskRank[left] <= riskRank[right] ? left : right
+}
+
+function statusFromCell(cell: CellAccumulator): MatrixStatus {
+  if (cell.shortageQty > 0) {
+    if (cell.shortageRiskLevel === 'P0') return 'missing'
+    if (cell.shortageRiskLevel === 'P1') return 'critical'
+    if (cell.shortageRiskLevel === 'P2') return 'risk'
+    return 'warning'
+  }
+  if (cell.projectedBalanceQty < 0) return 'critical'
+  if (cell.alertRiskLevel === 'P0' || cell.alertRiskLevel === 'P1') return 'risk'
+  if (cell.alertRiskLevel === 'P2' || cell.alertRiskLevel === 'P3') return 'warning'
+  if (cell.runwayDays !== null) {
+    if (cell.runwayDays <= 0) return 'missing'
+    if (cell.runwayDays <= 7) return 'critical'
+    if (cell.runwayDays <= 14) return 'risk'
+    if (cell.runwayDays <= 30) return 'warning'
+    return 'covered'
+  }
+  return cell.plannedQty > 0 || cell.customerOrderQty > 0 || cell.inboundQty > 0 ? 'covered' : 'none'
+}
+
+function publicCell(cell: CellAccumulator, period: FullMatrixPeriod) {
+  return {
+    periodKey: period.key,
+    periodLabel: period.label,
+    periodStart: period.start,
+    periodEnd: period.end,
+    openingBalanceQtyTon: toFixedTon(cell.openingBalanceQty),
+    inboundQtyTon: toFixedTon(cell.inboundQty),
+    customerOrderQtyTon: toFixedTon(cell.customerOrderQty),
+    actualPickupQtyTon: toFixedTon(cell.customerOrderQty),
+    plannedQtyTon: toFixedTon(cell.plannedQty),
+    bufferedPlannedQtyTon: toFixedTon(cell.bufferedPlannedQty),
+    uncoveredPlannedQtyTon: toFixedTon(cell.uncoveredPlannedQty),
+    projectedDemandQtyTon: toFixedTon(cell.projectedDemandQty),
+    shortageQtyTon: toFixedTon(cell.shortageQty),
+    openAlertCount: cell.openAlertCount,
+    alertRiskLevel: cell.alertRiskLevel,
+    riskLevel: cell.riskLevel,
+    status: cell.status,
+    netChangeQtyTon: toFixedTon(cell.inboundQty - cell.projectedDemandQty),
+    projectedBalanceQtyTon: toFixedTon(cell.projectedBalanceQty),
+    runwayDays: cell.runwayDays === null ? null : Number(cell.runwayDays.toFixed(1)),
+  }
 }
 
 function requiredDate(value: unknown, label: string) {
@@ -167,5 +398,451 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
       ? null
       : '当前时间段没有期初库存快照，库存余量以当前库存倒推，仅供参考',
     points,
+  }
+}
+
+export async function getFullMatrix(pool: Queryable, query: Record<string, unknown>) {
+  const from = requiredDate(query.from, '开始日期')
+  const to = requiredDate(query.to, '结束日期')
+  const grainText = String(query.grain ?? 'week')
+  if (grainText !== 'week' && grainText !== 'day') {
+    badRequest('检视颗粒度只能是 week 或 day')
+  }
+  const grain = grainText as FullMatrixGrain
+  const periods = buildFullMatrixPeriods(from, to, grain)
+  const customerIds = parseFilterList(query.customerIds)
+  const productIds = parseFilterList(query.productIds)
+  const warehouseIds = parseFilterList(query.warehouseIds)
+  const riskOnly = parseBoolean(query.riskOnly)
+  const rows = new Map<string, RowAccumulator>()
+
+  const ensureRow = (meta: RowMeta) => {
+    const rowKey = `${meta.customerId}::${meta.productId}::${meta.warehouseId}`
+    const existing = rows.get(rowKey)
+    if (existing) return existing
+    const cells = Object.fromEntries(periods.map((period) => [period.key, emptyCell()]))
+    const row: RowAccumulator = {
+      ...meta,
+      rowKey,
+      currentInventoryQty: 0,
+      dailyConsumptionQty: 0,
+      cells,
+      lowestProjectedBalanceQty: 0,
+      earliestRiskDate: null,
+      nearestRiskLevel: null,
+      hasRisk: false,
+    }
+    rows.set(rowKey, row)
+    return row
+  }
+
+  const values: unknown[] = [from, to]
+  const baseFilters: string[] = []
+  addListFilter(values, baseFilters, 's.customer_id', customerIds)
+  addListFilter(values, baseFilters, 's.product_id', productIds)
+  addListFilter(values, baseFilters, 's.warehouse_id', warehouseIds)
+  const planFilterClause = baseFilters.length ? `and ${baseFilters.join(' and ')}` : ''
+  const plans = await pool.query<FullMatrixSourceRow>(
+    `select s.customer_id as "customerId",
+            c.customer_name as "customerName",
+            s.product_id as "productId",
+            p.product_code as "productCode",
+            p.product_name as "productName",
+            s.warehouse_id as "warehouseId",
+            w.warehouse_code as "warehouseCode",
+            w.warehouse_name as "warehouseName",
+            cp.plan_start_date as event_date,
+            coalesce(sum(s.split_qty_ton), 0) as qty,
+            coalesce(sum(s.buffered_qty_ton), 0) as buffered_qty
+     from customer_plan_splits s
+     join customer_plans cp on cp.id = s.plan_id
+     join customers c on c.id = s.customer_id
+     join products p on p.id = s.product_id
+     join warehouses w on w.id = s.warehouse_id
+     join product_customer_bindings pcb on pcb.customer_id = s.customer_id and pcb.product_id = s.product_id
+     where cp.status = 'active'
+       and p.status = 'active'
+       and w.status = 'active'
+       and cp.plan_start_date >= $1
+       and cp.plan_start_date <= $2
+       ${planFilterClause}
+     group by s.customer_id, c.customer_name, s.product_id, p.product_code, p.product_name,
+              s.warehouse_id, w.warehouse_code, w.warehouse_name, cp.plan_start_date`,
+    values,
+  )
+
+  const orderValues: unknown[] = [from, to]
+  const orderFilters: string[] = []
+  addListFilter(orderValues, orderFilters, 'ap.customer_id', customerIds)
+  addListFilter(orderValues, orderFilters, 'ap.product_id', productIds)
+  addListFilter(orderValues, orderFilters, 'ap.warehouse_id', warehouseIds)
+  const orderFilterClause = orderFilters.length ? `and ${orderFilters.join(' and ')}` : ''
+  const orders = await pool.query<FullMatrixSourceRow>(
+    `select ap.customer_id as "customerId",
+            c.customer_name as "customerName",
+            ap.product_id as "productId",
+            p.product_code as "productCode",
+            p.product_name as "productName",
+            ap.warehouse_id as "warehouseId",
+            w.warehouse_code as "warehouseCode",
+            w.warehouse_name as "warehouseName",
+            ap.outbound_date as event_date,
+            coalesce(sum(ap.qty_ton), 0) as qty
+     from actual_pickups ap
+     join customers c on c.id = ap.customer_id
+     join products p on p.id = ap.product_id
+     join warehouses w on w.id = ap.warehouse_id
+     join product_customer_bindings pcb on pcb.customer_id = ap.customer_id and pcb.product_id = ap.product_id
+     where ap.status = 'posted'
+       and p.status = 'active'
+       and w.status = 'active'
+       and ap.outbound_date >= $1
+       and ap.outbound_date <= $2
+       ${orderFilterClause}
+     group by ap.customer_id, c.customer_name, ap.product_id, p.product_code, p.product_name,
+              ap.warehouse_id, w.warehouse_code, w.warehouse_name, ap.outbound_date`,
+    orderValues,
+  )
+
+  const inventoryValues: unknown[] = []
+  const inventoryFilters: string[] = []
+  addListFilter(inventoryValues, inventoryFilters, 'pcb.customer_id', customerIds)
+  addListFilter(inventoryValues, inventoryFilters, 'i.product_id', productIds)
+  addListFilter(inventoryValues, inventoryFilters, 'i.warehouse_id', warehouseIds)
+  const inventoryFilterClause = inventoryFilters.length ? `and ${inventoryFilters.join(' and ')}` : ''
+  const inventories = await pool.query<FullMatrixInventoryRow>(
+    `select pcb.customer_id as "customerId",
+            c.customer_name as "customerName",
+            i.product_id as "productId",
+            p.product_code as "productCode",
+            p.product_name as "productName",
+            i.warehouse_id as "warehouseId",
+            w.warehouse_code as "warehouseCode",
+            w.warehouse_name as "warehouseName",
+            coalesce(sum(i.on_hand_qty_ton - i.allocated_qty_ton - i.frozen_qty_ton), 0) as current_inventory_qty_ton
+     from inventories i
+     join products p on p.id = i.product_id
+     join warehouses w on w.id = i.warehouse_id
+     join product_customer_bindings pcb on pcb.product_id = i.product_id
+     join customers c on c.id = pcb.customer_id
+     where i.status = 'normal'
+       and p.status = 'active'
+       and w.status = 'active'
+       ${inventoryFilterClause}
+     group by pcb.customer_id, c.customer_name, i.product_id, p.product_code, p.product_name,
+              i.warehouse_id, w.warehouse_code, w.warehouse_name`,
+    inventoryValues,
+  )
+
+  const inboundValues: unknown[] = [from, to]
+  const inboundFilters: string[] = []
+  addListFilter(inboundValues, inboundFilters, 'pcb.customer_id', customerIds)
+  addListFilter(inboundValues, inboundFilters, 'sh.product_id', productIds)
+  addListFilter(inboundValues, inboundFilters, 'sh.target_warehouse_id', warehouseIds)
+  const inboundFilterClause = inboundFilters.length ? `and ${inboundFilters.join(' and ')}` : ''
+  const inbounds = await pool.query<FullMatrixSourceRow>(
+    `select pcb.customer_id as "customerId",
+            c.customer_name as "customerName",
+            sh.product_id as "productId",
+            p.product_code as "productCode",
+            p.product_name as "productName",
+            sh.target_warehouse_id as "warehouseId",
+            w.warehouse_code as "warehouseCode",
+            w.warehouse_name as "warehouseName",
+            coalesce(sh.expected_warehouse_date, sh.expected_available_date) as event_date,
+            coalesce(sum(sh.quantity_ton), 0) as qty
+     from shipments sh
+     join products p on p.id = sh.product_id
+     join warehouses w on w.id = sh.target_warehouse_id
+     join product_customer_bindings pcb on pcb.product_id = sh.product_id
+     join customers c on c.id = pcb.customer_id
+     where sh.status not in ('cancelled', 'deleted')
+       and p.status = 'active'
+       and w.status = 'active'
+       and coalesce(sh.expected_warehouse_date, sh.expected_available_date) >= $1
+       and coalesce(sh.expected_warehouse_date, sh.expected_available_date) <= $2
+       ${inboundFilterClause}
+     group by pcb.customer_id, c.customer_name, sh.product_id, p.product_code, p.product_name,
+              sh.target_warehouse_id, w.warehouse_code, w.warehouse_name,
+              coalesce(sh.expected_warehouse_date, sh.expected_available_date)`,
+    inboundValues,
+  )
+
+  const shortageValues: unknown[] = [from, to]
+  const shortageFilters: string[] = []
+  addListFilter(shortageValues, shortageFilters, 'sg.customer_id', customerIds)
+  addListFilter(shortageValues, shortageFilters, 'sg.product_id', productIds)
+  addListFilter(shortageValues, shortageFilters, 'sg.warehouse_id', warehouseIds)
+  const shortageFilterClause = shortageFilters.length ? `and ${shortageFilters.join(' and ')}` : ''
+  const shortages = await pool.query<FullMatrixSourceRow>(
+    `select sg.customer_id as "customerId",
+            c.customer_name as "customerName",
+            sg.product_id as "productId",
+            p.product_code as "productCode",
+            p.product_name as "productName",
+            sg.warehouse_id as "warehouseId",
+            w.warehouse_code as "warehouseCode",
+            w.warehouse_name as "warehouseName",
+            sg.demand_date as event_date,
+            coalesce(sum(sg.shortage_qty_ton), 0) as qty,
+            min(sg.risk_level) as risk_level
+     from shortages sg
+     join customers c on c.id = sg.customer_id
+     join products p on p.id = sg.product_id
+     join warehouses w on w.id = sg.warehouse_id
+     where sg.status = 'open'
+       and p.status = 'active'
+       and w.status = 'active'
+       and sg.demand_date >= $1
+       and sg.demand_date <= $2
+       ${shortageFilterClause}
+     group by sg.customer_id, c.customer_name, sg.product_id, p.product_code, p.product_name,
+              sg.warehouse_id, w.warehouse_code, w.warehouse_name, sg.demand_date`,
+    shortageValues,
+  )
+
+  const alertValues: unknown[] = []
+  const alertFilters: string[] = []
+  if (customerIds.length) {
+    alertValues.push(customerIds)
+    alertFilters.push(`(
+      al.customer_id = any($${alertValues.length}::text[])
+      or (
+        al.customer_id is null
+        and exists (
+          select 1
+          from product_customer_bindings pcb
+          where pcb.product_id = al.product_id
+            and pcb.customer_id = any($${alertValues.length}::text[])
+        )
+      )
+    )`)
+  }
+  addListFilter(alertValues, alertFilters, 'al.product_id', productIds)
+  addListFilter(alertValues, alertFilters, 'al.warehouse_id', warehouseIds)
+  const alertFilterClause = alertFilters.length ? `and ${alertFilters.join(' and ')}` : ''
+  const alerts = await pool.query<FullMatrixAlertRow>(
+    `select al.id,
+            al.customer_id,
+            al.product_id,
+            al.warehouse_id,
+            al.affected_date as event_date,
+            al.risk_level,
+            al.affected_qty_ton as qty
+     from alerts al
+     where al.status = 'open'
+       ${alertFilterClause}`,
+    alertValues,
+  )
+  const productMetaValues: unknown[] = []
+  const productMetaFilters = ["status = 'active'"]
+  addListFilter(productMetaValues, productMetaFilters, 'id', productIds)
+  const productsMeta = await pool.query<ProductMetaRow>(
+    `select id, product_code, product_name
+     from products
+     where ${productMetaFilters.join(' and ')}`,
+    productMetaValues,
+  )
+  const productMetaById = new Map(productsMeta.rows.map((product) => [product.id, product]))
+  const warehouseMetaValues: unknown[] = []
+  const warehouseMetaFilters = ["status = 'active'"]
+  addListFilter(warehouseMetaValues, warehouseMetaFilters, 'id', warehouseIds)
+  const warehousesMeta = await pool.query<WarehouseMetaRow>(
+    `select id, warehouse_code, warehouse_name
+     from warehouses
+     where ${warehouseMetaFilters.join(' and ')}`,
+    warehouseMetaValues,
+  )
+  const warehouseMetaById = new Map(warehousesMeta.rows.map((warehouse) => [warehouse.id, warehouse]))
+  const bindingValues: unknown[] = []
+  const bindingFilters: string[] = []
+  addListFilter(bindingValues, bindingFilters, 'pcb.customer_id', customerIds)
+  addListFilter(bindingValues, bindingFilters, 'pcb.product_id', productIds)
+  const bindingFilterClause = bindingFilters.length ? `where ${bindingFilters.join(' and ')}` : ''
+  const productBindings = await pool.query<ProductCustomerBindingRow>(
+    `select pcb.product_id, pcb.customer_id, c.customer_name
+     from product_customer_bindings pcb
+     join customers c on c.id = pcb.customer_id
+     ${bindingFilterClause}`,
+    bindingValues,
+  )
+  const bindingsByProduct = new Map<string, ProductCustomerBindingRow[]>()
+  for (const binding of productBindings.rows) {
+    bindingsByProduct.set(binding.product_id, [...(bindingsByProduct.get(binding.product_id) ?? []), binding])
+  }
+
+  for (const inventory of inventories.rows) {
+    ensureRow(inventory).currentInventoryQty += toNumber(inventory.current_inventory_qty_ton)
+  }
+
+  for (const plan of plans.rows) {
+    const periodKey = periodKeyForDate(plan.event_date, periods)
+    if (!periodKey) continue
+    const row = ensureRow(plan)
+    row.cells[periodKey].plannedQty += toNumber(plan.qty)
+    row.cells[periodKey].bufferedPlannedQty += toNumber(plan.buffered_qty)
+  }
+
+  for (const order of orders.rows) {
+    const periodKey = periodKeyForDate(order.event_date, periods)
+    if (!periodKey) continue
+    ensureRow(order).cells[periodKey].customerOrderQty += toNumber(order.qty)
+  }
+
+  for (const inbound of inbounds.rows) {
+    const periodKey = periodKeyForDate(inbound.event_date, periods)
+    if (!periodKey) continue
+    ensureRow(inbound).cells[periodKey].inboundQty += toNumber(inbound.qty)
+  }
+
+  for (const shortage of shortages.rows) {
+    const periodKey = periodKeyForDate(shortage.event_date, periods)
+    if (!periodKey) continue
+    const cell = ensureRow(shortage).cells[periodKey]
+    cell.shortageQty += toNumber(shortage.qty)
+    cell.shortageRiskLevel = minRiskLevel(cell.shortageRiskLevel, normalizeRiskLevel(shortage.risk_level))
+  }
+
+  const countedAlertIds = new Set<string>()
+  for (const alert of alerts.rows) {
+    const periodKey = periodKeyForDate(alert.event_date ?? from, periods)
+    if (!periodKey) continue
+    const product = productMetaById.get(alert.product_id)
+    const warehouse = warehouseMetaById.get(alert.warehouse_id)
+    if (!product || !warehouse) continue
+    const targets = alert.customer_id
+      ? [(bindingsByProduct.get(alert.product_id) ?? []).find((binding) => binding.customer_id === alert.customer_id) ?? {
+        customer_id: alert.customer_id,
+        customer_name: alert.customer_id,
+      }]
+      : bindingsByProduct.get(alert.product_id) ?? []
+    for (const target of targets) {
+      const cell = ensureRow({
+        customerId: target.customer_id,
+        customerName: target.customer_name,
+        productId: product.id,
+        productCode: product.product_code,
+        productName: product.product_name,
+        warehouseId: warehouse.id,
+        warehouseCode: warehouse.warehouse_code,
+        warehouseName: warehouse.warehouse_name,
+      }).cells[periodKey]
+      cell.openAlertCount += 1
+      cell.alertRiskLevel = minRiskLevel(cell.alertRiskLevel, normalizeRiskLevel(alert.risk_level))
+      countedAlertIds.add(alert.id)
+    }
+  }
+
+  const warehouseProductKeys = new Map<string, { warehouseId: string; productId: string }>()
+  for (const row of rows.values()) {
+    warehouseProductKeys.set(`${row.warehouseId}::${row.productId}`, { warehouseId: row.warehouseId, productId: row.productId })
+  }
+  const dailyConsumptionByWarehouseProduct = new Map<string, number>()
+  await Promise.all([...warehouseProductKeys.values()].map(async ({ warehouseId, productId }) => {
+    const value = await getConsumptionRate(pool, warehouseId, productId, 30, from)
+    dailyConsumptionByWarehouseProduct.set(`${warehouseId}::${productId}`, value)
+  }))
+
+  for (const row of rows.values()) {
+    row.dailyConsumptionQty = dailyConsumptionByWarehouseProduct.get(`${row.warehouseId}::${row.productId}`) ?? 0
+    let balance = row.currentInventoryQty
+    row.lowestProjectedBalanceQty = periods.length ? Number.POSITIVE_INFINITY : balance
+    for (const period of periods) {
+      const cell = row.cells[period.key]
+      cell.openingBalanceQty = balance
+      const uncoveredPlannedQty = Math.max(cell.plannedQty - cell.customerOrderQty, 0)
+      const projectedDemandQty = cell.customerOrderQty + uncoveredPlannedQty
+      balance += cell.inboundQty
+      balance -= projectedDemandQty
+      cell.uncoveredPlannedQty = uncoveredPlannedQty
+      cell.projectedDemandQty = projectedDemandQty
+      cell.projectedBalanceQty = balance
+      cell.runwayDays = row.dailyConsumptionQty > 0 ? balance / row.dailyConsumptionQty : null
+      cell.riskLevel = minRiskLevel(
+        minRiskLevel(cell.shortageRiskLevel, cell.alertRiskLevel),
+        balance < 0 ? 'P1' : null,
+      )
+      cell.status = statusFromCell(cell)
+
+      if (cell.projectedBalanceQty < row.lowestProjectedBalanceQty) {
+        row.lowestProjectedBalanceQty = cell.projectedBalanceQty
+      }
+      if ((cell.riskLevel || cell.status === 'critical' || cell.status === 'missing') && !row.earliestRiskDate) {
+        row.earliestRiskDate = period.start
+      }
+      row.nearestRiskLevel = minRiskLevel(row.nearestRiskLevel, cell.riskLevel)
+      if (cell.riskLevel || cell.status === 'critical' || cell.status === 'missing' || cell.shortageQty > 0 || cell.openAlertCount > 0) {
+        row.hasRisk = true
+      }
+    }
+    if (!Number.isFinite(row.lowestProjectedBalanceQty)) {
+      row.lowestProjectedBalanceQty = balance
+    }
+  }
+
+  const filteredRows = [...rows.values()].filter((row) => !riskOnly || row.hasRisk)
+  filteredRows.sort((left, right) => {
+    const leftRank = left.nearestRiskLevel ? riskRank[left.nearestRiskLevel] : 4
+    const rightRank = right.nearestRiskLevel ? riskRank[right.nearestRiskLevel] : 4
+    if (leftRank !== rightRank) return leftRank - rightRank
+    if (left.lowestProjectedBalanceQty !== right.lowestProjectedBalanceQty) return left.lowestProjectedBalanceQty - right.lowestProjectedBalanceQty
+    return `${left.customerName}${left.productName}${left.warehouseName}`.localeCompare(
+      `${right.customerName}${right.productName}${right.warehouseName}`,
+      'zh-Hans-CN',
+    )
+  })
+
+  const dimensionFiltered = customerIds.length > 0 || productIds.length > 0 || warehouseIds.length > 0
+  const visibleRows = dimensionFiltered ? filteredRows : filteredRows.slice(0, 300)
+  const latestRun = await pool.query<{ id: string; created_at: unknown }>(
+    'select id, created_at from calculation_runs order by created_at desc limit 1',
+  )
+  const openAlertCount = countedAlertIds.size
+  const lowestProjected = visibleRows.reduce<number | null>((lowest, row) => {
+    if (lowest === null) return row.lowestProjectedBalanceQty
+    return Math.min(lowest, row.lowestProjectedBalanceQty)
+  }, null)
+
+  return {
+    from,
+    to,
+    grain,
+    planPostingMode: 'plan_start_date',
+    calculationRunId: latestRun.rows[0]?.id ?? null,
+    asOf: latestRun.rows[0]?.created_at ?? null,
+    filters: { customerIds, productIds, warehouseIds, riskOnly },
+    periods,
+    summary: {
+      comboCount: visibleRows.length,
+      totalRowCount: filteredRows.length,
+      riskComboCount: visibleRows.filter((row) => row.hasRisk).length,
+      p0p1ComboCount: visibleRows.filter((row) => row.nearestRiskLevel === 'P0' || row.nearestRiskLevel === 'P1').length,
+      openAlertCount,
+      lowestProjectedBalanceQtyTon: lowestProjected === null ? null : toFixedTon(lowestProjected),
+      earliestStockoutDate: visibleRows
+        .flatMap((row) => periods.filter((period) => row.cells[period.key].projectedBalanceQty < 0).map((period) => period.start))
+        .sort()[0] ?? null,
+    },
+    rows: visibleRows.map((row) => ({
+      rowKey: row.rowKey,
+      customerId: row.customerId,
+      customerName: row.customerName,
+      productId: row.productId,
+      productCode: row.productCode,
+      productName: row.productName,
+      warehouseId: row.warehouseId,
+      warehouseCode: row.warehouseCode,
+      warehouseName: row.warehouseName,
+      currentInventoryQtyTon: toFixedTon(row.currentInventoryQty),
+      dailyConsumptionQtyTon: toFixedTon(row.dailyConsumptionQty),
+      currentRunwayDays: row.dailyConsumptionQty > 0 ? Number((row.currentInventoryQty / row.dailyConsumptionQty).toFixed(1)) : null,
+      lowestProjectedBalanceQtyTon: toFixedTon(row.lowestProjectedBalanceQty),
+      earliestRiskDate: row.earliestRiskDate,
+      nearestRiskLevel: row.nearestRiskLevel,
+      hasRisk: row.hasRisk,
+      cells: Object.fromEntries(periods.map((period) => [period.key, publicCell(row.cells[period.key], period)])),
+    })),
+    truncated: !dimensionFiltered && filteredRows.length > visibleRows.length,
+    totalRowCount: filteredRows.length,
   }
 }

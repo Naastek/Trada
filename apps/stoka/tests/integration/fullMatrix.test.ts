@@ -1,0 +1,160 @@
+// @vitest-environment node
+import request from 'supertest'
+import { describe, expect, it } from 'vitest'
+import { createSeededTestApp } from '../fixtures/testApp'
+
+async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
+  const agent = request.agent(app)
+  await agent.post('/api/auth/login').send({ username: 'admin', password: 'Admin123!' }).expect(200)
+  return agent
+}
+
+describe('full matrix inspection', () => {
+  it('aggregates customer plan only on the plan start week', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await pool.query('delete from actual_pickups')
+    await pool.query('delete from shipments')
+    await pool.query('delete from inventories')
+    await pool.query('delete from customer_plans')
+
+    await agent
+      .post('/api/customer-plans')
+      .send({
+        id: 'PLAN-FULL-MATRIX-MONTH',
+        customerId: 'CUST-001',
+        productId: 'SKU-001',
+        planStartDate: '2026-06-01',
+        planEndDate: '2026-06-30',
+        totalQtyTon: 300,
+        planningBufferPct: 100,
+        splits: [{ warehouseId: 'WH-001', splitQtyTon: 300 }],
+      })
+      .expect(201)
+
+    await agent
+      .post('/api/inventories')
+      .send({
+        id: 'INV-FULL-MATRIX',
+        warehouseId: 'WH-001',
+        productId: 'SKU-001',
+        onHandQtyTon: 200,
+      })
+      .expect(201)
+
+    const response = await agent
+      .get('/api/inspection/full-matrix?from=2026-06-01&to=2026-06-21&grain=week')
+      .expect(200)
+
+    const row = response.body.rows.find((item: { rowKey: string }) => item.rowKey === 'CUST-001::SKU-001::WH-001')
+    expect(row).toBeTruthy()
+    expect(response.body.planPostingMode).toBe('plan_start_date')
+    expect(row.cells['2026-06-01'].plannedQtyTon).toBe('300.000')
+    expect(row.cells['2026-06-01'].projectedBalanceQtyTon).toBe('-100.000')
+    expect(row.cells['2026-06-08'].plannedQtyTon).toBe('0.000')
+    expect(row.cells['2026-06-15'].plannedQtyTon).toBe('0.000')
+  })
+
+  it('uses customer orders to cover plan quantity without subtracting buffered plan from projected balance', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await pool.query('delete from actual_pickups')
+    await pool.query('delete from shipments')
+    await pool.query('delete from inventories')
+    await pool.query('delete from customer_plans')
+
+    await agent
+      .post('/api/customer-plans')
+      .send({
+        id: 'PLAN-FULL-MATRIX-BUFFER',
+        customerId: 'CUST-001',
+        productId: 'SKU-001',
+        planStartDate: '2026-06-01',
+        planEndDate: '2026-06-30',
+        totalQtyTon: 300,
+        planningBufferPct: 200,
+        splits: [{ warehouseId: 'WH-001', splitQtyTon: 300 }],
+      })
+      .expect(201)
+
+    await agent
+      .post('/api/inventories')
+      .send({
+        id: 'INV-FULL-MATRIX-BUFFER',
+        warehouseId: 'WH-001',
+        productId: 'SKU-001',
+        onHandQtyTon: 200,
+      })
+      .expect(201)
+
+    await pool.query(
+      `insert into actual_pickups
+       (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status)
+       values ('PICK-FULL-MATRIX-BUFFER', 'CUST-001', 'WH-001', 'SKU-001', '2026-06-01', '50.000', 50, 'posted')`,
+    )
+
+    const response = await agent
+      .get('/api/inspection/full-matrix?from=2026-06-01&to=2026-06-07&grain=week')
+      .expect(200)
+
+    const row = response.body.rows.find((item: { rowKey: string }) => item.rowKey === 'CUST-001::SKU-001::WH-001')
+    const cell = row.cells['2026-06-01']
+    expect(cell.customerOrderQtyTon).toBe('50.000')
+    expect(cell.plannedQtyTon).toBe('300.000')
+    expect(cell.bufferedPlannedQtyTon).toBe('600.000')
+    expect(cell.uncoveredPlannedQtyTon).toBe('250.000')
+    expect(cell.projectedDemandQtyTon).toBe('300.000')
+    expect(cell.projectedBalanceQtyTon).toBe('-100.000')
+  })
+
+  it('counts customerless alerts once in summary even when they affect multiple customer rows', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await pool.query('delete from actual_pickups')
+    await pool.query('delete from shipments')
+    await pool.query('delete from inventories')
+    await pool.query('delete from customer_plans')
+    await pool.query('delete from alerts')
+    await pool.query(
+      `insert into product_customer_bindings (id, product_id, customer_id)
+       values ('PCB-FULL-MATRIX-ALERT', 'SKU-001', 'CUST-002')
+       on conflict do nothing`,
+    )
+    await agent
+      .post('/api/inventories')
+      .send({
+        id: 'INV-FULL-MATRIX-ALERT',
+        warehouseId: 'WH-001',
+        productId: 'SKU-001',
+        onHandQtyTon: 200,
+      })
+      .expect(201)
+    await pool.query(
+      `insert into alerts
+       (id, alert_type, risk_level, warehouse_id, product_id, affected_qty_ton, affected_date, reason, suggested_action, status)
+       values ('ALERT-FULL-MATRIX-SHARED', 'shipment_delay', 'P2', 'WH-001', 'SKU-001', '20.000', null, '船期延误', '确认新到仓日', 'open')`,
+    )
+
+    const response = await agent
+      .get('/api/inspection/full-matrix?from=2026-06-01&to=2026-06-07&grain=week')
+      .expect(200)
+
+    const affectedRows = response.body.rows.filter((item: { productId: string; warehouseId: string }) =>
+      item.productId === 'SKU-001' && item.warehouseId === 'WH-001',
+    )
+    expect(affectedRows.length).toBeGreaterThanOrEqual(2)
+    expect(response.body.summary.openAlertCount).toBe(1)
+  })
+
+  it('rejects ranges that are too wide for the selected grain', async () => {
+    const { app } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await agent
+      .get('/api/inspection/full-matrix?from=2026-01-01&to=2026-05-01&grain=day')
+      .expect(400)
+  })
+})
