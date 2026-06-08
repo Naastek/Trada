@@ -191,9 +191,9 @@ describe('customer order xlsx import', () => {
       .expect(200)
     const workbook = await loadWorkbook(response.body)
     const sheet = workbook.worksheets[0]
-    expect(sheet.getRow(1).values).toEqual([undefined, '仓库名称', 'SKU 名称', '出货日期', '订单吨数', '备注'])
-    expect(sheet.getRow(1).getCell(6).value).toBeNull()
-    expect(sheet.getColumn(6).hidden).toBe(false)
+    expect(sheet.getRow(1).values).toEqual([undefined, '仓库名称', 'SKU 名称', '到货DC', '出库日期', '到货日期', '订单箱数', '订单吨数', '备注'])
+    expect(sheet.getRow(1).getCell(9).value).toBeNull()
+    expect(sheet.getColumn(9).hidden).toBe(false)
 
     let foundProductRow = false
     let firstWarehouseRows = 0

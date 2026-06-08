@@ -1,18 +1,19 @@
 import ExcelJS from 'exceljs'
 import { badRequest, badRequestWithDetails } from '../../shared/errors'
-import { parseDateOnly } from '../../shared/dates'
+import { addDays, parseDateOnly } from '../../shared/dates'
 import { toFixedTon } from '../../shared/numbers'
+import { boxQtyToTon } from '../../shared/quantity'
 import type { Queryable, TransactionCapable } from '../../shared/types'
 import { createCustomerOrder } from './actualPickupService'
 import { logOperation } from '../operationLog/operationLogService'
 
-const headers = ['仓库名称', 'SKU 名称', '出货日期', '订单吨数', '备注'] as const
+const headers = ['仓库名称', 'SKU 名称', '到货DC', '出库日期', '到货日期', '订单箱数', '订单吨数', '备注'] as const
 const legacyProductCodeHeader = 'SKU 编码'
 const legacyProductIdHeader = '产品系统ID'
 const importSource = 'xlsx_import'
 const templateRowsPerWarehouseSku = 14
 
-type HeaderName = (typeof headers)[number]
+type HeaderKey = 'warehouseName' | 'product' | 'arrivalDc' | 'outboundDate' | 'arrivalDate' | 'boxQty' | 'qtyTon' | 'remark'
 type ProductColumnMode = 'name' | 'code'
 
 type MasterRow = {
@@ -23,6 +24,7 @@ type MasterRow = {
   product_id: string
   product_name: string
   product_code: string
+  box_conversion_rate: string
 }
 
 type ParsedRow = {
@@ -84,12 +86,11 @@ async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => 
 }
 
 function cellText(cell: ExcelJS.Cell): string {
-  const value = cell.value
+  const value = resolvedCellValue(cell)
   if (value === undefined || value === null) return ''
   if (value instanceof Date) return value.toISOString().slice(0, 10)
   if (typeof value === 'object') {
     if ('text' in value && typeof value.text === 'string') return value.text.trim()
-    if ('result' in value && value.result !== undefined && value.result !== null) return String(value.result).trim()
     if ('richText' in value && Array.isArray(value.richText)) {
       return value.richText.map((part) => part.text).join('').trim()
     }
@@ -97,18 +98,50 @@ function cellText(cell: ExcelJS.Cell): string {
   return String(value).trim()
 }
 
+function resolvedCellValue(cell: ExcelJS.Cell): unknown {
+  const value = cell.value
+  if (value && typeof value === 'object' && 'result' in value && value.result !== undefined && value.result !== null) {
+    return value.result
+  }
+  return value
+}
+
+function excelSerialDate(value: number): string | null {
+  if (!Number.isFinite(value) || value < 30_000 || value > 60_000) return null
+  const timestamp = Math.round((value - 25_569) * 86_400_000)
+  const parsed = new Date(timestamp)
+  if (Number.isNaN(parsed.valueOf())) return null
+  return parsed.toISOString().slice(0, 10)
+}
+
 function dateText(value: unknown): string | null {
-  return parseDateOnly(value)
+  const parsed = parseDateOnly(value)
+  if (parsed) return parsed
+  if (typeof value === 'number') return excelSerialDate(value)
+  return null
+}
+
+function dateValue(cell: ExcelJS.Cell | null): string | null {
+  if (!cell) return null
+  return dateText(resolvedCellValue(cell))
 }
 
 function quantityValue(cell: ExcelJS.Cell): number | null | 'invalid' {
-  const raw = cell.value
+  const raw = resolvedCellValue(cell)
   if (raw === undefined || raw === null || raw === '') return null
   const text = cellText(cell)
   if (!text) return null
   const parsed = Number(text)
   if (!Number.isFinite(parsed) || parsed <= 0) return 'invalid'
   return parsed
+}
+
+function boxQtyValue(cell: ExcelJS.Cell): number | null | 'invalid' {
+  const value = quantityValue(cell)
+  if (value === null || value === 'invalid') return value
+  const rounded = Math.round(value)
+  if (Math.abs(value - rounded) > 1e-6) return 'invalid'
+  return rounded
 }
 
 function masterKey(warehouseName: string, productText: string) {
@@ -131,7 +164,8 @@ async function getMasterRows(pool: Queryable, customerId: string): Promise<Maste
             w.warehouse_name,
             p.id as product_id,
             p.product_name,
-            p.product_code
+            p.product_code,
+            p.box_conversion_rate
      from product_customer_bindings pcb
      join customers c on c.id = pcb.customer_id
      join products p on p.id = pcb.product_id and p.status = 'active'
@@ -150,29 +184,41 @@ export async function createActualPickupTemplateWorkbook(pool: Queryable, custom
   sheet.addRow([...headers])
   for (const row of await getMasterRows(pool, customerId)) {
     for (let index = 0; index < templateRowsPerWarehouseSku; index += 1) {
-      sheet.addRow([
+      const orderRow = sheet.addRow([
         row.warehouse_name,
         row.product_name,
         '',
         '',
         '',
+        '',
+        '',
+        '',
       ])
+      orderRow.getCell(4).value = { formula: `IF(E${orderRow.number}="","",E${orderRow.number}-1)` }
+      orderRow.getCell(7).value = { formula: `IF(F${orderRow.number}="","",F${orderRow.number}/${Number(row.box_conversion_rate) || 1})` }
     }
   }
   sheet.columns.forEach((column) => {
     column.width = 18
   })
   sheet.getColumn(3).width = 14
+  sheet.getColumn(4).numFmt = 'yyyy-mm-dd'
+  sheet.getColumn(5).numFmt = 'yyyy-mm-dd'
+  sheet.getColumn(6).numFmt = '0'
+  sheet.getColumn(7).numFmt = '0.000'
   sheet.getRow(1).font = { bold: true }
 
   const instructions = workbook.addWorksheet('填写说明')
   instructions.addRows([
     ['字段', '说明'],
     ['SKU 名称', '使用模板预填的 SKU 名称，不需要填写 SKU 编码或系统 ID。'],
-    ['出货日期', '一行代表一个出货日期；同一仓库和同一 SKU 如果有多个日期，请占用多行分别填写。'],
-    ['订单吨数', '填写该仓库、该 SKU、该出货日期对应的订单吨数。'],
-    ['空行', '没有用到的预留行保持空白即可，上传时会自动跳过。'],
-    ['覆盖规则', '确认上传时会按客户、仓库、SKU、出货日期覆盖同键旧订单。'],
+    ['到货DC', '仅作为线下录入参考，系统导入时不读取。'],
+    ['到货日期', '一行代表一个到货日期；系统按到货日期减 1 天作为出库日期。'],
+    ['出库日期', '模板内用于辅助检查，导入时由系统按到货日期重新计算。'],
+    ['订单箱数', '辅助填写字段；订单吨数为空时，系统按 SKU 箱规换算吨数。'],
+    ['订单吨数', '优先计算字段；填写后系统优先使用订单吨数。'],
+    ['空行', '没有用到的预留行保持到货日期和订单吨数为空即可，上传时会自动跳过。'],
+    ['覆盖规则', '确认上传时会按客户、仓库、SKU、出库日期覆盖同键旧订单。'],
   ])
   instructions.columns = [{ width: 14 }, { width: 76 }]
   instructions.getRow(1).font = { bold: true }
@@ -220,27 +266,45 @@ async function parseWorkbook(pool: Queryable, customerId: string, buffer: Buffer
     mastersByCode.set(codeKey, row)
     mastersByProductId.set(masterProductIdKey(row.warehouse_name, row.product_id), row)
   }
-  const headerMap = new Map<HeaderName, number>()
+  const headerMap = new Map<HeaderKey, number>()
   const productColumn = { mode: 'name' as ProductColumnMode }
   let productIdColumn: number | null = null
   const unknownHeaders: string[] = []
   sheet.getRow(1).eachCell((cell, columnNumber) => {
     const text = cellText(cell)
     if (!text) return
-    if ((headers as readonly string[]).includes(text)) {
-      headerMap.set(text as HeaderName, columnNumber)
-      if (text === 'SKU 名称') productColumn.mode = 'name'
-    } else if (text === legacyProductCodeHeader && !headerMap.has('SKU 名称')) {
-      headerMap.set('SKU 名称', columnNumber)
+    if (text === '仓库名称') {
+      headerMap.set('warehouseName', columnNumber)
+    } else if (text === 'SKU 名称') {
+      headerMap.set('product', columnNumber)
+      productColumn.mode = 'name'
+    } else if (text === legacyProductCodeHeader && !headerMap.has('product')) {
+      headerMap.set('product', columnNumber)
       productColumn.mode = 'code'
     } else if (text === legacyProductIdHeader) {
       productIdColumn = columnNumber
+    } else if (text === '到货DC') {
+      headerMap.set('arrivalDc', columnNumber)
+    } else if (text === '出库日期' || text === '出货日期') {
+      headerMap.set('outboundDate', columnNumber)
+    } else if (text === '到货日期') {
+      headerMap.set('arrivalDate', columnNumber)
+    } else if (text === '订单箱数') {
+      headerMap.set('boxQty', columnNumber)
+    } else if (text === '订单吨数') {
+      headerMap.set('qtyTon', columnNumber)
+    } else if (text === '备注') {
+      headerMap.set('remark', columnNumber)
     } else {
       unknownHeaders.push(text)
     }
   })
 
-  const missingHeaders = headers.filter((header) => !headerMap.has(header))
+  const missingHeaders: string[] = []
+  if (!headerMap.has('warehouseName')) missingHeaders.push('仓库名称')
+  if (!headerMap.has('product')) missingHeaders.push('SKU 名称')
+  if (!headerMap.has('arrivalDate') && !headerMap.has('outboundDate')) missingHeaders.push('到货日期')
+  if (!headerMap.has('qtyTon') && !headerMap.has('boxQty')) missingHeaders.push('订单吨数')
   if (missingHeaders.length || unknownHeaders.length) {
     badRequestWithDetails('客户订单模板列名不正确', { missingHeaders, unknownHeaders })
   }
@@ -253,19 +317,27 @@ async function parseWorkbook(pool: Queryable, customerId: string, buffer: Buffer
 
   for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber += 1) {
     const row = sheet.getRow(rowNumber)
-    const warehouseName = cellText(row.getCell(headerMap.get('仓库名称') ?? 1))
-    const productText = cellText(row.getCell(headerMap.get('SKU 名称') ?? 2))
-    const outboundDate = dateText(row.getCell(headerMap.get('出货日期') ?? 3).value)
-    const qtyTon = quantityValue(row.getCell(headerMap.get('订单吨数') ?? 4))
-    const remark = cellText(row.getCell(headerMap.get('备注') ?? 5))
+    const warehouseName = cellText(row.getCell(headerMap.get('warehouseName') ?? 1))
+    const productText = cellText(row.getCell(headerMap.get('product') ?? 2))
+    const arrivalDateColumn = headerMap.get('arrivalDate')
+    const outboundDateColumn = headerMap.get('outboundDate')
+    const qtyTonColumn = headerMap.get('qtyTon')
+    const boxQtyColumn = headerMap.get('boxQty')
+    const arrivalDate = arrivalDateColumn ? dateValue(row.getCell(arrivalDateColumn)) : null
+    const explicitOutboundDate = outboundDateColumn ? dateValue(row.getCell(outboundDateColumn)) : null
+    const outboundDate = arrivalDate ? addDays(arrivalDate, -1) : explicitOutboundDate
+    const qtyTon = qtyTonColumn ? quantityValue(row.getCell(qtyTonColumn)) : null
+    const boxQty = boxQtyColumn ? boxQtyValue(row.getCell(boxQtyColumn)) : null
+    const remark = headerMap.has('remark') ? cellText(row.getCell(headerMap.get('remark') ?? 5)) : ''
     const productId = productIdColumn ? cellText(row.getCell(productIdColumn)) : ''
     const productColumnMode = productColumn.mode
     const productLabel = productColumnMode === 'code' ? 'SKU 编码' : 'SKU 名称'
 
-    if (!warehouseName && !productText && !outboundDate && qtyTon === null && !remark) {
+    if (!warehouseName && !productText && !outboundDate && qtyTon === null && boxQty === null && !remark) {
       continue
     }
-    if ((warehouseName || productText) && !outboundDate && qtyTon === null && !remark) {
+    if ((warehouseName || productText) && !outboundDate && (qtyTon === null || qtyTon === 'invalid')) {
+      skippedRows += 1
       continue
     }
     totalRows += 1
@@ -299,13 +371,27 @@ async function parseWorkbook(pool: Queryable, customerId: string, buffer: Buffer
       errors.push({ rowNumber, message: '出货日期必填且格式必须正确' })
       continue
     }
-    if (qtyTon === null) {
+    if (qtyTon === null && boxQty === null) {
       skippedRows += 1
       continue
     }
-    if (qtyTon === 'invalid') {
+    if (qtyTon === 'invalid' && (boxQty === null || boxQty === 'invalid')) {
       errors.push({ rowNumber, message: '订单吨数必须是大于 0 的数字' })
       continue
+    }
+    if (boxQty === 'invalid') {
+      errors.push({ rowNumber, message: '订单箱数必须是大于 0 的整数' })
+      continue
+    }
+    let resolvedQtyTon: number
+    if (qtyTon !== null && qtyTon !== 'invalid') {
+      resolvedQtyTon = qtyTon
+    } else {
+      if (boxQty === null) {
+        skippedRows += 1
+        continue
+      }
+      resolvedQtyTon = boxQtyToTon(boxQty, { id: master.product_id, box_conversion_rate: master.box_conversion_rate })
     }
 
     const key = rowKey(master, outboundDate)
@@ -314,7 +400,7 @@ async function parseWorkbook(pool: Queryable, customerId: string, buffer: Buffer
       continue
     }
     seen.add(key)
-    parsedRows.push({ rowNumber, key, master, outboundDate, qtyTon, remark, overwriteCount: 0 })
+    parsedRows.push({ rowNumber, key, master, outboundDate, qtyTon: resolvedQtyTon, remark, overwriteCount: 0 })
   }
 
   for (const row of parsedRows) {
