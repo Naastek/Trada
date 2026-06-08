@@ -131,7 +131,10 @@ describe('shipment xlsx import', () => {
     expect(visibleHeaders(pickupSheet)).toEqual([
       '仓库名称',
       'SKU 名称',
-      '出货日期',
+      '到货DC',
+      '出库日期',
+      '到货日期',
+      '订单箱数',
       '订单吨数',
       '备注',
     ])

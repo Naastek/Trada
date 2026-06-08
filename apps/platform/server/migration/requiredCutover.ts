@@ -31,13 +31,14 @@ export interface CreateRequiredCutoverPlanInput {
 export interface RequiredCutoverAccountPlan {
   username: string
   passwordHash: string
-  passwordAliases: Array<{
-    source: AccountMigrationModule | 'platform'
-    passwordHash: string
-  }>
   status: 'active'
   isPlatformAdmin: boolean
   sources: Array<AccountMigrationModule>
+}
+
+export interface RequiredCutoverPasswordConflict {
+  username: string
+  sources: Array<AccountMigrationModule | 'platform'>
 }
 
 export interface RequiredCutoverProfileLink {
@@ -57,6 +58,7 @@ export interface RequiredCutoverPlan {
   platformAccountsToDisable: string[]
   profileLinks: RequiredCutoverProfileLink[]
   moduleGrants: RequiredCutoverModuleGrant[]
+  passwordConflicts: RequiredCutoverPasswordConflict[]
 }
 
 function normalizeUsername(username: string) {
@@ -67,25 +69,16 @@ function sortByUsername<T extends { username: string }>(items: T[]): T[] {
   return items.sort((first, second) => first.username.localeCompare(second.username))
 }
 
-function uniquePasswordAliases(
-  primaryPasswordHash: string,
-  candidates: Array<{ source: AccountMigrationModule | 'platform'; passwordHash: string | undefined }>,
-): RequiredCutoverAccountPlan['passwordAliases'] {
-  const seen = new Set([primaryPasswordHash])
-  const aliases: RequiredCutoverAccountPlan['passwordAliases'] = []
-
-  for (const candidate of candidates) {
-    const passwordHash = candidate.passwordHash?.trim()
-
-    if (!passwordHash || seen.has(passwordHash)) {
-      continue
-    }
-
-    seen.add(passwordHash)
-    aliases.push({ source: candidate.source, passwordHash })
-  }
-
-  return aliases
+function passwordCandidates(input: {
+  existingAccount?: RequiredCutoverPlatformAccount
+  formdeskUser?: RequiredCutoverFormDeskUser
+  stokaUser?: RequiredCutoverStokaUser
+}): Array<{ source: AccountMigrationModule | 'platform'; passwordHash: string }> {
+  return [
+    { source: 'formdesk' as const, passwordHash: input.formdeskUser?.passwordHash.trim() ?? '' },
+    { source: 'stoka' as const, passwordHash: input.stokaUser?.passwordHash.trim() ?? '' },
+    { source: 'platform' as const, passwordHash: input.existingAccount?.passwordHash.trim() ?? '' },
+  ].filter((candidate) => candidate.passwordHash)
 }
 
 export function createRequiredCutoverPlan(input: CreateRequiredCutoverPlanInput): RequiredCutoverPlan {
@@ -122,25 +115,27 @@ export function createRequiredCutoverPlan(input: CreateRequiredCutoverPlanInput)
   const accountsToUpsert: RequiredCutoverAccountPlan[] = []
   const profileLinks: RequiredCutoverProfileLink[] = []
   const moduleGrants: RequiredCutoverModuleGrant[] = []
+  const passwordConflicts: RequiredCutoverPasswordConflict[] = []
 
   for (const username of usernames) {
     const existingAccount = existingByUsername.get(username)
     const formdeskUser = formdeskByUsername.get(username)
     const stokaUser = stokaByUsername.get(username)
     const sources: Array<AccountMigrationModule> = []
-    const passwordHash = formdeskUser?.passwordHash ?? stokaUser?.passwordHash ?? existingAccount?.passwordHash ?? ''
+    const candidates = passwordCandidates({ existingAccount, formdeskUser, stokaUser })
+    const passwordHashes = new Set(candidates.map((candidate) => candidate.passwordHash))
 
     if (formdeskUser) sources.push('formdesk')
     if (stokaUser) sources.push('stoka')
 
+    if (passwordHashes.size > 1) {
+      passwordConflicts.push({ username, sources: candidates.map((candidate) => candidate.source) })
+      continue
+    }
+
     accountsToUpsert.push({
       username,
-      passwordHash,
-      passwordAliases: uniquePasswordAliases(passwordHash, [
-        { source: 'formdesk', passwordHash: formdeskUser?.passwordHash },
-        { source: 'stoka', passwordHash: stokaUser?.passwordHash },
-        { source: 'platform', passwordHash: existingAccount?.passwordHash },
-      ]),
+      passwordHash: candidates[0]?.passwordHash ?? '',
       status: 'active',
       isPlatformAdmin: username === primaryAdminUsername,
       sources,
@@ -169,5 +164,6 @@ export function createRequiredCutoverPlan(input: CreateRequiredCutoverPlanInput)
     ).map((account) => account.username),
     profileLinks,
     moduleGrants,
+    passwordConflicts,
   }
 }

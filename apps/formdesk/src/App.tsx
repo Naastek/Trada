@@ -4037,22 +4037,6 @@ export default function App() {
             permissionDebug={bootstrap.permissionDebug}
           />
         ) : null}
-        {bootstrap.simulatedUser ? (
-          <div className="simulation-banner">
-            <span>正在模拟：{bootstrap.simulatedUser.name || bootstrap.simulatedUser.username}</span>
-            <button
-              className="secondary-button"
-              onClick={async () => {
-                const payload = await requestJson<BootstrapPayload>('/api/auth/impersonation', { method: 'DELETE' })
-                replaceBootstrapForActiveUser(payload)
-                pushToast('已退出模拟权限。', 'success')
-              }}
-              type="button"
-            >
-              退出模拟
-            </button>
-          </div>
-        ) : null}
         {activeView === 'draft' ? (
           <DraftWorkbench
             bootstrap={bootstrap}

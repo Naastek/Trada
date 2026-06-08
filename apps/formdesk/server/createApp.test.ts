@@ -345,7 +345,7 @@ describe('createApp', () => {
     expect(String(exit.headers['set-cookie'])).toContain('Path=/formdesk')
   })
 
-  it('required platform auth mode disables local account lifecycle while keeping own signature editable', async () => {
+  it('required platform auth mode retires local account lifecycle while keeping own signature editable', async () => {
     setFormDeskAuthUserId(adminUsername, 'auth-user-junyu')
     const app = createApp(repository, {
       platformAuthMode: 'required',
@@ -358,22 +358,22 @@ describe('createApp', () => {
     })
     const cookie = 'passauth_test=allowed-session'
 
-    await request(app).get('/api/users').set('Cookie', cookie).expect(410)
+    await request(app).get('/api/users').set('Cookie', cookie).expect(404)
     await request(app)
       .post('/api/users')
       .set('Cookie', cookie)
       .send({ username: 'blocked', name: 'Blocked', password: 'blocked123' })
-      .expect(410)
+      .expect(404)
     await request(app)
       .put('/api/users/user-jessie/password')
       .set('Cookie', cookie)
       .send({ password: 'blocked123' })
-      .expect(410)
+      .expect(404)
     await request(app)
       .post('/api/auth/impersonation')
       .set('Cookie', cookie)
       .send({ userId: 'user-jessie' })
-      .expect(410)
+      .expect(404)
 
     const updated = await request(app)
       .put('/api/account/signature')
@@ -1364,26 +1364,26 @@ describe('createApp', () => {
     expect(bootstrap.body.currentUser.signatureImage).not.toContain('负责人签名')
   })
 
-  it('disables public local account lifecycle APIs while keeping own signature editable', async () => {
+  it('retires public local account lifecycle APIs while keeping own signature editable', async () => {
     const app = createApp(repository, { sessionCookieName: 'test_session' })
     const admin = request.agent(app)
     await admin.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) })
     const jessie = repository.listUsers().find((user) => user.username === 'jessie')
     expect(jessie).toBeTruthy()
 
-    await admin.get('/api/users').expect(410)
+    await admin.get('/api/users').expect(404)
     await admin
       .post('/api/users')
       .send({ username: 'blocked', name: 'Blocked', password: 'blocked123' })
-      .expect(410)
+      .expect(404)
     await admin
       .put(`/api/users/${jessie!.id}`)
       .send({ username: 'jessie', name: 'Jessie', customerIds: [] })
-      .expect(410)
-    await admin.put(`/api/users/${jessie!.id}/password`).send({ password: 'blocked123' }).expect(410)
-    await admin.post(`/api/users/${jessie!.id}/reset-initial-password`).expect(410)
-    await admin.post('/api/auth/impersonation').send({ userId: jessie!.id }).expect(410)
-    await admin.delete('/api/auth/impersonation').expect(410)
+      .expect(404)
+    await admin.put(`/api/users/${jessie!.id}/password`).send({ password: 'blocked123' }).expect(404)
+    await admin.post(`/api/users/${jessie!.id}/reset-initial-password`).expect(404)
+    await admin.post('/api/auth/impersonation').send({ userId: jessie!.id }).expect(404)
+    await admin.delete('/api/auth/impersonation').expect(404)
 
     const jessieAgent = request.agent(app)
     await jessieAgent.post('/api/auth/login').send({ username: 'jessie', password: initialPasswordFor('jessie') }).expect(200)
@@ -1451,8 +1451,8 @@ describe('createApp', () => {
     expect(adminUser).toEqual(expect.objectContaining({ role: 'admin' }))
     expect(jessieUser).toEqual(expect.objectContaining({ role: 'user' }))
 
-    await admin.post('/api/auth/impersonation').send({ userId: jessieUser!.id }).expect(410)
-    await admin.delete('/api/auth/impersonation').expect(410)
+    await admin.post('/api/auth/impersonation').send({ userId: jessieUser!.id }).expect(404)
+    await admin.delete('/api/auth/impersonation').expect(404)
 
     const bootstrap = await admin.get('/api/bootstrap').expect(200)
     expect(bootstrap.body.currentUser).toEqual(expect.objectContaining({ username: adminUsername, role: 'admin' }))
@@ -1470,7 +1470,7 @@ describe('createApp', () => {
     const initialEtag = initialBootstrap.headers.etag
     const initialDataVersion = repository.getDataVersion()
 
-    await admin.post('/api/auth/impersonation').send({ userId: jessieUser!.id }).expect(410)
+    await admin.post('/api/auth/impersonation').send({ userId: jessieUser!.id }).expect(404)
 
     expect(repository.getDataVersion()).toBe(initialDataVersion)
 
@@ -1478,28 +1478,6 @@ describe('createApp', () => {
 
     expect(restoredBootstrap.headers.etag).toBe(initialEtag)
     expect(restoredBootstrap.body.simulatedUser).toBeUndefined()
-  })
-
-  it('ignores and clears legacy simulated users stored on sessions', async () => {
-    const app = createApp(repository, { sessionCookieName: 'test_session' })
-    const users = repository.listUsers()
-    const adminUser = users.find((user) => user.username === adminUsername)
-    const jessieUser = users.find((user) => user.username === 'jessie')
-    expect(adminUser).toBeTruthy()
-    expect(jessieUser).toBeTruthy()
-
-    const token = repository.createSession(adminUser!.id)
-    repository.setSessionSimulatedUser(token, jessieUser!.id)
-    expect(repository.getSimulatedUserBySessionToken(token)).toEqual(
-      expect.objectContaining({ username: 'jessie' }),
-    )
-
-    const bootstrap = await request(app).get('/api/bootstrap').set('Cookie', `test_session=${token}`).expect(200)
-
-    expect(bootstrap.body.currentUser).toEqual(expect.objectContaining({ username: adminUsername }))
-    expect(bootstrap.body.authenticatedUser).toEqual(expect.objectContaining({ username: adminUsername }))
-    expect(bootstrap.body.simulatedUser).toBeUndefined()
-    expect(repository.getSimulatedUserBySessionToken(token)).toBeNull()
   })
 
   it('serves guest-only demo data and blocks guest mutations and exports', async () => {

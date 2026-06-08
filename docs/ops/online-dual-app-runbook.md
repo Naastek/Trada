@@ -21,8 +21,8 @@ The current public API contract uses module prefixes:
 /stoka/api/*
 ```
 
-Root `/api/*` is a FormDesk compatibility route only. Do not use it for new modules
-or new platform APIs.
+Root `/api/*` is retired and must not be used as a compatibility entry point,
+new module entry point, or new platform API path.
 
 ## Verification
 
@@ -37,6 +37,7 @@ curl -sS -o /tmp/verify-passauth-me.json -w 'passauth_me:%{http_code}\n' https:/
 curl -sS -o /tmp/verify-formdesk-bootstrap.json -w 'formdesk_api:%{http_code}\n' https://111.231.23.215/formdesk/api/bootstrap
 curl -sS -o /tmp/verify-stoka-health.json -w 'stoka_health:%{http_code}\n' https://111.231.23.215/stoka/api/health
 curl -sS -o /tmp/verify-stoka-me.json -w 'stoka_me:%{http_code}\n' https://111.231.23.215/stoka/api/me
+curl -sS -o /tmp/verify-root-api.json -w 'root_api:%{http_code}\n' https://111.231.23.215/api/bootstrap
 ```
 
 Expected status codes:
@@ -52,6 +53,7 @@ passauth_me:200
 formdesk_api:401
 stoka_health:200
 stoka_me:401
+root_api:404
 ```
 
 Static asset headers should keep hashed Vite assets cacheable while app shells stay fresh:

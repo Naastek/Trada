@@ -457,22 +457,5 @@ export function createPlatformAdminRoutes(internalPlatformToken: string) {
     }
   })
 
-  router.put('/platform/users/:authUserId/module-permissions', async (request, response, next) => {
-    try {
-      const input = roleUpdateSchema.parse(request.body)
-      const updatedUser = await updateRoleOwnedFields(
-        request.pool,
-        request.params.authUserId,
-        input,
-        'platform_module_permissions_update',
-        'user_module_permissions',
-      )
-
-      response.json({ profile: toProfile(updatedUser), rolePermissions })
-    } catch (error) {
-      next(error)
-    }
-  })
-
   return router
 }

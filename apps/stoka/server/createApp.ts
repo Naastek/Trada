@@ -29,7 +29,6 @@ import { createCoverageRoutes } from './modules/coverage/coverageRoutes'
 import { createActualPickupRoutes } from './modules/actualPickup/actualPickupRoutes'
 import { createInspectionRoutes } from './modules/inspection/inspectionRoutes'
 import { createBackupRoutes } from './modules/backup/backupRoutes'
-import { createUserRoutes } from './modules/users/userRoutes'
 import { createOperationLogRoutes } from './modules/operationLog/operationLogRoutes'
 import { createPlatformAdminRoutes } from './modules/platformAdminRoutes'
 
@@ -72,7 +71,9 @@ function isLocalAuthCompatibilityPath(path: string): boolean {
 }
 
 function isRetiredApiPath(path: string): boolean {
-  return path === '/coverage/board' ||
+  return path === '/users' ||
+    path.startsWith('/users/') ||
+    path === '/coverage/board' ||
     path === '/coverage/matrix' ||
     path === '/coverage/cell' ||
     path === '/snapshots' ||
@@ -132,6 +133,13 @@ export function createApp(options: CreateAppOptions = {}) {
   )
   app.use(loadCurrentUser)
   app.use('/internal', createPlatformAdminRoutes(internalPlatformToken))
+  app.use('/api', (request, response, next) => {
+    if (isRetiredApiPath(request.path)) {
+      response.status(404).json({ message: '接口不存在' })
+      return
+    }
+    next()
+  })
   app.use('/api', async (request, _response, next) => {
     try {
       if (platformAuthMode === 'off' || request.path === '/health') {
@@ -204,13 +212,6 @@ export function createApp(options: CreateAppOptions = {}) {
   app.get('/api/health', (_request, response) => {
     response.json({ ok: true })
   })
-  app.use('/api', (request, response, next) => {
-    if (isRetiredApiPath(request.path)) {
-      response.status(404).json({ message: '接口不存在' })
-      return
-    }
-    next()
-  })
   app.use('/api', createAuthRoutes(authBridgeSecret, platformAuthMode))
   app.use('/api', createMasterDataRoutes())
   app.use('/api', createParameterRoutes())
@@ -223,7 +224,6 @@ export function createApp(options: CreateAppOptions = {}) {
   app.use('/api', createActualPickupRoutes())
   app.use('/api', createInspectionRoutes())
   app.use('/api', createBackupRoutes())
-  app.use('/api', createUserRoutes())
   app.use('/api', createOperationLogRoutes())
   app.use('/api', (_request, response) => {
     response.status(404).json({ message: '接口不存在' })

@@ -66,7 +66,7 @@ Stoka 本地 profile 可以保存：
 - `/formdesk/api/*`：FormDesk API。
 - `/stoka/api/*`：Stoka API。
 
-根 `/api/*` 当前只作为 FormDesk 兼容路由保留，不能作为新模块或新接口的默认入口。旧写法 `/api/auth/*`、`/api/formdesk/*`、`/api/stoka/*` 不是当前部署事实；如果未来要重新采用，需要同步更新 Nginx、前端 base path、部署 runbook 和测试。
+根 `/api/*` 兼容路由已退役，不能作为兼容入口、新模块或新接口的默认入口。旧写法 `/api/auth/*`、`/api/formdesk/*`、`/api/stoka/*` 不是当前部署事实；如果未来要重新采用，需要同步更新 Nginx、前端 base path、部署 runbook 和测试。
 
 ## 模块进入条件
 
@@ -115,7 +115,7 @@ PassAuth 打开模块 grant 时必须通过模块内部管理 API 幂等初始�
 - Stoka 不显示本地账号管理页面。Stoka 本地 profile 只保留 `auth_user_id` 绑定、显示名、角色、状态和操作日志归属；profile 初始化、显示名同步、角色和状态由 PassAuth 通过 Stoka 内部管理 API 调整。
 - 在 `PLATFORM_AUTH_MODE=required` 下，FormDesk/Stoka 的本地账号生命周期 API 必须拒绝创建账号、修改密码、重置密码、删除账号、模拟账号或直接改角色。
 
-Stoka 当前权限模型是 role-only：PassAuth 展示“角色权限明细”，不能把 Stoka 的 `/internal/platform/users/:authUserId/module-permissions` 兼容接口描述成独立细粒度 module permissions。
+Stoka 当前权限模型是 role-only：PassAuth 展示“角色权限明细”，并通过 Stoka 的 `/internal/platform/users/:authUserId/role` 内部接口设置角色和状态。旧 `/internal/platform/users/:authUserId/module-permissions` 兼容接口已退役，不能重新描述成独立细粒度 module permissions。
 
 当前 Stoka 角色或状态由 PassAuth 修改时，PassAuth 会把平台管理员的 `actorAuthUserId`、username 和 displayName 传给 Stoka 内部 API。Stoka 会优先把 `actorAuthUserId` 映射到本地用户并写入 `operation_logs.user_id`；如果平台管理员没有 Stoka 本地 profile，Stoka 仍允许本次平台管理操作，但会在 `operation_logs.new_value.platformActor` 中记录 `source=passauth`、`actorAuthUserId`、`actorUsername`、`actorDisplayName` 和 `stokaUserId=null`，避免为了审计而要求平台管理员伪装成本地业务用户。
 

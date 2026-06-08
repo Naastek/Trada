@@ -159,7 +159,6 @@ export interface BootstrapPayload {
   currentUser: UserRecord
   authenticatedUser?: UserRecord
   permissionDebug?: PermissionDebugContext
-  simulatedUser?: UserRecord
   masterData: MasterDataSet
   documentDefaults: DocumentDefaults
   signingPresets: SigningPresetRecord[]

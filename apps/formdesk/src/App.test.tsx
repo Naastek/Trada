@@ -1031,7 +1031,7 @@ describe('App', () => {
     expect(screen.getByRole('columnheader', { name: '添加日期' })).toBeInTheDocument()
     expect(screen.getByLabelText('合同编号')).toBeInTheDocument()
     expect(screen.getByLabelText('添加日期')).toHaveValue(todayInputValue())
-    expect(screen.getByText('2026-04-28')).toBeInTheDocument()
+    expect(screen.getByText('2026/04/28')).toBeInTheDocument()
     expect(screen.getByLabelText('绑定客户')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '删除合同 UP-2026-001' })).toBeInTheDocument()
 
@@ -1627,7 +1627,7 @@ describe('App', () => {
 
     expect(
       within(screen.getByLabelText('合同编号')).getByRole('option', {
-        name: 'UP-2026-001（采购合同） - 2026-04-28',
+        name: 'UP-2026-001（采购合同） - 2026/04/28',
       }),
     ).toBeInTheDocument()
 
@@ -1658,7 +1658,7 @@ describe('App', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '合同' }))
     expect(screen.getByRole('button', { name: '删除合同 UP-2026-NEW' })).toBeInTheDocument()
-    expect(screen.getByText(todayInputValue())).toBeInTheDocument()
+    expect(screen.getByText(todayInputValue().replaceAll('-', '/'))).toBeInTheDocument()
   })
 
   it('recognizes labeled driver text and explains extracted fields versus data matches', async () => {
@@ -1838,7 +1838,7 @@ describe('App', () => {
     await userEvent.type(screen.getByLabelText('提货日期'), '2026-04-02')
 
     expect(screen.getByLabelText('提货日期')).toHaveValue('2026-04-02')
-    expect(container.querySelector('.delivery-sheet__meta--dispatch')).toHaveTextContent('2026-04-02')
+    expect(container.querySelector('.delivery-sheet__meta--dispatch')).toHaveTextContent('2026/04/02')
   })
 
   it('shows only the current FormDesk profile and lets the account update its own signature', async () => {
@@ -1971,7 +1971,7 @@ describe('App', () => {
     expect(screen.getByLabelText('客户')).toHaveDisplayValue('示例客户（示例客户有限公司）')
     expect(screen.getByLabelText('产品')).toHaveDisplayValue('示例牛肉粒（示例冷冻牛肉粒）')
     expect(screen.getByLabelText('上游公司')).toHaveDisplayValue('示例上游')
-    expect(screen.getByLabelText('合同编号')).toHaveDisplayValue('DEMO-UP-2026-001（示例采购合同） - 2026-04-29')
+    expect(screen.getByLabelText('合同编号')).toHaveDisplayValue('DEMO-UP-2026-001（示例采购合同） - 2026/04/29')
     expect(screen.getByLabelText('客户')).toBeDisabled()
     expect(screen.getByLabelText('提货仓')).toHaveAttribute('readonly')
     expect(screen.queryByRole('button', { name: '制单导出' })).not.toBeInTheDocument()

@@ -249,7 +249,7 @@ describe('PassAuth account migration dry-run', () => {
 })
 
 describe('PassAuth required-mode cutover plan', () => {
-  it('promotes junyu, disables legacy admin, preserves source hashes, and grants module access', () => {
+  it('promotes junyu, disables legacy admin, and grants module access when source hashes match', () => {
     const plan = createRequiredCutoverPlan({
       primaryAdminUsername: 'junyu',
       legacyAdminUsername: 'admin',
@@ -262,8 +262,8 @@ describe('PassAuth required-mode cutover plan', () => {
         { id: 'fd-guest', username: 'guest', passwordHash: 'fd-guest-hash' },
       ],
       stokaUsers: [
-        { id: 'sk-junyu', username: 'junyu', passwordHash: 'sk-junyu-bcrypt', status: 'active' },
-        { id: 'sk-jessie', username: 'jessie', passwordHash: 'sk-jessie-bcrypt', status: 'active' },
+        { id: 'sk-junyu', username: 'junyu', passwordHash: 'fd-junyu-hash', status: 'active' },
+        { id: 'sk-jessie', username: 'jessie', passwordHash: 'fd-jessie-hash', status: 'active' },
         { id: 'sk-upstream', username: 'AAstar', passwordHash: 'sk-upstream-bcrypt', status: 'active' },
         { id: 'sk-admin', username: 'admin', passwordHash: 'sk-admin-bcrypt', status: 'active' },
       ],
@@ -273,7 +273,6 @@ describe('PassAuth required-mode cutover plan', () => {
       {
         username: 'AAstar',
         passwordHash: 'sk-upstream-bcrypt',
-        passwordAliases: [],
         status: 'active',
         isPlatformAdmin: false,
         sources: ['stoka'],
@@ -281,7 +280,6 @@ describe('PassAuth required-mode cutover plan', () => {
       {
         username: 'guest',
         passwordHash: 'fd-guest-hash',
-        passwordAliases: [],
         status: 'active',
         isPlatformAdmin: false,
         sources: ['formdesk'],
@@ -289,7 +287,6 @@ describe('PassAuth required-mode cutover plan', () => {
       {
         username: 'jessie',
         passwordHash: 'fd-jessie-hash',
-        passwordAliases: [{ source: 'stoka', passwordHash: 'sk-jessie-bcrypt' }],
         status: 'active',
         isPlatformAdmin: false,
         sources: ['formdesk', 'stoka'],
@@ -297,7 +294,6 @@ describe('PassAuth required-mode cutover plan', () => {
       {
         username: 'junyu',
         passwordHash: 'fd-junyu-hash',
-        passwordAliases: [{ source: 'stoka', passwordHash: 'sk-junyu-bcrypt' }],
         status: 'active',
         isPlatformAdmin: true,
         sources: ['formdesk', 'stoka'],
@@ -321,6 +317,33 @@ describe('PassAuth required-mode cutover plan', () => {
       { username: 'jessie', module: 'stoka', profileId: 'sk-jessie' },
       { username: 'junyu', module: 'formdesk', profileId: 'fd-junyu' },
       { username: 'junyu', module: 'stoka', profileId: 'sk-junyu' },
+    ])
+    expect(plan.passwordConflicts).toEqual([])
+  })
+
+  it('reports source password conflicts instead of creating compatibility aliases', () => {
+    const plan = createRequiredCutoverPlan({
+      primaryAdminUsername: 'junyu',
+      legacyAdminUsername: 'admin',
+      existingPlatformAccounts: [
+        { id: 'auth-admin', username: 'admin', passwordHash: 'old-admin-hash' },
+      ],
+      formdeskUsers: [
+        { id: 'fd-junyu', username: 'junyu', passwordHash: 'fd-junyu-hash' },
+        { id: 'fd-jessie', username: 'jessie', passwordHash: 'fd-jessie-hash' },
+      ],
+      stokaUsers: [
+        { id: 'sk-junyu', username: 'junyu', passwordHash: 'sk-junyu-bcrypt', status: 'active' },
+        { id: 'sk-jessie', username: 'jessie', passwordHash: 'sk-jessie-bcrypt', status: 'active' },
+      ],
+    })
+
+    expect(plan.accountsToUpsert).toEqual([])
+    expect(plan.moduleGrants).toEqual([])
+    expect(plan.profileLinks).toEqual([])
+    expect(plan.passwordConflicts).toEqual([
+      { username: 'jessie', sources: ['formdesk', 'stoka'] },
+      { username: 'junyu', sources: ['formdesk', 'stoka'] },
     ])
   })
 })

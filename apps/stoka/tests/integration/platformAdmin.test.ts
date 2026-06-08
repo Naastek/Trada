@@ -94,55 +94,23 @@ describe('Stoka internal platform admin routes', () => {
     expect(response.body).toEqual({ ok: true, moduleKey: 'stoka' })
   })
 
-  it('keeps Stoka module permissions explicit when role is the only representation', async () => {
+  it('retires the old Stoka module-permissions compatibility route', async () => {
     const pool = await createTestPool(true)
     await pool.query("update users set auth_user_id = 'auth-user-jessie' where username = 'jessie'")
-    await pool.query("update users set auth_user_id = 'auth-user-admin' where username = 'admin'")
     const app = createApp({ pool, useMemorySession: true, internalPlatformToken: 'internal-secret' })
+    const before = await pool.query("select role from users where auth_user_id = 'auth-user-jessie'")
 
-    const response = await request(app)
+    await request(app)
       .put('/internal/platform/users/auth-user-jessie/module-permissions')
       .set('X-Trada-Internal-Token', 'internal-secret')
       .send({
         role: 'dashboard_viewer',
-        actorAuthUserId: 'auth-user-admin',
-        permissions: { warehouses: ['not-supported'] },
+        actorAuthUserId: 'auth-user-unmapped',
       })
-      .expect(200)
+      .expect(404)
 
-    expect(response.body.profile).toMatchObject({
-      authUserId: 'auth-user-jessie',
-      username: 'jessie',
-      role: 'dashboard_viewer',
-      modulePermissions: {
-        mode: 'role-only',
-        role: 'dashboard_viewer',
-      },
-    })
-
-    const userResult = await pool.query("select role from users where auth_user_id = 'auth-user-jessie'")
-    expect(userResult.rows[0].role).toBe('dashboard_viewer')
-
-    const logResult = await pool.query(
-      `select action_type, object_type, new_value
-       from operation_logs
-       where object_type = 'user_module_permissions'
-       order by created_at desc
-       limit 1`,
-    )
-    expect(logResult.rows[0]).toMatchObject({
-      action_type: 'platform_module_permissions_update',
-      object_type: 'user_module_permissions',
-    })
-    expect(logResult.rows[0].new_value).toMatchObject({
-      mode: 'role-only',
-      role: 'dashboard_viewer',
-      platformActor: {
-        source: 'passauth',
-        actorAuthUserId: 'auth-user-admin',
-        stokaUserId: expect.any(String),
-      },
-    })
+    const after = await pool.query("select role from users where auth_user_id = 'auth-user-jessie'")
+    expect(after.rows[0].role).toBe(before.rows[0].role)
   })
 
   it('allows unmapped platform actors and records a platform actor snapshot without a Stoka user id', async () => {
@@ -192,48 +160,4 @@ describe('Stoka internal platform admin routes', () => {
     })
   })
 
-  it('allows unmapped platform actors through the module-permissions compatibility route with a snapshot', async () => {
-    const pool = await createTestPool(true)
-    await pool.query("update users set auth_user_id = 'auth-user-jessie' where username = 'jessie'")
-    const app = createApp({ pool, useMemorySession: true, internalPlatformToken: 'internal-secret' })
-
-    const response = await request(app)
-      .put('/internal/platform/users/auth-user-jessie/module-permissions')
-      .set('X-Trada-Internal-Token', 'internal-secret')
-      .send({
-        role: 'dashboard_viewer',
-        actorAuthUserId: 'auth-user-unmapped',
-        actorUsername: 'platform-admin',
-      })
-      .expect(200)
-
-    const after = await pool.query("select role from users where auth_user_id = 'auth-user-jessie'")
-    expect(after.rows[0].role).toBe('dashboard_viewer')
-
-    const logResult = await pool.query(
-      `select user_id, action_type, object_type, object_id, new_value
-       from operation_logs
-       where action_type = 'platform_module_permissions_update'
-         and object_id = $1
-       order by created_at desc
-       limit 1`,
-      [response.body.profile.id],
-    )
-    expect(logResult.rows[0]).toMatchObject({
-      user_id: null,
-      action_type: 'platform_module_permissions_update',
-      object_type: 'user_module_permissions',
-      object_id: response.body.profile.id,
-    })
-    expect(logResult.rows[0].new_value).toMatchObject({
-      mode: 'role-only',
-      role: 'dashboard_viewer',
-      platformActor: {
-        source: 'passauth',
-        actorAuthUserId: 'auth-user-unmapped',
-        actorUsername: 'platform-admin',
-        stokaUserId: null,
-      },
-    })
-  })
 })

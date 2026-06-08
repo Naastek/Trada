@@ -697,20 +697,6 @@ button {
   background: var(--color-app-bg);
 }
 
-.simulation-banner {
-  min-height: 48px;
-  margin: 14px 20px 0;
-  padding: 10px 14px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  border: 1px solid var(--color-warning-border);
-  border-radius: 8px;
-  background: var(--color-warning-surface);
-  color: var(--color-warning-text);
-}
-
 .permission-debug-floating {
   position: fixed;
   right: 18px;
@@ -3048,12 +3034,6 @@ button {
 
   .export-summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .simulation-banner {
-    align-items: stretch;
-    flex-direction: column;
-    margin: 12px 12px 0;
   }
 
   .permission-debug-floating {

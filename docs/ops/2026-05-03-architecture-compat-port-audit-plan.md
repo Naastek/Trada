@@ -8,6 +8,8 @@
 
 本审计只列出当前仓库代码能支撑的问题，不列没有证据的猜测。
 
+> 2026-06-08 更新：本文是历史审计记录，正文中的“仍保留”“暂不删除”和退休 gate 状态反映 2026-05-03 当时情况。当前运行时兼容面已经按 [2026-05-07 全库清理计划](./2026-05-07-repo-cleanup-plan.md) 退役：根 `/api/*` FormDesk 代理、FormDesk/Stoka `/api/users*` 410 路由、FormDesk impersonation 拒绝路径、Stoka `module-permissions` 兼容接口和 `shared_password_aliases` 登录别名均不再作为当前能力。
+
 ## 摘要
 
 当前最明确的问题不是某个端口本身“错了”，而是运行拓扑分散在多处，并且每处使用不同机制：

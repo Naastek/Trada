@@ -23,17 +23,6 @@ create table if not exists shared_sessions (
   revoked_at text
 );
 
-create table if not exists shared_password_aliases (
-  account_id text not null references shared_accounts(id) on delete cascade,
-  source_module text not null,
-  password_hash text not null,
-  created_at text not null,
-  primary key (account_id, source_module, password_hash)
-);
-
-create index if not exists idx_shared_password_aliases_account_id
-  on shared_password_aliases(account_id);
-
 create table if not exists module_grants (
   account_id text not null references shared_accounts(id) on delete cascade,
   module_key text not null,

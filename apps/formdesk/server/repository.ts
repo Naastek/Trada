@@ -57,8 +57,6 @@ export interface Repository {
   getUserByUsername(username: string): UserRecord | null
   revokeSession(token: string): void
   getUserBySessionToken(token: string): UserRecord | null
-  getSimulatedUserBySessionToken(token: string): UserRecord | null
-  setSessionSimulatedUser(token: string, userId: string | null): UserRecord | null
   listUsers(): UserRecord[]
   createUser(input: CreateUserInput): UserRecord
   provisionPlatformUserProfile(authUserId: string, input: ProvisionPlatformUserProfileInput): UserRecord
@@ -378,7 +376,6 @@ function ensureSchema(db: DatabaseSync) {
     create table if not exists user_sessions (
       id text primary key,
       user_id text not null references users(id) on delete cascade,
-      simulated_user_id text references users(id) on delete set null,
       session_token_hash text not null unique,
       created_at text not null,
       expires_at text not null,
@@ -496,14 +493,6 @@ function ensureSchema(db: DatabaseSync) {
     DEFAULT_ADMIN_USER_ID,
     DEFAULT_ADMIN_USERNAME,
   )
-
-  const sessionColumns = (
-    db.prepare('pragma table_info(user_sessions)').all() as Array<{ name: string }>
-  ).map((column) => column.name)
-
-  if (!sessionColumns.includes('simulated_user_id')) {
-    db.exec("alter table user_sessions add column simulated_user_id text")
-  }
 
   const signingPresetColumns = (
     db.prepare('pragma table_info(signing_presets)').all() as Array<{ name: string }>
@@ -2483,82 +2472,6 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
         | undefined
 
       return row ? mapUser(row, listCustomerIdsForUser(row.id)) : null
-    },
-    getSimulatedUserBySessionToken(token) {
-      if (!token) {
-        return null
-      }
-
-      const row = db
-        .prepare(
-          `select
-             simulated_users.id,
-             simulated_users.username,
-             simulated_users.role,
-             simulated_users.name,
-             simulated_users.phone,
-             simulated_users.signature_image as signatureImage,
-             simulated_users.created_at as createdAt,
-             simulated_users.updated_at as updatedAt
-           from user_sessions
-           join users as simulated_users on simulated_users.id = user_sessions.simulated_user_id
-           join users as session_users on session_users.id = user_sessions.user_id
-           where user_sessions.session_token_hash = ?
-             and user_sessions.revoked_at is null
-             and user_sessions.expires_at > ?
-             and session_users.role = 'admin'`,
-        )
-        .get(hashToken(token), nowIso()) as
-        | {
-            id: string
-            username: string
-            role: string
-            name: string
-            phone: string
-            signatureImage: string
-            createdAt: string
-            updatedAt: string
-          }
-        | undefined
-
-      return row ? mapUser(row, listCustomerIdsForUser(row.id)) : null
-    },
-    setSessionSimulatedUser(token, userId) {
-      if (!token) {
-        throw new HttpError(401, '请先登录')
-      }
-
-      const session = db
-        .prepare(
-          `select user_id as userId
-           from user_sessions
-           where session_token_hash = ?
-             and revoked_at is null
-             and expires_at > ?`,
-        )
-        .get(hashToken(token), nowIso()) as { userId: string } | undefined
-
-      if (!session) {
-        throw new HttpError(401, '请先登录')
-      }
-
-      if (userId === null) {
-        db.prepare('update user_sessions set simulated_user_id = null where session_token_hash = ?').run(hashToken(token))
-        return null
-      }
-
-      const simulatedUser = getUserById(userId)
-
-      if (!simulatedUser) {
-        throw new HttpError(404, '账号不存在')
-      }
-
-      db.prepare('update user_sessions set simulated_user_id = ? where session_token_hash = ?').run(
-        simulatedUser.id,
-        hashToken(token),
-      )
-
-      return simulatedUser
     },
     listUsers() {
       return (

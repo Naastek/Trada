@@ -47,10 +47,10 @@ test('HTML app shells stay no-cache', () => {
   assert.match(locationBlock('/stoka/'), /add_header\s+Cache-Control\s+"no-cache";/)
 })
 
-test('PassAuth API routes proxy to the platform service before legacy /api compatibility', () => {
+test('PassAuth API routes proxy to the platform service without root /api compatibility', () => {
   assert.match(locationBlock('/passauth/api/auth/'), /proxy_pass\s+http:\/\/127\.0\.0\.1:5176\/api\/auth\/;/)
   assert.match(locationBlock('/passauth/api/passauth/'), /proxy_pass\s+http:\/\/127\.0\.0\.1:5176\/api\/passauth\/;/)
-  assert.match(locationBlock('/api/'), /proxy_pass\s+http:\/\/127\.0\.0\.1:8791\/api\/;/)
+  assert.doesNotMatch(config, /location\s+\/api\/\s+\{/)
 })
 
 test('FormDesk app session cookies are scoped to /formdesk under the shared origin', () => {

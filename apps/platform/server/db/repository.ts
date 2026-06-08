@@ -129,10 +129,6 @@ interface ModuleGrantRow {
   enabled: 0 | 1
 }
 
-interface PasswordAliasRow {
-  password_hash: string
-}
-
 interface AuditLogRow {
   id: string
   actor_account_id: string
@@ -240,16 +236,8 @@ function toPermissionDebugSession(row: PermissionDebugSessionRow): PermissionDeb
   }
 }
 
-function passwordMatchesAccount(db: DatabaseSync, account: PlatformAccount, password: string): boolean {
-  if (verifyPassword(password, account.passwordHash)) {
-    return true
-  }
-
-  const aliases = db
-    .prepare('select password_hash from shared_password_aliases where account_id = ?')
-    .all(account.id) as unknown as PasswordAliasRow[]
-
-  return aliases.some((alias) => verifyPassword(password, alias.password_hash))
+function passwordMatchesAccount(account: PlatformAccount, password: string): boolean {
+  return verifyPassword(password, account.passwordHash)
 }
 
 export function toPublicAccount(account: PlatformAccount): PublicPlatformAccount {
@@ -388,7 +376,7 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Platf
     authenticateAccount(username, password) {
       const account = this.getAccountByUsername(username)
 
-      if (!account || account.status !== 'active' || !passwordMatchesAccount(db, account, password)) {
+      if (!account || account.status !== 'active' || !passwordMatchesAccount(account, password)) {
         return null
       }
 
@@ -610,24 +598,16 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Platf
       const updatedAt = nowIso()
       const mustChangePassword = options.mustChangePassword ?? false
 
-      db.exec('begin immediate')
-      try {
-        db.prepare(
-          `update shared_accounts
-           set password_hash = ?, must_change_password = ?, updated_at = ?
-           where id = ?`,
-        ).run(
-          hashPassword(password),
-          mustChangePassword ? 1 : 0,
-          updatedAt,
-          accountId,
-        )
-        db.prepare('delete from shared_password_aliases where account_id = ?').run(accountId)
-        db.exec('commit')
-      } catch (error) {
-        db.exec('rollback')
-        throw error
-      }
+      db.prepare(
+        `update shared_accounts
+         set password_hash = ?, must_change_password = ?, updated_at = ?
+         where id = ?`,
+      ).run(
+        hashPassword(password),
+        mustChangePassword ? 1 : 0,
+        updatedAt,
+        accountId,
+      )
 
       const account = getAccountById(accountId)
 

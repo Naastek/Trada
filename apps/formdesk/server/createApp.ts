@@ -31,7 +31,6 @@ import { createModuleAdminRoutes } from './moduleAdminRoutes.js'
 type AuthenticatedRequest = express.Request & {
   currentUser?: UserRecord | null
   permissionDebug?: PermissionDebugContext | null
-  simulatedUser?: UserRecord | null
   sessionToken?: string
 }
 
@@ -104,10 +103,6 @@ function requireUser(request: AuthenticatedRequest): UserRecord {
   return request.currentUser
 }
 
-function rejectLocalAccountManagement(): never {
-  throw new HttpError(410, 'FormDesk 账号创建、密码和权限管理已迁移到 PassAuth')
-}
-
 function effectiveUser(request: AuthenticatedRequest): UserRecord {
   return requireUser(request)
 }
@@ -170,6 +165,12 @@ function buildBootstrap(repository: Repository, request: AuthenticatedRequest) {
   const currentUser = effectiveUser(request)
 
   return buildBootstrapForUsers(repository, authenticatedUser, currentUser, request.permissionDebug)
+}
+
+function isRetiredApiPath(path: string): boolean {
+  return path === '/auth/impersonation' ||
+    path === '/users' ||
+    path.startsWith('/users/')
 }
 
 function extractResource(resource: string): MasterDataResourceName {
@@ -246,6 +247,13 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   app.use('/api', requestTimingMiddleware())
   app.use(express.json({ limit: '12mb' }))
   app.use('/internal', createModuleAdminRoutes(repository, internalPlatformToken))
+  app.use('/api', (request, response, next) => {
+    if (isRetiredApiPath(request.path)) {
+      response.status(404).json({ message: '接口不存在' })
+      return
+    }
+    next()
+  })
 
   app.use((request, _, next) => {
     const authRequest = request as AuthenticatedRequest
@@ -254,10 +262,6 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     authRequest.sessionToken = token
     authRequest.currentUser = repository.getUserBySessionToken(token)
     authRequest.permissionDebug = null
-    authRequest.simulatedUser = null
-    if (authRequest.currentUser && token) {
-      repository.setSessionSimulatedUser(token, null)
-    }
     next()
   })
 
@@ -308,7 +312,6 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       const authRequest = request as AuthenticatedRequest
       authRequest.currentUser = user
       authRequest.permissionDebug = access.permissionDebug ?? null
-      authRequest.simulatedUser = null
       next()
     } catch (error) {
       const bridgeStatus =
@@ -429,7 +432,6 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     const authenticatedUser = requireUser(authRequest)
     const etag = createBootstrapEtag({
       userId: authenticatedUser.id,
-      simulatedUserId: '',
       dataVersion: repository.getDataVersion(),
     })
 
@@ -441,14 +443,6 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     }
 
     response.json(buildBootstrap(repository, authRequest))
-  })
-
-  app.post('/api/auth/impersonation', () => {
-    rejectLocalAccountManagement()
-  })
-
-  app.delete('/api/auth/impersonation', () => {
-    rejectLocalAccountManagement()
   })
 
   app.put('/api/account/signature', (request, response) => {
@@ -477,26 +471,6 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
 
     authRequest.currentUser = updatedUser
     response.json(buildBootstrap(repository, authRequest))
-  })
-
-  app.get('/api/users', () => {
-    rejectLocalAccountManagement()
-  })
-
-  app.post('/api/users', () => {
-    rejectLocalAccountManagement()
-  })
-
-  app.put('/api/users/:id', () => {
-    rejectLocalAccountManagement()
-  })
-
-  app.put('/api/users/:id/password', () => {
-    rejectLocalAccountManagement()
-  })
-
-  app.post('/api/users/:id/reset-initial-password', () => {
-    rejectLocalAccountManagement()
   })
 
   app.get('/api/customer-assignments', (request, response) => {
@@ -612,6 +586,10 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     } catch (error) {
       next(error)
     }
+  })
+
+  app.use('/api', (_request, response) => {
+    response.status(404).json({ message: '接口不存在' })
   })
 
   app.use(
