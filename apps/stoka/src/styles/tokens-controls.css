@@ -245,6 +245,39 @@ button {
   margin: 0;
 }
 
+.choice-row--stacked {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+}
+
+.choice-inline {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 4px 8px;
+  align-items: center;
+}
+
+.choice-inline small {
+  grid-column: 2;
+}
+
+.choice-subcontrols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  gap: 8px;
+  padding-left: 26px;
+}
+
+.choice-subcontrols .field {
+  gap: 4px;
+  font-size: 12px;
+}
+
+.choice-subcontrols .field input[type="number"] {
+  min-height: 28px;
+  padding: 4px 6px;
+}
+
 .choice-row span,
 .choice-row small {
   min-width: 0;

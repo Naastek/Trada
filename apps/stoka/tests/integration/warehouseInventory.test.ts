@@ -34,12 +34,12 @@ describe('warehouse inventory overview', () => {
        values ('SKU-003', 'SKU-003', '同系列不可替代起酥油', '起酥油', '16kg/箱', 16, 62.5, false)`,
     )
     await pool.query(
-      `insert into product_customer_bindings (id, product_id, customer_id)
+      `insert into product_customer_bindings (id, product_id, customer_id, is_substitutable, substitution_priority)
        values
-        ('PCB-WH-TASTIEN-TWY', 'SKU-001', 'CUST-001'),
-        ('PCB-WH-TASTIEN-ZWY', 'SKU-002', 'CUST-001'),
-        ('PCB-WH-A-TWY', 'SKU-001', 'CUST-A'),
-        ('PCB-WH-B-ZWY', 'SKU-002', 'CUST-002')`,
+        ('PCB-WH-TASTIEN-TWY', 'SKU-001', 'CUST-001', true, 1),
+        ('PCB-WH-TASTIEN-ZWY', 'SKU-002', 'CUST-001', true, 2),
+        ('PCB-WH-A-TWY', 'SKU-001', 'CUST-A', true, 1),
+        ('PCB-WH-B-ZWY', 'SKU-002', 'CUST-002', true, 1)`,
     )
 
     await agent
@@ -200,12 +200,12 @@ describe('warehouse inventory overview', () => {
        values ('SKU-003', 'SKU-003', '同系列不可替代起酥油', '起酥油', '16kg/箱', 16, 62.5, false)`,
     )
     await pool.query(
-      `insert into product_customer_bindings (id, product_id, customer_id)
+      `insert into product_customer_bindings (id, product_id, customer_id, is_substitutable, substitution_priority)
        values
-        ('PCB-LIMIT-TWY', 'SKU-001', 'CUST-LIMIT'),
-        ('PCB-FLEX-TWY', 'SKU-001', 'CUST-FLEX'),
-        ('PCB-FLEX-ZWY', 'SKU-002', 'CUST-FLEX'),
-        ('PCB-NON-SUB', 'SKU-003', 'CUST-NON-SUB')`,
+        ('PCB-LIMIT-TWY', 'SKU-001', 'CUST-LIMIT', true, 1),
+        ('PCB-FLEX-TWY', 'SKU-001', 'CUST-FLEX', true, 1),
+        ('PCB-FLEX-ZWY', 'SKU-002', 'CUST-FLEX', true, 2),
+        ('PCB-NON-SUB', 'SKU-003', 'CUST-NON-SUB', false, 1)`,
     )
 
     await agent

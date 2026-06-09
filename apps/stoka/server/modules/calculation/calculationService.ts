@@ -17,7 +17,6 @@ type RunCalculationOptions = {
 type ProductMeta = {
   id: string
   product_family: string
-  is_substitutable: boolean
 }
 
 function dateOnly(value: unknown): string {
@@ -111,7 +110,7 @@ async function listInvalidCustomerPlanSplits(pool: Queryable) {
 async function loadProductSubstitutionContext(pool: Queryable) {
   const [products, bindings] = await Promise.all([
     pool.query<ProductMeta>(
-      `select id, product_family, is_substitutable
+      `select id, product_family
        from products
        where status = 'active'`,
     ),
@@ -120,11 +119,16 @@ async function loadProductSubstitutionContext(pool: Queryable) {
       product_id: string
       product_family: string
       is_substitutable: boolean
+      substitution_priority: number
     }>(
-      `select pcb.customer_id, p.id as product_id, p.product_family, p.is_substitutable
+      `select pcb.customer_id,
+              p.id as product_id,
+              p.product_family,
+              pcb.is_substitutable,
+              pcb.substitution_priority
        from product_customer_bindings pcb
        join products p on p.id = pcb.product_id and p.status = 'active'
-       order by pcb.customer_id, p.product_family, p.id`,
+       order by pcb.customer_id, p.product_family, pcb.substitution_priority, p.id`,
     ),
   ])
   const productById = new Map(products.rows.map((product) => [product.id, product]))
@@ -144,9 +148,9 @@ function acceptedProductIdsFor(input: {
   acceptedByCustomerFamily: Map<string, string[]>
 }) {
   const product = input.productById.get(input.productId)
-  if (!product?.is_substitutable) return [input.productId]
+  if (!product) return [input.productId]
   const accepted = input.acceptedByCustomerFamily.get(`${input.customerId}::${product.product_family}`) ?? []
-  return accepted.includes(input.productId) ? accepted : [input.productId, ...accepted]
+  return accepted.includes(input.productId) ? accepted : [input.productId]
 }
 
 export async function runCalculation(pool: Queryable, options: RunCalculationOptions = {}) {

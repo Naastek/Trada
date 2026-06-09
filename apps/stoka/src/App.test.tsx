@@ -1801,9 +1801,9 @@ describe('App account management', () => {
 
       if (url === '/api/product-customer-bindings') {
         return rowsResponse([
-          { id: 'PCB-TST-TWY', product_id: 'SKU-001', customer_id: 'CUST-001' },
-          { id: 'PCB-TST-ZWY', product_id: 'SKU-002', customer_id: 'CUST-001' },
-          { id: 'PCB-TST-NON-SUB', product_id: 'SKU-003', customer_id: 'CUST-001' },
+          { id: 'PCB-TST-TWY', product_id: 'SKU-001', customer_id: 'CUST-001', is_substitutable: true, substitution_priority: 1 },
+          { id: 'PCB-TST-ZWY', product_id: 'SKU-002', customer_id: 'CUST-001', is_substitutable: true, substitution_priority: 2 },
+          { id: 'PCB-TST-NON-SUB', product_id: 'SKU-003', customer_id: 'CUST-001', is_substitutable: false, substitution_priority: 3 },
         ])
       }
 
@@ -1868,7 +1868,7 @@ describe('App account management', () => {
     expect(screen.queryByText(/当前客户认可覆盖 SKU：.*同系列不可替代起酥油/)).not.toBeInTheDocument()
 
     await userEvent.selectOptions(screen.getByLabelText('需求首选 SKU'), 'SKU-003')
-    expect(screen.getByText('该 SKU 未标记为同类可替代，计算只使用需求首选 SKU。')).toBeInTheDocument()
+    expect(screen.getByText('该客户未将此 SKU 标记为同系列可替代，计算只使用需求首选 SKU。')).toBeInTheDocument()
 
     await userEvent.click(screen.getByLabelText('编辑计划'))
     expect(screen.getByLabelText('编辑需求首选 SKU')).toBeInTheDocument()

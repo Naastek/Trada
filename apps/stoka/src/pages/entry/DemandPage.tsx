@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Download, Edit3, Plus, Save, Settings, Trash2, Upload, X } from 'lucide-react'
-import { AppData, CustomerPlanRow, CustomerPlanSaveResponse, CustomerPlanSplitTemplateRow, ForecastWarning, User } from '../../types'
+import { AppData, CustomerPlanRow, CustomerPlanSaveResponse, CustomerPlanSplitTemplateRow, ForecastWarning, Product, User } from '../../types'
 import { deleteJson, downloadXlsx, patchJson, postJson, putJson, requestJson } from '../../api/client'
 import {
   activeCustomers,
@@ -121,12 +121,28 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
   const product = data.products.find((row) => row.id === form.productId)
   const selectedCustomer = customerOptions.find((row) => row.id === customerId)
   const acceptedCoverageProducts = useMemo(() => {
-    if (!product?.is_substitutable) return []
-    return productOptions.filter((row) => row.product_family === product.product_family && row.is_substitutable)
-  }, [product, productOptions])
+    if (!product) return []
+    const selectedBinding = data.bindings.find((binding) => binding.customer_id === customerId && binding.product_id === product.id)
+    if (!selectedBinding?.is_substitutable) return []
+    const sameFamilySubstitutableProductIds = data.bindings
+      .filter((binding) => binding.customer_id === customerId && binding.is_substitutable)
+      .sort((left, right) => Number(left.substitution_priority ?? 1) - Number(right.substitution_priority ?? 1))
+      .map((binding) => binding.product_id)
+    const productIds = [product.id, ...sameFamilySubstitutableProductIds]
+    const seen = new Set<string>()
+    return productIds
+      .map((productId) => productOptions.find((row) => row.id === productId))
+      .filter((row): row is Product => Boolean(row))
+      .filter((row) => row.product_family === product.product_family)
+      .filter((row) => {
+        if (seen.has(row.id)) return false
+        seen.add(row.id)
+        return true
+      })
+  }, [data.bindings, customerId, product, productOptions])
   const substituteHelper = useMemo(() => {
     if (!product) return '选择客户和需求首选 SKU 后，系统会显示该客户认可的同系列覆盖 SKU。'
-    if (!product.is_substitutable) return '该 SKU 未标记为同类可替代，计算只使用需求首选 SKU。'
+    if (acceptedCoverageProducts.length === 0) return '该客户未将此 SKU 标记为同系列可替代，计算只使用需求首选 SKU。'
     if (acceptedCoverageProducts.length <= 1) return '当前客户没有其他同系列可替代认可 SKU，计算只使用需求首选 SKU。'
     return `当前客户认可覆盖 SKU：${acceptedCoverageProducts.map((row) => row.product_name).join('、')}。计算会先使用需求首选 SKU，不足时再使用同系列认可覆盖 SKU。`
   }, [acceptedCoverageProducts, product])

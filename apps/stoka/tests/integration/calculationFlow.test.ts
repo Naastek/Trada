@@ -120,12 +120,12 @@ describe('calculation flow', () => {
        where id in ('SKU-001', 'SKU-002')`,
     )
     await pool.query(
-      `insert into product_customer_bindings (id, product_id, customer_id)
+      `insert into product_customer_bindings (id, product_id, customer_id, is_substitutable, substitution_priority)
        values
-        ('PCB-SUB-TASTIEN-TWY', 'SKU-001', 'CUST-001'),
-        ('PCB-SUB-TASTIEN-ZWY', 'SKU-002', 'CUST-001'),
-        ('PCB-SUB-A-TWY', 'SKU-001', 'CUST-A'),
-        ('PCB-SUB-B-ZWY', 'SKU-002', 'CUST-002')`,
+        ('PCB-SUB-TASTIEN-TWY', 'SKU-001', 'CUST-001', true, 1),
+        ('PCB-SUB-TASTIEN-ZWY', 'SKU-002', 'CUST-001', true, 2),
+        ('PCB-SUB-A-TWY', 'SKU-001', 'CUST-A', true, 1),
+        ('PCB-SUB-B-ZWY', 'SKU-002', 'CUST-002', true, 1)`,
     )
 
     await agent
@@ -217,10 +217,10 @@ describe('calculation flow', () => {
        where id in ('SKU-001', 'SKU-002')`,
     )
     await pool.query(
-      `insert into product_customer_bindings (id, product_id, customer_id)
+      `insert into product_customer_bindings (id, product_id, customer_id, is_substitutable, substitution_priority)
        values
-        ('PCB-NON-SUB-TWY', 'SKU-001', 'CUST-001'),
-        ('PCB-NON-SUB-ZWY', 'SKU-002', 'CUST-001')`,
+        ('PCB-NON-SUB-TWY', 'SKU-001', 'CUST-001', false, 1),
+        ('PCB-NON-SUB-ZWY', 'SKU-002', 'CUST-001', true, 2)`,
     )
 
     await agent
@@ -253,6 +253,81 @@ describe('calculation flow', () => {
 
     const allocations = await agent.get('/api/allocations').expect(200)
     expect(allocations.body.rows.filter((row: { customer_id: string }) => row.customer_id === 'CUST-001')).toHaveLength(0)
+  })
+
+  it('uses customer-scoped same-family substitution settings and priority', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await pool.query('delete from actual_pickups')
+    await pool.query('delete from shipments')
+    await pool.query('delete from inventories')
+    await pool.query('delete from customer_plans')
+    await pool.query('delete from product_customer_bindings')
+    await pool.query(
+      `update products
+       set product_family = '客户替代系列',
+           is_substitutable = false
+       where id in ('SKU-001', 'SKU-002')`,
+    )
+    await pool.query(
+      `insert into products
+        (id, product_code, product_name, product_family, specification, box_weight_kg, box_conversion_rate, is_substitutable)
+       values
+        ('SKU-SUB-PRIORITY', 'SKU-SUB-PRIORITY', '优先替代 SKU', '客户替代系列', '16kg/箱', 16, 62.5, false),
+        ('SKU-SUB-OTHER-FAMILY', 'SKU-SUB-OTHER-FAMILY', '不同系列 SKU', '不同系列', '16kg/箱', 16, 62.5, false)`,
+    )
+    await pool.query(
+      `insert into product_customer_bindings
+        (id, product_id, customer_id, is_substitutable, substitution_priority)
+       values
+        ('PCB-SUB-SCOPE-REQ', 'SKU-001', 'CUST-001', true, 3),
+        ('PCB-SUB-SCOPE-LOW', 'SKU-002', 'CUST-001', true, 2),
+        ('PCB-SUB-SCOPE-HIGH', 'SKU-SUB-PRIORITY', 'CUST-001', true, 1),
+        ('PCB-SUB-SCOPE-OTHER-FAMILY', 'SKU-SUB-OTHER-FAMILY', 'CUST-001', true, 0)`,
+    )
+
+    await agent
+      .post('/api/inventories')
+      .send({ id: 'INV-SUB-SCOPE-HIGH', warehouseId: 'WH-001', productId: 'SKU-SUB-PRIORITY', onHandQtyTon: 60 })
+      .expect(201)
+    await agent
+      .post('/api/inventories')
+      .send({ id: 'INV-SUB-SCOPE-LOW', warehouseId: 'WH-001', productId: 'SKU-002', onHandQtyTon: 60 })
+      .expect(201)
+    await agent
+      .post('/api/inventories')
+      .send({ id: 'INV-SUB-SCOPE-OTHER-FAMILY', warehouseId: 'WH-001', productId: 'SKU-SUB-OTHER-FAMILY', onHandQtyTon: 100 })
+      .expect(201)
+    await agent
+      .post('/api/customer-plans')
+      .send({
+        id: 'PLAN-SUB-SCOPE',
+        customerId: 'CUST-001',
+        productId: 'SKU-001',
+        planStartDate: '2026-06-20',
+        planEndDate: '2026-06-20',
+        totalQtyTon: 100,
+        planningBufferPct: 100,
+        splits: [{ warehouseId: 'WH-001', splitQtyTon: 100 }],
+      })
+      .expect(201)
+
+    await agent.post('/api/calculation/run').send({ today: '2026-06-09' }).expect(200)
+
+    const allocations = await agent.get('/api/allocations').expect(200)
+    expect(allocations.body.rows
+      .filter((row: { customer_id: string }) => row.customer_id === 'CUST-001')
+      .map((row: { product_id: string; allocated_qty_ton: string }) => ({
+        productId: row.product_id,
+        qtyTon: Number(row.allocated_qty_ton),
+      }))).toEqual([
+      { productId: 'SKU-SUB-PRIORITY', qtyTon: 60 },
+      { productId: 'SKU-002', qtyTon: 40 },
+    ])
+
+    const shortages = await agent.get('/api/shortages').expect(200)
+    expect(shortages.body.rows).toHaveLength(0)
   })
 
   it('alerts when an active customer plan becomes invalid before calculation', async () => {

@@ -28,6 +28,7 @@ type BindingRow = {
   product_id: string
   product_family: string
   is_substitutable: boolean
+  substitution_priority: number
 }
 
 type InventoryRow = {
@@ -158,9 +159,9 @@ function acceptedProductIdsFor(input: {
   acceptedByCustomerFamily: Map<string, string[]>
 }) {
   const product = input.productById.get(input.productId)
-  if (!product?.is_substitutable) return [input.productId]
+  if (!product) return [input.productId]
   const accepted = input.acceptedByCustomerFamily.get(customerFamilyKey(input.customerId, product.product_family)) ?? []
-  return accepted.includes(input.productId) ? accepted : [input.productId, ...accepted]
+  return accepted.includes(input.productId) ? accepted : [input.productId]
 }
 
 function addDemandCustomer(
@@ -375,11 +376,15 @@ export async function getWarehouseInventoryOverview(
        order by customer_code`,
     ),
     pool.query<BindingRow>(
-      `select pcb.customer_id, pcb.product_id, p.product_family, p.is_substitutable
+      `select pcb.customer_id,
+              pcb.product_id,
+              p.product_family,
+              pcb.is_substitutable,
+              pcb.substitution_priority
        from product_customer_bindings pcb
        join products p on p.id = pcb.product_id and p.status = 'active'
        join customers c on c.id = pcb.customer_id
-       order by pcb.product_id, pcb.customer_id`,
+       order by pcb.customer_id, p.product_family, pcb.substitution_priority, pcb.product_id`,
     ),
     pool.query<InventoryRow>(
       `select i.id, i.warehouse_id, i.product_id, i.on_hand_qty_ton, i.available_qty_ton,
@@ -429,11 +434,13 @@ export async function getWarehouseInventoryOverview(
   const customerById = new Map(customers.rows.map((customer) => [customer.id, customer]))
   const acceptedByCustomerFamily = new Map<string, string[]>()
   const acceptedCustomersByProduct = new Map<string, Set<string>>()
+  const substitutableProductIds = new Set<string>()
   for (const binding of bindings.rows.filter((row) => !scopedCustomerSet || scopedCustomerSet.has(row.customer_id))) {
     const customerIds = acceptedCustomersByProduct.get(binding.product_id) ?? new Set<string>()
     customerIds.add(binding.customer_id)
     acceptedCustomersByProduct.set(binding.product_id, customerIds)
     if (!binding.is_substitutable) continue
+    substitutableProductIds.add(binding.product_id)
     const key = customerFamilyKey(binding.customer_id, binding.product_family)
     acceptedByCustomerFamily.set(key, [...(acceptedByCustomerFamily.get(key) ?? []), binding.product_id])
   }
@@ -552,7 +559,7 @@ export async function getWarehouseInventoryOverview(
       productCode: product?.product_code ?? productId,
       productName: product?.product_name ?? productId,
       productFamily: product?.product_family ?? productId,
-      isSubstitutable: Boolean(product?.is_substitutable),
+      isSubstitutable: substitutableProductIds.has(productId),
       currentOnHandQtyTon: toFixedTon(metric.currentOnHandQtyTon),
       currentAvailableQtyTon: toFixedTon(metric.currentAvailableQtyTon),
       currentAllocatedQtyTon: toFixedTon(metric.currentAllocatedQtyTon),

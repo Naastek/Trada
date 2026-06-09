@@ -10,4 +10,9 @@
   --coverage-critical-fg: #842121;
   --coverage-missing-bg: #e6e8ec;
   --coverage-missing-fg: #374151;
+  --coverage-covered-soft-bg: #f3faf5;
+  --coverage-warning-soft-bg: #fffaf0;
+  --coverage-risk-soft-bg: #fff7ed;
+  --coverage-critical-soft-bg: #fff7f7;
+  --coverage-missing-soft-bg: #f8fafc;
 }

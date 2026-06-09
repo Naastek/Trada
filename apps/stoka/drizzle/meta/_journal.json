@@ -155,6 +155,13 @@
       "when": 1780992000000,
       "tag": "0021_substitutable_inventory_scope",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1781078400000,
+      "tag": "0022_customer_scoped_substitution",
+      "breakpoints": true
     }
   ]
 }

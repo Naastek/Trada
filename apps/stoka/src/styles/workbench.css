@@ -41,6 +41,7 @@
 
 .coverage-summary-card,
 .snapshot-summary-grid > div {
+  position: relative;
   min-height: 112px;
   display: grid;
   align-content: center;
@@ -48,6 +49,54 @@
   padding: 16px;
   border: 1px solid var(--color-border-panel);
   border-radius: 8px;
+  background: var(--color-surface);
+}
+
+.coverage-summary-card::before,
+.drawer-metric::before {
+  content: "";
+  position: absolute;
+  inset: 12px auto 12px 0;
+  width: 3px;
+  border-radius: 0 999px 999px 0;
+  background: var(--color-border-medium);
+}
+
+.coverage-summary-card--covered,
+.drawer-metric--covered {
+  border-color: rgba(13, 74, 43, 0.14);
+  background: var(--coverage-covered-soft-bg);
+}
+
+.coverage-summary-card--covered::before,
+.drawer-metric--covered::before {
+  background: var(--coverage-covered-fg);
+}
+
+.coverage-summary-card--warning,
+.drawer-metric--warning {
+  border-color: rgba(111, 77, 0, 0.18);
+  background: var(--coverage-warning-soft-bg);
+}
+
+.coverage-summary-card--warning::before,
+.drawer-metric--warning::before {
+  background: var(--coverage-warning-fg);
+}
+
+.coverage-summary-card--critical,
+.drawer-metric--critical {
+  border-color: rgba(132, 33, 33, 0.18);
+  background: var(--coverage-critical-soft-bg);
+}
+
+.coverage-summary-card--critical::before,
+.drawer-metric--critical::before {
+  background: var(--coverage-critical-fg);
+}
+
+.coverage-summary-card--neutral,
+.drawer-metric--neutral {
   background: var(--color-surface);
 }
 
@@ -736,6 +785,7 @@
 }
 
 .drawer-metrics > div {
+  position: relative;
   display: grid;
   gap: 6px;
   padding: 12px;

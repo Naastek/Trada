@@ -55,6 +55,8 @@ export type Binding = {
   id: string
   product_id: string
   customer_id: string
+  is_substitutable?: boolean
+  substitution_priority?: number
 }
 
 export type ParameterRow = {

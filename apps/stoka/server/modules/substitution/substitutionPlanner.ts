@@ -103,6 +103,7 @@ function allocateFromSupplies(input: {
   let allocatedQtyTon = 0
   const allocations: SubstitutionAllocationLine[] = []
   const allowed = new Set(input.productIds)
+  const productOrder = new Map(input.acceptedProductIds.map((productId, index) => [productId, index]))
   const candidates = input.supplies
     .filter((supply) => (
       allowed.has(supply.productId) &&
@@ -114,6 +115,9 @@ function allocateFromSupplies(input: {
         const leftExact = left.productId === input.demand.requestedProductId
         const rightExact = right.productId === input.demand.requestedProductId
         if (leftExact !== rightExact) return leftExact ? -1 : 1
+        const orderDiff = (productOrder.get(left.productId) ?? Number.MAX_SAFE_INTEGER) -
+          (productOrder.get(right.productId) ?? Number.MAX_SAFE_INTEGER)
+        if (orderDiff !== 0) return orderDiff
         const qtyDiff = right.remainingQtyTon - left.remainingQtyTon
         if (Math.abs(qtyDiff) > 0.000001) return qtyDiff
         return left.productId.localeCompare(right.productId)

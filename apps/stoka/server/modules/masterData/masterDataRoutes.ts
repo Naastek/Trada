@@ -110,7 +110,7 @@ export function createMasterDataRoutes() {
           request.pool,
           request.currentUser?.id,
           String(request.params.id),
-          (request.body ?? {}).productIds ?? (request.body ?? {}).acceptedProductIds,
+          request.body ?? {},
         ),
       }))
     } catch (error) {
@@ -159,7 +159,7 @@ export function createMasterDataRoutes() {
           request.currentUser?.id,
           String(request.body.productId),
           String(request.body.customerId),
-          request.body.status,
+          request.body ?? {},
         ),
       }))
     } catch (error) {

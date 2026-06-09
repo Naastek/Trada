@@ -133,6 +133,100 @@ describe('master data api', () => {
     expect(logs.rows.some((row) => row.object_type === 'product_customer_binding')).toBe(true)
   })
 
+  it('stores customer-scoped substitution flags and priority on accepted products', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await agent
+      .post('/api/products')
+      .send({ id: 'SKU-CUST-SUB-A', productCode: 'SKU-CUST-SUB-A', productName: '客户替代 A', productFamily: '客户替代系列', boxWeightKg: 16 })
+      .expect(201)
+    await agent
+      .post('/api/products')
+      .send({ id: 'SKU-CUST-SUB-B', productCode: 'SKU-CUST-SUB-B', productName: '客户替代 B', productFamily: '客户替代系列', boxWeightKg: 16 })
+      .expect(201)
+
+    await agent
+      .post('/api/customers/guided')
+      .send({
+        id: 'CUST-SUB-CONFIG',
+        customerCode: 'CUST-SUB-CONFIG',
+        customerName: '客户替代配置',
+        acceptedProducts: [
+          { productId: 'SKU-CUST-SUB-A', isSubstitutable: true, substitutionPriority: 2 },
+          { productId: 'SKU-CUST-SUB-B', isSubstitutable: true, substitutionPriority: 1 },
+        ],
+      })
+      .expect(201)
+
+    const listed = await agent.get('/api/product-customer-bindings').expect(200)
+    expect(listed.body.rows
+      .filter((row: { customer_id: string }) => row.customer_id === 'CUST-SUB-CONFIG')
+      .map((row: { product_id: string; is_substitutable: boolean; substitution_priority: number }) => ({
+        productId: row.product_id,
+        isSubstitutable: row.is_substitutable,
+        substitutionPriority: row.substitution_priority,
+      }))
+      .sort((left: { productId: string }, right: { productId: string }) => left.productId.localeCompare(right.productId))).toEqual([
+        { productId: 'SKU-CUST-SUB-A', isSubstitutable: true, substitutionPriority: 2 },
+        { productId: 'SKU-CUST-SUB-B', isSubstitutable: true, substitutionPriority: 1 },
+      ])
+
+    const updated = await agent
+      .patch('/api/product-customer-bindings/PCB-SKU-CUST-SUB-A-CUST-SUB-CONFIG')
+      .send({ isSubstitutable: false, substitutionPriority: 5 })
+      .expect(200)
+
+    expect(updated.body.row).toMatchObject({
+      id: 'PCB-SKU-CUST-SUB-A-CUST-SUB-CONFIG',
+      productId: 'SKU-CUST-SUB-A',
+      customerId: 'CUST-SUB-CONFIG',
+      isSubstitutable: false,
+      substitutionPriority: 5,
+    })
+
+    const persisted = await pool.query(
+      `select is_substitutable, substitution_priority
+       from product_customer_bindings
+       where id = 'PCB-SKU-CUST-SUB-A-CUST-SUB-CONFIG'`,
+    )
+    expect(persisted.rows[0]).toMatchObject({
+      is_substitutable: false,
+      substitution_priority: 5,
+    })
+  })
+
+  it('auto-generates customer codes for guided customers when omitted', async () => {
+    const { app } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await agent
+      .post('/api/products')
+      .send({ id: 'SKU-AUTO-CODE', productCode: 'SKU-AUTO-CODE', productName: '自动编码产品', boxWeightKg: 16 })
+      .expect(201)
+
+    const created = await agent
+      .post('/api/customers/guided')
+      .send({
+        customerName: '自动编码客户',
+        acceptedProductIds: ['SKU-AUTO-CODE'],
+      })
+      .expect(201)
+
+    expect(created.body.row.id).toMatch(/^CUST-/)
+    expect(created.body.row).toMatchObject({
+      customerCode: created.body.row.id,
+      customerName: '自动编码客户',
+      acceptedProductIds: ['SKU-AUTO-CODE'],
+    })
+
+    const listed = await agent.get('/api/customers').expect(200)
+    expect(listed.body.rows.find((row: { id: string }) => row.id === created.body.row.id)).toMatchObject({
+      customer_code: created.body.row.id,
+      customer_name: '自动编码客户',
+    })
+  })
+
   it('does not expose the removed customer DC and route APIs', async () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)

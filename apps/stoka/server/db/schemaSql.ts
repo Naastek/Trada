@@ -56,6 +56,8 @@ CREATE TABLE IF NOT EXISTS product_customer_bindings (
   id text PRIMARY KEY,
   product_id text NOT NULL REFERENCES products(id),
   customer_id text NOT NULL REFERENCES customers(id),
+  is_substitutable boolean NOT NULL DEFAULT false,
+  substitution_priority integer NOT NULL DEFAULT 1,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE(product_id, customer_id),

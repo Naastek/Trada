@@ -21,7 +21,6 @@ export function MasterDataPage({
     boxWeightKg: string
     shelfLifeDays: string
     minProductionQty: string
-    isSubstitutable: boolean
     status: string
   }
 
@@ -44,7 +43,6 @@ export function MasterDataPage({
     boxWeightKg: '',
     shelfLifeDays: '',
     minProductionQty: '',
-    isSubstitutable: false,
     status: 'active',
   }
   const blankWarehouse: WarehouseForm = {
@@ -77,7 +75,6 @@ export function MasterDataPage({
             boxWeightKg: numberInputText(row.box_weight_kg),
             shelfLifeDays: row.shelf_life_days ? String(row.shelf_life_days) : '',
             minProductionQty: row.min_production_qty ? numberInputText(row.min_production_qty) : '',
-            isSubstitutable: Boolean(row.is_substitutable),
             status: row.status,
           }
         : blankProduct,
@@ -192,10 +189,6 @@ export function MasterDataPage({
           <form className="form-grid form-grid--compact" onSubmit={(event) => void saveProduct(event)}>
               <Field label="产品名称" required value={product.productName} onChange={(productName) => setProduct({ ...product, productName })} />
               <Field label="产品系列" value={product.productFamily} onChange={(productFamily) => setProduct({ ...product, productFamily })} />
-              <label className="field field--checkbox">
-                <span>同类替代</span>
-                <input type="checkbox" checked={product.isSubstitutable} onChange={(event) => setProduct({ ...product, isSubstitutable: event.target.checked })} />
-              </label>
               <Field label="规格" value={product.specification} onChange={(specification) => setProduct({ ...product, specification })} placeholder="16kg/箱" />
               <Field label="单箱重量 kg" required type="number" value={product.boxWeightKg} onChange={(boxWeightKg) => setProduct({ ...product, boxWeightKg })} />
               <Field label="保质期天数" type="number" value={product.shelfLifeDays} onChange={(shelfLifeDays) => setProduct({ ...product, shelfLifeDays })} />
@@ -233,9 +226,6 @@ export function MasterDataPage({
             { key: 'family', title: '系列', render: (row) => editingProductId === row.id ? (
               <input className="table-input" value={product.productFamily} onChange={(event) => setProduct({ ...product, productFamily: event.target.value })} />
             ) : String(row.product_family) },
-            { key: 'substitute', title: '同类替代', render: (row) => editingProductId === row.id ? (
-              <input type="checkbox" checked={product.isSubstitutable} onChange={(event) => setProduct({ ...product, isSubstitutable: event.target.checked })} />
-            ) : row.is_substitutable ? <Badge value="可替代" /> : '-' },
             { key: 'spec', title: '规格', render: (row) => editingProductId === row.id ? (
               <input className="table-input" value={product.specification} onChange={(event) => setProduct({ ...product, specification: event.target.value })} />
             ) : String(row.specification) },

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Check, Edit3, Plus, Trash2 } from 'lucide-react'
-import { AppData, Customer } from '../../types'
+import { AppData, Customer, Product } from '../../types'
 import { deleteJson, patchJson, postJson, putJson } from '../../api/client'
 import { activeProducts, customerName, productName, warehouseName } from '../../utils/format'
 import { Page, Panel, Modal, DataTable, Field, SelectField, Message } from '../../components/Primitives'
@@ -11,6 +11,36 @@ type CustomerForm = {
   customerName: string
 }
 
+type AcceptedProductDraft = {
+  productId: string
+  isSubstitutable: boolean
+  substitutionPriority: number
+}
+
+function bindingSubstitutionPriority(value: unknown, fallback: number) {
+  const parsed = Number(value ?? fallback)
+  return Number.isInteger(parsed) && parsed >= 0 ? parsed : fallback
+}
+
+function productLabel(row: Product) {
+  return `${row.product_name} / ${row.product_code}`
+}
+
+function productFallback(productId: string): Product {
+  return {
+    id: productId,
+    product_code: productId,
+    product_name: productId,
+    product_family: '',
+    specification: '',
+    box_weight_kg: '',
+    box_conversion_rate: '',
+    shelf_life_days: null,
+    min_production_qty: null,
+    status: 'active',
+  }
+}
+
 export function CustomerCenterPage({ data, reload, title = '客户中心' }: { data: AppData; reload: () => Promise<void>; title?: string }) {
   const blankCustomer: CustomerForm = { id: '', customerCode: '', customerName: '' }
   const [selectedCustomerId, setSelectedCustomerId] = useState(data.customers[0]?.id ?? '')
@@ -18,8 +48,8 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
   const [editingCustomerId, setEditingCustomerId] = useState<string | null>(null)
   const [showCustomerModal, setShowCustomerModal] = useState(false)
   const [bindingProductId, setBindingProductId] = useState('')
-  const [guidedProductIds, setGuidedProductIds] = useState<string[]>([])
-  const [acceptedDraftIds, setAcceptedDraftIds] = useState<string[]>([])
+  const [guidedProductDrafts, setGuidedProductDrafts] = useState<AcceptedProductDraft[]>([])
+  const [acceptedDrafts, setAcceptedDrafts] = useState<AcceptedProductDraft[]>([])
   const [message, setMessage] = useState('')
   const selectedCustomer = data.customers.find((row) => row.id === selectedCustomerId)
   const productOptions = activeProducts(data)
@@ -27,16 +57,33 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
   const visibleBindings = data.bindings.filter((row) => activeProductIds.has(row.product_id))
   const selectedBindings = visibleBindings.filter((row) => row.customer_id === selectedCustomerId)
   const selectedProductIds = new Set(selectedBindings.map((row) => row.product_id))
-  const selectedBindingKey = selectedBindings.map((row) => row.product_id).sort().join('|')
+  const selectedBindingKey = selectedBindings
+    .map((row) => `${row.product_id}:${row.is_substitutable ? '1' : '0'}:${row.substitution_priority ?? 1}`)
+    .sort()
+    .join('|')
   const bindableProducts = productOptions.filter((row) => !selectedProductIds.has(row.id))
   const selectedTemplates = data.planSplitTemplates.filter((row) => row.customerId === selectedCustomerId)
+  const productById = useMemo(() => new Map(productOptions.map((row) => [row.id, row])), [productOptions])
+  const acceptedDraftByProductId = useMemo(() => new Map(acceptedDrafts.map((row) => [row.productId, row])), [acceptedDrafts])
+  const guidedDraftByProductId = useMemo(() => new Map(guidedProductDrafts.map((row) => [row.productId, row])), [guidedProductDrafts])
   const customerRows = useMemo(
     () => [...data.customers].sort((left, right) => left.customer_code.localeCompare(right.customer_code)),
     [data.customers],
   )
 
   useEffect(() => {
-    setAcceptedDraftIds([...selectedProductIds])
+    setAcceptedDrafts(selectedBindings
+      .map((binding, index) => ({
+        productId: binding.product_id,
+        isSubstitutable: Boolean(binding.is_substitutable),
+        substitutionPriority: bindingSubstitutionPriority(binding.substitution_priority, index + 1),
+      }))
+      .sort((left, right) => {
+        const leftProduct = productById.get(left.productId)
+        const rightProduct = productById.get(right.productId)
+        return productLabel(leftProduct ?? productFallback(left.productId))
+          .localeCompare(productLabel(rightProduct ?? productFallback(right.productId)))
+      }))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedCustomerId, selectedBindingKey])
 
@@ -44,7 +91,9 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
     if (!row) {
       setEditingCustomerId(null)
       setCustomerForm(blankCustomer)
-      setGuidedProductIds(productOptions[0] ? [productOptions[0].id] : [])
+      setGuidedProductDrafts(productOptions[0]
+        ? [{ productId: productOptions[0].id, isSubstitutable: false, substitutionPriority: 1 }]
+        : [])
       setShowCustomerModal(true)
       return
     }
@@ -64,8 +113,13 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
       if (editingCustomerId) {
         await patchJson(`/api/customers/${editingCustomerId}`, customerForm)
       } else {
-        if (guidedProductIds.length === 0) throw new Error('请至少选择一个认可产品')
-        await postJson('/api/customers/guided', { ...customerForm, acceptedProductIds: guidedProductIds })
+        if (guidedProductDrafts.length === 0) throw new Error('请至少选择一个认可产品')
+        const acceptedProducts = acceptedProductsPayload(guidedProductDrafts)
+        await postJson('/api/customers/guided', {
+          customerName: customerForm.customerName,
+          acceptedProductIds: acceptedProducts.map((row) => row.productId),
+          acceptedProducts,
+        })
       }
       await reload()
       setShowCustomerModal(false)
@@ -95,6 +149,8 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
       await postJson('/api/product-customer-bindings', {
         customerId: selectedCustomerId,
         productId: bindingProductId,
+        isSubstitutable: false,
+        substitutionPriority: selectedBindings.length + 1,
       })
       await reload()
       setBindingProductId('')
@@ -104,24 +160,50 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
     }
   }
 
-  function toggleGuidedProduct(productId: string) {
-    setGuidedProductIds((prev) => prev.includes(productId)
-      ? prev.filter((id) => id !== productId)
-      : [...prev, productId])
+  function hasSameFamilyPeer(productId: string, drafts: AcceptedProductDraft[]) {
+    const product = productById.get(productId)
+    if (!product) return false
+    return drafts.some((draft) => {
+      if (draft.productId === productId) return false
+      return productById.get(draft.productId)?.product_family === product.product_family
+    })
   }
 
-  function toggleAcceptedProduct(productId: string) {
-    setAcceptedDraftIds((prev) => prev.includes(productId)
-      ? prev.filter((id) => id !== productId)
-      : [...prev, productId])
+  function acceptedProductsPayload(drafts: AcceptedProductDraft[]) {
+    return drafts.map((draft, index) => ({
+      productId: draft.productId,
+      isSubstitutable: hasSameFamilyPeer(draft.productId, drafts) ? draft.isSubstitutable : false,
+      substitutionPriority: bindingSubstitutionPriority(draft.substitutionPriority, index + 1),
+    }))
+  }
+
+  function toggleDraftProduct(
+    productId: string,
+    setDrafts: React.Dispatch<React.SetStateAction<AcceptedProductDraft[]>>,
+  ) {
+    setDrafts((prev) => prev.some((draft) => draft.productId === productId)
+      ? prev.filter((draft) => draft.productId !== productId)
+      : [...prev, { productId, isSubstitutable: false, substitutionPriority: prev.length + 1 }])
+  }
+
+  function updateDraftProduct(
+    productId: string,
+    patch: Partial<Omit<AcceptedProductDraft, 'productId'>>,
+    setDrafts: React.Dispatch<React.SetStateAction<AcceptedProductDraft[]>>,
+  ) {
+    setDrafts((prev) => prev.map((draft) => draft.productId === productId ? { ...draft, ...patch } : draft))
   }
 
   async function saveAcceptedProducts() {
     if (!selectedCustomerId) return
     setMessage('')
     try {
-      if (acceptedDraftIds.length === 0) throw new Error('请至少选择一个认可产品')
-      await putJson(`/api/customers/${selectedCustomerId}/accepted-products`, { productIds: acceptedDraftIds })
+      if (acceptedDrafts.length === 0) throw new Error('请至少选择一个认可产品')
+      const acceptedProducts = acceptedProductsPayload(acceptedDrafts)
+      await putJson(`/api/customers/${selectedCustomerId}/accepted-products`, {
+        acceptedProductIds: acceptedProducts.map((row) => row.productId),
+        acceptedProducts,
+      })
       await reload()
       setMessage('认可产品已更新')
     } catch (error) {
@@ -151,23 +233,57 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
         <Message value={message} />
         <Modal title={editingCustomerId ? '编辑客户' : '新增客户'} open={showCustomerModal} onClose={() => setShowCustomerModal(false)}>
           <form className="form-grid" onSubmit={(event) => void saveCustomer(event)}>
-            <Field label="客户编码" required value={customerForm.customerCode} onChange={(customerCode) => setCustomerForm({ ...customerForm, customerCode })} />
+            {editingCustomerId ? (
+              <Field label="客户编码" required value={customerForm.customerCode} onChange={(customerCode) => setCustomerForm({ ...customerForm, customerCode })} />
+            ) : null}
             <Field label="客户名称" required value={customerForm.customerName} onChange={(customerNameValue) => setCustomerForm({ ...customerForm, customerName: customerNameValue })} />
             {!editingCustomerId ? (
               <div className="form-summary form-summary--full">
                 <span>认可产品</span>
                 <div className="choice-grid">
-                  {productOptions.map((row) => (
-                    <label className="choice-row" key={row.id}>
-                      <input
-                        type="checkbox"
-                        checked={guidedProductIds.includes(row.id)}
-                        onChange={() => toggleGuidedProduct(row.id)}
-                      />
-                      <span>{row.product_name}</span>
-                      <small>{row.product_family}</small>
-                    </label>
-                  ))}
+                  {productOptions.map((row) => {
+                    const draft = guidedDraftByProductId.get(row.id)
+                    const selected = Boolean(draft)
+                    const canSubstitute = selected && hasSameFamilyPeer(row.id, guidedProductDrafts)
+                    return (
+                      <div className="choice-row choice-row--stacked" key={row.id}>
+                        <label className="choice-inline">
+                          <input
+                            aria-label={row.product_name}
+                            type="checkbox"
+                            checked={selected}
+                            onChange={() => toggleDraftProduct(row.id, setGuidedProductDrafts)}
+                          />
+                          <span>{row.product_name}</span>
+                          <small>{row.product_family}</small>
+                        </label>
+                        {selected ? (
+                          <div className="choice-subcontrols">
+                            <label className="field field--checkbox">
+                              <span>可替代</span>
+                              <input
+                                aria-label={`${row.product_name} 可替代`}
+                                type="checkbox"
+                                disabled={!canSubstitute}
+                                checked={canSubstitute && Boolean(draft?.isSubstitutable)}
+                                onChange={(event) => updateDraftProduct(row.id, { isSubstitutable: event.target.checked }, setGuidedProductDrafts)}
+                              />
+                            </label>
+                            <label className="field">
+                              <span>优先级</span>
+                              <input
+                                aria-label={`${row.product_name} 替代优先级`}
+                                type="number"
+                                min="1"
+                                value={draft?.substitutionPriority ?? 1}
+                                onChange={(event) => updateDraftProduct(row.id, { substitutionPriority: bindingSubstitutionPriority(event.target.value, 1) }, setGuidedProductDrafts)}
+                              />
+                            </label>
+                          </div>
+                        ) : null}
+                      </div>
+                    )
+                  })}
                 </div>
               </div>
             ) : null}
@@ -212,19 +328,51 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
             ]}
           />
         </Panel>
-        <Panel title={selectedCustomer ? `${selectedCustomer.customer_name} 供应 SKU` : '供应 SKU'} hint="客户只能录入当前供应的 SKU；产品本身在“产品与仓库”里维护">
+        <Panel title={selectedCustomer ? `${selectedCustomer.customer_name} 供应 SKU` : '供应 SKU'} hint="客户只能录入当前供应的 SKU；替代设置只在客户已选的同系列 SKU 内生效">
           <div className="choice-grid choice-grid--products">
-            {productOptions.map((row) => (
-              <label className="choice-row" key={row.id}>
-                <input
-                  type="checkbox"
-                  checked={acceptedDraftIds.includes(row.id)}
-                  onChange={() => toggleAcceptedProduct(row.id)}
-                />
-                <span>{row.product_name}</span>
-                <small>{row.product_family}{row.is_substitutable ? ' / 可替代' : ''}</small>
-              </label>
-            ))}
+            {productOptions.map((row) => {
+              const draft = acceptedDraftByProductId.get(row.id)
+              const selected = Boolean(draft)
+              const canSubstitute = selected && hasSameFamilyPeer(row.id, acceptedDrafts)
+              return (
+                <div className="choice-row choice-row--stacked" key={row.id}>
+                  <label className="choice-inline">
+                    <input
+                      aria-label={row.product_name}
+                      type="checkbox"
+                      checked={selected}
+                      onChange={() => toggleDraftProduct(row.id, setAcceptedDrafts)}
+                    />
+                    <span>{row.product_name}</span>
+                    <small>{row.product_family}</small>
+                  </label>
+                  {selected ? (
+                    <div className="choice-subcontrols">
+                      <label className="field field--checkbox">
+                        <span>可替代</span>
+                        <input
+                          aria-label={`${row.product_name} 可替代`}
+                          type="checkbox"
+                          disabled={!canSubstitute}
+                          checked={canSubstitute && Boolean(draft?.isSubstitutable)}
+                          onChange={(event) => updateDraftProduct(row.id, { isSubstitutable: event.target.checked }, setAcceptedDrafts)}
+                        />
+                      </label>
+                      <label className="field">
+                        <span>优先级</span>
+                        <input
+                          aria-label={`${row.product_name} 替代优先级`}
+                          type="number"
+                          min="1"
+                          value={draft?.substitutionPriority ?? 1}
+                          onChange={(event) => updateDraftProduct(row.id, { substitutionPriority: bindingSubstitutionPriority(event.target.value, 1) }, setAcceptedDrafts)}
+                        />
+                      </label>
+                    </div>
+                  ) : null}
+                </div>
+              )
+            })}
           </div>
           <div className="form-actions form-actions--inline">
             <button className="secondary-button" type="button" disabled={!selectedCustomerId} onClick={() => void saveAcceptedProducts()}><Check size={15} />保存认可产品</button>
@@ -246,6 +394,8 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
             columns={[
               { key: 'customer', title: '客户', render: (row) => customerName(data, String(row.customer_id)) },
               { key: 'product', title: 'SKU', render: (row) => productName(data, String(row.product_id)) },
+              { key: 'substitute', title: '可替代', render: (row) => row.is_substitutable ? '是' : '-' },
+              { key: 'priority', title: '优先级', render: (row) => String(row.substitution_priority ?? 1) },
               { key: 'action', title: '操作', render: (row) => (
                 <button className="text-action text-action--danger" type="button" onClick={() => void removeBinding(String(row.id))}><Trash2 size={13} />删除</button>
               ) },

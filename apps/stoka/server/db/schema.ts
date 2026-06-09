@@ -92,6 +92,8 @@ export const productCustomerBindings = pgTable(
     customerId: text('customer_id')
       .notNull()
       .references(() => customers.id),
+    isSubstitutable: boolean('is_substitutable').notNull().default(false),
+    substitutionPriority: integer('substitution_priority').notNull().default(1),
     ...timestamps,
   },
   (table) => [unique().on(table.productId, table.customerId), unique().on(table.customerId, table.productId)],

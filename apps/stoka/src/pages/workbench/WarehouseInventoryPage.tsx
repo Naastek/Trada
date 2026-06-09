@@ -6,6 +6,7 @@ import { displayDate, todayLocalDate, ton } from '../../utils/format'
 import { DataTable, Field, Message, Page, Panel, SelectField } from '../../components/Primitives'
 
 type RiskFilter = 'all' | 'critical' | 'warning' | 'actionable'
+type VisualRiskTone = 'covered' | 'warning' | 'critical' | 'neutral'
 
 const riskLabels: Record<WarehouseInventoryRow['riskLevel'], string> = {
   critical: '当前缺口',
@@ -22,6 +23,24 @@ const riskFilterLabels: Record<RiskFilter, string> = {
 
 function riskBadgeClass(riskLevel: WarehouseInventoryRow['riskLevel']) {
   return `coverage-badge coverage-badge--${riskLevel === 'ok' ? 'covered' : riskLevel}`
+}
+
+function visualRiskTone(riskLevel: WarehouseInventoryRow['riskLevel']): VisualRiskTone {
+  if (riskLevel === 'critical') return 'critical'
+  if (riskLevel === 'warning') return 'warning'
+  return 'covered'
+}
+
+function cardToneClass(baseClass: string, tone: VisualRiskTone) {
+  return `${baseClass} ${baseClass}--${tone}`
+}
+
+function riskRowClass(row: WarehouseInventoryPoolRow | WarehouseInventoryRow) {
+  return `table-row--risk-${visualRiskTone(row.riskLevel)}`
+}
+
+function demandCustomerRiskRowClass(row: Record<string, unknown>) {
+  return Number(row.shortageQtyTon) > 0 ? 'table-row--risk-critical' : 'table-row--risk-covered'
 }
 
 function riskRank(riskLevel: WarehouseInventoryRow['riskLevel']) {
@@ -126,6 +145,16 @@ export function WarehouseInventoryPage() {
     earliestShortageDate: null,
     affectedCustomerCount: 0,
   }
+  const shortageSummaryTone: VisualRiskTone = Number(summary.currentShortageQtyTon) > 0 || summary.currentShortageCount > 0
+    ? 'critical'
+    : 'covered'
+  const futureSummaryTone: VisualRiskTone = Number(summary.futureShortageQtyTon) > 0 || summary.futureShortageCount > 0
+    ? 'warning'
+    : 'covered'
+  const nearestShortageTone: VisualRiskTone = summary.earliestShortageDate
+    ? shortageSummaryTone === 'critical' ? 'critical' : 'warning'
+    : 'covered'
+  const affectedCustomerTone: VisualRiskTone = summary.affectedCustomerCount > 0 ? nearestShortageTone : 'covered'
 
   return (
     <Page
@@ -163,22 +192,22 @@ export function WarehouseInventoryPage() {
           </div>
         </Panel>
         <div className="coverage-summary-grid" aria-label="仓库库存风险汇总">
-          <div className="coverage-summary-card">
+          <div className={cardToneClass('coverage-summary-card', shortageSummaryTone)}>
             <span>当前缺口产品池</span>
             <strong>{summary.currentShortageCount}</strong>
             <small>{ton(summary.currentShortageQtyTon)} 吨待补</small>
           </div>
-          <div className="coverage-summary-card">
+          <div className={cardToneClass('coverage-summary-card', futureSummaryTone)}>
             <span>未来缺口产品池</span>
             <strong>{summary.futureShortageCount}</strong>
             <small>{ton(summary.futureShortageQtyTon)} 吨窗口缺口</small>
           </div>
-          <div className="coverage-summary-card">
+          <div className={cardToneClass('coverage-summary-card', nearestShortageTone)}>
             <span>最早缺货</span>
             <strong>{summary.earliestShortageDate ? displayDate(summary.earliestShortageDate) : '不断货'}</strong>
             <small>按仓库 + 产品系列池统计</small>
           </div>
-          <div className="coverage-summary-card">
+          <div className={cardToneClass('coverage-summary-card', affectedCustomerTone)}>
             <span>受影响客户</span>
             <strong>{summary.affectedCustomerCount}</strong>
             <small>客户认可覆盖后仍有缺口</small>
@@ -203,6 +232,7 @@ export function WarehouseInventoryPage() {
           <DataTable
             rows={pools as unknown as Record<string, unknown>[]}
             empty={loading ? '读取中' : '当前筛选下暂无缺口产品池'}
+            rowClassName={(row) => riskRowClass(row as unknown as WarehouseInventoryPoolRow)}
             columns={[
               { key: 'risk', title: '状态', render: (row) => {
                 const item = row as unknown as WarehouseInventoryPoolRow
@@ -242,14 +272,15 @@ export function WarehouseInventoryPage() {
         {selectedPool ? (
           <Panel title={`${selectedPool.warehouseName} / ${selectedPool.productFamily} 处理建议`} hint={selectedPool.suggestedAction}>
             <div className="drawer-metrics">
-              <div><span>当前缺口</span><strong>{ton(selectedPool.currentShortageQtyTon)} 吨</strong></div>
-              <div><span>未来缺口</span><strong>{ton(selectedPool.futureShortageQtyTon)} 吨</strong></div>
-              <div><span>最早缺货</span><strong>{selectedPool.nearestShortageDate ? displayDate(selectedPool.nearestShortageDate) : '不断货'}</strong></div>
-              <div><span>认可覆盖 SKU</span><strong>{selectedPool.acceptedCoverageProductLabels.length}</strong></div>
+              <div className={cardToneClass('drawer-metric', Number(selectedPool.currentShortageQtyTon) > 0 ? 'critical' : 'covered')}><span>当前缺口</span><strong>{ton(selectedPool.currentShortageQtyTon)} 吨</strong></div>
+              <div className={cardToneClass('drawer-metric', Number(selectedPool.futureShortageQtyTon) > 0 ? 'warning' : 'covered')}><span>未来缺口</span><strong>{ton(selectedPool.futureShortageQtyTon)} 吨</strong></div>
+              <div className={cardToneClass('drawer-metric', selectedPool.nearestShortageDate ? visualRiskTone(selectedPool.riskLevel) : 'covered')}><span>最早缺货</span><strong>{selectedPool.nearestShortageDate ? displayDate(selectedPool.nearestShortageDate) : '不断货'}</strong></div>
+              <div className={cardToneClass('drawer-metric', 'neutral')}><span>认可覆盖 SKU</span><strong>{selectedPool.acceptedCoverageProductLabels.length}</strong></div>
             </div>
             <DataTable
               rows={selectedPool.demandCustomers as unknown as Record<string, unknown>[]}
               empty="当前产品池暂无客户需求"
+              rowClassName={demandCustomerRiskRowClass}
               columns={[
                 { key: 'customer', title: '客户', render: (row) => String(row.customerName ?? '-') },
                 { key: 'required', title: '需求', render: (row) => `${ton(row.requiredQtyTon)} 吨` },
@@ -271,6 +302,7 @@ export function WarehouseInventoryPage() {
           <DataTable
             rows={rows as unknown as Record<string, unknown>[]}
             empty={loading ? '读取中' : '当前筛选下暂无 SKU 明细'}
+            rowClassName={(row) => riskRowClass(row as unknown as WarehouseInventoryRow)}
             columns={[
               { key: 'risk', title: '状态', render: (row) => {
                 const item = row as unknown as WarehouseInventoryRow

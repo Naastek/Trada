@@ -126,6 +126,41 @@
   color: #842121;
 }
 
+.data-table tr.table-row--risk-critical td {
+  background: var(--coverage-critical-soft-bg);
+}
+
+.data-table tr.table-row--risk-warning td {
+  background: var(--coverage-warning-soft-bg);
+}
+
+.data-table tr.table-row--risk-covered td {
+  background: var(--coverage-covered-soft-bg);
+}
+
+.data-table tr.table-row--risk-neutral td {
+  background: var(--color-surface);
+}
+
+.data-table tr.table-row--risk-critical td:first-child,
+.data-table tr.table-row--risk-warning td:first-child,
+.data-table tr.table-row--risk-covered td:first-child,
+.data-table tr.table-row--risk-neutral td:first-child {
+  box-shadow: inset 3px 0 0 var(--color-border-medium);
+}
+
+.data-table tr.table-row--risk-critical td:first-child {
+  box-shadow: inset 3px 0 0 var(--coverage-critical-fg);
+}
+
+.data-table tr.table-row--risk-warning td:first-child {
+  box-shadow: inset 3px 0 0 var(--coverage-warning-fg);
+}
+
+.data-table tr.table-row--risk-covered td:first-child {
+  box-shadow: inset 3px 0 0 var(--coverage-covered-fg);
+}
+
 .data-table tr.table-row--inbound-ready td {
   background: #fff4b8;
   color: #5f4714;
