@@ -168,7 +168,7 @@ export function WarehouseInventoryPage() {
     >
       <div className="stack">
         <Message value={message} />
-        <Panel title="查询条件" hint={overview ? `预测窗口：${displayDate(overview.today)} 至 ${displayDate(overview.horizonEnd)}` : '按仓库和 SKU 查看当前库存、远期缺口和客户认可范围'}>
+        <Panel title="查询条件" hint={overview ? `预测窗口：${displayDate(overview.today)} 至 ${displayDate(overview.horizonEnd)}` : '按仓库和 SKU 查看当前库存、远期缺口和客户供应范围'}>
           <div className="form-grid form-grid--compact">
             <Field label="起始日期" type="date" value={today} onChange={setToday} />
             <SelectField
@@ -210,7 +210,7 @@ export function WarehouseInventoryPage() {
           <div className={cardToneClass('coverage-summary-card', affectedCustomerTone)}>
             <span>受影响客户</span>
             <strong>{summary.affectedCustomerCount}</strong>
-            <small>客户认可覆盖后仍有缺口</small>
+            <small>供应和备选覆盖后仍有缺口</small>
           </div>
         </div>
         <div className="workbench-toolbar">
@@ -228,7 +228,7 @@ export function WarehouseInventoryPage() {
           </div>
           <span className="form-summary">当前显示 {pools.length} 个产品池 / {rows.length} 条 SKU 明细</span>
         </div>
-        <Panel title="仓库产品池风险" hint="产品池用于快速观察同一大仓同一产品系列；认可覆盖 SKU 只来自客户认可且标记可替代的产品">
+        <Panel title="仓库产品池风险" hint="产品池用于快速观察同一大仓同一产品系列；备选覆盖 SKU 来自客户正在供应的主要产品和已指定的同类备选产品">
           <DataTable
             rows={pools as unknown as Record<string, unknown>[]}
             empty={loading ? '读取中' : '当前筛选下暂无缺口产品池'}
@@ -250,7 +250,7 @@ export function WarehouseInventoryPage() {
                 const item = row as unknown as WarehouseInventoryPoolRow
                 return item.nearestShortageDate ? displayDate(item.nearestShortageDate) : '-'
               } },
-              { key: 'coverage', title: '认可覆盖 SKU', render: (row) => {
+              { key: 'coverage', title: '备选覆盖 SKU', render: (row) => {
                 const item = row as unknown as WarehouseInventoryPoolRow
                 return item.acceptedCoverageProductLabels.join(' / ') || '-'
               } },
@@ -275,7 +275,7 @@ export function WarehouseInventoryPage() {
               <div className={cardToneClass('drawer-metric', Number(selectedPool.currentShortageQtyTon) > 0 ? 'critical' : 'covered')}><span>当前缺口</span><strong>{ton(selectedPool.currentShortageQtyTon)} 吨</strong></div>
               <div className={cardToneClass('drawer-metric', Number(selectedPool.futureShortageQtyTon) > 0 ? 'warning' : 'covered')}><span>未来缺口</span><strong>{ton(selectedPool.futureShortageQtyTon)} 吨</strong></div>
               <div className={cardToneClass('drawer-metric', selectedPool.nearestShortageDate ? visualRiskTone(selectedPool.riskLevel) : 'covered')}><span>最早缺货</span><strong>{selectedPool.nearestShortageDate ? displayDate(selectedPool.nearestShortageDate) : '不断货'}</strong></div>
-              <div className={cardToneClass('drawer-metric', 'neutral')}><span>认可覆盖 SKU</span><strong>{selectedPool.acceptedCoverageProductLabels.length}</strong></div>
+              <div className={cardToneClass('drawer-metric', 'neutral')}><span>备选覆盖 SKU</span><strong>{selectedPool.acceptedCoverageProductLabels.length}</strong></div>
             </div>
             <DataTable
               rows={selectedPool.demandCustomers as unknown as Record<string, unknown>[]}
@@ -287,7 +287,7 @@ export function WarehouseInventoryPage() {
                 { key: 'allocated', title: '已覆盖', render: (row) => `${ton(row.allocatedQtyTon)} 吨` },
                 { key: 'shortage', title: '缺口', render: (row) => `${ton(row.shortageQtyTon)} 吨` },
                 { key: 'date', title: '最近缺口', render: (row) => row.nearestShortageDate ? displayDate(row.nearestShortageDate) : '-' },
-                { key: 'accepted', title: '认可产品', render: (row) => {
+                { key: 'accepted', title: '供应/备选产品', render: (row) => {
                   const ids = new Set((row.acceptedProductIds as string[]) ?? [])
                   return selectedPool.skuRows
                     .filter((sku) => ids.has(sku.productId))
@@ -323,7 +323,7 @@ export function WarehouseInventoryPage() {
                 const item = row as unknown as WarehouseInventoryRow
                 return item.nearestShortageDate ? `${displayDate(item.nearestShortageDate)} ${item.nearestShortageCustomerName ?? ''}` : '-'
               } },
-              { key: 'accepted', title: '认可客户', render: (row) => customerList(row as unknown as WarehouseInventoryRow) },
+              { key: 'accepted', title: '供应客户', render: (row) => customerList(row as unknown as WarehouseInventoryRow) },
               { key: 'demand', title: '客户需求', render: (row) => demandCustomerList(row as unknown as WarehouseInventoryRow) },
               { key: 'action', title: '建议', render: (row) => String((row as unknown as WarehouseInventoryRow).suggestedAction ?? '-') },
             ]}

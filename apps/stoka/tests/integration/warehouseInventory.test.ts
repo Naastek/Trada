@@ -37,9 +37,14 @@ describe('warehouse inventory overview', () => {
       `insert into product_customer_bindings (id, product_id, customer_id, is_substitutable, substitution_priority)
        values
         ('PCB-WH-TASTIEN-TWY', 'SKU-001', 'CUST-001', true, 1),
-        ('PCB-WH-TASTIEN-ZWY', 'SKU-002', 'CUST-001', true, 2),
         ('PCB-WH-A-TWY', 'SKU-001', 'CUST-A', true, 1),
         ('PCB-WH-B-ZWY', 'SKU-002', 'CUST-002', true, 1)`,
+    )
+    await pool.query(
+      `insert into product_customer_substitutions
+        (id, customer_id, product_id, substitute_product_id, substitution_priority)
+       values
+        ('PCS-WH-TASTIEN-ZWY', 'CUST-001', 'SKU-001', 'SKU-002', 1)`,
     )
 
     await agent
@@ -167,10 +172,7 @@ describe('warehouse inventory overview', () => {
       futureShortageQtyTon: '0.000',
       riskLevel: 'ok',
     })
-    expect(purpleRow.acceptedCustomers.map((customer: { customerId: string }) => customer.customerId).sort()).toEqual([
-      'CUST-001',
-      'CUST-002',
-    ])
+    expect(purpleRow.acceptedCustomers.map((customer: { customerId: string }) => customer.customerId).sort()).toEqual(['CUST-002'])
   })
 
   it('does not overstate accepted coverage SKUs from unaffected or non-substitutable pool rows', async () => {

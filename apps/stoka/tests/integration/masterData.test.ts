@@ -196,7 +196,7 @@ describe('master data api', () => {
     })
   })
 
-  it('stores directed customer substitute suppliers and rejects cross-family links', async () => {
+  it('stores directed same-family backup products without requiring customer supply bindings and rejects cross-family links', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -225,12 +225,17 @@ describe('master data api', () => {
         customerName: '指定替代客户',
         acceptedProducts: [
           { productId: 'SKU-DIRECT-A', substituteProductIds: ['SKU-DIRECT-B', 'SKU-DIRECT-C'] },
-          { productId: 'SKU-DIRECT-B', substituteProductIds: [] },
-          { productId: 'SKU-DIRECT-C', substituteProductIds: [] },
-          { productId: 'SKU-DIRECT-OTHER', substituteProductIds: [] },
         ],
       })
       .expect(201)
+
+    const initialBindings = await pool.query(
+      `select product_id
+       from product_customer_bindings
+       where customer_id = 'CUST-DIRECT-SUB'
+       order by product_id`,
+    )
+    expect(initialBindings.rows.map((row) => row.product_id)).toEqual(['SKU-DIRECT-A'])
 
     const stored = await pool.query(
       `select product_id, substitute_product_id, substitution_priority
@@ -254,9 +259,6 @@ describe('master data api', () => {
       .send({
         acceptedProducts: [
           { productId: 'SKU-DIRECT-A', substituteProductIds: ['SKU-DIRECT-C'] },
-          { productId: 'SKU-DIRECT-B', substituteProductIds: [] },
-          { productId: 'SKU-DIRECT-C', substituteProductIds: [] },
-          { productId: 'SKU-DIRECT-OTHER', substituteProductIds: [] },
         ],
       })
       .expect(200)
@@ -276,9 +278,6 @@ describe('master data api', () => {
       .send({
         acceptedProducts: [
           { productId: 'SKU-DIRECT-A', substituteProductIds: ['SKU-DIRECT-OTHER'] },
-          { productId: 'SKU-DIRECT-B', substituteProductIds: [] },
-          { productId: 'SKU-DIRECT-C', substituteProductIds: [] },
-          { productId: 'SKU-DIRECT-OTHER', substituteProductIds: [] },
         ],
       })
       .expect(400)

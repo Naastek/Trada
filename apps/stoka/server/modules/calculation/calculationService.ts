@@ -142,9 +142,6 @@ async function loadProductSubstitutionContext(pool: Queryable) {
        join product_customer_bindings requested
          on requested.customer_id = pcs.customer_id
         and requested.product_id = pcs.product_id
-       join product_customer_bindings substitute_binding
-         on substitute_binding.customer_id = pcs.customer_id
-        and substitute_binding.product_id = pcs.substitute_product_id
        join products requested_product
          on requested_product.id = pcs.product_id
         and requested_product.status = 'active'

@@ -1343,7 +1343,7 @@ describe('App account management', () => {
             demandCustomerCount: 1,
             affectedCustomerCount: 1,
             skuRows: [],
-            suggestedAction: '2026-06-20前为塔斯汀安排起酥油认可覆盖 SKU 入仓，预计缺口60.000吨。',
+            suggestedAction: '2026-06-20前为塔斯汀安排起酥油备选覆盖 SKU 入仓，预计缺口60.000吨。',
           }],
           rows: [
             {
@@ -1804,7 +1804,6 @@ describe('App account management', () => {
         return rowsResponse([
           { id: 'PCB-TST-TWY', product_id: 'SKU-001', customer_id: 'CUST-001', substitute_product_ids: ['SKU-002'] },
           { id: 'PCB-TST-ZWY', product_id: 'SKU-002', customer_id: 'CUST-001', substitute_product_ids: [] },
-          { id: 'PCB-TST-NON-SUB', product_id: 'SKU-003', customer_id: 'CUST-001', substitute_product_ids: [] },
         ])
       }
 
@@ -1864,12 +1863,12 @@ describe('App account management', () => {
 
     expect(await screen.findByRole('heading', { name: '客户计划' })).toBeInTheDocument()
     expect(screen.getByLabelText('需求首选 SKU')).toBeInTheDocument()
-    expect(screen.getByText(/当前客户供应优先级：主要产品 土维艺起酥油，替代产品 紫维艺起酥油/)).toBeInTheDocument()
-    expect(screen.getByText(/不足时按该顺序使用替代产品库存/)).toBeInTheDocument()
+    expect(screen.getByText(/当前客户供应优先级：主要产品 土维艺起酥油，备选产品 紫维艺起酥油/)).toBeInTheDocument()
+    expect(screen.getByText(/不足时按该顺序使用备选产品库存/)).toBeInTheDocument()
     expect(screen.queryByText(/当前客户供应优先级：.*同系列不可替代起酥油/)).not.toBeInTheDocument()
 
-    await userEvent.selectOptions(screen.getByLabelText('需求首选 SKU'), 'SKU-003')
-    expect(screen.getByText('当前客户未为此主要产品指定替代产品，计算只使用主要产品库存。')).toBeInTheDocument()
+    await userEvent.selectOptions(screen.getByLabelText('需求首选 SKU'), 'SKU-002')
+    expect(screen.getByText('当前客户未为此主要产品指定备选产品，计算只使用主要产品库存。')).toBeInTheDocument()
 
     await userEvent.click(screen.getByLabelText('编辑计划'))
     expect(screen.getByLabelText('编辑需求首选 SKU')).toBeInTheDocument()
@@ -1972,7 +1971,7 @@ describe('App account management', () => {
 
     expect(await screen.findByRole('heading', { name: '客户管理' })).toBeInTheDocument()
     const customerListHeading = await screen.findByRole('heading', { name: '客户' })
-    const selectedProductsHeading = await screen.findByRole('heading', { name: '塔斯汀 产品池' })
+    const selectedProductsHeading = await screen.findByRole('heading', { name: '塔斯汀 供应产品' })
     const substitutionHeading = await screen.findByRole('heading', { name: '供应优先级' })
     const templateHeading = screen.getByRole('heading', { name: '塔斯汀 分摊模板' })
     const isBefore = (first: HTMLElement, second: HTMLElement) =>
@@ -1994,7 +1993,7 @@ describe('App account management', () => {
 
     await userEvent.selectOptions(screen.getByLabelText('当前客户'), 'CUST-002')
 
-    expect(await screen.findByRole('heading', { name: '正新鸡排 产品池' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '正新鸡排 供应产品' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '正新鸡排 分摊模板' })).toBeInTheDocument()
   })
 

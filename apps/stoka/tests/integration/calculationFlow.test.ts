@@ -330,7 +330,7 @@ describe('calculation flow', () => {
     expect(shortages.body.rows).toHaveLength(0)
   })
 
-  it('only substitutes with suppliers explicitly assigned to the requested customer product', async () => {
+  it('only uses explicitly assigned same-family backup products without requiring customer supply bindings', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -356,9 +356,7 @@ describe('calculation flow', () => {
       `insert into product_customer_bindings
         (id, product_id, customer_id, is_substitutable, substitution_priority)
        values
-        ('PCB-DIRECT-CALC-REQ', 'SKU-001', 'CUST-001', true, 1),
-        ('PCB-DIRECT-CALC-UNASSIGNED', 'SKU-002', 'CUST-001', true, 1),
-        ('PCB-DIRECT-CALC-ASSIGNED', 'SKU-DIRECT-CALC', 'CUST-001', true, 2)`,
+        ('PCB-DIRECT-CALC-REQ', 'SKU-001', 'CUST-001', true, 1)`,
     )
     await pool.query(
       `insert into product_customer_substitutions

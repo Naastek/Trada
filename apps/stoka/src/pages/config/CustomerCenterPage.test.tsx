@@ -114,15 +114,17 @@ describe('CustomerCenterPage', () => {
     expect(payload).not.toHaveProperty('customerCode')
   })
 
-  it('saves customer product pool from the customer center without legacy priority controls', async () => {
+  it('saves current supply products from the customer center without legacy priority controls', async () => {
     const user = userEvent.setup()
     const reload = vi.fn(async () => undefined)
 
     render(<CustomerCenterPage data={customerCenterData} reload={reload} />)
 
-    await user.click(screen.getByLabelText('紫维艺起酥油'))
+    const supplyPanel = screen.getByRole('heading', { name: '塔斯汀 供应产品' }).closest('section')
+    expect(supplyPanel).not.toBeNull()
+    await user.click(within(supplyPanel as HTMLElement).getByLabelText('紫维艺起酥油'))
     expect(screen.queryByLabelText(/替代优先级/)).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: /保存认可产品/ }))
+    await user.click(screen.getByRole('button', { name: /保存供应产品/ }))
 
     await waitFor(() => expect(putJson).toHaveBeenCalledWith('/api/customers/CUST-001/accepted-products', expect.objectContaining({
       acceptedProductIds: ['SKU-001', 'SKU-002'],
@@ -133,14 +135,11 @@ describe('CustomerCenterPage', () => {
     })))
   })
 
-  it('saves directed substitute suppliers in dragged supply priority order from the customer center', async () => {
+  it('saves same-family backup products in dragged supply priority order without adding them as current supply products', async () => {
     const user = userEvent.setup()
     const reload = vi.fn(async () => undefined)
 
     render(<CustomerCenterPage data={customerCenterData} reload={reload} />)
-
-    await user.click(screen.getByLabelText('紫维艺起酥油'))
-    await user.click(screen.getByLabelText('金维艺起酥油'))
 
     expect(screen.queryByLabelText(/替代优先级/)).not.toBeInTheDocument()
 
@@ -150,8 +149,8 @@ describe('CustomerCenterPage', () => {
     expect(within(substituteGroup).getByText('主要产品')).toBeInTheDocument()
     expect(within(substituteGroup).getByText('第 1 顺位')).toBeInTheDocument()
 
-    await user.click(within(substituteGroup).getByLabelText('紫维艺起酥油 作为土维艺起酥油库存不足时的替代产品'))
-    await user.click(within(substituteGroup).getByLabelText('金维艺起酥油 作为土维艺起酥油库存不足时的替代产品'))
+    await user.click(within(substituteGroup).getByLabelText('紫维艺起酥油 作为土维艺起酥油库存不足时的备选产品'))
+    await user.click(within(substituteGroup).getByLabelText('金维艺起酥油 作为土维艺起酥油库存不足时的备选产品'))
 
     const purple = within(substituteGroup).getByTestId('substitute-SKU-001-SKU-002')
     const gold = within(substituteGroup).getByTestId('substitute-SKU-001-SKU-003')
@@ -159,14 +158,12 @@ describe('CustomerCenterPage', () => {
     fireEvent.dragOver(purple)
     fireEvent.drop(purple)
 
-    await user.click(screen.getByRole('button', { name: /保存认可产品/ }))
+    await user.click(screen.getByRole('button', { name: /保存供应产品/ }))
 
     await waitFor(() => expect(putJson).toHaveBeenCalledWith('/api/customers/CUST-001/accepted-products', expect.objectContaining({
-      acceptedProductIds: ['SKU-001', 'SKU-002', 'SKU-003'],
+      acceptedProductIds: ['SKU-001'],
       acceptedProducts: [
         { productId: 'SKU-001', substituteProductIds: ['SKU-003', 'SKU-002'] },
-        { productId: 'SKU-002', substituteProductIds: [] },
-        { productId: 'SKU-003', substituteProductIds: [] },
       ],
     })))
   })

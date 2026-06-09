@@ -421,7 +421,7 @@ async function assertCustomerBoundProducts(pool: Queryable, customerId: string, 
   const boundIds = new Set(result.rows.map((row) => row.product_id))
   const missing = productIds.filter((productId) => !boundIds.has(productId))
   if (missing.length > 0) {
-    badRequest(`替代来源必须先加入该客户供应 SKU：${missing.join('、')}`)
+    badRequest(`主要产品必须先加入该客户供应 SKU：${missing.join('、')}`)
   }
 }
 
@@ -433,9 +433,9 @@ async function replaceProductSubstitutes(
 ) {
   const cleaned = cleanStringList(substituteProductIds)
   if (cleaned.includes(productId)) {
-    badRequest('替代来源不能选择需求 SKU 自身')
+    badRequest('备选产品不能选择主要产品自身')
   }
-  await assertCustomerBoundProducts(pool, customerId, [productId, ...cleaned])
+  await assertCustomerBoundProducts(pool, customerId, [productId])
   const families = await productFamilyMap(pool, [productId, ...cleaned])
   const baseFamily = families.get(productId)
   if (!baseFamily) {
@@ -443,7 +443,7 @@ async function replaceProductSubstitutes(
   }
   const crossFamily = cleaned.filter((substituteProductId) => families.get(substituteProductId) !== baseFamily)
   if (crossFamily.length > 0) {
-    badRequest(`替代来源必须是同一产品系列：${crossFamily.join('、')}`)
+    badRequest(`备选产品必须是同一产品系列：${crossFamily.join('、')}`)
   }
 
   await pool.query(
@@ -483,7 +483,7 @@ export async function createGuidedCustomer(
   return withTransaction(pool, async (client) => {
     const acceptedProducts = acceptedProductConfigs(input)
     if (acceptedProducts.length === 0) {
-      badRequest('请至少选择一个认可产品')
+      badRequest('请至少选择一个正在供应产品')
     }
     const acceptedProductIds = acceptedProducts.map((item) => item.productId)
     await assertActiveProducts(client, acceptedProductIds)
@@ -851,7 +851,7 @@ export async function deleteProductCustomerBinding(pool: Queryable, userId: stri
   await pool.query(
     `delete from product_customer_substitutions
      where customer_id = $1
-       and (product_id = $2 or substitute_product_id = $2)`,
+       and product_id = $2`,
     [String(oldValue.customer_id), String(oldValue.product_id)],
   )
   await pool.query('delete from product_customer_bindings where id = $1', [id])
@@ -880,7 +880,7 @@ export async function replaceCustomerAcceptedProducts(
     const acceptedProducts = acceptedProductConfigs(input)
     const productIds = acceptedProducts.map((item) => item.productId)
     if (productIds.length === 0) {
-      badRequest('请至少选择一个认可产品')
+      badRequest('请至少选择一个正在供应产品')
     }
     await assertActiveProducts(client, productIds)
 

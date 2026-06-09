@@ -310,7 +310,7 @@ function buildPoolRows(rows: WarehouseInventorySkuRow[]) {
       affectedCustomerCount: affectedCustomers.length,
       skuRows: sortedSkuRows,
       suggestedAction: nearestShortageDate
-        ? `${nearestShortageDate}前为${affectedNames || '受影响客户'}安排${first.productFamily}认可覆盖 SKU 入仓，预计缺口${toFixedTon(shortageQtyTon)}吨；认可覆盖：${acceptedCoverageProductLabels.join('、') || '无'}。`
+        ? `${nearestShortageDate}前为${affectedNames || '受影响客户'}安排${first.productFamily}备选覆盖 SKU 入仓，预计缺口${toFixedTon(shortageQtyTon)}吨；备选覆盖：${acceptedCoverageProductLabels.join('、') || '无'}。`
         : '当前至预测窗口内该产品系列库存满足已录入客户计划。',
     }
   })
@@ -403,9 +403,6 @@ export async function getWarehouseInventoryOverview(
        join product_customer_bindings requested
          on requested.customer_id = pcs.customer_id
         and requested.product_id = pcs.product_id
-       join product_customer_bindings substitute_binding
-         on substitute_binding.customer_id = pcs.customer_id
-        and substitute_binding.product_id = pcs.substitute_product_id
        join products requested_product
          on requested_product.id = pcs.product_id
         and requested_product.status = 'active'
@@ -629,7 +626,7 @@ export async function getWarehouseInventoryOverview(
           acceptedProductIds: [...customer.acceptedProductIds].sort(),
         })),
       suggestedAction: nearestShortage
-        ? `${nearestShortage.demandDate}前为${nearestCustomer?.customer_name ?? nearestShortage.customerId}补足${toFixedTon(nearestShortage.shortageQtyTon)}吨，优先安排同类认可产品入仓。`
+        ? `${nearestShortage.demandDate}前为${nearestCustomer?.customer_name ?? nearestShortage.customerId}补足${toFixedTon(nearestShortage.shortageQtyTon)}吨，优先安排同类备选产品入仓。`
         : '当前至预测窗口内库存满足已录入客户计划。',
     }
   })
@@ -689,7 +686,7 @@ export async function getForecastWarningsForCustomerPlan(
       allocatedQtyTon: demandCustomer.allocatedQtyTon,
       shortageQtyTon: demandCustomer.shortageQtyTon,
       suggestedProductIds: demandCustomer.acceptedProductIds,
-      suggestedAction: `${demandCustomer.nearestShortageDate ?? row.nearestShortageDate ?? '预测窗口内'}前安排${row.productFamily}认可 SKU 入仓，预计缺口${demandCustomer.shortageQtyTon}吨。`,
+      suggestedAction: `${demandCustomer.nearestShortageDate ?? row.nearestShortageDate ?? '预测窗口内'}前安排${row.productFamily}备选 SKU 入仓，预计缺口${demandCustomer.shortageQtyTon}吨。`,
     })
   }
   warnings.sort((left, right) => {

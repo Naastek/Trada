@@ -405,7 +405,7 @@ export function calculateAllocationPlan(input: CalculationInput): CalculationRes
         reason: allocated > 0 ? '当前库存 + 未来到货不足' : '当前库存不足',
         riskLevel: riskLevel(input.today, demand.demandDate, params),
         suggestedAction: substituteText.length
-          ? `补充未来供应或安排认可替代 SKU：${substituteText.join('、')}`
+          ? `补充未来供应或安排备选 SKU：${substituteText.join('、')}`
           : '补充未来供应或人工调整分配',
       }
       shortages.push(shortage)
