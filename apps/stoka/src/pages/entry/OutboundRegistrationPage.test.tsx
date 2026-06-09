@@ -219,7 +219,7 @@ describe('OutboundRegistrationPage', () => {
       const href = String(url)
       if (href.includes('/api/customer-orders/import/preview?customerId=CUST-002')) {
         return jsonResponse({
-          summary: { totalRows: 1, importRows: 1, overwriteRows: 0, skippedRows: 0, errorRows: 0 },
+          summary: { totalRows: 56, importRows: 45, overwriteRows: 0, skippedRows: 84, errorRows: 0 },
           errors: [],
         })
       }
@@ -248,6 +248,11 @@ describe('OutboundRegistrationPage', () => {
         expect.objectContaining({ method: 'POST' }),
       )
     })
+    expect(screen.getByText('有效填写行：')).toBeInTheDocument()
+    expect(screen.getByText('同步订单：')).toBeInTheDocument()
+    expect(screen.getByText('忽略预留行：')).toBeInTheDocument()
+    expect(screen.getByText('没有到货日期和订单数量的模板预留行会被忽略，不参与同步和计算。')).toBeInTheDocument()
+    expect(screen.getByText('同一客户、仓库、SKU 和出库日期的多行会合并为一条订单。')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '确认同步' }))
 
     await waitFor(() => {

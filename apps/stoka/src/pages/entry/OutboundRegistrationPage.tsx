@@ -388,13 +388,21 @@ export function OutboundRegistrationPage({
             </label>
             <div className="form-summary">{importFile ? importFile.name : '请选择按客户订单模板填写后的 XLSX 文件'}</div>
             {importPreview ? (
-              <div className="form-summary inventory-import-summary">
-                <span>总行数：<strong>{importPreview.summary.totalRows}</strong></span>
-                <span>导入：<strong>{importPreview.summary.importRows}</strong></span>
-                <span>覆盖：<strong>{importPreview.summary.overwriteRows}</strong></span>
-                <span>跳过：<strong>{importPreview.summary.skippedRows}</strong></span>
-                <span>错误：<strong>{importPreview.summary.errorRows}</strong></span>
-              </div>
+              <>
+                <div className="form-summary inventory-import-summary">
+                  <span>有效填写行：<strong>{importPreview.summary.totalRows}</strong></span>
+                  <span>同步订单：<strong>{importPreview.summary.importRows}</strong></span>
+                  <span>覆盖：<strong>{importPreview.summary.overwriteRows}</strong></span>
+                  <span>忽略预留行：<strong>{importPreview.summary.skippedRows}</strong></span>
+                  <span>错误：<strong>{importPreview.summary.errorRows}</strong></span>
+                </div>
+                <div className="form-summary">
+                  <span>没有到货日期和订单数量的模板预留行会被忽略，不参与同步和计算。</span>
+                  {importPreview.summary.importRows < importPreview.summary.totalRows ? (
+                    <span>同一客户、仓库、SKU 和出库日期的多行会合并为一条订单。</span>
+                  ) : null}
+                </div>
+              </>
             ) : null}
             {importPreview?.errors.length ? (
               <div className="form-summary inventory-import-errors">
