@@ -170,9 +170,32 @@ function rowKey(master: MasterRow, outboundDate: string) {
   return `${master.customer_id}\u0000${master.warehouse_id}\u0000${master.product_id}\u0000${outboundDate}`
 }
 
-function sameCustomer(value: string, customer: CustomerIdentity) {
-  const text = value.trim()
-  return text === customer.id || text === customer.customer_code.trim() || text === customer.customer_name.trim()
+function normalizedCustomerText(value: string) {
+  return value.trim().replace(/\s+/g, '')
+}
+
+function customerIdentityValues(customer: CustomerIdentity) {
+  return [customer.id, customer.customer_code, customer.customer_name].map(normalizedCustomerText).filter(Boolean)
+}
+
+function exactlyMatchesCustomer(text: string, customer: CustomerIdentity) {
+  return customerIdentityValues(customer).includes(text)
+}
+
+function resolveCustomerText(value: string, customers: CustomerIdentity[]): CustomerIdentity | null {
+  const text = normalizedCustomerText(value)
+  if (!text) return null
+
+  const exactMatches = customers.filter((customer) => exactlyMatchesCustomer(text, customer))
+  if (exactMatches.length === 1) return exactMatches[0]
+  if (exactMatches.length > 1) return null
+
+  if (text.length < 2) return null
+  const partialMatches = customers.filter((customer) => {
+    const customerName = normalizedCustomerText(customer.customer_name)
+    return customerName.includes(text) || text.includes(customerName)
+  })
+  return partialMatches.length === 1 ? partialMatches[0] : null
 }
 
 async function getCustomerIdentity(pool: Queryable, customerId: string): Promise<CustomerIdentity> {
@@ -185,6 +208,15 @@ async function getCustomerIdentity(pool: Queryable, customerId: string): Promise
   const customer = result.rows[0]
   if (!customer) badRequest('客户不存在')
   return customer
+}
+
+async function listCustomerIdentities(pool: Queryable): Promise<CustomerIdentity[]> {
+  const result = await pool.query<CustomerIdentity>(
+    `select id, customer_code, customer_name
+     from customers
+     order by customer_code`,
+  )
+  return result.rows
 }
 
 async function getMasterRows(pool: Queryable, customerId: string): Promise<MasterRow[]> {
@@ -287,6 +319,7 @@ async function parseWorkbook(pool: Queryable, customerId: string, buffer: Buffer
   if (!sheet) badRequest('客户订单模板没有工作表')
 
   const selectedCustomer = await getCustomerIdentity(pool, customerId)
+  const allCustomers = await listCustomerIdentities(pool)
   const masterRows = await getMasterRows(pool, customerId)
   const mastersByName = new Map<string, MasterRow>()
   const mastersByCode = new Map<string, MasterRow>()
@@ -386,7 +419,8 @@ async function parseWorkbook(pool: Queryable, customerId: string, buffer: Buffer
       errors.push({ rowNumber, message: '客户必填' })
       continue
     }
-    if (!sameCustomer(customerText, selectedCustomer)) {
+    const matchedCustomer = resolveCustomerText(customerText, allCustomers)
+    if (matchedCustomer?.id !== selectedCustomer.id) {
       errors.push({ rowNumber, message: '客户与当前选择客户不匹配' })
       continue
     }

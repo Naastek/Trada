@@ -39,6 +39,15 @@ async function mismatchedCustomerOrderWorkbook(): Promise<Buffer> {
   return Buffer.from(buffer)
 }
 
+async function shorthandCustomerOrderWorkbook(): Promise<Buffer> {
+  const workbook = new ExcelJS.Workbook()
+  const sheet = workbook.addWorksheet('客户订单')
+  sheet.addRow(['客户', '仓库名称', 'SKU 名称', '到货DC', '出库日期', '到货日期', '订单箱数', '订单吨数', '备注'])
+  sheet.addRow(['正新', '福建厦门仓', '紫维艺起酥油', '晋江库', { formula: 'F2-1', result: new Date('2026-06-03') }, '2026-06-04', 1000, { formula: 'G2*0.016', result: 16 }, '按简称导入'])
+  const buffer = await workbook.xlsx.writeBuffer()
+  return Buffer.from(buffer)
+}
+
 async function multiDateCustomerOrderWorkbook(): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook()
   const sheet = workbook.addWorksheet('客户订单')
@@ -202,6 +211,38 @@ describe('customer order xlsx import', () => {
       "select 1 from actual_pickups where remark = '客户不匹配'",
     )
     expect(rows.rowCount).toBe(0)
+  })
+
+  it('accepts customer shorthand when it uniquely resolves to the selected customer', async () => {
+    const { pool } = await createSeededTestApp()
+
+    const result = await confirmActualPickupImport(
+      productionLikePool(pool),
+      'USER-ADMIN',
+      'CUST-002',
+      await shorthandCustomerOrderWorkbook(),
+    )
+
+    expect(result.summary).toMatchObject({
+      importRows: 1,
+      errorRows: 0,
+    })
+    const rows = await pool.query<{ customer_id: string; outbound_date: Date | string; qty_ton: string; remark: string | null }>(
+      `select customer_id, outbound_date, qty_ton::text, remark
+       from actual_pickups
+       where customer_id = 'CUST-002'
+         and warehouse_id = 'WH-006'
+         and product_id = 'SKU-002'
+         and outbound_date = '2026-06-03'`,
+    )
+    expect(rows.rows.map((row) => ({
+      customer_id: row.customer_id,
+      outbound_date: row.outbound_date instanceof Date ? row.outbound_date.toISOString().slice(0, 10) : String(row.outbound_date).slice(0, 10),
+      qty_ton: Number(row.qty_ton),
+      remark: row.remark,
+    }))).toEqual([
+      { customer_id: 'CUST-002', outbound_date: '2026-06-03', qty_ton: 16, remark: '按简称导入' },
+    ])
   })
 
   it('imports the arrival-date order template, skips reserved rows, and reads added rows', async () => {
