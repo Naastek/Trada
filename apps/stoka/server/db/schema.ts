@@ -99,6 +99,33 @@ export const productCustomerBindings = pgTable(
   (table) => [unique().on(table.productId, table.customerId), unique().on(table.customerId, table.productId)],
 )
 
+export const productCustomerSubstitutions = pgTable(
+  'product_customer_substitutions',
+  {
+    id: text('id').primaryKey(),
+    customerId: text('customer_id')
+      .notNull()
+      .references(() => customers.id, { onDelete: 'cascade' }),
+    productId: text('product_id')
+      .notNull()
+      .references(() => products.id, { onDelete: 'cascade' }),
+    substituteProductId: text('substitute_product_id')
+      .notNull()
+      .references(() => products.id, { onDelete: 'cascade' }),
+    substitutionPriority: integer('substitution_priority').notNull().default(1),
+    ...timestamps,
+  },
+  (table) => [
+    unique().on(table.customerId, table.productId, table.substituteProductId),
+    index('idx_customer_substitutions_customer_product').on(
+      table.customerId,
+      table.productId,
+      table.substitutionPriority,
+    ),
+    index('idx_customer_substitutions_substitute').on(table.customerId, table.substituteProductId),
+  ],
+)
+
 export const warehouses = pgTable('warehouses', {
   id: text('id').primaryKey(),
   warehouseCode: text('warehouse_code').notNull().unique(),

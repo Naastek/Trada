@@ -330,6 +330,86 @@ describe('calculation flow', () => {
     expect(shortages.body.rows).toHaveLength(0)
   })
 
+  it('only substitutes with suppliers explicitly assigned to the requested customer product', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await pool.query('delete from actual_pickups')
+    await pool.query('delete from shipments')
+    await pool.query('delete from inventories')
+    await pool.query('delete from customer_plans')
+    await pool.query('delete from product_customer_substitutions')
+    await pool.query('delete from product_customer_bindings')
+    await pool.query(
+      `update products
+       set product_family = '指定替代系列',
+           is_substitutable = false
+       where id in ('SKU-001', 'SKU-002')`,
+    )
+    await pool.query(
+      `insert into products
+        (id, product_code, product_name, product_family, specification, box_weight_kg, box_conversion_rate, is_substitutable)
+       values
+        ('SKU-DIRECT-CALC', 'SKU-DIRECT-CALC', '显式指定替代 SKU', '指定替代系列', '16kg/箱', 16, 62.5, false)`,
+    )
+    await pool.query(
+      `insert into product_customer_bindings
+        (id, product_id, customer_id, is_substitutable, substitution_priority)
+       values
+        ('PCB-DIRECT-CALC-REQ', 'SKU-001', 'CUST-001', true, 1),
+        ('PCB-DIRECT-CALC-UNASSIGNED', 'SKU-002', 'CUST-001', true, 1),
+        ('PCB-DIRECT-CALC-ASSIGNED', 'SKU-DIRECT-CALC', 'CUST-001', true, 2)`,
+    )
+    await pool.query(
+      `insert into product_customer_substitutions
+        (id, customer_id, product_id, substitute_product_id, substitution_priority)
+       values
+        ('PCS-DIRECT-CALC-ASSIGNED', 'CUST-001', 'SKU-001', 'SKU-DIRECT-CALC', 1)`,
+    )
+
+    await agent
+      .post('/api/inventories')
+      .send({ id: 'INV-DIRECT-CALC-UNASSIGNED', warehouseId: 'WH-001', productId: 'SKU-002', onHandQtyTon: 100 })
+      .expect(201)
+    await agent
+      .post('/api/inventories')
+      .send({ id: 'INV-DIRECT-CALC-ASSIGNED', warehouseId: 'WH-001', productId: 'SKU-DIRECT-CALC', onHandQtyTon: 40 })
+      .expect(201)
+    await agent
+      .post('/api/customer-plans')
+      .send({
+        id: 'PLAN-DIRECT-CALC',
+        customerId: 'CUST-001',
+        productId: 'SKU-001',
+        planStartDate: '2026-06-20',
+        planEndDate: '2026-06-20',
+        totalQtyTon: 60,
+        planningBufferPct: 100,
+        splits: [{ warehouseId: 'WH-001', splitQtyTon: 60 }],
+      })
+      .expect(201)
+
+    await agent.post('/api/calculation/run').send({ today: '2026-06-09' }).expect(200)
+
+    const allocations = await agent.get('/api/allocations').expect(200)
+    expect(allocations.body.rows
+      .filter((row: { customer_id: string }) => row.customer_id === 'CUST-001')
+      .map((row: { product_id: string; allocated_qty_ton: string }) => ({
+        productId: row.product_id,
+        qtyTon: Number(row.allocated_qty_ton),
+      }))).toEqual([
+      { productId: 'SKU-DIRECT-CALC', qtyTon: 40 },
+    ])
+
+    const shortages = await agent.get('/api/shortages').expect(200)
+    expect(shortages.body.rows).toHaveLength(1)
+    expect(shortages.body.rows[0]).toMatchObject({
+      customer_id: 'CUST-001',
+      product_id: 'SKU-001',
+    })
+    expect(Number(shortages.body.rows[0].shortage_qty_ton)).toBe(20)
+  })
+
   it('alerts when an active customer plan becomes invalid before calculation', async () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)

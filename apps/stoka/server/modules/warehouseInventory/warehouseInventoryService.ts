@@ -157,7 +157,12 @@ function acceptedProductIdsFor(input: {
   productId: string
   productById: Map<string, ProductRow>
   acceptedByCustomerFamily: Map<string, string[]>
+  explicitByCustomerProduct: Map<string, string[]>
 }) {
+  const explicit = input.explicitByCustomerProduct.get(`${input.customerId}::${input.productId}`)
+  if (explicit) {
+    return [input.productId, ...explicit]
+  }
   const product = input.productById.get(input.productId)
   if (!product) return [input.productId]
   const accepted = input.acceptedByCustomerFamily.get(customerFamilyKey(input.customerId, product.product_family)) ?? []
@@ -357,7 +362,7 @@ export async function getWarehouseInventoryOverview(
     ? options.customerIds.map((value) => String(value)).filter(Boolean)
     : null
   const scopedCustomerSet = scopedCustomerIds ? new Set(scopedCustomerIds) : null
-  const [products, warehouses, customers, bindings, inventories, shipments, demands] = await Promise.all([
+  const [products, warehouses, customers, bindings, substitutions, inventories, shipments, demands] = await Promise.all([
     pool.query<ProductRow>(
       `select id, product_code, product_name, product_family, is_substitutable
        from products
@@ -385,6 +390,30 @@ export async function getWarehouseInventoryOverview(
        join products p on p.id = pcb.product_id and p.status = 'active'
        join customers c on c.id = pcb.customer_id
        order by pcb.customer_id, p.product_family, pcb.substitution_priority, pcb.product_id`,
+    ),
+    pool.query<{
+      customer_id: string
+      product_id: string
+      substitute_product_id: string
+    }>(
+      `select pcs.customer_id,
+              pcs.product_id,
+              pcs.substitute_product_id
+       from product_customer_substitutions pcs
+       join product_customer_bindings requested
+         on requested.customer_id = pcs.customer_id
+        and requested.product_id = pcs.product_id
+       join product_customer_bindings substitute_binding
+         on substitute_binding.customer_id = pcs.customer_id
+        and substitute_binding.product_id = pcs.substitute_product_id
+       join products requested_product
+         on requested_product.id = pcs.product_id
+        and requested_product.status = 'active'
+       join products substitute_product
+         on substitute_product.id = pcs.substitute_product_id
+        and substitute_product.status = 'active'
+        and substitute_product.product_family = requested_product.product_family
+       order by pcs.customer_id, pcs.product_id, pcs.substitution_priority, pcs.substitute_product_id`,
     ),
     pool.query<InventoryRow>(
       `select i.id, i.warehouse_id, i.product_id, i.on_hand_qty_ton, i.available_qty_ton,
@@ -433,8 +462,17 @@ export async function getWarehouseInventoryOverview(
   const warehouseById = new Map(warehouses.rows.map((warehouse) => [warehouse.id, warehouse]))
   const customerById = new Map(customers.rows.map((customer) => [customer.id, customer]))
   const acceptedByCustomerFamily = new Map<string, string[]>()
+  const explicitByCustomerProduct = new Map<string, string[]>()
   const acceptedCustomersByProduct = new Map<string, Set<string>>()
   const substitutableProductIds = new Set<string>()
+  for (const substitution of substitutions.rows.filter((row) => !scopedCustomerSet || scopedCustomerSet.has(row.customer_id))) {
+    const key = `${substitution.customer_id}::${substitution.product_id}`
+    explicitByCustomerProduct.set(key, [
+      ...(explicitByCustomerProduct.get(key) ?? []),
+      substitution.substitute_product_id,
+    ])
+    substitutableProductIds.add(substitution.substitute_product_id)
+  }
   for (const binding of bindings.rows.filter((row) => !scopedCustomerSet || scopedCustomerSet.has(row.customer_id))) {
     const customerIds = acceptedCustomersByProduct.get(binding.product_id) ?? new Set<string>()
     customerIds.add(binding.customer_id)
@@ -509,6 +547,7 @@ export async function getWarehouseInventoryOverview(
         productId: demand.product_id,
         productById,
         acceptedByCustomerFamily,
+        explicitByCustomerProduct,
       }),
     })
   }

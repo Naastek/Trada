@@ -196,6 +196,94 @@ describe('master data api', () => {
     })
   })
 
+  it('stores directed customer substitute suppliers and rejects cross-family links', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await agent
+      .post('/api/products')
+      .send({ id: 'SKU-DIRECT-A', productCode: 'SKU-DIRECT-A', productName: '指定替代 A', productFamily: '指定替代系列', boxWeightKg: 16 })
+      .expect(201)
+    await agent
+      .post('/api/products')
+      .send({ id: 'SKU-DIRECT-B', productCode: 'SKU-DIRECT-B', productName: '指定替代 B', productFamily: '指定替代系列', boxWeightKg: 16 })
+      .expect(201)
+    await agent
+      .post('/api/products')
+      .send({ id: 'SKU-DIRECT-C', productCode: 'SKU-DIRECT-C', productName: '指定替代 C', productFamily: '指定替代系列', boxWeightKg: 16 })
+      .expect(201)
+    await agent
+      .post('/api/products')
+      .send({ id: 'SKU-DIRECT-OTHER', productCode: 'SKU-DIRECT-OTHER', productName: '不同系列替代', productFamily: '另一个系列', boxWeightKg: 16 })
+      .expect(201)
+
+    await agent
+      .post('/api/customers/guided')
+      .send({
+        id: 'CUST-DIRECT-SUB',
+        customerCode: 'CUST-DIRECT-SUB',
+        customerName: '指定替代客户',
+        acceptedProducts: [
+          { productId: 'SKU-DIRECT-A', substituteProductIds: ['SKU-DIRECT-B', 'SKU-DIRECT-C'] },
+          { productId: 'SKU-DIRECT-B', substituteProductIds: [] },
+          { productId: 'SKU-DIRECT-C', substituteProductIds: [] },
+          { productId: 'SKU-DIRECT-OTHER', substituteProductIds: [] },
+        ],
+      })
+      .expect(201)
+
+    const stored = await pool.query(
+      `select product_id, substitute_product_id, substitution_priority
+       from product_customer_substitutions
+       where customer_id = 'CUST-DIRECT-SUB'
+       order by product_id, substitution_priority`,
+    )
+    expect(stored.rows).toEqual([
+      { product_id: 'SKU-DIRECT-A', substitute_product_id: 'SKU-DIRECT-B', substitution_priority: 1 },
+      { product_id: 'SKU-DIRECT-A', substitute_product_id: 'SKU-DIRECT-C', substitution_priority: 2 },
+    ])
+
+    const listed = await agent.get('/api/product-customer-bindings').expect(200)
+    expect(listed.body.rows.find((row: { product_id: string }) => row.product_id === 'SKU-DIRECT-A')).toMatchObject({
+      customer_id: 'CUST-DIRECT-SUB',
+      substitute_product_ids: ['SKU-DIRECT-B', 'SKU-DIRECT-C'],
+    })
+
+    await agent
+      .put('/api/customers/CUST-DIRECT-SUB/accepted-products')
+      .send({
+        acceptedProducts: [
+          { productId: 'SKU-DIRECT-A', substituteProductIds: ['SKU-DIRECT-C'] },
+          { productId: 'SKU-DIRECT-B', substituteProductIds: [] },
+          { productId: 'SKU-DIRECT-C', substituteProductIds: [] },
+          { productId: 'SKU-DIRECT-OTHER', substituteProductIds: [] },
+        ],
+      })
+      .expect(200)
+
+    const replaced = await pool.query(
+      `select product_id, substitute_product_id, substitution_priority
+       from product_customer_substitutions
+       where customer_id = 'CUST-DIRECT-SUB'
+       order by product_id, substitution_priority`,
+    )
+    expect(replaced.rows).toEqual([
+      { product_id: 'SKU-DIRECT-A', substitute_product_id: 'SKU-DIRECT-C', substitution_priority: 1 },
+    ])
+
+    await agent
+      .put('/api/customers/CUST-DIRECT-SUB/accepted-products')
+      .send({
+        acceptedProducts: [
+          { productId: 'SKU-DIRECT-A', substituteProductIds: ['SKU-DIRECT-OTHER'] },
+          { productId: 'SKU-DIRECT-B', substituteProductIds: [] },
+          { productId: 'SKU-DIRECT-C', substituteProductIds: [] },
+          { productId: 'SKU-DIRECT-OTHER', substituteProductIds: [] },
+        ],
+      })
+      .expect(400)
+  })
+
   it('auto-generates customer codes for guided customers when omitted', async () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)

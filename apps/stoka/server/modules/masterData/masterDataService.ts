@@ -75,6 +75,20 @@ type AcceptedProductConfig = {
   productId: string
   isSubstitutable: boolean
   substitutionPriority: number
+  substituteProductIds: string[]
+}
+
+function cleanStringList(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  const seen = new Set<string>()
+  const result: string[] = []
+  for (const item of value) {
+    const text = String(item ?? '').trim()
+    if (!text || seen.has(text)) continue
+    seen.add(text)
+    result.push(text)
+  }
+  return result
 }
 
 function acceptedProductConfigs(input: unknown): AcceptedProductConfig[] {
@@ -101,6 +115,7 @@ function acceptedProductConfigs(input: unknown): AcceptedProductConfig[] {
         record?.substitutionPriority ?? record?.substitution_priority,
         index + 1,
       ),
+      substituteProductIds: cleanStringList(record?.substituteProductIds ?? record?.substitute_product_ids),
     })
   })
   return result
@@ -378,6 +393,88 @@ async function assertActiveProducts(pool: Queryable, productIds: string[]): Prom
   }
 }
 
+function substitutionId(customerId: string, productId: string, substituteProductId: string) {
+  return `PCS-${customerId}-${productId}-${substituteProductId}`
+}
+
+async function productFamilyMap(pool: Queryable, productIds: string[]): Promise<Map<string, string>> {
+  if (productIds.length === 0) return new Map()
+  const placeholders = productIds.map((_, index) => `$${index + 1}`).join(', ')
+  const result = await pool.query<{ id: string; product_family: string }>(
+    `select id, product_family
+     from products
+     where id in (${placeholders}) and status = 'active'`,
+    productIds,
+  )
+  return new Map(result.rows.map((row) => [row.id, row.product_family]))
+}
+
+async function assertCustomerBoundProducts(pool: Queryable, customerId: string, productIds: string[]): Promise<void> {
+  if (productIds.length === 0) return
+  const placeholders = productIds.map((_, index) => `$${index + 2}`).join(', ')
+  const result = await pool.query<{ product_id: string }>(
+    `select product_id
+     from product_customer_bindings
+     where customer_id = $1 and product_id in (${placeholders})`,
+    [customerId, ...productIds],
+  )
+  const boundIds = new Set(result.rows.map((row) => row.product_id))
+  const missing = productIds.filter((productId) => !boundIds.has(productId))
+  if (missing.length > 0) {
+    badRequest(`替代来源必须先加入该客户供应 SKU：${missing.join('、')}`)
+  }
+}
+
+async function replaceProductSubstitutes(
+  pool: Queryable,
+  customerId: string,
+  productId: string,
+  substituteProductIds: string[],
+) {
+  const cleaned = cleanStringList(substituteProductIds)
+  if (cleaned.includes(productId)) {
+    badRequest('替代来源不能选择需求 SKU 自身')
+  }
+  await assertCustomerBoundProducts(pool, customerId, [productId, ...cleaned])
+  const families = await productFamilyMap(pool, [productId, ...cleaned])
+  const baseFamily = families.get(productId)
+  if (!baseFamily) {
+    badRequest('产品不存在或已停用')
+  }
+  const crossFamily = cleaned.filter((substituteProductId) => families.get(substituteProductId) !== baseFamily)
+  if (crossFamily.length > 0) {
+    badRequest(`替代来源必须是同一产品系列：${crossFamily.join('、')}`)
+  }
+
+  await pool.query(
+    `delete from product_customer_substitutions
+     where customer_id = $1 and product_id = $2`,
+    [customerId, productId],
+  )
+  for (const [index, substituteProductId] of cleaned.entries()) {
+    await pool.query(
+      `insert into product_customer_substitutions
+        (id, customer_id, product_id, substitute_product_id, substitution_priority)
+       values ($1, $2, $3, $4, $5)
+       on conflict (customer_id, product_id, substitute_product_id)
+       do update set substitution_priority = excluded.substitution_priority, updated_at = now()`,
+      [substitutionId(customerId, productId, substituteProductId), customerId, productId, substituteProductId, index + 1],
+    )
+  }
+  return cleaned
+}
+
+async function listSubstituteProductIds(pool: Queryable, customerId: string, productId: string): Promise<string[]> {
+  const result = await pool.query<{ substitute_product_id: string }>(
+    `select substitute_product_id
+     from product_customer_substitutions
+     where customer_id = $1 and product_id = $2
+     order by substitution_priority, substitute_product_id`,
+    [customerId, productId],
+  )
+  return result.rows.map((row) => row.substitute_product_id)
+}
+
 export async function createGuidedCustomer(
   pool: Queryable,
   userId: string | undefined,
@@ -393,6 +490,14 @@ export async function createGuidedCustomer(
     const customer = await createCustomer(client, userId, input)
     for (const acceptedProduct of acceptedProducts) {
       await bindProductToCustomer(client, userId, acceptedProduct.productId, customer.id, acceptedProduct)
+    }
+    for (const acceptedProduct of acceptedProducts) {
+      await replaceProductSubstitutes(
+        client,
+        customer.id,
+        acceptedProduct.productId,
+        acceptedProduct.substituteProductIds,
+      )
     }
     const result = { ...customer, acceptedProductIds, acceptedProducts }
     await logOperation(client, {
@@ -699,6 +804,11 @@ export async function updateProductCustomerBinding(
   if (input.status !== undefined) {
     badRequest('客户供应产品不支持启停状态；请删除供应关系')
   }
+  const oldSubstituteProductIds = await listSubstituteProductIds(pool, oldValue.customer_id, oldValue.product_id)
+  const hasSubstituteProductIds = input.substituteProductIds !== undefined || input.substitute_product_ids !== undefined
+  const substituteProductIds = hasSubstituteProductIds
+    ? cleanStringList(input.substituteProductIds ?? input.substitute_product_ids)
+    : oldSubstituteProductIds
   const payload = {
     id,
     productId: String(oldValue.product_id),
@@ -708,6 +818,7 @@ export async function updateProductCustomerBinding(
       input.substitutionPriority ?? input.substitution_priority,
       Number(oldValue.substitution_priority ?? 1),
     ),
+    substituteProductIds,
   }
   await pool.query(
     `update product_customer_bindings
@@ -717,12 +828,15 @@ export async function updateProductCustomerBinding(
      where id = $1`,
     [id, payload.isSubstitutable, payload.substitutionPriority],
   )
+  if (hasSubstituteProductIds) {
+    await replaceProductSubstitutes(pool, payload.customerId, payload.productId, substituteProductIds)
+  }
   await logOperation(pool, {
     userId,
     actionType: 'update',
     objectType: 'product_customer_binding',
     objectId: id,
-    oldValue,
+    oldValue: { ...oldValue, substituteProductIds: oldSubstituteProductIds },
     newValue: payload,
   })
   return payload
@@ -734,6 +848,12 @@ export async function deleteProductCustomerBinding(pool: Queryable, userId: stri
   ])
   const oldValue = current.rows[0]
   if (!oldValue) notFound('供应关系不存在')
+  await pool.query(
+    `delete from product_customer_substitutions
+     where customer_id = $1
+       and (product_id = $2 or substitute_product_id = $2)`,
+    [String(oldValue.customer_id), String(oldValue.product_id)],
+  )
   await pool.query('delete from product_customer_bindings where id = $1', [id])
   await logOperation(pool, {
     userId,
@@ -775,14 +895,19 @@ export async function replaceCustomerAcceptedProducts(
     )
     const desired = new Map(acceptedProducts.map((item) => [item.productId, item]))
     const currentIds = new Set(current.rows.map((row) => row.product_id))
-    const oldValue = {
-      customerId,
-      acceptedProductIds: current.rows.map((row) => row.product_id),
-      acceptedProducts: current.rows.map((row) => ({
+    const currentAcceptedProducts = []
+    for (const row of current.rows) {
+      currentAcceptedProducts.push({
         productId: row.product_id,
         isSubstitutable: Boolean(row.is_substitutable),
         substitutionPriority: Number(row.substitution_priority ?? 1),
-      })),
+        substituteProductIds: await listSubstituteProductIds(client, customerId, row.product_id),
+      })
+    }
+    const oldValue = {
+      customerId,
+      acceptedProductIds: current.rows.map((row) => row.product_id),
+      acceptedProducts: currentAcceptedProducts,
     }
 
     for (const binding of current.rows) {
@@ -803,8 +928,19 @@ export async function replaceCustomerAcceptedProducts(
           Number(currentBinding.substitution_priority ?? 1) !== acceptedProduct.substitutionPriority
         )
       ) {
-        await updateProductCustomerBinding(client, userId, currentBinding.id, acceptedProduct)
+        await updateProductCustomerBinding(client, userId, currentBinding.id, {
+          isSubstitutable: acceptedProduct.isSubstitutable,
+          substitutionPriority: acceptedProduct.substitutionPriority,
+        })
       }
+    }
+    for (const acceptedProduct of acceptedProducts) {
+      await replaceProductSubstitutes(
+        client,
+        customerId,
+        acceptedProduct.productId,
+        acceptedProduct.substituteProductIds,
+      )
     }
 
     const result = { customerId, acceptedProductIds: productIds, acceptedProducts }

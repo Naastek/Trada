@@ -123,12 +123,8 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
   const acceptedCoverageProducts = useMemo(() => {
     if (!product) return []
     const selectedBinding = data.bindings.find((binding) => binding.customer_id === customerId && binding.product_id === product.id)
-    if (!selectedBinding?.is_substitutable) return []
-    const sameFamilySubstitutableProductIds = data.bindings
-      .filter((binding) => binding.customer_id === customerId && binding.is_substitutable)
-      .sort((left, right) => Number(left.substitution_priority ?? 1) - Number(right.substitution_priority ?? 1))
-      .map((binding) => binding.product_id)
-    const productIds = [product.id, ...sameFamilySubstitutableProductIds]
+    if (!selectedBinding) return []
+    const productIds = [product.id, ...(selectedBinding.substitute_product_ids ?? [])]
     const seen = new Set<string>()
     return productIds
       .map((productId) => productOptions.find((row) => row.id === productId))
@@ -141,10 +137,9 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
       })
   }, [data.bindings, customerId, product, productOptions])
   const substituteHelper = useMemo(() => {
-    if (!product) return '选择客户和需求首选 SKU 后，系统会显示该客户认可的同系列覆盖 SKU。'
-    if (acceptedCoverageProducts.length === 0) return '该客户未将此 SKU 标记为同系列可替代，计算只使用需求首选 SKU。'
-    if (acceptedCoverageProducts.length <= 1) return '当前客户没有其他同系列可替代认可 SKU，计算只使用需求首选 SKU。'
-    return `当前客户认可覆盖 SKU：${acceptedCoverageProducts.map((row) => row.product_name).join('、')}。计算会先使用需求首选 SKU，不足时再使用同系列认可覆盖 SKU。`
+    if (!product) return '选择客户和需求首选 SKU 后，系统会显示该客户指定的同系列替代供应。'
+    if (acceptedCoverageProducts.length <= 1) return '当前客户未为此 SKU 指定替代供应，计算只使用需求首选 SKU。'
+    return `当前客户指定替代供应：${acceptedCoverageProducts.slice(1).map((row) => row.product_name).join('、')}。计算会先使用需求首选 SKU，不足时按该顺序使用替代供应。`
   }, [acceptedCoverageProducts, product])
   const conversionRate = n(product?.box_conversion_rate)
   const totalBoxes = boxesForQty(form.totalQtyTon, conversionRate)

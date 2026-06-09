@@ -17,6 +17,7 @@ const backupTables = [
   'products',
   'customers',
   'product_customer_bindings',
+  'product_customer_substitutions',
   'warehouses',
   'parameters',
   'customer_plan_split_templates',

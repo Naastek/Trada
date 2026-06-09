@@ -137,7 +137,14 @@ export function createMasterDataRoutes() {
   router.get('/product-customer-bindings', requireAuth, async (request, response, next) => {
     try {
       const scope = await customerScopeQuery(request.pool, request.currentUser, 'pcb.customer_id')
-      const result = await request.pool.query(
+      const result = await request.pool.query<{
+        id: string
+        product_id: string
+        customer_id: string
+        is_substitutable?: boolean
+        substitution_priority?: number
+        [key: string]: unknown
+      }>(
         `select pcb.*
          from product_customer_bindings pcb
          join products p on p.id = pcb.product_id and p.status = 'active'
@@ -145,7 +152,37 @@ export function createMasterDataRoutes() {
          order by pcb.customer_id, pcb.product_id`,
         scope.params,
       )
-      response.json({ rows: result.rows })
+      if (result.rows.length === 0) {
+        response.json({ rows: [] })
+        return
+      }
+      const customerIds = [...new Set(result.rows.map((row: { customer_id: string }) => row.customer_id))]
+      const placeholders = customerIds.map((_, index) => `$${index + 1}`).join(', ')
+      const substitutions = await request.pool.query<{
+        customer_id: string
+        product_id: string
+        substitute_product_id: string
+      }>(
+        `select customer_id, product_id, substitute_product_id
+         from product_customer_substitutions
+         where customer_id in (${placeholders})
+         order by customer_id, product_id, substitution_priority, substitute_product_id`,
+        customerIds,
+      )
+      const substituteIdsByBinding = new Map<string, string[]>()
+      for (const substitution of substitutions.rows) {
+        const key = `${substitution.customer_id}::${substitution.product_id}`
+        substituteIdsByBinding.set(key, [
+          ...(substituteIdsByBinding.get(key) ?? []),
+          substitution.substitute_product_id,
+        ])
+      }
+      response.json({
+        rows: result.rows.map((row: { customer_id: string; product_id: string }) => ({
+          ...row,
+          substitute_product_ids: substituteIdsByBinding.get(`${row.customer_id}::${row.product_id}`) ?? [],
+        })),
+      })
     } catch (error) {
       next(error)
     }

@@ -26,6 +26,7 @@ describe('schema', () => {
       'products',
       'customers',
       'product_customer_bindings',
+      'product_customer_substitutions',
       'warehouses',
       'customer_plans',
       'customer_plan_splits',
@@ -141,13 +142,19 @@ describe('schema', () => {
     expect(columnsByTable.get('product_customer_bindings')).not.toContain('status')
   })
 
-  it('stores customer-scoped substitution settings and Stoka-local customer scope schema', async () => {
+  it('stores customer-scoped directed substitution settings and Stoka-local customer scope schema', async () => {
     const pool = await createTestPool(false)
     const result = await pool.query<{ table_name: string; column_name: string }>(
       `select table_name, column_name
        from information_schema.columns
        where table_schema = 'public'
-         and table_name in ('products', 'product_customer_bindings', 'user_customer_scopes', 'user_preferences')`,
+         and table_name in (
+           'products',
+           'product_customer_bindings',
+           'product_customer_substitutions',
+           'user_customer_scopes',
+           'user_preferences'
+         )`,
     )
     const columnsByTable = new Map<string, string[]>()
     for (const row of result.rows) {
@@ -158,6 +165,15 @@ describe('schema', () => {
     expect(columnsByTable.get('product_customer_bindings')).toEqual(expect.arrayContaining([
       'is_substitutable',
       'substitution_priority',
+    ]))
+    expect(columnsByTable.get('product_customer_substitutions')).toEqual(expect.arrayContaining([
+      'id',
+      'customer_id',
+      'product_id',
+      'substitute_product_id',
+      'substitution_priority',
+      'created_at',
+      'updated_at',
     ]))
     expect(columnsByTable.get('user_customer_scopes')).toEqual(expect.arrayContaining([
       'id',

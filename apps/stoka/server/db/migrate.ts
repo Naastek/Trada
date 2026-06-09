@@ -24,6 +24,7 @@ const initialRuntimeTables = [
   'operation_logs',
   'parameters',
   'product_customer_bindings',
+  'product_customer_substitutions',
   'products',
   'restore_jobs',
   'shipments',

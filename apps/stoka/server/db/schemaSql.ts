@@ -64,6 +64,18 @@ CREATE TABLE IF NOT EXISTS product_customer_bindings (
   UNIQUE(customer_id, product_id)
 );
 
+CREATE TABLE IF NOT EXISTS product_customer_substitutions (
+  id text PRIMARY KEY,
+  customer_id text NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  product_id text NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  substitute_product_id text NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  substitution_priority integer NOT NULL DEFAULT 1,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE(customer_id, product_id, substitute_product_id),
+  CHECK(product_id <> substitute_product_id)
+);
+
 CREATE TABLE IF NOT EXISTS warehouses (
   id text PRIMARY KEY,
   warehouse_code text NOT NULL UNIQUE,
@@ -401,4 +413,10 @@ CREATE INDEX IF NOT EXISTS idx_user_customer_scopes_user
 
 CREATE INDEX IF NOT EXISTS idx_user_preferences_default_customer
   ON user_preferences (default_customer_id);
+
+CREATE INDEX IF NOT EXISTS idx_customer_substitutions_customer_product
+  ON product_customer_substitutions (customer_id, product_id, substitution_priority);
+
+CREATE INDEX IF NOT EXISTS idx_customer_substitutions_substitute
+  ON product_customer_substitutions (customer_id, substitute_product_id);
 `

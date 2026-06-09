@@ -108,7 +108,7 @@ async function listInvalidCustomerPlanSplits(pool: Queryable) {
 }
 
 async function loadProductSubstitutionContext(pool: Queryable) {
-  const [products, bindings] = await Promise.all([
+  const [products, bindings, substitutions] = await Promise.all([
     pool.query<ProductMeta>(
       `select id, product_family
        from products
@@ -130,15 +130,47 @@ async function loadProductSubstitutionContext(pool: Queryable) {
        join products p on p.id = pcb.product_id and p.status = 'active'
        order by pcb.customer_id, p.product_family, pcb.substitution_priority, p.id`,
     ),
+    pool.query<{
+      customer_id: string
+      product_id: string
+      substitute_product_id: string
+    }>(
+      `select pcs.customer_id,
+              pcs.product_id,
+              pcs.substitute_product_id
+       from product_customer_substitutions pcs
+       join product_customer_bindings requested
+         on requested.customer_id = pcs.customer_id
+        and requested.product_id = pcs.product_id
+       join product_customer_bindings substitute_binding
+         on substitute_binding.customer_id = pcs.customer_id
+        and substitute_binding.product_id = pcs.substitute_product_id
+       join products requested_product
+         on requested_product.id = pcs.product_id
+        and requested_product.status = 'active'
+       join products substitute_product
+         on substitute_product.id = pcs.substitute_product_id
+        and substitute_product.status = 'active'
+        and substitute_product.product_family = requested_product.product_family
+       order by pcs.customer_id, pcs.product_id, pcs.substitution_priority, pcs.substitute_product_id`,
+    ),
   ])
   const productById = new Map(products.rows.map((product) => [product.id, product]))
   const acceptedByCustomerFamily = new Map<string, string[]>()
+  const explicitByCustomerProduct = new Map<string, string[]>()
   for (const binding of bindings.rows) {
     if (!binding.is_substitutable) continue
     const key = `${binding.customer_id}::${binding.product_family}`
     acceptedByCustomerFamily.set(key, [...(acceptedByCustomerFamily.get(key) ?? []), binding.product_id])
   }
-  return { productById, acceptedByCustomerFamily }
+  for (const substitution of substitutions.rows) {
+    const key = `${substitution.customer_id}::${substitution.product_id}`
+    explicitByCustomerProduct.set(key, [
+      ...(explicitByCustomerProduct.get(key) ?? []),
+      substitution.substitute_product_id,
+    ])
+  }
+  return { productById, acceptedByCustomerFamily, explicitByCustomerProduct }
 }
 
 function acceptedProductIdsFor(input: {
@@ -146,7 +178,12 @@ function acceptedProductIdsFor(input: {
   productId: string
   productById: Map<string, ProductMeta>
   acceptedByCustomerFamily: Map<string, string[]>
+  explicitByCustomerProduct: Map<string, string[]>
 }) {
+  const explicit = input.explicitByCustomerProduct.get(`${input.customerId}::${input.productId}`)
+  if (explicit) {
+    return [input.productId, ...explicit]
+  }
   const product = input.productById.get(input.productId)
   if (!product) return [input.productId]
   const accepted = input.acceptedByCustomerFamily.get(`${input.customerId}::${product.product_family}`) ?? []
