@@ -713,6 +713,17 @@ describe('App account management', () => {
     expect(screen.getByRole('button', { name: '打开手机菜单' })).toBeInTheDocument()
   })
 
+  it('uses a subtle custom scrollbar for the desktop sidebar navigation', () => {
+    expect(appStyles).toContain('scrollbar-width: thin;')
+    expect(appStyles).toContain('scrollbar-color: rgba(247, 244, 236, 0.28) transparent;')
+    expect(appStyles).toContain('.nav-list::-webkit-scrollbar')
+    expect(appStyles).toContain('width: 6px;')
+    expect(appStyles).toContain('.nav-list::-webkit-scrollbar-track')
+    expect(appStyles).toContain('background: transparent;')
+    expect(appStyles).toContain('.nav-list::-webkit-scrollbar-thumb')
+    expect(appStyles).toContain('background: rgba(247, 244, 236, 0.28);')
+  })
+
   it('falls back to coverage board when an old localStorage view is saved', async () => {
     window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'alerts')
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {

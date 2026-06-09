@@ -85,6 +85,25 @@
   gap: 14px;
   overflow-y: auto;
   padding-right: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(247, 244, 236, 0.28) transparent;
+}
+
+.nav-list::-webkit-scrollbar {
+  width: 6px;
+}
+
+.nav-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.nav-list::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(247, 244, 236, 0.28);
+}
+
+.nav-list::-webkit-scrollbar-thumb:hover {
+  background: rgba(247, 244, 236, 0.42);
 }
 
 .nav-group {
