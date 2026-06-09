@@ -249,9 +249,45 @@ export type WarehouseInventoryRow = {
   suggestedAction: string
 }
 
+export type WarehouseInventorySummary = {
+  currentShortageCount: number
+  futureShortageCount: number
+  okCount: number
+  currentShortageQtyTon: string
+  futureShortageQtyTon: string
+  earliestShortageDate: string | null
+  affectedCustomerCount: number
+}
+
+export type WarehouseInventoryPoolRow = {
+  id: string
+  warehouseId: string
+  warehouseCode: string
+  warehouseName: string
+  productFamily: string
+  productIds: string[]
+  productLabels: string[]
+  acceptedCoverageProductIds: string[]
+  acceptedCoverageProductLabels: string[]
+  currentAvailableQtyTon: string
+  futureInboundQtyTon: string
+  currentShortageQtyTon: string
+  futureShortageQtyTon: string
+  nearestShortageDate: string | null
+  riskLevel: 'critical' | 'warning' | 'ok'
+  acceptedCustomers: WarehouseInventoryCustomer[]
+  demandCustomers: WarehouseInventoryDemandCustomer[]
+  demandCustomerCount: number
+  affectedCustomerCount: number
+  skuRows: WarehouseInventoryRow[]
+  suggestedAction: string
+}
+
 export type WarehouseInventoryOverview = {
   today: string
   horizonEnd: string
+  summary: WarehouseInventorySummary
+  pools: WarehouseInventoryPoolRow[]
   rows: WarehouseInventoryRow[]
 }
 

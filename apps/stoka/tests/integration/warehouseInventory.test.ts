@@ -30,6 +30,10 @@ describe('warehouse inventory overview', () => {
        where id in ('SKU-001', 'SKU-002')`,
     )
     await pool.query(
+      `insert into products (id, product_code, product_name, product_family, specification, box_weight_kg, box_conversion_rate, is_substitutable)
+       values ('SKU-003', 'SKU-003', '同系列不可替代起酥油', '起酥油', '16kg/箱', 16, 62.5, false)`,
+    )
+    await pool.query(
       `insert into product_customer_bindings (id, product_id, customer_id)
        values
         ('PCB-WH-TASTIEN-TWY', 'SKU-001', 'CUST-001'),
@@ -45,6 +49,10 @@ describe('warehouse inventory overview', () => {
     await agent
       .post('/api/inventories')
       .send({ id: 'INV-WH-ZWY', warehouseId: 'WH-001', productId: 'SKU-002', onHandQtyTon: 80 })
+      .expect(201)
+    await agent
+      .post('/api/inventories')
+      .send({ id: 'INV-WH-NON-SUB', warehouseId: 'WH-001', productId: 'SKU-003', onHandQtyTon: 30 })
       .expect(201)
 
     await agent
@@ -88,6 +96,43 @@ describe('warehouse inventory overview', () => {
       .expect(201)
 
     const overview = await agent.get('/api/warehouse-inventory/overview?today=2026-06-09&horizonDays=60').expect(200)
+    expect(overview.body.summary).toMatchObject({
+      currentShortageCount: 0,
+      futureShortageCount: 1,
+      okCount: 0,
+      currentShortageQtyTon: '0.000',
+      futureShortageQtyTon: '60.000',
+      earliestShortageDate: '2026-06-20',
+      affectedCustomerCount: 1,
+    })
+    const poolRow = overview.body.pools.find((row: { warehouseId: string; productFamily: string }) =>
+      row.warehouseId === 'WH-001' && row.productFamily === '起酥油',
+    )
+    expect(poolRow).toMatchObject({
+      warehouseId: 'WH-001',
+      productFamily: '起酥油',
+      productIds: ['SKU-001', 'SKU-002', 'SKU-003'],
+      acceptedCoverageProductIds: ['SKU-001', 'SKU-002'],
+      currentAvailableQtyTon: '210.000',
+      futureShortageQtyTon: '60.000',
+      nearestShortageDate: '2026-06-20',
+      riskLevel: 'warning',
+      demandCustomerCount: 3,
+      affectedCustomerCount: 1,
+    })
+    expect(poolRow.productLabels).toEqual([
+      expect.stringContaining('土维艺'),
+      expect.stringContaining('紫维艺'),
+      expect.stringContaining('同系列不可替代'),
+    ])
+    expect(poolRow.acceptedCoverageProductLabels).toEqual([
+      expect.stringContaining('土维艺'),
+      expect.stringContaining('紫维艺'),
+    ])
+    expect(poolRow.acceptedCoverageProductLabels.join('、')).not.toContain('同系列不可替代')
+    expect(poolRow.suggestedAction).not.toContain('同系列不可替代')
+    expect(poolRow.skuRows.map((row: { productId: string }) => row.productId).sort()).toEqual(['SKU-001', 'SKU-002', 'SKU-003'])
+
     const soilRow = overview.body.rows.find((row: { warehouseId: string; productId: string }) =>
       row.warehouseId === 'WH-001' && row.productId === 'SKU-001',
     )
@@ -126,5 +171,109 @@ describe('warehouse inventory overview', () => {
       'CUST-001',
       'CUST-002',
     ])
+  })
+
+  it('does not overstate accepted coverage SKUs from unaffected or non-substitutable pool rows', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await pool.query('delete from actual_pickups')
+    await pool.query('delete from shipments')
+    await pool.query('delete from inventories')
+    await pool.query('delete from customer_plans')
+    await pool.query('delete from product_customer_bindings')
+    await pool.query(
+      `insert into customers (id, customer_code, customer_name)
+       values
+        ('CUST-LIMIT', 'CUST-LIMIT', '只认土维艺客户'),
+        ('CUST-FLEX', 'CUST-FLEX', '已覆盖灵活客户'),
+        ('CUST-NON-SUB', 'CUST-NON-SUB', '不可替代客户')
+       on conflict (id) do nothing`,
+    )
+    await pool.query(
+      `update products
+       set product_family = '起酥油', is_substitutable = true
+       where id in ('SKU-001', 'SKU-002')`,
+    )
+    await pool.query(
+      `insert into products (id, product_code, product_name, product_family, specification, box_weight_kg, box_conversion_rate, is_substitutable)
+       values ('SKU-003', 'SKU-003', '同系列不可替代起酥油', '起酥油', '16kg/箱', 16, 62.5, false)`,
+    )
+    await pool.query(
+      `insert into product_customer_bindings (id, product_id, customer_id)
+       values
+        ('PCB-LIMIT-TWY', 'SKU-001', 'CUST-LIMIT'),
+        ('PCB-FLEX-TWY', 'SKU-001', 'CUST-FLEX'),
+        ('PCB-FLEX-ZWY', 'SKU-002', 'CUST-FLEX'),
+        ('PCB-NON-SUB', 'SKU-003', 'CUST-NON-SUB')`,
+    )
+
+    await agent
+      .post('/api/inventories')
+      .send({ id: 'INV-LIMIT-TWY', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 10 })
+      .expect(201)
+    await agent
+      .post('/api/inventories')
+      .send({ id: 'INV-FLEX-ZWY', warehouseId: 'WH-001', productId: 'SKU-002', onHandQtyTon: 100 })
+      .expect(201)
+    await agent
+      .post('/api/inventories')
+      .send({ id: 'INV-NON-SUB', warehouseId: 'WH-001', productId: 'SKU-003', onHandQtyTon: 10 })
+      .expect(201)
+
+    await agent
+      .post('/api/customer-plans')
+      .send({
+        id: 'PLAN-LIMIT',
+        customerId: 'CUST-LIMIT',
+        productId: 'SKU-001',
+        planStartDate: '2026-06-20',
+        planEndDate: '2026-06-20',
+        totalQtyTon: 30,
+        planningBufferPct: 100,
+        splits: [{ warehouseId: 'WH-001', splitQtyTon: 30 }],
+      })
+      .expect(201)
+    await agent
+      .post('/api/customer-plans')
+      .send({
+        id: 'PLAN-FLEX',
+        customerId: 'CUST-FLEX',
+        productId: 'SKU-002',
+        planStartDate: '2026-06-20',
+        planEndDate: '2026-06-20',
+        totalQtyTon: 10,
+        planningBufferPct: 100,
+        splits: [{ warehouseId: 'WH-001', splitQtyTon: 10 }],
+      })
+      .expect(201)
+    await agent
+      .post('/api/customer-plans')
+      .send({
+        id: 'PLAN-NON-SUB',
+        customerId: 'CUST-NON-SUB',
+        productId: 'SKU-003',
+        planStartDate: '2026-06-20',
+        planEndDate: '2026-06-20',
+        totalQtyTon: 30,
+        planningBufferPct: 100,
+        splits: [{ warehouseId: 'WH-001', splitQtyTon: 30 }],
+      })
+      .expect(201)
+
+    const overview = await agent.get('/api/warehouse-inventory/overview?today=2026-06-09&horizonDays=60').expect(200)
+    const poolRow = overview.body.pools.find((row: { warehouseId: string; productFamily: string }) =>
+      row.warehouseId === 'WH-001' && row.productFamily === '起酥油',
+    )
+
+    expect(poolRow.productIds).toEqual(['SKU-001', 'SKU-002', 'SKU-003'])
+    expect(poolRow.productLabels.join('、')).toContain('紫维艺')
+    expect(poolRow.productLabels.join('、')).toContain('同系列不可替代')
+    expect(poolRow.acceptedCoverageProductIds).toEqual(['SKU-001'])
+    expect(poolRow.acceptedCoverageProductLabels.join('、')).toContain('土维艺')
+    expect(poolRow.acceptedCoverageProductLabels.join('、')).not.toContain('紫维艺')
+    expect(poolRow.acceptedCoverageProductLabels.join('、')).not.toContain('同系列不可替代')
+    expect(poolRow.suggestedAction).not.toContain('紫维艺')
+    expect(poolRow.suggestedAction).not.toContain('同系列不可替代')
   })
 })

@@ -76,6 +76,40 @@ type DemandCustomerMetric = {
   acceptedProductIds: Set<string>
 }
 
+type WarehouseInventorySkuRow = {
+  warehouseId: string
+  warehouseCode: string
+  warehouseName: string
+  productId: string
+  productCode: string
+  productName: string
+  productFamily: string
+  isSubstitutable: boolean
+  currentOnHandQtyTon: string
+  currentAvailableQtyTon: string
+  currentAllocatedQtyTon: string
+  frozenQtyTon: string
+  safetyStockQtyTon: string
+  futureInboundQtyTon: string
+  currentShortageQtyTon: string
+  futureShortageQtyTon: string
+  nearestShortageDate: string | null
+  nearestShortageCustomerId: string | null
+  nearestShortageCustomerName: string | null
+  riskLevel: 'critical' | 'warning' | 'ok'
+  acceptedCustomers: Array<{ customerId: string; customerName: string }>
+  demandCustomers: Array<{
+    customerId: string
+    customerName: string
+    requiredQtyTon: string
+    allocatedQtyTon: string
+    shortageQtyTon: string
+    nearestShortageDate: string | null
+    acceptedProductIds: string[]
+  }>
+  suggestedAction: string
+}
+
 function optionDate(value: unknown): string {
   return isDateOnly(value) ? value : currentDate()
 }
@@ -94,6 +128,10 @@ function productKey(warehouseId: string, productId: string) {
 
 function customerFamilyKey(customerId: string, productFamily: string) {
   return `${customerId}::${productFamily}`
+}
+
+function productFamilyKey(warehouseId: string, productFamily: string) {
+  return `${warehouseId}::${productFamily}`
 }
 
 function blankMetrics(): ProductMetric {
@@ -150,6 +188,162 @@ function addDemandCustomer(
   }
   acceptedProductIds.forEach((productId) => current.acceptedProductIds.add(productId))
   demandCustomers.set(customerId, current)
+}
+
+function riskSortValue(riskLevel: 'critical' | 'warning' | 'ok') {
+  return { critical: 0, warning: 1, ok: 2 }[riskLevel]
+}
+
+function mergeCustomerList(rows: WarehouseInventorySkuRow[], field: 'acceptedCustomers') {
+  const customers = new Map<string, string>()
+  for (const row of rows) {
+    for (const customer of row[field]) customers.set(customer.customerId, customer.customerName)
+  }
+  return [...customers.entries()]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([customerId, customerName]) => ({ customerId, customerName }))
+}
+
+function mergeDemandCustomers(rows: WarehouseInventorySkuRow[]) {
+  const demandCustomers = new Map<string, DemandCustomerMetric & { customerName: string }>()
+  for (const row of rows) {
+    for (const customer of row.demandCustomers) {
+      const current = demandCustomers.get(customer.customerId) ?? {
+        customerId: customer.customerId,
+        customerName: customer.customerName,
+        requiredQtyTon: 0,
+        allocatedQtyTon: 0,
+        shortageQtyTon: 0,
+        nearestShortageDate: null,
+        acceptedProductIds: new Set<string>(),
+      }
+      current.requiredQtyTon += toNumber(customer.requiredQtyTon)
+      current.allocatedQtyTon += toNumber(customer.allocatedQtyTon)
+      current.shortageQtyTon += toNumber(customer.shortageQtyTon)
+      if (
+        customer.nearestShortageDate &&
+        (!current.nearestShortageDate || customer.nearestShortageDate < current.nearestShortageDate)
+      ) {
+        current.nearestShortageDate = customer.nearestShortageDate
+      }
+      customer.acceptedProductIds.forEach((productId) => current.acceptedProductIds.add(productId))
+      demandCustomers.set(customer.customerId, current)
+    }
+  }
+  return [...demandCustomers.values()]
+    .sort((left, right) => left.customerId.localeCompare(right.customerId))
+    .map((customer) => ({
+      customerId: customer.customerId,
+      customerName: customer.customerName,
+      requiredQtyTon: toFixedTon(customer.requiredQtyTon),
+      allocatedQtyTon: toFixedTon(customer.allocatedQtyTon),
+      shortageQtyTon: toFixedTon(customer.shortageQtyTon),
+      nearestShortageDate: customer.nearestShortageDate,
+      acceptedProductIds: [...customer.acceptedProductIds].sort(),
+    }))
+}
+
+function earliestDate(values: Array<string | null>) {
+  return values.filter((value): value is string => Boolean(value)).sort()[0] ?? null
+}
+
+function buildPoolRows(rows: WarehouseInventorySkuRow[]) {
+  const groups = new Map<string, WarehouseInventorySkuRow[]>()
+  for (const row of rows) {
+    const key = productFamilyKey(row.warehouseId, row.productFamily)
+    groups.set(key, [...(groups.get(key) ?? []), row])
+  }
+
+  const pools = [...groups.values()].map((skuRows) => {
+    const sortedSkuRows = [...skuRows].sort((left, right) => left.productCode.localeCompare(right.productCode))
+    const first = sortedSkuRows[0]
+    const currentShortageQtyTon = sortedSkuRows.reduce((sum, row) => sum + toNumber(row.currentShortageQtyTon), 0)
+    const futureShortageQtyTon = sortedSkuRows.reduce((sum, row) => sum + toNumber(row.futureShortageQtyTon), 0)
+    const riskLevel: WarehouseInventorySkuRow['riskLevel'] = currentShortageQtyTon > 0
+      ? 'critical'
+      : futureShortageQtyTon > 0
+        ? 'warning'
+        : 'ok'
+    const nearestShortageDate = earliestDate(sortedSkuRows.map((row) => row.nearestShortageDate))
+    const demandCustomers = mergeDemandCustomers(sortedSkuRows)
+    const affectedCustomers = demandCustomers.filter((customer) => toNumber(customer.shortageQtyTon) > 0)
+    const productLabels = sortedSkuRows.map((row) => `${row.productName} / ${row.productCode}`)
+    const acceptedCoverageProductIds = [...new Set(affectedCustomers.flatMap((customer) => customer.acceptedProductIds))]
+      .filter((productId) => sortedSkuRows.some((row) => row.productId === productId && row.isSubstitutable))
+      .sort((left, right) => {
+        const leftProduct = sortedSkuRows.find((row) => row.productId === left)
+        const rightProduct = sortedSkuRows.find((row) => row.productId === right)
+        return String(leftProduct?.productCode ?? left).localeCompare(String(rightProduct?.productCode ?? right))
+      })
+    const acceptedCoverageProductLabels = acceptedCoverageProductIds.map((productId) => {
+      const product = sortedSkuRows.find((row) => row.productId === productId)
+      return product ? `${product.productName} / ${product.productCode}` : productId
+    })
+    const shortageQtyTon = currentShortageQtyTon + futureShortageQtyTon
+    const affectedNames = affectedCustomers.map((customer) => customer.customerName).join('、')
+
+    return {
+      id: productFamilyKey(first.warehouseId, first.productFamily),
+      warehouseId: first.warehouseId,
+      warehouseCode: first.warehouseCode,
+      warehouseName: first.warehouseName,
+      productFamily: first.productFamily,
+      productIds: sortedSkuRows.map((row) => row.productId),
+      productLabels,
+      acceptedCoverageProductIds,
+      acceptedCoverageProductLabels,
+      currentAvailableQtyTon: toFixedTon(sortedSkuRows.reduce((sum, row) => sum + toNumber(row.currentAvailableQtyTon), 0)),
+      futureInboundQtyTon: toFixedTon(sortedSkuRows.reduce((sum, row) => sum + toNumber(row.futureInboundQtyTon), 0)),
+      currentShortageQtyTon: toFixedTon(currentShortageQtyTon),
+      futureShortageQtyTon: toFixedTon(futureShortageQtyTon),
+      nearestShortageDate,
+      riskLevel,
+      acceptedCustomers: mergeCustomerList(sortedSkuRows, 'acceptedCustomers'),
+      demandCustomers,
+      demandCustomerCount: demandCustomers.length,
+      affectedCustomerCount: affectedCustomers.length,
+      skuRows: sortedSkuRows,
+      suggestedAction: nearestShortageDate
+        ? `${nearestShortageDate}前为${affectedNames || '受影响客户'}安排${first.productFamily}认可覆盖 SKU 入仓，预计缺口${toFixedTon(shortageQtyTon)}吨；认可覆盖：${acceptedCoverageProductLabels.join('、') || '无'}。`
+        : '当前至预测窗口内该产品系列库存满足已录入客户计划。',
+    }
+  })
+
+  pools.sort((left, right) => {
+    const riskDiff = riskSortValue(left.riskLevel) - riskSortValue(right.riskLevel)
+    if (riskDiff !== 0) return riskDiff
+    const leftDate = left.nearestShortageDate ?? '9999-12-31'
+    const rightDate = right.nearestShortageDate ?? '9999-12-31'
+    if (leftDate !== rightDate) return leftDate.localeCompare(rightDate)
+    const shortageDiff = (
+      toNumber(right.currentShortageQtyTon) + toNumber(right.futureShortageQtyTon)
+    ) - (
+      toNumber(left.currentShortageQtyTon) + toNumber(left.futureShortageQtyTon)
+    )
+    if (Math.abs(shortageDiff) > 0.000001) return shortageDiff
+    if (left.warehouseCode !== right.warehouseCode) return left.warehouseCode.localeCompare(right.warehouseCode)
+    return left.productFamily.localeCompare(right.productFamily)
+  })
+
+  return pools
+}
+
+function buildSummary(pools: ReturnType<typeof buildPoolRows>) {
+  const affectedCustomerIds = new Set<string>()
+  for (const pool of pools) {
+    for (const customer of pool.demandCustomers) {
+      if (toNumber(customer.shortageQtyTon) > 0) affectedCustomerIds.add(customer.customerId)
+    }
+  }
+  return {
+    currentShortageCount: pools.filter((row) => row.riskLevel === 'critical').length,
+    futureShortageCount: pools.filter((row) => row.riskLevel === 'warning').length,
+    okCount: pools.filter((row) => row.riskLevel === 'ok').length,
+    currentShortageQtyTon: toFixedTon(pools.reduce((sum, row) => sum + toNumber(row.currentShortageQtyTon), 0)),
+    futureShortageQtyTon: toFixedTon(pools.reduce((sum, row) => sum + toNumber(row.futureShortageQtyTon), 0)),
+    earliestShortageDate: earliestDate(pools.map((row) => row.nearestShortageDate)),
+    affectedCustomerCount: affectedCustomerIds.size,
+  }
 }
 
 export async function getWarehouseInventoryOverview(
@@ -329,7 +523,7 @@ export async function getWarehouseInventoryOverview(
     demandCustomersByKey.set(key, customersForRow)
   }
 
-  const rows = [...rowKeys].map((key) => {
+  const rows: WarehouseInventorySkuRow[] = [...rowKeys].map((key) => {
     const [warehouseId, productId] = key.split('::')
     const product = productById.get(productId)
     const warehouse = warehouseById.get(warehouseId)
@@ -397,12 +591,12 @@ export async function getWarehouseInventoryOverview(
   rows.sort((left, right) => {
     if (left.warehouseCode !== right.warehouseCode) return left.warehouseCode.localeCompare(right.warehouseCode)
     if (left.riskLevel !== right.riskLevel) {
-      const order = { critical: 0, warning: 1, ok: 2 }
-      return order[left.riskLevel as keyof typeof order] - order[right.riskLevel as keyof typeof order]
+      return riskSortValue(left.riskLevel) - riskSortValue(right.riskLevel)
     }
     return left.productCode.localeCompare(right.productCode)
   })
-  return { today, horizonEnd, rows }
+  const pools = buildPoolRows(rows)
+  return { today, horizonEnd, summary: buildSummary(pools), pools, rows }
 }
 
 type SavedCustomerPlan = {

@@ -1,14 +1,55 @@
 import { useEffect, useMemo, useState } from 'react'
-import { RefreshCw } from 'lucide-react'
-import { WarehouseInventoryOverview, WarehouseInventoryRow } from '../../types'
+import { Eye, RefreshCw } from 'lucide-react'
+import { WarehouseInventoryOverview, WarehouseInventoryPoolRow, WarehouseInventoryRow } from '../../types'
 import { requestErrorMessage, requestJson } from '../../api/client'
 import { displayDate, todayLocalDate, ton } from '../../utils/format'
 import { DataTable, Field, Message, Page, Panel, SelectField } from '../../components/Primitives'
+
+type RiskFilter = 'all' | 'critical' | 'warning' | 'actionable'
 
 const riskLabels: Record<WarehouseInventoryRow['riskLevel'], string> = {
   critical: '当前缺口',
   warning: '未来缺口',
   ok: '库存满足',
+}
+
+const riskFilterLabels: Record<RiskFilter, string> = {
+  all: '全部',
+  critical: '当前缺口',
+  warning: '未来缺口',
+  actionable: '只看需处理',
+}
+
+function riskBadgeClass(riskLevel: WarehouseInventoryRow['riskLevel']) {
+  return `coverage-badge coverage-badge--${riskLevel === 'ok' ? 'covered' : riskLevel}`
+}
+
+function riskRank(riskLevel: WarehouseInventoryRow['riskLevel']) {
+  return { critical: 0, warning: 1, ok: 2 }[riskLevel]
+}
+
+function shortageTotal(row: Pick<WarehouseInventoryPoolRow | WarehouseInventoryRow, 'currentShortageQtyTon' | 'futureShortageQtyTon'>) {
+  return Number(row.currentShortageQtyTon) + Number(row.futureShortageQtyTon)
+}
+
+function riskMatches(riskLevel: WarehouseInventoryRow['riskLevel'], filter: RiskFilter) {
+  if (filter === 'all') return true
+  if (filter === 'actionable') return riskLevel !== 'ok'
+  return riskLevel === filter
+}
+
+function riskSort<T extends WarehouseInventoryPoolRow | WarehouseInventoryRow>(left: T, right: T) {
+  const riskDiff = riskRank(left.riskLevel) - riskRank(right.riskLevel)
+  if (riskDiff !== 0) return riskDiff
+  const leftDate = left.nearestShortageDate ?? '9999-12-31'
+  const rightDate = right.nearestShortageDate ?? '9999-12-31'
+  if (leftDate !== rightDate) return leftDate.localeCompare(rightDate)
+  const shortageDiff = shortageTotal(right) - shortageTotal(left)
+  if (Math.abs(shortageDiff) > 0.000001) return shortageDiff
+  if (left.warehouseCode !== right.warehouseCode) return left.warehouseCode.localeCompare(right.warehouseCode)
+  const leftLabel = 'productLabels' in left ? left.productFamily : left.productCode
+  const rightLabel = 'productLabels' in right ? right.productFamily : right.productCode
+  return leftLabel.localeCompare(rightLabel)
 }
 
 function customerList(row: WarehouseInventoryRow) {
@@ -27,6 +68,8 @@ export function WarehouseInventoryPage() {
   const [horizonDays, setHorizonDays] = useState('90')
   const [overview, setOverview] = useState<WarehouseInventoryOverview | null>(null)
   const [warehouseFilter, setWarehouseFilter] = useState('')
+  const [riskFilter, setRiskFilter] = useState<RiskFilter>('actionable')
+  const [selectedPoolId, setSelectedPoolId] = useState('')
   const [message, setMessage] = useState('')
   const [loading, setLoading] = useState(false)
 
@@ -58,9 +101,31 @@ export function WarehouseInventoryPage() {
   const rows = useMemo(
     () => (overview?.rows ?? [])
       .filter((row) => !warehouseFilter || row.warehouseId === warehouseFilter)
+      .filter((row) => riskMatches(row.riskLevel, riskFilter))
+      .sort(riskSort)
       .map((row) => ({ ...row, id: `${row.warehouseId}-${row.productId}` })),
-    [overview, warehouseFilter],
+    [overview, riskFilter, warehouseFilter],
   )
+  const pools = useMemo(
+    () => (overview?.pools ?? [])
+      .filter((row) => !warehouseFilter || row.warehouseId === warehouseFilter)
+      .filter((row) => riskMatches(row.riskLevel, riskFilter))
+      .sort(riskSort),
+    [overview, riskFilter, warehouseFilter],
+  )
+  const selectedPool = useMemo(
+    () => pools.find((row) => row.id === selectedPoolId) ?? pools[0] ?? null,
+    [pools, selectedPoolId],
+  )
+  const summary = overview?.summary ?? {
+    currentShortageCount: 0,
+    futureShortageCount: 0,
+    okCount: 0,
+    currentShortageQtyTon: '0',
+    futureShortageQtyTon: '0',
+    earliestShortageDate: null,
+    affectedCustomerCount: 0,
+  }
 
   return (
     <Page
@@ -97,18 +162,119 @@ export function WarehouseInventoryPage() {
             />
           </div>
         </Panel>
-        <Panel title="库存供应概览" hint="同一产品系列内，仅客户认可且标记可替代的 SKU 会参与覆盖计算">
+        <div className="coverage-summary-grid" aria-label="仓库库存风险汇总">
+          <div className="coverage-summary-card">
+            <span>当前缺口产品池</span>
+            <strong>{summary.currentShortageCount}</strong>
+            <small>{ton(summary.currentShortageQtyTon)} 吨待补</small>
+          </div>
+          <div className="coverage-summary-card">
+            <span>未来缺口产品池</span>
+            <strong>{summary.futureShortageCount}</strong>
+            <small>{ton(summary.futureShortageQtyTon)} 吨窗口缺口</small>
+          </div>
+          <div className="coverage-summary-card">
+            <span>最早缺货</span>
+            <strong>{summary.earliestShortageDate ? displayDate(summary.earliestShortageDate) : '不断货'}</strong>
+            <small>按仓库 + 产品系列池统计</small>
+          </div>
+          <div className="coverage-summary-card">
+            <span>受影响客户</span>
+            <strong>{summary.affectedCustomerCount}</strong>
+            <small>客户认可覆盖后仍有缺口</small>
+          </div>
+        </div>
+        <div className="workbench-toolbar">
+          <div className="lens-switch" role="tablist" aria-label="风险筛选">
+            {(Object.keys(riskFilterLabels) as RiskFilter[]).map((filter) => (
+              <button
+                key={filter}
+                className={riskFilter === filter ? 'lens-switch__item lens-switch__item--active' : 'lens-switch__item'}
+                type="button"
+                onClick={() => setRiskFilter(filter)}
+              >
+                {riskFilterLabels[filter]}
+              </button>
+            ))}
+          </div>
+          <span className="form-summary">当前显示 {pools.length} 个产品池 / {rows.length} 条 SKU 明细</span>
+        </div>
+        <Panel title="仓库产品池风险" hint="产品池用于快速观察同一大仓同一产品系列；认可覆盖 SKU 只来自客户认可且标记可替代的产品">
+          <DataTable
+            rows={pools as unknown as Record<string, unknown>[]}
+            empty={loading ? '读取中' : '当前筛选下暂无缺口产品池'}
+            columns={[
+              { key: 'risk', title: '状态', render: (row) => {
+                const item = row as unknown as WarehouseInventoryPoolRow
+                return <span className={riskBadgeClass(item.riskLevel)}>{riskLabels[item.riskLevel] ?? '库存'}</span>
+              } },
+              { key: 'warehouse', title: '仓库', render: (row) => String((row as unknown as WarehouseInventoryPoolRow).warehouseName) },
+              { key: 'family', title: '产品系列', render: (row) => String((row as unknown as WarehouseInventoryPoolRow).productFamily) },
+              { key: 'stock', title: '系列可用', render: (row) => `${ton((row as unknown as WarehouseInventoryPoolRow).currentAvailableQtyTon)} 吨` },
+              { key: 'inbound', title: '窗口入仓', render: (row) => `${ton((row as unknown as WarehouseInventoryPoolRow).futureInboundQtyTon)} 吨` },
+              { key: 'shortage', title: '当前/未来缺口', render: (row) => {
+                const item = row as unknown as WarehouseInventoryPoolRow
+                return `${ton(item.currentShortageQtyTon)} / ${ton(item.futureShortageQtyTon)} 吨`
+              } },
+              { key: 'date', title: '最早缺货', render: (row) => {
+                const item = row as unknown as WarehouseInventoryPoolRow
+                return item.nearestShortageDate ? displayDate(item.nearestShortageDate) : '-'
+              } },
+              { key: 'coverage', title: '认可覆盖 SKU', render: (row) => {
+                const item = row as unknown as WarehouseInventoryPoolRow
+                return item.acceptedCoverageProductLabels.join(' / ') || '-'
+              } },
+              { key: 'customers', title: '客户影响', render: (row) => {
+                const item = row as unknown as WarehouseInventoryPoolRow
+                return `${item.affectedCustomerCount} 个受影响 / ${item.demandCustomerCount} 个有需求`
+              } },
+              { key: 'action', title: '动作', render: (row) => {
+                const item = row as unknown as WarehouseInventoryPoolRow
+                return (
+                  <button className="text-action" type="button" onClick={() => setSelectedPoolId(item.id)}>
+                    <Eye size={13} />查看
+                  </button>
+                )
+              } },
+            ]}
+          />
+        </Panel>
+        {selectedPool ? (
+          <Panel title={`${selectedPool.warehouseName} / ${selectedPool.productFamily} 处理建议`} hint={selectedPool.suggestedAction}>
+            <div className="drawer-metrics">
+              <div><span>当前缺口</span><strong>{ton(selectedPool.currentShortageQtyTon)} 吨</strong></div>
+              <div><span>未来缺口</span><strong>{ton(selectedPool.futureShortageQtyTon)} 吨</strong></div>
+              <div><span>最早缺货</span><strong>{selectedPool.nearestShortageDate ? displayDate(selectedPool.nearestShortageDate) : '不断货'}</strong></div>
+              <div><span>认可覆盖 SKU</span><strong>{selectedPool.acceptedCoverageProductLabels.length}</strong></div>
+            </div>
+            <DataTable
+              rows={selectedPool.demandCustomers as unknown as Record<string, unknown>[]}
+              empty="当前产品池暂无客户需求"
+              columns={[
+                { key: 'customer', title: '客户', render: (row) => String(row.customerName ?? '-') },
+                { key: 'required', title: '需求', render: (row) => `${ton(row.requiredQtyTon)} 吨` },
+                { key: 'allocated', title: '已覆盖', render: (row) => `${ton(row.allocatedQtyTon)} 吨` },
+                { key: 'shortage', title: '缺口', render: (row) => `${ton(row.shortageQtyTon)} 吨` },
+                { key: 'date', title: '最近缺口', render: (row) => row.nearestShortageDate ? displayDate(row.nearestShortageDate) : '-' },
+                { key: 'accepted', title: '认可产品', render: (row) => {
+                  const ids = new Set((row.acceptedProductIds as string[]) ?? [])
+                  return selectedPool.skuRows
+                    .filter((sku) => ids.has(sku.productId))
+                    .map((sku) => sku.productName)
+                    .join(' / ') || '-'
+                } },
+              ]}
+            />
+          </Panel>
+        ) : null}
+        <Panel title="SKU 明细追溯" hint="库存、船期和分配仍按具体 SKU 记录；这里用于追溯产品池内每个 SKU 的库存和客户需求">
           <DataTable
             rows={rows as unknown as Record<string, unknown>[]}
-            empty={loading ? '读取中' : '暂无仓库库存数据'}
+            empty={loading ? '读取中' : '当前筛选下暂无 SKU 明细'}
             columns={[
               { key: 'risk', title: '状态', render: (row) => {
                 const item = row as unknown as WarehouseInventoryRow
-                return (
-                  <span className={`coverage-badge coverage-badge--${item.riskLevel === 'ok' ? 'covered' : item.riskLevel}`}>
-                    {riskLabels[item.riskLevel] ?? '库存'}
-                  </span>
-                )
+                return <span className={riskBadgeClass(item.riskLevel)}>{riskLabels[item.riskLevel] ?? '库存'}</span>
               } },
               { key: 'warehouse', title: '仓库', render: (row) => String((row as unknown as WarehouseInventoryRow).warehouseName) },
               { key: 'product', title: 'SKU', render: (row) => {

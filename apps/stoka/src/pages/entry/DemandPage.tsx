@@ -76,6 +76,10 @@ function qtyTextForBoxes(boxes: number, conversionRate: number) {
   return boxes > 0 && conversionRate > 0 ? numberInputText((boxes / conversionRate).toFixed(3)) : ''
 }
 
+function productLabel(product: { product_name: string; product_code?: string; specification?: string }) {
+  return `${product.product_name}${product.product_code ? ` / ${product.product_code}` : ''}${product.specification ? ` / ${product.specification}` : ''}`
+}
+
 function distributeBoxes(totalBoxes: number, ratios: Array<{ warehouseId: string; ratioPct: number }>) {
   const floors = ratios.map((line) => {
     const raw = (totalBoxes * line.ratioPct) / 100
@@ -116,6 +120,16 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
   const [forecastWarnings, setForecastWarnings] = useState<ForecastWarning[]>([])
   const product = data.products.find((row) => row.id === form.productId)
   const selectedCustomer = customerOptions.find((row) => row.id === customerId)
+  const acceptedCoverageProducts = useMemo(() => {
+    if (!product?.is_substitutable) return []
+    return productOptions.filter((row) => row.product_family === product.product_family && row.is_substitutable)
+  }, [product, productOptions])
+  const substituteHelper = useMemo(() => {
+    if (!product) return '选择客户和需求首选 SKU 后，系统会显示该客户认可的同系列覆盖 SKU。'
+    if (!product.is_substitutable) return '该 SKU 未标记为同类可替代，计算只使用需求首选 SKU。'
+    if (acceptedCoverageProducts.length <= 1) return '当前客户没有其他同系列可替代认可 SKU，计算只使用需求首选 SKU。'
+    return `当前客户认可覆盖 SKU：${acceptedCoverageProducts.map((row) => row.product_name).join('、')}。计算会先使用需求首选 SKU，不足时再使用同系列认可覆盖 SKU。`
+  }, [acceptedCoverageProducts, product])
   const conversionRate = n(product?.box_conversion_rate)
   const totalBoxes = boxesForQty(form.totalQtyTon, conversionRate)
   const splitTotalQty = splits.reduce((sum, split) => sum + n(split.splitQtyTon), 0)
@@ -309,13 +323,13 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
     return (
       <select
         className="table-input table-input--wide"
-        aria-label="编辑计划 SKU"
+        aria-label="编辑需求首选 SKU"
         value={editingPlan.form.productId}
         onChange={(event) => updateEditingPlanForm({ productId: event.target.value })}
       >
         <option value="">请选择</option>
         {customerProducts(data, editingPlan.customerId).map((productRow) => (
-          <option key={productRow.id} value={productRow.id}>{productRow.product_name} / {productRow.specification}</option>
+          <option key={productRow.id} value={productRow.id}>{productLabel(productRow)}</option>
         ))}
       </select>
     )
@@ -578,12 +592,15 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
         <Panel title="计划录入" hint="每次录入一个客户的一个 SKU；选择分摊模板后会按整箱折算箱数，吨数跟随箱数调整">
           <form className="form-grid" onSubmit={(event) => void submit(event)}>
             <SelectField
-              label="SKU"
+              label="需求首选 SKU"
               required
               value={form.productId}
               onChange={(productId) => setForm({ ...form, productId })}
-              options={productOptions.map((row) => ({ value: row.id, label: `${row.product_name} / ${row.specification}` }))}
+              options={productOptions.map((row) => ({ value: row.id, label: productLabel(row) }))}
             />
+            <div className="form-summary">
+              {substituteHelper}
+            </div>
             <Field label="计划开始" required type="date" value={form.planStartDate} onChange={(planStartDate) => setForm({ ...form, planStartDate })} />
             <Field label="计划结束" required type="date" value={form.planEndDate} onChange={(planEndDate) => setForm({ ...form, planEndDate })} />
             <Field label="计划总量吨" required type="number" value={form.totalQtyTon} onChange={(totalQtyTon) => setForm({ ...form, totalQtyTon })} />
@@ -640,7 +657,7 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
             columns={[
               { key: 'period', title: '周期', render: (row) => editablePeriod(row as unknown as CustomerPlanRow) },
               { key: 'customer', title: '客户', render: (row) => customerName(data, String(row.customerId)) },
-              { key: 'product', title: 'SKU', render: (row) => editableProduct(row as unknown as CustomerPlanRow) },
+              { key: 'product', title: '需求首选 SKU', render: (row) => editableProduct(row as unknown as CustomerPlanRow) },
               { key: 'qty', title: '计划吨数', render: (row) => editableTotalQty(row as unknown as CustomerPlanRow) },
               { key: 'boxes', title: '箱数', render: (row) => Number(row.totalBoxQty ?? 0).toLocaleString('zh-CN') },
               { key: 'buffer', title: '放大比例/放大后', render: (row) => editableBuffer(row as unknown as CustomerPlanRow) },

@@ -1231,6 +1231,134 @@ describe('App account management', () => {
     await waitFor(() => expect(screen.queryByText('批次列表')).not.toBeInTheDocument())
   })
 
+  it('shows warehouse inventory as a risk-first pool view with SKU traceability', async () => {
+    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'warehouse_inventory')
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+
+      if (url === '/api/me') {
+        return jsonResponse({ user: adminUser })
+      }
+
+      if (url.startsWith('/api/warehouse-inventory/overview')) {
+        return jsonResponse({
+          today: '2026-06-09',
+          horizonEnd: '2026-09-07',
+          summary: {
+            currentShortageCount: 0,
+            futureShortageCount: 1,
+            okCount: 0,
+            currentShortageQtyTon: '0.000',
+            futureShortageQtyTon: '60.000',
+            earliestShortageDate: '2026-06-20',
+            affectedCustomerCount: 1,
+          },
+          pools: [{
+            id: 'WH-001::起酥油',
+            warehouseId: 'WH-001',
+            warehouseCode: 'WH-001',
+            warehouseName: '上海仓',
+            productFamily: '起酥油',
+            productIds: ['SKU-001', 'SKU-002'],
+            productLabels: ['土维艺起酥油 / SKU-001', '紫维艺起酥油 / SKU-002'],
+            acceptedCoverageProductIds: ['SKU-001', 'SKU-002'],
+            acceptedCoverageProductLabels: ['土维艺起酥油 / SKU-001', '紫维艺起酥油 / SKU-002'],
+            currentAvailableQtyTon: '180.000',
+            futureInboundQtyTon: '0.000',
+            currentShortageQtyTon: '0.000',
+            futureShortageQtyTon: '60.000',
+            nearestShortageDate: '2026-06-20',
+            riskLevel: 'warning',
+            acceptedCustomers: [{ customerId: 'CUST-001', customerName: '塔斯汀' }],
+            demandCustomers: [{
+              customerId: 'CUST-001',
+              customerName: '塔斯汀',
+              requiredQtyTon: '120.000',
+              allocatedQtyTon: '60.000',
+              shortageQtyTon: '60.000',
+              nearestShortageDate: '2026-06-20',
+              acceptedProductIds: ['SKU-001', 'SKU-002'],
+            }],
+            demandCustomerCount: 1,
+            affectedCustomerCount: 1,
+            skuRows: [],
+            suggestedAction: '2026-06-20前为塔斯汀安排起酥油认可覆盖 SKU 入仓，预计缺口60.000吨。',
+          }],
+          rows: [
+            {
+              warehouseId: 'WH-001',
+              warehouseCode: 'WH-001',
+              warehouseName: '上海仓',
+              productId: 'SKU-001',
+              productCode: 'SKU-001',
+              productName: '土维艺起酥油',
+              productFamily: '起酥油',
+              isSubstitutable: true,
+              currentOnHandQtyTon: '100.000',
+              currentAvailableQtyTon: '100.000',
+              currentAllocatedQtyTon: '0.000',
+              frozenQtyTon: '0.000',
+              safetyStockQtyTon: '0.000',
+              futureInboundQtyTon: '0.000',
+              currentShortageQtyTon: '0.000',
+              futureShortageQtyTon: '60.000',
+              nearestShortageDate: '2026-06-20',
+              nearestShortageCustomerId: 'CUST-001',
+              nearestShortageCustomerName: '塔斯汀',
+              riskLevel: 'warning',
+              acceptedCustomers: [{ customerId: 'CUST-001', customerName: '塔斯汀' }],
+              demandCustomers: [],
+              suggestedAction: '2026-06-20前为塔斯汀补足60.000吨。',
+            },
+            {
+              warehouseId: 'WH-001',
+              warehouseCode: 'WH-001',
+              warehouseName: '上海仓',
+              productId: 'SKU-002',
+              productCode: 'SKU-002',
+              productName: '紫维艺起酥油',
+              productFamily: '起酥油',
+              isSubstitutable: true,
+              currentOnHandQtyTon: '80.000',
+              currentAvailableQtyTon: '80.000',
+              currentAllocatedQtyTon: '0.000',
+              frozenQtyTon: '0.000',
+              safetyStockQtyTon: '0.000',
+              futureInboundQtyTon: '0.000',
+              currentShortageQtyTon: '0.000',
+              futureShortageQtyTon: '0.000',
+              nearestShortageDate: null,
+              nearestShortageCustomerId: null,
+              nearestShortageCustomerName: null,
+              riskLevel: 'ok',
+              acceptedCustomers: [{ customerId: 'CUST-001', customerName: '塔斯汀' }],
+              demandCustomers: [],
+              suggestedAction: '当前至预测窗口内库存满足已录入客户计划。',
+            },
+          ],
+        })
+      }
+
+      return rowsResponse()
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '仓库库存' })).toBeInTheDocument()
+    expect(screen.getByText('当前缺口产品池')).toBeInTheDocument()
+    expect(screen.getByText('未来缺口产品池')).toBeInTheDocument()
+    expect(screen.getByText('受影响客户')).toBeInTheDocument()
+    expect(await screen.findByText('60 吨窗口缺口')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '只看需处理' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '当前缺口' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '未来缺口' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '仓库产品池风险' })).toBeInTheDocument()
+    expect(screen.getByText('起酥油')).toBeInTheDocument()
+    expect(screen.getByText(/土维艺起酥油 \/ SKU-001/)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'SKU 明细追溯' })).toBeInTheDocument()
+    expect(screen.getByText('土维艺起酥油 / 起酥油')).toBeInTheDocument()
+  })
+
   it.each([
     'result',
     'allocations',
@@ -1545,6 +1673,146 @@ describe('App account management', () => {
     expect(planEntryPanel).not.toBeNull()
     expect(within(customerContextBar as HTMLElement).queryByRole('button', { name: /管理分摊模板/ })).not.toBeInTheDocument()
     expect(within(planEntryPanel as HTMLElement).getByRole('button', { name: /管理分摊模板/ })).toBeInTheDocument()
+  })
+
+  it('explains customer plan product as the preferred SKU with accepted substitute coverage', async () => {
+    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'demands')
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+
+      if (url === '/api/me') {
+        return jsonResponse({ user: adminUser })
+      }
+
+      if (url === '/api/customers') {
+        return rowsResponse([
+          {
+            id: 'CUST-001',
+            customer_code: 'CUST-001',
+            customer_name: '塔斯汀',
+            status: 'active',
+          },
+        ])
+      }
+
+      if (url === '/api/products') {
+        return rowsResponse([
+          {
+            id: 'SKU-001',
+            product_code: 'SKU-001',
+            product_name: '土维艺起酥油',
+            product_family: '起酥油系列',
+            specification: '16kg/箱',
+            box_weight_kg: '16.000',
+            box_conversion_rate: '62.500',
+            is_substitutable: true,
+            shelf_life_days: null,
+            min_production_qty: null,
+            status: 'active',
+          },
+          {
+            id: 'SKU-002',
+            product_code: 'SKU-002',
+            product_name: '紫维艺起酥油',
+            product_family: '起酥油系列',
+            specification: '16kg/箱',
+            box_weight_kg: '16.000',
+            box_conversion_rate: '62.500',
+            is_substitutable: true,
+            shelf_life_days: null,
+            min_production_qty: null,
+            status: 'active',
+          },
+          {
+            id: 'SKU-003',
+            product_code: 'SKU-003',
+            product_name: '同系列不可替代起酥油',
+            product_family: '起酥油系列',
+            specification: '16kg/箱',
+            box_weight_kg: '16.000',
+            box_conversion_rate: '62.500',
+            is_substitutable: false,
+            shelf_life_days: null,
+            min_production_qty: null,
+            status: 'active',
+          },
+        ])
+      }
+
+      if (url === '/api/product-customer-bindings') {
+        return rowsResponse([
+          { id: 'PCB-TST-TWY', product_id: 'SKU-001', customer_id: 'CUST-001' },
+          { id: 'PCB-TST-ZWY', product_id: 'SKU-002', customer_id: 'CUST-001' },
+          { id: 'PCB-TST-NON-SUB', product_id: 'SKU-003', customer_id: 'CUST-001' },
+        ])
+      }
+
+      if (url === '/api/warehouses') {
+        return rowsResponse([
+          {
+            id: 'WH-001',
+            warehouse_code: 'WH-001',
+            warehouse_name: '上海仓',
+            port_name: '上海',
+            region: '华东',
+            warehouse_type: '我方仓库',
+            status: 'active',
+          },
+        ])
+      }
+
+      if (url === '/api/customer-plans') {
+        return rowsResponse([
+          {
+            id: 'PLAN-TST',
+            customerId: 'CUST-001',
+            productId: 'SKU-001',
+            planStartDate: '2026-06-01',
+            planEndDate: '2026-06-30',
+            totalQtyTon: '100.000',
+            totalBoxQty: 6250,
+            planningBufferPct: '120.000',
+            totalBufferedQtyTon: '120.000',
+            totalBufferExtraQtyTon: '20.000',
+            source: 'manual',
+            status: 'active',
+            createdBy: null,
+            createdAt: '2026-06-09T00:00:00.000Z',
+            updatedAt: '2026-06-09T00:00:00.000Z',
+            splits: [{
+              id: 'SPLIT-TST',
+              planId: 'PLAN-TST',
+              customerId: 'CUST-001',
+              productId: 'SKU-001',
+              mappedWarehouseId: 'WH-001',
+              warehouseId: 'WH-001',
+              splitQtyTon: '100.000',
+              splitBoxQty: 6250,
+              bufferedQtyTon: '120.000',
+              bufferedBoxQty: 7500,
+              bufferExtraQtyTon: '20.000',
+            }],
+          },
+        ])
+      }
+
+      return rowsResponse()
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '客户计划' })).toBeInTheDocument()
+    expect(screen.getByLabelText('需求首选 SKU')).toBeInTheDocument()
+    expect(screen.getByText(/当前客户认可覆盖 SKU：土维艺起酥油、紫维艺起酥油/)).toBeInTheDocument()
+    expect(screen.getByText(/计算会先使用需求首选 SKU，不足时再使用同系列认可覆盖 SKU/)).toBeInTheDocument()
+    expect(screen.queryByText(/当前客户认可覆盖 SKU：.*同系列不可替代起酥油/)).not.toBeInTheDocument()
+
+    await userEvent.selectOptions(screen.getByLabelText('需求首选 SKU'), 'SKU-003')
+    expect(screen.getByText('该 SKU 未标记为同类可替代，计算只使用需求首选 SKU。')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByLabelText('编辑计划'))
+    expect(screen.getByLabelText('编辑需求首选 SKU')).toBeInTheDocument()
   })
 
   it('uses the customer list as the selector and removes legacy demand mode labels', async () => {
