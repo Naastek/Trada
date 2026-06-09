@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeftRight, ChevronDown, LogOut, Menu, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
 import { User, ThemeMode } from './types'
 import { navGroups, defaultActiveViewForRole, APP_SWITCH_OPTIONS, normalizeActiveView, canAccessNavItem, canAccessView, readStoredActiveView, writeStoredActiveView, readStoredTheme, writeStoredTheme } from './navigation'
@@ -142,6 +142,8 @@ export function AppShell({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [theme, setTheme] = useState<ThemeMode>(() => readStoredTheme(user))
   const [permissionDebugExiting, setPermissionDebugExiting] = useState(false)
+  const [sidebarNavScrolling, setSidebarNavScrolling] = useState(false)
+  const sidebarNavScrollTimerRef = useRef<number | null>(null)
   const { data, loading, loadError, reload } = useAppData({ user, activeView })
   const { toasts, pushToast } = useToast()
   const visibleNavGroups = useMemo(
@@ -196,6 +198,27 @@ export function AppShell({
     window.addEventListener(STOKA_TOAST_EVENT, handleToast)
     return () => window.removeEventListener(STOKA_TOAST_EVENT, handleToast)
   }, [pushToast])
+
+  useEffect(() => {
+    return () => {
+      if (sidebarNavScrollTimerRef.current) {
+        window.clearTimeout(sidebarNavScrollTimerRef.current)
+      }
+    }
+  }, [])
+
+  const handleSidebarNavScroll = useCallback(() => {
+    setSidebarNavScrolling(true)
+
+    if (sidebarNavScrollTimerRef.current) {
+      window.clearTimeout(sidebarNavScrollTimerRef.current)
+    }
+
+    sidebarNavScrollTimerRef.current = window.setTimeout(() => {
+      setSidebarNavScrolling(false)
+      sidebarNavScrollTimerRef.current = null
+    }, 700)
+  }, [])
 
   async function logout() {
     await Promise.allSettled([
@@ -388,7 +411,11 @@ export function AppShell({
             {sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
           </button>
         </div>
-        <nav className="nav-list" aria-label="主导航">
+        <nav
+          className={sidebarNavScrolling ? 'nav-list nav-list--scrolling' : 'nav-list'}
+          aria-label="主导航"
+          onScroll={handleSidebarNavScroll}
+        >
           {visibleNavGroups.map((group) => (
             <section className="nav-group" key={group.label} aria-label={group.label}>
               <div className="nav-group-title">{group.label}</div>

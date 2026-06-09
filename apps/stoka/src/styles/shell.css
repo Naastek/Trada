@@ -85,11 +85,20 @@
   gap: 14px;
   overflow-y: auto;
   padding-right: 2px;
+  scrollbar-width: none;
+  scrollbar-color: transparent transparent;
+}
+
+.nav-list.nav-list--scrolling {
   scrollbar-width: thin;
   scrollbar-color: rgba(247, 244, 236, 0.28) transparent;
 }
 
 .nav-list::-webkit-scrollbar {
+  width: 0;
+}
+
+.nav-list.nav-list--scrolling::-webkit-scrollbar {
   width: 6px;
 }
 
@@ -99,10 +108,14 @@
 
 .nav-list::-webkit-scrollbar-thumb {
   border-radius: 999px;
+  background: transparent;
+}
+
+.nav-list.nav-list--scrolling::-webkit-scrollbar-thumb {
   background: rgba(247, 244, 236, 0.28);
 }
 
-.nav-list::-webkit-scrollbar-thumb:hover {
+.nav-list.nav-list--scrolling::-webkit-scrollbar-thumb:hover {
   background: rgba(247, 244, 236, 0.42);
 }
 

@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
@@ -713,15 +713,45 @@ describe('App account management', () => {
     expect(screen.getByRole('button', { name: '打开手机菜单' })).toBeInTheDocument()
   })
 
-  it('uses a subtle custom scrollbar for the desktop sidebar navigation', () => {
+  it('keeps the desktop sidebar navigation scrollbar hidden until the user scrolls', () => {
+    expect(appStyles).toContain('scrollbar-width: none;')
+    expect(appStyles).toContain('scrollbar-color: transparent transparent;')
+    expect(appStyles).toContain('.nav-list.nav-list--scrolling')
     expect(appStyles).toContain('scrollbar-width: thin;')
     expect(appStyles).toContain('scrollbar-color: rgba(247, 244, 236, 0.28) transparent;')
     expect(appStyles).toContain('.nav-list::-webkit-scrollbar')
+    expect(appStyles).toContain('width: 0;')
+    expect(appStyles).toContain('.nav-list.nav-list--scrolling::-webkit-scrollbar')
     expect(appStyles).toContain('width: 6px;')
     expect(appStyles).toContain('.nav-list::-webkit-scrollbar-track')
     expect(appStyles).toContain('background: transparent;')
-    expect(appStyles).toContain('.nav-list::-webkit-scrollbar-thumb')
+    expect(appStyles).toContain('.nav-list.nav-list--scrolling::-webkit-scrollbar-thumb')
     expect(appStyles).toContain('background: rgba(247, 244, 236, 0.28);')
+  })
+
+  it('only shows the desktop sidebar navigation scrollbar while scrolling', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+
+      if (url === '/api/me') {
+        return jsonResponse({ user: adminUser })
+      }
+
+      return rowsResponse()
+    })
+
+    const { container } = render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
+
+    const navList = container.querySelector('.nav-list')
+    expect(navList).not.toBeNull()
+    expect(navList).not.toHaveClass('nav-list--scrolling')
+
+    fireEvent.scroll(navList as HTMLElement)
+    expect(navList).toHaveClass('nav-list--scrolling')
+
+    await waitFor(() => expect(navList).not.toHaveClass('nav-list--scrolling'), { interval: 50, timeout: 1000 })
   })
 
   it('falls back to coverage board when an old localStorage view is saved', async () => {
