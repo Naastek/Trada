@@ -40,9 +40,6 @@ const ShipmentPage = lazy(() =>
 const OutboundRegistrationPage = lazy(() =>
   import('./pages/entry/OutboundRegistrationPage').then((module) => ({ default: module.OutboundRegistrationPage })),
 )
-const ParameterPage = lazy(() =>
-  import('./pages/config/ParameterPage').then((module) => ({ default: module.ParameterPage })),
-)
 const MasterDataPage = lazy(() =>
   import('./pages/config/MasterDataPage').then((module) => ({ default: module.MasterDataPage })),
 )
@@ -300,8 +297,6 @@ export function AppShell({
             onOpenShipments={() => setActiveView('shipments')}
           />
         )
-      case 'parameters':
-        return <ParameterPage data={data} reload={reload} />
       case 'settings':
         return (
           <SystemSettingsPage

@@ -583,7 +583,7 @@ describe('App account management', () => {
     expect(screen.getByText('PassAuth 管理员')).toBeInTheDocument()
   })
 
-  it('splits business parameters from system settings and removes the footer theme toggle', async () => {
+  it('merges business parameters into system settings and keeps operation logs separate', async () => {
     window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'parameters')
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)
@@ -596,27 +596,45 @@ describe('App account management', () => {
         return rowsResponse(initialUsers)
       }
 
+      if (url === '/api/parameters') {
+        return rowsResponse([
+          {
+            key: 'planning_buffer_pct',
+            value_json: 120,
+            label: '计划安全库存放大比例',
+            category: 'inventory',
+            updated_at: '2026-05-01T08:00:00.000Z',
+          },
+          {
+            key: 'arrival_delay_days',
+            value_json: 0,
+            label: '可能延迟到港天数',
+            category: 'time',
+            updated_at: '2026-05-01T08:00:00.000Z',
+          },
+        ])
+      }
+
       return rowsResponse()
     })
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '参数管理' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '参数管理' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '系统设置' })).toBeInTheDocument()
-    expect(screen.queryByText('界面设置')).not.toBeInTheDocument()
-    expect(screen.queryByTitle('切换主题')).not.toBeInTheDocument()
-
-    await userEvent.click(screen.getByRole('button', { name: '系统设置' }))
-
     expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '参数管理' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '系统设置' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '操作日志' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '业务参数' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '界面偏好' })).toBeInTheDocument()
+    expect(screen.getByText('计划安全库存放大比例')).toBeInTheDocument()
+    expect(screen.getByText('船期默认天数')).toBeInTheDocument()
+    expect(screen.queryByTitle('切换主题')).not.toBeInTheDocument()
     expect(screen.getByRole('group', { name: '主题' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '松石绿' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '海港蓝' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '暖陶土' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '暗夜' })).not.toBeInTheDocument()
     expect(screen.getByText('主题会按当前账号保存。')).toBeInTheDocument()
-    expect(screen.queryByText('业务参数')).not.toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: '海港蓝' }))
 
@@ -669,8 +687,8 @@ describe('App account management', () => {
     expect(screen.getByRole('heading', { name: '备份管理' })).toBeInTheDocument()
     expect(screen.getByText('stoka-backup.json')).toBeInTheDocument()
 
-    expect(screen.getByRole('button', { name: '参数管理' }).querySelector('svg')).toHaveClass('lucide-sliders-horizontal')
     expect(screen.getByRole('button', { name: '系统设置' }).querySelector('svg')).toHaveClass('lucide-cog')
+    expect(screen.getByRole('button', { name: '操作日志' }).querySelector('svg')).toHaveClass('lucide-file-clock')
 
     await userEvent.click(screen.getByRole('button', { name: '立即备份' }))
 
@@ -702,7 +720,7 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '参数管理' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
     expect(appStyles).toContain('--sidebar-width: 210px;')
     expect(appStyles).toContain('--sidebar-collapsed-width: 72px;')
     expect(appStyles).toContain('grid-template-columns: var(--sidebar-width) minmax(0, 1fr);')

@@ -1,4 +1,4 @@
-import { BarChart3, ClipboardList, Cog, FileClock, Home, Package, Search, Ship, SlidersHorizontal, Table2, Truck, Users, Warehouse } from 'lucide-react'
+import { BarChart3, ClipboardList, Cog, FileClock, Home, Package, Search, Ship, Table2, Truck, Users, Warehouse } from 'lucide-react'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { isTradaThemeMode } from '@trada/ui/theme'
 import { User, ThemeMode, defaultThemeMode, themeStoragePrefix, legacyThemeStorageKey } from './types'
@@ -40,7 +40,6 @@ export const navGroups: NavGroup[] = [
     items: [
       { id: 'customer_workbench', label: '客户管理', icon: Users },
       { id: 'master', label: '产品与仓库', icon: Package },
-      { id: 'parameters', label: '参数管理', icon: SlidersHorizontal },
       { id: 'settings', label: '系统设置', icon: Cog },
       { id: 'logs', label: '操作日志', icon: FileClock, roles: ['admin', 'planner'] },
     ],
@@ -54,6 +53,9 @@ export function defaultActiveViewForRole(role: string) {
 }
 export const APP_SWITCH_OPTIONS = appSwitchOptionsFor('stoka')
 export const activeViewStoragePrefix = 'stoka:active-view:'
+const retiredViewMap: Record<string, string> = {
+  parameters: 'settings',
+}
 type NavigationOptions = {
   allowInternalDemo?: boolean
 }
@@ -63,7 +65,7 @@ function allowsInternalDemo(options?: NavigationOptions) {
 }
 
 export function normalizeActiveView(viewId: string) {
-  return viewId
+  return retiredViewMap[viewId] ?? viewId
 }
 
 export function activeViewStorageKey(user: User) {
@@ -79,8 +81,9 @@ export function canAccessNavItem(item: NavItem, role: string) {
 }
 
 export function canAccessView(viewId: string, role: string, options?: NavigationOptions) {
-  if (viewId === 'component_demo') return allowsInternalDemo(options)
-  return navGroups.some((group) => group.items.some((item) => item.id === viewId && canAccessNavItem(item, role)))
+  const normalizedView = normalizeActiveView(viewId)
+  if (normalizedView === 'component_demo') return allowsInternalDemo(options)
+  return navGroups.some((group) => group.items.some((item) => item.id === normalizedView && canAccessNavItem(item, role)))
 }
 
 export function readStoredActiveView(user: User, options?: NavigationOptions) {

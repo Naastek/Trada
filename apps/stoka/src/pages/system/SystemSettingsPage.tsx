@@ -1,10 +1,33 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ThemeMode, AppData } from '../../types'
 import { TRADA_THEME_OPTIONS } from '@trada/ui/theme'
-import { requestJson } from '../../api/client'
-import { n } from '../../utils/format'
+import { patchJson, requestJson } from '../../api/client'
+import { n, parameterLabel, valueText } from '../../utils/format'
 import { Page, Panel, DataTable, Message } from '../../components/Primitives'
 import { Badge } from '../../components/Badge'
+
+const PARAMETER_CATEGORY_META: Record<string, { title: string; hint: string }> = {
+  time: {
+    title: '船期默认天数',
+    hint: '新船期记录会带入这些默认天数，仍可在每条船期里单独调整。',
+  },
+  inventory: {
+    title: '库存与计划',
+    hint: '影响安全库存、计划放大比例和库存消耗速率判断。',
+  },
+  alert: {
+    title: '预警阈值',
+    hint: '影响缺口等级、库存见底和船期延误提示。',
+  },
+}
+
+function parameterCategoryMeta(category: string) {
+  return PARAMETER_CATEGORY_META[category] ?? {
+    title: `${category} 参数`,
+    hint: '业务计算读取的 Stoka 本地参数。',
+  }
+}
+
 export function SystemSettingsPage({
   data,
   reload,
@@ -25,39 +48,135 @@ export function SystemSettingsPage({
   return (
     <Page eyebrow="SYSTEM" title="系统设置">
       <div className="app-settings-layout">
-        <Panel title="主题">
-          <p className="muted setting-panel-copy">主题会按当前账号保存。</p>
-          <div className="theme-choice-group" role="group" aria-label="主题">
-            {TRADA_THEME_OPTIONS.map((option) => (
-              <button
-                key={option.mode}
-                aria-pressed={theme === option.mode}
-                className={theme === option.mode ? 'theme-choice theme-choice--active' : 'theme-choice'}
-                type="button"
-                onClick={() => onThemeChange(option.mode)}
-              >
-                <span aria-hidden="true" className={`theme-choice__swatch theme-choice__swatch--${option.mode}`} />
-                <span>{option.label}</span>
-              </button>
-            ))}
+        <BusinessParameterSettings data={data} reload={reload} />
+        <Panel title="界面偏好">
+          <div className="settings-grid">
+            <section className="setting-row setting-row--wide">
+              <span>
+                <strong>主题</strong>
+                <small>主题会按当前账号保存。</small>
+              </span>
+              <div className="theme-choice-group" role="group" aria-label="主题">
+                {TRADA_THEME_OPTIONS.map((option) => (
+                  <button
+                    key={option.mode}
+                    aria-pressed={theme === option.mode}
+                    className={theme === option.mode ? 'theme-choice theme-choice--active' : 'theme-choice'}
+                    type="button"
+                    onClick={() => onThemeChange(option.mode)}
+                  >
+                    <span aria-hidden="true" className={`theme-choice__swatch theme-choice__swatch--${option.mode}`} />
+                    <span>{option.label}</span>
+                  </button>
+                ))}
+              </div>
+            </section>
+            <label className="setting-row setting-row--wide">
+              <span>
+                <strong>左侧导航</strong>
+                <small>会议投屏时可收起导航，扩大表格可视空间。</small>
+              </span>
+              <input
+                type="checkbox"
+                checked={sidebarCollapsed}
+                onChange={(event) => onSidebarCollapsedChange(event.target.checked)}
+              />
+            </label>
           </div>
-        </Panel>
-        <Panel title="导航">
-          <label className="setting-row setting-row--single">
-            <span>
-              <strong>左侧导航</strong>
-              <small>会议投屏时可收起导航，扩大表格可视空间。</small>
-            </span>
-            <input
-              type="checkbox"
-              checked={sidebarCollapsed}
-              onChange={(event) => onSidebarCollapsedChange(event.target.checked)}
-            />
-          </label>
         </Panel>
         {canManageBackups ? <BackupManagementPanels data={data} reload={reload} /> : null}
       </div>
     </Page>
+  )
+}
+
+function BusinessParameterSettings({ data, reload }: { data: AppData; reload: () => Promise<void> }) {
+  const parameters = data.parameters
+  const [values, setValues] = useState<Record<string, string>>({})
+  const [message, setMessage] = useState('')
+
+  useEffect(() => {
+    setValues(Object.fromEntries(parameters.map((row) => [row.key, valueText(row.value_json)])))
+  }, [parameters])
+
+  const groupedParameters = useMemo(() => {
+    const groups = new Map<string, typeof parameters>()
+
+    for (const row of parameters) {
+      const rows = groups.get(row.category) ?? []
+      rows.push(row)
+      groups.set(row.category, rows)
+    }
+
+    return Array.from(groups.entries()).sort(([categoryA], [categoryB]) => {
+      const categoryOrder = ['time', 'inventory', 'alert']
+      const indexA = categoryOrder.indexOf(categoryA)
+      const indexB = categoryOrder.indexOf(categoryB)
+      return (indexA === -1 ? categoryOrder.length : indexA) - (indexB === -1 ? categoryOrder.length : indexB)
+    })
+  }, [parameters])
+
+  async function save(key: string) {
+    setMessage('')
+    try {
+      const raw = values[key]
+      const parsed = raw === 'true' ? true : raw === 'false' ? false : Number.isNaN(Number(raw)) ? raw : Number(raw)
+      await patchJson(`/api/parameters/${key}`, { value: parsed })
+      await reload()
+      setMessage(`${key} 已更新`)
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '保存失败')
+    }
+  }
+
+  return (
+    <Panel title="业务参数" hint={<Message value={message} />}>
+      <div className="settings-parameter-stack">
+        {groupedParameters.length === 0 ? (
+          <p className="empty-inline">暂无可维护参数。</p>
+        ) : (
+          groupedParameters.map(([category, rows]) => {
+            const meta = parameterCategoryMeta(category)
+
+            return (
+              <section className="settings-parameter-group" key={category}>
+                <div className="settings-parameter-group__header">
+                  <strong>{meta.title}</strong>
+                  <span>{meta.hint}</span>
+                </div>
+                <DataTable
+                  rows={rows as unknown as Record<string, unknown>[]}
+                  columns={[
+                    { key: 'label', title: '参数', render: (row) => parameterLabel(row) },
+                    {
+                      key: 'value',
+                      title: '当前值',
+                      render: (row) => (
+                        <input
+                          aria-label={`${parameterLabel(row)} 当前值`}
+                          className="table-input settings-parameter-input"
+                          value={values[String(row.key)] ?? ''}
+                          onChange={(event) => setValues((prev) => ({ ...prev, [String(row.key)]: event.target.value }))}
+                        />
+                      ),
+                    },
+                    {
+                      key: 'action',
+                      title: '操作',
+                      render: (row) => (
+                        <button className="text-action" onClick={() => void save(String(row.key))} type="button">
+                          保存
+                        </button>
+                      ),
+                    },
+                  ]}
+                />
+              </section>
+            )
+          })
+        )}
+      </div>
+    </Panel>
   )
 }
 
