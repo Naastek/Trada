@@ -144,6 +144,13 @@ function boxQtyValue(cell: ExcelJS.Cell): number | null | 'invalid' {
   return rounded
 }
 
+function mergeRemarks(left: string, right: string) {
+  if (!right) return left
+  if (!left) return right
+  const parts = [...left.split('；'), right].map((part) => part.trim()).filter(Boolean)
+  return Array.from(new Set(parts)).join('；')
+}
+
 function masterKey(warehouseName: string, productText: string) {
   return `${warehouseName.trim()}\u0000${productText.trim()}`
 }
@@ -311,7 +318,7 @@ async function parseWorkbook(pool: Queryable, customerId: string, buffer: Buffer
 
   const errors: RowError[] = []
   const parsedRows: ParsedRow[] = []
-  const seen = new Set<string>()
+  const parsedRowsByKey = new Map<string, ParsedRow>()
   let totalRows = 0
   let skippedRows = 0
 
@@ -395,12 +402,15 @@ async function parseWorkbook(pool: Queryable, customerId: string, buffer: Buffer
     }
 
     const key = rowKey(master, outboundDate)
-    if (seen.has(key)) {
-      errors.push({ rowNumber, message: '同一客户、仓库、产品和出货日期在数据文件中重复出现' })
+    const existingRow = parsedRowsByKey.get(key)
+    if (existingRow) {
+      existingRow.qtyTon += resolvedQtyTon
+      existingRow.remark = mergeRemarks(existingRow.remark, remark)
       continue
     }
-    seen.add(key)
-    parsedRows.push({ rowNumber, key, master, outboundDate, qtyTon: resolvedQtyTon, remark, overwriteCount: 0 })
+    const parsedRow = { rowNumber, key, master, outboundDate, qtyTon: resolvedQtyTon, remark, overwriteCount: 0 }
+    parsedRowsByKey.set(key, parsedRow)
+    parsedRows.push(parsedRow)
   }
 
   for (const row of parsedRows) {

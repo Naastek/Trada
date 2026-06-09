@@ -51,6 +51,16 @@ async function arrivalDateCustomerOrderWorkbook(): Promise<Buffer> {
   return Buffer.from(buffer)
 }
 
+async function duplicateBusinessKeyCustomerOrderWorkbook(): Promise<Buffer> {
+  const workbook = new ExcelJS.Workbook()
+  const sheet = workbook.addWorksheet('客户订单')
+  sheet.addRow(['仓库名称', 'SKU 名称', '到货DC', '出库日期', '到货日期', '订单箱数', '订单吨数', '备注'])
+  sheet.addRow(['上海仓', '土维艺起酥油', '杭州库', '', '2026-05-08', 1000, 16, '第一批'])
+  sheet.addRow(['上海仓', '土维艺起酥油', '松江库', '', '2026-05-08', 20, 0.32, '补充批'])
+  const buffer = await workbook.xlsx.writeBuffer()
+  return Buffer.from(buffer)
+}
+
 function parseBinary(response: request.Response, callback: (error: Error | null, body: Buffer) => void) {
   response.setEncoding('binary')
   let data = ''
@@ -158,6 +168,39 @@ describe('customer order xlsx import', () => {
     }))).toEqual([
       { outbound_date: '2026-05-07', qty_ton: 1.6, box_qty: 100, remark: '按吨数优先' },
       { outbound_date: '2026-05-09', qty_ton: 0.16, box_qty: 10, remark: '按箱数换算' },
+    ])
+  })
+
+  it('merges duplicate warehouse SKU outbound-date rows after ignoring arrival DC', async () => {
+    const { pool } = await createSeededTestApp()
+
+    const result = await confirmActualPickupImport(
+      productionLikePool(pool),
+      'USER-ADMIN',
+      'CUST-001',
+      await duplicateBusinessKeyCustomerOrderWorkbook(),
+    )
+
+    expect(result.summary).toMatchObject({
+      totalRows: 2,
+      importRows: 1,
+      errorRows: 0,
+    })
+    const rows = await pool.query<{ outbound_date: Date | string; qty_ton: string; box_qty: number; remark: string | null }>(
+      `select outbound_date, qty_ton::text, box_qty, remark
+       from actual_pickups
+       where customer_id = 'CUST-001'
+         and warehouse_id = 'WH-001'
+         and product_id = 'SKU-001'
+         and outbound_date = '2026-05-07'`,
+    )
+    expect(rows.rows.map((row) => ({
+      outbound_date: row.outbound_date instanceof Date ? row.outbound_date.toISOString().slice(0, 10) : String(row.outbound_date).slice(0, 10),
+      qty_ton: Number(row.qty_ton),
+      box_qty: Number(row.box_qty),
+      remark: row.remark,
+    }))).toEqual([
+      { outbound_date: '2026-05-07', qty_ton: 16.32, box_qty: 1020, remark: '第一批；补充批' },
     ])
   })
 
