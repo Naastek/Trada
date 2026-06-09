@@ -64,12 +64,18 @@ export function OutboundRegistrationPage({
   const [importPreview, setImportPreview] = useState<PickupImportPreview | null>(null)
   const [importBusy, setImportBusy] = useState(false)
   const [editingOrder, setEditingOrder] = useState<EditableOrder | null>(null)
+  const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>([])
   const rows = useMemo(
     () => data.actualPickups
       .filter((row) => row.customerId === customerId)
       .sort((left, right) => `${right.outboundDate}${right.createdAt}`.localeCompare(`${left.outboundDate}${left.createdAt}`)),
     [customerId, data.actualPickups],
   )
+  const visibleOrderIds = useMemo(() => rows.map((row) => row.id), [rows])
+  const visibleOrderIdSet = useMemo(() => new Set(visibleOrderIds), [visibleOrderIds])
+  const selectedOrderIdSet = useMemo(() => new Set(selectedOrderIds), [selectedOrderIds])
+  const selectedVisibleOrderIds = selectedOrderIds.filter((id) => visibleOrderIdSet.has(id))
+  const allVisibleSelected = visibleOrderIds.length > 0 && selectedVisibleOrderIds.length === visibleOrderIds.length
   const tableRows = useMemo<OrderTableRow[]>(() => {
     if (editingOrder?.id !== null) return rows
     return [
@@ -102,6 +108,13 @@ export function OutboundRegistrationPage({
     }
   }, [customerOptions, customerId])
 
+  useEffect(() => {
+    setSelectedOrderIds((current) => {
+      const next = current.filter((id) => visibleOrderIdSet.has(id))
+      return next.length === current.length ? current : next
+    })
+  }, [visibleOrderIdSet])
+
   function payload(value: OrderEditForm, selectedCustomerId = customerId) {
     return { customerId: selectedCustomerId, ...value }
   }
@@ -122,6 +135,7 @@ export function OutboundRegistrationPage({
       }
       await reload()
       setEditingOrder(null)
+      if (editingOrder.id === null) setSelectedOrderIds([])
       setMessage(editingOrder.id === null ? '客户订单已新增' : '客户订单已更新')
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '保存失败')
@@ -141,12 +155,49 @@ export function OutboundRegistrationPage({
     try {
       await deleteJson(`/api/customer-orders/${id}`)
       await reload()
+      setSelectedOrderIds((current) => current.filter((selectedId) => selectedId !== id))
       setMessage('客户订单已删除')
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '删除失败')
     } finally {
       setBusy(false)
     }
+  }
+
+  async function bulkDeleteOrders() {
+    if (!selectedVisibleOrderIds.length) return
+    if (!window.confirm(`确认删除 ${selectedVisibleOrderIds.length} 条客户订单？`)) return
+    setMessage('')
+    setBusy(true)
+    try {
+      const result = await requestJson<{ deletedCount: number }>('/api/customer-orders/bulk-delete', {
+        method: 'POST',
+        body: JSON.stringify({ ids: selectedVisibleOrderIds }),
+      })
+      await reload()
+      setSelectedOrderIds([])
+      setMessage(`已删除 ${result.deletedCount} 条客户订单`)
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '批量删除失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function toggleOrderSelection(id: string) {
+    setSelectedOrderIds((current) => (
+      current.includes(id)
+        ? current.filter((selectedId) => selectedId !== id)
+        : [...current, id]
+    ))
+  }
+
+  function toggleAllOrders() {
+    setSelectedOrderIds((current) => (
+      allVisibleSelected
+        ? current.filter((id) => !visibleOrderIdSet.has(id))
+        : Array.from(new Set([...current, ...visibleOrderIds]))
+    ))
   }
 
   function importFormData() {
@@ -188,6 +239,7 @@ export function OutboundRegistrationPage({
         body: importFormData(),
       })
       await reload()
+      setSelectedOrderIds([])
       setShowImportModal(false)
       setImportFile(null)
       setImportPreview(null)
@@ -224,6 +276,7 @@ export function OutboundRegistrationPage({
 
   function startCreate() {
     const products = customerProducts(data, customerId)
+    setSelectedOrderIds([])
     setEditingOrder({
       id: null,
       customerId,
@@ -372,6 +425,7 @@ export function OutboundRegistrationPage({
           onChange={(nextCustomerId) => {
             setCustomerId(nextCustomerId)
             setEditingOrder(null)
+            setSelectedOrderIds([])
           }}
         />
         <Panel
@@ -389,6 +443,29 @@ export function OutboundRegistrationPage({
             </>
           )}
         >
+          <div className="toolbar table-toolbar toolbar--between">
+            <label className="bulk-select">
+              <input
+                className="row-checkbox"
+                type="checkbox"
+                aria-label="选择全部订单"
+                checked={allVisibleSelected}
+                disabled={!visibleOrderIds.length || Boolean(editingOrder)}
+                onChange={toggleAllOrders}
+              />
+              已选择 {selectedVisibleOrderIds.length} / {visibleOrderIds.length} 条
+            </label>
+            <div className="bulk-actions">
+              <button
+                className="secondary-button"
+                type="button"
+                disabled={!selectedVisibleOrderIds.length || busy || Boolean(editingOrder)}
+                onClick={() => void bulkDeleteOrders()}
+              >
+                <Trash2 size={15} />删除所选订单
+              </button>
+            </div>
+          </div>
           <DataTable
             rows={tableRows as unknown as Record<string, unknown>[]}
             rowClassName={(row) => {
@@ -397,6 +474,24 @@ export function OutboundRegistrationPage({
               return order.isExpired ? 'data-row--muted' : undefined
             }}
             columns={[
+              {
+                key: 'select',
+                title: '选择',
+                render: (row) => {
+                  const order = row as unknown as OrderTableRow
+                  if (order.isNew) return '-'
+                  return (
+                    <input
+                      className="row-checkbox"
+                      type="checkbox"
+                      aria-label={`选择订单 ${order.id}`}
+                      checked={selectedOrderIdSet.has(order.id)}
+                      disabled={Boolean(editingOrder)}
+                      onChange={() => toggleOrderSelection(order.id)}
+                    />
+                  )
+                },
+              },
               { key: 'date', title: '出货日期', render: (row) => editableDate(row as unknown as OrderTableRow) },
               { key: 'customer', title: '客户', render: (row) => customerName(data, String(row.customerId)) },
               { key: 'warehouse', title: '港口大仓', render: (row) => editableWarehouse(row as unknown as OrderTableRow) },

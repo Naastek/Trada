@@ -6,6 +6,7 @@ import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
 import {
   createCustomerOrder,
   deleteCustomerOrder,
+  deleteCustomerOrders,
   getActualPickupFeasibility,
   listActualPickups,
   updateCustomerOrder,
@@ -133,6 +134,21 @@ export function createActualPickupRoutes() {
       response.json(await withAutomaticCalculation(request, {
         row: await updateCustomerOrder(request.pool, request.currentUser?.id, String(request.params.id), request.body ?? {}),
       }))
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  router.post('/customer-orders/bulk-delete', ...manage, async (request, response, next) => {
+    try {
+      const ids = Array.isArray(request.body?.ids)
+        ? request.body.ids.map((id: unknown) => String(id ?? '').trim()).filter(Boolean)
+        : []
+      if (!ids.length) badRequest('请选择要删除的客户订单')
+      for (const id of ids) {
+        await assertCurrentOrderCustomerScope(request, id)
+      }
+      response.json(await withAutomaticCalculation(request, await deleteCustomerOrders(request.pool, request.currentUser?.id, ids)))
     } catch (error) {
       next(error)
     }

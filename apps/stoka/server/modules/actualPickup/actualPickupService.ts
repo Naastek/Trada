@@ -341,6 +341,16 @@ export async function deleteCustomerOrder(pool: Queryable, userId: string | unde
   })
 }
 
+export async function deleteCustomerOrders(pool: Queryable, userId: string | undefined, ids: string[]) {
+  return withTransaction(pool, async (client) => {
+    const rows = []
+    for (const id of ids) {
+      rows.push(await deleteCustomerOrder(client, userId, id))
+    }
+    return { deletedCount: rows.length, rows }
+  })
+}
+
 export async function cancelActualPickup(pool: Queryable, userId: string | undefined, id: string) {
   const row = await pool.query<ActualPickupRow>('select * from actual_pickups where id = $1', [id])
   const current = row.rows[0]

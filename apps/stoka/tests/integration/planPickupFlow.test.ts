@@ -305,6 +305,37 @@ describe('customer plan and customer order flow', () => {
     expect(listed.body.rows.some((row: { id: string }) => row.id === 'ORDER-EDITABLE')).toBe(false)
   })
 
+  it('bulk deletes selected customer orders', async () => {
+    const { app } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    for (const id of ['ORDER-BULK-1', 'ORDER-BULK-2', 'ORDER-BULK-KEEP']) {
+      await agent
+        .post('/api/customer-orders')
+        .send({
+          id,
+          customerId: 'CUST-001',
+          warehouseId: 'WH-001',
+          productId: 'SKU-001',
+          outboundDate: id === 'ORDER-BULK-1' ? '2026-06-10' : id === 'ORDER-BULK-2' ? '2026-06-11' : '2026-06-12',
+          qtyTon: '8.000',
+        })
+        .expect(201)
+    }
+
+    const deleted = await agent
+      .post('/api/customer-orders/bulk-delete')
+      .send({ ids: ['ORDER-BULK-1', 'ORDER-BULK-2'] })
+      .expect(200)
+
+    expect(deleted.body).toMatchObject({ deletedCount: 2 })
+    const listed = await agent.get('/api/customer-orders').expect(200)
+    const ids = listed.body.rows.map((row: { id: string }) => row.id)
+    expect(ids).not.toContain('ORDER-BULK-1')
+    expect(ids).not.toContain('ORDER-BULK-2')
+    expect(ids).toContain('ORDER-BULK-KEEP')
+  })
+
   it('marks customer orders before the system date as expired', async () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)

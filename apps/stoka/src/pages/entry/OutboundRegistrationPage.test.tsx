@@ -39,6 +39,14 @@ const pickupRow: ActualPickupRow = {
   remark: null,
 }
 
+const secondPickupRow: ActualPickupRow = {
+  ...pickupRow,
+  id: 'PICKUP-002',
+  outboundDate: '2026-05-06',
+  qtyTon: '8.000',
+  boxQty: 80,
+}
+
 const data: AppData = {
   ...emptyData,
   customers: [{ id: 'CUST-001', customer_code: 'CUST-001', customer_name: '塔斯汀' }],
@@ -246,6 +254,41 @@ describe('OutboundRegistrationPage', () => {
       expect(fetchMock).toHaveBeenCalledWith(
         expect.stringContaining('/api/customer-orders/import/confirm?customerId=CUST-002'),
         expect.objectContaining({ method: 'POST' }),
+      )
+    })
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('bulk deletes selected customer orders from the records table', async () => {
+    const user = userEvent.setup()
+    const bulkData: AppData = {
+      ...data,
+      actualPickups: [pickupRow, secondPickupRow],
+    }
+    const fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      const href = String(url)
+      if (href.endsWith('/api/customer-orders/bulk-delete') && init?.method === 'POST') {
+        return jsonResponse({ deletedCount: 2, rows: [] })
+      }
+      return jsonResponse({ rows: [] })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const reload = vi.fn(async () => undefined)
+
+    render(<OutboundRegistrationPage data={bulkData} reload={reload} />)
+
+    await user.click(screen.getByRole('checkbox', { name: '选择订单 PICKUP-001' }))
+    await user.click(screen.getByRole('checkbox', { name: '选择订单 PICKUP-002' }))
+    await user.click(screen.getByRole('button', { name: '删除所选订单' }))
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('/api/customer-orders/bulk-delete'),
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({ ids: ['PICKUP-001', 'PICKUP-002'] }),
+        }),
       )
     })
     expect(reload).toHaveBeenCalledTimes(1)
