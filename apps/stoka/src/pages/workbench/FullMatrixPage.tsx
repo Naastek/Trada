@@ -275,6 +275,14 @@ function statusLabel(status: MatrixStatus) {
   }[status]
 }
 
+function riskBadgeLabel(cell: FullMatrixCell) {
+  if (cell.riskLevel === 'P0') return '紧急'
+  if (cell.riskLevel === 'P1') return '风险'
+  if (cell.riskLevel === 'P2') return '关注'
+  if (cell.riskLevel === 'P3') return '观察'
+  return statusLabel(cell.status)
+}
+
 function metricValue(cell: FullMatrixCell, metric: MatrixMetric) {
   if (metric === 'demand') return `${ton(cell.projectedDemandQtyTon)} 吨`
   if (metric === 'planned') return `${ton(cell.plannedQtyTon)} 吨`
@@ -286,11 +294,33 @@ function metricValue(cell: FullMatrixCell, metric: MatrixMetric) {
 function metricLabel(metric: MatrixMetric) {
   return {
     demand: '客户需求',
-    projected: '预测余量',
+    projected: '期末余量',
     planned: '计划量',
     shortage: '缺口',
     alerts: '预警',
   }[metric]
+}
+
+function demandSourceText(cell: FullMatrixCell) {
+  const orderQty = n(cell.customerOrderQtyTon)
+  const plannedQty = n(cell.plannedQtyTon)
+  const uncoveredPlannedQty = n(cell.uncoveredPlannedQtyTon)
+  if (orderQty > 0 && uncoveredPlannedQty > 0) {
+    return `订单 ${ton(cell.customerOrderQtyTon)} 吨 + 未下单 ${ton(cell.uncoveredPlannedQtyTon)} 吨`
+  }
+  if (orderQty > 0 && plannedQty > 0) {
+    return `订单 ${ton(cell.customerOrderQtyTon)} 吨覆盖计划`
+  }
+  if (orderQty > 0) {
+    return `订单 ${ton(cell.customerOrderQtyTon)} 吨`
+  }
+  if (uncoveredPlannedQty > 0) {
+    return `未下单计划 ${ton(cell.uncoveredPlannedQtyTon)} 吨`
+  }
+  if (plannedQty > 0) {
+    return '计划已覆盖'
+  }
+  return '无需求'
 }
 
 function cellContext(row: FullMatrixRow, cell: FullMatrixCell): FullMatrixContext {
@@ -350,7 +380,7 @@ export function FullMatrixPage({
   }))
   const productOptions = activeProducts(data).map((product) => ({
     value: product.id,
-    label: `${product.product_name} (${product.product_code})`,
+    label: product.product_name,
   }))
   const warehouseOptions = activeWarehouses(data).map((warehouse) => ({
     value: warehouse.id,
@@ -370,16 +400,16 @@ export function FullMatrixPage({
       <div className="stack">
         <StatGrid
           stats={[
-            { label: '周期', value: periodLabel, description: `${displayDate(from)} 至 ${displayDate(to)}` },
+            { label: '周期', value: periodLabel, description: grain === 'week' ? '周视图' : '日视图' },
             { label: '组合', value: summary.comboCount, description: matrix.truncated ? `已截取 ${rows.length} / ${matrix.totalRowCount}` : `共 ${matrix.totalRowCount} 个组合` },
             { label: '风险组合', value: summary.riskComboCount, tone: summary.riskComboCount > 0 ? 'danger' : 'ok' },
-            { label: 'P0/P1', value: summary.p0p1ComboCount, tone: summary.p0p1ComboCount > 0 ? 'danger' : 'ok' },
-            { label: '最低预测余量', value: summary.lowestProjectedBalanceQtyTon ? `${ton(summary.lowestProjectedBalanceQtyTon)} 吨` : '-' },
+            { label: '高风险', value: summary.p0p1ComboCount, tone: summary.p0p1ComboCount > 0 ? 'danger' : 'ok', description: '紧急/风险状态' },
+            { label: '最低期末余量', value: summary.lowestProjectedBalanceQtyTon ? `${ton(summary.lowestProjectedBalanceQtyTon)} 吨` : '-', description: '库存+入仓-需求' },
             { label: '最早断货', value: summary.earliestStockoutDate ? displayDate(summary.earliestStockoutDate) : '不断货' },
           ]}
         />
 
-        <Panel title="筛选" hint={matrix.planPostingMode === 'plan_start_date' ? '计划开始日归集' : undefined}>
+        <Panel title="筛选" hint={matrix.planPostingMode === 'plan_start_date' ? '需求=订单+未下单计划，期末余量=库存+入仓-需求' : undefined}>
           <div className="full-matrix-filters">
             <Field label="开始" type="date" value={from} onChange={setFrom} />
             <Field label="结束" type="date" value={to} onChange={setTo} />
@@ -390,7 +420,7 @@ export function FullMatrixPage({
               emptyLabel="请选择"
               options={[
                 { value: 'demand', label: '客户需求' },
-                { value: 'projected', label: '预测余量' },
+                { value: 'projected', label: '期末余量' },
                 { value: 'planned', label: '计划量' },
                 { value: 'shortage', label: '缺口' },
                 { value: 'alerts', label: '预警' },
@@ -413,7 +443,7 @@ export function FullMatrixPage({
               <span>只看风险</span>
             </label>
             <MultiSelectField label="客户" values={customerIds} options={customerOptions} onChange={setCustomerIds} />
-            <MultiSelectField label="SKU" values={productIds} options={productOptions} onChange={setProductIds} />
+            <MultiSelectField label="产品" values={productIds} options={productOptions} onChange={setProductIds} />
             <MultiSelectField label="大仓" values={warehouseIds} options={warehouseOptions} onChange={setWarehouseIds} />
           </div>
         </Panel>
@@ -427,12 +457,13 @@ export function FullMatrixPage({
             <table className="full-matrix-table" aria-label="全盘透视矩阵">
               <thead>
                 <tr>
-                  <th>客户 / SKU / 大仓</th>
-                  <th>当前</th>
+                  <th className="full-matrix-sticky full-matrix-sticky--customer">客户</th>
+                  <th className="full-matrix-sticky full-matrix-sticky--product">产品</th>
+                  <th className="full-matrix-sticky full-matrix-sticky--warehouse">大仓</th>
+                  <th className="full-matrix-sticky full-matrix-sticky--current">当前</th>
                   {periods.map((period) => (
                     <th key={period.key}>
                       <strong>{period.label}</strong>
-                      <span>{displayDateRange(period.start, period.end)}</span>
                     </th>
                   ))}
                 </tr>
@@ -440,13 +471,16 @@ export function FullMatrixPage({
               <tbody>
                 {rows.map((row) => (
                   <tr key={row.rowKey}>
-                    <th scope="row">
+                    <th className="full-matrix-dimension full-matrix-sticky full-matrix-sticky--customer" scope="row">
                       <strong>{row.customerName}</strong>
-                      <span>{row.productName}</span>
-                      <span>{row.productCode}</span>
-                      <span>{row.warehouseName}</span>
                     </th>
-                    <td className="full-matrix-current">
+                    <td className="full-matrix-dimension full-matrix-sticky full-matrix-sticky--product">
+                      <strong>{row.productName}</strong>
+                    </td>
+                    <td className="full-matrix-dimension full-matrix-sticky full-matrix-sticky--warehouse">
+                      <strong>{row.warehouseName}</strong>
+                    </td>
+                    <td className="full-matrix-current full-matrix-sticky full-matrix-sticky--current">
                       <strong>{ton(row.currentInventoryQtyTon)} 吨</strong>
                       <span>日耗 {ton(row.dailyConsumptionQtyTon)} 吨</span>
                       <span>{row.currentRunwayDays === null ? '周转 -' : `周转 ${row.currentRunwayDays} 天`}</span>
@@ -454,10 +488,9 @@ export function FullMatrixPage({
                     {periods.map((period) => {
                       const cell = row.cells[period.key]
                       if (!cell) return <td key={period.key} className="full-matrix-empty">-</td>
-                      const plannedQty = n(cell.plannedQtyTon)
-                      const orderQty = n(cell.customerOrderQtyTon)
                       const shortageQty = n(cell.shortageQtyTon)
                       const demandLabel = `客户需求 ${ton(cell.projectedDemandQtyTon)} 吨`
+                      const sourceLabel = demandSourceText(cell)
                       return (
                         <td key={period.key}>
                           <button
@@ -466,24 +499,23 @@ export function FullMatrixPage({
                             aria-label={[
                               row.customerName,
                               row.productName,
-                              row.productCode,
                               row.warehouseName,
                               displayDateRange(cell.periodStart, cell.periodEnd),
                               demandLabel,
-                              `订单 ${ton(cell.customerOrderQtyTon)} 吨`,
-                              `计划 ${ton(cell.plannedQtyTon)} 吨`,
-                              `余量 ${ton(cell.projectedBalanceQtyTon)} 吨`,
+                              `来源 ${sourceLabel}`,
+                              `期末余量 ${ton(cell.projectedBalanceQtyTon)} 吨`,
                             ].join(' · ')}
                             onClick={() => setSelected({ row, cell })}
                           >
                             <span className="full-matrix-cell__top">
                               <strong>{metricValue(cell, metric)}</strong>
-                              <em>{cell.riskLevel ?? statusLabel(cell.status)}</em>
+                              <em>{riskBadgeLabel(cell)}</em>
                             </span>
-                            <span>{metricLabel(metric)} · 余量 {ton(cell.projectedBalanceQtyTon)} 吨</span>
-                            <span className="full-matrix-cell__demand">{demandLabel}</span>
-                            <span>订单 {ton(cell.customerOrderQtyTon)} 吨 · 计划 {ton(cell.plannedQtyTon)} 吨</span>
-                            {plannedQty > orderQty ? <span>未下单计划 {ton(cell.uncoveredPlannedQtyTon)} 吨</span> : null}
+                            <span className="full-matrix-cell__label">{metricLabel(metric)}</span>
+                            <span className="full-matrix-cell__demand">
+                              {metric === 'demand' ? `来源 ${sourceLabel}` : `需求 ${ton(cell.projectedDemandQtyTon)} 吨 · ${sourceLabel}`}
+                            </span>
+                            <span>期末余量 {ton(cell.projectedBalanceQtyTon)} 吨</span>
                             {shortageQty > 0 ? <span>缺口 {ton(cell.shortageQtyTon)} 吨</span> : null}
                             {cell.openAlertCount > 0 ? <span>预警 {cell.openAlertCount}</span> : null}
                           </button>
@@ -500,7 +532,7 @@ export function FullMatrixPage({
 
       <DrillDrawer
         open={Boolean(selected)}
-        title={selected ? `${selected.row.customerName} / ${selected.row.productName} (${selected.row.productCode}) / ${selected.row.warehouseName}` : '全盘透视明细'}
+        title={selected ? `${selected.row.customerName} / ${selected.row.productName} / ${selected.row.warehouseName}` : '全盘透视明细'}
         onClose={() => setSelected(null)}
       >
         {selected ? (
@@ -509,13 +541,19 @@ export function FullMatrixPage({
               <div><span>周期</span><strong>{displayDateRange(selected.cell.periodStart, selected.cell.periodEnd)}</strong></div>
               <div><span>当前库存</span><strong>{ton(selected.row.currentInventoryQtyTon)} 吨</strong></div>
               <div><span>客户需求</span><strong>{ton(selected.cell.projectedDemandQtyTon)} 吨</strong></div>
+              <div><span>需求来源</span><strong>{demandSourceText(selected.cell)}</strong></div>
               <div><span>计划量</span><strong>{ton(selected.cell.plannedQtyTon)} 吨</strong></div>
               <div><span>未下单计划</span><strong>{ton(selected.cell.uncoveredPlannedQtyTon)} 吨</strong></div>
               <div><span>安全计划</span><strong>{ton(selected.cell.bufferedPlannedQtyTon)} 吨</strong></div>
               <div><span>客户订单</span><strong>{ton(selected.cell.customerOrderQtyTon)} 吨</strong></div>
-              <div><span>预测余量</span><strong>{ton(selected.cell.projectedBalanceQtyTon)} 吨</strong></div>
+              <div><span>期末余量</span><strong>{ton(selected.cell.projectedBalanceQtyTon)} 吨</strong></div>
               <div><span>缺口</span><strong>{ton(selected.cell.shortageQtyTon)} 吨</strong></div>
               <div><span>未处理预警</span><strong>{selected.cell.openAlertCount}</strong></div>
+            </div>
+            <div className="full-matrix-drawer-note">
+              <strong>口径</strong>
+              <span>客户需求按订单加未下单计划计算，避免订单和计划重复扣减。</span>
+              <span>期末余量按期初库存加入仓、再扣客户需求计算。</span>
             </div>
             <div className="page-actions">
               <button className="secondary-button" type="button" onClick={() => onOpenShortage(cellContext(selected.row, selected.cell))}>

@@ -432,9 +432,9 @@ describe('App account management', () => {
     expect(await screen.findByText('6 周')).toBeInTheDocument()
     const matrix = screen.getByRole('table', { name: '全盘透视矩阵' })
     expect(within(matrix).queryByText('SKU-001')).not.toBeInTheDocument()
-    expect(within(matrix).getByText('客户需求')).toBeInTheDocument()
+    expect(within(matrix).getAllByText('客户需求').length).toBeGreaterThan(0)
     expect(within(matrix).getByText('来源 未下单计划 300 吨')).toBeInTheDocument()
-    expect(within(matrix).getByText('期末余量 -100 吨')).toBeInTheDocument()
+    expect(within(matrix).getAllByText('期末余量 -100 吨').length).toBeGreaterThan(0)
     expect(within(matrix).getByText('W25 06-15~06-21')).toBeInTheDocument()
 
     const planCellButton = within(matrix).getByText('来源 未下单计划 300 吨').closest('button')

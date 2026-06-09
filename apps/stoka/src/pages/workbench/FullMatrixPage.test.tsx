@@ -124,17 +124,20 @@ describe('FullMatrixPage', () => {
     await waitFor(() => {
       expect(screen.getByLabelText('指标')).toHaveValue('demand')
     })
-    expect(within(table).getByText('SKU-001')).toBeInTheDocument()
+    expect(within(table).queryByText('SKU-001')).not.toBeInTheDocument()
+    expect(within(table).getByRole('columnheader', { name: '客户' })).toBeInTheDocument()
+    expect(within(table).getByRole('columnheader', { name: '产品' })).toBeInTheDocument()
+    expect(within(table).getByRole('columnheader', { name: '大仓' })).toBeInTheDocument()
     expect(demandCell).toHaveAccessibleName(/起酥油/)
-    expect(demandCell).toHaveAccessibleName(/SKU-001/)
     expect(demandCell).toHaveAccessibleName(/南沙仓/)
     expect(demandCell).toHaveAccessibleName(/2026\/06\/01 至 2026\/06\/07/)
-    expect(demandCell).toHaveTextContent('客户需求 300 吨')
+    expect(demandCell).toHaveTextContent('300 吨')
+    expect(demandCell).toHaveTextContent('客户需求')
     expect(demandCell).toHaveTextContent('订单 80 吨')
-    expect(demandCell).toHaveTextContent('计划 300 吨')
-    expect(demandCell).toHaveTextContent('余量 -100 吨')
-    expect(demandCell).toHaveTextContent('未下单计划 220 吨')
+    expect(demandCell).toHaveTextContent('未下单 220 吨')
+    expect(demandCell).toHaveTextContent('期末余量 -100 吨')
     expect(demandCell).toHaveTextContent('缺口 100 吨')
+    expect(within(demandCell).queryAllByText('客户需求')).toHaveLength(1)
   })
 
   it('keeps customer demand details visible after switching matrix metric', async () => {
@@ -153,10 +156,11 @@ describe('FullMatrixPage', () => {
     fireEvent.change(screen.getByLabelText('指标'), { target: { value: 'projected' } })
 
     const projectedCell = screen.getByRole('button', { name: /塔斯汀.*客户需求 300 吨/ })
-    expect(projectedCell).toHaveTextContent('预测余量 · 余量 -100 吨')
-    expect(projectedCell).toHaveTextContent('客户需求 300 吨')
+    expect(projectedCell).toHaveTextContent('-100 吨')
+    expect(projectedCell).toHaveTextContent('期末余量')
+    expect(projectedCell).toHaveTextContent('需求 300 吨')
     expect(projectedCell).toHaveTextContent('订单 80 吨')
-    expect(projectedCell).toHaveTextContent('计划 300 吨')
+    expect(projectedCell).toHaveTextContent('未下单 220 吨')
   })
 
   it('uses searchable filter chips instead of native multi-select boxes', async () => {
@@ -182,9 +186,9 @@ describe('FullMatrixPage', () => {
 
     expect(screen.getByRole('button', { name: '移除客户 塔斯汀' })).toBeInTheDocument()
 
-    await user.type(screen.getByRole('combobox', { name: '搜索SKU' }), '起')
+    await user.type(screen.getByRole('combobox', { name: '搜索产品' }), '起')
     await user.keyboard('{Enter}')
-    expect(screen.getByRole('button', { name: '移除SKU 起酥油 (SKU-001)' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '移除产品 起酥油' })).toBeInTheDocument()
 
     await waitFor(() => {
       expect(fetchMock.mock.calls.some(([input]) => String(input).includes('customerIds=CUST-001'))).toBe(true)
