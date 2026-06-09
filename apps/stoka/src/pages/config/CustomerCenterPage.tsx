@@ -269,33 +269,41 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
     )
   }
 
-  function renderSubstitutionCard(draft: AcceptedProductDraft) {
+  function renderSupplyPriorityCard(draft: AcceptedProductDraft) {
     const product = productById.get(draft.productId) ?? productFallback(draft.productId)
     const candidates = sameFamilyProducts(draft.productId, acceptedDrafts)
     const candidateIds = new Set(candidates.map((row) => row.id))
     const orderedSubstitutes = draft.substituteProductIds.filter((productId) => candidateIds.has(productId))
 
     return (
-      <fieldset className="substitution-card" key={draft.productId} aria-label={`${product.product_name} 替代供应`}>
+      <fieldset className="substitution-card" key={draft.productId} aria-label={`${product.product_name} 供应优先级`}>
         <legend>
-          <span>{product.product_name}</span>
+          <span>主要产品：{product.product_name}</span>
           <small>{product.product_family}</small>
         </legend>
+        <p className="substitution-card__hint">
+          客户计划选择这个产品时，系统先使用主要产品库存；主要产品不足时，才按下面顺序使用替代产品库存。
+        </p>
         <div className="substitution-candidates">
           {candidates.length ? candidates.map((candidate) => (
             <label className="substitution-candidate" key={candidate.id}>
               <input
-                aria-label={`${candidate.product_name} 可供${product.product_name}`}
+                aria-label={`${candidate.product_name} 作为${product.product_name}库存不足时的替代产品`}
                 type="checkbox"
                 checked={orderedSubstitutes.includes(candidate.id)}
                 onChange={() => toggleSubstituteProduct(draft.productId, candidate.id, setAcceptedDrafts)}
               />
               <span>{candidate.product_name}</span>
             </label>
-          )) : <span className="muted">无同系列已选 SKU</span>}
+          )) : <span className="muted">产品池里还没有其他同系列产品可作为替代产品</span>}
         </div>
         <div className="substitution-order-list">
-          {orderedSubstitutes.length ? orderedSubstitutes.map((substituteProductId) => {
+          <div className="substitution-order-item substitution-order-item--primary">
+            <span className="substitution-rank">第 1 顺位</span>
+            <span>{product.product_name}</span>
+            <small>主要产品</small>
+          </div>
+          {orderedSubstitutes.length ? orderedSubstitutes.map((substituteProductId, index) => {
             const substitute = productById.get(substituteProductId) ?? productFallback(substituteProductId)
             return (
               <div
@@ -318,10 +326,11 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
                 }}
               >
                 <GripVertical size={14} aria-hidden="true" />
+                <span className="substitution-rank">第 {index + 2} 顺位</span>
                 <span>{substitute.product_name}</span>
               </div>
             )
-          }) : <span className="muted">未指定替代来源</span>}
+          }) : <span className="muted">未指定替代产品；主要产品库存不足时不会使用其他产品库存</span>}
         </div>
       </fieldset>
     )
@@ -343,7 +352,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
             <Field label="客户名称" required value={customerForm.customerName} onChange={(customerNameValue) => setCustomerForm({ ...customerForm, customerName: customerNameValue })} />
             {!editingCustomerId ? (
               <div className="form-summary form-summary--full">
-                <span>初始供应 SKU</span>
+                <span>初始产品池</span>
                 {renderProductPool(guidedProductDrafts, setGuidedProductDrafts)}
               </div>
             ) : null}
@@ -354,7 +363,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
           </form>
         </Modal>
         <div className="customer-center-layout">
-          <Panel title="客户" hint="选择客户后维护该客户的供应 SKU、替代供应和分摊模板">
+          <Panel title="客户" hint="选择客户后维护该客户的产品池、供应优先级和分摊模板">
             <div className="customer-selector-stack">
               <SelectField
                 label="当前客户"
@@ -364,8 +373,8 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
                 options={data.customers.map((row) => ({ value: row.id, label: row.customer_name }))}
               />
               <div className="customer-summary-strip">
-                <span>供应 SKU <strong>{selectedBindings.length}</strong></span>
-                <span>替代链 <strong>{acceptedDrafts.reduce((sum, draft) => sum + draft.substituteProductIds.length, 0)}</strong></span>
+                <span>产品池 <strong>{selectedBindings.length}</strong></span>
+                <span>替代产品 <strong>{acceptedDrafts.reduce((sum, draft) => sum + draft.substituteProductIds.length, 0)}</strong></span>
                 <span>模板 <strong>{selectedTemplates.length}</strong></span>
               </div>
               <DataTable
@@ -388,17 +397,17 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
             </div>
           </Panel>
           <div className="customer-center-detail">
-            <Panel title={selectedCustomer ? `${selectedCustomer.customer_name} 产品池` : '产品池'} hint="勾选当前正在供应给该客户的 SKU">
+            <Panel title={selectedCustomer ? `${selectedCustomer.customer_name} 产品池` : '产品池'} hint="勾选这个客户可以使用的主要产品和可作为替代的同系列产品">
               {renderProductPool(acceptedDrafts, setAcceptedDrafts)}
               <div className="form-actions form-actions--inline">
                 <button className="secondary-button" type="button" disabled={!selectedCustomerId} onClick={() => void saveAcceptedProducts()}><Check size={15} />保存认可产品</button>
               </div>
             </Panel>
-            <Panel title="替代供应顺序" hint="每个需求 SKU 单独指定同系列供应 SKU；拖动已选项调整使用顺序">
+            <Panel title="供应优先级" hint="每个主要产品单独配置替代产品；第 1 顺位固定为主要产品，主要产品不足时才按后续顺位使用替代产品库存">
               <div className="substitution-card-grid">
                 {acceptedDrafts.length
-                  ? acceptedDrafts.map((draft) => renderSubstitutionCard(draft))
-                  : <div className="empty-cell">请先在产品池选择 SKU</div>}
+                  ? acceptedDrafts.map((draft) => renderSupplyPriorityCard(draft))
+                  : <div className="empty-cell">请先在产品池选择产品</div>}
               </div>
             </Panel>
             <Panel title={selectedCustomer ? `${selectedCustomer.customer_name} 分摊模板` : '分摊模板'} hint="模板在客户计划页的管理弹窗维护；这里仅展示当前客户可用模板">

@@ -1864,12 +1864,12 @@ describe('App account management', () => {
 
     expect(await screen.findByRole('heading', { name: '客户计划' })).toBeInTheDocument()
     expect(screen.getByLabelText('需求首选 SKU')).toBeInTheDocument()
-    expect(screen.getByText(/当前客户指定替代供应：紫维艺起酥油/)).toBeInTheDocument()
-    expect(screen.getByText(/不足时按该顺序使用替代供应/)).toBeInTheDocument()
-    expect(screen.queryByText(/当前客户指定替代供应：.*同系列不可替代起酥油/)).not.toBeInTheDocument()
+    expect(screen.getByText(/当前客户供应优先级：主要产品 土维艺起酥油，替代产品 紫维艺起酥油/)).toBeInTheDocument()
+    expect(screen.getByText(/不足时按该顺序使用替代产品库存/)).toBeInTheDocument()
+    expect(screen.queryByText(/当前客户供应优先级：.*同系列不可替代起酥油/)).not.toBeInTheDocument()
 
     await userEvent.selectOptions(screen.getByLabelText('需求首选 SKU'), 'SKU-003')
-    expect(screen.getByText('当前客户未为此 SKU 指定替代供应，计算只使用需求首选 SKU。')).toBeInTheDocument()
+    expect(screen.getByText('当前客户未为此主要产品指定替代产品，计算只使用主要产品库存。')).toBeInTheDocument()
 
     await userEvent.click(screen.getByLabelText('编辑计划'))
     expect(screen.getByLabelText('编辑需求首选 SKU')).toBeInTheDocument()
@@ -1973,7 +1973,7 @@ describe('App account management', () => {
     expect(await screen.findByRole('heading', { name: '客户管理' })).toBeInTheDocument()
     const customerListHeading = await screen.findByRole('heading', { name: '客户' })
     const selectedProductsHeading = await screen.findByRole('heading', { name: '塔斯汀 产品池' })
-    const substitutionHeading = await screen.findByRole('heading', { name: '替代供应顺序' })
+    const substitutionHeading = await screen.findByRole('heading', { name: '供应优先级' })
     const templateHeading = screen.getByRole('heading', { name: '塔斯汀 分摊模板' })
     const isBefore = (first: HTMLElement, second: HTMLElement) =>
       Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING)

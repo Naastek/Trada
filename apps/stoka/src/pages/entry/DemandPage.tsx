@@ -137,9 +137,9 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
       })
   }, [data.bindings, customerId, product, productOptions])
   const substituteHelper = useMemo(() => {
-    if (!product) return '选择客户和需求首选 SKU 后，系统会显示该客户指定的同系列替代供应。'
-    if (acceptedCoverageProducts.length <= 1) return '当前客户未为此 SKU 指定替代供应，计算只使用需求首选 SKU。'
-    return `当前客户指定替代供应：${acceptedCoverageProducts.slice(1).map((row) => row.product_name).join('、')}。计算会先使用需求首选 SKU，不足时按该顺序使用替代供应。`
+    if (!product) return '选择客户和主要产品后，系统会显示该客户指定的同系列替代产品。'
+    if (acceptedCoverageProducts.length <= 1) return '当前客户未为此主要产品指定替代产品，计算只使用主要产品库存。'
+    return `当前客户供应优先级：主要产品 ${product.product_name}，替代产品 ${acceptedCoverageProducts.slice(1).map((row) => row.product_name).join('、')}。计算会先使用主要产品库存，不足时按该顺序使用替代产品库存。`
   }, [acceptedCoverageProducts, product])
   const conversionRate = n(product?.box_conversion_rate)
   const totalBoxes = boxesForQty(form.totalQtyTon, conversionRate)

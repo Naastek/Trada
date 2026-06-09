@@ -133,7 +133,7 @@ describe('CustomerCenterPage', () => {
     })))
   })
 
-  it('saves directed substitute suppliers in dragged order from the customer center', async () => {
+  it('saves directed substitute suppliers in dragged supply priority order from the customer center', async () => {
     const user = userEvent.setup()
     const reload = vi.fn(async () => undefined)
 
@@ -144,9 +144,14 @@ describe('CustomerCenterPage', () => {
 
     expect(screen.queryByLabelText(/替代优先级/)).not.toBeInTheDocument()
 
-    const substituteGroup = screen.getByRole('group', { name: '土维艺起酥油 替代供应' })
-    await user.click(within(substituteGroup).getByLabelText('紫维艺起酥油 可供土维艺起酥油'))
-    await user.click(within(substituteGroup).getByLabelText('金维艺起酥油 可供土维艺起酥油'))
+    expect(screen.getByRole('heading', { name: '供应优先级' })).toBeInTheDocument()
+
+    const substituteGroup = screen.getByRole('group', { name: '土维艺起酥油 供应优先级' })
+    expect(within(substituteGroup).getByText('主要产品')).toBeInTheDocument()
+    expect(within(substituteGroup).getByText('第 1 顺位')).toBeInTheDocument()
+
+    await user.click(within(substituteGroup).getByLabelText('紫维艺起酥油 作为土维艺起酥油库存不足时的替代产品'))
+    await user.click(within(substituteGroup).getByLabelText('金维艺起酥油 作为土维艺起酥油库存不足时的替代产品'))
 
     const purple = within(substituteGroup).getByTestId('substitute-SKU-001-SKU-002')
     const gold = within(substituteGroup).getByTestId('substitute-SKU-001-SKU-003')
