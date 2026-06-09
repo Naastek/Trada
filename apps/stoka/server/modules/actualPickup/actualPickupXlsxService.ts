@@ -7,17 +7,24 @@ import type { Queryable, TransactionCapable } from '../../shared/types.js'
 import { createCustomerOrder } from './actualPickupService.js'
 import { logOperation } from '../operationLog/operationLogService.js'
 
-const headers = ['仓库名称', 'SKU 名称', '到货DC', '出库日期', '到货日期', '订单箱数', '订单吨数', '备注'] as const
+const headers = ['客户', '仓库名称', 'SKU 名称', '到货DC', '出库日期', '到货日期', '订单箱数', '订单吨数', '备注'] as const
 const legacyProductCodeHeader = 'SKU 编码'
 const legacyProductIdHeader = '产品系统ID'
 const importSource = 'xlsx_import'
 const templateRowsPerWarehouseSku = 14
 
-type HeaderKey = 'warehouseName' | 'product' | 'arrivalDc' | 'outboundDate' | 'arrivalDate' | 'boxQty' | 'qtyTon' | 'remark'
+type HeaderKey = 'customer' | 'warehouseName' | 'product' | 'arrivalDc' | 'outboundDate' | 'arrivalDate' | 'boxQty' | 'qtyTon' | 'remark'
 type ProductColumnMode = 'name' | 'code'
+
+type CustomerIdentity = {
+  id: string
+  customer_code: string
+  customer_name: string
+}
 
 type MasterRow = {
   customer_id: string
+  customer_code: string
   customer_name: string
   warehouse_id: string
   warehouse_name: string
@@ -163,9 +170,27 @@ function rowKey(master: MasterRow, outboundDate: string) {
   return `${master.customer_id}\u0000${master.warehouse_id}\u0000${master.product_id}\u0000${outboundDate}`
 }
 
+function sameCustomer(value: string, customer: CustomerIdentity) {
+  const text = value.trim()
+  return text === customer.id || text === customer.customer_code.trim() || text === customer.customer_name.trim()
+}
+
+async function getCustomerIdentity(pool: Queryable, customerId: string): Promise<CustomerIdentity> {
+  const result = await pool.query<CustomerIdentity>(
+    `select id, customer_code, customer_name
+     from customers
+     where id = $1`,
+    [customerId],
+  )
+  const customer = result.rows[0]
+  if (!customer) badRequest('客户不存在')
+  return customer
+}
+
 async function getMasterRows(pool: Queryable, customerId: string): Promise<MasterRow[]> {
   const result = await pool.query<MasterRow>(
     `select c.id as customer_id,
+            c.customer_code,
             c.customer_name,
             w.id as warehouse_id,
             w.warehouse_name,
@@ -186,12 +211,14 @@ async function getMasterRows(pool: Queryable, customerId: string): Promise<Maste
 }
 
 export async function createActualPickupTemplateWorkbook(pool: Queryable, customerId: string): Promise<Buffer> {
+  const customer = await getCustomerIdentity(pool, customerId)
   const workbook = new ExcelJS.Workbook()
   const sheet = workbook.addWorksheet('客户订单')
   sheet.addRow([...headers])
   for (const row of await getMasterRows(pool, customerId)) {
     for (let index = 0; index < templateRowsPerWarehouseSku; index += 1) {
       const orderRow = sheet.addRow([
+        customer.customer_name,
         row.warehouse_name,
         row.product_name,
         '',
@@ -201,23 +228,24 @@ export async function createActualPickupTemplateWorkbook(pool: Queryable, custom
         '',
         '',
       ])
-      orderRow.getCell(4).value = { formula: `IF(E${orderRow.number}="","",E${orderRow.number}-1)` }
-      orderRow.getCell(7).value = { formula: `IF(F${orderRow.number}="","",F${orderRow.number}/${Number(row.box_conversion_rate) || 1})` }
+      orderRow.getCell(5).value = { formula: `IF(F${orderRow.number}="","",F${orderRow.number}-1)` }
+      orderRow.getCell(8).value = { formula: `IF(G${orderRow.number}="","",G${orderRow.number}/${Number(row.box_conversion_rate) || 1})` }
     }
   }
   sheet.columns.forEach((column) => {
     column.width = 18
   })
-  sheet.getColumn(3).width = 14
-  sheet.getColumn(4).numFmt = 'yyyy-mm-dd'
+  sheet.getColumn(4).width = 14
   sheet.getColumn(5).numFmt = 'yyyy-mm-dd'
-  sheet.getColumn(6).numFmt = '0'
-  sheet.getColumn(7).numFmt = '0.000'
+  sheet.getColumn(6).numFmt = 'yyyy-mm-dd'
+  sheet.getColumn(7).numFmt = '0'
+  sheet.getColumn(8).numFmt = '0.000'
   sheet.getRow(1).font = { bold: true }
 
   const instructions = workbook.addWorksheet('填写说明')
   instructions.addRows([
     ['字段', '说明'],
+    ['客户', '系统会校验客户必须与上传页面当前选择的客户一致。'],
     ['SKU 名称', '使用模板预填的 SKU 名称，不需要填写 SKU 编码或系统 ID。'],
     ['到货DC', '仅作为线下录入参考，系统导入时不读取。'],
     ['到货日期', '一行代表一个到货日期；系统按到货日期减 1 天作为出库日期。'],
@@ -258,6 +286,7 @@ async function parseWorkbook(pool: Queryable, customerId: string, buffer: Buffer
   const sheet = workbook.worksheets[0]
   if (!sheet) badRequest('客户订单模板没有工作表')
 
+  const selectedCustomer = await getCustomerIdentity(pool, customerId)
   const masterRows = await getMasterRows(pool, customerId)
   const mastersByName = new Map<string, MasterRow>()
   const mastersByCode = new Map<string, MasterRow>()
@@ -280,7 +309,9 @@ async function parseWorkbook(pool: Queryable, customerId: string, buffer: Buffer
   sheet.getRow(1).eachCell((cell, columnNumber) => {
     const text = cellText(cell)
     if (!text) return
-    if (text === '仓库名称') {
+    if (text === '客户') {
+      headerMap.set('customer', columnNumber)
+    } else if (text === '仓库名称') {
       headerMap.set('warehouseName', columnNumber)
     } else if (text === 'SKU 名称') {
       headerMap.set('product', columnNumber)
@@ -308,6 +339,7 @@ async function parseWorkbook(pool: Queryable, customerId: string, buffer: Buffer
   })
 
   const missingHeaders: string[] = []
+  if (!headerMap.has('customer')) missingHeaders.push('客户')
   if (!headerMap.has('warehouseName')) missingHeaders.push('仓库名称')
   if (!headerMap.has('product')) missingHeaders.push('SKU 名称')
   if (!headerMap.has('arrivalDate') && !headerMap.has('outboundDate')) missingHeaders.push('到货日期')
@@ -324,6 +356,7 @@ async function parseWorkbook(pool: Queryable, customerId: string, buffer: Buffer
 
   for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber += 1) {
     const row = sheet.getRow(rowNumber)
+    const customerText = cellText(row.getCell(headerMap.get('customer') ?? 1))
     const warehouseName = cellText(row.getCell(headerMap.get('warehouseName') ?? 1))
     const productText = cellText(row.getCell(headerMap.get('product') ?? 2))
     const arrivalDateColumn = headerMap.get('arrivalDate')
@@ -340,14 +373,23 @@ async function parseWorkbook(pool: Queryable, customerId: string, buffer: Buffer
     const productColumnMode = productColumn.mode
     const productLabel = productColumnMode === 'code' ? 'SKU 编码' : 'SKU 名称'
 
-    if (!warehouseName && !productText && !outboundDate && qtyTon === null && boxQty === null && !remark) {
+    if (!customerText && !warehouseName && !productText && !outboundDate && qtyTon === null && boxQty === null && !remark) {
       continue
     }
-    if ((warehouseName || productText) && !outboundDate && (qtyTon === null || qtyTon === 'invalid')) {
+    if ((customerText || warehouseName || productText) && !outboundDate && (qtyTon === null || qtyTon === 'invalid')) {
       skippedRows += 1
       continue
     }
     totalRows += 1
+
+    if (!customerText) {
+      errors.push({ rowNumber, message: '客户必填' })
+      continue
+    }
+    if (!sameCustomer(customerText, selectedCustomer)) {
+      errors.push({ rowNumber, message: '客户与当前选择客户不匹配' })
+      continue
+    }
 
     const lookupKey = masterKey(warehouseName, productText)
     const masterById = productId ? mastersByProductId.get(masterProductIdKey(warehouseName, productId)) : null

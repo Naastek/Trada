@@ -2,7 +2,7 @@
 import ExcelJS from 'exceljs'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
-import { confirmActualPickupImport } from '../../server/modules/actualPickup/actualPickupXlsxService'
+import { confirmActualPickupImport, previewActualPickupImport } from '../../server/modules/actualPickup/actualPickupXlsxService'
 import type { Queryable } from '../../server/shared/types'
 import { createSeededTestApp } from '../fixtures/testApp'
 
@@ -15,8 +15,26 @@ async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
 async function customerOrderWorkbook(): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook()
   const sheet = workbook.addWorksheet('客户订单')
+  sheet.addRow(['客户', '仓库名称', 'SKU 名称', '出货日期', '订单吨数', '备注'])
+  sheet.addRow(['塔斯汀', '上海仓', '土维艺起酥油', '20260508', 1.6, '批量导入'])
+  const buffer = await workbook.xlsx.writeBuffer()
+  return Buffer.from(buffer)
+}
+
+async function legacyCustomerOrderWorkbookWithoutCustomer(): Promise<Buffer> {
+  const workbook = new ExcelJS.Workbook()
+  const sheet = workbook.addWorksheet('客户订单')
   sheet.addRow(['仓库名称', 'SKU 名称', '出货日期', '订单吨数', '备注'])
-  sheet.addRow(['上海仓', '土维艺起酥油', '20260508', 1.6, '批量导入'])
+  sheet.addRow(['上海仓', '土维艺起酥油', '20260508', 1.6, '旧模板'])
+  const buffer = await workbook.xlsx.writeBuffer()
+  return Buffer.from(buffer)
+}
+
+async function mismatchedCustomerOrderWorkbook(): Promise<Buffer> {
+  const workbook = new ExcelJS.Workbook()
+  const sheet = workbook.addWorksheet('客户订单')
+  sheet.addRow(['客户', '仓库名称', 'SKU 名称', '出货日期', '订单吨数', '备注'])
+  sheet.addRow(['正新鸡排', '上海仓', '土维艺起酥油', '20260508', 1.6, '客户不匹配'])
   const buffer = await workbook.xlsx.writeBuffer()
   return Buffer.from(buffer)
 }
@@ -24,9 +42,9 @@ async function customerOrderWorkbook(): Promise<Buffer> {
 async function multiDateCustomerOrderWorkbook(): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook()
   const sheet = workbook.addWorksheet('客户订单')
-  sheet.addRow(['仓库名称', 'SKU 名称', '出货日期', '订单吨数', '备注'])
-  sheet.addRow(['上海仓', '土维艺起酥油', '20260508', 1.6, '第一天订单'])
-  sheet.addRow(['上海仓', '土维艺起酥油', '20260509', 2.4, '第二天订单'])
+  sheet.addRow(['客户', '仓库名称', 'SKU 名称', '出货日期', '订单吨数', '备注'])
+  sheet.addRow(['塔斯汀', '上海仓', '土维艺起酥油', '20260508', 1.6, '第一天订单'])
+  sheet.addRow(['塔斯汀', '上海仓', '土维艺起酥油', '20260509', 2.4, '第二天订单'])
   const buffer = await workbook.xlsx.writeBuffer()
   return Buffer.from(buffer)
 }
@@ -34,19 +52,20 @@ async function multiDateCustomerOrderWorkbook(): Promise<Buffer> {
 async function arrivalDateCustomerOrderWorkbook(): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook()
   const sheet = workbook.addWorksheet('客户订单')
-  sheet.addRow(['仓库名称', 'SKU 名称', '到货DC', '出库日期', '到货日期', '订单箱数', '订单吨数', '备注'])
-  sheet.addRow(['上海仓', '土维艺起酥油', '杭州库', '1999-01-01', 46150, 999, 1.6, '按吨数优先'])
+  sheet.addRow(['客户', '仓库名称', 'SKU 名称', '到货DC', '出库日期', '到货日期', '订单箱数', '订单吨数', '备注'])
+  sheet.addRow(['塔斯汀', '上海仓', '土维艺起酥油', '杭州库', '1999-01-01', 46150, 999, 1.6, '按吨数优先'])
   sheet.addRow([
+    '塔斯汀',
     '上海仓',
     '土维艺起酥油',
     '',
-    { formula: 'E3-1', result: '#VALUE!' },
+    { formula: 'F3-1', result: '#VALUE!' },
     '',
     '',
-    { formula: 'F3/62.5', result: '#VALUE!' },
+    { formula: 'G3/62.5', result: '#VALUE!' },
     '',
   ])
-  sheet.addRow(['上海仓', '土维艺起酥油', '新增DC', '', '2026-05-10', 10, '', '按箱数换算'])
+  sheet.addRow(['塔斯汀', '上海仓', '土维艺起酥油', '新增DC', '', '2026-05-10', 10, '', '按箱数换算'])
   const buffer = await workbook.xlsx.writeBuffer()
   return Buffer.from(buffer)
 }
@@ -54,9 +73,9 @@ async function arrivalDateCustomerOrderWorkbook(): Promise<Buffer> {
 async function duplicateBusinessKeyCustomerOrderWorkbook(): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook()
   const sheet = workbook.addWorksheet('客户订单')
-  sheet.addRow(['仓库名称', 'SKU 名称', '到货DC', '出库日期', '到货日期', '订单箱数', '订单吨数', '备注'])
-  sheet.addRow(['上海仓', '土维艺起酥油', '杭州库', '', '2026-05-08', 1000, 16, '第一批'])
-  sheet.addRow(['上海仓', '土维艺起酥油', '松江库', '', '2026-05-08', 20, 0.32, '补充批'])
+  sheet.addRow(['客户', '仓库名称', 'SKU 名称', '到货DC', '出库日期', '到货日期', '订单箱数', '订单吨数', '备注'])
+  sheet.addRow(['塔斯汀', '上海仓', '土维艺起酥油', '杭州库', '', '2026-05-08', 1000, 16, '第一批'])
+  sheet.addRow(['塔斯汀', '上海仓', '土维艺起酥油', '松江库', '', '2026-05-08', 20, 0.32, '补充批'])
   const buffer = await workbook.xlsx.writeBuffer()
   return Buffer.from(buffer)
 }
@@ -140,6 +159,49 @@ describe('customer order xlsx import', () => {
       { outbound_date: '2026-05-08', qty_ton: 1.6, remark: '第一天订单' },
       { outbound_date: '2026-05-09', qty_ton: 2.4, remark: '第二天订单' },
     ])
+  })
+
+  it('rejects customer order workbooks without a customer column', async () => {
+    const { pool } = await createSeededTestApp()
+
+    await expect(confirmActualPickupImport(
+      productionLikePool(pool),
+      'USER-ADMIN',
+      'CUST-001',
+      await legacyCustomerOrderWorkbookWithoutCustomer(),
+    )).rejects.toMatchObject({
+      status: 400,
+      message: '客户订单模板列名不正确',
+      details: { missingHeaders: ['客户'] },
+    })
+  })
+
+  it('rejects customer order rows whose customer does not match the selected customer', async () => {
+    const { pool } = await createSeededTestApp()
+    const workbook = await mismatchedCustomerOrderWorkbook()
+
+    const preview = await previewActualPickupImport(productionLikePool(pool), 'CUST-001', workbook)
+
+    expect(preview.summary).toMatchObject({
+      importRows: 0,
+      errorRows: 1,
+    })
+    expect(preview.errors).toEqual([
+      { rowNumber: 2, message: '客户与当前选择客户不匹配' },
+    ])
+    await expect(confirmActualPickupImport(
+      productionLikePool(pool),
+      'USER-ADMIN',
+      'CUST-001',
+      workbook,
+    )).rejects.toMatchObject({
+      status: 400,
+      message: '客户订单数据文件存在错误',
+    })
+    const rows = await pool.query(
+      "select 1 from actual_pickups where remark = '客户不匹配'",
+    )
+    expect(rows.rowCount).toBe(0)
   })
 
   it('imports the arrival-date order template, skips reserved rows, and reads added rows', async () => {
@@ -234,18 +296,18 @@ describe('customer order xlsx import', () => {
       .expect(200)
     const workbook = await loadWorkbook(response.body)
     const sheet = workbook.worksheets[0]
-    expect(sheet.getRow(1).values).toEqual([undefined, '仓库名称', 'SKU 名称', '到货DC', '出库日期', '到货日期', '订单箱数', '订单吨数', '备注'])
-    expect(sheet.getRow(1).getCell(9).value).toBeNull()
-    expect(sheet.getColumn(9).hidden).toBe(false)
+    expect(sheet.getRow(1).values).toEqual([undefined, '客户', '仓库名称', 'SKU 名称', '到货DC', '出库日期', '到货日期', '订单箱数', '订单吨数', '备注'])
+    expect(sheet.getRow(1).getCell(10).value).toBeNull()
+    expect(sheet.getColumn(10).hidden).toBe(false)
 
     let foundProductRow = false
     let firstWarehouseRows = 0
     for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber += 1) {
       const row = sheet.getRow(rowNumber)
-      if (row.getCell(1).value === '上海仓' && row.getCell(2).value === '土维艺起酥油') {
+      if (row.getCell(1).value === '塔斯汀' && row.getCell(2).value === '上海仓' && row.getCell(3).value === '土维艺起酥油') {
         firstWarehouseRows += 1
       }
-      if (row.getCell(1).value === '上海仓' && row.getCell(2).value === '额外测试起酥油') {
+      if (row.getCell(1).value === '塔斯汀' && row.getCell(2).value === '上海仓' && row.getCell(3).value === '额外测试起酥油') {
         foundProductRow = true
       }
     }
