@@ -15,6 +15,8 @@ export type User = {
     customers?: Array<{ customerId: string; customerName: string }>
   }
   defaultCustomerId?: string | null
+  defaultManagedCustomerIds?: string[]
+  defaultManagedCustomers?: Array<{ customerId: string; customerName: string }>
   permissionDebug?: PermissionDebugContext
 }
 

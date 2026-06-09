@@ -16,6 +16,7 @@ import {
   setAccountStatus,
   setModuleGrant,
   setStokaBusinessRole,
+  setStokaDefaultManagedCustomers,
   type AccountStatus,
   type AccountType,
   type AccountWithGrants,
@@ -45,8 +46,10 @@ type StatusFilter = 'all' | AccountStatus
 const STOKA_ROLE_OPTIONS: Array<{ value: StokaRole; label: string }> = [
   { value: 'admin', label: '管理员' },
   { value: 'planner', label: '计划员' },
-  { value: 'upstream_china', label: '上游中国库存' },
-  { value: 'upstream_singapore', label: '上游新加坡船期' },
+  { value: 'sales_assistant', label: '销售助理' },
+  { value: 'key_account', label: 'KA' },
+  { value: 'upstream_china', label: '库存更新员' },
+  { value: 'upstream_singapore', label: '船期计划员' },
   { value: 'dashboard_viewer', label: '总览看板' },
 ]
 
@@ -1114,6 +1117,8 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
   const [savedStokaRole, setSavedStokaRole] = useState<StokaRole>('planner')
   const [stokaStatus, setStokaStatus] = useState<StokaLocalStatus>('active')
   const [savedStokaStatus, setSavedStokaStatus] = useState<StokaLocalStatus>('active')
+  const [selectedStokaDefaultManagedCustomerIds, setSelectedStokaDefaultManagedCustomerIds] = useState<string[]>([])
+  const [savedStokaDefaultManagedCustomerIds, setSavedStokaDefaultManagedCustomerIds] = useState<string[]>([])
   const [stokaConfirmation, setStokaConfirmation] = useState('')
   const [stokaMessage, setStokaMessage] = useState('')
   const [isLoading, setIsLoading] = useState(false)
@@ -1144,6 +1149,8 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
       setFormDeskMessage('')
       setStokaConfirmation('')
       setStokaMessage('')
+      setSelectedStokaDefaultManagedCustomerIds([])
+      setSavedStokaDefaultManagedCustomerIds([])
 
       try {
         const [response, accessStatusResponse] = await Promise.all([
@@ -1160,6 +1167,7 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
         const nextCustomerIds = formdesk?.profile?.customerIds ?? []
         const nextStokaRole = stoka?.profile?.role ?? 'planner'
         const nextStokaStatus = stoka?.profile?.status === 'inactive' ? 'inactive' : 'active'
+        const nextStokaDefaultManagedCustomerIds = stoka?.profile?.defaultManagedCustomerIds ?? []
 
         setSelectedCustomerIds(nextCustomerIds)
         setSavedCustomerIds(nextCustomerIds)
@@ -1167,6 +1175,8 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
         setSavedStokaRole(nextStokaRole)
         setStokaStatus(nextStokaStatus)
         setSavedStokaStatus(nextStokaStatus)
+        setSelectedStokaDefaultManagedCustomerIds(nextStokaDefaultManagedCustomerIds)
+        setSavedStokaDefaultManagedCustomerIds(nextStokaDefaultManagedCustomerIds)
       } catch (error) {
         if (!isCurrent) return
         const message = error instanceof Error ? error.message : '业务权限暂不可用'
@@ -1187,6 +1197,16 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
 
   function toggleCustomer(customerId: string, enabled: boolean) {
     setSelectedCustomerIds((currentIds) => {
+      if (enabled) {
+        return currentIds.includes(customerId) ? currentIds : [...currentIds, customerId]
+      }
+
+      return currentIds.filter((currentId) => currentId !== customerId)
+    })
+  }
+
+  function toggleStokaDefaultManagedCustomer(customerId: string, enabled: boolean) {
+    setSelectedStokaDefaultManagedCustomerIds((currentIds) => {
       if (enabled) {
         return currentIds.includes(customerId) ? currentIds : [...currentIds, customerId]
       }
@@ -1235,9 +1255,9 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
     }
   }, [account.id, account.username, formDeskConfirmation, refreshModuleAccessStatus, selectedCustomerIds])
 
-  const saveStokaRole = useCallback(async () => {
+  const saveStokaBusinessPermissions = useCallback(async () => {
     if (stokaConfirmation !== account.username) {
-      setStokaMessage(`请输入 ${account.username} 确认 Stoka 角色变更`)
+      setStokaMessage(`请输入 ${account.username} 确认 Stoka 权限变更`)
       return false
     }
 
@@ -1245,7 +1265,30 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
     setStokaMessage('')
 
     try {
-      const response = await setStokaBusinessRole(account.id, stokaRole, stokaStatus, stokaConfirmation)
+      let roleResponse: Awaited<ReturnType<typeof setStokaBusinessRole>> | null = null
+      let defaultManagedResponse: Awaited<ReturnType<typeof setStokaDefaultManagedCustomers>> | null = null
+
+      if (stokaRole !== savedStokaRole || stokaStatus !== savedStokaStatus) {
+        roleResponse = await setStokaBusinessRole(account.id, stokaRole, stokaStatus, stokaConfirmation)
+      }
+
+      if (!sameStringSet(selectedStokaDefaultManagedCustomerIds, savedStokaDefaultManagedCustomerIds)) {
+        defaultManagedResponse = await setStokaDefaultManagedCustomers(
+          account.id,
+          selectedStokaDefaultManagedCustomerIds,
+          stokaConfirmation,
+        )
+      }
+
+      const nextProfile = defaultManagedResponse?.profile ?? roleResponse?.profile
+      const nextRolePermissions = roleResponse?.rolePermissions
+
+      if (!nextProfile) {
+        setStokaConfirmation('')
+        setStokaMessage('Stoka 权限没有变化')
+        return true
+      }
+
       setPermissions((currentPermissions) =>
         currentPermissions
           ? {
@@ -1254,32 +1297,45 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
                 ...currentPermissions.stoka,
                 ok: true,
                 data: {
-                  ...(moduleData<StokaBusinessPermissions>(currentPermissions.stoka) ?? { rolePermissions: [] }),
-                  profile: response.profile,
+                  ...(moduleData<StokaBusinessPermissions>(currentPermissions.stoka) ?? { rolePermissions: [], customers: [] }),
+                  profile: nextProfile,
                   rolePermissions:
-                    response.rolePermissions ??
+                    nextRolePermissions ??
                     moduleData<StokaBusinessPermissions>(currentPermissions.stoka)?.rolePermissions ??
                     [],
                 },
               },
-            }
-          : currentPermissions,
+          }
+        : currentPermissions,
       )
-      setStokaRole(response.profile.role)
-      setStokaStatus(response.profile.status === 'inactive' ? 'inactive' : 'active')
-      setSavedStokaRole(response.profile.role)
-      setSavedStokaStatus(response.profile.status === 'inactive' ? 'inactive' : 'active')
+      setStokaRole(nextProfile.role)
+      setStokaStatus(nextProfile.status === 'inactive' ? 'inactive' : 'active')
+      setSavedStokaRole(nextProfile.role)
+      setSavedStokaStatus(nextProfile.status === 'inactive' ? 'inactive' : 'active')
+      setSelectedStokaDefaultManagedCustomerIds(nextProfile.defaultManagedCustomerIds ?? [])
+      setSavedStokaDefaultManagedCustomerIds(nextProfile.defaultManagedCustomerIds ?? [])
       await refreshModuleAccessStatus()
       setStokaConfirmation('')
-      setStokaMessage('Stoka 角色权限已保存')
+      setStokaMessage('Stoka 权限已保存')
       return true
     } catch (error) {
-      setStokaMessage(error instanceof Error ? error.message : 'Stoka 角色权限更新失败')
+      setStokaMessage(error instanceof Error ? error.message : 'Stoka 权限更新失败')
       return false
     } finally {
       setIsSavingStoka(false)
     }
-  }, [account.id, account.username, refreshModuleAccessStatus, stokaConfirmation, stokaRole, stokaStatus])
+  }, [
+    account.id,
+    account.username,
+    refreshModuleAccessStatus,
+    savedStokaDefaultManagedCustomerIds,
+    savedStokaRole,
+    savedStokaStatus,
+    selectedStokaDefaultManagedCustomerIds,
+    stokaConfirmation,
+    stokaRole,
+    stokaStatus,
+  ])
 
   const formDeskPermissions = moduleData<FormDeskBusinessPermissions>(permissions?.formdesk)
   const stokaPermissions = moduleData<StokaBusinessPermissions>(permissions?.stoka)
@@ -1287,7 +1343,11 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
   const stokaProfile = stokaPermissions?.profile ?? null
   const stokaRolePermissionDetails = rolePermissionDetails(stokaPermissions, stokaRole)
   const formDeskDirty = Boolean(formDeskProfile) && !sameStringSet(selectedCustomerIds, savedCustomerIds)
-  const stokaDirty = Boolean(stokaProfile) && (stokaRole !== savedStokaRole || stokaStatus !== savedStokaStatus)
+  const stokaDirty = Boolean(stokaProfile) && (
+    stokaRole !== savedStokaRole ||
+    stokaStatus !== savedStokaStatus ||
+    !sameStringSet(selectedStokaDefaultManagedCustomerIds, savedStokaDefaultManagedCustomerIds)
+  )
 
   useEffect(() => {
     onDirtyChange(formDeskDirty || stokaDirty)
@@ -1302,14 +1362,14 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
       }
 
       if (stokaDirty) {
-        saved = (await saveStokaRole()) && saved
+        saved = (await saveStokaBusinessPermissions()) && saved
       }
 
       return saved
     })
 
     return () => onRegisterSaveHandler(null)
-  }, [formDeskDirty, onRegisterSaveHandler, saveFormDeskCustomerAccess, saveStokaRole, stokaDirty])
+  }, [formDeskDirty, onRegisterSaveHandler, saveFormDeskCustomerAccess, saveStokaBusinessPermissions, stokaDirty])
 
   return (
     <section className="detail-section business-permission-section" aria-labelledby="business-permissions-title">
@@ -1419,17 +1479,37 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
                 <option value="inactive">{stokaLocalStatusLabel('inactive')}</option>
               </select>
             </label>
+            <section className="role-permission-summary" aria-labelledby="stoka-default-managed-customers-title">
+              <h4 id="stoka-default-managed-customers-title">默认管理客户</h4>
+              {(stokaPermissions?.customers ?? []).length > 0 ? (
+                <div className="checkbox-grid">
+                  {(stokaPermissions?.customers ?? []).map((customer) => (
+                    <label className="checkbox-row" key={customer.id}>
+                      <input
+                        checked={selectedStokaDefaultManagedCustomerIds.includes(customer.id)}
+                        type="checkbox"
+                        onChange={(event) => toggleStokaDefaultManagedCustomer(customer.id, event.currentTarget.checked)}
+                      />
+                      <span>{customer.name}</span>
+                    </label>
+                  ))}
+                </div>
+              ) : (
+                <p className="summary-copy">Stoka 暂未返回客户列表。</p>
+              )}
+              <p className="summary-copy">默认管理客户只影响 Stoka 页面默认筛选，不限制查看全部客户。</p>
+            </section>
             <label>
-              输入 {account.username} 确认 Stoka 角色变更
+              输入 {account.username} 确认 Stoka 权限变更
               <input value={stokaConfirmation} onChange={(event) => setStokaConfirmation(event.target.value)} />
             </label>
             <button
               className="secondary-button"
               disabled={stokaConfirmation !== account.username || isSavingStoka}
               type="button"
-              onClick={() => void saveStokaRole()}
+              onClick={() => void saveStokaBusinessPermissions()}
             >
-              确认保存 Stoka 角色
+              确认保存 Stoka 权限
             </button>
             <section
               className="role-permission-summary"

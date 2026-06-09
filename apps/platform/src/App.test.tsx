@@ -288,6 +288,10 @@ function mockFetchForAdmin() {
                 ],
               },
             ],
+            customers: [
+              { id: 'CUST-001', name: '塔斯汀', status: 'active' },
+              { id: 'CUST-002', name: '正新', status: 'active' },
+            ],
             profile: {
               authUserId: 'auth-user-operator',
               id: 'sk-operator',
@@ -295,6 +299,7 @@ function mockFetchForAdmin() {
               displayName: 'Operator',
               role: 'planner',
               status: 'active',
+              defaultManagedCustomerIds: ['CUST-001'],
               modulePermissions: {
                 mode: 'role-only',
                 role: 'planner',
@@ -337,11 +342,38 @@ function mockFetchForAdmin() {
           displayName: 'Operator',
           role: body.role,
           status: body.status ?? 'active',
+          defaultManagedCustomerIds: ['CUST-001'],
           modulePermissions: {
             mode: 'role-only',
             role: body.role,
             permissions: [
               { label: body.role === 'dashboard_viewer' ? '总览、缺口、预警' : '需求、分配、缺口处理', access: body.role === 'dashboard_viewer' ? '只读' : '读写' },
+            ],
+          },
+          updatedAt: '2026-05-01T00:00:00.000Z',
+        },
+      })
+    }
+
+    if (
+      url === '/api/passauth/accounts/auth-user-operator/business-permissions/stoka/default-managed-customers' &&
+      method === 'PUT'
+    ) {
+      const body = JSON.parse(String(init?.body))
+      return jsonResponse({
+        profile: {
+          authUserId: 'auth-user-operator',
+          id: 'sk-operator',
+          username: 'operator',
+          displayName: 'Operator',
+          role: 'dashboard_viewer',
+          status: 'active',
+          defaultManagedCustomerIds: body.customerIds,
+          modulePermissions: {
+            mode: 'role-only',
+            role: 'dashboard_viewer',
+            permissions: [
+              { label: '总览、缺口、预警', access: '只读' },
             ],
           },
           updatedAt: '2026-05-01T00:00:00.000Z',
@@ -473,6 +505,8 @@ describe('PassAuth UI', () => {
     expect(screen.getByText('当前角色：计划员')).toBeInTheDocument()
     expect(screen.getByText('需求、分配、缺口处理')).toBeInTheDocument()
     expect(screen.getAllByText('读写').length).toBeGreaterThan(0)
+    expect(screen.getByRole('checkbox', { name: /塔斯汀/i })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: /正新/i })).not.toBeChecked()
 
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/passauth/accounts/auth-user-operator/module-access-status',
@@ -1052,17 +1086,25 @@ describe('PassAuth UI', () => {
     )
 
     await user.selectOptions(stokaRoleSelect, 'dashboard_viewer')
+    await user.click(screen.getByRole('checkbox', { name: /正新/i }))
     expect(screen.getByText('Stoka 角色：总览看板')).toBeInTheDocument()
     expect(screen.getByText('总览、缺口、预警')).toBeInTheDocument()
     expect(screen.getAllByText('只读').length).toBeGreaterThan(0)
-    await user.type(screen.getByLabelText(/输入 operator 确认 Stoka 角色变更/i), 'operator')
-    await user.click(screen.getByRole('button', { name: /确认保存 Stoka 角色/i }))
+    await user.type(screen.getByLabelText(/输入 operator 确认 Stoka 权限变更/i), 'operator')
+    await user.click(screen.getByRole('button', { name: /确认保存 Stoka 权限/i }))
 
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/passauth/accounts/auth-user-operator/business-permissions/stoka/role',
       expect.objectContaining({
         method: 'PUT',
         body: JSON.stringify({ role: 'dashboard_viewer', status: 'active', confirmation: 'operator' }),
+      }),
+    )
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/passauth/accounts/auth-user-operator/business-permissions/stoka/default-managed-customers',
+      expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify({ customerIds: ['CUST-001', 'CUST-002'], confirmation: 'operator' }),
       }),
     )
   })

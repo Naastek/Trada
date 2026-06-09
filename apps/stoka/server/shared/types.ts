@@ -4,6 +4,8 @@ import type { PermissionDebugContext } from '@trada/shared/moduleAccess'
 export type Role =
   | 'admin'
   | 'planner'
+  | 'sales_assistant'
+  | 'key_account'
   | 'upstream_china'
   | 'upstream_singapore'
   | 'dashboard_viewer'

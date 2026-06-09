@@ -16,9 +16,31 @@ describe('Stoka navigation', () => {
   it('limits customer plan entry to customer-plan operators', () => {
     expect(canAccessView('demands', 'admin')).toBe(true)
     expect(canAccessView('demands', 'planner')).toBe(true)
+    expect(canAccessView('demands', 'sales_assistant')).toBe(true)
+    expect(canAccessView('demands', 'key_account')).toBe(true)
     expect(canAccessView('demands', 'dashboard_viewer')).toBe(false)
     expect(canAccessView('demands', 'upstream_china')).toBe(false)
     expect(canAccessView('demands', 'upstream_singapore')).toBe(false)
+  })
+
+  it('keeps upstream execution accounts in only their own data-entry module', () => {
+    expect(canAccessView('coverage_board', 'upstream_china')).toBe(false)
+    expect(canAccessView('warehouse_inventory', 'upstream_china')).toBe(false)
+    expect(canAccessView('inventory', 'upstream_china')).toBe(true)
+    expect(canAccessView('shipments', 'upstream_china')).toBe(false)
+
+    expect(canAccessView('coverage_board', 'upstream_singapore')).toBe(false)
+    expect(canAccessView('inventory', 'upstream_singapore')).toBe(false)
+    expect(canAccessView('shipments', 'upstream_singapore')).toBe(true)
+  })
+
+  it('keeps planner and KA out of inventory and shipment entry while sales assistants can operate both', () => {
+    expect(canAccessView('inventory', 'planner')).toBe(false)
+    expect(canAccessView('shipments', 'planner')).toBe(false)
+    expect(canAccessView('inventory', 'key_account')).toBe(false)
+    expect(canAccessView('shipments', 'key_account')).toBe(false)
+    expect(canAccessView('inventory', 'sales_assistant')).toBe(true)
+    expect(canAccessView('shipments', 'sales_assistant')).toBe(true)
   })
 
   it('keeps the internal component demo out of production navigation', () => {
@@ -40,6 +62,7 @@ describe('Stoka navigation', () => {
     expect(canAccessView('parameters', 'admin')).toBe(true)
     expect(canAccessView('settings', 'dashboard_viewer')).toBe(true)
     expect(canAccessView('logs', 'planner')).toBe(true)
+    expect(canAccessView('logs', 'sales_assistant')).toBe(false)
     expect(canAccessView('logs', 'dashboard_viewer')).toBe(false)
   })
 })

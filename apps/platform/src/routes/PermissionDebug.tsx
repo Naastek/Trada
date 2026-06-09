@@ -51,8 +51,10 @@ function stokaRoleLabel(role: StokaRole) {
   const labels: Record<StokaRole, string> = {
     admin: '管理员',
     planner: '计划员',
-    upstream_china: '中国上游',
-    upstream_singapore: '新加坡上游',
+    sales_assistant: '销售助理',
+    key_account: 'KA',
+    upstream_china: '库存更新员',
+    upstream_singapore: '船期计划员',
     dashboard_viewer: '总览看板',
   }
 
@@ -194,6 +196,7 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
   const stokaProfile = stokaPermissions?.profile ?? null
   const allowedCustomers =
     formDeskPermissions?.customers.filter((customer) => formDeskProfile?.customerIds.includes(customer.id)) ?? []
+  const stokaDefaultManagedCustomerIds = new Set(stokaProfile?.defaultManagedCustomerIds ?? [])
   const stokaPermissionDetails = rolePermissionDetails(stokaPermissions, stokaProfile?.role)
 
   async function launchModuleDebug(moduleKey: ModuleKey) {
@@ -402,6 +405,26 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
                       ) : (
                         <p className="summary-copy">Stoka 暂未返回这个角色的权限明细。</p>
                       )}
+                    </div>
+                    <div className="module-permission-form">
+                      <strong>默认管理客户</strong>
+                      <div className="checkbox-grid">
+                        {stokaPermissions?.customers.length ? (
+                          stokaPermissions.customers.map((customer) => (
+                            <label className="checkbox-row" key={customer.id}>
+                              <input
+                                checked={stokaDefaultManagedCustomerIds.has(customer.id)}
+                                disabled
+                                type="checkbox"
+                                readOnly
+                              />
+                              <span>{customer.name}</span>
+                            </label>
+                          ))
+                        ) : (
+                          <p className="summary-copy">Stoka 暂未返回客户清单。</p>
+                        )}
+                      </div>
                     </div>
                   </>
                 ) : (

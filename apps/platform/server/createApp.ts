@@ -202,6 +202,8 @@ function stokaRoleField(payload: Record<string, unknown>, key: string): StokaRol
   if (
     value === 'admin' ||
     value === 'planner' ||
+    value === 'sales_assistant' ||
+    value === 'key_account' ||
     value === 'upstream_china' ||
     value === 'upstream_singapore' ||
     value === 'dashboard_viewer'
@@ -210,6 +212,22 @@ function stokaRoleField(payload: Record<string, unknown>, key: string): StokaRol
   }
 
   throw new HttpError(400, 'Stoka 角色无效')
+}
+
+function defaultStokaRoleForUsername(username: string): StokaRole {
+  const normalized = username.trim().toLowerCase()
+  const roleByUsername: Record<string, StokaRole> = {
+    junyu: 'admin',
+    aastar: 'upstream_china',
+    kpnsg: 'upstream_singapore',
+    jessie: 'sales_assistant',
+    lizizhao: 'sales_assistant',
+    liangpan: 'planner',
+    johnson: 'key_account',
+    wenjing: 'key_account',
+  }
+
+  return roleByUsername[normalized] ?? 'dashboard_viewer'
 }
 
 function stokaStatusField(payload: Record<string, unknown>, key: string): StokaLocalStatus | undefined {
@@ -356,7 +374,7 @@ async function ensureStokaProfile(
 
   return moduleAdminClient.provisionStokaProfile(account.id, {
     ...moduleProfileProvisionInput(account, actor),
-    defaultRole: 'dashboard_viewer',
+    defaultRole: defaultStokaRoleForUsername(account.username),
   })
 }
 
@@ -1079,6 +1097,38 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     })
 
     response.json(stoka)
+  })
+
+  app.put('/api/passauth/accounts/:id/business-permissions/stoka/default-managed-customers', async (request, response) => {
+    const actor = requirePlatformAdmin(request as AuthenticatedRequest)
+
+    const payload = isPlainObject(request.body) ? request.body : {}
+    const account = repository.getAccountById(request.params.id)
+
+    if (!account) {
+      throw new HttpError(404, '共享账号不存在')
+    }
+
+    if (!moduleAdminClient) {
+      throw new HttpError(503, '模块权限管理未配置')
+    }
+
+    if (!moduleAdminClient.setStokaDefaultManagedCustomers) {
+      throw new HttpError(503, 'Stoka 默认管理客户接口未配置')
+    }
+
+    if (stringField(payload, 'confirmation') !== account.username) {
+      throw new HttpError(400, '请确认目标账号用户名')
+    }
+
+    const profile = await moduleAdminClient.setStokaDefaultManagedCustomers(account.id, {
+      customerIds: stringArrayField(payload, 'customerIds'),
+      actorAuthUserId: actor.id,
+      actorUsername: actor.username,
+      actorDisplayName: actor.username,
+    })
+
+    response.json({ profile })
   })
 
   app.post('/api/passauth/accounts/:id/permission-debug/:moduleKey', async (request, response) => {

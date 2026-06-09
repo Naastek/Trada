@@ -2,7 +2,7 @@ import { Router, type Response } from 'express'
 import multer from 'multer'
 import { badRequest } from '../../shared/errors.js'
 import type { Queryable, TransactionCapable } from '../../shared/types.js'
-import { requireAuth, requireRole } from '../auth/permissions.js'
+import { SHIPMENT_READ_ROLES, requireAuth, requireRole } from '../auth/permissions.js'
 import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
 import {
   calculateShipmentDates,
@@ -49,9 +49,10 @@ async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => 
 export function createShipmentRoutes() {
   const router = Router()
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } })
-  const manage = [requireAuth, requireRole('admin', 'planner')]
+  const readRoles = requireRole(...SHIPMENT_READ_ROLES)
+  const manage = [requireAuth, requireRole('admin', 'sales_assistant', 'upstream_singapore')]
 
-  router.get('/shipments', requireAuth, async (request, response, next) => {
+  router.get('/shipments', requireAuth, readRoles, async (request, response, next) => {
     try {
       const result = await request.pool.query(
         `select s.*, p.product_name, w.warehouse_name
@@ -103,7 +104,7 @@ export function createShipmentRoutes() {
       next(error)
     }
   })
-  router.post('/shipments/calculate-dates', requireAuth, async (request, response, next) => {
+  router.post('/shipments/calculate-dates', requireAuth, readRoles, async (request, response, next) => {
     try {
       response.json(await calculateShipmentDates(request.pool, request.body ?? {}))
     } catch (error) {
@@ -135,7 +136,7 @@ export function createShipmentRoutes() {
       next(error)
     }
   })
-  router.post('/shipments/:id/inventory-reminder/notify', requireAuth, async (request, response, next) => {
+  router.post('/shipments/:id/inventory-reminder/notify', ...manage, async (request, response, next) => {
     try {
       response.json({ row: await notifyShipmentInventoryReminder(request.pool, request.currentUser?.id, String(request.params.id)) })
     } catch (error) {

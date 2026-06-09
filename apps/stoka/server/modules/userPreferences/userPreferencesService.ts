@@ -13,6 +13,8 @@ type UserPreferenceRow = {
   default_customer_id: string | null
 }
 
+type DefaultManagedCustomerRow = PreferenceCustomerRow
+
 function canConnect(pool: Queryable): pool is Queryable & TransactionCapable {
   return typeof (pool as Partial<TransactionCapable>).connect === 'function'
 }
@@ -64,7 +66,7 @@ async function assertCustomersExist(pool: Queryable, customerIds: string[]) {
 }
 
 export async function getUserCustomerPreferences(pool: Queryable, userId: string) {
-  const [scope, preference] = await Promise.all([
+  const [scope, preference, defaultManagedCustomers] = await Promise.all([
     pool.query<PreferenceCustomerRow>(
       `select c.id, c.customer_name
        from user_customer_scopes s
@@ -76,7 +78,15 @@ export async function getUserCustomerPreferences(pool: Queryable, userId: string
     pool.query<UserPreferenceRow>(
       `select default_customer_id
        from user_preferences
-       where user_id = $1`,
+      where user_id = $1`,
+      [userId],
+    ),
+    pool.query<DefaultManagedCustomerRow>(
+      `select c.id, c.customer_name
+       from user_default_managed_customers d
+       join customers c on c.id = d.customer_id
+       where d.user_id = $1
+       order by c.customer_code`,
       [userId],
     ),
   ])
@@ -88,6 +98,11 @@ export async function getUserCustomerPreferences(pool: Queryable, userId: string
       customers: scope.rows.map((row) => ({ customerId: row.id, customerName: row.customer_name })),
     },
     defaultCustomerId: preference.rows[0]?.default_customer_id ?? null,
+    defaultManagedCustomerIds: defaultManagedCustomers.rows.map((row) => row.id),
+    defaultManagedCustomers: defaultManagedCustomers.rows.map((row) => ({
+      customerId: row.id,
+      customerName: row.customer_name,
+    })),
   }
 }
 

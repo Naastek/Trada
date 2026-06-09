@@ -77,10 +77,15 @@ const defaultSplitTemplates = [
   },
 ] as const
 
-const formDeskCompatibleUsers = [
+const managedStokaUsers = [
   ['USER-JUNYU', 'junyu', '王钧宇', 'admin'],
-  ['USER-JESSIE', 'jessie', '金洁华', 'planner'],
-  ['USER-LIZIZHAO', 'lizizhao', '李子钊', 'planner'],
+  ['USER-AASTAR', 'AAstar', 'AAstar', 'upstream_china'],
+  ['USER-KPNSG', 'KPNSG', 'KPNSG', 'upstream_singapore'],
+  ['USER-JESSIE', 'jessie', '金洁华', 'sales_assistant'],
+  ['USER-LIZIZHAO', 'lizizhao', '李子钊', 'sales_assistant'],
+  ['USER-LIANGPAN', 'liangpan', '梁潘', 'planner'],
+  ['USER-JOHNSON', 'johnson', 'Johnson', 'key_account'],
+  ['USER-WENJING', 'wenjing', '闻静', 'key_account'],
 ] as const
 
 const defaultParameters = [
@@ -126,12 +131,12 @@ function parseCompatibleUserPasswords(raw: string | undefined): Record<string, s
   return passwords
 }
 
-async function ensureFormDeskCompatibleUsers(pool: Queryable, options: SeedOptions): Promise<void> {
+async function ensureManagedStokaUsers(pool: Queryable, options: SeedOptions): Promise<void> {
   const nodeEnv = options.nodeEnv ?? env.NODE_ENV
   const configuredPasswords =
     options.compatibleUserPasswords ?? parseCompatibleUserPasswords(env.COMPAT_USER_PASSWORDS_JSON)
 
-  for (const user of formDeskCompatibleUsers) {
+  for (const user of managedStokaUsers) {
     const existingUser = await pool.query('select 1 from users where username = $1', [user[1]])
     if (existingUser.rowCount && existingUser.rowCount > 0) continue
     const password = configuredPasswords[user[1]] ?? (nodeEnv === 'production' ? undefined : createInitialPassword(user[1]))
@@ -143,6 +148,24 @@ async function ensureFormDeskCompatibleUsers(pool: Queryable, options: SeedOptio
       [...user, passwordHash],
     )
   }
+}
+
+async function alignManagedStokaUserRolesOnce(pool: Queryable): Promise<void> {
+  const migrationName = '2026-06-09-managed-stoka-user-roles'
+  if (await hasSeedDataMigration(pool, migrationName)) return
+
+  for (const [, username, displayName, role] of managedStokaUsers) {
+    await pool.query(
+      `update users
+       set role = $2,
+           display_name = case when display_name = '' then $3 else display_name end,
+           updated_at = now()
+       where username = $1`,
+      [username, role, displayName],
+    )
+  }
+
+  await markSeedDataMigration(pool, migrationName)
 }
 
 async function ensureSeedDataMigrationsTable(pool: Queryable): Promise<void> {
@@ -294,7 +317,8 @@ export async function seedDatabase(pool: Queryable = createPool(), options: Seed
       [passwordHash],
     )
   }
-  await ensureFormDeskCompatibleUsers(pool, options)
+  await ensureManagedStokaUsers(pool, options)
+  await alignManagedStokaUserRolesOnce(pool)
   await seedProducts(pool)
   await seedSubstitutableProducts(pool)
   await seedCustomers(pool)

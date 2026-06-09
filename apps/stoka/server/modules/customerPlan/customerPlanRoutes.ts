@@ -1,7 +1,7 @@
 import { Router, type Response } from 'express'
 import multer from 'multer'
 import { badRequest } from '../../shared/errors.js'
-import { assertCanAccessCustomer, getCustomerScope, requireAuth, requireRole } from '../auth/permissions.js'
+import { CUSTOMER_OPERATION_ROLES, assertCanAccessCustomer, getCustomerScope, requireAuth, requireRole } from '../auth/permissions.js'
 import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
 import { getForecastWarningsForCustomerPlan } from '../warehouseInventory/warehouseInventoryService.js'
 import { createCustomerPlan, deleteCustomerPlan, listCustomerPlans, updateCustomerPlan } from './customerPlanService.js'
@@ -78,9 +78,10 @@ async function assertTemplateCustomerScope(request: Parameters<typeof withAutoma
 export function createCustomerPlanRoutes() {
   const router = Router()
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } })
-  const manage = [requireAuth, requireRole('admin', 'planner')]
+  const customerOperation = requireRole(...CUSTOMER_OPERATION_ROLES)
+  const manage = [requireAuth, customerOperation]
 
-  router.get('/customer-plans', requireAuth, async (request, response, next) => {
+  router.get('/customer-plans', requireAuth, customerOperation, async (request, response, next) => {
     try {
       response.json({ rows: await listCustomerPlans(request.pool, await customerScopedFilters(request)) })
     } catch (error) {
@@ -111,7 +112,7 @@ export function createCustomerPlanRoutes() {
     }
   })
 
-  router.get('/customer-plan-split-templates', requireAuth, async (request, response, next) => {
+  router.get('/customer-plan-split-templates', requireAuth, customerOperation, async (request, response, next) => {
     try {
       response.json({
         rows: await listCustomerPlanSplitTemplates(request.pool, await customerScopedFilters(request)),

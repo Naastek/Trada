@@ -156,13 +156,41 @@ describe('seed data', () => {
     expect(await verifyPassword('hwscjunyu123321@#', result.rows[0].password_hash)).toBe(false)
   })
 
+  it('seeds and aligns the requested Stoka account roles once', async () => {
+    const pool = await createTestPool()
+
+    const users = await pool.query<{ username: string; role: string }>(
+      `select username, role
+       from users
+       where username in ('junyu', 'AAstar', 'KPNSG', 'jessie', 'lizizhao', 'liangpan', 'johnson', 'wenjing')
+       order by username`,
+    )
+
+    expect(Object.fromEntries(users.rows.map((row) => [row.username, row.role]))).toEqual({
+      AAstar: 'upstream_china',
+      KPNSG: 'upstream_singapore',
+      jessie: 'sales_assistant',
+      johnson: 'key_account',
+      junyu: 'admin',
+      liangpan: 'planner',
+      lizizhao: 'sales_assistant',
+      wenjing: 'key_account',
+    })
+
+    await pool.query("update users set role = 'planner' where username = 'johnson'")
+    await seedDatabase(pool)
+
+    const johnson = await pool.query<{ role: string }>("select role from users where username = 'johnson'")
+    expect(johnson.rows[0].role).toBe('planner')
+  })
+
   it('skips predictable compatible account creation in production without explicit passwords', async () => {
     const pool = await createTestPool(false)
 
     await seedDatabase(pool, { adminPassword: 'ProdAdmin123!', nodeEnv: 'production' })
 
     const compatibleUsers = await pool.query(
-      "select username from users where username in ('junyu', 'jessie', 'lizizhao') order by username",
+      "select username from users where username in ('junyu', 'AAstar', 'KPNSG', 'jessie', 'lizizhao', 'liangpan', 'johnson', 'wenjing') order by username",
     )
     const admin = await pool.query<{ password_hash: string }>("select password_hash from users where username = 'admin'")
 
@@ -193,18 +221,20 @@ describe('seed data', () => {
       compatibleUserPasswords: {
         junyu: 'ConfiguredJunyu123!',
         jessie: 'ConfiguredJessie123!',
+        wenjing: 'ConfiguredWenjing123!',
       },
       nodeEnv: 'production',
     })
 
     const compatibleUsers = await pool.query<{ username: string; password_hash: string }>(
-      "select username, password_hash from users where username in ('junyu', 'jessie', 'lizizhao') order by username",
+      "select username, password_hash from users where username in ('junyu', 'jessie', 'lizizhao', 'wenjing') order by username",
     )
     const passwords = Object.fromEntries(compatibleUsers.rows.map((row) => [row.username, row.password_hash]))
 
-    expect(compatibleUsers.rows.map((row) => row.username)).toEqual(['jessie', 'junyu'])
+    expect(compatibleUsers.rows.map((row) => row.username)).toEqual(['jessie', 'junyu', 'wenjing'])
     expect(await verifyPassword('ConfiguredJunyu123!', passwords.junyu)).toBe(true)
     expect(await verifyPassword('ConfiguredJessie123!', passwords.jessie)).toBe(true)
+    expect(await verifyPassword('ConfiguredWenjing123!', passwords.wenjing)).toBe(true)
     expect(await verifyPassword('hwscjunyu123321@#', passwords.junyu)).toBe(false)
   })
 })

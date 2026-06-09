@@ -19,28 +19,28 @@ export const navGroups: NavGroup[] = [
   {
     label: '工作台',
     items: [
-      { id: 'coverage_board', label: '供货总览', icon: Home },
-      { id: 'warehouse_inventory', label: '仓库库存', icon: Warehouse },
-      { id: 'full_matrix', label: '全盘透视', icon: Table2 },
-      { id: 'shortage_worklist', label: '补货清单', icon: Search },
-      { id: 'sku_trend', label: '库存走势', icon: BarChart3 },
+      { id: 'coverage_board', label: '供货总览', icon: Home, roles: ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer'] },
+      { id: 'warehouse_inventory', label: '仓库库存', icon: Warehouse, roles: ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer'] },
+      { id: 'full_matrix', label: '全盘透视', icon: Table2, roles: ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer'] },
+      { id: 'shortage_worklist', label: '补货清单', icon: Search, roles: ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer'] },
+      { id: 'sku_trend', label: '库存走势', icon: BarChart3, roles: ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer'] },
     ],
   },
   {
     label: '数据录入',
     items: [
-      { id: 'inventory', label: '当前库存', icon: Warehouse },
-      { id: 'demands', label: '客户计划', icon: ClipboardList, roles: ['admin', 'planner'] },
-      { id: 'outbound_registration', label: '客户订单', icon: Truck, roles: ['admin', 'planner'] },
-      { id: 'shipments', label: '船期安排', icon: Ship },
+      { id: 'inventory', label: '当前库存', icon: Warehouse, roles: ['admin', 'sales_assistant', 'upstream_china'] },
+      { id: 'demands', label: '客户计划', icon: ClipboardList, roles: ['admin', 'planner', 'sales_assistant', 'key_account'] },
+      { id: 'outbound_registration', label: '客户订单', icon: Truck, roles: ['admin', 'planner', 'sales_assistant', 'key_account'] },
+      { id: 'shipments', label: '船期安排', icon: Ship, roles: ['admin', 'sales_assistant', 'upstream_singapore'] },
     ],
   },
   {
     label: '配置系统',
     items: [
-      { id: 'customer_workbench', label: '客户管理', icon: Users },
-      { id: 'master', label: '产品与仓库', icon: Package },
-      { id: 'settings', label: '系统设置', icon: Cog },
+      { id: 'customer_workbench', label: '客户管理', icon: Users, roles: ['admin', 'planner'] },
+      { id: 'master', label: '产品与仓库', icon: Package, roles: ['admin', 'planner'] },
+      { id: 'settings', label: '系统设置', icon: Cog, roles: ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer'] },
       { id: 'logs', label: '操作日志', icon: FileClock, roles: ['admin', 'planner'] },
     ],
   },
@@ -48,7 +48,8 @@ export const navGroups: NavGroup[] = [
 
 export const defaultActiveView = 'coverage_board'
 export function defaultActiveViewForRole(role: string) {
-  void role
+  if (role === 'upstream_china') return 'inventory'
+  if (role === 'upstream_singapore') return 'shipments'
   return defaultActiveView
 }
 export const APP_SWITCH_OPTIONS = appSwitchOptionsFor('stoka')

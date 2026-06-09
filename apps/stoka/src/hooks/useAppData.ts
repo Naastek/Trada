@@ -27,6 +27,14 @@ export function useAppData({ user, activeView }: { user: User; activeView: strin
   async function reload(options: { signal?: AbortSignal } = {}) {
     const requestInit = options.signal ? { signal: options.signal } : undefined
     setLoadError('')
+    const readsWorkbench = ['coverage_board', 'warehouse_inventory', 'full_matrix', 'shortage_worklist', 'sku_trend']
+      .some((viewId) => canAccessView(viewId, user.role))
+    const readsCustomerOperations =
+      canAccessView('demands', user.role) ||
+      canAccessView('outbound_registration', user.role) ||
+      canAccessView('customer_workbench', user.role)
+    const readsInventory = canAccessView('inventory', user.role) || readsWorkbench
+    const readsShipments = canAccessView('shipments', user.role) || readsWorkbench
     const [
       products,
       customers,
@@ -42,15 +50,15 @@ export function useAppData({ user, activeView }: { user: User; activeView: strin
       logs,
     ] = await Promise.all([
       rows<Product>('/api/products', requestInit),
-      rows<Customer>('/api/customers', requestInit),
+      readsWorkbench || readsCustomerOperations ? rows<Customer>('/api/customers', requestInit) : Promise.resolve([]),
       rows<WarehouseRow>('/api/warehouses', requestInit),
-      rows<Binding>('/api/product-customer-bindings', requestInit),
+      readsCustomerOperations ? rows<Binding>('/api/product-customer-bindings', requestInit) : Promise.resolve([]),
       rows<ParameterRow>('/api/parameters', requestInit),
-      rows<CustomerPlanSplitTemplateRow>('/api/customer-plan-split-templates', requestInit),
-      rows<CustomerPlanRow>('/api/customer-plans', requestInit),
-      rows<ActualPickupRow>('/api/customer-orders', requestInit),
-      rows<InventoryRow>('/api/inventories', requestInit),
-      rows<ShipmentRow>('/api/shipments', requestInit),
+      readsCustomerOperations ? rows<CustomerPlanSplitTemplateRow>('/api/customer-plan-split-templates', requestInit) : Promise.resolve([]),
+      readsCustomerOperations ? rows<CustomerPlanRow>('/api/customer-plans', requestInit) : Promise.resolve([]),
+      readsCustomerOperations ? rows<ActualPickupRow>('/api/customer-orders', requestInit) : Promise.resolve([]),
+      readsInventory ? rows<InventoryRow>('/api/inventories', requestInit) : Promise.resolve([]),
+      readsShipments ? rows<ShipmentRow>('/api/shipments', requestInit) : Promise.resolve([]),
       user.role === 'admin' ? optionalRows<BackupRow>('/api/backups', requestInit) : Promise.resolve([]),
       canAccessView('logs', user.role)
         ? activeView === 'logs'

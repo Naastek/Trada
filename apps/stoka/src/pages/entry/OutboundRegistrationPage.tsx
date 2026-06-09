@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Download, Edit3, Plus, Save, Trash2, Upload, X } from 'lucide-react'
-import { ActualPickupRow, AppData } from '../../types'
+import { ActualPickupRow, AppData, User } from '../../types'
 import { deleteJson, downloadXlsx, patchJson, postJson, requestJson } from '../../api/client'
 import { activeWarehouses, customerName, customerProducts, displayDate, n, productName, ton, warehouseName } from '../../utils/format'
 import { DateInput, Page, Panel, Modal, DataTable, Message, CustomerContextBar } from '../../components/Primitives'
@@ -49,13 +49,21 @@ function orderStatus(row: ActualPickupRow) {
 export function OutboundRegistrationPage({
   data,
   reload,
+  user,
 }: {
   data: AppData
   reload: () => Promise<void>
+  user?: User
 }) {
   const customerOptions = data.customers
+  const preferredCustomerId = (
+    user?.defaultManagedCustomerIds?.find((customerId) => customerOptions.some((row) => row.id === customerId)) ||
+    (user?.defaultCustomerId && customerOptions.some((row) => row.id === user.defaultCustomerId)
+      ? user.defaultCustomerId
+      : '')
+  ) || (customerOptions[0]?.id ?? '')
   const warehouseOptions = useMemo(() => activeWarehouses(data), [data])
-  const [customerId, setCustomerId] = useState(customerOptions[0]?.id ?? '')
+  const [customerId, setCustomerId] = useState(preferredCustomerId)
   const selectedCustomer = customerOptions.find((row) => row.id === customerId)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
@@ -103,10 +111,14 @@ export function OutboundRegistrationPage({
   const canSaveEdit = editingOrder ? canSubmitForm(editingOrder.customerId, editingOrder.form) : false
 
   useEffect(() => {
-    if (!customerId && customerOptions[0]) {
-      setCustomerId(customerOptions[0].id)
+    if (!customerId && preferredCustomerId) {
+      setCustomerId(preferredCustomerId)
+      return
     }
-  }, [customerOptions, customerId])
+    if (customerId && !customerOptions.some((row) => row.id === customerId)) {
+      setCustomerId(preferredCustomerId)
+    }
+  }, [customerOptions, customerId, preferredCustomerId])
 
   useEffect(() => {
     setSelectedOrderIds((current) => {

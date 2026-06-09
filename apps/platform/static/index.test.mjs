@@ -76,7 +76,7 @@ test('app sidebars expose a C-mode app switch menu above the account footer', ()
   )
   assert.match(
     stokaApp,
-    /className="nav-list"[\s\S]*className="sidebar-app-switch"[\s\S]*className="sidebar-footer"/,
+    /className=\{sidebarNavScrolling \? 'nav-list nav-list--scrolling' : 'nav-list'\}[\s\S]*className="sidebar-app-switch"[\s\S]*className="sidebar-footer"/,
   )
   assert.match(stokaNavigation, /const APP_SWITCH_OPTIONS = appSwitchOptionsFor\('stoka'\)/)
   assert.match(uiAppSwitch, /href: '\/formdesk\/'[\s\S]*label: 'FormDesk'[\s\S]*description: '制单'/)

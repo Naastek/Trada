@@ -2,6 +2,17 @@ import type { NextFunction, Request, Response } from 'express'
 import { forbidden, unauthorized } from '../../shared/errors.js'
 import type { CurrentUser, Queryable, Role } from '../../shared/types.js'
 
+export const CUSTOMER_OPERATION_ROLES: Role[] = ['admin', 'planner', 'sales_assistant', 'key_account']
+export const WORKBENCH_READ_ROLES: Role[] = [
+  'admin',
+  'planner',
+  'sales_assistant',
+  'key_account',
+  'dashboard_viewer',
+]
+export const INVENTORY_READ_ROLES: Role[] = [...WORKBENCH_READ_ROLES, 'upstream_china']
+export const SHIPMENT_READ_ROLES: Role[] = [...WORKBENCH_READ_ROLES, 'upstream_singapore']
+
 declare module 'express-session' {
   interface SessionData {
     userId?: string

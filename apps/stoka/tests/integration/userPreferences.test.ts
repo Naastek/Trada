@@ -34,6 +34,7 @@ describe('user customer preferences', () => {
       id: 'USER-JESSIE',
       defaultCustomerId: 'CUST-001',
       customerScope: { restricted: true, customerIds: ['CUST-001'] },
+      defaultManagedCustomerIds: [],
     })
   })
 

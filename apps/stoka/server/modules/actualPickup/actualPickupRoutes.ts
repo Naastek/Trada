@@ -1,7 +1,7 @@
 import { Router, type Response } from 'express'
 import multer from 'multer'
 import { badRequest } from '../../shared/errors.js'
-import { assertCanAccessCustomer, getCustomerScope, requireAuth, requireRole } from '../auth/permissions.js'
+import { CUSTOMER_OPERATION_ROLES, assertCanAccessCustomer, getCustomerScope, requireAuth, requireRole } from '../auth/permissions.js'
 import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
 import {
   createCustomerOrder,
@@ -56,9 +56,10 @@ async function assertCurrentOrderCustomerScope(request: Parameters<typeof withAu
 export function createActualPickupRoutes() {
   const router = Router()
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } })
-  const manage = [requireAuth, requireRole('admin', 'planner')]
+  const customerOperation = requireRole(...CUSTOMER_OPERATION_ROLES)
+  const manage = [requireAuth, customerOperation]
 
-  router.get('/customer-orders', requireAuth, async (request, response, next) => {
+  router.get('/customer-orders', requireAuth, customerOperation, async (request, response, next) => {
     try {
       response.json({ rows: await listActualPickups(request.pool, await scopedFilters(request)) })
     } catch (error) {
@@ -66,7 +67,7 @@ export function createActualPickupRoutes() {
     }
   })
 
-  router.post('/customer-orders/feasibility', requireAuth, async (request, response, next) => {
+  router.post('/customer-orders/feasibility', requireAuth, customerOperation, async (request, response, next) => {
     try {
       await assertCanAccessCustomer(request.pool, request.currentUser, String(request.body?.customerId ?? ''))
       response.json(await getActualPickupFeasibility(request.pool, request.body ?? {}))

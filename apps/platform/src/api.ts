@@ -36,8 +36,14 @@ export interface FormDeskPermissionProfile {
   updatedAt: string
 }
 
-export type StokaRole = 'admin' | 'planner' | 'upstream_china' | 'upstream_singapore' | 'dashboard_viewer'
+export type StokaRole = 'admin' | 'planner' | 'sales_assistant' | 'key_account' | 'upstream_china' | 'upstream_singapore' | 'dashboard_viewer'
 export type StokaLocalStatus = 'active' | 'inactive'
+
+export interface StokaCustomerPermissionOption {
+  id: string
+  name: string
+  status: string
+}
 
 export interface StokaRolePermissionItem {
   label: string
@@ -57,6 +63,7 @@ export interface StokaPermissionProfile {
   displayName: string
   role: StokaRole
   status: StokaLocalStatus
+  defaultManagedCustomerIds: string[]
   modulePermissions: {
     mode: 'role-only'
     role: StokaRole
@@ -77,6 +84,7 @@ export interface FormDeskBusinessPermissions {
 export interface StokaBusinessPermissions {
   profile: StokaPermissionProfile | null
   rolePermissions: StokaRolePermissionSet[]
+  customers: StokaCustomerPermissionOption[]
 }
 
 export interface ModuleAccessStatus {
@@ -307,6 +315,16 @@ export async function setStokaBusinessRole(
     {
       method: 'PUT',
       body: JSON.stringify({ role, status, confirmation }),
+    },
+  )
+}
+
+export async function setStokaDefaultManagedCustomers(accountId: string, customerIds: string[], confirmation: string) {
+  return requestJson<{ profile: StokaPermissionProfile }>(
+    `/api/passauth/accounts/${accountId}/business-permissions/stoka/default-managed-customers`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ customerIds, confirmation }),
     },
   )
 }

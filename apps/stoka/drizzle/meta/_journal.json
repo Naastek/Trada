@@ -169,6 +169,13 @@
       "when": 1781082000000,
       "tag": "0023_directed_customer_substitutions",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1781090000000,
+      "tag": "0024_default_managed_customers",
+      "breakpoints": true
     }
   ]
 }

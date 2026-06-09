@@ -1,6 +1,6 @@
 import { Router, type Response } from 'express'
 import multer from 'multer'
-import { requireAuth, requireRole } from '../auth/permissions.js'
+import { INVENTORY_READ_ROLES, requireAuth, requireRole } from '../auth/permissions.js'
 import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
 import { deleteInventory, getConsumptionRate, updateInventory, upsertInventory } from './inventoryService.js'
 import { getParameterNumber } from '../parameters/parameterService.js'
@@ -20,9 +20,10 @@ function sendXlsx(response: Response, buffer: Buffer, filename: string) {
 export function createInventoryRoutes() {
   const router = Router()
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } })
-  const writeRoles = requireRole('admin', 'planner', 'upstream_china')
+  const readRoles = requireRole(...INVENTORY_READ_ROLES)
+  const writeRoles = requireRole('admin', 'sales_assistant', 'upstream_china')
 
-  router.get('/inventories', requireAuth, async (request, response, next) => {
+  router.get('/inventories', requireAuth, readRoles, async (request, response, next) => {
     try {
       const result = await request.pool.query(
         `select i.id,

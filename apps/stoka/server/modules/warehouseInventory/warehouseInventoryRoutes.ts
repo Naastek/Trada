@@ -1,11 +1,12 @@
 import { Router } from 'express'
-import { getCustomerScope, requireAuth } from '../auth/permissions.js'
+import { WORKBENCH_READ_ROLES, getCustomerScope, requireAuth, requireRole } from '../auth/permissions.js'
 import { getWarehouseInventoryOverview } from './warehouseInventoryService.js'
 
 export function createWarehouseInventoryRoutes() {
   const router = Router()
+  const readWorkbench = requireRole(...WORKBENCH_READ_ROLES)
 
-  router.get('/warehouse-inventory/overview', requireAuth, async (request, response, next) => {
+  router.get('/warehouse-inventory/overview', requireAuth, readWorkbench, async (request, response, next) => {
     try {
       const scope = request.currentUser ? await getCustomerScope(request.pool, request.currentUser) : { restricted: false, customerIds: [] }
       response.json(await getWarehouseInventoryOverview(request.pool, {

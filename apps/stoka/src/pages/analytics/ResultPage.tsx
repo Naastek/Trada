@@ -4,7 +4,7 @@ import { requestErrorMessage, requestJson } from '../../api/client'
 import { DataTable, Field, Message, Page, Panel, SelectField, StatGrid } from '../../components/Primitives'
 import { EmptyState, ErrorState, Skeleton } from '../../components/states'
 import { useApi } from '../../hooks/useApi'
-import { AppData } from '../../types'
+import { AppData, User } from '../../types'
 import { activeCustomers, activeProducts, activeWarehouses, alertTypeLabel, customerProducts, displayDate, displayDateRange, n, ton, warehouseName } from '../../utils/format'
 import type { CoverageContext } from '../workbench/CoverageBoardPage'
 
@@ -118,17 +118,24 @@ function ShortageOwnerInput({
 export function ResultPage({
   data,
   initialContext,
+  user,
   onOpenTrend,
   onOpenShipments,
   canManageWorklist = false,
 }: {
   data: AppData
-  initialContext: CoverageContext
+  initialContext?: CoverageContext | null
+  user?: User
   onOpenTrend: (context: CoverageContext) => void
   onOpenShipments: () => void
   canManageWorklist?: boolean
 }) {
-  const [filters, setFilters] = useState<ShortageFilters>(() => filtersFromContext(initialContext))
+  const defaultManagedCustomerId = user?.defaultManagedCustomerIds?.find((customerId) =>
+    data.customers.some((row) => row.id === customerId),
+  )
+  const [filters, setFilters] = useState<ShortageFilters>(() => (
+    initialContext ? filtersFromContext(initialContext) : { customerId: defaultManagedCustomerId ?? '' }
+  ))
   const [selected, setSelected] = useState<ShortageWorklistRow | null>(null)
   const [drill, setDrill] = useState<DrillPayload | null>(null)
   const [drillLoading, setDrillLoading] = useState(false)
@@ -156,6 +163,7 @@ export function ResultPage({
   const urgent = sortedRows[0] ?? null
 
   useEffect(() => {
+    if (!initialContext) return
     setFilters(filtersFromContext(initialContext))
   }, [initialContext])
 
@@ -192,7 +200,7 @@ export function ResultPage({
     const params = new URLSearchParams({
       lens: 'customer_product',
       rowKey: row.rowKey,
-      periodKey: filters.from || filters.to ? 'custom' : (initialContext.periodKey ?? 'this_week'),
+      periodKey: filters.from || filters.to ? 'custom' : (initialContext?.periodKey ?? 'this_week'),
       from: filters.from || row.demandDate,
       to: filters.to || row.demandDate,
     })

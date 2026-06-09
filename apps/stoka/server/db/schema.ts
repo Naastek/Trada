@@ -82,6 +82,24 @@ export const userPreferences = pgTable(
   (table) => [index('idx_user_preferences_default_customer').on(table.defaultCustomerId)],
 )
 
+export const userDefaultManagedCustomers = pgTable(
+  'user_default_managed_customers',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    customerId: text('customer_id')
+      .notNull()
+      .references(() => customers.id, { onDelete: 'cascade' }),
+    ...timestamps,
+  },
+  (table) => [
+    unique().on(table.userId, table.customerId),
+    index('idx_user_default_managed_customers_user').on(table.userId, table.customerId),
+  ],
+)
+
 export const productCustomerBindings = pgTable(
   'product_customer_bindings',
   {

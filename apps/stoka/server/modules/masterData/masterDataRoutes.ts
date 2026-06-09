@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import { assertCanAccessCustomer, customerScopeQuery, requireAuth, requireRole } from '../auth/permissions.js'
+import { CUSTOMER_OPERATION_ROLES, WORKBENCH_READ_ROLES, assertCanAccessCustomer, customerScopeQuery, requireAuth, requireRole } from '../auth/permissions.js'
 import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
 import {
   bindProductToCustomer,
@@ -21,6 +21,8 @@ import {
 
 export function createMasterDataRoutes() {
   const router = Router()
+  const readCustomers = requireRole(...WORKBENCH_READ_ROLES)
+  const customerOperation = requireRole(...CUSTOMER_OPERATION_ROLES)
   const manage = [requireAuth, requireRole('admin', 'planner')]
 
   async function assertBindingCustomerScope(request: Parameters<typeof withAutomaticCalculation>[0], bindingId: string) {
@@ -71,7 +73,7 @@ export function createMasterDataRoutes() {
     }
   })
 
-  router.get('/customers', requireAuth, async (request, response, next) => {
+  router.get('/customers', requireAuth, readCustomers, async (request, response, next) => {
     try {
       const scope = await customerScopeQuery(request.pool, request.currentUser, 'id')
       const result = await request.pool.query(
@@ -134,7 +136,7 @@ export function createMasterDataRoutes() {
     }
   })
 
-  router.get('/product-customer-bindings', requireAuth, async (request, response, next) => {
+  router.get('/product-customer-bindings', requireAuth, customerOperation, async (request, response, next) => {
     try {
       const scope = await customerScopeQuery(request.pool, request.currentUser, 'pcb.customer_id')
       const result = await request.pool.query<{

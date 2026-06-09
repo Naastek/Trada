@@ -1,7 +1,7 @@
 import { Router, type Request } from 'express'
 import { badRequest } from '../../shared/errors.js'
 import { isDateOnly } from '../../shared/dates.js'
-import { assertCanAccessCustomer, getCustomerScope, requireAuth, requireRole } from '../auth/permissions.js'
+import { WORKBENCH_READ_ROLES, assertCanAccessCustomer, getCustomerScope, requireAuth, requireRole } from '../auth/permissions.js'
 import {
   getCalculationHistory,
   getCalculationHistoryDiff,
@@ -38,8 +38,9 @@ async function scopedQuery(request: Request) {
 
 export function createCoverageRoutes() {
   const router = Router()
+  const readWorkbench = requireRole(...WORKBENCH_READ_ROLES)
 
-  router.get('/coverage/overview', requireAuth, async (request, response, next) => {
+  router.get('/coverage/overview', requireAuth, readWorkbench, async (request, response, next) => {
     try {
       const period = request.query.period === 'custom' ? 'custom' : undefined
       const customPeriod = period === 'custom'
@@ -57,7 +58,7 @@ export function createCoverageRoutes() {
     }
   })
 
-  router.get('/coverage/period-detail', requireAuth, async (request, response, next) => {
+  router.get('/coverage/period-detail', requireAuth, readWorkbench, async (request, response, next) => {
     try {
       response.json(await getCoveragePeriodDetail(request.pool, lensFromQuery(request.query.lens), await scopedQuery(request)))
     } catch (error) {
@@ -65,7 +66,7 @@ export function createCoverageRoutes() {
     }
   })
 
-  router.get('/coverage/drill', requireAuth, async (request, response, next) => {
+  router.get('/coverage/drill', requireAuth, readWorkbench, async (request, response, next) => {
     try {
       response.json(await getCoverageDrill(request.pool, lensFromQuery(request.query.lens), await scopedQuery(request)))
     } catch (error) {
@@ -73,7 +74,7 @@ export function createCoverageRoutes() {
     }
   })
 
-  router.get('/shortage-worklist', requireAuth, async (request, response, next) => {
+  router.get('/shortage-worklist', requireAuth, readWorkbench, async (request, response, next) => {
     try {
       response.json(await getShortageWorklist(request.pool, await scopedQuery(request)))
     } catch (error) {

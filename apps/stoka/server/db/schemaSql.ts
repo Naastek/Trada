@@ -52,6 +52,15 @@ CREATE TABLE IF NOT EXISTS user_preferences (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
+CREATE TABLE IF NOT EXISTS user_default_managed_customers (
+  id text PRIMARY KEY,
+  user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  customer_id text NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE(user_id, customer_id)
+);
+
 CREATE TABLE IF NOT EXISTS product_customer_bindings (
   id text PRIMARY KEY,
   product_id text NOT NULL REFERENCES products(id),
@@ -413,6 +422,9 @@ CREATE INDEX IF NOT EXISTS idx_user_customer_scopes_user
 
 CREATE INDEX IF NOT EXISTS idx_user_preferences_default_customer
   ON user_preferences (default_customer_id);
+
+CREATE INDEX IF NOT EXISTS idx_user_default_managed_customers_user
+  ON user_default_managed_customers (user_id, customer_id);
 
 CREATE INDEX IF NOT EXISTS idx_customer_substitutions_customer_product
   ON product_customer_substitutions (customer_id, product_id, substitution_priority);

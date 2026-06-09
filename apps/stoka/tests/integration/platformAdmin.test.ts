@@ -160,4 +160,54 @@ describe('Stoka internal platform admin routes', () => {
     })
   })
 
+  it('lets PassAuth set Stoka default managed customers without restricting customer visibility', async () => {
+    const pool = await createTestPool(true)
+    await pool.query("update users set auth_user_id = 'auth-user-johnson' where username = 'jessie'")
+    await pool.query("update users set auth_user_id = 'auth-user-admin' where username = 'admin'")
+    const app = createApp({ pool, useMemorySession: true, internalPlatformToken: 'internal-secret' })
+
+    const response = await request(app)
+      .put('/internal/platform/users/auth-user-johnson/default-managed-customers')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .send({
+        customerIds: ['CUST-001', 'CUST-002', 'CUST-001'],
+        actorAuthUserId: 'auth-user-admin',
+        actorUsername: 'platform-admin',
+      })
+      .expect(200)
+
+    expect(response.body.profile).toMatchObject({
+      authUserId: 'auth-user-johnson',
+      defaultManagedCustomerIds: ['CUST-001', 'CUST-002'],
+    })
+
+    const customerScope = await pool.query(
+      `select customer_id
+       from user_customer_scopes
+       where user_id = $1`,
+      [response.body.profile.id],
+    )
+    expect(customerScope.rows).toEqual([])
+
+    const logs = await pool.query(
+      `select action_type, object_type, object_id, new_value
+       from operation_logs
+       where action_type = 'platform_default_managed_customers_update'
+       order by created_at desc
+       limit 1`,
+    )
+    expect(logs.rows[0]).toMatchObject({
+      action_type: 'platform_default_managed_customers_update',
+      object_type: 'user_default_managed_customers',
+      object_id: response.body.profile.id,
+    })
+    expect(logs.rows[0].new_value).toMatchObject({
+      defaultManagedCustomerIds: ['CUST-001', 'CUST-002'],
+      platformActor: {
+        source: 'passauth',
+        actorAuthUserId: 'auth-user-admin',
+      },
+    })
+  })
+
 })

@@ -1,5 +1,5 @@
 import { Router, type Request } from 'express'
-import { assertCanAccessCustomer, getCustomerScope, requireAuth } from '../auth/permissions.js'
+import { WORKBENCH_READ_ROLES, assertCanAccessCustomer, getCustomerScope, requireAuth, requireRole } from '../auth/permissions.js'
 import { getFullMatrix, getSkuTrend } from './inspectionService.js'
 
 async function scopedQuery(request: Request) {
@@ -16,8 +16,9 @@ async function scopedQuery(request: Request) {
 
 export function createInspectionRoutes() {
   const router = Router()
+  const readWorkbench = requireRole(...WORKBENCH_READ_ROLES)
 
-  router.get('/inspection/full-matrix', requireAuth, async (request, response, next) => {
+  router.get('/inspection/full-matrix', requireAuth, readWorkbench, async (request, response, next) => {
     try {
       response.json(await getFullMatrix(request.pool, await scopedQuery(request)))
     } catch (error) {
@@ -25,7 +26,7 @@ export function createInspectionRoutes() {
     }
   })
 
-  router.get('/inspection/sku-trend', requireAuth, async (request, response, next) => {
+  router.get('/inspection/sku-trend', requireAuth, readWorkbench, async (request, response, next) => {
     try {
       response.json(await getSkuTrend(request.pool, await scopedQuery(request)))
     } catch (error) {

@@ -16,8 +16,14 @@ export interface FormDeskPermissionProfile {
   updatedAt: unknown
 }
 
-export type StokaRole = 'admin' | 'planner' | 'upstream_china' | 'upstream_singapore' | 'dashboard_viewer'
+export type StokaRole = 'admin' | 'planner' | 'sales_assistant' | 'key_account' | 'upstream_china' | 'upstream_singapore' | 'dashboard_viewer'
 export type StokaLocalStatus = 'active' | 'inactive'
+
+export interface StokaCustomerPermissionOption {
+  id: string
+  name: string
+  status: string
+}
 
 export interface StokaRolePermissionItem {
   label: string
@@ -37,6 +43,7 @@ export interface StokaPermissionProfile {
   displayName: string
   role: StokaRole
   status: string
+  defaultManagedCustomerIds: string[]
   modulePermissions: {
     mode: 'role-only'
     role: StokaRole
@@ -53,6 +60,7 @@ export interface ModuleBusinessPermissions {
   stoka: {
     profile: StokaPermissionProfile | null
     rolePermissions: StokaRolePermissionSet[]
+    customers: StokaCustomerPermissionOption[]
   }
 }
 
@@ -82,6 +90,13 @@ export interface ModuleConnectionDiagnostic {
 }
 
 export interface FormDeskCustomerPermissionUpdateInput {
+  customerIds: string[]
+  actorAuthUserId: string
+  actorUsername?: string
+  actorDisplayName?: string
+}
+
+export interface StokaDefaultManagedCustomersUpdateInput {
   customerIds: string[]
   actorAuthUserId: string
   actorUsername?: string
@@ -128,6 +143,10 @@ export interface ModuleAdminClient {
       status?: StokaLocalStatus
     },
   ): Promise<{ profile: StokaPermissionProfile; rolePermissions: StokaRolePermissionSet[] }>
+  setStokaDefaultManagedCustomers?(
+    authUserId: string,
+    input: StokaDefaultManagedCustomersUpdateInput,
+  ): Promise<StokaPermissionProfile>
 }
 
 interface CreateHttpModuleAdminClientOptions {
@@ -460,9 +479,16 @@ export function createHttpModuleAdminClient({
     },
 
     async getStokaPermissions(authUserId) {
-      const response = await getStokaProfileResponse(authUserId)
+      const [response, customerResponse] = await Promise.all([
+        getStokaProfileResponse(authUserId),
+        requestJson<{ customers: StokaCustomerPermissionOption[] }>(
+          requireStokaBaseUrl(),
+          normalizedInternalToken,
+          '/customers',
+        ),
+      ])
 
-      return { profile: response?.profile ?? null, rolePermissions: response?.rolePermissions ?? [] }
+      return { profile: response?.profile ?? null, rolePermissions: response?.rolePermissions ?? [], customers: customerResponse.customers }
     },
 
     async setStokaRole(authUserId, input) {
@@ -477,6 +503,20 @@ export function createHttpModuleAdminClient({
       )
 
       return { profile: response.profile, rolePermissions: response.rolePermissions ?? [] }
+    },
+
+    async setStokaDefaultManagedCustomers(authUserId, input) {
+      const response = await requestJson<{ profile: StokaPermissionProfile }>(
+        requireStokaBaseUrl(),
+        normalizedInternalToken,
+        `/users/${encodeURIComponent(authUserId)}/default-managed-customers`,
+        {
+          method: 'PUT',
+          body: JSON.stringify(input),
+        },
+      )
+
+      return response.profile
     },
   }
 }

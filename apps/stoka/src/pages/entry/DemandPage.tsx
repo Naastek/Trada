@@ -97,9 +97,12 @@ function distributeBoxes(totalBoxes: number, ratios: Array<{ warehouseId: string
 export function DemandPage({ data, reload, user }: { data: AppData; reload: () => Promise<void>; user?: User }) {
   const customerOptions = useMemo(() => activeCustomers(data), [data])
   const warehouseOptions = useMemo(() => activeWarehouses(data), [data])
-  const preferredCustomerId = user?.defaultCustomerId && customerOptions.some((row) => row.id === user.defaultCustomerId)
-    ? user.defaultCustomerId
-    : customerOptions[0]?.id ?? ''
+  const preferredCustomerId = (
+    user?.defaultManagedCustomerIds?.find((customerId) => customerOptions.some((row) => row.id === customerId)) ||
+    (user?.defaultCustomerId && customerOptions.some((row) => row.id === user.defaultCustomerId)
+      ? user.defaultCustomerId
+      : '')
+  ) || (customerOptions[0]?.id ?? '')
   const [customerId, setCustomerId] = useState(preferredCustomerId)
   const productOptions = useMemo(() => customerProducts(data, customerId), [data, customerId])
   const [form, setForm] = useState<PlanForm>(() => ({

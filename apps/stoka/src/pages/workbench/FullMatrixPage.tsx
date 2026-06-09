@@ -1,6 +1,6 @@
-import { useId, useMemo, useState, type KeyboardEvent } from 'react'
+import { useEffect, useId, useMemo, useState, type KeyboardEvent } from 'react'
 import { BarChart3, ClipboardList, RefreshCw, Ship } from 'lucide-react'
-import type { AppData } from '../../types'
+import type { AppData, User } from '../../types'
 import { DrillDrawer } from '../../components/DrillDrawer'
 import { Field, Page, Panel, SelectField, SegmentedControl, StatGrid } from '../../components/Primitives'
 import { EmptyState, ErrorState, Skeleton } from '../../components/states'
@@ -337,21 +337,27 @@ function cellContext(row: FullMatrixRow, cell: FullMatrixCell): FullMatrixContex
 
 export function FullMatrixPage({
   data,
+  user,
   onOpenShortage,
   onOpenTrend,
   onOpenShipments,
 }: {
   data: AppData
+  user?: User
   onOpenShortage: (context: FullMatrixContext) => void
   onOpenTrend: (context: FullMatrixContext) => void
   onOpenShipments: () => void
 }) {
+  const defaultManagedCustomerIds = useMemo(
+    () => (user?.defaultManagedCustomerIds ?? []).filter((customerId) => data.customers.some((row) => row.id === customerId)),
+    [data.customers, user?.defaultManagedCustomerIds],
+  )
   const [from, setFrom] = useState(todayLocalDate())
   const [to, setTo] = useState(() => addDays(todayLocalDate(), 41))
   const [grain, setGrain] = useState<'week' | 'day'>('week')
   const [riskOnly, setRiskOnly] = useState(false)
   const [metric, setMetric] = useState<MatrixMetric>('demand')
-  const [customerIds, setCustomerIds] = useState<string[]>([])
+  const [customerIds, setCustomerIds] = useState<string[]>(() => defaultManagedCustomerIds)
   const [productIds, setProductIds] = useState<string[]>([])
   const [warehouseIds, setWarehouseIds] = useState<string[]>([])
   const [selected, setSelected] = useState<{ row: FullMatrixRow; cell: FullMatrixCell } | null>(null)
@@ -386,6 +392,13 @@ export function FullMatrixPage({
     value: warehouse.id,
     label: formatWarehouseName(warehouse),
   }))
+
+  useEffect(() => {
+    setCustomerIds((currentIds) => {
+      const validIds = currentIds.filter((customerId) => data.customers.some((row) => row.id === customerId))
+      return validIds.length === currentIds.length ? currentIds : validIds
+    })
+  }, [data.customers])
 
   return (
     <Page

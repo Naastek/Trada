@@ -56,8 +56,10 @@ const LogsPage = lazy(() =>
 const STOKA_ROLE_LABELS: Record<string, string> = {
   admin: '管理员',
   planner: '计划员',
-  upstream_china: '上游中国库存',
-  upstream_singapore: '上游新加坡船期',
+  sales_assistant: '销售助理',
+  key_account: 'KA',
+  upstream_china: '库存更新员',
+  upstream_singapore: '船期计划员',
   dashboard_viewer: '总览看板',
 }
 
@@ -271,6 +273,7 @@ export function AppShell({
         return (
           <FullMatrixPage
             data={data}
+            user={user}
             onOpenShortage={(context) => {
               setAnalysisContext(context)
               setActiveView('shortage_worklist')
@@ -289,6 +292,7 @@ export function AppShell({
           <ResultPage
             data={data}
             initialContext={analysisContext}
+            user={user}
             canManageWorklist={user.role === 'admin' || user.role === 'planner'}
             onOpenTrend={(context) => {
               setAnalysisContext(context)
@@ -312,7 +316,7 @@ export function AppShell({
       case 'demands':
         return <DemandPage data={data} reload={reload} user={user} />
       case 'outbound_registration':
-        return <OutboundRegistrationPage data={data} reload={reload} />
+        return <OutboundRegistrationPage data={data} reload={reload} user={user} />
       case 'inventory':
         return <InventoryPage data={data} reload={reload} />
       case 'sku_trend':
