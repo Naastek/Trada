@@ -48,6 +48,16 @@ async function shorthandCustomerOrderWorkbook(): Promise<Buffer> {
   return Buffer.from(buffer)
 }
 
+async function mismatchedReservedRowWorkbook(): Promise<Buffer> {
+  const workbook = new ExcelJS.Workbook()
+  const sheet = workbook.addWorksheet('客户订单')
+  sheet.addRow(['客户', '仓库名称', 'SKU 名称', '到货DC', '出库日期', '到货日期', '订单箱数', '订单吨数', '备注'])
+  sheet.addRow(['塔斯汀', '上海仓', '土维艺起酥油', '杭州库', '', '2026-05-10', 10, '', '有效订单'])
+  sheet.addRow(['正新鸡排', '上海仓', '土维艺起酥油', '', '', '', '', '', ''])
+  const buffer = await workbook.xlsx.writeBuffer()
+  return Buffer.from(buffer)
+}
+
 async function multiDateCustomerOrderWorkbook(): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook()
   const sheet = workbook.addWorksheet('客户订单')
@@ -213,36 +223,56 @@ describe('customer order xlsx import', () => {
     expect(rows.rowCount).toBe(0)
   })
 
-  it('accepts customer shorthand when it uniquely resolves to the selected customer', async () => {
+  it('rejects customer shorthand that does not exactly match the selected customer', async () => {
     const { pool } = await createSeededTestApp()
+    const workbook = await shorthandCustomerOrderWorkbook()
 
-    const result = await confirmActualPickupImport(
+    const preview = await previewActualPickupImport(productionLikePool(pool), 'CUST-002', workbook)
+
+    expect(preview.summary).toMatchObject({
+      importRows: 0,
+      errorRows: 1,
+    })
+    expect(preview.errors).toEqual([
+      { rowNumber: 2, message: '客户与当前选择客户不匹配' },
+    ])
+    await expect(confirmActualPickupImport(
       productionLikePool(pool),
       'USER-ADMIN',
       'CUST-002',
-      await shorthandCustomerOrderWorkbook(),
-    )
-
-    expect(result.summary).toMatchObject({
-      importRows: 1,
-      errorRows: 0,
+      workbook,
+    )).rejects.toMatchObject({
+      status: 400,
+      message: '客户订单数据文件存在错误',
     })
-    const rows = await pool.query<{ customer_id: string; outbound_date: Date | string; qty_ton: string; remark: string | null }>(
-      `select customer_id, outbound_date, qty_ton::text, remark
-       from actual_pickups
-       where customer_id = 'CUST-002'
-         and warehouse_id = 'WH-006'
-         and product_id = 'SKU-002'
-         and outbound_date = '2026-06-03'`,
-    )
-    expect(rows.rows.map((row) => ({
-      customer_id: row.customer_id,
-      outbound_date: row.outbound_date instanceof Date ? row.outbound_date.toISOString().slice(0, 10) : String(row.outbound_date).slice(0, 10),
-      qty_ton: Number(row.qty_ton),
-      remark: row.remark,
-    }))).toEqual([
-      { customer_id: 'CUST-002', outbound_date: '2026-06-03', qty_ton: 16, remark: '按简称导入' },
+  })
+
+  it('rejects mismatched customer values before treating rows as reserved template rows', async () => {
+    const { pool } = await createSeededTestApp()
+    const workbook = await mismatchedReservedRowWorkbook()
+
+    const preview = await previewActualPickupImport(productionLikePool(pool), 'CUST-001', workbook)
+
+    expect(preview.summary).toMatchObject({
+      importRows: 1,
+      errorRows: 1,
+    })
+    expect(preview.errors).toEqual([
+      { rowNumber: 3, message: '客户与当前选择客户不匹配' },
     ])
+    await expect(confirmActualPickupImport(
+      productionLikePool(pool),
+      'USER-ADMIN',
+      'CUST-001',
+      workbook,
+    )).rejects.toMatchObject({
+      status: 400,
+      message: '客户订单数据文件存在错误',
+    })
+    const rows = await pool.query(
+      "select 1 from actual_pickups where remark = '有效订单'",
+    )
+    expect(rows.rowCount).toBe(0)
   })
 
   it('imports the arrival-date order template, skips reserved rows, and reads added rows', async () => {

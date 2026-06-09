@@ -182,20 +182,10 @@ function exactlyMatchesCustomer(text: string, customer: CustomerIdentity) {
   return customerIdentityValues(customer).includes(text)
 }
 
-function resolveCustomerText(value: string, customers: CustomerIdentity[]): CustomerIdentity | null {
+function matchesSelectedCustomer(value: string, customer: CustomerIdentity) {
   const text = normalizedCustomerText(value)
   if (!text) return null
-
-  const exactMatches = customers.filter((customer) => exactlyMatchesCustomer(text, customer))
-  if (exactMatches.length === 1) return exactMatches[0]
-  if (exactMatches.length > 1) return null
-
-  if (text.length < 2) return null
-  const partialMatches = customers.filter((customer) => {
-    const customerName = normalizedCustomerText(customer.customer_name)
-    return customerName.includes(text) || text.includes(customerName)
-  })
-  return partialMatches.length === 1 ? partialMatches[0] : null
+  return exactlyMatchesCustomer(text, customer)
 }
 
 async function getCustomerIdentity(pool: Queryable, customerId: string): Promise<CustomerIdentity> {
@@ -208,15 +198,6 @@ async function getCustomerIdentity(pool: Queryable, customerId: string): Promise
   const customer = result.rows[0]
   if (!customer) badRequest('客户不存在')
   return customer
-}
-
-async function listCustomerIdentities(pool: Queryable): Promise<CustomerIdentity[]> {
-  const result = await pool.query<CustomerIdentity>(
-    `select id, customer_code, customer_name
-     from customers
-     order by customer_code`,
-  )
-  return result.rows
 }
 
 async function getMasterRows(pool: Queryable, customerId: string): Promise<MasterRow[]> {
@@ -319,7 +300,6 @@ async function parseWorkbook(pool: Queryable, customerId: string, buffer: Buffer
   if (!sheet) badRequest('客户订单模板没有工作表')
 
   const selectedCustomer = await getCustomerIdentity(pool, customerId)
-  const allCustomers = await listCustomerIdentities(pool)
   const masterRows = await getMasterRows(pool, customerId)
   const mastersByName = new Map<string, MasterRow>()
   const mastersByCode = new Map<string, MasterRow>()
@@ -409,21 +389,21 @@ async function parseWorkbook(pool: Queryable, customerId: string, buffer: Buffer
     if (!customerText && !warehouseName && !productText && !outboundDate && qtyTon === null && boxQty === null && !remark) {
       continue
     }
+    if (!customerText) {
+      totalRows += 1
+      errors.push({ rowNumber, message: '客户必填' })
+      continue
+    }
+    if (!matchesSelectedCustomer(customerText, selectedCustomer)) {
+      totalRows += 1
+      errors.push({ rowNumber, message: '客户与当前选择客户不匹配' })
+      continue
+    }
     if ((customerText || warehouseName || productText) && !outboundDate && (qtyTon === null || qtyTon === 'invalid')) {
       skippedRows += 1
       continue
     }
     totalRows += 1
-
-    if (!customerText) {
-      errors.push({ rowNumber, message: '客户必填' })
-      continue
-    }
-    const matchedCustomer = resolveCustomerText(customerText, allCustomers)
-    if (matchedCustomer?.id !== selectedCustomer.id) {
-      errors.push({ rowNumber, message: '客户与当前选择客户不匹配' })
-      continue
-    }
 
     const lookupKey = masterKey(warehouseName, productText)
     const masterById = productId ? mastersByProductId.get(masterProductIdKey(warehouseName, productId)) : null
