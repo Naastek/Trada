@@ -74,10 +74,10 @@ describe('PassAuth platform auth API', () => {
     })
     expect(response.body.account).not.toHaveProperty('passwordHash')
     expect(cookieHeader(response)).toMatch(/passauth_test=.*HttpOnly/)
-    expect(cookieHeader(response)).toMatch(/Max-Age=3600/)
+    expect(cookieHeader(response)).toMatch(/Max-Age=1800/)
   })
 
-  it('expires the current login after 1 hour without activity', async () => {
+  it('expires the current login after 30 minutes without activity', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-05-01T00:00:00.000Z'))
     await createAccount('idle-user', 'correct-password')
@@ -86,7 +86,7 @@ describe('PassAuth platform auth API', () => {
 
     await agent.post('/api/auth/login').send({ username: 'idle-user', password: 'correct-password' }).expect(200)
 
-    vi.setSystemTime(new Date('2026-05-01T01:00:01.000Z'))
+    vi.setSystemTime(new Date('2026-05-01T00:30:01.000Z'))
     await agent.get('/api/auth/me').expect(200, { account: null })
   })
 
@@ -99,14 +99,14 @@ describe('PassAuth platform auth API', () => {
 
     await agent.post('/api/auth/login').send({ username: 'active-user', password: 'correct-password' }).expect(200)
 
-    vi.setSystemTime(new Date('2026-05-01T00:59:30.000Z'))
+    vi.setSystemTime(new Date('2026-05-01T00:29:30.000Z'))
     await agent.get('/api/auth/me').expect(200)
 
-    vi.setSystemTime(new Date('2026-05-01T01:59:00.000Z'))
+    vi.setSystemTime(new Date('2026-05-01T00:58:00.000Z'))
     const activeResponse = await agent.get('/api/auth/me').expect(200)
     expect(activeResponse.body.account).toMatchObject({ username: 'active-user' })
 
-    vi.setSystemTime(new Date('2026-05-01T02:59:01.000Z'))
+    vi.setSystemTime(new Date('2026-05-01T01:28:01.000Z'))
     await agent.get('/api/auth/me').expect(200, { account: null })
   })
 

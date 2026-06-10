@@ -7,7 +7,7 @@ import { migratePlatformDatabase } from './migrate.js'
 import type { ModuleGrant, ModuleKey } from '@trada/shared/moduleAccess'
 
 export type PlatformAccountStatus = 'active' | 'disabled'
-export const PLATFORM_SESSION_IDLE_TIMEOUT_MS = 1000 * 60 * 60
+export const PLATFORM_SESSION_IDLE_TIMEOUT_MS = 1000 * 60 * 30
 
 export interface PlatformAccount {
   id: string
