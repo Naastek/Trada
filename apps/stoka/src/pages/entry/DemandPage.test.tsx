@@ -155,8 +155,8 @@ describe('DemandPage template workflow UI', () => {
 
     render(<DemandPage data={data} reload={vi.fn(async () => undefined)} />)
 
-    expect(screen.getByLabelText('计划开始')).toHaveValue('2026/02/01')
-    expect(screen.getByLabelText('计划结束')).toHaveValue('2026/02/28')
+    expect(screen.getByLabelText('计划开始')).toHaveValue('2026-02-01')
+    expect(screen.getByLabelText('计划结束')).toHaveValue('2026-02-28')
   })
 
   it('keeps customer plan actions inside the plan entry panel and filters saved plans to the active customer', async () => {

@@ -1,6 +1,6 @@
-function displayDateInputValue(value: string) {
+function dateInputValue(value: string) {
   const normalized = value.trim()
-  return normalized.replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$1/$2/$3')
+  return normalized.replace(/^(\d{4})\/(\d{2})\/(\d{2})$/, '$1-$2-$3')
 }
 
 function normalizeDateInputValue(value: string) {
@@ -13,7 +13,7 @@ export function DateInput({
   value,
   onChange,
   required = false,
-  placeholder = 'YYYY/MM/DD',
+  placeholder = 'YYYY-MM-DD',
   disabled = false,
   className,
   ariaLabel,
@@ -31,13 +31,10 @@ export function DateInput({
       aria-label={ariaLabel}
       className={className}
       disabled={disabled}
-      inputMode="numeric"
-      pattern="\\d{4}/\\d{2}/\\d{2}"
       placeholder={placeholder}
       required={required}
-      title="请使用 YYYY/MM/DD 格式"
-      type="text"
-      value={displayDateInputValue(value)}
+      type="date"
+      value={dateInputValue(value)}
       onChange={(event) => onChange(normalizeDateInputValue(event.target.value))}
     />
   )

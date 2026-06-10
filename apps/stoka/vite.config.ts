@@ -7,6 +7,14 @@ const apiProxyTarget = process.env.STOKA_DEV_SERVER_URL?.trim() || defaultViteAp
 export default defineConfig({
   base: './',
   plugins: [react()],
+  build: {
+    rollupOptions: {
+      output: {
+        chunkFileNames: 'assets/[name]-[hash]-date-picker.js',
+        entryFileNames: 'assets/[name]-[hash]-date-picker.js',
+      },
+    },
+  },
   server: {
     proxy: {
       '/api': apiProxyTarget,
