@@ -534,6 +534,45 @@ describe('App', () => {
     expect(screen.getByRole('menuitem', { name: 'PassAuth 账号' })).toHaveAttribute('href', '/passauth/')
   })
 
+  it('shows the session expired dialog with a relogin link when a request returns 401', async () => {
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+
+    expect(screen.queryByRole('dialog', { name: '登录已过期' })).not.toBeInTheDocument()
+
+    vi.mocked(fetch).mockImplementation(async () => (
+      new Response(JSON.stringify({ message: '请先登录' }), { status: 401 })
+    ))
+    await userEvent.click(screen.getByRole('button', { name: '客户' }))
+
+    const dialog = await screen.findByRole('dialog', { name: '登录已过期' })
+    expect(within(dialog).getByText('登录已过期')).toBeInTheDocument()
+    expect(within(dialog).getByRole('link', { name: '重新登录' })).toHaveAttribute('href', '/login?next=/formdesk/')
+  })
+
+  it('keeps the shared session alive only after user activity', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      render(<App />)
+      await screen.findByRole('heading', { name: '制单台' })
+
+      const keepAliveCalls = () =>
+        vi.mocked(fetch).mock.calls.filter(([input]) => String(input).endsWith('/api/me')).length
+
+      vi.advanceTimersByTime(5 * 60 * 1000)
+      expect(keepAliveCalls()).toBe(0)
+
+      fireEvent.pointerDown(window)
+      vi.advanceTimersByTime(5 * 60 * 1000)
+      expect(keepAliveCalls()).toBe(1)
+
+      vi.advanceTimersByTime(5 * 60 * 1000)
+      expect(keepAliveCalls()).toBe(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('routes to PassAuth on logout', async () => {
     window.sessionStorage.setItem(
       'formdesk:bootstrap-cache',

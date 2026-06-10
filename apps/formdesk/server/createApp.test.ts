@@ -431,6 +431,20 @@ describe('createApp', () => {
     await agent.get('/api/auth/switch-token?target=formdesk').expect(400)
   })
 
+  it('exposes a lightweight current-user endpoint for session keepalive', async () => {
+    const app = createApp(repository, { sessionCookieName: 'test_session' })
+
+    await request(app).get('/api/me').expect(401)
+
+    const agent = request.agent(app)
+    await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
+
+    const me = await agent.get('/api/me').expect(200)
+    expect(me.body.user.username).toBe(adminUsername)
+    expect(me.body.user.role).toBe('admin')
+    expect(me.body.user).not.toHaveProperty('signatureImage')
+  })
+
   it('can scope the session cookie path', async () => {
     const app = createApp(repository, {
       sessionCookieName: 'test_session',

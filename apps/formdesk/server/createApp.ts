@@ -427,6 +427,12 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     response.json({ token: createAuthBridgeToken({ target, username: user.username }, authBridgeSecret) })
   })
 
+  app.get('/api/me', (request, response) => {
+    const user = effectiveUser(request as AuthenticatedRequest)
+
+    response.json({ user: { id: user.id, username: user.username, name: user.name, role: user.role } })
+  })
+
   app.get('/api/bootstrap', (request, response) => {
     const authRequest = request as AuthenticatedRequest
     const authenticatedUser = requireUser(authRequest)

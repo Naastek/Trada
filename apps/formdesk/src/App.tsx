@@ -235,6 +235,16 @@ function apiUrl(url: string): string {
   return url.startsWith('/api') ? `${apiBasePath}${url.slice('/api'.length)}` : url
 }
 
+const SESSION_EXPIRED_EVENT = 'formdesk:session-expired'
+
+function notifySessionExpired(url: string) {
+  if (url.includes('/auth/logout')) {
+    return
+  }
+
+  window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
+}
+
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(apiUrl(url), {
     credentials: 'include',
@@ -246,6 +256,9 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   })
 
   if (!response.ok) {
+    if (response.status === 401) {
+      notifySessionExpired(url)
+    }
     const body = (await response.json().catch(() => null)) as { message?: string } | null
     throw createRequestError(body?.message ?? '请求失败', response.status)
   }
@@ -341,6 +354,9 @@ async function fetchBootstrapWithCache(): Promise<BootstrapPayload> {
   }
 
   if (!response.ok) {
+    if (response.status === 401) {
+      notifySessionExpired('/api/bootstrap')
+    }
     clearCachedBootstrap()
     const body = (await response.json().catch(() => null)) as { message?: string } | null
     throw createRequestError(body?.message ?? '请求失败', response.status)
@@ -2039,6 +2055,9 @@ function DraftWorkbench({
     })
 
     if (!response.ok) {
+      if (response.status === 401) {
+        notifySessionExpired(`/api/document-export/pdf/${side}`)
+      }
       const body = (await response.json().catch(() => null)) as { message?: string } | null
       throw new Error(body?.message ?? 'PDF 导出失败')
     }
@@ -3862,6 +3881,59 @@ function PermissionDebugFloatingNotice({
   )
 }
 
+const SESSION_KEEPALIVE_INTERVAL_MS = 5 * 60 * 1000
+const SESSION_ACTIVITY_EVENTS: Array<keyof WindowEventMap> = ['pointerdown', 'keydown', 'wheel', 'touchstart']
+
+/**
+ * 会话守卫：
+ * - 用户在页面上有真实操作（点击、键盘、滚动、触摸）时，定期向服务端发心跳，
+ *   让共享登录会话按"最近操作时间"滑动续期；无操作则不续期，服务端按空闲超时自动过期。
+ * - 任何请求返回 401（notifySessionExpired 派发 SESSION_EXPIRED_EVENT）即标记会话过期。
+ */
+function useSessionGuard() {
+  const [sessionExpired, setSessionExpired] = useState(false)
+
+  useEffect(() => {
+    function markExpired() {
+      setSessionExpired(true)
+    }
+
+    window.addEventListener(SESSION_EXPIRED_EVENT, markExpired)
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, markExpired)
+  }, [])
+
+  useEffect(() => {
+    let lastActivityAt = Date.now()
+    let lastKeepAliveAt = Date.now()
+
+    function markActivity() {
+      lastActivityAt = Date.now()
+    }
+
+    for (const eventName of SESSION_ACTIVITY_EVENTS) {
+      window.addEventListener(eventName, markActivity, { passive: true })
+    }
+
+    const timer = window.setInterval(() => {
+      if (lastActivityAt <= lastKeepAliveAt) {
+        return
+      }
+
+      lastKeepAliveAt = Date.now()
+      void requestJson('/api/me').catch(() => undefined)
+    }, SESSION_KEEPALIVE_INTERVAL_MS)
+
+    return () => {
+      window.clearInterval(timer)
+      for (const eventName of SESSION_ACTIVITY_EVENTS) {
+        window.removeEventListener(eventName, markActivity)
+      }
+    }
+  }, [])
+
+  return sessionExpired
+}
+
 export default function App() {
   const [initialAppState] = useState(createInitialAppState)
   const [bootstrap, setBootstrap] = useState<BootstrapPayload | null>(initialAppState.bootstrap)
@@ -3878,6 +3950,7 @@ export default function App() {
   const [accessDeniedMessage, setAccessDeniedMessage] = useState('')
   const [toast, setToast] = useState<ToastState | null>(null)
   const [permissionDebugExiting, setPermissionDebugExiting] = useState(false)
+  const sessionExpired = useSessionGuard()
 
   function pushToast(text: string, tone: ToastTone = 'info') {
     setToast({ text, tone })
@@ -4121,6 +4194,17 @@ export default function App() {
         ) : null}
       </main>
       {toast ? <div className={`toast toast--${toast.tone}`}>{toast.text}</div> : null}
+      {sessionExpired ? (
+        <div className="session-expired-backdrop" role="presentation">
+          <section className="session-expired-modal" role="dialog" aria-modal="true" aria-label="登录已过期">
+            <h2>登录已过期</h2>
+            <p className="summary-copy">超过 30 分钟没有操作，账号已自动退出。请重新登录后继续使用。</p>
+            <div className="form-actions">
+              <a className="primary-button" href="/login?next=/formdesk/">重新登录</a>
+            </div>
+          </section>
+        </div>
+      ) : null}
     </div>
   )
 }
