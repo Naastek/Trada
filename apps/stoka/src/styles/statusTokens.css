@@ -2,17 +2,17 @@
   --font-display: "IBM Plex Sans", "PingFang SC", "Microsoft YaHei", sans-serif;
   --coverage-covered-bg: #d9f0df;
   --coverage-covered-fg: #0d4a2b;
-  --coverage-warning-bg: #fff4ce;
-  --coverage-warning-fg: #6f4d00;
-  --coverage-risk-bg: #ffe5c7;
-  --coverage-risk-fg: #7c3500;
-  --coverage-critical-bg: #ffd7d7;
-  --coverage-critical-fg: #842121;
+  --coverage-warning-bg: #fff2b8;
+  --coverage-warning-fg: #684800;
+  --coverage-risk-bg: #ffd3a3;
+  --coverage-risk-fg: #7a2e00;
+  --coverage-critical-bg: #ffbcbc;
+  --coverage-critical-fg: #8a1111;
   --coverage-missing-bg: #e6e8ec;
   --coverage-missing-fg: #374151;
   --coverage-covered-soft-bg: #f3faf5;
-  --coverage-warning-soft-bg: #fffaf0;
-  --coverage-risk-soft-bg: #fff7ed;
-  --coverage-critical-soft-bg: #fff7f7;
+  --coverage-warning-soft-bg: #fff9df;
+  --coverage-risk-soft-bg: #fff1e3;
+  --coverage-critical-soft-bg: #fff0f0;
   --coverage-missing-soft-bg: #f8fafc;
 }

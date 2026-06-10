@@ -125,13 +125,21 @@ describe('FullMatrixPage', () => {
       expect(screen.getByLabelText('指标')).toHaveValue('demand')
     })
     expect(within(table).queryByText('SKU-001')).not.toBeInTheDocument()
-    expect(within(table).getByRole('columnheader', { name: '客户' })).toBeInTheDocument()
-    expect(within(table).getByRole('columnheader', { name: '产品' })).toBeInTheDocument()
-    expect(within(table).getByRole('columnheader', { name: '大仓' })).toBeInTheDocument()
+    expect(within(table).getByRole('columnheader', { name: '客户 / 产品' })).toBeInTheDocument()
+    expect(within(table).queryByRole('columnheader', { name: '产品' })).not.toBeInTheDocument()
+    expect(within(table).getByRole('columnheader', { name: '大仓库存' })).toBeInTheDocument()
+    expect(within(table).queryByRole('columnheader', { name: '大仓' })).not.toBeInTheDocument()
+    expect(within(table).queryByRole('columnheader', { name: '当前' })).not.toBeInTheDocument()
+    expect(within(table).getByText('南沙仓')).toBeInTheDocument()
+    expect(within(table).getByText('200 吨')).toBeInTheDocument()
+    expect(within(table).queryByText(/日耗/)).not.toBeInTheDocument()
+    expect(within(table).queryByText(/周转/)).not.toBeInTheDocument()
     expect(demandCell).toHaveAccessibleName(/起酥油/)
     expect(demandCell).toHaveAccessibleName(/南沙仓/)
     expect(demandCell).toHaveAccessibleName(/2026\/06\/01 至 2026\/06\/07/)
+    expect(demandCell).toHaveClass('full-matrix-cell--critical')
     expect(demandCell).toHaveTextContent('300 吨')
+    expect(demandCell).toHaveTextContent('高风险')
     expect(demandCell).toHaveTextContent('客户需求')
     expect(demandCell).toHaveTextContent('订单 80 吨')
     expect(demandCell).toHaveTextContent('未下单 220 吨')
@@ -163,7 +171,7 @@ describe('FullMatrixPage', () => {
     expect(projectedCell).toHaveTextContent('未下单 220 吨')
   })
 
-  it('uses searchable filter chips instead of native multi-select boxes', async () => {
+  it('uses explicit choice menus for customer product and warehouse filters', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(matrixResponse))
     const user = userEvent.setup()
 
@@ -178,20 +186,32 @@ describe('FullMatrixPage', () => {
 
     await screen.findByRole('table', { name: '全盘透视矩阵' })
 
-    expect(screen.queryByRole('listbox', { name: '客户选项' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: '搜索客户' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: '搜索产品' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: '搜索大仓' })).not.toBeInTheDocument()
 
-    await user.type(screen.getByRole('combobox', { name: '搜索客户' }), '塔')
-    expect(screen.getByRole('listbox', { name: '客户选项' })).toBeInTheDocument()
-    await user.click(screen.getByRole('option', { name: '塔斯汀' }))
+    await user.click(screen.getByRole('button', { name: '选择客户' }))
+    expect(screen.getByRole('group', { name: '客户选项' })).toBeInTheDocument()
+    await user.click(screen.getByRole('checkbox', { name: '选择客户 塔斯汀' }))
 
-    expect(screen.getByRole('button', { name: '移除客户 塔斯汀' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '选择客户' })).toHaveTextContent('塔斯汀')
 
-    await user.type(screen.getByRole('combobox', { name: '搜索产品' }), '起')
-    await user.keyboard('{Enter}')
-    expect(screen.getByRole('button', { name: '移除产品 起酥油' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '选择产品' }))
+    await user.click(screen.getByRole('checkbox', { name: '选择产品 起酥油' }))
+    expect(screen.getByRole('button', { name: '选择产品' })).toHaveTextContent('起酥油')
+
+    await user.click(screen.getByRole('button', { name: '选择大仓' }))
+    await user.click(screen.getByRole('checkbox', { name: '选择大仓 南沙仓' }))
+    expect(screen.getByRole('button', { name: '选择大仓' })).toHaveTextContent('南沙仓')
 
     await waitFor(() => {
       expect(fetchMock.mock.calls.some(([input]) => String(input).includes('customerIds=CUST-001'))).toBe(true)
+    })
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.some(([input]) => String(input).includes('productIds=SKU-001'))).toBe(true)
+    })
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.some(([input]) => String(input).includes('warehouseIds=WH-001'))).toBe(true)
     })
   })
 })

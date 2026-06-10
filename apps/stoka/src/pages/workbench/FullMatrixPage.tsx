@@ -1,5 +1,5 @@
-import { useEffect, useId, useMemo, useState, type KeyboardEvent } from 'react'
-import { BarChart3, ClipboardList, RefreshCw, Ship } from 'lucide-react'
+import { useEffect, useId, useMemo, useState } from 'react'
+import { BarChart3, ChevronDown, ClipboardList, RefreshCw, Ship } from 'lucide-react'
 import type { AppData, User } from '../../types'
 import { DrillDrawer } from '../../components/DrillDrawer'
 import { Field, Page, Panel, SelectField, SegmentedControl, StatGrid } from '../../components/Primitives'
@@ -144,103 +144,66 @@ function MultiSelectField({
   onChange: (values: string[]) => void
 }) {
   const listId = useId()
-  const [query, setQuery] = useState('')
-  const [activeIndex, setActiveIndex] = useState(0)
+  const [open, setOpen] = useState(false)
   const visibleOptions = options.slice().sort((left, right) => left.label.localeCompare(right.label, 'zh-Hans-CN'))
   const selectedOptions = visibleOptions.filter((option) => values.includes(option.value))
-  const normalizedQuery = query.trim().toLowerCase()
-  const availableOptions = visibleOptions.filter((option) => !values.includes(option.value))
-  const filteredOptions = normalizedQuery
-    ? availableOptions.filter((option) => option.label.toLowerCase().includes(normalizedQuery))
-    : []
-  const renderedOptions = filteredOptions.slice(0, 8)
-  const normalizedActiveIndex = Math.min(activeIndex, Math.max(renderedOptions.length - 1, 0))
+  const selectedValues = new Set(values)
+  const summary = selectedOptions.length === 0
+    ? `全部${label}`
+    : selectedOptions.length === 1
+      ? selectedOptions[0].label
+      : `已选 ${selectedOptions.length} 项`
 
-  function addValue(value: string) {
-    onChange([...values, value])
-    setQuery('')
-    setActiveIndex(0)
-  }
-
-  function removeValue(value: string) {
-    onChange(values.filter((current) => current !== value))
-  }
-
-  function updateQuery(value: string) {
-    setQuery(value)
-    setActiveIndex(0)
-  }
-
-  function handleQueryKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (renderedOptions.length === 0) return
-    if (event.key === 'ArrowDown') {
-      event.preventDefault()
-      setActiveIndex((index) => Math.min(index + 1, renderedOptions.length - 1))
-      return
-    }
-    if (event.key === 'ArrowUp') {
-      event.preventDefault()
-      setActiveIndex((index) => Math.max(index - 1, 0))
-      return
-    }
-    if (event.key === 'Enter') {
-      event.preventDefault()
-      addValue(renderedOptions[normalizedActiveIndex].value)
-      return
-    }
-    if (event.key === 'Escape') {
-      setQuery('')
-      setActiveIndex(0)
-    }
+  function toggleValue(value: string) {
+    onChange(selectedValues.has(value)
+      ? values.filter((current) => current !== value)
+      : [...values, value])
+    setOpen(false)
   }
 
   return (
-    <div className="field full-matrix-multiselect-field">
+    <div className="field full-matrix-choice-field">
       <span>{label}</span>
-      <div className="full-matrix-multiselect">
-        <input
-          aria-activedescendant={renderedOptions.length > 0 ? `${listId}-${normalizedActiveIndex}` : undefined}
-          aria-autocomplete="list"
-          aria-controls={renderedOptions.length > 0 ? listId : undefined}
-          aria-expanded={filteredOptions.length > 0}
-          aria-label={`搜索${label}`}
-          role="combobox"
-          value={query}
-          onChange={(event) => updateQuery(event.target.value)}
-          onKeyDown={handleQueryKeyDown}
-          placeholder={`搜索${label}`}
-        />
-        {selectedOptions.length > 0 ? (
-          <div className="full-matrix-filter-chips" aria-label={`已选${label}`}>
-            {selectedOptions.map((option) => (
-              <button
-                key={option.value}
-                aria-label={`移除${label} ${option.label}`}
-                className="full-matrix-filter-chip"
-                type="button"
-                onClick={() => removeValue(option.value)}
-              >
-                {option.label}
-                <span aria-hidden="true">×</span>
-              </button>
-            ))}
-          </div>
-        ) : null}
-        {renderedOptions.length > 0 ? (
-          <div className="full-matrix-option-list" id={listId} role="listbox" aria-label={`${label}选项`}>
-            {renderedOptions.map((option, index) => (
-              <button
-                key={option.value}
-                id={`${listId}-${index}`}
-                aria-selected={index === normalizedActiveIndex}
-                className={index === normalizedActiveIndex ? 'full-matrix-option full-matrix-option--active' : 'full-matrix-option'}
-                role="option"
-                type="button"
-                onClick={() => addValue(option.value)}
-              >
-                {option.label}
-              </button>
-            ))}
+      <div className="full-matrix-choice">
+        <button
+          aria-controls={open ? listId : undefined}
+          aria-expanded={open}
+          aria-label={`选择${label}`}
+          className="full-matrix-choice-trigger"
+          type="button"
+          onClick={() => setOpen((current) => !current)}
+        >
+          <span>{summary}</span>
+          <ChevronDown size={14} aria-hidden="true" />
+        </button>
+        {open ? (
+          <div className="full-matrix-choice-list" id={listId} role="group" aria-label={`${label}选项`}>
+            <div className="full-matrix-choice-options">
+              {visibleOptions.map((option) => (
+                <label key={option.value} className="full-matrix-choice-option">
+                  <input
+                    aria-label={`选择${label} ${option.label}`}
+                    checked={selectedValues.has(option.value)}
+                    type="checkbox"
+                    onChange={() => toggleValue(option.value)}
+                  />
+                  <span>{option.label}</span>
+                </label>
+              ))}
+            </div>
+            {selectedOptions.length > 0 ? (
+              <div className="full-matrix-choice-actions">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onChange([])
+                    setOpen(false)
+                  }}
+                >
+                  清空
+                </button>
+              </div>
+            ) : null}
           </div>
         ) : null}
       </div>
@@ -277,9 +240,9 @@ function statusLabel(status: MatrixStatus) {
 
 function riskBadgeLabel(cell: FullMatrixCell) {
   if (cell.riskLevel === 'P0') return '紧急'
-  if (cell.riskLevel === 'P1') return '风险'
-  if (cell.riskLevel === 'P2') return '关注'
-  if (cell.riskLevel === 'P3') return '观察'
+  if (cell.riskLevel === 'P1') return '高风险'
+  if (cell.riskLevel === 'P2') return '风险'
+  if (cell.riskLevel === 'P3') return '关注'
   return statusLabel(cell.status)
 }
 
@@ -416,7 +379,7 @@ export function FullMatrixPage({
             { label: '周期', value: periodLabel, description: grain === 'week' ? '周视图' : '日视图' },
             { label: '组合', value: summary.comboCount, description: matrix.truncated ? `已截取 ${rows.length} / ${matrix.totalRowCount}` : `共 ${matrix.totalRowCount} 个组合` },
             { label: '风险组合', value: summary.riskComboCount, tone: summary.riskComboCount > 0 ? 'danger' : 'ok' },
-            { label: '高风险', value: summary.p0p1ComboCount, tone: summary.p0p1ComboCount > 0 ? 'danger' : 'ok', description: '紧急/风险状态' },
+            { label: '高风险', value: summary.p0p1ComboCount, tone: summary.p0p1ComboCount > 0 ? 'danger' : 'ok', description: '紧急/高风险状态' },
             { label: '最低期末余量', value: summary.lowestProjectedBalanceQtyTon ? `${ton(summary.lowestProjectedBalanceQtyTon)} 吨` : '-', description: '库存+入仓-需求' },
             { label: '最早断货', value: summary.earliestStockoutDate ? displayDate(summary.earliestStockoutDate) : '不断货' },
           ]}
@@ -470,10 +433,8 @@ export function FullMatrixPage({
             <table className="full-matrix-table" aria-label="全盘透视矩阵">
               <thead>
                 <tr>
-                  <th className="full-matrix-sticky full-matrix-sticky--customer">客户</th>
-                  <th className="full-matrix-sticky full-matrix-sticky--product">产品</th>
-                  <th className="full-matrix-sticky full-matrix-sticky--warehouse">大仓</th>
-                  <th className="full-matrix-sticky full-matrix-sticky--current">当前</th>
+                  <th className="full-matrix-sticky full-matrix-sticky--identity">客户 / 产品</th>
+                  <th className="full-matrix-sticky full-matrix-sticky--warehouse">大仓库存</th>
                   {periods.map((period) => (
                     <th key={period.key}>
                       <strong>{period.label}</strong>
@@ -484,19 +445,13 @@ export function FullMatrixPage({
               <tbody>
                 {rows.map((row) => (
                   <tr key={row.rowKey}>
-                    <th className="full-matrix-dimension full-matrix-sticky full-matrix-sticky--customer" scope="row">
+                    <th className="full-matrix-dimension full-matrix-sticky full-matrix-sticky--identity" scope="row">
                       <strong>{row.customerName}</strong>
+                      <span>{row.productName}</span>
                     </th>
-                    <td className="full-matrix-dimension full-matrix-sticky full-matrix-sticky--product">
-                      <strong>{row.productName}</strong>
-                    </td>
-                    <td className="full-matrix-dimension full-matrix-sticky full-matrix-sticky--warehouse">
+                    <td className="full-matrix-warehouse-inventory full-matrix-sticky full-matrix-sticky--warehouse">
                       <strong>{row.warehouseName}</strong>
-                    </td>
-                    <td className="full-matrix-current full-matrix-sticky full-matrix-sticky--current">
-                      <strong>{ton(row.currentInventoryQtyTon)} 吨</strong>
-                      <span>日耗 {ton(row.dailyConsumptionQtyTon)} 吨</span>
-                      <span>{row.currentRunwayDays === null ? '周转 -' : `周转 ${row.currentRunwayDays} 天`}</span>
+                      <span>{ton(row.currentInventoryQtyTon)} 吨</span>
                     </td>
                     {periods.map((period) => {
                       const cell = row.cells[period.key]
