@@ -156,6 +156,52 @@ describe('InventoryTrendChartInteraction', () => {
     vi.restoreAllMocks()
   })
 
+  it('uses sparse date ticks and a separate demand lane for month-long trends', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({
+      productId: 'SKU-001',
+      customerId: 'CUST-001',
+      warehouseId: 'WH-001',
+      from: '2026-06-01',
+      to: '2026-06-30',
+      openingInventoryQtyTon: '1539.000',
+      openingInventoryWarning: null,
+      points: Array.from({ length: 30 }, (_, index) => {
+        const day = String(index + 1).padStart(2, '0')
+        const order = index % 4 === 0 ? '80.000' : '0.000'
+        return {
+          date: `2026-06-${day}`,
+          openingBalanceQtyTon: String(1539 - index * 12),
+          plannedQtyTon: index === 0 ? '120.000' : '0.000',
+          bufferedPlannedQtyTon: index === 0 ? '144.000' : '0.000',
+          customerOrderQtyTon: order,
+          inboundQtyTon: index === 17 ? '180.000' : '0.000',
+          inventoryBalanceQtyTon: String(1539 - index * 12 - (order === '80.000' ? 80 : 0) + (index > 17 ? 180 : 0)),
+        }
+      }),
+    }))
+
+    render(
+      <InventoryTimelinePage
+        data={data}
+        initialContext={{
+          customerId: 'CUST-001',
+          warehouseId: 'WH-001',
+          productId: 'SKU-001',
+          from: '2026-06-01',
+          to: '2026-06-30',
+        }}
+      />,
+    )
+
+    await screen.findByRole('img', { name: '库存走势交互图' })
+
+    const ticks = screen.getAllByTestId(/trend-axis-tick-/)
+    expect(ticks).toHaveLength(6)
+    expect(within(ticks[0]).getByText('2026/06/01')).toBeInTheDocument()
+    expect(within(ticks[ticks.length - 1]).getByText('2026/06/30')).toBeInTheDocument()
+    expect(screen.getByTestId('trend-demand-lane')).toBeInTheDocument()
+  })
+
   it('shows date and quantities on hover point', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({
       productId: 'SKU-001',
@@ -208,6 +254,7 @@ describe('InventoryTrendChartInteraction', () => {
     fireEvent.mouseOver(changedNode)
 
     await waitFor(() => {
+      expect(screen.getByLabelText('选中日期明细')).toBeInTheDocument()
       expect(screen.getByText('日期：2026/06/02')).toBeInTheDocument()
       expect(screen.getByText('预测库存余量: 16.000 吨')).toBeInTheDocument()
     })

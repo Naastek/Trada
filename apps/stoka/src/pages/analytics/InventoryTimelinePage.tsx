@@ -55,6 +55,25 @@ const series = [
   { key: 'inventoryBalanceQtyTon', label: '预测库存余量', color: '#15803d' },
 ] as const
 
+const demandSeries = series.filter((item) => item.key !== 'inventoryBalanceQtyTon')
+const balanceSeries = series.find((item) => item.key === 'inventoryBalanceQtyTon') ?? series[3]
+
+const CHART = {
+  width: 900,
+  height: 360,
+  left: 62,
+  right: 26,
+  balanceTop: 28,
+  balanceBottom: 218,
+  demandTop: 254,
+  demandBottom: 316,
+  xAxisY: 340,
+}
+
+const plotWidth = CHART.width - CHART.left - CHART.right
+const balanceHeight = CHART.balanceBottom - CHART.balanceTop
+const demandHeight = CHART.demandBottom - CHART.demandTop
+
 function addDays(date: string, days: number) {
   const value = new Date(`${date}T00:00:00.000Z`)
   value.setUTCDate(value.getUTCDate() + days)
@@ -82,29 +101,60 @@ function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value))
 }
 
-function chartY(value: number, min: number, max: number) {
-  const height = 240
-  const span = Math.max(max - min, 1)
-  return 20 + ((max - value) / span) * height
+function chartX(index: number, total: number) {
+  if (total <= 1) return CHART.left
+  return CHART.left + (index / (total - 1)) * plotWidth
 }
 
-function makeSeriesPoints(points: TrendPoint[], key: (typeof series)[number]['key'], min: number, max: number) {
-  const width = 760
-  const xStep = points.length === 1 ? 0 : width / (points.length - 1)
+function chartXStep(total: number) {
+  return total <= 1 ? plotWidth : plotWidth / (total - 1)
+}
+
+function centeredChartX(centerX: number, width: number) {
+  return clamp(centerX - width / 2, CHART.left, CHART.left + plotWidth - width)
+}
+
+function balanceY(value: number, min: number, max: number) {
+  const span = Math.max(max - min, 1)
+  return CHART.balanceTop + ((max - value) / span) * balanceHeight
+}
+
+function demandBarHeight(value: number, max: number) {
+  if (value <= 0) return 0
+  return Math.max(2, (value / Math.max(max, 1)) * demandHeight)
+}
+
+function makeBalancePoints(points: TrendPoint[], min: number, max: number) {
   return points.map((point, index) => {
-    const value = n(point[key])
+    const value = n(point.inventoryBalanceQtyTon)
     return {
       index,
       date: point.date,
-      key,
+      key: balanceSeries.key,
       value,
-      x: 40 + index * xStep,
-      y: chartY(value, min, max),
+      x: chartX(index, points.length),
+      y: balanceY(value, min, max),
     }
   })
 }
 
-function makeStepPath(points: ReturnType<typeof makeSeriesPoints>) {
+function makeAxisTickIndexes(points: TrendPoint[], maxTicks = 6) {
+  if (points.length <= maxTicks) return points.map((_, index) => index)
+  const lastIndex = points.length - 1
+  const indexes = new Set<number>()
+  for (let tick = 0; tick < maxTicks; tick += 1) {
+    indexes.add(Math.round((tick * lastIndex) / (maxTicks - 1)))
+  }
+  return [...indexes].sort((left, right) => left - right)
+}
+
+function makeBalanceTickValues(min: number, max: number) {
+  const values = [min, (min + max) / 2, max]
+  if (min < 0 && max > 0) values.push(0)
+  return [...new Set(values.map((value) => Number(value.toFixed(6))))].sort((left, right) => left - right)
+}
+
+function makeStepPath(points: ReturnType<typeof makeBalancePoints>) {
   if (points.length === 0) return ''
   if (points.length === 1) {
     return `M ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`
@@ -166,13 +216,13 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
   const [to, setTo] = useState(initialContext.to ?? addDays(todayLocalDate(), 30))
   const [trend, setTrend] = useState<TrendResponse | null>(null)
   const [trendTableMode, setTrendTableMode] = useState<TrendTableMode>('day')
-  const [hoveredPoint, setHoveredPoint] = useState<{ index: number } | null>(null)
+  const [activePointIndex, setActivePointIndex] = useState<number | null>(null)
   const [message, setMessage] = useState('')
   const customerOptions = activeCustomers(data)
   const filteredProducts = customerId ? customerProducts(data, customerId) : activeProducts(data)
   const warehouseOptions = activeWarehouses(data)
   const chartScale = useMemo(() => {
-    const values = trend?.points.flatMap((point) => series.map((item) => n(point[item.key]))) ?? [0]
+    const values = trend?.points.map((point) => n(point.inventoryBalanceQtyTon)) ?? [0]
     const rawMin = Math.min(0, ...values)
     const rawMax = Math.max(1, ...values)
     const padding = Math.max((rawMax - rawMin) * 0.08, 1)
@@ -180,6 +230,10 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
       min: rawMin < 0 ? rawMin - padding : 0,
       max: rawMax + padding,
     }
+  }, [trend])
+  const demandMax = useMemo(() => {
+    const values = trend?.points.flatMap((point) => demandSeries.map((item) => n(point[item.key]))) ?? [0]
+    return Math.max(1, ...values)
   }, [trend])
   const trendSummary = useMemo(() => {
     const points = trend?.points ?? []
@@ -190,61 +244,57 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
     const minBalance = points.length ? Math.min(...points.map((point) => n(point.inventoryBalanceQtyTon))) : 0
     return { firstStockout, inbound, orders, endingBalance, minBalance }
   }, [trend])
-  const chartSeries = useMemo(() => {
-    return trend
-      ? series.map((item) => ({
-          ...item,
-          points: makeSeriesPoints(trend.points, item.key, chartScale.min, chartScale.max),
-        }))
-      : []
-  }, [trend, chartScale])
-  const chartChangePoints = useMemo(() => {
-    const changed: Array<{ index: number; date: string; x: number; y: number; key: (typeof series)[number]['key']; color: string }> = []
-    for (const seriesItem of chartSeries) {
-      for (const point of seriesItem.points) {
-        const previous = point.index === 0 ? null : seriesItem.points[point.index - 1]
-        if (point.index === 0 || Math.abs(point.value - (previous?.value ?? 0)) > 0.000001) {
-          changed.push({
-            index: point.index,
-            date: point.date,
-            x: point.x,
-            y: point.y,
-            key: point.key,
-            color: seriesItem.color,
-          })
-        }
-      }
-    }
-    return changed
-  }, [chartSeries])
-  const chartBalancePoints = useMemo(() => chartSeries.find((item) => item.key === 'inventoryBalanceQtyTon')?.points ?? [], [chartSeries])
+  const chartBalancePoints = useMemo(() => (trend ? makeBalancePoints(trend.points, chartScale.min, chartScale.max) : []), [trend, chartScale])
   const stockoutWindows = useMemo(() => findStockoutWindows(trend?.points ?? []), [trend])
-  const changeDateIndexes = useMemo(() => {
-    const indexes = new Set<number>()
-    for (const point of chartChangePoints) {
-      indexes.add(point.index)
+  const xAxisTickIndexes = useMemo(() => makeAxisTickIndexes(trend?.points ?? []), [trend])
+  const balanceTickValues = useMemo(() => makeBalanceTickValues(chartScale.min, chartScale.max), [chartScale])
+  const visibleBalanceMarkerIndexes = useMemo(() => {
+    const indexes = new Set<number>(xAxisTickIndexes)
+    const points = trend?.points ?? []
+    points.forEach((point, index) => {
+      const hasDemand = demandSeries.some((item) => n(point[item.key]) > 0)
+      if (hasDemand || n(point.inboundQtyTon) > 0 || n(point.inventoryBalanceQtyTon) < 0) indexes.add(index)
+    })
+    if (activePointIndex !== null && activePointIndex >= 0 && activePointIndex < points.length) {
+      indexes.add(activePointIndex)
     }
     return indexes
-  }, [chartChangePoints])
-  const tooltipInfo = useMemo(() => {
-    if (!trend || !hoveredPoint || !chartBalancePoints[hoveredPoint.index]) return null
-    const point = trend.points[hoveredPoint.index]
-    const chartPoint = chartBalancePoints[hoveredPoint.index]
-    if (!point) return null
+  }, [activePointIndex, trend, xAxisTickIndexes])
+  const selectedPointIndex = useMemo(() => {
+    const points = trend?.points ?? []
+    if (points.length === 0) return null
+    if (activePointIndex !== null && activePointIndex >= 0 && activePointIndex < points.length) return activePointIndex
+    const firstStockoutIndex = points.findIndex((point) => n(point.inventoryBalanceQtyTon) < 0)
+    return firstStockoutIndex >= 0 ? firstStockoutIndex : points.length - 1
+  }, [activePointIndex, trend])
+  const selectedPointInfo = useMemo(() => {
+    if (!trend || selectedPointIndex === null) return null
+    const point = trend.points[selectedPointIndex]
+    const chartPoint = chartBalancePoints[selectedPointIndex]
+    if (!point || !chartPoint) return null
+    const previous = selectedPointIndex > 0 ? trend.points[selectedPointIndex - 1] : null
     const date = displayDate(point.date)
     const lines = series.map((item) => ({
       label: item.label,
       value: fixedTon(point[item.key]),
       color: item.color,
     }))
-    const lineHeight = 16
-    const width = 228
-    const verticalPadding = 8
-    const height = 20 + verticalPadding + lines.length * (lineHeight + 2) + verticalPadding
-    const x = clamp(chartPoint.x - width / 2, 46, 800 - width - 8)
-    const y = clamp(chartPoint.y - height - 12, 16, 264 - height - 8)
-    return { x, y, width, height, date, lines }
-  }, [chartBalancePoints, hoveredPoint, trend])
+    const inboundLine = {
+      label: '入仓补充',
+      value: fixedTon(point.inboundQtyTon),
+      color: '#0f766e',
+    }
+    const previousBalance = previous ? n(previous.inventoryBalanceQtyTon) : n(point.openingBalanceQtyTon ?? trend.openingInventoryQtyTon)
+    const balanceChange = n(point.inventoryBalanceQtyTon) - previousBalance
+    return {
+      index: selectedPointIndex,
+      x: chartPoint.x,
+      date,
+      lines: [...lines, inboundLine],
+      balanceChange,
+      isStockout: n(point.inventoryBalanceQtyTon) < 0,
+    }
+  }, [chartBalancePoints, selectedPointIndex, trend])
   const trendTableRows = useMemo((): TrendTableRow[] => {
     const points = trend?.points ?? []
     if (trendTableMode === 'day') {
@@ -288,12 +338,12 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
   function handleTrendPointerMove(event: MouseEvent<SVGSVGElement>) {
     if (chartBalancePoints.length === 0) return
     const rect = event.currentTarget.getBoundingClientRect()
-    const viewX = ((event.clientX - rect.left) / rect.width) * 840
-    const xStep = chartBalancePoints.length === 1 ? 0 : 760 / (chartBalancePoints.length - 1)
+    const viewX = ((event.clientX - rect.left) / rect.width) * CHART.width
+    const xStep = chartXStep(chartBalancePoints.length)
     const nearestIndex = chartBalancePoints.length === 1
       ? 0
-      : Math.round(clamp((viewX - 40) / xStep, 0, chartBalancePoints.length - 1))
-    setHoveredPoint({ index: nearestIndex })
+      : Math.round(clamp((viewX - CHART.left) / xStep, 0, chartBalancePoints.length - 1))
+    setActivePointIndex(nearestIndex)
   }
 
   async function loadTrend() {
@@ -395,114 +445,171 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
             <strong>{productName(data, productId)}</strong>
             <span>期初库存 {ton(trend?.openingInventoryQtyTon)} 吨</span>
           </div>
-          <svg
-            aria-label="库存走势折线图"
-            role="img"
-            viewBox="0 0 840 300"
-            className="trend-chart"
-            onMouseMove={handleTrendPointerMove}
-            onMouseLeave={() => setHoveredPoint(null)}
-            onMouseEnter={handleTrendPointerMove}
-            style={{ cursor: 'crosshair' }}
-          >
-            <line x1="40" y1="260" x2="800" y2="260" stroke="#d8dee4" />
-            <line x1="40" y1="20" x2="40" y2="260" stroke="#d8dee4" />
-            {[chartScale.min, (chartScale.min + chartScale.max) / 2, chartScale.max].map((value) => (
-              <g key={value}>
-                <line x1="40" y1={chartY(value, chartScale.min, chartScale.max)} x2="800" y2={chartY(value, chartScale.min, chartScale.max)} stroke="#eef1f4" />
-                <text x="6" y={chartY(value, chartScale.min, chartScale.max) + 4} fontSize="11" fill="#68717d">{ton(value)}</text>
-              </g>
-            ))}
-            {chartScale.min < 0 ? (
-              <line x1="40" y1={chartY(0, chartScale.min, chartScale.max)} x2="800" y2={chartY(0, chartScale.min, chartScale.max)} stroke="#9f2f2f" strokeDasharray="4 4" />
-            ) : null}
-            {stockoutWindows.map((window, index) => {
-              const startPoint = chartBalancePoints[window.startIndex]
-              const endPoint = chartBalancePoints[window.endIndex]
-              if (!startPoint || !endPoint) return null
-              const step = chartBalancePoints.length <= 1 ? 32 : 760 / (chartBalancePoints.length - 1)
-              const x = clamp(startPoint.x - step / 2, 40, 800)
-              const right = clamp(endPoint.x + step / 2, 40, 800)
-              return (
-                <rect
-                  key={`${window.startDate}-${window.endDate}`}
-                  data-testid={`stockout-window-${index}`}
-                  x={x}
-                  y="20"
-                  width={Math.max(right - x, 6)}
-                  height="240"
-                  rx="6"
-                  fill="#b91c1c"
-                  fillOpacity="0.08"
-                  stroke="#b91c1c"
-                  strokeDasharray="4 4"
-                  strokeOpacity="0.35"
+          <div className="trend-chart-layout">
+            <svg
+              aria-label="库存走势交互图"
+              role="img"
+              viewBox={`0 0 ${CHART.width} ${CHART.height}`}
+              className="trend-chart"
+              onMouseMove={handleTrendPointerMove}
+              style={{ cursor: 'crosshair' }}
+            >
+              <rect x={CHART.left} y={CHART.balanceTop} width={plotWidth} height={balanceHeight} rx="8" className="trend-chart__plot-bg" />
+              <line x1={CHART.left} y1={CHART.balanceBottom} x2={CHART.left + plotWidth} y2={CHART.balanceBottom} className="trend-chart__axis" />
+              <line x1={CHART.left} y1={CHART.balanceTop} x2={CHART.left} y2={CHART.balanceBottom} className="trend-chart__axis" />
+              {balanceTickValues.map((value) => {
+                const y = balanceY(value, chartScale.min, chartScale.max)
+                return (
+                  <g key={value}>
+                    <line x1={CHART.left} y1={y} x2={CHART.left + plotWidth} y2={y} className="trend-chart__grid-line" />
+                    <text x={CHART.left - 10} y={y + 4} className="trend-chart__axis-label" textAnchor="end">{ton(value)}</text>
+                  </g>
+                )
+              })}
+              {chartScale.min < 0 && chartScale.max > 0 ? (
+                <line x1={CHART.left} y1={balanceY(0, chartScale.min, chartScale.max)} x2={CHART.left + plotWidth} y2={balanceY(0, chartScale.min, chartScale.max)} className="trend-chart__zero-line" />
+              ) : null}
+              {stockoutWindows.map((window, index) => {
+                const startPoint = chartBalancePoints[window.startIndex]
+                const endPoint = chartBalancePoints[window.endIndex]
+                if (!startPoint || !endPoint) return null
+                const step = chartXStep(chartBalancePoints.length)
+                const x = clamp(startPoint.x - step / 2, CHART.left, CHART.left + plotWidth)
+                const right = clamp(endPoint.x + step / 2, CHART.left, CHART.left + plotWidth)
+                return (
+                  <rect
+                    key={`${window.startDate}-${window.endDate}`}
+                    data-testid={`stockout-window-${index}`}
+                    x={x}
+                    y={CHART.balanceTop}
+                    width={Math.max(right - x, 6)}
+                    height={balanceHeight}
+                    rx="6"
+                    className="trend-chart__stockout-window"
+                  />
+                )
+              })}
+              {selectedPointInfo ? (
+                (() => {
+                  const width = Math.max(Math.min(chartXStep(chartBalancePoints.length), 42), 8)
+                  return (
+                    <rect
+                      x={centeredChartX(selectedPointInfo.x, width)}
+                      y={CHART.balanceTop}
+                      width={width}
+                      height={CHART.demandBottom - CHART.balanceTop}
+                      rx="7"
+                      className={selectedPointInfo.isStockout ? 'trend-chart__active-band trend-chart__active-band--danger' : 'trend-chart__active-band'}
+                    />
+                  )
+                })()
+              ) : null}
+              {chartBalancePoints.length > 0 ? (
+                <path
+                  fill="none"
+                  stroke={balanceSeries.color}
+                  strokeLinecap="round"
+                  strokeLinejoin="miter"
+                  strokeWidth="3.2"
+                  d={makeStepPath(chartBalancePoints)}
+                  className="trend-chart__balance-line"
                 />
-              )
-            })}
-            {trend ? chartSeries.map((seriesItem) => (
-              <path
-                key={seriesItem.key}
-                fill="none"
-                stroke={seriesItem.color}
-                strokeLinecap="round"
-                strokeLinejoin="miter"
-                strokeWidth="3"
-                d={makeStepPath(seriesItem.points)}
-              />
-            )) : null}
-            {chartSeries[0]?.points.map((point) => {
-              if (!changeDateIndexes.has(point.index)) return null
-              return (
-                <text key={`${point.date}-x`} x={point.x} y="286" fontSize="11" fill="#68717d" textAnchor="middle">
-                  {displayDate(point.date)}
-                </text>
-              )
-            })}
-            {chartChangePoints.map((point) => (
-              <circle
-                key={`${point.key}-${point.index}-${point.date}`}
-                cx={point.x}
-                cy={point.y}
-                r="4.5"
-                fill="#ffffff"
-                stroke={point.color}
-                strokeWidth="2"
-                onMouseEnter={() => setHoveredPoint({ index: point.index })}
-                onMouseLeave={() => setHoveredPoint(null)}
-                onFocus={() => setHoveredPoint({ index: point.index })}
-                onBlur={() => setHoveredPoint(null)}
-                data-testid={`trend-point-${point.key}-${point.index}`}
-              />
-            ))}
-            {tooltipInfo ? (
-              <g>
-                <rect
-                  x={tooltipInfo.x}
-                  y={tooltipInfo.y}
-                  width={tooltipInfo.width}
-                  height={tooltipInfo.height}
-                  rx="8"
-                  fill="#0f172a"
-                  fillOpacity="0.95"
-                />
-                <text x={tooltipInfo.x + 10} y={tooltipInfo.y + 20} fontSize="11" fill="#f8fafc">
-                  日期：{tooltipInfo.date}
-                </text>
-                {tooltipInfo.lines.map((line, lineIndex) => (
-                  <text
-                    key={line.label}
-                    x={tooltipInfo.x + 10}
-                    y={tooltipInfo.y + 38 + lineIndex * 18}
-                    fontSize="11"
-                    fill={line.color}
-                  >
-                    {line.label}: {line.value} 吨
-                  </text>
-                ))}
+              ) : null}
+              <g data-testid="trend-demand-lane" className="trend-chart__demand-lane">
+                <line x1={CHART.left} y1={CHART.demandBottom} x2={CHART.left + plotWidth} y2={CHART.demandBottom} className="trend-chart__axis" />
+                <text x={CHART.left} y={CHART.demandTop - 10} className="trend-chart__lane-label">当日需求量</text>
+                {trend?.points.flatMap((point, pointIndex) => {
+                  const step = chartXStep(trend.points.length)
+                  const gap = step < 18 ? 1 : 2
+                  const barWidth = clamp((Math.min(step * 0.72, 24) - gap * (demandSeries.length - 1)) / demandSeries.length, 2.5, 7)
+                  const totalBarWidth = demandSeries.length * barWidth + (demandSeries.length - 1) * gap
+                  return demandSeries.map((item, seriesIndex) => {
+                    const value = n(point[item.key])
+                    if (value <= 0) return null
+                    const height = demandBarHeight(value, demandMax)
+                    const x = chartX(pointIndex, trend.points.length) - totalBarWidth / 2 + seriesIndex * (barWidth + gap)
+                    return (
+                      <rect
+                        key={`${point.date}-${item.key}`}
+                        x={x}
+                        y={CHART.demandBottom - height}
+                        width={barWidth}
+                        height={height}
+                        rx="2"
+                        fill={item.color}
+                        opacity="0.78"
+                      />
+                    )
+                  })
+                })}
               </g>
+              {xAxisTickIndexes.map((index) => {
+                const point = trend?.points[index]
+                if (!point) return null
+                const x = chartX(index, trend?.points.length ?? 0)
+                return (
+                  <g key={point.date} data-testid={`trend-axis-tick-${index}`}>
+                    <line x1={x} y1={CHART.demandBottom + 4} x2={x} y2={CHART.demandBottom + 10} className="trend-chart__axis-tick" />
+                    <text x={x} y={CHART.xAxisY} className="trend-chart__x-label" textAnchor="middle">{displayDate(point.date)}</text>
+                  </g>
+                )
+              })}
+              {chartBalancePoints.map((point) => {
+                if (!visibleBalanceMarkerIndexes.has(point.index)) return null
+                const isActive = selectedPointInfo?.index === point.index
+                return (
+                  <circle
+                    key={`${point.key}-${point.index}-${point.date}`}
+                    cx={point.x}
+                    cy={point.y}
+                    r={isActive ? 5.5 : 3.8}
+                    fill="#ffffff"
+                    stroke={balanceSeries.color}
+                    strokeWidth={isActive ? 2.8 : 2}
+                    onMouseEnter={() => setActivePointIndex(point.index)}
+                    onFocus={() => setActivePointIndex(point.index)}
+                    data-testid={`trend-point-${point.key}-${point.index}`}
+                    className="trend-chart__balance-point"
+                  />
+                )
+              })}
+              {trend?.points.map((point, index) => {
+                const step = chartXStep(trend.points.length)
+                const width = Math.max(Math.min(step, 44), 8)
+                const x = centeredChartX(chartX(index, trend.points.length), width)
+                return (
+                  <rect
+                    key={`${point.date}-hit`}
+                    x={x}
+                    y={CHART.balanceTop}
+                    width={width}
+                    height={CHART.demandBottom - CHART.balanceTop}
+                    fill="transparent"
+                    tabIndex={0}
+                    aria-label={`${displayDate(point.date)} 库存走势`}
+                    onMouseEnter={() => setActivePointIndex(index)}
+                    onFocus={() => setActivePointIndex(index)}
+                    onClick={() => setActivePointIndex(index)}
+                  />
+                )
+              })}
+            </svg>
+            {selectedPointInfo ? (
+              <aside className={selectedPointInfo.isStockout ? 'trend-detail-card trend-detail-card--danger' : 'trend-detail-card'} aria-label="选中日期明细">
+                <div className="trend-detail-card__header">
+                  <span>日期：{selectedPointInfo.date}</span>
+                  <strong>{selectedPointInfo.balanceChange >= 0 ? '+' : ''}{fixedTon(selectedPointInfo.balanceChange)} 吨</strong>
+                </div>
+                <div className="trend-detail-card__body">
+                  {selectedPointInfo.lines.map((line) => (
+                    <span key={line.label} className="trend-detail-card__line" style={{ color: line.color }}>
+                      {line.label}: {line.value} 吨
+                    </span>
+                  ))}
+                </div>
+              </aside>
             ) : null}
-          </svg>
+          </div>
           <div className="legend-row">
             {series.map((item) => (
               <span key={item.key} className="legend-row__item">
