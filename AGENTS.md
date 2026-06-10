@@ -26,8 +26,10 @@ Trada 是 FormDesk、Stoka 和 PassAuth 共享 platform/auth host 的统一工�
 - `apps/formdesk/`：FormDesk 制单台，拥有自己的服务、资料库、签章、客户权限、SQLite 数据、日志和备份。
 - `apps/stoka/`：Stoka 进销存/调度应用，拥有自己的服务、Postgres 数据、操作日志、备份和业务规则。
 - `apps/platform/`：PassAuth 共享登录、会话加载、模块切换和账号中心壳层。
-- `packages/shared/`：仅放跨应用安全共享的代码。
+- `packages/shared/`：仅放跨应用安全共享的代码（模块授权模型、运行时端口拓扑等）。
+- `packages/ui/`：跨应用共享的 UI 约定（应用切换入口、主题模式定义），同样不能放业务数据或权限逻辑。
 - `docs/`：迁移、运维、设计和执行计划文档。
+- `scripts/ops/`：生产部署脚本、PassAuth required 模式切换工具和兼容退役门禁检查。
 - `.codex-local/`、`.private/`：本地私有目录，不进入版本控制。
 
 ## 数据和权限规则
@@ -36,7 +38,7 @@ Trada 是 FormDesk、Stoka 和 PassAuth 共享 platform/auth host 的统一工�
 - Platform/auth 只能持久化共享账号用户名、显示名、密码哈希、账号状态、平台管理员标记、模块访问授权和登录会话状态。
 - PassAuth 可以作为管理员统一入口调用 FormDesk/Stoka 的内部管理 API 来查询和设置模块业务权限；业务权限仍由各自应用存储、校验和审计，不能持久化到 platform/auth。
 - `authUserId` 是跨应用唯一稳定身份桥。业务权限、业务 profile 和操作日志归属仍由各应用自己维护。
-- `packages/shared/` 不能包含应用专属权限、业务资料、数据库凭据、备份逻辑或生产配置。
+- `packages/shared/` 和 `packages/ui/` 不能包含应用专属权限、业务资料、数据库凭据、备份逻辑或生产配置。
 - 任何跨应用认证桥接都必须显式校验边界，并避免把一个应用的业务权限隐式带到另一个应用。
 
 ## 认证和账号中心
@@ -54,7 +56,7 @@ Trada 是 FormDesk、Stoka 和 PassAuth 共享 platform/auth host 的统一工�
 ## Stoka 业务规则
 
 - Stoka 角色、业务权限、操作日志、备份和恢复权限属于 Stoka，不属于 platform/auth。
-- SKU 必须独立计算，不同 SKU 不能互相替代。
+- SKU 必须独立计算；唯一受限例外是客户计划需求覆盖，可按客户管理页为主要产品显式配置的同系列（`product_family`）备选产品顺序使用备选库存，库存权属和操作记录仍按实际 SKU 保存。
 - 产品不是默认对所有客户开放，需求必须校验启用的产品客户绑定。
 - 客户计划和客户订单直接拆到港口大仓，不再维护客户 DC 或 DC 到仓库映射。
 - 分摊模板按客户归属，模板内大仓比例必须合计 100%，并用于生成整箱大仓拆分。
