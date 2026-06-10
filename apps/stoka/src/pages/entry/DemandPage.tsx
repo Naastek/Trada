@@ -6,7 +6,6 @@ import {
   activeCustomers,
   activeWarehouses,
   box,
-  customerName,
   customerProducts,
   displayDateRange,
   n,
@@ -633,12 +632,12 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
             setEditingPlan(null)
             setForm((prev) => ({ ...prev, productId: customerProducts(data, nextCustomerId)[0]?.id ?? '' }))
           }}
+          actions={(
+            <button className="secondary-button" type="button" disabled={!customerId} onClick={() => void saveDefaultCustomer()}>
+              <Save size={15} />设为默认客户
+            </button>
+          )}
         />
-        <div className="form-actions form-actions--inline">
-          <button className="secondary-button" type="button" disabled={!customerId} onClick={() => void saveDefaultCustomer()}>
-            <Save size={15} />设为默认客户
-          </button>
-        </div>
         <Panel title="计划录入" hint="每次录入一个客户的一个 SKU；选择分摊模板后会按整箱折算箱数，吨数跟随箱数调整">
           <form className="form-grid" onSubmit={(event) => void submit(event)}>
             <SelectField
@@ -694,7 +693,8 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
               { key: 'warehouse', title: '港口大仓', render: (row) => warehouseName(data, String(row.warehouseId)) },
               { key: 'qty', title: '拆分吨数', render: (row) => (
                 <input
-                  className="field-input"
+                  className="table-input table-input--number"
+                  aria-label={`${warehouseName(data, String(row.warehouseId))}拆分吨数`}
                   type="number"
                   value={String(row.splitQtyTon ?? '')}
                   onChange={(event) => {
@@ -713,7 +713,6 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
             rowClassName={(row) => isEditingPlan(row as unknown as CustomerPlanRow) ? 'data-row--editing' : undefined}
             columns={[
               { key: 'period', title: '周期', render: (row) => editablePeriod(row as unknown as CustomerPlanRow) },
-              { key: 'customer', title: '客户', render: (row) => customerName(data, String(row.customerId)) },
               { key: 'product', title: '需求首选 SKU', render: (row) => editableProduct(row as unknown as CustomerPlanRow) },
               { key: 'qty', title: '计划吨数', render: (row) => editableTotalQty(row as unknown as CustomerPlanRow) },
               { key: 'boxes', title: '箱数', render: (row) => Number(row.totalBoxQty ?? 0).toLocaleString('zh-CN') },

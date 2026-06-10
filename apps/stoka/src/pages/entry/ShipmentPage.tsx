@@ -3,7 +3,7 @@ import { BellRing, Download, Edit3, Plus, Trash2, Upload } from 'lucide-react'
 import { ShipmentRow, AppData } from '../../types'
 import { deleteJson, downloadXlsx, patchJson, postJson, requestJson } from '../../api/client'
 import { dateOnly, displayDate, todayLocalDate, numberInputText, ton, parameterInputText, compactDateTime, productName, formatWarehouseName, warehouseName, warehousePortName, activeProducts, activeWarehouses, includeSelectedById, n } from '../../utils/format'
-import { Page, Panel, Modal, DataTable, DateInput, TableFilterSelect, TableFilterChip, TableControlSummary, Field, SelectField, Message, StatGrid } from '../../components/Primitives'
+import { Page, Panel, Modal, DataTable, DateInput, TableFilterSelect, TableFilterChip, TableControlSummary, Field, SelectField, Message } from '../../components/Primitives'
 import { filterAndSortShipmentRows, ShipmentSortField, ShipmentTableFilters, ShipmentTableSort } from '../../shipmentTable'
 import { nextTableSort } from '../../tableControls'
 
@@ -20,7 +20,15 @@ function isInboundReady(row: Pick<ShipmentRow, 'expected_warehouse_date' | 'expe
   return Boolean(inboundDate && inboundDate <= today)
 }
 
-export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Promise<void> }) {
+export function ShipmentPage({
+  data,
+  reload,
+  initialContext,
+}: {
+  data: AppData
+  reload: () => Promise<void>
+  initialContext?: { productId?: string | null; warehouseId?: string | null }
+}) {
   type ShipmentForm = {
     shipmentCode: string
     vesselCode: string
@@ -51,7 +59,7 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
     errors: Array<{ rowNumber: number; message: string }>
   }
 
-  const warehouseOptions = activeWarehouses(data)
+  const warehouseOptions = useMemo(() => activeWarehouses(data), [data])
   const productOptions = activeProducts(data)
   const defaultWarehouse = warehouseOptions[0]
   const blankForm: ShipmentForm = {
@@ -80,9 +88,9 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
   const [dismissedReminderIds, setDismissedReminderIds] = useState<Set<string>>(() => new Set())
   const [filters, setFilters] = useState<ShipmentTableFilters>({
     vesselCode: '',
-    productId: '',
+    productId: initialContext?.productId ?? '',
     destinationPort: '',
-    warehouseId: '',
+    warehouseId: initialContext?.warehouseId ?? '',
     inboundAvailableDate: '',
   })
   const [sort, setSort] = useState<ShipmentTableSort>({ field: 'eta_available', direction: 'asc' })
@@ -365,25 +373,8 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
     <Page
       eyebrow="NEW SUPPLY"
       title="未来供应"
-      action={(
-        <div className="page-actions">
-          <button className="secondary-button" type="button" onClick={() => void downloadTemplate()}><Download size={15} />下载未来供应模板</button>
-          <button className="secondary-button" type="button" onClick={() => {
-            setImportFile(null)
-            setImportPreview(null)
-            setShowImportModal(true)
-          }}><Upload size={15} />上传未来供应数据</button>
-          <button className="primary-button" type="button" onClick={openCreate}><Plus size={15} />新增未来供应</button>
-        </div>
-      )}
     >
       <div className="stack">
-        <StatGrid
-          stats={[
-            { label: '未来供应条目', value: `${visibleShipmentRows.length} / ${shipmentRows.length}` },
-            { label: '总供量', value: ton(tableShipmentTotals) },
-          ]}
-        />
         <Message value={message} />
         {activeReminder ? (
           <div className="modal-backdrop shipment-reminder-backdrop" role="presentation">
@@ -393,7 +384,7 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
                 <h2>入仓可发货提醒</h2>
               </div>
               <p className="shipment-reminder-copy">
-                {activeReminder.vessel_code} 船的货物时间已经到达{activeReminder.warehouse_name}，请通知立即库存管理员更新库存
+                {activeReminder.vessel_code} 船的货物已到达{activeReminder.warehouse_name}，请立即通知库存管理员更新库存
               </p>
               <div className="shipment-reminder-meta">
                 <span>{String(activeReminder.product_name ?? '-')}</span>
@@ -405,7 +396,7 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
                   我已通知
                 </button>
                 <button className="black-button" type="button" onClick={() => dismissReminder(activeReminder.id)}>
-                  我不负责船期和库存，只是来看看
+                  知道了，暂不处理
                 </button>
               </div>
             </section>
@@ -505,25 +496,34 @@ export function ShipmentPage({ data, reload }: { data: AppData; reload: () => Pr
         </Modal>
         <Panel
           title="未来供应列表"
-          hint={`显示 ${visibleShipmentRows.length} / ${shipmentRows.length} 条`}
+          hint={`显示 ${visibleShipmentRows.length} / ${shipmentRows.length} 条 · 总供量 ${ton(tableShipmentTotals)} 吨`}
           actions={(
-            <button
-              className="secondary-button"
-              type="button"
-              disabled={!hasShipmentControls}
-              onClick={() => {
-                setFilters({
-                  vesselCode: '',
-                  productId: '',
-                  destinationPort: '',
-                  warehouseId: '',
-                  inboundAvailableDate: '',
-                })
-                setSort({ field: 'eta_available', direction: 'asc' })
-              }}
-            >
-              清除
-            </button>
+            <div className="page-actions">
+              <button className="secondary-button" type="button" onClick={() => void downloadTemplate()}><Download size={15} />下载模板</button>
+              <button className="secondary-button" type="button" onClick={() => {
+                setImportFile(null)
+                setImportPreview(null)
+                setShowImportModal(true)
+              }}><Upload size={15} />上传数据</button>
+              <button
+                className="secondary-button"
+                type="button"
+                disabled={!hasShipmentControls}
+                onClick={() => {
+                  setFilters({
+                    vesselCode: '',
+                    productId: '',
+                    destinationPort: '',
+                    warehouseId: '',
+                    inboundAvailableDate: '',
+                  })
+                  setSort({ field: 'eta_available', direction: 'asc' })
+                }}
+              >
+                清除筛选
+              </button>
+              <button className="primary-button" type="button" onClick={openCreate}><Plus size={15} />新增未来供应</button>
+            </div>
           )}
         >
           <DataTable

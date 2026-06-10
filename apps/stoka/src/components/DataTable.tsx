@@ -10,6 +10,7 @@ export function DataTable({
   onSort,
   controlSummary,
   rowClassName,
+  onRowClick,
   ariaLabel,
 }: {
   columns: Array<{
@@ -28,6 +29,7 @@ export function DataTable({
   onSort?: (field: string) => void
   controlSummary?: React.ReactNode
   rowClassName?: (row: Record<string, unknown>) => string | undefined
+  onRowClick?: (row: Record<string, unknown>) => void
   ariaLabel?: string
 }) {
   const [openFilterKey, setOpenFilterKey] = useState<string | null>(null)
@@ -96,13 +98,32 @@ export function DataTable({
                 <td colSpan={columns.length} className="empty-cell">{empty}</td>
               </tr>
             ) : (
-              rows.map((row, index) => (
-                <tr key={String(row.id || row.key || index)} className={rowClassName?.(row)}>
-                  {columns.map((column) => (
-                    <td key={column.key}>{column.render(row)}</td>
-                  ))}
-                </tr>
-              ))
+              rows.map((row, index) => {
+                const className = [rowClassName?.(row), onRowClick ? 'data-table-row--clickable' : undefined]
+                  .filter(Boolean)
+                  .join(' ') || undefined
+                return (
+                  <tr
+                    key={String(row.id || row.key || index)}
+                    className={className}
+                    tabIndex={onRowClick ? 0 : undefined}
+                    onClick={onRowClick ? () => onRowClick(row) : undefined}
+                    onKeyDown={onRowClick
+                      ? (event) => {
+                        if (event.target !== event.currentTarget) return
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault()
+                          onRowClick(row)
+                        }
+                      }
+                      : undefined}
+                  >
+                    {columns.map((column) => (
+                      <td key={column.key}>{column.render(row)}</td>
+                    ))}
+                  </tr>
+                )
+              })
             )}
           </tbody>
         </table>

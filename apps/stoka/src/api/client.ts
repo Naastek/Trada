@@ -3,6 +3,13 @@ export function apiUrl(url: string): string {
   return url.startsWith('/api') ? `${apiBasePath}${url.slice('/api'.length)}` : url
 }
 
+export const SESSION_EXPIRED_EVENT = 'stoka:session-expired'
+
+function notifySessionExpired(url: string) {
+  if (url.includes('/auth/logout')) return
+  window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
+}
+
 export interface RequestError extends Error {
   status?: number
 }
@@ -35,6 +42,7 @@ export async function requestJson<T>(url: string, init?: RequestInit): Promise<T
     },
   })
   if (!response.ok) {
+    if (response.status === 401) notifySessionExpired(url)
     const body = (await response.json().catch(() => null)) as { message?: string } | null
     throw createRequestError(body?.message ?? '请求失败', response.status)
   }
@@ -63,6 +71,7 @@ async function downloadError(response: Response): Promise<RequestError> {
 export async function downloadXlsx(url: string, filename: string): Promise<void> {
   const response = await fetch(apiUrl(url), { credentials: 'include' })
   if (!response.ok) {
+    if (response.status === 401) notifySessionExpired(url)
     throw await downloadError(response)
   }
 

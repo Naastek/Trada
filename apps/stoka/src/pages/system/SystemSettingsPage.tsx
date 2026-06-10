@@ -123,7 +123,8 @@ function BusinessParameterSettings({ data, reload }: { data: AppData; reload: ()
       const parsed = raw === 'true' ? true : raw === 'false' ? false : Number.isNaN(Number(raw)) ? raw : Number(raw)
       await patchJson(`/api/parameters/${key}`, { value: parsed })
       await reload()
-      setMessage(`${key} 已更新`)
+      const row = parameters.find((item) => item.key === key)
+      setMessage(`「${row ? parameterLabel(row as unknown as Record<string, unknown>) : key}」已更新`)
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '保存失败')
     }
@@ -231,8 +232,8 @@ export function BackupManagementPanels({ data, reload }: { data: AppData; reload
   }
 
   return (
-    <>
-      <Panel title="备份管理" hint={<Message value={message} />}>
+    <Panel title="备份管理" hint={<Message value={message} />}>
+      <div className="stack stack--compact">
         <div className="toolbar">
           <button className="primary-button" onClick={() => void createBackup()}>立即备份</button>
           <form className="inline-upload" onSubmit={(event) => void importBackup(event)}>
@@ -240,8 +241,6 @@ export function BackupManagementPanels({ data, reload }: { data: AppData; reload
             <button className="secondary-button" disabled={!file}>导入备份</button>
           </form>
         </div>
-      </Panel>
-      <Panel title="备份文件">
         <DataTable rows={data.backups as unknown as Record<string, unknown>[]} columns={[
           { key: 'file', title: '文件', render: (row) => String(row.file_name) },
           { key: 'type', title: '类型', render: (row) => String(row.backup_type) },
@@ -250,7 +249,7 @@ export function BackupManagementPanels({ data, reload }: { data: AppData; reload
           { key: 'created', title: '创建时间', render: (row) => String(row.created_at).slice(0, 19).replace('T', ' ') },
           { key: 'action', title: '操作', render: (row) => <button className="secondary-button" onClick={() => void restoreBackup(String(row.id))}>恢复</button> },
         ]} />
-      </Panel>
-    </>
+      </div>
+    </Panel>
   )
 }

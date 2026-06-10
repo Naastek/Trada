@@ -176,12 +176,6 @@ export function MasterDataPage({
     <Page
       eyebrow="MASTER"
       title="产品与仓库"
-      action={(
-        <div className="page-actions">
-          <button className="primary-button" type="button" onClick={() => openProduct()}><Plus size={15} />新增产品</button>
-          <button className="secondary-button" type="button" onClick={() => openWarehouse()}><Plus size={15} />新增仓库</button>
-        </div>
-      )}
     >
       <div className="stack">
         <Message value={message} />
@@ -218,7 +212,12 @@ export function MasterDataPage({
               </div>
             </form>
         </Modal>
-        <CollapsiblePanel title="产品规格列表" hint="箱数换算由单箱重量自动计算" defaultOpen={false}>
+        <CollapsiblePanel
+          title="产品规格列表"
+          hint="箱数换算由单箱重量自动计算"
+          defaultOpen
+          actions={<button className="primary-button" type="button" onClick={() => openProduct()}><Plus size={15} />新增产品</button>}
+        >
           <DataTable rows={data.products as unknown as Record<string, unknown>[]} columns={[
             { key: 'name', title: '产品名称', render: (row) => editingProductId === row.id ? (
               <input className="table-input table-input--wide" required value={product.productName} onChange={(event) => setProduct({ ...product, productName: event.target.value })} />
@@ -254,7 +253,10 @@ export function MasterDataPage({
             ) },
           ]} />
         </CollapsiblePanel>
-        <Panel title="我方仓库 / 港口列表">
+        <Panel
+          title="我方仓库 / 港口列表"
+          actions={<button className="secondary-button" type="button" onClick={() => openWarehouse()}><Plus size={15} />新增仓库</button>}
+        >
             <DataTable rows={data.warehouses as unknown as Record<string, unknown>[]} columns={[
               { key: 'port', title: '港口', render: (row) => editingWarehouseId === row.id ? (
                 <input className="table-input table-input--wide" required value={warehouse.portName} onChange={(event) => setWarehouse({ ...warehouse, portName: event.target.value })} />

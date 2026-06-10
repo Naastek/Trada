@@ -346,6 +346,13 @@
   font-size: 13px;
 }
 
+.customer-context-bar__actions {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .segmented-control {
   min-width: 0;
   display: inline-flex;

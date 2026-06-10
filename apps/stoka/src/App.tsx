@@ -4,6 +4,7 @@ import { User, ThemeMode } from './types'
 import { navGroups, defaultActiveViewForRole, APP_SWITCH_OPTIONS, normalizeActiveView, canAccessNavItem, canAccessView, readStoredActiveView, writeStoredActiveView, readStoredTheme, writeStoredTheme } from './navigation'
 import { requestErrorStatus, requestErrorMessage, requestJson, revokePassAuthSession } from './api/client'
 import { useAppData } from './hooks/useAppData'
+import { useSessionGuard } from './hooks/useSessionGuard'
 import { useViewState } from './hooks/useViewState'
 import { PassAuthRedirectPage, AccessDeniedPage } from './pages/auth/AuthPages'
 import { ToastContainer } from './components/Toast'
@@ -137,6 +138,11 @@ export function AppShell({
 }) {
   const [activeView, setActiveView] = useViewState(readStoredActiveView(user))
   const [analysisContext, setAnalysisContext] = useState<AnalysisContext>({})
+
+  function openViewFromNav(view: string) {
+    setAnalysisContext({})
+    setActiveView(view)
+  }
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem('stoka:sidebar') === 'collapsed')
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [theme, setTheme] = useState<ThemeMode>(() => readStoredTheme(user))
@@ -145,6 +151,7 @@ export function AppShell({
   const sidebarNavScrollTimerRef = useRef<number | null>(null)
   const { data, loading, loadError, reload } = useAppData({ user, activeView })
   const { toasts, pushToast } = useToast()
+  const sessionExpired = useSessionGuard()
   const visibleNavGroups = useMemo(
     () =>
       navGroups
@@ -298,7 +305,10 @@ export function AppShell({
               setAnalysisContext(context)
               setActiveView('sku_trend')
             }}
-            onOpenShipments={() => setActiveView('shipments')}
+            onOpenShipments={(context) => {
+              if (context) setAnalysisContext(context)
+              setActiveView('shipments')
+            }}
           />
         )
       case 'settings':
@@ -322,7 +332,7 @@ export function AppShell({
       case 'sku_trend':
         return <InventoryTimelinePage data={data} initialContext={analysisContext} />
       case 'shipments':
-        return <ShipmentPage data={data} reload={reload} />
+        return <ShipmentPage data={data} reload={reload} initialContext={analysisContext} />
       case 'master':
         return <MasterDataPage data={data} reload={reload} />
       case 'customer_workbench':
@@ -359,7 +369,7 @@ export function AppShell({
                   <button
                     key={`${group.label}-${item.id}`}
                     className={activeView === item.id ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
-                    onClick={() => setActiveView(item.id)}
+                    onClick={() => openViewFromNav(item.id)}
                     role="menuitem"
                     type="button"
                   >
@@ -425,7 +435,7 @@ export function AppShell({
                     <button
                       key={item.id}
                       className={activeView === item.id ? 'nav-item nav-item--active' : 'nav-item'}
-                      onClick={() => setActiveView(item.id)}
+                      onClick={() => openViewFromNav(item.id)}
                       type="button"
                     >
                       <Icon size={17} />
@@ -481,6 +491,17 @@ export function AppShell({
         </Suspense>
       </main>
       <ToastContainer toasts={toasts} />
+      {sessionExpired ? (
+        <div className="modal-backdrop" role="presentation">
+          <section className="modal-panel session-expired-modal" role="dialog" aria-modal="true" aria-label="登录已过期">
+            <h2>登录已过期</h2>
+            <p className="summary-copy">超过 30 分钟没有操作，账号已自动退出。请重新登录后继续使用。</p>
+            <div className="form-actions">
+              <a className="primary-button" href="/login?next=/stoka/">重新登录</a>
+            </div>
+          </section>
+        </div>
+      ) : null}
     </div>
   )
 }

@@ -459,13 +459,12 @@ export function CoverageBoardPage({
               </div>
             ) : null}
           </div>
-        </Panel>
 
-        {loading ? <Skeleton label="供货总览加载中" /> : null}
-        {error ? <ErrorState message={error} /> : null}
-        {!loading && !error && overviewRows.length === 0 ? <EmptyState title="暂无覆盖数据" /> : null}
+          {loading ? <Skeleton label="供货总览加载中" /> : null}
+          {error ? <ErrorState message={error} /> : null}
+          {!loading && !error && overviewRows.length === 0 ? <EmptyState title="暂无覆盖数据" /> : null}
 
-        {!loading && !error && overviewRows.length > 0 ? (
+          {!loading && !error && overviewRows.length > 0 ? (
           <div className="coverage-table-wrap">
             <table className="coverage-overview-table">
               <thead>
@@ -502,7 +501,7 @@ export function CoverageBoardPage({
                               <CoverageBadge percent={cell.status === 'none' ? undefined : Number(cell.coveragePercent)} status={cell.status} />
                             </span>
                             <span>需求 {ton(cell.requiredQtyTon)} 吨 / 已覆盖 {ton(cell.allocatedQtyTon)} 吨</span>
-                            <span>{n(cell.shortageQtyTon) > 0 ? `${displayDate(cell.periodEnd)} 前补足` : statusLabel(cell.status)} · 预警 {cell.openAlertCount}</span>
+                            <span>{n(cell.shortageQtyTon) > 0 ? `${displayDate(cell.periodEnd)} 前补足` : statusLabel(cell.status)}</span>
                           </button>
                         </td>
                       )
@@ -512,7 +511,8 @@ export function CoverageBoardPage({
               </tbody>
             </table>
           </div>
-        ) : null}
+          ) : null}
+        </Panel>
       </div>
 
       <DrillDrawer

@@ -110,13 +110,13 @@ describe('ShipmentPage', () => {
     const user = userEvent.setup()
     render(<ShipmentPage data={data} reload={vi.fn(async () => undefined)} />)
 
-    expect(screen.queryByRole('link', { name: '下载未来供应模板' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '下载未来供应模板' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '上传未来供应数据' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '下载模板' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '下载模板' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '上传数据' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '新增未来供应' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '编辑' })).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: '上传未来供应数据' }))
+    await user.click(screen.getByRole('button', { name: '上传数据' }))
 
     const dialog = await screen.findByRole('dialog', { name: '上传未来供应数据' })
     expect(within(dialog).getByLabelText('已填写未来供应数据文件')).toHaveAttribute('accept', '.xlsx')
@@ -140,11 +140,11 @@ describe('ShipmentPage', () => {
     render(<ShipmentPage data={{ ...data, shipments: [dueShipment] }} reload={reload} />)
 
     const dialog = screen.getByRole('dialog', { name: '入仓可发货提醒' })
-    expect(dialog).toHaveTextContent('VESSEL-001 船的货物时间已经到达上海仓')
+    expect(dialog).toHaveTextContent('VESSEL-001 船的货物已到达上海仓，请立即通知库存管理员更新库存')
     expect(within(dialog).getByRole('button', { name: '我已通知' })).toHaveClass('danger-button')
-    expect(within(dialog).getByRole('button', { name: '我不负责船期和库存，只是来看看' })).toHaveClass('black-button')
+    expect(within(dialog).getByRole('button', { name: '知道了，暂不处理' })).toHaveClass('black-button')
 
-    await user.click(within(dialog).getByRole('button', { name: '我不负责船期和库存，只是来看看' }))
+    await user.click(within(dialog).getByRole('button', { name: '知道了，暂不处理' }))
 
     expect(fetchMock).not.toHaveBeenCalled()
     expect(screen.queryByRole('dialog', { name: '入仓可发货提醒' })).not.toBeInTheDocument()

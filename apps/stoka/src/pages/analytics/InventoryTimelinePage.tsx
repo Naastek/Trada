@@ -395,22 +395,7 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
             { label: '期末余量', value: `${ton(trendSummary.endingBalance)} 吨`, tone: trendSummary.endingBalance < 0 ? 'danger' : 'ok' },
           ]}
         />
-        <Panel title="库存判断" hint={trendSummary.firstStockout ? `${displayDate(trendSummary.firstStockout.date)} 前补货入仓` : '所选周期不断货'}>
-          <div className={trendSummary.firstStockout ? 'supply-decision supply-decision--danger' : 'supply-decision supply-decision--ok'}>
-            <div className="supply-decision__main">
-              <strong>{productName(data, productId)}</strong>
-              <span>
-                {trendSummary.firstStockout
-                  ? `预计 ${displayDate(trendSummary.firstStockout.date)} 起库存为负，未来供应需在此前入仓`
-                  : '所选周期内预测库存余量未跌破 0'}
-              </span>
-            </div>
-            <div className="supply-decision__meta">
-              <strong>{trendSummary.firstStockout ? `${ton(Math.abs(n(trendSummary.firstStockout.inventoryBalanceQtyTon)))} 吨` : `${ton(trendSummary.endingBalance)} 吨`}</strong>
-            </div>
-          </div>
-        </Panel>
-        <Panel title="筛选条件">
+        <Panel title="筛选条件" hint="调整筛选后自动刷新走势">
           <div className="form-grid">
             <SelectField
               label="客户"
@@ -435,16 +420,14 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
             />
             <Field label="开始日期" type="date" value={from} onChange={setFrom} />
             <Field label="结束日期" type="date" value={to} onChange={setTo} />
-            <div className="form-actions">
-              <button className="primary-button" type="button" onClick={() => void loadTrend()}>查看趋势</button>
-            </div>
           </div>
         </Panel>
-        <Panel title="单 SKU 供货走势" hint="客户订单、客户计划、安全计划和预测库存余量">
-          <div className="form-summary">
-            <strong>{productName(data, productId)}</strong>
-            <span>期初库存 {ton(trend?.openingInventoryQtyTon)} 吨</span>
-          </div>
+        <Panel
+          title="单 SKU 供货走势"
+          hint={trendSummary.firstStockout
+            ? `${productName(data, productId)} 预计 ${displayDate(trendSummary.firstStockout.date)} 起库存为负，需在此前补货入仓`
+            : `${productName(data, productId)} 所选周期内预测库存余量未跌破 0`}
+        >
           <div className="trend-chart-layout">
             <svg
               aria-label="库存走势交互图"

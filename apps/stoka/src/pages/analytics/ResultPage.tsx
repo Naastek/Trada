@@ -83,38 +83,6 @@ function shortageStatusLabel(status: string) {
   return shortageStatusOptions.find((option) => option.value === status)?.label ?? status
 }
 
-function ShortageOwnerInput({
-  row,
-  disabled,
-  onCommit,
-}: {
-  row: ShortageWorklistRow
-  disabled: boolean
-  onCommit: (owner: string | null) => void
-}) {
-  const [owner, setOwner] = useState(row.owner ?? '')
-
-  useEffect(() => {
-    setOwner(row.owner ?? '')
-  }, [row.id, row.owner])
-
-  return (
-    <input
-      aria-label={`负责人 ${row.customerName} ${row.productName}`}
-      className="shortage-owner-input"
-      disabled={disabled}
-      value={owner}
-      onChange={(event) => setOwner(event.currentTarget.value)}
-      onBlur={() => {
-        const normalizedOwner = owner.trim()
-        if (normalizedOwner !== (row.owner ?? '')) {
-          onCommit(normalizedOwner || null)
-        }
-      }}
-    />
-  )
-}
-
 export function ResultPage({
   data,
   initialContext,
@@ -127,7 +95,7 @@ export function ResultPage({
   initialContext?: CoverageContext | null
   user?: User
   onOpenTrend: (context: CoverageContext) => void
-  onOpenShipments: () => void
+  onOpenShipments: (context?: CoverageContext) => void
   canManageWorklist?: boolean
 }) {
   const defaultManagedCustomerId = user?.defaultManagedCustomerIds?.find((customerId) =>
@@ -171,7 +139,7 @@ export function ResultPage({
     await reload()
   }
 
-  async function updateShortage(row: ShortageWorklistRow, patch: Partial<Pick<ShortageWorklistRow, 'owner' | 'status'>>) {
+  async function updateShortage(row: ShortageWorklistRow, patch: Partial<Pick<ShortageWorklistRow, 'status'>>) {
     if (!canManageWorklist || updatingShortageId) return
     setUpdatingShortageId(row.id)
     setWorklistMessage('')
@@ -284,11 +252,13 @@ export function ResultPage({
         {!loading && !error && worklist.rows.length > 0 ? (
           <Panel
             title="补货优先级"
-            hint={urgent ? `${urgent.customerName} / ${urgent.productName} ${displayDate(urgent.demandDate)} 前入仓` : undefined}
-            actions={<button className="secondary-button" type="button" onClick={onOpenShipments}><Ship size={15} />未来供应</button>}
+            hint={urgent ? `${urgent.customerName} / ${urgent.productName} ${displayDate(urgent.demandDate)} 前入仓 · 点行查看原因` : '点行查看原因'}
+            actions={<button className="secondary-button" type="button" onClick={() => onOpenShipments()}><Ship size={15} />未来供应</button>}
           >
             <DataTable
               rows={sortedRows as unknown as Record<string, unknown>[]}
+              onRowClick={(row) => void openRow(row as unknown as ShortageWorklistRow)}
+              rowClassName={(row) => (selected && (row as unknown as ShortageWorklistRow).id === selected.id ? 'data-table-row--selected' : undefined)}
               columns={[
                 { key: 'deadline', title: '到仓截止', render: (row) => `${displayDate(row.demandDate)} 前入仓` },
                 { key: 'customer', title: '客户', render: (row) => String(row.customerName ?? '-') },
@@ -297,21 +267,6 @@ export function ResultPage({
                 { key: 'shortage', title: '需安排吨数', render: (row) => `${ton(row.shortageQtyTon)} 吨` },
                 { key: 'covered', title: '应供 / 已覆盖', render: (row) => `${ton(row.requiredQtyTon)} / ${ton(row.allocatedQtyTon)} 吨` },
                 { key: 'risk', title: '风险', render: (row) => String(row.riskLevel ?? '-') },
-                {
-                  key: 'owner',
-                  title: '负责人',
-                  render: (row) => {
-                    const shortage = row as unknown as ShortageWorklistRow
-                    if (!canManageWorklist) return shortage.owner || '-'
-                    return (
-                      <ShortageOwnerInput
-                        row={shortage}
-                        disabled={updatingShortageId === shortage.id}
-                        onCommit={(owner) => void updateShortage(shortage, { owner })}
-                      />
-                    )
-                  },
-                },
                 {
                   key: 'status',
                   title: '状态',
@@ -325,6 +280,7 @@ export function ResultPage({
                         disabled={updatingShortageId === shortage.id}
                         value={shortage.status}
                         onChange={(event) => void updateShortage(shortage, { status: event.currentTarget.value })}
+                        onClick={(event) => event.stopPropagation()}
                       >
                         {shortageStatusOptions.map((option) => (
                           <option key={option.value} value={option.value}>{option.label}</option>
@@ -333,12 +289,6 @@ export function ResultPage({
                     )
                   },
                 },
-                { key: 'suggestion', title: '下一步动作', render: (row) => <span className="shortage-next-action">{String(row.suggestedAction ?? '-')}</span> },
-                { key: 'action', title: '操作', render: (row) => (
-                  <button className="text-action" type="button" onClick={() => void openRow(row as unknown as ShortageWorklistRow)}>
-                    看原因
-                  </button>
-                ) },
               ]}
             />
           </Panel>
@@ -351,7 +301,7 @@ export function ResultPage({
               actions={(
                 <div className="page-actions">
                   <button className="secondary-button" type="button" onClick={() => onOpenTrend({ ...selected, from: filters.from, to: filters.to })}><BarChart3 size={15} />库存走势</button>
-                  <button className="secondary-button" type="button" onClick={onOpenShipments}><Ship size={15} />未来供应</button>
+                  <button className="secondary-button" type="button" onClick={() => onOpenShipments({ ...selected, from: filters.from, to: filters.to })}><Ship size={15} />未来供应</button>
                 </div>
               )}
             >
@@ -362,7 +312,6 @@ export function ResultPage({
                 <div><span>已覆盖</span><strong>{ton(selected.allocatedQtyTon)} 吨</strong></div>
                 <div><span>风险</span><strong>{selected.riskLevel}</strong></div>
                 <div><span>状态</span><strong>{shortageStatusLabel(selected.status)}</strong></div>
-                <div><span>负责人</span><strong>{selected.owner || '-'}</strong></div>
               </div>
               <p className="muted">预计入仓日期必须不晚于 {displayDate(selected.demandDate)}。{selected.reason} · {selected.suggestedAction}</p>
             </Panel>

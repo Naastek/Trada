@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
+import { requestJson } from './api/client'
 
 function readCssWithImports(filePath: string, visited = new Set<string>()): string {
   if (visited.has(filePath)) return ''
@@ -433,13 +434,13 @@ describe('App account management', () => {
     const matrix = screen.getByRole('table', { name: '全盘透视矩阵' })
     expect(within(matrix).queryByText('SKU-001')).not.toBeInTheDocument()
     expect(within(matrix).getAllByText('客户需求').length).toBeGreaterThan(0)
-    expect(within(matrix).getByText('来源 未下单计划 300 吨')).toBeInTheDocument()
-    expect(within(matrix).getAllByText('期末余量 -100 吨').length).toBeGreaterThan(0)
+    expect(within(matrix).getAllByText('300 吨').length).toBeGreaterThan(0)
+    expect(within(matrix).getAllByText('期末余量').length).toBeGreaterThan(0)
+    expect(within(matrix).getAllByText('-100 吨').length).toBeGreaterThan(0)
     expect(within(matrix).getByText('W25 06-15~06-21')).toBeInTheDocument()
 
-    const planCellButton = within(matrix).getByText('来源 未下单计划 300 吨').closest('button')
-    expect(planCellButton).not.toBeNull()
-    await userEvent.click(planCellButton as HTMLButtonElement)
+    const planCellButton = within(matrix).getByRole('button', { name: /来源 未下单计划 300 吨/ })
+    await userEvent.click(planCellButton)
 
     expect(await screen.findByRole('dialog', { name: /黄维芝/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /看补货清单/ })).toBeInTheDocument()
@@ -1198,6 +1199,10 @@ describe('App account management', () => {
         })
       }
 
+      if (url.startsWith('/api/coverage/drill')) {
+        return jsonResponse({ allocations: [], alerts: [], replenishmentRequirements: [] })
+      }
+
       return rowsResponse()
     })
     const user = userEvent.setup()
@@ -1214,22 +1219,13 @@ describe('App account management', () => {
     expect(within(mainNav).queryByRole('button', { name: '预警中心' })).not.toBeInTheDocument()
     expect(within(mainNav).queryByRole('button', { name: '结果工作区' })).not.toBeInTheDocument()
     expect(await screen.findByText('土维艺起酥油')).toBeInTheDocument()
-    expect(await screen.findByText('补充未来供应')).toBeInTheDocument()
-    expect(screen.getByRole('textbox', { name: /负责人 塔斯汀 土维艺起酥油/i })).toHaveDisplayValue('计划部')
+    expect(screen.queryByRole('textbox', { name: /负责人/ })).not.toBeInTheDocument()
+    expect(screen.queryByText('负责人')).not.toBeInTheDocument()
+    expect(screen.queryByText('下一步动作')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '看原因' })).not.toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: /状态 塔斯汀 土维艺起酥油/i })).toHaveDisplayValue('未处理')
     expect(screen.getByText('到仓截止')).toBeInTheDocument()
     expect(screen.getAllByText('需安排吨数').length).toBeGreaterThan(0)
-
-    await user.clear(screen.getByRole('textbox', { name: /负责人 塔斯汀 土维艺起酥油/i }))
-    await user.type(screen.getByRole('textbox', { name: /负责人 塔斯汀 土维艺起酥油/i }), 'Ada')
-    await user.tab()
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/api/shortage-worklist/SHORT-1',
-      expect.objectContaining({
-        method: 'PATCH',
-        body: JSON.stringify({ owner: 'Ada' }),
-      }),
-    )
 
     await user.selectOptions(screen.getByRole('combobox', { name: /状态 塔斯汀 土维艺起酥油/i }), 'in_progress')
     expect(fetchMock).toHaveBeenCalledWith(
@@ -1239,6 +1235,42 @@ describe('App account management', () => {
         body: JSON.stringify({ status: 'in_progress' }),
       }),
     )
+
+    await user.click(screen.getByText('土维艺起酥油'))
+    const suggestionPanel = (await screen.findByRole('heading', { name: /安排建议：塔斯汀/ })).closest('section') as HTMLElement
+    expect(screen.getByText(/补充未来供应/)).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '已覆盖来源' })).toBeInTheDocument()
+
+    await user.click(within(suggestionPanel).getByRole('button', { name: /未来供应/ }))
+    expect(await screen.findByRole('heading', { name: '未来供应' })).toBeInTheDocument()
+    expect(screen.getByText('目标仓：WH-1')).toBeInTheDocument()
+  })
+
+  it('shows a session expired modal with a login link when an api call returns 401', async () => {
+    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'coverage_board')
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+
+      if (url === '/api/me') {
+        return jsonResponse({ user: adminUser })
+      }
+
+      return rowsResponse()
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: '登录已过期' })).not.toBeInTheDocument()
+
+    fetchMock.mockImplementation(async () => jsonResponse({ message: '请先登录 PassAuth' }, 401))
+    await act(async () => {
+      await requestJson('/api/parameters').catch(() => undefined)
+    })
+
+    const dialog = await screen.findByRole('dialog', { name: '登录已过期' })
+    expect(dialog).toHaveTextContent('超过 30 分钟没有操作，账号已自动退出')
+    expect(within(dialog).getByRole('link', { name: '重新登录' })).toHaveAttribute('href', '/login?next=/stoka/')
   })
 
   it('keeps supply analysis views in the workbench without embedding calculation history in the supply overview', async () => {
@@ -2040,7 +2072,6 @@ describe('App account management', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '产品与仓库' })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: '产品规格列表' }))
     const productRow = screen.getByRole('row', { name: /待彻底删除产品/ })
 
     expect(within(productRow).getByText('62.5')).toBeInTheDocument()

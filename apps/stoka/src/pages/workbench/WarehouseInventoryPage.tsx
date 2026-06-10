@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Eye, RefreshCw } from 'lucide-react'
+import { RefreshCw } from 'lucide-react'
 import { WarehouseInventoryOverview, WarehouseInventoryPoolRow, WarehouseInventoryRow } from '../../types'
 import { requestErrorMessage, requestJson } from '../../api/client'
 import { displayDate, todayLocalDate, ton } from '../../utils/format'
@@ -228,11 +228,15 @@ export function WarehouseInventoryPage() {
           </div>
           <span className="form-summary">当前显示 {pools.length} 个产品池 / {rows.length} 条 SKU 明细</span>
         </div>
-        <Panel title="仓库产品池风险" hint="产品池用于快速观察同一大仓同一产品系列；备选覆盖 SKU 来自客户正在供应的主要产品和已指定的同类备选产品">
+        <Panel title="仓库产品池风险" hint="点行查看处理建议和客户需求；备选覆盖 SKU 来自客户正在供应的主要产品和已指定的同类备选产品">
           <DataTable
             rows={pools as unknown as Record<string, unknown>[]}
             empty={loading ? '读取中' : '当前筛选下暂无缺口产品池'}
-            rowClassName={(row) => riskRowClass(row as unknown as WarehouseInventoryPoolRow)}
+            onRowClick={(row) => setSelectedPoolId((row as unknown as WarehouseInventoryPoolRow).id)}
+            rowClassName={(row) => {
+              const item = row as unknown as WarehouseInventoryPoolRow
+              return [riskRowClass(item), item.id === selectedPoolId ? 'data-table-row--selected' : undefined].filter(Boolean).join(' ') || undefined
+            }}
             columns={[
               { key: 'risk', title: '状态', render: (row) => {
                 const item = row as unknown as WarehouseInventoryPoolRow
@@ -257,14 +261,6 @@ export function WarehouseInventoryPage() {
               { key: 'customers', title: '客户影响', render: (row) => {
                 const item = row as unknown as WarehouseInventoryPoolRow
                 return `${item.affectedCustomerCount} 个受影响 / ${item.demandCustomerCount} 个有需求`
-              } },
-              { key: 'action', title: '动作', render: (row) => {
-                const item = row as unknown as WarehouseInventoryPoolRow
-                return (
-                  <button className="text-action" type="button" onClick={() => setSelectedPoolId(item.id)}>
-                    <Eye size={13} />查看
-                  </button>
-                )
               } },
             ]}
           />
@@ -325,7 +321,6 @@ export function WarehouseInventoryPage() {
               } },
               { key: 'accepted', title: '供应客户', render: (row) => customerList(row as unknown as WarehouseInventoryRow) },
               { key: 'demand', title: '客户需求', render: (row) => demandCustomerList(row as unknown as WarehouseInventoryRow) },
-              { key: 'action', title: '建议', render: (row) => String((row as unknown as WarehouseInventoryRow).suggestedAction ?? '-') },
             ]}
           />
         </Panel>

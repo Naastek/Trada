@@ -292,16 +292,6 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
           ]}
         />
         <Message value={message} />
-        <Panel title="库存模板同步" hint="当前库存以系统固定模板整体上传；缺行或空数量会报错，填 0 表示清零">
-          <div className="form-actions form-actions--inline">
-            <button className="secondary-button" type="button" onClick={() => void downloadTemplate()}><Download size={15} />下载库存模板</button>
-            <button className="secondary-button" type="button" onClick={() => {
-              setImportFile(null)
-              setImportPreview(null)
-              setShowImportModal(true)
-            }}><Upload size={15} />上传库存数据</button>
-          </div>
-        </Panel>
         <Modal title="上传库存数据" open={showImportModal} onClose={() => setShowImportModal(false)}>
           <form className="form-grid" onSubmit={(event) => void previewImport(event)}>
             <label className="field">
@@ -398,9 +388,15 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
         </Modal>
         <Panel
           title="所有仓库 / 产品库存"
-          hint={`显示 ${visibleInventoryRows.length} / ${inventoryRows.length} 条`}
+          hint="库存以系统固定模板整体上传；缺行或空数量会报错，填 0 表示清零"
           actions={(
             <div className="page-actions">
+              <button className="secondary-button" type="button" onClick={() => void downloadTemplate()}><Download size={15} />下载库存模板</button>
+              <button className="secondary-button" type="button" onClick={() => {
+                setImportFile(null)
+                setImportPreview(null)
+                setShowImportModal(true)
+              }}><Upload size={15} />上传库存数据</button>
               <button
                 className="secondary-button"
                 type="button"
@@ -410,7 +406,7 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
                   setSort({ field: 'warehouse', direction: 'asc' })
                 }}
               >
-                清除
+                清除筛选
               </button>
             </div>
           )}

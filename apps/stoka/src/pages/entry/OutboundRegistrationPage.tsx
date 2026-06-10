@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Download, Edit3, Plus, Save, Trash2, Upload, X } from 'lucide-react'
 import { ActualPickupRow, AppData, User } from '../../types'
 import { deleteJson, downloadXlsx, patchJson, postJson, requestJson } from '../../api/client'
-import { activeWarehouses, customerName, customerProducts, displayDate, n, productName, ton, warehouseName } from '../../utils/format'
+import { activeWarehouses, customerProducts, displayDate, n, productName, ton, warehouseName } from '../../utils/format'
 import { DateInput, Page, Panel, Modal, DataTable, Message, CustomerContextBar } from '../../components/Primitives'
 import { Badge } from '../../components/Badge'
 
@@ -513,7 +513,6 @@ export function OutboundRegistrationPage({
                 },
               },
               { key: 'date', title: '出货日期', render: (row) => editableDate(row as unknown as OrderTableRow) },
-              { key: 'customer', title: '客户', render: (row) => customerName(data, String(row.customerId)) },
               { key: 'warehouse', title: '港口大仓', render: (row) => editableWarehouse(row as unknown as OrderTableRow) },
               { key: 'product', title: 'SKU', render: (row) => editableProduct(row as unknown as OrderTableRow) },
               { key: 'qty', title: '订单吨数', render: (row) => editableQty(row as unknown as OrderTableRow) },

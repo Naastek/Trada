@@ -85,6 +85,23 @@
   background: #fff5f2;
 }
 
+.session-expired-modal {
+  width: min(420px, 100%);
+}
+
+.session-expired-modal h2 {
+  margin: 0 0 8px;
+  font-size: 18px;
+}
+
+.session-expired-modal .summary-copy {
+  margin: 0 0 14px;
+}
+
+.session-expired-modal .primary-button {
+  text-decoration: none;
+}
+
 .shipment-reminder-title {
   display: flex;
   align-items: center;
