@@ -47,6 +47,7 @@ export function Field({
   label,
   value,
   onChange,
+  onBlur,
   type = 'text',
   required = false,
   placeholder,
@@ -55,6 +56,7 @@ export function Field({
   label: string
   value: string
   onChange: (value: string) => void
+  onBlur?: () => void
   type?: string
   required?: boolean
   placeholder?: string
@@ -78,6 +80,7 @@ export function Field({
           value={value}
           placeholder={placeholder}
           disabled={disabled}
+          onBlur={onBlur}
           onChange={(event) => onChange(event.target.value)}
         />
       )}

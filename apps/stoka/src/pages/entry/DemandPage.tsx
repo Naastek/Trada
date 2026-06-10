@@ -94,6 +94,29 @@ function distributeBoxes(totalBoxes: number, ratios: Array<{ warehouseId: string
   return floors
 }
 
+function buildTemplateSplit(
+  template: CustomerPlanSplitTemplateRow | undefined,
+  warehouseOptions: Array<{ id: string }>,
+  totalQtyTon: string,
+  conversionRate: number,
+) {
+  if (!template || conversionRate <= 0 || n(totalQtyTon) <= 0) return null
+  const totalBoxes = boxesForQty(totalQtyTon, conversionRate)
+  const wholeBoxes = Math.max(1, Math.round(totalBoxes))
+  const adjustedTotalQtyTon = qtyTextForBoxes(wholeBoxes, conversionRate)
+  const distributed = distributeBoxes(
+    wholeBoxes,
+    template.lines.map((line) => ({ warehouseId: line.warehouseId, ratioPct: n(line.splitRatioPct) })),
+  )
+  const qtyByWarehouse = new Map(distributed.map((line) => [line.warehouseId, qtyTextForBoxes(line.boxes, conversionRate)]))
+  return {
+    adjustedTotalQtyTon,
+    splits: warehouseOptions.map((warehouse) => ({ warehouseId: warehouse.id, splitQtyTon: qtyByWarehouse.get(warehouse.id) ?? '' })),
+    totalBoxes,
+    wholeBoxes,
+  }
+}
+
 export function DemandPage({ data, reload, user }: { data: AppData; reload: () => Promise<void>; user?: User }) {
   const customerOptions = useMemo(() => activeCustomers(data), [data])
   const warehouseOptions = useMemo(() => activeWarehouses(data), [data])
@@ -193,23 +216,36 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
     })
   }, [warehouseOptions])
 
-  useEffect(() => {
-    if (!templateId || !product || conversionRate <= 0 || n(form.totalQtyTon) <= 0) return
-    const template = templateOptions.find((row) => row.id === templateId)
-    if (!template) return
-    const wholeBoxes = Math.max(1, Math.round(totalBoxes))
-    const adjustedTotalQtyTon = qtyTextForBoxes(wholeBoxes, conversionRate)
-    const distributed = distributeBoxes(
-      wholeBoxes,
-      template.lines.map((line) => ({ warehouseId: line.warehouseId, ratioPct: n(line.splitRatioPct) })),
+  function applyTemplateSplit(nextTemplateId: string, shouldAdjustTotalQtyTon: boolean) {
+    const result = buildTemplateSplit(
+      templateOptions.find((row) => row.id === nextTemplateId),
+      warehouseOptions,
+      form.totalQtyTon,
+      conversionRate,
     )
-    const qtyByWarehouse = new Map(distributed.map((line) => [line.warehouseId, qtyTextForBoxes(line.boxes, conversionRate)]))
-    if (Math.abs(totalBoxes - wholeBoxes) > 1e-6 && adjustedTotalQtyTon !== form.totalQtyTon) {
-      setForm((prev) => ({ ...prev, totalQtyTon: adjustedTotalQtyTon }))
+    if (!result) return
+    if (
+      shouldAdjustTotalQtyTon &&
+      Math.abs(result.totalBoxes - result.wholeBoxes) > 1e-6 &&
+      result.adjustedTotalQtyTon !== form.totalQtyTon
+    ) {
+      setForm((prev) => ({ ...prev, totalQtyTon: result.adjustedTotalQtyTon }))
     }
-    setSplits(warehouseOptions.map((warehouse) => ({ warehouseId: warehouse.id, splitQtyTon: qtyByWarehouse.get(warehouse.id) ?? '' })))
+    setSplits(result.splits)
     setMessage('')
-  }, [conversionRate, form.totalQtyTon, product, templateId, templateOptions, totalBoxes, warehouseOptions])
+  }
+
+  useEffect(() => {
+    const result = buildTemplateSplit(
+      templateOptions.find((row) => row.id === templateId),
+      warehouseOptions,
+      form.totalQtyTon,
+      conversionRate,
+    )
+    if (!result) return
+    setSplits(result.splits)
+    setMessage('')
+  }, [conversionRate, form.totalQtyTon, templateId, templateOptions, warehouseOptions])
 
   function selectTemplate(nextTemplateId: string) {
     setTemplateId(nextTemplateId)
@@ -218,7 +254,7 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
       setMessage('请先选择 SKU 并填写计划总量')
       return
     }
-    setMessage('')
+    applyTemplateSplit(nextTemplateId, true)
   }
 
   async function submit(event: React.FormEvent) {
@@ -617,7 +653,14 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
             </div>
             <Field label="计划开始" required type="date" value={form.planStartDate} onChange={(planStartDate) => setForm({ ...form, planStartDate })} />
             <Field label="计划结束" required type="date" value={form.planEndDate} onChange={(planEndDate) => setForm({ ...form, planEndDate })} />
-            <Field label="计划总量吨" required type="number" value={form.totalQtyTon} onChange={(totalQtyTon) => setForm({ ...form, totalQtyTon })} />
+            <Field
+              label="计划总量吨"
+              required
+              type="number"
+              value={form.totalQtyTon}
+              onBlur={() => applyTemplateSplit(templateId, true)}
+              onChange={(totalQtyTon) => setForm({ ...form, totalQtyTon })}
+            />
             <Field label="计划放大比例 %" required type="number" value={form.planningBufferPct} onChange={(planningBufferPct) => setForm({ ...form, planningBufferPct })} />
             <SelectField
               label="分摊模板"

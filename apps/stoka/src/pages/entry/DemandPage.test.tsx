@@ -260,6 +260,29 @@ describe('DemandPage template workflow UI', () => {
     expect(screen.queryByRole('button', { name: '模板分摊' })).not.toBeInTheDocument()
   })
 
+  it('does not rewrite the plan total while typing with a selected split template', async () => {
+    const user = userEvent.setup()
+    const fractionalBoxData = {
+      ...data,
+      products: data.products.map((product) => ({
+        ...product,
+        box_weight_kg: '16',
+        box_conversion_rate: '62.5',
+      })),
+    }
+    render(<DemandPage data={fractionalBoxData} reload={vi.fn(async () => undefined)} />)
+
+    await user.selectOptions(screen.getByLabelText('分摊模板'), 'TPL-001')
+    await user.type(screen.getByLabelText('计划总量吨'), '10')
+    const splitPanel = screen.getByRole('heading', { name: '大仓拆分' }).closest('section') as HTMLElement
+
+    expect(screen.getByLabelText('计划总量吨')).toHaveValue(10)
+    await waitFor(() => {
+      expect(within(within(splitPanel).getByRole('row', { name: /上海仓/ })).getByRole('spinbutton')).toHaveValue(6)
+      expect(within(within(splitPanel).getByRole('row', { name: /广州仓/ })).getByRole('spinbutton')).toHaveValue(4)
+    })
+  })
+
   it('rounds fractional boxes to whole warehouse boxes and lets tonnage follow the boxes', async () => {
     const user = userEvent.setup()
     render(<DemandPage data={data} reload={vi.fn(async () => undefined)} />)
