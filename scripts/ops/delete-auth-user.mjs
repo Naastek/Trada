@@ -56,6 +56,14 @@ function likePattern(value) {
   return `%${value}%`
 }
 
+function pgLiteral(value) {
+  return `'${String(value).replaceAll("'", "''")}'`
+}
+
+function stokaAuthSqlExpression(authUserId) {
+  return authUserId ? pgLiteral(normalizeAuthUserId(authUserId)) : ":'auth_user_id'"
+}
+
 export function purgePlatformSqlite({ sqlitePath, authUserId, apply = false }) {
   const normalized = normalizeAuthUserId(authUserId)
   const db = openSqlite(sqlitePath)
@@ -188,12 +196,13 @@ export function purgeFormdeskSqlite({ sqlitePath, authUserId, apply = false }) {
   }
 }
 
-export function buildStokaSummarySql() {
+export function buildStokaSummarySql(authUserId) {
+  const authExpr = stokaAuthSqlExpression(authUserId)
   return `
 with target as (
   select id
   from users
-  where auth_user_id = :'auth_user_id'
+  where auth_user_id = ${authExpr}
 )
 select 'users', count(*)::bigint from target
 union all select 'user_customer_scopes', count(*)::bigint from user_customer_scopes where user_id in (select id from target)
@@ -207,17 +216,18 @@ union all select 'shipments_inventory_reminder_notified_by', count(*)::bigint fr
 union all select 'calculation_runs_triggered_by', count(*)::bigint from calculation_runs where triggered_by in (select id from target)
 union all select 'allocations_adjusted_by', count(*)::bigint from allocations where adjusted_by in (select id from target)
 union all select 'operation_logs_user_id', count(*)::bigint from operation_logs where user_id in (select id from target)
-union all select 'operation_logs_json', count(*)::bigint from operation_logs where old_value::text like '%' || :'auth_user_id' || '%' or new_value::text like '%' || :'auth_user_id' || '%' or coalesce(reason, '') like '%' || :'auth_user_id' || '%'
+union all select 'operation_logs_json', count(*)::bigint from operation_logs where old_value::text like '%' || ${authExpr} || '%' or new_value::text like '%' || ${authExpr} || '%' or coalesce(reason, '') like '%' || ${authExpr} || '%'
 union all select 'backup_files_created_by', count(*)::bigint from backup_files where created_by in (select id from target)
 union all select 'restore_jobs_requested_by', count(*)::bigint from restore_jobs where requested_by in (select id from target)
 order by 1;
 `
 }
 
-export function buildStokaApplySql() {
+export function buildStokaApplySql(authUserId) {
+  const authExpr = stokaAuthSqlExpression(authUserId)
   return `
 begin;
-select set_config('trada.auth_user_id', :'auth_user_id', true);
+select set_config('trada.auth_user_id', ${authExpr}, true);
 
 with target as (select id from users where auth_user_id = current_setting('trada.auth_user_id')),
 deleted as (
@@ -579,7 +589,7 @@ function runCli(options) {
 
   if (options.stokaMode === 'docker') {
     result.stoka = runStokaPsql({
-      sql: apply ? buildStokaApplySql() : buildStokaSummarySql(),
+      sql: apply ? buildStokaApplySql(options.authUserId) : buildStokaSummarySql(options.authUserId),
       authUserId: options.authUserId,
       composeDir: options.stokaComposeDir,
       envFile: options.stokaEnvFile,

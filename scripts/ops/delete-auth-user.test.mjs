@@ -269,3 +269,14 @@ test('Stoka SQL clears all user references before deleting the profile', () => {
   assert.match(applySql, /delete from operation_logs/)
   assert.match(applySql, /delete from users/)
 })
+
+test('Stoka SQL can render a quoted auth id literal for psql command execution', () => {
+  const authUserId = "auth-user-o'hare"
+  const summarySql = buildStokaSummarySql(authUserId)
+  const applySql = buildStokaApplySql(authUserId)
+
+  assert.match(summarySql, /where auth_user_id = 'auth-user-o''hare'/)
+  assert.doesNotMatch(summarySql, /:'auth_user_id'/)
+  assert.match(applySql, /set_config\('trada.auth_user_id', 'auth-user-o''hare', true\)/)
+  assert.doesNotMatch(applySql, /:'auth_user_id'/)
+})
