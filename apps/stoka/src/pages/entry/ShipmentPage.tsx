@@ -22,9 +22,9 @@ function isInboundReady(row: Pick<ShipmentRow, 'expected_warehouse_date' | 'expe
   return Boolean(inboundDate && inboundDate <= today)
 }
 
-function scheduleDaysLabel(label: string, days: unknown): string {
+function scheduleDaysLabel(days: unknown): string {
   const parsed = Number(days ?? 0)
-  return `${label} ${Number.isFinite(parsed) ? parsed : 0}天`
+  return `${Number.isFinite(parsed) ? parsed : 0}天`
 }
 
 function ScheduleDateCell({ daysLabel, date }: { daysLabel: string; date: unknown }) {
@@ -745,7 +745,7 @@ export function ShipmentPage({
                 sortField: 'arrival',
                 render: (row) => (
                   <ScheduleDateCell
-                    daysLabel={scheduleDaysLabel('延迟', row.arrival_delay_days)}
+                    daysLabel={scheduleDaysLabel(row.arrival_delay_days)}
                     date={row.expected_arrival_date ?? row.eta}
                   />
                 ),
@@ -756,7 +756,7 @@ export function ShipmentPage({
                 sortField: 'customs',
                 render: (row) => (
                   <ScheduleDateCell
-                    daysLabel={scheduleDaysLabel('清关', row.customs_days)}
+                    daysLabel={scheduleDaysLabel(row.customs_days)}
                     date={row.expected_customs_complete_date ?? row.expected_available_date}
                   />
                 ),
@@ -767,7 +767,7 @@ export function ShipmentPage({
                 sortField: 'inspection',
                 render: (row) => (
                   <ScheduleDateCell
-                    daysLabel={scheduleDaysLabel('查验', row.customs_inspection_days)}
+                    daysLabel={scheduleDaysLabel(row.customs_inspection_days)}
                     date={row.expected_customs_inspection_complete_date ?? row.expected_customs_complete_date ?? row.expected_available_date}
                   />
                 ),
@@ -778,7 +778,7 @@ export function ShipmentPage({
                 sortField: 'ciq',
                 render: (row) => (
                   <ScheduleDateCell
-                    daysLabel={scheduleDaysLabel('CIQ', row.ciq_days)}
+                    daysLabel={scheduleDaysLabel(row.ciq_days)}
                     date={row.expected_ciq_certification_date ?? row.expected_available_date}
                   />
                 ),
@@ -797,7 +797,7 @@ export function ShipmentPage({
                 ),
                 render: (row) => (
                   <ScheduleDateCell
-                    daysLabel={scheduleDaysLabel('入仓', row.port_to_warehouse_days)}
+                    daysLabel={scheduleDaysLabel(row.port_to_warehouse_days)}
                     date={row.expected_warehouse_date ?? row.expected_available_date}
                   />
                 ),

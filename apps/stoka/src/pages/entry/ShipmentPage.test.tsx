@@ -115,11 +115,11 @@ describe('ShipmentPage', () => {
     const row = within(table).getByRole('row', { name: /SHIP-001/ })
 
     expect(within(table).queryByRole('columnheader', { name: /延迟天数/ })).not.toBeInTheDocument()
-    expect(within(row).getByRole('cell', { name: /延迟 2天\s+2026\/05\/20/ })).toBeInTheDocument()
-    expect(within(row).getByRole('cell', { name: /清关 7天\s+2026\/05\/27/ })).toBeInTheDocument()
-    expect(within(row).getByRole('cell', { name: /查验 1天\s+2026\/05\/28/ })).toBeInTheDocument()
-    expect(within(row).getByRole('cell', { name: /CIQ 0天\s+2026\/05\/27/ })).toBeInTheDocument()
-    expect(within(row).getByRole('cell', { name: /入仓 3天\s+2026\/05\/30/ })).toBeInTheDocument()
+    expect(within(row).getByRole('cell', { name: /^2天\s+2026\/05\/20$/ })).toBeInTheDocument()
+    expect(within(row).getByRole('cell', { name: /^7天\s+2026\/05\/27$/ })).toBeInTheDocument()
+    expect(within(row).getByRole('cell', { name: /^1天\s+2026\/05\/28$/ })).toBeInTheDocument()
+    expect(within(row).getByRole('cell', { name: /^0天\s+2026\/05\/27$/ })).toBeInTheDocument()
+    expect(within(row).getByRole('cell', { name: /^3天\s+2026\/05\/30$/ })).toBeInTheDocument()
   })
 
   it('opens ship schedule filters from their column filter buttons and makes every data column sortable', async () => {
