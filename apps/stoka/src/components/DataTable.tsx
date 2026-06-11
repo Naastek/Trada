@@ -1,5 +1,23 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { ListFilter } from 'lucide-react'
+
+type FilterLayerPosition = {
+  top: number
+  left: number
+  minWidth: number
+}
+
+function filterLayerPositionFromRect(rect: DOMRect): FilterLayerPosition {
+  const minWidth = Math.max(168, Math.ceil(rect.width))
+  const viewportWidth = typeof window === 'undefined' ? minWidth + 16 : window.innerWidth
+  const left = Math.max(8, Math.min(Math.round(rect.left), viewportWidth - minWidth - 8))
+  return {
+    top: Math.round(rect.bottom + 6),
+    left,
+    minWidth,
+  }
+}
 
 export function DataTable({
   columns,
@@ -35,26 +53,69 @@ export function DataTable({
 }) {
   const tableId = useId()
   const shellRef = useRef<HTMLDivElement | null>(null)
+  const filterLayerRef = useRef<HTMLDivElement | null>(null)
+  const filterButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({})
   const [openFilterKey, setOpenFilterKey] = useState<string | null>(null)
+  const [filterLayerPosition, setFilterLayerPosition] = useState<FilterLayerPosition | null>(null)
   const tableControlsEnabled = controlMode ?? columns.some((column) => column.sortField || column.filterControl)
+  const openFilterColumn = openFilterKey ? columns.find((column) => column.key === openFilterKey && column.filterControl) : undefined
+
+  const updateFilterLayerPosition = useCallback((filterKey: string) => {
+    const button = filterButtonRefs.current[filterKey]
+    if (!button) return
+    setFilterLayerPosition(filterLayerPositionFromRect(button.getBoundingClientRect()))
+  }, [])
+
+  const toggleFilter = (filterKey: string, anchor: HTMLButtonElement) => {
+    if (openFilterKey === filterKey) {
+      setOpenFilterKey(null)
+      setFilterLayerPosition(null)
+      return
+    }
+    setFilterLayerPosition(filterLayerPositionFromRect(anchor.getBoundingClientRect()))
+    setOpenFilterKey(filterKey)
+  }
 
   useEffect(() => {
     if (!openFilterKey) return undefined
     const handlePointerDown = (event: PointerEvent) => {
       if (shellRef.current?.contains(event.target as Node)) return
+      if (filterLayerRef.current?.contains(event.target as Node)) return
       setOpenFilterKey(null)
+      setFilterLayerPosition(null)
     }
     document.addEventListener('pointerdown', handlePointerDown)
     return () => document.removeEventListener('pointerdown', handlePointerDown)
   }, [openFilterKey])
 
+  useEffect(() => {
+    if (!openFilterKey) return undefined
+    updateFilterLayerPosition(openFilterKey)
+    const handleViewportChange = () => updateFilterLayerPosition(openFilterKey)
+    window.addEventListener('resize', handleViewportChange)
+    window.addEventListener('scroll', handleViewportChange, true)
+    return () => {
+      window.removeEventListener('resize', handleViewportChange)
+      window.removeEventListener('scroll', handleViewportChange, true)
+    }
+  }, [openFilterKey, updateFilterLayerPosition])
+
   const closeFilterAfterSelection = (target: EventTarget | null) => {
-    if (target instanceof HTMLSelectElement) setOpenFilterKey(null)
-    if (target instanceof HTMLInputElement && target.type === 'date') setOpenFilterKey(null)
+    if (target instanceof HTMLSelectElement) {
+      setOpenFilterKey(null)
+      setFilterLayerPosition(null)
+    }
+    if (target instanceof HTMLInputElement && target.type === 'date') {
+      setOpenFilterKey(null)
+      setFilterLayerPosition(null)
+    }
   }
   const closeFilterAfterOptionClick = (target: EventTarget | null) => {
     if (!(target instanceof Element)) return
-    if (target.closest('[data-table-filter-option]')) setOpenFilterKey(null)
+    if (target.closest('[data-table-filter-option]')) {
+      setOpenFilterKey(null)
+      setFilterLayerPosition(null)
+    }
   }
 
   return (
@@ -85,12 +146,6 @@ export function DataTable({
                   column.filterActive ? 'table-filter-button--active' : undefined,
                   isFilterOpen ? 'table-filter-button--open' : undefined,
                 ].filter(Boolean).join(' ')
-                const filterMenuClassName = [
-                  'table-header-filter',
-                  'table-header-filter--popover',
-                  column.filterActive ? 'table-header-filter--active' : undefined,
-                ].filter(Boolean).join(' ')
-
                 return (
                   <th key={column.key} className={headerClassName}>
                     {tableControlsEnabled ? (
@@ -117,9 +172,12 @@ export function DataTable({
                               aria-expanded={isFilterOpen}
                               aria-label={filterButtonLabel}
                               className={filterButtonClassName}
+                              ref={(node) => {
+                                filterButtonRefs.current[column.key] = node
+                              }}
                               title={column.filterActive ? `${column.title}已筛选` : `${column.title}筛选`}
                               type="button"
-                              onClick={() => setOpenFilterKey((current) => (current === column.key ? null : column.key))}
+                              onClick={(event) => toggleFilter(column.key, event.currentTarget)}
                             >
                               <ListFilter size={14} strokeWidth={2.2} />
                             </button>
@@ -127,18 +185,6 @@ export function DataTable({
                             <span className="table-filter-placeholder" aria-hidden="true" />
                           )}
                         </div>
-                        {column.filterControl && isFilterOpen ? (
-                          <div
-                            aria-label={`${column.title}筛选选单`}
-                            className={filterMenuClassName}
-                            id={filterMenuId}
-                            onClick={(event) => closeFilterAfterOptionClick(event.target)}
-                            onChangeCapture={(event) => closeFilterAfterSelection(event.target)}
-                            role="group"
-                          >
-                            {column.filterControl}
-                          </div>
-                        ) : null}
                       </div>
                     ) : (
                       column.title
@@ -184,6 +230,32 @@ export function DataTable({
           </tbody>
         </table>
       </div>
+      {openFilterColumn && filterLayerPosition
+        ? createPortal(
+          <div
+            aria-label={`${openFilterColumn.title}筛选选单`}
+            className={[
+              'table-header-filter',
+              'table-header-filter--popover',
+              'table-filter-layer',
+              openFilterColumn.filterActive ? 'table-header-filter--active' : undefined,
+            ].filter(Boolean).join(' ')}
+            id={`${tableId}-${openFilterColumn.key}-filter-menu`}
+            ref={filterLayerRef}
+            role="group"
+            style={{
+              left: filterLayerPosition.left,
+              minWidth: filterLayerPosition.minWidth,
+              top: filterLayerPosition.top,
+            }}
+            onClick={(event) => closeFilterAfterOptionClick(event.target)}
+            onChangeCapture={(event) => closeFilterAfterSelection(event.target)}
+          >
+            {openFilterColumn.filterControl}
+          </div>,
+          document.body,
+        )
+        : null}
     </div>
   )
 }

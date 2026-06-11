@@ -53,8 +53,10 @@ describe('DataTable column controls', () => {
 
     await user.click(filterButton)
 
-    const menu = within(warehouseHeader).getByRole('group', { name: '仓库筛选选单' })
+    expect(within(warehouseHeader).queryByRole('group', { name: '仓库筛选选单' })).not.toBeInTheDocument()
+    const menu = screen.getByRole('group', { name: '仓库筛选选单' })
     expect(menu).toHaveClass('table-header-filter--popover')
+    expect(menu).toHaveClass('table-filter-layer')
     expect(within(menu).queryByRole('combobox', { name: '筛选仓库' })).not.toBeInTheDocument()
     expect(within(menu).getByRole('listbox', { name: '筛选仓库' })).toBeInTheDocument()
     expect(within(menu).getByRole('option', { name: '全部仓库' })).toHaveAttribute('aria-selected', 'true')
@@ -64,7 +66,7 @@ describe('DataTable column controls', () => {
     await user.click(warehouseOption)
 
     expect(onFilterChange).toHaveBeenCalledWith('WH-001')
-    expect(within(warehouseHeader).queryByRole('group', { name: '仓库筛选选单' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: '仓库筛选选单' })).not.toBeInTheDocument()
 
     await user.click(within(table).getByRole('button', { name: '数量' }))
 

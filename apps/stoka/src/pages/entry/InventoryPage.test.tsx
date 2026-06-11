@@ -103,14 +103,17 @@ describe('InventoryPage', () => {
     expect(within(statusHeader).queryByRole('listbox', { name: '筛选状态' })).not.toBeInTheDocument()
 
     await user.click(within(warehouseHeader).getByRole('button', { name: '仓库筛选' }))
-    expect(within(warehouseHeader).getByRole('listbox', { name: '筛选仓库' })).toBeInTheDocument()
-    expect(within(warehouseHeader).getByRole('option', { name: '上海仓' })).toBeInTheDocument()
+    expect(within(warehouseHeader).queryByRole('listbox', { name: '筛选仓库' })).not.toBeInTheDocument()
+    expect(screen.getByRole('listbox', { name: '筛选仓库' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: '上海仓' })).toBeInTheDocument()
     await user.click(within(productHeader).getByRole('button', { name: '产品筛选' }))
-    expect(within(productHeader).getByRole('listbox', { name: '筛选产品' })).toBeInTheDocument()
-    expect(within(productHeader).getByRole('option', { name: '土维艺起酥油' })).toBeInTheDocument()
+    expect(within(productHeader).queryByRole('listbox', { name: '筛选产品' })).not.toBeInTheDocument()
+    expect(screen.getByRole('listbox', { name: '筛选产品' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: '土维艺起酥油' })).toBeInTheDocument()
     await user.click(within(statusHeader).getByRole('button', { name: '状态筛选' }))
-    expect(within(statusHeader).getByRole('listbox', { name: '筛选状态' })).toBeInTheDocument()
-    expect(within(statusHeader).getByRole('option', { name: '正常' })).toBeInTheDocument()
+    expect(within(statusHeader).queryByRole('listbox', { name: '筛选状态' })).not.toBeInTheDocument()
+    expect(screen.getByRole('listbox', { name: '筛选状态' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: '正常' })).toBeInTheDocument()
     expect(screen.queryByText('点列名排序，点漏斗筛选')).not.toBeInTheDocument()
 
     for (const columnName of ['仓库', '产品', '库存余量', '已分配', '未分配', '更新', '状态']) {
