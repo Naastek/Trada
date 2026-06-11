@@ -477,31 +477,24 @@ export function OutboundRegistrationPage({
             </>
           )}
         >
-          <div className="toolbar table-toolbar toolbar--between">
-            <label className="bulk-select">
-              <input
-                className="row-checkbox"
-                type="checkbox"
-                aria-label="选择全部订单"
-                checked={allVisibleSelected}
-                disabled={!visibleOrderIds.length || Boolean(editingOrder)}
-                onChange={toggleAllOrders}
-              />
-              已选择 {selectedVisibleOrderIds.length} / {visibleOrderIds.length} 条
-            </label>
-            <div className="bulk-actions">
-              <button
-                className="secondary-button"
-                type="button"
-                disabled={!selectedVisibleOrderIds.length || busy || Boolean(editingOrder)}
-                onClick={() => void bulkDeleteOrders()}
-              >
-                <Trash2 size={15} />删除所选订单
-              </button>
-            </div>
-          </div>
           <DataTable
             rows={tableRows as unknown as Record<string, unknown>[]}
+            bulkSelection={{
+              selectAllLabel: '选择全部订单',
+              selectedCount: selectedVisibleOrderIds.length,
+              totalCount: visibleOrderIds.length,
+              allSelected: allVisibleSelected,
+              disabled: !visibleOrderIds.length || Boolean(editingOrder),
+              onToggleAll: toggleAllOrders,
+              actions: [{
+                key: 'delete-orders',
+                label: '删除所选订单',
+                icon: <Trash2 size={15} />,
+                variant: 'danger',
+                disabled: !selectedVisibleOrderIds.length || busy || Boolean(editingOrder),
+                onClick: () => void bulkDeleteOrders(),
+              }],
+            }}
             rowClassName={(row) => {
               const order = row as unknown as OrderTableRow
               if (isEditing(order)) return 'data-row--editing'

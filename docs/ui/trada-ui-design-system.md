@@ -149,6 +149,17 @@ Stoka 是进销存/调度应用，承担库存、需求、供应、参数、主�
 - 侧栏折叠、退出、搜索、保存、删除、设置、菜单等通用动作必须用图标表达。
 - 图标按钮必须有 `aria-label` 或 `title`。
 
+### 表格系统
+
+Stoka 标准业务表格统一使用 `apps/stoka/src/components/TableSystem.tsx` 暴露的表格系统，并通过 `components/Primitives` 调用：
+
+- 标准列表使用 `DataTable`，不要在页面内手写 `data-table`、排序按钮、筛选按钮和筛选浮层。
+- 列筛选使用 `TableFilterSelect`、`TableControlSummary` 和 `TableFilterChip`；有筛选值时筛选按钮必须显示已筛选状态。
+- 表头筛选菜单必须渲染为顶层浮层，不被面板、表格容器或横向滚动区域裁切。
+- 批量选择、已选数量和批量删除等表格级动作使用 `DataTable` 的批量控制区，放在表格控制条内；页面不要再自建 `bulk-select`、`bulk-actions` 或单独的表格批量 toolbar。
+- 每个可排序数据列都应提供 `sortField`，排序状态由页面业务逻辑持有，表格系统只负责统一呈现和交互。
+- 全盘透视矩阵、覆盖率周期矩阵这类非标准二维业务矩阵使用 `MatrixTable` 承载专用 `thead`/`tbody`，不要在页面内手写原生表格外壳；控件密度、圆角、横向滚动和状态色继续遵循本文规范。
+
 ### 运营状态组件
 
 Stoka 的覆盖率状态组件作为平台运营工具的参考组件：

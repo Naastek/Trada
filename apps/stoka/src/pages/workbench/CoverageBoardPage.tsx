@@ -4,7 +4,7 @@ import { requestErrorMessage, requestJson } from '../../api/client'
 import { CoverageBadge } from '../../components/CoverageBadge'
 import { DrillDrawer } from '../../components/DrillDrawer'
 import { LensSwitch, type CoverageLens } from '../../components/LensSwitch'
-import { DataTable, Field, Page, Panel, StatGrid } from '../../components/Primitives'
+import { DataTable, Field, MatrixTable, Page, Panel, StatGrid } from '../../components/Primitives'
 import { EmptyState, ErrorState, Skeleton } from '../../components/states'
 import { useApi } from '../../hooks/useApi'
 import { alertTypeLabel, displayDate, displayDateRange, n, todayLocalDate, ton } from '../../utils/format'
@@ -86,7 +86,7 @@ type DrillPayload = {
 
 type PeriodDetailPayload = Pick<DrillPayload, 'lens' | 'period' | 'demands' | 'allocations' | 'shortages' | 'replenishmentRequirements' | 'alerts'>
 
-type SummaryDrillMode = 'shortages' | 'deadline' | 'coverage' | 'demands' | 'alerts'
+type SummaryDrillMode = 'shortages' | 'requirements' | 'deadline' | 'coverage' | 'demands' | 'alerts'
 
 const emptyOverview: CoverageOverviewResponse = { calculationRunId: null, periods: [], rows: [] }
 const emptyWorklist: ShortageWorklistResponse = { rows: [] }
@@ -134,23 +134,28 @@ function cellContext(row: CoverageOverviewRow, cell: CoverageCell): CoverageCont
 const summaryCopy: Record<SummaryDrillMode, { title: string; label: string; description: string }> = {
   shortages: {
     title: '缺口明细',
-    label: '需补客户/SKU',
-    description: '有缺口的客户/SKU组合数。点击查看这些组合分别缺在哪个仓。',
+    label: '缺口组合',
+    description: '当前周期内有缺口的客户/SKU组合数，点击查看分别缺在哪个仓。',
+  },
+  requirements: {
+    title: '补货吨数明细',
+    label: '待安排补货',
+    description: '需要用船期、调拨或库存修正补足的吨数，点击查看仓库补货基准。',
   },
   deadline: {
     title: '最近到仓截止明细',
-    label: '最近到仓截止',
+    label: '最早入仓截止',
     description: '最早一条缺口必须入仓的日期，晚于这个日期就会断供。',
   },
   coverage: {
     title: '覆盖率明细',
-    label: '覆盖',
-    description: '已覆盖吨数 / 应供吨数；低于100%说明还有缺口。',
+    label: '覆盖率',
+    description: '已覆盖吨数 / 应供吨数；低于100%说明仍有缺口。',
   },
   demands: {
     title: '需求明细',
-    label: '需求',
-    description: '已录入需求在当前周期内需要供货的总吨数。点击查看客户、SKU、仓库和日期。',
+    label: '需求吨数',
+    description: '当前周期内需要供货的总吨数，点击查看客户、SKU、仓库和日期。',
   },
   alerts: {
     title: '未处理预警明细',
@@ -166,6 +171,12 @@ function sourceLabel(sourceType: unknown) {
 function shortageInPeriod(row: ShortageWorklistRow, period: { start: string; end: string } | undefined) {
   if (!period) return false
   return row.demandDate >= period.start && row.demandDate <= period.end
+}
+
+function summaryPeriodLabel(period: { key: string; label: string } | undefined) {
+  if (!period) return '当前周期'
+  if (period.key === 'custom') return '自定义'
+  return period.label.replace(/\s*\(.+\)\s*$/, '') || '当前周期'
 }
 
 export function CoverageBoardPage({
@@ -210,11 +221,10 @@ export function CoverageBoardPage({
     }), { required: 0, allocated: 0, shortage: 0, alerts: 0 })
   }, [overviewRows, summaryPeriod])
   const coveragePercent = totals.required > 0 ? Math.min((totals.allocated / totals.required) * 100, 999) : 0
-  const summaryLabel = summaryPeriod?.key === 'custom'
-    ? '自定义'
-    : summaryPeriod
-      ? displayDateRange(summaryPeriod.start, summaryPeriod.end)
-      : '当前'
+  const summaryLabel = summaryPeriodLabel(summaryPeriod)
+  const summaryRangeLabel = summaryPeriod
+    ? displayDateRange(summaryPeriod.start, summaryPeriod.end)
+    : '当前周期'
   const openShortageRows = useMemo(() => (
     shortageRows
       .filter((row) => n(row.shortageQtyTon) > 0)
@@ -372,11 +382,11 @@ export function CoverageBoardPage({
               onClick: () => void openPeriodDetail('shortages'),
             },
             {
-              label: '待安排吨数',
+              label: summaryCopy.requirements.label,
               value: `${ton(periodReplenishmentSummary.totalShortage)} 吨`,
               tone: periodReplenishmentSummary.totalShortage > 0 ? 'danger' : 'ok',
-              description: `${summaryLabel}缺口合计吨数，需要用船期、调拨或库存修正补足。`,
-              onClick: () => void openPeriodDetail('shortages'),
+              description: `${summaryRangeLabel}内${summaryCopy.requirements.description}`,
+              onClick: () => void openPeriodDetail('requirements'),
             },
             {
               label: summaryCopy.deadline.label,
@@ -471,8 +481,7 @@ export function CoverageBoardPage({
           {!loading && !error && overviewRows.length === 0 ? <EmptyState title="暂无覆盖数据" /> : null}
 
           {!loading && !error && overviewRows.length > 0 ? (
-          <div className="coverage-table-wrap">
-            <table className="coverage-overview-table">
+          <MatrixTable wrapClassName="coverage-table-wrap" tableClassName="coverage-overview-table">
               <thead>
                 <tr>
                   <th>{lens === 'customer_product' ? '客户 / SKU' : lens === 'warehouse_product' ? '仓库 / SKU' : '客户 / 大仓'}</th>
@@ -515,8 +524,7 @@ export function CoverageBoardPage({
                   </tr>
                 ))}
               </tbody>
-            </table>
-          </div>
+          </MatrixTable>
           ) : null}
         </Panel>
       </div>
@@ -606,7 +614,7 @@ export function CoverageBoardPage({
                     {renderDemandTable(periodDetail.demands)}
                   </Panel>
                 ) : null}
-                {summaryDrill.mode !== 'demands' && summaryDrill.mode !== 'alerts' ? (
+                {summaryDrill.mode === 'shortages' || summaryDrill.mode === 'deadline' || summaryDrill.mode === 'coverage' ? (
                   <Panel title="缺口明细" hint={`${periodDetail.shortages.length} 条`}>
                     {renderShortageTable(periodDetail.shortages)}
                   </Panel>
@@ -616,7 +624,7 @@ export function CoverageBoardPage({
                     {renderAllocationTable(periodDetail.allocations)}
                   </Panel>
                 ) : null}
-                {summaryDrill.mode !== 'alerts' && summaryDrill.mode !== 'demands' ? (
+                {summaryDrill.mode === 'requirements' || summaryDrill.mode === 'coverage' ? (
                   <Panel title="仓库补货基准" hint={`${periodDetail.replenishmentRequirements.length} 条`}>
                     {renderRequirementTable(periodDetail.replenishmentRequirements)}
                   </Panel>

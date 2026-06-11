@@ -3,7 +3,7 @@ import { BarChart3, ChevronDown, ClipboardList, RefreshCw, Ship } from 'lucide-r
 import { requestErrorMessage, requestJson } from '../../api/client'
 import type { AppData, User } from '../../types'
 import { DrillDrawer } from '../../components/DrillDrawer'
-import { DataTable, Field, Page, Panel, SegmentedControl, StatGrid } from '../../components/Primitives'
+import { DataTable, Field, MatrixTable, Page, Panel, SegmentedControl, StatGrid } from '../../components/Primitives'
 import { EmptyState, ErrorState, Skeleton } from '../../components/states'
 import { useApi } from '../../hooks/useApi'
 import {
@@ -523,8 +523,7 @@ export function FullMatrixPage({
                 ))}
               </span>
             </div>
-            <div className="full-matrix-scroll">
-            <table className="full-matrix-table" aria-label="全盘透视矩阵">
+            <MatrixTable wrapClassName="full-matrix-scroll" tableClassName="full-matrix-table" ariaLabel="全盘透视矩阵">
               <thead>
                 <tr>
                   <th className="full-matrix-sticky full-matrix-sticky--identity">客户 / 产品</th>
@@ -592,8 +591,7 @@ export function FullMatrixPage({
                   </tr>
                 ))}
               </tbody>
-            </table>
-            </div>
+            </MatrixTable>
           </div>
         ) : null}
       </div>

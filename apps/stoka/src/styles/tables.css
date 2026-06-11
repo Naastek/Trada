@@ -36,6 +36,39 @@
   gap: 6px;
 }
 
+.table-bulk-control {
+  min-height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: 1 1 300px;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.table-control-copy + .table-bulk-control {
+  flex: 0 1 auto;
+  justify-content: flex-end;
+  margin-left: auto;
+}
+
+.table-bulk-select {
+  min-height: 30px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-heading);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.table-bulk-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
 .table-state-label {
   color: var(--color-text-muted);
 }

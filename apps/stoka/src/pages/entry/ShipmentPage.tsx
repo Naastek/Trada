@@ -590,36 +590,29 @@ export function ShipmentPage({
             </div>
           )}
         >
-          {canEdit ? (
-            <div className="toolbar table-toolbar toolbar--between">
-              <label className="bulk-select">
-                <input
-                  className="row-checkbox"
-                  type="checkbox"
-                  aria-label="选择全部未来供应"
-                  checked={allVisibleSelected}
-                  disabled={!visibleShipmentIds.length || bulkDeleting}
-                  onChange={toggleAllShipments}
-                />
-                已选择 {selectedVisibleShipmentIds.length} / {visibleShipmentIds.length} 条
-              </label>
-              <div className="bulk-actions">
-                <button
-                  className="secondary-button"
-                  type="button"
-                  disabled={!selectedVisibleShipmentIds.length || bulkDeleting}
-                  onClick={() => void bulkDeleteRows()}
-                >
-                  <Trash2 size={15} />删除所选未来供应
-                </button>
-              </div>
-            </div>
-          ) : null}
           <DataTable
             rows={visibleShipmentRows as unknown as Record<string, unknown>[]}
             controlMode
             sort={sort}
             onSort={(field) => setSort((prev) => nextTableSort(prev, field as ShipmentSortField))}
+            bulkSelection={canEdit
+              ? {
+                  selectAllLabel: '选择全部未来供应',
+                  selectedCount: selectedVisibleShipmentIds.length,
+                  totalCount: visibleShipmentIds.length,
+                  allSelected: allVisibleSelected,
+                  disabled: !visibleShipmentIds.length || bulkDeleting,
+                  onToggleAll: toggleAllShipments,
+                  actions: [{
+                    key: 'delete-shipments',
+                    label: '删除所选未来供应',
+                    icon: <Trash2 size={15} />,
+                    variant: 'danger',
+                    disabled: !selectedVisibleShipmentIds.length || bulkDeleting,
+                    onClick: () => void bulkDeleteRows(),
+                  }],
+                }
+              : undefined}
             rowClassName={(row) =>
               row.inventory_reminder_notified_at && isInboundReady(row as unknown as ShipmentRow, today)
                 ? 'table-row--inbound-ready'
