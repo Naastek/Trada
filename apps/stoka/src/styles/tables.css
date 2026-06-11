@@ -2,7 +2,7 @@
   min-width: 0;
   width: 100%;
   max-width: 100%;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .table-control-bar {
@@ -85,6 +85,11 @@
   table-layout: auto;
 }
 
+.data-table thead {
+  position: relative;
+  z-index: 4;
+}
+
 .data-table th,
 .data-table td {
   border: 1px solid var(--color-border-medium);
@@ -164,7 +169,12 @@
   position: relative;
 }
 
+.table-control-head--filter-open {
+  z-index: 40;
+}
+
 .table-header-control {
+  position: relative;
   min-height: 28px;
   width: 100%;
   display: flex;
@@ -227,8 +237,17 @@
 
 .table-filter-button--active {
   border-color: var(--color-brand);
-  background: rgba(31, 111, 104, 0.1);
-  color: var(--color-brand-strong);
+  background: var(--color-brand);
+  color: #fff;
+  box-shadow: 0 0 0 2px rgba(31, 111, 104, 0.14);
+}
+
+.table-filter-button--active:hover,
+.table-filter-button--active:focus-visible,
+.table-filter-button--active.table-filter-button--open {
+  border-color: var(--color-brand-strong);
+  background: var(--color-brand-strong);
+  color: #fff;
 }
 
 .table-header-title--button:hover,
@@ -243,14 +262,26 @@
 
 .table-header-filter {
   min-width: 118px;
-  padding-top: 4px;
+}
+
+.table-header-filter--popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 50;
+  min-width: 168px;
+  padding: 8px;
+  border: 1px solid var(--color-border-medium);
+  border-radius: 8px;
+  background: var(--color-surface);
+  box-shadow: 0 12px 28px rgba(19, 33, 44, 0.16);
 }
 
 .table-header-filter select,
 .table-header-filter input {
   width: 100%;
-  min-width: 118px;
-  height: 30px;
+  min-width: 150px;
+  height: 34px;
   border: 1px solid var(--color-border-medium);
   border-radius: 6px;
   background: var(--color-surface);

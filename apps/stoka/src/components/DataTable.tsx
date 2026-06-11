@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { ListFilter } from 'lucide-react'
 
 export function DataTable({
@@ -34,11 +34,27 @@ export function DataTable({
   ariaLabel?: string
 }) {
   const tableId = useId()
+  const shellRef = useRef<HTMLDivElement | null>(null)
   const [openFilterKey, setOpenFilterKey] = useState<string | null>(null)
   const tableControlsEnabled = controlMode ?? columns.some((column) => column.sortField || column.filterControl)
 
+  useEffect(() => {
+    if (!openFilterKey) return undefined
+    const handlePointerDown = (event: PointerEvent) => {
+      if (shellRef.current?.contains(event.target as Node)) return
+      setOpenFilterKey(null)
+    }
+    document.addEventListener('pointerdown', handlePointerDown)
+    return () => document.removeEventListener('pointerdown', handlePointerDown)
+  }, [openFilterKey])
+
+  const closeFilterAfterSelection = (target: EventTarget | null) => {
+    if (target instanceof HTMLSelectElement) setOpenFilterKey(null)
+    if (target instanceof HTMLInputElement && target.type === 'date') setOpenFilterKey(null)
+  }
+
   return (
-    <div className="table-shell">
+    <div className="table-shell" ref={shellRef}>
       {tableControlsEnabled && controlSummary ? (
         <div className="table-control-bar">
           <div className="table-control-copy">
@@ -53,19 +69,38 @@ export function DataTable({
               {columns.map((column) => {
                 const filterMenuId = `${tableId}-${column.key}-filter-menu`
                 const isFilterOpen = openFilterKey === column.key
+                const filterButtonLabel = column.filterActive ? `${column.title}筛选，已筛选` : `${column.title}筛选`
+                const headerClassName = tableControlsEnabled
+                  ? [
+                    'table-control-head',
+                    isFilterOpen ? 'table-control-head--filter-open' : undefined,
+                  ].filter(Boolean).join(' ')
+                  : undefined
                 const filterButtonClassName = [
                   'table-filter-button',
                   column.filterActive ? 'table-filter-button--active' : undefined,
                   isFilterOpen ? 'table-filter-button--open' : undefined,
                 ].filter(Boolean).join(' ')
+                const filterMenuClassName = [
+                  'table-header-filter',
+                  'table-header-filter--popover',
+                  column.filterActive ? 'table-header-filter--active' : undefined,
+                ].filter(Boolean).join(' ')
 
                 return (
-                  <th key={column.key} className={tableControlsEnabled ? 'table-control-head' : undefined}>
+                  <th key={column.key} className={headerClassName}>
                     {tableControlsEnabled ? (
                       <div className="table-header-control">
                         <div className="table-header-title-row">
                           {column.sortField ? (
-                            <button className="table-header-title table-header-title--button" type="button" onClick={() => onSort?.(column.sortField as string)}>
+                            <button
+                              className="table-header-title table-header-title--button"
+                              type="button"
+                              onClick={() => {
+                                setOpenFilterKey(null)
+                                onSort?.(column.sortField as string)
+                              }}
+                            >
                               <span>{column.title}</span>
                               {sort?.field === column.sortField ? <span className="sort-indicator">{sort.direction === 'asc' ? '↑' : '↓'}</span> : null}
                             </button>
@@ -76,8 +111,9 @@ export function DataTable({
                             <button
                               aria-controls={filterMenuId}
                               aria-expanded={isFilterOpen}
-                              aria-label={`${column.title}筛选`}
+                              aria-label={filterButtonLabel}
                               className={filterButtonClassName}
+                              title={column.filterActive ? `${column.title}已筛选` : `${column.title}筛选`}
                               type="button"
                               onClick={() => setOpenFilterKey((current) => (current === column.key ? null : column.key))}
                             >
@@ -90,8 +126,9 @@ export function DataTable({
                         {column.filterControl && isFilterOpen ? (
                           <div
                             aria-label={`${column.title}筛选选单`}
-                            className={column.filterActive ? 'table-header-filter table-header-filter--active' : 'table-header-filter'}
+                            className={filterMenuClassName}
                             id={filterMenuId}
+                            onChangeCapture={(event) => closeFilterAfterSelection(event.target)}
                             role="group"
                           >
                             {column.filterControl}

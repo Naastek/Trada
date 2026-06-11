@@ -52,11 +52,46 @@ describe('DataTable column controls', () => {
 
     await user.click(filterButton)
 
-    expect(within(warehouseHeader).getByRole('combobox', { name: '筛选仓库' })).toBeInTheDocument()
+    const menu = within(warehouseHeader).getByRole('group', { name: '仓库筛选选单' })
+    expect(menu).toHaveClass('table-header-filter--popover')
+    expect(within(menu).getByRole('combobox', { name: '筛选仓库' })).toBeInTheDocument()
     expect(filterButton).toHaveAttribute('aria-expanded', 'true')
 
     await user.click(within(table).getByRole('button', { name: '数量' }))
 
     expect(onSort).toHaveBeenCalledWith('quantity')
+  })
+
+  it('marks the column filter button as active when a filter is selected', () => {
+    render(
+      <DataTable
+        ariaLabel="库存表"
+        rows={[{ id: '1', warehouse: '上海仓' }]}
+        controlMode
+        columns={[
+          {
+            key: 'warehouse',
+            title: '仓库',
+            sortField: 'warehouse',
+            filterActive: true,
+            filterControl: (
+              <TableFilterSelect
+                label="筛选仓库"
+                value="WH-001"
+                onChange={() => undefined}
+                options={[{ value: 'WH-001', label: '上海仓' }]}
+                allLabel="全部仓库"
+              />
+            ),
+            render: (row) => String(row.warehouse),
+          },
+        ]}
+      />,
+    )
+
+    const filterButton = within(screen.getByRole('columnheader', { name: /仓库/ })).getByRole('button', { name: '仓库筛选，已筛选' })
+    expect(filterButton).toHaveClass('table-filter-button--active')
+    expect(filterButton).toHaveAttribute('title', '仓库已筛选')
+    expect(screen.queryByRole('combobox', { name: '筛选仓库' })).not.toBeInTheDocument()
   })
 })
