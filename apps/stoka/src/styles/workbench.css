@@ -898,23 +898,41 @@
 .full-matrix-cell--ok {
   border-color: rgba(13, 74, 43, 0.2);
   background: var(--coverage-covered-bg);
+  color: var(--coverage-covered-fg);
 }
-
-.full-matrix-cell--ok .full-matrix-cell__value { color: var(--coverage-covered-fg); }
 
 .full-matrix-cell--risk {
   border-color: rgba(124, 53, 0, 0.34);
   background: var(--coverage-risk-bg);
+  color: var(--coverage-risk-fg);
 }
-
-.full-matrix-cell--risk .full-matrix-cell__value { color: var(--coverage-risk-fg); }
 
 .full-matrix-cell--critical {
   border-color: rgba(132, 33, 33, 0.34);
   background: var(--coverage-critical-bg);
+  color: var(--coverage-critical-fg);
 }
 
-.full-matrix-cell--critical .full-matrix-cell__value { color: var(--coverage-critical-fg); }
+.full-matrix-cell--ok .full-matrix-cell__value,
+.full-matrix-cell--risk .full-matrix-cell__value,
+.full-matrix-cell--critical .full-matrix-cell__value,
+.full-matrix-cell--ok .full-matrix-cell__row span:last-child,
+.full-matrix-cell--risk .full-matrix-cell__row span:last-child,
+.full-matrix-cell--critical .full-matrix-cell__row span:last-child {
+  color: currentColor;
+}
+
+.full-matrix-cell--ok .full-matrix-cell__unit,
+.full-matrix-cell--risk .full-matrix-cell__unit,
+.full-matrix-cell--critical .full-matrix-cell__unit,
+.full-matrix-cell--ok .full-matrix-cell__label,
+.full-matrix-cell--risk .full-matrix-cell__label,
+.full-matrix-cell--critical .full-matrix-cell__label,
+.full-matrix-cell--ok .full-matrix-cell__row,
+.full-matrix-cell--risk .full-matrix-cell__row,
+.full-matrix-cell--critical .full-matrix-cell__row {
+  color: currentColor;
+}
 
 .full-matrix-cell--missing {
   border-color: rgba(96, 10, 10, 0.55);
@@ -924,6 +942,7 @@
 
 .full-matrix-cell--missing .full-matrix-cell__value,
 .full-matrix-cell--missing .full-matrix-cell__row span:last-child,
+.full-matrix-cell--missing .full-matrix-cell__label,
 .full-matrix-cell--missing .full-matrix-cell__row .full-matrix-cell__num--neg {
   color: var(--coverage-missing-fg);
 }
@@ -931,7 +950,7 @@
 .full-matrix-cell--missing .full-matrix-cell__unit,
 .full-matrix-cell--missing .full-matrix-cell__row,
 .full-matrix-cell--missing .full-matrix-cell__value--empty {
-  color: rgba(255, 236, 236, 0.72);
+  color: rgba(255, 236, 236, 0.82);
 }
 
 .drill-drawer {

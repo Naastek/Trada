@@ -183,7 +183,7 @@ describe('FullMatrixPage', () => {
     )
 
     const table = await screen.findByRole('table', { name: '全盘透视矩阵' })
-    const matrixCell = within(table).getByRole('button', { name: /塔斯汀.*期初库存 200 吨/ })
+    const matrixCell = within(table).getByRole('button', { name: /塔斯汀.*期初 200 吨/ })
 
     expect(screen.queryByLabelText('指标')).not.toBeInTheDocument()
     expect(screen.queryByRole('option', { name: '库存缺口' })).not.toBeInTheDocument()
@@ -200,16 +200,18 @@ describe('FullMatrixPage', () => {
     expect(matrixCell).toHaveAccessibleName(/南沙仓/)
     expect(matrixCell).toHaveAccessibleName(/2026\/06\/01 至 2026\/06\/07/)
     expect(matrixCell).toHaveAccessibleName(/断供/)
+    expect(matrixCell).toHaveAccessibleName(/期初 200 吨/)
     expect(matrixCell).toHaveAccessibleName(/订单 80 吨/)
     expect(matrixCell).toHaveAccessibleName(/计划 220 吨/)
     expect(matrixCell).toHaveAccessibleName(/期末余量 -100 吨/)
     expect(matrixCell).toHaveClass('full-matrix-cell--missing')
     expect(matrixCell).toHaveTextContent('200 吨')
-    expect(matrixCell).toHaveTextContent('期初库存')
+    expect(matrixCell).toHaveTextContent('期初')
+    expect(matrixCell).not.toHaveTextContent('期初库存')
     expect(matrixCell).not.toHaveTextContent('300 吨')
     expect(matrixCell).not.toHaveTextContent('断供')
     expect(within(matrixCell).queryByText('客户需求')).not.toBeInTheDocument()
-    expect(screen.getByText('大数字：期初库存 · 明细：订单 / 计划 / 期末')).toBeInTheDocument()
+    expect(screen.getByText('大数字：期初 · 明细：订单 / 计划 / 期末')).toBeInTheDocument()
     expect(within(matrixCell).getByText('订单')).toBeInTheDocument()
     expect(within(matrixCell).getByText('80')).toBeInTheDocument()
     expect(within(matrixCell).getByText('计划')).toBeInTheDocument()
@@ -300,7 +302,7 @@ describe('FullMatrixPage', () => {
     )
 
     const table = await screen.findByRole('table', { name: '全盘透视矩阵' })
-    await user.click(within(table).getByRole('button', { name: /塔斯汀.*期初库存 200 吨/ }))
+    await user.click(within(table).getByRole('button', { name: /塔斯汀.*期初 200 吨/ }))
 
     await waitFor(() => {
       expect(fetchMock.mock.calls.some(([input]) => String(input).startsWith('/api/inspection/full-matrix-detail?'))).toBe(true)

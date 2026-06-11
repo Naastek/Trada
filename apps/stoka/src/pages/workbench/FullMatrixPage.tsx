@@ -512,7 +512,7 @@ export function FullMatrixPage({
           <div className="full-matrix-board">
             <div className="full-matrix-legend">
               <span className="full-matrix-legend__note">
-                大数字：期初库存 · 明细：订单 / 计划 / 期末
+                大数字：期初 · 明细：订单 / 计划 / 期末
               </span>
               <span className="full-matrix-legend__items" role="img" aria-label="颜色说明">
                 {LEGEND_STATUSES.map((status) => (
@@ -563,7 +563,7 @@ export function FullMatrixPage({
                               row.warehouseName,
                               displayDateRange(cell.periodStart, cell.periodEnd),
                               statusLabel(visibleStatus),
-                              `期初库存 ${ton(cell.openingBalanceQtyTon)} 吨`,
+                              `期初 ${ton(cell.openingBalanceQtyTon)} 吨`,
                               `订单 ${ton(cell.customerOrderQtyTon)} 吨`,
                               `计划 ${ton(cell.uncoveredPlannedQtyTon)} 吨`,
                               `期末余量 ${ton(cell.projectedBalanceQtyTon)} 吨`,
@@ -575,7 +575,7 @@ export function FullMatrixPage({
                                 {ton(cell.openingBalanceQtyTon)}{' '}
                                 <span className="full-matrix-cell__unit">吨</span>
                               </strong>
-                              <span className="full-matrix-cell__label">期初库存</span>
+                              <span className="full-matrix-cell__label">期初</span>
                             </span>
                             <span className="full-matrix-cell__rows">
                               <span className="full-matrix-cell__row"><span>订单</span><span>{ton(cell.customerOrderQtyTon)}</span></span>
