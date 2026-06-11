@@ -120,6 +120,7 @@ export function createAuthRoutes(authBridgeSecret: string, platformAuthMode: Pla
           ...request.currentUser,
           customerScope: preferences.customerScope,
           defaultCustomerId: preferences.defaultCustomerId,
+          defaultPlanModel: preferences.defaultPlanModel,
           defaultManagedCustomerIds: preferences.defaultManagedCustomerIds,
           defaultManagedCustomers: preferences.defaultManagedCustomers,
         },

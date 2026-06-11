@@ -2,7 +2,14 @@ import { addDays, dateOnly, daysBetween, endOfIsoWeek, getIsoWeek, isDateOnly, s
 import { badRequest } from '../../shared/errors.js'
 import { toFixedTon, toNumber } from '../../shared/numbers.js'
 import type { Queryable } from '../../shared/types.js'
-import { listPlanSupplyInputs, type PlanSupplyInputRow } from '../customerPlan/customerPlanService.js'
+import {
+  expandPlanSupplyDemands,
+  listPlanSupplyInputs,
+  parsePlanModel,
+  planModelLabel,
+  type PlanModel,
+  type PlanSupplyInputRow,
+} from '../customerPlan/customerPlanService.js'
 import { getConsumptionRate } from '../inventory/inventoryService.js'
 
 type DailyQtyRow = {
@@ -185,21 +192,17 @@ async function acceptedProductIdsForCustomers(pool: Queryable, customerIds: stri
 // 接管段与过去日期不再产生计划需求，由真实订单表达。
 function accumulatePlanDailyShares(input: {
   rows: PlanSupplyInputRow[]
+  planModel: PlanModel
   from: string
   to: string
   add: (row: PlanSupplyInputRow, date: string, splitShare: number, bufferedShare: number) => void
 }) {
-  for (const row of input.rows) {
-    if (!row.remainingStartDate || !row.remainingEndDate) continue
-    const totalDays = daysBetween(row.planStartDate, row.planEndDate) + 1
-    if (totalDays <= 0) continue
-    const splitRate = row.splitQtyTon / totalDays
-    const bufferedRate = row.bufferedQtyTon / totalDays
-    const start = row.remainingStartDate > input.from ? row.remainingStartDate : input.from
-    const end = row.remainingEndDate < input.to ? row.remainingEndDate : input.to
-    for (let cursor = start; cursor <= end; cursor = addDays(cursor, 1)) {
-      input.add(row, cursor, splitRate, bufferedRate)
-    }
+  const rowBySplit = new Map(input.rows.map((row) => [row.splitId, row]))
+  for (const point of expandPlanSupplyDemands(input.rows, input.planModel)) {
+    if (point.demandDate < input.from || point.demandDate > input.to) continue
+    const row = rowBySplit.get(point.splitId)
+    if (!row) continue
+    input.add(row, point.demandDate, point.splitQtyTon, point.bufferedQtyTon)
   }
 }
 
@@ -357,6 +360,7 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
   const productId = query.productId ? String(query.productId) : null
   const from = requiredDate(query.from, '开始日期')
   const to = requiredDate(query.to, '结束日期')
+  const planModel = parsePlanModel(query.planModel)
   const customerId = query.customerId ? String(query.customerId) : null
   const customerIds = parseFilterList(query.customerIds)
   const warehouseId = query.warehouseId ? String(query.warehouseId) : null
@@ -392,6 +396,7 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
   const bufferedByDate = new Map<string, number>()
   accumulatePlanDailyShares({
     rows: planSupply,
+    planModel,
     from,
     to,
     add: (_row, date, splitShare, bufferedShare) => {
@@ -470,6 +475,8 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
     productId,
     customerId,
     warehouseId,
+    planModel,
+    planModelLabel: planModelLabel(planModel),
     from,
     to,
     openingInventoryQtyTon: toFixedTon(toNumber(opening.rows[0]?.qty)),
@@ -486,6 +493,7 @@ export async function getFullMatrixDetail(pool: Queryable, query: Record<string,
   const warehouseId = requiredText(query.warehouseId, '大仓')
   const from = requiredDate(query.from, '开始日期')
   const to = requiredDate(query.to, '结束日期')
+  const planModel = parsePlanModel(query.planModel)
   const today = observationDate(query.today)
 
   if (daysBetween(from, to) < 0) {
@@ -522,19 +530,15 @@ export async function getFullMatrixDetail(pool: Queryable, query: Record<string,
     warehouseId,
     validOnly: true,
   })
-  const plans = planRows.flatMap((row) => {
-    if (!row.remainingStartDate || !row.remainingEndDate) return []
-    const totalDays = daysBetween(row.planStartDate, row.planEndDate) + 1
-    if (totalDays <= 0) return []
-    const start = row.remainingStartDate > from ? row.remainingStartDate : from
-    const end = row.remainingEndDate < to ? row.remainingEndDate : to
-    if (end < start) return []
-    const segmentDays = daysBetween(start, end) + 1
-    const splitRate = row.splitQtyTon / totalDays
-    const bufferedRate = row.bufferedQtyTon / totalDays
+  const planRowsBySplit = new Map(planRows.map((row) => [row.splitId, row]))
+  const plans = expandPlanSupplyDemands(planRows, planModel).flatMap((point) => {
+    if (point.demandDate < from || point.demandDate > to) return []
+    const row = planRowsBySplit.get(point.splitId)
+    if (!row) return []
     return [{
       splitId: row.splitId,
       planId: row.planId,
+      planModel,
       customerId: row.customerId,
       warehouseId: row.warehouseId,
       productId: row.productId,
@@ -544,10 +548,10 @@ export async function getFullMatrixDetail(pool: Queryable, query: Record<string,
       orderHorizon: row.horizon,
       remainingStartDate: row.remainingStartDate,
       remainingEndDate: row.remainingEndDate,
-      periodStart: start,
-      periodEnd: end,
-      periodPlannedQtyTon: toFixedTon(splitRate * segmentDays),
-      periodBufferedQtyTon: toFixedTon(bufferedRate * segmentDays),
+      periodStart: point.demandDate,
+      periodEnd: point.demandDate,
+      periodPlannedQtyTon: toFixedTon(point.splitQtyTon),
+      periodBufferedQtyTon: toFixedTon(point.bufferedQtyTon),
       splitQtyTon: toFixedTon(row.splitQtyTon),
       bufferedQtyTon: toFixedTon(row.bufferedQtyTon),
     }]
@@ -586,6 +590,8 @@ export async function getFullMatrixDetail(pool: Queryable, query: Record<string,
       from,
       to,
       today,
+      planModel,
+      planModelLabel: planModelLabel(planModel),
     },
     orders: orders.rows.map((row) => ({
       id: row.id,
@@ -626,6 +632,7 @@ export async function getFullMatrixDetail(pool: Queryable, query: Record<string,
 }
 
 export async function getFullMatrix(pool: Queryable, query: Record<string, unknown>) {
+  const planModel = parsePlanModel(query.planModel)
   const from = requiredDate(query.from, '开始日期')
   const to = requiredDate(query.to, '结束日期')
   const grainText = String(query.grain ?? 'week')
@@ -763,7 +770,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
     inboundValues,
   )
 
-  const shortageValues: unknown[] = [from, to]
+  const shortageValues: unknown[] = [from, to, planModel]
   const shortageFilters: string[] = []
   addListFilter(shortageValues, shortageFilters, 'sg.customer_id', customerIds)
   addListFilter(shortageValues, shortageFilters, 'sg.product_id', productIds)
@@ -786,6 +793,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
      join products p on p.id = sg.product_id
      join warehouses w on w.id = sg.warehouse_id
      where sg.status = 'open'
+       and sg.plan_model = $3
        and p.status = 'active'
        and w.status = 'active'
        and sg.demand_date >= $1
@@ -796,7 +804,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
     shortageValues,
   )
 
-  const alertValues: unknown[] = []
+  const alertValues: unknown[] = [planModel]
   const alertFilters: string[] = []
   if (customerIds.length) {
     const scopedProductIds = await acceptedProductIdsForCustomers(pool, customerIds)
@@ -819,6 +827,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
             al.affected_qty_ton as qty
      from alerts al
      where al.status = 'open'
+       and al.plan_model = $1
        ${alertFilterClause}`,
     alertValues,
   )
@@ -865,6 +874,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
 
   accumulatePlanDailyShares({
     rows: planSupply,
+    planModel,
     from,
     to,
     add: (planRow, date, splitShare, bufferedShare) => {
@@ -1012,6 +1022,8 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
     from,
     to,
     grain,
+    planModel,
+    planModelLabel: planModelLabel(planModel),
     planPostingMode: 'linear',
     calculationRunId: latestRun.rows[0]?.id ?? null,
     asOf: latestRun.rows[0]?.created_at ?? null,

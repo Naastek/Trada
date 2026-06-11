@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { WarehouseInventoryOverview, WarehouseInventoryPoolRow, WarehouseInventoryRow } from '../../types'
 import { requestErrorMessage, requestJson } from '../../api/client'
+import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
 import { displayDate, todayLocalDate, ton } from '../../utils/format'
 import { DataTable, Field, Message, Page, Panel, SelectField } from '../../components/Primitives'
 
@@ -86,7 +87,7 @@ function scrollToSection(id: string) {
   document.getElementById(id)?.scrollIntoView?.({ block: 'start' })
 }
 
-export function WarehouseInventoryPage() {
+export function WarehouseInventoryPage({ planModel = DEFAULT_PLAN_MODEL }: { planModel?: PlanModel }) {
   const [today, setToday] = useState(todayLocalDate())
   const [horizonDays, setHorizonDays] = useState('90')
   const [overview, setOverview] = useState<WarehouseInventoryOverview | null>(null)
@@ -100,7 +101,7 @@ export function WarehouseInventoryPage() {
     setLoading(true)
     setMessage('')
     try {
-      const params = new URLSearchParams({ today, horizonDays })
+      const params = new URLSearchParams({ today, horizonDays, planModel })
       setOverview(await requestJson<WarehouseInventoryOverview>(`/api/warehouse-inventory/overview?${params.toString()}`))
     } catch (error) {
       setMessage(requestErrorMessage(error, '仓库库存读取失败'))
@@ -111,9 +112,9 @@ export function WarehouseInventoryPage() {
 
   useEffect(() => {
     void loadOverview()
-    // Initial load only; the refresh button applies filter controls.
+    // Plan model changes are applied immediately; the refresh button applies date/window controls.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [planModel])
 
   const warehouseOptions = useMemo(() => {
     const values = new Map<string, string>()
@@ -176,6 +177,7 @@ export function WarehouseInventoryPage() {
     <Page
       eyebrow="WAREHOUSE"
       title="仓库库存"
+      description="按港口大仓和产品系列看当前库存、入仓和未来缺口；SKU 明细用于追溯库存权属。"
       action={(
         <button className="secondary-button" type="button" disabled={loading} onClick={() => void loadOverview()}>
           <RefreshCw size={15} />刷新

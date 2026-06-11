@@ -2,7 +2,7 @@ import { addDays, dateOnly, isDateOnly, today as currentDate } from '../../share
 import { badRequest } from '../../shared/errors.js'
 import { toFixedTon, toNumber } from '../../shared/numbers.js'
 import type { Queryable } from '../../shared/types.js'
-import { expandPlanSupplyWeeklyDemands, listPlanSupplyInputs } from '../customerPlan/customerPlanService.js'
+import { expandPlanSupplyDemands, listPlanSupplyInputs, parsePlanModel, planModelLabel } from '../customerPlan/customerPlanService.js'
 import { planSubstitutableAllocation, type SubstitutionDemandInput, type SubstitutionSupplyInput } from '../substitution/substitutionPlanner.js'
 
 type ProductRow = {
@@ -332,9 +332,10 @@ function buildSummary(pools: ReturnType<typeof buildPoolRows>) {
 
 export async function getWarehouseInventoryOverview(
   pool: Queryable,
-  options: { today?: unknown; horizonDays?: unknown; customerIds?: unknown } = {},
+  options: { today?: unknown; horizonDays?: unknown; customerIds?: unknown; planModel?: unknown } = {},
 ) {
   const today = optionDate(options.today)
+  const planModel = parsePlanModel(options.planModel)
   const horizonEnd = addDays(today, optionHorizonDays(options.horizonDays) - 1)
   const scopedCustomerIds = Array.isArray(options.customerIds)
     ? options.customerIds.map((value) => String(value)).filter(Boolean)
@@ -479,7 +480,7 @@ export async function getWarehouseInventoryOverview(
 
   const plannerDemands: SubstitutionDemandInput[] = []
   const scopedPlanSupply = planSupply.filter((row) => !scopedCustomerSet || scopedCustomerSet.has(row.customerId))
-  for (const point of expandPlanSupplyWeeklyDemands(scopedPlanSupply)) {
+  for (const point of expandPlanSupplyDemands(scopedPlanSupply, planModel)) {
     if (point.demandDate > horizonEnd) continue
     const product = productById.get(point.productId)
     if (!product) continue
@@ -589,7 +590,7 @@ export async function getWarehouseInventoryOverview(
     return left.productCode.localeCompare(right.productCode)
   })
   const pools = buildPoolRows(rows)
-  return { today, horizonEnd, summary: buildSummary(pools), pools, rows }
+  return { today, horizonEnd, planModel, planModelLabel: planModelLabel(planModel), summary: buildSummary(pools), pools, rows }
 }
 
 type SavedCustomerPlan = {

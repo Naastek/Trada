@@ -177,7 +177,7 @@ describe('DemandPage template workflow UI', () => {
     expect(within(customerGroup).getByRole('button', { name: '正新鸡排' })).toHaveAttribute('aria-pressed', 'false')
     expect(screen.queryByRole('combobox', { name: '客户' })).not.toBeInTheDocument()
 
-    const planPanel = screen.getByRole('heading', { name: '计划录入' }).closest('section')
+    const planPanel = screen.getByRole('heading', { name: '新增计划' }).closest('section')
     expect(planPanel).not.toBeNull()
     expect(within(planPanel as HTMLElement).queryByRole('button', { name: '下载分摊模板' })).not.toBeInTheDocument()
     expect(within(planPanel as HTMLElement).queryByRole('button', { name: '上传分摊模板' })).not.toBeInTheDocument()
@@ -258,6 +258,36 @@ describe('DemandPage template workflow UI', () => {
       expect(within(within(splitPanel).getByRole('row', { name: /广州仓/ })).getByRole('spinbutton')).toHaveValue(4)
     })
     expect(screen.queryByRole('button', { name: '模板分摊' })).not.toBeInTheDocument()
+  })
+
+  it('shows directed substitute SKUs even when they are not customer supply products', () => {
+    const substituteData: AppData = {
+      ...data,
+      products: [
+        ...data.products,
+        {
+          id: 'SKU-002',
+          product_code: 'SKU-002',
+          product_name: '紫维艺起酥油',
+          product_family: '起酥油',
+          specification: '10kg/箱',
+          box_weight_kg: '10',
+          box_conversion_rate: '100',
+          shelf_life_days: null,
+          min_production_qty: null,
+          status: 'active',
+        },
+      ],
+      bindings: data.bindings.map((binding) =>
+        binding.id === 'PCB-001'
+          ? { ...binding, substitute_product_ids: ['SKU-002'] }
+          : binding,
+      ),
+    }
+
+    render(<DemandPage data={substituteData} reload={vi.fn(async () => undefined)} />)
+
+    expect(screen.getByText(/备选产品 紫维艺起酥油/)).toBeInTheDocument()
   })
 
   it('does not rewrite the plan total while typing with a selected split template', async () => {

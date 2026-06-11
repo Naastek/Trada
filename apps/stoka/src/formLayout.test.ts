@@ -19,16 +19,18 @@ describe('Stoka form layout', () => {
     expect(appStyles).toContain('.form-grid {\n  --form-field-min-width: 160px;')
     expect(appStyles).toContain('display: flex;\n  flex-wrap: wrap;')
     expect(formGridFieldRule).toContain('flex: 1 1 var(--form-field-width);')
-    expect(formGridFieldRule).toContain('max-width: none;')
+    expect(formGridFieldRule).toContain('max-width: var(--form-field-max-width);')
     expect(appStyles).toContain('.form-summary {\n  flex: 1 0 100%;')
     expect(appStyles).toContain('.form-actions {\n  flex: 1 0 100%;')
+    expect(appStyles).toContain('.form-grid > .field,\n  .form-grid--filters > .field,\n  .form-grid--compact > .field {\n    flex-basis: 100%;\n    max-width: none;')
     expect(appStyles).not.toContain('.form-grid {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));')
   })
 
-  it('makes workspace page headers visually distinct', () => {
-    expect(appStyles).toContain('.workspace-header {\n  position: relative;')
-    expect(appStyles).toContain('background: var(--color-surface);')
-    expect(appStyles).toContain('.workspace-header::before {')
+  it('keeps workspace page headers integrated with the app background', () => {
+    expect(appStyles).toContain('.workspace-header {\n  min-width: 0;')
+    expect(appStyles).toContain('background: transparent;')
+    expect(appStyles).not.toContain('.workspace-header::before {')
     expect(appStyles).toContain('.workspace-header h1 {\n  margin: 0;\n  color: var(--color-heading);')
+    expect(appStyles).toContain('.workspace-header__description {')
   })
 })

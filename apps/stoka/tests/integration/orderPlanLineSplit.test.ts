@@ -115,6 +115,39 @@ describe('order line and plan line split', () => {
     expect(Number(requirements.rows[0]?.count ?? 0)).toBe(0)
   })
 
+  it('flags customer orders as invalid when their customer SKU supply relation is removed', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    await resetBusinessData(pool)
+
+    await agent
+      .post('/api/customer-orders')
+      .send({
+        customerId: 'CUST-001',
+        warehouseId: 'WH-001',
+        productId: 'SKU-001',
+        outboundDate: '2026-06-08',
+        qtyTon: 50,
+      })
+      .expect(201)
+
+    await agent.delete('/api/product-customer-bindings/PCB-SKU-001-CUST-001').expect(200)
+    await agent.post('/api/calculation/run').send({ today: '2026-06-01' }).expect(200)
+
+    const alerts = await agent.get('/api/alerts').expect(200)
+    expect(alerts.body.rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          alert_type: 'master_data_invalid',
+          customer_id: 'CUST-001',
+          warehouse_id: 'WH-001',
+          product_id: 'SKU-001',
+          reason: '该客户未供应该产品',
+        }),
+      ]),
+    )
+  })
+
   it('removes a fully superseded plan from the supply line', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)

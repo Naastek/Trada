@@ -1,8 +1,10 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import {
+  DEFAULT_PLAN_MODEL,
   derivePlanLifecycleStatus,
   derivePlanRemainingWindow,
+  expandPlanSupplyDemands,
   expandPlanSupplyWeeklyDemands,
   type PlanSupplyInputRow,
 } from './customerPlanService'
@@ -161,5 +163,52 @@ describe('expandPlanSupplyWeeklyDemands', () => {
     expect(expandPlanSupplyWeeklyDemands([superseded])).toEqual([])
     const rows = [supplyRow({ horizon: '2026-06-10', remainingStartDate: '2026-06-11' })]
     expect(expandPlanSupplyWeeklyDemands(rows)).toEqual(expandPlanSupplyWeeklyDemands(rows))
+  })
+})
+
+describe('expandPlanSupplyDemands', () => {
+  it('uses ISO week linear splitting as the default model', () => {
+    expect(DEFAULT_PLAN_MODEL).toBe('iso_week_linear')
+    const points = expandPlanSupplyDemands([supplyRow({
+      splitQtyTon: 300,
+      bufferedQtyTon: 300,
+    })])
+
+    expect(points.map((point) => [point.demandDate, point.bufferedQtyTon])).toEqual([
+      ['2026-06-01', 70],
+      ['2026-06-08', 70],
+      ['2026-06-15', 70],
+      ['2026-06-22', 70],
+      ['2026-06-29', 20],
+    ])
+  })
+
+  it('posts the remaining monthly plan to the remaining window start for the month-start model', () => {
+    const points = expandPlanSupplyDemands(
+      [supplyRow({ splitQtyTon: 300, bufferedQtyTon: 300 })],
+      'month_start_full',
+    )
+
+    expect(points.map((point) => [point.demandDate, point.bufferedQtyTon])).toEqual([
+      ['2026-06-01', 300],
+    ])
+  })
+
+  it('splits the remaining plan by day for the daily model', () => {
+    const points = expandPlanSupplyDemands(
+      [supplyRow({ splitQtyTon: 300, bufferedQtyTon: 300 })],
+      'daily_linear',
+    )
+
+    expect(points).toHaveLength(30)
+    expect(points.slice(0, 3).map((point) => [point.demandDate, point.bufferedQtyTon])).toEqual([
+      ['2026-06-01', 10],
+      ['2026-06-02', 10],
+      ['2026-06-03', 10],
+    ])
+    expect(points.at(-1)).toEqual(expect.objectContaining({
+      demandDate: '2026-06-30',
+      bufferedQtyTon: 10,
+    }))
   })
 })

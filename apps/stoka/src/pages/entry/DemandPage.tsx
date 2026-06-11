@@ -158,7 +158,7 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
     const productIds = [product.id, ...(selectedBinding.substitute_product_ids ?? [])]
     const seen = new Set<string>()
     return productIds
-      .map((productId) => productOptions.find((row) => row.id === productId))
+      .map((productId) => data.products.find((row) => row.id === productId && row.status === 'active'))
       .filter((row): row is Product => Boolean(row))
       .filter((row) => row.product_family === product.product_family)
       .filter((row) => {
@@ -166,7 +166,7 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
         seen.add(row.id)
         return true
       })
-  }, [data.bindings, customerId, product, productOptions])
+  }, [data.bindings, data.products, customerId, product])
   const substituteHelper = useMemo(() => {
     if (!product) return '选择客户和主要产品后，系统会显示该客户指定的同系列备选产品。'
     if (acceptedCoverageProducts.length <= 1) return '当前客户未为此主要产品指定备选产品，计算只使用主要产品库存。'
@@ -577,7 +577,8 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
   return (
     <Page
       eyebrow="CUSTOMER PLAN"
-      title="客户计划"
+      title="计划录入"
+      description="录入客户计划并直接拆到港口大仓，保存时同步提示远期库存预警。"
     >
       <div className="stack">
         <Message value={message} />
@@ -686,7 +687,7 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
             </button>
           )}
         />
-        <Panel title="计划录入" hint="每次录入一个客户的一个 SKU；选择分摊模板后会按整箱折算箱数，吨数跟随箱数调整">
+        <Panel title="新增计划" hint="每次录入一个客户的一个 SKU；选择分摊模板后会按整箱折算箱数，吨数跟随箱数调整">
           <form className="form-grid" onSubmit={(event) => void submit(event)}>
             <SelectField
               label="需求首选 SKU"

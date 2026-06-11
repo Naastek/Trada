@@ -4,6 +4,7 @@ import {
   getUserCustomerPreferences,
   replaceUserCustomerScope,
   setDefaultCustomer,
+  setDefaultPlanModel,
 } from './userPreferencesService.js'
 
 export function createUserPreferencesRoutes() {
@@ -35,6 +36,14 @@ export function createUserPreferencesRoutes() {
   router.put('/user-preferences/default-customer', requireAuth, async (request, response, next) => {
     try {
       response.json(await setDefaultCustomer(request.pool, request.currentUser, request.body?.customerId))
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  router.put('/user-preferences/default-plan-model', requireAuth, async (request, response, next) => {
+    try {
+      response.json(await setDefaultPlanModel(request.pool, request.currentUser, request.body?.planModel ?? request.body?.defaultPlanModel))
     } catch (error) {
       next(error)
     }

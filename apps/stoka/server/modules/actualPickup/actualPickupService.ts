@@ -9,6 +9,7 @@ import {
   assertProductActive,
   assertWarehouseActive,
 } from '../masterData/masterDataService.js'
+import { parsePlanModel } from '../customerPlan/customerPlanService.js'
 import { logOperation } from '../operationLog/operationLogService.js'
 
 type ProductRow = {
@@ -237,8 +238,9 @@ export async function createCustomerOrder(pool: Queryable, userId: string | unde
 export const createActualPickup = createCustomerOrder
 
 export async function listActualPickups(pool: Queryable, filters: Record<string, unknown>) {
+  const planModel = parsePlanModel(filters.planModel)
   const clauses = ["ap.status <> 'deleted'"]
-  const params: unknown[] = []
+  const params: unknown[] = [planModel]
   for (const [field, column] of [
     ['customerId', 'ap.customer_id'],
     ['warehouseId', 'ap.warehouse_id'],
@@ -264,7 +266,7 @@ export async function listActualPickups(pool: Queryable, filters: Record<string,
        select customer_id, warehouse_id, product_id, affected_date,
               sum(affected_qty_ton) as coverage_shortage_qty_ton
        from alerts
-       where alert_type = 'order_coverage_shortage' and status = 'open'
+       where alert_type = 'order_coverage_shortage' and status = 'open' and plan_model = $1
        group by customer_id, warehouse_id, product_id, affected_date
      ) alert
        on alert.customer_id = ap.customer_id

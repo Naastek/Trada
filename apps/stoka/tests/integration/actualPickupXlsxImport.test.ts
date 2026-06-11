@@ -42,8 +42,8 @@ async function mismatchedCustomerOrderWorkbook(): Promise<Buffer> {
 async function shorthandCustomerOrderWorkbook(): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook()
   const sheet = workbook.addWorksheet('客户订单')
-  sheet.addRow(['客户', '仓库名称', 'SKU 名称', '到货DC', '出库日期', '到货日期', '订单箱数', '订单吨数', '备注'])
-  sheet.addRow(['正新', '福建厦门仓', '紫维艺起酥油', '晋江库', { formula: 'F2-1', result: new Date('2026-06-03') }, '2026-06-04', 1000, { formula: 'G2*0.016', result: 16 }, '按简称导入'])
+  sheet.addRow(['客户', '仓库名称', 'SKU 名称', '出库日期', '到货日期', '订单箱数', '订单吨数', '备注'])
+  sheet.addRow(['正新', '福建厦门仓', '紫维艺起酥油', { formula: 'E2-1', result: new Date('2026-06-03') }, '2026-06-04', 1000, { formula: 'F2*0.016', result: 16 }, '按简称导入'])
   const buffer = await workbook.xlsx.writeBuffer()
   return Buffer.from(buffer)
 }
@@ -51,9 +51,9 @@ async function shorthandCustomerOrderWorkbook(): Promise<Buffer> {
 async function mismatchedReservedRowWorkbook(): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook()
   const sheet = workbook.addWorksheet('客户订单')
-  sheet.addRow(['客户', '仓库名称', 'SKU 名称', '到货DC', '出库日期', '到货日期', '订单箱数', '订单吨数', '备注'])
-  sheet.addRow(['塔斯汀', '上海仓', '土维艺起酥油', '杭州库', '', '2026-05-10', 10, '', '有效订单'])
-  sheet.addRow(['正新鸡排', '上海仓', '土维艺起酥油', '', '', '', '', '', ''])
+  sheet.addRow(['客户', '仓库名称', 'SKU 名称', '出库日期', '到货日期', '订单箱数', '订单吨数', '备注'])
+  sheet.addRow(['塔斯汀', '上海仓', '土维艺起酥油', '', '2026-05-10', 10, '', '有效订单'])
+  sheet.addRow(['正新鸡排', '上海仓', '土维艺起酥油', '', '', '', '', ''])
   const buffer = await workbook.xlsx.writeBuffer()
   return Buffer.from(buffer)
 }
@@ -71,20 +71,19 @@ async function multiDateCustomerOrderWorkbook(): Promise<Buffer> {
 async function arrivalDateCustomerOrderWorkbook(): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook()
   const sheet = workbook.addWorksheet('客户订单')
-  sheet.addRow(['客户', '仓库名称', 'SKU 名称', '到货DC', '出库日期', '到货日期', '订单箱数', '订单吨数', '备注'])
-  sheet.addRow(['塔斯汀', '上海仓', '土维艺起酥油', '杭州库', '1999-01-01', 46150, 999, 1.6, '按吨数优先'])
+  sheet.addRow(['客户', '仓库名称', 'SKU 名称', '出库日期', '到货日期', '订单箱数', '订单吨数', '备注'])
+  sheet.addRow(['塔斯汀', '上海仓', '土维艺起酥油', '1999-01-01', 46150, 999, 1.6, '按吨数优先'])
   sheet.addRow([
     '塔斯汀',
     '上海仓',
     '土维艺起酥油',
+    { formula: 'E3-1', result: '#VALUE!' },
     '',
-    { formula: 'F3-1', result: '#VALUE!' },
     '',
-    '',
-    { formula: 'G3/62.5', result: '#VALUE!' },
+    { formula: 'F3/62.5', result: '#VALUE!' },
     '',
   ])
-  sheet.addRow(['塔斯汀', '上海仓', '土维艺起酥油', '新增DC', '', '2026-05-10', 10, '', '按箱数换算'])
+  sheet.addRow(['塔斯汀', '上海仓', '土维艺起酥油', '', '2026-05-10', 10, '', '按箱数换算'])
   const buffer = await workbook.xlsx.writeBuffer()
   return Buffer.from(buffer)
 }
@@ -92,9 +91,18 @@ async function arrivalDateCustomerOrderWorkbook(): Promise<Buffer> {
 async function duplicateBusinessKeyCustomerOrderWorkbook(): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook()
   const sheet = workbook.addWorksheet('客户订单')
+  sheet.addRow(['客户', '仓库名称', 'SKU 名称', '出库日期', '到货日期', '订单箱数', '订单吨数', '备注'])
+  sheet.addRow(['塔斯汀', '上海仓', '土维艺起酥油', '', '2026-05-08', 1000, 16, '第一批'])
+  sheet.addRow(['塔斯汀', '上海仓', '土维艺起酥油', '', '2026-05-08', 20, 0.32, '补充批'])
+  const buffer = await workbook.xlsx.writeBuffer()
+  return Buffer.from(buffer)
+}
+
+async function oldArrivalDcCustomerOrderWorkbook(): Promise<Buffer> {
+  const workbook = new ExcelJS.Workbook()
+  const sheet = workbook.addWorksheet('客户订单')
   sheet.addRow(['客户', '仓库名称', 'SKU 名称', '到货DC', '出库日期', '到货日期', '订单箱数', '订单吨数', '备注'])
-  sheet.addRow(['塔斯汀', '上海仓', '土维艺起酥油', '杭州库', '', '2026-05-08', 1000, 16, '第一批'])
-  sheet.addRow(['塔斯汀', '上海仓', '土维艺起酥油', '松江库', '', '2026-05-08', 20, 0.32, '补充批'])
+  sheet.addRow(['塔斯汀', '上海仓', '土维艺起酥油', '杭州库', '', '2026-05-08', 1000, 16, '旧 DC 列'])
   const buffer = await workbook.xlsx.writeBuffer()
   return Buffer.from(buffer)
 }
@@ -304,7 +312,7 @@ describe('customer order xlsx import', () => {
     ])
   })
 
-  it('merges duplicate warehouse SKU outbound-date rows after ignoring arrival DC', async () => {
+  it('merges duplicate warehouse SKU outbound-date rows without DC as part of the key', async () => {
     const { pool } = await createSeededTestApp()
 
     const result = await confirmActualPickupImport(
@@ -337,6 +345,20 @@ describe('customer order xlsx import', () => {
     ])
   })
 
+  it('rejects old customer order templates that still contain an arrival DC column', async () => {
+    const { pool } = await createSeededTestApp()
+
+    await expect(previewActualPickupImport(
+      productionLikePool(pool),
+      'CUST-001',
+      await oldArrivalDcCustomerOrderWorkbook(),
+    )).rejects.toMatchObject({
+      status: 400,
+      message: '客户订单模板列名不正确',
+      details: { unknownHeaders: ['到货DC'] },
+    })
+  })
+
   it('downloads order templates with SKU names and no hidden product id column', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
@@ -367,9 +389,9 @@ describe('customer order xlsx import', () => {
       .expect(200)
     const workbook = await loadWorkbook(response.body)
     const sheet = workbook.worksheets[0]
-    expect(sheet.getRow(1).values).toEqual([undefined, '客户', '仓库名称', 'SKU 名称', '到货DC', '出库日期', '到货日期', '订单箱数', '订单吨数', '备注'])
-    expect(sheet.getRow(1).getCell(10).value).toBeNull()
-    expect(sheet.getColumn(10).hidden).toBe(false)
+    expect(sheet.getRow(1).values).toEqual([undefined, '客户', '仓库名称', 'SKU 名称', '出库日期', '到货日期', '订单箱数', '订单吨数', '备注'])
+    expect(sheet.getRow(1).getCell(9).value).toBeNull()
+    expect(sheet.getColumn(9).hidden).toBe(false)
 
     let foundProductRow = false
     let firstWarehouseRows = 0

@@ -25,19 +25,19 @@ export const navGroups: NavGroup[] = [
     ],
   },
   {
-    label: '数据录入',
-    items: [
-      { id: 'inventory', label: '当前库存', icon: Warehouse, roles: ['admin', 'sales_assistant', 'upstream_china', 'key_account'] },
-      { id: 'demands', label: '客户计划', icon: ClipboardList, roles: ['admin', 'planner', 'sales_assistant', 'key_account'] },
-      { id: 'outbound_registration', label: '客户订单', icon: Truck, roles: ['admin', 'planner', 'sales_assistant', 'key_account'] },
-      { id: 'shipments', label: '船期安排', icon: Ship, roles: ['admin', 'sales_assistant', 'upstream_singapore', 'key_account'] },
-    ],
-  },
-  {
-    label: '库存追溯',
+    label: '库存信息',
     items: [
       { id: 'warehouse_inventory', label: '仓库库存', icon: Warehouse, roles: ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer'] },
       { id: 'sku_trend', label: '库存走势', icon: BarChart3, roles: ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer'] },
+    ],
+  },
+  {
+    label: '数据录入',
+    items: [
+      { id: 'inventory', label: '库存录入', icon: Warehouse, roles: ['admin', 'sales_assistant', 'upstream_china', 'key_account'] },
+      { id: 'demands', label: '计划录入', icon: ClipboardList, roles: ['admin', 'planner', 'sales_assistant', 'key_account'] },
+      { id: 'outbound_registration', label: '订单录入', icon: Truck, roles: ['admin', 'planner', 'sales_assistant', 'key_account'] },
+      { id: 'shipments', label: '船期安排', icon: Ship, roles: ['admin', 'sales_assistant', 'upstream_singapore', 'key_account'] },
     ],
   },
   {

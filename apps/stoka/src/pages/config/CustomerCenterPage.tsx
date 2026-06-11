@@ -342,6 +342,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
     <Page
       eyebrow="CUSTOMER"
       title={title}
+      description="维护客户、当前供应产品、同系列备选顺序和分摊模板查看。"
       action={<button className="primary-button" type="button" onClick={() => openCustomer()}><Plus size={15} />新增客户</button>}
     >
       <div className="stack">

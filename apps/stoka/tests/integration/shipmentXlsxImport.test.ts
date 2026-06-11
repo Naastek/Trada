@@ -173,7 +173,6 @@ describe('shipment xlsx import', () => {
       '客户',
       '仓库名称',
       'SKU 名称',
-      '到货DC',
       '出库日期',
       '到货日期',
       '订单箱数',

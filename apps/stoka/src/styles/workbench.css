@@ -35,14 +35,14 @@
 .coverage-summary-grid,
 .snapshot-summary-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: 10px;
 }
 
 .coverage-summary-card,
 .snapshot-summary-grid > div {
   position: relative;
-  min-height: 112px;
+  min-height: 106px;
   display: grid;
   align-content: center;
   gap: 7px;

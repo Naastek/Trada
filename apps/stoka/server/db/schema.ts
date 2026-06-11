@@ -76,6 +76,7 @@ export const userPreferences = pgTable(
       .primaryKey()
       .references(() => users.id, { onDelete: 'cascade' }),
     defaultCustomerId: text('default_customer_id').references(() => customers.id),
+    defaultPlanModel: text('default_plan_model').notNull().default('iso_week_linear'),
     ...timestamps,
   },
   (table) => [index('idx_user_preferences_default_customer').on(table.defaultCustomerId)],
@@ -404,6 +405,7 @@ export const allocations = pgTable(
     calculationRunId: text('calculation_run_id')
       .notNull()
       .references(() => calculationRuns.id),
+    planModel: text('plan_model').notNull().default('iso_week_linear'),
     demandId: text('demand_id')
       .notNull(),
     customerId: text('customer_id')
@@ -435,6 +437,7 @@ export const shortages = pgTable(
     calculationRunId: text('calculation_run_id')
       .notNull()
       .references(() => calculationRuns.id),
+    planModel: text('plan_model').notNull().default('iso_week_linear'),
     demandId: text('demand_id')
       .notNull(),
     customerId: text('customer_id')
@@ -465,6 +468,7 @@ export const alerts = pgTable(
   {
     id: text('id').primaryKey(),
     calculationRunId: text('calculation_run_id').references(() => calculationRuns.id),
+    planModel: text('plan_model').notNull().default('iso_week_linear'),
     alertType: text('alert_type').notNull(),
     riskLevel: text('risk_level').notNull(),
     customerId: text('customer_id').references(() => customers.id),
@@ -485,6 +489,7 @@ export const warehouseReplenishmentRequirements = pgTable(
   {
     id: text('id').primaryKey(),
     calculationRunId: text('calculation_run_id').references(() => calculationRuns.id),
+    planModel: text('plan_model').notNull().default('iso_week_linear'),
     demandId: text('demand_id'),
     customerId: text('customer_id')
       .notNull()
@@ -504,7 +509,7 @@ export const warehouseReplenishmentRequirements = pgTable(
     status: text('status').notNull().default('open'),
     ...timestamps,
   },
-  (table) => [unique().on(table.customerId, table.warehouseId, table.productId, table.periodStart)],
+  (table) => [unique().on(table.planModel, table.customerId, table.warehouseId, table.productId, table.periodStart)],
 )
 
 export const coveragePeriodCells = pgTable(
@@ -514,6 +519,7 @@ export const coveragePeriodCells = pgTable(
     calculationRunId: text('calculation_run_id')
       .notNull()
       .references(() => calculationRuns.id, { onDelete: 'cascade' }),
+    planModel: text('plan_model').notNull().default('iso_week_linear'),
     periodKey: text('period_key').notNull(),
     periodLabel: text('period_label').notNull(),
     periodStart: date('period_start').notNull(),
@@ -534,7 +540,7 @@ export const coveragePeriodCells = pgTable(
     status: text('status').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [unique().on(table.calculationRunId, table.periodKey, table.lens, table.rowKey)],
+  (table) => [unique().on(table.calculationRunId, table.planModel, table.periodKey, table.lens, table.rowKey)],
 )
 
 export const operationLogs = pgTable('operation_logs', {

@@ -47,6 +47,7 @@ CREATE TABLE IF NOT EXISTS user_customer_scopes (
 CREATE TABLE IF NOT EXISTS user_preferences (
   user_id text PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   default_customer_id text REFERENCES customers(id),
+  default_plan_model text NOT NULL DEFAULT 'iso_week_linear',
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
@@ -259,6 +260,7 @@ CREATE TABLE IF NOT EXISTS calculation_runs (
 CREATE TABLE IF NOT EXISTS allocations (
   id text PRIMARY KEY,
   calculation_run_id text NOT NULL REFERENCES calculation_runs(id),
+  plan_model text NOT NULL DEFAULT 'iso_week_linear',
   demand_id text NOT NULL,
   customer_id text NOT NULL REFERENCES customers(id),
   product_id text NOT NULL REFERENCES products(id),
@@ -278,6 +280,7 @@ CREATE TABLE IF NOT EXISTS allocations (
 CREATE TABLE IF NOT EXISTS shortages (
   id text PRIMARY KEY,
   calculation_run_id text NOT NULL REFERENCES calculation_runs(id),
+  plan_model text NOT NULL DEFAULT 'iso_week_linear',
   demand_id text NOT NULL,
   customer_id text NOT NULL REFERENCES customers(id),
   warehouse_id text NOT NULL REFERENCES warehouses(id),
@@ -298,6 +301,7 @@ CREATE TABLE IF NOT EXISTS shortages (
 CREATE TABLE IF NOT EXISTS alerts (
   id text PRIMARY KEY,
   calculation_run_id text REFERENCES calculation_runs(id),
+  plan_model text NOT NULL DEFAULT 'iso_week_linear',
   alert_type text NOT NULL,
   risk_level text NOT NULL,
   customer_id text REFERENCES customers(id),
@@ -315,6 +319,7 @@ CREATE TABLE IF NOT EXISTS alerts (
 CREATE TABLE IF NOT EXISTS warehouse_replenishment_requirements (
   id text PRIMARY KEY,
   calculation_run_id text REFERENCES calculation_runs(id),
+  plan_model text NOT NULL DEFAULT 'iso_week_linear',
   demand_id text,
   customer_id text NOT NULL REFERENCES customers(id),
   warehouse_id text NOT NULL REFERENCES warehouses(id),
@@ -328,12 +333,13 @@ CREATE TABLE IF NOT EXISTS warehouse_replenishment_requirements (
   status text NOT NULL DEFAULT 'open',
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
-  UNIQUE(customer_id, warehouse_id, product_id, period_start)
+  UNIQUE(plan_model, customer_id, warehouse_id, product_id, period_start)
 );
 
 CREATE TABLE IF NOT EXISTS coverage_period_cells (
   id text PRIMARY KEY,
   calculation_run_id text NOT NULL REFERENCES calculation_runs(id) ON DELETE CASCADE,
+  plan_model text NOT NULL DEFAULT 'iso_week_linear',
   period_key text NOT NULL,
   period_label text NOT NULL,
   period_start date NOT NULL,
@@ -353,7 +359,7 @@ CREATE TABLE IF NOT EXISTS coverage_period_cells (
   total_alert_count integer NOT NULL DEFAULT 0,
   status text NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
-  UNIQUE(calculation_run_id, period_key, lens, row_key)
+  UNIQUE(calculation_run_id, plan_model, period_key, lens, row_key)
 );
 
 CREATE TABLE IF NOT EXISTS operation_logs (

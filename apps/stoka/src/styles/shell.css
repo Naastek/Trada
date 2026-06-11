@@ -374,3 +374,41 @@
 .permission-debug-floating__exit {
   flex: 0 0 auto;
 }
+
+.plan-model-floating {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 110;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100vw - 36px);
+  padding: 8px;
+  border: 1px solid var(--color-border-medium);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--color-surface) 94%, transparent);
+  color: var(--color-text);
+  box-shadow: var(--shadow-panel);
+}
+
+.permission-debug-floating ~ .plan-model-floating {
+  bottom: 86px;
+}
+
+.plan-model-floating__label,
+.plan-model-floating__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 750;
+  color: var(--color-text-secondary);
+}
+
+.plan-model-floating__status {
+  min-width: 44px;
+  justify-content: center;
+  color: var(--color-text-muted);
+}

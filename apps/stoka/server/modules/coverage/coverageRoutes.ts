@@ -52,6 +52,7 @@ export function createCoverageRoutes() {
         period,
         ...customPeriod,
         asOf: request.query.asOf,
+        planModel: request.query.planModel,
         customerIds: Array.isArray(query.customerIds) ? query.customerIds.map(String) : undefined,
       }))
     } catch (error) {
@@ -114,7 +115,7 @@ export function createCoverageRoutes() {
 
   router.get('/calculation-history/diff', requireAuth, requireRole('admin', 'planner'), async (request, response, next) => {
     try {
-      response.json(await getCalculationHistoryDiff(request.pool, request.query.baseline, request.query.target))
+      response.json(await getCalculationHistoryDiff(request.pool, request.query.baseline, request.query.target, request.query.planModel))
     } catch (error) {
       next(error)
     }

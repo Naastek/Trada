@@ -7,6 +7,7 @@ import { LensSwitch, type CoverageLens } from '../../components/LensSwitch'
 import { DataTable, Field, MatrixTable, Page, Panel, StatGrid } from '../../components/Primitives'
 import { EmptyState, ErrorState, Skeleton } from '../../components/states'
 import { useApi } from '../../hooks/useApi'
+import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
 import { alertTypeLabel, displayDate, displayDateRange, n, todayLocalDate, ton } from '../../utils/format'
 
 export type CoverageContext = {
@@ -44,6 +45,8 @@ type CoverageOverviewRow = CoverageContext & {
 
 type CoverageOverviewResponse = {
   calculationRunId: string | null
+  planModel?: PlanModel
+  planModelLabel?: string
   periods: Array<{ key: string; label: string; start: string; end: string }>
   rows: CoverageOverviewRow[]
 }
@@ -66,6 +69,8 @@ type ShortageWorklistRow = CoverageContext & {
 }
 
 type ShortageWorklistResponse = {
+  planModel?: PlanModel
+  planModelLabel?: string
   rows: ShortageWorklistRow[]
 }
 
@@ -176,9 +181,11 @@ function summaryPeriodLabel(period: { key: string; label: string } | undefined) 
 }
 
 export function CoverageBoardPage({
+  planModel = DEFAULT_PLAN_MODEL,
   onOpenShortage,
   onOpenTrend,
 }: {
+  planModel?: PlanModel
   onOpenShortage: (context: CoverageContext) => void
   onOpenTrend: (context: CoverageContext) => void
 }) {
@@ -195,10 +202,10 @@ export function CoverageBoardPage({
   const [periodDetailLoading, setPeriodDetailLoading] = useState(false)
   const [periodDetailError, setPeriodDetailError] = useState('')
   const url = periodMode === 'custom'
-    ? `/api/coverage/overview?lens=${lens}&period=custom&from=${customFrom}&to=${customTo}`
-    : `/api/coverage/overview?lens=${lens}`
+    ? `/api/coverage/overview?lens=${lens}&period=custom&from=${customFrom}&to=${customTo}&planModel=${planModel}`
+    : `/api/coverage/overview?lens=${lens}&planModel=${planModel}`
   const { data, loading, error, reload } = useApi<CoverageOverviewResponse>(url, emptyOverview)
-  const { data: shortageWorklist, error: shortageError } = useApi<ShortageWorklistResponse>('/api/shortage-worklist', emptyWorklist)
+  const { data: shortageWorklist, error: shortageError } = useApi<ShortageWorklistResponse>(`/api/shortage-worklist?planModel=${planModel}`, emptyWorklist)
   const periods = data.periods ?? emptyOverview.periods
   const overviewRows = data.rows ?? emptyOverview.rows
   const shortageRows = shortageWorklist.rows ?? emptyWorklist.rows
@@ -255,6 +262,7 @@ export function CoverageBoardPage({
       periodKey: cell.periodKey,
       from: cell.periodStart,
       to: cell.periodEnd,
+      planModel,
     })
     try {
       setDrill(await requestJson<DrillPayload>(`/api/coverage/drill?${params}`))
@@ -279,6 +287,7 @@ export function CoverageBoardPage({
       periodKey: summaryPeriod.key,
       from: summaryPeriod.start,
       to: summaryPeriod.end,
+      planModel,
     })
     try {
       setPeriodDetail(await requestJson<PeriodDetailPayload>(`/api/coverage/period-detail?${params}`))
@@ -356,6 +365,7 @@ export function CoverageBoardPage({
     <Page
       eyebrow="COVERAGE"
       title="供货总览"
+      description="先看当前周期缺口、补货截止和预警，再下钻到客户、SKU、仓库和周期明细。"
       action={(
         <button className="primary-button" type="button" disabled={loading} onClick={() => void refreshOverview()}>
           <RefreshCw size={15} />刷新

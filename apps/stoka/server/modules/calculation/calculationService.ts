@@ -3,7 +3,13 @@ import { toFixedTon, toNumber } from '../../shared/numbers.js'
 import { today } from '../../shared/dates.js'
 import type { Queryable, TransactionCapable } from '../../shared/types.js'
 import { listOrderCoverageOrders } from '../actualPickup/actualPickupService.js'
-import { expandPlanSupplyWeeklyDemands, listPlanSupplyInputs } from '../customerPlan/customerPlanService.js'
+import {
+  DEFAULT_PLAN_MODEL,
+  PLAN_MODELS,
+  expandPlanSupplyDemands,
+  listPlanSupplyInputs,
+  type PlanModel,
+} from '../customerPlan/customerPlanService.js'
 import { getConsumptionRates } from '../inventory/inventoryService.js'
 import { getParameterNumber } from '../parameters/parameterService.js'
 import { refreshCoveragePeriodCells } from '../coverage/coverageService.js'
@@ -110,6 +116,49 @@ async function listInvalidCustomerPlanSplits(pool: Queryable, asOf: string) {
   return result.rows
 }
 
+async function listInvalidCustomerOrders(pool: Queryable, asOf: string) {
+  const result = await pool.query<{
+    id: string
+    customer_id: string
+    warehouse_id: string
+    product_id: string
+    outbound_date: unknown
+    qty_ton: string
+    invalid_reason: string
+  }>(
+    `select ap.id,
+            ap.customer_id,
+            ap.warehouse_id,
+            ap.product_id,
+            ap.outbound_date,
+            ap.qty_ton,
+            case
+              when c.id is null then '客户不存在'
+              when product.id is null or product.status <> 'active' then '产品已停用'
+              when warehouse.id is null or warehouse.status <> 'active' then '仓库已停用'
+              when pcb.id is null then '该客户未供应该产品'
+              else '主数据异常'
+            end as invalid_reason
+     from actual_pickups ap
+     left join customers c on c.id = ap.customer_id
+     left join products product on product.id = ap.product_id
+     left join warehouses warehouse on warehouse.id = ap.warehouse_id
+     left join product_customer_bindings pcb on pcb.customer_id = ap.customer_id and pcb.product_id = ap.product_id
+     where ap.status = 'posted'
+       and ap.outbound_date >= $1
+       and (
+         c.id is null
+         or product.id is null
+         or product.status <> 'active'
+         or warehouse.id is null
+         or warehouse.status <> 'active'
+         or pcb.id is null
+       )`,
+    [asOf],
+  )
+  return result.rows
+}
+
 async function loadProductSubstitutionContext(pool: Queryable) {
   const [products, substitutions] = await Promise.all([
     pool.query<ProductMeta>(
@@ -184,28 +233,8 @@ export async function runCalculation(pool: Queryable, options: RunCalculationOpt
     )
 
     const invalidCustomerPlanSplits = await listInvalidCustomerPlanSplits(client, runDate)
-    for (const invalid of invalidCustomerPlanSplits) {
-      await client.query(
-        `insert into alerts
-          (id, calculation_run_id, alert_type, risk_level, customer_id, warehouse_id, product_id,
-           affected_qty_ton, affected_date, reason, suggested_action)
-         values ($1,$2,'master_data_invalid','P1',$3,$4,$5,$6,$7,$8,$9)`,
-        [
-          createId('ALERT'),
-          runId,
-          invalid.customer_id,
-          invalid.warehouse_id,
-          invalid.product_id,
-          invalid.buffered_qty_ton,
-          dateOnly(invalid.plan_start_date),
-          invalid.invalid_reason,
-          '修正计划仓库或客户供应产品后系统会自动刷新计算',
-        ],
-      )
-    }
-
+    const invalidCustomerOrders = await listInvalidCustomerOrders(client, runDate)
     const planSupplyInputs = await listPlanSupplyInputs(client, { today: runDate, validOnly: true })
-    const planWeeklyDemands = expandPlanSupplyWeeklyDemands(planSupplyInputs)
     const substitutionContext = await loadProductSubstitutionContext(client)
     const inventories = await client.query<InventoryInput & {
       available_qty_ton: string
@@ -242,173 +271,229 @@ export async function runCalculation(pool: Queryable, options: RunCalculationOpt
       runDate,
     )
 
-    const result = calculateAllocationPlan({
-      today: runDate,
-      params: await getAlertParams(client),
-      demands: planWeeklyDemands.map((point): DemandInput => ({
-        id: point.demandId,
-        customerId: point.customerId,
-        warehouseId: point.warehouseId,
-        productId: point.productId,
-        productFamily: substitutionContext.productById.get(point.productId)?.product_family ?? point.productId,
-        acceptedProductIds: acceptedProductIdsFor({
+    const params = await getAlertParams(client)
+    const customerOrderInputs = customerOrders.map((row): CustomerOrderInput => ({
+      id: row.id,
+      customerId: row.customerId,
+      warehouseId: row.warehouseId,
+      productId: row.productId,
+      outboundDate: row.outboundDate,
+      quantityTon: row.quantityTon,
+    }))
+    const inventoryInputs = inventories.rows.map((row) => ({
+      ...row,
+      productFamily: substitutionContext.productById.get(row.productId)?.product_family ?? row.productId,
+      availableQtyTon: Math.max(
+        0,
+        toNumber(row.onHandQtyTon) - toNumber(row.allocatedQtyTon) - toNumber(row.frozenQtyTon),
+      ),
+      onHandQtyTon: toNumber(row.onHandQtyTon),
+      allocatedQtyTon: toNumber(row.allocatedQtyTon),
+      safetyStockQtyTon: toNumber(row.safetyStockQtyTon),
+      frozenQtyTon: toNumber(row.frozenQtyTon),
+    }))
+    const shipmentInputs = shipments.rows.map((row) => ({
+      ...row,
+      productFamily: substitutionContext.productById.get(row.productId)?.product_family ?? row.productId,
+      expectedAvailableDate: dateOnly(row.expectedAvailableDate),
+      quantityTon: toNumber(row.quantity_ton),
+    }))
+    const resultsByModel = new Map<PlanModel, ReturnType<typeof calculateAllocationPlan>>()
+
+    for (const planModel of PLAN_MODELS) {
+      for (const invalid of invalidCustomerPlanSplits) {
+        await client.query(
+          `insert into alerts
+            (id, calculation_run_id, plan_model, alert_type, risk_level, customer_id, warehouse_id, product_id,
+             affected_qty_ton, affected_date, reason, suggested_action)
+           values ($1,$2,$3,'master_data_invalid','P1',$4,$5,$6,$7,$8,$9,$10)`,
+          [
+            createId('ALERT'),
+            runId,
+            planModel,
+            invalid.customer_id,
+            invalid.warehouse_id,
+            invalid.product_id,
+            invalid.buffered_qty_ton,
+            dateOnly(invalid.plan_start_date),
+            invalid.invalid_reason,
+            '修正计划仓库或客户供应产品后系统会自动刷新计算',
+          ],
+        )
+      }
+      for (const invalid of invalidCustomerOrders) {
+        await client.query(
+          `insert into alerts
+            (id, calculation_run_id, plan_model, alert_type, risk_level, customer_id, warehouse_id, product_id,
+             affected_qty_ton, affected_date, reason, suggested_action)
+           values ($1,$2,$3,'master_data_invalid','P1',$4,$5,$6,$7,$8,$9,$10)`,
+          [
+            createId('ALERT'),
+            runId,
+            planModel,
+            invalid.customer_id,
+            invalid.warehouse_id,
+            invalid.product_id,
+            invalid.qty_ton,
+            dateOnly(invalid.outbound_date),
+            invalid.invalid_reason,
+            '修正客户订单仓库或客户供应产品后系统会自动刷新计算',
+          ],
+        )
+      }
+
+      const planDemands = expandPlanSupplyDemands(planSupplyInputs, planModel)
+      const result = calculateAllocationPlan({
+        today: runDate,
+        params,
+        demands: planDemands.map((point): DemandInput => ({
+          id: point.demandId,
           customerId: point.customerId,
+          warehouseId: point.warehouseId,
           productId: point.productId,
-          ...substitutionContext,
-        }),
-        demandDate: point.demandDate,
-        quantityTon: point.bufferedQtyTon,
-        safetyStockRatio: 0,
-      })),
-      customerOrders: customerOrders.map((row): CustomerOrderInput => ({
-        id: row.id,
-        customerId: row.customerId,
-        warehouseId: row.warehouseId,
-        productId: row.productId,
-        outboundDate: row.outboundDate,
-        quantityTon: row.quantityTon,
-      })),
-      inventories: inventories.rows.map((row) => ({
-        ...row,
-        productFamily: substitutionContext.productById.get(row.productId)?.product_family ?? row.productId,
-        availableQtyTon: Math.max(
-          0,
-          toNumber(row.onHandQtyTon) - toNumber(row.allocatedQtyTon) - toNumber(row.frozenQtyTon),
-        ),
-        onHandQtyTon: toNumber(row.onHandQtyTon),
-        allocatedQtyTon: toNumber(row.allocatedQtyTon),
-        safetyStockQtyTon: toNumber(row.safetyStockQtyTon),
-        frozenQtyTon: toNumber(row.frozenQtyTon),
-      })),
-      shipments: shipments.rows.map((row) => ({
-        ...row,
-        productFamily: substitutionContext.productById.get(row.productId)?.product_family ?? row.productId,
-        expectedAvailableDate: dateOnly(row.expectedAvailableDate),
-        quantityTon: toNumber(row.quantity_ton),
-      })),
-      consumptionRates,
-    })
+          productFamily: substitutionContext.productById.get(point.productId)?.product_family ?? point.productId,
+          acceptedProductIds: acceptedProductIdsFor({
+            customerId: point.customerId,
+            productId: point.productId,
+            ...substitutionContext,
+          }),
+          demandDate: point.demandDate,
+          quantityTon: point.bufferedQtyTon,
+          safetyStockRatio: 0,
+        })),
+        customerOrders: customerOrderInputs,
+        inventories: inventoryInputs,
+        shipments: shipmentInputs,
+        consumptionRates,
+      })
+      resultsByModel.set(planModel, result)
 
-    for (const allocation of result.allocations) {
-      await client.query(
-        `insert into allocations
-          (id, calculation_run_id, demand_id, customer_id, product_id, source_type, source_id,
-           source_warehouse_id, required_date, available_date, allocated_qty_ton)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-        [
-          createId('ALLOC'),
-          runId,
-          allocation.demandId,
-          allocation.customerId,
-          allocation.productId,
-          allocation.sourceType,
-          allocation.sourceId,
-          allocation.sourceWarehouseId,
-          allocation.requiredDate,
-          allocation.availableDate,
-          toFixedTon(allocation.allocatedQtyTon),
-        ],
-      )
-    }
+      for (const allocation of result.allocations) {
+        await client.query(
+          `insert into allocations
+            (id, calculation_run_id, plan_model, demand_id, customer_id, product_id, source_type, source_id,
+             source_warehouse_id, required_date, available_date, allocated_qty_ton)
+           values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+          [
+            createId('ALLOC'),
+            runId,
+            planModel,
+            allocation.demandId,
+            allocation.customerId,
+            allocation.productId,
+            allocation.sourceType,
+            allocation.sourceId,
+            allocation.sourceWarehouseId,
+            allocation.requiredDate,
+            allocation.availableDate,
+            toFixedTon(allocation.allocatedQtyTon),
+          ],
+        )
+      }
 
-    for (const shortage of result.shortages) {
-      await client.query(
-        `insert into shortages
-          (id, calculation_run_id, demand_id, customer_id, warehouse_id, product_id, demand_date,
-           required_qty_ton, allocated_qty_ton, shortage_qty_ton, affected_warehouse_id,
-           reason, risk_level, suggested_action)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
-        [
-          createId('SHORT'),
-          runId,
-          shortage.demandId,
-          shortage.customerId,
-          shortage.warehouseId,
-          shortage.productId,
-          shortage.demandDate,
-          toFixedTon(shortage.requiredQtyTon),
-          toFixedTon(shortage.allocatedQtyTon),
-          toFixedTon(shortage.shortageQtyTon),
-          shortage.affectedWarehouseId,
-          shortage.reason,
-          shortage.riskLevel,
-          shortage.suggestedAction,
-        ],
-      )
-    }
+      for (const shortage of result.shortages) {
+        await client.query(
+          `insert into shortages
+            (id, calculation_run_id, plan_model, demand_id, customer_id, warehouse_id, product_id, demand_date,
+             required_qty_ton, allocated_qty_ton, shortage_qty_ton, affected_warehouse_id,
+             reason, risk_level, suggested_action)
+           values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+          [
+            createId('SHORT'),
+            runId,
+            planModel,
+            shortage.demandId,
+            shortage.customerId,
+            shortage.warehouseId,
+            shortage.productId,
+            shortage.demandDate,
+            toFixedTon(shortage.requiredQtyTon),
+            toFixedTon(shortage.allocatedQtyTon),
+            toFixedTon(shortage.shortageQtyTon),
+            shortage.affectedWarehouseId,
+            shortage.reason,
+            shortage.riskLevel,
+            shortage.suggestedAction,
+          ],
+        )
+      }
 
-    for (const alert of result.alerts) {
-      await client.query(
-        `insert into alerts
-          (id, calculation_run_id, alert_type, risk_level, customer_id, warehouse_id, product_id,
-           affected_qty_ton, affected_date, reason, suggested_action)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-        [
-          createId('ALERT'),
-          runId,
-          alert.alertType,
-          alert.riskLevel,
-          alert.customerId,
-          alert.warehouseId,
-          alert.productId,
-          alert.affectedQtyTon == null ? null : toFixedTon(alert.affectedQtyTon),
-          alert.affectedDate,
-          alert.reason,
-          alert.suggestedAction,
-        ],
-      )
-    }
+      for (const alert of result.alerts) {
+        await client.query(
+          `insert into alerts
+            (id, calculation_run_id, plan_model, alert_type, risk_level, customer_id, warehouse_id, product_id,
+             affected_qty_ton, affected_date, reason, suggested_action)
+           values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+          [
+            createId('ALERT'),
+            runId,
+            planModel,
+            alert.alertType,
+            alert.riskLevel,
+            alert.customerId,
+            alert.warehouseId,
+            alert.productId,
+            alert.affectedQtyTon == null ? null : toFixedTon(alert.affectedQtyTon),
+            alert.affectedDate,
+            alert.reason,
+            alert.suggestedAction,
+          ],
+        )
+      }
 
-    for (const requirement of result.replenishmentRequirements) {
-      await client.query(
-        `insert into warehouse_replenishment_requirements
-          (id, calculation_run_id, demand_id, customer_id, warehouse_id, product_id,
-           period_start, period_end, required_qty_ton, reserved_qty_ton, shortage_qty_ton, source, status)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'auto','open')
-         on conflict (customer_id, warehouse_id, product_id, period_start)
-         do update set
-           calculation_run_id = excluded.calculation_run_id,
-           demand_id = excluded.demand_id,
-           period_end = excluded.period_end,
-           required_qty_ton = case
-             when warehouse_replenishment_requirements.source = 'manual' or warehouse_replenishment_requirements.status = 'locked'
-               then warehouse_replenishment_requirements.required_qty_ton
-             else excluded.required_qty_ton
-           end,
-           reserved_qty_ton = excluded.reserved_qty_ton,
-           shortage_qty_ton = case
-             when warehouse_replenishment_requirements.source = 'manual' or warehouse_replenishment_requirements.status = 'locked'
-               then greatest(warehouse_replenishment_requirements.required_qty_ton - excluded.reserved_qty_ton, 0)
-             else excluded.shortage_qty_ton
-           end,
-           source = case
-             when warehouse_replenishment_requirements.source = 'manual' or warehouse_replenishment_requirements.status = 'locked'
-               then warehouse_replenishment_requirements.source
-             else 'auto'
-           end,
-           status = case
-             when warehouse_replenishment_requirements.source = 'manual' or warehouse_replenishment_requirements.status = 'locked'
-               then warehouse_replenishment_requirements.status
-             else 'open'
-           end,
-           updated_at = now()`,
-        [
-          createId('WRR'),
-          runId,
-          null,
-          requirement.customerId,
-          requirement.warehouseId,
-          requirement.productId,
-          requirement.periodStart,
-          requirement.periodEnd,
-          toFixedTon(requirement.requiredQtyTon),
-          toFixedTon(requirement.reservedQtyTon),
-          toFixedTon(requirement.shortageQtyTon),
-        ],
-      )
+      for (const requirement of result.replenishmentRequirements) {
+        await client.query(
+          `insert into warehouse_replenishment_requirements
+            (id, calculation_run_id, plan_model, demand_id, customer_id, warehouse_id, product_id,
+             period_start, period_end, required_qty_ton, reserved_qty_ton, shortage_qty_ton, source, status)
+           values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'auto','open')
+           on conflict (plan_model, customer_id, warehouse_id, product_id, period_start)
+           do update set
+             calculation_run_id = excluded.calculation_run_id,
+             demand_id = excluded.demand_id,
+             period_end = excluded.period_end,
+             required_qty_ton = case
+               when warehouse_replenishment_requirements.source = 'manual' or warehouse_replenishment_requirements.status = 'locked'
+                 then warehouse_replenishment_requirements.required_qty_ton
+               else excluded.required_qty_ton
+             end,
+             reserved_qty_ton = excluded.reserved_qty_ton,
+             shortage_qty_ton = case
+               when warehouse_replenishment_requirements.source = 'manual' or warehouse_replenishment_requirements.status = 'locked'
+                 then greatest(warehouse_replenishment_requirements.required_qty_ton - excluded.reserved_qty_ton, 0)
+               else excluded.shortage_qty_ton
+             end,
+             source = case
+               when warehouse_replenishment_requirements.source = 'manual' or warehouse_replenishment_requirements.status = 'locked'
+                 then warehouse_replenishment_requirements.source
+               else 'auto'
+             end,
+             status = case
+               when warehouse_replenishment_requirements.source = 'manual' or warehouse_replenishment_requirements.status = 'locked'
+                 then warehouse_replenishment_requirements.status
+               else 'open'
+             end,
+             updated_at = now()`,
+          [
+            createId('WRR'),
+            runId,
+            planModel,
+            null,
+            requirement.customerId,
+            requirement.warehouseId,
+            requirement.productId,
+            requirement.periodStart,
+            requirement.periodEnd,
+            toFixedTon(requirement.requiredQtyTon),
+            toFixedTon(requirement.reservedQtyTon),
+            toFixedTon(requirement.shortageQtyTon),
+          ],
+        )
+      }
     }
 
     const coverage = await refreshCoveragePeriodCells(client, runId, runDate)
-    return { calculationRunId: runId, coverage, result }
+    const result = resultsByModel.get(DEFAULT_PLAN_MODEL) ?? resultsByModel.values().next().value
+    return { calculationRunId: runId, coverage, result, resultsByModel: Object.fromEntries(resultsByModel) }
   })
 }

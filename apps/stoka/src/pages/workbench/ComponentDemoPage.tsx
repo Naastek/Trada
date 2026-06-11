@@ -6,7 +6,7 @@ import { MiniTimeline } from '../../components/MiniTimeline'
 
 export function ComponentDemoPage() {
   return (
-    <Page eyebrow="COMPONENTS" title="Stoka 组件样例">
+    <Page eyebrow="COMPONENTS" title="Stoka 组件样例" description="内部组件检查页，用于快速查看覆盖状态、视角切换和趋势组件。">
       <div className="stack">
         <Panel title="覆盖状态">
           <div className="page-actions">

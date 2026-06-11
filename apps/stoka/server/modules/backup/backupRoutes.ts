@@ -8,6 +8,7 @@ import { HttpError } from '../../shared/errors.js'
 import { createId } from '../../shared/ids.js'
 import type { Queryable, TransactionCapable } from '../../shared/types.js'
 import { requireAuth, requireRole } from '../auth/permissions.js'
+import { runCalculation } from '../calculation/calculationService.js'
 import { logOperation } from '../operationLog/operationLogService.js'
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 30 * 1024 * 1024 } })
@@ -278,7 +279,14 @@ async function restoreBackup(pool: Queryable, backupId: string, userId: string |
     objectId: backupId,
     newValue: { restoreJobId: jobId, preRestoreBackupFileId: preRestore.id },
   })
-  return { id: jobId, backupFileId: backupId, preRestoreBackupFileId: preRestore.id, status: 'completed' }
+  const calculation = await runCalculation(pool, { userId: userId ?? null })
+  return {
+    id: jobId,
+    backupFileId: backupId,
+    preRestoreBackupFileId: preRestore.id,
+    calculationRunId: calculation.calculationRunId,
+    status: 'completed',
+  }
 }
 
 export function createBackupRoutes() {

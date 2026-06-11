@@ -183,6 +183,24 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
       sort.field !== 'warehouse' ||
       sort.direction !== 'asc',
   )
+  const inventoryAttention = useMemo(() => {
+    const missingCount = visibleInventoryRows.filter((row) => !row.hasRecord).length
+    const staleCount = visibleInventoryRows.filter((row) => row.status === 'stale').length
+    const exceptionCount = visibleInventoryRows.filter((row) => row.status === 'exception').length
+
+    return {
+      missingCount,
+      staleCount,
+      exceptionCount,
+      total: missingCount + staleCount + exceptionCount,
+    }
+  }, [visibleInventoryRows])
+  const inventoryAttentionDescription = inventoryAttention.total > 0
+    ? `${inventoryAttention.missingCount} 组未建记录，${inventoryAttention.staleCount} 组待确认，${inventoryAttention.exceptionCount} 组异常`
+    : '筛选范围内库存记录齐全'
+  const inventoryAttentionTone = inventoryAttention.exceptionCount > 0
+    ? 'danger'
+    : inventoryAttention.total > 0 ? 'warn' : 'ok'
 
   function importFormData() {
     const body = new FormData()
@@ -288,14 +306,37 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
   return (
     <Page
       eyebrow="INVENTORY"
-      title="当前库存"
+      title="库存录入"
+      description="维护各仓库 SKU 的账面库存；库存、分配和追溯仍按具体 SKU 记录。"
     >
       <div className="stack">
         <StatGrid
           stats={[
-            { label: '库存SKU项', value: `${visibleInventoryRows.length} / ${inventoryRows.length}`, onClick: () => scrollToSection('inventory-table-panel') },
-            { label: '账面库存', value: ton(tableInventoryTotals.onHandQtyTon), onClick: () => scrollToSection('inventory-table-panel') },
-            { label: '未分配库存', value: ton(tableInventoryTotals.unallocatedQtyTon), onClick: () => scrollToSection('inventory-table-panel') },
+            {
+              label: '待确认项',
+              value: inventoryAttention.total,
+              tone: inventoryAttentionTone,
+              description: inventoryAttentionDescription,
+              onClick: () => scrollToSection('inventory-table-panel'),
+            },
+            {
+              label: '可用库存',
+              value: `${ton(tableInventoryTotals.unallocatedQtyTon)} 吨`,
+              description: '账面库存扣除已分配后的可用量。',
+              onClick: () => scrollToSection('inventory-table-panel'),
+            },
+            {
+              label: '账面库存',
+              value: `${ton(tableInventoryTotals.onHandQtyTon)} 吨`,
+              description: '当前筛选范围内的库存余量合计。',
+              onClick: () => scrollToSection('inventory-table-panel'),
+            },
+            {
+              label: '库存组合',
+              value: `${visibleInventoryRows.length} / ${inventoryRows.length}`,
+              description: '当前筛选 / 全部仓库 + SKU 组合。',
+              onClick: () => scrollToSection('inventory-table-panel'),
+            },
           ]}
         />
         <Message value={message} />

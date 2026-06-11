@@ -394,7 +394,8 @@ export function OutboundRegistrationPage({
   return (
     <Page
       eyebrow="CUSTOMER ORDERS"
-      title="客户订单"
+      title="订单录入"
+      description="录入客户订单，用于近两周订单覆盖判断和客户计划的时间接管。"
     >
       <div className="stack">
         <Message value={message} />

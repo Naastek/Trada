@@ -190,6 +190,18 @@
     flex-direction: column;
   }
 
+  .plan-model-floating {
+    right: 12px;
+    bottom: 12px;
+    width: calc(100vw - 24px);
+    justify-content: space-between;
+    overflow-x: auto;
+  }
+
+  .permission-debug-floating ~ .plan-model-floating {
+    bottom: 132px;
+  }
+
   .mobile-header__brand {
     min-width: 0;
     display: grid;
@@ -292,6 +304,13 @@
   .workspace-header {
     align-items: flex-start;
     flex-direction: column;
+  }
+
+  .workspace-header__actions {
+    width: 100%;
+    justify-content: flex-start;
+    margin-left: 0;
+    padding-top: 0;
   }
 
   .modal-backdrop {

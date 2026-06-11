@@ -38,6 +38,31 @@ describe('user customer preferences', () => {
     })
   })
 
+  it('lets users save a default plan display model', async () => {
+    const { app } = await createSeededTestApp()
+    const planner = await login(app, 'jessie', 'hwscjessie123321@#')
+
+    const saved = await planner
+      .put('/api/user-preferences/default-plan-model')
+      .send({ planModel: 'daily_linear' })
+      .expect(200)
+    expect(saved.body).toMatchObject({
+      userId: 'USER-JESSIE',
+      defaultPlanModel: 'daily_linear',
+    })
+
+    const me = await planner.get('/api/me').expect(200)
+    expect(me.body.user).toMatchObject({
+      id: 'USER-JESSIE',
+      defaultPlanModel: 'daily_linear',
+    })
+
+    await planner
+      .put('/api/user-preferences/default-plan-model')
+      .send({ planModel: 'unsupported_model' })
+      .expect(400)
+  })
+
   it('filters scoped user customer data and rejects out-of-scope writes', async () => {
     const { app, pool } = await createSeededTestApp()
     const admin = await login(app, 'admin', 'Admin123!')

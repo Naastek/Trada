@@ -69,6 +69,14 @@ function jsonResponse(body: unknown, status = 200) {
   })
 }
 
+function isCustomerProductOverviewUrl(url: string) {
+  return url.startsWith('/api/coverage/overview?lens=customer_product')
+}
+
+function isShortageWorklistListUrl(url: string) {
+  return url === '/api/shortage-worklist' || url.startsWith('/api/shortage-worklist?')
+}
+
 describe('App account management', () => {
   beforeEach(() => {
     const localStorageData = new Map<string, string>()
@@ -512,7 +520,7 @@ describe('App account management', () => {
         return jsonResponse({ user: dashboardViewerUser })
       }
 
-      if (url === '/api/coverage/overview?lens=customer_product') {
+      if (isCustomerProductOverviewUrl(url)) {
         return jsonResponse({ calculationRunId: null, periods: [], rows: [] })
       }
 
@@ -524,8 +532,8 @@ describe('App account management', () => {
     expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
     const mainNav = screen.getByRole('navigation', { name: '主导航' })
 
-    expect(within(mainNav).queryByRole('button', { name: '客户计划' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: '客户计划' })).not.toBeInTheDocument()
+    expect(within(mainNav).queryByRole('button', { name: '计划录入' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '计划录入' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '操作客户' })).not.toBeInTheDocument()
   })
 
@@ -826,7 +834,7 @@ describe('App account management', () => {
         return jsonResponse({ user: adminUser })
       }
 
-      if (url === '/api/coverage/overview?lens=customer_product') {
+      if (isCustomerProductOverviewUrl(url)) {
         return jsonResponse({ calculationRunId: null, periods: [], rows: [] })
       }
 
@@ -848,7 +856,7 @@ describe('App account management', () => {
         return jsonResponse({ user: adminUser })
       }
 
-      if (url === '/api/coverage/overview?lens=customer_product') {
+      if (isCustomerProductOverviewUrl(url)) {
         return jsonResponse({
           calculationRunId: 'RUN-SUPPLY',
           periods: [
@@ -899,7 +907,7 @@ describe('App account management', () => {
         })
       }
 
-      if (url === '/api/shortage-worklist') {
+      if (isShortageWorklistListUrl(url)) {
         return jsonResponse({
           rows: [
             {
@@ -934,7 +942,7 @@ describe('App account management', () => {
     const mainNav = screen.getByRole('navigation', { name: '主导航' })
     expect(within(mainNav).getByRole('button', { name: '供货总览' })).toBeInTheDocument()
     expect(within(mainNav).getByRole('button', { name: '补货建议' })).toBeInTheDocument()
-    expect(within(mainNav).getByText('库存追溯')).toBeInTheDocument()
+    expect(within(mainNav).getByText('库存信息')).toBeInTheDocument()
     expect(within(mainNav).getByRole('button', { name: '库存走势' })).toBeInTheDocument()
     expect(within(mainNav).queryByRole('button', { name: '补货清单' })).not.toBeInTheDocument()
     expect(within(mainNav).queryByRole('button', { name: '覆盖看板' })).not.toBeInTheDocument()
@@ -948,6 +956,50 @@ describe('App account management', () => {
     expect(screen.getAllByText('120 吨').length).toBeGreaterThan(0)
   })
 
+  it('switches the global plan model and reloads workbench requests with the selected model', async () => {
+    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'coverage_board')
+    const requests: Array<{ url: string; init?: RequestInit }> = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input)
+      requests.push({ url, init })
+
+      if (url === '/api/me') {
+        return jsonResponse({ user: { ...adminUser, defaultPlanModel: 'iso_week_linear' } })
+      }
+
+      if (isCustomerProductOverviewUrl(url)) {
+        return jsonResponse({ calculationRunId: 'RUN-PLAN-MODEL', planModel: 'iso_week_linear', periods: [], rows: [] })
+      }
+
+      if (isShortageWorklistListUrl(url)) {
+        return jsonResponse({ planModel: 'iso_week_linear', rows: [] })
+      }
+
+      if (url === '/api/user-preferences/default-plan-model' && init?.method === 'PUT') {
+        return jsonResponse({ defaultPlanModel: 'daily_linear' })
+      }
+
+      return rowsResponse()
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '周线性' })).toHaveAttribute('aria-pressed', 'true')
+
+    await userEvent.click(screen.getByRole('button', { name: '日线性' }))
+
+    await waitFor(() => {
+      expect(requests).toContainEqual(expect.objectContaining({
+        url: expect.stringContaining('/api/user-preferences/default-plan-model'),
+        init: expect.objectContaining({ method: 'PUT' }),
+      }))
+      expect(requests.some((request) => request.url.includes('/api/coverage/overview') && request.url.includes('planModel=daily_linear'))).toBe(true)
+      expect(requests.some((request) => request.url.includes('/api/shortage-worklist') && request.url.includes('planModel=daily_linear'))).toBe(true)
+    })
+    expect(screen.getByRole('button', { name: '日线性' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
   it('explains overview metrics and opens warning details from the supply overview', async () => {
     window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'coverage_board')
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
@@ -957,7 +1009,7 @@ describe('App account management', () => {
         return jsonResponse({ user: adminUser })
       }
 
-      if (url === '/api/coverage/overview?lens=customer_product') {
+      if (isCustomerProductOverviewUrl(url)) {
         return jsonResponse({
           calculationRunId: 'RUN-SUPPLY',
           periods: [
@@ -992,7 +1044,7 @@ describe('App account management', () => {
         })
       }
 
-      if (url === '/api/shortage-worklist') {
+      if (isShortageWorklistListUrl(url)) {
         return jsonResponse({
           rows: [
             {
@@ -1018,7 +1070,7 @@ describe('App account management', () => {
         })
       }
 
-      if (url === '/api/coverage/period-detail?lens=customer_product&periodKey=this_week&from=2026-05-04&to=2026-05-10') {
+      if (url.startsWith('/api/coverage/period-detail?lens=customer_product&periodKey=this_week&from=2026-05-04&to=2026-05-10')) {
         return jsonResponse({
           period: { key: 'this_week', label: '本周 (W19)', start: '2026-05-04', end: '2026-05-10' },
           demands: [
@@ -1087,7 +1139,7 @@ describe('App account management', () => {
         return jsonResponse({ user: adminUser })
       }
 
-      if (url === '/api/coverage/overview?lens=customer_product') {
+      if (isCustomerProductOverviewUrl(url)) {
         return jsonResponse({
           calculationRunId: 'RUN-SUPPLY',
           periods: [
@@ -1097,7 +1149,7 @@ describe('App account management', () => {
         })
       }
 
-      if (url === '/api/shortage-worklist') {
+      if (isShortageWorklistListUrl(url)) {
         return jsonResponse({
           rows: [
             {
@@ -1123,7 +1175,7 @@ describe('App account management', () => {
         })
       }
 
-      if (url === '/api/coverage/period-detail?lens=customer_product&periodKey=this_week&from=2026-05-04&to=2026-05-10') {
+      if (url.startsWith('/api/coverage/period-detail?lens=customer_product&periodKey=this_week&from=2026-05-04&to=2026-05-10')) {
         return jsonResponse({
           lens: 'customer_product',
           period: { key: 'this_week', label: '本周 (W19)', start: '2026-05-04', end: '2026-05-10' },
@@ -1161,7 +1213,7 @@ describe('App account management', () => {
         return jsonResponse({ user: adminUser })
       }
 
-      if (url === '/api/coverage/overview?lens=customer_product') {
+      if (isCustomerProductOverviewUrl(url)) {
         return jsonResponse({
           calculationRunId: 'RUN-SUPPLY',
           periods: [
@@ -1196,11 +1248,11 @@ describe('App account management', () => {
         })
       }
 
-      if (url === '/api/shortage-worklist') {
+      if (isShortageWorklistListUrl(url)) {
         return jsonResponse({ rows: [] })
       }
 
-      if (url === '/api/coverage/drill?lens=customer_product&rowKey=CUST-001%3A%3ASKU-001&periodKey=this_week&from=2026-05-04&to=2026-05-10') {
+      if (url.startsWith('/api/coverage/drill?lens=customer_product&rowKey=CUST-001%3A%3ASKU-001&periodKey=this_week&from=2026-05-04&to=2026-05-10')) {
         return jsonResponse({
           lens: 'customer_product',
           period: { key: 'this_week', label: '本周 (W19)', start: '2026-05-04', end: '2026-05-10' },
@@ -1304,7 +1356,7 @@ describe('App account management', () => {
         return jsonResponse({ user: adminUser })
       }
 
-      if (url === '/api/shortage-worklist') {
+      if (isShortageWorklistListUrl(url)) {
         return jsonResponse({
           rows: [worklistRow],
         })
@@ -1332,7 +1384,7 @@ describe('App account management', () => {
     expect(await screen.findByRole('heading', { name: '补货建议' })).toBeInTheDocument()
     const mainNav = screen.getByRole('navigation', { name: '主导航' })
     expect(within(mainNav).getByRole('button', { name: '补货建议' })).toBeInTheDocument()
-    expect(within(mainNav).getByText('库存追溯')).toBeInTheDocument()
+    expect(within(mainNav).getByText('库存信息')).toBeInTheDocument()
     expect(within(mainNav).getByRole('button', { name: '库存走势' })).toBeInTheDocument()
     expect(within(mainNav).queryByRole('button', { name: '补货清单' })).not.toBeInTheDocument()
     expect(within(mainNav).queryByRole('button', { name: '建议总览' })).not.toBeInTheDocument()
@@ -1421,7 +1473,7 @@ describe('App account management', () => {
         return jsonResponse({ user: adminUser })
       }
 
-      if (url === '/api/coverage/overview?lens=customer_product') {
+      if (isCustomerProductOverviewUrl(url)) {
         return jsonResponse({ calculationRunId: null, periods: [], rows: [] })
       }
 
@@ -1457,7 +1509,7 @@ describe('App account management', () => {
     const mainNav = screen.getByRole('navigation', { name: '主导航' })
     expect(within(mainNav).getByRole('button', { name: '供货总览' })).toBeInTheDocument()
     expect(within(mainNav).getByRole('button', { name: '补货建议' })).toBeInTheDocument()
-    expect(within(mainNav).getByText('库存追溯')).toBeInTheDocument()
+    expect(within(mainNav).getByText('库存信息')).toBeInTheDocument()
     expect(within(mainNav).getByRole('button', { name: '库存走势' })).toBeInTheDocument()
     expect(within(mainNav).queryByRole('button', { name: '补货清单' })).not.toBeInTheDocument()
     expect(within(mainNav).queryByText('分析处理')).not.toBeInTheDocument()
@@ -1607,7 +1659,7 @@ describe('App account management', () => {
         return jsonResponse({ user: adminUser })
       }
 
-      if (url === '/api/coverage/overview?lens=customer_product') {
+      if (isCustomerProductOverviewUrl(url)) {
         return jsonResponse({ calculationRunId: null, periods: [], rows: [] })
       }
 
@@ -1895,10 +1947,10 @@ describe('App account management', () => {
 
     const { container } = render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '客户计划' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: '计划录入' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '操作客户' })).not.toBeInTheDocument()
     const customerContextBar = container.querySelector('.customer-context-bar')
-    const planEntryPanel = screen.getByRole('heading', { name: '计划录入' }).closest('section')
+    const planEntryPanel = screen.getByRole('heading', { level: 2, name: '新增计划' }).closest('section')
 
     expect(customerContextBar).not.toBeNull()
     expect(planEntryPanel).not.toBeNull()
@@ -2029,7 +2081,7 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '客户计划' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: '计划录入' })).toBeInTheDocument()
     expect(screen.getByLabelText('需求首选 SKU')).toBeInTheDocument()
     expect(screen.getByText(/当前客户供应优先级：主要产品 土维艺起酥油，备选产品 紫维艺起酥油/)).toBeInTheDocument()
     expect(screen.getByText(/不足时按该顺序使用备选产品库存/)).toBeInTheDocument()

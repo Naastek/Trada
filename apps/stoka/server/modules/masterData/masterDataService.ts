@@ -92,6 +92,13 @@ function rejectRetiredAcceptedProductShape(input: unknown): void {
   }
 }
 
+function rejectRetiredCustomerPlanningFields(input: unknown): void {
+  const record = input && typeof input === 'object' && !Array.isArray(input) ? input as Record<string, unknown> : {}
+  if (record.demandMode !== undefined || record.defaultForecastMethod !== undefined) {
+    badRequest('客户计划口径已统一由客户计划和分仓模板管理；旧需求模式字段已退役')
+  }
+}
+
 function acceptedProductConfigs(input: unknown): AcceptedProductConfig[] {
   rejectRetiredAcceptedProductShape(input)
   const source = Array.isArray((input as { acceptedProducts?: unknown })?.acceptedProducts)
@@ -349,6 +356,7 @@ async function deleteProductPermanently(
 }
 
 export async function createCustomer(pool: Queryable, userId: string | undefined, input: Record<string, unknown>) {
+  rejectRetiredCustomerPlanningFields(input)
   const id = String(input.id || createId('CUST'))
   const payload = {
     id,
@@ -506,6 +514,7 @@ export async function updateCustomer(
   id: string,
   input: Record<string, unknown>,
 ) {
+  rejectRetiredCustomerPlanningFields(input)
   const current = await pool.query<Record<string, string | null>>('select * from customers where id = $1', [id])
   const oldValue = current.rows[0]
   if (!oldValue) notFound('客户不存在')
@@ -578,6 +587,13 @@ export async function deleteCustomer(pool: Queryable, userId: string | undefined
       )).rowCount ?? 0,
       splitTemplates: (await client.query('delete from customer_plan_split_templates where customer_id = $1', [id])).rowCount ?? 0,
       bindings: (await client.query('delete from product_customer_bindings where customer_id = $1', [id])).rowCount ?? 0,
+      defaultCustomerPreferences: (await client.query(
+        `update user_preferences
+         set default_customer_id = null,
+             updated_at = now()
+         where default_customer_id = $1`,
+        [id],
+      )).rowCount ?? 0,
       customers: (await client.query('delete from customers where id = $1', [id])).rowCount ?? 0,
     }
 

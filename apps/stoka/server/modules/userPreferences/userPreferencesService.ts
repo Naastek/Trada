@@ -2,6 +2,7 @@ import { badRequest, forbidden, notFound, unauthorized } from '../../shared/erro
 import { createId } from '../../shared/ids.js'
 import type { CurrentUser, Queryable, TransactionCapable } from '../../shared/types.js'
 import { assertCanAccessCustomer } from '../auth/permissions.js'
+import { PLAN_MODELS, parsePlanModel, type PlanModel } from '../customerPlan/customerPlanService.js'
 import { logOperation } from '../operationLog/operationLogService.js'
 
 type PreferenceCustomerRow = {
@@ -11,6 +12,7 @@ type PreferenceCustomerRow = {
 
 type UserPreferenceRow = {
   default_customer_id: string | null
+  default_plan_model: PlanModel
 }
 
 type DefaultManagedCustomerRow = PreferenceCustomerRow
@@ -76,7 +78,7 @@ export async function getUserCustomerPreferences(pool: Queryable, userId: string
       [userId],
     ),
     pool.query<UserPreferenceRow>(
-      `select default_customer_id
+      `select default_customer_id, default_plan_model
        from user_preferences
       where user_id = $1`,
       [userId],
@@ -98,6 +100,7 @@ export async function getUserCustomerPreferences(pool: Queryable, userId: string
       customers: scope.rows.map((row) => ({ customerId: row.id, customerName: row.customer_name })),
     },
     defaultCustomerId: preference.rows[0]?.default_customer_id ?? null,
+    defaultPlanModel: parsePlanModel(preference.rows[0]?.default_plan_model),
     defaultManagedCustomerIds: defaultManagedCustomers.rows.map((row) => row.id),
     defaultManagedCustomers: defaultManagedCustomers.rows.map((row) => ({
       customerId: row.id,
@@ -175,6 +178,37 @@ export async function setDefaultCustomer(
     await logOperation(client, {
       userId: actor.id,
       actionType: 'set_default_customer',
+      objectType: 'user_preferences',
+      objectId: actor.id,
+      oldValue,
+      newValue,
+    })
+    return newValue
+  })
+}
+
+export async function setDefaultPlanModel(
+  pool: Queryable,
+  actor: CurrentUser | undefined,
+  planModelInput: unknown,
+) {
+  if (!actor) unauthorized()
+  if (!PLAN_MODELS.includes(planModelInput as PlanModel)) badRequest('计划口径不支持')
+  const planModel = planModelInput as PlanModel
+  return withTransaction(pool, async (client) => {
+    const oldValue = await getUserCustomerPreferences(client, actor.id)
+    await client.query(
+      `insert into user_preferences (user_id, default_plan_model)
+       values ($1, $2)
+       on conflict (user_id) do update set
+         default_plan_model = excluded.default_plan_model,
+         updated_at = now()`,
+      [actor.id, planModel],
+    )
+    const newValue = await getUserCustomerPreferences(client, actor.id)
+    await logOperation(client, {
+      userId: actor.id,
+      actionType: 'set_default_plan_model',
       objectType: 'user_preferences',
       objectId: actor.id,
       oldValue,

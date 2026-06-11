@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type MouseEvent } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { requestJson } from '../../api/client'
 import { AppData } from '../../types'
+import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
 import { activeCustomers, activeProducts, activeWarehouses, customerProducts, displayDate, n, productName, todayLocalDate, ton, warehouseName } from '../../utils/format'
 import { Page, Panel, DataTable, Field, SelectField, Message, SegmentedControl, StatGrid } from '../../components/Primitives'
 import type { CoverageContext } from '../workbench/CoverageBoardPage'
@@ -41,6 +42,8 @@ type TrendResponse = {
   productId: string
   customerId: string | null
   warehouseId: string | null
+  planModel?: PlanModel
+  planModelLabel?: string
   from: string
   to: string
   openingInventoryQtyTon: string
@@ -211,7 +214,7 @@ function scrollToSection(id: string) {
   document.getElementById(id)?.scrollIntoView?.({ block: 'start' })
 }
 
-export function InventoryTimelinePage({ data, initialContext }: { data: AppData; initialContext: CoverageContext }) {
+export function InventoryTimelinePage({ data, initialContext, planModel = DEFAULT_PLAN_MODEL }: { data: AppData; initialContext: CoverageContext; planModel?: PlanModel }) {
   const defaultProductId = initialContext.productId ?? data.products.find((row) => row.status === 'active')?.id ?? ''
   const [customerId, setCustomerId] = useState(initialContext.customerId ?? '')
   const [warehouseId, setWarehouseId] = useState(initialContext.warehouseId ?? '')
@@ -354,7 +357,7 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
     if (!productId || !from || !to) return
     setMessage('')
     try {
-      const params = new URLSearchParams({ productId, from, to })
+      const params = new URLSearchParams({ productId, from, to, planModel })
       if (customerId) params.set('customerId', customerId)
       if (warehouseId) params.set('warehouseId', warehouseId)
       setTrend(await requestJson<TrendResponse>(`/api/inspection/sku-trend?${params}`))
@@ -370,7 +373,7 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
   useEffect(() => {
     void loadTrend()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [productId, customerId, warehouseId, from, to])
+  }, [productId, customerId, warehouseId, from, to, planModel])
 
   useEffect(() => {
     setCustomerId(initialContext.customerId ?? '')
@@ -407,6 +410,7 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
     <Page
       eyebrow="INSPECTION"
       title="库存走势"
+      description="从单 SKU 视角解释订单、计划、入仓和预测库存余量，定位断货窗口。"
       action={<button className="secondary-button" type="button" onClick={() => void loadTrend()}><RefreshCw size={15} />刷新</button>}
     >
       <div className="stack">

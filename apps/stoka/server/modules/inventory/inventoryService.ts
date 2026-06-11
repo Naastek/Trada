@@ -4,6 +4,7 @@ import { badRequest, notFound } from '../../shared/errors.js'
 import { parseDateOnly } from '../../shared/dates.js'
 import { logOperation } from '../operationLog/operationLogService.js'
 import { assertProductActive, assertWarehouseActive } from '../masterData/masterDataService.js'
+import { DEFAULT_PLAN_MODEL } from '../customerPlan/customerPlanService.js'
 
 function canConnect(pool: Queryable): pool is Queryable & TransactionCapable {
   const maybePool = pool as Partial<TransactionCapable> & { release?: unknown }
@@ -215,8 +216,10 @@ export async function getConsumptionRates(
   const lookbackParam = pairParams.length + 1
   const startDateParam = pairParams.length + 2
   const asOfDateParam = pairParams.length + 3
+  const planModelParam = pairParams.length + 4
   const startDate = consumptionRateStartDate(asOfDate, lookbackDays)
   const queryParams = [...pairParams, lookbackDays, startDate, asOfDate]
+  const allocatedQueryParams = [...queryParams, DEFAULT_PLAN_MODEL]
 
   const actual = await pool.query<{ warehouse_id: string; product_id: string; daily_rate: string }>(
     `with requested as (select * from (values ${pairValuesSql}) as v(warehouse_id, product_id))
@@ -238,10 +241,11 @@ export async function getConsumptionRates(
      left join allocations a
        on a.source_warehouse_id = r.warehouse_id
       and a.product_id = r.product_id
+      and a.plan_model = $${planModelParam}
       and a.required_date >= $${startDateParam}
       and a.required_date <= $${asOfDateParam}
      group by r.warehouse_id, r.product_id`,
-    queryParams,
+    allocatedQueryParams,
   )
 
   const actualRates = new Map(

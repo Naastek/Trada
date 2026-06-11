@@ -82,6 +82,75 @@ function isPgMemEffectiveDemandViewLimit(statement: string, error: unknown): boo
   )
 }
 
+function isPgMemPool(pool: Queryable): boolean {
+  return (pool as { constructor?: { name?: string } }).constructor?.name === 'MemPg'
+}
+
+async function rebuildPgMemTable(pool: Queryable, tableName: string, createSql: string): Promise<void> {
+  const existing = await pool.query<Record<string, unknown>>(`select * from "${tableName}"`)
+  await pool.query(`drop table if exists "${tableName}"`)
+  await pool.query(createSql)
+  for (const row of existing.rows) {
+    const columns = Object.keys(row)
+    const values = columns.map((column) => row[column])
+    const columnSql = columns.map((column) => `"${column}"`).join(', ')
+    const placeholderSql = columns.map((_, index) => `$${index + 1}`).join(', ')
+    await pool.query(`insert into "${tableName}" (${columnSql}) values (${placeholderSql})`, values)
+  }
+}
+
+async function applyPgMemCompatibility(pool: Queryable): Promise<void> {
+  if (!isPgMemPool(pool)) return
+  await rebuildPgMemTable(pool, 'warehouse_replenishment_requirements', `
+    create table "warehouse_replenishment_requirements" (
+      "id" text,
+      "calculation_run_id" text references "calculation_runs"("id"),
+      "plan_model" text not null default 'iso_week_linear',
+      "demand_id" text,
+      "customer_id" text not null references "customers"("id"),
+      "warehouse_id" text not null references "warehouses"("id"),
+      "product_id" text not null references "products"("id"),
+      "period_start" date not null,
+      "period_end" date not null,
+      "required_qty_ton" numeric(12,3) not null,
+      "reserved_qty_ton" numeric(12,3) not null default 0,
+      "shortage_qty_ton" numeric(12,3) not null default 0,
+      "source" text not null default 'auto',
+      "status" text not null default 'open',
+      "created_at" timestamptz not null default now(),
+      "updated_at" timestamptz not null default now(),
+      unique ("plan_model", "customer_id", "warehouse_id", "product_id", "period_start")
+    )
+  `)
+  await rebuildPgMemTable(pool, 'coverage_period_cells', `
+    create table "coverage_period_cells" (
+      "id" text,
+      "calculation_run_id" text not null references "calculation_runs"("id") on delete cascade,
+      "plan_model" text not null default 'iso_week_linear',
+      "period_key" text not null,
+      "period_label" text not null,
+      "period_start" date not null,
+      "period_end" date not null,
+      "lens" text not null,
+      "row_key" text not null,
+      "row_label_primary" text not null,
+      "row_label_secondary" text not null default '',
+      "customer_id" text references "customers"("id"),
+      "warehouse_id" text references "warehouses"("id"),
+      "product_id" text references "products"("id"),
+      "required_qty_ton" numeric(12,3) not null default 0,
+      "allocated_qty_ton" numeric(12,3) not null default 0,
+      "shortage_qty_ton" numeric(12,3) not null default 0,
+      "coverage_percent" numeric(8,1) not null default 0,
+      "open_alert_count" integer not null default 0,
+      "total_alert_count" integer not null default 0,
+      "status" text not null,
+      "created_at" timestamptz not null default now(),
+      unique ("calculation_run_id", "plan_model", "period_key", "lens", "row_key")
+    )
+  `)
+}
+
 export async function applySchema(pool: Queryable = createPool()): Promise<void> {
   await createMigrationTable(pool)
   const journal = await readMigrationJournal()
@@ -122,6 +191,7 @@ export async function applySchema(pool: Queryable = createPool()): Promise<void>
       throw error
     }
   }
+  await applyPgMemCompatibility(pool)
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

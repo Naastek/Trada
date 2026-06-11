@@ -331,11 +331,11 @@ describe('master data api', () => {
     await agent.post('/api/customer-dc-warehouse-routes').send({}).expect(404, { message: '接口不存在' })
   })
 
-  it('does not keep legacy demand mode fields on customer records', async () => {
+  it('rejects legacy demand mode fields on customer records', async () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
-    const created = await agent
+    await agent
       .post('/api/customers')
       .send({
         id: 'CUST-LEGACY-MODE',
@@ -344,20 +344,12 @@ describe('master data api', () => {
         demandMode: 'historical_manual',
         defaultForecastMethod: 'manual_split',
       })
-      .expect(201)
+      .expect(400, { message: '客户计划口径已统一由客户计划和分仓模板管理；旧需求模式字段已退役' })
 
-    expect(created.body.row).toMatchObject({
-      id: 'CUST-LEGACY-MODE',
-      customerCode: 'CUST-LEGACY-MODE',
-      customerName: '旧模式测试客户',
-    })
-    expect(created.body.row).not.toHaveProperty('demandMode')
-    expect(created.body.row).not.toHaveProperty('defaultForecastMethod')
-
-    const listed = await agent.get('/api/customers').expect(200)
-    const row = listed.body.rows.find((customer: { id: string }) => customer.id === 'CUST-LEGACY-MODE')
-    expect(row).not.toHaveProperty('demand_mode')
-    expect(row).not.toHaveProperty('default_forecast_method')
+    await agent
+      .patch('/api/customers/CUST-001')
+      .send({ demandMode: 'historical_manual' })
+      .expect(400, { message: '客户计划口径已统一由客户计划和分仓模板管理；旧需求模式字段已退役' })
   })
 
   it('validates current supply relations and hides bindings for stopped SKUs', async () => {
@@ -466,6 +458,33 @@ describe('master data api', () => {
     expect(plan.rowCount).toBe(1)
   })
 
+  it('clears user preference references when deleting an unused customer', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await agent
+      .post('/api/customers/guided')
+      .send({
+        id: 'CUST-DELETE-PREF',
+        customerCode: 'CUST-DELETE-PREF',
+        customerName: '待删除默认客户',
+        acceptedProducts: [{ productId: 'SKU-001' }],
+      })
+      .expect(201)
+    await pool.query(
+      `insert into user_preferences (user_id, default_customer_id)
+       values ('USER-JESSIE', 'CUST-DELETE-PREF')
+       on conflict (user_id) do update set default_customer_id = excluded.default_customer_id`,
+    )
+
+    await agent.delete('/api/customers/CUST-DELETE-PREF').expect(200)
+
+    const preference = await pool.query<{ default_customer_id: string | null }>(
+      "select default_customer_id from user_preferences where user_id = 'USER-JESSIE'",
+    )
+    expect(preference.rows[0]?.default_customer_id).toBeNull()
+  })
+
   it('permanently deletes unused master data records', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
@@ -476,31 +495,36 @@ describe('master data api', () => {
     )
     await pool.query(
       `insert into coverage_period_cells
-        (id, calculation_run_id, period_key, period_label, period_start, period_end, lens, row_key,
+        (id, calculation_run_id, plan_model, period_key, period_label, period_start, period_end, lens, row_key,
          row_label_primary, row_label_secondary, customer_id, warehouse_id, product_id,
          required_qty_ton, allocated_qty_ton, shortage_qty_ton, coverage_percent,
          open_alert_count, total_alert_count, status)
        values
-        ('COV-HIST-PRODUCT', 'RUN-MASTER-HISTORY', 'this_week', '本周', '2026-06-01', '2026-06-07',
+        ('COV-HIST-PRODUCT', 'RUN-MASTER-HISTORY', 'iso_week_linear', 'this_week', '本周', '2026-06-01', '2026-06-07',
          'customer_product', 'CUST-001::SKU-001', '塔斯汀', '土维艺起酥油',
          'CUST-001', 'WH-001', 'SKU-001', 12, 0, 12, 0, 0, 0, 'missing'),
-        ('COV-HIST-CUSTOMER', 'RUN-MASTER-HISTORY', 'this_week', '本周', '2026-06-01', '2026-06-07',
+        ('COV-HIST-PRODUCT-DAILY', 'RUN-MASTER-HISTORY', 'daily_linear', 'this_week', '本周', '2026-06-01', '2026-06-07',
+         'customer_product', 'CUST-001::SKU-001', '塔斯汀', '土维艺起酥油',
+         'CUST-001', 'WH-001', 'SKU-001', 12, 0, 12, 0, 0, 0, 'missing'),
+        ('COV-HIST-CUSTOMER', 'RUN-MASTER-HISTORY', 'iso_week_linear', 'this_week', '本周', '2026-06-01', '2026-06-07',
          'customer_product', 'CUST-002::SKU-002', '正新鸡排', '紫维艺起酥油',
          'CUST-002', 'WH-006', 'SKU-002', 10, 0, 10, 0, 0, 0, 'missing'),
-        ('COV-HIST-WAREHOUSE', 'RUN-MASTER-HISTORY', 'this_week', '本周', '2026-06-01', '2026-06-07',
+        ('COV-HIST-WAREHOUSE', 'RUN-MASTER-HISTORY', 'iso_week_linear', 'this_week', '本周', '2026-06-01', '2026-06-07',
          'warehouse_product', 'WH-010::SKU-002', '江苏南京仓', '紫维艺起酥油',
          null, 'WH-010', 'SKU-002', 8, 0, 8, 0, 0, 0, 'missing')`,
     )
     await pool.query(
       `insert into warehouse_replenishment_requirements
-        (id, calculation_run_id, customer_id, warehouse_id, product_id,
+        (id, calculation_run_id, plan_model, customer_id, warehouse_id, product_id,
          period_start, period_end, required_qty_ton, reserved_qty_ton, shortage_qty_ton, source, status)
        values
-        ('WRR-HIST-PRODUCT', 'RUN-MASTER-HISTORY', 'CUST-001', 'WH-001', 'SKU-001',
+        ('WRR-HIST-PRODUCT', 'RUN-MASTER-HISTORY', 'iso_week_linear', 'CUST-001', 'WH-001', 'SKU-001',
          '2026-06-01', '2026-06-07', 12, 0, 12, 'auto', 'open'),
-        ('WRR-HIST-CUSTOMER', 'RUN-MASTER-HISTORY', 'CUST-002', 'WH-006', 'SKU-002',
+        ('WRR-HIST-PRODUCT-DAILY', 'RUN-MASTER-HISTORY', 'daily_linear', 'CUST-001', 'WH-001', 'SKU-001',
+         '2026-06-01', '2026-06-07', 12, 0, 12, 'auto', 'open'),
+        ('WRR-HIST-CUSTOMER', 'RUN-MASTER-HISTORY', 'iso_week_linear', 'CUST-002', 'WH-006', 'SKU-002',
          '2026-06-01', '2026-06-07', 10, 0, 10, 'auto', 'open'),
-        ('WRR-HIST-WAREHOUSE', 'RUN-MASTER-HISTORY', 'CUST-001', 'WH-010', 'SKU-002',
+        ('WRR-HIST-WAREHOUSE', 'RUN-MASTER-HISTORY', 'iso_week_linear', 'CUST-001', 'WH-010', 'SKU-002',
          '2026-06-01', '2026-06-07', 8, 0, 8, 'auto', 'open')`,
     )
     await pool.query(

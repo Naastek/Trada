@@ -458,6 +458,7 @@ export function ShipmentPage({
     <Page
       eyebrow="SHIP SCHEDULE"
       title="船期安排"
+      description="维护从预计到港到入仓可发货的船期节点，支撑库存入仓预测。"
     >
       <div className="stack">
         <Message value={message} />

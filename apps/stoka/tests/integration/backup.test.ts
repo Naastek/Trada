@@ -3,6 +3,7 @@ import crypto from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
+import { addDays, today } from '../../server/shared/dates'
 import { createSeededTestApp } from '../fixtures/testApp'
 
 async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
@@ -98,6 +99,49 @@ describe('backup api', () => {
     await agent.post(`/api/backups/${backup.body.row.id}/restore`).send({}).expect(400)
     await agent.post(`/api/backups/${backup.body.row.id}/restore`).send({ confirmation: 'restore' }).expect(400)
     await agent.post(`/api/backups/${backup.body.row.id}/restore`).send({ confirmation: '确认恢复' }).expect(200)
+  })
+
+  it('recalculates model outputs after restoring an imported business backup without calculation rows', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    const planStartDate = addDays(today(), 1)
+    const planEndDate = addDays(today(), 7)
+
+    await agent
+      .post('/api/customer-plans')
+      .send({
+        customerId: 'CUST-001',
+        productId: 'SKU-001',
+        planStartDate,
+        planEndDate,
+        totalQtyTon: 16,
+        planningBufferPct: 100,
+        splits: [{ warehouseId: 'WH-001', splitQtyTon: 16 }],
+      })
+      .expect(201)
+
+    const backup = await agent.post('/api/backups').send({}).expect(201)
+    const payload = JSON.parse(await readFile(backup.body.row.filePath, 'utf8')) as {
+      tables: Record<string, unknown[]>
+    }
+    payload.tables.calculation_runs = []
+    payload.tables.coverage_period_cells = []
+    payload.tables.allocations = []
+    payload.tables.shortages = []
+    payload.tables.alerts = []
+    payload.tables.warehouse_replenishment_requirements = []
+
+    const imported = await agent
+      .post('/api/backups/import')
+      .attach('file', Buffer.from(JSON.stringify(payload)), 'business-without-calculation.json')
+      .expect(201)
+
+    await agent.post(`/api/backups/${imported.body.row.id}/restore`).send({ confirmation: '确认恢复' }).expect(200)
+
+    const runs = await pool.query<{ count: string }>('select count(*)::text as count from calculation_runs')
+    const cells = await pool.query<{ count: string }>('select count(*)::text as count from coverage_period_cells')
+    expect(Number(runs.rows[0]?.count ?? 0)).toBeGreaterThan(0)
+    expect(Number(cells.rows[0]?.count ?? 0)).toBeGreaterThan(0)
   })
 
   it('rejects imported backups with missing tables before restore', async () => {

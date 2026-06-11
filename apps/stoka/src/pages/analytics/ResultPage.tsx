@@ -6,6 +6,7 @@ import { EmptyState, ErrorState, Skeleton } from '../../components/states'
 import { useApi } from '../../hooks/useApi'
 import { nextTableSort } from '../../tableControls'
 import { AppData, User } from '../../types'
+import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
 import { activeCustomers, activeProducts, activeWarehouses, alertTypeLabel, customerProducts, displayDate, displayDateRange, n, ton, warehouseName } from '../../utils/format'
 import type { CoverageContext } from '../workbench/CoverageBoardPage'
 
@@ -28,6 +29,8 @@ type ShortageWorklistRow = CoverageContext & {
 }
 
 type ShortageWorklistResponse = {
+  planModel?: PlanModel
+  planModelLabel?: string
   rows: ShortageWorklistRow[]
 }
 
@@ -67,8 +70,9 @@ const shortageSortLabels: Record<ShortageSortField, string> = {
   status: '状态',
 }
 
-function queryString(filters: ShortageFilters) {
+function queryString(filters: ShortageFilters, planModel: PlanModel) {
   const params = new URLSearchParams()
+  params.set('planModel', planModel)
   if (filters.from) params.set('from', filters.from)
   if (filters.to) params.set('to', filters.to)
   if (filters.customerId) params.set('customerId', filters.customerId)
@@ -134,6 +138,7 @@ function shortageStatusLabel(status: string) {
 
 export function ResultPage({
   data,
+  planModel = DEFAULT_PLAN_MODEL,
   initialContext,
   user,
   onOpenTrend,
@@ -141,6 +146,7 @@ export function ResultPage({
   canManageWorklist = false,
 }: {
   data: AppData
+  planModel?: PlanModel
   initialContext?: CoverageContext | null
   user?: User
   onOpenTrend: (context: CoverageContext) => void
@@ -161,7 +167,7 @@ export function ResultPage({
   const [updatingShortageId, setUpdatingShortageId] = useState<string | null>(null)
   const [sort, setSort] = useState<ShortageTableSort>(defaultShortageSort)
   const { data: worklist, setData: setWorklist, loading, error, reload } = useApi<ShortageWorklistResponse>(
-    `/api/shortage-worklist${queryString(filters)}`,
+    `/api/shortage-worklist${queryString(filters, planModel)}`,
     emptyWorklist,
   )
   const customerOptions = activeCustomers(data)
@@ -261,6 +267,7 @@ export function ResultPage({
       periodKey: filters.from || filters.to ? 'custom' : (initialContext?.periodKey ?? 'this_week'),
       from: filters.from || row.demandDate,
       to: filters.to || row.demandDate,
+      planModel,
     })
     try {
       setDrill(await requestJson<DrillPayload>(`/api/coverage/drill?${params}`))
@@ -281,6 +288,7 @@ export function ResultPage({
     <Page
       eyebrow="REPLENISH"
       title="补货建议"
+      description="把缺口转成客户、SKU、目标仓和到仓截止的待办清单，方便安排船期或调货。"
       action={<button className="primary-button" onClick={() => void refreshWorklist()} disabled={loading}><RefreshCw size={15} />刷新</button>}
     >
       <div className="stack">

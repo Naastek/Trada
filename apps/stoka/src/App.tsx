@@ -10,6 +10,8 @@ import { PassAuthRedirectPage, AccessDeniedPage } from './pages/auth/AuthPages'
 import { ToastContainer } from './components/Toast'
 import { STOKA_TOAST_EVENT, type ToastEventDetail } from './components/toastEvents'
 import { useToast } from './hooks/useToast'
+import { PlanModelSelector } from './components/PlanModelSelector'
+import { DEFAULT_PLAN_MODEL, normalizePlanModel, type PlanModel } from './planModel'
 
 const CoverageBoardPage = lazy(() =>
   import('./pages/workbench/CoverageBoardPage').then((module) => ({ default: module.CoverageBoardPage })),
@@ -63,6 +65,8 @@ const STOKA_ROLE_LABELS: Record<string, string> = {
   upstream_singapore: '船期计划员',
   dashboard_viewer: '总览看板',
 }
+
+const PLAN_MODEL_VIEWS = new Set(['coverage_board', 'full_matrix', 'warehouse_inventory', 'shortage_worklist', 'sku_trend'])
 
 function stokaRoleLabel(role: string) {
   return STOKA_ROLE_LABELS[role] ?? role
@@ -138,6 +142,8 @@ export function AppShell({
 }) {
   const [activeView, setActiveView] = useViewState(readStoredActiveView(user))
   const [analysisContext, setAnalysisContext] = useState<AnalysisContext>({})
+  const [planModel, setPlanModel] = useState<PlanModel>(() => normalizePlanModel(user.defaultPlanModel ?? DEFAULT_PLAN_MODEL))
+  const [savingPlanModel, setSavingPlanModel] = useState(false)
 
   function openViewFromNav(view: string) {
     setAnalysisContext({})
@@ -183,6 +189,10 @@ export function AppShell({
     }
     writeStoredActiveView(user, activeView)
   }, [activeView, setActiveView, user])
+
+  useEffect(() => {
+    setPlanModel(normalizePlanModel(user.defaultPlanModel ?? DEFAULT_PLAN_MODEL))
+  }, [user.defaultPlanModel])
 
   useEffect(() => {
     setMobileMenuOpen(false)
@@ -242,6 +252,21 @@ export function AppShell({
     }
   }
 
+  async function changePlanModel(nextPlanModel: PlanModel) {
+    setPlanModel(nextPlanModel)
+    setSavingPlanModel(true)
+    try {
+      await requestJson('/api/user-preferences/default-plan-model', {
+        method: 'PUT',
+        body: JSON.stringify({ planModel: nextPlanModel }),
+      })
+    } catch (error) {
+      pushToast(error instanceof Error ? error.message : '计划口径偏好保存失败。', 'error')
+    } finally {
+      setSavingPlanModel(false)
+    }
+  }
+
   function renderActiveView() {
     if (loading) return <main className="loading-screen">读取数据中</main>
     if (loadError) {
@@ -257,6 +282,7 @@ export function AppShell({
       case 'coverage_board':
         return (
           <CoverageBoardPage
+            planModel={planModel}
             onOpenShortage={(context) => {
               setAnalysisContext(context)
               setActiveView('shortage_worklist')
@@ -273,6 +299,7 @@ export function AppShell({
         return (
           <FullMatrixPage
             data={data}
+            planModel={planModel}
             user={user}
             onOpenShortage={(context) => {
               setAnalysisContext(context)
@@ -285,11 +312,12 @@ export function AppShell({
           />
         )
       case 'warehouse_inventory':
-        return <WarehouseInventoryPage />
+        return <WarehouseInventoryPage planModel={planModel} />
       case 'shortage_worklist':
         return (
           <ResultPage
             data={data}
+            planModel={planModel}
             initialContext={analysisContext}
             user={user}
             canManageWorklist={user.role === 'admin' || user.role === 'planner'}
@@ -323,7 +351,7 @@ export function AppShell({
       case 'inventory':
         return <InventoryPage data={data} reload={reload} canEdit={user.role !== 'key_account'} />
       case 'sku_trend':
-        return <InventoryTimelinePage data={data} initialContext={analysisContext} />
+        return <InventoryTimelinePage data={data} initialContext={analysisContext} planModel={planModel} />
       case 'shipments':
         return <ShipmentPage data={data} reload={reload} initialContext={analysisContext} canEdit={user.role !== 'key_account'} />
       case 'master':
@@ -333,7 +361,7 @@ export function AppShell({
       case 'logs':
         return <LogsPage data={data} />
       default:
-        return <CoverageBoardPage onOpenShortage={() => undefined} onOpenTrend={() => undefined} />
+        return <CoverageBoardPage planModel={planModel} onOpenShortage={() => undefined} onOpenTrend={() => undefined} />
     }
   }
 
@@ -482,6 +510,13 @@ export function AppShell({
         <Suspense fallback={<main className="loading-screen">读取页面中</main>}>
           {renderActiveView()}
         </Suspense>
+        {PLAN_MODEL_VIEWS.has(activeView) ? (
+          <PlanModelSelector
+            saving={savingPlanModel}
+            value={planModel}
+            onChange={(nextPlanModel) => void changePlanModel(nextPlanModel)}
+          />
+        ) : null}
       </main>
       <ToastContainer toasts={toasts} />
       {sessionExpired ? (

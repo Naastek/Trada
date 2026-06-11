@@ -114,6 +114,23 @@ export type CustomerPlanDemandRow = {
   product_name?: string
 }
 
+export const PLAN_MODELS = ['month_start_full', 'iso_week_linear', 'daily_linear'] as const
+export type PlanModel = typeof PLAN_MODELS[number]
+export const DEFAULT_PLAN_MODEL: PlanModel = 'iso_week_linear'
+export const PLAN_MODEL_LABELS: Record<PlanModel, string> = {
+  month_start_full: '月初备齐',
+  iso_week_linear: '周线性',
+  daily_linear: '日线性',
+}
+
+export function parsePlanModel(value: unknown): PlanModel {
+  return PLAN_MODELS.includes(value as PlanModel) ? value as PlanModel : DEFAULT_PLAN_MODEL
+}
+
+export function planModelLabel(value: unknown) {
+  return PLAN_MODEL_LABELS[parsePlanModel(value)]
+}
+
 function canConnect(pool: Queryable): pool is Queryable & TransactionCapable {
   return typeof (pool as Partial<TransactionCapable>).connect === 'function'
 }
@@ -528,11 +545,11 @@ export async function listCustomerPlans(pool: Queryable, filters: Record<string,
 
 export async function listPlanWeeklyDemandRows(
   pool: Queryable,
-  options: { today: string; customerId?: unknown; warehouseId?: unknown; productId?: unknown; validOnly?: boolean },
+  options: { today: string; customerId?: unknown; warehouseId?: unknown; productId?: unknown; validOnly?: boolean; planModel?: unknown },
 ): Promise<CustomerPlanDemandRow[]> {
   const supplyRows = await listPlanSupplyInputs(pool, options)
   const rowsBySplit = new Map(supplyRows.map((row) => [row.splitId, row]))
-  return expandPlanSupplyWeeklyDemands(supplyRows).map((point) => {
+  return expandPlanSupplyDemands(supplyRows, parsePlanModel(options.planModel)).map((point) => {
     const row = rowsBySplit.get(point.splitId)
     return {
       customer_id: point.customerId,
@@ -583,6 +600,10 @@ export type PlanWeeklyDemandPoint = {
   weekEnd: string
   bufferedQtyTon: number
   splitQtyTon: number
+}
+
+function pointId(row: PlanSupplyInputRow, model: PlanModel, date: string) {
+  return model === DEFAULT_PLAN_MODEL ? `${row.splitId}:${date}` : `${row.splitId}:${model}:${date}`
 }
 
 export function derivePlanLifecycleStatus(input: {
@@ -701,7 +722,10 @@ export async function listPlanSupplyInputs(
   })
 }
 
-export function expandPlanSupplyWeeklyDemands(rows: PlanSupplyInputRow[]): PlanWeeklyDemandPoint[] {
+export function expandPlanSupplyDemands(
+  rows: PlanSupplyInputRow[],
+  planModel: PlanModel = DEFAULT_PLAN_MODEL,
+): PlanWeeklyDemandPoint[] {
   const points: PlanWeeklyDemandPoint[] = []
   for (const row of rows) {
     if (!row.remainingStartDate || !row.remainingEndDate) continue
@@ -709,13 +733,49 @@ export function expandPlanSupplyWeeklyDemands(rows: PlanSupplyInputRow[]): PlanW
     if (totalDays <= 0) continue
     const bufferedRate = row.bufferedQtyTon / totalDays
     const splitRate = row.splitQtyTon / totalDays
+
+    if (planModel === 'month_start_full') {
+      const segmentDays = daysBetween(row.remainingStartDate, row.remainingEndDate) + 1
+      points.push({
+        demandId: pointId(row, planModel, row.remainingStartDate),
+        splitId: row.splitId,
+        customerId: row.customerId,
+        warehouseId: row.warehouseId,
+        productId: row.productId,
+        demandDate: row.remainingStartDate,
+        weekStart: startOfIsoWeek(row.remainingStartDate),
+        weekEnd: endOfIsoWeek(row.remainingStartDate),
+        bufferedQtyTon: bufferedRate * segmentDays,
+        splitQtyTon: splitRate * segmentDays,
+      })
+      continue
+    }
+
+    if (planModel === 'daily_linear') {
+      for (let cursor = row.remainingStartDate; cursor <= row.remainingEndDate; cursor = addDays(cursor, 1)) {
+        points.push({
+          demandId: pointId(row, planModel, cursor),
+          splitId: row.splitId,
+          customerId: row.customerId,
+          warehouseId: row.warehouseId,
+          productId: row.productId,
+          demandDate: cursor,
+          weekStart: startOfIsoWeek(cursor),
+          weekEnd: endOfIsoWeek(cursor),
+          bufferedQtyTon: bufferedRate,
+          splitQtyTon: splitRate,
+        })
+      }
+      continue
+    }
+
     let cursor = row.remainingStartDate
     while (cursor <= row.remainingEndDate) {
       const weekEnd = endOfIsoWeek(cursor)
       const segmentEnd = weekEnd <= row.remainingEndDate ? weekEnd : row.remainingEndDate
       const segmentDays = daysBetween(cursor, segmentEnd) + 1
       points.push({
-        demandId: `${row.splitId}:${cursor}`,
+        demandId: pointId(row, planModel, cursor),
         splitId: row.splitId,
         customerId: row.customerId,
         warehouseId: row.warehouseId,
@@ -730,6 +790,10 @@ export function expandPlanSupplyWeeklyDemands(rows: PlanSupplyInputRow[]): PlanW
     }
   }
   return points
+}
+
+export function expandPlanSupplyWeeklyDemands(rows: PlanSupplyInputRow[]): PlanWeeklyDemandPoint[] {
+  return expandPlanSupplyDemands(rows, DEFAULT_PLAN_MODEL)
 }
 
 export async function deleteCustomerPlan(pool: Queryable, userId: string | undefined, id: string) {

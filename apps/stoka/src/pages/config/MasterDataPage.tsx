@@ -188,6 +188,7 @@ export function MasterDataPage({
     <Page
       eyebrow="MASTER"
       title="产品与仓库"
+      description="维护产品规格、箱规换算和港口大仓基础资料，供计划、订单、库存和船期共用。"
     >
       <div className="stack">
         <Message value={message} />

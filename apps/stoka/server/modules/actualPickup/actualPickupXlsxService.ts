@@ -7,11 +7,11 @@ import type { Queryable, TransactionCapable } from '../../shared/types.js'
 import { createCustomerOrder } from './actualPickupService.js'
 import { logOperation } from '../operationLog/operationLogService.js'
 
-const headers = ['客户', '仓库名称', 'SKU 名称', '到货DC', '出库日期', '到货日期', '订单箱数', '订单吨数', '备注'] as const
+const headers = ['客户', '仓库名称', 'SKU 名称', '出库日期', '到货日期', '订单箱数', '订单吨数', '备注'] as const
 const importSource = 'xlsx_import'
 const templateRowsPerWarehouseSku = 14
 
-type HeaderKey = 'customer' | 'warehouseName' | 'product' | 'arrivalDc' | 'outboundDate' | 'arrivalDate' | 'boxQty' | 'qtyTon' | 'remark'
+type HeaderKey = 'customer' | 'warehouseName' | 'product' | 'outboundDate' | 'arrivalDate' | 'boxQty' | 'qtyTon' | 'remark'
 
 type CustomerIdentity = {
   id: string
@@ -232,20 +232,18 @@ export async function createActualPickupTemplateWorkbook(pool: Queryable, custom
         '',
         '',
         '',
-        '',
       ])
-      orderRow.getCell(5).value = { formula: `IF(F${orderRow.number}="","",F${orderRow.number}-1)` }
-      orderRow.getCell(8).value = { formula: `IF(G${orderRow.number}="","",G${orderRow.number}/${Number(row.box_conversion_rate) || 1})` }
+      orderRow.getCell(4).value = { formula: `IF(E${orderRow.number}="","",E${orderRow.number}-1)` }
+      orderRow.getCell(7).value = { formula: `IF(F${orderRow.number}="","",F${orderRow.number}/${Number(row.box_conversion_rate) || 1})` }
     }
   }
   sheet.columns.forEach((column) => {
     column.width = 18
   })
-  sheet.getColumn(4).width = 14
+  sheet.getColumn(4).numFmt = 'yyyy-mm-dd'
   sheet.getColumn(5).numFmt = 'yyyy-mm-dd'
-  sheet.getColumn(6).numFmt = 'yyyy-mm-dd'
-  sheet.getColumn(7).numFmt = '0'
-  sheet.getColumn(8).numFmt = '0.000'
+  sheet.getColumn(6).numFmt = '0'
+  sheet.getColumn(7).numFmt = '0.000'
   sheet.getRow(1).font = { bold: true }
 
   const instructions = workbook.addWorksheet('填写说明')
@@ -253,7 +251,6 @@ export async function createActualPickupTemplateWorkbook(pool: Queryable, custom
     ['字段', '说明'],
     ['客户', '系统会校验客户必须与上传页面当前选择的客户一致。'],
     ['SKU 名称', '使用模板预填的 SKU 名称。'],
-    ['到货DC', '仅作为线下录入参考，系统导入时不读取。'],
     ['到货日期', '一行代表一个到货日期；系统按到货日期减 1 天作为出库日期。'],
     ['出库日期', '模板内用于辅助检查，导入时由系统按到货日期重新计算。'],
     ['订单箱数', '辅助填写字段；订单吨数为空时，系统按 SKU 箱规换算吨数。'],
@@ -312,8 +309,6 @@ async function parseWorkbook(pool: Queryable, customerId: string, buffer: Buffer
       headerMap.set('warehouseName', columnNumber)
     } else if (text === 'SKU 名称') {
       headerMap.set('product', columnNumber)
-    } else if (text === '到货DC') {
-      headerMap.set('arrivalDc', columnNumber)
     } else if (text === '出库日期' || text === '出货日期') {
       headerMap.set('outboundDate', columnNumber)
     } else if (text === '到货日期') {

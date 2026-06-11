@@ -6,6 +6,7 @@ import { DrillDrawer } from '../../components/DrillDrawer'
 import { DataTable, Field, MatrixTable, Page, Panel, SegmentedControl, StatGrid } from '../../components/Primitives'
 import { EmptyState, ErrorState, Skeleton } from '../../components/states'
 import { useApi } from '../../hooks/useApi'
+import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
 import {
   activeCustomers,
   activeProducts,
@@ -86,7 +87,9 @@ type FullMatrixResponse = {
   from: string
   to: string
   grain: 'week' | 'day'
-  planPostingMode: 'linear' | 'plan_start_date'
+  planModel?: PlanModel
+  planModelLabel?: string
+  planPostingMode: PlanModel | 'linear' | 'plan_start_date'
   calculationRunId: string | null
   asOf: string | null
   periods: FullMatrixPeriod[]
@@ -118,6 +121,7 @@ type FullMatrixDetailOrder = {
 type FullMatrixDetailPlan = {
   splitId: string
   planId: string
+  planModel?: PlanModel
   customerId: string
   warehouseId: string
   productId: string
@@ -169,6 +173,8 @@ type FullMatrixDetailResponse = {
     from: string
     to: string
     today: string
+    planModel?: PlanModel
+    planModelLabel?: string
   }
   orders: FullMatrixDetailOrder[]
   plans: FullMatrixDetailPlan[]
@@ -188,7 +194,8 @@ const emptyMatrix: FullMatrixResponse = {
   from: '',
   to: '',
   grain: 'week',
-  planPostingMode: 'linear',
+  planModel: DEFAULT_PLAN_MODEL,
+  planPostingMode: DEFAULT_PLAN_MODEL,
   calculationRunId: null,
   asOf: null,
   periods: [],
@@ -372,11 +379,13 @@ function remarkText(value: string | null | undefined) {
 
 export function FullMatrixPage({
   data,
+  planModel = DEFAULT_PLAN_MODEL,
   user,
   onOpenShortage,
   onOpenTrend,
 }: {
   data: AppData
+  planModel?: PlanModel
   user?: User
   onOpenShortage: (context: FullMatrixContext) => void
   onOpenTrend: (context: FullMatrixContext) => void
@@ -405,7 +414,8 @@ export function FullMatrixPage({
     customerIds,
     productIds,
     warehouseIds,
-  }), [customerIds, from, grain, productIds, riskOnly, to, warehouseIds])
+    planModel,
+  }), [customerIds, from, grain, planModel, productIds, riskOnly, to, warehouseIds])
   const { data: matrix, loading, error, reload } = useApi<FullMatrixResponse>(`/api/inspection/full-matrix?${query}`, emptyMatrix)
   const periods = matrix.periods ?? []
   const rows = matrix.rows ?? []
@@ -451,6 +461,7 @@ export function FullMatrixPage({
       warehouseId: selected.row.warehouseId,
       from: selected.cell.periodStart,
       to: selected.cell.periodEnd,
+      planModel,
     })
     setDetail(null)
     setDetailError('')
@@ -469,7 +480,7 @@ export function FullMatrixPage({
     return () => {
       active = false
     }
-  }, [selected])
+  }, [planModel, selected])
 
   function firstCell(row: FullMatrixRow, matches?: (cell: FullMatrixCell) => boolean) {
     for (const period of periods) {
@@ -507,6 +518,7 @@ export function FullMatrixPage({
     <Page
       eyebrow="INSPECTION"
       title="全盘透视"
+      description="横向扫描客户、SKU、港口大仓在各周期的期初库存、需求、入仓和期末余量。"
       action={(
         <button className="primary-button" type="button" disabled={loading} onClick={() => void reload()}>
           <RefreshCw size={15} />刷新
@@ -556,7 +568,7 @@ export function FullMatrixPage({
         />
 
         <div id="full-matrix-filters-panel">
-          <Panel title="筛选" hint={matrix.planPostingMode === 'linear' ? '需求=订单+未接管计划尾段（按周期日速率线性归集），期末余量=库存+入仓-需求' : '需求=订单+未下单计划，期末余量=库存+入仓-需求'}>
+          <Panel title="筛选" hint={`当前口径：${matrix.planModelLabel ?? '周线性'}；期末余量=库存+入仓-需求`}>
             <div className="full-matrix-filters">
               <Field label="开始" type="date" value={from} onChange={setFrom} />
               <Field label="结束" type="date" value={to} onChange={setTo} />

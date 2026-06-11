@@ -12,10 +12,16 @@ describe('Stoka navigation', () => {
     ])
   })
 
-  it('keeps inventory trace views in a separate group', () => {
-    const inventoryTraceGroup = navGroups.find((group) => group.label === '库存追溯')
+  it('keeps inventory information directly below the workbench', () => {
+    expect(navGroups.slice(0, 3).map((group) => group.label)).toEqual([
+      '工作台',
+      '库存信息',
+      '数据录入',
+    ])
 
-    expect(inventoryTraceGroup?.items.map((item) => item.label)).toEqual([
+    const inventoryInfoGroup = navGroups.find((group) => group.label === '库存信息')
+
+    expect(inventoryInfoGroup?.items.map((item) => item.label)).toEqual([
       '仓库库存',
       '库存走势',
     ])
@@ -25,9 +31,9 @@ describe('Stoka navigation', () => {
     const dataEntryGroup = navGroups.find((group) => group.label === '数据录入')
 
     expect(dataEntryGroup?.items.map((item) => item.label)).toEqual([
-      '当前库存',
-      '客户计划',
-      '客户订单',
+      '库存录入',
+      '计划录入',
+      '订单录入',
       '船期安排',
     ])
   })

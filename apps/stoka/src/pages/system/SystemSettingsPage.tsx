@@ -48,7 +48,7 @@ export function SystemSettingsPage({
   canManageParameters: boolean
 }) {
   return (
-    <Page eyebrow="SYSTEM" title="系统设置">
+    <Page eyebrow="SYSTEM" title="系统设置" description="维护界面偏好、业务参数和备份恢复入口；账号和模块授权仍在 PassAuth 管理。">
       <div className="app-settings-layout">
         {canManageParameters ? <BusinessParameterSettings data={data} reload={reload} /> : null}
         <Panel title="界面偏好">

@@ -59,6 +59,60 @@ describe('calculation flow', () => {
     expect(rows.map((row: { shortage_qty_ton: unknown }) => Number(row.shortage_qty_ton))).toEqual([10, 70, 20])
   })
 
+  it('persists and filters shortages for all customer plan models', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await pool.query('delete from actual_pickups')
+    await pool.query('delete from shipments')
+    await pool.query('delete from inventories')
+    await pool.query('delete from customer_plans')
+
+    await agent
+      .post('/api/customer-plans')
+      .send({
+        id: 'PLAN-THREE-MODELS',
+        customerId: 'CUST-001',
+        productId: 'SKU-001',
+        planStartDate: '2026-06-01',
+        planEndDate: '2026-06-30',
+        totalQtyTon: 300,
+        planningBufferPct: 100,
+        splits: [{ warehouseId: 'WH-001', splitQtyTon: 300 }],
+      })
+      .expect(201)
+
+    await agent
+      .post('/api/inventories')
+      .send({ id: 'INV-THREE-MODELS', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 200 })
+      .expect(201)
+
+    await agent.post('/api/calculation/run').send({ today: '2026-06-01' }).expect(200)
+
+    const modelCounts = await pool.query<{ plan_model: string; count: string }>(
+      `select plan_model, count(*)::text as count
+       from shortages
+       group by plan_model
+       order by plan_model`,
+    )
+    expect(modelCounts.rows).toEqual([
+      { plan_model: 'daily_linear', count: '10' },
+      { plan_model: 'iso_week_linear', count: '3' },
+      { plan_model: 'month_start_full', count: '1' },
+    ])
+
+    const monthStart = await agent.get('/api/shortages?planModel=month_start_full').expect(200)
+    expect(monthStart.body.rows.map((row: { demand_date: unknown; shortage_qty_ton: unknown }) => [
+      String(row.demand_date).slice(0, 10),
+      Number(row.shortage_qty_ton),
+    ])).toEqual([['2026-06-01', 100]])
+
+    const daily = await agent.get('/api/shortages?planModel=daily_linear').expect(200)
+    expect(daily.body.rows).toHaveLength(10)
+    expect(daily.body.rows[0]).toMatchObject({ plan_model: 'daily_linear' })
+    expect(String(daily.body.rows[0].demand_date).slice(0, 10)).toBe('2026-06-21')
+  })
+
   it('calculates shortage from customer plan demand with current and ship schedule', async () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)
