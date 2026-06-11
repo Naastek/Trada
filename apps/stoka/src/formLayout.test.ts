@@ -23,4 +23,11 @@ describe('Stoka form layout', () => {
     expect(appStyles).toContain('.form-actions {\n  flex: 1 0 100%;')
     expect(appStyles).not.toContain('.form-grid {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));')
   })
+
+  it('makes workspace page headers visually distinct', () => {
+    expect(appStyles).toContain('.workspace-header {\n  position: relative;')
+    expect(appStyles).toContain('background: var(--color-surface);')
+    expect(appStyles).toContain('.workspace-header::before {')
+    expect(appStyles).toContain('.workspace-header h1 {\n  margin: 0;\n  color: var(--color-heading);')
+  })
 })

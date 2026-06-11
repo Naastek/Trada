@@ -1064,6 +1064,80 @@ describe('App account management', () => {
     expect(screen.getAllByText('2026/05/08').length).toBeGreaterThan(0)
   })
 
+  it('scopes replenishment summary cards to the visible supply overview period', async () => {
+    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'coverage_board')
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+
+      if (url === '/api/me') {
+        return jsonResponse({ user: adminUser })
+      }
+
+      if (url === '/api/coverage/overview?lens=customer_product') {
+        return jsonResponse({
+          calculationRunId: 'RUN-SUPPLY',
+          periods: [
+            { key: 'this_week', label: '本周 (W19)', start: '2026-05-04', end: '2026-05-10' },
+          ],
+          rows: [],
+        })
+      }
+
+      if (url === '/api/shortage-worklist') {
+        return jsonResponse({
+          rows: [
+            {
+              id: 'SHORT-NEXT-WEEK',
+              demandId: 'PLAN-SPLIT-2',
+              customerId: 'CUST-001',
+              warehouseId: 'WH-1',
+              productId: 'SKU-001',
+              customerName: '塔斯汀',
+              warehouseName: '广州黄埔仓',
+              productName: '土维艺起酥油',
+              demandDate: '2026-05-18',
+              requiredQtyTon: '260.000',
+              allocatedQtyTon: '100.000',
+              shortageQtyTon: '160.000',
+              riskLevel: 'P2',
+              reason: '未来到货不足',
+              suggestedAction: '安排下周船期',
+              status: 'open',
+              rowKey: 'CUST-001::SKU-001',
+            },
+          ],
+        })
+      }
+
+      if (url === '/api/coverage/period-detail?lens=customer_product&periodKey=this_week&from=2026-05-04&to=2026-05-10') {
+        return jsonResponse({
+          lens: 'customer_product',
+          period: { key: 'this_week', label: '本周 (W19)', start: '2026-05-04', end: '2026-05-10' },
+          demands: [],
+          shortages: [],
+          alerts: [],
+          allocations: [],
+          replenishmentRequirements: [],
+        })
+      }
+
+      return rowsResponse()
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
+    expect(await screen.findByText('2026/05/18 前入仓')).toBeInTheDocument()
+    expect(within(screen.getByRole('button', { name: /需补客户\/SKU/ })).getByText('0')).toBeInTheDocument()
+    expect(within(screen.getByRole('button', { name: /待安排吨数/ })).getByText('0 吨')).toBeInTheDocument()
+    expect(within(screen.getByRole('button', { name: /最近到仓截止/ })).getByText('不断货')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: /需补客户\/SKU/ }))
+
+    expect((await screen.findAllByRole('heading', { name: '缺口明细' })).length).toBeGreaterThan(0)
+    expect(screen.getAllByText('当前周期没有缺口').length).toBeGreaterThan(0)
+  })
+
   it('shows warehouse-level demand, shortage, and warning details when opening a matrix cell', async () => {
     window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'coverage_board')
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {

@@ -163,6 +163,11 @@ function sourceLabel(sourceType: unknown) {
   return sourceType === 'shipment' ? '未来供应' : '当前库存'
 }
 
+function shortageInPeriod(row: ShortageWorklistRow, period: { start: string; end: string } | undefined) {
+  if (!period) return false
+  return row.demandDate >= period.start && row.demandDate <= period.end
+}
+
 export function CoverageBoardPage({
   onOpenShortage,
   onOpenTrend,
@@ -204,29 +209,30 @@ export function CoverageBoardPage({
       alerts: summary.alerts + n(cell.openAlertCount),
     }), { required: 0, allocated: 0, shortage: 0, alerts: 0 })
   }, [overviewRows, summaryPeriod])
-  const replenishmentSummary = useMemo(() => {
-    const openRows = shortageRows.filter((row) => n(row.shortageQtyTon) > 0)
-    const uniqueCombos = new Set(openRows.map((row) => row.rowKey || `${row.customerId ?? ''}::${row.productId ?? ''}`))
-    const totalShortage = openRows.reduce((sum, row) => sum + n(row.shortageQtyTon), 0)
-    const priorityRows = [...openRows]
-      .sort((left, right) => (
-        left.demandDate.localeCompare(right.demandDate) ||
-        riskRank(left.riskLevel) - riskRank(right.riskLevel) ||
-        n(right.shortageQtyTon) - n(left.shortageQtyTon)
-      ))
-    return {
-      totalShortage,
-      comboCount: uniqueCombos.size,
-      priorityRows,
-      urgent: priorityRows[0] ?? null,
-    }
-  }, [shortageRows])
   const coveragePercent = totals.required > 0 ? Math.min((totals.allocated / totals.required) * 100, 999) : 0
   const summaryLabel = summaryPeriod?.key === 'custom'
     ? '自定义'
     : summaryPeriod
       ? displayDateRange(summaryPeriod.start, summaryPeriod.end)
       : '当前'
+  const openShortageRows = useMemo(() => (
+    shortageRows
+      .filter((row) => n(row.shortageQtyTon) > 0)
+      .sort((left, right) => (
+        left.demandDate.localeCompare(right.demandDate) ||
+        riskRank(left.riskLevel) - riskRank(right.riskLevel) ||
+        n(right.shortageQtyTon) - n(left.shortageQtyTon)
+      ))
+  ), [shortageRows])
+  const periodReplenishmentSummary = useMemo(() => {
+    const rows = openShortageRows.filter((row) => shortageInPeriod(row, summaryPeriod))
+    const uniqueCombos = new Set(rows.map((row) => row.rowKey || `${row.customerId ?? ''}::${row.productId ?? ''}`))
+    return {
+      totalShortage: rows.reduce((sum, row) => sum + n(row.shortageQtyTon), 0),
+      comboCount: uniqueCombos.size,
+      urgent: rows[0] ?? null,
+    }
+  }, [openShortageRows, summaryPeriod])
 
   async function refreshOverview() {
     await reload()
@@ -360,22 +366,22 @@ export function CoverageBoardPage({
           stats={[
             {
               label: summaryCopy.shortages.label,
-              value: replenishmentSummary.comboCount,
-              tone: replenishmentSummary.comboCount > 0 ? 'danger' : 'ok',
+              value: periodReplenishmentSummary.comboCount,
+              tone: periodReplenishmentSummary.comboCount > 0 ? 'danger' : 'ok',
               description: summaryCopy.shortages.description,
               onClick: () => void openPeriodDetail('shortages'),
             },
             {
               label: '待安排吨数',
-              value: `${ton(replenishmentSummary.totalShortage)} 吨`,
-              tone: replenishmentSummary.totalShortage > 0 ? 'danger' : 'ok',
-              description: '当前所有缺口合计吨数，需要用船期、调拨或库存修正补足。',
+              value: `${ton(periodReplenishmentSummary.totalShortage)} 吨`,
+              tone: periodReplenishmentSummary.totalShortage > 0 ? 'danger' : 'ok',
+              description: `${summaryLabel}缺口合计吨数，需要用船期、调拨或库存修正补足。`,
               onClick: () => void openPeriodDetail('shortages'),
             },
             {
               label: summaryCopy.deadline.label,
-              value: replenishmentSummary.urgent ? displayDate(replenishmentSummary.urgent.demandDate) : '不断货',
-              tone: replenishmentSummary.urgent ? 'danger' : 'ok',
+              value: periodReplenishmentSummary.urgent ? displayDate(periodReplenishmentSummary.urgent.demandDate) : '不断货',
+              tone: periodReplenishmentSummary.urgent ? 'danger' : 'ok',
               description: summaryCopy.deadline.description,
               onClick: () => void openPeriodDetail('deadline'),
             },
@@ -411,9 +417,9 @@ export function CoverageBoardPage({
           )}
         >
           {shortageError ? <p className="muted">{shortageError}</p> : null}
-          {replenishmentSummary.priorityRows.length > 0 ? (
+          {openShortageRows.length > 0 ? (
             <DataTable
-              rows={replenishmentSummary.priorityRows.slice(0, 6) as unknown as Record<string, unknown>[]}
+              rows={openShortageRows.slice(0, 6) as unknown as Record<string, unknown>[]}
               columns={[
                 { key: 'identity', title: '客户 / SKU', render: (row) => <strong>{String(row.customerName)} / {String(row.productName)}</strong> },
                 { key: 'deadline', title: '到仓截止', render: (row) => `${displayDate(row.demandDate)} 前入仓` },
