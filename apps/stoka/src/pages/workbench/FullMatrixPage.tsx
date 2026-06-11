@@ -1,8 +1,9 @@
 import { useEffect, useId, useMemo, useState } from 'react'
 import { BarChart3, ChevronDown, ClipboardList, RefreshCw, Ship } from 'lucide-react'
+import { requestErrorMessage, requestJson } from '../../api/client'
 import type { AppData, User } from '../../types'
 import { DrillDrawer } from '../../components/DrillDrawer'
-import { Field, Page, Panel, SelectField, SegmentedControl, StatGrid } from '../../components/Primitives'
+import { DataTable, Field, Page, Panel, SelectField, SegmentedControl, StatGrid } from '../../components/Primitives'
 import { EmptyState, ErrorState, Skeleton } from '../../components/states'
 import { useApi } from '../../hooks/useApi'
 import {
@@ -13,6 +14,7 @@ import {
   displayDateRange,
   formatWarehouseName,
   n,
+  statusLabels,
   todayLocalDate,
   ton,
 } from '../../utils/format'
@@ -101,6 +103,78 @@ type FullMatrixResponse = {
   rows: FullMatrixRow[]
   truncated: boolean
   totalRowCount: number
+}
+
+type FullMatrixDetailOrder = {
+  id: string
+  outboundDate: string
+  qtyTon: string
+  boxQty: number
+  status: string
+  source: string
+  remark: string | null
+  createdAt: string
+}
+
+type FullMatrixDetailPlan = {
+  splitId: string
+  planId: string
+  customerId: string
+  warehouseId: string
+  productId: string
+  planStartDate: string
+  planEndDate: string
+  lifecycleStatus: string
+  orderHorizon: string
+  remainingStartDate: string
+  remainingEndDate: string
+  periodStart: string
+  periodEnd: string
+  periodPlannedQtyTon: string
+  periodBufferedQtyTon: string
+  splitQtyTon: string
+  bufferedQtyTon: string
+}
+
+type FullMatrixDetailInventory = {
+  id: string
+  onHandQtyTon: string
+  availableQtyTon: string
+  allocatedQtyTon: string
+  frozenQtyTon: string
+  safetyStockQtyTon: string
+  balanceDate: string | null
+  updateSource: string
+  updateTime: string
+  status: string
+}
+
+type FullMatrixDetailShipment = {
+  id: string
+  shipmentCode: string
+  inboundDate: string
+  quantityTon: string
+  eta: string | null
+  expectedWarehouseDate: string | null
+  expectedAvailableDate: string
+  status: string
+  remark: string | null
+  updatedAt: string
+}
+
+type FullMatrixDetailResponse = {
+  context: {
+    customerId: string
+    productId: string
+    warehouseId: string
+    from: string
+    to: string
+    today: string
+  }
+  orders: FullMatrixDetailOrder[]
+  plans: FullMatrixDetailPlan[]
+  inventories: FullMatrixDetailInventory[]
+  shipments: FullMatrixDetailShipment[]
 }
 
 type MultiSelectOption = { value: string; label: string }
@@ -249,7 +323,7 @@ const LEGEND_STATUSES: MatrixCardStatus[] = ['ok', 'risk', 'critical', 'missing'
 function metricValueText(cell: FullMatrixCell, metric: MatrixMetric) {
   if (metric === 'demand') return ton(cell.projectedDemandQtyTon)
   if (metric === 'planned') return ton(cell.plannedQtyTon)
-  if (metric === 'shortage') return ton(cell.shortageQtyTon)
+  if (metric === 'shortage') return ton(stockShortageQty(cell))
   if (metric === 'alerts') return `${cell.openAlertCount}`
   return ton(cell.projectedBalanceQtyTon)
 }
@@ -259,9 +333,13 @@ function metricLabel(metric: MatrixMetric) {
     demand: '客户需求',
     projected: '期末余量',
     planned: '计划量',
-    shortage: '缺口',
+    shortage: '库存缺口',
     alerts: '预警',
   }[metric]
+}
+
+function stockShortageQty(cell: FullMatrixCell) {
+  return Math.max(-n(cell.projectedBalanceQtyTon), 0)
 }
 
 function demandSourceText(cell: FullMatrixCell) {
@@ -291,6 +369,14 @@ function cellContext(row: FullMatrixRow, cell: FullMatrixCell): FullMatrixContex
   }
 }
 
+function statusText(value: string | null | undefined) {
+  return value ? (statusLabels[value] ?? value) : '-'
+}
+
+function remarkText(value: string | null | undefined) {
+  return value?.trim() || '-'
+}
+
 export function FullMatrixPage({
   data,
   user,
@@ -317,6 +403,9 @@ export function FullMatrixPage({
   const [productIds, setProductIds] = useState<string[]>([])
   const [warehouseIds, setWarehouseIds] = useState<string[]>([])
   const [selected, setSelected] = useState<{ row: FullMatrixRow; cell: FullMatrixCell } | null>(null)
+  const [detail, setDetail] = useState<FullMatrixDetailResponse | null>(null)
+  const [detailLoading, setDetailLoading] = useState(false)
+  const [detailError, setDetailError] = useState('')
   const query = useMemo(() => buildQuery({
     from,
     to,
@@ -356,6 +445,41 @@ export function FullMatrixPage({
     })
   }, [data.customers])
 
+  useEffect(() => {
+    if (!selected) {
+      setDetail(null)
+      setDetailError('')
+      setDetailLoading(false)
+      return
+    }
+
+    let active = true
+    const params = buildQuery({
+      customerId: selected.row.customerId,
+      productId: selected.row.productId,
+      warehouseId: selected.row.warehouseId,
+      from: selected.cell.periodStart,
+      to: selected.cell.periodEnd,
+    })
+    setDetail(null)
+    setDetailError('')
+    setDetailLoading(true)
+    requestJson<FullMatrixDetailResponse>(`/api/inspection/full-matrix-detail?${params}`)
+      .then((payload) => {
+        if (active) setDetail(payload)
+      })
+      .catch((error) => {
+        if (active) setDetailError(requestErrorMessage(error, '全盘透视明细加载失败'))
+      })
+      .finally(() => {
+        if (active) setDetailLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [selected])
+
   return (
     <Page
       eyebrow="INSPECTION"
@@ -391,7 +515,7 @@ export function FullMatrixPage({
                 { value: 'demand', label: '客户需求' },
                 { value: 'projected', label: '期末余量' },
                 { value: 'planned', label: '计划量' },
-                { value: 'shortage', label: '缺口' },
+                { value: 'shortage', label: '库存缺口' },
                 { value: 'alerts', label: '预警' },
               ]}
             />
@@ -463,7 +587,7 @@ export function FullMatrixPage({
                     {periods.map((period) => {
                       const cell = row.cells[period.key]
                       if (!cell) return <td key={period.key} className="full-matrix-empty">-</td>
-                      const shortageQty = n(cell.shortageQtyTon)
+                      const stockShortage = stockShortageQty(cell)
                       const demandQty = n(cell.projectedDemandQtyTon)
                       const balanceQty = n(cell.projectedBalanceQtyTon)
                       const demandLabel = `客户需求 ${ton(cell.projectedDemandQtyTon)} 吨`
@@ -483,6 +607,7 @@ export function FullMatrixPage({
                               demandLabel,
                               `来源 ${sourceLabel}`,
                               `期末余量 ${ton(cell.projectedBalanceQtyTon)} 吨`,
+                              `库存缺口 ${ton(stockShortage)} 吨`,
                             ].join(' · ')}
                             onClick={() => setSelected({ row, cell })}
                           >
@@ -506,8 +631,8 @@ export function FullMatrixPage({
                                   <span className={balanceQty < 0 ? 'full-matrix-cell__num--neg' : undefined}>{ton(cell.projectedBalanceQtyTon)}</span>
                                 </span>
                               ) : null}
-                              {metric !== 'shortage' && shortageQty > 0 ? (
-                                <span className="full-matrix-cell__row"><span>缺口</span><span className="full-matrix-cell__num--neg">{ton(cell.shortageQtyTon)}</span></span>
+                              {metric !== 'shortage' && stockShortage > 0 ? (
+                                <span className="full-matrix-cell__row"><span>库存缺口</span><span className="full-matrix-cell__num--neg">{ton(stockShortage)}</span></span>
                               ) : null}
                             </span>
                           </button>
@@ -526,7 +651,12 @@ export function FullMatrixPage({
       <DrillDrawer
         open={Boolean(selected)}
         title={selected ? `${selected.row.customerName} / ${selected.row.productName} / ${selected.row.warehouseName}` : '全盘透视明细'}
-        onClose={() => setSelected(null)}
+        onClose={() => {
+          setSelected(null)
+          setDetail(null)
+          setDetailError('')
+          setDetailLoading(false)
+        }}
       >
         {selected ? (
           <div className="stack">
@@ -540,14 +670,80 @@ export function FullMatrixPage({
               <div><span>安全计划</span><strong>{ton(selected.cell.bufferedPlannedQtyTon)} 吨</strong></div>
               <div><span>客户订单</span><strong>{ton(selected.cell.customerOrderQtyTon)} 吨</strong></div>
               <div><span>期末余量</span><strong>{ton(selected.cell.projectedBalanceQtyTon)} 吨</strong></div>
-              <div><span>缺口</span><strong>{ton(selected.cell.shortageQtyTon)} 吨</strong></div>
+              <div><span>库存缺口</span><strong>{ton(stockShortageQty(selected.cell))} 吨</strong></div>
+              <div><span>补货缺口</span><strong>{ton(selected.cell.shortageQtyTon)} 吨</strong></div>
               <div><span>未处理预警</span><strong>{selected.cell.openAlertCount}</strong></div>
             </div>
             <div className="full-matrix-drawer-note">
               <strong>口径</strong>
               <span>订单按出货日期接管对应的计划日期段；客户需求=真实订单+未接管计划尾段（按周期日速率线性归集），订单和计划不做数量抵扣。</span>
               <span>期末余量按期初库存加入仓、再扣客户需求计算。</span>
+              <span>库存缺口=max(-期末余量, 0)；补货缺口来自补货清单计算，主要用于安排计划补货。</span>
             </div>
+            {detailLoading ? <Skeleton label="单元格明细加载中" /> : null}
+            {detailError ? <ErrorState message={detailError} /> : null}
+            {detail ? (
+              <>
+                <Panel title="订单明细" hint={`${detail.orders.length} 条`}>
+                  <DataTable
+                    ariaLabel="全盘透视订单明细"
+                    empty="本周期没有订单"
+                    rows={detail.orders as unknown as Record<string, unknown>[]}
+                    columns={[
+                      { key: 'date', title: '出货日', render: (row) => displayDate((row as unknown as FullMatrixDetailOrder).outboundDate) },
+                      { key: 'qty', title: '吨数', render: (row) => `${ton((row as unknown as FullMatrixDetailOrder).qtyTon)} 吨` },
+                      { key: 'box', title: '箱数', render: (row) => String((row as unknown as FullMatrixDetailOrder).boxQty ?? '-') },
+                      { key: 'source', title: '来源', render: (row) => statusText((row as unknown as FullMatrixDetailOrder).source) },
+                      { key: 'remark', title: '备注', render: (row) => remarkText((row as unknown as FullMatrixDetailOrder).remark) },
+                    ]}
+                  />
+                </Panel>
+                <Panel title="计划明细" hint={`${detail.plans.length} 条`}>
+                  <DataTable
+                    ariaLabel="全盘透视计划明细"
+                    empty="本周期没有计划尾段"
+                    rows={detail.plans as unknown as Record<string, unknown>[]}
+                    columns={[
+                      { key: 'plan', title: '计划', render: (row) => (row as unknown as FullMatrixDetailPlan).planId },
+                      { key: 'planRange', title: '计划周期', render: (row) => displayDateRange((row as unknown as FullMatrixDetailPlan).planStartDate, (row as unknown as FullMatrixDetailPlan).planEndDate) },
+                      { key: 'periodRange', title: '本周期尾段', render: (row) => displayDateRange((row as unknown as FullMatrixDetailPlan).periodStart, (row as unknown as FullMatrixDetailPlan).periodEnd) },
+                      { key: 'planned', title: '计划吨数', render: (row) => `${ton((row as unknown as FullMatrixDetailPlan).periodPlannedQtyTon)} 吨` },
+                      { key: 'buffered', title: '安全计划', render: (row) => `${ton((row as unknown as FullMatrixDetailPlan).periodBufferedQtyTon)} 吨` },
+                    ]}
+                  />
+                </Panel>
+                <Panel title="库存明细" hint={`${detail.inventories.length} 条`}>
+                  <DataTable
+                    ariaLabel="全盘透视库存明细"
+                    empty="没有当前库存记录"
+                    rows={detail.inventories as unknown as Record<string, unknown>[]}
+                    columns={[
+                      { key: 'balanceDate', title: '库存日', render: (row) => displayDate((row as unknown as FullMatrixDetailInventory).balanceDate) },
+                      { key: 'onHand', title: '账面', render: (row) => `${ton((row as unknown as FullMatrixDetailInventory).onHandQtyTon)} 吨` },
+                      { key: 'available', title: '可用', render: (row) => `${ton((row as unknown as FullMatrixDetailInventory).availableQtyTon)} 吨` },
+                      { key: 'allocated', title: '已分配', render: (row) => `${ton((row as unknown as FullMatrixDetailInventory).allocatedQtyTon)} 吨` },
+                      { key: 'frozen', title: '冻结', render: (row) => `${ton((row as unknown as FullMatrixDetailInventory).frozenQtyTon)} 吨` },
+                      { key: 'source', title: '来源', render: (row) => statusText((row as unknown as FullMatrixDetailInventory).updateSource) },
+                    ]}
+                  />
+                </Panel>
+                <Panel title="入仓明细" hint={`${detail.shipments.length} 条`}>
+                  <DataTable
+                    ariaLabel="全盘透视入仓明细"
+                    empty="本周期没有入仓"
+                    rows={detail.shipments as unknown as Record<string, unknown>[]}
+                    columns={[
+                      { key: 'shipment', title: '船期', render: (row) => (row as unknown as FullMatrixDetailShipment).shipmentCode },
+                      { key: 'inbound', title: '入仓日', render: (row) => displayDate((row as unknown as FullMatrixDetailShipment).inboundDate) },
+                      { key: 'eta', title: 'ETA', render: (row) => displayDate((row as unknown as FullMatrixDetailShipment).eta) },
+                      { key: 'qty', title: '吨数', render: (row) => `${ton((row as unknown as FullMatrixDetailShipment).quantityTon)} 吨` },
+                      { key: 'status', title: '状态', render: (row) => statusText((row as unknown as FullMatrixDetailShipment).status) },
+                      { key: 'remark', title: '备注', render: (row) => remarkText((row as unknown as FullMatrixDetailShipment).remark) },
+                    ]}
+                  />
+                </Panel>
+              </>
+            ) : null}
             <div className="page-actions">
               <button className="secondary-button" type="button" onClick={() => onOpenShortage(cellContext(selected.row, selected.cell))}>
                 <ClipboardList size={15} />看补货清单

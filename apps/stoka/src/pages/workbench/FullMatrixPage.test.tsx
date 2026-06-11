@@ -86,7 +86,7 @@ const matrixResponse = {
         bufferedPlannedQtyTon: '360.000',
         uncoveredPlannedQtyTon: '220.000',
         projectedDemandQtyTon: '300.000',
-        shortageQtyTon: '100.000',
+        shortageQtyTon: '40.000',
         openAlertCount: 0,
         alertRiskLevel: null,
         riskLevel: 'P1',
@@ -99,6 +99,70 @@ const matrixResponse = {
   }],
   truncated: false,
   totalRowCount: 1,
+}
+
+const detailResponse = {
+  context: {
+    customerId: 'CUST-001',
+    productId: 'SKU-001',
+    warehouseId: 'WH-001',
+    from: '2026-06-01',
+    to: '2026-06-07',
+    today: '2026-06-01',
+  },
+  orders: [{
+    id: 'PICK-FULL-MATRIX-DETAIL',
+    outboundDate: '2026-06-02',
+    qtyTon: '50.000',
+    boxQty: 50,
+    status: 'posted',
+    source: 'manual',
+    remark: '门店补货',
+    createdAt: '2026-06-01T08:00:00.000Z',
+  }],
+  plans: [{
+    splitId: 'SPLIT-FULL-MATRIX-DETAIL',
+    planId: 'PLAN-FULL-MATRIX-DETAIL',
+    customerId: 'CUST-001',
+    warehouseId: 'WH-001',
+    productId: 'SKU-001',
+    planStartDate: '2026-06-01',
+    planEndDate: '2026-06-30',
+    lifecycleStatus: 'in_progress',
+    orderHorizon: 'current',
+    remainingStartDate: '2026-06-03',
+    remainingEndDate: '2026-06-30',
+    periodStart: '2026-06-03',
+    periodEnd: '2026-06-07',
+    periodPlannedQtyTon: '50.000',
+    periodBufferedQtyTon: '50.000',
+    splitQtyTon: '300.000',
+    bufferedQtyTon: '300.000',
+  }],
+  inventories: [{
+    id: 'INV-FULL-MATRIX-DETAIL',
+    onHandQtyTon: '200.000',
+    availableQtyTon: '185.000',
+    allocatedQtyTon: '10.000',
+    frozenQtyTon: '5.000',
+    safetyStockQtyTon: '0.000',
+    balanceDate: '2026-06-01',
+    updateSource: 'manual',
+    updateTime: '2026-06-01T08:00:00.000Z',
+    status: 'normal',
+  }],
+  shipments: [{
+    id: 'SHIP-FULL-MATRIX-DETAIL',
+    shipmentCode: 'SHIP-DETAIL-001',
+    inboundDate: '2026-06-05',
+    quantityTon: '80.000',
+    eta: '2026-06-03',
+    expectedWarehouseDate: '2026-06-05',
+    expectedAvailableDate: '2026-06-05',
+    status: 'planned',
+    remark: '已订舱',
+    updatedAt: '2026-06-01T08:00:00.000Z',
+  }],
 }
 
 describe('FullMatrixPage', () => {
@@ -148,7 +212,7 @@ describe('FullMatrixPage', () => {
     expect(within(demandCell).getByText('220')).toBeInTheDocument()
     expect(within(demandCell).getByText('期末')).toBeInTheDocument()
     expect(within(demandCell).getByText('-100')).toBeInTheDocument()
-    expect(within(demandCell).getByText('缺口')).toBeInTheDocument()
+    expect(within(demandCell).getByText('库存缺口')).toBeInTheDocument()
     expect(within(demandCell).getByText('100')).toBeInTheDocument()
     expect(demandCell).not.toHaveTextContent('期末余量')
     expect(demandCell).not.toHaveTextContent('预警')
@@ -240,6 +304,66 @@ describe('FullMatrixPage', () => {
     expect(within(projectedCell).getByText('80')).toBeInTheDocument()
     expect(within(projectedCell).getByText('计划')).toBeInTheDocument()
     expect(within(projectedCell).getByText('220')).toBeInTheDocument()
+  })
+
+  it('uses projected balance for the shortage metric instead of replenishment shortage rows', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(matrixResponse))
+
+    render(
+      <FullMatrixPage
+        data={data}
+        onOpenShortage={vi.fn()}
+        onOpenTrend={vi.fn()}
+        onOpenShipments={vi.fn()}
+      />,
+    )
+
+    await screen.findByRole('table', { name: '全盘透视矩阵' })
+    expect(screen.getByRole('option', { name: '库存缺口' })).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('指标'), { target: { value: 'shortage' } })
+
+    const shortageCell = screen.getByRole('button', { name: /塔斯汀.*库存缺口 100 吨/ })
+    expect(shortageCell).toHaveTextContent('100 吨')
+    expect(shortageCell).not.toHaveTextContent('40 吨')
+    expect(screen.getByText('主值：库存缺口 · 单位：吨')).toBeInTheDocument()
+  })
+
+  it('opens a matrix cell with source order plan inventory and inbound details', async () => {
+    const user = userEvent.setup()
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+      if (url.startsWith('/api/inspection/full-matrix-detail')) return jsonResponse(detailResponse)
+      return jsonResponse(matrixResponse)
+    })
+
+    render(
+      <FullMatrixPage
+        data={data}
+        onOpenShortage={vi.fn()}
+        onOpenTrend={vi.fn()}
+        onOpenShipments={vi.fn()}
+      />,
+    )
+
+    const table = await screen.findByRole('table', { name: '全盘透视矩阵' })
+    await user.click(within(table).getByRole('button', { name: /塔斯汀.*客户需求 300 吨/ }))
+
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.some(([input]) => String(input).startsWith('/api/inspection/full-matrix-detail?'))).toBe(true)
+    })
+
+    expect(screen.getByRole('heading', { name: '订单明细' })).toBeInTheDocument()
+    expect(screen.getByText('2026/06/02')).toBeInTheDocument()
+    expect(screen.getByText('门店补货')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '计划明细' })).toBeInTheDocument()
+    expect(screen.getByText('PLAN-FULL-MATRIX-DETAIL')).toBeInTheDocument()
+    expect(screen.getByText('2026/06/03 至 2026/06/07')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '库存明细' })).toBeInTheDocument()
+    expect(screen.getByText('185 吨')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '入仓明细' })).toBeInTheDocument()
+    expect(screen.getByText('SHIP-DETAIL-001')).toBeInTheDocument()
+    expect(screen.getByText('已订舱')).toBeInTheDocument()
   })
 
   it('uses explicit choice menus for customer product and warehouse filters', async () => {

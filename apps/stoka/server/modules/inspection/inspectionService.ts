@@ -46,6 +46,43 @@ type FullMatrixInventoryRow = RowMeta & {
   current_inventory_qty_ton: string
 }
 
+type FullMatrixDetailOrderRow = {
+  id: string
+  outbound_date: unknown
+  qty_ton: string
+  box_qty: number
+  status: string
+  source: string
+  remark: string | null
+  created_at: unknown
+}
+
+type FullMatrixDetailInventoryRow = {
+  id: string
+  on_hand_qty_ton: string
+  available_qty_ton: string
+  allocated_qty_ton: string
+  frozen_qty_ton: string
+  safety_stock_qty_ton: string
+  balance_date: unknown
+  update_source: string
+  update_time: unknown
+  status: string
+}
+
+type FullMatrixDetailShipmentRow = {
+  id: string
+  shipment_code: string
+  quantity_ton: string
+  eta: unknown
+  expected_warehouse_date: unknown
+  expected_available_date: unknown
+  inbound_date: unknown
+  status: string
+  remark: string | null
+  updated_at: unknown
+}
+
 type FullMatrixAlertRow = {
   id: string
   customer_id: string | null
@@ -291,6 +328,14 @@ function requiredDate(value: unknown, label: string) {
   return text
 }
 
+function requiredText(value: unknown, label: string) {
+  const text = String(value ?? '').trim()
+  if (!text) {
+    badRequest(`请选择${label}`)
+  }
+  return text
+}
+
 // 观察日决定计划生命周期与接管截断；默认取服务端当天，测试与复盘可显式传入。
 function observationDate(value: unknown) {
   if (value === undefined || value === null || value === '') return currentDate()
@@ -432,6 +477,151 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
       ? null
       : '当前时间段没有期初库存快照，库存余量以当前库存倒推，仅供参考',
     points,
+  }
+}
+
+export async function getFullMatrixDetail(pool: Queryable, query: Record<string, unknown>) {
+  const customerId = requiredText(query.customerId, '客户')
+  const productId = requiredText(query.productId, '产品')
+  const warehouseId = requiredText(query.warehouseId, '大仓')
+  const from = requiredDate(query.from, '开始日期')
+  const to = requiredDate(query.to, '结束日期')
+  const today = observationDate(query.today)
+
+  if (daysBetween(from, to) < 0) {
+    badRequest('结束日期不能早于开始日期')
+  }
+
+  const binding = await pool.query(
+    `select 1
+     from product_customer_bindings
+     where customer_id = $1 and product_id = $2`,
+    [customerId, productId],
+  )
+  if (binding.rowCount === 0) {
+    badRequest('该客户未供应该产品')
+  }
+
+  const orders = await pool.query<FullMatrixDetailOrderRow>(
+    `select id, outbound_date, qty_ton, box_qty, status, source, remark, created_at
+     from actual_pickups
+     where customer_id = $1
+       and product_id = $2
+       and warehouse_id = $3
+       and status = 'posted'
+       and outbound_date >= $4
+       and outbound_date <= $5
+     order by outbound_date, created_at, id`,
+    [customerId, productId, warehouseId, from, to],
+  )
+
+  const planRows = await listPlanSupplyInputs(pool, {
+    today,
+    customerId,
+    productId,
+    warehouseId,
+    validOnly: true,
+  })
+  const plans = planRows.flatMap((row) => {
+    if (!row.remainingStartDate || !row.remainingEndDate) return []
+    const totalDays = daysBetween(row.planStartDate, row.planEndDate) + 1
+    if (totalDays <= 0) return []
+    const start = row.remainingStartDate > from ? row.remainingStartDate : from
+    const end = row.remainingEndDate < to ? row.remainingEndDate : to
+    if (end < start) return []
+    const segmentDays = daysBetween(start, end) + 1
+    const splitRate = row.splitQtyTon / totalDays
+    const bufferedRate = row.bufferedQtyTon / totalDays
+    return [{
+      splitId: row.splitId,
+      planId: row.planId,
+      customerId: row.customerId,
+      warehouseId: row.warehouseId,
+      productId: row.productId,
+      planStartDate: row.planStartDate,
+      planEndDate: row.planEndDate,
+      lifecycleStatus: row.lifecycleStatus,
+      orderHorizon: row.horizon,
+      remainingStartDate: row.remainingStartDate,
+      remainingEndDate: row.remainingEndDate,
+      periodStart: start,
+      periodEnd: end,
+      periodPlannedQtyTon: toFixedTon(splitRate * segmentDays),
+      periodBufferedQtyTon: toFixedTon(bufferedRate * segmentDays),
+      splitQtyTon: toFixedTon(row.splitQtyTon),
+      bufferedQtyTon: toFixedTon(row.bufferedQtyTon),
+    }]
+  })
+
+  const inventories = await pool.query<FullMatrixDetailInventoryRow>(
+    `select id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton, frozen_qty_ton,
+            safety_stock_qty_ton, balance_date, update_source, update_time, status
+     from inventories
+     where product_id = $1
+       and warehouse_id = $2
+       and status = 'normal'
+     order by update_time desc, id`,
+    [productId, warehouseId],
+  )
+
+  const shipments = await pool.query<FullMatrixDetailShipmentRow>(
+    `select id, shipment_code, quantity_ton, eta, expected_warehouse_date, expected_available_date,
+            coalesce(expected_warehouse_date, expected_available_date) as inbound_date,
+            status, remark, updated_at
+     from shipments
+     where product_id = $1
+       and target_warehouse_id = $2
+       and status not in ('cancelled', 'deleted')
+       and coalesce(expected_warehouse_date, expected_available_date) >= $3
+       and coalesce(expected_warehouse_date, expected_available_date) <= $4
+     order by coalesce(expected_warehouse_date, expected_available_date), shipment_code, id`,
+    [productId, warehouseId, from, to],
+  )
+
+  return {
+    context: {
+      customerId,
+      productId,
+      warehouseId,
+      from,
+      to,
+      today,
+    },
+    orders: orders.rows.map((row) => ({
+      id: row.id,
+      outboundDate: dateOnly(row.outbound_date),
+      qtyTon: toFixedTon(toNumber(row.qty_ton)),
+      boxQty: Number(row.box_qty),
+      status: row.status,
+      source: row.source,
+      remark: row.remark,
+      createdAt: row.created_at,
+    })),
+    plans,
+    inventories: inventories.rows.map((row) => ({
+      id: row.id,
+      onHandQtyTon: toFixedTon(toNumber(row.on_hand_qty_ton)),
+      availableQtyTon: toFixedTon(toNumber(row.available_qty_ton)),
+      allocatedQtyTon: toFixedTon(toNumber(row.allocated_qty_ton)),
+      frozenQtyTon: toFixedTon(toNumber(row.frozen_qty_ton)),
+      safetyStockQtyTon: toFixedTon(toNumber(row.safety_stock_qty_ton)),
+      balanceDate: row.balance_date ? dateOnly(row.balance_date) : null,
+      updateSource: row.update_source,
+      updateTime: row.update_time,
+      status: row.status,
+    })),
+    shipments: shipments.rows.map((row) => ({
+      id: row.id,
+      shipmentCode: row.shipment_code,
+      inboundDate: dateOnly(row.inbound_date),
+      quantityTon: toFixedTon(toNumber(row.quantity_ton)),
+      eta: row.eta ? dateOnly(row.eta) : null,
+      expectedWarehouseDate: row.expected_warehouse_date ? dateOnly(row.expected_warehouse_date) : null,
+      expectedAvailableDate: dateOnly(row.expected_available_date),
+      status: row.status,
+      remark: row.remark,
+      updatedAt: row.updated_at,
+    })),
   }
 }
 

@@ -113,6 +113,106 @@ describe('full matrix inspection', () => {
     expect(cell.projectedBalanceQtyTon).toBe('90.000')
   })
 
+  it('returns source details for a full matrix period cell', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await pool.query('delete from actual_pickups')
+    await pool.query('delete from shipments')
+    await pool.query('delete from inventories')
+    await pool.query('delete from customer_plans')
+
+    await agent
+      .post('/api/customer-plans')
+      .send({
+        id: 'PLAN-FULL-MATRIX-DETAIL',
+        customerId: 'CUST-001',
+        productId: 'SKU-001',
+        planStartDate: '2026-06-01',
+        planEndDate: '2026-06-30',
+        totalQtyTon: 300,
+        planningBufferPct: 100,
+        splits: [{ warehouseId: 'WH-001', splitQtyTon: 300 }],
+      })
+      .expect(201)
+
+    await agent
+      .post('/api/inventories')
+      .send({
+        id: 'INV-FULL-MATRIX-DETAIL',
+        warehouseId: 'WH-001',
+        productId: 'SKU-001',
+        onHandQtyTon: 200,
+        allocatedQtyTon: 10,
+        frozenQtyTon: 5,
+      })
+      .expect(201)
+
+    await pool.query(
+      `insert into actual_pickups
+       (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, remark)
+       values ('PICK-FULL-MATRIX-DETAIL', 'CUST-001', 'WH-001', 'SKU-001', '2026-06-02', '50.000', 50, 'posted', '门店补货')`,
+    )
+    await pool.query(
+      `insert into shipments
+       (id, shipment_code, product_id, quantity_ton, destination_port, target_warehouse_id,
+        eta, expected_warehouse_date, expected_available_date, status, remark)
+       values ('SHIP-FULL-MATRIX-DETAIL', 'SHIP-DETAIL-001', 'SKU-001', '80.000', '南沙',
+        'WH-001', '2026-06-03', '2026-06-05', '2026-06-05', 'planned', '已订舱')`,
+    )
+
+    const response = await agent
+      .get('/api/inspection/full-matrix-detail?customerId=CUST-001&productId=SKU-001&warehouseId=WH-001&from=2026-06-01&to=2026-06-07&today=2026-06-01')
+      .expect(200)
+
+    expect(response.body.orders).toEqual([
+      expect.objectContaining({
+        id: 'PICK-FULL-MATRIX-DETAIL',
+        outboundDate: '2026-06-02',
+        qtyTon: '50.000',
+        remark: '门店补货',
+      }),
+    ])
+    expect(response.body.plans).toEqual([
+      expect.objectContaining({
+        planId: 'PLAN-FULL-MATRIX-DETAIL',
+        splitId: expect.any(String),
+        planStartDate: '2026-06-01',
+        planEndDate: '2026-06-30',
+        remainingStartDate: '2026-06-03',
+        periodPlannedQtyTon: '50.000',
+        periodBufferedQtyTon: '50.000',
+      }),
+    ])
+    expect(response.body.inventories).toEqual([
+      expect.objectContaining({
+        id: 'INV-FULL-MATRIX-DETAIL',
+        onHandQtyTon: '200.000',
+        availableQtyTon: '185.000',
+        allocatedQtyTon: '10.000',
+        frozenQtyTon: '5.000',
+      }),
+    ])
+    expect(response.body.shipments).toEqual([
+      expect.objectContaining({
+        id: 'SHIP-FULL-MATRIX-DETAIL',
+        shipmentCode: 'SHIP-DETAIL-001',
+        inboundDate: '2026-06-05',
+        quantityTon: '80.000',
+        remark: '已订舱',
+      }),
+    ])
+  })
+
+  it('rejects full matrix details for products the customer does not supply', async () => {
+    const { app } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await agent
+      .get('/api/inspection/full-matrix-detail?customerId=CUST-001&productId=SKU-002&warehouseId=WH-001&from=2026-06-01&to=2026-06-07')
+      .expect(400, { message: '该客户未供应该产品' })
+  })
+
   it('counts customerless alerts once in summary even when they affect multiple customer rows', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
