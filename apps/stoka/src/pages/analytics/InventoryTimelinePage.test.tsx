@@ -237,7 +237,7 @@ describe('InventoryTrendChartInteraction', () => {
       ],
     }))
 
-    render(
+    const { container } = render(
       <InventoryTimelinePage
         data={data}
         initialContext={{
@@ -258,6 +258,9 @@ describe('InventoryTrendChartInteraction', () => {
       expect(screen.getByText('日期：2026/06/02')).toBeInTheDocument()
       expect(screen.getByText('预测库存余量: 16.000 吨')).toBeInTheDocument()
     })
+    const activeMarker = container.querySelector('.trend-chart__active-date-line')
+    expect(activeMarker?.tagName.toLowerCase()).toBe('line')
+    expect(container.querySelector('.trend-chart__active-band')).not.toBeInTheDocument()
   })
 
   it('marks stockout windows directly on the trend chart', async () => {

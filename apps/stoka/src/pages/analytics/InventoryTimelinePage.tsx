@@ -473,19 +473,13 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
                 )
               })}
               {selectedPointInfo ? (
-                (() => {
-                  const width = Math.max(Math.min(chartXStep(chartBalancePoints.length), 42), 8)
-                  return (
-                    <rect
-                      x={centeredChartX(selectedPointInfo.x, width)}
-                      y={CHART.balanceTop}
-                      width={width}
-                      height={CHART.demandBottom - CHART.balanceTop}
-                      rx="7"
-                      className={selectedPointInfo.isStockout ? 'trend-chart__active-band trend-chart__active-band--danger' : 'trend-chart__active-band'}
-                    />
-                  )
-                })()
+                <line
+                  x1={selectedPointInfo.x}
+                  y1={CHART.balanceTop}
+                  x2={selectedPointInfo.x}
+                  y2={CHART.demandBottom}
+                  className={selectedPointInfo.isStockout ? 'trend-chart__active-date-line trend-chart__active-date-line--danger' : 'trend-chart__active-date-line'}
+                />
               ) : null}
               {chartBalancePoints.length > 0 ? (
                 <path
@@ -568,6 +562,7 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
                     width={width}
                     height={CHART.demandBottom - CHART.balanceTop}
                     fill="transparent"
+                    className="trend-chart__date-hit-area"
                     tabIndex={0}
                     aria-label={`${displayDate(point.date)} 库存走势`}
                     onMouseEnter={() => setActivePointIndex(index)}
