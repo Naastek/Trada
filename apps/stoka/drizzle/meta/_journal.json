@@ -176,6 +176,13 @@
       "when": 1781090000000,
       "tag": "0024_default_managed_customers",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1781168400000,
+      "tag": "0025_remove_shipment_vessel_code",
+      "breakpoints": true
     }
   ]
 }

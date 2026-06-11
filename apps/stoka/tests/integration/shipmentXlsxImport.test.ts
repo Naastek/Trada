@@ -40,7 +40,6 @@ async function shipmentWorkbook(rows: unknown[][]): Promise<Buffer> {
   const sheet = workbook.addWorksheet('未来供应')
   sheet.addRow([
     '供应编号',
-    '船只编号',
     '到港港口',
     '目标仓库',
     '产品名称',
@@ -90,7 +89,6 @@ describe('shipment xlsx import', () => {
 
     expect(visibleHeaders(workbook.worksheets[0]!)).toEqual([
       '供应编号',
-      '船只编号',
       '到港港口',
       '目标仓库',
       '产品名称',
@@ -178,7 +176,6 @@ describe('shipment xlsx import', () => {
       .post('/api/shipments')
       .send({
         shipmentCode: 'SUP-XLSX-ID',
-        vesselCode: 'VESSEL-XLSX-ID',
         origin: '印尼',
         targetWarehouseId: 'WH-001',
         productId: 'SKU-001',
@@ -193,7 +190,6 @@ describe('shipment xlsx import', () => {
     const workbook = await shipmentWorkbook([
       [
         'SUP-XLSX-ID',
-        'VESSEL-XLSX-ID',
         '上海',
         '上海仓',
         '土维艺起酥油',
@@ -208,7 +204,6 @@ describe('shipment xlsx import', () => {
       ],
       [
         '',
-        'VESSEL-XLSX-NEW',
         '上海',
         '上海仓',
         '土维艺起酥油',
@@ -237,12 +232,15 @@ describe('shipment xlsx import', () => {
     const rows = await pool.query<{ shipment_code: string; quantity_ton: string; remark: string | null }>(
       `select shipment_code, quantity_ton, remark
        from shipments
-       where vessel_code in ('VESSEL-XLSX-ID', 'VESSEL-XLSX-NEW')
-       order by vessel_code`,
+       where shipment_code = 'SUP-XLSX-ID'
+          or remark = '新增'
+       order by eta`,
     )
     expect(rows.rows).toHaveLength(2)
+    expect(rows.rows[0].shipment_code).toBe('SUP-XLSX-ID')
     expect(Number(rows.rows[0].quantity_ton)).toBe(12)
     expect(rows.rows[0].remark).toBe('按编号更新')
+    expect(rows.rows[1].shipment_code).toMatch(/^SUP-\d{8}-\d{3}$/)
     expect(Number(rows.rows[1].quantity_ton)).toBe(20)
     expect(rows.rows[1].remark).toBe('新增')
   })
@@ -259,7 +257,6 @@ describe('shipment xlsx import', () => {
       .post('/api/shipments')
       .send({
         shipmentCode: 'SUP-DUP-SHIPMENT',
-        vesselCode: 'VESSEL-DUP-SHIPMENT',
         origin: '印尼',
         targetWarehouseId: 'WH-001',
         productId: 'SKU-DUP-SHIPMENT',
@@ -274,14 +271,14 @@ describe('shipment xlsx import', () => {
     const response = await agent.get('/api/shipments/template').buffer(true).parse(parseBinary).expect(200)
     const workbook = await loadWorkbook(response.body)
     const sheet = workbook.worksheets[0]
-    expect(sheet.getColumn(14).hidden).toBe(true)
-    expect(sheet.getRow(1).getCell(14).value).toBe('产品系统ID')
+    expect(sheet.getColumn(13).hidden).toBe(true)
+    expect(sheet.getRow(1).getCell(13).value).toBe('产品系统ID')
     let foundDuplicateProductRow = false
     for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber += 1) {
       const row = sheet.getRow(rowNumber)
-      if (row.getCell(1).value === 'SUP-DUP-SHIPMENT' && row.getCell(14).value === 'SKU-DUP-SHIPMENT') {
-        row.getCell(6).value = 14
-        row.getCell(13).value = '隐藏 ID 回传'
+      if (row.getCell(1).value === 'SUP-DUP-SHIPMENT' && row.getCell(13).value === 'SKU-DUP-SHIPMENT') {
+        row.getCell(5).value = 14
+        row.getCell(12).value = '隐藏 ID 回传'
         foundDuplicateProductRow = true
         break
       }
@@ -309,7 +306,6 @@ describe('shipment xlsx import', () => {
       .post('/api/shipments')
       .send({
         shipmentCode: 'SUP-XLSX-BKEY',
-        vesselCode: 'VESSEL-XLSX-BKEY',
         origin: '印尼',
         targetWarehouseId: 'WH-001',
         productId: 'SKU-001',
@@ -324,7 +320,6 @@ describe('shipment xlsx import', () => {
     const workbook = await shipmentWorkbook([
       [
         '',
-        'VESSEL-XLSX-BKEY',
         '上海',
         '上海仓',
         '土维艺起酥油',
@@ -347,8 +342,7 @@ describe('shipment xlsx import', () => {
               max(quantity_ton)::text as qty,
               max(remark) as remark
        from shipments
-       where vessel_code = 'VESSEL-XLSX-BKEY'
-         and product_id = 'SKU-001'
+       where product_id = 'SKU-001'
          and target_warehouse_id = 'WH-001'
          and eta = '2026-09-01'`,
     )
@@ -365,7 +359,6 @@ describe('shipment xlsx import', () => {
       .post('/api/shipments')
       .send({
         shipmentCode: 'SUP-XLSX-OLD-CODE',
-        vesselCode: 'VESSEL-XLSX-RECODE',
         origin: '印尼',
         targetWarehouseId: 'WH-001',
         productId: 'SKU-001',
@@ -380,7 +373,6 @@ describe('shipment xlsx import', () => {
     const workbook = await shipmentWorkbook([
       [
         'SUP-XLSX-NEW-CODE',
-        'VESSEL-XLSX-RECODE',
         '上海',
         '上海仓',
         '土维艺起酥油',
@@ -409,8 +401,7 @@ describe('shipment xlsx import', () => {
               quantity_ton::text as qty,
               remark
        from shipments
-       where vessel_code = 'VESSEL-XLSX-RECODE'
-         and product_id = 'SKU-001'
+       where product_id = 'SKU-001'
          and target_warehouse_id = 'WH-001'
          and eta = '2026-09-10'`,
     )

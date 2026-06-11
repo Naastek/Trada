@@ -347,7 +347,6 @@ export const shipments = pgTable(
   {
     id: text('id').primaryKey(),
     shipmentCode: text('shipment_code').notNull().unique(),
-    vesselCode: text('vessel_code').notNull().default('未设置'),
     productId: text('product_id')
       .notNull()
       .references(() => products.id),

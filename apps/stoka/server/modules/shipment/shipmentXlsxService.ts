@@ -6,7 +6,6 @@ import { createShipment, updateShipment } from './shipmentService.js'
 
 const headers = [
   '供应编号',
-  '船只编号',
   '到港港口',
   '目标仓库',
   '产品名称',
@@ -40,7 +39,6 @@ type WarehouseMaster = {
 type ShipmentMaster = {
   id: string
   shipment_code: string
-  vessel_code: string
   product_id: string
   product_code: string
   target_warehouse_id: string
@@ -66,7 +64,6 @@ type ParsedRow = {
   existingId: string | null
   mode: 'create' | 'update'
   shipmentCode: string
-  vesselCode: string
   origin: string
   destinationPort: string
   product: ProductMaster
@@ -102,7 +99,6 @@ export type ShipmentImportPreview = {
     rowNumber: number
     mode: 'create' | 'update'
     shipmentCode: string
-    vesselCode: string
     warehouseName: string
     productName: string
     eta: string
@@ -173,8 +169,8 @@ function shipmentDate(value: string | Date | null): string {
   return dateText(value) ?? ''
 }
 
-function businessKey(vesselCode: string, productCode: string, warehouseId: string, eta: string) {
-  return `${vesselCode.trim()}\u0000${productCode.trim()}\u0000${warehouseId}\u0000${eta}`
+function businessKey(productCode: string, warehouseId: string, eta: string) {
+  return `${productCode.trim()}\u0000${warehouseId}\u0000${eta}`
 }
 
 function productIdKey(productId: string) {
@@ -223,7 +219,6 @@ export async function createShipmentTemplateWorkbook(pool: Queryable): Promise<B
   for (const row of shipments) {
     sheet.addRow([
       row.shipment_code,
-      row.vessel_code,
       row.destination_port,
       row.warehouse_name,
       row.product_name,
@@ -277,7 +272,7 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
   const shipmentByCode = new Map(shipments.map((row) => [row.shipment_code.trim(), row]))
   const shipmentsByBusinessKey = new Map<string, ShipmentMaster[]>()
   for (const shipment of shipments) {
-    const key = businessKey(shipment.vessel_code, shipment.product_code, shipment.target_warehouse_id, shipmentDate(shipment.eta))
+    const key = businessKey(shipment.product_code, shipment.target_warehouse_id, shipmentDate(shipment.eta))
     shipmentsByBusinessKey.set(key, [...(shipmentsByBusinessKey.get(key) ?? []), shipment])
   }
 
@@ -312,24 +307,22 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
   for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber += 1) {
     const row = sheet.getRow(rowNumber)
     const shipmentCode = cellText(row.getCell(headerMap.get('供应编号') ?? 1))
-    const vesselCode = cellText(row.getCell(headerMap.get('船只编号') ?? 2))
     const origin = '印尼'
-    const destinationPort = cellText(row.getCell(headerMap.get('到港港口') ?? 3))
-    const targetWarehouseName = cellText(row.getCell(headerMap.get('目标仓库') ?? 4))
-    const productName = cellText(row.getCell(headerMap.get('产品名称') ?? 5))
-    const quantityTon = positiveQuantity(row.getCell(headerMap.get('数量吨') ?? 6))
-    const eta = optionalDate(row.getCell(headerMap.get('预计到港日期') ?? 7))
-    const arrivalDelayDays = nonNegativeInteger(row.getCell(headerMap.get('可能延迟到港天数') ?? 8))
-    const customsDays = nonNegativeInteger(row.getCell(headerMap.get('清关时间天数') ?? 9))
-    const customsInspectionDays = nonNegativeInteger(row.getCell(headerMap.get('海关抽检查验天数') ?? 10))
-    const ciqDays = nonNegativeInteger(row.getCell(headerMap.get('CIQ 发证过程天数') ?? 11))
-    const portToWarehouseDays = nonNegativeInteger(row.getCell(headerMap.get('港口运输入仓天数') ?? 12))
-    const remark = cellText(row.getCell(headerMap.get('备注') ?? 13))
+    const destinationPort = cellText(row.getCell(headerMap.get('到港港口') ?? 2))
+    const targetWarehouseName = cellText(row.getCell(headerMap.get('目标仓库') ?? 3))
+    const productName = cellText(row.getCell(headerMap.get('产品名称') ?? 4))
+    const quantityTon = positiveQuantity(row.getCell(headerMap.get('数量吨') ?? 5))
+    const eta = optionalDate(row.getCell(headerMap.get('预计到港日期') ?? 6))
+    const arrivalDelayDays = nonNegativeInteger(row.getCell(headerMap.get('可能延迟到港天数') ?? 7))
+    const customsDays = nonNegativeInteger(row.getCell(headerMap.get('清关时间天数') ?? 8))
+    const customsInspectionDays = nonNegativeInteger(row.getCell(headerMap.get('海关抽检查验天数') ?? 9))
+    const ciqDays = nonNegativeInteger(row.getCell(headerMap.get('CIQ 发证过程天数') ?? 10))
+    const portToWarehouseDays = nonNegativeInteger(row.getCell(headerMap.get('港口运输入仓天数') ?? 11))
+    const remark = cellText(row.getCell(headerMap.get('备注') ?? 12))
     const productId = productIdColumn ? cellText(row.getCell(productIdColumn)) : ''
 
     if (
       !shipmentCode &&
-      !vesselCode &&
       !destinationPort &&
       !targetWarehouseName &&
       !productName &&
@@ -370,10 +363,6 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
       errors.push({ rowNumber, message: '目标仓库不属于系统启用仓库' })
       continue
     }
-    if (!vesselCode) {
-      errors.push({ rowNumber, message: '船只编号必填' })
-      continue
-    }
     if (quantityTon === null || quantityTon === 'invalid') {
       errors.push({ rowNumber, message: '数量吨必须是大于 0 的数字' })
       continue
@@ -387,12 +376,12 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
       continue
     }
 
-    const key = businessKey(vesselCode, product.product_code, warehouse.id, eta)
+    const key = businessKey(product.product_code, warehouse.id, eta)
     const existingByKey = shipmentsByBusinessKey.get(key) ?? []
     const existingByCode = shipmentCode ? shipmentByCode.get(shipmentCode) : null
     const existingId = existingByCode?.id ?? (existingByKey.length === 1 ? existingByKey[0].id : null)
     if (!existingByCode && existingByKey.length > 1) {
-      errors.push({ rowNumber, message: '同一船只、产品、目标仓库和预计到港日期匹配多条记录，请填写供应编号' })
+      errors.push({ rowNumber, message: '同一产品、目标仓库和预计到港日期匹配多条记录，请填写供应编号' })
       continue
     }
     if (shipmentCode) {
@@ -403,7 +392,7 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
       seenShipmentCodes.add(shipmentCode)
     } else {
       if (seenBusinessKeys.has(key)) {
-        errors.push({ rowNumber, message: '同一船只、产品、目标仓库和预计到港日期在模板中重复出现' })
+        errors.push({ rowNumber, message: '同一产品、目标仓库和预计到港日期在模板中重复出现' })
         continue
       }
       seenBusinessKeys.add(key)
@@ -414,7 +403,6 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
       existingId,
       mode: existingId ? 'update' : 'create',
       shipmentCode,
-      vesselCode,
       origin,
       destinationPort: destinationPort || warehouse.port_name,
       product,
@@ -447,7 +435,6 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
 function payload(row: ParsedRow) {
   return {
     shipmentCode: row.shipmentCode,
-    vesselCode: row.vesselCode,
     origin: row.origin,
     destinationPort: row.destinationPort,
     targetWarehouseId: row.warehouse.id,
@@ -468,7 +455,6 @@ function previewRow(row: ParsedRow) {
     rowNumber: row.rowNumber,
     mode: row.mode,
     shipmentCode: row.shipmentCode,
-    vesselCode: row.vesselCode,
     warehouseName: row.warehouse.warehouse_name,
     productName: row.product.product_name,
     eta: row.eta,

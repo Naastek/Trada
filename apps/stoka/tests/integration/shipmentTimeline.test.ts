@@ -54,7 +54,6 @@ describe('shipment timeline', () => {
       .send({
         id: 'SHIP-TIMELINE-001',
         shipmentCode: 'SHIP-TIMELINE-001',
-        vesselCode: 'VESSEL-TIMELINE-001',
         productId: 'SKU-001',
         quantityTon: '16.000',
         targetWarehouseId: 'WH-001',
@@ -107,7 +106,6 @@ describe('shipment timeline', () => {
       .send({
         id: 'SHIP-REMINDER-001',
         shipmentCode: 'SHIP-REMINDER-001',
-        vesselCode: 'VESSEL-REMINDER-001',
         productId: 'SKU-001',
         quantityTon: '16.000',
         targetWarehouseId: 'WH-001',

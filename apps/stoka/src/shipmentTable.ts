@@ -1,7 +1,7 @@
 import { dateOnly } from './utils/format'
 
 export type ShipmentSortField =
-  | 'vessel'
+  | 'supply'
   | 'product'
   | 'quantity'
   | 'destination'
@@ -13,7 +13,7 @@ export type ShipmentSortField =
 export type ShipmentSortDirection = 'asc' | 'desc'
 
 export type ShipmentTableRow = {
-  vessel_code: string
+  shipment_code: string
   product_id: string
   quantity_ton: string
   target_warehouse_id: string
@@ -27,7 +27,7 @@ export type ShipmentTableRow = {
 }
 
 export type ShipmentTableFilters = {
-  vesselCode: string
+  supplyCode: string
   productId: string
   destinationPort: string
   warehouseId: string
@@ -45,7 +45,7 @@ export function filterAndSortShipmentRows<T extends ShipmentTableRow>(
 ): T[] {
   const { filters, sort } = options
   const filteredRows = rows.filter((row) => {
-    if (filters.vesselCode && row.vessel_code !== filters.vesselCode) return false
+    if (filters.supplyCode && row.shipment_code !== filters.supplyCode) return false
     if (filters.productId && row.product_id !== filters.productId) return false
     if (filters.destinationPort && row.destination_port !== filters.destinationPort) return false
     if (filters.warehouseId && row.target_warehouse_id !== filters.warehouseId) return false
@@ -81,11 +81,11 @@ function compareShipmentRows<T extends ShipmentTableRow>(a: T, b: T, sort: Shipm
 }
 
 function valueForSort(row: ShipmentTableRow, field: ShipmentSortField): string {
-  if (field === 'vessel') return row.vessel_code
+  if (field === 'supply') return row.shipment_code
   if (field === 'product') return row.product_name
   if (field === 'destination') return row.destination_port
   if (field === 'warehouse') return row.warehouse_name
-  return row.vessel_code
+  return row.shipment_code
 }
 
 function compareNumberValues(a: string | number | null | undefined, b: string | number | null | undefined, direction: ShipmentSortDirection): number {

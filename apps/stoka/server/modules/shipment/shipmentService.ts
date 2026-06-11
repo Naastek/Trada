@@ -44,6 +44,27 @@ function optionalText(value: unknown): string | null {
   return text || null
 }
 
+function currentLocalDateCompact(): string {
+  const date = new Date()
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}${month}${day}`
+}
+
+async function generateShipmentCode(pool: Queryable): Promise<string> {
+  const prefix = `SUP-${currentLocalDateCompact()}-`
+  const existing = await pool.query<{ shipment_code: string }>(
+    'select shipment_code from shipments where shipment_code like $1',
+    [`${prefix}%`],
+  )
+  const maxSequence = existing.rows.reduce((max, row) => {
+    const suffix = row.shipment_code.slice(prefix.length)
+    return /^\d+$/.test(suffix) ? Math.max(max, Number(suffix)) : max
+  }, 0)
+  return `${prefix}${String(maxSequence + 1).padStart(3, '0')}`
+}
+
 function dayCount(value: unknown, fallback: number): number {
   if (value === undefined || value === null || String(value).trim() === '') {
     if (!Number.isInteger(fallback) || fallback < 0) {
@@ -122,7 +143,7 @@ export async function calculateExpectedAvailableDate(pool: Queryable, input: Rec
 
 export async function createShipment(pool: Queryable, userId: string | undefined, input: Record<string, unknown>) {
   const id = String(input.id || createId('SHIP'))
-  const shipmentCode = String(input.shipmentCode || id)
+  const shipmentCode = optionalText(input.shipmentCode) ?? (await generateShipmentCode(pool))
   const productId = String(input.productId)
   const targetWarehouseId = String(input.targetWarehouseId)
   await assertProductActive(pool, productId)
@@ -132,7 +153,6 @@ export async function createShipment(pool: Queryable, userId: string | undefined
   const payload = {
     id,
     shipmentCode,
-    vesselCode: String(input.vesselCode || shipmentCode),
     productId,
     quantityTon: positiveQuantityTon(input.quantityTon),
     origin,
@@ -154,16 +174,15 @@ export async function createShipment(pool: Queryable, userId: string | undefined
   }
   await pool.query(
     `insert into shipments
-      (id, shipment_code, vessel_code, product_id, quantity_ton, origin, destination_port, target_warehouse_id,
+      (id, shipment_code, product_id, quantity_ton, origin, destination_port, target_warehouse_id,
        eta, arrival_delay_days, customs_days, customs_inspection_days, ciq_days, port_to_warehouse_days,
        expected_arrival_date, expected_customs_complete_date, expected_customs_inspection_complete_date,
        expected_ciq_certification_date, expected_warehouse_date, expected_available_date, remark)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
-             $15, $16, $17, $18, $19, $20, $21)`,
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
+             $14, $15, $16, $17, $18, $19, $20)`,
     [
       payload.id,
       payload.shipmentCode,
-      payload.vesselCode,
       payload.productId,
       payload.quantityTon,
       payload.origin,
@@ -197,9 +216,9 @@ export async function updateShipment(
   const current = await pool.query<Record<string, string | number | null>>('select * from shipments where id = $1', [id])
   const oldValue = current.rows[0]
   if (!oldValue) notFound('未来供应记录不存在')
+  const nextShipmentCode = optionalText(input.shipmentCode) ?? String(oldValue.shipment_code)
   const merged = {
-    shipmentCode: input.shipmentCode ?? oldValue.shipment_code,
-    vesselCode: input.vesselCode ?? oldValue.vessel_code,
+    shipmentCode: nextShipmentCode,
     productId: input.productId ?? oldValue.product_id,
     quantityTon: input.quantityTon ?? oldValue.quantity_ton,
     origin: oldValue.origin,
@@ -219,7 +238,6 @@ export async function updateShipment(
   const payload = {
     id,
     shipmentCode: String(merged.shipmentCode),
-    vesselCode: String(merged.vesselCode || merged.shipmentCode),
     productId: String(merged.productId),
     quantityTon: positiveQuantityTon(merged.quantityTon),
     origin: merged.origin ? String(merged.origin) : null,
@@ -242,36 +260,34 @@ export async function updateShipment(
   await pool.query(
     `update shipments
      set shipment_code = $2,
-         vessel_code = $3,
-         product_id = $4,
-         quantity_ton = $5,
-         origin = $6,
-         destination_port = $7,
-         target_warehouse_id = $8,
+         product_id = $3,
+         quantity_ton = $4,
+         origin = $5,
+         destination_port = $6,
+         target_warehouse_id = $7,
          planned_production_date = null,
          production_finish_date = null,
          etd = null,
          atd = null,
-         eta = $9,
+         eta = $8,
          ata = null,
-         arrival_delay_days = $10,
-         customs_days = $11,
-         customs_inspection_days = $12,
-         ciq_days = $13,
-         port_to_warehouse_days = $14,
-         expected_arrival_date = $15,
-         expected_customs_complete_date = $16,
-         expected_customs_inspection_complete_date = $17,
-         expected_ciq_certification_date = $18,
-         expected_warehouse_date = $19,
-         expected_available_date = $20,
-         remark = $21,
+         arrival_delay_days = $9,
+         customs_days = $10,
+         customs_inspection_days = $11,
+         ciq_days = $12,
+         port_to_warehouse_days = $13,
+         expected_arrival_date = $14,
+         expected_customs_complete_date = $15,
+         expected_customs_inspection_complete_date = $16,
+         expected_ciq_certification_date = $17,
+         expected_warehouse_date = $18,
+         expected_available_date = $19,
+         remark = $20,
          updated_at = now()
      where id = $1`,
     [
       payload.id,
       payload.shipmentCode,
-      payload.vesselCode,
       payload.productId,
       payload.quantityTon,
       payload.origin,

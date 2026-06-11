@@ -8,7 +8,6 @@ import { ShipmentPage } from './ShipmentPage'
 const shipment: ShipmentRow = {
   id: 'SHIP-001',
   shipment_code: 'SHIP-001',
-  vessel_code: 'VESSEL-001',
   product_id: 'SKU-001',
   quantity_ton: '80.000',
   origin: '印尼',
@@ -82,6 +81,8 @@ describe('ShipmentPage', () => {
     expect(screen.queryByLabelText('预计开船日期')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('实际开船日期')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('实际到港日期')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('供应编号')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('船只编号')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('状态')).not.toBeInTheDocument()
     expect(screen.getByLabelText('预计到港日期')).toBeRequired()
     expect(screen.getByLabelText('可能延迟到港天数')).toBeInTheDocument()
@@ -95,6 +96,8 @@ describe('ShipmentPage', () => {
   it('uses Chinese date headings in the future supply table', () => {
     render(<ShipmentPage data={data} reload={vi.fn(async () => undefined)} />)
 
+    expect(screen.getByRole('button', { name: '供应编号' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^船只编号/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^预计开船/ })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /^预计到港/ })).toBeInTheDocument()
     expect(screen.getByText('清关完成')).toBeInTheDocument()
@@ -140,7 +143,7 @@ describe('ShipmentPage', () => {
     render(<ShipmentPage data={{ ...data, shipments: [dueShipment] }} reload={reload} />)
 
     const dialog = screen.getByRole('dialog', { name: '入仓可发货提醒' })
-    expect(dialog).toHaveTextContent('VESSEL-001 船的货物已到达上海仓，请立即通知库存管理员更新库存')
+    expect(dialog).toHaveTextContent('供应 SHIP-001 的货物已到达上海仓，请立即通知库存管理员更新库存')
     expect(within(dialog).getByRole('button', { name: '我已通知' })).toHaveClass('danger-button')
     expect(within(dialog).getByRole('button', { name: '知道了，暂不处理' })).toHaveClass('black-button')
 
@@ -183,7 +186,7 @@ describe('ShipmentPage', () => {
     rerender(<ShipmentPage data={{ ...data, shipments: [acknowledgedShipment] }} reload={reload} />)
 
     expect(screen.queryByRole('dialog', { name: '入仓可发货提醒' })).not.toBeInTheDocument()
-    expect(screen.getByRole('row', { name: /VESSEL-001/ })).toHaveClass('table-row--inbound-ready')
+    expect(screen.getByRole('row', { name: /SHIP-001/ })).toHaveClass('table-row--inbound-ready')
   })
 
   it('hides write controls and inbound reminders in read-only mode', () => {
@@ -195,7 +198,7 @@ describe('ShipmentPage', () => {
 
     render(<ShipmentPage data={{ ...data, shipments: [dueShipment] }} reload={vi.fn(async () => undefined)} canEdit={false} />)
 
-    expect(screen.getByText('VESSEL-001')).toBeInTheDocument()
+    expect(screen.getByText('SHIP-001')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '下载模板' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '上传数据' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '新增未来供应' })).not.toBeInTheDocument()

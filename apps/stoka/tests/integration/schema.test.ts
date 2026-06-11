@@ -116,6 +116,7 @@ describe('schema', () => {
     expect(shipmentColumns.rows.map((row) => row.column_name)).not.toContain('inspection_delay_days')
     expect(shipmentColumns.rows.map((row) => row.column_name)).not.toContain('production_days')
     expect(shipmentColumns.rows.map((row) => row.column_name)).not.toContain('ocean_days')
+    expect(shipmentColumns.rows.map((row) => row.column_name)).not.toContain('vessel_code')
     expect(shipmentColumns.rows.map((row) => row.column_name)).toContain('ciq_days')
     expect(shipmentColumns.rows.map((row) => row.column_name)).toContain('arrival_delay_days')
     expect(shipmentColumns.rows.map((row) => row.column_name)).toContain('customs_inspection_days')

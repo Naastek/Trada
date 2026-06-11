@@ -120,6 +120,36 @@ describe('operations api', () => {
       .expect(400)
   })
 
+  it('generates date-based future supply codes without legacy vessel fields', async () => {
+    const { app } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    const first = await agent
+      .post('/api/shipments')
+      .send({
+        productId: 'SKU-001',
+        quantityTon: 100,
+        targetWarehouseId: 'WH-003',
+        eta: '2026-06-01',
+      })
+      .expect(201)
+    const second = await agent
+      .post('/api/shipments')
+      .send({
+        productId: 'SKU-002',
+        quantityTon: 60,
+        targetWarehouseId: 'WH-003',
+        eta: '2026-06-01',
+      })
+      .expect(201)
+
+    expect(first.body.row.shipmentCode).toMatch(/^SUP-\d{8}-\d{3}$/)
+    expect(second.body.row.shipmentCode).toMatch(/^SUP-\d{8}-\d{3}$/)
+    expect(second.body.row.shipmentCode).not.toBe(first.body.row.shipmentCode)
+    expect(first.body.row).not.toHaveProperty('vesselCode')
+    expect(second.body.row).not.toHaveProperty('vesselCode')
+  })
+
   it('ignores removed future supply date and status fields in shipment writes', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
@@ -260,7 +290,7 @@ describe('operations api', () => {
     expect(logs.rows[0].count).toBeGreaterThanOrEqual(2)
   })
 
-  it('updates inventory timestamps and allows one vessel to carry multiple product lines', async () => {
+  it('updates inventory timestamps and keeps explicit future supply codes as the single supply identifier', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -287,13 +317,11 @@ describe('operations api', () => {
     expect(new Date(timestampResult.rows[0].updated_at).getTime()).toBeGreaterThan(new Date('2026-01-01T00:00:00.000Z').getTime())
     expect(new Date(timestampResult.rows[0].balance_date).toISOString().slice(0, 10)).toBe(currentLocalDate())
 
-    const sharedVessel = 'VESSEL-ALPHA-01'
     await agent
       .post('/api/shipments')
       .send({
         id: 'SHIP-LINE-001',
         shipmentCode: 'SHIP-LINE-001',
-        vesselCode: sharedVessel,
         productId: 'SKU-001',
         quantityTon: 100,
         destinationPort: '上海港',
@@ -310,7 +338,6 @@ describe('operations api', () => {
       .send({
         id: 'SHIP-LINE-002',
         shipmentCode: 'SHIP-LINE-002',
-        vesselCode: sharedVessel,
         productId: 'SKU-002',
         quantityTon: 60,
         destinationPort: '上海港',
@@ -321,7 +348,8 @@ describe('operations api', () => {
         portToWarehouseDays: 3,
       })
       .expect(201)
-    expect(secondLine.body.row.vesselCode).toBe(sharedVessel)
+    expect(secondLine.body.row.shipmentCode).toBe('SHIP-LINE-002')
+    expect(secondLine.body.row).not.toHaveProperty('vesselCode')
 
     const updatedShipment = await agent
       .patch('/api/shipments/SHIP-LINE-002')
@@ -333,12 +361,10 @@ describe('operations api', () => {
   it('creates multiple shipment lines in one bulk request', async () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)
-    const sharedVessel = 'VESSEL-BULK-01'
 
     const result = await agent
       .post('/api/shipments/bulk')
       .send({
-        vesselCode: sharedVessel,
         destinationPort: '外部传入港口',
         targetWarehouseId: 'WH-001',
         eta: '2026-06-01',
@@ -352,6 +378,12 @@ describe('operations api', () => {
     expect(result.body.rows).toHaveLength(2)
     expect(result.body.rows.every((row: { origin: string; destinationPort: string }) => row.origin === '印尼')).toBe(true)
     expect(result.body.rows.every((row: { destinationPort: string }) => row.destinationPort === '上海')).toBe(true)
+    expect(result.body.rows.map((row: { shipmentCode: string }) => row.shipmentCode)).toEqual([
+      expect.stringMatching(/^SUP-\d{8}-\d{3}$/),
+      expect.stringMatching(/^SUP-\d{8}-\d{3}$/),
+    ])
+    expect(result.body.rows[0].shipmentCode).not.toBe(result.body.rows[1].shipmentCode)
+    expect(result.body.rows.every((row: { vesselCode?: unknown }) => !('vesselCode' in row))).toBe(true)
   })
 
   it('rejects invalid quantities instead of relying on database errors', async () => {

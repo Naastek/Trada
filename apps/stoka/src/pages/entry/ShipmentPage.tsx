@@ -32,8 +32,6 @@ export function ShipmentPage({
   canEdit?: boolean
 }) {
   type ShipmentForm = {
-    shipmentCode: string
-    vesselCode: string
     destinationPort: string
     targetWarehouseId: string
     eta: string
@@ -65,8 +63,6 @@ export function ShipmentPage({
   const productOptions = activeProducts(data)
   const defaultWarehouse = warehouseOptions[0]
   const blankForm: ShipmentForm = {
-    shipmentCode: '',
-    vesselCode: '',
     destinationPort: defaultWarehouse?.port_name ?? '',
     targetWarehouseId: defaultWarehouse?.id ?? '',
     eta: '',
@@ -89,15 +85,15 @@ export function ShipmentPage({
   const [message, setMessage] = useState('')
   const [dismissedReminderIds, setDismissedReminderIds] = useState<Set<string>>(() => new Set())
   const [filters, setFilters] = useState<ShipmentTableFilters>({
-    vesselCode: '',
+    supplyCode: '',
     productId: initialContext?.productId ?? '',
     destinationPort: '',
     warehouseId: initialContext?.warehouseId ?? '',
     inboundAvailableDate: '',
   })
   const [sort, setSort] = useState<ShipmentTableSort>({ field: 'eta_available', direction: 'asc' })
-  const vesselOptions = useMemo(
-    () => Array.from(new Set(data.shipments.map((row) => row.vessel_code).filter(Boolean))),
+  const supplyOptions = useMemo(
+    () => Array.from(new Set(data.shipments.map((row) => row.shipment_code).filter(Boolean))),
     [data.shipments],
   )
   const destinationPortOptions = useMemo(
@@ -140,7 +136,7 @@ export function ShipmentPage({
     [dismissedReminderIds, shipmentRows, today],
   )
   const shipmentSortLabels: Record<ShipmentSortField, string> = {
-    vessel: '船只编号',
+    supply: '供应编号',
     product: '产品',
     quantity: '数量吨',
     destination: '到港港口',
@@ -151,11 +147,11 @@ export function ShipmentPage({
     updated: '更新时间',
   }
   const activeShipmentFilters = [
-    filters.vesselCode
+    filters.supplyCode
       ? {
-          key: 'vessel',
-          label: `船只：${filters.vesselCode}`,
-          onClear: () => setFilters((prev) => ({ ...prev, vesselCode: '' })),
+          key: 'supply',
+          label: `供应编号：${filters.supplyCode}`,
+          onClear: () => setFilters((prev) => ({ ...prev, supplyCode: '' })),
         }
       : null,
     filters.productId
@@ -188,7 +184,7 @@ export function ShipmentPage({
       : null,
     ].filter((filter): filter is TableFilterChip => Boolean(filter))
   const hasShipmentFilters = Boolean(
-    filters.vesselCode ||
+    filters.supplyCode ||
       filters.productId ||
       filters.destinationPort ||
       filters.warehouseId ||
@@ -196,8 +192,8 @@ export function ShipmentPage({
   )
   const tableShipmentTotals = hasShipmentFilters ? visibleShipmentTotals : allShipmentTotals
   const hasShipmentControls = Boolean(
-    filters.vesselCode ||
-    filters.productId ||
+    filters.supplyCode ||
+      filters.productId ||
       filters.destinationPort ||
       filters.warehouseId ||
       filters.inboundAvailableDate ||
@@ -221,8 +217,6 @@ export function ShipmentPage({
     const targetWarehouse = data.warehouses.find((warehouse) => warehouse.id === row.target_warehouse_id)
     setEditingId(row.id)
     setForm({
-      shipmentCode: row.shipment_code,
-      vesselCode: row.vessel_code,
       destinationPort: targetWarehouse?.port_name ?? row.destination_port,
       targetWarehouseId: row.target_warehouse_id,
       eta: dateOnly(row.eta),
@@ -278,7 +272,7 @@ export function ShipmentPage({
       if (editingId) {
         await patchJson(`/api/shipments/${editingId}`, { ...form, ...validLines[0] })
       } else {
-        await postJson('/api/shipments/bulk', { ...form, shipmentCode: '', lines: validLines })
+        await postJson('/api/shipments/bulk', { ...form, lines: validLines })
       }
       await reload()
       setShowModal(false)
@@ -386,7 +380,7 @@ export function ShipmentPage({
                 <h2>入仓可发货提醒</h2>
               </div>
               <p className="shipment-reminder-copy">
-                {activeReminder.vessel_code} 船的货物已到达{activeReminder.warehouse_name}，请立即通知库存管理员更新库存
+                供应 {activeReminder.shipment_code} 的货物已到达{activeReminder.warehouse_name}，请立即通知库存管理员更新库存
               </p>
               <div className="shipment-reminder-meta">
                 <span>{String(activeReminder.product_name ?? '-')}</span>
@@ -406,7 +400,6 @@ export function ShipmentPage({
         ) : null}
         <Modal title={editingId ? '编辑未来供应' : '新增未来供应'} open={showModal} onClose={() => setShowModal(false)}>
           <form className="form-grid" onSubmit={(event) => void submit(event)}>
-            <Field label="船只编号" required value={form.vesselCode} onChange={(vesselCode) => setForm({ ...form, vesselCode })} placeholder="VESSEL-001" />
             <SelectField label="到港港口" required value={form.destinationPort} onChange={selectDestinationPort} options={destinationPortFormOptions.map((portName) => ({ value: portName, label: portName }))} />
             <SelectField label="目标仓库" required value={form.targetWarehouseId} onChange={selectTargetWarehouse} options={includeSelectedById(warehouseOptions, data.warehouses, form.targetWarehouseId).map((row) => ({ value: row.id, label: formatWarehouseName(row) }))} />
             <div className="line-items">
@@ -517,7 +510,7 @@ export function ShipmentPage({
                 disabled={!hasShipmentControls}
                 onClick={() => {
                   setFilters({
-                    vesselCode: '',
+                    supplyCode: '',
                     productId: '',
                     destinationPort: '',
                     warehouseId: '',
@@ -552,20 +545,20 @@ export function ShipmentPage({
             )}
             columns={[
               {
-                key: 'vessel',
-                title: '船只编号',
-                sortField: 'vessel',
-                filterActive: Boolean(filters.vesselCode),
+                key: 'supply',
+                title: '供应编号',
+                sortField: 'supply',
+                filterActive: Boolean(filters.supplyCode),
                 filterControl: (
                   <TableFilterSelect
-                    label="筛选船只编号"
-                    value={filters.vesselCode}
-                    onChange={(vesselCode) => setFilters((prev) => ({ ...prev, vesselCode }))}
-                    options={vesselOptions.map((vesselCode) => ({ value: vesselCode, label: vesselCode }))}
-                    allLabel="全部船只"
+                    label="筛选供应编号"
+                    value={filters.supplyCode}
+                    onChange={(supplyCode) => setFilters((prev) => ({ ...prev, supplyCode }))}
+                    options={supplyOptions.map((supplyCode) => ({ value: supplyCode, label: supplyCode }))}
+                    allLabel="全部供应编号"
                   />
                 ),
-                render: (row) => String(row.vessel_code || '-'),
+                render: (row) => String(row.shipment_code || '-'),
               },
               {
                 key: 'product',

@@ -221,7 +221,6 @@ CREATE TABLE IF NOT EXISTS inventory_snapshots (
 CREATE TABLE IF NOT EXISTS shipments (
   id text PRIMARY KEY,
   shipment_code text NOT NULL UNIQUE,
-  vessel_code text NOT NULL DEFAULT '未设置',
   product_id text NOT NULL REFERENCES products(id),
   quantity_ton numeric(12,3) NOT NULL,
   origin text,
