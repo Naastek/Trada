@@ -26,19 +26,19 @@ describe('warehouse inventory overview', () => {
     )
     await pool.query(
       `update products
-       set product_family = '起酥油', is_substitutable = true
+       set product_family = '起酥油'
        where id in ('SKU-001', 'SKU-002')`,
     )
     await pool.query(
-      `insert into products (id, product_code, product_name, product_family, specification, box_weight_kg, box_conversion_rate, is_substitutable)
-       values ('SKU-003', 'SKU-003', '同系列不可替代起酥油', '起酥油', '16kg/箱', 16, 62.5, false)`,
+      `insert into products (id, product_code, product_name, product_family, specification, box_weight_kg, box_conversion_rate)
+       values ('SKU-003', 'SKU-003', '同系列不可替代起酥油', '起酥油', '16kg/箱', 16, 62.5)`,
     )
     await pool.query(
-      `insert into product_customer_bindings (id, product_id, customer_id, is_substitutable, substitution_priority)
+      `insert into product_customer_bindings (id, product_id, customer_id)
        values
-        ('PCB-WH-TASTIEN-TWY', 'SKU-001', 'CUST-001', true, 1),
-        ('PCB-WH-A-TWY', 'SKU-001', 'CUST-A', true, 1),
-        ('PCB-WH-B-ZWY', 'SKU-002', 'CUST-002', true, 1)`,
+        ('PCB-WH-TASTIEN-TWY', 'SKU-001', 'CUST-001'),
+        ('PCB-WH-A-TWY', 'SKU-001', 'CUST-A'),
+        ('PCB-WH-B-ZWY', 'SKU-002', 'CUST-002')`,
     )
     await pool.query(
       `insert into product_customer_substitutions
@@ -175,7 +175,7 @@ describe('warehouse inventory overview', () => {
     expect(purpleRow.acceptedCustomers.map((customer: { customerId: string }) => customer.customerId).sort()).toEqual(['CUST-002'])
   })
 
-  it('does not overstate accepted coverage SKUs from unaffected or non-substitutable pool rows', async () => {
+  it('does not overstate accepted coverage SKUs from unaffected pool rows', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -189,25 +189,25 @@ describe('warehouse inventory overview', () => {
        values
         ('CUST-LIMIT', 'CUST-LIMIT', '只认土维艺客户'),
         ('CUST-FLEX', 'CUST-FLEX', '已覆盖灵活客户'),
-        ('CUST-NON-SUB', 'CUST-NON-SUB', '不可替代客户')
+        ('CUST-NON-SUB', 'CUST-NON-SUB', '独立需求客户')
        on conflict (id) do nothing`,
     )
     await pool.query(
       `update products
-       set product_family = '起酥油', is_substitutable = true
+       set product_family = '起酥油'
        where id in ('SKU-001', 'SKU-002')`,
     )
     await pool.query(
-      `insert into products (id, product_code, product_name, product_family, specification, box_weight_kg, box_conversion_rate, is_substitutable)
-       values ('SKU-003', 'SKU-003', '同系列不可替代起酥油', '起酥油', '16kg/箱', 16, 62.5, false)`,
+      `insert into products (id, product_code, product_name, product_family, specification, box_weight_kg, box_conversion_rate)
+       values ('SKU-003', 'SKU-003', '同系列独立需求起酥油', '起酥油', '16kg/箱', 16, 62.5)`,
     )
     await pool.query(
-      `insert into product_customer_bindings (id, product_id, customer_id, is_substitutable, substitution_priority)
+      `insert into product_customer_bindings (id, product_id, customer_id)
        values
-        ('PCB-LIMIT-TWY', 'SKU-001', 'CUST-LIMIT', true, 1),
-        ('PCB-FLEX-TWY', 'SKU-001', 'CUST-FLEX', true, 1),
-        ('PCB-FLEX-ZWY', 'SKU-002', 'CUST-FLEX', true, 2),
-        ('PCB-NON-SUB', 'SKU-003', 'CUST-NON-SUB', false, 1)`,
+        ('PCB-LIMIT-TWY', 'SKU-001', 'CUST-LIMIT'),
+        ('PCB-FLEX-TWY', 'SKU-001', 'CUST-FLEX'),
+        ('PCB-FLEX-ZWY', 'SKU-002', 'CUST-FLEX'),
+        ('PCB-NON-SUB', 'SKU-003', 'CUST-NON-SUB')`,
     )
 
     await agent
@@ -270,12 +270,11 @@ describe('warehouse inventory overview', () => {
 
     expect(poolRow.productIds).toEqual(['SKU-001', 'SKU-002', 'SKU-003'])
     expect(poolRow.productLabels.join('、')).toContain('紫维艺')
-    expect(poolRow.productLabels.join('、')).toContain('同系列不可替代')
-    expect(poolRow.acceptedCoverageProductIds).toEqual(['SKU-001'])
+    expect(poolRow.productLabels.join('、')).toContain('同系列独立需求')
+    expect(poolRow.acceptedCoverageProductIds).toEqual(['SKU-001', 'SKU-003'])
     expect(poolRow.acceptedCoverageProductLabels.join('、')).toContain('土维艺')
+    expect(poolRow.acceptedCoverageProductLabels.join('、')).toContain('同系列独立需求')
     expect(poolRow.acceptedCoverageProductLabels.join('、')).not.toContain('紫维艺')
-    expect(poolRow.acceptedCoverageProductLabels.join('、')).not.toContain('同系列不可替代')
     expect(poolRow.suggestedAction).not.toContain('紫维艺')
-    expect(poolRow.suggestedAction).not.toContain('同系列不可替代')
   })
 })

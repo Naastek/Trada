@@ -1,4 +1,4 @@
-import { OWNED_WAREHOUSE_TYPE, LEGACY_OWNED_WAREHOUSE_TYPE, Product, WarehouseRow, ParameterRow, AppData } from '../types'
+import { OWNED_WAREHOUSE_TYPE, Product, WarehouseRow, ParameterRow, AppData } from '../types'
 export function dateOnly(value: unknown) {
   return value === null || value === undefined || value === '' ? '' : String(value).slice(0, 10)
 }
@@ -175,7 +175,7 @@ export function formatWarehouseName(warehouse: Pick<WarehouseRow, 'warehouse_nam
   if (!warehouse) return '-'
   const port = String(warehouse.port_name ?? '').trim()
   const name = String(warehouse.warehouse_name ?? '').trim()
-  if (name && name !== OWNED_WAREHOUSE_TYPE && name !== LEGACY_OWNED_WAREHOUSE_TYPE) return name
+  if (name && name !== OWNED_WAREHOUSE_TYPE) return name
   return warehouseNameFromPort(port) || name || port || '-'
 }
 
@@ -192,7 +192,7 @@ export function warehousePortName(data: AppData, id: string | null | undefined) 
 
 export function formatWarehouseType(type: string | null | undefined) {
   const text = String(type ?? '').trim()
-  return text === LEGACY_OWNED_WAREHOUSE_TYPE || !text ? OWNED_WAREHOUSE_TYPE : text
+  return text || OWNED_WAREHOUSE_TYPE
 }
 
 export function valueText(value: unknown) {

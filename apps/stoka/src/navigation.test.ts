@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canAccessView, navGroups, normalizeActiveView } from './navigation'
+import { canAccessView, navGroups } from './navigation'
 
 describe('Stoka navigation', () => {
   it('orders workbench views by decision flow', () => {
@@ -70,8 +70,7 @@ describe('Stoka navigation', () => {
       '系统设置',
       '操作日志',
     ])
-    expect(normalizeActiveView('parameters')).toBe('settings')
-    expect(canAccessView('parameters', 'admin')).toBe(true)
+    expect(canAccessView('parameters', 'admin')).toBe(false)
     expect(canAccessView('settings', 'dashboard_viewer')).toBe(true)
     expect(canAccessView('logs', 'planner')).toBe(true)
     expect(canAccessView('logs', 'sales_assistant')).toBe(false)

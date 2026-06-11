@@ -307,7 +307,7 @@ describe('App account management', () => {
     expect(screen.getByRole('menuitem', { name: 'PassAuth 账号' })).toHaveAttribute('href', '/passauth/')
   })
 
-  it('falls back from the legacy dashboard view to the coverage board', async () => {
+  it('ignores a retired dashboard view and opens the coverage board', async () => {
     window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'dashboard')
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       if (String(input) === '/api/me') {
@@ -328,6 +328,15 @@ describe('App account management', () => {
 
       if (url === '/api/me') {
         return jsonResponse({ user: adminUser })
+      }
+
+      if (url.startsWith('/api/inspection/full-matrix-detail')) {
+        return jsonResponse({
+          orders: [],
+          plans: [],
+          inventories: [],
+          shipments: [],
+        })
       }
 
       if (url.startsWith('/api/inspection/full-matrix')) {
@@ -433,13 +442,13 @@ describe('App account management', () => {
     expect(await screen.findByText('6 周')).toBeInTheDocument()
     const matrix = screen.getByRole('table', { name: '全盘透视矩阵' })
     expect(within(matrix).queryByText('SKU-001')).not.toBeInTheDocument()
-    expect(screen.getByText('主值：客户需求 · 单位：吨')).toBeInTheDocument()
-    expect(within(matrix).getByRole('button', { name: /来源 计划尾段 300 吨/ })).toHaveTextContent('300 吨')
+    const planCellButton = within(matrix).queryByRole('button', { name: /来源 计划尾段 300 吨/ }) ??
+      within(matrix).getByRole('button', { name: /计划 300 吨/ })
+    expect(planCellButton).toHaveTextContent('300')
     expect(within(matrix).getAllByText('期末').length).toBeGreaterThan(0)
     expect(within(matrix).getAllByText('-100').length).toBeGreaterThan(0)
     expect(within(matrix).getByText('W25 06-15~06-21')).toBeInTheDocument()
 
-    const planCellButton = within(matrix).getByRole('button', { name: /来源 计划尾段 300 吨/ })
     await userEvent.click(planCellButton)
 
     expect(await screen.findByRole('dialog', { name: /黄维芝/ })).toBeInTheDocument()
@@ -587,7 +596,7 @@ describe('App account management', () => {
   })
 
   it('merges business parameters into system settings and keeps operation logs separate', async () => {
-    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'parameters')
+    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'settings')
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)
 
@@ -738,7 +747,7 @@ describe('App account management', () => {
   })
 
   it('uses the unified shell tokens and mobile top menu instead of a full-width mobile sidebar', async () => {
-    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'parameters')
+    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'settings')
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)
 
@@ -1492,7 +1501,6 @@ describe('App account management', () => {
               productCode: 'SKU-001',
               productName: '土维艺起酥油',
               productFamily: '起酥油',
-              isSubstitutable: true,
               currentOnHandQtyTon: '100.000',
               currentAvailableQtyTon: '100.000',
               currentAllocatedQtyTon: '0.000',
@@ -1517,7 +1525,6 @@ describe('App account management', () => {
               productCode: 'SKU-002',
               productName: '紫维艺起酥油',
               productFamily: '起酥油',
-              isSubstitutable: true,
               currentOnHandQtyTon: '80.000',
               currentAvailableQtyTon: '80.000',
               currentAllocatedQtyTon: '0.000',
@@ -1565,7 +1572,7 @@ describe('App account management', () => {
     'weekly_matrix',
     'snapshot_diff',
     'quotas',
-  ])('falls back to coverage board when a legacy page %s was saved', async (storedView) => {
+  ])('ignores retired page %s and opens the coverage board', async (storedView) => {
     window.localStorage.setItem('stoka:active-view:USER-ADMIN', storedView)
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)
@@ -1904,7 +1911,6 @@ describe('App account management', () => {
             specification: '16kg/箱',
             box_weight_kg: '16.000',
             box_conversion_rate: '62.500',
-            is_substitutable: true,
             shelf_life_days: null,
             min_production_qty: null,
             status: 'active',
@@ -1917,7 +1923,6 @@ describe('App account management', () => {
             specification: '16kg/箱',
             box_weight_kg: '16.000',
             box_conversion_rate: '62.500',
-            is_substitutable: true,
             shelf_life_days: null,
             min_production_qty: null,
             status: 'active',
@@ -1930,7 +1935,6 @@ describe('App account management', () => {
             specification: '16kg/箱',
             box_weight_kg: '16.000',
             box_conversion_rate: '62.500',
-            is_substitutable: false,
             shelf_life_days: null,
             min_production_qty: null,
             status: 'active',

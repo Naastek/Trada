@@ -38,28 +38,21 @@ function statusValue(value: unknown, fallback = 'active'): string {
   return status
 }
 
-function booleanValue(value: unknown, fallback = false): boolean {
-  if (value === undefined || value === null || value === '') return fallback
-  if (typeof value === 'boolean') return value
-  if (typeof value === 'number') return value !== 0
-  const text = String(value).trim().toLowerCase()
-  if (['true', '1', 'yes', 'on'].includes(text)) return true
-  if (['false', '0', 'no', 'off'].includes(text)) return false
-  badRequest('布尔字段格式不正确')
-}
-
-function integerValue(value: unknown, fallback: number): number {
-  if (value === undefined || value === null || value === '') return fallback
-  const parsed = Number(value)
-  if (!Number.isInteger(parsed) || parsed < 0) {
-    badRequest('优先级必须是非负整数')
-  }
-  return parsed
-}
-
 function rejectCustomerSupplyStatus(value: unknown): void {
   if (value !== undefined && String(value) !== 'active') {
     badRequest('客户供应产品只表示当前供应，不支持停用状态；请删除供应关系')
+  }
+}
+
+function rejectRetiredSubstitutionFields(input: unknown): void {
+  const record = input && typeof input === 'object' && !Array.isArray(input) ? input as Record<string, unknown> : {}
+  if (
+    record.isSubstitutable !== undefined ||
+    record.is_substitutable !== undefined ||
+    record.substitutionPriority !== undefined ||
+    record.substitution_priority !== undefined
+  ) {
+    badRequest('替代 SKU 请使用 substituteProductIds；旧替代字段已退役')
   }
 }
 
@@ -73,8 +66,6 @@ function productSpecFromWeight(boxWeightKg: number): string {
 
 type AcceptedProductConfig = {
   productId: string
-  isSubstitutable: boolean
-  substitutionPriority: number
   substituteProductIds: string[]
 }
 
@@ -91,30 +82,31 @@ function cleanStringList(value: unknown): string[] {
   return result
 }
 
+function rejectRetiredAcceptedProductShape(input: unknown): void {
+  if (Array.isArray(input)) {
+    badRequest('客户供应 SKU 请使用 acceptedProducts 对象数组；旧数组格式已退役')
+  }
+  const record = input && typeof input === 'object' ? input as Record<string, unknown> : {}
+  if (record.productIds !== undefined || record.acceptedProductIds !== undefined) {
+    badRequest('客户供应 SKU 请使用 acceptedProducts；旧 productIds/acceptedProductIds 已退役')
+  }
+}
+
 function acceptedProductConfigs(input: unknown): AcceptedProductConfig[] {
-  const source = Array.isArray(input)
-    ? input
-    : Array.isArray((input as { acceptedProducts?: unknown })?.acceptedProducts)
-      ? (input as { acceptedProducts: unknown[] }).acceptedProducts
-      : Array.isArray((input as { productIds?: unknown })?.productIds)
-        ? (input as { productIds: unknown[] }).productIds
-        : Array.isArray((input as { acceptedProductIds?: unknown })?.acceptedProductIds)
-          ? (input as { acceptedProductIds: unknown[] }).acceptedProductIds
-          : []
+  rejectRetiredAcceptedProductShape(input)
+  const source = Array.isArray((input as { acceptedProducts?: unknown })?.acceptedProducts)
+    ? (input as { acceptedProducts: unknown[] }).acceptedProducts
+    : []
   const seen = new Set<string>()
   const result: AcceptedProductConfig[] = []
-  source.forEach((item, index) => {
+  source.forEach((item) => {
     const record = item && typeof item === 'object' && !Array.isArray(item) ? item as Record<string, unknown> : null
-    const productId = String(record?.productId ?? record?.id ?? item ?? '').trim()
+    rejectRetiredSubstitutionFields(record)
+    const productId = String(record?.productId ?? '').trim()
     if (!productId || seen.has(productId)) return
     seen.add(productId)
     result.push({
       productId,
-      isSubstitutable: booleanValue(record?.isSubstitutable ?? record?.is_substitutable, false),
-      substitutionPriority: integerValue(
-        record?.substitutionPriority ?? record?.substitution_priority,
-        index + 1,
-      ),
       substituteProductIds: cleanStringList(record?.substituteProductIds ?? record?.substitute_product_ids),
     })
   })
@@ -185,6 +177,7 @@ export async function assertCustomerProductBinding(
 }
 
 export async function createProduct(pool: Queryable, userId: string | undefined, input: Record<string, unknown>) {
+  rejectRetiredSubstitutionFields(input)
   const id = String(input.id || createId('SKU'))
   const fallbackRate = Number(input.boxConversionRate ?? 100)
   const boxWeightKg = positiveNumber(input.boxWeightKg, fallbackRate > 0 ? 1000 / fallbackRate : 10)
@@ -198,14 +191,13 @@ export async function createProduct(pool: Queryable, userId: string | undefined,
     boxConversionRate: conversionRateFromWeight(boxWeightKg),
     shelfLifeDays: nullableNumber(input.shelfLifeDays),
     minProductionQty: nullableNumber(input.minProductionQty),
-    isSubstitutable: booleanValue(input.isSubstitutable),
     status: statusValue(input.status),
   }
   await pool.query(
     `insert into products
       (id, product_code, product_name, product_family, specification, box_weight_kg,
-       box_conversion_rate, shelf_life_days, min_production_qty, is_substitutable, status)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+       box_conversion_rate, shelf_life_days, min_production_qty, status)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
     [
       payload.id,
       payload.productCode,
@@ -216,7 +208,6 @@ export async function createProduct(pool: Queryable, userId: string | undefined,
       payload.boxConversionRate,
       payload.shelfLifeDays,
       payload.minProductionQty,
-      payload.isSubstitutable,
       payload.status,
     ],
   )
@@ -230,6 +221,7 @@ export async function updateProduct(
   id: string,
   input: Record<string, unknown>,
 ) {
+  rejectRetiredSubstitutionFields(input)
   const current = await pool.query<Record<string, string | number | boolean | null>>('select * from products where id = $1', [id])
   const oldValue = current.rows[0]
   if (!oldValue) notFound('产品不存在')
@@ -248,7 +240,6 @@ export async function updateProduct(
       input.shelfLifeDays === undefined ? oldValue.shelf_life_days : nullableNumber(input.shelfLifeDays),
     minProductionQty:
       input.minProductionQty === undefined ? oldValue.min_production_qty : nullableNumber(input.minProductionQty),
-    isSubstitutable: booleanValue(input.isSubstitutable, Boolean(oldValue.is_substitutable)),
     status: statusValue(input.status, String(oldValue.status)),
   }
   await pool.query(
@@ -261,8 +252,7 @@ export async function updateProduct(
          box_conversion_rate = $7,
          shelf_life_days = $8,
          min_production_qty = $9,
-         is_substitutable = $10,
-         status = $11,
+         status = $10,
          updated_at = now()
      where id = $1`,
     [
@@ -275,7 +265,6 @@ export async function updateProduct(
       payload.boxConversionRate,
       payload.shelfLifeDays,
       payload.minProductionQty,
-      payload.isSubstitutable,
       payload.status,
     ],
   )
@@ -499,7 +488,7 @@ export async function createGuidedCustomer(
         acceptedProduct.substituteProductIds,
       )
     }
-    const result = { ...customer, acceptedProductIds, acceptedProducts }
+    const result = { ...customer, acceptedProducts }
     await logOperation(client, {
       userId,
       actionType: 'configure_accepted_products',
@@ -749,8 +738,7 @@ export async function bindProductToCustomer(
   const id = `PCB-${productId}-${customerId}`
   const record = input && typeof input === 'object' && !Array.isArray(input) ? input as Record<string, unknown> : {}
   rejectCustomerSupplyStatus(record.status)
-  const isSubstitutable = booleanValue(record.isSubstitutable ?? record.is_substitutable, false)
-  const substitutionPriority = integerValue(record.substitutionPriority ?? record.substitution_priority, 1)
+  rejectRetiredSubstitutionFields(record)
   await assertProductActive(pool, productId)
   const customer = await pool.query('select 1 from customers where id = $1', [customerId])
   if (customer.rowCount === 0) {
@@ -765,11 +753,17 @@ export async function bindProductToCustomer(
   }
   await pool.query(
     `insert into product_customer_bindings
-       (id, product_id, customer_id, is_substitutable, substitution_priority)
-     values ($1, $2, $3, $4, $5)`,
-    [id, productId, customerId, isSubstitutable, substitutionPriority],
+       (id, product_id, customer_id)
+     values ($1, $2, $3)`,
+    [id, productId, customerId],
   )
-  const payload = { id, productId, customerId, isSubstitutable, substitutionPriority }
+  const substituteProductIds = await replaceProductSubstitutes(
+    pool,
+    customerId,
+    productId,
+    cleanStringList(record.substituteProductIds ?? record.substitute_product_ids),
+  )
+  const payload = { id, productId, customerId, substituteProductIds }
   await logOperation(pool, {
     userId,
     actionType: 'bind',
@@ -790,11 +784,10 @@ export async function updateProductCustomerBinding(
     id: string
     product_id: string
     customer_id: string
-    is_substitutable: boolean
-    substitution_priority: number
-  }>('select * from product_customer_bindings where id = $1', [id])
+  }>('select id, product_id, customer_id from product_customer_bindings where id = $1', [id])
   const oldValue = current.rows[0]
   if (!oldValue) notFound('供应关系不存在')
+  rejectRetiredSubstitutionFields(input)
   if (
     (input.productId !== undefined && String(input.productId) !== oldValue.product_id) ||
     (input.customerId !== undefined && String(input.customerId) !== oldValue.customer_id)
@@ -813,20 +806,13 @@ export async function updateProductCustomerBinding(
     id,
     productId: String(oldValue.product_id),
     customerId: String(oldValue.customer_id),
-    isSubstitutable: booleanValue(input.isSubstitutable ?? input.is_substitutable, Boolean(oldValue.is_substitutable)),
-    substitutionPriority: integerValue(
-      input.substitutionPriority ?? input.substitution_priority,
-      Number(oldValue.substitution_priority ?? 1),
-    ),
     substituteProductIds,
   }
   await pool.query(
     `update product_customer_bindings
-     set is_substitutable = $2,
-         substitution_priority = $3,
-         updated_at = now()
+     set updated_at = now()
      where id = $1`,
-    [id, payload.isSubstitutable, payload.substitutionPriority],
+    [id],
   )
   if (hasSubstituteProductIds) {
     await replaceProductSubstitutes(pool, payload.customerId, payload.productId, substituteProductIds)
@@ -887,10 +873,8 @@ export async function replaceCustomerAcceptedProducts(
     const current = await client.query<{
       id: string
       product_id: string
-      is_substitutable: boolean
-      substitution_priority: number
     }>(
-      'select id, product_id, is_substitutable, substitution_priority from product_customer_bindings where customer_id = $1 order by product_id',
+      'select id, product_id from product_customer_bindings where customer_id = $1 order by product_id',
       [customerId],
     )
     const desired = new Map(acceptedProducts.map((item) => [item.productId, item]))
@@ -899,14 +883,11 @@ export async function replaceCustomerAcceptedProducts(
     for (const row of current.rows) {
       currentAcceptedProducts.push({
         productId: row.product_id,
-        isSubstitutable: Boolean(row.is_substitutable),
-        substitutionPriority: Number(row.substitution_priority ?? 1),
         substituteProductIds: await listSubstituteProductIds(client, customerId, row.product_id),
       })
     }
     const oldValue = {
       customerId,
-      acceptedProductIds: current.rows.map((row) => row.product_id),
       acceptedProducts: currentAcceptedProducts,
     }
 
@@ -918,20 +899,6 @@ export async function replaceCustomerAcceptedProducts(
     for (const acceptedProduct of acceptedProducts) {
       if (!currentIds.has(acceptedProduct.productId)) {
         await bindProductToCustomer(client, userId, acceptedProduct.productId, customerId, acceptedProduct)
-        continue
-      }
-      const currentBinding = current.rows.find((binding) => binding.product_id === acceptedProduct.productId)
-      if (
-        currentBinding &&
-        (
-          Boolean(currentBinding.is_substitutable) !== acceptedProduct.isSubstitutable ||
-          Number(currentBinding.substitution_priority ?? 1) !== acceptedProduct.substitutionPriority
-        )
-      ) {
-        await updateProductCustomerBinding(client, userId, currentBinding.id, {
-          isSubstitutable: acceptedProduct.isSubstitutable,
-          substitutionPriority: acceptedProduct.substitutionPriority,
-        })
       }
     }
     for (const acceptedProduct of acceptedProducts) {
@@ -943,7 +910,7 @@ export async function replaceCustomerAcceptedProducts(
       )
     }
 
-    const result = { customerId, acceptedProductIds: productIds, acceptedProducts }
+    const result = { customerId, acceptedProducts }
     await logOperation(client, {
       userId,
       actionType: 'replace_accepted_products',

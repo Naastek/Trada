@@ -2,7 +2,6 @@ import type { PermissionDebugContext } from '@trada/shared/moduleAccess'
 export { DEFAULT_THEME_MODE as defaultThemeMode, THEME_MODES as themeModes, type ThemeMode } from '@trada/ui/theme'
 
 export const OWNED_WAREHOUSE_TYPE = '星双耀港口大仓'
-export const LEGACY_OWNED_WAREHOUSE_TYPE = '星双耀大仓'
 
 export type User = {
   id: string
@@ -21,7 +20,6 @@ export type User = {
 }
 
 export const themeStoragePrefix = 'stoka-theme:'
-export const legacyThemeStorageKey = 'stoka:theme'
 
 export type Product = {
   id: string
@@ -31,7 +29,6 @@ export type Product = {
   specification: string
   box_weight_kg: string
   box_conversion_rate: string
-  is_substitutable?: boolean
   shelf_life_days: number | null
   min_production_qty: string | null
   status: string
@@ -57,8 +54,6 @@ export type Binding = {
   id: string
   product_id: string
   customer_id: string
-  is_substitutable?: boolean
-  substitution_priority?: number
   substitute_product_ids?: string[]
 }
 
@@ -243,7 +238,6 @@ export type WarehouseInventoryRow = {
   productCode: string
   productName: string
   productFamily: string
-  isSubstitutable: boolean
   currentOnHandQtyTon: string
   currentAvailableQtyTon: string
   currentAllocatedQtyTon: string

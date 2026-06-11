@@ -21,7 +21,6 @@ const masterData: AppData = {
       specification: '16kg/箱',
       box_weight_kg: '16.000',
       box_conversion_rate: '62.500',
-      is_substitutable: true,
       shelf_life_days: null,
       min_production_qty: null,
       status: 'active',

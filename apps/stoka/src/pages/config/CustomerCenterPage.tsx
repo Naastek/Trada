@@ -128,7 +128,6 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
         const acceptedProducts = acceptedProductsPayload(guidedProductDrafts)
         await postJson('/api/customers/guided', {
           customerName: customerForm.customerName,
-          acceptedProductIds: acceptedProducts.map((row) => row.productId),
           acceptedProducts,
         })
       }
@@ -230,7 +229,6 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
       if (acceptedDrafts.length === 0) throw new Error('请至少选择一个正在供应产品')
       const acceptedProducts = acceptedProductsPayload(acceptedDrafts)
       await putJson(`/api/customers/${selectedCustomerId}/accepted-products`, {
-        acceptedProductIds: acceptedProducts.map((row) => row.productId),
         acceptedProducts,
       })
       await reload()

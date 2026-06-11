@@ -38,7 +38,13 @@ export function createMasterDataRoutes() {
 
   router.get('/products', requireAuth, async (request, response, next) => {
     try {
-      const result = await request.pool.query('select * from products order by product_code')
+      const result = await request.pool.query(
+        `select id, product_code, product_name, product_family, specification, box_weight_kg,
+                base_unit, box_conversion_rate, shelf_life_days, min_production_qty,
+                status, created_at, updated_at
+         from products
+         order by product_code`,
+      )
       response.json({ rows: result.rows })
     } catch (error) {
       next(error)
@@ -143,11 +149,9 @@ export function createMasterDataRoutes() {
         id: string
         product_id: string
         customer_id: string
-        is_substitutable?: boolean
-        substitution_priority?: number
         [key: string]: unknown
       }>(
-        `select pcb.*
+        `select pcb.id, pcb.product_id, pcb.customer_id, pcb.created_at, pcb.updated_at
          from product_customer_bindings pcb
          join products p on p.id = pcb.product_id and p.status = 'active'
          where ${scope.clause}

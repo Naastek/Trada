@@ -10,7 +10,6 @@ type ProductRow = {
   product_code: string
   product_name: string
   product_family: string
-  is_substitutable: boolean
 }
 
 type WarehouseRow = {
@@ -27,9 +26,6 @@ type CustomerRow = {
 type BindingRow = {
   customer_id: string
   product_id: string
-  product_family: string
-  is_substitutable: boolean
-  substitution_priority: number
 }
 
 type InventoryRow = {
@@ -77,7 +73,6 @@ type WarehouseInventorySkuRow = {
   productCode: string
   productName: string
   productFamily: string
-  isSubstitutable: boolean
   currentOnHandQtyTon: string
   currentAvailableQtyTon: string
   currentAllocatedQtyTon: string
@@ -119,10 +114,6 @@ function productKey(warehouseId: string, productId: string) {
   return `${warehouseId}::${productId}`
 }
 
-function customerFamilyKey(customerId: string, productFamily: string) {
-  return `${customerId}::${productFamily}`
-}
-
 function productFamilyKey(warehouseId: string, productFamily: string) {
   return `${warehouseId}::${productFamily}`
 }
@@ -147,18 +138,13 @@ function addMetric(metrics: Map<string, ProductMetric>, key: string, updater: (m
 function acceptedProductIdsFor(input: {
   customerId: string
   productId: string
-  productById: Map<string, ProductRow>
-  acceptedByCustomerFamily: Map<string, string[]>
   explicitByCustomerProduct: Map<string, string[]>
 }) {
   const explicit = input.explicitByCustomerProduct.get(`${input.customerId}::${input.productId}`)
   if (explicit) {
     return [input.productId, ...explicit]
   }
-  const product = input.productById.get(input.productId)
-  if (!product) return [input.productId]
-  const accepted = input.acceptedByCustomerFamily.get(customerFamilyKey(input.customerId, product.product_family)) ?? []
-  return accepted.includes(input.productId) ? accepted : [input.productId]
+  return [input.productId]
 }
 
 function addDemandCustomer(
@@ -267,7 +253,7 @@ function buildPoolRows(rows: WarehouseInventorySkuRow[]) {
     const affectedCustomers = demandCustomers.filter((customer) => toNumber(customer.shortageQtyTon) > 0)
     const productLabels = sortedSkuRows.map((row) => `${row.productName} / ${row.productCode}`)
     const acceptedCoverageProductIds = [...new Set(affectedCustomers.flatMap((customer) => customer.acceptedProductIds))]
-      .filter((productId) => sortedSkuRows.some((row) => row.productId === productId && row.isSubstitutable))
+      .filter((productId) => sortedSkuRows.some((row) => row.productId === productId))
       .sort((left, right) => {
         const leftProduct = sortedSkuRows.find((row) => row.productId === left)
         const rightProduct = sortedSkuRows.find((row) => row.productId === right)
@@ -356,7 +342,7 @@ export async function getWarehouseInventoryOverview(
   const scopedCustomerSet = scopedCustomerIds ? new Set(scopedCustomerIds) : null
   const [products, warehouses, customers, bindings, substitutions, inventories, shipments, planSupply] = await Promise.all([
     pool.query<ProductRow>(
-      `select id, product_code, product_name, product_family, is_substitutable
+      `select id, product_code, product_name, product_family
        from products
        where status = 'active'
        order by product_code`,
@@ -374,14 +360,11 @@ export async function getWarehouseInventoryOverview(
     ),
     pool.query<BindingRow>(
       `select pcb.customer_id,
-              pcb.product_id,
-              p.product_family,
-              pcb.is_substitutable,
-              pcb.substitution_priority
+              pcb.product_id
        from product_customer_bindings pcb
        join products p on p.id = pcb.product_id and p.status = 'active'
        join customers c on c.id = pcb.customer_id
-       order by pcb.customer_id, p.product_family, pcb.substitution_priority, pcb.product_id`,
+       order by pcb.customer_id, pcb.product_id`,
     ),
     pool.query<{
       customer_id: string
@@ -433,26 +416,19 @@ export async function getWarehouseInventoryOverview(
   const productById = new Map(products.rows.map((product) => [product.id, product]))
   const warehouseById = new Map(warehouses.rows.map((warehouse) => [warehouse.id, warehouse]))
   const customerById = new Map(customers.rows.map((customer) => [customer.id, customer]))
-  const acceptedByCustomerFamily = new Map<string, string[]>()
   const explicitByCustomerProduct = new Map<string, string[]>()
   const acceptedCustomersByProduct = new Map<string, Set<string>>()
-  const substitutableProductIds = new Set<string>()
   for (const substitution of substitutions.rows.filter((row) => !scopedCustomerSet || scopedCustomerSet.has(row.customer_id))) {
     const key = `${substitution.customer_id}::${substitution.product_id}`
     explicitByCustomerProduct.set(key, [
       ...(explicitByCustomerProduct.get(key) ?? []),
       substitution.substitute_product_id,
     ])
-    substitutableProductIds.add(substitution.substitute_product_id)
   }
   for (const binding of bindings.rows.filter((row) => !scopedCustomerSet || scopedCustomerSet.has(row.customer_id))) {
     const customerIds = acceptedCustomersByProduct.get(binding.product_id) ?? new Set<string>()
     customerIds.add(binding.customer_id)
     acceptedCustomersByProduct.set(binding.product_id, customerIds)
-    if (!binding.is_substitutable) continue
-    substitutableProductIds.add(binding.product_id)
-    const key = customerFamilyKey(binding.customer_id, binding.product_family)
-    acceptedByCustomerFamily.set(key, [...(acceptedByCustomerFamily.get(key) ?? []), binding.product_id])
   }
 
   const metrics = new Map<string, ProductMetric>()
@@ -519,8 +495,6 @@ export async function getWarehouseInventoryOverview(
       acceptedProductIds: acceptedProductIdsFor({
         customerId: point.customerId,
         productId: point.productId,
-        productById,
-        acceptedByCustomerFamily,
         explicitByCustomerProduct,
       }),
     })
@@ -572,7 +546,6 @@ export async function getWarehouseInventoryOverview(
       productCode: product?.product_code ?? productId,
       productName: product?.product_name ?? productId,
       productFamily: product?.product_family ?? productId,
-      isSubstitutable: substitutableProductIds.has(productId),
       currentOnHandQtyTon: toFixedTon(metric.currentOnHandQtyTon),
       currentAvailableQtyTon: toFixedTon(metric.currentAvailableQtyTon),
       currentAllocatedQtyTon: toFixedTon(metric.currentAllocatedQtyTon),

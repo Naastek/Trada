@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeftRight, ChevronDown, LogOut, Menu, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
 import { User, ThemeMode } from './types'
-import { navGroups, defaultActiveViewForRole, APP_SWITCH_OPTIONS, normalizeActiveView, canAccessNavItem, canAccessView, readStoredActiveView, writeStoredActiveView, readStoredTheme, writeStoredTheme } from './navigation'
+import { navGroups, defaultActiveViewForRole, APP_SWITCH_OPTIONS, canAccessNavItem, canAccessView, readStoredActiveView, writeStoredActiveView, readStoredTheme, writeStoredTheme } from './navigation'
 import { requestErrorStatus, requestErrorMessage, requestJson, revokePassAuthSession } from './api/client'
 import { useAppData } from './hooks/useAppData'
 import { useSessionGuard } from './hooks/useSessionGuard'
@@ -177,17 +177,11 @@ export function AppShell({
   }, [sidebarCollapsed])
 
   useEffect(() => {
-    const normalizedView = normalizeActiveView(activeView)
-    if (normalizedView !== activeView) {
-      setActiveView(normalizedView)
-      return
-    }
-
-    if (!canAccessView(normalizedView, user.role)) {
+    if (!canAccessView(activeView, user.role)) {
       setActiveView(defaultActiveViewForRole(user.role))
       return
     }
-    writeStoredActiveView(user, normalizedView)
+    writeStoredActiveView(user, activeView)
   }, [activeView, setActiveView, user])
 
   useEffect(() => {

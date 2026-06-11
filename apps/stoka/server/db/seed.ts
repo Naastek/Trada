@@ -28,7 +28,6 @@ const productCustomerBindings = [
   ['PCB-SKU-002-CUST-002', 'SKU-002', 'CUST-002'],
 ] as const
 
-const productSubstitutionSeedMigration = 'initial_substitutable_products_2026_06_09'
 const productBindingSeedMigration = 'initial_customer_product_bindings_warehouse_first_2026_05_07'
 const splitTemplateSeedMigration = 'initial_customer_plan_split_templates_warehouse_first_2026_05_07'
 
@@ -195,23 +194,12 @@ async function seedProducts(pool: Queryable): Promise<void> {
   for (const product of products) {
     await pool.query(
       `insert into products
-        (id, product_code, product_name, product_family, specification, box_weight_kg, box_conversion_rate, is_substitutable, status)
-       values ($1, $2, $3, $4, $5, $6, $7, true, 'active')
+        (id, product_code, product_name, product_family, specification, box_weight_kg, box_conversion_rate, status)
+       values ($1, $2, $3, $4, $5, $6, $7, 'active')
        on conflict (id) do nothing`,
       [...product],
     )
   }
-}
-
-async function seedSubstitutableProducts(pool: Queryable): Promise<void> {
-  if (await hasSeedDataMigration(pool, productSubstitutionSeedMigration)) return
-  await pool.query(
-    `update products
-     set is_substitutable = true,
-         updated_at = now()
-     where id in ('SKU-001', 'SKU-002')`,
-  )
-  await markSeedDataMigration(pool, productSubstitutionSeedMigration)
 }
 
 async function seedCustomers(pool: Queryable): Promise<void> {
@@ -320,7 +308,6 @@ export async function seedDatabase(pool: Queryable = createPool(), options: Seed
   await ensureManagedStokaUsers(pool, options)
   await alignManagedStokaUserRolesOnce(pool)
   await seedProducts(pool)
-  await seedSubstitutableProducts(pool)
   await seedCustomers(pool)
   await seedWarehouses(pool)
   await seedProductCustomerBindings(pool)

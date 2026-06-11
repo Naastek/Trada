@@ -162,10 +162,15 @@ describe('schema', () => {
       columnsByTable.set(row.table_name, [...(columnsByTable.get(row.table_name) ?? []), row.column_name])
     }
 
-    expect(columnsByTable.get('products')).toContain('is_substitutable')
+    expect(columnsByTable.get('products')).not.toContain('is_substitutable')
+    expect(columnsByTable.get('product_customer_bindings')).not.toContain('is_substitutable')
+    expect(columnsByTable.get('product_customer_bindings')).not.toContain('substitution_priority')
     expect(columnsByTable.get('product_customer_bindings')).toEqual(expect.arrayContaining([
-      'is_substitutable',
-      'substitution_priority',
+      'id',
+      'customer_id',
+      'product_id',
+      'created_at',
+      'updated_at',
     ]))
     expect(columnsByTable.get('product_customer_substitutions')).toEqual(expect.arrayContaining([
       'id',

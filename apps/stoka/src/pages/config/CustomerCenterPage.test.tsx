@@ -23,7 +23,6 @@ const customerCenterData: AppData = {
       specification: '16kg/箱',
       box_weight_kg: '16.000',
       box_conversion_rate: '62.500',
-      is_substitutable: true,
       shelf_life_days: null,
       min_production_qty: null,
       status: 'active',
@@ -36,7 +35,6 @@ const customerCenterData: AppData = {
       specification: '16kg/箱',
       box_weight_kg: '16.000',
       box_conversion_rate: '62.500',
-      is_substitutable: false,
       shelf_life_days: null,
       min_production_qty: null,
       status: 'active',
@@ -49,7 +47,6 @@ const customerCenterData: AppData = {
       specification: '16kg/箱',
       box_weight_kg: '16.000',
       box_conversion_rate: '62.500',
-      is_substitutable: false,
       shelf_life_days: null,
       min_production_qty: null,
       status: 'active',
@@ -62,7 +59,6 @@ const customerCenterData: AppData = {
       specification: '20kg/箱',
       box_weight_kg: '20.000',
       box_conversion_rate: '50.000',
-      is_substitutable: false,
       shelf_life_days: null,
       min_production_qty: null,
       status: 'active',
@@ -80,8 +76,6 @@ const customerCenterData: AppData = {
       id: 'PCB-SKU-001-CUST-001',
       product_id: 'SKU-001',
       customer_id: 'CUST-001',
-      is_substitutable: false,
-      substitution_priority: 1,
     } as AppData['bindings'][number],
   ],
 }
@@ -106,7 +100,7 @@ describe('CustomerCenterPage', () => {
     await user.click(within(dialog).getByRole('button', { name: '新增客户' }))
 
     await waitFor(() => expect(postJson).toHaveBeenCalledWith('/api/customers/guided', expect.objectContaining({
-      acceptedProductIds: ['SKU-001'],
+      acceptedProducts: [{ productId: 'SKU-001', substituteProductIds: [] }],
       customerName: '自动编码客户',
     })))
     const payload = vi.mocked(postJson).mock.calls[0][1]
@@ -127,7 +121,6 @@ describe('CustomerCenterPage', () => {
     await user.click(screen.getByRole('button', { name: /保存供应产品/ }))
 
     await waitFor(() => expect(putJson).toHaveBeenCalledWith('/api/customers/CUST-001/accepted-products', expect.objectContaining({
-      acceptedProductIds: ['SKU-001', 'SKU-002'],
       acceptedProducts: [
         { productId: 'SKU-001', substituteProductIds: [] },
         { productId: 'SKU-002', substituteProductIds: [] },
@@ -161,7 +154,6 @@ describe('CustomerCenterPage', () => {
     await user.click(screen.getByRole('button', { name: /保存供应产品/ }))
 
     await waitFor(() => expect(putJson).toHaveBeenCalledWith('/api/customers/CUST-001/accepted-products', expect.objectContaining({
-      acceptedProductIds: ['SKU-001'],
       acceptedProducts: [
         { productId: 'SKU-001', substituteProductIds: ['SKU-003', 'SKU-002'] },
       ],

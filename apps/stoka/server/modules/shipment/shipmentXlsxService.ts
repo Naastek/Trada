@@ -19,7 +19,6 @@ const headers = [
   '备注',
 ] as const
 const productIdHeader = '产品系统ID'
-const legacyIgnoredHeaders = new Set(['起运地', '计划生产日期', '预计开船日期', '实际开船日期', '实际到港日期', '状态'])
 const optionSheetName = '未来供应选项'
 const templateEditableRows = 200
 
@@ -333,8 +332,6 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
     if (!text) return
     if ((headers as readonly string[]).includes(text)) {
       headerMap.set(text as HeaderName, columnNumber)
-    } else if (legacyIgnoredHeaders.has(text)) {
-      return
     } else if (text === productIdHeader) {
       productIdColumn = columnNumber
     } else {

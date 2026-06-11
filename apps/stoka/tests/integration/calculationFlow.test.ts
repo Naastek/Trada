@@ -110,7 +110,7 @@ describe('calculation flow', () => {
     expect(result.body.rows[0].shortageQtyTon).toBe('100.000')
   })
 
-  it('calculates customer plan shortage using accepted substitutable products across customers', async () => {
+  it('calculates customer plan shortage using explicitly assigned backup products across customers', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -126,16 +126,21 @@ describe('calculation flow', () => {
     )
     await pool.query(
       `update products
-       set product_family = '起酥油', is_substitutable = true
+       set product_family = '起酥油'
        where id in ('SKU-001', 'SKU-002')`,
     )
     await pool.query(
-      `insert into product_customer_bindings (id, product_id, customer_id, is_substitutable, substitution_priority)
+      `insert into product_customer_bindings (id, product_id, customer_id)
        values
-        ('PCB-SUB-TASTIEN-TWY', 'SKU-001', 'CUST-001', true, 1),
-        ('PCB-SUB-TASTIEN-ZWY', 'SKU-002', 'CUST-001', true, 2),
-        ('PCB-SUB-A-TWY', 'SKU-001', 'CUST-A', true, 1),
-        ('PCB-SUB-B-ZWY', 'SKU-002', 'CUST-002', true, 1)`,
+        ('PCB-SUB-TASTIEN-TWY', 'SKU-001', 'CUST-001'),
+        ('PCB-SUB-A-TWY', 'SKU-001', 'CUST-A'),
+        ('PCB-SUB-B-ZWY', 'SKU-002', 'CUST-002')`,
+    )
+    await pool.query(
+      `insert into product_customer_substitutions
+        (id, customer_id, product_id, substitute_product_id, substitution_priority)
+       values
+        ('PCS-SUB-TASTIEN-ZWY', 'CUST-001', 'SKU-001', 'SKU-002', 1)`,
     )
 
     await agent
@@ -211,7 +216,7 @@ describe('calculation flow', () => {
     ])
   })
 
-  it('does not substitute when the requested SKU is not marked substitutable', async () => {
+  it('does not substitute without an explicitly assigned backup product', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -222,15 +227,14 @@ describe('calculation flow', () => {
     await pool.query('delete from product_customer_bindings')
     await pool.query(
       `update products
-       set product_family = '起酥油',
-           is_substitutable = case when id = 'SKU-002' then true else false end
+       set product_family = '起酥油'
        where id in ('SKU-001', 'SKU-002')`,
     )
     await pool.query(
-      `insert into product_customer_bindings (id, product_id, customer_id, is_substitutable, substitution_priority)
+      `insert into product_customer_bindings (id, product_id, customer_id)
        values
-        ('PCB-NON-SUB-TWY', 'SKU-001', 'CUST-001', false, 1),
-        ('PCB-NON-SUB-ZWY', 'SKU-002', 'CUST-001', true, 2)`,
+        ('PCB-NON-SUB-TWY', 'SKU-001', 'CUST-001'),
+        ('PCB-NON-SUB-ZWY', 'SKU-002', 'CUST-001')`,
     )
 
     await agent
@@ -276,25 +280,29 @@ describe('calculation flow', () => {
     await pool.query('delete from product_customer_bindings')
     await pool.query(
       `update products
-       set product_family = '客户替代系列',
-           is_substitutable = false
+       set product_family = '客户替代系列'
        where id in ('SKU-001', 'SKU-002')`,
     )
     await pool.query(
       `insert into products
-        (id, product_code, product_name, product_family, specification, box_weight_kg, box_conversion_rate, is_substitutable)
+        (id, product_code, product_name, product_family, specification, box_weight_kg, box_conversion_rate)
        values
-        ('SKU-SUB-PRIORITY', 'SKU-SUB-PRIORITY', '优先替代 SKU', '客户替代系列', '16kg/箱', 16, 62.5, false),
-        ('SKU-SUB-OTHER-FAMILY', 'SKU-SUB-OTHER-FAMILY', '不同系列 SKU', '不同系列', '16kg/箱', 16, 62.5, false)`,
+        ('SKU-SUB-PRIORITY', 'SKU-SUB-PRIORITY', '优先替代 SKU', '客户替代系列', '16kg/箱', 16, 62.5),
+        ('SKU-SUB-OTHER-FAMILY', 'SKU-SUB-OTHER-FAMILY', '不同系列 SKU', '不同系列', '16kg/箱', 16, 62.5)`,
     )
     await pool.query(
       `insert into product_customer_bindings
-        (id, product_id, customer_id, is_substitutable, substitution_priority)
+        (id, product_id, customer_id)
        values
-        ('PCB-SUB-SCOPE-REQ', 'SKU-001', 'CUST-001', true, 3),
-        ('PCB-SUB-SCOPE-LOW', 'SKU-002', 'CUST-001', true, 2),
-        ('PCB-SUB-SCOPE-HIGH', 'SKU-SUB-PRIORITY', 'CUST-001', true, 1),
-        ('PCB-SUB-SCOPE-OTHER-FAMILY', 'SKU-SUB-OTHER-FAMILY', 'CUST-001', true, 0)`,
+        ('PCB-SUB-SCOPE-REQ', 'SKU-001', 'CUST-001')`,
+    )
+    await pool.query(
+      `insert into product_customer_substitutions
+        (id, customer_id, product_id, substitute_product_id, substitution_priority)
+       values
+        ('PCS-SUB-SCOPE-HIGH', 'CUST-001', 'SKU-001', 'SKU-SUB-PRIORITY', 1),
+        ('PCS-SUB-SCOPE-LOW', 'CUST-001', 'SKU-001', 'SKU-002', 2),
+        ('PCS-SUB-SCOPE-OTHER-FAMILY', 'CUST-001', 'SKU-001', 'SKU-SUB-OTHER-FAMILY', 0)`,
     )
 
     await agent
@@ -352,21 +360,20 @@ describe('calculation flow', () => {
     await pool.query('delete from product_customer_bindings')
     await pool.query(
       `update products
-       set product_family = '指定替代系列',
-           is_substitutable = false
+       set product_family = '指定替代系列'
        where id in ('SKU-001', 'SKU-002')`,
     )
     await pool.query(
       `insert into products
-        (id, product_code, product_name, product_family, specification, box_weight_kg, box_conversion_rate, is_substitutable)
+        (id, product_code, product_name, product_family, specification, box_weight_kg, box_conversion_rate)
        values
-        ('SKU-DIRECT-CALC', 'SKU-DIRECT-CALC', '显式指定替代 SKU', '指定替代系列', '16kg/箱', 16, 62.5, false)`,
+        ('SKU-DIRECT-CALC', 'SKU-DIRECT-CALC', '显式指定替代 SKU', '指定替代系列', '16kg/箱', 16, 62.5)`,
     )
     await pool.query(
       `insert into product_customer_bindings
-        (id, product_id, customer_id, is_substitutable, substitution_priority)
+        (id, product_id, customer_id)
        values
-        ('PCB-DIRECT-CALC-REQ', 'SKU-001', 'CUST-001', true, 1)`,
+        ('PCB-DIRECT-CALC-REQ', 'SKU-001', 'CUST-001')`,
     )
     await pool.query(
       `insert into product_customer_substitutions

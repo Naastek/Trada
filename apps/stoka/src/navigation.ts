@@ -1,7 +1,7 @@
 import { BarChart3, ClipboardList, Cog, FileClock, Home, Package, Search, Ship, Table2, Truck, Users, Warehouse } from 'lucide-react'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { isTradaThemeMode } from '@trada/ui/theme'
-import { User, ThemeMode, defaultThemeMode, themeStoragePrefix, legacyThemeStorageKey } from './types'
+import { User, ThemeMode, defaultThemeMode, themeStoragePrefix } from './types'
 export type NavItem = {
   id: string
   label: string
@@ -54,19 +54,12 @@ export function defaultActiveViewForRole(role: string) {
 }
 export const APP_SWITCH_OPTIONS = appSwitchOptionsFor('stoka')
 export const activeViewStoragePrefix = 'stoka:active-view:'
-const retiredViewMap: Record<string, string> = {
-  parameters: 'settings',
-}
 type NavigationOptions = {
   allowInternalDemo?: boolean
 }
 
 function allowsInternalDemo(options?: NavigationOptions) {
   return options?.allowInternalDemo ?? import.meta.env.DEV
-}
-
-export function normalizeActiveView(viewId: string) {
-  return retiredViewMap[viewId] ?? viewId
 }
 
 export function activeViewStorageKey(user: User) {
@@ -82,9 +75,8 @@ export function canAccessNavItem(item: NavItem, role: string) {
 }
 
 export function canAccessView(viewId: string, role: string, options?: NavigationOptions) {
-  const normalizedView = normalizeActiveView(viewId)
-  if (normalizedView === 'component_demo') return allowsInternalDemo(options)
-  return navGroups.some((group) => group.items.some((item) => item.id === normalizedView && canAccessNavItem(item, role)))
+  if (viewId === 'component_demo') return allowsInternalDemo(options)
+  return navGroups.some((group) => group.items.some((item) => item.id === viewId && canAccessNavItem(item, role)))
 }
 
 export function readStoredActiveView(user: User, options?: NavigationOptions) {
@@ -94,8 +86,7 @@ export function readStoredActiveView(user: User, options?: NavigationOptions) {
     }
     const urlView = new URLSearchParams(window.location.search).get('view')
     const storedView = urlView || localStorage.getItem(activeViewStorageKey(user))
-    const normalizedView = storedView ? normalizeActiveView(storedView) : ''
-    return normalizedView && canAccessView(normalizedView, user.role, options) ? normalizedView : defaultActiveViewForRole(user.role)
+    return storedView && canAccessView(storedView, user.role, options) ? storedView : defaultActiveViewForRole(user.role)
   } catch {
     return defaultActiveViewForRole(user.role)
   }
@@ -122,18 +113,6 @@ export function readStoredTheme(user: User): ThemeMode {
     const storedTheme = localStorage.getItem(themeStorageKey(user))
     if (isThemeMode(storedTheme)) {
       return storedTheme
-    }
-
-    const legacyTheme = localStorage.getItem(legacyThemeStorageKey)
-    if (isThemeMode(legacyTheme)) {
-      return legacyTheme
-    }
-
-    if (legacyTheme === 'light') {
-      return 'sage'
-    }
-    if (legacyTheme === 'dark') {
-      return 'blue'
     }
   } catch {
     return defaultThemeMode

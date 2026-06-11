@@ -183,6 +183,13 @@
       "when": 1781168400000,
       "tag": "0025_remove_shipment_vessel_code",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1781172000000,
+      "tag": "0026_remove_legacy_substitution_flags",
+      "breakpoints": true
     }
   ]
 }

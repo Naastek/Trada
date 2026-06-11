@@ -38,7 +38,6 @@ export const products = pgTable('products', {
   boxWeightKg: numeric('box_weight_kg', { precision: 12, scale: 3 }).notNull().default('10'),
   baseUnit: text('base_unit').notNull().default('ton'),
   boxConversionRate: numeric('box_conversion_rate', { precision: 12, scale: 3 }).notNull(),
-  isSubstitutable: boolean('is_substitutable').notNull().default(false),
   shelfLifeDays: integer('shelf_life_days'),
   minProductionQty: numeric('min_production_qty', { precision: 12, scale: 3 }),
   status: text('status').notNull().default('active'),
@@ -110,8 +109,6 @@ export const productCustomerBindings = pgTable(
     customerId: text('customer_id')
       .notNull()
       .references(() => customers.id),
-    isSubstitutable: boolean('is_substitutable').notNull().default(false),
-    substitutionPriority: integer('substitution_priority').notNull().default(1),
     ...timestamps,
   },
   (table) => [unique().on(table.productId, table.customerId), unique().on(table.customerId, table.productId)],

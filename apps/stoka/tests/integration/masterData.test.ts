@@ -43,7 +43,7 @@ describe('master data api', () => {
     expect(logs.rows[0].count).toBeGreaterThanOrEqual(4)
   })
 
-  it('creates and updates products with substitutable flag', async () => {
+  it('creates products without retired substitution flags and rejects old product payload fields', async () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -55,28 +55,32 @@ describe('master data api', () => {
         productName: '可替代测试 SKU',
         productFamily: '替代测试系列',
         boxWeightKg: 16,
-        isSubstitutable: true,
       })
       .expect(201)
 
     expect(created.body.row).toMatchObject({
       id: 'SKU-SUB-API',
-      isSubstitutable: true,
     })
+    expect(created.body.row).not.toHaveProperty('isSubstitutable')
 
     const listed = await agent.get('/api/products').expect(200)
-    expect(listed.body.rows.find((row: { id: string }) => row.id === 'SKU-SUB-API')).toMatchObject({
-      is_substitutable: true,
-    })
+    expect(listed.body.rows.find((row: { id: string }) => row.id === 'SKU-SUB-API')).not.toHaveProperty('is_substitutable')
 
-    const updated = await agent
+    await agent
       .patch('/api/products/SKU-SUB-API')
       .send({ isSubstitutable: false })
-      .expect(200)
-    expect(updated.body.row).toMatchObject({
-      id: 'SKU-SUB-API',
-      isSubstitutable: false,
-    })
+      .expect(400)
+
+    await agent
+      .post('/api/products')
+      .send({
+        id: 'SKU-SUB-OLD',
+        productCode: 'SKU-SUB-OLD',
+        productName: '旧字段 SKU',
+        boxWeightKg: 16,
+        is_substitutable: true,
+      })
+      .expect(400)
   })
 
   it('creates guided customers and replaces accepted product pool atomically', async () => {
@@ -85,11 +89,11 @@ describe('master data api', () => {
 
     await agent
       .post('/api/products')
-      .send({ id: 'SKU-GUIDE-A', productCode: 'SKU-GUIDE-A', productName: '引导产品 A', boxWeightKg: 16, isSubstitutable: true })
+      .send({ id: 'SKU-GUIDE-A', productCode: 'SKU-GUIDE-A', productName: '引导产品 A', boxWeightKg: 16 })
       .expect(201)
     await agent
       .post('/api/products')
-      .send({ id: 'SKU-GUIDE-B', productCode: 'SKU-GUIDE-B', productName: '引导产品 B', boxWeightKg: 16, isSubstitutable: true })
+      .send({ id: 'SKU-GUIDE-B', productCode: 'SKU-GUIDE-B', productName: '引导产品 B', boxWeightKg: 16 })
       .expect(201)
 
     const created = await agent
@@ -98,7 +102,10 @@ describe('master data api', () => {
         id: 'CUST-GUIDED',
         customerCode: 'CUST-GUIDED',
         customerName: '引导客户',
-        acceptedProductIds: ['SKU-GUIDE-A', 'SKU-GUIDE-B'],
+        acceptedProducts: [
+          { productId: 'SKU-GUIDE-A' },
+          { productId: 'SKU-GUIDE-B' },
+        ],
       })
       .expect(201)
 
@@ -106,17 +113,27 @@ describe('master data api', () => {
       id: 'CUST-GUIDED',
       customerCode: 'CUST-GUIDED',
       customerName: '引导客户',
-      acceptedProductIds: ['SKU-GUIDE-A', 'SKU-GUIDE-B'],
+      acceptedProducts: [
+        { productId: 'SKU-GUIDE-A', substituteProductIds: [] },
+        { productId: 'SKU-GUIDE-B', substituteProductIds: [] },
+      ],
     })
+    expect(created.body.row).not.toHaveProperty('acceptedProductIds')
 
     const replaced = await agent
       .put('/api/customers/CUST-GUIDED/accepted-products')
-      .send({ productIds: ['SKU-GUIDE-B'] })
+      .send({ acceptedProducts: [{ productId: 'SKU-GUIDE-B' }] })
       .expect(200)
     expect(replaced.body.row).toMatchObject({
       customerId: 'CUST-GUIDED',
-      acceptedProductIds: ['SKU-GUIDE-B'],
+      acceptedProducts: [{ productId: 'SKU-GUIDE-B', substituteProductIds: [] }],
     })
+    expect(replaced.body.row).not.toHaveProperty('acceptedProductIds')
+
+    await agent
+      .put('/api/customers/CUST-GUIDED/accepted-products')
+      .send({ productIds: ['SKU-GUIDE-A'] })
+      .expect(400)
 
     const bindings = await agent.get('/api/product-customer-bindings').expect(200)
     expect(bindings.body.rows
@@ -133,8 +150,8 @@ describe('master data api', () => {
     expect(logs.rows.some((row) => row.object_type === 'product_customer_binding')).toBe(true)
   })
 
-  it('stores customer-scoped substitution flags and priority on accepted products', async () => {
-    const { app, pool } = await createSeededTestApp()
+  it('rejects retired customer-scoped substitution flags on accepted products and bindings', async () => {
+    const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
     await agent
@@ -153,47 +170,36 @@ describe('master data api', () => {
         customerCode: 'CUST-SUB-CONFIG',
         customerName: '客户替代配置',
         acceptedProducts: [
-          { productId: 'SKU-CUST-SUB-A', isSubstitutable: true, substitutionPriority: 2 },
-          { productId: 'SKU-CUST-SUB-B', isSubstitutable: true, substitutionPriority: 1 },
+          { productId: 'SKU-CUST-SUB-A', isSubstitutable: true },
+        ],
+      })
+      .expect(400)
+
+    await agent
+      .post('/api/customers/guided')
+      .send({
+        id: 'CUST-SUB-CONFIG',
+        customerCode: 'CUST-SUB-CONFIG',
+        customerName: '客户替代配置',
+        acceptedProducts: [
+          { productId: 'SKU-CUST-SUB-A', substituteProductIds: ['SKU-CUST-SUB-B'] },
         ],
       })
       .expect(201)
 
     const listed = await agent.get('/api/product-customer-bindings').expect(200)
-    expect(listed.body.rows
-      .filter((row: { customer_id: string }) => row.customer_id === 'CUST-SUB-CONFIG')
-      .map((row: { product_id: string; is_substitutable: boolean; substitution_priority: number }) => ({
-        productId: row.product_id,
-        isSubstitutable: row.is_substitutable,
-        substitutionPriority: row.substitution_priority,
-      }))
-      .sort((left: { productId: string }, right: { productId: string }) => left.productId.localeCompare(right.productId))).toEqual([
-        { productId: 'SKU-CUST-SUB-A', isSubstitutable: true, substitutionPriority: 2 },
-        { productId: 'SKU-CUST-SUB-B', isSubstitutable: true, substitutionPriority: 1 },
-      ])
+    const binding = listed.body.rows.find((row: { customer_id: string }) => row.customer_id === 'CUST-SUB-CONFIG')
+    expect(binding).toMatchObject({
+      product_id: 'SKU-CUST-SUB-A',
+      substitute_product_ids: ['SKU-CUST-SUB-B'],
+    })
+    expect(binding).not.toHaveProperty('is_substitutable')
+    expect(binding).not.toHaveProperty('substitution_priority')
 
-    const updated = await agent
+    await agent
       .patch('/api/product-customer-bindings/PCB-SKU-CUST-SUB-A-CUST-SUB-CONFIG')
       .send({ isSubstitutable: false, substitutionPriority: 5 })
-      .expect(200)
-
-    expect(updated.body.row).toMatchObject({
-      id: 'PCB-SKU-CUST-SUB-A-CUST-SUB-CONFIG',
-      productId: 'SKU-CUST-SUB-A',
-      customerId: 'CUST-SUB-CONFIG',
-      isSubstitutable: false,
-      substitutionPriority: 5,
-    })
-
-    const persisted = await pool.query(
-      `select is_substitutable, substitution_priority
-       from product_customer_bindings
-       where id = 'PCB-SKU-CUST-SUB-A-CUST-SUB-CONFIG'`,
-    )
-    expect(persisted.rows[0]).toMatchObject({
-      is_substitutable: false,
-      substitution_priority: 5,
-    })
+      .expect(400)
   })
 
   it('stores directed same-family backup products without requiring customer supply bindings and rejects cross-family links', async () => {
@@ -296,7 +302,7 @@ describe('master data api', () => {
       .post('/api/customers/guided')
       .send({
         customerName: '自动编码客户',
-        acceptedProductIds: ['SKU-AUTO-CODE'],
+        acceptedProducts: [{ productId: 'SKU-AUTO-CODE' }],
       })
       .expect(201)
 
@@ -304,8 +310,9 @@ describe('master data api', () => {
     expect(created.body.row).toMatchObject({
       customerCode: created.body.row.id,
       customerName: '自动编码客户',
-      acceptedProductIds: ['SKU-AUTO-CODE'],
+      acceptedProducts: [{ productId: 'SKU-AUTO-CODE', substituteProductIds: [] }],
     })
+    expect(created.body.row).not.toHaveProperty('acceptedProductIds')
 
     const listed = await agent.get('/api/customers').expect(200)
     expect(listed.body.rows.find((row: { id: string }) => row.id === created.body.row.id)).toMatchObject({
