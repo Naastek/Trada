@@ -286,6 +286,51 @@ describe('ShipmentPage', () => {
     expect(screen.queryByRole('dialog', { name: '确认删除未来供应' })).not.toBeInTheDocument()
   })
 
+  it('bulk deletes selected future supply rows through the Stoka confirmation dialog', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ deletedCount: 2 }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+    const reload = vi.fn(async () => undefined)
+    const shipments = [
+      shipment,
+      { ...shipment, id: 'SHIP-002', shipment_code: 'SHIP-002', quantity_ton: '40.000' },
+      { ...shipment, id: 'SHIP-003', shipment_code: 'SHIP-003', quantity_ton: '20.000' },
+    ]
+
+    render(<ShipmentPage data={{ ...data, shipments }} reload={reload} />)
+
+    const bulkDelete = screen.getByRole('button', { name: '删除所选未来供应' })
+    expect(bulkDelete).toBeDisabled()
+
+    await user.click(screen.getByRole('checkbox', { name: '选择未来供应 SHIP-001' }))
+    await user.click(screen.getByRole('checkbox', { name: '选择未来供应 SHIP-002' }))
+
+    expect(screen.getByText('已选择 2 / 3 条')).toBeInTheDocument()
+    expect(bulkDelete).not.toBeDisabled()
+
+    await user.click(bulkDelete)
+    const confirmDialog = await screen.findByRole('dialog', { name: '确认批量删除未来供应' })
+    expect(within(confirmDialog).getByText('确认删除 2 条未来供应记录？')).toBeInTheDocument()
+    await user.click(within(confirmDialog).getByRole('button', { name: '删除所选' }))
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith('/api/shipments/bulk-delete', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: ['SHIP-001', 'SHIP-002'] }),
+      })
+    })
+    expect(reload).toHaveBeenCalledTimes(1)
+    await waitFor(() => {
+      expect(screen.getByText('已选择 0 / 3 条')).toBeInTheDocument()
+      expect(bulkDelete).toBeDisabled()
+    })
+  })
+
   it('hides write controls and inbound reminders in read-only mode', () => {
     const dueShipment = {
       ...shipment,

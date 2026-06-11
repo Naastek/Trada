@@ -386,6 +386,36 @@ describe('operations api', () => {
     expect(result.body.rows.every((row: { vesselCode?: unknown }) => !('vesselCode' in row))).toBe(true)
   })
 
+  it('bulk deletes selected future supply records', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    for (const id of ['SHIP-BULK-1', 'SHIP-BULK-2', 'SHIP-BULK-KEEP']) {
+      await agent
+        .post('/api/shipments')
+        .send({
+          id,
+          shipmentCode: id,
+          productId: 'SKU-001',
+          quantityTon: 40,
+          targetWarehouseId: 'WH-001',
+          eta: id === 'SHIP-BULK-1' ? '2026-06-01' : id === 'SHIP-BULK-2' ? '2026-06-02' : '2026-06-03',
+        })
+        .expect(201)
+    }
+
+    await agent.post('/api/shipments/bulk-delete').send({ ids: [] }).expect(400, { message: '请选择要删除的未来供应记录' })
+
+    const deleted = await agent
+      .post('/api/shipments/bulk-delete')
+      .send({ ids: ['SHIP-BULK-1', 'SHIP-BULK-2'] })
+      .expect(200)
+
+    expect(deleted.body).toMatchObject({ deletedCount: 2 })
+    const listed = await pool.query<{ id: string }>("select id from shipments where id like 'SHIP-BULK-%' order by id")
+    expect(listed.rows.map((row) => row.id)).toEqual(['SHIP-BULK-KEEP'])
+  })
+
   it('rejects invalid quantities instead of relying on database errors', async () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)

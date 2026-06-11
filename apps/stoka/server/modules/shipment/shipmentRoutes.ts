@@ -8,6 +8,7 @@ import {
   calculateShipmentDates,
   createShipment,
   deleteShipment,
+  deleteShipments,
   notifyShipmentInventoryReminder,
   updateShipment,
 } from './shipmentService.js'
@@ -132,6 +133,17 @@ export function createShipmentRoutes() {
         return created
       })
       response.status(201).json(await withAutomaticCalculation(request, { rows }))
+    } catch (error) {
+      next(error)
+    }
+  })
+  router.post('/shipments/bulk-delete', ...manage, async (request, response, next) => {
+    try {
+      const ids = Array.isArray(request.body?.ids)
+        ? request.body.ids.map((id: unknown) => String(id ?? '').trim()).filter(Boolean)
+        : []
+      if (!ids.length) badRequest('请选择要删除的未来供应记录')
+      response.json(await withAutomaticCalculation(request, await deleteShipments(request.pool, request.currentUser?.id, ids)))
     } catch (error) {
       next(error)
     }

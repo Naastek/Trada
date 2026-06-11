@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { BellRing, Download, Edit3, Plus, Trash2, Upload } from 'lucide-react'
 import { ShipmentRow, AppData } from '../../types'
 import { deleteJson, downloadXlsx, patchJson, postJson, requestJson } from '../../api/client'
@@ -6,6 +6,7 @@ import { dateOnly, displayDate, todayLocalDate, numberInputText, ton, parameterI
 import { Page, Panel, Modal, DataTable, DateInput, TableFilterSelect, TableFilterChip, TableControlSummary, Field, SelectField, Message } from '../../components/Primitives'
 import { filterAndSortShipmentRows, ShipmentSortField, ShipmentTableFilters, ShipmentTableSort } from '../../shipmentTable'
 import { nextTableSort } from '../../tableControls'
+import { pruneSelection, toggleAllSelection, toggleSelection } from '../../demandBulkSelection'
 import { useConfirmDialog } from '../../hooks/useConfirmDialog'
 
 function shipmentInboundDate(row: Pick<ShipmentRow, 'expected_warehouse_date' | 'expected_available_date'>): string {
@@ -94,6 +95,8 @@ export function ShipmentPage({
     inboundAvailableDate: '',
   })
   const [sort, setSort] = useState<ShipmentTableSort>({ field: 'eta_available', direction: 'asc' })
+  const [selectedShipmentIds, setSelectedShipmentIds] = useState<string[]>([])
+  const [bulkDeleting, setBulkDeleting] = useState(false)
   const supplyOptions = useMemo(
     () => Array.from(new Set(data.shipments.map((row) => row.shipment_code).filter(Boolean))),
     [data.shipments],
@@ -120,6 +123,11 @@ export function ShipmentPage({
     () => filterAndSortShipmentRows(shipmentRows, { filters, sort }),
     [filters, shipmentRows, sort],
   )
+  const visibleShipmentIds = useMemo(() => visibleShipmentRows.map((row) => row.id), [visibleShipmentRows])
+  const visibleShipmentIdSet = useMemo(() => new Set(visibleShipmentIds), [visibleShipmentIds])
+  const selectedShipmentIdSet = useMemo(() => new Set(selectedShipmentIds), [selectedShipmentIds])
+  const selectedVisibleShipmentIds = selectedShipmentIds.filter((id) => visibleShipmentIdSet.has(id))
+  const allVisibleSelected = visibleShipmentIds.length > 0 && selectedVisibleShipmentIds.length === visibleShipmentIds.length
   const allShipmentTotals = useMemo(
     () => shipmentRows.reduce((sum, row) => sum + n(row.quantity_ton), 0),
     [shipmentRows],
@@ -207,6 +215,13 @@ export function ShipmentPage({
       sort.field !== 'eta_available' ||
       sort.direction !== 'asc',
   )
+
+  useEffect(() => {
+    setSelectedShipmentIds((current) => {
+      const next = pruneSelection(current, visibleShipmentIds)
+      return next.length === current.length ? current : next
+    })
+  }, [visibleShipmentIds])
 
   function openCreate() {
     setEditingId(null)
@@ -300,10 +315,45 @@ export function ShipmentPage({
     try {
       await deleteJson(`/api/shipments/${id}`)
       await reload()
+      setSelectedShipmentIds((current) => current.filter((selectedId) => selectedId !== id))
       setMessage('未来供应记录已删除')
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '删除失败')
     }
+  }
+
+  async function bulkDeleteRows() {
+    if (!selectedVisibleShipmentIds.length) return
+    const confirmed = await confirm({
+      title: '确认批量删除未来供应',
+      message: `确认删除 ${selectedVisibleShipmentIds.length} 条未来供应记录？`,
+      impact: ['删除后这些未来供应将不再参与库存覆盖和补货计算。'],
+      confirmLabel: '删除所选',
+    })
+    if (!confirmed) return
+    setMessage('')
+    setBulkDeleting(true)
+    try {
+      const result = await requestJson<{ deletedCount: number }>('/api/shipments/bulk-delete', {
+        method: 'POST',
+        body: JSON.stringify({ ids: selectedVisibleShipmentIds }),
+      })
+      await reload()
+      setSelectedShipmentIds([])
+      setMessage(`已删除 ${result.deletedCount} 条未来供应记录`)
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '批量删除失败')
+    } finally {
+      setBulkDeleting(false)
+    }
+  }
+
+  function toggleShipmentSelection(id: string) {
+    setSelectedShipmentIds((current) => toggleSelection(current, id))
+  }
+
+  function toggleAllShipments() {
+    setSelectedShipmentIds((current) => toggleAllSelection(current, visibleShipmentIds))
   }
 
   function dismissReminder(id: string) {
@@ -540,6 +590,31 @@ export function ShipmentPage({
             </div>
           )}
         >
+          {canEdit ? (
+            <div className="toolbar table-toolbar toolbar--between">
+              <label className="bulk-select">
+                <input
+                  className="row-checkbox"
+                  type="checkbox"
+                  aria-label="选择全部未来供应"
+                  checked={allVisibleSelected}
+                  disabled={!visibleShipmentIds.length || bulkDeleting}
+                  onChange={toggleAllShipments}
+                />
+                已选择 {selectedVisibleShipmentIds.length} / {visibleShipmentIds.length} 条
+              </label>
+              <div className="bulk-actions">
+                <button
+                  className="secondary-button"
+                  type="button"
+                  disabled={!selectedVisibleShipmentIds.length || bulkDeleting}
+                  onClick={() => void bulkDeleteRows()}
+                >
+                  <Trash2 size={15} />删除所选未来供应
+                </button>
+              </div>
+            </div>
+          ) : null}
           <DataTable
             rows={visibleShipmentRows as unknown as Record<string, unknown>[]}
             controlMode
@@ -557,6 +632,25 @@ export function ShipmentPage({
               />
             )}
             columns={[
+              ...(canEdit
+                ? [{
+                    key: 'select',
+                    title: '选择',
+                    render: (row: Record<string, unknown>) => {
+                      const shipment = row as unknown as ShipmentRow
+                      return (
+                        <input
+                          className="row-checkbox"
+                          type="checkbox"
+                          aria-label={`选择未来供应 ${shipment.shipment_code || shipment.id}`}
+                          checked={selectedShipmentIdSet.has(shipment.id)}
+                          disabled={bulkDeleting}
+                          onChange={() => toggleShipmentSelection(shipment.id)}
+                        />
+                      )
+                    },
+                  }]
+                : []),
               {
                 key: 'supply',
                 title: '供应编号',

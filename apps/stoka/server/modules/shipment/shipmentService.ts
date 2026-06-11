@@ -1,11 +1,32 @@
 import { addDays } from '../../shared/dates.js'
 import { badRequest, notFound } from '../../shared/errors.js'
 import { createId } from '../../shared/ids.js'
-import type { Queryable } from '../../shared/types.js'
+import type { Queryable, TransactionCapable } from '../../shared/types.js'
 import { addBusinessDays } from '../businessCalendar/businessCalendarService.js'
 import { logOperation } from '../operationLog/operationLogService.js'
 import { assertProductActive } from '../masterData/masterDataService.js'
 import { getParameterNumber } from '../parameters/parameterService.js'
+
+function canConnect(pool: Queryable): pool is Queryable & TransactionCapable {
+  const maybePool = pool as Partial<TransactionCapable> & { release?: unknown }
+  return typeof maybePool.connect === 'function' && typeof maybePool.release !== 'function'
+}
+
+async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => Promise<T>) {
+  if (!canConnect(pool)) return work(pool)
+  const client = await pool.connect()
+  try {
+    await client.query('begin')
+    const result = await work(client)
+    await client.query('commit')
+    return result
+  } catch (error) {
+    await client.query('rollback')
+    throw error
+  } finally {
+    client.release()
+  }
+}
 
 async function getActiveWarehousePortName(pool: Queryable, warehouseId: string): Promise<string> {
   const result = await pool.query<{ port_name: string }>(
@@ -365,4 +386,14 @@ export async function deleteShipment(pool: Queryable, userId: string | undefined
     newValue: { id, deleted: true },
   })
   return { id, deleted: true }
+}
+
+export async function deleteShipments(pool: Queryable, userId: string | undefined, ids: string[]) {
+  return withTransaction(pool, async (client) => {
+    const rows = []
+    for (const id of ids) {
+      rows.push(await deleteShipment(client, userId, id))
+    }
+    return { deletedCount: rows.length, rows }
+  })
 }
