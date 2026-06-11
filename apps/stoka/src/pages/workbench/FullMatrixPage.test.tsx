@@ -178,7 +178,6 @@ describe('FullMatrixPage', () => {
         data={data}
         onOpenShortage={vi.fn()}
         onOpenTrend={vi.fn()}
-        onOpenShipments={vi.fn()}
       />,
     )
 
@@ -276,7 +275,6 @@ describe('FullMatrixPage', () => {
         data={data}
         onOpenShortage={vi.fn()}
         onOpenTrend={vi.fn()}
-        onOpenShipments={vi.fn()}
       />,
     )
 
@@ -301,7 +299,6 @@ describe('FullMatrixPage', () => {
         data={data}
         onOpenShortage={vi.fn()}
         onOpenTrend={vi.fn()}
-        onOpenShipments={vi.fn()}
       />,
     )
 
@@ -325,6 +322,28 @@ describe('FullMatrixPage', () => {
     expect(screen.getByText('已订舱')).toBeInTheDocument()
   })
 
+  it('opens summary cards in a drawer before drilling into the matrix', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(matrixResponse))
+
+    render(
+      <FullMatrixPage
+        data={data}
+        onOpenShortage={vi.fn()}
+        onOpenTrend={vi.fn()}
+      />,
+    )
+
+    await screen.findByRole('table', { name: '全盘透视矩阵' })
+    await user.click(screen.getByRole('button', { name: '风险组合，1，查看明细' }))
+
+    const drawer = await screen.findByRole('dialog', { name: /风险组合/ })
+    expect(within(drawer).getByText('塔斯汀')).toBeInTheDocument()
+    expect(within(drawer).getByText('起酥油')).toBeInTheDocument()
+    expect(within(drawer).getByRole('button', { name: /看补货建议/ })).toBeInTheDocument()
+    expect(within(drawer).getByRole('button', { name: /看库存走势/ })).toBeInTheDocument()
+  })
+
   it('uses explicit choice menus for customer product and warehouse filters', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(matrixResponse))
     const user = userEvent.setup()
@@ -334,7 +353,6 @@ describe('FullMatrixPage', () => {
         data={data}
         onOpenShortage={vi.fn()}
         onOpenTrend={vi.fn()}
-        onOpenShipments={vi.fn()}
       />,
     )
 

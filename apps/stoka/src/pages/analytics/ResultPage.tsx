@@ -43,13 +43,12 @@ type ShortageFilters = {
   customerId?: string
   warehouseId?: string
   productId?: string
-  riskLevel?: string
   status?: string
 }
 
 const emptyWorklist: ShortageWorklistResponse = { rows: [] }
 
-type ShortageSortField = 'deadline' | 'customer' | 'product' | 'warehouse' | 'shortage' | 'covered' | 'risk' | 'status'
+type ShortageSortField = 'deadline' | 'customer' | 'product' | 'warehouse' | 'shortage' | 'covered' | 'status'
 
 type ShortageTableSort = {
   field: ShortageSortField
@@ -65,11 +64,8 @@ const shortageSortLabels: Record<ShortageSortField, string> = {
   warehouse: '目标仓',
   shortage: '需安排吨数',
   covered: '已覆盖吨数',
-  risk: '风险',
   status: '状态',
 }
-
-const shortageRiskOptions = ['P0', 'P1', 'P2', 'P3'].map((risk) => ({ value: risk, label: risk }))
 
 function queryString(filters: ShortageFilters) {
   const params = new URLSearchParams()
@@ -92,10 +88,6 @@ function filtersFromContext(context: CoverageContext): ShortageFilters {
   }
 }
 
-function riskRank(riskLevel: string) {
-  return { P0: 0, P1: 1, P2: 2, P3: 3 }[riskLevel as 'P0' | 'P1' | 'P2' | 'P3'] ?? 9
-}
-
 function compareText(left: string, right: string, direction: ShortageTableSort['direction']) {
   const compared = left.localeCompare(right, 'zh-Hans-CN')
   return direction === 'asc' ? compared : -compared
@@ -112,7 +104,6 @@ function compareShortageRows(left: ShortageWorklistRow, right: ShortageWorklistR
   if (sort.field === 'deadline') {
     const compared = (
       left.demandDate.localeCompare(right.demandDate) ||
-      riskRank(left.riskLevel) - riskRank(right.riskLevel) ||
       n(right.shortageQtyTon) - n(left.shortageQtyTon)
     )
     return sort.direction === 'asc' ? compared : -compared
@@ -122,10 +113,6 @@ function compareShortageRows(left: ShortageWorklistRow, right: ShortageWorklistR
   if (sort.field === 'warehouse') return compareText(left.warehouseName, right.warehouseName, sort.direction)
   if (sort.field === 'shortage') return compareNumber(left.shortageQtyTon, right.shortageQtyTon, sort.direction)
   if (sort.field === 'covered') return compareNumber(left.allocatedQtyTon, right.allocatedQtyTon, sort.direction)
-  if (sort.field === 'risk') {
-    const compared = riskRank(left.riskLevel) - riskRank(right.riskLevel)
-    return sort.direction === 'asc' ? compared : -compared
-  }
   return compareText(shortageStatusLabel(left.status), shortageStatusLabel(right.status), sort.direction)
 }
 
@@ -181,16 +168,14 @@ export function ResultPage({
   const filteredWarehouses = activeWarehouses(data)
   const filteredProducts = filters.customerId ? customerProducts(data, filters.customerId) : activeProducts(data)
   const tableRows = useMemo(() => worklist.rows.filter((row) => {
-    if (filters.riskLevel && row.riskLevel !== filters.riskLevel) return false
     if (filters.status && row.status !== filters.status) return false
     return true
-  }), [filters.riskLevel, filters.status, worklist.rows])
+  }), [filters.status, worklist.rows])
   const totals = useMemo(() => tableRows.reduce((summary, row) => ({
     required: summary.required + n(row.requiredQtyTon),
     allocated: summary.allocated + n(row.allocatedQtyTon),
     shortage: summary.shortage + n(row.shortageQtyTon),
-    p0: summary.p0 + (row.riskLevel === 'P0' ? 1 : 0),
-  }), { required: 0, allocated: 0, shortage: 0, p0: 0 }), [tableRows])
+  }), { required: 0, allocated: 0, shortage: 0 }), [tableRows])
   const sortedRows = useMemo(() => [...tableRows].sort((left, right) => compareShortageRows(left, right, sort)), [sort, tableRows])
   const urgent = useMemo(() => [...tableRows].sort((left, right) => compareShortageRows(left, right, defaultShortageSort))[0] ?? null, [tableRows])
   const activeShortageFilters = useMemo(() => {
@@ -221,13 +206,6 @@ export function ResultPage({
             key: 'product',
             label: `SKU：${filteredProducts.find((row) => row.id === filters.productId)?.product_name ?? filters.productId}`,
             onClear: () => setFilters((prev) => ({ ...prev, productId: '' })),
-          }
-        : null,
-      filters.riskLevel
-        ? {
-            key: 'risk',
-            label: `风险：${filters.riskLevel}`,
-            onClear: () => setFilters((prev) => ({ ...prev, riskLevel: '' })),
           }
         : null,
       filters.status
@@ -302,7 +280,7 @@ export function ResultPage({
   return (
     <Page
       eyebrow="REPLENISH"
-      title="补货清单"
+      title="补货建议"
       action={<button className="primary-button" onClick={() => void refreshWorklist()} disabled={loading}><RefreshCw size={15} />刷新</button>}
     >
       <div className="stack">
@@ -335,13 +313,6 @@ export function ResultPage({
               description: '已由当前库存或船期安排分配覆盖的吨数。',
               onClick: () => openFirstMatchingRow((row) => n(row.allocatedQtyTon) > 0),
             },
-            {
-              label: 'P0紧急缺口',
-              value: totals.p0,
-              tone: totals.p0 > 0 ? 'danger' : 'ok',
-              description: '最高优先级缺口数量，需要先安排。',
-              onClick: () => openFirstMatchingRow((row) => row.riskLevel === 'P0'),
-            },
           ]}
         />
         {loading ? <Skeleton label="缺口清单加载中" /> : null}
@@ -359,7 +330,7 @@ export function ResultPage({
                   type="button"
                   disabled={!hasShortageControls}
                   onClick={() => {
-                    setFilters((prev) => ({ ...prev, from: '', to: '', customerId: '', warehouseId: '', productId: '', riskLevel: '', status: '' }))
+                    setFilters((prev) => ({ ...prev, from: '', to: '', customerId: '', warehouseId: '', productId: '', status: '' }))
                     setSort(defaultShortageSort)
                   }}
                 >
@@ -449,22 +420,6 @@ export function ResultPage({
                 { key: 'shortage', title: '需安排吨数', sortField: 'shortage', render: (row) => `${ton(row.shortageQtyTon)} 吨` },
                 { key: 'covered', title: '应供 / 已覆盖', sortField: 'covered', render: (row) => `${ton(row.requiredQtyTon)} / ${ton(row.allocatedQtyTon)} 吨` },
                 {
-                  key: 'risk',
-                  title: '风险',
-                  sortField: 'risk',
-                  filterActive: Boolean(filters.riskLevel),
-                  filterControl: (
-                    <TableFilterSelect
-                      label="筛选风险"
-                      value={filters.riskLevel ?? ''}
-                      onChange={(riskLevel) => setFilters((prev) => ({ ...prev, riskLevel }))}
-                      options={shortageRiskOptions}
-                      allLabel="全部风险"
-                    />
-                  ),
-                  render: (row) => String(row.riskLevel ?? '-'),
-                },
-                {
                   key: 'status',
                   title: '状态',
                   sortField: 'status',
@@ -518,7 +473,6 @@ export function ResultPage({
                 <div><span>需安排</span><strong>{ton(selected.shortageQtyTon)} 吨</strong></div>
                 <div><span>应供量</span><strong>{ton(selected.requiredQtyTon)} 吨</strong></div>
                 <div><span>已覆盖</span><strong>{ton(selected.allocatedQtyTon)} 吨</strong></div>
-                <div><span>风险</span><strong>{selected.riskLevel}</strong></div>
                 <div><span>状态</span><strong>{shortageStatusLabel(selected.status)}</strong></div>
               </div>
               <p className="muted">预计入仓日期必须不晚于 {displayDate(selected.demandDate)}。{selected.reason} · {selected.suggestedAction}</p>
@@ -538,7 +492,6 @@ export function ResultPage({
                 <Panel title="预警" hint={`${drill.alerts.length} 条`}>
                   <DataTable rows={drill.alerts} columns={[
                     { key: 'type', title: '类型', render: (row) => row.alert_type ? alertTypeLabel(row.alert_type) : '-' },
-                    { key: 'risk', title: '风险', render: (row) => String(row.risk_level ?? '-') },
                     { key: 'date', title: '影响日期', render: (row) => displayDate(row.affected_date) },
                     { key: 'reason', title: '说明', render: (row) => String(row.reason ?? '-') },
                   ]} />

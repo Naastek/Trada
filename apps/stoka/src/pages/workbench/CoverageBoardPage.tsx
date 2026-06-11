@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { BarChart3, ClipboardList, RefreshCw, Ship } from 'lucide-react'
+import { BarChart3, ClipboardList, RefreshCw } from 'lucide-react'
 import { requestErrorMessage, requestJson } from '../../api/client'
 import { CoverageBadge } from '../../components/CoverageBadge'
 import { DrillDrawer } from '../../components/DrillDrawer'
@@ -108,10 +108,6 @@ function statusLabel(status: string) {
   }[status] ?? status
 }
 
-function riskRank(riskLevel: string) {
-  return { P0: 0, P1: 1, P2: 2, P3: 3 }[riskLevel as 'P0' | 'P1' | 'P2' | 'P3'] ?? 9
-}
-
 function supplyCellLabel(cell: CoverageCell) {
   const shortage = n(cell.shortageQtyTon)
   if (cell.status === 'none') return '无需求'
@@ -182,11 +178,9 @@ function summaryPeriodLabel(period: { key: string; label: string } | undefined) 
 export function CoverageBoardPage({
   onOpenShortage,
   onOpenTrend,
-  onOpenShipments,
 }: {
   onOpenShortage: (context: CoverageContext) => void
   onOpenTrend: (context: CoverageContext) => void
-  onOpenShipments: () => void
 }) {
   const [lens, setLens] = useState<CoverageLens>('customer_product')
   const [periodMode, setPeriodMode] = useState<'fixed' | 'custom'>('fixed')
@@ -230,7 +224,6 @@ export function CoverageBoardPage({
       .filter((row) => n(row.shortageQtyTon) > 0)
       .sort((left, right) => (
         left.demandDate.localeCompare(right.demandDate) ||
-        riskRank(left.riskLevel) - riskRank(right.riskLevel) ||
         n(right.shortageQtyTon) - n(left.shortageQtyTon)
       ))
   ), [shortageRows])
@@ -316,7 +309,6 @@ export function CoverageBoardPage({
         { key: 'product', title: 'SKU', render: (row) => String(row.product_name ?? row.productName ?? row.product_id ?? '-') },
         { key: 'warehouse', title: '目标仓', render: (row) => String(row.warehouse_name ?? row.warehouseName ?? row.warehouse_id ?? row.affected_warehouse_id ?? '-') },
         { key: 'qty', title: '需安排吨数', render: (row) => `${ton(row.shortage_qty_ton ?? row.shortageQtyTon)} 吨` },
-        { key: 'risk', title: '风险', render: (row) => String(row.risk_level ?? row.riskLevel ?? '-') },
         { key: 'reason', title: '原因', render: (row) => String(row.reason ?? '-') },
       ]} />
     )
@@ -331,7 +323,6 @@ export function CoverageBoardPage({
         { key: 'product', title: 'SKU', render: (row) => String(row.product_name ?? row.product_id ?? '-') },
         { key: 'warehouse', title: '仓库', render: (row) => String(row.warehouse_name ?? row.warehouse_id ?? '-') },
         { key: 'qty', title: '影响吨数', render: (row) => `${ton(row.affected_qty_ton)} 吨` },
-        { key: 'risk', title: '风险', render: (row) => String(row.risk_level ?? '-') },
         { key: 'reason', title: '说明', render: (row) => String(row.reason ?? '-') },
       ]} />
     )
@@ -419,12 +410,7 @@ export function CoverageBoardPage({
         />
         <Panel
           title="补货优先级"
-          hint="每一行=客户+SKU+目标仓+到仓截止的一条缺口；按到仓截止、风险、缺口吨数排序"
-          actions={(
-            <button className="secondary-button" type="button" onClick={onOpenShipments}>
-              <Ship size={15} />船期安排
-            </button>
-          )}
+          hint="每一行=客户+SKU+目标仓+到仓截止的一条缺口；按到仓截止和需安排吨数排序"
         >
           {shortageError ? <p className="muted">{shortageError}</p> : null}
           {openShortageRows.length > 0 ? (
@@ -435,10 +421,9 @@ export function CoverageBoardPage({
                 { key: 'deadline', title: '到仓截止', render: (row) => `${displayDate(row.demandDate)} 前入仓` },
                 { key: 'warehouse', title: '目标仓', render: (row) => String(row.warehouseName ?? '-') },
                 { key: 'shortage', title: '需安排吨数', render: (row) => `${ton(row.shortageQtyTon)} 吨` },
-                { key: 'risk', title: '风险', render: (row) => String(row.riskLevel ?? '-') },
                 { key: 'action', title: '动作', render: (row) => (
                   <button className="text-action" type="button" onClick={() => onOpenShortage(row as unknown as ShortageWorklistRow)}>
-                    看补货清单
+                    看补货建议
                   </button>
                 ) },
               ]}
@@ -550,13 +535,10 @@ export function CoverageBoardPage({
             </div>
             <div className="page-actions">
               <button className="secondary-button" type="button" onClick={() => onOpenShortage(cellContext(selected.row, selected.cell))}>
-                <ClipboardList size={15} />补货清单
+                <ClipboardList size={15} />补货建议
               </button>
               <button className="secondary-button" type="button" onClick={() => onOpenTrend(cellContext(selected.row, selected.cell))}>
                 <BarChart3 size={15} />库存走势
-              </button>
-              <button className="secondary-button" type="button" onClick={onOpenShipments}>
-                <Ship size={15} />船期安排
               </button>
             </div>
             {drillLoading ? <Skeleton label="明细链路加载中" /> : null}

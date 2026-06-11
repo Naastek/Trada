@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useState } from 'react'
-import { BarChart3, ChevronDown, ClipboardList, RefreshCw, Ship } from 'lucide-react'
+import { BarChart3, ChevronDown, ClipboardList, RefreshCw } from 'lucide-react'
 import { requestErrorMessage, requestJson } from '../../api/client'
 import type { AppData, User } from '../../types'
 import { DrillDrawer } from '../../components/DrillDrawer'
@@ -177,6 +177,12 @@ type FullMatrixDetailResponse = {
 }
 
 type MultiSelectOption = { value: string; label: string }
+type SummaryDrawerState = {
+  title: string
+  description: string
+  rows: FullMatrixRow[]
+  cellForRow: (row: FullMatrixRow) => FullMatrixCell | null
+}
 
 const emptyMatrix: FullMatrixResponse = {
   from: '',
@@ -364,22 +370,16 @@ function remarkText(value: string | null | undefined) {
   return value?.trim() || '-'
 }
 
-function scrollToSection(id: string) {
-  document.getElementById(id)?.scrollIntoView?.({ block: 'start' })
-}
-
 export function FullMatrixPage({
   data,
   user,
   onOpenShortage,
   onOpenTrend,
-  onOpenShipments,
 }: {
   data: AppData
   user?: User
   onOpenShortage: (context: FullMatrixContext) => void
   onOpenTrend: (context: FullMatrixContext) => void
-  onOpenShipments: () => void
 }) {
   const defaultManagedCustomerIds = useMemo(
     () => (user?.defaultManagedCustomerIds ?? []).filter((customerId) => data.customers.some((row) => row.id === customerId)),
@@ -393,6 +393,7 @@ export function FullMatrixPage({
   const [productIds, setProductIds] = useState<string[]>([])
   const [warehouseIds, setWarehouseIds] = useState<string[]>([])
   const [selected, setSelected] = useState<{ row: FullMatrixRow; cell: FullMatrixCell } | null>(null)
+  const [summaryDrawer, setSummaryDrawer] = useState<SummaryDrawerState | null>(null)
   const [detail, setDetail] = useState<FullMatrixDetailResponse | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState('')
@@ -470,34 +471,37 @@ export function FullMatrixPage({
     }
   }, [selected])
 
-  function openFirstMatrixCell(matches: (row: FullMatrixRow, cell: FullMatrixCell) => boolean) {
-    for (const row of rows) {
-      for (const period of periods) {
-        const cell = row.cells[period.key]
-        if (cell && matches(row, cell)) {
-          setSelected({ row, cell })
-          scrollToSection('full-matrix-board')
-          return
-        }
-      }
+  function firstCell(row: FullMatrixRow, matches?: (cell: FullMatrixCell) => boolean) {
+    for (const period of periods) {
+      const cell = row.cells[period.key]
+      if (cell && (!matches || matches(cell))) return cell
     }
-    scrollToSection('full-matrix-board')
+    return null
   }
 
-  function openLowestBalanceCell() {
-    let selectedCell: { row: FullMatrixRow; cell: FullMatrixCell } | null = null
-    for (const row of rows) {
-      for (const period of periods) {
-        const cell = row.cells[period.key]
-        if (!cell) continue
-        if (!selectedCell || n(cell.projectedBalanceQtyTon) < n(selectedCell.cell.projectedBalanceQtyTon)) {
-          selectedCell = { row, cell }
-        }
-      }
-    }
-    if (selectedCell) setSelected(selectedCell)
-    scrollToSection('full-matrix-board')
+  function openSummaryDrawer(
+    title: string,
+    description: string,
+    drawerRows: FullMatrixRow[],
+    matches?: (cell: FullMatrixCell) => boolean,
+  ) {
+    setSelected(null)
+    setSummaryDrawer({
+      title,
+      description,
+      rows: drawerRows,
+      cellForRow: (row) => firstCell(row, matches),
+    })
   }
+
+  const summaryContext = useMemo(() => {
+    if (!summaryDrawer) return null
+    for (const row of summaryDrawer.rows) {
+      const cell = summaryDrawer.cellForRow(row)
+      if (cell) return { row, cell, context: cellContext(row, cell) }
+    }
+    return null
+  }, [summaryDrawer])
 
   return (
     <Page
@@ -512,15 +516,42 @@ export function FullMatrixPage({
       <div className="stack">
         <StatGrid
           stats={[
-            { label: '观察周期', value: periodLabel, description: grain === 'week' ? '周视图' : '日视图', onClick: () => scrollToSection('full-matrix-filters-panel') },
-            { label: '透视组合', value: summary.comboCount, description: matrix.truncated ? `已截取 ${rows.length} / ${matrix.totalRowCount}` : `共 ${matrix.totalRowCount} 个组合`, onClick: () => scrollToSection('full-matrix-board') },
-            { label: '风险组合', value: summary.riskComboCount, tone: summary.riskComboCount > 0 ? 'danger' : 'ok', onClick: () => {
-              setRiskOnly(true)
-              scrollToSection('full-matrix-board')
-            } },
-            { label: '高风险组合', value: summary.p0p1ComboCount, tone: summary.p0p1ComboCount > 0 ? 'danger' : 'ok', description: '紧急/高风险状态', onClick: () => openFirstMatrixCell((_row, cell) => cell.status === 'critical' || cell.status === 'missing' || cell.riskLevel === 'P0' || cell.riskLevel === 'P1') },
-            { label: '最低期末', value: summary.lowestProjectedBalanceQtyTon ? `${ton(summary.lowestProjectedBalanceQtyTon)} 吨` : '-', description: '库存+入仓-需求', onClick: openLowestBalanceCell },
-            { label: '最早断货', value: summary.earliestStockoutDate ? displayDate(summary.earliestStockoutDate) : '不断货', onClick: () => openFirstMatrixCell((_row, cell) => n(cell.projectedBalanceQtyTon) < 0 || n(cell.shortageQtyTon) > 0) },
+            {
+              label: '观察周期',
+              value: periodLabel,
+              description: grain === 'week' ? '周视图' : '日视图',
+              onClick: () => openSummaryDrawer('观察周期', `${displayDate(matrix.from)} 至 ${displayDate(matrix.to)}，当前按${grain === 'week' ? '周' : '日'}查看。`, rows),
+            },
+            {
+              label: '透视组合',
+              value: summary.comboCount,
+              description: matrix.truncated ? `已截取 ${rows.length} / ${matrix.totalRowCount}` : `共 ${matrix.totalRowCount} 个组合`,
+              onClick: () => openSummaryDrawer('透视组合', '当前筛选下的客户、SKU、港口大仓组合。', rows),
+            },
+            {
+              label: '风险组合',
+              value: summary.riskComboCount,
+              tone: summary.riskComboCount > 0 ? 'danger' : 'ok',
+              onClick: () => openSummaryDrawer('风险组合', '未来周期存在风险、断供、负余量或预警的组合。', rows.filter((row) => row.hasRisk), (cell) => cell.status !== 'covered' && cell.status !== 'none'),
+            },
+            {
+              label: '高风险组合',
+              value: summary.p0p1ComboCount,
+              tone: summary.p0p1ComboCount > 0 ? 'danger' : 'ok',
+              description: '紧急/高风险状态',
+              onClick: () => openSummaryDrawer('高风险组合', '需要优先检查的高风险或断供组合。', rows.filter((row) => row.hasRisk), (cell) => cell.status === 'critical' || cell.status === 'missing' || cell.riskLevel === 'P0' || cell.riskLevel === 'P1'),
+            },
+            {
+              label: '最低期末',
+              value: summary.lowestProjectedBalanceQtyTon ? `${ton(summary.lowestProjectedBalanceQtyTon)} 吨` : '-',
+              description: '库存+入仓-需求',
+              onClick: () => openSummaryDrawer('最低期末', '期末余量最低的组合，用于判断最容易断供的位置。', [...rows].sort((left, right) => n(left.lowestProjectedBalanceQtyTon) - n(right.lowestProjectedBalanceQtyTon))),
+            },
+            {
+              label: '最早断货',
+              value: summary.earliestStockoutDate ? displayDate(summary.earliestStockoutDate) : '不断货',
+              onClick: () => openSummaryDrawer('最早断货', '最早出现负余量或补货缺口的组合。', rows.filter((row) => row.earliestRiskDate), (cell) => n(cell.projectedBalanceQtyTon) < 0 || n(cell.shortageQtyTon) > 0),
+            },
           ]}
         />
 
@@ -680,7 +711,7 @@ export function FullMatrixPage({
               <strong>口径</strong>
               <span>订单按出货日期接管对应的计划日期段；客户需求=真实订单+未接管计划尾段（按周期日速率线性归集），订单和计划不做数量抵扣。</span>
               <span>期末余量按期初库存加入仓、再扣客户需求计算。</span>
-              <span>补货缺口来自补货清单计算，主要用于安排计划补货。</span>
+              <span>补货缺口来自补货建议计算，主要用于安排计划补货。</span>
             </div>
             {detailLoading ? <Skeleton label="单元格明细加载中" /> : null}
             {detailError ? <ErrorState message={detailError} /> : null}
@@ -748,13 +779,71 @@ export function FullMatrixPage({
             ) : null}
             <div className="page-actions">
               <button className="secondary-button" type="button" onClick={() => onOpenShortage(cellContext(selected.row, selected.cell))}>
-                <ClipboardList size={15} />看补货清单
+                <ClipboardList size={15} />看补货建议
               </button>
               <button className="secondary-button" type="button" onClick={() => onOpenTrend(cellContext(selected.row, selected.cell))}>
                 <BarChart3 size={15} />看库存走势
               </button>
-              <button className="secondary-button" type="button" onClick={onOpenShipments}>
-                <Ship size={15} />看船期安排
+            </div>
+          </div>
+        ) : null}
+      </DrillDrawer>
+      <DrillDrawer
+        open={Boolean(summaryDrawer)}
+        title={summaryDrawer?.title ?? '全盘透视摘要'}
+        onClose={() => setSummaryDrawer(null)}
+      >
+        {summaryDrawer ? (
+          <div className="stack">
+            <div className="summary-drill-note">
+              <strong>{summaryDrawer.title}</strong>
+              <p>{summaryDrawer.description}</p>
+            </div>
+            <DataTable
+              ariaLabel={`${summaryDrawer.title}明细`}
+              empty="当前筛选下没有匹配组合"
+              rows={summaryDrawer.rows.slice(0, 20) as unknown as Record<string, unknown>[]}
+              columns={[
+                { key: 'customer', title: '客户', render: (row) => String((row as unknown as FullMatrixRow).customerName) },
+                { key: 'product', title: 'SKU', render: (row) => String((row as unknown as FullMatrixRow).productName) },
+                { key: 'warehouse', title: '大仓', render: (row) => String((row as unknown as FullMatrixRow).warehouseName) },
+                { key: 'current', title: '当前库存', render: (row) => `${ton((row as unknown as FullMatrixRow).currentInventoryQtyTon)} 吨` },
+                { key: 'lowest', title: '最低期末', render: (row) => `${ton((row as unknown as FullMatrixRow).lowestProjectedBalanceQtyTon)} 吨` },
+                { key: 'date', title: '最早风险日', render: (row) => displayDate((row as unknown as FullMatrixRow).earliestRiskDate) },
+              ]}
+            />
+            <div className="page-actions">
+              <button
+                className="secondary-button"
+                disabled={!summaryContext}
+                type="button"
+                onClick={() => {
+                  if (summaryContext) onOpenShortage(summaryContext.context)
+                }}
+              >
+                <ClipboardList size={15} />看补货建议
+              </button>
+              <button
+                className="secondary-button"
+                disabled={!summaryContext}
+                type="button"
+                onClick={() => {
+                  if (summaryContext) onOpenTrend(summaryContext.context)
+                }}
+              >
+                <BarChart3 size={15} />看库存走势
+              </button>
+              <button
+                className="secondary-button"
+                disabled={!summaryContext}
+                type="button"
+                onClick={() => {
+                  if (!summaryContext) return
+                  setSelected({ row: summaryContext.row, cell: summaryContext.cell })
+                  setSummaryDrawer(null)
+                }}
+              >
+                查看单元格明细
               </button>
             </div>
           </div>

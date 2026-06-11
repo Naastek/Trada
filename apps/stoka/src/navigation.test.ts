@@ -8,7 +8,14 @@ describe('Stoka navigation', () => {
     expect(workbenchGroup?.items.map((item) => item.label)).toEqual([
       '供货总览',
       '全盘透视',
-      '补货清单',
+      '补货建议',
+    ])
+  })
+
+  it('keeps inventory trace views in a separate group', () => {
+    const inventoryTraceGroup = navGroups.find((group) => group.label === '库存追溯')
+
+    expect(inventoryTraceGroup?.items.map((item) => item.label)).toEqual([
       '仓库库存',
       '库存走势',
     ])

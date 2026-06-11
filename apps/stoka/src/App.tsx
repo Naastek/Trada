@@ -265,7 +265,6 @@ export function AppShell({
               setAnalysisContext(context)
               setActiveView('sku_trend')
             }}
-            onOpenShipments={() => setActiveView('shipments')}
           />
         )
       case 'component_demo':
@@ -283,7 +282,6 @@ export function AppShell({
               setAnalysisContext(context)
               setActiveView('sku_trend')
             }}
-            onOpenShipments={() => setActiveView('shipments')}
           />
         )
       case 'warehouse_inventory':
@@ -335,7 +333,7 @@ export function AppShell({
       case 'logs':
         return <LogsPage data={data} />
       default:
-        return <CoverageBoardPage onOpenShortage={() => undefined} onOpenTrend={() => undefined} onOpenShipments={() => undefined} />
+        return <CoverageBoardPage onOpenShortage={() => undefined} onOpenTrend={() => undefined} />
     }
   }
 
