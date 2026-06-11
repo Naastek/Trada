@@ -60,6 +60,10 @@ function pgLiteral(value) {
   return `'${String(value).replaceAll("'", "''")}'`
 }
 
+function sqliteLiteral(value) {
+  return `'${String(value).replaceAll("'", "''")}'`
+}
+
 function stokaAuthSqlExpression(authUserId) {
   return authUserId ? pgLiteral(normalizeAuthUserId(authUserId)) : ":'auth_user_id'"
 }
@@ -463,8 +467,13 @@ function runStokaPsql({ sql, authUserId, composeDir, envFile, dbUser, dbName, us
   return parseKeyValueRows(result.stdout)
 }
 
-function backupSqlite(sqlitePath, backupPath) {
-  runCommand('sqlite3', [sqlitePath, `.backup '${backupPath.replaceAll("'", "''")}'`])
+export function backupSqliteDatabase(sqlitePath, backupPath) {
+  const db = openSqlite(sqlitePath)
+  try {
+    db.exec(`vacuum into ${sqliteLiteral(backupPath)}`)
+  } finally {
+    db.close()
+  }
 }
 
 function parseArgs(argv) {
@@ -535,8 +544,8 @@ function backupBeforeApply(options) {
     stoka: options.stokaMode === 'docker' ? path.join(options.backupDir, `stoka-${stamp}.sql`) : null,
   }
 
-  backupSqlite(options.platformSqlite, backups.platform)
-  backupSqlite(options.formdeskSqlite, backups.formdesk)
+  backupSqliteDatabase(options.platformSqlite, backups.platform)
+  backupSqliteDatabase(options.formdeskSqlite, backups.formdesk)
   if (backups.stoka) {
     const dockerArgs = [
       'docker',

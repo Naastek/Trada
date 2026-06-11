@@ -6,6 +6,7 @@ import test from 'node:test'
 import { DatabaseSync } from 'node:sqlite'
 
 import {
+  backupSqliteDatabase,
   buildStokaApplySql,
   buildStokaSummarySql,
   purgeFormdeskSqlite,
@@ -279,4 +280,22 @@ test('Stoka SQL can render a quoted auth id literal for psql command execution',
   assert.doesNotMatch(summarySql, /:'auth_user_id'/)
   assert.match(applySql, /set_config\('trada.auth_user_id', 'auth-user-o''hare', true\)/)
   assert.doesNotMatch(applySql, /:'auth_user_id'/)
+})
+
+test('backs up SQLite databases without requiring the sqlite3 CLI', async () => {
+  await withTempSqlite('source.sqlite', (db) => {
+    db.exec('create table records (id text primary key, name text not null)')
+    db.prepare("insert into records (id, name) values ('record-1', 'Target')").run()
+  }, async (sqlitePath) => {
+    const backupPath = path.join(path.dirname(sqlitePath), 'backup.sqlite')
+
+    backupSqliteDatabase(sqlitePath, backupPath)
+
+    const backup = new DatabaseSync(backupPath)
+    try {
+      assert.equal(scalar(backup, 'select count(*) as value from records'), 1)
+    } finally {
+      backup.close()
+    }
+  })
 })
