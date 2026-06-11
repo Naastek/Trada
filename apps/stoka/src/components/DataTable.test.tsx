@@ -8,6 +8,7 @@ describe('DataTable column controls', () => {
   it('opens a column filter menu from the matching header filter button', async () => {
     const user = userEvent.setup()
     const onSort = vi.fn()
+    const onFilterChange = vi.fn()
 
     render(
       <DataTable
@@ -26,7 +27,7 @@ describe('DataTable column controls', () => {
               <TableFilterSelect
                 label="筛选仓库"
                 value=""
-                onChange={() => undefined}
+                onChange={onFilterChange}
                 options={[{ value: 'WH-001', label: '上海仓' }]}
                 allLabel="全部仓库"
               />
@@ -54,8 +55,16 @@ describe('DataTable column controls', () => {
 
     const menu = within(warehouseHeader).getByRole('group', { name: '仓库筛选选单' })
     expect(menu).toHaveClass('table-header-filter--popover')
-    expect(within(menu).getByRole('combobox', { name: '筛选仓库' })).toBeInTheDocument()
+    expect(within(menu).queryByRole('combobox', { name: '筛选仓库' })).not.toBeInTheDocument()
+    expect(within(menu).getByRole('listbox', { name: '筛选仓库' })).toBeInTheDocument()
+    expect(within(menu).getByRole('option', { name: '全部仓库' })).toHaveAttribute('aria-selected', 'true')
+    const warehouseOption = within(menu).getByRole('option', { name: '上海仓' })
     expect(filterButton).toHaveAttribute('aria-expanded', 'true')
+
+    await user.click(warehouseOption)
+
+    expect(onFilterChange).toHaveBeenCalledWith('WH-001')
+    expect(within(warehouseHeader).queryByRole('group', { name: '仓库筛选选单' })).not.toBeInTheDocument()
 
     await user.click(within(table).getByRole('button', { name: '数量' }))
 

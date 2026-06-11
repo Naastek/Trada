@@ -291,6 +291,42 @@
   font-weight: 650;
 }
 
+.table-filter-options {
+  width: max-content;
+  min-width: 150px;
+  max-width: min(240px, 70vw);
+  display: grid;
+  gap: 2px;
+}
+
+.table-filter-option {
+  min-height: 30px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 650;
+  padding: 0 8px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.table-filter-option:hover,
+.table-filter-option:focus-visible {
+  background: var(--color-surface-subtle);
+  color: var(--color-brand-strong);
+}
+
+.table-filter-option--selected {
+  background: var(--color-brand-soft);
+  color: var(--color-brand-strong);
+}
+
 .table-header-filter--active select,
 .table-header-filter--active input {
   border-color: var(--color-brand);

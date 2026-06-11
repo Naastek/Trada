@@ -52,6 +52,10 @@ export function DataTable({
     if (target instanceof HTMLSelectElement) setOpenFilterKey(null)
     if (target instanceof HTMLInputElement && target.type === 'date') setOpenFilterKey(null)
   }
+  const closeFilterAfterOptionClick = (target: EventTarget | null) => {
+    if (!(target instanceof Element)) return
+    if (target.closest('[data-table-filter-option]')) setOpenFilterKey(null)
+  }
 
   return (
     <div className="table-shell" ref={shellRef}>
@@ -128,6 +132,7 @@ export function DataTable({
                             aria-label={`${column.title}筛选选单`}
                             className={filterMenuClassName}
                             id={filterMenuId}
+                            onClick={(event) => closeFilterAfterOptionClick(event.target)}
                             onChangeCapture={(event) => closeFilterAfterSelection(event.target)}
                             role="group"
                           >
@@ -196,13 +201,25 @@ export function TableFilterSelect({
   options: Array<{ value: string; label: string }>
   allLabel?: string
 }) {
+  const allOption = { value: '', label: allLabel }
+  const filterOptions = [allOption, ...options]
+
   return (
-    <select aria-label={label} value={value} onChange={(event) => onChange(event.target.value)}>
-      <option value="">{allLabel}</option>
-      {options.map((option) => (
-        <option key={option.value} value={option.value}>{option.label}</option>
+    <div className="table-filter-options" role="listbox" aria-label={label}>
+      {filterOptions.map((option) => (
+        <button
+          aria-selected={value === option.value}
+          className={value === option.value ? 'table-filter-option table-filter-option--selected' : 'table-filter-option'}
+          data-table-filter-option
+          key={option.value || '__all'}
+          role="option"
+          type="button"
+          onClick={() => onChange(option.value)}
+        >
+          {option.label}
+        </button>
       ))}
-    </select>
+    </div>
   )
 }
 
