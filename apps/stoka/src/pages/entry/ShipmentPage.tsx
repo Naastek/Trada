@@ -84,6 +84,7 @@ export function ShipmentPage({
   const [importFile, setImportFile] = useState<File | null>(null)
   const [importPreview, setImportPreview] = useState<ShipmentImportPreview | null>(null)
   const [importBusy, setImportBusy] = useState(false)
+  const [importMessage, setImportMessage] = useState('')
   const [message, setMessage] = useState('')
   const [dismissedReminderIds, setDismissedReminderIds] = useState<Set<string>>(() => new Set())
   const { confirm, confirmDialog } = useConfirmDialog()
@@ -391,6 +392,7 @@ export function ShipmentPage({
     event.preventDefault()
     if (!importFile) return
     setMessage('')
+    setImportMessage('')
     setImportBusy(true)
     setImportPreview(null)
     try {
@@ -399,7 +401,7 @@ export function ShipmentPage({
         body: importFormData(),
       }))
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : '未来供应数据预检失败')
+      setImportMessage(error instanceof Error ? error.message : '未来供应数据预检失败')
     } finally {
       setImportBusy(false)
     }
@@ -407,8 +409,15 @@ export function ShipmentPage({
 
   async function confirmImport() {
     if (!importFile || !importPreview || importPreview.summary.errorRows > 0) return
-    if (!window.confirm(`确认同步 ${importPreview.summary.importRows} 条未来供应记录？`)) return
+    const confirmed = await confirm({
+      title: '确认同步未来供应',
+      message: `确认同步 ${importPreview.summary.importRows} 条未来供应记录？`,
+      impact: ['确认后会写入未来供应，并立即刷新库存覆盖和补货计算。'],
+      confirmLabel: '确认同步',
+    })
+    if (!confirmed) return
     setMessage('')
+    setImportMessage('')
     setImportBusy(true)
     try {
       const result = await requestJson<{ summary: ShipmentImportSummary }>('/api/shipments/import/confirm', {
@@ -419,9 +428,10 @@ export function ShipmentPage({
       setShowImportModal(false)
       setImportFile(null)
       setImportPreview(null)
+      setImportMessage('')
       setMessage(`未来供应数据已同步：新增 ${result.summary.createRows} 条，更新 ${result.summary.updateRows} 条`)
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : '未来供应数据同步失败')
+      setImportMessage(error instanceof Error ? error.message : '未来供应数据同步失败')
     } finally {
       setImportBusy(false)
     }
@@ -516,10 +526,12 @@ export function ShipmentPage({
                 onChange={(event) => {
                   setImportFile(event.target.files?.[0] ?? null)
                   setImportPreview(null)
+                  setImportMessage('')
                 }}
               />
             </label>
             <div className="form-summary">{importFile ? importFile.name : '请选择按未来供应模板填写后的 XLSX 文件'}</div>
+            <Message value={importMessage} />
             {importPreview ? (
               <div className="form-summary inventory-import-summary">
                 <span>总行数：<strong>{importPreview.summary.totalRows}</strong></span>

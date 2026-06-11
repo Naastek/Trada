@@ -190,6 +190,63 @@ describe('ShipmentPage', () => {
     expect(within(dialog).getByRole('button', { name: '预检未来供应数据' })).toBeDisabled()
   })
 
+  it('confirms future supply xlsx sync with the Stoka dialog before uploading', async () => {
+    const fetchMock = vi.fn(async (url: RequestInfo | URL) => {
+      const href = String(url)
+      if (href.includes('/api/shipments/import/preview')) {
+        return new Response(JSON.stringify({
+          summary: { totalRows: 12, importRows: 12, createRows: 12, updateRows: 0, skippedRows: 0, errorRows: 0 },
+          errors: [],
+        }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      if (href.includes('/api/shipments/import/confirm')) {
+        return new Response(JSON.stringify({
+          summary: { totalRows: 12, importRows: 12, createRows: 12, updateRows: 0, skippedRows: 0, errorRows: 0 },
+        }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response(JSON.stringify({}), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const browserConfirm = vi.spyOn(window, 'confirm')
+    const user = userEvent.setup()
+    const reload = vi.fn(async () => undefined)
+
+    render(<ShipmentPage data={data} reload={reload} />)
+
+    await user.click(screen.getByRole('button', { name: '上传数据' }))
+    const dialog = await screen.findByRole('dialog', { name: '上传未来供应数据' })
+    const file = new File(['xlsx'], 'shipments.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    })
+    await user.upload(within(dialog).getByLabelText('已填写未来供应数据文件'), file)
+    await user.click(within(dialog).getByRole('button', { name: '预检未来供应数据' }))
+
+    expect(await within(dialog).findByText('导入：')).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: '确认同步' }))
+
+    const confirmDialog = await screen.findByRole('dialog', { name: '确认同步未来供应' })
+    expect(within(confirmDialog).getByText('确认同步 12 条未来供应记录？')).toBeInTheDocument()
+    expect(browserConfirm).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining('/api/shipments/import/confirm'), expect.anything())
+
+    await user.click(within(confirmDialog).getByRole('button', { name: '确认同步' }))
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith('/api/shipments/import/confirm', expect.objectContaining({ method: 'POST' }))
+    })
+    expect(reload).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('dialog', { name: '上传未来供应数据' })).not.toBeInTheDocument()
+  })
+
   it('shows due warehouse arrival reminders until a user confirms inventory notification', async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ row: {} }), {
       status: 200,
