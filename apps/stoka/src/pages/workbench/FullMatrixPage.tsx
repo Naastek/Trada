@@ -334,6 +334,16 @@ function demandSourceText(cell: FullMatrixCell) {
   return '无需求'
 }
 
+function periodWeekLabel(period: FullMatrixPeriod) {
+  const [weekLabel] = period.label.trim().split(/\s+/)
+  return weekLabel || period.label || period.key
+}
+
+function periodDateLabel(period: FullMatrixPeriod) {
+  if (period.start === period.end) return displayDate(period.start)
+  return displayDateRange(period.start, period.end)
+}
+
 function cellContext(row: FullMatrixRow, cell: FullMatrixCell): FullMatrixContext {
   return {
     customerId: row.customerId,
@@ -526,11 +536,18 @@ export function FullMatrixPage({
             <MatrixTable wrapClassName="full-matrix-scroll" tableClassName="full-matrix-table" ariaLabel="全盘透视矩阵">
               <thead>
                 <tr>
-                  <th className="full-matrix-sticky full-matrix-sticky--identity">客户 / 产品</th>
-                  <th className="full-matrix-sticky full-matrix-sticky--warehouse">大仓 / 当前库存</th>
+                  <th className="full-matrix-sticky full-matrix-sticky--identity" rowSpan={2}>客户 / 产品</th>
+                  <th className="full-matrix-sticky full-matrix-sticky--warehouse" rowSpan={2}>大仓 / 当前库存</th>
                   {periods.map((period) => (
-                    <th key={period.key}>
-                      <strong>{period.label}</strong>
+                    <th className="full-matrix-period-week" key={period.key} scope="col">
+                      <span className="full-matrix-week-badge">{periodWeekLabel(period)}</span>
+                    </th>
+                  ))}
+                </tr>
+                <tr>
+                  {periods.map((period) => (
+                    <th className="full-matrix-period-date" key={`${period.key}-date`} scope="col">
+                      <span className="full-matrix-period-date-label">{periodDateLabel(period)}</span>
                     </th>
                   ))}
                 </tr>

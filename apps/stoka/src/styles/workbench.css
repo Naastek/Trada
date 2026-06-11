@@ -715,6 +715,64 @@
   text-align: left;
 }
 
+.full-matrix-table thead tr:first-child th {
+  top: 0;
+}
+
+.full-matrix-table thead tr:nth-child(2) th {
+  top: 34px;
+  z-index: 2;
+}
+
+.full-matrix-table thead th[rowspan] {
+  vertical-align: middle;
+}
+
+.full-matrix-period-week {
+  height: 34px;
+  padding: 6px 7px 5px;
+  text-align: center;
+}
+
+.full-matrix-period-date {
+  height: 30px;
+  padding: 5px 7px 6px;
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.full-matrix-table thead th .full-matrix-week-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 22px;
+  margin-top: 0;
+  padding: 2px 8px;
+  border: 1px solid rgba(31, 111, 104, 0.24);
+  border-radius: 999px;
+  background: rgba(31, 111, 104, 0.1);
+  color: var(--color-brand-strong);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.full-matrix-table thead th .full-matrix-period-date-label {
+  display: block;
+  margin-top: 0;
+  color: var(--color-text-muted);
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
 .full-matrix-sticky {
   position: sticky;
   background: var(--color-surface);
@@ -741,7 +799,7 @@
   min-width: 126px;
 }
 
-.full-matrix-table thead th span,
+.full-matrix-table thead th span:not(.full-matrix-week-badge):not(.full-matrix-period-date-label),
 .full-matrix-table tbody th span {
   display: block;
   margin-top: 4px;

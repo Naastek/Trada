@@ -447,7 +447,8 @@ describe('App account management', () => {
     expect(planCellButton).toHaveTextContent('300')
     expect(within(matrix).getAllByText('期末').length).toBeGreaterThan(0)
     expect(within(matrix).getAllByText('-100').length).toBeGreaterThan(0)
-    expect(within(matrix).getByText('W25 06-15~06-21')).toBeInTheDocument()
+    expect(within(matrix).getByRole('columnheader', { name: 'W25' })).toBeInTheDocument()
+    expect(within(matrix).getByRole('columnheader', { name: '2026/06/15 至 2026/06/21' })).toBeInTheDocument()
 
     await userEvent.click(planCellButton)
 
