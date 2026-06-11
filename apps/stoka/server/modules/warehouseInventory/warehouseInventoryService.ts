@@ -2,6 +2,7 @@ import { addDays, dateOnly, isDateOnly, today as currentDate } from '../../share
 import { badRequest } from '../../shared/errors.js'
 import { toFixedTon, toNumber } from '../../shared/numbers.js'
 import type { Queryable } from '../../shared/types.js'
+import { expandPlanSupplyWeeklyDemands, listPlanSupplyInputs } from '../customerPlan/customerPlanService.js'
 import { planSubstitutableAllocation, type SubstitutionDemandInput, type SubstitutionSupplyInput } from '../substitution/substitutionPlanner.js'
 
 type ProductRow = {
@@ -48,15 +49,6 @@ type ShipmentRow = {
   product_id: string
   quantity_ton: string
   available_date: unknown
-}
-
-type DemandRow = {
-  id: string
-  customer_id: string
-  warehouse_id: string
-  product_id: string
-  demand_date: unknown
-  buffered_qty_ton: string
 }
 
 type ProductMetric = {
@@ -362,7 +354,7 @@ export async function getWarehouseInventoryOverview(
     ? options.customerIds.map((value) => String(value)).filter(Boolean)
     : null
   const scopedCustomerSet = scopedCustomerIds ? new Set(scopedCustomerIds) : null
-  const [products, warehouses, customers, bindings, substitutions, inventories, shipments, demands] = await Promise.all([
+  const [products, warehouses, customers, bindings, substitutions, inventories, shipments, planSupply] = await Promise.all([
     pool.query<ProductRow>(
       `select id, product_code, product_name, product_family, is_substitutable
        from products
@@ -435,24 +427,7 @@ export async function getWarehouseInventoryOverview(
        order by available_date, s.product_id, s.id`,
       [horizonEnd],
     ),
-    pool.query<DemandRow>(
-      `select s.id,
-              s.customer_id,
-              s.warehouse_id,
-              s.product_id,
-              p.plan_start_date as demand_date,
-              s.buffered_qty_ton
-       from customer_plan_splits s
-       join customer_plans p on p.id = s.plan_id and p.status = 'active'
-       join products product on product.id = s.product_id and product.status = 'active'
-       join warehouses w on w.id = s.warehouse_id and w.status = 'active'
-       join customers c on c.id = s.customer_id
-       join product_customer_bindings pcb on pcb.customer_id = s.customer_id and pcb.product_id = s.product_id
-       where p.plan_start_date >= $1
-         and p.plan_start_date <= $2
-       order by p.plan_start_date, s.customer_id, s.warehouse_id, s.product_id, s.id`,
-      [today, horizonEnd],
-    ),
+    listPlanSupplyInputs(pool, { today, validOnly: true }),
   ])
 
   const productById = new Map(products.rows.map((product) => [product.id, product]))
@@ -527,21 +502,23 @@ export async function getWarehouseInventoryOverview(
   }
 
   const plannerDemands: SubstitutionDemandInput[] = []
-  for (const demand of demands.rows.filter((row) => !scopedCustomerSet || scopedCustomerSet.has(row.customer_id))) {
-    const product = productById.get(demand.product_id)
+  const scopedPlanSupply = planSupply.filter((row) => !scopedCustomerSet || scopedCustomerSet.has(row.customerId))
+  for (const point of expandPlanSupplyWeeklyDemands(scopedPlanSupply)) {
+    if (point.demandDate > horizonEnd) continue
+    const product = productById.get(point.productId)
     if (!product) continue
-    rowKeys.add(productKey(demand.warehouse_id, demand.product_id))
+    rowKeys.add(productKey(point.warehouseId, point.productId))
     plannerDemands.push({
-      id: demand.id,
-      customerId: demand.customer_id,
-      warehouseId: demand.warehouse_id,
-      requestedProductId: demand.product_id,
+      id: point.demandId,
+      customerId: point.customerId,
+      warehouseId: point.warehouseId,
+      requestedProductId: point.productId,
       productFamily: product.product_family,
-      demandDate: dateOnly(demand.demand_date),
-      qtyTon: toNumber(demand.buffered_qty_ton),
+      demandDate: point.demandDate,
+      qtyTon: point.bufferedQtyTon,
       acceptedProductIds: acceptedProductIdsFor({
-        customerId: demand.customer_id,
-        productId: demand.product_id,
+        customerId: point.customerId,
+        productId: point.productId,
         productById,
         acceptedByCustomerFamily,
         explicitByCustomerProduct,

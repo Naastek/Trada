@@ -34,11 +34,11 @@ describe('Stoka navigation', () => {
     expect(canAccessView('shipments', 'upstream_singapore')).toBe(true)
   })
 
-  it('keeps planner and KA out of inventory and shipment entry while sales assistants can operate both', () => {
+  it('keeps planner out of inventory and shipment entry while sales assistants and KA can open both', () => {
     expect(canAccessView('inventory', 'planner')).toBe(false)
     expect(canAccessView('shipments', 'planner')).toBe(false)
-    expect(canAccessView('inventory', 'key_account')).toBe(false)
-    expect(canAccessView('shipments', 'key_account')).toBe(false)
+    expect(canAccessView('inventory', 'key_account')).toBe(true)
+    expect(canAccessView('shipments', 'key_account')).toBe(true)
     expect(canAccessView('inventory', 'sales_assistant')).toBe(true)
     expect(canAccessView('shipments', 'sales_assistant')).toBe(true)
   })

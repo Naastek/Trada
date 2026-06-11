@@ -31,6 +31,7 @@ type ActualPickupRow = {
   cancelled_by: string | null
   cancelled_at: unknown
   remark: string | null
+  coverage_shortage_qty_ton?: string | null
 }
 
 type ResolvedPickupInput = {
@@ -90,6 +91,9 @@ async function getProduct(pool: Queryable, productId: string): Promise<ProductRo
 
 function pickupDto(row: ActualPickupRow) {
   const outboundDate = dateOnly(row.outbound_date)
+  const coverageShortageQtyTon = row.coverage_shortage_qty_ton == null
+    ? null
+    : toFixedTon(toNumber(row.coverage_shortage_qty_ton))
   return {
     id: row.id,
     customerId: row.customer_id,
@@ -100,6 +104,8 @@ function pickupDto(row: ActualPickupRow) {
     boxQty: Number(row.box_qty),
     status: row.status,
     isExpired: row.status === 'posted' && outboundDate < today(),
+    coverageShortageQtyTon,
+    hasCoverageRisk: coverageShortageQtyTon !== null && toNumber(coverageShortageQtyTon) > 0,
     source: row.source,
     createdBy: row.created_by,
     createdAt: row.created_at,
@@ -231,12 +237,12 @@ export async function createCustomerOrder(pool: Queryable, userId: string | unde
 export const createActualPickup = createCustomerOrder
 
 export async function listActualPickups(pool: Queryable, filters: Record<string, unknown>) {
-  const clauses = ["status <> 'deleted'"]
+  const clauses = ["ap.status <> 'deleted'"]
   const params: unknown[] = []
   for (const [field, column] of [
-    ['customerId', 'customer_id'],
-    ['warehouseId', 'warehouse_id'],
-    ['productId', 'product_id'],
+    ['customerId', 'ap.customer_id'],
+    ['warehouseId', 'ap.warehouse_id'],
+    ['productId', 'ap.product_id'],
   ] as const) {
     if (filters[field]) {
       params.push(String(filters[field]))
@@ -248,17 +254,98 @@ export async function listActualPickups(pool: Queryable, filters: Record<string,
     if (customerIds.length > 0) {
       const placeholders = customerIds.map((_, index) => `$${params.length + index + 1}`).join(', ')
       params.push(...customerIds)
-      clauses.push(`customer_id in (${placeholders})`)
+      clauses.push(`ap.customer_id in (${placeholders})`)
     }
   }
   const result = await pool.query<ActualPickupRow>(
-    `select *
-     from actual_pickups
+    `select ap.*, alert.coverage_shortage_qty_ton
+     from actual_pickups ap
+     left join (
+       select customer_id, warehouse_id, product_id, affected_date,
+              sum(affected_qty_ton) as coverage_shortage_qty_ton
+       from alerts
+       where alert_type = 'order_coverage_shortage' and status = 'open'
+       group by customer_id, warehouse_id, product_id, affected_date
+     ) alert
+       on alert.customer_id = ap.customer_id
+      and alert.warehouse_id = ap.warehouse_id
+      and alert.product_id = ap.product_id
+      and alert.affected_date = ap.outbound_date
      where ${clauses.join(' and ')}
-     order by outbound_date desc, created_at desc`,
+     order by ap.outbound_date desc, ap.created_at desc`,
     params,
   )
   return result.rows.map(pickupDto)
+}
+
+export type OrderCoverageOrderInput = {
+  id: string
+  customerId: string
+  warehouseId: string
+  productId: string
+  outboundDate: string
+  quantityTon: number
+}
+
+export function orderCoverageBucketKey(customerId: string, warehouseId: string, productId: string) {
+  return `${customerId}::${warehouseId}::${productId}`
+}
+
+export async function listOrderCoverageHorizons(pool: Queryable): Promise<Map<string, string>> {
+  const result = await pool.query<{
+    customer_id: string
+    warehouse_id: string
+    product_id: string
+    horizon: unknown
+  }>(
+    `select customer_id, warehouse_id, product_id, max(outbound_date) as horizon
+     from actual_pickups
+     where status = 'posted'
+     group by customer_id, warehouse_id, product_id`,
+  )
+  return new Map(result.rows.map((row) => [
+    orderCoverageBucketKey(row.customer_id, row.warehouse_id, row.product_id),
+    dateOnly(row.horizon),
+  ]))
+}
+
+export async function listOrderCoverageOrders(
+  pool: Queryable,
+  options: { today: string },
+): Promise<OrderCoverageOrderInput[]> {
+  const result = await pool.query<{
+    id: string
+    customer_id: string
+    warehouse_id: string
+    product_id: string
+    outbound_date: unknown
+    qty_ton: string
+  }>(
+    `select ap.id, ap.customer_id, ap.warehouse_id, ap.product_id, ap.outbound_date, ap.qty_ton
+     from actual_pickups ap
+     join customers c on c.id = ap.customer_id
+     join products p on p.id = ap.product_id and p.status = 'active'
+     join warehouses w on w.id = ap.warehouse_id and w.status = 'active'
+     join product_customer_bindings pcb on pcb.customer_id = ap.customer_id and pcb.product_id = ap.product_id
+     where ap.status = 'posted'
+       and ap.outbound_date >= $1
+     order by ap.outbound_date, ap.id`,
+    [options.today],
+  )
+  return result.rows.map((row) => ({
+    id: row.id,
+    customerId: row.customer_id,
+    warehouseId: row.warehouse_id,
+    productId: row.product_id,
+    outboundDate: dateOnly(row.outbound_date),
+    quantityTon: toNumber(row.qty_ton),
+  }))
+}
+
+export async function listOrderCoverageInputs(pool: Queryable, options: { today: string }) {
+  const orders = await listOrderCoverageOrders(pool, options)
+  const horizons = await listOrderCoverageHorizons(pool)
+  return { orders, horizons }
 }
 
 export async function updateCustomerOrder(

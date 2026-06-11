@@ -1,15 +1,9 @@
-import { addDays, dateOnly, daysBetween, endOfIsoWeek, getIsoWeek, isDateOnly, startOfIsoWeek } from '../../shared/dates.js'
+import { addDays, dateOnly, daysBetween, endOfIsoWeek, getIsoWeek, isDateOnly, startOfIsoWeek, today as currentDate } from '../../shared/dates.js'
 import { badRequest } from '../../shared/errors.js'
 import { toFixedTon, toNumber } from '../../shared/numbers.js'
 import type { Queryable } from '../../shared/types.js'
+import { listPlanSupplyInputs, type PlanSupplyInputRow } from '../customerPlan/customerPlanService.js'
 import { getConsumptionRate } from '../inventory/inventoryService.js'
-
-type PlanSplitTrendRow = {
-  plan_start_date: unknown
-  plan_end_date: unknown
-  split_qty_ton: string
-  buffered_qty_ton: string
-}
 
 type DailyQtyRow = {
   date: unknown
@@ -150,6 +144,28 @@ async function acceptedProductIdsForCustomers(pool: Queryable, customerIds: stri
   return result.rows.map((row) => row.product_id)
 }
 
+// 未接管计划尾段按整周期日速率线性分摊到 [from, to] 内的每一天；
+// 接管段与过去日期不再产生计划需求，由真实订单表达。
+function accumulatePlanDailyShares(input: {
+  rows: PlanSupplyInputRow[]
+  from: string
+  to: string
+  add: (row: PlanSupplyInputRow, date: string, splitShare: number, bufferedShare: number) => void
+}) {
+  for (const row of input.rows) {
+    if (!row.remainingStartDate || !row.remainingEndDate) continue
+    const totalDays = daysBetween(row.planStartDate, row.planEndDate) + 1
+    if (totalDays <= 0) continue
+    const splitRate = row.splitQtyTon / totalDays
+    const bufferedRate = row.bufferedQtyTon / totalDays
+    const start = row.remainingStartDate > input.from ? row.remainingStartDate : input.from
+    const end = row.remainingEndDate < input.to ? row.remainingEndDate : input.to
+    for (let cursor = start; cursor <= end; cursor = addDays(cursor, 1)) {
+      input.add(row, cursor, splitRate, bufferedRate)
+    }
+  }
+}
+
 function buildFullMatrixPeriods(from: string, to: string, grain: FullMatrixGrain): FullMatrixPeriod[] {
   const totalDays = daysBetween(from, to)
   if (totalDays < 0) {
@@ -222,13 +238,14 @@ function minRiskLevel(left: RiskLevel | null, right: RiskLevel | null): RiskLeve
 }
 
 function statusFromCell(cell: CellAccumulator): MatrixStatus {
+  // 期末余量为负即断供，优先级最高，保持与汇总“最早断货”口径一致
+  if (cell.projectedBalanceQty < 0) return 'missing'
   if (cell.shortageQty > 0) {
     if (cell.shortageRiskLevel === 'P0') return 'missing'
     if (cell.shortageRiskLevel === 'P1') return 'critical'
     if (cell.shortageRiskLevel === 'P2') return 'risk'
     return 'warning'
   }
-  if (cell.projectedBalanceQty < 0) return 'critical'
   if (cell.alertRiskLevel === 'P0' || cell.alertRiskLevel === 'P1') return 'risk'
   if (cell.alertRiskLevel === 'P2' || cell.alertRiskLevel === 'P3') return 'warning'
   if (cell.runwayDays !== null) {
@@ -274,6 +291,12 @@ function requiredDate(value: unknown, label: string) {
   return text
 }
 
+// 观察日决定计划生命周期与接管截断；默认取服务端当天，测试与复盘可显式传入。
+function observationDate(value: unknown) {
+  if (value === undefined || value === null || value === '') return currentDate()
+  return requiredDate(value, '观察日期')
+}
+
 function dateRange(from: string, to: string) {
   const total = daysBetween(from, to)
   if (total < 0) {
@@ -313,38 +336,24 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
     snapshotValues,
   )
 
-  const planParams: unknown[] = [productId, from, to]
-  const planFilters: string[] = []
-  if (warehouseId) {
-    planParams.push(warehouseId)
-    planFilters.push(`s.warehouse_id = $${planParams.length}`)
-  }
-  if (customerId) {
-    planParams.push(customerId)
-    planFilters.push(`s.customer_id = $${planParams.length}`)
-  } else if (customerIds.length) {
-    addListFilter(planParams, planFilters, 's.customer_id', customerIds)
-  }
-  const planFilterClause = planFilters.length ? `and ${planFilters.join(' and ')}` : ''
-  const plans = await pool.query<PlanSplitTrendRow>(
-    `select p.plan_start_date, p.plan_end_date, s.split_qty_ton, s.buffered_qty_ton
-     from customer_plan_splits s
-     join customer_plans p on p.id = s.plan_id
-     where ($1::text is null or p.product_id = $1)
-       and p.status = 'active'
-       and p.plan_start_date <= $3
-       and p.plan_end_date >= $2
-       ${planFilterClause}`,
-    planParams,
-  )
+  const planSupply = (await listPlanSupplyInputs(pool, {
+    today: observationDate(query.today),
+    productId: productId ?? undefined,
+    warehouseId: warehouseId ?? undefined,
+    customerId: customerId ?? undefined,
+    validOnly: true,
+  })).filter((row) => !customerIds.length || customerIds.includes(row.customerId))
   const plannedByDate = new Map<string, number>()
   const bufferedByDate = new Map<string, number>()
-  for (const plan of plans.rows) {
-    const start = dateOnly(plan.plan_start_date)
-    if (start < from || start > to) continue
-    plannedByDate.set(start, (plannedByDate.get(start) ?? 0) + toNumber(plan.split_qty_ton))
-    bufferedByDate.set(start, (bufferedByDate.get(start) ?? 0) + toNumber(plan.buffered_qty_ton))
-  }
+  accumulatePlanDailyShares({
+    rows: planSupply,
+    from,
+    to,
+    add: (_row, date, splitShare, bufferedShare) => {
+      plannedByDate.set(date, (plannedByDate.get(date) ?? 0) + splitShare)
+      bufferedByDate.set(date, (bufferedByDate.get(date) ?? 0) + bufferedShare)
+    },
+  })
 
   const pickupParams: unknown[] = [productId, from, to]
   const pickupFilters: string[] = []
@@ -392,7 +401,7 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
     const inboundQty = inboundByDate.get(date) ?? 0
     const plannedQty = plannedByDate.get(date) ?? 0
     const customerOrderQty = orderByDate.get(date) ?? 0
-    const uncoveredPlannedQty = Math.max(plannedQty - customerOrderQty, 0)
+    const uncoveredPlannedQty = plannedQty
     const projectedDemandQty = customerOrderQty + uncoveredPlannedQty
     inventoryBalance += inboundQty
     inventoryBalance -= projectedDemandQty
@@ -461,40 +470,11 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
     return row
   }
 
-  const values: unknown[] = [from, to]
-  const baseFilters: string[] = []
-  addListFilter(values, baseFilters, 's.customer_id', customerIds)
-  addListFilter(values, baseFilters, 's.product_id', productIds)
-  addListFilter(values, baseFilters, 's.warehouse_id', warehouseIds)
-  const planFilterClause = baseFilters.length ? `and ${baseFilters.join(' and ')}` : ''
-  const plans = await pool.query<FullMatrixSourceRow>(
-    `select s.customer_id as "customerId",
-            c.customer_name as "customerName",
-            s.product_id as "productId",
-            p.product_code as "productCode",
-            p.product_name as "productName",
-            s.warehouse_id as "warehouseId",
-            w.warehouse_code as "warehouseCode",
-            w.warehouse_name as "warehouseName",
-            cp.plan_start_date as event_date,
-            coalesce(sum(s.split_qty_ton), 0) as qty,
-            coalesce(sum(s.buffered_qty_ton), 0) as buffered_qty
-     from customer_plan_splits s
-     join customer_plans cp on cp.id = s.plan_id
-     join customers c on c.id = s.customer_id
-     join products p on p.id = s.product_id
-     join warehouses w on w.id = s.warehouse_id
-     join product_customer_bindings pcb on pcb.customer_id = s.customer_id and pcb.product_id = s.product_id
-     where cp.status = 'active'
-       and p.status = 'active'
-       and w.status = 'active'
-       and cp.plan_start_date >= $1
-       and cp.plan_start_date <= $2
-       ${planFilterClause}
-     group by s.customer_id, c.customer_name, s.product_id, p.product_code, p.product_name,
-              s.warehouse_id, w.warehouse_code, w.warehouse_name, cp.plan_start_date`,
-    values,
-  )
+  const planSupply = (await listPlanSupplyInputs(pool, { today: observationDate(query.today), validOnly: true })).filter((row) => (
+    (!customerIds.length || customerIds.includes(row.customerId)) &&
+    (!productIds.length || productIds.includes(row.productId)) &&
+    (!warehouseIds.length || warehouseIds.includes(row.warehouseId))
+  ))
 
   const orderValues: unknown[] = [from, to]
   const orderFilters: string[] = []
@@ -693,13 +673,30 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
     ensureRow(inventory).currentInventoryQty += toNumber(inventory.current_inventory_qty_ton)
   }
 
-  for (const plan of plans.rows) {
-    const periodKey = periodKeyForDate(plan.event_date, periods)
-    if (!periodKey) continue
-    const row = ensureRow(plan)
-    row.cells[periodKey].plannedQty += toNumber(plan.qty)
-    row.cells[periodKey].bufferedPlannedQty += toNumber(plan.buffered_qty)
-  }
+  accumulatePlanDailyShares({
+    rows: planSupply,
+    from,
+    to,
+    add: (planRow, date, splitShare, bufferedShare) => {
+      const periodKey = periodKeyForDate(date, periods)
+      if (!periodKey) return
+      const product = productMetaById.get(planRow.productId)
+      const warehouse = warehouseMetaById.get(planRow.warehouseId)
+      if (!product || !warehouse) return
+      const row = ensureRow({
+        customerId: planRow.customerId,
+        customerName: planRow.customerName ?? planRow.customerId,
+        productId: planRow.productId,
+        productCode: product.product_code,
+        productName: product.product_name,
+        warehouseId: planRow.warehouseId,
+        warehouseCode: warehouse.warehouse_code,
+        warehouseName: warehouse.warehouse_name,
+      })
+      row.cells[periodKey].plannedQty += splitShare
+      row.cells[periodKey].bufferedPlannedQty += bufferedShare
+    },
+  })
 
   for (const order of orders.rows) {
     const periodKey = periodKeyForDate(order.event_date, periods)
@@ -768,7 +765,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
     for (const period of periods) {
       const cell = row.cells[period.key]
       cell.openingBalanceQty = balance
-      const uncoveredPlannedQty = Math.max(cell.plannedQty - cell.customerOrderQty, 0)
+      const uncoveredPlannedQty = cell.plannedQty
       const projectedDemandQty = cell.customerOrderQty + uncoveredPlannedQty
       balance += cell.inboundQty
       balance -= projectedDemandQty
@@ -825,7 +822,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
     from,
     to,
     grain,
-    planPostingMode: 'plan_start_date',
+    planPostingMode: 'linear',
     calculationRunId: latestRun.rows[0]?.id ?? null,
     asOf: latestRun.rows[0]?.created_at ?? null,
     filters: { customerIds, productIds, warehouseIds, riskOnly },

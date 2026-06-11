@@ -161,6 +161,39 @@ describe('OutboundRegistrationPage', () => {
     expect(screen.getByText('已过期')).toBeInTheDocument()
   })
 
+  it('shows order coverage risk for valid orders and skips expired ones', () => {
+    const coverageData: AppData = {
+      ...data,
+      actualPickups: [
+        {
+          ...pickupRow,
+          id: 'PICKUP-RISK',
+          outboundDate: '2099-01-05',
+          isExpired: false,
+          coverageShortageQtyTon: '30.000',
+          hasCoverageRisk: true,
+        },
+        {
+          ...pickupRow,
+          id: 'PICKUP-OK',
+          outboundDate: '2099-01-06',
+          isExpired: false,
+          coverageShortageQtyTon: null,
+          hasCoverageRisk: false,
+        },
+        pickupRow,
+      ],
+    }
+
+    render(<OutboundRegistrationPage data={coverageData} reload={async () => undefined} />)
+
+    expect(screen.getByText(/缺 30 吨/)).toBeInTheDocument()
+    expect(screen.getByText('覆盖正常')).toBeInTheDocument()
+    // 过期订单不参与订单覆盖，显示占位
+    const expiredRow = screen.getByText('2026/05/05').closest('tr') as HTMLElement
+    expect(within(expiredRow).queryByText(/缺 /)).not.toBeInTheDocument()
+  })
+
   it('keeps customer order template actions in the records panel and uses a segmented customer selector', async () => {
     const user = userEvent.setup()
     const twoCustomerData: AppData = {

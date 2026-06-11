@@ -205,7 +205,7 @@ describe('coverage redesigned read model', () => {
       expect.arrayContaining(['this_week', 'next_week', 'this_month', 'next_month']),
     )
 
-    const overview = await agent.get('/api/coverage/overview?lens=customer_product').expect(200)
+    const overview = await agent.get('/api/coverage/overview?lens=customer_product&asOf=2026-05-07').expect(200)
     expect(overview.body.periods.map((period: { key: string }) => period.key)).toEqual([
       'this_week',
       'next_week',
@@ -227,7 +227,7 @@ describe('coverage redesigned read model', () => {
       `insert into alerts
         (id, calculation_run_id, alert_type, risk_level, customer_id, warehouse_id, product_id,
          affected_qty_ton, affected_date, reason, suggested_action)
-       values ('ALERT-OUTSIDE-PERIOD', $1, 'future_shortage', 'P1', 'CUST-001', 'WH-001', 'SKU-001',
+       values ('ALERT-OUTSIDE-PERIOD', $1, 'plan_supply_shortage', 'P1', 'CUST-001', 'WH-001', 'SKU-001',
          10, '2026-06-10', '其它周期预警', '稍后处理')`,
       [overview.body.calculationRunId],
     )
@@ -236,6 +236,7 @@ describe('coverage redesigned read model', () => {
       lens: 'customer_product',
       periodKey: 'this_week',
       rowKey: 'CUST-001::SKU-001',
+      asOf: '2026-05-07',
     })
     const drill = await agent
       .get(`/api/coverage/drill?${drillParams}`)
@@ -248,14 +249,14 @@ describe('coverage redesigned read model', () => {
       expect.arrayContaining([expect.objectContaining({ id: 'ALERT-OUTSIDE-PERIOD' })]),
     )
 
-    const warehouseOverview = await agent.get('/api/coverage/overview?lens=warehouse_product').expect(200)
+    const warehouseOverview = await agent.get('/api/coverage/overview?lens=warehouse_product&asOf=2026-05-07').expect(200)
     const warehouseSku = warehouseOverview.body.rows.find((row: { productId: string }) => row.productId === 'SKU-001')
     expect(warehouseSku).toBeTruthy()
     await pool.query(
       `insert into alerts
         (id, calculation_run_id, alert_type, risk_level, customer_id, warehouse_id, product_id,
          affected_qty_ton, affected_date, reason, suggested_action)
-       values ('ALERT-WAREHOUSE-LENS-PRODUCT-ONLY', $1, 'future_shortage', 'P1', 'CUST-001', 'WH-001', 'SKU-001',
+       values ('ALERT-WAREHOUSE-LENS-PRODUCT-ONLY', $1, 'plan_supply_shortage', 'P1', 'CUST-001', 'WH-001', 'SKU-001',
          10, '2026-05-08', '客户维度预警', '按客户缺口处理')`,
       [overview.body.calculationRunId],
     )
@@ -263,6 +264,7 @@ describe('coverage redesigned read model', () => {
       lens: 'warehouse_product',
       periodKey: 'this_week',
       rowKey: warehouseSku.rowKey,
+      asOf: '2026-05-07',
     })
     const warehouseDrill = await agent.get(`/api/coverage/drill?${warehouseDrillParams}`).expect(200)
     expect(warehouseDrill.body.alerts).toEqual([])
@@ -279,7 +281,7 @@ describe('coverage redesigned read model', () => {
     )
 
     const periodDetail = await agent
-      .get('/api/coverage/period-detail?lens=customer_product&periodKey=this_week&from=2026-05-04&to=2026-05-10')
+      .get('/api/coverage/period-detail?lens=customer_product&periodKey=this_week&from=2026-05-04&to=2026-05-10&asOf=2026-05-07')
       .expect(200)
     expect(periodDetail.body.period).toMatchObject({ key: 'this_week', start: '2026-05-04', end: '2026-05-10' })
     expect(periodDetail.body.demands).toEqual(

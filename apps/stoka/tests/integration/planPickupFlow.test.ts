@@ -450,38 +450,39 @@ describe('customer plan and customer order flow', () => {
     await pool.query('delete from inventory_snapshots where product_id = $1', ['SKU-001'])
 
     const trend = await agent
-      .get('/api/inspection/sku-trend?productId=SKU-001&from=2026-06-01&to=2026-06-02')
+      .get('/api/inspection/sku-trend?productId=SKU-001&from=2026-06-01&to=2026-06-02&today=2026-06-01')
       .expect(200)
 
+    // 订单接管 6/1：当日预测出库只剩真实订单；计划尾段 6/2 按日速率 8 吨（放大后 9.6 吨）归集
     expect(trend.body.openingInventoryWarning).toContain('期初库存快照')
     expect(trend.body.points).toEqual([
       expect.objectContaining({
         date: '2026-06-01',
-        plannedQtyTon: '16.000',
-        bufferedPlannedQtyTon: '19.200',
+        plannedQtyTon: '0.000',
+        bufferedPlannedQtyTon: '0.000',
         customerOrderQtyTon: '8.000',
-        uncoveredPlannedQtyTon: '8.000',
-        projectedDemandQtyTon: '16.000',
-        inventoryBalanceQtyTon: '0.000',
+        uncoveredPlannedQtyTon: '0.000',
+        projectedDemandQtyTon: '8.000',
+        inventoryBalanceQtyTon: '8.000',
       }),
       expect.objectContaining({
         date: '2026-06-02',
-        plannedQtyTon: '0.000',
-        bufferedPlannedQtyTon: '0.000',
+        plannedQtyTon: '8.000',
+        bufferedPlannedQtyTon: '9.600',
         customerOrderQtyTon: '0.000',
-        uncoveredPlannedQtyTon: '0.000',
-        projectedDemandQtyTon: '0.000',
+        uncoveredPlannedQtyTon: '8.000',
+        projectedDemandQtyTon: '8.000',
         inventoryBalanceQtyTon: '0.000',
       }),
     ])
 
     const aggregateTrend = await agent
-      .get('/api/inspection/sku-trend?from=2026-06-01&to=2026-06-02')
+      .get('/api/inspection/sku-trend?from=2026-06-01&to=2026-06-02&today=2026-06-01')
       .expect(200)
 
     expect(aggregateTrend.body.productId).toBeNull()
     expect(aggregateTrend.body.points[1]).toEqual(expect.objectContaining({
-      projectedDemandQtyTon: '0.000',
+      projectedDemandQtyTon: '8.000',
       inventoryBalanceQtyTon: '0.000',
     }))
   })

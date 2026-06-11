@@ -1,4 +1,4 @@
-import { dateOnly, daysBetween, isDateOnly } from '../../shared/dates.js'
+import { addDays, dateOnly, daysBetween, endOfIsoWeek, isDateOnly, startOfIsoWeek, today as currentDate } from '../../shared/dates.js'
 import { badRequest, notFound } from '../../shared/errors.js'
 import { createId } from '../../shared/ids.js'
 import { toFixedTon, toNumber } from '../../shared/numbers.js'
@@ -11,6 +11,7 @@ import {
   tonToBoxQty,
 } from '../../shared/quantity.js'
 import type { Queryable, TransactionCapable } from '../../shared/types.js'
+import { listOrderCoverageHorizons, orderCoverageBucketKey } from '../actualPickup/actualPickupService.js'
 import {
   assertCustomerProductBinding,
   assertProductActive,
@@ -472,24 +473,163 @@ export async function listCustomerPlans(pool: Queryable, filters: Record<string,
     rows.push(split)
     splitsByPlan.set(split.plan_id, rows)
   }
-  return plans.rows.map((row) => planDto(row, splitsByPlan.get(row.id) ?? []))
+  const asOf = currentDate()
+  const horizons = await listOrderCoverageHorizons(pool)
+  const orderedTotals = await pool.query<{ plan_id: string; ordered_qty: string }>(
+    `select p.id as plan_id, coalesce(sum(ap.qty_ton), 0) as ordered_qty
+     from customer_plans p
+     join customer_plan_splits s on s.plan_id = p.id
+     left join actual_pickups ap
+       on ap.customer_id = s.customer_id
+      and ap.product_id = s.product_id
+      and ap.warehouse_id = s.warehouse_id
+      and ap.status = 'posted'
+      and ap.outbound_date >= p.plan_start_date
+      and ap.outbound_date <= p.plan_end_date
+     where p.id = any($1)
+     group by p.id`,
+    [plans.rows.map((row) => row.id)],
+  )
+  const orderedByPlan = new Map(orderedTotals.rows.map((row) => [row.plan_id, toNumber(row.ordered_qty)]))
+  return plans.rows.map((row) => {
+    const splits = splitsByPlan.get(row.id) ?? []
+    const planStartDate = dateOnly(row.plan_start_date)
+    const planEndDate = dateOnly(row.plan_end_date)
+    const totalDays = daysBetween(planStartDate, planEndDate) + 1
+    const splitHorizons = splits.map((split) =>
+      horizons.get(orderCoverageBucketKey(split.customer_id, split.warehouse_id, split.product_id)) ?? null)
+    // 计划级接管日取各大仓拆分的最短覆盖（瓶颈）；任一大仓没有订单则计划整体未接管
+    const orderHorizon = splits.length && splitHorizons.every((value) => value !== null)
+      ? splitHorizons.reduce((left, right) => ((left as string) <= (right as string) ? left : right))
+      : null
+    // 对比段 = 已被订单接管或已成为过去的部分；叫货率以未放大计划份额为基准
+    const elapsedEnd = addDays(asOf, -1)
+    let comparisonBaseline = 0
+    splits.forEach((split, index) => {
+      const horizon = splitHorizons[index]
+      const coveredEnd = horizon && horizon > elapsedEnd ? horizon : elapsedEnd
+      const comparisonEnd = coveredEnd < planEndDate ? coveredEnd : planEndDate
+      if (comparisonEnd < planStartDate || totalDays <= 0) return
+      const comparisonDays = daysBetween(planStartDate, comparisonEnd) + 1
+      comparisonBaseline += toNumber(split.split_qty_ton) * (comparisonDays / totalDays)
+    })
+    const orderedQty = orderedByPlan.get(row.id) ?? 0
+    return {
+      ...planDto(row, splits),
+      lifecycleStatus: derivePlanLifecycleStatus({ planStartDate, planEndDate, horizon: orderHorizon, today: asOf }),
+      orderHorizon,
+      orderedQtyTon: toFixedTon(orderedQty),
+      orderFillRatePct: comparisonBaseline > 0.0005
+        ? Number(Math.min((orderedQty / comparisonBaseline) * 100, 999).toFixed(1))
+        : null,
+    }
+  })
 }
 
-export async function listCustomerPlanDemandRows(
+export async function listPlanWeeklyDemandRows(
   pool: Queryable,
-  filters: { customerId?: unknown; warehouseId?: unknown; productId?: unknown; date?: unknown; validOnly?: boolean } = {},
+  options: { today: string; customerId?: unknown; warehouseId?: unknown; productId?: unknown; validOnly?: boolean },
 ): Promise<CustomerPlanDemandRow[]> {
-  const clauses = ["p.status = 'active'"]
-  const params: unknown[] = []
+  const supplyRows = await listPlanSupplyInputs(pool, options)
+  const rowsBySplit = new Map(supplyRows.map((row) => [row.splitId, row]))
+  return expandPlanSupplyWeeklyDemands(supplyRows).map((point) => {
+    const row = rowsBySplit.get(point.splitId)
+    return {
+      customer_id: point.customerId,
+      warehouse_id: point.warehouseId,
+      product_id: point.productId,
+      demand_date: point.demandDate,
+      quantity_ton: toFixedTon(point.bufferedQtyTon),
+      source_tier: 'customer_plan',
+      source_demand_id: point.demandId,
+      source_demand_ids: [point.splitId],
+      safety_stock_ratio: '0',
+      customer_name: row?.customerName,
+      warehouse_name: row?.warehouseName,
+      product_name: row?.productName,
+    }
+  })
+}
+
+export type PlanLifecycleStatus = 'not_started' | 'in_progress' | 'superseded' | 'expired'
+
+export type PlanSupplyInputRow = {
+  splitId: string
+  planId: string
+  customerId: string
+  warehouseId: string
+  productId: string
+  planStartDate: string
+  planEndDate: string
+  splitQtyTon: number
+  bufferedQtyTon: number
+  horizon: string | null
+  lifecycleStatus: PlanLifecycleStatus
+  remainingStartDate: string | null
+  remainingEndDate: string | null
+  customerName?: string
+  warehouseName?: string
+  productName?: string
+}
+
+export type PlanWeeklyDemandPoint = {
+  demandId: string
+  splitId: string
+  customerId: string
+  warehouseId: string
+  productId: string
+  demandDate: string
+  weekStart: string
+  weekEnd: string
+  bufferedQtyTon: number
+  splitQtyTon: number
+}
+
+export function derivePlanLifecycleStatus(input: {
+  planStartDate: string
+  planEndDate: string
+  horizon: string | null
+  today: string
+}): PlanLifecycleStatus {
+  if (input.planEndDate < input.today) return 'expired'
+  if (input.horizon && input.horizon >= input.planEndDate) return 'superseded'
+  if (input.planStartDate <= input.today) return 'in_progress'
+  return 'not_started'
+}
+
+export function derivePlanRemainingWindow(input: {
+  planStartDate: string
+  planEndDate: string
+  horizon: string | null
+  today: string
+}): { start: string; end: string } | null {
+  const candidates = [input.planStartDate, input.today]
+  if (input.horizon) candidates.push(addDays(input.horizon, 1))
+  const start = candidates.reduce((left, right) => (left >= right ? left : right))
+  return start <= input.planEndDate ? { start, end: input.planEndDate } : null
+}
+
+export async function listPlanSupplyInputs(
+  pool: Queryable,
+  options: {
+    today: string
+    customerId?: unknown
+    warehouseId?: unknown
+    productId?: unknown
+    validOnly?: boolean
+  },
+): Promise<PlanSupplyInputRow[]> {
+  const params: unknown[] = [options.today]
+  const clauses = ["p.status = 'active'", 'p.plan_end_date >= $1']
   const addFilter = (column: string, value: unknown) => {
     if (typeof value !== 'string' || value.length === 0) return
     params.push(value)
     clauses.push(`${column} = $${params.length}`)
   }
-  addFilter('s.customer_id', filters.customerId)
-  addFilter('s.warehouse_id', filters.warehouseId)
-  addFilter('s.product_id', filters.productId)
-  if (filters.validOnly) {
+  addFilter('s.customer_id', options.customerId)
+  addFilter('s.warehouse_id', options.warehouseId)
+  addFilter('s.product_id', options.productId)
+  if (options.validOnly) {
     clauses.push(
       'c.id is not null',
       "warehouse.id is not null and warehouse.status = 'active'",
@@ -499,22 +639,26 @@ export async function listCustomerPlanDemandRows(
   }
   const result = await pool.query<{
     split_id: string
+    plan_id: string
     customer_id: string
     warehouse_id: string
     product_id: string
     plan_start_date: unknown
     plan_end_date: unknown
+    split_qty_ton: string
     buffered_qty_ton: string
     customer_name?: string
     warehouse_name?: string
     product_name?: string
   }>(
     `select s.id as split_id,
+            s.plan_id,
             s.customer_id,
             s.warehouse_id,
             s.product_id,
             p.plan_start_date,
             p.plan_end_date,
+            s.split_qty_ton,
             s.buffered_qty_ton,
             c.customer_name,
             warehouse.warehouse_name,
@@ -529,29 +673,63 @@ export async function listCustomerPlanDemandRows(
      order by p.plan_start_date, s.customer_id, s.warehouse_id, s.product_id`,
     params,
   )
+  const horizons = await listOrderCoverageHorizons(pool)
+  return result.rows.map((row) => {
+    const planStartDate = dateOnly(row.plan_start_date)
+    const planEndDate = dateOnly(row.plan_end_date)
+    const horizon = horizons.get(orderCoverageBucketKey(row.customer_id, row.warehouse_id, row.product_id)) ?? null
+    const lifecycle = { planStartDate, planEndDate, horizon, today: options.today }
+    const remaining = derivePlanRemainingWindow(lifecycle)
+    return {
+      splitId: row.split_id,
+      planId: row.plan_id,
+      customerId: row.customer_id,
+      warehouseId: row.warehouse_id,
+      productId: row.product_id,
+      planStartDate,
+      planEndDate,
+      splitQtyTon: toNumber(row.split_qty_ton),
+      bufferedQtyTon: toNumber(row.buffered_qty_ton),
+      horizon,
+      lifecycleStatus: derivePlanLifecycleStatus(lifecycle),
+      remainingStartDate: remaining?.start ?? null,
+      remainingEndDate: remaining?.end ?? null,
+      customerName: row.customer_name,
+      warehouseName: row.warehouse_name,
+      productName: row.product_name,
+    }
+  })
+}
 
-  const rows: CustomerPlanDemandRow[] = []
-  for (const row of result.rows) {
-    const start = dateOnly(row.plan_start_date)
-    rows.push({
-      customer_id: row.customer_id,
-      warehouse_id: row.warehouse_id,
-      product_id: row.product_id,
-      demand_date: start,
-      quantity_ton: toFixedTon(toNumber(row.buffered_qty_ton)),
-      source_tier: 'customer_plan',
-      source_demand_id: `${row.split_id}:${start}`,
-      source_demand_ids: [row.split_id],
-      safety_stock_ratio: '0',
-      customer_name: row.customer_name,
-      warehouse_name: row.warehouse_name,
-      product_name: row.product_name,
-    })
+export function expandPlanSupplyWeeklyDemands(rows: PlanSupplyInputRow[]): PlanWeeklyDemandPoint[] {
+  const points: PlanWeeklyDemandPoint[] = []
+  for (const row of rows) {
+    if (!row.remainingStartDate || !row.remainingEndDate) continue
+    const totalDays = daysBetween(row.planStartDate, row.planEndDate) + 1
+    if (totalDays <= 0) continue
+    const bufferedRate = row.bufferedQtyTon / totalDays
+    const splitRate = row.splitQtyTon / totalDays
+    let cursor = row.remainingStartDate
+    while (cursor <= row.remainingEndDate) {
+      const weekEnd = endOfIsoWeek(cursor)
+      const segmentEnd = weekEnd <= row.remainingEndDate ? weekEnd : row.remainingEndDate
+      const segmentDays = daysBetween(cursor, segmentEnd) + 1
+      points.push({
+        demandId: `${row.splitId}:${cursor}`,
+        splitId: row.splitId,
+        customerId: row.customerId,
+        warehouseId: row.warehouseId,
+        productId: row.productId,
+        demandDate: cursor,
+        weekStart: startOfIsoWeek(cursor),
+        weekEnd,
+        bufferedQtyTon: bufferedRate * segmentDays,
+        splitQtyTon: splitRate * segmentDays,
+      })
+      cursor = addDays(weekEnd, 1)
+    }
   }
-
-  return typeof filters.date === 'string' && filters.date
-    ? rows.filter((row) => row.demand_date === filters.date)
-    : rows
+  return points
 }
 
 export async function deleteCustomerPlan(pool: Queryable, userId: string | undefined, id: string) {

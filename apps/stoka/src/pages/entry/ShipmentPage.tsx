@@ -24,10 +24,12 @@ export function ShipmentPage({
   data,
   reload,
   initialContext,
+  canEdit = true,
 }: {
   data: AppData
   reload: () => Promise<void>
   initialContext?: { productId?: string | null; warehouseId?: string | null }
+  canEdit?: boolean
 }) {
   type ShipmentForm = {
     shipmentCode: string
@@ -376,7 +378,7 @@ export function ShipmentPage({
     >
       <div className="stack">
         <Message value={message} />
-        {activeReminder ? (
+        {canEdit && activeReminder ? (
           <div className="modal-backdrop shipment-reminder-backdrop" role="presentation">
             <section className="modal-panel shipment-reminder-modal" role="dialog" aria-modal="true" aria-label="入仓可发货提醒">
               <div className="shipment-reminder-title">
@@ -499,12 +501,16 @@ export function ShipmentPage({
           hint={`显示 ${visibleShipmentRows.length} / ${shipmentRows.length} 条 · 总供量 ${ton(tableShipmentTotals)} 吨`}
           actions={(
             <div className="page-actions">
-              <button className="secondary-button" type="button" onClick={() => void downloadTemplate()}><Download size={15} />下载模板</button>
-              <button className="secondary-button" type="button" onClick={() => {
-                setImportFile(null)
-                setImportPreview(null)
-                setShowImportModal(true)
-              }}><Upload size={15} />上传数据</button>
+              {canEdit ? (
+                <>
+                  <button className="secondary-button" type="button" onClick={() => void downloadTemplate()}><Download size={15} />下载模板</button>
+                  <button className="secondary-button" type="button" onClick={() => {
+                    setImportFile(null)
+                    setImportPreview(null)
+                    setShowImportModal(true)
+                  }}><Upload size={15} />上传数据</button>
+                </>
+              ) : null}
               <button
                 className="secondary-button"
                 type="button"
@@ -522,7 +528,9 @@ export function ShipmentPage({
               >
                 清除筛选
               </button>
-              <button className="primary-button" type="button" onClick={openCreate}><Plus size={15} />新增未来供应</button>
+              {canEdit ? (
+                <button className="primary-button" type="button" onClick={openCreate}><Plus size={15} />新增未来供应</button>
+              ) : null}
             </div>
           )}
         >
@@ -629,12 +637,18 @@ export function ShipmentPage({
                 render: (row) => displayDate(row.expected_warehouse_date ?? row.expected_available_date),
               },
               { key: 'updated', title: '更新', sortField: 'updated', render: (row) => compactDateTime(String(row.updated_at ?? '')) },
-              { key: 'action', title: '操作', render: (row) => (
-                <span className="table-actions">
-                  <button className="text-action" type="button" onClick={() => openEdit(row as unknown as ShipmentRow)}><Edit3 size={13} />编辑</button>
-                  <button className="text-action text-action--danger" type="button" onClick={() => void deleteRow(String(row.id))}><Trash2 size={13} />删除</button>
-                </span>
-              ) },
+              ...(canEdit
+                ? [{
+                    key: 'action',
+                    title: '操作',
+                    render: (row: Record<string, unknown>) => (
+                      <span className="table-actions">
+                        <button className="text-action" type="button" onClick={() => openEdit(row as unknown as ShipmentRow)}><Edit3 size={13} />编辑</button>
+                        <button className="text-action text-action--danger" type="button" onClick={() => void deleteRow(String(row.id))}><Trash2 size={13} />删除</button>
+                      </span>
+                    ),
+                  }]
+                : []),
             ]}
           />
         </Panel>

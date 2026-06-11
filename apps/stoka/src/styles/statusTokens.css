@@ -8,8 +8,8 @@
   --coverage-risk-fg: #7a2e00;
   --coverage-critical-bg: #ffbcbc;
   --coverage-critical-fg: #8a1111;
-  --coverage-missing-bg: #e6e8ec;
-  --coverage-missing-fg: #374151;
+  --coverage-missing-bg: #8a1414;
+  --coverage-missing-fg: #ffecec;
   --coverage-covered-soft-bg: #f3faf5;
   --coverage-warning-soft-bg: #fff9df;
   --coverage-risk-soft-bg: #fff1e3;

@@ -198,4 +198,15 @@ describe('InventoryPage', () => {
     expect(within(dialog).getByLabelText('已填写库存数据文件')).toHaveAttribute('accept', '.xlsx')
     expect(within(dialog).getByRole('button', { name: '预检库存数据' })).toBeDisabled()
   })
+
+  it('hides all write controls in read-only mode', () => {
+    render(<InventoryPage data={data} reload={async () => undefined} canEdit={false} />)
+
+    expect(screen.getByText('上海仓')).toBeInTheDocument()
+    expect(screen.getByText('当前账号仅可查看库存，不能修改')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '下载库存模板' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '上传库存数据' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '编辑库存余量' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '清除筛选' })).toBeInTheDocument()
+  })
 })

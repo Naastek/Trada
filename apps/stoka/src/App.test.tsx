@@ -335,7 +335,7 @@ describe('App account management', () => {
           from: '2026-06-08',
           to: '2026-07-19',
           grain: 'week',
-          planPostingMode: 'plan_start_date',
+          planPostingMode: 'linear',
           periods: [
             { key: '2026-06-08', label: 'W24 06-08~06-14', start: '2026-06-08', end: '2026-06-14' },
             { key: '2026-06-15', label: 'W25 06-15~06-21', start: '2026-06-15', end: '2026-06-21' },
@@ -387,7 +387,7 @@ describe('App account management', () => {
                 shortageQtyTon: '100.000',
                 openAlertCount: 1,
                 riskLevel: 'P1',
-                status: 'critical',
+                status: 'missing',
                 netChangeQtyTon: '-300.000',
                 projectedBalanceQtyTon: '-100.000',
                 runwayDays: -10,
@@ -408,7 +408,7 @@ describe('App account management', () => {
                 shortageQtyTon: '0.000',
                 openAlertCount: 0,
                 riskLevel: 'P1',
-                status: 'critical',
+                status: 'missing',
                 netChangeQtyTon: '0.000',
                 projectedBalanceQtyTon: '-100.000',
                 runwayDays: -10,
@@ -433,13 +433,13 @@ describe('App account management', () => {
     expect(await screen.findByText('6 周')).toBeInTheDocument()
     const matrix = screen.getByRole('table', { name: '全盘透视矩阵' })
     expect(within(matrix).queryByText('SKU-001')).not.toBeInTheDocument()
-    expect(within(matrix).getAllByText('客户需求').length).toBeGreaterThan(0)
-    expect(within(matrix).getAllByText('300 吨').length).toBeGreaterThan(0)
-    expect(within(matrix).getAllByText('期末余量').length).toBeGreaterThan(0)
-    expect(within(matrix).getAllByText('-100 吨').length).toBeGreaterThan(0)
+    expect(screen.getByText('主值：客户需求 · 单位：吨')).toBeInTheDocument()
+    expect(within(matrix).getByRole('button', { name: /来源 计划尾段 300 吨/ })).toHaveTextContent('300 吨')
+    expect(within(matrix).getAllByText('期末').length).toBeGreaterThan(0)
+    expect(within(matrix).getAllByText('-100').length).toBeGreaterThan(0)
     expect(within(matrix).getByText('W25 06-15~06-21')).toBeInTheDocument()
 
-    const planCellButton = within(matrix).getByRole('button', { name: /来源 未下单计划 300 吨/ })
+    const planCellButton = within(matrix).getByRole('button', { name: /来源 计划尾段 300 吨/ })
     await userEvent.click(planCellButton)
 
     expect(await screen.findByRole('dialog', { name: /黄维芝/ })).toBeInTheDocument()
@@ -646,6 +646,38 @@ describe('App account management', () => {
     expect(appStyles).toContain(":root[data-theme='blue']")
     expect(appStyles).toContain(":root[data-theme='clay']")
     expect(appStyles).not.toContain(":root[data-theme='dark']")
+  })
+
+  it('hides business parameters in system settings from non-admin roles', async () => {
+    window.localStorage.setItem('stoka:active-view:USER-PLANNER', 'settings')
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+
+      if (url === '/api/me') {
+        return jsonResponse({ user: plannerUser })
+      }
+
+      if (url === '/api/parameters') {
+        return rowsResponse([
+          {
+            key: 'planning_buffer_pct',
+            value_json: 120,
+            label: '计划安全库存放大比例',
+            category: 'inventory',
+            updated_at: '2026-05-01T08:00:00.000Z',
+          },
+        ])
+      }
+
+      return rowsResponse()
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '界面偏好' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '业务参数' })).not.toBeInTheDocument()
+    expect(screen.queryByText('计划安全库存放大比例')).not.toBeInTheDocument()
   })
 
   it('keeps backup management inside system settings and uses distinct SVG navigation icons', async () => {

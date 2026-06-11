@@ -185,4 +185,23 @@ describe('ShipmentPage', () => {
     expect(screen.queryByRole('dialog', { name: '入仓可发货提醒' })).not.toBeInTheDocument()
     expect(screen.getByRole('row', { name: /VESSEL-001/ })).toHaveClass('table-row--inbound-ready')
   })
+
+  it('hides write controls and inbound reminders in read-only mode', () => {
+    const dueShipment = {
+      ...shipment,
+      expected_warehouse_date: '2000-01-02',
+      expected_available_date: '2000-01-02',
+    }
+
+    render(<ShipmentPage data={{ ...data, shipments: [dueShipment] }} reload={vi.fn(async () => undefined)} canEdit={false} />)
+
+    expect(screen.getByText('VESSEL-001')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '下载模板' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '上传数据' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '新增未来供应' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '编辑' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '删除' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: '入仓可发货提醒' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '清除筛选' })).toBeInTheDocument()
+  })
 })

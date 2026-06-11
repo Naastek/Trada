@@ -36,6 +36,7 @@ export function SystemSettingsPage({
   sidebarCollapsed,
   onSidebarCollapsedChange,
   canManageBackups,
+  canManageParameters,
 }: {
   data: AppData
   reload: () => Promise<void>
@@ -44,11 +45,12 @@ export function SystemSettingsPage({
   sidebarCollapsed: boolean
   onSidebarCollapsedChange: (collapsed: boolean) => void
   canManageBackups: boolean
+  canManageParameters: boolean
 }) {
   return (
     <Page eyebrow="SYSTEM" title="系统设置">
       <div className="app-settings-layout">
-        <BusinessParameterSettings data={data} reload={reload} />
+        {canManageParameters ? <BusinessParameterSettings data={data} reload={reload} /> : null}
         <Panel title="界面偏好">
           <div className="settings-grid">
             <section className="setting-row setting-row--wide">

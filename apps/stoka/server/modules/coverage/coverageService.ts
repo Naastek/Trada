@@ -1,9 +1,9 @@
-import { addDays, dateOnly, endOfIsoWeek, getIsoWeek, startOfIsoWeek, today } from '../../shared/dates.js'
+import { addDays, dateOnly, endOfIsoWeek, getIsoWeek, isDateOnly, startOfIsoWeek, today } from '../../shared/dates.js'
 import { badRequest, notFound } from '../../shared/errors.js'
 import { createId } from '../../shared/ids.js'
 import { toFixedTon, toNumber } from '../../shared/numbers.js'
 import type { Queryable, TransactionCapable } from '../../shared/types.js'
-import { listCustomerPlanDemandRows } from '../customerPlan/customerPlanService.js'
+import { listPlanWeeklyDemandRows } from '../customerPlan/customerPlanService.js'
 import { logOperation } from '../operationLog/operationLogService.js'
 
 export type CoverageLens = 'customer_product' | 'warehouse_product' | 'customer_warehouse'
@@ -110,6 +110,7 @@ type CoverageCellRow = {
 type LoadCoverageDataOptions = {
   requirementCalculationRunId?: string | null
   customerIds?: string[]
+  asOf?: string
 }
 
 function canConnect(pool: Queryable): pool is Queryable & TransactionCapable {
@@ -263,7 +264,7 @@ async function loadCoverageData(pool: Queryable, options: LoadCoverageDataOption
     : ''
   const requirementValues = scopedRequirements && requirementRunId ? [requirementRunId] : []
   const [demands, allocations, shortages, alerts, requirements] = await Promise.all([
-    listCustomerPlanDemandRows(pool, { validOnly: true }),
+    listPlanWeeklyDemandRows(pool, { today: options.asOf ?? today(), validOnly: true }),
     pool.query<AllocationLookupRow>(
       `select a.*, c.customer_name, p.product_name, w.warehouse_name
        from allocations a
@@ -441,7 +442,7 @@ async function latestCalculationRunId(pool: Queryable) {
 
 export async function refreshCoveragePeriodCells(pool: Queryable, calculationRunId: string, asOf = today()) {
   const periods = coveragePeriods(asOf)
-  const data = await loadCoverageData(pool, { requirementCalculationRunId: calculationRunId })
+  const data = await loadCoverageData(pool, { requirementCalculationRunId: calculationRunId, asOf })
   await pool.query('delete from coverage_period_cells where calculation_run_id = $1', [calculationRunId])
   const cells = periods.flatMap((period) => (
     (['customer_product', 'warehouse_product', 'customer_warehouse'] as CoverageLens[])
@@ -540,11 +541,12 @@ function periodDto(row: Pick<CoverageCellRow, 'period_key' | 'period_label' | 'p
 export async function getCoverageOverview(
   pool: Queryable,
   lens: CoverageLens,
-  options: { period?: unknown; from?: unknown; to?: unknown; customerIds?: string[] } = {},
+  options: { period?: unknown; from?: unknown; to?: unknown; asOf?: unknown; customerIds?: string[] } = {},
 ) {
+  const asOf = typeof options.asOf === 'string' && isDateOnly(options.asOf) ? options.asOf : today()
   const latestRunId = await latestCalculationRunId(pool)
   if (!latestRunId) {
-    return { calculationRunId: null, periods: coveragePeriods(), rows: [] }
+    return { calculationRunId: null, periods: coveragePeriods(asOf), rows: [] }
   }
 
   const isCustom = options.period === 'custom'
@@ -560,9 +562,9 @@ export async function getCoverageOverview(
       start: String(options.from ?? ''),
       end: String(options.to ?? ''),
     }]
-    : coveragePeriods()
+    : coveragePeriods(asOf)
   const rows = buildRowsForPeriods(
-    await loadCoverageData(pool, { requirementCalculationRunId: latestRunId, customerIds: options.customerIds }),
+    await loadCoverageData(pool, { requirementCalculationRunId: latestRunId, customerIds: options.customerIds, asOf }),
     periods,
     lens,
   )
@@ -647,6 +649,7 @@ export async function getCoveragePeriodDetail(pool: Queryable, lens: CoverageLen
   const data = await loadCoverageData(pool, {
     requirementCalculationRunId: await latestCalculationRunId(pool),
     customerIds: Array.isArray(query.customerIds) ? query.customerIds.map(String) : undefined,
+    asOf: typeof query.asOf === 'string' && isDateOnly(query.asOf) ? query.asOf : undefined,
   })
   const demands = data.demands.filter((row) => within(row.demand_date, period))
   const allocations = data.allocations.filter((row) => within(row.required_date, period))
@@ -678,6 +681,7 @@ export async function getCoverageDrill(pool: Queryable, lens: CoverageLens, quer
   const data = await loadCoverageData(pool, {
     requirementCalculationRunId: await latestCalculationRunId(pool),
     customerIds: Array.isArray(query.customerIds) ? query.customerIds.map(String) : undefined,
+    asOf: typeof query.asOf === 'string' && isDateOnly(query.asOf) ? query.asOf : undefined,
   })
   const matches = (row: Record<string, unknown>) => lensKey(lens, row) === expectedKey
   const demands = data.demands.filter((row) => lens !== 'warehouse_product' && matches(row) && within(row.demand_date, period))

@@ -7,10 +7,13 @@ import {
   activeWarehouses,
   box,
   customerProducts,
+  displayDate,
   displayDateRange,
   n,
   numberInputText,
+  optionLabel,
   parameterInputText,
+  planLifecycleOptions,
   productName,
   todayLocalDate,
   ton,
@@ -142,6 +145,7 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
   const [templateBusy, setTemplateBusy] = useState(false)
   const [editingPlan, setEditingPlan] = useState<EditablePlan | null>(null)
   const [busy, setBusy] = useState(false)
+  const [showExpiredPlans, setShowExpiredPlans] = useState(false)
   const [forecastWarnings, setForecastWarnings] = useState<ForecastWarning[]>([])
   const product = data.products.find((row) => row.id === form.productId)
   const selectedCustomer = customerOptions.find((row) => row.id === customerId)
@@ -174,11 +178,19 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
     () => data.planSplitTemplates.filter((row) => row.customerId === customerId && row.status === 'active'),
     [data.planSplitTemplates, customerId],
   )
-  const rows = useMemo(
-    () => data.customerPlans
-      .filter((row) => row.customerId === customerId)
-      .sort((left, right) => `${right.planStartDate}${right.createdAt}`.localeCompare(`${left.planStartDate}${left.createdAt}`)),
+  const customerPlanRows = useMemo(
+    () => data.customerPlans.filter((row) => row.customerId === customerId),
     [customerId, data.customerPlans],
+  )
+  const expiredPlanCount = useMemo(
+    () => customerPlanRows.filter((row) => row.lifecycleStatus === 'expired').length,
+    [customerPlanRows],
+  )
+  const rows = useMemo(
+    () => customerPlanRows
+      .filter((row) => showExpiredPlans || row.lifecycleStatus !== 'expired')
+      .sort((left, right) => `${right.planStartDate}${right.createdAt}`.localeCompare(`${left.planStartDate}${left.createdAt}`)),
+    [customerPlanRows, showExpiredPlans],
   )
   const totalBufferExtra = rows.reduce((sum, row) => sum + n(row.totalBufferExtraQtyTon), 0)
   const canSaveEditingPlan = editingPlan ? Boolean(
@@ -343,6 +355,27 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
     } finally {
       setBusy(false)
     }
+  }
+
+  function lifecycleCell(row: CustomerPlanRow) {
+    if (!row.lifecycleStatus) return '-'
+    return (
+      <span className={`badge badge--plan-${row.lifecycleStatus}`}>
+        {optionLabel(planLifecycleOptions, row.lifecycleStatus)}
+      </span>
+    )
+  }
+
+  function takeoverCell(row: CustomerPlanRow) {
+    return (
+      <div className="plan-takeover-cell">
+        <span>{row.orderHorizon ? `接管至 ${displayDate(row.orderHorizon)}` : '未接管'}</span>
+        <small>
+          已转订单 {ton(row.orderedQtyTon ?? 0)} 吨
+          {row.orderFillRatePct == null ? '' : ` · 叫货率 ${row.orderFillRatePct}%`}
+        </small>
+      </div>
+    )
   }
 
   function editablePeriod(row: CustomerPlanRow) {
@@ -708,9 +741,21 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
           />
         </Panel>
         <Panel title="已保存计划" hint={`总放大量 ${ton(totalBufferExtra)} 吨`}>
+          <label className="plan-expired-toggle">
+            <input
+              type="checkbox"
+              checked={showExpiredPlans}
+              onChange={(event) => setShowExpiredPlans(event.target.checked)}
+            />
+            显示已过期计划{expiredPlanCount > 0 ? `（${expiredPlanCount} 条）` : ''}
+          </label>
           <DataTable
             rows={rows as unknown as Record<string, unknown>[]}
-            rowClassName={(row) => isEditingPlan(row as unknown as CustomerPlanRow) ? 'data-row--editing' : undefined}
+            rowClassName={(row) => {
+              const plan = row as unknown as CustomerPlanRow
+              if (isEditingPlan(plan)) return 'data-row--editing'
+              return plan.lifecycleStatus === 'expired' ? 'data-row--muted' : undefined
+            }}
             columns={[
               { key: 'period', title: '周期', render: (row) => editablePeriod(row as unknown as CustomerPlanRow) },
               { key: 'product', title: '需求首选 SKU', render: (row) => editableProduct(row as unknown as CustomerPlanRow) },
@@ -718,6 +763,8 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
               { key: 'boxes', title: '箱数', render: (row) => Number(row.totalBoxQty ?? 0).toLocaleString('zh-CN') },
               { key: 'buffer', title: '放大比例/放大后', render: (row) => editableBuffer(row as unknown as CustomerPlanRow) },
               { key: 'split', title: '大仓明细', render: (row) => editableSplits(row as unknown as CustomerPlanRow) },
+              { key: 'lifecycle', title: '状态', render: (row) => lifecycleCell(row as unknown as CustomerPlanRow) },
+              { key: 'takeover', title: '订单接管', render: (row) => takeoverCell(row as unknown as CustomerPlanRow) },
               { key: 'action', title: '操作', render: (row) => {
                 const plan = row as unknown as CustomerPlanRow
                 if (isEditingPlan(plan)) {

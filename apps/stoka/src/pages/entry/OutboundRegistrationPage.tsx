@@ -524,6 +524,20 @@ export function OutboundRegistrationPage({
                 render: (row) => <Badge value={row.isNew ? '新增' : orderStatus(row as unknown as ActualPickupRow)} />,
               },
               {
+                key: 'coverage',
+                title: '订单覆盖',
+                render: (row) => {
+                  const order = row as unknown as OrderTableRow
+                  if (order.isNew || order.isExpired || order.status !== 'posted') return '-'
+                  if (!order.hasCoverageRisk) return <Badge value="覆盖正常" />
+                  return (
+                    <span className="badge badge--risk" title="近两周订单覆盖不足，确认调货或补充到仓船期">
+                      缺 {Number(order.coverageShortageQtyTon ?? 0).toLocaleString('zh-CN')} 吨
+                    </span>
+                  )
+                },
+              },
+              {
                 key: 'actions',
                 title: '操作',
                 render: (row) => {

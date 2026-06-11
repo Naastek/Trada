@@ -84,6 +84,8 @@ export type CustomerPlanSplitRow = {
   bufferExtraQtyTon: string
 }
 
+export type PlanLifecycleStatus = 'not_started' | 'in_progress' | 'superseded' | 'expired'
+
 export type CustomerPlanRow = {
   id: string
   customerId: string
@@ -97,6 +99,10 @@ export type CustomerPlanRow = {
   totalBufferExtraQtyTon: string
   source: string
   status: string
+  lifecycleStatus?: PlanLifecycleStatus
+  orderHorizon?: string | null
+  orderedQtyTon?: string
+  orderFillRatePct?: number | null
   createdBy: string | null
   createdAt: string
   updatedAt: string
@@ -159,6 +165,8 @@ export type ActualPickupRow = {
   boxQty: number
   status: string
   isExpired?: boolean
+  coverageShortageQtyTon?: string | null
+  hasCoverageRisk?: boolean
   source: string
   createdBy: string | null
   createdAt: string

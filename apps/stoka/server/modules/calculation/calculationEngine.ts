@@ -110,14 +110,27 @@ function addReplenishmentRequirement(
   })
 }
 
-function reserveCustomerOrders(input: {
+export function simulateOrderCoverage(input: {
   orders: CustomerOrderInput[]
-  inventoryBuckets: Map<string, InventoryInput[]>
-  shipmentBuckets: Map<string, ShipmentInput[]>
+  inventories: InventoryInput[]
+  shipments: ShipmentInput[]
   today: string
   params: AlertParams
 }): AlertOutput[] {
   const alerts: AlertOutput[] = []
+  const inventoryBuckets = new Map<string, InventoryInput[]>()
+  const shipmentBuckets = new Map<string, ShipmentInput[]>()
+  for (const inventory of input.inventories) {
+    const bucketKey = key(inventory.productId, inventory.warehouseId)
+    inventoryBuckets.set(bucketKey, [...(inventoryBuckets.get(bucketKey) ?? []), { ...inventory }])
+  }
+  for (const shipment of input.shipments) {
+    const bucketKey = key(shipment.productId, shipment.warehouseId)
+    const bucket = [...(shipmentBuckets.get(bucketKey) ?? []), { ...shipment }]
+    bucket.sort((a, b) => a.expectedAvailableDate.localeCompare(b.expectedAvailableDate))
+    shipmentBuckets.set(bucketKey, bucket)
+  }
+
   const sortedOrders = [...input.orders].sort((a, b) => {
     if (a.outboundDate !== b.outboundDate) return a.outboundDate.localeCompare(b.outboundDate)
     return a.id.localeCompare(b.id)
@@ -127,7 +140,7 @@ function reserveCustomerOrders(input: {
     if (order.outboundDate < input.today) continue
     let remaining = order.quantityTon
     const bucketKey = key(order.productId, order.warehouseId)
-    const inventoryBucket = input.inventoryBuckets.get(bucketKey) ?? []
+    const inventoryBucket = inventoryBuckets.get(bucketKey) ?? []
 
     for (const inventory of inventoryBucket) {
       if (remaining <= 0) break
@@ -137,7 +150,7 @@ function reserveCustomerOrders(input: {
       remaining -= qty
     }
 
-    const shipmentBucket = input.shipmentBuckets.get(bucketKey) ?? []
+    const shipmentBucket = shipmentBuckets.get(bucketKey) ?? []
     for (const shipment of shipmentBucket) {
       if (remaining <= 0) break
       if (shipment.expectedAvailableDate > order.outboundDate) continue
@@ -276,10 +289,10 @@ export function calculateAllocationPlan(input: CalculationInput): CalculationRes
     shipmentBuckets.set(bucketKey, bucket)
   }
 
-  alerts.push(...reserveCustomerOrders({
+  alerts.push(...simulateOrderCoverage({
     orders: input.customerOrders ?? [],
-    inventoryBuckets,
-    shipmentBuckets,
+    inventories: input.inventories,
+    shipments: input.shipments,
     today: input.today,
     params,
   }))
@@ -410,7 +423,7 @@ export function calculateAllocationPlan(input: CalculationInput): CalculationRes
       }
       shortages.push(shortage)
       alerts.push({
-        alertType: daysBetween(input.today, demand.demandDate) <= 0 ? 'current_shortage' : 'future_shortage',
+        alertType: 'plan_supply_shortage',
         riskLevel: shortage.riskLevel,
         customerId: demand.customerId,
         warehouseId: demand.warehouseId,

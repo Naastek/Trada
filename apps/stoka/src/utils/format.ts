@@ -111,6 +111,13 @@ export const activeStatusOptions = [
   { value: 'inactive', label: '停用' },
 ]
 
+export const planLifecycleOptions = [
+  { value: 'not_started', label: '未开始' },
+  { value: 'in_progress', label: '进行中' },
+  { value: 'superseded', label: '已接管' },
+  { value: 'expired', label: '已过期' },
+]
+
 export const productSupplyStatusOptions = [
   { value: 'active', label: '供应中' },
   { value: 'inactive', label: '停止供应' },
@@ -130,8 +137,7 @@ export const alertRiskOptions = [
 ]
 
 export const alertTypeOptions = [
-  { value: 'current_shortage', label: '当前缺口' },
-  { value: 'future_shortage', label: '未来缺口' },
+  { value: 'plan_supply_shortage', label: '计划供应缺口' },
   { value: 'master_data_missing', label: '主数据缺失' },
   { value: 'master_data_invalid', label: '主数据异常' },
   { value: 'inventory_runway', label: '库存见底' },

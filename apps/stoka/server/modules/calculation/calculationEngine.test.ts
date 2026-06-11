@@ -180,11 +180,11 @@ describe('calculation engine', () => {
     })
 
     expect(result.alerts).toHaveLength(1)
-    expect(result.alerts[0].alertType).toBe('future_shortage')
+    expect(result.alerts[0].alertType).toBe('plan_supply_shortage')
     expect(result.shortages[0].reason).toBe('当前库存不足')
   })
 
-  it('reserves future customer orders before allocating customer plans', () => {
+  it('does not let customer orders consume plan-line availability', () => {
     const result = calculateAllocationPlan({
       today: '2026-06-01',
       customerOrders: [
@@ -212,8 +212,41 @@ describe('calculation engine', () => {
       shipments: [],
     })
 
-    expect(result.allocations[0].allocatedQtyTon).toBe(60)
-    expect(result.shortages[0].shortageQtyTon).toBe(20)
+    expect(result.allocations[0].allocatedQtyTon).toBe(80)
+    expect(result.shortages).toHaveLength(0)
+    expect(result.alerts.filter((alert) => alert.alertType === 'order_coverage_shortage')).toHaveLength(0)
+  })
+
+  it('accumulates order coverage globally by outbound date across customers in the same bucket', () => {
+    const result = calculateAllocationPlan({
+      today: '2026-06-01',
+      customerOrders: [
+        {
+          id: 'ORDER-LATE',
+          customerId: 'CUST-A',
+          warehouseId: 'WH-001',
+          productId: 'SKU-001',
+          outboundDate: '2026-06-09',
+          quantityTon: 60,
+        },
+        {
+          id: 'ORDER-EARLY',
+          customerId: 'CUST-Z',
+          warehouseId: 'WH-001',
+          productId: 'SKU-001',
+          outboundDate: '2026-06-05',
+          quantityTon: 60,
+        },
+      ],
+      demands: [],
+      inventories: [{ id: 'INV-001', warehouseId: 'WH-001', productId: 'SKU-001', availableQtyTon: 60 }],
+      shipments: [],
+    })
+
+    const orderAlerts = result.alerts.filter((alert) => alert.alertType === 'order_coverage_shortage')
+    expect(orderAlerts).toEqual([
+      expect.objectContaining({ customerId: 'CUST-A', affectedDate: '2026-06-09', affectedQtyTon: 60 }),
+    ])
   })
 
   it('raises a near-term order coverage alert without creating a plan shortage', () => {

@@ -2,7 +2,8 @@ import { createId } from '../../shared/ids.js'
 import { toFixedTon, toNumber } from '../../shared/numbers.js'
 import { today } from '../../shared/dates.js'
 import type { Queryable, TransactionCapable } from '../../shared/types.js'
-import { listCustomerPlanDemandRows } from '../customerPlan/customerPlanService.js'
+import { listOrderCoverageOrders } from '../actualPickup/actualPickupService.js'
+import { expandPlanSupplyWeeklyDemands, listPlanSupplyInputs } from '../customerPlan/customerPlanService.js'
 import { getConsumptionRates } from '../inventory/inventoryService.js'
 import { getParameterNumber } from '../parameters/parameterService.js'
 import { refreshCoveragePeriodCells } from '../coverage/coverageService.js'
@@ -65,7 +66,7 @@ async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => 
   }
 }
 
-async function listInvalidCustomerPlanSplits(pool: Queryable) {
+async function listInvalidCustomerPlanSplits(pool: Queryable, asOf: string) {
   const result = await pool.query<{
     id: string
     customer_id: string
@@ -95,6 +96,7 @@ async function listInvalidCustomerPlanSplits(pool: Queryable) {
      left join warehouses warehouse on warehouse.id = s.warehouse_id
      left join product_customer_bindings pcb on pcb.customer_id = s.customer_id and pcb.product_id = s.product_id
      where p.status = 'active'
+       and p.plan_end_date >= $1
        and (
          c.id is null
          or product.id is null
@@ -103,6 +105,7 @@ async function listInvalidCustomerPlanSplits(pool: Queryable) {
          or warehouse.status <> 'active'
          or pcb.id is null
        )`,
+    [asOf],
   )
   return result.rows
 }
@@ -201,12 +204,12 @@ export async function runCalculation(pool: Queryable, options: RunCalculationOpt
     await client.query(
       `delete from alerts
        where alert_type in (
-         'current_shortage', 'future_shortage', 'master_data_missing', 'master_data_invalid',
-         'inventory_runway', 'overstock', 'shipment_delay', 'order_coverage_shortage'
+         'current_shortage', 'future_shortage', 'plan_supply_shortage', 'master_data_missing',
+         'master_data_invalid', 'inventory_runway', 'overstock', 'shipment_delay', 'order_coverage_shortage'
        )`,
     )
 
-    const invalidCustomerPlanSplits = await listInvalidCustomerPlanSplits(client)
+    const invalidCustomerPlanSplits = await listInvalidCustomerPlanSplits(client, runDate)
     for (const invalid of invalidCustomerPlanSplits) {
       await client.query(
         `insert into alerts
@@ -227,7 +230,8 @@ export async function runCalculation(pool: Queryable, options: RunCalculationOpt
       )
     }
 
-    const customerPlanDemands = await listCustomerPlanDemandRows(client, { validOnly: true })
+    const planSupplyInputs = await listPlanSupplyInputs(client, { today: runDate, validOnly: true })
+    const planWeeklyDemands = expandPlanSupplyWeeklyDemands(planSupplyInputs)
     const substitutionContext = await loadProductSubstitutionContext(client)
     const inventories = await client.query<InventoryInput & {
       available_qty_ton: string
@@ -252,22 +256,7 @@ export async function runCalculation(pool: Queryable, options: RunCalculationOpt
        join warehouses w on w.id = s.target_warehouse_id and w.status = 'active'
        where s.status not in ('cancelled', 'deleted')`,
     )
-    const customerOrders = await client.query<CustomerOrderInput & { quantity_ton: string; outboundDate: unknown }>(
-      `select ap.id,
-              ap.customer_id as "customerId",
-              ap.warehouse_id as "warehouseId",
-              ap.product_id as "productId",
-              ap.outbound_date as "outboundDate",
-              ap.qty_ton as quantity_ton
-       from actual_pickups ap
-       join customers c on c.id = ap.customer_id
-       join products p on p.id = ap.product_id and p.status = 'active'
-       join warehouses w on w.id = ap.warehouse_id and w.status = 'active'
-       join product_customer_bindings pcb on pcb.customer_id = ap.customer_id and pcb.product_id = ap.product_id
-       where ap.status = 'posted'
-         and ap.outbound_date >= $1`,
-      [runDate],
-    )
+    const customerOrders = await listOrderCoverageOrders(client, { today: runDate })
     const lookbackDays = await getParameterNumber(client, 'demand_consumption_lookback_days', 30)
     const consumptionRates = await getConsumptionRates(
       client,
@@ -282,34 +271,28 @@ export async function runCalculation(pool: Queryable, options: RunCalculationOpt
     const result = calculateAllocationPlan({
       today: runDate,
       params: await getAlertParams(client),
-      demands: customerPlanDemands.map((row): DemandInput => ({
-        id: row.source_demand_id,
-        customerId: row.customer_id,
-        warehouseId: row.warehouse_id,
-        productId: row.product_id,
-        productFamily: substitutionContext.productById.get(row.product_id)?.product_family ?? row.product_id,
+      demands: planWeeklyDemands.map((point): DemandInput => ({
+        id: point.demandId,
+        customerId: point.customerId,
+        warehouseId: point.warehouseId,
+        productId: point.productId,
+        productFamily: substitutionContext.productById.get(point.productId)?.product_family ?? point.productId,
         acceptedProductIds: acceptedProductIdsFor({
-          customerId: row.customer_id,
-          productId: row.product_id,
+          customerId: point.customerId,
+          productId: point.productId,
           ...substitutionContext,
         }),
-        demandDate: row.demand_date,
-        quantityTon: toNumber(row.quantity_ton),
-        safetyStockRatio: toNumber(row.safety_stock_ratio ?? 0),
+        demandDate: point.demandDate,
+        quantityTon: point.bufferedQtyTon,
+        safetyStockRatio: 0,
       })),
-      customerOrders: customerOrders.rows.map((row) => ({
+      customerOrders: customerOrders.map((row): CustomerOrderInput => ({
         id: row.id,
         customerId: row.customerId,
         warehouseId: row.warehouseId,
         productId: row.productId,
-        productFamily: substitutionContext.productById.get(row.productId)?.product_family ?? row.productId,
-        acceptedProductIds: acceptedProductIdsFor({
-          customerId: row.customerId,
-          productId: row.productId,
-          ...substitutionContext,
-        }),
-        outboundDate: dateOnly(row.outboundDate),
-        quantityTon: toNumber(row.quantity_ton),
+        outboundDate: row.outboundDate,
+        quantityTon: row.quantityTon,
       })),
       inventories: inventories.rows.map((row) => ({
         ...row,

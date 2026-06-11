@@ -12,7 +12,7 @@ function displayUnallocated(row: Pick<InventoryRow, 'on_hand_qty_ton' | 'allocat
   return n(row.on_hand_qty_ton) - n(row.allocated_qty_ton)
 }
 
-export function InventoryPage({ data, reload }: { data: AppData; reload: () => Promise<void> }) {
+export function InventoryPage({ data, reload, canEdit = true }: { data: AppData; reload: () => Promise<void>; canEdit?: boolean }) {
   type InventoryImportSummary = {
     totalRows: number
     updateRows: number
@@ -388,15 +388,19 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
         </Modal>
         <Panel
           title="所有仓库 / 产品库存"
-          hint="库存以系统固定模板整体上传；缺行或空数量会报错，填 0 表示清零"
+          hint={canEdit ? '库存以系统固定模板整体上传；缺行或空数量会报错，填 0 表示清零' : '当前账号仅可查看库存，不能修改'}
           actions={(
             <div className="page-actions">
-              <button className="secondary-button" type="button" onClick={() => void downloadTemplate()}><Download size={15} />下载库存模板</button>
-              <button className="secondary-button" type="button" onClick={() => {
-                setImportFile(null)
-                setImportPreview(null)
-                setShowImportModal(true)
-              }}><Upload size={15} />上传库存数据</button>
+              {canEdit ? (
+                <>
+                  <button className="secondary-button" type="button" onClick={() => void downloadTemplate()}><Download size={15} />下载库存模板</button>
+                  <button className="secondary-button" type="button" onClick={() => {
+                    setImportFile(null)
+                    setImportPreview(null)
+                    setShowImportModal(true)
+                  }}><Upload size={15} />上传库存数据</button>
+                </>
+              ) : null}
               <button
                 className="secondary-button"
                 type="button"
@@ -475,21 +479,23 @@ export function InventoryPage({ data, reload }: { data: AppData; reload: () => P
                 ),
                 render: (row) => <Badge value={String(row.status)} />,
               },
-              {
-                key: 'actions',
-                title: '操作',
-                render: (row) => (
-                  <button
-                    className="icon-button icon-button--light"
-                    type="button"
-                    aria-label="编辑库存余量"
-                    title="编辑库存余量"
-                    onClick={() => openInventoryEditor(row as unknown as InventoryDisplayRow)}
-                  >
-                    <Pencil size={15} />
-                  </button>
-                ),
-              },
+              ...(canEdit
+                ? [{
+                    key: 'actions',
+                    title: '操作',
+                    render: (row: Record<string, unknown>) => (
+                      <button
+                        className="icon-button icon-button--light"
+                        type="button"
+                        aria-label="编辑库存余量"
+                        title="编辑库存余量"
+                        onClick={() => openInventoryEditor(row as unknown as InventoryDisplayRow)}
+                      >
+                        <Pencil size={15} />
+                      </button>
+                    ),
+                  }]
+                : []),
               ]}
           />
         </Panel>

@@ -64,9 +64,55 @@
 .badge--cancelled,
 .badge--open,
 .badge--exception,
-.badge--stale {
+.badge--stale,
+.badge--risk {
   background: #fff1ee;
   color: #8b2f2f;
+}
+
+.badge--plan-not_started {
+  background: #edf2ee;
+  color: #4d625b;
+}
+
+.badge--plan-in_progress {
+  background: #ecf6f1;
+  color: #1f6f68;
+}
+
+.badge--plan-superseded {
+  background: #e8f2ff;
+  color: #244d76;
+}
+
+.badge--plan-expired {
+  background: #f3f3f1;
+  color: #84847c;
+}
+
+.plan-takeover-cell {
+  display: grid;
+  gap: 2px;
+}
+
+.plan-takeover-cell small {
+  color: var(--color-text-muted);
+  font-size: 11px;
+}
+
+.plan-expired-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+}
+
+.plan-expired-toggle input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
 }
 
 code {

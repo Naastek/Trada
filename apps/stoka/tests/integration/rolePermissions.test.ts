@@ -59,17 +59,28 @@ describe('Stoka role permissions', () => {
     }
   })
 
-  it('keeps master data and parameter writes on admin and planner roles', async () => {
+  it('keeps parameter writes admin-only', async () => {
     const { app, pool } = await createSeededTestApp()
     const jessie = await login(app, 'jessie', 'hwscjessie123321@#')
 
-    await pool.query("update users set role = 'planner' where username = 'jessie'")
+    await pool.query("update users set role = 'admin' where username = 'jessie'")
     await jessie.patch('/api/parameters/planning_buffer_pct').send({ value: 110 }).expect(200)
 
-    for (const role of ['sales_assistant', 'key_account', 'upstream_china', 'upstream_singapore']) {
+    for (const role of ['planner', 'sales_assistant', 'key_account', 'upstream_china', 'upstream_singapore', 'dashboard_viewer']) {
       await pool.query('update users set role = $1 where username = $2', [role, 'jessie'])
       await jessie.patch('/api/parameters/planning_buffer_pct').send({ value: 110 }).expect(403)
     }
+  })
+
+  it('gives KA read access to inventories and shipments without write access', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const jessie = await login(app, 'jessie', 'hwscjessie123321@#')
+
+    await pool.query("update users set role = 'key_account' where username = 'jessie'")
+    await jessie.get('/api/inventories').expect(200)
+    await jessie.get('/api/shipments').expect(200)
+    await jessie.post('/api/inventories').send({}).expect(403)
+    await jessie.post('/api/shipments').send({}).expect(403)
   })
 
   it('blocks upstream execution accounts from reading non-owned modules and workbench APIs', async () => {

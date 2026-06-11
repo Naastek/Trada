@@ -51,6 +51,7 @@ export function createCoverageRoutes() {
       response.json(await getCoverageOverview(request.pool, lensFromQuery(request.query.lens), {
         period,
         ...customPeriod,
+        asOf: request.query.asOf,
         customerIds: Array.isArray(query.customerIds) ? query.customerIds.map(String) : undefined,
       }))
     } catch (error) {

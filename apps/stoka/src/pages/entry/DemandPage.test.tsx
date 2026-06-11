@@ -298,6 +298,42 @@ describe('DemandPage template workflow UI', () => {
     })
   })
 
+  it('hides expired plans by default and shows lifecycle and takeover metrics', async () => {
+    const user = userEvent.setup()
+    const lifecycleData: AppData = {
+      ...data,
+      customerPlans: [
+        {
+          ...data.customerPlans[0],
+          lifecycleStatus: 'in_progress',
+          orderHorizon: '2026-05-10',
+          orderedQtyTon: '12.000',
+          orderFillRatePct: 80,
+        },
+        {
+          ...data.customerPlans[0],
+          id: 'PLAN-EXPIRED',
+          planStartDate: '2026-04-01',
+          planEndDate: '2026-04-30',
+          lifecycleStatus: 'expired',
+          orderHorizon: null,
+          orderedQtyTon: '0.000',
+          orderFillRatePct: 0,
+        },
+      ],
+    }
+
+    render(<DemandPage data={lifecycleData} reload={vi.fn(async () => undefined)} />)
+
+    expect(screen.getByText('进行中')).toBeInTheDocument()
+    expect(screen.getByText(/接管至 2026\/05\/10/)).toBeInTheDocument()
+    expect(screen.getByText(/叫货率 80%/)).toBeInTheDocument()
+    expect(screen.queryByText('已过期')).not.toBeInTheDocument()
+
+    await user.click(screen.getByLabelText(/显示已过期计划/))
+    expect(screen.getByText('已过期')).toBeInTheDocument()
+  })
+
   it('lets users edit and save an already saved customer plan from the table', async () => {
     const user = userEvent.setup()
     const fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {

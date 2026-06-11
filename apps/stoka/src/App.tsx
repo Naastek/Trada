@@ -321,6 +321,7 @@ export function AppShell({
             sidebarCollapsed={sidebarCollapsed}
             onSidebarCollapsedChange={setSidebarCollapsed}
             canManageBackups={user.role === 'admin'}
+            canManageParameters={user.role === 'admin'}
           />
         )
       case 'demands':
@@ -328,11 +329,11 @@ export function AppShell({
       case 'outbound_registration':
         return <OutboundRegistrationPage data={data} reload={reload} user={user} />
       case 'inventory':
-        return <InventoryPage data={data} reload={reload} />
+        return <InventoryPage data={data} reload={reload} canEdit={user.role !== 'key_account'} />
       case 'sku_trend':
         return <InventoryTimelinePage data={data} initialContext={analysisContext} />
       case 'shipments':
-        return <ShipmentPage data={data} reload={reload} initialContext={analysisContext} />
+        return <ShipmentPage data={data} reload={reload} initialContext={analysisContext} canEdit={user.role !== 'key_account'} />
       case 'master':
         return <MasterDataPage data={data} reload={reload} />
       case 'customer_workbench':

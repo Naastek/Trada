@@ -10,7 +10,7 @@ async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
 }
 
 describe('calculation flow', () => {
-  it('requires first-day inventory to cover the full monthly customer plan', async () => {
+  it('requires weekly cumulative supply to cover the monthly customer plan', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -41,12 +41,22 @@ describe('calculation flow', () => {
     await agent.post('/api/calculation/run').send({ today: '2026-06-01' }).expect(200)
     const shortages = await agent.get('/api/shortages').expect(200)
 
-    expect(shortages.body.rows).toHaveLength(1)
-    expect(shortages.body.rows[0].demand_id).toContain('PLAN-SPLIT-')
-    expect(String(shortages.body.rows[0].demand_date).slice(0, 10)).toBe('2026-06-01')
-    expect(Number(shortages.body.rows[0].required_qty_ton)).toBe(300)
-    expect(Number(shortages.body.rows[0].allocated_qty_ton)).toBe(200)
-    expect(Number(shortages.body.rows[0].shortage_qty_ton)).toBe(100)
+    // 月计划按周线性拆分（日速率 10 吨）：库存 200 吨覆盖到第三周中途，
+    // 缺口落在 6/15、6/22、6/29 三个周需求点上，总缺口仍为 100 吨。
+    const rows = [...shortages.body.rows].sort(
+      (left: { demand_date: unknown }, right: { demand_date: unknown }) =>
+        String(left.demand_date).localeCompare(String(right.demand_date)),
+    )
+    expect(rows).toHaveLength(3)
+    for (const row of rows) {
+      expect(row.demand_id).toContain('PLAN-SPLIT-')
+    }
+    expect(rows.map((row: { demand_date: unknown }) => String(row.demand_date).slice(0, 10))).toEqual([
+      '2026-06-15',
+      '2026-06-22',
+      '2026-06-29',
+    ])
+    expect(rows.map((row: { shortage_qty_ton: unknown }) => Number(row.shortage_qty_ton))).toEqual([10, 70, 20])
   })
 
   it('calculates shortage from customer plan demand with current and future supply', async () => {

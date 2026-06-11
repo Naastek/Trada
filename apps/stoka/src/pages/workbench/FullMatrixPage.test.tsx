@@ -42,7 +42,7 @@ const matrixResponse = {
   from: '2026-06-01',
   to: '2026-06-07',
   grain: 'week',
-  planPostingMode: 'plan_start_date',
+  planPostingMode: 'linear',
   calculationRunId: null,
   asOf: null,
   periods: [{ key: '2026-06-01', label: 'W23 06-01~06-07', start: '2026-06-01', end: '2026-06-07' }],
@@ -90,7 +90,7 @@ const matrixResponse = {
         openAlertCount: 0,
         alertRiskLevel: null,
         riskLevel: 'P1',
-        status: 'critical',
+        status: 'missing',
         netChangeQtyTon: '-300.000',
         projectedBalanceQtyTon: '-100.000',
         runwayDays: -3.3,
@@ -136,21 +136,22 @@ describe('FullMatrixPage', () => {
     expect(demandCell).toHaveAccessibleName(/起酥油/)
     expect(demandCell).toHaveAccessibleName(/南沙仓/)
     expect(demandCell).toHaveAccessibleName(/2026\/06\/01 至 2026\/06\/07/)
-    expect(demandCell).toHaveAccessibleName(/高风险/)
-    expect(demandCell).toHaveClass('full-matrix-cell--critical')
+    expect(demandCell).toHaveAccessibleName(/断供/)
+    expect(demandCell).toHaveClass('full-matrix-cell--missing')
     expect(demandCell).toHaveTextContent('300 吨')
-    expect(demandCell).not.toHaveTextContent('高风险')
-    expect(demandCell).toHaveTextContent('客户需求')
+    expect(demandCell).not.toHaveTextContent('断供')
+    expect(within(demandCell).queryByText('客户需求')).not.toBeInTheDocument()
+    expect(screen.getByText('主值：客户需求 · 单位：吨')).toBeInTheDocument()
     expect(within(demandCell).getByText('订单')).toBeInTheDocument()
-    expect(within(demandCell).getByText('80 吨')).toBeInTheDocument()
+    expect(within(demandCell).getByText('80')).toBeInTheDocument()
     expect(within(demandCell).getByText('计划')).toBeInTheDocument()
-    expect(within(demandCell).getByText('220 吨')).toBeInTheDocument()
-    expect(within(demandCell).getByText('期末余量')).toBeInTheDocument()
-    expect(within(demandCell).getByText('-100 吨')).toBeInTheDocument()
+    expect(within(demandCell).getByText('220')).toBeInTheDocument()
+    expect(within(demandCell).getByText('期末')).toBeInTheDocument()
+    expect(within(demandCell).getByText('-100')).toBeInTheDocument()
     expect(within(demandCell).getByText('缺口')).toBeInTheDocument()
-    expect(within(demandCell).getByText('100 吨')).toBeInTheDocument()
+    expect(within(demandCell).getByText('100')).toBeInTheDocument()
+    expect(demandCell).not.toHaveTextContent('期末余量')
     expect(demandCell).not.toHaveTextContent('预警')
-    expect(within(demandCell).queryAllByText('客户需求')).toHaveLength(1)
 
     const legend = screen.getByRole('img', { name: '颜色说明' })
     expect(legend).toHaveTextContent('稳')
@@ -158,6 +159,7 @@ describe('FullMatrixPage', () => {
     expect(legend).toHaveTextContent('风险')
     expect(legend).toHaveTextContent('高风险')
     expect(legend).toHaveTextContent('断供')
+    expect(legend).toHaveTextContent('无变化')
   })
 
   it('keeps customer demand details visible after switching matrix metric', async () => {
@@ -177,13 +179,14 @@ describe('FullMatrixPage', () => {
 
     const projectedCell = screen.getByRole('button', { name: /塔斯汀.*客户需求 300 吨/ })
     expect(projectedCell).toHaveTextContent('-100 吨')
-    expect(projectedCell).toHaveTextContent('期末余量')
+    expect(screen.getByText('主值：期末余量 · 单位：吨')).toBeInTheDocument()
+    expect(within(projectedCell).queryByText('期末')).not.toBeInTheDocument()
     expect(within(projectedCell).getByText('需求')).toBeInTheDocument()
-    expect(within(projectedCell).getByText('300 吨')).toBeInTheDocument()
+    expect(within(projectedCell).getByText('300')).toBeInTheDocument()
     expect(within(projectedCell).getByText('订单')).toBeInTheDocument()
-    expect(within(projectedCell).getByText('80 吨')).toBeInTheDocument()
+    expect(within(projectedCell).getByText('80')).toBeInTheDocument()
     expect(within(projectedCell).getByText('计划')).toBeInTheDocument()
-    expect(within(projectedCell).getByText('220 吨')).toBeInTheDocument()
+    expect(within(projectedCell).getByText('220')).toBeInTheDocument()
   })
 
   it('uses explicit choice menus for customer product and warehouse filters', async () => {
