@@ -3,7 +3,7 @@ import { BarChart3, ChevronDown, ClipboardList, RefreshCw, Ship } from 'lucide-r
 import { requestErrorMessage, requestJson } from '../../api/client'
 import type { AppData, User } from '../../types'
 import { DrillDrawer } from '../../components/DrillDrawer'
-import { DataTable, Field, Page, Panel, SelectField, SegmentedControl, StatGrid } from '../../components/Primitives'
+import { DataTable, Field, Page, Panel, SegmentedControl, StatGrid } from '../../components/Primitives'
 import { EmptyState, ErrorState, Skeleton } from '../../components/states'
 import { useApi } from '../../hooks/useApi'
 import {
@@ -31,7 +31,6 @@ export type FullMatrixContext = {
 
 type MatrixStatus = 'covered' | 'warning' | 'risk' | 'critical' | 'missing' | 'none'
 type MatrixCardStatus = 'ok' | 'risk' | 'critical' | 'missing'
-type MatrixMetric = 'projected' | 'planned' | 'demand' | 'shortage' | 'alerts'
 
 type FullMatrixPeriod = {
   key: string
@@ -320,28 +319,6 @@ function statusLabel(status: MatrixCardStatus) {
 
 const LEGEND_STATUSES: MatrixCardStatus[] = ['ok', 'risk', 'critical', 'missing']
 
-function metricValueText(cell: FullMatrixCell, metric: MatrixMetric) {
-  if (metric === 'demand') return ton(cell.projectedDemandQtyTon)
-  if (metric === 'planned') return ton(cell.plannedQtyTon)
-  if (metric === 'shortage') return ton(stockShortageQty(cell))
-  if (metric === 'alerts') return `${cell.openAlertCount}`
-  return ton(cell.projectedBalanceQtyTon)
-}
-
-function metricLabel(metric: MatrixMetric) {
-  return {
-    demand: '客户需求',
-    projected: '期末余量',
-    planned: '计划量',
-    shortage: '库存缺口',
-    alerts: '预警',
-  }[metric]
-}
-
-function stockShortageQty(cell: FullMatrixCell) {
-  return Math.max(-n(cell.projectedBalanceQtyTon), 0)
-}
-
 function demandSourceText(cell: FullMatrixCell) {
   const orderQty = n(cell.customerOrderQtyTon)
   const plannedQty = n(cell.uncoveredPlannedQtyTon)
@@ -398,7 +375,6 @@ export function FullMatrixPage({
   const [to, setTo] = useState(() => addDays(todayLocalDate(), 41))
   const [grain, setGrain] = useState<'week' | 'day'>('week')
   const [riskOnly, setRiskOnly] = useState(false)
-  const [metric, setMetric] = useState<MatrixMetric>('demand')
   const [customerIds, setCustomerIds] = useState<string[]>(() => defaultManagedCustomerIds)
   const [productIds, setProductIds] = useState<string[]>([])
   const [warehouseIds, setWarehouseIds] = useState<string[]>([])
@@ -506,19 +482,6 @@ export function FullMatrixPage({
           <div className="full-matrix-filters">
             <Field label="开始" type="date" value={from} onChange={setFrom} />
             <Field label="结束" type="date" value={to} onChange={setTo} />
-            <SelectField
-              label="指标"
-              value={metric}
-              onChange={(value) => setMetric(value as MatrixMetric)}
-              emptyLabel="请选择"
-              options={[
-                { value: 'demand', label: '客户需求' },
-                { value: 'projected', label: '期末余量' },
-                { value: 'planned', label: '计划量' },
-                { value: 'shortage', label: '库存缺口' },
-                { value: 'alerts', label: '预警' },
-              ]}
-            />
             <div className="full-matrix-control">
               <span>颗粒度</span>
               <SegmentedControl
@@ -549,7 +512,7 @@ export function FullMatrixPage({
           <div className="full-matrix-board">
             <div className="full-matrix-legend">
               <span className="full-matrix-legend__note">
-                {metric === 'alerts' ? '主值：预警（条）· 明细：吨' : `主值：${metricLabel(metric)} · 单位：吨`}
+                大数字：期初库存 · 明细：订单 / 计划 / 期末
               </span>
               <span className="full-matrix-legend__items" role="img" aria-label="颜色说明">
                 {LEGEND_STATUSES.map((status) => (
@@ -587,11 +550,7 @@ export function FullMatrixPage({
                     {periods.map((period) => {
                       const cell = row.cells[period.key]
                       if (!cell) return <td key={period.key} className="full-matrix-empty">-</td>
-                      const stockShortage = stockShortageQty(cell)
-                      const demandQty = n(cell.projectedDemandQtyTon)
                       const balanceQty = n(cell.projectedBalanceQtyTon)
-                      const demandLabel = `客户需求 ${ton(cell.projectedDemandQtyTon)} 吨`
-                      const sourceLabel = demandSourceText(cell)
                       const visibleStatus = cardStatus(cell.status)
                       return (
                         <td key={period.key}>
@@ -604,36 +563,27 @@ export function FullMatrixPage({
                               row.warehouseName,
                               displayDateRange(cell.periodStart, cell.periodEnd),
                               statusLabel(visibleStatus),
-                              demandLabel,
-                              `来源 ${sourceLabel}`,
+                              `期初库存 ${ton(cell.openingBalanceQtyTon)} 吨`,
+                              `订单 ${ton(cell.customerOrderQtyTon)} 吨`,
+                              `计划 ${ton(cell.uncoveredPlannedQtyTon)} 吨`,
                               `期末余量 ${ton(cell.projectedBalanceQtyTon)} 吨`,
-                              `库存缺口 ${ton(stockShortage)} 吨`,
                             ].join(' · ')}
                             onClick={() => setSelected({ row, cell })}
                           >
-                            {metric === 'demand' && demandQty <= 0 ? (
-                              <span className="full-matrix-cell__value full-matrix-cell__value--empty">无需求</span>
-                            ) : (
+                            <span className="full-matrix-cell__headline">
                               <strong className="full-matrix-cell__value">
-                                {metricValueText(cell, metric)}{' '}
-                                <span className="full-matrix-cell__unit">{metric === 'alerts' ? '条' : '吨'}</span>
+                                {ton(cell.openingBalanceQtyTon)}{' '}
+                                <span className="full-matrix-cell__unit">吨</span>
                               </strong>
-                            )}
+                              <span className="full-matrix-cell__label">期初库存</span>
+                            </span>
                             <span className="full-matrix-cell__rows">
-                              {metric !== 'demand' ? (
-                                <span className="full-matrix-cell__row"><span>需求</span><span>{ton(cell.projectedDemandQtyTon)}</span></span>
-                              ) : null}
                               <span className="full-matrix-cell__row"><span>订单</span><span>{ton(cell.customerOrderQtyTon)}</span></span>
                               <span className="full-matrix-cell__row"><span>计划</span><span>{ton(cell.uncoveredPlannedQtyTon)}</span></span>
-                              {metric !== 'projected' ? (
-                                <span className="full-matrix-cell__row">
-                                  <span>期末</span>
-                                  <span className={balanceQty < 0 ? 'full-matrix-cell__num--neg' : undefined}>{ton(cell.projectedBalanceQtyTon)}</span>
-                                </span>
-                              ) : null}
-                              {metric !== 'shortage' && stockShortage > 0 ? (
-                                <span className="full-matrix-cell__row"><span>库存缺口</span><span className="full-matrix-cell__num--neg">{ton(stockShortage)}</span></span>
-                              ) : null}
+                              <span className="full-matrix-cell__row">
+                                <span>期末</span>
+                                <span className={balanceQty < 0 ? 'full-matrix-cell__num--neg' : undefined}>{ton(cell.projectedBalanceQtyTon)}</span>
+                              </span>
                             </span>
                           </button>
                         </td>
@@ -670,7 +620,6 @@ export function FullMatrixPage({
               <div><span>安全计划</span><strong>{ton(selected.cell.bufferedPlannedQtyTon)} 吨</strong></div>
               <div><span>客户订单</span><strong>{ton(selected.cell.customerOrderQtyTon)} 吨</strong></div>
               <div><span>期末余量</span><strong>{ton(selected.cell.projectedBalanceQtyTon)} 吨</strong></div>
-              <div><span>库存缺口</span><strong>{ton(stockShortageQty(selected.cell))} 吨</strong></div>
               <div><span>补货缺口</span><strong>{ton(selected.cell.shortageQtyTon)} 吨</strong></div>
               <div><span>未处理预警</span><strong>{selected.cell.openAlertCount}</strong></div>
             </div>
@@ -678,7 +627,7 @@ export function FullMatrixPage({
               <strong>口径</strong>
               <span>订单按出货日期接管对应的计划日期段；客户需求=真实订单+未接管计划尾段（按周期日速率线性归集），订单和计划不做数量抵扣。</span>
               <span>期末余量按期初库存加入仓、再扣客户需求计算。</span>
-              <span>库存缺口=max(-期末余量, 0)；补货缺口来自补货清单计算，主要用于安排计划补货。</span>
+              <span>补货缺口来自补货清单计算，主要用于安排计划补货。</span>
             </div>
             {detailLoading ? <Skeleton label="单元格明细加载中" /> : null}
             {detailError ? <ErrorState message={detailError} /> : null}

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyData } from '../../types'
@@ -170,7 +170,7 @@ describe('FullMatrixPage', () => {
     vi.restoreAllMocks()
   })
 
-  it('shows customer period demand as the default matrix signal', async () => {
+  it('shows opening balance as the card headline with order plan and ending balance details', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(matrixResponse))
 
     render(
@@ -183,11 +183,10 @@ describe('FullMatrixPage', () => {
     )
 
     const table = await screen.findByRole('table', { name: '全盘透视矩阵' })
-    const demandCell = within(table).getByRole('button', { name: /塔斯汀.*客户需求 300 吨/ })
+    const matrixCell = within(table).getByRole('button', { name: /塔斯汀.*期初库存 200 吨/ })
 
-    await waitFor(() => {
-      expect(screen.getByLabelText('指标')).toHaveValue('demand')
-    })
+    expect(screen.queryByLabelText('指标')).not.toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: '库存缺口' })).not.toBeInTheDocument()
     expect(within(table).queryByText('SKU-001')).not.toBeInTheDocument()
     expect(within(table).getByRole('columnheader', { name: '客户 / 产品' })).toBeInTheDocument()
     expect(within(table).queryByRole('columnheader', { name: '产品' })).not.toBeInTheDocument()
@@ -197,25 +196,29 @@ describe('FullMatrixPage', () => {
     expect(within(table).getByText('200 吨')).toBeInTheDocument()
     expect(within(table).queryByText(/日耗/)).not.toBeInTheDocument()
     expect(within(table).queryByText(/周转/)).not.toBeInTheDocument()
-    expect(demandCell).toHaveAccessibleName(/起酥油/)
-    expect(demandCell).toHaveAccessibleName(/南沙仓/)
-    expect(demandCell).toHaveAccessibleName(/2026\/06\/01 至 2026\/06\/07/)
-    expect(demandCell).toHaveAccessibleName(/断供/)
-    expect(demandCell).toHaveClass('full-matrix-cell--missing')
-    expect(demandCell).toHaveTextContent('300 吨')
-    expect(demandCell).not.toHaveTextContent('断供')
-    expect(within(demandCell).queryByText('客户需求')).not.toBeInTheDocument()
-    expect(screen.getByText('主值：客户需求 · 单位：吨')).toBeInTheDocument()
-    expect(within(demandCell).getByText('订单')).toBeInTheDocument()
-    expect(within(demandCell).getByText('80')).toBeInTheDocument()
-    expect(within(demandCell).getByText('计划')).toBeInTheDocument()
-    expect(within(demandCell).getByText('220')).toBeInTheDocument()
-    expect(within(demandCell).getByText('期末')).toBeInTheDocument()
-    expect(within(demandCell).getByText('-100')).toBeInTheDocument()
-    expect(within(demandCell).getByText('库存缺口')).toBeInTheDocument()
-    expect(within(demandCell).getByText('100')).toBeInTheDocument()
-    expect(demandCell).not.toHaveTextContent('期末余量')
-    expect(demandCell).not.toHaveTextContent('预警')
+    expect(matrixCell).toHaveAccessibleName(/起酥油/)
+    expect(matrixCell).toHaveAccessibleName(/南沙仓/)
+    expect(matrixCell).toHaveAccessibleName(/2026\/06\/01 至 2026\/06\/07/)
+    expect(matrixCell).toHaveAccessibleName(/断供/)
+    expect(matrixCell).toHaveAccessibleName(/订单 80 吨/)
+    expect(matrixCell).toHaveAccessibleName(/计划 220 吨/)
+    expect(matrixCell).toHaveAccessibleName(/期末余量 -100 吨/)
+    expect(matrixCell).toHaveClass('full-matrix-cell--missing')
+    expect(matrixCell).toHaveTextContent('200 吨')
+    expect(matrixCell).toHaveTextContent('期初库存')
+    expect(matrixCell).not.toHaveTextContent('300 吨')
+    expect(matrixCell).not.toHaveTextContent('断供')
+    expect(within(matrixCell).queryByText('客户需求')).not.toBeInTheDocument()
+    expect(screen.getByText('大数字：期初库存 · 明细：订单 / 计划 / 期末')).toBeInTheDocument()
+    expect(within(matrixCell).getByText('订单')).toBeInTheDocument()
+    expect(within(matrixCell).getByText('80')).toBeInTheDocument()
+    expect(within(matrixCell).getByText('计划')).toBeInTheDocument()
+    expect(within(matrixCell).getByText('220')).toBeInTheDocument()
+    expect(within(matrixCell).getByText('期末')).toBeInTheDocument()
+    expect(within(matrixCell).getByText('-100')).toBeInTheDocument()
+    expect(within(matrixCell).queryByText('库存缺口')).not.toBeInTheDocument()
+    expect(matrixCell).not.toHaveTextContent('期末余量')
+    expect(matrixCell).not.toHaveTextContent('预警')
 
     const legend = screen.getByRole('img', { name: '颜色说明' })
     expect(within(legend).getAllByText(/没问题|风险|高风险|断供/)).toHaveLength(4)
@@ -279,56 +282,6 @@ describe('FullMatrixPage', () => {
     }
   })
 
-  it('keeps customer demand details visible after switching matrix metric', async () => {
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(matrixResponse))
-
-    render(
-      <FullMatrixPage
-        data={data}
-        onOpenShortage={vi.fn()}
-        onOpenTrend={vi.fn()}
-        onOpenShipments={vi.fn()}
-      />,
-    )
-
-    await screen.findByRole('table', { name: '全盘透视矩阵' })
-    fireEvent.change(screen.getByLabelText('指标'), { target: { value: 'projected' } })
-
-    const projectedCell = screen.getByRole('button', { name: /塔斯汀.*客户需求 300 吨/ })
-    expect(projectedCell).toHaveTextContent('-100 吨')
-    expect(screen.getByText('主值：期末余量 · 单位：吨')).toBeInTheDocument()
-    expect(within(projectedCell).queryByText('期末')).not.toBeInTheDocument()
-    expect(within(projectedCell).getByText('需求')).toBeInTheDocument()
-    expect(within(projectedCell).getByText('300')).toBeInTheDocument()
-    expect(within(projectedCell).getByText('订单')).toBeInTheDocument()
-    expect(within(projectedCell).getByText('80')).toBeInTheDocument()
-    expect(within(projectedCell).getByText('计划')).toBeInTheDocument()
-    expect(within(projectedCell).getByText('220')).toBeInTheDocument()
-  })
-
-  it('uses projected balance for the shortage metric instead of replenishment shortage rows', async () => {
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(matrixResponse))
-
-    render(
-      <FullMatrixPage
-        data={data}
-        onOpenShortage={vi.fn()}
-        onOpenTrend={vi.fn()}
-        onOpenShipments={vi.fn()}
-      />,
-    )
-
-    await screen.findByRole('table', { name: '全盘透视矩阵' })
-    expect(screen.getByRole('option', { name: '库存缺口' })).toBeInTheDocument()
-
-    fireEvent.change(screen.getByLabelText('指标'), { target: { value: 'shortage' } })
-
-    const shortageCell = screen.getByRole('button', { name: /塔斯汀.*库存缺口 100 吨/ })
-    expect(shortageCell).toHaveTextContent('100 吨')
-    expect(shortageCell).not.toHaveTextContent('40 吨')
-    expect(screen.getByText('主值：库存缺口 · 单位：吨')).toBeInTheDocument()
-  })
-
   it('opens a matrix cell with source order plan inventory and inbound details', async () => {
     const user = userEvent.setup()
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
@@ -347,7 +300,7 @@ describe('FullMatrixPage', () => {
     )
 
     const table = await screen.findByRole('table', { name: '全盘透视矩阵' })
-    await user.click(within(table).getByRole('button', { name: /塔斯汀.*客户需求 300 吨/ }))
+    await user.click(within(table).getByRole('button', { name: /塔斯汀.*期初库存 200 吨/ }))
 
     await waitFor(() => {
       expect(fetchMock.mock.calls.some(([input]) => String(input).startsWith('/api/inspection/full-matrix-detail?'))).toBe(true)

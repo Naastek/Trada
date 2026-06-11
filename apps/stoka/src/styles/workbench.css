@@ -810,6 +810,15 @@
   text-align: left;
 }
 
+.full-matrix-cell__headline {
+  min-width: 0;
+  min-height: 21px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .full-matrix-cell__value {
   display: block;
   min-height: 21px;
@@ -818,6 +827,14 @@
   font-size: 19px;
   line-height: 21px;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.full-matrix-cell__label {
+  color: var(--color-text-muted);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.1;
   white-space: nowrap;
 }
 
