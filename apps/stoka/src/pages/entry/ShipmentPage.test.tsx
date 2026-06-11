@@ -109,15 +109,39 @@ describe('ShipmentPage', () => {
     expect(screen.queryByRole('button', { name: 'ETA' })).not.toBeInTheDocument()
   })
 
-  it('keeps future supply filters in their columns and makes every data column sortable', () => {
+  it('opens future supply filters from their column filter buttons and makes every data column sortable', async () => {
+    const user = userEvent.setup()
+
     render(<ShipmentPage data={data} reload={vi.fn(async () => undefined)} />)
 
     const table = screen.getByRole('table')
-    expect(within(within(table).getByRole('columnheader', { name: /供应编号/ })).getByRole('combobox', { name: '筛选供应编号' })).toBeInTheDocument()
-    expect(within(within(table).getByRole('columnheader', { name: /产品/ })).getByRole('combobox', { name: '筛选产品' })).toBeInTheDocument()
-    expect(within(within(table).getByRole('columnheader', { name: /到港港口/ })).getByRole('combobox', { name: '筛选到港港口' })).toBeInTheDocument()
-    expect(within(within(table).getByRole('columnheader', { name: /目标仓/ })).getByRole('combobox', { name: '筛选目标仓库' })).toBeInTheDocument()
-    expect(within(within(table).getByRole('columnheader', { name: /入仓可发货/ })).getByLabelText('筛选入仓可发货')).toBeInTheDocument()
+    const shipmentCodeHeader = within(table).getByRole('columnheader', { name: /供应编号/ })
+    const productHeader = within(table).getByRole('columnheader', { name: /产品/ })
+    const destinationHeader = within(table).getByRole('columnheader', { name: /到港港口/ })
+    const warehouseHeader = within(table).getByRole('columnheader', { name: /目标仓/ })
+    const availableDateHeader = within(table).getByRole('columnheader', { name: /入仓可发货/ })
+
+    expect(within(shipmentCodeHeader).getByRole('button', { name: '供应编号筛选' })).toBeInTheDocument()
+    expect(within(productHeader).getByRole('button', { name: '产品筛选' })).toBeInTheDocument()
+    expect(within(destinationHeader).getByRole('button', { name: '到港港口筛选' })).toBeInTheDocument()
+    expect(within(warehouseHeader).getByRole('button', { name: '目标仓筛选' })).toBeInTheDocument()
+    expect(within(availableDateHeader).getByRole('button', { name: '入仓可发货筛选' })).toBeInTheDocument()
+    expect(within(shipmentCodeHeader).queryByRole('combobox', { name: '筛选供应编号' })).not.toBeInTheDocument()
+    expect(within(productHeader).queryByRole('combobox', { name: '筛选产品' })).not.toBeInTheDocument()
+    expect(within(destinationHeader).queryByRole('combobox', { name: '筛选到港港口' })).not.toBeInTheDocument()
+    expect(within(warehouseHeader).queryByRole('combobox', { name: '筛选目标仓库' })).not.toBeInTheDocument()
+    expect(within(availableDateHeader).queryByLabelText('筛选入仓可发货')).not.toBeInTheDocument()
+
+    await user.click(within(shipmentCodeHeader).getByRole('button', { name: '供应编号筛选' }))
+    expect(within(shipmentCodeHeader).getByRole('combobox', { name: '筛选供应编号' })).toBeInTheDocument()
+    await user.click(within(productHeader).getByRole('button', { name: '产品筛选' }))
+    expect(within(productHeader).getByRole('combobox', { name: '筛选产品' })).toBeInTheDocument()
+    await user.click(within(destinationHeader).getByRole('button', { name: '到港港口筛选' }))
+    expect(within(destinationHeader).getByRole('combobox', { name: '筛选到港港口' })).toBeInTheDocument()
+    await user.click(within(warehouseHeader).getByRole('button', { name: '目标仓筛选' }))
+    expect(within(warehouseHeader).getByRole('combobox', { name: '筛选目标仓库' })).toBeInTheDocument()
+    await user.click(within(availableDateHeader).getByRole('button', { name: '入仓可发货筛选' }))
+    expect(within(availableDateHeader).getByLabelText('筛选入仓可发货')).toBeInTheDocument()
     expect(screen.queryByText('点列名排序，点漏斗筛选')).not.toBeInTheDocument()
 
     for (const columnName of [
@@ -135,7 +159,8 @@ describe('ShipmentPage', () => {
       '入仓可发货',
       '更新',
     ]) {
-      expect(within(table).getByRole('button', { name: new RegExp(columnName) })).toBeInTheDocument()
+      const header = within(table).getByRole('columnheader', { name: new RegExp(columnName) })
+      expect(within(header).getByRole('button', { name: new RegExp(`^${columnName}[↑↓]?$`) })).toBeInTheDocument()
     }
   })
 

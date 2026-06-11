@@ -175,6 +175,10 @@
 
 .table-header-title-row {
   min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 28px;
+  align-items: center;
+  gap: 6px;
 }
 
 .table-header-title {
@@ -196,6 +200,37 @@
   cursor: pointer;
 }
 
+.table-filter-button,
+.table-filter-placeholder {
+  width: 28px;
+  height: 28px;
+}
+
+.table-filter-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.table-filter-button:hover,
+.table-filter-button:focus-visible,
+.table-filter-button--open {
+  border-color: var(--color-border-medium);
+  background: var(--color-surface);
+  color: var(--color-brand-strong);
+}
+
+.table-filter-button--active {
+  border-color: var(--color-brand);
+  background: rgba(31, 111, 104, 0.1);
+  color: var(--color-brand-strong);
+}
+
 .table-header-title--button:hover,
 .table-header-title--button:focus-visible {
   color: var(--color-brand-strong);
@@ -208,6 +243,7 @@
 
 .table-header-filter {
   min-width: 118px;
+  padding-top: 4px;
 }
 
 .table-header-filter select,

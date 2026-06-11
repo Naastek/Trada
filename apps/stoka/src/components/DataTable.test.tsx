@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { DataTable, TableFilterSelect } from './DataTable'
 
 describe('DataTable column controls', () => {
-  it('renders filter dropdowns directly under their matching column headers', async () => {
+  it('opens a column filter menu from the matching header filter button', async () => {
     const user = userEvent.setup()
     const onSort = vi.fn()
 
@@ -45,8 +45,15 @@ describe('DataTable column controls', () => {
 
     const table = screen.getByRole('table', { name: '库存表' })
     const warehouseHeader = within(table).getByRole('columnheader', { name: /仓库/ })
-    expect(within(warehouseHeader).getByRole('combobox', { name: '筛选仓库' })).toBeInTheDocument()
+    expect(within(warehouseHeader).queryByRole('combobox', { name: '筛选仓库' })).not.toBeInTheDocument()
+    const filterButton = within(warehouseHeader).getByRole('button', { name: '仓库筛选' })
+    expect(filterButton).toHaveAttribute('aria-expanded', 'false')
     expect(screen.queryByText('点列名排序，点漏斗筛选')).not.toBeInTheDocument()
+
+    await user.click(filterButton)
+
+    expect(within(warehouseHeader).getByRole('combobox', { name: '筛选仓库' })).toBeInTheDocument()
+    expect(filterButton).toHaveAttribute('aria-expanded', 'true')
 
     await user.click(within(table).getByRole('button', { name: '数量' }))
 

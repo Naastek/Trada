@@ -85,7 +85,9 @@ describe('InventoryPage', () => {
     expect(screen.queryByRole('dialog', { name: /库存记录/ })).not.toBeInTheDocument()
   })
 
-  it('keeps inventory filters in their columns and makes every data column sortable', () => {
+  it('opens inventory filters from their column filter buttons and makes every data column sortable', async () => {
+    const user = userEvent.setup()
+
     render(<InventoryPage data={data} reload={async () => undefined} />)
 
     const table = screen.getByRole('table')
@@ -93,14 +95,24 @@ describe('InventoryPage', () => {
     const productHeader = within(table).getByRole('columnheader', { name: /产品/ })
     const statusHeader = within(table).getByRole('columnheader', { name: /状态/ })
 
+    expect(within(warehouseHeader).getByRole('button', { name: '仓库筛选' })).toBeInTheDocument()
+    expect(within(productHeader).getByRole('button', { name: '产品筛选' })).toBeInTheDocument()
+    expect(within(statusHeader).getByRole('button', { name: '状态筛选' })).toBeInTheDocument()
+    expect(within(warehouseHeader).queryByRole('combobox', { name: '筛选仓库' })).not.toBeInTheDocument()
+    expect(within(productHeader).queryByRole('combobox', { name: '筛选产品' })).not.toBeInTheDocument()
+    expect(within(statusHeader).queryByRole('combobox', { name: '筛选状态' })).not.toBeInTheDocument()
+
+    await user.click(within(warehouseHeader).getByRole('button', { name: '仓库筛选' }))
     expect(within(warehouseHeader).getByRole('combobox', { name: '筛选仓库' })).toBeInTheDocument()
+    await user.click(within(productHeader).getByRole('button', { name: '产品筛选' }))
     expect(within(productHeader).getByRole('combobox', { name: '筛选产品' })).toBeInTheDocument()
+    await user.click(within(statusHeader).getByRole('button', { name: '状态筛选' }))
     expect(within(statusHeader).getByRole('combobox', { name: '筛选状态' })).toBeInTheDocument()
     expect(screen.queryByText('点列名排序，点漏斗筛选')).not.toBeInTheDocument()
 
     for (const columnName of ['仓库', '产品', '库存余量', '已分配', '未分配', '更新', '状态']) {
       const header = within(table).getByRole('columnheader', { name: new RegExp(columnName) })
-      expect(within(header).getByRole('button', { name: new RegExp(`^${columnName}`) })).toBeInTheDocument()
+      expect(within(header).getByRole('button', { name: new RegExp(`^${columnName}[↑↓]?$`) })).toBeInTheDocument()
     }
   })
 

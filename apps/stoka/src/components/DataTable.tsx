@@ -1,3 +1,6 @@
+import { useId, useState } from 'react'
+import { ListFilter } from 'lucide-react'
+
 export function DataTable({
   columns,
   rows,
@@ -30,6 +33,8 @@ export function DataTable({
   onRowClick?: (row: Record<string, unknown>) => void
   ariaLabel?: string
 }) {
+  const tableId = useId()
+  const [openFilterKey, setOpenFilterKey] = useState<string | null>(null)
   const tableControlsEnabled = controlMode ?? columns.some((column) => column.sortField || column.filterControl)
 
   return (
@@ -45,31 +50,60 @@ export function DataTable({
         <table aria-label={ariaLabel} className={compact ? 'data-table data-table--compact' : 'data-table'}>
           <thead>
             <tr>
-              {columns.map((column) => (
-                <th key={column.key} className={tableControlsEnabled ? 'table-control-head' : undefined}>
-                  {tableControlsEnabled ? (
-                    <div className="table-header-control">
-                      <div className="table-header-title-row">
-                        {column.sortField ? (
-                          <button className="table-header-title table-header-title--button" type="button" onClick={() => onSort?.(column.sortField as string)}>
-                            <span>{column.title}</span>
-                            {sort?.field === column.sortField ? <span className="sort-indicator">{sort.direction === 'asc' ? '↑' : '↓'}</span> : null}
-                          </button>
-                        ) : (
-                          <span className="table-header-title">{column.title}</span>
-                        )}
-                      </div>
-                      {column.filterControl ? (
-                        <div className={column.filterActive ? 'table-header-filter table-header-filter--active' : 'table-header-filter'}>
-                          {column.filterControl}
+              {columns.map((column) => {
+                const filterMenuId = `${tableId}-${column.key}-filter-menu`
+                const isFilterOpen = openFilterKey === column.key
+                const filterButtonClassName = [
+                  'table-filter-button',
+                  column.filterActive ? 'table-filter-button--active' : undefined,
+                  isFilterOpen ? 'table-filter-button--open' : undefined,
+                ].filter(Boolean).join(' ')
+
+                return (
+                  <th key={column.key} className={tableControlsEnabled ? 'table-control-head' : undefined}>
+                    {tableControlsEnabled ? (
+                      <div className="table-header-control">
+                        <div className="table-header-title-row">
+                          {column.sortField ? (
+                            <button className="table-header-title table-header-title--button" type="button" onClick={() => onSort?.(column.sortField as string)}>
+                              <span>{column.title}</span>
+                              {sort?.field === column.sortField ? <span className="sort-indicator">{sort.direction === 'asc' ? '↑' : '↓'}</span> : null}
+                            </button>
+                          ) : (
+                            <span className="table-header-title">{column.title}</span>
+                          )}
+                          {column.filterControl ? (
+                            <button
+                              aria-controls={filterMenuId}
+                              aria-expanded={isFilterOpen}
+                              aria-label={`${column.title}筛选`}
+                              className={filterButtonClassName}
+                              type="button"
+                              onClick={() => setOpenFilterKey((current) => (current === column.key ? null : column.key))}
+                            >
+                              <ListFilter size={14} strokeWidth={2.2} />
+                            </button>
+                          ) : (
+                            <span className="table-filter-placeholder" aria-hidden="true" />
+                          )}
                         </div>
-                      ) : null}
-                    </div>
-                  ) : (
-                    column.title
-                  )}
-                </th>
-              ))}
+                        {column.filterControl && isFilterOpen ? (
+                          <div
+                            aria-label={`${column.title}筛选选单`}
+                            className={column.filterActive ? 'table-header-filter table-header-filter--active' : 'table-header-filter'}
+                            id={filterMenuId}
+                            role="group"
+                          >
+                            {column.filterControl}
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : (
+                      column.title
+                    )}
+                  </th>
+                )
+              })}
             </tr>
           </thead>
           <tbody>
