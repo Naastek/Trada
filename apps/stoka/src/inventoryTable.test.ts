@@ -9,6 +9,9 @@ const rows: InventoryTableRow[] = [
     update_time: '2026-04-29T08:00:00.000Z',
     warehouse_name: '上海仓',
     product_name: 'B 产品',
+    on_hand_qty_ton: '50',
+    allocated_qty_ton: '12',
+    available_qty_ton: '38',
   },
   {
     warehouse_id: 'WH-1',
@@ -17,6 +20,9 @@ const rows: InventoryTableRow[] = [
     update_time: '2026-04-30T08:00:00.000Z',
     warehouse_name: '宁波仓',
     product_name: 'A 产品',
+    on_hand_qty_ton: '100',
+    allocated_qty_ton: '20',
+    available_qty_ton: '80',
   },
   {
     warehouse_id: 'WH-1',
@@ -25,6 +31,9 @@ const rows: InventoryTableRow[] = [
     update_time: '',
     warehouse_name: '宁波仓',
     product_name: 'B 产品',
+    on_hand_qty_ton: '0',
+    allocated_qty_ton: '0',
+    available_qty_ton: '0',
   },
 ]
 
@@ -49,5 +58,24 @@ describe('filterAndSortInventoryRows', () => {
       '2026-04-29T08:00:00.000Z',
       '',
     ])
+  })
+
+  it('sorts inventory rows by every quantity column', () => {
+    const byOnHand = filterAndSortInventoryRows(rows, {
+      filters: { warehouseId: '', productId: '', status: '' },
+      sort: { field: 'onHand', direction: 'desc' },
+    })
+    const byAllocated = filterAndSortInventoryRows(rows, {
+      filters: { warehouseId: '', productId: '', status: '' },
+      sort: { field: 'allocated', direction: 'asc' },
+    })
+    const byAvailable = filterAndSortInventoryRows(rows, {
+      filters: { warehouseId: '', productId: '', status: '' },
+      sort: { field: 'available', direction: 'desc' },
+    })
+
+    expect(byOnHand.map((row) => row.on_hand_qty_ton)).toEqual(['100', '50', '0'])
+    expect(byAllocated.map((row) => row.allocated_qty_ton)).toEqual(['0', '12', '20'])
+    expect(byAvailable.map((row) => row.available_qty_ton)).toEqual(['80', '38', '0'])
   })
 })

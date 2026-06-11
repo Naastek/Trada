@@ -8,6 +8,11 @@ export type ShipmentSortField =
   | 'warehouse'
   | 'eta_available'
   | 'eta'
+  | 'arrivalDelay'
+  | 'arrival'
+  | 'customs'
+  | 'inspection'
+  | 'ciq'
   | 'available'
   | 'updated'
 export type ShipmentSortDirection = 'asc' | 'desc'
@@ -21,6 +26,11 @@ export type ShipmentTableRow = {
   warehouse_name: string
   product_name: string
   eta: string | null
+  arrival_delay_days: number
+  expected_arrival_date: string | null
+  expected_customs_complete_date: string | null
+  expected_customs_inspection_complete_date: string | null
+  expected_ciq_certification_date: string | null
   expected_available_date: string
   expected_warehouse_date: string | null
   updated_at: string
@@ -65,6 +75,31 @@ function compareShipmentRows<T extends ShipmentTableRow>(a: T, b: T, sort: Shipm
     )
   }
   if (sort.field === 'eta') return compareDateValues(a.eta, b.eta, sort.direction)
+  if (sort.field === 'arrivalDelay') return compareNumberValues(a.arrival_delay_days, b.arrival_delay_days, sort.direction)
+  if (sort.field === 'arrival') {
+    return compareDateValues(a.expected_arrival_date ?? a.eta, b.expected_arrival_date ?? b.eta, sort.direction)
+  }
+  if (sort.field === 'customs') {
+    return compareDateValues(
+      a.expected_customs_complete_date ?? a.expected_available_date,
+      b.expected_customs_complete_date ?? b.expected_available_date,
+      sort.direction,
+    )
+  }
+  if (sort.field === 'inspection') {
+    return compareDateValues(
+      a.expected_customs_inspection_complete_date ?? a.expected_customs_complete_date ?? a.expected_available_date,
+      b.expected_customs_inspection_complete_date ?? b.expected_customs_complete_date ?? b.expected_available_date,
+      sort.direction,
+    )
+  }
+  if (sort.field === 'ciq') {
+    return compareDateValues(
+      a.expected_ciq_certification_date ?? a.expected_available_date,
+      b.expected_ciq_certification_date ?? b.expected_available_date,
+      sort.direction,
+    )
+  }
   if (sort.field === 'available') {
     return compareDateValues(
       dateOnly(a.expected_warehouse_date ?? a.expected_available_date),

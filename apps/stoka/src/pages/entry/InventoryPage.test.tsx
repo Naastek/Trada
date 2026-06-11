@@ -85,6 +85,25 @@ describe('InventoryPage', () => {
     expect(screen.queryByRole('dialog', { name: /库存记录/ })).not.toBeInTheDocument()
   })
 
+  it('keeps inventory filters in their columns and makes every data column sortable', () => {
+    render(<InventoryPage data={data} reload={async () => undefined} />)
+
+    const table = screen.getByRole('table')
+    const warehouseHeader = within(table).getByRole('columnheader', { name: /仓库/ })
+    const productHeader = within(table).getByRole('columnheader', { name: /产品/ })
+    const statusHeader = within(table).getByRole('columnheader', { name: /状态/ })
+
+    expect(within(warehouseHeader).getByRole('combobox', { name: '筛选仓库' })).toBeInTheDocument()
+    expect(within(productHeader).getByRole('combobox', { name: '筛选产品' })).toBeInTheDocument()
+    expect(within(statusHeader).getByRole('combobox', { name: '筛选状态' })).toBeInTheDocument()
+    expect(screen.queryByText('点列名排序，点漏斗筛选')).not.toBeInTheDocument()
+
+    for (const columnName of ['仓库', '产品', '库存余量', '已分配', '未分配', '更新', '状态']) {
+      const header = within(table).getByRole('columnheader', { name: new RegExp(columnName) })
+      expect(within(header).getByRole('button', { name: new RegExp(`^${columnName}`) })).toBeInTheDocument()
+    }
+  })
+
   it('edits an existing inventory balance from the all warehouse product table', async () => {
     const user = userEvent.setup()
     const fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
@@ -202,7 +221,7 @@ describe('InventoryPage', () => {
   it('hides all write controls in read-only mode', () => {
     render(<InventoryPage data={data} reload={async () => undefined} canEdit={false} />)
 
-    expect(screen.getByText('上海仓')).toBeInTheDocument()
+    expect(screen.getByRole('row', { name: /上海仓.*土维艺起酥油.*100.*20.*80/ })).toBeInTheDocument()
     expect(screen.getByText('当前账号仅可查看库存，不能修改')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '下载库存模板' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '上传库存数据' })).not.toBeInTheDocument()

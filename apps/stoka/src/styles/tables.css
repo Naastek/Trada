@@ -72,25 +72,6 @@
   font-weight: 650;
 }
 
-.table-control-field {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--color-heading);
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.table-control-field select {
-  min-width: 180px;
-  height: 30px;
-  border: 1px solid var(--color-border-medium);
-  border-radius: 6px;
-  background: var(--color-surface);
-  color: var(--color-text);
-  font-size: 12px;
-}
-
 .table-wrap {
   min-width: 0;
   width: 100%;
@@ -186,10 +167,14 @@
 .table-header-control {
   min-height: 28px;
   width: 100%;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 28px;
-  align-items: center;
-  gap: 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+}
+
+.table-header-title-row {
+  min-width: 0;
 }
 
 .table-header-title {
@@ -208,6 +193,12 @@
   background: transparent;
   padding: 0;
   text-align: left;
+  cursor: pointer;
+}
+
+.table-header-title--button:hover,
+.table-header-title--button:focus-visible {
+  color: var(--color-brand-strong);
 }
 
 .sort-indicator {
@@ -215,33 +206,28 @@
   font-size: 12px;
 }
 
-.table-filter-anchor {
-  display: inline-flex;
-  justify-content: flex-end;
+.table-header-filter {
+  min-width: 118px;
 }
 
-.table-filter-placeholder {
-  width: 28px;
-  height: 26px;
-}
-
-.table-filter-button {
-  width: 26px;
-  height: 26px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid transparent;
+.table-header-filter select,
+.table-header-filter input {
+  width: 100%;
+  min-width: 118px;
+  height: 30px;
+  border: 1px solid var(--color-border-medium);
   border-radius: 6px;
-  background: transparent;
-  color: var(--color-text-muted);
+  background: var(--color-surface);
+  color: var(--color-text);
+  padding: 0 8px;
+  font-size: 12px;
+  font-weight: 650;
 }
 
-.table-filter-button:hover,
-.table-filter-button--active {
-  border-color: var(--color-border-medium);
-  background: var(--color-surface);
-  color: var(--color-brand-strong);
+.table-header-filter--active select,
+.table-header-filter--active input {
+  border-color: var(--color-brand);
+  box-shadow: 0 0 0 2px rgba(31, 111, 104, 0.12);
 }
 
 .data-table--compact th,

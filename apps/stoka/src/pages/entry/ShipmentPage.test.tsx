@@ -109,6 +109,36 @@ describe('ShipmentPage', () => {
     expect(screen.queryByRole('button', { name: 'ETA' })).not.toBeInTheDocument()
   })
 
+  it('keeps future supply filters in their columns and makes every data column sortable', () => {
+    render(<ShipmentPage data={data} reload={vi.fn(async () => undefined)} />)
+
+    const table = screen.getByRole('table')
+    expect(within(within(table).getByRole('columnheader', { name: /供应编号/ })).getByRole('combobox', { name: '筛选供应编号' })).toBeInTheDocument()
+    expect(within(within(table).getByRole('columnheader', { name: /产品/ })).getByRole('combobox', { name: '筛选产品' })).toBeInTheDocument()
+    expect(within(within(table).getByRole('columnheader', { name: /到港港口/ })).getByRole('combobox', { name: '筛选到港港口' })).toBeInTheDocument()
+    expect(within(within(table).getByRole('columnheader', { name: /目标仓/ })).getByRole('combobox', { name: '筛选目标仓库' })).toBeInTheDocument()
+    expect(within(within(table).getByRole('columnheader', { name: /入仓可发货/ })).getByLabelText('筛选入仓可发货')).toBeInTheDocument()
+    expect(screen.queryByText('点列名排序，点漏斗筛选')).not.toBeInTheDocument()
+
+    for (const columnName of [
+      '供应编号',
+      '产品',
+      '数量吨',
+      '到港港口',
+      '目标仓',
+      '预计到港',
+      '延迟天数',
+      '延迟后到港',
+      '清关完成',
+      '查验完成',
+      'CIQ 发证',
+      '入仓可发货',
+      '更新',
+    ]) {
+      expect(within(table).getByRole('button', { name: new RegExp(columnName) })).toBeInTheDocument()
+    }
+  })
+
   it('adds future supply template download and upload controls without removing single-row editing', async () => {
     const user = userEvent.setup()
     render(<ShipmentPage data={data} reload={vi.fn(async () => undefined)} />)
@@ -186,7 +216,7 @@ describe('ShipmentPage', () => {
     rerender(<ShipmentPage data={{ ...data, shipments: [acknowledgedShipment] }} reload={reload} />)
 
     expect(screen.queryByRole('dialog', { name: '入仓可发货提醒' })).not.toBeInTheDocument()
-    expect(screen.getByRole('row', { name: /SHIP-001/ })).toHaveClass('table-row--inbound-ready')
+    expect(screen.getByRole('row', { name: /SHIP-001.*土维艺起酥油/ })).toHaveClass('table-row--inbound-ready')
   })
 
   it('hides write controls and inbound reminders in read-only mode', () => {
@@ -198,7 +228,7 @@ describe('ShipmentPage', () => {
 
     render(<ShipmentPage data={{ ...data, shipments: [dueShipment] }} reload={vi.fn(async () => undefined)} canEdit={false} />)
 
-    expect(screen.getByText('SHIP-001')).toBeInTheDocument()
+    expect(screen.getByRole('row', { name: /SHIP-001.*土维艺起酥油/ })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '下载模板' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '上传数据' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '新增未来供应' })).not.toBeInTheDocument()

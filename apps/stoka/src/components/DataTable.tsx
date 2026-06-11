@@ -1,5 +1,3 @@
-import { useState } from 'react'
-import { ListFilter } from 'lucide-react'
 export function DataTable({
   columns,
   rows,
@@ -32,24 +30,15 @@ export function DataTable({
   onRowClick?: (row: Record<string, unknown>) => void
   ariaLabel?: string
 }) {
-  const [openFilterKey, setOpenFilterKey] = useState<string | null>(null)
   const tableControlsEnabled = controlMode ?? columns.some((column) => column.sortField || column.filterControl)
-  const activeFilterColumn = tableControlsEnabled ? columns.find((column) => column.key === openFilterKey && column.filterControl) : undefined
 
   return (
     <div className="table-shell">
-      {tableControlsEnabled ? (
+      {tableControlsEnabled && controlSummary ? (
         <div className="table-control-bar">
           <div className="table-control-copy">
-            <span>点列名排序，点漏斗筛选</span>
             {controlSummary}
           </div>
-          {activeFilterColumn ? (
-            <label className="table-control-field">
-              <span>{activeFilterColumn.title}</span>
-              {activeFilterColumn.filterControl}
-            </label>
-          ) : null}
         </div>
       ) : null}
       <div className="table-wrap">
@@ -60,30 +49,21 @@ export function DataTable({
                 <th key={column.key} className={tableControlsEnabled ? 'table-control-head' : undefined}>
                   {tableControlsEnabled ? (
                     <div className="table-header-control">
-                      {column.sortField ? (
-                        <button className="table-header-title table-header-title--button" type="button" onClick={() => onSort?.(column.sortField as string)}>
-                          <span>{column.title}</span>
-                          {sort?.field === column.sortField ? <span className="sort-indicator">{sort.direction === 'asc' ? '↑' : '↓'}</span> : null}
-                        </button>
-                      ) : (
-                        <span className="table-header-title">{column.title}</span>
-                      )}
-                      {column.filterControl ? (
-                        <span className="table-filter-anchor">
-                          <button
-                            className={column.filterActive ? 'table-filter-button table-filter-button--active' : 'table-filter-button'}
-                            type="button"
-                            title={`${column.title}筛选`}
-                            aria-label={`${column.title}筛选`}
-                            aria-pressed={openFilterKey === column.key}
-                            onClick={() => setOpenFilterKey((value) => (value === column.key ? null : column.key))}
-                          >
-                            <ListFilter size={13} />
+                      <div className="table-header-title-row">
+                        {column.sortField ? (
+                          <button className="table-header-title table-header-title--button" type="button" onClick={() => onSort?.(column.sortField as string)}>
+                            <span>{column.title}</span>
+                            {sort?.field === column.sortField ? <span className="sort-indicator">{sort.direction === 'asc' ? '↑' : '↓'}</span> : null}
                           </button>
-                        </span>
-                      ) : (
-                        <span className="table-filter-placeholder" aria-hidden="true" />
-                      )}
+                        ) : (
+                          <span className="table-header-title">{column.title}</span>
+                        )}
+                      </div>
+                      {column.filterControl ? (
+                        <div className={column.filterActive ? 'table-header-filter table-header-filter--active' : 'table-header-filter'}>
+                          {column.filterControl}
+                        </div>
+                      ) : null}
                     </div>
                   ) : (
                     column.title

@@ -141,6 +141,9 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
   const inventorySortLabels: Record<InventorySortField, string> = {
     warehouse: '仓库',
     product: '产品',
+    onHand: '库存余量',
+    allocated: '已分配',
+    available: '未分配',
     updated: '更新时间',
     status: '状态',
   }
@@ -459,9 +462,9 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
                 ),
                 render: (row) => String(row.product_name),
               },
-              { key: 'onHand', title: '库存余量', render: (row) => ton(row.on_hand_qty_ton) },
-              { key: 'allocated', title: '已分配', render: (row) => ton(row.allocated_qty_ton) },
-              { key: 'available', title: '未分配', render: (row) => ton(row.available_qty_ton) },
+              { key: 'onHand', title: '库存余量', sortField: 'onHand', render: (row) => ton(row.on_hand_qty_ton) },
+              { key: 'allocated', title: '已分配', sortField: 'allocated', render: (row) => ton(row.allocated_qty_ton) },
+              { key: 'available', title: '未分配', sortField: 'available', render: (row) => ton(row.available_qty_ton) },
               { key: 'updated', title: '更新', sortField: 'updated', render: (row) => compactDateTime(String(row.update_time)) },
               {
                 key: 'status',
