@@ -5,6 +5,7 @@ import { deleteJson, downloadXlsx, patchJson, postJson, requestJson } from '../.
 import { activeWarehouses, customerProducts, displayDate, n, productName, ton, warehouseName } from '../../utils/format'
 import { DateInput, Page, Panel, Modal, DataTable, Message, CustomerContextBar } from '../../components/Primitives'
 import { Badge } from '../../components/Badge'
+import { useConfirmDialog } from '../../hooks/useConfirmDialog'
 
 type OrderEditForm = {
   warehouseId: string
@@ -73,6 +74,7 @@ export function OutboundRegistrationPage({
   const [importBusy, setImportBusy] = useState(false)
   const [editingOrder, setEditingOrder] = useState<EditableOrder | null>(null)
   const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>([])
+  const { confirm, confirmDialog } = useConfirmDialog()
   const rows = useMemo(
     () => data.actualPickups
       .filter((row) => row.customerId === customerId)
@@ -161,7 +163,12 @@ export function OutboundRegistrationPage({
   }
 
   async function deleteOrder(id: string) {
-    if (!window.confirm('确认删除这条客户订单？')) return
+    const confirmed = await confirm({
+      title: '确认删除订单',
+      message: '确认删除这条客户订单？',
+      confirmLabel: '删除订单',
+    })
+    if (!confirmed) return
     setMessage('')
     setBusy(true)
     try {
@@ -178,7 +185,13 @@ export function OutboundRegistrationPage({
 
   async function bulkDeleteOrders() {
     if (!selectedVisibleOrderIds.length) return
-    if (!window.confirm(`确认删除 ${selectedVisibleOrderIds.length} 条客户订单？`)) return
+    const confirmed = await confirm({
+      title: '确认批量删除',
+      message: `确认删除 ${selectedVisibleOrderIds.length} 条客户订单？`,
+      impact: ['删除后这些订单将不再参与库存预测。'],
+      confirmLabel: '删除所选订单',
+    })
+    if (!confirmed) return
     setMessage('')
     setBusy(true)
     try {
@@ -437,6 +450,7 @@ export function OutboundRegistrationPage({
             </div>
           </form>
         </Modal>
+        {confirmDialog}
         <CustomerContextBar
           currentCustomerName={selectedCustomer?.customer_name ?? ''}
           value={customerId}

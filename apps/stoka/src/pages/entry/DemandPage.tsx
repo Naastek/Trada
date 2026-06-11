@@ -20,6 +20,7 @@ import {
   warehouseName,
 } from '../../utils/format'
 import { Page, Panel, Modal, DataTable, DateInput, Field, SelectField, Message, CustomerContextBar } from '../../components/Primitives'
+import { useConfirmDialog } from '../../hooks/useConfirmDialog'
 
 type PlanForm = {
   productId: string
@@ -147,6 +148,7 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
   const [busy, setBusy] = useState(false)
   const [showExpiredPlans, setShowExpiredPlans] = useState(false)
   const [forecastWarnings, setForecastWarnings] = useState<ForecastWarning[]>([])
+  const { confirm, confirmDialog } = useConfirmDialog()
   const product = data.products.find((row) => row.id === form.productId)
   const selectedCustomer = customerOptions.find((row) => row.id === customerId)
   const acceptedCoverageProducts = useMemo(() => {
@@ -289,7 +291,13 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
 
   async function deletePlan(row: CustomerPlanRow) {
     setMessage('')
-    if (!window.confirm(`确认删除 ${productName(data, row.productId)} ${displayDateRange(row.planStartDate, row.planEndDate)} 的客户计划？`)) return
+    const confirmed = await confirm({
+      title: '确认删除客户计划',
+      message: `确认删除 ${productName(data, row.productId)} ${displayDateRange(row.planStartDate, row.planEndDate)} 的客户计划？`,
+      impact: ['删除后该计划不再参与库存需求和缺口计算。'],
+      confirmLabel: '删除计划',
+    })
+    if (!confirmed) return
     try {
       await deleteJson(`/api/customer-plans/${row.id}`)
       await reload()
@@ -480,7 +488,13 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
 
   async function deleteTemplate(row: CustomerPlanSplitTemplateRow) {
     setMessage('')
-    if (!window.confirm(`确认删除分摊模板 ${row.templateName}？`)) return
+    const confirmed = await confirm({
+      title: '确认删除分摊模板',
+      message: `确认删除分摊模板 ${row.templateName}？`,
+      impact: ['删除后新增计划不能再选择这个分摊模板。'],
+      confirmLabel: '删除模板',
+    })
+    if (!confirmed) return
     try {
       await deleteJson(`/api/customer-plan-split-templates/${row.id}`)
       if (templateId === row.id) setTemplateId('')
@@ -655,6 +669,7 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
             </form>
           </div>
         </Modal>
+        {confirmDialog}
         <CustomerContextBar
           currentCustomerName={selectedCustomer?.customer_name ?? ''}
           value={customerId}

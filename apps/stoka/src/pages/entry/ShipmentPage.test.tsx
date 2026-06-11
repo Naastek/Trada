@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyData, type AppData, type ShipmentRow } from '../../types'
@@ -242,6 +242,39 @@ describe('ShipmentPage', () => {
 
     expect(screen.queryByRole('dialog', { name: '入仓可发货提醒' })).not.toBeInTheDocument()
     expect(screen.getByRole('row', { name: /SHIP-001.*土维艺起酥油/ })).toHaveClass('table-row--inbound-ready')
+  })
+
+  it('deletes a future supply row through the Stoka confirmation dialog', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ row: { id: 'SHIP-001', deleted: true } }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+    const reload = vi.fn(async () => undefined)
+    const shipments = [
+      shipment,
+      { ...shipment, id: 'SHIP-002', shipment_code: 'SHIP-002', quantity_ton: '40.000' },
+      { ...shipment, id: 'SHIP-003', shipment_code: 'SHIP-003', quantity_ton: '20.000' },
+    ]
+
+    render(<ShipmentPage data={{ ...data, shipments }} reload={reload} />)
+
+    const shipmentRow = screen.getByRole('row', { name: /SHIP-001/ })
+    await user.click(within(shipmentRow).getByRole('button', { name: '删除' }))
+    const confirmDialog = await screen.findByRole('dialog', { name: '确认删除未来供应' })
+    expect(within(confirmDialog).getByText('确认删除这条未来供应记录？')).toBeInTheDocument()
+    await user.click(within(confirmDialog).getByRole('button', { name: '删除记录' }))
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith('/api/shipments/SHIP-001', {
+        method: 'DELETE',
+        credentials: 'include',
+        headers: {},
+      })
+    })
+    expect(reload).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('dialog', { name: '确认删除未来供应' })).not.toBeInTheDocument()
   })
 
   it('hides write controls and inbound reminders in read-only mode', () => {

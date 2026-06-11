@@ -2183,6 +2183,9 @@ describe('App account management', () => {
     expect(within(productRow).getByText('62.5')).toBeInTheDocument()
     expect(within(productRow).queryByText('63')).not.toBeInTheDocument()
     await userEvent.click(within(productRow).getByRole('button', { name: '删除' }))
+    const confirmDialog = await screen.findByRole('dialog', { name: '确认删除 SKU' })
+    expect(within(confirmDialog).getByText('确认删除这个 SKU？如果已有客户计划、客户订单、库存或船期，系统会拒绝删除。')).toBeInTheDocument()
+    await userEvent.click(within(confirmDialog).getByRole('button', { name: '删除 SKU' }))
 
     await waitFor(() => {
       expect(requests).toContainEqual(

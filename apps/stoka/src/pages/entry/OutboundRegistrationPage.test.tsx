@@ -311,7 +311,6 @@ describe('OutboundRegistrationPage', () => {
       return jsonResponse({ rows: [] })
     })
     vi.stubGlobal('fetch', fetchMock)
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const reload = vi.fn(async () => undefined)
 
     render(<OutboundRegistrationPage data={bulkData} reload={reload} />)
@@ -319,6 +318,9 @@ describe('OutboundRegistrationPage', () => {
     await user.click(screen.getByRole('checkbox', { name: '选择订单 PICKUP-001' }))
     await user.click(screen.getByRole('checkbox', { name: '选择订单 PICKUP-002' }))
     await user.click(screen.getByRole('button', { name: '删除所选订单' }))
+    const confirmDialog = await screen.findByRole('dialog', { name: '确认批量删除' })
+    expect(within(confirmDialog).getByText('确认删除 2 条客户订单？')).toBeInTheDocument()
+    await user.click(within(confirmDialog).getByRole('button', { name: '删除所选订单' }))
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(

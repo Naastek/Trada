@@ -6,6 +6,7 @@ import { dateOnly, displayDate, todayLocalDate, numberInputText, ton, parameterI
 import { Page, Panel, Modal, DataTable, DateInput, TableFilterSelect, TableFilterChip, TableControlSummary, Field, SelectField, Message } from '../../components/Primitives'
 import { filterAndSortShipmentRows, ShipmentSortField, ShipmentTableFilters, ShipmentTableSort } from '../../shipmentTable'
 import { nextTableSort } from '../../tableControls'
+import { useConfirmDialog } from '../../hooks/useConfirmDialog'
 
 function shipmentInboundDate(row: Pick<ShipmentRow, 'expected_warehouse_date' | 'expected_available_date'>): string {
   return dateOnly(row.expected_warehouse_date ?? row.expected_available_date)
@@ -84,6 +85,7 @@ export function ShipmentPage({
   const [importBusy, setImportBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [dismissedReminderIds, setDismissedReminderIds] = useState<Set<string>>(() => new Set())
+  const { confirm, confirmDialog } = useConfirmDialog()
   const [filters, setFilters] = useState<ShipmentTableFilters>({
     supplyCode: '',
     productId: initialContext?.productId ?? '',
@@ -289,7 +291,12 @@ export function ShipmentPage({
 
   async function deleteRow(id: string) {
     setMessage('')
-    if (!window.confirm('确认删除这条未来供应记录？')) return
+    const confirmed = await confirm({
+      title: '确认删除未来供应',
+      message: '确认删除这条未来供应记录？',
+      confirmLabel: '删除记录',
+    })
+    if (!confirmed) return
     try {
       await deleteJson(`/api/shipments/${id}`)
       await reload()
@@ -494,6 +501,7 @@ export function ShipmentPage({
             </div>
           </form>
         </Modal>
+        {confirmDialog}
         <Panel
           title="未来供应列表"
           hint={`显示 ${visibleShipmentRows.length} / ${shipmentRows.length} 条 · 总供量 ${ton(tableShipmentTotals)} 吨`}

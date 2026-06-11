@@ -398,13 +398,15 @@ describe('DemandPage template workflow UI', () => {
       return new Response(JSON.stringify({ rows: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } })
     })
     vi.stubGlobal('fetch', fetchMock)
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const reload = vi.fn(async () => undefined)
     render(<DemandPage data={data} reload={reload} />)
 
     await user.click(screen.getByRole('button', { name: '管理分摊模板' }))
     const templateRow = screen.getByRole('row', { name: /默认模板/ })
     await user.click(within(templateRow).getByRole('button', { name: '删除' }))
+    const confirmDialog = await screen.findByRole('dialog', { name: '确认删除分摊模板' })
+    expect(within(confirmDialog).getByText('确认删除分摊模板 默认模板？')).toBeInTheDocument()
+    await user.click(within(confirmDialog).getByRole('button', { name: '删除模板' }))
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(

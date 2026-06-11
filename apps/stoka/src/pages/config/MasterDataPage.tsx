@@ -5,6 +5,7 @@ import { postJson, patchJson, deleteJson } from '../../api/client'
 import { n, numberInputText, kg, boxRate, activeStatusOptions, productSupplyStatusOptions, warehouseNameFromPort, formatWarehouseName, formatWarehouseType } from '../../utils/format'
 import { Page, Panel, CollapsiblePanel, Modal, DataTable, Field, SelectField, Message } from '../../components/Primitives'
 import { Badge, SupplyBadge } from '../../components/Badge'
+import { useConfirmDialog } from '../../hooks/useConfirmDialog'
 export function MasterDataPage({
   data,
   reload,
@@ -61,6 +62,7 @@ export function MasterDataPage({
   const [showProductModal, setShowProductModal] = useState(false)
   const [showWarehouseModal, setShowWarehouseModal] = useState(false)
   const [message, setMessage] = useState('')
+  const { confirm, confirmDialog } = useConfirmDialog()
 
   function openProduct(row?: Product) {
     setEditingProductId(row?.id ?? null)
@@ -150,7 +152,12 @@ export function MasterDataPage({
 
   async function deleteProductRow(id: string) {
     setMessage('')
-    if (!window.confirm('确认删除这个 SKU？如果已有客户计划、客户订单、库存或船期，系统会拒绝删除。')) return
+    const confirmed = await confirm({
+      title: '确认删除 SKU',
+      message: '确认删除这个 SKU？如果已有客户计划、客户订单、库存或船期，系统会拒绝删除。',
+      confirmLabel: '删除 SKU',
+    })
+    if (!confirmed) return
     try {
       await deleteJson(`/api/products/${id}`)
       await reload()
@@ -162,7 +169,12 @@ export function MasterDataPage({
 
   async function deleteWarehouseRow(id: string) {
     setMessage('')
-    if (!window.confirm('确认删除这个仓库？')) return
+    const confirmed = await confirm({
+      title: '确认删除仓库',
+      message: '确认删除这个仓库？',
+      confirmLabel: '删除仓库',
+    })
+    if (!confirmed) return
     try {
       await deleteJson(`/api/warehouses/${id}`)
       await reload()
@@ -212,6 +224,7 @@ export function MasterDataPage({
               </div>
             </form>
         </Modal>
+        {confirmDialog}
         <CollapsiblePanel
           title="产品规格列表"
           hint="箱数换算由单箱重量自动计算"

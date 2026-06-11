@@ -4,6 +4,7 @@ import { AppData, Customer, Product } from '../../types'
 import { deleteJson, patchJson, postJson, putJson } from '../../api/client'
 import { activeProducts, warehouseName } from '../../utils/format'
 import { Page, Panel, Modal, DataTable, Field, SelectField, Message } from '../../components/Primitives'
+import { useConfirmDialog } from '../../hooks/useConfirmDialog'
 
 type CustomerForm = {
   id: string
@@ -58,6 +59,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
   const [acceptedDrafts, setAcceptedDrafts] = useState<AcceptedProductDraft[]>([])
   const [draggedSubstitute, setDraggedSubstitute] = useState<{ productId: string; substituteProductId: string } | null>(null)
   const [message, setMessage] = useState('')
+  const { confirm, confirmDialog } = useConfirmDialog()
   const selectedCustomer = data.customers.find((row) => row.id === selectedCustomerId)
   const productOptions = activeProducts(data)
   const activeProductIds = new Set(productOptions.map((row) => row.id))
@@ -140,7 +142,12 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
 
   async function deleteCustomer(row: Customer) {
     setMessage('')
-    if (!window.confirm(`确认彻底删除客户 ${row.customer_name}？已有计划或客户订单时会被系统拦截。`)) return
+    const confirmed = await confirm({
+      title: '确认删除客户',
+      message: `确认彻底删除客户 ${row.customer_name}？已有计划或客户订单时会被系统拦截。`,
+      confirmLabel: '删除客户',
+    })
+    if (!confirmed) return
     try {
       await deleteJson(`/api/customers/${row.id}`)
       await reload()
@@ -359,6 +366,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
             </div>
           </form>
         </Modal>
+        {confirmDialog}
         <div className="customer-center-layout">
           <Panel title="客户" hint="选择客户后维护该客户正在供应的主要产品、备选产品顺序和分摊模板">
             <div className="customer-selector-stack">
