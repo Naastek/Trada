@@ -2,6 +2,18 @@ import { describe, expect, it } from 'vitest'
 import { canAccessView, navGroups, normalizeActiveView } from './navigation'
 
 describe('Stoka navigation', () => {
+  it('orders workbench views by decision flow', () => {
+    const workbenchGroup = navGroups.find((group) => group.label === '工作台')
+
+    expect(workbenchGroup?.items.map((item) => item.label)).toEqual([
+      '供货总览',
+      '全盘透视',
+      '补货清单',
+      '仓库库存',
+      '库存走势',
+    ])
+  })
+
   it('orders data entry by operational flow', () => {
     const dataEntryGroup = navGroups.find((group) => group.label === '数据录入')
 

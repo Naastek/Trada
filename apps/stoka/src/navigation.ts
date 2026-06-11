@@ -20,9 +20,9 @@ export const navGroups: NavGroup[] = [
     label: '工作台',
     items: [
       { id: 'coverage_board', label: '供货总览', icon: Home, roles: ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer'] },
-      { id: 'warehouse_inventory', label: '仓库库存', icon: Warehouse, roles: ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer'] },
       { id: 'full_matrix', label: '全盘透视', icon: Table2, roles: ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer'] },
       { id: 'shortage_worklist', label: '补货清单', icon: Search, roles: ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer'] },
+      { id: 'warehouse_inventory', label: '仓库库存', icon: Warehouse, roles: ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer'] },
       { id: 'sku_trend', label: '库存走势', icon: BarChart3, roles: ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer'] },
     ],
   },

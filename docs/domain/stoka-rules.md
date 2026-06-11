@@ -4,7 +4,7 @@
 
 > 客户计划线、客户订单线和单 SKU 库存走势已落到当前实现，两线拆分与时间接管口径见 [docs/architecture/stoka-order-plan-line-split-implementation-plan.md](../architecture/stoka-order-plan-line-split-implementation-plan.md)。旧三档需求方案已废弃，保留在 [docs/architecture/stoka-three-tier-demand-plan.md](../architecture/stoka-three-tier-demand-plan.md) 作为废弃说明。
 >
-> 当前业务路径收敛为：供货总览发现风险 -> 仓库库存按港口大仓查看当前和远期缺口 -> 全盘透视横向扫描客户/SKU/港口大仓周期风险 -> 补货清单明确客户/SKU/目标仓/需补吨数/到仓截止 -> 库存走势判断断货点和船期走势 -> 供货总览内的计算历史复盘变化。
+> 当前业务路径收敛为：供货总览发现风险 -> 全盘透视横向扫描客户/SKU/港口大仓周期风险 -> 补货清单明确客户/SKU/目标仓/需补吨数/到仓截止 -> 仓库库存按港口大仓查看当前和远期缺口 -> 库存走势判断断货点和船期走势 -> 供货总览内的计算历史复盘变化。
 
 ## 客户计划与客户订单规则
 
