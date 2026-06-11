@@ -23,7 +23,7 @@
 - Substitution allocation is rolling and daily: stock/supply available on or before a demand date can serve that demand; once allocated, it is consumed and cannot serve later dates. Earlier demand dates allocate before later dates.
 - User customer scope lives in Stoka local tables keyed by `users.id`; PassAuth remains only the shared identity/module access layer.
 - Customer scope must be enforced by Stoka APIs that read or mutate customer-owned data, not just displayed in `/api/me`.
-- Plan-save warnings are advisory. Saving a plan still succeeds, then the API returns forecast warnings and suggested shipment/production actions.
+- Plan-save warnings are advisory. Saving a plan still succeeds, then the API returns forecast warnings and suggested ship schedule/production actions.
 
 ## Files And Responsibilities
 
@@ -347,7 +347,7 @@
     - top compact filters: warehouse, product family, risk only
     - summary strip: warehouses with risk, current shortage, future shortage, earliest shortage
     - table grouped by warehouse/product family
-    - drawer/detail area for customer allocations and suggested shipment/production action
+    - drawer/detail area for customer allocations and suggested ship schedule/production action
   - No marketing hero or decorative cards.
 
 - [ ] **Step 3: Verify**

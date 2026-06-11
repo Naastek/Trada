@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** 实现 Stoka 供应链需求与库存匹配系统 MVP，跑通“需求 -> 库存 -> 船期 -> 分配 -> 缺口 -> 预警 -> 看板”的可部署闭环。
+**Goal:** 实现 Stoka 供应链需求与库存匹配系统 MVP，跑通“需求 -> 库存 -> 船期安排 -> 分配 -> 缺口 -> 预警 -> 看板”的可部署闭环。
 
 **Architecture:** 采用 React + Express 的模块化单体。Express 提供 API、认证、计算引擎、备份恢复能力，并在生产环境中托管构建后的 React 前端；PostgreSQL 保存业务数据、Session、计算结果和备份元数据。
 
@@ -459,7 +459,7 @@ Expected: FAIL，表不存在或 db client 未实现。
 
 必须包含：
 
-- 枚举字段：用户角色、状态、需求类型、需求状态、船期状态、预警等级、备份状态、恢复状态。
+- 枚举字段：用户角色、状态、需求类型、需求状态、船期安排状态、预警等级、备份状态、恢复状态。
 - 数量字段统一用 `numeric(12, 3)`。
 - `product_customer_bindings` 设置 `product_id + customer_id` 唯一约束。
 - `customer_dcs` 设置 `customer_id + dc_code` 唯一约束。
@@ -768,7 +768,7 @@ git commit -m "feat: add master data api"
 - 查验延误天数 0 天。
 - 安全库存天数 7 天。
 - 安全库存比例 10%。
-- 船期延误预警阈值 3 天。
+- 船期安排延误预警阈值 3 天。
 - 计划周期 180 天。
 
 - [ ] **Step 2: 运行测试确认失败**
@@ -815,7 +815,7 @@ git commit -m "feat: add parameter center api"
 
 ---
 
-### Task 8: 需求、库存、船期 API
+### Task 8: 需求、库存、船期安排 API
 
 **Files:**
 - Create: `/Users/junyu/DevProjects/Stoka/server/modules/demand/demandRoutes.ts`
@@ -833,7 +833,7 @@ git commit -m "feat: add parameter center api"
 - 创建需求时必须校验客户 DC 归属。
 - 创建需求时必须校验产品客户绑定。
 - 更新库存写入日志。
-- 创建船期时计算预计可用日期。
+- 创建船期安排时计算预计可用日期。
 - 修改 ETA 后写入日志。
 
 - [ ] **Step 2: 运行测试确认失败**
@@ -875,7 +875,7 @@ Routes:
 - `safety_stock_qty_ton`
 - `available_qty_ton`
 
-- [ ] **Step 5: 实现船期 API**
+- [ ] **Step 5: 实现船期安排 API**
 
 Routes:
 
@@ -935,7 +935,7 @@ it('rejects demand when customer product binding is missing', ...)
 it('uses customer-owned DC only', ...)
 it('uses default warehouse before backup warehouse', ...)
 it('creates shortage when default and backup supply are insufficient', ...)
-it('uses future shipment only when expected available date can meet demand date', ...)
+it('uses ship schedule only when expected available date can meet demand date', ...)
 it('creates alert when route mapping is missing', ...)
 ```
 
@@ -983,7 +983,7 @@ Expected: PASS。
 ```text
 华南 DC 起酥油1 需求 500 吨
 南沙港仓当前可用库存 300 吨
-需求日前预计到货 100 吨
+需求日前船期安排 100 吨
 系统输出缺口 100 吨
 ```
 
@@ -1042,7 +1042,7 @@ git commit -m "feat: add allocation and shortage engine"
 - 未来缺口。
 - 最高风险客户。
 - 最高风险 DC。
-- 船期异常数。
+- 船期安排异常数。
 
 - [ ] **Step 2: 运行测试确认失败**
 
@@ -1372,13 +1372,13 @@ Expected: FAIL。
 - 需求类型。
 - 数量吨。
 
-- [ ] **Step 5: 实现库存页和船期页**
+- [ ] **Step 5: 实现库存页和船期安排页**
 
 库存页：
 
 - 仓库、产品、实物库存、冻结、已分配、安全库存。
 
-船期页：
+船期安排页：
 
 - 产品、数量、目标仓、ETA、清关天数、查验延误、预计可用日。
 
@@ -1500,7 +1500,7 @@ git commit -m "feat: add backup account log pages"
 - 配置客户 DC 仓库映射。
 - 录入需求。
 - 录入库存。
-- 录入船期。
+- 录入船期安排。
 - 运行计算。
 - 查看结果页。
 - 查看缺口和预警。

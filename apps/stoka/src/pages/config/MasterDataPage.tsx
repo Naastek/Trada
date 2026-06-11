@@ -154,7 +154,7 @@ export function MasterDataPage({
     setMessage('')
     const confirmed = await confirm({
       title: '确认删除 SKU',
-      message: '确认删除这个 SKU？如果已有客户计划、客户订单、库存或船期，系统会拒绝删除。',
+      message: '确认删除这个 SKU？如果已有客户计划、客户订单、库存或船期安排，系统会拒绝删除。',
       confirmLabel: '删除 SKU',
     })
     if (!confirmed) return

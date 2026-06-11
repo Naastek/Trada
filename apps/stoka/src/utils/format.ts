@@ -142,7 +142,7 @@ export const alertTypeOptions = [
   { value: 'master_data_invalid', label: '主数据异常' },
   { value: 'inventory_runway', label: '库存见底' },
   { value: 'overstock', label: '压仓库存' },
-  { value: 'shipment_delay', label: '船期延误' },
+  { value: 'shipment_delay', label: '船期安排延误' },
   { value: 'order_coverage_shortage', label: '订单覆盖不足' },
 ]
 

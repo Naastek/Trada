@@ -320,7 +320,7 @@ describe('FullMatrixPage', () => {
     expect(screen.getByText('2026/06/03 至 2026/06/07')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '库存明细' })).toBeInTheDocument()
     expect(screen.getByText('185 吨')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '入仓明细' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '船期安排明细' })).toBeInTheDocument()
     expect(screen.getByText('SHIP-DETAIL-001')).toBeInTheDocument()
     expect(screen.getByText('已订舱')).toBeInTheDocument()
   })

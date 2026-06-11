@@ -23,7 +23,7 @@
   - Row remains visible for traceability.
   - Default forward-looking coverage and two-week warnings exclude expired orders.
   - Editing the date back to today or a future date makes the row active again.
-- "新增货量" in this plan is treated as existing Stoka ship schedule / shipment records. No separate inbound module is added in Phase 1 unless the user later defines a distinct business source.
+- "船期安排" in this plan is treated as existing Stoka ship schedule records. No separate inbound module is added in Phase 1 unless the user later defines a distinct business source.
 
 ## Current Code Impact Map
 
@@ -401,7 +401,7 @@ Expected: PASS.
 Use:
 
 - `覆盖看板` can remain, but primary summary should mention "订单覆盖".
-- `缺口处理` -> `船期补货缺口`.
+- `缺口处理` -> `船期安排补货缺口`.
 - Drawer labels should distinguish `订单覆盖预警` from `补货缺口`.
 
 - [ ] **Step 2: Add two-week coverage summary**

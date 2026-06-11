@@ -538,7 +538,7 @@ export function OutboundRegistrationPage({
                   if (order.isNew || order.isExpired || order.status !== 'posted') return '-'
                   if (!order.hasCoverageRisk) return <Badge value="覆盖正常" />
                   return (
-                    <span className="badge badge--risk" title="近两周订单覆盖不足，确认调货或补充到仓船期">
+                    <span className="badge badge--risk" title="近两周订单覆盖不足，确认调货或补充船期安排">
                       缺 {Number(order.coverageShortageQtyTon ?? 0).toLocaleString('zh-CN')} 吨
                     </span>
                   )

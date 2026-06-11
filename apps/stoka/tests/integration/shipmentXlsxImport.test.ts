@@ -39,7 +39,7 @@ async function shipmentWorkbook(rows: unknown[][]): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook()
   const sheet = workbook.addWorksheet('船期安排')
   sheet.addRow([
-    '供应编号',
+    '船期编号',
     '到港港口',
     '目标仓库',
     '产品名称',
@@ -88,7 +88,7 @@ describe('shipment xlsx import', () => {
     const workbook = await loadWorkbook(response.body)
 
     expect(visibleHeaders(workbook.worksheets[0]!)).toEqual([
-      '供应编号',
+      '船期编号',
       '到港港口',
       '目标仓库',
       '产品名称',

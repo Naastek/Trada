@@ -5,7 +5,7 @@ import type { Queryable, TransactionCapable } from '../../shared/types.js'
 import { createShipment, updateShipment } from './shipmentService.js'
 
 const headers = [
-  '供应编号',
+  '船期编号',
   '到港港口',
   '目标仓库',
   '产品名称',
@@ -352,7 +352,7 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
 
   for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber += 1) {
     const row = sheet.getRow(rowNumber)
-    const shipmentCode = cellText(row.getCell(headerMap.get('供应编号') ?? 1))
+    const shipmentCode = cellText(row.getCell(headerMap.get('船期编号') ?? 1))
     const origin = '印尼'
     const destinationPort = cellText(row.getCell(headerMap.get('到港港口') ?? 2))
     const targetWarehouseName = cellText(row.getCell(headerMap.get('目标仓库') ?? 3))
@@ -448,12 +448,12 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
     const existingByCode = shipmentCode ? shipmentByCode.get(shipmentCode) : null
     const existingId = existingByCode?.id ?? (existingByKey.length === 1 ? existingByKey[0].id : null)
     if (!existingByCode && existingByKey.length > 1) {
-      errors.push({ rowNumber, message: '同一产品、目标仓库和预计到港日期匹配多条记录，请填写供应编号' })
+      errors.push({ rowNumber, message: '同一产品、目标仓库和预计到港日期匹配多条记录，请填写船期编号' })
       continue
     }
     if (shipmentCode) {
       if (seenShipmentCodes.has(shipmentCode)) {
-        errors.push({ rowNumber, message: '供应编号在模板中重复出现' })
+        errors.push({ rowNumber, message: '船期编号在模板中重复出现' })
         continue
       }
       seenShipmentCodes.add(shipmentCode)

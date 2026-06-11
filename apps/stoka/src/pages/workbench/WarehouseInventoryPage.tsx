@@ -342,7 +342,7 @@ export function WarehouseInventoryPage() {
           </Panel>
           </div>
         ) : null}
-        <Panel title="SKU 明细追溯" hint="库存、船期和分配仍按具体 SKU 记录；这里用于追溯产品池内每个 SKU 的库存和客户需求">
+        <Panel title="SKU 明细追溯" hint="库存、船期安排和分配仍按具体 SKU 记录；这里用于追溯产品池内每个 SKU 的库存和客户需求">
           <DataTable
             rows={rows as unknown as Record<string, unknown>[]}
             empty={loading ? '读取中' : '当前筛选下暂无 SKU 明细'}

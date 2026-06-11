@@ -82,7 +82,7 @@ const overviewResponse = {
       }],
       demandCustomerCount: 1,
       affectedCustomerCount: 1,
-      suggestedAction: '关注未来入仓',
+      suggestedAction: '关注船期安排',
       skuRows: [],
     },
   ],
@@ -149,7 +149,7 @@ const overviewResponse = {
         nearestShortageDate: '2026-07-02',
         acceptedProductIds: ['SKU-002'],
       }],
-      suggestedAction: '关注未来入仓',
+      suggestedAction: '关注船期安排',
     },
   ],
 }

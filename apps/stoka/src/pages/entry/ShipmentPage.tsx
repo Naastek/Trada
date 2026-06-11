@@ -22,6 +22,23 @@ function isInboundReady(row: Pick<ShipmentRow, 'expected_warehouse_date' | 'expe
   return Boolean(inboundDate && inboundDate <= today)
 }
 
+function scheduleDaysLabel(label: string, days: unknown): string {
+  const parsed = Number(days ?? 0)
+  return `${label} ${Number.isFinite(parsed) ? parsed : 0}天`
+}
+
+function ScheduleDateCell({ daysLabel, date }: { daysLabel: string; date: unknown }) {
+  const dateLabel = displayDate(date)
+
+  return (
+    <span className="shipment-schedule-cell" aria-label={`${daysLabel} ${dateLabel}`}>
+      <span className="shipment-schedule-cell__days">{daysLabel}</span>
+      {' '}
+      <span className="shipment-schedule-cell__date">{dateLabel}</span>
+    </span>
+  )
+}
+
 export function ShipmentPage({
   data,
   reload,
@@ -147,7 +164,7 @@ export function ShipmentPage({
     [dismissedReminderIds, shipmentRows, today],
   )
   const shipmentSortLabels: Record<ShipmentSortField, string> = {
-    supply: '供应编号',
+    supply: '船期编号',
     product: '产品',
     quantity: '数量吨',
     destination: '到港港口',
@@ -166,7 +183,7 @@ export function ShipmentPage({
     filters.supplyCode
       ? {
           key: 'supply',
-          label: `供应编号：${filters.supplyCode}`,
+          label: `船期编号：${filters.supplyCode}`,
           onClear: () => setFilters((prev) => ({ ...prev, supplyCode: '' })),
         }
       : null,
@@ -439,7 +456,7 @@ export function ShipmentPage({
 
   return (
     <Page
-      eyebrow="NEW SUPPLY"
+      eyebrow="SHIP SCHEDULE"
       title="船期安排"
     >
       <div className="stack">
@@ -566,7 +583,7 @@ export function ShipmentPage({
         {confirmDialog}
         <Panel
           title="船期安排列表"
-          hint={`显示 ${visibleShipmentRows.length} / ${shipmentRows.length} 条 · 总供量 ${ton(tableShipmentTotals)} 吨`}
+          hint={`显示 ${visibleShipmentRows.length} / ${shipmentRows.length} 条 · 总船期量 ${ton(tableShipmentTotals)} 吨`}
           actions={(
             <div className="page-actions">
               {canEdit ? (
@@ -658,16 +675,16 @@ export function ShipmentPage({
                 : []),
               {
                 key: 'supply',
-                title: '供应编号',
+                title: '船期编号',
                 sortField: 'supply',
                 filterActive: Boolean(filters.supplyCode),
                 filterControl: (
                   <TableFilterSelect
-                    label="筛选供应编号"
+                    label="筛选船期编号"
                     value={filters.supplyCode}
                     onChange={(supplyCode) => setFilters((prev) => ({ ...prev, supplyCode }))}
                     options={supplyOptions.map((supplyCode) => ({ value: supplyCode, label: supplyCode }))}
-                    allLabel="全部供应编号"
+                    allLabel="全部船期编号"
                   />
                 ),
                 render: (row) => String(row.shipment_code || '-'),
@@ -722,11 +739,50 @@ export function ShipmentPage({
                 render: (row) => warehouseName(data, String(row.target_warehouse_id)),
               },
               { key: 'eta', title: '预计到港', sortField: 'eta_available', render: (row) => displayDate(row.eta) },
-              { key: 'arrivalDelay', title: '延迟天数', sortField: 'arrivalDelay', render: (row) => String(row.arrival_delay_days ?? 0) },
-              { key: 'arrival', title: '延迟后到港', sortField: 'arrival', render: (row) => displayDate(row.expected_arrival_date ?? row.eta) },
-              { key: 'customs', title: '清关完成', sortField: 'customs', render: (row) => displayDate(row.expected_customs_complete_date ?? row.expected_available_date) },
-              { key: 'inspection', title: '查验完成', sortField: 'inspection', render: (row) => displayDate(row.expected_customs_inspection_complete_date ?? row.expected_customs_complete_date ?? row.expected_available_date) },
-              { key: 'ciq', title: 'CIQ 发证', sortField: 'ciq', render: (row) => displayDate(row.expected_ciq_certification_date ?? row.expected_available_date) },
+              {
+                key: 'arrival',
+                title: '延迟后到港',
+                sortField: 'arrival',
+                render: (row) => (
+                  <ScheduleDateCell
+                    daysLabel={scheduleDaysLabel('延迟', row.arrival_delay_days)}
+                    date={row.expected_arrival_date ?? row.eta}
+                  />
+                ),
+              },
+              {
+                key: 'customs',
+                title: '清关完成',
+                sortField: 'customs',
+                render: (row) => (
+                  <ScheduleDateCell
+                    daysLabel={scheduleDaysLabel('清关', row.customs_days)}
+                    date={row.expected_customs_complete_date ?? row.expected_available_date}
+                  />
+                ),
+              },
+              {
+                key: 'inspection',
+                title: '查验完成',
+                sortField: 'inspection',
+                render: (row) => (
+                  <ScheduleDateCell
+                    daysLabel={scheduleDaysLabel('查验', row.customs_inspection_days)}
+                    date={row.expected_customs_inspection_complete_date ?? row.expected_customs_complete_date ?? row.expected_available_date}
+                  />
+                ),
+              },
+              {
+                key: 'ciq',
+                title: 'CIQ 发证',
+                sortField: 'ciq',
+                render: (row) => (
+                  <ScheduleDateCell
+                    daysLabel={scheduleDaysLabel('CIQ', row.ciq_days)}
+                    date={row.expected_ciq_certification_date ?? row.expected_available_date}
+                  />
+                ),
+              },
               {
                 key: 'available',
                 title: '入仓可发货',
@@ -739,7 +795,12 @@ export function ShipmentPage({
                     onChange={(inboundAvailableDate) => setFilters((prev) => ({ ...prev, inboundAvailableDate }))}
                   />
                 ),
-                render: (row) => displayDate(row.expected_warehouse_date ?? row.expected_available_date),
+                render: (row) => (
+                  <ScheduleDateCell
+                    daysLabel={scheduleDaysLabel('入仓', row.port_to_warehouse_days)}
+                    date={row.expected_warehouse_date ?? row.expected_available_date}
+                  />
+                ),
               },
               { key: 'updated', title: '更新', sortField: 'updated', render: (row) => compactDateTime(String(row.updated_at ?? '')) },
               ...(canEdit

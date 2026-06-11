@@ -9,7 +9,7 @@ import { Badge } from '../../components/Badge'
 const PARAMETER_CATEGORY_META: Record<string, { title: string; hint: string }> = {
   time: {
     title: '船期默认天数',
-    hint: '新船期记录会带入这些默认天数，仍可在每条船期里单独调整。',
+    hint: '新船期安排记录会带入这些默认天数，仍可在每条船期安排里单独调整。',
   },
   inventory: {
     title: '库存与计划',
@@ -17,7 +17,7 @@ const PARAMETER_CATEGORY_META: Record<string, { title: string; hint: string }> =
   },
   alert: {
     title: '预警阈值',
-    hint: '影响缺口等级、库存见底和船期延误提示。',
+    hint: '影响缺口等级、库存见底和船期安排延误提示。',
   },
 }
 

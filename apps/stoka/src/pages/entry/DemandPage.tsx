@@ -591,7 +591,7 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
                 { key: 'warehouse', title: '仓库', render: (row) => String(row.warehouseName ?? row.warehouseId ?? '-') },
                 { key: 'product', title: '产品', render: (row) => String(row.productName ?? row.productId ?? '-') },
                 { key: 'qty', title: '缺口吨数', render: (row) => ton(row.shortageQtyTon) },
-                { key: 'action', title: '生产/船期建议', render: (row) => String(row.suggestedAction ?? '-') },
+                { key: 'action', title: '生产/船期安排建议', render: (row) => String(row.suggestedAction ?? '-') },
               ]}
             />
             <div className="form-actions">

@@ -81,7 +81,6 @@ describe('ShipmentPage', () => {
     expect(screen.queryByLabelText('预计开船日期')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('实际开船日期')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('实际到港日期')).not.toBeInTheDocument()
-    expect(screen.queryByLabelText('供应编号')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('船只编号')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('状态')).not.toBeInTheDocument()
     expect(screen.getByLabelText('预计到港日期')).toBeRequired()
@@ -96,7 +95,7 @@ describe('ShipmentPage', () => {
   it('uses Chinese date headings in the ship schedule table', () => {
     render(<ShipmentPage data={data} reload={vi.fn(async () => undefined)} />)
 
-    expect(screen.getByRole('button', { name: '供应编号' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '船期编号' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^船只编号/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^预计开船/ })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /^预计到港/ })).toBeInTheDocument()
@@ -109,32 +108,46 @@ describe('ShipmentPage', () => {
     expect(screen.queryByRole('button', { name: 'ETA' })).not.toBeInTheDocument()
   })
 
+  it('shows configured timing days with their calculated dates in the same schedule cells', () => {
+    render(<ShipmentPage data={data} reload={vi.fn(async () => undefined)} />)
+
+    const table = screen.getByRole('table')
+    const row = within(table).getByRole('row', { name: /SHIP-001/ })
+
+    expect(within(table).queryByRole('columnheader', { name: /延迟天数/ })).not.toBeInTheDocument()
+    expect(within(row).getByRole('cell', { name: /延迟 2天\s+2026\/05\/20/ })).toBeInTheDocument()
+    expect(within(row).getByRole('cell', { name: /清关 7天\s+2026\/05\/27/ })).toBeInTheDocument()
+    expect(within(row).getByRole('cell', { name: /查验 1天\s+2026\/05\/28/ })).toBeInTheDocument()
+    expect(within(row).getByRole('cell', { name: /CIQ 0天\s+2026\/05\/27/ })).toBeInTheDocument()
+    expect(within(row).getByRole('cell', { name: /入仓 3天\s+2026\/05\/30/ })).toBeInTheDocument()
+  })
+
   it('opens ship schedule filters from their column filter buttons and makes every data column sortable', async () => {
     const user = userEvent.setup()
 
     render(<ShipmentPage data={data} reload={vi.fn(async () => undefined)} />)
 
     const table = screen.getByRole('table')
-    const shipmentCodeHeader = within(table).getByRole('columnheader', { name: /供应编号/ })
+    const shipmentCodeHeader = within(table).getByRole('columnheader', { name: /船期编号/ })
     const productHeader = within(table).getByRole('columnheader', { name: /产品/ })
     const destinationHeader = within(table).getByRole('columnheader', { name: /到港港口/ })
     const warehouseHeader = within(table).getByRole('columnheader', { name: /目标仓/ })
     const availableDateHeader = within(table).getByRole('columnheader', { name: /入仓可发货/ })
 
-    expect(within(shipmentCodeHeader).getByRole('button', { name: '供应编号筛选' })).toBeInTheDocument()
+    expect(within(shipmentCodeHeader).getByRole('button', { name: '船期编号筛选' })).toBeInTheDocument()
     expect(within(productHeader).getByRole('button', { name: '产品筛选' })).toBeInTheDocument()
     expect(within(destinationHeader).getByRole('button', { name: '到港港口筛选' })).toBeInTheDocument()
     expect(within(warehouseHeader).getByRole('button', { name: '目标仓筛选' })).toBeInTheDocument()
     expect(within(availableDateHeader).getByRole('button', { name: '入仓可发货筛选' })).toBeInTheDocument()
-    expect(within(shipmentCodeHeader).queryByRole('listbox', { name: '筛选供应编号' })).not.toBeInTheDocument()
+    expect(within(shipmentCodeHeader).queryByRole('listbox', { name: '筛选船期编号' })).not.toBeInTheDocument()
     expect(within(productHeader).queryByRole('listbox', { name: '筛选产品' })).not.toBeInTheDocument()
     expect(within(destinationHeader).queryByRole('listbox', { name: '筛选到港港口' })).not.toBeInTheDocument()
     expect(within(warehouseHeader).queryByRole('listbox', { name: '筛选目标仓库' })).not.toBeInTheDocument()
     expect(within(availableDateHeader).queryByLabelText('筛选入仓可发货')).not.toBeInTheDocument()
 
-    await user.click(within(shipmentCodeHeader).getByRole('button', { name: '供应编号筛选' }))
-    expect(within(shipmentCodeHeader).queryByRole('listbox', { name: '筛选供应编号' })).not.toBeInTheDocument()
-    expect(screen.getByRole('listbox', { name: '筛选供应编号' })).toBeInTheDocument()
+    await user.click(within(shipmentCodeHeader).getByRole('button', { name: '船期编号筛选' }))
+    expect(within(shipmentCodeHeader).queryByRole('listbox', { name: '筛选船期编号' })).not.toBeInTheDocument()
+    expect(screen.getByRole('listbox', { name: '筛选船期编号' })).toBeInTheDocument()
     expect(screen.getByRole('option', { name: 'SHIP-001' })).toBeInTheDocument()
     await user.click(within(productHeader).getByRole('button', { name: '产品筛选' }))
     expect(within(productHeader).queryByRole('listbox', { name: '筛选产品' })).not.toBeInTheDocument()
@@ -154,13 +167,12 @@ describe('ShipmentPage', () => {
     expect(screen.queryByText('点列名排序，点漏斗筛选')).not.toBeInTheDocument()
 
     for (const columnName of [
-      '供应编号',
+      '船期编号',
       '产品',
       '数量吨',
       '到港港口',
       '目标仓',
       '预计到港',
-      '延迟天数',
       '延迟后到港',
       '清关完成',
       '查验完成',

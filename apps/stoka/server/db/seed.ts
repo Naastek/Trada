@@ -98,7 +98,7 @@ const defaultParameters = [
   ['alert_runway_warning_days', 14, '库存见底预警天数 (P1)', 'alert'],
   ['alert_runway_critical_days', 7, '库存见底紧急天数 (P0)', 'alert'],
   ['overstock_dos_threshold_days', 60, '压仓 DOS 阈值', 'alert'],
-  ['shipment_delay_warn_days', 5, '船期延误预警天数', 'alert'],
+  ['shipment_delay_warn_days', 5, '船期安排延误预警天数', 'alert'],
   ['risk_lead_p0_days', 7, '风险 P0 提前天数', 'alert'],
   ['risk_lead_p1_days', 14, '风险 P1 提前天数', 'alert'],
   ['risk_lead_p2_days', 30, '风险 P2 提前天数', 'alert'],

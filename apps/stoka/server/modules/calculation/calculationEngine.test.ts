@@ -117,7 +117,7 @@ describe('calculation engine', () => {
     expect(result.shortages[0].shortageQtyTon).toBe(200)
   })
 
-  it('uses future shipment only when it can reach demand date', () => {
+  it('uses ship schedule only when it can reach demand date', () => {
     const result = calculateAllocationPlan({
       today: '2026-06-01',
       demands: [

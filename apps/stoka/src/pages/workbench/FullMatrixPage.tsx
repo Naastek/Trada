@@ -729,13 +729,13 @@ export function FullMatrixPage({
                     ]}
                   />
                 </Panel>
-                <Panel title="入仓明细" hint={`${detail.shipments.length} 条`}>
+                <Panel title="船期安排明细" hint={`${detail.shipments.length} 条`}>
                   <DataTable
-                    ariaLabel="全盘透视入仓明细"
-                    empty="本周期没有入仓"
+                    ariaLabel="全盘透视船期安排明细"
+                    empty="本周期没有船期安排"
                     rows={detail.shipments as unknown as Record<string, unknown>[]}
                     columns={[
-                      { key: 'shipment', title: '船期', render: (row) => (row as unknown as FullMatrixDetailShipment).shipmentCode },
+                      { key: 'shipment', title: '船期编号', render: (row) => (row as unknown as FullMatrixDetailShipment).shipmentCode },
                       { key: 'inbound', title: '入仓日', render: (row) => displayDate((row as unknown as FullMatrixDetailShipment).inboundDate) },
                       { key: 'eta', title: 'ETA', render: (row) => displayDate((row as unknown as FullMatrixDetailShipment).eta) },
                       { key: 'qty', title: '吨数', render: (row) => `${ton((row as unknown as FullMatrixDetailShipment).quantityTon)} 吨` },

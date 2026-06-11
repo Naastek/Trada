@@ -125,7 +125,7 @@ const rolePermissions: RolePermissionSet[] = [
     label: '库存更新员',
     permissions: [
       { label: '当前库存', access: '读写' },
-      { label: '工作台、计划、船期、配置', access: '无权限' },
+      { label: '工作台、计划、船期安排、配置', access: '无权限' },
     ],
   },
   {

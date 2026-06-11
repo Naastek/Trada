@@ -1110,7 +1110,7 @@ describe('App account management', () => {
               allocatedQtyTon: '100.000',
               shortageQtyTon: '160.000',
               riskLevel: 'P2',
-              reason: '未来到货不足',
+              reason: '船期安排不足',
               suggestedAction: '安排下周船期',
               status: 'open',
               rowKey: 'CUST-001::SKU-001',
@@ -2201,7 +2201,7 @@ describe('App account management', () => {
     expect(within(productRow).queryByText('63')).not.toBeInTheDocument()
     await userEvent.click(within(productRow).getByRole('button', { name: '删除' }))
     const confirmDialog = await screen.findByRole('dialog', { name: '确认删除 SKU' })
-    expect(within(confirmDialog).getByText('确认删除这个 SKU？如果已有客户计划、客户订单、库存或船期，系统会拒绝删除。')).toBeInTheDocument()
+    expect(within(confirmDialog).getByText('确认删除这个 SKU？如果已有客户计划、客户订单、库存或船期安排，系统会拒绝删除。')).toBeInTheDocument()
     await userEvent.click(within(confirmDialog).getByRole('button', { name: '删除 SKU' }))
 
     await waitFor(() => {

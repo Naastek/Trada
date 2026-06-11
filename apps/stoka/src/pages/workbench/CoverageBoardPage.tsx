@@ -140,7 +140,7 @@ const summaryCopy: Record<SummaryDrillMode, { title: string; label: string; desc
   requirements: {
     title: '补货吨数明细',
     label: '待安排补货',
-    description: '需要用船期、调拨或库存修正补足的吨数，点击查看仓库补货基准。',
+    description: '需要用船期安排、调拨或库存修正补足的吨数，点击查看仓库补货基准。',
   },
   deadline: {
     title: '最早入仓截止明细',

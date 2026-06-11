@@ -170,7 +170,7 @@ export function simulateOrderCoverage(input: {
         affectedQtyTon: remaining,
         affectedDate: order.outboundDate,
         reason: '近两周客户订单预测库存不足',
-        suggestedAction: '确认调货或补充到仓船期',
+        suggestedAction: '确认调货或补充船期安排',
       })
     }
   }
@@ -265,7 +265,7 @@ export function detectShipmentDelayAlerts(
       affectedQtyTon: shipment.quantityTon,
       affectedDate: shipment.expectedAvailableDate,
       reason: '船期安排最快可用日已超过预警阈值',
-      suggestedAction: '确认船期 ETA、清关或 CIQ 发证延误',
+      suggestedAction: '确认船期安排到港、清关或 CIQ 发证延误',
     }))
 }
 
@@ -415,7 +415,7 @@ export function calculateAllocationPlan(input: CalculationInput): CalculationRes
         allocatedQtyTon: allocated,
         shortageQtyTon: remaining,
         affectedWarehouseId: demand.warehouseId,
-        reason: allocated > 0 ? '当前库存 + 未来到货不足' : '当前库存不足',
+        reason: allocated > 0 ? '当前库存 + 船期安排不足' : '当前库存不足',
         riskLevel: riskLevel(input.today, demand.demandDate, params),
         suggestedAction: substituteText.length
           ? `补充船期安排或启用备选 SKU：${substituteText.join('、')}`

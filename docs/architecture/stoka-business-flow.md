@@ -36,10 +36,10 @@
   缺口计算 / 预警设置
       │
       ▼
-  安排未来库存到货船期
+  补充船期安排
       │
       ▼
-  监控船期到港和各仓实时库存
+  监控船期安排到港和各仓实时库存
 
 
 【2】实际提货线：用于实际出库日库存校验
@@ -59,12 +59,12 @@
   实际提货进入趋势、缺口和库存滚动计算
       │
       ▼
-  根据实际提货情况，判断是否需要调整未来船期计划增减库存
+  根据实际提货情况，判断是否需要调整船期安排增减库存
 
 
-【3】船期行政流程
+【3】船期安排流程
 
-  安排船期
+  维护船期安排
       │
       ▼
   预计到港时间
@@ -95,8 +95,8 @@ flowchart TB
     Map --> Buffer[每个 DC 单独 120% 放大]
     Buffer --> Replenish[导出大仓补货需求<br/>时间 + 数量]
     Replenish --> Shortage[缺口计算 / 预警]
-    Shortage --> ShipmentPlan[安排未来船期]
-    ShipmentPlan --> Monitor[监控船期与实时库存]
+    Shortage --> ShipmentPlan[补充船期安排]
+    ShipmentPlan --> Monitor[监控船期安排与实时库存]
   end
 
   subgraph A["实际提货线"]
@@ -106,11 +106,11 @@ flowchart TB
     Feasibility -->|否| Reject[拒绝保存<br/>显示缺口]
     Feasibility -->|是| SavePickup[保存实际提货]
     SavePickup --> Trend[进入趋势和库存滚动计算]
-    Trend --> AdjustShipment[判断是否调整未来船期计划]
+    Trend --> AdjustShipment[判断是否调整船期安排]
   end
 
-  subgraph S["船期"]
-    ShipmentPlan --> Ship[船期记录]
+  subgraph S["船期安排"]
+    ShipmentPlan --> Ship[船期安排记录]
     Ship --> ETA[预计到港]
     ETA --> Customs[预计清关完成<br/>工作日]
     Customs --> CIQ[预计 CIQ 发证<br/>工作日]
@@ -136,7 +136,7 @@ flowchart TB
 计算出库日可用库存：
 
   current_inventory
-  + 出库日前已入仓船期
+  + 出库日前已入仓船期安排
   - 出库日前已保存实际提货
 
     │
@@ -164,7 +164,7 @@ flowchart TB
 
   库存余量走势
       = 期初库存
-        + 当日及之前船期入仓
+        + 当日及之前船期安排入仓
         - 当日及之前实际提货
         + 当日及之前手动库存调整
 ```
@@ -177,9 +177,9 @@ flowchart TB
 |---|---|---|
 | 客户计划录入 | `customer_plans`, `customer_plan_splits` | 录入计划、拆分 DC、显示 120% 放大量 |
 | 实际提货录入 | `actual_pickups`, `inventories`, `shipments` | 保存前校验出库日库存 |
-| 船期录入 | `shipments`, `business_calendar_days` | 维护到港、清关、CIQ、入仓日期 |
+| 船期安排录入 | `shipments`, `business_calendar_days` | 维护到港、清关、CIQ、入仓日期 |
 | 客户 DC 配置 | `customer_dcs`, `customer_dc_warehouse_routes` | 维护唯一服务大仓 |
-| 检视看板 | 计划、实际提货、库存快照、船期 | 单 SKU 趋势折线图和缺口预警 |
+| 检视看板 | 计划、实际提货、库存快照、船期安排 | 单 SKU 趋势折线图和缺口预警 |
 
 ## 6. 修订记录
 

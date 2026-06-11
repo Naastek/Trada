@@ -239,7 +239,7 @@ describe('full matrix inspection', () => {
     await pool.query(
       `insert into alerts
        (id, alert_type, risk_level, warehouse_id, product_id, affected_qty_ton, affected_date, reason, suggested_action, status)
-       values ('ALERT-FULL-MATRIX-SHARED', 'shipment_delay', 'P2', 'WH-001', 'SKU-001', '20.000', null, '船期延误', '确认新到仓日', 'open')`,
+       values ('ALERT-FULL-MATRIX-SHARED', 'shipment_delay', 'P2', 'WH-001', 'SKU-001', '20.000', null, '船期安排延误', '确认新到仓日', 'open')`,
     )
 
     const response = await agent
