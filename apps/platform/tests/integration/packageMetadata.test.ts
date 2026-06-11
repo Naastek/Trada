@@ -23,7 +23,7 @@ describe('PassAuth package metadata', () => {
       'npm --workspace ./apps/formdesk run test:run && npm --workspace ./apps/stoka run test:run && npm run test:platform',
     )
     expect(rootPackage.scripts?.['test:platform']).toBe(
-      'node apps/platform/static/index.test.mjs && node docs/ops/nginx-trada-dual-app.test.mjs && node docs/ops/stoka-compose-topology.test.mjs && node --test scripts/ops/check-compat-retirement-gates.test.mjs && npm --workspace ./apps/platform run test:run',
+      'node apps/platform/static/index.test.mjs && node docs/ops/nginx-trada-dual-app.test.mjs && node docs/ops/stoka-compose-topology.test.mjs && node --test scripts/ops/check-compat-retirement-gates.test.mjs scripts/ops/delete-auth-user.test.mjs && npm --workspace ./apps/platform run test:run',
     )
     expect(platformPackage.scripts?.['test:run']).toBe('vitest run --fileParallelism=false')
   })

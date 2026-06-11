@@ -22,6 +22,6 @@
     "build": "npm --workspace ./packages/shared run build && npm run build --workspaces --if-present",
     "lint": "npm run lint --workspaces --if-present",
     "test": "npm --workspace ./apps/formdesk run test:run && npm --workspace ./apps/stoka run test:run && npm run test:platform",
-    "test:platform": "node apps/platform/static/index.test.mjs && node docs/ops/nginx-trada-dual-app.test.mjs && node docs/ops/stoka-compose-topology.test.mjs && node --test scripts/ops/check-compat-retirement-gates.test.mjs && npm --workspace ./apps/platform run test:run"
+    "test:platform": "node apps/platform/static/index.test.mjs && node docs/ops/nginx-trada-dual-app.test.mjs && node docs/ops/stoka-compose-topology.test.mjs && node --test scripts/ops/check-compat-retirement-gates.test.mjs scripts/ops/delete-auth-user.test.mjs && npm --workspace ./apps/platform run test:run"
   }
 }
