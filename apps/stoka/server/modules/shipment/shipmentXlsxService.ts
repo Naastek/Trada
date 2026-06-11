@@ -20,6 +20,8 @@ const headers = [
 ] as const
 const productIdHeader = '产品系统ID'
 const legacyIgnoredHeaders = new Set(['起运地', '计划生产日期', '预计开船日期', '实际开船日期', '实际到港日期', '状态'])
+const optionSheetName = '未来供应选项'
+const templateEditableRows = 200
 
 type HeaderName = (typeof headers)[number]
 
@@ -133,6 +135,7 @@ function cellText(cell: ExcelJS.Cell): string {
   if (typeof value === 'object') {
     if ('text' in value && typeof value.text === 'string') return value.text.trim()
     if ('result' in value && value.result !== undefined && value.result !== null) return String(value.result).trim()
+    if ('formula' in value) return ''
     if ('richText' in value && Array.isArray(value.richText)) {
       return value.richText.map((part) => part.text).join('').trim()
     }
@@ -177,6 +180,26 @@ function productIdKey(productId: string) {
   return productId.trim()
 }
 
+function sheetRange(column: string, lastRow: number): string {
+  return `'${optionSheetName}'!$${column}$2:$${column}$${lastRow}`
+}
+
+function portToWarehouseFormula(rowNumber: number, lastOptionRow: number): string {
+  return `IFERROR(VLOOKUP(B${rowNumber},'${optionSheetName}'!$A$2:$B$${lastOptionRow},2,FALSE),"")`
+}
+
+function applyListValidation(cell: ExcelJS.Cell, formula: string) {
+  cell.dataValidation = {
+    type: 'list',
+    allowBlank: true,
+    formulae: [formula],
+    showErrorMessage: true,
+    errorStyle: 'error',
+    errorTitle: '无效选项',
+    error: '请从下拉列表选择',
+  }
+}
+
 async function getMasters(pool: Queryable) {
   const [products, warehouses, shipments] = await Promise.all([
     pool.query<ProductMaster>(
@@ -215,7 +238,17 @@ export async function createShipmentTemplateWorkbook(pool: Queryable): Promise<B
   const sheet = workbook.addWorksheet('未来供应')
   sheet.addRow([...headers])
   sheet.getRow(1).getCell(headers.length + 1).value = productIdHeader
-  const { shipments } = await getMasters(pool)
+  const { shipments, warehouses } = await getMasters(pool)
+  const optionsSheet = workbook.addWorksheet(optionSheetName)
+  optionsSheet.addRow(['到港港口', '目标仓库'])
+  for (const warehouse of warehouses) {
+    optionsSheet.addRow([warehouse.port_name, warehouse.warehouse_name])
+  }
+  optionsSheet.columns.forEach((column) => {
+    column.width = 18
+  })
+  optionsSheet.state = 'veryHidden'
+  const lastOptionRow = Math.max(2, warehouses.length + 1)
   for (const row of shipments) {
     sheet.addRow([
       row.shipment_code,
@@ -232,6 +265,17 @@ export async function createShipmentTemplateWorkbook(pool: Queryable): Promise<B
       row.remark ?? '',
       row.product_id,
     ])
+  }
+  const maxTemplateRow = Math.max(templateEditableRows, shipments.length + 1)
+  for (let rowNumber = 2; rowNumber <= maxTemplateRow; rowNumber += 1) {
+    const portCell = sheet.getCell(rowNumber, 2)
+    const warehouseCell = sheet.getCell(rowNumber, 3)
+    applyListValidation(portCell, sheetRange('A', lastOptionRow))
+    applyListValidation(warehouseCell, sheetRange('B', lastOptionRow))
+    warehouseCell.value = {
+      formula: portToWarehouseFormula(rowNumber, lastOptionRow),
+      result: rowNumber <= shipments.length + 1 ? String(sheet.getCell(rowNumber, 3).value ?? '') : '',
+    }
   }
   sheet.columns.forEach((column) => {
     column.width = 18
@@ -269,6 +313,11 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
     productById.set(productIdKey(product.id), product)
   }
   const warehouseByName = new Map(warehouses.map((row) => [row.warehouse_name.trim(), row]))
+  const warehousesByPort = new Map<string, WarehouseMaster[]>()
+  for (const warehouse of warehouses) {
+    const port = warehouse.port_name.trim()
+    warehousesByPort.set(port, [...(warehousesByPort.get(port) ?? []), warehouse])
+  }
   const shipmentByCode = new Map(shipments.map((row) => [row.shipment_code.trim(), row]))
   const shipmentsByBusinessKey = new Map<string, ShipmentMaster[]>()
   for (const shipment of shipments) {
@@ -358,9 +407,30 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
       errors.push({ rowNumber, message: '系统存在重复产品名称，请联系管理员修复产品名称后再导入' })
       continue
     }
-    const warehouse = warehouseByName.get(targetWarehouseName)
-    if (!warehouse) {
-      errors.push({ rowNumber, message: '目标仓库不属于系统启用仓库' })
+    let warehouse: WarehouseMaster | undefined
+    if (targetWarehouseName) {
+      warehouse = warehouseByName.get(targetWarehouseName)
+      if (!warehouse) {
+        errors.push({ rowNumber, message: '目标仓库不属于系统启用仓库' })
+        continue
+      }
+    } else if (destinationPort) {
+      const warehousesForPort = warehousesByPort.get(destinationPort.trim()) ?? []
+      if (warehousesForPort.length === 1) {
+        warehouse = warehousesForPort[0]
+      } else if (warehousesForPort.length > 1) {
+        errors.push({ rowNumber, message: '到港港口匹配多个仓库，请填写目标仓库' })
+        continue
+      } else {
+        errors.push({ rowNumber, message: '到港港口不属于系统启用仓库港口' })
+        continue
+      }
+    } else {
+      errors.push({ rowNumber, message: '请填写到港港口或目标仓库' })
+      continue
+    }
+    if (destinationPort && destinationPort.trim() !== warehouse.port_name.trim()) {
+      errors.push({ rowNumber, message: '到港港口与目标仓库不匹配' })
       continue
     }
     if (quantityTon === null || quantityTon === 'invalid') {

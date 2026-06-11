@@ -103,6 +103,49 @@ describe('shipment xlsx import', () => {
     ])
   })
 
+  it('downloads future supply templates with port and warehouse dropdowns plus port-driven warehouse formulas', async () => {
+    const { app } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await agent
+      .post('/api/shipments')
+      .send({
+        id: 'SHIP-DROPDOWN-001',
+        shipmentCode: 'SHIP-DROPDOWN-001',
+        targetWarehouseId: 'WH-001',
+        productId: 'SKU-001',
+        quantityTon: '8.000',
+        eta: '2026-08-20',
+      })
+      .expect(201)
+
+    const response = await agent.get('/api/shipments/template').buffer(true).parse(parseBinary).expect(200)
+    const workbook = await loadWorkbook(response.body)
+    const sheet = workbook.worksheets[0]!
+    const optionsSheet = workbook.getWorksheet('未来供应选项')
+
+    expect(optionsSheet).toBeDefined()
+    if (!optionsSheet) throw new Error('未来供应选项工作表不存在')
+    expect(optionsSheet?.state).toBe('veryHidden')
+    expect([optionsSheet.getCell('A1').value, optionsSheet.getCell('B1').value]).toEqual(['到港港口', '目标仓库'])
+    const optionPorts = Array.from({ length: optionsSheet.rowCount }, (_, index) => optionsSheet.getCell(index + 1, 1).value)
+    const optionWarehouses = Array.from({ length: optionsSheet.rowCount }, (_, index) => optionsSheet.getCell(index + 1, 2).value)
+    expect(optionPorts).toContain('上海')
+    expect(optionWarehouses).toContain('上海仓')
+    expect(sheet.getCell('B2').dataValidation).toMatchObject({ type: 'list', allowBlank: true })
+    expect(String(sheet.getCell('B2').dataValidation?.formulae?.[0])).toContain("'未来供应选项'!$A$2:$A$")
+    expect(sheet.getCell('C2').dataValidation).toMatchObject({ type: 'list', allowBlank: true })
+    expect(String(sheet.getCell('C2').dataValidation?.formulae?.[0])).toContain("'未来供应选项'!$B$2:$B$")
+    expect(sheet.getCell('C2').value).toMatchObject({
+      formula: expect.stringContaining('VLOOKUP(B2'),
+      result: '上海仓',
+    })
+    expect(sheet.getCell('B200').dataValidation).toMatchObject({ type: 'list', allowBlank: true })
+    expect(sheet.getCell('C200').value).toMatchObject({
+      formula: expect.stringContaining('VLOOKUP(B200'),
+    })
+  })
+
   it('downloads customer-scoped planning and order templates without internal columns', async () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)
@@ -349,6 +392,44 @@ describe('shipment xlsx import', () => {
     expect(rows.rows[0].count).toBe('1')
     expect(Number(rows.rows[0].qty)).toBe(16)
     expect(rows.rows[0].remark).toBe('按业务键覆盖')
+  })
+
+  it('imports future supply rows when a unique port is selected and warehouse is left for formula fill', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    const workbook = await shipmentWorkbook([
+      [
+        '',
+        '上海',
+        '',
+        '土维艺起酥油',
+        16,
+        '20260903',
+        0,
+        1,
+        0,
+        1,
+        1,
+        '按港口选择',
+      ],
+    ])
+
+    const preview = await agent.post('/api/shipments/import/preview').attach('file', workbook, 'shipments.xlsx').expect(200)
+    expect(preview.body.summary).toMatchObject({
+      createRows: 1,
+      updateRows: 0,
+      errorRows: 0,
+    })
+
+    await agent.post('/api/shipments/import/confirm').attach('file', workbook, 'shipments.xlsx').expect(200)
+
+    const rows = await pool.query<{ destination_port: string; target_warehouse_id: string }>(
+      `select destination_port, target_warehouse_id
+       from shipments
+       where remark = '按港口选择'`,
+    )
+    expect(rows.rows).toEqual([{ destination_port: '上海', target_warehouse_id: 'WH-001' }])
   })
 
   it('uses the business key to avoid duplicate rows when supply id is changed', async () => {
