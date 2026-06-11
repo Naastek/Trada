@@ -154,12 +154,65 @@ describe('FullMatrixPage', () => {
     expect(demandCell).not.toHaveTextContent('预警')
 
     const legend = screen.getByRole('img', { name: '颜色说明' })
-    expect(legend).toHaveTextContent('稳')
-    expect(legend).toHaveTextContent('关注')
+    expect(within(legend).getAllByText(/没问题|风险|高风险|断供/)).toHaveLength(4)
+    expect(legend).toHaveTextContent('没问题')
     expect(legend).toHaveTextContent('风险')
     expect(legend).toHaveTextContent('高风险')
     expect(legend).toHaveTextContent('断供')
-    expect(legend).toHaveTextContent('无变化')
+    expect(legend).not.toHaveTextContent('稳')
+    expect(legend).not.toHaveTextContent('关注')
+    expect(legend).not.toHaveTextContent('无变化')
+  })
+
+  it('maps backend matrix states into four visible card colors', async () => {
+    const statusRows = [
+      { key: 'covered', customerName: '绿档客户', status: 'covered', label: '没问题', className: 'full-matrix-cell--ok' },
+      { key: 'none', customerName: '空档客户', status: 'none', label: '没问题', className: 'full-matrix-cell--ok' },
+      { key: 'warning', customerName: '黄档客户', status: 'warning', label: '风险', className: 'full-matrix-cell--risk' },
+      { key: 'risk', customerName: '橙档客户', status: 'risk', label: '风险', className: 'full-matrix-cell--risk' },
+      { key: 'critical', customerName: '红档客户', status: 'critical', label: '高风险', className: 'full-matrix-cell--critical' },
+      { key: 'missing', customerName: '黑档客户', status: 'missing', label: '断供', className: 'full-matrix-cell--missing' },
+    ]
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({
+      ...matrixResponse,
+      summary: {
+        ...matrixResponse.summary,
+        comboCount: statusRows.length,
+        totalRowCount: statusRows.length,
+      },
+      rows: statusRows.map(({ key, customerName, status }) => ({
+        ...matrixResponse.rows[0],
+        rowKey: key,
+        customerId: key,
+        customerName,
+        cells: {
+          '2026-06-01': {
+            ...matrixResponse.rows[0].cells['2026-06-01'],
+            status,
+            projectedDemandQtyTon: status === 'none' ? '0.000' : '300.000',
+            projectedBalanceQtyTon: status === 'missing' ? '-100.000' : '100.000',
+            shortageQtyTon: status === 'missing' ? '100.000' : '0.000',
+          },
+        },
+      })),
+      totalRowCount: statusRows.length,
+    }))
+
+    render(
+      <FullMatrixPage
+        data={data}
+        onOpenShortage={vi.fn()}
+        onOpenTrend={vi.fn()}
+        onOpenShipments={vi.fn()}
+      />,
+    )
+
+    const table = await screen.findByRole('table', { name: '全盘透视矩阵' })
+    for (const row of statusRows) {
+      const card = within(table).getByRole('button', { name: new RegExp(`${row.customerName}.*${row.label}`) })
+      expect(card).toHaveClass(row.className)
+      expect(card.className).not.toMatch(/full-matrix-cell--covered|full-matrix-cell--warning|full-matrix-cell--none/)
+    }
   })
 
   it('keeps customer demand details visible after switching matrix metric', async () => {

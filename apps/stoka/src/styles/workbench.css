@@ -662,14 +662,9 @@
   border: 1px solid var(--color-border-panel);
 }
 
-.full-matrix-legend__swatch--covered {
+.full-matrix-legend__swatch--ok {
   border-color: rgba(13, 74, 43, 0.2);
   background: var(--coverage-covered-bg);
-}
-
-.full-matrix-legend__swatch--warning {
-  border-color: rgba(111, 77, 0, 0.32);
-  background: var(--coverage-warning-bg);
 }
 
 .full-matrix-legend__swatch--risk {
@@ -685,11 +680,6 @@
 .full-matrix-legend__swatch--missing {
   border-color: rgba(96, 10, 10, 0.55);
   background: var(--coverage-missing-bg);
-}
-
-.full-matrix-legend__swatch--none {
-  border-color: var(--color-border-panel);
-  background: var(--color-surface-subtle);
 }
 
 .full-matrix-scroll {
@@ -888,19 +878,12 @@
   font-size: 13px;
 }
 
-.full-matrix-cell--covered {
+.full-matrix-cell--ok {
   border-color: rgba(13, 74, 43, 0.2);
   background: var(--coverage-covered-bg);
 }
 
-.full-matrix-cell--covered .full-matrix-cell__value { color: var(--coverage-covered-fg); }
-
-.full-matrix-cell--warning {
-  border-color: rgba(111, 77, 0, 0.32);
-  background: var(--coverage-warning-bg);
-}
-
-.full-matrix-cell--warning .full-matrix-cell__value { color: var(--coverage-warning-fg); }
+.full-matrix-cell--ok .full-matrix-cell__value { color: var(--coverage-covered-fg); }
 
 .full-matrix-cell--risk {
   border-color: rgba(124, 53, 0, 0.34);
@@ -933,8 +916,6 @@
 .full-matrix-cell--missing .full-matrix-cell__value--empty {
   color: rgba(255, 236, 236, 0.72);
 }
-
-.full-matrix-cell--none { background: var(--color-surface-subtle); }
 
 .drill-drawer {
   position: fixed;

@@ -28,6 +28,7 @@ export type FullMatrixContext = {
 }
 
 type MatrixStatus = 'covered' | 'warning' | 'risk' | 'critical' | 'missing' | 'none'
+type MatrixCardStatus = 'ok' | 'risk' | 'critical' | 'missing'
 type MatrixMetric = 'projected' | 'planned' | 'demand' | 'shortage' | 'alerts'
 
 type FullMatrixPeriod = {
@@ -227,18 +228,23 @@ function buildQuery(params: Record<string, string | string[] | boolean>) {
   return search.toString()
 }
 
-function statusLabel(status: MatrixStatus) {
+function cardStatus(status: MatrixStatus): MatrixCardStatus {
+  if (status === 'missing') return 'missing'
+  if (status === 'critical') return 'critical'
+  if (status === 'warning' || status === 'risk') return 'risk'
+  return 'ok'
+}
+
+function statusLabel(status: MatrixCardStatus) {
   return {
-    covered: '稳',
-    warning: '关注',
+    ok: '没问题',
     risk: '风险',
     critical: '高风险',
     missing: '断供',
-    none: '无变化',
   }[status]
 }
 
-const LEGEND_STATUSES: MatrixStatus[] = ['covered', 'warning', 'risk', 'critical', 'missing', 'none']
+const LEGEND_STATUSES: MatrixCardStatus[] = ['ok', 'risk', 'critical', 'missing']
 
 function metricValueText(cell: FullMatrixCell, metric: MatrixMetric) {
   if (metric === 'demand') return ton(cell.projectedDemandQtyTon)
@@ -462,17 +468,18 @@ export function FullMatrixPage({
                       const balanceQty = n(cell.projectedBalanceQtyTon)
                       const demandLabel = `客户需求 ${ton(cell.projectedDemandQtyTon)} 吨`
                       const sourceLabel = demandSourceText(cell)
+                      const visibleStatus = cardStatus(cell.status)
                       return (
                         <td key={period.key}>
                           <button
-                            className={`full-matrix-cell full-matrix-cell--${cell.status}`}
+                            className={`full-matrix-cell full-matrix-cell--${visibleStatus}`}
                             type="button"
                             aria-label={[
                               row.customerName,
                               row.productName,
                               row.warehouseName,
                               displayDateRange(cell.periodStart, cell.periodEnd),
-                              statusLabel(cell.status),
+                              statusLabel(visibleStatus),
                               demandLabel,
                               `来源 ${sourceLabel}`,
                               `期末余量 ${ton(cell.projectedBalanceQtyTon)} 吨`,
