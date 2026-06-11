@@ -59,7 +59,7 @@ describe('calculation flow', () => {
     expect(rows.map((row: { shortage_qty_ton: unknown }) => Number(row.shortage_qty_ton))).toEqual([10, 70, 20])
   })
 
-  it('calculates shortage from customer plan demand with current and future supply', async () => {
+  it('calculates shortage from customer plan demand with current and ship schedule', async () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 

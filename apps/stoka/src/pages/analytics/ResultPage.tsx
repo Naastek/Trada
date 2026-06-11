@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { BarChart3, RefreshCw, Ship } from 'lucide-react'
 import { requestErrorMessage, requestJson } from '../../api/client'
-import { DataTable, Field, Message, Page, Panel, SelectField, StatGrid } from '../../components/Primitives'
+import { DataTable, DateInput, Message, Page, Panel, StatGrid, TableControlSummary, TableFilterSelect, type TableFilterChip } from '../../components/Primitives'
 import { EmptyState, ErrorState, Skeleton } from '../../components/states'
 import { useApi } from '../../hooks/useApi'
+import { nextTableSort } from '../../tableControls'
 import { AppData, User } from '../../types'
 import { activeCustomers, activeProducts, activeWarehouses, alertTypeLabel, customerProducts, displayDate, displayDateRange, n, ton, warehouseName } from '../../utils/format'
 import type { CoverageContext } from '../workbench/CoverageBoardPage'
@@ -42,9 +43,33 @@ type ShortageFilters = {
   customerId?: string
   warehouseId?: string
   productId?: string
+  riskLevel?: string
+  status?: string
 }
 
 const emptyWorklist: ShortageWorklistResponse = { rows: [] }
+
+type ShortageSortField = 'deadline' | 'customer' | 'product' | 'warehouse' | 'shortage' | 'covered' | 'risk' | 'status'
+
+type ShortageTableSort = {
+  field: ShortageSortField
+  direction: 'asc' | 'desc'
+}
+
+const defaultShortageSort: ShortageTableSort = { field: 'deadline', direction: 'asc' }
+
+const shortageSortLabels: Record<ShortageSortField, string> = {
+  deadline: '到仓截止',
+  customer: '客户',
+  product: 'SKU',
+  warehouse: '目标仓',
+  shortage: '需安排吨数',
+  covered: '已覆盖吨数',
+  risk: '风险',
+  status: '状态',
+}
+
+const shortageRiskOptions = ['P0', 'P1', 'P2', 'P3'].map((risk) => ({ value: risk, label: risk }))
 
 function queryString(filters: ShortageFilters) {
   const params = new URLSearchParams()
@@ -69,6 +94,43 @@ function filtersFromContext(context: CoverageContext): ShortageFilters {
 
 function riskRank(riskLevel: string) {
   return { P0: 0, P1: 1, P2: 2, P3: 3 }[riskLevel as 'P0' | 'P1' | 'P2' | 'P3'] ?? 9
+}
+
+function compareText(left: string, right: string, direction: ShortageTableSort['direction']) {
+  const compared = left.localeCompare(right, 'zh-Hans-CN')
+  return direction === 'asc' ? compared : -compared
+}
+
+function compareNumber(left: string | number | null | undefined, right: string | number | null | undefined, direction: ShortageTableSort['direction']) {
+  const first = n(left)
+  const second = n(right)
+  const compared = first === second ? 0 : first > second ? 1 : -1
+  return direction === 'asc' ? compared : -compared
+}
+
+function compareShortageRows(left: ShortageWorklistRow, right: ShortageWorklistRow, sort: ShortageTableSort) {
+  if (sort.field === 'deadline') {
+    const compared = (
+      left.demandDate.localeCompare(right.demandDate) ||
+      riskRank(left.riskLevel) - riskRank(right.riskLevel) ||
+      n(right.shortageQtyTon) - n(left.shortageQtyTon)
+    )
+    return sort.direction === 'asc' ? compared : -compared
+  }
+  if (sort.field === 'customer') return compareText(left.customerName, right.customerName, sort.direction)
+  if (sort.field === 'product') return compareText(left.productName, right.productName, sort.direction)
+  if (sort.field === 'warehouse') return compareText(left.warehouseName, right.warehouseName, sort.direction)
+  if (sort.field === 'shortage') return compareNumber(left.shortageQtyTon, right.shortageQtyTon, sort.direction)
+  if (sort.field === 'covered') return compareNumber(left.allocatedQtyTon, right.allocatedQtyTon, sort.direction)
+  if (sort.field === 'risk') {
+    const compared = riskRank(left.riskLevel) - riskRank(right.riskLevel)
+    return sort.direction === 'asc' ? compared : -compared
+  }
+  return compareText(shortageStatusLabel(left.status), shortageStatusLabel(right.status), sort.direction)
+}
+
+function scrollToSection(id: string) {
+  document.getElementById(id)?.scrollIntoView?.({ block: 'start' })
 }
 
 const shortageStatusOptions = [
@@ -110,6 +172,7 @@ export function ResultPage({
   const [drillError, setDrillError] = useState('')
   const [worklistMessage, setWorklistMessage] = useState('')
   const [updatingShortageId, setUpdatingShortageId] = useState<string | null>(null)
+  const [sort, setSort] = useState<ShortageTableSort>(defaultShortageSort)
   const { data: worklist, setData: setWorklist, loading, error, reload } = useApi<ShortageWorklistResponse>(
     `/api/shortage-worklist${queryString(filters)}`,
     emptyWorklist,
@@ -117,18 +180,67 @@ export function ResultPage({
   const customerOptions = activeCustomers(data)
   const filteredWarehouses = activeWarehouses(data)
   const filteredProducts = filters.customerId ? customerProducts(data, filters.customerId) : activeProducts(data)
-  const totals = useMemo(() => worklist.rows.reduce((summary, row) => ({
+  const tableRows = useMemo(() => worklist.rows.filter((row) => {
+    if (filters.riskLevel && row.riskLevel !== filters.riskLevel) return false
+    if (filters.status && row.status !== filters.status) return false
+    return true
+  }), [filters.riskLevel, filters.status, worklist.rows])
+  const totals = useMemo(() => tableRows.reduce((summary, row) => ({
     required: summary.required + n(row.requiredQtyTon),
     allocated: summary.allocated + n(row.allocatedQtyTon),
     shortage: summary.shortage + n(row.shortageQtyTon),
     p0: summary.p0 + (row.riskLevel === 'P0' ? 1 : 0),
-  }), { required: 0, allocated: 0, shortage: 0, p0: 0 }), [worklist.rows])
-  const sortedRows = useMemo(() => [...worklist.rows].sort((left, right) => (
-    left.demandDate.localeCompare(right.demandDate) ||
-    riskRank(left.riskLevel) - riskRank(right.riskLevel) ||
-    n(right.shortageQtyTon) - n(left.shortageQtyTon)
-  )), [worklist.rows])
-  const urgent = sortedRows[0] ?? null
+  }), { required: 0, allocated: 0, shortage: 0, p0: 0 }), [tableRows])
+  const sortedRows = useMemo(() => [...tableRows].sort((left, right) => compareShortageRows(left, right, sort)), [sort, tableRows])
+  const urgent = useMemo(() => [...tableRows].sort((left, right) => compareShortageRows(left, right, defaultShortageSort))[0] ?? null, [tableRows])
+  const activeShortageFilters = useMemo(() => {
+    const chips: Array<TableFilterChip | null> = [
+      filters.from || filters.to
+        ? {
+            key: 'deadline',
+            label: `日期：${filters.from ? displayDate(filters.from) : '开始'} 至 ${filters.to ? displayDate(filters.to) : '结束'}`,
+            onClear: () => setFilters((prev) => ({ ...prev, from: '', to: '' })),
+          }
+        : null,
+      filters.customerId
+        ? {
+            key: 'customer',
+            label: `客户：${customerOptions.find((row) => row.id === filters.customerId)?.customer_name ?? filters.customerId}`,
+            onClear: () => setFilters((prev) => ({ ...prev, customerId: '', productId: '' })),
+          }
+        : null,
+      filters.warehouseId
+        ? {
+            key: 'warehouse',
+            label: `目标仓：${warehouseName(data, filters.warehouseId)}`,
+            onClear: () => setFilters((prev) => ({ ...prev, warehouseId: '' })),
+          }
+        : null,
+      filters.productId
+        ? {
+            key: 'product',
+            label: `SKU：${filteredProducts.find((row) => row.id === filters.productId)?.product_name ?? filters.productId}`,
+            onClear: () => setFilters((prev) => ({ ...prev, productId: '' })),
+          }
+        : null,
+      filters.riskLevel
+        ? {
+            key: 'risk',
+            label: `风险：${filters.riskLevel}`,
+            onClear: () => setFilters((prev) => ({ ...prev, riskLevel: '' })),
+          }
+        : null,
+      filters.status
+        ? {
+            key: 'status',
+            label: `状态：${shortageStatusLabel(filters.status)}`,
+            onClear: () => setFilters((prev) => ({ ...prev, status: '' })),
+          }
+        : null,
+    ]
+    return chips.filter((chip): chip is TableFilterChip => Boolean(chip))
+  }, [customerOptions, data, filteredProducts, filters])
+  const hasShortageControls = activeShortageFilters.length > 0 || sort.field !== defaultShortageSort.field || sort.direction !== defaultShortageSort.direction
 
   useEffect(() => {
     if (!initialContext) return
@@ -181,6 +293,12 @@ export function ResultPage({
     }
   }
 
+  function openFirstMatchingRow(matches: (row: ShortageWorklistRow) => boolean) {
+    const row = sortedRows.find(matches) ?? sortedRows[0]
+    if (row) void openRow(row)
+    scrollToSection('shortage-priority-panel')
+  }
+
   return (
     <Page
       eyebrow="REPLENISH"
@@ -191,60 +309,41 @@ export function ResultPage({
         <StatGrid
           stats={[
             {
-              label: '缺口行数',
+              label: '缺口任务数',
               value: worklist.rows.length,
               tone: worklist.rows.length > 0 ? 'danger' : 'ok',
               description: '每一行=客户+SKU+目标仓+到仓截止的一条缺口；不是单纯仓库数量。',
+              onClick: () => scrollToSection('shortage-priority-panel'),
             },
             {
-              label: '需安排吨数',
+              label: '待补总吨数',
               value: `${ton(totals.shortage)} 吨`,
               tone: totals.shortage > 0 ? 'danger' : 'ok',
               description: '当前筛选条件下所有缺口的合计吨数。',
+              onClick: () => scrollToSection('shortage-priority-panel'),
             },
             {
-              label: '最近到仓截止',
+              label: '最早入仓截止',
               value: urgent ? displayDate(urgent.demandDate) : '不断货',
               tone: urgent ? 'danger' : 'ok',
               description: '最早一条缺口必须入仓的日期。',
+              onClick: () => openFirstMatchingRow(() => true),
             },
             {
-              label: '已覆盖',
+              label: '已覆盖来源',
               value: `${ton(totals.allocated)} 吨`,
-              description: '已由当前库存或未来供应分配覆盖的吨数。',
+              description: '已由当前库存或船期安排分配覆盖的吨数。',
+              onClick: () => openFirstMatchingRow((row) => n(row.allocatedQtyTon) > 0),
             },
             {
-              label: 'P0 风险',
+              label: 'P0紧急缺口',
               value: totals.p0,
               tone: totals.p0 > 0 ? 'danger' : 'ok',
               description: '最高优先级缺口数量，需要先安排。',
+              onClick: () => openFirstMatchingRow((row) => row.riskLevel === 'P0'),
             },
           ]}
         />
-        <Panel title="筛选条件">
-          <div className="form-grid form-grid--filters">
-            <Field label="开始日期" type="date" value={filters.from ?? ''} onChange={(from) => setFilters((prev) => ({ ...prev, from }))} />
-            <Field label="结束日期" type="date" value={filters.to ?? ''} onChange={(to) => setFilters((prev) => ({ ...prev, to }))} />
-            <SelectField
-              label="客户"
-              value={filters.customerId ?? ''}
-              onChange={(customerId) => setFilters((prev) => ({ ...prev, customerId, productId: '' }))}
-              options={customerOptions.map((row) => ({ value: row.id, label: row.customer_name }))}
-            />
-            <SelectField
-              label="港口大仓"
-              value={filters.warehouseId ?? ''}
-              onChange={(warehouseId) => setFilters((prev) => ({ ...prev, warehouseId }))}
-              options={filteredWarehouses.map((row) => ({ value: row.id, label: warehouseName(data, row.id) }))}
-            />
-            <SelectField
-              label="SKU"
-              value={filters.productId ?? ''}
-              onChange={(productId) => setFilters((prev) => ({ ...prev, productId }))}
-              options={filteredProducts.map((row) => ({ value: row.id, label: row.product_name }))}
-            />
-          </div>
-        </Panel>
         {loading ? <Skeleton label="缺口清单加载中" /> : null}
         {error ? <ErrorState message={error} /> : null}
         <Message value={worklistMessage} />
@@ -253,23 +352,132 @@ export function ResultPage({
           <Panel
             title="补货优先级"
             hint={urgent ? `${urgent.customerName} / ${urgent.productName} ${displayDate(urgent.demandDate)} 前入仓 · 点行查看原因` : '点行查看原因'}
-            actions={<button className="secondary-button" type="button" onClick={() => onOpenShipments()}><Ship size={15} />未来供应</button>}
+            actions={(
+              <div className="page-actions">
+                <button
+                  className="secondary-button"
+                  type="button"
+                  disabled={!hasShortageControls}
+                  onClick={() => {
+                    setFilters((prev) => ({ ...prev, from: '', to: '', customerId: '', warehouseId: '', productId: '', riskLevel: '', status: '' }))
+                    setSort(defaultShortageSort)
+                  }}
+                >
+                  清除筛选
+                </button>
+                <button className="secondary-button" type="button" onClick={() => onOpenShipments()}><Ship size={15} />船期安排</button>
+              </div>
+            )}
           >
             <DataTable
+              ariaLabel="补货优先级"
               rows={sortedRows as unknown as Record<string, unknown>[]}
+              empty="当前筛选没有待补缺口"
+              controlMode
+              sort={sort}
+              onSort={(field) => setSort((prev) => nextTableSort(prev, field as ShortageSortField))}
+              controlSummary={(
+                <TableControlSummary
+                  sortLabel={`${shortageSortLabels[sort.field]}${sort.direction === 'asc' ? '升序' : '降序'}`}
+                  filters={activeShortageFilters}
+                />
+              )}
               onRowClick={(row) => void openRow(row as unknown as ShortageWorklistRow)}
               rowClassName={(row) => (selected && (row as unknown as ShortageWorklistRow).id === selected.id ? 'data-table-row--selected' : undefined)}
               columns={[
-                { key: 'deadline', title: '到仓截止', render: (row) => `${displayDate(row.demandDate)} 前入仓` },
-                { key: 'customer', title: '客户', render: (row) => String(row.customerName ?? '-') },
-                { key: 'product', title: 'SKU', render: (row) => String(row.productName ?? '-') },
-                { key: 'warehouse', title: '目标仓', render: (row) => String(row.warehouseName ?? '-') },
-                { key: 'shortage', title: '需安排吨数', render: (row) => `${ton(row.shortageQtyTon)} 吨` },
-                { key: 'covered', title: '应供 / 已覆盖', render: (row) => `${ton(row.requiredQtyTon)} / ${ton(row.allocatedQtyTon)} 吨` },
-                { key: 'risk', title: '风险', render: (row) => String(row.riskLevel ?? '-') },
+                {
+                  key: 'deadline',
+                  title: '到仓截止',
+                  sortField: 'deadline',
+                  filterActive: Boolean(filters.from || filters.to),
+                  filterControl: (
+                    <div className="table-filter-date-range">
+                      <DateInput ariaLabel="筛选开始日期" value={filters.from ?? ''} onChange={(from) => setFilters((prev) => ({ ...prev, from }))} />
+                      <DateInput ariaLabel="筛选结束日期" value={filters.to ?? ''} onChange={(to) => setFilters((prev) => ({ ...prev, to }))} />
+                    </div>
+                  ),
+                  render: (row) => `${displayDate(row.demandDate)} 前入仓`,
+                },
+                {
+                  key: 'customer',
+                  title: '客户',
+                  sortField: 'customer',
+                  filterActive: Boolean(filters.customerId),
+                  filterControl: (
+                    <TableFilterSelect
+                      label="筛选客户"
+                      value={filters.customerId ?? ''}
+                      onChange={(customerId) => setFilters((prev) => ({ ...prev, customerId, productId: '' }))}
+                      options={customerOptions.map((row) => ({ value: row.id, label: row.customer_name }))}
+                      allLabel="全部客户"
+                    />
+                  ),
+                  render: (row) => String(row.customerName ?? '-'),
+                },
+                {
+                  key: 'product',
+                  title: 'SKU',
+                  sortField: 'product',
+                  filterActive: Boolean(filters.productId),
+                  filterControl: (
+                    <TableFilterSelect
+                      label="筛选SKU"
+                      value={filters.productId ?? ''}
+                      onChange={(productId) => setFilters((prev) => ({ ...prev, productId }))}
+                      options={filteredProducts.map((row) => ({ value: row.id, label: row.product_name }))}
+                      allLabel="全部SKU"
+                    />
+                  ),
+                  render: (row) => String(row.productName ?? '-'),
+                },
+                {
+                  key: 'warehouse',
+                  title: '目标仓',
+                  sortField: 'warehouse',
+                  filterActive: Boolean(filters.warehouseId),
+                  filterControl: (
+                    <TableFilterSelect
+                      label="筛选目标仓"
+                      value={filters.warehouseId ?? ''}
+                      onChange={(warehouseId) => setFilters((prev) => ({ ...prev, warehouseId }))}
+                      options={filteredWarehouses.map((row) => ({ value: row.id, label: warehouseName(data, row.id) }))}
+                      allLabel="全部目标仓"
+                    />
+                  ),
+                  render: (row) => String(row.warehouseName ?? '-'),
+                },
+                { key: 'shortage', title: '需安排吨数', sortField: 'shortage', render: (row) => `${ton(row.shortageQtyTon)} 吨` },
+                { key: 'covered', title: '应供 / 已覆盖', sortField: 'covered', render: (row) => `${ton(row.requiredQtyTon)} / ${ton(row.allocatedQtyTon)} 吨` },
+                {
+                  key: 'risk',
+                  title: '风险',
+                  sortField: 'risk',
+                  filterActive: Boolean(filters.riskLevel),
+                  filterControl: (
+                    <TableFilterSelect
+                      label="筛选风险"
+                      value={filters.riskLevel ?? ''}
+                      onChange={(riskLevel) => setFilters((prev) => ({ ...prev, riskLevel }))}
+                      options={shortageRiskOptions}
+                      allLabel="全部风险"
+                    />
+                  ),
+                  render: (row) => String(row.riskLevel ?? '-'),
+                },
                 {
                   key: 'status',
                   title: '状态',
+                  sortField: 'status',
+                  filterActive: Boolean(filters.status),
+                  filterControl: (
+                    <TableFilterSelect
+                      label="筛选状态"
+                      value={filters.status ?? ''}
+                      onChange={(status) => setFilters((prev) => ({ ...prev, status }))}
+                      options={shortageStatusOptions}
+                      allLabel="全部状态"
+                    />
+                  ),
                   render: (row) => {
                     const shortage = row as unknown as ShortageWorklistRow
                     if (!canManageWorklist) return shortageStatusLabel(shortage.status)
@@ -301,7 +509,7 @@ export function ResultPage({
               actions={(
                 <div className="page-actions">
                   <button className="secondary-button" type="button" onClick={() => onOpenTrend({ ...selected, from: filters.from, to: filters.to })}><BarChart3 size={15} />库存走势</button>
-                  <button className="secondary-button" type="button" onClick={() => onOpenShipments({ ...selected, from: filters.from, to: filters.to })}><Ship size={15} />未来供应</button>
+                  <button className="secondary-button" type="button" onClick={() => onOpenShipments({ ...selected, from: filters.from, to: filters.to })}><Ship size={15} />船期安排</button>
                 </div>
               )}
             >
@@ -324,7 +532,7 @@ export function ResultPage({
                     { key: 'warehouse', title: '仓库', render: (row) => String(row.warehouse_name ?? row.source_warehouse_id ?? '-') },
                     { key: 'date', title: '可用日', render: (row) => displayDate(row.available_date) },
                     { key: 'qty', title: '分配吨数', render: (row) => String(row.allocated_qty_ton ?? '-') },
-                    { key: 'source', title: '来源', render: (row) => row.source_type === 'shipment' ? '未来供应' : '当前库存' },
+                    { key: 'source', title: '来源', render: (row) => row.source_type === 'shipment' ? '船期安排' : '当前库存' },
                   ]} />
                 </Panel>
                 <Panel title="预警" hint={`${drill.alerts.length} 条`}>

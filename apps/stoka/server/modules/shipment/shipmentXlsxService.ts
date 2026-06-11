@@ -19,7 +19,7 @@ const headers = [
   '备注',
 ] as const
 const productIdHeader = '产品系统ID'
-const optionSheetName = '未来供应选项'
+const optionSheetName = '船期安排选项'
 const templateEditableRows = 200
 
 type HeaderName = (typeof headers)[number]
@@ -234,7 +234,7 @@ async function getMasters(pool: Queryable) {
 
 export async function createShipmentTemplateWorkbook(pool: Queryable): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook()
-  const sheet = workbook.addWorksheet('未来供应')
+  const sheet = workbook.addWorksheet('船期安排')
   sheet.addRow([...headers])
   sheet.getRow(1).getCell(headers.length + 1).value = productIdHeader
   const { shipments, warehouses } = await getMasters(pool)
@@ -299,7 +299,7 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
   const workbook = new ExcelJS.Workbook()
   await workbook.xlsx.load(buffer as unknown as Parameters<typeof workbook.xlsx.load>[0])
   const sheet = workbook.worksheets[0]
-  if (!sheet) badRequest('未来供应模板没有工作表')
+  if (!sheet) badRequest('船期安排模板没有工作表')
 
   const { products, warehouses, shipments } = await getMasters(pool)
   const productByName = new Map<string, ProductMaster>()
@@ -340,7 +340,7 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
   })
   const missingHeaders = headers.filter((header) => !headerMap.has(header))
   if (missingHeaders.length || unknownHeaders.length) {
-    badRequestWithDetails('未来供应模板列名不正确', { missingHeaders, unknownHeaders })
+    badRequestWithDetails('船期安排模板列名不正确', { missingHeaders, unknownHeaders })
   }
 
   const errors: RowError[] = []
@@ -541,7 +541,7 @@ export async function previewShipmentImport(pool: Queryable, buffer: Buffer): Pr
 export async function confirmShipmentImport(pool: Queryable, userId: string | undefined, buffer: Buffer) {
   const parsed = await parseWorkbook(pool, buffer)
   if (parsed.errors.length) {
-    badRequestWithDetails('未来供应数据文件存在错误', { summary: parsed.summary, errors: parsed.errors })
+    badRequestWithDetails('船期安排数据文件存在错误', { summary: parsed.summary, errors: parsed.errors })
   }
 
   await withTransaction(pool, async (client) => {

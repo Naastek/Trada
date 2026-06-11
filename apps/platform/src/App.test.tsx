@@ -276,7 +276,7 @@ function mockFetchForAdmin() {
                 label: '内部计划员',
                 permissions: [
                   { label: '需求、分配、缺口处理', access: '读写' },
-                  { label: '库存和未来供应', access: '读写' },
+                  { label: '库存和船期安排', access: '读写' },
                 ],
               },
               {
@@ -305,7 +305,7 @@ function mockFetchForAdmin() {
                 role: 'planner',
                 permissions: [
                   { label: '需求、分配、缺口处理', access: '读写' },
-                  { label: '库存和未来供应', access: '读写' },
+                  { label: '库存和船期安排', access: '读写' },
                 ],
               },
               updatedAt: '2026-05-01T00:00:00.000Z',

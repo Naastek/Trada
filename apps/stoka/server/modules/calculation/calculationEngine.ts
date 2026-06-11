@@ -218,7 +218,7 @@ export function detectInventoryAlerts(
         affectedQtyTon: runway.dailyConsumptionTon,
         affectedDate: null,
         reason: `库存可撑 ${runway.runwayDays.toFixed(1)} 天，低于紧急阈值`,
-        suggestedAction: '补充未来供应或调整安全库存',
+        suggestedAction: '补充船期安排或调整安全库存',
       })
     } else if (runway.runwayDays < params.runwayWarningDays) {
       alerts.push({
@@ -230,7 +230,7 @@ export function detectInventoryAlerts(
         affectedQtyTon: runway.dailyConsumptionTon,
         affectedDate: null,
         reason: `库存可撑 ${runway.runwayDays.toFixed(1)} 天，低于预警阈值`,
-        suggestedAction: '确认未来供应是否覆盖后续提货',
+        suggestedAction: '确认船期安排是否覆盖后续提货',
       })
     } else if (runway.runwayDays > params.overstockDosThresholdDays) {
       alerts.push({
@@ -264,7 +264,7 @@ export function detectShipmentDelayAlerts(
       productId: shipment.productId,
       affectedQtyTon: shipment.quantityTon,
       affectedDate: shipment.expectedAvailableDate,
-      reason: '未来供应最快可用日已超过预警阈值',
+      reason: '船期安排最快可用日已超过预警阈值',
       suggestedAction: '确认船期 ETA、清关或 CIQ 发证延误',
     }))
 }
@@ -418,8 +418,8 @@ export function calculateAllocationPlan(input: CalculationInput): CalculationRes
         reason: allocated > 0 ? '当前库存 + 未来到货不足' : '当前库存不足',
         riskLevel: riskLevel(input.today, demand.demandDate, params),
         suggestedAction: substituteText.length
-          ? `补充未来供应或安排备选 SKU：${substituteText.join('、')}`
-          : '补充未来供应或人工调整分配',
+          ? `补充船期安排或启用备选 SKU：${substituteText.join('、')}`
+          : '补充船期安排或人工调整分配',
       }
       shortages.push(shortage)
       alerts.push({

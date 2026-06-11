@@ -23,7 +23,7 @@
   - Row remains visible for traceability.
   - Default forward-looking coverage and two-week warnings exclude expired orders.
   - Editing the date back to today or a future date makes the row active again.
-- "新增货量" in this plan is treated as existing Stoka future supply / shipment records. No separate inbound module is added in Phase 1 unless the user later defines a distinct business source.
+- "新增货量" in this plan is treated as existing Stoka ship schedule / shipment records. No separate inbound module is added in Phase 1 unless the user later defines a distinct business source.
 
 ## Current Code Impact Map
 
@@ -374,7 +374,7 @@ If balance falls below 0, create alert:
 - `alert_type = 'order_coverage_shortage'`
 - `risk_level = P0/P1` by how soon the shortage date occurs
 - reason: `近两周订单预测库存不足`
-- suggested action: `调整订单出货日期、安排调货或确认未来供应`
+- suggested action: `调整订单出货日期、安排调货或确认船期安排`
 
 - [ ] **Step 6: Run calculation tests**
 

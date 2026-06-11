@@ -12,6 +12,10 @@ function displayUnallocated(row: Pick<InventoryRow, 'on_hand_qty_ton' | 'allocat
   return n(row.on_hand_qty_ton) - n(row.allocated_qty_ton)
 }
 
+function scrollToSection(id: string) {
+  document.getElementById(id)?.scrollIntoView?.({ block: 'start' })
+}
+
 export function InventoryPage({ data, reload, canEdit = true }: { data: AppData; reload: () => Promise<void>; canEdit?: boolean }) {
   type InventoryImportSummary = {
     totalRows: number
@@ -289,9 +293,9 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
       <div className="stack">
         <StatGrid
           stats={[
-            { label: '库存项目', value: `${visibleInventoryRows.length} / ${inventoryRows.length}` },
-            { label: '库存余量', value: ton(tableInventoryTotals.onHandQtyTon) },
-            { label: '未分配', value: ton(tableInventoryTotals.unallocatedQtyTon) },
+            { label: '库存SKU项', value: `${visibleInventoryRows.length} / ${inventoryRows.length}`, onClick: () => scrollToSection('inventory-table-panel') },
+            { label: '账面库存', value: ton(tableInventoryTotals.onHandQtyTon), onClick: () => scrollToSection('inventory-table-panel') },
+            { label: '未分配库存', value: ton(tableInventoryTotals.unallocatedQtyTon), onClick: () => scrollToSection('inventory-table-panel') },
           ]}
         />
         <Message value={message} />
@@ -389,35 +393,36 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
             </form>
           ) : null}
         </Modal>
-        <Panel
-          title="所有仓库 / 产品库存"
-          hint={canEdit ? '库存以系统固定模板整体上传；缺行或空数量会报错，填 0 表示清零' : '当前账号仅可查看库存，不能修改'}
-          actions={(
-            <div className="page-actions">
-              {canEdit ? (
-                <>
-                  <button className="secondary-button" type="button" onClick={() => void downloadTemplate()}><Download size={15} />下载库存模板</button>
-                  <button className="secondary-button" type="button" onClick={() => {
-                    setImportFile(null)
-                    setImportPreview(null)
-                    setShowImportModal(true)
-                  }}><Upload size={15} />上传库存数据</button>
-                </>
-              ) : null}
-              <button
-                className="secondary-button"
-                type="button"
-                disabled={!hasInventoryControls}
-                onClick={() => {
-                  setFilters({ warehouseId: '', productId: '', status: '' })
-                  setSort({ field: 'warehouse', direction: 'asc' })
-                }}
-              >
-                清除筛选
-              </button>
-            </div>
-          )}
-        >
+        <div id="inventory-table-panel">
+          <Panel
+            title="所有仓库 / 产品库存"
+            hint={canEdit ? '库存以系统固定模板整体上传；缺行或空数量会报错，填 0 表示清零' : '当前账号仅可查看库存，不能修改'}
+            actions={(
+              <div className="page-actions">
+                {canEdit ? (
+                  <>
+                    <button className="secondary-button" type="button" onClick={() => void downloadTemplate()}><Download size={15} />下载库存模板</button>
+                    <button className="secondary-button" type="button" onClick={() => {
+                      setImportFile(null)
+                      setImportPreview(null)
+                      setShowImportModal(true)
+                    }}><Upload size={15} />上传库存数据</button>
+                  </>
+                ) : null}
+                <button
+                  className="secondary-button"
+                  type="button"
+                  disabled={!hasInventoryControls}
+                  onClick={() => {
+                    setFilters({ warehouseId: '', productId: '', status: '' })
+                    setSort({ field: 'warehouse', direction: 'asc' })
+                  }}
+                >
+                  清除筛选
+                </button>
+              </div>
+            )}
+          >
           <DataTable
             rows={visibleInventoryRows as unknown as Record<string, unknown>[]}
             controlMode
@@ -501,7 +506,8 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
                 : []),
               ]}
           />
-        </Panel>
+          </Panel>
+        </div>
       </div>
     </Page>
   )

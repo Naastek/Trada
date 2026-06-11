@@ -167,9 +167,9 @@ describe('WarehouseInventoryPage', () => {
     await screen.findByRole('heading', { name: '仓库产品池风险' })
 
     const summary = screen.getByLabelText('仓库库存风险汇总')
-    expect(within(summary).getByText('当前缺口产品池').closest('.coverage-summary-card')).toHaveClass('coverage-summary-card--critical')
-    expect(within(summary).getByText('未来缺口产品池').closest('.coverage-summary-card')).toHaveClass('coverage-summary-card--warning')
-    expect(within(summary).getByText('最早缺货').closest('.coverage-summary-card')).toHaveClass('coverage-summary-card--critical')
+    expect(within(summary).getByText('当前缺口池').closest('.coverage-summary-card')).toHaveClass('coverage-summary-card--critical')
+    expect(within(summary).getByText('未来缺口池').closest('.coverage-summary-card')).toHaveClass('coverage-summary-card--warning')
+    expect(within(summary).getByText('最早缺货日').closest('.coverage-summary-card')).toHaveClass('coverage-summary-card--critical')
 
     const poolPanel = screen.getByRole('heading', { name: '仓库产品池风险' }).closest('section') as HTMLElement
     const skuPanel = screen.getByRole('heading', { name: 'SKU 明细追溯' }).closest('section') as HTMLElement

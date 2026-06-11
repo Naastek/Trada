@@ -4,6 +4,7 @@ type StatCard = {
   tone?: string
   description?: string
   onClick?: () => void
+  actionLabel?: string
 }
 
 export function StatGrid({ stats }: { stats: StatCard[] }) {
@@ -19,7 +20,13 @@ export function StatGrid({ stats }: { stats: StatCard[] }) {
           </>
         )
         return stat.onClick ? (
-          <button className={className} key={stat.label} type="button" onClick={stat.onClick}>
+          <button
+            aria-label={stat.actionLabel ?? `${stat.label}，${String(stat.value)}，查看明细`}
+            className={className}
+            key={stat.label}
+            type="button"
+            onClick={stat.onClick}
+          >
             {content}
           </button>
         ) : (

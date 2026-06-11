@@ -917,7 +917,7 @@ describe('App account management', () => {
               shortageQtyTon: '120.000',
               riskLevel: 'P1',
               reason: '当前库存不足',
-              suggestedAction: '补充未来供应',
+              suggestedAction: '补充船期安排',
               status: 'open',
               rowKey: 'CUST-001::SKU-001',
             },
@@ -1006,7 +1006,7 @@ describe('App account management', () => {
               shortageQtyTon: '120.000',
               riskLevel: 'P1',
               reason: '当前库存不足',
-              suggestedAction: '补充未来供应',
+              suggestedAction: '补充船期安排',
               status: 'open',
               rowKey: 'CUST-001::SKU-001',
             },
@@ -1063,8 +1063,8 @@ describe('App account management', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
-    expect(screen.getByText('有缺口的客户/SKU组合数。点击查看这些组合分别缺在哪个仓。')).toBeInTheDocument()
-    expect(screen.getByText('已录入需求在当前周期内需要供货的总吨数。点击查看客户、SKU、仓库和日期。')).toBeInTheDocument()
+    expect(screen.getByText('当前周期内有缺口的客户/SKU组合数，点击查看分别缺在哪个仓。')).toBeInTheDocument()
+    expect(screen.getByText('当前周期内需要供货的总吨数，点击查看客户、SKU、仓库和日期。')).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: /未处理预警/ }))
 
@@ -1138,11 +1138,11 @@ describe('App account management', () => {
 
     expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
     expect(await screen.findByText('2026/05/18 前入仓')).toBeInTheDocument()
-    expect(within(screen.getByRole('button', { name: /需补客户\/SKU/ })).getByText('0')).toBeInTheDocument()
-    expect(within(screen.getByRole('button', { name: /待安排吨数/ })).getByText('0 吨')).toBeInTheDocument()
-    expect(within(screen.getByRole('button', { name: /最近到仓截止/ })).getByText('不断货')).toBeInTheDocument()
+    expect(within(screen.getByRole('button', { name: /缺口组合/ })).getByText('0')).toBeInTheDocument()
+    expect(within(screen.getByRole('button', { name: /待安排补货/ })).getByText('0 吨')).toBeInTheDocument()
+    expect(within(screen.getByRole('button', { name: /最早入仓截止/ })).getByText('不断货')).toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: /需补客户\/SKU/ }))
+    await userEvent.click(screen.getByRole('button', { name: /缺口组合/ }))
 
     expect((await screen.findAllByRole('heading', { name: '缺口明细' })).length).toBeGreaterThan(0)
     expect(screen.getAllByText('当前周期没有缺口').length).toBeGreaterThan(0)
@@ -1288,7 +1288,7 @@ describe('App account management', () => {
       shortageQtyTon: '60.000',
       riskLevel: 'P1',
       reason: '当前库存不足',
-      suggestedAction: '补充未来供应',
+      suggestedAction: '补充船期安排',
       owner: '计划部',
       status: 'open',
       rowKey: 'CUST-1::PROD-1',
@@ -1339,10 +1339,22 @@ describe('App account management', () => {
     expect(screen.queryByText('负责人')).not.toBeInTheDocument()
     expect(screen.queryByText('下一步动作')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '看原因' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '筛选条件' })).not.toBeInTheDocument()
+    const priorityTable = screen.getByRole('table', { name: '补货优先级' })
+    expect(within(priorityTable).getByRole('button', { name: /到仓截止↑/ })).toBeInTheDocument()
+    expect(within(priorityTable).getByRole('button', { name: '到仓截止筛选' })).toBeInTheDocument()
+    expect(within(priorityTable).getByRole('button', { name: '客户筛选' })).toBeInTheDocument()
+    expect(within(priorityTable).getByRole('button', { name: '状态筛选' })).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: /状态 塔斯汀 土维艺起酥油/i })).toHaveDisplayValue('未处理')
     expect(screen.getByText('到仓截止')).toBeInTheDocument()
     expect(screen.getAllByText('需安排吨数').length).toBeGreaterThan(0)
 
+    await user.click(within(priorityTable).getByRole('button', { name: '状态筛选' }))
+    await user.click(within(screen.getByRole('group', { name: '状态筛选选单' })).getByRole('option', { name: '处理中' }))
+    expect(screen.getByText('状态：处理中')).toBeInTheDocument()
+    expect(within(priorityTable).queryByText('土维艺起酥油')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /状态：处理中/ }))
     await user.selectOptions(screen.getByRole('combobox', { name: /状态 塔斯汀 土维艺起酥油/i }), 'in_progress')
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/shortage-worklist/SHORT-1',
@@ -1354,11 +1366,11 @@ describe('App account management', () => {
 
     await user.click(screen.getByText('土维艺起酥油'))
     const suggestionPanel = (await screen.findByRole('heading', { name: /安排建议：塔斯汀/ })).closest('section') as HTMLElement
-    expect(screen.getByText(/补充未来供应/)).toBeInTheDocument()
+    expect(screen.getByText(/补充船期安排/)).toBeInTheDocument()
     expect(await screen.findByRole('heading', { name: '已覆盖来源' })).toBeInTheDocument()
 
-    await user.click(within(suggestionPanel).getByRole('button', { name: /未来供应/ }))
-    expect(await screen.findByRole('heading', { name: '未来供应' })).toBeInTheDocument()
+    await user.click(within(suggestionPanel).getByRole('button', { name: /船期安排/ }))
+    expect(await screen.findByRole('heading', { name: '船期安排' })).toBeInTheDocument()
     expect(screen.getByText('目标仓：WH-1')).toBeInTheDocument()
   })
 
@@ -1552,9 +1564,9 @@ describe('App account management', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '仓库库存' })).toBeInTheDocument()
-    expect(screen.getByText('当前缺口产品池')).toBeInTheDocument()
-    expect(screen.getByText('未来缺口产品池')).toBeInTheDocument()
-    expect(screen.getByText('受影响客户')).toBeInTheDocument()
+    expect(screen.getByText('当前缺口池')).toBeInTheDocument()
+    expect(screen.getByText('未来缺口池')).toBeInTheDocument()
+    expect(screen.getByText('影响客户数')).toBeInTheDocument()
     expect(await screen.findByText('60 吨窗口缺口')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '只看需处理' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '当前缺口' })).toBeInTheDocument()

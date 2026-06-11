@@ -364,6 +364,10 @@ function remarkText(value: string | null | undefined) {
   return value?.trim() || '-'
 }
 
+function scrollToSection(id: string) {
+  document.getElementById(id)?.scrollIntoView?.({ block: 'start' })
+}
+
 export function FullMatrixPage({
   data,
   user,
@@ -466,6 +470,35 @@ export function FullMatrixPage({
     }
   }, [selected])
 
+  function openFirstMatrixCell(matches: (row: FullMatrixRow, cell: FullMatrixCell) => boolean) {
+    for (const row of rows) {
+      for (const period of periods) {
+        const cell = row.cells[period.key]
+        if (cell && matches(row, cell)) {
+          setSelected({ row, cell })
+          scrollToSection('full-matrix-board')
+          return
+        }
+      }
+    }
+    scrollToSection('full-matrix-board')
+  }
+
+  function openLowestBalanceCell() {
+    let selectedCell: { row: FullMatrixRow; cell: FullMatrixCell } | null = null
+    for (const row of rows) {
+      for (const period of periods) {
+        const cell = row.cells[period.key]
+        if (!cell) continue
+        if (!selectedCell || n(cell.projectedBalanceQtyTon) < n(selectedCell.cell.projectedBalanceQtyTon)) {
+          selectedCell = { row, cell }
+        }
+      }
+    }
+    if (selectedCell) setSelected(selectedCell)
+    scrollToSection('full-matrix-board')
+  }
+
   return (
     <Page
       eyebrow="INSPECTION"
@@ -479,47 +512,52 @@ export function FullMatrixPage({
       <div className="stack">
         <StatGrid
           stats={[
-            { label: '周期', value: periodLabel, description: grain === 'week' ? '周视图' : '日视图' },
-            { label: '组合', value: summary.comboCount, description: matrix.truncated ? `已截取 ${rows.length} / ${matrix.totalRowCount}` : `共 ${matrix.totalRowCount} 个组合` },
-            { label: '风险组合', value: summary.riskComboCount, tone: summary.riskComboCount > 0 ? 'danger' : 'ok' },
-            { label: '高风险', value: summary.p0p1ComboCount, tone: summary.p0p1ComboCount > 0 ? 'danger' : 'ok', description: '紧急/高风险状态' },
-            { label: '最低期末余量', value: summary.lowestProjectedBalanceQtyTon ? `${ton(summary.lowestProjectedBalanceQtyTon)} 吨` : '-', description: '库存+入仓-需求' },
-            { label: '最早断货', value: summary.earliestStockoutDate ? displayDate(summary.earliestStockoutDate) : '不断货' },
+            { label: '观察周期', value: periodLabel, description: grain === 'week' ? '周视图' : '日视图', onClick: () => scrollToSection('full-matrix-filters-panel') },
+            { label: '透视组合', value: summary.comboCount, description: matrix.truncated ? `已截取 ${rows.length} / ${matrix.totalRowCount}` : `共 ${matrix.totalRowCount} 个组合`, onClick: () => scrollToSection('full-matrix-board') },
+            { label: '风险组合', value: summary.riskComboCount, tone: summary.riskComboCount > 0 ? 'danger' : 'ok', onClick: () => {
+              setRiskOnly(true)
+              scrollToSection('full-matrix-board')
+            } },
+            { label: '高风险组合', value: summary.p0p1ComboCount, tone: summary.p0p1ComboCount > 0 ? 'danger' : 'ok', description: '紧急/高风险状态', onClick: () => openFirstMatrixCell((_row, cell) => cell.status === 'critical' || cell.status === 'missing' || cell.riskLevel === 'P0' || cell.riskLevel === 'P1') },
+            { label: '最低期末', value: summary.lowestProjectedBalanceQtyTon ? `${ton(summary.lowestProjectedBalanceQtyTon)} 吨` : '-', description: '库存+入仓-需求', onClick: openLowestBalanceCell },
+            { label: '最早断货', value: summary.earliestStockoutDate ? displayDate(summary.earliestStockoutDate) : '不断货', onClick: () => openFirstMatrixCell((_row, cell) => n(cell.projectedBalanceQtyTon) < 0 || n(cell.shortageQtyTon) > 0) },
           ]}
         />
 
-        <Panel title="筛选" hint={matrix.planPostingMode === 'linear' ? '需求=订单+未接管计划尾段（按周期日速率线性归集），期末余量=库存+入仓-需求' : '需求=订单+未下单计划，期末余量=库存+入仓-需求'}>
-          <div className="full-matrix-filters">
-            <Field label="开始" type="date" value={from} onChange={setFrom} />
-            <Field label="结束" type="date" value={to} onChange={setTo} />
-            <div className="full-matrix-control">
-              <span>颗粒度</span>
-              <SegmentedControl
-                label="颗粒度"
-                value={grain}
-                options={[
-                  { value: 'week', label: '周' },
-                  { value: 'day', label: '日' },
-                ]}
-                onChange={(value) => setGrain(value as 'week' | 'day')}
-              />
+        <div id="full-matrix-filters-panel">
+          <Panel title="筛选" hint={matrix.planPostingMode === 'linear' ? '需求=订单+未接管计划尾段（按周期日速率线性归集），期末余量=库存+入仓-需求' : '需求=订单+未下单计划，期末余量=库存+入仓-需求'}>
+            <div className="full-matrix-filters">
+              <Field label="开始" type="date" value={from} onChange={setFrom} />
+              <Field label="结束" type="date" value={to} onChange={setTo} />
+              <div className="full-matrix-control">
+                <span>颗粒度</span>
+                <SegmentedControl
+                  label="颗粒度"
+                  value={grain}
+                  options={[
+                    { value: 'week', label: '周' },
+                    { value: 'day', label: '日' },
+                  ]}
+                  onChange={(value) => setGrain(value as 'week' | 'day')}
+                />
+              </div>
+              <label className="full-matrix-toggle">
+                <input type="checkbox" checked={riskOnly} onChange={(event) => setRiskOnly(event.target.checked)} />
+                <span>只看风险</span>
+              </label>
+              <MultiSelectField label="客户" values={customerIds} options={customerOptions} onChange={setCustomerIds} />
+              <MultiSelectField label="产品" values={productIds} options={productOptions} onChange={setProductIds} />
+              <MultiSelectField label="大仓" values={warehouseIds} options={warehouseOptions} onChange={setWarehouseIds} />
             </div>
-            <label className="full-matrix-toggle">
-              <input type="checkbox" checked={riskOnly} onChange={(event) => setRiskOnly(event.target.checked)} />
-              <span>只看风险</span>
-            </label>
-            <MultiSelectField label="客户" values={customerIds} options={customerOptions} onChange={setCustomerIds} />
-            <MultiSelectField label="产品" values={productIds} options={productOptions} onChange={setProductIds} />
-            <MultiSelectField label="大仓" values={warehouseIds} options={warehouseOptions} onChange={setWarehouseIds} />
-          </div>
-        </Panel>
+          </Panel>
+        </div>
 
         {loading ? <Skeleton label="全盘透视加载中" /> : null}
         {error ? <ErrorState message={error} /> : null}
         {!loading && !error && rows.length === 0 ? <EmptyState title="暂无可透视组合" /> : null}
 
         {!loading && !error && rows.length > 0 ? (
-          <div className="full-matrix-board">
+          <div className="full-matrix-board" id="full-matrix-board">
             <div className="full-matrix-legend">
               <span className="full-matrix-legend__note">
                 大数字：期初 · 明细：订单 / 计划 / 期末
@@ -716,7 +754,7 @@ export function FullMatrixPage({
                 <BarChart3 size={15} />看库存走势
               </button>
               <button className="secondary-button" type="button" onClick={onOpenShipments}>
-                <Ship size={15} />看未来供应
+                <Ship size={15} />看船期安排
               </button>
             </div>
           </div>

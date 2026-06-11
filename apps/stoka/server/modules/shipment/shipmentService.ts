@@ -102,11 +102,11 @@ function dayCount(value: unknown, fallback: number): number {
 
 function positiveQuantityTon(value: unknown): string {
   if (value === undefined || value === null || String(value).trim() === '') {
-    badRequest('未来供应数量必须大于 0')
+    badRequest('船期安排数量必须大于 0')
   }
   const parsed = Number(value)
   if (!Number.isFinite(parsed) || parsed <= 0) {
-    badRequest('未来供应数量必须大于 0')
+    badRequest('船期安排数量必须大于 0')
   }
   return String(value)
 }
@@ -236,7 +236,7 @@ export async function updateShipment(
 ) {
   const current = await pool.query<Record<string, string | number | null>>('select * from shipments where id = $1', [id])
   const oldValue = current.rows[0]
-  if (!oldValue) notFound('未来供应记录不存在')
+  if (!oldValue) notFound('船期安排记录不存在')
   const nextShipmentCode = optionalText(input.shipmentCode) ?? String(oldValue.shipment_code)
   const merged = {
     shipmentCode: nextShipmentCode,
@@ -347,7 +347,7 @@ export async function notifyShipmentInventoryReminder(
 ) {
   const current = await pool.query<Record<string, unknown>>('select * from shipments where id = $1', [id])
   const oldValue = current.rows[0]
-  if (!oldValue) notFound('未来供应记录不存在')
+  if (!oldValue) notFound('船期安排记录不存在')
   if (oldValue.inventory_reminder_notified_at) {
     return oldValue
   }
@@ -376,7 +376,7 @@ export async function notifyShipmentInventoryReminder(
 export async function deleteShipment(pool: Queryable, userId: string | undefined, id: string) {
   const current = await pool.query<Record<string, unknown>>('select * from shipments where id = $1', [id])
   const oldValue = current.rows[0]
-  if (!oldValue) notFound('未来供应记录不存在')
+  if (!oldValue) notFound('船期安排记录不存在')
   await pool.query('delete from shipments where id = $1', [id])
   await logOperation(pool, {
     userId,

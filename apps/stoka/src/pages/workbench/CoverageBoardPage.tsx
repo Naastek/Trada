@@ -143,7 +143,7 @@ const summaryCopy: Record<SummaryDrillMode, { title: string; label: string; desc
     description: '需要用船期、调拨或库存修正补足的吨数，点击查看仓库补货基准。',
   },
   deadline: {
-    title: '最近到仓截止明细',
+    title: '最早入仓截止明细',
     label: '最早入仓截止',
     description: '最早一条缺口必须入仓的日期，晚于这个日期就会断供。',
   },
@@ -165,7 +165,7 @@ const summaryCopy: Record<SummaryDrillMode, { title: string; label: string; desc
 }
 
 function sourceLabel(sourceType: unknown) {
-  return sourceType === 'shipment' ? '未来供应' : '当前库存'
+  return sourceType === 'shipment' ? '船期安排' : '当前库存'
 }
 
 function shortageInPeriod(row: ShortageWorklistRow, period: { start: string; end: string } | undefined) {
@@ -422,7 +422,7 @@ export function CoverageBoardPage({
           hint="每一行=客户+SKU+目标仓+到仓截止的一条缺口；按到仓截止、风险、缺口吨数排序"
           actions={(
             <button className="secondary-button" type="button" onClick={onOpenShipments}>
-              <Ship size={15} />未来供应
+              <Ship size={15} />船期安排
             </button>
           )}
         >
@@ -556,7 +556,7 @@ export function CoverageBoardPage({
                 <BarChart3 size={15} />库存走势
               </button>
               <button className="secondary-button" type="button" onClick={onOpenShipments}>
-                <Ship size={15} />未来供应
+                <Ship size={15} />船期安排
               </button>
             </div>
             {drillLoading ? <Skeleton label="明细链路加载中" /> : null}

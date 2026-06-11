@@ -114,7 +114,7 @@ describe('filterAndSortShipmentRows', () => {
     expect(visibleRows.map((row) => row.product_id)).toEqual(['SKU-2'])
   })
 
-  it('sorts future supply rows by every derived timeline column', () => {
+  it('sorts ship schedule rows by every derived timeline column', () => {
     const sortBy = (field: ShipmentSortField) => filterAndSortShipmentRows(rows, {
       filters: { supplyCode: '', productId: '', destinationPort: '', warehouseId: '', inboundAvailableDate: '' },
       sort: { field, direction: 'asc' },

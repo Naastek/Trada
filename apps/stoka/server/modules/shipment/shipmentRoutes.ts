@@ -79,7 +79,7 @@ export function createShipmentRoutes() {
   router.post('/shipments/import/preview', ...manage, upload.single('file'), async (request, response, next) => {
     try {
       if (!request.file?.buffer) {
-        response.status(400).json({ message: '请上传已填写未来供应数据文件' })
+        response.status(400).json({ message: '请上传已填写船期安排数据文件' })
         return
       }
       response.json(await previewShipmentImport(request.pool, request.file.buffer))
@@ -90,7 +90,7 @@ export function createShipmentRoutes() {
   router.post('/shipments/import/confirm', ...manage, upload.single('file'), async (request, response, next) => {
     try {
       if (!request.file?.buffer) {
-        response.status(400).json({ message: '请上传已填写未来供应数据文件' })
+        response.status(400).json({ message: '请上传已填写船期安排数据文件' })
         return
       }
       response.json(await withAutomaticCalculation(request, await confirmShipmentImport(request.pool, request.currentUser?.id, request.file.buffer)))
@@ -142,7 +142,7 @@ export function createShipmentRoutes() {
       const ids = Array.isArray(request.body?.ids)
         ? request.body.ids.map((id: unknown) => String(id ?? '').trim()).filter(Boolean)
         : []
-      if (!ids.length) badRequest('请选择要删除的未来供应记录')
+      if (!ids.length) badRequest('请选择要删除的船期安排记录')
       response.json(await withAutomaticCalculation(request, await deleteShipments(request.pool, request.currentUser?.id, ids)))
     } catch (error) {
       next(error)

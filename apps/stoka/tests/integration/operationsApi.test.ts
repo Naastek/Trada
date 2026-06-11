@@ -36,7 +36,7 @@ describe('operations api', () => {
     await agent.get('/api/quotas').expect(404, { message: '接口不存在' })
   })
 
-  it('uses parameter defaults for omitted future supply lead times', async () => {
+  it('uses parameter defaults for omitted ship schedule lead times', async () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -120,7 +120,7 @@ describe('operations api', () => {
       .expect(400)
   })
 
-  it('generates date-based future supply codes without legacy vessel fields', async () => {
+  it('generates date-based ship schedule codes without legacy vessel fields', async () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -150,7 +150,7 @@ describe('operations api', () => {
     expect(second.body.row).not.toHaveProperty('vesselCode')
   })
 
-  it('ignores removed future supply date and status fields in shipment writes', async () => {
+  it('ignores removed ship schedule date and status fields in shipment writes', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -290,7 +290,7 @@ describe('operations api', () => {
     expect(logs.rows[0].count).toBeGreaterThanOrEqual(2)
   })
 
-  it('updates inventory timestamps and keeps explicit future supply codes as the single supply identifier', async () => {
+  it('updates inventory timestamps and keeps explicit ship schedule codes as the single supply identifier', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -386,7 +386,7 @@ describe('operations api', () => {
     expect(result.body.rows.every((row: { vesselCode?: unknown }) => !('vesselCode' in row))).toBe(true)
   })
 
-  it('bulk deletes selected future supply records', async () => {
+  it('bulk deletes selected ship schedule records', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -404,7 +404,7 @@ describe('operations api', () => {
         .expect(201)
     }
 
-    await agent.post('/api/shipments/bulk-delete').send({ ids: [] }).expect(400, { message: '请选择要删除的未来供应记录' })
+    await agent.post('/api/shipments/bulk-delete').send({ ids: [] }).expect(400, { message: '请选择要删除的船期安排记录' })
 
     const deleted = await agent
       .post('/api/shipments/bulk-delete')

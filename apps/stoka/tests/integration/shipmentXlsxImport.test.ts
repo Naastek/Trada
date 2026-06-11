@@ -37,7 +37,7 @@ function visibleHeaders(sheet: ExcelJS.Worksheet) {
 
 async function shipmentWorkbook(rows: unknown[][]): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook()
-  const sheet = workbook.addWorksheet('未来供应')
+  const sheet = workbook.addWorksheet('船期安排')
   sheet.addRow([
     '供应编号',
     '到港港口',
@@ -80,7 +80,7 @@ describe('shipment xlsx import', () => {
     }
   })
 
-  it('downloads future supply templates without removed date or status fields', async () => {
+  it('downloads ship schedule templates without removed date or status fields', async () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -103,7 +103,7 @@ describe('shipment xlsx import', () => {
     ])
   })
 
-  it('downloads future supply templates with port and warehouse dropdowns plus port-driven warehouse formulas', async () => {
+  it('downloads ship schedule templates with port and warehouse dropdowns plus port-driven warehouse formulas', async () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -122,10 +122,10 @@ describe('shipment xlsx import', () => {
     const response = await agent.get('/api/shipments/template').buffer(true).parse(parseBinary).expect(200)
     const workbook = await loadWorkbook(response.body)
     const sheet = workbook.worksheets[0]!
-    const optionsSheet = workbook.getWorksheet('未来供应选项')
+    const optionsSheet = workbook.getWorksheet('船期安排选项')
 
     expect(optionsSheet).toBeDefined()
-    if (!optionsSheet) throw new Error('未来供应选项工作表不存在')
+    if (!optionsSheet) throw new Error('船期安排选项工作表不存在')
     expect(optionsSheet?.state).toBe('veryHidden')
     expect([optionsSheet.getCell('A1').value, optionsSheet.getCell('B1').value]).toEqual(['到港港口', '目标仓库'])
     const optionPorts = Array.from({ length: optionsSheet.rowCount }, (_, index) => optionsSheet.getCell(index + 1, 1).value)
@@ -133,9 +133,9 @@ describe('shipment xlsx import', () => {
     expect(optionPorts).toContain('上海')
     expect(optionWarehouses).toContain('上海仓')
     expect(sheet.getCell('B2').dataValidation).toMatchObject({ type: 'list', allowBlank: true })
-    expect(String(sheet.getCell('B2').dataValidation?.formulae?.[0])).toContain("'未来供应选项'!$A$2:$A$")
+    expect(String(sheet.getCell('B2').dataValidation?.formulae?.[0])).toContain("'船期安排选项'!$A$2:$A$")
     expect(sheet.getCell('C2').dataValidation).toMatchObject({ type: 'list', allowBlank: true })
-    expect(String(sheet.getCell('C2').dataValidation?.formulae?.[0])).toContain("'未来供应选项'!$B$2:$B$")
+    expect(String(sheet.getCell('C2').dataValidation?.formulae?.[0])).toContain("'船期安排选项'!$B$2:$B$")
     expect(sheet.getCell('C2').value).toMatchObject({
       formula: expect.stringContaining('VLOOKUP(B2'),
       result: '上海仓',
@@ -211,7 +211,7 @@ describe('shipment xlsx import', () => {
     expect(duplicateRows).toHaveLength(1)
   })
 
-  it('creates and updates future supply rows from the unified xlsx template', async () => {
+  it('creates and updates ship schedule rows from the unified xlsx template', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -288,7 +288,7 @@ describe('shipment xlsx import', () => {
     expect(rows.rows[1].remark).toBe('新增')
   })
 
-  it('round-trips downloaded future supply data by hidden product id when product names duplicate', async () => {
+  it('round-trips downloaded ship schedule data by hidden product id when product names duplicate', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
     await pool.query(
@@ -341,7 +341,7 @@ describe('shipment xlsx import', () => {
     expect(updated.rows[0].remark).toBe('隐藏 ID 回传')
   })
 
-  it('uses the business key to avoid duplicate future supply rows when supply id is blank', async () => {
+  it('uses the business key to avoid duplicate ship schedule rows when supply id is blank', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -394,7 +394,7 @@ describe('shipment xlsx import', () => {
     expect(rows.rows[0].remark).toBe('按业务键覆盖')
   })
 
-  it('imports future supply rows when a unique port is selected and warehouse is left for formula fill', async () => {
+  it('imports ship schedule rows when a unique port is selected and warehouse is left for formula fill', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 

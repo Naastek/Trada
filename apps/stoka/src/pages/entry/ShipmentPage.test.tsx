@@ -68,11 +68,11 @@ describe('ShipmentPage', () => {
     vi.restoreAllMocks()
   })
 
-  it('shows only active future supply timing fields in the modal', async () => {
+  it('shows only active ship schedule timing fields in the modal', async () => {
     const user = userEvent.setup()
     render(<ShipmentPage data={data} reload={vi.fn(async () => undefined)} />)
 
-    await user.click(screen.getByRole('button', { name: '新增未来供应' }))
+    await user.click(screen.getByRole('button', { name: '新增船期安排' }))
 
     expect(screen.queryByLabelText('上游准备天数')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('海运天数')).not.toBeInTheDocument()
@@ -93,7 +93,7 @@ describe('ShipmentPage', () => {
     expect(screen.queryByLabelText('ATA')).not.toBeInTheDocument()
   })
 
-  it('uses Chinese date headings in the future supply table', () => {
+  it('uses Chinese date headings in the ship schedule table', () => {
     render(<ShipmentPage data={data} reload={vi.fn(async () => undefined)} />)
 
     expect(screen.getByRole('button', { name: '供应编号' })).toBeInTheDocument()
@@ -109,7 +109,7 @@ describe('ShipmentPage', () => {
     expect(screen.queryByRole('button', { name: 'ETA' })).not.toBeInTheDocument()
   })
 
-  it('opens future supply filters from their column filter buttons and makes every data column sortable', async () => {
+  it('opens ship schedule filters from their column filter buttons and makes every data column sortable', async () => {
     const user = userEvent.setup()
 
     render(<ShipmentPage data={data} reload={vi.fn(async () => undefined)} />)
@@ -173,24 +173,24 @@ describe('ShipmentPage', () => {
     }
   })
 
-  it('adds future supply template download and upload controls without removing single-row editing', async () => {
+  it('adds ship schedule template download and upload controls without removing single-row editing', async () => {
     const user = userEvent.setup()
     render(<ShipmentPage data={data} reload={vi.fn(async () => undefined)} />)
 
     expect(screen.queryByRole('link', { name: '下载模板' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '下载模板' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '上传数据' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '新增未来供应' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '新增船期安排' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '编辑' })).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: '上传数据' }))
 
-    const dialog = await screen.findByRole('dialog', { name: '上传未来供应数据' })
-    expect(within(dialog).getByLabelText('已填写未来供应数据文件')).toHaveAttribute('accept', '.xlsx')
-    expect(within(dialog).getByRole('button', { name: '预检未来供应数据' })).toBeDisabled()
+    const dialog = await screen.findByRole('dialog', { name: '上传船期安排数据' })
+    expect(within(dialog).getByLabelText('已填写船期安排数据文件')).toHaveAttribute('accept', '.xlsx')
+    expect(within(dialog).getByRole('button', { name: '预检船期安排数据' })).toBeDisabled()
   })
 
-  it('confirms future supply xlsx sync with the Stoka dialog before uploading', async () => {
+  it('confirms shipment xlsx sync with the Stoka dialog before uploading', async () => {
     const fetchMock = vi.fn(async (url: RequestInfo | URL) => {
       const href = String(url)
       if (href.includes('/api/shipments/import/preview')) {
@@ -223,18 +223,18 @@ describe('ShipmentPage', () => {
     render(<ShipmentPage data={data} reload={reload} />)
 
     await user.click(screen.getByRole('button', { name: '上传数据' }))
-    const dialog = await screen.findByRole('dialog', { name: '上传未来供应数据' })
+    const dialog = await screen.findByRole('dialog', { name: '上传船期安排数据' })
     const file = new File(['xlsx'], 'shipments.xlsx', {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     })
-    await user.upload(within(dialog).getByLabelText('已填写未来供应数据文件'), file)
-    await user.click(within(dialog).getByRole('button', { name: '预检未来供应数据' }))
+    await user.upload(within(dialog).getByLabelText('已填写船期安排数据文件'), file)
+    await user.click(within(dialog).getByRole('button', { name: '预检船期安排数据' }))
 
     expect(await within(dialog).findByText('导入：')).toBeInTheDocument()
     await user.click(within(dialog).getByRole('button', { name: '确认同步' }))
 
-    const confirmDialog = await screen.findByRole('dialog', { name: '确认同步未来供应' })
-    expect(within(confirmDialog).getByText('确认同步 12 条未来供应记录？')).toBeInTheDocument()
+    const confirmDialog = await screen.findByRole('dialog', { name: '确认同步船期安排' })
+    expect(within(confirmDialog).getByText('确认同步 12 条船期安排记录？')).toBeInTheDocument()
     expect(browserConfirm).not.toHaveBeenCalled()
     expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining('/api/shipments/import/confirm'), expect.anything())
 
@@ -244,7 +244,7 @@ describe('ShipmentPage', () => {
       expect(fetchMock).toHaveBeenCalledWith('/api/shipments/import/confirm', expect.objectContaining({ method: 'POST' }))
     })
     expect(reload).toHaveBeenCalledTimes(1)
-    expect(screen.queryByRole('dialog', { name: '上传未来供应数据' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: '上传船期安排数据' })).not.toBeInTheDocument()
   })
 
   it('shows due warehouse arrival reminders until a user confirms inventory notification', async () => {
@@ -310,7 +310,7 @@ describe('ShipmentPage', () => {
     expect(screen.getByRole('row', { name: /SHIP-001.*土维艺起酥油/ })).toHaveClass('table-row--inbound-ready')
   })
 
-  it('deletes a future supply row through the Stoka confirmation dialog', async () => {
+  it('deletes a ship schedule row through the Stoka confirmation dialog', async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ row: { id: 'SHIP-001', deleted: true } }), {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
@@ -328,8 +328,8 @@ describe('ShipmentPage', () => {
 
     const shipmentRow = screen.getByRole('row', { name: /SHIP-001/ })
     await user.click(within(shipmentRow).getByRole('button', { name: '删除' }))
-    const confirmDialog = await screen.findByRole('dialog', { name: '确认删除未来供应' })
-    expect(within(confirmDialog).getByText('确认删除这条未来供应记录？')).toBeInTheDocument()
+    const confirmDialog = await screen.findByRole('dialog', { name: '确认删除船期安排' })
+    expect(within(confirmDialog).getByText('确认删除这条船期安排记录？')).toBeInTheDocument()
     await user.click(within(confirmDialog).getByRole('button', { name: '删除记录' }))
 
     await waitFor(() => {
@@ -340,10 +340,10 @@ describe('ShipmentPage', () => {
       })
     })
     expect(reload).toHaveBeenCalledTimes(1)
-    expect(screen.queryByRole('dialog', { name: '确认删除未来供应' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: '确认删除船期安排' })).not.toBeInTheDocument()
   })
 
-  it('bulk deletes selected future supply rows through the Stoka confirmation dialog', async () => {
+  it('bulk deletes selected ship schedule rows through the Stoka confirmation dialog', async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ deletedCount: 2 }), {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
@@ -359,18 +359,18 @@ describe('ShipmentPage', () => {
 
     render(<ShipmentPage data={{ ...data, shipments }} reload={reload} />)
 
-    const bulkDelete = screen.getByRole('button', { name: '删除所选未来供应' })
+    const bulkDelete = screen.getByRole('button', { name: '删除所选船期安排' })
     expect(bulkDelete).toBeDisabled()
 
-    await user.click(screen.getByRole('checkbox', { name: '选择未来供应 SHIP-001' }))
-    await user.click(screen.getByRole('checkbox', { name: '选择未来供应 SHIP-002' }))
+    await user.click(screen.getByRole('checkbox', { name: '选择船期安排 SHIP-001' }))
+    await user.click(screen.getByRole('checkbox', { name: '选择船期安排 SHIP-002' }))
 
     expect(screen.getByText('已选择 2 / 3 条')).toBeInTheDocument()
     expect(bulkDelete).not.toBeDisabled()
 
     await user.click(bulkDelete)
-    const confirmDialog = await screen.findByRole('dialog', { name: '确认批量删除未来供应' })
-    expect(within(confirmDialog).getByText('确认删除 2 条未来供应记录？')).toBeInTheDocument()
+    const confirmDialog = await screen.findByRole('dialog', { name: '确认批量删除船期安排' })
+    expect(within(confirmDialog).getByText('确认删除 2 条船期安排记录？')).toBeInTheDocument()
     await user.click(within(confirmDialog).getByRole('button', { name: '删除所选' }))
 
     await waitFor(() => {
@@ -400,7 +400,7 @@ describe('ShipmentPage', () => {
     expect(screen.getByRole('row', { name: /SHIP-001.*土维艺起酥油/ })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '下载模板' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '上传数据' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '新增未来供应' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '新增船期安排' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '编辑' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '删除' })).not.toBeInTheDocument()
     expect(screen.queryByRole('dialog', { name: '入仓可发货提醒' })).not.toBeInTheDocument()

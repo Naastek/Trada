@@ -207,6 +207,10 @@ function findStockoutWindows(points: TrendPoint[]): StockoutWindow[] {
   return windows
 }
 
+function scrollToSection(id: string) {
+  document.getElementById(id)?.scrollIntoView?.({ block: 'start' })
+}
+
 export function InventoryTimelinePage({ data, initialContext }: { data: AppData; initialContext: CoverageContext }) {
   const defaultProductId = initialContext.productId ?? data.products.find((row) => row.status === 'active')?.id ?? ''
   const [customerId, setCustomerId] = useState(initialContext.customerId ?? '')
@@ -376,6 +380,29 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
     setTo(initialContext.to ?? addDays(todayLocalDate(), 30))
   }, [defaultProductId, initialContext])
 
+  function selectTrendPoint(index: number | null) {
+    if (index !== null && index >= 0) setActivePointIndex(index)
+    scrollToSection('sku-trend-chart')
+  }
+
+  function selectFirstTrendPoint(matches: (point: TrendPoint) => boolean) {
+    const points = trend?.points ?? []
+    const index = points.findIndex(matches)
+    selectTrendPoint(index >= 0 ? index : selectedPointIndex)
+  }
+
+  function selectMinBalancePoint() {
+    const points = trend?.points ?? []
+    if (points.length === 0) {
+      selectTrendPoint(null)
+      return
+    }
+    const index = points.reduce((bestIndex, point, index) => (
+      n(point.inventoryBalanceQtyTon) < n(points[bestIndex].inventoryBalanceQtyTon) ? index : bestIndex
+    ), 0)
+    selectTrendPoint(index)
+  }
+
   return (
     <Page
       eyebrow="INSPECTION"
@@ -387,12 +414,12 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
         <Message value={trend?.openingInventoryWarning ?? ''} />
         <StatGrid
           stats={[
-            { label: '期初库存', value: `${ton(trend?.openingInventoryQtyTon)} 吨` },
-            { label: '预计入仓', value: `${ton(trendSummary.inbound)} 吨` },
-            { label: '客户订单', value: `${ton(trendSummary.orders)} 吨` },
-            { label: '最早断货日', value: trendSummary.firstStockout ? displayDate(trendSummary.firstStockout.date) : '不断货', tone: trendSummary.firstStockout ? 'danger' : 'ok' },
-            { label: '最低余量', value: `${ton(trendSummary.minBalance)} 吨`, tone: trendSummary.minBalance < 0 ? 'danger' : 'ok' },
-            { label: '期末余量', value: `${ton(trendSummary.endingBalance)} 吨`, tone: trendSummary.endingBalance < 0 ? 'danger' : 'ok' },
+            { label: '期初库存', value: `${ton(trend?.openingInventoryQtyTon)} 吨`, onClick: () => selectTrendPoint(0) },
+            { label: '窗口入仓', value: `${ton(trendSummary.inbound)} 吨`, onClick: () => selectFirstTrendPoint((point) => n(point.inboundQtyTon) > 0) },
+            { label: '订单需求', value: `${ton(trendSummary.orders)} 吨`, onClick: () => selectFirstTrendPoint((point) => n(point.customerOrderQtyTon) > 0) },
+            { label: '最早断货', value: trendSummary.firstStockout ? displayDate(trendSummary.firstStockout.date) : '不断货', tone: trendSummary.firstStockout ? 'danger' : 'ok', onClick: () => selectFirstTrendPoint((point) => n(point.inventoryBalanceQtyTon) < 0) },
+            { label: '最低库存', value: `${ton(trendSummary.minBalance)} 吨`, tone: trendSummary.minBalance < 0 ? 'danger' : 'ok', onClick: selectMinBalancePoint },
+            { label: '期末库存', value: `${ton(trendSummary.endingBalance)} 吨`, tone: trendSummary.endingBalance < 0 ? 'danger' : 'ok', onClick: () => selectTrendPoint((trend?.points.length ?? 0) > 0 ? (trend?.points.length ?? 1) - 1 : null) },
           ]}
         />
         <Panel title="筛选条件" hint="调整筛选后自动刷新走势">
@@ -422,12 +449,13 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
             <Field label="结束日期" type="date" value={to} onChange={setTo} />
           </div>
         </Panel>
-        <Panel
-          title="单 SKU 供货走势"
-          hint={trendSummary.firstStockout
-            ? `${productName(data, productId)} 预计 ${displayDate(trendSummary.firstStockout.date)} 起库存为负，需在此前补货入仓`
-            : `${productName(data, productId)} 所选周期内预测库存余量未跌破 0`}
-        >
+        <div id="sku-trend-chart">
+          <Panel
+            title="单 SKU 供货走势"
+            hint={trendSummary.firstStockout
+              ? `${productName(data, productId)} 预计 ${displayDate(trendSummary.firstStockout.date)} 起库存为负，需在此前补货入仓`
+              : `${productName(data, productId)} 所选周期内预测库存余量未跌破 0`}
+          >
           <div className="trend-chart-layout">
             <svg
               aria-label="库存走势交互图"
@@ -606,7 +634,8 @@ export function InventoryTimelinePage({ data, initialContext }: { data: AppData;
               ))}
             </div>
           ) : null}
-        </Panel>
+          </Panel>
+        </div>
         <Panel
           title="库存变更总表"
           hint={`显示 ${trendTableRows.length} ${trendTableMode === 'day' ? '天' : '周'}`}

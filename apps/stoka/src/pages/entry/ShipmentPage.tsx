@@ -299,7 +299,7 @@ export function ShipmentPage({
       }
       await reload()
       setShowModal(false)
-      setMessage(editingId ? '未来供应已更新' : '未来供应已新增')
+      setMessage(editingId ? '船期安排已更新' : '船期安排已新增')
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '保存失败')
     }
@@ -308,8 +308,8 @@ export function ShipmentPage({
   async function deleteRow(id: string) {
     setMessage('')
     const confirmed = await confirm({
-      title: '确认删除未来供应',
-      message: '确认删除这条未来供应记录？',
+      title: '确认删除船期安排',
+      message: '确认删除这条船期安排记录？',
       confirmLabel: '删除记录',
     })
     if (!confirmed) return
@@ -317,7 +317,7 @@ export function ShipmentPage({
       await deleteJson(`/api/shipments/${id}`)
       await reload()
       setSelectedShipmentIds((current) => current.filter((selectedId) => selectedId !== id))
-      setMessage('未来供应记录已删除')
+      setMessage('船期安排记录已删除')
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '删除失败')
     }
@@ -326,9 +326,9 @@ export function ShipmentPage({
   async function bulkDeleteRows() {
     if (!selectedVisibleShipmentIds.length) return
     const confirmed = await confirm({
-      title: '确认批量删除未来供应',
-      message: `确认删除 ${selectedVisibleShipmentIds.length} 条未来供应记录？`,
-      impact: ['删除后这些未来供应将不再参与库存覆盖和补货计算。'],
+      title: '确认批量删除船期安排',
+      message: `确认删除 ${selectedVisibleShipmentIds.length} 条船期安排记录？`,
+      impact: ['删除后这些船期安排将不再参与库存覆盖和补货计算。'],
       confirmLabel: '删除所选',
     })
     if (!confirmed) return
@@ -341,7 +341,7 @@ export function ShipmentPage({
       })
       await reload()
       setSelectedShipmentIds([])
-      setMessage(`已删除 ${result.deletedCount} 条未来供应记录`)
+      setMessage(`已删除 ${result.deletedCount} 条船期安排记录`)
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '批量删除失败')
     } finally {
@@ -384,7 +384,7 @@ export function ShipmentPage({
     try {
       await downloadXlsx('/api/shipments/template', 'stoka-shipment-template.xlsx')
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : '下载未来供应模板失败')
+      setMessage(error instanceof Error ? error.message : '下载船期安排模板失败')
     }
   }
 
@@ -401,7 +401,7 @@ export function ShipmentPage({
         body: importFormData(),
       }))
     } catch (error) {
-      setImportMessage(error instanceof Error ? error.message : '未来供应数据预检失败')
+      setImportMessage(error instanceof Error ? error.message : '船期安排数据预检失败')
     } finally {
       setImportBusy(false)
     }
@@ -410,9 +410,9 @@ export function ShipmentPage({
   async function confirmImport() {
     if (!importFile || !importPreview || importPreview.summary.errorRows > 0) return
     const confirmed = await confirm({
-      title: '确认同步未来供应',
-      message: `确认同步 ${importPreview.summary.importRows} 条未来供应记录？`,
-      impact: ['确认后会写入未来供应，并立即刷新库存覆盖和补货计算。'],
+      title: '确认同步船期安排',
+      message: `确认同步 ${importPreview.summary.importRows} 条船期安排记录？`,
+      impact: ['确认后会写入船期安排，并立即刷新库存覆盖和补货计算。'],
       confirmLabel: '确认同步',
     })
     if (!confirmed) return
@@ -429,9 +429,9 @@ export function ShipmentPage({
       setImportFile(null)
       setImportPreview(null)
       setImportMessage('')
-      setMessage(`未来供应数据已同步：新增 ${result.summary.createRows} 条，更新 ${result.summary.updateRows} 条`)
+      setMessage(`船期安排数据已同步：新增 ${result.summary.createRows} 条，更新 ${result.summary.updateRows} 条`)
     } catch (error) {
-      setImportMessage(error instanceof Error ? error.message : '未来供应数据同步失败')
+      setImportMessage(error instanceof Error ? error.message : '船期安排数据同步失败')
     } finally {
       setImportBusy(false)
     }
@@ -440,7 +440,7 @@ export function ShipmentPage({
   return (
     <Page
       eyebrow="NEW SUPPLY"
-      title="未来供应"
+      title="船期安排"
     >
       <div className="stack">
         <Message value={message} />
@@ -470,7 +470,7 @@ export function ShipmentPage({
             </section>
           </div>
         ) : null}
-        <Modal title={editingId ? '编辑未来供应' : '新增未来供应'} open={showModal} onClose={() => setShowModal(false)}>
+        <Modal title={editingId ? '编辑船期安排' : '新增船期安排'} open={showModal} onClose={() => setShowModal(false)}>
           <form className="form-grid" onSubmit={(event) => void submit(event)}>
             <SelectField label="到港港口" required value={form.destinationPort} onChange={selectDestinationPort} options={destinationPortFormOptions.map((portName) => ({ value: portName, label: portName }))} />
             <SelectField label="目标仓库" required value={form.targetWarehouseId} onChange={selectTargetWarehouse} options={includeSelectedById(warehouseOptions, data.warehouses, form.targetWarehouseId).map((row) => ({ value: row.id, label: formatWarehouseName(row) }))} />
@@ -511,15 +511,15 @@ export function ShipmentPage({
             <Field label="港口运输入仓天数" type="number" value={form.portToWarehouseDays} onChange={(portToWarehouseDays) => setForm({ ...form, portToWarehouseDays })} />
             <Field label="备注" value={form.remark} onChange={(remark) => setForm({ ...form, remark })} />
             <div className="form-actions">
-              <button className="primary-button">保存未来供应</button>
+              <button className="primary-button">保存船期安排</button>
               <button className="secondary-button" type="button" onClick={() => setShowModal(false)}>取消</button>
             </div>
           </form>
         </Modal>
-        <Modal title="上传未来供应数据" open={showImportModal} onClose={() => setShowImportModal(false)}>
+        <Modal title="上传船期安排数据" open={showImportModal} onClose={() => setShowImportModal(false)}>
           <form className="form-grid" onSubmit={(event) => void previewImport(event)}>
             <label className="field">
-              <span>已填写未来供应数据文件</span>
+              <span>已填写船期安排数据文件</span>
               <input
                 type="file"
                 accept=".xlsx"
@@ -530,7 +530,7 @@ export function ShipmentPage({
                 }}
               />
             </label>
-            <div className="form-summary">{importFile ? importFile.name : '请选择按未来供应模板填写后的 XLSX 文件'}</div>
+            <div className="form-summary">{importFile ? importFile.name : '请选择按船期安排模板填写后的 XLSX 文件'}</div>
             <Message value={importMessage} />
             {importPreview ? (
               <div className="form-summary inventory-import-summary">
@@ -550,7 +550,7 @@ export function ShipmentPage({
               </div>
             ) : null}
             <div className="form-actions">
-              <button className="secondary-button" type="submit" disabled={!importFile || importBusy}>预检未来供应数据</button>
+              <button className="secondary-button" type="submit" disabled={!importFile || importBusy}>预检船期安排数据</button>
               <button
                 className="primary-button"
                 type="button"
@@ -565,7 +565,7 @@ export function ShipmentPage({
         </Modal>
         {confirmDialog}
         <Panel
-          title="未来供应列表"
+          title="船期安排列表"
           hint={`显示 ${visibleShipmentRows.length} / ${shipmentRows.length} 条 · 总供量 ${ton(tableShipmentTotals)} 吨`}
           actions={(
             <div className="page-actions">
@@ -597,7 +597,7 @@ export function ShipmentPage({
                 清除筛选
               </button>
               {canEdit ? (
-                <button className="primary-button" type="button" onClick={openCreate}><Plus size={15} />新增未来供应</button>
+                <button className="primary-button" type="button" onClick={openCreate}><Plus size={15} />新增船期安排</button>
               ) : null}
             </div>
           )}
@@ -609,7 +609,7 @@ export function ShipmentPage({
             onSort={(field) => setSort((prev) => nextTableSort(prev, field as ShipmentSortField))}
             bulkSelection={canEdit
               ? {
-                  selectAllLabel: '选择全部未来供应',
+                  selectAllLabel: '选择全部船期安排',
                   selectedCount: selectedVisibleShipmentIds.length,
                   totalCount: visibleShipmentIds.length,
                   allSelected: allVisibleSelected,
@@ -617,7 +617,7 @@ export function ShipmentPage({
                   onToggleAll: toggleAllShipments,
                   actions: [{
                     key: 'delete-shipments',
-                    label: '删除所选未来供应',
+                    label: '删除所选船期安排',
                     icon: <Trash2 size={15} />,
                     variant: 'danger',
                     disabled: !selectedVisibleShipmentIds.length || bulkDeleting,
@@ -647,7 +647,7 @@ export function ShipmentPage({
                         <input
                           className="row-checkbox"
                           type="checkbox"
-                          aria-label={`选择未来供应 ${shipment.shipment_code || shipment.id}`}
+                          aria-label={`选择船期安排 ${shipment.shipment_code || shipment.id}`}
                           checked={selectedShipmentIdSet.has(shipment.id)}
                           disabled={bulkDeleting}
                           onChange={() => toggleShipmentSelection(shipment.id)}

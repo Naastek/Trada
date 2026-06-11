@@ -82,6 +82,10 @@ function demandCustomerList(row: WarehouseInventoryRow) {
     .join(' / ') || '-'
 }
 
+function scrollToSection(id: string) {
+  document.getElementById(id)?.scrollIntoView?.({ block: 'start' })
+}
+
 export function WarehouseInventoryPage() {
   const [today, setToday] = useState(todayLocalDate())
   const [horizonDays, setHorizonDays] = useState('90')
@@ -156,6 +160,18 @@ export function WarehouseInventoryPage() {
     : 'covered'
   const affectedCustomerTone: VisualRiskTone = summary.affectedCustomerCount > 0 ? nearestShortageTone : 'covered'
 
+  function filteredPoolsForSummary() {
+    return (overview?.pools ?? [])
+      .filter((row) => !warehouseFilter || row.warehouseId === warehouseFilter)
+      .sort(riskSort)
+  }
+
+  function selectPoolForSummary(matches: (row: WarehouseInventoryPoolRow) => boolean) {
+    const pool = filteredPoolsForSummary().find(matches) ?? filteredPoolsForSummary()[0]
+    if (pool) setSelectedPoolId(pool.id)
+    scrollToSection('warehouse-pool-detail-panel')
+  }
+
   return (
     <Page
       eyebrow="WAREHOUSE"
@@ -192,26 +208,54 @@ export function WarehouseInventoryPage() {
           </div>
         </Panel>
         <div className="coverage-summary-grid" aria-label="仓库库存风险汇总">
-          <div className={cardToneClass('coverage-summary-card', shortageSummaryTone)}>
-            <span>当前缺口产品池</span>
+          <button
+            className={cardToneClass('coverage-summary-card', shortageSummaryTone)}
+            type="button"
+            onClick={() => {
+              setRiskFilter('critical')
+              scrollToSection('warehouse-pool-risk-panel')
+            }}
+          >
+            <span>当前缺口池</span>
             <strong>{summary.currentShortageCount}</strong>
             <small>{ton(summary.currentShortageQtyTon)} 吨待补</small>
-          </div>
-          <div className={cardToneClass('coverage-summary-card', futureSummaryTone)}>
-            <span>未来缺口产品池</span>
+          </button>
+          <button
+            className={cardToneClass('coverage-summary-card', futureSummaryTone)}
+            type="button"
+            onClick={() => {
+              setRiskFilter('warning')
+              scrollToSection('warehouse-pool-risk-panel')
+            }}
+          >
+            <span>未来缺口池</span>
             <strong>{summary.futureShortageCount}</strong>
             <small>{ton(summary.futureShortageQtyTon)} 吨窗口缺口</small>
-          </div>
-          <div className={cardToneClass('coverage-summary-card', nearestShortageTone)}>
-            <span>最早缺货</span>
+          </button>
+          <button
+            className={cardToneClass('coverage-summary-card', nearestShortageTone)}
+            type="button"
+            onClick={() => {
+              setRiskFilter('actionable')
+              selectPoolForSummary((pool) => pool.nearestShortageDate === summary.earliestShortageDate)
+            }}
+          >
+            <span>最早缺货日</span>
             <strong>{summary.earliestShortageDate ? displayDate(summary.earliestShortageDate) : '不断货'}</strong>
             <small>按仓库 + 产品系列池统计</small>
-          </div>
-          <div className={cardToneClass('coverage-summary-card', affectedCustomerTone)}>
-            <span>受影响客户</span>
+          </button>
+          <button
+            className={cardToneClass('coverage-summary-card', affectedCustomerTone)}
+            type="button"
+            onClick={() => {
+              setRiskFilter('actionable')
+              selectPoolForSummary((pool) => pool.affectedCustomerCount > 0)
+            }}
+          >
+            <span>影响客户数</span>
             <strong>{summary.affectedCustomerCount}</strong>
             <small>供应和备选覆盖后仍有缺口</small>
-          </div>
+          </button>
         </div>
         <div className="workbench-toolbar">
           <div className="lens-switch" role="tablist" aria-label="风险筛选">
@@ -228,6 +272,7 @@ export function WarehouseInventoryPage() {
           </div>
           <span className="form-summary">当前显示 {pools.length} 个产品池 / {rows.length} 条 SKU 明细</span>
         </div>
+        <div id="warehouse-pool-risk-panel">
         <Panel title="仓库产品池风险" hint="点行查看处理建议和客户需求；备选覆盖 SKU 来自客户正在供应的主要产品和已指定的同类备选产品">
           <DataTable
             rows={pools as unknown as Record<string, unknown>[]}
@@ -265,7 +310,9 @@ export function WarehouseInventoryPage() {
             ]}
           />
         </Panel>
+        </div>
         {selectedPool ? (
+          <div id="warehouse-pool-detail-panel">
           <Panel title={`${selectedPool.warehouseName} / ${selectedPool.productFamily} 处理建议`} hint={selectedPool.suggestedAction}>
             <div className="drawer-metrics">
               <div className={cardToneClass('drawer-metric', Number(selectedPool.currentShortageQtyTon) > 0 ? 'critical' : 'covered')}><span>当前缺口</span><strong>{ton(selectedPool.currentShortageQtyTon)} 吨</strong></div>
@@ -293,6 +340,7 @@ export function WarehouseInventoryPage() {
               ]}
             />
           </Panel>
+          </div>
         ) : null}
         <Panel title="SKU 明细追溯" hint="库存、船期和分配仍按具体 SKU 记录；这里用于追溯产品池内每个 SKU 的库存和客户需求">
           <DataTable
