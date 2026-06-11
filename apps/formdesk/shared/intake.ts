@@ -19,6 +19,10 @@ function matchValue(source: string, pattern: RegExp): string {
   return source.match(pattern)?.[1]?.trim() ?? ''
 }
 
+function compactFieldValue(value: string): string {
+  return value.replace(/\s+/g, '').trim()
+}
+
 const knownFieldLabels = [
   '客户',
   '产品',
@@ -119,6 +123,8 @@ export function parseRawInput(rawInput: string): ParsedRawInput {
   const compact = rawInput.replace(/\s+/g, ' ').trim()
   const labeledDate = matchLabeledField(rawInput, ['日期'])
   const labeledPickupDate = matchLabeledField(rawInput, ['提货日期'])
+  const labeledCustomer = matchLabeledField(rawInput, ['客户'])
+  const labeledProduct = matchLabeledField(rawInput, ['产品'])
   const labeledRoute = matchLabeledField(rawInput, ['起止地'])
   const labeledShipmentQuantity = matchLabeledField(rawInput, ['装运数量'])
   const labeledVehicleNumber = matchLabeledField(rawInput, ['车号', '车牌', '车辆', '汽车号'])
@@ -130,29 +136,31 @@ export function parseRawInput(rawInput: string): ParsedRawInput {
   const labeledContractNumber = matchLabeledField(rawInput, ['合同', '合同号', '合同编号'])
   const labeledNotes = matchLabeledField(rawInput, ['备注'])
   const loadedQuantity = matchLoadedQuantity(rawInput)
+  const dateSource = compactFieldValue(labeledDate ?? labeledPickupDate ?? compact)
   const date =
-    matchValue(labeledDate ?? labeledPickupDate ?? compact, /(\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}日?)/) ||
-    matchValue(labeledDate ?? labeledPickupDate ?? compact, /(\d{1,2}月\d{1,2}日)/)
+    matchValue(dateSource, /(\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}日?)/) ||
+    matchValue(dateSource, /(\d{1,2}月\d{1,2}日)/)
   const phone =
     labeledPhone !== null
-      ? matchValue(labeledPhone, /(1[3-9]\d{9})/)
-      : matchValue(compact, /(1[3-9]\d{9})/)
+      ? matchValue(compactFieldValue(labeledPhone), /(1[3-9]\d{9})/)
+      : matchValue(compactFieldValue(compact), /(1[3-9]\d{9})/)
   const idCard =
     labeledIdCard !== null
-      ? matchValue(labeledIdCard, /(\d{17}[\dXx])/)
-      : matchValue(compact, /(\d{17}[\dXx])/)
+      ? matchValue(compactFieldValue(labeledIdCard), /(\d{17}[\dXx])/)
+      : matchValue(compactFieldValue(compact), /(\d{17}[\dXx])/)
+  const vehicleNumberSource = compactFieldValue(labeledVehicleNumber ?? compact).toUpperCase()
   const vehicleNumber = matchValue(
-    labeledVehicleNumber ?? compact,
+    vehicleNumberSource,
     /(?:车号|车牌|车辆|汽车号)[:：]?\s*([京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼使领A-Z][A-Z0-9挂学警港澳]{5,7})/,
   ) || (
     labeledVehicleNumber !== null
-      ? matchValue(labeledVehicleNumber, /([京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼使领A-Z][A-Z0-9挂学警港澳]{5,7})/)
+      ? matchValue(vehicleNumberSource, /([京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼使领A-Z][A-Z0-9挂学警港澳]{5,7})/)
       : ''
   )
   const vehicleType = labeledVehicleType !== null ? labeledVehicleType : matchValue(compact, /(?:车型)[:：]?\s*([^\s]+)/)
   const driverName =
     labeledDriverName !== null
-      ? matchValue(labeledDriverName, /([\u4e00-\u9fa5]{2,4})/)
+      ? matchValue(compactFieldValue(labeledDriverName), /([\u4e00-\u9fa5]{2,4})/)
       : matchValue(compact, /(?:司机姓名|司机|驾驶员)[:：]?\s*([\u4e00-\u9fa5]{2,4})/)
   const sealNumber = normalizeSealQuantity(
     labeledSealNumber !== null
@@ -164,21 +172,21 @@ export function parseRawInput(rawInput: string): ParsedRawInput {
   )
   const shipmentQuantity =
     labeledShipmentQuantity !== null
-      ? matchValue(labeledShipmentQuantity, /(\d+(?:\.\d+)?)\s*(?:箱|件|吨|kg|KG)/)
-      : matchValue(compact, /(\d+(?:\.\d+)?)\s*(?:箱|件|吨|kg|KG)/)
+      ? matchValue(compactFieldValue(labeledShipmentQuantity), /(\d+(?:\.\d+)?)\s*(?:箱|件|吨|kg|KG)/)
+      : matchValue(compactFieldValue(compact), /(\d+(?:\.\d+)?)\s*(?:箱|件|吨|kg|KG)/)
+  const routeSource = labeledRoute !== null ? compactFieldValue(labeledRoute) : compact
   const route = matchValue(
-    labeledRoute ?? compact,
+    routeSource,
     /([\u4e00-\u9fa5A-Za-z0-9]+)\s*(?:->|→|—|–|-|~|至|到)\s*([\u4e00-\u9fa5A-Za-z0-9]+)/,
   )
-  const routeSource = labeledRoute ?? compact
 
   return {
-    product: compact,
-    customer: compact,
+    product: labeledProduct?.trim() ?? '',
+    customer: labeledCustomer?.trim() ?? '',
     contractNumber:
       labeledContractNumber !== null
-        ? matchValue(labeledContractNumber, /([A-Za-z0-9-]+)/)
-        : matchValue(compact, /(?:合同|合同号|合同编号)[:：]?\s*([A-Za-z0-9-]+)/),
+        ? matchValue(compactFieldValue(labeledContractNumber), /([A-Za-z0-9-]+)/)
+        : matchValue(compactFieldValue(compact), /(?:合同|合同号|合同编号)[:：]?\s*([A-Za-z0-9-]+)/),
     date,
     route: route
       ? routeSource.match(/([\u4e00-\u9fa5A-Za-z0-9]+)\s*(?:->|→|—|–|-|~|至|到)\s*([\u4e00-\u9fa5A-Za-z0-9]+)/)?.[0] ?? ''

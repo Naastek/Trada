@@ -92,6 +92,12 @@ function splitRoute(value: string): { originName: string; destinationName: strin
   }
 }
 
+function formatUnrecognizedLabeledValue(label: string, value: string): string {
+  const trimmed = value.trim()
+
+  return trimmed ? `${label}：${trimmed}` : ''
+}
+
 export function recognizeDraftFromRawInput(
   bootstrap: BootstrapPayload,
   currentDraft: DraftFormValues,
@@ -110,6 +116,8 @@ export function recognizeDraftFromRawInput(
   if (customer) {
     next.customerId = customer.id
     next = applyCustomerServiceCompanyDefaults(next, bootstrap)
+  } else if (parsed.customer) {
+    warnings.push(formatUnrecognizedLabeledValue('客户', parsed.customer))
   }
 
   const upstreamCompany = findUpstreamCompany(bootstrap.masterData.upstreamCompanies, rawInput)
@@ -126,6 +134,8 @@ export function recognizeDraftFromRawInput(
       ...next.lineItems[0],
       productId: product.id,
     }
+  } else if (parsed.product) {
+    warnings.push(formatUnrecognizedLabeledValue('产品', parsed.product))
   }
 
   const contract = parsed.contractNumber
@@ -175,8 +185,12 @@ export function recognizeDraftFromRawInput(
     next.destinationName = route.destinationName
     next.receiverWarehouseName = route.destinationName
     next = syncReceiverWarehouseFromMasterData(next, bootstrap)
-  } else if (rawInput.trim()) {
-    warnings.push('未能识别起止地，可在制单信息中手动填写。')
+  } else {
+    const labeledRoute = rawInput.match(/起止地\s*[:：]\s*([^\n\r]+)/)?.[1]?.trim() ?? ''
+
+    if (labeledRoute) {
+      warnings.push(formatUnrecognizedLabeledValue('起止地', labeledRoute))
+    }
   }
 
   if (parsed.vehicleNumber) {
@@ -251,7 +265,7 @@ export function recognizeDraftFromRawInput(
 
   return {
     draftValues: syncDraftFromLineItems(next, bootstrap),
-    warnings,
+    warnings: warnings.filter(Boolean),
     stats: {
       recognizedCount: recognizedItems.length,
       matchedCount: filledItems.length,

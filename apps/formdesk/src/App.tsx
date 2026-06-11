@@ -1405,6 +1405,7 @@ function DraftWorkbench({
   signatureLayers,
   onDraftChange,
   onBootstrapChange,
+  onDraftReset,
   onRawInputDirtyChange,
   onSignatureLayersChange,
   onToast,
@@ -1415,11 +1416,13 @@ function DraftWorkbench({
   signatureLayers: SignatureLayerState
   onDraftChange: (draft: DraftFormValues) => void
   onBootstrapChange: (bootstrap: BootstrapPayload) => void
+  onDraftReset: () => void
   onRawInputDirtyChange: (dirty: boolean) => void
   onSignatureLayersChange: (layers: SignatureLayerState) => void
   onToast: (text: string, tone?: ToastTone) => void
 }) {
   const [rawInput, setRawInput] = useState('')
+  const [unrecognizedItems, setUnrecognizedItems] = useState<string[]>([])
   const [activePreviewField, setActivePreviewField] = useState<string | null>(null)
   const [signingTargetSide, setSigningTargetSide] = useState<DocumentSide>('pickup')
   const [selectedSignaturePresetId, setSelectedSignaturePresetId] = useState('')
@@ -1909,8 +1912,9 @@ function DraftWorkbench({
       return
     }
 
-    const result = recognizeDraftFromRawInput(bootstrap, draft, rawInput)
+    const result = recognizeDraftFromRawInput(bootstrap, createBlankDraftValues(bootstrap), rawInput)
     onDraftChange(result.draftValues)
+    setUnrecognizedItems(result.warnings)
     const totalCount = result.stats.recognizedCount
     const unmatchedCount = Math.max(totalCount - result.stats.matchedCount, 0)
     onToast(
@@ -2086,7 +2090,11 @@ function DraftWorkbench({
     try {
       await downloadPdf('pickup')
       await downloadPdf('delivery')
-      onToast('双 PDF 已导出。', 'success')
+      setRawInput('')
+      setUnrecognizedItems([])
+      onDraftReset()
+      onRawInputDirtyChange(false)
+      onToast('双 PDF 已导出，制单台已清空。', 'success')
     } catch (error) {
       onToast(error instanceof Error ? error.message : '导出失败', 'error')
     }
@@ -2129,6 +2137,39 @@ function DraftWorkbench({
 
   return (
     <section className="workspace workspace--draft">
+      {unrecognizedItems.length > 0 ? (
+        <div className="unrecognized-info-backdrop" role="presentation">
+          <section
+            aria-labelledby="unrecognized-info-title"
+            aria-modal="true"
+            className="unrecognized-info-dialog"
+            role="dialog"
+          >
+            <div className="unrecognized-info-dialog__header">
+              <h2 id="unrecognized-info-title">未识别信息</h2>
+              <button
+                aria-label="关闭未识别信息"
+                className="icon-button"
+                onClick={() => setUnrecognizedItems([])}
+                type="button"
+              >
+                <X aria-hidden="true" size={16} />
+              </button>
+            </div>
+            <p className="summary-copy">以下内容没有匹配到资料或格式，请确认后手动补全。</p>
+            <ul className="unrecognized-info-dialog__list">
+              {unrecognizedItems.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+            <div className="form-actions">
+              <button className="primary-button" onClick={() => setUnrecognizedItems([])} type="button">
+                知道了
+              </button>
+            </div>
+          </section>
+        </div>
+      ) : null}
       <div className="workspace-header">
         <div>
           <h1>制单台</h1>
@@ -4078,6 +4119,19 @@ export default function App() {
     }
   }
 
+  function resetDraftWorkbench() {
+    if (!bootstrap) {
+      return
+    }
+
+    const nextDraft = createDraftWithBootstrap(bootstrap)
+
+    setDraft(nextDraft)
+    setCleanDraftSnapshot(serializeDraftState(nextDraft))
+    setRawInputDirty(false)
+    setSignatureLayers(createEmptySignatureLayers())
+  }
+
   async function handleLogout() {
     if (!confirmDraftExit()) {
       return
@@ -4164,6 +4218,7 @@ export default function App() {
             signatureLayers={effectiveSignatureLayers}
             onDraftChange={setDraft}
             onBootstrapChange={setBootstrap}
+            onDraftReset={resetDraftWorkbench}
             onRawInputDirtyChange={setRawInputDirty}
             onSignatureLayersChange={setSignatureLayers}
             onToast={pushToast}

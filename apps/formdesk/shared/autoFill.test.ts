@@ -82,6 +82,29 @@ describe('recognizeDraftFromRawInput', () => {
     expect(result.stats.pendingCount).toBe(0)
   })
 
+  it('treats spaces inside vehicle numbers as absent during recognition', () => {
+    const result = recognizeDraftFromRawInput(
+      bootstrap,
+      createBlankDraftValues(bootstrap, new Date('2026-06-11T12:00:00+08:00')),
+      `日期：6月12日-13号卸货
+起止地：青岛-济南
+车号：鲁P R8158
+车型：13米箱车
+装运数量：1875件
+司机姓名：齐成建
+电话：18663574696
+身份证：371522198510295117
+铅封号：(1个)`,
+    )
+
+    expect(result.draftValues.pickupDate).toBe('2026-06-12')
+    expect(result.draftValues.vehicleNumber).toBe('鲁PR8158')
+    expect(result.draftValues.lineItems[0].vehicleNumber).toBe('鲁PR8158')
+    expect(result.draftValues.driverName).toBe('齐成建')
+    expect(result.draftValues.driverPhone).toBe('18663574696')
+    expect(result.draftValues.driverIdCard).toBe('371522198510295117')
+  })
+
   it('matches remembered contract numbers into the corresponding contract field', () => {
     const result = recognizeDraftFromRawInput(
       bootstrap,

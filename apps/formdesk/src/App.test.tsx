@@ -1784,6 +1784,104 @@ describe('App', () => {
     expect(container.querySelector('.line-item__control--missing')).toBeInTheDocument()
   })
 
+  it('recognizes each paste into a fresh draft instead of keeping values from the previous paste', async () => {
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+    const rawInput = screen.getByLabelText('原文识别')
+
+    await userEvent.type(
+      rawInput,
+      `日期：4月2日
+起止地：青岛-徐州
+车号：鲁BH3059
+车型：12.5米箱车
+装运数量：1875件
+司机姓名：李德彬
+电话：15376122555
+身份证：372926198610073915
+铅封号：(1个)`,
+    )
+    await userEvent.click(screen.getByRole('button', { name: '识别填入' }))
+
+    expect(screen.getByLabelText('车牌号')).toHaveValue('鲁BH3059')
+    expect(screen.getByLabelText('司机')).toHaveValue('李德彬')
+
+    await userEvent.clear(rawInput)
+    await userEvent.type(
+      rawInput,
+      `日期：4月3日
+起止地：青岛-徐州
+装运数量：2000件`,
+    )
+    await userEvent.click(screen.getByRole('button', { name: '识别填入' }))
+
+    expect(screen.getByLabelText('提货日期')).toHaveValue('2026-04-03')
+    expect(screen.getByLabelText('车牌号')).toHaveValue('')
+    expect(screen.getByLabelText('车型')).toHaveValue('')
+    expect(screen.getByLabelText('司机')).toHaveValue('')
+    expect(screen.getByLabelText('司机电话')).toHaveValue('')
+    expect(screen.getByLabelText('司机身份证')).toHaveValue('')
+  })
+
+  it('shows a dialog for labeled content that cannot be recognized', async () => {
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+
+    await userEvent.type(
+      screen.getByLabelText('原文识别'),
+      `产品：不存在产品
+日期：4月2日
+起止地：青岛-徐州
+装运数量：1875件`,
+    )
+    await userEvent.click(screen.getByRole('button', { name: '识别填入' }))
+
+    const dialog = screen.getByRole('dialog', { name: '未识别信息' })
+    expect(within(dialog).getByText('产品：不存在产品')).toBeInTheDocument()
+
+    await userEvent.click(within(dialog).getByRole('button', { name: '知道了' }))
+    expect(screen.queryByRole('dialog', { name: '未识别信息' })).not.toBeInTheDocument()
+  })
+
+  it('clears draft fields and raw input after a successful document export', async () => {
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+
+    await userEvent.type(
+      screen.getByLabelText('原文识别'),
+      `客户：塔斯汀
+产品：起酥油
+合同编号：UP-2026-001
+日期：4月2日
+起止地：青岛-徐州
+车号：鲁BH3059
+车型：12.5米箱车
+装运数量：1875件
+司机姓名：李德彬
+电话：15376122555
+身份证：372926198610073915
+铅封号：(1个)`,
+    )
+    await userEvent.click(screen.getByRole('button', { name: '识别填入' }))
+
+    expect(screen.getByRole('button', { name: '制单导出' })).toBeEnabled()
+    await userEvent.click(screen.getByRole('button', { name: '制单导出' }))
+
+    await waitFor(() => {
+      expect(fetch).toHaveBeenCalledWith(
+        '/api/document-export/pdf/delivery',
+        expect.objectContaining({ method: 'POST' }),
+      )
+    })
+
+    expect(screen.getByLabelText('原文识别')).toHaveValue('')
+    expect(screen.getByLabelText('产品')).toHaveValue('')
+    expect(screen.getByLabelText('提货仓')).toHaveValue('')
+    expect(screen.getByLabelText('车牌号')).toHaveValue('')
+    expect(screen.getByLabelText('司机')).toHaveValue('')
+    expect(screen.getByRole('button', { name: '制单导出' })).toBeDisabled()
+  })
+
   it('adjusts arrival date from the pickup date offset controls and reverse-syncs manual edits', async () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
