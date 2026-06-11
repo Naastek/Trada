@@ -9,18 +9,25 @@ interface LoginProps {
 }
 
 export function Login({ onAuthenticated }: LoginProps) {
-  const [username, setUsername] = useState('')
-  const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    setIsSubmitting(true)
+    const formData = new FormData(event.currentTarget)
+    const submittedUsername = String(formData.get('username') ?? '').trim()
+    const submittedPassword = String(formData.get('password') ?? '')
+
+    if (!submittedUsername || !submittedPassword) {
+      setError('请输入用户名和密码')
+      return
+    }
+
     setError('')
+    setIsSubmitting(true)
 
     try {
-      await login(username, password)
+      await login(submittedUsername, submittedPassword)
       const response = await getCurrentAccount()
 
       if (!response.account) {
@@ -54,19 +61,18 @@ export function Login({ onAuthenticated }: LoginProps) {
         <h1>PassAuth 登录</h1>
         <label>
           用户名
-          <input autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} />
+          <input autoComplete="username" name="username" />
         </label>
         <label>
           密码
           <input
             autoComplete="current-password"
+            name="password"
             type="password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
           />
         </label>
         {error ? <p className="error-message">{error}</p> : null}
-        <button className="primary-button" disabled={isSubmitting || !username || !password} type="submit">
+        <button className="primary-button" disabled={isSubmitting} type="submit">
           <LogIn aria-hidden="true" size={16} />
           <span>{isSubmitting ? '登录中' : '登录'}</span>
         </button>

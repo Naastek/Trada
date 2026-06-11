@@ -655,6 +655,51 @@ describe('PassAuth UI', () => {
     expect(await screen.findByRole('heading', { name: /PassAuth 登录/i })).toBeInTheDocument()
   })
 
+  it('submits browser-autofilled login fields that did not trigger React change events', async () => {
+    window.history.replaceState(null, '', '/login')
+    let isAuthenticated = false
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      const method = init?.method ?? 'GET'
+
+      if (url === '/passauth/api/auth/me' && method === 'GET') {
+        return jsonResponse({ account: isAuthenticated ? adminAccount : null })
+      }
+
+      if (url === '/passauth/api/auth/login' && method === 'POST') {
+        isAuthenticated = true
+        return jsonResponse({ account: adminAccount })
+      }
+
+      throw new Error(`Unexpected request: ${method} ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: /PassAuth 登录/i })).toBeInTheDocument()
+    const usernameInput = screen.getByLabelText(/^用户名$/i) as HTMLInputElement
+    const passwordInput = screen.getByLabelText(/^密码$/i) as HTMLInputElement
+    const nativeValueSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+
+    nativeValueSetter?.call(usernameInput, 'admin')
+    nativeValueSetter?.call(passwordInput, 'admin-password')
+
+    const loginButton = screen.getByRole('button', { name: /^登录$/i })
+    expect(loginButton).toBeEnabled()
+    await user.click(loginButton)
+
+    expect(await screen.findByRole('heading', { name: /我的账号/i })).toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/passauth/api/auth/login',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ username: 'admin', password: 'admin-password' }),
+      }),
+    )
+  })
+
   it('uses the PassAuth API prefix on public PassAuth routes', async () => {
     window.history.replaceState(null, '', '/passauth/')
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
