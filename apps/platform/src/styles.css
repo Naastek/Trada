@@ -910,12 +910,15 @@ label {
 
 .table-panel,
 .detail-panel {
+  min-width: 0;
+  max-width: 100%;
   border: 1px solid #d8ddd8;
   border-radius: 8px;
   background: #ffffff;
 }
 
 .table-wrap {
+  max-width: 100%;
   overflow: auto;
 }
 
