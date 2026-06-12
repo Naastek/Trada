@@ -862,7 +862,7 @@ describe('App', () => {
     const mobileRules = appStyles.match(/@media \(max-width: 1023px\) \{(?<body>[\s\S]*)\n\}/)?.groups?.body ?? ''
     const mobileControlFontRule =
       mobileRules.match(
-        /\.field input,\s*\.field select,\s*\.field textarea,\s*\.line-item input,\s*\.line-item select,\s*\.raw-input,\s*\.paper-field-input,\s*\.paper-field-select\s*\{(?<body>[\s\S]*?)\}/,
+        /\.field input,\s*\.field select,\s*\.field textarea,\s*\.line-item input,\s*\.line-item select,\s*\.choice-select-trigger,\s*\.raw-input,\s*\.paper-field-input,\s*\.paper-field-select\s*\{(?<body>[\s\S]*?)\}/,
       )?.groups?.body ?? ''
 
     expect(mobileControlFontRule).toContain('font-size: 16px;')
@@ -952,15 +952,22 @@ describe('App', () => {
     const lineEditorScope = within(lineEditor)
     const lineItems = lineEditor.querySelectorAll('.line-item')
     expect(lineItems).toHaveLength(5)
-    expect(lineEditorScope.getAllByPlaceholderText('车号')[0]).toBeInTheDocument()
-    expect(lineEditorScope.getAllByPlaceholderText('司机')[0]).toBeInTheDocument()
-    expect(lineEditorScope.getAllByPlaceholderText('提货吨数')[0]).toBeInTheDocument()
-    expect(lineEditorScope.getAllByPlaceholderText('送货吨数')[0]).toBeInTheDocument()
-    expect(lineEditorScope.getAllByPlaceholderText('提货件数')[0]).toBeInTheDocument()
-    expect(lineEditorScope.getAllByPlaceholderText('送货件数')[0]).toBeInTheDocument()
+    expect(lineItems[0]).toHaveClass('line-item--expanded')
+    expect(lineItems[1]).not.toHaveClass('line-item--expanded')
+    expect(lineEditorScope.getByRole('button', { name: '收起第1车明细' })).toHaveAttribute('aria-expanded', 'true')
+    expect(lineEditorScope.getByRole('button', { name: '展开第2车明细' })).toHaveAttribute('aria-expanded', 'false')
+    expect(lineEditorScope.getAllByPlaceholderText('车号')).toHaveLength(1)
+    expect(lineEditorScope.getAllByPlaceholderText('司机')).toHaveLength(1)
+    expect(lineEditorScope.getAllByPlaceholderText('提货吨数')).toHaveLength(1)
+    expect(lineEditorScope.getAllByPlaceholderText('送货吨数')).toHaveLength(1)
+    expect(lineEditorScope.getAllByPlaceholderText('提货件数')).toHaveLength(1)
+    expect(lineEditorScope.getAllByPlaceholderText('送货件数')).toHaveLength(1)
     expect(within(lineItems[0] as HTMLElement).getByRole('group', { name: '提货单' })).toBeInTheDocument()
     expect(within(lineItems[0] as HTMLElement).getByRole('group', { name: '送货单' })).toBeInTheDocument()
-    expect(within(lineItems[0] as HTMLElement).getAllByRole('combobox')).toHaveLength(1)
+    expect(within(lineItems[0] as HTMLElement).queryByRole('combobox')).not.toBeInTheDocument()
+    expect(within(lineItems[0] as HTMLElement).getByRole('button', { name: '选择第1车产品' })).toBeInTheDocument()
+    await userEvent.click(lineEditorScope.getByRole('button', { name: '展开第2车明细' }))
+    expect(lineEditorScope.getAllByPlaceholderText('车号')).toHaveLength(2)
     const deliveryDetailHeader = container.querySelector('.delivery-sheet__detail thead')?.textContent ?? ''
     expect(container.querySelectorAll('.delivery-sheet__detail tbody tr:not(.delivery-sheet__total-row)')).toHaveLength(5)
     expect(deliveryDetailHeader).toContain('送货吨数')
@@ -984,7 +991,9 @@ describe('App', () => {
     const lineEditor = container.querySelector('.draft-lines-panel') as HTMLElement
     const lineEditorScope = within(lineEditor)
 
-    await userEvent.selectOptions(lineEditorScope.getAllByRole('combobox')[0], 'product-butter')
+    await userEvent.click(lineEditorScope.getByRole('button', { name: '选择第1车产品' }))
+    const productOptions = screen.getAllByRole('option', { name: '起酥油（维艺起酥油）' })
+    await userEvent.click(productOptions[productOptions.length - 1])
     await userEvent.clear(lineEditorScope.getAllByPlaceholderText('提货件数')[0])
     await userEvent.type(lineEditorScope.getAllByPlaceholderText('提货件数')[0], '1875')
     await userEvent.clear(lineEditorScope.getAllByPlaceholderText('送货件数')[0])
@@ -1914,7 +1923,8 @@ describe('App', () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
 
-    await userEvent.click(screen.getByRole('button', { name: '复制单车模板' }))
+    expect(screen.getByRole('button', { name: '单车模式' })).toHaveAttribute('aria-pressed', 'true')
+    await userEvent.click(screen.getByRole('button', { name: '复制当前模板' }))
 
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith(`产品：
 提货日期：
@@ -1932,14 +1942,20 @@ describe('App', () => {
     expect(screen.getByText('模板已复制。')).toBeInTheDocument()
   })
 
-  it('copies the multi-vehicle raw input template from the recognition panel', async () => {
+  it('switches to the five-vehicle recognition template without customer information', async () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
 
-    await userEvent.click(screen.getByRole('button', { name: '复制多车模板' }))
+    await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
 
-    expect(navigator.clipboard.writeText).toHaveBeenCalledWith(`客户：
-提货日期：
+    const rawInput = screen.getByLabelText('原文识别')
+    expect(screen.getByRole('button', { name: '多车模式' })).toHaveAttribute('aria-pressed', 'true')
+    expect((rawInput as HTMLTextAreaElement).value).toContain('第5车：')
+    expect((rawInput as HTMLTextAreaElement).value).not.toContain('客户：')
+
+    await userEvent.click(screen.getByRole('button', { name: '复制当前模板' }))
+
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith(`提货日期：
 起止地：
 
 第1车：
@@ -1957,6 +1973,61 @@ describe('App', () => {
 
 第2车：
 产品：
+车号：
+车型：
+装运数量：
+司机姓名：
+电话：
+身份证：
+运价：
+铅封号：？个
+备注：随货 COA
+本车实装*件，需要换纸箱*个
+
+第3车：
+产品：
+车号：
+车型：
+装运数量：
+司机姓名：
+电话：
+身份证：
+运价：
+铅封号：？个
+备注：随货 COA
+本车实装*件，需要换纸箱*个
+
+第4车：
+产品：
+车号：
+车型：
+装运数量：
+司机姓名：
+电话：
+身份证：
+运价：
+铅封号：？个
+备注：随货 COA
+本车实装*件，需要换纸箱*个
+
+第5车：
+产品：
+车号：
+车型：
+装运数量：
+司机姓名：
+电话：
+身份证：
+运价：
+铅封号：？个
+备注：随货 COA
+本车实装*件，需要换纸箱*个`)
+
+    await userEvent.click(screen.getByRole('button', { name: '单车模式' }))
+
+    expect(screen.getByLabelText('原文识别')).toHaveValue(`产品：
+提货日期：
+起止地：
 车号：
 车型：
 装运数量：
@@ -2007,7 +2078,7 @@ describe('App', () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
 
-    await userEvent.click(screen.getByRole('button', { name: '复制单车模板' }))
+    await userEvent.click(screen.getByRole('button', { name: '复制当前模板' }))
 
     expect(execCommand).toHaveBeenCalledWith('copy')
     expect(screen.getByText('模板已复制。')).toBeInTheDocument()
@@ -2164,8 +2235,9 @@ describe('App', () => {
     expect(screen.getByLabelText('客户')).toBeDisabled()
     expect(screen.getByLabelText('提货仓')).toHaveAttribute('readonly')
     expect(screen.queryByRole('button', { name: '制单导出' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '复制单车模板' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '复制多车模板' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '单车模式' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '多车模式' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '复制当前模板' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '识别填入' })).not.toBeInTheDocument()
     expect(screen.getByLabelText('原文识别')).toHaveAttribute('readonly')
     expect(screen.queryByRole('button', { name: '加入图章' })).not.toBeInTheDocument()

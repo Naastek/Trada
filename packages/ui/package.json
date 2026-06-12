@@ -15,6 +15,10 @@
     "./theme": {
       "types": "./src/theme.ts",
       "default": "./src/theme.ts"
+    },
+    "./choiceSelect": {
+      "types": "./src/choiceSelect.tsx",
+      "default": "./src/choiceSelect.tsx"
     }
   }
 }
