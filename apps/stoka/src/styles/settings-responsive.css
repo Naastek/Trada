@@ -193,9 +193,7 @@
   .plan-model-floating {
     right: 12px;
     bottom: 12px;
-    width: calc(100vw - 24px);
-    justify-content: space-between;
-    overflow-x: auto;
+    width: 116px;
   }
 
   .permission-debug-floating ~ .plan-model-floating {

@@ -1,5 +1,5 @@
 import { SlidersHorizontal } from 'lucide-react'
-import { PLAN_MODEL_LABELS, PLAN_MODELS, type PlanModel } from '../planModel'
+import { PLAN_MODEL_DESCRIPTIONS, PLAN_MODEL_LABELS, PLAN_MODELS, type PlanModel } from '../planModel'
 import { SegmentedControl } from './SegmentedControl'
 
 export function PlanModelSelector({
@@ -20,10 +20,15 @@ export function PlanModelSelector({
       <SegmentedControl
         label="计划口径"
         value={value}
-        options={PLAN_MODELS.map((model) => ({ value: model, label: PLAN_MODEL_LABELS[model] }))}
+        orientation="vertical"
+        options={PLAN_MODELS.map((model) => ({
+          value: model,
+          label: PLAN_MODEL_LABELS[model],
+          description: PLAN_MODEL_DESCRIPTIONS[model],
+        }))}
         onChange={(nextValue) => onChange(nextValue as PlanModel)}
       />
-      <span className="plan-model-floating__status" aria-live="polite">{saving ? '保存中' : PLAN_MODEL_LABELS[value]}</span>
+      {saving ? <span className="plan-model-floating__saving" aria-live="polite">保存中</span> : null}
     </aside>
   )
 }

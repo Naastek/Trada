@@ -1,0 +1,51 @@
+import { render } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ContentRefreshTransition } from './ContentRefreshTransition'
+
+function setWindowScrollPosition({ x, y }: { x: number; y: number }) {
+  Object.defineProperty(window, 'scrollX', { configurable: true, value: x })
+  Object.defineProperty(window, 'scrollY', { configurable: true, value: y })
+  window.dispatchEvent(new Event('scroll'))
+}
+
+describe('ContentRefreshTransition', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('restores the previous scroll position when the transition key changes', () => {
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined)
+    const { rerender } = render(
+      <ContentRefreshTransition transitionKey="week">
+        <section>周线性</section>
+      </ContentRefreshTransition>,
+    )
+
+    setWindowScrollPosition({ x: 12, y: 640 })
+    rerender(
+      <ContentRefreshTransition transitionKey="daily">
+        <section>日线性</section>
+      </ContentRefreshTransition>,
+    )
+
+    expect(scrollTo).toHaveBeenCalledWith({ top: 640, left: 12, behavior: 'auto' })
+  })
+
+  it('can be used without scroll preservation', () => {
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined)
+    const { rerender } = render(
+      <ContentRefreshTransition preserveScroll={false} transitionKey="one">
+        <section>one</section>
+      </ContentRefreshTransition>,
+    )
+
+    setWindowScrollPosition({ x: 0, y: 320 })
+    rerender(
+      <ContentRefreshTransition preserveScroll={false} transitionKey="two">
+        <section>two</section>
+      </ContentRefreshTransition>,
+    )
+
+    expect(scrollTo).not.toHaveBeenCalled()
+  })
+})

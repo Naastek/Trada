@@ -11,6 +11,7 @@ import { ToastContainer } from './components/Toast'
 import { STOKA_TOAST_EVENT, type ToastEventDetail } from './components/toastEvents'
 import { useToast } from './hooks/useToast'
 import { PlanModelSelector } from './components/PlanModelSelector'
+import { ContentRefreshTransition } from './components/ContentRefreshTransition'
 import { DEFAULT_PLAN_MODEL, normalizePlanModel, type PlanModel } from './planModel'
 
 const CoverageBoardPage = lazy(() =>
@@ -507,9 +508,11 @@ export function AppShell({
           onExit={() => void exitPermissionDebug()}
           user={user}
         />
-        <Suspense fallback={<main className="loading-screen">读取页面中</main>}>
-          {renderActiveView()}
-        </Suspense>
+        <ContentRefreshTransition transitionKey={planModel}>
+          <Suspense fallback={<main className="loading-screen">读取页面中</main>}>
+            {renderActiveView()}
+          </Suspense>
+        </ContentRefreshTransition>
         {PLAN_MODEL_VIEWS.has(activeView) ? (
           <PlanModelSelector
             saving={savingPlanModel}
