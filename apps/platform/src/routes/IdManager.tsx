@@ -139,23 +139,6 @@ function moduleErrorMessage(result: BusinessPermissions[keyof BusinessPermission
   return result && !result.ok ? result.error.message : ''
 }
 
-function moduleAccessStatusDescription(status: ModuleAccessStatus | null | undefined) {
-  if (!status) {
-    return '状态暂未返回'
-  }
-
-  const grant = status.grantEnabled ? '共享访问开关已打开' : '共享访问开关未打开'
-  const profile = status.profileLinked ? '模块资料已初始化' : '模块资料未初始化'
-  const localStatus =
-    status.localStatus === 'active'
-      ? '模块状态启用'
-      : status.localStatus === 'inactive'
-        ? '模块状态停用'
-        : '模块状态未返回'
-
-  return `${grant}；${profile}；${localStatus}`
-}
-
 function moduleAccessFollowUp(status: ModuleAccessStatus | null | undefined) {
   return status?.grantEnabled && !status.profileLinked ? 'PassAuth 会自动初始化模块资料；如果持续出现，请检查模块内部管理连接' : ''
 }
@@ -1237,7 +1220,7 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
 
   const saveFormDeskCustomerAccess = useCallback(async () => {
     if (formDeskConfirmation !== account.username) {
-      setFormDeskMessage(`请输入 ${account.username} 确认 FormDesk 客户权限变更`)
+      setFormDeskMessage(`请输入 ${account.username} 确认`)
       return false
     }
 
@@ -1277,7 +1260,7 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
 
   const saveStokaBusinessPermissions = useCallback(async () => {
     if (stokaConfirmation !== account.username) {
-      setStokaMessage(`请输入 ${account.username} 确认 Stoka 权限变更`)
+      setStokaMessage(`请输入 ${account.username} 确认`)
       return false
     }
 
@@ -1414,26 +1397,21 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
 
       <section className="permission-overview-card" aria-labelledby="business-permission-overview-title">
         <div className="permission-overview-header">
-          <div>
-            <h4 id="business-permission-overview-title">权限总览</h4>
-            <p>先看共享入口和模块资料状态；具体业务权限在下方两个模块里调整。</p>
-          </div>
+          <h4 id="business-permission-overview-title">权限总览</h4>
         </div>
         <div className="permission-overview-grid">
           <div className="permission-overview-item">
             <span>可进入模块</span>
             <strong>{openModuleCount === null ? '加载中' : `${openModuleCount}/${MODULE_OPTIONS.length}`}</strong>
-            <small>共享开关、模块资料和本地状态同时满足才可进入</small>
           </div>
           <div className="permission-overview-item">
             <span>FormDesk 客户</span>
             <strong>{formDeskCustomerSummary}</strong>
-            <small>客户权限由 FormDesk 返回和保存</small>
           </div>
           <div className="permission-overview-item">
             <span>Stoka</span>
             <strong>{stokaSummary}</strong>
-            <small>默认管理客户 {stokaDefaultCustomerSummary}</small>
+            <small>默认客户 {stokaDefaultCustomerSummary}</small>
           </div>
         </div>
 
@@ -1447,13 +1425,12 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
 
                 return (
                   <div className="module-entry-status-item" key={module.key}>
-                    <div>
-                      <strong>{module.label}</strong>
-                      <span>{moduleAccessStatusDescription(status)}</span>
-                      {module.key === 'stoka' && stokaProfile ? (
-                        <span>当前角色：{stokaRoleLabel(stokaProfile.role)}</span>
-                      ) : null}
+                  <div>
+                    <strong>{module.label}</strong>
                       <span>{moduleAccessReason(status)}</span>
+                      {module.key === 'stoka' && stokaProfile ? (
+                        <span>角色：{stokaRoleLabel(stokaProfile.role)}</span>
+                      ) : null}
                       {followUp ? <span>{followUp}</span> : null}
                     </div>
                     <span className={moduleAccessPillClass(status)}>
@@ -1473,21 +1450,18 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
       <div className="permission-module-stack">
         <section className="permission-module-card" aria-labelledby="formdesk-module-title">
           <div className="permission-module-card-header">
-            <div>
-              <p className="eyebrow">FormDesk</p>
-              <h4 id="formdesk-module-title">FormDesk 模块</h4>
-            </div>
+            <h4 id="formdesk-module-title">FormDesk 模块</h4>
             <span className={moduleAccessPillClass(formDeskAccessStatus)}>
               {moduleAccessPillLabel(formDeskAccessStatus)}
             </span>
           </div>
           <dl className="permission-module-meta">
             <div>
-              <dt>进入状态</dt>
+              <dt>进入</dt>
               <dd>{moduleAccessReason(formDeskAccessStatus)}</dd>
             </div>
             <div>
-              <dt>客户权限</dt>
+              <dt>客户</dt>
               <dd>{formDeskCustomerSummary}</dd>
             </div>
           </dl>
@@ -1511,21 +1485,20 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
                     </label>
                   ))}
                 </div>
-                <div className="confirm-stack">
-                  <label>
-                    输入 {account.username} 确认 FormDesk 客户权限变更
-                    <input
-                      value={formDeskConfirmation}
-                      onChange={(event) => setFormDeskConfirmation(event.target.value)}
-                    />
-                  </label>
+                <div className="permission-save-row">
+                  <input
+                    aria-label={`输入 ${account.username} 确认 FormDesk`}
+                    placeholder={`输入 ${account.username} 确认`}
+                    value={formDeskConfirmation}
+                    onChange={(event) => setFormDeskConfirmation(event.target.value)}
+                  />
                   <button
                     className="secondary-button"
                     disabled={formDeskConfirmation !== account.username || isSavingFormDesk}
                     type="button"
                     onClick={() => void saveFormDeskCustomerAccess()}
                   >
-                    确认保存 FormDesk 客户权限
+                    保存 FormDesk
                   </button>
                 </div>
               </>
@@ -1540,25 +1513,22 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
 
         <section className="permission-module-card" aria-labelledby="stoka-module-title">
           <div className="permission-module-card-header">
-            <div>
-              <p className="eyebrow">Stoka</p>
-              <h4 id="stoka-module-title">Stoka 模块</h4>
-            </div>
+            <h4 id="stoka-module-title">Stoka 模块</h4>
             <span className={moduleAccessPillClass(stokaAccessStatus)}>
               {moduleAccessPillLabel(stokaAccessStatus)}
             </span>
           </div>
           <dl className="permission-module-meta">
             <div>
-              <dt>进入状态</dt>
+              <dt>进入</dt>
               <dd>{moduleAccessReason(stokaAccessStatus)}</dd>
             </div>
             <div>
-              <dt>当前角色</dt>
+              <dt>角色</dt>
               <dd>{stokaProfile ? stokaRoleLabel(stokaRole) : '未初始化'}</dd>
             </div>
             <div>
-              <dt>本地状态</dt>
+              <dt>状态</dt>
               <dd>{stokaProfile ? stokaLocalStatusLabel(stokaStatus) : '未初始化'}</dd>
             </div>
           </dl>
@@ -1605,20 +1575,21 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
                   ) : (
                     <p className="summary-copy">Stoka 暂未返回客户列表。</p>
                   )}
-                  <p className="summary-copy">默认管理客户只影响 Stoka 页面默认筛选，不限制查看全部客户。</p>
                 </section>
-                <div className="confirm-stack permission-confirm-stack">
-                  <label>
-                    输入 {account.username} 确认 Stoka 权限变更
-                    <input value={stokaConfirmation} onChange={(event) => setStokaConfirmation(event.target.value)} />
-                  </label>
+                <div className="permission-save-row">
+                  <input
+                    aria-label={`输入 ${account.username} 确认 Stoka`}
+                    placeholder={`输入 ${account.username} 确认`}
+                    value={stokaConfirmation}
+                    onChange={(event) => setStokaConfirmation(event.target.value)}
+                  />
                   <button
                     className="secondary-button"
                     disabled={stokaConfirmation !== account.username || isSavingStoka}
                     type="button"
                     onClick={() => void saveStokaBusinessPermissions()}
                   >
-                    确认保存 Stoka 权限
+                    保存 Stoka
                   </button>
                 </div>
                 <section
@@ -1642,7 +1613,6 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
                     <p className="summary-copy">Stoka 暂未返回这个角色的权限明细。</p>
                   )}
                 </section>
-                <p className="summary-copy">当前 Stoka 业务权限按角色控制，并继续保存在 Stoka。</p>
               </div>
             ) : (
               <p className="summary-copy">

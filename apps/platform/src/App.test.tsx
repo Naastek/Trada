@@ -1109,7 +1109,7 @@ describe('PassAuth UI', () => {
 
     expect(await screen.findByRole('heading', { name: /FormDesk 客户权限/i })).toBeInTheDocument()
     expect(screen.getByText('Stoka 角色：计划员')).toBeInTheDocument()
-    expect(screen.getByText('当前角色：计划员')).toBeInTheDocument()
+    expect(screen.getByText('角色：计划员')).toBeInTheDocument()
     expect(screen.getByRole('checkbox', { name: /Customer A/i })).toBeChecked()
     expect(screen.getByRole('checkbox', { name: /Customer B/i })).not.toBeChecked()
     const stokaRoleSelect = screen.getByRole('combobox', { name: /^修改 Stoka 角色$/i })
@@ -1119,8 +1119,8 @@ describe('PassAuth UI', () => {
     expect(screen.getAllByText('读写').length).toBeGreaterThan(0)
 
     await user.click(screen.getByRole('checkbox', { name: /Customer B/i }))
-    await user.type(screen.getByLabelText(/输入 operator 确认 FormDesk 客户权限变更/i), 'operator')
-    await user.click(screen.getByRole('button', { name: /确认保存 FormDesk 客户权限/i }))
+    await user.type(screen.getByLabelText(/输入 operator 确认 FormDesk/i), 'operator')
+    await user.click(screen.getByRole('button', { name: /保存 FormDesk/i }))
 
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/passauth/accounts/auth-user-operator/business-permissions/formdesk/customer-permissions',
@@ -1135,8 +1135,8 @@ describe('PassAuth UI', () => {
     expect(screen.getByText('Stoka 角色：总览看板')).toBeInTheDocument()
     expect(screen.getByText('总览、缺口、预警')).toBeInTheDocument()
     expect(screen.getAllByText('只读').length).toBeGreaterThan(0)
-    await user.type(screen.getByLabelText(/输入 operator 确认 Stoka 权限变更/i), 'operator')
-    await user.click(screen.getByRole('button', { name: /确认保存 Stoka 权限/i }))
+    await user.type(screen.getByLabelText(/输入 operator 确认 Stoka/i), 'operator')
+    await user.click(screen.getByRole('button', { name: /保存 Stoka/i }))
 
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/passauth/accounts/auth-user-operator/business-permissions/stoka/role',
@@ -1174,6 +1174,26 @@ describe('PassAuth UI', () => {
     expect(formDeskModule.compareDocumentPosition(stokaModule) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(within(formDeskModule).getByRole('heading', { name: /^FormDesk 客户权限$/i })).toBeInTheDocument()
     expect(within(stokaModule).getByRole('heading', { name: /^Stoka 角色权限$/i })).toBeInTheDocument()
+  })
+
+  it('keeps account business permission drawer copy and save controls compact', async () => {
+    const user = userEvent.setup()
+    mockFetchForAdmin()
+
+    render(<App />)
+
+    await openPermissionManagement(user)
+    const dialog = await openAccountDetail(user, 'operator')
+    const businessRegion = await within(dialog).findByRole('region', { name: /^业务权限$/i })
+    const saveRows = businessRegion.querySelectorAll('.permission-save-row')
+
+    expect(saveRows).toHaveLength(2)
+    expect(within(businessRegion).getByRole('button', { name: /^保存 FormDesk$/i })).toBeInTheDocument()
+    expect(within(businessRegion).getByRole('button', { name: /^保存 Stoka$/i })).toBeInTheDocument()
+    expect(screen.queryByText(/先看共享入口和模块资料状态/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/共享开关、模块资料和本地状态同时满足/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/输入 operator 确认 Stoka 权限变更/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /确认保存 Stoka 权限/i })).not.toBeInTheDocument()
   })
 
   it('shows module entry blockers separately from module business permission editors', async () => {
