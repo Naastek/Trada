@@ -1208,6 +1208,7 @@ function DeliverySheet({
             <tbody>
               {deliveryRows.map((lineItem, index) => {
                 const rowLabel = `送货单第${index + 1}行`
+                const slotRowNumber = (lineItem.sourceLineIndex ?? index) + 1
                 const hasSharedContent = index === 0 || Boolean(lineItem.productId)
 
                 return (
@@ -1224,7 +1225,7 @@ function DeliverySheet({
                         fieldValues={fieldValues}
                         label={`${rowLabel}产品`}
                         missing={index === 0 && missingFor('productId', lineItem.productName)}
-                        slot={`delivery-row-${index + 1}-product`}
+                        slot={`delivery-row-${slotRowNumber}-product`}
                         onActivateField={onActivateField}
                         onChangeField={onChangeField}
                       />
@@ -1242,7 +1243,7 @@ function DeliverySheet({
                         fieldOptions={fieldOptions}
                         fieldValues={fieldValues}
                         label={`${rowLabel}送货吨数`}
-                        slot={`delivery-row-${index + 1}-delivery-tonnage`}
+                        slot={`delivery-row-${slotRowNumber}-delivery-tonnage`}
                         onActivateField={onActivateField}
                         onChangeField={onChangeField}
                       />
@@ -1258,7 +1259,7 @@ function DeliverySheet({
                         fieldOptions={fieldOptions}
                         fieldValues={fieldValues}
                         label={`${rowLabel}送货件数`}
-                        slot={`delivery-row-${index + 1}-delivery-quantity`}
+                        slot={`delivery-row-${slotRowNumber}-delivery-quantity`}
                         onActivateField={onActivateField}
                         onChangeField={onChangeField}
                       />
@@ -1275,7 +1276,7 @@ function DeliverySheet({
                         fieldValues={fieldValues}
                         label={`${rowLabel}司机`}
                         missing={index === 0 && missingFor('driverName', lineItem.driverName)}
-                        slot={`delivery-row-${index + 1}-driver`}
+                        slot={`delivery-row-${slotRowNumber}-driver`}
                         onActivateField={onActivateField}
                         onChangeField={onChangeField}
                       />
@@ -1292,7 +1293,7 @@ function DeliverySheet({
                         fieldValues={fieldValues}
                         label={`${rowLabel}车型`}
                         missing={index === 0 && missingFor('vehicleType', lineItem.vehicleType)}
-                        slot={`delivery-row-${index + 1}-vehicle-type`}
+                        slot={`delivery-row-${slotRowNumber}-vehicle-type`}
                         onActivateField={onActivateField}
                         onChangeField={onChangeField}
                       />
@@ -1309,7 +1310,7 @@ function DeliverySheet({
                         fieldValues={fieldValues}
                         label={`${rowLabel}车号`}
                         missing={index === 0 && missingFor('vehicleNumber', lineItem.vehicleNumber)}
-                        slot={`delivery-row-${index + 1}-vehicle-number`}
+                        slot={`delivery-row-${slotRowNumber}-vehicle-number`}
                         onActivateField={onActivateField}
                         onChangeField={onChangeField}
                       />
@@ -1326,7 +1327,7 @@ function DeliverySheet({
                         fieldValues={fieldValues}
                         label={`${rowLabel}司机电话`}
                         missing={index === 0 && missingFor('driverPhone', lineItem.driverPhone)}
-                        slot={`delivery-row-${index + 1}-driver-phone`}
+                        slot={`delivery-row-${slotRowNumber}-driver-phone`}
                         onActivateField={onActivateField}
                         onChangeField={onChangeField}
                       />
@@ -1342,7 +1343,7 @@ function DeliverySheet({
                         fieldOptions={fieldOptions}
                         fieldValues={fieldValues}
                         label={`${rowLabel}铅封号`}
-                        slot={`delivery-row-${index + 1}-seal-number`}
+                        slot={`delivery-row-${slotRowNumber}-seal-number`}
                         onActivateField={onActivateField}
                         onChangeField={onChangeField}
                       />
@@ -1358,7 +1359,7 @@ function DeliverySheet({
                         fieldOptions={fieldOptions}
                         fieldValues={fieldValues}
                         label={`${rowLabel}备注`}
-                        slot={`delivery-row-${index + 1}-notes`}
+                        slot={`delivery-row-${slotRowNumber}-notes`}
                         onActivateField={onActivateField}
                         onChangeField={onChangeField}
                       />
@@ -1407,6 +1408,7 @@ function DeliverySheet({
 
 function ExpandedSheetDialog({
   draft,
+  deliveryDocument,
   expandedSide,
   fieldOptions,
   fieldValues,
@@ -1420,6 +1422,7 @@ function ExpandedSheetDialog({
   onSelectSignatureLayer,
 }: {
   draft: ResolvedDocumentDraft
+  deliveryDocument?: ResolvedDocumentDraft['deliveryDocument']
   expandedSide: DocumentSide
   fieldOptions: Partial<Record<PreviewEditableField, PreviewFieldOption[]>>
   fieldValues: PreviewFieldValues
@@ -1485,7 +1488,7 @@ function ExpandedSheetDialog({
               />
             ) : (
               <DeliverySheet
-                draft={draft.deliveryDocument}
+                draft={deliveryDocument ?? draft.deliveryDocument}
                 editableField={localEditableField}
                 fieldOptions={fieldOptions}
                 fieldValues={fieldValues}
@@ -1529,6 +1532,7 @@ export const DocumentPreview = forwardRef<HTMLDivElement, DocumentPreviewProps>(
     const viewportRef = useRef<HTMLDivElement>(null)
     const [viewportWidth, setViewportWidth] = useState(0)
     const [expandedSide, setExpandedSide] = useState<DocumentSide | null>(null)
+    const [expandedDeliveryIndex, setExpandedDeliveryIndex] = useState(0)
 
     useEffect(() => {
       const element = viewportRef.current
@@ -1570,9 +1574,14 @@ export const DocumentPreview = forwardRef<HTMLDivElement, DocumentPreviewProps>(
       )
     }
 
+    const deliveryDocuments =
+      draft.deliveryDocuments && draft.deliveryDocuments.length > 0
+        ? draft.deliveryDocuments
+        : [draft.deliveryDocument]
     const gap = 24
     const baseWidth = FORMAL_SHEET_WIDTH_PX
-    const baseHeight = FORMAL_SHEET_HEIGHT_PX * 2 + gap
+    const sheetCount = 1 + deliveryDocuments.length
+    const baseHeight = FORMAL_SHEET_HEIGHT_PX * sheetCount + gap * (sheetCount - 1)
     const fitScale = viewportWidth
       ? Math.min(1, Math.max(0.1, (viewportWidth - 24) / baseWidth))
       : 1
@@ -1614,21 +1623,27 @@ export const DocumentPreview = forwardRef<HTMLDivElement, DocumentPreviewProps>(
                     onSelectSignatureLayer={onSelectSignatureLayer}
                     selectedSignatureLayer={selectedSignatureLayer}
                   />
-                  <DeliverySheet
-                    draft={draft.deliveryDocument}
-                    editableField={editableField}
-                    fieldOptions={fieldOptions}
-                    fieldValues={fieldValues}
-                    highlightMissing={highlightMissing}
-                    missingFields={missingFields}
-                    requiredMissingFields={requiredMissingFields}
-                    onActivateField={onActivateField}
-                    onChangeField={onChangeField}
-                    onChangeSignatureLayer={onChangeSignatureLayer}
-                    onOpenExpanded={() => setExpandedSide('delivery')}
-                    onSelectSignatureLayer={onSelectSignatureLayer}
-                    selectedSignatureLayer={selectedSignatureLayer}
-                  />
+                  {deliveryDocuments.map((deliveryDocument, index) => (
+                    <DeliverySheet
+                      key={`${deliveryDocument.destinationName}-${deliveryDocument.receiverWarehouseName}-${index}`}
+                      draft={deliveryDocument}
+                      editableField={editableField}
+                      fieldOptions={fieldOptions}
+                      fieldValues={fieldValues}
+                      highlightMissing={highlightMissing}
+                      missingFields={missingFields}
+                      requiredMissingFields={requiredMissingFields}
+                      onActivateField={onActivateField}
+                      onChangeField={onChangeField}
+                      onChangeSignatureLayer={onChangeSignatureLayer}
+                      onOpenExpanded={() => {
+                        setExpandedDeliveryIndex(index)
+                        setExpandedSide('delivery')
+                      }}
+                      onSelectSignatureLayer={onSelectSignatureLayer}
+                      selectedSignatureLayer={selectedSignatureLayer}
+                    />
+                  ))}
                 </div>
               </div>
             </div>
@@ -1638,6 +1653,7 @@ export const DocumentPreview = forwardRef<HTMLDivElement, DocumentPreviewProps>(
         {expandedSide ? (
           <ExpandedSheetDialog
             draft={draft}
+            deliveryDocument={deliveryDocuments[expandedDeliveryIndex] ?? deliveryDocuments[0]}
             expandedSide={expandedSide}
             fieldOptions={fieldOptions}
             fieldValues={fieldValues}

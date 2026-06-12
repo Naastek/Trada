@@ -3,7 +3,9 @@ import { DOCUMENT_DETAIL_LINE_COUNT } from './documentLines.js'
 import type {
   BootstrapPayload,
   DraftFormValues,
+  DraftLineItem,
   ResolvedDocumentDraft,
+  ResolvedDeliveryDocument,
   ResolvedDocumentLineItem,
   SignatureLayer,
   SignatureLayerState,
@@ -52,6 +54,28 @@ function emptyLineItem(): ResolvedDocumentLineItem {
   }
 }
 
+function legacyDraftLineItem(draft: DraftFormValues): DraftLineItem {
+  return {
+    productId: draft.productId,
+    vehicleNumber: draft.vehicleNumber,
+    vehicleType: draft.vehicleType,
+    driverName: draft.driverName,
+    driverPhone: draft.driverPhone,
+    driverIdCard: draft.driverIdCard,
+    pickupTonnage: draft.pickupTonnage,
+    deliveryTonnage: draft.deliveryTonnage,
+    pickupQuantity: draft.pickupQuantity,
+    deliveryQuantity: draft.deliveryQuantity,
+    shipmentQuantity: draft.shipmentQuantity,
+    sealNumber: draft.sealNumber,
+    pickupNotes: draft.pickupNotes,
+  }
+}
+
+function getDraftLineItemSource(draft: DraftFormValues): DraftLineItem[] {
+  return draft.lineItems.length > 0 ? draft.lineItems : [legacyDraftLineItem(draft)]
+}
+
 function readNumber(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback
 }
@@ -82,33 +106,15 @@ function resolveLineItems(
   draft: DraftFormValues,
   options: { redactDriverIdCard?: boolean } = {},
 ): ResolvedDocumentLineItem[] {
-  const source =
-    draft.lineItems.length > 0
-      ? draft.lineItems
-      : [
-          {
-            productId: draft.productId,
-            vehicleNumber: draft.vehicleNumber,
-            vehicleType: draft.vehicleType,
-            driverName: draft.driverName,
-            driverPhone: draft.driverPhone,
-            driverIdCard: draft.driverIdCard,
-            pickupTonnage: draft.pickupTonnage,
-            deliveryTonnage: draft.deliveryTonnage,
-            pickupQuantity: draft.pickupQuantity,
-            deliveryQuantity: draft.deliveryQuantity,
-            shipmentQuantity: draft.shipmentQuantity,
-            sealNumber: draft.sealNumber,
-            pickupNotes: draft.pickupNotes,
-          },
-        ]
+  const source = getDraftLineItemSource(draft)
 
-  const resolved = source.slice(0, DOCUMENT_DETAIL_LINE_COUNT).map((item) => {
+  const resolved: ResolvedDocumentLineItem[] = source.slice(0, DOCUMENT_DETAIL_LINE_COUNT).map((item, index) => {
     const product =
       bootstrap.masterData.products.find((record) => record.id === item.productId) ?? null
 
     return {
       productId: item.productId,
+      sourceLineIndex: index,
       productName: slash(getProductFormalName(product)),
       productSpecification: slash(product?.specification),
       productUnit: slash(product?.unit),
@@ -142,6 +148,89 @@ function pickPrimary(lineItems: ResolvedDocumentLineItem[]): ResolvedDocumentLin
   )
 }
 
+function hasLineDeliveryOverride(lineItem: DraftLineItem): boolean {
+  return [
+    lineItem.destinationName,
+    lineItem.receiverWarehouseName,
+    lineItem.receiverName,
+    lineItem.receiverPhone,
+    lineItem.receiverAddress,
+    lineItem.customerReceivingTime,
+  ].some((value) => Boolean(value?.trim()))
+}
+
+function hasDeliveryLineContent(lineItem: DraftLineItem, resolvedLineItem: ResolvedDocumentLineItem): boolean {
+  return (
+    hasLineDeliveryOverride(lineItem) ||
+    resolvedLineItem.productId.trim() !== '' ||
+    resolvedLineItem.deliveryQuantity !== '/' ||
+    resolvedLineItem.vehicleNumber !== '/' ||
+    resolvedLineItem.driverName !== '/'
+  )
+}
+
+function padResolvedLineItems(lineItems: ResolvedDocumentLineItem[]): ResolvedDocumentLineItem[] {
+  const padded = lineItems.slice(0, DOCUMENT_DETAIL_LINE_COUNT)
+
+  while (padded.length < DOCUMENT_DETAIL_LINE_COUNT) {
+    padded.push(emptyLineItem())
+  }
+
+  return padded
+}
+
+function createDeliveryDocument({
+  customerName,
+  deliveryServiceCompanyName,
+  draft,
+  lineItems,
+  lineOverride,
+  signatureLayers,
+}: {
+  customerName: string
+  deliveryServiceCompanyName: string
+  draft: DraftFormValues
+  lineItems: ResolvedDocumentLineItem[]
+  lineOverride?: DraftLineItem
+  signatureLayers: SignatureLayerState
+}): ResolvedDeliveryDocument {
+  const deliveryPrimary = pickPrimary(lineItems)
+  const receiverWarehouseName =
+    lineOverride?.receiverWarehouseName || lineOverride?.destinationName || draft.receiverWarehouseName
+
+  return {
+    title: '送货单',
+    serviceCompanyName: deliveryServiceCompanyName,
+    customerName: slash(customerName),
+    downstreamContractNumber: slash(draft.downstreamContractNumber),
+    shippingDate: slashDate(draft.shippingDate),
+    arrivalDate: slashDate(draft.arrivalDate),
+    originName: slash(draft.originName),
+    destinationName: slash(lineOverride?.destinationName || lineOverride?.receiverWarehouseName || draft.destinationName),
+    receiverWarehouseName: slash(receiverWarehouseName),
+    receiverName: slash(lineOverride?.receiverName || draft.receiverName),
+    receiverPhone: slash(lineOverride?.receiverPhone || draft.receiverPhone),
+    receiverAddress: slash(lineOverride?.receiverAddress || draft.receiverAddress),
+    customerReceivingTime: slash(lineOverride?.customerReceivingTime || draft.customerReceivingTime),
+    productName: deliveryPrimary.productName,
+    productSpecification: deliveryPrimary.productSpecification,
+    productUnit: deliveryPrimary.productUnit,
+    deliveryTonnage: deliveryPrimary.deliveryTonnage,
+    deliveryQuantity: deliveryPrimary.deliveryQuantity,
+    shipmentQuantity: deliveryPrimary.deliveryQuantity,
+    vehicleNumber: slash(deliveryPrimary.vehicleNumber !== '/' ? deliveryPrimary.vehicleNumber : draft.vehicleNumber),
+    vehicleType: slash(deliveryPrimary.vehicleType !== '/' ? deliveryPrimary.vehicleType : draft.vehicleType),
+    driverName: slash(deliveryPrimary.driverName !== '/' ? deliveryPrimary.driverName : draft.driverName),
+    driverPhone: slash(deliveryPrimary.driverPhone !== '/' ? deliveryPrimary.driverPhone : draft.driverPhone),
+    driverIdCard: REDACTED_DRIVER_ID_CARD,
+    sealNumber: slash(deliveryPrimary.sealNumber !== '/' ? deliveryPrimary.sealNumber : draft.sealNumber),
+    notes: slash(deliveryPrimary.pickupNotes !== '/' ? deliveryPrimary.pickupNotes : draft.deliveryNotes),
+    lineItems: padResolvedLineItems(lineItems),
+    totalShipmentQuantity: sumQuantities(lineItems),
+    signatureLayers,
+  }
+}
+
 export function resolveDocument(
   bootstrap: BootstrapPayload,
   draft: DraftFormValues,
@@ -162,10 +251,38 @@ export function resolveDocument(
   const pickupLineItems = resolveLineItems(bootstrap, draft)
   const deliveryLineItems = resolveLineItems(bootstrap, draft, { redactDriverIdCard: true })
   const pickupPrimary = pickPrimary(pickupLineItems)
-  const deliveryPrimary = pickPrimary(deliveryLineItems)
   const pickupServiceCompanyName = pickupServiceCompany?.name ?? ''
   const deliveryServiceCompanyName = deliveryServiceCompany?.name ?? ''
   const resolvedSignatureLayers = normalizeSignatureLayers(signatureLayers)
+  const draftLineItems = getDraftLineItemSource(draft).slice(0, DOCUMENT_DETAIL_LINE_COUNT)
+  const shouldSplitDeliveryDocuments = draftLineItems.some(hasLineDeliveryOverride)
+  const splitDeliveryDocuments = shouldSplitDeliveryDocuments
+    ? draftLineItems
+        .map((lineItem, index) => ({
+          lineItem,
+          resolvedLineItem: deliveryLineItems[index] ?? emptyLineItem(),
+        }))
+        .filter(({ lineItem, resolvedLineItem }) => hasDeliveryLineContent(lineItem, resolvedLineItem))
+        .map(({ lineItem, resolvedLineItem }) =>
+          createDeliveryDocument({
+            customerName: customer?.name ?? '',
+            deliveryServiceCompanyName,
+            draft,
+            lineItems: [resolvedLineItem],
+            lineOverride: lineItem,
+            signatureLayers: resolvedSignatureLayers,
+          }),
+        )
+    : []
+  const legacyDeliveryDocument = createDeliveryDocument({
+    customerName: customer?.name ?? '',
+    deliveryServiceCompanyName,
+    draft,
+    lineItems: deliveryLineItems,
+    signatureLayers: resolvedSignatureLayers,
+  })
+  const deliveryDocuments =
+    splitDeliveryDocuments.length > 0 ? splitDeliveryDocuments : [legacyDeliveryDocument]
 
   return {
     pickupDocument: {
@@ -192,36 +309,7 @@ export function resolveDocument(
       lineItems: pickupLineItems,
       signatureLayers: resolvedSignatureLayers,
     },
-    deliveryDocument: {
-      title: '送货单',
-      serviceCompanyName: deliveryServiceCompanyName,
-      customerName: slash(customer?.name),
-      downstreamContractNumber: slash(draft.downstreamContractNumber),
-      shippingDate: slashDate(draft.shippingDate),
-      arrivalDate: slashDate(draft.arrivalDate),
-      originName: slash(draft.originName),
-      destinationName: slash(draft.destinationName),
-      receiverWarehouseName: slash(draft.receiverWarehouseName),
-      receiverName: slash(draft.receiverName),
-      receiverPhone: slash(draft.receiverPhone),
-      receiverAddress: slash(draft.receiverAddress),
-      customerReceivingTime: slash(draft.customerReceivingTime),
-      productName: deliveryPrimary.productName,
-      productSpecification: deliveryPrimary.productSpecification,
-      productUnit: deliveryPrimary.productUnit,
-      deliveryTonnage: deliveryPrimary.deliveryTonnage,
-      deliveryQuantity: deliveryPrimary.deliveryQuantity,
-      shipmentQuantity: deliveryPrimary.deliveryQuantity,
-      vehicleNumber: slash(deliveryPrimary.vehicleNumber !== '/' ? deliveryPrimary.vehicleNumber : draft.vehicleNumber),
-      vehicleType: slash(deliveryPrimary.vehicleType !== '/' ? deliveryPrimary.vehicleType : draft.vehicleType),
-      driverName: slash(deliveryPrimary.driverName !== '/' ? deliveryPrimary.driverName : draft.driverName),
-      driverPhone: slash(deliveryPrimary.driverPhone !== '/' ? deliveryPrimary.driverPhone : draft.driverPhone),
-      driverIdCard: REDACTED_DRIVER_ID_CARD,
-      sealNumber: slash(deliveryPrimary.sealNumber !== '/' ? deliveryPrimary.sealNumber : draft.sealNumber),
-      notes: slash(deliveryPrimary.pickupNotes !== '/' ? deliveryPrimary.pickupNotes : draft.deliveryNotes),
-      lineItems: deliveryLineItems,
-      totalShipmentQuantity: sumQuantities(deliveryLineItems),
-      signatureLayers: resolvedSignatureLayers,
-    },
+    deliveryDocument: deliveryDocuments[0] ?? legacyDeliveryDocument,
+    deliveryDocuments,
   }
 }

@@ -42,6 +42,7 @@ import {
   DEFAULT_ARRIVAL_OFFSET_DAYS,
   getDraftAttentionMissingFields,
   getDraftExportMissingFields,
+  findReceiverWarehouseMatch,
   readArrivalOffsetDays,
   syncDraftFromLineItems,
   syncReceiverWarehouseFromMasterData,
@@ -163,6 +164,11 @@ const SINGLE_VEHICLE_RAW_INPUT_TEMPLATE = `产品：
 function createVehicleRawInputTemplate(vehicleIndex: number) {
   return `第${vehicleIndex}车：
 产品：
+送达仓：
+接收人：
+收货电话：
+收货地址：
+客户收货时间：
 车号：
 车型：
 装运数量：
@@ -176,7 +182,7 @@ function createVehicleRawInputTemplate(vehicleIndex: number) {
 }
 
 const MULTI_VEHICLE_RAW_INPUT_TEMPLATE = `提货日期：
-起止地：
+提货仓：
 
 ${Array.from({ length: DOCUMENT_DETAIL_LINE_COUNT }, (_, index) => createVehicleRawInputTemplate(index + 1)).join('\n\n')}`
 
@@ -742,6 +748,37 @@ function createSigningPresetPreviewLayers(form: SigningPresetInput): SignatureLa
 
 function createBlankSigningPreviewDraft(signatureLayers: SignatureLayerState): ResolvedDocumentDraft {
   const lineItems = Array.from({ length: DOCUMENT_DETAIL_LINE_COUNT }, createBlankPreviewLineItem)
+  const deliveryDocument: ResolvedDocumentDraft['deliveryDocument'] = {
+    title: '送货单',
+    serviceCompanyName: BLANK_PREVIEW_VALUE,
+    customerName: BLANK_PREVIEW_VALUE,
+    downstreamContractNumber: BLANK_PREVIEW_VALUE,
+    shippingDate: BLANK_PREVIEW_VALUE,
+    arrivalDate: BLANK_PREVIEW_VALUE,
+    originName: BLANK_PREVIEW_VALUE,
+    destinationName: BLANK_PREVIEW_VALUE,
+    receiverWarehouseName: BLANK_PREVIEW_VALUE,
+    receiverName: BLANK_PREVIEW_VALUE,
+    receiverPhone: BLANK_PREVIEW_VALUE,
+    receiverAddress: BLANK_PREVIEW_VALUE,
+    customerReceivingTime: BLANK_PREVIEW_VALUE,
+    productName: BLANK_PREVIEW_VALUE,
+    productSpecification: BLANK_PREVIEW_VALUE,
+    productUnit: BLANK_PREVIEW_VALUE,
+    deliveryTonnage: BLANK_PREVIEW_VALUE,
+    deliveryQuantity: BLANK_PREVIEW_VALUE,
+    shipmentQuantity: BLANK_PREVIEW_VALUE,
+    vehicleNumber: BLANK_PREVIEW_VALUE,
+    vehicleType: BLANK_PREVIEW_VALUE,
+    driverName: BLANK_PREVIEW_VALUE,
+    driverPhone: BLANK_PREVIEW_VALUE,
+    driverIdCard: BLANK_PREVIEW_VALUE,
+    sealNumber: BLANK_PREVIEW_VALUE,
+    notes: BLANK_PREVIEW_VALUE,
+    lineItems,
+    totalShipmentQuantity: BLANK_PREVIEW_VALUE,
+    signatureLayers,
+  }
 
   return {
     pickupDocument: {
@@ -768,37 +805,8 @@ function createBlankSigningPreviewDraft(signatureLayers: SignatureLayerState): R
       lineItems,
       signatureLayers,
     },
-    deliveryDocument: {
-      title: '送货单',
-      serviceCompanyName: BLANK_PREVIEW_VALUE,
-      customerName: BLANK_PREVIEW_VALUE,
-      downstreamContractNumber: BLANK_PREVIEW_VALUE,
-      shippingDate: BLANK_PREVIEW_VALUE,
-      arrivalDate: BLANK_PREVIEW_VALUE,
-      originName: BLANK_PREVIEW_VALUE,
-      destinationName: BLANK_PREVIEW_VALUE,
-      receiverWarehouseName: BLANK_PREVIEW_VALUE,
-      receiverName: BLANK_PREVIEW_VALUE,
-      receiverPhone: BLANK_PREVIEW_VALUE,
-      receiverAddress: BLANK_PREVIEW_VALUE,
-      customerReceivingTime: BLANK_PREVIEW_VALUE,
-      productName: BLANK_PREVIEW_VALUE,
-      productSpecification: BLANK_PREVIEW_VALUE,
-      productUnit: BLANK_PREVIEW_VALUE,
-      deliveryTonnage: BLANK_PREVIEW_VALUE,
-      deliveryQuantity: BLANK_PREVIEW_VALUE,
-      shipmentQuantity: BLANK_PREVIEW_VALUE,
-      vehicleNumber: BLANK_PREVIEW_VALUE,
-      vehicleType: BLANK_PREVIEW_VALUE,
-      driverName: BLANK_PREVIEW_VALUE,
-      driverPhone: BLANK_PREVIEW_VALUE,
-      driverIdCard: BLANK_PREVIEW_VALUE,
-      sealNumber: BLANK_PREVIEW_VALUE,
-      notes: BLANK_PREVIEW_VALUE,
-      lineItems,
-      totalShipmentQuantity: BLANK_PREVIEW_VALUE,
-      signatureLayers,
-    },
+    deliveryDocument,
+    deliveryDocuments: [deliveryDocument],
   }
 }
 
@@ -1737,6 +1745,27 @@ function DraftWorkbench({
     updateDraft('upstreamCompanyName', value)
   }
 
+  function syncLineItemReceiverFromMasterData(lineItem: DraftLineItem): DraftLineItem {
+    const warehouse = findReceiverWarehouseMatch(
+      bootstrap,
+      draft.customerId,
+      lineItem.receiverWarehouseName || lineItem.destinationName || '',
+    )
+
+    if (!warehouse) {
+      return lineItem
+    }
+
+    return {
+      ...lineItem,
+      destinationName: warehouse.destinationName,
+      receiverWarehouseName: warehouse.warehouseName,
+      receiverName: lineItem.receiverName || warehouse.receiverName,
+      receiverPhone: lineItem.receiverPhone || warehouse.receiverPhone,
+      receiverAddress: lineItem.receiverAddress || warehouse.receiverAddress,
+    }
+  }
+
   function updateLineItem(index: number, field: keyof DraftLineItem, value: string) {
     if (isReadOnly) {
       return
@@ -1754,11 +1783,19 @@ function DraftWorkbench({
               ? { isDeliveryQuantityManual: true }
               : {}
 
-    nextLineItems[index] = {
+    const linkedLineValues =
+      field === 'destinationName' || field === 'receiverWarehouseName'
+        ? { destinationName: value, receiverWarehouseName: value }
+        : { [field]: value }
+    const nextLineItem = {
       ...(nextLineItems[index] ?? createEmptyLineItem()),
-      [field]: value,
+      ...linkedLineValues,
       ...manualFlags,
-    }
+    } as DraftLineItem
+    nextLineItems[index] =
+      field === 'destinationName' || field === 'receiverWarehouseName'
+        ? syncLineItemReceiverFromMasterData(nextLineItem)
+        : nextLineItem
     onDraftChange(syncDraftFromLineItems({ ...draft, lineItems: nextLineItems }, bootstrap))
   }
 
@@ -2128,12 +2165,12 @@ function DraftWorkbench({
     onToast('签章默认参数已保存。', 'success')
   }
 
-  async function downloadPdf(side: 'pickup' | 'delivery') {
+  async function downloadPdf(side: 'pickup' | 'delivery', deliveryIndex?: number) {
     const response = await fetch(apiUrl(`/api/document-export/pdf/${side}`), {
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ draft, signatureLayers }),
+      body: JSON.stringify({ draft, signatureLayers, deliveryIndex }),
     })
 
     if (!response.ok) {
@@ -2167,12 +2204,17 @@ function DraftWorkbench({
 
     try {
       await downloadPdf('pickup')
-      await downloadPdf('delivery')
+      const deliveryCount =
+        recognitionMode === 'multi' ? Math.max(resolved.deliveryDocuments.length, 1) : 1
+
+      for (let index = 0; index < deliveryCount; index += 1) {
+        await downloadPdf('delivery', recognitionMode === 'multi' ? index : undefined)
+      }
       setRawInput('')
       setUnrecognizedItems([])
       onDraftReset()
       onRawInputDirtyChange(false)
-      onToast('双 PDF 已导出，制单台已清空。', 'success')
+      onToast(`${deliveryCount + 1} 份 PDF 已导出，制单台已清空。`, 'success')
     } catch (error) {
       onToast(error instanceof Error ? error.message : '导出失败', 'error')
     }
@@ -2320,7 +2362,7 @@ function DraftWorkbench({
             <textarea
               aria-label="原文识别"
               className="raw-input"
-              placeholder={recognitionMode === 'multi' ? '多车模式：填写后才能识别多车；未填写则按单车识别。' : '单车模式：不填写模式时默认只有一车。'}
+              placeholder={recognitionMode === 'multi' ? '多车模式：填写每车送达仓后按多目的地识别；未填写则按单车识别。' : '单车模式：不填写模式时默认只有一车。'}
               readOnly={isReadOnly}
               value={rawInput}
               onChange={(event) => setRawInput(event.target.value)}
@@ -2444,6 +2486,7 @@ function DraftWorkbench({
               const isExpanded = expandedLineItems.has(index)
               const productLabel = productNameById.get(item.productId) || '未选产品'
               const vehicleLabel = item.vehicleNumber || '未填车号'
+              const destinationLabel = item.receiverWarehouseName || item.destinationName || '未填送达仓'
               const driverLabel = item.driverName || '未填司机'
               const quantityLabel =
                 item.pickupQuantity || item.deliveryQuantity
@@ -2459,9 +2502,10 @@ function DraftWorkbench({
 
               return (
                 <div className={isExpanded ? 'line-item line-item--expanded' : 'line-item'} key={index}>
-                  <div className="line-item__summary">
+                  <div className={recognitionMode === 'multi' ? 'line-item__summary line-item__summary--multi' : 'line-item__summary'}>
                     <strong>第{vehicleIndex}车</strong>
                     <span className="line-item__summary-main">{productLabel}</span>
+                    {recognitionMode === 'multi' ? <span>{destinationLabel}</span> : null}
                     <span>{vehicleLabel}</span>
                     <span>{driverLabel}</span>
                     <span>{quantityLabel}</span>
@@ -2509,6 +2553,15 @@ function DraftWorkbench({
                         </fieldset>
                         <fieldset className="line-item__section line-item__section--delivery">
                           <legend>送货单</legend>
+                          {recognitionMode === 'multi' ? (
+                            <>
+                              <input placeholder="送达仓" readOnly={isReadOnly} value={item.receiverWarehouseName || item.destinationName || ''} onChange={(event) => updateLineItem(index, 'receiverWarehouseName', event.target.value)} />
+                              <input placeholder="接收人" readOnly={isReadOnly} value={item.receiverName ?? ''} onChange={(event) => updateLineItem(index, 'receiverName', event.target.value)} />
+                              <input placeholder="收货电话" readOnly={isReadOnly} value={item.receiverPhone ?? ''} onChange={(event) => updateLineItem(index, 'receiverPhone', event.target.value)} />
+                              <input placeholder="客户收货时间" readOnly={isReadOnly} value={item.customerReceivingTime ?? ''} onChange={(event) => updateLineItem(index, 'customerReceivingTime', event.target.value)} />
+                              <input placeholder="收货地址" readOnly={isReadOnly} value={item.receiverAddress ?? ''} onChange={(event) => updateLineItem(index, 'receiverAddress', event.target.value)} />
+                            </>
+                          ) : null}
                           <input placeholder="送货吨数" readOnly={isReadOnly} value={item.deliveryTonnage} onBlur={() => commitLineItem(index, 'deliveryTonnage')} onChange={(event) => updateLineItem(index, 'deliveryTonnage', event.target.value)} />
                           <input placeholder="送货件数" readOnly={isReadOnly} value={item.deliveryQuantity} onBlur={() => commitLineItem(index, 'deliveryQuantity')} onChange={(event) => updateLineItem(index, 'deliveryQuantity', event.target.value)} />
                         </fieldset>
@@ -2666,7 +2719,9 @@ function DraftWorkbench({
         <section className="draft-preview" aria-label="单据预览">
           <div className="draft-preview__heading">
             <h2>单据预览</h2>
-            <span className="muted">提货委托书 + 送货单</span>
+            <span className="muted">
+              提货委托书 + {resolved.deliveryDocuments.length > 1 ? `${resolved.deliveryDocuments.length} 张送货单` : '送货单'}
+            </span>
           </div>
           <div className="preview-column">
             <DocumentPreview

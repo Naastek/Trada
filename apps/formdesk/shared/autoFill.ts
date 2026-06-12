@@ -2,6 +2,7 @@ import {
   applyCustomerServiceCompanyDefaults,
   calculateArrivalDate,
   createEmptyLineItem,
+  findReceiverWarehouseMatch,
   syncDraftFromLineItems,
   syncReceiverWarehouseFromMasterData,
 } from './draftModel.js'
@@ -100,6 +101,31 @@ function formatUnrecognizedLabeledValue(label: string, value: string): string {
   return trimmed ? `${label}：${trimmed}` : ''
 }
 
+function applyReceiverDetailsToLineItem(
+  bootstrap: BootstrapPayload,
+  customerId: string,
+  lineItem: DraftLineItem,
+): DraftLineItem {
+  const warehouse = findReceiverWarehouseMatch(
+    bootstrap,
+    customerId,
+    lineItem.receiverWarehouseName || lineItem.destinationName || '',
+  )
+
+  if (!warehouse) {
+    return lineItem
+  }
+
+  return {
+    ...lineItem,
+    destinationName: warehouse.destinationName,
+    receiverWarehouseName: warehouse.warehouseName,
+    receiverName: lineItem.receiverName || warehouse.receiverName,
+    receiverPhone: lineItem.receiverPhone || warehouse.receiverPhone,
+    receiverAddress: lineItem.receiverAddress || warehouse.receiverAddress,
+  }
+}
+
 function applyQuantitiesToLineItem(
   lineItem: DraftLineItem,
   shipmentQuantity: string,
@@ -188,6 +214,11 @@ export function recognizeDraftFromRawInput(
     next.arrivalDate = calculateArrivalDate(normalizedDate)
   }
 
+  if (parsed.pickupWarehouse) {
+    next.pickupWarehouseName = parsed.pickupWarehouse
+    next.originName = parsed.pickupWarehouse
+  }
+
   if (!hasMultiVehicleLines && (parsed.shipmentQuantity || parsed.loadedQuantity)) {
     const pickupQuantity = parsed.loadedQuantity || parsed.shipmentQuantity
     const deliveryQuantity = parsed.loadedQuantity && parsed.shipmentQuantity
@@ -233,20 +264,30 @@ export function recognizeDraftFromRawInput(
       const lineProduct = parsedLine.product
         ? findProduct(bootstrap.masterData.products, parsedLine.product)
         : product
-      const lineItem = applyQuantitiesToLineItem(
-        {
-          ...createEmptyLineItem(),
-          productId: lineProduct?.id ?? '',
-          vehicleNumber: parsedLine.vehicleNumber,
-          vehicleType: parsedLine.vehicleType,
-          driverName: parsedLine.driverName,
-          driverPhone: parsedLine.phone,
-          driverIdCard: parsedLine.idCard,
-          sealNumber: parsedLine.sealNumber,
-          pickupNotes: parsedLine.notes,
-        },
-        parsedLine.shipmentQuantity,
-        parsedLine.loadedQuantity,
+      const lineItem = applyReceiverDetailsToLineItem(
+        bootstrap,
+        next.customerId,
+        applyQuantitiesToLineItem(
+          {
+            ...createEmptyLineItem(),
+            productId: lineProduct?.id ?? '',
+            destinationName: parsedLine.destinationName,
+            receiverWarehouseName: parsedLine.receiverWarehouseName || parsedLine.destinationName,
+            receiverName: parsedLine.receiverName,
+            receiverPhone: parsedLine.receiverPhone,
+            receiverAddress: parsedLine.receiverAddress,
+            customerReceivingTime: parsedLine.customerReceivingTime,
+            vehicleNumber: parsedLine.vehicleNumber,
+            vehicleType: parsedLine.vehicleType,
+            driverName: parsedLine.driverName,
+            driverPhone: parsedLine.phone,
+            driverIdCard: parsedLine.idCard,
+            sealNumber: parsedLine.sealNumber,
+            pickupNotes: parsedLine.notes,
+          },
+          parsedLine.shipmentQuantity,
+          parsedLine.loadedQuantity,
+        ),
       )
 
       if (parsedLine.product && !lineProduct) {
@@ -255,6 +296,20 @@ export function recognizeDraftFromRawInput(
 
       return lineItem
     })
+
+    const firstDeliveryLine = next.lineItems.find(
+      (item) => item.destinationName || item.receiverWarehouseName || item.receiverName,
+    )
+
+    if (firstDeliveryLine) {
+      next.destinationName = next.destinationName || firstDeliveryLine.destinationName || ''
+      next.receiverWarehouseName =
+        next.receiverWarehouseName || firstDeliveryLine.receiverWarehouseName || firstDeliveryLine.destinationName || ''
+      next.receiverName = next.receiverName || firstDeliveryLine.receiverName || ''
+      next.receiverPhone = next.receiverPhone || firstDeliveryLine.receiverPhone || ''
+      next.receiverAddress = next.receiverAddress || firstDeliveryLine.receiverAddress || ''
+      next.customerReceivingTime = next.customerReceivingTime || firstDeliveryLine.customerReceivingTime || ''
+    }
   }
 
   if (!hasMultiVehicleLines && parsed.vehicleNumber) {
@@ -299,6 +354,7 @@ export function recognizeDraftFromRawInput(
     product,
     parsed.contractNumber,
     parsed.date,
+    parsed.pickupWarehouse,
     parsed.route,
     parsed.shipmentQuantity,
     parsed.loadedQuantity,
@@ -311,6 +367,12 @@ export function recognizeDraftFromRawInput(
     parsed.notes,
     ...parsed.lineItems.flatMap((item) => [
       item.product,
+      item.destinationName,
+      item.receiverWarehouseName,
+      item.receiverName,
+      item.receiverPhone,
+      item.receiverAddress,
+      item.customerReceivingTime,
       item.vehicleNumber,
       item.vehicleType,
       item.shipmentQuantity,
@@ -328,6 +390,7 @@ export function recognizeDraftFromRawInput(
     product ? next.productId : '',
     parsed.contractNumber ? next.upstreamContractNumber || next.downstreamContractNumber : '',
     parsed.date ? next.pickupDate : '',
+    parsed.pickupWarehouse ? next.pickupWarehouseName : '',
     parsed.route ? next.pickupWarehouseName && next.receiverWarehouseName : '',
     parsed.shipmentQuantity && !hasMultiVehicleLines ? next.shipmentQuantity : '',
     parsed.loadedQuantity && !hasMultiVehicleLines ? next.pickupQuantity : '',
@@ -343,6 +406,12 @@ export function recognizeDraftFromRawInput(
 
       return [
         item.product ? lineItem?.productId : '',
+        item.destinationName ? lineItem?.destinationName : '',
+        item.receiverWarehouseName ? lineItem?.receiverWarehouseName : '',
+        item.receiverName ? lineItem?.receiverName : '',
+        item.receiverPhone ? lineItem?.receiverPhone : '',
+        item.receiverAddress ? lineItem?.receiverAddress : '',
+        item.customerReceivingTime ? lineItem?.customerReceivingTime : '',
         item.vehicleNumber ? lineItem?.vehicleNumber : '',
         item.vehicleType ? lineItem?.vehicleType : '',
         item.shipmentQuantity ? lineItem?.shipmentQuantity : '',

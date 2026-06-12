@@ -1172,6 +1172,10 @@ button {
   padding: 7px 8px 7px 10px;
 }
 
+.line-item__summary--multi {
+  grid-template-columns: 72px minmax(120px, 1fr) minmax(100px, 0.9fr) minmax(84px, 0.72fr) minmax(84px, 0.72fr) minmax(108px, 0.82fr) 32px;
+}
+
 .line-item__summary strong {
   color: var(--color-brand-strong);
   font-size: 13px;
@@ -1280,6 +1284,10 @@ button {
 .line-item__section--pickup,
 .line-item__section--delivery {
   grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.line-item__section--delivery input[placeholder="收货地址"] {
+  grid-column: 1 / -1;
 }
 
 .line-item__section legend {

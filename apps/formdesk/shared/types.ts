@@ -166,6 +166,12 @@ export interface BootstrapPayload {
 
 export interface DraftLineItem {
   productId: string
+  destinationName?: string
+  receiverWarehouseName?: string
+  receiverName?: string
+  receiverPhone?: string
+  receiverAddress?: string
+  customerReceivingTime?: string
   vehicleNumber: string
   vehicleType: string
   driverName: string
@@ -223,6 +229,7 @@ export interface DraftFormValues {
 
 export interface ResolvedDocumentLineItem {
   productId: string
+  sourceLineIndex?: number
   productName: string
   productSpecification: string
   productUnit: string
@@ -300,6 +307,7 @@ export interface ResolvedDeliveryDocument {
 export interface ResolvedDocumentDraft {
   pickupDocument: ResolvedPickupDocument
   deliveryDocument: ResolvedDeliveryDocument
+  deliveryDocuments: ResolvedDeliveryDocument[]
 }
 
 export type ExportDocumentSide = 'pickup' | 'delivery'
@@ -307,6 +315,7 @@ export type ExportDocumentSide = 'pickup' | 'delivery'
 export interface ExportDocumentInput {
   draft: DraftFormValues
   signatureLayers?: SignatureLayerState
+  deliveryIndex?: number
 }
 
 export interface CreateUserInput {

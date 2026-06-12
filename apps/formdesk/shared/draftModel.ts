@@ -85,6 +85,12 @@ export function readArrivalOffsetDays(
 export function createEmptyLineItem(): DraftLineItem {
   return {
     productId: '',
+    destinationName: '',
+    receiverWarehouseName: '',
+    receiverName: '',
+    receiverPhone: '',
+    receiverAddress: '',
+    customerReceivingTime: '',
     vehicleNumber: '',
     vehicleType: '',
     driverName: '',
@@ -298,6 +304,12 @@ export function normalizeLineItems(
       : [
           {
             productId: current?.productId ?? '',
+            destinationName: '',
+            receiverWarehouseName: '',
+            receiverName: '',
+            receiverPhone: '',
+            receiverAddress: '',
+            customerReceivingTime: '',
             vehicleNumber: current?.vehicleNumber ?? '',
             vehicleType: current?.vehicleType ?? '',
             driverName: current?.driverName ?? '',
@@ -322,6 +334,12 @@ export function normalizeLineItems(
 
     return {
       productId: pickExistingId(bootstrap.masterData.products, item.productId ?? ''),
+      destinationName: item.destinationName ?? '',
+      receiverWarehouseName: item.receiverWarehouseName ?? '',
+      receiverName: item.receiverName ?? '',
+      receiverPhone: item.receiverPhone ?? '',
+      receiverAddress: item.receiverAddress ?? '',
+      customerReceivingTime: item.customerReceivingTime ?? '',
       vehicleNumber: item.vehicleNumber ?? '',
       vehicleType: item.vehicleType ?? '',
       driverName: item.driverName ?? '',
@@ -429,6 +447,14 @@ export function syncDraftFromLineItems(
     ...values,
     lineItems,
     productId: primary.productId || values.productId,
+    destinationName: values.destinationName || primary.destinationName || values.destinationName,
+    receiverWarehouseName:
+      values.receiverWarehouseName || primary.receiverWarehouseName || primary.destinationName || values.receiverWarehouseName,
+    receiverName: values.receiverName || primary.receiverName || values.receiverName,
+    receiverPhone: values.receiverPhone || primary.receiverPhone || values.receiverPhone,
+    receiverAddress: values.receiverAddress || primary.receiverAddress || values.receiverAddress,
+    customerReceivingTime:
+      values.customerReceivingTime || primary.customerReceivingTime || values.customerReceivingTime,
     vehicleNumber: primary.vehicleNumber || values.vehicleNumber,
     vehicleType: primary.vehicleType || values.vehicleType,
     driverName: primary.driverName || values.driverName,

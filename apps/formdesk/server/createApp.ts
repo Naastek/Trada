@@ -16,6 +16,7 @@ import type {
   ExportDocumentSide,
   MasterDataSet,
   MasterDataResourceName,
+  ResolvedDeliveryDocument,
   SigningPresetInput,
   UpdateRecordInputMap,
   UserRecord,
@@ -206,6 +207,7 @@ function buildDocumentExportFilename(
   draft: ExportDocumentInput['draft'],
   masterData: Pick<MasterDataSet, 'serviceCompanies'>,
   side: ExportDocumentSide,
+  deliveryDocument?: ResolvedDeliveryDocument,
 ): string {
   const documentType = side === 'pickup' ? '提货单' : '送货单'
   const serviceCompanyId =
@@ -216,13 +218,23 @@ function buildDocumentExportFilename(
     masterData.serviceCompanies.find((company) => company.id === serviceCompanyId) ?? null
   const serviceCompanyName = serviceCompany?.shortName || serviceCompany?.name
   const date = side === 'pickup' ? draft.pickupDate : draft.arrivalDate
+  const destinationName =
+    side === 'delivery' ? deliveryDocument?.destinationName || draft.destinationName : draft.destinationName
 
   return [
     documentType,
     filenamePart(serviceCompanyName, '未填抬头'),
-    `${filenamePart(draft.originName, '未填起点')}至${filenamePart(draft.destinationName, '未填终点')}`,
+    `${filenamePart(draft.originName, '未填起点')}至${filenamePart(destinationName, '未填终点')}`,
     filenamePart(date, '未填日期'),
   ].join('-') + '.pdf'
+}
+
+function readDeliveryIndex(value: unknown): number | null {
+  if (value === undefined || value === null || value === '') {
+    return null
+  }
+
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : -1
 }
 
 export function createApp(repository: Repository, options: CreateAppOptions = {}) {
@@ -580,8 +592,32 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         payload.draft,
         applyAutomaticSigningLayers(bootstrap, payload.draft, payload.signatureLayers),
       )
-      const buffer = await renderPdf(resolved, side)
-      const filename = buildDocumentExportFilename(payload.draft, bootstrap.masterData, side)
+      const deliveryIndex = side === 'delivery' ? readDeliveryIndex(payload.deliveryIndex) : null
+
+      if (deliveryIndex === -1) {
+        throw new HttpError(400, '送货单序号不正确')
+      }
+
+      const deliveryDocument =
+        side === 'delivery' && deliveryIndex !== null
+          ? resolved.deliveryDocuments[deliveryIndex]
+          : resolved.deliveryDocument
+
+      if (side === 'delivery' && deliveryIndex !== null && !deliveryDocument) {
+        throw new HttpError(400, '送货单序号超出范围')
+      }
+
+      const renderInput =
+        side === 'delivery' && deliveryDocument
+          ? { ...resolved, deliveryDocument }
+          : resolved
+      const buffer = await renderPdf(renderInput, side)
+      const filename = buildDocumentExportFilename(
+        payload.draft,
+        bootstrap.masterData,
+        side,
+        side === 'delivery' ? deliveryDocument : undefined,
+      )
 
       response.setHeader('Content-Type', 'application/pdf')
       response.setHeader(

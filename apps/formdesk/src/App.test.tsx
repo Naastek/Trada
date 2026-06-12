@@ -1892,6 +1892,74 @@ describe('App', () => {
     expect(screen.getByRole('button', { name: '制单导出' })).toBeDisabled()
   })
 
+  it('exports one pickup PDF and multiple delivery PDFs in multi-destination mode', async () => {
+    const { container } = render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+
+    await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
+    await userEvent.clear(screen.getByLabelText('原文识别'))
+    await userEvent.type(
+      screen.getByLabelText('原文识别'),
+      `客户：塔斯汀
+合同编号：UP-2026-001
+提货日期：4月2日
+起止地：天津-徐州
+
+第1车：
+产品：起酥油
+送达仓：徐州
+车号：鲁BH3059
+车型：12.5米箱车
+装运数量：1000件
+司机姓名：李德彬
+电话：15376122555
+身份证：372926198610073915
+铅封号：(1个)
+
+第2车：
+产品：起酥油
+送达仓：苏州
+接收人：苏州收货人
+收货电话：13900000002
+收货地址：苏州市冷链园
+客户收货时间：下午收货
+车号：鲁BH3060
+车型：13米箱车
+装运数量：875件
+司机姓名：王强
+电话：18663574696
+身份证：371522198510295117
+铅封号：(2个)`,
+    )
+    await userEvent.click(screen.getByRole('button', { name: '识别填入' }))
+
+    await waitFor(() => {
+      expect(container.querySelectorAll('.paper-sheet.delivery-sheet')).toHaveLength(2)
+    })
+    expect(container.querySelector('.paper-sheet.pickup-sheet')).toBeInTheDocument()
+    expect(container).toHaveTextContent('苏州收货人')
+
+    await userEvent.click(screen.getByRole('button', { name: '制单导出' }))
+
+    await waitFor(() => {
+      const deliveryCalls = vi
+        .mocked(fetch)
+        .mock.calls.filter(([url]) => String(url).endsWith('/api/document-export/pdf/delivery'))
+      expect(deliveryCalls).toHaveLength(2)
+    })
+
+    const pickupCalls = vi
+      .mocked(fetch)
+      .mock.calls.filter(([url]) => String(url).endsWith('/api/document-export/pdf/pickup'))
+    const deliveryCalls = vi
+      .mocked(fetch)
+      .mock.calls.filter(([url]) => String(url).endsWith('/api/document-export/pdf/delivery'))
+    const deliveryBodies = deliveryCalls.map(([, init]) => JSON.parse(String(init?.body)))
+
+    expect(pickupCalls).toHaveLength(1)
+    expect(deliveryBodies.map((body) => body.deliveryIndex)).toEqual([0, 1])
+  })
+
   it('adjusts arrival date from the pickup date offset controls and reverse-syncs manual edits', async () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
@@ -1955,73 +2023,16 @@ describe('App', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '复制当前模板' }))
 
-    expect(navigator.clipboard.writeText).toHaveBeenCalledWith(`提货日期：
-起止地：
-
-第1车：
-产品：
-车号：
-车型：
-装运数量：
-司机姓名：
-电话：
-身份证：
-运价：
-铅封号：？个
-备注：随货 COA
-本车实装*件，需要换纸箱*个
-
-第2车：
-产品：
-车号：
-车型：
-装运数量：
-司机姓名：
-电话：
-身份证：
-运价：
-铅封号：？个
-备注：随货 COA
-本车实装*件，需要换纸箱*个
-
-第3车：
-产品：
-车号：
-车型：
-装运数量：
-司机姓名：
-电话：
-身份证：
-运价：
-铅封号：？个
-备注：随货 COA
-本车实装*件，需要换纸箱*个
-
-第4车：
-产品：
-车号：
-车型：
-装运数量：
-司机姓名：
-电话：
-身份证：
-运价：
-铅封号：？个
-备注：随货 COA
-本车实装*件，需要换纸箱*个
-
-第5车：
-产品：
-车号：
-车型：
-装运数量：
-司机姓名：
-电话：
-身份证：
-运价：
-铅封号：？个
-备注：随货 COA
-本车实装*件，需要换纸箱*个`)
+    const copiedTemplate = vi.mocked(navigator.clipboard.writeText).mock.calls.at(-1)?.[0] ?? ''
+    expect(copiedTemplate).toContain('提货仓：')
+    expect(copiedTemplate).toContain('第5车：')
+    expect(copiedTemplate).toContain('送达仓：')
+    expect(copiedTemplate).toContain('接收人：')
+    expect(copiedTemplate).toContain('收货电话：')
+    expect(copiedTemplate).toContain('收货地址：')
+    expect(copiedTemplate).toContain('客户收货时间：')
+    expect(copiedTemplate).not.toContain('客户：')
+    expect(copiedTemplate).not.toContain('起止地：')
 
     await userEvent.click(screen.getByRole('button', { name: '单车模式' }))
 

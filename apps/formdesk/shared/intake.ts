@@ -3,6 +3,7 @@ export interface ParsedRawInput {
   customer: string
   contractNumber: string
   date: string
+  pickupWarehouse: string
   route: string
   shipmentQuantity: string
   loadedQuantity: string
@@ -18,6 +19,12 @@ export interface ParsedRawInput {
 
 export interface ParsedRawLineItem {
   product: string
+  destinationName: string
+  receiverWarehouseName: string
+  receiverName: string
+  receiverPhone: string
+  receiverAddress: string
+  customerReceivingTime: string
   shipmentQuantity: string
   loadedQuantity: string
   vehicleNumber: string
@@ -45,7 +52,18 @@ const knownFieldLabels = [
   '合同',
   '日期',
   '提货日期',
+  '提货仓',
+  '发货仓',
   '起止地',
+  '送达仓',
+  '收货仓',
+  '目的地',
+  '接收人',
+  '收货人',
+  '收货电话',
+  '接收电话',
+  '收货地址',
+  '客户收货时间',
   '车牌',
   '车辆',
   '汽车号',
@@ -80,7 +98,9 @@ function matchLabeledField(source: string, labels: string[]): string | null {
     .map(escapeRegExp)
     .join('|')
   const match = source.match(
-    new RegExp(`(?:${labelPattern})\\s*[:：]\\s*([\\s\\S]*?)(?=\\s*(?:${boundaryPattern})\\s*[:：]|$)`),
+    new RegExp(
+      `(?:^|[^\\u4e00-\\u9fa5A-Za-z0-9])(?:${labelPattern})\\s*[:：]\\s*([\\s\\S]*?)(?=\\s*(?:${boundaryPattern})\\s*[:：]|$)`,
+    ),
   )
 
   return match ? match[1].trim() : null
@@ -150,6 +170,11 @@ function parseVehicleNumber(source: string, compact: string): string {
 function parseLineItemFields(source: string): ParsedRawLineItem {
   const compact = source.replace(/\s+/g, ' ').trim()
   const labeledProduct = matchLabeledField(source, ['产品'])
+  const labeledDestination = matchLabeledField(source, ['送达仓', '收货仓', '目的地'])
+  const labeledReceiverName = matchLabeledField(source, ['接收人', '收货人'])
+  const labeledReceiverPhone = matchLabeledField(source, ['收货电话', '接收电话'])
+  const labeledReceiverAddress = matchLabeledField(source, ['收货地址'])
+  const labeledCustomerReceivingTime = matchLabeledField(source, ['客户收货时间'])
   const labeledShipmentQuantity = matchLabeledField(source, ['装运数量'])
   const labeledVehicleType = matchLabeledField(source, ['车型'])
   const labeledDriverName = matchLabeledField(source, ['司机姓名', '司机', '驾驶员'])
@@ -160,6 +185,15 @@ function parseLineItemFields(source: string): ParsedRawLineItem {
 
   return {
     product: labeledProduct?.trim() ?? '',
+    destinationName: labeledDestination?.trim() ?? '',
+    receiverWarehouseName: labeledDestination?.trim() ?? '',
+    receiverName: labeledReceiverName?.trim() ?? '',
+    receiverPhone:
+      labeledReceiverPhone !== null
+        ? matchValue(compactFieldValue(labeledReceiverPhone), /(1[3-9]\d{9})/)
+        : '',
+    receiverAddress: labeledReceiverAddress?.trim() ?? '',
+    customerReceivingTime: labeledCustomerReceivingTime?.trim() ?? '',
     shipmentQuantity:
       labeledShipmentQuantity !== null
         ? matchValue(compactFieldValue(labeledShipmentQuantity), /(\d+(?:\.\d+)?)\s*(?:箱|件|吨|kg|KG)/)
@@ -213,6 +247,7 @@ export function parseRawInput(rawInput: string): ParsedRawInput {
   const compact = rawInput.replace(/\s+/g, ' ').trim()
   const labeledDate = matchLabeledField(rawInput, ['日期'])
   const labeledPickupDate = matchLabeledField(rawInput, ['提货日期'])
+  const labeledPickupWarehouse = matchLabeledField(rawInput, ['提货仓', '发货仓'])
   const labeledCustomer = matchLabeledField(rawInput, ['客户'])
   const labeledProduct = matchLabeledField(rawInput, ['产品'])
   const labeledRoute = matchLabeledField(rawInput, ['起止地'])
@@ -269,6 +304,7 @@ export function parseRawInput(rawInput: string): ParsedRawInput {
         ? matchValue(compactFieldValue(labeledContractNumber), /([A-Za-z0-9-]+)/)
         : matchValue(compactFieldValue(compact), /(?:合同|合同号|合同编号)[:：]?\s*([A-Za-z0-9-]+)/),
     date,
+    pickupWarehouse: labeledPickupWarehouse?.trim() ?? '',
     route: route
       ? routeSource.match(/([\u4e00-\u9fa5A-Za-z0-9]+)\s*(?:->|→|—|–|-|~|至|到)\s*([\u4e00-\u9fa5A-Za-z0-9]+)/)?.[0] ?? ''
       : '',

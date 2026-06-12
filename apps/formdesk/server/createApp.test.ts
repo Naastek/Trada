@@ -1754,6 +1754,78 @@ describe('createApp', () => {
     expect(attachmentFilename(response)).toBe('送货单-恒伟实创-天津至武汉-2026-04-28.pdf')
   })
 
+  it('exports a selected multi-destination delivery PDF by delivery index', async () => {
+    const renderPdf = vi.fn(async () => Buffer.from('%PDF-1.4 fake'))
+    const app = createApp(repository, { renderPdf, sessionCookieName: 'test_session' })
+    const agent = request.agent(app)
+    await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) })
+
+    const response = await agent.post('/api/document-export/pdf/delivery').send({
+      deliveryIndex: 1,
+      draft: buildExportDraft({
+        pickupServiceCompanyId: 'service-nanjing-hengwei',
+        deliveryServiceCompanyId: 'service-hengwei-shichuang',
+        lineItems: [
+          {
+            productId: 'product-sample',
+            vehicleNumber: '沪A12345',
+            vehicleType: '冷藏车',
+            driverName: '李强',
+            driverPhone: '13700000000',
+            driverIdCard: '310101199001011234',
+            pickupTonnage: '16吨',
+            deliveryTonnage: '16吨',
+            pickupQuantity: '1000',
+            deliveryQuantity: '1000',
+            shipmentQuantity: '1000',
+            sealNumber: '一号封',
+            pickupNotes: '',
+            destinationName: '徐州',
+            receiverWarehouseName: '徐州冷链仓',
+            receiverName: '徐州收货人',
+            receiverPhone: '13900000001',
+            receiverAddress: '徐州市冷链园',
+            customerReceivingTime: '上午收货',
+          } as DraftFormValues['lineItems'][number],
+          {
+            productId: 'product-sample',
+            vehicleNumber: '沪A54321',
+            vehicleType: '冷藏车',
+            driverName: '王强',
+            driverPhone: '13700000001',
+            driverIdCard: '310101199001011235',
+            pickupTonnage: '14吨',
+            deliveryTonnage: '14吨',
+            pickupQuantity: '875',
+            deliveryQuantity: '875',
+            shipmentQuantity: '875',
+            sealNumber: '二号封',
+            pickupNotes: '',
+            destinationName: '苏州',
+            receiverWarehouseName: '苏州冷链仓',
+            receiverName: '苏州收货人',
+            receiverPhone: '13900000002',
+            receiverAddress: '苏州市冷链园',
+            customerReceivingTime: '下午收货',
+          } as DraftFormValues['lineItems'][number],
+        ],
+      }),
+    })
+
+    expect(response.status).toBe(200)
+    expect(attachmentFilename(response)).toBe('送货单-恒伟实创-天津至苏州-2026-04-28.pdf')
+    expect(renderPdf).toHaveBeenCalledWith(
+      expect.objectContaining({
+        deliveryDocument: expect.objectContaining({
+          destinationName: '苏州',
+          receiverWarehouseName: '苏州冷链仓',
+          totalShipmentQuantity: '875',
+        }),
+      }),
+      'delivery',
+    )
+  })
+
   it('sanitizes export PDF filename parts and uses fallbacks for missing parts', async () => {
     const renderPdf = vi.fn(async () => Buffer.from('%PDF-1.4 fake'))
     const app = createApp(repository, { renderPdf, sessionCookieName: 'test_session' })

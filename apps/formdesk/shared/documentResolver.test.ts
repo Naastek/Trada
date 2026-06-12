@@ -212,6 +212,66 @@ describe('resolveDocument', () => {
     })
   })
 
+  it('splits delivery documents by line-level destinations while keeping one pickup document', () => {
+    const resolved = resolveDocument(bootstrap, {
+      ...draft,
+      destinationName: '武汉',
+      receiverWarehouseName: '武汉冷链仓',
+      lineItems: [
+        {
+          ...draft.lineItems[0],
+          destinationName: '徐州',
+          receiverWarehouseName: '徐州冷链仓',
+          receiverName: '徐州收货人',
+          receiverPhone: '13900000001',
+          receiverAddress: '徐州市冷链园',
+          customerReceivingTime: '上午收货',
+          pickupQuantity: '1000',
+          deliveryQuantity: '1000',
+          shipmentQuantity: '1000',
+        } as DraftFormValues['lineItems'][number],
+        {
+          ...draft.lineItems[0],
+          vehicleNumber: '沪A54321',
+          driverName: '王强',
+          destinationName: '苏州',
+          receiverWarehouseName: '苏州冷链仓',
+          receiverName: '苏州收货人',
+          receiverPhone: '13900000002',
+          receiverAddress: '苏州市冷链园',
+          customerReceivingTime: '下午收货',
+          pickupQuantity: '875',
+          deliveryQuantity: '875',
+          shipmentQuantity: '875',
+          sealNumber: '二号封',
+        } as DraftFormValues['lineItems'][number],
+      ],
+    })
+    const deliveryDocuments = resolved.deliveryDocuments
+
+    expect(resolved.pickupDocument.lineItems[0].deliveryQuantity).toBe('1000')
+    expect(resolved.pickupDocument.lineItems[1].deliveryQuantity).toBe('875')
+    expect(deliveryDocuments).toHaveLength(2)
+    expect(deliveryDocuments[0]).toMatchObject({
+      destinationName: '徐州',
+      receiverWarehouseName: '徐州冷链仓',
+      receiverName: '徐州收货人',
+      totalShipmentQuantity: '1000',
+    })
+    expect(deliveryDocuments[0].lineItems[0]).toMatchObject({
+      vehicleNumber: '沪A12345',
+      deliveryQuantity: '1000',
+    })
+    expect(deliveryDocuments[0].lineItems[1].productName).toBe('/')
+    expect(deliveryDocuments[1]).toMatchObject({
+      destinationName: '苏州',
+      receiverWarehouseName: '苏州冷链仓',
+      receiverName: '苏州收货人',
+      totalShipmentQuantity: '875',
+    })
+    expect(resolved.deliveryDocument.destinationName).toBe('徐州')
+  })
+
   it('renders empty optional values as slash placeholders', () => {
     const resolved = resolveDocument(bootstrap, {
       ...draft,
