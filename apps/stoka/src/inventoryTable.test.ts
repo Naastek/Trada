@@ -78,4 +78,20 @@ describe('filterAndSortInventoryRows', () => {
     expect(byAllocated.map((row) => row.allocated_qty_ton)).toEqual(['0', '12', '20'])
     expect(byAvailable.map((row) => row.available_qty_ton)).toEqual(['80', '38', '0'])
   })
+
+  it('applies later sort options when earlier values are equal', () => {
+    const visibleRows = filterAndSortInventoryRows(rows, {
+      filters: { warehouseId: '', productId: '', status: '' },
+      sort: [
+        { field: 'warehouse', direction: 'asc' },
+        { field: 'product', direction: 'desc' },
+      ],
+    })
+
+    expect(visibleRows.map((row) => `${row.warehouse_name}:${row.product_name}`)).toEqual([
+      '宁波仓:B 产品',
+      '宁波仓:A 产品',
+      '上海仓:B 产品',
+    ])
+  })
 })

@@ -11,6 +11,8 @@ export type TableSortState = {
   direction: TableSortDirection
 }
 
+export type TableSortStack = TableSortState[]
+
 export type DataTableColumn<Row extends Record<string, unknown> = Record<string, unknown>> = {
   key: string
   title: string
@@ -26,7 +28,7 @@ export type DataTableProps<Row extends Record<string, unknown> = Record<string, 
   empty?: string
   compact?: boolean
   controlMode?: boolean
-  sort?: TableSortState
+  sort?: TableSortState | TableSortStack
   onSort?: (field: string) => void
   controlSummary?: ReactNode
   bulkSelection?: DataTableBulkSelection
@@ -62,10 +64,22 @@ export type MatrixTableProps = {
   wrapClassName: string
 }
 
+export type TableSortChip = {
+  key: string
+  label: string
+  direction: TableSortDirection
+  onClear?: () => void
+}
+
 type FilterLayerPosition = {
   top: number
   left: number
   minWidth: number
+}
+
+function sortStackFromTableSort(sort?: TableSortState | TableSortStack): TableSortStack {
+  if (!sort) return []
+  return Array.isArray(sort) ? sort : [sort]
 }
 
 export const tableSystemClassNames = {
@@ -119,6 +133,7 @@ export function DataTable({
   const filterButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({})
   const [openFilterKey, setOpenFilterKey] = useState<string | null>(null)
   const [filterLayerPosition, setFilterLayerPosition] = useState<FilterLayerPosition | null>(null)
+  const activeSorts = sortStackFromTableSort(sort)
   const tableControlsEnabled = controlMode ?? columns.some((column) => column.sortField || column.filterControl)
   const openFilterColumn = openFilterKey ? columns.find((column) => column.key === openFilterKey && column.filterControl) : undefined
   const hasControlBar = Boolean(controlSummary || bulkSelection)
@@ -198,6 +213,10 @@ export function DataTable({
           <thead>
             <tr>
               {columns.map((column) => {
+                const activeSortIndex = column.sortField
+                  ? activeSorts.findIndex((item) => item.field === column.sortField)
+                  : -1
+                const activeSort = activeSortIndex >= 0 ? activeSorts[activeSortIndex] : undefined
                 const filterMenuId = `${tableId}-${column.key}-filter-menu`
                 const isFilterOpen = openFilterKey === column.key
                 const filterButtonLabel = column.filterActive ? `${column.title}筛选，已筛选` : `${column.title}筛选`
@@ -219,6 +238,7 @@ export function DataTable({
                         <div className="table-header-title-row">
                           {column.sortField ? (
                             <button
+                              aria-label={activeSort ? `${column.title}${activeSort.direction === 'asc' ? '↑' : '↓'}` : undefined}
                               className="table-header-title table-header-title--button"
                               type="button"
                               onClick={() => {
@@ -227,7 +247,12 @@ export function DataTable({
                               }}
                             >
                               <span>{column.title}</span>
-                              {sort?.field === column.sortField ? <span className="sort-indicator">{sort.direction === 'asc' ? '↑' : '↓'}</span> : null}
+                              {activeSort ? (
+                                <span className="sort-indicator">
+                                  <span className="sort-priority">{activeSortIndex + 1}</span>
+                                  <span aria-hidden="true">{activeSort.direction === 'asc' ? '↑' : '↓'}</span>
+                                </span>
+                              ) : null}
                             </button>
                           ) : (
                             <span className="table-header-title">{column.title}</span>
@@ -358,14 +383,59 @@ export type TableFilterChip = {
 
 export function TableControlSummary({
   sortLabel,
+  sortChips,
+  onSortReorder,
   filters,
 }: {
   sortLabel: string
+  sortChips?: TableSortChip[]
+  onSortReorder?: (fromIndex: number, toIndex: number) => void
   filters: TableFilterChip[]
 }) {
+  const draggedSortIndexRef = useRef<number | null>(null)
+  const canDragSorts = Boolean(onSortReorder && sortChips && sortChips.length > 1)
+
   return (
     <div className="table-control-summary">
-      <span className="table-state-chip table-state-chip--sort">排序：{sortLabel}</span>
+      <span className="table-state-label">排序：</span>
+      {sortChips && sortChips.length > 0 ? (
+        sortChips.map((sortChip, index) => {
+          const directionLabel = sortChip.direction === 'asc' ? '升序' : '降序'
+          return (
+            <button
+              aria-label={`排序优先级 ${index + 1} ${sortChip.label} ${directionLabel}，拖动调整顺序`}
+              className="table-state-chip table-state-chip--sort table-sort-chip"
+              draggable={canDragSorts}
+              key={sortChip.key}
+              title={canDragSorts ? '拖动调整排序优先级' : undefined}
+              type="button"
+              onClick={sortChip.onClear}
+              onDragStart={() => {
+                draggedSortIndexRef.current = index
+              }}
+              onDragOver={(event) => {
+                if (!canDragSorts) return
+                event.preventDefault()
+              }}
+              onDrop={(event) => {
+                if (!canDragSorts) return
+                event.preventDefault()
+                const fromIndex = draggedSortIndexRef.current
+                draggedSortIndexRef.current = null
+                if (fromIndex === null || fromIndex === index) return
+                onSortReorder?.(fromIndex, index)
+              }}
+            >
+              <span className="table-sort-chip__priority">{index + 1}</span>
+              {sortChip.label}
+              <span className="table-sort-chip__direction">{directionLabel}</span>
+              {sortChip.onClear ? <span aria-hidden="true">×</span> : null}
+            </button>
+          )
+        })
+      ) : (
+        <span className="table-state-chip table-state-chip--sort">{sortLabel}</span>
+      )}
       <span className="table-state-label">筛选：</span>
       {filters.length > 0 ? (
         filters.map((filter) => (

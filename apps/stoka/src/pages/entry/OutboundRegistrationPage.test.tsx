@@ -81,8 +81,8 @@ describe('OutboundRegistrationPage', () => {
     expect(screen.queryByLabelText('订单吨数')).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: '编辑订单' }))
-    expect(screen.getByLabelText('编辑港口大仓')).toHaveValue('WH-001')
-    expect(screen.getByLabelText('编辑 SKU')).toHaveValue('SKU-001')
+    expect(screen.getByLabelText('编辑港口大仓')).toHaveTextContent('上海仓')
+    expect(screen.getByLabelText('编辑 SKU')).toHaveTextContent('土维艺起酥油 / 10kg/箱')
     await user.clear(screen.getByLabelText('编辑出货日期'))
     await user.type(screen.getByLabelText('编辑出货日期'), '2026-05-12')
     await user.clear(screen.getByLabelText('编辑订单吨数'))
@@ -126,8 +126,8 @@ describe('OutboundRegistrationPage', () => {
     const recordsPanel = screen.getByRole('heading', { name: '客户订单记录' }).closest('section')
     await user.click(within(recordsPanel as HTMLElement).getByRole('button', { name: '新增订单' }))
 
-    expect(screen.getByLabelText('编辑港口大仓')).toHaveValue('WH-001')
-    expect(screen.getByLabelText('编辑 SKU')).toHaveValue('SKU-001')
+    expect(screen.getByLabelText('编辑港口大仓')).toHaveTextContent('上海仓')
+    expect(screen.getByLabelText('编辑 SKU')).toHaveTextContent('土维艺起酥油 / 10kg/箱')
     await user.type(screen.getByLabelText('编辑出货日期'), '2026-05-18')
     await user.type(screen.getByLabelText('编辑订单吨数'), '8')
     await user.type(screen.getByLabelText('编辑备注'), '临时加单')

@@ -49,11 +49,14 @@ export type ShipmentTableSort = {
   direction: ShipmentSortDirection
 }
 
+export type ShipmentTableSortStack = ShipmentTableSort[]
+
 export function filterAndSortShipmentRows<T extends ShipmentTableRow>(
   rows: T[],
-  options: { filters: ShipmentTableFilters; sort: ShipmentTableSort },
+  options: { filters: ShipmentTableFilters; sort: ShipmentTableSort | ShipmentTableSortStack },
 ): T[] {
   const { filters, sort } = options
+  const sortStack = Array.isArray(sort) ? sort : [sort]
   const filteredRows = rows.filter((row) => {
     if (filters.supplyCode && row.shipment_code !== filters.supplyCode) return false
     if (filters.productId && row.product_id !== filters.productId) return false
@@ -63,10 +66,18 @@ export function filterAndSortShipmentRows<T extends ShipmentTableRow>(
     return true
   })
 
-  return [...filteredRows].sort((a, b) => compareShipmentRows(a, b, sort))
+  return [...filteredRows].sort((a, b) => compareShipmentRows(a, b, sortStack))
 }
 
-function compareShipmentRows<T extends ShipmentTableRow>(a: T, b: T, sort: ShipmentTableSort): number {
+function compareShipmentRows<T extends ShipmentTableRow>(a: T, b: T, sortStack: ShipmentTableSortStack): number {
+  for (const sort of sortStack) {
+    const compared = compareShipmentRowsBySort(a, b, sort)
+    if (compared !== 0) return compared
+  }
+  return 0
+}
+
+function compareShipmentRowsBySort<T extends ShipmentTableRow>(a: T, b: T, sort: ShipmentTableSort): number {
   const direction = sort.direction === 'asc' ? 1 : -1
   if (sort.field === 'eta_available') {
     return (

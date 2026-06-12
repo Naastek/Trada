@@ -29,8 +29,10 @@
   --color-danger: #9f2f2f;
   --color-warning-surface: #fff7e6;
   --shadow-panel: 0 24px 60px rgba(20, 31, 26, 0.12);
-  --panel-gap: 14px;
-  --panel-padding: 14px;
+  --page-padding-x: clamp(24px, 2.6vw, 34px);
+  --page-padding-y: 24px;
+  --panel-gap: 18px;
+  --panel-padding: 18px;
   --sidebar-width: 210px;
   --sidebar-collapsed-width: 72px;
   color: var(--color-text);
@@ -226,6 +228,14 @@ button {
   min-width: 0;
 }
 
+.choice-select-required-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
 .choice-select-trigger {
   width: 100%;
   min-height: 36px;
@@ -259,6 +269,11 @@ button {
 
 .choice-select-trigger svg {
   color: var(--color-text-muted);
+}
+
+.choice-select-trigger:disabled {
+  cursor: not-allowed;
+  opacity: 0.68;
 }
 
 .choice-select-popover {

@@ -3,7 +3,7 @@ import { Download, Edit3, Plus, Save, Trash2, Upload, X } from 'lucide-react'
 import { ActualPickupRow, AppData, User } from '../../types'
 import { deleteJson, downloadXlsx, patchJson, postJson, requestJson } from '../../api/client'
 import { activeWarehouses, customerProducts, displayDate, n, productName, ton, warehouseName } from '../../utils/format'
-import { DateInput, Page, Panel, Modal, DataTable, Message, CustomerContextBar } from '../../components/Primitives'
+import { ChoiceSelectControl, DateInput, Page, Panel, Modal, DataTable, Message, CustomerContextBar } from '../../components/Primitives'
 import { Badge } from '../../components/Badge'
 import { useConfirmDialog } from '../../hooks/useConfirmDialog'
 
@@ -335,34 +335,30 @@ export function OutboundRegistrationPage({
   function editableWarehouse(row: OrderTableRow) {
     if (!isEditing(row) || !editingOrder) return warehouseName(data, row.warehouseId)
     return (
-      <select
-        className="table-input table-input--wide"
-        aria-label="编辑港口大仓"
-        value={editingOrder.form.warehouseId}
-        onChange={(event) => updateEditForm({ warehouseId: event.target.value })}
-      >
-        <option value="">请选择</option>
-        {warehouseOptions.map((warehouse) => (
-          <option key={warehouse.id} value={warehouse.id}>{warehouse.warehouse_name}</option>
-        ))}
-      </select>
+      <ChoiceSelectControl
+        label="港口大仓"
+        ariaLabel="编辑港口大仓"
+        selectedValues={editingOrder.form.warehouseId ? [editingOrder.form.warehouseId] : []}
+        onSelectedValuesChange={(values) => updateEditForm({ warehouseId: values[0] ?? '' })}
+        options={warehouseOptions.map((warehouse) => ({ value: warehouse.id, label: warehouse.warehouse_name }))}
+        allLabel="请选择"
+        triggerClassName="choice-select-trigger table-input table-input--wide"
+      />
     )
   }
 
   function editableProduct(row: OrderTableRow) {
     if (!isEditing(row) || !editingOrder) return productName(data, row.productId)
     return (
-      <select
-        className="table-input table-input--wide"
-        aria-label="编辑 SKU"
-        value={editingOrder.form.productId}
-        onChange={(event) => updateEditForm({ productId: event.target.value })}
-      >
-        <option value="">请选择</option>
-        {customerProducts(data, editingOrder.customerId).map((product) => (
-          <option key={product.id} value={product.id}>{product.product_name} / {product.specification}</option>
-        ))}
-      </select>
+      <ChoiceSelectControl
+        label="SKU"
+        ariaLabel="编辑 SKU"
+        selectedValues={editingOrder.form.productId ? [editingOrder.form.productId] : []}
+        onSelectedValuesChange={(values) => updateEditForm({ productId: values[0] ?? '' })}
+        options={customerProducts(data, editingOrder.customerId).map((product) => ({ value: product.id, label: `${product.product_name} / ${product.specification}` }))}
+        allLabel="请选择"
+        triggerClassName="choice-select-trigger table-input table-input--wide"
+      />
     )
   }
 

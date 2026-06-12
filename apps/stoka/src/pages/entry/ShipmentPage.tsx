@@ -5,7 +5,7 @@ import { deleteJson, downloadXlsx, patchJson, postJson, requestJson } from '../.
 import { dateOnly, displayDate, todayLocalDate, numberInputText, ton, parameterInputText, compactDateTime, productName, formatWarehouseName, warehouseName, warehousePortName, activeProducts, activeWarehouses, includeSelectedById, n } from '../../utils/format'
 import { Page, Panel, Modal, DataTable, DateInput, TableFilterSelect, TableFilterChip, TableControlSummary, Field, SelectField, Message } from '../../components/Primitives'
 import { filterAndSortShipmentRows, ShipmentSortField, ShipmentTableFilters, ShipmentTableSort } from '../../shipmentTable'
-import { nextTableSort } from '../../tableControls'
+import { moveTableSort, nextTableSort, removeTableSort, sameTableSortStack } from '../../tableControls'
 import { pruneSelection, toggleAllSelection, toggleSelection } from '../../demandBulkSelection'
 import { useConfirmDialog } from '../../hooks/useConfirmDialog'
 
@@ -37,6 +37,13 @@ function ScheduleDateCell({ daysLabel, date }: { daysLabel: string; date: unknow
       <span className="shipment-schedule-cell__date">{dateLabel}</span>
     </span>
   )
+}
+
+const defaultShipmentSorts: ShipmentTableSort[] = [{ field: 'eta_available', direction: 'asc' }]
+
+function shipmentSortLabel(sorts: ShipmentTableSort[], labels: Record<ShipmentSortField, string>) {
+  if (sorts.length === 0) return '无'
+  return sorts.map((sort) => `${labels[sort.field]}${sort.direction === 'asc' ? '升序' : '降序'}`).join(' > ')
 }
 
 export function ShipmentPage({
@@ -112,7 +119,7 @@ export function ShipmentPage({
     warehouseId: initialContext?.warehouseId ?? '',
     inboundAvailableDate: '',
   })
-  const [sort, setSort] = useState<ShipmentTableSort>({ field: 'eta_available', direction: 'asc' })
+  const [sort, setSort] = useState<ShipmentTableSort[]>(defaultShipmentSorts)
   const [selectedShipmentIds, setSelectedShipmentIds] = useState<string[]>([])
   const [bulkDeleting, setBulkDeleting] = useState(false)
   const supplyOptions = useMemo(
@@ -230,8 +237,7 @@ export function ShipmentPage({
       filters.destinationPort ||
       filters.warehouseId ||
       filters.inboundAvailableDate ||
-      sort.field !== 'eta_available' ||
-      sort.direction !== 'asc',
+      !sameTableSortStack(sort, defaultShipmentSorts),
   )
 
   useEffect(() => {
@@ -609,7 +615,7 @@ export function ShipmentPage({
                     warehouseId: '',
                     inboundAvailableDate: '',
                   })
-                  setSort({ field: 'eta_available', direction: 'asc' })
+                  setSort(defaultShipmentSorts)
                 }}
               >
                 清除筛选
@@ -650,7 +656,14 @@ export function ShipmentPage({
             }
             controlSummary={(
               <TableControlSummary
-                sortLabel={`${shipmentSortLabels[sort.field]}${sort.direction === 'asc' ? '升序' : '降序'}`}
+                sortLabel={shipmentSortLabel(sort, shipmentSortLabels)}
+                sortChips={sort.map((sortItem) => ({
+                  key: sortItem.field,
+                  label: shipmentSortLabels[sortItem.field],
+                  direction: sortItem.direction,
+                  onClear: () => setSort((prev) => removeTableSort(prev, sortItem.field)),
+                }))}
+                onSortReorder={(fromIndex, toIndex) => setSort((prev) => moveTableSort(prev, fromIndex, toIndex))}
                 filters={activeShipmentFilters}
               />
             )}

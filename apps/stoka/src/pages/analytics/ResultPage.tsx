@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { BarChart3, RefreshCw, Ship } from 'lucide-react'
 import { requestErrorMessage, requestJson } from '../../api/client'
-import { DataTable, DateInput, Message, Page, Panel, StatGrid, TableControlSummary, TableFilterSelect, type TableFilterChip } from '../../components/Primitives'
+import { ChoiceSelectControl, DataTable, DateInput, Message, Page, Panel, StatGrid, TableControlSummary, TableFilterSelect, type TableFilterChip } from '../../components/Primitives'
 import { EmptyState, ErrorState, Skeleton } from '../../components/states'
 import { useApi } from '../../hooks/useApi'
-import { nextTableSort } from '../../tableControls'
+import { moveTableSort, nextTableSort, removeTableSort, sameTableSortStack } from '../../tableControls'
 import { AppData, User } from '../../types'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
 import { activeCustomers, activeProducts, activeWarehouses, alertTypeLabel, customerProducts, displayDate, displayDateRange, n, ton, warehouseName } from '../../utils/format'
@@ -59,6 +59,7 @@ type ShortageTableSort = {
 }
 
 const defaultShortageSort: ShortageTableSort = { field: 'deadline', direction: 'asc' }
+const defaultShortageSorts: ShortageTableSort[] = [defaultShortageSort]
 
 const shortageSortLabels: Record<ShortageSortField, string> = {
   deadline: '到仓截止',
@@ -142,6 +143,19 @@ function compareShortageRows(left: ShortageWorklistRow, right: ShortageWorklistR
   return compareText(shortageStatusLabel(left.status), shortageStatusLabel(right.status), sort.direction)
 }
 
+function compareShortageRowsBySorts(left: ShortageWorklistRow, right: ShortageWorklistRow, sorts: ShortageTableSort[]) {
+  for (const sort of sorts) {
+    const compared = compareShortageRows(left, right, sort)
+    if (compared !== 0) return compared
+  }
+  return 0
+}
+
+function shortageSortLabel(sorts: ShortageTableSort[]) {
+  if (sorts.length === 0) return '无'
+  return sorts.map((sort) => `${shortageSortLabels[sort.field]}${sort.direction === 'asc' ? '升序' : '降序'}`).join(' > ')
+}
+
 function scrollToSection(id: string) {
   document.getElementById(id)?.scrollIntoView?.({ block: 'start' })
 }
@@ -191,7 +205,7 @@ export function ResultPage({
   const [drillError, setDrillError] = useState('')
   const [worklistMessage, setWorklistMessage] = useState('')
   const [updatingShortageId, setUpdatingShortageId] = useState<string | null>(null)
-  const [sort, setSort] = useState<ShortageTableSort>(defaultShortageSort)
+  const [sort, setSort] = useState<ShortageTableSort[]>(defaultShortageSorts)
   const { data: worklist, setData: setWorklist, loading, error, reload } = useApi<ShortageWorklistResponse>(
     `/api/shortage-worklist${queryString(filters, planModel)}`,
     emptyWorklist,
@@ -208,7 +222,7 @@ export function ResultPage({
     allocated: summary.allocated + n(row.allocatedQtyTon),
     shortage: summary.shortage + n(row.shortageQtyTon),
   }), { required: 0, allocated: 0, shortage: 0 }), [tableRows])
-  const sortedRows = useMemo(() => [...tableRows].sort((left, right) => compareShortageRows(left, right, sort)), [sort, tableRows])
+  const sortedRows = useMemo(() => [...tableRows].sort((left, right) => compareShortageRowsBySorts(left, right, sort)), [sort, tableRows])
   const urgent = useMemo(() => [...tableRows].sort((left, right) => compareShortageRows(left, right, defaultShortageSort))[0] ?? null, [tableRows])
   const activeShortageFilters = useMemo(() => {
     const chips: Array<TableFilterChip | null> = [
@@ -250,7 +264,7 @@ export function ResultPage({
     ]
     return chips.filter((chip): chip is TableFilterChip => Boolean(chip))
   }, [customerOptions, data, filteredProducts, filters])
-  const hasShortageControls = activeShortageFilters.length > 0 || sort.field !== defaultShortageSort.field || sort.direction !== defaultShortageSort.direction
+  const hasShortageControls = activeShortageFilters.length > 0 || !sameTableSortStack(sort, defaultShortageSorts)
 
   useEffect(() => {
     if (!initialFilterContextKey) {
@@ -370,7 +384,7 @@ export function ResultPage({
                   disabled={!hasShortageControls}
                   onClick={() => {
                     setFilters((prev) => ({ ...prev, from: '', to: '', customerId: '', warehouseId: '', productId: '', status: '' }))
-                    setSort(defaultShortageSort)
+                    setSort(defaultShortageSorts)
                   }}
                 >
                   清除筛选
@@ -388,7 +402,14 @@ export function ResultPage({
               onSort={(field) => setSort((prev) => nextTableSort(prev, field as ShortageSortField))}
               controlSummary={(
                 <TableControlSummary
-                  sortLabel={`${shortageSortLabels[sort.field]}${sort.direction === 'asc' ? '升序' : '降序'}`}
+                  sortLabel={shortageSortLabel(sort)}
+                  sortChips={sort.map((sortItem) => ({
+                    key: sortItem.field,
+                    label: shortageSortLabels[sortItem.field],
+                    direction: sortItem.direction,
+                    onClear: () => setSort((prev) => removeTableSort(prev, sortItem.field)),
+                  }))}
+                  onSortReorder={(fromIndex, toIndex) => setSort((prev) => moveTableSort(prev, fromIndex, toIndex))}
                   filters={activeShortageFilters}
                 />
               )}
@@ -476,18 +497,18 @@ export function ResultPage({
                     const shortage = row as unknown as ShortageWorklistRow
                     if (!canManageWorklist) return shortageStatusLabel(shortage.status)
                     return (
-                      <select
-                        aria-label={`状态 ${shortage.customerName} ${shortage.productName}`}
-                        className="shortage-status-select"
-                        disabled={updatingShortageId === shortage.id}
-                        value={shortage.status}
-                        onChange={(event) => void updateShortage(shortage, { status: event.currentTarget.value })}
-                        onClick={(event) => event.stopPropagation()}
-                      >
-                        {shortageStatusOptions.map((option) => (
-                          <option key={option.value} value={option.value}>{option.label}</option>
-                        ))}
-                      </select>
+                      <span onClick={(event) => event.stopPropagation()}>
+                        <ChoiceSelectControl
+                          label="状态"
+                          ariaLabel={`状态 ${shortage.customerName} ${shortage.productName}`}
+                          selectedValues={shortage.status ? [shortage.status] : []}
+                          onSelectedValuesChange={(values) => void updateShortage(shortage, { status: values[0] ?? shortage.status })}
+                          options={shortageStatusOptions}
+                          allLabel="请选择"
+                          disabled={updatingShortageId === shortage.id}
+                          triggerClassName="choice-select-trigger shortage-status-select"
+                        />
+                      </span>
                     )
                   },
                 },

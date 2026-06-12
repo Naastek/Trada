@@ -19,7 +19,7 @@ import {
   ton,
   warehouseName,
 } from '../../utils/format'
-import { Page, Panel, Modal, DataTable, DateInput, Field, SelectField, Message, CustomerContextBar } from '../../components/Primitives'
+import { ChoiceSelectControl, Page, Panel, Modal, DataTable, DateInput, Field, SelectField, Message, CustomerContextBar } from '../../components/Primitives'
 import { useConfirmDialog } from '../../hooks/useConfirmDialog'
 
 type PlanForm = {
@@ -411,17 +411,15 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
   function editableProduct(row: CustomerPlanRow) {
     if (!isEditingPlan(row) || !editingPlan) return productName(data, row.productId)
     return (
-      <select
-        className="table-input table-input--wide"
-        aria-label="编辑需求首选 SKU"
-        value={editingPlan.form.productId}
-        onChange={(event) => updateEditingPlanForm({ productId: event.target.value })}
-      >
-        <option value="">请选择</option>
-        {customerProducts(data, editingPlan.customerId).map((productRow) => (
-          <option key={productRow.id} value={productRow.id}>{productLabel(productRow)}</option>
-        ))}
-      </select>
+      <ChoiceSelectControl
+        label="需求首选 SKU"
+        ariaLabel="编辑需求首选 SKU"
+        selectedValues={editingPlan.form.productId ? [editingPlan.form.productId] : []}
+        onSelectedValuesChange={(values) => updateEditingPlanForm({ productId: values[0] ?? '' })}
+        options={customerProducts(data, editingPlan.customerId).map((productRow) => ({ value: productRow.id, label: productLabel(productRow) }))}
+        allLabel="请选择"
+        triggerClassName="choice-select-trigger table-input table-input--wide"
+      />
     )
   }
 

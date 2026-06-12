@@ -36,17 +36,17 @@
 .snapshot-summary-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-  gap: 10px;
+  gap: 14px;
 }
 
 .coverage-summary-card,
 .snapshot-summary-grid > div {
   position: relative;
-  min-height: 106px;
+  min-height: 114px;
   display: grid;
   align-content: center;
-  gap: 7px;
-  padding: 16px;
+  gap: 8px;
+  padding: 18px;
   border: 1px solid var(--color-border-panel);
   border-radius: 8px;
   background: var(--color-surface);
@@ -981,7 +981,7 @@
   position: absolute;
   top: 0;
   right: 0;
-  width: min(620px, 100vw);
+  width: min(680px, 100vw);
   height: 100%;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
@@ -990,12 +990,12 @@
 }
 
 .drill-drawer__header {
-  min-height: 58px;
+  min-height: 66px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 14px 16px;
+  gap: 14px;
+  padding: 18px 20px;
   border-bottom: 1px solid var(--color-border-panel);
 }
 
@@ -1006,20 +1006,20 @@
 
 .drill-drawer__body {
   overflow: auto;
-  padding: 14px;
+  padding: 18px;
 }
 
 .drawer-metrics {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: 14px;
 }
 
 .drawer-metrics > div {
   position: relative;
   display: grid;
-  gap: 6px;
-  padding: 12px;
+  gap: 8px;
+  padding: 14px;
   border: 1px solid var(--color-border-panel);
   border-radius: 8px;
   background: var(--color-surface-subtle);

@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
-import { render, screen, within } from '@testing-library/react'
+import { useState } from 'react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import { DataTable, MatrixTable, TableFilterSelect } from './DataTable'
+import { moveTableSort, nextTableSort } from '../tableControls'
+import { DataTable, MatrixTable, TableControlSummary, TableFilterSelect } from './DataTable'
 
 describe('DataTable column controls', () => {
   it('exports the table design system from component entry points', async () => {
@@ -191,5 +193,75 @@ describe('DataTable column controls', () => {
     expect(filterButton).toHaveClass('table-filter-button--active')
     expect(filterButton).toHaveAttribute('title', '仓库已筛选')
     expect(screen.queryByRole('combobox', { name: '筛选仓库' })).not.toBeInTheDocument()
+  })
+
+  it('renders draggable multi-sort priority chips in the filter summary', async () => {
+    const user = userEvent.setup()
+    const sortLabels = {
+      warehouse: '仓库',
+      quantity: '数量',
+      product: '产品',
+    }
+    type TestSortField = keyof typeof sortLabels
+    type TestSort = { field: TestSortField; direction: 'asc' | 'desc' }
+
+    function Host() {
+      const [sorts, setSorts] = useState<TestSort[]>([
+        { field: 'warehouse', direction: 'asc' as const },
+        { field: 'quantity', direction: 'desc' as const },
+      ])
+
+      return (
+        <DataTable
+          ariaLabel="库存表"
+          rows={[{ id: '1', warehouse: '宁波仓', quantity: '20', product: 'A 产品' }]}
+          controlMode
+          sort={sorts}
+          onSort={(field) => setSorts((current) => nextTableSort(current, field as TestSortField))}
+          controlSummary={(
+            <TableControlSummary
+              sortLabel="仓库升序 > 数量降序"
+              sortChips={sorts.map((sort) => ({
+                key: sort.field,
+                label: sortLabels[sort.field],
+                direction: sort.direction,
+                onClear: () => setSorts((current) => current.filter((item) => item.field !== sort.field)),
+              }))}
+              onSortReorder={(fromIndex, toIndex) => setSorts((current) => moveTableSort(current, fromIndex, toIndex))}
+              filters={[]}
+            />
+          )}
+          columns={[
+            { key: 'warehouse', title: '仓库', sortField: 'warehouse', render: (row) => String(row.warehouse) },
+            { key: 'quantity', title: '数量', sortField: 'quantity', render: (row) => String(row.quantity) },
+            { key: 'product', title: '产品', sortField: 'product', render: (row) => String(row.product) },
+          ]}
+        />
+      )
+    }
+
+    render(<Host />)
+
+    const warehouseHeaderButton = within(screen.getByRole('columnheader', { name: /仓库/ })).getByRole('button', { name: /仓库/ })
+    expect(warehouseHeaderButton).toHaveTextContent('1')
+    expect(warehouseHeaderButton).toHaveTextContent('↑')
+    const quantityHeaderButton = within(screen.getByRole('columnheader', { name: /数量/ })).getByRole('button', { name: /数量/ })
+    expect(quantityHeaderButton).toHaveTextContent('2')
+    expect(quantityHeaderButton).toHaveTextContent('↓')
+
+    const warehouseChip = screen.getByRole('button', { name: '排序优先级 1 仓库 升序，拖动调整顺序' })
+    const quantityChip = screen.getByRole('button', { name: '排序优先级 2 数量 降序，拖动调整顺序' })
+    expect(warehouseChip).toHaveAttribute('draggable', 'true')
+
+    fireEvent.dragStart(quantityChip)
+    fireEvent.dragOver(warehouseChip)
+    fireEvent.drop(warehouseChip)
+
+    expect(screen.getByRole('button', { name: '排序优先级 1 数量 降序，拖动调整顺序' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '排序优先级 2 仓库 升序，拖动调整顺序' })).toBeInTheDocument()
+
+    await user.click(within(screen.getByRole('columnheader', { name: /产品/ })).getByRole('button', { name: '产品' }))
+
+    expect(screen.getByRole('button', { name: '排序优先级 3 产品 升序，拖动调整顺序' })).toBeInTheDocument()
   })
 })

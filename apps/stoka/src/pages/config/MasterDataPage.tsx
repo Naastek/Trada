@@ -3,7 +3,7 @@ import { Edit3, Plus, Trash2 } from 'lucide-react'
 import { OWNED_WAREHOUSE_TYPE, Product, WarehouseRow, AppData } from '../../types'
 import { postJson, patchJson, deleteJson } from '../../api/client'
 import { n, numberInputText, kg, boxRate, activeStatusOptions, productSupplyStatusOptions, warehouseNameFromPort, formatWarehouseName, formatWarehouseType } from '../../utils/format'
-import { Page, Panel, CollapsiblePanel, Modal, DataTable, Field, SelectField, Message } from '../../components/Primitives'
+import { ChoiceSelectControl, Page, Panel, CollapsiblePanel, Modal, DataTable, Field, SelectField, Message } from '../../components/Primitives'
 import { Badge, SupplyBadge } from '../../components/Badge'
 import { useConfirmDialog } from '../../hooks/useConfirmDialog'
 export function MasterDataPage({
@@ -250,9 +250,15 @@ export function MasterDataPage({
               <input className="table-input table-input--number" type="number" value={product.shelfLifeDays} onChange={(event) => setProduct({ ...product, shelfLifeDays: event.target.value })} />
             ) : row.shelf_life_days ? `${row.shelf_life_days} 天` : '-' },
             { key: 'status', title: '供应情况', render: (row) => editingProductId === row.id ? (
-              <select className="table-input" value={product.status} onChange={(event) => setProduct({ ...product, status: event.target.value })}>
-                {productSupplyStatusOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-              </select>
+              <ChoiceSelectControl
+                label="供应情况"
+                ariaLabel="编辑供应情况"
+                selectedValues={product.status ? [product.status] : []}
+                onSelectedValuesChange={(values) => setProduct({ ...product, status: values[0] ?? product.status })}
+                options={productSupplyStatusOptions}
+                allLabel="请选择"
+                triggerClassName="choice-select-trigger table-input"
+              />
             ) : <SupplyBadge value={String(row.status)} /> },
             { key: 'action', title: '操作', render: (row) => editingProductId === row.id ? (
               <span className="table-actions">
@@ -278,9 +284,15 @@ export function MasterDataPage({
               { key: 'name', title: '仓库名称', render: (row) => editingWarehouseId === row.id ? warehouseNameFromPort(warehouse.portName) : formatWarehouseName(row as unknown as WarehouseRow) },
               { key: 'type', title: '类型', render: (row) => formatWarehouseType(String(row.warehouse_type ?? '')) },
               { key: 'status', title: '状态', render: (row) => editingWarehouseId === row.id ? (
-                <select className="table-input" value={warehouse.status} onChange={(event) => setWarehouse({ ...warehouse, status: event.target.value })}>
-                  {activeStatusOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                </select>
+                <ChoiceSelectControl
+                  label="状态"
+                  ariaLabel="编辑仓库状态"
+                  selectedValues={warehouse.status ? [warehouse.status] : []}
+                  onSelectedValuesChange={(values) => setWarehouse({ ...warehouse, status: values[0] ?? warehouse.status })}
+                  options={activeStatusOptions}
+                  allLabel="请选择"
+                  triggerClassName="choice-select-trigger table-input"
+                />
               ) : <Badge value={String(row.status)} /> },
               { key: 'action', title: '操作', render: (row) => editingWarehouseId === row.id ? (
                 <span className="table-actions">

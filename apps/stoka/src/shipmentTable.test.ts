@@ -126,4 +126,16 @@ describe('filterAndSortShipmentRows', () => {
     expect(sortBy('inspection')).toEqual(['SUP-C', 'SUP-B', 'SUP-A'])
     expect(sortBy('ciq')).toEqual(['SUP-C', 'SUP-B', 'SUP-A'])
   })
+
+  it('applies later sort options when earlier shipment values are equal', () => {
+    const visibleRows = filterAndSortShipmentRows(rows, {
+      filters: { supplyCode: '', productId: '', destinationPort: '', warehouseId: '', inboundAvailableDate: '' },
+      sort: [
+        { field: 'destination', direction: 'asc' },
+        { field: 'quantity', direction: 'asc' },
+      ],
+    })
+
+    expect(visibleRows.map((row) => row.shipment_code)).toEqual(['SUP-C', 'SUP-A', 'SUP-B'])
+  })
 })

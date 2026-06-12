@@ -1,3 +1,5 @@
+import { ChoiceSelectField } from './ChoiceSelect'
+
 function dateInputValue(value: string) {
   const normalized = value.trim()
   return normalized.replace(/^(\d{4})\/(\d{2})\/(\d{2})$/, '$1-$2-$3')
@@ -103,14 +105,14 @@ export function SelectField({
   emptyLabel?: string
 }) {
   return (
-    <label className="field">
-      <span>{label}</span>
-      <select required={required} value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)}>
-        <option value="">{emptyLabel}</option>
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>{option.label}</option>
-        ))}
-      </select>
-    </label>
+    <ChoiceSelectField
+      label={label}
+      selectedValues={value ? [value] : []}
+      onSelectedValuesChange={(values) => onChange(values[0] ?? '')}
+      options={options}
+      allLabel={emptyLabel}
+      disabled={disabled}
+      required={required}
+    />
   )
 }

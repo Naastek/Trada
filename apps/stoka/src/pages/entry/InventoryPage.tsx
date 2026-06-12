@@ -5,7 +5,7 @@ import { downloadXlsx, requestJson } from '../../api/client'
 import { n, ton, compactDateTime, inventoryStatusOptions, productName, formatWarehouseName, warehouseName, activeProducts, activeWarehouses, optionLabel, todayLocalDate } from '../../utils/format'
 import { Page, Panel, Modal, DataTable, TableFilterSelect, TableFilterChip, TableControlSummary, Message, StatGrid } from '../../components/Primitives'
 import { filterAndSortInventoryRows, InventorySortField, InventoryTableFilters, InventoryTableSort } from '../../inventoryTable'
-import { nextTableSort } from '../../tableControls'
+import { moveTableSort, nextTableSort, removeTableSort, sameTableSortStack } from '../../tableControls'
 import { Badge } from '../../components/Badge'
 
 function displayUnallocated(row: Pick<InventoryRow, 'on_hand_qty_ton' | 'allocated_qty_ton'>) {
@@ -14,6 +14,13 @@ function displayUnallocated(row: Pick<InventoryRow, 'on_hand_qty_ton' | 'allocat
 
 function scrollToSection(id: string) {
   document.getElementById(id)?.scrollIntoView?.({ block: 'start' })
+}
+
+const defaultInventorySorts: InventoryTableSort[] = [{ field: 'warehouse', direction: 'asc' }]
+
+function inventorySortLabel(sorts: InventoryTableSort[], labels: Record<InventorySortField, string>) {
+  if (sorts.length === 0) return '无'
+  return sorts.map((sort) => `${labels[sort.field]}${sort.direction === 'asc' ? '升序' : '降序'}`).join(' > ')
 }
 
 export function InventoryPage({ data, reload, canEdit = true }: { data: AppData; reload: () => Promise<void>; canEdit?: boolean }) {
@@ -47,7 +54,7 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
   }
 
   const [filters, setFilters] = useState<InventoryTableFilters>({ warehouseId: '', productId: '', status: '' })
-  const [sort, setSort] = useState<InventoryTableSort>({ field: 'warehouse', direction: 'asc' })
+  const [sort, setSort] = useState<InventoryTableSort[]>(defaultInventorySorts)
   const [showImportModal, setShowImportModal] = useState(false)
   const [importFile, setImportFile] = useState<File | null>(null)
   const [importPreview, setImportPreview] = useState<InventoryImportPreview | null>(null)
@@ -180,8 +187,7 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
     filters.warehouseId ||
       filters.productId ||
       filters.status ||
-      sort.field !== 'warehouse' ||
-      sort.direction !== 'asc',
+      !sameTableSortStack(sort, defaultInventorySorts),
   )
   const inventoryAttention = useMemo(() => {
     const missingCount = visibleInventoryRows.filter((row) => !row.hasRecord).length
@@ -456,7 +462,7 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
                   disabled={!hasInventoryControls}
                   onClick={() => {
                     setFilters({ warehouseId: '', productId: '', status: '' })
-                    setSort({ field: 'warehouse', direction: 'asc' })
+                    setSort(defaultInventorySorts)
                   }}
                 >
                   清除筛选
@@ -471,7 +477,14 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
             onSort={(field) => setSort((prev) => nextTableSort(prev, field as InventorySortField))}
             controlSummary={(
               <TableControlSummary
-                sortLabel={`${inventorySortLabels[sort.field]}${sort.direction === 'asc' ? '升序' : '降序'}`}
+                sortLabel={inventorySortLabel(sort, inventorySortLabels)}
+                sortChips={sort.map((sortItem) => ({
+                  key: sortItem.field,
+                  label: inventorySortLabels[sortItem.field],
+                  direction: sortItem.direction,
+                  onClear: () => setSort((prev) => removeTableSort(prev, sortItem.field)),
+                }))}
+                onSortReorder={(fromIndex, toIndex) => setSort((prev) => moveTableSort(prev, fromIndex, toIndex))}
                 filters={activeInventoryFilters}
               />
             )}

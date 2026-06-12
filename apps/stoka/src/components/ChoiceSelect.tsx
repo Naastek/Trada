@@ -17,6 +17,14 @@ type ChoiceSelectMenuProps = {
   onRequestClose?: () => void
 }
 
+type ChoiceSelectControlProps = ChoiceSelectMenuProps & {
+  ariaLabel?: string
+  disabled?: boolean
+  required?: boolean
+  rootClassName?: string
+  triggerClassName?: string
+}
+
 function optionClassName(selected: boolean) {
   return selected ? 'table-filter-option table-filter-option--selected' : 'table-filter-option'
 }
@@ -137,7 +145,39 @@ export function ChoiceSelectField({
   options,
   allLabel,
   allowMultiSelect = false,
-}: ChoiceSelectMenuProps) {
+  disabled = false,
+  required = false,
+}: ChoiceSelectControlProps) {
+  return (
+    <div className="field choice-select-field">
+      <span>{label}</span>
+      <ChoiceSelectControl
+        label={label}
+        selectedValues={selectedValues}
+        onSelectedValuesChange={onSelectedValuesChange}
+        options={options}
+        allLabel={allLabel}
+        allowMultiSelect={allowMultiSelect}
+        disabled={disabled}
+        required={required}
+      />
+    </div>
+  )
+}
+
+export function ChoiceSelectControl({
+  label,
+  selectedValues,
+  onSelectedValuesChange,
+  options,
+  allLabel,
+  allowMultiSelect = false,
+  ariaLabel = `选择${label}`,
+  disabled = false,
+  required = false,
+  rootClassName = 'choice-select',
+  triggerClassName = 'choice-select-trigger',
+}: ChoiceSelectControlProps) {
   const listId = useId()
   const rootRef = useRef<HTMLDivElement | null>(null)
   const [open, setOpen] = useState(false)
@@ -149,45 +189,53 @@ export function ChoiceSelectField({
   })
 
   useEffect(() => {
-    if (!open) return undefined
+    if (!open || disabled) return undefined
     const handlePointerDown = (event: PointerEvent) => {
       if (rootRef.current?.contains(event.target as Node)) return
       setOpen(false)
     }
     document.addEventListener('pointerdown', handlePointerDown)
     return () => document.removeEventListener('pointerdown', handlePointerDown)
-  }, [open])
+  }, [disabled, open])
 
   return (
-    <div className="field choice-select-field" ref={rootRef}>
-      <span>{label}</span>
-      <div className="choice-select">
-        <button
-          aria-controls={open ? listId : undefined}
-          aria-expanded={open}
-          aria-label={`选择${label}`}
-          className="choice-select-trigger"
-          type="button"
-          onClick={() => setOpen((current) => !current)}
-        >
-          <span>{summary}</span>
-          <ChevronDown size={14} aria-hidden="true" />
-        </button>
-        {open ? (
-          <div className="choice-select-popover" id={listId}>
-            <ChoiceSelectMenu
-              label={label}
-              selectedValues={selectedValues}
-              onSelectedValuesChange={onSelectedValuesChange}
-              options={options}
-              allLabel={allLabel}
-              allowMultiSelect={allowMultiSelect}
-              defaultMultiSelect={selectedValues.length > 1}
-              onRequestClose={() => setOpen(false)}
-            />
-          </div>
-        ) : null}
-      </div>
+    <div className={rootClassName} ref={rootRef}>
+      {required ? (
+        <input
+          aria-hidden="true"
+          className="choice-select-required-input"
+          readOnly
+          required
+          tabIndex={-1}
+          value={selectedValues[0] ?? ''}
+        />
+      ) : null}
+      <button
+        aria-controls={open ? listId : undefined}
+        aria-expanded={open}
+        aria-label={ariaLabel}
+        className={triggerClassName}
+        disabled={disabled}
+        type="button"
+        onClick={() => setOpen((current) => !current)}
+      >
+        <span>{summary}</span>
+        <ChevronDown size={14} aria-hidden="true" />
+      </button>
+      {open && !disabled ? (
+        <div className="choice-select-popover" id={listId}>
+          <ChoiceSelectMenu
+            label={label}
+            selectedValues={selectedValues}
+            onSelectedValuesChange={onSelectedValuesChange}
+            options={options}
+            allLabel={allLabel}
+            allowMultiSelect={allowMultiSelect}
+            defaultMultiSelect={selectedValues.length > 1}
+            onRequestClose={() => setOpen(false)}
+          />
+        </div>
+      ) : null}
     </div>
   )
 }

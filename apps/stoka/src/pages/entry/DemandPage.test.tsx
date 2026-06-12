@@ -250,7 +250,8 @@ describe('DemandPage template workflow UI', () => {
     render(<DemandPage data={data} reload={vi.fn(async () => undefined)} />)
 
     await user.type(screen.getByLabelText('计划总量吨'), '10')
-    await user.selectOptions(screen.getByLabelText('分摊模板'), 'TPL-001')
+    await user.click(screen.getByRole('button', { name: '选择分摊模板' }))
+    await user.click(await screen.findByRole('option', { name: '默认模板' }))
     const splitPanel = screen.getByRole('heading', { name: '大仓拆分' }).closest('section') as HTMLElement
 
     await waitFor(() => {
@@ -302,7 +303,8 @@ describe('DemandPage template workflow UI', () => {
     }
     render(<DemandPage data={fractionalBoxData} reload={vi.fn(async () => undefined)} />)
 
-    await user.selectOptions(screen.getByLabelText('分摊模板'), 'TPL-001')
+    await user.click(screen.getByRole('button', { name: '选择分摊模板' }))
+    await user.click(await screen.findByRole('option', { name: '默认模板' }))
     await user.type(screen.getByLabelText('计划总量吨'), '10')
     const splitPanel = screen.getByRole('heading', { name: '大仓拆分' }).closest('section') as HTMLElement
 
@@ -318,7 +320,8 @@ describe('DemandPage template workflow UI', () => {
     render(<DemandPage data={data} reload={vi.fn(async () => undefined)} />)
 
     await user.type(screen.getByLabelText('计划总量吨'), '0.175')
-    await user.selectOptions(screen.getByLabelText('分摊模板'), 'TPL-001')
+    await user.click(screen.getByRole('button', { name: '选择分摊模板' }))
+    await user.click(await screen.findByRole('option', { name: '默认模板' }))
     const splitPanel = screen.getByRole('heading', { name: '大仓拆分' }).closest('section') as HTMLElement
 
     await waitFor(() => {

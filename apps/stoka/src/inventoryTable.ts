@@ -24,11 +24,14 @@ export type InventoryTableSort = {
   direction: InventorySortDirection
 }
 
+export type InventoryTableSortStack = InventoryTableSort[]
+
 export function filterAndSortInventoryRows<T extends InventoryTableRow>(
   rows: T[],
-  options: { filters: InventoryTableFilters; sort: InventoryTableSort },
+  options: { filters: InventoryTableFilters; sort: InventoryTableSort | InventoryTableSortStack },
 ): T[] {
   const { filters, sort } = options
+  const sortStack = Array.isArray(sort) ? sort : [sort]
   const filteredRows = rows.filter((row) => {
     if (filters.warehouseId && row.warehouse_id !== filters.warehouseId) return false
     if (filters.productId && row.product_id !== filters.productId) return false
@@ -36,10 +39,18 @@ export function filterAndSortInventoryRows<T extends InventoryTableRow>(
     return true
   })
 
-  return [...filteredRows].sort((a, b) => compareInventoryRows(a, b, sort))
+  return [...filteredRows].sort((a, b) => compareInventoryRows(a, b, sortStack))
 }
 
-function compareInventoryRows<T extends InventoryTableRow>(a: T, b: T, sort: InventoryTableSort): number {
+function compareInventoryRows<T extends InventoryTableRow>(a: T, b: T, sortStack: InventoryTableSortStack): number {
+  for (const sort of sortStack) {
+    const compared = compareInventoryRowsBySort(a, b, sort)
+    if (compared !== 0) return compared
+  }
+  return 0
+}
+
+function compareInventoryRowsBySort<T extends InventoryTableRow>(a: T, b: T, sort: InventoryTableSort): number {
   const direction = sort.direction === 'asc' ? 1 : -1
   if (sort.field === 'updated') {
     return compareUpdateTime(a.update_time, b.update_time, sort.direction)

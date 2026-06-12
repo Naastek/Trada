@@ -1417,8 +1417,9 @@ describe('App account management', () => {
     expect(within(priorityTable).queryByRole('button', { name: '风险筛选' })).not.toBeInTheDocument()
     expect(within(priorityTable).queryByRole('columnheader', { name: '风险' })).not.toBeInTheDocument()
     expect(screen.queryByText('P0紧急缺口')).not.toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: /状态 塔斯汀 土维艺起酥油/i })).toHaveDisplayValue('未处理')
-    expect(screen.getByText('到仓截止')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /状态 塔斯汀 土维艺起酥油/i })).toHaveTextContent('未处理')
+    expect(screen.getByRole('button', { name: '排序优先级 1 到仓截止 升序，拖动调整顺序' })).toBeInTheDocument()
+    expect(screen.getAllByText('到仓截止').length).toBeGreaterThan(0)
     expect(screen.getAllByText('需安排吨数').length).toBeGreaterThan(0)
 
     await user.click(within(priorityTable).getByRole('button', { name: '状态筛选' }))
@@ -1427,7 +1428,8 @@ describe('App account management', () => {
     expect(within(priorityTable).queryByText('土维艺起酥油')).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: /状态：处理中/ }))
-    await user.selectOptions(screen.getByRole('combobox', { name: /状态 塔斯汀 土维艺起酥油/i }), 'in_progress')
+    await user.click(await screen.findByRole('button', { name: /状态 塔斯汀 土维艺起酥油/i }))
+    await user.click(within(await screen.findByRole('group', { name: '状态选项' })).getByRole('option', { name: '处理中' }))
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/shortage-worklist/SHORT-1',
       expect.objectContaining({
@@ -2093,16 +2095,17 @@ describe('App account management', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { level: 1, name: '计划录入' })).toBeInTheDocument()
-    expect(screen.getByLabelText('需求首选 SKU')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '选择需求首选 SKU' })).toBeInTheDocument()
     expect(screen.getByText(/当前客户供应优先级：主要产品 土维艺起酥油，备选产品 紫维艺起酥油/)).toBeInTheDocument()
     expect(screen.getByText(/不足时按该顺序使用备选产品库存/)).toBeInTheDocument()
     expect(screen.queryByText(/当前客户供应优先级：.*同系列不可替代起酥油/)).not.toBeInTheDocument()
 
-    await userEvent.selectOptions(screen.getByLabelText('需求首选 SKU'), 'SKU-002')
+    await userEvent.click(screen.getByRole('button', { name: '选择需求首选 SKU' }))
+    await userEvent.click(await screen.findByRole('option', { name: /紫维艺起酥油 \/ SKU-002/ }))
     expect(screen.getByText('当前客户未为此主要产品指定备选产品，计算只使用主要产品库存。')).toBeInTheDocument()
 
     await userEvent.click(screen.getByLabelText('编辑计划'))
-    expect(screen.getByLabelText('编辑需求首选 SKU')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '编辑需求首选 SKU' })).toBeInTheDocument()
   })
 
   it('uses the customer list as the selector and removes legacy demand mode labels', async () => {
@@ -2222,7 +2225,8 @@ describe('App account management', () => {
     if (!tastiRow) throw new Error('missing customer row')
     expect(within(tastiRow).getByText('1')).toBeInTheDocument()
 
-    await userEvent.selectOptions(screen.getByLabelText('当前客户'), 'CUST-002')
+    await userEvent.click(screen.getByRole('button', { name: '选择当前客户' }))
+    await userEvent.click(await screen.findByRole('option', { name: '正新鸡排' }))
 
     expect(await screen.findByRole('heading', { name: '正新鸡排 供应产品' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '正新鸡排 分摊模板' })).toBeInTheDocument()
