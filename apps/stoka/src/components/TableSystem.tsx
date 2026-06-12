@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { ListFilter } from 'lucide-react'
+import { ChoiceSelectMenu, type ChoiceSelectOption } from './ChoiceSelect'
 
 export type TableSortDirection = 'asc' | 'desc'
 
@@ -335,28 +336,17 @@ export function TableFilterSelect({
   label: string
   value: string
   onChange: (value: string) => void
-  options: Array<{ value: string; label: string }>
+  options: ChoiceSelectOption[]
   allLabel?: string
 }) {
-  const allOption = { value: '', label: allLabel }
-  const filterOptions = [allOption, ...options]
-
   return (
-    <div className="table-filter-options" role="listbox" aria-label={label}>
-      {filterOptions.map((option) => (
-        <button
-          aria-selected={value === option.value}
-          className={value === option.value ? 'table-filter-option table-filter-option--selected' : 'table-filter-option'}
-          data-table-filter-option
-          key={option.value || '__all'}
-          role="option"
-          type="button"
-          onClick={() => onChange(option.value)}
-        >
-          {option.label}
-        </button>
-      ))}
-    </div>
+    <ChoiceSelectMenu
+      label={label}
+      selectedValues={value ? [value] : []}
+      onSelectedValuesChange={(values) => onChange(values[0] ?? '')}
+      options={options}
+      allLabel={allLabel}
+    />
   )
 }
 

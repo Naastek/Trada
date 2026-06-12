@@ -1,9 +1,9 @@
-import { useEffect, useId, useMemo, useState } from 'react'
-import { BarChart3, ChevronDown, ClipboardList, RefreshCw } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { BarChart3, ClipboardList, RefreshCw } from 'lucide-react'
 import { requestErrorMessage, requestJson } from '../../api/client'
 import type { AppData, User } from '../../types'
 import { DrillDrawer } from '../../components/DrillDrawer'
-import { DataTable, Field, MatrixTable, Page, Panel, SegmentedControl, StatGrid } from '../../components/Primitives'
+import { ChoiceSelectField, DataTable, Field, MatrixTable, Page, Panel, SegmentedControl, StatGrid } from '../../components/Primitives'
 import { EmptyState, ErrorState, Skeleton } from '../../components/states'
 import { useApi } from '../../hooks/useApi'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
@@ -182,7 +182,6 @@ type FullMatrixDetailResponse = {
   shipments: FullMatrixDetailShipment[]
 }
 
-type MultiSelectOption = { value: string; label: string }
 type SummaryDrawerState = {
   title: string
   description: string
@@ -217,85 +216,6 @@ function addDays(date: string, days: number) {
   const parsed = new Date(`${date}T00:00:00.000Z`)
   parsed.setUTCDate(parsed.getUTCDate() + days)
   return parsed.toISOString().slice(0, 10)
-}
-
-function MultiSelectField({
-  label,
-  values,
-  options,
-  onChange,
-}: {
-  label: string
-  values: string[]
-  options: MultiSelectOption[]
-  onChange: (values: string[]) => void
-}) {
-  const listId = useId()
-  const [open, setOpen] = useState(false)
-  const visibleOptions = options.slice().sort((left, right) => left.label.localeCompare(right.label, 'zh-Hans-CN'))
-  const selectedOptions = visibleOptions.filter((option) => values.includes(option.value))
-  const selectedValues = new Set(values)
-  const summary = selectedOptions.length === 0
-    ? `全部${label}`
-    : selectedOptions.length === 1
-      ? selectedOptions[0].label
-      : `已选 ${selectedOptions.length} 项`
-
-  function toggleValue(value: string) {
-    onChange(selectedValues.has(value)
-      ? values.filter((current) => current !== value)
-      : [...values, value])
-    setOpen(false)
-  }
-
-  return (
-    <div className="field full-matrix-choice-field">
-      <span>{label}</span>
-      <div className="full-matrix-choice">
-        <button
-          aria-controls={open ? listId : undefined}
-          aria-expanded={open}
-          aria-label={`选择${label}`}
-          className="full-matrix-choice-trigger"
-          type="button"
-          onClick={() => setOpen((current) => !current)}
-        >
-          <span>{summary}</span>
-          <ChevronDown size={14} aria-hidden="true" />
-        </button>
-        {open ? (
-          <div className="full-matrix-choice-list" id={listId} role="group" aria-label={`${label}选项`}>
-            <div className="full-matrix-choice-options">
-              {visibleOptions.map((option) => (
-                <label key={option.value} className="full-matrix-choice-option">
-                  <input
-                    aria-label={`选择${label} ${option.label}`}
-                    checked={selectedValues.has(option.value)}
-                    type="checkbox"
-                    onChange={() => toggleValue(option.value)}
-                  />
-                  <span>{option.label}</span>
-                </label>
-              ))}
-            </div>
-            {selectedOptions.length > 0 ? (
-              <div className="full-matrix-choice-actions">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onChange([])
-                    setOpen(false)
-                  }}
-                >
-                  清空
-                </button>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-      </div>
-    </div>
-  )
 }
 
 function buildQuery(params: Record<string, string | string[] | boolean>) {
@@ -570,27 +490,52 @@ export function FullMatrixPage({
         <div id="full-matrix-filters-panel">
           <Panel title="筛选" hint={`当前口径：${matrix.planModelLabel ?? '周线性'}；期末余量=库存+入仓-需求`}>
             <div className="full-matrix-filters">
-              <Field label="开始" type="date" value={from} onChange={setFrom} />
-              <Field label="结束" type="date" value={to} onChange={setTo} />
-              <div className="full-matrix-control">
-                <span>颗粒度</span>
-                <SegmentedControl
-                  label="颗粒度"
-                  value={grain}
-                  options={[
-                    { value: 'week', label: '周' },
-                    { value: 'day', label: '日' },
-                  ]}
-                  onChange={(value) => setGrain(value as 'week' | 'day')}
+              <div className="full-matrix-filter-row full-matrix-filter-row--primary">
+                <Field label="开始" type="date" value={from} onChange={setFrom} />
+                <Field label="结束" type="date" value={to} onChange={setTo} />
+                <div className="full-matrix-control">
+                  <span>颗粒度</span>
+                  <SegmentedControl
+                    label="颗粒度"
+                    value={grain}
+                    options={[
+                      { value: 'week', label: '周' },
+                      { value: 'day', label: '日' },
+                    ]}
+                    onChange={(value) => setGrain(value as 'week' | 'day')}
+                  />
+                </div>
+                <label className="full-matrix-toggle">
+                  <input type="checkbox" checked={riskOnly} onChange={(event) => setRiskOnly(event.target.checked)} />
+                  <span>只看风险</span>
+                </label>
+              </div>
+              <div className="full-matrix-filter-row full-matrix-filter-row--dimensions">
+                <ChoiceSelectField
+                  label="客户"
+                  selectedValues={customerIds}
+                  options={customerOptions}
+                  allLabel="全部客户"
+                  allowMultiSelect
+                  onSelectedValuesChange={setCustomerIds}
+                />
+                <ChoiceSelectField
+                  label="产品"
+                  selectedValues={productIds}
+                  options={productOptions}
+                  allLabel="全部产品"
+                  allowMultiSelect
+                  onSelectedValuesChange={setProductIds}
+                />
+                <ChoiceSelectField
+                  label="大仓"
+                  selectedValues={warehouseIds}
+                  options={warehouseOptions}
+                  allLabel="全部大仓"
+                  allowMultiSelect
+                  onSelectedValuesChange={setWarehouseIds}
                 />
               </div>
-              <label className="full-matrix-toggle">
-                <input type="checkbox" checked={riskOnly} onChange={(event) => setRiskOnly(event.target.checked)} />
-                <span>只看风险</span>
-              </label>
-              <MultiSelectField label="客户" values={customerIds} options={customerOptions} onChange={setCustomerIds} />
-              <MultiSelectField label="产品" values={productIds} options={productOptions} onChange={setProductIds} />
-              <MultiSelectField label="大仓" values={warehouseIds} options={warehouseOptions} onChange={setWarehouseIds} />
             </div>
           </Panel>
         </div>

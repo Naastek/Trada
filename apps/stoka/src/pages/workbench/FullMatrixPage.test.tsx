@@ -364,16 +364,17 @@ describe('FullMatrixPage', () => {
 
     await user.click(screen.getByRole('button', { name: '选择客户' }))
     expect(screen.getByRole('group', { name: '客户选项' })).toBeInTheDocument()
-    await user.click(screen.getByRole('checkbox', { name: '选择客户 塔斯汀' }))
+    await user.click(screen.getByRole('option', { name: '塔斯汀' }))
 
     expect(screen.getByRole('button', { name: '选择客户' })).toHaveTextContent('塔斯汀')
 
     await user.click(screen.getByRole('button', { name: '选择产品' }))
+    await user.click(screen.getByRole('button', { name: '启用产品多选' }))
     await user.click(screen.getByRole('checkbox', { name: '选择产品 起酥油' }))
     expect(screen.getByRole('button', { name: '选择产品' })).toHaveTextContent('起酥油')
 
     await user.click(screen.getByRole('button', { name: '选择大仓' }))
-    await user.click(screen.getByRole('checkbox', { name: '选择大仓 南沙仓' }))
+    await user.click(screen.getByRole('option', { name: '南沙仓' }))
     expect(screen.getByRole('button', { name: '选择大仓' })).toHaveTextContent('南沙仓')
 
     await waitFor(() => {
@@ -385,5 +386,36 @@ describe('FullMatrixPage', () => {
     await waitFor(() => {
       expect(fetchMock.mock.calls.some(([input]) => String(input).includes('warehouseIds=WH-001'))).toBe(true)
     })
+  })
+
+  it('places customer product and warehouse filters on the second row with single-select menus by default', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(matrixResponse))
+
+    const { container } = render(
+      <FullMatrixPage
+        data={data}
+        onOpenShortage={vi.fn()}
+        onOpenTrend={vi.fn()}
+      />,
+    )
+
+    await screen.findByRole('table', { name: '全盘透视矩阵' })
+
+    const primaryRow = container.querySelector('.full-matrix-filter-row--primary')
+    const dimensionRow = container.querySelector('.full-matrix-filter-row--dimensions')
+    expect(primaryRow).toBeInTheDocument()
+    expect(dimensionRow).toBeInTheDocument()
+    expect(within(primaryRow as HTMLElement).queryByRole('button', { name: '选择客户' })).not.toBeInTheDocument()
+    expect(within(dimensionRow as HTMLElement).getByRole('button', { name: '选择客户' })).toBeInTheDocument()
+    expect(within(dimensionRow as HTMLElement).getByRole('button', { name: '选择产品' })).toBeInTheDocument()
+    expect(within(dimensionRow as HTMLElement).getByRole('button', { name: '选择大仓' })).toBeInTheDocument()
+
+    await user.click(within(dimensionRow as HTMLElement).getByRole('button', { name: '选择客户' }))
+
+    const menu = screen.getByRole('group', { name: '客户选项' })
+    expect(within(menu).getByRole('option', { name: '全部客户' })).toHaveAttribute('aria-selected', 'true')
+    expect(within(menu).getByRole('button', { name: '启用客户多选' })).toHaveTextContent('多选')
+    expect(within(menu).queryByRole('checkbox', { name: '选择客户 塔斯汀' })).not.toBeInTheDocument()
   })
 })

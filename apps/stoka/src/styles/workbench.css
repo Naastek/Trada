@@ -465,9 +465,21 @@
 
 .full-matrix-filters {
   display: grid;
-  grid-template-columns: repeat(5, minmax(130px, 1fr));
+  gap: 10px;
+}
+
+.full-matrix-filter-row {
+  display: grid;
   gap: 10px;
   align-items: start;
+}
+
+.full-matrix-filter-row--primary {
+  grid-template-columns: repeat(4, minmax(130px, 1fr));
+}
+
+.full-matrix-filter-row--dimensions {
+  grid-template-columns: repeat(3, minmax(160px, 1fr));
 }
 
 .full-matrix-control {
@@ -493,119 +505,6 @@
 .full-matrix-toggle input {
   width: 16px;
   height: 16px;
-}
-
-.full-matrix-choice-field {
-  min-width: 0;
-}
-
-.full-matrix-choice {
-  position: relative;
-  display: grid;
-  min-width: 0;
-}
-
-.full-matrix-choice-trigger {
-  width: 100%;
-  min-height: 34px;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px;
-  border: 1px solid var(--color-border-medium);
-  border-radius: 6px;
-  background: var(--color-surface);
-  color: var(--color-text-primary);
-  padding: 0 8px;
-  text-align: left;
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.full-matrix-choice-trigger span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.full-matrix-choice-trigger svg {
-  color: var(--color-text-muted);
-}
-
-.full-matrix-choice-list {
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 0;
-  z-index: 12;
-  width: max(100%, 220px);
-  display: grid;
-  gap: 6px;
-  border: 1px solid var(--color-border-medium);
-  border-radius: 6px;
-  background: var(--color-surface);
-  padding: 4px;
-  box-shadow: var(--shadow-panel);
-}
-
-.full-matrix-choice-options {
-  display: grid;
-  gap: 2px;
-  max-height: 190px;
-  overflow: auto;
-}
-
-.full-matrix-choice-option {
-  min-height: 30px;
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1fr);
-  align-items: center;
-  gap: 7px;
-  border-radius: 5px;
-  color: var(--color-text-primary);
-  padding: 0 7px;
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.full-matrix-choice-option:hover,
-.full-matrix-choice-option:focus-within {
-  background: var(--color-surface-subtle);
-}
-
-.full-matrix-choice-option input {
-  width: 14px;
-  height: 14px;
-  margin: 0;
-}
-
-.full-matrix-choice-option span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.full-matrix-choice-actions {
-  display: flex;
-  justify-content: flex-end;
-  border-top: 1px solid var(--color-border-panel);
-  padding-top: 4px;
-}
-
-.full-matrix-choice-actions button {
-  min-height: 26px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--color-text-muted);
-  padding: 0 7px;
-  font-size: 12px;
-  font-weight: 750;
-}
-
-.full-matrix-choice-actions button:hover,
-.full-matrix-choice-actions button:focus-visible {
-  background: var(--color-surface-subtle);
-  color: var(--color-text-primary);
 }
 
 .shortage-status-select {
@@ -1149,6 +1048,12 @@
   }
 
   .full-matrix-filters {
+    grid-template-columns: 1fr;
+  }
+
+  .full-matrix-filter-row,
+  .full-matrix-filter-row--primary,
+  .full-matrix-filter-row--dimensions {
     grid-template-columns: 1fr;
   }
 
