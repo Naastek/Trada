@@ -1154,6 +1154,28 @@ describe('PassAuth UI', () => {
     )
   })
 
+  it('organizes account business permissions as a summary followed by FormDesk and Stoka modules', async () => {
+    const user = userEvent.setup()
+    mockFetchForAdmin()
+
+    render(<App />)
+
+    await openPermissionManagement(user)
+    const dialog = await openAccountDetail(user, 'operator')
+    const businessRegion = await within(dialog).findByRole('region', { name: /^业务权限$/i })
+    const summaryRegion = within(businessRegion).getByRole('region', { name: /权限总览/i })
+    const formDeskModule = within(businessRegion).getByRole('region', { name: /^FormDesk 模块$/i })
+    const stokaModule = within(businessRegion).getByRole('region', { name: /^Stoka 模块$/i })
+
+    expect(summaryRegion).toHaveTextContent('可进入模块1/2')
+    expect(summaryRegion).toHaveTextContent('FormDesk 客户1/2')
+    expect(summaryRegion).toHaveTextContent('Stoka计划员 · 启用')
+    expect(summaryRegion.compareDocumentPosition(formDeskModule) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(formDeskModule.compareDocumentPosition(stokaModule) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(within(formDeskModule).getByRole('heading', { name: /^FormDesk 客户权限$/i })).toBeInTheDocument()
+    expect(within(stokaModule).getByRole('heading', { name: /^Stoka 角色权限$/i })).toBeInTheDocument()
+  })
+
   it('shows module entry blockers separately from module business permission editors', async () => {
     const blockedAccount = {
       ...operatorAccount,

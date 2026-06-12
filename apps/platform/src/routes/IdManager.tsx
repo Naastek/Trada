@@ -160,6 +160,26 @@ function moduleAccessFollowUp(status: ModuleAccessStatus | null | undefined) {
   return status?.grantEnabled && !status.profileLinked ? 'PassAuth 会自动初始化模块资料；如果持续出现，请检查模块内部管理连接' : ''
 }
 
+function moduleAccessPillLabel(status: ModuleAccessStatus | null | undefined) {
+  if (!status) {
+    return '待检查'
+  }
+
+  return status.canOpen ? '可进入' : '不可进入'
+}
+
+function moduleAccessPillClass(status: ModuleAccessStatus | null | undefined) {
+  return `status-pill ${status?.canOpen ? 'status-active' : 'status-disabled'}`
+}
+
+function moduleAccessReason(status: ModuleAccessStatus | null | undefined) {
+  if (!status) {
+    return '状态暂未返回'
+  }
+
+  return status.blockingReason ?? '已满足进入条件'
+}
+
 function connectionStatusLabel(status: ModuleConnectionDiagnostic['status']) {
   if (status === 'ok') return '连接正常'
   if (status === 'unconfigured') return '未配置'
@@ -1348,6 +1368,18 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
     stokaStatus !== savedStokaStatus ||
     !sameStringSet(selectedStokaDefaultManagedCustomerIds, savedStokaDefaultManagedCustomerIds)
   )
+  const formDeskAccessStatus = moduleAccessStatus?.formdesk
+  const stokaAccessStatus = moduleAccessStatus?.stoka
+  const openModuleCount = moduleAccessStatus
+    ? MODULE_OPTIONS.filter((module) => moduleAccessStatus[module.key]?.canOpen).length
+    : null
+  const formDeskCustomerTotal = (formDeskPermissions?.customers ?? []).length
+  const stokaCustomerTotal = (stokaPermissions?.customers ?? []).length
+  const formDeskCustomerSummary = formDeskProfile ? `${selectedCustomerIds.length}/${formDeskCustomerTotal}` : '未初始化'
+  const stokaSummary = stokaProfile ? `${stokaRoleLabel(stokaRole)} · ${stokaLocalStatusLabel(stokaStatus)}` : '未初始化'
+  const stokaDefaultCustomerSummary = stokaProfile
+    ? `${selectedStokaDefaultManagedCustomerIds.length}/${stokaCustomerTotal}`
+    : '未初始化'
 
   useEffect(() => {
     onDirtyChange(formDeskDirty || stokaDirty)
@@ -1380,167 +1412,247 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
 
       {isLoading ? <p className="summary-copy">正在加载业务权限...</p> : null}
 
-      <section className="module-entry-status" aria-labelledby="module-entry-status-title">
-        <h4 id="module-entry-status-title">模块可进入状态</h4>
-        {moduleAccessStatus ? (
-          <div className="module-entry-status-list">
-            {MODULE_OPTIONS.map((module) => {
-              const status = moduleAccessStatus[module.key]
-              const followUp = moduleAccessFollowUp(status)
-
-              return (
-                <div className="module-entry-status-item" key={module.key}>
-                  <div>
-                    <strong>{module.label}</strong>
-                    <span>{moduleAccessStatusDescription(status)}</span>
-                    {module.key === 'stoka' && stokaProfile ? (
-                      <span>当前角色：{stokaRoleLabel(stokaProfile.role)}</span>
-                    ) : null}
-                    <span>{status?.blockingReason ?? '已满足进入条件'}</span>
-                    {followUp ? <span>{followUp}</span> : null}
-                  </div>
-                  <span className={`status-pill ${status?.canOpen ? 'status-active' : 'status-disabled'}`}>
-                    {status?.canOpen ? '可进入' : '不可进入'}
-                  </span>
-                </div>
-              )
-            })}
+      <section className="permission-overview-card" aria-labelledby="business-permission-overview-title">
+        <div className="permission-overview-header">
+          <div>
+            <h4 id="business-permission-overview-title">权限总览</h4>
+            <p>先看共享入口和模块资料状态；具体业务权限在下方两个模块里调整。</p>
           </div>
-        ) : (
-          <p className="summary-copy">正在加载模块可进入状态...</p>
-        )}
+        </div>
+        <div className="permission-overview-grid">
+          <div className="permission-overview-item">
+            <span>可进入模块</span>
+            <strong>{openModuleCount === null ? '加载中' : `${openModuleCount}/${MODULE_OPTIONS.length}`}</strong>
+            <small>共享开关、模块资料和本地状态同时满足才可进入</small>
+          </div>
+          <div className="permission-overview-item">
+            <span>FormDesk 客户</span>
+            <strong>{formDeskCustomerSummary}</strong>
+            <small>客户权限由 FormDesk 返回和保存</small>
+          </div>
+          <div className="permission-overview-item">
+            <span>Stoka</span>
+            <strong>{stokaSummary}</strong>
+            <small>默认管理客户 {stokaDefaultCustomerSummary}</small>
+          </div>
+        </div>
+
+        <section className="module-entry-status" aria-labelledby="module-entry-status-title">
+          <h4 id="module-entry-status-title">模块可进入状态</h4>
+          {moduleAccessStatus ? (
+            <div className="module-entry-status-list">
+              {MODULE_OPTIONS.map((module) => {
+                const status = moduleAccessStatus[module.key]
+                const followUp = moduleAccessFollowUp(status)
+
+                return (
+                  <div className="module-entry-status-item" key={module.key}>
+                    <div>
+                      <strong>{module.label}</strong>
+                      <span>{moduleAccessStatusDescription(status)}</span>
+                      {module.key === 'stoka' && stokaProfile ? (
+                        <span>当前角色：{stokaRoleLabel(stokaProfile.role)}</span>
+                      ) : null}
+                      <span>{moduleAccessReason(status)}</span>
+                      {followUp ? <span>{followUp}</span> : null}
+                    </div>
+                    <span className={moduleAccessPillClass(status)}>
+                      {moduleAccessPillLabel(status)}
+                    </span>
+                  </div>
+                )
+              })}
+            </div>
+          ) : (
+            <p className="summary-copy">正在加载模块可进入状态...</p>
+          )}
+        </section>
         <ToastMessage value={moduleAccessMessage} />
       </section>
 
-      <section className="permission-section" aria-labelledby="formdesk-customer-access-title">
-        <h3 id="formdesk-customer-access-title">FormDesk 客户权限</h3>
-        {formDeskProfile ? (
-          <>
-            <div className="checkbox-grid">
-              {(formDeskPermissions?.customers ?? []).map((customer) => (
-                <label className="checkbox-row" key={customer.id}>
-                  <input
-                    checked={selectedCustomerIds.includes(customer.id)}
-                    type="checkbox"
-                    onChange={(event) => toggleCustomer(customer.id, event.currentTarget.checked)}
-                  />
-                  <span>
-                    {customer.name}
-                    {customer.shortName && customer.shortName !== customer.name ? ` (${customer.shortName})` : ''}
-                  </span>
-                </label>
-              ))}
+      <div className="permission-module-stack">
+        <section className="permission-module-card" aria-labelledby="formdesk-module-title">
+          <div className="permission-module-card-header">
+            <div>
+              <p className="eyebrow">FormDesk</p>
+              <h4 id="formdesk-module-title">FormDesk 模块</h4>
             </div>
-            <div className="confirm-stack">
-              <label>
-                输入 {account.username} 确认 FormDesk 客户权限变更
-                <input
-                  value={formDeskConfirmation}
-                  onChange={(event) => setFormDeskConfirmation(event.target.value)}
-                />
-              </label>
-              <button
-                className="secondary-button"
-                disabled={formDeskConfirmation !== account.username || isSavingFormDesk}
-                type="button"
-                onClick={() => void saveFormDeskCustomerAccess()}
-              >
-                确认保存 FormDesk 客户权限
-              </button>
+            <span className={moduleAccessPillClass(formDeskAccessStatus)}>
+              {moduleAccessPillLabel(formDeskAccessStatus)}
+            </span>
+          </div>
+          <dl className="permission-module-meta">
+            <div>
+              <dt>进入状态</dt>
+              <dd>{moduleAccessReason(formDeskAccessStatus)}</dd>
             </div>
-          </>
-        ) : (
-          <p className="summary-copy">
-            {moduleErrorMessage(permissions?.formdesk) || '这个账号的 FormDesk 模块资料正在初始化或未返回。'}
-          </p>
-        )}
-        <ToastMessage value={formDeskMessage} />
-      </section>
+            <div>
+              <dt>客户权限</dt>
+              <dd>{formDeskCustomerSummary}</dd>
+            </div>
+          </dl>
 
-      <section className="permission-section" aria-labelledby="stoka-role-title">
-        <h3 id="stoka-role-title">Stoka 角色权限</h3>
-        {stokaProfile ? (
-          <div className="confirm-stack">
-            <p className="role-current-summary">Stoka 角色：{stokaRoleLabel(stokaRole)}</p>
-            <label>
-              修改 Stoka 角色
-              <select value={stokaRole} onChange={(event) => setStokaRole(event.target.value as StokaRole)}>
-                {STOKA_ROLE_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Stoka 本地状态
-              <select value={stokaStatus} onChange={(event) => setStokaStatus(event.target.value as StokaLocalStatus)}>
-                <option value="active">{stokaLocalStatusLabel('active')}</option>
-                <option value="inactive">{stokaLocalStatusLabel('inactive')}</option>
-              </select>
-            </label>
-            <section className="role-permission-summary" aria-labelledby="stoka-default-managed-customers-title">
-              <h4 id="stoka-default-managed-customers-title">默认管理客户</h4>
-              {(stokaPermissions?.customers ?? []).length > 0 ? (
+          <section className="permission-section permission-module-section" aria-labelledby="formdesk-customer-access-title">
+            <h3 id="formdesk-customer-access-title">FormDesk 客户权限</h3>
+            {formDeskProfile ? (
+              <>
                 <div className="checkbox-grid">
-                  {(stokaPermissions?.customers ?? []).map((customer) => (
+                  {(formDeskPermissions?.customers ?? []).map((customer) => (
                     <label className="checkbox-row" key={customer.id}>
                       <input
-                        checked={selectedStokaDefaultManagedCustomerIds.includes(customer.id)}
+                        checked={selectedCustomerIds.includes(customer.id)}
                         type="checkbox"
-                        onChange={(event) => toggleStokaDefaultManagedCustomer(customer.id, event.currentTarget.checked)}
+                        onChange={(event) => toggleCustomer(customer.id, event.currentTarget.checked)}
                       />
-                      <span>{customer.name}</span>
+                      <span>
+                        {customer.name}
+                        {customer.shortName && customer.shortName !== customer.name ? ` (${customer.shortName})` : ''}
+                      </span>
                     </label>
                   ))}
                 </div>
-              ) : (
-                <p className="summary-copy">Stoka 暂未返回客户列表。</p>
-              )}
-              <p className="summary-copy">默认管理客户只影响 Stoka 页面默认筛选，不限制查看全部客户。</p>
-            </section>
-            <label>
-              输入 {account.username} 确认 Stoka 权限变更
-              <input value={stokaConfirmation} onChange={(event) => setStokaConfirmation(event.target.value)} />
-            </label>
-            <button
-              className="secondary-button"
-              disabled={stokaConfirmation !== account.username || isSavingStoka}
-              type="button"
-              onClick={() => void saveStokaBusinessPermissions()}
-            >
-              确认保存 Stoka 权限
-            </button>
-            <section
-              className="role-permission-summary"
-              aria-labelledby="stoka-role-permission-detail-title"
-            >
-              <h4 id="stoka-role-permission-detail-title">角色权限明细</h4>
-              {stokaRolePermissionDetails.length > 0 ? (
-                <div className="role-permission-list">
-                  {stokaRolePermissionDetails.map((permission) => (
-                    <div
-                      className="role-permission-item"
-                      key={`${permission.label}-${permission.access}`}
-                    >
-                      <span>{permission.label}</span>
-                      <strong>{permission.access}</strong>
-                    </div>
-                  ))}
+                <div className="confirm-stack">
+                  <label>
+                    输入 {account.username} 确认 FormDesk 客户权限变更
+                    <input
+                      value={formDeskConfirmation}
+                      onChange={(event) => setFormDeskConfirmation(event.target.value)}
+                    />
+                  </label>
+                  <button
+                    className="secondary-button"
+                    disabled={formDeskConfirmation !== account.username || isSavingFormDesk}
+                    type="button"
+                    onClick={() => void saveFormDeskCustomerAccess()}
+                  >
+                    确认保存 FormDesk 客户权限
+                  </button>
                 </div>
-              ) : (
-                <p className="summary-copy">Stoka 暂未返回这个角色的权限明细。</p>
-              )}
-            </section>
-            <p className="summary-copy">当前 Stoka 业务权限按角色控制，并继续保存在 Stoka。</p>
+              </>
+            ) : (
+              <p className="summary-copy">
+                {moduleErrorMessage(permissions?.formdesk) || '这个账号的 FormDesk 模块资料正在初始化或未返回。'}
+              </p>
+            )}
+            <ToastMessage value={formDeskMessage} />
+          </section>
+        </section>
+
+        <section className="permission-module-card" aria-labelledby="stoka-module-title">
+          <div className="permission-module-card-header">
+            <div>
+              <p className="eyebrow">Stoka</p>
+              <h4 id="stoka-module-title">Stoka 模块</h4>
+            </div>
+            <span className={moduleAccessPillClass(stokaAccessStatus)}>
+              {moduleAccessPillLabel(stokaAccessStatus)}
+            </span>
           </div>
-        ) : (
-          <p className="summary-copy">
-            {moduleErrorMessage(permissions?.stoka) || '这个账号的 Stoka 模块资料正在初始化或未返回。'}
-          </p>
-        )}
-        <ToastMessage value={stokaMessage} />
-      </section>
+          <dl className="permission-module-meta">
+            <div>
+              <dt>进入状态</dt>
+              <dd>{moduleAccessReason(stokaAccessStatus)}</dd>
+            </div>
+            <div>
+              <dt>当前角色</dt>
+              <dd>{stokaProfile ? stokaRoleLabel(stokaRole) : '未初始化'}</dd>
+            </div>
+            <div>
+              <dt>本地状态</dt>
+              <dd>{stokaProfile ? stokaLocalStatusLabel(stokaStatus) : '未初始化'}</dd>
+            </div>
+          </dl>
+
+          <section className="permission-section permission-module-section" aria-labelledby="stoka-role-title">
+            <h3 id="stoka-role-title">Stoka 角色权限</h3>
+            {stokaProfile ? (
+              <div className="confirm-stack">
+                <p className="role-current-summary">Stoka 角色：{stokaRoleLabel(stokaRole)}</p>
+                <div className="stoka-control-grid">
+                  <label>
+                    修改 Stoka 角色
+                    <select value={stokaRole} onChange={(event) => setStokaRole(event.target.value as StokaRole)}>
+                      {STOKA_ROLE_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Stoka 本地状态
+                    <select value={stokaStatus} onChange={(event) => setStokaStatus(event.target.value as StokaLocalStatus)}>
+                      <option value="active">{stokaLocalStatusLabel('active')}</option>
+                      <option value="inactive">{stokaLocalStatusLabel('inactive')}</option>
+                    </select>
+                  </label>
+                </div>
+                <section className="role-permission-summary" aria-labelledby="stoka-default-managed-customers-title">
+                  <h4 id="stoka-default-managed-customers-title">默认管理客户</h4>
+                  {(stokaPermissions?.customers ?? []).length > 0 ? (
+                    <div className="checkbox-grid">
+                      {(stokaPermissions?.customers ?? []).map((customer) => (
+                        <label className="checkbox-row" key={customer.id}>
+                          <input
+                            checked={selectedStokaDefaultManagedCustomerIds.includes(customer.id)}
+                            type="checkbox"
+                            onChange={(event) => toggleStokaDefaultManagedCustomer(customer.id, event.currentTarget.checked)}
+                          />
+                          <span>{customer.name}</span>
+                        </label>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="summary-copy">Stoka 暂未返回客户列表。</p>
+                  )}
+                  <p className="summary-copy">默认管理客户只影响 Stoka 页面默认筛选，不限制查看全部客户。</p>
+                </section>
+                <div className="confirm-stack permission-confirm-stack">
+                  <label>
+                    输入 {account.username} 确认 Stoka 权限变更
+                    <input value={stokaConfirmation} onChange={(event) => setStokaConfirmation(event.target.value)} />
+                  </label>
+                  <button
+                    className="secondary-button"
+                    disabled={stokaConfirmation !== account.username || isSavingStoka}
+                    type="button"
+                    onClick={() => void saveStokaBusinessPermissions()}
+                  >
+                    确认保存 Stoka 权限
+                  </button>
+                </div>
+                <section
+                  className="role-permission-summary"
+                  aria-labelledby="stoka-role-permission-detail-title"
+                >
+                  <h4 id="stoka-role-permission-detail-title">角色权限明细</h4>
+                  {stokaRolePermissionDetails.length > 0 ? (
+                    <div className="role-permission-list">
+                      {stokaRolePermissionDetails.map((permission) => (
+                        <div
+                          className="role-permission-item"
+                          key={`${permission.label}-${permission.access}`}
+                        >
+                          <span>{permission.label}</span>
+                          <strong>{permission.access}</strong>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="summary-copy">Stoka 暂未返回这个角色的权限明细。</p>
+                  )}
+                </section>
+                <p className="summary-copy">当前 Stoka 业务权限按角色控制，并继续保存在 Stoka。</p>
+              </div>
+            ) : (
+              <p className="summary-copy">
+                {moduleErrorMessage(permissions?.stoka) || '这个账号的 Stoka 模块资料正在初始化或未返回。'}
+              </p>
+            )}
+            <ToastMessage value={stokaMessage} />
+          </section>
+        </section>
+      </div>
     </section>
   )
 }
