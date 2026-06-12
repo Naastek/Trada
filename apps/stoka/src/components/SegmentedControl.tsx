@@ -43,7 +43,6 @@ export function SegmentedControl({
               type="button"
               aria-describedby={descriptionId}
               aria-pressed={option.value === value}
-              title={option.description}
               onClick={() => onChange(option.value)}
             >
               {option.label}

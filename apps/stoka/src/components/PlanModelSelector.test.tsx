@@ -18,8 +18,9 @@ describe('PlanModelSelector', () => {
     expect(within(selector).queryByText('保存中')).not.toBeInTheDocument()
 
     const dailyButton = within(selector).getByRole('button', { name: '日线性' })
-    expect(dailyButton).toHaveAttribute('title', PLAN_MODEL_DESCRIPTIONS.daily_linear)
+    expect(dailyButton).not.toHaveAttribute('title')
     expect(dailyButton).toHaveAttribute('aria-describedby')
+    expect(within(selector).getByRole('tooltip', { name: PLAN_MODEL_DESCRIPTIONS.daily_linear })).toBeInTheDocument()
 
     await userEvent.click(dailyButton)
 

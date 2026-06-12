@@ -193,7 +193,7 @@
   .plan-model-floating {
     right: 12px;
     bottom: 12px;
-    width: 116px;
+    width: 112px;
   }
 
   .permission-debug-floating ~ .plan-model-floating {

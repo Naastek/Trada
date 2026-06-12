@@ -403,10 +403,10 @@
   bottom: 18px;
   z-index: 110;
   display: inline-grid;
-  gap: 7px;
-  width: 116px;
+  gap: 6px;
+  width: 112px;
   max-width: calc(100vw - 36px);
-  padding: 8px;
+  padding: 7px;
   border: 1px solid var(--color-border-medium);
   border-radius: 8px;
   background: color-mix(in srgb, var(--color-surface) 94%, transparent);
@@ -427,6 +427,7 @@
   font-size: 12px;
   font-weight: 750;
   color: var(--color-text-secondary);
+  text-align: center;
 }
 
 .plan-model-floating__label {
