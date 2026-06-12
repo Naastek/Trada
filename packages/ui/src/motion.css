@@ -23,7 +23,12 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .trada-content-transition--animating {
-    animation: trada-motion-view-enter var(--trada-motion-duration-page) var(--trada-motion-ease-enter);
+    animation: trada-motion-view-enter var(--trada-motion-duration-page) var(--trada-motion-ease-enter) both;
+  }
+
+  .trada-content-transition--animating > * {
+    animation: trada-motion-view-content-enter var(--trada-motion-duration-page) var(--trada-motion-ease-enter) both;
+    transform-origin: top center;
   }
 
   .trada-motion-backdrop {
@@ -41,6 +46,11 @@
 
   .trada-motion-surface--popover {
     animation: trada-motion-popover-enter var(--trada-motion-duration-fast) var(--trada-motion-ease-enter);
+    transform-origin: top center;
+  }
+
+  .trada-motion-surface--tooltip {
+    animation: trada-motion-tooltip-enter var(--trada-motion-duration-fast) var(--trada-motion-ease-enter);
     transform-origin: top center;
   }
 
@@ -81,6 +91,7 @@
   }
 
   .trada-content-transition--animating,
+  .trada-content-transition--animating > *,
   .trada-motion-backdrop,
   .trada-motion-surface,
   .trada-motion-list > * {
@@ -91,13 +102,23 @@
 
 @keyframes trada-motion-view-enter {
   from {
-    opacity: 0.76;
-    transform: translateY(5px);
+    opacity: 0.88;
   }
 
   to {
     opacity: 1;
-    transform: translateY(0);
+  }
+}
+
+@keyframes trada-motion-view-content-enter {
+  from {
+    opacity: 0.58;
+    transform: translateY(10px) scale(0.992);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
   }
 }
 
@@ -114,7 +135,7 @@
 @keyframes trada-motion-dialog-enter {
   from {
     opacity: 0;
-    transform: translateY(8px) scale(0.985);
+    transform: translateY(12px) scale(0.98);
   }
 
   to {
@@ -125,8 +146,8 @@
 
 @keyframes trada-motion-drawer-enter {
   from {
-    opacity: 0.92;
-    transform: translateX(18px);
+    opacity: 0.86;
+    transform: translateX(22px);
   }
 
   to {
@@ -138,12 +159,30 @@
 @keyframes trada-motion-popover-enter {
   from {
     opacity: 0;
-    transform: translateY(-4px) scale(0.985);
+    transform: translateY(-6px) scale(0.97);
   }
 
   to {
     opacity: 1;
     transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes trada-motion-tooltip-enter {
+  from {
+    opacity: 0;
+    transform:
+      translate(var(--trada-motion-tooltip-anchor-x, 0), var(--trada-motion-tooltip-anchor-y, 0))
+      translate(var(--trada-motion-tooltip-enter-x, 0), var(--trada-motion-tooltip-enter-y, 4px))
+      scale(0.98);
+  }
+
+  to {
+    opacity: 1;
+    transform:
+      translate(var(--trada-motion-tooltip-anchor-x, 0), var(--trada-motion-tooltip-anchor-y, 0))
+      translate(0, 0)
+      scale(1);
   }
 }
 

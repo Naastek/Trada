@@ -15,7 +15,7 @@ export const TRADA_MOTION_DURATION_MS = {
   page: 240,
 } as const
 
-export type MotionSurfaceVariant = 'panel' | 'dialog' | 'drawer' | 'popover' | 'toast' | 'notice'
+export type MotionSurfaceVariant = 'panel' | 'dialog' | 'drawer' | 'popover' | 'tooltip' | 'toast' | 'notice'
 export type MotionListVariant = 'default' | 'compact'
 
 function classNames(values: Array<string | false | null | undefined>) {

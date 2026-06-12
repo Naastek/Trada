@@ -1,6 +1,10 @@
 import { act, render } from '@testing-library/react'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ContentRefreshTransition } from './ContentRefreshTransition'
+
+const sharedMotionCss = readFileSync(resolve(__dirname, '../../../../packages/ui/src/motion.css'), 'utf8')
 
 function setWindowScrollPosition({ x, y }: { x: number; y: number }) {
   Object.defineProperty(window, 'scrollX', { configurable: true, value: x })
@@ -77,5 +81,11 @@ describe('ContentRefreshTransition', () => {
     })
 
     expect(root).not.toHaveClass('trada-content-transition--animating')
+  })
+
+  it('keeps sidebar page switches visibly animated on the refreshed content surface', () => {
+    expect(sharedMotionCss).toContain('.trada-content-transition--animating > *')
+    expect(sharedMotionCss).toContain('@keyframes trada-motion-view-content-enter')
+    expect(sharedMotionCss).toContain('transform: translateY(10px) scale(0.992);')
   })
 })

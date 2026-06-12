@@ -444,6 +444,10 @@
 }
 
 .segmented-control__tooltip {
+  --trada-motion-tooltip-anchor-x: -50%;
+  --trada-motion-tooltip-anchor-y: 0;
+  --trada-motion-tooltip-enter-x: 0;
+  --trada-motion-tooltip-enter-y: 4px;
   position: absolute;
   left: 50%;
   top: calc(100% + 8px);
@@ -468,6 +472,10 @@
 }
 
 .segmented-control--vertical .segmented-control__tooltip {
+  --trada-motion-tooltip-anchor-x: 0;
+  --trada-motion-tooltip-anchor-y: -50%;
+  --trada-motion-tooltip-enter-x: -4px;
+  --trada-motion-tooltip-enter-y: 0;
   top: 50%;
   right: calc(100% + 8px);
   left: auto;
@@ -485,6 +493,19 @@
 .segmented-control--vertical .segmented-control__option:hover .segmented-control__tooltip,
 .segmented-control--vertical .segmented-button:focus-visible + .segmented-control__tooltip {
   transform: translate(0, -50%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .segmented-control__option:hover .segmented-control__tooltip,
+  .segmented-button:focus-visible + .segmented-control__tooltip {
+    animation: trada-motion-tooltip-enter var(--trada-motion-duration-fast) var(--trada-motion-ease-enter);
+    transform-origin: top center;
+  }
+
+  .segmented-control--vertical .segmented-control__option:hover .segmented-control__tooltip,
+  .segmented-control--vertical .segmented-button:focus-visible + .segmented-control__tooltip {
+    transform-origin: right center;
+  }
 }
 
 .split-detail-list {

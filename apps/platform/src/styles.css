@@ -1791,6 +1791,18 @@ label {
   .mobile-menu {
     animation: trada-motion-popover-enter var(--trada-motion-duration-fast) var(--trada-motion-ease-enter);
   }
+
+  .account-dialog-layer {
+    animation: trada-motion-backdrop-enter var(--trada-motion-duration-panel) var(--trada-motion-ease-standard);
+  }
+
+  .account-dialog.trada-motion-surface--dialog {
+    animation: trada-motion-dialog-enter var(--trada-motion-duration-panel) var(--trada-motion-ease-enter);
+  }
+
+  .account-dialog.trada-motion-surface--drawer {
+    animation: trada-motion-drawer-enter var(--trada-motion-duration-panel) var(--trada-motion-ease-enter);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -33,7 +33,8 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .info-popover__bubble {
-    animation: trada-motion-popover-enter var(--trada-motion-duration-fast) var(--trada-motion-ease-enter);
+    --trada-motion-tooltip-enter-y: -4px;
+    animation: trada-motion-tooltip-enter var(--trada-motion-duration-fast) var(--trada-motion-ease-enter);
     transform-origin: top center;
   }
 }

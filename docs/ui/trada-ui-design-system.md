@@ -183,17 +183,17 @@ Trada 的动效只用于说明层级、状态变化和用户操作反馈，不�
 
 共享组件和类名：
 
-- `ContentRefreshTransition`：页面、模块视图或数据口径切换时使用，保留滚动位置可按页面需要关闭。
-- `MotionSurface`：弹窗、抽屉、浮层、toast、提示条的进入动效包装。
+- `ContentRefreshTransition`：页面、模块视图或数据口径切换时使用；外层做轻微淡入，直接内容面板做更明确的上浮淡入，保留滚动位置可按页面需要关闭。
+- `MotionSurface`：弹窗、抽屉、浮层、tooltip、toast、提示条的进入动效包装。
 - `MotionList`：toast 列表、短列表状态进入时使用，最多只做轻微错峰，不用于大表格行逐行动画。
 - `.trada-motion-backdrop`：弹窗和遮罩层淡入。
 - `.trada-motion-interactive`：需要统一 hover/focus 过渡的自定义控件可使用；按钮、输入框和表格控件优先沿用本应用已有类。
 
 接入规则：
 
-- 页面切换使用 `page` 级 240ms 以内的轻微 `opacity + translateY`，不做横向滑页或大幅缩放。
-- 弹窗、确认框和账号详情抽屉使用 220ms 以内的进入动画；关闭动作不阻塞业务状态更新。
-- 下拉、筛选浮层、软件切换菜单和移动菜单使用 160ms 以内的 popover 动画。
+- 页面切换使用 `page` 级 240ms 以内的 `opacity + translateY + scale(0.992)`，直接作用到新页面内容面板，确保左侧侧边栏切换也能被用户感知；不做横向滑页或大幅缩放。
+- 弹窗、确认框和账号详情抽屉使用 220ms 以内的进入动画；遮罩淡入，主体从 12px 内上浮进入，关闭动作不阻塞业务状态更新。
+- 下拉、筛选浮层、软件切换菜单和移动菜单使用 160ms 以内的 popover 动画；tooltip、说明气泡和帮助浮层使用 tooltip 动画，并按自身定位保留 transform anchor。
 - Toast 和局部状态反馈使用 160ms 到 220ms；连续 toast 可以用 `MotionList` 做短错峰。
 - 骨架屏只允许加载状态使用循环 shimmer；普通图标、卡片和空状态不使用无限动画。
 - 所有动效必须受 `prefers-reduced-motion: reduce` 约束，关闭动画和长过渡，不能影响布局、可点击区域或焦点状态。

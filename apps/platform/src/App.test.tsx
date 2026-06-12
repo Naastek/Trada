@@ -1406,6 +1406,17 @@ describe('PassAuth UI', () => {
     expect(appStyles).not.toContain('background: #0d2821;')
   })
 
+  it('uses shared motion for account dialogs and floating menus', () => {
+    expect(appStyles).toContain('.sidebar-app-switch[open] .sidebar-app-switch__menu,\n  .mobile-menu')
+    expect(appStyles).toContain('animation: trada-motion-popover-enter var(--trada-motion-duration-fast)')
+    expect(appStyles).toContain('.account-dialog-layer {')
+    expect(appStyles).toContain('animation: trada-motion-backdrop-enter var(--trada-motion-duration-panel)')
+    expect(appStyles).toContain('.account-dialog.trada-motion-surface--dialog {')
+    expect(appStyles).toContain('animation: trada-motion-dialog-enter var(--trada-motion-duration-panel)')
+    expect(appStyles).toContain('.account-dialog.trada-motion-surface--drawer {')
+    expect(appStyles).toContain('animation: trada-motion-drawer-enter var(--trada-motion-duration-panel)')
+  })
+
   it('uses the unified mobile top menu for PassAuth instead of a full-width mobile sidebar', async () => {
     const user = userEvent.setup()
     mockFetchForAdmin()

@@ -522,6 +522,15 @@ describe('App', () => {
     expect(appStyles).not.toContain('background: color-mix(in srgb, var(--color-sidebar-bg) 92%, black 8%);')
   })
 
+  it('uses shared motion for dropdowns, modal backdrops and dialog surfaces', () => {
+    expect(appStyles).toContain('.choice-select-popover {')
+    expect(appStyles).toContain('animation: trada-motion-popover-enter var(--trada-motion-duration-fast)')
+    expect(appStyles).toContain('.session-expired-backdrop,\n  .unrecognized-info-backdrop,\n  .document-preview-modal')
+    expect(appStyles).toContain('animation: trada-motion-backdrop-enter var(--trada-motion-duration-panel)')
+    expect(appStyles).toContain('.session-expired-modal,\n  .unrecognized-info-dialog,\n  .document-preview-modal__dialog')
+    expect(appStyles).toContain('animation: trada-motion-dialog-enter var(--trada-motion-duration-panel)')
+  })
+
   it('keeps software switching available inside the mobile menu', async () => {
     render(<App />)
 

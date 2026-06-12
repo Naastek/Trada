@@ -74,6 +74,13 @@ describe('Stoka form layout', () => {
     expect(appStyles).toContain('animation: none !important;')
   })
 
+  it('animates floating help bubbles and segmented-control tooltips with shared motion', () => {
+    expect(appStyles).toContain('.info-popover__bubble {')
+    expect(appStyles).toContain('animation: trada-motion-tooltip-enter var(--trada-motion-duration-fast)')
+    expect(appStyles).toContain('.segmented-control__tooltip {')
+    expect(appStyles).toContain('transform-origin: top center;')
+  })
+
   it('keeps modal backdrop markup inside the Modal component', () => {
     expect(readFileSync(modalComponentPath, 'utf8')).toContain('className="modal-backdrop"')
     expect(modalBackdropMarkupOwners).toEqual([])
