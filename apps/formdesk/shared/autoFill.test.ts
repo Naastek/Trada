@@ -65,11 +65,21 @@ const bootstrap: BootstrapPayload = {
   signingPresets: [],
 }
 
+function createDraftWithSelectedProduct(productId = 'product-butter') {
+  const draft = createBlankDraftValues(bootstrap, new Date('2026-04-27T12:00:00+08:00'))
+
+  return {
+    ...draft,
+    productId,
+    lineItems: draft.lineItems.map((item) => ({ ...item, productId })),
+  }
+}
+
 describe('recognizeDraftFromRawInput', () => {
-  it('matches remembered customer and product while filling free text route and driver fields', () => {
+  it('matches remembered customer while preserving the selected product', () => {
     const result = recognizeDraftFromRawInput(
       bootstrap,
-      createBlankDraftValues(bootstrap),
+      createDraftWithSelectedProduct('product-butter'),
       '4月27日 塔斯汀 起酥油 天津-武汉 1875箱 车号沪A12345 车型4.2米 司机李强 13700000000 身份证310101199001011234 铅封1个',
     )
 
@@ -84,9 +94,24 @@ describe('recognizeDraftFromRawInput', () => {
     expect(result.draftValues.lineItems[0].driverIdCard).toBe('310101199001011234')
     expect(result.draftValues.shipmentQuantity).toBe('1875')
     expect(result.draftValues.pickupTonnage).toBe('30吨')
-    expect(result.stats.recognizedCount).toBe(11)
-    expect(result.stats.matchedCount).toBe(11)
+    expect(result.stats.recognizedCount).toBe(10)
+    expect(result.stats.matchedCount).toBe(10)
     expect(result.stats.pendingCount).toBe(0)
+  })
+
+  it('ignores product labels instead of replacing the selected product', () => {
+    const result = recognizeDraftFromRawInput(
+      bootstrap,
+      createDraftWithSelectedProduct('product-cheese'),
+      `产品：起酥油
+提货日期：4月2日
+起止地：青岛-徐州
+装运数量：1200件`,
+    )
+
+    expect(result.draftValues.productId).toBe('product-cheese')
+    expect(result.draftValues.lineItems[0].productId).toBe('product-cheese')
+    expect(result.warnings).not.toContain('产品：起酥油')
   })
 
   it('treats spaces inside vehicle numbers as absent during recognition', () => {
@@ -121,7 +146,7 @@ describe('recognizeDraftFromRawInput', () => {
 
     expect(result.draftValues.downstreamContractNumber).toBe('DOWN-2026-001')
     expect(result.draftValues.upstreamContractNumber).toBe('')
-    expect(result.stats.matchedCount).toBe(4)
+    expect(result.stats.matchedCount).toBe(3)
   })
 
   it('matches remembered upstream company names from raw text', () => {
@@ -177,7 +202,7 @@ describe('recognizeDraftFromRawInput', () => {
   it('calculates pickup tonnage from shipment quantity and product kilogram specification', () => {
     const result = recognizeDraftFromRawInput(
       bootstrap,
-      createBlankDraftValues(bootstrap),
+      createDraftWithSelectedProduct('product-butter'),
       '塔斯汀 起酥油 日期：4月2日 起止地：青岛-徐州 装运数量：1875件',
     )
 
@@ -190,9 +215,8 @@ describe('recognizeDraftFromRawInput', () => {
   it('uses loaded package count for pickup values while delivery keeps shipment quantity', () => {
     const result = recognizeDraftFromRawInput(
       bootstrap,
-      createBlankDraftValues(bootstrap),
-      `产品：起酥油
-提货日期：4月2日
+      createDraftWithSelectedProduct('product-butter'),
+      `提货日期：4月2日
 起止地：青岛-徐州
 装运数量：1875件
 备注：随货 COA
@@ -217,16 +241,15 @@ describe('recognizeDraftFromRawInput', () => {
       isDeliveryQuantityManual: true,
       isDeliveryTonnageManual: false,
     })
-    expect(result.stats.recognizedCount).toBe(6)
-    expect(result.stats.matchedCount).toBe(6)
+    expect(result.stats.recognizedCount).toBe(5)
+    expect(result.stats.matchedCount).toBe(5)
   })
 
   it('recognizes labeled remarks into delivery notes', () => {
     const result = recognizeDraftFromRawInput(
       bootstrap,
       createBlankDraftValues(bootstrap, new Date('2026-04-27T12:00:00+08:00')),
-      `产品：起酥油
-提货日期：4月2日
+      `提货日期：4月2日
 起止地：青岛-徐州
 装运数量：1875件
 备注：随货 COA`,
@@ -235,16 +258,15 @@ describe('recognizeDraftFromRawInput', () => {
     expect(result.draftValues.deliveryNotes).toBe('随货 COA')
     expect(result.draftValues.pickupNotes).toBe('随货 COA')
     expect(result.draftValues.lineItems[0].pickupNotes).toBe('随货 COA')
-    expect(result.stats.recognizedCount).toBe(5)
-    expect(result.stats.matchedCount).toBe(5)
+    expect(result.stats.recognizedCount).toBe(4)
+    expect(result.stats.matchedCount).toBe(4)
   })
 
   it('ignores the default loaded quantity placeholder in remarks', () => {
     const result = recognizeDraftFromRawInput(
       bootstrap,
       createBlankDraftValues(bootstrap, new Date('2026-04-27T12:00:00+08:00')),
-      `产品：起酥油
-提货日期：4月2日
+      `提货日期：4月2日
 起止地：青岛-徐州
 装运数量：1875件
 备注：随货 COA
@@ -268,8 +290,7 @@ describe('recognizeDraftFromRawInput', () => {
     const result = recognizeDraftFromRawInput(
       bootstrap,
       createBlankDraftValues(bootstrap, new Date('2026-04-27T12:00:00+08:00')),
-      `产品：起酥油
-提货日期：4月2日
+      `提货日期：4月2日
 起止地：青岛-徐州
 装运数量：1875件
 铅封号：(1个)备注：随货 COA`,
@@ -281,13 +302,12 @@ describe('recognizeDraftFromRawInput', () => {
   it('recognizes multi-vehicle blocks into separate five-row detail items', () => {
     const result = recognizeDraftFromRawInput(
       bootstrap,
-      createBlankDraftValues(bootstrap, new Date('2026-04-27T12:00:00+08:00')),
+      createDraftWithSelectedProduct('product-butter'),
       `客户：塔斯汀
 提货日期：4月2日
 起止地：青岛-徐州
 
 第1车：
-产品：起酥油
 车号：鲁BH3059
 车型：12.5米箱车
 装运数量：1875件
@@ -299,7 +319,6 @@ describe('recognizeDraftFromRawInput', () => {
 本车实装1800件，需要换纸箱75个
 
 第2车：
-产品：奶油芝士
 车号：鲁BH3060
 车型：13米箱车
 装运数量：1200件
@@ -326,7 +345,7 @@ describe('recognizeDraftFromRawInput', () => {
       pickupNotes: '随货 COA',
     })
     expect(result.draftValues.lineItems[1]).toMatchObject({
-      productId: 'product-cheese',
+      productId: 'product-butter',
       vehicleNumber: '鲁BH3060',
       vehicleType: '13米箱车',
       driverName: '王强',
@@ -334,8 +353,8 @@ describe('recognizeDraftFromRawInput', () => {
       driverIdCard: '371522198510295117',
       pickupQuantity: '1200',
       deliveryQuantity: '1200',
-      pickupTonnage: '14.4吨',
-      deliveryTonnage: '14.4吨',
+      pickupTonnage: '19.2吨',
+      deliveryTonnage: '19.2吨',
       sealNumber: '两个',
       pickupNotes: '第二车冷藏',
     })
@@ -345,7 +364,7 @@ describe('recognizeDraftFromRawInput', () => {
     expect(result.draftValues.deliveryNotes).toBe('随货 COA')
   })
 
-  it('preserves manually selected products when multi-vehicle pasted text omits product labels', () => {
+  it('uses the unified selected product when multi-vehicle pasted text omits product labels', () => {
     const currentDraft = {
       ...createBlankDraftValues(bootstrap, new Date('2026-04-27T12:00:00+08:00')),
       customerId: 'customer-tastient',
@@ -379,7 +398,7 @@ describe('recognizeDraftFromRawInput', () => {
       deliveryQuantity: '1875',
     })
     expect(result.draftValues.lineItems[1]).toMatchObject({
-      productId: 'product-cheese',
+      productId: 'product-butter',
       receiverWarehouseName: '南京',
       vehicleNumber: '鲁BH3060',
       deliveryQuantity: '1200',

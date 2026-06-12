@@ -787,6 +787,9 @@ describe('App', () => {
     expect(container.querySelector('.draft-top')).toContainElement(
       screen.getByRole('heading', { name: '单据信息' }),
     )
+    expect(container.querySelector('.draft-top__right')).toContainElement(
+      screen.getByRole('heading', { name: '单据信息' }),
+    )
     expect(screen.getByRole('heading', { name: '基本信息' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '提货信息' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '收货信息' })).toBeInTheDocument()
@@ -1839,7 +1842,7 @@ describe('App', () => {
 
     await userEvent.type(
       screen.getByLabelText('原文识别'),
-      `产品：不存在产品
+      `客户：不存在客户
 日期：4月2日
 起止地：青岛-徐州
 装运数量：1875件`,
@@ -1847,7 +1850,7 @@ describe('App', () => {
     await userEvent.click(screen.getByRole('button', { name: '识别填入' }))
 
     const dialog = screen.getByRole('dialog', { name: '未识别信息' })
-    expect(within(dialog).getByText('产品：不存在产品')).toBeInTheDocument()
+    expect(within(dialog).getByText('客户：不存在客户')).toBeInTheDocument()
 
     await userEvent.click(within(dialog).getByRole('button', { name: '知道了' }))
     expect(screen.queryByRole('dialog', { name: '未识别信息' })).not.toBeInTheDocument()
@@ -1856,11 +1859,11 @@ describe('App', () => {
   it('clears draft fields and raw input after a successful document export', async () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
+    await userEvent.selectOptions(screen.getByLabelText('产品'), 'product-butter')
 
     await userEvent.type(
       screen.getByLabelText('原文识别'),
       `客户：塔斯汀
-产品：起酥油
 合同编号：UP-2026-001
 日期：4月2日
 起止地：青岛-徐州
@@ -1898,19 +1901,16 @@ describe('App', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
     await userEvent.selectOptions(screen.getByLabelText('客户'), 'customer-tastient')
+    await userEvent.selectOptions(screen.getByLabelText('产品'), 'product-butter')
     await userEvent.selectOptions(screen.getByLabelText('合同编号'), 'UP-2026-001')
     await userEvent.clear(screen.getByLabelText('提货仓'))
     await userEvent.type(screen.getByLabelText('提货仓'), '天津')
-    const firstVehicleResult = screen.getByLabelText('第1车识别结果')
-    await userEvent.click(within(firstVehicleResult).getByRole('button', { name: '选择第1车产品' }))
-    await userEvent.click(within(firstVehicleResult).getByRole('option', { name: '起酥油（维艺起酥油）' }))
-    const secondVehicleResult = screen.getByLabelText('第2车识别结果')
-    await userEvent.click(within(secondVehicleResult).getByRole('button', { name: '选择第2车产品' }))
-    await userEvent.click(within(secondVehicleResult).getByRole('option', { name: '起酥油（维艺起酥油）' }))
+    expect(screen.queryByRole('button', { name: '选择第1车产品' })).not.toBeInTheDocument()
 
     fireEvent.change(screen.getByLabelText('第1车原文识别'), {
       target: {
-        value: `送达仓：徐州
+        value: `提货日期：4月2日
+起止地：天津-徐州
 车号：鲁BH3059
 车型：12.5米箱车
 装运数量：1000件
@@ -1922,7 +1922,8 @@ describe('App', () => {
     })
     fireEvent.change(screen.getByLabelText('第2车原文识别'), {
       target: {
-        value: `送达仓：苏州
+        value: `提货日期：4月2日
+起止地：天津-苏州
 接收人：苏州收货人
 收货电话：13900000002
 收货地址：苏州市冷链园
@@ -1942,8 +1943,14 @@ describe('App', () => {
       expect(container.querySelectorAll('.paper-sheet.delivery-sheet')).toHaveLength(2)
     })
     expect(container.querySelector('.paper-sheet.pickup-sheet')).toBeInTheDocument()
-    expect(within(screen.getByLabelText('第1车识别结果')).getByText('鲁BH3059')).toBeInTheDocument()
-    expect(within(screen.getByLabelText('第2车识别结果')).getByText('苏州收货人')).toBeInTheDocument()
+    const topRight = container.querySelector('.draft-top__right') as HTMLElement
+    const lineEditor = within(topRight).getByRole('region', { name: '运输明细' })
+    expect(lineEditor).toHaveTextContent('徐州')
+    expect(lineEditor).toHaveTextContent('苏州')
+    expect(lineEditor).toHaveTextContent('鲁BH3059')
+    expect(lineEditor).toHaveTextContent('起酥油（维艺起酥油）')
+    await userEvent.click(within(lineEditor).getByRole('button', { name: '展开第2车明细' }))
+    expect(within(lineEditor).getByDisplayValue('苏州收货人')).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: '制单导出' }))
 
@@ -2000,8 +2007,7 @@ describe('App', () => {
     expect(screen.getByRole('button', { name: '单车模式' })).toHaveAttribute('aria-pressed', 'true')
     await userEvent.click(screen.getByRole('button', { name: '复制当前模板' }))
 
-    expect(navigator.clipboard.writeText).toHaveBeenCalledWith(`产品：
-提货日期：
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith(`提货日期：
 起止地：
 车号：
 车型：
@@ -2017,7 +2023,7 @@ describe('App', () => {
   })
 
   it('switches to the five-vehicle recognition template without customer information', async () => {
-    render(<App />)
+    const { container } = render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
 
     await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
@@ -2025,28 +2031,33 @@ describe('App', () => {
     expect(screen.getByRole('button', { name: '多车模式' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.queryByLabelText('原文识别')).not.toBeInTheDocument()
     expect(screen.getAllByLabelText(/第\d车原文识别/)).toHaveLength(5)
-    expect(screen.getByLabelText('第1车识别结果')).toBeInTheDocument()
-    expect(screen.getByLabelText('第5车识别结果')).toBeInTheDocument()
+    expect(screen.queryByLabelText('第1车识别结果')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '选择第1车产品' })).not.toBeInTheDocument()
+    expect(container.querySelector('.draft-top__right')).toContainElement(
+      screen.getByRole('heading', { name: '运输明细' }),
+    )
+    for (const textarea of screen.getAllByLabelText(/第\d车原文识别/)) {
+      const placeholder = textarea.getAttribute('placeholder') ?? ''
+      expect(placeholder).toContain('提货日期：')
+      expect(placeholder).toContain('起止地：')
+      expect(placeholder).not.toContain('产品：')
+    }
 
     await userEvent.click(screen.getByRole('button', { name: '复制当前模板' }))
 
     const copiedTemplate = vi.mocked(navigator.clipboard.writeText).mock.calls.at(-1)?.[0] ?? ''
-    expect(copiedTemplate).toContain('送达仓：')
-    expect(copiedTemplate).toContain('接收人：')
-    expect(copiedTemplate).toContain('收货电话：')
-    expect(copiedTemplate).toContain('收货地址：')
-    expect(copiedTemplate).toContain('客户收货时间：')
+    expect(copiedTemplate).toContain('提货日期：')
+    expect(copiedTemplate).toContain('起止地：')
     expect(copiedTemplate).toContain('车号：')
     expect(copiedTemplate).toContain('装运数量：')
     expect(copiedTemplate).not.toContain('产品：')
     expect(copiedTemplate).not.toContain('客户：')
-    expect(copiedTemplate).not.toContain('提货仓：')
-    expect(copiedTemplate).not.toContain('起止地：')
+    expect(copiedTemplate).not.toContain('送达仓：')
+    expect(copiedTemplate).not.toContain('接收人：')
 
     await userEvent.click(screen.getByRole('button', { name: '单车模式' }))
 
-    expect(screen.getByLabelText('原文识别')).toHaveValue(`产品：
-提货日期：
+    expect(screen.getByLabelText('原文识别')).toHaveValue(`提货日期：
 起止地：
 车号：
 车型：
@@ -2063,11 +2074,11 @@ describe('App', () => {
   it('recognizes actual loaded packages as pickup values and keeps shipment quantity for delivery', async () => {
     const { container } = render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
+    await userEvent.selectOptions(screen.getByLabelText('产品'), 'product-butter')
 
     await userEvent.type(
       screen.getByLabelText('原文识别'),
-      `产品：起酥油
-提货日期：4月2日
+      `提货日期：4月2日
 起止地：青岛-徐州
 装运数量：1875件
 本车实装1800件，需要换纸箱75个`,

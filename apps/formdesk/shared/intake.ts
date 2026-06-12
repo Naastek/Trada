@@ -167,10 +167,17 @@ function parseVehicleNumber(source: string, compact: string): string {
   )
 }
 
+function parseRouteDestination(value: string): string {
+  const match = value.match(/[\u4e00-\u9fa5A-Za-z0-9]+\s*(?:->|→|—|–|-|~|至|到)\s*([\u4e00-\u9fa5A-Za-z0-9]+)/)
+
+  return match?.[1]?.trim() ?? ''
+}
+
 function parseLineItemFields(source: string): ParsedRawLineItem {
   const compact = source.replace(/\s+/g, ' ').trim()
   const labeledProduct = matchLabeledField(source, ['产品'])
   const labeledDestination = matchLabeledField(source, ['送达仓', '收货仓', '目的地'])
+  const labeledRoute = matchLabeledField(source, ['起止地'])
   const labeledReceiverName = matchLabeledField(source, ['接收人', '收货人'])
   const labeledReceiverPhone = matchLabeledField(source, ['收货电话', '接收电话'])
   const labeledReceiverAddress = matchLabeledField(source, ['收货地址'])
@@ -183,10 +190,12 @@ function parseLineItemFields(source: string): ParsedRawLineItem {
   const labeledSealNumber = matchLabeledField(source, ['签封号', '铅封号', '签封', '铅封', '封号'])
   const labeledNotes = matchLabeledField(source, ['备注'])
 
+  const destinationName = labeledDestination?.trim() || parseRouteDestination(labeledRoute ?? '')
+
   return {
     product: labeledProduct?.trim() ?? '',
-    destinationName: labeledDestination?.trim() ?? '',
-    receiverWarehouseName: labeledDestination?.trim() ?? '',
+    destinationName,
+    receiverWarehouseName: destinationName,
     receiverName: labeledReceiverName?.trim() ?? '',
     receiverPhone:
       labeledReceiverPhone !== null

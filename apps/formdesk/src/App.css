@@ -986,6 +986,13 @@ button {
   max-width: 100%;
 }
 
+.draft-top__right {
+  min-width: 0;
+  display: grid;
+  gap: var(--panel-gap);
+  align-content: start;
+}
+
 .draft-raw-panel,
 .draft-info-panel,
 .draft-lines-panel,
@@ -1118,68 +1125,10 @@ button {
   white-space: nowrap;
 }
 
-.multi-recognition-card__body {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: minmax(180px, 1fr) minmax(176px, 0.78fr);
-  gap: 8px;
-  align-items: stretch;
-}
-
 .multi-recognition-card__input {
-  min-height: 122px;
+  min-height: 118px;
   font-size: 12px;
   line-height: 1.45;
-}
-
-.multi-recognition-card__result {
-  min-width: 0;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  gap: 7px;
-}
-
-.multi-recognition-card__product {
-  z-index: 3;
-}
-
-.multi-recognition-card__product-trigger {
-  min-height: 32px;
-  font-size: 12px;
-}
-
-.multi-recognition-card__result dl {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: 46px minmax(0, 1fr);
-  align-content: start;
-  gap: 5px 7px;
-  margin: 0;
-  padding: 7px;
-  border: 1px solid var(--color-border-subtle);
-  border-radius: 6px;
-  background: var(--color-surface);
-}
-
-.multi-recognition-card__result dt,
-.multi-recognition-card__result dd {
-  min-width: 0;
-  margin: 0;
-  overflow: hidden;
-  font-size: 12px;
-  line-height: 1.25;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.multi-recognition-card__result dt {
-  color: var(--color-text-muted);
-  font-weight: 700;
-}
-
-.multi-recognition-card__result dd {
-  color: var(--color-text);
-  font-weight: 650;
 }
 
 .muted {
@@ -3241,6 +3190,7 @@ button {
   .workspace,
   .draft-layout,
   .draft-top,
+  .draft-top__right,
   .settings-layout,
   .settings-layout--records,
   .panel,
@@ -3356,10 +3306,6 @@ button {
 
   .raw-input {
     min-height: 140px;
-  }
-
-  .multi-recognition-card__body {
-    grid-template-columns: minmax(0, 1fr);
   }
 
   .multi-recognition-card__input {

@@ -12,7 +12,6 @@ import type {
   ContractRecord,
   DraftFormValues,
   DraftLineItem,
-  ProductRecord,
   UpstreamCompanyRecord,
 } from './types.js'
 
@@ -48,19 +47,6 @@ function normalizeDate(value: string, baseDate = ''): string {
 
 function normalize(value: string): string {
   return value.replace(/[（）()]/g, '').replace(/\s+/g, '').trim()
-}
-
-function findProduct(products: ProductRecord[], text: string): ProductRecord | null {
-  const source = normalize(text)
-
-  return (
-    products.find((product) =>
-      [product.officialName, product.aliasName]
-        .map(normalize)
-        .filter(Boolean)
-        .some((candidate) => source.includes(candidate) || candidate.includes(source)),
-    ) ?? null
-  )
 }
 
 function findUpstreamCompany(companies: UpstreamCompanyRecord[], text: string): UpstreamCompanyRecord | null {
@@ -179,20 +165,6 @@ export function recognizeDraftFromRawInput(
     next.upstreamCompanyName = upstreamCompany.name
   }
 
-  const product = findProduct(bootstrap.masterData.products, rawInput)
-
-  if (product) {
-    next.productId = product.id
-    if (!hasMultiVehicleLines) {
-      next.lineItems[0] = {
-        ...next.lineItems[0],
-        productId: product.id,
-      }
-    }
-  } else if (parsed.product) {
-    warnings.push(formatUnrecognizedLabeledValue('产品', parsed.product))
-  }
-
   const contract = parsed.contractNumber
     ? findContract(bootstrap.masterData.contracts, parsed.contractNumber)
     : null
@@ -261,18 +233,13 @@ export function recognizeDraftFromRawInput(
         return createEmptyLineItem()
       }
 
-      const existingProductId = next.lineItems[index]?.productId || (index === 0 ? next.productId : '')
-      const lineProduct = parsedLine.product
-        ? findProduct(bootstrap.masterData.products, parsedLine.product)
-        : product
-      const lineProductId = parsedLine.product ? lineProduct?.id ?? '' : lineProduct?.id ?? existingProductId
       const lineItem = applyReceiverDetailsToLineItem(
         bootstrap,
         next.customerId,
         applyQuantitiesToLineItem(
           {
             ...createEmptyLineItem(),
-            productId: lineProductId,
+            productId: next.productId,
             destinationName: parsedLine.destinationName,
             receiverWarehouseName: parsedLine.receiverWarehouseName || parsedLine.destinationName,
             receiverName: parsedLine.receiverName,
@@ -291,10 +258,6 @@ export function recognizeDraftFromRawInput(
           parsedLine.loadedQuantity,
         ),
       )
-
-      if (parsedLine.product && !lineProduct) {
-        warnings.push(formatUnrecognizedLabeledValue(`第${index + 1}车产品`, parsedLine.product))
-      }
 
       return lineItem
     })
@@ -353,7 +316,6 @@ export function recognizeDraftFromRawInput(
   const recognizedItems = [
     customer,
     upstreamCompany,
-    product,
     parsed.contractNumber,
     parsed.date,
     parsed.pickupWarehouse,
@@ -368,7 +330,6 @@ export function recognizeDraftFromRawInput(
     parsed.sealNumber,
     parsed.notes,
     ...parsed.lineItems.flatMap((item) => [
-      item.product,
       item.destinationName,
       item.receiverWarehouseName,
       item.receiverName,
@@ -389,7 +350,6 @@ export function recognizeDraftFromRawInput(
   const filledItems = [
     customer ? next.customerId : '',
     upstreamCompany ? next.upstreamCompanyName : '',
-    product ? next.productId : '',
     parsed.contractNumber ? next.upstreamContractNumber || next.downstreamContractNumber : '',
     parsed.date ? next.pickupDate : '',
     parsed.pickupWarehouse ? next.pickupWarehouseName : '',
@@ -407,7 +367,6 @@ export function recognizeDraftFromRawInput(
       const lineItem = next.lineItems[index]
 
       return [
-        item.product ? lineItem?.productId : '',
         item.destinationName ? lineItem?.destinationName : '',
         item.receiverWarehouseName ? lineItem?.receiverWarehouseName : '',
         item.receiverName ? lineItem?.receiverName : '',

@@ -147,8 +147,7 @@ interface ToastState {
   tone: ToastTone
 }
 
-const SINGLE_VEHICLE_RAW_INPUT_TEMPLATE = `产品：
-提货日期：
+const SINGLE_VEHICLE_RAW_INPUT_TEMPLATE = `提货日期：
 起止地：
 车号：
 车型：
@@ -163,38 +162,10 @@ const SINGLE_VEHICLE_RAW_INPUT_TEMPLATE = `产品：
 
 function createVehicleRawInputTemplate(vehicleIndex: number) {
   return `第${vehicleIndex}车：
-送达仓：
-接收人：
-收货电话：
-收货地址：
-客户收货时间：
-车号：
-车型：
-装运数量：
-司机姓名：
-电话：
-身份证：
-运价：
-铅封号：？个
-备注：随货 COA
-本车实装*件，需要换纸箱*个`
+${SINGLE_VEHICLE_RAW_INPUT_TEMPLATE}`
 }
 
-const MULTI_VEHICLE_RAW_INPUT_TEMPLATE = `送达仓：
-接收人：
-收货电话：
-收货地址：
-客户收货时间：
-车号：
-车型：
-装运数量：
-司机姓名：
-电话：
-身份证：
-运价：
-铅封号：？个
-备注：随货 COA
-本车实装*件，需要换纸箱*个`
+const MULTI_VEHICLE_RAW_INPUT_TEMPLATE = SINGLE_VEHICLE_RAW_INPUT_TEMPLATE
 
 const RAW_INPUT_TEMPLATES: Record<RecognitionMode, string> = {
   single: SINGLE_VEHICLE_RAW_INPUT_TEMPLATE,
@@ -1753,10 +1724,15 @@ function DraftWorkbench({
     const lineField = lineFieldMap[key]
 
     if (lineField) {
-      const nextLineItems = [...draft.lineItems]
-      nextLineItems[0] = {
-        ...(nextLineItems[0] ?? createEmptyLineItem()),
-        [lineField]: value,
+      const nextLineItems = key === 'productId' && recognitionMode === 'multi'
+        ? draft.lineItems.map((item) => ({ ...item, productId: value }))
+        : [...draft.lineItems]
+
+      if (!(key === 'productId' && recognitionMode === 'multi')) {
+        nextLineItems[0] = {
+          ...(nextLineItems[0] ?? createEmptyLineItem()),
+          [lineField]: value,
+        }
       }
       nextDraft.lineItems = nextLineItems
     }
@@ -2032,6 +2008,30 @@ function DraftWorkbench({
     }
   }
 
+  function createRecognitionBaseDraft(): DraftFormValues {
+    if (recognitionMode === 'multi') {
+      return draft
+    }
+
+    const blankDraft = createBlankDraftValues(bootstrap)
+
+    return {
+      ...blankDraft,
+      serviceCompanyId: draft.serviceCompanyId,
+      pickupServiceCompanyId: draft.pickupServiceCompanyId,
+      deliveryServiceCompanyId: draft.deliveryServiceCompanyId,
+      customerId: draft.customerId,
+      productId: draft.productId,
+      upstreamCompanyName: draft.upstreamCompanyName,
+      upstreamContractNumber: draft.upstreamContractNumber,
+      downstreamContractNumber: draft.downstreamContractNumber,
+      lineItems: blankDraft.lineItems.map((item, index) => ({
+        ...item,
+        productId: index === 0 ? draft.productId : '',
+      })),
+    }
+  }
+
   function handleRecognize() {
     if (isReadOnly) {
       return
@@ -2044,8 +2044,7 @@ function DraftWorkbench({
       return
     }
 
-    const baseDraft = recognitionMode === 'multi' ? draft : createBlankDraftValues(bootstrap)
-    const result = recognizeDraftFromRawInput(bootstrap, baseDraft, sourceRawInput)
+    const result = recognizeDraftFromRawInput(bootstrap, createRecognitionBaseDraft(), sourceRawInput)
     onDraftChange(result.draftValues)
     setUnrecognizedItems(result.warnings)
     const totalCount = result.stats.recognizedCount
@@ -2067,6 +2066,16 @@ function DraftWorkbench({
     if (nextMode === 'single') {
       setRawInput((current) =>
         current.trim().length === 0 || current === currentTemplate ? RAW_INPUT_TEMPLATES.single : current,
+      )
+    } else if (draft.productId) {
+      onDraftChange(
+        syncDraftFromLineItems(
+          {
+            ...draft,
+            lineItems: draft.lineItems.map((item) => ({ ...item, productId: draft.productId })),
+          },
+          bootstrap,
+        ),
       )
     }
   }
@@ -2301,6 +2310,113 @@ function DraftWorkbench({
     }
   }
 
+  function renderLineItemsPanel() {
+    return (
+      <section
+        aria-label="运输明细"
+        className={hasLineMissing ? 'panel draft-lines-panel panel--needs-attention' : 'panel draft-lines-panel'}
+      >
+        <div className="panel-heading">
+          <h2>运输明细</h2>
+        </div>
+        <div className="line-items">
+          {draft.lineItems.map((item, index) => {
+            const vehicleIndex = index + 1
+            const isExpanded = expandedLineItems.has(index)
+            const productLabel = productNameById.get(item.productId) || '未选产品'
+            const vehicleLabel = item.vehicleNumber || '未填车号'
+            const destinationLabel = item.receiverWarehouseName || item.destinationName || '未填送达仓'
+            const driverLabel = item.driverName || '未填司机'
+            const quantityLabel =
+              item.pickupQuantity || item.deliveryQuantity
+                ? `提 ${item.pickupQuantity || '/'} / 送 ${item.deliveryQuantity || '/'}`
+                : '件数未填'
+            const productTriggerClassName = [
+              'choice-select-trigger',
+              'line-item__choice-trigger',
+              lineControlClass('产品', index),
+            ]
+              .filter(Boolean)
+              .join(' ')
+
+            return (
+              <div className={isExpanded ? 'line-item line-item--expanded' : 'line-item'} key={index}>
+                <div className={recognitionMode === 'multi' ? 'line-item__summary line-item__summary--multi' : 'line-item__summary'}>
+                  <strong>第{vehicleIndex}车</strong>
+                  <span className="line-item__summary-main">{productLabel}</span>
+                  {recognitionMode === 'multi' ? <span>{destinationLabel}</span> : null}
+                  <span>{vehicleLabel}</span>
+                  <span>{driverLabel}</span>
+                  <span>{quantityLabel}</span>
+                  <button
+                    aria-expanded={isExpanded}
+                    aria-label={isExpanded ? `收起第${vehicleIndex}车明细` : `展开第${vehicleIndex}车明细`}
+                    className="line-item__toggle"
+                    onClick={() => toggleLineItemExpanded(index)}
+                    type="button"
+                  >
+                    <ChevronDown aria-hidden="true" className="line-item__toggle-icon" size={16} />
+                  </button>
+                </div>
+                {isExpanded ? (
+                  <div className="line-item__body">
+                    <fieldset className="line-item__section line-item__section--transport">
+                      <legend>每车信息</legend>
+                      {recognitionMode === 'multi' ? null : (
+                        <div className="line-item__product">
+                          <span className="line-item__field-label">产品</span>
+                          <ChoiceSelectControl
+                            allLabel="产品"
+                            ariaLabel={`选择第${vehicleIndex}车产品`}
+                            disabled={isReadOnly}
+                            label={`第${vehicleIndex}车产品`}
+                            options={lineProductOptions}
+                            rootClassName="choice-select line-item__choice-select"
+                            selectedValues={item.productId ? [item.productId] : []}
+                            triggerClassName={productTriggerClassName}
+                            onSelectedValuesChange={(values) => updateLineItem(index, 'productId', values[0] ?? '')}
+                          />
+                        </div>
+                      )}
+                      <input placeholder="车号" readOnly={isReadOnly} value={item.vehicleNumber} onChange={(event) => updateLineItem(index, 'vehicleNumber', event.target.value)} />
+                      <input placeholder="车型" readOnly={isReadOnly} value={item.vehicleType} onChange={(event) => updateLineItem(index, 'vehicleType', event.target.value)} />
+                      <input placeholder="司机" readOnly={isReadOnly} value={item.driverName} onChange={(event) => updateLineItem(index, 'driverName', event.target.value)} />
+                      <input placeholder="电话" readOnly={isReadOnly} value={item.driverPhone} onChange={(event) => updateLineItem(index, 'driverPhone', event.target.value)} />
+                      <input placeholder="身份证" readOnly={isReadOnly} value={item.driverIdCard} onChange={(event) => updateLineItem(index, 'driverIdCard', event.target.value)} />
+                      <input placeholder="铅封号" readOnly={isReadOnly} value={item.sealNumber} onChange={(event) => updateLineItem(index, 'sealNumber', event.target.value)} />
+                      <input placeholder="备注" readOnly={isReadOnly} value={item.pickupNotes} onChange={(event) => updateLineItem(index, 'pickupNotes', event.target.value)} />
+                    </fieldset>
+                    <div className="line-item__document-sections">
+                      <fieldset className="line-item__section line-item__section--pickup">
+                        <legend>提货单</legend>
+                        <input placeholder="提货吨数" readOnly={isReadOnly} value={item.pickupTonnage} onChange={(event) => updateLineItem(index, 'pickupTonnage', event.target.value)} />
+                        <input placeholder="提货件数" readOnly={isReadOnly} value={item.pickupQuantity} onChange={(event) => updateLineItem(index, 'pickupQuantity', event.target.value)} />
+                      </fieldset>
+                      <fieldset className="line-item__section line-item__section--delivery">
+                        <legend>送货单</legend>
+                        {recognitionMode === 'multi' ? (
+                          <>
+                            <input placeholder="送达仓" readOnly={isReadOnly} value={item.receiverWarehouseName || item.destinationName || ''} onChange={(event) => updateLineItem(index, 'receiverWarehouseName', event.target.value)} />
+                            <input placeholder="接收人" readOnly={isReadOnly} value={item.receiverName ?? ''} onChange={(event) => updateLineItem(index, 'receiverName', event.target.value)} />
+                            <input placeholder="收货电话" readOnly={isReadOnly} value={item.receiverPhone ?? ''} onChange={(event) => updateLineItem(index, 'receiverPhone', event.target.value)} />
+                            <input placeholder="客户收货时间" readOnly={isReadOnly} value={item.customerReceivingTime ?? ''} onChange={(event) => updateLineItem(index, 'customerReceivingTime', event.target.value)} />
+                            <input placeholder="收货地址" readOnly={isReadOnly} value={item.receiverAddress ?? ''} onChange={(event) => updateLineItem(index, 'receiverAddress', event.target.value)} />
+                          </>
+                        ) : null}
+                        <input placeholder="送货吨数" readOnly={isReadOnly} value={item.deliveryTonnage} onBlur={() => commitLineItem(index, 'deliveryTonnage')} onChange={(event) => updateLineItem(index, 'deliveryTonnage', event.target.value)} />
+                        <input placeholder="送货件数" readOnly={isReadOnly} value={item.deliveryQuantity} onBlur={() => commitLineItem(index, 'deliveryQuantity')} onChange={(event) => updateLineItem(index, 'deliveryQuantity', event.target.value)} />
+                      </fieldset>
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            )
+          })}
+        </div>
+      </section>
+    )
+  }
+
   return (
     <section className="workspace workspace--draft">
       {unrecognizedItems.length > 0 ? (
@@ -2407,66 +2523,24 @@ function DraftWorkbench({
             </div>
             {recognitionMode === 'multi' ? (
               <div className="multi-recognition-list">
-                {draft.lineItems.map((item, index) => {
+                {draft.lineItems.map((_, index) => {
                   const vehicleIndex = index + 1
-                  const productLabel = productNameById.get(item.productId) || '未选产品'
-                  const productTriggerClassName = [
-                    'choice-select-trigger',
-                    'line-item__choice-trigger',
-                    'multi-recognition-card__product-trigger',
-                    lineControlClass('产品', index),
-                  ]
-                    .filter(Boolean)
-                    .join(' ')
-                  const resultRows = [
-                    ['送达仓', item.receiverWarehouseName || item.destinationName || '未识别'],
-                    ['车号', item.vehicleNumber || '未识别'],
-                    ['司机', item.driverName || '未识别'],
-                    ['件数', item.deliveryQuantity || item.pickupQuantity || '未识别'],
-                    ['铅封', item.sealNumber || '未识别'],
-                    ['接收人', item.receiverName || '未识别'],
-                  ]
+                  const inputStatus = multiRawInputs[index]?.trim() ? '已粘贴' : '待粘贴'
 
                   return (
                     <article className="multi-recognition-card" key={index}>
                       <div className="multi-recognition-card__header">
                         <strong>第{vehicleIndex}车</strong>
-                        <span>{productLabel}</span>
+                        <span>{inputStatus}</span>
                       </div>
-                      <div className="multi-recognition-card__body">
-                        <textarea
-                          aria-label={`第${vehicleIndex}车原文识别`}
-                          className="raw-input multi-recognition-card__input"
-                          placeholder={MULTI_VEHICLE_RAW_INPUT_TEMPLATE}
-                          readOnly={isReadOnly}
-                          value={multiRawInputs[index] ?? ''}
-                          onChange={(event) => updateMultiRawInput(index, event.target.value)}
-                        />
-                        <section
-                          aria-label={`第${vehicleIndex}车识别结果`}
-                          className="multi-recognition-card__result"
-                        >
-                          <ChoiceSelectControl
-                            allLabel="产品"
-                            ariaLabel={`选择第${vehicleIndex}车产品`}
-                            disabled={isReadOnly}
-                            label={`第${vehicleIndex}车产品`}
-                            options={lineProductOptions}
-                            rootClassName="choice-select line-item__choice-select multi-recognition-card__product"
-                            selectedValues={item.productId ? [item.productId] : []}
-                            triggerClassName={productTriggerClassName}
-                            onSelectedValuesChange={(values) => updateLineItem(index, 'productId', values[0] ?? '')}
-                          />
-                          <dl>
-                            {resultRows.map(([label, value]) => (
-                              <Fragment key={label}>
-                                <dt>{label}</dt>
-                                <dd>{value}</dd>
-                              </Fragment>
-                            ))}
-                          </dl>
-                        </section>
-                      </div>
+                      <textarea
+                        aria-label={`第${vehicleIndex}车原文识别`}
+                        className="raw-input multi-recognition-card__input"
+                        placeholder={MULTI_VEHICLE_RAW_INPUT_TEMPLATE}
+                        readOnly={isReadOnly}
+                        value={multiRawInputs[index] ?? ''}
+                        onChange={(event) => updateMultiRawInput(index, event.target.value)}
+                      />
                     </article>
                   )
                 })}
@@ -2483,6 +2557,7 @@ function DraftWorkbench({
             )}
           </section>
 
+          <div className="draft-top__right">
           <section className={draftInfoPanelClassName}>
             <div className="panel-heading">
               <h2>单据信息</h2>
@@ -2588,107 +2663,11 @@ function DraftWorkbench({
               </section>
             </div>
           </section>
+          {recognitionMode === 'multi' ? renderLineItemsPanel() : null}
+          </div>
         </div>
 
-        <section className={hasLineMissing ? 'panel draft-lines-panel panel--needs-attention' : 'panel draft-lines-panel'}>
-          <div className="panel-heading">
-            <h2>运输明细</h2>
-          </div>
-          <div className="line-items">
-            {draft.lineItems.map((item, index) => {
-              const vehicleIndex = index + 1
-              const isExpanded = expandedLineItems.has(index)
-              const productLabel = productNameById.get(item.productId) || '未选产品'
-              const vehicleLabel = item.vehicleNumber || '未填车号'
-              const destinationLabel = item.receiverWarehouseName || item.destinationName || '未填送达仓'
-              const driverLabel = item.driverName || '未填司机'
-              const quantityLabel =
-                item.pickupQuantity || item.deliveryQuantity
-                  ? `提 ${item.pickupQuantity || '/'} / 送 ${item.deliveryQuantity || '/'}`
-                  : '件数未填'
-              const productTriggerClassName = [
-                'choice-select-trigger',
-                'line-item__choice-trigger',
-                lineControlClass('产品', index),
-              ]
-                .filter(Boolean)
-                .join(' ')
-
-              return (
-                <div className={isExpanded ? 'line-item line-item--expanded' : 'line-item'} key={index}>
-                  <div className={recognitionMode === 'multi' ? 'line-item__summary line-item__summary--multi' : 'line-item__summary'}>
-                    <strong>第{vehicleIndex}车</strong>
-                    <span className="line-item__summary-main">{productLabel}</span>
-                    {recognitionMode === 'multi' ? <span>{destinationLabel}</span> : null}
-                    <span>{vehicleLabel}</span>
-                    <span>{driverLabel}</span>
-                    <span>{quantityLabel}</span>
-                    <button
-                      aria-expanded={isExpanded}
-                      aria-label={isExpanded ? `收起第${vehicleIndex}车明细` : `展开第${vehicleIndex}车明细`}
-                      className="line-item__toggle"
-                      onClick={() => toggleLineItemExpanded(index)}
-                      type="button"
-                    >
-                      <ChevronDown aria-hidden="true" className="line-item__toggle-icon" size={16} />
-                    </button>
-                  </div>
-                  {isExpanded ? (
-                    <div className="line-item__body">
-                      <fieldset className="line-item__section line-item__section--transport">
-                        <legend>每车信息</legend>
-                        {recognitionMode === 'multi' ? null : (
-                          <div className="line-item__product">
-                            <span className="line-item__field-label">产品</span>
-                            <ChoiceSelectControl
-                              allLabel="产品"
-                              ariaLabel={`选择第${vehicleIndex}车产品`}
-                              disabled={isReadOnly}
-                              label={`第${vehicleIndex}车产品`}
-                              options={lineProductOptions}
-                              rootClassName="choice-select line-item__choice-select"
-                              selectedValues={item.productId ? [item.productId] : []}
-                              triggerClassName={productTriggerClassName}
-                              onSelectedValuesChange={(values) => updateLineItem(index, 'productId', values[0] ?? '')}
-                            />
-                          </div>
-                        )}
-                        <input placeholder="车号" readOnly={isReadOnly} value={item.vehicleNumber} onChange={(event) => updateLineItem(index, 'vehicleNumber', event.target.value)} />
-                        <input placeholder="车型" readOnly={isReadOnly} value={item.vehicleType} onChange={(event) => updateLineItem(index, 'vehicleType', event.target.value)} />
-                        <input placeholder="司机" readOnly={isReadOnly} value={item.driverName} onChange={(event) => updateLineItem(index, 'driverName', event.target.value)} />
-                        <input placeholder="电话" readOnly={isReadOnly} value={item.driverPhone} onChange={(event) => updateLineItem(index, 'driverPhone', event.target.value)} />
-                        <input placeholder="身份证" readOnly={isReadOnly} value={item.driverIdCard} onChange={(event) => updateLineItem(index, 'driverIdCard', event.target.value)} />
-                        <input placeholder="铅封号" readOnly={isReadOnly} value={item.sealNumber} onChange={(event) => updateLineItem(index, 'sealNumber', event.target.value)} />
-                        <input placeholder="备注" readOnly={isReadOnly} value={item.pickupNotes} onChange={(event) => updateLineItem(index, 'pickupNotes', event.target.value)} />
-                      </fieldset>
-                      <div className="line-item__document-sections">
-                        <fieldset className="line-item__section line-item__section--pickup">
-                          <legend>提货单</legend>
-                          <input placeholder="提货吨数" readOnly={isReadOnly} value={item.pickupTonnage} onChange={(event) => updateLineItem(index, 'pickupTonnage', event.target.value)} />
-                          <input placeholder="提货件数" readOnly={isReadOnly} value={item.pickupQuantity} onChange={(event) => updateLineItem(index, 'pickupQuantity', event.target.value)} />
-                        </fieldset>
-                        <fieldset className="line-item__section line-item__section--delivery">
-                          <legend>送货单</legend>
-                          {recognitionMode === 'multi' ? (
-                            <>
-                              <input placeholder="送达仓" readOnly={isReadOnly} value={item.receiverWarehouseName || item.destinationName || ''} onChange={(event) => updateLineItem(index, 'receiverWarehouseName', event.target.value)} />
-                              <input placeholder="接收人" readOnly={isReadOnly} value={item.receiverName ?? ''} onChange={(event) => updateLineItem(index, 'receiverName', event.target.value)} />
-                              <input placeholder="收货电话" readOnly={isReadOnly} value={item.receiverPhone ?? ''} onChange={(event) => updateLineItem(index, 'receiverPhone', event.target.value)} />
-                              <input placeholder="客户收货时间" readOnly={isReadOnly} value={item.customerReceivingTime ?? ''} onChange={(event) => updateLineItem(index, 'customerReceivingTime', event.target.value)} />
-                              <input placeholder="收货地址" readOnly={isReadOnly} value={item.receiverAddress ?? ''} onChange={(event) => updateLineItem(index, 'receiverAddress', event.target.value)} />
-                            </>
-                          ) : null}
-                          <input placeholder="送货吨数" readOnly={isReadOnly} value={item.deliveryTonnage} onBlur={() => commitLineItem(index, 'deliveryTonnage')} onChange={(event) => updateLineItem(index, 'deliveryTonnage', event.target.value)} />
-                          <input placeholder="送货件数" readOnly={isReadOnly} value={item.deliveryQuantity} onBlur={() => commitLineItem(index, 'deliveryQuantity')} onChange={(event) => updateLineItem(index, 'deliveryQuantity', event.target.value)} />
-                        </fieldset>
-                      </div>
-                    </div>
-                  ) : null}
-                </div>
-              )
-            })}
-          </div>
-        </section>
+        {recognitionMode === 'single' ? renderLineItemsPanel() : null}
 
         <section className="panel draft-signing-panel">
           <div className="panel-heading">
