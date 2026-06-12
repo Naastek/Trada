@@ -316,7 +316,7 @@ const GUIDE_CHAPTERS: GuideChapter[] = [
         body: '系统设置面向所有用户提供操作指南和界面偏好，管理员额外维护业务参数和备份。',
         bullets: [
           '界面偏好包括主题、侧栏折叠、默认客户和默认客户筛选。',
-          '默认客户用于计划录入默认打开；默认客户筛选用于计划录入、订单录入、全盘透视和补货建议的预填筛选，不是权限限制。',
+          '默认客户用于计划录入和订单录入默认打开；默认客户筛选用于全盘透视和补货建议等多客户页面的预填筛选，不是权限限制。',
           '业务参数只对管理员可见，包含船期默认天数、库存与计划、预警阈值。',
           '备份管理只对管理员可见；UI 备份是 Stoka 业务数据 JSON 快照，不是完整 PostgreSQL 灾备。',
         ],
@@ -561,7 +561,7 @@ function StokaOperationGuideModal({ open, onClose }: { open: boolean; onClose: (
               <div className="stoka-guide-highlights" aria-label="关键口径">
                 <span>ISO 周连续性模拟</span>
                 <span>订单时间接管</span>
-                <span>客户级备选产品</span>
+                <span>备选产品规则</span>
                 <span>SKU 独立追溯</span>
               </div>
               <div className="stoka-guide-blocks">
