@@ -279,7 +279,12 @@ function inboundLabelText(cell: FullMatrixCell) {
 
 function stockoutLabelText(cell: FullMatrixCell, dateFormat: (date: string) => string) {
   if (!cell.intraPeriodStockoutDate) return ''
-  return `周内 ${dateFormat(cell.intraPeriodStockoutDate)} 断货，缺口 ${ton(cell.shortageQtyTon)} 吨`
+  const intraPeriodLowestBalance = n(cell.intraPeriodLowestBalanceQtyTon)
+  const stockoutGapQty = intraPeriodLowestBalance < 0
+    ? Math.abs(intraPeriodLowestBalance)
+    : Math.max(0, n(cell.shortageQtyTon))
+  const gapText = stockoutGapQty > 0 ? `，缺口 ${ton(stockoutGapQty)} 吨` : ''
+  return `周内 ${dateFormat(cell.intraPeriodStockoutDate)} 断货${gapText}`
 }
 
 function demandSourceText(cell: FullMatrixCell) {
