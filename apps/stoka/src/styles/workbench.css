@@ -824,13 +824,13 @@
 
 .full-matrix-cell {
   width: 100%;
-  min-height: unset;
+  min-height: 120px;
   display: grid;
   align-content: start;
-  gap: 6px;
+  gap: 5px;
   border: 1px solid var(--color-border-panel);
   border-radius: 8px;
-  padding: 8px 9px;
+  padding: 7px 9px;
   color: var(--color-text);
   text-align: left;
 }
@@ -879,7 +879,7 @@
 
 .full-matrix-cell__rows {
   display: grid;
-  gap: 3px;
+  gap: 2px;
 }
 
 .full-matrix-cell__row {
@@ -889,7 +889,7 @@
   gap: 8px;
   color: var(--color-text-muted);
   font-size: 12px;
-  line-height: 1.25;
+  line-height: 1.2;
 }
 
 .full-matrix-cell__row span:last-child {
@@ -905,11 +905,12 @@
 
 .full-matrix-cell__stockout {
   display: block;
-  margin-top: 1px;
+  margin-top: 0;
   color: var(--coverage-critical-fg);
   font-size: 11px;
   font-weight: 750;
-  line-height: 1.2;
+  line-height: 1.05;
+  white-space: nowrap;
 }
 
 .full-matrix-cell--missing .full-matrix-cell__stockout {

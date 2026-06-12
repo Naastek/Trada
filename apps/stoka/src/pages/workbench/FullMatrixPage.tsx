@@ -271,6 +271,14 @@ function shortDate(date: string) {
   return date.slice(5).replace('-', '/')
 }
 
+function shortYearDate(date: string) {
+  return date.slice(2).replaceAll('-', '/')
+}
+
+function compactDateRange(start: string, end: string) {
+  return start === end ? shortYearDate(start) : `${shortYearDate(start)}-${shortYearDate(end)}`
+}
+
 function inboundLabelText(cell: FullMatrixCell) {
   const events = cell.inboundEvents ?? []
   if (events.length === 0) return '到货'
@@ -287,8 +295,8 @@ function stockoutLabelText(cell: FullMatrixCell, dateFormat: (date: string) => s
     : intraPeriodLowestBalance < 0
       ? Math.abs(intraPeriodLowestBalance)
       : Math.max(0, n(cell.shortageQtyTon))
-  const gapText = stockoutGapQty > 0 ? `，缺口 ${ton(stockoutGapQty)} 吨` : ''
-  return `周内 ${dateFormat(cell.intraPeriodStockoutDate)} 断货${gapText}`
+  const gapText = stockoutGapQty > 0 ? `｜缺口 ${ton(stockoutGapQty)}吨` : ''
+  return `${dateFormat(cell.intraPeriodStockoutDate)}断货${gapText}`
 }
 
 function demandSourceText(cell: FullMatrixCell) {
@@ -312,8 +320,7 @@ function periodWeekLabel(period: FullMatrixPeriod) {
 }
 
 function periodDateLabel(period: FullMatrixPeriod) {
-  if (period.start === period.end) return displayDate(period.start)
-  return displayDateRange(period.start, period.end)
+  return compactDateRange(period.start, period.end)
 }
 
 function cellContext(row: FullMatrixRow, cell: FullMatrixCell): FullMatrixContext {
@@ -657,14 +664,14 @@ export function FullMatrixPage({
                               row.customerName,
                               row.productName,
                               row.warehouseName,
-                              displayDateRange(cell.periodStart, cell.periodEnd),
+                              compactDateRange(cell.periodStart, cell.periodEnd),
                               statusLabel(visibleStatus),
                               `期初 ${ton(cell.openingBalanceQtyTon)} 吨`,
                               `订单 ${ton(cell.customerOrderQtyTon)} 吨`,
                               `计划 ${ton(cell.uncoveredPlannedQtyTon)} 吨`,
                               `${inboundLabel} ${ton(cell.inboundQtyTon)} 吨`,
                               `期末余量 ${ton(cell.projectedBalanceQtyTon)} 吨`,
-                              ...(cell.intraPeriodStockoutDate ? [stockoutLabelText(cell, displayDate)] : []),
+                              ...(cell.intraPeriodStockoutDate ? [stockoutLabel] : []),
                             ].join(' · ')}
                             onClick={() => setSelected({ row, cell })}
                           >
