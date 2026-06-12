@@ -400,8 +400,7 @@
   bottom: 86px;
 }
 
-.plan-model-floating__label,
-.plan-model-floating__saving {
+.plan-model-floating__label {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -410,16 +409,7 @@
   font-weight: 750;
   color: var(--color-text-secondary);
   text-align: center;
-}
-
-.plan-model-floating__label {
   justify-content: center;
-}
-
-.plan-model-floating__saving {
-  min-height: 18px;
-  justify-content: center;
-  color: var(--color-text-muted);
 }
 
 @media (prefers-reduced-motion: no-preference) {

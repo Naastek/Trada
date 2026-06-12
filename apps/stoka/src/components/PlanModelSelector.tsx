@@ -4,7 +4,6 @@ import { SegmentedControl } from './SegmentedControl'
 
 export function PlanModelSelector({
   value,
-  saving,
   onChange,
 }: {
   value: PlanModel
@@ -28,9 +27,6 @@ export function PlanModelSelector({
         }))}
         onChange={(nextValue) => onChange(nextValue as PlanModel)}
       />
-      <span aria-hidden={!saving} aria-live={saving ? 'polite' : 'off'} className="plan-model-floating__saving">
-        {saving ? '保存中' : null}
-      </span>
     </aside>
   )
 }
