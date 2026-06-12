@@ -86,6 +86,10 @@ function isPgMemPool(pool: Queryable): boolean {
   return (pool as { constructor?: { name?: string } }).constructor?.name === 'MemPg'
 }
 
+function isPgMemSkippedMigrationStatement(pool: Queryable, statement: string): boolean {
+  return isPgMemPool(pool) && statement.includes('@pg-mem-skip')
+}
+
 async function rebuildPgMemTable(pool: Queryable, tableName: string, createSql: string): Promise<void> {
   const existing = await pool.query<Record<string, unknown>>(`select * from "${tableName}"`)
   await pool.query(`drop table if exists "${tableName}"`)
@@ -172,6 +176,9 @@ export async function applySchema(pool: Queryable = createPool()): Promise<void>
     await pool.query('begin')
     try {
       for (const statement of splitMigration(migrationSql)) {
+        if (isPgMemSkippedMigrationStatement(pool, statement)) {
+          continue
+        }
         try {
           await pool.query(statement)
         } catch (error) {

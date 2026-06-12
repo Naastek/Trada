@@ -210,6 +210,18 @@ describe('schema', () => {
     )
   })
 
+  it('records the stale unique constraint cleanup migration', async () => {
+    const pool = await createTestPool(false)
+
+    const result = await pool.query<{ migration_name: string }>(
+      `select migration_name
+       from schema_migrations
+       where migration_name = '0028_drop_stale_unique_constraints.sql'`,
+    )
+
+    expect(result.rows).toEqual([{ migration_name: '0028_drop_stale_unique_constraints.sql' }])
+  })
+
   it('declares query indexes for calculation and supply-demand hot paths', async () => {
     const migrationSql = await readFile(new URL('../../drizzle/0020_query_indexes.sql', import.meta.url), 'utf8')
 
