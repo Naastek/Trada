@@ -2486,7 +2486,7 @@ function DraftWorkbench({
         <div className="draft-top">
           <section className="panel draft-raw-panel">
             <div className="panel-heading">
-              <h2>原文识别</h2>
+              <h2>自动识别</h2>
               {!isReadOnly ? (
                 <div className="panel-heading__actions">
                   <div className="recognition-mode-switch" role="group" aria-label="识别模式">
@@ -2513,9 +2513,10 @@ function DraftWorkbench({
                     type="button"
                   >
                     <Copy aria-hidden="true" size={14} />
-                    复制当前模板
+                    复制模板
                   </button>
                   <button className="secondary-button" onClick={handleRecognize} type="button">
+                    <FileText aria-hidden="true" size={14} />
                     识别填入
                   </button>
                 </div>

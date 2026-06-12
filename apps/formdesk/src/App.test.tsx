@@ -782,8 +782,9 @@ describe('App', () => {
     expect(appStyles).toContain('grid-template-columns: var(--sidebar-width) minmax(0, 1fr);')
     expect(container.querySelector('.draft-info-panel .form-grid')).toHaveClass('form-grid--document')
     expect(container.querySelector('.draft-top')).toContainElement(
-      screen.getByRole('heading', { name: '原文识别' }),
+      screen.getByRole('heading', { name: '自动识别' }),
     )
+    expect(screen.queryByRole('heading', { name: '原文识别' })).not.toBeInTheDocument()
     expect(container.querySelector('.draft-top')).toContainElement(
       screen.getByRole('heading', { name: '单据信息' }),
     )
@@ -819,10 +820,25 @@ describe('App', () => {
     expect(screen.getByLabelText('备注')).toHaveValue('')
     expect(screen.getByLabelText('负责人签字')).toHaveValue('陈经理')
     expect(screen.getByLabelText('联系电话')).toHaveValue('13800000000')
+    expect(appStyles).toContain('grid-template-columns: minmax(84px, 1fr);')
+    expect(appStyles).toContain('grid-template-rows: repeat(2, minmax(30px, auto));')
+    expect(appStyles).not.toContain('grid-template-columns: repeat(2, minmax(76px, 1fr));')
 
     await userEvent.click(screen.getByRole('button', { name: '折叠菜单' }))
 
     expect(container.querySelector('.app-shell--sidebar-collapsed')).toBeInTheDocument()
+  })
+
+  it('uses compact automatic recognition controls with a visible recognize icon', async () => {
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+
+    expect(screen.getByRole('heading', { name: '自动识别' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '复制模板' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '复制当前模板' })).not.toBeInTheDocument()
+
+    const recognizeButton = screen.getByRole('button', { name: '识别填入' })
+    expect(recognizeButton.firstElementChild?.tagName.toLowerCase()).toBe('svg')
   })
 
   it('keeps nested work areas as sections or rows instead of cards', () => {
@@ -2005,7 +2021,7 @@ describe('App', () => {
     await screen.findByRole('heading', { name: '制单台' })
 
     expect(screen.getByRole('button', { name: '单车模式' })).toHaveAttribute('aria-pressed', 'true')
-    await userEvent.click(screen.getByRole('button', { name: '复制当前模板' }))
+    await userEvent.click(screen.getByRole('button', { name: '复制模板' }))
 
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith(`提货日期：
 起止地：
@@ -2043,7 +2059,7 @@ describe('App', () => {
       expect(placeholder).not.toContain('产品：')
     }
 
-    await userEvent.click(screen.getByRole('button', { name: '复制当前模板' }))
+    await userEvent.click(screen.getByRole('button', { name: '复制模板' }))
 
     const copiedTemplate = vi.mocked(navigator.clipboard.writeText).mock.calls.at(-1)?.[0] ?? ''
     expect(copiedTemplate).toContain('提货日期：')
@@ -2109,7 +2125,7 @@ describe('App', () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
 
-    await userEvent.click(screen.getByRole('button', { name: '复制当前模板' }))
+    await userEvent.click(screen.getByRole('button', { name: '复制模板' }))
 
     expect(execCommand).toHaveBeenCalledWith('copy')
     expect(screen.getByText('模板已复制。')).toBeInTheDocument()
@@ -2268,7 +2284,7 @@ describe('App', () => {
     expect(screen.queryByRole('button', { name: '制单导出' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '单车模式' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '多车模式' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '复制当前模板' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '复制模板' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '识别填入' })).not.toBeInTheDocument()
     expect(screen.getByLabelText('原文识别')).toHaveAttribute('readonly')
     expect(screen.queryByRole('button', { name: '加入图章' })).not.toBeInTheDocument()
