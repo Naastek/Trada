@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { DataTable, Page, Panel, SelectField, StatGrid } from '../../components/Primitives'
+import { DataTable, FilterGrid, Page, Panel, SelectField, Stack, StatGrid } from '../../components/Primitives'
 import { EmptyState, ErrorState, Skeleton } from '../../components/states'
 import { useApi } from '../../hooks/useApi'
 import { compactDateTime, ton } from '../../utils/format'
@@ -66,7 +66,7 @@ export function CalculationHistoryPanel({ showHeading = false }: { showHeading?:
   )), [diff.data.rows])
 
   return (
-    <div className="stack">
+    <Stack>
       {showHeading ? (
         <div className="section-heading-row">
           <strong>计算历史</strong>
@@ -101,10 +101,10 @@ export function CalculationHistoryPanel({ showHeading = false }: { showHeading?:
           </div>
           <div id="calculation-diff-panel">
           <Panel title="批次对比" hint={`${changedRows.length} 个变化单元`}>
-            <div className="form-grid form-grid--filters">
+            <FilterGrid>
               <SelectField label="基准批次" value={effectiveBaseline} onChange={setBaselineId} options={options} />
               <SelectField label="目标批次" value={effectiveTarget} onChange={setTargetId} options={options} />
-            </div>
+            </FilterGrid>
             {diff.loading ? <Skeleton label="批次变化加载中" /> : null}
             {diff.error ? <ErrorState message={diff.error} /> : null}
             {!diff.loading && !diff.error ? (
@@ -122,7 +122,7 @@ export function CalculationHistoryPanel({ showHeading = false }: { showHeading?:
           </div>
         </>
       ) : null}
-    </div>
+    </Stack>
   )
 }
 

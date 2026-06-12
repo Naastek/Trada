@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { BarChart3, RefreshCw, Ship } from 'lucide-react'
 import { requestErrorMessage, requestJson } from '../../api/client'
-import { ChoiceSelectControl, DataTable, DateInput, Field, Message, Page, Panel, StatGrid, TableControlSummary, TableFilterSelect, type DataTableColumn, type TableFilterChip } from '../../components/Primitives'
+import { Button, ChoiceSelectControl, DataTable, DateInput, Field, Message, Page, PageActions, Panel, Stack, StatGrid, TableControlSummary, TableFilterSelect, type DataTableColumn, type TableFilterChip } from '../../components/Primitives'
 import { EmptyState, ErrorState, Skeleton } from '../../components/states'
 import { useApi } from '../../hooks/useApi'
 import { createTableSortChips, moveTableSort, nextTableSort, removeTableSort, sameTableSortStack, tableSortLabelFromColumns } from '../../tableControls'
@@ -492,9 +492,9 @@ export function ResultPage({
       eyebrow="REPLENISH"
       title="补货建议"
       description="把缺口转成客户、SKU、目标仓和到仓截止的待办清单，方便安排船期或调货。"
-      action={<button className="primary-button" onClick={() => void refreshWorklist()} disabled={loading}><RefreshCw size={15} />刷新</button>}
+      action={<Button disabled={loading} icon={<RefreshCw size={15} />} variant="primary" onClick={() => void refreshWorklist()}>刷新</Button>}
     >
-      <div className="stack">
+      <Stack>
         <StatGrid
           stats={[
             {
@@ -535,16 +535,14 @@ export function ResultPage({
             title="补货优先级"
             hint={urgent ? `${urgent.customerName} / ${urgent.productName} ${displayDate(urgent.demandDate)} 前入仓 · 点行查看原因` : '点行查看原因'}
             actions={(
-              <div className="page-actions">
+              <PageActions>
                 <Field
                   label="生产提前期天数"
                   type="number"
                   value={productionLeadDays}
                   onChange={updateProductionLeadDays}
                 />
-                <button
-                  className="secondary-button"
-                  type="button"
+                <Button
                   disabled={!hasShortageControls}
                   onClick={() => {
                     setFilters((prev) => ({ ...prev, from: '', to: '', customerId: '', warehouseId: '', productId: '', status: '' }))
@@ -552,9 +550,9 @@ export function ResultPage({
                   }}
                 >
                   清除筛选
-                </button>
-                <button className="secondary-button" type="button" onClick={() => onOpenShipments()}><Ship size={15} />船期安排</button>
-              </div>
+                </Button>
+                <Button icon={<Ship size={15} />} onClick={() => onOpenShipments()}>船期安排</Button>
+              </PageActions>
             )}
           >
             <DataTable
@@ -584,10 +582,10 @@ export function ResultPage({
               title={`安排建议：${selected.customerName} / ${selected.productName}`}
               hint={`${displayDate(selected.demandDate)} 前入仓 ${ton(selected.shortageQtyTon)} 吨`}
               actions={(
-                <div className="page-actions">
-                  <button className="secondary-button" type="button" onClick={() => onOpenTrend({ ...selected, from: filters.from, to: filters.to })}><BarChart3 size={15} />库存走势</button>
-                  <button className="secondary-button" type="button" onClick={() => onOpenShipments({ ...selected, from: filters.from, to: filters.to })}><Ship size={15} />船期安排</button>
-                </div>
+                <PageActions>
+                  <Button icon={<BarChart3 size={15} />} onClick={() => onOpenTrend({ ...selected, from: filters.from, to: filters.to })}>库存走势</Button>
+                  <Button icon={<Ship size={15} />} onClick={() => onOpenShipments({ ...selected, from: filters.from, to: filters.to })}>船期安排</Button>
+                </PageActions>
               )}
             >
               <div className="drawer-metrics">
@@ -631,7 +629,7 @@ export function ResultPage({
             ) : null}
           </>
         ) : null}
-      </div>
+      </Stack>
     </Page>
   )
 }

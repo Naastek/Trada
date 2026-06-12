@@ -4,7 +4,7 @@ import { requestJson } from '../../api/client'
 import { AppData } from '../../types'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
 import { activeProducts, activeWarehouses, displayDate, n, productName, todayLocalDate, ton, warehouseName } from '../../utils/format'
-import { Page, Panel, DataTable, Field, SelectField, Message, SegmentedControl, StatGrid } from '../../components/Primitives'
+import { Button, DataTable, Field, FilterGrid, Message, Page, Panel, SegmentedControl, SelectField, Stack, StatGrid } from '../../components/Primitives'
 import type { CoverageContext } from '../workbench/CoverageBoardPage'
 
 type TrendPoint = {
@@ -407,9 +407,9 @@ export function InventoryTimelinePage({ data, initialContext, planModel = DEFAUL
       eyebrow="INSPECTION"
       title="库存走势"
       description="从单 SKU 视角解释订单、计划、入仓和预测库存余量，定位断货窗口。"
-      action={<button className="secondary-button" type="button" onClick={() => void loadTrend()}><RefreshCw size={15} />刷新</button>}
+      action={<Button icon={<RefreshCw size={15} />} onClick={() => void loadTrend()}>刷新</Button>}
     >
-      <div className="stack">
+      <Stack>
         <Message value={message} />
         <Message value={trend?.openingInventoryWarning ?? ''} />
         <StatGrid
@@ -423,7 +423,7 @@ export function InventoryTimelinePage({ data, initialContext, planModel = DEFAUL
           ]}
         />
         <Panel title="筛选条件" hint="调整筛选后自动刷新走势">
-          <div className="form-grid">
+          <FilterGrid variant="default">
             <SelectField
               label="SKU"
               value={productId}
@@ -438,7 +438,7 @@ export function InventoryTimelinePage({ data, initialContext, planModel = DEFAUL
             />
             <Field label="开始日期" type="date" value={from} onChange={setFrom} />
             <Field label="结束日期" type="date" value={to} onChange={setTo} />
-          </div>
+          </FilterGrid>
         </Panel>
         <div id="sku-trend-chart">
           <Panel
@@ -657,7 +657,7 @@ export function InventoryTimelinePage({ data, initialContext, planModel = DEFAUL
             rowClassName={(row) => (n(row.inventoryBalanceQtyTon) < 0 ? 'table-row--danger' : undefined)}
           />
         </Panel>
-      </div>
+      </Stack>
     </Page>
   )
 }

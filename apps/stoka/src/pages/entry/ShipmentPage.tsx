@@ -3,7 +3,30 @@ import { BellRing, Download, Edit3, Plus, Trash2, Upload } from 'lucide-react'
 import { ShipmentRow, AppData } from '../../types'
 import { deleteJson, downloadXlsx, patchJson, postJson, requestJson } from '../../api/client'
 import { dateOnly, displayDate, todayLocalDate, numberInputText, ton, parameterInputText, compactDateTime, productName, formatWarehouseName, warehouseName, warehousePortName, activeProducts, activeWarehouses, includeSelectedById, n } from '../../utils/format'
-import { Page, Panel, Modal, ModalActions, DataTable, DateInput, TableFilterSelect, TableFilterChip, TableControlSummary, Field, SelectField, Message, type DataTableColumn } from '../../components/Primitives'
+import {
+  Button,
+  DataTable,
+  DateInput,
+  Field,
+  FormActions,
+  FormGrid,
+  ImportForm,
+  Message,
+  Modal,
+  ModalActions,
+  Page,
+  PageActions,
+  Panel,
+  SelectField,
+  Stack,
+  TableActions,
+  TableControlSummary,
+  TableFilterChip,
+  TableFilterSelect,
+  TextAction,
+  useXlsxImport,
+  type DataTableColumn,
+} from '../../components/Primitives'
 import { filterAndSortShipmentRows, ShipmentSortField, ShipmentTableFilters, ShipmentTableSort } from '../../shipmentTable'
 import { createTableSortChips, moveTableSort, nextTableSort, removeTableSort, sameTableSortStack, tableSortLabelFromColumns } from '../../tableControls'
 import { pruneSelection, toggleAllSelection, toggleSelection } from '../../demandBulkSelection'
@@ -75,11 +98,6 @@ export function ShipmentPage({
     skippedRows: number
     errorRows: number
   }
-  type ShipmentImportPreview = {
-    summary: ShipmentImportSummary
-    errors: Array<{ rowNumber: number; message: string }>
-  }
-
   const warehouseOptions = useMemo(() => activeWarehouses(data), [data])
   const productOptions = activeProducts(data)
   const defaultWarehouse = warehouseOptions[0]
@@ -100,11 +118,15 @@ export function ShipmentPage({
   const [editingId, setEditingId] = useState<string | null>(null)
   const [showModal, setShowModal] = useState(false)
   const [showImportModal, setShowImportModal] = useState(false)
-  const [importFile, setImportFile] = useState<File | null>(null)
-  const [importPreview, setImportPreview] = useState<ShipmentImportPreview | null>(null)
-  const [importBusy, setImportBusy] = useState(false)
   const [importMessage, setImportMessage] = useState('')
   const [message, setMessage] = useState('')
+  const importFlow = useXlsxImport<ShipmentImportSummary>({
+    previewEndpoint: () => '/api/shipments/import/preview',
+    confirmEndpoint: () => '/api/shipments/import/confirm',
+    previewErrorFallback: '船期安排数据预检失败',
+    confirmErrorFallback: '船期安排数据同步失败',
+    onMessage: setImportMessage,
+  })
   const [dismissedReminderIds, setDismissedReminderIds] = useState<Set<string>>(() => new Set())
   const { confirm, confirmDialog } = useConfirmDialog()
   const [filters, setFilters] = useState<ShipmentTableFilters>({
@@ -375,12 +397,6 @@ export function ShipmentPage({
     }
   }
 
-  function importFormData() {
-    const body = new FormData()
-    if (importFile) body.append('file', importFile)
-    return body
-  }
-
   async function downloadTemplate() {
     setMessage('')
     try {
@@ -390,53 +406,23 @@ export function ShipmentPage({
     }
   }
 
-  async function previewImport(event: React.FormEvent) {
-    event.preventDefault()
-    if (!importFile) return
-    setMessage('')
-    setImportMessage('')
-    setImportBusy(true)
-    setImportPreview(null)
-    try {
-      setImportPreview(await requestJson<ShipmentImportPreview>('/api/shipments/import/preview', {
-        method: 'POST',
-        body: importFormData(),
-      }))
-    } catch (error) {
-      setImportMessage(error instanceof Error ? error.message : '船期安排数据预检失败')
-    } finally {
-      setImportBusy(false)
-    }
-  }
-
   async function confirmImport() {
-    if (!importFile || !importPreview || importPreview.summary.errorRows > 0) return
+    if (!importFlow.preview || importFlow.preview.summary.errorRows > 0) return
     const confirmed = await confirm({
       title: '确认同步船期安排',
-      message: `确认同步 ${importPreview.summary.importRows} 条船期安排记录？`,
+      message: `确认同步 ${importFlow.preview.summary.importRows} 条船期安排记录？`,
       impact: ['确认后会写入船期安排，并立即刷新库存覆盖和补货计算。'],
       confirmLabel: '确认同步',
     })
     if (!confirmed) return
     setMessage('')
+    const result = await importFlow.runConfirm<{ summary: ShipmentImportSummary }>()
+    if (!result) return
+    await reload()
+    setShowImportModal(false)
+    importFlow.reset()
     setImportMessage('')
-    setImportBusy(true)
-    try {
-      const result = await requestJson<{ summary: ShipmentImportSummary }>('/api/shipments/import/confirm', {
-        method: 'POST',
-        body: importFormData(),
-      })
-      await reload()
-      setShowImportModal(false)
-      setImportFile(null)
-      setImportPreview(null)
-      setImportMessage('')
-      setMessage(`船期安排数据已同步：新增 ${result.summary.createRows} 条，更新 ${result.summary.updateRows} 条`)
-    } catch (error) {
-      setImportMessage(error instanceof Error ? error.message : '船期安排数据同步失败')
-    } finally {
-      setImportBusy(false)
-    }
+    setMessage(`船期安排数据已同步：新增 ${result.summary.createRows} 条，更新 ${result.summary.updateRows} 条`)
   }
 
   const shipmentTableColumns: Array<DataTableColumn<Record<string, unknown>>> = [
@@ -594,10 +580,10 @@ export function ShipmentPage({
           key: 'action',
           title: '操作',
           render: (row: Record<string, unknown>) => (
-            <span className="table-actions">
-              <button className="text-action" type="button" onClick={() => openEdit(row as unknown as ShipmentRow)}><Edit3 size={13} />编辑</button>
-              <button className="text-action text-action--danger" type="button" onClick={() => void deleteRow(String(row.id))}><Trash2 size={13} />删除</button>
-            </span>
+            <TableActions>
+              <TextAction icon={<Edit3 size={13} />} onClick={() => openEdit(row as unknown as ShipmentRow)}>编辑</TextAction>
+              <TextAction danger icon={<Trash2 size={13} />} onClick={() => void deleteRow(String(row.id))}>删除</TextAction>
+            </TableActions>
           ),
         }]
       : []),
@@ -609,7 +595,7 @@ export function ShipmentPage({
       title="船期安排"
       description="维护从预计到港到入仓可发货的船期节点，支撑库存入仓预测。"
     >
-      <div className="stack">
+      <Stack>
         <Message value={message} />
         <Modal
           className="shipment-reminder-modal"
@@ -632,24 +618,24 @@ export function ShipmentPage({
                 <span>入仓可发货：{shipmentInboundDateLabel(activeReminder)}</span>
               </div>
               <ModalActions className="shipment-reminder-actions">
-                <button className="danger-button shipment-reminder-confirm" type="button" onClick={() => void confirmInventoryReminder(activeReminder)}>
+                <Button className="shipment-reminder-confirm" variant="danger" onClick={() => void confirmInventoryReminder(activeReminder)}>
                   我已通知
-                </button>
-                <button className="black-button" type="button" onClick={() => dismissReminder(activeReminder.id)}>
+                </Button>
+                <Button variant="black" onClick={() => dismissReminder(activeReminder.id)}>
                   知道了，暂不处理
-                </button>
+                </Button>
               </ModalActions>
             </>
           ) : null}
         </Modal>
         <Modal title={editingId ? '编辑船期安排' : '新增船期安排'} open={showModal} onClose={() => setShowModal(false)}>
-          <form className="form-grid" onSubmit={(event) => void submit(event)}>
+          <FormGrid onSubmit={(event) => void submit(event)}>
             <SelectField label="到港港口" required value={form.destinationPort} onChange={selectDestinationPort} options={destinationPortFormOptions.map((portName) => ({ value: portName, label: portName }))} />
             <SelectField label="目标仓库" required value={form.targetWarehouseId} onChange={selectTargetWarehouse} options={includeSelectedById(warehouseOptions, data.warehouses, form.targetWarehouseId).map((row) => ({ value: row.id, label: formatWarehouseName(row) }))} />
             <div className="line-items">
               <div className="line-items__header">
                 <span>产品</span>
-                {!editingId ? <button className="text-action" type="button" onClick={addShipmentLine}><Plus size={13} />添加产品</button> : null}
+                {!editingId ? <TextAction icon={<Plus size={13} />} onClick={addShipmentLine}>添加产品</TextAction> : null}
               </div>
               {shipmentLines.map((line, index) => (
                 <div className="line-item-row" key={`${line.productId}-${index}`}>
@@ -668,9 +654,9 @@ export function ShipmentPage({
                     onChange={(quantityTon) => updateShipmentLine(index, { quantityTon })}
                   />
                   {!editingId && shipmentLines.length > 1 ? (
-                    <button className="text-action text-action--danger line-remove" type="button" onClick={() => removeShipmentLine(index)}>
-                      <Trash2 size={13} />移除
-                    </button>
+                    <TextAction className="line-remove" danger icon={<Trash2 size={13} />} onClick={() => removeShipmentLine(index)}>
+                      移除
+                    </TextAction>
                   ) : null}
                 </div>
               ))}
@@ -682,78 +668,61 @@ export function ShipmentPage({
             <Field label="CIQ 发证过程天数" type="number" value={form.ciqDays} onChange={(ciqDays) => setForm({ ...form, ciqDays })} />
             <Field label="港口运输入仓天数" type="number" value={form.portToWarehouseDays} onChange={(portToWarehouseDays) => setForm({ ...form, portToWarehouseDays })} />
             <Field label="备注" value={form.remark} onChange={(remark) => setForm({ ...form, remark })} />
-            <div className="form-actions">
-              <button className="primary-button">保存船期安排</button>
-              <button className="secondary-button" type="button" onClick={() => setShowModal(false)}>取消</button>
-            </div>
-          </form>
+            <FormActions>
+              <Button type="submit" variant="primary">保存船期安排</Button>
+              <Button onClick={() => setShowModal(false)}>取消</Button>
+            </FormActions>
+          </FormGrid>
         </Modal>
         <Modal title="上传船期安排数据" open={showImportModal} onClose={() => setShowImportModal(false)}>
-          <form className="form-grid" onSubmit={(event) => void previewImport(event)}>
-            <label className="field">
-              <span>已填写船期安排数据文件</span>
-              <input
-                type="file"
-                accept=".xlsx"
-                onChange={(event) => {
-                  setImportFile(event.target.files?.[0] ?? null)
-                  setImportPreview(null)
-                  setImportMessage('')
-                }}
-              />
-            </label>
-            <div className="form-summary">{importFile ? importFile.name : '请选择按船期安排模板填写后的 XLSX 文件'}</div>
-            <Message value={importMessage} />
-            {importPreview ? (
-              <div className="form-summary inventory-import-summary">
-                <span>总行数：<strong>{importPreview.summary.totalRows}</strong></span>
-                <span>导入：<strong>{importPreview.summary.importRows}</strong></span>
-                <span>新增：<strong>{importPreview.summary.createRows}</strong></span>
-                <span>更新：<strong>{importPreview.summary.updateRows}</strong></span>
-                <span>跳过：<strong>{importPreview.summary.skippedRows}</strong></span>
-                <span>错误：<strong>{importPreview.summary.errorRows}</strong></span>
-              </div>
-            ) : null}
-            {importPreview?.errors.length ? (
-              <div className="form-summary inventory-import-errors">
-                {importPreview.errors.slice(0, 5).map((error) => (
-                  <span key={`${error.rowNumber}-${error.message}`}>第 {error.rowNumber} 行：{error.message}</span>
-                ))}
-              </div>
-            ) : null}
-            <div className="form-actions">
-              <button className="secondary-button" type="submit" disabled={!importFile || importBusy}>预检船期安排数据</button>
-              <button
-                className="primary-button"
-                type="button"
-                disabled={!importPreview || importPreview.summary.errorRows > 0 || importPreview.summary.importRows === 0 || importBusy}
-                onClick={() => void confirmImport()}
-              >
-                确认同步
-              </button>
-              <button className="secondary-button" type="button" onClick={() => setShowImportModal(false)}>取消</button>
-            </div>
-          </form>
+          <Message value={importMessage} />
+          <ImportForm
+            busy={importFlow.busy}
+            confirmDisabled={!importFlow.preview || importFlow.preview.summary.errorRows > 0 || importFlow.preview.summary.importRows === 0}
+            errors={importFlow.preview?.errors}
+            file={importFlow.file}
+            fileLabel="已填写船期安排数据文件"
+            filePlaceholder="请选择按船期安排模板填写后的 XLSX 文件"
+            previewLabel="预检船期安排数据"
+            summary={importFlow.preview ? [
+              { label: '总行数', value: importFlow.preview.summary.totalRows },
+              { label: '导入', value: importFlow.preview.summary.importRows },
+              { label: '新增', value: importFlow.preview.summary.createRows },
+              { label: '更新', value: importFlow.preview.summary.updateRows },
+              { label: '跳过', value: importFlow.preview.summary.skippedRows },
+              { label: '错误', value: importFlow.preview.summary.errorRows },
+            ] : null}
+            onCancel={() => setShowImportModal(false)}
+            onConfirm={() => void confirmImport()}
+            onFileSelect={(file) => {
+              importFlow.selectFile(file)
+              setImportMessage('')
+            }}
+            onPreview={(event) => void importFlow.runPreview(event)}
+          />
         </Modal>
         {confirmDialog}
         <Panel
           title="船期安排列表"
           hint={`显示 ${visibleShipmentRows.length} / ${shipmentRows.length} 条 · 总船期量 ${ton(tableShipmentTotals)} 吨`}
           actions={(
-            <div className="page-actions">
+            <PageActions>
               {canEdit ? (
                 <>
-                  <button className="secondary-button" type="button" onClick={() => void downloadTemplate()}><Download size={15} />下载模板</button>
-                  <button className="secondary-button" type="button" onClick={() => {
-                    setImportFile(null)
-                    setImportPreview(null)
-                    setShowImportModal(true)
-                  }}><Upload size={15} />上传数据</button>
+                  <Button icon={<Download size={15} />} onClick={() => void downloadTemplate()}>下载模板</Button>
+                  <Button
+                    icon={<Upload size={15} />}
+                    onClick={() => {
+                      importFlow.reset()
+                      setImportMessage('')
+                      setShowImportModal(true)
+                    }}
+                  >
+                    上传数据
+                  </Button>
                 </>
               ) : null}
-              <button
-                className="secondary-button"
-                type="button"
+              <Button
                 disabled={!hasShipmentControls}
                 onClick={() => {
                   setFilters({
@@ -767,11 +736,11 @@ export function ShipmentPage({
                 }}
               >
                 清除筛选
-              </button>
+              </Button>
               {canEdit ? (
-                <button className="primary-button" type="button" onClick={openCreate}><Plus size={15} />新增船期安排</button>
+                <Button icon={<Plus size={15} />} variant="primary" onClick={openCreate}>新增船期安排</Button>
               ) : null}
-            </div>
+            </PageActions>
           )}
         >
           <DataTable
@@ -813,7 +782,7 @@ export function ShipmentPage({
             columns={shipmentTableColumns}
           />
         </Panel>
-      </div>
+      </Stack>
     </Page>
   )
 }

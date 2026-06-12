@@ -3,7 +3,7 @@ import { BarChart3, ClipboardList, RefreshCw } from 'lucide-react'
 import { requestErrorMessage, requestJson } from '../../api/client'
 import type { AppData, User } from '../../types'
 import { DrillDrawer } from '../../components/DrillDrawer'
-import { ChoiceSelectField, DataTable, Field, InfoPopover, MatrixTable, Page, Panel, SegmentedControl, StatGrid } from '../../components/Primitives'
+import { Button, ChoiceSelectField, DataTable, Field, InfoPopover, MatrixTable, Page, PageActions, Panel, SegmentedControl, Stack, StatGrid } from '../../components/Primitives'
 import { EmptyState, ErrorState, Skeleton } from '../../components/states'
 import { useApi } from '../../hooks/useApi'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
@@ -488,12 +488,12 @@ export function FullMatrixPage({
       title="全盘透视"
       description="横向扫描客户、SKU、港口大仓在各周期的期初库存、需求、入仓和期末余量。"
       action={(
-        <button className="primary-button" type="button" disabled={loading} onClick={() => void reload()}>
-          <RefreshCw size={15} />刷新
-        </button>
+        <Button disabled={loading} icon={<RefreshCw size={15} />} variant="primary" onClick={() => void reload()}>
+          刷新
+        </Button>
       )}
     >
-      <div className="stack">
+      <Stack>
         <StatGrid
           stats={[
             {
@@ -709,7 +709,7 @@ export function FullMatrixPage({
             </MatrixTable>
           </div>
         ) : null}
-      </div>
+      </Stack>
 
       <DrillDrawer
         open={Boolean(selected)}
@@ -722,7 +722,7 @@ export function FullMatrixPage({
         }}
       >
         {selected ? (
-          <div className="stack">
+          <Stack>
             <div className="drawer-metrics">
               <div><span>周期</span><strong>{displayDateRange(selected.cell.periodStart, selected.cell.periodEnd)}</strong></div>
               <div><span>当前库存</span><strong>{ton(selected.row.currentInventoryQtyTon)} 吨</strong></div>
@@ -806,15 +806,15 @@ export function FullMatrixPage({
                 </Panel>
               </>
             ) : null}
-            <div className="page-actions">
-              <button className="secondary-button" type="button" onClick={() => onOpenShortage(cellContext(selected.row, selected.cell))}>
-                <ClipboardList size={15} />看补货建议
-              </button>
-              <button className="secondary-button" type="button" onClick={() => onOpenTrend(cellContext(selected.row, selected.cell))}>
-                <BarChart3 size={15} />看库存走势
-              </button>
-            </div>
-          </div>
+            <PageActions>
+              <Button icon={<ClipboardList size={15} />} onClick={() => onOpenShortage(cellContext(selected.row, selected.cell))}>
+                看补货建议
+              </Button>
+              <Button icon={<BarChart3 size={15} />} onClick={() => onOpenTrend(cellContext(selected.row, selected.cell))}>
+                看库存走势
+              </Button>
+            </PageActions>
+          </Stack>
         ) : null}
       </DrillDrawer>
       <DrillDrawer
@@ -823,7 +823,7 @@ export function FullMatrixPage({
         onClose={() => setSummaryDrawer(null)}
       >
         {summaryDrawer ? (
-          <div className="stack">
+          <Stack>
             <div className="summary-drill-note">
               <strong>{summaryDrawer.title}</strong>
               <p>{summaryDrawer.description}</p>
@@ -841,31 +841,27 @@ export function FullMatrixPage({
                 { key: 'date', title: '最早风险日', render: (row) => displayDate((row as unknown as FullMatrixRow).earliestRiskDate) },
               ]}
             />
-            <div className="page-actions">
-              <button
-                className="secondary-button"
+            <PageActions>
+              <Button
                 disabled={!summaryContext}
-                type="button"
+                icon={<ClipboardList size={15} />}
                 onClick={() => {
                   if (summaryContext) onOpenShortage(summaryContext.context)
                 }}
               >
-                <ClipboardList size={15} />看补货建议
-              </button>
-              <button
-                className="secondary-button"
+                看补货建议
+              </Button>
+              <Button
                 disabled={!summaryContext}
-                type="button"
+                icon={<BarChart3 size={15} />}
                 onClick={() => {
                   if (summaryContext) onOpenTrend(summaryContext.context)
                 }}
               >
-                <BarChart3 size={15} />看库存走势
-              </button>
-              <button
-                className="secondary-button"
+                看库存走势
+              </Button>
+              <Button
                 disabled={!summaryContext}
-                type="button"
                 onClick={() => {
                   if (!summaryContext) return
                   setSelected({ row: summaryContext.row, cell: summaryContext.cell })
@@ -873,9 +869,9 @@ export function FullMatrixPage({
                 }}
               >
                 查看单元格明细
-              </button>
-            </div>
-          </div>
+              </Button>
+            </PageActions>
+          </Stack>
         ) : null}
       </DrillDrawer>
     </Page>

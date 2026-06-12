@@ -3,7 +3,22 @@ import { Download, Edit3, Plus, Save, Trash2, Upload, X } from 'lucide-react'
 import { ActualPickupRow, AppData, User } from '../../types'
 import { deleteJson, downloadXlsx, patchJson, postJson, requestJson } from '../../api/client'
 import { activeWarehouses, customerProducts, displayDate, n, productName, ton, warehouseName } from '../../utils/format'
-import { ChoiceSelectControl, DateInput, Page, Panel, Modal, DataTable, Message, CustomerContextBar } from '../../components/Primitives'
+import {
+  Button,
+  ChoiceSelectControl,
+  CustomerContextBar,
+  DataTable,
+  DateInput,
+  IconButton,
+  ImportForm,
+  Message,
+  Modal,
+  Page,
+  Panel,
+  RowActions,
+  Stack,
+  useXlsxImport,
+} from '../../components/Primitives'
 import { Badge } from '../../components/Badge'
 import { useConfirmDialog } from '../../hooks/useConfirmDialog'
 
@@ -35,11 +50,6 @@ type PickupImportSummary = {
   errorRows: number
 }
 
-type PickupImportPreview = {
-  summary: PickupImportSummary
-  errors: Array<{ rowNumber: number; message: string }>
-}
-
 function orderStatus(row: ActualPickupRow) {
   if (row.isExpired) return '已过期'
   if (row.status === 'posted') return '有效'
@@ -69,9 +79,13 @@ export function OutboundRegistrationPage({
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [showImportModal, setShowImportModal] = useState(false)
-  const [importFile, setImportFile] = useState<File | null>(null)
-  const [importPreview, setImportPreview] = useState<PickupImportPreview | null>(null)
-  const [importBusy, setImportBusy] = useState(false)
+  const importFlow = useXlsxImport<PickupImportSummary>({
+    previewEndpoint: () => importEndpoint('/api/customer-orders/import/preview'),
+    confirmEndpoint: () => importEndpoint('/api/customer-orders/import/confirm'),
+    previewErrorFallback: '客户订单数据预检失败',
+    confirmErrorFallback: '客户订单数据同步失败',
+    onMessage: setMessage,
+  })
   const [editingOrder, setEditingOrder] = useState<EditableOrder | null>(null)
   const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>([])
   const { confirm, confirmDialog } = useConfirmDialog()
@@ -225,55 +239,20 @@ export function OutboundRegistrationPage({
     ))
   }
 
-  function importFormData() {
-    const body = new FormData()
-    if (importFile) body.append('file', importFile)
-    return body
-  }
-
   function importEndpoint(path: string) {
     return `${path}?customerId=${encodeURIComponent(customerId)}`
   }
 
-  async function previewImport(event: React.FormEvent) {
-    event.preventDefault()
-    if (!importFile) return
-    setMessage('')
-    setImportBusy(true)
-    setImportPreview(null)
-    try {
-      setImportPreview(await requestJson<PickupImportPreview>(importEndpoint('/api/customer-orders/import/preview'), {
-        method: 'POST',
-        body: importFormData(),
-      }))
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : '客户订单数据预检失败')
-    } finally {
-      setImportBusy(false)
-    }
-  }
-
   async function confirmImport() {
-    if (!importFile || !importPreview || importPreview.summary.errorRows > 0) return
-    if (!window.confirm(`确认覆盖同步 ${importPreview.summary.importRows} 条客户订单记录？`)) return
-    setMessage('')
-    setImportBusy(true)
-    try {
-      const result = await requestJson<{ summary: PickupImportSummary }>(importEndpoint('/api/customer-orders/import/confirm'), {
-        method: 'POST',
-        body: importFormData(),
-      })
-      await reload()
-      setSelectedOrderIds([])
-      setShowImportModal(false)
-      setImportFile(null)
-      setImportPreview(null)
-      setMessage(`客户订单数据已同步：导入 ${result.summary.importRows} 条，覆盖 ${result.summary.overwriteRows} 条`)
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : '客户订单数据同步失败')
-    } finally {
-      setImportBusy(false)
-    }
+    if (!importFlow.preview || importFlow.preview.summary.errorRows > 0) return
+    if (!window.confirm(`确认覆盖同步 ${importFlow.preview.summary.importRows} 条客户订单记录？`)) return
+    const result = await importFlow.runConfirm<{ summary: PickupImportSummary }>()
+    if (!result) return
+    await reload()
+    setSelectedOrderIds([])
+    setShowImportModal(false)
+    importFlow.reset()
+    setMessage(`客户订单数据已同步：导入 ${result.summary.importRows} 条，覆盖 ${result.summary.overwriteRows} 条`)
   }
 
   async function downloadTemplate() {
@@ -393,59 +372,37 @@ export function OutboundRegistrationPage({
       title="订单录入"
       description="录入客户订单，用于近两周订单覆盖判断和客户计划的时间接管。"
     >
-      <div className="stack">
+      <Stack>
         <Message value={message} />
         <Modal title="上传客户订单数据" open={showImportModal} onClose={() => setShowImportModal(false)}>
-          <form className="form-grid" onSubmit={(event) => void previewImport(event)}>
-            <label className="field">
-              <span>已填写订单数据文件</span>
-              <input
-                type="file"
-                accept=".xlsx"
-                onChange={(event) => {
-                  setImportFile(event.target.files?.[0] ?? null)
-                  setImportPreview(null)
-                }}
-              />
-            </label>
-            <div className="form-summary">{importFile ? importFile.name : '请选择按客户订单模板填写后的 XLSX 文件'}</div>
-            {importPreview ? (
+          <ImportForm
+            busy={importFlow.busy}
+            confirmDisabled={!importFlow.preview || importFlow.preview.summary.errorRows > 0 || importFlow.preview.summary.importRows === 0}
+            errors={importFlow.preview?.errors}
+            file={importFlow.file}
+            fileLabel="已填写订单数据文件"
+            filePlaceholder="请选择按客户订单模板填写后的 XLSX 文件"
+            previewLabel="预检订单数据"
+            summary={importFlow.preview ? [
+              { label: '有效填写行', value: importFlow.preview.summary.totalRows },
+              { label: '同步订单', value: importFlow.preview.summary.importRows },
+              { label: '覆盖', value: importFlow.preview.summary.overwriteRows },
+              { label: '忽略预留行', value: importFlow.preview.summary.skippedRows },
+              { label: '错误', value: importFlow.preview.summary.errorRows },
+            ] : null}
+            notes={importFlow.preview ? (
               <>
-                <div className="form-summary inventory-import-summary">
-                  <span>有效填写行：<strong>{importPreview.summary.totalRows}</strong></span>
-                  <span>同步订单：<strong>{importPreview.summary.importRows}</strong></span>
-                  <span>覆盖：<strong>{importPreview.summary.overwriteRows}</strong></span>
-                  <span>忽略预留行：<strong>{importPreview.summary.skippedRows}</strong></span>
-                  <span>错误：<strong>{importPreview.summary.errorRows}</strong></span>
-                </div>
-                <div className="form-summary">
-                  <span>没有到货日期和订单数量的模板预留行会被忽略，不参与同步和计算。</span>
-                  {importPreview.summary.importRows < importPreview.summary.totalRows ? (
-                    <span>同一客户、仓库、SKU 和出库日期的多行会合并为一条订单。</span>
-                  ) : null}
-                </div>
+                <span>没有到货日期和订单数量的模板预留行会被忽略，不参与同步和计算。</span>
+                {importFlow.preview.summary.importRows < importFlow.preview.summary.totalRows ? (
+                  <span>同一客户、仓库、SKU 和出库日期的多行会合并为一条订单。</span>
+                ) : null}
               </>
             ) : null}
-            {importPreview?.errors.length ? (
-              <div className="form-summary inventory-import-errors">
-                {importPreview.errors.slice(0, 5).map((error) => (
-                  <span key={`${error.rowNumber}-${error.message}`}>第 {error.rowNumber} 行：{error.message}</span>
-                ))}
-              </div>
-            ) : null}
-            <div className="form-actions">
-              <button className="secondary-button" type="submit" disabled={!importFile || importBusy}>预检订单数据</button>
-              <button
-                className="primary-button"
-                type="button"
-                disabled={!importPreview || importPreview.summary.errorRows > 0 || importPreview.summary.importRows === 0 || importBusy}
-                onClick={() => void confirmImport()}
-              >
-                确认同步
-              </button>
-              <button className="secondary-button" type="button" onClick={() => setShowImportModal(false)}>取消</button>
-            </div>
-          </form>
+            onCancel={() => setShowImportModal(false)}
+            onConfirm={() => void confirmImport()}
+            onFileSelect={importFlow.selectFile}
+            onPreview={(event) => void importFlow.runPreview(event)}
+          />
         </Modal>
         {confirmDialog}
         <CustomerContextBar
@@ -464,13 +421,17 @@ export function OutboundRegistrationPage({
           hint="订单用于预测库存波动；实际库存仍以当前库存模块同步的数据为准"
           actions={(
             <>
-              <button className="primary-button" type="button" disabled={Boolean(editingOrder)} onClick={startCreate}><Plus size={15} />新增订单</button>
-              <button className="secondary-button" type="button" onClick={() => void downloadTemplate()}><Download size={15} />下载订单模板</button>
-              <button className="secondary-button" type="button" onClick={() => {
-                setImportFile(null)
-                setImportPreview(null)
-                setShowImportModal(true)
-              }}><Upload size={15} />上传订单数据</button>
+              <Button disabled={Boolean(editingOrder)} icon={<Plus size={15} />} variant="primary" onClick={startCreate}>新增订单</Button>
+              <Button icon={<Download size={15} />} onClick={() => void downloadTemplate()}>下载订单模板</Button>
+              <Button
+                icon={<Upload size={15} />}
+                onClick={() => {
+                  importFlow.reset()
+                  setShowImportModal(true)
+                }}
+              >
+                上传订单数据
+              </Button>
             </>
           )}
         >
@@ -548,32 +509,24 @@ export function OutboundRegistrationPage({
                   const order = row as unknown as OrderTableRow
                   if (isEditing(order)) {
                     return (
-                      <div className="row-actions">
-                        <button className="icon-button icon-button--light" type="button" title="保存订单" aria-label="保存订单" disabled={!canSaveEdit || busy} onClick={() => void saveEdit()}>
-                          <Save size={14} />
-                        </button>
-                        <button className="icon-button icon-button--light" type="button" title="取消编辑" aria-label="取消编辑" onClick={() => setEditingOrder(null)}>
-                          <X size={14} />
-                        </button>
-                      </div>
+                      <RowActions>
+                        <IconButton disabled={!canSaveEdit || busy} icon={<Save size={14} />} label="保存订单" onClick={() => void saveEdit()} />
+                        <IconButton icon={<X size={14} />} label="取消编辑" onClick={() => setEditingOrder(null)} />
+                      </RowActions>
                     )
                   }
                   return (
-                    <div className="row-actions">
-                      <button className="icon-button icon-button--light" type="button" title="编辑订单" aria-label="编辑订单" onClick={() => startEdit(order)}>
-                        <Edit3 size={14} />
-                      </button>
-                      <button className="icon-button icon-button--light" type="button" title="删除订单" aria-label="删除订单" disabled={busy} onClick={() => void deleteOrder(order.id)}>
-                        <Trash2 size={14} />
-                      </button>
-                    </div>
+                    <RowActions>
+                      <IconButton icon={<Edit3 size={14} />} label="编辑订单" onClick={() => startEdit(order)} />
+                      <IconButton disabled={busy} icon={<Trash2 size={14} />} label="删除订单" onClick={() => void deleteOrder(order.id)} />
+                    </RowActions>
                   )
                 },
               },
             ]}
           />
         </Panel>
-      </div>
+      </Stack>
     </Page>
   )
 }

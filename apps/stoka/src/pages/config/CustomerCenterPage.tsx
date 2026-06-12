@@ -3,7 +3,22 @@ import { Check, Edit3, GripVertical, Plus, Trash2 } from 'lucide-react'
 import { AppData, Customer, Product } from '../../types'
 import { deleteJson, patchJson, postJson, putJson } from '../../api/client'
 import { activeProducts, warehouseName } from '../../utils/format'
-import { Page, Panel, Modal, DataTable, Field, SelectField, Message } from '../../components/Primitives'
+import {
+  Button,
+  DataTable,
+  Field,
+  FormActions,
+  FormGrid,
+  FormSummary,
+  Message,
+  Modal,
+  Page,
+  Panel,
+  SelectField,
+  Stack,
+  TableActions,
+  TextAction,
+} from '../../components/Primitives'
 import { useConfirmDialog } from '../../hooks/useConfirmDialog'
 
 type CustomerForm = {
@@ -343,27 +358,27 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
       eyebrow="CUSTOMER"
       title={title}
       description="维护客户、当前供应产品、同系列备选顺序和分摊模板查看。"
-      action={<button className="primary-button" type="button" onClick={() => openCustomer()}><Plus size={15} />新增客户</button>}
+      action={<Button icon={<Plus size={15} />} variant="primary" onClick={() => openCustomer()}>新增客户</Button>}
     >
-      <div className="stack">
+      <Stack>
         <Message value={message} />
         <Modal title={editingCustomerId ? '编辑客户' : '新增客户'} open={showCustomerModal} onClose={() => setShowCustomerModal(false)}>
-          <form className="form-grid" onSubmit={(event) => void saveCustomer(event)}>
+          <FormGrid onSubmit={(event) => void saveCustomer(event)}>
             {editingCustomerId ? (
               <Field label="客户编码" required value={customerForm.customerCode} onChange={(customerCode) => setCustomerForm({ ...customerForm, customerCode })} />
             ) : null}
             <Field label="客户名称" required value={customerForm.customerName} onChange={(customerNameValue) => setCustomerForm({ ...customerForm, customerName: customerNameValue })} />
             {!editingCustomerId ? (
-              <div className="form-summary form-summary--full">
+              <FormSummary>
                 <span>初始供应产品</span>
                 {renderProductPool(guidedProductDrafts, setGuidedProductDrafts)}
-              </div>
+              </FormSummary>
             ) : null}
-            <div className="form-actions">
-              <button className="primary-button">{editingCustomerId ? '保存客户' : '新增客户'}</button>
-              <button className="secondary-button" type="button" onClick={() => setShowCustomerModal(false)}>取消</button>
-            </div>
-          </form>
+            <FormActions>
+              <Button type="submit" variant="primary">{editingCustomerId ? '保存客户' : '新增客户'}</Button>
+              <Button onClick={() => setShowCustomerModal(false)}>取消</Button>
+            </FormActions>
+          </FormGrid>
         </Modal>
         {confirmDialog}
         <div className="customer-center-layout">
@@ -385,16 +400,16 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
                 rows={customerRows as unknown as Record<string, unknown>[]}
                 columns={[
                   { key: 'name', title: '客户', render: (row) => (
-                    <button className="text-action" type="button" onClick={() => setSelectedCustomerId(String(row.id))}>
+                    <TextAction onClick={() => setSelectedCustomerId(String(row.id))}>
                       {String(row.customer_name)}
-                    </button>
+                    </TextAction>
                   ) },
                   { key: 'products', title: 'SKU', render: (row) => `${visibleBindings.filter((binding) => binding.customer_id === row.id).length}` },
                   { key: 'action', title: '操作', render: (row) => (
-                    <span className="table-actions">
-                      <button className="text-action" type="button" onClick={() => openCustomer(row as unknown as Customer)}><Edit3 size={13} />编辑</button>
-                      <button className="text-action text-action--danger" type="button" onClick={() => void deleteCustomer(row as unknown as Customer)}><Trash2 size={13} />删除</button>
-                    </span>
+                    <TableActions>
+                      <TextAction icon={<Edit3 size={13} />} onClick={() => openCustomer(row as unknown as Customer)}>编辑</TextAction>
+                      <TextAction danger icon={<Trash2 size={13} />} onClick={() => void deleteCustomer(row as unknown as Customer)}>删除</TextAction>
+                    </TableActions>
                   ) },
                 ]}
               />
@@ -403,9 +418,9 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
           <div className="customer-center-detail">
             <Panel title={selectedCustomer ? `${selectedCustomer.customer_name} 供应产品` : '供应产品'} hint="勾选当前客户正在供应、可录入计划的主要产品；备选产品不需要加入这里，只要同类即可在下面选择">
               {renderProductPool(acceptedDrafts, setAcceptedDrafts)}
-              <div className="form-actions form-actions--inline">
-                <button className="secondary-button" type="button" disabled={!selectedCustomerId} onClick={() => void saveAcceptedProducts()}><Check size={15} />保存供应产品</button>
-              </div>
+              <FormActions inline>
+                <Button disabled={!selectedCustomerId} icon={<Check size={15} />} onClick={() => void saveAcceptedProducts()}>保存供应产品</Button>
+              </FormActions>
             </Panel>
             <Panel title="供应优先级" hint="每个主要产品单独配置备选产品；第 1 顺位固定为主要产品，主要产品不足时才按后续顺位使用备选产品库存">
               <div className="substitution-card-grid">
@@ -430,7 +445,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
             </Panel>
           </div>
         </div>
-      </div>
+      </Stack>
     </Page>
   )
 }

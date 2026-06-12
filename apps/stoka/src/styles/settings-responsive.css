@@ -226,13 +226,14 @@
   }
 
   .plan-model-floating {
-    right: 12px;
-    bottom: 12px;
-    width: 112px;
+    position: static;
+    width: 100%;
+    max-width: none;
+    margin-top: 14px;
   }
 
   .permission-debug-floating ~ .plan-model-floating {
-    bottom: 132px;
+    margin-top: 14px;
   }
 
   .mobile-header__brand {

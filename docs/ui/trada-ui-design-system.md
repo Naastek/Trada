@@ -163,6 +163,16 @@ Stoka 标准业务表格统一使用 `apps/stoka/src/components/TableSystem.tsx`
 - 每个可排序数据列都应提供 `sortField`，排序状态由页面业务逻辑持有，表格系统只负责统一呈现和交互；多条件排序使用同一排序栈，并在表格控制摘要中用可拖动排序芯片调整优先级。
 - 全盘透视矩阵、覆盖率周期矩阵这类非标准二维业务矩阵使用 `MatrixTable` 承载专用 `thead`/`tbody`，不要在页面内手写原生表格外壳；控件密度、圆角、横向滚动和状态色继续遵循本文规范。
 
+### 控件与表单组件
+
+Stoka 页面层统一通过 `components/Primitives` 使用以下共享控件，不在页面内手写 `primary-button`、`form-grid`、`row-actions` 等控件 class（`ControlSystemUsage` 测试锁定该约定，`ChoiceSelectUsage` 测试锁定不使用原生 `select`）：
+
+- 按钮：`Button`（`variant: primary | secondary | danger | black`，默认 `type="button"`，图标走 `icon` 属性）、`IconButton`（必填 `label`，自动补 `aria-label` 和 `title`）、`TextAction`（表格内文字动作，`danger` 表示删除类）、`ButtonLink`（按钮外观的链接，用于登录跳转等导航动作）。
+- 表单脚手架：`FormGrid`（`<form>`，`variant: default | compact | filters`）、`FilterGrid`（非提交筛选区的 `<div>` 版本）、`FormSummary`（汇总条，`tone: plain | stats | errors`）、`FormActions`（动作行，`inline` 用于行内工具按钮）。
+- 布局容器：`Stack`（页面纵向节奏，`compact` 用于弹窗内）、`PageActions`（页头/面板动作组）、`RowActions`（表格行图标动作组）、`TableActions`（表格行文字动作组）、`ChipList` / `Chip`（大仓拆分、模板比例等短标签组）。
+- XLSX 导入：`useXlsxImport`（文件、预检、确认同步的状态和请求）+ `ImportForm`（文件选择、文件名摘要、预检统计、错误行、动作行的标准布局）。库存、计划分摊模板、船期安排、客户订单的导入弹窗都必须走这一套，流程固定为「下载模板 -> 选择文件 -> 预检 -> 确认同步」，确认动作必须有确认门槛。
+- 组件样例统一维护在 `pages/workbench/ComponentDemoPage.tsx`，新增共享控件时同步补充样例。
+
 ### 动效系统
 
 Trada 的动效只用于说明层级、状态变化和用户操作反馈，不做装饰性循环动画。共享实现位于 `packages/ui/src/motion.tsx` 和 `packages/ui/src/motion.css`，各应用入口应先引入 `@trada/ui/motion.css`，再引入本应用样式。
@@ -208,7 +218,7 @@ Stoka 的覆盖率状态组件作为平台运营工具的参考组件：
 - 覆盖率色板使用 `--coverage-covered-*`、`--coverage-warning-*`、`--coverage-risk-*`、`--coverage-critical-*`、`--coverage-missing-*` token。
 - 覆盖率阈值：`>=100%` 为已覆盖，`80-99.9%` 为需关注，`50-79.9%` 为有风险，`0-49.9%` 为高风险，`0%` 为无覆盖。
 - 覆盖型页面优先使用 `CoverageBadge`、`StatusCell`、`LensSwitch`、`DrillDrawer`、`MiniTimeline` 这类可复用组件；主屏只显示摘要，明细走抽屉。
-- 供货总览类摘要卡必须给出短说明；涉及需求、缺口、预警、覆盖率的数字应可点击下钻到对应明细，而不是只显示总数。
+- 供货总览类摘要区应优先给出可执行状态结论，例如“本周期无供货风险”或“有 N 个缺口组合需要处理”；涉及需求、缺口、预警、覆盖率的数字应可点击下钻到对应明细，而不是只显示总数。
 - 全盘透视类页面应使用横向滚动的紧凑矩阵承载 `客户 + SKU + 港口大仓` 与周/日周期，不做 Excel 截图式 1:1 复制；单元格大数字固定为期初库存，并在右侧用小字标识“期初”，下方只固定带出订单量、计划尾段和期末余量，不在卡片内重复展示库存缺口；卡片颜色只展示四档：没问题、风险、高风险、断供，其中后端 `covered/none` 归并为没问题，`warning/risk` 归并为风险；顶部摘要卡点击使用 `DrillDrawer` 或弹窗解释对应组合，不只滚动到下方；单元格下钻使用 `DrillDrawer`，用紧凑表格展示对应订单、计划、库存和入仓明细，并保留跳转到补货建议和库存走势。
 - 仓库库存类页面归入库存信息，应使用表格优先布局，但默认信息结构为三层：顶部风险摘要、`港口大仓 + 产品系列` 产品池风险表、`港口大仓 + SKU` 明细追溯表。产品池用于快速观察同系列库存和缺口，不得暗示同系列 SKU 自动互相覆盖；“备选覆盖 SKU”只显示客户正在供应的主要产品和客户管理页为该主要产品显式指定的同类备选产品。SKU 明细必须保留当前可用、窗口入仓、当前/未来缺口、供应客户、客户需求和建议动作。
 - 客户管理类页面应把“新增客户”做成引导式表单，客户编码由系统自动生成，新增时至少输入客户名称并选择正在供应产品；已存在客户的供应产品用 checkbox 或紧凑选择网格批量维护。供应优先级配置必须从供应产品中分离出来，按“主要产品 -> 同系列备选产品”维护；第 1 顺位固定显示主要产品，后续备选产品顺序用拖动调整，不使用数字优先级输入。

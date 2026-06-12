@@ -4,7 +4,7 @@ import { WarehouseInventoryOverview, WarehouseInventoryPoolRow, WarehouseInvento
 import { requestErrorMessage, requestJson } from '../../api/client'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
 import { displayDate, todayLocalDate, ton } from '../../utils/format'
-import { DataTable, Field, Message, Page, Panel, SelectField } from '../../components/Primitives'
+import { Button, DataTable, Field, FilterGrid, FormSummary, Message, Page, Panel, SelectField, Stack } from '../../components/Primitives'
 
 type RiskFilter = 'all' | 'critical' | 'warning' | 'actionable'
 type VisualRiskTone = 'covered' | 'warning' | 'critical' | 'neutral'
@@ -179,15 +179,15 @@ export function WarehouseInventoryPage({ planModel = DEFAULT_PLAN_MODEL }: { pla
       title="仓库库存"
       description="按港口大仓和产品系列看当前库存、入仓和未来缺口；SKU 明细用于追溯库存权属。"
       action={(
-        <button className="secondary-button" type="button" disabled={loading} onClick={() => void loadOverview()}>
-          <RefreshCw size={15} />刷新
-        </button>
+        <Button disabled={loading} icon={<RefreshCw size={15} />} onClick={() => void loadOverview()}>
+          刷新
+        </Button>
       )}
     >
-      <div className="stack">
+      <Stack>
         <Message value={message} />
         <Panel title="查询条件" hint={overview ? `预测窗口：${displayDate(overview.today)} 至 ${displayDate(overview.horizonEnd)}` : '按仓库和 SKU 查看当前库存、远期缺口和客户供应范围'}>
-          <div className="form-grid form-grid--compact">
+          <FilterGrid variant="compact">
             <Field label="起始日期" type="date" value={today} onChange={setToday} />
             <SelectField
               label="预测窗口"
@@ -207,7 +207,7 @@ export function WarehouseInventoryPage({ planModel = DEFAULT_PLAN_MODEL }: { pla
               options={warehouseOptions}
               emptyLabel="全部仓库"
             />
-          </div>
+          </FilterGrid>
         </Panel>
         <div className="coverage-summary-grid" aria-label="仓库库存风险汇总">
           <button
@@ -272,7 +272,7 @@ export function WarehouseInventoryPage({ planModel = DEFAULT_PLAN_MODEL }: { pla
               </button>
             ))}
           </div>
-          <span className="form-summary">当前显示 {pools.length} 个产品池 / {rows.length} 条 SKU 明细</span>
+          <FormSummary>当前显示 {pools.length} 个产品池 / {rows.length} 条 SKU 明细</FormSummary>
         </div>
         <div id="warehouse-pool-risk-panel">
         <Panel title="仓库产品池风险" hint="点行查看处理建议和客户需求；备选覆盖 SKU 来自客户正在供应的主要产品和已指定的同类备选产品">
@@ -374,7 +374,7 @@ export function WarehouseInventoryPage({ planModel = DEFAULT_PLAN_MODEL }: { pla
             ]}
           />
         </Panel>
-      </div>
+      </Stack>
     </Page>
   )
 }

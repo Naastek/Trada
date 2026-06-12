@@ -13,6 +13,7 @@ import { useToast } from './hooks/useToast'
 import { PlanModelSelector } from './components/PlanModelSelector'
 import { ContentRefreshTransition } from './components/ContentRefreshTransition'
 import { Modal, ModalActions } from './components/Modal'
+import { Button, ButtonLink, IconButton } from './components/Button'
 import { DEFAULT_PLAN_MODEL, normalizePlanModel, type PlanModel } from './planModel'
 
 const CoverageBoardPage = lazy(() =>
@@ -118,15 +119,14 @@ function PermissionDebugFloatingNotice({
         <strong>正在模拟：{permissionDebugAccountLabel(permissionDebug.target)}</strong>
         <span>默认账号：{permissionDebugAccountLabel(permissionDebug.actor)}</span>
       </div>
-      <button
-        className="secondary-button permission-debug-floating__exit"
+      <Button
+        className="permission-debug-floating__exit"
         disabled={isExiting}
+        icon={<LogOut aria-hidden="true" size={14} />}
         onClick={onExit}
-        type="button"
       >
-        <LogOut aria-hidden="true" size={14} />
         <span>{isExiting ? '正在退出模拟' : '退出模拟并回到默认账号'}</span>
-      </button>
+      </Button>
     </aside>
   )
 }
@@ -392,15 +392,14 @@ export function AppShell({
           <strong>Stoka</strong>
           <span>{activeViewLabel}</span>
         </div>
-        <button
+        <IconButton
           aria-expanded={mobileMenuOpen}
-          aria-label={mobileMenuOpen ? '关闭手机菜单' : '打开手机菜单'}
-          className="icon-button mobile-menu-toggle"
+          className="mobile-menu-toggle"
+          icon={mobileMenuOpen ? <X size={18} /> : <Menu size={18} />}
+          label={mobileMenuOpen ? '关闭手机菜单' : '打开手机菜单'}
+          light={false}
           onClick={() => setMobileMenuOpen((value) => !value)}
-          type="button"
-        >
-          {mobileMenuOpen ? <X size={18} /> : <Menu size={18} />}
-        </button>
+        />
         {mobileMenuOpen ? (
           <nav aria-label="手机导航" className="mobile-menu" role="menu">
             {visibleNavGroups.flatMap((group) =>
@@ -452,14 +451,12 @@ export function AppShell({
             <strong>Stoka</strong>
             <span>Supply Plan</span>
           </div>
-          <button
-            className="icon-button"
-            type="button"
-            title={sidebarCollapsed ? '展开导航' : '收起导航'}
+          <IconButton
+            icon={sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+            label={sidebarCollapsed ? '展开导航' : '收起导航'}
+            light={false}
             onClick={() => setSidebarCollapsed((value) => !value)}
-          >
-            {sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
-          </button>
+          />
         </div>
         <nav
           className={sidebarNavScrolling ? 'nav-list nav-list--scrolling' : 'nav-list'}
@@ -516,9 +513,7 @@ export function AppShell({
             <strong>{user.displayName}</strong>
             <span>{stokaRoleLabel(user.role)}</span>
           </div>
-          <button className="icon-button" onClick={() => void logout()} title="退出" type="button">
-            <LogOut size={16} />
-          </button>
+          <IconButton icon={<LogOut size={16} />} label="退出" light={false} onClick={() => void logout()} />
         </div>
       </aside>
       <main className="main-area">
@@ -550,7 +545,7 @@ export function AppShell({
       >
         <p className="summary-copy">超过 30 分钟没有操作，账号已自动退出。请重新登录后继续使用。</p>
         <ModalActions align="center">
-          <a className="primary-button" href="/login?next=/stoka/">重新登录</a>
+          <ButtonLink href="/login?next=/stoka/" variant="primary">重新登录</ButtonLink>
         </ModalActions>
       </Modal>
     </div>

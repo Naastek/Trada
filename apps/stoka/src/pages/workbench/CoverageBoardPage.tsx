@@ -3,7 +3,7 @@ import { BarChart3, ClipboardList, RefreshCw } from 'lucide-react'
 import { requestErrorMessage, requestJson } from '../../api/client'
 import { DrillDrawer } from '../../components/DrillDrawer'
 import { LensSwitch, type CoverageLens } from '../../components/LensSwitch'
-import { DataTable, Field, MatrixTable, Page, Panel, StatGrid } from '../../components/Primitives'
+import { Button, DataTable, Field, MatrixTable, Page, PageActions, Panel, Stack, TextAction } from '../../components/Primitives'
 import { EmptyState, ErrorState, Skeleton } from '../../components/states'
 import { useApi } from '../../hooks/useApi'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
@@ -252,6 +252,34 @@ export function CoverageBoardPage({
       urgent: rows[0] ?? null,
     }
   }, [openShortageRows, summaryPeriod])
+  const hasSupplyRisk = periodReplenishmentSummary.comboCount > 0 || totals.alerts > 0 || (totals.required > 0 && coveragePercent < 100)
+  const statusHeadline = periodReplenishmentSummary.comboCount > 0
+    ? `${summaryLabel}有 ${periodReplenishmentSummary.comboCount} 个缺口组合需要处理`
+    : totals.alerts > 0
+      ? `${summaryLabel}有 ${totals.alerts} 条未处理预警`
+      : totals.required > 0 && coveragePercent < 100
+        ? `${summaryLabel}覆盖率 ${coveragePercent.toFixed(1)}%，需要复核缺口`
+        : `${summaryLabel}无供货风险`
+  const statusDescription = (() => {
+    if (periodReplenishmentSummary.comboCount > 0) {
+      const deadline = periodReplenishmentSummary.urgent ? `，最早 ${displayDate(periodReplenishmentSummary.urgent.demandDate)} 前入仓` : ''
+      return `待安排 ${ton(periodReplenishmentSummary.totalShortage)} 吨${deadline}。`
+    }
+
+    if (totals.alerts > 0) {
+      return `暂无待补吨数，请先处理 ${totals.alerts} 条未处理预警。`
+    }
+
+    if (totals.required > 0 && coveragePercent < 100) {
+      return `已覆盖 ${ton(totals.allocated)} / ${ton(totals.required)} 吨，请复核供货矩阵。`
+    }
+
+    if (totals.required > 0) {
+      return `${ton(totals.required)} 吨需求已覆盖，当前没有待补缺口或未处理预警。`
+    }
+
+    return '当前周期没有需求，也没有待补缺口或未处理预警。'
+  })()
 
   async function refreshOverview() {
     await reload()
@@ -376,57 +404,45 @@ export function CoverageBoardPage({
       title="供货总览"
       description="先看当前周期缺口、补货截止和预警，再下钻到客户、SKU、仓库和周期明细。"
       action={(
-        <button className="primary-button" type="button" disabled={loading} onClick={() => void refreshOverview()}>
-          <RefreshCw size={15} />刷新
-        </button>
+        <Button disabled={loading} icon={<RefreshCw size={15} />} variant="primary" onClick={() => void refreshOverview()}>
+          刷新
+        </Button>
       )}
     >
-      <div className="stack">
-        <StatGrid
-          stats={[
-            {
-              label: summaryCopy.shortages.label,
-              value: periodReplenishmentSummary.comboCount,
-              tone: periodReplenishmentSummary.comboCount > 0 ? 'danger' : 'ok',
-              description: summaryCopy.shortages.description,
-              onClick: () => void openPeriodDetail('shortages'),
-            },
-            {
-              label: summaryCopy.requirements.label,
-              value: `${ton(periodReplenishmentSummary.totalShortage)} 吨`,
-              tone: periodReplenishmentSummary.totalShortage > 0 ? 'danger' : 'ok',
-              description: `${summaryRangeLabel}内${summaryCopy.requirements.description}`,
-              onClick: () => void openPeriodDetail('requirements'),
-            },
-            {
-              label: summaryCopy.deadline.label,
-              value: periodReplenishmentSummary.urgent ? displayDate(periodReplenishmentSummary.urgent.demandDate) : '不断货',
-              tone: periodReplenishmentSummary.urgent ? 'danger' : 'ok',
-              description: summaryCopy.deadline.description,
-              onClick: () => void openPeriodDetail('deadline'),
-            },
-            {
-              label: `${summaryLabel}${summaryCopy.coverage.label}`,
-              value: `${coveragePercent.toFixed(1)}%`,
-              tone: coveragePercent >= 100 ? 'ok' : coveragePercent >= 80 ? 'warn' : 'danger',
-              description: summaryCopy.coverage.description,
-              onClick: () => void openPeriodDetail('coverage'),
-            },
-            {
-              label: `${summaryLabel}${summaryCopy.demands.label}`,
-              value: `${ton(totals.required)} 吨`,
-              description: summaryCopy.demands.description,
-              onClick: () => void openPeriodDetail('demands'),
-            },
-            {
-              label: summaryCopy.alerts.label,
-              value: totals.alerts,
-              tone: totals.alerts > 0 ? 'danger' : 'ok',
-              description: summaryCopy.alerts.description,
-              onClick: () => void openPeriodDetail('alerts'),
-            },
-          ]}
-        />
+      <Stack>
+        <section className={hasSupplyRisk ? 'supply-status supply-status--risk' : 'supply-status supply-status--ok'} aria-label="供货状态摘要">
+          <div className="supply-status__copy">
+            <span>{summaryRangeLabel}</span>
+            <h2>{statusHeadline}</h2>
+            <p>{statusDescription}</p>
+          </div>
+          <div className="supply-status__metrics" aria-label="供货状态明细入口">
+            <button type="button" onClick={() => void openPeriodDetail('shortages')} aria-label={`查看缺口组合，${periodReplenishmentSummary.comboCount}`}>
+              <span>缺口组合</span>
+              <strong>{periodReplenishmentSummary.comboCount}</strong>
+            </button>
+            <button type="button" onClick={() => void openPeriodDetail('requirements')} aria-label={`查看补货吨数，${ton(periodReplenishmentSummary.totalShortage)} 吨`}>
+              <span>待安排</span>
+              <strong>{ton(periodReplenishmentSummary.totalShortage)} 吨</strong>
+            </button>
+            <button type="button" onClick={() => void openPeriodDetail('deadline')} aria-label={`查看最早入仓截止，${periodReplenishmentSummary.urgent ? displayDate(periodReplenishmentSummary.urgent.demandDate) : '无'}`}>
+              <span>最早风险</span>
+              <strong>{periodReplenishmentSummary.urgent ? displayDate(periodReplenishmentSummary.urgent.demandDate) : '无'}</strong>
+            </button>
+            <button type="button" onClick={() => void openPeriodDetail('coverage')} aria-label={`查看覆盖率，${coveragePercent.toFixed(1)}%`}>
+              <span>覆盖率</span>
+              <strong>{coveragePercent.toFixed(1)}%</strong>
+            </button>
+            <button type="button" onClick={() => void openPeriodDetail('demands')} aria-label={`查看需求吨数，${ton(totals.required)} 吨`}>
+              <span>需求</span>
+              <strong>{ton(totals.required)} 吨</strong>
+            </button>
+            <button type="button" onClick={() => void openPeriodDetail('alerts')} aria-label={`查看未处理预警，${totals.alerts}`}>
+              <span>预警</span>
+              <strong>{totals.alerts}</strong>
+            </button>
+          </div>
+        </section>
         <Panel title="补货优先级">
           {shortageError ? <p className="muted">{shortageError}</p> : null}
           {openShortageRows.length > 0 ? (
@@ -438,9 +454,9 @@ export function CoverageBoardPage({
                 { key: 'warehouse', title: '目标仓', render: (row) => String(row.warehouseName ?? '-') },
                 { key: 'shortage', title: '需安排吨数', render: (row) => `${ton(row.shortageQtyTon)} 吨` },
                 { key: 'action', title: '动作', render: (row) => (
-                  <button className="text-action" type="button" onClick={() => onOpenShortage(row as unknown as ShortageWorklistRow)}>
+                  <TextAction onClick={() => onOpenShortage(row as unknown as ShortageWorklistRow)}>
                     看补货建议
-                  </button>
+                  </TextAction>
                 ) },
               ]}
             />
@@ -561,7 +577,7 @@ export function CoverageBoardPage({
           </div>
           ) : null}
         </Panel>
-      </div>
+      </Stack>
 
       <DrillDrawer
         open={Boolean(selected)}
@@ -574,7 +590,7 @@ export function CoverageBoardPage({
         }}
       >
         {selected ? (
-          <div className="stack">
+          <Stack>
             <div className="drawer-metrics">
               <div><span>应供量</span><strong>{ton(selected.cell.requiredQtyTon)} 吨</strong></div>
               <div><span>已覆盖</span><strong>{ton(selected.cell.allocatedQtyTon)} 吨</strong></div>
@@ -582,14 +598,14 @@ export function CoverageBoardPage({
               <div><span>到仓截止</span><strong>{selected.cell.periodEnd}</strong></div>
               <div><span>未处理预警</span><strong>{selected.cell.openAlertCount}</strong></div>
             </div>
-            <div className="page-actions">
-              <button className="secondary-button" type="button" onClick={() => onOpenShortage(cellContext(selected.row, selected.cell))}>
-                <ClipboardList size={15} />补货建议
-              </button>
-              <button className="secondary-button" type="button" onClick={() => onOpenTrend(cellContext(selected.row, selected.cell))}>
-                <BarChart3 size={15} />库存走势
-              </button>
-            </div>
+            <PageActions>
+              <Button icon={<ClipboardList size={15} />} onClick={() => onOpenShortage(cellContext(selected.row, selected.cell))}>
+                补货建议
+              </Button>
+              <Button icon={<BarChart3 size={15} />} onClick={() => onOpenTrend(cellContext(selected.row, selected.cell))}>
+                库存走势
+              </Button>
+            </PageActions>
             {drillLoading ? <Skeleton label="明细链路加载中" /> : null}
             {drillError ? <ErrorState message={drillError} /> : null}
             {drill ? (
@@ -611,7 +627,7 @@ export function CoverageBoardPage({
                 </Panel>
               </>
             ) : null}
-          </div>
+          </Stack>
         ) : null}
       </DrillDrawer>
       <DrillDrawer
@@ -625,7 +641,7 @@ export function CoverageBoardPage({
         }}
       >
         {summaryDrill ? (
-          <div className="stack">
+          <Stack>
             <div className="summary-drill-note">
               <strong>{summaryDrill.title}</strong>
               <span>{summaryPeriod ? `${summaryPeriod.label}：${summaryPeriod.start} 至 ${summaryPeriod.end}` : '当前周期'}</span>
@@ -662,7 +678,7 @@ export function CoverageBoardPage({
                 ) : null}
               </>
             ) : null}
-          </div>
+          </Stack>
         ) : null}
       </DrillDrawer>
     </Page>

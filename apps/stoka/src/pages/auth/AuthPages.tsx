@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { ButtonLink } from '../../components/Primitives'
 export function PassAuthRedirectPage() {
   const loginUrl = '/login?next=/stoka/'
 
@@ -12,9 +13,9 @@ export function PassAuthRedirectPage() {
         <p className="eyebrow">STOKA</p>
         <h1 id="passauth-login-title">PassAuth 登录</h1>
         <p className="summary-copy">正在打开统一账号入口。</p>
-        <a className="primary-button" href={loginUrl}>
+        <ButtonLink href={loginUrl} variant="primary">
           使用 PassAuth 登录
-        </a>
+        </ButtonLink>
         <div className="login-system-switcher" aria-label="选择登录系统">
           <a className="login-system-option" href="/login?next=/formdesk/">
             FormDesk
@@ -35,9 +36,9 @@ export function AccessDeniedPage({ message }: { message: string }) {
         <p className="eyebrow">STOKA</p>
         <h1 id="access-denied-title">Stoka access denied</h1>
         <p className="inline-error">{message}</p>
-        <a className="secondary-button" href="/passauth/">
+        <ButtonLink href="/passauth/">
           打开 PassAuth
-        </a>
+        </ButtonLink>
       </section>
     </main>
   )

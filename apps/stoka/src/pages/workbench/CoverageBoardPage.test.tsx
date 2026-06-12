@@ -86,4 +86,96 @@ describe('CoverageBoardPage', () => {
     expect(screen.getByRole('table', { name: '供货矩阵' })).toBeInTheDocument()
     expect(screen.queryByText('供货总览加载中')).not.toBeInTheDocument()
   })
+
+  it('summarizes a healthy supply period as one readable status block', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+
+      if (url.includes('/api/coverage/overview')) {
+        return jsonResponse({
+          calculationRunId: 'RUN-HEALTHY',
+          periods: [{ key: 'this_week', label: '本周 (W23)', start: '2026-06-08', end: '2026-06-14' }],
+          rows: [{
+            rowKey: 'CUST-001::SKU-001',
+            labelPrimary: '塔斯汀',
+            labelSecondary: '土维艺起酥油',
+            customerId: 'CUST-001',
+            productId: 'SKU-001',
+            cells: {
+              this_week: {
+                periodKey: 'this_week',
+                periodLabel: '本周',
+                periodStart: '2026-06-08',
+                periodEnd: '2026-06-14',
+                lens: 'customer_product',
+                rowKey: 'CUST-001::SKU-001',
+                requiredQtyTon: '3.000',
+                allocatedQtyTon: '3.000',
+                shortageQtyTon: '0.000',
+                coveragePercent: '100.0',
+                openAlertCount: 0,
+                totalAlertCount: 0,
+                status: 'covered',
+              },
+            },
+          }],
+        })
+      }
+
+      if (url.includes('/api/shortage-worklist')) {
+        return jsonResponse({ rows: [] })
+      }
+
+      return jsonResponse({})
+    })
+
+    render(<CoverageBoardPage onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
+
+    expect(await screen.findByRole('heading', { name: '本周无供货风险' })).toBeInTheDocument()
+    expect(screen.getByText('3 吨需求已覆盖，当前没有待补缺口或未处理预警。')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /缺口组合，0，查看明细/ })).not.toBeInTheDocument()
+  })
+
+  it('turns supply risks into an action summary before the worklist', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+
+      if (url.includes('/api/coverage/overview')) {
+        return jsonResponse(overviewResponse)
+      }
+
+      if (url.includes('/api/shortage-worklist')) {
+        return jsonResponse({
+          rows: [{
+            id: 'SHORT-1',
+            demandId: 'PLAN-SPLIT-1',
+            customerId: 'CUST-001',
+            warehouseId: 'WH-1',
+            productId: 'SKU-001',
+            customerName: '塔斯汀',
+            warehouseName: '广州黄埔仓',
+            productName: '土维艺起酥油',
+            demandDate: '2026-06-01',
+            requiredQtyTon: '100.000',
+            allocatedQtyTon: '80.000',
+            shortageQtyTon: '20.000',
+            riskLevel: 'P1',
+            reason: '当前库存不足',
+            suggestedAction: '安排补货',
+            status: 'open',
+            rowKey: 'CUST-001::SKU-001',
+          }],
+        })
+      }
+
+      return jsonResponse({})
+    })
+
+    render(<CoverageBoardPage onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
+
+    expect(await screen.findByRole('heading', { name: '本周有 1 个缺口组合需要处理' })).toBeInTheDocument()
+    expect(screen.getByText('待安排 20 吨，最早 2026/06/01 前入仓。')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /查看补货吨数/ })).toBeInTheDocument()
+    expect(screen.getByText('塔斯汀 / 土维艺起酥油')).toBeInTheDocument()
+  })
 })

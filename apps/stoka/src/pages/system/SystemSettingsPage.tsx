@@ -3,7 +3,7 @@ import { ThemeMode, AppData, User } from '../../types'
 import { TRADA_THEME_OPTIONS } from '@trada/ui/theme'
 import { patchJson, putJson, requestJson } from '../../api/client'
 import { n, parameterLabel, valueText } from '../../utils/format'
-import { Page, Panel, DataTable, Message } from '../../components/Primitives'
+import { Button, ChoiceSelectControl, DataTable, Message, Page, Panel, Stack, TextAction } from '../../components/Primitives'
 import { Badge } from '../../components/Badge'
 import { StokaOperationGuideEntry } from './StokaOperationGuide'
 
@@ -195,25 +195,21 @@ function CustomerPreferenceSettings({
             <small>进入计划录入和客户订单时默认打开这个客户。</small>
           </span>
           <div className="settings-customer-preference-control">
-            <select
-              aria-label="默认客户"
+            <ChoiceSelectControl
+              label="默认客户"
+              ariaLabel="默认客户"
               disabled={customerOptions.length === 0}
-              value={defaultCustomerId}
-              onChange={(event) => setDefaultCustomerId(event.target.value)}
-            >
-              <option value="">选择客户</option>
-              {customerOptions.map((customer) => (
-                <option key={customer.id} value={customer.id}>{customer.customer_name}</option>
-              ))}
-            </select>
-            <button
-              className="secondary-button"
+              selectedValues={defaultCustomerId ? [defaultCustomerId] : []}
+              onSelectedValuesChange={(values) => setDefaultCustomerId(values[0] ?? '')}
+              options={customerOptions.map((customer) => ({ value: customer.id, label: customer.customer_name }))}
+              allLabel="选择客户"
+            />
+            <Button
               disabled={!defaultCustomerId || savingDefaultCustomer}
               onClick={() => void saveDefaultCustomer()}
-              type="button"
             >
               保存默认客户
-            </button>
+            </Button>
           </div>
         </section>
         <section className="setting-row setting-row--wide setting-row--stacked">
@@ -238,14 +234,12 @@ function CustomerPreferenceSettings({
                 ))}
               </div>
             )}
-            <button
-              className="secondary-button"
+            <Button
               disabled={savingDefaultManagedCustomers}
               onClick={() => void saveDefaultManagedCustomers()}
-              type="button"
             >
               保存默认客户筛选
-            </button>
+            </Button>
           </div>
         </section>
       </div>
@@ -328,9 +322,9 @@ function BusinessParameterSettings({ data, reload }: { data: AppData; reload: ()
                       key: 'action',
                       title: '操作',
                       render: (row) => (
-                        <button className="text-action" onClick={() => void save(String(row.key))} type="button">
+                        <TextAction onClick={() => void save(String(row.key))}>
                           保存
-                        </button>
+                        </TextAction>
                       ),
                     },
                   ]}
@@ -396,12 +390,12 @@ export function BackupManagementPanels({ data, reload }: { data: AppData; reload
 
   return (
     <Panel title="备份管理" hint={<Message value={message} />}>
-      <div className="stack stack--compact">
+      <Stack compact>
         <div className="toolbar">
-          <button className="primary-button" onClick={() => void createBackup()}>立即备份</button>
+          <Button variant="primary" onClick={() => void createBackup()}>立即备份</Button>
           <form className="inline-upload" onSubmit={(event) => void importBackup(event)}>
             <input type="file" accept="application/json,.json" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
-            <button className="secondary-button" disabled={!file}>导入备份</button>
+            <Button disabled={!file} type="submit">导入备份</Button>
           </form>
         </div>
         <DataTable rows={data.backups as unknown as Record<string, unknown>[]} columns={[
@@ -410,9 +404,9 @@ export function BackupManagementPanels({ data, reload }: { data: AppData; reload
           { key: 'size', title: '大小', render: (row) => `${Math.round(n(row.file_size_bytes) / 1024)} KB` },
           { key: 'status', title: '状态', render: (row) => <Badge value={String(row.status)} /> },
           { key: 'created', title: '创建时间', render: (row) => String(row.created_at).slice(0, 19).replace('T', ' ') },
-          { key: 'action', title: '操作', render: (row) => <button className="secondary-button" onClick={() => void restoreBackup(String(row.id))}>恢复</button> },
+          { key: 'action', title: '操作', render: (row) => <Button onClick={() => void restoreBackup(String(row.id))}>恢复</Button> },
         ]} />
-      </div>
+      </Stack>
     </Panel>
   )
 }

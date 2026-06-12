@@ -115,6 +115,96 @@
   line-height: 1.05;
 }
 
+.supply-status {
+  display: grid;
+  grid-template-columns: minmax(260px, 0.9fr) minmax(420px, 1.1fr);
+  gap: 16px;
+  align-items: stretch;
+  padding: 18px;
+  border: 1px solid var(--color-border-panel);
+  border-radius: 8px;
+  background: var(--color-surface);
+}
+
+.supply-status--ok {
+  border-color: rgba(13, 74, 43, 0.14);
+  background: var(--coverage-covered-soft-bg);
+}
+
+.supply-status--risk {
+  border-color: rgba(132, 33, 33, 0.18);
+  background: var(--coverage-critical-soft-bg);
+}
+
+.supply-status__copy {
+  display: grid;
+  align-content: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.supply-status__copy span {
+  color: var(--color-text-muted);
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.supply-status__copy h2 {
+  margin: 0;
+  color: var(--color-heading);
+  font-family: var(--font-display);
+  font-size: 24px;
+  line-height: 1.15;
+}
+
+.supply-status__copy p {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.supply-status__metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.supply-status__metrics button {
+  min-width: 0;
+  min-height: 64px;
+  display: grid;
+  align-content: center;
+  gap: 5px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border-panel);
+  border-radius: 8px;
+  background: rgb(255 255 255 / 72%);
+  color: var(--color-text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--trada-motion-duration-fast) var(--trada-motion-ease-standard), box-shadow var(--trada-motion-duration-fast) var(--trada-motion-ease-standard);
+}
+
+.supply-status__metrics button:hover {
+  border-color: var(--color-border-medium);
+  box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+}
+
+.supply-status__metrics span {
+  color: var(--color-text-muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.supply-status__metrics strong {
+  overflow-wrap: anywhere;
+  color: var(--color-heading);
+  font-family: var(--font-display);
+  font-size: 18px;
+  line-height: 1.12;
+}
+
 .coverage-card-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1158,7 +1248,9 @@
 @media (max-width: 900px) {
   .coverage-summary-grid,
   .snapshot-summary-grid,
-  .coverage-card-grid {
+  .coverage-card-grid,
+  .supply-status,
+  .supply-status__metrics {
     grid-template-columns: 1fr;
   }
 

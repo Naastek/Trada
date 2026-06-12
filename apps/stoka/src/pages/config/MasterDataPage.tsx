@@ -3,7 +3,24 @@ import { Edit3, Plus, Trash2 } from 'lucide-react'
 import { OWNED_WAREHOUSE_TYPE, Product, WarehouseRow, AppData } from '../../types'
 import { postJson, patchJson, deleteJson } from '../../api/client'
 import { n, numberInputText, kg, boxRate, activeStatusOptions, productSupplyStatusOptions, warehouseNameFromPort, formatWarehouseName, formatWarehouseType } from '../../utils/format'
-import { ChoiceSelectControl, Page, Panel, CollapsiblePanel, Modal, DataTable, Field, SelectField, Message } from '../../components/Primitives'
+import {
+  Button,
+  ChoiceSelectControl,
+  CollapsiblePanel,
+  DataTable,
+  Field,
+  FormActions,
+  FormGrid,
+  FormSummary,
+  Message,
+  Modal,
+  Page,
+  Panel,
+  SelectField,
+  Stack,
+  TableActions,
+  TextAction,
+} from '../../components/Primitives'
 import { Badge, SupplyBadge } from '../../components/Badge'
 import { useConfirmDialog } from '../../hooks/useConfirmDialog'
 export function MasterDataPage({
@@ -190,25 +207,25 @@ export function MasterDataPage({
       title="产品与仓库"
       description="维护产品规格、箱规换算和港口大仓基础资料，供计划、订单、库存和船期共用。"
     >
-      <div className="stack">
+      <Stack>
         <Message value={message} />
         <Modal title={editingProductId ? '编辑产品规格' : '新增产品规格'} open={showProductModal} onClose={() => setShowProductModal(false)}>
-          <form className="form-grid form-grid--compact" onSubmit={(event) => void saveProduct(event)}>
+          <FormGrid variant="compact" onSubmit={(event) => void saveProduct(event)}>
               <Field label="产品名称" required value={product.productName} onChange={(productName) => setProduct({ ...product, productName })} />
               <Field label="产品系列" value={product.productFamily} onChange={(productFamily) => setProduct({ ...product, productFamily })} />
               <Field label="规格" value={product.specification} onChange={(specification) => setProduct({ ...product, specification })} placeholder="16kg/箱" />
               <Field label="单箱重量 kg" required type="number" value={product.boxWeightKg} onChange={(boxWeightKg) => setProduct({ ...product, boxWeightKg })} />
               <Field label="保质期天数" type="number" value={product.shelfLifeDays} onChange={(shelfLifeDays) => setProduct({ ...product, shelfLifeDays })} />
               <SelectField label="供应情况" value={product.status} onChange={(status) => setProduct({ ...product, status })} options={productSupplyStatusOptions} />
-              <div className="form-summary">系统换算：<strong>{n(product.boxWeightKg) > 0 ? boxRate(1000 / n(product.boxWeightKg)) : '-'}</strong> 箱/吨</div>
-              <div className="form-actions">
-                <button className="primary-button">{editingProductId ? '保存产品' : '新增产品'}</button>
-                <button className="secondary-button" type="button" onClick={() => setShowProductModal(false)}>取消</button>
-              </div>
-            </form>
+              <FormSummary>系统换算：<strong>{n(product.boxWeightKg) > 0 ? boxRate(1000 / n(product.boxWeightKg)) : '-'}</strong> 箱/吨</FormSummary>
+              <FormActions>
+                <Button type="submit" variant="primary">{editingProductId ? '保存产品' : '新增产品'}</Button>
+                <Button onClick={() => setShowProductModal(false)}>取消</Button>
+              </FormActions>
+            </FormGrid>
         </Modal>
         <Modal title={editingWarehouseId ? '编辑仓库 / 港口' : '新增仓库 / 港口'} open={showWarehouseModal} onClose={() => setShowWarehouseModal(false)}>
-          <form className="form-grid form-grid--compact" onSubmit={(event) => void saveWarehouse(event)}>
+          <FormGrid variant="compact" onSubmit={(event) => void saveWarehouse(event)}>
               <label className="field">
                 <span>仓库名称</span>
                 <input value={warehouseNameFromPort(warehouse.portName)} readOnly placeholder="填写港口后自动生成" />
@@ -219,18 +236,18 @@ export function MasterDataPage({
                 <input value={OWNED_WAREHOUSE_TYPE} readOnly />
               </label>
               <SelectField label="状态" value={warehouse.status} onChange={(status) => setWarehouse({ ...warehouse, status })} options={activeStatusOptions} />
-              <div className="form-actions">
-                <button className="primary-button">{editingWarehouseId ? '保存仓库' : '新增仓库'}</button>
-                <button className="secondary-button" type="button" onClick={() => setShowWarehouseModal(false)}>取消</button>
-              </div>
-            </form>
+              <FormActions>
+                <Button type="submit" variant="primary">{editingWarehouseId ? '保存仓库' : '新增仓库'}</Button>
+                <Button onClick={() => setShowWarehouseModal(false)}>取消</Button>
+              </FormActions>
+            </FormGrid>
         </Modal>
         {confirmDialog}
         <CollapsiblePanel
           title="产品规格列表"
           hint="箱数换算由单箱重量自动计算"
           defaultOpen
-          actions={<button className="primary-button" type="button" onClick={() => openProduct()}><Plus size={15} />新增产品</button>}
+          actions={<Button icon={<Plus size={15} />} variant="primary" onClick={() => openProduct()}>新增产品</Button>}
         >
           <DataTable rows={data.products as unknown as Record<string, unknown>[]} columns={[
             { key: 'name', title: '产品名称', render: (row) => editingProductId === row.id ? (
@@ -261,21 +278,21 @@ export function MasterDataPage({
               />
             ) : <SupplyBadge value={String(row.status)} /> },
             { key: 'action', title: '操作', render: (row) => editingProductId === row.id ? (
-              <span className="table-actions">
-                <button className="text-action" type="button" onClick={() => void saveProduct()}>保存</button>
-                <button className="text-action" type="button" onClick={() => setEditingProductId(null)}>取消</button>
-              </span>
+              <TableActions>
+                <TextAction onClick={() => void saveProduct()}>保存</TextAction>
+                <TextAction onClick={() => setEditingProductId(null)}>取消</TextAction>
+              </TableActions>
             ) : (
-              <span className="table-actions">
-                <button className="text-action" type="button" onClick={() => openProduct(row as unknown as Product)}><Edit3 size={13} />编辑</button>
-                <button className="text-action text-action--danger" type="button" onClick={() => void deleteProductRow(String(row.id))}><Trash2 size={13} />删除</button>
-              </span>
+              <TableActions>
+                <TextAction icon={<Edit3 size={13} />} onClick={() => openProduct(row as unknown as Product)}>编辑</TextAction>
+                <TextAction danger icon={<Trash2 size={13} />} onClick={() => void deleteProductRow(String(row.id))}>删除</TextAction>
+              </TableActions>
             ) },
           ]} />
         </CollapsiblePanel>
         <Panel
           title="我方仓库 / 港口列表"
-          actions={<button className="secondary-button" type="button" onClick={() => openWarehouse()}><Plus size={15} />新增仓库</button>}
+          actions={<Button icon={<Plus size={15} />} onClick={() => openWarehouse()}>新增仓库</Button>}
         >
             <DataTable rows={data.warehouses as unknown as Record<string, unknown>[]} columns={[
               { key: 'port', title: '港口', render: (row) => editingWarehouseId === row.id ? (
@@ -295,19 +312,19 @@ export function MasterDataPage({
                 />
               ) : <Badge value={String(row.status)} /> },
               { key: 'action', title: '操作', render: (row) => editingWarehouseId === row.id ? (
-                <span className="table-actions">
-                  <button className="text-action" type="button" onClick={() => void saveWarehouse()}>保存</button>
-                  <button className="text-action" type="button" onClick={() => setEditingWarehouseId(null)}>取消</button>
-                </span>
+                <TableActions>
+                  <TextAction onClick={() => void saveWarehouse()}>保存</TextAction>
+                  <TextAction onClick={() => setEditingWarehouseId(null)}>取消</TextAction>
+                </TableActions>
               ) : (
-                  <span className="table-actions">
-                    <button className="text-action" type="button" onClick={() => openWarehouse(row as unknown as WarehouseRow)}><Edit3 size={13} />编辑</button>
-                    <button className="text-action text-action--danger" type="button" onClick={() => void deleteWarehouseRow(String(row.id))}><Trash2 size={13} />删除</button>
-                  </span>
+                  <TableActions>
+                    <TextAction icon={<Edit3 size={13} />} onClick={() => openWarehouse(row as unknown as WarehouseRow)}>编辑</TextAction>
+                    <TextAction danger icon={<Trash2 size={13} />} onClick={() => void deleteWarehouseRow(String(row.id))}>删除</TextAction>
+                  </TableActions>
                 ) },
             ]} />
         </Panel>
-      </div>
+      </Stack>
     </Page>
   )
 }

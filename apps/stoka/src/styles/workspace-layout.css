@@ -301,14 +301,14 @@
   margin: 0 4px;
 }
 
-.inventory-import-summary,
-.inventory-import-errors {
+.form-summary--stats,
+.form-summary--errors {
   align-items: flex-start;
   flex-wrap: wrap;
   gap: 8px 14px;
 }
 
-.inventory-import-errors {
+.form-summary--errors {
   color: var(--color-danger);
 }
 

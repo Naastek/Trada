@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Download, Edit3, Plus, Save, Settings, Trash2, Upload, X } from 'lucide-react'
 import { AppData, CustomerPlanRow, CustomerPlanSaveResponse, CustomerPlanSplitTemplateRow, ForecastWarning, Product, User } from '../../types'
-import { deleteJson, downloadXlsx, patchJson, postJson, putJson, requestJson } from '../../api/client'
+import { deleteJson, downloadXlsx, patchJson, postJson, putJson } from '../../api/client'
 import {
   activeCustomers,
   activeWarehouses,
@@ -19,7 +19,30 @@ import {
   ton,
   warehouseName,
 } from '../../utils/format'
-import { ChoiceSelectControl, Page, Panel, Modal, DataTable, DateInput, Field, SelectField, Message, CustomerContextBar } from '../../components/Primitives'
+import {
+  Button,
+  Chip,
+  ChipList,
+  ChoiceSelectControl,
+  CustomerContextBar,
+  DataTable,
+  DateInput,
+  Field,
+  FormActions,
+  FormGrid,
+  FormSummary,
+  IconButton,
+  ImportForm,
+  Message,
+  Modal,
+  Page,
+  Panel,
+  RowActions,
+  SelectField,
+  Stack,
+  TextAction,
+  useXlsxImport,
+} from '../../components/Primitives'
 import { useConfirmDialog } from '../../hooks/useConfirmDialog'
 
 type PlanForm = {
@@ -48,11 +71,6 @@ type TemplateImportSummary = {
   templateCount: number
   overwriteTemplates: number
   errorRows: number
-}
-
-type TemplateImportPreview = {
-  summary: TemplateImportSummary
-  errors: Array<{ rowNumber: number; message: string }>
 }
 
 function monthEnd(date: string) {
@@ -141,14 +159,22 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
   const [templateId, setTemplateId] = useState('')
   const [message, setMessage] = useState('')
   const [showTemplateManager, setShowTemplateManager] = useState(false)
-  const [templateFile, setTemplateFile] = useState<File | null>(null)
-  const [templatePreview, setTemplatePreview] = useState<TemplateImportPreview | null>(null)
-  const [templateBusy, setTemplateBusy] = useState(false)
   const [editingPlan, setEditingPlan] = useState<EditablePlan | null>(null)
   const [busy, setBusy] = useState(false)
   const [showExpiredPlans, setShowExpiredPlans] = useState(false)
   const [forecastWarnings, setForecastWarnings] = useState<ForecastWarning[]>([])
   const { confirm, confirmDialog } = useConfirmDialog()
+  const templateFlow = useXlsxImport<TemplateImportSummary>({
+    previewEndpoint: () => splitTemplateEndpoint('/api/customer-plan-split-templates/import/preview'),
+    confirmEndpoint: () => splitTemplateEndpoint('/api/customer-plan-split-templates/import/confirm'),
+    previewErrorFallback: '模板预检失败',
+    confirmErrorFallback: '模板同步失败',
+    onMessage: setMessage,
+  })
+
+  function splitTemplateEndpoint(path: string) {
+    return `${path}?customerId=${encodeURIComponent(customerId)}`
+  }
   const product = data.products.find((row) => row.id === form.productId)
   const selectedCustomer = customerOptions.find((row) => row.id === customerId)
   const acceptedCoverageProducts = useMemo(() => {
@@ -391,7 +417,7 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
       return displayDateRange(row.planStartDate, row.planEndDate)
     }
     return (
-      <div className="split-detail-list">
+      <ChipList>
         <DateInput
           className="table-input"
           ariaLabel="编辑计划开始"
@@ -404,7 +430,7 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
           value={editingPlan.form.planEndDate}
           onChange={(planEndDate) => updateEditingPlanForm({ planEndDate })}
         />
-      </div>
+      </ChipList>
     )
   }
 
@@ -454,21 +480,21 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
   function editableSplits(row: CustomerPlanRow) {
     if (!isEditingPlan(row) || !editingPlan) {
       return (
-        <div className="split-detail-list">
+        <ChipList>
           {row.splits.map((split) => (
-            <span className="split-detail-chip" key={split.id}>
+            <Chip key={split.id}>
               {warehouseName(data, split.warehouseId)} +{ton(split.bufferExtraQtyTon)}
-            </span>
+            </Chip>
           ))}
-        </div>
+        </ChipList>
       )
     }
     return (
-      <div className="split-detail-list">
+      <ChipList>
         {editingPlan.splits.map((split) => {
           const label = warehouseName(data, split.warehouseId)
           return (
-            <label className="split-detail-chip" key={split.warehouseId}>
+            <Chip as="label" key={split.warehouseId}>
               <span>{label}</span>
               <input
                 className="table-input table-input--number"
@@ -477,10 +503,10 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
                 value={split.splitQtyTon}
                 onChange={(event) => updateEditingPlanSplit(split.warehouseId, event.target.value)}
               />
-            </label>
+            </Chip>
           )
         })}
-      </div>
+      </ChipList>
     )
   }
 
@@ -503,53 +529,14 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
     }
   }
 
-  function templateFormData() {
-    const body = new FormData()
-    if (templateFile) body.append('file', templateFile)
-    return body
-  }
-
-  function splitTemplateEndpoint(path: string) {
-    return `${path}?customerId=${encodeURIComponent(customerId)}`
-  }
-
-  async function previewTemplateImport(event: React.FormEvent) {
-    event.preventDefault()
-    if (!templateFile) return
-    setMessage('')
-    setTemplateBusy(true)
-    setTemplatePreview(null)
-    try {
-      setTemplatePreview(await requestJson<TemplateImportPreview>(splitTemplateEndpoint('/api/customer-plan-split-templates/import/preview'), {
-        method: 'POST',
-        body: templateFormData(),
-      }))
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : '模板预检失败')
-    } finally {
-      setTemplateBusy(false)
-    }
-  }
-
   async function confirmTemplateImport() {
-    if (!templateFile || !templatePreview || templatePreview.summary.errorRows > 0) return
-    if (!window.confirm(`确认同步 ${templatePreview.summary.templateCount} 个分摊模板？`)) return
-    setMessage('')
-    setTemplateBusy(true)
-    try {
-      const result = await requestJson<{ summary: TemplateImportSummary }>(splitTemplateEndpoint('/api/customer-plan-split-templates/import/confirm'), {
-        method: 'POST',
-        body: templateFormData(),
-      })
-      await reload()
-      setTemplateFile(null)
-      setTemplatePreview(null)
-      setMessage(`分摊模板已同步：模板 ${result.summary.templateCount} 个，覆盖 ${result.summary.overwriteTemplates} 个`)
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : '模板同步失败')
-    } finally {
-      setTemplateBusy(false)
-    }
+    if (!templateFlow.preview || templateFlow.preview.summary.errorRows > 0) return
+    if (!window.confirm(`确认同步 ${templateFlow.preview.summary.templateCount} 个分摊模板？`)) return
+    const result = await templateFlow.runConfirm<{ summary: TemplateImportSummary }>()
+    if (!result) return
+    await reload()
+    templateFlow.reset()
+    setMessage(`分摊模板已同步：模板 ${result.summary.templateCount} 个，覆盖 ${result.summary.overwriteTemplates} 个`)
   }
 
   async function downloadTemplate() {
@@ -578,10 +565,10 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
       title="计划录入"
       description="录入客户计划并直接拆到港口大仓，保存时同步提示远期库存预警。"
     >
-      <div className="stack">
+      <Stack>
         <Message value={message} />
         <Modal title="远期库存预警" open={forecastWarnings.length > 0} onClose={() => setForecastWarnings([])}>
-          <div className="stack stack--compact">
+          <Stack compact>
             <DataTable
               rows={forecastWarnings as unknown as Record<string, unknown>[]}
               empty="暂无预警"
@@ -593,80 +580,60 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
                 { key: 'action', title: '生产/船期安排建议', render: (row) => String(row.suggestedAction ?? '-') },
               ]}
             />
-            <div className="form-actions">
-              <button className="primary-button" type="button" onClick={() => setForecastWarnings([])}>知道了</button>
-            </div>
-          </div>
+            <FormActions>
+              <Button variant="primary" onClick={() => setForecastWarnings([])}>知道了</Button>
+            </FormActions>
+          </Stack>
         </Modal>
         <Modal title="分摊模板管理" open={showTemplateManager} onClose={() => setShowTemplateManager(false)}>
-          <div className="stack stack--compact">
+          <Stack compact>
             <DataTable
               rows={templateOptions as unknown as Record<string, unknown>[]}
               empty="当前客户暂无分摊模板"
               columns={[
                 { key: 'name', title: '模板名称', render: (row) => String(row.templateName ?? '') },
                 { key: 'lines', title: '大仓比例', render: (row) => (
-                  <div className="split-detail-list">
+                  <ChipList>
                     {(row as unknown as CustomerPlanSplitTemplateRow).lines.map((line) => (
-                      <span className="split-detail-chip" key={line.id}>
+                      <Chip key={line.id}>
                         {warehouseName(data, line.warehouseId)} {Number(line.splitRatioPct).toLocaleString('zh-CN', { maximumFractionDigits: 2 })}%
-                      </span>
+                      </Chip>
                     ))}
-                  </div>
+                  </ChipList>
                 ) },
                 { key: 'action', title: '操作', render: (row) => (
-                  <button className="text-action text-action--danger" type="button" onClick={() => void deleteTemplate(row as unknown as CustomerPlanSplitTemplateRow)}>
-                    <Trash2 size={13} />删除
-                  </button>
+                  <TextAction danger icon={<Trash2 size={13} />} onClick={() => void deleteTemplate(row as unknown as CustomerPlanSplitTemplateRow)}>
+                    删除
+                  </TextAction>
                 ) },
               ]}
             />
-            <form className="form-grid" onSubmit={(event) => void previewTemplateImport(event)}>
-              <label className="field">
-                <span>分摊模板文件</span>
-                <input
-                  type="file"
-                  accept=".xlsx"
-                  onChange={(event) => {
-                    setTemplateFile(event.target.files?.[0] ?? null)
-                    setTemplatePreview(null)
-                  }}
-                />
-              </label>
-              <div className="form-actions form-actions--inline">
-                <button className="secondary-button" type="button" onClick={() => void downloadTemplate()}><Download size={15} />下载模板</button>
-                <button className="secondary-button" type="submit" disabled={!templateFile || templateBusy}><Upload size={15} />预检上传</button>
-              </div>
-              <div className="form-summary">{templateFile ? templateFile.name : '请选择按当前客户分摊模板填写后的 XLSX 文件'}</div>
-              {templatePreview ? (
-                <div className="form-summary inventory-import-summary">
-                  <span>总行数：<strong>{templatePreview.summary.totalRows}</strong></span>
-                  <span>有效行：<strong>{templatePreview.summary.templateRows}</strong></span>
-                  <span>模板：<strong>{templatePreview.summary.templateCount}</strong></span>
-                  <span>覆盖：<strong>{templatePreview.summary.overwriteTemplates}</strong></span>
-                  <span>错误：<strong>{templatePreview.summary.errorRows}</strong></span>
-                </div>
-              ) : null}
-              {templatePreview?.errors.length ? (
-                <div className="form-summary inventory-import-errors">
-                  {templatePreview.errors.slice(0, 5).map((error) => (
-                    <span key={`${error.rowNumber}-${error.message}`}>第 {error.rowNumber} 行：{error.message}</span>
-                  ))}
-                </div>
-              ) : null}
-              <div className="form-actions">
-                <button
-                  className="primary-button"
-                  type="button"
-                  disabled={!templatePreview || templatePreview.summary.errorRows > 0 || templatePreview.summary.templateCount === 0 || templateBusy}
-                  onClick={() => void confirmTemplateImport()}
-                >
-                  确认同步
-                </button>
-                <button className="secondary-button" type="button" onClick={() => setShowTemplateManager(false)}>关闭</button>
-              </div>
-            </form>
-          </div>
+            <ImportForm
+              busy={templateFlow.busy}
+              confirmDisabled={!templateFlow.preview || templateFlow.preview.summary.errorRows > 0 || templateFlow.preview.summary.templateCount === 0}
+              errors={templateFlow.preview?.errors}
+              file={templateFlow.file}
+              fileLabel="分摊模板文件"
+              filePlaceholder="请选择按当前客户分摊模板填写后的 XLSX 文件"
+              previewIcon={<Upload size={15} />}
+              previewLabel="预检上传"
+              summary={templateFlow.preview ? [
+                { label: '总行数', value: templateFlow.preview.summary.totalRows },
+                { label: '有效行', value: templateFlow.preview.summary.templateRows },
+                { label: '模板', value: templateFlow.preview.summary.templateCount },
+                { label: '覆盖', value: templateFlow.preview.summary.overwriteTemplates },
+                { label: '错误', value: templateFlow.preview.summary.errorRows },
+              ] : null}
+              utilityActions={(
+                <Button icon={<Download size={15} />} onClick={() => void downloadTemplate()}>下载模板</Button>
+              )}
+              cancelLabel="关闭"
+              onCancel={() => setShowTemplateManager(false)}
+              onConfirm={() => void confirmTemplateImport()}
+              onFileSelect={templateFlow.selectFile}
+              onPreview={(event) => void templateFlow.runPreview(event)}
+            />
+          </Stack>
         </Modal>
         {confirmDialog}
         <CustomerContextBar
@@ -680,13 +647,13 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
             setForm((prev) => ({ ...prev, productId: customerProducts(data, nextCustomerId)[0]?.id ?? '' }))
           }}
           actions={(
-            <button className="secondary-button" type="button" disabled={!customerId} onClick={() => void saveDefaultCustomer()}>
-              <Save size={15} />设为默认客户
-            </button>
+            <Button disabled={!customerId} icon={<Save size={15} />} onClick={() => void saveDefaultCustomer()}>
+              设为默认客户
+            </Button>
           )}
         />
         <Panel title="新增计划" hint="每次录入一个客户的一个 SKU；选择分摊模板后会按整箱折算箱数，吨数跟随箱数调整">
-          <form className="form-grid" onSubmit={(event) => void submit(event)}>
+          <FormGrid onSubmit={(event) => void submit(event)}>
             <SelectField
               label="需求首选 SKU"
               required
@@ -695,9 +662,7 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
               options={productOptions.map((row) => ({ value: row.id, label: productLabel(row) }))}
               fieldClassName="field--wide"
             />
-            <div className="form-summary">
-              {substituteHelper}
-            </div>
+            <FormSummary>{substituteHelper}</FormSummary>
             <Field label="计划开始" required type="date" value={form.planStartDate} onChange={(planStartDate) => setForm({ ...form, planStartDate })} />
             <Field label="计划结束" required type="date" value={form.planEndDate} onChange={(planEndDate) => setForm({ ...form, planEndDate })} />
             <Field
@@ -718,21 +683,25 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
                 label: row.templateName,
               }))}
             />
-            <div className="form-actions form-actions--inline">
-              <button className="secondary-button" type="button" onClick={() => {
-                setTemplateFile(null)
-                setTemplatePreview(null)
-                setShowTemplateManager(true)
-              }}><Settings size={15} />管理分摊模板</button>
-            </div>
-            <div className="form-summary">
+            <FormActions inline>
+              <Button
+                icon={<Settings size={15} />}
+                onClick={() => {
+                  templateFlow.reset()
+                  setShowTemplateManager(true)
+                }}
+              >
+                管理分摊模板
+              </Button>
+            </FormActions>
+            <FormSummary>
               总箱数：<strong>{Number.isFinite(totalBoxes) ? totalBoxes.toLocaleString('zh-CN', { maximumFractionDigits: 3 }) : '-'}</strong>
               <span>已拆分 {ton(splitTotalQty)} 吨 / {splitTotalBoxes.toLocaleString('zh-CN')} 箱</span>
-            </div>
-            <div className="form-actions">
-              <button className="primary-button" type="submit"><Plus size={15} />保存客户计划</button>
-            </div>
-          </form>
+            </FormSummary>
+            <FormActions>
+              <Button icon={<Plus size={15} />} type="submit" variant="primary">保存客户计划</Button>
+            </FormActions>
+          </FormGrid>
         </Panel>
         <Panel title="大仓拆分" hint="客户计划直接拆到港口大仓；保存后会显示每个大仓放大量和总放大量">
           <DataTable
@@ -784,31 +753,23 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
                 const plan = row as unknown as CustomerPlanRow
                 if (isEditingPlan(plan)) {
                   return (
-                    <div className="row-actions">
-                      <button className="icon-button icon-button--light" type="button" title="保存计划" aria-label="保存计划" disabled={!canSaveEditingPlan || busy} onClick={() => void saveEditingPlan()}>
-                        <Save size={14} />
-                      </button>
-                      <button className="icon-button icon-button--light" type="button" title="取消编辑" aria-label="取消编辑" onClick={() => setEditingPlan(null)}>
-                        <X size={14} />
-                      </button>
-                    </div>
+                    <RowActions>
+                      <IconButton disabled={!canSaveEditingPlan || busy} icon={<Save size={14} />} label="保存计划" onClick={() => void saveEditingPlan()} />
+                      <IconButton icon={<X size={14} />} label="取消编辑" onClick={() => setEditingPlan(null)} />
+                    </RowActions>
                   )
                 }
                 return (
-                  <div className="row-actions">
-                    <button className="icon-button icon-button--light" type="button" title="编辑计划" aria-label="编辑计划" disabled={Boolean(editingPlan) || busy} onClick={() => startEditPlan(plan)}>
-                      <Edit3 size={14} />
-                    </button>
-                    <button className="icon-button icon-button--light" type="button" title="删除计划" aria-label="删除计划" disabled={busy} onClick={() => void deletePlan(plan)}>
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
+                  <RowActions>
+                    <IconButton disabled={Boolean(editingPlan) || busy} icon={<Edit3 size={14} />} label="编辑计划" onClick={() => startEditPlan(plan)} />
+                    <IconButton disabled={busy} icon={<Trash2 size={14} />} label="删除计划" onClick={() => void deletePlan(plan)} />
+                  </RowActions>
                 )
               } },
             ]}
           />
         </Panel>
-      </div>
+      </Stack>
     </Page>
   )
 }

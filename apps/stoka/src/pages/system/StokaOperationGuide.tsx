@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { BookOpen, FileText, Search } from 'lucide-react'
-import { Modal, ModalActions, Panel } from '../../components/Primitives'
+import { Button, Modal, ModalActions, Panel } from '../../components/Primitives'
 
 type GuideBlock = {
   title: string
@@ -144,8 +144,8 @@ const GUIDE_CHAPTERS: GuideChapter[] = [
         title: '页面用途',
         body: '供货总览是日常开会和追风险的首屏。它把客户计划、客户订单、库存和船期安排计算成周期覆盖结果。',
         bullets: [
-          '顶部摘要卡显示待补组合、需安排吨数、最近到仓截止、覆盖率和未处理预警。',
-          '摘要卡可点击下钻到对应周期明细，包括需求、缺口、预警、覆盖来源和仓库补货基准。',
+          '顶部供货状态摘要先给出本周期是否有风险、待安排吨数和最早入仓截止。',
+          '摘要里的缺口、补货吨数、覆盖率、需求和预警入口可点击下钻到对应周期明细。',
           '补货优先级表展示客户 + SKU + 目标仓 + 到仓截止的缺口行，适合直接推进补货安排。',
         ],
       },
@@ -468,10 +468,9 @@ export function StokaOperationGuideEntry() {
         title="Stoka 操作指南"
         hint="所有用户可查看"
         actions={(
-          <button className="primary-button" type="button" onClick={() => setOpen(true)}>
-            <BookOpen aria-hidden="true" size={15} />
+          <Button icon={<BookOpen aria-hidden="true" size={15} />} variant="primary" onClick={() => setOpen(true)}>
             打开操作指南
-          </button>
+          </Button>
         )}
       >
         <div className="stoka-guide-entry">
@@ -587,7 +586,7 @@ function StokaOperationGuideModal({ open, onClose }: { open: boolean; onClose: (
         </article>
       </div>
       <ModalActions align="end">
-        <button className="secondary-button" type="button" onClick={onClose}>关闭</button>
+        <Button onClick={onClose}>关闭</Button>
       </ModalActions>
     </Modal>
   )

@@ -3,7 +3,28 @@ import { Download, Pencil, Upload } from 'lucide-react'
 import { InventoryRow, Product, WarehouseRow, AppData } from '../../types'
 import { downloadXlsx, requestJson } from '../../api/client'
 import { n, ton, compactDateTime, inventoryStatusOptions, productName, formatWarehouseName, warehouseName, activeProducts, activeWarehouses, optionLabel, todayLocalDate } from '../../utils/format'
-import { Page, Panel, Modal, DataTable, TableFilterSelect, TableFilterChip, TableControlSummary, Message, StatGrid, type DataTableColumn } from '../../components/Primitives'
+import {
+  Button,
+  DataTable,
+  Field,
+  FormActions,
+  FormGrid,
+  FormSummary,
+  IconButton,
+  ImportForm,
+  Message,
+  Modal,
+  Page,
+  PageActions,
+  Panel,
+  Stack,
+  StatGrid,
+  TableControlSummary,
+  TableFilterChip,
+  TableFilterSelect,
+  useXlsxImport,
+  type DataTableColumn,
+} from '../../components/Primitives'
 import { filterAndSortInventoryRows, InventorySortField, InventoryTableFilters, InventoryTableSort } from '../../inventoryTable'
 import { createTableSortChips, moveTableSort, nextTableSort, removeTableSort, sameTableSortStack, tableSortLabelFromColumns } from '../../tableControls'
 import { Badge } from '../../components/Badge'
@@ -28,11 +49,6 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
     errorRows: number
   }
 
-  type InventoryImportPreview = {
-    summary: InventoryImportSummary
-    errors: Array<{ rowNumber: number; message: string }>
-  }
-
   type InventoryDisplayRow = {
     key: string
     id: string
@@ -51,13 +67,17 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
   const [filters, setFilters] = useState<InventoryTableFilters>({ warehouseId: '', productId: '', status: '' })
   const [sort, setSort] = useState<InventoryTableSort[]>(defaultInventorySorts)
   const [showImportModal, setShowImportModal] = useState(false)
-  const [importFile, setImportFile] = useState<File | null>(null)
-  const [importPreview, setImportPreview] = useState<InventoryImportPreview | null>(null)
-  const [importBusy, setImportBusy] = useState(false)
   const [editingRow, setEditingRow] = useState<InventoryDisplayRow | null>(null)
   const [editingOnHandQtyTon, setEditingOnHandQtyTon] = useState('')
   const [editingBusy, setEditingBusy] = useState(false)
   const [message, setMessage] = useState('')
+  const importFlow = useXlsxImport<InventoryImportSummary>({
+    previewEndpoint: () => '/api/inventories/import/preview',
+    confirmEndpoint: () => '/api/inventories/import/confirm',
+    previewErrorFallback: '库存数据预检失败',
+    confirmErrorFallback: '库存数据同步失败',
+    onMessage: setMessage,
+  })
   const warehouseOptions = activeWarehouses(data)
   const productOptions = activeProducts(data)
   const inventoryRows = useMemo<InventoryDisplayRow[]>(() => {
@@ -194,12 +214,6 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
     ? 'danger'
     : inventoryAttention.total > 0 ? 'warn' : 'ok'
 
-  function importFormData() {
-    const body = new FormData()
-    if (importFile) body.append('file', importFile)
-    return body
-  }
-
   function openInventoryEditor(row: InventoryDisplayRow) {
     setMessage('')
     setEditingRow(row)
@@ -245,45 +259,15 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
     }
   }
 
-  async function previewImport(event: React.FormEvent) {
-    event.preventDefault()
-    if (!importFile) return
-    setMessage('')
-    setImportBusy(true)
-    setImportPreview(null)
-    try {
-      const preview = await requestJson<InventoryImportPreview>('/api/inventories/import/preview', {
-        method: 'POST',
-        body: importFormData(),
-      })
-      setImportPreview(preview)
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : '库存数据预检失败')
-    } finally {
-      setImportBusy(false)
-    }
-  }
-
   async function confirmImport() {
-    if (!importFile || !importPreview || importPreview.summary.errorRows > 0) return
-    if (!window.confirm(`确认同步 ${importPreview.summary.updateRows} 条库存余量？`)) return
-    setMessage('')
-    setImportBusy(true)
-    try {
-      const result = await requestJson<{ summary: InventoryImportSummary }>('/api/inventories/import/confirm', {
-        method: 'POST',
-        body: importFormData(),
-      })
-      await reload()
-      setShowImportModal(false)
-      setImportFile(null)
-      setImportPreview(null)
-      setMessage(`库存数据已同步：更新 ${result.summary.updateRows} 条，清零 ${result.summary.zeroRows} 条`)
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : '库存数据同步失败')
-    } finally {
-      setImportBusy(false)
-    }
+    if (!importFlow.preview || importFlow.preview.summary.errorRows > 0) return
+    if (!window.confirm(`确认同步 ${importFlow.preview.summary.updateRows} 条库存余量？`)) return
+    const result = await importFlow.runConfirm<{ summary: InventoryImportSummary }>()
+    if (!result) return
+    await reload()
+    setShowImportModal(false)
+    importFlow.reset()
+    setMessage(`库存数据已同步：更新 ${result.summary.updateRows} 条，清零 ${result.summary.zeroRows} 条`)
   }
 
   async function downloadTemplate() {
@@ -353,15 +337,11 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
           key: 'actions',
           title: '操作',
           render: (row: Record<string, unknown>) => (
-            <button
-              className="icon-button icon-button--light"
-              type="button"
-              aria-label="编辑库存余量"
-              title="编辑库存余量"
+            <IconButton
+              icon={<Pencil size={15} />}
+              label="编辑库存余量"
               onClick={() => openInventoryEditor(row as unknown as InventoryDisplayRow)}
-            >
-              <Pencil size={15} />
-            </button>
+            />
           ),
         }]
       : []),
@@ -373,7 +353,7 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
       title="库存录入"
       description="维护各仓库 SKU 的账面库存；库存、分配和追溯仍按具体 SKU 记录。"
     >
-      <div className="stack">
+      <Stack>
         <StatGrid
           stats={[
             {
@@ -405,51 +385,27 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
         />
         <Message value={message} />
         <Modal title="上传库存数据" open={showImportModal} onClose={() => setShowImportModal(false)}>
-          <form className="form-grid" onSubmit={(event) => void previewImport(event)}>
-            <label className="field">
-              <span>已填写库存数据文件</span>
-              <input
-                type="file"
-                accept=".xlsx"
-                onChange={(event) => {
-                  setImportFile(event.target.files?.[0] ?? null)
-                  setImportPreview(null)
-                }}
-              />
-            </label>
-            <div className="form-summary">
-              {importFile ? importFile.name : '请选择按当前库存模板填写后的 XLSX 文件'}
-            </div>
-            {importPreview ? (
-              <div className="form-summary inventory-import-summary">
-                <span>总行数：<strong>{importPreview.summary.totalRows}</strong></span>
-                <span>更新：<strong>{importPreview.summary.updateRows}</strong></span>
-                <span>清零：<strong>{importPreview.summary.zeroRows}</strong></span>
-                <span>跳过：<strong>{importPreview.summary.skippedRows}</strong></span>
-                <span>缺少组合：<strong>{importPreview.summary.missingSystemRows}</strong></span>
-                <span>错误：<strong>{importPreview.summary.errorRows}</strong></span>
-              </div>
-            ) : null}
-            {importPreview?.errors.length ? (
-              <div className="form-summary inventory-import-errors">
-                {importPreview.errors.slice(0, 5).map((error) => (
-                  <span key={`${error.rowNumber}-${error.message}`}>第 {error.rowNumber} 行：{error.message}</span>
-                ))}
-              </div>
-            ) : null}
-            <div className="form-actions">
-              <button className="secondary-button" type="submit" disabled={!importFile || importBusy}>预检库存数据</button>
-              <button
-                className="primary-button"
-                type="button"
-                disabled={!importPreview || importPreview.summary.errorRows > 0 || importPreview.summary.updateRows === 0 || importBusy}
-                onClick={() => void confirmImport()}
-              >
-                确认同步
-              </button>
-              <button className="secondary-button" type="button" onClick={() => setShowImportModal(false)}>取消</button>
-            </div>
-          </form>
+          <ImportForm
+            busy={importFlow.busy}
+            confirmDisabled={!importFlow.preview || importFlow.preview.summary.errorRows > 0 || importFlow.preview.summary.updateRows === 0}
+            errors={importFlow.preview?.errors}
+            file={importFlow.file}
+            fileLabel="已填写库存数据文件"
+            filePlaceholder="请选择按当前库存模板填写后的 XLSX 文件"
+            previewLabel="预检库存数据"
+            summary={importFlow.preview ? [
+              { label: '总行数', value: importFlow.preview.summary.totalRows },
+              { label: '更新', value: importFlow.preview.summary.updateRows },
+              { label: '清零', value: importFlow.preview.summary.zeroRows },
+              { label: '跳过', value: importFlow.preview.summary.skippedRows },
+              { label: '缺少组合', value: importFlow.preview.summary.missingSystemRows },
+              { label: '错误', value: importFlow.preview.summary.errorRows },
+            ] : null}
+            onCancel={() => setShowImportModal(false)}
+            onConfirm={() => void confirmImport()}
+            onFileSelect={importFlow.selectFile}
+            onPreview={(event) => void importFlow.runPreview(event)}
+          />
         </Modal>
         <Modal title="编辑库存余量" open={Boolean(editingRow)} onClose={() => {
           if (editingBusy) return
@@ -457,15 +413,9 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
           setEditingOnHandQtyTon('')
         }}>
           {editingRow ? (
-            <form className="form-grid" onSubmit={(event) => void saveInventoryBalance(event)}>
-              <label className="field">
-                <span>仓库</span>
-                <input value={editingRow.warehouse_name} disabled readOnly />
-              </label>
-              <label className="field">
-                <span>产品</span>
-                <input value={editingRow.product_name} disabled readOnly />
-              </label>
+            <FormGrid onSubmit={(event) => void saveInventoryBalance(event)}>
+              <Field disabled label="仓库" value={editingRow.warehouse_name} onChange={() => undefined} />
+              <Field disabled label="产品" value={editingRow.product_name} onChange={() => undefined} />
               <label className="field">
                 <span>库存余量</span>
                 <input
@@ -477,15 +427,13 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
                   onChange={(event) => setEditingOnHandQtyTon(event.target.value)}
                 />
               </label>
-              <div className="form-summary">
+              <FormSummary>
                 <span>已分配：<strong>{ton(editingRow.allocated_qty_ton)}</strong></span>
                 <span>修改后保存会刷新本行更新时间。</span>
-              </div>
-              <div className="form-actions">
-                <button className="primary-button" disabled={editingBusy}>保存库存余量</button>
-                <button
-                  className="secondary-button"
-                  type="button"
+              </FormSummary>
+              <FormActions>
+                <Button disabled={editingBusy} type="submit" variant="primary">保存库存余量</Button>
+                <Button
                   disabled={editingBusy}
                   onClick={() => {
                     setEditingRow(null)
@@ -493,9 +441,9 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
                   }}
                 >
                   取消
-                </button>
-              </div>
-            </form>
+                </Button>
+              </FormActions>
+            </FormGrid>
           ) : null}
         </Modal>
         <div id="inventory-table-panel">
@@ -503,20 +451,22 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
             title="所有仓库 / 产品库存"
             hint={canEdit ? '库存以系统固定模板整体上传；缺行或空数量会报错，填 0 表示清零' : '当前账号仅可查看库存，不能修改'}
             actions={(
-              <div className="page-actions">
+              <PageActions>
                 {canEdit ? (
                   <>
-                    <button className="secondary-button" type="button" onClick={() => void downloadTemplate()}><Download size={15} />下载库存模板</button>
-                    <button className="secondary-button" type="button" onClick={() => {
-                      setImportFile(null)
-                      setImportPreview(null)
-                      setShowImportModal(true)
-                    }}><Upload size={15} />上传库存数据</button>
+                    <Button icon={<Download size={15} />} onClick={() => void downloadTemplate()}>下载库存模板</Button>
+                    <Button
+                      icon={<Upload size={15} />}
+                      onClick={() => {
+                        importFlow.reset()
+                        setShowImportModal(true)
+                      }}
+                    >
+                      上传库存数据
+                    </Button>
                   </>
                 ) : null}
-                <button
-                  className="secondary-button"
-                  type="button"
+                <Button
                   disabled={!hasInventoryControls}
                   onClick={() => {
                     setFilters({ warehouseId: '', productId: '', status: '' })
@@ -524,8 +474,8 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
                   }}
                 >
                   清除筛选
-                </button>
-              </div>
+                </Button>
+              </PageActions>
             )}
           >
           <DataTable
@@ -545,7 +495,7 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
           />
           </Panel>
         </div>
-      </div>
+      </Stack>
     </Page>
   )
 }

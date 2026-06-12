@@ -822,7 +822,8 @@ describe('App account management', () => {
 
     expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
 
-    await userEvent.selectOptions(screen.getByLabelText('默认客户'), 'CUST-002')
+    await userEvent.click(screen.getByRole('button', { name: '默认客户' }))
+    await userEvent.click(await screen.findByRole('option', { name: '正新鸡排' }))
     await userEvent.click(screen.getByRole('button', { name: '保存默认客户' }))
     await waitFor(() => {
       expect(requests).toContainEqual(expect.objectContaining({
@@ -1284,8 +1285,8 @@ describe('App account management', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
-    expect(screen.getByText('当前周期内有缺口的客户/SKU组合数，点击查看分别缺在哪个仓。')).toBeInTheDocument()
-    expect(screen.getByText('当前周期内需要供货的总吨数，点击查看客户、SKU、仓库和日期。')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '本周有 1 个缺口组合需要处理' })).toBeInTheDocument()
+    expect(screen.getByText('待安排 120 吨，最早 2026/05/08 前入仓。')).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: /未处理预警/ }))
 
@@ -1360,8 +1361,8 @@ describe('App account management', () => {
     expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
     expect(await screen.findByText('2026/05/18 前入仓')).toBeInTheDocument()
     expect(within(screen.getByRole('button', { name: /缺口组合/ })).getByText('0')).toBeInTheDocument()
-    expect(within(screen.getByRole('button', { name: /待安排补货/ })).getByText('0 吨')).toBeInTheDocument()
-    expect(within(screen.getByRole('button', { name: /最早入仓截止/ })).getByText('不断货')).toBeInTheDocument()
+    expect(within(screen.getByRole('button', { name: /补货吨数/ })).getByText('0 吨')).toBeInTheDocument()
+    expect(within(screen.getByRole('button', { name: /最早入仓截止/ })).getByText('无')).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: /缺口组合/ }))
 
