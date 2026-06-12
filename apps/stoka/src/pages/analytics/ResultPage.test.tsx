@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyData, type AppData } from '../../types'
@@ -109,5 +109,26 @@ describe('ResultPage', () => {
     })
 
     expect(screen.queryByRole('button', { name: /客户：塔斯汀/ })).not.toBeInTheDocument()
+  })
+
+  it('shows a display-only suggested production date from the editable lead days', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({ rows: [worklistRow] }))
+    const user = userEvent.setup()
+
+    render(<ResultPage data={data} onOpenTrend={vi.fn()} onOpenShipments={vi.fn()} />)
+
+    expect(await screen.findByRole('heading', { name: '补货建议' })).toBeInTheDocument()
+    const priorityTable = screen.getByRole('table', { name: '补货优先级' })
+    expect(within(priorityTable).getByRole('columnheader', { name: '建议生产时间' })).toBeInTheDocument()
+    expect(within(priorityTable).getByText('2026/05/08 开始安排')).toBeInTheDocument()
+
+    const leadDaysInput = screen.getByLabelText('生产提前期天数')
+    expect(leadDaysInput).toHaveValue(28)
+
+    await user.clear(leadDaysInput)
+    await user.type(leadDaysInput, '35')
+
+    expect(within(priorityTable).getByText('2026/05/01 开始安排')).toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 })

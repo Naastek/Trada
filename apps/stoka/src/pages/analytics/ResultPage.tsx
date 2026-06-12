@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { BarChart3, RefreshCw, Ship } from 'lucide-react'
 import { requestErrorMessage, requestJson } from '../../api/client'
-import { ChoiceSelectControl, DataTable, DateInput, Message, Page, Panel, StatGrid, TableControlSummary, TableFilterSelect, type TableFilterChip } from '../../components/Primitives'
+import { ChoiceSelectControl, DataTable, DateInput, Field, Message, Page, Panel, StatGrid, TableControlSummary, TableFilterSelect, type TableFilterChip } from '../../components/Primitives'
 import { EmptyState, ErrorState, Skeleton } from '../../components/states'
 import { useApi } from '../../hooks/useApi'
 import { moveTableSort, nextTableSort, removeTableSort, sameTableSortStack } from '../../tableControls'
@@ -60,6 +60,7 @@ type ShortageTableSort = {
 
 const defaultShortageSort: ShortageTableSort = { field: 'deadline', direction: 'asc' }
 const defaultShortageSorts: ShortageTableSort[] = [defaultShortageSort]
+const defaultProductionLeadDays = 28
 
 const shortageSortLabels: Record<ShortageSortField, string> = {
   deadline: '到仓截止',
@@ -160,6 +161,27 @@ function scrollToSection(id: string) {
   document.getElementById(id)?.scrollIntoView?.({ block: 'start' })
 }
 
+function addDays(date: string, days: number) {
+  const value = new Date(`${date}T00:00:00.000Z`)
+  if (Number.isNaN(value.getTime())) return ''
+  value.setUTCDate(value.getUTCDate() + days)
+  return value.toISOString().slice(0, 10)
+}
+
+function effectiveProductionLeadDays(value: string) {
+  const parsed = Number(value)
+  return Number.isInteger(parsed) && parsed >= 0 ? parsed : defaultProductionLeadDays
+}
+
+function suggestedProductionDate(deadline: string, leadDays: number) {
+  return addDays(deadline, -leadDays)
+}
+
+function suggestedProductionLabel(deadline: string, leadDays: number) {
+  const date = suggestedProductionDate(deadline, leadDays)
+  return date ? `${displayDate(date)} 开始安排` : '-'
+}
+
 const shortageStatusOptions = [
   { value: 'open', label: '未处理' },
   { value: 'in_progress', label: '处理中' },
@@ -206,10 +228,12 @@ export function ResultPage({
   const [worklistMessage, setWorklistMessage] = useState('')
   const [updatingShortageId, setUpdatingShortageId] = useState<string | null>(null)
   const [sort, setSort] = useState<ShortageTableSort[]>(defaultShortageSorts)
+  const [productionLeadDays, setProductionLeadDays] = useState(String(defaultProductionLeadDays))
   const { data: worklist, setData: setWorklist, loading, error, reload } = useApi<ShortageWorklistResponse>(
     `/api/shortage-worklist${queryString(filters, planModel)}`,
     emptyWorklist,
   )
+  const productionLeadDayCount = useMemo(() => effectiveProductionLeadDays(productionLeadDays), [productionLeadDays])
   const customerOptions = activeCustomers(data)
   const filteredWarehouses = activeWarehouses(data)
   const filteredProducts = filters.customerId ? customerProducts(data, filters.customerId) : activeProducts(data)
@@ -278,6 +302,10 @@ export function ResultPage({
 
   async function refreshWorklist() {
     await reload()
+  }
+
+  function updateProductionLeadDays(value: string) {
+    setProductionLeadDays(value.replace(/[^\d]/g, ''))
   }
 
   async function updateShortage(row: ShortageWorklistRow, patch: Partial<Pick<ShortageWorklistRow, 'status'>>) {
@@ -378,6 +406,12 @@ export function ResultPage({
             hint={urgent ? `${urgent.customerName} / ${urgent.productName} ${displayDate(urgent.demandDate)} 前入仓 · 点行查看原因` : '点行查看原因'}
             actions={(
               <div className="page-actions">
+                <Field
+                  label="生产提前期天数"
+                  type="number"
+                  value={productionLeadDays}
+                  onChange={updateProductionLeadDays}
+                />
                 <button
                   className="secondary-button"
                   type="button"
@@ -428,6 +462,11 @@ export function ResultPage({
                     </div>
                   ),
                   render: (row) => `${displayDate(row.demandDate)} 前入仓`,
+                },
+                {
+                  key: 'productionDate',
+                  title: '建议生产时间',
+                  render: (row) => suggestedProductionLabel(String(row.demandDate ?? ''), productionLeadDayCount),
                 },
                 {
                   key: 'customer',
@@ -530,12 +569,13 @@ export function ResultPage({
             >
               <div className="drawer-metrics">
                 <div><span>到仓截止</span><strong>{displayDate(selected.demandDate)}</strong></div>
+                <div><span>建议生产</span><strong>{suggestedProductionLabel(selected.demandDate, productionLeadDayCount)}</strong></div>
                 <div><span>需安排</span><strong>{ton(selected.shortageQtyTon)} 吨</strong></div>
                 <div><span>应供量</span><strong>{ton(selected.requiredQtyTon)} 吨</strong></div>
                 <div><span>已覆盖</span><strong>{ton(selected.allocatedQtyTon)} 吨</strong></div>
                 <div><span>状态</span><strong>{shortageStatusLabel(selected.status)}</strong></div>
               </div>
-              <p className="muted">预计入仓日期必须不晚于 {displayDate(selected.demandDate)}。{selected.reason} · {selected.suggestedAction}</p>
+              <p className="muted">预计入仓日期必须不晚于 {displayDate(selected.demandDate)}；建议生产时间按当前页面提前期倒推，仅用于显示。{selected.reason} · {selected.suggestedAction}</p>
             </Panel>
             {drillLoading ? <Skeleton label="解释区加载中" /> : null}
             {drillError ? <ErrorState message={drillError} /> : null}
