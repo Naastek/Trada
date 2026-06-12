@@ -254,24 +254,25 @@ export function resolveDocument(
   const deliveryServiceCompanyName = deliveryServiceCompany?.name ?? ''
   const resolvedSignatureLayers = normalizeSignatureLayers(signatureLayers)
   const draftLineItems = getDraftLineItemSource(draft).slice(0, DOCUMENT_DETAIL_LINE_COUNT)
-  const shouldSplitDeliveryDocuments = draftLineItems.some(hasLineDeliveryOverride)
+  const deliveryLineEntries = draftLineItems
+    .map((lineItem, index) => ({
+      lineItem,
+      resolvedLineItem: deliveryLineItems[index] ?? emptyLineItem(),
+    }))
+    .filter(({ lineItem, resolvedLineItem }) => hasDeliveryLineContent(lineItem, resolvedLineItem))
+  const shouldSplitDeliveryDocuments =
+    deliveryLineEntries.length > 1 || deliveryLineEntries.some(({ lineItem }) => hasLineDeliveryOverride(lineItem))
   const splitDeliveryDocuments = shouldSplitDeliveryDocuments
-    ? draftLineItems
-        .map((lineItem, index) => ({
-          lineItem,
-          resolvedLineItem: deliveryLineItems[index] ?? emptyLineItem(),
-        }))
-        .filter(({ lineItem, resolvedLineItem }) => hasDeliveryLineContent(lineItem, resolvedLineItem))
-        .map(({ lineItem, resolvedLineItem }) =>
-          createDeliveryDocument({
-            customerName: customer?.name ?? '',
-            deliveryServiceCompanyName,
-            draft,
-            lineItems: [resolvedLineItem],
-            lineOverride: lineItem,
-            signatureLayers: resolvedSignatureLayers,
-          }),
-        )
+    ? deliveryLineEntries.map(({ lineItem, resolvedLineItem }) =>
+        createDeliveryDocument({
+          customerName: customer?.name ?? '',
+          deliveryServiceCompanyName,
+          draft,
+          lineItems: [resolvedLineItem],
+          lineOverride: lineItem,
+          signatureLayers: resolvedSignatureLayers,
+        }),
+      )
     : []
   const legacyDeliveryDocument = createDeliveryDocument({
     customerName: customer?.name ?? '',

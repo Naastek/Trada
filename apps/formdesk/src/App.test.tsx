@@ -1994,6 +1994,60 @@ describe('App', () => {
     expect(deliveryBodies.map((body) => body.deliveryIndex)).toEqual([0, 1])
   })
 
+  it('splits shared-delivery multi-vehicle details into separate delivery previews', async () => {
+    const { container } = render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+
+    await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
+    await userEvent.selectOptions(screen.getByLabelText('客户'), 'customer-tastient')
+    await userEvent.selectOptions(screen.getByLabelText('产品'), 'product-butter')
+    await userEvent.selectOptions(screen.getByLabelText('合同编号'), 'UP-2026-001')
+    await userEvent.clear(screen.getByLabelText('提货仓'))
+    await userEvent.type(screen.getByLabelText('提货仓'), '重庆')
+    await userEvent.clear(screen.getByLabelText('收货仓'))
+    await userEvent.type(screen.getByLabelText('收货仓'), '西安')
+    await userEvent.clear(screen.getByLabelText('接收人'))
+    await userEvent.type(screen.getByLabelText('接收人'), '刘亚彬')
+    await userEvent.clear(screen.getByLabelText('接收电话'))
+    await userEvent.type(screen.getByLabelText('接收电话'), '13592511662')
+
+    fireEvent.change(screen.getByLabelText('第1车原文识别'), {
+      target: {
+        value: `提货日期：2026/06/13
+车号：陕B3217挂
+车型：13米高栏
+装运数量：1500件
+司机姓名：温永杰
+电话：13514729809
+备注：随货coa`,
+      },
+    })
+    fireEvent.change(screen.getByLabelText('第2车原文识别'), {
+      target: {
+        value: `提货日期：2026/06/13
+车号：豫K02272
+车型：6.8米高栏
+装运数量：700件
+司机姓名：崔斯睿
+电话：15503919013
+备注：随货coa`,
+      },
+    })
+    await userEvent.click(screen.getByRole('button', { name: '识别填入' }))
+
+    await waitFor(() => {
+      expect(container.querySelectorAll('.paper-sheet.delivery-sheet')).toHaveLength(2)
+    })
+
+    const deliverySheets = Array.from(container.querySelectorAll('.paper-sheet.delivery-sheet'))
+
+    expect(deliverySheets[0]).toHaveTextContent('陕B3217挂')
+    expect(deliverySheets[0]).toHaveTextContent('1500')
+    expect(deliverySheets[0]).not.toHaveTextContent('豫K02272')
+    expect(deliverySheets[1]).toHaveTextContent('豫K02272')
+    expect(deliverySheets[1]).toHaveTextContent('700')
+  })
+
   it('adjusts arrival date from the pickup date offset controls and reverse-syncs manual edits', async () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })

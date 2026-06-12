@@ -206,9 +206,60 @@ describe('resolveDocument', () => {
       sealNumber: '一号封',
       pickupNotes: '第一车备注',
     })
-    expect(resolved.deliveryDocument.lineItems[1]).toMatchObject({
+    expect(resolved.deliveryDocuments[1].lineItems[0]).toMatchObject({
       sealNumber: '二号封',
       pickupNotes: '第二车备注',
+    })
+  })
+
+  it('splits delivery documents for each loaded vehicle even when delivery fields are shared', () => {
+    const resolved = resolveDocument(bootstrap, {
+      ...draft,
+      destinationName: '西安',
+      receiverWarehouseName: '西安仓',
+      receiverName: '刘亚彬',
+      receiverPhone: '13592511662',
+      receiverAddress: '陕西省咸阳市泾阳县王桥镇鑫康现代农业园区',
+      lineItems: [
+        {
+          ...draft.lineItems[0],
+          vehicleNumber: '陕B3217挂',
+          driverName: '温永杰',
+          driverPhone: '13514729809',
+          pickupTonnage: '24吨',
+          deliveryTonnage: '24吨',
+          pickupQuantity: '1500',
+          deliveryQuantity: '1500',
+          shipmentQuantity: '1500',
+          pickupNotes: '随货coa',
+        },
+        {
+          ...draft.lineItems[0],
+          vehicleNumber: '豫K02272',
+          vehicleType: '6.8米高栏',
+          driverName: '崔斯睿',
+          driverPhone: '15503919013',
+          pickupTonnage: '11.2吨',
+          deliveryTonnage: '11.2吨',
+          pickupQuantity: '700',
+          deliveryQuantity: '700',
+          shipmentQuantity: '700',
+          pickupNotes: '随货coa',
+        },
+      ],
+    })
+
+    expect(resolved.deliveryDocuments).toHaveLength(2)
+    expect(resolved.deliveryDocuments.map((document) => document.receiverWarehouseName)).toEqual(['西安仓', '西安仓'])
+    expect(resolved.deliveryDocuments.map((document) => document.totalShipmentQuantity)).toEqual(['1500', '700'])
+    expect(resolved.deliveryDocuments[0].lineItems[0]).toMatchObject({
+      vehicleNumber: '陕B3217挂',
+      deliveryQuantity: '1500',
+    })
+    expect(resolved.deliveryDocuments[0].lineItems[1].productName).toBe('/')
+    expect(resolved.deliveryDocuments[1].lineItems[0]).toMatchObject({
+      vehicleNumber: '豫K02272',
+      deliveryQuantity: '700',
     })
   })
 

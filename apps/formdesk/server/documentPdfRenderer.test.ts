@@ -285,15 +285,25 @@ describe('buildDocumentHtml', () => {
         },
       ],
     })
-    const deliveryHtml = buildDocumentHtml(resolved, 'delivery')
-    const detailHtml = deliveryHtml.slice(deliveryHtml.lastIndexOf('<section class="delivery-sheet__detail-wrap">'))
-    const firstDetailRow = detailHtml.match(/<tr>\s*<td>1<\/td>([\s\S]*?)<\/tr>/)?.[1] ?? ''
-    const secondDetailRow = detailHtml.match(/<tr>\s*<td>2<\/td>([\s\S]*?)<\/tr>/)?.[1] ?? ''
+    const firstDeliveryHtml = buildDocumentHtml(
+      { ...resolved, deliveryDocument: resolved.deliveryDocuments[0] },
+      'delivery',
+    )
+    const secondDeliveryHtml = buildDocumentHtml(
+      { ...resolved, deliveryDocument: resolved.deliveryDocuments[1] },
+      'delivery',
+    )
+    const firstDetailHtml = firstDeliveryHtml.slice(firstDeliveryHtml.lastIndexOf('<section class="delivery-sheet__detail-wrap">'))
+    const secondDetailHtml = secondDeliveryHtml.slice(secondDeliveryHtml.lastIndexOf('<section class="delivery-sheet__detail-wrap">'))
+    const firstDetailRow = firstDetailHtml.match(/<tr>\s*<td>1<\/td>([\s\S]*?)<\/tr>/)?.[1] ?? ''
+    const firstSheetSecondDetailRow = firstDetailHtml.match(/<tr>\s*<td>2<\/td>([\s\S]*?)<\/tr>/)?.[1] ?? ''
+    const secondDetailRow = secondDetailHtml.match(/<tr>\s*<td>1<\/td>([\s\S]*?)<\/tr>/)?.[1] ?? ''
 
     expect(firstDetailRow).toContain('一号封')
     expect(firstDetailRow).toContain('第一车备注')
     expect(firstDetailRow).not.toContain('全局封号')
     expect(firstDetailRow).not.toContain('全局备注')
+    expect(firstSheetSecondDetailRow).not.toContain('二号封')
     expect(secondDetailRow).toContain('二号封')
     expect(secondDetailRow).toContain('第二车备注')
   })
