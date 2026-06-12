@@ -3,7 +3,7 @@ import { RefreshCw } from 'lucide-react'
 import { requestJson } from '../../api/client'
 import { AppData } from '../../types'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
-import { activeCustomers, activeProducts, activeWarehouses, displayDate, n, productName, todayLocalDate, ton, warehouseName } from '../../utils/format'
+import { activeProducts, activeWarehouses, displayDate, n, productName, todayLocalDate, ton, warehouseName } from '../../utils/format'
 import { Page, Panel, DataTable, Field, SelectField, Message, SegmentedControl, StatGrid } from '../../components/Primitives'
 import type { CoverageContext } from '../workbench/CoverageBoardPage'
 
@@ -216,7 +216,6 @@ function scrollToSection(id: string) {
 
 export function InventoryTimelinePage({ data, initialContext, planModel = DEFAULT_PLAN_MODEL }: { data: AppData; initialContext: CoverageContext; planModel?: PlanModel }) {
   const defaultProductId = initialContext.productId ?? data.products.find((row) => row.status === 'active')?.id ?? ''
-  const [customerId, setCustomerId] = useState(initialContext.customerId ?? '')
   const [warehouseId, setWarehouseId] = useState(initialContext.warehouseId ?? '')
   const [productId, setProductId] = useState(defaultProductId)
   const [from, setFrom] = useState(initialContext.from ?? todayLocalDate())
@@ -225,7 +224,6 @@ export function InventoryTimelinePage({ data, initialContext, planModel = DEFAUL
   const [trendTableMode, setTrendTableMode] = useState<TrendTableMode>('day')
   const [activePointIndex, setActivePointIndex] = useState<number | null>(null)
   const [message, setMessage] = useState('')
-  const customerOptions = activeCustomers(data)
   const productOptions = activeProducts(data)
   const warehouseOptions = activeWarehouses(data)
   const chartScale = useMemo(() => {
@@ -358,7 +356,6 @@ export function InventoryTimelinePage({ data, initialContext, planModel = DEFAUL
     setMessage('')
     try {
       const params = new URLSearchParams({ productId, from, to, planModel })
-      if (customerId) params.set('customerId', customerId)
       if (warehouseId) params.set('warehouseId', warehouseId)
       setTrend(await requestJson<TrendResponse>(`/api/inspection/sku-trend?${params}`))
     } catch (error) {
@@ -373,10 +370,9 @@ export function InventoryTimelinePage({ data, initialContext, planModel = DEFAUL
   useEffect(() => {
     void loadTrend()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [productId, customerId, warehouseId, from, to, planModel])
+  }, [productId, warehouseId, from, to, planModel])
 
   useEffect(() => {
-    setCustomerId(initialContext.customerId ?? '')
     setWarehouseId(initialContext.warehouseId ?? '')
     setProductId(initialContext.productId ?? defaultProductId)
     setFrom(initialContext.from ?? todayLocalDate())
@@ -429,22 +425,16 @@ export function InventoryTimelinePage({ data, initialContext, planModel = DEFAUL
         <Panel title="筛选条件" hint="调整筛选后自动刷新走势">
           <div className="form-grid">
             <SelectField
-              label="客户"
-              value={customerId}
-              onChange={setCustomerId}
-              options={customerOptions.map((row) => ({ value: row.id, label: row.customer_name }))}
+              label="SKU"
+              value={productId}
+              onChange={setProductId}
+              options={productOptions.map((row) => ({ value: row.id, label: row.product_name }))}
             />
             <SelectField
               label="港口大仓"
               value={warehouseId}
               onChange={setWarehouseId}
               options={warehouseOptions.map((row) => ({ value: row.id, label: warehouseName(data, row.id) }))}
-            />
-            <SelectField
-              label="SKU"
-              value={productId}
-              onChange={setProductId}
-              options={productOptions.map((row) => ({ value: row.id, label: row.product_name }))}
             />
             <Field label="开始日期" type="date" value={from} onChange={setFrom} />
             <Field label="结束日期" type="date" value={to} onChange={setTo} />

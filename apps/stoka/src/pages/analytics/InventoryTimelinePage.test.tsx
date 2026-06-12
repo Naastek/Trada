@@ -1,5 +1,4 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyData } from '../../types'
 import { InventoryTimelinePage } from './InventoryTimelinePage'
@@ -151,13 +150,12 @@ describe('InventoryTimelinePage', () => {
     expect(within(table).getByText('22.000')).toBeInTheDocument()
   })
 
-  it('keeps the selected SKU when the customer filter is cleared', async () => {
-    const user = userEvent.setup()
+  it('renders SKU and warehouse filters without applying customer context', async () => {
     const requests: string[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       requests.push(String(input))
       return jsonResponse({
-        productId: 'SKU-002',
+        productId: 'SKU-001',
         customerId: null,
         warehouseId: null,
         from: '2026-06-01',
@@ -192,24 +190,14 @@ describe('InventoryTimelinePage', () => {
     )
 
     await waitFor(() => {
-      expect(requests.some((url) => url.includes('productId=SKU-001') && url.includes('customerId=CUST-001'))).toBe(true)
-    })
-
-    await user.click(screen.getByRole('button', { name: '选择SKU' }))
-    await user.click(within(screen.getByRole('group', { name: 'SKU选项' })).getByRole('option', { name: '裹粉' }))
-
-    await waitFor(() => {
-      expect(requests.some((url) => url.includes('productId=SKU-002') && url.includes('customerId=CUST-001'))).toBe(true)
-    })
-
-    await user.click(screen.getByRole('button', { name: '选择客户' }))
-    await user.click(within(screen.getByRole('group', { name: '客户选项' })).getByRole('option', { name: '请选择' }))
-
-    await waitFor(() => {
       const latestTrendRequest = requests.filter((url) => url.includes('/api/inspection/sku-trend')).at(-1) ?? ''
-      expect(latestTrendRequest).toContain('productId=SKU-002')
+      expect(latestTrendRequest).toContain('productId=SKU-001')
       expect(latestTrendRequest).not.toContain('customerId=')
     })
+
+    expect(screen.queryByRole('button', { name: '选择客户' })).not.toBeInTheDocument()
+    const filterLabels = Array.from(document.querySelectorAll('.form-grid > .field > span')).map((node) => node.textContent)
+    expect(filterLabels).toEqual(['SKU', '港口大仓', '开始日期', '结束日期'])
   })
 })
 
