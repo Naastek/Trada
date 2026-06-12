@@ -121,6 +121,7 @@ type ProductCustomerBindingRow = {
 type CellAccumulator = {
   openingBalanceQty: number
   inboundQty: number
+  inboundEvents: Map<string, number>
   customerOrderQty: number
   plannedQty: number
   bufferedPlannedQty: number
@@ -128,6 +129,8 @@ type CellAccumulator = {
   projectedDemandQty: number
   shortageQty: number
   projectedBalanceQty: number
+  intraPeriodLowestBalanceQty: number
+  intraPeriodStockoutDate: string | null
   openAlertCount: number
   alertRiskLevel: RiskLevel | null
   shortageRiskLevel: RiskLevel | null
@@ -141,10 +144,19 @@ type RowAccumulator = RowMeta & {
   currentInventoryQty: number
   dailyConsumptionQty: number
   cells: Record<string, CellAccumulator>
+  dailyInboundQty: Map<string, number>
+  dailyDemandQty: Map<string, number>
   lowestProjectedBalanceQty: number
   earliestRiskDate: string | null
   nearestRiskLevel: RiskLevel | null
   hasRisk: boolean
+}
+
+// 周粒度下整周轧差会掩盖“出库日早于到货日”的透支；逐日走余额才能暴露这种断供
+const INTRA_PERIOD_STOCKOUT_EPSILON = 0.0005
+
+function addDailyQty(bucket: Map<string, number>, date: string, qty: number) {
+  bucket.set(date, (bucket.get(date) ?? 0) + qty)
 }
 
 const riskRank: Record<RiskLevel, number> = { P0: 0, P1: 1, P2: 2, P3: 3 }
@@ -250,6 +262,7 @@ function emptyCell(): CellAccumulator {
   return {
     openingBalanceQty: 0,
     inboundQty: 0,
+    inboundEvents: new Map(),
     customerOrderQty: 0,
     plannedQty: 0,
     bufferedPlannedQty: 0,
@@ -257,6 +270,8 @@ function emptyCell(): CellAccumulator {
     projectedDemandQty: 0,
     shortageQty: 0,
     projectedBalanceQty: 0,
+    intraPeriodLowestBalanceQty: 0,
+    intraPeriodStockoutDate: null,
     openAlertCount: 0,
     alertRiskLevel: null,
     shortageRiskLevel: null,
@@ -278,8 +293,9 @@ function minRiskLevel(left: RiskLevel | null, right: RiskLevel | null): RiskLeve
 }
 
 function statusFromCell(cell: CellAccumulator): MatrixStatus {
-  // 期末余量为负即断供，优先级最高，保持与汇总“最早断货”口径一致
-  if (cell.projectedBalanceQty < 0) return 'missing'
+  // 期末余量为负即断供，优先级最高，保持与汇总“最早断货”口径一致；
+  // 周期内任一日透支（如出库日早于到货日）同样按断供处理
+  if (cell.projectedBalanceQty < 0 || cell.intraPeriodStockoutDate) return 'missing'
   if (cell.shortageQty > 0) {
     if (cell.shortageRiskLevel === 'P0') return 'missing'
     if (cell.shortageRiskLevel === 'P1') return 'critical'
@@ -306,6 +322,11 @@ function publicCell(cell: CellAccumulator, period: FullMatrixPeriod) {
     periodEnd: period.end,
     openingBalanceQtyTon: toFixedTon(cell.openingBalanceQty),
     inboundQtyTon: toFixedTon(cell.inboundQty),
+    inboundEvents: [...cell.inboundEvents.entries()]
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([date, qty]) => ({ date, qtyTon: toFixedTon(qty) })),
+    intraPeriodLowestBalanceQtyTon: toFixedTon(cell.intraPeriodLowestBalanceQty),
+    intraPeriodStockoutDate: cell.intraPeriodStockoutDate,
     customerOrderQtyTon: toFixedTon(cell.customerOrderQty),
     actualPickupQtyTon: toFixedTon(cell.customerOrderQty),
     plannedQtyTon: toFixedTon(cell.plannedQty),
@@ -658,6 +679,8 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
       currentInventoryQty: 0,
       dailyConsumptionQty: 0,
       cells,
+      dailyInboundQty: new Map(),
+      dailyDemandQty: new Map(),
       lowestProjectedBalanceQty: 0,
       earliestRiskDate: null,
       nearestRiskLevel: null,
@@ -895,19 +918,26 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
       })
       row.cells[periodKey].plannedQty += splitShare
       row.cells[periodKey].bufferedPlannedQty += bufferedShare
+      addDailyQty(row.dailyDemandQty, date, splitShare)
     },
   })
 
   for (const order of orders.rows) {
     const periodKey = periodKeyForDate(order.event_date, periods)
     if (!periodKey) continue
-    ensureRow(order).cells[periodKey].customerOrderQty += toNumber(order.qty)
+    const row = ensureRow(order)
+    row.cells[periodKey].customerOrderQty += toNumber(order.qty)
+    addDailyQty(row.dailyDemandQty, dateOnly(order.event_date), toNumber(order.qty))
   }
 
   for (const inbound of inbounds.rows) {
     const periodKey = periodKeyForDate(inbound.event_date, periods)
     if (!periodKey) continue
-    ensureRow(inbound).cells[periodKey].inboundQty += toNumber(inbound.qty)
+    const row = ensureRow(inbound)
+    const inboundDate = dateOnly(inbound.event_date)
+    row.cells[periodKey].inboundQty += toNumber(inbound.qty)
+    addDailyQty(row.cells[periodKey].inboundEvents, inboundDate, toNumber(inbound.qty))
+    addDailyQty(row.dailyInboundQty, inboundDate, toNumber(inbound.qty))
   }
 
   for (const shortage of shortages.rows) {
@@ -967,6 +997,20 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
       cell.openingBalanceQty = balance
       const uncoveredPlannedQty = cell.plannedQty
       const projectedDemandQty = cell.customerOrderQty + uncoveredPlannedQty
+
+      // 周期内逐日走余额：同一周先出库后到货时，整周轧差为正也可能在某天透支
+      let intraBalance = balance
+      let intraLowestBalance = balance
+      let intraStockoutDate: string | null = null
+      for (let day = period.start; day <= period.end; day = addDays(day, 1)) {
+        intraBalance += row.dailyInboundQty.get(day) ?? 0
+        intraBalance -= row.dailyDemandQty.get(day) ?? 0
+        if (intraBalance < intraLowestBalance) intraLowestBalance = intraBalance
+        if (intraBalance < -INTRA_PERIOD_STOCKOUT_EPSILON && !intraStockoutDate) intraStockoutDate = day
+      }
+      cell.intraPeriodLowestBalanceQty = intraLowestBalance
+      cell.intraPeriodStockoutDate = intraStockoutDate
+
       balance += cell.inboundQty
       balance -= projectedDemandQty
       cell.uncoveredPlannedQty = uncoveredPlannedQty
@@ -975,7 +1019,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
       cell.runwayDays = row.dailyConsumptionQty > 0 ? balance / row.dailyConsumptionQty : null
       cell.riskLevel = minRiskLevel(
         minRiskLevel(cell.shortageRiskLevel, cell.alertRiskLevel),
-        balance < 0 ? 'P1' : null,
+        balance < 0 || cell.intraPeriodStockoutDate ? 'P1' : null,
       )
       cell.status = statusFromCell(cell)
 
@@ -983,7 +1027,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
         row.lowestProjectedBalanceQty = cell.projectedBalanceQty
       }
       if ((cell.riskLevel || cell.status === 'critical' || cell.status === 'missing') && !row.earliestRiskDate) {
-        row.earliestRiskDate = period.start
+        row.earliestRiskDate = cell.intraPeriodStockoutDate ?? period.start
       }
       row.nearestRiskLevel = minRiskLevel(row.nearestRiskLevel, cell.riskLevel)
       if (cell.riskLevel || cell.status === 'critical' || cell.status === 'missing' || cell.shortageQty > 0 || cell.openAlertCount > 0) {
@@ -1037,7 +1081,10 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
       openAlertCount,
       lowestProjectedBalanceQtyTon: lowestProjected === null ? null : toFixedTon(lowestProjected),
       earliestStockoutDate: visibleRows
-        .flatMap((row) => periods.filter((period) => row.cells[period.key].projectedBalanceQty < 0).map((period) => period.start))
+        .flatMap((row) => periods.flatMap((period) => {
+          const cell = row.cells[period.key]
+          return cell.intraPeriodStockoutDate ? [cell.intraPeriodStockoutDate] : []
+        }))
         .sort()[0] ?? null,
     },
     rows: visibleRows.map((row) => ({

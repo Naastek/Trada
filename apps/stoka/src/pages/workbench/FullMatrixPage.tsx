@@ -40,6 +40,11 @@ type FullMatrixPeriod = {
   end: string
 }
 
+type FullMatrixInboundEvent = {
+  date: string
+  qtyTon: string
+}
+
 type FullMatrixCell = {
   periodKey: string
   periodLabel: string
@@ -47,6 +52,9 @@ type FullMatrixCell = {
   periodEnd: string
   openingBalanceQtyTon: string
   inboundQtyTon: string
+  inboundEvents?: FullMatrixInboundEvent[]
+  intraPeriodLowestBalanceQtyTon?: string
+  intraPeriodStockoutDate?: string | null
   customerOrderQtyTon: string
   actualPickupQtyTon: string
   plannedQtyTon: string
@@ -250,7 +258,24 @@ function statusLabel(status: MatrixCardStatus) {
   }[status]
 }
 
-const LEGEND_STATUSES: MatrixCardStatus[] = ['ok', 'risk', 'critical', 'missing']
+// 与服务端 statusFromCell 的折叠标准保持一致，悬停图例可见
+const LEGEND_DEFINITIONS: Array<{ status: MatrixCardStatus; standard: string }> = [
+  { status: 'ok', standard: '周期内逐日余量与期末余量都不为负，没有缺口和未处理预警，库存可撑超过 30 天（或暂无消耗数据）。' },
+  { status: 'risk', standard: '存在 P2/P3 级补货缺口或预警，或库存可撑天数不足 30 天。' },
+  { status: 'critical', standard: '存在 P1 级补货缺口，或库存可撑天数不足 7 天。' },
+  { status: 'missing', standard: '周期内任一天余量为负（含到货晚于出库的透支）、P0 级缺口，或库存已耗尽。' },
+]
+
+function shortDate(date: string) {
+  return date.slice(5).replace('-', '/')
+}
+
+function inboundDateText(cell: FullMatrixCell) {
+  const events = cell.inboundEvents ?? []
+  if (events.length === 0) return ''
+  const first = shortDate(events[0].date)
+  return events.length > 1 ? ` ${first} 等${events.length}批` : ` ${first}`
+}
 
 function demandSourceText(cell: FullMatrixCell) {
   const orderQty = n(cell.customerOrderQtyTon)
@@ -546,10 +571,11 @@ export function FullMatrixPage({
           <div className="full-matrix-board" id="full-matrix-board">
             <div className="full-matrix-legend">
               <span className="full-matrix-legend__items" role="img" aria-label="颜色说明">
-                {LEGEND_STATUSES.map((status) => (
-                  <span key={status} className="full-matrix-legend__item">
+                {LEGEND_DEFINITIONS.map(({ status, standard }) => (
+                  <span key={status} className="full-matrix-legend__item" tabIndex={0} aria-label={`${statusLabel(status)}：${standard}`}>
                     <i className={`full-matrix-legend__swatch full-matrix-legend__swatch--${status}`} aria-hidden="true" />
                     {statusLabel(status)}
+                    <span className="full-matrix-legend__tooltip" role="tooltip">{standard}</span>
                   </span>
                 ))}
               </span>
@@ -603,7 +629,9 @@ export function FullMatrixPage({
                               `期初 ${ton(cell.openingBalanceQtyTon)} 吨`,
                               `订单 ${ton(cell.customerOrderQtyTon)} 吨`,
                               `计划 ${ton(cell.uncoveredPlannedQtyTon)} 吨`,
+                              `到货 ${ton(cell.inboundQtyTon)} 吨${inboundDateText(cell)}`,
                               `期末余量 ${ton(cell.projectedBalanceQtyTon)} 吨`,
+                              ...(cell.intraPeriodStockoutDate ? [`周内 ${displayDate(cell.intraPeriodStockoutDate)} 透支`] : []),
                             ].join(' · ')}
                             onClick={() => setSelected({ row, cell })}
                           >
@@ -618,10 +646,17 @@ export function FullMatrixPage({
                               <span className="full-matrix-cell__row"><span>订单</span><span>{ton(cell.customerOrderQtyTon)}</span></span>
                               <span className="full-matrix-cell__row"><span>计划</span><span>{ton(cell.uncoveredPlannedQtyTon)}</span></span>
                               <span className="full-matrix-cell__row">
+                                <span>到货{inboundDateText(cell)}</span>
+                                <span>{ton(cell.inboundQtyTon)}</span>
+                              </span>
+                              <span className="full-matrix-cell__row">
                                 <span>期末</span>
                                 <span className={balanceQty < 0 ? 'full-matrix-cell__num--neg' : undefined}>{ton(cell.projectedBalanceQtyTon)}</span>
                               </span>
                             </span>
+                            {cell.intraPeriodStockoutDate ? (
+                              <span className="full-matrix-cell__stockout">周内 {shortDate(cell.intraPeriodStockoutDate)} 透支</span>
+                            ) : null}
                           </button>
                         </td>
                       )
