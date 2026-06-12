@@ -822,6 +822,12 @@ describe('App', () => {
     expect(screen.getByPlaceholderText('备注')).toHaveValue('')
     expect(screen.getByLabelText('负责人签字')).toHaveValue('陈经理')
     expect(screen.getByLabelText('联系电话')).toHaveValue('13800000000')
+    expect(appStyles).toContain('.draft-raw-panel .panel-heading')
+    expect(appStyles).toContain('grid-template-columns: minmax(118px, 0.44fr) auto;')
+    expect(appStyles).toContain('justify-self: center;')
+    expect(appStyles).toContain('.recognition-action-stack')
+    expect(appStyles).toContain('grid-template-columns: minmax(118px, 1fr);')
+    expect(appStyles).toContain('grid-template-rows: repeat(2, minmax(32px, 1fr));')
     expect(appStyles).toContain('grid-template-columns: minmax(84px, 1fr);')
     expect(appStyles).toContain('grid-template-rows: repeat(2, minmax(30px, auto));')
     expect(appStyles).not.toContain('grid-template-columns: repeat(2, minmax(76px, 1fr));')
@@ -838,8 +844,10 @@ describe('App', () => {
     expect(screen.getByRole('heading', { name: '自动识别' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '复制模板' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '复制当前模板' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '复制模板' }).parentElement).toHaveClass('recognition-action-stack')
 
     const recognizeButton = screen.getByRole('button', { name: '识别填入' })
+    expect(recognizeButton.parentElement).toHaveClass('recognition-action-stack')
     expect(recognizeButton.firstElementChild?.tagName.toLowerCase()).toBe('svg')
   })
 

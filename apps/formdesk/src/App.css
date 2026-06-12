@@ -1045,11 +1045,21 @@ button {
 }
 
 .draft-raw-panel .panel-heading {
-  align-items: flex-start;
+  display: grid;
+  grid-template-columns: minmax(118px, 0.44fr) auto;
+  align-items: center;
+}
+
+.draft-raw-panel .panel-heading h2 {
+  justify-self: center;
+  text-align: center;
 }
 
 .draft-raw-panel .panel-heading__actions {
+  display: grid;
+  grid-template-columns: minmax(88px, auto) minmax(118px, auto);
   align-items: stretch;
+  justify-content: end;
 }
 
 .panel-heading__actions .secondary-button {
@@ -1057,6 +1067,19 @@ button {
   align-items: center;
   justify-content: center;
   gap: 6px;
+}
+
+.recognition-action-stack {
+  display: grid;
+  grid-template-columns: minmax(118px, 1fr);
+  grid-template-rows: repeat(2, minmax(32px, 1fr));
+  gap: 6px;
+  min-width: 118px;
+}
+
+.recognition-action-stack .secondary-button {
+  min-height: 32px;
+  width: 100%;
 }
 
 .recognition-mode-switch {

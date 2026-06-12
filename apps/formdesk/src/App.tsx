@@ -2486,18 +2486,20 @@ function DraftWorkbench({
                       多车模式
                     </button>
                   </div>
-                  <button
-                    className="secondary-button"
-                    onClick={() => void handleCopyRawInputTemplate(RAW_INPUT_TEMPLATES[recognitionMode])}
-                    type="button"
-                  >
-                    <Copy aria-hidden="true" size={14} />
-                    复制模板
-                  </button>
-                  <button className="secondary-button" onClick={handleRecognize} type="button">
-                    <FileText aria-hidden="true" size={14} />
-                    识别填入
-                  </button>
+                  <div className="recognition-action-stack">
+                    <button
+                      className="secondary-button"
+                      onClick={() => void handleCopyRawInputTemplate(RAW_INPUT_TEMPLATES[recognitionMode])}
+                      type="button"
+                    >
+                      <Copy aria-hidden="true" size={14} />
+                      复制模板
+                    </button>
+                    <button className="secondary-button" onClick={handleRecognize} type="button">
+                      <FileText aria-hidden="true" size={14} />
+                      识别填入
+                    </button>
+                  </div>
                 </div>
               ) : null}
             </div>
