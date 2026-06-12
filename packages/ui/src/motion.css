@@ -21,14 +21,33 @@
     color var(--trada-motion-duration-fast) var(--trada-motion-ease-standard);
 }
 
+.trada-route-loading {
+  position: relative;
+}
+
+.trada-route-loading::before {
+  content: '';
+  width: 30px;
+  height: 3px;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: 0.42;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .trada-content-transition--animating {
     animation: trada-motion-view-enter var(--trada-motion-duration-page) var(--trada-motion-ease-enter) both;
   }
 
-  .trada-content-transition--animating > * {
+  .trada-content-transition--animating > *,
+  .trada-route-loading {
     animation: trada-motion-view-content-enter var(--trada-motion-duration-page) var(--trada-motion-ease-enter) both;
     transform-origin: top center;
+  }
+
+  .trada-route-loading::before {
+    animation: trada-motion-route-loading-pulse 840ms var(--trada-motion-ease-standard) infinite alternate;
+    transform-origin: center;
   }
 
   .trada-motion-backdrop {
@@ -92,6 +111,8 @@
 
   .trada-content-transition--animating,
   .trada-content-transition--animating > *,
+  .trada-route-loading,
+  .trada-route-loading::before,
   .trada-motion-backdrop,
   .trada-motion-surface,
   .trada-motion-list > * {
@@ -183,6 +204,18 @@
       translate(var(--trada-motion-tooltip-anchor-x, 0), var(--trada-motion-tooltip-anchor-y, 0))
       translate(0, 0)
       scale(1);
+  }
+}
+
+@keyframes trada-motion-route-loading-pulse {
+  from {
+    opacity: 0.32;
+    transform: scaleX(0.72);
+  }
+
+  to {
+    opacity: 0.72;
+    transform: scaleX(1);
   }
 }
 

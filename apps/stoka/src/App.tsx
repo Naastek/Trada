@@ -89,6 +89,14 @@ function removePassAuthDebugQuery() {
   window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`)
 }
 
+function PageLoadingFallback({ children = '读取页面中' }: { children?: string }) {
+  return (
+    <main className="loading-screen page-loading-fallback trada-route-loading" aria-live="polite">
+      <span>{children}</span>
+    </main>
+  )
+}
+
 function PermissionDebugFloatingNotice({
   user,
   isExiting,
@@ -278,7 +286,7 @@ export function AppShell({
   }
 
   function renderActiveView() {
-    if (loading) return <main className="loading-screen">读取数据中</main>
+    if (loading) return <PageLoadingFallback>读取数据中</PageLoadingFallback>
     if (loadError) {
       return (
         <main className="loading-screen">
@@ -520,7 +528,7 @@ export function AppShell({
           user={user}
         />
         <ContentRefreshTransition preserveScroll={false} transitionKey={activeView}>
-          <Suspense fallback={<main className="loading-screen">读取页面中</main>}>
+          <Suspense fallback={<PageLoadingFallback />}>
             {renderActiveView()}
           </Suspense>
         </ContentRefreshTransition>

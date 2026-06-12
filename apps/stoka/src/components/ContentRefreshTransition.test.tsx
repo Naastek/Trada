@@ -88,4 +88,10 @@ describe('ContentRefreshTransition', () => {
     expect(sharedMotionCss).toContain('@keyframes trada-motion-view-content-enter')
     expect(sharedMotionCss).toContain('transform: translateY(10px) scale(0.992);')
   })
+
+  it('provides a shared animated route-loading surface for lazy page fallbacks', () => {
+    expect(sharedMotionCss).toContain('.trada-route-loading')
+    expect(sharedMotionCss).toContain('.trada-route-loading::before')
+    expect(sharedMotionCss).toContain('@keyframes trada-motion-route-loading-pulse')
+  })
 })

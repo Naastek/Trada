@@ -127,6 +127,19 @@ button {
   place-items: center;
 }
 
+.page-loading-fallback {
+  min-height: min(420px, calc(100vh - 80px));
+  align-content: center;
+  gap: 10px;
+  color: var(--color-text-muted);
+}
+
+.page-loading-fallback span {
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  font-weight: 750;
+}
+
 .login-panel {
   width: 380px;
   display: grid;

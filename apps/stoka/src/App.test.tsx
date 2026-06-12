@@ -16,6 +16,7 @@ function readCssWithImports(filePath: string, visited = new Set<string>()): stri
 }
 
 const appStyles = readCssWithImports(resolve(__dirname, 'App.css'))
+const appSource = readFileSync(resolve(__dirname, 'App.tsx'), 'utf8')
 
 const adminUser = {
   id: 'USER-ADMIN',
@@ -291,6 +292,14 @@ describe('App account management', () => {
     expect(appStyles).toContain('border: 1px solid var(--color-border-medium);')
     expect(appStyles).toContain('background: color-mix(in srgb, var(--color-brand) 12%, var(--color-surface));')
     expect(appStyles).not.toContain('background: color-mix(in srgb, var(--color-sidebar-bg) 92%, black 8%);')
+  })
+
+  it('animates the lazy page loading fallback used during sidebar switches', () => {
+    expect(appSource).toContain('function PageLoadingFallback')
+    expect(appSource).toContain('className="loading-screen page-loading-fallback trada-route-loading"')
+    expect(appSource).toContain('<Suspense fallback={<PageLoadingFallback />}>')
+    expect(appStyles).toContain('.page-loading-fallback {')
+    expect(appStyles).toContain('min-height: min(420px, calc(100vh - 80px));')
   })
 
   it('keeps software switching available inside the mobile menu', async () => {
