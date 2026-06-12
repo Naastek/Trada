@@ -547,9 +547,6 @@ export function FullMatrixPage({
         {!loading && !error && rows.length > 0 ? (
           <div className="full-matrix-board" id="full-matrix-board">
             <div className="full-matrix-legend">
-              <span className="full-matrix-legend__note">
-                大数字：期初 · 明细：订单 / 计划 / 期末
-              </span>
               <span className="full-matrix-legend__items" role="img" aria-label="颜色说明">
                 {LEGEND_STATUSES.map((status) => (
                   <span key={status} className="full-matrix-legend__item">

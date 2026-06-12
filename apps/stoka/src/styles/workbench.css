@@ -595,12 +595,6 @@
   font-size: 12px;
 }
 
-.full-matrix-legend__note {
-  margin-right: auto;
-  color: var(--color-text-muted);
-  font-weight: 650;
-}
-
 .full-matrix-legend__items {
   display: inline-flex;
   flex-wrap: wrap;

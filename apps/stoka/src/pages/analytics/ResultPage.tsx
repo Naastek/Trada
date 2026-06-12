@@ -329,7 +329,7 @@ export function ResultPage({
               label: '缺口任务数',
               value: worklist.rows.length,
               tone: worklist.rows.length > 0 ? 'danger' : 'ok',
-              description: '每一行=客户+SKU+目标仓+到仓截止的一条缺口；不是单纯仓库数量。',
+              description: '客户/SKU/目标仓级缺口',
               onClick: () => scrollToSection('shortage-priority-panel'),
             },
             {

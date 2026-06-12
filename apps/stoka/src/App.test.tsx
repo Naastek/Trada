@@ -947,7 +947,7 @@ describe('App account management', () => {
     expect(within(riskCell).getByText('已供')).toBeInTheDocument()
     expect(within(riskCell).getByText('预警')).toBeInTheDocument()
     expect(within(supplyMatrix).getByRole('button', { name: /无需求/ })).toBeDisabled()
-    expect(screen.getByText('大数字：覆盖率/缺口 · 明细：需求 / 已供 / 预警')).toBeInTheDocument()
+    expect(screen.queryByText('大数字：覆盖率/缺口 · 明细：需求 / 已供 / 预警')).not.toBeInTheDocument()
     const supplyLegend = screen.getByRole('img', { name: '颜色说明' })
     expect(within(supplyLegend).getAllByText(/没问题|风险|高风险|断供/)).toHaveLength(4)
     const mainNav = screen.getByRole('navigation', { name: '主导航' })
@@ -958,7 +958,7 @@ describe('App account management', () => {
     expect(within(mainNav).queryByRole('button', { name: '补货清单' })).not.toBeInTheDocument()
     expect(within(mainNav).queryByRole('button', { name: '覆盖看板' })).not.toBeInTheDocument()
     expect(await screen.findByText('补货优先级')).toBeInTheDocument()
-    expect(screen.getByText('每一行=客户+SKU+目标仓+到仓截止的一条缺口；按到仓截止和需安排吨数排序')).toBeInTheDocument()
+    expect(screen.queryByText('每一行=客户+SKU+目标仓+到仓截止的一条缺口；按到仓截止和需安排吨数排序')).not.toBeInTheDocument()
     const priorityPanel = screen.getByText('补货优先级').closest('section') as HTMLElement
     expect(within(priorityPanel).queryByRole('button', { name: /船期安排/ })).not.toBeInTheDocument()
     expect(screen.getAllByText('塔斯汀 / 土维艺起酥油').length).toBeGreaterThan(0)

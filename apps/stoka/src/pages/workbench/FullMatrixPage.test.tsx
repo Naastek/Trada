@@ -214,7 +214,7 @@ describe('FullMatrixPage', () => {
     expect(matrixCell).not.toHaveTextContent('300 吨')
     expect(matrixCell).not.toHaveTextContent('断供')
     expect(within(matrixCell).queryByText('客户需求')).not.toBeInTheDocument()
-    expect(screen.getByText('大数字：期初 · 明细：订单 / 计划 / 期末')).toBeInTheDocument()
+    expect(screen.queryByText('大数字：期初 · 明细：订单 / 计划 / 期末')).not.toBeInTheDocument()
     expect(within(matrixCell).getByText('订单')).toBeInTheDocument()
     expect(within(matrixCell).getByText('80')).toBeInTheDocument()
     expect(within(matrixCell).getByText('计划')).toBeInTheDocument()

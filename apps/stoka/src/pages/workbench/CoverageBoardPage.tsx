@@ -425,10 +425,7 @@ export function CoverageBoardPage({
             },
           ]}
         />
-        <Panel
-          title="补货优先级"
-          hint="每一行=客户+SKU+目标仓+到仓截止的一条缺口；按到仓截止和需安排吨数排序"
-        >
+        <Panel title="补货优先级">
           {shortageError ? <p className="muted">{shortageError}</p> : null}
           {openShortageRows.length > 0 ? (
             <DataTable
@@ -485,9 +482,6 @@ export function CoverageBoardPage({
           {!loading && !error && overviewRows.length > 0 ? (
           <div className="full-matrix-board">
             <div className="full-matrix-legend coverage-matrix-legend">
-              <span className="full-matrix-legend__note">
-                大数字：覆盖率/缺口 · 明细：需求 / 已供 / 预警
-              </span>
               <span className="full-matrix-legend__items" role="img" aria-label="颜色说明">
                 {COVERAGE_LEGEND_STATUSES.map((status) => (
                   <span key={status} className="full-matrix-legend__item">
