@@ -162,7 +162,6 @@ function hasLineDeliveryOverride(lineItem: DraftLineItem): boolean {
 function hasDeliveryLineContent(lineItem: DraftLineItem, resolvedLineItem: ResolvedDocumentLineItem): boolean {
   return (
     hasLineDeliveryOverride(lineItem) ||
-    resolvedLineItem.productId.trim() !== '' ||
     resolvedLineItem.deliveryQuantity !== '/' ||
     resolvedLineItem.vehicleNumber !== '/' ||
     resolvedLineItem.driverName !== '/'

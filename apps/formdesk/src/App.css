@@ -1206,6 +1206,13 @@ button {
   content: "";
 }
 
+.line-items__global-controls {
+  display: grid;
+  grid-template-columns: minmax(160px, 0.5fr);
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
 .line-items {
   min-width: 0;
   display: grid;

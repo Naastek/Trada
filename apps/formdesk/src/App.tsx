@@ -25,7 +25,6 @@ import {
   X,
 } from 'lucide-react'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
-import { ChoiceSelectControl, type ChoiceSelectOption } from '@trada/ui/choiceSelect'
 import {
   DEFAULT_THEME_MODE,
   TRADA_THEME_OPTIONS,
@@ -1494,16 +1493,6 @@ function DraftWorkbench({
     return attentionMissingFields.includes(label) ? 'optional' : false
   }
   const hasLineMissing = ['产品'].some((label) => hasMissingField(label))
-  const lineControlClass = (label: string, index: number) =>
-    index === 0 && hasMissingField(label) ? 'line-item__control--missing' : undefined
-  const lineProductOptions = useMemo<ChoiceSelectOption[]>(
-    () =>
-      bootstrap.masterData.products.map((product) => ({
-        label: getProductInternalName(product),
-        value: product.id,
-      })),
-    [bootstrap.masterData.products],
-  )
   const productNameById = useMemo(
     () =>
       new Map(
@@ -1515,6 +1504,7 @@ function DraftWorkbench({
     [bootstrap.masterData.products],
   )
   const upstreamContracts = filterContracts(bootstrap.masterData.contracts, 'upstream')
+  const downstreamContracts = filterContracts(bootstrap.masterData.contracts, 'downstream')
   const selectedUpstreamCompany =
     bootstrap.masterData.upstreamCompanies.find((company) => company.name === draft.upstreamCompanyName) ??
     null
@@ -2311,19 +2301,31 @@ function DraftWorkbench({
   }
 
   function renderLineItemsPanel() {
+    const visibleLineItems = recognitionMode === 'single' ? draft.lineItems.slice(0, 1) : draft.lineItems
+
     return (
       <section
-        aria-label="运输明细"
+        aria-label="产品和运输信息"
         className={hasLineMissing ? 'panel draft-lines-panel panel--needs-attention' : 'panel draft-lines-panel'}
       >
         <div className="panel-heading">
-          <h2>运输明细</h2>
+          <h2>产品和运输信息</h2>
+        </div>
+        <div className="line-items__global-controls">
+          <SelectField disabled={isReadOnly} label="产品" value={draft.productId} onChange={(value) => updateDraft('productId', value)} highlight={hasMissingField('产品')}>
+            <option value="">请选择</option>
+            {bootstrap.masterData.products.map((product) => (
+              <option key={product.id} value={product.id}>
+                {getProductInternalName(product)}
+              </option>
+            ))}
+          </SelectField>
         </div>
         <div className="line-items">
-          {draft.lineItems.map((item, index) => {
+          {visibleLineItems.map((item, index) => {
             const vehicleIndex = index + 1
             const isExpanded = expandedLineItems.has(index)
-            const productLabel = productNameById.get(item.productId) || '未选产品'
+            const productLabel = productNameById.get(item.productId || draft.productId) || '未选产品'
             const vehicleLabel = item.vehicleNumber || '未填车号'
             const destinationLabel = item.receiverWarehouseName || item.destinationName || '未填送达仓'
             const driverLabel = item.driverName || '未填司机'
@@ -2331,13 +2333,6 @@ function DraftWorkbench({
               item.pickupQuantity || item.deliveryQuantity
                 ? `提 ${item.pickupQuantity || '/'} / 送 ${item.deliveryQuantity || '/'}`
                 : '件数未填'
-            const productTriggerClassName = [
-              'choice-select-trigger',
-              'line-item__choice-trigger',
-              lineControlClass('产品', index),
-            ]
-              .filter(Boolean)
-              .join(' ')
 
             return (
               <div className={isExpanded ? 'line-item line-item--expanded' : 'line-item'} key={index}>
@@ -2362,22 +2357,6 @@ function DraftWorkbench({
                   <div className="line-item__body">
                     <fieldset className="line-item__section line-item__section--transport">
                       <legend>每车信息</legend>
-                      {recognitionMode === 'multi' ? null : (
-                        <div className="line-item__product">
-                          <span className="line-item__field-label">产品</span>
-                          <ChoiceSelectControl
-                            allLabel="产品"
-                            ariaLabel={`选择第${vehicleIndex}车产品`}
-                            disabled={isReadOnly}
-                            label={`第${vehicleIndex}车产品`}
-                            options={lineProductOptions}
-                            rootClassName="choice-select line-item__choice-select"
-                            selectedValues={item.productId ? [item.productId] : []}
-                            triggerClassName={productTriggerClassName}
-                            onSelectedValuesChange={(values) => updateLineItem(index, 'productId', values[0] ?? '')}
-                          />
-                        </div>
-                      )}
                       <input placeholder="车号" readOnly={isReadOnly} value={item.vehicleNumber} onChange={(event) => updateLineItem(index, 'vehicleNumber', event.target.value)} />
                       <input placeholder="车型" readOnly={isReadOnly} value={item.vehicleType} onChange={(event) => updateLineItem(index, 'vehicleType', event.target.value)} />
                       <input placeholder="司机" readOnly={isReadOnly} value={item.driverName} onChange={(event) => updateLineItem(index, 'driverName', event.target.value)} />
@@ -2559,116 +2538,83 @@ function DraftWorkbench({
           </section>
 
           <div className="draft-top__right">
-          <section className={draftInfoPanelClassName}>
-            <div className="panel-heading">
-              <h2>单据信息</h2>
-              {!canExport ? (
-                <span className="muted">待补全 {missingFields.length} 项</span>
-              ) : highlightMissing ? (
-                <span className="muted">建议补充 {attentionMissingFields.length} 项</span>
-              ) : null}
-            </div>
-            <div className="document-info-sections">
-              <section className="document-info-group">
-                <h3>基本信息</h3>
-                <div className="form-grid form-grid--dense form-grid--document">
-                  <SelectField disabled={isReadOnly} label="提货抬头" value={draft.pickupServiceCompanyId || draft.serviceCompanyId} onChange={(value) => updateDraft('pickupServiceCompanyId', value)} highlight={hasMissingField('提货抬头')}>
-                    <option value="">请选择</option>
-                    {bootstrap.masterData.serviceCompanies.map((company) => (
-                      <option key={company.id} value={company.id}>
-                        {company.shortName || company.name}
-                      </option>
-                    ))}
-                  </SelectField>
-                  <SelectField disabled={isReadOnly} label="送货抬头" value={draft.deliveryServiceCompanyId || draft.serviceCompanyId} onChange={(value) => updateDraft('deliveryServiceCompanyId', value)} highlight={hasMissingField('送货抬头')}>
-                    <option value="">请选择</option>
-                    {bootstrap.masterData.serviceCompanies.map((company) => (
-                      <option key={company.id} value={company.id}>
-                        {company.shortName || company.name}
-                      </option>
-                    ))}
-                  </SelectField>
-                  <SelectField disabled={isReadOnly} label="客户" value={draft.customerId} onChange={(value) => updateDraft('customerId', value)} highlight={hasMissingField('客户')}>
-                    <option value="">请选择</option>
-                    {bootstrap.masterData.customers.map((customer) => (
-                      <option key={customer.id} value={customer.id}>
-                        {formatCustomerName(customer)}
-                      </option>
-                    ))}
-                  </SelectField>
-                  <SelectField disabled={isReadOnly} label="产品" value={draft.productId} onChange={(value) => updateDraft('productId', value)} highlight={hasMissingField('产品')}>
-                    <option value="">请选择</option>
-                    {bootstrap.masterData.products.map((product) => (
-                      <option key={product.id} value={product.id}>
-                        {getProductInternalName(product)}
-                      </option>
-                    ))}
-                  </SelectField>
-                  <SelectField disabled={isReadOnly} label="上游公司" value={upstreamCompanySelectValue} onChange={applyUpstreamCompany} highlight={hasMissingField('上游公司')}>
-                    {renderUpstreamCompanyOptions()}
-                  </SelectField>
-                  <SelectField disabled={isReadOnly} label="合同编号" value={draft.upstreamContractNumber} onChange={(value) => updateDraft('upstreamContractNumber', value)} highlight={hasMissingField('合同编号')}>
-                    {renderContractOptions(upstreamContracts, draft.upstreamContractNumber)}
-                  </SelectField>
-                </div>
-              </section>
+            <section className={draftInfoPanelClassName}>
+              <div className="panel-heading">
+                <h2>提货单信息</h2>
+                {!canExport ? (
+                  <span className="muted">待补全 {missingFields.length} 项</span>
+                ) : highlightMissing ? (
+                  <span className="muted">建议补充 {attentionMissingFields.length} 项</span>
+                ) : null}
+              </div>
+              <div className="form-grid form-grid--dense form-grid--document">
+                <SelectField disabled={isReadOnly} label="提货抬头" value={draft.pickupServiceCompanyId || draft.serviceCompanyId} onChange={(value) => updateDraft('pickupServiceCompanyId', value)} highlight={hasMissingField('提货抬头')}>
+                  <option value="">请选择</option>
+                  {bootstrap.masterData.serviceCompanies.map((company) => (
+                    <option key={company.id} value={company.id}>
+                      {company.shortName || company.name}
+                    </option>
+                  ))}
+                </SelectField>
+                <SelectField disabled={isReadOnly} label="上游公司" value={upstreamCompanySelectValue} onChange={applyUpstreamCompany} highlight={hasMissingField('上游公司')}>
+                  {renderUpstreamCompanyOptions()}
+                </SelectField>
+                <SelectField disabled={isReadOnly} label="合同编号" value={draft.upstreamContractNumber} onChange={(value) => updateDraft('upstreamContractNumber', value)} highlight={hasMissingField('合同编号')}>
+                  {renderContractOptions(upstreamContracts, draft.upstreamContractNumber)}
+                </SelectField>
+                <TextField label="提货仓" value={draft.pickupWarehouseName} onChange={(value) => updateDraft('pickupWarehouseName', value)} highlight={hasMissingField('提货仓')} readOnly={isReadOnly} />
+                <TextField label="提货日期" type="date" value={draft.pickupDate} onChange={(value) => updateDraft('pickupDate', value)} highlight={hasMissingField('提货日期')} readOnly={isReadOnly} />
+                <TextField label="填表日期" type="date" value={draft.fillDate} onChange={(value) => updateDraft('fillDate', value)} highlight={hasMissingField('填表日期')} readOnly={isReadOnly} />
+                <TextField label="负责人签字" value={bootstrap.documentDefaults.operatorName} onChange={() => undefined} readOnly />
+                <TextField label="联系电话" value={bootstrap.documentDefaults.operatorPhone} onChange={() => undefined} readOnly />
+              </div>
+            </section>
 
-              <section className="document-info-group">
-                <h3>提货信息</h3>
-                <div className="form-grid form-grid--dense form-grid--document">
-                  <TextField label="提货仓" value={draft.pickupWarehouseName} onChange={(value) => updateDraft('pickupWarehouseName', value)} highlight={hasMissingField('提货仓')} readOnly={isReadOnly} />
-                  <TextField label="提货日期" type="date" value={draft.pickupDate} onChange={(value) => updateDraft('pickupDate', value)} highlight={hasMissingField('提货日期')} readOnly={isReadOnly} />
-                </div>
-              </section>
+            <section className={draftInfoPanelClassName}>
+              <div className="panel-heading">
+                <h2>送货单信息</h2>
+              </div>
+              <div className="form-grid form-grid--dense form-grid--document">
+                <SelectField disabled={isReadOnly} label="送货抬头" value={draft.deliveryServiceCompanyId || draft.serviceCompanyId} onChange={(value) => updateDraft('deliveryServiceCompanyId', value)} highlight={hasMissingField('送货抬头')}>
+                  <option value="">请选择</option>
+                  {bootstrap.masterData.serviceCompanies.map((company) => (
+                    <option key={company.id} value={company.id}>
+                      {company.shortName || company.name}
+                    </option>
+                  ))}
+                </SelectField>
+                <SelectField disabled={isReadOnly} label="客户" value={draft.customerId} onChange={(value) => updateDraft('customerId', value)} highlight={hasMissingField('客户')}>
+                  <option value="">请选择</option>
+                  {bootstrap.masterData.customers.map((customer) => (
+                    <option key={customer.id} value={customer.id}>
+                      {formatCustomerName(customer)}
+                    </option>
+                  ))}
+                </SelectField>
+                <SelectField disabled={isReadOnly} label="下游销售合同编号" value={draft.downstreamContractNumber} onChange={(value) => updateDraft('downstreamContractNumber', value)}>
+                  {renderContractOptions(downstreamContracts, draft.downstreamContractNumber)}
+                </SelectField>
+                <TextField label="发货日期" type="date" value={draft.shippingDate} onChange={(value) => updateDraft('shippingDate', value)} highlight={hasMissingField('提货日期')} readOnly={isReadOnly} />
+                <TextField label="收货仓" value={draft.destinationName} onChange={(value) => updateDraft('destinationName', value)} highlight={hasMissingField('收货仓')} readOnly={isReadOnly} />
+                <TextField label="接收人" value={draft.receiverName} onChange={(value) => updateDraft('receiverName', value)} highlight={hasMissingField('接收人')} readOnly={isReadOnly} />
+                <TextField label="接收电话" value={draft.receiverPhone} onChange={(value) => updateDraft('receiverPhone', value)} highlight={hasMissingField('接收电话')} readOnly={isReadOnly} />
+                <ArrivalDateField
+                  arrivalDate={draft.arrivalDate}
+                  highlight={hasMissingField('到货日期')}
+                  offsetDaysText={arrivalOffsetInput}
+                  onArrivalDateChange={(value) => updateDraft('arrivalDate', value)}
+                  onOffsetDaysChange={updateArrivalOffsetInput}
+                  onOffsetStep={(step) => applyArrivalOffsetDays(arrivalOffsetDays + step)}
+                  disabled={isReadOnly}
+                />
+                <TextField label="客户收货时间" value={draft.customerReceivingTime} onChange={(value) => updateDraft('customerReceivingTime', value)} highlight={hasMissingField('客户收货时间')} readOnly={isReadOnly} />
+                <TextField label="接收地址" value={draft.receiverAddress} onChange={(value) => updateDraft('receiverAddress', value)} highlight={hasMissingField('接收地址')} readOnly={isReadOnly} />
+              </div>
+            </section>
 
-              <section className="document-info-group">
-                <h3>收货信息</h3>
-                <div className="form-grid form-grid--dense form-grid--document">
-                  <TextField label="收货仓" value={draft.destinationName} onChange={(value) => updateDraft('destinationName', value)} highlight={hasMissingField('收货仓')} readOnly={isReadOnly} />
-                  <TextField label="接收人" value={draft.receiverName} onChange={(value) => updateDraft('receiverName', value)} highlight={hasMissingField('接收人')} readOnly={isReadOnly} />
-                  <TextField label="接收电话" value={draft.receiverPhone} onChange={(value) => updateDraft('receiverPhone', value)} highlight={hasMissingField('接收电话')} readOnly={isReadOnly} />
-                  <TextField label="接收地址" value={draft.receiverAddress} onChange={(value) => updateDraft('receiverAddress', value)} highlight={hasMissingField('接收地址')} readOnly={isReadOnly} />
-                  <ArrivalDateField
-                    arrivalDate={draft.arrivalDate}
-                    highlight={hasMissingField('到货日期')}
-                    offsetDaysText={arrivalOffsetInput}
-                    onArrivalDateChange={(value) => updateDraft('arrivalDate', value)}
-                    onOffsetDaysChange={updateArrivalOffsetInput}
-                    onOffsetStep={(step) => applyArrivalOffsetDays(arrivalOffsetDays + step)}
-                    disabled={isReadOnly}
-                  />
-                  <TextField label="客户收货时间" value={draft.customerReceivingTime} onChange={(value) => updateDraft('customerReceivingTime', value)} highlight={hasMissingField('客户收货时间')} readOnly={isReadOnly} />
-                </div>
-              </section>
-
-              <section className="document-info-group">
-                <h3>运输信息</h3>
-                <div className="form-grid form-grid--dense form-grid--document">
-                  <TextField label="司机" value={draft.driverName} onChange={(value) => updateDraft('driverName', value)} highlight={hasMissingField('司机')} readOnly={isReadOnly} />
-                  <TextField label="司机电话" value={draft.driverPhone} onChange={(value) => updateDraft('driverPhone', value)} highlight={hasMissingField('司机电话')} readOnly={isReadOnly} />
-                  <TextField label="司机身份证" value={draft.driverIdCard} onChange={(value) => updateDraft('driverIdCard', value)} highlight={hasMissingField('司机身份证')} readOnly={isReadOnly} />
-                  <TextField label="车型" value={draft.vehicleType} onChange={(value) => updateDraft('vehicleType', value)} highlight={hasMissingField('车型')} readOnly={isReadOnly} />
-                  <TextField label="车牌号" value={draft.vehicleNumber} onChange={(value) => updateDraft('vehicleNumber', value)} highlight={hasMissingField('车牌号')} readOnly={isReadOnly} />
-                </div>
-              </section>
-
-              <section className="document-info-group">
-                <h3>其他信息</h3>
-                <div className="form-grid form-grid--dense form-grid--document">
-                  <TextField label="铅封号" value={draft.sealNumber} onChange={(value) => updateDraft('sealNumber', value)} highlight={hasMissingField('铅封号')} readOnly={isReadOnly} />
-                  <TextField label="备注" value={draft.deliveryNotes} onChange={(value) => updateDraft('deliveryNotes', value)} readOnly={isReadOnly} />
-                  <TextField label="填表日期" type="date" value={draft.fillDate} onChange={(value) => updateDraft('fillDate', value)} highlight={hasMissingField('填表日期')} readOnly={isReadOnly} />
-                  <TextField label="负责人签字" value={bootstrap.documentDefaults.operatorName} onChange={() => undefined} readOnly />
-                  <TextField label="联系电话" value={bootstrap.documentDefaults.operatorPhone} onChange={() => undefined} readOnly />
-                </div>
-              </section>
-            </div>
-          </section>
-          {recognitionMode === 'multi' ? renderLineItemsPanel() : null}
+            {renderLineItemsPanel()}
           </div>
         </div>
-
-        {recognitionMode === 'single' ? renderLineItemsPanel() : null}
 
         <section className="panel draft-signing-panel">
           <div className="panel-heading">

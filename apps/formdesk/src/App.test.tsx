@@ -786,16 +786,18 @@ describe('App', () => {
     )
     expect(screen.queryByRole('heading', { name: '原文识别' })).not.toBeInTheDocument()
     expect(container.querySelector('.draft-top')).toContainElement(
-      screen.getByRole('heading', { name: '单据信息' }),
+      screen.getByRole('heading', { name: '提货单信息' }),
     )
     expect(container.querySelector('.draft-top__right')).toContainElement(
-      screen.getByRole('heading', { name: '单据信息' }),
+      screen.getByRole('heading', { name: '送货单信息' }),
     )
-    expect(screen.getByRole('heading', { name: '基本信息' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '提货信息' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '收货信息' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '运输信息' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '其他信息' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '提货单信息' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '送货单信息' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '产品和运输信息' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '基本信息' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '收货信息' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '运输信息' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '其他信息' })).not.toBeInTheDocument()
     expect(appStyles).toContain('.document-info-group + .document-info-group')
     expect(appStyles).toContain('border-top: 1px solid var(--color-divider);')
     expect(appStyles).toContain('.document-info-group h3::before')
@@ -811,13 +813,13 @@ describe('App', () => {
     expect(screen.getByLabelText('合同编号')).toBeInTheDocument()
     expect(screen.getByLabelText('合同编号').closest('.field')).toHaveClass('field--missing')
     expect(screen.queryByLabelText('上游采购合同编号')).not.toBeInTheDocument()
-    expect(screen.queryByLabelText('下游销售合同编号')).not.toBeInTheDocument()
-    expect(screen.queryByLabelText('发货日期')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('下游销售合同编号')).toBeInTheDocument()
+    expect(screen.getByLabelText('发货日期')).toBeInTheDocument()
     expect(screen.getByLabelText('提货仓')).toHaveValue('')
     expect(screen.getByLabelText('收货仓')).toHaveValue('')
     expect(screen.getByLabelText('客户收货时间').closest('.field')).toHaveClass('field--optional')
     expect(screen.getByLabelText('客户收货时间').closest('.field')).not.toHaveClass('field--missing')
-    expect(screen.getByLabelText('备注')).toHaveValue('')
+    expect(screen.getByPlaceholderText('备注')).toHaveValue('')
     expect(screen.getByLabelText('负责人签字')).toHaveValue('陈经理')
     expect(screen.getByLabelText('联系电话')).toHaveValue('13800000000')
     expect(appStyles).toContain('grid-template-columns: minmax(84px, 1fr);')
@@ -969,12 +971,12 @@ describe('App', () => {
     expect(screen.getByRole('button', { name: '送货单第2行备注：点击填写' })).toBeInTheDocument()
     const lineEditor = container.querySelector('.draft-lines-panel') as HTMLElement
     const lineEditorScope = within(lineEditor)
+    expect(lineEditorScope.getByRole('heading', { name: '产品和运输信息' })).toBeInTheDocument()
+    expect(lineEditorScope.getByLabelText('产品')).toBeInTheDocument()
     const lineItems = lineEditor.querySelectorAll('.line-item')
-    expect(lineItems).toHaveLength(5)
+    expect(lineItems).toHaveLength(1)
     expect(lineItems[0]).toHaveClass('line-item--expanded')
-    expect(lineItems[1]).not.toHaveClass('line-item--expanded')
     expect(lineEditorScope.getByRole('button', { name: '收起第1车明细' })).toHaveAttribute('aria-expanded', 'true')
-    expect(lineEditorScope.getByRole('button', { name: '展开第2车明细' })).toHaveAttribute('aria-expanded', 'false')
     expect(lineEditorScope.getAllByPlaceholderText('车号')).toHaveLength(1)
     expect(lineEditorScope.getAllByPlaceholderText('司机')).toHaveLength(1)
     expect(lineEditorScope.getAllByPlaceholderText('提货吨数')).toHaveLength(1)
@@ -983,10 +985,7 @@ describe('App', () => {
     expect(lineEditorScope.getAllByPlaceholderText('送货件数')).toHaveLength(1)
     expect(within(lineItems[0] as HTMLElement).getByRole('group', { name: '提货单' })).toBeInTheDocument()
     expect(within(lineItems[0] as HTMLElement).getByRole('group', { name: '送货单' })).toBeInTheDocument()
-    expect(within(lineItems[0] as HTMLElement).queryByRole('combobox')).not.toBeInTheDocument()
-    expect(within(lineItems[0] as HTMLElement).getByRole('button', { name: '选择第1车产品' })).toBeInTheDocument()
-    await userEvent.click(lineEditorScope.getByRole('button', { name: '展开第2车明细' }))
-    expect(lineEditorScope.getAllByPlaceholderText('车号')).toHaveLength(2)
+    expect(within(lineItems[0] as HTMLElement).queryByRole('button', { name: '选择第1车产品' })).not.toBeInTheDocument()
     const deliveryDetailHeader = container.querySelector('.delivery-sheet__detail thead')?.textContent ?? ''
     expect(container.querySelectorAll('.delivery-sheet__detail tbody tr:not(.delivery-sheet__total-row)')).toHaveLength(5)
     expect(deliveryDetailHeader).toContain('送货吨数')
@@ -1010,9 +1009,7 @@ describe('App', () => {
     const lineEditor = container.querySelector('.draft-lines-panel') as HTMLElement
     const lineEditorScope = within(lineEditor)
 
-    await userEvent.click(lineEditorScope.getByRole('button', { name: '选择第1车产品' }))
-    const productOptions = screen.getAllByRole('option', { name: '起酥油（维艺起酥油）' })
-    await userEvent.click(productOptions[productOptions.length - 1])
+    await userEvent.selectOptions(lineEditorScope.getByLabelText('产品'), 'product-butter')
     await userEvent.clear(lineEditorScope.getAllByPlaceholderText('提货件数')[0])
     await userEvent.type(lineEditorScope.getAllByPlaceholderText('提货件数')[0], '1875')
     await userEvent.clear(lineEditorScope.getAllByPlaceholderText('送货件数')[0])
@@ -1773,12 +1770,12 @@ describe('App', () => {
     expect(screen.getByLabelText('接收人')).toHaveValue('')
     expect(screen.getByLabelText('接收电话')).toHaveValue('')
     expect(screen.getByLabelText('接收地址')).toHaveValue('')
-    expect(screen.getByLabelText('车型')).toHaveValue('12.5米箱车')
-    expect(screen.getByLabelText('司机')).toHaveValue('李德彬')
-    expect(screen.getByLabelText('司机电话')).toHaveValue('15376122555')
-    expect(screen.getByLabelText('司机身份证')).toHaveValue('372926198610073915')
-    expect(screen.getByLabelText('铅封号')).toHaveValue('一个')
-    expect(screen.getByLabelText('备注')).toHaveValue('随货 COA')
+    expect(screen.getByPlaceholderText('车型')).toHaveValue('12.5米箱车')
+    expect(screen.getByPlaceholderText('司机')).toHaveValue('李德彬')
+    expect(screen.getByPlaceholderText('电话')).toHaveValue('15376122555')
+    expect(screen.getByPlaceholderText('身份证')).toHaveValue('372926198610073915')
+    expect(screen.getByPlaceholderText('铅封号')).toHaveValue('一个')
+    expect(screen.getByPlaceholderText('备注')).toHaveValue('随货 COA')
     expect(screen.getAllByPlaceholderText('提货吨数')[0]).toHaveValue('')
     expect(screen.getAllByPlaceholderText('送货吨数')[0]).toHaveValue('')
     expect(screen.getAllByPlaceholderText('提货件数')[0]).toHaveValue('1875')
@@ -1810,7 +1807,7 @@ describe('App', () => {
     )
     expect(container.querySelector('.draft-info-panel')).toHaveClass('panel--needs-attention')
     expect(container.querySelector('.draft-lines-panel')).toHaveClass('panel--needs-attention')
-    expect(container.querySelector('.line-item__control--missing')).toBeInTheDocument()
+    expect(screen.getByLabelText('产品').closest('.field')).toHaveClass('field--missing')
   })
 
   it('recognizes each paste into a fresh draft instead of keeping values from the previous paste', async () => {
@@ -1832,8 +1829,8 @@ describe('App', () => {
     )
     await userEvent.click(screen.getByRole('button', { name: '识别填入' }))
 
-    expect(screen.getByLabelText('车牌号')).toHaveValue('鲁BH3059')
-    expect(screen.getByLabelText('司机')).toHaveValue('李德彬')
+    expect(screen.getByPlaceholderText('车号')).toHaveValue('鲁BH3059')
+    expect(screen.getByPlaceholderText('司机')).toHaveValue('李德彬')
 
     await userEvent.clear(rawInput)
     await userEvent.type(
@@ -1845,11 +1842,11 @@ describe('App', () => {
     await userEvent.click(screen.getByRole('button', { name: '识别填入' }))
 
     expect(screen.getByLabelText('提货日期')).toHaveValue('2026-04-03')
-    expect(screen.getByLabelText('车牌号')).toHaveValue('')
-    expect(screen.getByLabelText('车型')).toHaveValue('')
-    expect(screen.getByLabelText('司机')).toHaveValue('')
-    expect(screen.getByLabelText('司机电话')).toHaveValue('')
-    expect(screen.getByLabelText('司机身份证')).toHaveValue('')
+    expect(screen.getByPlaceholderText('车号')).toHaveValue('')
+    expect(screen.getByPlaceholderText('车型')).toHaveValue('')
+    expect(screen.getByPlaceholderText('司机')).toHaveValue('')
+    expect(screen.getByPlaceholderText('电话')).toHaveValue('')
+    expect(screen.getByPlaceholderText('身份证')).toHaveValue('')
   })
 
   it('shows a dialog for labeled content that cannot be recognized', async () => {
@@ -1906,8 +1903,8 @@ describe('App', () => {
     expect(screen.getByLabelText('原文识别')).toHaveValue('')
     expect(screen.getByLabelText('产品')).toHaveValue('')
     expect(screen.getByLabelText('提货仓')).toHaveValue('')
-    expect(screen.getByLabelText('车牌号')).toHaveValue('')
-    expect(screen.getByLabelText('司机')).toHaveValue('')
+    expect(screen.getByPlaceholderText('车号')).toHaveValue('')
+    expect(screen.getByPlaceholderText('司机')).toHaveValue('')
     expect(screen.getByRole('button', { name: '制单导出' })).toBeDisabled()
   })
 
@@ -1960,7 +1957,7 @@ describe('App', () => {
     })
     expect(container.querySelector('.paper-sheet.pickup-sheet')).toBeInTheDocument()
     const topRight = container.querySelector('.draft-top__right') as HTMLElement
-    const lineEditor = within(topRight).getByRole('region', { name: '运输明细' })
+    const lineEditor = within(topRight).getByRole('region', { name: '产品和运输信息' })
     expect(lineEditor).toHaveTextContent('徐州')
     expect(lineEditor).toHaveTextContent('苏州')
     expect(lineEditor).toHaveTextContent('鲁BH3059')
@@ -2050,7 +2047,7 @@ describe('App', () => {
     expect(screen.queryByLabelText('第1车识别结果')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '选择第1车产品' })).not.toBeInTheDocument()
     expect(container.querySelector('.draft-top__right')).toContainElement(
-      screen.getByRole('heading', { name: '运输明细' }),
+      screen.getByRole('heading', { name: '产品和运输信息' }),
     )
     for (const textarea of screen.getAllByLabelText(/第\d车原文识别/)) {
       const placeholder = textarea.getAttribute('placeholder') ?? ''

@@ -272,6 +272,50 @@ describe('resolveDocument', () => {
     expect(resolved.deliveryDocument.destinationName).toBe('徐州')
   })
 
+  it('does not create delivery documents for empty vehicle rows that only inherit the selected product', () => {
+    const resolved = resolveDocument(bootstrap, {
+      ...draft,
+      lineItems: [
+        {
+          ...draft.lineItems[0],
+          destinationName: '徐州',
+          receiverWarehouseName: '徐州冷链仓',
+          pickupQuantity: '1000',
+          deliveryQuantity: '1000',
+          shipmentQuantity: '1000',
+        } as DraftFormValues['lineItems'][number],
+        {
+          productId: 'product-butter',
+          vehicleNumber: '',
+          vehicleType: '',
+          driverName: '',
+          driverPhone: '',
+          driverIdCard: '',
+          pickupTonnage: '',
+          deliveryTonnage: '',
+          pickupQuantity: '',
+          deliveryQuantity: '',
+          shipmentQuantity: '',
+          sealNumber: '',
+          pickupNotes: '',
+        } as DraftFormValues['lineItems'][number],
+        {
+          ...draft.lineItems[0],
+          vehicleNumber: '沪A54321',
+          driverName: '王强',
+          destinationName: '苏州',
+          receiverWarehouseName: '苏州冷链仓',
+          pickupQuantity: '875',
+          deliveryQuantity: '875',
+          shipmentQuantity: '875',
+        } as DraftFormValues['lineItems'][number],
+      ],
+    })
+
+    expect(resolved.deliveryDocuments).toHaveLength(2)
+    expect(resolved.deliveryDocuments.map((document) => document.destinationName)).toEqual(['徐州', '苏州'])
+  })
+
   it('renders empty optional values as slash placeholders', () => {
     const resolved = resolveDocument(bootstrap, {
       ...draft,
