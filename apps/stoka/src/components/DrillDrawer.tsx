@@ -1,4 +1,5 @@
 import { X } from 'lucide-react'
+import { MotionSurface } from '@trada/ui/motion'
 
 export function DrillDrawer({
   title,
@@ -15,7 +16,7 @@ export function DrillDrawer({
   return (
     <div className="drill-drawer" role="dialog" aria-modal="true" aria-label={title}>
       <button className="drill-drawer__scrim" type="button" aria-label="关闭明细" onClick={onClose} />
-      <aside className="drill-drawer__panel">
+      <MotionSurface as="aside" className="drill-drawer__panel" variant="drawer">
         <header className="drill-drawer__header">
           <h2>{title}</h2>
           <button className="icon-button" type="button" title="关闭" onClick={onClose}>
@@ -23,7 +24,7 @@ export function DrillDrawer({
           </button>
         </header>
         <div className="drill-drawer__body">{children}</div>
-      </aside>
+      </MotionSurface>
     </div>
   )
 }

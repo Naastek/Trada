@@ -1446,11 +1446,11 @@ function ExpandedSheetDialog({
   return (
     <div
       aria-label={title}
-      className="document-preview-modal"
+      className="document-preview-modal trada-motion-backdrop"
       role="dialog"
       onClick={onClose}
     >
-      <div className="document-preview-modal__dialog">
+      <div className="document-preview-modal__dialog trada-motion-surface trada-motion-surface--dialog">
         <div
           className="document-preview-modal__header"
           onClick={(event) => event.stopPropagation()}

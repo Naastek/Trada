@@ -289,6 +289,13 @@ button {
   box-shadow: var(--shadow-panel);
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .choice-select-popover {
+    animation: trada-motion-popover-enter var(--trada-motion-duration-fast) var(--trada-motion-ease-enter);
+    transform-origin: top left;
+  }
+}
+
 .choice-select-menu {
   min-width: 150px;
   display: grid;

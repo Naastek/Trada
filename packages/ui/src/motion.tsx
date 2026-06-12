@@ -1,0 +1,126 @@
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ElementType,
+  type HTMLAttributes,
+  type ReactNode,
+} from 'react'
+
+export const TRADA_MOTION_DURATION_MS = {
+  micro: 120,
+  fast: 160,
+  panel: 220,
+  page: 240,
+} as const
+
+export type MotionSurfaceVariant = 'panel' | 'dialog' | 'drawer' | 'popover' | 'toast' | 'notice'
+export type MotionListVariant = 'default' | 'compact'
+
+function classNames(values: Array<string | false | null | undefined>) {
+  return values.filter(Boolean).join(' ')
+}
+
+export function ContentRefreshTransition({
+  children,
+  className = '',
+  preserveScroll = true,
+  transitionDurationMs = TRADA_MOTION_DURATION_MS.panel,
+  transitionKey,
+}: {
+  children: ReactNode
+  className?: string
+  preserveScroll?: boolean
+  transitionDurationMs?: number
+  transitionKey: string | number
+}) {
+  const previousKeyRef = useRef(transitionKey)
+  const scrollYRef = useRef(0)
+  const scrollXRef = useRef(0)
+  const [animating, setAnimating] = useState(false)
+
+  useEffect(() => {
+    function rememberScroll() {
+      scrollYRef.current = window.scrollY
+      scrollXRef.current = window.scrollX
+    }
+
+    rememberScroll()
+    window.addEventListener('scroll', rememberScroll, { passive: true })
+    return () => window.removeEventListener('scroll', rememberScroll)
+  }, [])
+
+  useLayoutEffect(() => {
+    if (previousKeyRef.current === transitionKey) return undefined
+
+    previousKeyRef.current = transitionKey
+    if (preserveScroll) {
+      window.scrollTo({ top: scrollYRef.current, left: scrollXRef.current, behavior: 'auto' })
+    }
+
+    setAnimating(true)
+    const timer = window.setTimeout(() => setAnimating(false), transitionDurationMs)
+    return () => window.clearTimeout(timer)
+  }, [preserveScroll, transitionDurationMs, transitionKey])
+
+  return (
+    <div
+      className={classNames([
+        'content-refresh-transition',
+        'trada-content-transition',
+        animating && 'content-refresh-transition--animating',
+        animating && 'trada-content-transition--animating',
+        className,
+      ])}
+    >
+      {children}
+    </div>
+  )
+}
+
+export function MotionSurface({
+  as: Component = 'div',
+  children,
+  className,
+  variant = 'panel',
+  ...props
+}: HTMLAttributes<HTMLElement> & {
+  as?: ElementType
+  children: ReactNode
+  variant?: MotionSurfaceVariant
+}) {
+  return (
+    <Component
+      {...props}
+      className={classNames(['trada-motion-surface', `trada-motion-surface--${variant}`, className])}
+    >
+      {children}
+    </Component>
+  )
+}
+
+export function MotionList({
+  as: Component = 'div',
+  children,
+  className,
+  variant = 'default',
+  ...props
+}: HTMLAttributes<HTMLElement> & {
+  as?: ElementType
+  children: ReactNode
+  variant?: MotionListVariant
+}) {
+  return (
+    <Component
+      {...props}
+      className={classNames([
+        'trada-motion-list',
+        variant !== 'default' && `trada-motion-list--${variant}`,
+        className,
+      ])}
+    >
+      {children}
+    </Component>
+  )
+}

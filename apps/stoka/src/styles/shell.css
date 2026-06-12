@@ -346,24 +346,6 @@
   min-width: 0;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .content-refresh-transition--animating {
-    animation: stoka-content-refresh 180ms ease-out;
-  }
-}
-
-@keyframes stoka-content-refresh {
-  from {
-    opacity: 0.74;
-    transform: translateY(5px);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
 .permission-debug-floating {
   position: fixed;
   right: 18px;
@@ -438,4 +420,13 @@
   min-height: 18px;
   justify-content: center;
   color: var(--color-text-muted);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sidebar-app-switch[open] .sidebar-app-switch__menu,
+  .mobile-menu,
+  .permission-debug-floating,
+  .plan-model-floating {
+    animation: trada-motion-popover-enter var(--trada-motion-duration-fast) var(--trada-motion-ease-enter);
+  }
 }

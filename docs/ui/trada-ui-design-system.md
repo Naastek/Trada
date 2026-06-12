@@ -163,6 +163,42 @@ Stoka 标准业务表格统一使用 `apps/stoka/src/components/TableSystem.tsx`
 - 每个可排序数据列都应提供 `sortField`，排序状态由页面业务逻辑持有，表格系统只负责统一呈现和交互；多条件排序使用同一排序栈，并在表格控制摘要中用可拖动排序芯片调整优先级。
 - 全盘透视矩阵、覆盖率周期矩阵这类非标准二维业务矩阵使用 `MatrixTable` 承载专用 `thead`/`tbody`，不要在页面内手写原生表格外壳；控件密度、圆角、横向滚动和状态色继续遵循本文规范。
 
+### 动效系统
+
+Trada 的动效只用于说明层级、状态变化和用户操作反馈，不做装饰性循环动画。共享实现位于 `packages/ui/src/motion.tsx` 和 `packages/ui/src/motion.css`，各应用入口应先引入 `@trada/ui/motion.css`，再引入本应用样式。
+
+动效 token：
+
+```css
+:root {
+  --trada-motion-duration-micro: 120ms;
+  --trada-motion-duration-fast: 160ms;
+  --trada-motion-duration-panel: 220ms;
+  --trada-motion-duration-page: 240ms;
+  --trada-motion-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --trada-motion-ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --trada-motion-ease-exit: cubic-bezier(0.7, 0, 0.84, 0);
+}
+```
+
+共享组件和类名：
+
+- `ContentRefreshTransition`：页面、模块视图或数据口径切换时使用，保留滚动位置可按页面需要关闭。
+- `MotionSurface`：弹窗、抽屉、浮层、toast、提示条的进入动效包装。
+- `MotionList`：toast 列表、短列表状态进入时使用，最多只做轻微错峰，不用于大表格行逐行动画。
+- `.trada-motion-backdrop`：弹窗和遮罩层淡入。
+- `.trada-motion-interactive`：需要统一 hover/focus 过渡的自定义控件可使用；按钮、输入框和表格控件优先沿用本应用已有类。
+
+接入规则：
+
+- 页面切换使用 `page` 级 240ms 以内的轻微 `opacity + translateY`，不做横向滑页或大幅缩放。
+- 弹窗、确认框和账号详情抽屉使用 220ms 以内的进入动画；关闭动作不阻塞业务状态更新。
+- 下拉、筛选浮层、软件切换菜单和移动菜单使用 160ms 以内的 popover 动画。
+- Toast 和局部状态反馈使用 160ms 到 220ms；连续 toast 可以用 `MotionList` 做短错峰。
+- 骨架屏只允许加载状态使用循环 shimmer；普通图标、卡片和空状态不使用无限动画。
+- 所有动效必须受 `prefers-reduced-motion: reduce` 约束，关闭动画和长过渡，不能影响布局、可点击区域或焦点状态。
+- 不用动画掩盖慢接口、失败状态或权限不可用状态；加载、空、错误和无权限仍需明确文案。
+
 ### 运营状态组件
 
 Stoka 的覆盖率状态组件作为平台运营工具的参考组件：

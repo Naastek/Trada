@@ -1,4 +1,4 @@
-import { render } from '@testing-library/react'
+import { act, render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ContentRefreshTransition } from './ContentRefreshTransition'
 
@@ -10,6 +10,7 @@ function setWindowScrollPosition({ x, y }: { x: number; y: number }) {
 
 describe('ContentRefreshTransition', () => {
   afterEach(() => {
+    vi.useRealTimers()
     vi.restoreAllMocks()
   })
 
@@ -47,5 +48,34 @@ describe('ContentRefreshTransition', () => {
     )
 
     expect(scrollTo).not.toHaveBeenCalled()
+  })
+
+  it('applies the shared Trada motion class during a keyed refresh', () => {
+    vi.useFakeTimers()
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined)
+    const { container, rerender } = render(
+      <ContentRefreshTransition transitionKey="coverage">
+        <section>供货总览</section>
+      </ContentRefreshTransition>,
+    )
+
+    const root = container.firstElementChild
+    expect(root).toHaveClass('content-refresh-transition')
+    expect(root).toHaveClass('trada-content-transition')
+    expect(root).not.toHaveClass('trada-content-transition--animating')
+
+    rerender(
+      <ContentRefreshTransition transitionKey="matrix">
+        <section>全盘透视</section>
+      </ContentRefreshTransition>,
+    )
+
+    expect(root).toHaveClass('trada-content-transition--animating')
+
+    act(() => {
+      vi.advanceTimersByTime(220)
+    })
+
+    expect(root).not.toHaveClass('trada-content-transition--animating')
   })
 })

@@ -1089,7 +1089,7 @@
 .state-box--skeleton {
   background: linear-gradient(90deg, var(--color-surface-subtle), var(--color-surface), var(--color-surface-subtle));
   background-size: 200% 100%;
-  animation: stoka-skeleton 1.2s ease-in-out infinite;
+  animation: trada-motion-skeleton 1.2s ease-in-out infinite;
 }
 
 .state-box--error {
@@ -1136,9 +1136,23 @@
   font-size: 16px;
 }
 
-@keyframes stoka-skeleton {
-  from { background-position: 100% 0; }
-  to { background-position: -100% 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .drill-drawer__scrim {
+    animation: trada-motion-backdrop-enter var(--trada-motion-duration-panel) var(--trada-motion-ease-standard);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .state-box--skeleton {
+    animation: none !important;
+  }
+
+  .drill-drawer__scrim,
+  .drill-drawer__panel,
+  .toast {
+    animation: none !important;
+    transform: none !important;
+  }
 }
 
 @media (max-width: 900px) {

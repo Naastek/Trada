@@ -64,6 +64,16 @@ describe('Stoka form layout', () => {
     expect(sessionExpiredActionsRule).toContain('justify-content: center;')
   })
 
+  it('defines fast shared motion for dialogs and reduced-motion users', () => {
+    expect(appStyles).toContain('@media (prefers-reduced-motion: no-preference)')
+    expect(appStyles).toContain('.modal-backdrop {')
+    expect(appStyles).toContain('animation: trada-motion-backdrop-enter var(--trada-motion-duration-panel)')
+    expect(appStyles).toContain('.modal-panel {')
+    expect(appStyles).toContain('animation: trada-motion-dialog-enter var(--trada-motion-duration-panel)')
+    expect(appStyles).toContain('@media (prefers-reduced-motion: reduce)')
+    expect(appStyles).toContain('animation: none !important;')
+  })
+
   it('keeps modal backdrop markup inside the Modal component', () => {
     expect(readFileSync(modalComponentPath, 'utf8')).toContain('className="modal-backdrop"')
     expect(modalBackdropMarkupOwners).toEqual([])

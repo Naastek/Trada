@@ -19,6 +19,11 @@
     "./choiceSelect": {
       "types": "./src/choiceSelect.tsx",
       "default": "./src/choiceSelect.tsx"
-    }
+    },
+    "./motion": {
+      "types": "./src/motion.tsx",
+      "default": "./src/motion.tsx"
+    },
+    "./motion.css": "./src/motion.css"
   }
 }

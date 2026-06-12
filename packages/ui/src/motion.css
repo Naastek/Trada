@@ -1,0 +1,182 @@
+:root {
+  --trada-motion-duration-micro: 120ms;
+  --trada-motion-duration-fast: 160ms;
+  --trada-motion-duration-panel: 220ms;
+  --trada-motion-duration-page: 240ms;
+  --trada-motion-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --trada-motion-ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --trada-motion-ease-exit: cubic-bezier(0.7, 0, 0.84, 0);
+  --trada-motion-stagger-step: 24ms;
+}
+
+.trada-content-transition {
+  min-width: 0;
+}
+
+.trada-motion-interactive {
+  transition:
+    background-color var(--trada-motion-duration-fast) var(--trada-motion-ease-standard),
+    border-color var(--trada-motion-duration-fast) var(--trada-motion-ease-standard),
+    box-shadow var(--trada-motion-duration-fast) var(--trada-motion-ease-standard),
+    color var(--trada-motion-duration-fast) var(--trada-motion-ease-standard);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .trada-content-transition--animating {
+    animation: trada-motion-view-enter var(--trada-motion-duration-page) var(--trada-motion-ease-enter);
+  }
+
+  .trada-motion-backdrop {
+    animation: trada-motion-backdrop-enter var(--trada-motion-duration-panel) var(--trada-motion-ease-standard);
+  }
+
+  .trada-motion-surface--panel,
+  .trada-motion-surface--dialog {
+    animation: trada-motion-dialog-enter var(--trada-motion-duration-panel) var(--trada-motion-ease-enter);
+  }
+
+  .trada-motion-surface--drawer {
+    animation: trada-motion-drawer-enter var(--trada-motion-duration-panel) var(--trada-motion-ease-enter);
+  }
+
+  .trada-motion-surface--popover {
+    animation: trada-motion-popover-enter var(--trada-motion-duration-fast) var(--trada-motion-ease-enter);
+    transform-origin: top center;
+  }
+
+  .trada-motion-surface--toast,
+  .trada-motion-surface--notice {
+    animation: trada-motion-toast-enter var(--trada-motion-duration-panel) var(--trada-motion-ease-enter);
+  }
+
+  .trada-motion-list > * {
+    animation: trada-motion-list-item-enter var(--trada-motion-duration-panel) var(--trada-motion-ease-enter) both;
+  }
+
+  .trada-motion-list > :nth-child(2) {
+    animation-delay: var(--trada-motion-stagger-step);
+  }
+
+  .trada-motion-list > :nth-child(3) {
+    animation-delay: calc(var(--trada-motion-stagger-step) * 2);
+  }
+
+  .trada-motion-list > :nth-child(4) {
+    animation-delay: calc(var(--trada-motion-stagger-step) * 3);
+  }
+
+  .trada-motion-list--compact > * {
+    animation-duration: var(--trada-motion-duration-fast);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 1ms !important;
+  }
+
+  .trada-content-transition--animating,
+  .trada-motion-backdrop,
+  .trada-motion-surface,
+  .trada-motion-list > * {
+    animation: none !important;
+    transform: none !important;
+  }
+}
+
+@keyframes trada-motion-view-enter {
+  from {
+    opacity: 0.76;
+    transform: translateY(5px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes trada-motion-backdrop-enter {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes trada-motion-dialog-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes trada-motion-drawer-enter {
+  from {
+    opacity: 0.92;
+    transform: translateX(18px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes trada-motion-popover-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.985);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes trada-motion-toast-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes trada-motion-list-item-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes trada-motion-skeleton {
+  from {
+    background-position: 100% 0;
+  }
+
+  to {
+    background-position: -100% 0;
+  }
+}

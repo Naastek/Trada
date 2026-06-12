@@ -500,6 +500,13 @@
   box-shadow: 0 12px 28px rgba(19, 33, 44, 0.16);
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .table-header-filter--popover {
+    animation: trada-motion-popover-enter var(--trada-motion-duration-fast) var(--trada-motion-ease-enter);
+    transform-origin: top center;
+  }
+}
+
 .table-header-filter select,
 .table-header-filter input {
   width: 100%;

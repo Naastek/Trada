@@ -577,7 +577,7 @@ button {
   display: grid;
   grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
   min-height: 100vh;
-  transition: grid-template-columns 160ms ease;
+  transition: grid-template-columns var(--trada-motion-duration-fast) var(--trada-motion-ease-standard);
 }
 
 .mobile-header {
@@ -712,8 +712,8 @@ button {
   cursor: pointer;
   list-style: none;
   transition:
-    background-color 180ms ease,
-    color 180ms ease;
+    background-color var(--trada-motion-duration-fast) var(--trada-motion-ease-standard),
+    color var(--trada-motion-duration-fast) var(--trada-motion-ease-standard);
 }
 
 .sidebar-app-switch__summary::-webkit-details-marker {
@@ -734,7 +734,7 @@ button {
 
 .sidebar-app-switch__chevron {
   color: var(--color-sidebar-muted);
-  transition: transform 180ms ease;
+  transition: transform var(--trada-motion-duration-fast) var(--trada-motion-ease-standard);
 }
 
 .sidebar-app-switch[open] .sidebar-app-switch__chevron {
@@ -787,8 +787,8 @@ button {
   color: var(--color-text);
   text-decoration: none;
   transition:
-    background-color 120ms ease,
-    color 120ms ease;
+    background-color var(--trada-motion-duration-fast) var(--trada-motion-ease-standard),
+    color var(--trada-motion-duration-fast) var(--trada-motion-ease-standard);
 }
 
 .sidebar-app-switch__option:hover,
@@ -2209,7 +2209,7 @@ button {
   box-shadow: var(--shadow-floating);
   backdrop-filter: blur(10px);
   transform: translateX(-50%);
-  animation: toast-slide-up 180ms ease-out;
+  animation: toast-slide-up var(--trada-motion-duration-panel) var(--trada-motion-ease-enter);
   z-index: 100;
 }
 
@@ -2230,6 +2230,35 @@ button {
   to {
     opacity: 1;
     transform: translateX(-50%) translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sidebar-app-switch[open] .sidebar-app-switch__menu,
+  .mobile-menu,
+  .permission-debug-floating {
+    animation: trada-motion-popover-enter var(--trada-motion-duration-fast) var(--trada-motion-ease-enter);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-shell,
+  .sidebar-app-switch__summary,
+  .sidebar-app-switch__chevron,
+  .sidebar-app-switch__option,
+  .mobile-menu,
+  .permission-debug-floating,
+  .session-expired-modal,
+  .unrecognized-info-dialog,
+  .document-preview-modal__dialog {
+    animation: none !important;
+    transform: none !important;
+    transition-duration: 1ms !important;
+  }
+
+  .toast {
+    animation: none !important;
+    transition-duration: 1ms !important;
   }
 }
 

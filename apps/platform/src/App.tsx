@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import type { ModuleKey } from '@trada/shared/moduleAccess'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
+import { ContentRefreshTransition } from '@trada/ui/motion'
 import {
   DEFAULT_THEME_MODE,
   TRADA_THEME_OPTIONS,
@@ -513,19 +514,21 @@ function PassAuthWorkspace({ account, onLogout, onPasswordChanged }: PassAuthWor
         onViewChange={changeView}
       />
       <main className="passauth-main">
-        {view === 'permissions' && account.isPlatformAdmin ? (
-          <IdManager currentAccount={account} />
-        ) : view === 'permission-debug' && account.isPlatformAdmin ? (
-          <PermissionDebug currentAccount={account} />
-        ) : (
-          <MyAccountDashboard
-            account={account}
-            themeMode={themeMode}
-            onOpenPermissions={() => setView('permissions')}
-            onPasswordChanged={onPasswordChanged}
-            onThemeModeChange={setThemeMode}
-          />
-        )}
+        <ContentRefreshTransition preserveScroll={false} transitionKey={view}>
+          {view === 'permissions' && account.isPlatformAdmin ? (
+            <IdManager currentAccount={account} />
+          ) : view === 'permission-debug' && account.isPlatformAdmin ? (
+            <PermissionDebug currentAccount={account} />
+          ) : (
+            <MyAccountDashboard
+              account={account}
+              themeMode={themeMode}
+              onOpenPermissions={() => setView('permissions')}
+              onPasswordChanged={onPasswordChanged}
+              onThemeModeChange={setThemeMode}
+            />
+          )}
+        </ContentRefreshTransition>
       </main>
       <ToastContainer toasts={toasts} />
     </div>

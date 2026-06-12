@@ -1,4 +1,5 @@
 import { X } from 'lucide-react'
+import { MotionSurface } from '@trada/ui/motion'
 
 function classNames(values: Array<string | false | null | undefined>) {
   return values.filter(Boolean).join(' ')
@@ -24,7 +25,14 @@ export function Modal({
   if (!open) return null
   return (
     <div className="modal-backdrop" role="presentation">
-      <section className={classNames(['modal-panel', className])} role="dialog" aria-modal="true" aria-label={title}>
+      <MotionSurface
+        as="section"
+        className={classNames(['modal-panel', className])}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        variant="dialog"
+      >
         <div className="modal-heading">
           <div className="modal-heading__title">
             {titleIcon}
@@ -37,7 +45,7 @@ export function Modal({
           )}
         </div>
         {children}
-      </section>
+      </MotionSurface>
     </div>
   )
 }

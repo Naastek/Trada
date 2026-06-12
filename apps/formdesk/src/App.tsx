@@ -25,6 +25,7 @@ import {
   X,
 } from 'lucide-react'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
+import { ContentRefreshTransition } from '@trada/ui/motion'
 import {
   DEFAULT_THEME_MODE,
   TRADA_THEME_OPTIONS,
@@ -2399,11 +2400,11 @@ function DraftWorkbench({
   return (
     <section className="workspace workspace--draft">
       {unrecognizedItems.length > 0 ? (
-        <div className="unrecognized-info-backdrop" role="presentation">
+        <div className="unrecognized-info-backdrop trada-motion-backdrop" role="presentation">
           <section
             aria-labelledby="unrecognized-info-title"
             aria-modal="true"
-            className="unrecognized-info-dialog"
+            className="unrecognized-info-dialog trada-motion-surface trada-motion-surface--dialog"
             role="dialog"
           >
             <div className="unrecognized-info-dialog__header">
@@ -4459,48 +4460,55 @@ export default function App() {
             permissionDebug={bootstrap.permissionDebug}
           />
         ) : null}
-        {activeView === 'draft' ? (
-          <DraftWorkbench
-            bootstrap={bootstrap}
-            draft={draft}
-            resolved={resolved}
-            signatureLayers={effectiveSignatureLayers}
-            onDraftChange={setDraft}
-            onBootstrapChange={setBootstrap}
-            onDraftReset={resetDraftWorkbench}
-            onRawInputDirtyChange={setRawInputDirty}
-            onSignatureLayersChange={setSignatureLayers}
-            onToast={pushToast}
-          />
-        ) : null}
-        {isSettingsPanel(activeView) ? (
-          <SettingsWorkspace
-            activePanel={activeView}
-            bootstrap={bootstrap}
-            onBootstrapChange={setBootstrap}
-            onToast={pushToast}
-          />
-        ) : null}
-        {activeView === 'settings' ? (
-          <AppSettingsWorkspace
-            bootstrap={bootstrap}
-            themeMode={themeMode}
-            onThemeModeChange={setThemeMode}
-            onToast={pushToast}
-          />
-        ) : null}
-        {activeView === 'accounts' ? (
-          <AccountsWorkspace
-            bootstrap={bootstrap}
-            onBootstrapChange={replaceBootstrapForActiveUser}
-            onToast={pushToast}
-          />
-        ) : null}
+        <ContentRefreshTransition preserveScroll={false} transitionKey={activeView}>
+          {activeView === 'draft' ? (
+            <DraftWorkbench
+              bootstrap={bootstrap}
+              draft={draft}
+              resolved={resolved}
+              signatureLayers={effectiveSignatureLayers}
+              onDraftChange={setDraft}
+              onBootstrapChange={setBootstrap}
+              onDraftReset={resetDraftWorkbench}
+              onRawInputDirtyChange={setRawInputDirty}
+              onSignatureLayersChange={setSignatureLayers}
+              onToast={pushToast}
+            />
+          ) : null}
+          {isSettingsPanel(activeView) ? (
+            <SettingsWorkspace
+              activePanel={activeView}
+              bootstrap={bootstrap}
+              onBootstrapChange={setBootstrap}
+              onToast={pushToast}
+            />
+          ) : null}
+          {activeView === 'settings' ? (
+            <AppSettingsWorkspace
+              bootstrap={bootstrap}
+              themeMode={themeMode}
+              onThemeModeChange={setThemeMode}
+              onToast={pushToast}
+            />
+          ) : null}
+          {activeView === 'accounts' ? (
+            <AccountsWorkspace
+              bootstrap={bootstrap}
+              onBootstrapChange={replaceBootstrapForActiveUser}
+              onToast={pushToast}
+            />
+          ) : null}
+        </ContentRefreshTransition>
       </main>
       {toast ? <div className={`toast toast--${toast.tone}`}>{toast.text}</div> : null}
       {sessionExpired ? (
-        <div className="session-expired-backdrop" role="presentation">
-          <section className="session-expired-modal" role="dialog" aria-modal="true" aria-label="登录已过期">
+        <div className="session-expired-backdrop trada-motion-backdrop" role="presentation">
+          <section
+            className="session-expired-modal trada-motion-surface trada-motion-surface--dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-label="登录已过期"
+          >
             <h2>登录已过期</h2>
             <p className="summary-copy">超过 30 分钟没有操作，账号已自动退出。请重新登录后继续使用。</p>
             <div className="form-actions">

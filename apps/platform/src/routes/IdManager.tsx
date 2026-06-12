@@ -494,7 +494,12 @@ export function IdManager({ currentAccount }: IdManagerProps) {
 
       {createAccountOpen ? (
         <div className="account-dialog-layer create-account-dialog-layer">
-          <section className="account-dialog create-account-dialog" role="dialog" aria-modal="true" aria-labelledby="create-account-title">
+          <section
+            className="account-dialog create-account-dialog trada-motion-surface trada-motion-surface--dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="create-account-title"
+          >
             <div className="detail-header">
               <div>
                 <p className="eyebrow">PassAuth</p>
@@ -924,7 +929,11 @@ function AccountDetailPanel({
 
   return (
     <div className="account-dialog-layer">
-      <aside className="account-dialog" role="dialog" aria-labelledby="account-detail-title">
+      <aside
+        className="account-dialog trada-motion-surface trada-motion-surface--drawer"
+        role="dialog"
+        aria-labelledby="account-detail-title"
+      >
         <div className="detail-header">
           <div>
             <p className="eyebrow">账号</p>

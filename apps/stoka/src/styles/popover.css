@@ -31,6 +31,13 @@
   transform: rotate(45deg);
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .info-popover__bubble {
+    animation: trada-motion-popover-enter var(--trada-motion-duration-fast) var(--trada-motion-ease-enter);
+    transform-origin: top center;
+  }
+}
+
 .info-popover--bottom-end .info-popover__bubble {
   right: 0;
 }
