@@ -7,6 +7,19 @@ export type TableSortState<Field extends string> = {
 
 export type TableSortStack<Field extends string> = Array<TableSortState<Field>>
 
+export type TableSortColumn = {
+  key: string
+  title: string
+  sortField?: string
+}
+
+export type TableSortChipState<Field extends string> = {
+  key: Field
+  label: string
+  direction: TableSortDirection
+  onClear?: () => void
+}
+
 export function sortStackFromState<Field extends string>(
   sort: TableSortState<Field> | TableSortStack<Field>,
 ): TableSortStack<Field> {
@@ -77,4 +90,54 @@ export function removeTableSort<Field extends string>(
   field: Field,
 ): TableSortStack<Field> {
   return current.filter((sort) => sort.field !== field)
+}
+
+function sortLabelMapFromColumns(columns: ReadonlyArray<TableSortColumn>): Map<string, string> {
+  const labels = new Map<string, string>()
+
+  for (const column of columns) {
+    if (!column.sortField) continue
+    if (labels.has(column.sortField)) {
+      throw new Error(`每个可排序列必须使用独立 sortField: ${column.sortField}`)
+    }
+    labels.set(column.sortField, column.title)
+  }
+
+  return labels
+}
+
+function labelForSortField(labels: Map<string, string>, field: string): string {
+  const label = labels.get(field)
+  if (!label) {
+    throw new Error(`排序字段没有对应的表格列: ${field}`)
+  }
+  return label
+}
+
+export function tableSortLabelFromColumns<Field extends string>(
+  sort: TableSortState<Field> | TableSortStack<Field>,
+  columns: ReadonlyArray<TableSortColumn>,
+): string {
+  const sortStack = sortStackFromState(sort)
+  if (sortStack.length === 0) return '无'
+
+  const labels = sortLabelMapFromColumns(columns)
+  return sortStack
+    .map((sortItem) => `${labelForSortField(labels, sortItem.field)}${sortItem.direction === 'asc' ? '升序' : '降序'}`)
+    .join(' > ')
+}
+
+export function createTableSortChips<Field extends string>(
+  sort: TableSortState<Field> | TableSortStack<Field>,
+  columns: ReadonlyArray<TableSortColumn>,
+  onClear: (field: Field) => void,
+): Array<TableSortChipState<Field>> {
+  const labels = sortLabelMapFromColumns(columns)
+
+  return sortStackFromState(sort).map((sortItem) => ({
+    key: sortItem.field,
+    label: labelForSortField(labels, sortItem.field),
+    direction: sortItem.direction,
+    onClear: () => onClear(sortItem.field),
+  }))
 }

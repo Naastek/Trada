@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { moveTableSort, nextTableSort, removeTableSort } from './tableControls'
+import {
+  createTableSortChips,
+  moveTableSort,
+  nextTableSort,
+  removeTableSort,
+  tableSortLabelFromColumns,
+} from './tableControls'
 
 describe('nextTableSort', () => {
   it('switches to the clicked header with the default direction', () => {
@@ -56,5 +62,47 @@ describe('multi-sort stack helpers', () => {
       { field: 'warehouse', direction: 'asc' },
       { field: 'updated', direction: 'desc' },
     ])
+  })
+})
+
+describe('table sort column labels', () => {
+  const columns = [
+    { key: 'warehouse', title: '仓库', sortField: 'warehouse' },
+    { key: 'quantity', title: '数量吨', sortField: 'quantity' },
+    { key: 'updated', title: '更新', sortField: 'updated' },
+  ] as const
+
+  it('builds sort labels from sortable table column titles', () => {
+    expect(tableSortLabelFromColumns([
+      { field: 'warehouse', direction: 'asc' },
+      { field: 'quantity', direction: 'desc' },
+    ], columns)).toBe('仓库升序 > 数量吨降序')
+  })
+
+  it('builds removable sort chips from sortable table column titles', () => {
+    const removed: string[] = []
+
+    expect(createTableSortChips([
+      { field: 'warehouse', direction: 'asc' },
+      { field: 'updated', direction: 'desc' },
+    ], columns, (field) => removed.push(field))).toEqual([
+      { key: 'warehouse', label: '仓库', direction: 'asc', onClear: expect.any(Function) },
+      { key: 'updated', label: '更新', direction: 'desc', onClear: expect.any(Function) },
+    ])
+
+    createTableSortChips([
+      { field: 'updated', direction: 'desc' },
+    ], columns, (field) => removed.push(field))[0]?.onClear?.()
+
+    expect(removed).toEqual(['updated'])
+  })
+
+  it('rejects duplicate sort fields across visible sortable columns', () => {
+    expect(() =>
+      tableSortLabelFromColumns([{ field: 'warehouse', direction: 'asc' }], [
+        { key: 'sourceWarehouse', title: '来源仓', sortField: 'warehouse' },
+        { key: 'targetWarehouse', title: '目标仓', sortField: 'warehouse' },
+      ]),
+    ).toThrow('每个可排序列必须使用独立 sortField: warehouse')
   })
 })

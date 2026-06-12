@@ -118,7 +118,7 @@ describe('ResultPage', () => {
     render(<ResultPage data={data} onOpenTrend={vi.fn()} onOpenShipments={vi.fn()} />)
 
     expect(await screen.findByRole('heading', { name: '补货建议' })).toBeInTheDocument()
-    const priorityTable = screen.getByRole('table', { name: '补货优先级' })
+    const priorityTable = await screen.findByRole('table', { name: '补货优先级' })
     expect(within(priorityTable).getByRole('columnheader', { name: '建议生产时间' })).toBeInTheDocument()
     expect(within(priorityTable).getByText('2026/05/08 开始安排')).toBeInTheDocument()
 
@@ -130,5 +130,31 @@ describe('ResultPage', () => {
 
     expect(within(priorityTable).getByText('2026/05/01 开始安排')).toBeInTheDocument()
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps deadline sorting independent from shortage quantity', async () => {
+    const firstRow = {
+      ...worklistRow,
+      id: 'SHORT-1',
+      customerId: 'CUST-002',
+      customerName: '正新鸡排',
+      shortageQtyTon: '20.000',
+    }
+    const secondRow = {
+      ...worklistRow,
+      id: 'SHORT-2',
+      customerId: 'CUST-001',
+      customerName: '塔斯汀',
+      shortageQtyTon: '60.000',
+    }
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({ rows: [firstRow, secondRow] }))
+
+    render(<ResultPage data={data} onOpenTrend={vi.fn()} onOpenShipments={vi.fn()} />)
+
+    const priorityTable = await screen.findByRole('table', { name: '补货优先级' })
+    const dataRows = within(priorityTable).getAllByRole('row').slice(1)
+
+    expect(dataRows[0]).toHaveTextContent('正新鸡排')
+    expect(dataRows[1]).toHaveTextContent('塔斯汀')
   })
 })

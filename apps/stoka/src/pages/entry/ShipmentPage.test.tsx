@@ -185,6 +185,13 @@ describe('ShipmentPage', () => {
     }
   })
 
+  it('labels the expected arrival sort independently from inbound availability', () => {
+    render(<ShipmentPage data={data} reload={vi.fn(async () => undefined)} />)
+
+    expect(screen.getByRole('button', { name: '排序优先级 1 预计到港 升序，拖动调整顺序' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /预计到港 \+ 入仓可发货/ })).not.toBeInTheDocument()
+  })
+
   it('adds ship schedule template download and upload controls without removing single-row editing', async () => {
     const user = userEvent.setup()
     render(<ShipmentPage data={data} reload={vi.fn(async () => undefined)} />)

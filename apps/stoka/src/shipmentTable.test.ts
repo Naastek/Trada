@@ -62,7 +62,7 @@ describe('filterAndSortShipmentRows', () => {
   it('filters shipment rows by product, destination port, and warehouse', () => {
     const visibleRows = filterAndSortShipmentRows(rows, {
       filters: { supplyCode: '', productId: 'SKU-2', destinationPort: '福建厦门', warehouseId: 'WH-1', inboundAvailableDate: '' },
-      sort: { field: 'eta_available', direction: 'asc' },
+      sort: { field: 'eta', direction: 'asc' },
     })
 
     expect(visibleRows.map((row) => row.product_id)).toEqual(['SKU-2'])
@@ -71,7 +71,7 @@ describe('filterAndSortShipmentRows', () => {
   it('filters shipment rows by supply code and destination port', () => {
     const visibleRows = filterAndSortShipmentRows(rows, {
       filters: { supplyCode: 'SUP-A', productId: '', destinationPort: '福建厦门', warehouseId: '', inboundAvailableDate: '' },
-      sort: { field: 'eta_available', direction: 'asc' },
+      sort: { field: 'eta', direction: 'asc' },
     })
 
     expect(visibleRows.map((row) => row.shipment_code)).toEqual(['SUP-A'])
@@ -86,17 +86,22 @@ describe('filterAndSortShipmentRows', () => {
     expect(visibleRows.map((row) => row.quantity_ton)).toEqual(['100', '80', '60'])
   })
 
-  it('sorts by expected arrival first and fastest available date second by default', () => {
+  it('sorts by expected arrival independently from inbound available date', () => {
     const visibleRows = filterAndSortShipmentRows(rows, {
       filters: { supplyCode: '', productId: '', destinationPort: '', warehouseId: '', inboundAvailableDate: '' },
-      sort: { field: 'eta_available', direction: 'asc' },
+      sort: { field: 'eta', direction: 'asc' },
     })
 
-    expect(visibleRows.map((row) => row.expected_available_date)).toEqual([
-      '2026-05-18',
-      '2026-05-21',
-      '2026-05-20',
-    ])
+    expect(visibleRows.map((row) => row.shipment_code)).toEqual(['SUP-A', 'SUP-C', 'SUP-B'])
+  })
+
+  it('sorts inbound available date independently from expected arrival', () => {
+    const visibleRows = filterAndSortShipmentRows(rows, {
+      filters: { supplyCode: '', productId: '', destinationPort: '', warehouseId: '', inboundAvailableDate: '' },
+      sort: { field: 'available', direction: 'asc' },
+    })
+
+    expect(visibleRows.map((row) => row.shipment_code)).toEqual(['SUP-B', 'SUP-A', 'SUP-C'])
   })
 
   it('filters shipment rows by inbound available date', () => {
@@ -108,7 +113,7 @@ describe('filterAndSortShipmentRows', () => {
         warehouseId: '',
         inboundAvailableDate: '2026-05-25',
       },
-      sort: { field: 'eta_available', direction: 'asc' },
+      sort: { field: 'eta', direction: 'asc' },
     })
 
     expect(visibleRows.map((row) => row.product_id)).toEqual(['SKU-2'])

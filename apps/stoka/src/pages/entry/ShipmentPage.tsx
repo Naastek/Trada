@@ -3,9 +3,9 @@ import { BellRing, Download, Edit3, Plus, Trash2, Upload } from 'lucide-react'
 import { ShipmentRow, AppData } from '../../types'
 import { deleteJson, downloadXlsx, patchJson, postJson, requestJson } from '../../api/client'
 import { dateOnly, displayDate, todayLocalDate, numberInputText, ton, parameterInputText, compactDateTime, productName, formatWarehouseName, warehouseName, warehousePortName, activeProducts, activeWarehouses, includeSelectedById, n } from '../../utils/format'
-import { Page, Panel, Modal, DataTable, DateInput, TableFilterSelect, TableFilterChip, TableControlSummary, Field, SelectField, Message } from '../../components/Primitives'
+import { Page, Panel, Modal, DataTable, DateInput, TableFilterSelect, TableFilterChip, TableControlSummary, Field, SelectField, Message, type DataTableColumn } from '../../components/Primitives'
 import { filterAndSortShipmentRows, ShipmentSortField, ShipmentTableFilters, ShipmentTableSort } from '../../shipmentTable'
-import { moveTableSort, nextTableSort, removeTableSort, sameTableSortStack } from '../../tableControls'
+import { createTableSortChips, moveTableSort, nextTableSort, removeTableSort, sameTableSortStack, tableSortLabelFromColumns } from '../../tableControls'
 import { pruneSelection, toggleAllSelection, toggleSelection } from '../../demandBulkSelection'
 import { useConfirmDialog } from '../../hooks/useConfirmDialog'
 
@@ -39,12 +39,7 @@ function ScheduleDateCell({ daysLabel, date }: { daysLabel: string; date: unknow
   )
 }
 
-const defaultShipmentSorts: ShipmentTableSort[] = [{ field: 'eta_available', direction: 'asc' }]
-
-function shipmentSortLabel(sorts: ShipmentTableSort[], labels: Record<ShipmentSortField, string>) {
-  if (sorts.length === 0) return '无'
-  return sorts.map((sort) => `${labels[sort.field]}${sort.direction === 'asc' ? '升序' : '降序'}`).join(' > ')
-}
+const defaultShipmentSorts: ShipmentTableSort[] = [{ field: 'eta', direction: 'asc' }]
 
 export function ShipmentPage({
   data,
@@ -170,22 +165,6 @@ export function ShipmentPage({
       ),
     [dismissedReminderIds, shipmentRows, today],
   )
-  const shipmentSortLabels: Record<ShipmentSortField, string> = {
-    supply: '船期编号',
-    product: '产品',
-    quantity: '数量吨',
-    destination: '到港港口',
-    warehouse: '目标仓',
-    eta_available: '预计到港 + 入仓可发货',
-    eta: '预计到港',
-    arrivalDelay: '延迟天数',
-    arrival: '延迟后到港',
-    customs: '清关完成',
-    inspection: '查验完成',
-    ciq: 'CIQ 发证',
-    available: '入仓可发货',
-    updated: '更新时间',
-  }
   const activeShipmentFilters = [
     filters.supplyCode
       ? {
@@ -460,6 +439,170 @@ export function ShipmentPage({
     }
   }
 
+  const shipmentTableColumns: Array<DataTableColumn<Record<string, unknown>>> = [
+    ...(canEdit
+      ? [{
+          key: 'select',
+          title: '选择',
+          render: (row: Record<string, unknown>) => {
+            const shipment = row as unknown as ShipmentRow
+            return (
+              <input
+                className="row-checkbox"
+                type="checkbox"
+                aria-label={`选择船期安排 ${shipment.shipment_code || shipment.id}`}
+                checked={selectedShipmentIdSet.has(shipment.id)}
+                disabled={bulkDeleting}
+                onChange={() => toggleShipmentSelection(shipment.id)}
+              />
+            )
+          },
+        }]
+      : []),
+    {
+      key: 'supply',
+      title: '船期编号',
+      sortField: 'supply',
+      filterActive: Boolean(filters.supplyCode),
+      filterControl: (
+        <TableFilterSelect
+          label="筛选船期编号"
+          value={filters.supplyCode}
+          onChange={(supplyCode) => setFilters((prev) => ({ ...prev, supplyCode }))}
+          options={supplyOptions.map((supplyCode) => ({ value: supplyCode, label: supplyCode }))}
+          allLabel="全部船期编号"
+        />
+      ),
+      render: (row) => String(row.shipment_code || '-'),
+    },
+    {
+      key: 'product',
+      title: '产品',
+      sortField: 'product',
+      filterActive: Boolean(filters.productId),
+      filterControl: (
+        <TableFilterSelect
+          label="筛选产品"
+          value={filters.productId}
+          onChange={(productId) => setFilters((prev) => ({ ...prev, productId }))}
+          options={data.products.map((row) => ({ value: row.id, label: row.product_name }))}
+          allLabel="全部产品"
+        />
+      ),
+      render: (row) => String(row.product_name),
+    },
+    { key: 'quantity', title: '数量吨', sortField: 'quantity', render: (row) => ton(row.quantity_ton) },
+    {
+      key: 'destination',
+      title: '到港港口',
+      sortField: 'destination',
+      filterActive: Boolean(filters.destinationPort),
+      filterControl: (
+        <TableFilterSelect
+          label="筛选到港港口"
+          value={filters.destinationPort}
+          onChange={(destinationPort) => setFilters((prev) => ({ ...prev, destinationPort }))}
+          options={destinationPortOptions.map((portName) => ({ value: portName, label: portName }))}
+          allLabel="全部港口"
+        />
+      ),
+      render: (row) => String(row.destination_port),
+    },
+    {
+      key: 'warehouse',
+      title: '目标仓',
+      sortField: 'warehouse',
+      filterActive: Boolean(filters.warehouseId),
+      filterControl: (
+        <TableFilterSelect
+          label="筛选目标仓库"
+          value={filters.warehouseId}
+          onChange={(warehouseId) => setFilters((prev) => ({ ...prev, warehouseId }))}
+          options={data.warehouses.map((row) => ({ value: row.id, label: formatWarehouseName(row) }))}
+          allLabel="全部仓库"
+        />
+      ),
+      render: (row) => warehouseName(data, String(row.target_warehouse_id)),
+    },
+    { key: 'eta', title: '预计到港', sortField: 'eta', render: (row) => displayDate(row.eta) },
+    {
+      key: 'arrival',
+      title: '延迟后到港',
+      sortField: 'arrival',
+      render: (row) => (
+        <ScheduleDateCell
+          daysLabel={scheduleDaysLabel(row.arrival_delay_days)}
+          date={row.expected_arrival_date ?? row.eta}
+        />
+      ),
+    },
+    {
+      key: 'customs',
+      title: '清关完成',
+      sortField: 'customs',
+      render: (row) => (
+        <ScheduleDateCell
+          daysLabel={scheduleDaysLabel(row.customs_days)}
+          date={row.expected_customs_complete_date ?? row.expected_available_date}
+        />
+      ),
+    },
+    {
+      key: 'inspection',
+      title: '查验完成',
+      sortField: 'inspection',
+      render: (row) => (
+        <ScheduleDateCell
+          daysLabel={scheduleDaysLabel(row.customs_inspection_days)}
+          date={row.expected_customs_inspection_complete_date ?? row.expected_customs_complete_date ?? row.expected_available_date}
+        />
+      ),
+    },
+    {
+      key: 'ciq',
+      title: 'CIQ 发证',
+      sortField: 'ciq',
+      render: (row) => (
+        <ScheduleDateCell
+          daysLabel={scheduleDaysLabel(row.ciq_days)}
+          date={row.expected_ciq_certification_date ?? row.expected_available_date}
+        />
+      ),
+    },
+    {
+      key: 'available',
+      title: '入仓可发货',
+      sortField: 'available',
+      filterActive: Boolean(filters.inboundAvailableDate),
+      filterControl: (
+        <DateInput
+          ariaLabel="筛选入仓可发货"
+          value={filters.inboundAvailableDate}
+          onChange={(inboundAvailableDate) => setFilters((prev) => ({ ...prev, inboundAvailableDate }))}
+        />
+      ),
+      render: (row) => (
+        <ScheduleDateCell
+          daysLabel={scheduleDaysLabel(row.port_to_warehouse_days)}
+          date={row.expected_warehouse_date ?? row.expected_available_date}
+        />
+      ),
+    },
+    { key: 'updated', title: '更新', sortField: 'updated', render: (row) => compactDateTime(String(row.updated_at ?? '')) },
+    ...(canEdit
+      ? [{
+          key: 'action',
+          title: '操作',
+          render: (row: Record<string, unknown>) => (
+            <span className="table-actions">
+              <button className="text-action" type="button" onClick={() => openEdit(row as unknown as ShipmentRow)}><Edit3 size={13} />编辑</button>
+              <button className="text-action text-action--danger" type="button" onClick={() => void deleteRow(String(row.id))}><Trash2 size={13} />删除</button>
+            </span>
+          ),
+        }]
+      : []),
+  ]
+
   return (
     <Page
       eyebrow="SHIP SCHEDULE"
@@ -656,180 +799,13 @@ export function ShipmentPage({
             }
             controlSummary={(
               <TableControlSummary
-                sortLabel={shipmentSortLabel(sort, shipmentSortLabels)}
-                sortChips={sort.map((sortItem) => ({
-                  key: sortItem.field,
-                  label: shipmentSortLabels[sortItem.field],
-                  direction: sortItem.direction,
-                  onClear: () => setSort((prev) => removeTableSort(prev, sortItem.field)),
-                }))}
+                sortLabel={tableSortLabelFromColumns(sort, shipmentTableColumns)}
+                sortChips={createTableSortChips(sort, shipmentTableColumns, (field) => setSort((prev) => removeTableSort(prev, field)))}
                 onSortReorder={(fromIndex, toIndex) => setSort((prev) => moveTableSort(prev, fromIndex, toIndex))}
                 filters={activeShipmentFilters}
               />
             )}
-            columns={[
-              ...(canEdit
-                ? [{
-                    key: 'select',
-                    title: '选择',
-                    render: (row: Record<string, unknown>) => {
-                      const shipment = row as unknown as ShipmentRow
-                      return (
-                        <input
-                          className="row-checkbox"
-                          type="checkbox"
-                          aria-label={`选择船期安排 ${shipment.shipment_code || shipment.id}`}
-                          checked={selectedShipmentIdSet.has(shipment.id)}
-                          disabled={bulkDeleting}
-                          onChange={() => toggleShipmentSelection(shipment.id)}
-                        />
-                      )
-                    },
-                  }]
-                : []),
-              {
-                key: 'supply',
-                title: '船期编号',
-                sortField: 'supply',
-                filterActive: Boolean(filters.supplyCode),
-                filterControl: (
-                  <TableFilterSelect
-                    label="筛选船期编号"
-                    value={filters.supplyCode}
-                    onChange={(supplyCode) => setFilters((prev) => ({ ...prev, supplyCode }))}
-                    options={supplyOptions.map((supplyCode) => ({ value: supplyCode, label: supplyCode }))}
-                    allLabel="全部船期编号"
-                  />
-                ),
-                render: (row) => String(row.shipment_code || '-'),
-              },
-              {
-                key: 'product',
-                title: '产品',
-                sortField: 'product',
-                filterActive: Boolean(filters.productId),
-                filterControl: (
-                  <TableFilterSelect
-                    label="筛选产品"
-                    value={filters.productId}
-                    onChange={(productId) => setFilters((prev) => ({ ...prev, productId }))}
-                    options={data.products.map((row) => ({ value: row.id, label: row.product_name }))}
-                    allLabel="全部产品"
-                  />
-                ),
-                render: (row) => String(row.product_name),
-              },
-              { key: 'qty', title: '数量吨', sortField: 'quantity', render: (row) => ton(row.quantity_ton) },
-              {
-                key: 'destination',
-                title: '到港港口',
-                sortField: 'destination',
-                filterActive: Boolean(filters.destinationPort),
-                filterControl: (
-                  <TableFilterSelect
-                    label="筛选到港港口"
-                    value={filters.destinationPort}
-                    onChange={(destinationPort) => setFilters((prev) => ({ ...prev, destinationPort }))}
-                    options={destinationPortOptions.map((portName) => ({ value: portName, label: portName }))}
-                    allLabel="全部港口"
-                  />
-                ),
-                render: (row) => String(row.destination_port),
-              },
-              {
-                key: 'warehouse',
-                title: '目标仓',
-                sortField: 'warehouse',
-                filterActive: Boolean(filters.warehouseId),
-                filterControl: (
-                  <TableFilterSelect
-                    label="筛选目标仓库"
-                    value={filters.warehouseId}
-                    onChange={(warehouseId) => setFilters((prev) => ({ ...prev, warehouseId }))}
-                    options={data.warehouses.map((row) => ({ value: row.id, label: formatWarehouseName(row) }))}
-                    allLabel="全部仓库"
-                  />
-                ),
-                render: (row) => warehouseName(data, String(row.target_warehouse_id)),
-              },
-              { key: 'eta', title: '预计到港', sortField: 'eta_available', render: (row) => displayDate(row.eta) },
-              {
-                key: 'arrival',
-                title: '延迟后到港',
-                sortField: 'arrival',
-                render: (row) => (
-                  <ScheduleDateCell
-                    daysLabel={scheduleDaysLabel(row.arrival_delay_days)}
-                    date={row.expected_arrival_date ?? row.eta}
-                  />
-                ),
-              },
-              {
-                key: 'customs',
-                title: '清关完成',
-                sortField: 'customs',
-                render: (row) => (
-                  <ScheduleDateCell
-                    daysLabel={scheduleDaysLabel(row.customs_days)}
-                    date={row.expected_customs_complete_date ?? row.expected_available_date}
-                  />
-                ),
-              },
-              {
-                key: 'inspection',
-                title: '查验完成',
-                sortField: 'inspection',
-                render: (row) => (
-                  <ScheduleDateCell
-                    daysLabel={scheduleDaysLabel(row.customs_inspection_days)}
-                    date={row.expected_customs_inspection_complete_date ?? row.expected_customs_complete_date ?? row.expected_available_date}
-                  />
-                ),
-              },
-              {
-                key: 'ciq',
-                title: 'CIQ 发证',
-                sortField: 'ciq',
-                render: (row) => (
-                  <ScheduleDateCell
-                    daysLabel={scheduleDaysLabel(row.ciq_days)}
-                    date={row.expected_ciq_certification_date ?? row.expected_available_date}
-                  />
-                ),
-              },
-              {
-                key: 'available',
-                title: '入仓可发货',
-                sortField: 'available',
-                filterActive: Boolean(filters.inboundAvailableDate),
-                filterControl: (
-                  <DateInput
-                    ariaLabel="筛选入仓可发货"
-                    value={filters.inboundAvailableDate}
-                    onChange={(inboundAvailableDate) => setFilters((prev) => ({ ...prev, inboundAvailableDate }))}
-                  />
-                ),
-                render: (row) => (
-                  <ScheduleDateCell
-                    daysLabel={scheduleDaysLabel(row.port_to_warehouse_days)}
-                    date={row.expected_warehouse_date ?? row.expected_available_date}
-                  />
-                ),
-              },
-              { key: 'updated', title: '更新', sortField: 'updated', render: (row) => compactDateTime(String(row.updated_at ?? '')) },
-              ...(canEdit
-                ? [{
-                    key: 'action',
-                    title: '操作',
-                    render: (row: Record<string, unknown>) => (
-                      <span className="table-actions">
-                        <button className="text-action" type="button" onClick={() => openEdit(row as unknown as ShipmentRow)}><Edit3 size={13} />编辑</button>
-                        <button className="text-action text-action--danger" type="button" onClick={() => void deleteRow(String(row.id))}><Trash2 size={13} />删除</button>
-                      </span>
-                    ),
-                  }]
-                : []),
-            ]}
+            columns={shipmentTableColumns}
           />
         </Panel>
       </div>

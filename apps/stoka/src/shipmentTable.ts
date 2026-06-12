@@ -6,7 +6,6 @@ export type ShipmentSortField =
   | 'quantity'
   | 'destination'
   | 'warehouse'
-  | 'eta_available'
   | 'eta'
   | 'arrivalDelay'
   | 'arrival'
@@ -79,12 +78,6 @@ function compareShipmentRows<T extends ShipmentTableRow>(a: T, b: T, sortStack: 
 
 function compareShipmentRowsBySort<T extends ShipmentTableRow>(a: T, b: T, sort: ShipmentTableSort): number {
   const direction = sort.direction === 'asc' ? 1 : -1
-  if (sort.field === 'eta_available') {
-    return (
-      compareDateValues(a.eta, b.eta, sort.direction) ||
-      compareDateValues(a.expected_available_date, b.expected_available_date, sort.direction)
-    )
-  }
   if (sort.field === 'eta') return compareDateValues(a.eta, b.eta, sort.direction)
   if (sort.field === 'arrivalDelay') return compareNumberValues(a.arrival_delay_days, b.arrival_delay_days, sort.direction)
   if (sort.field === 'arrival') {

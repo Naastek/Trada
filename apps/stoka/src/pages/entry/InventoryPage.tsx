@@ -3,9 +3,9 @@ import { Download, Pencil, Upload } from 'lucide-react'
 import { InventoryRow, Product, WarehouseRow, AppData } from '../../types'
 import { downloadXlsx, requestJson } from '../../api/client'
 import { n, ton, compactDateTime, inventoryStatusOptions, productName, formatWarehouseName, warehouseName, activeProducts, activeWarehouses, optionLabel, todayLocalDate } from '../../utils/format'
-import { Page, Panel, Modal, DataTable, TableFilterSelect, TableFilterChip, TableControlSummary, Message, StatGrid } from '../../components/Primitives'
+import { Page, Panel, Modal, DataTable, TableFilterSelect, TableFilterChip, TableControlSummary, Message, StatGrid, type DataTableColumn } from '../../components/Primitives'
 import { filterAndSortInventoryRows, InventorySortField, InventoryTableFilters, InventoryTableSort } from '../../inventoryTable'
-import { moveTableSort, nextTableSort, removeTableSort, sameTableSortStack } from '../../tableControls'
+import { createTableSortChips, moveTableSort, nextTableSort, removeTableSort, sameTableSortStack, tableSortLabelFromColumns } from '../../tableControls'
 import { Badge } from '../../components/Badge'
 
 function displayUnallocated(row: Pick<InventoryRow, 'on_hand_qty_ton' | 'allocated_qty_ton'>) {
@@ -17,11 +17,6 @@ function scrollToSection(id: string) {
 }
 
 const defaultInventorySorts: InventoryTableSort[] = [{ field: 'warehouse', direction: 'asc' }]
-
-function inventorySortLabel(sorts: InventoryTableSort[], labels: Record<InventorySortField, string>) {
-  if (sorts.length === 0) return '无'
-  return sorts.map((sort) => `${labels[sort.field]}${sort.direction === 'asc' ? '升序' : '降序'}`).join(' > ')
-}
 
 export function InventoryPage({ data, reload, canEdit = true }: { data: AppData; reload: () => Promise<void>; canEdit?: boolean }) {
   type InventoryImportSummary = {
@@ -149,15 +144,6 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
     ),
     [visibleInventoryRows],
   )
-  const inventorySortLabels: Record<InventorySortField, string> = {
-    warehouse: '仓库',
-    product: '产品',
-    onHand: '库存余量',
-    allocated: '已分配',
-    available: '未分配',
-    updated: '更新时间',
-    status: '状态',
-  }
   const activeInventoryFilters = [
     filters.warehouseId
       ? {
@@ -308,6 +294,78 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
       setMessage(error instanceof Error ? error.message : '下载库存模板失败')
     }
   }
+
+  const inventoryTableColumns: Array<DataTableColumn<Record<string, unknown>>> = [
+    {
+      key: 'warehouse',
+      title: '仓库',
+      sortField: 'warehouse',
+      filterActive: Boolean(filters.warehouseId),
+      filterControl: (
+        <TableFilterSelect
+          label="筛选仓库"
+          value={filters.warehouseId}
+          onChange={(warehouseId) => setFilters((prev) => ({ ...prev, warehouseId }))}
+          options={data.warehouses.map((row) => ({ value: row.id, label: formatWarehouseName(row) }))}
+          allLabel="全部仓库"
+        />
+      ),
+      render: (row) => warehouseName(data, String(row.warehouse_id)),
+    },
+    {
+      key: 'product',
+      title: '产品',
+      sortField: 'product',
+      filterActive: Boolean(filters.productId),
+      filterControl: (
+        <TableFilterSelect
+          label="筛选产品"
+          value={filters.productId}
+          onChange={(productId) => setFilters((prev) => ({ ...prev, productId }))}
+          options={data.products.map((row) => ({ value: row.id, label: row.product_name }))}
+          allLabel="全部产品"
+        />
+      ),
+      render: (row) => String(row.product_name),
+    },
+    { key: 'onHand', title: '库存余量', sortField: 'onHand', render: (row) => ton(row.on_hand_qty_ton) },
+    { key: 'allocated', title: '已分配', sortField: 'allocated', render: (row) => ton(row.allocated_qty_ton) },
+    { key: 'available', title: '未分配', sortField: 'available', render: (row) => ton(row.available_qty_ton) },
+    { key: 'updated', title: '更新', sortField: 'updated', render: (row) => compactDateTime(String(row.update_time)) },
+    {
+      key: 'status',
+      title: '状态',
+      sortField: 'status',
+      filterActive: Boolean(filters.status),
+      filterControl: (
+        <TableFilterSelect
+          label="筛选状态"
+          value={filters.status}
+          onChange={(status) => setFilters((prev) => ({ ...prev, status }))}
+          options={inventoryStatusOptions}
+          allLabel="全部状态"
+        />
+      ),
+      render: (row) => <Badge value={String(row.status)} />,
+    },
+    ...(canEdit
+      ? [{
+          key: 'actions',
+          title: '操作',
+          render: (row: Record<string, unknown>) => (
+            <button
+              className="icon-button icon-button--light"
+              type="button"
+              aria-label="编辑库存余量"
+              title="编辑库存余量"
+              onClick={() => openInventoryEditor(row as unknown as InventoryDisplayRow)}
+            >
+              <Pencil size={15} />
+            </button>
+          ),
+        }]
+      : []),
+  ]
 
   return (
     <Page
@@ -477,88 +535,13 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
             onSort={(field) => setSort((prev) => nextTableSort(prev, field as InventorySortField))}
             controlSummary={(
               <TableControlSummary
-                sortLabel={inventorySortLabel(sort, inventorySortLabels)}
-                sortChips={sort.map((sortItem) => ({
-                  key: sortItem.field,
-                  label: inventorySortLabels[sortItem.field],
-                  direction: sortItem.direction,
-                  onClear: () => setSort((prev) => removeTableSort(prev, sortItem.field)),
-                }))}
+                sortLabel={tableSortLabelFromColumns(sort, inventoryTableColumns)}
+                sortChips={createTableSortChips(sort, inventoryTableColumns, (field) => setSort((prev) => removeTableSort(prev, field)))}
                 onSortReorder={(fromIndex, toIndex) => setSort((prev) => moveTableSort(prev, fromIndex, toIndex))}
                 filters={activeInventoryFilters}
               />
             )}
-            columns={[
-              {
-                key: 'warehouse',
-                title: '仓库',
-                sortField: 'warehouse',
-                filterActive: Boolean(filters.warehouseId),
-                filterControl: (
-                  <TableFilterSelect
-                    label="筛选仓库"
-                    value={filters.warehouseId}
-                    onChange={(warehouseId) => setFilters((prev) => ({ ...prev, warehouseId }))}
-                    options={data.warehouses.map((row) => ({ value: row.id, label: formatWarehouseName(row) }))}
-                    allLabel="全部仓库"
-                  />
-                ),
-                render: (row) => warehouseName(data, String(row.warehouse_id)),
-              },
-              {
-                key: 'product',
-                title: '产品',
-                sortField: 'product',
-                filterActive: Boolean(filters.productId),
-                filterControl: (
-                  <TableFilterSelect
-                    label="筛选产品"
-                    value={filters.productId}
-                    onChange={(productId) => setFilters((prev) => ({ ...prev, productId }))}
-                    options={data.products.map((row) => ({ value: row.id, label: row.product_name }))}
-                    allLabel="全部产品"
-                  />
-                ),
-                render: (row) => String(row.product_name),
-              },
-              { key: 'onHand', title: '库存余量', sortField: 'onHand', render: (row) => ton(row.on_hand_qty_ton) },
-              { key: 'allocated', title: '已分配', sortField: 'allocated', render: (row) => ton(row.allocated_qty_ton) },
-              { key: 'available', title: '未分配', sortField: 'available', render: (row) => ton(row.available_qty_ton) },
-              { key: 'updated', title: '更新', sortField: 'updated', render: (row) => compactDateTime(String(row.update_time)) },
-              {
-                key: 'status',
-                title: '状态',
-                sortField: 'status',
-                filterActive: Boolean(filters.status),
-                filterControl: (
-                  <TableFilterSelect
-                    label="筛选状态"
-                    value={filters.status}
-                    onChange={(status) => setFilters((prev) => ({ ...prev, status }))}
-                    options={inventoryStatusOptions}
-                    allLabel="全部状态"
-                  />
-                ),
-                render: (row) => <Badge value={String(row.status)} />,
-              },
-              ...(canEdit
-                ? [{
-                    key: 'actions',
-                    title: '操作',
-                    render: (row: Record<string, unknown>) => (
-                      <button
-                        className="icon-button icon-button--light"
-                        type="button"
-                        aria-label="编辑库存余量"
-                        title="编辑库存余量"
-                        onClick={() => openInventoryEditor(row as unknown as InventoryDisplayRow)}
-                      >
-                        <Pencil size={15} />
-                      </button>
-                    ),
-                  }]
-                : []),
-              ]}
+            columns={inventoryTableColumns}
           />
           </Panel>
         </div>
