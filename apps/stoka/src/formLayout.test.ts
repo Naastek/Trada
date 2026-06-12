@@ -13,6 +13,9 @@ function readCssWithImports(filePath: string, visited = new Set<string>()): stri
 
 const appStyles = readCssWithImports(resolve(__dirname, 'App.css'))
 const formGridFieldRule = appStyles.match(/\.form-grid > \.field \{[^}]+\}/)?.[0] ?? ''
+const modalBackdropRule = appStyles.match(/\.modal-backdrop \{[^}]+\}/)?.[0] ?? ''
+const modalPanelRule = appStyles.match(/\.modal-panel \{[^}]+\}/)?.[0] ?? ''
+const sessionExpiredActionsRule = appStyles.match(/\.session-expired-modal \.form-actions \{[^}]+\}/)?.[0] ?? ''
 
 describe('Stoka form layout', () => {
   it('uses adaptive wrapping controls instead of fixed half-width columns', () => {
@@ -32,5 +35,13 @@ describe('Stoka form layout', () => {
     expect(appStyles).not.toContain('.workspace-header::before {')
     expect(appStyles).toContain('.workspace-header h1 {\n  margin: 0;\n  color: var(--color-heading);')
     expect(appStyles).toContain('.workspace-header__description {')
+  })
+
+  it('centers modal panels in the viewport and centers the session-expired action', () => {
+    expect(modalBackdropRule).toContain('place-items: center;')
+    expect(modalBackdropRule).not.toContain('place-items: start center;')
+    expect(modalPanelRule).toContain('max-height: calc(100dvh - 40px);')
+    expect(modalPanelRule).toContain('overflow: auto;')
+    expect(sessionExpiredActionsRule).toContain('justify-content: center;')
   })
 })
