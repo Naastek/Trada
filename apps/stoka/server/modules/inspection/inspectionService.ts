@@ -131,6 +131,7 @@ type CellAccumulator = {
   projectedBalanceQty: number
   intraPeriodLowestBalanceQty: number
   intraPeriodStockoutDate: string | null
+  intraPeriodStockoutGapQty: number
   openAlertCount: number
   alertRiskLevel: RiskLevel | null
   shortageRiskLevel: RiskLevel | null
@@ -272,6 +273,7 @@ function emptyCell(): CellAccumulator {
     projectedBalanceQty: 0,
     intraPeriodLowestBalanceQty: 0,
     intraPeriodStockoutDate: null,
+    intraPeriodStockoutGapQty: 0,
     openAlertCount: 0,
     alertRiskLevel: null,
     shortageRiskLevel: null,
@@ -327,6 +329,7 @@ function publicCell(cell: CellAccumulator, period: FullMatrixPeriod) {
       .map(([date, qty]) => ({ date, qtyTon: toFixedTon(qty) })),
     intraPeriodLowestBalanceQtyTon: toFixedTon(cell.intraPeriodLowestBalanceQty),
     intraPeriodStockoutDate: cell.intraPeriodStockoutDate,
+    intraPeriodStockoutGapQtyTon: toFixedTon(cell.intraPeriodStockoutGapQty),
     customerOrderQtyTon: toFixedTon(cell.customerOrderQty),
     actualPickupQtyTon: toFixedTon(cell.customerOrderQty),
     plannedQtyTon: toFixedTon(cell.plannedQty),
@@ -1002,14 +1005,19 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
       let intraBalance = balance
       let intraLowestBalance = balance
       let intraStockoutDate: string | null = null
+      let intraStockoutGapQty = 0
       for (let day = period.start; day <= period.end; day = addDays(day, 1)) {
         intraBalance += row.dailyInboundQty.get(day) ?? 0
         intraBalance -= row.dailyDemandQty.get(day) ?? 0
         if (intraBalance < intraLowestBalance) intraLowestBalance = intraBalance
-        if (intraBalance < -INTRA_PERIOD_STOCKOUT_EPSILON && !intraStockoutDate) intraStockoutDate = day
+        if (intraBalance < -INTRA_PERIOD_STOCKOUT_EPSILON && !intraStockoutDate) {
+          intraStockoutDate = day
+          intraStockoutGapQty = Math.abs(intraBalance)
+        }
       }
       cell.intraPeriodLowestBalanceQty = intraLowestBalance
       cell.intraPeriodStockoutDate = intraStockoutDate
+      cell.intraPeriodStockoutGapQty = intraStockoutGapQty
 
       balance += cell.inboundQty
       balance -= projectedDemandQty

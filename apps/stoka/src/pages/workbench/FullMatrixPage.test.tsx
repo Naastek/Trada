@@ -262,7 +262,7 @@ describe('FullMatrixPage', () => {
     expect(screen.queryByRole('dialog', { name: '颜色说明' })).not.toBeInTheDocument()
   })
 
-  it('labels dated arrivals before the word 到货 and names stockouts with shortage quantity', async () => {
+  it('labels dated arrivals before the word 到货 and uses the first stockout day gap', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({
       ...matrixResponse,
       rows: [{
@@ -273,7 +273,8 @@ describe('FullMatrixPage', () => {
             inboundQtyTon: '726.000',
             inboundEvents: [{ date: '2026-06-26', qtyTon: '726.000' }],
             intraPeriodStockoutDate: '2026-06-24',
-            intraPeriodLowestBalanceQtyTon: '-14.000',
+            intraPeriodStockoutGapQtyTon: '14.000',
+            intraPeriodLowestBalanceQtyTon: '-51.000',
             projectedBalanceQtyTon: '675.000',
             shortageQtyTon: '0.000',
           },
@@ -295,6 +296,7 @@ describe('FullMatrixPage', () => {
     expect(matrixCell).toHaveAccessibleName(/周内 2026\/06\/24 断货，缺口 14 吨/)
     expect(within(matrixCell).getByText('06/26 到货')).toBeInTheDocument()
     expect(matrixCell).toHaveTextContent('周内 06/24 断货，缺口 14 吨')
+    expect(matrixCell).not.toHaveTextContent('缺口 51 吨')
     expect(matrixCell).not.toHaveTextContent('缺口 0 吨')
     expect(matrixCell).not.toHaveTextContent('到货 06/26')
     expect(matrixCell).not.toHaveTextContent('透支')

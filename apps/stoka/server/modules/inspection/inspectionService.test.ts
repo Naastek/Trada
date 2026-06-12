@@ -39,10 +39,15 @@ async function createTestPool() {
      values ('ORDER-1', 'CUST-1', 'WH-SH', 'PROD-1', '2026-06-16', 60, 6000, 'posted', 'manual')`,
   )
   await pool.query(
+    `insert into actual_pickups
+       (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
+     values ('ORDER-2', 'CUST-1', 'WH-SH', 'PROD-1', '2026-06-17', 30, 3000, 'posted', 'manual')`,
+  )
+  await pool.query(
     `insert into shipments
        (id, shipment_code, product_id, quantity_ton, destination_port, target_warehouse_id,
         expected_warehouse_date, expected_available_date, status)
-     values ('SHIP-1', 'SHIP-001', 'PROD-1', 20, '上海', 'WH-SH', '2026-06-18', '2026-06-18', 'planned')`,
+     values ('SHIP-1', 'SHIP-001', 'PROD-1', 80, '上海', 'WH-SH', '2026-06-18', '2026-06-18', 'planned')`,
   )
   await pool.query("insert into calculation_runs (id, created_at) values ('RUN-1', '2026-06-12T00:00:00Z')")
 
@@ -75,14 +80,15 @@ describe('getFullMatrix', () => {
     expect(cell).toMatchObject({
       periodLabel: 'W25 06-15~06-21',
       openingBalanceQtyTon: '50.000',
-      customerOrderQtyTon: '60.000',
-      inboundQtyTon: '20.000',
-      projectedBalanceQtyTon: '10.000',
-      intraPeriodLowestBalanceQtyTon: '-10.000',
+      customerOrderQtyTon: '90.000',
+      inboundQtyTon: '80.000',
+      projectedBalanceQtyTon: '40.000',
+      intraPeriodLowestBalanceQtyTon: '-40.000',
       intraPeriodStockoutDate: '2026-06-16',
+      intraPeriodStockoutGapQtyTon: '10.000',
       status: 'missing',
       riskLevel: 'P1',
     })
-    expect(cell.inboundEvents).toEqual([{ date: '2026-06-18', qtyTon: '20.000' }])
+    expect(cell.inboundEvents).toEqual([{ date: '2026-06-18', qtyTon: '80.000' }])
   })
 })

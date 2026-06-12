@@ -55,6 +55,7 @@ type FullMatrixCell = {
   inboundEvents?: FullMatrixInboundEvent[]
   intraPeriodLowestBalanceQtyTon?: string
   intraPeriodStockoutDate?: string | null
+  intraPeriodStockoutGapQtyTon?: string
   customerOrderQtyTon: string
   actualPickupQtyTon: string
   plannedQtyTon: string
@@ -279,10 +280,13 @@ function inboundLabelText(cell: FullMatrixCell) {
 
 function stockoutLabelText(cell: FullMatrixCell, dateFormat: (date: string) => string) {
   if (!cell.intraPeriodStockoutDate) return ''
+  const firstStockoutGapQty = n(cell.intraPeriodStockoutGapQtyTon)
   const intraPeriodLowestBalance = n(cell.intraPeriodLowestBalanceQtyTon)
-  const stockoutGapQty = intraPeriodLowestBalance < 0
-    ? Math.abs(intraPeriodLowestBalance)
-    : Math.max(0, n(cell.shortageQtyTon))
+  const stockoutGapQty = firstStockoutGapQty > 0
+    ? firstStockoutGapQty
+    : intraPeriodLowestBalance < 0
+      ? Math.abs(intraPeriodLowestBalance)
+      : Math.max(0, n(cell.shortageQtyTon))
   const gapText = stockoutGapQty > 0 ? `，缺口 ${ton(stockoutGapQty)} 吨` : ''
   return `周内 ${dateFormat(cell.intraPeriodStockoutDate)} 断货${gapText}`
 }
