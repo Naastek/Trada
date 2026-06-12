@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ThemeMode, AppData } from '../../types'
+import { ThemeMode, AppData, User } from '../../types'
 import { TRADA_THEME_OPTIONS } from '@trada/ui/theme'
-import { patchJson, requestJson } from '../../api/client'
+import { patchJson, putJson, requestJson } from '../../api/client'
 import { n, parameterLabel, valueText } from '../../utils/format'
 import { Page, Panel, DataTable, Message } from '../../components/Primitives'
 import { Badge } from '../../components/Badge'
+import { StokaOperationGuideEntry } from './StokaOperationGuide'
 
 const PARAMETER_CATEGORY_META: Record<string, { title: string; hint: string }> = {
   time: {
@@ -31,6 +32,8 @@ function parameterCategoryMeta(category: string) {
 export function SystemSettingsPage({
   data,
   reload,
+  user,
+  onUserPreferencesChange,
   theme,
   onThemeChange,
   sidebarCollapsed,
@@ -40,6 +43,8 @@ export function SystemSettingsPage({
 }: {
   data: AppData
   reload: () => Promise<void>
+  user: User
+  onUserPreferencesChange: (preferences: UserPreferenceResponse) => void
   theme: ThemeMode
   onThemeChange: (theme: ThemeMode) => void
   sidebarCollapsed: boolean
@@ -50,6 +55,7 @@ export function SystemSettingsPage({
   return (
     <Page eyebrow="SYSTEM" title="系统设置" description="维护界面偏好、业务参数和备份恢复入口；账号和模块授权仍在 PassAuth 管理。">
       <div className="app-settings-layout">
+        <StokaOperationGuideEntry />
         {canManageParameters ? <BusinessParameterSettings data={data} reload={reload} /> : null}
         <Panel title="界面偏好">
           <div className="settings-grid">
@@ -86,9 +92,164 @@ export function SystemSettingsPage({
             </label>
           </div>
         </Panel>
+        <CustomerPreferenceSettings data={data} user={user} onUserPreferencesChange={onUserPreferencesChange} />
         {canManageBackups ? <BackupManagementPanels data={data} reload={reload} /> : null}
       </div>
     </Page>
+  )
+}
+
+type UserPreferenceResponse = Partial<Pick<
+  User,
+  'customerScope' | 'defaultCustomerId' | 'defaultManagedCustomerIds' | 'defaultManagedCustomers' | 'defaultPlanModel'
+>> & {
+  userId?: string
+}
+
+function CustomerPreferenceSettings({
+  data,
+  user,
+  onUserPreferencesChange,
+}: {
+  data: AppData
+  user: User
+  onUserPreferencesChange: (preferences: UserPreferenceResponse) => void
+}) {
+  const customerOptions = useMemo(() => data.customers, [data.customers])
+  const validDefaultCustomerId = useMemo(
+    () => customerOptions.some((row) => row.id === user.defaultCustomerId) ? user.defaultCustomerId ?? '' : '',
+    [customerOptions, user.defaultCustomerId],
+  )
+  const validDefaultManagedCustomerIds = useMemo(
+    () => (user.defaultManagedCustomerIds ?? []).filter((customerId) => customerOptions.some((row) => row.id === customerId)),
+    [customerOptions, user.defaultManagedCustomerIds],
+  )
+  const [defaultCustomerId, setDefaultCustomerId] = useState(validDefaultCustomerId)
+  const [defaultManagedCustomerIds, setDefaultManagedCustomerIds] = useState<string[]>(validDefaultManagedCustomerIds)
+  const [message, setMessage] = useState('')
+  const [savingDefaultCustomer, setSavingDefaultCustomer] = useState(false)
+  const [savingDefaultManagedCustomers, setSavingDefaultManagedCustomers] = useState(false)
+
+  useEffect(() => {
+    setDefaultCustomerId(validDefaultCustomerId)
+  }, [validDefaultCustomerId])
+
+  useEffect(() => {
+    setDefaultManagedCustomerIds(validDefaultManagedCustomerIds)
+  }, [validDefaultManagedCustomerIds])
+
+  function toggleDefaultManagedCustomer(customerId: string) {
+    setDefaultManagedCustomerIds((currentIds) => {
+      const selected = new Set(currentIds)
+      if (selected.has(customerId)) {
+        selected.delete(customerId)
+      } else {
+        selected.add(customerId)
+      }
+      return customerOptions.filter((customer) => selected.has(customer.id)).map((customer) => customer.id)
+    })
+  }
+
+  async function saveDefaultCustomer() {
+    if (!defaultCustomerId) {
+      setMessage('请选择默认客户')
+      return
+    }
+    setMessage('')
+    setSavingDefaultCustomer(true)
+    try {
+      const preferences = await putJson<UserPreferenceResponse>('/api/user-preferences/default-customer', {
+        customerId: defaultCustomerId,
+      })
+      onUserPreferencesChange(preferences)
+      setMessage('默认客户已更新')
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '默认客户保存失败')
+    } finally {
+      setSavingDefaultCustomer(false)
+    }
+  }
+
+  async function saveDefaultManagedCustomers() {
+    setMessage('')
+    setSavingDefaultManagedCustomers(true)
+    try {
+      const preferences = await putJson<UserPreferenceResponse>('/api/user-preferences/default-managed-customers', {
+        customerIds: defaultManagedCustomerIds,
+      })
+      onUserPreferencesChange(preferences)
+      setMessage('默认客户筛选已更新')
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '默认客户筛选保存失败')
+    } finally {
+      setSavingDefaultManagedCustomers(false)
+    }
+  }
+
+  return (
+    <Panel title="客户偏好" hint={<Message value={message} />}>
+      <div className="settings-grid">
+        <section className="setting-row setting-row--wide">
+          <span>
+            <strong>默认客户</strong>
+            <small>进入计划录入和客户订单时默认打开这个客户。</small>
+          </span>
+          <div className="settings-customer-preference-control">
+            <select
+              aria-label="默认客户"
+              disabled={customerOptions.length === 0}
+              value={defaultCustomerId}
+              onChange={(event) => setDefaultCustomerId(event.target.value)}
+            >
+              <option value="">选择客户</option>
+              {customerOptions.map((customer) => (
+                <option key={customer.id} value={customer.id}>{customer.customer_name}</option>
+              ))}
+            </select>
+            <button
+              className="secondary-button"
+              disabled={!defaultCustomerId || savingDefaultCustomer}
+              onClick={() => void saveDefaultCustomer()}
+              type="button"
+            >
+              保存默认客户
+            </button>
+          </div>
+        </section>
+        <section className="setting-row setting-row--wide setting-row--stacked">
+          <span>
+            <strong>默认客户筛选</strong>
+            <small>进入全盘透视和补货建议时预先筛选这些客户；清空后仍可查看全部客户。</small>
+          </span>
+          <div className="settings-customer-filter-control">
+            {customerOptions.length === 0 ? (
+              <p className="empty-inline">暂无可选客户。</p>
+            ) : (
+              <div className="settings-customer-filter-list" role="group" aria-label="默认客户筛选">
+                {customerOptions.map((customer) => (
+                  <label className="settings-customer-filter-option" key={customer.id}>
+                    <input
+                      checked={defaultManagedCustomerIds.includes(customer.id)}
+                      type="checkbox"
+                      onChange={() => toggleDefaultManagedCustomer(customer.id)}
+                    />
+                    <span>{customer.customer_name}</span>
+                  </label>
+                ))}
+              </div>
+            )}
+            <button
+              className="secondary-button"
+              disabled={savingDefaultManagedCustomers}
+              onClick={() => void saveDefaultManagedCustomers()}
+              type="button"
+            >
+              保存默认客户筛选
+            </button>
+          </div>
+        </section>
+      </div>
+    </Panel>
   )
 }
 

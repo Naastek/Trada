@@ -187,6 +187,41 @@ export async function setDefaultCustomer(
   })
 }
 
+export async function setDefaultManagedCustomers(
+  pool: Queryable,
+  actor: CurrentUser | undefined,
+  customerIdsInput: unknown,
+) {
+  if (!actor) unauthorized()
+  const customerIds = normalizeCustomerIds(customerIdsInput)
+  return withTransaction(pool, async (client) => {
+    await assertCustomersExist(client, customerIds)
+    for (const customerId of customerIds) {
+      await assertCanAccessCustomer(client, actor, customerId)
+    }
+    const oldValue = await getUserCustomerPreferences(client, actor.id)
+    await client.query('delete from user_default_managed_customers where user_id = $1', [actor.id])
+    for (const customerId of customerIds) {
+      await client.query(
+        `insert into user_default_managed_customers (id, user_id, customer_id)
+         values ($1, $2, $3)
+         on conflict (user_id, customer_id) do nothing`,
+        [createId('UDMC'), actor.id, customerId],
+      )
+    }
+    const newValue = await getUserCustomerPreferences(client, actor.id)
+    await logOperation(client, {
+      userId: actor.id,
+      actionType: 'set_default_managed_customers',
+      objectType: 'user_default_managed_customers',
+      objectId: actor.id,
+      oldValue,
+      newValue,
+    })
+    return newValue
+  })
+}
+
 export async function setDefaultPlanModel(
   pool: Queryable,
   actor: CurrentUser | undefined,

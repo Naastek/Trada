@@ -219,7 +219,7 @@ PassAuth 只作为统一入口展示和转发业务权限：
 
 - FormDesk 客户权限由 FormDesk 返回和保存。
 - Stoka 角色和权限明细由 Stoka 返回和保存。
-- Stoka 默认管理客户由 Stoka 返回和保存；PassAuth 可以通过 Stoka 内部 API 设置，但只作为 Stoka 页面默认筛选，不等同于客户范围限制。
+- Stoka 默认管理客户由 Stoka 返回和保存；用户可在 Stoka 系统设置自助维护，PassAuth 可以通过 Stoka 内部 API 代管设置，但只作为 Stoka 页面默认筛选，不等同于客户范围限制。
 - Platform/auth 不保存模块业务权限，只保存共享账号、显示名、共享状态、平台管理员标记、模块访问授权和 session。
 
 Stoka 权限展示结构应包含：
@@ -234,7 +234,7 @@ type StokaRolePermissionSet = {
 
 PassAuth 中 Stoka 角色选择器下方必须显示“角色权限明细”。该区域显示当前所选角色的权限条目，例如“需求、分配、补货建议 / 读写”“总览、缺口、预警 / 只读”。不得展示原始 JSON 或内部 mode 字段。
 
-Stoka 用户客户范围属于 Stoka 本地业务权限。它可以显示在 Stoka 内部用户偏好或由 PassAuth 通过 Stoka 内部管理 API 展示摘要，但不得保存到 platform/auth。配置了客户范围的用户，客户计划、客户订单、仓库库存、覆盖看板和补货建议都应过滤到可管理客户。
+Stoka 用户客户范围属于 Stoka 本地业务权限。它可以显示在 Stoka 内部用户偏好或由 PassAuth 通过 Stoka 内部管理 API 展示摘要，但不得保存到 platform/auth。配置了客户范围的用户，客户计划、客户订单、仓库库存、覆盖看板和补货建议都应过滤到可管理客户。默认管理客户属于用户偏好，只预填客户筛选，不扩大或缩小客户范围权限。
 
 ## 新软件接入规则
 

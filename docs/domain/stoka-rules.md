@@ -160,8 +160,8 @@ Stoka 可按本地用户维护客户范围和默认客户。
 规则：
 
 - 用户客户范围保存在 Stoka 的 `user_customer_scopes`，不进入 PassAuth/platform。
-- 用户默认客户保存在 Stoka 的 `user_preferences.default_customer_id`，用于客户计划页默认打开客户。
-- 用户默认管理客户保存在 Stoka 的 `user_default_managed_customers`，用于 PassAuth 为不同账户配置进入客户计划、客户订单、全盘透视和补货建议时的默认筛选；它不是权限限制，用户仍可清空筛选查看全部客户。
+- 用户默认客户保存在 Stoka 的 `user_preferences.default_customer_id`，用于客户计划页和客户订单页默认打开客户。
+- 用户默认管理客户保存在 Stoka 的 `user_default_managed_customers`，用于用户进入全盘透视和补货建议等多客户页面时的默认客户筛选；用户可在 Stoka 系统设置自助维护，PassAuth 也可作为管理员代管入口配置。它不是权限限制，用户仍可清空筛选查看全部客户。
 - 管理员可以维护其他 Stoka 用户的客户范围；用户可以选择自己默认打开的客户。
 - 未配置客户范围的用户保持原有可见范围；配置后，客户列表、客户计划、客户订单、仓库库存、覆盖看板和补货建议都必须按范围过滤或拒绝越权写入。
 - 修改用户客户范围、默认客户和默认管理客户必须记录操作日志。

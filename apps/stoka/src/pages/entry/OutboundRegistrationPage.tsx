@@ -58,10 +58,10 @@ export function OutboundRegistrationPage({
 }) {
   const customerOptions = data.customers
   const preferredCustomerId = (
-    user?.defaultManagedCustomerIds?.find((customerId) => customerOptions.some((row) => row.id === customerId)) ||
     (user?.defaultCustomerId && customerOptions.some((row) => row.id === user.defaultCustomerId)
       ? user.defaultCustomerId
-      : '')
+      : '') ||
+    user?.defaultManagedCustomerIds?.find((customerId) => customerOptions.some((row) => row.id === customerId))
   ) || (customerOptions[0]?.id ?? '')
   const warehouseOptions = useMemo(() => activeWarehouses(data), [data])
   const [customerId, setCustomerId] = useState(preferredCustomerId)

@@ -100,7 +100,7 @@ PassAuth 打开模块 grant 时必须通过模块内部管理 API 幂等初始�
 - FormDesk 客户权限。
 - Stoka 角色和当前角色模型下的权限明细。
 - Stoka 本地 profile 启用状态。
-- Stoka 默认管理客户，用作模块页面默认筛选，不作为客户范围限制。
+- Stoka 默认管理客户，用作模块页面默认筛选，不作为客户范围限制；用户可在 Stoka 系统设置自助维护，PassAuth 可作为管理员代管入口配置。
 - FormDesk/Stoka 最小模块 profile 初始化和显示名同步。
 
 这些数据必须继续由各自模块持久化、校验和审计。Platform 只做请求鉴权、确认门槛和转发，不在共享 auth 表中保存业务权限。
@@ -118,7 +118,7 @@ PassAuth 打开模块 grant 时必须通过模块内部管理 API 幂等初始�
 - Stoka 不显示本地账号管理页面。Stoka 本地 profile 只保留 `auth_user_id` 绑定、显示名、角色、状态和操作日志归属；profile 初始化、显示名同步、角色和状态由 PassAuth 通过 Stoka 内部管理 API 调整。
 - 在 `PLATFORM_AUTH_MODE=required` 下，FormDesk/Stoka 的本地账号生命周期 API 必须拒绝创建账号、修改密码、重置密码、删除账号、模拟账号或直接改角色。
 
-Stoka 当前权限模型是 role-only：PassAuth 展示“角色权限明细”，并通过 Stoka 的 `/internal/platform/users/:authUserId/role` 内部接口设置角色和状态。PassAuth 初始化新 Stoka profile 时可以按用户名传入默认角色，但角色仍由 Stoka 本地 profile 持久化和审计。默认管理客户由 Stoka 的 `/internal/platform/users/:authUserId/default-managed-customers` 设置，只影响默认筛选，不写入 platform/auth。旧 `/internal/platform/users/:authUserId/module-permissions` 兼容接口已退役，不能重新描述成独立细粒度 module permissions。
+Stoka 当前权限模型是 role-only：PassAuth 展示“角色权限明细”，并通过 Stoka 的 `/internal/platform/users/:authUserId/role` 内部接口设置角色和状态。PassAuth 初始化新 Stoka profile 时可以按用户名传入默认角色，但角色仍由 Stoka 本地 profile 持久化和审计。默认管理客户由 Stoka 的 `/api/user-preferences/default-managed-customers` 提供用户自助设置，并由 `/internal/platform/users/:authUserId/default-managed-customers` 提供 PassAuth 管理员代管设置，只影响默认筛选，不写入 platform/auth。旧 `/internal/platform/users/:authUserId/module-permissions` 兼容接口已退役，不能重新描述成独立细粒度 module permissions。
 
 当前 Stoka 角色或状态由 PassAuth 修改时，PassAuth 会把平台管理员的 `actorAuthUserId`、username 和 displayName 传给 Stoka 内部 API。Stoka 会优先把 `actorAuthUserId` 映射到本地用户并写入 `operation_logs.user_id`；如果平台管理员没有 Stoka 本地 profile，Stoka 仍允许本次平台管理操作，但会在 `operation_logs.new_value.platformActor` 中记录 `source=passauth`、`actorAuthUserId`、`actorUsername`、`actorDisplayName` 和 `stokaUserId=null`，避免为了审计而要求平台管理员伪装成本地业务用户。
 

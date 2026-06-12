@@ -85,6 +85,8 @@ describe('Stoka navigation', () => {
     ])
     expect(canAccessView('parameters', 'admin')).toBe(false)
     expect(canAccessView('settings', 'dashboard_viewer')).toBe(true)
+    expect(canAccessView('settings', 'upstream_china')).toBe(true)
+    expect(canAccessView('settings', 'upstream_singapore')).toBe(true)
     expect(canAccessView('logs', 'planner')).toBe(true)
     expect(canAccessView('logs', 'sales_assistant')).toBe(false)
     expect(canAccessView('logs', 'dashboard_viewer')).toBe(false)

@@ -168,6 +168,29 @@ describe('DemandPage template workflow UI', () => {
     expect(skuTrigger.closest('.field')).toHaveClass('field--wide')
   })
 
+  it('uses the personal default customer before default filter customers', () => {
+    const { container } = render(
+      <DemandPage
+        data={data}
+        reload={vi.fn(async () => undefined)}
+        user={{
+          id: 'USER-PLANNER',
+          username: 'planner',
+          displayName: '计划员',
+          role: 'planner',
+          defaultCustomerId: 'CUST-002',
+          defaultManagedCustomerIds: ['CUST-001'],
+        }}
+      />,
+    )
+
+    const customerContextBar = container.querySelector('.customer-context-bar')
+    expect(customerContextBar).not.toBeNull()
+    const customerGroup = within(customerContextBar as HTMLElement).getByRole('group', { name: '客户' })
+    expect(within(customerGroup).getByRole('button', { name: '正新鸡排' })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(customerGroup).getByRole('button', { name: '塔斯汀' })).toHaveAttribute('aria-pressed', 'false')
+  })
+
   it('keeps customer plan actions inside the plan entry panel and filters saved plans to the active customer', async () => {
     const user = userEvent.setup()
     const { container } = render(<DemandPage data={data} reload={vi.fn(async () => undefined)} />)

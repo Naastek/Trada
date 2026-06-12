@@ -133,14 +133,21 @@ type AnalysisContext = {
   rowKey?: string
 }
 
+type UserPreferenceUpdate = Partial<Pick<
+  User,
+  'customerScope' | 'defaultCustomerId' | 'defaultManagedCustomerIds' | 'defaultManagedCustomers' | 'defaultPlanModel'
+>>
+
 export function AppShell({
   user,
   onLogout,
   onPermissionDebugExit,
+  onUserPreferencesChange,
 }: {
   user: User
   onLogout: () => void
   onPermissionDebugExit: () => Promise<void>
+  onUserPreferencesChange: (preferences: UserPreferenceUpdate) => void
 }) {
   const [activeView, setActiveView] = useViewState(readStoredActiveView(user))
   const [analysisContext, setAnalysisContext] = useState<AnalysisContext>({})
@@ -258,10 +265,11 @@ export function AppShell({
     setPlanModel(nextPlanModel)
     setSavingPlanModel(true)
     try {
-      await requestJson('/api/user-preferences/default-plan-model', {
+      const preferences = await requestJson<UserPreferenceUpdate>('/api/user-preferences/default-plan-model', {
         method: 'PUT',
         body: JSON.stringify({ planModel: nextPlanModel }),
       })
+      onUserPreferencesChange(preferences)
     } catch (error) {
       pushToast(error instanceof Error ? error.message : '计划口径偏好保存失败。', 'error')
     } finally {
@@ -338,6 +346,8 @@ export function AppShell({
           <SystemSettingsPage
             data={data}
             reload={reload}
+            user={user}
+            onUserPreferencesChange={onUserPreferencesChange}
             theme={theme}
             onThemeChange={setTheme}
             sidebarCollapsed={sidebarCollapsed}
@@ -563,6 +573,23 @@ export function App() {
     void loadCurrentUser()
   }, [loadCurrentUser])
 
+  function mergeUserPreferences(preferences: UserPreferenceUpdate) {
+    setUser((currentUser) => {
+      if (!currentUser) return currentUser
+      const nextUser = { ...currentUser }
+      if ('customerScope' in preferences) nextUser.customerScope = preferences.customerScope
+      if ('defaultCustomerId' in preferences) nextUser.defaultCustomerId = preferences.defaultCustomerId ?? null
+      if ('defaultPlanModel' in preferences) nextUser.defaultPlanModel = preferences.defaultPlanModel
+      if ('defaultManagedCustomerIds' in preferences) {
+        nextUser.defaultManagedCustomerIds = preferences.defaultManagedCustomerIds ?? []
+      }
+      if ('defaultManagedCustomers' in preferences) {
+        nextUser.defaultManagedCustomers = preferences.defaultManagedCustomers ?? []
+      }
+      return nextUser
+    })
+  }
+
   if (!ready) {
     return <main className="loading-screen">Stoka</main>
   }
@@ -583,6 +610,7 @@ export function App() {
         setUser(null)
       }}
       onPermissionDebugExit={loadCurrentUser}
+      onUserPreferencesChange={mergeUserPreferences}
     />
   )
 }

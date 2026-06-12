@@ -45,7 +45,7 @@ export const navGroups: NavGroup[] = [
     items: [
       { id: 'customer_workbench', label: '客户管理', icon: Users, roles: ['admin', 'planner'] },
       { id: 'master', label: '产品与仓库', icon: Package, roles: ['admin', 'planner'] },
-      { id: 'settings', label: '系统设置', icon: Cog, roles: ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer'] },
+      { id: 'settings', label: '系统设置', icon: Cog, roles: ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer', 'upstream_china', 'upstream_singapore'] },
       { id: 'logs', label: '操作日志', icon: FileClock, roles: ['admin', 'planner'] },
     ],
   },

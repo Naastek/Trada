@@ -4,6 +4,7 @@ import {
   getUserCustomerPreferences,
   replaceUserCustomerScope,
   setDefaultCustomer,
+  setDefaultManagedCustomers,
   setDefaultPlanModel,
 } from './userPreferencesService.js'
 
@@ -36,6 +37,14 @@ export function createUserPreferencesRoutes() {
   router.put('/user-preferences/default-customer', requireAuth, async (request, response, next) => {
     try {
       response.json(await setDefaultCustomer(request.pool, request.currentUser, request.body?.customerId))
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  router.put('/user-preferences/default-managed-customers', requireAuth, async (request, response, next) => {
+    try {
+      response.json(await setDefaultManagedCustomers(request.pool, request.currentUser, request.body?.customerIds))
     } catch (error) {
       next(error)
     }

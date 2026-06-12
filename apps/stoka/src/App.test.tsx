@@ -456,7 +456,7 @@ describe('App account management', () => {
     expect(within(matrix).getAllByText('期末').length).toBeGreaterThan(0)
     expect(within(matrix).getAllByText('-100').length).toBeGreaterThan(0)
     expect(within(matrix).getByRole('columnheader', { name: 'W25' })).toBeInTheDocument()
-    expect(within(matrix).getByRole('columnheader', { name: '2026/06/15 至 2026/06/21' })).toBeInTheDocument()
+    expect(within(matrix).getByRole('columnheader', { name: '26/06/15-26/06/21' })).toBeInTheDocument()
 
     await userEvent.click(planCellButton)
 
@@ -696,6 +696,149 @@ describe('App account management', () => {
     expect(screen.getByRole('heading', { name: '界面偏好' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '业务参数' })).not.toBeInTheDocument()
     expect(screen.queryByText('计划安全库存放大比例')).not.toBeInTheDocument()
+  })
+
+  it('opens a searchable Stoka operation guide from system settings for regular users', async () => {
+    window.localStorage.setItem('stoka:active-view:USER-PLANNER', 'settings')
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+
+      if (url === '/api/me') {
+        return jsonResponse({ user: plannerUser })
+      }
+
+      return rowsResponse()
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Stoka 操作指南' })).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: '打开操作指南' }))
+
+    expect(await screen.findByRole('dialog', { name: 'Stoka 操作指南' })).toBeInTheDocument()
+    expect(screen.getByRole('searchbox', { name: '搜索操作指南' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '页面总览' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '抽屉、弹窗和确认动作' })).toBeInTheDocument()
+    expect(screen.getByText('ISO 周连续性模拟')).toBeInTheDocument()
+
+    await userEvent.type(screen.getByRole('searchbox', { name: '搜索操作指南' }), '备选产品')
+
+    expect((await screen.findAllByText('客户级备选产品')).length).toBeGreaterThan(0)
+    expect(await screen.findByText(/计算顺序是主要产品/)).toBeInTheDocument()
+  })
+
+  it('lets upstream execution users enter system settings to read the guide only', async () => {
+    window.localStorage.setItem('stoka:active-view:USER-UPSTREAM-CHINA', 'settings')
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+
+      if (url === '/api/me') {
+        return jsonResponse({
+          user: {
+            id: 'USER-UPSTREAM-CHINA',
+            username: 'aastar',
+            displayName: '上游库存',
+            role: 'upstream_china',
+          },
+        })
+      }
+
+      return rowsResponse()
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Stoka 操作指南' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '业务参数' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '备份管理' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '库存录入' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '系统设置' })).toBeInTheDocument()
+  })
+
+  it('lets users update their default customer filters from system settings', async () => {
+    window.localStorage.setItem('stoka:active-view:USER-PLANNER', 'settings')
+    const requests: Array<{ url: string; init?: RequestInit }> = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input)
+      requests.push({ url, init })
+
+      if (url === '/api/me') {
+        return jsonResponse({
+          user: {
+            ...plannerUser,
+            defaultCustomerId: 'CUST-001',
+            defaultManagedCustomerIds: ['CUST-001'],
+            defaultManagedCustomers: [{ customerId: 'CUST-001', customerName: '塔斯汀' }],
+          },
+        })
+      }
+
+      if (url === '/api/customers') {
+        return rowsResponse([
+          { id: 'CUST-001', customer_code: 'CUST-001', customer_name: '塔斯汀' },
+          { id: 'CUST-002', customer_code: 'CUST-002', customer_name: '正新鸡排' },
+        ])
+      }
+
+      if (url === '/api/user-preferences/default-customer' && init?.method === 'PUT') {
+        const body = JSON.parse(String(init.body)) as { customerId: string }
+        return jsonResponse({
+          userId: 'USER-PLANNER',
+          defaultCustomerId: body.customerId,
+          defaultManagedCustomerIds: ['CUST-001'],
+          defaultManagedCustomers: [{ customerId: 'CUST-001', customerName: '塔斯汀' }],
+        })
+      }
+
+      if (url === '/api/user-preferences/default-managed-customers' && init?.method === 'PUT') {
+        const body = JSON.parse(String(init.body)) as { customerIds: string[] }
+        return jsonResponse({
+          userId: 'USER-PLANNER',
+          defaultCustomerId: 'CUST-002',
+          defaultManagedCustomerIds: body.customerIds,
+          defaultManagedCustomers: body.customerIds.map((customerId) => ({
+            customerId,
+            customerName: customerId === 'CUST-001' ? '塔斯汀' : '正新鸡排',
+          })),
+        })
+      }
+
+      return rowsResponse()
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
+
+    await userEvent.selectOptions(screen.getByLabelText('默认客户'), 'CUST-002')
+    await userEvent.click(screen.getByRole('button', { name: '保存默认客户' }))
+    await waitFor(() => {
+      expect(requests).toContainEqual(expect.objectContaining({
+        url: '/api/user-preferences/default-customer',
+        init: expect.objectContaining({
+          body: JSON.stringify({ customerId: 'CUST-002' }),
+          method: 'PUT',
+        }),
+      }))
+    })
+
+    await userEvent.click(screen.getByLabelText('塔斯汀'))
+    await userEvent.click(screen.getByLabelText('正新鸡排'))
+    await userEvent.click(screen.getByRole('button', { name: '保存默认客户筛选' }))
+
+    await waitFor(() => {
+      expect(requests).toContainEqual(expect.objectContaining({
+        url: '/api/user-preferences/default-managed-customers',
+        init: expect.objectContaining({
+          body: JSON.stringify({ customerIds: ['CUST-002'] }),
+          method: 'PUT',
+        }),
+      }))
+    })
+    expect(screen.getByText('默认客户筛选已更新')).toBeInTheDocument()
   })
 
   it('keeps backup management inside system settings and uses distinct SVG navigation icons', async () => {

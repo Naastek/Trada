@@ -63,6 +63,40 @@ describe('user customer preferences', () => {
       .expect(400)
   })
 
+  it('lets users save default managed customers for page filters', async () => {
+    const { app } = await createSeededTestApp()
+    const planner = await login(app, 'jessie', 'hwscjessie123321@#')
+
+    const saved = await planner
+      .put('/api/user-preferences/default-managed-customers')
+      .send({ customerIds: ['CUST-002', 'CUST-001', 'CUST-001'] })
+      .expect(200)
+    expect(saved.body).toMatchObject({
+      userId: 'USER-JESSIE',
+      defaultManagedCustomerIds: ['CUST-001', 'CUST-002'],
+      defaultManagedCustomers: [
+        { customerId: 'CUST-001', customerName: '塔斯汀' },
+        { customerId: 'CUST-002', customerName: '正新鸡排' },
+      ],
+    })
+
+    const me = await planner.get('/api/me').expect(200)
+    expect(me.body.user).toMatchObject({
+      id: 'USER-JESSIE',
+      defaultManagedCustomerIds: ['CUST-001', 'CUST-002'],
+    })
+
+    const cleared = await planner
+      .put('/api/user-preferences/default-managed-customers')
+      .send({ customerIds: [] })
+      .expect(200)
+    expect(cleared.body).toMatchObject({
+      userId: 'USER-JESSIE',
+      defaultManagedCustomerIds: [],
+      defaultManagedCustomers: [],
+    })
+  })
+
   it('filters scoped user customer data and rejects out-of-scope writes', async () => {
     const { app, pool } = await createSeededTestApp()
     const admin = await login(app, 'admin', 'Admin123!')

@@ -63,6 +63,40 @@ describe('OutboundRegistrationPage', () => {
     vi.unstubAllGlobals()
   })
 
+  it('uses the personal default customer before default filter customers', () => {
+    const twoCustomerData = {
+      ...data,
+      customers: [
+        ...data.customers,
+        { id: 'CUST-002', customer_code: 'CUST-002', customer_name: '正新鸡排' },
+      ],
+      bindings: [
+        ...data.bindings,
+        { id: 'PCB-002', customer_id: 'CUST-002', product_id: 'SKU-001' },
+      ],
+    }
+    const { container } = render(
+      <OutboundRegistrationPage
+        data={twoCustomerData}
+        reload={async () => undefined}
+        user={{
+          id: 'USER-PLANNER',
+          username: 'planner',
+          displayName: '计划员',
+          role: 'planner',
+          defaultCustomerId: 'CUST-002',
+          defaultManagedCustomerIds: ['CUST-001'],
+        }}
+      />,
+    )
+
+    const customerContextBar = container.querySelector('.customer-context-bar')
+    expect(customerContextBar).not.toBeNull()
+    const customerGroup = within(customerContextBar as HTMLElement).getByRole('group', { name: '客户' })
+    expect(within(customerGroup).getByRole('button', { name: '正新鸡排' })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(customerGroup).getByRole('button', { name: '塔斯汀' })).toHaveAttribute('aria-pressed', 'false')
+  })
+
   it('edits customer orders inline from the records table', async () => {
     const user = userEvent.setup()
     const fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
