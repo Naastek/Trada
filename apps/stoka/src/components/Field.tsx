@@ -95,6 +95,7 @@ export function SelectField({
   required = false,
   disabled = false,
   emptyLabel = '请选择',
+  fieldClassName,
 }: {
   label: string
   value: string
@@ -103,6 +104,7 @@ export function SelectField({
   required?: boolean
   disabled?: boolean
   emptyLabel?: string
+  fieldClassName?: string
 }) {
   return (
     <ChoiceSelectField
@@ -112,6 +114,7 @@ export function SelectField({
       options={options}
       allLabel={emptyLabel}
       disabled={disabled}
+      fieldClassName={fieldClassName}
       required={required}
     />
   )

@@ -159,6 +159,15 @@ describe('DemandPage template workflow UI', () => {
     expect(screen.getByLabelText('计划结束')).toHaveValue('2026-02-28')
   })
 
+  it('gives the new plan preferred SKU selector enough width for the selected SKU label', () => {
+    render(<DemandPage data={data} reload={vi.fn(async () => undefined)} />)
+
+    const skuTrigger = screen.getByRole('button', { name: '选择需求首选 SKU' })
+
+    expect(skuTrigger).toHaveTextContent('土维艺起酥油 / SKU-001 / 10kg/箱')
+    expect(skuTrigger.closest('.field')).toHaveClass('field--wide')
+  })
+
   it('keeps customer plan actions inside the plan entry panel and filters saved plans to the active customer', async () => {
     const user = userEvent.setup()
     const { container } = render(<DemandPage data={data} reload={vi.fn(async () => undefined)} />)

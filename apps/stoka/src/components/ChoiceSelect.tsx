@@ -20,6 +20,7 @@ type ChoiceSelectMenuProps = {
 type ChoiceSelectControlProps = ChoiceSelectMenuProps & {
   ariaLabel?: string
   disabled?: boolean
+  fieldClassName?: string
   required?: boolean
   rootClassName?: string
   triggerClassName?: string
@@ -146,10 +147,13 @@ export function ChoiceSelectField({
   allLabel,
   allowMultiSelect = false,
   disabled = false,
+  fieldClassName,
   required = false,
 }: ChoiceSelectControlProps) {
+  const className = ['field', 'choice-select-field', fieldClassName].filter(Boolean).join(' ')
+
   return (
-    <div className="field choice-select-field">
+    <div className={className}>
       <span>{label}</span>
       <ChoiceSelectControl
         label={label}

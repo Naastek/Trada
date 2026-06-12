@@ -693,6 +693,7 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
               value={form.productId}
               onChange={(productId) => setForm({ ...form, productId })}
               options={productOptions.map((row) => ({ value: row.id, label: productLabel(row) }))}
+              fieldClassName="field--wide"
             />
             <div className="form-summary">
               {substituteHelper}

@@ -241,6 +241,8 @@
   --form-field-min-width: 160px;
   --form-field-width: 180px;
   --form-field-max-width: 220px;
+  --form-field-wide-width: 320px;
+  --form-field-wide-max-width: 460px;
   display: flex;
   align-items: flex-end;
   flex-wrap: wrap;
@@ -263,6 +265,11 @@
   flex: 1 1 var(--form-field-width);
   min-width: min(var(--form-field-min-width), 100%);
   max-width: var(--form-field-max-width);
+}
+
+.form-grid > .field--wide {
+  flex-basis: var(--form-field-wide-width);
+  max-width: var(--form-field-wide-max-width);
 }
 
 .form-actions {
