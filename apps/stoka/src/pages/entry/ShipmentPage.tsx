@@ -3,7 +3,7 @@ import { BellRing, Download, Edit3, Plus, Trash2, Upload } from 'lucide-react'
 import { ShipmentRow, AppData } from '../../types'
 import { deleteJson, downloadXlsx, patchJson, postJson, requestJson } from '../../api/client'
 import { dateOnly, displayDate, todayLocalDate, numberInputText, ton, parameterInputText, compactDateTime, productName, formatWarehouseName, warehouseName, warehousePortName, activeProducts, activeWarehouses, includeSelectedById, n } from '../../utils/format'
-import { Page, Panel, Modal, DataTable, DateInput, TableFilterSelect, TableFilterChip, TableControlSummary, Field, SelectField, Message, type DataTableColumn } from '../../components/Primitives'
+import { Page, Panel, Modal, ModalActions, DataTable, DateInput, TableFilterSelect, TableFilterChip, TableControlSummary, Field, SelectField, Message, type DataTableColumn } from '../../components/Primitives'
 import { filterAndSortShipmentRows, ShipmentSortField, ShipmentTableFilters, ShipmentTableSort } from '../../shipmentTable'
 import { createTableSortChips, moveTableSort, nextTableSort, removeTableSort, sameTableSortStack, tableSortLabelFromColumns } from '../../tableControls'
 import { pruneSelection, toggleAllSelection, toggleSelection } from '../../demandBulkSelection'
@@ -611,13 +611,18 @@ export function ShipmentPage({
     >
       <div className="stack">
         <Message value={message} />
-        {canEdit && activeReminder ? (
-          <div className="modal-backdrop shipment-reminder-backdrop" role="presentation">
-            <section className="modal-panel shipment-reminder-modal" role="dialog" aria-modal="true" aria-label="入仓可发货提醒">
-              <div className="shipment-reminder-title">
-                <BellRing size={18} />
-                <h2>入仓可发货提醒</h2>
-              </div>
+        <Modal
+          className="shipment-reminder-modal"
+          hideCloseButton
+          onClose={() => {
+            if (activeReminder) dismissReminder(activeReminder.id)
+          }}
+          open={canEdit && Boolean(activeReminder)}
+          title="入仓可发货提醒"
+          titleIcon={<BellRing aria-hidden="true" size={18} />}
+        >
+          {activeReminder ? (
+            <>
               <p className="shipment-reminder-copy">
                 供应 {activeReminder.shipment_code} 的货物已到达{activeReminder.warehouse_name}，请立即通知库存管理员更新库存
               </p>
@@ -626,17 +631,17 @@ export function ShipmentPage({
                 <span>{ton(activeReminder.quantity_ton)} 吨</span>
                 <span>入仓可发货：{shipmentInboundDateLabel(activeReminder)}</span>
               </div>
-              <div className="form-actions shipment-reminder-actions">
+              <ModalActions className="shipment-reminder-actions">
                 <button className="danger-button shipment-reminder-confirm" type="button" onClick={() => void confirmInventoryReminder(activeReminder)}>
                   我已通知
                 </button>
                 <button className="black-button" type="button" onClick={() => dismissReminder(activeReminder.id)}>
                   知道了，暂不处理
                 </button>
-              </div>
-            </section>
-          </div>
-        ) : null}
+              </ModalActions>
+            </>
+          ) : null}
+        </Modal>
         <Modal title={editingId ? '编辑船期安排' : '新增船期安排'} open={showModal} onClose={() => setShowModal(false)}>
           <form className="form-grid" onSubmit={(event) => void submit(event)}>
             <SelectField label="到港港口" required value={form.destinationPort} onChange={selectDestinationPort} options={destinationPortFormOptions.map((portName) => ({ value: portName, label: portName }))} />

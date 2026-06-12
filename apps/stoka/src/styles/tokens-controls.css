@@ -469,6 +469,8 @@ button {
   background: var(--color-brand-strong);
   color: var(--color-brand-contrast);
   font-weight: 700;
+  line-height: 1;
+  text-align: center;
   text-decoration: none;
 }
 
@@ -484,6 +486,8 @@ button {
   background: var(--color-surface);
   color: var(--color-heading);
   font-weight: 650;
+  line-height: 1;
+  text-align: center;
   text-decoration: none;
 }
 
@@ -503,6 +507,8 @@ button {
   background: #17231f;
   color: #fffdf8;
   font-weight: 700;
+  line-height: 1;
+  text-align: center;
   text-decoration: none;
 }
 

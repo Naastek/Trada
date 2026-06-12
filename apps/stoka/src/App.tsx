@@ -12,6 +12,7 @@ import { STOKA_TOAST_EVENT, type ToastEventDetail } from './components/toastEven
 import { useToast } from './hooks/useToast'
 import { PlanModelSelector } from './components/PlanModelSelector'
 import { ContentRefreshTransition } from './components/ContentRefreshTransition'
+import { Modal, ModalActions } from './components/Modal'
 import { DEFAULT_PLAN_MODEL, normalizePlanModel, type PlanModel } from './planModel'
 
 const CoverageBoardPage = lazy(() =>
@@ -522,17 +523,18 @@ export function AppShell({
         ) : null}
       </main>
       <ToastContainer toasts={toasts} />
-      {sessionExpired ? (
-        <div className="modal-backdrop" role="presentation">
-          <section className="modal-panel session-expired-modal" role="dialog" aria-modal="true" aria-label="登录已过期">
-            <h2>登录已过期</h2>
-            <p className="summary-copy">超过 30 分钟没有操作，账号已自动退出。请重新登录后继续使用。</p>
-            <div className="form-actions">
-              <a className="primary-button" href="/login?next=/stoka/">重新登录</a>
-            </div>
-          </section>
-        </div>
-      ) : null}
+      <Modal
+        className="session-expired-modal"
+        hideCloseButton
+        onClose={() => undefined}
+        open={sessionExpired}
+        title="登录已过期"
+      >
+        <p className="summary-copy">超过 30 分钟没有操作，账号已自动退出。请重新登录后继续使用。</p>
+        <ModalActions align="center">
+          <a className="primary-button" href="/login?next=/stoka/">重新登录</a>
+        </ModalActions>
+      </Modal>
     </div>
   )
 }

@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
@@ -16,6 +16,22 @@ const formGridFieldRule = appStyles.match(/\.form-grid > \.field \{[^}]+\}/)?.[0
 const modalBackdropRule = appStyles.match(/\.modal-backdrop \{[^}]+\}/)?.[0] ?? ''
 const modalPanelRule = appStyles.match(/\.modal-panel \{[^}]+\}/)?.[0] ?? ''
 const sessionExpiredActionsRule = appStyles.match(/\.session-expired-modal \.form-actions \{[^}]+\}/)?.[0] ?? ''
+const primaryButtonRule = appStyles.match(/\.primary-button \{[^}]+\}/)?.[0] ?? ''
+
+function listTsxFiles(dirPath: string): string[] {
+  return readdirSync(dirPath).flatMap((entry) => {
+    const entryPath = resolve(dirPath, entry)
+    if (statSync(entryPath).isDirectory()) return listTsxFiles(entryPath)
+    return entryPath.endsWith('.tsx') ? [entryPath] : []
+  })
+}
+
+const modalComponentPath = resolve(__dirname, 'components/Modal.tsx')
+const modalBackdropMarkupOwners = listTsxFiles(resolve(__dirname))
+  .filter((filePath) => filePath !== modalComponentPath)
+  .filter((filePath) => !filePath.endsWith('.test.tsx'))
+  .filter((filePath) => readFileSync(filePath, 'utf8').includes('modal-backdrop'))
+  .map((filePath) => filePath.replace(`${__dirname}/`, ''))
 
 describe('Stoka form layout', () => {
   it('uses adaptive wrapping controls instead of fixed half-width columns', () => {
@@ -46,5 +62,16 @@ describe('Stoka form layout', () => {
     expect(modalPanelRule).toContain('max-height: calc(100dvh - 40px);')
     expect(modalPanelRule).toContain('overflow: auto;')
     expect(sessionExpiredActionsRule).toContain('justify-content: center;')
+  })
+
+  it('keeps modal backdrop markup inside the Modal component', () => {
+    expect(readFileSync(modalComponentPath, 'utf8')).toContain('className="modal-backdrop"')
+    expect(modalBackdropMarkupOwners).toEqual([])
+  })
+
+  it('centers button text inside the button box', () => {
+    expect(primaryButtonRule).toContain('justify-content: center;')
+    expect(primaryButtonRule).toContain('text-align: center;')
+    expect(primaryButtonRule).toContain('line-height: 1;')
   })
 })
