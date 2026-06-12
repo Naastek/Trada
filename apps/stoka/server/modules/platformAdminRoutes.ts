@@ -133,7 +133,8 @@ const rolePermissions: RolePermissionSet[] = [
     label: '船期计划员',
     permissions: [
       { label: '船期安排', access: '读写' },
-      { label: '工作台、计划、库存、配置', access: '无权限' },
+      { label: '补货建议', access: '只读' },
+      { label: '其他工作台、计划、库存、配置', access: '无权限' },
     ],
   },
   {

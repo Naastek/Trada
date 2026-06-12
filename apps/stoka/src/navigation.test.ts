@@ -51,10 +51,13 @@ describe('Stoka navigation', () => {
   it('keeps upstream execution accounts in only their own data-entry module', () => {
     expect(canAccessView('coverage_board', 'upstream_china')).toBe(false)
     expect(canAccessView('warehouse_inventory', 'upstream_china')).toBe(false)
+    expect(canAccessView('shortage_worklist', 'upstream_china')).toBe(false)
     expect(canAccessView('inventory', 'upstream_china')).toBe(true)
     expect(canAccessView('shipments', 'upstream_china')).toBe(false)
 
     expect(canAccessView('coverage_board', 'upstream_singapore')).toBe(false)
+    expect(canAccessView('warehouse_inventory', 'upstream_singapore')).toBe(false)
+    expect(canAccessView('shortage_worklist', 'upstream_singapore')).toBe(true)
     expect(canAccessView('inventory', 'upstream_singapore')).toBe(false)
     expect(canAccessView('shipments', 'upstream_singapore')).toBe(true)
   })

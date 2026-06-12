@@ -21,7 +21,7 @@ export const navGroups: NavGroup[] = [
     items: [
       { id: 'coverage_board', label: '供货总览', icon: Home, roles: ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer'] },
       { id: 'full_matrix', label: '全盘透视', icon: Table2, roles: ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer'] },
-      { id: 'shortage_worklist', label: '补货建议', icon: Search, roles: ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer'] },
+      { id: 'shortage_worklist', label: '补货建议', icon: Search, roles: ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer', 'upstream_singapore'] },
     ],
   },
   {

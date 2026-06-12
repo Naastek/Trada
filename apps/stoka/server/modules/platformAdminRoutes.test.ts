@@ -101,4 +101,33 @@ describe('Stoka internal platform admin routes', () => {
       },
     ])
   })
+
+  it('describes shipment planner access to PassAuth as shipment write plus replenishment read-only', async () => {
+    const { app } = await createTestApp()
+
+    const response = await request(app)
+      .put('/internal/platform/users/auth-user-kpnsg/profile')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .send({
+        username: 'KPNSG',
+        displayName: '船期计划员',
+        defaultRole: 'upstream_singapore',
+        actorAuthUserId: 'auth-user-admin',
+      })
+      .expect(200)
+
+    const shipmentPlannerPermissions = response.body.rolePermissions.find(
+      (permissionSet: { role: string }) => permissionSet.role === 'upstream_singapore',
+    )
+
+    expect(response.body.profile.modulePermissions).toMatchObject({
+      mode: 'role-only',
+      role: 'upstream_singapore',
+    })
+    expect(shipmentPlannerPermissions.permissions).toEqual([
+      { label: '船期安排', access: '读写' },
+      { label: '补货建议', access: '只读' },
+      { label: '其他工作台、计划、库存、配置', access: '无权限' },
+    ])
+  })
 })

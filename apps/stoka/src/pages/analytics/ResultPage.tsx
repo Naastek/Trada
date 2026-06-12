@@ -49,6 +49,11 @@ type ShortageFilters = {
   status?: string
 }
 
+type FilterOption = {
+  id: string
+  label: string
+}
+
 const emptyWorklist: ShortageWorklistResponse = { rows: [] }
 
 type ShortageSortField = 'deadline' | 'customer' | 'product' | 'warehouse' | 'shortage' | 'covered' | 'status'
@@ -176,6 +181,28 @@ function shortageStatusLabel(status: string) {
   return shortageStatusOptions.find((option) => option.value === status)?.label ?? status
 }
 
+function mergeFilterOptions(...optionGroups: FilterOption[][]) {
+  const optionsById = new Map<string, FilterOption>()
+  for (const options of optionGroups) {
+    for (const option of options) {
+      if (!option.id || optionsById.has(option.id)) continue
+      optionsById.set(option.id, option)
+    }
+  }
+  return [...optionsById.values()]
+}
+
+function worklistOptions(
+  rows: ShortageWorklistRow[],
+  idKey: keyof Pick<ShortageWorklistRow, 'customerId' | 'productId' | 'warehouseId'>,
+  labelKey: keyof Pick<ShortageWorklistRow, 'customerName' | 'productName' | 'warehouseName'>,
+) {
+  return mergeFilterOptions(rows.map((row) => ({
+    id: String(row[idKey] ?? ''),
+    label: String(row[labelKey] ?? row[idKey] ?? ''),
+  })))
+}
+
 export function ResultPage({
   data,
   planModel = DEFAULT_PLAN_MODEL,
@@ -218,9 +245,24 @@ export function ResultPage({
   const hasWorklistRows = worklist.rows.length > 0
   const initialWorklistLoading = loading && !hasWorklistRows
   const productionLeadDayCount = useMemo(() => effectiveProductionLeadDays(productionLeadDays), [productionLeadDays])
-  const customerOptions = activeCustomers(data)
-  const filteredWarehouses = activeWarehouses(data)
-  const filteredProducts = filters.customerId ? customerProducts(data, filters.customerId) : activeProducts(data)
+  const customerOptions = useMemo(() => mergeFilterOptions(
+    activeCustomers(data).map((row) => ({ id: row.id, label: row.customer_name })),
+    worklistOptions(worklist.rows, 'customerId', 'customerName'),
+  ), [data, worklist.rows])
+  const filteredWarehouses = useMemo(() => mergeFilterOptions(
+    activeWarehouses(data).map((row) => ({ id: row.id, label: warehouseName(data, row.id) })),
+    worklistOptions(worklist.rows, 'warehouseId', 'warehouseName'),
+  ), [data, worklist.rows])
+  const filteredProducts = useMemo(() => {
+    const sourceProducts = filters.customerId ? customerProducts(data, filters.customerId) : activeProducts(data)
+    const matchingWorklistRows = filters.customerId
+      ? worklist.rows.filter((row) => row.customerId === filters.customerId)
+      : worklist.rows
+    return mergeFilterOptions(
+      sourceProducts.map((row) => ({ id: row.id, label: row.product_name })),
+      worklistOptions(matchingWorklistRows, 'productId', 'productName'),
+    )
+  }, [data, filters.customerId, worklist.rows])
   const tableRows = useMemo(() => worklist.rows.filter((row) => {
     if (filters.status && row.status !== filters.status) return false
     return true
@@ -244,21 +286,21 @@ export function ResultPage({
       filters.customerId
         ? {
             key: 'customer',
-            label: `客户：${customerOptions.find((row) => row.id === filters.customerId)?.customer_name ?? filters.customerId}`,
+            label: `客户：${customerOptions.find((row) => row.id === filters.customerId)?.label ?? filters.customerId}`,
             onClear: () => setFilters((prev) => ({ ...prev, customerId: '', productId: '' })),
           }
         : null,
       filters.warehouseId
         ? {
             key: 'warehouse',
-            label: `目标仓：${warehouseName(data, filters.warehouseId)}`,
+            label: `目标仓：${filteredWarehouses.find((row) => row.id === filters.warehouseId)?.label ?? filters.warehouseId}`,
             onClear: () => setFilters((prev) => ({ ...prev, warehouseId: '' })),
           }
         : null,
       filters.productId
         ? {
             key: 'product',
-            label: `SKU：${filteredProducts.find((row) => row.id === filters.productId)?.product_name ?? filters.productId}`,
+            label: `SKU：${filteredProducts.find((row) => row.id === filters.productId)?.label ?? filters.productId}`,
             onClear: () => setFilters((prev) => ({ ...prev, productId: '' })),
           }
         : null,
@@ -271,7 +313,7 @@ export function ResultPage({
         : null,
     ]
     return chips.filter((chip): chip is TableFilterChip => Boolean(chip))
-  }, [customerOptions, data, filteredProducts, filters])
+  }, [customerOptions, filteredProducts, filteredWarehouses, filters])
   const hasShortageControls = activeShortageFilters.length > 0 || !sameTableSortStack(sort, defaultShortageSorts)
 
   useEffect(() => {
@@ -370,7 +412,7 @@ export function ResultPage({
           label="筛选客户"
           value={filters.customerId ?? ''}
           onChange={(customerId) => setFilters((prev) => ({ ...prev, customerId, productId: '' }))}
-          options={customerOptions.map((row) => ({ value: row.id, label: row.customer_name }))}
+          options={customerOptions.map((row) => ({ value: row.id, label: row.label }))}
           allLabel="全部客户"
         />
       ),
@@ -386,7 +428,7 @@ export function ResultPage({
           label="筛选SKU"
           value={filters.productId ?? ''}
           onChange={(productId) => setFilters((prev) => ({ ...prev, productId }))}
-          options={filteredProducts.map((row) => ({ value: row.id, label: row.product_name }))}
+          options={filteredProducts.map((row) => ({ value: row.id, label: row.label }))}
           allLabel="全部SKU"
         />
       ),
@@ -402,7 +444,7 @@ export function ResultPage({
           label="筛选目标仓"
           value={filters.warehouseId ?? ''}
           onChange={(warehouseId) => setFilters((prev) => ({ ...prev, warehouseId }))}
-          options={filteredWarehouses.map((row) => ({ value: row.id, label: warehouseName(data, row.id) }))}
+          options={filteredWarehouses.map((row) => ({ value: row.id, label: row.label }))}
           allLabel="全部目标仓"
         />
       ),

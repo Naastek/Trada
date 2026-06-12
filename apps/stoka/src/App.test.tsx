@@ -1604,6 +1604,77 @@ describe('App account management', () => {
     expect(screen.getByText('目标仓：WH-1')).toBeInTheDocument()
   })
 
+  it('lets shipment planners open replenishment recommendations without loading restricted modules', async () => {
+    window.localStorage.setItem('stoka:active-view:USER-SHIPPER', 'shortage_worklist')
+    const requests: string[] = []
+    const worklistRow = {
+      id: 'SHORT-SHIPPER-1',
+      demandId: 'PLAN-SPLIT-1',
+      customerId: 'CUST-1',
+      warehouseId: 'WH-1',
+      productId: 'PROD-1',
+      customerName: '塔斯汀',
+      warehouseName: '华南仓',
+      productName: '土维艺起酥油',
+      demandDate: '2026-05-10',
+      requiredQtyTon: '100.000',
+      allocatedQtyTon: '40.000',
+      shortageQtyTon: '60.000',
+      riskLevel: 'P1',
+      reason: '当前库存不足',
+      suggestedAction: '补充船期安排',
+      owner: '计划部',
+      status: 'open',
+      rowKey: 'CUST-1::PROD-1',
+    }
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+      requests.push(url)
+
+      if (url === '/api/me') {
+        return jsonResponse({
+          user: {
+            id: 'USER-SHIPPER',
+            username: 'KPNSG',
+            displayName: '船期计划员',
+            role: 'upstream_singapore',
+          },
+        })
+      }
+
+      if (isShortageWorklistListUrl(url)) {
+        return jsonResponse({ rows: [worklistRow] })
+      }
+
+      if (url.startsWith('/api/coverage/drill')) {
+        return jsonResponse({ allocations: [], alerts: [], replenishmentRequirements: [] })
+      }
+
+      return rowsResponse()
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '补货建议' })).toBeInTheDocument()
+    const mainNav = screen.getByRole('navigation', { name: '主导航' })
+    expect(within(mainNav).getByRole('button', { name: '补货建议' })).toBeInTheDocument()
+    expect(within(mainNav).getByRole('button', { name: '船期安排' })).toBeInTheDocument()
+    expect(within(mainNav).queryByRole('button', { name: '供货总览' })).not.toBeInTheDocument()
+    expect(await screen.findByText('土维艺起酥油')).toBeInTheDocument()
+
+    const priorityTable = screen.getByRole('table', { name: '补货优先级' })
+    await userEvent.click(within(priorityTable).getByRole('button', { name: '客户筛选' }))
+    expect(within(await screen.findByRole('group', { name: '客户筛选选单' })).getByRole('option', { name: '塔斯汀' })).toBeInTheDocument()
+
+    expect(requests.some((url) => isShortageWorklistListUrl(url))).toBe(true)
+    expect(requests).not.toContain('/api/customers')
+    expect(requests).not.toContain('/api/product-customer-bindings')
+    expect(requests).not.toContain('/api/customer-plans')
+    expect(requests).not.toContain('/api/customer-orders')
+    expect(requests).not.toContain('/api/inventories')
+  })
+
   it('shows a session expired modal with a login link when an api call returns 401', async () => {
     window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'coverage_board')
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {

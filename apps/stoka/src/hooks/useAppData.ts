@@ -27,14 +27,14 @@ export function useAppData({ user, activeView }: { user: User; activeView: strin
   async function reload(options: { signal?: AbortSignal } = {}) {
     const requestInit = options.signal ? { signal: options.signal } : undefined
     setLoadError('')
-    const readsWorkbench = ['coverage_board', 'warehouse_inventory', 'full_matrix', 'shortage_worklist', 'sku_trend']
+    const readsBroadWorkbench = ['coverage_board', 'warehouse_inventory', 'full_matrix', 'sku_trend']
       .some((viewId) => canAccessView(viewId, user.role))
     const readsCustomerOperations =
       canAccessView('demands', user.role) ||
       canAccessView('outbound_registration', user.role) ||
       canAccessView('customer_workbench', user.role)
-    const readsInventory = canAccessView('inventory', user.role) || readsWorkbench
-    const readsShipments = canAccessView('shipments', user.role) || readsWorkbench
+    const readsInventory = canAccessView('inventory', user.role) || readsBroadWorkbench
+    const readsShipments = canAccessView('shipments', user.role) || readsBroadWorkbench
     const [
       products,
       customers,
@@ -50,7 +50,7 @@ export function useAppData({ user, activeView }: { user: User; activeView: strin
       logs,
     ] = await Promise.all([
       rows<Product>('/api/products', requestInit),
-      readsWorkbench || readsCustomerOperations ? rows<Customer>('/api/customers', requestInit) : Promise.resolve([]),
+      readsBroadWorkbench || readsCustomerOperations ? rows<Customer>('/api/customers', requestInit) : Promise.resolve([]),
       rows<WarehouseRow>('/api/warehouses', requestInit),
       readsCustomerOperations ? rows<Binding>('/api/product-customer-bindings', requestInit) : Promise.resolve([]),
       rows<ParameterRow>('/api/parameters', requestInit),

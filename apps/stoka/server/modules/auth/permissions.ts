@@ -10,6 +10,10 @@ export const WORKBENCH_READ_ROLES: Role[] = [
   'key_account',
   'dashboard_viewer',
 ]
+export const REPLENISHMENT_RECOMMENDATION_READ_ROLES: Role[] = [
+  ...WORKBENCH_READ_ROLES,
+  'upstream_singapore',
+]
 export const INVENTORY_READ_ROLES: Role[] = [...WORKBENCH_READ_ROLES, 'upstream_china']
 export const SHIPMENT_READ_ROLES: Role[] = [...WORKBENCH_READ_ROLES, 'upstream_singapore']
 

@@ -1,7 +1,14 @@
 import { Router, type Request } from 'express'
 import { badRequest } from '../../shared/errors.js'
 import { isDateOnly } from '../../shared/dates.js'
-import { WORKBENCH_READ_ROLES, assertCanAccessCustomer, getCustomerScope, requireAuth, requireRole } from '../auth/permissions.js'
+import {
+  REPLENISHMENT_RECOMMENDATION_READ_ROLES,
+  WORKBENCH_READ_ROLES,
+  assertCanAccessCustomer,
+  getCustomerScope,
+  requireAuth,
+  requireRole,
+} from '../auth/permissions.js'
 import {
   getCalculationHistory,
   getCalculationHistoryDiff,
@@ -39,6 +46,7 @@ async function scopedQuery(request: Request) {
 export function createCoverageRoutes() {
   const router = Router()
   const readWorkbench = requireRole(...WORKBENCH_READ_ROLES)
+  const readReplenishmentRecommendations = requireRole(...REPLENISHMENT_RECOMMENDATION_READ_ROLES)
 
   router.get('/coverage/overview', requireAuth, readWorkbench, async (request, response, next) => {
     try {
@@ -68,7 +76,7 @@ export function createCoverageRoutes() {
     }
   })
 
-  router.get('/coverage/drill', requireAuth, readWorkbench, async (request, response, next) => {
+  router.get('/coverage/drill', requireAuth, readReplenishmentRecommendations, async (request, response, next) => {
     try {
       response.json(await getCoverageDrill(request.pool, lensFromQuery(request.query.lens), await scopedQuery(request)))
     } catch (error) {
@@ -76,7 +84,7 @@ export function createCoverageRoutes() {
     }
   })
 
-  router.get('/shortage-worklist', requireAuth, readWorkbench, async (request, response, next) => {
+  router.get('/shortage-worklist', requireAuth, readReplenishmentRecommendations, async (request, response, next) => {
     try {
       response.json(await getShortageWorklist(request.pool, await scopedQuery(request)))
     } catch (error) {
