@@ -486,6 +486,40 @@ describe('PassAuth UI', () => {
     expect(screen.queryByRole('table', { name: /^账号$/i })).not.toBeInTheDocument()
   })
 
+  it('keeps the login panel centered without reserving a top offset', () => {
+    expect(appStyles).toContain('place-items: center;')
+    expect(appStyles).toContain('min-height: 100dvh;')
+    expect(appStyles).not.toContain('place-items: start center;')
+    expect(appStyles).not.toContain('padding-top: 72px;')
+  })
+
+  it('keeps a stable login error row before and after validation errors', async () => {
+    window.history.replaceState(null, '', '/login')
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === '/passauth/api/auth/me') {
+        return jsonResponse({ account: null })
+      }
+
+      throw new Error(`Unexpected request: ${String(input)}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: /PassAuth 登录/i })).toBeInTheDocument()
+    const loginPanel = document.querySelector('.login-panel')
+    const stableErrorRow = loginPanel?.querySelector('.login-error-message')
+
+    expect(stableErrorRow).toBeInTheDocument()
+    expect(stableErrorRow).toHaveClass('login-error-message--empty')
+
+    await user.click(screen.getByRole('button', { name: /^登录$/i }))
+
+    expect(stableErrorRow).toHaveTextContent('请输入用户名和密码')
+    expect(stableErrorRow).not.toHaveClass('login-error-message--empty')
+  })
+
   it('admin can inspect another account permission debug view without impersonating it', async () => {
     const fetchMock = mockFetchForAdmin()
     const user = userEvent.setup()

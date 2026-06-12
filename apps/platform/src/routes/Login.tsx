@@ -11,6 +11,9 @@ interface LoginProps {
 export function Login({ onAuthenticated }: LoginProps) {
   const [error, setError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const errorMessageClassName = error
+    ? 'error-message login-error-message'
+    : 'error-message login-error-message login-error-message--empty'
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -71,7 +74,12 @@ export function Login({ onAuthenticated }: LoginProps) {
             type="password"
           />
         </label>
-        {error ? <p className="error-message">{error}</p> : null}
+        <p
+          aria-live="polite"
+          className={errorMessageClassName}
+        >
+          {error}
+        </p>
         <button className="primary-button" disabled={isSubmitting} type="submit">
           <LogIn aria-hidden="true" size={16} />
           <span>{isSubmitting ? '登录中' : '登录'}</span>
