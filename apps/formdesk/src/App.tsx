@@ -163,7 +163,6 @@ const SINGLE_VEHICLE_RAW_INPUT_TEMPLATE = `产品：
 
 function createVehicleRawInputTemplate(vehicleIndex: number) {
   return `第${vehicleIndex}车：
-产品：
 送达仓：
 接收人：
 收货电话：
@@ -181,14 +180,40 @@ function createVehicleRawInputTemplate(vehicleIndex: number) {
 本车实装*件，需要换纸箱*个`
 }
 
-const MULTI_VEHICLE_RAW_INPUT_TEMPLATE = `提货日期：
-提货仓：
-
-${Array.from({ length: DOCUMENT_DETAIL_LINE_COUNT }, (_, index) => createVehicleRawInputTemplate(index + 1)).join('\n\n')}`
+const MULTI_VEHICLE_RAW_INPUT_TEMPLATE = `送达仓：
+接收人：
+收货电话：
+收货地址：
+客户收货时间：
+车号：
+车型：
+装运数量：
+司机姓名：
+电话：
+身份证：
+运价：
+铅封号：？个
+备注：随货 COA
+本车实装*件，需要换纸箱*个`
 
 const RAW_INPUT_TEMPLATES: Record<RecognitionMode, string> = {
   single: SINGLE_VEHICLE_RAW_INPUT_TEMPLATE,
   multi: MULTI_VEHICLE_RAW_INPUT_TEMPLATE,
+}
+
+function createEmptyMultiRawInputs(): string[] {
+  return Array.from({ length: DOCUMENT_DETAIL_LINE_COUNT }, () => '')
+}
+
+function buildMultiRawInput(rawInputs: string[]): string {
+  return rawInputs
+    .map((value, index) => {
+      const trimmed = value.trim()
+
+      return trimmed ? `${createVehicleRawInputTemplate(index + 1).split('\n')[0]}\n${trimmed}` : ''
+    })
+    .filter(Boolean)
+    .join('\n\n')
 }
 
 const BLANK_PREVIEW_VALUE = '\u200b'
@@ -1460,6 +1485,7 @@ function DraftWorkbench({
   onToast: (text: string, tone?: ToastTone) => void
 }) {
   const [rawInput, setRawInput] = useState('')
+  const [multiRawInputs, setMultiRawInputs] = useState<string[]>(createEmptyMultiRawInputs)
   const [recognitionMode, setRecognitionMode] = useState<RecognitionMode>('single')
   const [expandedLineItems, setExpandedLineItems] = useState<Set<number>>(() => new Set([0]))
   const [unrecognizedItems, setUnrecognizedItems] = useState<string[]>([])
@@ -1619,8 +1645,13 @@ function DraftWorkbench({
   }, [signaturePresets, stampPresets])
 
   useEffect(() => {
-    onRawInputDirtyChange(rawInput.trim().length > 0)
-  }, [onRawInputDirtyChange, rawInput])
+    const hasRawInputWork =
+      recognitionMode === 'multi'
+        ? multiRawInputs.some((value) => value.trim().length > 0)
+        : rawInput.trim().length > 0
+
+    onRawInputDirtyChange(hasRawInputWork)
+  }, [multiRawInputs, onRawInputDirtyChange, rawInput, recognitionMode])
 
   useEffect(() => {
     setArrivalOffsetInput(String(arrivalOffsetDays))
@@ -1830,6 +1861,14 @@ function DraftWorkbench({
     onDraftChange(syncDraftFromLineItems({ ...draft, lineItems: nextLineItems }, bootstrap))
   }
 
+  function updateMultiRawInput(index: number, value: string) {
+    setMultiRawInputs((current) => {
+      const next = [...current]
+      next[index] = value
+      return next
+    })
+  }
+
   function renderContractOptions(contracts: ContractRecord[], currentValue: string) {
     const hasCurrent = currentValue && contracts.some((contract) => contract.contractNumber === currentValue)
 
@@ -1998,12 +2037,15 @@ function DraftWorkbench({
       return
     }
 
-    if (!rawInput.trim()) {
+    const sourceRawInput = recognitionMode === 'multi' ? buildMultiRawInput(multiRawInputs) : rawInput
+
+    if (!sourceRawInput.trim()) {
       onToast('请先粘贴原始信息。', 'error')
       return
     }
 
-    const result = recognizeDraftFromRawInput(bootstrap, createBlankDraftValues(bootstrap), rawInput)
+    const baseDraft = recognitionMode === 'multi' ? draft : createBlankDraftValues(bootstrap)
+    const result = recognizeDraftFromRawInput(bootstrap, baseDraft, sourceRawInput)
     onDraftChange(result.draftValues)
     setUnrecognizedItems(result.warnings)
     const totalCount = result.stats.recognizedCount
@@ -2020,10 +2062,13 @@ function DraftWorkbench({
     }
 
     const currentTemplate = RAW_INPUT_TEMPLATES[recognitionMode]
-    const nextTemplate = RAW_INPUT_TEMPLATES[nextMode]
 
     setRecognitionMode(nextMode)
-    setRawInput((current) => (current.trim().length === 0 || current === currentTemplate ? nextTemplate : current))
+    if (nextMode === 'single') {
+      setRawInput((current) =>
+        current.trim().length === 0 || current === currentTemplate ? RAW_INPUT_TEMPLATES.single : current,
+      )
+    }
   }
 
   async function handleCopyRawInputTemplate(template: string) {
@@ -2211,6 +2256,7 @@ function DraftWorkbench({
         await downloadPdf('delivery', recognitionMode === 'multi' ? index : undefined)
       }
       setRawInput('')
+      setMultiRawInputs(createEmptyMultiRawInputs())
       setUnrecognizedItems([])
       onDraftReset()
       onRawInputDirtyChange(false)
@@ -2359,14 +2405,82 @@ function DraftWorkbench({
                 </div>
               ) : null}
             </div>
-            <textarea
-              aria-label="原文识别"
-              className="raw-input"
-              placeholder={recognitionMode === 'multi' ? '多车模式：填写每车送达仓后按多目的地识别；未填写则按单车识别。' : '单车模式：不填写模式时默认只有一车。'}
-              readOnly={isReadOnly}
-              value={rawInput}
-              onChange={(event) => setRawInput(event.target.value)}
-            />
+            {recognitionMode === 'multi' ? (
+              <div className="multi-recognition-list">
+                {draft.lineItems.map((item, index) => {
+                  const vehicleIndex = index + 1
+                  const productLabel = productNameById.get(item.productId) || '未选产品'
+                  const productTriggerClassName = [
+                    'choice-select-trigger',
+                    'line-item__choice-trigger',
+                    'multi-recognition-card__product-trigger',
+                    lineControlClass('产品', index),
+                  ]
+                    .filter(Boolean)
+                    .join(' ')
+                  const resultRows = [
+                    ['送达仓', item.receiverWarehouseName || item.destinationName || '未识别'],
+                    ['车号', item.vehicleNumber || '未识别'],
+                    ['司机', item.driverName || '未识别'],
+                    ['件数', item.deliveryQuantity || item.pickupQuantity || '未识别'],
+                    ['铅封', item.sealNumber || '未识别'],
+                    ['接收人', item.receiverName || '未识别'],
+                  ]
+
+                  return (
+                    <article className="multi-recognition-card" key={index}>
+                      <div className="multi-recognition-card__header">
+                        <strong>第{vehicleIndex}车</strong>
+                        <span>{productLabel}</span>
+                      </div>
+                      <div className="multi-recognition-card__body">
+                        <textarea
+                          aria-label={`第${vehicleIndex}车原文识别`}
+                          className="raw-input multi-recognition-card__input"
+                          placeholder={MULTI_VEHICLE_RAW_INPUT_TEMPLATE}
+                          readOnly={isReadOnly}
+                          value={multiRawInputs[index] ?? ''}
+                          onChange={(event) => updateMultiRawInput(index, event.target.value)}
+                        />
+                        <section
+                          aria-label={`第${vehicleIndex}车识别结果`}
+                          className="multi-recognition-card__result"
+                        >
+                          <ChoiceSelectControl
+                            allLabel="产品"
+                            ariaLabel={`选择第${vehicleIndex}车产品`}
+                            disabled={isReadOnly}
+                            label={`第${vehicleIndex}车产品`}
+                            options={lineProductOptions}
+                            rootClassName="choice-select line-item__choice-select multi-recognition-card__product"
+                            selectedValues={item.productId ? [item.productId] : []}
+                            triggerClassName={productTriggerClassName}
+                            onSelectedValuesChange={(values) => updateLineItem(index, 'productId', values[0] ?? '')}
+                          />
+                          <dl>
+                            {resultRows.map(([label, value]) => (
+                              <Fragment key={label}>
+                                <dt>{label}</dt>
+                                <dd>{value}</dd>
+                              </Fragment>
+                            ))}
+                          </dl>
+                        </section>
+                      </div>
+                    </article>
+                  )
+                })}
+              </div>
+            ) : (
+              <textarea
+                aria-label="原文识别"
+                className="raw-input"
+                placeholder="单车模式：不填写模式时默认只有一车。"
+                readOnly={isReadOnly}
+                value={rawInput}
+                onChange={(event) => setRawInput(event.target.value)}
+              />
+            )}
           </section>
 
           <section className={draftInfoPanelClassName}>
@@ -2523,20 +2637,22 @@ function DraftWorkbench({
                     <div className="line-item__body">
                       <fieldset className="line-item__section line-item__section--transport">
                         <legend>每车信息</legend>
-                        <div className="line-item__product">
-                          <span className="line-item__field-label">产品</span>
-                          <ChoiceSelectControl
-                            allLabel="产品"
-                            ariaLabel={`选择第${vehicleIndex}车产品`}
-                            disabled={isReadOnly}
-                            label={`第${vehicleIndex}车产品`}
-                            options={lineProductOptions}
-                            rootClassName="choice-select line-item__choice-select"
-                            selectedValues={item.productId ? [item.productId] : []}
-                            triggerClassName={productTriggerClassName}
-                            onSelectedValuesChange={(values) => updateLineItem(index, 'productId', values[0] ?? '')}
-                          />
-                        </div>
+                        {recognitionMode === 'multi' ? null : (
+                          <div className="line-item__product">
+                            <span className="line-item__field-label">产品</span>
+                            <ChoiceSelectControl
+                              allLabel="产品"
+                              ariaLabel={`选择第${vehicleIndex}车产品`}
+                              disabled={isReadOnly}
+                              label={`第${vehicleIndex}车产品`}
+                              options={lineProductOptions}
+                              rootClassName="choice-select line-item__choice-select"
+                              selectedValues={item.productId ? [item.productId] : []}
+                              triggerClassName={productTriggerClassName}
+                              onSelectedValuesChange={(values) => updateLineItem(index, 'productId', values[0] ?? '')}
+                            />
+                          </div>
+                        )}
                         <input placeholder="车号" readOnly={isReadOnly} value={item.vehicleNumber} onChange={(event) => updateLineItem(index, 'vehicleNumber', event.target.value)} />
                         <input placeholder="车型" readOnly={isReadOnly} value={item.vehicleType} onChange={(event) => updateLineItem(index, 'vehicleType', event.target.value)} />
                         <input placeholder="司机" readOnly={isReadOnly} value={item.driverName} onChange={(event) => updateLineItem(index, 'driverName', event.target.value)} />

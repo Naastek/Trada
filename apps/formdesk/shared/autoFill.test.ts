@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { createBlankDraftValues } from './draftModel'
+import { createBlankDraftValues, createEmptyLineItem } from './draftModel'
 import { recognizeDraftFromRawInput } from './autoFill'
 import type { BootstrapPayload } from './types'
 
@@ -343,6 +343,48 @@ describe('recognizeDraftFromRawInput', () => {
     expect(result.draftValues.vehicleNumber).toBe('鲁BH3059')
     expect(result.draftValues.sealNumber).toBe('一个')
     expect(result.draftValues.deliveryNotes).toBe('随货 COA')
+  })
+
+  it('preserves manually selected products when multi-vehicle pasted text omits product labels', () => {
+    const currentDraft = {
+      ...createBlankDraftValues(bootstrap, new Date('2026-04-27T12:00:00+08:00')),
+      customerId: 'customer-tastient',
+      productId: 'product-butter',
+      lineItems: [
+        { ...createEmptyLineItem(), productId: 'product-butter' },
+        { ...createEmptyLineItem(), productId: 'product-cheese' },
+        createEmptyLineItem(),
+        createEmptyLineItem(),
+        createEmptyLineItem(),
+      ],
+    }
+    const result = recognizeDraftFromRawInput(
+      bootstrap,
+      currentDraft,
+      `第1车：
+送达仓：徐州
+车号：鲁BH3059
+装运数量：1875件
+
+第2车：
+送达仓：南京
+车号：鲁BH3060
+装运数量：1200件`,
+    )
+
+    expect(result.draftValues.lineItems[0]).toMatchObject({
+      productId: 'product-butter',
+      receiverWarehouseName: '徐州',
+      vehicleNumber: '鲁BH3059',
+      deliveryQuantity: '1875',
+    })
+    expect(result.draftValues.lineItems[1]).toMatchObject({
+      productId: 'product-cheese',
+      receiverWarehouseName: '南京',
+      vehicleNumber: '鲁BH3060',
+      deliveryQuantity: '1200',
+    })
+    expect(result.warnings).not.toContain('产品：')
   })
 
   it('does not fill an empty vehicle type from the next labeled field', () => {

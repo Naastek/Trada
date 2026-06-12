@@ -261,16 +261,18 @@ export function recognizeDraftFromRawInput(
         return createEmptyLineItem()
       }
 
+      const existingProductId = next.lineItems[index]?.productId || (index === 0 ? next.productId : '')
       const lineProduct = parsedLine.product
         ? findProduct(bootstrap.masterData.products, parsedLine.product)
         : product
+      const lineProductId = parsedLine.product ? lineProduct?.id ?? '' : lineProduct?.id ?? existingProductId
       const lineItem = applyReceiverDetailsToLineItem(
         bootstrap,
         next.customerId,
         applyQuantitiesToLineItem(
           {
             ...createEmptyLineItem(),
-            productId: lineProduct?.id ?? '',
+            productId: lineProductId,
             destinationName: parsedLine.destinationName,
             receiverWarehouseName: parsedLine.receiverWarehouseName || parsedLine.destinationName,
             receiverName: parsedLine.receiverName,
