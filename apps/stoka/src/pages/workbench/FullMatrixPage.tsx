@@ -385,6 +385,8 @@ export function FullMatrixPage({
   const { data: matrix, loading, error, reload } = useApi<FullMatrixResponse>(`/api/inspection/full-matrix?${query}`, emptyMatrix)
   const periods = matrix.periods ?? []
   const rows = matrix.rows ?? []
+  const hasRows = rows.length > 0
+  const initialMatrixLoading = loading && !hasRows
   const summary = matrix.summary ?? emptyMatrix.summary
   const periodLabel = periods.length === 0
     ? '0 周'
@@ -584,11 +586,11 @@ export function FullMatrixPage({
           </Panel>
         </div>
 
-        {loading ? <Skeleton label="全盘透视加载中" /> : null}
+        {initialMatrixLoading ? <Skeleton label="全盘透视加载中" /> : null}
         {error ? <ErrorState message={error} /> : null}
-        {!loading && !error && rows.length === 0 ? <EmptyState title="暂无可透视组合" /> : null}
+        {!loading && !error && !hasRows ? <EmptyState title="暂无可透视组合" /> : null}
 
-        {!loading && !error && rows.length > 0 ? (
+        {hasRows ? (
           <div className="full-matrix-board" id="full-matrix-board">
             <div className="full-matrix-legend">
               <span className="full-matrix-legend__items" role="group" aria-label="颜色说明">

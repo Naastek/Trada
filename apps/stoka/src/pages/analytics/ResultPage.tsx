@@ -215,6 +215,8 @@ export function ResultPage({
     `/api/shortage-worklist${queryString(filters, planModel)}`,
     emptyWorklist,
   )
+  const hasWorklistRows = worklist.rows.length > 0
+  const initialWorklistLoading = loading && !hasWorklistRows
   const productionLeadDayCount = useMemo(() => effectiveProductionLeadDays(productionLeadDays), [productionLeadDays])
   const customerOptions = activeCustomers(data)
   const filteredWarehouses = activeWarehouses(data)
@@ -482,11 +484,11 @@ export function ResultPage({
             },
           ]}
         />
-        {loading ? <Skeleton label="缺口清单加载中" /> : null}
+        {initialWorklistLoading ? <Skeleton label="缺口清单加载中" /> : null}
         {error ? <ErrorState message={error} /> : null}
         <Message value={worklistMessage} />
-        {!loading && !error && worklist.rows.length === 0 ? <EmptyState title="当前筛选没有待补缺口" /> : null}
-        {!loading && !error && worklist.rows.length > 0 ? (
+        {!loading && !error && !hasWorklistRows ? <EmptyState title="当前筛选没有待补缺口" /> : null}
+        {hasWorklistRows ? (
           <Panel
             title="补货优先级"
             hint={urgent ? `${urgent.customerName} / ${urgent.productName} ${displayDate(urgent.demandDate)} 前入仓 · 点行查看原因` : '点行查看原因'}

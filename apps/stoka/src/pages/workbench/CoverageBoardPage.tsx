@@ -215,6 +215,8 @@ export function CoverageBoardPage({
   const { data: shortageWorklist, error: shortageError } = useApi<ShortageWorklistResponse>(`/api/shortage-worklist?planModel=${planModel}`, emptyWorklist)
   const periods = data.periods ?? emptyOverview.periods
   const overviewRows = data.rows ?? emptyOverview.rows
+  const hasOverviewRows = overviewRows.length > 0
+  const initialOverviewLoading = loading && !hasOverviewRows
   const shortageRows = shortageWorklist.rows ?? emptyWorklist.rows
   const summaryPeriod = periodMode === 'custom' ? periods[0] : periods.find((period) => period.key === 'this_week') ?? periods[0]
   const totals = useMemo(() => {
@@ -475,11 +477,11 @@ export function CoverageBoardPage({
             ) : null}
           </div>
 
-          {loading ? <Skeleton label="供货总览加载中" /> : null}
+          {initialOverviewLoading ? <Skeleton label="供货总览加载中" /> : null}
           {error ? <ErrorState message={error} /> : null}
-          {!loading && !error && overviewRows.length === 0 ? <EmptyState title="暂无覆盖数据" /> : null}
+          {!loading && !error && !hasOverviewRows ? <EmptyState title="暂无覆盖数据" /> : null}
 
-          {!loading && !error && overviewRows.length > 0 ? (
+          {hasOverviewRows ? (
           <div className="full-matrix-board">
             <div className="full-matrix-legend coverage-matrix-legend">
               <span className="full-matrix-legend__items" role="img" aria-label="颜色说明">
