@@ -307,6 +307,66 @@
   border-bottom: 0;
 }
 
+.coverage-overview-table--cards {
+  min-width: 880px;
+}
+
+.coverage-overview-table--cards th,
+.coverage-overview-table--cards td {
+  border-right: 1px solid var(--color-border-panel);
+  padding: 7px;
+}
+
+.coverage-overview-table--cards thead th {
+  min-width: 132px;
+}
+
+.coverage-overview-table--cards thead th:first-child,
+.coverage-overview-table--cards tbody th {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  width: 178px;
+  min-width: 178px;
+  max-width: 178px;
+}
+
+.coverage-overview-table--cards thead th:first-child {
+  z-index: 5;
+}
+
+.coverage-overview-table--cards tbody th strong {
+  display: block;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.coverage-overview-table--cards tbody th span {
+  overflow-wrap: anywhere;
+}
+
+.coverage-matrix-legend {
+  padding: 0 2px;
+}
+
+.coverage-matrix-card {
+  min-width: 128px;
+  min-height: 92px;
+}
+
+.coverage-matrix-card:disabled {
+  cursor: default;
+}
+
+.coverage-matrix-card:disabled .full-matrix-cell__value,
+.coverage-matrix-card:disabled .full-matrix-cell__label,
+.coverage-matrix-card:disabled .full-matrix-cell__unit,
+.coverage-matrix-card:disabled .full-matrix-cell__row,
+.coverage-matrix-card:disabled .full-matrix-cell__row span:last-child {
+  color: var(--color-text-muted);
+}
+
 .coverage-cell {
   width: 100%;
   min-height: 94px;

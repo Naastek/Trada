@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react'
 import { BarChart3, ClipboardList, RefreshCw } from 'lucide-react'
 import { requestErrorMessage, requestJson } from '../../api/client'
-import { CoverageBadge } from '../../components/CoverageBadge'
 import { DrillDrawer } from '../../components/DrillDrawer'
 import { LensSwitch, type CoverageLens } from '../../components/LensSwitch'
 import { DataTable, Field, MatrixTable, Page, Panel, StatGrid } from '../../components/Primitives'
@@ -51,6 +50,8 @@ type CoverageOverviewResponse = {
   rows: CoverageOverviewRow[]
 }
 
+type CoverageCardStatus = 'ok' | 'risk' | 'critical' | 'missing'
+
 type ShortageWorklistRow = CoverageContext & {
   id: string
   demandId: string
@@ -95,6 +96,7 @@ type SummaryDrillMode = 'shortages' | 'requirements' | 'deadline' | 'coverage' |
 
 const emptyOverview: CoverageOverviewResponse = { calculationRunId: null, periods: [], rows: [] }
 const emptyWorklist: ShortageWorklistResponse = { rows: [] }
+const COVERAGE_LEGEND_STATUSES: CoverageCardStatus[] = ['ok', 'risk', 'critical', 'missing']
 
 function addDays(date: string, days: number) {
   const parsed = new Date(`${date}T00:00:00.000Z`)
@@ -102,22 +104,27 @@ function addDays(date: string, days: number) {
   return parsed.toISOString().slice(0, 10)
 }
 
-function statusLabel(status: string) {
-  return {
-    covered: '已覆盖',
-    warning: '关注',
-    risk: '风险',
-    critical: '高风险',
-    missing: '无覆盖',
-    none: '无需求',
-  }[status] ?? status
+function coverageCardStatus(status: CoverageCell['status']): CoverageCardStatus {
+  if (status === 'missing') return 'missing'
+  if (status === 'critical') return 'critical'
+  if (status === 'warning' || status === 'risk') return 'risk'
+  return 'ok'
 }
 
-function supplyCellLabel(cell: CoverageCell) {
+function coverageCardStatusLabel(status: CoverageCardStatus) {
+  return {
+    ok: '没问题',
+    risk: '风险',
+    critical: '高风险',
+    missing: '断供',
+  }[status]
+}
+
+function coverageCardHeadline(cell: CoverageCell) {
   const shortage = n(cell.shortageQtyTon)
-  if (cell.status === 'none') return '无需求'
-  if (shortage > 0) return `${ton(shortage)} 吨`
-  return '可供货'
+  if (cell.status === 'none') return { value: '-', unit: '', label: '无需求' }
+  if (shortage > 0) return { value: ton(shortage), unit: '吨', label: '缺口' }
+  return { value: Number(cell.coveragePercent).toFixed(1), unit: '%', label: '覆盖' }
 }
 
 function cellContext(row: CoverageOverviewRow, cell: CoverageCell): CoverageContext {
@@ -476,7 +483,21 @@ export function CoverageBoardPage({
           {!loading && !error && overviewRows.length === 0 ? <EmptyState title="暂无覆盖数据" /> : null}
 
           {!loading && !error && overviewRows.length > 0 ? (
-          <MatrixTable wrapClassName="coverage-table-wrap" tableClassName="coverage-overview-table">
+          <div className="full-matrix-board">
+            <div className="full-matrix-legend coverage-matrix-legend">
+              <span className="full-matrix-legend__note">
+                大数字：覆盖率/缺口 · 明细：需求 / 已供 / 预警
+              </span>
+              <span className="full-matrix-legend__items" role="img" aria-label="颜色说明">
+                {COVERAGE_LEGEND_STATUSES.map((status) => (
+                  <span key={status} className="full-matrix-legend__item">
+                    <i className={`full-matrix-legend__swatch full-matrix-legend__swatch--${status}`} aria-hidden="true" />
+                    {coverageCardStatusLabel(status)}
+                  </span>
+                ))}
+              </span>
+            </div>
+            <MatrixTable wrapClassName="coverage-table-wrap" tableClassName="coverage-overview-table coverage-overview-table--cards" ariaLabel="供货矩阵">
               <thead>
                 <tr>
                   <th>{lens === 'customer_product' ? '客户 / SKU' : lens === 'warehouse_product' ? '仓库 / SKU' : '客户 / 大仓'}</th>
@@ -497,21 +518,42 @@ export function CoverageBoardPage({
                     </th>
                     {periods.map((period) => {
                       const cell = row.cells[period.key]
-                      if (!cell) return <td key={period.key} className="coverage-cell coverage-cell--empty">-</td>
+                      if (!cell) return <td key={period.key} className="full-matrix-empty">-</td>
+                      const visibleStatus = coverageCardStatus(cell.status)
+                      const headline = coverageCardHeadline(cell)
                       return (
                         <td key={period.key}>
                           <button
-                            className={`coverage-cell coverage-cell--${cell.status}`}
+                            className={`full-matrix-cell coverage-matrix-card full-matrix-cell--${visibleStatus}`}
                             type="button"
+                            aria-label={[
+                              row.labelPrimary,
+                              row.labelSecondary,
+                              displayDateRange(cell.periodStart, cell.periodEnd),
+                              coverageCardStatusLabel(visibleStatus),
+                              `${headline.label} ${headline.value}${headline.unit ? ` ${headline.unit}` : ''}`,
+                              `需求 ${ton(cell.requiredQtyTon)} 吨`,
+                              `已覆盖 ${ton(cell.allocatedQtyTon)} 吨`,
+                              `预警 ${n(cell.openAlertCount)} 条`,
+                            ].join(' · ')}
                             disabled={cell.status === 'none'}
                             onClick={() => void openCell(row, cell)}
                           >
-                            <span className="coverage-cell__top">
-                              <strong>{supplyCellLabel(cell)}</strong>
-                              <CoverageBadge percent={cell.status === 'none' ? undefined : Number(cell.coveragePercent)} status={cell.status} />
+                            <span className="full-matrix-cell__headline">
+                              <strong className={headline.value === '-' ? 'full-matrix-cell__value full-matrix-cell__value--empty' : 'full-matrix-cell__value'}>
+                                {headline.value}
+                                {headline.unit ? <span className="full-matrix-cell__unit">{headline.unit}</span> : null}
+                              </strong>
+                              <span className="full-matrix-cell__label">{headline.label}</span>
                             </span>
-                            <span>需求 {ton(cell.requiredQtyTon)} 吨 / 已覆盖 {ton(cell.allocatedQtyTon)} 吨</span>
-                            <span>{n(cell.shortageQtyTon) > 0 ? `${displayDate(cell.periodEnd)} 前补足` : statusLabel(cell.status)}</span>
+                            <span className="full-matrix-cell__rows">
+                              <span className="full-matrix-cell__row"><span>需求</span><span>{ton(cell.requiredQtyTon)}</span></span>
+                              <span className="full-matrix-cell__row"><span>已供</span><span>{ton(cell.allocatedQtyTon)}</span></span>
+                              <span className="full-matrix-cell__row">
+                                <span>预警</span>
+                                <span className={n(cell.openAlertCount) > 0 ? 'full-matrix-cell__num--neg' : undefined}>{n(cell.openAlertCount)}</span>
+                              </span>
+                            </span>
                           </button>
                         </td>
                       )
@@ -519,7 +561,8 @@ export function CoverageBoardPage({
                   </tr>
                 ))}
               </tbody>
-          </MatrixTable>
+            </MatrixTable>
+          </div>
           ) : null}
         </Panel>
       </div>

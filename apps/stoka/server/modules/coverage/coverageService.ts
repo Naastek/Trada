@@ -185,7 +185,7 @@ function endOfMonth(date: string) {
 export function coveragePeriods(asOf = today()): Period[] {
   const thisWeekStart = startOfIsoWeek(asOf)
   const nextWeekStart = addDays(thisWeekStart, 7)
-  const thisMonthStart = `${asOf.slice(0, 7)}-01`
+  const thisMonthStart = asOf
   const nextMonthStart = addMonths(asOf, 1)
   return [
     { key: 'this_week', label: `本周 (W${getIsoWeek(thisWeekStart).isoWeek})`, start: thisWeekStart, end: endOfIsoWeek(asOf) },
