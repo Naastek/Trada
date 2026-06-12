@@ -28,7 +28,9 @@ export function PlanModelSelector({
         }))}
         onChange={(nextValue) => onChange(nextValue as PlanModel)}
       />
-      {saving ? <span className="plan-model-floating__saving" aria-live="polite">保存中</span> : null}
+      <span aria-hidden={!saving} aria-live={saving ? 'polite' : 'off'} className="plan-model-floating__saving">
+        {saving ? '保存中' : null}
+      </span>
     </aside>
   )
 }

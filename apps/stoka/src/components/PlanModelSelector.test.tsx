@@ -16,6 +16,7 @@ describe('PlanModelSelector', () => {
     expect(group).toHaveAttribute('aria-orientation', 'vertical')
     expect(within(selector).getAllByText('周线性')).toHaveLength(1)
     expect(within(selector).queryByText('保存中')).not.toBeInTheDocument()
+    expect(selector.querySelector('.plan-model-floating__saving')).toBeInTheDocument()
 
     const dailyButton = within(selector).getByRole('button', { name: '日线性' })
     expect(dailyButton).not.toHaveAttribute('title')
