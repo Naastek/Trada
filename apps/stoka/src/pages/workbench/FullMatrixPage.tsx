@@ -3,7 +3,7 @@ import { BarChart3, ClipboardList, RefreshCw } from 'lucide-react'
 import { requestErrorMessage, requestJson } from '../../api/client'
 import type { AppData, User } from '../../types'
 import { DrillDrawer } from '../../components/DrillDrawer'
-import { ChoiceSelectField, DataTable, Field, MatrixTable, Page, Panel, SegmentedControl, StatGrid } from '../../components/Primitives'
+import { ChoiceSelectField, DataTable, Field, InfoPopover, MatrixTable, Page, Panel, SegmentedControl, StatGrid } from '../../components/Primitives'
 import { EmptyState, ErrorState, Skeleton } from '../../components/states'
 import { useApi } from '../../hooks/useApi'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
@@ -258,7 +258,7 @@ function statusLabel(status: MatrixCardStatus) {
   }[status]
 }
 
-// 与服务端 statusFromCell 的折叠标准保持一致，悬停图例可见
+// 与服务端 statusFromCell 的折叠标准保持一致，图例气泡可见
 const LEGEND_DEFINITIONS: Array<{ status: MatrixCardStatus; standard: string }> = [
   { status: 'ok', standard: '周期内逐日余量与期末余量都不为负，没有补货缺口和未处理预警。' },
   { status: 'risk', standard: '出现补货缺口、未处理预警，或库存可撑天数偏低，需要跟进。' },
@@ -348,7 +348,6 @@ export function FullMatrixPage({
   const [warehouseIds, setWarehouseIds] = useState<string[]>([])
   const [selected, setSelected] = useState<{ row: FullMatrixRow; cell: FullMatrixCell } | null>(null)
   const [summaryDrawer, setSummaryDrawer] = useState<SummaryDrawerState | null>(null)
-  const [legendDrawerOpen, setLegendDrawerOpen] = useState(false)
   const [detail, setDetail] = useState<FullMatrixDetailResponse | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState('')
@@ -573,16 +572,28 @@ export function FullMatrixPage({
             <div className="full-matrix-legend">
               <span className="full-matrix-legend__items" role="group" aria-label="颜色说明">
                 {LEGEND_DEFINITIONS.map(({ status }) => (
-                  <button
+                  <InfoPopover
                     key={status}
-                    className="full-matrix-legend__item"
-                    type="button"
-                    aria-label={`${statusLabel(status)}：查看颜色说明`}
-                    onClick={() => setLegendDrawerOpen(true)}
+                    label="颜色说明"
+                    triggerLabel={`${statusLabel(status)}：查看颜色说明`}
+                    triggerClassName="full-matrix-legend__item"
+                    trigger={(
+                      <>
+                        <i className={`full-matrix-legend__swatch full-matrix-legend__swatch--${status}`} aria-hidden="true" />
+                        {statusLabel(status)}
+                      </>
+                    )}
                   >
-                    <i className={`full-matrix-legend__swatch full-matrix-legend__swatch--${status}`} aria-hidden="true" />
-                    {statusLabel(status)}
-                  </button>
+                    <span className="full-matrix-legend-detail">
+                      {LEGEND_DEFINITIONS.map(({ status: detailStatus, standard }) => (
+                        <span key={detailStatus} className="full-matrix-legend-detail__item">
+                          <i className={`full-matrix-legend__swatch full-matrix-legend__swatch--${detailStatus}`} aria-hidden="true" />
+                          <strong>{statusLabel(detailStatus)}</strong>
+                          <span>{standard}</span>
+                        </span>
+                      ))}
+                    </span>
+                  </InfoPopover>
                 ))}
               </span>
             </div>
@@ -841,21 +852,6 @@ export function FullMatrixPage({
             </div>
           </div>
         ) : null}
-      </DrillDrawer>
-      <DrillDrawer
-        open={legendDrawerOpen}
-        title="颜色说明"
-        onClose={() => setLegendDrawerOpen(false)}
-      >
-        <div className="full-matrix-legend-detail">
-          {LEGEND_DEFINITIONS.map(({ status, standard }) => (
-            <div key={status} className="full-matrix-legend-detail__item">
-              <i className={`full-matrix-legend__swatch full-matrix-legend__swatch--${status}`} aria-hidden="true" />
-              <strong>{statusLabel(status)}</strong>
-              <span>{standard}</span>
-            </div>
-          ))}
-        </div>
       </DrillDrawer>
     </Page>
   )
