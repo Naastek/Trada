@@ -509,7 +509,7 @@ export function AppShell({
           onExit={() => void exitPermissionDebug()}
           user={user}
         />
-        <ContentRefreshTransition transitionKey={planModel}>
+        <ContentRefreshTransition preserveScroll={false} transitionKey={activeView}>
           <Suspense fallback={<main className="loading-screen">读取页面中</main>}>
             {renderActiveView()}
           </Suspense>

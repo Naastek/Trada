@@ -969,6 +969,7 @@ describe('App account management', () => {
 
   it('switches the global plan model and reloads workbench requests with the selected model', async () => {
     window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'coverage_board')
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined)
     const requests: Array<{ url: string; init?: RequestInit }> = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = String(input)
@@ -1009,6 +1010,7 @@ describe('App account management', () => {
       expect(requests.some((request) => request.url.includes('/api/shortage-worklist') && request.url.includes('planModel=daily_linear'))).toBe(true)
     })
     expect(screen.getByRole('button', { name: '日线性' })).toHaveAttribute('aria-pressed', 'true')
+    expect(scrollTo).not.toHaveBeenCalled()
   })
 
   it('explains overview metrics and opens warning details from the supply overview', async () => {
