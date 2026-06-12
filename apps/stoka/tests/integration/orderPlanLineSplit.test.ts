@@ -113,6 +113,44 @@ describe('order line and plan line split', () => {
       'select count(*)::text as count from warehouse_replenishment_requirements',
     )
     expect(Number(requirements.rows[0]?.count ?? 0)).toBe(0)
+
+    const monthStartWorklist = await agent
+      .get('/api/shortage-worklist?planModel=month_start_full&customerId=CUST-001&productId=SKU-001')
+      .expect(200)
+    expect(monthStartWorklist.body.rows).toEqual([
+      expect.objectContaining({
+        planModel: 'month_start_full',
+        customerId: 'CUST-001',
+        warehouseId: 'WH-001',
+        productId: 'SKU-001',
+        demandDate: '2026-06-08',
+        shortageQtyTon: '30.000',
+        reason: '近两周客户订单预测库存不足',
+        suggestedAction: '确认调货或补充船期安排',
+      }),
+    ])
+    const monthStartWorklistRow = monthStartWorklist.body.rows[0]
+
+    const dailyWorklist = await agent
+      .get('/api/shortage-worklist?planModel=daily_linear&customerId=CUST-001&productId=SKU-001')
+      .expect(200)
+    expect(dailyWorklist.body.rows).toHaveLength(1)
+    expect(dailyWorklist.body.rows[0]).toMatchObject({
+      planModel: 'daily_linear',
+      shortageQtyTon: '30.000',
+    })
+
+    const updatedAlert = await agent
+      .patch(`/api/shortage-worklist/${monthStartWorklistRow.id}`)
+      .send({ status: 'in_progress' })
+      .expect(200)
+    expect(updatedAlert.body.row).toMatchObject({
+      id: monthStartWorklistRow.id,
+      status: 'in_progress',
+      reason: '近两周客户订单预测库存不足',
+    })
+    const alertStatus = await pool.query<{ status: string }>('select status from alerts where id = $1', [monthStartWorklistRow.id])
+    expect(alertStatus.rows[0]?.status).toBe('in_progress')
   })
 
   it('flags customer orders as invalid when their customer SKU supply relation is removed', async () => {

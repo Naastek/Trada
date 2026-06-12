@@ -87,7 +87,10 @@ export function createCoverageRoutes() {
   router.patch('/shortage-worklist/:id', requireAuth, requireRole('admin', 'planner'), async (request, response, next) => {
     try {
       const result = await request.pool.query<{ customer_id: string }>(
-        'select customer_id from shortages where id = $1',
+        `select customer_id from shortages where id = $1
+         union all
+         select customer_id from alerts where id = $1 and alert_type = 'order_coverage_shortage'
+         limit 1`,
         [String(request.params.id)],
       )
       const customerId = result.rows[0]?.customer_id

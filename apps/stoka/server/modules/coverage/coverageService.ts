@@ -766,50 +766,120 @@ export async function getCoverageDrill(pool: Queryable, lens: CoverageLens, quer
   }
 }
 
-export async function getShortageWorklist(pool: Queryable, query: Record<string, unknown>) {
-  const planModel = parsePlanModel(query.planModel)
-  const filters: string[] = ['s.plan_model = $1']
-  const values: string[] = [planModel]
+function appendWorklistFilters(
+  filters: string[],
+  values: unknown[],
+  query: Record<string, unknown>,
+  columns: { customer: string; warehouse: string; product: string; date: string },
+) {
   const addFilter = (column: string, value: unknown) => {
     if (typeof value !== 'string' || !value) return
     values.push(value)
     filters.push(`${column} = $${values.length}`)
   }
-  addFilter('s.customer_id', query.customerId)
+  addFilter(columns.customer, query.customerId)
   if (Array.isArray(query.customerIds) && query.customerIds.length > 0) {
     const customerIds = query.customerIds.map((value) => String(value)).filter(Boolean)
     if (customerIds.length > 0) {
       const placeholders = customerIds.map((_, index) => `$${values.length + index + 1}`).join(', ')
       values.push(...customerIds)
-      filters.push(`s.customer_id in (${placeholders})`)
+      filters.push(`${columns.customer} in (${placeholders})`)
     }
   }
-  addFilter('s.warehouse_id', query.warehouseId)
-  addFilter('s.product_id', query.productId)
-  addFilter('s.demand_date', query.date)
+  addFilter(columns.warehouse, query.warehouseId)
+  addFilter(columns.product, query.productId)
+  addFilter(columns.date, query.date)
   if (typeof query.from === 'string' && query.from) {
     values.push(query.from)
-    filters.push(`s.demand_date >= $${values.length}`)
+    filters.push(`${columns.date} >= $${values.length}`)
   }
   if (typeof query.to === 'string' && query.to) {
     values.push(query.to)
-    filters.push(`s.demand_date <= $${values.length}`)
+    filters.push(`${columns.date} <= $${values.length}`)
   }
-  const whereClause = filters.length ? `where ${filters.join(' and ')}` : ''
+}
+
+function sortShortageWorklistRows(left: ShortageWorklistQueryRow, right: ShortageWorklistQueryRow) {
+  const leftDate = dateOnly(left.demand_date)
+  const rightDate = dateOnly(right.demand_date)
+  if (leftDate !== rightDate) return leftDate.localeCompare(rightDate)
+  if (left.risk_level !== right.risk_level) return left.risk_level.localeCompare(right.risk_level)
+  const customerDiff = left.customer_name.localeCompare(right.customer_name, 'zh-Hans-CN')
+  if (customerDiff !== 0) return customerDiff
+  return left.product_name.localeCompare(right.product_name, 'zh-Hans-CN')
+}
+
+async function listPlanShortageWorklistRows(pool: Queryable, query: Record<string, unknown>, planModel: PlanModel) {
+  const filters: string[] = ['s.plan_model = $1']
+  const values: unknown[] = [planModel]
+  appendWorklistFilters(filters, values, query, {
+    customer: 's.customer_id',
+    warehouse: 's.warehouse_id',
+    product: 's.product_id',
+    date: 's.demand_date',
+  })
   const result = await pool.query<ShortageWorklistQueryRow>(
     `select s.*, c.customer_name, w.warehouse_name, p.product_name
      from shortages s
      join customers c on c.id = s.customer_id
      join warehouses w on w.id = s.warehouse_id
      join products p on p.id = s.product_id
-     ${whereClause}
+     where ${filters.join(' and ')}
      order by s.demand_date, s.risk_level, c.customer_name, p.product_name`,
     values,
   )
+  return result.rows
+}
+
+async function listOrderCoverageWorklistRows(pool: Queryable, query: Record<string, unknown>, planModel: PlanModel) {
+  const filters: string[] = ["a.plan_model = $1", "a.alert_type = 'order_coverage_shortage'"]
+  const values: unknown[] = [planModel]
+  appendWorklistFilters(filters, values, query, {
+    customer: 'a.customer_id',
+    warehouse: 'a.warehouse_id',
+    product: 'a.product_id',
+    date: 'a.affected_date',
+  })
+  const result = await pool.query<ShortageWorklistQueryRow>(
+    `select a.id,
+            a.plan_model,
+            a.id as demand_id,
+            a.customer_id,
+            a.warehouse_id,
+            a.product_id,
+            a.affected_date as demand_date,
+            coalesce(a.affected_qty_ton, 0) as required_qty_ton,
+            0 as allocated_qty_ton,
+            coalesce(a.affected_qty_ton, 0) as shortage_qty_ton,
+            a.risk_level,
+            a.reason,
+            a.suggested_action,
+            a.owner,
+            a.status,
+            c.customer_name,
+            w.warehouse_name,
+            p.product_name
+     from alerts a
+     join customers c on c.id = a.customer_id
+     join warehouses w on w.id = a.warehouse_id
+     join products p on p.id = a.product_id
+     where ${filters.join(' and ')}
+     order by a.affected_date, a.risk_level, c.customer_name, p.product_name`,
+    values,
+  )
+  return result.rows
+}
+
+export async function getShortageWorklist(pool: Queryable, query: Record<string, unknown>) {
+  const planModel = parsePlanModel(query.planModel)
+  const [shortageRows, orderRows] = await Promise.all([
+    listPlanShortageWorklistRows(pool, query, planModel),
+    listOrderCoverageWorklistRows(pool, query, planModel),
+  ])
   return {
     planModel,
     planModelLabel: planModelLabel(planModel),
-    rows: result.rows.map(shortageWorklistDto),
+    rows: [...shortageRows, ...orderRows].sort(sortShortageWorklistRows).map(shortageWorklistDto),
   }
 }
 
@@ -885,40 +955,81 @@ export async function updateShortageWorklistItem(
 ) {
   if (!id) badRequest('缺口 ID 缺失')
   return withTransaction(pool, async (client) => {
-    const current = await client.query<{ id: string; owner: string | null; status: string }>(
+    const currentShortage = await client.query<{ id: string; owner: string | null; status: string }>(
       'select id, owner, status from shortages where id = $1',
       [id],
     )
-    const oldValue = current.rows[0]
+    const currentAlert = currentShortage.rows[0] ? null : await client.query<{ id: string; owner: string | null; status: string }>(
+      "select id, owner, status from alerts where id = $1 and alert_type = 'order_coverage_shortage'",
+      [id],
+    )
+    const oldValue = currentShortage.rows[0] ?? currentAlert?.rows[0]
     if (!oldValue) notFound('缺口不存在')
 
     const nextOwner = normalizeShortageOwner(input.owner, oldValue.owner)
     const nextStatus = normalizeShortageStatus(input.status, oldValue.status)
 
-    await client.query(
-      `update shortages
-       set owner = $2, status = $3
-       where id = $1`,
-      [id, nextOwner, nextStatus],
-    )
+    const isAlert = !currentShortage.rows[0]
+    if (isAlert) {
+      await client.query(
+        `update alerts
+         set owner = $2, status = $3
+         where id = $1 and alert_type = 'order_coverage_shortage'`,
+        [id, nextOwner, nextStatus],
+      )
+    } else {
+      await client.query(
+        `update shortages
+         set owner = $2, status = $3
+         where id = $1`,
+        [id, nextOwner, nextStatus],
+      )
+    }
     await logOperation(client, {
       userId,
       actionType: 'shortage_worklist_update',
-      objectType: 'shortage',
+      objectType: isAlert ? 'alert' : 'shortage',
       objectId: id,
       oldValue,
       newValue: { id, owner: nextOwner, status: nextStatus },
     })
 
-    const result = await client.query<ShortageWorklistQueryRow>(
-      `select s.*, c.customer_name, w.warehouse_name, p.product_name
-       from shortages s
-       join customers c on c.id = s.customer_id
-       join warehouses w on w.id = s.warehouse_id
-       join products p on p.id = s.product_id
-       where s.id = $1`,
-      [id],
-    )
+    const result = isAlert
+      ? await client.query<ShortageWorklistQueryRow>(
+          `select a.id,
+                  a.plan_model,
+                  a.id as demand_id,
+                  a.customer_id,
+                  a.warehouse_id,
+                  a.product_id,
+                  a.affected_date as demand_date,
+                  coalesce(a.affected_qty_ton, 0) as required_qty_ton,
+                  0 as allocated_qty_ton,
+                  coalesce(a.affected_qty_ton, 0) as shortage_qty_ton,
+                  a.risk_level,
+                  a.reason,
+                  a.suggested_action,
+                  a.owner,
+                  a.status,
+                  c.customer_name,
+                  w.warehouse_name,
+                  p.product_name
+           from alerts a
+           join customers c on c.id = a.customer_id
+           join warehouses w on w.id = a.warehouse_id
+           join products p on p.id = a.product_id
+           where a.id = $1 and a.alert_type = 'order_coverage_shortage'`,
+          [id],
+        )
+      : await client.query<ShortageWorklistQueryRow>(
+          `select s.*, c.customer_name, w.warehouse_name, p.product_name
+           from shortages s
+           join customers c on c.id = s.customer_id
+           join warehouses w on w.id = s.warehouse_id
+           join products p on p.id = s.product_id
+           where s.id = $1`,
+          [id],
+        )
     const row = result.rows[0]
     if (!row) notFound('缺口不存在')
     return { row: shortageWorklistDto(row) }
