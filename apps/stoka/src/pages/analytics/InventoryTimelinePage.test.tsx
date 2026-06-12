@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyData } from '../../types'
 import { InventoryTimelinePage } from './InventoryTimelinePage'
@@ -148,6 +149,67 @@ describe('InventoryTimelinePage', () => {
     expect(within(table).getAllByText('16.000').length).toBeGreaterThan(0)
     expect(within(table).getByText('10.000')).toBeInTheDocument()
     expect(within(table).getByText('22.000')).toBeInTheDocument()
+  })
+
+  it('keeps the selected SKU when the customer filter is cleared', async () => {
+    const user = userEvent.setup()
+    const requests: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      requests.push(String(input))
+      return jsonResponse({
+        productId: 'SKU-002',
+        customerId: null,
+        warehouseId: null,
+        from: '2026-06-01',
+        to: '2026-06-08',
+        openingInventoryQtyTon: '100.000',
+        openingInventoryWarning: null,
+        points: [],
+      })
+    })
+
+    render(
+      <InventoryTimelinePage
+        data={{
+          ...data,
+          products: [
+            data.products[0],
+            {
+              ...data.products[0],
+              id: 'SKU-002',
+              product_code: 'SKU-002',
+              product_name: '裹粉',
+              product_family: '裹粉',
+            },
+          ],
+          bindings: [
+            ...data.bindings,
+            { id: 'BIND-002', product_id: 'SKU-002', customer_id: 'CUST-001' },
+          ],
+        }}
+        initialContext={{ customerId: 'CUST-001', productId: 'SKU-001', from: '2026-06-01', to: '2026-06-08' }}
+      />,
+    )
+
+    await waitFor(() => {
+      expect(requests.some((url) => url.includes('productId=SKU-001') && url.includes('customerId=CUST-001'))).toBe(true)
+    })
+
+    await user.click(screen.getByRole('button', { name: '选择SKU' }))
+    await user.click(within(screen.getByRole('group', { name: 'SKU选项' })).getByRole('option', { name: '裹粉' }))
+
+    await waitFor(() => {
+      expect(requests.some((url) => url.includes('productId=SKU-002') && url.includes('customerId=CUST-001'))).toBe(true)
+    })
+
+    await user.click(screen.getByRole('button', { name: '选择客户' }))
+    await user.click(within(screen.getByRole('group', { name: '客户选项' })).getByRole('option', { name: '请选择' }))
+
+    await waitFor(() => {
+      const latestTrendRequest = requests.filter((url) => url.includes('/api/inspection/sku-trend')).at(-1) ?? ''
+      expect(latestTrendRequest).toContain('productId=SKU-002')
+      expect(latestTrendRequest).not.toContain('customerId=')
+    })
   })
 })
 

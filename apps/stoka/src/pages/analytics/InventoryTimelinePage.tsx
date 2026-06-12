@@ -3,7 +3,7 @@ import { RefreshCw } from 'lucide-react'
 import { requestJson } from '../../api/client'
 import { AppData } from '../../types'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
-import { activeCustomers, activeProducts, activeWarehouses, customerProducts, displayDate, n, productName, todayLocalDate, ton, warehouseName } from '../../utils/format'
+import { activeCustomers, activeProducts, activeWarehouses, displayDate, n, productName, todayLocalDate, ton, warehouseName } from '../../utils/format'
 import { Page, Panel, DataTable, Field, SelectField, Message, SegmentedControl, StatGrid } from '../../components/Primitives'
 import type { CoverageContext } from '../workbench/CoverageBoardPage'
 
@@ -226,7 +226,7 @@ export function InventoryTimelinePage({ data, initialContext, planModel = DEFAUL
   const [activePointIndex, setActivePointIndex] = useState<number | null>(null)
   const [message, setMessage] = useState('')
   const customerOptions = activeCustomers(data)
-  const filteredProducts = customerId ? customerProducts(data, customerId) : activeProducts(data)
+  const productOptions = activeProducts(data)
   const warehouseOptions = activeWarehouses(data)
   const chartScale = useMemo(() => {
     const values = trend?.points.map((point) => n(point.inventoryBalanceQtyTon)) ?? [0]
@@ -431,10 +431,7 @@ export function InventoryTimelinePage({ data, initialContext, planModel = DEFAUL
             <SelectField
               label="客户"
               value={customerId}
-              onChange={(nextCustomerId) => {
-                setCustomerId(nextCustomerId)
-                setProductId('')
-              }}
+              onChange={setCustomerId}
               options={customerOptions.map((row) => ({ value: row.id, label: row.customer_name }))}
             />
             <SelectField
@@ -447,7 +444,7 @@ export function InventoryTimelinePage({ data, initialContext, planModel = DEFAUL
               label="SKU"
               value={productId}
               onChange={setProductId}
-              options={filteredProducts.map((row) => ({ value: row.id, label: row.product_name }))}
+              options={productOptions.map((row) => ({ value: row.id, label: row.product_name }))}
             />
             <Field label="开始日期" type="date" value={from} onChange={setFrom} />
             <Field label="结束日期" type="date" value={to} onChange={setTo} />
