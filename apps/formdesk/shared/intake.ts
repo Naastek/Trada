@@ -13,6 +13,20 @@ export interface ParsedRawInput {
   idCard: string
   sealNumber: string
   notes: string
+  lineItems: ParsedRawLineItem[]
+}
+
+export interface ParsedRawLineItem {
+  product: string
+  shipmentQuantity: string
+  loadedQuantity: string
+  vehicleNumber: string
+  vehicleType: string
+  driverName: string
+  phone: string
+  idCard: string
+  sealNumber: string
+  notes: string
 }
 
 function matchValue(source: string, pattern: RegExp): string {
@@ -119,6 +133,82 @@ function stripLoadedQuantityText(source: string): string {
   return source.replace(loadedQuantityTextPattern, '').trim()
 }
 
+function parseVehicleNumber(source: string, compact: string): string {
+  const labeledVehicleNumber = matchLabeledField(source, ['车号', '车牌', '车辆', '汽车号'])
+  const vehicleNumberSource = compactFieldValue(labeledVehicleNumber ?? compact).toUpperCase()
+
+  return matchValue(
+    vehicleNumberSource,
+    /(?:车号|车牌|车辆|汽车号)[:：]?\s*([京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼使领A-Z][A-Z0-9挂学警港澳]{5,7})/,
+  ) || (
+    labeledVehicleNumber !== null
+      ? matchValue(vehicleNumberSource, /([京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼使领A-Z][A-Z0-9挂学警港澳]{5,7})/)
+      : ''
+  )
+}
+
+function parseLineItemFields(source: string): ParsedRawLineItem {
+  const compact = source.replace(/\s+/g, ' ').trim()
+  const labeledProduct = matchLabeledField(source, ['产品'])
+  const labeledShipmentQuantity = matchLabeledField(source, ['装运数量'])
+  const labeledVehicleType = matchLabeledField(source, ['车型'])
+  const labeledDriverName = matchLabeledField(source, ['司机姓名', '司机', '驾驶员'])
+  const labeledPhone = matchLabeledField(source, ['电话'])
+  const labeledIdCard = matchLabeledField(source, ['身份证', '身份证号'])
+  const labeledSealNumber = matchLabeledField(source, ['签封号', '铅封号', '签封', '铅封', '封号'])
+  const labeledNotes = matchLabeledField(source, ['备注'])
+
+  return {
+    product: labeledProduct?.trim() ?? '',
+    shipmentQuantity:
+      labeledShipmentQuantity !== null
+        ? matchValue(compactFieldValue(labeledShipmentQuantity), /(\d+(?:\.\d+)?)\s*(?:箱|件|吨|kg|KG)/)
+        : matchValue(compactFieldValue(compact), /(\d+(?:\.\d+)?)\s*(?:箱|件|吨|kg|KG)/),
+    loadedQuantity: matchLoadedQuantity(source),
+    vehicleNumber: parseVehicleNumber(source, compact),
+    vehicleType: labeledVehicleType !== null ? labeledVehicleType : matchValue(compact, /(?:车型)[:：]?\s*([^\s]+)/),
+    driverName:
+      labeledDriverName !== null
+        ? matchValue(compactFieldValue(labeledDriverName), /([\u4e00-\u9fa5]{2,4})/)
+        : matchValue(compact, /(?:司机姓名|司机|驾驶员)[:：]?\s*([\u4e00-\u9fa5]{2,4})/),
+    phone:
+      labeledPhone !== null
+        ? matchValue(compactFieldValue(labeledPhone), /(1[3-9]\d{9})/)
+        : matchValue(compactFieldValue(compact), /(1[3-9]\d{9})/),
+    idCard:
+      labeledIdCard !== null
+        ? matchValue(compactFieldValue(labeledIdCard), /(\d{17}[\dXx])/)
+        : matchValue(compactFieldValue(compact), /(\d{17}[\dXx])/),
+    sealNumber: normalizeSealQuantity(
+      labeledSealNumber !== null
+        ? matchValue(labeledSealNumber, /[（(]?\s*([一二两三四五六七八九十\d]+)\s*(?:个|只|枚)?/)
+        : matchValue(
+            compact,
+            /(?:签封号|铅封号|签封|铅封|封号)[:：]?\s*[（(]?\s*([一二两三四五六七八九十\d]+)\s*(?:个|只|枚)?/,
+          ),
+    ),
+    notes: labeledNotes !== null ? stripLoadedQuantityText(labeledNotes) : '',
+  }
+}
+
+function hasLineItemContent(item: ParsedRawLineItem): boolean {
+  return Object.values(item).some((value) => value.trim())
+}
+
+function parseMultiVehicleLineItems(rawInput: string): ParsedRawLineItem[] {
+  const markerPattern = /(?:^|\n)\s*第\s*([一二两三四五六七八九十\d]+)\s*车\s*[:：]?\s*/g
+  const markers = Array.from(rawInput.matchAll(markerPattern))
+
+  return markers
+    .map((marker, index) => {
+      const start = (marker.index ?? 0) + marker[0].length
+      const end = markers[index + 1]?.index ?? rawInput.length
+
+      return parseLineItemFields(rawInput.slice(start, end))
+    })
+    .filter(hasLineItemContent)
+}
+
 export function parseRawInput(rawInput: string): ParsedRawInput {
   const compact = rawInput.replace(/\s+/g, ' ').trim()
   const labeledDate = matchLabeledField(rawInput, ['日期'])
@@ -127,7 +217,6 @@ export function parseRawInput(rawInput: string): ParsedRawInput {
   const labeledProduct = matchLabeledField(rawInput, ['产品'])
   const labeledRoute = matchLabeledField(rawInput, ['起止地'])
   const labeledShipmentQuantity = matchLabeledField(rawInput, ['装运数量'])
-  const labeledVehicleNumber = matchLabeledField(rawInput, ['车号', '车牌', '车辆', '汽车号'])
   const labeledVehicleType = matchLabeledField(rawInput, ['车型'])
   const labeledDriverName = matchLabeledField(rawInput, ['司机姓名', '司机', '驾驶员'])
   const labeledPhone = matchLabeledField(rawInput, ['电话'])
@@ -148,15 +237,7 @@ export function parseRawInput(rawInput: string): ParsedRawInput {
     labeledIdCard !== null
       ? matchValue(compactFieldValue(labeledIdCard), /(\d{17}[\dXx])/)
       : matchValue(compactFieldValue(compact), /(\d{17}[\dXx])/)
-  const vehicleNumberSource = compactFieldValue(labeledVehicleNumber ?? compact).toUpperCase()
-  const vehicleNumber = matchValue(
-    vehicleNumberSource,
-    /(?:车号|车牌|车辆|汽车号)[:：]?\s*([京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼使领A-Z][A-Z0-9挂学警港澳]{5,7})/,
-  ) || (
-    labeledVehicleNumber !== null
-      ? matchValue(vehicleNumberSource, /([京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼使领A-Z][A-Z0-9挂学警港澳]{5,7})/)
-      : ''
-  )
+  const vehicleNumber = parseVehicleNumber(rawInput, compact)
   const vehicleType = labeledVehicleType !== null ? labeledVehicleType : matchValue(compact, /(?:车型)[:：]?\s*([^\s]+)/)
   const driverName =
     labeledDriverName !== null
@@ -200,5 +281,6 @@ export function parseRawInput(rawInput: string): ParsedRawInput {
     idCard,
     sealNumber,
     notes: labeledNotes !== null ? stripLoadedQuantityText(labeledNotes) : '',
+    lineItems: parseMultiVehicleLineItems(rawInput),
   }
 }

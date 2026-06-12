@@ -103,6 +103,7 @@ const draft: DraftFormValues = {
       pickupQuantity: '1875',
       deliveryQuantity: '1875',
       shipmentQuantity: '1875',
+      sealNumber: '1个',
       pickupNotes: '注意温控',
     },
   ],
@@ -117,7 +118,7 @@ describe('resolveDocument', () => {
     expect(resolved.pickupDocument.productName).toBe('维艺起酥油')
     expect(resolved.deliveryDocument.customerName).toBe('塔斯汀餐饮管理有限公司')
     expect(resolved.deliveryDocument.receiverWarehouseName).toBe('武汉冷链仓')
-    expect(resolved.deliveryDocument.lineItems).toHaveLength(3)
+    expect(resolved.deliveryDocument.lineItems).toHaveLength(5)
   })
 
   it('resolves separate pickup and delivery service companies', () => {
@@ -175,6 +176,40 @@ describe('resolveDocument', () => {
     expect(resolved.deliveryDocument.driverIdCard).toBe('/')
     expect(resolved.pickupDocument.lineItems[0].driverIdCard).toBe('310101199001011234')
     expect(resolved.deliveryDocument.lineItems[0].driverIdCard).toBe('/')
+  })
+
+  it('keeps seal numbers and remarks on each resolved detail line', () => {
+    const resolved = resolveDocument(bootstrap, {
+      ...draft,
+      sealNumber: '全局封号',
+      deliveryNotes: '全局备注',
+      lineItems: [
+        {
+          ...draft.lineItems[0],
+          sealNumber: '一号封',
+          pickupNotes: '第一车备注',
+        },
+        {
+          ...draft.lineItems[0],
+          vehicleNumber: '沪A54321',
+          driverName: '王强',
+          pickupQuantity: '1000',
+          deliveryQuantity: '1000',
+          shipmentQuantity: '1000',
+          sealNumber: '二号封',
+          pickupNotes: '第二车备注',
+        },
+      ],
+    })
+
+    expect(resolved.deliveryDocument.lineItems[0]).toMatchObject({
+      sealNumber: '一号封',
+      pickupNotes: '第一车备注',
+    })
+    expect(resolved.deliveryDocument.lineItems[1]).toMatchObject({
+      sealNumber: '二号封',
+      pickupNotes: '第二车备注',
+    })
   })
 
   it('renders empty optional values as slash placeholders', () => {

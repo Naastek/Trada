@@ -28,6 +28,13 @@ const bootstrap: BootstrapPayload = {
         specification: '16kg/箱',
         unit: '箱',
       },
+      {
+        id: 'product-cheese',
+        officialName: '安佳奶油芝士',
+        aliasName: '奶油芝士',
+        specification: '12kg/箱',
+        unit: '箱',
+      },
     ],
     contracts: [
       {
@@ -268,6 +275,73 @@ describe('recognizeDraftFromRawInput', () => {
 铅封号：(1个)备注：随货 COA`,
     )
 
+    expect(result.draftValues.deliveryNotes).toBe('随货 COA')
+  })
+
+  it('recognizes multi-vehicle blocks into separate five-row detail items', () => {
+    const result = recognizeDraftFromRawInput(
+      bootstrap,
+      createBlankDraftValues(bootstrap, new Date('2026-04-27T12:00:00+08:00')),
+      `客户：塔斯汀
+提货日期：4月2日
+起止地：青岛-徐州
+
+第1车：
+产品：起酥油
+车号：鲁BH3059
+车型：12.5米箱车
+装运数量：1875件
+司机姓名：李德彬
+电话：15376122555
+身份证：372926198610073915
+铅封号：(1个)
+备注：随货 COA
+本车实装1800件，需要换纸箱75个
+
+第2车：
+产品：奶油芝士
+车号：鲁BH3060
+车型：13米箱车
+装运数量：1200件
+司机姓名：王强
+电话：18663574696
+身份证：371522198510295117
+铅封号：(2个)
+备注：第二车冷藏`,
+    )
+
+    expect(result.draftValues.lineItems).toHaveLength(5)
+    expect(result.draftValues.lineItems[0]).toMatchObject({
+      productId: 'product-butter',
+      vehicleNumber: '鲁BH3059',
+      vehicleType: '12.5米箱车',
+      driverName: '李德彬',
+      driverPhone: '15376122555',
+      driverIdCard: '372926198610073915',
+      pickupQuantity: '1800',
+      deliveryQuantity: '1875',
+      pickupTonnage: '28.8吨',
+      deliveryTonnage: '30吨',
+      sealNumber: '一个',
+      pickupNotes: '随货 COA',
+    })
+    expect(result.draftValues.lineItems[1]).toMatchObject({
+      productId: 'product-cheese',
+      vehicleNumber: '鲁BH3060',
+      vehicleType: '13米箱车',
+      driverName: '王强',
+      driverPhone: '18663574696',
+      driverIdCard: '371522198510295117',
+      pickupQuantity: '1200',
+      deliveryQuantity: '1200',
+      pickupTonnage: '14.4吨',
+      deliveryTonnage: '14.4吨',
+      sealNumber: '两个',
+      pickupNotes: '第二车冷藏',
+    })
+    expect(result.draftValues.productId).toBe('product-butter')
+    expect(result.draftValues.vehicleNumber).toBe('鲁BH3059')
+    expect(result.draftValues.sealNumber).toBe('一个')
     expect(result.draftValues.deliveryNotes).toBe('随货 COA')
   })
 

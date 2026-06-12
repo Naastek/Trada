@@ -1,6 +1,7 @@
 import {
   applyCustomerServiceCompanyDefaults,
   calculateArrivalDate,
+  createEmptyLineItem,
   syncDraftFromLineItems,
   syncReceiverWarehouseFromMasterData,
 } from './draftModel.js'
@@ -9,6 +10,7 @@ import type {
   BootstrapPayload,
   ContractRecord,
   DraftFormValues,
+  DraftLineItem,
   ProductRecord,
   UpstreamCompanyRecord,
 } from './types.js'
@@ -98,6 +100,30 @@ function formatUnrecognizedLabeledValue(label: string, value: string): string {
   return trimmed ? `${label}：${trimmed}` : ''
 }
 
+function applyQuantitiesToLineItem(
+  lineItem: DraftLineItem,
+  shipmentQuantity: string,
+  loadedQuantity: string,
+): DraftLineItem {
+  if (!shipmentQuantity && !loadedQuantity) {
+    return lineItem
+  }
+
+  const pickupQuantity = loadedQuantity || shipmentQuantity
+  const deliveryQuantity = loadedQuantity && shipmentQuantity
+    ? shipmentQuantity
+    : pickupQuantity
+
+  return {
+    ...lineItem,
+    pickupQuantity,
+    deliveryQuantity,
+    shipmentQuantity: pickupQuantity,
+    isPickupQuantityManual: !!loadedQuantity,
+    isDeliveryQuantityManual: !!loadedQuantity && !!shipmentQuantity,
+  }
+}
+
 export function recognizeDraftFromRawInput(
   bootstrap: BootstrapPayload,
   currentDraft: DraftFormValues,
@@ -106,6 +132,7 @@ export function recognizeDraftFromRawInput(
   const parsed = parseRawInput(rawInput)
   const warnings: string[] = []
   let next: DraftFormValues = { ...currentDraft, lineItems: [...currentDraft.lineItems] }
+  const hasMultiVehicleLines = parsed.lineItems.length > 0
 
   const customer =
     bootstrap.masterData.customers.find((record) => {
@@ -130,9 +157,11 @@ export function recognizeDraftFromRawInput(
 
   if (product) {
     next.productId = product.id
-    next.lineItems[0] = {
-      ...next.lineItems[0],
-      productId: product.id,
+    if (!hasMultiVehicleLines) {
+      next.lineItems[0] = {
+        ...next.lineItems[0],
+        productId: product.id,
+      }
     }
   } else if (parsed.product) {
     warnings.push(formatUnrecognizedLabeledValue('产品', parsed.product))
@@ -159,7 +188,7 @@ export function recognizeDraftFromRawInput(
     next.arrivalDate = calculateArrivalDate(normalizedDate)
   }
 
-  if (parsed.shipmentQuantity || parsed.loadedQuantity) {
+  if (!hasMultiVehicleLines && (parsed.shipmentQuantity || parsed.loadedQuantity)) {
     const pickupQuantity = parsed.loadedQuantity || parsed.shipmentQuantity
     const deliveryQuantity = parsed.loadedQuantity && parsed.shipmentQuantity
       ? parsed.shipmentQuantity
@@ -193,36 +222,72 @@ export function recognizeDraftFromRawInput(
     }
   }
 
-  if (parsed.vehicleNumber) {
+  if (hasMultiVehicleLines) {
+    next.lineItems = next.lineItems.map((_, index) => {
+      const parsedLine = parsed.lineItems[index]
+
+      if (!parsedLine) {
+        return createEmptyLineItem()
+      }
+
+      const lineProduct = parsedLine.product
+        ? findProduct(bootstrap.masterData.products, parsedLine.product)
+        : product
+      const lineItem = applyQuantitiesToLineItem(
+        {
+          ...createEmptyLineItem(),
+          productId: lineProduct?.id ?? '',
+          vehicleNumber: parsedLine.vehicleNumber,
+          vehicleType: parsedLine.vehicleType,
+          driverName: parsedLine.driverName,
+          driverPhone: parsedLine.phone,
+          driverIdCard: parsedLine.idCard,
+          sealNumber: parsedLine.sealNumber,
+          pickupNotes: parsedLine.notes,
+        },
+        parsedLine.shipmentQuantity,
+        parsedLine.loadedQuantity,
+      )
+
+      if (parsedLine.product && !lineProduct) {
+        warnings.push(formatUnrecognizedLabeledValue(`第${index + 1}车产品`, parsedLine.product))
+      }
+
+      return lineItem
+    })
+  }
+
+  if (!hasMultiVehicleLines && parsed.vehicleNumber) {
     next.vehicleNumber = parsed.vehicleNumber
     next.lineItems[0] = { ...next.lineItems[0], vehicleNumber: parsed.vehicleNumber }
   }
 
-  if (parsed.vehicleType) {
+  if (!hasMultiVehicleLines && parsed.vehicleType) {
     next.vehicleType = parsed.vehicleType
     next.lineItems[0] = { ...next.lineItems[0], vehicleType: parsed.vehicleType }
   }
 
-  if (parsed.driverName) {
+  if (!hasMultiVehicleLines && parsed.driverName) {
     next.driverName = parsed.driverName
     next.lineItems[0] = { ...next.lineItems[0], driverName: parsed.driverName }
   }
 
-  if (parsed.phone) {
+  if (!hasMultiVehicleLines && parsed.phone) {
     next.driverPhone = parsed.phone
     next.lineItems[0] = { ...next.lineItems[0], driverPhone: parsed.phone }
   }
 
-  if (parsed.idCard) {
+  if (!hasMultiVehicleLines && parsed.idCard) {
     next.driverIdCard = parsed.idCard
     next.lineItems[0] = { ...next.lineItems[0], driverIdCard: parsed.idCard }
   }
 
-  if (parsed.sealNumber) {
+  if (!hasMultiVehicleLines && parsed.sealNumber) {
     next.sealNumber = parsed.sealNumber
+    next.lineItems[0] = { ...next.lineItems[0], sealNumber: parsed.sealNumber }
   }
 
-  if (parsed.notes) {
+  if (!hasMultiVehicleLines && parsed.notes) {
     next.deliveryNotes = parsed.notes
     next.pickupNotes = parsed.notes
     next.lineItems[0] = { ...next.lineItems[0], pickupNotes: parsed.notes }
@@ -244,6 +309,18 @@ export function recognizeDraftFromRawInput(
     parsed.idCard,
     parsed.sealNumber,
     parsed.notes,
+    ...parsed.lineItems.flatMap((item) => [
+      item.product,
+      item.vehicleNumber,
+      item.vehicleType,
+      item.shipmentQuantity,
+      item.loadedQuantity,
+      item.driverName,
+      item.phone,
+      item.idCard,
+      item.sealNumber,
+      item.notes,
+    ]),
   ].filter(Boolean)
   const filledItems = [
     customer ? next.customerId : '',
@@ -252,15 +329,31 @@ export function recognizeDraftFromRawInput(
     parsed.contractNumber ? next.upstreamContractNumber || next.downstreamContractNumber : '',
     parsed.date ? next.pickupDate : '',
     parsed.route ? next.pickupWarehouseName && next.receiverWarehouseName : '',
-    parsed.shipmentQuantity ? next.shipmentQuantity : '',
-    parsed.loadedQuantity ? next.pickupQuantity : '',
-    parsed.vehicleNumber ? next.vehicleNumber : '',
-    parsed.vehicleType ? next.vehicleType : '',
-    parsed.driverName ? next.driverName : '',
-    parsed.phone ? next.driverPhone : '',
-    parsed.idCard ? next.driverIdCard : '',
-    parsed.sealNumber ? next.sealNumber : '',
-    parsed.notes ? next.deliveryNotes : '',
+    parsed.shipmentQuantity && !hasMultiVehicleLines ? next.shipmentQuantity : '',
+    parsed.loadedQuantity && !hasMultiVehicleLines ? next.pickupQuantity : '',
+    parsed.vehicleNumber && !hasMultiVehicleLines ? next.vehicleNumber : '',
+    parsed.vehicleType && !hasMultiVehicleLines ? next.vehicleType : '',
+    parsed.driverName && !hasMultiVehicleLines ? next.driverName : '',
+    parsed.phone && !hasMultiVehicleLines ? next.driverPhone : '',
+    parsed.idCard && !hasMultiVehicleLines ? next.driverIdCard : '',
+    parsed.sealNumber && !hasMultiVehicleLines ? next.sealNumber : '',
+    parsed.notes && !hasMultiVehicleLines ? next.deliveryNotes : '',
+    ...parsed.lineItems.flatMap((item, index) => {
+      const lineItem = next.lineItems[index]
+
+      return [
+        item.product ? lineItem?.productId : '',
+        item.vehicleNumber ? lineItem?.vehicleNumber : '',
+        item.vehicleType ? lineItem?.vehicleType : '',
+        item.shipmentQuantity ? lineItem?.shipmentQuantity : '',
+        item.loadedQuantity ? lineItem?.pickupQuantity : '',
+        item.driverName ? lineItem?.driverName : '',
+        item.phone ? lineItem?.driverPhone : '',
+        item.idCard ? lineItem?.driverIdCard : '',
+        item.sealNumber ? lineItem?.sealNumber : '',
+        item.notes ? lineItem?.pickupNotes : '',
+      ]
+    }),
   ].filter(Boolean)
 
   return {

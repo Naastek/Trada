@@ -1,6 +1,6 @@
 import type { BootstrapPayload, DraftFormValues, DraftLineItem, ProductRecord, WarehouseRecord } from './types.js'
+import { DOCUMENT_DETAIL_LINE_COUNT } from './documentLines.js'
 
-const DETAIL_LINE_COUNT = 3
 export const DEFAULT_ARRIVAL_OFFSET_DAYS = 1
 const MS_PER_DAY = 24 * 60 * 60 * 1000
 
@@ -95,6 +95,7 @@ export function createEmptyLineItem(): DraftLineItem {
     pickupQuantity: '',
     deliveryQuantity: '',
     shipmentQuantity: '',
+    sealNumber: '',
     pickupNotes: '',
   }
 }
@@ -307,11 +308,12 @@ export function normalizeLineItems(
             pickupQuantity: current?.pickupQuantity ?? '',
             deliveryQuantity: current?.deliveryQuantity ?? '',
             shipmentQuantity: current?.shipmentQuantity ?? '',
+            sealNumber: current?.sealNumber ?? '',
             pickupNotes: current?.pickupNotes ?? '',
           },
         ]
 
-  const normalized: DraftLineItem[] = source.slice(0, DETAIL_LINE_COUNT).map((item) => {
+  const normalized: DraftLineItem[] = source.slice(0, DOCUMENT_DETAIL_LINE_COUNT).map((item) => {
     const shipmentQuantity = item.shipmentQuantity ?? ''
     const pickupQuantity = item.pickupQuantity ?? shipmentQuantity
     const deliveryQuantity = (item.deliveryQuantity ?? shipmentQuantity) || pickupQuantity
@@ -330,6 +332,7 @@ export function normalizeLineItems(
       pickupQuantity,
       deliveryQuantity,
       shipmentQuantity: pickupQuantity || shipmentQuantity,
+      sealNumber: item.sealNumber ?? '',
       pickupNotes: item.pickupNotes ?? '',
       isPickupTonnageManual: isManualFlag(item.isPickupTonnageManual),
       isDeliveryTonnageManual: shouldTreatAsManual(
@@ -346,7 +349,7 @@ export function normalizeLineItems(
     }
   })
 
-  while (normalized.length < DETAIL_LINE_COUNT) {
+  while (normalized.length < DOCUMENT_DETAIL_LINE_COUNT) {
     normalized.push(createEmptyLineItem())
   }
 
@@ -394,6 +397,8 @@ export function syncDraftFromLineItems(
       pickupQuantity,
       deliveryQuantity,
       shipmentQuantity: pickupQuantity || legacyQuantity,
+      sealNumber: item.sealNumber || (index === 0 ? values.sealNumber : ''),
+      pickupNotes: item.pickupNotes || (index === 0 ? values.pickupNotes || values.deliveryNotes : ''),
       isPickupTonnageManual: pickupTonnageManual,
       isDeliveryTonnageManual: deliveryTonnageManual,
       isPickupQuantityManual: isManualFlag(item.isPickupQuantityManual) && pickupQuantity.trim() !== '',
@@ -401,7 +406,12 @@ export function syncDraftFromLineItems(
     }
   })
   const primary =
-    lineItems.find((item) => item.productId.trim() || item.pickupQuantity.trim() || item.shipmentQuantity.trim()) ??
+    lineItems.find((item) =>
+      item.productId.trim() ||
+      item.vehicleNumber.trim() ||
+      item.pickupQuantity.trim() ||
+      item.shipmentQuantity.trim()
+    ) ??
     lineItems[0] ??
     createEmptyLineItem()
   const primaryProduct =
@@ -429,7 +439,9 @@ export function syncDraftFromLineItems(
     pickupQuantity: primaryPickupQuantity,
     deliveryQuantity: primaryDeliveryQuantity,
     shipmentQuantity: primaryPickupQuantity || values.shipmentQuantity,
+    sealNumber: primary.sealNumber || values.sealNumber,
     pickupNotes: primary.pickupNotes || values.pickupNotes,
+    deliveryNotes: primary.pickupNotes || values.deliveryNotes,
   }
 }
 

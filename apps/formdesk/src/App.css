@@ -938,9 +938,9 @@ button {
 }
 
 .line-item {
-  min-width: 820px;
+  min-width: 1280px;
   display: grid;
-  grid-template-columns: 28px minmax(180px, 1fr) minmax(220px, 1.1fr) minmax(220px, 1.1fr);
+  grid-template-columns: 28px minmax(176px, 0.8fr) minmax(420px, 1.55fr) minmax(220px, 0.9fr) minmax(220px, 0.9fr);
   gap: 10px;
   align-items: center;
 }
@@ -965,6 +965,15 @@ button {
   border-radius: var(--radius-sm);
   position: relative;
   background: color-mix(in srgb, var(--color-surface) 86%, var(--color-surface-muted));
+}
+
+.line-item__section--transport {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.line-item__section--transport input:nth-of-type(5),
+.line-item__section--transport input:nth-of-type(7) {
+  grid-column: span 2;
 }
 
 .line-item__section legend {
@@ -2084,7 +2093,7 @@ button {
 }
 
 .pickup-sheet__table tbody tr td {
-  height: 1.34rem;
+  height: 1.06rem;
 }
 
 .pickup-sheet__col--seq { width: 4.1%; }
@@ -2342,7 +2351,7 @@ button {
 }
 
 .delivery-sheet {
-  grid-template-rows: auto auto auto auto minmax(5.1rem, 1fr) auto;
+  grid-template-rows: auto auto auto minmax(5.1rem, 1fr) auto;
   gap: 0.18rem;
 }
 
@@ -2382,6 +2391,12 @@ button {
   padding: 0.24rem 0.18rem;
 }
 
+.delivery-sheet__detail th,
+.delivery-sheet__detail td {
+  padding: 0.18rem 0.12rem;
+  font-size: 0.6rem;
+}
+
 .delivery-sheet__meta th[rowspan] {
   background: #f4efe6;
   letter-spacing: 0.08em;
@@ -2409,14 +2424,18 @@ button {
 .delivery-sheet__col--compact { width: 14%; }
 .delivery-sheet__col--receiver-title { width: 10%; }
 .delivery-sheet__col--mid { width: 18%; }
-.delivery-sheet__col--seq { width: 4%; }
-.delivery-sheet__col--product { width: 23%; }
-.delivery-sheet__col--spec { width: 11%; }
-.delivery-sheet__col--unit { width: 6%; }
-.delivery-sheet__col--tonnage { width: 9%; }
-.delivery-sheet__col--quantity { width: 9%; }
-.delivery-sheet__col--seal { width: 13%; }
-.delivery-sheet__col--notes { width: 25%; }
+.delivery-sheet__col--seq { width: 3.5%; }
+.delivery-sheet__col--product { width: 15%; }
+.delivery-sheet__col--spec { width: 8%; }
+.delivery-sheet__col--unit { width: 4.5%; }
+.delivery-sheet__col--tonnage { width: 7%; }
+.delivery-sheet__col--quantity { width: 7%; }
+.delivery-sheet__col--driver { width: 6%; }
+.delivery-sheet__col--vehicle-type { width: 6.5%; }
+.delivery-sheet__col--vehicle-number { width: 7.5%; }
+.delivery-sheet__col--driver-phone { width: 9%; }
+.delivery-sheet__col--seal { width: 8%; }
+.delivery-sheet__col--notes { width: 18%; }
 
 .delivery-sheet__detail td[colspan='5'] {
   font-size: 0.72rem;

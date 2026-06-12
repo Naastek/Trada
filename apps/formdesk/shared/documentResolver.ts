@@ -1,4 +1,5 @@
 import { getProductFormalName } from './productDisplay.js'
+import { DOCUMENT_DETAIL_LINE_COUNT } from './documentLines.js'
 import type {
   BootstrapPayload,
   DraftFormValues,
@@ -8,7 +9,6 @@ import type {
   SignatureLayerState,
 } from './types.js'
 
-const DETAIL_LINE_COUNT = 3
 const REDACTED_DRIVER_ID_CARD = '/'
 
 function slash(value: string | null | undefined): string {
@@ -47,6 +47,7 @@ function emptyLineItem(): ResolvedDocumentLineItem {
     pickupQuantity: '/',
     deliveryQuantity: '/',
     shipmentQuantity: '/',
+    sealNumber: '/',
     pickupNotes: '/',
   }
 }
@@ -97,11 +98,12 @@ function resolveLineItems(
             pickupQuantity: draft.pickupQuantity,
             deliveryQuantity: draft.deliveryQuantity,
             shipmentQuantity: draft.shipmentQuantity,
+            sealNumber: draft.sealNumber,
             pickupNotes: draft.pickupNotes,
           },
         ]
 
-  const resolved = source.slice(0, DETAIL_LINE_COUNT).map((item) => {
+  const resolved = source.slice(0, DOCUMENT_DETAIL_LINE_COUNT).map((item) => {
     const product =
       bootstrap.masterData.products.find((record) => record.id === item.productId) ?? null
 
@@ -120,11 +122,12 @@ function resolveLineItems(
       pickupQuantity: slash(item.pickupQuantity || item.shipmentQuantity),
       deliveryQuantity: slash(item.deliveryQuantity || item.pickupQuantity || item.shipmentQuantity),
       shipmentQuantity: slash(item.shipmentQuantity || item.pickupQuantity),
+      sealNumber: slash(item.sealNumber),
       pickupNotes: slash(item.pickupNotes),
     }
   })
 
-  while (resolved.length < DETAIL_LINE_COUNT) {
+  while (resolved.length < DOCUMENT_DETAIL_LINE_COUNT) {
     resolved.push(emptyLineItem())
   }
 
@@ -214,8 +217,8 @@ export function resolveDocument(
       driverName: slash(deliveryPrimary.driverName !== '/' ? deliveryPrimary.driverName : draft.driverName),
       driverPhone: slash(deliveryPrimary.driverPhone !== '/' ? deliveryPrimary.driverPhone : draft.driverPhone),
       driverIdCard: REDACTED_DRIVER_ID_CARD,
-      sealNumber: slash(draft.sealNumber),
-      notes: slash(draft.deliveryNotes),
+      sealNumber: slash(deliveryPrimary.sealNumber !== '/' ? deliveryPrimary.sealNumber : draft.sealNumber),
+      notes: slash(deliveryPrimary.pickupNotes !== '/' ? deliveryPrimary.pickupNotes : draft.deliveryNotes),
       lineItems: deliveryLineItems,
       totalShipmentQuantity: sumQuantities(deliveryLineItems),
       signatureLayers: resolvedSignatureLayers,

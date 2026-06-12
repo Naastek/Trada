@@ -60,6 +60,7 @@ import {
   type PreviewFieldOption,
   type PreviewFieldValues,
 } from './components/DocumentPreview'
+import { DOCUMENT_DETAIL_LINE_COUNT } from '../shared/documentLines'
 import { optimizeSigningImageDataUrl, readOptimizedSigningImage } from './signingImage'
 import type {
   BootstrapPayload,
@@ -143,9 +144,39 @@ interface ToastState {
   tone: ToastTone
 }
 
-const RAW_INPUT_TEMPLATE = `产品：
+const SINGLE_VEHICLE_RAW_INPUT_TEMPLATE = `产品：
 提货日期：
 起止地：
+车号：
+车型：
+装运数量：
+司机姓名：
+电话：
+身份证：
+运价：
+铅封号：？个
+备注：随货 COA
+本车实装*件，需要换纸箱*个`
+
+const MULTI_VEHICLE_RAW_INPUT_TEMPLATE = `客户：
+提货日期：
+起止地：
+
+第1车：
+产品：
+车号：
+车型：
+装运数量：
+司机姓名：
+电话：
+身份证：
+运价：
+铅封号：？个
+备注：随货 COA
+本车实装*件，需要换纸箱*个
+
+第2车：
+产品：
 车号：
 车型：
 装运数量：
@@ -686,6 +717,7 @@ function createBlankPreviewLineItem(): ResolvedDocumentLineItem {
     pickupQuantity: BLANK_PREVIEW_VALUE,
     deliveryQuantity: BLANK_PREVIEW_VALUE,
     shipmentQuantity: BLANK_PREVIEW_VALUE,
+    sealNumber: BLANK_PREVIEW_VALUE,
     pickupNotes: BLANK_PREVIEW_VALUE,
   }
 }
@@ -712,7 +744,7 @@ function createSigningPresetPreviewLayers(form: SigningPresetInput): SignatureLa
 }
 
 function createBlankSigningPreviewDraft(signatureLayers: SignatureLayerState): ResolvedDocumentDraft {
-  const lineItems = Array.from({ length: 3 }, createBlankPreviewLineItem)
+  const lineItems = Array.from({ length: DOCUMENT_DETAIL_LINE_COUNT }, createBlankPreviewLineItem)
 
   return {
     pickupDocument: {
@@ -804,6 +836,7 @@ function createGuestDemoDraft(bootstrap: BootstrapPayload): DraftFormValues {
     pickupQuantity: '1875',
     deliveryQuantity: '1875',
     shipmentQuantity: '1875',
+    sealNumber: '1个',
   }
 
   return syncDraftFromLineItems(
@@ -1657,6 +1690,9 @@ function DraftWorkbench({
       pickupQuantity: 'pickupQuantity',
       deliveryQuantity: 'deliveryQuantity',
       deliveryTonnage: 'deliveryTonnage',
+      sealNumber: 'sealNumber',
+      pickupNotes: 'pickupNotes',
+      deliveryNotes: 'pickupNotes',
     }
     const lineField = lineFieldMap[key]
 
@@ -1846,6 +1882,7 @@ function DraftWorkbench({
         pickupQuantity: 'pickupQuantity',
         deliveryQuantity: 'deliveryQuantity',
         shipmentQuantity: 'shipmentQuantity',
+        sealNumber: 'sealNumber',
         pickupNotes: 'pickupNotes',
       }
       const lineField = lineFields[field]
@@ -1923,13 +1960,13 @@ function DraftWorkbench({
     )
   }
 
-  async function handleCopyRawInputTemplate() {
+  async function handleCopyRawInputTemplate(template: string) {
     if (isReadOnly) {
       return
     }
 
     try {
-      await copyTextToClipboard(RAW_INPUT_TEMPLATE)
+      await copyTextToClipboard(template)
       onToast('模板已复制。', 'success')
     } catch {
       onToast('复制失败，请手动复制模板。', 'error')
@@ -2209,11 +2246,19 @@ function DraftWorkbench({
                 <div className="panel-heading__actions">
                   <button
                     className="secondary-button"
-                    onClick={() => void handleCopyRawInputTemplate()}
+                    onClick={() => void handleCopyRawInputTemplate(SINGLE_VEHICLE_RAW_INPUT_TEMPLATE)}
                     type="button"
                   >
                     <Copy aria-hidden="true" size={14} />
-                    复制模板
+                    复制单车模板
+                  </button>
+                  <button
+                    className="secondary-button"
+                    onClick={() => void handleCopyRawInputTemplate(MULTI_VEHICLE_RAW_INPUT_TEMPLATE)}
+                    type="button"
+                  >
+                    <Copy aria-hidden="true" size={14} />
+                    复制多车模板
                   </button>
                   <button className="secondary-button" onClick={handleRecognize} type="button">
                     识别填入
@@ -2356,6 +2401,16 @@ function DraftWorkbench({
                     ))}
                   </select>
                 </div>
+                <fieldset className="line-item__section line-item__section--transport">
+                  <legend>每车信息</legend>
+                  <input placeholder="车号" readOnly={isReadOnly} value={item.vehicleNumber} onChange={(event) => updateLineItem(index, 'vehicleNumber', event.target.value)} />
+                  <input placeholder="车型" readOnly={isReadOnly} value={item.vehicleType} onChange={(event) => updateLineItem(index, 'vehicleType', event.target.value)} />
+                  <input placeholder="司机" readOnly={isReadOnly} value={item.driverName} onChange={(event) => updateLineItem(index, 'driverName', event.target.value)} />
+                  <input placeholder="电话" readOnly={isReadOnly} value={item.driverPhone} onChange={(event) => updateLineItem(index, 'driverPhone', event.target.value)} />
+                  <input placeholder="身份证" readOnly={isReadOnly} value={item.driverIdCard} onChange={(event) => updateLineItem(index, 'driverIdCard', event.target.value)} />
+                  <input placeholder="铅封号" readOnly={isReadOnly} value={item.sealNumber} onChange={(event) => updateLineItem(index, 'sealNumber', event.target.value)} />
+                  <input placeholder="备注" readOnly={isReadOnly} value={item.pickupNotes} onChange={(event) => updateLineItem(index, 'pickupNotes', event.target.value)} />
+                </fieldset>
                 <fieldset className="line-item__section line-item__section--pickup">
                   <legend>提货单</legend>
                   <input placeholder="提货吨数" readOnly={isReadOnly} value={item.pickupTonnage} onChange={(event) => updateLineItem(index, 'pickupTonnage', event.target.value)} />
