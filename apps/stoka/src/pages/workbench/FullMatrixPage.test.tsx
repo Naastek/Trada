@@ -388,7 +388,7 @@ describe('FullMatrixPage', () => {
     })
   })
 
-  it('places customer product and warehouse filters on the second row with single-select menus by default', async () => {
+  it('places all filters in one adaptive row with single-select dimension menus by default', async () => {
     const user = userEvent.setup()
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(matrixResponse))
 
@@ -402,16 +402,19 @@ describe('FullMatrixPage', () => {
 
     await screen.findByRole('table', { name: '全盘透视矩阵' })
 
-    const primaryRow = container.querySelector('.full-matrix-filter-row--primary')
-    const dimensionRow = container.querySelector('.full-matrix-filter-row--dimensions')
-    expect(primaryRow).toBeInTheDocument()
-    expect(dimensionRow).toBeInTheDocument()
-    expect(within(primaryRow as HTMLElement).queryByRole('button', { name: '选择客户' })).not.toBeInTheDocument()
-    expect(within(dimensionRow as HTMLElement).getByRole('button', { name: '选择客户' })).toBeInTheDocument()
-    expect(within(dimensionRow as HTMLElement).getByRole('button', { name: '选择产品' })).toBeInTheDocument()
-    expect(within(dimensionRow as HTMLElement).getByRole('button', { name: '选择大仓' })).toBeInTheDocument()
+    const filterGrid = container.querySelector('.full-matrix-filter-grid')
+    expect(filterGrid).toBeInTheDocument()
+    expect(container.querySelector('.full-matrix-filter-row--primary')).not.toBeInTheDocument()
+    expect(container.querySelector('.full-matrix-filter-row--dimensions')).not.toBeInTheDocument()
+    expect(within(filterGrid as HTMLElement).getByLabelText('开始')).toBeInTheDocument()
+    expect(within(filterGrid as HTMLElement).getByLabelText('结束')).toBeInTheDocument()
+    expect(within(filterGrid as HTMLElement).getByRole('group', { name: '颗粒度' })).toBeInTheDocument()
+    expect(within(filterGrid as HTMLElement).getByRole('checkbox', { name: '只看风险' })).toBeInTheDocument()
+    expect(within(filterGrid as HTMLElement).getByRole('button', { name: '选择客户' })).toBeInTheDocument()
+    expect(within(filterGrid as HTMLElement).getByRole('button', { name: '选择产品' })).toBeInTheDocument()
+    expect(within(filterGrid as HTMLElement).getByRole('button', { name: '选择大仓' })).toBeInTheDocument()
 
-    await user.click(within(dimensionRow as HTMLElement).getByRole('button', { name: '选择客户' }))
+    await user.click(within(filterGrid as HTMLElement).getByRole('button', { name: '选择客户' }))
 
     const menu = screen.getByRole('group', { name: '客户选项' })
     expect(within(menu).getByRole('option', { name: '全部客户' })).toHaveAttribute('aria-selected', 'true')

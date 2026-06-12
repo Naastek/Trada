@@ -490,7 +490,7 @@ export function FullMatrixPage({
         <div id="full-matrix-filters-panel">
           <Panel title="筛选" hint={`当前口径：${matrix.planModelLabel ?? '周线性'}；期末余量=库存+入仓-需求`}>
             <div className="full-matrix-filters">
-              <div className="full-matrix-filter-row full-matrix-filter-row--primary">
+              <div className="full-matrix-filter-grid">
                 <Field label="开始" type="date" value={from} onChange={setFrom} />
                 <Field label="结束" type="date" value={to} onChange={setTo} />
                 <div className="full-matrix-control">
@@ -509,8 +509,6 @@ export function FullMatrixPage({
                   <input type="checkbox" checked={riskOnly} onChange={(event) => setRiskOnly(event.target.checked)} />
                   <span>只看风险</span>
                 </label>
-              </div>
-              <div className="full-matrix-filter-row full-matrix-filter-row--dimensions">
                 <ChoiceSelectField
                   label="客户"
                   selectedValues={customerIds}

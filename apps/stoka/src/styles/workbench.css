@@ -524,22 +524,24 @@
 .status-cell--missing { background: var(--coverage-missing-bg); color: var(--coverage-missing-fg); }
 
 .full-matrix-filters {
-  display: grid;
-  gap: 10px;
+  min-width: 0;
 }
 
-.full-matrix-filter-row {
+.full-matrix-filter-grid {
+  min-width: 0;
   display: grid;
+  grid-template-columns:
+    minmax(130px, 0.78fr)
+    minmax(130px, 0.78fr)
+    minmax(170px, 0.88fr)
+    minmax(116px, 0.58fr)
+    repeat(3, minmax(160px, 1fr));
   gap: 10px;
   align-items: start;
 }
 
-.full-matrix-filter-row--primary {
-  grid-template-columns: repeat(4, minmax(130px, 1fr));
-}
-
-.full-matrix-filter-row--dimensions {
-  grid-template-columns: repeat(3, minmax(160px, 1fr));
+.full-matrix-filter-grid > .field {
+  min-width: 0;
 }
 
 .full-matrix-control {
@@ -1105,9 +1107,7 @@
     grid-template-columns: 1fr;
   }
 
-  .full-matrix-filter-row,
-  .full-matrix-filter-row--primary,
-  .full-matrix-filter-row--dimensions {
+  .full-matrix-filter-grid {
     grid-template-columns: 1fr;
   }
 
