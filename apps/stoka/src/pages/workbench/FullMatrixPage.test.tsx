@@ -262,6 +262,42 @@ describe('FullMatrixPage', () => {
     expect(screen.queryByRole('dialog', { name: '颜色说明' })).not.toBeInTheDocument()
   })
 
+  it('labels dated arrivals before the word 到货 and names stockouts with shortage quantity', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({
+      ...matrixResponse,
+      rows: [{
+        ...matrixResponse.rows[0],
+        cells: {
+          '2026-06-01': {
+            ...matrixResponse.rows[0].cells['2026-06-01'],
+            inboundQtyTon: '726.000',
+            inboundEvents: [{ date: '2026-06-26', qtyTon: '726.000' }],
+            intraPeriodStockoutDate: '2026-06-24',
+            projectedBalanceQtyTon: '675.000',
+            shortageQtyTon: '18.000',
+          },
+        },
+      }],
+    }))
+
+    render(
+      <FullMatrixPage
+        data={data}
+        onOpenShortage={vi.fn()}
+        onOpenTrend={vi.fn()}
+      />,
+    )
+
+    const table = await screen.findByRole('table', { name: '全盘透视矩阵' })
+    const matrixCell = within(table).getByRole('button', { name: /06\/26 到货 726 吨/ })
+
+    expect(matrixCell).toHaveAccessibleName(/周内 2026\/06\/24 断货，缺口 18 吨/)
+    expect(within(matrixCell).getByText('06/26 到货')).toBeInTheDocument()
+    expect(matrixCell).toHaveTextContent('周内 06/24 断货，缺口 18 吨')
+    expect(matrixCell).not.toHaveTextContent('到货 06/26')
+    expect(matrixCell).not.toHaveTextContent('透支')
+  })
+
   it('maps backend matrix states into four visible card colors', async () => {
     const statusRows = [
       { key: 'covered', customerName: '绿档客户', status: 'covered', label: '没问题', className: 'full-matrix-cell--ok' },
