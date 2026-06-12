@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { BarChart3, RefreshCw, Ship } from 'lucide-react'
 import { requestErrorMessage, requestJson } from '../../api/client'
 import { DataTable, DateInput, Message, Page, Panel, StatGrid, TableControlSummary, TableFilterSelect, type TableFilterChip } from '../../components/Primitives'
@@ -92,6 +92,28 @@ function filtersFromContext(context: CoverageContext): ShortageFilters {
   }
 }
 
+function hasShortageFilterContext(context?: CoverageContext | null): context is CoverageContext {
+  return Boolean(
+    context?.from ||
+    context?.to ||
+    context?.customerId ||
+    context?.warehouseId ||
+    context?.productId,
+  )
+}
+
+function shortageFilterContextKey(context?: CoverageContext | null) {
+  if (!hasShortageFilterContext(context)) return ''
+  const filters = filtersFromContext(context)
+  return [
+    filters.from ?? '',
+    filters.to ?? '',
+    filters.customerId ?? '',
+    filters.warehouseId ?? '',
+    filters.productId ?? '',
+  ].join('|')
+}
+
 function compareText(left: string, right: string, direction: ShortageTableSort['direction']) {
   const compared = left.localeCompare(right, 'zh-Hans-CN')
   return direction === 'asc' ? compared : -compared
@@ -156,8 +178,12 @@ export function ResultPage({
   const defaultManagedCustomerId = user?.defaultManagedCustomerIds?.find((customerId) =>
     data.customers.some((row) => row.id === customerId),
   )
+  const initialFilterContextKey = useMemo(() => shortageFilterContextKey(initialContext), [initialContext])
+  const appliedInitialContextKeyRef = useRef(initialFilterContextKey)
   const [filters, setFilters] = useState<ShortageFilters>(() => (
-    initialContext ? filtersFromContext(initialContext) : { customerId: defaultManagedCustomerId ?? '' }
+    initialFilterContextKey && initialContext
+      ? filtersFromContext(initialContext)
+      : { customerId: defaultManagedCustomerId ?? '' }
   ))
   const [selected, setSelected] = useState<ShortageWorklistRow | null>(null)
   const [drill, setDrill] = useState<DrillPayload | null>(null)
@@ -227,9 +253,14 @@ export function ResultPage({
   const hasShortageControls = activeShortageFilters.length > 0 || sort.field !== defaultShortageSort.field || sort.direction !== defaultShortageSort.direction
 
   useEffect(() => {
-    if (!initialContext) return
+    if (!initialFilterContextKey) {
+      appliedInitialContextKeyRef.current = ''
+      return
+    }
+    if (appliedInitialContextKeyRef.current === initialFilterContextKey || !initialContext) return
     setFilters(filtersFromContext(initialContext))
-  }, [initialContext])
+    appliedInitialContextKeyRef.current = initialFilterContextKey
+  }, [initialContext, initialFilterContextKey])
 
   async function refreshWorklist() {
     await reload()

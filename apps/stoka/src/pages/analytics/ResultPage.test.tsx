@@ -1,0 +1,111 @@
+import { act, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { emptyData, type AppData } from '../../types'
+import { ResultPage } from './ResultPage'
+
+function jsonResponse(body: unknown) {
+  return new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+const data: AppData = {
+  ...emptyData,
+  customers: [
+    { id: 'CUST-001', customer_code: 'CUST-001', customer_name: '塔斯汀' },
+    { id: 'CUST-002', customer_code: 'CUST-002', customer_name: '正新鸡排' },
+  ],
+  products: [
+    {
+      id: 'SKU-001',
+      product_code: 'SKU-001',
+      product_name: '土维艺起酥油',
+      product_family: '起酥油',
+      specification: '',
+      box_weight_kg: '10.000',
+      box_conversion_rate: '0.010',
+      shelf_life_days: null,
+      min_production_qty: null,
+      status: 'active',
+    },
+  ],
+  warehouses: [
+    {
+      id: 'WH-001',
+      warehouse_code: 'WH-001',
+      warehouse_name: '华南仓',
+      port_name: '广州',
+      region: '华南',
+      warehouse_type: '星双耀港口大仓',
+      status: 'active',
+    },
+  ],
+}
+
+const context = {
+  customerId: 'CUST-001',
+  warehouseId: 'WH-001',
+  productId: 'SKU-001',
+  periodKey: '2026-06-01',
+  from: '2026-06-01',
+  to: '2026-06-07',
+  rowKey: 'CUST-001::SKU-001::WH-001',
+}
+
+const worklistRow = {
+  id: 'SHORT-1',
+  demandId: 'PLAN-SPLIT-1',
+  customerId: 'CUST-001',
+  warehouseId: 'WH-001',
+  productId: 'SKU-001',
+  customerName: '塔斯汀',
+  warehouseName: '华南仓',
+  productName: '土维艺起酥油',
+  demandDate: '2026-06-05',
+  requiredQtyTon: '100.000',
+  allocatedQtyTon: '40.000',
+  shortageQtyTon: '60.000',
+  riskLevel: 'P1',
+  reason: '当前库存不足',
+  suggestedAction: '补充船期安排',
+  owner: '计划部',
+  status: 'open',
+  rowKey: 'CUST-001::SKU-001',
+}
+
+describe('ResultPage', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('keeps replenishment filters independent after applying an external context once', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({ rows: [worklistRow] }))
+    const user = userEvent.setup()
+    const props = {
+      data,
+      initialContext: context,
+      onOpenTrend: vi.fn(),
+      onOpenShipments: vi.fn(),
+    }
+
+    const { rerender } = render(<ResultPage {...props} />)
+
+    expect(await screen.findByRole('heading', { name: '补货建议' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /客户：塔斯汀/ })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /客户：塔斯汀/ }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: /客户：塔斯汀/ })).not.toBeInTheDocument()
+    })
+
+    rerender(<ResultPage {...props} initialContext={{ ...context }} />)
+    await act(async () => {
+      await new Promise((resolve) => window.setTimeout(resolve, 0))
+    })
+
+    expect(screen.queryByRole('button', { name: /客户：塔斯汀/ })).not.toBeInTheDocument()
+  })
+})
