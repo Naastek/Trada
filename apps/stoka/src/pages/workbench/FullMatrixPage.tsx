@@ -261,10 +261,10 @@ function statusLabel(status: MatrixCardStatus) {
 
 // 与服务端 statusFromCell 的折叠标准保持一致，图例气泡可见
 const LEGEND_DEFINITIONS: Array<{ status: MatrixCardStatus; standard: string }> = [
-  { status: 'ok', standard: '周期内逐日余量与期末余量都不为负，没有补货缺口和未处理预警。' },
-  { status: 'risk', standard: '出现补货缺口、未处理预警，或库存可撑天数偏低，需要跟进。' },
-  { status: 'critical', standard: '补货缺口或库存可撑天数已经接近断供，需要优先处理。' },
-  { status: 'missing', standard: '周期内任一天余量为负、期末余量为负，或库存已经耗尽。' },
+  { status: 'ok', standard: '周期内逐日余量与期末余量都不为负；若存在消耗速率，库存可撑超过 30 天，没有补货缺口和未处理预警。' },
+  { status: 'risk', standard: '出现补货缺口、未处理预警，或库存可撑 8-30 天，表示 30 天内可能断货，需要跟进。' },
+  { status: 'critical', standard: '补货缺口需要优先处理，或库存可撑 1-7 天，表示 7 天内可能断货。' },
+  { status: 'missing', standard: '周期内任一天余量为负、期末余量为负，或库存可撑 0 天及以下，表示已经耗尽或当天断货。' },
 ]
 
 function shortDate(date: string) {
