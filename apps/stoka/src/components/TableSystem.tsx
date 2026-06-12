@@ -1,7 +1,7 @@
 /* eslint-disable react-refresh/only-export-components */
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { ListFilter } from 'lucide-react'
+import { GripVertical, ListFilter, X } from 'lucide-react'
 import { ChoiceSelectMenu, type ChoiceSelectOption } from './ChoiceSelect'
 
 export type TableSortDirection = 'asc' | 'desc'
@@ -80,6 +80,38 @@ type FilterLayerPosition = {
 function sortStackFromTableSort(sort?: TableSortState | TableSortStack): TableSortStack {
   if (!sort) return []
   return Array.isArray(sort) ? sort : [sort]
+}
+
+function appendSortChipDragPreview(
+  event: DragEvent<HTMLButtonElement>,
+  priority: number,
+  label: string,
+  directionLabel: string,
+) {
+  if (!event.dataTransfer || typeof event.dataTransfer.setDragImage !== 'function') return
+  if (typeof document === 'undefined') return
+
+  const preview = document.createElement('div')
+  preview.className = 'table-sort-chip-drag-preview'
+
+  const priorityNode = document.createElement('span')
+  priorityNode.className = 'table-sort-chip-drag-preview__priority'
+  priorityNode.textContent = String(priority)
+
+  const labelNode = document.createElement('span')
+  labelNode.className = 'table-sort-chip-drag-preview__label'
+  labelNode.textContent = label
+
+  const directionNode = document.createElement('span')
+  directionNode.className = 'table-sort-chip-drag-preview__direction'
+  directionNode.textContent = directionLabel
+
+  preview.append(priorityNode, labelNode, directionNode)
+  document.body.append(preview)
+
+  const rect = event.currentTarget.getBoundingClientRect()
+  event.dataTransfer.setDragImage(preview, Math.min(92, Math.max(24, rect.width / 2)), Math.max(12, rect.height / 2))
+  window.setTimeout(() => preview.remove(), 0)
 }
 
 export const tableSystemClassNames = {
@@ -393,7 +425,17 @@ export function TableControlSummary({
   filters: TableFilterChip[]
 }) {
   const draggedSortIndexRef = useRef<number | null>(null)
+  const suppressSortClickRef = useRef(false)
+  const [draggingSortIndex, setDraggingSortIndex] = useState<number | null>(null)
+  const [sortDropTargetIndex, setSortDropTargetIndex] = useState<number | null>(null)
   const canDragSorts = Boolean(onSortReorder && sortChips && sortChips.length > 1)
+
+  const clearSortDragState = () => {
+    draggedSortIndexRef.current = null
+    suppressSortClickRef.current = false
+    setDraggingSortIndex(null)
+    setSortDropTargetIndex(null)
+  }
 
   return (
     <div className="table-control-summary">
@@ -404,32 +446,63 @@ export function TableControlSummary({
           return (
             <button
               aria-label={`排序优先级 ${index + 1} ${sortChip.label} ${directionLabel}，拖动调整顺序`}
-              className="table-state-chip table-state-chip--sort table-sort-chip"
+              className={[
+                'table-state-chip',
+                'table-state-chip--sort',
+                'table-sort-chip',
+                canDragSorts ? 'table-sort-chip--draggable' : undefined,
+                draggingSortIndex === index ? 'table-sort-chip--dragging' : undefined,
+                sortDropTargetIndex === index ? 'table-sort-chip--drop-target' : undefined,
+              ].filter(Boolean).join(' ')}
               draggable={canDragSorts}
               key={sortChip.key}
               title={canDragSorts ? '拖动调整排序优先级' : undefined}
               type="button"
-              onClick={sortChip.onClear}
-              onDragStart={() => {
+              onClick={(event) => {
+                if (suppressSortClickRef.current) {
+                  suppressSortClickRef.current = false
+                  event.preventDefault()
+                  return
+                }
+                sortChip.onClear?.()
+              }}
+              onDragStart={(event) => {
+                if (!canDragSorts) return
                 draggedSortIndexRef.current = index
+                suppressSortClickRef.current = true
+                setDraggingSortIndex(index)
+                if (event.dataTransfer) {
+                  event.dataTransfer.effectAllowed = 'move'
+                  event.dataTransfer.setData('text/plain', sortChip.key)
+                }
+                appendSortChipDragPreview(event, index + 1, sortChip.label, directionLabel)
+              }}
+              onDragEnter={() => {
+                if (!canDragSorts) return
+                if (draggedSortIndexRef.current === null || draggedSortIndexRef.current === index) return
+                setSortDropTargetIndex(index)
               }}
               onDragOver={(event) => {
                 if (!canDragSorts) return
                 event.preventDefault()
+                if (draggedSortIndexRef.current === null || draggedSortIndexRef.current === index) return
+                setSortDropTargetIndex(index)
               }}
               onDrop={(event) => {
                 if (!canDragSorts) return
                 event.preventDefault()
                 const fromIndex = draggedSortIndexRef.current
-                draggedSortIndexRef.current = null
+                clearSortDragState()
                 if (fromIndex === null || fromIndex === index) return
                 onSortReorder?.(fromIndex, index)
               }}
+              onDragEnd={clearSortDragState}
             >
+              {canDragSorts ? <GripVertical className="table-sort-chip__grip" size={14} strokeWidth={2} aria-hidden="true" /> : null}
               <span className="table-sort-chip__priority">{index + 1}</span>
-              {sortChip.label}
+              <span className="table-sort-chip__label">{sortChip.label}</span>
               <span className="table-sort-chip__direction">{directionLabel}</span>
-              {sortChip.onClear ? <span aria-hidden="true">×</span> : null}
+              {sortChip.onClear ? <X className="table-sort-chip__remove" size={13} strokeWidth={2.4} aria-hidden="true" /> : null}
             </button>
           )
         })

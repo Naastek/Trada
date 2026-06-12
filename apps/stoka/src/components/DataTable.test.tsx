@@ -254,7 +254,11 @@ describe('DataTable column controls', () => {
     expect(warehouseChip).toHaveAttribute('draggable', 'true')
 
     fireEvent.dragStart(quantityChip)
+    expect(quantityChip).toHaveClass('table-sort-chip--dragging')
+
     fireEvent.dragOver(warehouseChip)
+    expect(warehouseChip).toHaveClass('table-sort-chip--drop-target')
+
     fireEvent.drop(warehouseChip)
 
     expect(screen.getByRole('button', { name: '排序优先级 1 数量 降序，拖动调整顺序' })).toBeInTheDocument()
@@ -263,5 +267,40 @@ describe('DataTable column controls', () => {
     await user.click(within(screen.getByRole('columnheader', { name: /产品/ })).getByRole('button', { name: '产品' }))
 
     expect(screen.getByRole('button', { name: '排序优先级 3 产品 升序，拖动调整顺序' })).toBeInTheDocument()
+  })
+
+  it('keeps sort chips removable after a drag gesture ends', async () => {
+    const user = userEvent.setup()
+
+    function Host() {
+      const [sorts, setSorts] = useState([
+        { field: 'warehouse', direction: 'asc' as const },
+        { field: 'quantity', direction: 'desc' as const },
+      ])
+
+      return (
+        <TableControlSummary
+          sortLabel="仓库升序 > 数量降序"
+          sortChips={sorts.map((sort) => ({
+            key: sort.field,
+            label: sort.field === 'warehouse' ? '仓库' : '数量',
+            direction: sort.direction,
+            onClear: () => setSorts((current) => current.filter((item) => item.field !== sort.field)),
+          }))}
+          onSortReorder={(fromIndex, toIndex) => setSorts((current) => moveTableSort(current, fromIndex, toIndex))}
+          filters={[]}
+        />
+      )
+    }
+
+    render(<Host />)
+
+    const quantityChip = screen.getByRole('button', { name: '排序优先级 2 数量 降序，拖动调整顺序' })
+    fireEvent.dragStart(quantityChip)
+    fireEvent.dragEnd(quantityChip)
+
+    await user.click(quantityChip)
+
+    expect(screen.queryByRole('button', { name: /数量 降序/ })).not.toBeInTheDocument()
   })
 })
