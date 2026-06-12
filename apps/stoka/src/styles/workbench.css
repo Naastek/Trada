@@ -609,33 +609,17 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  padding: 0;
+  font-size: inherit;
+  line-height: 1.2;
 }
 
-.full-matrix-legend__tooltip {
-  position: absolute;
-  right: 0;
-  bottom: calc(100% + 8px);
-  z-index: 8;
-  width: min(280px, 72vw);
-  padding: 8px 10px;
-  border: 1px solid var(--color-border-medium);
-  border-radius: 6px;
-  background: var(--color-surface);
-  box-shadow: var(--shadow-panel);
-  color: var(--color-text-secondary);
-  font-size: 12px;
-  line-height: 1.4;
-  text-align: left;
-  opacity: 0;
-  pointer-events: none;
-  transform: translateY(2px);
-  transition: opacity 120ms ease, transform 120ms ease;
-}
-
-.full-matrix-legend__item:hover .full-matrix-legend__tooltip,
-.full-matrix-legend__item:focus-visible .full-matrix-legend__tooltip {
-  opacity: 1;
-  transform: translateY(0);
+.full-matrix-legend__item:hover,
+.full-matrix-legend__item:focus-visible {
+  color: var(--color-heading);
 }
 
 .full-matrix-legend__swatch {
@@ -674,7 +658,7 @@
 
 .full-matrix-table {
   width: 100%;
-  min-width: 980px;
+  min-width: 900px;
   border-collapse: separate;
   border-spacing: 0;
 }
@@ -691,7 +675,7 @@
   position: sticky;
   top: 0;
   z-index: 2;
-  min-width: 116px;
+  min-width: 112px;
   background: var(--color-surface-alt);
   color: var(--color-text-secondary);
   font-size: 12px;
@@ -772,14 +756,14 @@
 
 .full-matrix-sticky--identity {
   left: 0;
-  width: 150px;
-  min-width: 150px;
+  width: 118px;
+  min-width: 118px;
 }
 
 .full-matrix-sticky--warehouse {
-  left: 150px;
-  width: 126px;
-  min-width: 126px;
+  left: 118px;
+  width: 112px;
+  min-width: 112px;
 }
 
 .full-matrix-table thead th span:not(.full-matrix-week-badge):not(.full-matrix-period-date-label),
@@ -926,6 +910,33 @@
   font-size: 11px;
   font-weight: 750;
   line-height: 1.2;
+}
+
+.full-matrix-cell--missing .full-matrix-cell__stockout {
+  color: var(--coverage-missing-fg);
+}
+
+.full-matrix-legend-detail {
+  display: grid;
+  gap: 10px;
+}
+
+.full-matrix-legend-detail__item {
+  display: grid;
+  grid-template-columns: auto 58px minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--color-border-panel);
+  border-radius: 8px;
+  background: var(--color-surface-subtle);
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.full-matrix-legend-detail__item strong {
+  color: var(--color-heading);
 }
 
 .full-matrix-drawer-note {

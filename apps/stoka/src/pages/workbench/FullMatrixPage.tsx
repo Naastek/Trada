@@ -260,10 +260,10 @@ function statusLabel(status: MatrixCardStatus) {
 
 // 与服务端 statusFromCell 的折叠标准保持一致，悬停图例可见
 const LEGEND_DEFINITIONS: Array<{ status: MatrixCardStatus; standard: string }> = [
-  { status: 'ok', standard: '周期内逐日余量与期末余量都不为负，没有缺口和未处理预警，库存可撑超过 30 天（或暂无消耗数据）。' },
-  { status: 'risk', standard: '存在 P2/P3 级补货缺口或预警，或库存可撑天数不足 30 天。' },
-  { status: 'critical', standard: '存在 P1 级补货缺口，或库存可撑天数不足 7 天。' },
-  { status: 'missing', standard: '周期内任一天余量为负（含到货晚于出库的透支）、P0 级缺口，或库存已耗尽。' },
+  { status: 'ok', standard: '周期内逐日余量与期末余量都不为负，没有补货缺口和未处理预警。' },
+  { status: 'risk', standard: '出现补货缺口、未处理预警，或库存可撑天数偏低，需要跟进。' },
+  { status: 'critical', standard: '补货缺口或库存可撑天数已经接近断供，需要优先处理。' },
+  { status: 'missing', standard: '周期内任一天余量为负、期末余量为负，或库存已经耗尽。' },
 ]
 
 function shortDate(date: string) {
@@ -348,6 +348,7 @@ export function FullMatrixPage({
   const [warehouseIds, setWarehouseIds] = useState<string[]>([])
   const [selected, setSelected] = useState<{ row: FullMatrixRow; cell: FullMatrixCell } | null>(null)
   const [summaryDrawer, setSummaryDrawer] = useState<SummaryDrawerState | null>(null)
+  const [legendDrawerOpen, setLegendDrawerOpen] = useState(false)
   const [detail, setDetail] = useState<FullMatrixDetailResponse | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState('')
@@ -570,13 +571,18 @@ export function FullMatrixPage({
         {!loading && !error && rows.length > 0 ? (
           <div className="full-matrix-board" id="full-matrix-board">
             <div className="full-matrix-legend">
-              <span className="full-matrix-legend__items" role="img" aria-label="颜色说明">
-                {LEGEND_DEFINITIONS.map(({ status, standard }) => (
-                  <span key={status} className="full-matrix-legend__item" tabIndex={0} aria-label={`${statusLabel(status)}：${standard}`}>
+              <span className="full-matrix-legend__items" role="group" aria-label="颜色说明">
+                {LEGEND_DEFINITIONS.map(({ status }) => (
+                  <button
+                    key={status}
+                    className="full-matrix-legend__item"
+                    type="button"
+                    aria-label={`${statusLabel(status)}：查看颜色说明`}
+                    onClick={() => setLegendDrawerOpen(true)}
+                  >
                     <i className={`full-matrix-legend__swatch full-matrix-legend__swatch--${status}`} aria-hidden="true" />
                     {statusLabel(status)}
-                    <span className="full-matrix-legend__tooltip" role="tooltip">{standard}</span>
-                  </span>
+                  </button>
                 ))}
               </span>
             </div>
@@ -835,6 +841,21 @@ export function FullMatrixPage({
             </div>
           </div>
         ) : null}
+      </DrillDrawer>
+      <DrillDrawer
+        open={legendDrawerOpen}
+        title="颜色说明"
+        onClose={() => setLegendDrawerOpen(false)}
+      >
+        <div className="full-matrix-legend-detail">
+          {LEGEND_DEFINITIONS.map(({ status, standard }) => (
+            <div key={status} className="full-matrix-legend-detail__item">
+              <i className={`full-matrix-legend__swatch full-matrix-legend__swatch--${status}`} aria-hidden="true" />
+              <strong>{statusLabel(status)}</strong>
+              <span>{standard}</span>
+            </div>
+          ))}
+        </div>
       </DrillDrawer>
     </Page>
   )

@@ -225,7 +225,7 @@ describe('FullMatrixPage', () => {
     expect(matrixCell).not.toHaveTextContent('期末余量')
     expect(matrixCell).not.toHaveTextContent('预警')
 
-    const legend = screen.getByRole('img', { name: '颜色说明' })
+    const legend = screen.getByRole('group', { name: '颜色说明' })
     expect(within(legend).getAllByText(/没问题|风险|高风险|断供/)).toHaveLength(4)
     expect(legend).toHaveTextContent('没问题')
     expect(legend).toHaveTextContent('风险')
@@ -234,6 +234,31 @@ describe('FullMatrixPage', () => {
     expect(legend).not.toHaveTextContent('稳')
     expect(legend).not.toHaveTextContent('关注')
     expect(legend).not.toHaveTextContent('无变化')
+  })
+
+  it('opens all status explanations from the legend without P-level labels', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(matrixResponse))
+
+    render(
+      <FullMatrixPage
+        data={data}
+        onOpenShortage={vi.fn()}
+        onOpenTrend={vi.fn()}
+      />,
+    )
+
+    await screen.findByRole('table', { name: '全盘透视矩阵' })
+    await user.click(within(screen.getByRole('group', { name: '颜色说明' })).getByRole('button', { name: '风险：查看颜色说明' }))
+
+    const drawer = await screen.findByRole('dialog', { name: '颜色说明' })
+    expect(within(drawer).getByText('没问题')).toBeInTheDocument()
+    expect(within(drawer).getByText('风险')).toBeInTheDocument()
+    expect(within(drawer).getByText('高风险')).toBeInTheDocument()
+    expect(within(drawer).getByText('断供')).toBeInTheDocument()
+    expect(drawer).toHaveTextContent('逐日余量')
+    expect(drawer).toHaveTextContent('补货缺口')
+    expect(drawer).not.toHaveTextContent(/P[0-3]/)
   })
 
   it('maps backend matrix states into four visible card colors', async () => {
