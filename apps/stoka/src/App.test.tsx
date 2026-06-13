@@ -944,6 +944,42 @@ describe('App account management', () => {
     expect(screen.getByRole('button', { name: '打开手机菜单' })).toBeInTheDocument()
   })
 
+  it('keeps the sidebar collapse control centered and visually simple', async () => {
+    window.localStorage.setItem('stoka:sidebar', 'collapsed')
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+
+      if (url === '/api/me') {
+        return jsonResponse({ user: adminUser })
+      }
+
+      return rowsResponse()
+    })
+
+    render(<App />)
+
+    const expandButton = await screen.findByRole('button', { name: '展开导航' })
+    expect(expandButton).toHaveClass('sidebar-collapse-button')
+    expect(expandButton.querySelector('svg')).toHaveClass('lucide-chevron-right')
+    expect(appSource).toContain('SidebarCollapseButton')
+    expect(appSource).not.toContain('ChevronLeft')
+    expect(appSource).not.toContain('ChevronRight')
+
+    await userEvent.click(expandButton)
+
+    const collapseButton = screen.getByRole('button', { name: '收起导航' })
+    expect(collapseButton).toHaveClass('sidebar-collapse-button')
+    expect(collapseButton.querySelector('svg')).toHaveClass('lucide-chevron-left')
+
+    expect(appStyles).toContain('.sidebar-collapse-button')
+    expect(appStyles).toContain('width: 34px;')
+    expect(appStyles).toContain('height: 34px;')
+    expect(appStyles).toContain('.app-shell--collapsed .brand-row')
+    expect(appStyles).toContain('grid-template-columns: 1fr;')
+    expect(appStyles).toContain('justify-items: center;')
+    expect(appStyles).toContain('place-self: center;')
+  })
+
   it('keeps the desktop sidebar navigation scrollbar hidden until the user scrolls', () => {
     expect(appStyles).toContain('scrollbar-width: none;')
     expect(appStyles).toContain('scrollbar-color: transparent transparent;')
@@ -1292,7 +1328,7 @@ describe('App account management', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '本周有 1 个缺口组合需要处理' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '本周有 1 个缺口组合需要处理' })).toBeInTheDocument()
     expect(screen.getByText('待安排 120 吨，最早 2026/05/08 前入仓。')).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: /未处理预警/ }))

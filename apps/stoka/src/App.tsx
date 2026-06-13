@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { LogOut, Menu, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
+import { LogOut, Menu, X } from 'lucide-react'
 import { User, ThemeMode } from './types'
 import { navGroups, defaultActiveViewForRole, APP_SWITCH_OPTIONS, canAccessNavItem, canAccessView, readStoredActiveView, writeStoredActiveView, readStoredTheme, writeStoredTheme } from './navigation'
 import { requestErrorStatus, requestErrorMessage, requestJson, revokePassAuthSession } from './api/client'
@@ -14,7 +14,7 @@ import { PlanModelSelector } from './components/PlanModelSelector'
 import { ContentRefreshTransition } from './components/ContentRefreshTransition'
 import { Modal, ModalActions } from '@trada/ui/surfaces'
 import { ButtonLink, IconButton } from '@trada/ui/controls'
-import { AppSwitchMenu, PermissionDebugFloatingNotice as PermissionDebugNotice } from '@trada/ui/shell'
+import { AppSwitchMenu, PermissionDebugFloatingNotice as PermissionDebugNotice, SidebarCollapseButton } from '@trada/ui/shell'
 import { DEFAULT_PLAN_MODEL, normalizePlanModel, type PlanModel } from './planModel'
 
 const CoverageBoardPage = lazy(() =>
@@ -444,11 +444,9 @@ export function AppShell({
             <strong>Stoka</strong>
             <span>Supply Plan</span>
           </div>
-          <IconButton
-            icon={sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
-            label={sidebarCollapsed ? '展开导航' : '收起导航'}
-            light={false}
-            onClick={() => setSidebarCollapsed((value) => !value)}
+          <SidebarCollapseButton
+            collapsed={sidebarCollapsed}
+            onToggle={() => setSidebarCollapsed((value) => !value)}
           />
         </div>
         <nav

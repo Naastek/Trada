@@ -1,10 +1,41 @@
 import type { ReactNode } from 'react'
-import { ArrowLeftRight, ChevronDown, LogOut } from 'lucide-react'
+import { ArrowLeftRight, ChevronDown, ChevronLeft, ChevronRight, LogOut } from 'lucide-react'
 import type { TradaAppSwitchOption } from './appSwitch'
 import { TRADA_THEME_OPTIONS, type ThemeMode } from './theme'
 import { Button } from './controls'
 
 export type AppSwitchMenuOption = TradaAppSwitchOption & { current: boolean }
+
+/** 侧栏折叠按钮：所有桌面软件共用同一套 chevron 图标、class 和可访问标签。 */
+export function SidebarCollapseButton({
+  collapsed,
+  collapseLabel = '收起导航',
+  expandLabel = '展开导航',
+  onToggle,
+}: {
+  collapsed: boolean
+  collapseLabel?: string
+  expandLabel?: string
+  onToggle: () => void
+}) {
+  const label = collapsed ? expandLabel : collapseLabel
+
+  return (
+    <button
+      aria-label={label}
+      className="icon-button sidebar-collapse-button"
+      title={label}
+      type="button"
+      onClick={onToggle}
+    >
+      {collapsed ? (
+        <ChevronRight aria-hidden="true" size={16} />
+      ) : (
+        <ChevronLeft aria-hidden="true" size={16} />
+      )}
+    </button>
+  )
+}
 
 /** Sidebar 软件切换菜单：FormDesk / Stoka / PassAuth 跳转。两个 app 共用一致的折叠菜单结构。 */
 export function AppSwitchMenu({

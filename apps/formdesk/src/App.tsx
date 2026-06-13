@@ -11,8 +11,6 @@ import {
   Menu,
   Minus,
   Package,
-  PanelLeftClose,
-  PanelLeftOpen,
   Pencil,
   Plus,
   ScrollText,
@@ -31,7 +29,7 @@ import {
   type ThemeMode,
 } from '@trada/ui/theme'
 import { IconButton } from '@trada/ui/controls'
-import { AppSwitchMenu, PermissionDebugFloatingNotice as PermissionDebugNotice, ThemeChoiceGroup } from '@trada/ui/shell'
+import { AppSwitchMenu, PermissionDebugFloatingNotice as PermissionDebugNotice, SidebarCollapseButton, ThemeChoiceGroup } from '@trada/ui/shell'
 import { AccessDeniedScreen as SharedAccessDeniedScreen, PassAuthRedirectScreen as SharedPassAuthRedirectScreen } from '@trada/ui/authScreens'
 
 import { recognizeDraftFromRawInput } from '../shared/autoFill'
@@ -1111,18 +1109,12 @@ function Sidebar({
           <strong>{APP_NAME}</strong>
           <span>Document Desk</span>
         </div>
-        <button
-          aria-label={collapsed ? '展开菜单' : '折叠菜单'}
-          className="icon-button sidebar-toggle"
-          onClick={onToggle}
-          type="button"
-        >
-          {collapsed ? (
-            <PanelLeftOpen aria-hidden="true" size={16} />
-          ) : (
-            <PanelLeftClose aria-hidden="true" size={16} />
-          )}
-        </button>
+        <SidebarCollapseButton
+          collapsed={collapsed}
+          collapseLabel="折叠菜单"
+          expandLabel="展开菜单"
+          onToggle={onToggle}
+        />
       </div>
       <nav aria-label="主导航" className="nav-list sidebar-main-nav">
         {renderItem(mainNavItems[0])}

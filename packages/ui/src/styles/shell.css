@@ -274,6 +274,27 @@
   border-color: var(--color-border-medium);
 }
 
+.sidebar-collapse-button {
+  width: 34px;
+  height: 34px;
+  place-self: center end;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--color-sidebar-text) 8%, transparent);
+  color: var(--color-sidebar-text);
+  cursor: pointer;
+}
+
+.sidebar-collapse-button:hover,
+.sidebar-collapse-button:focus-visible {
+  background: color-mix(in srgb, var(--color-sidebar-text) 14%, transparent);
+  border-color: color-mix(in srgb, var(--color-sidebar-text) 16%, transparent);
+}
+
+.sidebar-collapse-button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-sidebar-text) 28%, transparent);
+}
+
 .main-area {
   min-width: 0;
 }

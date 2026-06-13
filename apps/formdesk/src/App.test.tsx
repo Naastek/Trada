@@ -13,6 +13,8 @@ import { applyAutomaticSigningLayers } from '../shared/signingLayers'
 import type { BootstrapPayload, SignatureLayer, SignatureLayerState } from '../shared/types'
 
 const appStyles = readFileSync(resolve(__dirname, 'App.css'), 'utf8')
+const appSource = readFileSync(resolve(__dirname, 'App.tsx'), 'utf8')
+const sharedShellStyles = readFileSync(resolve(__dirname, '../../../packages/ui/src/styles/shell.css'), 'utf8')
 
 const bootstrap: BootstrapPayload = {
   currentUser: {
@@ -832,18 +834,38 @@ describe('App', () => {
     expect(screen.getByLabelText('负责人签字')).toHaveValue('陈经理')
     expect(screen.getByLabelText('联系电话')).toHaveValue('13800000000')
     expect(appStyles).toContain('.draft-raw-panel .panel-heading')
-    expect(appStyles).toContain('grid-template-columns: minmax(118px, 0.44fr) auto;')
-    expect(appStyles).toContain('justify-self: center;')
+    expect(appStyles).toContain('grid-template-columns: minmax(260px, 0.36fr) minmax(500px, 1fr);')
+    expect(appStyles).toContain('grid-template-columns: minmax(0, 1fr) auto;')
+    expect(appStyles).toContain('justify-self: start;')
     expect(appStyles).toContain('.recognition-action-stack')
-    expect(appStyles).toContain('grid-template-columns: minmax(118px, 1fr);')
-    expect(appStyles).toContain('grid-template-rows: repeat(2, minmax(32px, 1fr));')
-    expect(appStyles).toContain('grid-template-columns: minmax(84px, 1fr);')
-    expect(appStyles).toContain('grid-template-rows: repeat(2, minmax(30px, auto));')
+    expect(appStyles).toContain('grid-template-columns: repeat(2, minmax(118px, 1fr));')
+    expect(appStyles).toContain('grid-template-rows: minmax(34px, auto);')
+    expect(appStyles).toContain('grid-template-columns: repeat(2, minmax(0, 1fr));')
     expect(appStyles).not.toContain('grid-template-columns: repeat(2, minmax(76px, 1fr));')
+    expect(appStyles).toContain('container: draft-workspace / inline-size;')
+    expect(appStyles).toContain('@container draft-workspace (max-width: 780px)')
+    expect(appStyles).toContain('@container draft-raw-panel (max-width: 640px)')
+    expect(appStyles).not.toContain('@container draft-workspace (max-width: 1320px)')
 
-    await userEvent.click(screen.getByRole('button', { name: '折叠菜单' }))
+    const collapseButton = screen.getByRole('button', { name: '折叠菜单' })
+    expect(collapseButton).toHaveClass('sidebar-collapse-button')
+    expect(collapseButton.querySelector('svg')).toHaveClass('lucide-chevron-left')
+    expect(appSource).toContain('SidebarCollapseButton')
+    expect(appSource).not.toContain('PanelLeftClose')
+    expect(appSource).not.toContain('PanelLeftOpen')
+    expect(sharedShellStyles).toContain('.sidebar-collapse-button')
+    expect(sharedShellStyles).toContain('width: 34px;')
+    expect(sharedShellStyles).toContain('height: 34px;')
+
+    await userEvent.click(collapseButton)
 
     expect(container.querySelector('.app-shell--sidebar-collapsed')).toBeInTheDocument()
+    const expandButton = screen.getByRole('button', { name: '展开菜单' })
+    expect(expandButton).toHaveClass('sidebar-collapse-button')
+    expect(expandButton.querySelector('svg')).toHaveClass('lucide-chevron-right')
+    expect(appStyles).toContain('.app-shell--sidebar-collapsed .sidebar-top')
+    expect(appStyles).toContain('grid-template-columns: 1fr;')
+    expect(appStyles).toContain('justify-items: center;')
   })
 
   it('uses compact automatic recognition controls with a visible recognize icon', async () => {
@@ -858,6 +880,19 @@ describe('App', () => {
     const recognizeButton = screen.getByRole('button', { name: '识别填入' })
     expect(recognizeButton.parentElement).toHaveClass('recognition-action-stack')
     expect(recognizeButton.firstElementChild?.tagName.toLowerCase()).toBe('svg')
+  })
+
+  it('keeps the draft workspace split until the narrow content breakpoint', () => {
+    expect(appStyles).toContain('grid-template-columns: minmax(260px, 0.36fr) minmax(500px, 1fr);')
+    expect(appStyles).toContain('@container draft-workspace (max-width: 780px)')
+    expect(appStyles).not.toContain('@container draft-workspace (max-width: 1320px)')
+    expect(appStyles).toContain('@container draft-raw-panel (max-width: 640px)')
+    expect(appStyles).toContain('container: draft-lines-panel / inline-size;')
+    expect(appStyles).toContain('@container draft-lines-panel (max-width: 640px)')
+    expect(appStyles).toContain('grid-template-columns: minmax(0, 1fr) auto;')
+    expect(appStyles).toContain('justify-self: start;')
+    expect(appStyles).toContain('grid-template-columns: repeat(2, minmax(118px, 1fr));')
+    expect(appStyles).toContain('grid-template-rows: minmax(34px, auto);')
   })
 
   it('keeps nested work areas as sections or rows instead of cards', () => {

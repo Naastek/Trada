@@ -617,12 +617,13 @@ button {
   min-height: 34px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
+  align-items: center;
   gap: 8px;
 }
 
 .app-shell--sidebar-collapsed .sidebar-top {
-  justify-content: center;
+  grid-template-columns: 1fr;
+  justify-items: center;
 }
 
 .brand-block {
@@ -642,15 +643,14 @@ button {
   font-size: 12px;
 }
 
-.sidebar-toggle {
+.sidebar-top > .sidebar-collapse-button {
   grid-column: 2;
   grid-row: 1;
-  flex: 0 0 auto;
-  width: 42px;
 }
 
-.app-shell--sidebar-collapsed .sidebar-toggle {
-  width: 48px;
+.app-shell--sidebar-collapsed .sidebar-collapse-button {
+  grid-column: 1;
+  place-self: center;
 }
 
 .nav-list {
@@ -870,7 +870,7 @@ button {
   gap: 2px;
 }
 
-.icon-button {
+.icon-button:not(.sidebar-collapse-button) {
   width: 30px;
   height: 30px;
   display: grid;
@@ -920,6 +920,10 @@ button {
 .workspace {
   min-height: 100vh;
   padding: 18px 20px 22px;
+}
+
+.workspace--draft {
+  container: draft-workspace / inline-size;
 }
 
 .workspace-header {
@@ -987,7 +991,7 @@ button {
 }
 
 .draft-top {
-  grid-template-columns: minmax(300px, 0.42fr) minmax(0, 1fr);
+  grid-template-columns: minmax(260px, 0.36fr) minmax(500px, 1fr);
   align-items: stretch;
   width: 100%;
   max-width: 100%;
@@ -1008,8 +1012,13 @@ button {
 }
 
 .draft-raw-panel {
+  container: draft-raw-panel / inline-size;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
+}
+
+.draft-lines-panel {
+  container: draft-lines-panel / inline-size;
 }
 
 .panel {
@@ -1045,6 +1054,7 @@ button {
 }
 
 .panel-heading__actions {
+  min-width: 0;
   display: inline-flex;
   flex-wrap: wrap;
   justify-content: flex-end;
@@ -1053,20 +1063,20 @@ button {
 
 .draft-raw-panel .panel-heading {
   display: grid;
-  grid-template-columns: minmax(118px, 0.44fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
 }
 
 .draft-raw-panel .panel-heading h2 {
-  justify-self: center;
-  text-align: center;
+  justify-self: start;
+  text-align: left;
 }
 
 .draft-raw-panel .panel-heading__actions {
-  display: grid;
-  grid-template-columns: minmax(88px, auto) minmax(118px, auto);
-  align-items: stretch;
+  display: flex;
+  align-items: center;
   justify-content: end;
+  gap: 8px;
 }
 
 .panel-heading__actions .secondary-button {
@@ -1078,23 +1088,25 @@ button {
 
 .recognition-action-stack {
   display: grid;
-  grid-template-columns: minmax(118px, 1fr);
-  grid-template-rows: repeat(2, minmax(32px, 1fr));
+  grid-template-columns: repeat(2, minmax(118px, 1fr));
+  grid-template-rows: minmax(34px, auto);
   gap: 6px;
-  min-width: 118px;
+  min-width: 0;
 }
 
 .recognition-action-stack .secondary-button {
-  min-height: 32px;
+  min-width: 0;
+  min-height: 34px;
   width: 100%;
 }
 
 .recognition-mode-switch {
   display: inline-grid;
-  grid-template-columns: minmax(84px, 1fr);
-  grid-template-rows: repeat(2, minmax(30px, auto));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: minmax(34px, auto);
   gap: 2px;
-  min-width: 88px;
+  width: 180px;
+  min-width: 0;
   padding: 3px;
   border: 1px solid var(--color-border-subtle);
   border-radius: 8px;
@@ -1102,7 +1114,7 @@ button {
 }
 
 .recognition-mode-switch__button {
-  min-height: 30px;
+  min-height: 34px;
   border: 0;
   border-radius: 6px;
   background: transparent;
@@ -2167,7 +2179,7 @@ button {
   }
 
   .draft-top {
-    grid-template-columns: minmax(280px, 0.4fr) minmax(0, 1fr);
+    grid-template-columns: minmax(260px, 0.36fr) minmax(500px, 1fr);
   }
 
   .form-grid--document {
@@ -2180,7 +2192,6 @@ button {
 }
 
 @media (max-width: 1120px) {
-  .draft-top,
   .settings-layout,
   .settings-layout--records {
     grid-template-columns: 1fr;
@@ -2199,6 +2210,65 @@ button {
   .signing-workspace,
   .signature-adjustments {
     grid-template-columns: 1fr;
+  }
+}
+
+@container draft-workspace (max-width: 780px) {
+  .draft-top {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container draft-raw-panel (max-width: 640px) {
+  .draft-raw-panel .panel-heading {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: stretch;
+  }
+
+  .draft-raw-panel .panel-heading h2 {
+    justify-self: start;
+    text-align: left;
+  }
+
+  .draft-raw-panel .panel-heading__actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-content: stretch;
+  }
+
+  .recognition-mode-switch {
+    width: 100%;
+  }
+
+  .recognition-action-stack {
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: minmax(34px, auto);
+  }
+}
+
+@container draft-lines-panel (max-width: 640px) {
+  .line-item__summary,
+  .line-item__summary--multi {
+    min-height: 0;
+    grid-template-columns: minmax(0, 1fr) 32px;
+    gap: 6px;
+  }
+
+  .line-item__summary strong,
+  .line-item__summary-main {
+    grid-column: 1;
+  }
+
+  .line-item__summary span:not(.line-item__summary-main) {
+    display: none;
+  }
+
+  .line-item__toggle {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: center;
   }
 }
 

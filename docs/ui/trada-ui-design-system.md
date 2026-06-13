@@ -174,7 +174,7 @@ Stoka 标准业务表格统一使用 `apps/stoka/src/components/TableSystem.tsx`
   - `@trada/ui/form`：`Field` / `SelectField` / `DateInput`、`FormGrid`（`variant: default | compact | filters`）、`FilterGrid`、`FormSummary`（`tone: plain | stats | errors`）、`FormActions`（`inline`）。
   - `@trada/ui/layout`：`Stack`（`compact`）、`PageActions`、`RowActions`、`TableActions`、`ChipList` / `Chip`。
   - `@trada/ui/surfaces`：`Page`（workspace 头部）、`Panel` / `CollapsiblePanel`、`Modal` / `ModalActions`。
-  - `@trada/ui/shell`：`AppSwitchMenu`（软件切换菜单）、`ThemeChoiceGroup`（账号级主题切换）、`PermissionDebugFloatingNotice`（模拟账号提示条）。
+  - `@trada/ui/shell`：`AppSwitchMenu`（软件切换菜单）、`SidebarCollapseButton`（统一侧栏折叠按钮）、`ThemeChoiceGroup`（账号级主题切换）、`PermissionDebugFloatingNotice`（模拟账号提示条）。
   - `@trada/ui/authScreens`：`PassAuthRedirectScreen` / `AccessDeniedScreen`。
   - `@trada/ui/choiceSelect`、`@trada/ui/motion`、`@trada/ui/theme`、`@trada/ui/appSwitch`：既有共享实现。
   - 基础 CSS：`@trada/ui/styles.css`（聚合 `styles/foundation.css` 设计 token/主题/控件/字段/登录、`styles/components.css` 面板/表单/弹窗/主题切换/文字动作、`styles/shell.css` 侧栏/导航/软件切换/移动菜单/模拟提示）。各应用入口先引入 `@trada/ui/motion.css`，再 `@import '@trada/ui/styles.css'`，最后叠加本应用样式。
