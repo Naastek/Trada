@@ -60,7 +60,12 @@ function numberField(value: unknown, fallback = 0): number {
   return parsed
 }
 
-export async function upsertInventory(pool: Queryable, userId: string | undefined, input: Record<string, unknown>) {
+export async function upsertInventory(
+  pool: Queryable,
+  userId: string | undefined,
+  input: Record<string, unknown>,
+  options: { skipOperationLog?: boolean } = {},
+) {
   return withTransaction(pool, async (client) => {
     const id = String(input.id || createId('INV'))
     const warehouseId = String(input.warehouseId)
@@ -139,7 +144,9 @@ export async function upsertInventory(pool: Queryable, userId: string | undefine
         payload.updateSource,
       ],
     )
-    await logOperation(client, { userId, actionType: 'upsert', objectType: 'inventory', objectId: id, newValue: payload })
+    if (!options.skipOperationLog) {
+      await logOperation(client, { userId, actionType: 'upsert', objectType: 'inventory', objectId: id, newValue: payload })
+    }
     return payload
   })
 }
@@ -169,7 +176,7 @@ export async function updateInventory(
       : input.balanceDate,
     updateSource: input.updateSource ?? oldValue.update_source,
     status: input.status ?? oldValue.status,
-  })
+  }, { skipOperationLog: true })
   await logOperation(pool, {
     userId,
     actionType: 'update',

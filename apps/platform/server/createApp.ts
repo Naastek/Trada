@@ -1063,7 +1063,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
         customerIds: stringArrayField(payload, 'customerIds'),
         actorAuthUserId: actor.id,
         actorUsername: actor.username,
-        actorDisplayName: actor.username,
+        actorDisplayName: actor.displayName.trim() || actor.username,
       },
     )
 
@@ -1091,7 +1091,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     const stoka = await moduleAdminClient.setStokaRole(account.id, {
       actorAuthUserId: actor.id,
       actorUsername: actor.username,
-      actorDisplayName: actor.username,
+      actorDisplayName: actor.displayName.trim() || actor.username,
       role: stokaRoleField(payload, 'role'),
       status: stokaStatusField(payload, 'status'),
     })
@@ -1125,7 +1125,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
       customerIds: stringArrayField(payload, 'customerIds'),
       actorAuthUserId: actor.id,
       actorUsername: actor.username,
-      actorDisplayName: actor.username,
+      actorDisplayName: actor.displayName.trim() || actor.username,
     })
 
     response.json({ profile })

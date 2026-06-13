@@ -930,9 +930,10 @@ export interface PdfRendererDependencies {
   buildHtml?: (resolved: ResolvedDocumentDraft, side: ExportDocumentSide) => string
   concurrency?: number
   createWorkspace?: (side: ExportDocumentSide) => Promise<PdfWorkspace>
-  execFile?: (file: string, args: string[], options: { maxBuffer: number }) => Promise<unknown>
+  execFile?: (file: string, args: string[], options: { maxBuffer: number; timeout?: number }) => Promise<unknown>
   readFile?: (path: string) => Promise<Buffer>
   removeWorkspace?: (workspace: string) => Promise<void>
+  renderTimeoutMs?: number
   resolveChromeExecutable?: () => Promise<string>
   writeFile?: (path: string, data: string, encoding: BufferEncoding) => Promise<void>
 }
@@ -950,8 +951,9 @@ async function createChromeCliWorkspace(side: ExportDocumentSide): Promise<PdfWo
 class ChromeCliPdfRenderer implements PdfRenderer {
   private readonly buildHtml: (resolved: ResolvedDocumentDraft, side: ExportDocumentSide) => string
   private readonly concurrency: number
+  private readonly renderTimeoutMs: number
   private readonly createWorkspace: (side: ExportDocumentSide) => Promise<PdfWorkspace>
-  private readonly execFile: (file: string, args: string[], options: { maxBuffer: number }) => Promise<unknown>
+  private readonly execFile: (file: string, args: string[], options: { maxBuffer: number; timeout?: number }) => Promise<unknown>
   private readonly readFile: (path: string) => Promise<Buffer>
   private readonly removeWorkspace: (workspace: string) => Promise<void>
   private readonly resolveChromeExecutable: () => Promise<string>
@@ -965,6 +967,7 @@ class ChromeCliPdfRenderer implements PdfRenderer {
   constructor(dependencies: PdfRendererDependencies = {}) {
     this.buildHtml = dependencies.buildHtml ?? buildDocumentHtml
     this.concurrency = Math.max(1, Math.floor(dependencies.concurrency ?? 1))
+    this.renderTimeoutMs = Math.max(1_000, Math.floor(dependencies.renderTimeoutMs ?? 60_000))
     this.createWorkspace = dependencies.createWorkspace ?? createChromeCliWorkspace
     this.execFile = dependencies.execFile ?? execFileAsync
     this.readFile = dependencies.readFile ?? readFile
@@ -1073,7 +1076,7 @@ class ChromeCliPdfRenderer implements PdfRenderer {
           `--print-to-pdf=${paths.pdfPath}`,
           paths.htmlPath,
         ],
-        { maxBuffer: 10 * 1024 * 1024 },
+        { maxBuffer: 10 * 1024 * 1024, timeout: this.renderTimeoutMs },
       )
 
       return await this.readFile(paths.pdfPath)

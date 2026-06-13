@@ -80,12 +80,19 @@ function readNumber(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback
 }
 
+function safeSignatureImageUrl(value: unknown): string {
+  const url = String(value ?? '').trim()
+  // 签章/印章图片始终以内联 data:image URL 提供。拒绝 file://、http(s):// 等其它方案，
+  // 避免无头 Chrome 在渲染 PDF 时被诱导读取服务器本地文件或发起外部请求。
+  return url.startsWith('data:image/') ? url : ''
+}
+
 function normalizeLayer(layer: Partial<SignatureLayer>): SignatureLayer {
   return {
     id: String(layer.id ?? ''),
     kind: layer.kind === 'signature' ? 'signature' : 'stamp',
     name: String(layer.name ?? ''),
-    imageUrl: String(layer.imageUrl ?? ''),
+    imageUrl: safeSignatureImageUrl(layer.imageUrl),
     x: readNumber(layer.x, 0),
     y: readNumber(layer.y, 0),
     width: readNumber(layer.width, 120),

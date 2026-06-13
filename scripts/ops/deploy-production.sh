@@ -72,7 +72,12 @@ sudo systemctl restart formdesk
 cd '$remote_root/apps/stoka'
 sudo docker compose --env-file .env up -d --build
 cd '$remote_root'
+sudo cp -f /etc/nginx/sites-available/formdesk /etc/nginx/sites-available/formdesk.bak 2>/dev/null || true
 sudo cp docs/ops/nginx-trada-dual-app.conf /etc/nginx/sites-available/formdesk
-sudo nginx -t
+if ! sudo nginx -t; then
+  echo 'nginx config test failed; restoring previous config and aborting deploy' >&2
+  sudo cp -f /etc/nginx/sites-available/formdesk.bak /etc/nginx/sites-available/formdesk 2>/dev/null || true
+  exit 1
+fi
 sudo systemctl reload nginx
 "

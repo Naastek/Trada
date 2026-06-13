@@ -330,6 +330,13 @@ export function createBackupRoutes() {
          values ($1, $2, $3, $4, $5, 'imported', 'completed', $6, now(), '导入完成')`,
         [id, fileName, filePath, fileStats.size, checksum, request.currentUser?.id ?? null],
       )
+      await logOperation(request.pool, {
+        userId: request.currentUser?.id,
+        actionType: 'import',
+        objectType: 'backup',
+        objectId: id,
+        newValue: { fileName, fileSizeBytes: fileStats.size, checksum },
+      })
       response.status(201).json({ row: { id, fileName, filePath, fileSizeBytes: fileStats.size, checksum } })
     } catch (error) {
       next(error)
