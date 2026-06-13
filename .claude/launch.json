@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "stoka-web",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev:web", "--prefix", "apps/stoka"],
+      "port": 5175
+    },
+    {
+      "name": "formdesk-web",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev:web", "--prefix", "apps/formdesk"],
+      "port": 5174
+    }
+  ]
+}

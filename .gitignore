@@ -37,4 +37,5 @@ uploads/
 .codex-local/
 .private/
 .superpowers/
+.claude/settings.local.json
 .DS_Store
