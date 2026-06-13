@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ThemeMode, AppData, User } from '../../types'
-import { TRADA_THEME_OPTIONS } from '@trada/ui/theme'
+import { ThemeChoiceGroup } from '@trada/ui/shell'
 import { patchJson, putJson, requestJson } from '../../api/client'
 import { n, parameterLabel, valueText } from '../../utils/format'
 import { Button, ChoiceSelectControl, DataTable, Message, Page, Panel, Stack, TextAction } from '../../components/Primitives'
@@ -64,20 +64,7 @@ export function SystemSettingsPage({
                 <strong>主题</strong>
                 <small>主题会按当前账号保存。</small>
               </span>
-              <div className="theme-choice-group" role="group" aria-label="主题">
-                {TRADA_THEME_OPTIONS.map((option) => (
-                  <button
-                    key={option.mode}
-                    aria-pressed={theme === option.mode}
-                    className={theme === option.mode ? 'theme-choice theme-choice--active' : 'theme-choice'}
-                    type="button"
-                    onClick={() => onThemeChange(option.mode)}
-                  >
-                    <span aria-hidden="true" className={`theme-choice__swatch theme-choice__swatch--${option.mode}`} />
-                    <span>{option.label}</span>
-                  </button>
-                ))}
-              </div>
+              <ThemeChoiceGroup theme={theme} onThemeChange={onThemeChange} />
             </section>
             <label className="setting-row setting-row--wide">
               <span>

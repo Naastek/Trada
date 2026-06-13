@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
-import { ChoiceSelectField } from './ChoiceSelect'
+import { ChoiceSelectField } from '@trada/ui/choiceSelect'
 
 describe('ChoiceSelectField', () => {
   it('starts as a single-select menu and enables multi-select from the first row action', async () => {

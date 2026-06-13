@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { GripVertical, ListFilter, X } from 'lucide-react'
-import { ChoiceSelectMenu, type ChoiceSelectOption } from './ChoiceSelect'
+import { ChoiceSelectMenu, type ChoiceSelectOption } from '@trada/ui/choiceSelect'
 
 export type TableSortDirection = 'asc' | 'desc'
 

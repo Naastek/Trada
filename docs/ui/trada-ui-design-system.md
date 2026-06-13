@@ -163,15 +163,29 @@ Stoka 标准业务表格统一使用 `apps/stoka/src/components/TableSystem.tsx`
 - 每个可排序数据列都应提供 `sortField`，排序状态由页面业务逻辑持有，表格系统只负责统一呈现和交互；多条件排序使用同一排序栈，并在表格控制摘要中用可拖动排序芯片调整优先级。
 - 全盘透视矩阵、覆盖率周期矩阵这类非标准二维业务矩阵使用 `MatrixTable` 承载专用 `thead`/`tbody`，不要在页面内手写原生表格外壳；控件密度、圆角、横向滚动和状态色继续遵循本文规范。
 
-### 控件与表单组件
+### 共享组件库 `@trada/ui`
 
-Stoka 页面层统一通过 `components/Primitives` 使用以下共享控件，不在页面内手写 `primary-button`、`form-grid`、`row-actions` 等控件 class（`ControlSystemUsage` 测试锁定该约定，`ChoiceSelectUsage` 测试锁定不使用原生 `select`）：
+平台 UI 基元统一收口到 `@trada/ui`，FormDesk 和 Stoka 共用同一份实现，未来新软件也从这里取用，不在各应用内重复造同名组件或同名 CSS。
 
-- 按钮：`Button`（`variant: primary | secondary | danger | black`，默认 `type="button"`，图标走 `icon` 属性）、`IconButton`（必填 `label`，自动补 `aria-label` 和 `title`）、`TextAction`（表格内文字动作，`danger` 表示删除类）、`ButtonLink`（按钮外观的链接，用于登录跳转等导航动作）。
-- 表单脚手架：`FormGrid`（`<form>`，`variant: default | compact | filters`）、`FilterGrid`（非提交筛选区的 `<div>` 版本）、`FormSummary`（汇总条，`tone: plain | stats | errors`）、`FormActions`（动作行，`inline` 用于行内工具按钮）。
-- 布局容器：`Stack`（页面纵向节奏，`compact` 用于弹窗内）、`PageActions`（页头/面板动作组）、`RowActions`（表格行图标动作组）、`TableActions`（表格行文字动作组）、`ChipList` / `Chip`（大仓拆分、模板比例等短标签组）。
-- XLSX 导入：`useXlsxImport`（文件、预检、确认同步的状态和请求）+ `ImportForm`（文件选择、文件名摘要、预检统计、错误行、动作行的标准布局）。库存、计划分摊模板、船期安排、客户订单的导入弹窗都必须走这一套，流程固定为「下载模板 -> 选择文件 -> 预检 -> 确认同步」，确认动作必须有确认门槛。
-- 组件样例统一维护在 `pages/workbench/ComponentDemoPage.tsx`，新增共享控件时同步补充样例。
+边界：
+
+- **上移到 `@trada/ui`（业务无关）**：
+  - `@trada/ui/controls`：`Button`（`variant: primary | secondary | danger | black`，默认 `type="button"`，图标走 `icon` 属性）、`IconButton`（必填 `label`，自动补 `aria-label`/`title`）、`TextAction`（表格内文字动作，`danger` 表示删除类）、`ButtonLink`（按钮外观的导航链接）。
+  - `@trada/ui/form`：`Field` / `SelectField` / `DateInput`、`FormGrid`（`variant: default | compact | filters`）、`FilterGrid`、`FormSummary`（`tone: plain | stats | errors`）、`FormActions`（`inline`）。
+  - `@trada/ui/layout`：`Stack`（`compact`）、`PageActions`、`RowActions`、`TableActions`、`ChipList` / `Chip`。
+  - `@trada/ui/surfaces`：`Page`（workspace 头部）、`Panel` / `CollapsiblePanel`、`Modal` / `ModalActions`。
+  - `@trada/ui/shell`：`AppSwitchMenu`（软件切换菜单）、`ThemeChoiceGroup`（账号级主题切换）、`PermissionDebugFloatingNotice`（模拟账号提示条）。
+  - `@trada/ui/authScreens`：`PassAuthRedirectScreen` / `AccessDeniedScreen`。
+  - `@trada/ui/choiceSelect`、`@trada/ui/motion`、`@trada/ui/theme`、`@trada/ui/appSwitch`：既有共享实现。
+  - 基础 CSS：`@trada/ui/styles.css`（聚合 `styles/foundation.css` 设计 token/主题/控件/字段/登录、`styles/components.css` 面板/表单/弹窗/主题切换/文字动作、`styles/shell.css` 侧栏/导航/软件切换/移动菜单/模拟提示）。各应用入口先引入 `@trada/ui/motion.css`，再 `@import '@trada/ui/styles.css'`，最后叠加本应用样式。
+- **保留各应用本地（业务相关）**：Stoka 的 `TableSystem`/`DataTable`、覆盖率组件、`ImportFlow`、状态色与表格/工作台 CSS、业务页面；FormDesk 的 `DraftWorkbench`、`DocumentPreview`、签章系统、制单/设置业务 CSS。各应用的侧栏折叠修饰类与导航分组结构因导航模型不同而各自保留（Stoka 按业务域 `nav-group`，FormDesk 主导航+账号导航 `nav-separator`），但软件切换菜单、品牌折叠、底部用户区、移动菜单、模拟提示这些一致的壳层 chrome 走共享组件。
+
+页面层不在自己代码里手写 `primary-button`、`form-grid`、`row-actions` 等控件 class，统一用上述共享组件（Stoka 的 `ControlSystemUsage` 测试锁定该约定，`ChoiceSelectUsage` 测试锁定不使用原生 `select`）。Stoka 通过 `apps/stoka/src/components/Primitives.ts` 统一 re-export 共享基元；FormDesk 直接从 `@trada/ui/*` 取用。
+
+### 控件与导入流程
+
+- XLSX 导入：`useXlsxImport`（文件、预检、确认同步的状态和请求）+ `ImportForm`（文件选择、文件名摘要、预检统计、错误行、动作行的标准布局）。库存、计划分摊模板、船期安排、客户订单的导入弹窗都必须走这一套，流程固定为「下载模板 -> 选择文件 -> 预检 -> 确认同步」，确认动作必须有确认门槛。（当前实现在 `apps/stoka/`，是 Stoka 业务流程，未上移到 `@trada/ui`。）
+- 组件样例统一维护在 `apps/stoka/src/pages/workbench/ComponentDemoPage.tsx`，新增共享控件时同步补充样例。
 
 ### 动效系统
 

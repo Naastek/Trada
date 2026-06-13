@@ -20,10 +20,38 @@
       "types": "./src/choiceSelect.tsx",
       "default": "./src/choiceSelect.tsx"
     },
+    "./controls": {
+      "types": "./src/controls.tsx",
+      "default": "./src/controls.tsx"
+    },
+    "./layout": {
+      "types": "./src/layout.tsx",
+      "default": "./src/layout.tsx"
+    },
+    "./form": {
+      "types": "./src/form.tsx",
+      "default": "./src/form.tsx"
+    },
+    "./surfaces": {
+      "types": "./src/surfaces.tsx",
+      "default": "./src/surfaces.tsx"
+    },
+    "./shell": {
+      "types": "./src/shell.tsx",
+      "default": "./src/shell.tsx"
+    },
+    "./authScreens": {
+      "types": "./src/authScreens.tsx",
+      "default": "./src/authScreens.tsx"
+    },
     "./motion": {
       "types": "./src/motion.tsx",
       "default": "./src/motion.tsx"
     },
-    "./motion.css": "./src/motion.css"
+    "./motion.css": "./src/motion.css",
+    "./styles.css": "./src/styles.css",
+    "./styles/foundation.css": "./src/styles/foundation.css",
+    "./styles/components.css": "./src/styles/components.css",
+    "./styles/shell.css": "./src/styles/shell.css"
   }
 }

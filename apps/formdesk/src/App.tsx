@@ -1,6 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  ArrowLeftRight,
   BookUser,
   Building2,
   ChevronDown,
@@ -28,10 +27,12 @@ import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { ContentRefreshTransition } from '@trada/ui/motion'
 import {
   DEFAULT_THEME_MODE,
-  TRADA_THEME_OPTIONS,
   isTradaThemeMode,
   type ThemeMode,
 } from '@trada/ui/theme'
+import { IconButton } from '@trada/ui/controls'
+import { AppSwitchMenu, PermissionDebugFloatingNotice as PermissionDebugNotice, ThemeChoiceGroup } from '@trada/ui/shell'
+import { AccessDeniedScreen as SharedAccessDeniedScreen, PassAuthRedirectScreen as SharedPassAuthRedirectScreen } from '@trada/ui/authScreens'
 
 import { recognizeDraftFromRawInput } from '../shared/autoFill'
 import {
@@ -1061,51 +1062,11 @@ function viewLabel(view: ViewKey): string {
 }
 
 function PassAuthRedirectScreen() {
-  const loginUrl = '/login?next=/formdesk/'
-
-  useEffect(() => {
-    window.location.replace(loginUrl)
-  }, [loginUrl])
-
-  return (
-    <main className="login-shell">
-      <section className="login-panel" aria-labelledby="passauth-login-title">
-        <div>
-          <p className="eyebrow">{APP_NAME} 1.0</p>
-          <h1 id="passauth-login-title">PassAuth 登录</h1>
-        </div>
-        <p className="summary-copy">正在打开统一账号入口。</p>
-        <a className="primary-button" href={loginUrl}>
-          使用 PassAuth 登录
-        </a>
-        <div className="login-system-switcher" aria-label="选择登录系统">
-          <a className="login-system-option login-system-option--active" href="/login?next=/formdesk/">
-            FormDesk
-          </a>
-          <a className="login-system-option" href="/login?next=/stoka/">
-            Stoka
-          </a>
-        </div>
-      </section>
-    </main>
-  )
+  return <SharedPassAuthRedirectScreen eyebrow={`${APP_NAME} 1.0`} module="formdesk" />
 }
 
 function AccessDeniedScreen({ message }: { message: string }) {
-  return (
-    <main className="login-shell">
-      <section className="login-panel" aria-labelledby="access-denied-title">
-        <div>
-          <p className="eyebrow">{APP_NAME} 1.0</p>
-          <h1 id="access-denied-title">FormDesk access denied</h1>
-        </div>
-        <p className="inline-error">{message}</p>
-        <a className="secondary-button" href="/passauth/">
-          打开 PassAuth
-        </a>
-      </section>
-    </main>
-  )
+  return <SharedAccessDeniedScreen eyebrow={`${APP_NAME} 1.0`} heading="FormDesk access denied" message={message} />
 }
 
 function Sidebar({
@@ -1173,37 +1134,13 @@ function Sidebar({
           {renderItem(accountItem)}
         </nav>
       ) : null}
-      <details aria-hidden={collapsed ? 'true' : undefined} className="sidebar-app-switch">
-        <summary className="sidebar-app-switch__summary">
-          <span aria-hidden="true" className="sidebar-app-switch__icon">
-            <ArrowLeftRight size={15} />
-          </span>
-          <span className="sidebar-app-switch__label">切换软件</span>
-          <ChevronDown aria-hidden="true" className="sidebar-app-switch__chevron" size={15} />
-        </summary>
-        <div className="sidebar-app-switch__menu">
-          {APP_SWITCH_OPTIONS.map((option) => (
-            <a
-              aria-current={option.current ? 'page' : undefined}
-              className="sidebar-app-switch__option"
-              href={option.href}
-              key={option.key}
-              onClick={option.current ? (event) => event.preventDefault() : undefined}
-            >
-              <span className="sidebar-app-switch__option-name">{option.label}</span>
-              <span className="sidebar-app-switch__action">{option.description}</span>
-            </a>
-          ))}
-        </div>
-      </details>
+      <AppSwitchMenu options={APP_SWITCH_OPTIONS} collapsed={collapsed} />
       <div className="sidebar-footer">
         <div>
           <strong>{currentUser.name}</strong>
           <span>{currentUser.username}</span>
         </div>
-        <button aria-label="退出登录" className="icon-button" onClick={onLogout} type="button">
-          <LogOut aria-hidden="true" size={16} />
-        </button>
+        <IconButton icon={<LogOut aria-hidden="true" size={16} />} label="退出登录" light={false} onClick={onLogout} />
       </div>
     </aside>
   )
@@ -3972,29 +3909,7 @@ function AppSettingsWorkspace({
               <p className="muted">主题会按当前账号保存。</p>
             </div>
           </div>
-          <div className="theme-choice-group" role="group" aria-label="主题">
-            {TRADA_THEME_OPTIONS.map((option) => {
-              return (
-                <button
-                  key={option.mode}
-                  aria-pressed={themeMode === option.mode}
-                  className={
-                    themeMode === option.mode
-                      ? 'theme-choice theme-choice--active'
-                      : 'theme-choice'
-                  }
-                  onClick={() => onThemeModeChange(option.mode)}
-                  type="button"
-                >
-                  <span
-                    aria-hidden="true"
-                    className={`theme-choice__swatch theme-choice__swatch--${option.mode}`}
-                  />
-                  <span>{option.label}</span>
-                </button>
-              )
-            })}
-          </div>
+          <ThemeChoiceGroup theme={themeMode} onThemeChange={onThemeModeChange} />
         </section>
       </div>
     </section>
@@ -4154,21 +4069,12 @@ function PermissionDebugFloatingNotice({
   onExit: () => void
 }) {
   return (
-    <aside aria-live="polite" className="permission-debug-floating">
-      <div>
-        <strong>正在模拟：{permissionDebugAccountLabel(permissionDebug.target)}</strong>
-        <span>默认账号：{permissionDebugAccountLabel(permissionDebug.actor)}</span>
-      </div>
-      <button
-        className="secondary-button permission-debug-floating__exit"
-        disabled={isExiting}
-        onClick={onExit}
-        type="button"
-      >
-        <LogOut aria-hidden="true" size={14} />
-        <span>{isExiting ? '正在退出模拟' : '退出模拟并回到默认账号'}</span>
-      </button>
-    </aside>
+    <PermissionDebugNotice
+      title={`正在模拟：${permissionDebugAccountLabel(permissionDebug.target)}`}
+      subtitle={`默认账号：${permissionDebugAccountLabel(permissionDebug.actor)}`}
+      isExiting={isExiting}
+      onExit={onExit}
+    />
   )
 }
 

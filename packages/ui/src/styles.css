@@ -1,0 +1,5 @@
+/* Shared Trada UI base stylesheet. Import after @trada/ui/motion.css and before app CSS.
+   Provides design tokens, themes, controls, form/panel/modal surfaces and app-shell chrome. */
+@import './styles/foundation.css';
+@import './styles/components.css';
+@import './styles/shell.css';

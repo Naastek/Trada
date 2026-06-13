@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeftRight, ChevronDown, LogOut, Menu, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
+import { LogOut, Menu, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
 import { User, ThemeMode } from './types'
 import { navGroups, defaultActiveViewForRole, APP_SWITCH_OPTIONS, canAccessNavItem, canAccessView, readStoredActiveView, writeStoredActiveView, readStoredTheme, writeStoredTheme } from './navigation'
 import { requestErrorStatus, requestErrorMessage, requestJson, revokePassAuthSession } from './api/client'
@@ -12,8 +12,9 @@ import { STOKA_TOAST_EVENT, type ToastEventDetail } from './components/toastEven
 import { useToast } from './hooks/useToast'
 import { PlanModelSelector } from './components/PlanModelSelector'
 import { ContentRefreshTransition } from './components/ContentRefreshTransition'
-import { Modal, ModalActions } from './components/Modal'
-import { Button, ButtonLink, IconButton } from './components/Button'
+import { Modal, ModalActions } from '@trada/ui/surfaces'
+import { ButtonLink, IconButton } from '@trada/ui/controls'
+import { AppSwitchMenu, PermissionDebugFloatingNotice as PermissionDebugNotice } from '@trada/ui/shell'
 import { DEFAULT_PLAN_MODEL, normalizePlanModel, type PlanModel } from './planModel'
 
 const CoverageBoardPage = lazy(() =>
@@ -114,20 +115,12 @@ function PermissionDebugFloatingNotice({
   }
 
   return (
-    <aside aria-live="polite" className="permission-debug-floating">
-      <div>
-        <strong>正在模拟：{permissionDebugAccountLabel(permissionDebug.target)}</strong>
-        <span>默认账号：{permissionDebugAccountLabel(permissionDebug.actor)}</span>
-      </div>
-      <Button
-        className="permission-debug-floating__exit"
-        disabled={isExiting}
-        icon={<LogOut aria-hidden="true" size={14} />}
-        onClick={onExit}
-      >
-        <span>{isExiting ? '正在退出模拟' : '退出模拟并回到默认账号'}</span>
-      </Button>
-    </aside>
+    <PermissionDebugNotice
+      title={`正在模拟：${permissionDebugAccountLabel(permissionDebug.target)}`}
+      subtitle={`默认账号：${permissionDebugAccountLabel(permissionDebug.actor)}`}
+      isExiting={isExiting}
+      onExit={onExit}
+    />
   )
 }
 
@@ -485,29 +478,7 @@ export function AppShell({
             </section>
           ))}
         </nav>
-        <details className="sidebar-app-switch">
-          <summary className="sidebar-app-switch__summary">
-            <span aria-hidden="true" className="sidebar-app-switch__icon">
-              <ArrowLeftRight size={15} />
-            </span>
-            <span className="sidebar-app-switch__label">切换软件</span>
-            <ChevronDown aria-hidden="true" className="sidebar-app-switch__chevron" size={15} />
-          </summary>
-          <div className="sidebar-app-switch__menu">
-            {APP_SWITCH_OPTIONS.map((option) => (
-              <a
-                aria-current={option.current ? 'page' : undefined}
-                className="sidebar-app-switch__option"
-                href={option.href}
-                key={option.key}
-                onClick={option.current ? (event) => event.preventDefault() : undefined}
-              >
-                <span className="sidebar-app-switch__option-name">{option.label}</span>
-                <span className="sidebar-app-switch__action">{option.description}</span>
-              </a>
-            ))}
-          </div>
-        </details>
+        <AppSwitchMenu options={APP_SWITCH_OPTIONS} collapsed={sidebarCollapsed} />
         <div className="sidebar-footer">
           <div>
             <strong>{user.displayName}</strong>

@@ -12,6 +12,8 @@ const platformApp = await readFile(new URL('../src/App.tsx', import.meta.url), '
 const platformStyles = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8')
 const uiAppSwitch = await readFile(new URL('../../../packages/ui/src/appSwitch.ts', import.meta.url), 'utf8')
 const uiTheme = await readFile(new URL('../../../packages/ui/src/theme.ts', import.meta.url), 'utf8')
+const uiAuthScreens = await readFile(new URL('../../../packages/ui/src/authScreens.tsx', import.meta.url), 'utf8')
+const uiShell = await readFile(new URL('../../../packages/ui/src/shell.tsx', import.meta.url), 'utf8')
 const designSystem = await readFile(new URL('../../../docs/ui/trada-ui-design-system.md', import.meta.url), 'utf8')
 
 test('root page checks PassAuth session before showing the Trada launcher', () => {
@@ -31,10 +33,12 @@ test('root page checks PassAuth session before showing the Trada launcher', () =
 })
 
 test('app login screens route users through PassAuth', () => {
-  assert.match(formDeskApp, /href="\/login\?next=\/formdesk\/"/)
-  assert.match(formDeskApp, /href="\/login\?next=\/stoka\/"/)
-  assert.match(stokaAuthPages, /href="\/login\?next=\/formdesk\/"/)
-  assert.match(stokaAuthPages, /href="\/login\?next=\/stoka\/"/)
+  // Auth screens live in the shared @trada/ui package; each app wires its module.
+  assert.match(uiAuthScreens, /href="\/login\?next=\/formdesk\/"/)
+  assert.match(uiAuthScreens, /href="\/login\?next=\/stoka\/"/)
+  assert.match(uiAuthScreens, /window\.location\.replace\(loginUrl\)/)
+  assert.match(formDeskApp, /module="formdesk"/)
+  assert.match(stokaAuthPages, /module="stoka"/)
   assert.doesNotMatch(formDeskApp, /href="\/\?app=/)
   assert.doesNotMatch(stokaAuthPages, /href="\/\?app=/)
 })
@@ -49,40 +53,39 @@ test('app login screens do not sync raw passwords to the peer app', () => {
 })
 
 test('app sidebars expose a C-mode app switch menu above the account footer', () => {
-  const formDeskSwitchSummary =
-    formDeskApp.match(/<summary className="sidebar-app-switch__summary">[\s\S]*?<\/summary>/)?.[0] ?? ''
-  const stokaSwitchSummary =
-    stokaApp.match(/<summary className="sidebar-app-switch__summary">[\s\S]*?<\/summary>/)?.[0] ?? ''
+  // The app-switch menu markup lives once in the shared @trada/ui shell; apps wire it.
+  const sharedSwitchSummary =
+    uiShell.match(/<summary className="sidebar-app-switch__summary">[\s\S]*?<\/summary>/)?.[0] ?? ''
+
+  assert.match(uiShell, /label = '切换软件'/)
+  assert.match(
+    uiShell,
+    /<details[\s\S]*className="sidebar-app-switch"[\s\S]*<summary[\s\S]*className="sidebar-app-switch__summary"[\s\S]*className="sidebar-app-switch__label"[\s\S]*ChevronDown[\s\S]*className="sidebar-app-switch__menu"[\s\S]*options\.map[\s\S]*aria-current=\{option\.current \? 'page' : undefined\}[\s\S]*href=\{option\.href\}[\s\S]*\{option\.label\}[\s\S]*\{option\.description\}/,
+  )
+  assert.doesNotMatch(sharedSwitchSummary, /FormDesk|Stoka|Document Desk|Supply Plan/)
 
   assert.match(formDeskApp, /className="brand-block"/)
-  assert.match(
-    formDeskApp,
-    /<details[\s\S]*className="sidebar-app-switch"[\s\S]*<summary[\s\S]*className="sidebar-app-switch__summary"[\s\S]*切换软件[\s\S]*ChevronDown[\s\S]*className="sidebar-app-switch__menu"[\s\S]*APP_SWITCH_OPTIONS\.map[\s\S]*href=\{option\.href\}[\s\S]*aria-current=\{option\.current \? 'page' : undefined\}[\s\S]*\{option\.label\}[\s\S]*\{option\.description\}/,
-  )
+  assert.match(formDeskApp, /<AppSwitchMenu options=\{APP_SWITCH_OPTIONS\}/)
   assert.match(formDeskApp, /const APP_SWITCH_OPTIONS = appSwitchOptionsFor\('formdesk'\)/)
-  assert.doesNotMatch(formDeskSwitchSummary, /FormDesk|Stoka|Document Desk|Supply Plan/)
   assert.match(
     formDeskApp,
-    /className="nav-list sidebar-account-nav"[\s\S]*className="sidebar-app-switch"[\s\S]*className="sidebar-footer"/,
+    /className="nav-list sidebar-account-nav"[\s\S]*<AppSwitchMenu[\s\S]*className="sidebar-footer"/,
   )
   assert.doesNotMatch(formDeskApp, /className="sidebar-app-switch__target"/)
   assert.doesNotMatch(formDeskApp, /app-switch-menu/)
   assert.doesNotMatch(formDeskApp, /className="brand brand-switcher__summary"/)
   assert.doesNotMatch(formDeskApp, /className="mobile-header__brand mobile-header__brand--link"/)
+
   assert.match(stokaApp, /className="brand-block"/)
+  assert.match(stokaApp, /<AppSwitchMenu options=\{APP_SWITCH_OPTIONS\}/)
   assert.match(
     stokaApp,
-    /<details[\s\S]*className="sidebar-app-switch"[\s\S]*<summary[\s\S]*className="sidebar-app-switch__summary"[\s\S]*切换软件[\s\S]*ChevronDown[\s\S]*className="sidebar-app-switch__menu"[\s\S]*APP_SWITCH_OPTIONS\.map[\s\S]*aria-current=\{option\.current \? 'page' : undefined\}[\s\S]*href=\{option\.href\}[\s\S]*\{option\.label\}[\s\S]*\{option\.description\}/,
-  )
-  assert.match(
-    stokaApp,
-    /className=\{sidebarNavScrolling \? 'nav-list nav-list--scrolling' : 'nav-list'\}[\s\S]*className="sidebar-app-switch"[\s\S]*className="sidebar-footer"/,
+    /className=\{sidebarNavScrolling \? 'nav-list nav-list--scrolling' : 'nav-list'\}[\s\S]*<AppSwitchMenu[\s\S]*className="sidebar-footer"/,
   )
   assert.match(stokaNavigation, /const APP_SWITCH_OPTIONS = appSwitchOptionsFor\('stoka'\)/)
   assert.match(uiAppSwitch, /href: '\/formdesk\/'[\s\S]*label: 'FormDesk'[\s\S]*description: '制单'/)
   assert.match(uiAppSwitch, /href: '\/stoka\/'[\s\S]*label: 'Stoka'[\s\S]*description: '计划'/)
   assert.match(uiAppSwitch, /href: '\/passauth\/'[\s\S]*label: 'PassAuth'[\s\S]*description: '账号'/)
-  assert.doesNotMatch(stokaSwitchSummary, /FormDesk|Stoka|Document Desk|Supply Plan/)
   assert.doesNotMatch(stokaApp, /className="sidebar-app-switch__target"/)
   assert.doesNotMatch(stokaApp, /app-switch-menu/)
   assert.doesNotMatch(stokaApp, /className="brand brand-switcher__summary"/)

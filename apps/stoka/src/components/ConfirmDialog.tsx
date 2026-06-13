@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Modal } from './Modal'
+import { Modal } from '@trada/ui/surfaces'
 
 export function ConfirmDialog({
   open,

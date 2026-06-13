@@ -1,58 +1,4 @@
-.workspace {
-  min-width: 0;
-  max-width: 100%;
-  min-height: 100vh;
-  overflow-x: hidden;
-  padding: var(--page-padding-y) var(--page-padding-x) 32px;
-}
-
-.workspace-header {
-  min-width: 0;
-  max-width: 100%;
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 18px;
-  flex-wrap: wrap;
-  margin-bottom: 18px;
-  padding: 4px 2px 8px;
-  background: transparent;
-}
-
-.workspace-header__copy {
-  min-width: 0;
-  max-width: 820px;
-}
-
-.workspace-header h1 {
-  margin: 0;
-  color: var(--color-heading);
-  font-size: 28px;
-  font-weight: 850;
-  line-height: 1.08;
-  letter-spacing: 0;
-}
-
-.workspace-header__description {
-  max-width: 760px;
-  margin: 9px 0 0;
-  color: var(--color-text-secondary);
-  font-size: 13px;
-  line-height: 1.45;
-}
-
-.page-actions {
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.workspace-header__actions {
-  margin-left: auto;
-  padding-top: 6px;
-}
+/* workspace, workspace-header, page-actions → shared @trada/ui/styles/components.css */
 
 .header-select {
   min-width: 170px;
@@ -64,23 +10,7 @@
   padding: 0 10px;
 }
 
-.panel {
-  min-width: 0;
-  padding: var(--panel-padding);
-  border: 1px solid var(--color-border-panel);
-  border-radius: 8px;
-  background: var(--color-panel);
-}
-
-.stack {
-  min-width: 0;
-  display: grid;
-  gap: var(--panel-gap);
-}
-
-.stack--compact {
-  gap: 14px;
-}
+/* panel, stack, stack--compact → shared @trada/ui/styles/components.css */
 
 .two-column {
   min-width: 0;
@@ -196,121 +126,8 @@
   box-shadow: 0 6px 16px rgb(15 23 42 / 8%);
 }
 
-.panel-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 16px;
-}
-
-.panel-tools {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.collapse-title {
-  min-height: 30px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border: 0;
-  background: transparent;
-  color: var(--color-heading);
-  padding: 0;
-  font-weight: 750;
-}
-
-.collapse-title span {
-  font-size: 16px;
-}
-
-.panel-heading h2 {
-  margin: 0;
-  font-size: 16px;
-}
-
-.muted {
-  color: var(--color-text-muted);
-  font-size: 12px;
-}
-
-.form-grid {
-  --form-field-min-width: 160px;
-  --form-field-width: 180px;
-  --form-field-max-width: 220px;
-  --form-field-wide-width: 320px;
-  --form-field-wide-max-width: 460px;
-  display: flex;
-  align-items: flex-end;
-  flex-wrap: wrap;
-  gap: 14px 16px;
-}
-
-.form-grid--filters {
-  --form-field-min-width: 140px;
-  --form-field-width: 160px;
-  --form-field-max-width: 200px;
-}
-
-.form-grid--compact {
-  --form-field-min-width: 140px;
-  --form-field-width: 160px;
-  --form-field-max-width: 200px;
-}
-
-.form-grid > .field {
-  flex: 1 1 var(--form-field-width);
-  min-width: min(var(--form-field-min-width), 100%);
-  max-width: var(--form-field-max-width);
-}
-
-.form-grid > .field--wide {
-  flex-basis: var(--form-field-wide-width);
-  max-width: var(--form-field-wide-max-width);
-}
-
-.form-actions {
-  flex: 1 0 100%;
-  min-height: 36px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.form-actions--inline {
-  flex: 0 0 auto;
-}
-
-.form-summary {
-  flex: 1 0 100%;
-  min-height: 36px;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-  color: var(--color-text-muted);
-  font-size: 13px;
-}
-
-.form-summary strong {
-  color: var(--color-heading);
-  margin: 0 4px;
-}
-
-.form-summary--stats,
-.form-summary--errors {
-  align-items: flex-start;
-  flex-wrap: wrap;
-  gap: 8px 14px;
-}
-
-.form-summary--errors {
-  color: var(--color-danger);
-}
+/* panel-heading, panel-tools, collapse-title, muted, form-grid, form-actions,
+   form-summary → shared @trada/ui/styles/components.css */
 
 .customer-switch-row {
   min-width: 0;
@@ -508,27 +325,7 @@
   }
 }
 
-.split-detail-list {
-  max-width: min(520px, 60vw);
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 5px;
-  white-space: normal;
-}
-
-.split-detail-chip {
-  min-height: 24px;
-  display: inline-flex;
-  align-items: center;
-  border: 1px solid var(--color-border-medium);
-  border-radius: 999px;
-  padding: 0 8px;
-  background: var(--color-surface);
-  color: var(--color-heading);
-  font-size: 12px;
-  font-weight: 700;
-}
+/* split-detail-list, split-detail-chip → shared @trada/ui/styles/components.css */
 
 .trend-chart-layout {
   min-width: 0;

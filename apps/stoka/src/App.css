@@ -1,4 +1,6 @@
-@import './styles/tokens-controls.css';
+/* Shared Trada UI base (tokens, controls, form/panel/modal surfaces, app-shell chrome). */
+@import '@trada/ui/styles.css';
+/* Stoka-local styling layered on top of the shared base. */
 @import './styles/statusTokens.css';
 @import './styles/shell.css';
 @import './styles/workspace-layout.css';

@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import { DateInput, Field } from './Field'
+import { DateInput, Field } from '@trada/ui/form'
 
 describe('DateInput', () => {
   it('renders as a native date picker and keeps ISO date values', async () => {

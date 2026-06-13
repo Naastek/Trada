@@ -6,12 +6,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import { requestJson } from './api/client'
 
+function resolveCssImport(fromFile: string, importPath: string): string {
+  if (importPath.startsWith('@trada/ui/')) {
+    return resolve(__dirname, '../../../packages/ui/src', importPath.slice('@trada/ui/'.length))
+  }
+  return resolve(dirname(fromFile), importPath)
+}
+
 function readCssWithImports(filePath: string, visited = new Set<string>()): string {
   if (visited.has(filePath)) return ''
   visited.add(filePath)
   const css = readFileSync(filePath, 'utf8')
   return css.replace(/@import ['"](.+)['"];/g, (_statement, importPath: string) =>
-    readCssWithImports(resolve(dirname(filePath), importPath), visited),
+    readCssWithImports(resolveCssImport(filePath, importPath), visited),
   )
 }
 

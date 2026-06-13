@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import type { ImportRowError } from '../hooks/useXlsxImport'
-import { Button } from './Button'
-import { FormActions, FormGrid, FormSummary } from './FormLayout'
+import { Button } from '@trada/ui/controls'
+import { FormActions, FormGrid, FormSummary } from '@trada/ui/form'
 
 export function ImportForm({
   fileLabel,

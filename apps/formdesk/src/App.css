@@ -1,3 +1,7 @@
+/* Shared Trada UI base (tokens, controls, form/panel/modal surfaces, app-shell chrome).
+   FormDesk-local rules below override where its design intentionally differs. */
+@import '@trada/ui/styles.css';
+
 :root {
   --color-brand: #1f6f68;
   --color-brand-strong: #10362c;
