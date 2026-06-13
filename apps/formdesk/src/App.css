@@ -1,6 +1,9 @@
-/* Shared Trada UI base (tokens, controls, form/panel/modal surfaces, app-shell chrome).
-   FormDesk-local rules below override where its design intentionally differs. */
-@import '@trada/ui/styles.css';
+/* Shared Trada UI base. FormDesk only adopts shared shell + foundation primitives
+   (it keeps its own form-grid / panel / workspace layout), so it imports just the
+   foundation tokens/controls and the shell chrome — NOT the component-layout layer,
+   which would otherwise leak flex form-grid / workspace overflow rules into FormDesk. */
+@import '@trada/ui/styles/foundation.css';
+@import '@trada/ui/styles/shell.css';
 
 :root {
   --color-brand: #1f6f68;
