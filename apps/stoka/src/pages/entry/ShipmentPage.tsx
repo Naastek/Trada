@@ -608,6 +608,21 @@ export function ShipmentPage({
       eyebrow="SHIPMENTS"
       title="船期安排"
       description="在途与近期到货船期 · 沿到港 → 清关 → 查验 → CIQ → 入仓的里程碑跟踪，每格含日期与耗时。"
+      action={canEdit ? (
+        <PageActions>
+          <Button
+            icon={<Upload size={15} />}
+            onClick={() => {
+              importFlow.reset()
+              setImportMessage('')
+              setShowImportModal(true)
+            }}
+          >
+            导入 xlsx
+          </Button>
+          <Button icon={<Plus size={15} />} variant="primary" onClick={openCreate}>新增船期安排</Button>
+        </PageActions>
+      ) : undefined}
     >
       <Stack>
         <Message value={message} />
@@ -686,6 +701,9 @@ export function ShipmentPage({
         </Modal>
         <Modal title="上传船期安排数据" open={showImportModal} onClose={() => setShowImportModal(false)}>
           <Message value={importMessage} />
+          <div className="shipment-import-toolbar">
+            <Button icon={<Download size={15} />} onClick={() => void downloadTemplate()}>下载模板</Button>
+          </div>
           <ImportForm
             busy={importFlow.busy}
             confirmDisabled={!importFlow.preview || importFlow.preview.summary.errorRows > 0 || importFlow.preview.summary.importRows === 0}
@@ -729,21 +747,6 @@ export function ShipmentPage({
                   onChange={(event) => setSearchQuery(event.target.value)}
                 />
               </label>
-              {canEdit ? (
-                <>
-                  <Button icon={<Download size={15} />} onClick={() => void downloadTemplate()}>下载模板</Button>
-                  <Button
-                    icon={<Upload size={15} />}
-                    onClick={() => {
-                      importFlow.reset()
-                      setImportMessage('')
-                      setShowImportModal(true)
-                    }}
-                  >
-                    上传数据
-                  </Button>
-                </>
-              ) : null}
               <Button
                 disabled={!hasShipmentControls}
                 onClick={() => {
@@ -760,9 +763,6 @@ export function ShipmentPage({
               >
                 清除筛选
               </Button>
-              {canEdit ? (
-                <Button icon={<Plus size={15} />} variant="primary" onClick={openCreate}>新增船期安排</Button>
-              ) : null}
             </PageActions>
           )}
         >

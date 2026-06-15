@@ -5,30 +5,37 @@ import { PLAN_MODEL_DESCRIPTIONS } from '../planModel'
 import { PlanModelSelector } from './PlanModelSelector'
 
 describe('PlanModelSelector', () => {
-  it('renders a compact vertical selector without duplicating the current model label', async () => {
+  it('opens plan model choices from a floating pill selector', async () => {
     const onChange = vi.fn()
+    const user = userEvent.setup()
 
     render(<PlanModelSelector saving={false} value="iso_week_linear" onChange={onChange} />)
 
     const selector = screen.getByRole('complementary', { name: '计划口径' })
-    const group = within(selector).getByRole('group', { name: '计划口径' })
+    const trigger = within(selector).getByRole('button', { name: /计划口径 周线性/ })
 
-    expect(group).toHaveAttribute('aria-orientation', 'vertical')
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
     expect(within(selector).getAllByText('周线性')).toHaveLength(1)
+    expect(within(selector).queryByRole('group', { name: '计划口径选项' })).not.toBeInTheDocument()
     expect(within(selector).queryByText('保存中')).not.toBeInTheDocument()
     expect(selector.querySelector('.plan-model-floating__saving')).not.toBeInTheDocument()
 
-    const dailyButton = within(selector).getByRole('button', { name: '日线性' })
-    expect(dailyButton).not.toHaveAttribute('title')
-    expect(dailyButton).toHaveAttribute('aria-describedby')
-    expect(within(selector).getByRole('tooltip', { name: PLAN_MODEL_DESCRIPTIONS.daily_linear })).toBeInTheDocument()
+    await user.click(trigger)
 
-    await userEvent.click(dailyButton)
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    const group = within(selector).getByRole('group', { name: '计划口径选项' })
+    expect(within(group).getByText('计划口径 · 备齐时点')).toBeInTheDocument()
+    expect(within(group).getByRole('button', { name: /周线性 默认/ })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(group).getByText(PLAN_MODEL_DESCRIPTIONS.daily_linear)).toBeInTheDocument()
+
+    await user.click(within(group).getByRole('button', { name: /日线性/ }))
 
     expect(onChange).toHaveBeenCalledWith('daily_linear')
+    expect(within(selector).queryByRole('group', { name: '计划口径选项' })).not.toBeInTheDocument()
   })
 
-  it('does not render save feedback inside the compact floating selector', () => {
+  it('does not render save feedback inside the compact floating selector', async () => {
+    const user = userEvent.setup()
     render(<PlanModelSelector saving value="month_start_full" onChange={vi.fn()} />)
 
     const selector = screen.getByRole('complementary', { name: '计划口径' })
@@ -36,5 +43,36 @@ describe('PlanModelSelector', () => {
     expect(within(selector).queryByText('保存中')).not.toBeInTheDocument()
     expect(selector.querySelector('.plan-model-floating__saving')).not.toBeInTheDocument()
     expect(within(selector).getAllByText('月初备齐')).toHaveLength(1)
+
+    await user.click(within(selector).getByRole('button', { name: /计划口径 月初备齐/ }))
+
+    const group = within(selector).getByRole('group', { name: '计划口径选项' })
+    expect(within(group).getByRole('button', { name: /月初备齐/ })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('dismisses the popover on outside click and Escape', async () => {
+    const user = userEvent.setup()
+
+    render(
+      <>
+        <button type="button">矩阵单元格</button>
+        <PlanModelSelector saving={false} value="iso_week_linear" onChange={vi.fn()} />
+      </>,
+    )
+
+    const selector = screen.getByRole('complementary', { name: '计划口径' })
+    const trigger = within(selector).getByRole('button', { name: /计划口径 周线性/ })
+
+    await user.click(trigger)
+    expect(within(selector).getByRole('group', { name: '计划口径选项' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '矩阵单元格' }))
+    expect(within(selector).queryByRole('group', { name: '计划口径选项' })).not.toBeInTheDocument()
+
+    await user.click(trigger)
+    expect(within(selector).getByRole('group', { name: '计划口径选项' })).toBeInTheDocument()
+
+    await user.keyboard('{Escape}')
+    expect(within(selector).queryByRole('group', { name: '计划口径选项' })).not.toBeInTheDocument()
   })
 })

@@ -95,6 +95,10 @@ describe('ShipmentPage', () => {
   it('uses the redesigned milestone column in the ship schedule table', () => {
     render(<ShipmentPage data={data} reload={vi.fn(async () => undefined)} />)
 
+    expect(screen.getByRole('button', { name: '导入 xlsx' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '新增船期安排' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '上传数据' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '下载模板' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '船期编号' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^船只编号/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^预计开船/ })).not.toBeInTheDocument()
@@ -195,14 +199,16 @@ describe('ShipmentPage', () => {
     render(<ShipmentPage data={data} reload={vi.fn(async () => undefined)} />)
 
     expect(screen.queryByRole('link', { name: '下载模板' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '下载模板' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '上传数据' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '下载模板' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '上传数据' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '导入 xlsx' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '新增船期安排' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '编辑' })).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: '上传数据' }))
+    await user.click(screen.getByRole('button', { name: '导入 xlsx' }))
 
     const dialog = await screen.findByRole('dialog', { name: '上传船期安排数据' })
+    expect(within(dialog).getByRole('button', { name: '下载模板' })).toBeInTheDocument()
     expect(within(dialog).getByLabelText('已填写船期安排数据文件')).toHaveAttribute('accept', '.xlsx')
     expect(within(dialog).getByRole('button', { name: '预检船期安排数据' })).toBeDisabled()
   })
@@ -262,7 +268,7 @@ describe('ShipmentPage', () => {
 
     render(<ShipmentPage data={data} reload={reload} />)
 
-    await user.click(screen.getByRole('button', { name: '上传数据' }))
+    await user.click(screen.getByRole('button', { name: '导入 xlsx' }))
     const dialog = await screen.findByRole('dialog', { name: '上传船期安排数据' })
     const file = new File(['xlsx'], 'shipments.xlsx', {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -439,6 +445,7 @@ describe('ShipmentPage', () => {
     render(<ShipmentPage data={{ ...data, shipments: [dueShipment] }} reload={vi.fn(async () => undefined)} canEdit={false} />)
 
     expect(screen.getByRole('row', { name: /SHIP-001.*土维艺起酥油/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '导入 xlsx' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '下载模板' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '上传数据' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '新增船期安排' })).not.toBeInTheDocument()
