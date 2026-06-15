@@ -98,4 +98,21 @@ describe('Stoka form layout', () => {
     expect(primaryButtonRule).toContain('text-align: center;')
     expect(primaryButtonRule).toContain('line-height: 1;')
   })
+
+  it('applies the approved Stoka redesign skin through the app stylesheet', () => {
+    expect(appStyles).toContain('--color-brand: #1c4a3f;')
+    expect(appStyles).toContain('--color-app-bg: #e8e4db;')
+    expect(appStyles).toContain('--font-display: "Newsreader", "Songti SC", "Noto Serif SC", serif;')
+    expect(appStyles).toContain('.workspace-header h1,\n.login-panel h1 {')
+    expect(appStyles).toContain('.data-table th,\n.data-table td {\n  border: 0;')
+    expect(appStyles).toContain('.nav-item--active::before {')
+    expect(appStyles).toContain('.full-matrix-cell__stockout {')
+  })
+
+  it('keeps redesigned table controls readable on narrow screens', () => {
+    expect(appStyles).toContain('.table-state-chip,\n.table-sort-chip,\n.table-sort-chip__label,\n.table-sort-chip__direction {')
+    expect(appStyles).toContain('white-space: nowrap;')
+    expect(appStyles).toContain('@media (max-width: 640px) {\n  .panel-heading {')
+    expect(appStyles).toContain('flex-direction: column;')
+  })
 })
