@@ -442,7 +442,7 @@ export function AppShell({
         <div className="brand-row">
           <div className="brand-block">
             <strong>Stoka</strong>
-            <span>Supply Plan</span>
+            <span>供应链调度</span>
           </div>
           <SidebarCollapseButton
             collapsed={sidebarCollapsed}

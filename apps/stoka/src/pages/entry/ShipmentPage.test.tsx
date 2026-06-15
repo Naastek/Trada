@@ -137,6 +137,32 @@ describe('ShipmentPage', () => {
     expect(within(milestoneBar).getByLabelText('入仓 2026/05/30 3天')).toHaveClass('milestone-cell--done')
   })
 
+  it('marks the next unfinished shipment milestone as current in sequence', () => {
+    const pendingCustomsShipment = {
+      ...shipment,
+      id: 'SHIP-SEQ',
+      shipment_code: 'SHIP-SEQ',
+      arrival_delay_days: 0,
+      expected_arrival_date: '2000-01-01',
+      eta: '2000-01-01',
+      expected_customs_complete_date: '2999-01-05',
+      expected_customs_inspection_complete_date: '2999-01-07',
+      expected_ciq_certification_date: '2999-01-08',
+      expected_warehouse_date: '2999-01-10',
+      expected_available_date: '2999-01-10',
+    }
+
+    render(<ShipmentPage data={{ ...data, shipments: [pendingCustomsShipment] }} reload={vi.fn(async () => undefined)} />)
+
+    const row = screen.getByRole('row', { name: /SHIP-SEQ/ })
+    const milestoneBar = within(row).getByLabelText(/SHIP-SEQ 到港到入仓里程碑/)
+
+    expect(within(milestoneBar).getByLabelText('到港 2000/01/01 到港')).toHaveClass('milestone-cell--done')
+    expect(within(milestoneBar).getByLabelText('清关 2999/01/05 7天')).toHaveClass('milestone-cell--current')
+    expect(within(milestoneBar).getByLabelText('查验 2999/01/07 1天')).toHaveClass('milestone-cell--todo')
+    expect(within(milestoneBar).getByLabelText('入仓 2999/01/10 3天')).toHaveClass('milestone-cell--todo')
+  })
+
   it('opens ship schedule filters from their column filter buttons and makes every data column sortable', async () => {
     const user = userEvent.setup()
 
@@ -312,7 +338,7 @@ describe('ShipmentPage', () => {
     const banner = screen.getByRole('status', { name: '入仓可发货提醒' })
     expect(screen.queryByRole('dialog', { name: '入仓可发货提醒' })).not.toBeInTheDocument()
     expect(banner).toHaveTextContent('供应 SHIP-001 的货物已到达上海仓，请立即通知库存管理员更新库存')
-    expect(within(banner).getByRole('button', { name: '我已通知' })).toHaveClass('primary-button')
+    expect(within(banner).getByRole('button', { name: '确认到货' })).toHaveClass('primary-button')
     expect(within(banner).getByRole('button', { name: '知道了，暂不处理' })).toHaveClass('secondary-button')
 
     await user.click(within(banner).getByRole('button', { name: '知道了，暂不处理' }))
@@ -341,7 +367,7 @@ describe('ShipmentPage', () => {
 
     const { rerender } = render(<ShipmentPage data={{ ...data, shipments: [dueShipment] }} reload={reload} />)
 
-    await user.click(screen.getByRole('button', { name: '我已通知' }))
+    await user.click(screen.getByRole('button', { name: '确认到货' }))
 
     expect(fetchMock).toHaveBeenCalledWith('/api/shipments/SHIP-001/inventory-reminder/notify', {
       method: 'POST',

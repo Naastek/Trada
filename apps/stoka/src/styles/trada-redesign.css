@@ -1,18 +1,18 @@
 /* Stoka-only visual redesign layer. Keep this last in App.css. */
 
 :root {
-  --color-brand: #1e5b49;
-  --color-brand-strong: #10251f;
-  --color-brand-soft: #e5f1e8;
+  --color-brand: #1c4a3f;
+  --color-brand-strong: #15241f;
+  --color-brand-soft: #e6efe9;
   --color-brand-contrast: #f7f7ef;
   --color-accent: var(--color-brand);
 
-  --color-app-bg: #ebe5da;
-  --color-surface: #fbfaf6;
+  --color-app-bg: #e8e4db;
+  --color-surface: #fbf9f4;
   --color-surface-subtle: #f5f0e7;
-  --color-surface-alt: #f1eadf;
+  --color-surface-alt: #f3eee3;
   --color-surface-control: #fffefa;
-  --color-surface-muted: #ede7dc;
+  --color-surface-muted: #ece8df;
   --color-surface-raised: rgba(251, 249, 244, 0.94);
   --color-surface-active: #f1ece1;
   --color-panel: #fbf9f4;
@@ -21,26 +21,29 @@
   --color-sidebar-text: #f1f5ec;
   --color-sidebar-muted: rgba(225, 235, 222, 0.58);
   --color-sidebar-hover: rgba(205, 231, 196, 0.16);
+  --color-sidebar-active-bg: rgba(205, 231, 196, 0.18);
+  --color-sidebar-active-border: #cde7c4;
 
-  --color-text: #1d2f28;
-  --color-text-primary: #1d2f28;
-  --color-heading: #12241e;
-  --color-text-secondary: #687067;
-  --color-text-muted: #989185;
+  --color-text: #1c2a25;
+  --color-text-primary: #1c2a25;
+  --color-heading: #1c2a25;
+  --color-text-secondary: #565f59;
+  --color-text-muted: #7a8079;
+  --color-text-faint: #a89f92;
 
-  --color-border: rgba(28, 42, 37, 0.12);
+  --color-border: rgba(28, 42, 37, 0.1);
   --color-border-subtle: rgba(28, 42, 37, 0.08);
   --color-border-panel: rgba(28, 42, 37, 0.1);
   --color-border-medium: rgba(28, 42, 37, 0.16);
   --color-divider: rgba(28, 42, 37, 0.1);
 
-  --color-ok: #2c8c66;
-  --color-ok-soft: #e8f2e4;
-  --color-warning: #b36b13;
-  --color-warning-soft: #fff3dc;
-  --color-warning-surface: #fff7e8;
-  --color-danger: #ad3c2c;
-  --color-danger-soft: #f9e7df;
+  --color-ok: #1f7d5a;
+  --color-ok-soft: #eaf3ec;
+  --color-warning: #b06f1c;
+  --color-warning-soft: #fdf6ea;
+  --color-warning-surface: #fff9ef;
+  --color-danger: #a5402f;
+  --color-danger-soft: #f8ebe6;
 
   --coverage-covered-bg: #eaf3ec;
   --coverage-covered-fg: #1f7d5a;
@@ -65,6 +68,7 @@
   --font-display: "Newsreader", "Songti SC", "Noto Serif SC", serif;
   --font-body: "Hanken Grotesk", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   --font-mono: "Spline Sans Mono", ui-monospace, "SFMono-Regular", monospace;
+  --font-numeric: "Space Grotesk", var(--font-mono);
 
   color: var(--color-text);
   background: var(--color-app-bg);
@@ -201,7 +205,7 @@ textarea {
 
 .primary-button:hover:not(:disabled),
 .black-button:hover:not(:disabled) {
-  background: #1c3a31;
+  background: color-mix(in srgb, var(--color-brand-strong) 88%, white);
 }
 
 .secondary-button,
@@ -256,8 +260,8 @@ textarea {
 }
 
 .nav-item--active {
-  background: var(--color-sidebar-hover);
-  color: #dcefce;
+  background: var(--color-sidebar-active-bg);
+  color: var(--color-sidebar-active-border);
   font-weight: 700;
 }
 
@@ -269,7 +273,7 @@ textarea {
   left: 0;
   width: 3px;
   border-radius: 0 3px 3px 0;
-  background: #cde7c4;
+  background: var(--color-sidebar-active-border);
 }
 
 .sidebar-app-switch__summary,
@@ -362,7 +366,7 @@ textarea {
 .data-table tbody tr:hover td,
 .data-table tr.data-table-row--clickable:hover td,
 .data-table tr.data-table-row--clickable:focus-visible td {
-  background: #f6f2e9;
+  background: var(--color-surface-subtle);
 }
 
 .data-table td,
@@ -399,7 +403,7 @@ textarea {
 .shipment-summary-strip__item {
   display: grid;
   grid-template-rows: 16px 34px 15px;
-  row-gap: 8px;
+  row-gap: 9px;
   min-width: 0;
   padding: 0 18px;
   border-right: 1px solid var(--color-divider);
@@ -427,8 +431,8 @@ textarea {
 .shipment-summary-strip__item strong {
   overflow: hidden;
   color: var(--color-heading);
-  font-family: "Space Grotesk", var(--font-mono);
-  font-size: 28px;
+  font-family: var(--font-numeric);
+  font-size: 32px;
   font-weight: 700;
   line-height: 1.1;
   text-overflow: ellipsis;
@@ -452,7 +456,7 @@ textarea {
 
 .shipment-summary-strip__note {
   overflow: hidden;
-  color: #a89f92;
+  color: var(--color-text-faint);
   font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1252,7 +1256,7 @@ textarea {
 
 .full-matrix-period-status__pill--ok {
   background: var(--coverage-covered-bg);
-  color: #71875d;
+  color: var(--coverage-covered-fg);
 }
 
 .full-matrix-period-status__pill--risk {
@@ -1270,7 +1274,7 @@ textarea {
   min-height: 25px;
   border: 0;
   border-radius: 6px;
-  background: #e1f0ea;
+  background: var(--color-brand-soft);
   color: var(--color-brand);
   font-size: 14px;
 }
@@ -1323,7 +1327,7 @@ textarea {
 }
 
 .full-matrix-cell__value {
-  font-family: "Space Grotesk", var(--font-mono);
+  font-family: var(--font-numeric);
   font-size: 22px;
   font-weight: 800;
   line-height: 1;
@@ -1379,21 +1383,21 @@ textarea {
 }
 
 .full-matrix-cell--risk {
-  border-color: #e9c993;
-  background: #fff6e7;
-  color: var(--color-warning);
+  border-color: color-mix(in srgb, var(--coverage-warning-fg) 26%, var(--coverage-warning-bg));
+  background: var(--coverage-warning-bg);
+  color: var(--coverage-warning-fg);
 }
 
 .full-matrix-cell--critical {
-  border-color: #e6b8ac;
-  background: #fae9e2;
-  color: var(--color-danger);
+  border-color: color-mix(in srgb, var(--coverage-critical-fg) 26%, var(--coverage-critical-bg));
+  background: var(--coverage-critical-soft-bg);
+  color: var(--coverage-critical-fg);
 }
 
 .full-matrix-cell--missing {
-  border-color: #c95f4d;
-  background: #f8e3dc;
-  color: var(--color-danger);
+  border-color: color-mix(in srgb, var(--coverage-missing-bg) 36%, var(--coverage-missing-soft-bg));
+  background: var(--coverage-missing-soft-bg);
+  color: var(--coverage-missing-bg);
 }
 
 .full-matrix-cell--risk .full-matrix-cell__label,
@@ -1521,7 +1525,7 @@ textarea {
 
 .full-matrix-drawer-summary strong {
   color: var(--color-heading);
-  font-family: "Space Grotesk", var(--font-mono);
+  font-family: var(--font-numeric);
   font-size: 32px;
   line-height: 1;
 }
@@ -1579,7 +1583,7 @@ textarea {
 .full-matrix-source-card__header strong,
 .full-matrix-source-row > strong {
   color: var(--color-heading);
-  font-family: "Space Grotesk", var(--font-mono);
+  font-family: var(--font-numeric);
   font-size: 22px;
   font-weight: 800;
 }
@@ -1662,7 +1666,7 @@ textarea {
 
 .full-matrix-inventory-strip strong {
   color: var(--color-heading);
-  font-family: "Space Grotesk", var(--font-mono);
+  font-family: var(--font-numeric);
   font-size: 18px;
 }
 
@@ -1679,8 +1683,8 @@ textarea {
 
 .inline-banner {
   min-height: 58px;
-  border-color: rgba(44, 140, 102, 0.28);
-  background: #eef8f0;
+  border-color: color-mix(in srgb, var(--color-ok) 28%, transparent);
+  background: var(--color-ok-soft);
   padding: 13px 16px;
 }
 
@@ -1704,30 +1708,31 @@ textarea {
 
 .milestone-header,
 .milestone-bar {
-  grid-template-columns: 92px repeat(5, minmax(82px, 1fr));
+  grid-template-columns: repeat(6, minmax(56px, 1fr));
 }
 
 .milestone-heading,
 .milestone-bar {
-  min-width: 570px;
+  min-width: 380px;
 }
 
 .milestone-cell {
-  min-height: 48px;
-  background: #eee8dc;
+  min-height: 34px;
+  background: #efeae0;
+  padding: 7px 6px;
 }
 
 .milestone-cell__date {
-  font-size: 13px;
+  font-size: 11.5px;
 }
 
 .milestone-cell__badge {
-  margin-top: 4px;
-  font-size: 11px;
+  margin-top: 2px;
+  font-size: 9.5px;
 }
 
 .milestone-cell--done {
-  background: #dbeed4;
+  background: #dcecd5;
 }
 
 .milestone-cell--current {
@@ -1735,7 +1740,7 @@ textarea {
 }
 
 .milestone-cell--delay {
-  background: #fff3dc;
+  background: var(--color-warning-soft);
 }
 
 .table-legend {

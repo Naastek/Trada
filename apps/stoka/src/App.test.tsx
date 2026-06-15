@@ -476,7 +476,9 @@ describe('App account management', () => {
 
     await userEvent.click(planCellButton)
 
-    expect(await screen.findByRole('dialog', { name: /黄维芝/ })).toBeInTheDocument()
+    const detailDrawer = await screen.findByRole('dialog', { name: /单元格明细/ })
+    expect(detailDrawer).toHaveTextContent('塔斯汀')
+    expect(detailDrawer).toHaveTextContent('上海仓')
     expect(screen.getByRole('button', { name: /看补货建议/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /看库存走势/ })).toBeInTheDocument()
   })
@@ -1193,7 +1195,11 @@ describe('App account management', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '周线性' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: '计划口径 周线性' })).toHaveAttribute('aria-expanded', 'false')
+
+    await userEvent.click(screen.getByRole('button', { name: '计划口径 周线性' }))
+    expect(screen.getByRole('group', { name: '计划口径选项' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '周线性 默认' })).toHaveAttribute('aria-pressed', 'true')
 
     await userEvent.click(screen.getByRole('button', { name: '日线性' }))
 
@@ -1205,7 +1211,7 @@ describe('App account management', () => {
       expect(requests.some((request) => request.url.includes('/api/coverage/overview') && request.url.includes('planModel=daily_linear'))).toBe(true)
       expect(requests.some((request) => request.url.includes('/api/shortage-worklist') && request.url.includes('planModel=daily_linear'))).toBe(true)
     })
-    expect(screen.getByRole('button', { name: '日线性' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: '计划口径 日线性' })).toHaveAttribute('aria-expanded', 'false')
     expect(scrollTo).not.toHaveBeenCalled()
   })
 

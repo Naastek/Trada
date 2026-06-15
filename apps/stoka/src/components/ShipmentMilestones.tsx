@@ -13,14 +13,32 @@ type ShipmentMilestone = {
   position: MilestonePosition
 }
 
+type ShipmentStepKey = 'arrival' | 'customs' | 'inspection' | 'ciq' | 'warehouse'
+
+type ShipmentStep = {
+  key: ShipmentStepKey
+  date?: string | null
+}
+
 function scheduleDaysLabel(days: unknown): string {
   const parsed = Number(days ?? 0)
   return `${Number.isFinite(parsed) ? parsed : 0}天`
 }
 
-function milestoneState(date: string | null | undefined, currentDate: string): MilestoneState {
+function milestoneDateState(date: string | null | undefined, currentDate: string): MilestoneState {
   if (!date) return 'na'
   return dateOnly(date) <= currentDate ? 'done' : 'todo'
+}
+
+function currentShipmentStep(steps: ShipmentStep[], currentDate: string): ShipmentStepKey | null {
+  const nextStep = steps.find((step) => step.date && dateOnly(step.date) > currentDate)
+  return nextStep?.key ?? null
+}
+
+function milestoneStepState(date: string | null | undefined, step: ShipmentStepKey, currentStep: ShipmentStepKey | null, currentDate: string): MilestoneState {
+  const dateState = milestoneDateState(date, currentDate)
+  if (dateState !== 'todo') return dateState
+  return step === currentStep ? 'current' : 'todo'
 }
 
 function milestoneText(milestone: ShipmentMilestone): string {
@@ -31,8 +49,21 @@ function milestoneText(milestone: ShipmentMilestone): string {
 
 function computeShipmentMilestones(row: ShipmentRow, currentDate = todayLocalDate()): ShipmentMilestone[] {
   const arrivalDate = dateOnly(row.expected_arrival_date ?? row.eta)
+  const customsDate = row.expected_customs_complete_date ?? row.expected_available_date
+  const inspectionDate = row.expected_customs_inspection_complete_date ?? row.expected_customs_complete_date
+  const ciqDate = row.expected_ciq_certification_date ?? row.expected_available_date
+  const warehouseDate = row.expected_warehouse_date ?? row.expected_available_date
   const delayDays = Number(row.arrival_delay_days ?? 0)
   const hasInspection = Number(row.customs_inspection_days ?? 0) > 0
+  const steps: ShipmentStep[] = [
+    { key: 'arrival', date: arrivalDate },
+    { key: 'customs', date: customsDate },
+    ...(hasInspection ? [{ key: 'inspection' as const, date: inspectionDate }] : []),
+    { key: 'ciq', date: ciqDate },
+    { key: 'warehouse', date: warehouseDate },
+  ]
+  const currentStep = currentShipmentStep(steps, currentDate)
+  const arrivalState = milestoneStepState(arrivalDate, 'arrival', currentStep, currentDate)
 
   return [
     {
@@ -46,40 +77,40 @@ function computeShipmentMilestones(row: ShipmentRow, currentDate = todayLocalDat
     {
       key: 'arrival',
       label: '到港',
-      state: milestoneState(arrivalDate, currentDate) === 'done' ? 'done' : 'current',
+      state: arrivalState === 'done' ? 'done' : 'current',
       date: arrivalDate,
-      badge: milestoneState(arrivalDate, currentDate) === 'done' ? '到港' : '在途',
+      badge: arrivalState === 'done' ? '到港' : '在途',
       position: 'mid',
     },
     {
       key: 'customs',
       label: '清关',
-      state: milestoneState(row.expected_customs_complete_date ?? row.expected_available_date, currentDate),
-      date: row.expected_customs_complete_date ?? row.expected_available_date,
+      state: milestoneStepState(customsDate, 'customs', currentStep, currentDate),
+      date: customsDate,
       badge: scheduleDaysLabel(row.customs_days),
       position: 'mid',
     },
     {
       key: 'inspection',
       label: '查验',
-      state: hasInspection ? milestoneState(row.expected_customs_inspection_complete_date ?? row.expected_customs_complete_date, currentDate) : 'exempt',
-      date: row.expected_customs_inspection_complete_date ?? row.expected_customs_complete_date,
+      state: hasInspection ? milestoneStepState(inspectionDate, 'inspection', currentStep, currentDate) : 'exempt',
+      date: inspectionDate,
       badge: hasInspection ? scheduleDaysLabel(row.customs_inspection_days) : undefined,
       position: 'mid',
     },
     {
       key: 'ciq',
       label: 'CIQ',
-      state: milestoneState(row.expected_ciq_certification_date ?? row.expected_available_date, currentDate),
-      date: row.expected_ciq_certification_date ?? row.expected_available_date,
+      state: milestoneStepState(ciqDate, 'ciq', currentStep, currentDate),
+      date: ciqDate,
       badge: scheduleDaysLabel(row.ciq_days),
       position: 'mid',
     },
     {
       key: 'warehouse',
       label: '入仓',
-      state: milestoneState(row.expected_warehouse_date ?? row.expected_available_date, currentDate),
-      date: row.expected_warehouse_date ?? row.expected_available_date,
+      state: milestoneStepState(warehouseDate, 'warehouse', currentStep, currentDate),
+      date: warehouseDate,
       badge: scheduleDaysLabel(row.port_to_warehouse_days),
       position: 'end',
     },

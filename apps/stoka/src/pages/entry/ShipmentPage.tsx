@@ -635,7 +635,7 @@ export function ShipmentPage({
             actions={(
               <>
                 <Button className="shipment-reminder-confirm" variant="primary" onClick={() => void confirmInventoryReminder(activeReminder)}>
-                  我已通知
+                  确认到货
                 </Button>
                 <Button onClick={() => dismissReminder(activeReminder.id)}>
                   知道了，暂不处理
