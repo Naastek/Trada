@@ -16,6 +16,7 @@ export type TableSortStack = TableSortState[]
 export type DataTableColumn<Row extends Record<string, unknown> = Record<string, unknown>> = {
   key: string
   title: string
+  titleContent?: ReactNode
   render: (row: Row) => ReactNode
   sortField?: string
   filterControl?: ReactNode
@@ -278,7 +279,7 @@ export function DataTable({
                                 onSort?.(column.sortField as string)
                               }}
                             >
-                              <span>{column.title}</span>
+                              <span>{column.titleContent ?? column.title}</span>
                               {activeSort ? (
                                 <span className="sort-indicator">
                                   <span className="sort-priority">{activeSortIndex + 1}</span>
@@ -287,7 +288,7 @@ export function DataTable({
                               ) : null}
                             </button>
                           ) : (
-                            <span className="table-header-title">{column.title}</span>
+                            <span className="table-header-title">{column.titleContent ?? column.title}</span>
                           )}
                           {column.filterControl ? (
                             <button
@@ -310,7 +311,7 @@ export function DataTable({
                         </div>
                       </div>
                     ) : (
-                      column.title
+                      column.titleContent ?? column.title
                     )}
                   </th>
                 )

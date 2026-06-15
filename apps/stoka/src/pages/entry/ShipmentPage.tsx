@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { BellRing, Download, Edit3, Plus, Trash2, Upload } from 'lucide-react'
+import { BellRing, Download, Edit3, Plus, Search, Trash2, Upload } from 'lucide-react'
 import { ShipmentRow, AppData } from '../../types'
 import { deleteJson, downloadXlsx, patchJson, postJson, requestJson } from '../../api/client'
 import { dateOnly, displayDate, todayLocalDate, numberInputText, ton, parameterInputText, compactDateTime, productName, formatWarehouseName, warehouseName, warehousePortName, activeProducts, activeWarehouses, includeSelectedById, n } from '../../utils/format'
@@ -10,16 +10,15 @@ import {
   Field,
   FormActions,
   FormGrid,
+  IconButton,
   ImportForm,
   Message,
   Modal,
-  ModalActions,
   Page,
   PageActions,
   Panel,
   SelectField,
   Stack,
-  TableActions,
   TableControlSummary,
   TableFilterChip,
   TableFilterSelect,
@@ -31,6 +30,10 @@ import { filterAndSortShipmentRows, ShipmentSortField, ShipmentTableFilters, Shi
 import { createTableSortChips, moveTableSort, nextTableSort, removeTableSort, sameTableSortStack, tableSortLabelFromColumns } from '../../tableControls'
 import { pruneSelection, toggleAllSelection, toggleSelection } from '../../demandBulkSelection'
 import { useConfirmDialog } from '../../hooks/useConfirmDialog'
+import { InlineBanner } from '../../components/InlineBanner'
+import { MilestoneBar, MilestoneHeader } from '../../components/ShipmentMilestones'
+import { ShipmentSummaryStrip, type ShipmentSummaryStripItem } from '../../components/ShipmentSummaryStrip'
+import { TableLegend } from '../../components/TableLegend'
 
 function shipmentInboundDate(row: Pick<ShipmentRow, 'expected_warehouse_date' | 'expected_available_date'>): string {
   return dateOnly(row.expected_warehouse_date ?? row.expected_available_date)
@@ -43,23 +46,6 @@ function shipmentInboundDateLabel(row: Pick<ShipmentRow, 'expected_warehouse_dat
 function isInboundReady(row: Pick<ShipmentRow, 'expected_warehouse_date' | 'expected_available_date'>, today: string): boolean {
   const inboundDate = shipmentInboundDate(row)
   return Boolean(inboundDate && inboundDate <= today)
-}
-
-function scheduleDaysLabel(days: unknown): string {
-  const parsed = Number(days ?? 0)
-  return `${Number.isFinite(parsed) ? parsed : 0}天`
-}
-
-function ScheduleDateCell({ daysLabel, date }: { daysLabel: string; date: unknown }) {
-  const dateLabel = displayDate(date)
-
-  return (
-    <span className="shipment-schedule-cell" aria-label={`${daysLabel} ${dateLabel}`}>
-      <span className="shipment-schedule-cell__days">{daysLabel}</span>
-      {' '}
-      <span className="shipment-schedule-cell__date">{dateLabel}</span>
-    </span>
-  )
 }
 
 const defaultShipmentSorts: ShipmentTableSort[] = [{ field: 'eta', direction: 'asc' }]
@@ -136,6 +122,7 @@ export function ShipmentPage({
     warehouseId: initialContext?.warehouseId ?? '',
     inboundAvailableDate: '',
   })
+  const [searchQuery, setSearchQuery] = useState('')
   const [sort, setSort] = useState<ShipmentTableSort[]>(defaultShipmentSorts)
   const [selectedShipmentIds, setSelectedShipmentIds] = useState<string[]>([])
   const [bulkDeleting, setBulkDeleting] = useState(false)
@@ -161,10 +148,20 @@ export function ShipmentPage({
       })),
     [data],
   )
-  const visibleShipmentRows = useMemo(
+  const sortedShipmentRows = useMemo(
     () => filterAndSortShipmentRows(shipmentRows, { filters, sort }),
     [filters, shipmentRows, sort],
   )
+  const visibleShipmentRows = useMemo(() => {
+    const normalizedSearch = searchQuery.trim().toLocaleLowerCase('zh-Hans-CN')
+    if (!normalizedSearch) return sortedShipmentRows
+    return sortedShipmentRows.filter((row) => [
+      row.shipment_code,
+      row.product_name,
+      row.destination_port,
+      row.warehouse_name,
+    ].some((value) => String(value ?? '').toLocaleLowerCase('zh-Hans-CN').includes(normalizedSearch)))
+  }, [searchQuery, sortedShipmentRows])
   const visibleShipmentIds = useMemo(() => visibleShipmentRows.map((row) => row.id), [visibleShipmentRows])
   const visibleShipmentIdSet = useMemo(() => new Set(visibleShipmentIds), [visibleShipmentIds])
   const selectedShipmentIdSet = useMemo(() => new Set(selectedShipmentIds), [selectedShipmentIds])
@@ -187,6 +184,50 @@ export function ShipmentPage({
       ),
     [dismissedReminderIds, shipmentRows, today],
   )
+  const shipmentSummaryItems = useMemo<ShipmentSummaryStripItem[]>(() => {
+    const soonInboundRows = shipmentRows.filter((row) => {
+      const inboundDate = shipmentInboundDate(row)
+      if (!inboundDate) return false
+      const diffDays = Math.floor((Date.parse(inboundDate) - Date.parse(today)) / 86400000)
+      return diffDays >= 0 && diffDays <= 7
+    })
+    const delayedRows = shipmentRows.filter((row) => n(row.arrival_delay_days) > 0)
+    const inTransitRows = shipmentRows.filter((row) => {
+      const inboundDate = shipmentInboundDate(row)
+      return Boolean(inboundDate && inboundDate > today)
+    })
+
+    return [
+      {
+        key: 'soon',
+        label: '即将入仓',
+        value: `${soonInboundRows.length} 船 · ${ton(soonInboundRows.reduce((sum, row) => sum + n(row.quantity_ton), 0))} 吨`,
+        note: '7 天内到仓可发货',
+        tone: 'ok',
+      },
+      {
+        key: 'reminder',
+        label: '待通知',
+        value: `${shipmentRows.filter((row) => isInboundReady(row, today) && !row.inventory_reminder_notified_at).length} 船`,
+        note: '已到仓但未确认通知',
+        tone: 'danger',
+      },
+      {
+        key: 'delayed',
+        label: '延误中',
+        value: `${delayedRows.length} 船`,
+        note: delayedRows.length ? `最长 +${Math.max(...delayedRows.map((row) => n(row.arrival_delay_days)))} 天` : '暂无延误船期',
+        tone: 'warning',
+      },
+      {
+        key: 'transit',
+        label: '在途',
+        value: `${inTransitRows.length} 船 · ${ton(inTransitRows.reduce((sum, row) => sum + n(row.quantity_ton), 0))} 吨`,
+        note: '未到入仓节点',
+        tone: 'neutral',
+      },
+    ]
+  }, [shipmentRows, today])
   const activeShipmentFilters = [
     filters.supplyCode
       ? {
@@ -223,13 +264,21 @@ export function ShipmentPage({
           onClear: () => setFilters((prev) => ({ ...prev, inboundAvailableDate: '' })),
         }
       : null,
+    searchQuery.trim()
+      ? {
+          key: 'search',
+          label: `搜索：${searchQuery.trim()}`,
+          onClear: () => setSearchQuery(''),
+        }
+      : null,
     ].filter((filter): filter is TableFilterChip => Boolean(filter))
   const hasShipmentFilters = Boolean(
     filters.supplyCode ||
       filters.productId ||
       filters.destinationPort ||
       filters.warehouseId ||
-      filters.inboundAvailableDate,
+      filters.inboundAvailableDate ||
+      searchQuery.trim(),
   )
   const tableShipmentTotals = hasShipmentFilters ? visibleShipmentTotals : allShipmentTotals
   const hasShipmentControls = Boolean(
@@ -238,6 +287,7 @@ export function ShipmentPage({
       filters.destinationPort ||
       filters.warehouseId ||
       filters.inboundAvailableDate ||
+      searchQuery.trim() ||
       !sameTableSortStack(sort, defaultShipmentSorts),
   )
 
@@ -459,7 +509,12 @@ export function ShipmentPage({
           allLabel="全部船期编号"
         />
       ),
-      render: (row) => String(row.shipment_code || '-'),
+      render: (row) => (
+        <span className="shipment-code-cell">
+          <span>{String(row.shipment_code || '-')}</span>
+          <small>{n(row.arrival_delay_days) > 0 ? `延误 +${n(row.arrival_delay_days)} 天` : '按计划推进'}</small>
+        </span>
+      ),
     },
     {
       key: 'product',
@@ -477,88 +532,52 @@ export function ShipmentPage({
       ),
       render: (row) => String(row.product_name),
     },
-    { key: 'quantity', title: '数量吨', sortField: 'quantity', render: (row) => ton(row.quantity_ton) },
     {
-      key: 'destination',
-      title: '到港港口',
+      key: 'quantity',
+      title: '数量吨',
+      sortField: 'quantity',
+      render: (row) => <span className="numeric-cell">{ton(row.quantity_ton)}</span>,
+    },
+    {
+      key: 'route',
+      title: '到港 / 目标仓',
       sortField: 'destination',
-      filterActive: Boolean(filters.destinationPort),
+      filterActive: Boolean(filters.destinationPort || filters.warehouseId),
       filterControl: (
-        <TableFilterSelect
-          label="筛选到港港口"
-          value={filters.destinationPort}
-          onChange={(destinationPort) => setFilters((prev) => ({ ...prev, destinationPort }))}
-          options={destinationPortOptions.map((portName) => ({ value: portName, label: portName }))}
-          allLabel="全部港口"
-        />
+        <div className="shipment-route-filter">
+          <TableFilterSelect
+            label="筛选到港港口"
+            value={filters.destinationPort}
+            onChange={(destinationPort) => setFilters((prev) => ({ ...prev, destinationPort }))}
+            options={destinationPortOptions.map((portName) => ({ value: portName, label: portName }))}
+            allLabel="全部港口"
+          />
+          <TableFilterSelect
+            label="筛选目标仓库"
+            value={filters.warehouseId}
+            onChange={(warehouseId) => setFilters((prev) => ({ ...prev, warehouseId }))}
+            options={data.warehouses.map((row) => ({ value: row.id, label: formatWarehouseName(row) }))}
+            allLabel="全部仓库"
+          />
+        </div>
       ),
-      render: (row) => String(row.destination_port),
-    },
-    {
-      key: 'warehouse',
-      title: '目标仓',
-      sortField: 'warehouse',
-      filterActive: Boolean(filters.warehouseId),
-      filterControl: (
-        <TableFilterSelect
-          label="筛选目标仓库"
-          value={filters.warehouseId}
-          onChange={(warehouseId) => setFilters((prev) => ({ ...prev, warehouseId }))}
-          options={data.warehouses.map((row) => ({ value: row.id, label: formatWarehouseName(row) }))}
-          allLabel="全部仓库"
-        />
-      ),
-      render: (row) => warehouseName(data, String(row.target_warehouse_id)),
-    },
-    { key: 'eta', title: '预计到港', sortField: 'eta', render: (row) => displayDate(row.eta) },
-    {
-      key: 'arrival',
-      title: '延迟后到港',
-      sortField: 'arrival',
       render: (row) => (
-        <ScheduleDateCell
-          daysLabel={scheduleDaysLabel(row.arrival_delay_days)}
-          date={row.expected_arrival_date ?? row.eta}
-        />
+        <span className="shipment-route-cell">
+          <span>{String(row.destination_port || '-')}</span>
+          <small>→ {warehouseName(data, String(row.target_warehouse_id))}</small>
+        </span>
       ),
     },
     {
-      key: 'customs',
-      title: '清关完成',
-      sortField: 'customs',
-      render: (row) => (
-        <ScheduleDateCell
-          daysLabel={scheduleDaysLabel(row.customs_days)}
-          date={row.expected_customs_complete_date ?? row.expected_available_date}
-        />
+      key: 'milestones',
+      title: '到港 → 入仓',
+      titleContent: (
+        <span className="milestone-heading">
+          <span>到港 → 入仓</span>
+          <MilestoneHeader />
+        </span>
       ),
-    },
-    {
-      key: 'inspection',
-      title: '查验完成',
-      sortField: 'inspection',
-      render: (row) => (
-        <ScheduleDateCell
-          daysLabel={scheduleDaysLabel(row.customs_inspection_days)}
-          date={row.expected_customs_inspection_complete_date ?? row.expected_customs_complete_date ?? row.expected_available_date}
-        />
-      ),
-    },
-    {
-      key: 'ciq',
-      title: 'CIQ 发证',
-      sortField: 'ciq',
-      render: (row) => (
-        <ScheduleDateCell
-          daysLabel={scheduleDaysLabel(row.ciq_days)}
-          date={row.expected_ciq_certification_date ?? row.expected_available_date}
-        />
-      ),
-    },
-    {
-      key: 'available',
-      title: '入仓可发货',
-      sortField: 'available',
+      sortField: 'eta',
       filterActive: Boolean(filters.inboundAvailableDate),
       filterControl: (
         <DateInput
@@ -567,12 +586,7 @@ export function ShipmentPage({
           onChange={(inboundAvailableDate) => setFilters((prev) => ({ ...prev, inboundAvailableDate }))}
         />
       ),
-      render: (row) => (
-        <ScheduleDateCell
-          daysLabel={scheduleDaysLabel(row.port_to_warehouse_days)}
-          date={row.expected_warehouse_date ?? row.expected_available_date}
-        />
-      ),
+      render: (row) => <MilestoneBar row={row as unknown as ShipmentRow} />,
     },
     { key: 'updated', title: '更新', sortField: 'updated', render: (row) => compactDateTime(String(row.updated_at ?? '')) },
     ...(canEdit
@@ -580,10 +594,10 @@ export function ShipmentPage({
           key: 'action',
           title: '操作',
           render: (row: Record<string, unknown>) => (
-            <TableActions>
-              <TextAction icon={<Edit3 size={13} />} onClick={() => openEdit(row as unknown as ShipmentRow)}>编辑</TextAction>
-              <TextAction danger icon={<Trash2 size={13} />} onClick={() => void deleteRow(String(row.id))}>删除</TextAction>
-            </TableActions>
+            <span className="row-hover-actions">
+              <IconButton label="编辑" icon={<Edit3 size={14} />} onClick={() => openEdit(row as unknown as ShipmentRow)} />
+              <IconButton className="row-hover-actions__delete" label="删除" icon={<Trash2 size={14} />} onClick={() => void deleteRow(String(row.id))} />
+            </span>
           ),
         }]
       : []),
@@ -591,43 +605,39 @@ export function ShipmentPage({
 
   return (
     <Page
-      eyebrow="SHIP SCHEDULE"
+      eyebrow="SHIPMENTS"
       title="船期安排"
-      description="维护从预计到港到入仓可发货的船期节点，支撑库存入仓预测。"
+      description="在途与近期到货船期 · 沿到港 → 清关 → 查验 → CIQ → 入仓的里程碑跟踪，每格含日期与耗时。"
     >
       <Stack>
         <Message value={message} />
-        <Modal
-          className="shipment-reminder-modal"
-          hideCloseButton
-          onClose={() => {
-            if (activeReminder) dismissReminder(activeReminder.id)
-          }}
-          open={canEdit && Boolean(activeReminder)}
-          title="入仓可发货提醒"
-          titleIcon={<BellRing aria-hidden="true" size={18} />}
-        >
-          {activeReminder ? (
-            <>
-              <p className="shipment-reminder-copy">
-                供应 {activeReminder.shipment_code} 的货物已到达{activeReminder.warehouse_name}，请立即通知库存管理员更新库存
-              </p>
-              <div className="shipment-reminder-meta">
-                <span>{String(activeReminder.product_name ?? '-')}</span>
-                <span>{ton(activeReminder.quantity_ton)} 吨</span>
-                <span>入仓可发货：{shipmentInboundDateLabel(activeReminder)}</span>
-              </div>
-              <ModalActions className="shipment-reminder-actions">
-                <Button className="shipment-reminder-confirm" variant="danger" onClick={() => void confirmInventoryReminder(activeReminder)}>
+        <ShipmentSummaryStrip items={shipmentSummaryItems} />
+        {canEdit && activeReminder ? (
+          <InlineBanner
+            label="入仓可发货提醒"
+            tone="ok"
+            icon={<BellRing aria-hidden="true" size={17} />}
+            actions={(
+              <>
+                <Button className="shipment-reminder-confirm" variant="primary" onClick={() => void confirmInventoryReminder(activeReminder)}>
                   我已通知
                 </Button>
-                <Button variant="black" onClick={() => dismissReminder(activeReminder.id)}>
+                <Button onClick={() => dismissReminder(activeReminder.id)}>
                   知道了，暂不处理
                 </Button>
-              </ModalActions>
-            </>
-          ) : null}
-        </Modal>
+              </>
+            )}
+          >
+            <p className="shipment-reminder-copy">
+              供应 <strong>{activeReminder.shipment_code}</strong> 的货物已到达{activeReminder.warehouse_name}，请立即通知库存管理员更新库存
+            </p>
+            <div className="shipment-reminder-meta">
+              <span>{String(activeReminder.product_name ?? '-')}</span>
+              <span>{ton(activeReminder.quantity_ton)} 吨</span>
+              <span>入仓可发货：{shipmentInboundDateLabel(activeReminder)}</span>
+            </div>
+          </InlineBanner>
+        ) : null}
         <Modal title={editingId ? '编辑船期安排' : '新增船期安排'} open={showModal} onClose={() => setShowModal(false)}>
           <FormGrid onSubmit={(event) => void submit(event)}>
             <SelectField label="到港港口" required value={form.destinationPort} onChange={selectDestinationPort} options={destinationPortFormOptions.map((portName) => ({ value: portName, label: portName }))} />
@@ -707,6 +717,18 @@ export function ShipmentPage({
           hint={`显示 ${visibleShipmentRows.length} / ${shipmentRows.length} 条 · 总船期量 ${ton(tableShipmentTotals)} 吨`}
           actions={(
             <PageActions>
+              <label className="shipment-search">
+                <Search aria-hidden="true" size={14} />
+                <span className="sr-only">搜索船期编号或产品</span>
+                <input
+                  aria-label="搜索船期编号或产品"
+                  className="shipment-search__input"
+                  placeholder="搜索船期编号 / 产品"
+                  type="search"
+                  value={searchQuery}
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                />
+              </label>
               {canEdit ? (
                 <>
                   <Button icon={<Download size={15} />} onClick={() => void downloadTemplate()}>下载模板</Button>
@@ -732,6 +754,7 @@ export function ShipmentPage({
                     warehouseId: '',
                     inboundAvailableDate: '',
                   })
+                  setSearchQuery('')
                   setSort(defaultShipmentSorts)
                 }}
               >
@@ -780,6 +803,16 @@ export function ShipmentPage({
               />
             )}
             columns={shipmentTableColumns}
+          />
+          <TableLegend
+            label="船期里程碑图例"
+            note="双击单元格行内编辑 · 行尾铅笔打开完整编辑"
+            items={[
+              { tone: 'done', label: '浅绿：已完成' },
+              { tone: 'current', label: '深色：进行中' },
+              { tone: 'todo', label: '灰色：待办' },
+              { tone: 'delay', label: '浅橙：延期' },
+            ]}
           />
         </Panel>
       </Stack>
