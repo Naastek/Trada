@@ -1,0 +1,54 @@
+import { readdir, readFile } from 'node:fs/promises'
+import test from 'node:test'
+import assert from 'node:assert/strict'
+
+const stylesDir = new URL('../src/styles/', import.meta.url)
+
+async function cssFiles(dirUrl) {
+  const entries = await readdir(dirUrl, { withFileTypes: true })
+  const files = await Promise.all(
+    entries.map((entry) => {
+      const entryUrl = new URL(entry.name, dirUrl)
+      if (entry.isDirectory()) return cssFiles(new URL(`${entry.name}/`, dirUrl))
+      if (entry.isFile() && entry.name.endsWith('.css')) return [entryUrl]
+      return []
+    }),
+  )
+  return files.flat()
+}
+
+function stripComments(css) {
+  return css.replace(/\/\*[\s\S]*?\*\//g, '')
+}
+
+test('shared UI component styles consume design tokens instead of hardcoded colors', async () => {
+  const violations = []
+  for (const fileUrl of await cssFiles(stylesDir)) {
+    const css = stripComments(await readFile(fileUrl, 'utf8'))
+    css.split('\n').forEach((line, index) => {
+      const trimmed = line.trim()
+      if (!trimmed || trimmed.startsWith('--')) return
+      if (/(#[0-9a-fA-F]{3,8}\b|rgba?\()/.test(trimmed)) {
+        violations.push(`${fileUrl.pathname}:${index + 1}: ${trimmed}`)
+      }
+    })
+  }
+
+  assert.deepEqual(violations, [])
+})
+
+test('shared UI radii stay on the 8px component scale', async () => {
+  const violations = []
+  for (const fileUrl of await cssFiles(stylesDir)) {
+    const css = stripComments(await readFile(fileUrl, 'utf8'))
+    css.split('\n').forEach((line, index) => {
+      const trimmed = line.trim()
+      if (!trimmed.includes('border-radius')) return
+      if (/border-radius:\s*(?:9|1[0-5])px\b/.test(trimmed)) {
+        violations.push(`${fileUrl.pathname}:${index + 1}: ${trimmed}`)
+      }
+    })
+  }
+
+  assert.deepEqual(violations, [])
+})

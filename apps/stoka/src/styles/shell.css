@@ -60,12 +60,12 @@
 
 .nav-group + .nav-group {
   padding-top: 10px;
-  border-top: 1px solid rgba(247, 244, 236, 0.1);
+  border-top: 1px solid color-mix(in srgb, var(--color-sidebar-text) 10%, transparent);
 }
 
 .nav-group-title {
   padding: 0 10px;
-  color: rgba(247, 244, 236, 0.48);
+  color: var(--color-sidebar-muted);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0;

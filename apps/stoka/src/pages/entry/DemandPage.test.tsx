@@ -191,10 +191,14 @@ describe('DemandPage template workflow UI', () => {
     expect(within(customerGroup).getByRole('button', { name: '塔斯汀' })).toHaveAttribute('aria-pressed', 'false')
   })
 
-  it('keeps customer plan actions inside the plan entry panel and filters saved plans to the active customer', async () => {
+  it('uses the design-system plan-entry layout and filters saved plans to the active customer', async () => {
     const user = userEvent.setup()
     const { container } = render(<DemandPage data={data} reload={vi.fn(async () => undefined)} />)
 
+    expect(container.querySelector('.eyebrow')).toHaveTextContent('PLAN ENTRY')
+    expect(container.querySelector('.plan-entry-layout')).not.toBeNull()
+    expect(container.querySelector('.plan-entry-form-pane')).not.toBeNull()
+    expect(container.querySelector('.plan-entry-side-pane')).not.toBeNull()
     expect(container.querySelector('.workspace-header .page-actions')).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '操作客户' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '实际提货' })).not.toBeInTheDocument()
@@ -232,6 +236,45 @@ describe('DemandPage template workflow UI', () => {
 
     expect(screen.getByText('2026/06/01 至 2026/06/30')).toBeInTheDocument()
     expect(screen.queryByText('2026/05/01 至 2026/05/31')).not.toBeInTheDocument()
+  })
+
+  it('shows forecast warnings inline after saving instead of blocking the page with a modal', async () => {
+    const user = userEvent.setup()
+    const fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      if (String(url) === '/api/customer-plans' && init?.method === 'POST') {
+        return new Response(JSON.stringify({
+          row: { id: 'PLAN-NEW' },
+          forecastWarnings: [
+            {
+              shortageDate: '2026-07-08',
+              warehouseId: 'WH-001',
+              warehouseName: '上海仓',
+              productId: 'SKU-001',
+              productName: '土维艺起酥油',
+              shortageQtyTon: '12.500',
+              suggestedAction: '安排生产并确认船期',
+            },
+          ],
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
+      return new Response(JSON.stringify({ rows: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const reload = vi.fn(async () => undefined)
+    const { container } = render(<DemandPage data={data} reload={reload} />)
+
+    await user.type(screen.getByLabelText('计划总量吨'), '10')
+    await user.type(screen.getByLabelText('上海仓拆分吨数'), '6')
+    await user.type(screen.getByLabelText('广州仓拆分吨数'), '4')
+    await user.click(screen.getByRole('button', { name: '保存客户计划' }))
+
+    const warningPanel = await screen.findByRole('heading', { name: '远期库存预警' })
+    expect(warningPanel.closest('section')).not.toHaveAttribute('role', 'dialog')
+    expect(screen.queryByRole('dialog', { name: '远期库存预警' })).not.toBeInTheDocument()
+    expect(container.querySelector('.inline-banner--warning')).not.toBeNull()
+    expect(screen.getByText('保存后发现 1 条远期缺口，请按建议补齐生产或船期安排。')).toBeInTheDocument()
+    expect(screen.getByText('安排生产并确认船期')).toBeInTheDocument()
+    expect(reload).toHaveBeenCalledTimes(1)
   })
 
   it('uploads split template data with the active customer id', async () => {

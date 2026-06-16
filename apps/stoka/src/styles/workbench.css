@@ -29,7 +29,7 @@
 .lens-switch__item--active {
   background: var(--color-surface);
   color: var(--color-accent);
-  box-shadow: 0 6px 16px rgb(15 23 42 / 8%);
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--color-brand-strong) 8%, transparent);
 }
 
 .coverage-summary-grid,
@@ -64,7 +64,7 @@
 
 .coverage-summary-card--covered,
 .drawer-metric--covered {
-  border-color: rgba(13, 74, 43, 0.14);
+  border-color: color-mix(in srgb, var(--coverage-covered-fg) 14%, transparent);
   background: var(--coverage-covered-soft-bg);
 }
 
@@ -75,7 +75,7 @@
 
 .coverage-summary-card--warning,
 .drawer-metric--warning {
-  border-color: rgba(111, 77, 0, 0.18);
+  border-color: color-mix(in srgb, var(--color-warning) 18%, transparent);
   background: var(--coverage-warning-soft-bg);
 }
 
@@ -86,7 +86,7 @@
 
 .coverage-summary-card--critical,
 .drawer-metric--critical {
-  border-color: rgba(132, 33, 33, 0.18);
+  border-color: color-mix(in srgb, var(--color-danger) 18%, transparent);
   background: var(--coverage-critical-soft-bg);
 }
 
@@ -128,12 +128,12 @@
 }
 
 .supply-status--ok {
-  border-color: rgba(13, 74, 43, 0.14);
+  border-color: color-mix(in srgb, var(--coverage-covered-fg) 14%, transparent);
   background: var(--coverage-covered-soft-bg);
 }
 
 .supply-status--risk {
-  border-color: rgba(132, 33, 33, 0.18);
+  border-color: color-mix(in srgb, var(--color-danger) 18%, transparent);
   background: var(--coverage-critical-soft-bg);
 }
 
@@ -181,7 +181,7 @@
   padding: 10px 12px;
   border: 1px solid var(--color-border-panel);
   border-radius: 8px;
-  background: rgb(255 255 255 / 72%);
+  background: color-mix(in srgb, var(--color-surface) 72%, transparent);
   color: var(--color-text);
   text-align: left;
   cursor: pointer;
@@ -190,7 +190,7 @@
 
 .supply-status__metrics button:hover {
   border-color: var(--color-border-medium);
-  box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  box-shadow: 0 8px 20px color-mix(in srgb, var(--color-brand-strong) 8%, transparent);
 }
 
 .supply-status__metrics span {
@@ -271,13 +271,13 @@
 }
 
 .supply-decision--danger {
-  border-color: rgba(159, 47, 47, 0.25);
-  background: #fff5f2;
+  border-color: color-mix(in srgb, var(--color-danger) 25%, transparent);
+  background: var(--color-danger-soft);
 }
 
 .supply-decision--ok {
-  border-color: rgba(31, 111, 104, 0.18);
-  background: #f0f7f4;
+  border-color: color-mix(in srgb, var(--color-brand) 18%, transparent);
+  background: var(--color-ok-soft);
 }
 
 .supply-decision__main,
@@ -498,9 +498,9 @@
 .coverage-cell--warning { background: var(--coverage-warning-bg); }
 .coverage-cell--risk { background: var(--coverage-risk-bg); }
 .coverage-cell--critical { background: var(--coverage-critical-bg); }
-.coverage-cell--missing { background: var(--coverage-missing-bg); color: rgba(255, 236, 236, 0.85); }
+.coverage-cell--missing { background: var(--coverage-missing-bg); color: color-mix(in srgb, var(--coverage-missing-fg) 85%, transparent); }
 .coverage-cell--missing .coverage-cell__top strong { color: var(--coverage-missing-fg); }
-.coverage-cell--missing .coverage-badge--missing { background: rgba(255, 255, 255, 0.16); color: var(--coverage-missing-fg); }
+.coverage-cell--missing .coverage-badge--missing { background: color-mix(in srgb, var(--color-surface) 16%, transparent); color: var(--coverage-missing-fg); }
 .coverage-cell--none { background: var(--color-surface-subtle); }
 
 .coverage-cell:disabled {
@@ -725,22 +725,22 @@
 }
 
 .full-matrix-legend__swatch--ok {
-  border-color: rgba(13, 74, 43, 0.2);
+  border-color: color-mix(in srgb, var(--coverage-covered-fg) 20%, transparent);
   background: var(--coverage-covered-bg);
 }
 
 .full-matrix-legend__swatch--risk {
-  border-color: rgba(124, 53, 0, 0.34);
+  border-color: color-mix(in srgb, var(--coverage-risk-fg) 34%, transparent);
   background: var(--coverage-risk-bg);
 }
 
 .full-matrix-legend__swatch--critical {
-  border-color: rgba(132, 33, 33, 0.34);
+  border-color: color-mix(in srgb, var(--color-danger) 34%, transparent);
   background: var(--coverage-critical-bg);
 }
 
 .full-matrix-legend__swatch--missing {
-  border-color: rgba(96, 10, 10, 0.55);
+  border-color: color-mix(in srgb, var(--color-danger) 55%, transparent);
   background: var(--coverage-missing-bg);
 }
 
@@ -815,9 +815,9 @@
   min-height: 22px;
   margin-top: 0;
   padding: 2px 8px;
-  border: 1px solid rgba(31, 111, 104, 0.24);
+  border: 1px solid color-mix(in srgb, var(--color-brand) 24%, transparent);
   border-radius: 999px;
-  background: rgba(31, 111, 104, 0.1);
+  background: color-mix(in srgb, var(--color-brand) 10%, transparent);
   color: var(--color-brand-strong);
   font-size: 12px;
   font-weight: 700;
@@ -1054,19 +1054,19 @@
 }
 
 .full-matrix-cell--ok {
-  border-color: rgba(13, 74, 43, 0.2);
+  border-color: color-mix(in srgb, var(--coverage-covered-fg) 20%, transparent);
   background: var(--coverage-covered-bg);
   color: var(--coverage-covered-fg);
 }
 
 .full-matrix-cell--risk {
-  border-color: rgba(124, 53, 0, 0.34);
+  border-color: color-mix(in srgb, var(--coverage-risk-fg) 34%, transparent);
   background: var(--coverage-risk-bg);
   color: var(--coverage-risk-fg);
 }
 
 .full-matrix-cell--critical {
-  border-color: rgba(132, 33, 33, 0.34);
+  border-color: color-mix(in srgb, var(--color-danger) 34%, transparent);
   background: var(--coverage-critical-bg);
   color: var(--coverage-critical-fg);
 }
@@ -1093,9 +1093,9 @@
 }
 
 .full-matrix-cell--missing {
-  border-color: rgba(96, 10, 10, 0.55);
+  border-color: color-mix(in srgb, var(--color-danger) 55%, transparent);
   background: var(--coverage-missing-bg);
-  color: rgba(255, 236, 236, 0.85);
+  color: color-mix(in srgb, var(--coverage-missing-fg) 85%, transparent);
 }
 
 .full-matrix-cell--missing .full-matrix-cell__value,
@@ -1108,7 +1108,7 @@
 .full-matrix-cell--missing .full-matrix-cell__unit,
 .full-matrix-cell--missing .full-matrix-cell__row,
 .full-matrix-cell--missing .full-matrix-cell__value--empty {
-  color: rgba(255, 236, 236, 0.82);
+  color: color-mix(in srgb, var(--coverage-missing-fg) 82%, transparent);
 }
 
 .drill-drawer {
@@ -1121,7 +1121,7 @@
   position: absolute;
   inset: 0;
   border: 0;
-  background: rgb(15 23 42 / 32%);
+  background: color-mix(in srgb, var(--color-brand-strong) 32%, transparent);
 }
 
 .drill-drawer__panel {
@@ -1133,7 +1133,7 @@
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   background: var(--color-surface);
-  box-shadow: -24px 0 60px rgb(15 23 42 / 18%);
+  box-shadow: -24px 0 60px color-mix(in srgb, var(--color-brand-strong) 18%, transparent);
 }
 
 .drill-drawer__header {
@@ -1190,7 +1190,7 @@
 
 .state-box--error {
   color: var(--color-danger);
-  background: #fff5f2;
+  background: var(--color-danger-soft);
 }
 
 .toast-container {
@@ -1210,7 +1210,7 @@
   border: 1px solid var(--color-border-panel);
   border-radius: 8px;
   background: var(--color-surface);
-  box-shadow: 0 12px 32px rgb(15 23 42 / 12%);
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--color-brand-strong) 12%, transparent);
 }
 
 .toast--success { color: var(--coverage-covered-fg); }

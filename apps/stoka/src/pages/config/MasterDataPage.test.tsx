@@ -1,5 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { emptyData, type AppData } from '../../types'
 import { MasterDataPage } from './MasterDataPage'
@@ -28,7 +30,13 @@ const masterData: AppData = {
   ],
 }
 
+const masterDataSource = readFileSync(resolve(__dirname, 'MasterDataPage.tsx'), 'utf8')
+
 describe('MasterDataPage', () => {
+  it('keeps master data lists as fixed data panels instead of collapsible sections', () => {
+    expect(masterDataSource).not.toContain('CollapsiblePanel')
+  })
+
   it('does not expose substitutable controls on the product screen', async () => {
     const user = userEvent.setup()
     render(<MasterDataPage data={masterData} reload={vi.fn(async () => undefined)} />)

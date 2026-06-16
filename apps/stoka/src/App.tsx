@@ -331,7 +331,6 @@ export function AppShell({
             planModel={planModel}
             initialContext={analysisContext}
             user={user}
-            canManageWorklist={user.role === 'admin' || user.role === 'planner'}
             onOpenTrend={(context) => {
               setAnalysisContext(context)
               setActiveView('sku_trend')

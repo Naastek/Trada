@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
+import { DatabaseBackup, RotateCcw, Save, Upload } from 'lucide-react'
 import { ThemeMode, AppData, User } from '../../types'
 import { ThemeChoiceGroup } from '@trada/ui/shell'
 import { patchJson, putJson, requestJson } from '../../api/client'
 import { n, parameterLabel, valueText } from '../../utils/format'
-import { Button, ChoiceSelectControl, DataTable, Message, Page, Panel, Stack, TextAction } from '../../components/Primitives'
+import { Button, ChoiceSelectControl, DataTable, Message, Page, Panel, Stack, TableActions, TextAction } from '../../components/Primitives'
 import { Badge } from '../../components/Badge'
 import { StokaOperationGuideEntry } from './StokaOperationGuide'
 
@@ -54,33 +55,31 @@ export function SystemSettingsPage({
 }) {
   return (
     <Page eyebrow="SYSTEM" title="系统设置" description="维护界面偏好、业务参数和备份恢复入口；账号和模块授权仍在 PassAuth 管理。">
-      <div className="app-settings-layout">
-        <StokaOperationGuideEntry />
-        {canManageParameters ? <BusinessParameterSettings data={data} reload={reload} /> : null}
-        <Panel title="界面偏好">
-          <div className="settings-grid">
-            <section className="setting-row setting-row--wide">
-              <span>
-                <strong>主题</strong>
-                <small>主题会按当前账号保存。</small>
-              </span>
-              <ThemeChoiceGroup theme={theme} onThemeChange={onThemeChange} />
-            </section>
-            <label className="setting-row setting-row--wide">
-              <span>
-                <strong>左侧导航</strong>
-                <small>会议投屏时可收起导航，扩大表格可视空间。</small>
-              </span>
-              <input
-                type="checkbox"
-                checked={sidebarCollapsed}
-                onChange={(event) => onSidebarCollapsedChange(event.target.checked)}
-              />
-            </label>
+      <div className="app-settings-layout app-settings-layout--dashboard">
+        <div className="settings-section settings-section--customer" data-settings-section="customer">
+          <CustomerPreferenceSettings data={data} user={user} onUserPreferencesChange={onUserPreferencesChange} />
+        </div>
+        <div className="settings-section settings-section--interface" data-settings-section="interface">
+          <InterfacePreferenceSettings
+            theme={theme}
+            onThemeChange={onThemeChange}
+            sidebarCollapsed={sidebarCollapsed}
+            onSidebarCollapsedChange={onSidebarCollapsedChange}
+          />
+        </div>
+        {canManageParameters ? (
+          <div className="settings-section settings-section--wide settings-section--parameters" data-settings-section="parameters">
+            <BusinessParameterSettings data={data} reload={reload} />
           </div>
-        </Panel>
-        <CustomerPreferenceSettings data={data} user={user} onUserPreferencesChange={onUserPreferencesChange} />
-        {canManageBackups ? <BackupManagementPanels data={data} reload={reload} /> : null}
+        ) : null}
+        {canManageBackups ? (
+          <div className="settings-section settings-section--wide settings-section--backup" data-settings-section="backup">
+            <BackupManagementPanels data={data} reload={reload} />
+          </div>
+        ) : null}
+        <div className="settings-section settings-section--wide settings-section--guide" data-settings-section="guide">
+          <StokaOperationGuideEntry />
+        </div>
       </div>
     </Page>
   )
@@ -91,6 +90,47 @@ type UserPreferenceResponse = Partial<Pick<
   'customerScope' | 'defaultCustomerId' | 'defaultManagedCustomerIds' | 'defaultManagedCustomers' | 'defaultPlanModel'
 >> & {
   userId?: string
+}
+
+function InterfacePreferenceSettings({
+  theme,
+  onThemeChange,
+  sidebarCollapsed,
+  onSidebarCollapsedChange,
+}: {
+  theme: ThemeMode
+  onThemeChange: (theme: ThemeMode) => void
+  sidebarCollapsed: boolean
+  onSidebarCollapsedChange: (collapsed: boolean) => void
+}) {
+  return (
+    <Panel title="界面偏好">
+      <div className="settings-grid settings-grid--single">
+        <section className="setting-row setting-row--wide">
+          <span>
+            <strong>主题</strong>
+            <small>主题会按当前账号保存。</small>
+          </span>
+          <ThemeChoiceGroup theme={theme} onThemeChange={onThemeChange} />
+        </section>
+        <label className="setting-row setting-row--wide setting-row--toggle">
+          <span>
+            <strong>左侧导航</strong>
+            <small>会议投屏时可收起导航，扩大表格可视空间。</small>
+          </span>
+          <span className="setting-switch">
+            <input
+              className="setting-switch__input"
+              type="checkbox"
+              checked={sidebarCollapsed}
+              onChange={(event) => onSidebarCollapsedChange(event.target.checked)}
+            />
+            <span className="setting-switch__track" aria-hidden="true" />
+          </span>
+        </label>
+      </div>
+    </Panel>
+  )
 }
 
 function CustomerPreferenceSettings({
@@ -309,7 +349,7 @@ function BusinessParameterSettings({ data, reload }: { data: AppData; reload: ()
                       key: 'action',
                       title: '操作',
                       render: (row) => (
-                        <TextAction onClick={() => void save(String(row.key))}>
+                        <TextAction icon={<Save size={13} />} onClick={() => void save(String(row.key))}>
                           保存
                         </TextAction>
                       ),
@@ -379,10 +419,10 @@ export function BackupManagementPanels({ data, reload }: { data: AppData; reload
     <Panel title="备份管理" hint={<Message value={message} />}>
       <Stack compact>
         <div className="toolbar">
-          <Button variant="primary" onClick={() => void createBackup()}>立即备份</Button>
+          <Button icon={<DatabaseBackup size={15} />} variant="primary" onClick={() => void createBackup()}>立即备份</Button>
           <form className="inline-upload" onSubmit={(event) => void importBackup(event)}>
             <input type="file" accept="application/json,.json" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
-            <Button disabled={!file} type="submit">导入备份</Button>
+            <Button disabled={!file} icon={<Upload size={15} />} type="submit">导入备份</Button>
           </form>
         </div>
         <DataTable rows={data.backups as unknown as Record<string, unknown>[]} columns={[
@@ -391,7 +431,15 @@ export function BackupManagementPanels({ data, reload }: { data: AppData; reload
           { key: 'size', title: '大小', render: (row) => `${Math.round(n(row.file_size_bytes) / 1024)} KB` },
           { key: 'status', title: '状态', render: (row) => <Badge value={String(row.status)} /> },
           { key: 'created', title: '创建时间', render: (row) => String(row.created_at).slice(0, 19).replace('T', ' ') },
-          { key: 'action', title: '操作', render: (row) => <Button onClick={() => void restoreBackup(String(row.id))}>恢复</Button> },
+          {
+            key: 'action',
+            title: '操作',
+            render: (row) => (
+              <TableActions>
+                <TextAction icon={<RotateCcw size={13} />} onClick={() => void restoreBackup(String(row.id))}>恢复</TextAction>
+              </TableActions>
+            ),
+          },
         ]} />
       </Stack>
     </Panel>

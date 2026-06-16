@@ -108,6 +108,36 @@ describe('CustomerCenterPage', () => {
     expect(payload).not.toHaveProperty('customerCode')
   })
 
+  it('uses searchable customer rows with selected avatar and SKU count in the master pane', async () => {
+    const user = userEvent.setup()
+    const data: AppData = {
+      ...customerCenterData,
+      customers: [
+        ...customerCenterData.customers,
+        { id: 'CUST-002', customer_code: 'CUST-002', customer_name: '正新鸡排' },
+      ],
+      bindings: [
+        ...customerCenterData.bindings,
+        { id: 'PCB-SKU-004-CUST-002', product_id: 'SKU-004', customer_id: 'CUST-002' },
+      ],
+    }
+
+    render(<CustomerCenterPage data={data} reload={vi.fn(async () => undefined)} />)
+
+    expect(screen.queryByLabelText('当前客户')).not.toBeInTheDocument()
+    expect(screen.getByRole('searchbox', { name: '搜索客户' })).toBeInTheDocument()
+
+    const activeCustomer = screen.getByRole('button', { name: /塔斯汀 CUST-001 1 SKU/ })
+    expect(activeCustomer.closest('.customer-list-row')).toHaveClass('customer-list-row--active')
+    expect(within(activeCustomer).getByText('塔')).toHaveClass('customer-list-row__avatar')
+    expect(within(activeCustomer).getByText('1 SKU')).toHaveClass('customer-list-row__sku-count')
+
+    await user.type(screen.getByRole('searchbox', { name: '搜索客户' }), '正新')
+    expect(screen.queryByRole('button', { name: /塔斯汀/ })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /正新鸡排 CUST-002 1 SKU/ }))
+    expect(screen.getByRole('button', { name: /正新鸡排 CUST-002 1 SKU/ }).closest('.customer-list-row')).toHaveClass('customer-list-row--active')
+  })
+
   it('saves current supply products from the customer center without legacy priority controls', async () => {
     const user = userEvent.setup()
     const reload = vi.fn(async () => undefined)

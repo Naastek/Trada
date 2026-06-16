@@ -2,8 +2,8 @@
 
 .shipment-reminder-modal {
   width: min(560px, 100%);
-  border-color: rgba(159, 47, 47, 0.42);
-  background: #fff5f2;
+  border-color: color-mix(in srgb, var(--color-danger) 42%, transparent);
+  background: var(--color-danger-soft);
 }
 
 .shipment-reminder-modal .modal-heading__title {
@@ -46,7 +46,7 @@
 
 .shipment-reminder-copy {
   margin: 0;
-  color: #6f2020;
+  color: var(--color-danger);
   font-size: 15px;
   font-weight: 700;
   line-height: 1.5;
@@ -63,11 +63,11 @@
   min-height: 24px;
   display: inline-flex;
   align-items: center;
-  border: 1px solid rgba(159, 47, 47, 0.22);
+  border: 1px solid color-mix(in srgb, var(--color-danger) 22%, transparent);
   border-radius: 999px;
   padding: 0 8px;
-  background: #fffdf8;
-  color: #6f2020;
+  background: var(--color-brand-contrast);
+  color: var(--color-danger);
   font-size: 12px;
   font-weight: 700;
 }
@@ -78,7 +78,7 @@
 
 .shipment-reminder-confirm {
   background: var(--color-danger);
-  color: #fffdf8;
+  color: var(--color-brand-contrast);
 }
 
 @media (max-width: 1023px) {

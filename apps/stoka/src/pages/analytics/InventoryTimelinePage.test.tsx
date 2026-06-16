@@ -1,4 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyData } from '../../types'
 import { InventoryTimelinePage } from './InventoryTimelinePage'
@@ -36,6 +38,8 @@ const data = {
   }],
   bindings: [{ id: 'BIND-001', product_id: 'SKU-001', customer_id: 'CUST-001' }],
 }
+
+const timelineSource = readFileSync(resolve(__dirname, 'InventoryTimelinePage.tsx'), 'utf8')
 
 describe('InventoryTimelinePage', () => {
   afterEach(() => {
@@ -198,6 +202,13 @@ describe('InventoryTimelinePage', () => {
     expect(screen.queryByRole('button', { name: '选择客户' })).not.toBeInTheDocument()
     const filterLabels = Array.from(document.querySelectorAll('.form-grid > .field > span')).map((node) => node.textContent)
     expect(filterLabels).toEqual(['SKU', '港口大仓', '开始日期', '结束日期'])
+  })
+
+  it('routes trend series colors through design-system tokens instead of inline hex', () => {
+    expect(timelineSource).not.toMatch(/#[0-9a-fA-F]{6}/)
+    expect(timelineSource).toContain("tone: 'order'")
+    expect(timelineSource).toContain('legend-row__swatch--')
+    expect(timelineSource).toContain('trend-detail-card__line--')
   })
 })
 

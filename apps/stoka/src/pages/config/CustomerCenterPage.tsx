@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Check, Edit3, GripVertical, Plus, Trash2 } from 'lucide-react'
+import { Check, Edit3, GripVertical, Plus, Search, Trash2 } from 'lucide-react'
 import { AppData, Customer, Product } from '../../types'
 import { deleteJson, patchJson, postJson, putJson } from '../../api/client'
 import { activeProducts, warehouseName } from '../../utils/format'
@@ -14,7 +14,6 @@ import {
   Modal,
   Page,
   Panel,
-  SelectField,
   Stack,
   TableActions,
   TextAction,
@@ -64,6 +63,10 @@ function productFallback(productId: string): Product {
   }
 }
 
+function customerInitial(name: string) {
+  return Array.from(name.trim())[0] ?? '客'
+}
+
 export function CustomerCenterPage({ data, reload, title = '客户中心' }: { data: AppData; reload: () => Promise<void>; title?: string }) {
   const blankCustomer: CustomerForm = { id: '', customerCode: '', customerName: '' }
   const [selectedCustomerId, setSelectedCustomerId] = useState(data.customers[0]?.id ?? '')
@@ -73,6 +76,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
   const [guidedProductDrafts, setGuidedProductDrafts] = useState<AcceptedProductDraft[]>([])
   const [acceptedDrafts, setAcceptedDrafts] = useState<AcceptedProductDraft[]>([])
   const [draggedSubstitute, setDraggedSubstitute] = useState<{ productId: string; substituteProductId: string } | null>(null)
+  const [customerSearch, setCustomerSearch] = useState('')
   const [message, setMessage] = useState('')
   const { confirm, confirmDialog } = useConfirmDialog()
   const selectedCustomer = data.customers.find((row) => row.id === selectedCustomerId)
@@ -97,6 +101,13 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
     () => [...data.customers].sort((left, right) => left.customer_code.localeCompare(right.customer_code)),
     [data.customers],
   )
+  const filteredCustomerRows = useMemo(() => {
+    const query = customerSearch.trim().toLowerCase()
+    if (!query) return customerRows
+    return customerRows.filter((row) =>
+      `${row.customer_name} ${row.customer_code}`.toLowerCase().includes(query),
+    )
+  }, [customerRows, customerSearch])
 
   useEffect(() => {
     setAcceptedDrafts(selectedBindings
@@ -353,6 +364,10 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
     )
   }
 
+  function customerSkuCount(customerId: string) {
+    return visibleBindings.filter((binding) => binding.customer_id === customerId).length
+  }
+
   return (
     <Page
       eyebrow="CUSTOMER"
@@ -384,35 +399,48 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
         <div className="customer-center-layout">
           <Panel title="客户" hint="选择客户后维护该客户正在供应的主要产品、备选产品顺序和分摊模板">
             <div className="customer-selector-stack">
-              <SelectField
-                label="当前客户"
-                required
-                value={selectedCustomerId}
-                onChange={(customerId) => setSelectedCustomerId(customerId)}
-                options={data.customers.map((row) => ({ value: row.id, label: row.customer_name }))}
-              />
+              <label className="customer-search-field">
+                <Search size={15} aria-hidden="true" />
+                <input
+                  aria-label="搜索客户"
+                  type="search"
+                  placeholder="搜索客户"
+                  value={customerSearch}
+                  onChange={(event) => setCustomerSearch(event.target.value)}
+                />
+              </label>
               <div className="customer-summary-strip">
                 <span>供应产品 <strong>{selectedBindings.length}</strong></span>
                 <span>备选产品 <strong>{acceptedDrafts.reduce((sum, draft) => sum + draft.substituteProductIds.length, 0)}</strong></span>
                 <span>模板 <strong>{selectedTemplates.length}</strong></span>
               </div>
-              <DataTable
-                rows={customerRows as unknown as Record<string, unknown>[]}
-                columns={[
-                  { key: 'name', title: '客户', render: (row) => (
-                    <TextAction onClick={() => setSelectedCustomerId(String(row.id))}>
-                      {String(row.customer_name)}
-                    </TextAction>
-                  ) },
-                  { key: 'products', title: 'SKU', render: (row) => `${visibleBindings.filter((binding) => binding.customer_id === row.id).length}` },
-                  { key: 'action', title: '操作', render: (row) => (
-                    <TableActions>
-                      <TextAction icon={<Edit3 size={13} />} onClick={() => openCustomer(row as unknown as Customer)}>编辑</TextAction>
-                      <TextAction danger icon={<Trash2 size={13} />} onClick={() => void deleteCustomer(row as unknown as Customer)}>删除</TextAction>
-                    </TableActions>
-                  ) },
-                ]}
-              />
+              <div className="customer-list" role="list" aria-label="客户列表">
+                {filteredCustomerRows.length ? filteredCustomerRows.map((row) => {
+                  const skuCount = customerSkuCount(row.id)
+                  const active = row.id === selectedCustomerId
+                  return (
+                    <div className={active ? 'customer-list-row customer-list-row--active' : 'customer-list-row'} key={row.id} role="listitem">
+                      <button
+                        aria-label={`${row.customer_name} ${row.customer_code} ${skuCount} SKU`}
+                        className="customer-list-row__main"
+                        type="button"
+                        onClick={() => setSelectedCustomerId(row.id)}
+                      >
+                        <span className="customer-list-row__avatar" aria-hidden="true">{customerInitial(row.customer_name)}</span>
+                        <span className="customer-list-row__copy">
+                          <strong>{row.customer_name}</strong>
+                          <small>{row.customer_code}</small>
+                        </span>
+                        <span className="customer-list-row__sku-count">{skuCount} SKU</span>
+                      </button>
+                      <TableActions>
+                        <TextAction icon={<Edit3 size={13} />} onClick={() => openCustomer(row)}>编辑</TextAction>
+                        <TextAction danger icon={<Trash2 size={13} />} onClick={() => void deleteCustomer(row)}>删除</TextAction>
+                      </TableActions>
+                    </div>
+                  )
+                }) : <div className="empty-cell">没有匹配客户</div>}
+              </div>
             </div>
           </Panel>
           <div className="customer-center-detail">

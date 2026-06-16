@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Download, Edit3, Plus, Save, Trash2, Upload, X } from 'lucide-react'
+import { AlertTriangle, CalendarCheck, Check, Download, Edit3, Minus, Plus, ReceiptText, Save, Trash2, Upload, X } from 'lucide-react'
 import { ActualPickupRow, AppData, User } from '../../types'
 import { deleteJson, downloadXlsx, patchJson, postJson, requestJson } from '../../api/client'
-import { activeWarehouses, customerProducts, displayDate, n, productName, ton, warehouseName } from '../../utils/format'
+import { activeWarehouses, customerProducts, displayDate, n, productName, todayLocalDate, ton, warehouseName } from '../../utils/format'
 import {
   Button,
   ChoiceSelectControl,
@@ -17,6 +17,7 @@ import {
   Panel,
   RowActions,
   Stack,
+  SummaryStrip,
   useXlsxImport,
 } from '../../components/Primitives'
 import { Badge } from '../../components/Badge'
@@ -55,6 +56,41 @@ function orderStatus(row: ActualPickupRow) {
   if (row.status === 'posted') return '有效'
   if (row.status === 'cancelled') return '已取消'
   return row.status
+}
+
+function addDays(date: string, days: number) {
+  const value = new Date(`${date}T00:00:00.000Z`)
+  value.setUTCDate(value.getUTCDate() + days)
+  return value.toISOString().slice(0, 10)
+}
+
+function startOfIsoWeek(date: string) {
+  const value = new Date(`${date}T00:00:00.000Z`)
+  const day = value.getUTCDay() || 7
+  value.setUTCDate(value.getUTCDate() - day + 1)
+  return value.toISOString().slice(0, 10)
+}
+
+function scrollToOrders() {
+  document.getElementById('customer-order-table-panel')?.scrollIntoView?.({ block: 'start' })
+}
+
+function isOrderCoverageRisk(row: ActualPickupRow) {
+  return !row.isExpired && row.status === 'posted' && Boolean(row.hasCoverageRisk)
+}
+
+function OrderCoverageChip({ row }: { row: OrderTableRow }) {
+  if (row.isNew) return <span className="order-coverage-chip order-coverage-chip--na"><Minus size={13} aria-hidden="true" />无需覆盖</span>
+  if (row.isExpired || row.status !== 'posted') return <span className="order-coverage-chip order-coverage-chip--na"><Minus size={13} aria-hidden="true" />无需覆盖</span>
+  if (row.hasCoverageRisk) {
+    return (
+      <span className="order-coverage-chip order-coverage-chip--low" title="近两周订单覆盖不足，确认调货或补充船期安排">
+        <AlertTriangle size={13} aria-hidden="true" />
+        缺 {Number(row.coverageShortageQtyTon ?? 0).toLocaleString('zh-CN')} 吨
+      </span>
+    )
+  }
+  return <span className="order-coverage-chip order-coverage-chip--ok"><Check size={13} aria-hidden="true" />覆盖正常</span>
 }
 
 export function OutboundRegistrationPage({
@@ -125,6 +161,26 @@ export function OutboundRegistrationPage({
     ]
   }, [editingOrder, rows])
   const canSaveEdit = editingOrder ? canSubmitForm(editingOrder.customerId, editingOrder.form) : false
+  const orderSummary = useMemo(() => {
+    const currentWeekStart = startOfIsoWeek(todayLocalDate())
+    const currentWeekEnd = addDays(currentWeekStart, 6)
+    const activeRows = rows.filter((row) => !row.isExpired && row.status === 'posted')
+    const totalQtyTon = rows.reduce((sum, row) => sum + n(row.qtyTon), 0)
+    const riskRows = activeRows.filter(isOrderCoverageRisk)
+    const riskShortageQtyTon = riskRows.reduce((sum, row) => sum + n(row.coverageShortageQtyTon ?? 0), 0)
+    const weekRows = activeRows.filter((row) => row.outboundDate >= currentWeekStart && row.outboundDate <= currentWeekEnd)
+    const weekQtyTon = weekRows.reduce((sum, row) => sum + n(row.qtyTon), 0)
+
+    return {
+      currentWeekEnd,
+      currentWeekStart,
+      riskRows,
+      riskShortageQtyTon,
+      totalQtyTon,
+      weekQtyTon,
+      weekRows,
+    }
+  }, [rows])
 
   useEffect(() => {
     if (!customerId && preferredCustomerId) {
@@ -368,9 +424,24 @@ export function OutboundRegistrationPage({
 
   return (
     <Page
-      eyebrow="CUSTOMER ORDERS"
+      eyebrow="ORDER ENTRY"
       title="订单录入"
       description="录入客户订单，用于近两周订单覆盖判断和客户计划的时间接管。"
+      action={(
+        <>
+          <Button icon={<Download size={15} />} onClick={() => void downloadTemplate()}>下载订单模板</Button>
+          <Button
+            icon={<Upload size={15} />}
+            onClick={() => {
+              importFlow.reset()
+              setShowImportModal(true)
+            }}
+          >
+            上传订单数据
+          </Button>
+          <Button disabled={Boolean(editingOrder)} icon={<Plus size={15} />} variant="primary" onClick={startCreate}>新增订单</Button>
+        </>
+      )}
     >
       <Stack>
         <Message value={message} />
@@ -405,6 +476,45 @@ export function OutboundRegistrationPage({
           />
         </Modal>
         {confirmDialog}
+        <SummaryStrip
+          label="订单录入概览"
+          items={[
+            {
+              key: 'orders',
+              label: '当前客户订单',
+              value: `${rows.length} 条 · ${ton(orderSummary.totalQtyTon)} 吨`,
+              note: `${selectedCustomer?.customer_name ?? '未选择客户'} · 全部记录`,
+              icon: <ReceiptText size={14} aria-hidden="true" />,
+              onClick: scrollToOrders,
+            },
+            {
+              key: 'coverage',
+              label: '近两周覆盖不足',
+              value: `${orderSummary.riskRows.length} 条订单`,
+              tone: orderSummary.riskRows.length > 0 ? 'danger' : 'ok',
+              note: orderSummary.riskRows.length > 0 ? `缺 ${ton(orderSummary.riskShortageQtyTon)} 吨，需确认调货或补船期` : '覆盖正常',
+              icon: <AlertTriangle size={14} aria-hidden="true" />,
+              onClick: scrollToOrders,
+            },
+            {
+              key: 'week',
+              label: '本周出货',
+              value: `${orderSummary.weekRows.length} 条 · ${ton(orderSummary.weekQtyTon)} 吨`,
+              tone: orderSummary.weekRows.length > 0 ? 'ok' : 'neutral',
+              note: `${displayDate(orderSummary.currentWeekStart)} → ${displayDate(orderSummary.currentWeekEnd)}`,
+              icon: <CalendarCheck size={14} aria-hidden="true" />,
+              onClick: scrollToOrders,
+            },
+            {
+              key: 'selected',
+              label: '已选',
+              value: `${selectedVisibleOrderIds.length} 条`,
+              note: selectedVisibleOrderIds.length > 0 ? '可批量删除所选订单' : '勾选后可批量删除',
+              icon: <Trash2 size={14} aria-hidden="true" />,
+              onClick: scrollToOrders,
+            },
+          ]}
+        />
         <CustomerContextBar
           currentCustomerName={selectedCustomer?.customer_name ?? ''}
           value={customerId}
@@ -416,25 +526,11 @@ export function OutboundRegistrationPage({
             setSelectedOrderIds([])
           }}
         />
-        <Panel
-          title="客户订单记录"
-          hint="订单用于预测库存波动；实际库存仍以当前库存模块同步的数据为准"
-          actions={(
-            <>
-              <Button disabled={Boolean(editingOrder)} icon={<Plus size={15} />} variant="primary" onClick={startCreate}>新增订单</Button>
-              <Button icon={<Download size={15} />} onClick={() => void downloadTemplate()}>下载订单模板</Button>
-              <Button
-                icon={<Upload size={15} />}
-                onClick={() => {
-                  importFlow.reset()
-                  setShowImportModal(true)
-                }}
-              >
-                上传订单数据
-              </Button>
-            </>
-          )}
-        >
+        <div id="customer-order-table-panel">
+          <Panel
+            title="客户订单记录"
+            hint="订单用于预测库存波动；实际库存仍以库存录入模块同步的数据为准。同一客户 / 仓库 / SKU / 出库日期的多行会合并为一条。"
+          >
           <DataTable
             rows={tableRows as unknown as Record<string, unknown>[]}
             bulkSelection={{
@@ -456,6 +552,7 @@ export function OutboundRegistrationPage({
             rowClassName={(row) => {
               const order = row as unknown as OrderTableRow
               if (isEditing(order)) return 'data-row--editing'
+              if (isOrderCoverageRisk(order)) return 'table-row--danger'
               return order.isExpired ? 'data-row--muted' : undefined
             }}
             columns={[
@@ -491,16 +588,7 @@ export function OutboundRegistrationPage({
               {
                 key: 'coverage',
                 title: '订单覆盖',
-                render: (row) => {
-                  const order = row as unknown as OrderTableRow
-                  if (order.isNew || order.isExpired || order.status !== 'posted') return '-'
-                  if (!order.hasCoverageRisk) return <Badge value="覆盖正常" />
-                  return (
-                    <span className="badge badge--risk" title="近两周订单覆盖不足，确认调货或补充船期安排">
-                      缺 {Number(order.coverageShortageQtyTon ?? 0).toLocaleString('zh-CN')} 吨
-                    </span>
-                  )
-                },
+                render: (row) => <OrderCoverageChip row={row as unknown as OrderTableRow} />,
               },
               {
                 key: 'actions',
@@ -525,7 +613,8 @@ export function OutboundRegistrationPage({
               },
             ]}
           />
-        </Panel>
+          </Panel>
+        </div>
       </Stack>
     </Page>
   )

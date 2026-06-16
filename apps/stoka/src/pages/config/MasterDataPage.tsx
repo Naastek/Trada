@@ -6,7 +6,6 @@ import { n, numberInputText, kg, boxRate, activeStatusOptions, productSupplyStat
 import {
   Button,
   ChoiceSelectControl,
-  CollapsiblePanel,
   DataTable,
   Field,
   FormActions,
@@ -243,10 +242,9 @@ export function MasterDataPage({
             </FormGrid>
         </Modal>
         {confirmDialog}
-        <CollapsiblePanel
+        <Panel
           title="产品规格列表"
           hint="箱数换算由单箱重量自动计算"
-          defaultOpen
           actions={<Button icon={<Plus size={15} />} variant="primary" onClick={() => openProduct()}>新增产品</Button>}
         >
           <DataTable rows={data.products as unknown as Record<string, unknown>[]} columns={[
@@ -289,7 +287,7 @@ export function MasterDataPage({
               </TableActions>
             ) },
           ]} />
-        </CollapsiblePanel>
+        </Panel>
         <Panel
           title="我方仓库 / 港口列表"
           actions={<Button icon={<Plus size={15} />} onClick={() => openWarehouse()}>新增仓库</Button>}

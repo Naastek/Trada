@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Download, Edit3, Plus, Save, Settings, Trash2, Upload, X } from 'lucide-react'
+import { AlertTriangle, Download, Edit3, Plus, Save, Settings, Trash2, Upload, X } from 'lucide-react'
 import { AppData, CustomerPlanRow, CustomerPlanSaveResponse, CustomerPlanSplitTemplateRow, ForecastWarning, Product, User } from '../../types'
 import { deleteJson, downloadXlsx, patchJson, postJson, putJson } from '../../api/client'
 import {
@@ -561,30 +561,12 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
 
   return (
     <Page
-      eyebrow="CUSTOMER PLAN"
+      eyebrow="PLAN ENTRY"
       title="计划录入"
       description="录入客户计划并直接拆到港口大仓，保存时同步提示远期库存预警。"
     >
       <Stack>
         <Message value={message} />
-        <Modal title="远期库存预警" open={forecastWarnings.length > 0} onClose={() => setForecastWarnings([])}>
-          <Stack compact>
-            <DataTable
-              rows={forecastWarnings as unknown as Record<string, unknown>[]}
-              empty="暂无预警"
-              columns={[
-                { key: 'date', title: '缺口日期', render: (row) => String(row.shortageDate ?? '-') },
-                { key: 'warehouse', title: '仓库', render: (row) => String(row.warehouseName ?? row.warehouseId ?? '-') },
-                { key: 'product', title: '产品', render: (row) => String(row.productName ?? row.productId ?? '-') },
-                { key: 'qty', title: '缺口吨数', render: (row) => ton(row.shortageQtyTon) },
-                { key: 'action', title: '生产/船期安排建议', render: (row) => String(row.suggestedAction ?? '-') },
-              ]}
-            />
-            <FormActions>
-              <Button variant="primary" onClick={() => setForecastWarnings([])}>知道了</Button>
-            </FormActions>
-          </Stack>
-        </Modal>
         <Modal title="分摊模板管理" open={showTemplateManager} onClose={() => setShowTemplateManager(false)}>
           <Stack compact>
             <DataTable
@@ -652,78 +634,113 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
             </Button>
           )}
         />
-        <Panel title="新增计划" hint="每次录入一个客户的一个 SKU；选择分摊模板后会按整箱折算箱数，吨数跟随箱数调整">
-          <FormGrid onSubmit={(event) => void submit(event)}>
-            <SelectField
-              label="需求首选 SKU"
-              required
-              value={form.productId}
-              onChange={(productId) => setForm({ ...form, productId })}
-              options={productOptions.map((row) => ({ value: row.id, label: productLabel(row) }))}
-              fieldClassName="field--wide"
-            />
-            <FormSummary>{substituteHelper}</FormSummary>
-            <Field label="计划开始" required type="date" value={form.planStartDate} onChange={(planStartDate) => setForm({ ...form, planStartDate })} />
-            <Field label="计划结束" required type="date" value={form.planEndDate} onChange={(planEndDate) => setForm({ ...form, planEndDate })} />
-            <Field
-              label="计划总量吨"
-              required
-              type="number"
-              value={form.totalQtyTon}
-              onBlur={() => applyTemplateSplit(templateId, true)}
-              onChange={(totalQtyTon) => setForm({ ...form, totalQtyTon })}
-            />
-            <Field label="计划放大比例 %" required type="number" value={form.planningBufferPct} onChange={(planningBufferPct) => setForm({ ...form, planningBufferPct })} />
-            <SelectField
-              label="分摊模板"
-              value={templateId}
-              onChange={selectTemplate}
-              options={templateOptions.map((row) => ({
-                value: row.id,
-                label: row.templateName,
-              }))}
-            />
-            <FormActions inline>
-              <Button
-                icon={<Settings size={15} />}
-                onClick={() => {
-                  templateFlow.reset()
-                  setShowTemplateManager(true)
-                }}
-              >
-                管理分摊模板
-              </Button>
-            </FormActions>
-            <FormSummary>
-              总箱数：<strong>{Number.isFinite(totalBoxes) ? totalBoxes.toLocaleString('zh-CN', { maximumFractionDigits: 3 }) : '-'}</strong>
-              <span>已拆分 {ton(splitTotalQty)} 吨 / {splitTotalBoxes.toLocaleString('zh-CN')} 箱</span>
-            </FormSummary>
-            <FormActions>
-              <Button icon={<Plus size={15} />} type="submit" variant="primary">保存客户计划</Button>
-            </FormActions>
-          </FormGrid>
-        </Panel>
-        <Panel title="大仓拆分" hint="客户计划直接拆到港口大仓；保存后会显示每个大仓放大量和总放大量">
-          <DataTable
-            rows={splits as unknown as Record<string, unknown>[]}
-            columns={[
-              { key: 'warehouse', title: '港口大仓', render: (row) => warehouseName(data, String(row.warehouseId)) },
-              { key: 'qty', title: '拆分吨数', render: (row) => (
-                <input
-                  className="table-input table-input--number"
-                  aria-label={`${warehouseName(data, String(row.warehouseId))}拆分吨数`}
-                  type="number"
-                  value={String(row.splitQtyTon ?? '')}
-                  onChange={(event) => {
-                    const warehouseId = String(row.warehouseId)
-                    setSplits((prev) => prev.map((split) => split.warehouseId === warehouseId ? { ...split, splitQtyTon: event.target.value } : split))
-                  }}
+        <div className="plan-entry-layout">
+          <div className="plan-entry-form-pane">
+            <Panel title="新增计划" hint="每次录入一个客户的一个 SKU；选择分摊模板后会按整箱折算箱数，吨数跟随箱数调整">
+              <FormGrid onSubmit={(event) => void submit(event)}>
+                <SelectField
+                  label="需求首选 SKU"
+                  required
+                  value={form.productId}
+                  onChange={(productId) => setForm({ ...form, productId })}
+                  options={productOptions.map((row) => ({ value: row.id, label: productLabel(row) }))}
+                  fieldClassName="field--wide"
                 />
-              ) },
-              { key: 'box', title: '箱数', render: (row) => box(row.splitQtyTon, product) },
-            ]}
-          />
-        </Panel>
+                <FormSummary>{substituteHelper}</FormSummary>
+                <Field label="计划开始" required type="date" value={form.planStartDate} onChange={(planStartDate) => setForm({ ...form, planStartDate })} />
+                <Field label="计划结束" required type="date" value={form.planEndDate} onChange={(planEndDate) => setForm({ ...form, planEndDate })} />
+                <Field
+                  label="计划总量吨"
+                  required
+                  type="number"
+                  value={form.totalQtyTon}
+                  onBlur={() => applyTemplateSplit(templateId, true)}
+                  onChange={(totalQtyTon) => setForm({ ...form, totalQtyTon })}
+                />
+                <Field label="计划放大比例 %" required type="number" value={form.planningBufferPct} onChange={(planningBufferPct) => setForm({ ...form, planningBufferPct })} />
+                <SelectField
+                  label="分摊模板"
+                  value={templateId}
+                  onChange={selectTemplate}
+                  options={templateOptions.map((row) => ({
+                    value: row.id,
+                    label: row.templateName,
+                  }))}
+                />
+                <FormActions inline>
+                  <Button
+                    icon={<Settings size={15} />}
+                    onClick={() => {
+                      templateFlow.reset()
+                      setShowTemplateManager(true)
+                    }}
+                  >
+                    管理分摊模板
+                  </Button>
+                </FormActions>
+                <FormSummary>
+                  总箱数：<strong>{Number.isFinite(totalBoxes) ? totalBoxes.toLocaleString('zh-CN', { maximumFractionDigits: 3 }) : '-'}</strong>
+                  <span>已拆分 {ton(splitTotalQty)} 吨 / {splitTotalBoxes.toLocaleString('zh-CN')} 箱</span>
+                </FormSummary>
+                <FormActions>
+                  <Button icon={<Plus size={15} />} type="submit" variant="primary">保存客户计划</Button>
+                </FormActions>
+              </FormGrid>
+            </Panel>
+          </div>
+          <div className="plan-entry-side-pane">
+            <Panel title="大仓拆分" hint="客户计划直接拆到港口大仓；保存后会显示每个大仓放大量和总放大量">
+              <DataTable
+                rows={splits as unknown as Record<string, unknown>[]}
+                columns={[
+                  { key: 'warehouse', title: '港口大仓', render: (row) => warehouseName(data, String(row.warehouseId)) },
+                  { key: 'qty', title: '拆分吨数', render: (row) => (
+                    <input
+                      className="table-input table-input--number"
+                      aria-label={`${warehouseName(data, String(row.warehouseId))}拆分吨数`}
+                      type="number"
+                      value={String(row.splitQtyTon ?? '')}
+                      onChange={(event) => {
+                        const warehouseId = String(row.warehouseId)
+                        setSplits((prev) => prev.map((split) => split.warehouseId === warehouseId ? { ...split, splitQtyTon: event.target.value } : split))
+                      }}
+                    />
+                  ) },
+                  { key: 'box', title: '箱数', render: (row) => box(row.splitQtyTon, product) },
+                ]}
+              />
+            </Panel>
+            <Panel title="远期库存预警" hint="保存计划后若触发远期缺口，直接在页面内给出处理建议">
+              {forecastWarnings.length > 0 ? (
+                <Stack compact>
+                  <div className="inline-banner inline-banner--warning">
+                    <span className="inline-banner__icon" aria-hidden="true"><AlertTriangle size={17} /></span>
+                    <div className="inline-banner__copy">
+                      <strong>保存后发现 {forecastWarnings.length} 条远期缺口，请按建议补齐生产或船期安排。</strong>
+                      <p>预警不会阻塞继续录入，可处理后清除提示。</p>
+                    </div>
+                    <div className="inline-banner__actions">
+                      <Button icon={<X size={14} />} onClick={() => setForecastWarnings([])}>清除预警</Button>
+                    </div>
+                  </div>
+                  <DataTable
+                    rows={forecastWarnings as unknown as Record<string, unknown>[]}
+                    empty="暂无预警"
+                    columns={[
+                      { key: 'date', title: '缺口日期', render: (row) => String(row.shortageDate ?? '-') },
+                      { key: 'warehouse', title: '仓库', render: (row) => String(row.warehouseName ?? row.warehouseId ?? '-') },
+                      { key: 'product', title: '产品', render: (row) => String(row.productName ?? row.productId ?? '-') },
+                      { key: 'qty', title: '缺口吨数', render: (row) => ton(row.shortageQtyTon) },
+                      { key: 'action', title: '生产/船期安排建议', render: (row) => String(row.suggestedAction ?? '-') },
+                    ]}
+                  />
+                </Stack>
+              ) : (
+                <p className="empty-inline">保存客户计划后，若远期库存有缺口，会在这里显示缺口日期、仓库与建议动作。</p>
+              )}
+            </Panel>
+          </div>
+        </div>
         <Panel title="已保存计划" hint={`总放大量 ${ton(totalBufferExtra)} 吨`}>
           <label className="plan-expired-toggle">
             <input

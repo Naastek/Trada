@@ -468,7 +468,7 @@ export function StokaOperationGuideEntry() {
         title="Stoka 操作指南"
         hint="所有用户可查看"
         actions={(
-          <Button icon={<BookOpen aria-hidden="true" size={15} />} variant="primary" onClick={() => setOpen(true)}>
+          <Button icon={<BookOpen aria-hidden="true" size={15} />} onClick={() => setOpen(true)}>
             打开操作指南
           </Button>
         )}

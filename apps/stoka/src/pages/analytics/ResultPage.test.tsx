@@ -120,12 +120,17 @@ describe('ResultPage', () => {
     render(<ResultPage data={data} onOpenTrend={vi.fn()} onOpenShipments={vi.fn()} />)
 
     expect(await screen.findByRole('heading', { name: '补货建议' })).toBeInTheDocument()
+    expect(screen.getByText('REPLENISHMENT')).toBeInTheDocument()
     const priorityTable = await screen.findByRole('table', { name: '补货优先级' })
     expect(within(priorityTable).getByRole('columnheader', { name: '建议生产时间' })).toBeInTheDocument()
-    expect(within(priorityTable).getByText('2026/05/08 开始安排')).toBeInTheDocument()
+    expect(within(priorityTable).queryByRole('columnheader', { name: '状态' })).not.toBeInTheDocument()
+    expect(within(priorityTable).queryByRole('button', { name: '状态筛选' })).not.toBeInTheDocument()
+    expect(within(priorityTable).getByText('2026/05/29 开始安排')).toBeInTheDocument()
+    expect(within(priorityTable).getByText('60 吨')).toHaveClass('shortage-quantity shortage-quantity--danger')
+    expect(within(priorityTable).getByText('60 吨').closest('tr')).toHaveClass('table-row--danger')
 
     const leadDaysInput = screen.getByLabelText('生产提前期天数')
-    expect(leadDaysInput).toHaveValue(28)
+    expect(leadDaysInput).toHaveValue(7)
 
     await user.clear(leadDaysInput)
     await user.type(leadDaysInput, '35')

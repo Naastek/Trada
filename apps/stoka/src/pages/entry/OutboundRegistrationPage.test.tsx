@@ -157,8 +157,7 @@ describe('OutboundRegistrationPage', () => {
 
     render(<OutboundRegistrationPage data={data} reload={reload} />)
 
-    const recordsPanel = screen.getByRole('heading', { name: '客户订单记录' }).closest('section')
-    await user.click(within(recordsPanel as HTMLElement).getByRole('button', { name: '新增订单' }))
+    await user.click(screen.getByRole('button', { name: '新增订单' }))
 
     expect(screen.getByLabelText('编辑港口大仓')).toHaveTextContent('上海仓')
     expect(screen.getByLabelText('编辑 SKU')).toHaveTextContent('土维艺起酥油 / 10kg/箱')
@@ -221,14 +220,16 @@ describe('OutboundRegistrationPage', () => {
 
     render(<OutboundRegistrationPage data={coverageData} reload={async () => undefined} />)
 
-    expect(screen.getByText(/缺 30 吨/)).toBeInTheDocument()
+    const riskChip = screen.getAllByText(/缺 30 吨/).find((node) => node.classList.contains('order-coverage-chip'))
+    expect(riskChip).toBeInTheDocument()
     expect(screen.getByText('覆盖正常')).toBeInTheDocument()
+    expect(riskChip?.closest('tr')).toHaveClass('table-row--danger')
     // 过期订单不参与订单覆盖，显示占位
     const expiredRow = screen.getByText('2026/05/05').closest('tr') as HTMLElement
     expect(within(expiredRow).queryByText(/缺 /)).not.toBeInTheDocument()
   })
 
-  it('keeps customer order template actions in the records panel and uses a segmented customer selector', async () => {
+  it('uses the design-system order overview and page-level template actions', async () => {
     const user = userEvent.setup()
     const twoCustomerData: AppData = {
       ...data,
@@ -243,7 +244,16 @@ describe('OutboundRegistrationPage', () => {
     }
     const { container } = render(<OutboundRegistrationPage data={twoCustomerData} reload={async () => undefined} />)
 
-    expect(container.querySelector('.workspace-header .page-actions')).not.toBeInTheDocument()
+    const headerActions = container.querySelector('.workspace-header .page-actions')
+    expect(headerActions).not.toBeNull()
+    expect(within(headerActions as HTMLElement).getByRole('button', { name: '下载订单模板' })).toBeInTheDocument()
+    expect(within(headerActions as HTMLElement).getByRole('button', { name: '上传订单数据' })).toBeInTheDocument()
+    expect(within(headerActions as HTMLElement).getByRole('button', { name: '新增订单' })).toHaveClass('primary-button')
+    expect(screen.getByRole('group', { name: '订单录入概览' })).toHaveClass('summary-strip--metrics')
+    expect(screen.getByRole('button', { name: /当前客户订单/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /近两周覆盖不足/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /本周出货/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /已选/ })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '操作客户' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: '下载订单模板' })).not.toBeInTheDocument()
 
@@ -260,9 +270,9 @@ describe('OutboundRegistrationPage', () => {
     expect(screen.queryByRole('heading', { name: '客户订单录入' })).not.toBeInTheDocument()
     const recordsPanel = screen.getByRole('heading', { name: '客户订单记录' }).closest('section')
     expect(recordsPanel).not.toBeNull()
-    expect(within(recordsPanel as HTMLElement).getByRole('button', { name: '下载订单模板' })).toBeInTheDocument()
-    expect(within(recordsPanel as HTMLElement).getByRole('button', { name: '上传订单数据' })).toBeInTheDocument()
-    await user.click(within(recordsPanel as HTMLElement).getByRole('button', { name: '下载订单模板' }))
+    expect(within(recordsPanel as HTMLElement).queryByRole('button', { name: '下载订单模板' })).not.toBeInTheDocument()
+    expect(within(recordsPanel as HTMLElement).queryByRole('button', { name: '上传订单数据' })).not.toBeInTheDocument()
+    await user.click(within(headerActions as HTMLElement).getByRole('button', { name: '下载订单模板' }))
     expect(vi.mocked(downloadXlsx)).toHaveBeenCalledWith(
       '/api/customer-orders/template?customerId=CUST-002',
       'stoka-customer-order-template-CUST-002.xlsx',
@@ -304,8 +314,7 @@ describe('OutboundRegistrationPage', () => {
 
     const customerGroup = screen.getByRole('group', { name: '客户' })
     await user.click(within(customerGroup).getByRole('button', { name: '正新鸡排' }))
-    const recordsPanel = screen.getByRole('heading', { name: '客户订单记录' }).closest('section')
-    await user.click(within(recordsPanel as HTMLElement).getByRole('button', { name: '上传订单数据' }))
+    await user.click(screen.getByRole('button', { name: '上传订单数据' }))
     await user.upload(screen.getByLabelText('已填写订单数据文件'), new File(['xlsx'], 'orders.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
     await user.click(screen.getByRole('button', { name: '预检订单数据' }))
 

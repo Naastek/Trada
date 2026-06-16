@@ -4,10 +4,10 @@
   --color-brand: #1c4a3f;
   --color-brand-strong: #15241f;
   --color-brand-soft: #e6efe9;
-  --color-brand-contrast: #f1f5ec;
+  --color-brand-contrast: #f7f7ef;
   --color-app-bg: #e8e4db;
   --color-surface: #fbf9f4;
-  --color-surface-subtle: #f5f1e8;
+  --color-surface-subtle: #f5f0e7;
   --color-surface-alt: #f3eee3;
   --color-surface-control: #fffefa;
   --color-surface-muted: #ece8df;
@@ -18,15 +18,18 @@
   --color-sidebar-text: #f1f5ec;
   --color-sidebar-muted: rgba(225, 235, 222, 0.58);
   --color-sidebar-hover: rgba(205, 231, 196, 0.16);
-  --color-sidebar-active-bar: #cde7c4;
+  --color-sidebar-active-bg: rgba(205, 231, 196, 0.18);
+  --color-sidebar-active-border: #cde7c4;
+  --color-sidebar-active-bar: var(--color-sidebar-active-border);
   --color-sidebar-active-text: #dcefce;
   --color-text: #1c2a25;
+  --color-text-primary: #1c2a25;
   --color-heading: #1c2a25;
   --color-text-secondary: #565f59;
   --color-text-muted: #7a8079;
   --color-text-faint: #a89f92;
-  --color-border: rgba(28, 42, 37, 0.12);
-  --color-border-subtle: rgba(28, 42, 37, 0.1);
+  --color-border: rgba(28, 42, 37, 0.1);
+  --color-border-subtle: rgba(28, 42, 37, 0.08);
   --color-border-panel: rgba(28, 42, 37, 0.1);
   --color-border-medium: rgba(28, 42, 37, 0.16);
   --color-divider: rgba(28, 42, 37, 0.1);
@@ -39,6 +42,17 @@
   --color-danger: #a5402f;
   --color-danger-soft: #f8ebe6;
   --shadow-panel: 0 24px 60px rgba(20, 31, 26, 0.14);
+  --shadow-floating: 0 30px 80px rgba(20, 31, 26, 0.22);
+  --shadow-soft: 0 8px 20px rgba(20, 31, 26, 0.08);
+  --shadow-hairline: 0 1px 0 rgba(20, 31, 26, 0.03);
+  --radius: 8px;
+  --radius-sm: 6px;
+  --control-h: 34px;
+  --control-h-sm: 28px;
+  --theme-swatch-sage: #1c4a3f;
+  --theme-swatch-blue: #1f5d7a;
+  --theme-swatch-mono-start: #111827;
+  --theme-swatch-mono-end: #ffffff;
   --page-padding-x: clamp(24px, 2.6vw, 34px);
   --page-padding-y: 24px;
   --panel-gap: 18px;
@@ -75,9 +89,12 @@
   --color-sidebar-text: #eef6fb;
   --color-sidebar-muted: rgba(222, 238, 247, 0.58);
   --color-sidebar-hover: rgba(169, 212, 234, 0.16);
-  --color-sidebar-active-bar: #a9d4ea;
+  --color-sidebar-active-bg: rgba(169, 212, 234, 0.18);
+  --color-sidebar-active-border: #a9d4ea;
+  --color-sidebar-active-bar: var(--color-sidebar-active-border);
   --color-sidebar-active-text: #d6eef9;
   --color-text: #18262e;
+  --color-text-primary: #18262e;
   --color-heading: #18262e;
   --color-text-secondary: #46555f;
   --color-text-muted: #6b7a84;
@@ -88,6 +105,9 @@
   --color-border-medium: rgba(20, 59, 77, 0.16);
   --color-divider: rgba(20, 59, 77, 0.1);
   --shadow-panel: 0 24px 60px rgba(18, 35, 48, 0.12);
+  --shadow-floating: 0 30px 80px rgba(18, 35, 48, 0.18);
+  --shadow-soft: 0 8px 20px rgba(18, 35, 48, 0.08);
+  --shadow-hairline: 0 1px 0 rgba(18, 35, 48, 0.04);
 }
 
 :root[data-theme='mono'] {
@@ -108,9 +128,12 @@
   --color-sidebar-text: #f8fafc;
   --color-sidebar-muted: rgba(248, 250, 252, 0.58);
   --color-sidebar-hover: rgba(248, 250, 252, 0.12);
-  --color-sidebar-active-bar: #ffffff;
+  --color-sidebar-active-bg: rgba(248, 250, 252, 0.12);
+  --color-sidebar-active-border: #ffffff;
+  --color-sidebar-active-bar: var(--color-sidebar-active-border);
   --color-sidebar-active-text: #ffffff;
   --color-text: #171717;
+  --color-text-primary: #171717;
   --color-heading: #111111;
   --color-text-secondary: #3f3f46;
   --color-text-muted: #6b7280;
@@ -121,6 +144,9 @@
   --color-border-medium: rgba(17, 17, 17, 0.18);
   --color-divider: rgba(17, 17, 17, 0.1);
   --shadow-panel: 0 24px 60px rgba(17, 24, 39, 0.12);
+  --shadow-floating: 0 30px 80px rgba(17, 24, 39, 0.18);
+  --shadow-soft: 0 8px 20px rgba(17, 24, 39, 0.08);
+  --shadow-hairline: 0 1px 0 rgba(17, 24, 39, 0.04);
 }
 
 * {
@@ -207,7 +233,7 @@ button {
 .login-system-option--active {
   background: var(--color-surface);
   color: var(--color-accent);
-  box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  box-shadow: var(--shadow-soft);
 }
 
 .eyebrow {
@@ -220,7 +246,7 @@ button {
 .field {
   display: grid;
   gap: 6px;
-  color: #40514b;
+  color: var(--color-text-secondary);
   font-size: 13px;
 }
 
@@ -233,17 +259,19 @@ button {
 .field textarea {
   width: 100%;
   min-height: 36px;
-  border: 1px solid rgba(16, 54, 44, 0.14);
-  border-radius: 6px;
-  background: var(--color-surface);
+  border: 1px solid var(--color-border-medium);
+  border-radius: var(--radius);
+  background: var(--color-surface-control);
   color: var(--color-text);
   padding: 0 11px;
   outline: none;
 }
 
-.field input:focus {
-  border-color: rgba(16, 54, 44, 0.42);
-  box-shadow: 0 0 0 3px rgba(16, 54, 44, 0.08);
+.field input:focus,
+.field select:focus,
+.field textarea:focus {
+  border-color: var(--color-brand);
+  box-shadow: 0 0 0 3px var(--color-brand-soft);
 }
 
 .field--checkbox {
@@ -281,9 +309,9 @@ button {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
-  border: 1px solid rgba(16, 54, 44, 0.14);
-  border-radius: 6px;
-  background: var(--color-surface);
+  border: 1px solid var(--color-border-medium);
+  border-radius: var(--radius);
+  background: var(--color-surface-control);
   color: var(--color-text);
   padding: 0 11px;
   text-align: left;
@@ -294,8 +322,8 @@ button {
 .choice-select-trigger:hover,
 .choice-select-trigger:focus-visible,
 .choice-select-trigger[aria-expanded="true"] {
-  border-color: rgba(16, 54, 44, 0.42);
-  box-shadow: 0 0 0 3px rgba(16, 54, 44, 0.08);
+  border-color: var(--color-brand);
+  box-shadow: 0 0 0 3px var(--color-brand-soft);
 }
 
 .choice-select-trigger span {
@@ -537,8 +565,8 @@ button {
 }
 
 .danger-button {
-  border-color: rgba(159, 47, 47, 0.28);
-  background: #fff5f2;
+  border-color: color-mix(in srgb, var(--color-danger) 28%, var(--color-border-panel));
+  background: var(--color-danger-soft);
   color: var(--color-danger);
 }
 
@@ -549,8 +577,8 @@ button {
   justify-content: center;
   gap: 6px;
   padding: 0 12px;
-  background: #17231f;
-  color: #fffdf8;
+  background: var(--color-brand-strong);
+  color: var(--color-brand-contrast);
   font-weight: 700;
   line-height: 1;
   text-align: center;

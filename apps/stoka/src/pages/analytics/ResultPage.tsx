@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, BarChart3, CalendarClock, PackageCheck, RefreshCw, Scale, Ship } from 'lucide-react'
 import { requestErrorMessage, requestJson } from '../../api/client'
-import { Button, ChoiceSelectControl, DataTable, DateInput, Field, Message, Page, PageActions, Panel, Stack, SummaryStrip, TableControlSummary, TableFilterSelect, type DataTableColumn, type TableFilterChip } from '../../components/Primitives'
+import { Button, DataTable, DateInput, Field, Page, PageActions, Panel, Stack, SummaryStrip, TableControlSummary, TableFilterSelect, type DataTableColumn, type TableFilterChip } from '../../components/Primitives'
 import { EmptyState, ErrorState, Skeleton } from '../../components/states'
 import { useApi } from '../../hooks/useApi'
 import { createTableSortChips, moveTableSort, nextTableSort, removeTableSort, sameTableSortStack, tableSortLabelFromColumns } from '../../tableControls'
@@ -46,7 +46,6 @@ type ShortageFilters = {
   customerId?: string
   warehouseId?: string
   productId?: string
-  status?: string
 }
 
 type FilterOption = {
@@ -56,7 +55,7 @@ type FilterOption = {
 
 const emptyWorklist: ShortageWorklistResponse = { rows: [] }
 
-type ShortageSortField = 'deadline' | 'customer' | 'product' | 'warehouse' | 'shortage' | 'covered' | 'status'
+type ShortageSortField = 'deadline' | 'customer' | 'product' | 'warehouse' | 'shortage' | 'covered'
 
 type ShortageTableSort = {
   field: ShortageSortField
@@ -65,7 +64,7 @@ type ShortageTableSort = {
 
 const defaultShortageSort: ShortageTableSort = { field: 'deadline', direction: 'asc' }
 const defaultShortageSorts: ShortageTableSort[] = [defaultShortageSort]
-const defaultProductionLeadDays = 28
+const defaultProductionLeadDays = 7
 
 function queryString(filters: ShortageFilters, planModel: PlanModel) {
   const params = new URLSearchParams()
@@ -133,7 +132,7 @@ function compareShortageRows(left: ShortageWorklistRow, right: ShortageWorklistR
   if (sort.field === 'warehouse') return compareText(left.warehouseName, right.warehouseName, sort.direction)
   if (sort.field === 'shortage') return compareNumber(left.shortageQtyTon, right.shortageQtyTon, sort.direction)
   if (sort.field === 'covered') return compareNumber(left.allocatedQtyTon, right.allocatedQtyTon, sort.direction)
-  return compareText(shortageStatusLabel(left.status), shortageStatusLabel(right.status), sort.direction)
+  return 0
 }
 
 function compareShortageRowsBySorts(left: ShortageWorklistRow, right: ShortageWorklistRow, sorts: ShortageTableSort[]) {
@@ -169,18 +168,6 @@ function suggestedProductionLabel(deadline: string, leadDays: number) {
   return date ? `${displayDate(date)} 开始安排` : '-'
 }
 
-const shortageStatusOptions = [
-  { value: 'open', label: '未处理' },
-  { value: 'in_progress', label: '处理中' },
-  { value: 'waiting', label: '等待供应' },
-  { value: 'resolved', label: '已解决' },
-  { value: 'dismissed', label: '已忽略' },
-]
-
-function shortageStatusLabel(status: string) {
-  return shortageStatusOptions.find((option) => option.value === status)?.label ?? status
-}
-
 function mergeFilterOptions(...optionGroups: FilterOption[][]) {
   const optionsById = new Map<string, FilterOption>()
   for (const options of optionGroups) {
@@ -210,7 +197,6 @@ export function ResultPage({
   user,
   onOpenTrend,
   onOpenShipments,
-  canManageWorklist = false,
 }: {
   data: AppData
   planModel?: PlanModel
@@ -218,7 +204,6 @@ export function ResultPage({
   user?: User
   onOpenTrend: (context: CoverageContext) => void
   onOpenShipments: (context?: CoverageContext) => void
-  canManageWorklist?: boolean
 }) {
   const defaultManagedCustomerId = user?.defaultManagedCustomerIds?.find((customerId) =>
     data.customers.some((row) => row.id === customerId),
@@ -234,11 +219,9 @@ export function ResultPage({
   const [drill, setDrill] = useState<DrillPayload | null>(null)
   const [drillLoading, setDrillLoading] = useState(false)
   const [drillError, setDrillError] = useState('')
-  const [worklistMessage, setWorklistMessage] = useState('')
-  const [updatingShortageId, setUpdatingShortageId] = useState<string | null>(null)
   const [sort, setSort] = useState<ShortageTableSort[]>(defaultShortageSorts)
   const [productionLeadDays, setProductionLeadDays] = useState(String(defaultProductionLeadDays))
-  const { data: worklist, setData: setWorklist, loading, error, reload } = useApi<ShortageWorklistResponse>(
+  const { data: worklist, loading, error, reload } = useApi<ShortageWorklistResponse>(
     `/api/shortage-worklist${queryString(filters, planModel)}`,
     emptyWorklist,
   )
@@ -263,10 +246,7 @@ export function ResultPage({
       worklistOptions(matchingWorklistRows, 'productId', 'productName'),
     )
   }, [data, filters.customerId, worklist.rows])
-  const tableRows = useMemo(() => worklist.rows.filter((row) => {
-    if (filters.status && row.status !== filters.status) return false
-    return true
-  }), [filters.status, worklist.rows])
+  const tableRows = worklist.rows
   const totals = useMemo(() => tableRows.reduce((summary, row) => ({
     required: summary.required + n(row.requiredQtyTon),
     allocated: summary.allocated + n(row.allocatedQtyTon),
@@ -304,13 +284,6 @@ export function ResultPage({
             onClear: () => setFilters((prev) => ({ ...prev, productId: '' })),
           }
         : null,
-      filters.status
-        ? {
-            key: 'status',
-            label: `状态：${shortageStatusLabel(filters.status)}`,
-            onClear: () => setFilters((prev) => ({ ...prev, status: '' })),
-          }
-        : null,
     ]
     return chips.filter((chip): chip is TableFilterChip => Boolean(chip))
   }, [customerOptions, filteredProducts, filteredWarehouses, filters])
@@ -332,27 +305,6 @@ export function ResultPage({
 
   function updateProductionLeadDays(value: string) {
     setProductionLeadDays(value.replace(/[^\d]/g, ''))
-  }
-
-  async function updateShortage(row: ShortageWorklistRow, patch: Partial<Pick<ShortageWorklistRow, 'status'>>) {
-    if (!canManageWorklist || updatingShortageId) return
-    setUpdatingShortageId(row.id)
-    setWorklistMessage('')
-    try {
-      const response = await requestJson<{ row: ShortageWorklistRow }>(`/api/shortage-worklist/${row.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify(patch),
-      })
-      setWorklist((current) => ({
-        rows: current.rows.map((currentRow) => (currentRow.id === response.row.id ? response.row : currentRow)),
-      }))
-      setSelected((current) => (current?.id === response.row.id ? response.row : current))
-      setWorklistMessage('补货处理状态已更新')
-    } catch (nextError) {
-      setWorklistMessage(requestErrorMessage(nextError, '补货处理状态更新失败'))
-    } finally {
-      setUpdatingShortageId(null)
-    }
   }
 
   async function openRow(row: ShortageWorklistRow) {
@@ -450,46 +402,22 @@ export function ResultPage({
       ),
       render: (row) => String(row.warehouseName ?? '-'),
     },
-    { key: 'shortage', title: '需安排吨数', sortField: 'shortage', render: (row) => `${ton(row.shortageQtyTon)} 吨` },
-    { key: 'covered', title: '应供 / 已覆盖', sortField: 'covered', render: (row) => `${ton(row.requiredQtyTon)} / ${ton(row.allocatedQtyTon)} 吨` },
     {
-      key: 'status',
-      title: '状态',
-      sortField: 'status',
-      filterActive: Boolean(filters.status),
-      filterControl: (
-        <TableFilterSelect
-          label="筛选状态"
-          value={filters.status ?? ''}
-          onChange={(status) => setFilters((prev) => ({ ...prev, status }))}
-          options={shortageStatusOptions}
-          allLabel="全部状态"
-        />
+      key: 'shortage',
+      title: '需安排吨数',
+      sortField: 'shortage',
+      render: (row) => (
+        <span className={n(row.shortageQtyTon) > 0 ? 'shortage-quantity shortage-quantity--danger' : 'shortage-quantity'}>
+          {ton(row.shortageQtyTon)} 吨
+        </span>
       ),
-      render: (row) => {
-        const shortage = row as unknown as ShortageWorklistRow
-        if (!canManageWorklist) return shortageStatusLabel(shortage.status)
-        return (
-          <span onClick={(event) => event.stopPropagation()}>
-            <ChoiceSelectControl
-              label="状态"
-              ariaLabel={`状态 ${shortage.customerName} ${shortage.productName}`}
-              selectedValues={shortage.status ? [shortage.status] : []}
-              onSelectedValuesChange={(values) => void updateShortage(shortage, { status: values[0] ?? shortage.status })}
-              options={shortageStatusOptions}
-              allLabel="请选择"
-              disabled={updatingShortageId === shortage.id}
-              triggerClassName="choice-select-trigger shortage-status-select"
-            />
-          </span>
-        )
-      },
     },
+    { key: 'covered', title: '应供 / 已覆盖', sortField: 'covered', render: (row) => `${ton(row.requiredQtyTon)} / ${ton(row.allocatedQtyTon)} 吨` },
   ]
 
   return (
     <Page
-      eyebrow="REPLENISH"
+      eyebrow="REPLENISHMENT"
       title="补货建议"
       description="把缺口转成客户、SKU、目标仓和到仓截止的待办清单，方便安排船期或调货。"
       action={<Button disabled={loading} icon={<RefreshCw size={15} />} variant="primary" onClick={() => void refreshWorklist()}>刷新</Button>}
@@ -537,8 +465,7 @@ export function ResultPage({
         />
         {initialWorklistLoading ? <Skeleton label="缺口清单加载中" /> : null}
         {error ? <ErrorState message={error} /> : null}
-        <Message value={worklistMessage} />
-        {!loading && !error && !hasWorklistRows ? <EmptyState title="当前筛选没有待补缺口" /> : null}
+        {!loading && !error && !hasWorklistRows ? <EmptyState title="当前筛选没有待补缺口；可清除筛选或返回全盘透视定位风险组合。" /> : null}
         {hasWorklistRows ? (
           <Panel
             title="补货优先级"
@@ -554,7 +481,7 @@ export function ResultPage({
                 <Button
                   disabled={!hasShortageControls}
                   onClick={() => {
-                    setFilters((prev) => ({ ...prev, from: '', to: '', customerId: '', warehouseId: '', productId: '', status: '' }))
+                    setFilters((prev) => ({ ...prev, from: '', to: '', customerId: '', warehouseId: '', productId: '' }))
                     setSort(defaultShortageSorts)
                   }}
                 >
@@ -580,7 +507,11 @@ export function ResultPage({
                 />
               )}
               onRowClick={(row) => void openRow(row as unknown as ShortageWorklistRow)}
-              rowClassName={(row) => (selected && (row as unknown as ShortageWorklistRow).id === selected.id ? 'data-table-row--selected' : undefined)}
+              rowClassName={(row) => {
+                const shortage = row as unknown as ShortageWorklistRow
+                if (selected && shortage.id === selected.id) return 'data-table-row--selected'
+                return n(shortage.shortageQtyTon) > 0 ? 'table-row--danger' : undefined
+              }}
               columns={shortageTableColumns}
             />
           </Panel>
@@ -603,7 +534,6 @@ export function ResultPage({
                 <div><span>需安排</span><strong>{ton(selected.shortageQtyTon)} 吨</strong></div>
                 <div><span>应供量</span><strong>{ton(selected.requiredQtyTon)} 吨</strong></div>
                 <div><span>已覆盖</span><strong>{ton(selected.allocatedQtyTon)} 吨</strong></div>
-                <div><span>状态</span><strong>{shortageStatusLabel(selected.status)}</strong></div>
               </div>
               <p className="muted">预计入仓日期必须不晚于 {displayDate(selected.demandDate)}；建议生产时间按当前页面提前期倒推，仅用于显示。{selected.reason} · {selected.suggestedAction}</p>
             </Panel>

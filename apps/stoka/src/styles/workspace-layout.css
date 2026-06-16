@@ -60,7 +60,7 @@
 
 .stat-card--button:hover {
   border-color: var(--color-border-medium);
-  box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  box-shadow: 0 8px 20px color-mix(in srgb, var(--color-brand-strong) 8%, transparent);
 }
 
 .stat-card__label {
@@ -81,18 +81,18 @@
 }
 
 .stat-card--danger {
-  border-color: rgba(159, 47, 47, 0.25);
-  background: #fff5f2;
+  border-color: color-mix(in srgb, var(--color-danger) 25%, transparent);
+  background: var(--color-danger-soft);
 }
 
 .stat-card--ok {
-  border-color: rgba(31, 111, 104, 0.18);
-  background: #f0f7f4;
+  border-color: color-mix(in srgb, var(--color-brand) 18%, transparent);
+  background: var(--color-ok-soft);
 }
 
 .stat-card--warn {
-  border-color: rgba(165, 107, 29, 0.25);
-  background: #fff8e7;
+  border-color: color-mix(in srgb, var(--color-warning) 25%, transparent);
+  background: var(--color-warning-soft);
 }
 
 .result-tabs {
@@ -123,7 +123,7 @@
 .result-tab--active {
   background: var(--color-surface);
   color: var(--color-accent);
-  box-shadow: 0 6px 16px rgb(15 23 42 / 8%);
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--color-brand-strong) 8%, transparent);
 }
 
 /* panel-heading, panel-tools, collapse-title, muted, form-grid, form-actions,
@@ -405,7 +405,7 @@
 }
 
 .trend-chart__balance-line {
-  filter: drop-shadow(0 2px 3px rgb(21 128 61 / 12%));
+  filter: drop-shadow(0 2px 3px color-mix(in srgb, var(--color-ok) 12%, transparent));
 }
 
 .trend-chart__balance-point {
@@ -626,7 +626,7 @@
 .filter-input {
   width: min(320px, 100%);
   min-height: 34px;
-  border: 1px solid rgba(16, 54, 44, 0.14);
+  border: 1px solid color-mix(in srgb, var(--color-brand) 14%, transparent);
   border-radius: 6px;
   background: var(--color-surface);
   color: var(--color-text);

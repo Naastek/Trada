@@ -988,7 +988,7 @@ describe('App account management', () => {
     expect(appStyles).toContain('scrollbar-color: transparent transparent;')
     expect(appStyles).toContain('.nav-list.nav-list--scrolling')
     expect(appStyles).toContain('scrollbar-width: thin;')
-    expect(appStyles).toContain('scrollbar-color: rgba(247, 244, 236, 0.28) transparent;')
+    expect(appStyles).toContain('scrollbar-color: color-mix(in srgb, var(--color-sidebar-text) 28%, transparent) transparent;')
     expect(appStyles).toContain('.nav-list::-webkit-scrollbar')
     expect(appStyles).toContain('width: 0;')
     expect(appStyles).toContain('.nav-list.nav-list--scrolling::-webkit-scrollbar')
@@ -996,7 +996,7 @@ describe('App account management', () => {
     expect(appStyles).toContain('.nav-list::-webkit-scrollbar-track')
     expect(appStyles).toContain('background: transparent;')
     expect(appStyles).toContain('.nav-list.nav-list--scrolling::-webkit-scrollbar-thumb')
-    expect(appStyles).toContain('background: rgba(247, 244, 236, 0.28);')
+    expect(appStyles).toContain('background: color-mix(in srgb, var(--color-sidebar-text) 28%, transparent);')
   })
 
   it('only shows the desktop sidebar navigation scrollbar while scrolling', async () => {
@@ -1618,30 +1618,15 @@ describe('App account management', () => {
     expect(within(priorityTable).getByRole('button', { name: /到仓截止↑/ })).toBeInTheDocument()
     expect(within(priorityTable).getByRole('button', { name: '到仓截止筛选' })).toBeInTheDocument()
     expect(within(priorityTable).getByRole('button', { name: '客户筛选' })).toBeInTheDocument()
-    expect(within(priorityTable).getByRole('button', { name: '状态筛选' })).toBeInTheDocument()
+    expect(within(priorityTable).queryByRole('button', { name: '状态筛选' })).not.toBeInTheDocument()
     expect(within(priorityTable).queryByRole('button', { name: '风险筛选' })).not.toBeInTheDocument()
     expect(within(priorityTable).queryByRole('columnheader', { name: '风险' })).not.toBeInTheDocument()
+    expect(within(priorityTable).queryByRole('columnheader', { name: '状态' })).not.toBeInTheDocument()
     expect(screen.queryByText('P0紧急缺口')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /状态 塔斯汀 土维艺起酥油/i })).toHaveTextContent('未处理')
+    expect(screen.queryByRole('button', { name: /状态 塔斯汀 土维艺起酥油/i })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '排序优先级 1 到仓截止 升序，拖动调整顺序' })).toBeInTheDocument()
     expect(screen.getAllByText('到仓截止').length).toBeGreaterThan(0)
     expect(screen.getAllByText('需安排吨数').length).toBeGreaterThan(0)
-
-    await user.click(within(priorityTable).getByRole('button', { name: '状态筛选' }))
-    await user.click(within(screen.getByRole('group', { name: '状态筛选选单' })).getByRole('option', { name: '处理中' }))
-    expect(screen.getByText('状态：处理中')).toBeInTheDocument()
-    expect(within(priorityTable).queryByText('土维艺起酥油')).not.toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: /状态：处理中/ }))
-    await user.click(await screen.findByRole('button', { name: /状态 塔斯汀 土维艺起酥油/i }))
-    await user.click(within(await screen.findByRole('group', { name: '状态选项' })).getByRole('option', { name: '处理中' }))
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/api/shortage-worklist/SHORT-1',
-      expect.objectContaining({
-        method: 'PATCH',
-        body: JSON.stringify({ status: 'in_progress' }),
-      }),
-    )
 
     await user.click(screen.getByText('土维艺起酥油'))
     const suggestionPanel = (await screen.findByRole('heading', { name: /安排建议：塔斯汀/ })).closest('section') as HTMLElement
@@ -1653,6 +1638,10 @@ describe('App account management', () => {
     await user.click(within(suggestionPanel).getByRole('button', { name: /船期安排/ }))
     expect(await screen.findByRole('heading', { name: '船期安排' })).toBeInTheDocument()
     expect(screen.getByText('目标仓：WH-1')).toBeInTheDocument()
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      '/api/shortage-worklist/SHORT-1',
+      expect.objectContaining({ method: 'PATCH' }),
+    )
   })
 
   it('lets shipment planners open replenishment recommendations without loading restricted modules', async () => {
@@ -2497,12 +2486,11 @@ describe('App account management', () => {
     expect(isBefore(selectedProductsHeading, templateHeading)).toBe(true)
     expect(isBefore(selectedProductsHeading, substitutionHeading)).toBe(true)
 
-    const tastiRow = screen.getAllByRole('row', { name: /塔斯汀/ }).find((row) => within(row).queryByText('塔斯汀'))
-    if (!tastiRow) throw new Error('missing customer row')
-    expect(within(tastiRow).getByText('1')).toBeInTheDocument()
+    const customerList = screen.getByRole('list', { name: '客户列表' })
+    expect(within(customerList).getByRole('button', { name: '塔斯汀 CUST-001 1 SKU' })).toBeInTheDocument()
+    expect(within(customerList).getByRole('button', { name: '正新鸡排 CUST-002 1 SKU' })).toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: '选择当前客户' }))
-    await userEvent.click(await screen.findByRole('option', { name: '正新鸡排' }))
+    await userEvent.click(within(customerList).getByRole('button', { name: '正新鸡排 CUST-002 1 SKU' }))
 
     expect(await screen.findByRole('heading', { name: '正新鸡排 供应产品' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '正新鸡排 分摊模板' })).toBeInTheDocument()

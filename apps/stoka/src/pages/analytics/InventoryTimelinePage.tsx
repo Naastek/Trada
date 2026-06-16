@@ -30,6 +30,8 @@ type TrendTableRow = {
   inventoryBalanceQtyTon: string
 }
 
+type TrendSeriesTone = 'order' | 'plan' | 'buffer' | 'balance' | 'inbound'
+
 type StockoutWindow = {
   startIndex: number
   endIndex: number
@@ -52,10 +54,10 @@ type TrendResponse = {
 }
 
 const series = [
-  { key: 'customerOrderQtyTon', label: '客户订单', color: '#c2410c' },
-  { key: 'plannedQtyTon', label: '客户计划', color: '#2563eb' },
-  { key: 'bufferedPlannedQtyTon', label: '安全计划', color: '#7c3aed' },
-  { key: 'inventoryBalanceQtyTon', label: '预测库存余量', color: '#15803d' },
+  { key: 'customerOrderQtyTon', label: '客户订单', tone: 'order' },
+  { key: 'plannedQtyTon', label: '客户计划', tone: 'plan' },
+  { key: 'bufferedPlannedQtyTon', label: '安全计划', tone: 'buffer' },
+  { key: 'inventoryBalanceQtyTon', label: '预测库存余量', tone: 'balance' },
 ] as const
 
 const demandSeries = series.filter((item) => item.key !== 'inventoryBalanceQtyTon')
@@ -214,6 +216,10 @@ function scrollToSection(id: string) {
   document.getElementById(id)?.scrollIntoView?.({ block: 'start' })
 }
 
+function trendSeriesColor(tone: TrendSeriesTone) {
+  return `var(--trend-series-${tone})`
+}
+
 export function InventoryTimelinePage({ data, initialContext, planModel = DEFAULT_PLAN_MODEL }: { data: AppData; initialContext: CoverageContext; planModel?: PlanModel }) {
   const defaultProductId = initialContext.productId ?? data.products.find((row) => row.status === 'active')?.id ?? ''
   const [warehouseId, setWarehouseId] = useState(initialContext.warehouseId ?? '')
@@ -282,12 +288,12 @@ export function InventoryTimelinePage({ data, initialContext, planModel = DEFAUL
     const lines = series.map((item) => ({
       label: item.label,
       value: fixedTon(point[item.key]),
-      color: item.color,
+      tone: item.tone,
     }))
     const inboundLine = {
       label: '入仓补充',
       value: fixedTon(point.inboundQtyTon),
-      color: '#0f766e',
+      tone: 'inbound' as TrendSeriesTone,
     }
     const previousBalance = previous ? n(previous.inventoryBalanceQtyTon) : n(point.openingBalanceQtyTon ?? trend.openingInventoryQtyTon)
     const balanceChange = n(point.inventoryBalanceQtyTon) - previousBalance
@@ -454,7 +460,6 @@ export function InventoryTimelinePage({ data, initialContext, planModel = DEFAUL
               viewBox={`0 0 ${CHART.width} ${CHART.height}`}
               className="trend-chart"
               onMouseMove={handleTrendPointerMove}
-              style={{ cursor: 'crosshair' }}
             >
               <rect x={CHART.left} y={CHART.balanceTop} width={plotWidth} height={balanceHeight} rx="8" className="trend-chart__plot-bg" />
               <line x1={CHART.left} y1={CHART.balanceBottom} x2={CHART.left + plotWidth} y2={CHART.balanceBottom} className="trend-chart__axis" />
@@ -503,7 +508,7 @@ export function InventoryTimelinePage({ data, initialContext, planModel = DEFAUL
               {chartBalancePoints.length > 0 ? (
                 <path
                   fill="none"
-                  stroke={balanceSeries.color}
+                  stroke={trendSeriesColor(balanceSeries.tone)}
                   strokeLinecap="round"
                   strokeLinejoin="miter"
                   strokeWidth="3.2"
@@ -532,8 +537,8 @@ export function InventoryTimelinePage({ data, initialContext, planModel = DEFAUL
                         width={barWidth}
                         height={height}
                         rx="2"
-                        fill={item.color}
                         opacity="0.78"
+                        className={`trend-chart__demand-bar trend-chart__demand-bar--${item.tone}`}
                       />
                     )
                   })
@@ -559,8 +564,8 @@ export function InventoryTimelinePage({ data, initialContext, planModel = DEFAUL
                     cx={point.x}
                     cy={point.y}
                     r={isActive ? 5.5 : 3.8}
-                    fill="#ffffff"
-                    stroke={balanceSeries.color}
+                    fill="var(--color-surface-control)"
+                    stroke={trendSeriesColor(balanceSeries.tone)}
                     strokeWidth={isActive ? 2.8 : 2}
                     onMouseEnter={() => setActivePointIndex(point.index)}
                     onFocus={() => setActivePointIndex(point.index)}
@@ -599,7 +604,7 @@ export function InventoryTimelinePage({ data, initialContext, planModel = DEFAUL
                 </div>
                 <div className="trend-detail-card__body">
                   {selectedPointInfo.lines.map((line) => (
-                    <span key={line.label} className="trend-detail-card__line" style={{ color: line.color }}>
+                    <span key={line.label} className={`trend-detail-card__line trend-detail-card__line--${line.tone}`}>
                       {line.label}: {line.value} 吨
                     </span>
                   ))}
@@ -610,7 +615,7 @@ export function InventoryTimelinePage({ data, initialContext, planModel = DEFAUL
           <div className="legend-row">
             {series.map((item) => (
               <span key={item.key} className="legend-row__item">
-                <i style={{ background: item.color }} />
+                <i className={`legend-row__swatch legend-row__swatch--${item.tone}`} />
                 {item.label}
               </span>
             ))}
