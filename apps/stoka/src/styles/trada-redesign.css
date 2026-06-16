@@ -2554,6 +2554,18 @@ textarea {
   background: var(--color-surface);
 }
 
+.full-matrix-table thead th.full-matrix-sticky--identity {
+  background: var(--full-matrix-surface-soft);
+  color: var(--color-heading);
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  padding: 6px 14px;
+  text-align: center;
+  text-transform: none;
+  vertical-align: middle;
+}
+
 .full-matrix-sticky--identity {
   width: 190px;
   min-width: 190px;
@@ -2578,6 +2590,7 @@ textarea {
 .full-matrix-table thead th.full-matrix-period-date,
 .full-matrix-table thead th.full-matrix-period-status {
   padding: 6px 14px;
+  color: var(--color-text-secondary);
   text-align: center;
   vertical-align: middle;
 }
@@ -2589,6 +2602,7 @@ textarea {
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
+  border: 1px solid color-mix(in srgb, var(--color-brand) 16%, transparent);
   border-radius: var(--radius);
   background: var(--full-matrix-green-soft);
   color: var(--full-matrix-green);
@@ -2623,6 +2637,7 @@ textarea {
   justify-content: center;
   gap: 6px;
   box-sizing: border-box;
+  border: 1px solid color-mix(in srgb, var(--color-text-muted) 12%, transparent);
   border-radius: var(--radius);
   padding: 3px 9px;
   font-size: 12px;
@@ -2642,6 +2657,7 @@ textarea {
   gap: 6px;
   box-sizing: border-box;
   margin-top: 0;
+  border: 1px solid color-mix(in srgb, var(--color-text-muted) 12%, transparent);
   border-radius: var(--radius);
   padding: 3px 9px;
   font-size: 12px;
@@ -2661,12 +2677,14 @@ textarea {
 }
 
 .full-matrix-period-status__pill--ok {
-  background: var(--color-ok-soft);
+  border-color: color-mix(in srgb, var(--color-ok) 18%, var(--color-border-panel));
+  background: color-mix(in srgb, var(--color-ok) 10%, var(--color-surface));
   color: var(--color-ok);
 }
 
 .full-matrix-table thead th span.full-matrix-period-status__pill--ok.full-matrix-period-status__pill--ok {
-  background: var(--color-ok-soft);
+  border-color: color-mix(in srgb, var(--color-ok) 18%, var(--color-border-panel));
+  background: color-mix(in srgb, var(--color-ok) 10%, var(--color-surface));
   color: var(--color-ok);
 }
 
