@@ -354,13 +354,13 @@ function remarkText(value: string | null | undefined) {
 function signedConsumption(value: string | number | null | undefined) {
   const amount = n(value)
   if (amount === 0) return '—'
-  return `-${ton(Math.abs(amount))}`
+  return `− ${ton(Math.abs(amount))}`
 }
 
 function signedInbound(value: string | number | null | undefined) {
   const amount = n(value)
   if (amount === 0) return '—'
-  return `+${ton(Math.abs(amount))}`
+  return `+ ${ton(Math.abs(amount))}`
 }
 
 function signedBalanceDelta(cell: FullMatrixCell) {
@@ -701,13 +701,7 @@ export function FullMatrixPage({
                     {statusLabel(status)}
                   </button>
                 ))}
-                <span className="full-matrix-legend__separator" aria-hidden="true" />
-                <span className="full-matrix-legend__label">读数</span>
-                <span className="full-matrix-reading-key"><strong>-</strong> 订单 / 计划 <span>消耗</span></span>
-                <span className="full-matrix-reading-key full-matrix-reading-key--inbound"><strong>+</strong> 入仓 <span>到货</span></span>
-                <span className="full-matrix-reading-key"><strong>▲</strong><strong>▼</strong> 期末 <span>较期初</span></span>
               </span>
-              <span className="full-matrix-legend__formula">期末 = 期初 + 入仓 - 订单 - 计划</span>
               {legendDetailOpen ? (
                 <span className="full-matrix-legend-detail" role="note" aria-label="颜色说明详情">
                   {LEGEND_DEFINITIONS.map(({ status: detailStatus, standard }) => (
@@ -723,7 +717,7 @@ export function FullMatrixPage({
             <MatrixTable wrapClassName="full-matrix-scroll" tableClassName="full-matrix-table" ariaLabel="全盘透视矩阵">
               <thead>
                 <tr>
-                  <th className="full-matrix-sticky full-matrix-sticky--identity" rowSpan={3}>产品 · 大仓</th>
+                  <th className="full-matrix-sticky full-matrix-sticky--identity" rowSpan={3}>大仓 · 产品</th>
                   {periods.map((period) => (
                     <th className="full-matrix-period-week" key={period.key} scope="col">
                       <span className="full-matrix-week-badge">{periodWeekLabel(period)}</span>
@@ -759,10 +753,13 @@ export function FullMatrixPage({
                 {rows.map((row) => (
                   <tr key={row.rowKey}>
                     <th className="full-matrix-dimension full-matrix-sticky full-matrix-sticky--identity" scope="row">
-                      <strong>{row.productName}</strong>
-                      <span>
-                        <Warehouse aria-hidden="true" size={13} />
-                        {row.warehouseName} · {ton(row.currentInventoryQtyTon)}吨
+                      <strong className="full-matrix-dimension__warehouse">
+                        <Warehouse aria-hidden="true" size={14} />
+                        <span>{row.warehouseName}</span>
+                      </strong>
+                      <span className="full-matrix-dimension__product">
+                        <span>{row.productName}</span>
+                        <span className="full-matrix-dimension__stock">{ton(row.currentInventoryQtyTon)}吨</span>
                       </span>
                     </th>
                     {periods.map((period) => {

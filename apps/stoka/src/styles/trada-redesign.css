@@ -2555,12 +2555,12 @@ textarea {
 }
 
 .full-matrix-sticky--identity {
-  width: 220px;
-  min-width: 220px;
+  width: 190px;
+  min-width: 190px;
 }
 
 .full-matrix-sticky--warehouse {
-  left: 220px;
+  left: 190px;
   width: 0;
   min-width: 0;
 }
@@ -2569,13 +2569,22 @@ textarea {
 .full-matrix-period-date,
 .full-matrix-period-status {
   height: 42px;
-  padding: 6px 10px;
-  text-align: left;
+  padding: 6px 14px;
+  text-align: center;
+  vertical-align: middle;
+}
+
+.full-matrix-table thead th.full-matrix-period-week,
+.full-matrix-table thead th.full-matrix-period-date,
+.full-matrix-table thead th.full-matrix-period-status {
+  padding: 6px 14px;
+  text-align: center;
+  vertical-align: middle;
 }
 
 .full-matrix-table thead th .full-matrix-week-badge {
-  min-width: 56px;
-  min-height: 34px;
+  min-width: 54px;
+  min-height: 32px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2583,17 +2592,23 @@ textarea {
   border-radius: var(--radius);
   background: var(--full-matrix-green-soft);
   color: var(--full-matrix-green);
-  font-size: 17px;
+  font-family: var(--font-numeric);
+  font-size: 16px;
   font-weight: 700;
   line-height: 1;
+  font-variant-numeric: tabular-nums;
 }
 
 .full-matrix-table thead th .full-matrix-period-date-label {
-  color: var(--color-text-faint);
-  font-size: 12.5px;
+  display: inline-flex;
+  justify-content: center;
+  color: var(--color-text-secondary);
+  font-family: var(--font-mono);
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0;
   line-height: 1;
+  font-variant-numeric: tabular-nums;
 }
 
 .full-matrix-period-status {
@@ -2601,7 +2616,7 @@ textarea {
 }
 
 .full-matrix-period-status__pill {
-  width: 100%;
+  width: calc(100% - 8px);
   min-height: 28px;
   display: inline-flex;
   align-items: center;
@@ -2610,15 +2625,16 @@ textarea {
   box-sizing: border-box;
   border-radius: var(--radius);
   padding: 3px 9px;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 700;
   line-height: 1;
   text-align: center;
   white-space: nowrap;
+  color: var(--color-text-secondary);
 }
 
 .full-matrix-table thead th span.full-matrix-period-status__pill.full-matrix-period-status__pill {
-  width: 100%;
+  width: calc(100% - 8px);
   min-height: 28px;
   display: inline-flex;
   align-items: center;
@@ -2628,7 +2644,7 @@ textarea {
   margin-top: 0;
   border-radius: var(--radius);
   padding: 3px 9px;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 700;
   line-height: 1;
   text-align: center;
@@ -2675,9 +2691,10 @@ textarea {
 }
 
 .full-matrix-dimension {
-  padding: 24px 16px;
+  padding: 14px 16px;
   background: var(--color-surface);
   color: var(--full-matrix-ink);
+  vertical-align: middle;
 }
 
 .full-matrix-dimension small {
@@ -2710,6 +2727,104 @@ textarea {
   color: var(--color-text-muted);
 }
 
+.full-matrix-dimension__warehouse {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  color: var(--full-matrix-ink);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.18;
+}
+
+.full-matrix-dimension__warehouse svg {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  color: var(--color-text-muted);
+  transform: translateY(1px);
+}
+
+.full-matrix-dimension__warehouse span {
+  display: block;
+  min-width: 0;
+  margin: 0;
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+  overflow-wrap: anywhere;
+}
+
+.full-matrix-dimension__product {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  margin-top: 6px;
+  color: var(--color-text-muted);
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.full-matrix-dimension__product span {
+  display: inline;
+  margin: 0;
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+}
+
+.full-matrix-dimension__stock {
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary);
+}
+
+.full-matrix-table th.full-matrix-dimension {
+  padding: 14px 16px;
+  vertical-align: middle;
+}
+
+.full-matrix-table th.full-matrix-dimension .full-matrix-dimension__warehouse {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.full-matrix-table th.full-matrix-dimension .full-matrix-dimension__warehouse > span {
+  display: block;
+  margin: 0;
+  color: inherit;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.full-matrix-table th.full-matrix-dimension .full-matrix-dimension__product {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.full-matrix-table th.full-matrix-dimension .full-matrix-dimension__product > span {
+  display: inline;
+  margin: 0;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.full-matrix-table th.full-matrix-dimension .full-matrix-dimension__stock {
+  display: inline;
+  margin: 0;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
 .full-matrix-cell {
   min-height: 126px;
   gap: 6px;
@@ -2732,10 +2847,11 @@ textarea {
 
 .full-matrix-cell__value {
   color: var(--full-matrix-ink);
-  font-family: var(--font-numeric);
+  font-family: var(--font-mono);
   font-size: 22px;
   font-weight: 700;
   line-height: 1;
+  font-variant-numeric: tabular-nums;
 }
 
 .full-matrix-cell__unit {
@@ -2762,7 +2878,9 @@ textarea {
 
 .full-matrix-cell__row span:last-child {
   color: var(--color-text-muted);
+  font-family: var(--font-mono);
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 .full-matrix-cell__row--out span:last-child,
@@ -2911,6 +3029,14 @@ textarea {
 
 .full-matrix-cell.full-matrix-cell--missing .full-matrix-cell__num--in {
   color: var(--full-matrix-missing-fg) !important;
+}
+
+.full-matrix-cell .full-matrix-cell__value,
+.full-matrix-cell .full-matrix-cell__row span:last-child,
+.full-matrix-cell .full-matrix-cell__num--in,
+.full-matrix-cell .full-matrix-cell__num--neg {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 @media (max-width: 1180px) {
