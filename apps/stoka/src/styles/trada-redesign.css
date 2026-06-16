@@ -2378,6 +2378,40 @@ textarea {
   z-index: 260;
 }
 
+.full-matrix-legend__swatch {
+  box-sizing: border-box;
+  width: 28px;
+  height: 18px;
+  flex: 0 0 auto;
+  border: 1px solid var(--color-border-panel);
+  border-left-width: 4px;
+  border-radius: 6px;
+}
+
+.full-matrix-legend__swatch--ok {
+  border-color: var(--color-border-panel);
+  border-left-color: var(--color-border-medium);
+  background: var(--full-matrix-ok-bg);
+}
+
+.full-matrix-legend__swatch--risk {
+  border-color: color-mix(in srgb, var(--color-warning) 34%, var(--color-border-panel));
+  border-left-color: var(--full-matrix-risk-line);
+  background: var(--full-matrix-risk-bg);
+}
+
+.full-matrix-legend__swatch--critical {
+  border-color: color-mix(in srgb, var(--color-warning) 38%, var(--color-border-panel));
+  border-left-color: var(--full-matrix-critical-line);
+  background: var(--full-matrix-critical-bg);
+}
+
+.full-matrix-legend__swatch--missing {
+  border-color: color-mix(in srgb, var(--color-danger) 34%, var(--color-border-panel));
+  border-left-color: var(--full-matrix-missing-line);
+  background: var(--full-matrix-missing-bg);
+}
+
 #full-matrix-filters-panel .segmented-control {
   gap: 0;
   overflow: hidden;
@@ -2470,32 +2504,6 @@ textarea {
   color: var(--color-text-muted);
   font-size: 13px;
   font-weight: 700;
-}
-
-.full-matrix-legend__swatch {
-  width: 16px;
-  height: 16px;
-  border-radius: 5px;
-}
-
-.full-matrix-legend__swatch--ok {
-  border-color: var(--color-border-medium);
-  background: var(--full-matrix-ok-bg);
-}
-
-.full-matrix-legend__swatch--risk {
-  border-color: color-mix(in srgb, var(--color-warning) 32%, var(--color-border-panel));
-  background: var(--full-matrix-risk-bg);
-}
-
-.full-matrix-legend__swatch--critical {
-  border-color: color-mix(in srgb, var(--color-warning) 42%, var(--color-border-panel));
-  background: var(--full-matrix-critical-bg);
-}
-
-.full-matrix-legend__swatch--missing {
-  border-color: color-mix(in srgb, var(--color-danger) 34%, var(--color-border-panel));
-  background: var(--full-matrix-missing-bg);
 }
 
 .full-matrix-legend__separator {

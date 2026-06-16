@@ -229,6 +229,21 @@ describe('FullMatrixPage', () => {
     expect(boardRule).toContain('gap: 0;')
   })
 
+  it('renders legend swatches with the same left accent line as matrix cards', () => {
+    const swatchRule = lastCssRule('.full-matrix-legend__swatch')
+    const okRule = lastCssRule('.full-matrix-legend__swatch--ok')
+    const riskRule = lastCssRule('.full-matrix-legend__swatch--risk')
+    const criticalRule = lastCssRule('.full-matrix-legend__swatch--critical')
+    const missingRule = lastCssRule('.full-matrix-legend__swatch--missing')
+
+    expect(swatchRule).toContain('border-left-width: 4px;')
+    expect(swatchRule).toContain('width: 28px;')
+    expect(okRule).toContain('border-left-color: var(--color-border-medium);')
+    expect(riskRule).toContain('border-left-color: var(--full-matrix-risk-line);')
+    expect(criticalRule).toContain('border-left-color: var(--full-matrix-critical-line);')
+    expect(missingRule).toContain('border-left-color: var(--full-matrix-missing-line);')
+  })
+
   it('shows opening balance as the card headline with order plan and ending balance details', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(matrixResponse))
 
