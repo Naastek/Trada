@@ -327,6 +327,10 @@ function periodDateLabel(period: FullMatrixPeriod) {
   return compactMonthDateRange(period.start, period.end)
 }
 
+function periodDateAccessibleLabel(period: FullMatrixPeriod) {
+  return compactDateRange(period.start, period.end)
+}
+
 function cellContext(row: FullMatrixRow, cell: FullMatrixCell): FullMatrixContext {
   return {
     customerId: row.customerId,
@@ -748,7 +752,12 @@ export function FullMatrixPage({
                 </tr>
                 <tr>
                   {periods.map((period) => (
-                    <th className="full-matrix-period-date" key={`${period.key}-date`} scope="col">
+                    <th
+                      aria-label={periodDateAccessibleLabel(period)}
+                      className="full-matrix-period-date"
+                      key={`${period.key}-date`}
+                      scope="col"
+                    >
                       <span className="full-matrix-period-date-label">{periodDateLabel(period)}</span>
                     </th>
                   ))}

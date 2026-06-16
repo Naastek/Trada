@@ -131,13 +131,14 @@ test('mobile menus keep app switching available when desktop sidebars are hidden
 })
 
 test('PassAuth implements the unified account-scoped theme model', () => {
-  assert.match(designSystem, /主题只有 `sage`、`blue`、`clay`，且按账号保存/)
-  assert.match(uiTheme, /type ThemeMode = 'sage' \| 'blue' \| 'clay'/)
+  assert.match(designSystem, /主题只有 `sage`、`blue`、`mono`，且按账号保存/)
+  assert.match(uiTheme, /type ThemeMode = 'sage' \| 'blue' \| 'mono'/)
   assert.match(platformApp, /type ThemeMode/)
   assert.match(platformApp, /PASSAUTH_THEME_STORAGE_PREFIX = 'passauth-theme'/)
   assert.match(platformApp, /document\.documentElement\.dataset\.theme = themeMode/)
   assert.match(platformStyles, /:root\[data-theme='blue'\]/)
-  assert.match(platformStyles, /:root\[data-theme='clay'\]/)
+  assert.match(platformStyles, /:root\[data-theme='mono'\]/)
+  assert.doesNotMatch(platformStyles, /:root\[data-theme='clay'\]/)
 })
 
 test('app switcher uses the PassAuth session with direct navigation', () => {

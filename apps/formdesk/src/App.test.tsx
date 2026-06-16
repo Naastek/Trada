@@ -788,7 +788,7 @@ describe('App', () => {
     expect(screen.queryByText('新单工具')).not.toBeInTheDocument()
     expect(screen.queryByText('制单工具 1.0')).not.toBeInTheDocument()
     expect(screen.queryByText('固定 4 行')).not.toBeInTheDocument()
-    expect(appStyles).toContain('--sidebar-width: 210px;')
+    expect(appStyles).toContain('--sidebar-width: 184px;')
     expect(appStyles).toContain('--sidebar-collapsed-width: 72px;')
     expect(appStyles).toContain('grid-template-columns: var(--sidebar-width) minmax(0, 1fr);')
     expect(container.querySelector('.draft-info-panel .form-grid')).toHaveClass('form-grid--document')
@@ -1274,28 +1274,28 @@ describe('App', () => {
   })
 
   it('restores the saved theme for the current account', async () => {
-    window.localStorage.setItem('formdesk-theme:user-1', 'clay')
+    window.localStorage.setItem('formdesk-theme:user-1', 'mono')
 
     render(<App />)
 
     await screen.findByRole('heading', { name: '制单台' })
 
     await waitFor(() => {
-      expect(document.documentElement).toHaveAttribute('data-theme', 'clay')
+      expect(document.documentElement).toHaveAttribute('data-theme', 'mono')
     })
   })
 
   it('migrates the saved theme from the legacy storage key', async () => {
-    window.localStorage.setItem('trada-theme:user-1', 'clay')
+    window.localStorage.setItem('trada-theme:user-1', 'mono')
 
     render(<App />)
 
     await screen.findByRole('heading', { name: '制单台' })
 
     await waitFor(() => {
-      expect(document.documentElement).toHaveAttribute('data-theme', 'clay')
+      expect(document.documentElement).toHaveAttribute('data-theme', 'mono')
     })
-    expect(window.localStorage.getItem('formdesk-theme:user-1')).toBe('clay')
+    expect(window.localStorage.getItem('formdesk-theme:user-1')).toBe('mono')
   })
 
   it('adds signature and stamp layers from presets to the document preview', async () => {

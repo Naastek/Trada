@@ -92,12 +92,37 @@
   --color-sidebar-hover: rgba(198, 224, 236, 0.16);
 }
 
-:root[data-theme='clay'] {
-  --color-brand: #9a5638;
-  --color-brand-strong: #4f2e22;
-  --color-brand-soft: #f3e7df;
-  --color-sidebar-bg: #4f2e22;
-  --color-sidebar-hover: rgba(244, 213, 193, 0.16);
+:root[data-theme='mono'] {
+  --color-brand: #111827;
+  --color-brand-strong: #0f172a;
+  --color-brand-soft: #f3f4f6;
+  --color-brand-contrast: #ffffff;
+  --color-app-bg: #f3f4f6;
+  --color-surface: #ffffff;
+  --color-surface-subtle: #f7f7f8;
+  --color-surface-alt: #eef0f2;
+  --color-surface-control: #ffffff;
+  --color-surface-muted: #e5e7eb;
+  --color-surface-raised: rgba(255, 255, 255, 0.94);
+  --color-surface-active: #f1f5f9;
+  --color-panel: #ffffff;
+  --color-sidebar-bg: #0a0a0a;
+  --color-sidebar-text: #f8fafc;
+  --color-sidebar-muted: rgba(248, 250, 252, 0.58);
+  --color-sidebar-hover: rgba(248, 250, 252, 0.12);
+  --color-sidebar-active-bg: rgba(248, 250, 252, 0.12);
+  --color-sidebar-active-border: #ffffff;
+  --color-text: #171717;
+  --color-text-primary: #171717;
+  --color-heading: #111111;
+  --color-text-secondary: #3f3f46;
+  --color-text-muted: #6b7280;
+  --color-text-faint: #9ca3af;
+  --color-border: rgba(17, 17, 17, 0.12);
+  --color-border-subtle: rgba(17, 17, 17, 0.08);
+  --color-border-panel: rgba(17, 17, 17, 0.1);
+  --color-border-medium: rgba(17, 17, 17, 0.18);
+  --color-divider: rgba(17, 17, 17, 0.1);
 }
 
 body,
@@ -161,15 +186,12 @@ textarea {
 .panel-heading h2,
 .collapse-title,
 .supply-status__copy h2,
-.coverage-summary-card strong,
-.snapshot-summary-grid strong,
 .supply-decision__meta strong,
 .trend-detail-card__header strong,
 .coverage-cell__top strong,
-.status-cell strong,
-.full-matrix-cell__value {
-  font-family: var(--font-display);
-  font-weight: 500;
+.status-cell strong {
+  font-family: var(--font-body);
+  font-weight: 700;
   letter-spacing: 0;
 }
 
@@ -308,9 +330,9 @@ textarea {
 }
 
 .stat-card strong {
-  font-family: var(--font-display);
+  font-family: var(--font-numeric);
   font-size: 24px;
-  font-weight: 500;
+  font-weight: 700;
 }
 
 .stat-card--danger,
@@ -1850,7 +1872,7 @@ textarea {
   color: var(--full-matrix-ink);
   font-family: var(--font-display);
   font-size: clamp(32px, 2.6vw, 42px);
-  font-weight: 850;
+  font-weight: 500;
   line-height: 1.03;
 }
 
@@ -2334,9 +2356,9 @@ textarea {
 
 .full-matrix-cell__value {
   color: var(--full-matrix-ink);
-  font-family: var(--font-display);
+  font-family: var(--font-numeric);
   font-size: 22px;
-  font-weight: 900;
+  font-weight: 700;
   line-height: 1;
 }
 

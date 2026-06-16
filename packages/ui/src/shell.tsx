@@ -74,7 +74,7 @@ export function AppSwitchMenu({
   )
 }
 
-/** 账号级主题切换器（sage / blue / clay），两个 app 设置页共用。 */
+/** 账号级主题切换器（sage / blue / mono），两个 app 设置页共用。 */
 export function ThemeChoiceGroup({
   theme,
   onThemeChange,

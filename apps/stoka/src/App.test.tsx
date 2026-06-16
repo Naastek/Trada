@@ -671,7 +671,7 @@ describe('App account management', () => {
     expect(screen.getByRole('group', { name: '主题' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '松石绿' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '海港蓝' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '暖陶土' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '黑白' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '暗夜' })).not.toBeInTheDocument()
     expect(screen.getByText('主题会按当前账号保存。')).toBeInTheDocument()
 
@@ -680,7 +680,8 @@ describe('App account management', () => {
     expect(document.documentElement).toHaveAttribute('data-theme', 'blue')
     expect(window.localStorage.setItem).toHaveBeenCalledWith('stoka-theme:USER-ADMIN', 'blue')
     expect(appStyles).toContain(":root[data-theme='blue']")
-    expect(appStyles).toContain(":root[data-theme='clay']")
+    expect(appStyles).toContain(":root[data-theme='mono']")
+    expect(appStyles).not.toContain(":root[data-theme='clay']")
     expect(appStyles).not.toContain(":root[data-theme='dark']")
   })
 
@@ -936,7 +937,7 @@ describe('App account management', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
-    expect(appStyles).toContain('--sidebar-width: 210px;')
+    expect(appStyles).toContain('--sidebar-width: 184px;')
     expect(appStyles).toContain('--sidebar-collapsed-width: 72px;')
     expect(appStyles).toContain('grid-template-columns: var(--sidebar-width) minmax(0, 1fr);')
     expect(appStyles).toContain('@media (max-width: 1023px)')

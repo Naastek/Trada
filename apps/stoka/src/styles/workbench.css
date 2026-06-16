@@ -110,8 +110,9 @@
 .coverage-summary-card strong,
 .snapshot-summary-grid strong {
   color: var(--color-heading);
-  font-family: var(--font-display);
+  font-family: var(--font-numeric);
   font-size: 30px;
+  font-weight: 700;
   line-height: 1.05;
 }
 
@@ -152,8 +153,9 @@
 .supply-status__copy h2 {
   margin: 0;
   color: var(--color-heading);
-  font-family: var(--font-display);
+  font-family: var(--font-body);
   font-size: 24px;
+  font-weight: 700;
   line-height: 1.15;
 }
 
@@ -200,8 +202,9 @@
 .supply-status__metrics strong {
   overflow-wrap: anywhere;
   color: var(--color-heading);
-  font-family: var(--font-display);
+  font-family: var(--font-numeric);
   font-size: 18px;
+  font-weight: 700;
   line-height: 1.12;
 }
 
@@ -302,8 +305,9 @@
 
 .supply-decision__meta strong {
   color: var(--color-heading);
-  font-family: var(--font-display);
+  font-family: var(--font-numeric);
   font-size: 24px;
+  font-weight: 700;
   line-height: 1;
 }
 
@@ -484,8 +488,9 @@
 
 .coverage-cell__top strong {
   color: var(--color-heading);
-  font-family: var(--font-display);
+  font-family: var(--font-numeric);
   font-size: 24px;
+  font-weight: 700;
   line-height: 1;
 }
 
@@ -938,8 +943,9 @@
   display: block;
   min-height: 21px;
   color: var(--color-heading);
-  font-family: var(--font-display);
+  font-family: var(--font-numeric);
   font-size: 19px;
+  font-weight: 700;
   line-height: 21px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;

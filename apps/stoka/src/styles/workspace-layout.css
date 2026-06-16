@@ -443,8 +443,9 @@
 
 .trend-detail-card__header strong {
   color: var(--color-heading);
-  font-family: var(--font-display);
+  font-family: var(--font-body);
   font-size: 22px;
+  font-weight: 700;
   line-height: 1.1;
 }
 

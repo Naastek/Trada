@@ -1357,7 +1357,7 @@ describe('PassAuth UI', () => {
   })
 
   it('uses the unified sidebar width tokens for PassAuth', async () => {
-    expect(appStyles).toContain('--sidebar-width: 210px;')
+    expect(appStyles).toContain('--sidebar-width: 184px;')
     expect(appStyles).toContain('--sidebar-collapsed-width: 72px;')
     expect(appStyles).toContain('grid-template-columns: var(--sidebar-width) minmax(0, 1fr);')
   })
@@ -1393,7 +1393,8 @@ describe('PassAuth UI', () => {
     expect(document.documentElement).toHaveAttribute('data-theme', 'blue')
     expect(window.localStorage.getItem('passauth-theme:auth-user-admin')).toBe('blue')
     expect(appStyles).toContain(":root[data-theme='blue']")
-    expect(appStyles).toContain(":root[data-theme='clay']")
+    expect(appStyles).toContain(":root[data-theme='mono']")
+    expect(appStyles).not.toContain(":root[data-theme='clay']")
     expect(appStyles).not.toContain(":root[data-theme='dark']")
   })
 

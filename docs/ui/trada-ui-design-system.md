@@ -83,12 +83,12 @@ Stoka 是进销存/调度应用，承担库存、需求、供应、参数、主�
 
 ```css
 :root {
-  --sidebar-width: 210px;
+  --sidebar-width: 184px;
   --sidebar-collapsed-width: 72px;
 }
 ```
 
-- 默认侧栏宽度：`210px`。
+- 默认侧栏宽度：`184px`。
 - 折叠侧栏宽度：`72px`。
 - 桌面端侧栏必须支持折叠，但默认不支持拖拽调节宽度。
 - 折叠控件必须放在侧栏品牌区同一行，使用 `PanelLeftClose` / `PanelLeftOpen` 或同语义图标，并提供 `aria-label` 或 `title`。
@@ -106,7 +106,7 @@ Stoka 是进销存/调度应用，承担库存、需求、供应、参数、主�
 
 - `sage`：默认松石绿。
 - `blue`：海港蓝。
-- `clay`：暖陶土。
+- `mono`：黑白。
 
 主题必须按账号保存。新软件如果支持主题切换，应使用账号级存储 key，不应用一个全局 key 覆盖所有账号。
 
@@ -116,22 +116,29 @@ Stoka 是进销存/调度应用，承担库存、需求、供应、参数、主�
 
 ```css
 :root {
-  --color-brand: #1f6f68;
-  --color-brand-strong: #10362c;
-  --color-brand-contrast: #fffdf8;
-  --color-app-bg: #f6f3ed;
-  --color-surface: #fffdf8;
-  --color-surface-alt: #fbfaf6;
-  --color-sidebar-bg: #102f27;
-  --color-sidebar-text: #f7f4ec;
-  --color-sidebar-muted: rgba(247, 244, 236, 0.68);
-  --color-sidebar-hover: rgba(247, 244, 236, 0.12);
-  --color-text: #17231f;
-  --color-heading: #253631;
-  --color-text-secondary: #40514b;
-  --color-text-muted: #6c7a75;
-  --color-border-panel: rgba(16, 54, 44, 0.09);
-  --color-border-medium: rgba(16, 54, 44, 0.18);
+  --color-brand: #1c4a3f;
+  --color-brand-strong: #15241f;
+  --color-brand-soft: #e6efe9;
+  --color-brand-contrast: #f1f5ec;
+  --color-app-bg: #e8e4db;
+  --color-surface: #fbf9f4;
+  --color-surface-subtle: #f5f1e8;
+  --color-surface-alt: #f3eee3;
+  --color-surface-muted: #ece8df;
+  --color-sidebar-bg: #15241f;
+  --color-sidebar-text: #f1f5ec;
+  --color-sidebar-muted: rgba(225, 235, 222, 0.58);
+  --color-sidebar-hover: rgba(205, 231, 196, 0.16);
+  --color-sidebar-active-bar: #cde7c4;
+  --color-sidebar-active-text: #dcefce;
+  --color-text: #1c2a25;
+  --color-heading: #1c2a25;
+  --color-text-secondary: #565f59;
+  --color-text-muted: #7a8079;
+  --color-text-faint: #a89f92;
+  --color-border-panel: rgba(28, 42, 37, 0.1);
+  --color-border-medium: rgba(28, 42, 37, 0.16);
+  --color-divider: rgba(28, 42, 37, 0.1);
 }
 ```
 
@@ -280,11 +287,11 @@ Stoka 用户客户范围属于 Stoka 本地业务权限。它可以显示在 Sto
 
 ## 验收清单
 
-- 桌面默认侧栏是 `210px`，折叠是 `72px`，且有可访问的折叠/展开按钮。
+- 桌面默认侧栏是 `184px`，折叠是 `72px`，且有可访问的折叠/展开按钮。
 - 小屏 `1023px` 以下隐藏桌面侧栏，并显示顶部移动菜单。
 - 小屏移动菜单中仍可切换 `FormDesk / 制单`、`Stoka / 计划`、`PassAuth / 账号`。
 - 页面没有重复入口、重复主题切换或无必要页脚控件。
-- 主题只有 `sage`、`blue`、`clay`，且按账号保存。
+- 主题只有 `sage`、`blue`、`mono`，且按账号保存。
 - 圆角符合 `8px` 面板、`6px` 控件的规则。
 - PassAuth 不显示模块内部原始 JSON。
 - PassAuth 中 Stoka 角色展示权限明细。

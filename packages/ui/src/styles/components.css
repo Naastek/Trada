@@ -30,9 +30,10 @@
 .workspace-header h1 {
   margin: 0;
   color: var(--color-heading);
-  font-size: 28px;
-  font-weight: 850;
-  line-height: 1.08;
+  font-family: var(--font-display);
+  font-size: 30px;
+  font-weight: 500;
+  line-height: 1.12;
   letter-spacing: 0;
 }
 
@@ -99,7 +100,8 @@
   background: transparent;
   color: var(--color-heading);
   padding: 0;
-  font-weight: 750;
+  font-family: var(--font-body);
+  font-weight: 700;
 }
 
 .collapse-title span {
@@ -108,7 +110,9 @@
 
 .panel-heading h2 {
   margin: 0;
+  font-family: var(--font-body);
   font-size: 16px;
+  font-weight: 700;
 }
 
 .muted {
@@ -291,8 +295,8 @@
   background: #0369a1;
 }
 
-.theme-choice__swatch--clay {
-  background: #9a5638;
+.theme-choice__swatch--mono {
+  background: linear-gradient(90deg, #111111 0 50%, #ffffff 50% 100%);
 }
 
 .theme-choice--active,

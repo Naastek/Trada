@@ -6,30 +6,31 @@
 @import '@trada/ui/styles/shell.css';
 
 :root {
-  --color-brand: #1f6f68;
-  --color-brand-strong: #10362c;
-  --color-brand-soft: #e8f2ef;
-  --color-brand-contrast: #fffdf8;
-  --color-app-bg: #f6f3ed;
-  --color-surface: #fffdf8;
-  --color-surface-alt: #fbfaf6;
+  --color-brand: #1c4a3f;
+  --color-brand-strong: #15241f;
+  --color-brand-soft: #e6efe9;
+  --color-brand-contrast: #f1f5ec;
+  --color-app-bg: #e8e4db;
+  --color-surface: #fbf9f4;
+  --color-surface-alt: #f3eee3;
   --color-surface-control: #fffefa;
-  --color-surface-muted: #edf2ee;
-  --color-surface-raised: rgba(255, 253, 248, 0.9);
-  --color-surface-active: #f6fbf8;
-  --color-panel: rgba(255, 253, 248, 0.82);
-  --color-sidebar-bg: #102f27;
-  --color-sidebar-text: #f7f4ec;
-  --color-sidebar-muted: rgba(247, 244, 236, 0.68);
-  --color-sidebar-hover: rgba(247, 244, 236, 0.12);
-  --color-text: #17231f;
-  --color-heading: #253631;
-  --color-text-secondary: #40514b;
-  --color-text-muted: #6c7a75;
-  --color-border-subtle: rgba(16, 54, 44, 0.1);
-  --color-border-panel: rgba(16, 54, 44, 0.09);
-  --color-border-medium: rgba(16, 54, 44, 0.18);
-  --color-divider: rgba(126, 103, 74, 0.18);
+  --color-surface-muted: #ece8df;
+  --color-surface-raised: rgba(251, 249, 244, 0.94);
+  --color-surface-active: #f1ece1;
+  --color-panel: rgba(251, 249, 244, 0.88);
+  --color-sidebar-bg: #15241f;
+  --color-sidebar-text: #f1f5ec;
+  --color-sidebar-muted: rgba(225, 235, 222, 0.58);
+  --color-sidebar-hover: rgba(205, 231, 196, 0.16);
+  --color-text: #1c2a25;
+  --color-heading: #1c2a25;
+  --color-text-secondary: #565f59;
+  --color-text-muted: #7a8079;
+  --color-text-faint: #a89f92;
+  --color-border-subtle: rgba(28, 42, 37, 0.1);
+  --color-border-panel: rgba(28, 42, 37, 0.1);
+  --color-border-medium: rgba(28, 42, 37, 0.16);
+  --color-divider: rgba(28, 42, 37, 0.1);
   --color-danger: #8b2f2f;
   --color-danger-strong: #9f2f2f;
   --color-danger-border: rgba(177, 36, 36, 0.72);
@@ -46,14 +47,19 @@
   --control-height: 36px;
   --panel-gap: 14px;
   --panel-padding: 14px;
-  --sidebar-width: 210px;
+  --sidebar-width: 184px;
   --sidebar-collapsed-width: 72px;
-  --font-serif: "IBM Plex Serif", "Noto Serif SC", "Songti SC", serif;
+  --font-display: "Newsreader", "Songti SC", "Noto Serif SC", serif;
+  --font-body: "Hanken Grotesk", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono: "Spline Sans Mono", ui-monospace, "SFMono-Regular", monospace;
+  --font-numeric: "Space Grotesk", var(--font-mono);
+  --font-serif: var(--font-display);
   color: var(--color-text);
   background: var(--color-app-bg);
-  font-family: "IBM Plex Sans", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-family: var(--font-body);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
+  font-variant-numeric: tabular-nums;
 }
 
 :root[data-theme="blue"] {
@@ -85,33 +91,35 @@
   --shadow-soft: 0 8px 20px rgba(18, 35, 48, 0.08);
 }
 
-:root[data-theme="clay"] {
-  --color-brand: #9a5638;
-  --color-brand-strong: #5a352b;
-  --color-brand-soft: #f5ece5;
-  --color-app-bg: #f8f2ec;
-  --color-surface: #fffaf5;
-  --color-surface-alt: #fbf4ed;
-  --color-surface-control: #fffdf9;
-  --color-surface-muted: #f1e5da;
-  --color-surface-raised: rgba(255, 250, 245, 0.92);
-  --color-surface-active: #fff3e9;
-  --color-panel: rgba(255, 250, 245, 0.86);
-  --color-sidebar-bg: #54352d;
-  --color-sidebar-text: #fbf4ed;
-  --color-sidebar-muted: rgba(251, 244, 237, 0.68);
-  --color-sidebar-hover: rgba(251, 244, 237, 0.12);
-  --color-text: #2f241e;
-  --color-heading: #3d2f28;
-  --color-text-secondary: #5a463c;
-  --color-text-muted: #78695f;
-  --color-border-subtle: rgba(84, 53, 45, 0.1);
-  --color-border-panel: rgba(84, 53, 45, 0.09);
-  --color-border-medium: rgba(84, 53, 45, 0.18);
-  --color-divider: rgba(112, 82, 64, 0.18);
-  --shadow-panel: 0 24px 60px rgba(56, 40, 30, 0.12);
-  --shadow-floating: 0 18px 42px rgba(56, 40, 30, 0.18);
-  --shadow-soft: 0 8px 20px rgba(56, 40, 30, 0.08);
+:root[data-theme="mono"] {
+  --color-brand: #111827;
+  --color-brand-strong: #0f172a;
+  --color-brand-soft: #f3f4f6;
+  --color-brand-contrast: #ffffff;
+  --color-app-bg: #f3f4f6;
+  --color-surface: #ffffff;
+  --color-surface-alt: #eef0f2;
+  --color-surface-control: #ffffff;
+  --color-surface-muted: #e5e7eb;
+  --color-surface-raised: rgba(255, 255, 255, 0.94);
+  --color-surface-active: #f1f5f9;
+  --color-panel: rgba(255, 255, 255, 0.9);
+  --color-sidebar-bg: #0a0a0a;
+  --color-sidebar-text: #f8fafc;
+  --color-sidebar-muted: rgba(248, 250, 252, 0.58);
+  --color-sidebar-hover: rgba(248, 250, 252, 0.12);
+  --color-text: #171717;
+  --color-heading: #111111;
+  --color-text-secondary: #3f3f46;
+  --color-text-muted: #6b7280;
+  --color-text-faint: #9ca3af;
+  --color-border-subtle: rgba(17, 17, 17, 0.08);
+  --color-border-panel: rgba(17, 17, 17, 0.1);
+  --color-border-medium: rgba(17, 17, 17, 0.18);
+  --color-divider: rgba(17, 17, 17, 0.1);
+  --shadow-panel: 0 24px 60px rgba(17, 24, 39, 0.12);
+  --shadow-floating: 0 18px 42px rgba(17, 24, 39, 0.18);
+  --shadow-soft: 0 8px 20px rgba(17, 24, 39, 0.08);
 }
 
 * {
@@ -2162,8 +2170,8 @@ button {
   background: #0369a1;
 }
 
-.theme-choice__swatch--clay {
-  background: #9a5638;
+.theme-choice__swatch--mono {
+  background: linear-gradient(90deg, #111111 0 50%, #ffffff 50% 100%);
 }
 
 .theme-choice--active,
