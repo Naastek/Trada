@@ -410,7 +410,6 @@ export function InventoryTimelinePage({ data, initialContext, planModel = DEFAUL
 
   return (
     <Page
-      eyebrow="INSPECTION"
       title="库存走势"
       description="从单 SKU 视角解释订单、计划、入仓和预测库存余量，定位断货窗口。"
       action={<Button icon={<RefreshCw size={15} />} onClick={() => void loadTrend()}>刷新</Button>}

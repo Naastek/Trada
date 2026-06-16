@@ -38,7 +38,7 @@ describe('LogsPage', () => {
   it('renders operation logs with design-system action semantics and export affordance', () => {
     const { container } = render(<LogsPage data={data} />)
 
-    expect(screen.getByText('OPERATION LOGS')).toBeInTheDocument()
+    expect(container.querySelector('.eyebrow')).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '操作日志' })).toBeInTheDocument()
     expect(screen.getAllByText(/最近 300 条/).length).toBeGreaterThan(0)
     expect(screen.getByRole('button', { name: '导出日志' })).toBeInTheDocument()

@@ -3,7 +3,7 @@ import { BarChart3, ClipboardList, RefreshCw } from 'lucide-react'
 import { requestErrorMessage, requestJson } from '../../api/client'
 import { DrillDrawer } from '../../components/DrillDrawer'
 import { LensSwitch, type CoverageLens } from '../../components/LensSwitch'
-import { Button, DataTable, Field, MatrixTable, Page, PageActions, Panel, Stack, TextAction } from '../../components/Primitives'
+import { Button, DataTable, Field, MatrixTable, Page, PageActions, Panel, SegmentedControl, Stack, TextAction } from '../../components/Primitives'
 import { EmptyState, ErrorState, Skeleton } from '../../components/states'
 import { useApi } from '../../hooks/useApi'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
@@ -400,7 +400,6 @@ export function CoverageBoardPage({
 
   return (
     <Page
-      eyebrow="COVERAGE"
       title="供货总览"
       description="先看当前周期缺口、补货截止和预警，再下钻到客户、SKU、仓库和周期明细。"
       action={(
@@ -465,26 +464,15 @@ export function CoverageBoardPage({
         <Panel title="供货矩阵" hint="按客户、SKU、仓库和周期看能否供上">
           <div className="coverage-controls">
             <LensSwitch value={lens} onChange={setLens} />
-            <div className="lens-switch" role="tablist" aria-label="周期模式">
-              <button
-                className={periodMode === 'fixed' ? 'lens-switch__item lens-switch__item--active' : 'lens-switch__item'}
-                type="button"
-                role="tab"
-                aria-selected={periodMode === 'fixed'}
-                onClick={() => setPeriodMode('fixed')}
-              >
-                本周 / 下周 / 本月 / 下月
-              </button>
-              <button
-                className={periodMode === 'custom' ? 'lens-switch__item lens-switch__item--active' : 'lens-switch__item'}
-                type="button"
-                role="tab"
-                aria-selected={periodMode === 'custom'}
-                onClick={() => setPeriodMode('custom')}
-              >
-                自定义日期
-              </button>
-            </div>
+            <SegmentedControl
+              label="周期模式"
+              value={periodMode}
+              options={[
+                { value: 'fixed', label: '本周 / 下周 / 本月 / 下月' },
+                { value: 'custom', label: '自定义日期' },
+              ]}
+              onChange={(value) => setPeriodMode(value as 'fixed' | 'custom')}
+            />
             {periodMode === 'custom' ? (
               <div className="coverage-custom-range">
                 <Field label="开始" type="date" value={customFrom} onChange={setCustomFrom} />

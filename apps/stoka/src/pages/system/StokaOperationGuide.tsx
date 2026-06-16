@@ -553,7 +553,7 @@ function StokaOperationGuideModal({ open, onClose }: { open: boolean; onClose: (
           {activeChapter ? (
             <>
               <header className="stoka-guide-content__header">
-                <p className="eyebrow">{query.trim() ? 'SEARCH RESULT' : 'GUIDE'}</p>
+                <p className="stoka-guide-content__context">{query.trim() ? '搜索结果' : '操作指南'}</p>
                 <h3>{activeChapter.title}</h3>
                 <p>{activeChapter.summary}</p>
               </header>

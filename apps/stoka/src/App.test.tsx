@@ -139,7 +139,7 @@ describe('App account management', () => {
   it('shows access denied instead of redirecting when PassAuth denies Stoka access', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       if (String(input) === '/api/me') {
-        return jsonResponse({ message: 'Stoka module access denied' }, 403)
+        return jsonResponse({ message: '没有库存调度访问权限' }, 403)
       }
 
       return rowsResponse()
@@ -147,8 +147,8 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: 'Stoka access denied' })).toBeInTheDocument()
-    expect(screen.getByText('Stoka module access denied')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '无权访问库存调度' })).toBeInTheDocument()
+    expect(screen.getByText('没有库存调度访问权限')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: '使用 PassAuth 登录' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '登录' })).not.toBeInTheDocument()
   })
@@ -466,8 +466,8 @@ describe('App account management', () => {
     expect(await screen.findByRole('button', { name: /观察周期，6 周，查看明细/ })).toBeInTheDocument()
     const matrix = screen.getByRole('table', { name: '全盘透视矩阵' })
     expect(within(matrix).queryByText('SKU-001')).not.toBeInTheDocument()
-    const planCellButton = within(matrix).queryByRole('button', { name: /来源 计划尾段 -300 吨/ }) ??
-      within(matrix).getByRole('button', { name: /计划 -300 吨/ })
+    const planCellButton = within(matrix).queryByRole('button', { name: /来源 计划尾段 [−-]\s*300 吨/ }) ??
+      within(matrix).getByRole('button', { name: /计划 [−-]\s*300 吨/ })
     expect(planCellButton).toHaveTextContent('300')
     expect(within(matrix).getAllByText('期末').length).toBeGreaterThan(0)
     expect(within(matrix).getAllByText('-100').length).toBeGreaterThan(0)

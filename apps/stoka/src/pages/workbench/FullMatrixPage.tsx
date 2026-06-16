@@ -564,7 +564,6 @@ export function FullMatrixPage({
 
   return (
     <Page
-      eyebrow="INSPECTION"
       title="全盘透视"
       description="按产品 SKU × 港口大仓横向扫描各周期的期初库存、订单、计划、入仓和期末余量。"
       action={(

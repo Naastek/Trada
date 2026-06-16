@@ -128,7 +128,7 @@ export function CalculationHistoryPanel({ showHeading = false }: { showHeading?:
 
 export function CalculationHistoryPage() {
   return (
-    <Page eyebrow="HISTORY" title="计算历史" description="查看计算批次、覆盖率变化和缺口变化，用于排查口径或数据更新影响。">
+    <Page title="计算历史" description="查看计算批次、覆盖率变化和缺口变化，用于排查口径或数据更新影响。">
       <CalculationHistoryPanel />
     </Page>
   )

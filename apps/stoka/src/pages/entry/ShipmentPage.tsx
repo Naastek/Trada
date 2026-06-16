@@ -605,7 +605,6 @@ export function ShipmentPage({
 
   return (
     <Page
-      eyebrow="SHIPMENTS"
       title="船期安排"
       description="在途与近期到货船期 · 沿到港 → 清关 → 查验 → CIQ → 入仓的里程碑跟踪，每格含日期与耗时。"
       action={canEdit ? (

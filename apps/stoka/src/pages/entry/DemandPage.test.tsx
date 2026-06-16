@@ -195,7 +195,7 @@ describe('DemandPage template workflow UI', () => {
     const user = userEvent.setup()
     const { container } = render(<DemandPage data={data} reload={vi.fn(async () => undefined)} />)
 
-    expect(container.querySelector('.eyebrow')).toHaveTextContent('PLAN ENTRY')
+    expect(container.querySelector('.eyebrow')).not.toBeInTheDocument()
     expect(container.querySelector('.plan-entry-layout')).not.toBeNull()
     expect(container.querySelector('.plan-entry-form-pane')).not.toBeNull()
     expect(container.querySelector('.plan-entry-side-pane')).not.toBeNull()

@@ -534,7 +534,7 @@ export function App() {
       .catch((error) => {
         const status = requestErrorStatus(error)
         setUser(null)
-        setAccessDeniedMessage(status === 401 ? '' : requestErrorMessage(error, 'Stoka access denied'))
+        setAccessDeniedMessage(status === 401 ? '' : requestErrorMessage(error, '无权访问库存调度'))
       })
       .finally(() => setReady(true))
   }, [])

@@ -561,7 +561,6 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
 
   return (
     <Page
-      eyebrow="PLAN ENTRY"
       title="计划录入"
       description="录入客户计划并直接拆到港口大仓，保存时同步提示远期库存预警。"
     >

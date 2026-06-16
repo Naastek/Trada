@@ -117,10 +117,10 @@ describe('ResultPage', () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({ rows: [worklistRow] }))
     const user = userEvent.setup()
 
-    render(<ResultPage data={data} onOpenTrend={vi.fn()} onOpenShipments={vi.fn()} />)
+    const { container } = render(<ResultPage data={data} onOpenTrend={vi.fn()} onOpenShipments={vi.fn()} />)
 
     expect(await screen.findByRole('heading', { name: '补货建议' })).toBeInTheDocument()
-    expect(screen.getByText('REPLENISHMENT')).toBeInTheDocument()
+    expect(container.querySelector('.eyebrow')).not.toBeInTheDocument()
     const priorityTable = await screen.findByRole('table', { name: '补货优先级' })
     expect(within(priorityTable).getByRole('columnheader', { name: '建议生产时间' })).toBeInTheDocument()
     expect(within(priorityTable).queryByRole('columnheader', { name: '状态' })).not.toBeInTheDocument()

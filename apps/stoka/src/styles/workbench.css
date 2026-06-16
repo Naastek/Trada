@@ -6,32 +6,6 @@
   flex-wrap: wrap;
 }
 
-.lens-switch {
-  display: inline-flex;
-  gap: 4px;
-  padding: 4px;
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  background: var(--color-surface-subtle);
-}
-
-.lens-switch__item {
-  min-height: 34px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--color-text-secondary);
-  padding: 0 12px;
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.lens-switch__item--active {
-  background: var(--color-surface);
-  color: var(--color-accent);
-  box-shadow: 0 6px 16px color-mix(in srgb, var(--color-brand-strong) 8%, transparent);
-}
-
 .coverage-summary-grid,
 .snapshot-summary-grid {
   display: grid;

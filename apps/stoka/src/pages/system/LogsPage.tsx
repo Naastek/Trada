@@ -91,7 +91,6 @@ function downloadOperationLogs(logs: OperationLogRow[]) {
 export function LogsPage({ data }: { data: AppData }) {
   return (
     <Page
-      eyebrow="OPERATION LOGS"
       title="操作日志"
       description="查看关键业务修改、权限同步、备份恢复和人工调整记录。默认展示最近 300 条。"
       action={<Button variant="primary" icon={<Download size={15} />} onClick={() => downloadOperationLogs(data.logs)}>导出日志</Button>}

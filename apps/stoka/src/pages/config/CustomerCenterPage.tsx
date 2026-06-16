@@ -370,7 +370,6 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
 
   return (
     <Page
-      eyebrow="CUSTOMER"
       title={title}
       description="维护客户、当前供应产品、同系列备选顺序和分摊模板查看。"
       action={<Button icon={<Plus size={15} />} variant="primary" onClick={() => openCustomer()}>新增客户</Button>}

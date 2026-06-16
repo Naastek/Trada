@@ -4,7 +4,7 @@ import { WarehouseInventoryOverview, WarehouseInventoryPoolRow, WarehouseInvento
 import { requestErrorMessage, requestJson } from '../../api/client'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
 import { displayDate, todayLocalDate, ton } from '../../utils/format'
-import { Button, DataTable, Field, FilterGrid, FormSummary, Message, Page, Panel, SelectField, Stack } from '../../components/Primitives'
+import { Button, DataTable, Field, FilterGrid, FormSummary, Message, Page, Panel, SegmentedControl, SelectField, Stack } from '../../components/Primitives'
 
 type RiskFilter = 'all' | 'critical' | 'warning' | 'actionable'
 type VisualRiskTone = 'covered' | 'warning' | 'critical' | 'neutral'
@@ -175,7 +175,6 @@ export function WarehouseInventoryPage({ planModel = DEFAULT_PLAN_MODEL }: { pla
 
   return (
     <Page
-      eyebrow="WAREHOUSE"
       title="仓库库存"
       description="按港口大仓和产品系列看当前库存、入仓和未来缺口；SKU 明细用于追溯库存权属。"
       action={(
@@ -260,18 +259,15 @@ export function WarehouseInventoryPage({ planModel = DEFAULT_PLAN_MODEL }: { pla
           </button>
         </div>
         <div className="workbench-toolbar">
-          <div className="lens-switch" role="tablist" aria-label="风险筛选">
-            {(Object.keys(riskFilterLabels) as RiskFilter[]).map((filter) => (
-              <button
-                key={filter}
-                className={riskFilter === filter ? 'lens-switch__item lens-switch__item--active' : 'lens-switch__item'}
-                type="button"
-                onClick={() => setRiskFilter(filter)}
-              >
-                {riskFilterLabels[filter]}
-              </button>
-            ))}
-          </div>
+          <SegmentedControl
+            label="风险筛选"
+            value={riskFilter}
+            options={(Object.keys(riskFilterLabels) as RiskFilter[]).map((filter) => ({
+              value: filter,
+              label: riskFilterLabels[filter],
+            }))}
+            onChange={(filter) => setRiskFilter(filter as RiskFilter)}
+          />
           <FormSummary>当前显示 {pools.length} 个产品池 / {rows.length} 条 SKU 明细</FormSummary>
         </div>
         <div id="warehouse-pool-risk-panel">

@@ -1,6 +1,15 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CoverageBoardPage } from './CoverageBoardPage'
+
+const redesignStyles = readFileSync(resolve(__dirname, '../../styles/trada-redesign.css'), 'utf8')
+
+function cssRule(selector: string) {
+  const escapedSelector = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return redesignStyles.match(new RegExp(`${escapedSelector} \\{[^}]+\\}`, 'g'))?.[0] ?? ''
+}
 
 function jsonResponse(body: unknown) {
   return new Response(JSON.stringify(body), {
@@ -134,6 +143,10 @@ describe('CoverageBoardPage', () => {
     expect(await screen.findByRole('heading', { name: '本周无供货风险' })).toBeInTheDocument()
     expect(screen.getByText('3 吨需求已覆盖，当前没有待补缺口或未处理预警。')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /缺口组合，0，查看明细/ })).not.toBeInTheDocument()
+
+    const statusBlock = screen.getByRole('heading', { name: '本周无供货风险' }).closest('.supply-status')
+    expect(statusBlock).toHaveClass('supply-status--ok')
+    expect(cssRule('.supply-status--ok')).toContain('border-color: transparent;')
   })
 
   it('turns supply risks into an action summary before the worklist', async () => {
@@ -177,5 +190,30 @@ describe('CoverageBoardPage', () => {
     expect(screen.getByText('待安排 20 吨，最早 2026/06/01 前入仓。')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /查看补货吨数/ })).toBeInTheDocument()
     expect(screen.getByText('塔斯汀 / 土维艺起酥油')).toBeInTheDocument()
+  })
+
+  it('uses the shared segmented control and matches matrix legend colors to the cards', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+
+      if (url.includes('/api/coverage/overview')) return jsonResponse(overviewResponse)
+      if (url.includes('/api/shortage-worklist')) return jsonResponse({ rows: [] })
+      return jsonResponse({})
+    })
+
+    const { container } = render(<CoverageBoardPage onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
+
+    expect(await screen.findByRole('table', { name: '供货矩阵' })).toBeInTheDocument()
+    const lensControl = screen.getByRole('group', { name: '覆盖视角' })
+    expect(lensControl).toHaveClass('segmented-control')
+    expect(lensControl).not.toHaveClass('lens-switch')
+    expect(screen.getByRole('button', { name: '客户 x SKU' })).toHaveClass('segmented-button--active')
+    expect(screen.getByRole('button', { name: '客户 x SKU' })).toHaveAttribute('aria-pressed', 'true')
+
+    expect(container.querySelector('.coverage-matrix-card.full-matrix-cell--risk')).not.toBeNull()
+    expect(cssRule(':is(.coverage-matrix-card.full-matrix-cell--risk)')).toContain('background: var(--coverage-warning-soft-bg);')
+    expect(cssRule(':is(.coverage-matrix-legend .full-matrix-legend__swatch--risk)')).toContain('background: var(--coverage-warning-soft-bg);')
+    expect(cssRule(':is(.coverage-matrix-card.full-matrix-cell--missing)')).toContain('background: var(--coverage-missing-bg);')
+    expect(cssRule(':is(.coverage-matrix-legend .full-matrix-legend__swatch--missing)')).toContain('background: var(--coverage-missing-bg);')
   })
 })

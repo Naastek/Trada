@@ -417,7 +417,6 @@ export function ResultPage({
 
   return (
     <Page
-      eyebrow="REPLENISHMENT"
       title="补货建议"
       description="把缺口转成客户、SKU、目标仓和到仓截止的待办清单，方便安排船期或调货。"
       action={<Button disabled={loading} icon={<RefreshCw size={15} />} variant="primary" onClick={() => void refreshWorklist()}>刷新</Button>}

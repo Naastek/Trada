@@ -22,7 +22,7 @@ import { MiniTimeline } from '../../components/MiniTimeline'
 
 export function ComponentDemoPage() {
   return (
-    <Page eyebrow="COMPONENTS" title="Stoka 组件样例" description="内部组件检查页，用于快速查看控件、覆盖状态、视角切换和趋势组件。">
+    <Page title="Stoka 组件样例" description="内部组件检查页，用于快速查看控件、覆盖状态、视角切换和趋势组件。">
       <Stack>
         <Panel title="按钮与动作" hint="页面统一使用 Button / IconButton / TextAction，不手写按钮 class">
           <Stack compact>

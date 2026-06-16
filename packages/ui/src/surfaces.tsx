@@ -14,7 +14,7 @@ export function Page({
   action,
   children,
 }: {
-  eyebrow: string
+  eyebrow?: ReactNode
   title: string
   description?: ReactNode
   action?: ReactNode
@@ -24,7 +24,7 @@ export function Page({
     <section className="workspace">
       <header className="workspace-header">
         <div className="workspace-header__copy">
-          <p className="eyebrow">{eyebrow}</p>
+          {eyebrow ? <p className="eyebrow">{eyebrow}</p> : null}
           <h1>{title}</h1>
           {description ? <p className="workspace-header__description">{description}</p> : null}
         </div>
