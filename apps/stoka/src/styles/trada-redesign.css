@@ -1827,20 +1827,20 @@ textarea {
   --full-matrix-missing-bg: #fdeae5;
   --full-matrix-missing-fg: #b34335;
   --full-matrix-missing-line: #c84d40;
-  padding: 56px clamp(28px, 4vw, 60px) 44px;
+  padding: 40px clamp(24px, 3.2vw, 46px) 36px;
   background: var(--full-matrix-page-bg);
 }
 
 .workspace:has(.full-matrix-overview) .workspace-header {
   align-items: flex-start;
-  margin-bottom: 34px;
+  margin-bottom: 24px;
   padding: 0;
 }
 
 .workspace:has(.full-matrix-overview) .eyebrow {
-  margin-bottom: 18px;
+  margin-bottom: 12px;
   color: #aaa49a;
-  font-size: 17px;
+  font-size: 13px;
   font-weight: 850;
   letter-spacing: 0.32em;
   line-height: 1;
@@ -1849,16 +1849,16 @@ textarea {
 .workspace:has(.full-matrix-overview) .workspace-header h1 {
   color: var(--full-matrix-ink);
   font-family: var(--font-display);
-  font-size: clamp(38px, 3.3vw, 56px);
+  font-size: clamp(32px, 2.6vw, 42px);
   font-weight: 850;
   line-height: 1.03;
 }
 
 .workspace:has(.full-matrix-overview) .workspace-header__description {
   max-width: 760px;
-  margin-top: 18px;
+  margin-top: 12px;
   color: #7b7d76;
-  font-size: clamp(17px, 1.15vw, 22px);
+  font-size: clamp(14px, 1vw, 16px);
   font-weight: 750;
   line-height: 1.42;
 }
@@ -1868,36 +1868,36 @@ textarea {
 }
 
 .workspace:has(.full-matrix-overview) .workspace-header__actions .primary-button {
-  min-height: 58px;
-  border-radius: 14px;
-  padding: 0 28px;
+  min-height: 44px;
+  border-radius: 11px;
+  padding: 0 20px;
   background: #102d25;
   box-shadow: 0 8px 18px rgba(16, 45, 37, 0.18);
-  font-size: 20px;
+  font-size: 15px;
   font-weight: 850;
 }
 
 .workspace:has(.full-matrix-overview) > .stack {
-  gap: 32px;
+  gap: 22px;
 }
 
 .full-matrix-overview {
-  min-height: 196px;
-  grid-template-columns: minmax(0, 1fr) 320px;
+  min-height: 144px;
+  grid-template-columns: minmax(0, 1fr) 260px;
   border: 1px solid var(--full-matrix-line);
-  border-radius: 22px;
+  border-radius: 18px;
   background: rgba(255, 254, 250, 0.9);
   box-shadow: 0 8px 20px rgba(43, 38, 30, 0.06);
 }
 
 .full-matrix-overview__metric,
 .full-matrix-overview__range {
-  padding: 38px 46px;
+  padding: 24px 30px;
   color: var(--full-matrix-muted);
 }
 
 .full-matrix-overview__metric {
-  gap: 18px;
+  gap: 12px;
   border-right: 1px solid var(--full-matrix-line-strong);
 }
 
@@ -1909,68 +1909,68 @@ textarea {
 }
 
 .full-matrix-overview__label {
-  gap: 10px;
+  gap: 8px;
   color: #9a958e;
-  font-size: 18px;
+  font-size: 14px;
   font-weight: 850;
 }
 
 .full-matrix-overview__metric strong {
-  gap: 8px 16px;
+  gap: 5px 12px;
   color: var(--full-matrix-ink);
-  font-size: clamp(40px, 3vw, 56px);
+  font-size: clamp(32px, 2.45vw, 40px);
   font-weight: 900;
   letter-spacing: 0;
 }
 
 .full-matrix-overview__metric strong small {
-  font-size: 20px;
+  font-size: 14px;
   font-weight: 850;
 }
 
 .full-matrix-overview__metric em {
   color: #a49d91;
-  font-size: 17px;
+  font-size: 13px;
   font-weight: 800;
 }
 
 .full-matrix-overview__range {
-  gap: 20px;
+  gap: 12px;
   border-left: 1px solid var(--full-matrix-line-strong);
 }
 
 .full-matrix-overview__range span {
   color: #aaa49a;
-  font-size: 17px;
+  font-size: 13px;
   font-weight: 850;
 }
 
 .full-matrix-overview__range strong {
   color: #7b7d76;
-  font-size: 22px;
+  font-size: 16px;
   font-weight: 850;
 }
 
 .full-matrix-overview__range strong i {
-  margin-left: 22px;
+  margin-left: 12px;
   color: #9a958e;
 }
 
 .full-matrix-overview__range small {
   color: #aaa49a;
-  font-size: 17px;
+  font-size: 13px;
   font-weight: 800;
 }
 
 #full-matrix-filters-panel .panel {
-  min-height: 102px;
+  min-height: 78px;
   display: flex;
   align-items: center;
   border: 1px solid var(--full-matrix-line);
-  border-radius: 22px;
+  border-radius: 18px;
   background: rgba(255, 254, 250, 0.92);
   box-shadow: 0 5px 14px rgba(43, 38, 30, 0.04);
-  padding: 24px 34px;
+  padding: 16px 22px;
 }
 
 #full-matrix-filters-panel .panel-heading {
@@ -1983,24 +1983,23 @@ textarea {
 
 #full-matrix-filters-panel .full-matrix-filter-grid {
   grid-template-columns:
-    minmax(192px, max-content)
-    minmax(192px, max-content)
-    minmax(170px, max-content)
+    minmax(154px, max-content)
+    minmax(154px, max-content)
     minmax(132px, max-content)
-    minmax(142px, 1fr)
-    minmax(142px, 1fr)
-    minmax(142px, 1fr);
-  gap: 16px 24px;
+    minmax(112px, max-content)
+    repeat(3, minmax(126px, 1fr));
+  gap: 12px;
   align-items: center;
 }
 
 #full-matrix-filters-panel .field,
 #full-matrix-filters-panel .full-matrix-control,
 #full-matrix-filters-panel .full-matrix-toggle {
-  min-height: 54px;
+  min-height: 42px;
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 9px;
+  min-width: 0;
   padding: 0;
 }
 
@@ -2008,7 +2007,7 @@ textarea {
 #full-matrix-filters-panel .full-matrix-control > span,
 #full-matrix-filters-panel .full-matrix-toggle span {
   color: #a09a91;
-  font-size: 18px;
+  font-size: 13px;
   font-weight: 800;
   white-space: nowrap;
 }
@@ -2020,9 +2019,9 @@ textarea {
 #full-matrix-filters-panel .field input,
 #full-matrix-filters-panel .choice-select-trigger,
 #full-matrix-filters-panel .segmented-control {
-  min-height: 54px;
+  min-height: 42px;
   border-color: var(--full-matrix-line-strong);
-  border-radius: 13px;
+  border-radius: 10px;
   background: var(--full-matrix-surface);
   box-shadow: 0 2px 5px rgba(33, 35, 30, 0.04);
 }
@@ -2030,19 +2029,20 @@ textarea {
 #full-matrix-filters-panel .field input,
 #full-matrix-filters-panel .choice-select-trigger {
   min-width: 0;
-  padding: 0 22px;
+  padding: 0 14px;
   color: var(--full-matrix-ink);
-  font-size: 20px;
+  font-size: 14px;
   font-weight: 850;
 }
 
 #full-matrix-filters-panel .field input[type="date"] {
-  width: 190px;
-  min-width: 190px;
+  width: 154px;
+  min-width: 154px;
 }
 
 #full-matrix-filters-panel .choice-select-trigger {
-  font-size: 18px;
+  max-width: 100%;
+  font-size: 14px;
   justify-content: stretch;
 }
 
@@ -2053,11 +2053,11 @@ textarea {
 }
 
 #full-matrix-filters-panel .segmented-button {
-  min-width: 66px;
-  min-height: 52px;
+  min-width: 48px;
+  min-height: 40px;
   border-radius: 0;
   color: #7c8079;
-  font-size: 20px;
+  font-size: 14px;
   font-weight: 850;
 }
 
@@ -2068,8 +2068,8 @@ textarea {
 }
 
 #full-matrix-filters-panel .full-matrix-toggle input {
-  width: 60px;
-  height: 34px;
+  width: 46px;
+  height: 26px;
   appearance: none;
   border: 0;
   border-radius: 999px;
@@ -2084,8 +2084,8 @@ textarea {
 #full-matrix-filters-panel .full-matrix-toggle input::before {
   content: "";
   display: block;
-  width: 28px;
-  height: 28px;
+  width: 20px;
+  height: 20px;
   margin: 3px;
   border-radius: 999px;
   background: #cbeebc;
@@ -2097,33 +2097,33 @@ textarea {
 }
 
 #full-matrix-filters-panel .full-matrix-toggle input:checked::before {
-  transform: translateX(26px);
+  transform: translateX(20px);
 }
 
 .full-matrix-board {
   overflow: hidden;
   border: 1px solid var(--full-matrix-line);
-  border-radius: 18px;
+  border-radius: 16px;
   background: var(--full-matrix-surface);
   box-shadow: 0 8px 18px rgba(43, 38, 30, 0.05);
 }
 
 .full-matrix-legend {
-  min-height: 80px;
+  min-height: 58px;
   border-bottom: 1px solid var(--full-matrix-line-strong);
   background: var(--full-matrix-surface-soft);
-  padding: 24px 32px;
+  padding: 14px 20px;
   color: #86847c;
-  font-size: 18px;
+  font-size: 13px;
 }
 
 .full-matrix-legend__items {
-  gap: 16px 24px;
+  gap: 10px 16px;
 }
 
 .full-matrix-legend__label {
   color: #86847c;
-  font-size: 18px;
+  font-size: 13px;
   font-weight: 850;
 }
 
@@ -2132,14 +2132,14 @@ textarea {
 .full-matrix-reading-key span,
 .full-matrix-legend__formula {
   color: #86847c;
-  font-size: 18px;
+  font-size: 13px;
   font-weight: 800;
 }
 
 .full-matrix-legend__swatch {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
 }
 
 .full-matrix-legend__swatch--ok {
@@ -2163,12 +2163,12 @@ textarea {
 }
 
 .full-matrix-legend__separator {
-  height: 32px;
+  height: 24px;
   background: var(--full-matrix-line-strong);
 }
 
 .full-matrix-legend-detail {
-  gap: 14px;
+  gap: 10px;
 }
 
 .full-matrix-scroll {
@@ -2178,30 +2178,30 @@ textarea {
 }
 
 .full-matrix-table {
-  min-width: 1580px;
+  min-width: 1220px;
   background: var(--full-matrix-surface);
 }
 
 .full-matrix-table th,
 .full-matrix-table td {
   border-color: var(--full-matrix-line);
-  padding: 12px;
+  padding: 8px;
 }
 
 .full-matrix-table thead th {
-  min-width: 188px;
+  min-width: 148px;
   background: var(--full-matrix-surface-soft);
   color: #928d85;
-  font-size: 18px;
+  font-size: 13px;
   font-weight: 850;
 }
 
 .full-matrix-table thead tr:nth-child(2) th {
-  top: 48px;
+  top: 34px;
 }
 
 .full-matrix-table thead tr:nth-child(3) th {
-  top: 88px;
+  top: 64px;
 }
 
 .full-matrix-table thead .full-matrix-sticky,
@@ -2210,12 +2210,12 @@ textarea {
 }
 
 .full-matrix-sticky--identity {
-  width: 320px;
-  min-width: 320px;
+  width: 220px;
+  min-width: 220px;
 }
 
 .full-matrix-sticky--warehouse {
-  left: 320px;
+  left: 220px;
   width: 0;
   min-width: 0;
 }
@@ -2223,42 +2223,42 @@ textarea {
 .full-matrix-period-week,
 .full-matrix-period-date,
 .full-matrix-period-status {
-  height: 40px;
-  padding: 8px 16px;
+  height: 34px;
+  padding: 6px 10px;
   text-align: left;
 }
 
 .full-matrix-table thead th .full-matrix-week-badge {
-  min-width: 66px;
-  min-height: 40px;
-  border-radius: 9px;
+  min-width: 50px;
+  min-height: 28px;
+  border-radius: 8px;
   background: var(--full-matrix-green-soft);
   color: var(--full-matrix-green);
-  font-size: 22px;
+  font-size: 15px;
   font-weight: 900;
 }
 
 .full-matrix-table thead th .full-matrix-period-date-label {
   color: #928d85;
-  font-size: 18px;
+  font-size: 12px;
   font-weight: 850;
 }
 
 .full-matrix-period-status {
-  height: 48px;
+  height: 36px;
 }
 
 .full-matrix-period-status__pill {
-  min-height: 40px;
-  border-radius: 9px;
-  padding: 0 16px;
-  font-size: 16px;
+  min-height: 28px;
+  border-radius: 8px;
+  padding: 0 10px;
+  font-size: 12px;
   font-weight: 900;
 }
 
 .full-matrix-period-status__pill::before {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
 }
 
 .full-matrix-period-status__pill--ok {
@@ -2277,7 +2277,7 @@ textarea {
 }
 
 .full-matrix-dimension {
-  padding: 44px 28px;
+  padding: 24px 16px;
   background: #fbf7ef;
   color: var(--full-matrix-ink);
 }
@@ -2286,14 +2286,14 @@ textarea {
   display: block;
   margin: 0 0 8px;
   color: #aaa49a;
-  font-size: 14px;
+  font-size: 11px;
   font-weight: 850;
   line-height: 1.2;
 }
 
 .full-matrix-dimension strong {
   color: var(--full-matrix-ink);
-  font-size: 28px;
+  font-size: 17px;
   font-weight: 900;
   line-height: 1.2;
 }
@@ -2301,10 +2301,10 @@ textarea {
 .full-matrix-dimension span {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  margin-top: 18px;
+  gap: 6px;
+  margin-top: 10px;
   color: #7c8079;
-  font-size: 20px;
+  font-size: 13px;
   font-weight: 850;
 }
 
@@ -2313,12 +2313,12 @@ textarea {
 }
 
 .full-matrix-cell {
-  min-height: 146px;
-  gap: 9px;
+  min-height: 126px;
+  gap: 6px;
   border-color: #e1e4df;
-  border-radius: 14px;
+  border-radius: 10px;
   background: #fffefa;
-  padding: 16px 18px 14px;
+  padding: 10px 11px 9px;
   box-shadow: inset 0 0 0 1px rgba(31, 50, 43, 0.015), 0 2px 5px rgba(31, 50, 43, 0.03);
 }
 
@@ -2329,13 +2329,13 @@ textarea {
 }
 
 .full-matrix-cell__headline {
-  min-height: 32px;
+  min-height: 25px;
 }
 
 .full-matrix-cell__value {
   color: var(--full-matrix-ink);
   font-family: var(--font-display);
-  font-size: 27px;
+  font-size: 22px;
   font-weight: 900;
   line-height: 1;
 }
@@ -2343,23 +2343,23 @@ textarea {
 .full-matrix-cell__unit {
   margin-left: 2px;
   color: #9a958e;
-  font-size: 14px;
+  font-size: 11px;
   font-weight: 850;
 }
 
 .full-matrix-cell__label,
 .full-matrix-cell__row {
   color: #9a958e;
-  font-size: 18px;
+  font-size: 13px;
   font-weight: 850;
 }
 
 .full-matrix-cell__rows {
-  gap: 4px;
+  gap: 2px;
 }
 
 .full-matrix-cell__row {
-  line-height: 1.15;
+  line-height: 1.22;
 }
 
 .full-matrix-cell__row span:last-child {
@@ -2378,9 +2378,9 @@ textarea {
 }
 
 .full-matrix-cell__row:nth-child(4) {
-  margin-top: 7px;
+  margin-top: 4px;
   border-top: 1px solid #e1e0d8;
-  padding-top: 8px;
+  padding-top: 5px;
   color: #74786f;
 }
 
@@ -2390,31 +2390,35 @@ textarea {
 
 .full-matrix-cell__footer {
   align-items: center;
-  gap: 8px;
-  min-height: 26px;
+  gap: 6px;
+  min-height: 22px;
   margin-top: 2px;
 }
 
 .full-matrix-cell__runway {
-  min-height: 24px;
-  gap: 8px;
+  min-height: 20px;
+  gap: 5px;
   color: #9a958e;
-  font-size: 16px;
+  font-size: 11px;
   font-weight: 850;
 }
 
 .full-matrix-cell__runway i {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
   background: currentColor;
 }
 
 .full-matrix-cell__stockout {
-  min-height: 30px;
-  border-radius: 8px;
-  padding: 6px 12px;
-  font-size: 15px;
+  max-width: 100%;
+  min-height: 22px;
+  border-radius: 6px;
+  padding: 4px 7px;
+  overflow: hidden;
+  font-size: 11px;
   font-weight: 900;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .full-matrix-cell--ok {
@@ -2426,8 +2430,8 @@ textarea {
 .full-matrix-cell--risk,
 .full-matrix-cell--critical,
 .full-matrix-cell--missing {
-  border-width: 2px;
-  border-left-width: 5px;
+  border-width: 1px;
+  border-left-width: 4px;
 }
 
 .full-matrix-cell--risk::before,
@@ -2482,6 +2486,34 @@ textarea {
 .full-matrix-cell--missing .full-matrix-cell__stockout {
   background: var(--full-matrix-missing-fg);
   color: #fff7ef;
+}
+
+@media (max-width: 1180px) {
+  #full-matrix-filters-panel .panel {
+    align-items: stretch;
+  }
+
+  #full-matrix-filters-panel .full-matrix-filter-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  #full-matrix-filters-panel .field,
+  #full-matrix-filters-panel .full-matrix-control {
+    min-height: auto;
+    align-items: stretch;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  #full-matrix-filters-panel .full-matrix-toggle {
+    min-height: 42px;
+  }
+
+  #full-matrix-filters-panel .field input[type="date"],
+  #full-matrix-filters-panel .choice-select-trigger {
+    width: 100%;
+    min-width: 0;
+  }
 }
 
 @media (max-width: 1023px) {
