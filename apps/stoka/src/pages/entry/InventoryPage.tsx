@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Download, Pencil, Upload } from 'lucide-react'
+import { AlertTriangle, Boxes, Download, PackageCheck, Pencil, Upload, Warehouse } from 'lucide-react'
 import { InventoryRow, Product, WarehouseRow, AppData } from '../../types'
 import { downloadXlsx, requestJson } from '../../api/client'
 import { n, ton, compactDateTime, inventoryStatusOptions, productName, formatWarehouseName, warehouseName, activeProducts, activeWarehouses, optionLabel, todayLocalDate } from '../../utils/format'
@@ -18,7 +18,7 @@ import {
   PageActions,
   Panel,
   Stack,
-  StatGrid,
+  SummaryStrip,
   TableControlSummary,
   TableFilterChip,
   TableFilterSelect,
@@ -354,31 +354,40 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
       description="维护各仓库 SKU 的账面库存；库存、分配和追溯仍按具体 SKU 记录。"
     >
       <Stack>
-        <StatGrid
-          stats={[
+        <SummaryStrip
+          label="库存录入概览"
+          items={[
             {
+              key: 'attention',
               label: '待确认项',
               value: inventoryAttention.total,
-              tone: inventoryAttentionTone,
-              description: inventoryAttentionDescription,
+              tone: inventoryAttentionTone === 'warn' ? 'warning' : inventoryAttentionTone,
+              note: inventoryAttentionDescription,
+              icon: <AlertTriangle size={14} aria-hidden="true" />,
               onClick: () => scrollToSection('inventory-table-panel'),
             },
             {
+              key: 'available',
               label: '可用库存',
               value: `${ton(tableInventoryTotals.unallocatedQtyTon)} 吨`,
-              description: '账面库存扣除已分配后的可用量。',
+              note: '账面库存扣除已分配后的可用量。',
+              icon: <PackageCheck size={14} aria-hidden="true" />,
               onClick: () => scrollToSection('inventory-table-panel'),
             },
             {
+              key: 'on-hand',
               label: '账面库存',
               value: `${ton(tableInventoryTotals.onHandQtyTon)} 吨`,
-              description: '当前筛选范围内的库存余量合计。',
+              note: '当前筛选范围内的库存余量合计。',
+              icon: <Warehouse size={14} aria-hidden="true" />,
               onClick: () => scrollToSection('inventory-table-panel'),
             },
             {
+              key: 'pairs',
               label: '库存组合',
               value: `${visibleInventoryRows.length} / ${inventoryRows.length}`,
-              description: '当前筛选 / 全部仓库 + SKU 组合。',
+              note: '当前筛选 / 全部仓库 + SKU 组合。',
+              icon: <Boxes size={14} aria-hidden="true" />,
               onClick: () => scrollToSection('inventory-table-panel'),
             },
           ]}

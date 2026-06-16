@@ -70,6 +70,8 @@ describe('InventoryPage', () => {
   it('keeps the inventory page focused on on-hand, allocated, and unallocated quantities', () => {
     render(<InventoryPage data={data} reload={async () => undefined} />)
 
+    expect(screen.getByRole('group', { name: '库存录入概览' })).toHaveClass('summary-strip--metrics')
+    expect(screen.getByRole('button', { name: /待确认项/ })).toBeInTheDocument()
     const table = screen.getByRole('table')
     expect(within(table).getByRole('columnheader', { name: '库存余量' })).toBeInTheDocument()
     expect(within(table).getByRole('columnheader', { name: '已分配' })).toBeInTheDocument()

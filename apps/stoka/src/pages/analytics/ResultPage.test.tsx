@@ -93,6 +93,8 @@ describe('ResultPage', () => {
     const { rerender } = render(<ResultPage {...props} />)
 
     expect(await screen.findByRole('heading', { name: '补货建议' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: '补货建议概览' })).toHaveClass('summary-strip--metrics')
+    expect(screen.getByRole('button', { name: /缺口任务数/ })).toBeInTheDocument()
     expect(screen.queryByText('每一行=客户+SKU+目标仓+到仓截止的一条缺口；不是单纯仓库数量。')).not.toBeInTheDocument()
     expect(screen.getByText('客户/SKU/目标仓级缺口')).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: /客户：塔斯汀/ })).toBeInTheDocument()

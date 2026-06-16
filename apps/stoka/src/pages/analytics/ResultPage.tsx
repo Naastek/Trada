@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { BarChart3, RefreshCw, Ship } from 'lucide-react'
+import { AlertTriangle, BarChart3, CalendarClock, PackageCheck, RefreshCw, Scale, Ship } from 'lucide-react'
 import { requestErrorMessage, requestJson } from '../../api/client'
-import { Button, ChoiceSelectControl, DataTable, DateInput, Field, Message, Page, PageActions, Panel, Stack, StatGrid, TableControlSummary, TableFilterSelect, type DataTableColumn, type TableFilterChip } from '../../components/Primitives'
+import { Button, ChoiceSelectControl, DataTable, DateInput, Field, Message, Page, PageActions, Panel, Stack, SummaryStrip, TableControlSummary, TableFilterSelect, type DataTableColumn, type TableFilterChip } from '../../components/Primitives'
 import { EmptyState, ErrorState, Skeleton } from '../../components/states'
 import { useApi } from '../../hooks/useApi'
 import { createTableSortChips, moveTableSort, nextTableSort, removeTableSort, sameTableSortStack, tableSortLabelFromColumns } from '../../tableControls'
@@ -495,33 +495,42 @@ export function ResultPage({
       action={<Button disabled={loading} icon={<RefreshCw size={15} />} variant="primary" onClick={() => void refreshWorklist()}>刷新</Button>}
     >
       <Stack>
-        <StatGrid
-          stats={[
+        <SummaryStrip
+          label="补货建议概览"
+          items={[
             {
+              key: 'shortage-count',
               label: '缺口任务数',
               value: worklist.rows.length,
               tone: worklist.rows.length > 0 ? 'danger' : 'ok',
-              description: '客户/SKU/目标仓级缺口',
+              note: '客户/SKU/目标仓级缺口',
+              icon: <AlertTriangle size={14} aria-hidden="true" />,
               onClick: () => scrollToSection('shortage-priority-panel'),
             },
             {
+              key: 'shortage-ton',
               label: '待补总吨数',
               value: `${ton(totals.shortage)} 吨`,
               tone: totals.shortage > 0 ? 'danger' : 'ok',
-              description: '当前筛选条件下所有缺口的合计吨数。',
+              note: '当前筛选条件下所有缺口的合计吨数。',
+              icon: <Scale size={14} aria-hidden="true" />,
               onClick: () => scrollToSection('shortage-priority-panel'),
             },
             {
+              key: 'deadline',
               label: '最早入仓截止',
               value: urgent ? displayDate(urgent.demandDate) : '不断货',
               tone: urgent ? 'danger' : 'ok',
-              description: '最早一条缺口必须入仓的日期。',
+              note: '最早一条缺口必须入仓的日期。',
+              icon: <CalendarClock size={14} aria-hidden="true" />,
               onClick: () => openFirstMatchingRow(() => true),
             },
             {
+              key: 'covered-source',
               label: '已覆盖来源',
               value: `${ton(totals.allocated)} 吨`,
-              description: '已由当前库存或船期安排分配覆盖的吨数。',
+              note: '已由当前库存或船期安排分配覆盖的吨数。',
+              icon: <PackageCheck size={14} aria-hidden="true" />,
               onClick: () => openFirstMatchingRow((row) => n(row.allocatedQtyTon) > 0),
             },
           ]}
