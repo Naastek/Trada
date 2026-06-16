@@ -230,6 +230,7 @@ describe('FullMatrixPage', () => {
   })
 
   it('renders legend swatches with the same state treatment as matrix cards', () => {
+    const overviewRule = firstCssRule('.workspace:has(.full-matrix-overview)')
     const swatchRule = lastCssRule('.full-matrix-legend__swatch')
     const okRule = lastCssRule('.full-matrix-legend__swatch--ok')
     const riskRule = lastCssRule('.full-matrix-legend__swatch--risk')
@@ -238,10 +239,14 @@ describe('FullMatrixPage', () => {
     const riskCriticalCellRule = lastCssRule('.full-matrix-cell--risk,\n.full-matrix-cell--critical')
     const missingCellRule = lastCssRule('.full-matrix-cell--missing')
     const missingTextRule = lastCssRule('.full-matrix-cell--missing .full-matrix-cell__label,\n.full-matrix-cell--missing .full-matrix-cell__row,\n.full-matrix-cell--missing .full-matrix-cell__row span:last-child,\n.full-matrix-cell--missing .full-matrix-cell__unit,\n.full-matrix-cell--missing .full-matrix-cell__value,\n.full-matrix-cell--missing .full-matrix-cell__num--in,\n.full-matrix-cell--missing .full-matrix-cell__row:nth-child(4) span:last-child,\n.full-matrix-cell--missing .full-matrix-cell__row .full-matrix-cell__num--neg,\n.full-matrix-cell--missing .full-matrix-cell__runway')
+    const finalMissingTextRule = lastCssRule('.full-matrix-cell.full-matrix-cell--missing .full-matrix-cell__headline,\n.full-matrix-cell.full-matrix-cell--missing .full-matrix-cell__headline > *,\n.full-matrix-cell.full-matrix-cell--missing .full-matrix-cell__label,\n.full-matrix-cell.full-matrix-cell--missing .full-matrix-cell__row,\n.full-matrix-cell.full-matrix-cell--missing .full-matrix-cell__row > span,\n.full-matrix-cell.full-matrix-cell--missing .full-matrix-cell__unit,\n.full-matrix-cell.full-matrix-cell--missing .full-matrix-cell__value,\n.full-matrix-cell.full-matrix-cell--missing .full-matrix-cell__num--in,\n.full-matrix-cell.full-matrix-cell--missing .full-matrix-cell__row .full-matrix-cell__num--neg,\n.full-matrix-cell.full-matrix-cell--missing .full-matrix-cell__footer,\n.full-matrix-cell.full-matrix-cell--missing .full-matrix-cell__runway,\n.full-matrix-cell.full-matrix-cell--missing .full-matrix-cell__runway > *,\n.full-matrix-cell.full-matrix-cell--missing .full-matrix-cell__stockout')
+    const finalMissingInboundRule = lastCssRule('.full-matrix-cell.full-matrix-cell--missing .full-matrix-cell__num--in')
 
+    expect(overviewRule).toContain('--full-matrix-risk-line: color-mix(in srgb, var(--coverage-warning-fg) 30%, var(--coverage-warning-bg));')
     expect(swatchRule).toContain('width: 28px;')
     expect(swatchRule).not.toContain('border-left-width: 4px;')
     expect(okRule).not.toContain('border-left-color')
+    expect(riskRule).toContain('border-color: color-mix(in srgb, var(--full-matrix-risk-line) 68%, var(--color-border-panel));')
     expect(riskRule).toContain('border-left-color: var(--full-matrix-risk-line);')
     expect(riskRule).toContain('border-left-width: 4px;')
     expect(criticalRule).toContain('border-left-color: var(--full-matrix-critical-line);')
@@ -252,6 +257,8 @@ describe('FullMatrixPage', () => {
     expect(missingCellRule).not.toContain('border-left-color')
     expect(missingCellRule).toContain('background: var(--full-matrix-missing-bg);')
     expect(missingTextRule).toContain('color: var(--full-matrix-missing-fg);')
+    expect(finalMissingTextRule).toContain('color: var(--full-matrix-missing-fg);')
+    expect(finalMissingInboundRule).toContain('color: var(--full-matrix-missing-fg) !important;')
   })
 
   it('shows opening balance as the card headline with order plan and ending balance details', async () => {
