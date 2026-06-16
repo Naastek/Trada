@@ -41,6 +41,11 @@ async function createTestPool() {
   await pool.query(
     `insert into actual_pickups
        (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
+     values ('ORDER-HISTORY', 'CUST-1', 'WH-SH', 'PROD-1', '2026-06-10', 30, 3000, 'posted', 'manual')`,
+  )
+  await pool.query(
+    `insert into actual_pickups
+       (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
      values ('ORDER-2', 'CUST-1', 'WH-SH', 'PROD-1', '2026-06-17', 30, 3000, 'posted', 'manual')`,
   )
   await pool.query(
@@ -86,6 +91,7 @@ describe('getFullMatrix', () => {
       intraPeriodLowestBalanceQtyTon: '-40.000',
       intraPeriodStockoutDate: '2026-06-16',
       intraPeriodStockoutGapQtyTon: '10.000',
+      runwayDays: 1,
       status: 'missing',
       riskLevel: 'P1',
     })

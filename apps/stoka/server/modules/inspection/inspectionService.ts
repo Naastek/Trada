@@ -1024,7 +1024,11 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
       cell.uncoveredPlannedQty = uncoveredPlannedQty
       cell.projectedDemandQty = projectedDemandQty
       cell.projectedBalanceQty = balance
-      cell.runwayDays = row.dailyConsumptionQty > 0 ? balance / row.dailyConsumptionQty : null
+      cell.runwayDays = cell.intraPeriodStockoutDate
+        ? daysBetween(period.start, cell.intraPeriodStockoutDate)
+        : row.dailyConsumptionQty > 0
+          ? balance / row.dailyConsumptionQty
+          : null
       cell.riskLevel = minRiskLevel(
         minRiskLevel(cell.shortageRiskLevel, cell.alertRiskLevel),
         balance < 0 || cell.intraPeriodStockoutDate ? 'P1' : null,
