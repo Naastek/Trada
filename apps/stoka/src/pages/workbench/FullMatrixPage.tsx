@@ -279,6 +279,13 @@ function compactDateRange(start: string, end: string) {
   return start === end ? shortYearDate(start) : `${shortYearDate(start)}-${shortYearDate(end)}`
 }
 
+function compactMonthDateRange(start: string, end: string) {
+  if (start === end) return shortDate(start)
+  if (start.slice(0, 7) === end.slice(0, 7)) return `${shortDate(start)}-${end.slice(8)}`
+  if (start.slice(0, 4) === end.slice(0, 4)) return `${shortDate(start)}-${shortDate(end)}`
+  return compactDateRange(start, end)
+}
+
 function daysUntilLabel(date: string | null | undefined) {
   if (!date) return '不断货'
   const today = new Date(`${todayLocalDate()}T00:00:00.000Z`)
@@ -317,7 +324,7 @@ function periodWeekLabel(period: FullMatrixPeriod) {
 }
 
 function periodDateLabel(period: FullMatrixPeriod) {
-  return compactDateRange(period.start, period.end)
+  return compactMonthDateRange(period.start, period.end)
 }
 
 function cellContext(row: FullMatrixRow, cell: FullMatrixCell): FullMatrixContext {
@@ -732,8 +739,7 @@ export function FullMatrixPage({
             <MatrixTable wrapClassName="full-matrix-scroll" tableClassName="full-matrix-table" ariaLabel="全盘透视矩阵">
               <thead>
                 <tr>
-                  <th className="full-matrix-sticky full-matrix-sticky--identity" rowSpan={3}>客户 / 产品</th>
-                  <th className="full-matrix-sticky full-matrix-sticky--warehouse" rowSpan={3}>大仓 / 当前库存</th>
+                  <th className="full-matrix-sticky full-matrix-sticky--identity" rowSpan={3}>产品 · 大仓</th>
                   {periods.map((period) => (
                     <th className="full-matrix-period-week" key={period.key} scope="col">
                       <span className="full-matrix-week-badge">{periodWeekLabel(period)}</span>
@@ -764,13 +770,13 @@ export function FullMatrixPage({
                 {rows.map((row) => (
                   <tr key={row.rowKey}>
                     <th className="full-matrix-dimension full-matrix-sticky full-matrix-sticky--identity" scope="row">
-                      <strong>{row.customerName}</strong>
-                      <span>{row.productName}</span>
+                      <small>{row.customerName}</small>
+                      <strong>{row.productName}</strong>
+                      <span>
+                        <Warehouse aria-hidden="true" size={13} />
+                        {row.warehouseName} · {ton(row.currentInventoryQtyTon)}吨
+                      </span>
                     </th>
-                    <td className="full-matrix-warehouse-inventory full-matrix-sticky full-matrix-sticky--warehouse">
-                      <strong>{row.warehouseName}</strong>
-                      <span>{ton(row.currentInventoryQtyTon)} 吨</span>
-                    </td>
                     {periods.map((period) => {
                       const cell = row.cells[period.key]
                       if (!cell) return <td key={period.key} className="full-matrix-empty">-</td>
