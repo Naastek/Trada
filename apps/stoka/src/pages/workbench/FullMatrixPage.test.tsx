@@ -1,8 +1,18 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyData } from '../../types'
 import { FullMatrixPage } from './FullMatrixPage'
+
+const redesignStyles = readFileSync(resolve(__dirname, '../../styles/trada-redesign.css'), 'utf8')
+
+function lastCssRule(selector: string) {
+  const escapedSelector = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const matches = [...redesignStyles.matchAll(new RegExp(`${escapedSelector} \\{[^}]+\\}`, 'g'))]
+  return matches.at(-1)?.[0] ?? ''
+}
 
 function jsonResponse(body: unknown) {
   return new Response(JSON.stringify(body), {
@@ -168,6 +178,33 @@ const detailResponse = {
 describe('FullMatrixPage', () => {
   afterEach(() => {
     vi.restoreAllMocks()
+  })
+
+  it('keeps period status chips centered inside their background pills', () => {
+    const statusPillRule = lastCssRule('.full-matrix-period-status__pill')
+    const statusHeaderPillRule = lastCssRule('.full-matrix-table thead th span.full-matrix-period-status__pill.full-matrix-period-status__pill')
+    const statusDotRule = lastCssRule('.full-matrix-period-status__pill::before')
+    const weekBadgeRule = lastCssRule('.full-matrix-table thead th .full-matrix-week-badge')
+
+    expect(statusPillRule).toContain('display: inline-flex;')
+    expect(statusPillRule).toContain('align-items: center;')
+    expect(statusPillRule).toContain('justify-content: center;')
+    expect(statusPillRule).toContain('width: 100%;')
+    expect(statusPillRule).toContain('box-sizing: border-box;')
+    expect(statusPillRule).toContain('line-height: 1;')
+    expect(statusPillRule).toContain('white-space: nowrap;')
+    expect(statusPillRule).toContain('border-radius: var(--radius);')
+    expect(statusPillRule).toContain('font-weight: 700;')
+    expect(statusHeaderPillRule).toContain('display: inline-flex;')
+    expect(statusHeaderPillRule).toContain('justify-content: center;')
+    expect(statusHeaderPillRule).toContain('margin-top: 0;')
+    expect(statusHeaderPillRule).toContain('font-weight: 700;')
+    expect(statusDotRule).toContain('flex: 0 0 auto;')
+    expect(statusDotRule).toContain('background: currentColor;')
+    expect(weekBadgeRule).toContain('display: inline-flex;')
+    expect(weekBadgeRule).toContain('align-items: center;')
+    expect(weekBadgeRule).toContain('justify-content: center;')
+    expect(weekBadgeRule).toContain('box-sizing: border-box;')
   })
 
   it('shows opening balance as the card headline with order plan and ending balance details', async () => {

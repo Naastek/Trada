@@ -64,6 +64,18 @@
   --shadow-panel: 0 24px 60px rgba(20, 31, 26, 0.14);
   --shadow-floating: 0 30px 80px rgba(20, 31, 26, 0.22);
   --shadow-soft: 0 8px 20px rgba(20, 31, 26, 0.08);
+  --shadow-hairline: 0 1px 0 rgba(20, 31, 26, 0.03);
+  --stoka-workspace-highlight: rgba(251, 249, 244, 0.22);
+  --stoka-panel-bg: rgba(251, 249, 244, 0.92);
+  --stoka-panel-bg-solid: #fbf9f4;
+  --stoka-panel-hover: rgba(255, 250, 240, 0.58);
+  --stoka-matrix-line: rgba(28, 42, 37, 0.13);
+  --stoka-matrix-line-strong: rgba(28, 42, 37, 0.18);
+  --stoka-row-hover: #f6f2e9;
+  --radius: 8px;
+  --radius-sm: 6px;
+  --control-h: 34px;
+  --control-h-sm: 28px;
 
   --font-display: "Newsreader", "Songti SC", "Noto Serif SC", serif;
   --font-body: "Hanken Grotesk", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
@@ -123,6 +135,13 @@
   --color-border-panel: rgba(17, 17, 17, 0.1);
   --color-border-medium: rgba(17, 17, 17, 0.18);
   --color-divider: rgba(17, 17, 17, 0.1);
+  --stoka-workspace-highlight: rgba(255, 255, 255, 0.34);
+  --stoka-panel-bg: rgba(255, 255, 255, 0.94);
+  --stoka-panel-bg-solid: #ffffff;
+  --stoka-panel-hover: rgba(243, 244, 246, 0.86);
+  --stoka-matrix-line: rgba(17, 17, 17, 0.13);
+  --stoka-matrix-line-strong: rgba(17, 17, 17, 0.18);
+  --stoka-row-hover: #f7f7f8;
 }
 
 body,
@@ -135,13 +154,25 @@ textarea {
 
 .workspace {
   background:
-    linear-gradient(180deg, rgba(251, 249, 244, 0.22), transparent 180px),
+    linear-gradient(180deg, var(--stoka-workspace-highlight), transparent 180px),
     var(--color-app-bg);
+  padding: clamp(28px, 3vw, 34px) clamp(24px, 2.6vw, 34px) 34px;
 }
 
 .workspace-header {
-  margin-bottom: 20px;
-  padding-top: 6px;
+  align-items: flex-start;
+  margin-bottom: 22px;
+  padding: 0 2px 2px;
+}
+
+.eyebrow {
+  margin: 0 0 10px;
+  color: var(--color-text-muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  line-height: 1;
+  text-transform: uppercase;
 }
 
 .workspace-header h1,
@@ -150,12 +181,19 @@ textarea {
   font-size: 30px;
   font-weight: 500;
   letter-spacing: 0;
+  line-height: 1.12;
 }
 
 .workspace-header__description {
+  max-width: 780px;
+  margin-top: 10px;
   color: var(--color-text-secondary);
   font-size: 13.5px;
   line-height: 1.58;
+}
+
+.workspace-header__actions {
+  padding-top: 0;
 }
 
 .panel,
@@ -173,14 +211,47 @@ textarea {
 .line-items,
 .state-box {
   border-color: var(--color-border-panel);
-  border-radius: 8px;
-  background: var(--color-panel);
+  border-radius: var(--radius);
+  background: var(--stoka-panel-bg);
 }
 
 .panel,
 .modal-panel,
 .drill-drawer__panel {
-  box-shadow: 0 1px 0 rgba(20, 31, 26, 0.03);
+  box-shadow: var(--shadow-hairline);
+}
+
+.panel {
+  overflow: hidden;
+  padding: 0;
+}
+
+.panel-heading {
+  min-height: 52px;
+  gap: 14px;
+  margin: 0;
+  border-bottom: 1px solid var(--color-divider);
+  padding: 15px 18px;
+  background: var(--stoka-panel-bg-solid);
+}
+
+.panel > :not(.panel-heading) {
+  padding: 18px;
+}
+
+.panel > .table-shell,
+.panel > .table-wrap,
+.panel > .data-table,
+.panel > .full-matrix-board,
+.panel > .line-items,
+.panel > .import-form,
+.panel > .summary-strip,
+.panel > .summary-strip--metrics {
+  padding: 0;
+}
+
+.panel-tools {
+  gap: 8px 10px;
 }
 
 .panel-heading h2,
@@ -193,6 +264,23 @@ textarea {
   font-family: var(--font-body);
   font-weight: 700;
   letter-spacing: 0;
+}
+
+.collapse-title {
+  min-height: 28px;
+}
+
+.panel-heading h2,
+.collapse-title span {
+  color: var(--color-heading);
+  font-size: 16px;
+  line-height: 1.16;
+}
+
+.muted {
+  color: var(--color-text-muted);
+  font-size: 12px;
+  line-height: 1.35;
 }
 
 .primary-button,
@@ -216,7 +304,7 @@ textarea {
 .result-tab,
 .lens-switch,
 .lens-switch__item {
-  border-radius: 8px;
+  border-radius: var(--radius);
 }
 
 .primary-button,
@@ -241,6 +329,15 @@ textarea {
   border-color: var(--color-border-medium);
   background: var(--color-surface-control);
   color: var(--color-text);
+}
+
+.primary-button,
+.secondary-button,
+.danger-button,
+.black-button {
+  min-height: var(--control-h);
+  padding-inline: 14px;
+  font-size: 13px;
 }
 
 .danger-button,
@@ -377,18 +474,18 @@ textarea {
 }
 
 .data-table th {
-  background: var(--color-surface);
+  background: var(--color-surface-alt);
   color: var(--color-text-muted);
   font-size: 10.5px;
-  font-weight: 800;
-  letter-spacing: 0;
+  font-weight: 700;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
 }
 
 .data-table tbody tr:hover td,
 .data-table tr.data-table-row--clickable:hover td,
 .data-table tr.data-table-row--clickable:focus-visible td {
-  background: var(--color-surface-subtle);
+  background: var(--stoka-row-hover);
 }
 
 .data-table td,
@@ -419,8 +516,9 @@ textarea {
   overflow: hidden;
   border: 1px solid var(--color-border-panel);
   border-radius: 8px;
-  background: var(--color-surface);
+  background: var(--stoka-panel-bg);
   padding: 16px 20px;
+  box-shadow: var(--shadow-hairline);
 }
 
 .shipment-summary-strip__item {
@@ -447,7 +545,8 @@ textarea {
   gap: 6px;
   color: var(--color-text-muted);
   font-size: 10.5px;
-  font-weight: 800;
+  font-weight: 700;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
 }
 
@@ -492,9 +591,9 @@ textarea {
   overflow: hidden;
   border: 1px solid var(--color-border-panel);
   border-radius: 8px;
-  background: var(--color-surface);
-  padding: 20px 22px;
-  box-shadow: 0 1px 0 rgba(18, 36, 30, 0.04);
+  background: var(--stoka-panel-bg);
+  padding: 18px 22px;
+  box-shadow: var(--shadow-hairline);
 }
 
 .summary-strip--metrics .summary-strip__item {
@@ -532,7 +631,7 @@ textarea {
 .summary-strip--metrics .summary-strip__item--button:hover,
 .summary-strip--metrics .summary-strip__item--button:focus-visible {
   outline: 0;
-  background: var(--color-surface-subtle);
+  background: var(--stoka-panel-hover);
 }
 
 .summary-strip--metrics .summary-strip__label {
@@ -546,7 +645,7 @@ textarea {
   padding: 0;
   color: var(--color-text-muted);
   font-size: 10.5px;
-  font-weight: 800;
+  font-weight: 700;
   line-height: 1;
   text-transform: uppercase;
 }
@@ -732,7 +831,7 @@ textarea {
 .milestone-header {
   color: var(--color-text-muted);
   font-size: 9.5px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: 0;
   text-transform: uppercase;
 }
@@ -1058,7 +1157,7 @@ textarea {
   background: var(--color-surface-subtle);
   color: var(--color-text-muted);
   font-size: 10.5px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: 0;
   text-transform: uppercase;
 }
@@ -1089,7 +1188,7 @@ textarea {
   color: var(--coverage-missing-fg);
   padding: 0 7px;
   font-size: 11px;
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .shipment-schedule-cell {
@@ -1206,7 +1305,7 @@ textarea {
   padding: 0 22px;
   box-shadow: 0 18px 46px rgba(16, 37, 31, 0.26);
   font-size: 14px;
-  font-weight: 750;
+  font-weight: 700;
 }
 
 .plan-model-floating__trigger strong {
@@ -1231,7 +1330,7 @@ textarea {
 .plan-model-popover__title {
   color: var(--color-text-muted);
   font-size: 14px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: 0;
 }
 
@@ -1258,7 +1357,7 @@ textarea {
   gap: 12px;
   color: var(--color-heading);
   font-size: 18px;
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .plan-model-option__heading small {
@@ -1334,7 +1433,7 @@ textarea {
   gap: 7px;
   color: var(--color-text-muted);
   font-size: 13px;
-  font-weight: 850;
+  font-weight: 700;
 }
 
 .full-matrix-overview__metric strong {
@@ -1345,7 +1444,7 @@ textarea {
   color: var(--color-heading);
   font-family: var(--font-numeric);
   font-size: 36px;
-  font-weight: 800;
+  font-weight: 700;
   line-height: 1;
 }
 
@@ -1353,7 +1452,7 @@ textarea {
   color: currentColor;
   font-family: var(--font-body);
   font-size: 15px;
-  font-weight: 850;
+  font-weight: 700;
 }
 
 .full-matrix-overview__metric em {
@@ -1361,7 +1460,7 @@ textarea {
   color: var(--color-text-faint);
   font-size: 12.5px;
   font-style: normal;
-  font-weight: 750;
+  font-weight: 700;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1386,13 +1485,13 @@ textarea {
 .full-matrix-overview__range span {
   color: var(--color-text-faint);
   font-size: 12px;
-  font-weight: 850;
+  font-weight: 700;
 }
 
 .full-matrix-overview__range strong {
   color: var(--color-heading);
   font-size: 15px;
-  font-weight: 850;
+  font-weight: 700;
 }
 
 .full-matrix-overview__range strong i {
@@ -1404,7 +1503,7 @@ textarea {
 .full-matrix-overview__range small {
   color: var(--color-text-faint);
   font-size: 12px;
-  font-weight: 750;
+  font-weight: 700;
 }
 
 .full-matrix-legend {
@@ -1428,7 +1527,7 @@ textarea {
   min-height: 24px;
   border-radius: 6px;
   padding: 0 3px;
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .full-matrix-legend__item[aria-expanded='true'] {
@@ -1437,7 +1536,7 @@ textarea {
 
 .full-matrix-legend__label {
   color: var(--color-text-muted);
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .full-matrix-legend__swatch {
@@ -1457,7 +1556,7 @@ textarea {
   align-items: center;
   gap: 6px;
   color: var(--color-heading);
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .full-matrix-reading-key span {
@@ -1495,7 +1594,7 @@ textarea {
 .full-matrix-legend-detail__item strong {
   color: var(--color-heading);
   font-size: 13px;
-  font-weight: 850;
+  font-weight: 700;
 }
 
 .full-matrix-legend-detail__item span {
@@ -1570,7 +1669,7 @@ textarea {
   border-radius: 6px;
   padding: 0 10px;
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .full-matrix-period-status__pill::before {
@@ -1618,7 +1717,7 @@ textarea {
 .full-matrix-dimension strong {
   color: var(--color-heading);
   font-size: 16px;
-  font-weight: 850;
+  font-weight: 700;
 }
 
 .full-matrix-dimension span,
@@ -1640,7 +1739,7 @@ textarea {
 .full-matrix-warehouse-inventory span {
   color: var(--color-heading);
   font-size: 14px;
-  font-weight: 850;
+  font-weight: 700;
 }
 
 .full-matrix-cell {
@@ -1660,7 +1759,7 @@ textarea {
 .full-matrix-cell__value {
   font-family: var(--font-numeric);
   font-size: 24px;
-  font-weight: 800;
+  font-weight: 700;
   line-height: 1;
 }
 
@@ -1686,7 +1785,7 @@ textarea {
   border-top: 1px solid rgba(18, 36, 30, 0.1);
   padding-top: 6px;
   color: var(--color-heading);
-  font-weight: 850;
+  font-weight: 700;
 }
 
 .full-matrix-cell__row span:last-child i {
@@ -1712,7 +1811,7 @@ textarea {
   border-radius: 6px;
   color: var(--color-text-muted);
   font-size: 11px;
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .full-matrix-cell__runway i {
@@ -1831,12 +1930,12 @@ textarea {
 
 .workspace:has(.full-matrix-overview) {
   --full-matrix-page-bg: #f5f0e8;
-  --full-matrix-surface: #fffefa;
-  --full-matrix-surface-soft: #fbf7ef;
+  --full-matrix-surface: var(--stoka-panel-bg-solid);
+  --full-matrix-surface-soft: var(--color-surface-alt);
   --full-matrix-ink: #1f322b;
   --full-matrix-muted: #9d978d;
-  --full-matrix-line: rgba(47, 48, 41, 0.13);
-  --full-matrix-line-strong: rgba(47, 48, 41, 0.18);
+  --full-matrix-line: var(--stoka-matrix-line);
+  --full-matrix-line-strong: var(--stoka-matrix-line-strong);
   --full-matrix-green-soft: #e5f2eb;
   --full-matrix-green: #244f45;
   --full-matrix-ok-bg: #f7fbf4;
@@ -1849,7 +1948,7 @@ textarea {
   --full-matrix-missing-bg: #fdeae5;
   --full-matrix-missing-fg: #b34335;
   --full-matrix-missing-line: #c84d40;
-  padding: 40px clamp(24px, 3.2vw, 46px) 36px;
+  padding: clamp(30px, 3vw, 34px) clamp(24px, 2.6vw, 34px) 34px;
   background: var(--full-matrix-page-bg);
 }
 
@@ -1860,29 +1959,29 @@ textarea {
 }
 
 .workspace:has(.full-matrix-overview) .eyebrow {
-  margin-bottom: 12px;
+  margin-bottom: 10px;
   color: #aaa49a;
-  font-size: 13px;
-  font-weight: 850;
-  letter-spacing: 0.32em;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
   line-height: 1;
 }
 
 .workspace:has(.full-matrix-overview) .workspace-header h1 {
   color: var(--full-matrix-ink);
   font-family: var(--font-display);
-  font-size: clamp(32px, 2.6vw, 42px);
+  font-size: 33px;
   font-weight: 500;
-  line-height: 1.03;
+  line-height: 1.12;
 }
 
 .workspace:has(.full-matrix-overview) .workspace-header__description {
   max-width: 760px;
-  margin-top: 12px;
+  margin-top: 10px;
   color: #7b7d76;
-  font-size: clamp(14px, 1vw, 16px);
-  font-weight: 750;
-  line-height: 1.42;
+  font-size: 13.5px;
+  font-weight: 400;
+  line-height: 1.58;
 }
 
 .workspace:has(.full-matrix-overview) .workspace-header__actions {
@@ -1890,13 +1989,13 @@ textarea {
 }
 
 .workspace:has(.full-matrix-overview) .workspace-header__actions .primary-button {
-  min-height: 44px;
-  border-radius: 11px;
-  padding: 0 20px;
+  min-height: var(--control-h);
+  border-radius: var(--radius);
+  padding: 0 15px;
   background: #102d25;
-  box-shadow: 0 8px 18px rgba(16, 45, 37, 0.18);
-  font-size: 15px;
-  font-weight: 850;
+  box-shadow: 0 6px 14px -8px rgba(21, 36, 31, 0.6);
+  font-size: 13px;
+  font-weight: 700;
 }
 
 .workspace:has(.full-matrix-overview) > .stack {
@@ -1907,9 +2006,9 @@ textarea {
   min-height: 144px;
   grid-template-columns: minmax(0, 1fr) 260px;
   border: 1px solid var(--full-matrix-line);
-  border-radius: 18px;
+  border-radius: var(--radius);
   background: rgba(255, 254, 250, 0.9);
-  box-shadow: 0 8px 20px rgba(43, 38, 30, 0.06);
+  box-shadow: var(--shadow-hairline);
 }
 
 .full-matrix-overview__metric,
@@ -1933,27 +2032,29 @@ textarea {
 .full-matrix-overview__label {
   gap: 8px;
   color: #9a958e;
-  font-size: 14px;
-  font-weight: 850;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
 }
 
 .full-matrix-overview__metric strong {
   gap: 5px 12px;
   color: var(--full-matrix-ink);
-  font-size: clamp(32px, 2.45vw, 40px);
-  font-weight: 900;
+  font-size: 32px;
+  font-weight: 700;
   letter-spacing: 0;
 }
 
 .full-matrix-overview__metric strong small {
   font-size: 14px;
-  font-weight: 850;
+  font-weight: 700;
 }
 
 .full-matrix-overview__metric em {
   color: #a49d91;
-  font-size: 13px;
-  font-weight: 800;
+  font-size: 11px;
+  font-weight: 400;
 }
 
 .full-matrix-overview__range {
@@ -1963,14 +2064,16 @@ textarea {
 
 .full-matrix-overview__range span {
   color: #aaa49a;
-  font-size: 13px;
-  font-weight: 850;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
 }
 
 .full-matrix-overview__range strong {
   color: #7b7d76;
   font-size: 16px;
-  font-weight: 850;
+  font-weight: 700;
 }
 
 .full-matrix-overview__range strong i {
@@ -1980,19 +2083,19 @@ textarea {
 
 .full-matrix-overview__range small {
   color: #aaa49a;
-  font-size: 13px;
-  font-weight: 800;
+  font-size: 11px;
+  font-weight: 400;
 }
 
 #full-matrix-filters-panel .panel {
-  min-height: 78px;
+  min-height: 64px;
   display: flex;
   align-items: center;
   border: 1px solid var(--full-matrix-line);
-  border-radius: 18px;
+  border-radius: var(--radius);
   background: rgba(255, 254, 250, 0.92);
-  box-shadow: 0 5px 14px rgba(43, 38, 30, 0.04);
-  padding: 16px 22px;
+  box-shadow: var(--shadow-hairline);
+  padding: 13px 16px;
 }
 
 #full-matrix-filters-panel .panel-heading {
@@ -2001,6 +2104,7 @@ textarea {
 
 #full-matrix-filters-panel .full-matrix-filters {
   width: 100%;
+  padding: 0;
 }
 
 #full-matrix-filters-panel .full-matrix-filter-grid {
@@ -2017,7 +2121,7 @@ textarea {
 #full-matrix-filters-panel .field,
 #full-matrix-filters-panel .full-matrix-control,
 #full-matrix-filters-panel .full-matrix-toggle {
-  min-height: 42px;
+  min-height: 34px;
   display: flex;
   align-items: center;
   gap: 9px;
@@ -2029,8 +2133,9 @@ textarea {
 #full-matrix-filters-panel .full-matrix-control > span,
 #full-matrix-filters-panel .full-matrix-toggle span {
   color: #a09a91;
-  font-size: 13px;
-  font-weight: 800;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
   white-space: nowrap;
 }
 
@@ -2041,9 +2146,9 @@ textarea {
 #full-matrix-filters-panel .field input,
 #full-matrix-filters-panel .choice-select-trigger,
 #full-matrix-filters-panel .segmented-control {
-  min-height: 42px;
+  min-height: 34px;
   border-color: var(--full-matrix-line-strong);
-  border-radius: 10px;
+  border-radius: var(--radius);
   background: var(--full-matrix-surface);
   box-shadow: 0 2px 5px rgba(33, 35, 30, 0.04);
 }
@@ -2053,8 +2158,8 @@ textarea {
   min-width: 0;
   padding: 0 14px;
   color: var(--full-matrix-ink);
-  font-size: 14px;
-  font-weight: 850;
+  font-size: 13px;
+  font-weight: 700;
 }
 
 #full-matrix-filters-panel .field input[type="date"] {
@@ -2076,11 +2181,11 @@ textarea {
 
 #full-matrix-filters-panel .segmented-button {
   min-width: 48px;
-  min-height: 40px;
+  min-height: 32px;
   border-radius: 0;
   color: #7c8079;
-  font-size: 14px;
-  font-weight: 850;
+  font-size: 13px;
+  font-weight: 700;
 }
 
 #full-matrix-filters-panel .segmented-button--active {
@@ -2125,9 +2230,9 @@ textarea {
 .full-matrix-board {
   overflow: hidden;
   border: 1px solid var(--full-matrix-line);
-  border-radius: 16px;
+  border-radius: var(--radius);
   background: var(--full-matrix-surface);
-  box-shadow: 0 8px 18px rgba(43, 38, 30, 0.05);
+  box-shadow: var(--shadow-hairline);
 }
 
 .full-matrix-legend {
@@ -2145,8 +2250,10 @@ textarea {
 
 .full-matrix-legend__label {
   color: #86847c;
-  font-size: 13px;
-  font-weight: 850;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
 }
 
 .full-matrix-legend__item,
@@ -2155,7 +2262,7 @@ textarea {
 .full-matrix-legend__formula {
   color: #86847c;
   font-size: 13px;
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .full-matrix-legend__swatch {
@@ -2214,8 +2321,10 @@ textarea {
   min-width: 148px;
   background: var(--full-matrix-surface-soft);
   color: #928d85;
-  font-size: 13px;
-  font-weight: 850;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
 }
 
 .full-matrix-table thead tr:nth-child(2) th {
@@ -2245,45 +2354,88 @@ textarea {
 .full-matrix-period-week,
 .full-matrix-period-date,
 .full-matrix-period-status {
-  height: 34px;
+  height: 42px;
   padding: 6px 10px;
   text-align: left;
 }
 
 .full-matrix-table thead th .full-matrix-week-badge {
-  min-width: 50px;
-  min-height: 28px;
-  border-radius: 8px;
+  min-width: 56px;
+  min-height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  border-radius: var(--radius);
   background: var(--full-matrix-green-soft);
   color: var(--full-matrix-green);
-  font-size: 15px;
-  font-weight: 900;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1;
 }
 
 .full-matrix-table thead th .full-matrix-period-date-label {
   color: #928d85;
-  font-size: 12px;
-  font-weight: 850;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0;
+  line-height: 1;
 }
 
 .full-matrix-period-status {
-  height: 36px;
+  height: 44px;
 }
 
 .full-matrix-period-status__pill {
+  width: 100%;
   min-height: 28px;
-  border-radius: 8px;
-  padding: 0 10px;
-  font-size: 12px;
-  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-sizing: border-box;
+  border-radius: var(--radius);
+  padding: 3px 9px;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.full-matrix-table thead th span.full-matrix-period-status__pill.full-matrix-period-status__pill {
+  width: 100%;
+  min-height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-sizing: border-box;
+  margin-top: 0;
+  border-radius: var(--radius);
+  padding: 3px 9px;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1;
+  text-align: center;
+  white-space: nowrap;
 }
 
 .full-matrix-period-status__pill::before {
+  content: "";
+  flex: 0 0 auto;
   width: 6px;
   height: 6px;
+  border-radius: 999px;
+  background: currentColor;
 }
 
 .full-matrix-period-status__pill--ok {
+  background: #edf7e9;
+  color: #789671;
+}
+
+.full-matrix-table thead th span.full-matrix-period-status__pill--ok.full-matrix-period-status__pill--ok {
   background: #edf7e9;
   color: #789671;
 }
@@ -2293,7 +2445,17 @@ textarea {
   color: var(--full-matrix-risk-fg);
 }
 
+.full-matrix-table thead th span.full-matrix-period-status__pill--risk.full-matrix-period-status__pill--risk {
+  background: #fff1d5;
+  color: var(--full-matrix-risk-fg);
+}
+
 .full-matrix-period-status__pill--critical {
+  background: var(--full-matrix-missing-bg);
+  color: var(--full-matrix-missing-fg);
+}
+
+.full-matrix-table thead th span.full-matrix-period-status__pill--critical.full-matrix-period-status__pill--critical {
   background: var(--full-matrix-missing-bg);
   color: var(--full-matrix-missing-fg);
 }
@@ -2309,14 +2471,14 @@ textarea {
   margin: 0 0 8px;
   color: #aaa49a;
   font-size: 11px;
-  font-weight: 850;
+  font-weight: 700;
   line-height: 1.2;
 }
 
 .full-matrix-dimension strong {
   color: var(--full-matrix-ink);
   font-size: 17px;
-  font-weight: 900;
+  font-weight: 700;
   line-height: 1.2;
 }
 
@@ -2327,7 +2489,7 @@ textarea {
   margin-top: 10px;
   color: #7c8079;
   font-size: 13px;
-  font-weight: 850;
+  font-weight: 700;
 }
 
 .full-matrix-dimension svg {
@@ -2338,7 +2500,7 @@ textarea {
   min-height: 126px;
   gap: 6px;
   border-color: #e1e4df;
-  border-radius: 10px;
+  border-radius: var(--radius);
   background: #fffefa;
   padding: 10px 11px 9px;
   box-shadow: inset 0 0 0 1px rgba(31, 50, 43, 0.015), 0 2px 5px rgba(31, 50, 43, 0.03);
@@ -2366,14 +2528,14 @@ textarea {
   margin-left: 2px;
   color: #9a958e;
   font-size: 11px;
-  font-weight: 850;
+  font-weight: 700;
 }
 
 .full-matrix-cell__label,
 .full-matrix-cell__row {
   color: #9a958e;
-  font-size: 13px;
-  font-weight: 850;
+  font-size: 12.5px;
+  font-weight: 700;
 }
 
 .full-matrix-cell__rows {
@@ -2386,7 +2548,7 @@ textarea {
 
 .full-matrix-cell__row span:last-child {
   color: #7c8079;
-  font-weight: 850;
+  font-weight: 700;
 }
 
 .full-matrix-cell__row--out span:last-child,
@@ -2422,7 +2584,7 @@ textarea {
   gap: 5px;
   color: #9a958e;
   font-size: 11px;
-  font-weight: 850;
+  font-weight: 700;
 }
 
 .full-matrix-cell__runway i {
@@ -2434,11 +2596,11 @@ textarea {
 .full-matrix-cell__stockout {
   max-width: 100%;
   min-height: 22px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   padding: 4px 7px;
   overflow: hidden;
   font-size: 11px;
-  font-weight: 900;
+  font-weight: 700;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2587,7 +2749,7 @@ textarea {
 .drill-drawer__panel {
   width: min(560px, calc(100vw - 24px));
   border-left: 1px solid rgba(18, 36, 30, 0.16);
-  border-radius: 22px 0 0 22px;
+  border-radius: var(--radius) 0 0 var(--radius);
   background: var(--color-surface);
 }
 
@@ -2617,16 +2779,17 @@ textarea {
 .full-matrix-drawer-heading__eyebrow {
   color: var(--color-text-muted);
   font-family: var(--font-mono);
-  font-size: 14px;
-  font-weight: 800;
+  font-size: 11px;
+  font-weight: 700;
   letter-spacing: 0.04em;
 }
 
 .full-matrix-drawer-heading h2 {
   color: var(--color-heading);
-  font-size: 34px;
-  font-weight: 850;
-  line-height: 1.05;
+  font-family: var(--font-display);
+  font-size: 30px;
+  font-weight: 500;
+  line-height: 1.12;
 }
 
 .full-matrix-drawer-heading__meta {
@@ -2635,7 +2798,7 @@ textarea {
   gap: 7px;
   color: var(--color-text-secondary);
   font-size: 18px;
-  font-weight: 750;
+  font-weight: 700;
 }
 
 .full-matrix-drawer-summary {
@@ -2656,8 +2819,9 @@ textarea {
 
 .full-matrix-drawer-summary small {
   color: var(--color-text-muted);
-  font-size: 14px;
-  font-weight: 800;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
 }
 
 .full-matrix-drawer-summary strong {
@@ -2683,8 +2847,8 @@ textarea {
 .full-matrix-source-stack__title {
   margin: 0;
   color: var(--color-text-muted);
-  font-size: 16px;
-  font-weight: 850;
+  font-size: 13px;
+  font-weight: 700;
 }
 
 .full-matrix-source-card {
@@ -2707,14 +2871,14 @@ textarea {
 .full-matrix-source-card__header h3 {
   margin: 0;
   color: var(--color-heading);
-  font-size: 18px;
-  font-weight: 850;
+  font-size: 16px;
+  font-weight: 700;
 }
 
 .full-matrix-source-card__header span {
   color: var(--color-text-muted);
-  font-size: 14px;
-  font-weight: 800;
+  font-size: 12px;
+  font-weight: 700;
 }
 
 .full-matrix-source-card__header strong,
@@ -2722,7 +2886,7 @@ textarea {
   color: var(--color-heading);
   font-family: var(--font-numeric);
   font-size: 22px;
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .full-matrix-source-card__dot {
@@ -2762,14 +2926,14 @@ textarea {
 .full-matrix-source-row strong {
   color: var(--color-heading);
   font-size: 16px;
-  font-weight: 850;
+  font-weight: 700;
 }
 
 .full-matrix-source-row small,
 .full-matrix-source-empty {
   color: var(--color-text-muted);
   font-size: 14px;
-  font-weight: 650;
+  font-weight: 700;
   line-height: 1.45;
 }
 
@@ -2780,7 +2944,7 @@ textarea {
 
 .full-matrix-source-empty span {
   color: var(--color-ok);
-  font-weight: 850;
+  font-weight: 700;
 }
 
 .full-matrix-inventory-strip {
@@ -2798,7 +2962,7 @@ textarea {
 .full-matrix-inventory-strip small {
   color: var(--color-text-muted);
   font-size: 13px;
-  font-weight: 750;
+  font-weight: 700;
 }
 
 .full-matrix-inventory-strip strong {
@@ -2840,7 +3004,7 @@ textarea {
 
 .shipment-search {
   width: 300px;
-  min-height: 40px;
+  min-height: var(--control-h);
 }
 
 .milestone-header,

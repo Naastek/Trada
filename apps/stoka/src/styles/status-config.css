@@ -272,7 +272,7 @@ code {
 .substitution-card legend small {
   color: var(--color-text-muted);
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 700;
 }
 
 .substitution-card__hint {
@@ -338,14 +338,14 @@ code {
 .substitution-rank {
   color: var(--color-text-muted);
   font-size: 11px;
-  font-weight: 750;
+  font-weight: 700;
   white-space: nowrap;
 }
 
 .substitution-order-item small {
   color: var(--color-text-muted);
   font-size: 11px;
-  font-weight: 750;
+  font-weight: 700;
   white-space: nowrap;
 }
 
@@ -676,7 +676,7 @@ code {
   background: var(--color-surface-alt);
   color: var(--color-brand-strong);
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .stoka-guide-blocks {

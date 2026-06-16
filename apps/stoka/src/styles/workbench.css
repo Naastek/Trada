@@ -23,7 +23,7 @@
   color: var(--color-text-secondary);
   padding: 0 12px;
   font-size: 13px;
-  font-weight: 750;
+  font-weight: 700;
 }
 
 .lens-switch__item--active {
@@ -104,7 +104,7 @@
 .snapshot-summary-grid span {
   color: var(--color-text-muted);
   font-size: 13px;
-  font-weight: 650;
+  font-weight: 700;
 }
 
 .coverage-summary-card strong,
@@ -147,7 +147,7 @@
 .supply-status__copy span {
   color: var(--color-text-muted);
   font-size: 12px;
-  font-weight: 750;
+  font-weight: 700;
 }
 
 .supply-status__copy h2 {
@@ -295,7 +295,7 @@
 .supply-decision__meta span {
   color: var(--color-text-secondary);
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 700;
 }
 
 .supply-decision__meta {
@@ -387,7 +387,7 @@
   margin-top: 4px;
   color: var(--color-text-muted);
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 700;
 }
 
 .coverage-overview-table tbody th {
@@ -516,7 +516,7 @@
   border-radius: 999px;
   padding: 0 10px;
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 700;
   white-space: nowrap;
 }
 
@@ -648,7 +648,7 @@
 .full-matrix-toggle span {
   color: var(--color-text-secondary);
   font-size: 12px;
-  font-weight: 750;
+  font-weight: 700;
 }
 
 .full-matrix-toggle {
@@ -802,7 +802,7 @@
   background: var(--color-surface);
   color: var(--color-text-muted);
   font-size: 11px;
-  font-weight: 650;
+  font-weight: 700;
   line-height: 1.2;
   text-align: center;
 }
@@ -820,7 +820,7 @@
   background: rgba(31, 111, 104, 0.1);
   color: var(--color-brand-strong);
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 700;
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
@@ -830,7 +830,7 @@
   margin-top: 0;
   color: var(--color-text-muted);
   font-size: 11px;
-  font-weight: 650;
+  font-weight: 700;
   line-height: 1.2;
   white-space: nowrap;
 }
@@ -867,7 +867,7 @@
   margin-top: 4px;
   color: var(--color-text-muted);
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 700;
 }
 
 .full-matrix-dimension {
@@ -914,7 +914,7 @@
   margin-top: 5px;
   color: var(--color-heading);
   font-size: 13px;
-  font-weight: 750;
+  font-weight: 700;
 }
 
 .full-matrix-cell {
@@ -969,7 +969,7 @@
 .full-matrix-cell__value--empty {
   font-family: inherit;
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 700;
   color: var(--color-text-muted);
 }
 
@@ -1004,7 +1004,7 @@
   margin-top: 0;
   color: var(--coverage-critical-fg);
   font-size: 11px;
-  font-weight: 750;
+  font-weight: 700;
   line-height: 1.05;
   white-space: nowrap;
 }

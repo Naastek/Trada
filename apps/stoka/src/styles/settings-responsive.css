@@ -48,7 +48,7 @@
   margin: 0;
   color: #6f2020;
   font-size: 15px;
-  font-weight: 750;
+  font-weight: 700;
   line-height: 1.5;
 }
 
@@ -184,7 +184,7 @@
     border-radius: 6px;
     background: var(--color-surface-alt);
     color: var(--color-heading);
-    font-weight: 650;
+    font-weight: 700;
     text-align: left;
     text-decoration: none;
   }

@@ -102,7 +102,7 @@
 
 .table-state-chip--empty {
   color: var(--color-text-muted);
-  font-weight: 650;
+  font-weight: 700;
 }
 
 .table-wrap {
@@ -214,7 +214,7 @@
   background: var(--color-surface-subtle);
   color: var(--color-text-secondary);
   font-size: 11px;
-  font-weight: 750;
+  font-weight: 700;
 }
 
 .shipment-schedule-cell__date {
@@ -330,7 +330,7 @@
   background: var(--color-brand);
   color: #fff;
   font-size: 10px;
-  font-weight: 800;
+  font-weight: 700;
   line-height: 1;
 }
 
@@ -380,13 +380,13 @@
   background: rgba(31, 111, 104, 0.08);
   color: var(--color-brand-strong);
   font-size: 11px;
-  font-weight: 800;
+  font-weight: 700;
   line-height: 1;
 }
 
 .table-sort-chip__label {
   color: var(--color-heading);
-  font-weight: 760;
+  font-weight: 700;
 }
 
 .table-sort-chip__direction {
@@ -397,7 +397,7 @@
   background: var(--color-brand-soft);
   color: var(--color-text-secondary);
   padding: 0 5px;
-  font-weight: 650;
+  font-weight: 700;
 }
 
 .table-sort-chip__remove {
@@ -452,7 +452,7 @@
   color: var(--color-heading);
   box-shadow: 0 12px 26px rgba(19, 33, 44, 0.16);
   font-size: 12px;
-  font-weight: 760;
+  font-weight: 700;
   padding: 0 9px;
   pointer-events: none;
 }
@@ -467,7 +467,7 @@
   background: rgba(31, 111, 104, 0.1);
   color: var(--color-brand-strong);
   font-size: 11px;
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .table-sort-chip-drag-preview__label {
@@ -482,7 +482,7 @@
   background: var(--color-brand-soft);
   color: var(--color-text-secondary);
   padding: 0 5px;
-  font-weight: 650;
+  font-weight: 700;
 }
 
 .table-header-filter {
@@ -518,7 +518,7 @@
   color: var(--color-text);
   padding: 0 8px;
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 700;
 }
 
 .table-filter-date-range {
@@ -546,7 +546,7 @@
   color: var(--color-text);
   cursor: pointer;
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 700;
   padding: 0 8px;
   text-align: left;
   white-space: nowrap;
@@ -620,7 +620,7 @@
   border-radius: 6px;
   background: transparent;
   color: var(--color-brand-strong);
-  font-weight: 750;
+  font-weight: 700;
   text-align: left;
 }
 

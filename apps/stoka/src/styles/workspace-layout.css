@@ -116,7 +116,7 @@
   color: var(--color-text-secondary);
   padding: 0 13px;
   font-size: 13px;
-  font-weight: 750;
+  font-weight: 700;
   white-space: nowrap;
 }
 
@@ -245,7 +245,7 @@
   color: var(--color-text-secondary);
   padding: 0 12px;
   font-size: 13px;
-  font-weight: 750;
+  font-weight: 700;
   white-space: nowrap;
 }
 
@@ -278,7 +278,7 @@
   color: var(--color-brand-contrast);
   box-shadow: var(--shadow-panel);
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 700;
   line-height: 1.45;
   opacity: 0;
   pointer-events: none;
@@ -370,7 +370,7 @@
 .trend-chart__lane-label {
   fill: var(--color-text-muted);
   font-size: 11px;
-  font-weight: 650;
+  font-weight: 700;
 }
 
 .trend-chart__lane-label {
@@ -438,7 +438,7 @@
 .trend-detail-card__header span {
   color: var(--color-text-muted);
   font-size: 12px;
-  font-weight: 750;
+  font-weight: 700;
 }
 
 .trend-detail-card__header strong {
@@ -462,7 +462,7 @@
   gap: 8px;
   border-bottom: 1px dashed var(--color-border-panel);
   font-size: 12px;
-  font-weight: 750;
+  font-weight: 700;
   line-height: 1.35;
 }
 
@@ -548,7 +548,7 @@
 
 .stockout-window-item span {
   color: var(--color-danger);
-  font-weight: 750;
+  font-weight: 700;
   white-space: nowrap;
 }
 
