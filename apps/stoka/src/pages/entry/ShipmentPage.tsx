@@ -573,7 +573,7 @@ export function ShipmentPage({
       title: '到港 → 入仓',
       titleContent: (
         <span className="milestone-heading">
-          <span>到港 → 入仓</span>
+          <span className="milestone-heading__title">到港 → 入仓</span>
           <MilestoneHeader />
         </span>
       ),

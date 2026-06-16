@@ -463,11 +463,11 @@ describe('App account management', () => {
     await userEvent.click(within(mainNav).getByRole('button', { name: '全盘透视' }))
 
     expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
-    expect(await screen.findByText('6 周')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /观察周期，6 周，查看明细/ })).toBeInTheDocument()
     const matrix = screen.getByRole('table', { name: '全盘透视矩阵' })
     expect(within(matrix).queryByText('SKU-001')).not.toBeInTheDocument()
-    const planCellButton = within(matrix).queryByRole('button', { name: /来源 计划尾段 300 吨/ }) ??
-      within(matrix).getByRole('button', { name: /计划 300 吨/ })
+    const planCellButton = within(matrix).queryByRole('button', { name: /来源 计划尾段 -300 吨/ }) ??
+      within(matrix).getByRole('button', { name: /计划 -300 吨/ })
     expect(planCellButton).toHaveTextContent('300')
     expect(within(matrix).getAllByText('期末').length).toBeGreaterThan(0)
     expect(within(matrix).getAllByText('-100').length).toBeGreaterThan(0)

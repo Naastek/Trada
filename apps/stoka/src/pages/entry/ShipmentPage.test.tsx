@@ -1,9 +1,13 @@
 // @vitest-environment jsdom
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyData, type AppData, type ShipmentRow } from '../../types'
 import { ShipmentPage } from './ShipmentPage'
+
+const shipmentStyles = readFileSync(resolve(__dirname, '../../styles/trada-redesign.css'), 'utf8')
 
 const shipment: ShipmentRow = {
   id: 'SHIP-001',
@@ -119,6 +123,23 @@ describe('ShipmentPage', () => {
     expect(screen.queryByText('起运地')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'ETD' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'ETA' })).not.toBeInTheDocument()
+  })
+
+  it('keeps the milestone header scale aligned with the row milestone bar', () => {
+    render(<ShipmentPage data={data} reload={vi.fn(async () => undefined)} />)
+
+    const milestoneHeader = screen.getByRole('columnheader', { name: /到港 → 入仓/ })
+
+    expect(within(milestoneHeader).getByText('到港 → 入仓')).toHaveClass('milestone-heading__title')
+    expect(shipmentStyles).toMatch(
+      /\.table-control-head:has\(\.milestone-heading\) \.table-header-title-row\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\);/s,
+    )
+    expect(shipmentStyles).toMatch(
+      /\.table-control-head:has\(\.milestone-heading\) \.sort-indicator\s*\{[^}]*position:\s*absolute;/s,
+    )
+    expect(shipmentStyles).toMatch(
+      /\.milestone-heading,\s*\.milestone-header,\s*\.milestone-bar\s*\{[^}]*width:\s*100%;/s,
+    )
   })
 
   it('renders configured timing days inside one continuous milestone bar', () => {
