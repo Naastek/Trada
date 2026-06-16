@@ -229,19 +229,29 @@ describe('FullMatrixPage', () => {
     expect(boardRule).toContain('gap: 0;')
   })
 
-  it('renders legend swatches with the same left accent line as matrix cards', () => {
+  it('renders legend swatches with the same state treatment as matrix cards', () => {
     const swatchRule = lastCssRule('.full-matrix-legend__swatch')
     const okRule = lastCssRule('.full-matrix-legend__swatch--ok')
     const riskRule = lastCssRule('.full-matrix-legend__swatch--risk')
     const criticalRule = lastCssRule('.full-matrix-legend__swatch--critical')
     const missingRule = lastCssRule('.full-matrix-legend__swatch--missing')
+    const riskCriticalCellRule = lastCssRule('.full-matrix-cell--risk,\n.full-matrix-cell--critical')
+    const missingCellRule = lastCssRule('.full-matrix-cell--missing')
+    const missingTextRule = lastCssRule('.full-matrix-cell--missing .full-matrix-cell__label,\n.full-matrix-cell--missing .full-matrix-cell__row,\n.full-matrix-cell--missing .full-matrix-cell__row span:last-child,\n.full-matrix-cell--missing .full-matrix-cell__unit,\n.full-matrix-cell--missing .full-matrix-cell__value,\n.full-matrix-cell--missing .full-matrix-cell__num--in,\n.full-matrix-cell--missing .full-matrix-cell__row:nth-child(4) span:last-child,\n.full-matrix-cell--missing .full-matrix-cell__row .full-matrix-cell__num--neg,\n.full-matrix-cell--missing .full-matrix-cell__runway')
 
-    expect(swatchRule).toContain('border-left-width: 4px;')
     expect(swatchRule).toContain('width: 28px;')
-    expect(okRule).toContain('border-left-color: var(--color-border-medium);')
+    expect(swatchRule).not.toContain('border-left-width: 4px;')
+    expect(okRule).not.toContain('border-left-color')
     expect(riskRule).toContain('border-left-color: var(--full-matrix-risk-line);')
+    expect(riskRule).toContain('border-left-width: 4px;')
     expect(criticalRule).toContain('border-left-color: var(--full-matrix-critical-line);')
-    expect(missingRule).toContain('border-left-color: var(--full-matrix-missing-line);')
+    expect(criticalRule).toContain('border-left-width: 4px;')
+    expect(missingRule).not.toContain('border-left-color')
+    expect(missingRule).toContain('background: var(--full-matrix-missing-bg);')
+    expect(riskCriticalCellRule).toContain('border-left-width: 4px;')
+    expect(missingCellRule).not.toContain('border-left-color')
+    expect(missingCellRule).toContain('background: var(--full-matrix-missing-bg);')
+    expect(missingTextRule).toContain('color: var(--full-matrix-missing-fg);')
   })
 
   it('shows opening balance as the card headline with order plan and ending balance details', async () => {

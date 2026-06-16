@@ -2135,15 +2135,15 @@ textarea {
   --full-matrix-green-soft: var(--color-brand-soft);
   --full-matrix-green: var(--color-brand);
   --full-matrix-ok-bg: var(--coverage-covered-soft-bg);
-  --full-matrix-risk-bg: var(--color-warning-surface);
-  --full-matrix-risk-fg: var(--color-warning);
-  --full-matrix-risk-line: var(--color-warning);
-  --full-matrix-critical-bg: var(--color-warning-soft);
-  --full-matrix-critical-fg: var(--color-warning);
-  --full-matrix-critical-line: var(--color-warning);
-  --full-matrix-missing-bg: var(--color-danger-soft);
-  --full-matrix-missing-fg: var(--color-danger);
-  --full-matrix-missing-line: var(--color-danger);
+  --full-matrix-risk-bg: var(--coverage-warning-soft-bg);
+  --full-matrix-risk-fg: var(--coverage-warning-fg);
+  --full-matrix-risk-line: var(--coverage-warning-fg);
+  --full-matrix-critical-bg: var(--coverage-critical-bg);
+  --full-matrix-critical-fg: var(--coverage-critical-fg);
+  --full-matrix-critical-line: var(--coverage-critical-fg);
+  --full-matrix-missing-bg: var(--coverage-missing-bg);
+  --full-matrix-missing-fg: var(--coverage-missing-fg);
+  --full-matrix-missing-line: var(--coverage-missing-bg);
   padding: clamp(30px, 3vw, 34px) clamp(24px, 2.6vw, 34px) 34px;
   background: var(--full-matrix-page-bg);
 }
@@ -2384,31 +2384,30 @@ textarea {
   height: 18px;
   flex: 0 0 auto;
   border: 1px solid var(--color-border-panel);
-  border-left-width: 4px;
   border-radius: 6px;
 }
 
 .full-matrix-legend__swatch--ok {
   border-color: var(--color-border-panel);
-  border-left-color: var(--color-border-medium);
   background: var(--full-matrix-ok-bg);
 }
 
 .full-matrix-legend__swatch--risk {
   border-color: color-mix(in srgb, var(--color-warning) 34%, var(--color-border-panel));
+  border-left-width: 4px;
   border-left-color: var(--full-matrix-risk-line);
   background: var(--full-matrix-risk-bg);
 }
 
 .full-matrix-legend__swatch--critical {
-  border-color: color-mix(in srgb, var(--color-warning) 38%, var(--color-border-panel));
+  border-color: color-mix(in srgb, var(--color-danger) 44%, var(--color-border-panel));
+  border-left-width: 4px;
   border-left-color: var(--full-matrix-critical-line);
   background: var(--full-matrix-critical-bg);
 }
 
 .full-matrix-legend__swatch--missing {
-  border-color: color-mix(in srgb, var(--color-danger) 34%, var(--color-border-panel));
-  border-left-color: var(--full-matrix-missing-line);
+  border-color: var(--full-matrix-missing-bg);
   background: var(--full-matrix-missing-bg);
 }
 
@@ -2656,23 +2655,23 @@ textarea {
 }
 
 .full-matrix-period-status__pill--risk {
-  background: var(--color-warning-soft);
+  background: var(--full-matrix-risk-bg);
   color: var(--full-matrix-risk-fg);
 }
 
 .full-matrix-table thead th span.full-matrix-period-status__pill--risk.full-matrix-period-status__pill--risk {
-  background: var(--color-warning-soft);
+  background: var(--full-matrix-risk-bg);
   color: var(--full-matrix-risk-fg);
 }
 
 .full-matrix-period-status__pill--critical {
-  background: var(--full-matrix-missing-bg);
-  color: var(--full-matrix-missing-fg);
+  background: var(--full-matrix-critical-bg);
+  color: var(--full-matrix-critical-fg);
 }
 
 .full-matrix-table thead th span.full-matrix-period-status__pill--critical.full-matrix-period-status__pill--critical {
-  background: var(--full-matrix-missing-bg);
-  color: var(--full-matrix-missing-fg);
+  background: var(--full-matrix-critical-bg);
+  color: var(--full-matrix-critical-fg);
 }
 
 .full-matrix-dimension {
@@ -2827,8 +2826,7 @@ textarea {
 }
 
 .full-matrix-cell--risk,
-.full-matrix-cell--critical,
-.full-matrix-cell--missing {
+.full-matrix-cell--critical {
   border-width: 1px;
   border-left-width: 4px;
 }
@@ -2847,22 +2845,20 @@ textarea {
 }
 
 .full-matrix-cell--critical {
-  border-color: color-mix(in srgb, var(--color-warning) 38%, var(--color-border-panel));
+  border-color: color-mix(in srgb, var(--color-danger) 44%, var(--color-border-panel));
   border-left-color: var(--full-matrix-critical-line);
   background: var(--full-matrix-critical-bg);
   color: var(--full-matrix-critical-fg);
 }
 
 .full-matrix-cell--missing {
-  border-color: color-mix(in srgb, var(--color-danger) 34%, var(--color-border-panel));
-  border-left-color: var(--full-matrix-missing-line);
+  border-color: var(--full-matrix-missing-bg);
   background: var(--full-matrix-missing-bg);
   color: var(--full-matrix-missing-fg);
 }
 
 .full-matrix-cell--risk .full-matrix-cell__value,
-.full-matrix-cell--critical .full-matrix-cell__value,
-.full-matrix-cell--missing .full-matrix-cell__value {
+.full-matrix-cell--critical .full-matrix-cell__value {
   color: var(--full-matrix-ink);
 }
 
@@ -2876,15 +2872,25 @@ textarea {
   color: var(--full-matrix-critical-fg);
 }
 
+.full-matrix-cell--missing .full-matrix-cell__label,
+.full-matrix-cell--missing .full-matrix-cell__row,
+.full-matrix-cell--missing .full-matrix-cell__row span:last-child,
+.full-matrix-cell--missing .full-matrix-cell__unit,
+.full-matrix-cell--missing .full-matrix-cell__value,
+.full-matrix-cell--missing .full-matrix-cell__num--in,
 .full-matrix-cell--missing .full-matrix-cell__row:nth-child(4) span:last-child,
 .full-matrix-cell--missing .full-matrix-cell__row .full-matrix-cell__num--neg,
 .full-matrix-cell--missing .full-matrix-cell__runway {
   color: var(--full-matrix-missing-fg);
 }
 
+.full-matrix-cell--missing .full-matrix-cell__row:nth-child(4) {
+  border-top-color: color-mix(in srgb, var(--full-matrix-missing-fg) 24%, transparent);
+}
+
 .full-matrix-cell--missing .full-matrix-cell__stockout {
-  background: var(--full-matrix-missing-fg);
-  color: var(--color-brand-contrast);
+  background: color-mix(in srgb, var(--full-matrix-missing-fg) 18%, transparent);
+  color: var(--full-matrix-missing-fg);
 }
 
 @media (max-width: 1180px) {
