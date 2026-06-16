@@ -213,7 +213,7 @@ describe('order line and plan line split', () => {
     const matrix = await agent
       .get('/api/inspection/full-matrix?from=2026-06-01&to=2026-06-30&grain=week&today=2026-06-01')
       .expect(200)
-    const row = matrix.body.rows.find((item: { rowKey: string }) => item.rowKey === 'CUST-001::SKU-001::WH-001')
+    const row = matrix.body.rows.find((item: { rowKey: string }) => item.rowKey === 'SKU-001::WH-001')
     expect(row).toBeTruthy()
     const plannedTotal = Object.values(row.cells as Record<string, { plannedQtyTon: string }>)
       .reduce((sum, cell) => sum + Number(cell.plannedQtyTon), 0)
@@ -257,7 +257,7 @@ describe('order line and plan line split', () => {
     const matrix = await agent
       .get('/api/inspection/full-matrix?from=2026-06-01&to=2026-06-30&grain=week&today=2026-06-01')
       .expect(200)
-    const matrixRow = matrix.body.rows.find((item: { rowKey: string }) => item.rowKey === 'CUST-001::SKU-001::WH-001')
+    const matrixRow = matrix.body.rows.find((item: { rowKey: string }) => item.rowKey === 'SKU-001::WH-001')
     const plannedTotal = Object.values(matrixRow.cells as Record<string, { plannedQtyTon: string }>)
       .reduce((sum, cell) => sum + Number(cell.plannedQtyTon), 0)
     expect(plannedTotal).toBe(200)

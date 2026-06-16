@@ -48,7 +48,7 @@ describe('full matrix inspection', () => {
       .expect(200)
 
     // 月计划 300 吨按整周期日速率 10 吨线性分摊，每周 70 吨
-    const row = response.body.rows.find((item: { rowKey: string }) => item.rowKey === 'CUST-001::SKU-001::WH-001')
+    const row = response.body.rows.find((item: { rowKey: string }) => item.rowKey === 'SKU-001::WH-001')
     expect(row).toBeTruthy()
     expect(response.body.planPostingMode).toBe('linear')
     expect(row.cells['2026-06-01'].plannedQtyTon).toBe('70.000')
@@ -103,7 +103,7 @@ describe('full matrix inspection', () => {
 
     // 订单接管 6/1，计划尾段从 6/2 起按日速率 10 吨（放大后 20 吨）线性归集；
     // 预测出库 = 订单 + 未接管计划尾段，不再做数量抵扣。
-    const row = response.body.rows.find((item: { rowKey: string }) => item.rowKey === 'CUST-001::SKU-001::WH-001')
+    const row = response.body.rows.find((item: { rowKey: string }) => item.rowKey === 'SKU-001::WH-001')
     const cell = row.cells['2026-06-01']
     expect(cell.customerOrderQtyTon).toBe('50.000')
     expect(cell.plannedQtyTon).toBe('60.000')
@@ -162,12 +162,14 @@ describe('full matrix inspection', () => {
     )
 
     const response = await agent
-      .get('/api/inspection/full-matrix-detail?customerId=CUST-001&productId=SKU-001&warehouseId=WH-001&from=2026-06-01&to=2026-06-07&today=2026-06-01')
+      .get('/api/inspection/full-matrix-detail?productId=SKU-001&warehouseId=WH-001&from=2026-06-01&to=2026-06-07&today=2026-06-01')
       .expect(200)
 
     expect(response.body.orders).toEqual([
       expect.objectContaining({
         id: 'PICK-FULL-MATRIX-DETAIL',
+        customerId: 'CUST-001',
+        customerName: '塔斯汀',
         outboundDate: '2026-06-02',
         qtyTon: '50.000',
         remark: '门店补货',
@@ -249,7 +251,8 @@ describe('full matrix inspection', () => {
     const affectedRows = response.body.rows.filter((item: { productId: string; warehouseId: string }) =>
       item.productId === 'SKU-001' && item.warehouseId === 'WH-001',
     )
-    expect(affectedRows.length).toBeGreaterThanOrEqual(2)
+    expect(affectedRows).toHaveLength(1)
+    expect(affectedRows[0].cells['2026-06-01'].openAlertCount).toBe(1)
     expect(response.body.summary.openAlertCount).toBe(1)
   })
 

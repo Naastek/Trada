@@ -311,7 +311,6 @@ export function AppShell({
           <FullMatrixPage
             data={data}
             planModel={planModel}
-            user={user}
             onOpenShortage={(context) => {
               setAnalysisContext(context)
               setActiveView('shortage_worklist')

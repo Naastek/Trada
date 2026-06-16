@@ -31,8 +31,6 @@ type FullMatrixPeriod = {
 }
 
 type RowMeta = {
-  customerId: string
-  customerName: string
   productId: string
   productCode: string
   productName: string
@@ -55,6 +53,8 @@ type FullMatrixInventoryRow = RowMeta & {
 
 type FullMatrixDetailOrderRow = {
   id: string
+  customer_id: string
+  customer_name: string
   outbound_date: unknown
   qty_ton: string
   box_qty: number
@@ -110,12 +110,6 @@ type WarehouseMetaRow = {
   id: string
   warehouse_code: string
   warehouse_name: string
-}
-
-type ProductCustomerBindingRow = {
-  product_id: string
-  customer_id: string
-  customer_name: string
 }
 
 type CellAccumulator = {
@@ -199,6 +193,20 @@ async function acceptedProductIdsForCustomers(pool: Queryable, customerIds: stri
     params,
   )
   return result.rows.map((row) => row.product_id)
+}
+
+async function canSeeProductForCustomers(pool: Queryable, productId: string, customerIds: string[]) {
+  if (customerIds.length === 0) return true
+  const params: unknown[] = [productId]
+  const customerClause = inClause(params, 'customer_id', customerIds)
+  const result = await pool.query(
+    `select 1
+     from product_customer_bindings
+     where product_id = $1 and ${customerClause ?? 'false'}
+     limit 1`,
+    params,
+  )
+  return result.rows.length > 0
 }
 
 // 未接管计划尾段按整周期日速率线性分摊到 [from, to] 内的每一天；
@@ -512,7 +520,8 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
 }
 
 export async function getFullMatrixDetail(pool: Queryable, query: Record<string, unknown>) {
-  const customerId = requiredText(query.customerId, '客户')
+  const customerId = query.customerId ? String(query.customerId) : null
+  const customerIds = parseFilterList(query.customerIds)
   const productId = requiredText(query.productId, '产品')
   const warehouseId = requiredText(query.warehouseId, '大仓')
   const from = requiredDate(query.from, '开始日期')
@@ -524,36 +533,48 @@ export async function getFullMatrixDetail(pool: Queryable, query: Record<string,
     badRequest('结束日期不能早于开始日期')
   }
 
-  const binding = await pool.query(
-    `select 1
-     from product_customer_bindings
-     where customer_id = $1 and product_id = $2`,
-    [customerId, productId],
-  )
-  if (binding.rowCount === 0) {
+  if (customerId) {
+    const binding = await pool.query(
+      `select 1
+       from product_customer_bindings
+       where customer_id = $1 and product_id = $2`,
+      [customerId, productId],
+    )
+    if (binding.rowCount === 0) {
+      badRequest('该客户未供应该产品')
+    }
+  } else if (!(await canSeeProductForCustomers(pool, productId, customerIds))) {
     badRequest('该客户未供应该产品')
   }
 
+  const scopedCustomerIds = customerId ? [customerId] : customerIds
+  const orderParams: unknown[] = [productId, warehouseId, from, to]
+  const orderFilters: string[] = []
+  addListFilter(orderParams, orderFilters, 'ap.customer_id', scopedCustomerIds)
+  const customerFilterClause = orderFilters.length ? `and ${orderFilters.join(' and ')}` : ''
   const orders = await pool.query<FullMatrixDetailOrderRow>(
-    `select id, outbound_date, qty_ton, box_qty, status, source, remark, created_at
-     from actual_pickups
-     where customer_id = $1
-       and product_id = $2
-       and warehouse_id = $3
-       and status = 'posted'
-       and outbound_date >= $4
-       and outbound_date <= $5
-     order by outbound_date, created_at, id`,
-    [customerId, productId, warehouseId, from, to],
+    `select ap.id, ap.customer_id, c.customer_name, ap.outbound_date, ap.qty_ton, ap.box_qty,
+            ap.status, ap.source, ap.remark, ap.created_at
+     from actual_pickups ap
+     join customers c on c.id = ap.customer_id
+     join product_customer_bindings pcb on pcb.customer_id = ap.customer_id and pcb.product_id = ap.product_id
+     where ap.product_id = $1
+       and ap.warehouse_id = $2
+       and ap.status = 'posted'
+       and ap.outbound_date >= $3
+       and ap.outbound_date <= $4
+       ${customerFilterClause}
+     order by ap.outbound_date, c.customer_name, ap.created_at, ap.id`,
+    orderParams,
   )
 
-  const planRows = await listPlanSupplyInputs(pool, {
+  const planRows = (await listPlanSupplyInputs(pool, {
     today,
-    customerId,
+    customerId: customerId ?? undefined,
     productId,
     warehouseId,
     validOnly: true,
-  })
+  })).filter((row) => !customerIds.length || customerIds.includes(row.customerId))
   const planRowsBySplit = new Map(planRows.map((row) => [row.splitId, row]))
   const plans = expandPlanSupplyDemands(planRows, planModel).flatMap((point) => {
     if (point.demandDate < from || point.demandDate > to) return []
@@ -564,6 +585,7 @@ export async function getFullMatrixDetail(pool: Queryable, query: Record<string,
       planId: row.planId,
       planModel,
       customerId: row.customerId,
+      customerName: row.customerName ?? row.customerId,
       warehouseId: row.warehouseId,
       productId: row.productId,
       planStartDate: row.planStartDate,
@@ -609,6 +631,7 @@ export async function getFullMatrixDetail(pool: Queryable, query: Record<string,
   return {
     context: {
       customerId,
+      customerIds: scopedCustomerIds,
       productId,
       warehouseId,
       from,
@@ -619,6 +642,8 @@ export async function getFullMatrixDetail(pool: Queryable, query: Record<string,
     },
     orders: orders.rows.map((row) => ({
       id: row.id,
+      customerId: row.customer_id,
+      customerName: row.customer_name,
       outboundDate: dateOnly(row.outbound_date),
       qtyTon: toFixedTon(toNumber(row.qty_ton)),
       boxQty: Number(row.box_qty),
@@ -672,7 +697,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
   const rows = new Map<string, RowAccumulator>()
 
   const ensureRow = (meta: RowMeta) => {
-    const rowKey = `${meta.customerId}::${meta.productId}::${meta.warehouseId}`
+    const rowKey = `${meta.productId}::${meta.warehouseId}`
     const existing = rows.get(rowKey)
     if (existing) return existing
     const cells = Object.fromEntries(periods.map((period) => [period.key, emptyCell()]))
@@ -706,9 +731,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
   addListFilter(orderValues, orderFilters, 'ap.warehouse_id', warehouseIds)
   const orderFilterClause = orderFilters.length ? `and ${orderFilters.join(' and ')}` : ''
   const orders = await pool.query<FullMatrixSourceRow>(
-    `select ap.customer_id as "customerId",
-            c.customer_name as "customerName",
-            ap.product_id as "productId",
+    `select ap.product_id as "productId",
             p.product_code as "productCode",
             p.product_name as "productName",
             ap.warehouse_id as "warehouseId",
@@ -717,7 +740,6 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
             ap.outbound_date as event_date,
             coalesce(sum(ap.qty_ton), 0) as qty
      from actual_pickups ap
-     join customers c on c.id = ap.customer_id
      join products p on p.id = ap.product_id
      join warehouses w on w.id = ap.warehouse_id
      join product_customer_bindings pcb on pcb.customer_id = ap.customer_id and pcb.product_id = ap.product_id
@@ -727,21 +749,26 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
        and ap.outbound_date >= $1
        and ap.outbound_date <= $2
        ${orderFilterClause}
-     group by ap.customer_id, c.customer_name, ap.product_id, p.product_code, p.product_name,
+     group by ap.product_id, p.product_code, p.product_name,
               ap.warehouse_id, w.warehouse_code, w.warehouse_name, ap.outbound_date`,
     orderValues,
   )
 
   const inventoryValues: unknown[] = []
   const inventoryFilters: string[] = []
-  addListFilter(inventoryValues, inventoryFilters, 'pcb.customer_id', customerIds)
   addListFilter(inventoryValues, inventoryFilters, 'i.product_id', productIds)
   addListFilter(inventoryValues, inventoryFilters, 'i.warehouse_id', warehouseIds)
+  if (customerIds.length) {
+    const scopedProductIds = await acceptedProductIdsForCustomers(pool, customerIds)
+    if (scopedProductIds.length) {
+      addListFilter(inventoryValues, inventoryFilters, 'i.product_id', scopedProductIds)
+    } else {
+      inventoryFilters.push('false')
+    }
+  }
   const inventoryFilterClause = inventoryFilters.length ? `and ${inventoryFilters.join(' and ')}` : ''
   const inventories = await pool.query<FullMatrixInventoryRow>(
-    `select pcb.customer_id as "customerId",
-            c.customer_name as "customerName",
-            i.product_id as "productId",
+    `select i.product_id as "productId",
             p.product_code as "productCode",
             p.product_name as "productName",
             i.warehouse_id as "warehouseId",
@@ -751,27 +778,30 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
      from inventories i
      join products p on p.id = i.product_id
      join warehouses w on w.id = i.warehouse_id
-     join product_customer_bindings pcb on pcb.product_id = i.product_id
-     join customers c on c.id = pcb.customer_id
      where i.status = 'normal'
        and p.status = 'active'
        and w.status = 'active'
        ${inventoryFilterClause}
-     group by pcb.customer_id, c.customer_name, i.product_id, p.product_code, p.product_name,
+     group by i.product_id, p.product_code, p.product_name,
               i.warehouse_id, w.warehouse_code, w.warehouse_name`,
     inventoryValues,
   )
 
   const inboundValues: unknown[] = [from, to]
   const inboundFilters: string[] = []
-  addListFilter(inboundValues, inboundFilters, 'pcb.customer_id', customerIds)
   addListFilter(inboundValues, inboundFilters, 'sh.product_id', productIds)
   addListFilter(inboundValues, inboundFilters, 'sh.target_warehouse_id', warehouseIds)
+  if (customerIds.length) {
+    const scopedProductIds = await acceptedProductIdsForCustomers(pool, customerIds)
+    if (scopedProductIds.length) {
+      addListFilter(inboundValues, inboundFilters, 'sh.product_id', scopedProductIds)
+    } else {
+      inboundFilters.push('false')
+    }
+  }
   const inboundFilterClause = inboundFilters.length ? `and ${inboundFilters.join(' and ')}` : ''
   const inbounds = await pool.query<FullMatrixSourceRow>(
-    `select pcb.customer_id as "customerId",
-            c.customer_name as "customerName",
-            sh.product_id as "productId",
+    `select sh.product_id as "productId",
             p.product_code as "productCode",
             p.product_name as "productName",
             sh.target_warehouse_id as "warehouseId",
@@ -782,15 +812,13 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
      from shipments sh
      join products p on p.id = sh.product_id
      join warehouses w on w.id = sh.target_warehouse_id
-     join product_customer_bindings pcb on pcb.product_id = sh.product_id
-     join customers c on c.id = pcb.customer_id
      where sh.status not in ('cancelled', 'deleted')
        and p.status = 'active'
        and w.status = 'active'
        and coalesce(sh.expected_warehouse_date, sh.expected_available_date) >= $1
        and coalesce(sh.expected_warehouse_date, sh.expected_available_date) <= $2
        ${inboundFilterClause}
-     group by pcb.customer_id, c.customer_name, sh.product_id, p.product_code, p.product_name,
+     group by sh.product_id, p.product_code, p.product_name,
               sh.target_warehouse_id, w.warehouse_code, w.warehouse_name,
               coalesce(sh.expected_warehouse_date, sh.expected_available_date)`,
     inboundValues,
@@ -803,9 +831,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
   addListFilter(shortageValues, shortageFilters, 'sg.warehouse_id', warehouseIds)
   const shortageFilterClause = shortageFilters.length ? `and ${shortageFilters.join(' and ')}` : ''
   const shortages = await pool.query<FullMatrixSourceRow>(
-    `select sg.customer_id as "customerId",
-            c.customer_name as "customerName",
-            sg.product_id as "productId",
+    `select sg.product_id as "productId",
             p.product_code as "productCode",
             p.product_name as "productName",
             sg.warehouse_id as "warehouseId",
@@ -815,7 +841,6 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
             coalesce(sum(sg.shortage_qty_ton), 0) as qty,
             min(sg.risk_level) as risk_level
      from shortages sg
-     join customers c on c.id = sg.customer_id
      join products p on p.id = sg.product_id
      join warehouses w on w.id = sg.warehouse_id
      where sg.status = 'open'
@@ -825,7 +850,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
        and sg.demand_date >= $1
        and sg.demand_date <= $2
        ${shortageFilterClause}
-     group by sg.customer_id, c.customer_name, sg.product_id, p.product_code, p.product_name,
+     group by sg.product_id, p.product_code, p.product_name,
               sg.warehouse_id, w.warehouse_code, w.warehouse_name, sg.demand_date`,
     shortageValues,
   )
@@ -877,22 +902,6 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
     warehouseMetaValues,
   )
   const warehouseMetaById = new Map(warehousesMeta.rows.map((warehouse) => [warehouse.id, warehouse]))
-  const bindingValues: unknown[] = []
-  const bindingFilters: string[] = []
-  addListFilter(bindingValues, bindingFilters, 'pcb.customer_id', customerIds)
-  addListFilter(bindingValues, bindingFilters, 'pcb.product_id', productIds)
-  const bindingFilterClause = bindingFilters.length ? `where ${bindingFilters.join(' and ')}` : ''
-  const productBindings = await pool.query<ProductCustomerBindingRow>(
-    `select pcb.product_id, pcb.customer_id, c.customer_name
-     from product_customer_bindings pcb
-     join customers c on c.id = pcb.customer_id
-     ${bindingFilterClause}`,
-    bindingValues,
-  )
-  const bindingsByProduct = new Map<string, ProductCustomerBindingRow[]>()
-  for (const binding of productBindings.rows) {
-    bindingsByProduct.set(binding.product_id, [...(bindingsByProduct.get(binding.product_id) ?? []), binding])
-  }
 
   for (const inventory of inventories.rows) {
     ensureRow(inventory).currentInventoryQty += toNumber(inventory.current_inventory_qty_ton)
@@ -910,8 +919,6 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
       const warehouse = warehouseMetaById.get(planRow.warehouseId)
       if (!product || !warehouse) return
       const row = ensureRow({
-        customerId: planRow.customerId,
-        customerName: planRow.customerName ?? planRow.customerId,
         productId: planRow.productId,
         productCode: product.product_code,
         productName: product.product_name,
@@ -958,27 +965,17 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
     const product = productMetaById.get(alert.product_id)
     const warehouse = warehouseMetaById.get(alert.warehouse_id)
     if (!product || !warehouse) continue
-    const targets = alert.customer_id
-      ? [(bindingsByProduct.get(alert.product_id) ?? []).find((binding) => binding.customer_id === alert.customer_id) ?? {
-        customer_id: alert.customer_id,
-        customer_name: alert.customer_id,
-      }]
-      : bindingsByProduct.get(alert.product_id) ?? []
-    for (const target of targets) {
-      const cell = ensureRow({
-        customerId: target.customer_id,
-        customerName: target.customer_name,
-        productId: product.id,
-        productCode: product.product_code,
-        productName: product.product_name,
-        warehouseId: warehouse.id,
-        warehouseCode: warehouse.warehouse_code,
-        warehouseName: warehouse.warehouse_name,
-      }).cells[periodKey]
-      cell.openAlertCount += 1
-      cell.alertRiskLevel = minRiskLevel(cell.alertRiskLevel, normalizeRiskLevel(alert.risk_level))
-      countedAlertIds.add(alert.id)
-    }
+    const cell = ensureRow({
+      productId: product.id,
+      productCode: product.product_code,
+      productName: product.product_name,
+      warehouseId: warehouse.id,
+      warehouseCode: warehouse.warehouse_code,
+      warehouseName: warehouse.warehouse_name,
+    }).cells[periodKey]
+    cell.openAlertCount += 1
+    cell.alertRiskLevel = minRiskLevel(cell.alertRiskLevel, normalizeRiskLevel(alert.risk_level))
+    countedAlertIds.add(alert.id)
   }
 
   const warehouseProductKeys = new Map<string, { warehouseId: string; productId: string }>()
@@ -1057,13 +1054,13 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
     const rightRank = right.nearestRiskLevel ? riskRank[right.nearestRiskLevel] : 4
     if (leftRank !== rightRank) return leftRank - rightRank
     if (left.lowestProjectedBalanceQty !== right.lowestProjectedBalanceQty) return left.lowestProjectedBalanceQty - right.lowestProjectedBalanceQty
-    return `${left.customerName}${left.productName}${left.warehouseName}`.localeCompare(
-      `${right.customerName}${right.productName}${right.warehouseName}`,
+    return `${left.productName}${left.warehouseName}`.localeCompare(
+      `${right.productName}${right.warehouseName}`,
       'zh-Hans-CN',
     )
   })
 
-  const dimensionFiltered = customerIds.length > 0 || productIds.length > 0 || warehouseIds.length > 0
+  const dimensionFiltered = productIds.length > 0 || warehouseIds.length > 0
   const visibleRows = dimensionFiltered ? filteredRows : filteredRows.slice(0, 300)
   const latestRun = await pool.query<{ id: string; created_at: unknown }>(
     'select id, created_at from calculation_runs order by created_at desc limit 1',
@@ -1101,8 +1098,6 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
     },
     rows: visibleRows.map((row) => ({
       rowKey: row.rowKey,
-      customerId: row.customerId,
-      customerName: row.customerName,
       productId: row.productId,
       productCode: row.productCode,
       productName: row.productName,

@@ -14,6 +14,11 @@ function lastCssRule(selector: string) {
   return matches.at(-1)?.[0] ?? ''
 }
 
+function firstCssRule(selector: string) {
+  const escapedSelector = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return redesignStyles.match(new RegExp(`${escapedSelector} \\{[^}]+\\}`, 'g'))?.[0] ?? ''
+}
+
 function jsonResponse(body: unknown) {
   return new Response(JSON.stringify(body), {
     status: 200,
@@ -66,9 +71,7 @@ const matrixResponse = {
     earliestStockoutDate: '2026-06-01',
   },
   rows: [{
-    rowKey: 'CUST-001::SKU-001::WH-001',
-    customerId: 'CUST-001',
-    customerName: '塔斯汀',
+    rowKey: 'SKU-001::WH-001',
     productId: 'SKU-001',
     productCode: 'SKU-001',
     productName: '起酥油',
@@ -113,7 +116,7 @@ const matrixResponse = {
 
 const detailResponse = {
   context: {
-    customerId: 'CUST-001',
+    customerId: null,
     productId: 'SKU-001',
     warehouseId: 'WH-001',
     from: '2026-06-01',
@@ -122,6 +125,8 @@ const detailResponse = {
   },
   orders: [{
     id: 'PICK-FULL-MATRIX-DETAIL',
+    customerId: 'CUST-001',
+    customerName: '塔斯汀',
     outboundDate: '2026-06-02',
     qtyTon: '50.000',
     boxQty: 50,
@@ -134,6 +139,7 @@ const detailResponse = {
     splitId: 'SPLIT-FULL-MATRIX-DETAIL',
     planId: 'PLAN-FULL-MATRIX-DETAIL',
     customerId: 'CUST-001',
+    customerName: '塔斯汀',
     warehouseId: 'WH-001',
     productId: 'SKU-001',
     planStartDate: '2026-06-01',
@@ -207,6 +213,22 @@ describe('FullMatrixPage', () => {
     expect(weekBadgeRule).toContain('box-sizing: border-box;')
   })
 
+  it('keeps filter popovers unclipped and removes inherited board gaps', () => {
+    const filtersPanelRule = firstCssRule('#full-matrix-filters-panel .panel')
+    const filterGridRule = firstCssRule('#full-matrix-filters-panel .full-matrix-filter-grid')
+    const popoverRule = firstCssRule('#full-matrix-filters-panel .choice-select-popover')
+    const boardRule = lastCssRule('.full-matrix-board')
+
+    expect(filtersPanelRule).toContain('position: relative;')
+    expect(filtersPanelRule).toContain('z-index: 30;')
+    expect(filtersPanelRule).toContain('overflow: visible;')
+    expect(filterGridRule).toContain('justify-content: start;')
+    expect(filterGridRule).toContain('gap: 8px;')
+    expect(popoverRule).toContain('z-index: 260;')
+    expect(boardRule).toContain('display: block;')
+    expect(boardRule).toContain('gap: 0;')
+  })
+
   it('shows opening balance as the card headline with order plan and ending balance details', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(matrixResponse))
 
@@ -219,10 +241,12 @@ describe('FullMatrixPage', () => {
     )
 
     const table = await screen.findByRole('table', { name: '全盘透视矩阵' })
-    const matrixCell = within(table).getByRole('button', { name: /塔斯汀.*期初 200 吨/ })
+    const matrixCell = within(table).getByRole('button', { name: /起酥油.*期初 200 吨/ })
 
     expect(screen.queryByLabelText('指标')).not.toBeInTheDocument()
     expect(screen.queryByRole('option', { name: '库存缺口' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '选择客户' })).not.toBeInTheDocument()
+    expect(screen.queryByText('全部客户')).not.toBeInTheDocument()
     expect(within(table).queryByText('SKU-001')).not.toBeInTheDocument()
     expect(within(table).getByRole('columnheader', { name: '产品 · 大仓' })).toBeInTheDocument()
     expect(within(table).queryByRole('columnheader', { name: '客户 / 产品' })).not.toBeInTheDocument()
@@ -235,7 +259,7 @@ describe('FullMatrixPage', () => {
     expect(within(table).queryByRole('columnheader', { name: '2026/06/01 至 2026/06/07' })).not.toBeInTheDocument()
     expect(within(table).queryByRole('columnheader', { name: 'W23 06-01~06-07' })).not.toBeInTheDocument()
     expect(within(table).getByText('W23')).toHaveClass('full-matrix-week-badge')
-    expect(within(table).getByText('塔斯汀')).toBeInTheDocument()
+    expect(within(table).queryByText('塔斯汀')).not.toBeInTheDocument()
     expect(within(table).getByText('起酥油')).toBeInTheDocument()
     expect(within(table).getByText(/南沙仓 · 200吨/)).toBeInTheDocument()
     expect(within(table).queryByText(/日耗/)).not.toBeInTheDocument()
@@ -362,12 +386,12 @@ describe('FullMatrixPage', () => {
 
   it('maps backend matrix states into four visible card colors', async () => {
     const statusRows = [
-      { key: 'covered', customerName: '绿档客户', status: 'covered', label: '没问题', className: 'full-matrix-cell--ok' },
-      { key: 'none', customerName: '空档客户', status: 'none', label: '没问题', className: 'full-matrix-cell--ok' },
-      { key: 'warning', customerName: '黄档客户', status: 'warning', label: '风险', className: 'full-matrix-cell--risk' },
-      { key: 'risk', customerName: '橙档客户', status: 'risk', label: '风险', className: 'full-matrix-cell--risk' },
-      { key: 'critical', customerName: '红档客户', status: 'critical', label: '高风险', className: 'full-matrix-cell--critical' },
-      { key: 'missing', customerName: '黑档客户', status: 'missing', label: '断供', className: 'full-matrix-cell--missing' },
+      { key: 'covered', productName: '绿档 SKU', status: 'covered', label: '没问题', className: 'full-matrix-cell--ok' },
+      { key: 'none', productName: '空档 SKU', status: 'none', label: '没问题', className: 'full-matrix-cell--ok' },
+      { key: 'warning', productName: '黄档 SKU', status: 'warning', label: '风险', className: 'full-matrix-cell--risk' },
+      { key: 'risk', productName: '橙档 SKU', status: 'risk', label: '风险', className: 'full-matrix-cell--risk' },
+      { key: 'critical', productName: '红档 SKU', status: 'critical', label: '高风险', className: 'full-matrix-cell--critical' },
+      { key: 'missing', productName: '黑档 SKU', status: 'missing', label: '断供', className: 'full-matrix-cell--missing' },
     ]
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({
       ...matrixResponse,
@@ -376,11 +400,11 @@ describe('FullMatrixPage', () => {
         comboCount: statusRows.length,
         totalRowCount: statusRows.length,
       },
-      rows: statusRows.map(({ key, customerName, status }) => ({
+      rows: statusRows.map(({ key, productName, status }) => ({
         ...matrixResponse.rows[0],
-        rowKey: key,
-        customerId: key,
-        customerName,
+        rowKey: `${key}::WH-001`,
+        productId: key,
+        productName,
         cells: {
           '2026-06-01': {
             ...matrixResponse.rows[0].cells['2026-06-01'],
@@ -404,7 +428,7 @@ describe('FullMatrixPage', () => {
 
     const table = await screen.findByRole('table', { name: '全盘透视矩阵' })
     for (const row of statusRows) {
-      const card = within(table).getByRole('button', { name: new RegExp(`${row.customerName}.*${row.label}`) })
+      const card = within(table).getByRole('button', { name: new RegExp(`${row.productName}.*${row.label}`) })
       expect(card).toHaveClass(row.className)
       expect(card.className).not.toMatch(/full-matrix-cell--covered|full-matrix-cell--warning|full-matrix-cell--none/)
     }
@@ -427,7 +451,7 @@ describe('FullMatrixPage', () => {
     )
 
     const table = await screen.findByRole('table', { name: '全盘透视矩阵' })
-    await user.click(within(table).getByRole('button', { name: /塔斯汀.*期初 200 吨/ }))
+    await user.click(within(table).getByRole('button', { name: /起酥油.*期初 200 吨/ }))
 
     await waitFor(() => {
       expect(fetchMock.mock.calls.some(([input]) => String(input).startsWith('/api/inspection/full-matrix-detail?'))).toBe(true)
@@ -447,8 +471,16 @@ describe('FullMatrixPage', () => {
     expect(within(drawer).queryByRole('heading', { name: '库存明细' })).not.toBeInTheDocument()
 
     expect(within(drawer).getByRole('heading', { name: '订单' })).toBeInTheDocument()
-    expect(screen.getByText('2026/06/02')).toBeInTheDocument()
-    expect(screen.getByText('门店补货')).toBeInTheDocument()
+    const orderList = within(drawer).getByRole('list', { name: '订单明细列表' })
+    expect(within(orderList).getByText('塔斯汀')).toBeInTheDocument()
+    expect(within(orderList).getByText('订单日期')).toBeInTheDocument()
+    expect(within(orderList).getByText('订单量')).toBeInTheDocument()
+    expect(within(orderList).getByText('到港')).toBeInTheDocument()
+    expect(within(orderList).getByText('入仓')).toBeInTheDocument()
+    expect(within(orderList).getByText('2026/06/02')).toBeInTheDocument()
+    expect(within(orderList).getByText('50 吨')).toBeInTheDocument()
+    expect(within(orderList).getByText('2026/06/03')).toBeInTheDocument()
+    expect(within(orderList).getByText('2026/06/05')).toBeInTheDocument()
     expect(within(drawer).getByRole('heading', { name: '计划' })).toBeInTheDocument()
     expect(screen.getByText('PLAN-FULL-MATRIX-DETAIL')).toBeInTheDocument()
     expect(screen.getByText('2026/06/03 至 2026/06/07')).toBeInTheDocument()
@@ -474,13 +506,13 @@ describe('FullMatrixPage', () => {
     await user.click(screen.getByRole('button', { name: '风险组合，1，查看明细' }))
 
     const drawer = await screen.findByRole('dialog', { name: /风险组合/ })
-    expect(within(drawer).getByText('塔斯汀')).toBeInTheDocument()
+    expect(within(drawer).queryByText('塔斯汀')).not.toBeInTheDocument()
     expect(within(drawer).getByText('起酥油')).toBeInTheDocument()
     expect(within(drawer).getByRole('button', { name: /看补货建议/ })).toBeInTheDocument()
     expect(within(drawer).getByRole('button', { name: /看库存走势/ })).toBeInTheDocument()
   })
 
-  it('uses explicit choice menus for customer product and warehouse filters', async () => {
+  it('uses explicit choice menus for product and warehouse filters without customer filtering', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(matrixResponse))
     const user = userEvent.setup()
 
@@ -497,12 +529,8 @@ describe('FullMatrixPage', () => {
     expect(screen.queryByRole('combobox', { name: '搜索客户' })).not.toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: '搜索产品' })).not.toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: '搜索大仓' })).not.toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: '选择客户' }))
-    expect(screen.getByRole('group', { name: '客户选项' })).toBeInTheDocument()
-    await user.click(screen.getByRole('option', { name: '塔斯汀' }))
-
-    expect(screen.getByRole('button', { name: '选择客户' })).toHaveTextContent('塔斯汀')
+    expect(screen.queryByRole('button', { name: '选择客户' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: '客户选项' })).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: '选择产品' }))
     await user.click(screen.getByRole('button', { name: '启用产品多选' }))
@@ -514,14 +542,12 @@ describe('FullMatrixPage', () => {
     expect(screen.getByRole('button', { name: '选择大仓' })).toHaveTextContent('南沙仓')
 
     await waitFor(() => {
-      expect(fetchMock.mock.calls.some(([input]) => String(input).includes('customerIds=CUST-001'))).toBe(true)
-    })
-    await waitFor(() => {
       expect(fetchMock.mock.calls.some(([input]) => String(input).includes('productIds=SKU-001'))).toBe(true)
     })
     await waitFor(() => {
       expect(fetchMock.mock.calls.some(([input]) => String(input).includes('warehouseIds=WH-001'))).toBe(true)
     })
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('customerIds='))).toBe(false)
   })
 
   it('places all filters in one adaptive row with single-select dimension menus by default', async () => {
@@ -546,15 +572,15 @@ describe('FullMatrixPage', () => {
     expect(within(filterGrid as HTMLElement).getByLabelText('结束')).toBeInTheDocument()
     expect(within(filterGrid as HTMLElement).getByRole('group', { name: '颗粒度' })).toBeInTheDocument()
     expect(within(filterGrid as HTMLElement).getByRole('checkbox', { name: '只看风险' })).toBeInTheDocument()
-    expect(within(filterGrid as HTMLElement).getByRole('button', { name: '选择客户' })).toBeInTheDocument()
+    expect(within(filterGrid as HTMLElement).queryByRole('button', { name: '选择客户' })).not.toBeInTheDocument()
     expect(within(filterGrid as HTMLElement).getByRole('button', { name: '选择产品' })).toBeInTheDocument()
     expect(within(filterGrid as HTMLElement).getByRole('button', { name: '选择大仓' })).toBeInTheDocument()
 
-    await user.click(within(filterGrid as HTMLElement).getByRole('button', { name: '选择客户' }))
+    await user.click(within(filterGrid as HTMLElement).getByRole('button', { name: '选择产品' }))
 
-    const menu = screen.getByRole('group', { name: '客户选项' })
-    expect(within(menu).getByRole('option', { name: '全部客户' })).toHaveAttribute('aria-selected', 'true')
-    expect(within(menu).getByRole('button', { name: '启用客户多选' })).toHaveTextContent('多选')
-    expect(within(menu).queryByRole('checkbox', { name: '选择客户 塔斯汀' })).not.toBeInTheDocument()
+    const menu = screen.getByRole('group', { name: '产品选项' })
+    expect(within(menu).getByRole('option', { name: '全部产品' })).toHaveAttribute('aria-selected', 'true')
+    expect(within(menu).getByRole('button', { name: '启用产品多选' })).toHaveTextContent('多选')
+    expect(within(menu).queryByRole('checkbox', { name: '选择产品 起酥油' })).not.toBeInTheDocument()
   })
 })

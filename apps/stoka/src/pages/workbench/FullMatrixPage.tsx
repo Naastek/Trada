@@ -1,14 +1,13 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { AlertTriangle, ArrowRight, BarChart3, CalendarClock, ClipboardList, RefreshCw, TrendingDown, Warehouse } from 'lucide-react'
 import { requestErrorMessage, requestJson } from '../../api/client'
-import type { AppData, User } from '../../types'
+import type { AppData } from '../../types'
 import { DrillDrawer } from '../../components/DrillDrawer'
 import { Button, ChoiceSelectField, DataTable, Field, MatrixTable, Page, PageActions, Panel, SegmentedControl, Stack } from '../../components/Primitives'
 import { EmptyState, ErrorState, Skeleton } from '../../components/states'
 import { useApi } from '../../hooks/useApi'
 import { DEFAULT_PLAN_MODEL, PLAN_MODEL_LABELS, type PlanModel } from '../../planModel'
 import {
-  activeCustomers,
   activeProducts,
   activeWarehouses,
   displayDate,
@@ -74,8 +73,6 @@ type FullMatrixCell = {
 
 type FullMatrixRow = {
   rowKey: string
-  customerId: string
-  customerName: string
   productId: string
   productCode: string
   productName: string
@@ -118,6 +115,8 @@ type FullMatrixResponse = {
 
 type FullMatrixDetailOrder = {
   id: string
+  customerId: string
+  customerName: string
   outboundDate: string
   qtyTon: string
   boxQty: number
@@ -132,6 +131,7 @@ type FullMatrixDetailPlan = {
   planId: string
   planModel?: PlanModel
   customerId: string
+  customerName?: string
   warehouseId: string
   productId: string
   planStartDate: string
@@ -176,7 +176,8 @@ type FullMatrixDetailShipment = {
 
 type FullMatrixDetailResponse = {
   context: {
-    customerId: string
+    customerId: string | null
+    customerIds?: string[]
     productId: string
     warehouseId: string
     from: string
@@ -333,7 +334,6 @@ function periodDateAccessibleLabel(period: FullMatrixPeriod) {
 
 function cellContext(row: FullMatrixRow, cell: FullMatrixCell): FullMatrixContext {
   return {
-    customerId: row.customerId,
     warehouseId: row.warehouseId,
     productId: row.productId,
     periodKey: cell.periodKey,
@@ -372,6 +372,14 @@ function signedBalanceDelta(cell: FullMatrixCell) {
 function runwayText(days: number | null | undefined) {
   if (days === null || days === undefined || !Number.isFinite(days)) return '—'
   return `${Math.max(0, Math.ceil(days))} 天`
+}
+
+function compactDateSummary(dates: Array<string | null | undefined>) {
+  const uniqueDates = [...new Set(dates.filter((date): date is string => Boolean(date)))]
+    .sort((left, right) => left.localeCompare(right))
+  if (uniqueDates.length === 0) return '—'
+  if (uniqueDates.length <= 2) return uniqueDates.map((date) => displayDate(date)).join(' / ')
+  return `${uniqueDates.slice(0, 2).map((date) => displayDate(date)).join(' / ')} 等 ${uniqueDates.length} 批`
 }
 
 function MatrixSourceSection({
@@ -421,25 +429,18 @@ function periodStatusSummary(rows: FullMatrixRow[], periodKey: string) {
 export function FullMatrixPage({
   data,
   planModel = DEFAULT_PLAN_MODEL,
-  user,
   onOpenShortage,
   onOpenTrend,
 }: {
   data: AppData
   planModel?: PlanModel
-  user?: User
   onOpenShortage: (context: FullMatrixContext) => void
   onOpenTrend: (context: FullMatrixContext) => void
 }) {
-  const defaultManagedCustomerIds = useMemo(
-    () => (user?.defaultManagedCustomerIds ?? []).filter((customerId) => data.customers.some((row) => row.id === customerId)),
-    [data.customers, user?.defaultManagedCustomerIds],
-  )
   const [from, setFrom] = useState(todayLocalDate())
   const [to, setTo] = useState(() => addDays(todayLocalDate(), 41))
   const [grain, setGrain] = useState<'week' | 'day'>('week')
   const [riskOnly, setRiskOnly] = useState(false)
-  const [customerIds, setCustomerIds] = useState<string[]>(() => defaultManagedCustomerIds)
   const [productIds, setProductIds] = useState<string[]>([])
   const [warehouseIds, setWarehouseIds] = useState<string[]>([])
   const [selected, setSelected] = useState<{ row: FullMatrixRow; cell: FullMatrixCell } | null>(null)
@@ -453,11 +454,10 @@ export function FullMatrixPage({
     to,
     grain,
     riskOnly,
-    customerIds,
     productIds,
     warehouseIds,
     planModel,
-  }), [customerIds, from, grain, planModel, productIds, riskOnly, to, warehouseIds])
+  }), [from, grain, planModel, productIds, riskOnly, to, warehouseIds])
   const { data: matrix, loading, error, reload } = useApi<FullMatrixResponse>(`/api/inspection/full-matrix?${query}`, emptyMatrix)
   const periods = useMemo(() => matrix.periods ?? [], [matrix.periods])
   const rows = useMemo(() => matrix.rows ?? [], [matrix.rows])
@@ -486,10 +486,6 @@ export function FullMatrixPage({
     [periods, rows],
   )
 
-  const customerOptions = activeCustomers(data).map((customer) => ({
-    value: customer.id,
-    label: customer.customer_name,
-  }))
   const productOptions = activeProducts(data).map((product) => ({
     value: product.id,
     label: product.product_name,
@@ -498,13 +494,6 @@ export function FullMatrixPage({
     value: warehouse.id,
     label: formatWarehouseName(warehouse),
   }))
-
-  useEffect(() => {
-    setCustomerIds((currentIds) => {
-      const validIds = currentIds.filter((customerId) => data.customers.some((row) => row.id === customerId))
-      return validIds.length === currentIds.length ? currentIds : validIds
-    })
-  }, [data.customers])
 
   useEffect(() => {
     if (!selected) {
@@ -516,7 +505,6 @@ export function FullMatrixPage({
 
     let active = true
     const params = buildQuery({
-      customerId: selected.row.customerId,
       productId: selected.row.productId,
       warehouseId: selected.row.warehouseId,
       from: selected.cell.periodStart,
@@ -578,7 +566,7 @@ export function FullMatrixPage({
     <Page
       eyebrow="INSPECTION"
       title="全盘透视"
-      description="横向扫描客户、SKU、港口大仓在各周期的期初库存、需求、入仓和期末余量。"
+      description="按产品 SKU × 港口大仓横向扫描各周期的期初库存、订单、计划、入仓和期末余量。"
       action={(
         <Button disabled={loading} icon={<RefreshCw size={15} />} variant="primary" onClick={() => void reload()}>
           刷新
@@ -651,34 +639,10 @@ export function FullMatrixPage({
 
         <div id="full-matrix-filters-panel">
           <Panel title="筛选" hint={`当前口径：${matrix.planModelLabel ?? '周线性'}；期末余量=库存+入仓-需求`}>
-            <div className="full-matrix-filters">
+            <div className="full-matrix-filters" aria-label="全盘透视筛选">
               <div className="full-matrix-filter-grid">
                 <Field label="开始" type="date" value={from} onChange={setFrom} />
                 <Field label="结束" type="date" value={to} onChange={setTo} />
-                <div className="full-matrix-control">
-                  <span>颗粒度</span>
-                  <SegmentedControl
-                    label="颗粒度"
-                    value={grain}
-                    options={[
-                      { value: 'week', label: '周' },
-                      { value: 'day', label: '日' },
-                    ]}
-                    onChange={(value) => setGrain(value as 'week' | 'day')}
-                  />
-                </div>
-                <label className="full-matrix-toggle">
-                  <input type="checkbox" checked={riskOnly} onChange={(event) => setRiskOnly(event.target.checked)} />
-                  <span>只看风险</span>
-                </label>
-                <ChoiceSelectField
-                  label="客户"
-                  selectedValues={customerIds}
-                  options={customerOptions}
-                  allLabel="全部客户"
-                  allowMultiSelect
-                  onSelectedValuesChange={setCustomerIds}
-                />
                 <ChoiceSelectField
                   label="产品"
                   selectedValues={productIds}
@@ -695,6 +659,22 @@ export function FullMatrixPage({
                   allowMultiSelect
                   onSelectedValuesChange={setWarehouseIds}
                 />
+                <div className="full-matrix-control">
+                  <span>颗粒度</span>
+                  <SegmentedControl
+                    label="颗粒度"
+                    value={grain}
+                    options={[
+                      { value: 'week', label: '周' },
+                      { value: 'day', label: '日' },
+                    ]}
+                    onChange={(value) => setGrain(value as 'week' | 'day')}
+                  />
+                </div>
+                <label className="full-matrix-toggle">
+                  <input type="checkbox" checked={riskOnly} onChange={(event) => setRiskOnly(event.target.checked)} />
+                  <span>只看风险</span>
+                </label>
               </div>
             </div>
           </Panel>
@@ -779,7 +759,6 @@ export function FullMatrixPage({
                 {rows.map((row) => (
                   <tr key={row.rowKey}>
                     <th className="full-matrix-dimension full-matrix-sticky full-matrix-sticky--identity" scope="row">
-                      <small>{row.customerName}</small>
                       <strong>{row.productName}</strong>
                       <span>
                         <Warehouse aria-hidden="true" size={13} />
@@ -800,7 +779,6 @@ export function FullMatrixPage({
                             className={`full-matrix-cell full-matrix-cell--${visibleStatus}`}
                             type="button"
                             aria-label={[
-                              row.customerName,
                               row.productName,
                               row.warehouseName,
                               compactDateRange(cell.periodStart, cell.periodEnd),
@@ -912,23 +890,40 @@ export function FullMatrixPage({
               <div className="full-matrix-source-stack">
                 <h3 className="full-matrix-source-stack__title">本期增减来源</h3>
                 <MatrixSourceSection title="订单" subtitle="消耗" total={signedConsumption(selected.cell.customerOrderQtyTon)}>
-                  {detail.orders.length ? detail.orders.map((order) => (
-                    <div className="full-matrix-source-row" key={order.id}>
-                      <span>
-                        <strong>{selected.row.customerName}</strong>
-                        <small>{order.id} · {statusText(order.source)}</small>
-                        <small>{displayDate(order.outboundDate)}</small>
-                        <small>{remarkText(order.remark)}</small>
-                      </span>
-                      <strong>{signedConsumption(order.qtyTon)}</strong>
+                  {detail.orders.length ? (
+                    <div className="full-matrix-order-list" role="list" aria-label="订单明细列表">
+                      {detail.orders.map((order) => (
+                        <article className="full-matrix-order-list__item" key={order.id} role="listitem">
+                          <span className="full-matrix-order-list__main">
+                            <strong>{order.customerName}</strong>
+                            <small>{order.id} · {statusText(order.source)} · {remarkText(order.remark)}</small>
+                          </span>
+                          <span>
+                            <small>订单日期</small>
+                            <strong>{displayDate(order.outboundDate)}</strong>
+                          </span>
+                          <span>
+                            <small>订单量</small>
+                            <strong>{ton(order.qtyTon)} 吨</strong>
+                          </span>
+                          <span>
+                            <small>到港</small>
+                            <strong>{compactDateSummary(detail.shipments.map((shipment) => shipment.eta))}</strong>
+                          </span>
+                          <span>
+                            <small>入仓</small>
+                            <strong>{compactDateSummary(detail.shipments.map((shipment) => shipment.inboundDate))}</strong>
+                          </span>
+                        </article>
+                      ))}
                     </div>
-                  )) : <p className="full-matrix-source-empty">本周期无订单消耗</p>}
+                  ) : <p className="full-matrix-source-empty">本周期无订单消耗</p>}
                 </MatrixSourceSection>
                 <MatrixSourceSection title="计划" subtitle="消耗" total={signedConsumption(selected.cell.uncoveredPlannedQtyTon)}>
                   {detail.plans.length ? detail.plans.map((plan) => (
                     <div className="full-matrix-source-row" key={plan.splitId}>
                       <span>
-                        <strong>{selected.row.customerName}</strong>
+                        <strong>{plan.customerName ?? plan.customerId}</strong>
                         <small>{plan.planId}</small>
                         <small>{PLAN_MODEL_LABELS[plan.planModel ?? planModel]}分摊 · {periodWeekLabel({
                           key: selected.cell.periodKey,
@@ -995,7 +990,6 @@ export function FullMatrixPage({
               empty="当前筛选下没有匹配组合"
               rows={summaryDrawer.rows.slice(0, 20) as unknown as Record<string, unknown>[]}
               columns={[
-                { key: 'customer', title: '客户', render: (row) => String((row as unknown as FullMatrixRow).customerName) },
                 { key: 'product', title: 'SKU', render: (row) => String((row as unknown as FullMatrixRow).productName) },
                 { key: 'warehouse', title: '大仓', render: (row) => String((row as unknown as FullMatrixRow).warehouseName) },
                 { key: 'current', title: '当前库存', render: (row) => `${ton((row as unknown as FullMatrixRow).currentInventoryQtyTon)} 吨` },

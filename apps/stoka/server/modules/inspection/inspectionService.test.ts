@@ -76,7 +76,8 @@ describe('getFullMatrix', () => {
     expect(matrix.rows).toHaveLength(1)
 
     const row = matrix.rows[0]
-    expect(row.customerName).toBe('塔斯汀')
+    expect(row.rowKey).toBe('PROD-1::WH-SH')
+    expect(row.productName).toBe('起酥油')
     expect(row.warehouseName).toBe('上海仓')
     expect(row.earliestRiskDate).toBe('2026-06-16')
     expect(row.hasRisk).toBe(true)

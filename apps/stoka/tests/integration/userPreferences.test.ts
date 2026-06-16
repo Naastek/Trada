@@ -173,8 +173,11 @@ describe('user customer preferences', () => {
     const fullMatrix = await planner
       .get('/api/inspection/full-matrix?from=2026-06-01&to=2026-06-30&grain=week')
       .expect(200)
-    expect(fullMatrix.body.rows.map((row: { customerId: string }) => row.customerId)).toEqual(['CUST-001'])
-    const scopedMatrixRow = fullMatrix.body.rows[0]
+    expect(fullMatrix.body.rows.every((row: { productId: string }) => row.productId !== 'SKU-002')).toBe(true)
+    const scopedMatrixRow = fullMatrix.body.rows.find(
+      (row: { productId: string; warehouseId: string }) => row.productId === 'SKU-001' && row.warehouseId === 'WH-001',
+    )
+    expect(scopedMatrixRow).toBeTruthy()
     expect(Object.values(scopedMatrixRow.cells).some((cell) => Number((cell as { openAlertCount: number }).openAlertCount) > 0))
       .toBe(true)
 
