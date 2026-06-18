@@ -243,12 +243,14 @@ export function PlanOrderComparisonPanel({
   const detailCloseTimerRef = useRef<number | null>(null)
   const effectiveGrain = fallbackGrainForRange(grain, from, to)
   const detailFloating = useFloatingLayerPosition(Boolean(activeDetailRowId), detailAnchorRef, detailPopoverRef, {
-    fallbackHeight: 220,
-    fallbackWidth: 360,
+    fallbackHeight: 340,
+    fallbackWidth: 448,
     gap: 8,
+    hideWhenAnchorOutOfView: true,
     margin: 12,
     placement: 'right',
   })
+  const updateDetailFloatingPosition = detailFloating.updatePosition
 
   const customerOptions = useMemo(
     () => customers.map((customer) => ({ value: customer.id, label: customerOptionLabel(customer) })),
@@ -334,6 +336,11 @@ export function PlanOrderComparisonPanel({
     () => tableRows.find((row) => row.id === activeDetailRowId) ?? null,
     [activeDetailRowId, tableRows],
   )
+
+  useEffect(() => {
+    if (activeDetailRowId) updateDetailFloatingPosition()
+  }, [activeDetailRowId, updateDetailFloatingPosition])
+
   const summary = comparison?.summary
   const scopeCustomerLabel = scopeCustomerId
     ? customers.find((customer) => customer.id === scopeCustomerId)?.customer_name ?? scopeCustomerId
@@ -485,13 +492,7 @@ export function PlanOrderComparisonPanel({
                   className={active ? 'plan-order-order-button plan-order-order-button--active' : 'plan-order-order-button'}
                   type="button"
                   onBlur={scheduleCloseOrderDetail}
-                  onClick={(event) => {
-                    if (active) {
-                      setActiveDetailRowId(null)
-                      return
-                    }
-                    openOrderDetail(current, event.currentTarget)
-                  }}
+                  onClick={(event) => openOrderDetail(current, event.currentTarget)}
                   onFocus={(event) => openOrderDetail(current, event.currentTarget)}
                   onKeyDown={(event) => {
                     if (event.key === 'Escape') {

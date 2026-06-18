@@ -14,6 +14,7 @@ type FloatingLayerOptions = {
   fallbackWidth?: number
   fallbackHeight?: number
   matchAnchorWidth?: boolean
+  hideWhenAnchorOutOfView?: boolean
 }
 
 type FloatingLayerPosition = {
@@ -49,6 +50,45 @@ function layerSize(layer: HTMLElement | null, options: Required<Pick<FloatingLay
     height: Math.ceil(rect?.height || layer?.offsetHeight || options.fallbackHeight),
     width: Math.ceil(rect?.width || layer?.offsetWidth || options.fallbackWidth),
   }
+}
+
+function hasOverflowClip(element: HTMLElement) {
+  const style = window.getComputedStyle(element)
+  return /(auto|scroll|overlay|hidden|clip)/.test(`${style.overflow}${style.overflowX}${style.overflowY}`)
+}
+
+function isScrollable(element: HTMLElement) {
+  const style = window.getComputedStyle(element)
+  const canScrollX = /(auto|scroll|overlay)/.test(style.overflowX) && element.scrollWidth > element.clientWidth
+  const canScrollY = /(auto|scroll|overlay)/.test(style.overflowY) && element.scrollHeight > element.clientHeight
+  return canScrollX || canScrollY
+}
+
+function scrollableAncestors(element: HTMLElement) {
+  const ancestors: HTMLElement[] = []
+  let current = element.parentElement
+  while (current && current !== document.body && current !== document.documentElement) {
+    if (isScrollable(current)) ancestors.push(current)
+    current = current.parentElement
+  }
+  return ancestors
+}
+
+function rectIntersectsBoundary(rect: DOMRect, boundary: DOMRect | { top: number; right: number; bottom: number; left: number }) {
+  return rect.right > boundary.left && rect.left < boundary.right && rect.bottom > boundary.top && rect.top < boundary.bottom
+}
+
+function anchorIsVisible(anchor: HTMLElement, viewportWidth: number, viewportHeight: number) {
+  const rect = anchor.getBoundingClientRect()
+  if (rect.width === 0 || rect.height === 0) return true
+  if (!rectIntersectsBoundary(rect, { top: 0, right: viewportWidth, bottom: viewportHeight, left: 0 })) return false
+
+  let current = anchor.parentElement
+  while (current && current !== document.body && current !== document.documentElement) {
+    if (hasOverflowClip(current) && !rectIntersectsBoundary(rect, current.getBoundingClientRect())) return false
+    current = current.parentElement
+  }
+  return true
 }
 
 function sideCandidates(side: FloatingSide, rect: DOMRect, viewportWidth: number, viewportHeight: number, gap: number, margin: number) {
@@ -120,6 +160,7 @@ function computeFloatingLayerPosition(
       left: clamp(Math.round(left), margin, Math.max(margin, viewportWidth - width - margin)),
       position: 'fixed',
       top: clamp(Math.round(top), margin, Math.max(margin, viewportHeight - height - margin)),
+      visibility: options.hideWhenAnchorOutOfView && !anchorIsVisible(anchor, viewportWidth, viewportHeight) ? 'hidden' : undefined,
       width: options.matchAnchorWidth ? width : undefined,
       zIndex: TOP_LAYER_Z_INDEX,
     },
@@ -139,6 +180,7 @@ export function useFloatingLayerPosition(
   const fallbackWidth = options.fallbackWidth ?? DEFAULT_WIDTH
   const fallbackHeight = options.fallbackHeight ?? DEFAULT_HEIGHT
   const matchAnchorWidth = options.matchAnchorWidth ?? false
+  const hideWhenAnchorOutOfView = options.hideWhenAnchorOutOfView ?? false
 
   const updatePosition = useCallback(() => {
     if (!anchorRef.current || typeof window === 'undefined') return
@@ -146,11 +188,12 @@ export function useFloatingLayerPosition(
       fallbackHeight,
       fallbackWidth,
       gap,
+      hideWhenAnchorOutOfView,
       margin,
       matchAnchorWidth,
       placement,
     }))
-  }, [anchorRef, fallbackHeight, fallbackWidth, gap, layerRef, margin, matchAnchorWidth, placement])
+  }, [anchorRef, fallbackHeight, fallbackWidth, gap, hideWhenAnchorOutOfView, layerRef, margin, matchAnchorWidth, placement])
 
   useLayoutEffect(() => {
     if (!open) {
@@ -162,14 +205,39 @@ export function useFloatingLayerPosition(
 
   useEffect(() => {
     if (!open) return undefined
-    const handleViewportChange = () => updatePosition()
+    let frame = 0
+    const handleViewportChange = () => {
+      if (frame) return
+      const scheduleFrame = window.requestAnimationFrame
+        ?? ((callback: FrameRequestCallback) => window.setTimeout(() => callback(window.performance?.now() ?? Date.now()), 16))
+      frame = scheduleFrame(() => {
+        frame = 0
+        updatePosition()
+      })
+    }
+    const anchor = anchorRef.current
+    const scrollTargets = anchor ? scrollableAncestors(anchor) : []
     window.addEventListener('resize', handleViewportChange)
     window.addEventListener('scroll', handleViewportChange, true)
+    scrollTargets.forEach((target) => target.addEventListener('scroll', handleViewportChange, { passive: true }))
     return () => {
+      if (frame) {
+        const cancelFrame = window.cancelAnimationFrame ?? window.clearTimeout
+        cancelFrame(frame)
+      }
       window.removeEventListener('resize', handleViewportChange)
       window.removeEventListener('scroll', handleViewportChange, true)
+      scrollTargets.forEach((target) => target.removeEventListener('scroll', handleViewportChange))
     }
-  }, [open, updatePosition])
+  }, [anchorRef, open, updatePosition])
+
+  useEffect(() => {
+    if (!open || typeof ResizeObserver === 'undefined') return undefined
+    const observer = new ResizeObserver(() => updatePosition())
+    if (anchorRef.current) observer.observe(anchorRef.current)
+    if (layerRef.current) observer.observe(layerRef.current)
+    return () => observer.disconnect()
+  }, [anchorRef, layerRef, open, updatePosition])
 
   return {
     placement: position?.placement ?? placement,

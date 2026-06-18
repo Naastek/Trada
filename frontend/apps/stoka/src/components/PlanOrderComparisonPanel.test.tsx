@@ -143,6 +143,78 @@ describe('PlanOrderComparisonPanel', () => {
     expect(within(detail).getByText('12 吨')).toBeInTheDocument()
   })
 
+  it('repositions the order detail popover when its table scrolls', async () => {
+    render(
+      <PlanOrderComparisonPanel
+        customerId="CUST-1"
+        customers={customers}
+        products={products}
+        warehouses={warehouses}
+      />,
+    )
+
+    const trigger = await screen.findByRole('button', { name: /订单量 12 吨/ })
+    const tableWrap = trigger.closest('.table-wrap') as HTMLElement
+    Object.defineProperty(tableWrap, 'clientWidth', { value: 520, configurable: true })
+    Object.defineProperty(tableWrap, 'scrollWidth', { value: 900, configurable: true })
+    tableWrap.style.overflowX = 'auto'
+    tableWrap.getBoundingClientRect = () => ({
+      bottom: 360,
+      height: 320,
+      left: 24,
+      right: 760,
+      top: 40,
+      width: 736,
+      x: 24,
+      y: 40,
+      toJSON: () => ({}),
+    })
+
+    let triggerLeft = 120
+    trigger.getBoundingClientRect = () => ({
+      bottom: 148,
+      height: 28,
+      left: triggerLeft,
+      right: triggerLeft + 96,
+      top: 120,
+      width: 96,
+      x: triggerLeft,
+      y: 120,
+      toJSON: () => ({}),
+    })
+
+    fireEvent.mouseEnter(trigger)
+
+    const detail = await screen.findByRole('tooltip', { name: '订单量明细' })
+    await waitFor(() => {
+      expect(detail).toHaveStyle({ left: '224px' })
+    })
+
+    triggerLeft = 72
+    fireEvent.scroll(tableWrap)
+
+    await waitFor(() => {
+      expect(detail).toHaveStyle({ left: '176px' })
+    })
+  })
+
+  it('keeps the order detail popover open when a hovered order button is clicked', async () => {
+    render(
+      <PlanOrderComparisonPanel
+        customerId="CUST-1"
+        customers={customers}
+        products={products}
+        warehouses={warehouses}
+      />,
+    )
+
+    const trigger = await screen.findByRole('button', { name: /订单量 12 吨/ })
+    fireEvent.mouseEnter(trigger)
+    fireEvent.click(trigger)
+
+    expect(screen.getByRole('tooltip', { name: '订单量明细' })).toBeInTheDocument()
+  })
+
   it('can switch the comparison window to all customers', async () => {
     render(
       <PlanOrderComparisonPanel

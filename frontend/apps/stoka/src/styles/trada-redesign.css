@@ -3990,8 +3990,8 @@ textarea {
 }
 
 .plan-order-detail-popover {
-  width: min(360px, calc(100vw - 24px));
-  max-height: min(280px, calc(100vh - 24px));
+  width: min(448px, calc(100vw - 24px));
+  max-height: min(420px, calc(100vh - 24px));
   overflow: hidden;
   border: 1px solid var(--color-border-panel);
   border-radius: 8px;
@@ -4048,6 +4048,7 @@ textarea {
   color: var(--color-text-muted);
   font-size: 12px;
   line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
 .plan-order-detail-popover__header > span {
@@ -4057,12 +4058,13 @@ textarea {
 }
 
 .plan-order-detail-popover__table-wrap {
-  max-height: 206px;
+  max-height: min(336px, calc(100vh - 116px));
   overflow: auto;
 }
 
 .plan-order-detail-popover__table {
   width: 100%;
+  min-width: 400px;
   border-collapse: collapse;
   font-size: 12.5px;
 }
