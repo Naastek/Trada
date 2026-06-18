@@ -58,6 +58,12 @@ describe('Seal API', () => {
       })
       .expect(200)
 
+    const proof = await agent
+      .get(`/api/cases/${created.body.case.id}/approval-proof`)
+      .expect('content-type', /image\/png/)
+      .expect(200)
+    expect(Buffer.from(proof.body).toString()).toBe('fake-png')
+
     await agent.post(`/api/cases/${created.body.case.id}/finalize`).send().expect(400, {
       message: '请先上传合同文件',
     })

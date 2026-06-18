@@ -1,5 +1,5 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { dirname, extname } from 'node:path'
 
 import express from 'express'
 import multer from 'multer'
@@ -46,6 +46,15 @@ function fileFromRequest(request: express.Request) {
     originalName: normalizedUploadFileName(file.originalname),
     mimeType: file.mimetype,
   }
+}
+
+function imageContentType(fileName: string) {
+  const extension = extname(fileName).toLowerCase()
+  if (extension === '.jpg' || extension === '.jpeg') return 'image/jpeg'
+  if (extension === '.webp') return 'image/webp'
+  if (extension === '.gif') return 'image/gif'
+
+  return 'image/png'
 }
 
 function layersFromPayload(payload: unknown): SealLayer[] {
@@ -184,6 +193,20 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   app.post('/api/cases/:id/approval-proof', upload.single('file'), (request, response) => {
     const actor = requireActor(request as AuthenticatedRequest)
     response.json({ case: repository.setApprovalProof(stringParam(request, 'id'), fileFromRequest(request), actor) })
+  })
+
+  app.get('/api/cases/:id/approval-proof', async (request, response, next) => {
+    try {
+      requireActor(request as AuthenticatedRequest)
+      const record = repository.getCase(stringParam(request, 'id'))
+      if (!record?.approvalProofPath) {
+        throw new HttpError(404, 'OA 审批截图不存在')
+      }
+      response.setHeader('content-type', imageContentType(record.approvalProofFileName || record.approvalProofPath))
+      response.send(await readFile(record.approvalProofPath))
+    } catch (error) {
+      next(error)
+    }
   })
 
   app.post('/api/cases/:id/source-file', upload.single('file'), async (request, response, next) => {

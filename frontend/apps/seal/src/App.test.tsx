@@ -59,7 +59,7 @@ const bootstrap: BootstrapPayload = {
       operatorAuthUserId: 'auth-user-1',
       operatorUsername: 'junyu',
       operatorDisplayName: 'Junyu',
-      approvalProofFileName: '',
+      approvalProofFileName: 'SV18.png',
       sourceFileName: '',
       archivedPdfPath: '',
       pageCount: 0,
@@ -130,6 +130,9 @@ describe('Seal workspace', () => {
 
     expect(proofDropzone).toHaveTextContent('截图内容应包含整个审批流程以及上传附件文档的截图')
     expect(within(proofDropzone).getByLabelText('选择 OA 审批截图')).toBeInTheDocument()
+    const preview = within(proofDropzone).getByRole('img', { name: 'OA 审批截图预览' })
+    expect(preview).toHaveAttribute('src', '/seal/api/cases/case-1/approval-proof?v=2026-06-18T00%3A00%3A00.000Z')
+    expect(proofDropzone).toHaveTextContent('SV18.png')
   })
 
   it('shows selected layer size and rotation controls inside the PDF preview', async () => {

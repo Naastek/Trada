@@ -92,6 +92,10 @@ export function casePdfUrl(caseId: string, version: string) {
   return apiUrl(`/api/cases/${encodeURIComponent(caseId)}/pdf?v=${encodeURIComponent(version)}`)
 }
 
+export function caseApprovalProofUrl(caseId: string, version: string) {
+  return apiUrl(`/api/cases/${encodeURIComponent(caseId)}/approval-proof?v=${encodeURIComponent(version)}`)
+}
+
 export function sealedPdfUrl(caseId: string) {
   return apiUrl(`/api/cases/${encodeURIComponent(caseId)}/sealed-pdf`)
 }

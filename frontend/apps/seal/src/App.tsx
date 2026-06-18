@@ -20,6 +20,7 @@ import { Button, IconButton, TextAction } from '@trada/ui/controls'
 import { AppSwitchMenu, SidebarCollapseButton } from '@trada/ui/shell'
 
 import {
+  caseApprovalProofUrl,
   casePdfUrl,
   createCase,
   fetchBootstrap,
@@ -123,6 +124,7 @@ export default function App() {
   const selectedLayer = layers.find((layer) => layer.id === selectedLayerId) ?? null
   const selectedAsset = assets.find((asset) => asset.id === selectedAssetId) ?? selectPreferredAsset(assets, assetKind)
   const pdfUrl = activeCase?.sourceFileName ? casePdfUrl(activeCase.id, activeCase.updatedAt) : ''
+  const approvalProofUrl = activeCase?.approvalProofFileName ? caseApprovalProofUrl(activeCase.id, activeCase.updatedAt) : ''
   const filteredCases = cases.filter((record) => {
     const value = `${record.title} ${record.sealReason} ${record.operatorDisplayName} ${record.sourceFileName}`.toLowerCase()
     return value.includes(query.trim().toLowerCase())
@@ -545,7 +547,14 @@ export default function App() {
                       onChange={(event) => void uploadProofFile(event.target.files?.[0])}
                     />
                   </label>
-                  <span className="file-status">{activeCase?.approvalProofFileName || '尚未上传 OA 截图'}</span>
+                  {approvalProofUrl ? (
+                    <figure className="proof-preview">
+                      <img alt="OA 审批截图预览" src={approvalProofUrl} />
+                      <figcaption>{activeCase?.approvalProofFileName}</figcaption>
+                    </figure>
+                  ) : (
+                    <span className="file-status">尚未上传 OA 截图</span>
+                  )}
                 </div>
               </section>
 
