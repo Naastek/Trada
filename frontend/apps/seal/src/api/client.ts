@@ -1,4 +1,4 @@
-import type { SealAssetVersion, SealCaseRecord, SealLayer } from '../../shared/types'
+import type { SealAssetFolder, SealAssetVersion, SealCaseRecord, SealLayer } from '../../shared/types'
 
 function apiUrl(path: string): string {
   return path.startsWith('/seal/api') ? path : `/seal${path}`
@@ -32,6 +32,7 @@ export async function requestJson<T>(path: string, init?: RequestInit): Promise<
 }
 
 export interface BootstrapPayload {
+  assetFolders: SealAssetFolder[]
   assets: SealAssetVersion[]
   cases: SealCaseRecord[]
   currentUser: {
@@ -39,6 +40,7 @@ export interface BootstrapPayload {
     username: string
     displayName: string
     isPlatformAdmin?: boolean
+    roleLabel?: string
   }
 }
 
@@ -46,10 +48,23 @@ export function fetchBootstrap() {
   return requestJson<BootstrapPayload>('/api/bootstrap')
 }
 
+export function createAssetFolder(input: { name: string }) {
+  return requestJson<{ folder: SealAssetFolder }>('/api/asset-folders', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
 export function createCase(input: { title: string; sealReason: string; oaExternalRef?: string }) {
   return requestJson<{ case: SealCaseRecord }>('/api/cases', {
     method: 'POST',
     body: JSON.stringify(input),
+  })
+}
+
+export function deleteCase(caseId: string) {
+  return requestJson<{ deletedCaseId: string }>(`/api/cases/${encodeURIComponent(caseId)}`, {
+    method: 'DELETE',
   })
 }
 
@@ -82,11 +97,12 @@ export function finalizeCase(caseId: string) {
   })
 }
 
-export function uploadAsset(input: { file: File; kind: 'stamp' | 'signature'; name: string }) {
+export function uploadAsset(input: { file: File; folderId?: string; kind: 'stamp' | 'signature'; name: string }) {
   const formData = new FormData()
   formData.append('file', input.file)
   formData.append('kind', input.kind)
   formData.append('name', input.name)
+  formData.append('folderId', input.folderId ?? '')
 
   return requestJson<{ asset: SealAssetVersion }>('/api/assets', {
     method: 'POST',
@@ -104,7 +120,7 @@ export function replaceAssetImage(assetId: string, file: File) {
   })
 }
 
-export function updateAsset(assetId: string, input: { enabled?: boolean; name?: string }) {
+export function updateAsset(assetId: string, input: { enabled?: boolean; folderId?: string; name?: string }) {
   return requestJson<{ asset: SealAssetVersion }>(`/api/assets/${encodeURIComponent(assetId)}`, {
     method: 'PATCH',
     body: JSON.stringify(input),
@@ -112,7 +128,7 @@ export function updateAsset(assetId: string, input: { enabled?: boolean; name?: 
 }
 
 export function deleteAsset(assetId: string) {
-  return requestJson<{ asset: SealAssetVersion }>(`/api/assets/${encodeURIComponent(assetId)}`, {
+  return requestJson<{ deletedAssetId: string; deletedVersionIds: string[] }>(`/api/assets/${encodeURIComponent(assetId)}`, {
     method: 'DELETE',
   })
 }

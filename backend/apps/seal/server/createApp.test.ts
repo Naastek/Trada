@@ -237,10 +237,14 @@ describe('Seal API', () => {
     )
   })
 
-  it('lets only admins manage public stamps while preserving deleted asset versions', async () => {
+  it('lets admins organize public stamps into folders and permanently delete a stamp', async () => {
     const nonAdminApp = createApp(repository, {
       authOverride: { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' },
     })
+    await request(nonAdminApp)
+      .post('/api/asset-folders')
+      .send({ name: '普通用户公司' })
+      .expect(403, { message: '仅管理员可维护印章文件夹' })
     await request(nonAdminApp)
       .post('/api/assets')
       .field('kind', 'stamp')
@@ -255,16 +259,21 @@ describe('Seal API', () => {
       authOverride: { authUserId: 'auth-admin', username: 'admin', displayName: 'Admin', isPlatformAdmin: true },
     })
     const agent = request.agent(adminApp)
+    const folder = await agent.post('/api/asset-folders').send({ name: '万汇公司' }).expect(201)
+    expect(folder.body.folder).toEqual(expect.objectContaining({ name: '万汇公司' }))
+
     const created = await agent
       .post('/api/assets')
       .field('kind', 'stamp')
       .field('name', '合同专用章')
+      .field('folderId', folder.body.folder.id)
       .attach('file', pngBytes, {
         contentType: 'image/png',
         filename: 'stamp.png',
       })
       .expect(201)
     const assetId = created.body.asset.id
+    expect(created.body.asset.folderId).toBe(folder.body.folder.id)
 
     const renamed = await agent
       .patch(`/api/assets/${assetId}`)
@@ -272,10 +281,7 @@ describe('Seal API', () => {
       .expect(200)
     expect(renamed.body.asset.name).toBe('合同专用章 A')
     expect(renamed.body.asset.enabled).toBe(true)
-
-    const deleted = await agent.delete(`/api/assets/${assetId}`).expect(200)
-    expect(deleted.body.asset.enabled).toBe(false)
-    expect(repository.listAssetVersions([assetId])[0]).toEqual(expect.objectContaining({ enabled: false, name: '合同专用章 A' }))
+    expect(renamed.body.asset.folderId).toBe(folder.body.folder.id)
 
     const replacement = await agent
       .post(`/api/assets/${assetId}/replacement`)
@@ -289,12 +295,22 @@ describe('Seal API', () => {
     expect(replacement.body.asset.assetId).toBe(created.body.asset.assetId)
     expect(replacement.body.asset.enabled).toBe(true)
     expect(replacement.body.asset.name).toBe('合同专用章 A')
+    expect(replacement.body.asset.folderId).toBe(folder.body.folder.id)
     expect(repository.listAssetVersions([assetId])[0]).toEqual(expect.objectContaining({ enabled: false, name: '合同专用章 A' }))
+
+    const deleted = await agent.delete(`/api/assets/${replacement.body.asset.id}`).expect(200)
+    expect(deleted.body).toEqual({
+      deletedAssetId: created.body.asset.assetId,
+      deletedVersionIds: expect.arrayContaining([assetId, replacement.body.asset.id]),
+    })
+    expect(repository.listAssetVersions([assetId, replacement.body.asset.id])).toEqual([])
+    expect(repository.listAssets({ authUserId: 'auth-admin', username: 'admin', displayName: 'Admin', isPlatformAdmin: true })).toEqual([])
     expect(repository.listAuditLogs()).toEqual(
       expect.arrayContaining([
+        expect.objectContaining({ action: 'asset_folder_created', actorAuthUserId: 'auth-admin' }),
         expect.objectContaining({ action: 'asset_updated', actorAuthUserId: 'auth-admin' }),
-        expect.objectContaining({ action: 'asset_deleted', actorAuthUserId: 'auth-admin' }),
         expect.objectContaining({ action: 'asset_image_replaced', actorAuthUserId: 'auth-admin' }),
+        expect.objectContaining({ action: 'asset_permanently_deleted', actorAuthUserId: 'auth-admin' }),
       ]),
     )
   })

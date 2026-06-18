@@ -115,6 +115,7 @@ function publicAsset(asset: SealAssetVersion) {
     assetId: asset.assetId,
     kind: asset.kind,
     name: asset.name,
+    folderId: asset.folderId,
     ownerAuthUserId: asset.ownerAuthUserId,
     imageHash: asset.imageHash,
     widthPx: asset.widthPx,
@@ -167,6 +168,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     const actor = requireActor(request as AuthenticatedRequest)
     response.json({
       currentUser: actor,
+      assetFolders: repository.listAssetFolders(actor),
       assets: repository.listAssets(actor).map(publicAsset),
       cases: repository.listCases({}, actor),
     })
@@ -188,6 +190,11 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   app.post('/api/cases', (request, response) => {
     const actor = requireActor(request as AuthenticatedRequest)
     response.status(201).json({ case: repository.createCase(request.body, actor) })
+  })
+
+  app.delete('/api/cases/:id', (request, response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    response.json(repository.deleteCase(stringParam(request, 'id'), actor))
   })
 
   app.post('/api/cases/:id/approval-proof', upload.single('file'), (request, response) => {
@@ -308,12 +315,23 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     response.json({ assets: repository.listAssets(requireActor(request as AuthenticatedRequest)).map(publicAsset) })
   })
 
+  app.get('/api/asset-folders', (request, response) => {
+    response.json({ folders: repository.listAssetFolders(requireActor(request as AuthenticatedRequest)) })
+  })
+
+  app.post('/api/asset-folders', (request, response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    const body = request.body as { name?: unknown }
+    response.status(201).json({ folder: repository.createAssetFolder({ name: typeof body.name === 'string' ? body.name : '' }, actor) })
+  })
+
   app.post('/api/assets', upload.single('file'), async (request, response, next) => {
     try {
       const actor = requireActor(request as AuthenticatedRequest)
       const kind = request.body.kind === 'signature' ? 'signature' : 'stamp'
       const name = typeof request.body.name === 'string' ? request.body.name : ''
-      const asset = await repository.createAsset({ ...fileFromRequest(request), kind, name }, actor)
+      const folderId = typeof request.body.folderId === 'string' ? request.body.folderId : ''
+      const asset = await repository.createAsset({ ...fileFromRequest(request), folderId, kind, name }, actor)
       response.status(201).json({ asset: publicAsset(asset) })
     } catch (error) {
       next(error)
@@ -346,13 +364,14 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
 
   app.patch('/api/assets/:id', (request, response) => {
     const actor = requireActor(request as AuthenticatedRequest)
-    const body = request.body as { enabled?: unknown; name?: unknown }
+    const body = request.body as { enabled?: unknown; folderId?: unknown; name?: unknown }
     response.json({
       asset: publicAsset(
         repository.updateAsset(
           stringParam(request, 'id'),
           {
             enabled: typeof body.enabled === 'boolean' ? body.enabled : undefined,
+            folderId: typeof body.folderId === 'string' ? body.folderId : undefined,
             name: typeof body.name === 'string' ? body.name : undefined,
           },
           actor,
@@ -363,7 +382,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
 
   app.delete('/api/assets/:id', (request, response) => {
     const actor = requireActor(request as AuthenticatedRequest)
-    response.json({ asset: publicAsset(repository.deleteAsset(stringParam(request, 'id'), actor)) })
+    response.json(repository.deleteAsset(stringParam(request, 'id'), actor))
   })
 
   app.use('/api', (_request, response) => {

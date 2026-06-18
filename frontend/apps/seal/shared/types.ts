@@ -38,11 +38,19 @@ export interface SealAssetVersion {
   assetId: string
   kind: SealAssetKind
   name: string
+  folderId: string
   ownerAuthUserId: string
   imageHash: string
   widthPx: number
   heightPx: number
   enabled: boolean
+  createdAt: string
+}
+
+export interface SealAssetFolder {
+  id: string
+  kind: Extract<SealAssetKind, 'stamp'>
+  name: string
   createdAt: string
 }
 

@@ -30,6 +30,7 @@ const assets: SealAssetVersion[] = [
     assetId: 'asset-stamp',
     kind: 'stamp',
     name: '合同专用章',
+    folderId: '',
     ownerAuthUserId: '',
     imageHash: 'hash',
     widthPx: 240,

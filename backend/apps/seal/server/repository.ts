@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite'
 import sharp from 'sharp'
 
 import type {
+  SealAssetFolder,
   ProvisionPlatformUserProfileInput,
   SealAssetKind,
   SealAssetVersion,
@@ -25,6 +26,7 @@ export interface Repository {
   provisionPlatformUserProfile(authUserId: string, input: ProvisionPlatformUserProfileInput): SealProfile
   getProfileByAuthUserId(authUserId: string): SealProfile | null
   createCase(input: SealCaseInput, actor: SealActor): SealCaseRecord
+  deleteCase(caseId: string, actor: SealActor): { deletedCaseId: string }
   listCases(input?: { query?: string; status?: string }, actor?: SealActor): SealCaseRecord[]
   getCase(caseId: string): SealCaseRecord | null
   setApprovalProof(caseId: string, file: StoredFileInput, actor: SealActor): SealCaseRecord
@@ -33,12 +35,14 @@ export interface Repository {
   clearSourceFile(caseId: string, actor: SealActor): SealCaseRecord
   setLayers(caseId: string, layers: SealLayer[], actor: SealActor): SealCaseRecord
   finalizeCase(caseId: string, archivedPdfPath: string, actor: SealActor): SealCaseRecord
+  createAssetFolder(input: CreateAssetFolderInput, actor: SealActor): SealAssetFolder
+  listAssetFolders(actor: SealActor): SealAssetFolder[]
   createAsset(input: CreateAssetInput, actor: SealActor): Promise<SealAssetVersion>
   replaceAssetImage(id: string, input: StoredFileInput, actor: SealActor): Promise<SealAssetVersion>
   listAssets(actor: SealActor): SealAssetVersion[]
   setAssetEnabled(id: string, enabled: boolean, actor: SealActor): SealAssetVersion
   updateAsset(id: string, input: UpdateAssetInput, actor: SealActor): SealAssetVersion
-  deleteAsset(id: string, actor: SealActor): SealAssetVersion
+  deleteAsset(id: string, actor: SealActor): DeleteAssetResult
   listAssetVersions(ids: string[]): SealAssetVersion[]
   listAuditLogs(): SealAuditLog[]
   casePdfBytes(caseId: string): Promise<Buffer>
@@ -56,6 +60,7 @@ export interface SealActor {
   username: string
   displayName: string
   isPlatformAdmin?: boolean
+  roleLabel?: string
 }
 
 export interface StoredFileInput {
@@ -67,11 +72,22 @@ export interface StoredFileInput {
 export interface CreateAssetInput extends StoredFileInput {
   kind: SealAssetKind
   name: string
+  folderId?: string
+}
+
+export interface CreateAssetFolderInput {
+  name?: string
 }
 
 export interface UpdateAssetInput {
   enabled?: boolean
+  folderId?: string
   name?: string
+}
+
+export interface DeleteAssetResult {
+  deletedAssetId: string
+  deletedVersionIds: string[]
 }
 
 interface CaseRow {
@@ -103,12 +119,20 @@ interface AssetRow {
   asset_id: string
   kind: string
   name: string
+  folder_id: string
   owner_auth_user_id: string
   image_path: string
   image_hash: string
   width_px: number
   height_px: number
   enabled: number
+  created_at: string
+}
+
+interface AssetFolderRow {
+  id: string
+  kind: string
+  name: string
   created_at: string
 }
 
@@ -183,6 +207,7 @@ function ensureSchema(db: DatabaseSync) {
       asset_id text not null,
       kind text not null,
       name text not null,
+      folder_id text not null default '',
       owner_auth_user_id text not null,
       image_path text not null,
       image_hash text not null,
@@ -191,6 +216,16 @@ function ensureSchema(db: DatabaseSync) {
       enabled integer not null default 1,
       created_at text not null
     );
+
+    create table if not exists seal_asset_folders (
+      id text primary key,
+      kind text not null,
+      name text not null,
+      created_at text not null
+    );
+
+    create unique index if not exists seal_asset_folders_kind_name_unique
+      on seal_asset_folders(kind, name);
 
     create table if not exists seal_audit_logs (
       id text primary key,
@@ -203,6 +238,15 @@ function ensureSchema(db: DatabaseSync) {
       created_at text not null
     );
   `)
+
+  ensureColumn(db, 'seal_asset_versions', 'folder_id', `alter table seal_asset_versions add column folder_id text not null default ''`)
+}
+
+function ensureColumn(db: DatabaseSync, table: string, column: string, statement: string) {
+  const rows = db.prepare(`pragma table_info(${table})`).all() as Array<{ name: string }>
+  if (!rows.some((row) => row.name === column)) {
+    db.exec(statement)
+  }
 }
 
 function safeFileName(value: string): string {
@@ -263,12 +307,22 @@ function mapAsset(row: AssetRow): SealAssetVersion {
     assetId: row.asset_id,
     kind: row.kind === 'signature' ? 'signature' : 'stamp',
     name: row.name,
+    folderId: row.folder_id,
     ownerAuthUserId: row.owner_auth_user_id,
     imagePath: row.image_path,
     imageHash: row.image_hash,
     widthPx: row.width_px,
     heightPx: row.height_px,
     enabled: row.enabled === 1,
+    createdAt: row.created_at,
+  }
+}
+
+function mapAssetFolder(row: AssetFolderRow): SealAssetFolder {
+  return {
+    id: row.id,
+    kind: 'stamp',
+    name: row.name,
     createdAt: row.created_at,
   }
 }
@@ -314,6 +368,21 @@ function assertCanMaintainAsset(asset: SealAssetVersion, actor: SealActor) {
   if (asset.kind === 'signature' && asset.ownerAuthUserId !== actor.authUserId) {
     throw new HttpError(403, '无权维护其他用户的签名')
   }
+}
+
+function assertCanMaintainAssetFolder(actor: SealActor) {
+  if (!actor.isPlatformAdmin) {
+    throw new HttpError(403, '仅管理员可维护印章文件夹')
+  }
+}
+
+function normalizeAssetFolderName(value: unknown) {
+  const name = typeof value === 'string' ? value.trim() : ''
+  if (!name) {
+    throw new HttpError(400, '文件夹名称不能为空')
+  }
+
+  return name.slice(0, 80)
 }
 
 function assertSupportedAssetImage(input: StoredFileInput) {
@@ -432,6 +501,27 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
     rmSync(path, { force: true })
   }
 
+  function getAssetFolder(folderId: string): SealAssetFolder | null {
+    const id = folderId.trim()
+    if (!id) return null
+    const row = db.prepare('select * from seal_asset_folders where id = ?').get(id) as AssetFolderRow | undefined
+
+    return row ? mapAssetFolder(row) : null
+  }
+
+  function normalizedAssetFolderId(kind: SealAssetKind, folderId: string | undefined) {
+    if (kind !== 'stamp') return ''
+
+    const id = folderId?.trim() ?? ''
+    if (!id) return ''
+    const folder = getAssetFolder(id)
+    if (!folder) {
+      throw new HttpError(400, '印章文件夹不存在')
+    }
+
+    return folder.id
+  }
+
   return {
     close() {
       db.close()
@@ -510,6 +600,26 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
       recordAuditLog(id, actor, 'case_created', { title: record.title })
 
       return record
+    },
+    deleteCase(caseId, actor) {
+      const record = requireCase(caseId)
+      if (record.status === 'archived') {
+        throw new HttpError(409, '正式归档记录不能删除')
+      }
+
+      removeStoredPath(record.approvalProofPath)
+      removeStoredPath(record.sourceFilePath)
+      removeStoredPath(record.normalizedPdfPath)
+      removeStoredPath(record.archivedPdfPath)
+      db.prepare('delete from seal_cases_fts where case_id = ?').run(record.id)
+      db.prepare('delete from seal_cases where id = ?').run(record.id)
+      recordAuditLog(record.id, actor, 'case_deleted', {
+        sourceFileName: record.sourceFileName,
+        status: record.status,
+        title: record.title,
+      })
+
+      return { deletedCaseId: record.id }
     },
     listCases(input = {}) {
       const status = input.status?.trim()
@@ -689,6 +799,41 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
 
       return updated
     },
+    createAssetFolder(input, actor) {
+      assertCanMaintainAssetFolder(actor)
+      const name = normalizeAssetFolderName(input.name)
+      const existing = db.prepare('select * from seal_asset_folders where kind = ? and name = ?').get('stamp', name) as AssetFolderRow | undefined
+      if (existing) {
+        throw new HttpError(409, '文件夹名称已存在')
+      }
+
+      const id = createId('asset-folder')
+      const timestamp = nowIso()
+      db.prepare(
+        `insert into seal_asset_folders(id, kind, name, created_at)
+         values(?, 'stamp', ?, ?)`,
+      ).run(id, name, timestamp)
+
+      const folder = getAssetFolder(id)
+      if (!folder) {
+        throw new HttpError(500, '印章文件夹创建失败')
+      }
+      recordAuditLog('', actor, 'asset_folder_created', { id: folder.id, name: folder.name })
+
+      return folder
+    },
+    listAssetFolders() {
+      const rows = db
+        .prepare(
+          `select *
+           from seal_asset_folders
+           where kind = 'stamp'
+           order by name asc, created_at asc`,
+        )
+        .all() as unknown as AssetFolderRow[]
+
+      return rows.map(mapAssetFolder)
+    },
     async createAsset(input, actor) {
       if (input.kind === 'stamp' && !actor.isPlatformAdmin) {
         throw new HttpError(403, '仅管理员可维护公共印章')
@@ -697,6 +842,7 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
         throw new HttpError(400, '签名名称不能为空')
       }
 
+      const folderId = normalizedAssetFolderId(input.kind, input.folderId)
       const image = await normalizeAssetImage(input)
       const id = createId('asset-version')
       const assetId = createId('asset')
@@ -707,13 +853,14 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
       await writeFile(path, image.png)
       db.prepare(
         `insert into seal_asset_versions(
-           id, asset_id, kind, name, owner_auth_user_id, image_path, image_hash, width_px, height_px, enabled, created_at
-         ) values(?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+           id, asset_id, kind, name, folder_id, owner_auth_user_id, image_path, image_hash, width_px, height_px, enabled, created_at
+         ) values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
       ).run(
         id,
         assetId,
         input.kind,
         input.name.trim(),
+        folderId,
         input.kind === 'signature' ? actor.authUserId : '',
         path,
         image.imageHash,
@@ -723,7 +870,7 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
       )
 
       const asset = this.listAssetVersions([id])[0]
-      recordAuditLog('', actor, 'asset_created', { kind: asset.kind, name: asset.name })
+      recordAuditLog('', actor, 'asset_created', { folderId: asset.folderId, kind: asset.kind, name: asset.name })
 
       return asset
     },
@@ -744,13 +891,14 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
       db.prepare('update seal_asset_versions set enabled = 0 where id = ?').run(id)
       db.prepare(
         `insert into seal_asset_versions(
-           id, asset_id, kind, name, owner_auth_user_id, image_path, image_hash, width_px, height_px, enabled, created_at
-         ) values(?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+           id, asset_id, kind, name, folder_id, owner_auth_user_id, image_path, image_hash, width_px, height_px, enabled, created_at
+         ) values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
       ).run(
         nextId,
         existing.assetId,
         existing.kind,
         existing.name,
+        existing.folderId,
         existing.ownerAuthUserId,
         path,
         image.imageHash,
@@ -762,6 +910,7 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
       const asset = this.listAssetVersions([nextId])[0]
       recordAuditLog('', actor, 'asset_image_replaced', {
         assetId: existing.assetId,
+        folderId: existing.folderId,
         kind: existing.kind,
         name: existing.name,
         nextVersionId: asset.id,
@@ -798,9 +947,11 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
         throw new HttpError(400, existing.kind === 'stamp' ? '印章名称不能为空' : '签名名称不能为空')
       }
       const nextEnabled = input.enabled ?? existing.enabled
+      const nextFolderId = input.folderId === undefined ? existing.folderId : normalizedAssetFolderId(existing.kind, input.folderId)
 
-      db.prepare('update seal_asset_versions set name = ?, enabled = ? where id = ?').run(
+      db.prepare('update seal_asset_versions set name = ?, folder_id = ?, enabled = ? where id = ?').run(
         nextName,
+        nextFolderId,
         nextEnabled ? 1 : 0,
         id,
       )
@@ -809,8 +960,10 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
         id,
         assetId: updated.assetId,
         enabled: updated.enabled,
+        folderId: updated.folderId,
         kind: updated.kind,
         name: updated.name,
+        previousFolderId: existing.folderId,
         previousName: existing.name,
       })
 
@@ -823,16 +976,25 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
       }
       assertCanMaintainAsset(existing, actor)
 
-      db.prepare('update seal_asset_versions set enabled = 0 where id = ?').run(id)
-      const updated = this.listAssetVersions([id])[0]
-      recordAuditLog('', actor, 'asset_deleted', {
-        id,
+      const rows = db.prepare('select * from seal_asset_versions where asset_id = ?').all(existing.assetId) as unknown as AssetRow[]
+      const deletedVersionIds = rows.map((row) => row.id)
+      db.prepare('delete from seal_asset_versions where asset_id = ?').run(existing.assetId)
+      for (const row of rows) {
+        removeStoredPath(row.image_path)
+      }
+
+      recordAuditLog('', actor, 'asset_permanently_deleted', {
         assetId: existing.assetId,
+        deletedVersionIds,
+        folderId: existing.folderId,
         kind: existing.kind,
         name: existing.name,
       })
 
-      return updated
+      return {
+        deletedAssetId: existing.assetId,
+        deletedVersionIds,
+      }
     },
     listAssetVersions(ids) {
       const normalized = ids.map((id) => id.trim()).filter(Boolean)

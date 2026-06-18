@@ -24,12 +24,21 @@ const bootstrap: BootstrapPayload = {
     displayName: 'Junyu',
     isPlatformAdmin: true,
   },
+  assetFolders: [
+    {
+      id: 'folder-wanhui',
+      kind: 'stamp',
+      name: '万汇公司',
+      createdAt: '2026-06-18T00:00:00.000Z',
+    },
+  ],
   assets: [
     {
       id: 'asset-version-stamp',
       assetId: 'asset-stamp',
       kind: 'stamp',
       name: '合同专用章',
+      folderId: 'folder-wanhui',
       ownerAuthUserId: '',
       imageHash: 'hash-stamp',
       widthPx: 240,
@@ -42,6 +51,7 @@ const bootstrap: BootstrapPayload = {
       assetId: 'asset-signature',
       kind: 'signature',
       name: '测试签名',
+      folderId: '',
       ownerAuthUserId: 'auth-user-1',
       imageHash: 'hash-signature',
       widthPx: 260,
@@ -123,6 +133,25 @@ describe('Seal workspace', () => {
     expect(within(sidePanel).getByRole('button', { name: '放置签名' })).toHaveAttribute('draggable', 'true')
     expect(within(sidePanel).getByRole('button', { name: '日期' })).toHaveAttribute('draggable', 'true')
     expect(screen.queryByLabelText('OA 流程号')).not.toBeInTheDocument()
+  })
+
+  it('uses the PassAuth module role label in the sidebar footer when present', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({
+      ...bootstrap,
+      currentUser: {
+        ...bootstrap.currentUser,
+        roleLabel: '用印管理员',
+      },
+    })))
+
+    const { container } = render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '客户年度采购协议' })).toBeInTheDocument()
+
+    const footer = container.querySelector('.sidebar-footer')
+    expect(footer).not.toBeNull()
+    expect(within(footer as HTMLElement).getByText('用印管理员')).toBeInTheDocument()
+    expect(within(footer as HTMLElement).queryByText('平台管理员 · 公共印章维护')).not.toBeInTheDocument()
   })
 
   it('supports paste upload for OA approval screenshots and keeps click upload', async () => {
@@ -305,14 +334,93 @@ describe('Seal workspace', () => {
     expect(await screen.findByText('尚未上传 OA 截图')).toBeInTheDocument()
   })
 
-  it('lets admins rename, delete image, and paste a replacement for stamp assets', async () => {
+  it('uses stamp library actions for folders, stamp creation, and permanent deletion', async () => {
+    const createdFolder = {
+      id: 'folder-yatai',
+      kind: 'stamp',
+      name: '亚太公司',
+      createdAt: '2026-06-18T00:02:00.000Z',
+    }
+    const createdStamp = {
+      ...bootstrap.assets[0],
+      id: 'asset-version-yatai',
+      assetId: 'asset-yatai',
+      folderId: createdFolder.id,
+      name: '亚太合同章',
+      imageHash: 'hash-yatai',
+      createdAt: '2026-06-18T00:03:00.000Z',
+    }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      if (path.endsWith('/api/bootstrap')) {
+        return jsonResponse(bootstrap)
+      }
+      if (path.endsWith('/api/asset-folders') && init?.method === 'POST') {
+        return jsonResponse({ folder: createdFolder }, 201)
+      }
+      if (path.endsWith('/api/assets') && init?.method === 'POST') {
+        return jsonResponse({ asset: createdStamp }, 201)
+      }
+      if (path.endsWith('/api/assets/asset-version-stamp') && init?.method === 'DELETE') {
+        return jsonResponse({ deletedAssetId: 'asset-stamp', deletedVersionIds: ['asset-version-stamp'] })
+      }
+
+      return jsonResponse({ message: 'unexpected request' }, 500)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    render(<App />)
+
+    await screen.findByRole('heading', { name: '客户年度采购协议' })
+    fireEvent.click(screen.getByRole('button', { name: '印章库' }))
+
+    expect(await screen.findByRole('button', { name: '新增印章' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '新增文件夹' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '新建用印' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /正式提交并归档/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '上传素材' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '新增文件夹' }))
+    fireEvent.change(await screen.findByLabelText('文件夹名称'), { target: { value: '亚太公司' } })
+    fireEvent.click(screen.getByRole('button', { name: '创建文件夹' }))
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/seal/api/asset-folders',
+        expect.objectContaining({ method: 'POST', body: JSON.stringify({ name: '亚太公司' }) }),
+      ),
+    )
+    expect(await screen.findByRole('button', { name: /亚太公司/ })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '新增印章' }))
+    fireEvent.change(await screen.findByLabelText('印章名称'), { target: { value: '亚太合同章' } })
+    fireEvent.change(screen.getByLabelText('所属文件夹'), { target: { value: 'folder-yatai' } })
+    fireEvent.change(screen.getByLabelText('上传印章图片'), {
+      target: { files: [new File(['stamp'], 'stamp.png', { type: 'image/png' })] },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '保存印章' }))
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/seal/api/assets',
+        expect.objectContaining({ method: 'POST', body: expect.any(FormData) }),
+      ),
+    )
+    expect(await screen.findByText('亚太合同章')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /万汇公司/ }))
+    fireEvent.click(screen.getByRole('button', { name: '删除 合同专用章' }))
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/seal/api/assets/asset-version-stamp',
+        expect.objectContaining({ method: 'DELETE' }),
+      ),
+    )
+    expect(screen.queryByText('合同专用章')).not.toBeInTheDocument()
+  })
+
+  it('lets admins rename and paste a replacement for stamp assets', async () => {
     const renamedAsset = {
       ...bootstrap.assets[0],
       name: '合同章 A',
-    }
-    const deletedAsset = {
-      ...renamedAsset,
-      enabled: false,
     }
     const replacementAsset = {
       ...renamedAsset,
@@ -327,9 +435,6 @@ describe('Seal workspace', () => {
       }
       if (path.endsWith('/api/assets/asset-version-stamp') && init?.method === 'PATCH') {
         return jsonResponse({ asset: renamedAsset })
-      }
-      if (path.endsWith('/api/assets/asset-version-stamp') && init?.method === 'DELETE') {
-        return jsonResponse({ asset: deletedAsset })
       }
       if (path.endsWith('/api/assets/asset-version-stamp/replacement') && init?.method === 'POST') {
         return jsonResponse({ asset: replacementAsset })
@@ -356,16 +461,6 @@ describe('Seal workspace', () => {
     expect(await screen.findByText('合同章 A')).toBeInTheDocument()
 
     fireEvent.click(screen.getByLabelText('合同章 A 素材卡片'))
-    fireEvent.click(screen.getByRole('button', { name: '删除 合同章 A 图片' }))
-    await waitFor(() =>
-      expect(fetchMock).toHaveBeenCalledWith(
-        '/seal/api/assets/asset-version-stamp',
-        expect.objectContaining({ method: 'DELETE' }),
-      ),
-    )
-    expect(await screen.findByText(/图片已删除/)).toBeInTheDocument()
-    expect(screen.getByText('粘贴新图片')).toBeInTheDocument()
-
     fireEvent.paste(screen.getByLabelText('合同章 A 素材卡片'), {
       clipboardData: {
         items: [
@@ -405,8 +500,9 @@ describe('Seal workspace', () => {
     await screen.findByRole('heading', { name: '客户年度采购协议' })
     fireEvent.click(screen.getByRole('button', { name: '印章库' }))
 
-    expect(await screen.findByText('公共印章只能由管理员添加、编辑和删除。')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '上传公共印章图片' })).not.toBeInTheDocument()
+    expect(await screen.findByText('公共印章和印章文件夹只能由管理员添加、编辑和删除。')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '新增印章' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '新增文件夹' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: '编辑 合同专用章' })).not.toBeInTheDocument()
     expect(screen.getByText('仅管理员可管理')).toBeInTheDocument()
   })

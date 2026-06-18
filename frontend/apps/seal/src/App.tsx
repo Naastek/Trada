@@ -13,6 +13,7 @@ import {
   ClipboardPaste,
   FileSignature,
   FileText,
+  FolderPlus,
   Inbox,
   LogOut,
   PanelLeft,
@@ -34,7 +35,9 @@ import {
   assetImageUrl,
   casePdfUrl,
   createCase,
+  createAssetFolder,
   deleteAsset,
+  deleteCase,
   deleteCaseFile,
   fetchBootstrap,
   finalizeCase,
@@ -47,7 +50,7 @@ import {
   type BootstrapPayload,
 } from './api/client'
 import { PdfWorkspace, type PdfWorkspaceDropInput, type PdfWorkspaceDropTool } from './components/PdfWorkspace'
-import type { SealAssetVersion, SealCaseRecord, SealLayer } from '../shared/types'
+import type { SealAssetFolder, SealAssetVersion, SealCaseRecord, SealLayer } from '../shared/types'
 import {
   createConsecutiveSealLayers,
   createDateLayer,
@@ -62,6 +65,8 @@ const APP_SWITCH_OPTIONS = appSwitchOptionsFor('seal')
 const DEFAULT_PAGE_SIZE: PageSizeMillimeters = { widthMm: 210, heightMm: 297 }
 const DEFAULT_DRAFT_REASON = '待填写用印事由'
 const DEFAULT_DRAFT_TITLE = '未命名用印草稿'
+const ALL_STAMP_FOLDER_ID = 'all-stamps'
+const UNFILED_STAMP_FOLDER_ID = 'unfiled-stamps'
 
 function todayText() {
   const date = new Date()
@@ -139,8 +144,10 @@ function fileFromInput(event: ChangeEvent<HTMLInputElement>) {
   return file
 }
 
-function assetTypeLabel(asset: Pick<SealAssetVersion, 'kind'>) {
-  return asset.kind === 'stamp' ? '印章' : '签名'
+function assetFolderLabel(asset: Pick<SealAssetVersion, 'folderId'>, folders: SealAssetFolder[]) {
+  if (!asset.folderId) return '未分类'
+
+  return folders.find((folder) => folder.id === asset.folderId)?.name ?? '未知文件夹'
 }
 
 function assetVersionTime(asset: SealAssetVersion) {
@@ -201,6 +208,9 @@ function canManageAsset(asset: SealAssetVersion, currentUser: BootstrapPayload['
 }
 
 function permissionSummary(currentUser: BootstrapPayload['currentUser']) {
+  const roleLabel = currentUser.roleLabel?.trim()
+  if (roleLabel) return roleLabel
+
   return currentUser.isPlatformAdmin ? '平台管理员 · 公共印章维护' : 'Seal 用户 · 签名维护'
 }
 
@@ -208,8 +218,8 @@ export default function App() {
   const [bootstrap, setBootstrap] = useState<BootstrapPayload | null>(null)
   const [activeView, setActiveView] = useState<ViewKey>('workbench')
   const [activeCaseId, setActiveCaseId] = useState('')
+  const [assetDialog, setAssetDialog] = useState<'folder' | 'stamp' | ''>('')
   const [assetKind, setAssetKind] = useState<SealAssetVersion['kind']>('stamp')
-  const [assetName, setAssetName] = useState('')
   const [caseForm, setCaseForm] = useState({ sealReason: '' })
   const [editingAssetId, setEditingAssetId] = useState('')
   const [editingAssetName, setEditingAssetName] = useState('')
@@ -218,10 +228,15 @@ export default function App() {
   const [isLoading, setIsLoading] = useState(true)
   const [isSaving, setIsSaving] = useState(false)
   const [layers, setLayers] = useState<SealLayer[]>([])
+  const [newFolderName, setNewFolderName] = useState('')
+  const [newStampFile, setNewStampFile] = useState<File | null>(null)
+  const [newStampFolderId, setNewStampFolderId] = useState('')
+  const [newStampName, setNewStampName] = useState('')
   const [pageSizes, setPageSizes] = useState<PageSizeMillimeters[]>([])
   const [query, setQuery] = useState('')
   const [selectedAssetId, setSelectedAssetId] = useState('')
   const [selectedLibraryAssetId, setSelectedLibraryAssetId] = useState('')
+  const [selectedStampFolderId, setSelectedStampFolderId] = useState(ALL_STAMP_FOLDER_ID)
   const [selectedLayerId, setSelectedLayerId] = useState<string | null>(null)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
 
@@ -229,8 +244,31 @@ export default function App() {
   const draftCases = useMemo(() => cases.filter((record) => record.status !== 'archived'), [cases])
   const archivedCases = useMemo(() => cases.filter((record) => record.status === 'archived'), [cases])
   const assets = useMemo(() => bootstrap?.assets ?? [], [bootstrap?.assets])
+  const assetFolders = useMemo(
+    () => [...(bootstrap?.assetFolders ?? [])].sort((left, right) => left.name.localeCompare(right.name, 'zh-Hans-CN')),
+    [bootstrap?.assetFolders],
+  )
   const libraryAssets = useMemo(() => latestAssetRecords(assets), [assets])
+  const stampLibraryAssets = useMemo(() => libraryAssets.filter((asset) => asset.kind === 'stamp'), [libraryAssets])
+  const visibleStampLibraryAssets = useMemo(() => {
+    if (selectedStampFolderId === UNFILED_STAMP_FOLDER_ID) {
+      return stampLibraryAssets.filter((asset) => !asset.folderId)
+    }
+    if (selectedStampFolderId !== ALL_STAMP_FOLDER_ID) {
+      return stampLibraryAssets.filter((asset) => asset.folderId === selectedStampFolderId)
+    }
+
+    return stampLibraryAssets
+  }, [selectedStampFolderId, stampLibraryAssets])
   const enabledAssets = useMemo(() => assets.filter((asset) => asset.enabled), [assets])
+  const stampFolderCounts = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const asset of stampLibraryAssets) {
+      counts.set(asset.folderId || UNFILED_STAMP_FOLDER_ID, (counts.get(asset.folderId || UNFILED_STAMP_FOLDER_ID) ?? 0) + 1)
+    }
+
+    return counts
+  }, [stampLibraryAssets])
   const activeCase = cases.find((record) => record.id === activeCaseId) ?? null
   const selectedLayer = layers.find((layer) => layer.id === selectedLayerId) ?? null
   const selectedAsset = enabledAssets.find((asset) => asset.id === selectedAssetId) ?? selectPreferredAsset(enabledAssets, assetKind)
@@ -280,14 +318,22 @@ export default function App() {
 
   useEffect(() => {
     if (activeView !== 'assets') return
-    if (!libraryAssets[0]) {
+    if (
+      selectedStampFolderId !== ALL_STAMP_FOLDER_ID &&
+      selectedStampFolderId !== UNFILED_STAMP_FOLDER_ID &&
+      !assetFolders.some((folder) => folder.id === selectedStampFolderId)
+    ) {
+      setSelectedStampFolderId(ALL_STAMP_FOLDER_ID)
+      return
+    }
+    if (!visibleStampLibraryAssets[0]) {
       setSelectedLibraryAssetId('')
       return
     }
-    if (!selectedLibraryAssetId || !libraryAssets.some((asset) => asset.id === selectedLibraryAssetId)) {
-      setSelectedLibraryAssetId(libraryAssets[0].id)
+    if (!selectedLibraryAssetId || !visibleStampLibraryAssets.some((asset) => asset.id === selectedLibraryAssetId)) {
+      setSelectedLibraryAssetId(visibleStampLibraryAssets[0].id)
     }
-  }, [activeView, libraryAssets, selectedLibraryAssetId])
+  }, [activeView, assetFolders, selectedLibraryAssetId, selectedStampFolderId, visibleStampLibraryAssets])
 
   function replaceCase(record: SealCaseRecord) {
     setBootstrap((current) =>
@@ -300,6 +346,24 @@ export default function App() {
     )
     setIsNewDraftMode(false)
     setActiveCaseId(record.id)
+  }
+
+  function removeCase(deletedCaseId: string) {
+    setBootstrap((current) =>
+      current
+        ? {
+            ...current,
+            cases: current.cases.filter((record) => record.id !== deletedCaseId),
+          }
+        : current,
+    )
+    if (activeCaseId === deletedCaseId) {
+      setActiveCaseId('')
+      setIsNewDraftMode(true)
+      setLayers([])
+      setPageSizes([])
+      setSelectedLayerId(null)
+    }
   }
 
   function startNewDraft() {
@@ -457,6 +521,23 @@ export default function App() {
     }
   }
 
+  async function deleteDraftCase(record: SealCaseRecord) {
+    const displayTitle = caseDisplayTitle(record)
+    const confirmed = window.confirm(`确认删除草稿「${displayTitle}」？删除后会清除该草稿的上传文件和图层，正式归档记录不会受影响。`)
+    if (!confirmed) return
+
+    setIsSaving(true)
+    setError('')
+    try {
+      const response = await deleteCase(record.id)
+      removeCase(response.deletedCaseId)
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : '草稿删除失败')
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
   async function saveCurrentLayers() {
     if (!activeCase) return
     setIsSaving(true)
@@ -487,16 +568,81 @@ export default function App() {
     }
   }
 
-  async function submitAsset(file: File | undefined) {
-    if (!file) return
-    if (assetKind === 'stamp' && !bootstrap?.currentUser.isPlatformAdmin) {
-      setError('公共印章只能由管理员添加')
+  function closeAssetDialog() {
+    setAssetDialog('')
+    setNewFolderName('')
+    setNewStampFile(null)
+    setNewStampFolderId('')
+    setNewStampName('')
+  }
+
+  function openNewFolderDialog() {
+    setError('')
+    setNewFolderName('')
+    setAssetDialog('folder')
+  }
+
+  function openNewStampDialog() {
+    setError('')
+    setNewStampName('')
+    setNewStampFile(null)
+    setNewStampFolderId(
+      selectedStampFolderId !== ALL_STAMP_FOLDER_ID && selectedStampFolderId !== UNFILED_STAMP_FOLDER_ID
+        ? selectedStampFolderId
+        : assetFolders[0]?.id ?? '',
+    )
+    setAssetDialog('stamp')
+  }
+
+  async function submitAssetFolder() {
+    if (!bootstrap?.currentUser.isPlatformAdmin) {
+      setError('仅管理员可维护印章文件夹')
+      return
+    }
+    const name = newFolderName.trim()
+    if (!name) {
+      setError('文件夹名称不能为空')
       return
     }
     setIsSaving(true)
     setError('')
     try {
-      const response = await uploadAsset({ file, kind: assetKind, name: assetName || file.name })
+      const response = await createAssetFolder({ name })
+      setBootstrap((current) =>
+        current
+          ? {
+              ...current,
+              assetFolders: [response.folder, ...current.assetFolders.filter((folder) => folder.id !== response.folder.id)],
+            }
+          : current,
+      )
+      setSelectedStampFolderId(response.folder.id)
+      closeAssetDialog()
+    } catch (folderError) {
+      setError(folderError instanceof Error ? folderError.message : '文件夹创建失败')
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  async function submitStampAsset() {
+    if (!bootstrap?.currentUser.isPlatformAdmin) {
+      setError('仅管理员可维护公共印章')
+      return
+    }
+    const name = newStampName.trim()
+    if (!name) {
+      setError('印章名称不能为空')
+      return
+    }
+    if (!newStampFile) {
+      setError('请先选择印章图片')
+      return
+    }
+    setIsSaving(true)
+    setError('')
+    try {
+      const response = await uploadAsset({ file: newStampFile, folderId: newStampFolderId, kind: 'stamp', name })
       setBootstrap((current) =>
         current
           ? {
@@ -505,10 +651,12 @@ export default function App() {
             }
           : current,
       )
-      setAssetName('')
       setSelectedAssetId(response.asset.id)
+      setSelectedLibraryAssetId(response.asset.id)
+      setSelectedStampFolderId(ALL_STAMP_FOLDER_ID)
+      closeAssetDialog()
     } catch (assetError) {
-      setError(assetError instanceof Error ? assetError.message : '素材上传失败')
+      setError(assetError instanceof Error ? assetError.message : '印章新增失败')
     } finally {
       setIsSaving(false)
     }
@@ -540,20 +688,29 @@ export default function App() {
   }
 
   async function deleteAssetFromLibrary(asset: SealAssetVersion) {
-    if (!window.confirm(`删除「${asset.name}」当前图片后，该印章会保留在素材管理中，可选中后粘贴新图片继续使用。历史归档记录会继续保留旧版本信息。`)) {
+    if (!window.confirm(`彻底删除「${asset.name}」后，它会从印章库移除，包含同一印章的历史素材版本也会移除。已导出的归档 PDF 不受影响。`)) {
       return
     }
     setIsSaving(true)
     setError('')
     try {
       const response = await deleteAsset(asset.id)
-      replaceAsset(response.asset)
-      setSelectedLibraryAssetId(response.asset.id)
-      if (selectedAssetId === asset.id) {
+      setBootstrap((current) =>
+        current
+          ? {
+              ...current,
+              assets: current.assets.filter(
+                (item) => item.assetId !== response.deletedAssetId && !response.deletedVersionIds.includes(item.id),
+              ),
+            }
+          : current,
+      )
+      setSelectedLibraryAssetId('')
+      if (selectedAssetId === asset.id || response.deletedVersionIds.includes(selectedAssetId)) {
         setSelectedAssetId('')
       }
     } catch (assetError) {
-      setError(assetError instanceof Error ? assetError.message : '素材删除失败')
+      setError(assetError instanceof Error ? assetError.message : '印章删除失败')
     } finally {
       setIsSaving(false)
     }
@@ -753,6 +910,8 @@ export default function App() {
     )
   }
 
+  const canMaintainStampLibrary = Boolean(bootstrap.currentUser.isPlatformAdmin)
+
   return (
     <div className={sidebarCollapsed ? 'app-shell app-shell--sidebar-collapsed' : 'app-shell'}>
       <aside className="sidebar">
@@ -797,24 +956,37 @@ export default function App() {
             <p className="eyebrow">Seal workspace</p>
             <h1>
               {activeView === 'workbench'
-                ? caseDisplayTitle(activeCase)
+                ? '工作台'
                 : activeView === 'drafts'
                   ? '草稿箱'
                   : activeView === 'archive'
                     ? '正式用印归档'
-                    : '印章与签名库'}
+                    : '印章库'}
             </h1>
           </div>
           <div className="page-actions">
-            <Button icon={<Plus size={15} />} onClick={startNewDraft}>新建用印</Button>
-            <Button
-              disabled={activeView !== 'workbench' || !activeCase || isSaving}
-              icon={<CheckCircle2 size={15} />}
-              variant="primary"
-              onClick={() => void finalizeCurrentCase()}
-            >
-              正式提交并归档 / 导出 PDF
-            </Button>
+            {activeView === 'assets' ? (
+              <>
+                <Button disabled={!canMaintainStampLibrary || isSaving} icon={<Stamp size={15} />} onClick={openNewStampDialog}>
+                  新增印章
+                </Button>
+                <Button disabled={!canMaintainStampLibrary || isSaving} icon={<FolderPlus size={15} />} variant="primary" onClick={openNewFolderDialog}>
+                  新增文件夹
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button icon={<Plus size={15} />} onClick={startNewDraft}>新建用印</Button>
+                <Button
+                  disabled={activeView !== 'workbench' || !activeCase || isSaving}
+                  icon={<CheckCircle2 size={15} />}
+                  variant="primary"
+                  onClick={() => void finalizeCurrentCase()}
+                >
+                  正式提交并归档 / 导出 PDF
+                </Button>
+              </>
+            )}
           </div>
         </header>
         {error ? <p className="error-banner">{error}</p> : null}
@@ -831,6 +1003,10 @@ export default function App() {
                     保存图层
                   </Button>
                 </div>
+              </div>
+              <div className="current-case-card">
+                <span>{activeCase ? '当前草稿' : '新建用印'}</span>
+                <h2>{caseDisplayTitle(activeCase)}</h2>
               </div>
               <div className="upload-strip">
                 <label className="upload-button">
@@ -1041,9 +1217,20 @@ export default function App() {
                         <td>{record.sourceFileName || '-'}</td>
                         <td>{record.updatedAt}</td>
                         <td>
-                          <TextAction aria-label={`继续编辑 ${caseDisplayTitle(record)}`} onClick={() => openCaseInWorkbench(record)}>
-                            继续编辑
-                          </TextAction>
+                          <span className="table-actions">
+                            <TextAction aria-label={`继续编辑 ${caseDisplayTitle(record)}`} disabled={isSaving} onClick={() => openCaseInWorkbench(record)}>
+                              继续编辑
+                            </TextAction>
+                            <TextAction
+                              aria-label={`删除草稿 ${caseDisplayTitle(record)}`}
+                              danger
+                              disabled={isSaving}
+                              icon={<Trash2 size={12} />}
+                              onClick={() => void deleteDraftCase(record)}
+                            >
+                              删除
+                            </TextAction>
+                          </span>
                         </td>
                       </tr>
                     ))
@@ -1121,59 +1308,58 @@ export default function App() {
 
         {activeView === 'assets' ? (
           <section className="assets-view">
-            <form className="asset-upload panel" onSubmit={(event) => event.preventDefault()}>
+            <aside className="asset-folder-panel panel" aria-label="印章文件夹">
               <div className="panel-heading">
                 <div>
-                  <h2>上传素材</h2>
-                  <span className="muted">公共印章由管理员维护，签名由本人维护。</span>
+                  <h2>文件夹</h2>
+                  <span className="muted">按公司归档公共印章。</span>
                 </div>
               </div>
-              <label className="asset-upload__field">
-                素材类型
-                <select value={assetKind} onChange={(event) => setAssetKind(event.target.value as SealAssetVersion['kind'])}>
-                  <option value="stamp">公共印章</option>
-                  <option value="signature">我的签名</option>
-                </select>
-              </label>
-              <label className="asset-upload__field">
-                素材名称
-                <input
-                  disabled={assetKind === 'stamp' && !bootstrap.currentUser.isPlatformAdmin}
-                  placeholder="素材名称"
-                  value={assetName}
-                  onChange={(event) => setAssetName(event.target.value)}
-                />
-              </label>
-              {assetKind === 'stamp' && !bootstrap.currentUser.isPlatformAdmin ? (
-                <p className="permission-note">公共印章只能由管理员添加、编辑和删除。</p>
-              ) : (
-                <div className="asset-file-field">
-                  <label className="upload-button upload-button--full">
-                    <Upload size={14} />
-                    上传图片
-                    <input
-                      accept="image/png,image/jpeg"
-                      aria-label={assetKind === 'stamp' ? '上传公共印章图片' : '上传签名图片'}
-                      type="file"
-                      onChange={(event) => void submitAsset(fileFromInput(event))}
-                    />
-                  </label>
-                  <span>支持 PNG、JPG、JPEG。上传后会生成新的素材版本。</span>
-                </div>
-              )}
-            </form>
+              {!canMaintainStampLibrary ? (
+                <p className="permission-note">公共印章和印章文件夹只能由管理员添加、编辑和删除。</p>
+              ) : null}
+              <div className="asset-folder-list">
+                <button
+                  className={selectedStampFolderId === ALL_STAMP_FOLDER_ID ? 'asset-folder-item asset-folder-item--active' : 'asset-folder-item'}
+                  type="button"
+                  onClick={() => setSelectedStampFolderId(ALL_STAMP_FOLDER_ID)}
+                >
+                  <span>全部印章</span>
+                  <strong>{stampLibraryAssets.length}</strong>
+                </button>
+                {assetFolders.map((folder) => (
+                  <button
+                    className={selectedStampFolderId === folder.id ? 'asset-folder-item asset-folder-item--active' : 'asset-folder-item'}
+                    key={folder.id}
+                    type="button"
+                    onClick={() => setSelectedStampFolderId(folder.id)}
+                  >
+                    <span>{folder.name}</span>
+                    <strong>{stampFolderCounts.get(folder.id) ?? 0}</strong>
+                  </button>
+                ))}
+                <button
+                  className={selectedStampFolderId === UNFILED_STAMP_FOLDER_ID ? 'asset-folder-item asset-folder-item--active' : 'asset-folder-item'}
+                  type="button"
+                  onClick={() => setSelectedStampFolderId(UNFILED_STAMP_FOLDER_ID)}
+                >
+                  <span>未分类</span>
+                  <strong>{stampFolderCounts.get(UNFILED_STAMP_FOLDER_ID) ?? 0}</strong>
+                </button>
+              </div>
+            </aside>
             <section className="asset-list-panel panel">
               <div className="panel-heading">
                 <div>
-                  <h2>素材管理</h2>
-                  <span className="muted">删除或替换会停止旧版本继续用印；历史归档仍保留调用版本。</span>
+                  <h2>印章清单</h2>
+                  <span className="muted">替换图片会生成新版本；删除会彻底移除该印章。</span>
                 </div>
               </div>
               <div className="asset-list">
-              {libraryAssets.length === 0 ? (
-                <p className="asset-list-empty">暂无可用素材。</p>
+              {visibleStampLibraryAssets.length === 0 ? (
+                <p className="asset-list-empty">当前文件夹暂无印章。</p>
               ) : null}
-              {libraryAssets.map((asset) => {
+              {visibleStampLibraryAssets.map((asset) => {
                 const canManageCurrentAsset = canManageAsset(asset, bootstrap.currentUser)
                 const isSelectedAsset = selectedLibraryAssetId === asset.id
 
@@ -1230,7 +1416,7 @@ export default function App() {
                       <>
                         <strong>{asset.name}</strong>
                         <span>
-                          {assetTypeLabel(asset)} · {asset.enabled ? '启用' : '图片已删除'} · 版本 {asset.id.slice(-6)}
+                          {assetFolderLabel(asset, assetFolders)} · {asset.enabled ? '启用' : '图片已删除'} · 版本 {asset.id.slice(-6)}
                         </span>
                         <span className="asset-card__hint">
                           {isSelectedAsset ? '已选中，可直接粘贴新图片' : '点击选中后可粘贴新图片'}
@@ -1250,7 +1436,7 @@ export default function App() {
                         >
                           <Pencil size={13} />
                           <span>编辑</span>
-                          </button>
+                        </button>
                         <label
                           aria-label={`替换 ${asset.name} 图片`}
                           className={isSaving ? 'asset-action-button asset-action-button--disabled' : 'asset-action-button'}
@@ -1267,14 +1453,14 @@ export default function App() {
                         </label>
                         {asset.enabled ? (
                           <button
-                            aria-label={`删除 ${asset.name} 图片`}
+                            aria-label={`删除 ${asset.name}`}
                             className="asset-action-button asset-action-button--danger"
                             disabled={isSaving}
                             type="button"
                             onClick={() => void deleteAssetFromLibrary(asset)}
                           >
                             <Trash2 size={13} />
-                            <span>删除图片</span>
+                            <span>删除</span>
                           </button>
                         ) : null}
                       </>
@@ -1287,6 +1473,100 @@ export default function App() {
               })}
               </div>
             </section>
+            {assetDialog === 'folder' ? (
+              <div className="asset-modal-backdrop">
+                <section aria-labelledby="asset-folder-dialog-title" aria-modal="true" className="asset-modal panel" role="dialog">
+                  <div className="panel-heading">
+                    <div>
+                      <h2 id="asset-folder-dialog-title">新增文件夹</h2>
+                      <span className="muted">用于按公司整理公共印章。</span>
+                    </div>
+                  </div>
+                  <form
+                    className="asset-dialog-form"
+                    onSubmit={(event) => {
+                      event.preventDefault()
+                      void submitAssetFolder()
+                    }}
+                  >
+                    <label>
+                      文件夹名称
+                      <input
+                        autoFocus
+                        aria-label="文件夹名称"
+                        placeholder="例如：亚太公司"
+                        value={newFolderName}
+                        onChange={(event) => setNewFolderName(event.target.value)}
+                      />
+                    </label>
+                    <div className="asset-dialog-actions">
+                      <Button disabled={isSaving} onClick={closeAssetDialog}>取消</Button>
+                      <Button disabled={isSaving} icon={<FolderPlus size={14} />} type="submit" variant="primary">创建文件夹</Button>
+                    </div>
+                  </form>
+                </section>
+              </div>
+            ) : null}
+            {assetDialog === 'stamp' ? (
+              <div className="asset-modal-backdrop">
+                <section aria-labelledby="asset-stamp-dialog-title" aria-modal="true" className="asset-modal panel" role="dialog">
+                  <div className="panel-heading">
+                    <div>
+                      <h2 id="asset-stamp-dialog-title">新增印章</h2>
+                      <span className="muted">支持 PNG、JPG、JPEG，保存后进入所选文件夹。</span>
+                    </div>
+                  </div>
+                  <form
+                    className="asset-dialog-form"
+                    onSubmit={(event) => {
+                      event.preventDefault()
+                      void submitStampAsset()
+                    }}
+                  >
+                    <label>
+                      印章名称
+                      <input
+                        autoFocus
+                        aria-label="印章名称"
+                        placeholder="例如：亚太合同章"
+                        value={newStampName}
+                        onChange={(event) => setNewStampName(event.target.value)}
+                      />
+                    </label>
+                    <label>
+                      所属文件夹
+                      <select
+                        aria-label="所属文件夹"
+                        value={newStampFolderId}
+                        onChange={(event) => setNewStampFolderId(event.target.value)}
+                      >
+                        <option value="">未分类</option>
+                        {assetFolders.map((folder) => (
+                          <option key={folder.id} value={folder.id}>{folder.name}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="asset-file-field">
+                      印章图片
+                      <span className="asset-file-field__control">
+                        <Upload size={14} />
+                        {newStampFile?.name || '选择图片'}
+                        <input
+                          accept="image/png,image/jpeg"
+                          aria-label="上传印章图片"
+                          type="file"
+                          onChange={(event) => setNewStampFile(fileFromInput(event) ?? null)}
+                        />
+                      </span>
+                    </label>
+                    <div className="asset-dialog-actions">
+                      <Button disabled={isSaving} onClick={closeAssetDialog}>取消</Button>
+                      <Button disabled={isSaving} icon={<Stamp size={14} />} type="submit" variant="primary">保存印章</Button>
+                    </div>
+                  </form>
+                </section>
+              </div>
+            ) : null}
           </section>
         ) : null}
       </main>
