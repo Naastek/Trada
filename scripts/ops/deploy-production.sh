@@ -66,10 +66,64 @@ npm ci
 npm --workspace ./backend/apps/platform run build
 npm --workspace ./frontend/apps/platform run build
 sudo rsync -a --delete frontend/apps/platform/dist/ /var/www/passauth/
+sudo tee /etc/systemd/system/passauth.service >/dev/null <<'PASSAUTH_UNIT'
+[Unit]
+Description=PassAuth API
+After=network.target
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/opt/trada
+EnvironmentFile=/etc/passauth/passauth.env
+ExecStart=/usr/bin/npm --workspace ./backend/apps/platform run start
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ReadWritePaths=/var/lib/passauth /tmp
+
+[Install]
+WantedBy=multi-user.target
+PASSAUTH_UNIT
+sudo systemctl daemon-reload
 sudo systemctl restart passauth
 npm --workspace ./backend/apps/formdesk run build
 npm --workspace ./frontend/apps/formdesk run build
 sudo rsync -a --delete frontend/apps/formdesk/dist/ /var/www/formdesk/
+sudo tee /etc/systemd/system/formdesk.service >/dev/null <<'FORMDESK_UNIT'
+[Unit]
+Description=FormDesk API
+After=network.target passauth.service
+Wants=passauth.service
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/opt/trada
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=8791
+Environment=SQLITE_PATH=/var/lib/formdesk/formdesk.sqlite
+Environment=SESSION_COOKIE_NAME=formdesk_session
+Environment=SESSION_COOKIE_SECURE=false
+Environment=CHROME_BIN=/usr/bin/google-chrome
+EnvironmentFile=-/etc/formdesk/auth-bridge.env
+ExecStart=/usr/bin/npm --workspace ./backend/apps/formdesk run start
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ReadWritePaths=/var/lib/formdesk /tmp
+
+[Install]
+WantedBy=multi-user.target
+FORMDESK_UNIT
+sudo systemctl daemon-reload
 sudo systemctl restart formdesk
 cd '$remote_root/backend/apps/stoka'
 sudo docker compose --env-file .env up -d --build
