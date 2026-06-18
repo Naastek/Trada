@@ -325,6 +325,14 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     response.status(201).json({ folder: repository.createAssetFolder({ name: typeof body.name === 'string' ? body.name : '' }, actor) })
   })
 
+  app.patch('/api/asset-folders/:id', (request, response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    const body = request.body as { name?: unknown }
+    response.json({
+      folder: repository.updateAssetFolder(stringParam(request, 'id'), { name: typeof body.name === 'string' ? body.name : '' }, actor),
+    })
+  })
+
   app.post('/api/assets', upload.single('file'), async (request, response, next) => {
     try {
       const actor = requireActor(request as AuthenticatedRequest)

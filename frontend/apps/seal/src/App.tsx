@@ -44,6 +44,7 @@ import {
   replaceAssetImage,
   sealedPdfUrl,
   saveLayers,
+  updateAssetFolder,
   updateAsset,
   uploadAsset,
   uploadCaseFile,
@@ -224,6 +225,7 @@ export default function App() {
   const [editingAssetFolderId, setEditingAssetFolderId] = useState('')
   const [editingAssetId, setEditingAssetId] = useState('')
   const [editingAssetName, setEditingAssetName] = useState('')
+  const [editingFolderId, setEditingFolderId] = useState('')
   const [error, setError] = useState('')
   const [isNewDraftMode, setIsNewDraftMode] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
@@ -572,6 +574,7 @@ export default function App() {
 
   function closeAssetDialog() {
     setAssetDialog('')
+    setEditingFolderId('')
     setNewFolderName('')
     setNewStampFile(null)
     setNewStampFolderId('')
@@ -580,7 +583,15 @@ export default function App() {
 
   function openNewFolderDialog() {
     setError('')
+    setEditingFolderId('')
     setNewFolderName('')
+    setAssetDialog('folder')
+  }
+
+  function openEditFolderDialog(folder: SealAssetFolder) {
+    setError('')
+    setEditingFolderId(folder.id)
+    setNewFolderName(folder.name)
     setAssetDialog('folder')
   }
 
@@ -609,19 +620,26 @@ export default function App() {
     setIsSaving(true)
     setError('')
     try {
-      const response = await createAssetFolder({ name })
+      const response = editingFolderId
+        ? await updateAssetFolder(editingFolderId, { name })
+        : await createAssetFolder({ name })
       setBootstrap((current) =>
         current
           ? {
               ...current,
-              assetFolders: [response.folder, ...current.assetFolders.filter((folder) => folder.id !== response.folder.id)],
+              assetFolders: editingFolderId
+                ? current.assetFolders.map((folder) => (folder.id === response.folder.id ? response.folder : folder))
+                : [response.folder, ...current.assetFolders.filter((folder) => folder.id !== response.folder.id)],
             }
           : current,
       )
-      setSelectedStampFolderId(response.folder.id)
+      if (!editingFolderId) {
+        setSelectedStampFolderId(response.folder.id)
+      }
       closeAssetDialog()
     } catch (folderError) {
-      setError(folderError instanceof Error ? folderError.message : '文件夹创建失败')
+      const fallbackMessage = editingFolderId ? '文件夹编辑失败' : '文件夹创建失败'
+      setError(folderError instanceof Error ? folderError.message : fallbackMessage)
     } finally {
       setIsSaving(false)
     }
@@ -1317,12 +1335,6 @@ export default function App() {
         {activeView === 'assets' ? (
           <section className="assets-view">
             <section className="asset-folder-panel panel" aria-label="印章文件夹">
-              <div className="panel-heading">
-                <div>
-                  <h2>文件夹</h2>
-                  <span className="muted">按公司归档公共印章。</span>
-                </div>
-              </div>
               {!canMaintainStampLibrary ? (
                 <p className="permission-note">公共印章和印章文件夹只能由管理员添加、编辑和删除。</p>
               ) : null}
@@ -1336,15 +1348,28 @@ export default function App() {
                   <strong>{stampLibraryAssets.length}</strong>
                 </button>
                 {assetFolders.map((folder) => (
-                  <button
-                    className={selectedStampFolderId === folder.id ? 'asset-folder-item asset-folder-item--active' : 'asset-folder-item'}
-                    key={folder.id}
-                    type="button"
-                    onClick={() => setSelectedStampFolderId(folder.id)}
-                  >
-                    <span>{folder.name}</span>
-                    <strong>{stampFolderCounts.get(folder.id) ?? 0}</strong>
-                  </button>
+                  <span className="asset-folder-control" key={folder.id}>
+                    <button
+                      className={selectedStampFolderId === folder.id ? 'asset-folder-item asset-folder-item--active' : 'asset-folder-item'}
+                      type="button"
+                      onClick={() => setSelectedStampFolderId(folder.id)}
+                    >
+                      <span>{folder.name}</span>
+                      <strong>{stampFolderCounts.get(folder.id) ?? 0}</strong>
+                    </button>
+                    {canMaintainStampLibrary ? (
+                      <button
+                        aria-label={`编辑文件夹 ${folder.name}`}
+                        className="asset-folder-edit-button"
+                        disabled={isSaving}
+                        title="编辑文件夹名称"
+                        type="button"
+                        onClick={() => openEditFolderDialog(folder)}
+                      >
+                        <Pencil size={12} />
+                      </button>
+                    ) : null}
+                  </span>
                 ))}
                 <button
                   className={selectedStampFolderId === UNFILED_STAMP_FOLDER_ID ? 'asset-folder-item asset-folder-item--active' : 'asset-folder-item'}
@@ -1508,8 +1533,8 @@ export default function App() {
                 <section aria-labelledby="asset-folder-dialog-title" aria-modal="true" className="asset-modal panel" role="dialog">
                   <div className="panel-heading">
                     <div>
-                      <h2 id="asset-folder-dialog-title">新增文件夹</h2>
-                      <span className="muted">用于按公司整理公共印章。</span>
+                      <h2 id="asset-folder-dialog-title">{editingFolderId ? '编辑文件夹' : '新增文件夹'}</h2>
+                      <span className="muted">{editingFolderId ? '修改后会同步显示在印章清单和筛选中。' : '用于按公司整理公共印章。'}</span>
                     </div>
                   </div>
                   <form
@@ -1531,7 +1556,9 @@ export default function App() {
                     </label>
                     <div className="asset-dialog-actions">
                       <Button disabled={isSaving} onClick={closeAssetDialog}>取消</Button>
-                      <Button disabled={isSaving} icon={<FolderPlus size={14} />} type="submit" variant="primary">创建文件夹</Button>
+                      <Button disabled={isSaving} icon={editingFolderId ? <Save size={14} /> : <FolderPlus size={14} />} type="submit" variant="primary">
+                        {editingFolderId ? '保存名称' : '创建文件夹'}
+                      </Button>
                     </div>
                   </form>
                 </section>

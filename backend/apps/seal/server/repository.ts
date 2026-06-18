@@ -37,6 +37,7 @@ export interface Repository {
   finalizeCase(caseId: string, archivedPdfPath: string, actor: SealActor): SealCaseRecord
   createAssetFolder(input: CreateAssetFolderInput, actor: SealActor): SealAssetFolder
   listAssetFolders(actor: SealActor): SealAssetFolder[]
+  updateAssetFolder(id: string, input: UpdateAssetFolderInput, actor: SealActor): SealAssetFolder
   createAsset(input: CreateAssetInput, actor: SealActor): Promise<SealAssetVersion>
   replaceAssetImage(id: string, input: StoredFileInput, actor: SealActor): Promise<SealAssetVersion>
   listAssets(actor: SealActor): SealAssetVersion[]
@@ -76,6 +77,10 @@ export interface CreateAssetInput extends StoredFileInput {
 }
 
 export interface CreateAssetFolderInput {
+  name?: string
+}
+
+export interface UpdateAssetFolderInput {
   name?: string
 }
 
@@ -522,6 +527,15 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
     return folder.id
   }
 
+  function requireAssetFolder(folderId: string) {
+    const folder = getAssetFolder(folderId)
+    if (!folder) {
+      throw new HttpError(404, '印章文件夹不存在')
+    }
+
+    return folder
+  }
+
   return {
     close() {
       db.close()
@@ -833,6 +847,23 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
         .all() as unknown as AssetFolderRow[]
 
       return rows.map(mapAssetFolder)
+    },
+    updateAssetFolder(id, input, actor) {
+      assertCanMaintainAssetFolder(actor)
+      const existing = requireAssetFolder(id)
+      const name = normalizeAssetFolderName(input.name)
+      const duplicate = db
+        .prepare('select * from seal_asset_folders where kind = ? and name = ? and id <> ?')
+        .get('stamp', name, existing.id) as AssetFolderRow | undefined
+      if (duplicate) {
+        throw new HttpError(409, '文件夹名称已存在')
+      }
+
+      db.prepare('update seal_asset_folders set name = ? where id = ?').run(name, existing.id)
+      const folder = requireAssetFolder(existing.id)
+      recordAuditLog('', actor, 'asset_folder_updated', { id: folder.id, name: folder.name, previousName: existing.name })
+
+      return folder
     },
     async createAsset(input, actor) {
       if (input.kind === 'stamp' && !actor.isPlatformAdmin) {

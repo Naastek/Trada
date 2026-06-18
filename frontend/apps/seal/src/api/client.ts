@@ -55,6 +55,13 @@ export function createAssetFolder(input: { name: string }) {
   })
 }
 
+export function updateAssetFolder(folderId: string, input: { name: string }) {
+  return requestJson<{ folder: SealAssetFolder }>(`/api/asset-folders/${encodeURIComponent(folderId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  })
+}
+
 export function createCase(input: { title: string; sealReason: string; oaExternalRef?: string }) {
   return requestJson<{ case: SealCaseRecord }>('/api/cases', {
     method: 'POST',

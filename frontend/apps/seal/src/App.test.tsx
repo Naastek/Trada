@@ -354,6 +354,10 @@ describe('Seal workspace', () => {
       ...bootstrap.assets[0],
       folderId: createdFolder.id,
     }
+    const renamedFolder = {
+      ...bootstrap.assetFolders[0],
+      name: '恒伟实创',
+    }
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = String(input)
       if (path.endsWith('/api/bootstrap')) {
@@ -361,6 +365,9 @@ describe('Seal workspace', () => {
       }
       if (path.endsWith('/api/asset-folders') && init?.method === 'POST') {
         return jsonResponse({ folder: createdFolder }, 201)
+      }
+      if (path.endsWith('/api/asset-folders/folder-wanhui') && init?.method === 'PATCH') {
+        return jsonResponse({ folder: renamedFolder })
       }
       if (path.endsWith('/api/assets') && init?.method === 'POST') {
         return jsonResponse({ asset: createdStamp }, 201)
@@ -383,6 +390,7 @@ describe('Seal workspace', () => {
 
     const assetsView = document.querySelector('.assets-view')
     expect(assetsView?.firstElementChild).toHaveClass('asset-folder-panel')
+    expect(screen.queryByRole('heading', { name: '文件夹' })).not.toBeInTheDocument()
     expect(await screen.findByText('文件夹：万汇公司')).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: '新增印章' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '新增文件夹' })).toBeInTheDocument()
@@ -390,6 +398,17 @@ describe('Seal workspace', () => {
     expect(screen.queryByRole('button', { name: '新建用印' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /正式提交并归档/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '上传素材' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '编辑文件夹 万汇公司' }))
+    fireEvent.change(await screen.findByLabelText('文件夹名称'), { target: { value: '恒伟实创' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存名称' }))
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/seal/api/asset-folders/folder-wanhui',
+        expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ name: '恒伟实创' }) }),
+      ),
+    )
+    expect(await screen.findByText('文件夹：恒伟实创')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '新增文件夹' }))
     fireEvent.change(await screen.findByLabelText('文件夹名称'), { target: { value: '亚太公司' } })
@@ -400,7 +419,7 @@ describe('Seal workspace', () => {
         expect.objectContaining({ method: 'POST', body: JSON.stringify({ name: '亚太公司' }) }),
       ),
     )
-    expect(await screen.findByRole('button', { name: /亚太公司/ })).toBeInTheDocument()
+    expect(await screen.findByText('亚太公司')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '新增印章' }))
     fireEvent.change(await screen.findByLabelText('印章名称'), { target: { value: '亚太合同章' } })
@@ -417,7 +436,9 @@ describe('Seal workspace', () => {
     )
     expect(await screen.findByText('亚太合同章')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: /万汇公司/ }))
+    const renamedFolderButton = screen.getByText('恒伟实创').closest('button')
+    expect(renamedFolderButton).not.toBeNull()
+    fireEvent.click(renamedFolderButton as HTMLButtonElement)
     fireEvent.click(screen.getByRole('button', { name: '编辑 合同专用章' }))
     expect(screen.queryByLabelText('替换 合同专用章 图片')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '删除 合同专用章' })).not.toBeInTheDocument()

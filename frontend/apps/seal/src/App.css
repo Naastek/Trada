@@ -925,8 +925,18 @@ textarea {
   align-items: center;
   gap: 8px;
   overflow-x: auto;
-  padding: 10px 12px 12px;
+  padding: 12px;
   scrollbar-width: thin;
+}
+
+.asset-folder-control {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: stretch;
+}
+
+.asset-folder-control .asset-folder-item {
+  border-radius: 6px 0 0 6px;
 }
 
 .asset-folder-item {
@@ -969,6 +979,39 @@ textarea {
 .asset-folder-item--active {
   border-color: color-mix(in srgb, var(--color-brand) 28%, var(--color-border-medium));
   background: var(--color-brand-soft);
+  color: var(--color-heading);
+}
+
+.asset-folder-edit-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  min-height: 34px;
+  border: 1px solid transparent;
+  border-left: 0;
+  border-radius: 0 6px 6px 0;
+  background: color-mix(in srgb, var(--color-surface) 92%, white);
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition: background 180ms ease, border-color 180ms ease, color 180ms ease;
+}
+
+.asset-folder-control:hover .asset-folder-edit-button,
+.asset-folder-edit-button:focus-visible {
+  border-color: color-mix(in srgb, var(--color-brand) 28%, var(--color-border-medium));
+  background: var(--color-brand-soft);
+  color: var(--color-heading);
+}
+
+.asset-folder-edit-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.52;
+}
+
+.asset-folder-control .asset-folder-item--active + .asset-folder-edit-button {
+  border-color: color-mix(in srgb, var(--color-brand) 28%, var(--color-border-medium));
+  background: color-mix(in srgb, var(--color-brand-soft) 78%, var(--color-surface));
   color: var(--color-heading);
 }
 

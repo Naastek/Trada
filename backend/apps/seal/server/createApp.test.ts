@@ -246,6 +246,10 @@ describe('Seal API', () => {
       .send({ name: '普通用户公司' })
       .expect(403, { message: '仅管理员可维护印章文件夹' })
     await request(nonAdminApp)
+      .patch('/api/asset-folders/folder-any')
+      .send({ name: '普通用户改名' })
+      .expect(403, { message: '仅管理员可维护印章文件夹' })
+    await request(nonAdminApp)
       .post('/api/assets')
       .field('kind', 'stamp')
       .field('name', '普通用户印章')
@@ -263,6 +267,12 @@ describe('Seal API', () => {
     expect(folder.body.folder).toEqual(expect.objectContaining({ name: '万汇公司' }))
     const targetFolder = await agent.post('/api/asset-folders').send({ name: '亚太公司' }).expect(201)
     expect(targetFolder.body.folder).toEqual(expect.objectContaining({ name: '亚太公司' }))
+    const renamedFolder = await agent
+      .patch(`/api/asset-folders/${targetFolder.body.folder.id}`)
+      .send({ name: '亚太合同归档' })
+      .expect(200)
+    expect(renamedFolder.body.folder).toEqual(expect.objectContaining({ id: targetFolder.body.folder.id, name: '亚太合同归档' }))
+    await agent.patch(`/api/asset-folders/${targetFolder.body.folder.id}`).send({ name: '万汇公司' }).expect(409, { message: '文件夹名称已存在' })
 
     const created = await agent
       .post('/api/assets')
@@ -317,6 +327,7 @@ describe('Seal API', () => {
     expect(repository.listAuditLogs()).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ action: 'asset_folder_created', actorAuthUserId: 'auth-admin' }),
+        expect.objectContaining({ action: 'asset_folder_updated', actorAuthUserId: 'auth-admin' }),
         expect.objectContaining({ action: 'asset_updated', actorAuthUserId: 'auth-admin' }),
         expect.objectContaining({ action: 'asset_image_replaced', actorAuthUserId: 'auth-admin' }),
         expect.objectContaining({ action: 'asset_permanently_deleted', actorAuthUserId: 'auth-admin' }),
