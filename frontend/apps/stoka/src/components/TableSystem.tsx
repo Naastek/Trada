@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom'
 import { GripVertical, ListFilter, X } from 'lucide-react'
 import { ChoiceSelectMenu, type ChoiceSelectOption } from '@trada/ui/choiceSelect'
 import { FormulaValue } from './FormulaValue'
+import { Button } from './Primitives'
 
 export type TableSortDirection = 'asc' | 'desc'
 
@@ -579,16 +580,15 @@ function TableBulkSelectionControl({
       {bulkSelection.actions.length > 0 ? (
         <div className="table-bulk-actions">
           {bulkSelection.actions.map((action) => (
-            <button
-              className={action.variant === 'danger' ? 'danger-button' : 'secondary-button'}
+            <Button
+              variant={action.variant === 'danger' ? 'danger' : 'secondary'}
               disabled={action.disabled}
               key={action.key}
-              type="button"
               onClick={action.onClick}
             >
               {action.icon}
               {action.label}
-            </button>
+            </Button>
           ))}
         </div>
       ) : null}

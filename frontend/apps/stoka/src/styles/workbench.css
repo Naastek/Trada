@@ -681,6 +681,7 @@
   border: 0;
   background: transparent;
   color: inherit;
+  cursor: help;
   padding: 0;
   font-size: inherit;
   line-height: 1.2;
@@ -689,6 +690,11 @@
 .full-matrix-legend__item:hover,
 .full-matrix-legend__item:focus-visible {
   color: var(--color-heading);
+}
+
+.full-matrix-legend__item:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--color-brand) 36%, transparent);
+  outline-offset: 3px;
 }
 
 .full-matrix-legend__swatch {
@@ -990,6 +996,12 @@
 .full-matrix-legend-detail {
   display: grid;
   gap: 10px;
+}
+
+.full-matrix-legend-detail--tooltip {
+  display: block;
+  width: min(360px, calc(100vw - 32px));
+  max-width: min(360px, calc(100vw - 32px));
 }
 
 .full-matrix-legend-detail__item {

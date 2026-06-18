@@ -14,6 +14,7 @@ import type { BootstrapPayload, SignatureLayer, SignatureLayerState } from '../s
 
 const appStyles = readFileSync(resolve(__dirname, 'App.css'), 'utf8')
 const appSource = readFileSync(resolve(__dirname, 'App.tsx'), 'utf8')
+const documentPreviewSource = readFileSync(resolve(__dirname, 'components/DocumentPreview.tsx'), 'utf8')
 const sharedShellStyles = readFileSync(resolve(__dirname, '../../../packages/ui/src/styles/shell.css'), 'utf8')
 
 const bootstrap: BootstrapPayload = {
@@ -531,6 +532,18 @@ describe('App', () => {
     expect(appStyles).toContain('animation: trada-motion-backdrop-enter var(--trada-motion-duration-panel)')
     expect(appStyles).toContain('.session-expired-modal,\n  .unrecognized-info-dialog,\n  .document-preview-modal__dialog')
     expect(appStyles).toContain('animation: trada-motion-dialog-enter var(--trada-motion-duration-panel)')
+  })
+
+  it('renders generic FormDesk action controls through shared control components', () => {
+    expect(appSource).toContain("import { Button, ButtonLink, IconButton } from '@trada/ui/controls'")
+    expect(documentPreviewSource).toContain("import { Button } from '@trada/ui/controls'")
+
+    for (const [fileName, source] of [
+      ['App.tsx', appSource],
+      ['DocumentPreview.tsx', documentPreviewSource],
+    ] as const) {
+      expect(source.match(/className=["'`](?:primary|secondary|danger|icon)-button/g), fileName).toBeNull()
+    }
   })
 
   it('keeps software switching available inside the mobile menu', async () => {

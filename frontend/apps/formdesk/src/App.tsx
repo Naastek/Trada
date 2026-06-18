@@ -28,7 +28,7 @@ import {
   isTradaThemeMode,
   type ThemeMode,
 } from '@trada/ui/theme'
-import { IconButton } from '@trada/ui/controls'
+import { Button, ButtonLink, IconButton } from '@trada/ui/controls'
 import { AppSwitchMenu, PermissionDebugFloatingNotice as PermissionDebugNotice, SidebarCollapseButton, ThemeChoiceGroup } from '@trada/ui/shell'
 import { AccessDeniedScreen as SharedAccessDeniedScreen, PassAuthRedirectScreen as SharedPassAuthRedirectScreen } from '@trada/ui/authScreens'
 
@@ -990,15 +990,13 @@ function MobileHeader({
         <strong>{APP_NAME}</strong>
         <span>{viewLabel(activeView)}</span>
       </div>
-      <button
+      <IconButton
         aria-expanded={menuOpen}
-        aria-label={menuOpen ? '关闭手机菜单' : '打开手机菜单'}
-        className="icon-button mobile-menu-toggle"
+        className="mobile-menu-toggle"
+        icon={menuOpen ? <X aria-hidden="true" size={18} /> : <Menu aria-hidden="true" size={18} />}
+        label={menuOpen ? '关闭手机菜单' : '打开手机菜单'}
         onClick={onToggleMenu}
-        type="button"
-      >
-        {menuOpen ? <X aria-hidden="true" size={18} /> : <Menu aria-hidden="true" size={18} />}
-      </button>
+      />
       {menuOpen ? (
         <nav aria-label="手机导航" className="mobile-menu" role="menu">
           {navItems.map((item) => {
@@ -2142,14 +2140,11 @@ function DraftWorkbench({
           >
             <div className="unrecognized-info-dialog__header">
               <h2 id="unrecognized-info-title">未识别信息</h2>
-              <button
-                aria-label="关闭未识别信息"
-                className="icon-button"
+              <IconButton
+                icon={<X aria-hidden="true" size={16} />}
+                label="关闭未识别信息"
                 onClick={() => setUnrecognizedItems([])}
-                type="button"
-              >
-                <X aria-hidden="true" size={16} />
-              </button>
+              />
             </div>
             <p className="summary-copy">以下内容没有匹配到资料或格式，请确认后手动补全。</p>
             <ul className="unrecognized-info-dialog__list">
@@ -2158,9 +2153,9 @@ function DraftWorkbench({
               ))}
             </ul>
             <div className="form-actions">
-              <button className="primary-button" onClick={() => setUnrecognizedItems([])} type="button">
+              <Button variant="primary" onClick={() => setUnrecognizedItems([])}>
                 知道了
-              </button>
+              </Button>
             </div>
           </section>
         </div>
@@ -2170,9 +2165,9 @@ function DraftWorkbench({
           <h1>制单台</h1>
         </div>
         {!isReadOnly ? (
-          <button className="primary-button" disabled={!canExport} onClick={() => void handleExport()}>
+          <Button variant="primary" disabled={!canExport} onClick={() => void handleExport()}>
             制单导出
-          </button>
+          </Button>
         ) : null}
       </div>
 
@@ -2185,14 +2180,12 @@ function DraftWorkbench({
         <div className="draft-completion__meter" aria-hidden="true">
           <span style={{ width: `${draftCompletionPercent}%` }} />
         </div>
-        <button
-          className="secondary-button"
+        <Button
           disabled={!firstIncompleteField}
-          type="button"
           onClick={focusFirstIncompleteField}
         >
           定位第一个缺失字段
-        </button>
+        </Button>
       </div>
 
       <div className="draft-layout">
@@ -2221,18 +2214,15 @@ function DraftWorkbench({
                     </button>
                   </div>
                   <div className="recognition-action-stack">
-                    <button
-                      className="secondary-button"
+                    <Button
+                      icon={<Copy aria-hidden="true" size={14} />}
                       onClick={() => void handleCopyRawInputTemplate(RAW_INPUT_TEMPLATES[recognitionMode])}
-                      type="button"
                     >
-                      <Copy aria-hidden="true" size={14} />
                       复制模板
-                    </button>
-                    <button className="secondary-button" onClick={handleRecognize} type="button">
-                      <FileText aria-hidden="true" size={14} />
+                    </Button>
+                    <Button icon={<FileText aria-hidden="true" size={14} />} onClick={handleRecognize}>
                       识别填入
-                    </button>
+                    </Button>
                   </div>
                 </div>
               ) : null}
@@ -2380,9 +2370,9 @@ function DraftWorkbench({
                     </option>
                   ))}
                 </SelectField>
-                <button className="secondary-button" onClick={() => addSignatureLayer('signature')} type="button">
+                <Button onClick={() => addSignatureLayer('signature')}>
                   加入签名
-                </button>
+                </Button>
               </div>
               <div className="signing-add-group">
                 <SelectField label="图章素材" value={selectedStampPresetId} onChange={setSelectedStampPresetId}>
@@ -2393,9 +2383,9 @@ function DraftWorkbench({
                     </option>
                   ))}
                 </SelectField>
-                <button className="secondary-button" onClick={() => addSignatureLayer('stamp')} type="button">
+                <Button onClick={() => addSignatureLayer('stamp')}>
                   加入图章
-                </button>
+                </Button>
               </div>
             </div>
           ) : null}
@@ -2478,13 +2468,12 @@ function DraftWorkbench({
                     value={String(selectedLayer.rotation)}
                     onChange={(value) => updateSignatureLayer('rotation', value)}
                   />
-                  <button
-                    className="secondary-button signature-default-save"
+                  <Button
+                    className="signature-default-save"
                     onClick={() => void saveSelectedSignatureLayerAsPresetDefault()}
-                    type="button"
                   >
                     保存为默认参数
-                  </button>
+                  </Button>
                 </div>
               ) : (
                 <p className="muted signing-empty-state">从左侧或预览图选择一个签名或图章后，可调整位置、大小和角度。</p>
@@ -3071,12 +3060,12 @@ function SettingsWorkspace({
           <section aria-label={`编辑${recordActionLabel(resource)} ${label}`} className="settings-inline-editor" role="region">
             {renderMasterDataFields(resource)}
             <div className="form-actions">
-              <button className="primary-button" onClick={() => void saveRecord(resource)} type="button">
+              <Button variant="primary" onClick={() => void saveRecord(resource)}>
                 保存修改
-              </button>
-              <button className="secondary-button" onClick={resetForms} type="button">
+              </Button>
+              <Button onClick={resetForms}>
                 取消编辑
-              </button>
+              </Button>
             </div>
           </section>
         </td>
@@ -3419,9 +3408,9 @@ function SettingsWorkspace({
             </div>
             {renderMasterDataFields(activePanel)}
             <div className="form-actions">
-              <button className="primary-button" onClick={() => void saveRecord(activePanel)} type="button">
+              <Button variant="primary" onClick={() => void saveRecord(activePanel)}>
                 保存资料
-              </button>
+              </Button>
             </div>
           </section>
         ) : null}
@@ -3615,18 +3604,17 @@ function SettingsWorkspace({
               {signingFileName ? <p className="muted">已选择：{signingFileName}</p> : null}
           </div>
           <div className="form-actions form-actions--sticky">
-            <button
-              className="primary-button"
+            <Button
+              variant="primary"
               disabled={!signingPresetForm.imageData}
               onClick={() => void saveSigningPreset()}
-              type="button"
             >
               保存签章
-            </button>
+            </Button>
             {isEditingCurrentPanel ? (
-              <button className="secondary-button" onClick={resetForms} type="button">
+              <Button onClick={resetForms}>
                 取消编辑
-              </button>
+              </Button>
             ) : null}
           </div>
         </section>
@@ -3685,10 +3673,14 @@ function AppSettingsWorkspace({
                 <h2>数据导出</h2>
                 <p className="muted">导出当前账号可见的已保存基础资料和签章素材，不包含历史单据导出记录。</p>
               </div>
-              <button className="primary-button settings-export-button" onClick={handleExport} type="button">
-                <Download aria-hidden="true" size={16} />
+              <Button
+                variant="primary"
+                className="settings-export-button"
+                icon={<Download aria-hidden="true" size={16} />}
+                onClick={handleExport}
+              >
                 导出全部数据
-              </button>
+              </Button>
             </div>
             <div className="export-summary" aria-label="导出范围">
               {exportCounts.map(([label, count]) => (
@@ -3822,17 +3814,17 @@ function AccountsWorkspace({
           {signatureImage ? (
             <div className="account-signature-preview">
               <img alt="当前账号签名" src={signatureImage} />
-              <button className="secondary-button" onClick={() => setSignatureImage('')} type="button">
+              <Button onClick={() => setSignatureImage('')}>
                 移除签名
-              </button>
+              </Button>
             </div>
           ) : (
             <p className="muted account-signature-empty">未配置签名图片。</p>
           )}
           <div className="form-actions">
-            <button className="primary-button" disabled={isSaving} onClick={() => void saveSignature()} type="button">
+            <Button variant="primary" disabled={isSaving} onClick={() => void saveSignature()}>
               保存签名
-            </button>
+            </Button>
           </div>
         </section>
       </div>
@@ -4214,7 +4206,7 @@ export default function App() {
             <h2>登录已过期</h2>
             <p className="summary-copy">超过 30 分钟没有操作，账号已自动退出。请重新登录后继续使用。</p>
             <div className="form-actions">
-              <a className="primary-button" href="/login?next=/formdesk/">重新登录</a>
+              <ButtonLink variant="primary" href="/login?next=/formdesk/">重新登录</ButtonLink>
             </div>
           </section>
         </div>

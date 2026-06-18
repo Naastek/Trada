@@ -1,4 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('./components/PdfWorkspace', () => ({
@@ -21,6 +23,8 @@ vi.mock('./components/PdfWorkspace', () => ({
 
 import App from './App'
 import type { BootstrapPayload } from './api/client'
+
+const appSource = readFileSync(resolve(__dirname, 'App.tsx'), 'utf8')
 
 const bootstrap: BootstrapPayload = {
   currentUser: {
@@ -121,6 +125,11 @@ describe('Seal workspace', () => {
   afterEach(() => {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
+  })
+
+  it('renders archive download text links through shared controls', () => {
+    expect(appSource).toContain('TextActionLink')
+    expect(appSource).not.toContain('className="text-action"')
   })
 
   it('puts PDF preview on the left and operation details on the right without records in the workbench', async () => {

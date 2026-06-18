@@ -1,4 +1,5 @@
 import { forwardRef, useEffect, useRef, useState } from 'react'
+import { Button } from '@trada/ui/controls'
 
 import { DOCUMENT_DETAIL_LINE_COUNT } from '../../shared/documentLines'
 import type { ResolvedDocumentDraft, ResolvedDocumentLineItem, SignatureLayer } from '../../shared/types'
@@ -1456,14 +1457,9 @@ function ExpandedSheetDialog({
           onClick={(event) => event.stopPropagation()}
         >
           <strong>{title}</strong>
-          <button
-            aria-label="关闭放大预览"
-            className="secondary-button"
-            type="button"
-            onClick={onClose}
-          >
+          <Button aria-label="关闭放大预览" onClick={onClose}>
             关闭
-          </button>
+          </Button>
         </div>
         <div className="document-preview-modal__body" onClick={onClose}>
           <div

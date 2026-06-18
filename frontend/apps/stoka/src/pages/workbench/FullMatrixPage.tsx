@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { AlertTriangle, ArrowRight, BarChart3, CalendarClock, ClipboardList, TrendingDown, Warehouse } from 'lucide-react'
 import { requestErrorMessage, requestJson } from '../../api/client'
 import type { AppData } from '../../types'
 import { DrillDrawer } from '../../components/DrillDrawer'
 import { Button, ChoiceSelectField, DataSyncStatus, DataTable, Field, FormulaValue, MatrixTable, Page, PageActions, Panel, SegmentedControl, Stack } from '../../components/Primitives'
+import { useFloatingLayerPosition } from '../../components/floatingLayer'
 import { EmptyState, ErrorState, Skeleton } from '../../components/states'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
 import { useApi } from '../../hooks/useApi'
@@ -261,13 +263,74 @@ function statusLabel(status: MatrixCardStatus) {
   }[status]
 }
 
-// 与服务端 statusFromCell 的折叠标准保持一致，图例说明以内嵌方式展开，避免遮挡矩阵。
+// 与服务端 statusFromCell 的折叠标准保持一致，图例说明用 hover/focus 轻量展示，避免点击后占用矩阵空间。
 const LEGEND_DEFINITIONS: Array<{ status: MatrixCardStatus; standard: string }> = [
   { status: 'ok', standard: '周期内逐日余量与期末余量都不为负；若存在消耗速率，库存可撑超过 30 天，没有补货缺口和未处理预警。' },
   { status: 'risk', standard: '出现补货缺口、未处理预警，或库存可撑 8-30 天，表示 30 天内可能断货，需要跟进。' },
   { status: 'critical', standard: '补货缺口需要优先处理，或库存可撑 1-7 天，表示 7 天内可能断货。' },
   { status: 'missing', standard: '周期内任一天余量为负、期末余量为负，或库存可撑 0 天及以下，表示已经耗尽或当天断货。' },
 ]
+
+function LegendStatusItem({ status, standard }: { status: MatrixCardStatus; standard: string }) {
+  const [open, setOpen] = useState(false)
+  const tooltipId = useId()
+  const triggerRef = useRef<HTMLSpanElement | null>(null)
+  const tooltipRef = useRef<HTMLSpanElement | null>(null)
+  const pointerFocusRef = useRef(false)
+  const floating = useFloatingLayerPosition(open, triggerRef, tooltipRef, {
+    fallbackHeight: 82,
+    fallbackWidth: 360,
+    placement: 'bottom-start',
+  })
+  const label = statusLabel(status)
+
+  function handlePointerDown() {
+    pointerFocusRef.current = true
+    globalThis.setTimeout(() => {
+      pointerFocusRef.current = false
+    }, 0)
+  }
+
+  return (
+    <span
+      aria-describedby={open ? tooltipId : undefined}
+      aria-label={`${label}状态说明`}
+      className="full-matrix-legend__item"
+      ref={triggerRef}
+      tabIndex={0}
+      onBlur={() => setOpen(false)}
+      onFocus={() => {
+        if (!pointerFocusRef.current) setOpen(true)
+      }}
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => setOpen(false)}
+      onPointerDown={handlePointerDown}
+    >
+      <i className={`full-matrix-legend__swatch full-matrix-legend__swatch--${status}`} aria-hidden="true" />
+      {label}
+      {open && typeof document !== 'undefined'
+        ? createPortal(
+          <span
+            aria-label={`${label}说明`}
+            className="full-matrix-legend-detail full-matrix-legend-detail--tooltip"
+            data-placement={floating.placement}
+            id={tooltipId}
+            ref={tooltipRef}
+            role="tooltip"
+            style={floating.style}
+          >
+            <span className="full-matrix-legend-detail__item">
+              <i className={`full-matrix-legend__swatch full-matrix-legend__swatch--${status}`} aria-hidden="true" />
+              <strong>{label}</strong>
+              <span>{standard}</span>
+            </span>
+          </span>,
+          document.body,
+        )
+        : null}
+    </span>
+  )
+}
 
 function shortDate(date: string) {
   return date.slice(5).replace('-', '/')
@@ -466,7 +529,6 @@ export function FullMatrixPage({
   const [warehouseIds, setWarehouseIds] = useState<string[]>([])
   const [selected, setSelected] = useState<{ row: FullMatrixRow; cell: FullMatrixCell } | null>(null)
   const [summaryDrawer, setSummaryDrawer] = useState<SummaryDrawerState | null>(null)
-  const [legendDetailOpen, setLegendDetailOpen] = useState(false)
   const [detail, setDetail] = useState<FullMatrixDetailResponse | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState('')
@@ -732,30 +794,10 @@ export function FullMatrixPage({
             <div className="full-matrix-legend">
               <span className="full-matrix-legend__items" role="group" aria-label="颜色说明">
                 <span className="full-matrix-legend__label">状态</span>
-                {LEGEND_DEFINITIONS.map(({ status }) => (
-                  <button
-                    key={status}
-                    aria-expanded={legendDetailOpen}
-                    className="full-matrix-legend__item"
-                    type="button"
-                    onClick={() => setLegendDetailOpen((current) => !current)}
-                  >
-                    <i className={`full-matrix-legend__swatch full-matrix-legend__swatch--${status}`} aria-hidden="true" />
-                    {statusLabel(status)}
-                  </button>
+                {LEGEND_DEFINITIONS.map(({ status, standard }) => (
+                  <LegendStatusItem key={status} status={status} standard={standard} />
                 ))}
               </span>
-              {legendDetailOpen ? (
-                <span className="full-matrix-legend-detail" role="note" aria-label="颜色说明详情">
-                  {LEGEND_DEFINITIONS.map(({ status: detailStatus, standard }) => (
-                    <span key={detailStatus} className="full-matrix-legend-detail__item">
-                      <i className={`full-matrix-legend__swatch full-matrix-legend__swatch--${detailStatus}`} aria-hidden="true" />
-                      <strong>{statusLabel(detailStatus)}</strong>
-                      <span>{standard}</span>
-                    </span>
-                  ))}
-                </span>
-              ) : null}
             </div>
             <MatrixTable wrapClassName="full-matrix-scroll" tableClassName="full-matrix-table" ariaLabel="全盘透视矩阵">
               <thead>

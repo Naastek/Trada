@@ -1,5 +1,5 @@
 /* Shared app shell chrome: sidebar base, nav items, software-switch menu, footer,
-   mobile header/menu and the permission-debug notice. Used by both FormDesk and Stoka.
+   mobile header/menu and the permission-debug notice. Used by Trada web apps.
    Each app keeps its own sidebar-collapse modifier and nav grouping locally because
    those genuinely diverge (Stoka groups by domain; FormDesk splits main/account). */
 

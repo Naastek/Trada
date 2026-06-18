@@ -47,6 +47,20 @@ function literalClassNameViolations(filePath: string) {
   })
 }
 
+function directControlClassTokenViolations(filePath: string) {
+  const source = readFileSync(filePath, 'utf8')
+  return [...FORBIDDEN_PAGE_CLASS_TOKENS]
+    .filter((token) => (
+      source.includes(`'${token}'`) ||
+      source.includes(`"${token}"`) ||
+      source.includes(`\`${token}\``)
+    ))
+    .map((token) => ({
+      file: path.relative(sourceRoot, filePath),
+      token,
+    }))
+}
+
 describe('Control system usage', () => {
   it('keeps button, form scaffolding and action containers on shared components in pages and the app shell', () => {
     const scannedFiles = [
@@ -54,6 +68,20 @@ describe('Control system usage', () => {
       path.join(sourceRoot, 'App.tsx'),
     ]
     const violations = scannedFiles.flatMap(literalClassNameViolations)
+
+    expect(violations).toEqual([])
+  })
+
+  it('keeps shared utility components on shared control primitives', () => {
+    const scannedFiles = [
+      path.join(sourceRoot, 'components/ConfirmDialog.tsx'),
+      path.join(sourceRoot, 'components/DrillDrawer.tsx'),
+      path.join(sourceRoot, 'components/TableSystem.tsx'),
+    ]
+    const violations = [
+      ...scannedFiles.flatMap(literalClassNameViolations),
+      ...scannedFiles.flatMap(directControlClassTokenViolations),
+    ]
 
     expect(violations).toEqual([])
   })

@@ -424,7 +424,7 @@ describe('FullMatrixPage', () => {
     expect(legend).not.toHaveTextContent('无变化')
   })
 
-  it('opens all status explanations in a lightweight legend bubble without P-level labels', async () => {
+  it('shows each status explanation on hover without a click-opened legend panel', async () => {
     const user = userEvent.setup()
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(matrixResponse))
 
@@ -437,22 +437,26 @@ describe('FullMatrixPage', () => {
     )
 
     await screen.findByRole('table', { name: '全盘透视矩阵' })
-    await user.click(within(screen.getByRole('group', { name: '颜色说明' })).getByRole('button', { name: '风险' }))
+    const legend = screen.getByRole('group', { name: '颜色说明' })
+    const riskItem = within(legend).getByText('风险').closest('.full-matrix-legend__item')
+    expect(riskItem).toBeTruthy()
+    expect(within(legend).queryByRole('button', { name: '风险' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('note', { name: '颜色说明详情' })).not.toBeInTheDocument()
 
-    const detail = await screen.findByRole('note', { name: '颜色说明详情' })
-    expect(within(detail).getByText('没问题')).toBeInTheDocument()
+    await user.hover(riskItem as HTMLElement)
+
+    const detail = await screen.findByRole('tooltip', { name: '风险说明' })
+    expect(detail.parentElement).toBe(document.body)
     expect(within(detail).getByText('风险')).toBeInTheDocument()
-    expect(within(detail).getByText('高风险')).toBeInTheDocument()
-    expect(within(detail).getByText('断供')).toBeInTheDocument()
-    expect(detail).toHaveTextContent('逐日余量')
     expect(detail).toHaveTextContent('补货缺口')
-    expect(detail).toHaveTextContent('库存可撑超过 30 天')
     expect(detail).toHaveTextContent('库存可撑 8-30 天')
     expect(detail).toHaveTextContent('30 天内可能断货')
-    expect(detail).toHaveTextContent('库存可撑 1-7 天')
-    expect(detail).toHaveTextContent('7 天内可能断货')
-    expect(detail).toHaveTextContent('库存可撑 0 天及以下')
+    expect(detail).not.toHaveTextContent('库存可撑超过 30 天')
+    expect(detail).not.toHaveTextContent('库存可撑 1-7 天')
     expect(detail).not.toHaveTextContent(/P[0-3]/)
+
+    await user.unhover(riskItem as HTMLElement)
+    await waitFor(() => expect(screen.queryByRole('tooltip', { name: '风险说明' })).not.toBeInTheDocument())
     expect(screen.queryByRole('tooltip', { name: '颜色说明' })).not.toBeInTheDocument()
     expect(screen.queryByRole('dialog', { name: '颜色说明' })).not.toBeInTheDocument()
   })

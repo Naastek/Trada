@@ -3,6 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 const stylesDir = new URL('../src/styles/', import.meta.url)
+const controlsSourceUrl = new URL('../src/controls.tsx', import.meta.url)
 const shellSourceUrl = new URL('../src/shell.tsx', import.meta.url)
 
 async function cssFiles(dirUrl) {
@@ -58,4 +59,11 @@ test('shared app switch links keep readable accessible names', async () => {
   const source = await readFile(shellSourceUrl, 'utf8')
 
   assert.match(source, /aria-label=\{`\$\{option\.label\} \$\{option\.description\}`\}/)
+})
+
+test('shared text actions support links without local class wiring', async () => {
+  const source = await readFile(controlsSourceUrl, 'utf8')
+
+  assert.match(source, /export function TextActionLink/)
+  assert.match(source, /className=\{\['text-action'/)
 })

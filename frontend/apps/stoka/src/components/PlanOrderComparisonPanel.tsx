@@ -390,24 +390,31 @@ export function PlanOrderComparisonPanel({
           <span>{activeDetailRow.cell.orders.length} 笔</span>
         </div>
         <div className="plan-order-detail-popover__table-wrap">
-          <table className="plan-order-detail-popover__table">
-            <thead>
-              <tr>
-                <th scope="col">提货日期</th>
-                <th scope="col">客户</th>
-                <th scope="col">订单量</th>
-              </tr>
-            </thead>
-            <tbody>
-              {activeDetailRow.cell.orders.map((order) => (
-                <tr key={order.id}>
-                  <td>{displayDate(order.outboundDate)}</td>
-                  <td>{order.customerName || order.customerId}</td>
-                  <td>{ton(order.qtyTon)} 吨</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <DataTable
+            ariaLabel="订单量明细表"
+            empty="暂无订单明细"
+            rows={activeDetailRow.cell.orders as unknown as Record<string, unknown>[]}
+            columns={[
+              {
+                key: 'outboundDate',
+                title: '提货日期',
+                render: (row) => displayDate(String((row as unknown as PlanOrderComparisonOrderDetail).outboundDate)),
+              },
+              {
+                key: 'customer',
+                title: '客户',
+                render: (row) => {
+                  const order = row as unknown as PlanOrderComparisonOrderDetail
+                  return order.customerName || order.customerId
+                },
+              },
+              {
+                key: 'qtyTon',
+                title: '订单量',
+                render: (row) => `${ton((row as unknown as PlanOrderComparisonOrderDetail).qtyTon)} 吨`,
+              },
+            ]}
+          />
         </div>
       </div>,
       document.body,

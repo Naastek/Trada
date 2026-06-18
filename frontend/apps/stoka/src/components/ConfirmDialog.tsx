@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Modal } from '@trada/ui/surfaces'
+import { Button, FormActions, Modal, Stack } from './Primitives'
 
 export function ConfirmDialog({
   open,
@@ -27,7 +27,7 @@ export function ConfirmDialog({
   const canConfirm = !requiredText || input === requiredText
   return (
     <Modal title={title} open={open} onClose={onCancel}>
-      <div className="stack">
+      <Stack>
         <p className="confirm-message">{message}</p>
         {impact?.length ? (
           <ul className="confirm-impact">
@@ -40,11 +40,11 @@ export function ConfirmDialog({
             <input className="table-input" value={input} onChange={(event) => setInput(event.target.value)} />
           </label>
         ) : null}
-        <div className="form-actions">
-          <button className="danger-button" type="button" disabled={!canConfirm} onClick={onConfirm}>{confirmLabel}</button>
-          <button className="secondary-button" type="button" onClick={onCancel}>取消</button>
-        </div>
-      </div>
+        <FormActions>
+          <Button disabled={!canConfirm} variant="danger" onClick={onConfirm}>{confirmLabel}</Button>
+          <Button onClick={onCancel}>取消</Button>
+        </FormActions>
+      </Stack>
     </Modal>
   )
 }

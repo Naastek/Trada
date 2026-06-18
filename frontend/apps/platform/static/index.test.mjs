@@ -6,6 +6,7 @@ import { URL } from 'node:url'
 const html = await readFile(new URL('./index.html', import.meta.url), 'utf8')
 const formDeskApp = await readFile(new URL('../../formdesk/src/App.tsx', import.meta.url), 'utf8')
 const sealApp = await readFile(new URL('../../seal/src/App.tsx', import.meta.url), 'utf8')
+const sealStyles = await readFile(new URL('../../seal/src/App.css', import.meta.url), 'utf8')
 const stokaApp = await readFile(new URL('../../stoka/src/App.tsx', import.meta.url), 'utf8')
 const stokaAuthPages = await readFile(new URL('../../stoka/src/pages/auth/AuthPages.tsx', import.meta.url), 'utf8')
 const stokaNavigation = await readFile(new URL('../../stoka/src/navigation.ts', import.meta.url), 'utf8')
@@ -96,12 +97,17 @@ test('app sidebars expose a C-mode app switch menu above the account footer', ()
   assert.doesNotMatch(stokaApp, /className="sidebar-app-switch__target"/)
   assert.doesNotMatch(stokaApp, /app-switch-menu/)
   assert.doesNotMatch(stokaApp, /className="brand brand-switcher__summary"/)
+
+  assert.match(sealApp, /className="brand-block"/)
+  assert.match(sealApp, /<AppSwitchMenu options=\{APP_SWITCH_OPTIONS\}/)
+  assert.match(sealApp, /const APP_SWITCH_OPTIONS = appSwitchOptionsFor\('seal'\)/)
+  assert.match(sealApp, /className="nav-list sidebar-main-nav"[\s\S]*<AppSwitchMenu[\s\S]*className="sidebar-footer"/)
 })
 
 test('desktop sidebars implement the required unified collapse control', () => {
   assert.match(designSystem, /桌面端侧栏必须支持折叠/)
   assert.match(designSystem, /折叠控件必须放在侧栏品牌区同一行/)
-  // FormDesk 与 Stoka 共用 @trada/ui 壳层的 SidebarCollapseButton，折叠图标与可访问标签由共享组件统一提供。
+  // Desktop apps use @trada/ui shell's SidebarCollapseButton; icons and accessible labels live in one shared component.
   assert.match(uiShell, /export function SidebarCollapseButton/)
   assert.match(uiShell, /const label = collapsed \? expandLabel : collapseLabel/)
   assert.match(uiShell, /aria-label=\{label\}/)
@@ -109,10 +115,9 @@ test('desktop sidebars implement the required unified collapse control', () => {
   assert.match(uiShell, /ChevronLeft aria-hidden="true"/)
   assert.match(formDeskApp, /<SidebarCollapseButton[\s\S]*?collapseLabel="折叠菜单"[\s\S]*?expandLabel="展开菜单"/)
   assert.match(stokaApp, /<SidebarCollapseButton[\s\S]*?collapsed=\{sidebarCollapsed\}/)
-  // PassAuth 仍使用自有的侧栏折叠控件（PanelLeft 图标）。
-  assert.match(platformApp, /PanelLeftClose/)
-  assert.match(platformApp, /PanelLeftOpen/)
-  assert.match(platformApp, /aria-label=\{collapsed \? '展开菜单' : '折叠菜单'\}/)
+  assert.match(sealApp, /<SidebarCollapseButton[\s\S]*?collapsed=\{sidebarCollapsed\}/)
+  assert.match(platformApp, /<SidebarCollapseButton[\s\S]*?collapseLabel="折叠菜单"[\s\S]*?expandLabel="展开菜单"/)
+  assert.doesNotMatch(platformApp, /PanelLeftClose|PanelLeftOpen/)
 })
 
 test('mobile menus keep app switching available when desktop sidebars are hidden', () => {
@@ -131,6 +136,13 @@ test('mobile menus keep app switching available when desktop sidebars are hidden
     stokaApp,
     /<nav aria-label="手机导航"[\s\S]*APP_SWITCH_OPTIONS\.map\(\(option\) => \([\s\S]*href=\{option\.href\}[\s\S]*role="menuitem"[\s\S]*\{option\.label\}[\s\S]*\{option\.description\}/,
   )
+  assert.match(sealApp, /<header className="mobile-header"/)
+  assert.match(
+    sealApp,
+    /<nav aria-label="手机导航"[\s\S]*APP_SWITCH_OPTIONS\.map\(\(option\) => \([\s\S]*href=\{option\.href\}[\s\S]*role="menuitem"[\s\S]*\{option\.label\}[\s\S]*\{option\.description\}/,
+  )
+  assert.match(sealStyles, /@media \(max-width: 1023px\)[\s\S]*\.sidebar\s*\{[\s\S]*display: none;/)
+  assert.doesNotMatch(sealStyles, /@media \(max-width: 1023px\)[\s\S]*\.sidebar\s*\{[^}]*flex-direction: row;/)
   assert.match(
     platformApp,
     /<nav aria-label="手机导航"[\s\S]*href=\{option\.href\}[\s\S]*\{option\.label\}[\s\S]*\{option\.description\}/,

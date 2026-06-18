@@ -91,3 +91,22 @@ export function TextAction({
     </button>
   )
 }
+
+export function TextActionLink({
+  danger = false,
+  icon,
+  children,
+  className,
+  ...rest
+}: Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'children'> & {
+  danger?: boolean
+  icon?: ReactNode
+  children: ReactNode
+}) {
+  return (
+    <a className={['text-action', danger ? 'text-action--danger' : '', className].filter(Boolean).join(' ')} {...rest}>
+      {icon}
+      {children}
+    </a>
+  )
+}

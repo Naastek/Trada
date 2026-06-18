@@ -16,6 +16,7 @@ import {
   FolderPlus,
   Inbox,
   LogOut,
+  Menu,
   PanelLeft,
   Pencil,
   PenLine,
@@ -25,9 +26,10 @@ import {
   Stamp,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
-import { Button, IconButton, TextAction } from '@trada/ui/controls'
+import { Button, IconButton, TextAction, TextActionLink } from '@trada/ui/controls'
 import { AppSwitchMenu, SidebarCollapseButton } from '@trada/ui/shell'
 
 import {
@@ -68,6 +70,12 @@ type LeaveIntent =
   | { type: 'view'; view: ViewKey }
 
 const APP_SWITCH_OPTIONS = appSwitchOptionsFor('seal')
+const SEAL_NAV_ITEMS: Array<{ view: ViewKey; label: string; icon: typeof FileSignature }> = [
+  { view: 'workbench', label: '工作台', icon: FileSignature },
+  { view: 'drafts', label: '草稿箱', icon: Inbox },
+  { view: 'archive', label: '用印记录', icon: Archive },
+  { view: 'assets', label: '印章库', icon: Stamp },
+]
 const DEFAULT_PAGE_SIZE: PageSizeMillimeters = { widthMm: 210, heightMm: 297 }
 const DEFAULT_DRAFT_REASON = '待填写用印事由'
 const DEFAULT_DRAFT_TITLE = '未命名用印草稿'
@@ -220,6 +228,75 @@ function permissionSummary(currentUser: BootstrapPayload['currentUser']) {
   return currentUser.isPlatformAdmin ? '平台管理员 · 公共印章维护' : 'Seal 用户 · 签名维护'
 }
 
+function viewLabel(view: ViewKey) {
+  return SEAL_NAV_ITEMS.find((item) => item.view === view)?.label ?? '工作台'
+}
+
+function MobileHeader({
+  activeView,
+  menuOpen,
+  onLogout,
+  onNavigate,
+  onToggleMenu,
+}: {
+  activeView: ViewKey
+  menuOpen: boolean
+  onLogout: () => void
+  onNavigate: (view: ViewKey) => void
+  onToggleMenu: () => void
+}) {
+  return (
+    <header className="mobile-header">
+      <div className="mobile-header__brand">
+        <strong>Seal</strong>
+        <span>{viewLabel(activeView)}</span>
+      </div>
+      <IconButton
+        aria-expanded={menuOpen}
+        className="mobile-menu-toggle"
+        icon={menuOpen ? <X aria-hidden="true" size={18} /> : <Menu aria-hidden="true" size={18} />}
+        label={menuOpen ? '关闭手机菜单' : '打开手机菜单'}
+        onClick={onToggleMenu}
+      />
+      {menuOpen ? (
+        <nav aria-label="手机导航" className="mobile-menu" role="menu">
+          {SEAL_NAV_ITEMS.map(({ view, label, icon: Icon }) => (
+            <button
+              aria-current={activeView === view ? 'page' : undefined}
+              className={activeView === view ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
+              key={view}
+              onClick={() => onNavigate(view)}
+              role="menuitem"
+              type="button"
+            >
+              <Icon aria-hidden="true" size={16} />
+              <span>{label}</span>
+            </button>
+          ))}
+          {APP_SWITCH_OPTIONS.map((option) => (
+            <a
+              aria-current={option.current ? 'page' : undefined}
+              aria-label={`${option.label} ${option.description}`}
+              className="mobile-menu__item"
+              href={option.href}
+              key={option.label}
+              onClick={option.current ? (event) => event.preventDefault() : undefined}
+              role="menuitem"
+            >
+              <span>{option.label}</span>
+              <strong>{option.description}</strong>
+            </a>
+          ))}
+          <button className="mobile-menu__item mobile-menu__item--logout" onClick={onLogout} role="menuitem" type="button">
+            <LogOut aria-hidden="true" size={16} />
+            <span>退出登录</span>
+          </button>
+        </nav>
+      ) : null}
+    </header>
+  )
+}
+
 export default function App() {
   const [bootstrap, setBootstrap] = useState<BootstrapPayload | null>(null)
   const [activeView, setActiveView] = useState<ViewKey>('workbench')
@@ -248,6 +325,7 @@ export default function App() {
   const [selectedStampFolderId, setSelectedStampFolderId] = useState(ALL_STAMP_FOLDER_ID)
   const [selectedLayerId, setSelectedLayerId] = useState<string | null>(null)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
 
   const cases = useMemo(() => bootstrap?.cases ?? [], [bootstrap?.cases])
   const draftCases = useMemo(() => cases.filter((record) => record.status !== 'archived'), [cases])
@@ -449,6 +527,11 @@ export default function App() {
       return
     }
     applyLeaveIntent(intent)
+  }
+
+  function handleMobileNavigate(view: ViewKey) {
+    requestLeave({ type: 'view', view })
+    setMobileMenuOpen(false)
   }
 
   function cancelDraftLeavePrompt() {
@@ -998,6 +1081,16 @@ export default function App() {
 
   return (
     <div className={sidebarCollapsed ? 'app-shell app-shell--sidebar-collapsed' : 'app-shell'}>
+      <MobileHeader
+        activeView={activeView}
+        menuOpen={mobileMenuOpen}
+        onLogout={() => {
+          setMobileMenuOpen(false)
+          logoutToLogin()
+        }}
+        onNavigate={handleMobileNavigate}
+        onToggleMenu={() => setMobileMenuOpen((value) => !value)}
+      />
       <aside className="sidebar">
         <div className="sidebar-top">
           <div className="brand-block">
@@ -1007,22 +1100,17 @@ export default function App() {
           <SidebarCollapseButton collapsed={sidebarCollapsed} onToggle={() => setSidebarCollapsed((value) => !value)} />
         </div>
         <nav className="nav-list sidebar-main-nav" aria-label="Seal 导航">
-          <button className={activeView === 'workbench' ? 'nav-item active' : 'nav-item'} type="button" onClick={() => requestLeave({ type: 'view', view: 'workbench' })}>
-            <FileSignature size={16} />
-            <span className="nav-item__label">工作台</span>
-          </button>
-          <button className={activeView === 'drafts' ? 'nav-item active' : 'nav-item'} type="button" onClick={() => requestLeave({ type: 'view', view: 'drafts' })}>
-            <Inbox size={16} />
-            <span className="nav-item__label">草稿箱</span>
-          </button>
-          <button className={activeView === 'archive' ? 'nav-item active' : 'nav-item'} type="button" onClick={() => requestLeave({ type: 'view', view: 'archive' })}>
-            <Archive size={16} />
-            <span className="nav-item__label">用印记录</span>
-          </button>
-          <button className={activeView === 'assets' ? 'nav-item active' : 'nav-item'} type="button" onClick={() => requestLeave({ type: 'view', view: 'assets' })}>
-            <Stamp size={16} />
-            <span className="nav-item__label">印章库</span>
-          </button>
+          {SEAL_NAV_ITEMS.map(({ view, label, icon: Icon }) => (
+            <button
+              className={activeView === view ? 'nav-item active' : 'nav-item'}
+              key={view}
+              type="button"
+              onClick={() => requestLeave({ type: 'view', view })}
+            >
+              <Icon size={16} />
+              <span className="nav-item__label">{label}</span>
+            </button>
+          ))}
         </nav>
         <AppSwitchMenu options={APP_SWITCH_OPTIONS} collapsed={sidebarCollapsed} />
         <div className="sidebar-footer">
@@ -1371,7 +1459,7 @@ export default function App() {
                         <td>{record.sourceFileName || '-'}</td>
                         <td>{record.archivedAt || '-'}</td>
                         <td>
-                          <a className="text-action" href={sealedPdfUrl(record.id)}>下载 PDF</a>
+                          <TextActionLink href={sealedPdfUrl(record.id)}>下载 PDF</TextActionLink>
                         </td>
                       </tr>
                     ))

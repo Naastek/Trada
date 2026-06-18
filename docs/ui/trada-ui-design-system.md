@@ -9,7 +9,7 @@
 - UI 统一：同一平台内的壳层、导航、控件、状态反馈和权限展示使用同一套视觉语言。
 - 边界清晰：共享平台只展示和转发模块权限，不持久化 FormDesk、Stoka 或 Seal 的业务权限。
 - 工具优先：这是内部运营软件，不做营销页、大 Hero、装饰性插画或低密度展示。
-- 新软件可接入：新应用按本文档创建页面后，应能和 FormDesk、Stoka、PassAuth 保持一致的 UX、视觉和模块边界。
+- 新软件可接入：新应用按本文档创建页面后，应能和 FormDesk、Stoka、Seal、PassAuth 保持一致的 UX、视觉和模块边界。
 
 ## 当前软件定义
 
@@ -196,7 +196,7 @@ Stoka 标准业务表格统一使用 `frontend/apps/stoka/src/components/TableSy
 边界：
 
 - **上移到 `@trada/ui`（业务无关）**：
-  - `@trada/ui/controls`：`Button`（`variant: primary | secondary | danger | black`，默认 `type="button"`，图标走 `icon` 属性）、`IconButton`（必填 `label`，自动补 `aria-label`/`title`）、`TextAction`（表格内文字动作，`danger` 表示删除类）、`ButtonLink`（按钮外观的导航链接）。
+  - `@trada/ui/controls`：`Button`（`variant: primary | secondary | danger | black`，默认 `type="button"`，图标走 `icon` 属性）、`IconButton`（必填 `label`，自动补 `aria-label`/`title`）、`TextAction`（表格内文字按钮动作，`danger` 表示删除类）、`TextActionLink`（表格内文字链接动作）、`ButtonLink`（按钮外观的导航链接）。
   - `@trada/ui/form`：`Field` / `SelectField` / `DateInput`、`FormGrid`（`variant: default | compact | filters`）、`FilterGrid`、`FormSummary`（`tone: plain | stats | errors`）、`FormActions`（`inline`）。
   - `@trada/ui/layout`：`Stack`（`compact`）、`PageActions`、`RowActions`、`TableActions`、`ChipList` / `Chip`。
   - `@trada/ui/surfaces`：`Page`（workspace 头部）、`Panel` / `CollapsiblePanel`、`Modal` / `ModalActions`。
@@ -308,7 +308,7 @@ Stoka 用户客户范围属于 Stoka 本地业务权限。它可以显示在 Sto
 
 - 桌面默认侧栏是 `184px`，折叠是 `72px`，且有可访问的折叠/展开按钮。
 - 小屏 `1023px` 以下隐藏桌面侧栏，并显示顶部移动菜单。
-- 小屏移动菜单中仍可切换 `FormDesk / 制单`、`Stoka / 计划`、`PassAuth / 账号`。
+- 小屏移动菜单中仍可切换 `FormDesk / 制单`、`Stoka / 计划`、`Seal / 用印`、`PassAuth / 账号`。
 - 页面没有重复入口、重复主题切换或无必要页脚控件。
 - 主题只有 `sage`、`blue`、`mono`，且按账号保存。
 - 圆角符合 `8px` 面板、`6px` 控件的规则。

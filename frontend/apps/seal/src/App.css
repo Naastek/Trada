@@ -1327,26 +1327,12 @@ textarea {
 @media (max-width: 1023px) {
   .app-shell,
   .app-shell--sidebar-collapsed {
-    display: block;
+    display: grid;
+    grid-template-columns: 1fr;
   }
 
   .sidebar {
-    position: sticky;
-    z-index: 20;
-    height: auto;
-    flex-direction: row;
-    align-items: center;
-    overflow-x: auto;
-  }
-
-  .sidebar-top,
-  .sidebar-footer,
-  .sidebar-app-switch {
-    flex: 0 0 auto;
-  }
-
-  .nav-list {
-    display: flex;
+    display: none;
   }
 
   .main-content {
