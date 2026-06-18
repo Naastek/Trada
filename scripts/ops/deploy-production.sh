@@ -127,6 +127,10 @@ sudo systemctl daemon-reload
 sudo systemctl restart formdesk
 npm --workspace ./backend/apps/seal run build
 npm --workspace ./frontend/apps/seal run build
+if ! command -v soffice >/dev/null 2>&1; then
+  sudo apt-get update
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y libreoffice-writer
+fi
 sudo rsync -a --delete frontend/apps/seal/dist/ /var/www/seal/
 sudo install -d -o ubuntu -g ubuntu /var/lib/seal /var/lib/seal/files
 sudo install -d -m 0750 /etc/seal

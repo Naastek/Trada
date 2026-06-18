@@ -257,7 +257,7 @@ button {
 
 .seal-workbench {
   display: grid;
-  grid-template-columns: minmax(300px, 360px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
   gap: 14px;
   align-items: start;
 }
@@ -424,6 +424,79 @@ textarea {
   overflow: auto;
   padding: 22px;
   background: #d8d2c7;
+}
+
+.pdf-layer-toolbar {
+  position: sticky;
+  z-index: 12;
+  top: 12px;
+  left: 12px;
+  margin: 0 0 -50px 0;
+  width: min(520px, calc(100vw - 96px));
+  max-width: calc(100% - 24px);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid color-mix(in srgb, var(--color-brand) 18%, var(--color-border-panel));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--color-surface) 96%, white);
+  box-shadow: 0 12px 26px rgba(24, 31, 28, 0.18);
+}
+
+.pdf-layer-toolbar__meta {
+  min-width: 96px;
+  display: grid;
+  gap: 1px;
+  margin-right: auto;
+}
+
+.pdf-layer-toolbar__meta strong {
+  overflow: hidden;
+  color: var(--color-heading);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pdf-layer-toolbar__meta span {
+  color: var(--color-text-muted);
+  font-size: 11px;
+}
+
+.pdf-layer-toolbar input {
+  width: 120px;
+  min-height: 30px;
+  padding: 5px 7px;
+  font-size: 12px;
+}
+
+.pdf-layer-toolbar__actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pdf-layer-toolbar button {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--color-border-medium);
+  border-radius: 6px;
+  background: #fffefa;
+  color: var(--color-text);
+  padding: 0;
+}
+
+.pdf-layer-toolbar button:hover {
+  border-color: color-mix(in srgb, var(--color-brand) 42%, var(--color-border-medium));
+  background: var(--color-brand-soft);
+}
+
+.pdf-layer-toolbar__danger {
+  color: #8b2f2f;
 }
 
 .pdf-render-stack,
@@ -685,5 +758,29 @@ textarea {
 
   .workspace-header {
     display: grid;
+  }
+}
+
+@media (max-width: 640px) {
+  .pdf-layer-toolbar {
+    width: min(320px, calc(100vw - 56px));
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    margin-bottom: -88px;
+  }
+
+  .pdf-layer-toolbar__meta {
+    min-width: 0;
+    width: 100%;
+    margin-right: 0;
+  }
+
+  .pdf-layer-toolbar__actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .pdf-layer-toolbar input {
+    width: 100%;
   }
 }

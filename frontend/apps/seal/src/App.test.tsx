@@ -1,8 +1,17 @@
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('./components/PdfWorkspace', () => ({
-  PdfWorkspace: () => <div aria-label="PDF 用印预览" />,
+  PdfWorkspace: (props: {
+    layers: Array<{ id: string }>
+    onSelectLayer: (id: string) => void
+    selectedLayer?: { id: string } | null
+  }) => (
+    <div aria-label="PDF 用印预览">
+      {props.layers[0] ? <button type="button" onClick={() => props.onSelectLayer(props.layers[0].id)}>选择第一个图层</button> : null}
+      {props.selectedLayer ? <div aria-label="PDF 图层调整">尺寸和旋转</div> : null}
+    </div>
+  ),
 }))
 
 import App from './App'
@@ -28,6 +37,18 @@ const bootstrap: BootstrapPayload = {
       enabled: true,
       createdAt: '2026-06-18T00:00:00.000Z',
     },
+    {
+      id: 'asset-version-signature',
+      assetId: 'asset-signature',
+      kind: 'signature',
+      name: '测试签名',
+      ownerAuthUserId: 'auth-user-1',
+      imageHash: 'hash-signature',
+      widthPx: 260,
+      heightPx: 120,
+      enabled: true,
+      createdAt: '2026-06-18T00:00:00.000Z',
+    },
   ],
   cases: [
     {
@@ -42,7 +63,22 @@ const bootstrap: BootstrapPayload = {
       sourceFileName: '',
       archivedPdfPath: '',
       pageCount: 0,
-      layers: [],
+      layers: [
+        {
+          id: 'layer-stamp',
+          type: 'stamp',
+          placement: 'normal',
+          pageIndex: 0,
+          assetId: 'asset-stamp',
+          assetVersionId: 'asset-version-stamp',
+          assetName: '合同专用章',
+          xRatio: 0.72,
+          yRatio: 0.72,
+          widthRatio: 0.2,
+          heightRatio: 0.14,
+          rotation: 0,
+        },
+      ],
       oaExternalRef: '',
       createdAt: '2026-06-18T00:00:00.000Z',
       updatedAt: '2026-06-18T00:00:00.000Z',
@@ -67,17 +103,22 @@ describe('Seal workspace', () => {
     vi.unstubAllGlobals()
   })
 
-  it('uses a two-column workspace with records and tools together on the left', async () => {
+  it('puts PDF preview on the left and operation details on the right without records in the workbench', async () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '客户年度采购协议' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /正式提交并归档/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '用印记录' })).toBeInTheDocument()
 
-    const sidePanel = screen.getByRole('complementary', { name: '用印记录与工具' })
-    expect(within(sidePanel).getByRole('heading', { name: '用印记录' })).toBeInTheDocument()
+    const workbench = screen.getByRole('region', { name: 'Seal 工作台' })
+    const preview = within(workbench).getByRole('region', { name: 'PDF 预览用印' })
+    const sidePanel = within(workbench).getByRole('complementary', { name: '操作细节' })
+    expect(preview.compareDocumentPosition(sidePanel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(within(sidePanel).queryByRole('heading', { name: '用印记录' })).not.toBeInTheDocument()
     expect(within(sidePanel).getByRole('heading', { name: '用印工具' })).toBeInTheDocument()
     expect(within(sidePanel).getByRole('button', { name: /显示 40mm 参考框/ })).toBeInTheDocument()
+    expect(within(sidePanel).getByRole('button', { name: '末页盖章' })).toBeInTheDocument()
+    expect(within(sidePanel).getByRole('button', { name: '放置签名' })).toBeInTheDocument()
     expect(screen.queryByLabelText('OA 流程号')).not.toBeInTheDocument()
   })
 
@@ -89,5 +130,58 @@ describe('Seal workspace', () => {
 
     expect(proofDropzone).toHaveTextContent('截图内容应包含整个审批流程以及上传附件文档的截图')
     expect(within(proofDropzone).getByLabelText('选择 OA 审批截图')).toBeInTheDocument()
+  })
+
+  it('shows selected layer size and rotation controls inside the PDF preview', async () => {
+    render(<App />)
+
+    await screen.findByRole('heading', { name: '客户年度采购协议' })
+    fireEvent.click(await screen.findByRole('button', { name: '选择第一个图层' }))
+
+    expect(await screen.findByLabelText('PDF 图层调整')).toBeInTheDocument()
+  })
+
+  it('creates a draft case before uploading when no active case exists', async () => {
+    const createdCase = {
+      ...bootstrap.cases[0],
+      id: 'case-created-from-upload',
+      title: 'contract.pdf',
+      sealReason: 'contract.pdf',
+      layers: [],
+    }
+    const uploadedCase = {
+      ...createdCase,
+      sourceFileName: 'contract.pdf',
+      pageCount: 1,
+    }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      if (path.endsWith('/api/bootstrap')) {
+        return jsonResponse({ ...bootstrap, cases: [] })
+      }
+      if (path.endsWith('/api/cases') && init?.method === 'POST') {
+        return jsonResponse({ case: createdCase }, 201)
+      }
+      if (path.endsWith('/api/cases/case-created-from-upload/source-file') && init?.method === 'POST') {
+        return jsonResponse({ case: uploadedCase })
+      }
+      return jsonResponse({ message: 'unexpected request' }, 500)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    render(<App />)
+
+    await screen.findByRole('heading', { name: '新建用印单' })
+    fireEvent.change(screen.getByLabelText('上传合同 PDF/Word'), {
+      target: { files: [new File(['%PDF-1.4'], 'contract.pdf', { type: 'application/pdf' })] },
+    })
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/seal/api/cases', expect.objectContaining({ method: 'POST' })))
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/seal/api/cases/case-created-from-upload/source-file',
+        expect.objectContaining({ method: 'POST', body: expect.any(FormData) }),
+      ),
+    )
+    expect(await screen.findAllByText('contract.pdf')).not.toHaveLength(0)
   })
 })

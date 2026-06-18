@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Minus, Plus, RotateCcw, RotateCw, Ruler, Trash2 } from 'lucide-react'
 import * as pdfjsLib from 'pdfjs-dist'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url'
 
@@ -19,11 +20,17 @@ interface PdfWorkspaceProps {
   assets: SealAssetVersion[]
   layers: SealLayer[]
   pdfUrl: string
+  selectedLayer?: SealLayer | null
   selectedLayerId: string | null
+  selectedLayerWidth?: number
   showReference: boolean
   onChangeLayer: (id: string, patch: Partial<SealLayer>, groupPatch?: boolean) => void
+  onChangeSelectedLayerText?: (text: string) => void
+  onDeleteSelectedLayer?: () => void
   onSelectLayer: (id: string) => void
   onPageSizesChange: (pageSizes: PageSizeMillimeters[]) => void
+  onRotateSelectedLayer?: (delta: number) => void
+  onSetSelectedLayerWidth?: (widthMm: number) => void
 }
 
 function layerLabel(layer: SealLayer) {
@@ -124,11 +131,17 @@ function LayerView({
 export function PdfWorkspace({
   layers,
   pdfUrl,
+  selectedLayer,
   selectedLayerId,
+  selectedLayerWidth = 0,
   showReference,
   onChangeLayer,
+  onChangeSelectedLayerText,
+  onDeleteSelectedLayer,
   onPageSizesChange,
+  onRotateSelectedLayer,
   onSelectLayer,
+  onSetSelectedLayerWidth,
 }: PdfWorkspaceProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const [pages, setPages] = useState<RenderedPage[]>([])
@@ -210,6 +223,45 @@ export function PdfWorkspace({
   return (
     <div className="pdf-workspace">
       {error ? <p className="error-banner">{error}</p> : null}
+      {selectedLayer ? (
+        <div className="pdf-layer-toolbar" aria-label="PDF 图层调整">
+          <div className="pdf-layer-toolbar__meta">
+            <strong>{layerLabel(selectedLayer)}</strong>
+            <span>{Math.round(selectedLayerWidth)}mm · {Math.round(selectedLayer.rotation)}°</span>
+          </div>
+          {selectedLayer.type === 'date' ? (
+            <input
+              aria-label="日期文本"
+              value={selectedLayer.text ?? ''}
+              onChange={(event) => onChangeSelectedLayerText?.(event.target.value)}
+            />
+          ) : null}
+          <div className="pdf-layer-toolbar__actions">
+            <button
+              aria-label="缩小图层"
+              type="button"
+              onClick={() => onSetSelectedLayerWidth?.(Math.max(8, selectedLayerWidth - 4))}
+            >
+              <Minus size={14} />
+            </button>
+            <button aria-label="放大图层" type="button" onClick={() => onSetSelectedLayerWidth?.(selectedLayerWidth + 4)}>
+              <Plus size={14} />
+            </button>
+            <button aria-label="左旋 5 度" type="button" onClick={() => onRotateSelectedLayer?.(-5)}>
+              <RotateCcw size={14} />
+            </button>
+            <button aria-label="右旋 5 度" type="button" onClick={() => onRotateSelectedLayer?.(5)}>
+              <RotateCw size={14} />
+            </button>
+            <button aria-label="设为 40mm" type="button" onClick={() => onSetSelectedLayerWidth?.(40)}>
+              <Ruler size={14} />
+            </button>
+            <button aria-label="删除图层" className="pdf-layer-toolbar__danger" type="button" onClick={onDeleteSelectedLayer}>
+              <Trash2 size={14} />
+            </button>
+          </div>
+        </div>
+      ) : null}
       <div className="pdf-render-stack" ref={containerRef} aria-hidden="true" />
       <div className="pdf-overlay-stack" aria-label="PDF 用印预览">
         {pages.map((page) => {

@@ -44,6 +44,11 @@ export function createPdfConverter(libreOfficeBin = process.env.LIBREOFFICE_BIN?
 
       return await readFile(convertedPath)
     } catch (error) {
+      const code = error instanceof Error && 'code' in error ? String((error as NodeJS.ErrnoException).code) : ''
+      if (code === 'ENOENT') {
+        throw new HttpError(503, 'Word 转 PDF 失败：服务器未安装 LibreOffice，请联系管理员处理，或先上传 PDF 文件')
+      }
+
       throw new HttpError(422, error instanceof Error ? `Word 转 PDF 失败：${error.message}` : 'Word 转 PDF 失败')
     } finally {
       await rm(tempDir, { force: true, recursive: true })
