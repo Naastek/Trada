@@ -144,4 +144,17 @@ describe('PdfWorkspace editor interactions', () => {
       yRatio: expect.closeTo(0.5, 2),
     })
   })
+
+  it('ignores the removed final-page stamp drop tool', async () => {
+    const { onDropTool } = renderWorkspace()
+    const page = await screen.findByLabelText('第 1 页')
+
+    fireEvent.drop(page, {
+      dataTransfer: {
+        getData: (type: string) => (type === 'application/x-seal-tool' ? 'final-stamp' : ''),
+      },
+    })
+
+    expect(onDropTool).not.toHaveBeenCalled()
+  })
 })

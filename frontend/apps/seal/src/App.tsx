@@ -959,11 +959,6 @@ export default function App() {
     addAssetLayer(stampAsset, 'normal')
   }
 
-  function addFinalStampLayer() {
-    const stampAsset = selectedAsset?.kind === 'stamp' ? selectedAsset : selectPreferredAsset(enabledAssets, 'stamp')
-    addAssetLayer(stampAsset, 'final-page')
-  }
-
   function addSignatureLayer() {
     const signatureAsset = selectedAsset?.kind === 'signature' ? selectedAsset : selectPreferredAsset(enabledAssets, 'signature')
     addAssetLayer(signatureAsset, 'final-page')
@@ -1015,7 +1010,7 @@ export default function App() {
     }
 
     const stampAsset = selectedAsset?.kind === 'stamp' ? selectedAsset : selectPreferredAsset(enabledAssets, 'stamp')
-    addAssetLayer(stampAsset, input.tool === 'final-stamp' ? 'final-page' : 'normal', input)
+    addAssetLayer(stampAsset, 'normal', input)
   }
 
   function dragTool(tool: PdfWorkspaceDropTool, event: DragEvent<HTMLButtonElement>) {
@@ -1334,16 +1329,6 @@ export default function App() {
                     </Button>
                     <Button disabled={!selectPreferredAsset(enabledAssets, 'stamp')} icon={<PanelLeft size={14} />} onClick={addConsecutiveLayerGroup}>
                       骑缝章
-                    </Button>
-                    <Button
-                      draggable
-                      disabled={!selectPreferredAsset(enabledAssets, 'stamp')}
-                      icon={<Stamp size={14} />}
-                      title="拖到 PDF 或点击放置"
-                      onClick={addFinalStampLayer}
-                      onDragStart={(event) => dragTool('final-stamp', event)}
-                    >
-                      末页盖章
                     </Button>
                     <Button
                       draggable

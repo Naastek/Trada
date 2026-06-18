@@ -18,7 +18,7 @@ interface RenderedPage {
   sizeMm: PageSizeMillimeters
 }
 
-export type PdfWorkspaceDropTool = 'normal-stamp' | 'final-stamp' | 'signature' | 'date'
+export type PdfWorkspaceDropTool = 'normal-stamp' | 'signature' | 'date'
 
 export interface PdfWorkspaceDropInput {
   pageIndex: number
@@ -42,7 +42,7 @@ interface PdfWorkspaceProps {
   onPageSizesChange: (pageSizes: PageSizeMillimeters[]) => void
 }
 
-const DROP_TOOLS = new Set<PdfWorkspaceDropTool>(['normal-stamp', 'final-stamp', 'signature', 'date'])
+const DROP_TOOLS = new Set<PdfWorkspaceDropTool>(['normal-stamp', 'signature', 'date'])
 
 function clampRatio(value: number, min = 0, max = 0.98) {
   return Math.max(min, Math.min(max, value))

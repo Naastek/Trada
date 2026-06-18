@@ -151,7 +151,7 @@ describe('Seal workspace', () => {
     expect(within(sidePanel).getByRole('heading', { name: '用印工具' })).toBeInTheDocument()
     expect(within(sidePanel).queryByRole('button', { name: /40mm 参考框/ })).not.toBeInTheDocument()
     expect(within(sidePanel).getByRole('button', { name: '普通盖章' })).toHaveAttribute('draggable', 'true')
-    expect(within(sidePanel).getByRole('button', { name: '末页盖章' })).toHaveAttribute('draggable', 'true')
+    expect(within(sidePanel).queryByRole('button', { name: '末页盖章' })).not.toBeInTheDocument()
     expect(within(sidePanel).getByRole('button', { name: '放置签名' })).toHaveAttribute('draggable', 'true')
     expect(within(sidePanel).getByRole('button', { name: '日期' })).toHaveAttribute('draggable', 'true')
     expect(screen.queryByLabelText('OA 流程号')).not.toBeInTheDocument()
