@@ -1,6 +1,6 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { History, KeyRound, Search, ServerCog, ShieldCheck, UserPlus, X } from 'lucide-react'
-import type { ModuleGrant, ModuleKey } from '@trada/shared/moduleAccess'
+import { MODULE_KEYS, type ModuleGrant, type ModuleKey } from '@trada/shared/moduleAccess'
 
 import {
   createAccount,
@@ -27,6 +27,7 @@ import {
   type ModuleAccessStatusResponse,
   type ModuleConnectionDiagnostic,
   type PublicAccount,
+  type SealBusinessPermissions,
   type StokaBusinessPermissions,
   type StokaLocalStatus,
   type StokaRole,
@@ -53,10 +54,20 @@ const STOKA_ROLE_OPTIONS: Array<{ value: StokaRole; label: string }> = [
   { value: 'dashboard_viewer', label: '总览看板' },
 ]
 
-const MODULE_OPTIONS: Array<{ key: ModuleKey; label: string }> = [
-  { key: 'formdesk', label: 'FormDesk' },
-  { key: 'stoka', label: 'Stoka' },
-]
+const MODULE_LABELS: Record<ModuleKey, string> = {
+  formdesk: 'FormDesk',
+  stoka: 'Stoka',
+  seal: 'Seal',
+}
+
+const MODULE_OPTIONS: Array<{ key: ModuleKey; label: string }> = MODULE_KEYS.map((key) => ({
+  key,
+  label: MODULE_LABELS[key],
+}))
+
+function emptyGrantDraft(): Record<ModuleKey, boolean> {
+  return Object.fromEntries(MODULE_KEYS.map((key) => [key, false])) as Record<ModuleKey, boolean>
+}
 
 function accountStatusLabel(status: AccountStatus) {
   return status === 'active' ? '启用' : '停用'
@@ -450,8 +461,11 @@ export function IdManager({ currentAccount }: IdManagerProps) {
           模块访问
           <select value={moduleFilter} onChange={(event) => setModuleFilter(event.target.value as ModuleFilter)}>
             <option value="all">全部模块</option>
-            <option value="formdesk">已开通 FormDesk</option>
-            <option value="stoka">已开通 Stoka</option>
+            {MODULE_OPTIONS.map((module) => (
+              <option key={module.key} value={module.key}>
+                已开通 {module.label}
+              </option>
+            ))}
           </select>
         </label>
       </section>
@@ -731,10 +745,7 @@ function AccountDetailPanel({
 }: AccountDetailPanelProps) {
   const [draftDisplayName, setDraftDisplayName] = useState('')
   const [draftAccountType, setDraftAccountType] = useState<AccountType>('standard')
-  const [draftGrantValues, setDraftGrantValues] = useState<Record<ModuleKey, boolean>>({
-    formdesk: false,
-    stoka: false,
-  })
+  const [draftGrantValues, setDraftGrantValues] = useState<Record<ModuleKey, boolean>>(() => emptyGrantDraft())
   const [draftStatus, setDraftStatus] = useState<AccountStatus>('active')
   const [sharedConfirmation, setSharedConfirmation] = useState('')
   const [sharedMessage, setSharedMessage] = useState('')
@@ -753,7 +764,7 @@ function AccountDetailPanel({
       previousAccountIdRef.current = null
       setDraftDisplayName('')
       setDraftAccountType('standard')
-      setDraftGrantValues({ formdesk: false, stoka: false })
+      setDraftGrantValues(emptyGrantDraft())
       setDraftStatus('active')
       setSharedConfirmation('')
       setSharedMessage('')
@@ -768,6 +779,7 @@ function AccountDetailPanel({
     setDraftGrantValues({
       formdesk: accountGrantEnabled(account, 'formdesk'),
       stoka: accountGrantEnabled(account, 'stoka'),
+      seal: accountGrantEnabled(account, 'seal'),
     })
     setDraftStatus(account.status)
 
@@ -1351,8 +1363,10 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
 
   const formDeskPermissions = moduleData<FormDeskBusinessPermissions>(permissions?.formdesk)
   const stokaPermissions = moduleData<StokaBusinessPermissions>(permissions?.stoka)
+  const sealPermissions = moduleData<SealBusinessPermissions>(permissions?.seal)
   const formDeskProfile = formDeskPermissions?.profile ?? null
   const stokaProfile = stokaPermissions?.profile ?? null
+  const sealProfile = sealPermissions?.profile ?? null
   const stokaRolePermissionDetails = rolePermissionDetails(stokaPermissions, stokaRole)
   const formDeskDirty = Boolean(formDeskProfile) && !sameStringSet(selectedCustomerIds, savedCustomerIds)
   const stokaDirty = Boolean(stokaProfile) && (
@@ -1362,6 +1376,7 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
   )
   const formDeskAccessStatus = moduleAccessStatus?.formdesk
   const stokaAccessStatus = moduleAccessStatus?.stoka
+  const sealAccessStatus = moduleAccessStatus?.seal
   const openModuleCount = moduleAccessStatus
     ? MODULE_OPTIONS.filter((module) => moduleAccessStatus[module.key]?.canOpen).length
     : null
@@ -1372,6 +1387,7 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
   const stokaDefaultCustomerSummary = stokaProfile
     ? `${selectedStokaDefaultManagedCustomerIds.length}/${stokaCustomerTotal}`
     : '未初始化'
+  const sealSummary = sealProfile ? (sealProfile.status === 'inactive' ? '本地停用' : '已初始化') : '未初始化'
 
   useEffect(() => {
     onDirtyChange(formDeskDirty || stokaDirty)
@@ -1421,6 +1437,11 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
             <span>Stoka</span>
             <strong>{stokaSummary}</strong>
             <small>默认客户 {stokaDefaultCustomerSummary}</small>
+          </div>
+          <div className="permission-overview-item">
+            <span>Seal</span>
+            <strong>{sealSummary}</strong>
+            <small>用印权限由 Seal 管理</small>
           </div>
         </div>
 
@@ -1629,6 +1650,41 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
               </p>
             )}
             <ToastMessage value={stokaMessage} />
+          </section>
+        </section>
+
+        <section className="permission-module-card" aria-labelledby="seal-module-title">
+          <div className="permission-module-card-header">
+            <h4 id="seal-module-title">Seal 模块</h4>
+            <span className={moduleAccessPillClass(sealAccessStatus)}>
+              {moduleAccessPillLabel(sealAccessStatus)}
+            </span>
+          </div>
+          <dl className="permission-module-meta">
+            <div>
+              <dt>进入</dt>
+              <dd>{moduleAccessReason(sealAccessStatus)}</dd>
+            </div>
+            <div>
+              <dt>模块账号</dt>
+              <dd>{sealProfile ? sealProfile.displayName || sealProfile.username : '未初始化'}</dd>
+            </div>
+            <div>
+              <dt>业务权限</dt>
+              <dd>Seal 内管理</dd>
+            </div>
+          </dl>
+          <section className="permission-section permission-module-section" aria-labelledby="seal-boundary-title">
+            <h3 id="seal-boundary-title">Seal 用印边界</h3>
+            {sealProfile ? (
+              <p className="summary-copy">
+                {sealPermissions?.note || 'Seal 的用印权限、印章库、签名库、归档和审计记录由 Seal 模块独立管理。'}
+              </p>
+            ) : (
+              <p className="summary-copy">
+                {moduleErrorMessage(permissions?.seal) || '这个账号的 Seal 模块资料正在初始化或未返回。'}
+              </p>
+            )}
           </section>
         </section>
       </div>

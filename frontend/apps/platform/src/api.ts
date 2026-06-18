@@ -87,6 +87,20 @@ export interface StokaBusinessPermissions {
   customers: StokaCustomerPermissionOption[]
 }
 
+export interface SealPermissionProfile {
+  authUserId: string
+  username: string
+  displayName: string
+  status: 'active' | 'inactive'
+  createdAt: string
+  updatedAt: string
+}
+
+export interface SealBusinessPermissions {
+  profile: SealPermissionProfile | null
+  note: string
+}
+
 export interface ModuleAccessStatus {
   moduleKey: ModuleKey
   grantEnabled: boolean
@@ -146,6 +160,7 @@ export interface ModuleConnectionDiagnostic {
 export interface BusinessPermissions {
   formdesk: ModulePermissionResult<FormDeskBusinessPermissions>
   stoka: ModulePermissionResult<StokaBusinessPermissions>
+  seal: ModulePermissionResult<SealBusinessPermissions>
 }
 
 interface ApiErrorBody {

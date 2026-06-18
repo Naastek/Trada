@@ -70,6 +70,7 @@ describe('PassAuth platform auth API', () => {
       grants: [
         { accountId: account.id, moduleKey: 'formdesk', enabled: false },
         { accountId: account.id, moduleKey: 'stoka', enabled: true },
+        { accountId: account.id, moduleKey: 'seal', enabled: false },
       ],
     })
     expect(response.body.account).not.toHaveProperty('passwordHash')
@@ -230,6 +231,7 @@ describe('PassAuth platform auth API', () => {
       grants: [
         { accountId: account.id, moduleKey: 'formdesk', enabled: true },
         { accountId: account.id, moduleKey: 'stoka', enabled: false },
+        { accountId: account.id, moduleKey: 'seal', enabled: false },
       ],
     })
     expect(response.body.account).not.toHaveProperty('passwordHash')

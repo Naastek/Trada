@@ -1,6 +1,6 @@
 # PassAuth Deployment
 
-PassAuth is the shared account authority for Trada. It owns shared usernames, password hashes, account status, sessions, module grants, and platform audit entries only. FormDesk and Stoka keep their own business profiles and permissions.
+PassAuth is the shared account authority for Trada. It owns shared usernames, password hashes, account status, sessions, module grants, and platform audit entries only. FormDesk, Stoka, and Seal keep their own business profiles, permissions, data, assets, and audit logs.
 
 ## Server Layout
 
@@ -25,6 +25,8 @@ PassAuth is the shared account authority for Trada. It owns shared usernames, pa
 /formdesk/api/*
 /stoka/
 /stoka/api/*
+/seal/
+/seal/api/*
 ```
 
 These module-prefixed API routes are the current deployment contract. Root `/api/*`
@@ -33,7 +35,7 @@ FormDesk, Stoka, compatibility routing, or future module APIs.
 
 `/hwsc/` and `/hwsc/api/*` are reserved for the HWSC WeChat mini-program backend,
 which runs outside Trada from `/opt/hwsc/current` on `127.0.0.1:3101`. PassAuth,
-FormDesk, Stoka, future Trada modules, and Nginx deployment cleanups must not
+FormDesk, Stoka, Seal, future Trada modules, and Nginx deployment cleanups must not
 reuse, remove, or retarget this prefix or port.
 
 `/internal/passauth/*`, `/internal/platform/*`, and module-internal admin routes are not public app routes. In production, Nginx may expose a restricted `/internal/passauth/` proxy for Docker bridge clients only, so containerized Stoka can reach PassAuth while public clients are denied. PassAuth uses `/internal/passauth/*` for module-access checks only; FormDesk/Stoka business permissions remain managed inside their own apps.
@@ -78,6 +80,18 @@ PLATFORM_AUTH_VERIFY_URL=http://host.docker.internal/internal/passauth
 PLATFORM_SESSION_COOKIE_NAME=passauth_session
 ```
 
+Seal:
+
+```env
+TRADA_INTERNAL_TOKEN=<same-internal-token>
+PLATFORM_AUTH_MODE=required
+PLATFORM_AUTH_VERIFY_URL=http://127.0.0.1:5176
+PLATFORM_SESSION_COOKIE_NAME=passauth_session
+SQLITE_PATH=/var/lib/seal/seal.sqlite
+SEAL_STORAGE_DIR=/var/lib/seal/files
+LIBREOFFICE_BIN=/usr/bin/soffice
+```
+
 Use `required` mode only after the migration has been applied and verified.
 
 ## Backup Commands
@@ -100,6 +114,8 @@ sudo docker compose --env-file .env exec -T postgres pg_dump -U stoka -d stoka >
 npm --workspace ./packages/shared run build
 npm --workspace ./backend/apps/formdesk run build
 npm --workspace ./frontend/apps/formdesk run build
+npm --workspace ./backend/apps/seal run build
+npm --workspace ./frontend/apps/seal run build
 npm --workspace ./backend/apps/platform run build
 VITE_API_BASE_PATH=/passauth/api npm --workspace ./frontend/apps/platform run build
 ```
@@ -109,10 +125,11 @@ VITE_API_BASE_PATH=/passauth/api npm --workspace ./frontend/apps/platform run bu
 ```bash
 sudo rsync -a --delete /opt/trada/frontend/apps/formdesk/dist/ /var/www/formdesk/
 sudo rsync -a --delete /opt/trada/frontend/apps/platform/dist/ /var/www/passauth/
+sudo rsync -a --delete /opt/trada/frontend/apps/seal/dist/ /var/www/seal/
 ```
 
-5. Install/update systemd units for `passauth` and `formdesk`.
-6. Start PassAuth, restart FormDesk, rebuild/restart Stoka compose.
+5. Install/update systemd units for `passauth`, `formdesk`, and `seal`.
+6. Start PassAuth, restart FormDesk and Seal, rebuild/restart Stoka compose.
 7. Copy `docs/ops/nginx-trada-dual-app.conf` to `/etc/nginx/sites-available/formdesk`, run `sudo nginx -t`, then reload Nginx.
 8. Verify all public routes and API health checks from `docs/ops/online-dual-app-runbook.md`.
 

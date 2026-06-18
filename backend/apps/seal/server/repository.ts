@@ -1,0 +1,703 @@
+import { createHash, randomUUID } from 'node:crypto'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { copyFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { dirname, extname, join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+
+import sharp from 'sharp'
+
+import type {
+  ProvisionPlatformUserProfileInput,
+  SealAssetKind,
+  SealAssetVersion,
+  SealAuditLog,
+  SealCaseInput,
+  SealCaseRecord,
+  SealLayer,
+  SealProfile,
+} from '../shared/types.js'
+import { HttpError } from './httpError.js'
+import { readPdfPageCount } from './sealPdf.js'
+
+export interface Repository {
+  close(): void
+  checkHealth(): void
+  provisionPlatformUserProfile(authUserId: string, input: ProvisionPlatformUserProfileInput): SealProfile
+  getProfileByAuthUserId(authUserId: string): SealProfile | null
+  createCase(input: SealCaseInput, actor: SealActor): SealCaseRecord
+  listCases(input?: { query?: string; status?: string }, actor?: SealActor): SealCaseRecord[]
+  getCase(caseId: string): SealCaseRecord | null
+  setApprovalProof(caseId: string, file: StoredFileInput, actor: SealActor): SealCaseRecord
+  setSourceFile(caseId: string, file: StoredFileInput, normalizedPdfPath: string, pageCount: number, actor: SealActor): SealCaseRecord
+  setLayers(caseId: string, layers: SealLayer[], actor: SealActor): SealCaseRecord
+  finalizeCase(caseId: string, archivedPdfPath: string, actor: SealActor): SealCaseRecord
+  createAsset(input: CreateAssetInput, actor: SealActor): Promise<SealAssetVersion>
+  listAssets(actor: SealActor): SealAssetVersion[]
+  setAssetEnabled(id: string, enabled: boolean, actor: SealActor): SealAssetVersion
+  listAssetVersions(ids: string[]): SealAssetVersion[]
+  listAuditLogs(): SealAuditLog[]
+  casePdfBytes(caseId: string): Promise<Buffer>
+  storagePath(...parts: string[]): string
+  writeStoredFile(scope: string, input: StoredFileInput): Promise<string>
+}
+
+export interface CreateRepositoryOptions {
+  sqlitePath: string
+  storageDir: string
+}
+
+export interface SealActor {
+  authUserId: string
+  username: string
+  displayName: string
+  isPlatformAdmin?: boolean
+}
+
+export interface StoredFileInput {
+  buffer: Buffer
+  originalName: string
+  mimeType: string
+}
+
+export interface CreateAssetInput extends StoredFileInput {
+  kind: SealAssetKind
+  name: string
+}
+
+interface CaseRow {
+  id: string
+  title: string
+  seal_reason: string
+  status: string
+  operator_auth_user_id: string
+  operator_username: string
+  operator_display_name: string
+  approval_proof_path: string
+  approval_proof_file_name: string
+  source_file_path: string
+  source_file_name: string
+  normalized_pdf_path: string
+  archived_pdf_path: string
+  page_count: number
+  layers_json: string
+  oa_external_ref: string
+  analysis_status: string
+  summary_json: string
+  created_at: string
+  updated_at: string
+  archived_at: string
+}
+
+interface AssetRow {
+  id: string
+  asset_id: string
+  kind: string
+  name: string
+  owner_auth_user_id: string
+  image_path: string
+  image_hash: string
+  width_px: number
+  height_px: number
+  enabled: number
+  created_at: string
+}
+
+interface AuditRow {
+  id: string
+  case_id: string
+  actor_auth_user_id: string
+  actor_username: string
+  actor_display_name: string
+  action: string
+  detail_json: string
+  created_at: string
+}
+
+function nowIso(): string {
+  return new Date().toISOString()
+}
+
+function createId(prefix: string): string {
+  return `${prefix}-${randomUUID()}`
+}
+
+function ensureSchema(db: DatabaseSync) {
+  db.exec(`
+    pragma foreign_keys = on;
+
+    create table if not exists seal_profiles (
+      auth_user_id text primary key,
+      username text not null,
+      display_name text not null,
+      status text not null default 'active',
+      created_at text not null,
+      updated_at text not null
+    );
+
+    create table if not exists seal_cases (
+      id text primary key,
+      title text not null,
+      seal_reason text not null,
+      status text not null,
+      operator_auth_user_id text not null,
+      operator_username text not null,
+      operator_display_name text not null,
+      approval_proof_path text not null default '',
+      approval_proof_file_name text not null default '',
+      source_file_path text not null default '',
+      source_file_name text not null default '',
+      normalized_pdf_path text not null default '',
+      archived_pdf_path text not null default '',
+      page_count integer not null default 0,
+      layers_json text not null default '[]',
+      oa_external_ref text not null default '',
+      analysis_status text not null default 'pending',
+      summary_json text not null default '{}',
+      created_at text not null,
+      updated_at text not null,
+      archived_at text not null default ''
+    );
+
+    create virtual table if not exists seal_cases_fts using fts5(
+      case_id unindexed,
+      title,
+      seal_reason,
+      operator,
+      source_file_name,
+      asset_names,
+      content
+    );
+
+    create table if not exists seal_asset_versions (
+      id text primary key,
+      asset_id text not null,
+      kind text not null,
+      name text not null,
+      owner_auth_user_id text not null,
+      image_path text not null,
+      image_hash text not null,
+      width_px integer not null,
+      height_px integer not null,
+      enabled integer not null default 1,
+      created_at text not null
+    );
+
+    create table if not exists seal_audit_logs (
+      id text primary key,
+      case_id text not null default '',
+      actor_auth_user_id text not null,
+      actor_username text not null,
+      actor_display_name text not null,
+      action text not null,
+      detail_json text not null default '{}',
+      created_at text not null
+    );
+  `)
+}
+
+function safeFileName(value: string): string {
+  const normalized = value.trim().replace(/[\\/:*?"<>|]+/g, '_')
+
+  return normalized || 'file'
+}
+
+function jsonArray(value: string): SealLayer[] {
+  try {
+    const parsed = JSON.parse(value) as unknown
+
+    return Array.isArray(parsed) ? parsed as SealLayer[] : []
+  } catch {
+    return []
+  }
+}
+
+function jsonObject(value: string): Record<string, unknown> {
+  try {
+    const parsed = JSON.parse(value) as unknown
+
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {}
+  } catch {
+    return {}
+  }
+}
+
+function mapCase(row: CaseRow): SealCaseRecord {
+  return {
+    id: row.id,
+    title: row.title,
+    sealReason: row.seal_reason,
+    status: row.status === 'archived' ? 'archived' : row.status === 'ready' ? 'ready' : 'draft',
+    operatorAuthUserId: row.operator_auth_user_id,
+    operatorUsername: row.operator_username,
+    operatorDisplayName: row.operator_display_name,
+    approvalProofPath: row.approval_proof_path,
+    approvalProofFileName: row.approval_proof_file_name,
+    sourceFilePath: row.source_file_path,
+    sourceFileName: row.source_file_name,
+    normalizedPdfPath: row.normalized_pdf_path,
+    archivedPdfPath: row.archived_pdf_path,
+    pageCount: row.page_count,
+    layers: jsonArray(row.layers_json),
+    oaExternalRef: row.oa_external_ref,
+    analysisStatus: row.analysis_status,
+    summaryJson: jsonObject(row.summary_json),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    archivedAt: row.archived_at,
+  }
+}
+
+function mapAsset(row: AssetRow): SealAssetVersion {
+  return {
+    id: row.id,
+    assetId: row.asset_id,
+    kind: row.kind === 'signature' ? 'signature' : 'stamp',
+    name: row.name,
+    ownerAuthUserId: row.owner_auth_user_id,
+    imagePath: row.image_path,
+    imageHash: row.image_hash,
+    widthPx: row.width_px,
+    heightPx: row.height_px,
+    enabled: row.enabled === 1,
+    createdAt: row.created_at,
+  }
+}
+
+function mapAudit(row: AuditRow): SealAuditLog {
+  return {
+    id: row.id,
+    caseId: row.case_id,
+    actorAuthUserId: row.actor_auth_user_id,
+    actorUsername: row.actor_username,
+    actorDisplayName: row.actor_display_name,
+    action: row.action,
+    detail: jsonObject(row.detail_json),
+    createdAt: row.created_at,
+  }
+}
+
+function assertDraft(record: SealCaseRecord) {
+  if (record.status === 'archived') {
+    throw new HttpError(409, '正式归档后不能修改')
+  }
+}
+
+function normalizeCaseInput(input: SealCaseInput) {
+  const title = input.title?.trim()
+  const sealReason = input.sealReason?.trim()
+
+  if (!title) {
+    throw new HttpError(400, '用印标题不能为空')
+  }
+
+  if (!sealReason) {
+    throw new HttpError(400, '用印事由不能为空')
+  }
+
+  return { title, sealReason, oaExternalRef: input.oaExternalRef?.trim() ?? '' }
+}
+
+function indexCase(db: DatabaseSync, record: SealCaseRecord) {
+  const assetNames = record.layers
+    .map((layer) => layer.assetName ?? '')
+    .filter(Boolean)
+    .join(' ')
+  db.prepare('delete from seal_cases_fts where case_id = ?').run(record.id)
+  db.prepare(
+    `insert into seal_cases_fts(case_id, title, seal_reason, operator, source_file_name, asset_names, content)
+     values(?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    record.id,
+    record.title,
+    record.sealReason,
+    `${record.operatorUsername} ${record.operatorDisplayName}`,
+    record.sourceFileName,
+    assetNames,
+    '',
+  )
+}
+
+export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOptions): Repository {
+  mkdirSync(dirname(sqlitePath), { recursive: true })
+  mkdirSync(storageDir, { recursive: true })
+  const db = new DatabaseSync(sqlitePath)
+  ensureSchema(db)
+
+  function storagePath(...parts: string[]) {
+    return join(storageDir, ...parts)
+  }
+
+  function getCase(caseId: string): SealCaseRecord | null {
+    const row = db.prepare('select * from seal_cases where id = ?').get(caseId) as CaseRow | undefined
+
+    return row ? mapCase(row) : null
+  }
+
+  function requireCase(caseId: string) {
+    const record = getCase(caseId)
+
+    if (!record) {
+      throw new HttpError(404, '用印记录不存在')
+    }
+
+    return record
+  }
+
+  function recordAuditLog(caseId: string, actor: SealActor, action: string, detail: Record<string, unknown> = {}) {
+    db.prepare(
+      `insert into seal_audit_logs(
+         id, case_id, actor_auth_user_id, actor_username, actor_display_name, action, detail_json, created_at
+       ) values(?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      createId('audit'),
+      caseId,
+      actor.authUserId,
+      actor.username,
+      actor.displayName.trim() || actor.username,
+      action,
+      JSON.stringify(detail),
+      nowIso(),
+    )
+  }
+
+  function updateCaseStatus(record: SealCaseRecord) {
+    const nextStatus = record.sourceFilePath && record.approvalProofPath ? 'ready' : 'draft'
+    db.prepare('update seal_cases set status = ?, updated_at = ? where id = ?').run(nextStatus, nowIso(), record.id)
+
+    return requireCase(record.id)
+  }
+
+  return {
+    close() {
+      db.close()
+    },
+    checkHealth() {
+      db.prepare('select 1').get()
+    },
+    provisionPlatformUserProfile(authUserId, input) {
+      const normalizedAuthUserId = authUserId.trim()
+      const username = input.username.trim()
+      const displayName = input.displayName.trim() || username
+      const timestamp = nowIso()
+
+      if (!normalizedAuthUserId || !username) {
+        throw new HttpError(400, 'Seal profile 初始化参数无效')
+      }
+
+      db.prepare(
+        `insert into seal_profiles(auth_user_id, username, display_name, status, created_at, updated_at)
+         values(?, ?, ?, 'active', ?, ?)
+         on conflict(auth_user_id) do update set
+           username = excluded.username,
+           display_name = excluded.display_name,
+           updated_at = excluded.updated_at`,
+      ).run(normalizedAuthUserId, username, displayName, timestamp, timestamp)
+
+      const profile = this.getProfileByAuthUserId(normalizedAuthUserId)
+      if (!profile) {
+        throw new HttpError(500, 'Seal profile 初始化失败')
+      }
+
+      return profile
+    },
+    getProfileByAuthUserId(authUserId) {
+      const row = db
+        .prepare(
+          `select auth_user_id as authUserId, username, display_name as displayName, status, created_at as createdAt, updated_at as updatedAt
+           from seal_profiles
+           where auth_user_id = ?`,
+        )
+        .get(authUserId.trim()) as SealProfile | undefined
+
+      if (!row) {
+        return null
+      }
+
+      return {
+        ...row,
+        status: row.status === 'inactive' ? 'inactive' : 'active',
+      }
+    },
+    createCase(input, actor) {
+      const normalized = normalizeCaseInput(input)
+      const timestamp = nowIso()
+      const id = createId('seal-case')
+
+      db.prepare(
+        `insert into seal_cases(
+           id, title, seal_reason, status, operator_auth_user_id, operator_username, operator_display_name,
+           oa_external_ref, created_at, updated_at
+         ) values(?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        id,
+        normalized.title,
+        normalized.sealReason,
+        actor.authUserId,
+        actor.username,
+        actor.displayName.trim() || actor.username,
+        normalized.oaExternalRef,
+        timestamp,
+        timestamp,
+      )
+
+      const record = requireCase(id)
+      indexCase(db, record)
+      recordAuditLog(id, actor, 'case_created', { title: record.title })
+
+      return record
+    },
+    listCases(input = {}) {
+      const status = input.status?.trim()
+      const query = input.query?.trim()
+      if (query) {
+        const rows = db
+          .prepare(
+            `select seal_cases.*
+             from seal_cases_fts
+             join seal_cases on seal_cases.id = seal_cases_fts.case_id
+             where seal_cases_fts match ?
+               and (? = '' or seal_cases.status = ?)
+             order by seal_cases.updated_at desc`,
+          )
+          .all(`${query.replaceAll('"', '""')}*`, status ?? '', status ?? '') as unknown as CaseRow[]
+
+        return rows.map(mapCase)
+      }
+
+      const rows = db
+        .prepare(
+          `select *
+           from seal_cases
+           where (? = '' or status = ?)
+           order by updated_at desc`,
+        )
+        .all(status ?? '', status ?? '') as unknown as CaseRow[]
+
+      return rows.map(mapCase)
+    },
+    getCase,
+    async writeStoredFile(scope, input) {
+      const id = createId(scope)
+      const extension = extname(input.originalName) || ''
+      const target = storagePath(scope, `${id}${extension}`)
+
+      await mkdir(dirname(target), { recursive: true })
+      await writeFile(target, input.buffer)
+
+      return target
+    },
+    setApprovalProof(caseId, file, actor) {
+      const record = requireCase(caseId)
+      assertDraft(record)
+      if (!file.mimeType.startsWith('image/')) {
+        throw new HttpError(400, 'OA 审批截图必须是图片')
+      }
+
+      const path = storagePath('approval', `${record.id}-${safeFileName(file.originalName)}`)
+      mkdirSync(dirname(path), { recursive: true })
+      writeFileSync(path, file.buffer)
+      db.prepare(
+        `update seal_cases
+         set approval_proof_path = ?, approval_proof_file_name = ?, updated_at = ?
+         where id = ?`,
+      ).run(path, safeFileName(file.originalName), nowIso(), record.id)
+
+      const updated = updateCaseStatus(requireCase(record.id))
+      indexCase(db, updated)
+      recordAuditLog(record.id, actor, 'approval_proof_uploaded', { fileName: file.originalName })
+
+      return updated
+    },
+    setSourceFile(caseId, file, normalizedPdfPath, pageCount, actor) {
+      const record = requireCase(caseId)
+      assertDraft(record)
+      const sourcePath = storagePath('source', `${record.id}-${safeFileName(file.originalName)}`)
+
+      mkdirSync(dirname(sourcePath), { recursive: true })
+      writeFileSync(sourcePath, file.buffer)
+      db.prepare(
+        `update seal_cases
+         set source_file_path = ?,
+             source_file_name = ?,
+             normalized_pdf_path = ?,
+             page_count = ?,
+             updated_at = ?
+         where id = ?`,
+      ).run(sourcePath, safeFileName(file.originalName), normalizedPdfPath, Math.max(1, pageCount), nowIso(), record.id)
+
+      const updated = updateCaseStatus(requireCase(record.id))
+      indexCase(db, updated)
+      recordAuditLog(record.id, actor, 'source_file_uploaded', { fileName: file.originalName, pageCount })
+
+      return updated
+    },
+    setLayers(caseId, layers, actor) {
+      const record = requireCase(caseId)
+      assertDraft(record)
+      db.prepare('update seal_cases set layers_json = ?, updated_at = ? where id = ?').run(
+        JSON.stringify(layers),
+        nowIso(),
+        record.id,
+      )
+      const updated = requireCase(record.id)
+      indexCase(db, updated)
+      recordAuditLog(record.id, actor, 'layers_updated', { layerCount: layers.length })
+
+      return updated
+    },
+    finalizeCase(caseId, archivedPdfPath, actor) {
+      const record = requireCase(caseId)
+      assertDraft(record)
+
+      if (!record.approvalProofPath) {
+        throw new HttpError(400, '请先上传 OA 审批截图')
+      }
+      if (!record.normalizedPdfPath) {
+        throw new HttpError(400, '请先上传合同文件')
+      }
+      if (record.layers.length === 0) {
+        throw new HttpError(400, '请先放置至少一个印章、签名或日期')
+      }
+
+      const timestamp = nowIso()
+      db.prepare(
+        `update seal_cases
+         set archived_pdf_path = ?, status = 'archived', archived_at = ?, updated_at = ?
+         where id = ?`,
+      ).run(archivedPdfPath, timestamp, timestamp, record.id)
+
+      const updated = requireCase(record.id)
+      indexCase(db, updated)
+      recordAuditLog(record.id, actor, 'case_finalized', { archivedPdfPath })
+
+      return updated
+    },
+    async createAsset(input, actor) {
+      if (input.kind === 'stamp' && !actor.isPlatformAdmin) {
+        throw new HttpError(403, '仅管理员可维护公共印章')
+      }
+      if (input.kind === 'signature' && !input.name.trim()) {
+        throw new HttpError(400, '签名名称不能为空')
+      }
+
+      const image = sharp(input.buffer).rotate()
+      const metadata = await image.metadata()
+      const png = await image.png().toBuffer()
+      const imageHash = createHash('sha256').update(png).digest('hex')
+      const id = createId('asset-version')
+      const assetId = createId('asset')
+      const path = storagePath('assets', `${id}.png`)
+      const timestamp = nowIso()
+
+      await mkdir(dirname(path), { recursive: true })
+      await writeFile(path, png)
+      db.prepare(
+        `insert into seal_asset_versions(
+           id, asset_id, kind, name, owner_auth_user_id, image_path, image_hash, width_px, height_px, enabled, created_at
+         ) values(?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+      ).run(
+        id,
+        assetId,
+        input.kind,
+        input.name.trim(),
+        input.kind === 'signature' ? actor.authUserId : '',
+        path,
+        imageHash,
+        metadata.width ?? 0,
+        metadata.height ?? 0,
+        timestamp,
+      )
+
+      const asset = this.listAssetVersions([id])[0]
+      recordAuditLog('', actor, 'asset_created', { kind: asset.kind, name: asset.name })
+
+      return asset
+    },
+    listAssets(actor) {
+      const rows = db
+        .prepare(
+          `select *
+           from seal_asset_versions
+           where kind = 'stamp'
+              or owner_auth_user_id = ?
+           order by kind asc, enabled desc, name asc, created_at desc`,
+        )
+        .all(actor.authUserId) as unknown as AssetRow[]
+
+      return rows.map(mapAsset)
+    },
+    setAssetEnabled(id, enabled, actor) {
+      const existing = this.listAssetVersions([id])[0]
+      if (!existing) {
+        throw new HttpError(404, '印章或签名不存在')
+      }
+      if (existing.kind === 'stamp' && !actor.isPlatformAdmin) {
+        throw new HttpError(403, '仅管理员可维护公共印章')
+      }
+      if (existing.kind === 'signature' && existing.ownerAuthUserId !== actor.authUserId) {
+        throw new HttpError(403, '无权维护其他用户的签名')
+      }
+
+      db.prepare('update seal_asset_versions set enabled = ? where id = ?').run(enabled ? 1 : 0, id)
+      const updated = this.listAssetVersions([id])[0]
+      recordAuditLog('', actor, 'asset_enabled_changed', { id, enabled })
+
+      return updated
+    },
+    listAssetVersions(ids) {
+      const normalized = ids.map((id) => id.trim()).filter(Boolean)
+      if (normalized.length === 0) {
+        return []
+      }
+
+      const placeholders = normalized.map(() => '?').join(', ')
+      const rows = db.prepare(`select * from seal_asset_versions where id in (${placeholders})`).all(...normalized) as unknown as AssetRow[]
+
+      return rows.map(mapAsset)
+    },
+    listAuditLogs() {
+      return (db.prepare('select * from seal_audit_logs order by created_at asc, id asc').all() as unknown as AuditRow[]).map(mapAudit)
+    },
+    async casePdfBytes(caseId) {
+      const record = requireCase(caseId)
+      if (!record.normalizedPdfPath) {
+        throw new HttpError(404, '合同 PDF 不存在')
+      }
+
+      return readFile(record.normalizedPdfPath)
+    },
+    storagePath,
+  }
+}
+
+export async function saveNormalizedPdf({
+  repository,
+  caseId,
+  pdfBytes,
+}: {
+  repository: Repository
+  caseId: string
+  pdfBytes: Buffer
+}): Promise<{ pageCount: number; path: string }> {
+  const path = repository.storagePath('normalized', `${caseId}.pdf`)
+  await mkdir(dirname(path), { recursive: true })
+  await writeFile(path, pdfBytes)
+
+  return { pageCount: await readPdfPageCount(pdfBytes), path }
+}
+
+export async function copyArchivedPdf(repository: Repository, caseId: string, sourcePath: string): Promise<string> {
+  const target = repository.storagePath('archive', `${caseId}.pdf`)
+  await mkdir(dirname(target), { recursive: true })
+  await copyFile(sourcePath, target)
+
+  return target
+}
+
+export async function moveArchivedPdf(repository: Repository, caseId: string, tempPath: string): Promise<string> {
+  const target = repository.storagePath('archive', `${caseId}.pdf`)
+  await mkdir(dirname(target), { recursive: true })
+  await rename(tempPath, target)
+
+  return target
+}

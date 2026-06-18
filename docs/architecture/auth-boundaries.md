@@ -4,7 +4,7 @@
 
 ## 目标
 
-FormDesk、Stoka 和未来 platform host 最终应共用一套登录入口，同时保持业务数据、业务权限、操作日志、备份和模块配置隔离。
+FormDesk、Stoka、Seal 和 platform host 共用一套登录入口，同时保持业务数据、业务权限、操作日志、备份和模块配置隔离。
 
 共享认证只解决“这个人是谁、账号是否可用、是否已经登录”。业务模块自己决定“这个人在本模块能做什么”。PassAuth 可以作为管理员统一入口，通过模块内部管理 API 查询和设置模块业务权限，但权限数据、校验和操作日志仍归模块自己。
 
@@ -19,9 +19,9 @@ FormDesk、Stoka 和未来 platform host 最终应共用一套登录入口，同
 - 登录 session 状态
 - 平台管理员标记，也就是账号类型
 - 必要的账号创建/更新时间
-- 模块访问授权，例如账号是否可以打开 FormDesk 或 Stoka
+- 模块访问授权，例如账号是否可以打开 FormDesk、Stoka 或 Seal
 
-`authUserId` 是 FormDesk 和 Stoka 之间唯一稳定的身份桥。
+`authUserId` 是 FormDesk、Stoka 和 Seal 之间唯一稳定的身份桥。
 
 ## 共享 Auth 禁止拥有的数据
 
@@ -29,12 +29,13 @@ FormDesk、Stoka 和未来 platform host 最终应共用一套登录入口，同
 
 - FormDesk 电话、签章、客户权限、客户资料、主体、上游、产品、合同、仓库、PDF/export 数据和 FormDesk 备份策略。
 - Stoka 角色、模块权限、客户、港口大仓、产品、客户计划、客户订单、库存、船期安排、计算结果、操作日志、备份和业务表。
+- Seal 用印记录、OA 审批截图、上传原件、规范 PDF、归档 PDF、印章/签名资产版本、全文搜索索引、OCR/摘要结果、Seal 审计日志和用印权限。
 - 跨模块业务权限的持久化副本。PassAuth 可以转发管理员操作给模块内部 API，但不能在共享 auth 表中保存这些业务权限。
 - 跨模块业务操作日志。
 
 ## 模块本地身份
 
-FormDesk 和 Stoka 都可以在本地业务库中保存 `auth_user_id` 映射。
+FormDesk、Stoka 和 Seal 都可以在本地业务库中保存 `auth_user_id` 映射。
 
 FormDesk 本地 profile 可以保存：
 
@@ -53,6 +54,14 @@ Stoka 本地 profile 可以保存：
 - 操作日志归属
 - 备份和恢复操作归属
 
+Seal 本地 profile 可以保存：
+
+- 展示名
+- Seal 本地状态
+- 用印记录和归档操作归属
+- 印章库、签名库和用印权限归属
+- 审计日志归属
+
 ## 当前部署路由
 
 当前代码、Nginx 模板和部署文档采用模块前缀路由：
@@ -60,15 +69,17 @@ Stoka 本地 profile 可以保存：
 - `/login`：共享登录页。
 - `/formdesk`：FormDesk 模块。
 - `/stoka`：Stoka 模块。
+- `/seal`：Seal 用印归档模块。
 - `/account-center`：共享账号中心。
 - `/passauth/api/auth/*`：共享登录、退出、当前账号、密码和账号状态 API。
 - `/passauth/api/passauth/*`：PassAuth 账号中心和模块授权 API。
 - `/formdesk/api/*`：FormDesk API。
 - `/stoka/api/*`：Stoka API。
+- `/seal/api/*`：Seal API。
 
 `https://111.231.23.215/hwsc/`、`/hwsc/api/*` 和服务器本机 `127.0.0.1:3101` 是 HWSC 微信小程序后端的保留入口，不属于 Trada。Trada 的新模块、兼容路由、Nginx 模板整理和端口调整不能占用、删除或改写这些地址；如果确需调整，必须先在 HWSC 小程序仓库和微信小程序 request 合法域名配置中同步变更。
 
-根 `/api/*` 兼容路由已退役，不能作为兼容入口、新模块或新接口的默认入口。旧写法 `/api/auth/*`、`/api/formdesk/*`、`/api/stoka/*` 不是当前部署事实；如果未来要重新采用，需要同步更新 Nginx、前端 base path、部署 runbook 和测试。
+根 `/api/*` 兼容路由已退役，不能作为兼容入口、新模块或新接口的默认入口。旧写法 `/api/auth/*`、`/api/formdesk/*`、`/api/stoka/*`、`/api/seal/*` 不是当前部署事实；如果未来要重新采用，需要同步更新 Nginx、前端 base path、部署 runbook 和测试。
 
 ## 模块进入条件
 
@@ -79,6 +90,7 @@ Stoka 本地 profile 可以保存：
 - 模块本地 profile 必须存在，并关联同一个 `auth_user_id`。
 - 模块本地 profile 必须满足本模块状态要求，例如 Stoka 本地账号必须是 `active`。
 - 进入模块后的业务能力仍由模块本地权限决定，例如 FormDesk 客户权限和 Stoka 角色权限。
+- Seal 进入后的用印能力、公共印章维护、个人签名、归档和搜索权限仍由 Seal 本地规则决定。
 
 PassAuth 打开模块 grant 时必须通过模块内部管理 API 幂等初始化对应模块的最小 profile；已经打开 grant 但缺 profile 的历史账号，PassAuth 在读取模块进入状态或业务权限前也应自动补齐。PassAuth UI 和 API 应把这些条件表达为“共享访问开关 + 模块资料状态 + 可进入状态”，避免把 module grant 保存成功误读为完整授权完成。
 
@@ -101,7 +113,7 @@ PassAuth 打开模块 grant 时必须通过模块内部管理 API 幂等初始�
 - Stoka 角色和当前角色模型下的权限明细。
 - Stoka 本地 profile 启用状态。
 - Stoka 默认管理客户，用作模块页面默认筛选，不作为客户范围限制；用户可在 Stoka 系统设置自助维护，PassAuth 可作为管理员代管入口配置。
-- FormDesk/Stoka 最小模块 profile 初始化和显示名同步。
+- FormDesk/Stoka/Seal 最小模块 profile 初始化和显示名同步。
 
 这些数据必须继续由各自模块持久化、校验和审计。Platform 只做请求鉴权、确认门槛和转发，不在共享 auth 表中保存业务权限。
 
@@ -109,6 +121,7 @@ PassAuth 打开模块 grant 时必须通过模块内部管理 API 幂等初始�
 
 - FormDesk 电话、签章或资料字段。
 - Stoka 备份权限、操作日志权限或业务表字段。
+- Seal 印章库、签名库、合同文件、用印记录、归档 PDF、搜索索引、OCR/摘要结果或审计日志。
 
 模块权限的最终规则和数据归属必须回到各自模块管理。
 
@@ -116,6 +129,7 @@ PassAuth 打开模块 grant 时必须通过模块内部管理 API 幂等初始�
 
 - FormDesk 显示当前账号的 FormDesk 本地 profile：角色、客户权限和签名。签名可以由本人修改；客户资料新增属于 FormDesk 本地业务，普通用户新增的客户默认只授权创建人且管理员可见，管理员可在 FormDesk 客户页调配负责用户；同名客户不重复创建，用户应找管理员开通权限。账号创建、密码和共享账号字段在 PassAuth 完成；PassAuth 通过 FormDesk 内部接口读取和调整同一份客户权限，不在 platform/auth 中保存客户归属。
 - Stoka 不显示本地账号管理页面。Stoka 本地 profile 只保留 `auth_user_id` 绑定、显示名、角色、状态和操作日志归属；profile 初始化、显示名同步、角色和状态由 PassAuth 通过 Stoka 内部管理 API 调整。
+- Seal 不通过 PassAuth 管理印章库、签名库、用印记录或归档。PassAuth 只通过 Seal 内部 API 初始化/查询最小 Seal profile 和入口状态；Seal 应用内自行保存并审计用印权限、资产版本、搜索索引和归档记录。
 - 在 `PLATFORM_AUTH_MODE=required` 下，FormDesk/Stoka 的本地账号生命周期 API 必须拒绝创建账号、修改密码、重置密码、删除账号、模拟账号或直接改角色。
 
 Stoka 当前权限模型是 role-only：PassAuth 展示“角色权限明细”，并通过 Stoka 的 `/internal/platform/users/:authUserId/role` 内部接口设置角色和状态。PassAuth 初始化新 Stoka profile 时可以按用户名传入默认角色，但角色仍由 Stoka 本地 profile 持久化和审计。默认管理客户由 Stoka 的 `/api/user-preferences/default-managed-customers` 提供用户自助设置，并由 `/internal/platform/users/:authUserId/default-managed-customers` 提供 PassAuth 管理员代管设置，只影响默认筛选，不写入 platform/auth。旧 `/internal/platform/users/:authUserId/module-permissions` 兼容接口已退役，不能重新描述成独立细粒度 module permissions。
@@ -126,7 +140,7 @@ Stoka 当前权限模型是 role-only：PassAuth 展示“角色权限明细”�
 
 优先使用服务端 session 和安全 cookie。Stoka 已采用 Express session 方向，因此统一平台也应优先沿用这一方向，除非后续有明确理由改为显式 token session。
 
-Session 中只保存共享身份需要的最小信息，例如 `authUserId`。不要把 FormDesk 或 Stoka 业务权限塞进共享 session。
+Session 中只保存共享身份需要的最小信息，例如 `authUserId`。不要把 FormDesk、Stoka 或 Seal 业务权限塞进共享 session。
 
 ## 账号迁移规则
 

@@ -1,4 +1,4 @@
-export type TradaAppKey = 'formdesk' | 'stoka' | 'passauth'
+export type TradaAppKey = 'formdesk' | 'stoka' | 'seal' | 'passauth'
 
 export type TradaAppSwitchOption = {
   key: TradaAppKey
@@ -10,6 +10,7 @@ export type TradaAppSwitchOption = {
 export const TRADA_APP_SWITCH_OPTIONS: readonly TradaAppSwitchOption[] = [
   { key: 'formdesk', href: '/formdesk/', label: 'FormDesk', description: '制单' },
   { key: 'stoka', href: '/stoka/', label: 'Stoka', description: '计划' },
+  { key: 'seal', href: '/seal/', label: 'Seal', description: '用印' },
   { key: 'passauth', href: '/passauth/', label: 'PassAuth', description: '账号' },
 ]
 

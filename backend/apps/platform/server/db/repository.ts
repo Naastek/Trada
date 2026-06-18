@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { hashPassword, verifyPassword } from '../auth/password.js'
 import { createSessionToken, hashSessionToken } from '../auth/session.js'
 import { migratePlatformDatabase } from './migrate.js'
-import type { ModuleGrant, ModuleKey } from '@trada/shared/moduleAccess'
+import { MODULE_KEYS, type ModuleGrant, type ModuleKey } from '@trada/shared/moduleAccess'
 
 export type PlatformAccountStatus = 'active' | 'disabled'
 export const PLATFORM_SESSION_IDLE_TIMEOUT_MS = 1000 * 60 * 30
@@ -514,10 +514,7 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Platf
     },
 
     listModuleGrants(accountId) {
-      return [
-        this.getModuleGrant(accountId, 'formdesk'),
-        this.getModuleGrant(accountId, 'stoka'),
-      ]
+      return MODULE_KEYS.map((moduleKey) => this.getModuleGrant(accountId, moduleKey))
     },
 
     revokeSessionsForAccount(accountId) {

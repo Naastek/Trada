@@ -125,6 +125,44 @@ WantedBy=multi-user.target
 FORMDESK_UNIT
 sudo systemctl daemon-reload
 sudo systemctl restart formdesk
+npm --workspace ./backend/apps/seal run build
+npm --workspace ./frontend/apps/seal run build
+sudo rsync -a --delete frontend/apps/seal/dist/ /var/www/seal/
+sudo tee /etc/systemd/system/seal.service >/dev/null <<'SEAL_UNIT'
+[Unit]
+Description=Seal API
+After=network.target passauth.service
+Wants=passauth.service
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/opt/trada
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=8792
+Environment=SQLITE_PATH=/var/lib/seal/seal.sqlite
+Environment=SEAL_STORAGE_DIR=/var/lib/seal/files
+Environment=PLATFORM_AUTH_MODE=required
+Environment=PLATFORM_AUTH_VERIFY_URL=http://127.0.0.1:5176
+Environment=PLATFORM_SESSION_COOKIE_NAME=passauth_session
+Environment=SESSION_COOKIE_PATH=/seal
+Environment=LIBREOFFICE_BIN=/usr/bin/soffice
+EnvironmentFile=-/etc/seal/auth-bridge.env
+ExecStart=/usr/bin/npm --workspace ./backend/apps/seal run start
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ReadWritePaths=/var/lib/seal /tmp
+
+[Install]
+WantedBy=multi-user.target
+SEAL_UNIT
+sudo systemctl daemon-reload
+sudo systemctl restart seal
 cd '$remote_root/backend/apps/stoka'
 sudo docker compose --env-file .env up -d --build
 cd '$remote_root'

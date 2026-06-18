@@ -1,0 +1,310 @@
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { dirname } from 'node:path'
+
+import express from 'express'
+import multer from 'multer'
+
+import { TRADA_INTERNAL_PLATFORM_PATH } from '@trada/shared/runtimeTopology'
+
+import { attachActor, requireActor, type AuthOptions, type AuthenticatedRequest } from './auth.js'
+import { createPdfConverter, isPdfFile, isWordFile, type PdfConverter } from './documentConverter.js'
+import { HttpError } from './httpError.js'
+import { saveNormalizedPdf, type Repository } from './repository.js'
+import { renderSealedPdf } from './sealPdf.js'
+import type { SealAssetVersion, SealLayer } from '../shared/types.js'
+
+export interface CreateAppOptions extends AuthOptions {
+  internalPlatformToken?: string
+  pdfConverter?: PdfConverter
+  pdfRenderer?: typeof renderSealedPdf
+}
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 50 * 1024 * 1024 },
+})
+
+function fileFromRequest(request: express.Request) {
+  const file = request.file
+  if (!file) {
+    throw new HttpError(400, '请上传文件')
+  }
+
+  return {
+    buffer: file.buffer,
+    originalName: file.originalname,
+    mimeType: file.mimetype,
+  }
+}
+
+function layersFromPayload(payload: unknown): SealLayer[] {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    throw new HttpError(400, '图层数据无效')
+  }
+
+  const value = (payload as { layers?: unknown }).layers
+  if (!Array.isArray(value)) {
+    throw new HttpError(400, '图层数据无效')
+  }
+
+  return value.map((layer) => {
+    if (!layer || typeof layer !== 'object' || Array.isArray(layer)) {
+      throw new HttpError(400, '图层数据无效')
+    }
+
+    const item = layer as Partial<SealLayer>
+    const type = item.type
+    if (type !== 'stamp' && type !== 'signature' && type !== 'date') {
+      throw new HttpError(400, '图层类型无效')
+    }
+
+    return {
+      id: String(item.id ?? ''),
+      type,
+      placement: item.placement,
+      groupId: item.groupId,
+      pageIndex: Math.max(0, Math.floor(Number(item.pageIndex ?? 0))),
+      assetId: item.assetId,
+      assetVersionId: item.assetVersionId,
+      assetName: item.assetName,
+      text: item.text,
+      xRatio: Number(item.xRatio ?? 0),
+      yRatio: Number(item.yRatio ?? 0),
+      widthRatio: Math.max(0.001, Number(item.widthRatio ?? 0.1)),
+      heightRatio: Math.max(0.001, Number(item.heightRatio ?? 0.1)),
+      rotation: Number(item.rotation ?? 0),
+      clip: item.clip,
+    }
+  })
+}
+
+function requireInternalToken(request: express.Request, token: string) {
+  if (!token || request.get('x-trada-internal-token') !== token) {
+    throw new HttpError(401, '内部接口认证失败')
+  }
+}
+
+function stringParam(request: express.Request, key: string): string {
+  const value = request.params[key]
+  return Array.isArray(value) ? value[0] ?? '' : value ?? ''
+}
+
+function publicAsset(asset: SealAssetVersion) {
+  return {
+    id: asset.id,
+    assetId: asset.assetId,
+    kind: asset.kind,
+    name: asset.name,
+    ownerAuthUserId: asset.ownerAuthUserId,
+    imageHash: asset.imageHash,
+    widthPx: asset.widthPx,
+    heightPx: asset.heightPx,
+    enabled: asset.enabled,
+    createdAt: asset.createdAt,
+  }
+}
+
+export function createApp(repository: Repository, options: CreateAppOptions = {}) {
+  const app = express()
+  const pdfConverter = options.pdfConverter ?? createPdfConverter()
+  const pdfRenderer = options.pdfRenderer ?? renderSealedPdf
+  const internalToken = options.internalPlatformToken ?? 'dev-internal-token'
+
+  app.use(express.json({ limit: '4mb' }))
+
+  app.get(`${TRADA_INTERNAL_PLATFORM_PATH}/health`, (request, response) => {
+    requireInternalToken(request, internalToken)
+    repository.checkHealth()
+    response.json({ ok: true })
+  })
+
+  app.get(`${TRADA_INTERNAL_PLATFORM_PATH}/users/:authUserId/profile`, (request, response) => {
+    requireInternalToken(request, internalToken)
+    const profile = repository.getProfileByAuthUserId(stringParam(request, 'authUserId'))
+    if (!profile) {
+      throw new HttpError(404, 'Seal profile 不存在')
+    }
+    response.json({ profile })
+  })
+
+  app.put(`${TRADA_INTERNAL_PLATFORM_PATH}/users/:authUserId/profile`, (request, response) => {
+    requireInternalToken(request, internalToken)
+    response.json({
+      profile: repository.provisionPlatformUserProfile(stringParam(request, 'authUserId'), request.body),
+    })
+  })
+
+  app.use('/api', async (request, _response, next) => {
+    try {
+      await attachActor(request as AuthenticatedRequest, repository, options)
+      next()
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.get('/api/bootstrap', (request, response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    response.json({
+      currentUser: actor,
+      assets: repository.listAssets(actor).map(publicAsset),
+      cases: repository.listCases({}, actor),
+    })
+  })
+
+  app.get('/api/cases', (request, response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    response.json({
+      cases: repository.listCases(
+        {
+          query: typeof request.query.query === 'string' ? request.query.query : '',
+          status: typeof request.query.status === 'string' ? request.query.status : '',
+        },
+        actor,
+      ),
+    })
+  })
+
+  app.post('/api/cases', (request, response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    response.status(201).json({ case: repository.createCase(request.body, actor) })
+  })
+
+  app.post('/api/cases/:id/approval-proof', upload.single('file'), (request, response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    response.json({ case: repository.setApprovalProof(stringParam(request, 'id'), fileFromRequest(request), actor) })
+  })
+
+  app.post('/api/cases/:id/source-file', upload.single('file'), async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const file = fileFromRequest(request)
+
+      if (!isPdfFile(file.originalName, file.mimeType) && !isWordFile(file.originalName)) {
+        throw new HttpError(400, '合同文件仅支持 PDF、Word 文档')
+      }
+
+      const pdfBytes = await pdfConverter(file.buffer, file.originalName)
+      const caseId = stringParam(request, 'id')
+      const { pageCount, path } = await saveNormalizedPdf({
+        repository,
+        caseId,
+        pdfBytes,
+      })
+
+      response.json({ case: repository.setSourceFile(caseId, file, path, pageCount, actor) })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.get('/api/cases/:id/pdf', async (request, response, next) => {
+    try {
+      const pdfBytes = await repository.casePdfBytes(stringParam(request, 'id'))
+      response.setHeader('content-type', 'application/pdf')
+      response.send(pdfBytes)
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.put('/api/cases/:id/layers', (request, response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    response.json({ case: repository.setLayers(stringParam(request, 'id'), layersFromPayload(request.body), actor) })
+  })
+
+  app.post('/api/cases/:id/finalize', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const record = repository.getCase(stringParam(request, 'id'))
+      if (!record) {
+        throw new HttpError(404, '用印记录不存在')
+      }
+      if (!record.approvalProofPath) {
+        throw new HttpError(400, '请先上传 OA 审批截图')
+      }
+      if (!record.normalizedPdfPath) {
+        throw new HttpError(400, '请先上传合同文件')
+      }
+      if (record.layers.length === 0) {
+        throw new HttpError(400, '请先放置至少一个印章、签名或日期')
+      }
+
+      const pdfBytes = await readFile(record.normalizedPdfPath)
+      const assetIds = record.layers.flatMap((layer) => (layer.assetVersionId ? [layer.assetVersionId] : []))
+      const sealed = await pdfRenderer({
+        pdfBytes,
+        layers: record.layers,
+        assetVersions: repository.listAssetVersions(assetIds),
+      })
+      const archivedPath = repository.storagePath('archive', `${record.id}.pdf`)
+
+      await mkdir(dirname(archivedPath), { recursive: true })
+      await writeFile(archivedPath, sealed)
+      response.json({ case: repository.finalizeCase(record.id, archivedPath, actor) })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.get('/api/cases/:id/sealed-pdf', async (request, response, next) => {
+    try {
+      const record = repository.getCase(stringParam(request, 'id'))
+      if (!record?.archivedPdfPath) {
+        throw new HttpError(404, '归档 PDF 不存在')
+      }
+      response.setHeader('content-type', 'application/pdf')
+      response.send(await readFile(record.archivedPdfPath))
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.get('/api/assets', (request, response) => {
+    response.json({ assets: repository.listAssets(requireActor(request as AuthenticatedRequest)).map(publicAsset) })
+  })
+
+  app.post('/api/assets', upload.single('file'), async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const kind = request.body.kind === 'signature' ? 'signature' : 'stamp'
+      const name = typeof request.body.name === 'string' ? request.body.name : ''
+      const asset = await repository.createAsset({ ...fileFromRequest(request), kind, name }, actor)
+      response.status(201).json({ asset: publicAsset(asset) })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.get('/api/assets/:id/image', async (request, response, next) => {
+    try {
+      requireActor(request as AuthenticatedRequest)
+      const asset = repository.listAssetVersions([stringParam(request, 'id')])[0]
+      if (!asset) {
+        throw new HttpError(404, '印章或签名不存在')
+      }
+      response.setHeader('content-type', 'image/png')
+      response.send(await readFile(asset.imagePath))
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.patch('/api/assets/:id', (request, response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    const enabled = Boolean((request.body as { enabled?: unknown }).enabled)
+    response.json({ asset: publicAsset(repository.setAssetEnabled(stringParam(request, 'id'), enabled, actor)) })
+  })
+
+  app.use('/api', (_request, response) => {
+    response.status(404).json({ message: '接口不存在' })
+  })
+
+  app.use((error: unknown, _request: express.Request, response: express.Response, next: express.NextFunction) => {
+    void next
+    const status = error instanceof HttpError ? error.status : 400
+    response.status(status).json({ message: error instanceof Error ? error.message : '请求失败' })
+  })
+
+  return app
+}

@@ -52,6 +52,15 @@ export interface StokaPermissionProfile {
   updatedAt: unknown
 }
 
+export interface SealPermissionProfile {
+  authUserId: string
+  username: string
+  displayName: string
+  status: 'active' | 'inactive'
+  createdAt: unknown
+  updatedAt: unknown
+}
+
 export interface ModuleBusinessPermissions {
   formdesk: {
     profile: FormDeskPermissionProfile | null
@@ -61,6 +70,10 @@ export interface ModuleBusinessPermissions {
     profile: StokaPermissionProfile | null
     rolePermissions: StokaRolePermissionSet[]
     customers: StokaCustomerPermissionOption[]
+  }
+  seal: {
+    profile: SealPermissionProfile | null
+    note: string
   }
 }
 
@@ -147,11 +160,18 @@ export interface ModuleAdminClient {
     authUserId: string,
     input: StokaDefaultManagedCustomersUpdateInput,
   ): Promise<StokaPermissionProfile>
+  getSealProfile?(authUserId: string): Promise<SealPermissionProfile | null>
+  provisionSealProfile?(
+    authUserId: string,
+    input: ModuleProfileProvisionInput,
+  ): Promise<SealPermissionProfile>
+  getSealPermissions?(authUserId: string): Promise<ModuleBusinessPermissions['seal']>
 }
 
 interface CreateHttpModuleAdminClientOptions {
   formdeskBaseUrl?: string
   stokaBaseUrl?: string
+  sealBaseUrl?: string
   internalToken?: string
 }
 
@@ -180,7 +200,9 @@ function normalizeBaseUrl(value: string | undefined): string | null {
 }
 
 function moduleLabel(moduleKey: ModuleKey) {
-  return moduleKey === 'formdesk' ? 'FormDesk' : 'Stoka'
+  if (moduleKey === 'formdesk') return 'FormDesk'
+  if (moduleKey === 'stoka') return 'Stoka'
+  return 'Seal'
 }
 
 function sanitizedBaseUrl(value: string | null): SanitizedModuleBaseUrl | null {
@@ -262,10 +284,12 @@ async function nullableRequest<T>(request: () => Promise<T>): Promise<T | null> 
 export function createModuleConnectionDiagnostics({
   formdeskBaseUrl,
   stokaBaseUrl,
+  sealBaseUrl,
   internalToken,
 }: CreateHttpModuleAdminClientOptions): ModuleConnectionDiagnosticsProvider {
   const normalizedFormDeskBaseUrl = normalizeBaseUrl(formdeskBaseUrl)
   const normalizedStokaBaseUrl = normalizeBaseUrl(stokaBaseUrl)
+  const normalizedSealBaseUrl = normalizeBaseUrl(sealBaseUrl)
   const normalizedInternalToken = internalToken?.trim()
 
   async function checkModule(moduleKey: ModuleKey, baseUrl: string | null): Promise<ModuleConnectionDiagnostic> {
@@ -345,23 +369,26 @@ export function createModuleConnectionDiagnostics({
   return async () => Promise.all([
     checkModule('formdesk', normalizedFormDeskBaseUrl),
     checkModule('stoka', normalizedStokaBaseUrl),
+    checkModule('seal', normalizedSealBaseUrl),
   ])
 }
 
 export function createHttpModuleAdminClient({
   formdeskBaseUrl,
   stokaBaseUrl,
+  sealBaseUrl,
   internalToken,
 }: CreateHttpModuleAdminClientOptions): ModuleAdminClient | null {
   const normalizedFormDeskBaseUrl = normalizeBaseUrl(formdeskBaseUrl)
   const normalizedStokaBaseUrl = normalizeBaseUrl(stokaBaseUrl)
+  const normalizedSealBaseUrl = normalizeBaseUrl(sealBaseUrl)
   const normalizedInternalToken = internalToken?.trim()
 
   if (!normalizedInternalToken) {
     return null
   }
 
-  if (!normalizedFormDeskBaseUrl && !normalizedStokaBaseUrl) {
+  if (!normalizedFormDeskBaseUrl && !normalizedStokaBaseUrl && !normalizedSealBaseUrl) {
     return null
   }
 
@@ -379,6 +406,14 @@ export function createHttpModuleAdminClient({
     }
 
     return normalizedStokaBaseUrl
+  }
+
+  function requireSealBaseUrl() {
+    if (!normalizedSealBaseUrl) {
+      throw new ModuleAdminHttpError(503, 'Seal 模块权限管理未配置')
+    }
+
+    return normalizedSealBaseUrl
   }
 
   const getFormDeskProfileResponse = (authUserId: string) =>
@@ -399,17 +434,28 @@ export function createHttpModuleAdminClient({
       ),
     )
 
+  const getSealProfileResponse = (authUserId: string) =>
+    nullableRequest(() =>
+      requestJson<{ profile: SealPermissionProfile }>(
+        requireSealBaseUrl(),
+        normalizedInternalToken,
+        `/users/${encodeURIComponent(authUserId)}/profile`,
+      ),
+    )
+
   return {
     async getAccountDisplayName(authUserId) {
-      const [formDeskResult, stokaResult] = await Promise.allSettled([
+      const [formDeskResult, stokaResult, sealResult] = await Promise.allSettled([
         getFormDeskProfileResponse(authUserId),
         getStokaProfileResponse(authUserId),
+        getSealProfileResponse(authUserId),
       ])
       const formDeskDisplayName =
         formDeskResult.status === 'fulfilled' ? formDeskResult.value?.profile.displayName.trim() : ''
       const stokaDisplayName = stokaResult.status === 'fulfilled' ? stokaResult.value?.profile.displayName.trim() : ''
+      const sealDisplayName = sealResult.status === 'fulfilled' ? sealResult.value?.profile.displayName.trim() : ''
 
-      return formDeskDisplayName || stokaDisplayName || null
+      return formDeskDisplayName || stokaDisplayName || sealDisplayName || null
     },
 
     async getFormDeskProfile(authUserId) {
@@ -517,6 +563,31 @@ export function createHttpModuleAdminClient({
       )
 
       return response.profile
+    },
+
+    async getSealProfile(authUserId) {
+      return (await getSealProfileResponse(authUserId))?.profile ?? null
+    },
+
+    async provisionSealProfile(authUserId, input) {
+      const response = await requestJson<{ profile: SealPermissionProfile }>(
+        requireSealBaseUrl(),
+        normalizedInternalToken,
+        `/users/${encodeURIComponent(authUserId)}/profile`,
+        {
+          method: 'PUT',
+          body: JSON.stringify(input),
+        },
+      )
+
+      return response.profile
+    },
+
+    async getSealPermissions(authUserId) {
+      return {
+        profile: (await getSealProfileResponse(authUserId))?.profile ?? null,
+        note: 'Seal 的用印权限、印章库、签名库和审计记录由 Seal 模块独立管理。',
+      }
     },
   }
 }

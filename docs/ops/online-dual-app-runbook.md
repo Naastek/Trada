@@ -1,4 +1,4 @@
-# Online Dual App Runbook
+# Online Trada Apps Runbook
 
 ## Public Routes
 
@@ -10,6 +10,7 @@ Current public routes:
 - Account center: `https://111.231.23.215/account-center`
 - FormDesk: `https://111.231.23.215/formdesk/`
 - Stoka: `https://111.231.23.215/stoka/`
+- Seal: `https://111.231.23.215/seal/`
 - Reserved for HWSC mini program backend, not Trada: `https://111.231.23.215/hwsc/`
 
 HTTP is kept only for ACME challenge files and redirects all other requests to HTTPS.
@@ -20,6 +21,7 @@ The current public API contract uses module prefixes:
 /passauth/api/*
 /formdesk/api/*
 /stoka/api/*
+/seal/api/*
 ```
 
 Root `/api/*` is retired and must not be used as a compatibility entry point,
@@ -38,10 +40,12 @@ curl -sS -o /tmp/verify-passauth.html -w 'passauth:%{http_code}\n' https://111.2
 curl -sS -o /tmp/verify-account-center.html -w 'account_center:%{http_code}\n' https://111.231.23.215/account-center
 curl -sS -o /tmp/verify-formdesk.html -w 'formdesk:%{http_code}\n' https://111.231.23.215/formdesk/
 curl -sS -o /tmp/verify-stoka.html -w 'stoka:%{http_code}\n' https://111.231.23.215/stoka/
+curl -sS -o /tmp/verify-seal.html -w 'seal:%{http_code}\n' https://111.231.23.215/seal/
 curl -sS -o /tmp/verify-passauth-me.json -w 'passauth_me:%{http_code}\n' https://111.231.23.215/passauth/api/auth/me
 curl -sS -o /tmp/verify-formdesk-bootstrap.json -w 'formdesk_api:%{http_code}\n' https://111.231.23.215/formdesk/api/bootstrap
 curl -sS -o /tmp/verify-stoka-health.json -w 'stoka_health:%{http_code}\n' https://111.231.23.215/stoka/api/health
 curl -sS -o /tmp/verify-stoka-me.json -w 'stoka_me:%{http_code}\n' https://111.231.23.215/stoka/api/me
+curl -sS -o /tmp/verify-seal-bootstrap.json -w 'seal_api:%{http_code}\n' https://111.231.23.215/seal/api/bootstrap
 curl -sS -o /tmp/verify-hwsc-health.json -w 'hwsc_health:%{http_code}\n' https://111.231.23.215/hwsc/health
 curl -sS -o /tmp/verify-root-api.json -w 'root_api:%{http_code}\n' https://111.231.23.215/api/bootstrap
 ```
@@ -55,10 +59,12 @@ passauth:200
 account_center:200
 formdesk:200
 stoka:200
+seal:200
 passauth_me:200
 formdesk_api:401
 stoka_health:200
 stoka_me:401
+seal_api:401
 hwsc_health:200
 root_api:404
 ```
@@ -68,11 +74,14 @@ Static asset headers should keep hashed Vite assets cacheable while app shells s
 ```bash
 formdesk_asset="$(curl -sS https://111.231.23.215/formdesk/ | grep -oE '(src|href)="\./assets/[^"]+' | head -n 1 | sed -E 's/^(src|href)="\.//; s#^#/formdesk#')"
 stoka_asset="$(curl -sS https://111.231.23.215/stoka/ | grep -oE '(src|href)="\./assets/[^"]+' | head -n 1 | sed -E 's/^(src|href)="\.//; s#^#/stoka#')"
+seal_asset="$(curl -sS https://111.231.23.215/seal/ | grep -oE '(src|href)="\./assets/[^"]+' | head -n 1 | sed -E 's/^(src|href)="\.//; s#^#/seal#')"
 
 curl -sSI "https://111.231.23.215${formdesk_asset}" | sed -n '1,20p'
 curl -sSI https://111.231.23.215/formdesk/ | sed -n '1,20p'
 curl -sSI "https://111.231.23.215${stoka_asset}" | sed -n '1,20p'
 curl -sSI https://111.231.23.215/stoka/ | sed -n '1,20p'
+curl -sSI "https://111.231.23.215${seal_asset}" | sed -n '1,20p'
+curl -sSI https://111.231.23.215/seal/ | sed -n '1,20p'
 curl -sSI -H 'Accept-Encoding: gzip' "https://111.231.23.215${formdesk_asset}" | sed -n '1,20p'
 ```
 
@@ -83,6 +92,8 @@ Expected headers:
 /formdesk/: Cache-Control: no-cache
 /stoka/assets/...: Cache-Control: public, max-age=31536000, immutable
 /stoka/: Cache-Control: no-cache
+/seal/assets/...: Cache-Control: public, max-age=31536000, immutable
+/seal/: Cache-Control: no-cache
 gzip request: Content-Encoding: gzip
 ```
 
@@ -96,10 +107,13 @@ gzip request: Content-Encoding: gzip
 - Stoka compose root: full Trada repo checkout, for example `/opt/trada`; the compose file lives at `backend/apps/stoka/docker-compose.yml` and builds with repo-root context so it can access the root lockfile, `packages/shared`, `frontend/packages/ui`, and the split Stoka workspaces.
 - Stoka compose command: from `backend/apps/stoka`, run `sudo docker compose --env-file .env up -d --build`; from repo root, run `sudo docker compose -f backend/apps/stoka/docker-compose.yml --env-file backend/apps/stoka/.env up -d --build`.
 - Stoka app port: `STOKA_PORT`, default `3000`. If this changes, update the Nginx Stoka proxy targets and PassAuth `STOKA_INTERNAL_BASE_URL` together.
+- Seal systemd service: `seal`
+- Seal production command: from the shared workspace root, run compiled Node output with `npm --workspace ./backend/apps/seal run start` after `npm --workspace ./backend/apps/seal run build`; production systemd should not run `tsx`.
+- Seal app port: `8792`. If this changes, update the Nginx Seal proxy target and PassAuth `SEAL_INTERNAL_BASE_URL` together.
 - Reserved non-Trada service: HWSC mini program backend, systemd `hwsc`, code root `/opt/hwsc/current`, data root `/var/lib/hwsc`, env file `/etc/hwsc/hwsc.env`, loopback port `127.0.0.1:3101`, public prefix `/hwsc/api/`. Do not change this from Trada deployments.
 - Nginx site config: `/etc/nginx/sites-available/formdesk`
 - Tracked Nginx template: `docs/ops/nginx-trada-dual-app.conf`
-- Local env examples: `frontend/apps/platform/.env.example`, `frontend/apps/formdesk/.env.example`, `frontend/apps/stoka/.env.example`, `backend/apps/platform/.env.example`, `backend/apps/formdesk/.env.example`, `backend/apps/stoka/.env.example`
+- Local env examples: `frontend/apps/platform/.env.example`, `frontend/apps/formdesk/.env.example`, `frontend/apps/stoka/.env.example`, `backend/apps/platform/.env.example`, `backend/apps/formdesk/.env.example`, `backend/apps/stoka/.env.example`, `backend/apps/seal/.env.example`
 
 ## HTTPS
 
@@ -120,7 +134,7 @@ Verify from an external client:
 curl -sS -o /tmp/verify-https-root.html -w 'https_root:%{http_code} verify:%{ssl_verify_result}\n' https://111.231.23.215/
 ```
 
-Keep secret values in `.private/ops/` locally and in deployed server env files such as `/etc/passauth/passauth.env`, `/etc/formdesk/auth-bridge.env`, and `/opt/trada/backend/apps/stoka/.env`. Do not commit them.
+Keep secret values in `.private/ops/` locally and in deployed server env files such as `/etc/passauth/passauth.env`, `/etc/formdesk/auth-bridge.env`, `/etc/seal/auth-bridge.env`, and `/opt/trada/backend/apps/stoka/.env`. Do not commit them.
 
 PassAuth should initially run with module auth in `bridge` mode for FormDesk and Stoka. Switch modules to `PLATFORM_AUTH_MODE=required` only after migration dry-run, backups, apply, and manual login checks have completed.
 

@@ -69,6 +69,7 @@ describe('PassAuth account administration API', () => {
         grants: [
           { accountId: operator.id, moduleKey: 'formdesk', enabled: true },
           { accountId: operator.id, moduleKey: 'stoka', enabled: false },
+          { accountId: operator.id, moduleKey: 'seal', enabled: false },
         ],
       }),
       expect.objectContaining({
@@ -243,6 +244,7 @@ describe('PassAuth account administration API', () => {
         grants: [
           expect.objectContaining({ moduleKey: 'formdesk', enabled: false }),
           expect.objectContaining({ moduleKey: 'stoka', enabled: false }),
+          expect.objectContaining({ moduleKey: 'seal', enabled: false }),
         ],
       }),
     )
@@ -647,6 +649,10 @@ describe('PassAuth account administration API', () => {
           },
         },
       },
+      seal: {
+        ok: false,
+        error: { status: 503, message: 'Seal 模块权限管理未配置', category: 'unconfigured' },
+      },
     })
   })
 
@@ -690,6 +696,10 @@ describe('PassAuth account administration API', () => {
         category: 'connection',
       },
     })
+    expect(response.body.seal).toEqual({
+      ok: false,
+      error: { status: 503, message: 'Seal 模块权限管理未配置', category: 'unconfigured' },
+    })
   })
 
   it('returns per-module unconfigured results when module permission management is not configured', async () => {
@@ -709,6 +719,10 @@ describe('PassAuth account administration API', () => {
       stoka: {
         ok: false,
         error: { status: 503, message: 'Stoka 模块权限管理未配置', category: 'unconfigured' },
+      },
+      seal: {
+        ok: false,
+        error: { status: 503, message: 'Seal 模块权限管理未配置', category: 'unconfigured' },
       },
     })
   })
@@ -864,6 +878,14 @@ describe('PassAuth account administration API', () => {
         localStatus: 'inactive',
         canOpen: false,
         blockingReason: 'Stoka 本地状态停用，模块仍不可进入',
+      },
+      seal: {
+        moduleKey: 'seal',
+        grantEnabled: false,
+        profileLinked: false,
+        localStatus: null,
+        canOpen: false,
+        blockingReason: 'Seal 共享访问开关未打开',
       },
     })
   })
@@ -1042,6 +1064,14 @@ describe('PassAuth account administration API', () => {
         localStatus: 'active',
         canOpen: true,
         blockingReason: null,
+      },
+      seal: {
+        moduleKey: 'seal',
+        grantEnabled: false,
+        profileLinked: false,
+        localStatus: null,
+        canOpen: false,
+        blockingReason: 'Seal 共享访问开关未打开',
       },
     })
   })

@@ -1,4 +1,4 @@
-export declare const MODULE_KEYS: readonly ["formdesk", "stoka"];
+export declare const MODULE_KEYS: readonly ["formdesk", "stoka", "seal"];
 export type ModuleKey = (typeof MODULE_KEYS)[number];
 export declare const PLATFORM_AUTH_MODES: readonly ["off", "bridge", "required"];
 export type PlatformAuthMode = (typeof PLATFORM_AUTH_MODES)[number];
@@ -10,6 +10,8 @@ export interface ModuleGrant {
 export interface PlatformModuleAccess {
     accountId: string;
     username: string;
+    displayName?: string;
+    isPlatformAdmin?: boolean;
     moduleKey: ModuleKey;
     permissionDebug?: PermissionDebugContext;
 }

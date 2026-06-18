@@ -1,0 +1,604 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  Archive,
+  CheckCircle2,
+  FileSignature,
+  FileText,
+  LogOut,
+  PanelLeft,
+  PenLine,
+  Plus,
+  RotateCcw,
+  Ruler,
+  Save,
+  Search,
+  Stamp,
+  Upload,
+} from 'lucide-react'
+import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
+import { Button, IconButton, TextAction } from '@trada/ui/controls'
+import { AppSwitchMenu, SidebarCollapseButton } from '@trada/ui/shell'
+
+import {
+  casePdfUrl,
+  createCase,
+  fetchBootstrap,
+  finalizeCase,
+  sealedPdfUrl,
+  saveLayers,
+  uploadAsset,
+  uploadCaseFile,
+  type BootstrapPayload,
+} from './api/client'
+import { PdfWorkspace } from './components/PdfWorkspace'
+import type { SealAssetVersion, SealCaseRecord, SealLayer } from '../shared/types'
+import {
+  createConsecutiveSealLayers,
+  createDateLayer,
+  createNormalStampLayer,
+  layerWidthMillimeters,
+  widthRatioForMillimeters,
+  type PageSizeMillimeters,
+} from './layerGeometry'
+
+type ViewKey = 'workbench' | 'archive' | 'assets'
+
+const APP_SWITCH_OPTIONS = appSwitchOptionsFor('seal')
+const DEFAULT_PAGE_SIZE: PageSizeMillimeters = { widthMm: 210, heightMm: 297 }
+
+function todayText() {
+  const date = new Date()
+  return `${date.getFullYear()}/${String(date.getMonth() + 1).padStart(2, '0')}/${String(date.getDate()).padStart(2, '0')}`
+}
+
+function statusLabel(status: SealCaseRecord['status']) {
+  if (status === 'archived') return '已归档'
+  if (status === 'ready') return '待盖章'
+  return '草稿'
+}
+
+function caseDisplayTitle(record: SealCaseRecord | null) {
+  return record?.title.trim() || '新建用印单'
+}
+
+function selectedPageSize(pageSizes: PageSizeMillimeters[], layer: SealLayer | null) {
+  return pageSizes[layer?.pageIndex ?? 0] ?? DEFAULT_PAGE_SIZE
+}
+
+function selectPreferredAsset(assets: SealAssetVersion[], kind: SealAssetVersion['kind']) {
+  return assets.find((asset) => asset.kind === kind && asset.enabled) ?? assets.find((asset) => asset.kind === kind) ?? null
+}
+
+export default function App() {
+  const [bootstrap, setBootstrap] = useState<BootstrapPayload | null>(null)
+  const [activeView, setActiveView] = useState<ViewKey>('workbench')
+  const [activeCaseId, setActiveCaseId] = useState('')
+  const [assetKind, setAssetKind] = useState<SealAssetVersion['kind']>('stamp')
+  const [assetName, setAssetName] = useState('')
+  const [caseForm, setCaseForm] = useState({ title: '', sealReason: '', oaExternalRef: '' })
+  const [error, setError] = useState('')
+  const [isLoading, setIsLoading] = useState(true)
+  const [isSaving, setIsSaving] = useState(false)
+  const [layers, setLayers] = useState<SealLayer[]>([])
+  const [pageSizes, setPageSizes] = useState<PageSizeMillimeters[]>([])
+  const [query, setQuery] = useState('')
+  const [selectedAssetId, setSelectedAssetId] = useState('')
+  const [selectedLayerId, setSelectedLayerId] = useState<string | null>(null)
+  const [showReference, setShowReference] = useState(true)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+
+  const cases = useMemo(() => bootstrap?.cases ?? [], [bootstrap?.cases])
+  const assets = useMemo(() => bootstrap?.assets ?? [], [bootstrap?.assets])
+  const activeCase = cases.find((record) => record.id === activeCaseId) ?? null
+  const selectedLayer = layers.find((layer) => layer.id === selectedLayerId) ?? null
+  const selectedAsset = assets.find((asset) => asset.id === selectedAssetId) ?? selectPreferredAsset(assets, assetKind)
+  const pdfUrl = activeCase?.sourceFileName ? casePdfUrl(activeCase.id, activeCase.updatedAt) : ''
+  const filteredCases = cases.filter((record) => {
+    const value = `${record.title} ${record.sealReason} ${record.operatorDisplayName} ${record.sourceFileName}`.toLowerCase()
+    return value.includes(query.trim().toLowerCase())
+  })
+
+  const loadBootstrap = useCallback(async () => {
+    setIsLoading(true)
+    setError('')
+    try {
+      setBootstrap(await fetchBootstrap())
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : 'Seal 加载失败')
+    } finally {
+      setIsLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadBootstrap()
+  }, [loadBootstrap])
+
+  useEffect(() => {
+    if (!activeCaseId && cases[0]) {
+      setActiveCaseId(cases[0].id)
+    }
+  }, [activeCaseId, cases])
+
+  useEffect(() => {
+    setLayers(activeCase?.layers ?? [])
+    setSelectedLayerId(null)
+  }, [activeCase?.id, activeCase?.layers])
+
+  useEffect(() => {
+    const preferred = selectPreferredAsset(assets, assetKind)
+    setSelectedAssetId(preferred?.id ?? '')
+  }, [assetKind, assets])
+
+  function replaceCase(record: SealCaseRecord) {
+    setBootstrap((current) =>
+      current
+        ? {
+            ...current,
+            cases: [record, ...current.cases.filter((item) => item.id !== record.id)],
+          }
+        : current,
+    )
+    setActiveCaseId(record.id)
+  }
+
+  async function submitCase() {
+    setIsSaving(true)
+    setError('')
+    try {
+      const response = await createCase(caseForm)
+      replaceCase(response.case)
+      setCaseForm({ title: '', sealReason: '', oaExternalRef: '' })
+      setActiveView('workbench')
+    } catch (submitError) {
+      setError(submitError instanceof Error ? submitError.message : '用印单创建失败')
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  async function uploadForCase(endpoint: 'approval-proof' | 'source-file', file: File | undefined) {
+    if (!activeCase || !file) return
+    setIsSaving(true)
+    setError('')
+    try {
+      const response = await uploadCaseFile(activeCase.id, endpoint, file)
+      replaceCase(response.case)
+    } catch (uploadError) {
+      setError(uploadError instanceof Error ? uploadError.message : '上传失败')
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  async function saveCurrentLayers() {
+    if (!activeCase) return
+    setIsSaving(true)
+    setError('')
+    try {
+      const response = await saveLayers(activeCase.id, layers)
+      replaceCase(response.case)
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : '图层保存失败')
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  async function finalizeCurrentCase() {
+    if (!activeCase) return
+    setIsSaving(true)
+    setError('')
+    try {
+      await saveLayers(activeCase.id, layers)
+      const response = await finalizeCase(activeCase.id)
+      replaceCase(response.case)
+      setActiveView('archive')
+    } catch (finalizeError) {
+      setError(finalizeError instanceof Error ? finalizeError.message : '归档失败')
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  async function submitAsset(file: File | undefined) {
+    if (!file) return
+    setIsSaving(true)
+    setError('')
+    try {
+      const response = await uploadAsset({ file, kind: assetKind, name: assetName || file.name })
+      setBootstrap((current) =>
+        current
+          ? {
+              ...current,
+              assets: [response.asset, ...current.assets.filter((asset) => asset.id !== response.asset.id)],
+            }
+          : current,
+      )
+      setAssetName('')
+      setSelectedAssetId(response.asset.id)
+    } catch (assetError) {
+      setError(assetError instanceof Error ? assetError.message : '素材上传失败')
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  function addNormalLayer(placement: SealLayer['placement'] = 'normal') {
+    if (!selectedAsset) return
+    const pageIndex = placement === 'final-page' ? Math.max(0, (activeCase?.pageCount ?? 1) - 1) : 0
+    const pageSize = pageSizes[pageIndex] ?? DEFAULT_PAGE_SIZE
+    const layer = createNormalStampLayer({
+      assetId: selectedAsset.assetId,
+      assetVersionId: selectedAsset.id,
+      assetName: selectedAsset.name,
+      kind: selectedAsset.kind,
+      pageIndex,
+      pageSize,
+      placement,
+    })
+    setLayers((current) => [...current, layer])
+    setSelectedLayerId(layer.id)
+  }
+
+  function addConsecutiveLayerGroup() {
+    const stampAsset = selectedAsset?.kind === 'stamp' ? selectedAsset : selectPreferredAsset(assets, 'stamp')
+    if (!stampAsset || !activeCase) return
+    const next = createConsecutiveSealLayers({
+      assetId: stampAsset.assetId,
+      assetVersionId: stampAsset.id,
+      assetName: stampAsset.name,
+      pageCount: Math.max(1, activeCase.pageCount),
+      yRatio: 0.38,
+    })
+    setLayers((current) => [...current.filter((layer) => layer.placement !== 'consecutive'), ...next])
+    setSelectedLayerId(next[0]?.id ?? null)
+  }
+
+  function addDate() {
+    const pageIndex = Math.max(0, (activeCase?.pageCount ?? 1) - 1)
+    const layer = createDateLayer({ pageIndex, text: todayText() })
+    setLayers((current) => [...current, layer])
+    setSelectedLayerId(layer.id)
+  }
+
+  function updateLayer(id: string, patch: Partial<SealLayer>, groupPatch = false) {
+    setLayers((current) => {
+      const source = current.find((layer) => layer.id === id)
+      const groupId = source?.groupId
+      return current.map((layer) => {
+        if (groupPatch && groupId && layer.groupId === groupId) {
+          return { ...layer, yRatio: patch.yRatio ?? layer.yRatio }
+        }
+        return layer.id === id ? { ...layer, ...patch } : layer
+      })
+    })
+  }
+
+  function removeSelectedLayer() {
+    if (!selectedLayerId) return
+    const selected = layers.find((layer) => layer.id === selectedLayerId)
+    setLayers((current) =>
+      selected?.placement === 'consecutive' && selected.groupId
+        ? current.filter((layer) => layer.groupId !== selected.groupId)
+        : current.filter((layer) => layer.id !== selectedLayerId),
+    )
+    setSelectedLayerId(null)
+  }
+
+  function setSelectedLayerWidth(widthMm: number) {
+    if (!selectedLayer) return
+    const pageSize = selectedPageSize(pageSizes, selectedLayer)
+    const widthRatio = widthRatioForMillimeters(widthMm, pageSize)
+    updateLayer(selectedLayer.id, {
+      widthRatio,
+      heightRatio: widthRatio * (pageSize.widthMm / pageSize.heightMm),
+    })
+  }
+
+  const selectedLayerWidth = useMemo(() => {
+    if (!selectedLayer) return 0
+    return layerWidthMillimeters(selectedLayer, selectedPageSize(pageSizes, selectedLayer))
+  }, [pageSizes, selectedLayer])
+
+  if (isLoading) {
+    return <main className="loading-screen">Seal 正在加载...</main>
+  }
+
+  if (!bootstrap) {
+    return (
+      <main className="login-shell">
+        <section className="login-panel">
+          <h1>Seal 无法打开</h1>
+          <p>{error || '请先登录 PassAuth 并确认 Seal 模块访问已开通。'}</p>
+          <Button variant="primary" onClick={() => { window.location.href = '/login?next=/seal/' }}>
+            前往登录
+          </Button>
+        </section>
+      </main>
+    )
+  }
+
+  return (
+    <div className={sidebarCollapsed ? 'app-shell app-shell--sidebar-collapsed' : 'app-shell'}>
+      <aside className="sidebar">
+        <div className="sidebar-top">
+          <div className="brand-block">
+            <strong>Seal</strong>
+            <span>用印归档</span>
+          </div>
+          <SidebarCollapseButton collapsed={sidebarCollapsed} onToggle={() => setSidebarCollapsed((value) => !value)} />
+        </div>
+        <nav className="nav-list sidebar-main-nav" aria-label="Seal 导航">
+          <button className={activeView === 'workbench' ? 'nav-item active' : 'nav-item'} type="button" onClick={() => setActiveView('workbench')}>
+            <FileSignature size={16} />
+            <span className="nav-item__label">工作台</span>
+          </button>
+          <button className={activeView === 'archive' ? 'nav-item active' : 'nav-item'} type="button" onClick={() => setActiveView('archive')}>
+            <Archive size={16} />
+            <span className="nav-item__label">归档</span>
+          </button>
+          <button className={activeView === 'assets' ? 'nav-item active' : 'nav-item'} type="button" onClick={() => setActiveView('assets')}>
+            <Stamp size={16} />
+            <span className="nav-item__label">印章库</span>
+          </button>
+        </nav>
+        <AppSwitchMenu options={APP_SWITCH_OPTIONS} collapsed={sidebarCollapsed} />
+        <div className="sidebar-footer">
+          <div>
+            <strong>{bootstrap.currentUser.displayName || bootstrap.currentUser.username}</strong>
+            <span>{bootstrap.currentUser.username}</span>
+          </div>
+          <IconButton label="退出到登录页" icon={<LogOut size={15} />} onClick={() => { window.location.href = '/login' }} />
+        </div>
+      </aside>
+
+      <main className="main-content">
+        <header className="workspace-header">
+          <div>
+            <p className="eyebrow">Seal workspace</p>
+            <h1>{activeView === 'workbench' ? caseDisplayTitle(activeCase) : activeView === 'archive' ? '正式用印归档' : '印章与签名库'}</h1>
+          </div>
+          <div className="page-actions">
+            <Button icon={<Plus size={15} />} onClick={() => setActiveView('workbench')}>新建用印</Button>
+            <Button
+              disabled={!activeCase || isSaving}
+              icon={<CheckCircle2 size={15} />}
+              variant="primary"
+              onClick={() => void finalizeCurrentCase()}
+            >
+              正式归档
+            </Button>
+          </div>
+        </header>
+        {error ? <p className="error-banner">{error}</p> : null}
+        {activeView === 'workbench' ? (
+          <section className="seal-workbench">
+            <aside className="case-rail panel">
+              <div className="panel-heading">
+                <h2>用印记录</h2>
+              </div>
+              <form className="case-create-form" onSubmit={(event) => { event.preventDefault(); void submitCase() }}>
+                <input
+                  aria-label="用印标题"
+                  placeholder="用印标题"
+                  value={caseForm.title}
+                  onChange={(event) => setCaseForm((current) => ({ ...current, title: event.target.value }))}
+                />
+                <textarea
+                  aria-label="用印事由"
+                  placeholder="用印事由"
+                  rows={3}
+                  value={caseForm.sealReason}
+                  onChange={(event) => setCaseForm((current) => ({ ...current, sealReason: event.target.value }))}
+                />
+                <input
+                  aria-label="OA 流程号"
+                  placeholder="OA 流程号（可选）"
+                  value={caseForm.oaExternalRef}
+                  onChange={(event) => setCaseForm((current) => ({ ...current, oaExternalRef: event.target.value }))}
+                />
+                <Button disabled={isSaving} icon={<Plus size={14} />} type="submit" variant="primary">创建</Button>
+              </form>
+              <div className="case-list">
+                {cases.map((record) => (
+                  <button
+                    className={record.id === activeCaseId ? 'case-row case-row--active' : 'case-row'}
+                    key={record.id}
+                    type="button"
+                    onClick={() => setActiveCaseId(record.id)}
+                  >
+                    <strong>{record.title}</strong>
+                    <span>{statusLabel(record.status)} · {record.operatorDisplayName}</span>
+                  </button>
+                ))}
+              </div>
+            </aside>
+
+            <section className="pdf-panel panel">
+              <div className="panel-heading">
+                <div>
+                  <h2>PDF 预览用印</h2>
+                  <span className="muted">所有印章、签名、日期和骑缝章都在预览页内操作。</span>
+                </div>
+                <div className="panel-tools">
+                  <Button
+                    icon={<Ruler size={14} />}
+                    onClick={() => setShowReference((value) => !value)}
+                  >
+                    {showReference ? '隐藏 40mm' : '显示 40mm'}
+                  </Button>
+                  <Button disabled={!activeCase || isSaving} icon={<Save size={14} />} onClick={() => void saveCurrentLayers()}>
+                    保存图层
+                  </Button>
+                </div>
+              </div>
+              <div className="upload-strip">
+                <label className="upload-button">
+                  <Upload size={14} />
+                  OA 审批截图
+                  <input accept="image/png,image/jpeg" type="file" onChange={(event) => void uploadForCase('approval-proof', event.target.files?.[0])} />
+                </label>
+                <label className="upload-button">
+                  <FileText size={14} />
+                  合同 PDF/Word
+                  <input accept=".pdf,.doc,.docx,application/pdf" type="file" onChange={(event) => void uploadForCase('source-file', event.target.files?.[0])} />
+                </label>
+                <span>{activeCase?.approvalProofFileName || '未上传 OA 截图'}</span>
+                <span>{activeCase?.sourceFileName || '未上传合同'}</span>
+              </div>
+              <PdfWorkspace
+                assets={assets}
+                layers={layers}
+                pdfUrl={pdfUrl}
+                selectedLayerId={selectedLayerId}
+                showReference={showReference}
+                onChangeLayer={updateLayer}
+                onPageSizesChange={setPageSizes}
+                onSelectLayer={setSelectedLayerId}
+              />
+            </section>
+
+            <aside className="inspector panel">
+              <div className="panel-heading">
+                <h2>用印工具</h2>
+              </div>
+              <div className="tool-section">
+                <label>
+                  素材类型
+                  <select value={assetKind} onChange={(event) => setAssetKind(event.target.value as SealAssetVersion['kind'])}>
+                    <option value="stamp">印章</option>
+                    <option value="signature">签名</option>
+                  </select>
+                </label>
+                <label>
+                  选择素材
+                  <select value={selectedAssetId} onChange={(event) => setSelectedAssetId(event.target.value)}>
+                    {assets.filter((asset) => asset.kind === assetKind).map((asset) => (
+                      <option key={asset.id} value={asset.id}>{asset.name}</option>
+                    ))}
+                  </select>
+                </label>
+                <div className="button-grid">
+                  <Button disabled={!selectedAsset} icon={<Stamp size={14} />} onClick={() => addNormalLayer('normal')}>普通盖章</Button>
+                  <Button disabled={!selectedAsset || selectedAsset.kind !== 'stamp'} icon={<PanelLeft size={14} />} onClick={addConsecutiveLayerGroup}>骑缝章</Button>
+                  <Button disabled={!selectedAsset} icon={<PenLine size={14} />} onClick={() => addNormalLayer('final-page')}>末页章/签名</Button>
+                  <Button icon={<FileText size={14} />} onClick={addDate}>日期</Button>
+                </div>
+              </div>
+              <div className="tool-section">
+                <h3>选中图层</h3>
+                {selectedLayer ? (
+                  <div className="layer-form">
+                    <label>
+                      宽度 mm
+                      <input
+                        type="number"
+                        value={Math.round(selectedLayerWidth)}
+                        onChange={(event) => setSelectedLayerWidth(Number(event.target.value))}
+                      />
+                    </label>
+                    <label>
+                      旋转角度
+                      <input
+                        type="number"
+                        value={Math.round(selectedLayer.rotation)}
+                        onChange={(event) => updateLayer(selectedLayer.id, { rotation: Number(event.target.value) })}
+                      />
+                    </label>
+                    {selectedLayer.type === 'date' ? (
+                      <label>
+                        日期文本
+                        <input value={selectedLayer.text ?? ''} onChange={(event) => updateLayer(selectedLayer.id, { text: event.target.value })} />
+                      </label>
+                    ) : null}
+                    <div className="button-grid">
+                      <Button icon={<Ruler size={14} />} onClick={() => setSelectedLayerWidth(40)}>设为 40mm</Button>
+                      <Button icon={<Plus size={14} />} onClick={() => setSelectedLayerWidth(selectedLayerWidth + 4)}>放大</Button>
+                      <Button icon={<RotateCcw size={14} />} onClick={() => updateLayer(selectedLayer.id, { rotation: selectedLayer.rotation - 5 })}>左旋</Button>
+                      <TextAction danger onClick={removeSelectedLayer}>删除图层</TextAction>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="empty-copy">在 PDF 页内选择一个印章、签名或日期后调整。</p>
+                )}
+              </div>
+            </aside>
+          </section>
+        ) : null}
+
+        {activeView === 'archive' ? (
+          <section className="archive-view panel">
+            <div className="archive-toolbar">
+              <label className="search-box">
+                <Search size={15} />
+                <input placeholder="搜索标题、事由、操作人、文件名" value={query} onChange={(event) => setQuery(event.target.value)} />
+              </label>
+            </div>
+            <div className="archive-table-wrap">
+              <table className="archive-table">
+                <thead>
+                  <tr>
+                    <th>标题</th>
+                    <th>状态</th>
+                    <th>操作人</th>
+                    <th>用印事由</th>
+                    <th>文件</th>
+                    <th>归档时间</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredCases.map((record) => (
+                    <tr key={record.id}>
+                      <td>{record.title}</td>
+                      <td>{statusLabel(record.status)}</td>
+                      <td>{record.operatorDisplayName}</td>
+                      <td>{record.sealReason}</td>
+                      <td>{record.sourceFileName || '-'}</td>
+                      <td>{record.archivedAt || '-'}</td>
+                      <td>
+                        {record.status === 'archived' ? <a className="text-action" href={sealedPdfUrl(record.id)}>下载 PDF</a> : null}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        ) : null}
+
+        {activeView === 'assets' ? (
+          <section className="assets-view">
+            <form className="asset-upload panel" onSubmit={(event) => event.preventDefault()}>
+              <div className="panel-heading">
+                <h2>上传素材</h2>
+              </div>
+              <select value={assetKind} onChange={(event) => setAssetKind(event.target.value as SealAssetVersion['kind'])}>
+                <option value="stamp">公共印章</option>
+                <option value="signature">我的签名</option>
+              </select>
+              <input placeholder="素材名称" value={assetName} onChange={(event) => setAssetName(event.target.value)} />
+              <label className="upload-button">
+                <Upload size={14} />
+                选择 PNG/JPEG
+                <input accept="image/png,image/jpeg" type="file" onChange={(event) => void submitAsset(event.target.files?.[0])} />
+              </label>
+            </form>
+            <section className="asset-grid">
+              {assets.map((asset) => (
+                <article className="asset-card panel" key={asset.id}>
+                  <div>
+                    <strong>{asset.name}</strong>
+                    <span>{asset.kind === 'stamp' ? '印章' : '签名'} · {asset.enabled ? '启用' : '停用'}</span>
+                  </div>
+                  <img alt={asset.name} src={`/seal/api/assets/${asset.id}/image`} />
+                </article>
+              ))}
+            </section>
+          </section>
+        ) : null}
+      </main>
+    </div>
+  )
+}

@@ -1,4 +1,4 @@
-const ALLOWED_NEXT_PATHS = ['/', '/formdesk', '/stoka', '/passauth', '/account-center'] as const
+const ALLOWED_NEXT_PATHS = ['/', '/formdesk', '/stoka', '/seal', '/passauth', '/account-center'] as const
 const NEXT_PATH_BASE_URL = 'https://trada.local'
 
 export function safeNextPath(rawNextPath: string | null): string | null {

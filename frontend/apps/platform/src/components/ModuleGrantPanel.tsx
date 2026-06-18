@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { RefreshCw } from 'lucide-react'
-import type { ModuleGrant, ModuleKey } from '@trada/shared/moduleAccess'
+import { MODULE_KEYS, type ModuleGrant, type ModuleKey } from '@trada/shared/moduleAccess'
 
 import type { AccountWithGrants } from '../api'
 
@@ -12,6 +12,7 @@ interface ModuleGrantPanelProps {
 const MODULE_LABELS: Record<ModuleKey, string> = {
   formdesk: 'FormDesk',
   stoka: 'Stoka',
+  seal: 'Seal',
 }
 
 function isGranted(account: AccountWithGrants, moduleKey: ModuleKey) {
@@ -59,7 +60,7 @@ export function ModuleGrantPanel({ account, onChange }: ModuleGrantPanelProps) {
       </div>
 
       <div className="grant-list">
-        {(['formdesk', 'stoka'] as const).map((moduleKey) => {
+        {MODULE_KEYS.map((moduleKey) => {
           const label = MODULE_LABELS[moduleKey]
           const enabled = isGranted(account, moduleKey)
 

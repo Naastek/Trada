@@ -49,6 +49,7 @@ test('HTML app shells stay no-cache', () => {
   assert.match(locationBlock('/stoka/'), /proxy_hide_header\s+Cache-Control;/)
   assert.match(locationBlock('/stoka/'), /proxy_hide_header\s+Expires;/)
   assert.match(locationBlock('/stoka/'), /add_header\s+Cache-Control\s+"no-cache"\s+always;/)
+  assert.match(locationBlock('/seal/'), /add_header\s+Cache-Control\s+"no-cache";/)
 })
 
 test('PassAuth API routes proxy to the platform service without root /api compatibility', () => {
@@ -90,6 +91,19 @@ test('Stoka app session cookies are scoped to /stoka under the shared origin', (
   )
 })
 
+test('Seal app session cookies are scoped to /seal under the shared origin', () => {
+  const block = locationBlock('/seal/api/')
+  const preservePrefixedPath = block.indexOf('proxy_cookie_path /seal /seal;')
+  const rewriteRootPath = block.indexOf('proxy_cookie_path / /seal;')
+
+  assert.ok(preservePrefixedPath >= 0, 'expected /seal cookies to keep their public path')
+  assert.ok(rewriteRootPath >= 0, 'expected backend root cookies to be scoped to /seal')
+  assert.ok(
+    preservePrefixedPath < rewriteRootPath,
+    'expected the /seal no-op cookie path rule before the root rewrite rule',
+  )
+})
+
 test('internal PassAuth module checks are limited to localhost and Docker bridge clients', () => {
   const block = locationBlock('/internal/passauth/')
 
@@ -104,6 +118,14 @@ test('PassAuth hashed assets are cacheable from both login and /passauth shells'
   assert.match(locationBlock('/assets/'), /Cache-Control\s+"public, max-age=31536000, immutable";/)
   assert.match(locationBlock('/passauth/assets/'), /root\s+\/var\/www;/)
   assert.match(locationBlock('/passauth/assets/'), /Cache-Control\s+"public, max-age=31536000, immutable";/)
+})
+
+test('Seal hashed assets use immutable caching from /var/www', () => {
+  const block = locationBlock('/seal/assets/')
+
+  assert.match(block, /root\s+\/var\/www;/)
+  assert.match(block, /add_header\s+Cache-Control\s+"public, max-age=31536000, immutable";/)
+  assert.match(block, /try_files\s+\$uri\s+=404;/)
 })
 
 test('gzip is enabled for text app assets and API responses', () => {

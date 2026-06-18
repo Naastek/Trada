@@ -27,11 +27,13 @@ const app = createApp(repository, {
   moduleAdminClient: createHttpModuleAdminClient({
     formdeskBaseUrl: config.formdeskInternalBaseUrl,
     stokaBaseUrl: config.stokaInternalBaseUrl,
+    sealBaseUrl: config.sealInternalBaseUrl,
     internalToken: config.internalToken,
   }),
   moduleConnectionDiagnostics: createModuleConnectionDiagnostics({
     formdeskBaseUrl: config.formdeskInternalBaseUrl,
     stokaBaseUrl: config.stokaInternalBaseUrl,
+    sealBaseUrl: config.sealInternalBaseUrl,
     internalToken: config.internalToken,
   }),
 })

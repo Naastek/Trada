@@ -1,4 +1,5 @@
 import type { KeyboardEvent, MouseEvent } from 'react'
+import type { ModuleKey } from '@trada/shared/moduleAccess'
 
 import type { AccountWithGrants, TemporaryPasswordCredential } from '../api'
 
@@ -22,7 +23,7 @@ function statusLabel(status: AccountWithGrants['status']) {
   return status === 'active' ? '启用' : '停用'
 }
 
-function isGranted(account: AccountWithGrants, moduleKey: 'formdesk' | 'stoka') {
+function isGranted(account: AccountWithGrants, moduleKey: ModuleKey) {
   return account.grants.find((grant) => grant.moduleKey === moduleKey)?.enabled ?? false
 }
 
@@ -43,7 +44,7 @@ function formatDate(value: string) {
   return `${year}/${month}/${day}`
 }
 
-function ModuleGrantCell({ account, moduleKey }: { account: AccountWithGrants; moduleKey: 'formdesk' | 'stoka' }) {
+function ModuleGrantCell({ account, moduleKey }: { account: AccountWithGrants; moduleKey: ModuleKey }) {
   const enabled = isGranted(account, moduleKey)
 
   return (
@@ -87,6 +88,7 @@ export function AccountTable({
             <th scope="col">状态</th>
             <th scope="col">FormDesk</th>
             <th scope="col">Stoka</th>
+            <th scope="col">Seal</th>
             <th scope="col">账户类型</th>
             <th scope="col">更新时间</th>
             <th scope="col">密码</th>
@@ -121,6 +123,9 @@ export function AccountTable({
                 </td>
                 <td>
                   <ModuleGrantCell account={account} moduleKey="stoka" />
+                </td>
+                <td>
+                  <ModuleGrantCell account={account} moduleKey="seal" />
                 </td>
                 <td>{account.isPlatformAdmin ? '平台管理员' : '普通账号'}</td>
                 <td>{formatDate(account.updatedAt)}</td>

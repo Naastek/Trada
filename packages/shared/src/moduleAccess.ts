@@ -1,4 +1,4 @@
-export const MODULE_KEYS = ['formdesk', 'stoka'] as const
+export const MODULE_KEYS = ['formdesk', 'stoka', 'seal'] as const
 export type ModuleKey = (typeof MODULE_KEYS)[number]
 
 export const PLATFORM_AUTH_MODES = ['off', 'bridge', 'required'] as const
@@ -13,6 +13,8 @@ export interface ModuleGrant {
 export interface PlatformModuleAccess {
   accountId: string
   username: string
+  displayName?: string
+  isPlatformAdmin?: boolean
   moduleKey: ModuleKey
   permissionDebug?: PermissionDebugContext
 }
@@ -154,6 +156,8 @@ export function createPlatformModuleAccessVerifier({
     return {
       accountId: access.accountId,
       username: access.username,
+      displayName: typeof access.displayName === 'string' ? access.displayName : undefined,
+      isPlatformAdmin: access.isPlatformAdmin === true,
       moduleKey: responseModuleKey,
       permissionDebug: parsePermissionDebugContext(access.permissionDebug, responseModuleKey),
     }

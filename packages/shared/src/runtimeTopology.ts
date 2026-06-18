@@ -5,12 +5,14 @@ export type RuntimeAppKey = ModuleKey | 'passauth'
 export const TRADA_LOCAL_PORTS = {
   formdesk: 8791,
   stoka: 3000,
+  seal: 8792,
   passauth: 5176,
 } as const satisfies Record<RuntimeAppKey, number>
 
 export const TRADA_DEPLOY_BASE_PATHS = {
   formdesk: '/formdesk/',
   stoka: '/stoka/',
+  seal: '/seal/',
   passauth: '/passauth/',
 } as const satisfies Record<RuntimeAppKey, string>
 

@@ -15,6 +15,7 @@ import {
   type ModuleAccessStatus,
   type ModuleAccessStatusResponse,
   type ModulePermissionResult,
+  type SealBusinessPermissions,
   type StokaBusinessPermissions,
   type StokaRole,
   type StokaRolePermissionItem,
@@ -23,6 +24,7 @@ import {
 const MODULE_OPTIONS: Array<{ key: ModuleKey; label: string }> = [
   { key: 'formdesk', label: 'FormDesk' },
   { key: 'stoka', label: 'Stoka' },
+  { key: 'seal', label: 'Seal' },
 ]
 
 function accountDisplayName(account: AccountWithGrants | CurrentAccount) {
@@ -192,8 +194,10 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
 
   const formDeskPermissions = moduleData<FormDeskBusinessPermissions>(permissions?.formdesk)
   const stokaPermissions = moduleData<StokaBusinessPermissions>(permissions?.stoka)
+  const sealPermissions = moduleData<SealBusinessPermissions>(permissions?.seal)
   const formDeskProfile = formDeskPermissions?.profile ?? null
   const stokaProfile = stokaPermissions?.profile ?? null
+  const sealProfile = sealPermissions?.profile ?? null
   const allowedCustomers =
     formDeskPermissions?.customers.filter((customer) => formDeskProfile?.customerIds.includes(customer.id)) ?? []
   const stokaDefaultManagedCustomerIds = new Set(stokaProfile?.defaultManagedCustomerIds ?? [])
@@ -238,7 +242,7 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
           <h2 id="permission-debug-boundary-title">调试边界</h2>
         </div>
         <p>
-          仅为当前管理员生成临时调试入口；实际界面由目标账号在 FormDesk 或 Stoka 的本地权限决定，不会把业务权限写入 PassAuth。
+          仅为当前管理员生成临时调试入口；实际界面由目标账号在 FormDesk、Stoka 或 Seal 的本地权限决定，不会把业务权限写入 PassAuth。
         </p>
       </section>
 
@@ -430,6 +434,34 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
                 ) : (
                   <p className="summary-copy">
                     {moduleErrorMessage(permissions?.stoka) || '这个账号的 Stoka 模块资料正在初始化或未返回。'}
+                  </p>
+                )}
+              </section>
+
+              <section className="message-panel account-card" aria-labelledby="permission-debug-seal-title">
+                <div className="section-title-row">
+                  <ShieldCheck aria-hidden="true" size={16} />
+                  <h2 id="permission-debug-seal-title">Seal 用印边界</h2>
+                </div>
+                {sealProfile ? (
+                  <>
+                    <dl className="module-summary-list">
+                      <div>
+                        <dt>模块账号</dt>
+                        <dd>{sealProfile.displayName || sealProfile.username}</dd>
+                      </div>
+                      <div>
+                        <dt>本地状态</dt>
+                        <dd>{sealProfile.status === 'inactive' ? '停用' : '启用'}</dd>
+                      </div>
+                    </dl>
+                    <p className="summary-copy">
+                      {sealPermissions?.note || 'Seal 的用印权限、印章库、签名库和归档审计由 Seal 模块独立管理。'}
+                    </p>
+                  </>
+                ) : (
+                  <p className="summary-copy">
+                    {moduleErrorMessage(permissions?.seal) || '这个账号的 Seal 模块资料正在初始化或未返回。'}
                   </p>
                 )}
               </section>

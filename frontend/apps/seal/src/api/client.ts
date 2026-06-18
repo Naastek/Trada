@@ -1,0 +1,101 @@
+import type { SealAssetVersion, SealCaseRecord, SealLayer } from '../../shared/types'
+
+function apiUrl(path: string): string {
+  return path.startsWith('/seal/api') ? path : `/seal${path}`
+}
+
+async function parseJsonResponse<T>(response: Response): Promise<T> {
+  if (!response.ok) {
+    let message = '请求失败'
+    try {
+      const body = (await response.json()) as { message?: string }
+      message = body.message ?? message
+    } catch {
+      // Keep fallback message.
+    }
+    throw new Error(message)
+  }
+
+  return (await response.json()) as T
+}
+
+export async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+  return parseJsonResponse<T>(
+    await fetch(apiUrl(path), {
+      ...init,
+      headers: {
+        ...(init?.body instanceof FormData ? {} : { 'content-type': 'application/json' }),
+        ...init?.headers,
+      },
+    }),
+  )
+}
+
+export interface BootstrapPayload {
+  assets: SealAssetVersion[]
+  cases: SealCaseRecord[]
+  currentUser: {
+    authUserId: string
+    username: string
+    displayName: string
+    isPlatformAdmin?: boolean
+  }
+}
+
+export function fetchBootstrap() {
+  return requestJson<BootstrapPayload>('/api/bootstrap')
+}
+
+export function createCase(input: { title: string; sealReason: string; oaExternalRef?: string }) {
+  return requestJson<{ case: SealCaseRecord }>('/api/cases', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
+export function uploadCaseFile(caseId: string, endpoint: 'approval-proof' | 'source-file', file: File) {
+  const formData = new FormData()
+  formData.append('file', file)
+
+  return requestJson<{ case: SealCaseRecord }>(`/api/cases/${caseId}/${endpoint}`, {
+    method: 'POST',
+    body: formData,
+  })
+}
+
+export function saveLayers(caseId: string, layers: SealLayer[]) {
+  return requestJson<{ case: SealCaseRecord }>(`/api/cases/${caseId}/layers`, {
+    method: 'PUT',
+    body: JSON.stringify({ layers }),
+  })
+}
+
+export function finalizeCase(caseId: string) {
+  return requestJson<{ case: SealCaseRecord }>(`/api/cases/${caseId}/finalize`, {
+    method: 'POST',
+  })
+}
+
+export function uploadAsset(input: { file: File; kind: 'stamp' | 'signature'; name: string }) {
+  const formData = new FormData()
+  formData.append('file', input.file)
+  formData.append('kind', input.kind)
+  formData.append('name', input.name)
+
+  return requestJson<{ asset: SealAssetVersion }>('/api/assets', {
+    method: 'POST',
+    body: formData,
+  })
+}
+
+export function casePdfUrl(caseId: string, version: string) {
+  return apiUrl(`/api/cases/${encodeURIComponent(caseId)}/pdf?v=${encodeURIComponent(version)}`)
+}
+
+export function sealedPdfUrl(caseId: string) {
+  return apiUrl(`/api/cases/${encodeURIComponent(caseId)}/sealed-pdf`)
+}
+
+export function assetImageUrl(assetId: string) {
+  return apiUrl(`/api/assets/${encodeURIComponent(assetId)}/image`)
+}

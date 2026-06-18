@@ -12,6 +12,10 @@ const sourceRoots = [
   'backend/apps/formdesk/shared',
   'frontend/apps/stoka/src',
   'backend/apps/stoka/server',
+  'frontend/apps/seal/src',
+  'frontend/apps/seal/shared',
+  'backend/apps/seal/server',
+  'backend/apps/seal/shared',
   'packages/contracts/src',
   'frontend/packages/ui/src',
   'packages/shared/src',
@@ -78,8 +82,10 @@ const backendOnlyRuntimeDependencies = [
   'express-session',
   'multer',
   'node-cron',
+  'pdf-lib',
   'pg',
   'pg-mem',
+  'sharp',
   'sqlite3',
   'supertest',
   'tsx',
@@ -87,6 +93,7 @@ const backendOnlyRuntimeDependencies = [
 const frontendOnlyRuntimeDependencies = [
   '@trada/ui',
   'lucide-react',
+  'pdfjs-dist',
   'react',
   'react-dom',
   'vite',
@@ -113,7 +120,7 @@ function isBackendRuntimeDependency(packageName) {
   return (
     backendOnlyRuntimeDependencies.some((forbiddenPackage) =>
       matchesPackageName(packageName, forbiddenPackage),
-    ) || /^@trada\/(?:formdesk|platform|stoka)-api$/.test(packageName)
+    ) || /^@trada\/(?:formdesk|platform|stoka|seal)-api$/.test(packageName)
   )
 }
 
@@ -123,7 +130,7 @@ function isFrontendRuntimeDependency(packageName) {
       matchesPackageName(packageName, forbiddenPackage),
     ) ||
     packageName.startsWith('@vitejs/') ||
-    /^@trada\/(?:formdesk|platform|stoka)-web$/.test(packageName)
+    /^@trada\/(?:formdesk|platform|stoka|seal)-web$/.test(packageName)
   )
 }
 

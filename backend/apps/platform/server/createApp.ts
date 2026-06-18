@@ -319,11 +319,15 @@ async function modulePermissionResult<T>(request: () => Promise<T>): Promise<Mod
 }
 
 function moduleLabel(moduleKey: ModuleKey) {
-  return moduleKey === 'formdesk' ? 'FormDesk' : 'Stoka'
+  if (moduleKey === 'formdesk') return 'FormDesk'
+  if (moduleKey === 'stoka') return 'Stoka'
+  return 'Seal'
 }
 
 function permissionDebugCookiePath(moduleKey: ModuleKey) {
-  return moduleKey === 'formdesk' ? '/formdesk' : '/stoka'
+  if (moduleKey === 'formdesk') return '/formdesk'
+  if (moduleKey === 'stoka') return '/stoka'
+  return '/seal'
 }
 
 function moduleLaunchUrl(moduleKey: ModuleKey, username: string) {
@@ -378,6 +382,18 @@ async function ensureStokaProfile(
   })
 }
 
+async function ensureSealProfile(
+  moduleAdminClient: ModuleAdminClient,
+  account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
+  actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
+) {
+  if (!moduleAdminClient.provisionSealProfile) {
+    throw new ModuleAdminHttpError(503, 'Seal profile 初始化接口未配置')
+  }
+
+  return moduleAdminClient.provisionSealProfile(account.id, moduleProfileProvisionInput(account, actor))
+}
+
 async function ensureModuleProfile(
   moduleKey: ModuleKey,
   moduleAdminClient: ModuleAdminClient | null,
@@ -390,6 +406,11 @@ async function ensureModuleProfile(
 
   if (moduleKey === 'formdesk') {
     await ensureFormDeskProfile(moduleAdminClient, account, actor)
+    return
+  }
+
+  if (moduleKey === 'seal') {
+    await ensureSealProfile(moduleAdminClient, account, actor)
     return
   }
 
@@ -435,8 +456,8 @@ function moduleAccessStatus({
           ? moduleErrorMessage
           : !profileLinked
             ? `${label} 模块资料未初始化`
-            : moduleKey === 'stoka' && localStatus === 'inactive'
-              ? 'Stoka 本地状态停用，模块仍不可进入'
+            : localStatus === 'inactive'
+              ? `${label} 本地状态停用，模块仍不可进入`
               : null
 
   return {
@@ -573,6 +594,70 @@ async function stokaAccessStatus(
   })
 }
 
+async function sealAccessStatus(
+  repository: PlatformRepository,
+  moduleAdminClient: ModuleAdminClient | null,
+  account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
+  actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
+) {
+  const grantEnabled = repository.getModuleGrant(account.id, 'seal').enabled
+
+  if (!moduleAdminClient) {
+    return moduleAccessStatus({
+      accountStatus: account.status,
+      moduleKey: 'seal',
+      grantEnabled,
+      profileLinked: false,
+      localStatus: null,
+      moduleErrorMessage: 'Seal 模块权限管理未配置',
+    })
+  }
+
+  if (grantEnabled && moduleAdminClient.provisionSealProfile) {
+    const provisionResult = await modulePermissionResult(() => ensureSealProfile(moduleAdminClient, account, actor))
+
+    if (!provisionResult.ok) {
+      return moduleAccessStatus({
+        accountStatus: account.status,
+        moduleKey: 'seal',
+        grantEnabled,
+        profileLinked: false,
+        localStatus: null,
+        moduleErrorMessage: provisionResult.error.message,
+      })
+    }
+  }
+
+  const result = await modulePermissionResult(() =>
+    moduleAdminClient.getSealProfile
+      ? moduleAdminClient.getSealProfile(account.id)
+      : moduleAdminClient.getSealPermissions
+        ? moduleAdminClient.getSealPermissions(account.id).then((permissions) => permissions.profile)
+        : Promise.reject(new ModuleAdminHttpError(503, 'Seal profile 查询接口未配置')),
+  )
+
+  if (!result.ok) {
+    return moduleAccessStatus({
+      accountStatus: account.status,
+      moduleKey: 'seal',
+      grantEnabled,
+      profileLinked: false,
+      localStatus: null,
+      moduleErrorMessage: result.error.message,
+    })
+  }
+
+  const status = result.data?.status === 'inactive' ? 'inactive' : result.data ? 'active' : null
+
+  return moduleAccessStatus({
+    accountStatus: account.status,
+    moduleKey: 'seal',
+    grantEnabled,
+    profileLinked: Boolean(result.data),
+    localStatus: status,
+  })
+}
+
 function moduleAccessStatusForModule(
   moduleKey: ModuleKey,
   repository: PlatformRepository,
@@ -580,9 +665,15 @@ function moduleAccessStatusForModule(
   account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
   actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
 ) {
-  return moduleKey === 'formdesk'
-    ? formDeskAccessStatus(repository, moduleAdminClient, account, actor)
-    : stokaAccessStatus(repository, moduleAdminClient, account, actor)
+  if (moduleKey === 'formdesk') {
+    return formDeskAccessStatus(repository, moduleAdminClient, account, actor)
+  }
+
+  if (moduleKey === 'seal') {
+    return sealAccessStatus(repository, moduleAdminClient, account, actor)
+  }
+
+  return stokaAccessStatus(repository, moduleAdminClient, account, actor)
 }
 
 async function accountDisplayName(moduleAdminClient: ModuleAdminClient | null, account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>) {
@@ -646,6 +737,16 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
         status: 'unconfigured' as const,
         errorCategory: 'unconfigured' as const,
         message: 'Stoka 模块权限管理未配置',
+        checkedAt: new Date().toISOString(),
+      },
+      {
+        moduleKey: 'seal' as const,
+        label: 'Seal',
+        configured: false,
+        baseUrl: null,
+        status: 'unconfigured' as const,
+        errorCategory: 'unconfigured' as const,
+        message: 'Seal 模块权限管理未配置',
         checkedAt: new Date().toISOString(),
       },
     ])
@@ -1030,7 +1131,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
       throw new HttpError(404, '共享账号不存在')
     }
 
-    const [formdesk, stoka] = await Promise.all([
+    const [formdesk, stoka, seal] = await Promise.all([
       moduleAdminClient
         ? modulePermissionResult(async () => {
             if (repository.getModuleGrant(account.id, 'formdesk').enabled && moduleAdminClient.provisionFormDeskProfile) {
@@ -1053,9 +1154,20 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
             ok: false as const,
             error: { status: 503, message: 'Stoka 模块权限管理未配置', category: 'unconfigured' },
           }),
+      moduleAdminClient?.getSealPermissions
+        ? modulePermissionResult(async () => {
+            if (repository.getModuleGrant(account.id, 'seal').enabled && moduleAdminClient.provisionSealProfile) {
+              await ensureSealProfile(moduleAdminClient, account, actor)
+            }
+            return moduleAdminClient.getSealPermissions?.(account.id) ?? Promise.reject(new ModuleAdminHttpError(503, 'Seal 权限接口未配置'))
+          })
+        : Promise.resolve({
+            ok: false as const,
+            error: { status: 503, message: 'Seal 模块权限管理未配置', category: 'unconfigured' },
+          }),
     ])
 
-    response.json({ formdesk, stoka })
+    response.json({ formdesk, stoka, seal })
   })
 
   app.get('/api/passauth/accounts/:id/module-access-status', async (request, response) => {
@@ -1067,12 +1179,13 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
       throw new HttpError(404, '共享账号不存在')
     }
 
-    const [formdesk, stoka] = await Promise.all([
+    const [formdesk, stoka, seal] = await Promise.all([
       formDeskAccessStatus(repository, moduleAdminClient, account, actor),
       stokaAccessStatus(repository, moduleAdminClient, account, actor),
+      sealAccessStatus(repository, moduleAdminClient, account, actor),
     ])
 
-    response.json({ formdesk, stoka })
+    response.json({ formdesk, stoka, seal })
   })
 
   app.put('/api/passauth/accounts/:id/business-permissions/formdesk/customer-permissions', async (request, response) => {
@@ -1290,6 +1403,8 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
         access: {
           accountId: targetAccount.id,
           username: targetAccount.username,
+          displayName: targetAccount.displayName.trim() || targetAccount.username,
+          isPlatformAdmin: targetAccount.isPlatformAdmin,
           moduleKey,
           permissionDebug: {
             actor: permissionDebugAccount(account),
@@ -1312,6 +1427,8 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
       access: {
         accountId: account.id,
         username: account.username,
+        displayName: account.displayName.trim() || account.username,
+        isPlatformAdmin: account.isPlatformAdmin,
         moduleKey,
       },
     })

@@ -4,7 +4,7 @@
 
 ## 项目定位
 
-Trada 是 FormDesk、Stoka 和 PassAuth 共享 platform/auth host 的统一工作区。仓库当前是 npm workspaces monorepo，业务应用之间需要保持数据和权限边界清晰。
+Trada 是 FormDesk、Stoka、Seal 和 PassAuth 共享 platform/auth host 的统一工作区。仓库当前是 npm workspaces monorepo，业务应用之间需要保持数据和权限边界清晰。
 
 ## 先读上下文
 
@@ -25,6 +25,7 @@ Trada 是 FormDesk、Stoka 和 PassAuth 共享 platform/auth host 的统一工�
 
 - `frontend/apps/formdesk/`、`backend/apps/formdesk/`：FormDesk 制单台，拥有自己的服务、资料库、签章、客户权限、SQLite 数据、日志和备份。
 - `frontend/apps/stoka/`、`backend/apps/stoka/`：Stoka 进销存/调度应用，拥有自己的服务、Postgres 数据、操作日志、备份和业务规则。
+- `frontend/apps/seal/`、`backend/apps/seal/`：Seal 用印归档系统，拥有自己的服务、SQLite 数据、上传原件、OA 截图、规范 PDF、归档 PDF、印章/签名资产版本、搜索索引、审计日志和用印权限。
 - `frontend/apps/platform/`、`backend/apps/platform/`：PassAuth 共享登录、会话加载、模块切换和账号中心壳层。
 - `packages/shared/`：仅放跨应用安全共享的代码（模块授权模型、运行时端口拓扑等）。
 - `frontend/packages/ui/`：跨应用共享的 UI 约定（应用切换入口、主题模式定义），同样不能放业务数据或权限逻辑。
@@ -34,20 +35,20 @@ Trada 是 FormDesk、Stoka 和 PassAuth 共享 platform/auth host 的统一工�
 
 ## 数据和权限规则
 
-- FormDesk 和 Stoka 的业务数据必须隔离，不能把客户、产品、仓库、单据、库存、操作日志、签章等数据混进共享 platform 或 `packages/shared/`。
+- FormDesk、Stoka 和 Seal 的业务数据必须隔离，不能把客户、产品、仓库、单据、库存、操作日志、签章、用印记录、合同文件、印章库、签名库、归档 PDF 等数据混进共享 platform 或 `packages/shared/`。
 - Platform/auth 只能持久化共享账号用户名、显示名、密码哈希、账号状态、平台管理员标记、模块访问授权和登录会话状态。
-- PassAuth 可以作为管理员统一入口调用 FormDesk/Stoka 的内部管理 API 来查询和设置模块业务权限；业务权限仍由各自应用存储、校验和审计，不能持久化到 platform/auth。
+- PassAuth 可以作为管理员统一入口调用 FormDesk/Stoka/Seal 的内部管理 API 来查询和初始化模块 profile；业务权限仍由各自应用存储、校验和审计，不能持久化到 platform/auth。Seal 的用印权限、资产、归档、搜索和审计只属于 Seal。
 - `authUserId` 是跨应用唯一稳定身份桥。业务权限、业务 profile 和操作日志归属仍由各应用自己维护。
 - `packages/shared/` 和 `frontend/packages/ui/` 不能包含应用专属权限、业务资料、数据库凭据、备份逻辑或生产配置。
 - 任何跨应用认证桥接都必须显式校验边界，并避免把一个应用的业务权限隐式带到另一个应用。
 
 ## 认证和账号中心
 
-- 当前共享路由为 `/login`、`/formdesk`、`/stoka`、`/account-center`、`/passauth/api/auth/*`、`/passauth/api/passauth/*`、`/formdesk/api/*`、`/stoka/api/*`。
+- 当前共享路由为 `/login`、`/formdesk`、`/stoka`、`/seal`、`/account-center`、`/passauth/api/auth/*`、`/passauth/api/passauth/*`、`/formdesk/api/*`、`/stoka/api/*`、`/seal/api/*`。
 - `https://111.231.23.215/hwsc/`、`/hwsc/api/*` 和服务器本机 `127.0.0.1:3101` 预留给 HWSC 微信小程序后端，不属于 Trada。Trada 代码、部署脚本、Nginx 改动和新模块规划不得复用、删除或改写这些地址/端口。
-- 根 `/api/*` 兼容路由已退役，不能作为兼容入口、新模块或新接口默认入口；旧写法 `/api/auth/*`、`/api/formdesk/*`、`/api/stoka/*` 不是当前部署事实。
+- 根 `/api/*` 兼容路由已退役，不能作为兼容入口、新模块或新接口默认入口；旧写法 `/api/auth/*`、`/api/formdesk/*`、`/api/stoka/*`、`/api/seal/*` 不是当前部署事实。
 - 账号中心直接管理共享账号用户名、显示名、账号类型、账号状态、密码修改或重置、模块访问授权，以及必要的创建/更新时间。
-- 账号中心可以通过模块内部 API 管理 FormDesk 客户权限和 Stoka 角色/业务权限，但不能管理 FormDesk 电话、签章，也不能把 Stoka 备份权限、操作日志权限或业务权限持久化到 platform/auth。
+- 账号中心可以通过模块内部 API 管理 FormDesk 客户权限和 Stoka 角色/业务权限，但不能管理 FormDesk 电话、签章，不能管理 Seal 印章库、签名库、用印记录或归档，也不能把 Stoka/Seal 备份权限、操作日志权限或业务权限持久化到 platform/auth。
 - 共享 session 只保存最小认证信息，例如 `authUserId`。不要把模块业务权限塞进共享 session。
 - 账号迁移必须先 dry-run，列出将创建、将关联、冲突和未关联的账号/profile；密码哈希冲突不能静默选择来源。
 
@@ -73,6 +74,7 @@ Trada 是 FormDesk、Stoka 和 PassAuth 共享 platform/auth host 的统一工�
 npm install
 npm run dev:formdesk
 npm run dev:stoka
+npm run dev:seal
 npm run lint
 npm run test
 npm run build

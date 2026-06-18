@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { ButtonLink } from './controls'
 
-export type TradaModule = 'formdesk' | 'stoka'
+export type TradaModule = 'formdesk' | 'stoka' | 'seal'
 
 interface ViteEnv {
   DEV?: boolean
@@ -20,7 +20,7 @@ function devPassAuthOrigin(): string | null {
     return configuredOrigin.replace(/\/$/, '')
   }
 
-  if (env.DEV && typeof window !== 'undefined' && ['5174', '5175'].includes(window.location.port)) {
+  if (env.DEV && typeof window !== 'undefined' && ['5174', '5175', '5177'].includes(window.location.port)) {
     return 'http://127.0.0.1:5173'
   }
 
@@ -71,6 +71,12 @@ export function PassAuthRedirectScreen({
             href={passAuthLoginUrl('stoka')}
           >
             Stoka
+          </a>
+          <a
+            className={module === 'seal' ? 'login-system-option login-system-option--active' : 'login-system-option'}
+            href={passAuthLoginUrl('seal')}
+          >
+            Seal
           </a>
         </div>
       </section>

@@ -24,6 +24,7 @@ const adminAccount = {
   grants: [
     { accountId: 'auth-user-admin', moduleKey: 'formdesk', enabled: true },
     { accountId: 'auth-user-admin', moduleKey: 'stoka', enabled: true },
+    { accountId: 'auth-user-admin', moduleKey: 'seal', enabled: true },
   ],
 }
 
@@ -32,6 +33,7 @@ const adminListAccount = {
   grants: [
     { accountId: 'auth-user-admin', moduleKey: 'formdesk', enabled: false },
     { accountId: 'auth-user-admin', moduleKey: 'stoka', enabled: false },
+    { accountId: 'auth-user-admin', moduleKey: 'seal', enabled: false },
   ],
 }
 
@@ -46,6 +48,7 @@ const operatorAccount = {
   grants: [
     { accountId: 'auth-user-operator', moduleKey: 'formdesk', enabled: true },
     { accountId: 'auth-user-operator', moduleKey: 'stoka', enabled: false },
+    { accountId: 'auth-user-operator', moduleKey: 'seal', enabled: false },
   ],
 }
 
@@ -60,6 +63,7 @@ const disabledAccount = {
   grants: [
     { accountId: 'auth-user-disabled', moduleKey: 'formdesk', enabled: false },
     { accountId: 'auth-user-disabled', moduleKey: 'stoka', enabled: true },
+    { accountId: 'auth-user-disabled', moduleKey: 'seal', enabled: false },
   ],
 }
 
@@ -118,6 +122,19 @@ function mockFetchForAdmin() {
             message: 'TRADA_INTERNAL_TOKEN 未配置',
             checkedAt: '2026-05-05T00:00:00.000Z',
           },
+          {
+            moduleKey: 'seal',
+            label: 'Seal',
+            configured: true,
+            baseUrl: {
+              origin: 'http://127.0.0.1:8792',
+              path: '/internal/platform',
+            },
+            status: 'ok',
+            errorCategory: null,
+            message: '连接正常',
+            checkedAt: '2026-05-05T00:00:00.000Z',
+          },
         ],
       })
     }
@@ -160,6 +177,7 @@ function mockFetchForAdmin() {
             grants: [
               { accountId: 'auth-user-created', moduleKey: 'formdesk', enabled: false },
               { accountId: 'auth-user-created', moduleKey: 'stoka', enabled: false },
+              { accountId: 'auth-user-created', moduleKey: 'seal', enabled: false },
             ],
           },
         },
@@ -240,6 +258,14 @@ function mockFetchForAdmin() {
           canOpen: false,
           blockingReason: 'Stoka 共享访问开关未打开',
         },
+        seal: {
+          moduleKey: 'seal',
+          grantEnabled: false,
+          profileLinked: true,
+          localStatus: 'active',
+          canOpen: false,
+          blockingReason: 'Seal 共享访问开关未打开',
+        },
       })
     }
 
@@ -317,6 +343,20 @@ function mockFetchForAdmin() {
               },
               updatedAt: '2026-05-01T00:00:00.000Z',
             },
+          },
+        },
+        seal: {
+          ok: true,
+          data: {
+            profile: {
+              authUserId: 'auth-user-operator',
+              username: 'operator',
+              displayName: '运营账号',
+              status: 'active',
+              createdAt: '2026-05-01T00:00:00.000Z',
+              updatedAt: '2026-05-01T00:00:00.000Z',
+            },
+            note: 'Seal 的用印权限、印章库、签名库和审计记录由 Seal 模块独立管理。',
           },
         },
       })
@@ -479,9 +519,9 @@ describe('PassAuth UI', () => {
     const disabledRow = getAccountRow('disabled-user')
 
     expect(within(operatorRow).getByText('✓')).toBeInTheDocument()
-    expect(within(operatorRow).getByLabelText('未开通')).toBeInTheDocument()
+    expect(within(operatorRow).getAllByLabelText('未开通')).toHaveLength(2)
     expect(within(disabledRow).getByText('✓')).toBeInTheDocument()
-    expect(within(disabledRow).getByLabelText('未开通')).toBeInTheDocument()
+    expect(within(disabledRow).getAllByLabelText('未开通')).toHaveLength(2)
     expect(within(table).queryByText(/已开通|未开通/)).not.toBeInTheDocument()
 
     await user.click(operatorRow)
@@ -607,6 +647,7 @@ describe('PassAuth UI', () => {
             grants: [
               { accountId: 'auth-user-normal', moduleKey: 'formdesk', enabled: true },
               { accountId: 'auth-user-normal', moduleKey: 'stoka', enabled: false },
+              { accountId: 'auth-user-normal', moduleKey: 'seal', enabled: false },
             ],
           },
         })
@@ -647,6 +688,7 @@ describe('PassAuth UI', () => {
       grants: [
         { accountId: 'auth-user-operator', moduleKey: 'formdesk', enabled: true },
         { accountId: 'auth-user-operator', moduleKey: 'stoka', enabled: true },
+        { accountId: 'auth-user-operator', moduleKey: 'seal', enabled: true },
       ],
     }
     let isAuthenticated = false
@@ -865,8 +907,9 @@ describe('PassAuth UI', () => {
 
     const connections = await screen.findByRole('region', { name: /系统连接/i })
     expect(within(connections).getByText('FormDesk')).toBeInTheDocument()
-    expect(within(connections).getByText('连接正常')).toBeInTheDocument()
+    expect(within(connections).getAllByText('连接正常')).toHaveLength(2)
     expect(within(connections).getByText('Stoka')).toBeInTheDocument()
+    expect(within(connections).getByText('Seal')).toBeInTheDocument()
     expect(within(connections).getByText('TRADA_INTERNAL_TOKEN 未配置')).toBeInTheDocument()
     expect(within(connections).getByText(/http:\/\/127\.0\.0\.1:8791/)).toBeInTheDocument()
     expect(within(connections).queryByText(/internal-secret/i)).not.toBeInTheDocument()
@@ -1214,7 +1257,7 @@ describe('PassAuth UI', () => {
     )
   })
 
-  it('organizes account business permissions as a summary followed by FormDesk and Stoka modules', async () => {
+  it('organizes account business permissions as a summary followed by FormDesk, Stoka, and Seal modules', async () => {
     const user = userEvent.setup()
     mockFetchForAdmin()
 
@@ -1226,14 +1269,18 @@ describe('PassAuth UI', () => {
     const summaryRegion = within(businessRegion).getByRole('region', { name: /权限总览/i })
     const formDeskModule = within(businessRegion).getByRole('region', { name: /^FormDesk 模块$/i })
     const stokaModule = within(businessRegion).getByRole('region', { name: /^Stoka 模块$/i })
+    const sealModule = within(businessRegion).getByRole('region', { name: /^Seal 模块$/i })
 
-    expect(summaryRegion).toHaveTextContent('可进入模块1/2')
+    expect(summaryRegion).toHaveTextContent('可进入模块1/3')
     expect(summaryRegion).toHaveTextContent('FormDesk 客户1/2')
     expect(summaryRegion).toHaveTextContent('Stoka计划员 · 启用')
+    expect(summaryRegion).toHaveTextContent('Seal已初始化')
     expect(summaryRegion.compareDocumentPosition(formDeskModule) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(formDeskModule.compareDocumentPosition(stokaModule) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(stokaModule.compareDocumentPosition(sealModule) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(within(formDeskModule).getByRole('heading', { name: /^FormDesk 客户权限$/i })).toBeInTheDocument()
     expect(within(stokaModule).getByRole('heading', { name: /^Stoka 角色权限$/i })).toBeInTheDocument()
+    expect(within(sealModule).getByRole('heading', { name: /^Seal 用印边界$/i })).toBeInTheDocument()
   })
 
   it('keeps account business permission drawer copy and save controls compact', async () => {
@@ -1265,6 +1312,7 @@ describe('PassAuth UI', () => {
       grants: [
         { accountId: 'auth-user-blocked', moduleKey: 'formdesk', enabled: true },
         { accountId: 'auth-user-blocked', moduleKey: 'stoka', enabled: true },
+        { accountId: 'auth-user-blocked', moduleKey: 'seal', enabled: true },
       ],
     }
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
@@ -1296,6 +1344,14 @@ describe('PassAuth UI', () => {
             canOpen: false,
             blockingReason: 'Stoka 本地状态停用，模块仍不可进入',
           },
+          seal: {
+            moduleKey: 'seal',
+            grantEnabled: true,
+            profileLinked: true,
+            localStatus: 'active',
+            canOpen: true,
+            blockingReason: null,
+          },
         })
       }
 
@@ -1312,6 +1368,7 @@ describe('PassAuth UI', () => {
             ok: true,
             data: {
               rolePermissions: [],
+              customers: [],
               profile: {
                 authUserId: 'auth-user-blocked',
                 id: 'sk-blocked',
@@ -1326,6 +1383,20 @@ describe('PassAuth UI', () => {
                 },
                 updatedAt: '2026-05-01T00:00:00.000Z',
               },
+            },
+          },
+          seal: {
+            ok: true,
+            data: {
+              profile: {
+                authUserId: 'auth-user-blocked',
+                username: 'blocked-user',
+                displayName: '受阻账号',
+                status: 'active',
+                createdAt: '2026-05-01T00:00:00.000Z',
+                updatedAt: '2026-05-01T00:00:00.000Z',
+              },
+              note: 'Seal 的用印权限、印章库、签名库和审计记录由 Seal 模块独立管理。',
             },
           },
         })

@@ -41,6 +41,7 @@ const PASSAUTH_THEME_STORAGE_PREFIX = 'passauth-theme'
 const MODULES: Array<{ key: ModuleKey; label: string; href: string }> = [
   { key: 'formdesk', label: 'FormDesk', href: '/formdesk/' },
   { key: 'stoka', label: 'Stoka', href: '/stoka/' },
+  { key: 'seal', label: 'Seal', href: '/seal/' },
 ]
 
 const PLATFORM_SWITCH_OPTIONS = appSwitchOptionsFor('passauth')
@@ -49,6 +50,7 @@ function nextModuleLabel(nextPath: string): string {
   if (nextPath === '/') return 'Trada'
   if (nextPath.startsWith('/formdesk')) return 'FormDesk'
   if (nextPath.startsWith('/stoka')) return 'Stoka'
+  if (nextPath.startsWith('/seal')) return 'Seal'
   return 'PassAuth'
 }
 
@@ -69,6 +71,12 @@ function devModuleOrigin(nextPath: string): string | null {
     return configuredOrigin || (window.location.port === '5173' ? 'http://127.0.0.1:5175' : null)
   }
 
+  if (nextPath.startsWith('/seal')) {
+    const configuredOrigin = import.meta.env.VITE_SEAL_WEB_ORIGIN?.trim().replace(/\/$/, '')
+
+    return configuredOrigin || (window.location.port === '5173' ? 'http://127.0.0.1:5177' : null)
+  }
+
   return null
 }
 
@@ -82,7 +90,9 @@ function moduleLaunchUrl(nextPath: string): string {
   const targetUrl = new URL(nextPath, 'https://trada.local')
   const modulePath = nextPath.startsWith('/formdesk')
     ? targetUrl.pathname.replace(/^\/formdesk\/?/, '/')
-    : targetUrl.pathname.replace(/^\/stoka\/?/, '/')
+    : nextPath.startsWith('/stoka')
+      ? targetUrl.pathname.replace(/^\/stoka\/?/, '/')
+      : targetUrl.pathname.replace(/^\/seal\/?/, '/')
 
   return `${origin}${modulePath}${targetUrl.search}${targetUrl.hash}`
 }

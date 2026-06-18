@@ -1,11 +1,12 @@
 # Trada
 
-Trada 是 FormDesk、Stoka 和 PassAuth 共享 platform/auth host 的统一 Codex 工作区。仓库当前是 npm workspaces monorepo，并已有 Git 提交历史。
+Trada 是 FormDesk、Stoka、Seal 和 PassAuth 共享 platform/auth host 的统一 Codex 工作区。仓库当前是 npm workspaces monorepo，并已有 Git 提交历史。
 
 ## 应用组成
 
 - `frontend/apps/formdesk/`、`backend/apps/formdesk/`：FormDesk 制单台。负责新单录入、资料维护、双 A4 预览、提货单/送货单 PDF 导出，以及当前账号的 FormDesk 签名维护。
 - `frontend/apps/stoka/`、`backend/apps/stoka/`：Stoka 供应链需求与库存匹配应用。工作台提供供货总览、全盘透视和补货建议；工作台下方的库存信息提供仓库库存和库存走势；数据录入覆盖库存录入、计划录入、订单录入和船期安排；配置系统包含客户管理（含同系列备选产品链）、产品与仓库、系统设置（原参数页已并入）和操作日志；另有角色权限、备份和恢复。
+- `frontend/apps/seal/`、`backend/apps/seal/`：Seal 用印归档系统。负责 OA 审批截图留档、Word/PDF 合同上传、PDF 预览内盖章/签名/日期/骑缝章编辑、正式归档、搜索和 PDF 导出。
 - `frontend/apps/platform/`、`backend/apps/platform/`：PassAuth 共享登录、会话加载、模块切换和账号中心壳层。
 - `packages/shared/`：跨应用安全共享的代码（模块授权模型、运行时端口拓扑等）。
 - `frontend/packages/ui/`：跨应用共享的 UI 约定（应用切换入口、主题模式定义）。
@@ -16,8 +17,8 @@ Trada 是 FormDesk、Stoka 和 PassAuth 共享 platform/auth host 的统一 Code
 - `docs/architecture/auth-boundaries.md`：统一认证、账号中心、账号迁移和跨模块身份边界。
 - `docs/domain/stoka-rules.md`：Stoka 业务、计算、权限、备份和 UI 规则。
 - `docs/user/stoka-user-guide.md`：Stoka 面向使用者的操作说明书。
-- `docs/ui/trada-ui-design-system.md`：PassAuth、FormDesk、Stoka 和未来新软件的统一 UI 设计规范与接入规范。
-- `docs/ops/online-dual-app-runbook.md`：当前线上双应用验证和服务信息。
+- `docs/ui/trada-ui-design-system.md`：PassAuth、FormDesk、Stoka、Seal 和未来新软件的统一 UI 设计规范与接入规范。
+- `docs/ops/online-dual-app-runbook.md`：当前线上 Trada 应用验证和服务信息。
 - `scripts/ops/`：生产部署脚本、PassAuth required 模式切换工具和兼容退役门禁检查。
 - `.codex-local/`：本地 Codex 备份和会话记录，不进入版本控制。
 - `.private/`：本地运维秘密和服务器访问说明，不进入版本控制。
@@ -58,6 +59,15 @@ npm run dev:platform
 - 前端：http://127.0.0.1:5173
 - 后端：http://127.0.0.1:5176
 
+运行 Seal：
+
+```bash
+npm run dev:seal
+```
+
+- 前端：http://127.0.0.1:5177
+- 后端：http://127.0.0.1:8792
+
 `frontend/apps/platform/static/` 保留线上根地址的软件切换静态壳层；PassAuth 登录、账号中心和模块授权管理分别位于 `frontend/apps/platform/src/` 与 `backend/apps/platform/server/`。
 
 ## 常用命令
@@ -89,9 +99,9 @@ npm run db:seed
 
 ## 边界规则
 
-FormDesk 和 Stoka 的业务数据必须隔离。客户、产品、仓库、单据、库存、发运、操作日志、签章、备份和应用内权限都属于各自应用，不能混进共享 platform 或 `packages/shared/`。
+FormDesk、Stoka 和 Seal 的业务数据必须隔离。客户、产品、仓库、单据、库存、发运、操作日志、签章、用印记录、合同文件、印章库、签名库、归档 PDF、备份和应用内权限都属于各自应用，不能混进共享 platform 或 `packages/shared/`。
 
-共享 platform/auth 只能持久化账号用户名、显示名、密码哈希、账号状态、平台管理员标记、模块访问授权和登录会话状态。账号创建、显示名、账号类型、账号状态、密码修改或重置统一在 PassAuth 完成。PassAuth 可以作为管理员统一入口调用 FormDesk/Stoka 的内部管理 API 来查询和设置模块业务权限，但这些业务权限仍由各自应用存储、校验和审计。
+共享 platform/auth 只能持久化账号用户名、显示名、密码哈希、账号状态、平台管理员标记、模块访问授权和登录会话状态。账号创建、显示名、账号类型、账号状态、密码修改或重置统一在 PassAuth 完成。PassAuth 可以作为管理员统一入口调用 FormDesk/Stoka/Seal 的内部管理 API 来查询和初始化模块 profile；FormDesk/Stoka 的业务权限转发仍由各自应用存储、校验和审计，Seal 的用印权限、资产、归档和搜索也只属于 Seal。
 
 FormDesk 不提供本地账号创建、密码修改或客户权限管理页面，只保留当前账号的签名维护、角色和客户权限查看。Stoka 不提供本地账号管理页面；Stoka 角色、状态和权限修改通过 PassAuth 转发到 Stoka 内部管理 API。
 
@@ -121,7 +131,7 @@ npm run lint
 npm run build
 ```
 
-认证、账号中心或模块切换改动还需要验证登录、切换 FormDesk/Stoka、普通用户权限、账号禁用和退出流程。
+认证、账号中心或模块切换改动还需要验证登录、切换 FormDesk/Stoka/Seal、普通用户权限、账号禁用和退出流程。
 
 ## 配置和安全
 

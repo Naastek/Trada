@@ -1,4 +1,4 @@
-export const MODULE_KEYS = ['formdesk', 'stoka'];
+export const MODULE_KEYS = ['formdesk', 'stoka', 'seal'];
 export const PLATFORM_AUTH_MODES = ['off', 'bridge', 'required'];
 export function parseModuleKey(value) {
     return MODULE_KEYS.includes(value) ? value : null;
@@ -82,6 +82,8 @@ export function createPlatformModuleAccessVerifier({ endpointBaseUrl, sessionCoo
         return {
             accountId: access.accountId,
             username: access.username,
+            displayName: typeof access.displayName === 'string' ? access.displayName : undefined,
+            isPlatformAdmin: access.isPlatformAdmin === true,
             moduleKey: responseModuleKey,
             permissionDebug: parsePermissionDebugContext(access.permissionDebug, responseModuleKey),
         };

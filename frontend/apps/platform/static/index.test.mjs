@@ -5,6 +5,7 @@ import { URL } from 'node:url'
 
 const html = await readFile(new URL('./index.html', import.meta.url), 'utf8')
 const formDeskApp = await readFile(new URL('../../formdesk/src/App.tsx', import.meta.url), 'utf8')
+const sealApp = await readFile(new URL('../../seal/src/App.tsx', import.meta.url), 'utf8')
 const stokaApp = await readFile(new URL('../../stoka/src/App.tsx', import.meta.url), 'utf8')
 const stokaAuthPages = await readFile(new URL('../../stoka/src/pages/auth/AuthPages.tsx', import.meta.url), 'utf8')
 const stokaNavigation = await readFile(new URL('../../stoka/src/navigation.ts', import.meta.url), 'utf8')
@@ -23,11 +24,13 @@ test('root page checks PassAuth session before showing the Trada launcher', () =
   assert.match(html, /location\.replace\(loginPath\)/)
   assert.match(html, /href="\/formdesk\/"[\s\S]*FormDesk[\s\S]*制单/)
   assert.match(html, /href="\/stoka\/"[\s\S]*Stoka[\s\S]*计划/)
+  assert.match(html, /href="\/seal\/"[\s\S]*Seal[\s\S]*用印/)
   assert.match(html, /href="\/passauth\/"[\s\S]*PassAuth[\s\S]*账号/)
   assert.match(html, /\/passauth\/api\/auth\/logout/)
   assert.doesNotMatch(html, /id="platform-login-form"/)
   assert.doesNotMatch(html, /\/formdesk\/api\/auth\/login/)
   assert.doesNotMatch(html, /\/stoka\/api\/auth\/login/)
+  assert.doesNotMatch(html, /\/seal\/api\/auth\/login/)
   assert.doesNotMatch(html, /Promise\.allSettled/)
   assert.doesNotMatch(html, /password/i)
 })
@@ -37,9 +40,11 @@ test('app login screens route users through PassAuth', () => {
   assert.match(uiAuthScreens, /const loginPath = `\/login\?next=\/\$\{module\}\/`/)
   assert.match(uiAuthScreens, /href=\{passAuthLoginUrl\('formdesk'\)\}/)
   assert.match(uiAuthScreens, /href=\{passAuthLoginUrl\('stoka'\)\}/)
+  assert.match(uiAuthScreens, /href=\{passAuthLoginUrl\('seal'\)\}/)
   assert.match(uiAuthScreens, /window\.location\.replace\(loginUrl\)/)
   assert.match(formDeskApp, /module="formdesk"/)
   assert.match(stokaAuthPages, /module="stoka"/)
+  assert.match(sealApp, /\/login\?next=\/seal\//)
   assert.doesNotMatch(formDeskApp, /href="\/\?app=/)
   assert.doesNotMatch(stokaAuthPages, /href="\/\?app=/)
 })
@@ -86,6 +91,7 @@ test('app sidebars expose a C-mode app switch menu above the account footer', ()
   assert.match(stokaNavigation, /const APP_SWITCH_OPTIONS = appSwitchOptionsFor\('stoka'\)/)
   assert.match(uiAppSwitch, /href: '\/formdesk\/'[\s\S]*label: 'FormDesk'[\s\S]*description: '制单'/)
   assert.match(uiAppSwitch, /href: '\/stoka\/'[\s\S]*label: 'Stoka'[\s\S]*description: '计划'/)
+  assert.match(uiAppSwitch, /href: '\/seal\/'[\s\S]*label: 'Seal'[\s\S]*description: '用印'/)
   assert.match(uiAppSwitch, /href: '\/passauth\/'[\s\S]*label: 'PassAuth'[\s\S]*description: '账号'/)
   assert.doesNotMatch(stokaApp, /className="sidebar-app-switch__target"/)
   assert.doesNotMatch(stokaApp, /app-switch-menu/)
@@ -113,7 +119,7 @@ test('mobile menus keep app switching available when desktop sidebars are hidden
   assert.match(designSystem, /移动菜单必须提供软件切换入口/)
   assert.match(
     uiAppSwitch,
-    /TRADA_APP_SWITCH_OPTIONS[\s\S]*href: '\/formdesk\/'[\s\S]*label: 'FormDesk'[\s\S]*description: '制单'[\s\S]*href: '\/stoka\/'[\s\S]*label: 'Stoka'[\s\S]*description: '计划'[\s\S]*href: '\/passauth\/'[\s\S]*label: 'PassAuth'[\s\S]*description: '账号'/,
+    /TRADA_APP_SWITCH_OPTIONS[\s\S]*href: '\/formdesk\/'[\s\S]*label: 'FormDesk'[\s\S]*description: '制单'[\s\S]*href: '\/stoka\/'[\s\S]*label: 'Stoka'[\s\S]*description: '计划'[\s\S]*href: '\/seal\/'[\s\S]*label: 'Seal'[\s\S]*description: '用印'[\s\S]*href: '\/passauth\/'[\s\S]*label: 'PassAuth'[\s\S]*description: '账号'/,
   )
   assert.match(formDeskApp, /const APP_SWITCH_OPTIONS = appSwitchOptionsFor\('formdesk'\)/)
   assert.match(
@@ -145,6 +151,7 @@ test('PassAuth implements the unified account-scoped theme model', () => {
 test('app switcher uses the PassAuth session with direct navigation', () => {
   assert.match(uiAppSwitch, /href: '\/stoka\/'/)
   assert.match(uiAppSwitch, /href: '\/formdesk\/'/)
+  assert.match(uiAppSwitch, /href: '\/seal\/'/)
   assert.doesNotMatch(formDeskApp, /\/api\/auth\/switch-token\?target=stoka/)
   assert.doesNotMatch(formDeskApp, /\/stoka\/api\/auth\/bridge-login/)
   assert.doesNotMatch(formDeskApp, /switchToPeerApp/)

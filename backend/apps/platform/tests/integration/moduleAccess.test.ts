@@ -147,6 +147,7 @@ describe('PassAuth module grants', () => {
     expect(grants.body.grants).toEqual([
       { accountId: target.id, moduleKey: 'formdesk', enabled: true },
       { accountId: target.id, moduleKey: 'stoka', enabled: false },
+      { accountId: target.id, moduleKey: 'seal', enabled: false },
     ])
 
     const auditLog = repository.listAuditLogs().find((log) => log.action === 'update_module_grant')
@@ -304,6 +305,8 @@ describe('PassAuth module grants', () => {
     expect(access.body.access).toEqual({
       accountId: target.id,
       username: target.username,
+      displayName: target.username,
+      isPlatformAdmin: false,
       moduleKey: 'stoka',
       permissionDebug: {
         actor: {
