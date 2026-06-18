@@ -62,6 +62,11 @@ import {
 
 type ViewKey = 'workbench' | 'drafts' | 'archive' | 'assets'
 
+type LeaveIntent =
+  | { type: 'logout' }
+  | { type: 'new-draft' }
+  | { type: 'view'; view: ViewKey }
+
 const APP_SWITCH_OPTIONS = appSwitchOptionsFor('seal')
 const DEFAULT_PAGE_SIZE: PageSizeMillimeters = { widthMm: 210, heightMm: 297 }
 const DEFAULT_DRAFT_REASON = '待填写用印事由'
@@ -236,6 +241,7 @@ export default function App() {
   const [newStampFolderId, setNewStampFolderId] = useState('')
   const [newStampName, setNewStampName] = useState('')
   const [pageSizes, setPageSizes] = useState<PageSizeMillimeters[]>([])
+  const [pendingLeaveIntent, setPendingLeaveIntent] = useState<LeaveIntent | null>(null)
   const [query, setQuery] = useState('')
   const [selectedAssetId, setSelectedAssetId] = useState('')
   const [selectedLibraryAssetId, setSelectedLibraryAssetId] = useState('')
@@ -273,6 +279,7 @@ export default function App() {
     return counts
   }, [stampLibraryAssets])
   const activeCase = cases.find((record) => record.id === activeCaseId) ?? null
+  const shouldPromptBeforeLeavingDraft = Boolean(activeView === 'workbench' && activeCase && activeCase.status !== 'archived')
   const selectedLayer = layers.find((layer) => layer.id === selectedLayerId) ?? null
   const selectedAsset = enabledAssets.find((asset) => asset.id === selectedAssetId) ?? selectPreferredAsset(enabledAssets, assetKind)
   const selectedLibraryAsset = libraryAssets.find((asset) => asset.id === selectedLibraryAssetId) ?? null
@@ -338,6 +345,18 @@ export default function App() {
     }
   }, [activeView, assetFolders, selectedLibraryAssetId, selectedStampFolderId, visibleStampLibraryAssets])
 
+  useEffect(() => {
+    if (!shouldPromptBeforeLeavingDraft) return undefined
+
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = ''
+    }
+
+    window.addEventListener('beforeunload', handleBeforeUnload)
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload)
+  }, [shouldPromptBeforeLeavingDraft])
+
   function replaceCase(record: SealCaseRecord) {
     setBootstrap((current) =>
       current
@@ -369,7 +388,7 @@ export default function App() {
     }
   }
 
-  function startNewDraft() {
+  function startNewDraftImmediately() {
     setActiveCaseId('')
     setCaseForm({ sealReason: '' })
     setEditingAssetFolderId('')
@@ -383,6 +402,10 @@ export default function App() {
     setActiveView('workbench')
   }
 
+  function startNewDraft() {
+    requestLeave({ type: 'new-draft' })
+  }
+
   function openCaseInWorkbench(record: SealCaseRecord) {
     setActiveCaseId(record.id)
     setError('')
@@ -390,10 +413,7 @@ export default function App() {
     setActiveView('workbench')
   }
 
-  function logoutToLogin() {
-    const shouldLogout = window.confirm('即将退出 Seal。退出会清除本次页面提示，未正式提交的用印单仍保留在草稿箱。')
-    if (!shouldLogout) return
-
+  function logoutToLoginImmediately() {
     setError('')
     setCaseForm({ sealReason: '' })
     setSelectedLayerId(null)
@@ -404,6 +424,58 @@ export default function App() {
       // Session storage can be unavailable in restricted browser modes.
     }
     window.location.href = '/login'
+  }
+
+  function logoutToLogin() {
+    requestLeave({ type: 'logout' })
+  }
+
+  function applyLeaveIntent(intent: LeaveIntent) {
+    if (intent.type === 'logout') {
+      logoutToLoginImmediately()
+      return
+    }
+    if (intent.type === 'new-draft') {
+      startNewDraftImmediately()
+      return
+    }
+    setActiveView(intent.view)
+  }
+
+  function requestLeave(intent: LeaveIntent) {
+    if (intent.type === 'view' && intent.view === activeView) return
+    if (shouldPromptBeforeLeavingDraft) {
+      setPendingLeaveIntent(intent)
+      return
+    }
+    applyLeaveIntent(intent)
+  }
+
+  function cancelDraftLeavePrompt() {
+    setPendingLeaveIntent(null)
+  }
+
+  function discardDraftAndLeave() {
+    const intent = pendingLeaveIntent
+    setPendingLeaveIntent(null)
+    if (intent) applyLeaveIntent(intent)
+  }
+
+  async function saveDraftAndLeave() {
+    if (!activeCase || !pendingLeaveIntent) return
+    setIsSaving(true)
+    setError('')
+    try {
+      const response = await saveLayers(activeCase.id, layers)
+      replaceCase(response.case)
+      const intent = pendingLeaveIntent
+      setPendingLeaveIntent(null)
+      applyLeaveIntent(intent)
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : '草稿保存失败')
+    } finally {
+      setIsSaving(false)
+    }
   }
 
   function replaceAsset(record: SealAssetVersion) {
@@ -537,20 +609,6 @@ export default function App() {
       removeCase(response.deletedCaseId)
     } catch (deleteError) {
       setError(deleteError instanceof Error ? deleteError.message : '草稿删除失败')
-    } finally {
-      setIsSaving(false)
-    }
-  }
-
-  async function saveCurrentLayers() {
-    if (!activeCase) return
-    setIsSaving(true)
-    setError('')
-    try {
-      const response = await saveLayers(activeCase.id, layers)
-      replaceCase(response.case)
-    } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : '草稿保存失败')
     } finally {
       setIsSaving(false)
     }
@@ -949,19 +1007,19 @@ export default function App() {
           <SidebarCollapseButton collapsed={sidebarCollapsed} onToggle={() => setSidebarCollapsed((value) => !value)} />
         </div>
         <nav className="nav-list sidebar-main-nav" aria-label="Seal 导航">
-          <button className={activeView === 'workbench' ? 'nav-item active' : 'nav-item'} type="button" onClick={() => setActiveView('workbench')}>
+          <button className={activeView === 'workbench' ? 'nav-item active' : 'nav-item'} type="button" onClick={() => requestLeave({ type: 'view', view: 'workbench' })}>
             <FileSignature size={16} />
             <span className="nav-item__label">工作台</span>
           </button>
-          <button className={activeView === 'drafts' ? 'nav-item active' : 'nav-item'} type="button" onClick={() => setActiveView('drafts')}>
+          <button className={activeView === 'drafts' ? 'nav-item active' : 'nav-item'} type="button" onClick={() => requestLeave({ type: 'view', view: 'drafts' })}>
             <Inbox size={16} />
             <span className="nav-item__label">草稿箱</span>
           </button>
-          <button className={activeView === 'archive' ? 'nav-item active' : 'nav-item'} type="button" onClick={() => setActiveView('archive')}>
+          <button className={activeView === 'archive' ? 'nav-item active' : 'nav-item'} type="button" onClick={() => requestLeave({ type: 'view', view: 'archive' })}>
             <Archive size={16} />
             <span className="nav-item__label">用印记录</span>
           </button>
-          <button className={activeView === 'assets' ? 'nav-item active' : 'nav-item'} type="button" onClick={() => setActiveView('assets')}>
+          <button className={activeView === 'assets' ? 'nav-item active' : 'nav-item'} type="button" onClick={() => requestLeave({ type: 'view', view: 'assets' })}>
             <Stamp size={16} />
             <span className="nav-item__label">印章库</span>
           </button>
@@ -1022,11 +1080,6 @@ export default function App() {
               <div className="panel-heading">
                 <div>
                   <h2>PDF 预览用印</h2>
-                </div>
-                <div className="panel-tools">
-                  <Button disabled={!activeCase || isSaving} icon={<Save size={14} />} onClick={() => void saveCurrentLayers()}>
-                    保存草稿
-                  </Button>
                 </div>
               </div>
               {activeCase ? (
@@ -1626,6 +1679,30 @@ export default function App() {
               </div>
             ) : null}
           </section>
+        ) : null}
+        {pendingLeaveIntent && activeCase ? (
+          <div className="asset-modal-backdrop">
+            <section aria-labelledby="draft-leave-dialog-title" aria-modal="true" className="asset-modal draft-leave-dialog panel" role="dialog">
+              <div className="panel-heading">
+                <div>
+                  <h2 id="draft-leave-dialog-title">离开前保存草稿？</h2>
+                  <span className="muted">当前用印单尚未正式提交归档。</span>
+                </div>
+              </div>
+              <div className="draft-leave-dialog__body">
+                <span className="draft-leave-dialog__label">用印单</span>
+                <strong>{caseDisplayTitle(activeCase)}</strong>
+                <p>保存会写入当前印章、签名、日期和骑缝章图层；不保存则只离开当前页面，本草稿仍保留在草稿箱。</p>
+              </div>
+              <div className="asset-dialog-actions draft-leave-dialog__actions">
+                <Button disabled={isSaving} onClick={cancelDraftLeavePrompt}>继续编辑</Button>
+                <Button disabled={isSaving} onClick={discardDraftAndLeave}>不保存离开</Button>
+                <Button disabled={isSaving} icon={<Save size={14} />} variant="primary" onClick={() => void saveDraftAndLeave()}>
+                  保存草稿并离开
+                </Button>
+              </div>
+            </section>
+          </div>
         ) : null}
       </main>
     </div>

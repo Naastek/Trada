@@ -1288,6 +1288,42 @@ textarea {
   padding-top: 4px;
 }
 
+.draft-leave-dialog {
+  width: min(500px, 100%);
+}
+
+.draft-leave-dialog__body {
+  display: grid;
+  gap: 7px;
+  padding: 14px;
+}
+
+.draft-leave-dialog__label {
+  color: var(--color-text-muted);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.draft-leave-dialog__body strong {
+  color: var(--color-heading);
+  font-size: 17px;
+  line-height: 1.3;
+}
+
+.draft-leave-dialog__body p {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+
+.draft-leave-dialog__actions {
+  padding: 0 14px 14px;
+}
+
 @media (max-width: 1023px) {
   .app-shell,
   .app-shell--sidebar-collapsed {

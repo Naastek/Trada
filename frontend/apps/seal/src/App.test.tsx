@@ -109,6 +109,10 @@ function jsonResponse(body: unknown, status = 200) {
   })
 }
 
+async function discardDraftLeavePrompt() {
+  fireEvent.click(await screen.findByRole('button', { name: '不保存离开' }))
+}
+
 describe('Seal workspace', () => {
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(bootstrap)))
@@ -124,7 +128,7 @@ describe('Seal workspace', () => {
 
     expect(await screen.findByRole('heading', { name: '客户年度采购协议' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /正式提交并归档/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '保存草稿' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '保存草稿' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '用印记录' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '保存图层' })).not.toBeInTheDocument()
     expect(screen.queryByText('所有印章、签名、日期和骑缝章都在预览页内操作。')).not.toBeInTheDocument()
@@ -199,6 +203,8 @@ describe('Seal workspace', () => {
 
     await screen.findByRole('heading', { name: '客户年度采购协议' })
     fireEvent.click(screen.getByRole('button', { name: '用印记录' }))
+    expect(await screen.findByRole('dialog', { name: '离开前保存草稿？' })).toBeInTheDocument()
+    await discardDraftLeavePrompt()
 
     expect(await screen.findByText('正式归档合同')).toBeInTheDocument()
     expect(screen.queryByText('客户年度采购协议')).not.toBeInTheDocument()
@@ -266,6 +272,8 @@ describe('Seal workspace', () => {
 
     expect(await screen.findByRole('heading', { name: '客户年度采购协议' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '新建用印' }))
+    expect(await screen.findByRole('dialog', { name: '离开前保存草稿？' })).toBeInTheDocument()
+    await discardDraftLeavePrompt()
 
     expect(await screen.findByText('上传合同后开始预览')).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '新建用印单' })).not.toBeInTheDocument()
@@ -278,15 +286,52 @@ describe('Seal workspace', () => {
     expect(await screen.findByRole('heading', { name: '客户年度采购协议' })).toBeInTheDocument()
   })
 
-  it('prompts before logout and explains transient messages are cleared', async () => {
+  it('opens a manual draft save dialog before leaving an unfinished case', async () => {
+    const savedCase = {
+      ...bootstrap.cases[0],
+      updatedAt: '2026-06-18T03:00:00.000Z',
+    }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      if (path.endsWith('/api/bootstrap')) {
+        return jsonResponse(bootstrap)
+      }
+      if (path.endsWith('/api/cases/case-1/layers') && init?.method === 'PUT') {
+        return jsonResponse({ case: savedCase })
+      }
+
+      return jsonResponse({ message: 'unexpected request' }, 500)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    render(<App />)
+
+    await screen.findByRole('heading', { name: '客户年度采购协议' })
+    fireEvent.click(screen.getByRole('button', { name: '草稿箱' }))
+
+    const leaveDialog = await screen.findByRole('dialog', { name: '离开前保存草稿？' })
+    expect(leaveDialog).toBeInTheDocument()
+    expect(within(leaveDialog).getByText('客户年度采购协议')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '草稿箱' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '保存草稿并离开' }))
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/seal/api/cases/case-1/layers',
+        expect.objectContaining({ method: 'PUT', body: JSON.stringify({ layers: bootstrap.cases[0].layers }) }),
+      ),
+    )
+    expect(await screen.findByRole('heading', { name: '草稿箱' })).toBeInTheDocument()
+  })
+
+  it('opens the manual draft save dialog before logout instead of using the old confirm', async () => {
     const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
     render(<App />)
 
     await screen.findByRole('heading', { name: '客户年度采购协议' })
     fireEvent.click(screen.getByRole('button', { name: '退出到登录页' }))
 
-    expect(confirmSpy).toHaveBeenCalledWith(expect.stringContaining('清除本次页面提示'))
-    expect(confirmSpy).toHaveBeenCalledWith(expect.stringContaining('草稿箱'))
+    expect(await screen.findByRole('dialog', { name: '离开前保存草稿？' })).toBeInTheDocument()
+    expect(confirmSpy).not.toHaveBeenCalled()
   })
 
   it('clears OA proof and contract uploads from the current case', async () => {
@@ -399,6 +444,7 @@ describe('Seal workspace', () => {
 
     await screen.findByRole('heading', { name: '客户年度采购协议' })
     fireEvent.click(screen.getByRole('button', { name: '印章库' }))
+    await discardDraftLeavePrompt()
 
     const assetsView = document.querySelector('.assets-view')
     expect(assetsView?.firstElementChild).toHaveClass('asset-folder-panel')
@@ -508,6 +554,7 @@ describe('Seal workspace', () => {
 
     await screen.findByRole('heading', { name: '客户年度采购协议' })
     fireEvent.click(screen.getByRole('button', { name: '印章库' }))
+    await discardDraftLeavePrompt()
     fireEvent.click(await screen.findByRole('button', { name: '编辑 合同专用章' }))
     fireEvent.change(screen.getByLabelText('编辑 合同专用章 名称'), { target: { value: '合同章 A' } })
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
@@ -559,6 +606,7 @@ describe('Seal workspace', () => {
 
     await screen.findByRole('heading', { name: '客户年度采购协议' })
     fireEvent.click(screen.getByRole('button', { name: '印章库' }))
+    await discardDraftLeavePrompt()
 
     expect(await screen.findByText('公共印章和印章文件夹只能由管理员添加、编辑和删除。')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '新增印章' })).toBeDisabled()
