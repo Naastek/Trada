@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { MODULE_KEYS, type ModuleGrant, type ModuleKey } from '@trada/shared/moduleAccess'
+import { Button } from '@trada/ui/controls'
 
 import type { AccountWithGrants } from '../api'
 
@@ -88,17 +89,14 @@ export function ModuleGrantPanel({ account, onChange }: ModuleGrantPanelProps) {
                     <input value={revokeConfirmation} onChange={(event) => setRevokeConfirmation(event.target.value)} />
                   </label>
                   <div className="confirm-actions">
-                    <button
-                      className="danger-button"
+                    <Button
                       disabled={pendingModule === moduleKey || revokeConfirmation !== account.username}
-                      type="button"
+                      variant="danger"
                       onClick={() => void updateGrant(moduleKey, false, revokeConfirmation)}
                     >
                       确认收回 {label} 访问权限
-                    </button>
-                    <button
-                      className="secondary-button"
-                      type="button"
+                    </Button>
+                    <Button
                       onClick={() => {
                         setRevokingModule(null)
                         setRevokeConfirmation('')
@@ -106,7 +104,7 @@ export function ModuleGrantPanel({ account, onChange }: ModuleGrantPanelProps) {
                       }}
                     >
                       取消
-                    </button>
+                    </Button>
                   </div>
                 </div>
               ) : null}

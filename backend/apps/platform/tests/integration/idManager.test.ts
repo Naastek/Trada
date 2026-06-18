@@ -300,7 +300,7 @@ describe('PassAuth account administration API', () => {
     )
   })
 
-  it('updates the PassOS sidebar role label without changing account type', async () => {
+  it('updates the PassAuth sidebar role label without changing account type', async () => {
     const adminAccount = await createAccount('admin', { isPlatformAdmin: true })
     const operator = await createAccount('operator')
     const app = createApp(repository)
@@ -310,25 +310,25 @@ describe('PassAuth account administration API', () => {
 
     const response = await admin
       .put(`/api/passauth/accounts/${operator.id}/platform-role-label`)
-      .send({ roleLabel: 'PassOS 值班管理员' })
+      .send({ roleLabel: 'PassAuth 值班管理员' })
       .expect(200)
 
     expect(response.body.account).toMatchObject({
       id: operator.id,
       username: 'operator',
       isPlatformAdmin: false,
-      platformRoleLabel: 'PassOS 值班管理员',
+      platformRoleLabel: 'PassAuth 值班管理员',
     })
     expect(repository.getAccountById(operator.id)).toMatchObject({
       isPlatformAdmin: false,
-      platformRoleLabel: 'PassOS 值班管理员',
+      platformRoleLabel: 'PassAuth 值班管理员',
     })
 
     const accounts = await admin.get('/api/passauth/accounts').expect(200)
     expect(accounts.body.accounts).toContainEqual(
       expect.objectContaining({
         id: operator.id,
-        platformRoleLabel: 'PassOS 值班管理员',
+        platformRoleLabel: 'PassAuth 值班管理员',
       }),
     )
 
@@ -339,7 +339,7 @@ describe('PassAuth account administration API', () => {
         targetAccountId: operator.id,
         detail: expect.objectContaining({
           username: 'operator',
-          platformRoleLabel: 'PassOS 值班管理员',
+          platformRoleLabel: 'PassAuth 值班管理员',
         }),
       }),
     )

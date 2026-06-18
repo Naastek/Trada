@@ -1,13 +1,9 @@
 import { useEffect, useState } from 'react'
 import {
-  ArrowLeftRight,
-  ChevronDown,
   Home,
   LogOut,
   Menu,
   Palette,
-  PanelLeftClose,
-  PanelLeftOpen,
   Search,
   ShieldCheck,
   UserRound,
@@ -16,8 +12,9 @@ import {
 } from 'lucide-react'
 import type { ModuleKey } from '@trada/shared/moduleAccess'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
+import { Button, ButtonLink, IconButton } from '@trada/ui/controls'
 import { ContentRefreshTransition } from '@trada/ui/motion'
-import { ThemeChoiceGroup } from '@trada/ui/shell'
+import { AppSwitchMenu, SidebarCollapseButton, ThemeChoiceGroup } from '@trada/ui/shell'
 import {
   DEFAULT_THEME_MODE,
   isTradaThemeMode,
@@ -111,9 +108,9 @@ function NextRedirect({ nextPath }: { nextPath: string }) {
         <p className="eyebrow">PassAuth</p>
         <h1 id="next-redirect-title">正在打开 {moduleLabel}</h1>
         <p>PassAuth 会话已准备好。</p>
-        <a className="primary-button" href={launchUrl}>
+        <ButtonLink variant="primary" href={launchUrl}>
           打开 {moduleLabel}
-        </a>
+        </ButtonLink>
       </section>
     </main>
   )
@@ -177,18 +174,12 @@ function PassAuthSidebar({ account, collapsed, view, onLogout, onToggle, onViewC
           <strong>PassAuth</strong>
           <span>账号权限中心</span>
         </div>
-        <button
-          aria-label={collapsed ? '展开菜单' : '折叠菜单'}
-          className="icon-button passauth-sidebar-toggle"
-          onClick={onToggle}
-          type="button"
-        >
-          {collapsed ? (
-            <PanelLeftOpen aria-hidden="true" size={16} />
-          ) : (
-            <PanelLeftClose aria-hidden="true" size={16} />
-          )}
-        </button>
+        <SidebarCollapseButton
+          collapsed={collapsed}
+          collapseLabel="折叠菜单"
+          expandLabel="展开菜单"
+          onToggle={onToggle}
+        />
       </div>
 
       <nav className="passauth-sidebar-nav" aria-label="PassAuth 导航">
@@ -222,30 +213,7 @@ function PassAuthSidebar({ account, collapsed, view, onLogout, onToggle, onViewC
         ) : null}
       </nav>
 
-      <details aria-hidden={collapsed ? 'true' : undefined} className="sidebar-app-switch passauth-app-switch">
-        <summary className="sidebar-app-switch__summary">
-          <span aria-hidden="true" className="sidebar-app-switch__icon">
-            <ArrowLeftRight size={15} />
-          </span>
-          <span className="sidebar-app-switch__label">切换软件</span>
-          <ChevronDown aria-hidden="true" className="sidebar-app-switch__chevron" size={15} />
-        </summary>
-        <div className="sidebar-app-switch__menu">
-          {PLATFORM_SWITCH_OPTIONS.map((option) => (
-            <a
-              aria-current={option.current ? 'page' : undefined}
-              aria-label={`${option.label} ${option.description}`}
-              className="sidebar-app-switch__option"
-              href={option.href}
-              key={option.label}
-              onClick={option.current ? (event) => event.preventDefault() : undefined}
-            >
-              <span className="sidebar-app-switch__option-name">{option.label}</span>
-              <span className="sidebar-app-switch__action">{option.description}</span>
-            </a>
-          ))}
-        </div>
-      </details>
+      <AppSwitchMenu options={PLATFORM_SWITCH_OPTIONS} collapsed={collapsed} />
 
       <div className="passauth-sidebar-footer">
         <div>
@@ -254,9 +222,7 @@ function PassAuthSidebar({ account, collapsed, view, onLogout, onToggle, onViewC
             {account.username} · {accountRoleLabel(account)}
           </span>
         </div>
-        <button className="icon-button" type="button" aria-label="退出登录" onClick={onLogout}>
-          <LogOut aria-hidden="true" size={16} />
-        </button>
+        <IconButton icon={<LogOut aria-hidden="true" size={16} />} label="退出登录" light={false} onClick={onLogout} />
       </div>
     </aside>
   )
@@ -334,10 +300,9 @@ function MyAccountDashboard({
           <p className="header-copy">查看账号状态、平台开通情况和密码修改入口。</p>
         </div>
         {account.isPlatformAdmin ? (
-          <button className="primary-button" type="button" onClick={onOpenPermissions}>
-            <Users aria-hidden="true" size={16} />
+          <Button icon={<Users aria-hidden="true" size={16} />} variant="primary" onClick={onOpenPermissions}>
             <span>管理所有账号</span>
-          </button>
+          </Button>
         ) : null}
       </header>
 
@@ -400,10 +365,9 @@ function ForcedPasswordChangeGate({ account, onLogout, onPasswordChanged }: Forc
             <dd>{account.username}</dd>
           </div>
         </dl>
-        <button className="secondary-button" type="button" onClick={onLogout}>
-          <LogOut aria-hidden="true" size={16} />
+        <Button icon={<LogOut aria-hidden="true" size={16} />} onClick={onLogout}>
           <span>退出登录</span>
-        </button>
+        </Button>
       </section>
       <ChangeOwnPasswordPanel
         title="修改临时密码"
@@ -470,15 +434,13 @@ function PassAuthWorkspace({ account, onAccountChange, onLogout, onPasswordChang
           <strong>PassAuth</strong>
           <span>{activeViewLabel}</span>
         </div>
-        <button
+        <IconButton
           aria-expanded={mobileMenuOpen}
-          aria-label={mobileMenuOpen ? '关闭手机菜单' : '打开手机菜单'}
-          className="icon-button mobile-menu-toggle"
+          className="mobile-menu-toggle"
+          icon={mobileMenuOpen ? <X aria-hidden="true" size={18} /> : <Menu aria-hidden="true" size={18} />}
+          label={mobileMenuOpen ? '关闭手机菜单' : '打开手机菜单'}
           onClick={() => setMobileMenuOpen((value) => !value)}
-          type="button"
-        >
-          {mobileMenuOpen ? <X aria-hidden="true" size={18} /> : <Menu aria-hidden="true" size={18} />}
-        </button>
+        />
         {mobileMenuOpen ? (
           <nav aria-label="手机导航" className="mobile-menu" role="menu">
             <button

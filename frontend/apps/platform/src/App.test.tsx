@@ -12,6 +12,12 @@ import { safeNextPath } from './routes/loginNextPath'
 
 const appStyles = readFileSync(resolve(__dirname, 'styles.css'), 'utf8')
 const appSource = readFileSync(resolve(__dirname, 'App.tsx'), 'utf8')
+const loginSource = readFileSync(resolve(__dirname, 'routes/Login.tsx'), 'utf8')
+const changeOwnPasswordPanelSource = readFileSync(resolve(__dirname, 'components/ChangeOwnPasswordPanel.tsx'), 'utf8')
+const idManagerSource = readFileSync(resolve(__dirname, 'routes/IdManager.tsx'), 'utf8')
+const accountTableSource = readFileSync(resolve(__dirname, 'components/AccountTable.tsx'), 'utf8')
+const moduleGrantPanelSource = readFileSync(resolve(__dirname, 'components/ModuleGrantPanel.tsx'), 'utf8')
+const permissionDebugSource = readFileSync(resolve(__dirname, 'routes/PermissionDebug.tsx'), 'utf8')
 
 const adminAccount = {
   id: 'auth-user-admin',
@@ -377,6 +383,76 @@ function mockFetchForAdmin() {
             },
             note: 'Seal 的用印权限、印章库、签名库和审计记录由 Seal 模块独立管理。',
           },
+        },
+      })
+    }
+
+    if (url === '/api/passauth/accounts/auth-user-admin/business-permissions' && method === 'GET') {
+      return jsonResponse({
+        formdesk: {
+          ok: false,
+          error: { status: 404, message: '未初始化', category: 'not_found' },
+        },
+        stoka: {
+          ok: true,
+          data: {
+            rolePermissions: [],
+            customers: [],
+            profile: {
+              authUserId: 'auth-user-admin',
+              id: 'sk-admin',
+              username: 'admin',
+              displayName: '管理员',
+              role: 'admin',
+              status: 'active',
+              defaultManagedCustomerIds: [],
+              modulePermissions: {
+                mode: 'role-only',
+                role: 'admin',
+                permissions: [],
+              },
+              updatedAt: '2026-05-01T00:00:00.000Z',
+            },
+          },
+        },
+        seal: {
+          ok: false,
+          error: { status: 404, message: '未初始化', category: 'not_found' },
+        },
+      })
+    }
+
+    if (url === '/api/passauth/accounts/auth-user-disabled/business-permissions' && method === 'GET') {
+      return jsonResponse({
+        formdesk: {
+          ok: false,
+          error: { status: 404, message: '未初始化', category: 'not_found' },
+        },
+        stoka: {
+          ok: true,
+          data: {
+            rolePermissions: [],
+            customers: [],
+            profile: {
+              authUserId: 'auth-user-disabled',
+              id: 'sk-disabled',
+              username: 'disabled-user',
+              displayName: '停用账号',
+              role: 'upstream_china',
+              status: 'active',
+              defaultManagedCustomerIds: [],
+              modulePermissions: {
+                mode: 'role-only',
+                role: 'upstream_china',
+                permissions: [],
+              },
+              updatedAt: '2026-05-01T00:00:00.000Z',
+            },
+          },
+        },
+        seal: {
+          ok: false,
+          error: { status: 404, message: '未初始化', category: 'not_found' },
         },
       })
     }
@@ -954,12 +1030,13 @@ describe('PassAuth UI', () => {
 
     expect(within(overviewRegion).getByText('运营账号')).toBeInTheDocument()
     expect(within(sharedRegion).getByText('当前显示：制单员')).toBeInTheDocument()
-    expect(within(sharedRegion).getByText('当前显示：按 Stoka 角色显示')).toBeInTheDocument()
+    expect(await within(sharedRegion).findByText('当前显示：计划员')).toBeInTheDocument()
     expect(within(sharedRegion).getByText('当前显示：Seal 用户 · 签名维护')).toBeInTheDocument()
     expect(within(sharedRegion).queryByText(/模块默认文字/i)).not.toBeInTheDocument()
+    expect(within(sharedRegion).queryByText(/按 Stoka 角色显示/i)).not.toBeInTheDocument()
   })
 
-  it('admin opens a dialog to bulk edit PassOS and module sidebar role labels', async () => {
+  it('admin opens a dialog to bulk edit PassAuth and module sidebar role labels', async () => {
     const fetchMock = mockFetchForAdmin()
     const user = userEvent.setup()
 
@@ -968,23 +1045,26 @@ describe('PassAuth UI', () => {
     await openPermissionManagement(user)
     expect(screen.queryByRole('region', { name: /^左下角角色文字$/i })).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: /^批量编辑角色文字$/i }))
+    await user.click(screen.getByRole('button', { name: /^编辑用户角色$/i }))
 
     const roleLabelDialog = await screen.findByRole('dialog', { name: /^批量编辑左下角角色文字$/i })
     const roleLabelRegion = within(roleLabelDialog).getByRole('region', { name: /^左下角角色文字$/i })
-    const adminPassOsInput = within(roleLabelRegion).getByLabelText('admin 的 PassOS 左下角角色文字')
+    const adminPassAuthInput = within(roleLabelRegion).getByLabelText('admin 的 PassAuth 左下角角色文字')
     const operatorFormDeskInput = within(roleLabelRegion).getByLabelText('operator 的 FormDesk 左下角角色文字')
     const disabledStokaInput = within(roleLabelRegion).getByLabelText('disabled-user 的 Stoka 左下角角色文字')
 
-    expect(within(roleLabelRegion).getByRole('columnheader', { name: 'PassOS' })).toBeInTheDocument()
+    expect(within(roleLabelRegion).getByRole('columnheader', { name: 'PassAuth' })).toBeInTheDocument()
     expect(within(roleLabelRegion).getByText('当前显示：平台管理员')).toBeInTheDocument()
+    expect(await within(roleLabelRegion).findByText('当前显示：计划员')).toBeInTheDocument()
+    expect(within(roleLabelRegion).getByText('当前显示：库存更新员')).toBeInTheDocument()
     expect(within(roleLabelRegion).getAllByText('当前显示：普通用户').length).toBeGreaterThanOrEqual(1)
     expect(within(roleLabelRegion).queryByText(/模块默认文字/i)).not.toBeInTheDocument()
-    expect(adminPassOsInput).toHaveValue('')
+    expect(within(roleLabelRegion).queryByText(/按 Stoka 角色显示/i)).not.toBeInTheDocument()
+    expect(adminPassAuthInput).toHaveValue('')
     expect(operatorFormDeskInput).toHaveValue('制单员')
     expect(disabledStokaInput).toHaveValue('')
 
-    await user.type(adminPassOsInput, 'PassOS 管理员')
+    await user.type(adminPassAuthInput, 'PassAuth 管理员')
     await user.clear(operatorFormDeskInput)
     await user.type(operatorFormDeskInput, '制单主管')
     await user.type(disabledStokaInput, '库存看板')
@@ -994,7 +1074,7 @@ describe('PassAuth UI', () => {
       '/api/passauth/accounts/auth-user-admin/platform-role-label',
       expect.objectContaining({
         method: 'PUT',
-        body: JSON.stringify({ roleLabel: 'PassOS 管理员' }),
+        body: JSON.stringify({ roleLabel: 'PassAuth 管理员' }),
       }),
     )
     expect(fetchMock).toHaveBeenCalledWith(
@@ -1012,7 +1092,7 @@ describe('PassAuth UI', () => {
       }),
     )
     expect(await within(roleLabelRegion).findByText('已保存 3 项角色文字')).toBeInTheDocument()
-    expect(within(screen.getByRole('complementary', { name: /^PassAuth 侧边栏$/i })).getByText('admin · PassOS 管理员')).toBeInTheDocument()
+    expect(within(screen.getByRole('complementary', { name: /^PassAuth 侧边栏$/i })).getByText('admin · PassAuth 管理员')).toBeInTheDocument()
 
     const dialog = await openAccountDetail(user, 'operator')
     expect(within(dialog).getByLabelText('FormDesk 左下角角色文字')).toHaveValue('制单主管')
@@ -1582,6 +1662,12 @@ describe('PassAuth UI', () => {
     expect(appStyles).toContain('grid-template-columns: var(--sidebar-width) minmax(0, 1fr);')
   })
 
+  it('imports shared Trada UI stylesheet layers before PassAuth overrides', () => {
+    expect(appStyles).toContain("@import '@trada/ui/styles/foundation.css';")
+    expect(appStyles).toContain("@import '@trada/ui/styles/shell.css';")
+    expect(appStyles).toContain("@import '@trada/ui/styles/components.css';")
+  })
+
   it('supports the unified desktop sidebar collapse control for PassAuth', async () => {
     const user = userEvent.setup()
     mockFetchForAdmin()
@@ -1622,6 +1708,46 @@ describe('PassAuth UI', () => {
     expect(appSource).toContain('ThemeChoiceGroup')
     expect(appSource).toContain("from '@trada/ui/shell'")
     expect(appSource).not.toContain('TRADA_THEME_OPTIONS.map')
+  })
+
+  it('renders PassAuth desktop shell chrome through shared shell components', () => {
+    expect(appSource).toContain('SidebarCollapseButton')
+    expect(appSource).toContain('AppSwitchMenu')
+    expect(appSource).toContain("from '@trada/ui/shell'")
+    expect(appSource).not.toContain('PanelLeftClose')
+    expect(appSource).not.toContain('PanelLeftOpen')
+    expect(appSource).not.toContain('<details aria-hidden={collapsed ?')
+  })
+
+  it('renders PassAuth top-level action controls through shared control components', () => {
+    const checkedSources = [appSource, loginSource, changeOwnPasswordPanelSource]
+
+    expect(appSource).toContain("from '@trada/ui/controls'")
+    expect(loginSource).toContain("from '@trada/ui/controls'")
+    expect(changeOwnPasswordPanelSource).toContain("from '@trada/ui/controls'")
+
+    for (const source of checkedSources) {
+      expect(source).not.toMatch(/className="(?:primary|secondary|icon)-button/)
+    }
+  })
+
+  it('does not hand-code shared button classes in Platform page components', () => {
+    const platformControlSources = [
+      ['App.tsx', appSource],
+      ['routes/Login.tsx', loginSource],
+      ['components/ChangeOwnPasswordPanel.tsx', changeOwnPasswordPanelSource],
+      ['routes/IdManager.tsx', idManagerSource],
+      ['components/AccountTable.tsx', accountTableSource],
+      ['components/ModuleGrantPanel.tsx', moduleGrantPanelSource],
+      ['routes/PermissionDebug.tsx', permissionDebugSource],
+    ]
+    const violations = platformControlSources.flatMap(([file, source]) =>
+      Array.from(source.matchAll(/className=["'](?:primary|secondary|danger|icon)-button/g)).map(
+        (match) => `${file}: ${match[0]}`,
+      ),
+    )
+
+    expect(violations).toEqual([])
   })
 
   it('uses theme surface tokens for the desktop software switch menu', async () => {

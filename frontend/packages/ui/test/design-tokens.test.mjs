@@ -3,6 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 const stylesDir = new URL('../src/styles/', import.meta.url)
+const shellSourceUrl = new URL('../src/shell.tsx', import.meta.url)
 
 async function cssFiles(dirUrl) {
   const entries = await readdir(dirUrl, { withFileTypes: true })
@@ -51,4 +52,10 @@ test('shared UI radii stay on the 8px component scale', async () => {
   }
 
   assert.deepEqual(violations, [])
+})
+
+test('shared app switch links keep readable accessible names', async () => {
+  const source = await readFile(shellSourceUrl, 'utf8')
+
+  assert.match(source, /aria-label=\{`\$\{option\.label\} \$\{option\.description\}`\}/)
 })

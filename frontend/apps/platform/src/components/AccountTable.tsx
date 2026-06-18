@@ -1,5 +1,6 @@
 import type { KeyboardEvent, MouseEvent } from 'react'
 import type { ModuleKey } from '@trada/shared/moduleAccess'
+import { Button } from '@trada/ui/controls'
 
 import type { AccountWithGrants, TemporaryPasswordCredential } from '../api'
 
@@ -133,27 +134,25 @@ export function AccountTable({
                   {isCurrentAccount ? (
                     <span className="summary-copy">当前账号</span>
                   ) : (
-                    <button
+                    <Button
                       aria-label={`重置 ${account.username} 密码`}
-                      className="secondary-button table-action-button"
+                      className="table-action-button"
                       disabled={isResetting}
-                      type="button"
                       onClick={() => onGenerateTemporaryPassword(account)}
                     >
                       {isResetting ? '重置中' : '重置密码'}
-                    </button>
+                    </Button>
                   )}
                   {temporaryPassword ? (
                     <div className="temporary-password-result">
                       <pre>{formatCredential(temporaryPassword.credential)}</pre>
-                      <button
+                      <Button
                         aria-label={`复制 ${account.username} 临时密码`}
-                        className="secondary-button table-action-button"
-                        type="button"
+                        className="table-action-button"
                         onClick={() => onCopyTemporaryPassword(account)}
                       >
                         一键复制
-                      </button>
+                      </Button>
                       {temporaryPassword.copied ? <span className="copy-state">已复制</span> : null}
                     </div>
                   ) : null}

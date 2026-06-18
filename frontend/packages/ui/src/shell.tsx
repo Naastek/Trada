@@ -60,6 +60,7 @@ export function AppSwitchMenu({
         {options.map((option) => (
           <a
             aria-current={option.current ? 'page' : undefined}
+            aria-label={`${option.label} ${option.description}`}
             className="sidebar-app-switch__option"
             href={option.href}
             key={option.key}

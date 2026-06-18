@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ExternalLink, Search, ShieldCheck } from 'lucide-react'
 import type { ModuleKey } from '@trada/shared/moduleAccess'
+import { Button } from '@trada/ui/controls'
 
 import {
   createPermissionDebugLaunch,
@@ -324,15 +325,14 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
                           <span className={`status-pill ${status?.canOpen ? 'status-active' : 'status-disabled'}`}>
                             {status?.canOpen ? '可进入' : '不可进入'}
                           </span>
-                          <button
-                            className="secondary-button permission-debug-open-button"
+                          <Button
+                            className="permission-debug-open-button"
                             disabled={!status?.canOpen || launchingModule !== null}
+                            icon={<ExternalLink aria-hidden="true" size={14} />}
                             onClick={() => void launchModuleDebug(module.key)}
-                            type="button"
                           >
-                            <ExternalLink aria-hidden="true" size={14} />
                             以{accountDisplayName(selectedAccount)}打开 {module.label}
-                          </button>
+                          </Button>
                         </div>
                       </div>
                     )

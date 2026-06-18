@@ -1,4 +1,7 @@
 @import url("https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=Hanken+Grotesk:wght@400;500;600;700;800&family=Spline+Sans+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap");
+@import '@trada/ui/styles/foundation.css';
+@import '@trada/ui/styles/shell.css';
+@import '@trada/ui/styles/components.css';
 
 :root {
   color-scheme: light;
@@ -311,13 +314,13 @@ label {
   font-weight: 700;
 }
 
-.passauth-sidebar-toggle {
+.passauth-sidebar .sidebar-collapse-button {
   grid-column: 2;
   grid-row: 1;
   width: 42px;
 }
 
-.passauth-layout--sidebar-collapsed .passauth-sidebar-toggle {
+.passauth-layout--sidebar-collapsed .passauth-sidebar .sidebar-collapse-button {
   width: 48px;
 }
 

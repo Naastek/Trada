@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { Button } from '@trada/ui/controls'
 
 import { changeOwnPassword } from '../api'
 import { ToastMessage } from './Toast'
@@ -61,9 +62,9 @@ export function ChangeOwnPasswordPanel({
             onChange={(event) => setNewPassword(event.target.value)}
           />
         </label>
-        <button className="secondary-button" disabled={!canSubmit} type="submit">
+        <Button disabled={!canSubmit} type="submit">
           修改密码
-        </button>
+        </Button>
       </form>
       <ToastMessage value={message} />
     </section>

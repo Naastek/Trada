@@ -1,5 +1,6 @@
 import { FormEvent, useState } from 'react'
 import { LogIn } from 'lucide-react'
+import { Button } from '@trada/ui/controls'
 
 import { getCurrentAccount, login, type CurrentAccount } from '../api'
 import { safeNextPath } from './loginNextPath'
@@ -80,10 +81,9 @@ export function Login({ onAuthenticated }: LoginProps) {
         >
           {error}
         </p>
-        <button className="primary-button" disabled={isSubmitting} type="submit">
-          <LogIn aria-hidden="true" size={16} />
+        <Button disabled={isSubmitting} icon={<LogIn aria-hidden="true" size={16} />} type="submit" variant="primary">
           <span>{isSubmitting ? '登录中' : '登录'}</span>
-        </button>
+        </Button>
       </form>
     </main>
   )

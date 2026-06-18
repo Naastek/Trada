@@ -1,6 +1,7 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { History, KeyRound, Search, ServerCog, ShieldCheck, SlidersHorizontal, UserPlus, X } from 'lucide-react'
 import { MODULE_KEYS, type ModuleGrant, type ModuleKey } from '@trada/shared/moduleAccess'
+import { Button, IconButton } from '@trada/ui/controls'
 
 import {
   createAccount,
@@ -68,13 +69,21 @@ const MODULE_OPTIONS: Array<{ key: ModuleKey; label: string }> = MODULE_KEYS.map
 }))
 
 type RoleLabelProject =
-  | { key: 'passos'; label: 'PassOS'; kind: 'platform' }
+  | { key: 'passauth'; label: 'PassAuth'; kind: 'platform' }
   | { key: ModuleKey; label: string; kind: 'module'; moduleKey: ModuleKey }
 
 type RoleLabelProjectKey = RoleLabelProject['key']
 
+interface RoleLabelSnapshot {
+  isLoadingStokaRole?: boolean
+  stokaRole?: StokaRole
+  stokaError?: string
+}
+
+type RoleLabelSnapshots = Record<string, RoleLabelSnapshot>
+
 const ROLE_LABEL_PROJECTS: RoleLabelProject[] = [
-  { key: 'passos', label: 'PassOS', kind: 'platform' },
+  { key: 'passauth', label: 'PassAuth', kind: 'platform' },
   ...MODULE_OPTIONS.map((module) => ({
     key: module.key,
     label: module.label,
@@ -146,42 +155,46 @@ function platformDefaultRoleLabel(account: PublicAccount) {
   return account.isPlatformAdmin ? '平台管理员' : '普通用户'
 }
 
-function moduleDefaultRoleLabel(account: PublicAccount, moduleKey: ModuleKey) {
+function moduleDefaultRoleLabel(account: PublicAccount, moduleKey: ModuleKey, snapshot?: RoleLabelSnapshot) {
   if (moduleKey === 'formdesk') {
     return account.username
   }
 
   if (moduleKey === 'stoka') {
-    return '按 Stoka 角色显示'
+    if (snapshot?.stokaRole) {
+      return stokaRoleLabel(snapshot.stokaRole)
+    }
+
+    return snapshot?.isLoadingStokaRole ? '正在读取 Stoka 角色' : 'Stoka 角色未初始化'
   }
 
   return account.isPlatformAdmin ? '平台管理员 · 公共印章维护' : 'Seal 用户 · 签名维护'
 }
 
-function projectDefaultRoleLabel(account: PublicAccount, project: RoleLabelProject) {
+function projectDefaultRoleLabel(account: PublicAccount, project: RoleLabelProject, snapshots: RoleLabelSnapshots) {
   return project.kind === 'platform'
     ? platformDefaultRoleLabel(account)
-    : moduleDefaultRoleLabel(account, project.moduleKey)
+    : moduleDefaultRoleLabel(account, project.moduleKey, snapshots[account.id])
 }
 
 function projectRoleLabelOverride(account: AccountWithGrants, project: RoleLabelProject) {
   return project.kind === 'platform' ? platformRoleLabel(account) : accountGrantRoleLabel(account, project.moduleKey)
 }
 
-function resolvedProjectRoleLabel(account: AccountWithGrants, project: RoleLabelProject) {
-  return projectRoleLabelOverride(account, project) || projectDefaultRoleLabel(account, project)
+function resolvedProjectRoleLabel(account: AccountWithGrants, project: RoleLabelProject, snapshots: RoleLabelSnapshots) {
+  return projectRoleLabelOverride(account, project) || projectDefaultRoleLabel(account, project, snapshots)
 }
 
 function roleLabelDraftKey(accountId: string, projectKey: RoleLabelProjectKey) {
   return `${accountId}:${projectKey}`
 }
 
-function currentProjectRoleLabelText(account: AccountWithGrants, project: RoleLabelProject) {
-  return `当前显示：${resolvedProjectRoleLabel(account, project)}`
+function currentProjectRoleLabelText(account: AccountWithGrants, project: RoleLabelProject, snapshots: RoleLabelSnapshots) {
+  return `当前显示：${resolvedProjectRoleLabel(account, project, snapshots)}`
 }
 
-function currentModuleRoleLabelText(account: AccountWithGrants, moduleKey: ModuleKey) {
-  return currentProjectRoleLabelText(account, ROLE_LABEL_PROJECTS.find((project) => project.key === moduleKey)!)
+function currentModuleRoleLabelText(account: AccountWithGrants, moduleKey: ModuleKey, snapshots: RoleLabelSnapshots) {
+  return currentProjectRoleLabelText(account, ROLE_LABEL_PROJECTS.find((project) => project.key === moduleKey)!, snapshots)
 }
 
 function sameStringSet(left: string[], right: string[]) {
@@ -304,6 +317,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
   const [bulkRoleLabelDirtyKeys, setBulkRoleLabelDirtyKeys] = useState<Set<string>>(() => new Set())
   const [bulkRoleLabelMessage, setBulkRoleLabelMessage] = useState('')
   const [isSavingBulkRoleLabels, setIsSavingBulkRoleLabels] = useState(false)
+  const [roleLabelSnapshots, setRoleLabelSnapshots] = useState<RoleLabelSnapshots>({})
   const saveSelectedAccountRef = useRef<(() => Promise<boolean>) | null>(null)
 
   useEffect(() => {
@@ -342,6 +356,83 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
   const bulkRoleLabelAccounts = useMemo(() => [...accounts].sort(compareAccountsByType), [accounts])
 
   const selectedAccount = accounts.find((account) => account.id === selectedAccountId) ?? null
+
+  const updateStokaRoleSnapshot = useCallback((accountId: string, role: StokaRole | null, error = '') => {
+    setRoleLabelSnapshots((currentSnapshots) => ({
+      ...currentSnapshots,
+      [accountId]: {
+        isLoadingStokaRole: false,
+        ...(role ? { stokaRole: role } : {}),
+        ...(!role && error ? { stokaError: error } : {}),
+      },
+    }))
+  }, [])
+
+  const loadRoleLabelSnapshots = useCallback(async (targetAccounts: AccountWithGrants[]) => {
+    if (targetAccounts.length === 0) {
+      return
+    }
+
+    const uniqueAccounts = Array.from(new Map(targetAccounts.map((account) => [account.id, account])).values())
+
+    setRoleLabelSnapshots((currentSnapshots) => {
+      const nextSnapshots = { ...currentSnapshots }
+
+      for (const account of uniqueAccounts) {
+        nextSnapshots[account.id] = {
+          ...nextSnapshots[account.id],
+          isLoadingStokaRole: true,
+        }
+      }
+
+      return nextSnapshots
+    })
+
+    const results = await Promise.allSettled(
+      uniqueAccounts.map(async (account) => {
+        const response = await getBusinessPermissions(account.id)
+        const stoka = moduleData<StokaBusinessPermissions>(response.stoka)
+
+        return {
+          accountId: account.id,
+          error: moduleErrorMessage(response.stoka),
+          role: stoka?.profile?.role ?? null,
+        }
+      }),
+    )
+
+    setRoleLabelSnapshots((currentSnapshots) => {
+      const nextSnapshots = { ...currentSnapshots }
+
+      results.forEach((result, index) => {
+        const accountId = uniqueAccounts[index].id
+
+        if (result.status === 'fulfilled') {
+          nextSnapshots[accountId] = {
+            isLoadingStokaRole: false,
+            ...(result.value.role ? { stokaRole: result.value.role } : {}),
+            ...(!result.value.role ? { stokaError: result.value.error || 'Stoka 角色未初始化' } : {}),
+          }
+          return
+        }
+
+        nextSnapshots[accountId] = {
+          isLoadingStokaRole: false,
+          stokaError: result.reason instanceof Error ? result.reason.message : 'Stoka 角色读取失败',
+        }
+      })
+
+      return nextSnapshots
+    })
+  }, [])
+
+  useEffect(() => {
+    if (!roleLabelManagerOpen) {
+      return
+    }
+
+    void loadRoleLabelSnapshots(bulkRoleLabelAccounts)
+  }, [bulkRoleLabelAccounts, loadRoleLabelSnapshots, roleLabelManagerOpen])
 
   useEffect(() => {
     setBulkRoleLabelDrafts((currentDrafts) => {
@@ -494,6 +585,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
 
     setSelectedAccountId(account.id)
     setHasUnsavedDetailChanges(false)
+    void loadRoleLabelSnapshots([account])
   }
 
   async function closeAccountDetail() {
@@ -600,25 +692,22 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
           </p>
         </div>
         <div className="admin-header-actions">
-          <button className="secondary-button" type="button" onClick={() => setShowDiagnostics(true)}>
-            <ServerCog aria-hidden="true" size={15} />
+          <Button icon={<ServerCog aria-hidden="true" size={15} />} onClick={() => setShowDiagnostics(true)}>
             打开诊断
-          </button>
-          <button className="secondary-button" type="button" onClick={() => setRoleLabelManagerOpen(true)}>
-            <SlidersHorizontal aria-hidden="true" size={15} />
-            批量编辑角色文字
-          </button>
-          <button
-            className="primary-button"
-            type="button"
+          </Button>
+          <Button icon={<SlidersHorizontal aria-hidden="true" size={15} />} onClick={() => setRoleLabelManagerOpen(true)}>
+            编辑用户角色
+          </Button>
+          <Button
+            icon={<UserPlus aria-hidden="true" size={15} />}
+            variant="primary"
             onClick={() => {
               setCreateMessage('')
               setCreateAccountOpen(true)
             }}
           >
-            <UserPlus aria-hidden="true" size={15} />
             新增账号
-          </button>
+          </Button>
           <span className="admin-badge">
             <ShieldCheck aria-hidden="true" size={16} />
             平台管理员
@@ -687,10 +776,12 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
         <AccountDetailPanel
           account={selectedAccount}
           isCurrentAccount={selectedAccount?.id === currentAccount.id}
+          roleLabelSnapshot={selectedAccount ? roleLabelSnapshots[selectedAccount.id] : undefined}
           onClose={() => void closeAccountDetail()}
           onGrantChange={updateGrant}
           onPasswordReset={resetAccountPassword}
           onDirtyChange={setHasUnsavedDetailChanges}
+          onStokaRoleSnapshot={updateStokaRoleSnapshot}
           onProfileChange={async (account, displayName, accountType, confirmation) => {
             const response = await setAccountProfile(account.id, displayName, accountType, confirmation)
             updateAccountStatusInState(response.account)
@@ -710,6 +801,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
           drafts={bulkRoleLabelDrafts}
           isSaving={isSavingBulkRoleLabels}
           message={bulkRoleLabelMessage}
+          roleLabelSnapshots={roleLabelSnapshots}
           onChange={updateBulkRoleLabel}
           onClose={() => setRoleLabelManagerOpen(false)}
           onSave={() => void saveBulkRoleLabels()}
@@ -729,9 +821,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
                 <p className="eyebrow">PassAuth</p>
                 <h2 id="create-account-title">新增账号</h2>
               </div>
-              <button className="icon-button" type="button" aria-label="关闭新增账号" onClick={() => setCreateAccountOpen(false)}>
-                <X aria-hidden="true" size={16} />
-              </button>
+              <IconButton icon={<X aria-hidden="true" size={16} />} label="关闭新增账号" onClick={() => setCreateAccountOpen(false)} />
             </div>
             <div className="account-dialog-body create-account-dialog-body">
               <form id="create-account-form" className="create-account-form" onSubmit={(event) => void submitNewAccount(event)}>
@@ -771,12 +861,12 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
               <ToastMessage value={createMessage} />
             </div>
             <footer className="account-dialog-footer">
-              <button className="secondary-button" type="button" onClick={() => setCreateAccountOpen(false)}>
+              <Button onClick={() => setCreateAccountOpen(false)}>
                 取消
-              </button>
-              <button className="primary-button" disabled={!canCreateAccount} type="submit" form="create-account-form">
+              </Button>
+              <Button disabled={!canCreateAccount} type="submit" form="create-account-form" variant="primary">
                 创建账号
-              </button>
+              </Button>
             </footer>
           </section>
         </div>
@@ -931,6 +1021,7 @@ interface ModuleRoleLabelMatrixProps {
   drafts: Record<string, string>
   isSaving: boolean
   message: string
+  roleLabelSnapshots: RoleLabelSnapshots
   onChange: (account: AccountWithGrants, project: RoleLabelProject, value: string) => void
   onSave: () => void
 }
@@ -945,6 +1036,7 @@ function RoleLabelManagerDialog({
   drafts,
   isSaving,
   message,
+  roleLabelSnapshots,
   onChange,
   onClose,
   onSave,
@@ -965,12 +1057,10 @@ function RoleLabelManagerDialog({
           </div>
           <div className="role-label-dialog-header-actions">
             <span className="summary-copy">{changeCount > 0 ? `${changeCount} 项未保存` : '无未保存修改'}</span>
-            <button className="primary-button" disabled={changeCount === 0 || isSaving} type="button" onClick={onSave}>
+            <Button disabled={changeCount === 0 || isSaving} variant="primary" onClick={onSave}>
               {isSaving ? '保存中' : '保存角色文字'}
-            </button>
-            <button className="icon-button" type="button" aria-label="关闭批量编辑角色文字" onClick={onClose}>
-              <X aria-hidden="true" size={16} />
-            </button>
+            </Button>
+            <IconButton icon={<X aria-hidden="true" size={16} />} label="关闭编辑用户角色" onClick={onClose} />
           </div>
         </div>
         <div className="role-label-dialog-body">
@@ -980,14 +1070,15 @@ function RoleLabelManagerDialog({
             drafts={drafts}
             isSaving={isSaving}
             message={message}
+            roleLabelSnapshots={roleLabelSnapshots}
             onChange={onChange}
             onSave={onSave}
           />
         </div>
         <footer className="account-dialog-footer">
-          <button className="secondary-button" type="button" onClick={onClose}>
+          <Button onClick={onClose}>
             关闭
-          </button>
+          </Button>
         </footer>
       </section>
     </div>
@@ -998,6 +1089,7 @@ function ModuleRoleLabelMatrix({
   accounts,
   drafts,
   message,
+  roleLabelSnapshots,
   onChange,
 }: ModuleRoleLabelMatrixProps) {
   return (
@@ -1024,12 +1116,12 @@ function ModuleRoleLabelMatrix({
                   const savedRoleLabel = projectRoleLabelOverride(account, project)
                   const draftValue = drafts[draftKey] ?? savedRoleLabel
                   const isDirty = draftValue.trim() !== savedRoleLabel
-                  const defaultLabel = projectDefaultRoleLabel(account, project)
+                  const defaultLabel = projectDefaultRoleLabel(account, project, roleLabelSnapshots)
 
                   return (
                     <td key={project.key}>
                       <label className="module-role-label-cell">
-                        <span>{currentProjectRoleLabelText(account, project)}</span>
+                        <span>{currentProjectRoleLabelText(account, project, roleLabelSnapshots)}</span>
                         <input
                           aria-label={`${account.username} 的 ${project.label} 左下角角色文字`}
                           maxLength={40}
@@ -1057,6 +1149,7 @@ function ModuleRoleLabelMatrix({
 interface AccountDetailPanelProps {
   account: AccountWithGrants | null
   isCurrentAccount: boolean
+  roleLabelSnapshot?: RoleLabelSnapshot
   onClose: () => void
   onGrantChange: (moduleKey: ModuleKey, enabled: boolean, confirmation?: string, roleLabel?: string) => Promise<ModuleGrant>
   onDirtyChange: (dirty: boolean) => void
@@ -1068,18 +1161,21 @@ interface AccountDetailPanelProps {
     confirmation?: string,
   ) => Promise<void>
   onRegisterSaveHandler: (handler: (() => Promise<boolean>) | null) => void
+  onStokaRoleSnapshot: (accountId: string, role: StokaRole | null, error?: string) => void
   onStatusChange: (account: AccountWithGrants, status: AccountStatus, confirmation: string) => Promise<void>
 }
 
 function AccountDetailPanel({
   account,
   isCurrentAccount,
+  roleLabelSnapshot,
   onClose,
   onDirtyChange,
   onGrantChange,
   onPasswordReset,
   onProfileChange,
   onRegisterSaveHandler,
+  onStokaRoleSnapshot,
   onStatusChange,
 }: AccountDetailPanelProps) {
   const [draftDisplayName, setDraftDisplayName] = useState('')
@@ -1323,9 +1419,7 @@ function AccountDetailPanel({
               账号设置：{activeAccountDisplayName}（{activeAccount.username}）
             </h2>
           </div>
-          <button className="icon-button" type="button" aria-label="关闭账号详情" onClick={onClose}>
-            <X aria-hidden="true" size={16} />
-          </button>
+          <IconButton icon={<X aria-hidden="true" size={16} />} label="关闭账号详情" onClick={onClose} />
         </div>
 
         <div className="account-dialog-body">
@@ -1407,7 +1501,9 @@ function AccountDetailPanel({
                   <label className="grant-role-label-field">
                     {module.label} 左下角角色文字
                     <span className="grant-role-label-current">
-                      {currentModuleRoleLabelText(activeAccount, module.key)}
+                      {currentModuleRoleLabelText(activeAccount, module.key, {
+                        [activeAccount.id]: roleLabelSnapshot ?? {},
+                      })}
                       {draftGrantRoleLabels[module.key].trim() !== accountGrantRoleLabel(activeAccount, module.key)
                         ? ' · 已编辑，保存后生效'
                         : ''}
@@ -1415,7 +1511,7 @@ function AccountDetailPanel({
                     <input
                       aria-label={`${module.label} 左下角角色文字`}
                       maxLength={40}
-                      placeholder={`留空使用：${moduleDefaultRoleLabel(activeAccount, module.key)}`}
+                      placeholder={`留空使用：${moduleDefaultRoleLabel(activeAccount, module.key, roleLabelSnapshot)}`}
                       value={draftGrantRoleLabels[module.key]}
                       onChange={(event) =>
                         setDraftGrantRoleLabels((currentValues) => ({
@@ -1461,6 +1557,7 @@ function AccountDetailPanel({
             account={activeAccount}
             onDirtyChange={setBusinessPermissionDirty}
             onRegisterSaveHandler={registerBusinessSaveHandler}
+            onStokaRoleSnapshot={onStokaRoleSnapshot}
           />
 
           {isCurrentAccount ? (
@@ -1480,9 +1577,9 @@ function AccountDetailPanel({
                 <h3 id="password-reset-title">重置密码</h3>
               </div>
               {!resetOpen ? (
-                <button className="secondary-button" type="button" onClick={() => setResetOpen(true)}>
+                <Button onClick={() => setResetOpen(true)}>
                   重置密码
-                </button>
+                </Button>
               ) : (
                 <div className="confirm-stack">
                   <label>
@@ -1497,14 +1594,13 @@ function AccountDetailPanel({
                     输入 {activeAccount.username} 确认
                     <input value={resetConfirmation} onChange={(event) => setResetConfirmation(event.target.value)} />
                   </label>
-                  <button
-                    className="danger-button"
+                  <Button
                     disabled={!canReset}
-                    type="button"
+                    variant="danger"
                     onClick={() => void submitPasswordReset()}
                   >
                     确认重置
-                  </button>
+                  </Button>
                 </div>
               )}
               <ToastMessage value={resetMessage} />
@@ -1513,17 +1609,16 @@ function AccountDetailPanel({
         </div>
 
         <footer className="account-dialog-footer">
-          <button className="secondary-button" type="button" onClick={onClose}>
+          <Button onClick={onClose}>
             关闭
-          </button>
-          <button
-            className="primary-button"
+          </Button>
+          <Button
             disabled={!canSaveAny}
-            type="button"
+            variant="primary"
             onClick={() => void submitAllChanges()}
           >
             确认保存
-          </button>
+          </Button>
         </footer>
       </aside>
     </div>
@@ -1534,9 +1629,15 @@ interface BusinessPermissionPanelProps {
   account: AccountWithGrants
   onDirtyChange: (dirty: boolean) => void
   onRegisterSaveHandler: (handler: (() => Promise<boolean>) | null) => void
+  onStokaRoleSnapshot: (accountId: string, role: StokaRole | null, error?: string) => void
 }
 
-function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler }: BusinessPermissionPanelProps) {
+function BusinessPermissionPanel({
+  account,
+  onDirtyChange,
+  onRegisterSaveHandler,
+  onStokaRoleSnapshot,
+}: BusinessPermissionPanelProps) {
   const [permissions, setPermissions] = useState<BusinessPermissions | null>(null)
   const [moduleAccessStatus, setModuleAccessStatus] = useState<ModuleAccessStatusResponse | null>(null)
   const [moduleAccessMessage, setModuleAccessMessage] = useState('')
@@ -1599,6 +1700,7 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
         const nextStokaRole = stoka?.profile?.role ?? 'planner'
         const nextStokaStatus = stoka?.profile?.status === 'inactive' ? 'inactive' : 'active'
         const nextStokaDefaultManagedCustomerIds = stoka?.profile?.defaultManagedCustomerIds ?? []
+        onStokaRoleSnapshot(account.id, stoka?.profile?.role ?? null, moduleErrorMessage(response.stoka) || 'Stoka 角色未初始化')
 
         setSelectedCustomerIds(nextCustomerIds)
         setSavedCustomerIds(nextCustomerIds)
@@ -1624,7 +1726,7 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
     return () => {
       isCurrent = false
     }
-  }, [account.id, account.status, moduleGrantFingerprint])
+  }, [account.id, account.status, moduleGrantFingerprint, onStokaRoleSnapshot])
 
   function toggleCustomer(customerId: string, enabled: boolean) {
     setSelectedCustomerIds((currentIds) => {
@@ -1745,6 +1847,7 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
       setSavedStokaStatus(nextProfile.status === 'inactive' ? 'inactive' : 'active')
       setSelectedStokaDefaultManagedCustomerIds(nextProfile.defaultManagedCustomerIds ?? [])
       setSavedStokaDefaultManagedCustomerIds(nextProfile.defaultManagedCustomerIds ?? [])
+      onStokaRoleSnapshot(account.id, nextProfile.role)
       await refreshModuleAccessStatus()
       setStokaConfirmation('')
       setStokaMessage('Stoka 权限已保存')
@@ -1763,6 +1866,7 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
     savedStokaRole,
     savedStokaStatus,
     selectedStokaDefaultManagedCustomerIds,
+    onStokaRoleSnapshot,
     stokaConfirmation,
     stokaRole,
     stokaStatus,
@@ -1929,14 +2033,12 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
                     value={formDeskConfirmation}
                     onChange={(event) => setFormDeskConfirmation(event.target.value)}
                   />
-                  <button
-                    className="secondary-button"
+                  <Button
                     disabled={formDeskConfirmation !== account.username || isSavingFormDesk}
-                    type="button"
                     onClick={() => void saveFormDeskCustomerAccess()}
                   >
                     保存 FormDesk
-                  </button>
+                  </Button>
                 </div>
               </>
             ) : (
@@ -2020,14 +2122,12 @@ function BusinessPermissionPanel({ account, onDirtyChange, onRegisterSaveHandler
                     value={stokaConfirmation}
                     onChange={(event) => setStokaConfirmation(event.target.value)}
                   />
-                  <button
-                    className="secondary-button"
+                  <Button
                     disabled={stokaConfirmation !== account.username || isSavingStoka}
-                    type="button"
                     onClick={() => void saveStokaBusinessPermissions()}
                   >
                     保存 Stoka
-                  </button>
+                  </Button>
                 </div>
                 <section
                   className="role-permission-summary"
