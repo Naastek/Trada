@@ -817,6 +817,14 @@ textarea {
   border-bottom: 1px solid var(--color-divider);
 }
 
+.archive-toolbar--split {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
 .search-box {
   max-width: 420px;
   display: flex;

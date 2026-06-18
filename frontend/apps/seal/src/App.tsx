@@ -13,6 +13,7 @@ import {
   ClipboardPaste,
   FileSignature,
   FileText,
+  Inbox,
   LogOut,
   PanelLeft,
   Pencil,
@@ -55,10 +56,12 @@ import {
   type PageSizeMillimeters,
 } from './layerGeometry'
 
-type ViewKey = 'workbench' | 'archive' | 'assets'
+type ViewKey = 'workbench' | 'drafts' | 'archive' | 'assets'
 
 const APP_SWITCH_OPTIONS = appSwitchOptionsFor('seal')
 const DEFAULT_PAGE_SIZE: PageSizeMillimeters = { widthMm: 210, heightMm: 297 }
+const DEFAULT_DRAFT_REASON = '待填写用印事由'
+const DEFAULT_DRAFT_TITLE = '未命名用印草稿'
 
 function todayText() {
   const date = new Date()
@@ -71,8 +74,25 @@ function statusLabel(status: SealCaseRecord['status']) {
   return '草稿'
 }
 
+function fileStem(fileName: string) {
+  return fileName.replace(/\.[^.]+$/, '').trim()
+}
+
+function isUploadNamedDraft(record: SealCaseRecord) {
+  const sourceStem = record.sourceFileName ? fileStem(record.sourceFileName) : ''
+
+  return record.status !== 'archived' && Boolean(sourceStem) && record.title.trim() === sourceStem
+}
+
 function caseDisplayTitle(record: SealCaseRecord | null) {
+  if (record && isUploadNamedDraft(record)) return DEFAULT_DRAFT_TITLE
   return record?.title.trim() || '新建用印单'
+}
+
+function caseDisplayReason(record: SealCaseRecord) {
+  if (isUploadNamedDraft(record) && record.sealReason.trim() === record.title.trim()) return DEFAULT_DRAFT_REASON
+
+  return record.sealReason
 }
 
 function selectedPageSize(pageSizes: PageSizeMillimeters[], layer: SealLayer | null) {
@@ -94,20 +114,11 @@ function titleFromReason(value: string) {
   return firstLine?.slice(0, 60) || normalized.slice(0, 60)
 }
 
-function fileStem(fileName: string) {
-  return fileName.replace(/\.[^.]+$/, '').trim()
-}
-
-function sealReasonFromUpload(endpoint: 'approval-proof' | 'source-file', file: File, typedReason: string) {
+function draftCaseInputFromReason(typedReason: string) {
   const value = typedReason.trim()
-  if (value) return value
+  if (value) return { title: titleFromReason(value), sealReason: value }
 
-  const stem = fileStem(file.name)
-  if (endpoint === 'approval-proof') {
-    return stem ? `OA 审批截图：${stem}` : 'OA 审批截图用印'
-  }
-
-  return stem || '合同文件用印'
+  return { title: DEFAULT_DRAFT_TITLE, sealReason: DEFAULT_DRAFT_REASON }
 }
 
 function imageFileFromClipboardData(clipboardData: DataTransfer | null) {
@@ -203,6 +214,7 @@ export default function App() {
   const [editingAssetId, setEditingAssetId] = useState('')
   const [editingAssetName, setEditingAssetName] = useState('')
   const [error, setError] = useState('')
+  const [isNewDraftMode, setIsNewDraftMode] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
   const [isSaving, setIsSaving] = useState(false)
   const [layers, setLayers] = useState<SealLayer[]>([])
@@ -214,6 +226,8 @@ export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
 
   const cases = useMemo(() => bootstrap?.cases ?? [], [bootstrap?.cases])
+  const draftCases = useMemo(() => cases.filter((record) => record.status !== 'archived'), [cases])
+  const archivedCases = useMemo(() => cases.filter((record) => record.status === 'archived'), [cases])
   const assets = useMemo(() => bootstrap?.assets ?? [], [bootstrap?.assets])
   const libraryAssets = useMemo(() => latestAssetRecords(assets), [assets])
   const enabledAssets = useMemo(() => assets.filter((asset) => asset.enabled), [assets])
@@ -223,11 +237,13 @@ export default function App() {
   const selectedLibraryAsset = libraryAssets.find((asset) => asset.id === selectedLibraryAssetId) ?? null
   const pdfUrl = activeCase?.sourceFileName ? casePdfUrl(activeCase.id, activeCase.updatedAt) : ''
   const approvalProofUrl = activeCase?.approvalProofFileName ? caseApprovalProofUrl(activeCase.id, activeCase.updatedAt) : ''
-  const filteredCases = cases.filter((record) => {
+  const recordMatchesQuery = useCallback((record: SealCaseRecord) => {
     const usedAssets = caseAssetUsage(record).map((asset) => asset.label).join(' ')
-    const value = `${record.title} ${record.sealReason} ${record.operatorDisplayName} ${record.sourceFileName} ${usedAssets}`.toLowerCase()
+    const value = `${caseDisplayTitle(record)} ${caseDisplayReason(record)} ${record.operatorDisplayName} ${record.sourceFileName} ${usedAssets}`.toLowerCase()
     return value.includes(query.trim().toLowerCase())
-  })
+  }, [query])
+  const filteredDraftCases = draftCases.filter(recordMatchesQuery)
+  const filteredArchivedCases = archivedCases.filter(recordMatchesQuery)
 
   const loadBootstrap = useCallback(async () => {
     setIsLoading(true)
@@ -246,10 +262,11 @@ export default function App() {
   }, [loadBootstrap])
 
   useEffect(() => {
+    if (isNewDraftMode) return
     if (!activeCaseId && cases[0]) {
       setActiveCaseId(cases[0].id)
     }
-  }, [activeCaseId, cases])
+  }, [activeCaseId, cases, isNewDraftMode])
 
   useEffect(() => {
     setLayers(activeCase?.layers ?? [])
@@ -281,7 +298,44 @@ export default function App() {
           }
         : current,
     )
+    setIsNewDraftMode(false)
     setActiveCaseId(record.id)
+  }
+
+  function startNewDraft() {
+    setActiveCaseId('')
+    setCaseForm({ sealReason: '' })
+    setEditingAssetId('')
+    setEditingAssetName('')
+    setError('')
+    setIsNewDraftMode(true)
+    setLayers([])
+    setPageSizes([])
+    setSelectedLayerId(null)
+    setActiveView('workbench')
+  }
+
+  function openCaseInWorkbench(record: SealCaseRecord) {
+    setActiveCaseId(record.id)
+    setError('')
+    setIsNewDraftMode(false)
+    setActiveView('workbench')
+  }
+
+  function logoutToLogin() {
+    const shouldLogout = window.confirm('即将退出 Seal。退出会清除本次页面提示，未正式提交的用印单仍保留在草稿箱。')
+    if (!shouldLogout) return
+
+    setError('')
+    setCaseForm({ sealReason: '' })
+    setSelectedLayerId(null)
+    setQuery('')
+    try {
+      window.sessionStorage.setItem('seal:lastLogoutNotice', '已退出 Seal，本次页面提示已清除；未正式提交的用印单仍保留在草稿箱。')
+    } catch {
+      // Session storage can be unavailable in restricted browser modes.
+    }
+    window.location.href = '/login'
   }
 
   function replaceAsset(record: SealAssetVersion) {
@@ -316,6 +370,10 @@ export default function App() {
     setError('')
     try {
       const sealReason = caseForm.sealReason.trim()
+      if (!sealReason) {
+        setError('请先填写用印标题与事由；如果只是先上传合同，可以直接上传并生成未命名草稿。')
+        return
+      }
       const response = await createCase({
         title: titleFromReason(sealReason),
         sealReason,
@@ -348,14 +406,10 @@ export default function App() {
     void uploadProofFile(file)
   }
 
-  async function ensureCaseForUpload(endpoint: 'approval-proof' | 'source-file', file: File) {
+  async function ensureCaseForUpload() {
     if (activeCase) return activeCase
 
-    const sealReason = sealReasonFromUpload(endpoint, file, caseForm.sealReason)
-    const response = await createCase({
-      title: titleFromReason(sealReason),
-      sealReason,
-    })
+    const response = await createCase(draftCaseInputFromReason(caseForm.sealReason))
     replaceCase(response.case)
     setCaseForm({ sealReason: '' })
     setActiveView('workbench')
@@ -368,7 +422,7 @@ export default function App() {
     setIsSaving(true)
     setError('')
     try {
-      const targetCase = await ensureCaseForUpload(endpoint, file)
+      const targetCase = await ensureCaseForUpload()
       const response = await uploadCaseFile(targetCase.id, endpoint, file)
       replaceCase(response.case)
     } catch (uploadError) {
@@ -714,6 +768,10 @@ export default function App() {
             <FileSignature size={16} />
             <span className="nav-item__label">工作台</span>
           </button>
+          <button className={activeView === 'drafts' ? 'nav-item active' : 'nav-item'} type="button" onClick={() => setActiveView('drafts')}>
+            <Inbox size={16} />
+            <span className="nav-item__label">草稿箱</span>
+          </button>
           <button className={activeView === 'archive' ? 'nav-item active' : 'nav-item'} type="button" onClick={() => setActiveView('archive')}>
             <Archive size={16} />
             <span className="nav-item__label">用印记录</span>
@@ -729,7 +787,7 @@ export default function App() {
             <strong>{bootstrap.currentUser.displayName || bootstrap.currentUser.username}</strong>
             <span>{permissionSummary(bootstrap.currentUser)}</span>
           </div>
-          <IconButton label="退出到登录页" icon={<LogOut size={15} />} light={false} onClick={() => { window.location.href = '/login' }} />
+          <IconButton label="退出到登录页" icon={<LogOut size={15} />} light={false} onClick={logoutToLogin} />
         </div>
       </aside>
 
@@ -737,12 +795,20 @@ export default function App() {
         <header className="workspace-header">
           <div>
             <p className="eyebrow">Seal workspace</p>
-            <h1>{activeView === 'workbench' ? caseDisplayTitle(activeCase) : activeView === 'archive' ? '正式用印归档' : '印章与签名库'}</h1>
+            <h1>
+              {activeView === 'workbench'
+                ? caseDisplayTitle(activeCase)
+                : activeView === 'drafts'
+                  ? '草稿箱'
+                  : activeView === 'archive'
+                    ? '正式用印归档'
+                    : '印章与签名库'}
+            </h1>
           </div>
           <div className="page-actions">
-            <Button icon={<Plus size={15} />} onClick={() => setActiveView('workbench')}>新建用印</Button>
+            <Button icon={<Plus size={15} />} onClick={startNewDraft}>新建用印</Button>
             <Button
-              disabled={!activeCase || isSaving}
+              disabled={activeView !== 'workbench' || !activeCase || isSaving}
               icon={<CheckCircle2 size={15} />}
               variant="primary"
               onClick={() => void finalizeCurrentCase()}
@@ -942,6 +1008,56 @@ export default function App() {
           </section>
         ) : null}
 
+        {activeView === 'drafts' ? (
+          <section className="archive-view panel" aria-label="草稿箱">
+            <div className="archive-toolbar archive-toolbar--split">
+              <label className="search-box">
+                <Search size={15} />
+                <input placeholder="搜索草稿标题、事由、操作人、文件名" value={query} onChange={(event) => setQuery(event.target.value)} />
+              </label>
+              <span className="muted">未正式提交并导出的用印单会保留在草稿箱。</span>
+            </div>
+            <div className="archive-table-wrap">
+              <table className="archive-table">
+                <thead>
+                  <tr>
+                    <th>标题</th>
+                    <th>状态</th>
+                    <th>操作人</th>
+                    <th>用印事由</th>
+                    <th>文件</th>
+                    <th>更新时间</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredDraftCases.length > 0 ? (
+                    filteredDraftCases.map((record) => (
+                      <tr key={record.id}>
+                        <td>{caseDisplayTitle(record)}</td>
+                        <td>{statusLabel(record.status)}</td>
+                        <td>{record.operatorDisplayName}</td>
+                        <td>{caseDisplayReason(record)}</td>
+                        <td>{record.sourceFileName || '-'}</td>
+                        <td>{record.updatedAt}</td>
+                        <td>
+                          <TextAction aria-label={`继续编辑 ${caseDisplayTitle(record)}`} onClick={() => openCaseInWorkbench(record)}>
+                            继续编辑
+                          </TextAction>
+                        </td>
+                      </tr>
+                    ))
+                  ) : (
+                    <tr>
+                      <td colSpan={7}>暂无草稿</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        ) : null}
+
         {activeView === 'archive' ? (
           <section className="archive-view panel">
             <div className="archive-toolbar">
@@ -965,43 +1081,38 @@ export default function App() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredCases.map((record) => (
-                    <tr key={record.id}>
-                      <td>{record.title}</td>
-                      <td>{statusLabel(record.status)}</td>
-                      <td>{record.operatorDisplayName}</td>
-                      <td>{record.sealReason}</td>
-                      <td>
-                        {caseAssetUsage(record).length > 0 ? (
-                          <div className="usage-list">
-                            {caseAssetUsage(record).map((asset) => (
-                              <span className="usage-pill" key={asset.id}>
-                                {asset.type}：{asset.label}{asset.count > 1 ? ` ×${asset.count}` : ''}
-                              </span>
-                            ))}
-                          </div>
-                        ) : (
-                          '-'
-                        )}
-                      </td>
-                      <td>{record.sourceFileName || '-'}</td>
-                      <td>{record.archivedAt || '-'}</td>
-                      <td>
-                        {record.status === 'archived' ? (
+                  {filteredArchivedCases.length > 0 ? (
+                    filteredArchivedCases.map((record) => (
+                      <tr key={record.id}>
+                        <td>{caseDisplayTitle(record)}</td>
+                        <td>{statusLabel(record.status)}</td>
+                        <td>{record.operatorDisplayName}</td>
+                        <td>{caseDisplayReason(record)}</td>
+                        <td>
+                          {caseAssetUsage(record).length > 0 ? (
+                            <div className="usage-list">
+                              {caseAssetUsage(record).map((asset) => (
+                                <span className="usage-pill" key={asset.id}>
+                                  {asset.type}：{asset.label}{asset.count > 1 ? ` ×${asset.count}` : ''}
+                                </span>
+                              ))}
+                            </div>
+                          ) : (
+                            '-'
+                          )}
+                        </td>
+                        <td>{record.sourceFileName || '-'}</td>
+                        <td>{record.archivedAt || '-'}</td>
+                        <td>
                           <a className="text-action" href={sealedPdfUrl(record.id)}>下载 PDF</a>
-                        ) : (
-                          <TextAction
-                            onClick={() => {
-                              setActiveCaseId(record.id)
-                              setActiveView('workbench')
-                            }}
-                          >
-                            继续编辑
-                          </TextAction>
-                        )}
-                      </td>
+                        </td>
+                      </tr>
+                    ))
+                  ) : (
+                    <tr>
+                      <td colSpan={8}>暂无正式用印记录</td>
                     </tr>
-                  ))}
+                  )}
                 </tbody>
               </table>
             </div>

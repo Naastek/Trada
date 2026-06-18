@@ -147,21 +147,35 @@ describe('Seal workspace', () => {
     expect(await screen.findByLabelText('PDF 图层调整')).toBeInTheDocument()
   })
 
-  it('shows used stamp assets in the archive records table', async () => {
+  it('keeps formal records in the archive and unfinished cases in the draft box', async () => {
+    const archivedCase = {
+      ...bootstrap.cases[0],
+      id: 'case-archived',
+      title: '正式归档合同',
+      sealReason: '正式归档合同用印',
+      status: 'archived' as const,
+      archivedAt: '2026-06-18T01:00:00.000Z',
+    }
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ ...bootstrap, cases: [bootstrap.cases[0], archivedCase] })))
     render(<App />)
 
     await screen.findByRole('heading', { name: '客户年度采购协议' })
     fireEvent.click(screen.getByRole('button', { name: '用印记录' }))
 
-    expect(await screen.findByText('印章：合同专用章')).toBeInTheDocument()
+    expect(await screen.findByText('正式归档合同')).toBeInTheDocument()
+    expect(screen.queryByText('客户年度采购协议')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '草稿箱' }))
+    expect(await screen.findByRole('button', { name: '继续编辑 客户年度采购协议' })).toBeInTheDocument()
+    expect(screen.queryByText('正式归档合同')).not.toBeInTheDocument()
   })
 
   it('creates a draft case before uploading when no active case exists', async () => {
     const createdCase = {
       ...bootstrap.cases[0],
       id: 'case-created-from-upload',
-      title: 'contract.pdf',
-      sealReason: 'contract.pdf',
+      title: '未命名用印草稿',
+      sealReason: '待填写用印事由',
       layers: [],
     }
     const uploadedCase = {
@@ -191,13 +205,47 @@ describe('Seal workspace', () => {
     })
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/seal/api/cases', expect.objectContaining({ method: 'POST' })))
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/seal/api/cases',
+      expect.objectContaining({
+        body: JSON.stringify({ title: '未命名用印草稿', sealReason: '待填写用印事由' }),
+      }),
+    )
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
         '/seal/api/cases/case-created-from-upload/source-file',
         expect.objectContaining({ method: 'POST', body: expect.any(FormData) }),
       ),
     )
+    expect(await screen.findByRole('heading', { name: '未命名用印草稿' })).toBeInTheDocument()
     expect(await screen.findAllByText('contract.pdf')).not.toHaveLength(0)
+  })
+
+  it('starts a separate empty workbench while keeping existing drafts available', async () => {
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '客户年度采购协议' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '新建用印' }))
+
+    expect(await screen.findByRole('heading', { name: '新建用印单' })).toBeInTheDocument()
+    expect(screen.getByText('未上传合同')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '草稿箱' }))
+    expect(await screen.findByRole('button', { name: '继续编辑 客户年度采购协议' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '继续编辑 客户年度采购协议' }))
+    expect(await screen.findByRole('heading', { name: '客户年度采购协议' })).toBeInTheDocument()
+  })
+
+  it('prompts before logout and explains transient messages are cleared', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    render(<App />)
+
+    await screen.findByRole('heading', { name: '客户年度采购协议' })
+    fireEvent.click(screen.getByRole('button', { name: '退出到登录页' }))
+
+    expect(confirmSpy).toHaveBeenCalledWith(expect.stringContaining('清除本次页面提示'))
+    expect(confirmSpy).toHaveBeenCalledWith(expect.stringContaining('草稿箱'))
   })
 
   it('clears OA proof and contract uploads from the current case', async () => {
