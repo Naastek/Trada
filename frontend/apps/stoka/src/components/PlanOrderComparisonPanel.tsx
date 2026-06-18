@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { requestJson } from '../api/client'
 import { DEFAULT_PLAN_MODEL, PLAN_MODEL_LABELS, type PlanModel } from '../planModel'
-import type { Product, WarehouseRow } from '../types'
-import { displayDateRange, todayLocalDate, ton } from '../utils/format'
+import type { Customer, Product, WarehouseRow } from '../types'
+import { displayDate, displayDateRange, todayLocalDate, ton } from '../utils/format'
 import { DataTable, Field, FilterGrid, Panel, SegmentedControl, SelectField } from './Primitives'
 
 type PlanOrderComparisonSummary = {
@@ -24,6 +24,14 @@ type PlanOrderComparisonStatus =
   | 'unplanned_order'
   | 'empty'
 
+type PlanOrderComparisonOrderDetail = {
+  id: string
+  customerId: string
+  customerName: string
+  outboundDate: string
+  qtyTon: string
+}
+
 type PlanOrderComparisonCell = {
   plannedQtyTon: string
   orderQtyTon: string
@@ -33,10 +41,11 @@ type PlanOrderComparisonCell = {
   status: PlanOrderComparisonStatus
   orderCount: number
   planCount: number
+  orders: PlanOrderComparisonOrderDetail[]
 }
 
 type PlanOrderComparisonResponse = {
-  customerId: string
+  customerId: string | null
   from: string
   to: string
   grain: PlanOrderComparisonGrain
@@ -118,6 +127,10 @@ function productOptionLabel(product: Product) {
   return `${product.product_name}${product.product_code ? ` / ${product.product_code}` : ''}${product.specification ? ` / ${product.specification}` : ''}`
 }
 
+function customerOptionLabel(customer: Customer) {
+  return `${customer.customer_name}${customer.customer_code ? ` / ${customer.customer_code}` : ''}`
+}
+
 function preferredGrainForPlanModel(planModel: PlanModel): PlanOrderComparisonGrain {
   if (planModel === 'month_start_full') return 'month'
   if (planModel === 'daily_linear') return 'day'
@@ -181,6 +194,7 @@ function emptyCell(): PlanOrderComparisonCell {
     status: 'empty',
     orderCount: 0,
     planCount: 0,
+    orders: [],
   }
 }
 
@@ -198,11 +212,13 @@ function buildComparisonRows(comparison: PlanOrderComparisonResponse | null): Co
 export function PlanOrderComparisonPanel({
   customerId,
   planModel = DEFAULT_PLAN_MODEL,
+  customers = [],
   products = [],
   warehouses = [],
 }: {
   customerId: string
   planModel?: PlanModel
+  customers?: Customer[]
   products?: Product[]
   warehouses?: WarehouseRow[]
 }) {
@@ -212,13 +228,18 @@ export function PlanOrderComparisonPanel({
   const [grain, setGrain] = useState<PlanOrderComparisonGrain>(() => preferredGrainForPlanModel(planModel))
   const [productId, setProductId] = useState('')
   const [warehouseId, setWarehouseId] = useState('')
+  const [scopeCustomerId, setScopeCustomerId] = useState(customerId)
   const [comparison, setComparison] = useState<PlanOrderComparisonResponse | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [expandedRowId, setExpandedRowId] = useState<string | null>(null)
+  const [selectedDetailRowId, setSelectedDetailRowId] = useState<string | null>(null)
   const previousPlanModelRef = useRef(planModel)
   const effectiveGrain = fallbackGrainForRange(grain, from, to)
 
+  const customerOptions = useMemo(
+    () => customers.map((customer) => ({ value: customer.id, label: customerOptionLabel(customer) })),
+    [customers],
+  )
   const productOptions = useMemo(
     () => products.map((product) => ({ value: product.id, label: productOptionLabel(product) })),
     [products],
@@ -237,6 +258,16 @@ export function PlanOrderComparisonPanel({
   }, [warehouseId, warehouses])
 
   useEffect(() => {
+    setScopeCustomerId(customerId)
+  }, [customerId])
+
+  useEffect(() => {
+    if (customers.length > 0 && scopeCustomerId && !customers.some((customer) => customer.id === scopeCustomerId)) {
+      setScopeCustomerId('')
+    }
+  }, [customers, scopeCustomerId])
+
+  useEffect(() => {
     setGrain((current) => {
       const preferred = preferredGrainForPlanModel(planModel)
       const next = previousPlanModelRef.current === planModel ? current : preferred
@@ -250,18 +281,12 @@ export function PlanOrderComparisonPanel({
   }, [effectiveGrain, grain])
 
   useEffect(() => {
-    setExpandedRowId(null)
-    if (!customerId) {
-      setComparison(null)
-      setError('')
-      setLoading(false)
-      return undefined
-    }
-
+    setSelectedDetailRowId(null)
     let cancelled = false
     setLoading(true)
     setError('')
-    const params = new URLSearchParams({ customerId, from, to, grain: effectiveGrain, planModel })
+    const params = new URLSearchParams({ from, to, grain: effectiveGrain, planModel })
+    if (scopeCustomerId) params.set('customerId', scopeCustomerId)
     if (productId) params.set('productId', productId)
     if (warehouseId) params.set('warehouseId', warehouseId)
 
@@ -282,12 +307,19 @@ export function PlanOrderComparisonPanel({
     return () => {
       cancelled = true
     }
-  }, [customerId, effectiveGrain, from, planModel, productId, to, warehouseId])
+  }, [effectiveGrain, from, planModel, productId, scopeCustomerId, to, warehouseId])
 
   const tableRows = useMemo(() => buildComparisonRows(comparison), [comparison])
+  const selectedDetailRow = useMemo(
+    () => tableRows.find((row) => row.id === selectedDetailRowId) ?? null,
+    [selectedDetailRowId, tableRows],
+  )
   const summary = comparison?.summary
+  const scopeCustomerLabel = scopeCustomerId
+    ? customers.find((customer) => customer.id === scopeCustomerId)?.customer_name ?? scopeCustomerId
+    : '全部客户'
   const panelHint = comparison
-    ? `${displayDateRange(comparison.from, comparison.to)} · 口径：${comparison.planModelLabel} · ${GRAIN_LABELS[comparison.grain]}`
+    ? `客户：${scopeCustomerLabel} · ${displayDateRange(comparison.from, comparison.to)} · 口径：${comparison.planModelLabel} · ${GRAIN_LABELS[comparison.grain]}`
     : `口径：${PLAN_MODEL_LABELS[planModel]}`
 
   return (
@@ -295,6 +327,14 @@ export function PlanOrderComparisonPanel({
       <FilterGrid>
         <Field label="开始日期" type="date" value={from} onChange={setFrom} />
         <Field label="结束日期" type="date" value={to} onChange={setTo} />
+        <SelectField
+          label="客户窗口"
+          value={scopeCustomerId}
+          onChange={setScopeCustomerId}
+          options={customerOptions}
+          emptyLabel="全部客户"
+          fieldClassName="plan-order-customer-control"
+        />
         <div className="field plan-order-grain-control">
           <span>汇总方式</span>
           <SegmentedControl
@@ -336,28 +376,37 @@ export function PlanOrderComparisonPanel({
             title: '周期',
             render: (row) => {
               const current = row as unknown as ComparisonTableRow
-              const expanded = expandedRowId === current.id
-              return (
-                <button
-                  className="plan-order-period-button"
-                  type="button"
-                  onClick={() => setExpandedRowId(expanded ? null : current.id)}
-                >
-                  {expanded ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
-                  <span>{current.periodLabel}</span>
-                  {expanded ? (
-                    <small>
-                      计划拆分 {current.cell.planCount} 条 · 订单 {current.cell.orderCount} 条
-                    </small>
-                  ) : null}
-                </button>
-              )
+              return <span className="plan-order-period-label">{current.periodLabel}</span>
             },
           },
           { key: 'product', title: 'SKU', render: (row) => String((row as unknown as ComparisonTableRow).productName) },
           { key: 'warehouse', title: '港口大仓', render: (row) => String((row as unknown as ComparisonTableRow).warehouseName) },
           { key: 'planned', title: '计划量', render: (row) => `${ton((row as unknown as ComparisonTableRow).cell.plannedQtyTon)} 吨` },
-          { key: 'orders', title: '订单量', render: (row) => `${ton((row as unknown as ComparisonTableRow).cell.orderQtyTon)} 吨` },
+          {
+            key: 'orders',
+            title: '订单量',
+            render: (row) => {
+              const current = row as unknown as ComparisonTableRow
+              const orders = current.cell.orders ?? []
+              const active = selectedDetailRowId === current.id
+              const label = `${ton(current.cell.orderQtyTon)} 吨`
+              if (orders.length === 0) return label
+              return (
+                <button
+                  aria-controls="plan-order-detail-panel"
+                  aria-expanded={active}
+                  aria-label={`查看订单明细，订单量 ${label}，${orders.length} 笔`}
+                  className={active ? 'plan-order-order-button plan-order-order-button--active' : 'plan-order-order-button'}
+                  type="button"
+                  onClick={() => setSelectedDetailRowId(active ? null : current.id)}
+                >
+                  <span>{label}</span>
+                  <small>{orders.length} 笔</small>
+                  {active ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+                </button>
+              )
+            },
+          },
           { key: 'variance', title: '差异量', render: (row) => `${ton((row as unknown as ComparisonTableRow).cell.varianceQtyTon)} 吨` },
           {
             key: 'fillRate',
@@ -378,6 +427,39 @@ export function PlanOrderComparisonPanel({
           },
         ]}
       />
+      {selectedDetailRow ? (
+        <div className="plan-order-detail-panel" id="plan-order-detail-panel" role="region" aria-label="订单量明细">
+          <div className="plan-order-detail-panel__header">
+            <div>
+              <strong>订单明细</strong>
+              <span>
+                {selectedDetailRow.periodLabel} · {selectedDetailRow.productName} · {selectedDetailRow.warehouseName}
+              </span>
+            </div>
+            <span>{selectedDetailRow.cell.orders.length} 笔订单</span>
+          </div>
+          <div className="plan-order-detail-panel__table-wrap">
+            <table className="plan-order-detail-table">
+              <thead>
+                <tr>
+                  <th scope="col">提货日期</th>
+                  <th scope="col">客户</th>
+                  <th scope="col">订单量</th>
+                </tr>
+              </thead>
+              <tbody>
+                {selectedDetailRow.cell.orders.map((order) => (
+                  <tr key={order.id}>
+                    <td>{displayDate(order.outboundDate)}</td>
+                    <td>{order.customerName || order.customerId}</td>
+                    <td>{ton(order.qtyTon)} 吨</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : null}
     </Panel>
   )
 }

@@ -4,6 +4,7 @@ import { AppData, CustomerPlanRow, CustomerPlanSaveResponse, CustomerPlanSplitTe
 import { deleteJson, downloadXlsx, patchJson, postJson, putJson } from '../../api/client'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
 import {
+  activeProducts,
   activeCustomers,
   activeWarehouses,
   box,
@@ -727,7 +728,8 @@ export function DemandPage({
         <PlanOrderComparisonPanel
           customerId={customerId}
           planModel={planModel}
-          products={productOptions}
+          customers={customerOptions}
+          products={activeProducts(data)}
           warehouses={warehouseOptions}
         />
         {forecastWarnings.length > 0 ? (

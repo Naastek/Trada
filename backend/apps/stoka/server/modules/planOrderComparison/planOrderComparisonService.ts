@@ -1,7 +1,8 @@
 import { addDays, dateOnly, daysBetween, endOfIsoWeek, getIsoWeek, isDateOnly, startOfIsoWeek, today } from '../../shared/dates.js'
-import { badRequest } from '../../shared/errors.js'
+import { badRequest, forbidden, unauthorized } from '../../shared/errors.js'
 import { toFixedTon, toNumber } from '../../shared/numbers.js'
-import type { Queryable } from '../../shared/types.js'
+import type { CurrentUser, Queryable } from '../../shared/types.js'
+import { getCustomerScope } from '../auth/permissions.js'
 import {
   expandPlanSupplyDemands,
   parsePlanModel,
@@ -35,6 +36,8 @@ type PlanComparisonRow = {
 
 type OrderComparisonRow = {
   id: string
+  customer_id: string
+  customer_name: string
   warehouse_id: string
   product_id: string
   outbound_date: unknown
@@ -43,11 +46,20 @@ type OrderComparisonRow = {
   warehouse_name: string
 }
 
+type ComparisonOrderDetail = {
+  id: string
+  customerId: string
+  customerName: string
+  outboundDate: string
+  qtyTon: string
+}
+
 type ComparisonCellAccumulator = {
   plannedQty: number
   orderQty: number
   planIds: Set<string>
   orderIds: Set<string>
+  orders: ComparisonOrderDetail[]
 }
 
 type ComparisonRowAccumulator = {
@@ -152,7 +164,7 @@ function fillRate(orderQty: number, plannedQty: number) {
 }
 
 function emptyCell(): ComparisonCellAccumulator {
-  return { plannedQty: 0, orderQty: 0, planIds: new Set(), orderIds: new Set() }
+  return { plannedQty: 0, orderQty: 0, planIds: new Set(), orderIds: new Set(), orders: [] }
 }
 
 function ensureRow(
@@ -190,12 +202,48 @@ function publicCell(cell: ComparisonCellAccumulator) {
     status: comparisonStatus(cell.plannedQty, cell.orderQty),
     orderCount: cell.orderIds.size,
     planCount: cell.planIds.size,
+    orders: cell.orders
+      .slice()
+      .sort((left, right) => {
+        const dateOrder = left.outboundDate.localeCompare(right.outboundDate)
+        if (dateOrder !== 0) return dateOrder
+        const customerOrder = left.customerName.localeCompare(right.customerName, 'zh-Hans-CN')
+        return customerOrder !== 0 ? customerOrder : left.id.localeCompare(right.id)
+      }),
   }
 }
 
-export async function getPlanOrderComparison(pool: Queryable, query: Record<string, unknown>) {
-  const customerId = String(query.customerId ?? '').trim()
-  if (!customerId) badRequest('请选择客户')
+function appendCustomerFilter(
+  filters: string[],
+  params: unknown[],
+  column: string,
+  customerIds: string[] | null,
+) {
+  if (customerIds === null) return
+  if (customerIds.length === 0) {
+    filters.push('false')
+    return
+  }
+  const placeholders = customerIds.map((_, index) => `$${params.length + index + 1}`).join(', ')
+  params.push(...customerIds)
+  filters.push(`${column} in (${placeholders})`)
+}
+
+async function resolveCustomerIds(pool: Queryable, user: CurrentUser | undefined, value: unknown) {
+  if (!user) unauthorized()
+  const requestedCustomerId = String(value ?? '').trim() || null
+  const scope = await getCustomerScope(pool, user)
+  if (requestedCustomerId && scope.restricted && !scope.customerIds.includes(requestedCustomerId)) {
+    forbidden()
+  }
+  return {
+    customerId: requestedCustomerId,
+    customerIds: requestedCustomerId ? [requestedCustomerId] : scope.restricted ? scope.customerIds : null,
+  }
+}
+
+export async function getPlanOrderComparison(pool: Queryable, query: Record<string, unknown>, user?: CurrentUser) {
+  const customerScope = await resolveCustomerIds(pool, user, query.customerId)
 
   const defaultToday = today()
   const from = optionalDate(query.from, monthStart(defaultToday), '开始日期')
@@ -209,8 +257,9 @@ export async function getPlanOrderComparison(pool: Queryable, query: Record<stri
   const periods = comparisonPeriods(from, to, grain)
   const rows = new Map<string, ComparisonRowAccumulator>()
 
-  const planParams: unknown[] = [customerId, from, to]
-  const planFilters = ['p.customer_id = $1', "p.status = 'active'", 'p.plan_start_date <= $3', 'p.plan_end_date >= $2']
+  const planParams: unknown[] = [from, to]
+  const planFilters = ["p.status = 'active'", 'p.plan_start_date <= $2', 'p.plan_end_date >= $1']
+  appendCustomerFilter(planFilters, planParams, 'p.customer_id', customerScope.customerIds)
   if (productId) {
     planParams.push(productId)
     planFilters.push(`s.product_id = $${planParams.length}`)
@@ -281,8 +330,9 @@ export async function getPlanOrderComparison(pool: Queryable, query: Record<stri
     cell.planIds.add(point.splitId)
   }
 
-  const orderParams: unknown[] = [customerId, from, to]
-  const orderFilters = ['ap.customer_id = $1', "ap.status = 'posted'", 'ap.outbound_date >= $2', 'ap.outbound_date <= $3']
+  const orderParams: unknown[] = [from, to]
+  const orderFilters = ["ap.status = 'posted'", 'ap.outbound_date >= $1', 'ap.outbound_date <= $2']
+  appendCustomerFilter(orderFilters, orderParams, 'ap.customer_id', customerScope.customerIds)
   if (productId) {
     orderParams.push(productId)
     orderFilters.push(`ap.product_id = $${orderParams.length}`)
@@ -293,6 +343,8 @@ export async function getPlanOrderComparison(pool: Queryable, query: Record<stri
   }
   const orderResult = await pool.query<OrderComparisonRow>(
     `select ap.id,
+            ap.customer_id,
+            customer.customer_name,
             ap.warehouse_id,
             ap.product_id,
             ap.outbound_date,
@@ -300,10 +352,11 @@ export async function getPlanOrderComparison(pool: Queryable, query: Record<stri
             product.product_name,
             warehouse.warehouse_name
      from actual_pickups ap
+     join customers customer on customer.id = ap.customer_id
      join products product on product.id = ap.product_id
      join warehouses warehouse on warehouse.id = ap.warehouse_id
      where ${orderFilters.join(' and ')}
-     order by ap.outbound_date, product.product_name, warehouse.warehouse_name, ap.id`,
+     order by ap.outbound_date, customer.customer_name, product.product_name, warehouse.warehouse_name, ap.id`,
     orderParams,
   )
 
@@ -320,6 +373,13 @@ export async function getPlanOrderComparison(pool: Queryable, query: Record<stri
     const cell = ensureCell(row, periodKey)
     cell.orderQty += toNumber(order.qty_ton)
     cell.orderIds.add(order.id)
+    cell.orders.push({
+      id: order.id,
+      customerId: order.customer_id,
+      customerName: order.customer_name,
+      outboundDate,
+      qtyTon: toFixedTon(toNumber(order.qty_ton)),
+    })
   }
 
   let plannedQty = 0
@@ -343,7 +403,7 @@ export async function getPlanOrderComparison(pool: Queryable, query: Record<stri
     })
 
   return {
-    customerId,
+    customerId: customerScope.customerId,
     from,
     to,
     grain,

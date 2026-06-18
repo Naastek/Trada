@@ -3821,6 +3821,10 @@ textarea {
   flex: 0 1 156px;
 }
 
+.plan-order-customer-control {
+  flex: 0 1 190px;
+}
+
 .plan-order-grain-control .segmented-control {
   width: max-content;
   max-width: 100%;
@@ -3853,6 +3857,114 @@ textarea {
   color: var(--color-text);
   font-size: 13px;
   line-height: 1.25;
+}
+
+.plan-order-period-label {
+  display: inline-flex;
+  align-items: center;
+  color: var(--color-text);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.plan-order-order-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 4px 7px;
+  border: 1px solid var(--color-border-panel);
+  border-radius: 6px;
+  background: var(--color-surface);
+  color: var(--color-brand);
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+
+.plan-order-order-button:hover,
+.plan-order-order-button--active {
+  border-color: rgba(28, 74, 63, 0.28);
+  background: var(--color-brand-soft);
+  color: var(--color-brand-strong);
+}
+
+.plan-order-order-button small {
+  color: var(--color-text-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.plan-order-detail-panel {
+  margin-top: 10px;
+  overflow: hidden;
+  border: 1px solid var(--color-border-panel);
+  border-radius: 8px;
+  background: var(--color-surface-subtle);
+}
+
+.plan-order-detail-panel__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--color-divider);
+}
+
+.plan-order-detail-panel__header div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.plan-order-detail-panel__header strong {
+  color: var(--color-heading);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.plan-order-detail-panel__header span {
+  color: var(--color-text-muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.plan-order-detail-panel__table-wrap {
+  overflow-x: auto;
+}
+
+.plan-order-detail-table {
+  width: 100%;
+  min-width: 420px;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.plan-order-detail-table th,
+.plan-order-detail-table td {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--color-divider);
+  text-align: left;
+}
+
+.plan-order-detail-table th {
+  color: var(--color-text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.plan-order-detail-table td:last-child,
+.plan-order-detail-table th:last-child {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.plan-order-detail-table tr:last-child td {
+  border-bottom: 0;
 }
 
 .plan-order-period-button {

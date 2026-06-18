@@ -49,6 +49,15 @@ const planOrderComparisonResponse = {
           status: 'under_ordered',
           orderCount: 1,
           planCount: 1,
+          orders: [
+            {
+              id: 'ORDER-001',
+              customerId: 'CUST-001',
+              customerName: '塔斯汀',
+              outboundDate: '2026-05-05',
+              qtyTon: '12.000',
+            },
+          ],
         },
       },
     },

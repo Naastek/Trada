@@ -11,28 +11,89 @@ vi.mock('../api/client', () => ({
     const from = params.get('from') ?? '2026-06-01'
     const to = params.get('to') ?? '2026-06-30'
     const planModel = params.get('planModel') ?? 'iso_week_linear'
+    const period = grain === 'month'
+      ? { key: '2026-06', label: '2026/06', start: '2026-06-01', end: '2026-06-30' }
+      : { key: '2026-06-01', label: 'W23 06-01~06-07', start: '2026-06-01', end: '2026-06-07' }
 
     return {
-      customerId: params.get('customerId') ?? 'CUST-1',
+      customerId: params.has('customerId') ? params.get('customerId') : null,
       from,
       to,
       grain,
       planModel,
       planModelLabel: planModel === 'month_start_full' ? '月初备齐' : planModel === 'daily_linear' ? '日线性' : '周线性',
       summary: {
-        plannedQtyTon: '0.000',
-        orderQtyTon: '0.000',
-        varianceQtyTon: '0.000',
-        fillRatePct: null,
-        rowCount: 0,
+        plannedQtyTon: '50.000',
+        orderQtyTon: '12.000',
+        varianceQtyTon: '-38.000',
+        fillRatePct: 24,
+        rowCount: 1,
       },
-      periods: grain === 'month'
-        ? [{ key: '2026-06', label: '2026/06', start: '2026-06-01', end: '2026-06-30' }]
-        : [{ key: '2026-06-01', label: 'W23 06-01~06-07', start: '2026-06-01', end: '2026-06-07' }],
-      rows: [],
+      periods: [period],
+      rows: [
+        {
+          productId: 'SKU-001',
+          productName: '土维艺起酥油',
+          warehouseId: 'WH-001',
+          warehouseName: '上海仓',
+          cells: {
+            [period.key]: {
+              plannedQtyTon: '50.000',
+              orderQtyTon: '12.000',
+              varianceQtyTon: '-38.000',
+              fillRatePct: 24,
+              uncoveredPlannedQtyTon: '38.000',
+              status: 'under_ordered',
+              orderCount: 1,
+              planCount: 1,
+              orders: [
+                {
+                  id: 'ORDER-001',
+                  customerId: params.get('customerId') ?? 'CUST-1',
+                  customerName: params.has('customerId') ? '塔斯汀' : '正新鸡排',
+                  outboundDate: '2026-06-05',
+                  qtyTon: '12.000',
+                },
+              ],
+            },
+          },
+        },
+      ],
     }
   }),
 }))
+
+const customers = [
+  { id: 'CUST-1', customer_code: 'C001', customer_name: '塔斯汀' },
+  { id: 'CUST-2', customer_code: 'C002', customer_name: '正新鸡排' },
+]
+
+const products = [
+  {
+    id: 'SKU-001',
+    product_code: 'SKU-001',
+    product_name: '土维艺起酥油',
+    product_family: '油脂',
+    specification: '10kg/箱',
+    box_weight_kg: '10',
+    box_conversion_rate: '100',
+    shelf_life_days: null,
+    min_production_qty: null,
+    status: 'active',
+  },
+]
+
+const warehouses = [
+  {
+    id: 'WH-001',
+    warehouse_code: 'WH-001',
+    warehouse_name: '上海仓',
+    port_name: '上海',
+    region: '华东',
+    warehouse_type: '星双耀港口大仓',
+    status: 'active',
+  },
+]
 
 describe('PlanOrderComparisonPanel', () => {
   afterEach(() => {
@@ -59,6 +120,48 @@ describe('PlanOrderComparisonPanel', () => {
     await waitFor(() => {
       expect(within(screen.getByRole('group', { name: '汇总方式' })).getByRole('button', { name: '月' })).toHaveAttribute('aria-pressed', 'true')
       expect(vi.mocked(requestJson)).toHaveBeenLastCalledWith(expect.stringContaining('grain=month'))
+    })
+  })
+
+  it('opens order details from the order quantity cell', async () => {
+    render(
+      <PlanOrderComparisonPanel
+        customerId="CUST-1"
+        customers={customers}
+        products={products}
+        warehouses={warehouses}
+      />,
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: /订单量 12 吨/ }))
+
+    const detail = screen.getByRole('region', { name: '订单量明细' })
+    expect(detail).toBeInTheDocument()
+    expect(screen.getByText('W23 06-01~06-07 · 土维艺起酥油 · 上海仓')).toBeInTheDocument()
+    expect(within(detail).getByText('2026/06/05')).toBeInTheDocument()
+    expect(within(detail).getByText('塔斯汀')).toBeInTheDocument()
+    expect(within(detail).getByText('12 吨')).toBeInTheDocument()
+  })
+
+  it('can switch the comparison window to all customers', async () => {
+    render(
+      <PlanOrderComparisonPanel
+        customerId="CUST-1"
+        customers={customers}
+        products={products}
+        warehouses={warehouses}
+      />,
+    )
+
+    await waitFor(() => {
+      expect(vi.mocked(requestJson)).toHaveBeenLastCalledWith(expect.stringContaining('customerId=CUST-1'))
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: '选择客户窗口' }))
+    fireEvent.click(screen.getByRole('option', { name: '全部客户' }))
+
+    await waitFor(() => {
+      expect(vi.mocked(requestJson)).toHaveBeenLastCalledWith(expect.not.stringContaining('customerId='))
     })
   })
 })

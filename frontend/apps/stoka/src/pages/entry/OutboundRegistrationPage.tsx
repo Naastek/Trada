@@ -3,7 +3,7 @@ import { AlertTriangle, CalendarCheck, Check, Download, Edit3, Minus, Plus, Rece
 import { ActualPickupRow, AppData, User } from '../../types'
 import { deleteJson, downloadXlsx, patchJson, postJson, requestJson } from '../../api/client'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
-import { activeWarehouses, customerProducts, displayDate, n, productName, todayLocalDate, ton, warehouseName } from '../../utils/format'
+import { activeProducts, activeWarehouses, customerProducts, displayDate, n, productName, todayLocalDate, ton, warehouseName } from '../../utils/format'
 import {
   Button,
   ChoiceSelectControl,
@@ -117,7 +117,6 @@ export function OutboundRegistrationPage({
   ) || (customerOptions[0]?.id ?? '')
   const warehouseOptions = useMemo(() => activeWarehouses(data), [data])
   const [customerId, setCustomerId] = useState(preferredCustomerId)
-  const productOptions = useMemo(() => customerProducts(data, customerId), [data, customerId])
   const selectedCustomer = customerOptions.find((row) => row.id === customerId)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
@@ -550,7 +549,8 @@ export function OutboundRegistrationPage({
         <PlanOrderComparisonPanel
           customerId={customerId}
           planModel={planModel}
-          products={productOptions}
+          customers={customerOptions}
+          products={activeProducts(data)}
           warehouses={warehouseOptions}
         />
         <div id="customer-order-table-panel">

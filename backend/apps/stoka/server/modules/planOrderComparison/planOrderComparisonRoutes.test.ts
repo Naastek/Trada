@@ -143,6 +143,44 @@ describe('Stoka plan-order comparison routes', () => {
       orderCount: 1,
       planCount: 0,
     })
+    expect(response.body.rows[0].cells['2026-05-04'].orders).toEqual([
+      {
+        id: 'ORDER-PAST',
+        customerId: 'CUST-1',
+        customerName: '塔斯汀',
+        outboundDate: '2026-05-07',
+        qtyTon: '80.000',
+      },
+    ])
+  })
+
+  it('aggregates all accessible customers when no customer is selected', async () => {
+    const { app } = await createTestApp()
+
+    const response = await request(app)
+      .get('/api/plan-order-comparison')
+      .query({
+        from: '2026-05-01',
+        to: '2026-05-31',
+        grain: 'month',
+        planModel: 'month_start_full',
+      })
+      .expect(200)
+
+    expect(response.body).toMatchObject({
+      customerId: null,
+      summary: {
+        plannedQtyTon: '1309.000',
+        orderQtyTon: '1079.000',
+        varianceQtyTon: '-230.000',
+        fillRatePct: 82.4,
+        rowCount: 1,
+      },
+    })
+    expect(response.body.rows[0].cells['2026-05'].orders).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'ORDER-PAST', customerId: 'CUST-1', customerName: '塔斯汀', qtyTon: '80.000' }),
+      expect.objectContaining({ id: 'ORDER-OTHER', customerId: 'CUST-2', customerName: '正新鸡排', qtyTon: '999.000' }),
+    ]))
   })
 
   it('supports month aggregation for a three-month comparison range', async () => {
@@ -203,5 +241,32 @@ describe('Stoka plan-order comparison routes', () => {
         to: '2026-05-31',
       })
       .expect(403)
+  })
+
+  it('limits all-customer comparison to the user customer scope', async () => {
+    const { app, pool } = await createTestApp()
+
+    await pool.query(
+      `insert into user_customer_scopes (id, user_id, customer_id)
+       values ('SCOPE-1', 'USER-PLANNER', 'CUST-1')`,
+    )
+
+    const response = await request(app)
+      .get('/api/plan-order-comparison')
+      .query({
+        from: '2026-05-01',
+        to: '2026-05-31',
+        grain: 'month',
+        planModel: 'month_start_full',
+      })
+      .expect(200)
+
+    expect(response.body.summary).toMatchObject({
+      plannedQtyTon: '310.000',
+      orderQtyTon: '80.000',
+    })
+    expect(response.body.rows[0].cells['2026-05'].orders).toEqual([
+      expect.objectContaining({ customerId: 'CUST-1', customerName: '塔斯汀', qtyTon: '80.000' }),
+    ])
   })
 })

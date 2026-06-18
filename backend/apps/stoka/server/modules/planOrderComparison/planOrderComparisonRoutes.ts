@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import { CUSTOMER_OPERATION_ROLES, assertCanAccessCustomer, requireAuth, requireRole } from '../auth/permissions.js'
+import { CUSTOMER_OPERATION_ROLES, requireAuth, requireRole } from '../auth/permissions.js'
 import { getPlanOrderComparison } from './planOrderComparisonService.js'
 
 export function createPlanOrderComparisonRoutes() {
@@ -8,8 +8,7 @@ export function createPlanOrderComparisonRoutes() {
 
   router.get('/plan-order-comparison', requireAuth, customerOperation, async (request, response, next) => {
     try {
-      await assertCanAccessCustomer(request.pool, request.currentUser, String(request.query.customerId ?? ''))
-      response.json(await getPlanOrderComparison(request.pool, request.query))
+      response.json(await getPlanOrderComparison(request.pool, request.query, request.currentUser))
     } catch (error) {
       next(error)
     }
