@@ -1015,6 +1015,12 @@ textarea {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-brand) 12%, transparent);
 }
 
+.asset-card--editing {
+  align-items: end;
+  border-color: color-mix(in srgb, var(--color-brand) 38%, var(--color-border-medium));
+  background: color-mix(in srgb, var(--color-brand-soft) 36%, var(--color-surface));
+}
+
 .asset-card:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--color-brand) 48%, transparent);
   outline-offset: 2px;
@@ -1037,6 +1043,31 @@ textarea {
 .asset-card span {
   color: var(--color-text-muted);
   font-size: 12px;
+}
+
+.asset-card__meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.asset-card__meta span {
+  min-width: 0;
+}
+
+.asset-card__folder {
+  max-width: 220px;
+  overflow: hidden;
+  padding: 2px 7px;
+  border: 1px solid color-mix(in srgb, var(--color-brand) 18%, var(--color-border-medium));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-brand-soft) 66%, var(--color-surface));
+  color: var(--color-text-secondary) !important;
+  font-weight: 750;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .asset-card img,
@@ -1117,9 +1148,10 @@ textarea {
 
 .asset-edit-form {
   display: grid;
-  grid-template-columns: minmax(160px, 1fr) minmax(140px, 180px) auto auto;
-  align-items: center;
-  gap: 6px;
+  grid-template-columns: minmax(180px, 1fr) minmax(180px, 240px) auto auto;
+  align-items: end;
+  gap: 8px;
+  width: 100%;
 }
 
 .asset-edit-form label {
@@ -1132,7 +1164,9 @@ textarea {
 
 .asset-edit-form input,
 .asset-edit-form select {
-  min-height: 30px;
+  min-height: 34px;
+  width: 100%;
+  padding: 0 10px;
   border: 1px solid var(--color-border-medium);
   border-radius: 6px;
   background: #fffefa;

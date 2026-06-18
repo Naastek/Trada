@@ -383,8 +383,10 @@ describe('Seal workspace', () => {
 
     const assetsView = document.querySelector('.assets-view')
     expect(assetsView?.firstElementChild).toHaveClass('asset-folder-panel')
+    expect(await screen.findByText('文件夹：万汇公司')).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: '新增印章' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '新增文件夹' })).toBeInTheDocument()
+    expect(screen.queryByText('编辑/移动')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '新建用印' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /正式提交并归档/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '上传素材' })).not.toBeInTheDocument()
@@ -417,6 +419,8 @@ describe('Seal workspace', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /万汇公司/ }))
     fireEvent.click(screen.getByRole('button', { name: '编辑 合同专用章' }))
+    expect(screen.queryByLabelText('替换 合同专用章 图片')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '删除 合同专用章' })).not.toBeInTheDocument()
     fireEvent.change(await screen.findByLabelText('移动 合同专用章 到文件夹'), { target: { value: 'folder-yatai' } })
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
     await waitFor(() =>

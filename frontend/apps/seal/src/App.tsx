@@ -1377,6 +1377,7 @@ export default function App() {
                   className={[
                     asset.enabled ? 'asset-card' : 'asset-card asset-card--disabled',
                     isSelectedAsset ? 'asset-card--selected' : '',
+                    editingAssetId === asset.id ? 'asset-card--editing' : '',
                   ].filter(Boolean).join(' ')}
                   key={asset.id}
                   tabIndex={0}
@@ -1442,9 +1443,11 @@ export default function App() {
                     ) : (
                       <>
                         <strong>{asset.name}</strong>
-                        <span>
-                          {assetFolderLabel(asset, assetFolders)} · {asset.enabled ? '启用' : '图片已删除'} · 版本 {asset.id.slice(-6)}
-                        </span>
+                        <div className="asset-card__meta">
+                          <span className="asset-card__folder">文件夹：{assetFolderLabel(asset, assetFolders)}</span>
+                          <span>{asset.enabled ? '启用' : '图片已删除'}</span>
+                          <span>版本 {asset.id.slice(-6)}</span>
+                        </div>
                         <span className="asset-card__hint">
                           {isSelectedAsset ? '已选中，可直接粘贴新图片' : '点击选中后可粘贴新图片'}
                         </span>
@@ -1452,17 +1455,17 @@ export default function App() {
                     )}
                   </div>
                   <div className="asset-card__actions">
-                    {canManageCurrentAsset ? (
+                    {canManageCurrentAsset && editingAssetId !== asset.id ? (
                       <>
                         <button
                           aria-label={`编辑 ${asset.name}`}
                           className="asset-action-button"
-                          disabled={isSaving || editingAssetId === asset.id}
+                          disabled={isSaving}
                           type="button"
                           onClick={() => startEditingAsset(asset)}
                         >
                           <Pencil size={13} />
-                          <span>编辑/移动</span>
+                          <span>编辑</span>
                         </button>
                         <label
                           aria-label={`替换 ${asset.name} 图片`}
@@ -1491,9 +1494,9 @@ export default function App() {
                           </button>
                         ) : null}
                       </>
-                    ) : (
+                    ) : !canManageCurrentAsset ? (
                       <span className="asset-card__locked">仅管理员可管理</span>
-                    )}
+                    ) : null}
                   </div>
                 </article>
                 )
