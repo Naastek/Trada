@@ -13,6 +13,7 @@ export interface PlatformAccount {
   id: string
   username: string
   displayName: string
+  platformRoleLabel: string
   passwordHash: string
   status: PlatformAccountStatus
   isPlatformAdmin: boolean
@@ -54,6 +55,7 @@ export interface PublicPlatformAccount {
   id: string
   username: string
   displayName: string
+  platformRoleLabel?: string
   status: PlatformAccountStatus
   isPlatformAdmin: boolean
   mustChangePassword: boolean
@@ -104,6 +106,7 @@ export interface PlatformRepository {
   setAccountProfile(accountId: string, input: { displayName: string; isPlatformAdmin: boolean }): PlatformAccount
   setAccountPassword(accountId: string, password: string, options?: { mustChangePassword?: boolean }): PlatformAccount
   setAccountStatus(accountId: string, status: PlatformAccountStatus): PlatformAccount
+  setPlatformRoleLabel(accountId: string, roleLabel: string): PlatformAccount
   setModuleGrant(accountId: string, moduleKey: ModuleKey, enabled: boolean, roleLabel?: string): ModuleGrant
 }
 
@@ -115,6 +118,7 @@ interface AccountRow {
   id: string
   username: string
   display_name: string
+  platform_display_label: string | null
   password_hash: string
   status: PlatformAccountStatus
   is_platform_admin: 0 | 1
@@ -179,6 +183,7 @@ function toAccount(row: AccountRow): PlatformAccount {
     id: row.id,
     username: row.username,
     displayName: row.display_name ?? '',
+    platformRoleLabel: normalizeRoleLabel(row.platform_display_label ?? ''),
     passwordHash: row.password_hash,
     status: row.status,
     isPlatformAdmin: row.is_platform_admin === 1,
@@ -257,6 +262,7 @@ export function toPublicAccount(account: PlatformAccount): PublicPlatformAccount
     id: account.id,
     username: account.username,
     displayName: account.displayName.trim() || account.username,
+    ...(account.platformRoleLabel ? { platformRoleLabel: account.platformRoleLabel } : {}),
     status: account.status,
     isPlatformAdmin: account.isPlatformAdmin,
     mustChangePassword: account.mustChangePassword,
@@ -294,6 +300,7 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Platf
         id: createId('auth-user'),
         username: input.username.trim(),
         displayName: normalizeDisplayName(input.displayName, input.username),
+        platformRoleLabel: '',
         passwordHash: input.passwordHash,
         status: input.status ?? 'active',
         isPlatformAdmin: input.isPlatformAdmin ?? false,
@@ -635,6 +642,22 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Platf
       if (status === 'disabled') {
         this.revokeSessionsForAccount(accountId)
       }
+
+      const account = getAccountById(accountId)
+
+      if (!account) {
+        throw new Error('Platform account not found')
+      }
+
+      return account
+    },
+
+    setPlatformRoleLabel(accountId, roleLabel) {
+      const updatedAt = nowIso()
+      const normalizedRoleLabel = normalizeRoleLabel(roleLabel)
+
+      db.prepare('update shared_accounts set platform_display_label = ?, updated_at = ? where id = ?')
+        .run(normalizedRoleLabel, updatedAt, accountId)
 
       const account = getAccountById(accountId)
 

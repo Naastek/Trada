@@ -300,6 +300,51 @@ describe('PassAuth account administration API', () => {
     )
   })
 
+  it('updates the PassOS sidebar role label without changing account type', async () => {
+    const adminAccount = await createAccount('admin', { isPlatformAdmin: true })
+    const operator = await createAccount('operator')
+    const app = createApp(repository)
+    const admin = request.agent(app)
+
+    await login(admin, 'admin')
+
+    const response = await admin
+      .put(`/api/passauth/accounts/${operator.id}/platform-role-label`)
+      .send({ roleLabel: 'PassOS 值班管理员' })
+      .expect(200)
+
+    expect(response.body.account).toMatchObject({
+      id: operator.id,
+      username: 'operator',
+      isPlatformAdmin: false,
+      platformRoleLabel: 'PassOS 值班管理员',
+    })
+    expect(repository.getAccountById(operator.id)).toMatchObject({
+      isPlatformAdmin: false,
+      platformRoleLabel: 'PassOS 值班管理员',
+    })
+
+    const accounts = await admin.get('/api/passauth/accounts').expect(200)
+    expect(accounts.body.accounts).toContainEqual(
+      expect.objectContaining({
+        id: operator.id,
+        platformRoleLabel: 'PassOS 值班管理员',
+      }),
+    )
+
+    const auditLog = repository.listAuditLogs().find((log) => log.action === 'update_platform_role_label')
+    expect(auditLog).toEqual(
+      expect.objectContaining({
+        actorAccountId: adminAccount.id,
+        targetAccountId: operator.id,
+        detail: expect.objectContaining({
+          username: 'operator',
+          platformRoleLabel: 'PassOS 值班管理员',
+        }),
+      }),
+    )
+  })
+
   it('rejects invalid or duplicate shared account creation', async () => {
     await createAccount('admin', { isPlatformAdmin: true })
     await createAccount('operator')

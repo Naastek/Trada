@@ -124,7 +124,7 @@ function accountStatusLabel(status: CurrentAccount['status']) {
 }
 
 function accountRoleLabel(account: CurrentAccount) {
-  return account.isPlatformAdmin ? '平台管理员' : '普通用户'
+  return account.platformRoleLabel?.trim() || (account.isPlatformAdmin ? '平台管理员' : '普通用户')
 }
 
 function accountDisplayName(account: CurrentAccount) {
@@ -416,11 +416,12 @@ function ForcedPasswordChangeGate({ account, onLogout, onPasswordChanged }: Forc
 
 interface PassAuthWorkspaceProps {
   account: CurrentAccount
+  onAccountChange: (account: CurrentAccount) => void
   onLogout: () => void
   onPasswordChanged: () => void
 }
 
-function PassAuthWorkspace({ account, onLogout, onPasswordChanged }: PassAuthWorkspaceProps) {
+function PassAuthWorkspace({ account, onAccountChange, onLogout, onPasswordChanged }: PassAuthWorkspaceProps) {
   const [view, setView] = useState<PassAuthView>('account')
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
@@ -549,7 +550,7 @@ function PassAuthWorkspace({ account, onLogout, onPasswordChanged }: PassAuthWor
       <main className="passauth-main">
         <ContentRefreshTransition preserveScroll={false} transitionKey={view}>
           {view === 'permissions' && account.isPlatformAdmin ? (
-            <IdManager currentAccount={account} />
+            <IdManager currentAccount={account} onCurrentAccountChange={onAccountChange} />
           ) : view === 'permission-debug' && account.isPlatformAdmin ? (
             <PermissionDebug currentAccount={account} />
           ) : (
@@ -640,6 +641,7 @@ export function App() {
   return (
     <PassAuthWorkspace
       account={account}
+      onAccountChange={setAccount}
       onLogout={() => void handleLogout()}
       onPasswordChanged={() => setAccount(null)}
     />

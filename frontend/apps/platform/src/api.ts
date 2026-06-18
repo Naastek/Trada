@@ -7,6 +7,7 @@ export interface PublicAccount {
   id: string
   username: string
   displayName: string
+  platformRoleLabel?: string
   status: AccountStatus
   isPlatformAdmin: boolean
   mustChangePassword: boolean
@@ -263,6 +264,13 @@ export async function setAccountProfile(
   return requestJson<{ account: AccountWithGrants }>(`/api/passauth/accounts/${accountId}/profile`, {
     method: 'PATCH',
     body: JSON.stringify(confirmation ? { displayName, accountType, confirmation } : { displayName, accountType }),
+  })
+}
+
+export async function setPlatformRoleLabel(accountId: string, roleLabel: string) {
+  return requestJson<{ account: AccountWithGrants }>(`/api/passauth/accounts/${accountId}/platform-role-label`, {
+    method: 'PUT',
+    body: JSON.stringify({ roleLabel }),
   })
 }
 

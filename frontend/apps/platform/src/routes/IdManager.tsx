@@ -1,5 +1,5 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { History, KeyRound, Search, ServerCog, ShieldCheck, UserPlus, X } from 'lucide-react'
+import { History, KeyRound, Search, ServerCog, ShieldCheck, SlidersHorizontal, UserPlus, X } from 'lucide-react'
 import { MODULE_KEYS, type ModuleGrant, type ModuleKey } from '@trada/shared/moduleAccess'
 
 import {
@@ -15,6 +15,7 @@ import {
   setFormDeskCustomerPermissions,
   setAccountStatus,
   setModuleGrant,
+  setPlatformRoleLabel,
   setStokaBusinessRole,
   setStokaDefaultManagedCustomers,
   type AccountStatus,
@@ -39,6 +40,7 @@ import { ToastMessage } from '../components/Toast'
 
 interface IdManagerProps {
   currentAccount: PublicAccount
+  onCurrentAccountChange?: (account: AccountWithGrants) => void
 }
 
 type ModuleFilter = 'all' | ModuleKey
@@ -64,6 +66,22 @@ const MODULE_OPTIONS: Array<{ key: ModuleKey; label: string }> = MODULE_KEYS.map
   key,
   label: MODULE_LABELS[key],
 }))
+
+type RoleLabelProject =
+  | { key: 'passos'; label: 'PassOS'; kind: 'platform' }
+  | { key: ModuleKey; label: string; kind: 'module'; moduleKey: ModuleKey }
+
+type RoleLabelProjectKey = RoleLabelProject['key']
+
+const ROLE_LABEL_PROJECTS: RoleLabelProject[] = [
+  { key: 'passos', label: 'PassOS', kind: 'platform' },
+  ...MODULE_OPTIONS.map((module) => ({
+    key: module.key,
+    label: module.label,
+    kind: 'module' as const,
+    moduleKey: module.key,
+  })),
+]
 
 function emptyGrantDraft(): Record<ModuleKey, boolean> {
   return Object.fromEntries(MODULE_KEYS.map((key) => [key, false])) as Record<ModuleKey, boolean>
@@ -120,12 +138,50 @@ function accountGrantRoleLabel(account: AccountWithGrants, moduleKey: ModuleKey)
   return account.grants.find((grant) => grant.moduleKey === moduleKey)?.roleLabel?.trim() ?? ''
 }
 
-function grantDraftKey(accountId: string, moduleKey: ModuleKey) {
-  return `${accountId}:${moduleKey}`
+function platformRoleLabel(account: PublicAccount) {
+  return account.platformRoleLabel?.trim() ?? ''
 }
 
-function currentRoleLabelText(roleLabel: string) {
-  return roleLabel ? `当前显示：${roleLabel}` : '当前显示：模块默认文字'
+function platformDefaultRoleLabel(account: PublicAccount) {
+  return account.isPlatformAdmin ? '平台管理员' : '普通用户'
+}
+
+function moduleDefaultRoleLabel(account: PublicAccount, moduleKey: ModuleKey) {
+  if (moduleKey === 'formdesk') {
+    return account.username
+  }
+
+  if (moduleKey === 'stoka') {
+    return '按 Stoka 角色显示'
+  }
+
+  return account.isPlatformAdmin ? '平台管理员 · 公共印章维护' : 'Seal 用户 · 签名维护'
+}
+
+function projectDefaultRoleLabel(account: PublicAccount, project: RoleLabelProject) {
+  return project.kind === 'platform'
+    ? platformDefaultRoleLabel(account)
+    : moduleDefaultRoleLabel(account, project.moduleKey)
+}
+
+function projectRoleLabelOverride(account: AccountWithGrants, project: RoleLabelProject) {
+  return project.kind === 'platform' ? platformRoleLabel(account) : accountGrantRoleLabel(account, project.moduleKey)
+}
+
+function resolvedProjectRoleLabel(account: AccountWithGrants, project: RoleLabelProject) {
+  return projectRoleLabelOverride(account, project) || projectDefaultRoleLabel(account, project)
+}
+
+function roleLabelDraftKey(accountId: string, projectKey: RoleLabelProjectKey) {
+  return `${accountId}:${projectKey}`
+}
+
+function currentProjectRoleLabelText(account: AccountWithGrants, project: RoleLabelProject) {
+  return `当前显示：${resolvedProjectRoleLabel(account, project)}`
+}
+
+function currentModuleRoleLabelText(account: AccountWithGrants, moduleKey: ModuleKey) {
+  return currentProjectRoleLabelText(account, ROLE_LABEL_PROJECTS.find((project) => project.key === moduleKey)!)
 }
 
 function sameStringSet(left: string[], right: string[]) {
@@ -224,7 +280,7 @@ function formatTemporaryCredential(credential: TemporaryPasswordRowState['creden
   return `username: ${credential.username}\npassword: ${credential.password}`
 }
 
-export function IdManager({ currentAccount }: IdManagerProps) {
+export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerProps) {
   const [accounts, setAccounts] = useState<AccountWithGrants[]>([])
   const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null)
   const [temporaryPasswords, setTemporaryPasswords] = useState<Record<string, TemporaryPasswordRowState>>({})
@@ -237,6 +293,7 @@ export function IdManager({ currentAccount }: IdManagerProps) {
   const [error, setError] = useState('')
   const [showDiagnostics, setShowDiagnostics] = useState(false)
   const [createAccountOpen, setCreateAccountOpen] = useState(false)
+  const [roleLabelManagerOpen, setRoleLabelManagerOpen] = useState(false)
   const [newUsername, setNewUsername] = useState('')
   const [newDisplayName, setNewDisplayName] = useState('')
   const [newPassword, setNewPassword] = useState('')
@@ -291,9 +348,9 @@ export function IdManager({ currentAccount }: IdManagerProps) {
       const nextDrafts: Record<string, string> = {}
 
       for (const account of accounts) {
-        for (const module of MODULE_OPTIONS) {
-          const draftKey = grantDraftKey(account.id, module.key)
-          const savedRoleLabel = accountGrantRoleLabel(account, module.key)
+        for (const project of ROLE_LABEL_PROJECTS) {
+          const draftKey = roleLabelDraftKey(account.id, project.key)
+          const savedRoleLabel = projectRoleLabelOverride(account, project)
           nextDrafts[draftKey] = bulkRoleLabelDirtyKeys.has(draftKey)
             ? currentDrafts[draftKey] ?? savedRoleLabel
             : savedRoleLabel
@@ -308,11 +365,11 @@ export function IdManager({ currentAccount }: IdManagerProps) {
     let changeCount = 0
 
     for (const account of bulkRoleLabelAccounts) {
-      for (const module of MODULE_OPTIONS) {
-        const draftKey = grantDraftKey(account.id, module.key)
-        const draftValue = bulkRoleLabelDrafts[draftKey] ?? accountGrantRoleLabel(account, module.key)
+      for (const project of ROLE_LABEL_PROJECTS) {
+        const draftKey = roleLabelDraftKey(account.id, project.key)
+        const draftValue = bulkRoleLabelDrafts[draftKey] ?? projectRoleLabelOverride(account, project)
 
-        if (draftValue.trim() !== accountGrantRoleLabel(account, module.key)) {
+        if (draftValue.trim() !== projectRoleLabelOverride(account, project)) {
           changeCount += 1
         }
       }
@@ -334,9 +391,9 @@ export function IdManager({ currentAccount }: IdManagerProps) {
     return response.grant
   }
 
-  function updateBulkRoleLabel(account: AccountWithGrants, moduleKey: ModuleKey, value: string) {
-    const draftKey = grantDraftKey(account.id, moduleKey)
-    const savedRoleLabel = accountGrantRoleLabel(account, moduleKey)
+  function updateBulkRoleLabel(account: AccountWithGrants, project: RoleLabelProject, value: string) {
+    const draftKey = roleLabelDraftKey(account.id, project.key)
+    const savedRoleLabel = projectRoleLabelOverride(account, project)
 
     setBulkRoleLabelDrafts((currentDrafts) => ({
       ...currentDrafts,
@@ -355,15 +412,15 @@ export function IdManager({ currentAccount }: IdManagerProps) {
   }
 
   async function saveBulkRoleLabels() {
-    const changes: Array<{ account: AccountWithGrants; moduleKey: ModuleKey; roleLabel: string }> = []
+    const changes: Array<{ account: AccountWithGrants; project: RoleLabelProject; roleLabel: string }> = []
 
     for (const account of bulkRoleLabelAccounts) {
-      for (const module of MODULE_OPTIONS) {
-        const draftKey = grantDraftKey(account.id, module.key)
-        const roleLabel = (bulkRoleLabelDrafts[draftKey] ?? accountGrantRoleLabel(account, module.key)).trim()
+      for (const project of ROLE_LABEL_PROJECTS) {
+        const draftKey = roleLabelDraftKey(account.id, project.key)
+        const roleLabel = (bulkRoleLabelDrafts[draftKey] ?? projectRoleLabelOverride(account, project)).trim()
 
-        if (roleLabel !== accountGrantRoleLabel(account, module.key)) {
-          changes.push({ account, moduleKey: module.key, roleLabel })
+        if (roleLabel !== projectRoleLabelOverride(account, project)) {
+          changes.push({ account, project, roleLabel })
         }
       }
     }
@@ -378,16 +435,26 @@ export function IdManager({ currentAccount }: IdManagerProps) {
 
     try {
       for (const change of changes) {
-        const response = await setModuleGrant(
-          change.account.id,
-          change.moduleKey,
-          accountGrantEnabled(change.account, change.moduleKey),
-          undefined,
-          change.roleLabel,
-        )
-        setAccounts((currentAccounts) =>
-          currentAccounts.map((account) => (account.id === change.account.id ? mergeGrant(account, response.grant) : account)),
-        )
+        if (change.project.kind === 'platform') {
+          const response = await setPlatformRoleLabel(change.account.id, change.roleLabel)
+          setAccounts((currentAccounts) =>
+            currentAccounts.map((account) => (account.id === response.account.id ? response.account : account)),
+          )
+          if (response.account.id === currentAccount.id) {
+            onCurrentAccountChange?.(response.account)
+          }
+        } else {
+          const response = await setModuleGrant(
+            change.account.id,
+            change.project.moduleKey,
+            accountGrantEnabled(change.account, change.project.moduleKey),
+            undefined,
+            change.roleLabel,
+          )
+          setAccounts((currentAccounts) =>
+            currentAccounts.map((account) => (account.id === change.account.id ? mergeGrant(account, response.grant) : account)),
+          )
+        }
       }
 
       setBulkRoleLabelDirtyKeys(new Set())
@@ -537,6 +604,10 @@ export function IdManager({ currentAccount }: IdManagerProps) {
             <ServerCog aria-hidden="true" size={15} />
             打开诊断
           </button>
+          <button className="secondary-button" type="button" onClick={() => setRoleLabelManagerOpen(true)}>
+            <SlidersHorizontal aria-hidden="true" size={15} />
+            批量编辑角色文字
+          </button>
           <button
             className="primary-button"
             type="button"
@@ -613,16 +684,6 @@ export function IdManager({ currentAccount }: IdManagerProps) {
           />
         </section>
 
-        <ModuleRoleLabelMatrix
-          accounts={bulkRoleLabelAccounts}
-          changeCount={bulkRoleLabelChangeCount}
-          drafts={bulkRoleLabelDrafts}
-          isSaving={isSavingBulkRoleLabels}
-          message={bulkRoleLabelMessage}
-          onChange={updateBulkRoleLabel}
-          onSave={() => void saveBulkRoleLabels()}
-        />
-
         <AccountDetailPanel
           account={selectedAccount}
           isCurrentAccount={selectedAccount?.id === currentAccount.id}
@@ -641,6 +702,19 @@ export function IdManager({ currentAccount }: IdManagerProps) {
           }}
         />
       </div>
+
+      {roleLabelManagerOpen ? (
+        <RoleLabelManagerDialog
+          accounts={bulkRoleLabelAccounts}
+          changeCount={bulkRoleLabelChangeCount}
+          drafts={bulkRoleLabelDrafts}
+          isSaving={isSavingBulkRoleLabels}
+          message={bulkRoleLabelMessage}
+          onChange={updateBulkRoleLabel}
+          onClose={() => setRoleLabelManagerOpen(false)}
+          onSave={() => void saveBulkRoleLabels()}
+        />
+      ) : null}
 
       {createAccountOpen ? (
         <div className="account-dialog-layer create-account-dialog-layer">
@@ -857,41 +931,84 @@ interface ModuleRoleLabelMatrixProps {
   drafts: Record<string, string>
   isSaving: boolean
   message: string
-  onChange: (account: AccountWithGrants, moduleKey: ModuleKey, value: string) => void
+  onChange: (account: AccountWithGrants, project: RoleLabelProject, value: string) => void
   onSave: () => void
 }
 
-function ModuleRoleLabelMatrix({
+interface RoleLabelManagerDialogProps extends ModuleRoleLabelMatrixProps {
+  onClose: () => void
+}
+
+function RoleLabelManagerDialog({
   accounts,
   changeCount,
   drafts,
   isSaving,
   message,
   onChange,
+  onClose,
   onSave,
+}: RoleLabelManagerDialogProps) {
+  return (
+    <div className="account-dialog-layer role-label-dialog-layer">
+      <section
+        className="account-dialog role-label-dialog trada-motion-surface trada-motion-surface--dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="role-label-dialog-title"
+      >
+        <div className="detail-header">
+          <div>
+            <p className="eyebrow">批量编辑</p>
+            <h2 id="role-label-dialog-title">批量编辑左下角角色文字</h2>
+            <p className="summary-copy">这些文字只用于各项目侧栏左下角显示，不改变模块业务权限。</p>
+          </div>
+          <div className="role-label-dialog-header-actions">
+            <span className="summary-copy">{changeCount > 0 ? `${changeCount} 项未保存` : '无未保存修改'}</span>
+            <button className="primary-button" disabled={changeCount === 0 || isSaving} type="button" onClick={onSave}>
+              {isSaving ? '保存中' : '保存角色文字'}
+            </button>
+            <button className="icon-button" type="button" aria-label="关闭批量编辑角色文字" onClick={onClose}>
+              <X aria-hidden="true" size={16} />
+            </button>
+          </div>
+        </div>
+        <div className="role-label-dialog-body">
+          <ModuleRoleLabelMatrix
+            accounts={accounts}
+            changeCount={changeCount}
+            drafts={drafts}
+            isSaving={isSaving}
+            message={message}
+            onChange={onChange}
+            onSave={onSave}
+          />
+        </div>
+        <footer className="account-dialog-footer">
+          <button className="secondary-button" type="button" onClick={onClose}>
+            关闭
+          </button>
+        </footer>
+      </section>
+    </div>
+  )
+}
+
+function ModuleRoleLabelMatrix({
+  accounts,
+  drafts,
+  message,
+  onChange,
 }: ModuleRoleLabelMatrixProps) {
   return (
-    <section className="module-role-label-panel" aria-labelledby="module-role-label-title">
-      <div className="module-role-label-header">
-        <div>
-          <p className="eyebrow">批量编辑</p>
-          <h2 id="module-role-label-title">左下角角色文字</h2>
-          <p className="summary-copy">这些文字只用于各模块侧栏左下角显示，不改变模块业务权限。</p>
-        </div>
-        <div className="module-role-label-actions">
-          <span className="summary-copy">{changeCount > 0 ? `${changeCount} 项未保存` : '无未保存修改'}</span>
-          <button className="primary-button" disabled={changeCount === 0 || isSaving} type="button" onClick={onSave}>
-            {isSaving ? '保存中' : '保存角色文字'}
-          </button>
-        </div>
-      </div>
+    <section className="module-role-label-panel" aria-label="左下角角色文字">
       <div className="table-wrap">
         <table className="account-table module-role-label-table" aria-label="所有用户左下角角色文字">
           <thead>
             <tr>
               <th scope="col">账号</th>
-              {MODULE_OPTIONS.map((module) => (
-                <th key={module.key} scope="col">{module.label}</th>
+              {ROLE_LABEL_PROJECTS.map((project) => (
+                <th key={project.key} scope="col">{project.label}</th>
               ))}
             </tr>
           </thead>
@@ -902,22 +1019,23 @@ function ModuleRoleLabelMatrix({
                   <span className="account-display-name">{accountDisplayName(account)}</span>
                   <span className="account-name">{account.username}</span>
                 </th>
-                {MODULE_OPTIONS.map((module) => {
-                  const draftKey = grantDraftKey(account.id, module.key)
-                  const savedRoleLabel = accountGrantRoleLabel(account, module.key)
+                {ROLE_LABEL_PROJECTS.map((project) => {
+                  const draftKey = roleLabelDraftKey(account.id, project.key)
+                  const savedRoleLabel = projectRoleLabelOverride(account, project)
                   const draftValue = drafts[draftKey] ?? savedRoleLabel
                   const isDirty = draftValue.trim() !== savedRoleLabel
+                  const defaultLabel = projectDefaultRoleLabel(account, project)
 
                   return (
-                    <td key={module.key}>
+                    <td key={project.key}>
                       <label className="module-role-label-cell">
-                        <span>{currentRoleLabelText(savedRoleLabel)}</span>
+                        <span>{currentProjectRoleLabelText(account, project)}</span>
                         <input
-                          aria-label={`${account.username} 的 ${module.label} 左下角角色文字`}
+                          aria-label={`${account.username} 的 ${project.label} 左下角角色文字`}
                           maxLength={40}
-                          placeholder="模块默认文字"
+                          placeholder={`留空使用：${defaultLabel}`}
                           value={draftValue}
-                          onChange={(event) => onChange(account, module.key, event.target.value)}
+                          onChange={(event) => onChange(account, project, event.target.value)}
                         />
                         {isDirty ? <strong>未保存</strong> : null}
                       </label>
@@ -1289,7 +1407,7 @@ function AccountDetailPanel({
                   <label className="grant-role-label-field">
                     {module.label} 左下角角色文字
                     <span className="grant-role-label-current">
-                      {currentRoleLabelText(accountGrantRoleLabel(activeAccount, module.key))}
+                      {currentModuleRoleLabelText(activeAccount, module.key)}
                       {draftGrantRoleLabels[module.key].trim() !== accountGrantRoleLabel(activeAccount, module.key)
                         ? ' · 已编辑，保存后生效'
                         : ''}
@@ -1297,7 +1415,7 @@ function AccountDetailPanel({
                     <input
                       aria-label={`${module.label} 左下角角色文字`}
                       maxLength={40}
-                      placeholder="留空则使用模块默认角色"
+                      placeholder={`留空使用：${moduleDefaultRoleLabel(activeAccount, module.key)}`}
                       value={draftGrantRoleLabels[module.key]}
                       onChange={(event) =>
                         setDraftGrantRoleLabels((currentValues) => ({

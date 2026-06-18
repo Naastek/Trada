@@ -1017,6 +1017,37 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     })
   })
 
+  app.put('/api/passauth/accounts/:id/platform-role-label', async (request, response) => {
+    const actor = requirePlatformAdmin(request as AuthenticatedRequest)
+    const payload = isPlainObject(request.body) ? request.body : {}
+    const account = repository.getAccountById(request.params.id)
+
+    if (!account) {
+      throw new HttpError(404, '共享账号不存在')
+    }
+
+    const platformRoleLabel = roleLabelField(payload, 'roleLabel') ?? ''
+    const updatedAccount = repository.setPlatformRoleLabel(account.id, platformRoleLabel)
+
+    repository.recordAuditLog({
+      actorAccountId: actor.id,
+      targetAccountId: account.id,
+      action: 'update_platform_role_label',
+      detail: {
+        username: account.username,
+        platformRoleLabel: updatedAccount.platformRoleLabel,
+      },
+    })
+
+    response.json({
+      account: {
+        ...toPublicAccount(updatedAccount),
+        displayName: await accountDisplayName(moduleAdminClient, updatedAccount),
+        grants: repository.listModuleGrants(updatedAccount.id),
+      },
+    })
+  })
+
   app.patch('/api/passauth/accounts/:id/status', async (request, response) => {
     const actor = requirePlatformAdmin(request as AuthenticatedRequest)
 

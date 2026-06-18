@@ -217,6 +217,16 @@ function mockFetchForAdmin() {
       })
     }
 
+    if (url === '/api/passauth/accounts/auth-user-admin/platform-role-label' && method === 'PUT') {
+      const body = JSON.parse(String(init?.body))
+      return jsonResponse({
+        account: {
+          ...adminListAccount,
+          platformRoleLabel: body.roleLabel,
+        },
+      })
+    }
+
     if (url === '/api/passauth/accounts/auth-user-operator/password-reset' && method === 'POST') {
       return jsonResponse({ ok: true })
     }
@@ -944,28 +954,49 @@ describe('PassAuth UI', () => {
 
     expect(within(overviewRegion).getByText('运营账号')).toBeInTheDocument()
     expect(within(sharedRegion).getByText('当前显示：制单员')).toBeInTheDocument()
-    expect(within(sharedRegion).getAllByText('当前显示：模块默认文字').length).toBeGreaterThanOrEqual(1)
+    expect(within(sharedRegion).getByText('当前显示：按 Stoka 角色显示')).toBeInTheDocument()
+    expect(within(sharedRegion).getByText('当前显示：Seal 用户 · 签名维护')).toBeInTheDocument()
+    expect(within(sharedRegion).queryByText(/模块默认文字/i)).not.toBeInTheDocument()
   })
 
-  it('admin can bulk edit sidebar role labels from the permission management table', async () => {
+  it('admin opens a dialog to bulk edit PassOS and module sidebar role labels', async () => {
     const fetchMock = mockFetchForAdmin()
     const user = userEvent.setup()
 
     render(<App />)
 
     await openPermissionManagement(user)
-    const roleLabelRegion = await screen.findByRole('region', { name: /^左下角角色文字$/i })
+    expect(screen.queryByRole('region', { name: /^左下角角色文字$/i })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /^批量编辑角色文字$/i }))
+
+    const roleLabelDialog = await screen.findByRole('dialog', { name: /^批量编辑左下角角色文字$/i })
+    const roleLabelRegion = within(roleLabelDialog).getByRole('region', { name: /^左下角角色文字$/i })
+    const adminPassOsInput = within(roleLabelRegion).getByLabelText('admin 的 PassOS 左下角角色文字')
     const operatorFormDeskInput = within(roleLabelRegion).getByLabelText('operator 的 FormDesk 左下角角色文字')
     const disabledStokaInput = within(roleLabelRegion).getByLabelText('disabled-user 的 Stoka 左下角角色文字')
 
+    expect(within(roleLabelRegion).getByRole('columnheader', { name: 'PassOS' })).toBeInTheDocument()
+    expect(within(roleLabelRegion).getByText('当前显示：平台管理员')).toBeInTheDocument()
+    expect(within(roleLabelRegion).getAllByText('当前显示：普通用户').length).toBeGreaterThanOrEqual(1)
+    expect(within(roleLabelRegion).queryByText(/模块默认文字/i)).not.toBeInTheDocument()
+    expect(adminPassOsInput).toHaveValue('')
     expect(operatorFormDeskInput).toHaveValue('制单员')
     expect(disabledStokaInput).toHaveValue('')
 
+    await user.type(adminPassOsInput, 'PassOS 管理员')
     await user.clear(operatorFormDeskInput)
     await user.type(operatorFormDeskInput, '制单主管')
     await user.type(disabledStokaInput, '库存看板')
-    await user.click(within(roleLabelRegion).getByRole('button', { name: /^保存角色文字$/i }))
+    await user.click(within(roleLabelDialog).getByRole('button', { name: /^保存角色文字$/i }))
 
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/passauth/accounts/auth-user-admin/platform-role-label',
+      expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify({ roleLabel: 'PassOS 管理员' }),
+      }),
+    )
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/passauth/accounts/auth-user-operator/module-grants/formdesk',
       expect.objectContaining({
@@ -980,7 +1011,8 @@ describe('PassAuth UI', () => {
         body: JSON.stringify({ enabled: true, roleLabel: '库存看板' }),
       }),
     )
-    expect(await within(roleLabelRegion).findByText('已保存 2 项角色文字')).toBeInTheDocument()
+    expect(await within(roleLabelRegion).findByText('已保存 3 项角色文字')).toBeInTheDocument()
+    expect(within(screen.getByRole('complementary', { name: /^PassAuth 侧边栏$/i })).getByText('admin · PassOS 管理员')).toBeInTheDocument()
 
     const dialog = await openAccountDetail(user, 'operator')
     expect(within(dialog).getByLabelText('FormDesk 左下角角色文字')).toHaveValue('制单主管')

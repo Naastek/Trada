@@ -20,6 +20,7 @@ export function migratePlatformDatabase(db: DatabaseSync) {
   db.exec(PLATFORM_SCHEMA_SQL)
   db.exec('drop table if exists shared_password_aliases')
   ensureColumn(db, 'shared_accounts', 'display_name', "display_name text not null default ''")
+  ensureColumn(db, 'shared_accounts', 'platform_display_label', "platform_display_label text not null default ''")
   ensureColumn(db, 'shared_accounts', 'must_change_password', 'must_change_password integer not null default 0')
   ensureColumn(db, 'shared_sessions', 'last_activity_at', 'last_activity_at text')
   ensureColumn(db, 'module_grants', 'display_label', "display_label text not null default ''")
