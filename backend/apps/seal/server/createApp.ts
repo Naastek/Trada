@@ -320,6 +320,16 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     }
   })
 
+  app.post('/api/assets/:id/replacement', upload.single('file'), async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const asset = await repository.replaceAssetImage(stringParam(request, 'id'), fileFromRequest(request), actor)
+      response.json({ asset: publicAsset(asset) })
+    } catch (error) {
+      next(error)
+    }
+  })
+
   app.get('/api/assets/:id/image', async (request, response, next) => {
     try {
       requireActor(request as AuthenticatedRequest)

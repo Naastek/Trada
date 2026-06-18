@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type ClipboardEvent, type DragEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type ChangeEvent,
+  type ClipboardEvent as ReactClipboardEvent,
+  type DragEvent,
+} from 'react'
 import {
   Archive,
   CheckCircle2,
@@ -23,12 +31,14 @@ import { AppSwitchMenu, SidebarCollapseButton } from '@trada/ui/shell'
 
 import {
   caseApprovalProofUrl,
+  assetImageUrl,
   casePdfUrl,
   createCase,
   deleteAsset,
   deleteCaseFile,
   fetchBootstrap,
   finalizeCase,
+  replaceAssetImage,
   sealedPdfUrl,
   saveLayers,
   updateAsset,
@@ -98,11 +108,15 @@ function sealReasonFromUpload(endpoint: 'approval-proof' | 'source-file', file: 
   return stem || '合同文件用印'
 }
 
-function proofFileFromClipboard(event: ClipboardEvent<HTMLElement>) {
-  const items = Array.from(event.clipboardData.items)
+function imageFileFromClipboardData(clipboardData: DataTransfer | null) {
+  const items = Array.from(clipboardData?.items ?? [])
   const imageItem = items.find((item) => item.kind === 'file' && item.type.startsWith('image/'))
 
   return imageItem?.getAsFile() ?? undefined
+}
+
+function proofFileFromClipboard(event: ReactClipboardEvent<HTMLElement>) {
+  return imageFileFromClipboardData(event.clipboardData)
 }
 
 function fileFromInput(event: ChangeEvent<HTMLInputElement>) {
@@ -114,6 +128,32 @@ function fileFromInput(event: ChangeEvent<HTMLInputElement>) {
 
 function assetTypeLabel(asset: Pick<SealAssetVersion, 'kind'>) {
   return asset.kind === 'stamp' ? '印章' : '签名'
+}
+
+function assetVersionTime(asset: SealAssetVersion) {
+  return new Date(asset.createdAt).getTime() || 0
+}
+
+function latestAssetRecords(assets: SealAssetVersion[]) {
+  const byAssetId = new Map<string, SealAssetVersion>()
+
+  for (const asset of assets) {
+    const current = byAssetId.get(asset.assetId)
+    if (
+      !current ||
+      (asset.enabled && !current.enabled) ||
+      (asset.enabled === current.enabled && assetVersionTime(asset) > assetVersionTime(current))
+    ) {
+      byAssetId.set(asset.assetId, asset)
+    }
+  }
+
+  return Array.from(byAssetId.values()).sort((left, right) => {
+    if (left.kind !== right.kind) return left.kind === 'stamp' ? -1 : 1
+    if (left.enabled !== right.enabled) return left.enabled ? -1 : 1
+
+    return left.name.localeCompare(right.name, 'zh-Hans-CN')
+  })
 }
 
 function layerAssetTypeLabel(layer: SealLayer) {
@@ -147,6 +187,10 @@ function canManageAsset(asset: SealAssetVersion, currentUser: BootstrapPayload['
   return asset.ownerAuthUserId === currentUser.authUserId
 }
 
+function permissionSummary(currentUser: BootstrapPayload['currentUser']) {
+  return currentUser.isPlatformAdmin ? '平台管理员 · 公共印章维护' : 'Seal 用户 · 签名维护'
+}
+
 export default function App() {
   const [bootstrap, setBootstrap] = useState<BootstrapPayload | null>(null)
   const [activeView, setActiveView] = useState<ViewKey>('workbench')
@@ -163,16 +207,19 @@ export default function App() {
   const [pageSizes, setPageSizes] = useState<PageSizeMillimeters[]>([])
   const [query, setQuery] = useState('')
   const [selectedAssetId, setSelectedAssetId] = useState('')
+  const [selectedLibraryAssetId, setSelectedLibraryAssetId] = useState('')
   const [selectedLayerId, setSelectedLayerId] = useState<string | null>(null)
   const [showReference, setShowReference] = useState(false)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
 
   const cases = useMemo(() => bootstrap?.cases ?? [], [bootstrap?.cases])
   const assets = useMemo(() => bootstrap?.assets ?? [], [bootstrap?.assets])
+  const libraryAssets = useMemo(() => latestAssetRecords(assets), [assets])
   const enabledAssets = useMemo(() => assets.filter((asset) => asset.enabled), [assets])
   const activeCase = cases.find((record) => record.id === activeCaseId) ?? null
   const selectedLayer = layers.find((layer) => layer.id === selectedLayerId) ?? null
   const selectedAsset = enabledAssets.find((asset) => asset.id === selectedAssetId) ?? selectPreferredAsset(enabledAssets, assetKind)
+  const selectedLibraryAsset = libraryAssets.find((asset) => asset.id === selectedLibraryAssetId) ?? null
   const pdfUrl = activeCase?.sourceFileName ? casePdfUrl(activeCase.id, activeCase.updatedAt) : ''
   const approvalProofUrl = activeCase?.approvalProofFileName ? caseApprovalProofUrl(activeCase.id, activeCase.updatedAt) : ''
   const filteredCases = cases.filter((record) => {
@@ -213,6 +260,17 @@ export default function App() {
     setSelectedAssetId(preferred?.id ?? '')
   }, [assetKind, enabledAssets])
 
+  useEffect(() => {
+    if (activeView !== 'assets') return
+    if (!libraryAssets[0]) {
+      setSelectedLibraryAssetId('')
+      return
+    }
+    if (!selectedLibraryAssetId || !libraryAssets.some((asset) => asset.id === selectedLibraryAssetId)) {
+      setSelectedLibraryAssetId(libraryAssets[0].id)
+    }
+  }, [activeView, libraryAssets, selectedLibraryAssetId])
+
   function replaceCase(record: SealCaseRecord) {
     setBootstrap((current) =>
       current
@@ -235,6 +293,22 @@ export default function App() {
         : current,
     )
   }
+
+  const replaceAssetVersion = useCallback((previousAssetVersionId: string, record: SealAssetVersion) => {
+    setBootstrap((current) =>
+      current
+        ? {
+            ...current,
+            assets: [
+              record,
+              ...current.assets
+                .map((asset) => (asset.id === previousAssetVersionId ? { ...asset, enabled: false } : asset))
+                .filter((asset) => asset.id !== record.id),
+            ],
+          }
+        : current,
+    )
+  }, [])
 
   async function submitCase() {
     setIsSaving(true)
@@ -260,7 +334,7 @@ export default function App() {
     await uploadForCase('approval-proof', file)
   }
 
-  function uploadProofFromPaste(event: ClipboardEvent<HTMLElement>) {
+  function uploadProofFromPaste(event: ReactClipboardEvent<HTMLElement>) {
     const file = proofFileFromClipboard(event)
     if (!file) return
     event.preventDefault()
@@ -411,7 +485,7 @@ export default function App() {
   }
 
   async function deleteAssetFromLibrary(asset: SealAssetVersion) {
-    if (!window.confirm(`删除「${asset.name}」后将不能继续用于新的用印，历史归档记录会继续保留该版本信息。`)) {
+    if (!window.confirm(`删除「${asset.name}」当前图片后，该印章会保留在素材管理中，可选中后粘贴新图片继续使用。历史归档记录会继续保留旧版本信息。`)) {
       return
     }
     setIsSaving(true)
@@ -419,6 +493,7 @@ export default function App() {
     try {
       const response = await deleteAsset(asset.id)
       replaceAsset(response.asset)
+      setSelectedLibraryAssetId(response.asset.id)
       if (selectedAssetId === asset.id) {
         setSelectedAssetId('')
       }
@@ -429,19 +504,47 @@ export default function App() {
     }
   }
 
-  async function restoreAsset(asset: SealAssetVersion) {
+  const replaceAssetImageFromLibrary = useCallback(async (asset: SealAssetVersion, file: File | undefined) => {
+    if (!file) return
     setIsSaving(true)
     setError('')
     try {
-      const response = await updateAsset(asset.id, { enabled: true })
-      replaceAsset(response.asset)
-      setSelectedAssetId(response.asset.id)
+      const response = await replaceAssetImage(asset.id, file)
+      replaceAssetVersion(asset.id, response.asset)
+      setSelectedLibraryAssetId(response.asset.id)
+      if (selectedAssetId === asset.id) {
+        setSelectedAssetId(response.asset.id)
+      }
     } catch (assetError) {
-      setError(assetError instanceof Error ? assetError.message : '素材恢复失败')
+      setError(assetError instanceof Error ? assetError.message : '素材图片替换失败')
     } finally {
       setIsSaving(false)
     }
-  }
+  }, [replaceAssetVersion, selectedAssetId])
+
+  const pasteAssetImageFromLibrary = useCallback((asset: SealAssetVersion, clipboardData: DataTransfer | null) => {
+    const file = imageFileFromClipboardData(clipboardData)
+    if (!file || !bootstrap || !canManageAsset(asset, bootstrap.currentUser)) return false
+    void replaceAssetImageFromLibrary(asset, file)
+
+    return true
+  }, [bootstrap, replaceAssetImageFromLibrary])
+
+  useEffect(() => {
+    if (activeView !== 'assets' || !selectedLibraryAsset || !bootstrap) return undefined
+    const pasteTarget = selectedLibraryAsset
+    if (!canManageAsset(pasteTarget, bootstrap.currentUser)) return undefined
+
+    function handlePaste(event: globalThis.ClipboardEvent) {
+      if (isSaving) return
+      if (!pasteAssetImageFromLibrary(pasteTarget, event.clipboardData)) return
+      event.preventDefault()
+    }
+
+    window.addEventListener('paste', handlePaste)
+
+    return () => window.removeEventListener('paste', handlePaste)
+  }, [activeView, bootstrap, isSaving, pasteAssetImageFromLibrary, selectedLibraryAsset])
 
   function addAssetLayer(asset: SealAssetVersion | null, placement: SealLayer['placement'] = 'normal') {
     if (!asset) return
@@ -579,9 +682,9 @@ export default function App() {
         </nav>
         <AppSwitchMenu options={APP_SWITCH_OPTIONS} collapsed={sidebarCollapsed} />
         <div className="sidebar-footer">
-          <div>
+          <div title={bootstrap.currentUser.username}>
             <strong>{bootstrap.currentUser.displayName || bootstrap.currentUser.username}</strong>
-            <span>{bootstrap.currentUser.username}</span>
+            <span>{permissionSummary(bootstrap.currentUser)}</span>
           </div>
           <IconButton label="退出到登录页" icon={<LogOut size={15} />} light={false} onClick={() => { window.location.href = '/login' }} />
         </div>
@@ -847,14 +950,14 @@ export default function App() {
                   <span className="muted">公共印章由管理员维护，签名由本人维护。</span>
                 </div>
               </div>
-              <label>
+              <label className="asset-upload__field">
                 素材类型
                 <select value={assetKind} onChange={(event) => setAssetKind(event.target.value as SealAssetVersion['kind'])}>
                   <option value="stamp">公共印章</option>
                   <option value="signature">我的签名</option>
                 </select>
               </label>
-              <label>
+              <label className="asset-upload__field">
                 素材名称
                 <input
                   disabled={assetKind === 'stamp' && !bootstrap.currentUser.isPlatformAdmin}
@@ -866,24 +969,60 @@ export default function App() {
               {assetKind === 'stamp' && !bootstrap.currentUser.isPlatformAdmin ? (
                 <p className="permission-note">公共印章只能由管理员添加、编辑和删除。</p>
               ) : (
-                <label className="upload-button">
-                  <Upload size={14} />
-                  选择 PNG/JPEG
-                  <input accept="image/png,image/jpeg" type="file" onChange={(event) => void submitAsset(fileFromInput(event))} />
-                </label>
+                <div className="asset-file-field">
+                  <label className="upload-button upload-button--full">
+                    <Upload size={14} />
+                    上传图片
+                    <input
+                      accept="image/png,image/jpeg"
+                      aria-label={assetKind === 'stamp' ? '上传公共印章图片' : '上传签名图片'}
+                      type="file"
+                      onChange={(event) => void submitAsset(fileFromInput(event))}
+                    />
+                  </label>
+                  <span>支持 PNG、JPG、JPEG。上传后会生成新的素材版本。</span>
+                </div>
               )}
             </form>
             <section className="asset-list-panel panel">
               <div className="panel-heading">
                 <div>
                   <h2>素材管理</h2>
-                  <span className="muted">删除会停止新用印使用；历史归档仍保留调用版本。</span>
+                  <span className="muted">删除或替换会停止旧版本继续用印；历史归档仍保留调用版本。</span>
                 </div>
               </div>
               <div className="asset-list">
-              {assets.map((asset) => (
-                <article className={asset.enabled ? 'asset-card' : 'asset-card asset-card--disabled'} key={asset.id}>
-                  <img alt={asset.name} src={`/seal/api/assets/${asset.id}/image`} />
+              {libraryAssets.length === 0 ? (
+                <p className="asset-list-empty">暂无可用素材。</p>
+              ) : null}
+              {libraryAssets.map((asset) => {
+                const canManageCurrentAsset = canManageAsset(asset, bootstrap.currentUser)
+                const isSelectedAsset = selectedLibraryAssetId === asset.id
+
+                return (
+                <article
+                  aria-label={`${asset.name} 素材卡片`}
+                  className={[
+                    asset.enabled ? 'asset-card' : 'asset-card asset-card--disabled',
+                    isSelectedAsset ? 'asset-card--selected' : '',
+                  ].filter(Boolean).join(' ')}
+                  key={asset.id}
+                  tabIndex={0}
+                  onClick={() => setSelectedLibraryAssetId(asset.id)}
+                  onFocus={() => setSelectedLibraryAssetId(asset.id)}
+                  onPaste={(event) => {
+                    if (!pasteAssetImageFromLibrary(asset, event.clipboardData)) return
+                    event.preventDefault()
+                  }}
+                >
+                  {asset.enabled ? (
+                    <img alt={asset.name} src={assetImageUrl(asset.id)} />
+                  ) : (
+                    <div aria-label={`${asset.name} 图片已删除`} className="asset-card__image-empty">
+                      <Upload size={16} />
+                      <span>粘贴新图片</span>
+                    </div>
+                  )}
                   <div className="asset-card__body">
                     {editingAssetId === asset.id ? (
                       <form
@@ -913,54 +1052,61 @@ export default function App() {
                       <>
                         <strong>{asset.name}</strong>
                         <span>
-                          {assetTypeLabel(asset)} · {asset.enabled ? '启用' : '已删除'} · 版本 {asset.id.slice(-6)}
+                          {assetTypeLabel(asset)} · {asset.enabled ? '启用' : '图片已删除'} · 版本 {asset.id.slice(-6)}
+                        </span>
+                        <span className="asset-card__hint">
+                          {isSelectedAsset ? '已选中，可直接粘贴新图片' : '点击选中后可粘贴新图片'}
                         </span>
                       </>
                     )}
                   </div>
                   <div className="asset-card__actions">
-                    {canManageAsset(asset, bootstrap.currentUser) ? (
-                      asset.enabled ? (
-                        <>
-                          <button
-                            aria-label={`编辑 ${asset.name}`}
-                            className="asset-action-button"
-                            disabled={isSaving || editingAssetId === asset.id}
-                            type="button"
-                            onClick={() => startEditingAsset(asset)}
-                          >
-                            <Pencil size={13} />
-                            <span>编辑</span>
+                    {canManageCurrentAsset ? (
+                      <>
+                        <button
+                          aria-label={`编辑 ${asset.name}`}
+                          className="asset-action-button"
+                          disabled={isSaving || editingAssetId === asset.id}
+                          type="button"
+                          onClick={() => startEditingAsset(asset)}
+                        >
+                          <Pencil size={13} />
+                          <span>编辑</span>
                           </button>
+                        <label
+                          aria-label={`替换 ${asset.name} 图片`}
+                          className={isSaving ? 'asset-action-button asset-action-button--disabled' : 'asset-action-button'}
+                        >
+                          <Upload size={13} />
+                          <span>{asset.enabled ? '替换图片' : '上传图片'}</span>
+                          <input
+                            accept="image/png,image/jpeg"
+                            aria-label={`替换 ${asset.name} 图片文件`}
+                            disabled={isSaving}
+                            type="file"
+                            onChange={(event) => void replaceAssetImageFromLibrary(asset, fileFromInput(event))}
+                          />
+                        </label>
+                        {asset.enabled ? (
                           <button
-                            aria-label={`删除 ${asset.name}`}
+                            aria-label={`删除 ${asset.name} 图片`}
                             className="asset-action-button asset-action-button--danger"
                             disabled={isSaving}
                             type="button"
                             onClick={() => void deleteAssetFromLibrary(asset)}
                           >
                             <Trash2 size={13} />
-                            <span>删除</span>
+                            <span>删除图片</span>
                           </button>
-                        </>
-                      ) : (
-                        <button
-                          aria-label={`恢复 ${asset.name}`}
-                          className="asset-action-button"
-                          disabled={isSaving}
-                          type="button"
-                          onClick={() => void restoreAsset(asset)}
-                        >
-                          <Plus size={13} />
-                          <span>恢复</span>
-                        </button>
-                      )
+                        ) : null}
+                      </>
                     ) : (
                       <span className="asset-card__locked">仅管理员可管理</span>
                     )}
                   </div>
                 </article>
-              ))}
+                )
+              })}
               </div>
             </section>
           </section>

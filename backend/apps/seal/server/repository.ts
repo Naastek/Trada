@@ -34,6 +34,7 @@ export interface Repository {
   setLayers(caseId: string, layers: SealLayer[], actor: SealActor): SealCaseRecord
   finalizeCase(caseId: string, archivedPdfPath: string, actor: SealActor): SealCaseRecord
   createAsset(input: CreateAssetInput, actor: SealActor): Promise<SealAssetVersion>
+  replaceAssetImage(id: string, input: StoredFileInput, actor: SealActor): Promise<SealAssetVersion>
   listAssets(actor: SealActor): SealAssetVersion[]
   setAssetEnabled(id: string, enabled: boolean, actor: SealActor): SealAssetVersion
   updateAsset(id: string, input: UpdateAssetInput, actor: SealActor): SealAssetVersion
@@ -312,6 +313,31 @@ function assertCanMaintainAsset(asset: SealAssetVersion, actor: SealActor) {
   }
   if (asset.kind === 'signature' && asset.ownerAuthUserId !== actor.authUserId) {
     throw new HttpError(403, '无权维护其他用户的签名')
+  }
+}
+
+function assertSupportedAssetImage(input: StoredFileInput) {
+  const extension = extname(input.originalName).toLowerCase()
+  const mimeType = input.mimeType.toLowerCase()
+  const isSupportedMime = mimeType === 'image/png' || mimeType === 'image/jpeg'
+  const isSupportedExtension = extension === '.png' || extension === '.jpg' || extension === '.jpeg'
+
+  if (!isSupportedMime && !isSupportedExtension) {
+    throw new HttpError(400, '素材图片仅支持 PNG 或 JPEG')
+  }
+}
+
+async function normalizeAssetImage(input: StoredFileInput) {
+  assertSupportedAssetImage(input)
+
+  const png = await sharp(input.buffer).rotate().png().toBuffer()
+  const metadata = await sharp(png).metadata()
+
+  return {
+    imageHash: createHash('sha256').update(png).digest('hex'),
+    png,
+    widthPx: metadata.width ?? 0,
+    heightPx: metadata.height ?? 0,
   }
 }
 
@@ -671,17 +697,14 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
         throw new HttpError(400, '签名名称不能为空')
       }
 
-      const image = sharp(input.buffer).rotate()
-      const metadata = await image.metadata()
-      const png = await image.png().toBuffer()
-      const imageHash = createHash('sha256').update(png).digest('hex')
+      const image = await normalizeAssetImage(input)
       const id = createId('asset-version')
       const assetId = createId('asset')
       const path = storagePath('assets', `${id}.png`)
       const timestamp = nowIso()
 
       await mkdir(dirname(path), { recursive: true })
-      await writeFile(path, png)
+      await writeFile(path, image.png)
       db.prepare(
         `insert into seal_asset_versions(
            id, asset_id, kind, name, owner_auth_user_id, image_path, image_hash, width_px, height_px, enabled, created_at
@@ -693,14 +716,57 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
         input.name.trim(),
         input.kind === 'signature' ? actor.authUserId : '',
         path,
-        imageHash,
-        metadata.width ?? 0,
-        metadata.height ?? 0,
+        image.imageHash,
+        image.widthPx,
+        image.heightPx,
         timestamp,
       )
 
       const asset = this.listAssetVersions([id])[0]
       recordAuditLog('', actor, 'asset_created', { kind: asset.kind, name: asset.name })
+
+      return asset
+    },
+    async replaceAssetImage(id, input, actor) {
+      const existing = this.listAssetVersions([id])[0]
+      if (!existing) {
+        throw new HttpError(404, '印章或签名不存在')
+      }
+      assertCanMaintainAsset(existing, actor)
+
+      const image = await normalizeAssetImage(input)
+      const nextId = createId('asset-version')
+      const path = storagePath('assets', `${nextId}.png`)
+      const timestamp = nowIso()
+
+      await mkdir(dirname(path), { recursive: true })
+      await writeFile(path, image.png)
+      db.prepare('update seal_asset_versions set enabled = 0 where id = ?').run(id)
+      db.prepare(
+        `insert into seal_asset_versions(
+           id, asset_id, kind, name, owner_auth_user_id, image_path, image_hash, width_px, height_px, enabled, created_at
+         ) values(?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+      ).run(
+        nextId,
+        existing.assetId,
+        existing.kind,
+        existing.name,
+        existing.ownerAuthUserId,
+        path,
+        image.imageHash,
+        image.widthPx,
+        image.heightPx,
+        timestamp,
+      )
+
+      const asset = this.listAssetVersions([nextId])[0]
+      recordAuditLog('', actor, 'asset_image_replaced', {
+        assetId: existing.assetId,
+        kind: existing.kind,
+        name: existing.name,
+        nextVersionId: asset.id,
+        previousVersionId: existing.id,
+      })
 
       return asset
     },

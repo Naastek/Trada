@@ -255,7 +255,7 @@ describe('Seal workspace', () => {
     expect(await screen.findByText('尚未上传 OA 截图')).toBeInTheDocument()
   })
 
-  it('lets admins rename and delete stamp assets from the library', async () => {
+  it('lets admins rename, delete image, and paste a replacement for stamp assets', async () => {
     const renamedAsset = {
       ...bootstrap.assets[0],
       name: '合同章 A',
@@ -263,6 +263,12 @@ describe('Seal workspace', () => {
     const deletedAsset = {
       ...renamedAsset,
       enabled: false,
+    }
+    const replacementAsset = {
+      ...renamedAsset,
+      id: 'asset-version-stamp-replacement',
+      imageHash: 'hash-stamp-replacement',
+      createdAt: '2026-06-18T00:01:00.000Z',
     }
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = String(input)
@@ -274,6 +280,9 @@ describe('Seal workspace', () => {
       }
       if (path.endsWith('/api/assets/asset-version-stamp') && init?.method === 'DELETE') {
         return jsonResponse({ asset: deletedAsset })
+      }
+      if (path.endsWith('/api/assets/asset-version-stamp/replacement') && init?.method === 'POST') {
+        return jsonResponse({ asset: replacementAsset })
       }
 
       return jsonResponse({ message: 'unexpected request' }, 500)
@@ -296,14 +305,36 @@ describe('Seal workspace', () => {
     )
     expect(await screen.findByText('合同章 A')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: '删除 合同章 A' }))
+    fireEvent.click(screen.getByLabelText('合同章 A 素材卡片'))
+    fireEvent.click(screen.getByRole('button', { name: '删除 合同章 A 图片' }))
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
         '/seal/api/assets/asset-version-stamp',
         expect.objectContaining({ method: 'DELETE' }),
       ),
     )
-    expect(await screen.findByText(/已删除/)).toBeInTheDocument()
+    expect(await screen.findByText(/图片已删除/)).toBeInTheDocument()
+    expect(screen.getByText('粘贴新图片')).toBeInTheDocument()
+
+    fireEvent.paste(screen.getByLabelText('合同章 A 素材卡片'), {
+      clipboardData: {
+        items: [
+          {
+            getAsFile: () => new File(['replacement'], 'replacement.png', { type: 'image/png' }),
+            kind: 'file',
+            type: 'image/png',
+          },
+        ],
+      },
+    })
+
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/seal/api/assets/asset-version-stamp/replacement',
+        expect.objectContaining({ method: 'POST', body: expect.any(FormData) }),
+      ),
+    )
+    expect(within(screen.getByLabelText('合同章 A 素材卡片')).getByText(/启用/)).toBeInTheDocument()
   })
 
   it('blocks public stamp upload controls for non-admin users', async () => {
@@ -325,7 +356,7 @@ describe('Seal workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: '印章库' }))
 
     expect(await screen.findByText('公共印章只能由管理员添加、编辑和删除。')).toBeInTheDocument()
-    expect(screen.queryByText('选择 PNG/JPEG')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '上传公共印章图片' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '编辑 合同专用章' })).not.toBeInTheDocument()
     expect(screen.getByText('仅管理员可管理')).toBeInTheDocument()
   })

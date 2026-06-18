@@ -276,10 +276,25 @@ describe('Seal API', () => {
     const deleted = await agent.delete(`/api/assets/${assetId}`).expect(200)
     expect(deleted.body.asset.enabled).toBe(false)
     expect(repository.listAssetVersions([assetId])[0]).toEqual(expect.objectContaining({ enabled: false, name: '合同专用章 A' }))
+
+    const replacement = await agent
+      .post(`/api/assets/${assetId}/replacement`)
+      .attach('file', pngBytes, {
+        contentType: 'image/png',
+        filename: 'replacement.png',
+      })
+      .expect(200)
+
+    expect(replacement.body.asset.id).not.toBe(assetId)
+    expect(replacement.body.asset.assetId).toBe(created.body.asset.assetId)
+    expect(replacement.body.asset.enabled).toBe(true)
+    expect(replacement.body.asset.name).toBe('合同专用章 A')
+    expect(repository.listAssetVersions([assetId])[0]).toEqual(expect.objectContaining({ enabled: false, name: '合同专用章 A' }))
     expect(repository.listAuditLogs()).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ action: 'asset_updated', actorAuthUserId: 'auth-admin' }),
         expect.objectContaining({ action: 'asset_deleted', actorAuthUserId: 'auth-admin' }),
+        expect.objectContaining({ action: 'asset_image_replaced', actorAuthUserId: 'auth-admin' }),
       ]),
     )
   })
