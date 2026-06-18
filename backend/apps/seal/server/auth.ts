@@ -91,6 +91,7 @@ export async function attachActor(
     username: profile.username,
     displayName: access.displayName?.trim() || profile.displayName,
     isPlatformAdmin: access.isPlatformAdmin,
+    roleLabel: access.roleLabel,
   }
   request.permissionDebug = access.permissionDebug ?? null
 }
