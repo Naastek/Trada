@@ -21,6 +21,26 @@ vi.mock('./components/PdfWorkspace', () => ({
   ),
 }))
 
+vi.mock('@trada/ui/authScreens', async () => {
+  const actual = await vi.importActual<typeof import('@trada/ui/authScreens')>('@trada/ui/authScreens')
+
+  return {
+    ...actual,
+    PassAuthRedirectScreen: ({ eyebrow, module }: { eyebrow: string; module: 'formdesk' | 'stoka' | 'seal' }) => (
+      <main className="login-shell">
+        <section className="login-panel" aria-labelledby="passauth-login-title">
+          <div>
+            <p className="eyebrow">{eyebrow}</p>
+            <h1 id="passauth-login-title">PassAuth 登录</h1>
+          </div>
+          <p className="summary-copy">正在打开统一账号入口。</p>
+          <a href={`/login?next=/${module}/`}>使用 PassAuth 登录</a>
+        </section>
+      </main>
+    ),
+  }
+})
+
 import App from './App'
 import type { BootstrapPayload } from './api/client'
 
@@ -174,6 +194,38 @@ describe('Seal workspace', () => {
     expect(footer).not.toBeNull()
     expect(within(footer as HTMLElement).getByText('用印管理员')).toBeInTheDocument()
     expect(within(footer as HTMLElement).queryByText('平台管理员 · 公共印章维护')).not.toBeInTheDocument()
+  })
+
+  it('routes unauthenticated users to PassAuth instead of showing the Seal blocked page', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).endsWith('/api/bootstrap')) {
+        return jsonResponse({ message: '请先登录 PassAuth' }, 401)
+      }
+
+      return jsonResponse({ message: 'unexpected request' }, 500)
+    }))
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: 'PassAuth 登录' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '使用 PassAuth 登录' })).toHaveAttribute('href', '/login?next=/seal/')
+    expect(screen.queryByRole('heading', { name: 'Seal 无法打开' })).not.toBeInTheDocument()
+  })
+
+  it('keeps module access failures on the Seal blocked page', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).endsWith('/api/bootstrap')) {
+        return jsonResponse({ message: '没有 Seal 模块访问权限' }, 403)
+      }
+
+      return jsonResponse({ message: 'unexpected request' }, 500)
+    }))
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: 'Seal 无法打开' })).toBeInTheDocument()
+    expect(screen.getByText('没有 Seal 模块访问权限')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '使用 PassAuth 登录' })).not.toBeInTheDocument()
   })
 
   it('supports paste upload for OA approval screenshots and keeps click upload', async () => {

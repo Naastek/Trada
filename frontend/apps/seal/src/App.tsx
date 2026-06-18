@@ -29,6 +29,7 @@ import {
   X,
 } from 'lucide-react'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
+import { AccessDeniedScreen as SharedAccessDeniedScreen, PassAuthRedirectScreen as SharedPassAuthRedirectScreen } from '@trada/ui/authScreens'
 import { Button, IconButton, TextAction, TextActionLink } from '@trada/ui/controls'
 import { AppSwitchMenu, SidebarCollapseButton } from '@trada/ui/shell'
 
@@ -228,6 +229,18 @@ function permissionSummary(currentUser: BootstrapPayload['currentUser']) {
   return currentUser.isPlatformAdmin ? '平台管理员 · 公共印章维护' : 'Seal 用户 · 签名维护'
 }
 
+function requiresPassAuthLogin(message: string) {
+  return message.includes('请先登录 PassAuth') || message.includes('登录已过期')
+}
+
+function PassAuthRedirectPage() {
+  return <SharedPassAuthRedirectScreen eyebrow="用印归档" module="seal" />
+}
+
+function AccessDeniedPage({ message }: { message: string }) {
+  return <SharedAccessDeniedScreen eyebrow="用印归档" heading="Seal 无法打开" message={message} />
+}
+
 function viewLabel(view: ViewKey) {
   return SEAL_NAV_ITEMS.find((item) => item.view === view)?.label ?? '工作台'
 }
@@ -312,6 +325,7 @@ export default function App() {
   const [error, setError] = useState('')
   const [isNewDraftMode, setIsNewDraftMode] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
+  const [needsLogin, setNeedsLogin] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const [layers, setLayers] = useState<SealLayer[]>([])
   const [newFolderName, setNewFolderName] = useState('')
@@ -377,8 +391,13 @@ export default function App() {
     setError('')
     try {
       setBootstrap(await fetchBootstrap())
+      setNeedsLogin(false)
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : 'Seal 加载失败')
+      const message = loadError instanceof Error ? loadError.message : 'Seal 加载失败'
+      const loginRequired = requiresPassAuthLogin(message)
+      setBootstrap(null)
+      setNeedsLogin(loginRequired)
+      setError(loginRequired ? '' : message)
     } finally {
       setIsLoading(false)
     }
@@ -1059,18 +1078,12 @@ export default function App() {
     return <main className="loading-screen">Seal 正在加载...</main>
   }
 
+  if (needsLogin) {
+    return <PassAuthRedirectPage />
+  }
+
   if (!bootstrap) {
-    return (
-      <main className="login-shell">
-        <section className="login-panel">
-          <h1>Seal 无法打开</h1>
-          <p>{error || '请先登录 PassAuth 并确认 Seal 模块访问已开通。'}</p>
-          <Button variant="primary" onClick={() => { window.location.href = '/login?next=/seal/' }}>
-            前往登录
-          </Button>
-        </section>
-      </main>
-    )
+    return <AccessDeniedPage message={error || '请确认 Seal 模块访问已开通。'} />
   }
 
   const canMaintainStampLibrary = Boolean(bootstrap.currentUser.isPlatformAdmin)
