@@ -261,6 +261,8 @@ describe('Seal API', () => {
     const agent = request.agent(adminApp)
     const folder = await agent.post('/api/asset-folders').send({ name: '万汇公司' }).expect(201)
     expect(folder.body.folder).toEqual(expect.objectContaining({ name: '万汇公司' }))
+    const targetFolder = await agent.post('/api/asset-folders').send({ name: '亚太公司' }).expect(201)
+    expect(targetFolder.body.folder).toEqual(expect.objectContaining({ name: '亚太公司' }))
 
     const created = await agent
       .post('/api/assets')
@@ -283,6 +285,13 @@ describe('Seal API', () => {
     expect(renamed.body.asset.enabled).toBe(true)
     expect(renamed.body.asset.folderId).toBe(folder.body.folder.id)
 
+    const moved = await agent
+      .patch(`/api/assets/${assetId}`)
+      .send({ folderId: targetFolder.body.folder.id, name: '合同专用章 A' })
+      .expect(200)
+    expect(moved.body.asset.name).toBe('合同专用章 A')
+    expect(moved.body.asset.folderId).toBe(targetFolder.body.folder.id)
+
     const replacement = await agent
       .post(`/api/assets/${assetId}/replacement`)
       .attach('file', pngBytes, {
@@ -295,7 +304,7 @@ describe('Seal API', () => {
     expect(replacement.body.asset.assetId).toBe(created.body.asset.assetId)
     expect(replacement.body.asset.enabled).toBe(true)
     expect(replacement.body.asset.name).toBe('合同专用章 A')
-    expect(replacement.body.asset.folderId).toBe(folder.body.folder.id)
+    expect(replacement.body.asset.folderId).toBe(targetFolder.body.folder.id)
     expect(repository.listAssetVersions([assetId])[0]).toEqual(expect.objectContaining({ enabled: false, name: '合同专用章 A' }))
 
     const deleted = await agent.delete(`/api/assets/${replacement.body.asset.id}`).expect(200)

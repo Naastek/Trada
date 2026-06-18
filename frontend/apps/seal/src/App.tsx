@@ -221,6 +221,7 @@ export default function App() {
   const [assetDialog, setAssetDialog] = useState<'folder' | 'stamp' | ''>('')
   const [assetKind, setAssetKind] = useState<SealAssetVersion['kind']>('stamp')
   const [caseForm, setCaseForm] = useState({ sealReason: '' })
+  const [editingAssetFolderId, setEditingAssetFolderId] = useState('')
   const [editingAssetId, setEditingAssetId] = useState('')
   const [editingAssetName, setEditingAssetName] = useState('')
   const [error, setError] = useState('')
@@ -369,6 +370,7 @@ export default function App() {
   function startNewDraft() {
     setActiveCaseId('')
     setCaseForm({ sealReason: '' })
+    setEditingAssetFolderId('')
     setEditingAssetId('')
     setEditingAssetName('')
     setError('')
@@ -663,11 +665,12 @@ export default function App() {
   }
 
   function startEditingAsset(asset: SealAssetVersion) {
+    setEditingAssetFolderId(asset.folderId)
     setEditingAssetId(asset.id)
     setEditingAssetName(asset.name)
   }
 
-  async function saveAssetName(asset: SealAssetVersion) {
+  async function saveAssetMetadata(asset: SealAssetVersion) {
     const name = editingAssetName.trim()
     if (!name) {
       setError(asset.kind === 'stamp' ? '印章名称不能为空' : '签名名称不能为空')
@@ -676,8 +679,13 @@ export default function App() {
     setIsSaving(true)
     setError('')
     try {
-      const response = await updateAsset(asset.id, { name })
+      const response = await updateAsset(asset.id, { folderId: editingAssetFolderId, name })
       replaceAsset(response.asset)
+      if (response.asset.kind === 'stamp' && selectedStampFolderId !== ALL_STAMP_FOLDER_ID) {
+        setSelectedStampFolderId(response.asset.folderId || UNFILED_STAMP_FOLDER_ID)
+      }
+      setSelectedLibraryAssetId(response.asset.id)
+      setEditingAssetFolderId('')
       setEditingAssetId('')
       setEditingAssetName('')
     } catch (assetError) {
@@ -1308,7 +1316,7 @@ export default function App() {
 
         {activeView === 'assets' ? (
           <section className="assets-view">
-            <aside className="asset-folder-panel panel" aria-label="印章文件夹">
+            <section className="asset-folder-panel panel" aria-label="印章文件夹">
               <div className="panel-heading">
                 <div>
                   <h2>文件夹</h2>
@@ -1347,7 +1355,7 @@ export default function App() {
                   <strong>{stampFolderCounts.get(UNFILED_STAMP_FOLDER_ID) ?? 0}</strong>
                 </button>
               </div>
-            </aside>
+            </section>
             <section className="asset-list-panel panel">
               <div className="panel-heading">
                 <div>
@@ -1393,18 +1401,37 @@ export default function App() {
                         className="asset-edit-form"
                         onSubmit={(event) => {
                           event.preventDefault()
-                          void saveAssetName(asset)
+                          void saveAssetMetadata(asset)
                         }}
                       >
-                        <input
-                          aria-label={`编辑 ${asset.name} 名称`}
-                          value={editingAssetName}
-                          onChange={(event) => setEditingAssetName(event.target.value)}
-                        />
+                        <label>
+                          名称
+                          <input
+                            aria-label={`编辑 ${asset.name} 名称`}
+                            value={editingAssetName}
+                            onChange={(event) => setEditingAssetName(event.target.value)}
+                          />
+                        </label>
+                        {asset.kind === 'stamp' ? (
+                          <label>
+                            文件夹
+                            <select
+                              aria-label={`移动 ${asset.name} 到文件夹`}
+                              value={editingAssetFolderId}
+                              onChange={(event) => setEditingAssetFolderId(event.target.value)}
+                            >
+                              <option value="">未分类</option>
+                              {assetFolders.map((folder) => (
+                                <option key={folder.id} value={folder.id}>{folder.name}</option>
+                              ))}
+                            </select>
+                          </label>
+                        ) : null}
                         <Button disabled={isSaving} icon={<Save size={13} />} type="submit">保存</Button>
                         <Button
                           disabled={isSaving}
                           onClick={() => {
+                            setEditingAssetFolderId('')
                             setEditingAssetId('')
                             setEditingAssetName('')
                           }}
@@ -1435,7 +1462,7 @@ export default function App() {
                           onClick={() => startEditingAsset(asset)}
                         >
                           <Pencil size={13} />
-                          <span>编辑</span>
+                          <span>编辑/移动</span>
                         </button>
                         <label
                           aria-label={`替换 ${asset.name} 图片`}

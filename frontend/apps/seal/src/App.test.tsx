@@ -350,6 +350,10 @@ describe('Seal workspace', () => {
       imageHash: 'hash-yatai',
       createdAt: '2026-06-18T00:03:00.000Z',
     }
+    const movedStamp = {
+      ...bootstrap.assets[0],
+      folderId: createdFolder.id,
+    }
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = String(input)
       if (path.endsWith('/api/bootstrap')) {
@@ -360,6 +364,9 @@ describe('Seal workspace', () => {
       }
       if (path.endsWith('/api/assets') && init?.method === 'POST') {
         return jsonResponse({ asset: createdStamp }, 201)
+      }
+      if (path.endsWith('/api/assets/asset-version-stamp') && init?.method === 'PATCH') {
+        return jsonResponse({ asset: movedStamp })
       }
       if (path.endsWith('/api/assets/asset-version-stamp') && init?.method === 'DELETE') {
         return jsonResponse({ deletedAssetId: 'asset-stamp', deletedVersionIds: ['asset-version-stamp'] })
@@ -374,6 +381,8 @@ describe('Seal workspace', () => {
     await screen.findByRole('heading', { name: '客户年度采购协议' })
     fireEvent.click(screen.getByRole('button', { name: '印章库' }))
 
+    const assetsView = document.querySelector('.assets-view')
+    expect(assetsView?.firstElementChild).toHaveClass('asset-folder-panel')
     expect(await screen.findByRole('button', { name: '新增印章' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '新增文件夹' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '新建用印' })).not.toBeInTheDocument()
@@ -407,6 +416,20 @@ describe('Seal workspace', () => {
     expect(await screen.findByText('亚太合同章')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /万汇公司/ }))
+    fireEvent.click(screen.getByRole('button', { name: '编辑 合同专用章' }))
+    fireEvent.change(await screen.findByLabelText('移动 合同专用章 到文件夹'), { target: { value: 'folder-yatai' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/seal/api/assets/asset-version-stamp',
+        expect.objectContaining({
+          method: 'PATCH',
+          body: JSON.stringify({ folderId: 'folder-yatai', name: '合同专用章' }),
+        }),
+      ),
+    )
+    expect(await screen.findByText('合同专用章')).toBeInTheDocument()
+
     fireEvent.click(screen.getByRole('button', { name: '删除 合同专用章' }))
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
@@ -455,7 +478,7 @@ describe('Seal workspace', () => {
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
         '/seal/api/assets/asset-version-stamp',
-        expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ name: '合同章 A' }) }),
+        expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ folderId: 'folder-wanhui', name: '合同章 A' }) }),
       ),
     )
     expect(await screen.findByText('合同章 A')).toBeInTheDocument()

@@ -912,7 +912,6 @@ textarea {
 
 .assets-view {
   display: grid;
-  grid-template-columns: minmax(240px, 320px) minmax(0, 1fr);
   gap: 14px;
   align-items: start;
 }
@@ -922,16 +921,21 @@ textarea {
 }
 
 .asset-folder-list {
-  display: grid;
-  gap: 6px;
-  padding: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 10px 12px 12px;
+  scrollbar-width: thin;
 }
 
 .asset-folder-item {
+  flex: 0 0 auto;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
+  min-width: 118px;
   min-height: 34px;
   padding: 7px 9px;
   border: 1px solid transparent;
@@ -969,7 +973,7 @@ textarea {
 }
 
 .permission-note {
-  margin: 0;
+  margin: 0 12px 2px;
   padding: 9px 10px;
   border: 1px solid color-mix(in srgb, var(--color-brand) 18%, var(--color-border-medium));
   border-radius: 6px;
@@ -1113,9 +1117,28 @@ textarea {
 
 .asset-edit-form {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(160px, 1fr) minmax(140px, 180px) auto auto;
   align-items: center;
   gap: 6px;
+}
+
+.asset-edit-form label {
+  display: grid;
+  gap: 4px;
+  color: var(--color-text-muted);
+  font-size: 11px;
+  font-weight: 750;
+}
+
+.asset-edit-form input,
+.asset-edit-form select {
+  min-height: 30px;
+  border: 1px solid var(--color-border-medium);
+  border-radius: 6px;
+  background: #fffefa;
+  color: var(--color-text);
+  font: inherit;
+  font-size: 12px;
 }
 
 .asset-file-field {
@@ -1220,6 +1243,11 @@ textarea {
   .seal-workbench,
   .assets-view {
     grid-template-columns: 1fr;
+  }
+
+  .asset-edit-form {
+    grid-template-columns: 1fr;
+    align-items: stretch;
   }
 
   .asset-card {
