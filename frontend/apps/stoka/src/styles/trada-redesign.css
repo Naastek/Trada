@@ -3817,6 +3817,33 @@ textarea {
   margin: 10px 0 12px;
 }
 
+.plan-order-grain-control {
+  flex: 0 1 156px;
+}
+
+.plan-order-grain-control .segmented-control {
+  width: max-content;
+  max-width: 100%;
+  gap: 0;
+  overflow: hidden;
+  padding: 0;
+}
+
+.plan-order-grain-control .segmented-button {
+  min-width: 42px;
+  min-height: 34px;
+  border-radius: 0;
+  padding: 0 10px;
+}
+
+.plan-order-grain-control .segmented-control__option:first-child .segmented-button {
+  border-radius: 7px 0 0 7px;
+}
+
+.plan-order-grain-control .segmented-control__option:last-child .segmented-button {
+  border-radius: 0 7px 7px 0;
+}
+
 .plan-order-summary span {
   min-height: 30px;
   padding: 6px 10px;

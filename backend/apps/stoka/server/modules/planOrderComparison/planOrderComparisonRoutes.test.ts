@@ -145,6 +145,48 @@ describe('Stoka plan-order comparison routes', () => {
     })
   })
 
+  it('supports month aggregation for a three-month comparison range', async () => {
+    const { app } = await createTestApp()
+
+    const response = await request(app)
+      .get('/api/plan-order-comparison')
+      .query({
+        customerId: 'CUST-1',
+        from: '2026-06-01',
+        to: '2026-08-31',
+        grain: 'month',
+      })
+      .expect(200)
+
+    expect(response.body).toMatchObject({
+      customerId: 'CUST-1',
+      from: '2026-06-01',
+      to: '2026-08-31',
+      grain: 'month',
+    })
+    expect(response.body.periods).toEqual([
+      { key: '2026-06', label: '2026/06', start: '2026-06-01', end: '2026-06-30' },
+      { key: '2026-07', label: '2026/07', start: '2026-07-01', end: '2026-07-31' },
+      { key: '2026-08', label: '2026/08', start: '2026-08-01', end: '2026-08-31' },
+    ])
+  })
+
+  it('explains that long weekly ranges should use month aggregation', async () => {
+    const { app } = await createTestApp()
+
+    const response = await request(app)
+      .get('/api/plan-order-comparison')
+      .query({
+        customerId: 'CUST-1',
+        from: '2026-06-01',
+        to: '2026-08-31',
+        grain: 'week',
+      })
+      .expect(400)
+
+    expect(response.text).toContain('按周最多展示 13 个自然周；当前范围跨 14 周，请改用按月汇总或缩短日期。')
+  })
+
   it('rejects comparison reads outside the user customer scope', async () => {
     const { app, pool } = await createTestApp()
 

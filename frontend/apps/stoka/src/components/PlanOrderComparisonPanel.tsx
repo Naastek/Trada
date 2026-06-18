@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { requestJson } from '../api/client'
-import { DEFAULT_PLAN_MODEL, type PlanModel } from '../planModel'
+import { DEFAULT_PLAN_MODEL, PLAN_MODEL_LABELS, type PlanModel } from '../planModel'
 import type { Product, WarehouseRow } from '../types'
 import { displayDateRange, todayLocalDate, ton } from '../utils/format'
-import { DataTable, Field, FilterGrid, Panel, SelectField } from './Primitives'
+import { DataTable, Field, FilterGrid, Panel, SegmentedControl, SelectField } from './Primitives'
 
 type PlanOrderComparisonSummary = {
   plannedQtyTon: string
@@ -14,7 +14,7 @@ type PlanOrderComparisonSummary = {
   rowCount: number
 }
 
-type PlanOrderComparisonGrain = 'week' | 'day'
+type PlanOrderComparisonGrain = 'month' | 'week' | 'day'
 
 type PlanOrderComparisonStatus =
   | 'matched'
@@ -82,10 +82,19 @@ function currentMonthRange() {
   }
 }
 
-const GRAIN_OPTIONS: Array<{ value: PlanOrderComparisonGrain; label: string }> = [
-  { value: 'week', label: '按周' },
-  { value: 'day', label: '按日' },
+const DAY_MS = 86_400_000
+
+const GRAIN_OPTIONS: Array<{ value: PlanOrderComparisonGrain; label: string; description: string }> = [
+  { value: 'day', label: '日', description: '每日一列，适合日线性口径和短周期核对。' },
+  { value: 'week', label: '周', description: 'ISO 自然周一列，适合周线性口径。' },
+  { value: 'month', label: '月', description: '自然月一列，适合月初备齐口径和跨月范围。' },
 ]
+
+const GRAIN_LABELS: Record<PlanOrderComparisonGrain, string> = {
+  day: '按日汇总',
+  week: '按周汇总',
+  month: '按月汇总',
+}
 
 const STATUS_LABELS: Record<PlanOrderComparisonStatus, string> = {
   matched: '吻合',
@@ -107,6 +116,59 @@ const STATUS_TONES: Record<PlanOrderComparisonStatus, string> = {
 
 function productOptionLabel(product: Product) {
   return `${product.product_name}${product.product_code ? ` / ${product.product_code}` : ''}${product.specification ? ` / ${product.specification}` : ''}`
+}
+
+function preferredGrainForPlanModel(planModel: PlanModel): PlanOrderComparisonGrain {
+  if (planModel === 'month_start_full') return 'month'
+  if (planModel === 'daily_linear') return 'day'
+  return 'week'
+}
+
+function dateTime(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null
+  const time = Date.parse(`${value}T00:00:00.000Z`)
+  return Number.isFinite(time) ? time : null
+}
+
+function inclusiveDays(from: string, to: string) {
+  const start = dateTime(from)
+  const end = dateTime(to)
+  if (start === null || end === null || end < start) return null
+  return Math.floor((end - start) / DAY_MS) + 1
+}
+
+function startOfIsoWeekTime(value: string) {
+  const time = dateTime(value)
+  if (time === null) return null
+  const date = new Date(time)
+  const day = date.getUTCDay() || 7
+  date.setUTCDate(date.getUTCDate() - day + 1)
+  return date.getTime()
+}
+
+function inclusiveIsoWeeks(from: string, to: string) {
+  const start = startOfIsoWeekTime(from)
+  const end = dateTime(to)
+  if (start === null || end === null || end < start) return null
+  return Math.floor((end - start) / (DAY_MS * 7)) + 1
+}
+
+function isGrainAllowed(grain: PlanOrderComparisonGrain, from: string, to: string) {
+  if (grain === 'day') {
+    const days = inclusiveDays(from, to)
+    return days === null || days <= 92
+  }
+  if (grain === 'week') {
+    const weeks = inclusiveIsoWeeks(from, to)
+    return weeks === null || weeks <= 13
+  }
+  return true
+}
+
+function fallbackGrainForRange(preferred: PlanOrderComparisonGrain, from: string, to: string): PlanOrderComparisonGrain {
+  if (isGrainAllowed(preferred, from, to)) return preferred
+  if (isGrainAllowed('week', from, to)) return 'week'
+  return 'month'
 }
 
 function emptyCell(): PlanOrderComparisonCell {
@@ -147,13 +209,15 @@ export function PlanOrderComparisonPanel({
   const currentMonth = useMemo(() => currentMonthRange(), [])
   const [from, setFrom] = useState(currentMonth.from)
   const [to, setTo] = useState(currentMonth.to)
-  const [grain, setGrain] = useState<PlanOrderComparisonGrain>('week')
+  const [grain, setGrain] = useState<PlanOrderComparisonGrain>(() => preferredGrainForPlanModel(planModel))
   const [productId, setProductId] = useState('')
   const [warehouseId, setWarehouseId] = useState('')
   const [comparison, setComparison] = useState<PlanOrderComparisonResponse | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [expandedRowId, setExpandedRowId] = useState<string | null>(null)
+  const previousPlanModelRef = useRef(planModel)
+  const effectiveGrain = fallbackGrainForRange(grain, from, to)
 
   const productOptions = useMemo(
     () => products.map((product) => ({ value: product.id, label: productOptionLabel(product) })),
@@ -173,6 +237,19 @@ export function PlanOrderComparisonPanel({
   }, [warehouseId, warehouses])
 
   useEffect(() => {
+    setGrain((current) => {
+      const preferred = preferredGrainForPlanModel(planModel)
+      const next = previousPlanModelRef.current === planModel ? current : preferred
+      return fallbackGrainForRange(next, from, to)
+    })
+    previousPlanModelRef.current = planModel
+  }, [from, planModel, to])
+
+  useEffect(() => {
+    if (grain !== effectiveGrain) setGrain(effectiveGrain)
+  }, [effectiveGrain, grain])
+
+  useEffect(() => {
     setExpandedRowId(null)
     if (!customerId) {
       setComparison(null)
@@ -184,7 +261,7 @@ export function PlanOrderComparisonPanel({
     let cancelled = false
     setLoading(true)
     setError('')
-    const params = new URLSearchParams({ customerId, from, to, grain, planModel })
+    const params = new URLSearchParams({ customerId, from, to, grain: effectiveGrain, planModel })
     if (productId) params.set('productId', productId)
     if (warehouseId) params.set('warehouseId', warehouseId)
 
@@ -205,26 +282,28 @@ export function PlanOrderComparisonPanel({
     return () => {
       cancelled = true
     }
-  }, [customerId, from, grain, planModel, productId, to, warehouseId])
+  }, [customerId, effectiveGrain, from, planModel, productId, to, warehouseId])
 
   const tableRows = useMemo(() => buildComparisonRows(comparison), [comparison])
   const summary = comparison?.summary
   const panelHint = comparison
-    ? `${displayDateRange(comparison.from, comparison.to)} · ${comparison.grain === 'week' ? '周颗粒度' : '日颗粒度'} · ${comparison.planModelLabel}`
-    : `当前口径：${planModel}`
+    ? `${displayDateRange(comparison.from, comparison.to)} · 口径：${comparison.planModelLabel} · ${GRAIN_LABELS[comparison.grain]}`
+    : `口径：${PLAN_MODEL_LABELS[planModel]}`
 
   return (
     <Panel title="计划 vs 订单" hint={panelHint}>
       <FilterGrid>
         <Field label="开始日期" type="date" value={from} onChange={setFrom} />
         <Field label="结束日期" type="date" value={to} onChange={setTo} />
-        <SelectField
-          label="颗粒度"
-          value={grain}
-          onChange={(value) => setGrain(value === 'day' ? 'day' : 'week')}
-          options={GRAIN_OPTIONS}
-          emptyLabel="按周"
-        />
+        <div className="field plan-order-grain-control">
+          <span>汇总方式</span>
+          <SegmentedControl
+            label="汇总方式"
+            value={effectiveGrain}
+            options={GRAIN_OPTIONS}
+            onChange={(value) => setGrain(value as PlanOrderComparisonGrain)}
+          />
+        </div>
         <SelectField
           label="SKU"
           value={productId}

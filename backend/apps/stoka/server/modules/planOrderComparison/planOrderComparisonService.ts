@@ -9,7 +9,7 @@ import {
   type PlanSupplyInputRow,
 } from '../customerPlan/customerPlanService.js'
 
-type ComparisonGrain = 'week' | 'day'
+type ComparisonGrain = 'month' | 'week' | 'day'
 type ComparisonStatus = 'matched' | 'under_ordered' | 'over_ordered' | 'no_order' | 'unplanned_order' | 'empty'
 
 type ComparisonPeriod = {
@@ -80,21 +80,42 @@ function monthEnd(date: string) {
   return value.toISOString().slice(0, 10)
 }
 
+function addMonths(date: string, months: number) {
+  const value = new Date(`${monthStart(date)}T00:00:00.000Z`)
+  value.setUTCMonth(value.getUTCMonth() + months)
+  return value.toISOString().slice(0, 10)
+}
+
 function parseGrain(value: unknown): ComparisonGrain {
   if (value === undefined || value === null || value === '') return 'week'
-  if (value === 'week' || value === 'day') return value
-  badRequest('对比颗粒度只能是 week 或 day')
+  if (value === 'month' || value === 'week' || value === 'day') return value
+  badRequest('对比汇总方式只能是 month、week 或 day')
 }
 
 function comparisonPeriods(from: string, to: string, grain: ComparisonGrain): ComparisonPeriod[] {
   const totalDays = daysBetween(from, to)
   if (totalDays < 0) badRequest('结束日期不能早于开始日期')
   if (grain === 'day') {
-    if (totalDays > 91) badRequest('按日对比时间段不能超过 92 天')
+    if (totalDays > 91) badRequest(`按日最多展示 92 天；当前范围共 ${totalDays + 1} 天，请改用按周或按月汇总。`)
     return Array.from({ length: totalDays + 1 }, (_, index) => {
       const day = addDays(from, index)
       return { key: day, label: `${day.slice(5, 7)}/${day.slice(8, 10)}`, start: day, end: day }
     })
+  }
+
+  if (grain === 'month') {
+    const periods: ComparisonPeriod[] = []
+    for (let cursor = monthStart(from); cursor <= to; cursor = addMonths(cursor, 1)) {
+      const end = monthEnd(cursor)
+      periods.push({
+        key: cursor.slice(0, 7),
+        label: `${cursor.slice(0, 4)}/${cursor.slice(5, 7)}`,
+        start: cursor < from ? from : cursor,
+        end: end > to ? to : end,
+      })
+    }
+    if (periods.length > 24) badRequest(`按月最多展示 24 个月；当前范围跨 ${periods.length} 个月，请缩短日期。`)
+    return periods
   }
 
   const periods: ComparisonPeriod[] = []
@@ -108,7 +129,7 @@ function comparisonPeriods(from: string, to: string, grain: ComparisonGrain): Co
       end,
     })
   }
-  if (periods.length > 13) badRequest('按周对比时间段不能超过 13 周')
+  if (periods.length > 13) badRequest(`按周最多展示 13 个自然周；当前范围跨 ${periods.length} 周，请改用按月汇总或缩短日期。`)
   return periods
 }
 
