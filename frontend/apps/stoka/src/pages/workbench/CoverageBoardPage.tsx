@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react'
-import { BarChart3, ClipboardList, RefreshCw } from 'lucide-react'
+import { BarChart3, ClipboardList } from 'lucide-react'
 import { requestErrorMessage, requestJson } from '../../api/client'
 import { DrillDrawer } from '../../components/DrillDrawer'
 import { LensSwitch, type CoverageLens } from '../../components/LensSwitch'
-import { Button, DataTable, Field, FormulaValue, MatrixTable, Page, PageActions, Panel, SegmentedControl, Stack, TextAction } from '../../components/Primitives'
+import { Button, DataSyncStatus, DataTable, Field, FormulaValue, MatrixTable, Page, PageActions, Panel, SegmentedControl, Stack, TextAction } from '../../components/Primitives'
 import { EmptyState, ErrorState, Skeleton } from '../../components/states'
+import { useAutoDataSync } from '../../hooks/useAutoDataSync'
 import { useApi } from '../../hooks/useApi'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
 import { alertTypeLabel, displayDate, displayDateRange, n, todayLocalDate, ton } from '../../utils/format'
@@ -222,8 +223,13 @@ export function CoverageBoardPage({
   const url = periodMode === 'custom'
     ? `/api/coverage/overview?lens=${lens}&period=custom&from=${customFrom}&to=${customTo}&planModel=${planModel}`
     : `/api/coverage/overview?lens=${lens}&planModel=${planModel}`
-  const { data, loading, error, reload } = useApi<CoverageOverviewResponse>(url, emptyOverview)
-  const { data: shortageWorklist, error: shortageError } = useApi<ShortageWorklistResponse>(`/api/shortage-worklist?planModel=${planModel}`, emptyWorklist)
+  const { data, loading, error, reload, lastSyncedAt } = useApi<CoverageOverviewResponse>(url, emptyOverview)
+  const {
+    data: shortageWorklist,
+    loading: shortageLoading,
+    error: shortageError,
+    reload: reloadShortageWorklist,
+  } = useApi<ShortageWorklistResponse>(`/api/shortage-worklist?planModel=${planModel}`, emptyWorklist)
   const periods = data.periods ?? emptyOverview.periods
   const overviewRows = data.rows ?? emptyOverview.rows
   const hasOverviewRows = overviewRows.length > 0
@@ -292,9 +298,9 @@ export function CoverageBoardPage({
     return '当前周期没有需求，也没有待补缺口或未处理预警。'
   })()
 
-  async function refreshOverview() {
-    await reload()
-  }
+  useAutoDataSync(async () => {
+    await Promise.all([reload(), reloadShortageWorklist()])
+  })
 
   async function openCell(row: CoverageOverviewRow, cell: CoverageCell) {
     setSelected({ row, cell })
@@ -414,9 +420,14 @@ export function CoverageBoardPage({
       title="供货总览"
       description="先看当前周期缺口、补货截止和预警，再下钻到客户、SKU、仓库和周期明细。"
       action={(
-        <Button disabled={loading} icon={<RefreshCw size={15} />} variant="primary" onClick={() => void refreshOverview()}>
-          刷新
-        </Button>
+        <DataSyncStatus
+          error={error || shortageError}
+          lastSyncedAt={lastSyncedAt}
+          loading={loading || shortageLoading}
+          onRetry={() => {
+            void Promise.all([reload(), reloadShortageWorklist()])
+          }}
+        />
       )}
     >
       <Stack>

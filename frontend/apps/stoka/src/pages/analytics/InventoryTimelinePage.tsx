@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState, type MouseEvent } from 'react'
-import { RefreshCw } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState, type MouseEvent } from 'react'
 import { requestJson } from '../../api/client'
 import { AppData } from '../../types'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
 import { activeProducts, activeWarehouses, displayDate, n, productName, todayLocalDate, ton, warehouseName } from '../../utils/format'
-import { Button, DataTable, Field, FilterGrid, Message, Page, Panel, SegmentedControl, SelectField, Stack, StatGrid } from '../../components/Primitives'
+import { DataSyncStatus, DataTable, Field, FilterGrid, Message, Page, Panel, SegmentedControl, SelectField, Stack, StatGrid } from '../../components/Primitives'
+import { useAutoDataSync } from '../../hooks/useAutoDataSync'
 import type { CoverageContext } from '../workbench/CoverageBoardPage'
 
 type TrendPoint = {
@@ -230,6 +230,9 @@ export function InventoryTimelinePage({ data, initialContext, planModel = DEFAUL
   const [trendTableMode, setTrendTableMode] = useState<TrendTableMode>('day')
   const [activePointIndex, setActivePointIndex] = useState<number | null>(null)
   const [message, setMessage] = useState('')
+  const [syncError, setSyncError] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null)
   const productOptions = activeProducts(data)
   const warehouseOptions = activeWarehouses(data)
   const chartScale = useMemo(() => {
@@ -357,17 +360,27 @@ export function InventoryTimelinePage({ data, initialContext, planModel = DEFAUL
     setActivePointIndex(nearestIndex)
   }
 
-  async function loadTrend() {
-    if (!productId || !from || !to) return
+  const loadTrend = useCallback(async () => {
+    if (!productId || !from || !to) {
+      setLoading(false)
+      return
+    }
+    setLoading(true)
     setMessage('')
+    setSyncError('')
     try {
       const params = new URLSearchParams({ productId, from, to, planModel })
       if (warehouseId) params.set('warehouseId', warehouseId)
       setTrend(await requestJson<TrendResponse>(`/api/inspection/sku-trend?${params}`))
+      setLastSyncedAt(new Date())
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : '趋势加载失败')
+      const nextMessage = error instanceof Error ? error.message : '趋势加载失败'
+      setMessage(nextMessage)
+      setSyncError(nextMessage)
+    } finally {
+      setLoading(false)
     }
-  }
+  }, [from, planModel, productId, to, warehouseId])
 
   useEffect(() => {
     if (!productId && defaultProductId) setProductId(defaultProductId)
@@ -375,8 +388,9 @@ export function InventoryTimelinePage({ data, initialContext, planModel = DEFAUL
 
   useEffect(() => {
     void loadTrend()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [productId, warehouseId, from, to, planModel])
+  }, [loadTrend])
+
+  useAutoDataSync(loadTrend, { enabled: Boolean(productId && from && to) })
 
   useEffect(() => {
     setWarehouseId(initialContext.warehouseId ?? '')
@@ -412,7 +426,14 @@ export function InventoryTimelinePage({ data, initialContext, planModel = DEFAUL
     <Page
       title="库存走势"
       description="从单 SKU 视角解释订单、计划、入仓和预测库存余量，定位断货窗口。"
-      action={<Button icon={<RefreshCw size={15} />} onClick={() => void loadTrend()}>刷新</Button>}
+      action={(
+        <DataSyncStatus
+          error={syncError}
+          lastSyncedAt={lastSyncedAt}
+          loading={loading}
+          onRetry={() => void loadTrend()}
+        />
+      )}
     >
       <Stack>
         <Message value={message} />

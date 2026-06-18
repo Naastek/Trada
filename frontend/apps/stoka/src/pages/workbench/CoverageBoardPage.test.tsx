@@ -149,6 +149,21 @@ describe('CoverageBoardPage', () => {
     expect(cssRule('.supply-status--ok')).toContain('border-color: color-mix(in srgb, var(--color-ok) 22%, var(--color-border-panel));')
   })
 
+  it('uses sync status instead of the page refresh button', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+      if (url.includes('/api/coverage/overview')) return jsonResponse(overviewResponse)
+      if (url.includes('/api/shortage-worklist')) return jsonResponse({ rows: [] })
+      return jsonResponse({})
+    })
+
+    render(<CoverageBoardPage onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
+
+    expect(await screen.findByRole('table', { name: '供货矩阵' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '刷新' })).not.toBeInTheDocument()
+    expect(screen.getByRole('status', { name: '数据同步状态' })).toHaveTextContent('已同步')
+  })
+
   it('turns supply risks into an action summary before the worklist', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)

@@ -186,6 +186,22 @@ describe('FullMatrixPage', () => {
     vi.restoreAllMocks()
   })
 
+  it('uses sync status instead of the page refresh button', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(matrixResponse))
+
+    render(
+      <FullMatrixPage
+        data={data}
+        onOpenShortage={vi.fn()}
+        onOpenTrend={vi.fn()}
+      />,
+    )
+
+    expect(await screen.findByRole('table', { name: '全盘透视矩阵' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '刷新' })).not.toBeInTheDocument()
+    expect(screen.getByRole('status', { name: '数据同步状态' })).toHaveTextContent('已同步')
+  })
+
   it('keeps period status chips centered inside their background pills', () => {
     const periodHeaderRule = lastCssRule('.full-matrix-table thead th.full-matrix-period-heading,\n.full-matrix-table thead th.full-matrix-period-status')
     const identityHeaderRule = lastCssRule('.full-matrix-table thead th.full-matrix-sticky--identity')

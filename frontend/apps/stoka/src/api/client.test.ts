@@ -110,3 +110,50 @@ describe('downloadXlsx', () => {
     })
   })
 })
+
+describe('requestJson data change events', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    vi.resetModules()
+  })
+
+  it('emits a Stoka data changed event for successful mutating calculation responses', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({
+      row: { id: 'INV-001' },
+      calculation: { calculationRunId: 'RUN-123' },
+    }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    const events: CustomEvent[] = []
+    const { requestJson, STOKA_DATA_CHANGED_EVENT } = await import('./client')
+    window.addEventListener(STOKA_DATA_CHANGED_EVENT, (event) => events.push(event as CustomEvent))
+
+    await requestJson('/api/inventories', { method: 'POST', body: JSON.stringify({}) })
+
+    expect(events).toHaveLength(1)
+    expect(events[0].detail).toMatchObject({ calculationRunId: 'RUN-123' })
+    expect(events[0].detail.changedAt).toEqual(expect.any(String))
+  })
+
+  it('does not emit data changed events for GET responses or import previews', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({
+      calculation: { calculationRunId: 'RUN-IGNORED' },
+      rows: [],
+    }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    const events: CustomEvent[] = []
+    const { requestJson, STOKA_DATA_CHANGED_EVENT } = await import('./client')
+    window.addEventListener(STOKA_DATA_CHANGED_EVENT, (event) => events.push(event as CustomEvent))
+
+    await requestJson('/api/coverage/overview')
+    await requestJson('/api/inventories/import/preview', { method: 'POST', body: new FormData() })
+
+    expect(events).toHaveLength(0)
+  })
+})

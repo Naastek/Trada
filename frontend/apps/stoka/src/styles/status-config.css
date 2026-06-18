@@ -234,7 +234,7 @@
 
 .plan-order-order-button:hover,
 .plan-order-order-button--active {
-  border-color: rgba(28, 74, 63, 0.28);
+  border-color: color-mix(in srgb, var(--color-brand) 28%, transparent);
   background: var(--color-brand-soft);
   color: var(--color-brand-strong);
 }

@@ -439,24 +439,27 @@ export function PlanOrderComparisonPanel({
             <span>{selectedDetailRow.cell.orders.length} 笔订单</span>
           </div>
           <div className="plan-order-detail-panel__table-wrap">
-            <table className="plan-order-detail-table">
-              <thead>
-                <tr>
-                  <th scope="col">提货日期</th>
-                  <th scope="col">客户</th>
-                  <th scope="col">订单量</th>
-                </tr>
-              </thead>
-              <tbody>
-                {selectedDetailRow.cell.orders.map((order) => (
-                  <tr key={order.id}>
-                    <td>{displayDate(order.outboundDate)}</td>
-                    <td>{order.customerName || order.customerId}</td>
-                    <td>{ton(order.qtyTon)} 吨</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <DataTable
+              ariaLabel="订单量明细"
+              columns={[
+                {
+                  key: 'outboundDate',
+                  title: '提货日期',
+                  render: (order) => displayDate(String(order.outboundDate)),
+                },
+                {
+                  key: 'customer',
+                  title: '客户',
+                  render: (order) => String(order.customerName || order.customerId),
+                },
+                {
+                  key: 'qtyTon',
+                  title: '订单量',
+                  render: (order) => `${ton(Number(order.qtyTon))} 吨`,
+                },
+              ]}
+              rows={selectedDetailRow.cell.orders}
+            />
           </div>
         </div>
       ) : null}

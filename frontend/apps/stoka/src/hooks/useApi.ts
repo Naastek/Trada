@@ -5,12 +5,14 @@ export function useApi<T>(url: string | null, initialValue: T) {
   const [data, setData] = useState<T>(initialValue)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null)
 
   const reload = useCallback(async () => {
     if (!url) {
       setLoading(false)
       setError('')
       setData(initialValue)
+      setLastSyncedAt(null)
       return initialValue
     }
     setLoading(true)
@@ -18,6 +20,7 @@ export function useApi<T>(url: string | null, initialValue: T) {
     try {
       const payload = await requestJson<T>(url)
       setData(payload)
+      setLastSyncedAt(new Date())
       return payload
     } catch (nextError) {
       setError(requestErrorMessage(nextError, '请求失败'))
@@ -31,5 +34,5 @@ export function useApi<T>(url: string | null, initialValue: T) {
     void reload().catch(() => undefined)
   }, [reload])
 
-  return { data, setData, loading, error, reload }
+  return { data, setData, loading, error, reload, lastSyncedAt }
 }

@@ -80,6 +80,16 @@ describe('ResultPage', () => {
     vi.restoreAllMocks()
   })
 
+  it('uses sync status instead of the page refresh button', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({ rows: [worklistRow] }))
+
+    render(<ResultPage data={data} onOpenTrend={vi.fn()} onOpenShipments={vi.fn()} />)
+
+    expect(await screen.findByRole('heading', { name: '补货建议' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '刷新' })).not.toBeInTheDocument()
+    expect(screen.getByRole('status', { name: '数据同步状态' })).toHaveTextContent('已同步')
+  })
+
   it('keeps replenishment filters independent after applying an external context once', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({ rows: [worklistRow] }))
     const user = userEvent.setup()

@@ -4,6 +4,12 @@ export function apiUrl(url: string): string {
 }
 
 export const SESSION_EXPIRED_EVENT = 'stoka:session-expired'
+export const STOKA_DATA_CHANGED_EVENT = 'stoka:data-changed'
+
+export type StokaDataChangedEventDetail = {
+  calculationRunId?: string
+  changedAt: string
+}
 
 function notifySessionExpired(url: string) {
   if (url.includes('/auth/logout')) return
@@ -31,6 +37,34 @@ export function requestErrorMessage(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback
 }
 
+function calculationRunIdFromPayload(payload: unknown) {
+  if (
+    typeof payload === 'object' &&
+    payload !== null &&
+    'calculation' in payload &&
+    typeof (payload as { calculation?: unknown }).calculation === 'object' &&
+    (payload as { calculation?: unknown }).calculation !== null &&
+    'calculationRunId' in ((payload as { calculation: Record<string, unknown> }).calculation)
+  ) {
+    const value = (payload as { calculation: { calculationRunId?: unknown } }).calculation.calculationRunId
+    return typeof value === 'string' && value ? value : undefined
+  }
+  return undefined
+}
+
+function shouldEmitDataChanged(url: string, init?: RequestInit) {
+  const method = (init?.method ?? 'GET').toUpperCase()
+  return method !== 'GET' && method !== 'HEAD' && !url.includes('/preview')
+}
+
+function notifyDataChanged(calculationRunId: string) {
+  const detail: StokaDataChangedEventDetail = {
+    calculationRunId,
+    changedAt: new Date().toISOString(),
+  }
+  window.dispatchEvent(new CustomEvent<StokaDataChangedEventDetail>(STOKA_DATA_CHANGED_EVENT, { detail }))
+}
+
 export async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const isForm = init?.body instanceof FormData
   const response = await fetch(apiUrl(url), {
@@ -46,7 +80,12 @@ export async function requestJson<T>(url: string, init?: RequestInit): Promise<T
     const body = (await response.json().catch(() => null)) as { message?: string } | null
     throw createRequestError(body?.message ?? '请求失败', response.status)
   }
-  return (await response.json()) as T
+  const payload = (await response.json()) as T
+  const calculationRunId = calculationRunIdFromPayload(payload)
+  if (calculationRunId && shouldEmitDataChanged(url, init)) {
+    notifyDataChanged(calculationRunId)
+  }
+  return payload
 }
 
 async function downloadError(response: Response): Promise<RequestError> {

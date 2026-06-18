@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, BarChart3, CalendarClock, PackageCheck, RefreshCw, Scale, Ship } from 'lucide-react'
+import { AlertTriangle, BarChart3, CalendarClock, PackageCheck, Scale, Ship } from 'lucide-react'
 import { requestErrorMessage, requestJson } from '../../api/client'
-import { Button, DataTable, DateInput, Field, Page, PageActions, Panel, Stack, SummaryStrip, TableControlSummary, TableFilterSelect, type DataTableColumn, type TableFilterChip } from '../../components/Primitives'
+import { Button, DataSyncStatus, DataTable, DateInput, Field, Page, PageActions, Panel, Stack, SummaryStrip, TableControlSummary, TableFilterSelect, type DataTableColumn, type TableFilterChip } from '../../components/Primitives'
 import { EmptyState, ErrorState, Skeleton } from '../../components/states'
+import { useAutoDataSync } from '../../hooks/useAutoDataSync'
 import { useApi } from '../../hooks/useApi'
 import { createTableSortChips, moveTableSort, nextTableSort, removeTableSort, sameTableSortStack, tableSortLabelFromColumns } from '../../tableControls'
 import { AppData, User } from '../../types'
@@ -221,7 +222,7 @@ export function ResultPage({
   const [drillError, setDrillError] = useState('')
   const [sort, setSort] = useState<ShortageTableSort[]>(defaultShortageSorts)
   const [productionLeadDays, setProductionLeadDays] = useState(String(defaultProductionLeadDays))
-  const { data: worklist, loading, error, reload } = useApi<ShortageWorklistResponse>(
+  const { data: worklist, loading, error, reload, lastSyncedAt } = useApi<ShortageWorklistResponse>(
     `/api/shortage-worklist${queryString(filters, planModel)}`,
     emptyWorklist,
   )
@@ -299,9 +300,7 @@ export function ResultPage({
     appliedInitialContextKeyRef.current = initialFilterContextKey
   }, [initialContext, initialFilterContextKey])
 
-  async function refreshWorklist() {
-    await reload()
-  }
+  useAutoDataSync(reload)
 
   function updateProductionLeadDays(value: string) {
     setProductionLeadDays(value.replace(/[^\d]/g, ''))
@@ -419,7 +418,14 @@ export function ResultPage({
     <Page
       title="补货建议"
       description="把缺口转成客户、SKU、目标仓和到仓截止的待办清单，方便安排船期或调货。"
-      action={<Button disabled={loading} icon={<RefreshCw size={15} />} variant="primary" onClick={() => void refreshWorklist()}>刷新</Button>}
+      action={(
+        <DataSyncStatus
+          error={error}
+          lastSyncedAt={lastSyncedAt}
+          loading={loading}
+          onRetry={() => void reload()}
+        />
+      )}
     >
       <Stack>
         <SummaryStrip

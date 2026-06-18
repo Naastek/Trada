@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
-import { RefreshCw } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { WarehouseInventoryOverview, WarehouseInventoryPoolRow, WarehouseInventoryRow } from '../../types'
 import { requestErrorMessage, requestJson } from '../../api/client'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
 import { displayDate, todayLocalDate, ton } from '../../utils/format'
-import { Button, DataTable, Field, FilterGrid, FormSummary, FormulaValue, Message, Page, Panel, SegmentedControl, SelectField, Stack } from '../../components/Primitives'
+import { DataSyncStatus, DataTable, Field, FilterGrid, FormSummary, FormulaValue, Message, Page, Panel, SegmentedControl, SelectField, Stack } from '../../components/Primitives'
+import { useAutoDataSync } from '../../hooks/useAutoDataSync'
 
 type RiskFilter = 'all' | 'critical' | 'warning' | 'actionable'
 type VisualRiskTone = 'covered' | 'warning' | 'critical' | 'neutral'
@@ -104,26 +104,32 @@ export function WarehouseInventoryPage({ planModel = DEFAULT_PLAN_MODEL }: { pla
   const [riskFilter, setRiskFilter] = useState<RiskFilter>('actionable')
   const [selectedPoolId, setSelectedPoolId] = useState('')
   const [message, setMessage] = useState('')
-  const [loading, setLoading] = useState(false)
+  const [syncError, setSyncError] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null)
 
-  async function loadOverview() {
+  const loadOverview = useCallback(async () => {
     setLoading(true)
     setMessage('')
+    setSyncError('')
     try {
       const params = new URLSearchParams({ today, horizonDays, planModel })
       setOverview(await requestJson<WarehouseInventoryOverview>(`/api/warehouse-inventory/overview?${params.toString()}`))
+      setLastSyncedAt(new Date())
     } catch (error) {
-      setMessage(requestErrorMessage(error, '仓库库存读取失败'))
+      const nextMessage = requestErrorMessage(error, '仓库库存读取失败')
+      setMessage(nextMessage)
+      setSyncError(nextMessage)
     } finally {
       setLoading(false)
     }
-  }
+  }, [horizonDays, planModel, today])
 
   useEffect(() => {
     void loadOverview()
-    // Plan model changes are applied immediately; the refresh button applies date/window controls.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [planModel])
+  }, [loadOverview])
+
+  useAutoDataSync(loadOverview)
 
   const warehouseOptions = useMemo(() => {
     const values = new Map<string, string>()
@@ -187,9 +193,12 @@ export function WarehouseInventoryPage({ planModel = DEFAULT_PLAN_MODEL }: { pla
       title="仓库库存"
       description="按港口大仓和产品系列看当前库存、入仓和未来缺口；SKU 明细用于追溯库存权属。"
       action={(
-        <Button disabled={loading} icon={<RefreshCw size={15} />} onClick={() => void loadOverview()}>
-          刷新
-        </Button>
+        <DataSyncStatus
+          error={syncError}
+          lastSyncedAt={lastSyncedAt}
+          loading={loading}
+          onRetry={() => void loadOverview()}
+        />
       )}
     >
       <Stack>

@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { AlertTriangle, ArrowRight, BarChart3, CalendarClock, ClipboardList, RefreshCw, TrendingDown, Warehouse } from 'lucide-react'
+import { AlertTriangle, ArrowRight, BarChart3, CalendarClock, ClipboardList, TrendingDown, Warehouse } from 'lucide-react'
 import { requestErrorMessage, requestJson } from '../../api/client'
 import type { AppData } from '../../types'
 import { DrillDrawer } from '../../components/DrillDrawer'
-import { Button, ChoiceSelectField, DataTable, Field, FormulaValue, MatrixTable, Page, PageActions, Panel, SegmentedControl, Stack } from '../../components/Primitives'
+import { Button, ChoiceSelectField, DataSyncStatus, DataTable, Field, FormulaValue, MatrixTable, Page, PageActions, Panel, SegmentedControl, Stack } from '../../components/Primitives'
 import { EmptyState, ErrorState, Skeleton } from '../../components/states'
+import { useAutoDataSync } from '../../hooks/useAutoDataSync'
 import { useApi } from '../../hooks/useApi'
 import { DEFAULT_PLAN_MODEL, PLAN_MODEL_LABELS, type PlanModel } from '../../planModel'
 import {
@@ -478,7 +479,7 @@ export function FullMatrixPage({
     warehouseIds,
     planModel,
   }), [from, grain, planModel, productIds, riskOnly, to, warehouseIds])
-  const { data: matrix, loading, error, reload } = useApi<FullMatrixResponse>(`/api/inspection/full-matrix?${query}`, emptyMatrix)
+  const { data: matrix, loading, error, reload, lastSyncedAt } = useApi<FullMatrixResponse>(`/api/inspection/full-matrix?${query}`, emptyMatrix)
   const periods = useMemo(() => matrix.periods ?? [], [matrix.periods])
   const rows = useMemo(() => matrix.rows ?? [], [matrix.rows])
   const hasRows = rows.length > 0
@@ -514,6 +515,8 @@ export function FullMatrixPage({
     value: warehouse.id,
     label: formatWarehouseName(warehouse),
   }))
+
+  useAutoDataSync(reload)
 
   useEffect(() => {
     if (!selected) {
@@ -587,9 +590,12 @@ export function FullMatrixPage({
       title="全盘透视"
       description="按产品 SKU × 港口大仓横向扫描各周期的期初库存、订单、计划、入仓和期末余量。"
       action={(
-        <Button disabled={loading} icon={<RefreshCw size={15} />} variant="primary" onClick={() => void reload()}>
-          刷新
-        </Button>
+        <DataSyncStatus
+          error={error}
+          lastSyncedAt={lastSyncedAt}
+          loading={loading}
+          onRetry={() => void reload()}
+        />
       )}
     >
       <Stack>

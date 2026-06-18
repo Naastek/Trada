@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WarehouseInventoryPage } from './WarehouseInventoryPage'
 
@@ -178,6 +179,33 @@ describe('WarehouseInventoryPage', () => {
       expect(within(poolPanel).getByRole('row', { name: /未来缺口.*上海仓.*奶油/ })).toHaveClass('table-row--risk-warning')
       expect(within(skuPanel).getByRole('row', { name: /当前缺口.*南沙仓.*土维艺起酥油/ })).toHaveClass('table-row--risk-critical')
       expect(within(skuPanel).getByRole('row', { name: /未来缺口.*上海仓.*稀奶油/ })).toHaveClass('table-row--risk-warning')
+    })
+  })
+
+  it('shows sync status instead of a refresh button and reloads when date controls change', async () => {
+    const user = userEvent.setup()
+    const requests: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      requests.push(String(input))
+      return jsonResponse(overviewResponse)
+    })
+
+    render(<WarehouseInventoryPage />)
+
+    await screen.findByRole('heading', { name: '仓库产品池风险' })
+    expect(screen.queryByRole('button', { name: '刷新' })).not.toBeInTheDocument()
+    expect(screen.getByRole('status', { name: '数据同步状态' })).toHaveTextContent('已同步')
+
+    await user.clear(screen.getByLabelText('起始日期'))
+    await user.type(screen.getByLabelText('起始日期'), '2026-06-18')
+    await waitFor(() => {
+      expect(requests.some((url) => url.includes('today=2026-06-18'))).toBe(true)
+    })
+
+    await user.click(screen.getByRole('button', { name: '选择预测窗口' }))
+    await user.click(within(screen.getByRole('group', { name: '预测窗口选项' })).getByRole('option', { name: '60 天' }))
+    await waitFor(() => {
+      expect(requests.some((url) => url.includes('horizonDays=60'))).toBe(true)
     })
   })
 })
