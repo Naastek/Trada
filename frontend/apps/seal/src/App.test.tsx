@@ -5,11 +5,16 @@ vi.mock('./components/PdfWorkspace', () => ({
   PdfWorkspace: (props: {
     layers: Array<{ id: string }>
     onSelectLayer: (id: string) => void
+    pdfUrl: string
     selectedLayer?: { id: string } | null
-  }) => (
+  }) => props.pdfUrl || props.layers.length > 0 ? (
     <div aria-label="PDF 用印预览">
       {props.layers[0] ? <button type="button" onClick={() => props.onSelectLayer(props.layers[0].id)}>选择第一个图层</button> : null}
       {props.selectedLayer ? <div aria-label="PDF 图层调整">尺寸和旋转</div> : null}
+    </div>
+  ) : (
+    <div aria-label="PDF 用印预览">
+      <strong>上传合同后开始预览</strong>
     </div>
   ),
 }))
@@ -119,13 +124,17 @@ describe('Seal workspace', () => {
 
     expect(await screen.findByRole('heading', { name: '客户年度采购协议' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /正式提交并归档/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '保存草稿' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '用印记录' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '保存图层' })).not.toBeInTheDocument()
+    expect(screen.queryByText('所有印章、签名、日期和骑缝章都在预览页内操作。')).not.toBeInTheDocument()
 
     const workbench = screen.getByRole('region', { name: 'Seal 工作台' })
     const preview = within(workbench).getByRole('region', { name: 'PDF 预览用印' })
     const sidePanel = within(workbench).getByRole('complementary', { name: '操作细节' })
     expect(preview.compareDocumentPosition(sidePanel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(within(sidePanel).queryByRole('heading', { name: '用印记录' })).not.toBeInTheDocument()
+    expect(within(sidePanel).getByRole('heading', { name: '用印信息' })).toBeInTheDocument()
     expect(within(sidePanel).getByRole('heading', { name: '用印工具' })).toBeInTheDocument()
     expect(within(sidePanel).queryByRole('button', { name: /40mm 参考框/ })).not.toBeInTheDocument()
     expect(within(sidePanel).getByRole('button', { name: '普通盖章' })).toHaveAttribute('draggable', 'true')
@@ -228,7 +237,9 @@ describe('Seal workspace', () => {
     vi.stubGlobal('fetch', fetchMock)
     render(<App />)
 
-    await screen.findByRole('heading', { name: '新建用印单' })
+    await screen.findByRole('heading', { name: 'PDF 预览用印' })
+    expect(screen.queryByRole('heading', { name: '新建用印单' })).not.toBeInTheDocument()
+    expect(screen.getByText('上传合同后开始预览')).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('上传合同 PDF/Word'), {
       target: { files: [new File(['%PDF-1.4'], 'contract.pdf', { type: 'application/pdf' })] },
     })
@@ -256,7 +267,8 @@ describe('Seal workspace', () => {
     expect(await screen.findByRole('heading', { name: '客户年度采购协议' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '新建用印' }))
 
-    expect(await screen.findByRole('heading', { name: '新建用印单' })).toBeInTheDocument()
+    expect(await screen.findByText('上传合同后开始预览')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '新建用印单' })).not.toBeInTheDocument()
     expect(screen.getByText('未上传合同')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '草稿箱' }))

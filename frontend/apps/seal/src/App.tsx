@@ -550,7 +550,7 @@ export default function App() {
       const response = await saveLayers(activeCase.id, layers)
       replaceCase(response.case)
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : '图层保存失败')
+      setError(saveError instanceof Error ? saveError.message : '草稿保存失败')
     } finally {
       setIsSaving(false)
     }
@@ -1022,18 +1022,19 @@ export default function App() {
               <div className="panel-heading">
                 <div>
                   <h2>PDF 预览用印</h2>
-                  <span className="muted">所有印章、签名、日期和骑缝章都在预览页内操作。</span>
                 </div>
                 <div className="panel-tools">
                   <Button disabled={!activeCase || isSaving} icon={<Save size={14} />} onClick={() => void saveCurrentLayers()}>
-                    保存图层
+                    保存草稿
                   </Button>
                 </div>
               </div>
-              <div className="current-case-card">
-                <span>{activeCase ? '当前草稿' : '新建用印'}</span>
-                <h2>{caseDisplayTitle(activeCase)}</h2>
-              </div>
+              {activeCase ? (
+                <div className="current-case-card">
+                  <span>当前草稿</span>
+                  <h2>{caseDisplayTitle(activeCase)}</h2>
+                </div>
+              ) : null}
               <div className="upload-strip">
                 <label className="upload-button">
                   <FileText size={14} />
@@ -1080,7 +1081,7 @@ export default function App() {
             <aside aria-label="操作细节" className="workspace-side-panel panel">
               <section className="side-panel-section">
                 <div className="panel-heading panel-heading--compact">
-                  <h2>新建用印</h2>
+                  <h2>用印信息</h2>
                 </div>
                 <form className="case-create-form" onSubmit={(event) => { event.preventDefault(); void submitCase() }}>
                   <label>
