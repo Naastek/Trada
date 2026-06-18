@@ -128,6 +128,13 @@ sudo systemctl restart formdesk
 npm --workspace ./backend/apps/seal run build
 npm --workspace ./frontend/apps/seal run build
 sudo rsync -a --delete frontend/apps/seal/dist/ /var/www/seal/
+sudo install -d -o ubuntu -g ubuntu /var/lib/seal /var/lib/seal/files
+sudo install -d -m 0750 /etc/seal
+if [ ! -s /etc/seal/auth-bridge.env ]; then
+  sudo awk -F= '/^TRADA_INTERNAL_TOKEN=/{print; found=1} END{if(!found) exit 1}' /etc/passauth/passauth.env | sudo tee /etc/seal/auth-bridge.env >/dev/null
+  sudo chmod 600 /etc/seal/auth-bridge.env
+  sudo chown root:root /etc/seal/auth-bridge.env
+fi
 sudo tee /etc/systemd/system/seal.service >/dev/null <<'SEAL_UNIT'
 [Unit]
 Description=Seal API
