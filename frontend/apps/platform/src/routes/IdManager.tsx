@@ -120,6 +120,14 @@ function accountGrantRoleLabel(account: AccountWithGrants, moduleKey: ModuleKey)
   return account.grants.find((grant) => grant.moduleKey === moduleKey)?.roleLabel?.trim() ?? ''
 }
 
+function grantDraftKey(accountId: string, moduleKey: ModuleKey) {
+  return `${accountId}:${moduleKey}`
+}
+
+function currentRoleLabelText(roleLabel: string) {
+  return roleLabel ? `当前显示：${roleLabel}` : '当前显示：模块默认文字'
+}
+
 function sameStringSet(left: string[], right: string[]) {
   if (left.length !== right.length) return false
 
@@ -235,6 +243,10 @@ export function IdManager({ currentAccount }: IdManagerProps) {
   const [newAccountType, setNewAccountType] = useState<AccountType>('standard')
   const [createMessage, setCreateMessage] = useState('')
   const [isCreating, setIsCreating] = useState(false)
+  const [bulkRoleLabelDrafts, setBulkRoleLabelDrafts] = useState<Record<string, string>>({})
+  const [bulkRoleLabelDirtyKeys, setBulkRoleLabelDirtyKeys] = useState<Set<string>>(() => new Set())
+  const [bulkRoleLabelMessage, setBulkRoleLabelMessage] = useState('')
+  const [isSavingBulkRoleLabels, setIsSavingBulkRoleLabels] = useState(false)
   const saveSelectedAccountRef = useRef<(() => Promise<boolean>) | null>(null)
 
   useEffect(() => {
@@ -270,7 +282,44 @@ export function IdManager({ currentAccount }: IdManagerProps) {
       .sort(compareAccountsByType)
   }, [accounts, moduleFilter, statusFilter, usernameFilter])
 
+  const bulkRoleLabelAccounts = useMemo(() => [...accounts].sort(compareAccountsByType), [accounts])
+
   const selectedAccount = accounts.find((account) => account.id === selectedAccountId) ?? null
+
+  useEffect(() => {
+    setBulkRoleLabelDrafts((currentDrafts) => {
+      const nextDrafts: Record<string, string> = {}
+
+      for (const account of accounts) {
+        for (const module of MODULE_OPTIONS) {
+          const draftKey = grantDraftKey(account.id, module.key)
+          const savedRoleLabel = accountGrantRoleLabel(account, module.key)
+          nextDrafts[draftKey] = bulkRoleLabelDirtyKeys.has(draftKey)
+            ? currentDrafts[draftKey] ?? savedRoleLabel
+            : savedRoleLabel
+        }
+      }
+
+      return nextDrafts
+    })
+  }, [accounts, bulkRoleLabelDirtyKeys])
+
+  const bulkRoleLabelChangeCount = useMemo(() => {
+    let changeCount = 0
+
+    for (const account of bulkRoleLabelAccounts) {
+      for (const module of MODULE_OPTIONS) {
+        const draftKey = grantDraftKey(account.id, module.key)
+        const draftValue = bulkRoleLabelDrafts[draftKey] ?? accountGrantRoleLabel(account, module.key)
+
+        if (draftValue.trim() !== accountGrantRoleLabel(account, module.key)) {
+          changeCount += 1
+        }
+      }
+    }
+
+    return changeCount
+  }, [bulkRoleLabelAccounts, bulkRoleLabelDrafts])
 
   async function updateGrant(moduleKey: ModuleKey, enabled: boolean, confirmation?: string, roleLabel?: string) {
     if (!selectedAccount) {
@@ -283,6 +332,71 @@ export function IdManager({ currentAccount }: IdManagerProps) {
     )
 
     return response.grant
+  }
+
+  function updateBulkRoleLabel(account: AccountWithGrants, moduleKey: ModuleKey, value: string) {
+    const draftKey = grantDraftKey(account.id, moduleKey)
+    const savedRoleLabel = accountGrantRoleLabel(account, moduleKey)
+
+    setBulkRoleLabelDrafts((currentDrafts) => ({
+      ...currentDrafts,
+      [draftKey]: value,
+    }))
+    setBulkRoleLabelDirtyKeys((currentKeys) => {
+      const nextKeys = new Set(currentKeys)
+      if (value.trim() === savedRoleLabel) {
+        nextKeys.delete(draftKey)
+      } else {
+        nextKeys.add(draftKey)
+      }
+      return nextKeys
+    })
+    setBulkRoleLabelMessage('')
+  }
+
+  async function saveBulkRoleLabels() {
+    const changes: Array<{ account: AccountWithGrants; moduleKey: ModuleKey; roleLabel: string }> = []
+
+    for (const account of bulkRoleLabelAccounts) {
+      for (const module of MODULE_OPTIONS) {
+        const draftKey = grantDraftKey(account.id, module.key)
+        const roleLabel = (bulkRoleLabelDrafts[draftKey] ?? accountGrantRoleLabel(account, module.key)).trim()
+
+        if (roleLabel !== accountGrantRoleLabel(account, module.key)) {
+          changes.push({ account, moduleKey: module.key, roleLabel })
+        }
+      }
+    }
+
+    if (changes.length === 0) {
+      setBulkRoleLabelMessage('没有未保存的角色文字')
+      return
+    }
+
+    setIsSavingBulkRoleLabels(true)
+    setBulkRoleLabelMessage('')
+
+    try {
+      for (const change of changes) {
+        const response = await setModuleGrant(
+          change.account.id,
+          change.moduleKey,
+          accountGrantEnabled(change.account, change.moduleKey),
+          undefined,
+          change.roleLabel,
+        )
+        setAccounts((currentAccounts) =>
+          currentAccounts.map((account) => (account.id === change.account.id ? mergeGrant(account, response.grant) : account)),
+        )
+      }
+
+      setBulkRoleLabelDirtyKeys(new Set())
+      setBulkRoleLabelMessage(`已保存 ${changes.length} 项角色文字`)
+    } catch (requestError) {
+      setBulkRoleLabelMessage(requestError instanceof Error ? requestError.message : '角色文字保存失败')
+    } finally {
+      setIsSavingBulkRoleLabels(false)
+    }
   }
 
   function updateAccountStatusInState(account: PublicAccount) {
@@ -498,6 +612,16 @@ export function IdManager({ currentAccount }: IdManagerProps) {
             onSelect={(account) => void selectAccount(account)}
           />
         </section>
+
+        <ModuleRoleLabelMatrix
+          accounts={bulkRoleLabelAccounts}
+          changeCount={bulkRoleLabelChangeCount}
+          drafts={bulkRoleLabelDrafts}
+          isSaving={isSavingBulkRoleLabels}
+          message={bulkRoleLabelMessage}
+          onChange={updateBulkRoleLabel}
+          onSave={() => void saveBulkRoleLabels()}
+        />
 
         <AccountDetailPanel
           account={selectedAccount}
@@ -723,6 +847,91 @@ function SystemConnectionsPanel() {
           ))}
         </div>
       ) : null}
+    </section>
+  )
+}
+
+interface ModuleRoleLabelMatrixProps {
+  accounts: AccountWithGrants[]
+  changeCount: number
+  drafts: Record<string, string>
+  isSaving: boolean
+  message: string
+  onChange: (account: AccountWithGrants, moduleKey: ModuleKey, value: string) => void
+  onSave: () => void
+}
+
+function ModuleRoleLabelMatrix({
+  accounts,
+  changeCount,
+  drafts,
+  isSaving,
+  message,
+  onChange,
+  onSave,
+}: ModuleRoleLabelMatrixProps) {
+  return (
+    <section className="module-role-label-panel" aria-labelledby="module-role-label-title">
+      <div className="module-role-label-header">
+        <div>
+          <p className="eyebrow">批量编辑</p>
+          <h2 id="module-role-label-title">左下角角色文字</h2>
+          <p className="summary-copy">这些文字只用于各模块侧栏左下角显示，不改变模块业务权限。</p>
+        </div>
+        <div className="module-role-label-actions">
+          <span className="summary-copy">{changeCount > 0 ? `${changeCount} 项未保存` : '无未保存修改'}</span>
+          <button className="primary-button" disabled={changeCount === 0 || isSaving} type="button" onClick={onSave}>
+            {isSaving ? '保存中' : '保存角色文字'}
+          </button>
+        </div>
+      </div>
+      <div className="table-wrap">
+        <table className="account-table module-role-label-table" aria-label="所有用户左下角角色文字">
+          <thead>
+            <tr>
+              <th scope="col">账号</th>
+              {MODULE_OPTIONS.map((module) => (
+                <th key={module.key} scope="col">{module.label}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {accounts.map((account) => (
+              <tr key={account.id}>
+                <th scope="row">
+                  <span className="account-display-name">{accountDisplayName(account)}</span>
+                  <span className="account-name">{account.username}</span>
+                </th>
+                {MODULE_OPTIONS.map((module) => {
+                  const draftKey = grantDraftKey(account.id, module.key)
+                  const savedRoleLabel = accountGrantRoleLabel(account, module.key)
+                  const draftValue = drafts[draftKey] ?? savedRoleLabel
+                  const isDirty = draftValue.trim() !== savedRoleLabel
+
+                  return (
+                    <td key={module.key}>
+                      <label className="module-role-label-cell">
+                        <span>{currentRoleLabelText(savedRoleLabel)}</span>
+                        <input
+                          aria-label={`${account.username} 的 ${module.label} 左下角角色文字`}
+                          maxLength={40}
+                          placeholder="模块默认文字"
+                          value={draftValue}
+                          onChange={(event) => onChange(account, module.key, event.target.value)}
+                        />
+                        {isDirty ? <strong>未保存</strong> : null}
+                      </label>
+                    </td>
+                  )
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {accounts.length === 0 ? <p className="empty-state">暂无账号可编辑。</p> : null}
+      {message ? <p className="module-role-label-message" role="status">{message}</p> : null}
+      <ToastMessage value={message} />
     </section>
   )
 }
@@ -1002,29 +1211,43 @@ function AccountDetailPanel({
         </div>
 
         <div className="account-dialog-body">
-          <dl className="field-list">
-            <div>
-              <dt>用户名</dt>
-              <dd>{activeAccount.username}</dd>
+          <section className="detail-section account-overview-section" aria-labelledby="account-overview-title">
+            <div className="section-title-row">
+              <ShieldCheck aria-hidden="true" size={16} />
+              <h3 id="account-overview-title">账号概览</h3>
             </div>
-            <div>
-              <dt>认证用户 ID</dt>
-              <dd>{activeAccount.id}</dd>
-            </div>
-            <div>
-              <dt>状态</dt>
-              <dd>
-                <span className={`status-pill status-${activeAccount.status}`}>
-                  {accountStatusLabel(activeAccount.status)}
-                </span>
-              </dd>
-            </div>
-          </dl>
+            <dl className="field-list account-overview-list">
+              <div>
+                <dt>显示名</dt>
+                <dd>{activeAccountDisplayName}</dd>
+              </div>
+              <div>
+                <dt>用户名</dt>
+                <dd>{activeAccount.username}</dd>
+              </div>
+              <div>
+                <dt>账号类型</dt>
+                <dd>{activeAccount.isPlatformAdmin ? '平台管理员' : '普通账号'}</dd>
+              </div>
+              <div>
+                <dt>认证用户 ID</dt>
+                <dd>{activeAccount.id}</dd>
+              </div>
+              <div>
+                <dt>状态</dt>
+                <dd>
+                  <span className={`status-pill status-${activeAccount.status}`}>
+                    {accountStatusLabel(activeAccount.status)}
+                  </span>
+                </dd>
+              </div>
+            </dl>
+          </section>
 
           <section className="detail-section" aria-labelledby="shared-settings-title">
             <div className="section-title-row">
               <ShieldCheck aria-hidden="true" size={16} />
-              <h3 id="shared-settings-title">账号设置</h3>
+              <h3 id="shared-settings-title">共享账号与模块入口</h3>
             </div>
             <div className="shared-profile-grid">
               <label>
@@ -1065,6 +1288,12 @@ function AccountDetailPanel({
                   </label>
                   <label className="grant-role-label-field">
                     {module.label} 左下角角色文字
+                    <span className="grant-role-label-current">
+                      {currentRoleLabelText(accountGrantRoleLabel(activeAccount, module.key))}
+                      {draftGrantRoleLabels[module.key].trim() !== accountGrantRoleLabel(activeAccount, module.key)
+                        ? ' · 已编辑，保存后生效'
+                        : ''}
+                    </span>
                     <input
                       aria-label={`${module.label} 左下角角色文字`}
                       maxLength={40}

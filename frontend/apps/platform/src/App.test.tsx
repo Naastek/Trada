@@ -210,6 +210,13 @@ function mockFetchForAdmin() {
       })
     }
 
+    if (url === '/api/passauth/accounts/auth-user-disabled/module-grants/stoka' && method === 'PUT') {
+      const body = JSON.parse(String(init?.body))
+      return jsonResponse({
+        grant: { accountId: 'auth-user-disabled', moduleKey: 'stoka', enabled: body.enabled, roleLabel: body.roleLabel },
+      })
+    }
+
     if (url === '/api/passauth/accounts/auth-user-operator/password-reset' && method === 'POST') {
       return jsonResponse({ ok: true })
     }
@@ -922,6 +929,62 @@ describe('PassAuth UI', () => {
       }),
     )
     expect(await screen.findByText(/账号设置已保存|模块访问开关已保存/i)).toBeInTheDocument()
+  })
+
+  it('shows saved sidebar role label state inside the account drawer', async () => {
+    const user = userEvent.setup()
+    mockFetchForAdmin()
+
+    render(<App />)
+
+    await openPermissionManagement(user)
+    const dialog = await openAccountDetail(user, 'operator')
+    const overviewRegion = within(dialog).getByRole('region', { name: /^账号概览$/i })
+    const sharedRegion = within(dialog).getByRole('region', { name: /^共享账号与模块入口$/i })
+
+    expect(within(overviewRegion).getByText('运营账号')).toBeInTheDocument()
+    expect(within(sharedRegion).getByText('当前显示：制单员')).toBeInTheDocument()
+    expect(within(sharedRegion).getAllByText('当前显示：模块默认文字').length).toBeGreaterThanOrEqual(1)
+  })
+
+  it('admin can bulk edit sidebar role labels from the permission management table', async () => {
+    const fetchMock = mockFetchForAdmin()
+    const user = userEvent.setup()
+
+    render(<App />)
+
+    await openPermissionManagement(user)
+    const roleLabelRegion = await screen.findByRole('region', { name: /^左下角角色文字$/i })
+    const operatorFormDeskInput = within(roleLabelRegion).getByLabelText('operator 的 FormDesk 左下角角色文字')
+    const disabledStokaInput = within(roleLabelRegion).getByLabelText('disabled-user 的 Stoka 左下角角色文字')
+
+    expect(operatorFormDeskInput).toHaveValue('制单员')
+    expect(disabledStokaInput).toHaveValue('')
+
+    await user.clear(operatorFormDeskInput)
+    await user.type(operatorFormDeskInput, '制单主管')
+    await user.type(disabledStokaInput, '库存看板')
+    await user.click(within(roleLabelRegion).getByRole('button', { name: /^保存角色文字$/i }))
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/passauth/accounts/auth-user-operator/module-grants/formdesk',
+      expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify({ enabled: true, roleLabel: '制单主管' }),
+      }),
+    )
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/passauth/accounts/auth-user-disabled/module-grants/stoka',
+      expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify({ enabled: true, roleLabel: '库存看板' }),
+      }),
+    )
+    expect(await within(roleLabelRegion).findByText('已保存 2 项角色文字')).toBeInTheDocument()
+
+    const dialog = await openAccountDetail(user, 'operator')
+    expect(within(dialog).getByLabelText('FormDesk 左下角角色文字')).toHaveValue('制单主管')
+    expect(within(dialog).getByText('当前显示：制单主管')).toBeInTheDocument()
   })
 
   it('shows sanitized system connection diagnostics to platform admins', async () => {
