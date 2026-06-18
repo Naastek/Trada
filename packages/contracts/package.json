@@ -1,0 +1,29 @@
+{
+  "name": "@trada/contracts",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "lint": "tsc -p tsconfig.json --noEmit"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./platform": {
+      "types": "./dist/platform.d.ts",
+      "default": "./dist/platform.js"
+    },
+    "./formdesk": {
+      "types": "./dist/formdesk.d.ts",
+      "default": "./dist/formdesk.js"
+    },
+    "./stoka": {
+      "types": "./dist/stoka.d.ts",
+      "default": "./dist/stoka.js"
+    }
+  },
+  "files": ["dist"]
+}

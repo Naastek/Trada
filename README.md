@@ -4,11 +4,11 @@ Trada 是 FormDesk、Stoka 和 PassAuth 共享 platform/auth host 的统一 Code
 
 ## 应用组成
 
-- `apps/formdesk/`：FormDesk 制单台。负责新单录入、资料维护、双 A4 预览、提货单/送货单 PDF 导出，以及当前账号的 FormDesk 签名维护。
-- `apps/stoka/`：Stoka 供应链需求与库存匹配应用。工作台提供供货总览、全盘透视和补货建议；工作台下方的库存信息提供仓库库存和库存走势；数据录入覆盖库存录入、计划录入、订单录入和船期安排；配置系统包含客户管理（含同系列备选产品链）、产品与仓库、系统设置（原参数页已并入）和操作日志；另有角色权限、备份和恢复。
-- `apps/platform/`：PassAuth 共享登录、会话加载、模块切换和账号中心壳层。
+- `frontend/apps/formdesk/`、`backend/apps/formdesk/`：FormDesk 制单台。负责新单录入、资料维护、双 A4 预览、提货单/送货单 PDF 导出，以及当前账号的 FormDesk 签名维护。
+- `frontend/apps/stoka/`、`backend/apps/stoka/`：Stoka 供应链需求与库存匹配应用。工作台提供供货总览、全盘透视和补货建议；工作台下方的库存信息提供仓库库存和库存走势；数据录入覆盖库存录入、计划录入、订单录入和船期安排；配置系统包含客户管理（含同系列备选产品链）、产品与仓库、系统设置（原参数页已并入）和操作日志；另有角色权限、备份和恢复。
+- `frontend/apps/platform/`、`backend/apps/platform/`：PassAuth 共享登录、会话加载、模块切换和账号中心壳层。
 - `packages/shared/`：跨应用安全共享的代码（模块授权模型、运行时端口拓扑等）。
-- `packages/ui/`：跨应用共享的 UI 约定（应用切换入口、主题模式定义）。
+- `frontend/packages/ui/`：跨应用共享的 UI 约定（应用切换入口、主题模式定义）。
 
 ## 目录说明
 
@@ -47,18 +47,18 @@ npm run dev:stoka
 ```
 
 - 前端：http://127.0.0.1:5175
-- 后端默认端口来自 `apps/stoka/server/env.ts`，未配置时为 `3000`
+- 后端默认端口来自 `backend/apps/stoka/server/env.ts`，未配置时为 `3000`
 
 运行 PassAuth：
 
 ```bash
-npm --workspace ./apps/platform run dev
+npm run dev:platform
 ```
 
 - 前端：http://127.0.0.1:5173
 - 后端：http://127.0.0.1:5176
 
-`apps/platform/static/` 仍保留线上根地址的软件切换静态壳层；PassAuth 登录、账号中心和模块授权管理位于 `apps/platform/src/` 与 `apps/platform/server/`。
+`frontend/apps/platform/static/` 保留线上根地址的软件切换静态壳层；PassAuth 登录、账号中心和模块授权管理分别位于 `frontend/apps/platform/src/` 与 `backend/apps/platform/server/`。
 
 ## 常用命令
 
@@ -95,7 +95,7 @@ FormDesk 和 Stoka 的业务数据必须隔离。客户、产品、仓库、单�
 
 FormDesk 不提供本地账号创建、密码修改或客户权限管理页面，只保留当前账号的签名维护、角色和客户权限查看。Stoka 不提供本地账号管理页面；Stoka 角色、状态和权限修改通过 PassAuth 转发到 Stoka 内部管理 API。
 
-`packages/shared/` 和 `packages/ui/` 只放跨应用安全共享的代码，不能放应用专属业务资料、权限逻辑、数据库凭据或生产配置。
+`packages/shared/` 和 `frontend/packages/ui/` 只放跨应用安全共享的代码，不能放应用专属业务资料、权限逻辑、数据库凭据或生产配置。
 
 更完整的认证和账号迁移规则见 `docs/architecture/auth-boundaries.md`。
 

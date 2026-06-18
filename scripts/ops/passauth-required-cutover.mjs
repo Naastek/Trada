@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 
-import { createRequiredCutoverPlan } from '../../apps/platform/dist-server/server/migration/requiredCutover.js'
+import { createRequiredCutoverPlan } from '../../backend/apps/platform/dist-server/server/migration/requiredCutover.js'
 
 const CONFIRMATION_TEXT = '确认迁移'
 
@@ -16,7 +16,7 @@ function usage() {
 Environment:
   PLATFORM_SQLITE_PATH     default /var/lib/passauth/passauth.sqlite
   FORMDESK_SQLITE_PATH     default /var/lib/formdesk/formdesk.sqlite
-  STOKA_COMPOSE_DIR        default /opt/trada/apps/stoka
+  STOKA_COMPOSE_DIR        default /opt/trada/backend/apps/stoka
   PRIMARY_ADMIN_USERNAME   default junyu
   LEGACY_ADMIN_USERNAME    default admin`)
 }
@@ -281,7 +281,7 @@ commit;
 const { mode, options } = parseArgs(process.argv.slice(2))
 const platformSqlitePath = process.env.PLATFORM_SQLITE_PATH || '/var/lib/passauth/passauth.sqlite'
 const formdeskSqlitePath = process.env.FORMDESK_SQLITE_PATH || '/var/lib/formdesk/formdesk.sqlite'
-const stokaComposeDir = process.env.STOKA_COMPOSE_DIR || '/opt/trada/apps/stoka'
+const stokaComposeDir = process.env.STOKA_COMPOSE_DIR || '/opt/trada/backend/apps/stoka'
 const primaryAdminUsername = process.env.PRIMARY_ADMIN_USERNAME || 'junyu'
 const legacyAdminUsername = process.env.LEGACY_ADMIN_USERNAME || 'admin'
 

@@ -1,0 +1,330 @@
+import type { ModuleGrant, ModuleKey } from '@trada/shared/moduleAccess'
+
+export type AccountStatus = 'active' | 'disabled'
+export type AccountType = 'standard' | 'platform_admin'
+
+export interface PublicAccount {
+  id: string
+  username: string
+  displayName: string
+  status: AccountStatus
+  isPlatformAdmin: boolean
+  mustChangePassword: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export interface CurrentAccount extends PublicAccount {
+  grants: ModuleGrant[]
+}
+
+export type AccountWithGrants = CurrentAccount
+
+export interface FormDeskCustomerPermissionOption {
+  id: string
+  name: string
+  shortName: string
+  status: string
+}
+
+export interface FormDeskPermissionProfile {
+  authUserId: string
+  id: string
+  username: string
+  displayName: string
+  customerIds: string[]
+  updatedAt: string
+}
+
+export type StokaRole = 'admin' | 'planner' | 'sales_assistant' | 'key_account' | 'upstream_china' | 'upstream_singapore' | 'dashboard_viewer'
+export type StokaLocalStatus = 'active' | 'inactive'
+
+export interface StokaCustomerPermissionOption {
+  id: string
+  name: string
+  status: string
+}
+
+export interface StokaRolePermissionItem {
+  label: string
+  access: string
+}
+
+export interface StokaRolePermissionSet {
+  role: StokaRole
+  label: string
+  permissions: StokaRolePermissionItem[]
+}
+
+export interface StokaPermissionProfile {
+  authUserId: string
+  id: string
+  username: string
+  displayName: string
+  role: StokaRole
+  status: StokaLocalStatus
+  defaultManagedCustomerIds: string[]
+  modulePermissions: {
+    mode: 'role-only'
+    role: StokaRole
+    permissions: StokaRolePermissionItem[]
+  }
+  updatedAt: string
+}
+
+export type ModulePermissionResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; error: { status: number; message: string; category: string } }
+
+export interface FormDeskBusinessPermissions {
+  profile: FormDeskPermissionProfile | null
+  customers: FormDeskCustomerPermissionOption[]
+}
+
+export interface StokaBusinessPermissions {
+  profile: StokaPermissionProfile | null
+  rolePermissions: StokaRolePermissionSet[]
+  customers: StokaCustomerPermissionOption[]
+}
+
+export interface ModuleAccessStatus {
+  moduleKey: ModuleKey
+  grantEnabled: boolean
+  profileLinked: boolean
+  localStatus: 'active' | 'inactive' | null
+  canOpen: boolean
+  blockingReason: string | null
+}
+
+export type ModuleAccessStatusResponse = Record<ModuleKey, ModuleAccessStatus>
+
+export interface PermissionDebugLaunch {
+  actorAccountId: string
+  targetAccountId: string
+  moduleKey: ModuleKey
+  launchUrl: string
+  expiresAt: string
+}
+
+export interface TemporaryPasswordCredential {
+  username: string
+  password: string
+}
+
+export interface LoginRecord {
+  id: string
+  accountId: string
+  username: string
+  displayName: string
+  loggedInAt: string
+  userAgent: string
+}
+
+export type ModuleConnectionStatus =
+  | 'ok'
+  | 'unconfigured'
+  | 'unauthorized'
+  | 'forbidden'
+  | 'not_found'
+  | 'module_error'
+  | 'connection'
+
+export interface ModuleConnectionDiagnostic {
+  moduleKey: ModuleKey
+  label: string
+  configured: boolean
+  baseUrl: {
+    origin: string
+    path: string
+  } | null
+  status: ModuleConnectionStatus
+  errorCategory: Exclude<ModuleConnectionStatus, 'ok'> | null
+  message: string
+  checkedAt: string
+}
+
+export interface BusinessPermissions {
+  formdesk: ModulePermissionResult<FormDeskBusinessPermissions>
+  stoka: ModulePermissionResult<StokaBusinessPermissions>
+}
+
+interface ApiErrorBody {
+  message?: string
+}
+
+function defaultApiBasePath(): string {
+  if (typeof window === 'undefined') {
+    return '/passauth/api'
+  }
+
+  const pathname = window.location.pathname
+  if (pathname === '/login' || pathname.startsWith('/passauth') || pathname.startsWith('/account-center')) {
+    return '/passauth/api'
+  }
+
+  return '/passauth/api'
+}
+
+function apiBasePath(): string {
+  return import.meta.env.VITE_API_BASE_PATH?.replace(/\/$/, '') || defaultApiBasePath()
+}
+
+function apiUrl(path: string): string {
+  return path.startsWith('/api') ? `${apiBasePath()}${path.slice('/api'.length)}` : path
+}
+
+async function requestJson<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const response = await fetch(apiUrl(path), {
+    credentials: 'same-origin',
+    ...options,
+    headers: {
+      ...(options.body ? { 'content-type': 'application/json' } : {}),
+      ...options.headers,
+    },
+  })
+
+  if (!response.ok) {
+    let body: ApiErrorBody = {}
+
+    try {
+      body = (await response.json()) as ApiErrorBody
+    } catch {
+      body = {}
+    }
+
+    throw new Error(body.message ?? 'PassAuth 请求失败')
+  }
+
+  return (await response.json()) as T
+}
+
+export async function getCurrentAccount() {
+  return requestJson<{ account: CurrentAccount | null }>('/api/auth/me')
+}
+
+export async function login(username: string, password: string) {
+  return requestJson<{ account: CurrentAccount }>('/api/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ username, password }),
+  })
+}
+
+export async function logout() {
+  return requestJson<{ ok: true }>('/api/auth/logout', { method: 'POST' })
+}
+
+export async function changeOwnPassword(currentPassword: string, newPassword: string) {
+  return requestJson<{ ok: true }>('/api/auth/password', {
+    method: 'POST',
+    body: JSON.stringify({ currentPassword, newPassword }),
+  })
+}
+
+export async function listAccounts() {
+  return requestJson<{ accounts: AccountWithGrants[] }>('/api/passauth/accounts')
+}
+
+export async function listLoginRecords() {
+  return requestJson<{ records: LoginRecord[] }>('/api/passauth/login-records')
+}
+
+export async function getSystemConnections() {
+  return requestJson<{ connections: ModuleConnectionDiagnostic[] }>('/api/passauth/system/connections')
+}
+
+export async function createAccount(username: string, displayName: string, password: string, accountType: AccountType) {
+  return requestJson<{ account: AccountWithGrants }>('/api/passauth/accounts', {
+    method: 'POST',
+    body: JSON.stringify({ username, displayName, password, accountType }),
+  })
+}
+
+export async function setAccountProfile(
+  accountId: string,
+  displayName: string,
+  accountType: AccountType,
+  confirmation?: string,
+) {
+  return requestJson<{ account: AccountWithGrants }>(`/api/passauth/accounts/${accountId}/profile`, {
+    method: 'PATCH',
+    body: JSON.stringify(confirmation ? { displayName, accountType, confirmation } : { displayName, accountType }),
+  })
+}
+
+export async function setAccountStatus(accountId: string, status: AccountStatus, confirmation: string) {
+  return requestJson<{ account: PublicAccount }>(`/api/passauth/accounts/${accountId}/status`, {
+    method: 'PATCH',
+    body: JSON.stringify({ status, confirmation }),
+  })
+}
+
+export async function resetAccountPassword(accountId: string, newPassword: string, confirmation: string) {
+  return requestJson<{ ok: true }>(`/api/passauth/accounts/${accountId}/password-reset`, {
+    method: 'POST',
+    body: JSON.stringify({ newPassword, confirmation }),
+  })
+}
+
+export async function generateAccountTemporaryPassword(accountId: string) {
+  return requestJson<{ account: AccountWithGrants; credential: TemporaryPasswordCredential }>(
+    `/api/passauth/accounts/${accountId}/temporary-password`,
+    { method: 'POST' },
+  )
+}
+
+export async function setModuleGrant(accountId: string, moduleKey: ModuleKey, enabled: boolean, confirmation?: string) {
+  return requestJson<{ grant: ModuleGrant }>(`/api/passauth/accounts/${accountId}/module-grants/${moduleKey}`, {
+    method: 'PUT',
+    body: JSON.stringify(confirmation ? { enabled, confirmation } : { enabled }),
+  })
+}
+
+export async function getBusinessPermissions(accountId: string) {
+  return requestJson<BusinessPermissions>(`/api/passauth/accounts/${accountId}/business-permissions`)
+}
+
+export async function getModuleAccessStatus(accountId: string) {
+  return requestJson<ModuleAccessStatusResponse>(`/api/passauth/accounts/${accountId}/module-access-status`)
+}
+
+export async function createPermissionDebugLaunch(accountId: string, moduleKey: ModuleKey) {
+  return requestJson<{ debug: PermissionDebugLaunch }>(
+    `/api/passauth/accounts/${accountId}/permission-debug/${moduleKey}`,
+    { method: 'POST' },
+  )
+}
+
+export async function setFormDeskCustomerPermissions(accountId: string, customerIds: string[], confirmation: string) {
+  return requestJson<{ profile: FormDeskPermissionProfile }>(
+    `/api/passauth/accounts/${accountId}/business-permissions/formdesk/customer-permissions`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ customerIds, confirmation }),
+    },
+  )
+}
+
+export async function setStokaBusinessRole(
+  accountId: string,
+  role: StokaRole,
+  status: StokaLocalStatus,
+  confirmation: string,
+) {
+  return requestJson<{ profile: StokaPermissionProfile; rolePermissions?: StokaRolePermissionSet[] }>(
+    `/api/passauth/accounts/${accountId}/business-permissions/stoka/role`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ role, status, confirmation }),
+    },
+  )
+}
+
+export async function setStokaDefaultManagedCustomers(accountId: string, customerIds: string[], confirmation: string) {
+  return requestJson<{ profile: StokaPermissionProfile }>(
+    `/api/passauth/accounts/${accountId}/business-permissions/stoka/default-managed-customers`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ customerIds, confirmation }),
+    },
+  )
+}

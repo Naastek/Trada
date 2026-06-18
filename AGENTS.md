@@ -12,7 +12,7 @@ Trada 是 FormDesk、Stoka 和 PassAuth 共享 platform/auth host 的统一工�
 
 - 根目录 `README.md`
 - 根目录 `AGENTS.md`
-- 当前应用自己的 README，例如 `apps/formdesk/README.md`
+- 当前应用自己的 README，例如 `frontend/apps/formdesk/README.md` 或 `backend/apps/formdesk/README.md`
 - 根目录和目标应用的 `package.json`
 - 认证、边界或账号相关任务：`docs/architecture/auth-boundaries.md`
 - Stoka 业务规则相关任务：`docs/domain/stoka-rules.md`
@@ -23,11 +23,11 @@ Trada 是 FormDesk、Stoka 和 PassAuth 共享 platform/auth host 的统一工�
 
 ## 目录边界
 
-- `apps/formdesk/`：FormDesk 制单台，拥有自己的服务、资料库、签章、客户权限、SQLite 数据、日志和备份。
-- `apps/stoka/`：Stoka 进销存/调度应用，拥有自己的服务、Postgres 数据、操作日志、备份和业务规则。
-- `apps/platform/`：PassAuth 共享登录、会话加载、模块切换和账号中心壳层。
+- `frontend/apps/formdesk/`、`backend/apps/formdesk/`：FormDesk 制单台，拥有自己的服务、资料库、签章、客户权限、SQLite 数据、日志和备份。
+- `frontend/apps/stoka/`、`backend/apps/stoka/`：Stoka 进销存/调度应用，拥有自己的服务、Postgres 数据、操作日志、备份和业务规则。
+- `frontend/apps/platform/`、`backend/apps/platform/`：PassAuth 共享登录、会话加载、模块切换和账号中心壳层。
 - `packages/shared/`：仅放跨应用安全共享的代码（模块授权模型、运行时端口拓扑等）。
-- `packages/ui/`：跨应用共享的 UI 约定（应用切换入口、主题模式定义），同样不能放业务数据或权限逻辑。
+- `frontend/packages/ui/`：跨应用共享的 UI 约定（应用切换入口、主题模式定义），同样不能放业务数据或权限逻辑。
 - `docs/`：迁移、运维、设计和执行计划文档。
 - `scripts/ops/`：生产部署脚本、PassAuth required 模式切换工具和兼容退役门禁检查。
 - `.codex-local/`、`.private/`：本地私有目录，不进入版本控制。
@@ -38,7 +38,7 @@ Trada 是 FormDesk、Stoka 和 PassAuth 共享 platform/auth host 的统一工�
 - Platform/auth 只能持久化共享账号用户名、显示名、密码哈希、账号状态、平台管理员标记、模块访问授权和登录会话状态。
 - PassAuth 可以作为管理员统一入口调用 FormDesk/Stoka 的内部管理 API 来查询和设置模块业务权限；业务权限仍由各自应用存储、校验和审计，不能持久化到 platform/auth。
 - `authUserId` 是跨应用唯一稳定身份桥。业务权限、业务 profile 和操作日志归属仍由各应用自己维护。
-- `packages/shared/` 和 `packages/ui/` 不能包含应用专属权限、业务资料、数据库凭据、备份逻辑或生产配置。
+- `packages/shared/` 和 `frontend/packages/ui/` 不能包含应用专属权限、业务资料、数据库凭据、备份逻辑或生产配置。
 - 任何跨应用认证桥接都必须显式校验边界，并避免把一个应用的业务权限隐式带到另一个应用。
 
 ## 认证和账号中心

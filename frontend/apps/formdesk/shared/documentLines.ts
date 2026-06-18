@@ -1,0 +1,1 @@
+export const DOCUMENT_DETAIL_LINE_COUNT = 5

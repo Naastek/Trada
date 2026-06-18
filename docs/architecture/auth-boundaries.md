@@ -207,7 +207,7 @@ Phase 6 的 apply 保持最小副作用：只执行前置条件校验并返回�
 涉及 platform/auth 的改动完成后，使用搜索确认没有把业务字段持久化到共享 auth：
 
 ```bash
-rg -n "signature|phone|customerIds|backup|operationLog|warehouse|product" server/platform src/platform apps/platform packages/shared
+rg -n "signature|phone|customerIds|backup|operationLog|warehouse|product" backend/apps/platform frontend/apps/platform packages/shared
 ```
 
 命中结果必须逐条解释；共享 auth 不应持久化业务数据。

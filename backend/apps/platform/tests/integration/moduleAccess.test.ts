@@ -1,0 +1,381 @@
+import { DatabaseSync } from 'node:sqlite'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import request from 'supertest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+
+import { hashPassword } from '../../server/auth/password'
+import { createApp, type CreateAppOptions } from '../../server/createApp'
+import { createRepository, type PlatformRepository } from '../../server/db/repository'
+import type { ModuleAdminClient } from '../../server/moduleAdminClient'
+
+let tempDir = ''
+let sqlitePath = ''
+let repository: PlatformRepository
+
+async function createTestRepository() {
+  tempDir = await mkdtemp(join(tmpdir(), 'platform-module-access-'))
+  sqlitePath = join(tempDir, 'platform.sqlite')
+  repository = createRepository({ sqlitePath })
+}
+
+async function createAccount(
+  username: string,
+  options: { status?: 'active' | 'disabled'; isPlatformAdmin?: boolean } = {},
+) {
+  return repository.createAccount({
+    username,
+    passwordHash: hashPassword('correct-password'),
+    status: options.status ?? 'active',
+    isPlatformAdmin: options.isPlatformAdmin ?? false,
+  })
+}
+
+async function login(agent: request.Agent, username: string) {
+  await agent.post('/api/auth/login').send({ username, password: 'correct-password' }).expect(200)
+}
+
+function disableAccount(accountId: string) {
+  const db = new DatabaseSync(sqlitePath)
+  db.prepare("update shared_accounts set status = 'disabled' where id = ?").run(accountId)
+  db.close()
+}
+
+function createProvisioningModuleAdminClient(): ModuleAdminClient {
+  return {
+    async provisionFormDeskProfile(authUserId, input) {
+      return {
+        authUserId,
+        id: `fd-${authUserId}`,
+        username: input.username,
+        displayName: input.displayName,
+        customerIds: [],
+        updatedAt: '2026-05-01T00:00:00.000Z',
+      }
+    },
+    async getFormDeskPermissions(authUserId) {
+      return {
+        profile: {
+          authUserId,
+          id: `fd-${authUserId}`,
+          username: `user-${authUserId}`,
+          displayName: `User ${authUserId}`,
+          customerIds: [],
+          updatedAt: '2026-05-01T00:00:00.000Z',
+        },
+        customers: [],
+      }
+    },
+    async setFormDeskCustomerPermissions() {
+      throw new Error('unexpected formdesk customer permission update')
+    },
+    async provisionStokaProfile(authUserId, input) {
+      return {
+        profile: {
+          authUserId,
+          id: `sk-${authUserId}`,
+          username: input.username,
+          displayName: input.displayName,
+          role: input.defaultRole,
+          status: 'active',
+          modulePermissions: { mode: 'role-only', role: input.defaultRole, permissions: [] },
+          updatedAt: '2026-05-01T00:00:00.000Z',
+        },
+        rolePermissions: [],
+      }
+    },
+    async getStokaPermissions(authUserId) {
+      return {
+        profile: {
+          authUserId,
+          id: `sk-${authUserId}`,
+          username: `user-${authUserId}`,
+          displayName: `User ${authUserId}`,
+          role: 'dashboard_viewer',
+          status: 'active',
+          modulePermissions: { mode: 'role-only', role: 'dashboard_viewer', permissions: [] },
+          updatedAt: '2026-05-01T00:00:00.000Z',
+        },
+        rolePermissions: [],
+      }
+    },
+    async setStokaRole() {
+      throw new Error('unexpected stoka role update')
+    },
+  }
+}
+
+function createTestApp(options: Omit<CreateAppOptions, 'moduleAdminClient'> = {}) {
+  return createApp(repository, {
+    ...options,
+    moduleAdminClient: createProvisioningModuleAdminClient(),
+  })
+}
+
+beforeEach(async () => {
+  await createTestRepository()
+})
+
+afterEach(async () => {
+  repository.close()
+  await rm(tempDir, { recursive: true, force: true })
+})
+
+describe('PassAuth module grants', () => {
+  it('allows a platform admin to grant FormDesk access', async () => {
+    const adminAccount = await createAccount('admin', { isPlatformAdmin: true })
+    const target = await createAccount('operator')
+    const app = createTestApp()
+    const admin = request.agent(app)
+
+    await login(admin, 'admin')
+
+    const updated = await admin
+      .put(`/api/passauth/accounts/${target.id}/module-grants/formdesk`)
+      .send({ enabled: true })
+      .expect(200)
+
+    expect(updated.body.grant).toEqual({
+      accountId: target.id,
+      moduleKey: 'formdesk',
+      enabled: true,
+    })
+
+    const grants = await admin.get(`/api/passauth/accounts/${target.id}/module-grants`).expect(200)
+    expect(grants.body.grants).toEqual([
+      { accountId: target.id, moduleKey: 'formdesk', enabled: true },
+      { accountId: target.id, moduleKey: 'stoka', enabled: false },
+    ])
+
+    const auditLog = repository.listAuditLogs().find((log) => log.action === 'update_module_grant')
+    expect(auditLog).toEqual(
+      expect.objectContaining({
+        actorAccountId: adminAccount.id,
+        targetAccountId: target.id,
+        moduleKey: 'formdesk',
+        detail: expect.objectContaining({
+          username: 'operator',
+          enabled: true,
+        }),
+      }),
+    )
+  })
+
+  it('allows a platform admin to revoke Stoka access', async () => {
+    const adminAccount = await createAccount('admin', { isPlatformAdmin: true })
+    const target = await createAccount('operator')
+    const app = createTestApp()
+    const admin = request.agent(app)
+
+    await login(admin, 'admin')
+    await admin.put(`/api/passauth/accounts/${target.id}/module-grants/stoka`).send({ enabled: true }).expect(200)
+
+    const updated = await admin
+      .put(`/api/passauth/accounts/${target.id}/module-grants/stoka`)
+      .send({ enabled: false, confirmation: 'operator' })
+      .expect(200)
+
+    expect(updated.body.grant).toEqual({
+      accountId: target.id,
+      moduleKey: 'stoka',
+      enabled: false,
+    })
+
+    const auditLogs = repository.listAuditLogs().filter((log) => log.action === 'update_module_grant')
+    expect(auditLogs.at(-1)).toEqual(
+      expect.objectContaining({
+        actorAccountId: adminAccount.id,
+        targetAccountId: target.id,
+        moduleKey: 'stoka',
+        detail: expect.objectContaining({
+          username: 'operator',
+          enabled: false,
+        }),
+      }),
+    )
+  })
+
+  it('requires exact username confirmation before revoking module access', async () => {
+    await createAccount('admin', { isPlatformAdmin: true })
+    const target = await createAccount('operator')
+    const app = createTestApp()
+    const admin = request.agent(app)
+
+    await login(admin, 'admin')
+    await admin.put(`/api/passauth/accounts/${target.id}/module-grants/formdesk`).send({ enabled: true }).expect(200)
+
+    await admin
+      .put(`/api/passauth/accounts/${target.id}/module-grants/formdesk`)
+      .send({ enabled: false, confirmation: 'wrong-name' })
+      .expect(400)
+
+    expect(repository.getModuleGrant(target.id, 'formdesk')).toEqual({
+      accountId: target.id,
+      moduleKey: 'formdesk',
+      enabled: true,
+    })
+  })
+
+  it('rejects malformed module grant payloads without changing the existing grant', async () => {
+    await createAccount('admin', { isPlatformAdmin: true })
+    const target = await createAccount('operator')
+    const app = createTestApp()
+    const admin = request.agent(app)
+
+    await login(admin, 'admin')
+    await admin.put(`/api/passauth/accounts/${target.id}/module-grants/stoka`).send({ enabled: true }).expect(200)
+
+    await admin
+      .put(`/api/passauth/accounts/${target.id}/module-grants/stoka`)
+      .send({ enabled: 'false', confirmation: 'operator' })
+      .expect(400)
+
+    expect(repository.getModuleGrant(target.id, 'stoka')).toEqual({
+      accountId: target.id,
+      moduleKey: 'stoka',
+      enabled: true,
+    })
+  })
+
+  it('rejects non-admin grant mutations', async () => {
+    await createAccount('operator')
+    const target = await createAccount('target')
+    const app = createTestApp()
+    const operator = request.agent(app)
+
+    await login(operator, 'operator')
+
+    await operator
+      .put(`/api/passauth/accounts/${target.id}/module-grants/formdesk`)
+      .send({ enabled: true })
+      .expect(403)
+  })
+
+  it('does not verify module access for a disabled shared account', async () => {
+    await createAccount('admin', { isPlatformAdmin: true })
+    const target = await createAccount('operator')
+    const app = createTestApp({ sessionCookieName: 'passauth_test' })
+    const admin = request.agent(app)
+    const operator = request.agent(app)
+
+    await login(admin, 'admin')
+    await admin.put(`/api/passauth/accounts/${target.id}/module-grants/formdesk`).send({ enabled: true }).expect(200)
+
+    await login(operator, 'operator')
+    disableAccount(target.id)
+
+    await operator.get('/internal/passauth/module-access/formdesk').expect(401)
+  })
+
+  it('allows a platform admin to open a module as a debuggable target account', async () => {
+    const actor = await createAccount('admin', { isPlatformAdmin: true })
+    const target = await createAccount('operator')
+    const app = createTestApp({ sessionCookieName: 'passauth_test' })
+    const admin = request.agent(app)
+
+    await login(admin, 'admin')
+    await admin.put(`/api/passauth/accounts/${target.id}/module-grants/stoka`).send({ enabled: true }).expect(200)
+
+    const launch = await admin
+      .post(`/api/passauth/accounts/${target.id}/permission-debug/stoka`)
+      .send()
+      .expect(200)
+
+    expect(launch.body).toEqual({
+      debug: expect.objectContaining({
+        actorAccountId: actor.id,
+        targetAccountId: target.id,
+        moduleKey: 'stoka',
+        launchUrl: '/stoka/?passauthDebug=operator',
+        expiresAt: expect.any(String),
+      }),
+    })
+
+    const debugCookie = String(launch.headers['set-cookie']).match(/passauth_debug_stoka=([^;]+)/)?.[1]
+    expect(debugCookie).toBeTruthy()
+
+    const access = await admin
+      .get('/internal/passauth/module-access/stoka')
+      .set('Cookie', `passauth_debug_stoka=${debugCookie}`)
+      .expect(200)
+
+    expect(access.body.access).toEqual({
+      accountId: target.id,
+      username: target.username,
+      moduleKey: 'stoka',
+      permissionDebug: {
+        actor: {
+          accountId: actor.id,
+          username: actor.username,
+          displayName: actor.username,
+        },
+        target: {
+          accountId: target.id,
+          username: target.username,
+          displayName: target.username,
+        },
+        moduleKey: 'stoka',
+        expiresAt: launch.body.debug.expiresAt,
+      },
+    })
+
+    expect(repository.listAuditLogs().find((log) => log.action === 'start_permission_debug_session')).toEqual(
+      expect.objectContaining({
+        actorAccountId: actor.id,
+        targetAccountId: target.id,
+        action: 'start_permission_debug_session',
+        moduleKey: 'stoka',
+      }),
+    )
+  })
+
+  it('does not apply a permission debug token across modules', async () => {
+    await createAccount('admin', { isPlatformAdmin: true })
+    const target = await createAccount('operator')
+    const app = createTestApp({ sessionCookieName: 'passauth_test' })
+    const admin = request.agent(app)
+
+    await login(admin, 'admin')
+    await admin.put(`/api/passauth/accounts/${target.id}/module-grants/stoka`).send({ enabled: true }).expect(200)
+
+    const launch = await admin
+      .post(`/api/passauth/accounts/${target.id}/permission-debug/stoka`)
+      .send()
+      .expect(200)
+    const debugCookie = String(launch.headers['set-cookie']).match(/passauth_debug_stoka=([^;]+)/)?.[1]
+
+    await admin
+      .get('/internal/passauth/module-access/formdesk')
+      .set('Cookie', `passauth_debug_stoka=${debugCookie}`)
+      .expect(403)
+  })
+
+  it('rejects non-admin permission debug launches', async () => {
+    await createAccount('operator')
+    const target = await createAccount('target')
+    const app = createTestApp()
+    const operator = request.agent(app)
+
+    await login(operator, 'operator')
+
+    await operator.post(`/api/passauth/accounts/${target.id}/permission-debug/formdesk`).send().expect(403)
+  })
+
+  it('rejects permission debug launches when the target cannot enter the module', async () => {
+    await createAccount('admin', { isPlatformAdmin: true })
+    const target = await createAccount('operator')
+    const app = createTestApp()
+    const admin = request.agent(app)
+
+    await login(admin, 'admin')
+
+    const response = await admin
+      .post(`/api/passauth/accounts/${target.id}/permission-debug/stoka`)
+      .send()
+      .expect(400)
+
+    expect(response.body.message).toBe('Stoka 共享访问开关未打开')
+  })
+})

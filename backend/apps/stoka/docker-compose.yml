@@ -1,0 +1,54 @@
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: stoka
+      POSTGRES_PASSWORD: ${STOKA_POSTGRES_PASSWORD:?STOKA_POSTGRES_PASSWORD is required}
+      POSTGRES_DB: stoka
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U stoka -d stoka"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+  app:
+    build:
+      context: ../../..
+      dockerfile: backend/apps/stoka/Dockerfile
+      args:
+        VITE_API_BASE_PATH: /stoka/api
+    environment:
+      NODE_ENV: production
+      PORT: ${STOKA_PORT:-3000}
+      DATABASE_URL: postgres://stoka:${STOKA_POSTGRES_PASSWORD:?STOKA_POSTGRES_PASSWORD is required}@postgres:5432/stoka
+      SESSION_SECRET: ${STOKA_SESSION_SECRET:?STOKA_SESSION_SECRET is required}
+      AUTH_BRIDGE_SECRET: ${AUTH_BRIDGE_SECRET:?AUTH_BRIDGE_SECRET is required}
+      TRADA_INTERNAL_TOKEN: ${TRADA_INTERNAL_TOKEN:?TRADA_INTERNAL_TOKEN is required}
+      PLATFORM_AUTH_MODE: ${PLATFORM_AUTH_MODE:-bridge}
+      PLATFORM_AUTH_VERIFY_URL: ${PLATFORM_AUTH_VERIFY_URL:-http://host.docker.internal/internal/passauth}
+      PLATFORM_SESSION_COOKIE_NAME: ${PLATFORM_SESSION_COOKIE_NAME:-passauth_session}
+      COMPAT_USER_PASSWORDS_JSON: ${STOKA_COMPAT_USER_PASSWORDS_JSON:-}
+      SESSION_COOKIE_NAME: stoka_session
+      SESSION_COOKIE_PATH: /
+      SESSION_COOKIE_SECURE: "false"
+      TRUST_PROXY: "true"
+      INITIAL_ADMIN_PASSWORD: ${STOKA_INITIAL_ADMIN_PASSWORD:?STOKA_INITIAL_ADMIN_PASSWORD is required}
+      BACKUP_DIR: /app/backups
+      BACKUP_RETENTION_DAYS: 30
+      BACKUP_CRON: "0 2 * * *"
+      FRONTEND_DIST_PATH: /app/frontend/apps/stoka/dist
+    ports:
+      - "127.0.0.1:${STOKA_PORT:-3000}:${STOKA_PORT:-3000}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - backups:/app/backups
+    restart: unless-stopped
+volumes:
+  db-data:
+  backups:

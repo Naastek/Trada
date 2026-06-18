@@ -1,6 +1,6 @@
 # Stoka 业务规则
 
-本文档收拢旧 Stoka 项目中值得保留的业务、数据和运维约定。实现细节以 `apps/stoka/` 的代码、迁移和测试为准。
+本文档收拢旧 Stoka 项目中值得保留的业务、数据和运维约定。实现细节以 `frontend/apps/stoka/` 和 `backend/apps/stoka/` 的代码、迁移和测试为准。
 
 > 客户计划线、客户订单线和单 SKU 库存走势已落到当前实现，两线拆分与时间接管口径见 [docs/architecture/stoka-order-plan-line-split-implementation-plan.md](../architecture/stoka-order-plan-line-split-implementation-plan.md)。旧三档需求方案已废弃，保留在 [docs/architecture/stoka-three-tier-demand-plan.md](../architecture/stoka-three-tier-demand-plan.md) 作为废弃说明。
 >

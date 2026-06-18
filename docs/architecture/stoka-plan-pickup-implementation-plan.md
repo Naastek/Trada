@@ -2,7 +2,7 @@
 
 > 本文记录 2026-05-06 的历史落地方案，其中“客户计划拆到客户 DC、再映射大仓”的部分已于 2026-05-07 被港口大仓直拆方案取代。当前权威规则见 [docs/domain/stoka-rules.md](../domain/stoka-rules.md)，当前使用说明见 [docs/user/stoka-user-guide.md](../user/stoka-user-guide.md)。旧「三档需求」方案也已经废弃，不再作为实现依据。
 
-- 适用范围：`apps/stoka/`
+- 适用范围：`frontend/apps/stoka/`、`backend/apps/stoka/`
 - 决策日期：2026-05-06
 - 目标读者：业务确认者、实施工程师、review agent
 - 配套流程图：[stoka-business-flow.md](stoka-business-flow.md)
@@ -542,7 +542,7 @@ GET /api/inspection/sku-trend?productId=&from=&to=&customerId=&dcId=&warehouseId
 - [x] SKU 趋势图能显示计划、120% 计划、实际提货、库存余额。
 - [x] 没有期初库存快照时，趋势图明确提示风险。
 - [x] 所有关键写操作都有 operation log。
-- [x] Stoka 业务数据仍只在 `apps/stoka/` 内，不进入 platform/auth 或 `packages/shared/`。
+- [x] Stoka 业务数据仍只在 `backend/apps/stoka/` 内，不进入 platform/auth 或 `packages/shared/`；Stoka 前端业务 UI 留在 `frontend/apps/stoka/`。
 
 ## 11. 待实现时注意的风险
 

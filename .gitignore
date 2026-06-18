@@ -4,29 +4,42 @@ dist/
 !packages/shared/dist/**
 dist-server/
 build/
-coverage/
+/coverage/
+apps/*/coverage/
+frontend/apps/*/coverage/
+frontend/packages/*/coverage/
+backend/apps/*/coverage/
+packages/*/coverage/
 tmp/
 output/
 outputs/
 .playwright-cli/
+Trada_Codex_*.md
+Trada_Codex_*.zip
 *.tsbuildinfo
 *.log
 
 .env
 .env.*
 !.env.example
-!.env.production
 
 *.sqlite
+*.sqlite-shm
+*.sqlite-wal
 *.sqlite3
+*.sqlite3-shm
+*.sqlite3-wal
 *.db
 *.db-shm
 *.db-wal
 
 /data/
 apps/*/data/
+backend/apps/*/data/
 backups/
+backend/apps/*/backups/
 uploads/
+backend/apps/*/uploads/
 
 *.pem
 *.key

@@ -5,7 +5,8 @@ PassAuth is the shared account authority for Trada. It owns shared usernames, pa
 ## Server Layout
 
 - Workspace root: `/opt/trada`
-- PassAuth service root: `/opt/trada/apps/platform`
+- PassAuth API workspace: `/opt/trada/backend/apps/platform`
+- PassAuth web workspace: `/opt/trada/frontend/apps/platform`
 - PassAuth systemd service: `passauth`
 - PassAuth static shell: `/var/www/passauth`
 - PassAuth SQLite: `/var/lib/passauth/passauth.sqlite`
@@ -85,7 +86,7 @@ Use `required` mode only after the migration has been applied and verified.
 sudo install -d -o ubuntu -g ubuntu /var/backups/trada
 sudo sqlite3 /var/lib/formdesk/formdesk.sqlite ".backup '/var/backups/trada/formdesk-$(date +%Y%m%d-%H%M%S).sqlite'"
 sudo sqlite3 /var/lib/passauth/passauth.sqlite ".backup '/var/backups/trada/passauth-$(date +%Y%m%d-%H%M%S).sqlite'"
-cd /opt/trada/apps/stoka
+cd /opt/trada/backend/apps/stoka
 sudo docker compose --env-file .env exec -T postgres pg_dump -U stoka -d stoka > "/var/backups/trada/stoka-$(date +%Y%m%d-%H%M%S).sql"
 ```
 
@@ -97,15 +98,17 @@ sudo docker compose --env-file .env exec -T postgres pg_dump -U stoka -d stoka >
 
 ```bash
 npm --workspace ./packages/shared run build
-npm --workspace ./apps/formdesk run build
-VITE_API_BASE_PATH=/passauth/api npm --workspace ./apps/platform run build
+npm --workspace ./backend/apps/formdesk run build
+npm --workspace ./frontend/apps/formdesk run build
+npm --workspace ./backend/apps/platform run build
+VITE_API_BASE_PATH=/passauth/api npm --workspace ./frontend/apps/platform run build
 ```
 
 4. Copy static shells:
 
 ```bash
-sudo rsync -a --delete /opt/trada/apps/formdesk/dist/ /var/www/formdesk/
-sudo rsync -a --delete /opt/trada/apps/platform/dist/ /var/www/passauth/
+sudo rsync -a --delete /opt/trada/frontend/apps/formdesk/dist/ /var/www/formdesk/
+sudo rsync -a --delete /opt/trada/frontend/apps/platform/dist/ /var/www/passauth/
 ```
 
 5. Install/update systemd units for `passauth` and `formdesk`.
@@ -141,7 +144,7 @@ module has an active local profile linked by the same `auth_user_id`.
 ```bash
 sudo systemctl stop passauth
 sudo systemctl restart formdesk
-cd /opt/trada/apps/stoka && sudo docker compose --env-file .env up -d
+cd /opt/trada/backend/apps/stoka && sudo docker compose --env-file .env up -d
 sudo cp /etc/nginx/sites-available/formdesk.bak /etc/nginx/sites-available/formdesk
 sudo nginx -t && sudo systemctl reload nginx
 ```

@@ -1,0 +1,347 @@
+import type { PermissionDebugContext } from '@trada/shared/moduleAccess'
+
+export type UserRole = 'admin' | 'user' | 'guest'
+
+export interface UserRecord {
+  id: string
+  username: string
+  role: UserRole
+  name: string
+  phone: string
+  signatureImage?: string
+  customerIds?: string[]
+  createdAt: string
+  updatedAt: string
+}
+
+export interface CustomerRecord {
+  id: string
+  name: string
+  shortName: string
+  pickupServiceCompanyId?: string
+  deliveryServiceCompanyId?: string
+}
+
+export interface CustomerAssignmentUser {
+  id: string
+  username: string
+  name: string
+}
+
+export interface CustomerAssignmentsPayload {
+  users: CustomerAssignmentUser[]
+  assignments: Record<string, string[]>
+}
+
+export interface UpstreamCompanyRecord {
+  id: string
+  name: string
+  shortName: string
+}
+
+export interface ServiceCompanyRecord {
+  id: string
+  name: string
+  shortName: string
+}
+
+export interface ProductRecord {
+  id: string
+  officialName: string
+  aliasName: string
+  specification: string
+  unit: string
+}
+
+export type ContractType = 'upstream' | 'downstream' | 'general'
+
+export interface ContractRecord {
+  id: string
+  customerId: string
+  contractNumber: string
+  contractType: ContractType
+  addedDate: string
+  description: string
+}
+
+export interface WarehouseRecord {
+  id: string
+  customerId: string
+  destinationName: string
+  warehouseName: string
+  receiverName: string
+  receiverPhone: string
+  receiverAddress: string
+}
+
+export interface MasterDataSet {
+  customers: CustomerRecord[]
+  upstreamCompanies: UpstreamCompanyRecord[]
+  serviceCompanies: ServiceCompanyRecord[]
+  products: ProductRecord[]
+  contracts: ContractRecord[]
+  warehouses: WarehouseRecord[]
+}
+
+export type MasterDataResourceName = keyof MasterDataSet
+
+export interface CreateRecordInputMap {
+  customers: Omit<CustomerRecord, 'id'>
+  upstreamCompanies: Omit<UpstreamCompanyRecord, 'id'>
+  serviceCompanies: Omit<ServiceCompanyRecord, 'id'>
+  products: Omit<ProductRecord, 'id'>
+  contracts: Omit<ContractRecord, 'id'>
+  warehouses: Omit<WarehouseRecord, 'id'>
+}
+
+export type UpdateRecordInputMap = CreateRecordInputMap
+
+export interface DocumentDefaults {
+  operatorName: string
+  operatorPhone: string
+}
+
+export type SigningPresetKind = 'signature' | 'stamp'
+
+export interface SigningLayerGeometry {
+  x: number
+  y: number
+  width: number
+  height: number
+  rotation: number
+}
+
+export interface SigningPresetDefaultLayers {
+  pickup: SigningLayerGeometry
+  delivery: SigningLayerGeometry
+}
+
+export interface SigningPresetRecord {
+  id: string
+  kind: SigningPresetKind
+  name: string
+  imageData: string
+  userId?: string
+  serviceCompanyId?: string
+  isDefault: boolean
+  defaultLayers?: SigningPresetDefaultLayers
+}
+
+export interface SigningPresetInput {
+  kind: SigningPresetKind
+  name: string
+  imageData: string
+  userId?: string
+  serviceCompanyId?: string
+  isDefault?: boolean
+  defaultLayers?: SigningPresetDefaultLayers
+}
+
+export interface SignatureLayer {
+  id: string
+  presetId?: string
+  kind: SigningPresetKind
+  name: string
+  imageUrl: string
+  x: number
+  y: number
+  width: number
+  height: number
+  rotation: number
+}
+
+export interface SignatureLayerState {
+  pickup: SignatureLayer[]
+  delivery: SignatureLayer[]
+}
+
+export interface BootstrapPayload {
+  currentUser: UserRecord
+  authenticatedUser?: UserRecord
+  permissionDebug?: PermissionDebugContext
+  masterData: MasterDataSet
+  documentDefaults: DocumentDefaults
+  signingPresets: SigningPresetRecord[]
+}
+
+export interface DraftLineItem {
+  productId: string
+  destinationName?: string
+  receiverWarehouseName?: string
+  receiverName?: string
+  receiverPhone?: string
+  receiverAddress?: string
+  customerReceivingTime?: string
+  vehicleNumber: string
+  vehicleType: string
+  driverName: string
+  driverPhone: string
+  driverIdCard: string
+  pickupTonnage: string
+  deliveryTonnage: string
+  pickupQuantity: string
+  deliveryQuantity: string
+  shipmentQuantity: string
+  sealNumber: string
+  pickupNotes: string
+  isPickupTonnageManual?: boolean
+  isDeliveryTonnageManual?: boolean
+  isPickupQuantityManual?: boolean
+  isDeliveryQuantityManual?: boolean
+}
+
+export interface DraftFormValues {
+  serviceCompanyId: string
+  pickupServiceCompanyId?: string
+  deliveryServiceCompanyId?: string
+  customerId: string
+  productId: string
+  upstreamCompanyName: string
+  pickupWarehouseName: string
+  originName: string
+  destinationName: string
+  receiverWarehouseName: string
+  receiverName: string
+  receiverPhone: string
+  receiverAddress: string
+  vehicleNumber: string
+  vehicleType: string
+  driverName: string
+  driverPhone: string
+  driverIdCard: string
+  pickupDate: string
+  shippingDate: string
+  arrivalDate: string
+  fillDate: string
+  pickupTonnage: string
+  deliveryTonnage: string
+  pickupQuantity: string
+  deliveryQuantity: string
+  shipmentQuantity: string
+  sealNumber: string
+  upstreamContractNumber: string
+  downstreamContractNumber: string
+  customerReceivingTime: string
+  pickupNotes: string
+  deliveryNotes: string
+  lineItems: DraftLineItem[]
+}
+
+export interface ResolvedDocumentLineItem {
+  productId: string
+  sourceLineIndex?: number
+  productName: string
+  productSpecification: string
+  productUnit: string
+  vehicleNumber: string
+  vehicleType: string
+  driverName: string
+  driverPhone: string
+  driverIdCard: string
+  pickupTonnage: string
+  deliveryTonnage: string
+  pickupQuantity: string
+  deliveryQuantity: string
+  shipmentQuantity: string
+  sealNumber: string
+  pickupNotes: string
+}
+
+export interface ResolvedPickupDocument {
+  title: string
+  upstreamCompanyName: string
+  serviceCompanyName: string
+  vehicleNumber: string
+  productName: string
+  productSpecification: string
+  productUnit: string
+  pickupTonnage: string
+  pickupQuantity: string
+  shipmentQuantity: string
+  driverName: string
+  driverPhone: string
+  driverIdCard: string
+  pickupDate: string
+  pickupWarehouseName: string
+  pickupNotes: string
+  contractNumber: string
+  fillDate: string
+  operatorName: string
+  operatorPhone: string
+  lineItems: ResolvedDocumentLineItem[]
+  signatureLayers: SignatureLayerState
+}
+
+export interface ResolvedDeliveryDocument {
+  title: string
+  serviceCompanyName: string
+  customerName: string
+  downstreamContractNumber: string
+  shippingDate: string
+  arrivalDate: string
+  originName: string
+  destinationName: string
+  receiverWarehouseName: string
+  receiverName: string
+  receiverPhone: string
+  receiverAddress: string
+  customerReceivingTime: string
+  productName: string
+  productSpecification: string
+  productUnit: string
+  deliveryTonnage: string
+  deliveryQuantity: string
+  shipmentQuantity: string
+  vehicleNumber: string
+  vehicleType: string
+  driverName: string
+  driverPhone: string
+  driverIdCard: string
+  sealNumber: string
+  notes: string
+  lineItems: ResolvedDocumentLineItem[]
+  totalShipmentQuantity: string
+  signatureLayers: SignatureLayerState
+}
+
+export interface ResolvedDocumentDraft {
+  pickupDocument: ResolvedPickupDocument
+  deliveryDocument: ResolvedDeliveryDocument
+  deliveryDocuments: ResolvedDeliveryDocument[]
+}
+
+export type ExportDocumentSide = 'pickup' | 'delivery'
+
+export interface ExportDocumentInput {
+  draft: DraftFormValues
+  signatureLayers?: SignatureLayerState
+  deliveryIndex?: number
+}
+
+export interface CreateUserInput {
+  username: string
+  role?: UserRole
+  name: string
+  phone?: string
+  password?: string
+  signatureImage?: string
+  customerIds?: string[]
+}
+
+export interface ProvisionPlatformUserProfileInput {
+  username: string
+  displayName: string
+}
+
+export interface UpdateUserInput {
+  username: string
+  role?: UserRole
+  name: string
+  phone?: string
+  signatureImage?: string
+  customerIds?: string[]
+}
+
+export interface SetUserPasswordInput {
+  password: string
+}

@@ -12,31 +12,31 @@ const compatibilitySurfaceChecks = [
   {
     id: 'formdesk-users-410',
     label: 'FormDesk /api/users* 410 迁移保护已退役',
-    file: 'apps/formdesk/server/createApp.ts',
+    file: 'backend/apps/formdesk/server/createApp.ts',
     patterns: ['/api/users', 'FormDesk 账号创建、密码和权限管理已迁移到 PassAuth'],
   },
   {
     id: 'stoka-users-410',
     label: 'Stoka /api/users* 410 迁移保护已退役',
-    file: 'apps/stoka/server/modules/users/userRoutes.ts',
+    file: 'backend/apps/stoka/server/modules/users/userRoutes.ts',
     patterns: ['/users', 'Stoka 账号创建、密码和角色管理已迁移到 PassAuth'],
   },
   {
     id: 'formdesk-impersonation-410',
     label: 'FormDesk impersonation legacy 路径已退役',
-    file: 'apps/formdesk/server/createApp.ts',
+    file: 'backend/apps/formdesk/server/createApp.ts',
     patterns: ['/api/auth/impersonation', 'rejectLocalAccountManagement'],
   },
   {
     id: 'stoka-module-permissions-compat',
     label: 'Stoka module-permissions role-only 兼容接口已退役',
-    file: 'apps/stoka/server/modules/platformAdminRoutes.ts',
+    file: 'backend/apps/stoka/server/modules/platformAdminRoutes.ts',
     patterns: ['/platform/users/:authUserId/module-permissions', 'platform_module_permissions_update'],
   },
   {
     id: 'shared-password-aliases',
     label: 'shared_password_aliases 兼容登录别名已退役',
-    file: 'apps/platform/server/db/schema.ts',
+    file: 'backend/apps/platform/server/db/schema.ts',
     patterns: ['shared_password_aliases'],
   },
 ]

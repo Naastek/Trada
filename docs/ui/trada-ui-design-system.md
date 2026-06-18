@@ -1,6 +1,6 @@
 # Trada UI 设计规范与新软件接入规范
 
-本文档约束 Trada 平台下已有 UI 软件和未来新增软件。当前适用范围包括 PassAuth、FormDesk、Stoka，以及未来平行于 `apps/formdesk/` 和 `apps/stoka/` 的新应用。
+本文档约束 Trada 平台下已有 UI 软件和未来新增软件。当前适用范围包括 PassAuth、FormDesk、Stoka，以及未来平行于 `frontend/apps/*` 和 `backend/apps/*` 的新应用。
 
 > 当前 Stoka 工作台以供货总览、全盘透视、补货建议作为主要决策路径；仓库库存和库存走势归入工作台下方的库存信息，计算历史并入供货总览，相关 token 与组件规范以本文为准。
 
@@ -161,7 +161,7 @@ Stoka 是进销存/调度应用，承担库存、需求、供应、参数、主�
 
 ### 表格系统
 
-Stoka 标准业务表格统一使用 `apps/stoka/src/components/TableSystem.tsx` 暴露的表格系统，并通过 `components/Primitives` 调用：
+Stoka 标准业务表格统一使用 `frontend/apps/stoka/src/components/TableSystem.tsx` 暴露的表格系统，并通过 `components/Primitives` 调用：
 
 - 标准列表使用 `DataTable`，不要在页面内手写 `data-table`、排序按钮、筛选按钮和筛选浮层。
 - 列筛选使用 `TableFilterSelect`、`TableControlSummary` 和 `TableFilterChip`；有筛选值时筛选按钮必须显示已筛选状态。
@@ -187,16 +187,16 @@ Stoka 标准业务表格统一使用 `apps/stoka/src/components/TableSystem.tsx`
   - 基础 CSS：`@trada/ui/styles.css`（聚合 `styles/foundation.css` 设计 token/主题/控件/字段/登录、`styles/components.css` 面板/表单/弹窗/主题切换/文字动作、`styles/shell.css` 侧栏/导航/软件切换/移动菜单/模拟提示）。各应用入口先引入 `@trada/ui/motion.css`，再 `@import '@trada/ui/styles.css'`，最后叠加本应用样式。
 - **保留各应用本地（业务相关）**：Stoka 的 `TableSystem`/`DataTable`、覆盖率组件、`ImportFlow`、状态色与表格/工作台 CSS、业务页面；FormDesk 的 `DraftWorkbench`、`DocumentPreview`、签章系统、制单/设置业务 CSS。各应用的侧栏折叠修饰类与导航分组结构因导航模型不同而各自保留（Stoka 按业务域 `nav-group`，FormDesk 主导航+账号导航 `nav-separator`），但软件切换菜单、品牌折叠、底部用户区、移动菜单、模拟提示这些一致的壳层 chrome 走共享组件。
 
-页面层不在自己代码里手写 `primary-button`、`form-grid`、`row-actions` 等控件 class，统一用上述共享组件（Stoka 的 `ControlSystemUsage` 测试锁定该约定，`ChoiceSelectUsage` 测试锁定不使用原生 `select`）。Stoka 通过 `apps/stoka/src/components/Primitives.ts` 统一 re-export 共享基元；FormDesk 直接从 `@trada/ui/*` 取用。
+页面层不在自己代码里手写 `primary-button`、`form-grid`、`row-actions` 等控件 class，统一用上述共享组件（Stoka 的 `ControlSystemUsage` 测试锁定该约定，`ChoiceSelectUsage` 测试锁定不使用原生 `select`）。Stoka 通过 `frontend/apps/stoka/src/components/Primitives.ts` 统一 re-export 共享基元；FormDesk 直接从 `@trada/ui/*` 取用。
 
 ### 控件与导入流程
 
-- XLSX 导入：`useXlsxImport`（文件、预检、确认同步的状态和请求）+ `ImportForm`（文件选择、文件名摘要、预检统计、错误行、动作行的标准布局）。库存、计划分摊模板、船期安排、客户订单的导入弹窗都必须走这一套，流程固定为「下载模板 -> 选择文件 -> 预检 -> 确认同步」，确认动作必须有确认门槛。（当前实现在 `apps/stoka/`，是 Stoka 业务流程，未上移到 `@trada/ui`。）
-- 组件样例统一维护在 `apps/stoka/src/pages/workbench/ComponentDemoPage.tsx`，新增共享控件时同步补充样例。
+- XLSX 导入：`useXlsxImport`（文件、预检、确认同步的状态和请求）+ `ImportForm`（文件选择、文件名摘要、预检统计、错误行、动作行的标准布局）。库存、计划分摊模板、船期安排、客户订单的导入弹窗都必须走这一套，流程固定为「下载模板 -> 选择文件 -> 预检 -> 确认同步」，确认动作必须有确认门槛。（当前实现在 `frontend/apps/stoka/` 和 `backend/apps/stoka/`，是 Stoka 业务流程，未上移到 `@trada/ui`。）
+- 组件样例统一维护在 `frontend/apps/stoka/src/pages/workbench/ComponentDemoPage.tsx`，新增共享控件时同步补充样例。
 
 ### 动效系统
 
-Trada 的动效只用于说明层级、状态变化和用户操作反馈，不做装饰性循环动画。共享实现位于 `packages/ui/src/motion.tsx` 和 `packages/ui/src/motion.css`，各应用入口应先引入 `@trada/ui/motion.css`，再引入本应用样式。
+Trada 的动效只用于说明层级、状态变化和用户操作反馈，不做装饰性循环动画。共享实现位于 `frontend/packages/ui/src/motion.tsx` 和 `frontend/packages/ui/src/motion.css`，各应用入口应先引入 `@trada/ui/motion.css`，再引入本应用样式。
 
 动效 token：
 

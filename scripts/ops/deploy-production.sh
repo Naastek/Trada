@@ -63,13 +63,15 @@ rsync -az --delete \
 ssh "${ssh_args[@]}" "$remote" "set -euo pipefail
 cd '$remote_root'
 npm ci
-npm --workspace ./apps/platform run build
-sudo rsync -a --delete apps/platform/dist/ /var/www/passauth/
+npm --workspace ./backend/apps/platform run build
+npm --workspace ./frontend/apps/platform run build
+sudo rsync -a --delete frontend/apps/platform/dist/ /var/www/passauth/
 sudo systemctl restart passauth
-npm --workspace ./apps/formdesk run build
-sudo rsync -a --delete apps/formdesk/dist/ /var/www/formdesk/
+npm --workspace ./backend/apps/formdesk run build
+npm --workspace ./frontend/apps/formdesk run build
+sudo rsync -a --delete frontend/apps/formdesk/dist/ /var/www/formdesk/
 sudo systemctl restart formdesk
-cd '$remote_root/apps/stoka'
+cd '$remote_root/backend/apps/stoka'
 sudo docker compose --env-file .env up -d --build
 cd '$remote_root'
 sudo cp -f /etc/nginx/sites-available/formdesk /etc/nginx/sites-available/formdesk.bak 2>/dev/null || true

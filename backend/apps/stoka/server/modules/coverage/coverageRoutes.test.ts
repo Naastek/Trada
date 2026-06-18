@@ -1,0 +1,93 @@
+import express from 'express'
+import { newDb } from 'pg-mem'
+import request from 'supertest'
+import { describe, expect, it } from 'vitest'
+
+import { schemaSql } from '../../db/schemaSql'
+import { createCoverageRoutes } from './coverageRoutes'
+
+async function createTestApp() {
+  const db = newDb({ autoCreateForeignKeyIndices: true })
+  db.public.none(schemaSql)
+  const { Pool } = db.adapters.createPg()
+  const pool = new Pool()
+  const app = express()
+  app.use(express.json())
+  app.use((request, _response, next) => {
+    request.pool = pool
+    request.currentUser = {
+      id: 'USER-PLANNER',
+      username: 'planner',
+      displayName: '计划员',
+      role: 'planner',
+    }
+    next()
+  })
+  app.use('/api', createCoverageRoutes())
+
+  await pool.query(
+    `insert into users (id, username, display_name, role, password_hash, status)
+     values ('USER-PLANNER', 'planner', '计划员', 'planner', 'hash', 'active')`,
+  )
+  await pool.query(
+    `insert into customers (id, customer_code, customer_name)
+     values ('CUST-1', 'C001', '塔斯汀')`,
+  )
+  await pool.query(
+    `insert into products
+       (id, product_code, product_name, product_family, specification, box_conversion_rate, status)
+     values ('PROD-1', 'P001', '起酥油', '油脂', '10kg/箱', 0.01, 'active')`,
+  )
+  await pool.query(
+    `insert into warehouses
+       (id, warehouse_code, warehouse_name, port_name, region, warehouse_type, status)
+     values ('WH-1', 'WH001', '华南仓', '黄埔', '华南', '星双耀港口大仓', 'active')`,
+  )
+  await pool.query("insert into calculation_runs (id, triggered_by) values ('RUN-1', 'USER-PLANNER')")
+  await pool.query(
+    `insert into shortages
+       (id, calculation_run_id, demand_id, customer_id, warehouse_id, product_id, demand_date,
+        required_qty_ton, allocated_qty_ton, shortage_qty_ton, reason, risk_level, suggested_action)
+     values
+       ('SHORT-1', 'RUN-1', 'PLAN-1', 'CUST-1', 'WH-1', 'PROD-1', '2026-05-10',
+        100, 40, 60, '当前库存不足', 'P1', '补充未来供应')`,
+  )
+
+  return { app, pool }
+}
+
+describe('Stoka coverage routes', () => {
+  it('updates shortage worklist ownership and status with an operation log', async () => {
+    const { app, pool } = await createTestApp()
+
+    const response = await request(app)
+      .patch('/api/shortage-worklist/SHORT-1')
+      .send({ owner: 'Ada', status: 'in_progress' })
+      .expect(200)
+
+    expect(response.body.row).toMatchObject({
+      id: 'SHORT-1',
+      owner: 'Ada',
+      status: 'in_progress',
+      suggestedAction: '补充未来供应',
+    })
+
+    const shortage = await pool.query('select owner, status from shortages where id = $1', ['SHORT-1'])
+    expect(shortage.rows[0]).toEqual({ owner: 'Ada', status: 'in_progress' })
+
+    const logs = await pool.query(
+      `select user_id, action_type, object_type, object_id, new_value
+     from operation_logs
+     where object_id = $1`,
+      ['SHORT-1'],
+    )
+    expect(logs.rows).toHaveLength(1)
+    expect(logs.rows[0]).toMatchObject({
+      user_id: 'USER-PLANNER',
+      action_type: 'shortage_worklist_update',
+      object_type: 'shortage',
+      object_id: 'SHORT-1',
+    })
+    expect(logs.rows[0].new_value).toMatchObject({ owner: 'Ada', status: 'in_progress' })
+  })
+})

@@ -1,8 +1,8 @@
 # Stoka 订单线与计划线拆分落地方案
 
-> 本方案已于 2026-06-11 落地，stoka-rules.md 已按第 7 节清单同步修订；当前权威口径以 [docs/domain/stoka-rules.md](../domain/stoka-rules.md) 和 `apps/stoka/` 代码为准。
+> 本方案已于 2026-06-11 落地，stoka-rules.md 已按第 7 节清单同步修订；当前权威口径以 [docs/domain/stoka-rules.md](../domain/stoka-rules.md)、`frontend/apps/stoka/` 和 `backend/apps/stoka/` 代码为准。
 
-- 适用范围：`apps/stoka/`
+- 适用范围：`frontend/apps/stoka/`、`backend/apps/stoka/`
 - 决策日期：2026-06-10
 - 目标读者：业务确认者、实施工程师、review agent
 - 业务规则：[docs/domain/stoka-rules.md](../domain/stoka-rules.md)
@@ -138,7 +138,7 @@ r = buffered_qty_ton / 计划周期总天数      （整周期日速率，不按
    - `inspectionService`：计划/订单窗口查询改用助手；删除两处 `max()` 去重；趋势出库改线性口径。
    - `coverageService`：从计算结果派生，验证周期单元格只含计划线缺口、订单预警归入订单履约即可。
 5. **页面表达**：按 4.4 调整客户订单页、客户计划页、全盘透视、库存走势、供货总览和补货清单。
-6. **验证**：`apps/stoka` 目录 `npm run test:run`、`npm run lint`、`npm run build`。
+6. **验证**：分别运行 Stoka 前端和后端工作区的 `npm run test:run`、`npm run lint`、`npm run build`。
 
 ## 6. API / 类型
 

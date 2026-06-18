@@ -90,16 +90,16 @@ gzip request: Content-Encoding: gzip
 
 - Shared workspace root: full Trada repo checkout, for example `/opt/trada`.
 - PassAuth systemd service: `passauth`
-- PassAuth production command: run compiled Node output with `npm --workspace ./apps/platform run start:server` after `npm --workspace ./apps/platform run build`; production systemd should not run `tsx`.
+- PassAuth production command: run compiled Node output with `npm --workspace ./backend/apps/platform run start` after `npm --workspace ./backend/apps/platform run build`; production systemd should not run `tsx`.
 - FormDesk systemd service: `formdesk`
-- FormDesk production command: from the shared workspace root, run compiled Node output with `npm --workspace ./apps/formdesk run start:server` after `npm --workspace ./apps/formdesk run build`; production systemd should not run `tsx`.
-- Stoka compose root: full Trada repo checkout, for example `/opt/trada`; the compose file lives at `apps/stoka/docker-compose.yml` and builds with repo-root context so it can access the root lockfile and `packages/shared`.
-- Stoka compose command: from `apps/stoka`, run `sudo docker compose --env-file .env up -d --build`; from repo root, run `sudo docker compose -f apps/stoka/docker-compose.yml --env-file apps/stoka/.env up -d --build`.
+- FormDesk production command: from the shared workspace root, run compiled Node output with `npm --workspace ./backend/apps/formdesk run start` after `npm --workspace ./backend/apps/formdesk run build`; production systemd should not run `tsx`.
+- Stoka compose root: full Trada repo checkout, for example `/opt/trada`; the compose file lives at `backend/apps/stoka/docker-compose.yml` and builds with repo-root context so it can access the root lockfile, `packages/shared`, `frontend/packages/ui`, and the split Stoka workspaces.
+- Stoka compose command: from `backend/apps/stoka`, run `sudo docker compose --env-file .env up -d --build`; from repo root, run `sudo docker compose -f backend/apps/stoka/docker-compose.yml --env-file backend/apps/stoka/.env up -d --build`.
 - Stoka app port: `STOKA_PORT`, default `3000`. If this changes, update the Nginx Stoka proxy targets and PassAuth `STOKA_INTERNAL_BASE_URL` together.
 - Reserved non-Trada service: HWSC mini program backend, systemd `hwsc`, code root `/opt/hwsc/current`, data root `/var/lib/hwsc`, env file `/etc/hwsc/hwsc.env`, loopback port `127.0.0.1:3101`, public prefix `/hwsc/api/`. Do not change this from Trada deployments.
 - Nginx site config: `/etc/nginx/sites-available/formdesk`
 - Tracked Nginx template: `docs/ops/nginx-trada-dual-app.conf`
-- Local env examples: `apps/formdesk/.env.example`, `apps/stoka/.env.example`
+- Local env examples: `frontend/apps/platform/.env.example`, `frontend/apps/formdesk/.env.example`, `frontend/apps/stoka/.env.example`, `backend/apps/platform/.env.example`, `backend/apps/formdesk/.env.example`, `backend/apps/stoka/.env.example`
 
 ## HTTPS
 
@@ -120,7 +120,7 @@ Verify from an external client:
 curl -sS -o /tmp/verify-https-root.html -w 'https_root:%{http_code} verify:%{ssl_verify_result}\n' https://111.231.23.215/
 ```
 
-Keep secret values in `.private/ops/` locally and in deployed server env files such as `/etc/passauth/passauth.env`, `/etc/formdesk/auth-bridge.env`, and `/opt/trada/apps/stoka/.env`. Do not commit them.
+Keep secret values in `.private/ops/` locally and in deployed server env files such as `/etc/passauth/passauth.env`, `/etc/formdesk/auth-bridge.env`, and `/opt/trada/backend/apps/stoka/.env`. Do not commit them.
 
 PassAuth should initially run with module auth in `bridge` mode for FormDesk and Stoka. Switch modules to `PLATFORM_AUTH_MODE=required` only after migration dry-run, backups, apply, and manual login checks have completed.
 

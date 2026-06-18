@@ -1,0 +1,156 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import test from 'node:test'
+import { URL } from 'node:url'
+
+const html = await readFile(new URL('./index.html', import.meta.url), 'utf8')
+const formDeskApp = await readFile(new URL('../../formdesk/src/App.tsx', import.meta.url), 'utf8')
+const stokaApp = await readFile(new URL('../../stoka/src/App.tsx', import.meta.url), 'utf8')
+const stokaAuthPages = await readFile(new URL('../../stoka/src/pages/auth/AuthPages.tsx', import.meta.url), 'utf8')
+const stokaNavigation = await readFile(new URL('../../stoka/src/navigation.ts', import.meta.url), 'utf8')
+const platformApp = await readFile(new URL('../src/App.tsx', import.meta.url), 'utf8')
+const platformStyles = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8')
+const uiAppSwitch = await readFile(new URL('../../../packages/ui/src/appSwitch.ts', import.meta.url), 'utf8')
+const uiTheme = await readFile(new URL('../../../packages/ui/src/theme.ts', import.meta.url), 'utf8')
+const uiAuthScreens = await readFile(new URL('../../../packages/ui/src/authScreens.tsx', import.meta.url), 'utf8')
+const uiShell = await readFile(new URL('../../../packages/ui/src/shell.tsx', import.meta.url), 'utf8')
+const designSystem = await readFile(new URL('../../../../docs/ui/trada-ui-design-system.md', import.meta.url), 'utf8')
+
+test('root page checks PassAuth session before showing the Trada launcher', () => {
+  assert.match(html, /恒伟实创贸易数字化解决方案/)
+  assert.match(html, /\/passauth\/api\/auth\/me/)
+  assert.match(html, /const loginPath = '\/login\?next=\/'/)
+  assert.match(html, /location\.replace\(loginPath\)/)
+  assert.match(html, /href="\/formdesk\/"[\s\S]*FormDesk[\s\S]*制单/)
+  assert.match(html, /href="\/stoka\/"[\s\S]*Stoka[\s\S]*计划/)
+  assert.match(html, /href="\/passauth\/"[\s\S]*PassAuth[\s\S]*账号/)
+  assert.match(html, /\/passauth\/api\/auth\/logout/)
+  assert.doesNotMatch(html, /id="platform-login-form"/)
+  assert.doesNotMatch(html, /\/formdesk\/api\/auth\/login/)
+  assert.doesNotMatch(html, /\/stoka\/api\/auth\/login/)
+  assert.doesNotMatch(html, /Promise\.allSettled/)
+  assert.doesNotMatch(html, /password/i)
+})
+
+test('app login screens route users through PassAuth', () => {
+  // Auth screens live in the shared @trada/ui package; each app wires its module.
+  assert.match(uiAuthScreens, /const loginPath = `\/login\?next=\/\$\{module\}\/`/)
+  assert.match(uiAuthScreens, /href=\{passAuthLoginUrl\('formdesk'\)\}/)
+  assert.match(uiAuthScreens, /href=\{passAuthLoginUrl\('stoka'\)\}/)
+  assert.match(uiAuthScreens, /window\.location\.replace\(loginUrl\)/)
+  assert.match(formDeskApp, /module="formdesk"/)
+  assert.match(stokaAuthPages, /module="stoka"/)
+  assert.doesNotMatch(formDeskApp, /href="\/\?app=/)
+  assert.doesNotMatch(stokaAuthPages, /href="\/\?app=/)
+})
+
+test('app login screens do not sync raw passwords to the peer app', () => {
+  assert.doesNotMatch(formDeskApp, /syncPeerLogin/)
+  assert.doesNotMatch(formDeskApp, /\/stoka\/api\/auth\/login/)
+  assert.doesNotMatch(formDeskApp, /Stoka 登录同步失败/)
+  assert.doesNotMatch(stokaApp, /syncPeerLogin/)
+  assert.doesNotMatch(stokaApp, /\/formdesk\/api\/auth\/login/)
+  assert.doesNotMatch(stokaApp, /FormDesk 登录同步失败/)
+})
+
+test('app sidebars expose a C-mode app switch menu above the account footer', () => {
+  // The app-switch menu markup lives once in the shared @trada/ui shell; apps wire it.
+  const sharedSwitchSummary =
+    uiShell.match(/<summary className="sidebar-app-switch__summary">[\s\S]*?<\/summary>/)?.[0] ?? ''
+
+  assert.match(uiShell, /label = '切换软件'/)
+  assert.match(
+    uiShell,
+    /<details[\s\S]*className="sidebar-app-switch"[\s\S]*<summary[\s\S]*className="sidebar-app-switch__summary"[\s\S]*className="sidebar-app-switch__label"[\s\S]*ChevronDown[\s\S]*className="sidebar-app-switch__menu"[\s\S]*options\.map[\s\S]*aria-current=\{option\.current \? 'page' : undefined\}[\s\S]*href=\{option\.href\}[\s\S]*\{option\.label\}[\s\S]*\{option\.description\}/,
+  )
+  assert.doesNotMatch(sharedSwitchSummary, /FormDesk|Stoka|Document Desk|Supply Plan/)
+
+  assert.match(formDeskApp, /className="brand-block"/)
+  assert.match(formDeskApp, /<AppSwitchMenu options=\{APP_SWITCH_OPTIONS\}/)
+  assert.match(formDeskApp, /const APP_SWITCH_OPTIONS = appSwitchOptionsFor\('formdesk'\)/)
+  assert.match(
+    formDeskApp,
+    /className="nav-list sidebar-account-nav"[\s\S]*<AppSwitchMenu[\s\S]*className="sidebar-footer"/,
+  )
+  assert.doesNotMatch(formDeskApp, /className="sidebar-app-switch__target"/)
+  assert.doesNotMatch(formDeskApp, /app-switch-menu/)
+  assert.doesNotMatch(formDeskApp, /className="brand brand-switcher__summary"/)
+  assert.doesNotMatch(formDeskApp, /className="mobile-header__brand mobile-header__brand--link"/)
+
+  assert.match(stokaApp, /className="brand-block"/)
+  assert.match(stokaApp, /<AppSwitchMenu options=\{APP_SWITCH_OPTIONS\}/)
+  assert.match(
+    stokaApp,
+    /className=\{sidebarNavScrolling \? 'nav-list nav-list--scrolling' : 'nav-list'\}[\s\S]*<AppSwitchMenu[\s\S]*className="sidebar-footer"/,
+  )
+  assert.match(stokaNavigation, /const APP_SWITCH_OPTIONS = appSwitchOptionsFor\('stoka'\)/)
+  assert.match(uiAppSwitch, /href: '\/formdesk\/'[\s\S]*label: 'FormDesk'[\s\S]*description: '制单'/)
+  assert.match(uiAppSwitch, /href: '\/stoka\/'[\s\S]*label: 'Stoka'[\s\S]*description: '计划'/)
+  assert.match(uiAppSwitch, /href: '\/passauth\/'[\s\S]*label: 'PassAuth'[\s\S]*description: '账号'/)
+  assert.doesNotMatch(stokaApp, /className="sidebar-app-switch__target"/)
+  assert.doesNotMatch(stokaApp, /app-switch-menu/)
+  assert.doesNotMatch(stokaApp, /className="brand brand-switcher__summary"/)
+})
+
+test('desktop sidebars implement the required unified collapse control', () => {
+  assert.match(designSystem, /桌面端侧栏必须支持折叠/)
+  assert.match(designSystem, /折叠控件必须放在侧栏品牌区同一行/)
+  // FormDesk 与 Stoka 共用 @trada/ui 壳层的 SidebarCollapseButton，折叠图标与可访问标签由共享组件统一提供。
+  assert.match(uiShell, /export function SidebarCollapseButton/)
+  assert.match(uiShell, /const label = collapsed \? expandLabel : collapseLabel/)
+  assert.match(uiShell, /aria-label=\{label\}/)
+  assert.match(uiShell, /ChevronRight aria-hidden="true"/)
+  assert.match(uiShell, /ChevronLeft aria-hidden="true"/)
+  assert.match(formDeskApp, /<SidebarCollapseButton[\s\S]*?collapseLabel="折叠菜单"[\s\S]*?expandLabel="展开菜单"/)
+  assert.match(stokaApp, /<SidebarCollapseButton[\s\S]*?collapsed=\{sidebarCollapsed\}/)
+  // PassAuth 仍使用自有的侧栏折叠控件（PanelLeft 图标）。
+  assert.match(platformApp, /PanelLeftClose/)
+  assert.match(platformApp, /PanelLeftOpen/)
+  assert.match(platformApp, /aria-label=\{collapsed \? '展开菜单' : '折叠菜单'\}/)
+})
+
+test('mobile menus keep app switching available when desktop sidebars are hidden', () => {
+  assert.match(designSystem, /移动菜单必须提供软件切换入口/)
+  assert.match(
+    uiAppSwitch,
+    /TRADA_APP_SWITCH_OPTIONS[\s\S]*href: '\/formdesk\/'[\s\S]*label: 'FormDesk'[\s\S]*description: '制单'[\s\S]*href: '\/stoka\/'[\s\S]*label: 'Stoka'[\s\S]*description: '计划'[\s\S]*href: '\/passauth\/'[\s\S]*label: 'PassAuth'[\s\S]*description: '账号'/,
+  )
+  assert.match(formDeskApp, /const APP_SWITCH_OPTIONS = appSwitchOptionsFor\('formdesk'\)/)
+  assert.match(
+    formDeskApp,
+    /<nav aria-label="手机导航"[\s\S]*APP_SWITCH_OPTIONS\.map\(\(option\) => \([\s\S]*href=\{option\.href\}[\s\S]*role="menuitem"[\s\S]*\{option\.label\}[\s\S]*\{option\.description\}/,
+  )
+  assert.match(stokaNavigation, /const APP_SWITCH_OPTIONS = appSwitchOptionsFor\('stoka'\)/)
+  assert.match(
+    stokaApp,
+    /<nav aria-label="手机导航"[\s\S]*APP_SWITCH_OPTIONS\.map\(\(option\) => \([\s\S]*href=\{option\.href\}[\s\S]*role="menuitem"[\s\S]*\{option\.label\}[\s\S]*\{option\.description\}/,
+  )
+  assert.match(
+    platformApp,
+    /<nav aria-label="手机导航"[\s\S]*href=\{option\.href\}[\s\S]*\{option\.label\}[\s\S]*\{option\.description\}/,
+  )
+})
+
+test('PassAuth implements the unified account-scoped theme model', () => {
+  assert.match(designSystem, /主题只有 `sage`、`blue`、`mono`，且按账号保存/)
+  assert.match(uiTheme, /type ThemeMode = 'sage' \| 'blue' \| 'mono'/)
+  assert.match(platformApp, /type ThemeMode/)
+  assert.match(platformApp, /PASSAUTH_THEME_STORAGE_PREFIX = 'passauth-theme'/)
+  assert.match(platformApp, /document\.documentElement\.dataset\.theme = themeMode/)
+  assert.match(platformStyles, /:root\[data-theme='blue'\]/)
+  assert.match(platformStyles, /:root\[data-theme='mono'\]/)
+  assert.doesNotMatch(platformStyles, /:root\[data-theme='clay'\]/)
+})
+
+test('app switcher uses the PassAuth session with direct navigation', () => {
+  assert.match(uiAppSwitch, /href: '\/stoka\/'/)
+  assert.match(uiAppSwitch, /href: '\/formdesk\/'/)
+  assert.doesNotMatch(formDeskApp, /\/api\/auth\/switch-token\?target=stoka/)
+  assert.doesNotMatch(formDeskApp, /\/stoka\/api\/auth\/bridge-login/)
+  assert.doesNotMatch(formDeskApp, /switchToPeerApp/)
+  assert.doesNotMatch(formDeskApp, /切换会话同步失败/)
+  assert.doesNotMatch(stokaApp, /\/api\/auth\/switch-token\?target=formdesk/)
+  assert.doesNotMatch(stokaApp, /\/formdesk\/api\/auth\/bridge-login/)
+  assert.doesNotMatch(stokaApp, /switchToPeerApp/)
+  assert.doesNotMatch(stokaApp, /切换会话同步失败/)
+})

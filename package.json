@@ -6,10 +6,10 @@
     "node": ">=22.5.0"
   },
   "workspaces": [
-    "packages/*",
-    "apps/formdesk",
-    "apps/stoka",
-    "apps/platform"
+    "frontend/apps/*",
+    "frontend/packages/*",
+    "backend/apps/*",
+    "packages/*"
   ],
   "overrides": {
     "exceljs": {
@@ -17,11 +17,26 @@
     }
   },
   "scripts": {
-    "dev:formdesk": "npm --workspace ./apps/formdesk run dev",
-    "dev:stoka": "npm --workspace ./apps/stoka run dev",
-    "build": "npm --workspace ./packages/shared run build && npm run build --workspaces --if-present",
-    "lint": "npm run lint --workspaces --if-present",
-    "test": "npm --workspace ./apps/formdesk run test:run && npm --workspace ./apps/stoka run test:run && npm run test:platform",
-    "test:platform": "node apps/platform/static/index.test.mjs && node docs/ops/nginx-trada-dual-app.test.mjs && node docs/ops/stoka-compose-topology.test.mjs && node --test scripts/ops/check-compat-retirement-gates.test.mjs scripts/ops/delete-auth-user.test.mjs && npm --workspace ./apps/platform run test:run"
+    "dev:platform": "concurrently -k \"npm --workspace ./backend/apps/platform run dev\" \"npm --workspace ./frontend/apps/platform run dev\"",
+    "dev:formdesk": "concurrently -k \"npm --workspace ./backend/apps/formdesk run dev\" \"npm --workspace ./frontend/apps/formdesk run dev\"",
+    "dev:stoka": "concurrently -k \"npm --workspace ./backend/apps/stoka run dev\" \"npm --workspace ./frontend/apps/stoka run dev\"",
+    "build:packages": "npm --workspace ./packages/contracts run build --if-present && npm --workspace ./packages/shared run build --if-present",
+    "build:web": "npm run build:packages && npm --workspace ./frontend/packages/ui run build && npm --workspace ./frontend/apps/platform run build && npm --workspace ./frontend/apps/formdesk run build && npm --workspace ./frontend/apps/stoka run build",
+    "build:api": "npm run build:packages && npm --workspace ./backend/apps/platform run build && npm --workspace ./backend/apps/formdesk run build && npm --workspace ./backend/apps/stoka run build",
+    "build": "npm run build:web && npm run build:api",
+    "check:boundaries": "node scripts/check-boundaries.mjs --strict",
+    "lint:packages": "npm --workspace ./packages/contracts run lint --if-present && npm --workspace ./packages/shared run lint --if-present",
+    "lint:web": "npm --workspace ./frontend/packages/ui run lint --if-present && npm --workspace ./frontend/apps/platform run lint --if-present && npm --workspace ./frontend/apps/formdesk run lint --if-present && npm --workspace ./frontend/apps/stoka run lint --if-present",
+    "lint:api": "npm --workspace ./backend/apps/platform run lint --if-present && npm --workspace ./backend/apps/formdesk run lint --if-present && npm --workspace ./backend/apps/stoka run lint --if-present",
+    "lint": "npm run lint:packages && npm run lint:web && npm run lint:api",
+    "test:web": "npm --workspace ./frontend/packages/ui run test --if-present && npm --workspace ./frontend/apps/platform run test:run --if-present && npm --workspace ./frontend/apps/formdesk run test:run --if-present && npm --workspace ./frontend/apps/stoka run test:run --if-present && node frontend/apps/platform/static/index.test.mjs",
+    "test:api": "npm --workspace ./backend/apps/platform run test:run --if-present && npm --workspace ./backend/apps/formdesk run test:run --if-present && npm --workspace ./backend/apps/stoka run test:run --if-present",
+    "test:ops": "node docs/ops/nginx-trada-dual-app.test.mjs && node docs/ops/stoka-compose-topology.test.mjs && node --test scripts/ops/check-compat-retirement-gates.test.mjs scripts/ops/delete-auth-user.test.mjs && node --test scripts/check-boundaries.test.mjs",
+    "test": "npm run test:web && npm run test:api && npm run test:ops",
+    "test:stoka:verbose": "npm --workspace ./frontend/apps/stoka run test:run:verbose && npm --workspace ./backend/apps/stoka run test:run:verbose",
+    "test:platform": "node frontend/apps/platform/static/index.test.mjs && node docs/ops/nginx-trada-dual-app.test.mjs && node docs/ops/stoka-compose-topology.test.mjs && node --test scripts/ops/check-compat-retirement-gates.test.mjs scripts/ops/delete-auth-user.test.mjs && npm --workspace ./backend/apps/platform run test:run && npm --workspace ./frontend/apps/platform run test:run"
+  },
+  "devDependencies": {
+    "concurrently": "^10.0.3"
   }
 }
