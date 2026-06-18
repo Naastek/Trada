@@ -267,11 +267,11 @@ label {
 .passauth-sidebar {
   position: sticky;
   top: 0;
-  display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+  display: flex;
+  flex-direction: column;
   gap: 16px;
   height: 100vh;
-  overflow: auto;
+  overflow: hidden;
   background: var(--sidebar-bg);
   color: var(--sidebar-text);
   padding: 18px 14px;
@@ -292,7 +292,8 @@ label {
 }
 
 .passauth-layout--sidebar-collapsed .passauth-sidebar-top {
-  justify-content: center;
+  grid-template-columns: 1fr;
+  justify-items: center;
 }
 
 .passauth-sidebar-brand {
@@ -317,11 +318,11 @@ label {
 .passauth-sidebar .sidebar-collapse-button {
   grid-column: 2;
   grid-row: 1;
-  width: 42px;
 }
 
 .passauth-layout--sidebar-collapsed .passauth-sidebar .sidebar-collapse-button {
-  width: 48px;
+  grid-column: 1;
+  place-self: center;
 }
 
 .passauth-sidebar-account {
@@ -347,56 +348,23 @@ label {
   white-space: nowrap;
 }
 
-.passauth-sidebar-account span,
-.passauth-platform-switch p {
+.passauth-sidebar-account span {
   color: var(--sidebar-muted);
   font-size: 12px;
 }
 
-.passauth-sidebar-nav,
-.passauth-platform-switch {
+.passauth-sidebar-nav {
+  flex: 1;
+  min-height: 0;
   display: grid;
+  align-content: start;
   gap: 7px;
+  overflow-y: auto;
 }
 
-.passauth-platform-switch {
-  align-self: start;
-}
-
-.passauth-platform-switch p {
-  margin: 0;
-  font-weight: 750;
-}
-
-.passauth-nav-item,
-.passauth-platform-link {
-  display: flex;
-  align-items: center;
-  gap: 9px;
+.passauth-nav-item {
+  width: 100%;
   min-height: 36px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--sidebar-muted);
-  padding: 8px 10px;
-  text-align: left;
-  text-decoration: none;
-  transition:
-    background-color var(--trada-motion-duration-fast) var(--trada-motion-ease-standard),
-    color var(--trada-motion-duration-fast) var(--trada-motion-ease-standard);
-}
-
-.passauth-nav-item:hover,
-.passauth-nav-item:focus-visible,
-.passauth-nav-item.is-active,
-.passauth-platform-link:hover,
-.passauth-platform-link:focus-visible {
-  background: var(--sidebar-hover);
-  color: var(--sidebar-text);
-}
-
-.passauth-nav-item.is-active {
-  font-weight: 750;
 }
 
 .passauth-layout--sidebar-collapsed .passauth-sidebar-brand,
@@ -421,14 +389,6 @@ label {
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
-}
-
-.passauth-logout {
-  align-self: end;
-}
-
-.passauth-app-switch {
-  margin-top: auto;
 }
 
 .passauth-sidebar-footer {
@@ -467,131 +427,6 @@ label {
   border-color: rgba(247, 244, 236, 0.18);
   background: rgba(247, 244, 236, 0.08);
   color: var(--sidebar-text);
-}
-
-.sidebar-app-switch {
-  position: relative;
-  display: grid;
-  width: 100%;
-  padding-top: 12px;
-  border-top: 1px solid rgba(247, 244, 236, 0.14);
-}
-
-.sidebar-app-switch__summary {
-  display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  border-radius: 8px;
-  background: rgba(247, 244, 236, 0.1);
-  color: var(--sidebar-text);
-  padding: 8px;
-  cursor: pointer;
-  list-style: none;
-  transition:
-    background-color var(--trada-motion-duration-fast) var(--trada-motion-ease-standard),
-    color var(--trada-motion-duration-fast) var(--trada-motion-ease-standard);
-}
-
-.sidebar-app-switch__summary::-webkit-details-marker {
-  display: none;
-}
-
-.sidebar-app-switch__summary:hover,
-.sidebar-app-switch__summary:focus-visible,
-.sidebar-app-switch[open] .sidebar-app-switch__summary {
-  background: rgba(247, 244, 236, 0.16);
-  outline: none;
-}
-
-.sidebar-app-switch__label,
-.sidebar-app-switch__option-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sidebar-app-switch__label {
-  color: var(--sidebar-text);
-  font-size: 13px;
-  font-weight: 750;
-}
-
-.sidebar-app-switch__icon {
-  display: grid;
-  width: 28px;
-  height: 28px;
-  place-items: center;
-  border-radius: 7px;
-  background: rgba(247, 244, 236, 0.12);
-}
-
-.sidebar-app-switch__chevron {
-  color: var(--sidebar-muted);
-  transition: transform var(--trada-motion-duration-fast) var(--trada-motion-ease-standard);
-}
-
-.sidebar-app-switch[open] .sidebar-app-switch__chevron {
-  transform: rotate(180deg);
-}
-
-.sidebar-app-switch__menu {
-  position: absolute;
-  z-index: 80;
-  right: 0;
-  bottom: calc(100% + 8px);
-  left: 0;
-  display: grid;
-  gap: 4px;
-  border: 1px solid var(--color-border-medium);
-  border-radius: 8px;
-  background: var(--color-surface);
-  color: var(--color-text);
-  box-shadow: 0 18px 40px color-mix(in srgb, var(--color-brand-strong) 20%, transparent);
-  padding: 6px;
-}
-
-.sidebar-app-switch__option {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px;
-  min-height: 38px;
-  border-radius: 7px;
-  color: var(--color-text);
-  padding: 7px 8px;
-  text-decoration: none;
-  transition:
-    background-color var(--trada-motion-duration-fast) var(--trada-motion-ease-standard),
-    color var(--trada-motion-duration-fast) var(--trada-motion-ease-standard);
-}
-
-.sidebar-app-switch__option:hover,
-.sidebar-app-switch__option:focus-visible,
-.sidebar-app-switch__option[aria-current='page'] {
-  background: color-mix(in srgb, var(--color-brand) 12%, var(--color-surface));
-  color: var(--color-brand-strong);
-  outline: none;
-}
-
-.sidebar-app-switch__option-name {
-  font-size: 12px;
-  font-weight: 750;
-  line-height: 1.1;
-}
-
-.sidebar-app-switch__action {
-  color: var(--color-text-muted);
-  font-size: 11px;
-  font-weight: 750;
-}
-
-.sidebar-app-switch__option:hover .sidebar-app-switch__action,
-.sidebar-app-switch__option:focus-visible .sidebar-app-switch__action,
-.sidebar-app-switch__option[aria-current='page'] .sidebar-app-switch__action {
-  color: color-mix(in srgb, var(--color-brand-strong) 70%, var(--color-text-muted));
 }
 
 .passauth-main {
@@ -1984,7 +1819,6 @@ label {
 @media (prefers-reduced-motion: reduce) {
   .passauth-layout,
   .passauth-nav-item,
-  .passauth-platform-link,
   .sidebar-app-switch__summary,
   .sidebar-app-switch__chevron,
   .sidebar-app-switch__option,
@@ -2192,8 +2026,7 @@ label {
     grid-template-columns: 1fr;
   }
 
-  .passauth-sidebar-nav,
-  .passauth-platform-switch {
+  .passauth-sidebar-nav {
     grid-template-columns: 1fr;
   }
 }

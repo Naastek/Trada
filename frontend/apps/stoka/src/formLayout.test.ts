@@ -110,7 +110,7 @@ describe('Stoka form layout', () => {
     expect(appStyles).toContain('--font-display: "Newsreader", "Songti SC", "Noto Serif SC", serif;')
     expect(appStyles).toContain('.workspace-header h1,\n.login-panel h1 {')
     expect(appStyles).toContain('.data-table th,\n.data-table td {\n  border: 0;')
-    expect(appStyles).toContain('.nav-item--active::before {')
+    expect(appStyles).toContain('.nav-item--active::before,')
     expect(appStyles).toContain('.full-matrix-cell__stockout {')
   })
 

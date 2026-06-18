@@ -61,6 +61,17 @@ test('shared app switch links keep readable accessible names', async () => {
   assert.match(source, /aria-label=\{`\$\{option\.label\} \$\{option\.description\}`\}/)
 })
 
+test('shared shell nav items expose one active indicator for every app shell', async () => {
+  const shellStyles = await readFile(new URL('../src/styles/shell.css', import.meta.url), 'utf8')
+
+  assert.match(shellStyles, /\.nav-item\.nav-item--active,\n\.nav-item--active,\n\.nav-item\.active,\n\.nav-item\.is-active/)
+  assert.match(
+    shellStyles,
+    /\.nav-item\.nav-item--active::before,\n\.nav-item--active::before,\n\.nav-item\.active::before,\n\.nav-item\.is-active::before/,
+  )
+  assert.match(shellStyles, /background: var\(--color-sidebar-active-bar\);/)
+})
+
 test('shared text actions support links without local class wiring', async () => {
   const source = await readFile(controlsSourceUrl, 'utf8')
 

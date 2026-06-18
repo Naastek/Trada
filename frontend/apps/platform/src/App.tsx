@@ -184,7 +184,7 @@ function PassAuthSidebar({ account, collapsed, view, onLogout, onToggle, onViewC
 
       <nav className="passauth-sidebar-nav" aria-label="PassAuth 导航">
         <button
-          className={`passauth-nav-item ${view === 'account' ? 'is-active' : ''}`}
+          className={`nav-item passauth-nav-item ${view === 'account' ? 'nav-item--active' : ''}`}
           type="button"
           onClick={() => onViewChange('account')}
         >
@@ -194,7 +194,7 @@ function PassAuthSidebar({ account, collapsed, view, onLogout, onToggle, onViewC
         {account.isPlatformAdmin ? (
           <>
             <button
-              className={`passauth-nav-item ${view === 'permissions' ? 'is-active' : ''}`}
+              className={`nav-item passauth-nav-item ${view === 'permissions' ? 'nav-item--active' : ''}`}
               type="button"
               onClick={() => onViewChange('permissions')}
             >
@@ -202,7 +202,7 @@ function PassAuthSidebar({ account, collapsed, view, onLogout, onToggle, onViewC
               <span className="passauth-nav-label">权限管理</span>
             </button>
             <button
-              className={`passauth-nav-item ${view === 'permission-debug' ? 'is-active' : ''}`}
+              className={`nav-item passauth-nav-item ${view === 'permission-debug' ? 'nav-item--active' : ''}`}
               type="button"
               onClick={() => onViewChange('permission-debug')}
             >

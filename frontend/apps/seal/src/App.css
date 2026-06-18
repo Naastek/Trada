@@ -140,12 +140,6 @@ button {
   text-align: left;
 }
 
-.nav-item:hover,
-.nav-item.active {
-  background: var(--color-sidebar-hover);
-  color: var(--color-sidebar-active-text);
-}
-
 .app-shell--sidebar-collapsed .brand-block,
 .app-shell--sidebar-collapsed .nav-item__label,
 .app-shell--sidebar-collapsed .sidebar-footer div {

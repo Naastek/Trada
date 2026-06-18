@@ -11,6 +11,7 @@ import { App } from './App'
 import { safeNextPath } from './routes/loginNextPath'
 
 const appStyles = readFileSync(resolve(__dirname, 'styles.css'), 'utf8')
+const sharedShellStyles = readFileSync(resolve(__dirname, '../../../packages/ui/src/styles/shell.css'), 'utf8')
 const appSource = readFileSync(resolve(__dirname, 'App.tsx'), 'utf8')
 const loginSource = readFileSync(resolve(__dirname, 'routes/Login.tsx'), 'utf8')
 const changeOwnPasswordPanelSource = readFileSync(resolve(__dirname, 'components/ChangeOwnPasswordPanel.tsx'), 'utf8')
@@ -1751,12 +1752,26 @@ describe('PassAuth UI', () => {
   })
 
   it('uses theme surface tokens for the desktop software switch menu', async () => {
-    expect(appStyles).toContain('.sidebar-app-switch__menu')
-    expect(appStyles).toContain('background: var(--color-surface);')
-    expect(appStyles).toContain('color: var(--color-text);')
-    expect(appStyles).toContain('border: 1px solid var(--color-border-medium);')
-    expect(appStyles).toContain('background: color-mix(in srgb, var(--color-brand) 12%, var(--color-surface));')
+    expect(sharedShellStyles).toContain('.sidebar-app-switch__menu')
+    expect(sharedShellStyles).toContain('background: var(--color-surface);')
+    expect(sharedShellStyles).toContain('color: var(--color-text);')
+    expect(sharedShellStyles).toContain('border: 1px solid var(--color-border-medium);')
+    expect(sharedShellStyles).toContain('background: color-mix(in srgb, var(--color-brand) 12%, var(--color-surface));')
+    expect(appStyles).not.toContain('.sidebar-app-switch__menu {')
     expect(appStyles).not.toContain('background: #0d2821;')
+  })
+
+  it('uses the shared nav item active indicator for PassAuth sidebar items', () => {
+    expect(appSource).toContain('className={`nav-item passauth-nav-item ${view ===')
+    expect(sharedShellStyles).toContain('.nav-item--active::before,')
+    expect(sharedShellStyles).toContain('background: var(--color-sidebar-active-bar);')
+    expect(appStyles).not.toContain('.passauth-nav-item.is-active')
+  })
+
+  it('keeps the PassAuth software switch from stretching inside the sidebar', () => {
+    expect(appStyles).toContain('display: flex;\n  flex-direction: column;')
+    expect(appStyles).not.toContain('grid-template-rows: auto auto minmax(0, 1fr) auto auto;')
+    expect(appStyles).not.toContain('.sidebar-app-switch__menu {')
   })
 
   it('uses shared motion for account dialogs and floating menus', () => {

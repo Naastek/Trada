@@ -517,12 +517,19 @@ describe('App', () => {
   })
 
   it('uses theme surface tokens for the desktop software switch menu', async () => {
-    expect(appStyles).toContain('.sidebar-app-switch__menu')
-    expect(appStyles).toContain('background: var(--color-surface);')
-    expect(appStyles).toContain('color: var(--color-text);')
-    expect(appStyles).toContain('border: 1px solid var(--color-border-medium);')
-    expect(appStyles).toContain('background: color-mix(in srgb, var(--color-brand) 12%, var(--color-surface));')
+    expect(sharedShellStyles).toContain('.sidebar-app-switch__menu')
+    expect(sharedShellStyles).toContain('background: var(--color-surface);')
+    expect(sharedShellStyles).toContain('color: var(--color-text);')
+    expect(sharedShellStyles).toContain('border: 1px solid var(--color-border-medium);')
+    expect(sharedShellStyles).toContain('background: color-mix(in srgb, var(--color-brand) 12%, var(--color-surface));')
+    expect(appStyles).not.toContain('.sidebar-app-switch__menu {')
     expect(appStyles).not.toContain('background: color-mix(in srgb, var(--color-sidebar-bg) 92%, black 8%);')
+  })
+
+  it('inherits the shared sidebar active indicator instead of hand-coding one locally', () => {
+    expect(sharedShellStyles).toContain('.nav-item--active::before,')
+    expect(sharedShellStyles).toContain('background: var(--color-sidebar-active-bar);')
+    expect(appStyles).not.toContain('.nav-item--active::before')
   })
 
   it('uses shared motion for dropdowns, modal backdrops and dialog surfaces', () => {

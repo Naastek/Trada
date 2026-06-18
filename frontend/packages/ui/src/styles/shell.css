@@ -85,14 +85,21 @@
 }
 
 .nav-item {
+  position: relative;
   height: 34px;
   display: flex;
   align-items: center;
   gap: 9px;
   padding: 0 10px;
+  border-radius: 8px;
   background: transparent;
   color: var(--color-sidebar-muted);
+  font-size: 13.5px;
   text-align: left;
+  transition:
+    background-color var(--trada-motion-duration-fast) var(--trada-motion-ease-standard),
+    color var(--trada-motion-duration-fast) var(--trada-motion-ease-standard),
+    border-color var(--trada-motion-duration-fast) var(--trada-motion-ease-standard);
 }
 
 .nav-item svg {
@@ -106,10 +113,34 @@
   white-space: nowrap;
 }
 
-.nav-item--active,
-.nav-item:hover {
+.nav-item:hover,
+.nav-item:focus-visible {
   background: var(--color-sidebar-hover);
   color: var(--color-sidebar-text);
+  outline: none;
+}
+
+.nav-item.nav-item--active,
+.nav-item--active,
+.nav-item.active,
+.nav-item.is-active {
+  background: var(--color-sidebar-active-bg);
+  color: var(--color-sidebar-active-text);
+  font-weight: 700;
+}
+
+.nav-item.nav-item--active::before,
+.nav-item--active::before,
+.nav-item.active::before,
+.nav-item.is-active::before {
+  content: "";
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: 0;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--color-sidebar-active-bar);
 }
 
 .sidebar-app-switch {

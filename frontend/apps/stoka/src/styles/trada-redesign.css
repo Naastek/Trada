@@ -460,23 +460,6 @@ textarea {
   font-size: 13.5px;
 }
 
-.nav-item--active {
-  background: var(--color-sidebar-active-bg);
-  color: var(--color-sidebar-active-border);
-  font-weight: 700;
-}
-
-.nav-item--active::before {
-  content: "";
-  position: absolute;
-  top: 8px;
-  bottom: 8px;
-  left: 0;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: var(--color-sidebar-active-border);
-}
-
 .sidebar-app-switch__summary,
 .sidebar-footer {
   border-color: color-mix(in srgb, var(--color-sidebar-text) 14%, transparent);
