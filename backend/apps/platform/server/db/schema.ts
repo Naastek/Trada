@@ -27,6 +27,7 @@ create table if not exists module_grants (
   account_id text not null references shared_accounts(id) on delete cascade,
   module_key text not null,
   enabled integer not null default 0,
+  display_label text not null default '',
   created_at text not null,
   updated_at text not null,
   primary key (account_id, module_key)

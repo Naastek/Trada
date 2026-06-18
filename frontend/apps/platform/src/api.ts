@@ -287,10 +287,22 @@ export async function generateAccountTemporaryPassword(accountId: string) {
   )
 }
 
-export async function setModuleGrant(accountId: string, moduleKey: ModuleKey, enabled: boolean, confirmation?: string) {
+export async function setModuleGrant(
+  accountId: string,
+  moduleKey: ModuleKey,
+  enabled: boolean,
+  confirmation?: string,
+  roleLabel?: string,
+) {
+  const payload = {
+    enabled,
+    ...(confirmation ? { confirmation } : {}),
+    ...(roleLabel !== undefined ? { roleLabel } : {}),
+  }
+
   return requestJson<{ grant: ModuleGrant }>(`/api/passauth/accounts/${accountId}/module-grants/${moduleKey}`, {
     method: 'PUT',
-    body: JSON.stringify(confirmation ? { enabled, confirmation } : { enabled }),
+    body: JSON.stringify(payload),
   })
 }
 

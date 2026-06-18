@@ -292,6 +292,27 @@ describe('App account management', () => {
     expect(within(footer as HTMLElement).queryByText('dashboard_viewer')).not.toBeInTheDocument()
   })
 
+  it('uses the PassAuth module role label in the sidebar footer when present', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+
+      if (url === '/api/me') {
+        return jsonResponse({ user: { ...dashboardViewerUser, roleLabel: '供应链协调' } })
+      }
+
+      return rowsResponse()
+    })
+
+    const { container } = render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
+
+    const footer = container.querySelector('.sidebar-footer')
+    expect(footer).not.toBeNull()
+    expect(within(footer as HTMLElement).getByText('供应链协调')).toBeInTheDocument()
+    expect(within(footer as HTMLElement).queryByText('总览看板')).not.toBeInTheDocument()
+  })
+
   it('uses theme surface tokens for the desktop software switch menu', async () => {
     expect(appStyles).toContain('.sidebar-app-switch__menu')
     expect(appStyles).toContain('background: var(--color-surface);')

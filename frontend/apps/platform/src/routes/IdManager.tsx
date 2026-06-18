@@ -69,6 +69,10 @@ function emptyGrantDraft(): Record<ModuleKey, boolean> {
   return Object.fromEntries(MODULE_KEYS.map((key) => [key, false])) as Record<ModuleKey, boolean>
 }
 
+function emptyGrantRoleLabelDraft(): Record<ModuleKey, string> {
+  return Object.fromEntries(MODULE_KEYS.map((key) => [key, ''])) as Record<ModuleKey, string>
+}
+
 function accountStatusLabel(status: AccountStatus) {
   return status === 'active' ? '启用' : '停用'
 }
@@ -112,6 +116,10 @@ function accountGrantEnabled(account: AccountWithGrants, moduleKey: ModuleKey) {
   return account.grants.find((grant) => grant.moduleKey === moduleKey)?.enabled ?? false
 }
 
+function accountGrantRoleLabel(account: AccountWithGrants, moduleKey: ModuleKey) {
+  return account.grants.find((grant) => grant.moduleKey === moduleKey)?.roleLabel?.trim() ?? ''
+}
+
 function sameStringSet(left: string[], right: string[]) {
   if (left.length !== right.length) return false
 
@@ -124,7 +132,11 @@ function sameStringSet(left: string[], right: string[]) {
 function mergeGrant(account: AccountWithGrants, grant: ModuleGrant): AccountWithGrants {
   return {
     ...account,
-    grants: account.grants.map((currentGrant) => (currentGrant.moduleKey === grant.moduleKey ? grant : currentGrant)),
+    grants: account.grants.map((currentGrant) =>
+      currentGrant.moduleKey === grant.moduleKey
+        ? { ...grant, roleLabel: grant.roleLabel?.trim() || undefined }
+        : currentGrant,
+    ),
   }
 }
 
@@ -260,12 +272,12 @@ export function IdManager({ currentAccount }: IdManagerProps) {
 
   const selectedAccount = accounts.find((account) => account.id === selectedAccountId) ?? null
 
-  async function updateGrant(moduleKey: ModuleKey, enabled: boolean, confirmation?: string) {
+  async function updateGrant(moduleKey: ModuleKey, enabled: boolean, confirmation?: string, roleLabel?: string) {
     if (!selectedAccount) {
       throw new Error('请先选择账号')
     }
 
-    const response = await setModuleGrant(selectedAccount.id, moduleKey, enabled, confirmation)
+    const response = await setModuleGrant(selectedAccount.id, moduleKey, enabled, confirmation, roleLabel)
     setAccounts((currentAccounts) =>
       currentAccounts.map((account) => (account.id === selectedAccount.id ? mergeGrant(account, response.grant) : account)),
     )
@@ -719,7 +731,7 @@ interface AccountDetailPanelProps {
   account: AccountWithGrants | null
   isCurrentAccount: boolean
   onClose: () => void
-  onGrantChange: (moduleKey: ModuleKey, enabled: boolean, confirmation?: string) => Promise<ModuleGrant>
+  onGrantChange: (moduleKey: ModuleKey, enabled: boolean, confirmation?: string, roleLabel?: string) => Promise<ModuleGrant>
   onDirtyChange: (dirty: boolean) => void
   onPasswordReset: (accountId: string, newPassword: string, confirmation: string) => Promise<{ ok: true }>
   onProfileChange: (
@@ -746,6 +758,7 @@ function AccountDetailPanel({
   const [draftDisplayName, setDraftDisplayName] = useState('')
   const [draftAccountType, setDraftAccountType] = useState<AccountType>('standard')
   const [draftGrantValues, setDraftGrantValues] = useState<Record<ModuleKey, boolean>>(() => emptyGrantDraft())
+  const [draftGrantRoleLabels, setDraftGrantRoleLabels] = useState<Record<ModuleKey, string>>(() => emptyGrantRoleLabelDraft())
   const [draftStatus, setDraftStatus] = useState<AccountStatus>('active')
   const [sharedConfirmation, setSharedConfirmation] = useState('')
   const [sharedMessage, setSharedMessage] = useState('')
@@ -765,6 +778,7 @@ function AccountDetailPanel({
       setDraftDisplayName('')
       setDraftAccountType('standard')
       setDraftGrantValues(emptyGrantDraft())
+      setDraftGrantRoleLabels(emptyGrantRoleLabelDraft())
       setDraftStatus('active')
       setSharedConfirmation('')
       setSharedMessage('')
@@ -780,6 +794,11 @@ function AccountDetailPanel({
       formdesk: accountGrantEnabled(account, 'formdesk'),
       stoka: accountGrantEnabled(account, 'stoka'),
       seal: accountGrantEnabled(account, 'seal'),
+    })
+    setDraftGrantRoleLabels({
+      formdesk: accountGrantRoleLabel(account, 'formdesk'),
+      stoka: accountGrantRoleLabel(account, 'stoka'),
+      seal: accountGrantRoleLabel(account, 'seal'),
     })
     setDraftStatus(account.status)
 
@@ -801,10 +820,23 @@ function AccountDetailPanel({
     )
   }, [account, draftGrantValues])
 
+  const changedGrantRoleLabelKeys = useMemo(() => {
+    if (!account) return []
+
+    return MODULE_OPTIONS.filter(({ key }) => draftGrantRoleLabels[key].trim() !== accountGrantRoleLabel(account, key)).map(
+      ({ key }) => key,
+    )
+  }, [account, draftGrantRoleLabels])
+
   const hasDisplayNameChange = Boolean(account && draftDisplayName.trim() !== accountDisplayName(account))
   const hasAccountTypeChange = Boolean(account && draftAccountType !== accountTypeFromAccount(account))
   const hasStatusChange = Boolean(account && !isCurrentAccount && draftStatus !== account.status)
-  const hasSharedChanges = changedGrantKeys.length > 0 || hasStatusChange || hasDisplayNameChange || hasAccountTypeChange
+  const hasSharedChanges =
+    changedGrantKeys.length > 0 ||
+    changedGrantRoleLabelKeys.length > 0 ||
+    hasStatusChange ||
+    hasDisplayNameChange ||
+    hasAccountTypeChange
   const requiresSharedConfirmation = Boolean(
     account &&
       (hasStatusChange || hasAccountTypeChange || changedGrantKeys.some((moduleKey) => !draftGrantValues[moduleKey])),
@@ -818,14 +850,16 @@ function AccountDetailPanel({
     if (!account) return false
 
     const changedModules = MODULE_OPTIONS.filter(
-      ({ key }) => draftGrantValues[key] !== accountGrantEnabled(account, key),
+      ({ key }) =>
+        draftGrantValues[key] !== accountGrantEnabled(account, key) ||
+        draftGrantRoleLabels[key].trim() !== accountGrantRoleLabel(account, key),
     ).map(({ key }) => key)
     const statusChanged = !isCurrentAccount && draftStatus !== account.status
     const displayNameChanged = draftDisplayName.trim() !== accountDisplayName(account)
     const accountTypeChanged = draftAccountType !== accountTypeFromAccount(account)
     const profileChanged = displayNameChanged || accountTypeChanged
     const needsConfirmation =
-      statusChanged || accountTypeChanged || changedModules.some((moduleKey) => !draftGrantValues[moduleKey])
+      statusChanged || accountTypeChanged || changedGrantKeys.some((moduleKey) => !draftGrantValues[moduleKey])
 
     if (changedModules.length === 0 && !statusChanged && !profileChanged) {
       setSharedMessage('没有未保存的账号设置')
@@ -852,7 +886,14 @@ function AccountDetailPanel({
 
       for (const moduleKey of changedModules) {
         const enabled = draftGrantValues[moduleKey]
-        await onGrantChange(moduleKey, enabled, enabled ? undefined : sharedConfirmation)
+        const roleLabel = draftGrantRoleLabels[moduleKey].trim()
+        const roleLabelChanged = roleLabel !== accountGrantRoleLabel(account, moduleKey)
+        await onGrantChange(
+          moduleKey,
+          enabled,
+          enabled ? undefined : sharedConfirmation,
+          roleLabelChanged ? roleLabel : undefined,
+        )
       }
 
       if (statusChanged) {
@@ -870,8 +911,10 @@ function AccountDetailPanel({
     }
   }, [
     account,
+    changedGrantKeys,
     draftAccountType,
     draftDisplayName,
+    draftGrantRoleLabels,
     draftGrantValues,
     draftStatus,
     isCurrentAccount,
@@ -1001,24 +1044,41 @@ function AccountDetailPanel({
             </div>
             <div className="grant-list">
               {MODULE_OPTIONS.map((module) => (
-                <label className="grant-row" key={module.key}>
-                  <span>
-                    {module.label}
-                    <span>模块访问</span>
-                  </span>
-                  <input
-                    aria-label={`${module.label} 模块访问`}
-                    checked={draftGrantValues[module.key]}
-                    role="switch"
-                    type="checkbox"
-                    onChange={(event) =>
-                      setDraftGrantValues((currentValues) => ({
-                        ...currentValues,
-                        [module.key]: event.currentTarget.checked,
-                      }))
-                    }
-                  />
-                </label>
+                <div className="grant-item grant-item--editable" key={module.key}>
+                  <label className="grant-row">
+                    <span>
+                      {module.label}
+                      <span>模块访问</span>
+                    </span>
+                    <input
+                      aria-label={`${module.label} 模块访问`}
+                      checked={draftGrantValues[module.key]}
+                      role="switch"
+                      type="checkbox"
+                      onChange={(event) =>
+                        setDraftGrantValues((currentValues) => ({
+                          ...currentValues,
+                          [module.key]: event.currentTarget.checked,
+                        }))
+                      }
+                    />
+                  </label>
+                  <label className="grant-role-label-field">
+                    {module.label} 左下角角色文字
+                    <input
+                      aria-label={`${module.label} 左下角角色文字`}
+                      maxLength={40}
+                      placeholder="留空则使用模块默认角色"
+                      value={draftGrantRoleLabels[module.key]}
+                      onChange={(event) =>
+                        setDraftGrantRoleLabels((currentValues) => ({
+                          ...currentValues,
+                          [module.key]: event.target.value,
+                        }))
+                      }
+                    />
+                  </label>
+                </div>
               ))}
             </div>
 

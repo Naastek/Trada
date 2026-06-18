@@ -9,6 +9,7 @@ export type User = {
   username: string
   displayName: string
   role: string
+  roleLabel?: string
   customerScope?: {
     restricted: boolean
     customerIds: string[]

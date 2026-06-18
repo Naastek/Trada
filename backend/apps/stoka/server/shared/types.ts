@@ -30,6 +30,7 @@ export type CurrentUser = {
   username: string
   displayName: string
   role: Role
+  roleLabel?: string
   permissionDebug?: PermissionDebugContext
 }
 

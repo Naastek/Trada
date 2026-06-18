@@ -478,7 +478,7 @@ export function AppShell({
         <div className="sidebar-footer">
           <div>
             <strong>{user.displayName}</strong>
-            <span>{stokaRoleLabel(user.role)}</span>
+            <span>{user.roleLabel?.trim() || stokaRoleLabel(user.role)}</span>
           </div>
           <IconButton icon={<LogOut size={16} />} label="退出" light={false} onClick={() => void logout()} />
         </div>

@@ -164,6 +164,59 @@ describe('PassAuth module grants', () => {
     )
   })
 
+  it('stores editable module role labels and exposes them to module access checks', async () => {
+    await createAccount('admin', { isPlatformAdmin: true })
+    const target = await createAccount('operator')
+    const app = createTestApp()
+    const admin = request.agent(app)
+    const operator = request.agent(app)
+
+    await login(admin, 'admin')
+
+    const updated = await admin
+      .put(`/api/passauth/accounts/${target.id}/module-grants/formdesk`)
+      .send({ enabled: true, roleLabel: '制单审核' })
+      .expect(200)
+
+    expect(updated.body.grant).toEqual({
+      accountId: target.id,
+      moduleKey: 'formdesk',
+      enabled: true,
+      roleLabel: '制单审核',
+    })
+
+    const grants = await admin.get(`/api/passauth/accounts/${target.id}/module-grants`).expect(200)
+    expect(grants.body.grants).toContainEqual({
+      accountId: target.id,
+      moduleKey: 'formdesk',
+      enabled: true,
+      roleLabel: '制单审核',
+    })
+
+    await login(operator, 'operator')
+
+    const access = await operator.get('/internal/passauth/module-access/formdesk').expect(200)
+    expect(access.body.access).toEqual(
+      expect.objectContaining({
+        accountId: target.id,
+        username: 'operator',
+        moduleKey: 'formdesk',
+        roleLabel: '制单审核',
+      }),
+    )
+
+    const auditLog = repository.listAuditLogs().find((log) => log.action === 'update_module_grant')
+    expect(auditLog).toEqual(
+      expect.objectContaining({
+        targetAccountId: target.id,
+        moduleKey: 'formdesk',
+        detail: expect.objectContaining({
+          roleLabel: '制单审核',
+        }),
+      }),
+    )
+  })
+
   it('allows a platform admin to revoke Stoka access', async () => {
     const adminAccount = await createAccount('admin', { isPlatformAdmin: true })
     const target = await createAccount('operator')

@@ -46,7 +46,7 @@ const operatorAccount = {
   createdAt: '2026-05-01T00:00:00.000Z',
   updatedAt: '2026-05-01T00:00:00.000Z',
   grants: [
-    { accountId: 'auth-user-operator', moduleKey: 'formdesk', enabled: true },
+    { accountId: 'auth-user-operator', moduleKey: 'formdesk', enabled: true, roleLabel: '制单员' },
     { accountId: 'auth-user-operator', moduleKey: 'stoka', enabled: false },
     { accountId: 'auth-user-operator', moduleKey: 'seal', enabled: false },
   ],
@@ -197,14 +197,16 @@ function mockFetchForAdmin() {
     }
 
     if (url === '/api/passauth/accounts/auth-user-operator/module-grants/stoka' && method === 'PUT') {
+      const body = JSON.parse(String(init?.body))
       return jsonResponse({
-        grant: { accountId: 'auth-user-operator', moduleKey: 'stoka', enabled: true },
+        grant: { accountId: 'auth-user-operator', moduleKey: 'stoka', enabled: body.enabled, roleLabel: body.roleLabel },
       })
     }
 
     if (url === '/api/passauth/accounts/auth-user-operator/module-grants/formdesk' && method === 'PUT') {
+      const body = JSON.parse(String(init?.body))
       return jsonResponse({
-        grant: { accountId: 'auth-user-operator', moduleKey: 'formdesk', enabled: false },
+        grant: { accountId: 'auth-user-operator', moduleKey: 'formdesk', enabled: body.enabled, roleLabel: body.roleLabel },
       })
     }
 
@@ -894,6 +896,32 @@ describe('PassAuth UI', () => {
       }),
     )
     expect(await screen.findByText(/模块访问开关已保存/i)).toBeInTheDocument()
+  })
+
+  it('admin can edit per-module sidebar role labels', async () => {
+    const fetchMock = mockFetchForAdmin()
+    const user = userEvent.setup()
+
+    render(<App />)
+
+    await openPermissionManagement(user)
+    const dialog = await openAccountDetail(user, 'operator')
+    const formDeskRoleLabel = within(dialog).getByLabelText(/FormDesk 左下角角色文字/i)
+
+    expect(formDeskRoleLabel).toHaveValue('制单员')
+
+    await user.clear(formDeskRoleLabel)
+    await user.type(formDeskRoleLabel, '制单主管')
+    await user.click(within(dialog).getByRole('button', { name: /^确认保存$/i }))
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/passauth/accounts/auth-user-operator/module-grants/formdesk',
+      expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify({ enabled: true, roleLabel: '制单主管' }),
+      }),
+    )
+    expect(await screen.findByText(/账号设置已保存|模块访问开关已保存/i)).toBeInTheDocument()
   })
 
   it('shows sanitized system connection diagnostics to platform admins', async () => {

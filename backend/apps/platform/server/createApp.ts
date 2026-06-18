@@ -152,6 +152,30 @@ function displayNameField(payload: Record<string, unknown>, key: string, fallbac
   return displayName
 }
 
+function roleLabelField(payload: Record<string, unknown>, key: string): string | undefined {
+  if (!hasOwnField(payload, key)) {
+    return undefined
+  }
+
+  const value = payload[key]
+
+  if (value == null) {
+    return ''
+  }
+
+  if (typeof value !== 'string') {
+    throw new HttpError(400, '模块角色文字必须是文本')
+  }
+
+  const roleLabel = value.trim()
+
+  if (roleLabel.length > 40) {
+    throw new HttpError(400, '模块角色文字最多 40 个字符')
+  }
+
+  return roleLabel
+}
+
 function accountTypeField(payload: Record<string, unknown>, key: string): AccountType | null {
   if (!hasOwnField(payload, key)) {
     return null
@@ -1349,8 +1373,10 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     }
 
     const enabled = booleanField(payload, 'enabled')
+    const roleLabel = roleLabelField(payload, 'roleLabel')
+    const previousGrant = repository.getModuleGrant(account.id, moduleKey)
 
-    if (!enabled && stringField(payload, 'confirmation') !== account.username) {
+    if (previousGrant.enabled && !enabled && stringField(payload, 'confirmation') !== account.username) {
       throw new HttpError(400, '请确认目标账号用户名后撤销模块访问')
     }
 
@@ -1358,7 +1384,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
       await ensureModuleProfile(moduleKey, moduleAdminClient, account, actor)
     }
 
-    const grant = repository.setModuleGrant(account.id, moduleKey, enabled)
+    const grant = repository.setModuleGrant(account.id, moduleKey, enabled, roleLabel)
     repository.recordAuditLog({
       actorAccountId: actor.id,
       targetAccountId: account.id,
@@ -1367,6 +1393,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
       detail: {
         username: account.username,
         enabled: grant.enabled,
+        roleLabel: grant.roleLabel ?? '',
       },
     })
     response.json({ grant })
@@ -1404,6 +1431,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
           accountId: targetAccount.id,
           username: targetAccount.username,
           displayName: targetAccount.displayName.trim() || targetAccount.username,
+          ...(targetGrant.roleLabel ? { roleLabel: targetGrant.roleLabel } : {}),
           isPlatformAdmin: targetAccount.isPlatformAdmin,
           moduleKey,
           permissionDebug: {
@@ -1428,6 +1456,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
         accountId: account.id,
         username: account.username,
         displayName: account.displayName.trim() || account.username,
+        ...(grant.roleLabel ? { roleLabel: grant.roleLabel } : {}),
         isPlatformAdmin: account.isPlatformAdmin,
         moduleKey,
       },

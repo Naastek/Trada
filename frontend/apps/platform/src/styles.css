@@ -1481,6 +1481,13 @@ label {
   gap: 8px;
 }
 
+.grant-item--editable {
+  border: 1px solid rgba(28, 42, 37, 0.1);
+  border-radius: 8px;
+  background: #fbf9f4;
+  padding: 10px;
+}
+
 .grant-row {
   display: flex;
   align-items: center;
@@ -1502,6 +1509,10 @@ label {
   height: 22px;
   min-height: 22px;
   accent-color: #1f5b3d;
+}
+
+.grant-role-label-field {
+  color: #5b665f;
 }
 
 .grant-confirm {

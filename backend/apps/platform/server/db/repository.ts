@@ -104,7 +104,7 @@ export interface PlatformRepository {
   setAccountProfile(accountId: string, input: { displayName: string; isPlatformAdmin: boolean }): PlatformAccount
   setAccountPassword(accountId: string, password: string, options?: { mustChangePassword?: boolean }): PlatformAccount
   setAccountStatus(accountId: string, status: PlatformAccountStatus): PlatformAccount
-  setModuleGrant(accountId: string, moduleKey: ModuleKey, enabled: boolean): ModuleGrant
+  setModuleGrant(accountId: string, moduleKey: ModuleKey, enabled: boolean, roleLabel?: string): ModuleGrant
 }
 
 interface CreateRepositoryOptions {
@@ -127,6 +127,7 @@ interface ModuleGrantRow {
   account_id: string
   module_key: ModuleKey
   enabled: 0 | 1
+  display_label: string | null
 }
 
 interface AuditLogRow {
@@ -169,6 +170,10 @@ function normalizeDisplayName(value: string | undefined, fallback = ''): string 
   return value?.trim() || fallback.trim()
 }
 
+function normalizeRoleLabel(value: string | undefined): string {
+  return value?.trim() ?? ''
+}
+
 function toAccount(row: AccountRow): PlatformAccount {
   return {
     id: row.id,
@@ -183,8 +188,15 @@ function toAccount(row: AccountRow): PlatformAccount {
   }
 }
 
-function toModuleGrant(accountId: string, moduleKey: ModuleKey, enabled: boolean): ModuleGrant {
-  return { accountId, moduleKey, enabled }
+function toModuleGrant(accountId: string, moduleKey: ModuleKey, enabled: boolean, roleLabel = ''): ModuleGrant {
+  const normalizedRoleLabel = normalizeRoleLabel(roleLabel)
+
+  return {
+    accountId,
+    moduleKey,
+    enabled,
+    ...(normalizedRoleLabel ? { roleLabel: normalizedRoleLabel } : {}),
+  }
 }
 
 function toAuditLog(row: AuditLogRow): PlatformAuditLog {
@@ -478,10 +490,10 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Platf
 
     getModuleGrant(accountId, moduleKey) {
       const row = db
-        .prepare('select account_id, module_key, enabled from module_grants where account_id = ? and module_key = ?')
+        .prepare('select account_id, module_key, enabled, display_label from module_grants where account_id = ? and module_key = ?')
         .get(accountId, moduleKey) as ModuleGrantRow | undefined
 
-      return toModuleGrant(accountId, moduleKey, row?.enabled === 1)
+      return toModuleGrant(accountId, moduleKey, row?.enabled === 1, row?.display_label ?? '')
     },
 
     listAccounts() {
@@ -633,26 +645,34 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Platf
       return account
     },
 
-    setModuleGrant(accountId, moduleKey, enabled) {
+    setModuleGrant(accountId, moduleKey, enabled, roleLabel) {
       if (!getAccountById(accountId)) {
         throw new Error('Platform account not found')
       }
 
+      const existing = db
+        .prepare('select display_label from module_grants where account_id = ? and module_key = ?')
+        .get(accountId, moduleKey) as { display_label: string | null } | undefined
+      const normalizedRoleLabel = roleLabel === undefined
+        ? normalizeRoleLabel(existing?.display_label ?? '')
+        : normalizeRoleLabel(roleLabel)
       const timestamp = nowIso()
       db.prepare(
         `insert into module_grants (
           account_id,
           module_key,
           enabled,
+          display_label,
           created_at,
           updated_at
-        ) values (?, ?, ?, ?, ?)
+        ) values (?, ?, ?, ?, ?, ?)
         on conflict(account_id, module_key) do update set
           enabled = excluded.enabled,
+          display_label = excluded.display_label,
           updated_at = excluded.updated_at`,
-      ).run(accountId, moduleKey, enabled ? 1 : 0, timestamp, timestamp)
+      ).run(accountId, moduleKey, enabled ? 1 : 0, normalizedRoleLabel, timestamp, timestamp)
 
-      return toModuleGrant(accountId, moduleKey, enabled)
+      return toModuleGrant(accountId, moduleKey, enabled, normalizedRoleLabel)
     },
   }
 }

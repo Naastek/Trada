@@ -961,7 +961,7 @@ function Sidebar({
       <div className="sidebar-footer">
         <div>
           <strong>{currentUser.name}</strong>
-          <span>{currentUser.username}</span>
+          <span>{currentUser.roleLabel?.trim() || currentUser.username}</span>
         </div>
         <IconButton icon={<LogOut aria-hidden="true" size={16} />} label="退出登录" light={false} onClick={onLogout} />
       </div>

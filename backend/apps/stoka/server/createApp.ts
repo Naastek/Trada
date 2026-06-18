@@ -204,6 +204,7 @@ export function createApp(options: CreateAppOptions = {}) {
         username: user.username,
         displayName: user.displayName,
         role: user.role,
+        ...(access.roleLabel ? { roleLabel: access.roleLabel } : {}),
         ...(access.permissionDebug ? { permissionDebug: access.permissionDebug } : {}),
       }
       next()

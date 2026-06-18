@@ -322,7 +322,10 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       }
 
       const authRequest = request as AuthenticatedRequest
-      authRequest.currentUser = user
+      authRequest.currentUser = {
+        ...user,
+        ...(access.roleLabel ? { roleLabel: access.roleLabel } : {}),
+      }
       authRequest.permissionDebug = access.permissionDebug ?? null
       next()
     } catch (error) {
@@ -450,6 +453,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     const authenticatedUser = requireUser(authRequest)
     const etag = createBootstrapEtag({
       userId: authenticatedUser.id,
+      roleLabel: authRequest.currentUser?.roleLabel ?? '',
       dataVersion: repository.getDataVersion(),
     })
 

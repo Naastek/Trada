@@ -710,6 +710,30 @@ describe('App', () => {
     expect(screen.getByText('提货委托书（汽车自提）')).toBeInTheDocument()
   })
 
+  it('uses the PassAuth module role label in the sidebar footer when present', async () => {
+    vi.mocked(fetch).mockImplementationOnce(async () => (
+      new Response(
+        JSON.stringify({
+          ...bootstrap,
+          currentUser: {
+            ...bootstrap.currentUser,
+            roleLabel: '制单审核',
+          },
+        }),
+        { status: 200 },
+      )
+    ))
+
+    const { container } = render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
+
+    const footer = container.querySelector('.sidebar-footer')
+    expect(footer).not.toBeNull()
+    expect(within(footer as HTMLElement).getByText('制单审核')).toBeInTheDocument()
+    expect(within(footer as HTMLElement).queryByText(bootstrap.currentUser.username)).not.toBeInTheDocument()
+  })
+
   it('shows draft completion status and jumps to the first missing field', async () => {
     render(<App />)
 
