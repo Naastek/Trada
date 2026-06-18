@@ -19,6 +19,9 @@ export function parsePlatformAuthMode(value, fallback = 'bridge') {
     }
     return normalized;
 }
+function optionalTrimmedString(value) {
+    return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+}
 function parsePermissionDebugAccount(value) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) {
         return null;
@@ -83,6 +86,7 @@ export function createPlatformModuleAccessVerifier({ endpointBaseUrl, sessionCoo
             accountId: access.accountId,
             username: access.username,
             displayName: typeof access.displayName === 'string' ? access.displayName : undefined,
+            roleLabel: optionalTrimmedString(access.roleLabel),
             isPlatformAdmin: access.isPlatformAdmin === true,
             moduleKey: responseModuleKey,
             permissionDebug: parsePermissionDebugContext(access.permissionDebug, responseModuleKey),

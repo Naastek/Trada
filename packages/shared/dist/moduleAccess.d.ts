@@ -6,11 +6,13 @@ export interface ModuleGrant {
     accountId: string;
     moduleKey: ModuleKey;
     enabled: boolean;
+    roleLabel?: string;
 }
 export interface PlatformModuleAccess {
     accountId: string;
     username: string;
     displayName?: string;
+    roleLabel?: string;
     isPlatformAdmin?: boolean;
     moduleKey: ModuleKey;
     permissionDebug?: PermissionDebugContext;

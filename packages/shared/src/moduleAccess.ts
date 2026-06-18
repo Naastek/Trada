@@ -8,12 +8,14 @@ export interface ModuleGrant {
   accountId: string
   moduleKey: ModuleKey
   enabled: boolean
+  roleLabel?: string
 }
 
 export interface PlatformModuleAccess {
   accountId: string
   username: string
   displayName?: string
+  roleLabel?: string
   isPlatformAdmin?: boolean
   moduleKey: ModuleKey
   permissionDebug?: PermissionDebugContext
@@ -71,6 +73,10 @@ export function parsePlatformAuthMode(value: string | undefined, fallback: Platf
   }
 
   return normalized as PlatformAuthMode
+}
+
+function optionalTrimmedString(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined
 }
 
 function parsePermissionDebugAccount(value: unknown): PermissionDebugAccount | null {
@@ -157,6 +163,7 @@ export function createPlatformModuleAccessVerifier({
       accountId: access.accountId,
       username: access.username,
       displayName: typeof access.displayName === 'string' ? access.displayName : undefined,
+      roleLabel: optionalTrimmedString(access.roleLabel),
       isPlatformAdmin: access.isPlatformAdmin === true,
       moduleKey: responseModuleKey,
       permissionDebug: parsePermissionDebugContext(access.permissionDebug, responseModuleKey),
