@@ -182,8 +182,9 @@ describe('Seal workspace', () => {
     await screen.findByRole('heading', { name: '客户年度采购协议' })
     const proofDropzone = screen.getByLabelText('OA 审批截图粘贴或上传')
 
-    expect(proofDropzone).toHaveTextContent('截图内容应包含整个审批流程以及上传附件文档的截图')
-    expect(within(proofDropzone).getByLabelText('选择 OA 审批截图')).toBeInTheDocument()
+    expect(proofDropzone).toHaveTextContent('选中后可直接粘贴，或点图标选择图片')
+    expect(within(proofDropzone).getByRole('button', { name: '打开 OA 审批截图选择器' })).toBeInTheDocument()
+    expect(within(proofDropzone).queryByText('选择 OA 审批截图')).not.toBeInTheDocument()
     const preview = within(proofDropzone).getByRole('img', { name: 'OA 审批截图预览' })
     expect(preview).toHaveAttribute('src', '/seal/api/cases/case-1/approval-proof?v=2026-06-18T00%3A00%3A00.000Z')
     expect(proofDropzone).toHaveTextContent('SV18.png')

@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ChangeEvent,
   type ClipboardEvent as ReactClipboardEvent,
@@ -10,7 +11,6 @@ import {
 import {
   Archive,
   CheckCircle2,
-  ClipboardPaste,
   FileSignature,
   FileText,
   FolderPlus,
@@ -298,6 +298,7 @@ function MobileHeader({
 }
 
 export default function App() {
+  const approvalProofInputRef = useRef<HTMLInputElement>(null)
   const [bootstrap, setBootstrap] = useState<BootstrapPayload | null>(null)
   const [activeView, setActiveView] = useState<ViewKey>('workbench')
   const [activeCaseId, setActiveCaseId] = useState('')
@@ -1252,19 +1253,31 @@ export default function App() {
                   onDrop={uploadProofFromDrop}
                   onPaste={uploadProofFromPaste}
                 >
-                  <ClipboardPaste size={18} />
-                  <strong>粘贴或上传审批截图</strong>
-                  <span>截图内容应包含整个审批流程以及上传附件文档的截图。</span>
-                  <label className="upload-button">
-                    <Upload size={14} />
-                    选择 OA 审批截图
-                    <input
-                      aria-label="选择 OA 审批截图"
-                      accept="image/png,image/jpeg,image/webp"
-                      type="file"
-                      onChange={(event) => void uploadProofFile(fileFromInput(event))}
-                    />
-                  </label>
+                  <div className="proof-dropzone__intro">
+                    <button
+                      aria-label="打开 OA 审批截图选择器"
+                      className="proof-upload-icon-button"
+                      disabled={isSaving}
+                      title="打开 OA 审批截图选择器"
+                      type="button"
+                      onClick={() => approvalProofInputRef.current?.click()}
+                    >
+                      <Upload size={16} />
+                    </button>
+                    <div className="proof-dropzone__copy">
+                      <strong>粘贴审批截图</strong>
+                      <span>选中后可直接粘贴，或点图标选择图片。截图需包含完整审批流程和附件文档。</span>
+                    </div>
+                  </div>
+                  <input
+                    ref={approvalProofInputRef}
+                    accept="image/png,image/jpeg,image/webp"
+                    aria-label="OA 审批截图文件"
+                    className="proof-upload-input"
+                    disabled={isSaving}
+                    type="file"
+                    onChange={(event) => void uploadProofFile(fileFromInput(event))}
+                  />
                   {approvalProofUrl ? (
                     <figure className="proof-preview">
                       <img alt="OA 审批截图预览" src={approvalProofUrl} />
