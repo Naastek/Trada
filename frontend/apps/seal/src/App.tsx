@@ -18,7 +18,6 @@ import {
   Pencil,
   PenLine,
   Plus,
-  Ruler,
   Save,
   Search,
   Stamp,
@@ -46,14 +45,13 @@ import {
   uploadCaseFile,
   type BootstrapPayload,
 } from './api/client'
-import { PdfWorkspace } from './components/PdfWorkspace'
+import { PdfWorkspace, type PdfWorkspaceDropInput, type PdfWorkspaceDropTool } from './components/PdfWorkspace'
 import type { SealAssetVersion, SealCaseRecord, SealLayer } from '../shared/types'
 import {
   createConsecutiveSealLayers,
   createDateLayer,
   createNormalStampLayer,
   layerWidthMillimeters,
-  widthRatioForMillimeters,
   type PageSizeMillimeters,
 } from './layerGeometry'
 
@@ -79,6 +77,10 @@ function caseDisplayTitle(record: SealCaseRecord | null) {
 
 function selectedPageSize(pageSizes: PageSizeMillimeters[], layer: SealLayer | null) {
   return pageSizes[layer?.pageIndex ?? 0] ?? DEFAULT_PAGE_SIZE
+}
+
+function clampLayerPosition(value: number, sizeRatio: number) {
+  return Math.max(0, Math.min(0.98 - sizeRatio, value - sizeRatio / 2))
 }
 
 function selectPreferredAsset(assets: SealAssetVersion[], kind: SealAssetVersion['kind']) {
@@ -209,7 +211,6 @@ export default function App() {
   const [selectedAssetId, setSelectedAssetId] = useState('')
   const [selectedLibraryAssetId, setSelectedLibraryAssetId] = useState('')
   const [selectedLayerId, setSelectedLayerId] = useState<string | null>(null)
-  const [showReference, setShowReference] = useState(false)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
 
   const cases = useMemo(() => bootstrap?.cases ?? [], [bootstrap?.cases])
@@ -546,9 +547,13 @@ export default function App() {
     return () => window.removeEventListener('paste', handlePaste)
   }, [activeView, bootstrap, isSaving, pasteAssetImageFromLibrary, selectedLibraryAsset])
 
-  function addAssetLayer(asset: SealAssetVersion | null, placement: SealLayer['placement'] = 'normal') {
+  function addAssetLayer(
+    asset: SealAssetVersion | null,
+    placement: SealLayer['placement'] = 'normal',
+    placementTarget?: { pageIndex: number; xRatio: number; yRatio: number },
+  ) {
     if (!asset) return
-    const pageIndex = placement === 'final-page' ? Math.max(0, (activeCase?.pageCount ?? 1) - 1) : 0
+    const pageIndex = placementTarget?.pageIndex ?? (placement === 'final-page' ? Math.max(0, (activeCase?.pageCount ?? 1) - 1) : 0)
     const pageSize = pageSizes[pageIndex] ?? DEFAULT_PAGE_SIZE
     const layer = createNormalStampLayer({
       assetId: asset.assetId,
@@ -559,8 +564,15 @@ export default function App() {
       pageSize,
       placement,
     })
-    setLayers((current) => [...current, layer])
-    setSelectedLayerId(layer.id)
+    const nextLayer = placementTarget
+      ? {
+          ...layer,
+          xRatio: clampLayerPosition(placementTarget.xRatio, layer.widthRatio),
+          yRatio: clampLayerPosition(placementTarget.yRatio, layer.heightRatio),
+        }
+      : layer
+    setLayers((current) => [...current, nextLayer])
+    setSelectedLayerId(nextLayer.id)
   }
 
   function addNormalLayer() {
@@ -586,6 +598,7 @@ export default function App() {
       assetVersionId: stampAsset.id,
       assetName: stampAsset.name,
       pageCount: Math.max(1, activeCase.pageCount),
+      pageSize: pageSizes[0] ?? DEFAULT_PAGE_SIZE,
       yRatio: 0.38,
     })
     setLayers((current) => [...current.filter((layer) => layer.placement !== 'consecutive'), ...next])
@@ -599,13 +612,53 @@ export default function App() {
     setSelectedLayerId(layer.id)
   }
 
+  function addDateAt(target: { pageIndex: number; xRatio: number; yRatio: number }) {
+    const layer = createDateLayer({ pageIndex: target.pageIndex, text: todayText() })
+    const nextLayer = {
+      ...layer,
+      xRatio: clampLayerPosition(target.xRatio, layer.widthRatio),
+      yRatio: clampLayerPosition(target.yRatio, layer.heightRatio),
+    }
+    setLayers((current) => [...current, nextLayer])
+    setSelectedLayerId(nextLayer.id)
+  }
+
+  function placeDroppedTool(input: PdfWorkspaceDropInput) {
+    if (input.tool === 'date') {
+      addDateAt(input)
+      return
+    }
+
+    if (input.tool === 'signature') {
+      const signatureAsset = selectedAsset?.kind === 'signature' ? selectedAsset : selectPreferredAsset(enabledAssets, 'signature')
+      addAssetLayer(signatureAsset, 'final-page', input)
+      return
+    }
+
+    const stampAsset = selectedAsset?.kind === 'stamp' ? selectedAsset : selectPreferredAsset(enabledAssets, 'stamp')
+    addAssetLayer(stampAsset, input.tool === 'final-stamp' ? 'final-page' : 'normal', input)
+  }
+
+  function dragTool(tool: PdfWorkspaceDropTool, event: DragEvent<HTMLButtonElement>) {
+    event.dataTransfer.setData('application/x-seal-tool', tool)
+    event.dataTransfer.effectAllowed = 'copy'
+  }
+
   function updateLayer(id: string, patch: Partial<SealLayer>, groupPatch = false) {
     setLayers((current) => {
       const source = current.find((layer) => layer.id === id)
       const groupId = source?.groupId
       return current.map((layer) => {
         if (groupPatch && groupId && layer.groupId === groupId) {
-          return { ...layer, yRatio: patch.yRatio ?? layer.yRatio }
+          const widthRatio = patch.widthRatio ?? layer.widthRatio
+          return {
+            ...layer,
+            yRatio: patch.yRatio ?? layer.yRatio,
+            widthRatio,
+            heightRatio: patch.heightRatio ?? layer.heightRatio,
+            rotation: patch.rotation ?? layer.rotation,
+            xRatio: patch.widthRatio === undefined ? layer.xRatio : Math.max(0, 1 - widthRatio),
+          }
         }
         return layer.id === id ? { ...layer, ...patch } : layer
       })
@@ -621,16 +674,6 @@ export default function App() {
         : current.filter((layer) => layer.id !== selectedLayerId),
     )
     setSelectedLayerId(null)
-  }
-
-  function setSelectedLayerWidth(widthMm: number) {
-    if (!selectedLayer) return
-    const pageSize = selectedPageSize(pageSizes, selectedLayer)
-    const widthRatio = widthRatioForMillimeters(widthMm, pageSize)
-    updateLayer(selectedLayer.id, {
-      widthRatio,
-      heightRatio: widthRatio * (pageSize.widthMm / pageSize.heightMm),
-    })
   }
 
   const selectedLayerWidth = useMemo(() => {
@@ -755,18 +798,14 @@ export default function App() {
                 selectedLayer={selectedLayer}
                 selectedLayerId={selectedLayerId}
                 selectedLayerWidth={selectedLayerWidth}
-                showReference={showReference}
                 onChangeLayer={updateLayer}
                 onChangeSelectedLayerText={(text) => {
                   if (selectedLayer) updateLayer(selectedLayer.id, { text })
                 }}
                 onDeleteSelectedLayer={removeSelectedLayer}
+                onDropTool={placeDroppedTool}
                 onPageSizesChange={setPageSizes}
-                onRotateSelectedLayer={(delta) => {
-                  if (selectedLayer) updateLayer(selectedLayer.id, { rotation: selectedLayer.rotation + delta })
-                }}
                 onSelectLayer={setSelectedLayerId}
-                onSetSelectedLayerWidth={setSelectedLayerWidth}
               />
             </section>
 
@@ -860,13 +899,41 @@ export default function App() {
                     </select>
                   </label>
                   <div className="button-grid">
-                    <Button disabled={!selectPreferredAsset(enabledAssets, 'stamp')} icon={<Stamp size={14} />} onClick={addNormalLayer}>普通盖章</Button>
-                    <Button disabled={!selectPreferredAsset(enabledAssets, 'stamp')} icon={<PanelLeft size={14} />} onClick={addConsecutiveLayerGroup}>骑缝章</Button>
-                    <Button disabled={!selectPreferredAsset(enabledAssets, 'stamp')} icon={<Stamp size={14} />} onClick={addFinalStampLayer}>末页盖章</Button>
-                    <Button disabled={!selectPreferredAsset(enabledAssets, 'signature')} icon={<PenLine size={14} />} onClick={addSignatureLayer}>放置签名</Button>
-                    <Button icon={<FileText size={14} />} onClick={addDate}>日期</Button>
-                    <Button className="wide-tool-button" icon={<Ruler size={14} />} onClick={() => setShowReference((value) => !value)}>
-                      {showReference ? '隐藏 40mm 参考框' : '显示 40mm 参考框'}
+                    <Button
+                      draggable
+                      disabled={!selectPreferredAsset(enabledAssets, 'stamp')}
+                      icon={<Stamp size={14} />}
+                      title="拖到 PDF 或点击放置"
+                      onClick={addNormalLayer}
+                      onDragStart={(event) => dragTool('normal-stamp', event)}
+                    >
+                      普通盖章
+                    </Button>
+                    <Button disabled={!selectPreferredAsset(enabledAssets, 'stamp')} icon={<PanelLeft size={14} />} onClick={addConsecutiveLayerGroup}>
+                      骑缝章
+                    </Button>
+                    <Button
+                      draggable
+                      disabled={!selectPreferredAsset(enabledAssets, 'stamp')}
+                      icon={<Stamp size={14} />}
+                      title="拖到 PDF 或点击放置"
+                      onClick={addFinalStampLayer}
+                      onDragStart={(event) => dragTool('final-stamp', event)}
+                    >
+                      末页盖章
+                    </Button>
+                    <Button
+                      draggable
+                      disabled={!selectPreferredAsset(enabledAssets, 'signature')}
+                      icon={<PenLine size={14} />}
+                      title="拖到 PDF 或点击放置"
+                      onClick={addSignatureLayer}
+                      onDragStart={(event) => dragTool('signature', event)}
+                    >
+                      放置签名
+                    </Button>
+                    <Button draggable icon={<FileText size={14} />} title="拖到 PDF 或点击放置" onClick={addDate} onDragStart={(event) => dragTool('date', event)}>
+                      日期
                     </Button>
                   </div>
                 </div>

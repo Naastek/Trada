@@ -85,17 +85,22 @@ export function createConsecutiveSealLayers({
   assetVersionId,
   assetName,
   pageCount,
+  pageSize = { widthMm: 210, heightMm: 297 },
   yRatio,
 }: {
   assetId: string
   assetVersionId: string
   assetName: string
   pageCount: number
+  pageSize?: PageSizeMillimeters
   yRatio: number
 }): SealLayer[] {
   const normalizedPageCount = Math.max(1, Math.floor(pageCount))
   const groupId = createLayerId('consecutive')
-  const widthRatio = Number((1 / normalizedPageCount).toFixed(6))
+  const clipWidthRatio = Number((1 / normalizedPageCount).toFixed(6))
+  const totalWidthRatio = widthRatioForMillimeters(40, pageSize)
+  const segmentWidthRatio = totalWidthRatio / normalizedPageCount
+  const heightRatio = fortyMillimeterReferenceRatio(pageSize).heightRatio
 
   return Array.from({ length: normalizedPageCount }, (_, pageIndex) => ({
     id: `${groupId}-${pageIndex + 1}`,
@@ -106,14 +111,14 @@ export function createConsecutiveSealLayers({
     assetId,
     assetVersionId,
     assetName,
-    xRatio: 0.955,
+    xRatio: Math.max(0, 1 - segmentWidthRatio),
     yRatio,
-    widthRatio: 0.055,
-    heightRatio: 0.18,
+    widthRatio: segmentWidthRatio,
+    heightRatio,
     rotation: 0,
     clip: {
       xRatio: Number((pageIndex / normalizedPageCount).toFixed(6)),
-      widthRatio,
+      widthRatio: clipWidthRatio,
     },
   }))
 }

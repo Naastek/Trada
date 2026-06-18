@@ -1,0 +1,146 @@
+import { fireEvent, render, screen } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { PdfWorkspace, type PdfWorkspaceDropTool } from './PdfWorkspace'
+import type { SealAssetVersion, SealLayer } from '../../shared/types'
+
+vi.mock('pdfjs-dist/build/pdf.worker.mjs?url', () => ({ default: '/pdf.worker.mjs' }))
+
+vi.mock('pdfjs-dist', () => ({
+  GlobalWorkerOptions: {},
+  getDocument: vi.fn(() => ({
+    promise: Promise.resolve({
+      numPages: 2,
+      getPage: async (pageNumber: number) => ({
+        getViewport: ({ scale }: { scale: number }) => ({
+          height: 841.89 * scale,
+          width: 595.28 * scale,
+        }),
+        render: () => ({
+          promise: Promise.resolve(pageNumber),
+        }),
+      }),
+    }),
+  })),
+}))
+
+const assets: SealAssetVersion[] = [
+  {
+    id: 'asset-version-stamp',
+    assetId: 'asset-stamp',
+    kind: 'stamp',
+    name: '合同专用章',
+    ownerAuthUserId: '',
+    imageHash: 'hash',
+    widthPx: 240,
+    heightPx: 240,
+    enabled: true,
+    createdAt: '2026-06-18T00:00:00.000Z',
+  },
+]
+
+const stampLayer: SealLayer = {
+  id: 'layer-stamp',
+  type: 'stamp',
+  placement: 'normal',
+  pageIndex: 0,
+  assetId: 'asset-stamp',
+  assetVersionId: 'asset-version-stamp',
+  assetName: '合同专用章',
+  xRatio: 0.42,
+  yRatio: 0.4,
+  widthRatio: 40 / 210,
+  heightRatio: 40 / 297,
+  rotation: 0,
+}
+
+function renderWorkspace(
+  overrides: Partial<React.ComponentProps<typeof PdfWorkspace>> = {},
+) {
+  const onChangeLayer = vi.fn()
+  const onDropTool = vi.fn()
+  const onPageSizesChange = vi.fn()
+  const onSelectLayer = vi.fn()
+
+  render(
+    <PdfWorkspace
+      assets={assets}
+      layers={[stampLayer]}
+      pdfUrl="/seal/api/cases/case-1/pdf"
+      selectedLayer={stampLayer}
+      selectedLayerId={stampLayer.id}
+      selectedLayerWidth={40}
+      onChangeLayer={onChangeLayer}
+      onDropTool={onDropTool}
+      onPageSizesChange={onPageSizesChange}
+      onSelectLayer={onSelectLayer}
+      {...overrides}
+    />,
+  )
+
+  return { onChangeLayer, onDropTool, onPageSizesChange, onSelectLayer }
+}
+
+describe('PdfWorkspace editor interactions', () => {
+  beforeEach(() => {
+    Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
+      configurable: true,
+      value: vi.fn(() => ({})),
+    })
+    Object.defineProperty(HTMLCanvasElement.prototype, 'toDataURL', {
+      configurable: true,
+      value: vi.fn(() => 'data:image/png;base64,thumb'),
+    })
+  })
+
+  it('renders selected-layer handles and a following 40mm reference frame', async () => {
+    renderWorkspace()
+
+    expect(await screen.findByLabelText('40mm 参考框：合同专用章')).toBeInTheDocument()
+    expect(screen.getByLabelText('缩放 合同专用章')).toBeInTheDocument()
+    expect(screen.getByLabelText('旋转 合同专用章')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '缩小图层' })).not.toBeInTheDocument()
+  })
+
+  it('renders page thumbnails and lets operators jump to another page without changing layout width', async () => {
+    renderWorkspace()
+
+    const firstPage = await screen.findByRole('button', { name: '第 1 页缩略图' })
+    const secondPage = await screen.findByRole('button', { name: '第 2 页缩略图' })
+
+    expect(firstPage).toHaveAttribute('aria-current', 'page')
+    fireEvent.click(secondPage)
+    expect(secondPage).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('accepts right-panel tool drops and reports page-relative placement', async () => {
+    const { onDropTool } = renderWorkspace()
+    const page = await screen.findByLabelText('第 1 页')
+    vi.spyOn(page, 'getBoundingClientRect').mockReturnValue({
+      bottom: 900,
+      height: 800,
+      left: 100,
+      right: 700,
+      top: 100,
+      width: 600,
+      x: 100,
+      y: 100,
+      toJSON: () => ({}),
+    })
+
+    fireEvent.drop(page, {
+      clientX: 400,
+      clientY: 500,
+      dataTransfer: {
+        getData: (type: string) => (type === 'application/x-seal-tool' ? 'date' satisfies PdfWorkspaceDropTool : ''),
+      },
+    })
+
+    expect(onDropTool).toHaveBeenCalledWith({
+      pageIndex: 0,
+      tool: 'date',
+      xRatio: expect.closeTo(0.5, 2),
+      yRatio: expect.closeTo(0.5, 2),
+    })
+  })
+})

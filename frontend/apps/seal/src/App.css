@@ -497,8 +497,8 @@ textarea {
   position: relative;
   min-height: 560px;
   max-height: calc(100vh - 190px);
-  overflow: auto;
-  padding: 22px;
+  overflow: hidden;
+  padding: 14px;
   background: #d8d2c7;
 }
 
@@ -575,6 +575,62 @@ textarea {
   color: #8b2f2f;
 }
 
+.pdf-workspace__body {
+  min-height: 520px;
+  display: grid;
+  grid-template-columns: 82px minmax(0, 1fr);
+  gap: 14px;
+}
+
+.pdf-page-thumbnails {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  max-height: calc(100vh - 220px);
+  display: grid;
+  gap: 10px;
+  overflow: auto;
+  padding-right: 2px;
+}
+
+.pdf-thumbnail-button {
+  width: 72px;
+  min-height: 96px;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(28, 42, 37, 0.18);
+  border-radius: 6px;
+  background: rgba(251, 249, 244, 0.78);
+  color: var(--color-text);
+  padding: 4px;
+}
+
+.pdf-thumbnail-button[aria-current="page"] {
+  border-color: color-mix(in srgb, var(--color-brand) 58%, white);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-brand) 18%, transparent);
+}
+
+.pdf-thumbnail-button img {
+  width: 100%;
+  height: 100%;
+  max-height: 112px;
+  object-fit: contain;
+}
+
+.pdf-page-scroll {
+  min-width: 0;
+  max-height: calc(100vh - 218px);
+  overflow: auto;
+  padding: 8px;
+}
+
+.pdf-page-stage {
+  position: relative;
+  width: max-content;
+  min-width: 100%;
+  margin: 0 auto;
+}
+
 .pdf-render-stack,
 .pdf-overlay-stack {
   display: grid;
@@ -596,7 +652,7 @@ textarea {
 
 .pdf-overlay-stack {
   position: absolute;
-  inset: 22px;
+  inset: 0;
   z-index: 2;
   pointer-events: none;
 }
@@ -606,18 +662,26 @@ textarea {
   pointer-events: auto;
 }
 
-.reference-frame {
+.selected-reference-frame {
   position: absolute;
-  right: 20px;
-  top: 20px;
+  inset: 0;
+  z-index: 1;
   display: grid;
-  place-items: center;
-  border: 1px dashed rgba(139, 47, 47, 0.72);
-  background: rgba(255, 241, 238, 0.2);
+  place-items: start end;
+  border: 1px dashed rgba(139, 47, 47, 0.76);
+  background: rgba(255, 241, 238, 0.12);
   color: #8b2f2f;
   font-size: 12px;
   font-weight: 700;
   pointer-events: none;
+}
+
+.selected-reference-frame span {
+  transform: translateY(calc(-100% - 3px));
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: #fff1ee;
+  box-shadow: 0 2px 6px rgba(90, 56, 46, 0.16);
 }
 
 .seal-layer {
@@ -632,6 +696,8 @@ textarea {
 }
 
 .seal-layer__surface {
+  position: relative;
+  z-index: 2;
   width: 100%;
   height: 100%;
   display: grid;
@@ -667,9 +733,45 @@ textarea {
 .seal-layer__surface span {
   min-width: 100%;
   color: #1f2937;
-  font-size: 20px;
   font-weight: 600;
+  line-height: 1;
   white-space: nowrap;
+}
+
+.seal-layer__handle {
+  position: absolute;
+  z-index: 4;
+  width: 16px;
+  height: 16px;
+  border: 2px solid #fff;
+  border-radius: 999px;
+  background: var(--color-brand);
+  box-shadow: 0 2px 8px rgba(16, 24, 20, 0.24);
+  padding: 0;
+}
+
+.seal-layer__handle--resize {
+  right: -9px;
+  bottom: -9px;
+  cursor: nwse-resize;
+}
+
+.seal-layer__handle--rotate {
+  top: -28px;
+  left: 50%;
+  transform: translateX(-50%);
+  cursor: grab;
+}
+
+.seal-layer__handle--rotate::after {
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  width: 1px;
+  height: 12px;
+  content: "";
+  background: var(--color-brand);
+  transform: translateX(-50%);
 }
 
 .button-grid,
@@ -1000,6 +1102,32 @@ textarea {
 }
 
 @media (max-width: 640px) {
+  .pdf-workspace {
+    padding: 10px;
+  }
+
+  .pdf-workspace__body {
+    grid-template-columns: 1fr;
+  }
+
+  .pdf-page-thumbnails {
+    grid-auto-flow: column;
+    grid-auto-columns: 64px;
+    max-height: none;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  .pdf-thumbnail-button {
+    width: 64px;
+    min-height: 84px;
+  }
+
+  .pdf-page-scroll {
+    max-height: calc(100vh - 286px);
+    padding: 6px;
+  }
+
   .pdf-layer-toolbar {
     width: min(320px, calc(100vw - 56px));
     flex-wrap: wrap;

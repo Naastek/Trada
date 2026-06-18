@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
-import { Minus, Plus, RotateCcw, RotateCw, Ruler, Trash2 } from 'lucide-react'
+import { useEffect, useRef, useState, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { Trash2 } from 'lucide-react'
 import * as pdfjsLib from 'pdfjs-dist'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url'
 
 import type { SealAssetVersion, SealLayer } from '../../shared/types'
 import { assetImageUrl } from '../api/client'
-import { fortyMillimeterReferenceRatio, type PageSizeMillimeters } from '../layerGeometry'
+import { type PageSizeMillimeters } from '../layerGeometry'
 
 const PDF_WORKER_CACHE_VERSION = 'seal-pdf-worker-20260618-reset'
 pdfjsLib.GlobalWorkerOptions.workerSrc = `${pdfWorkerUrl}?v=${PDF_WORKER_CACHE_VERSION}`
@@ -13,8 +13,18 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = `${pdfWorkerUrl}?v=${PDF_WORKER_CACHE_V
 interface RenderedPage {
   height: number
   pageIndex: number
+  thumbnailUrl: string
   width: number
   sizeMm: PageSizeMillimeters
+}
+
+export type PdfWorkspaceDropTool = 'normal-stamp' | 'final-stamp' | 'signature' | 'date'
+
+export interface PdfWorkspaceDropInput {
+  pageIndex: number
+  tool: PdfWorkspaceDropTool
+  xRatio: number
+  yRatio: number
 }
 
 interface PdfWorkspaceProps {
@@ -24,14 +34,18 @@ interface PdfWorkspaceProps {
   selectedLayer?: SealLayer | null
   selectedLayerId: string | null
   selectedLayerWidth?: number
-  showReference: boolean
   onChangeLayer: (id: string, patch: Partial<SealLayer>, groupPatch?: boolean) => void
   onChangeSelectedLayerText?: (text: string) => void
   onDeleteSelectedLayer?: () => void
+  onDropTool?: (input: PdfWorkspaceDropInput) => void
   onSelectLayer: (id: string) => void
   onPageSizesChange: (pageSizes: PageSizeMillimeters[]) => void
-  onRotateSelectedLayer?: (delta: number) => void
-  onSetSelectedLayerWidth?: (widthMm: number) => void
+}
+
+const DROP_TOOLS = new Set<PdfWorkspaceDropTool>(['normal-stamp', 'final-stamp', 'signature', 'date'])
+
+function clampRatio(value: number, min = 0, max = 0.98) {
+  return Math.max(min, Math.min(max, value))
 }
 
 function layerLabel(layer: SealLayer) {
@@ -76,7 +90,17 @@ function LayerView({
   onChangeLayer: PdfWorkspaceProps['onChangeLayer']
   onSelectLayer: (id: string) => void
 }) {
-  function startDrag(event: React.PointerEvent<HTMLButtonElement>) {
+  const layerName = layerLabel(layer)
+  const layerWidthMm = layer.widthRatio * page.sizeMm.widthMm
+  const totalSealWidthMm = layer.placement === 'consecutive' && layer.clip
+    ? (layer.widthRatio / layer.clip.widthRatio) * page.sizeMm.widthMm
+    : layerWidthMm
+  const referenceText = layer.placement === 'consecutive'
+    ? `${Math.round(totalSealWidthMm)}mm / ${Math.round(layerWidthMm)}mm`
+    : `${Math.round(totalSealWidthMm)}mm`
+  const dateFontSize = Math.max(11, Math.min(30, layer.heightRatio * page.height * 0.62))
+
+  function startDrag(event: ReactPointerEvent<HTMLButtonElement>) {
     const pageElement = event.currentTarget.closest('.pdf-page') as HTMLElement | null
     if (!pageElement) return
     event.preventDefault()
@@ -102,6 +126,66 @@ function LayerView({
     window.addEventListener('pointerup', end)
   }
 
+  function startResize(event: ReactPointerEvent<HTMLButtonElement>) {
+    event.preventDefault()
+    event.stopPropagation()
+    onSelectLayer(layer.id)
+
+    const startX = event.clientX
+    const startY = event.clientY
+    const originWidthRatio = layer.widthRatio
+    const originHeightRatio = layer.heightRatio
+    const originWidthPx = Math.max(1, layer.widthRatio * page.width)
+    const originHeightPx = Math.max(1, layer.heightRatio * page.height)
+    const basePx = Math.max(originWidthPx, originHeightPx)
+
+    const move = (moveEvent: PointerEvent) => {
+      const delta = Math.max(moveEvent.clientX - startX, moveEvent.clientY - startY)
+      const scale = Math.max(0.25, Math.min(3, (basePx + delta) / basePx))
+      const nextWidthRatio = clampRatio(originWidthRatio * scale, 0.012, 0.72)
+      const nextHeightRatio = clampRatio(originHeightRatio * scale, 0.012, 0.72)
+      onChangeLayer(
+        layer.id,
+        { widthRatio: nextWidthRatio, heightRatio: nextHeightRatio },
+        layer.placement === 'consecutive',
+      )
+    }
+    const end = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', end)
+    }
+
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', end)
+  }
+
+  function startRotate(event: ReactPointerEvent<HTMLButtonElement>) {
+    const layerElement = event.currentTarget.closest('.seal-layer') as HTMLElement | null
+    if (!layerElement) return
+    event.preventDefault()
+    event.stopPropagation()
+    onSelectLayer(layer.id)
+
+    const rect = layerElement.getBoundingClientRect()
+    const centerX = rect.left + rect.width / 2
+    const centerY = rect.top + rect.height / 2
+    const startAngle = Math.atan2(event.clientY - centerY, event.clientX - centerX)
+    const originRotation = layer.rotation
+
+    const move = (moveEvent: PointerEvent) => {
+      const nextAngle = Math.atan2(moveEvent.clientY - centerY, moveEvent.clientX - centerX)
+      const deltaDegrees = ((nextAngle - startAngle) * 180) / Math.PI
+      onChangeLayer(layer.id, { rotation: originRotation + deltaDegrees }, layer.placement === 'consecutive')
+    }
+    const end = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', end)
+    }
+
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', end)
+  }
+
   return (
     <div
       className={selected ? 'seal-layer seal-layer--selected' : 'seal-layer'}
@@ -113,8 +197,13 @@ function LayerView({
         width: `${layer.widthRatio * page.width}px`,
       }}
     >
+      {selected && layer.type === 'stamp' ? (
+        <div className="selected-reference-frame" aria-label={`40mm 参考框：${layerName}`}>
+          <span>{referenceText}</span>
+        </div>
+      ) : null}
       <button
-        aria-label={`调整 ${layerLabel(layer)}`}
+        aria-label={`调整 ${layerName}`}
         className="seal-layer__surface"
         type="button"
         onClick={(event) => {
@@ -123,8 +212,24 @@ function LayerView({
         }}
         onPointerDown={startDrag}
       >
-        {layer.type === 'date' ? <span>{layer.text}</span> : <LayerImage layer={layer} />}
+        {layer.type === 'date' ? <span style={{ fontSize: `${dateFontSize}px` }}>{layer.text}</span> : <LayerImage layer={layer} />}
       </button>
+      {selected ? (
+        <>
+          <button
+            aria-label={`缩放 ${layerName}`}
+            className="seal-layer__handle seal-layer__handle--resize"
+            type="button"
+            onPointerDown={startResize}
+          />
+          <button
+            aria-label={`旋转 ${layerName}`}
+            className="seal-layer__handle seal-layer__handle--rotate"
+            type="button"
+            onPointerDown={startRotate}
+          />
+        </>
+      ) : null}
     </div>
   )
 }
@@ -135,16 +240,17 @@ export function PdfWorkspace({
   selectedLayer,
   selectedLayerId,
   selectedLayerWidth = 0,
-  showReference,
   onChangeLayer,
   onChangeSelectedLayerText,
   onDeleteSelectedLayer,
+  onDropTool,
   onPageSizesChange,
-  onRotateSelectedLayer,
   onSelectLayer,
-  onSetSelectedLayerWidth,
 }: PdfWorkspaceProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
+  const overlayRef = useRef<HTMLDivElement | null>(null)
+  const scrollAreaRef = useRef<HTMLDivElement | null>(null)
+  const [activePageIndex, setActivePageIndex] = useState(0)
   const [pages, setPages] = useState<RenderedPage[]>([])
   const [error, setError] = useState('')
 
@@ -181,9 +287,16 @@ export function PdfWorkspace({
           canvases.push(canvas)
           container.appendChild(canvas)
           await page.render({ canvas, canvasContext: context, viewport }).promise
+          let thumbnailUrl = ''
+          try {
+            thumbnailUrl = canvas.toDataURL('image/png')
+          } catch {
+            thumbnailUrl = ''
+          }
           nextPages.push({
             height: canvas.height,
             pageIndex: index - 1,
+            thumbnailUrl,
             width: canvas.width,
             sizeMm: {
               widthMm: (viewport.width / 1.35 / 72) * 25.4,
@@ -195,6 +308,7 @@ export function PdfWorkspace({
 
         if (!cancelled) {
           setPages(nextPages)
+          setActivePageIndex(0)
           onPageSizesChange(nextSizes)
         }
       } catch (renderError) {
@@ -212,6 +326,31 @@ export function PdfWorkspace({
     }
   }, [onPageSizesChange, pdfUrl])
 
+  function jumpToPage(pageIndex: number) {
+    setActivePageIndex(pageIndex)
+    const target = overlayRef.current?.querySelector<HTMLElement>(`[data-page-index="${pageIndex}"]`)
+    const scrollArea = scrollAreaRef.current
+    if (!target || !scrollArea) return
+
+    scrollArea.scrollTop = Math.max(0, target.offsetTop - 12)
+  }
+
+  function handlePageDrop(event: ReactDragEvent<HTMLElement>, page: RenderedPage) {
+    const tool = event.dataTransfer.getData('application/x-seal-tool') as PdfWorkspaceDropTool
+    if (!onDropTool || !DROP_TOOLS.has(tool)) return
+    event.preventDefault()
+
+    const rect = event.currentTarget.getBoundingClientRect()
+    const clientX = Number.isFinite(event.clientX) ? event.clientX : rect.left + rect.width / 2
+    const clientY = Number.isFinite(event.clientY) ? event.clientY : rect.top + rect.height / 2
+    onDropTool({
+      pageIndex: page.pageIndex,
+      tool,
+      xRatio: clampRatio((clientX - rect.left) / rect.width),
+      yRatio: clampRatio((clientY - rect.top) / rect.height),
+    })
+  }
+
   if (!pdfUrl) {
     return (
       <div className="pdf-empty-state">
@@ -225,7 +364,7 @@ export function PdfWorkspace({
     <div className="pdf-workspace">
       {error ? <p className="error-banner">{error}</p> : null}
       {selectedLayer ? (
-        <div className="pdf-layer-toolbar" aria-label="PDF 图层调整">
+        <div className="pdf-layer-toolbar" aria-label="PDF 图层信息">
           <div className="pdf-layer-toolbar__meta">
             <strong>{layerLabel(selectedLayer)}</strong>
             <span>{Math.round(selectedLayerWidth)}mm · {Math.round(selectedLayer.rotation)}°</span>
@@ -238,68 +377,60 @@ export function PdfWorkspace({
             />
           ) : null}
           <div className="pdf-layer-toolbar__actions">
-            <button
-              aria-label="缩小图层"
-              type="button"
-              onClick={() => onSetSelectedLayerWidth?.(Math.max(8, selectedLayerWidth - 4))}
-            >
-              <Minus size={14} />
-            </button>
-            <button aria-label="放大图层" type="button" onClick={() => onSetSelectedLayerWidth?.(selectedLayerWidth + 4)}>
-              <Plus size={14} />
-            </button>
-            <button aria-label="左旋 5 度" type="button" onClick={() => onRotateSelectedLayer?.(-5)}>
-              <RotateCcw size={14} />
-            </button>
-            <button aria-label="右旋 5 度" type="button" onClick={() => onRotateSelectedLayer?.(5)}>
-              <RotateCw size={14} />
-            </button>
-            <button aria-label="设为 40mm" type="button" onClick={() => onSetSelectedLayerWidth?.(40)}>
-              <Ruler size={14} />
-            </button>
             <button aria-label="删除图层" className="pdf-layer-toolbar__danger" type="button" onClick={onDeleteSelectedLayer}>
               <Trash2 size={14} />
             </button>
           </div>
         </div>
       ) : null}
-      <div className="pdf-render-stack" ref={containerRef} aria-hidden="true" />
-      <div className="pdf-overlay-stack" aria-label="PDF 用印预览">
-        {pages.map((page) => {
-          const reference = fortyMillimeterReferenceRatio(page.sizeMm)
-          return (
-            <section
-              aria-label={`第 ${page.pageIndex + 1} 页`}
-              className="pdf-page"
+      <div className="pdf-workspace__body">
+        <aside className="pdf-page-thumbnails" aria-label="PDF 页面导航">
+          {pages.map((page) => (
+            <button
+              aria-current={activePageIndex === page.pageIndex ? 'page' : undefined}
+              aria-label={`第 ${page.pageIndex + 1} 页缩略图`}
+              className="pdf-thumbnail-button"
               key={page.pageIndex}
-              style={{ height: page.height, width: page.width }}
+              type="button"
+              onClick={() => jumpToPage(page.pageIndex)}
             >
-              {showReference ? (
-                <div
-                  className="reference-frame"
-                  style={{
-                    height: `${reference.heightRatio * page.height}px`,
-                    width: `${reference.widthRatio * page.width}px`,
+              {page.thumbnailUrl ? <img alt="" src={page.thumbnailUrl} /> : <span>{page.pageIndex + 1}</span>}
+            </button>
+          ))}
+        </aside>
+        <div className="pdf-page-scroll" ref={scrollAreaRef}>
+          <div className="pdf-page-stage">
+            <div className="pdf-render-stack" ref={containerRef} aria-hidden="true" />
+            <div className="pdf-overlay-stack" ref={overlayRef} aria-label="PDF 用印预览">
+              {pages.map((page) => (
+                <section
+                  aria-label={`第 ${page.pageIndex + 1} 页`}
+                  className="pdf-page"
+                  data-page-index={page.pageIndex}
+                  key={page.pageIndex}
+                  style={{ height: page.height, width: page.width }}
+                  onDragOver={(event) => {
+                    if (onDropTool) event.preventDefault()
                   }}
+                  onDrop={(event) => handlePageDrop(event, page)}
                 >
-                  40mm
-                </div>
-              ) : null}
-              {layers
-                .filter((layer) => layer.pageIndex === page.pageIndex)
-                .map((layer) => (
-                  <LayerView
-                    key={layer.id}
-                    layer={layer}
-                    page={page}
-                    selected={selectedLayerId === layer.id}
-                    onChangeLayer={onChangeLayer}
-                    onSelectLayer={onSelectLayer}
-                  />
-                ))}
-            </section>
-          )
-        })}
+                  {layers
+                    .filter((layer) => layer.pageIndex === page.pageIndex)
+                    .map((layer) => (
+                      <LayerView
+                        key={layer.id}
+                        layer={layer}
+                        page={page}
+                        selected={selectedLayerId === layer.id}
+                        onChangeLayer={onChangeLayer}
+                        onSelectLayer={onSelectLayer}
+                      />
+                    ))}
+                </section>
+              ))}
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   )
