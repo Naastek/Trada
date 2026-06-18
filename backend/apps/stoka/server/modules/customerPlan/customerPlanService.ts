@@ -118,7 +118,7 @@ export const PLAN_MODELS = ['month_start_full', 'iso_week_linear', 'daily_linear
 export type PlanModel = typeof PLAN_MODELS[number]
 export const DEFAULT_PLAN_MODEL: PlanModel = 'iso_week_linear'
 export const PLAN_MODEL_LABELS: Record<PlanModel, string> = {
-  month_start_full: '月初备齐',
+  month_start_full: '月线性',
   iso_week_linear: '周线性',
   daily_linear: '日线性',
 }

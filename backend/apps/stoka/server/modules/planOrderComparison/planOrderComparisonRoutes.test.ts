@@ -100,7 +100,7 @@ describe('Stoka plan-order comparison routes', () => {
       to: '2026-05-31',
       grain: 'week',
       planModel: 'month_start_full',
-      planModelLabel: '月初备齐',
+      planModelLabel: '月线性',
       summary: {
         plannedQtyTon: '310.000',
         orderQtyTon: '80.000',

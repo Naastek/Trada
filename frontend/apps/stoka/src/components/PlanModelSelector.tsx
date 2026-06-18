@@ -19,8 +19,8 @@ export function PlanModelSelector({
   const triggerRef = useRef<HTMLButtonElement | null>(null)
   const popoverRef = useRef<HTMLDivElement | null>(null)
   const floating = useFloatingLayerPosition(open, triggerRef, popoverRef, {
-    fallbackHeight: 150,
-    fallbackWidth: 168,
+    fallbackHeight: 132,
+    fallbackWidth: 148,
     placement: 'top-end',
   })
 
@@ -80,11 +80,14 @@ export function PlanModelSelector({
                 onMouseLeave={() => setExplainedModel((current) => (current === model ? null : current))}
               >
                 <span className="plan-model-option__heading">
+                  <span className="plan-model-option__check-slot" aria-hidden="true" />
                   <strong>
                     {PLAN_MODEL_LABELS[model]}
                     {model === 'iso_week_linear' ? <small> 默认</small> : null}
                   </strong>
-                  {selected ? <Check aria-hidden="true" size={14} /> : null}
+                  <span className="plan-model-option__check-slot" aria-hidden="true">
+                    {selected ? <Check aria-hidden="true" size={14} /> : null}
+                  </span>
                 </span>
                 {explainedModel === model ? (
                   <span className="plan-model-option__tooltip" role="tooltip">

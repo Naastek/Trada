@@ -1571,7 +1571,7 @@ textarea {
 }
 
 .plan-model-floating {
-  right: 22px;
+  right: 12px;
   bottom: 20px;
   width: auto;
   min-width: 0;
@@ -1605,13 +1605,13 @@ textarea {
   position: fixed;
   right: auto;
   bottom: auto;
-  width: min(164px, calc(100vw - 24px));
+  width: min(148px, calc(100vw - 24px));
   display: grid;
-  gap: 6px;
+  gap: 5px;
   border: 1px solid color-mix(in srgb, var(--color-brand-strong) 16%, transparent);
   border-radius: 8px;
   background: color-mix(in srgb, var(--color-surface) 97%, transparent);
-  padding: 7px;
+  padding: 6px;
   box-shadow: 0 18px 42px color-mix(in srgb, var(--color-brand-strong) 16%, transparent);
 }
 
@@ -1624,7 +1624,7 @@ textarea {
 
 .plan-model-popover__options {
   display: grid;
-  gap: 5px;
+  gap: 4px;
 }
 
 .plan-model-option {
@@ -1635,18 +1635,35 @@ textarea {
   border-radius: 7px;
   background: var(--color-surface-control);
   color: var(--color-text-secondary);
-  padding: 7px 8px;
-  text-align: left;
+  padding: 6px 7px;
+  text-align: center;
 }
 
 .plan-model-option__heading {
-  display: flex;
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) 14px;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
   gap: 5px;
   color: var(--color-heading);
   font-size: 12px;
   font-weight: 700;
+  text-align: center;
+}
+
+.plan-model-option__heading strong {
+  display: inline-flex;
+  min-width: 0;
+  align-items: baseline;
+  justify-content: center;
+  gap: 3px;
+}
+
+.plan-model-option__check-slot {
+  display: inline-flex;
+  width: 14px;
+  align-items: center;
+  justify-content: center;
 }
 
 .plan-model-option__heading small {
