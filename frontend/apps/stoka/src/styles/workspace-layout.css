@@ -149,26 +149,18 @@
   background: var(--color-surface-subtle);
 }
 
-.customer-context-bar__title {
-  min-width: 136px;
-  display: grid;
-  gap: 2px;
-}
-
-.customer-context-bar__title span,
 .customer-context-bar__facts span {
   color: var(--color-text-muted);
   font-size: 12px;
 }
 
-.customer-context-bar__title strong {
-  color: var(--color-heading);
-  font-size: 14px;
-  line-height: 1.2;
+.customer-context-bar > .segmented-control {
+  flex: 0 1 auto;
+  max-width: min(100%, 560px);
 }
 
-.customer-context-bar > .segmented-control {
-  flex: 1 1 320px;
+.customer-context-bar .segmented-button {
+  padding-inline: 10px;
 }
 
 .customer-context-bar__facts {
@@ -268,7 +260,7 @@
   position: absolute;
   left: 50%;
   top: calc(100% + 8px);
-  z-index: 180;
+  z-index: var(--trada-z-tooltip, 2147483000);
   width: max-content;
   max-width: min(280px, calc(100vw - 48px));
   padding: 8px 10px;
@@ -286,6 +278,18 @@
   transition: opacity 120ms ease, transform 120ms ease, visibility 120ms ease;
   visibility: hidden;
   white-space: normal;
+}
+
+.segmented-control__tooltip--layer {
+  position: fixed;
+  opacity: 1;
+  transform: none;
+  visibility: visible;
+}
+
+.segmented-control__tooltip--layer[data-placement^="left"],
+.segmented-control__tooltip--layer[data-placement^="right"] {
+  transform-origin: right center;
 }
 
 .segmented-control--vertical .segmented-control__tooltip {
@@ -313,6 +317,7 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .segmented-control__tooltip--layer,
   .segmented-control__option:hover .segmented-control__tooltip,
   .segmented-button:focus-visible + .segmented-control__tooltip {
     animation: trada-motion-tooltip-enter var(--trada-motion-duration-fast) var(--trada-motion-ease-enter);

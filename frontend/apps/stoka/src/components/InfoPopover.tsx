@@ -1,6 +1,13 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { useFloatingLayerPosition, type FloatingPlacement } from './floatingLayer'
 
 type InfoPopoverPlacement = 'bottom-end' | 'bottom-start'
+
+const floatingPlacementByInfoPlacement: Record<InfoPopoverPlacement, FloatingPlacement> = {
+  'bottom-end': 'bottom-end',
+  'bottom-start': 'bottom-start',
+}
 
 export function InfoPopover({
   label,
@@ -22,12 +29,20 @@ export function InfoPopover({
   const [open, setOpen] = useState(false)
   const bubbleId = useId()
   const rootRef = useRef<HTMLSpanElement>(null)
+  const triggerRef = useRef<HTMLButtonElement | null>(null)
+  const bubbleRef = useRef<HTMLSpanElement | null>(null)
+  const floating = useFloatingLayerPosition(open, triggerRef, bubbleRef, {
+    fallbackHeight: 120,
+    fallbackWidth: 320,
+    placement: floatingPlacementByInfoPlacement[placement],
+  })
 
   useEffect(() => {
     if (!open) return
 
     function handlePointerDown(event: PointerEvent) {
-      if (!rootRef.current?.contains(event.target as Node)) {
+      const target = event.target as Node
+      if (!rootRef.current?.contains(target) && !bubbleRef.current?.contains(target)) {
         setOpen(false)
       }
     }
@@ -54,16 +69,28 @@ export function InfoPopover({
         aria-expanded={open}
         aria-label={triggerLabel}
         className={triggerClassName}
+        ref={triggerRef}
         type="button"
         onClick={() => setOpen((current) => !current)}
       >
         {trigger}
       </button>
-      {open ? (
-        <span className="info-popover__bubble" id={bubbleId} role="tooltip" aria-label={label}>
-          {children}
-        </span>
-      ) : null}
+      {open && typeof document !== 'undefined'
+        ? createPortal(
+          <span
+            className="info-popover__bubble info-popover__bubble--layer"
+            data-placement={floating.placement}
+            id={bubbleId}
+            ref={bubbleRef}
+            role="tooltip"
+            aria-label={label}
+            style={floating.style}
+          >
+            {children}
+          </span>,
+          document.body,
+        )
+        : null}
     </span>
   )
 }

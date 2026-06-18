@@ -22,7 +22,6 @@ import { useConfirmDialog } from '../../hooks/useConfirmDialog'
 
 type CustomerForm = {
   id: string
-  customerCode: string
   customerName: string
 }
 
@@ -68,7 +67,7 @@ function customerInitial(name: string) {
 }
 
 export function CustomerCenterPage({ data, reload, title = '客户中心' }: { data: AppData; reload: () => Promise<void>; title?: string }) {
-  const blankCustomer: CustomerForm = { id: '', customerCode: '', customerName: '' }
+  const blankCustomer: CustomerForm = { id: '', customerName: '' }
   const [selectedCustomerId, setSelectedCustomerId] = useState(data.customers[0]?.id ?? '')
   const [customerForm, setCustomerForm] = useState<CustomerForm>(blankCustomer)
   const [editingCustomerId, setEditingCustomerId] = useState<string | null>(null)
@@ -98,15 +97,13 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
     return [...groups.entries()].sort(([left], [right]) => left.localeCompare(right))
   }, [productOptions])
   const customerRows = useMemo(
-    () => [...data.customers].sort((left, right) => left.customer_code.localeCompare(right.customer_code)),
+    () => [...data.customers].sort((left, right) => left.customer_name.localeCompare(right.customer_name, 'zh-Hans-CN')),
     [data.customers],
   )
   const filteredCustomerRows = useMemo(() => {
     const query = customerSearch.trim().toLowerCase()
     if (!query) return customerRows
-    return customerRows.filter((row) =>
-      `${row.customer_name} ${row.customer_code}`.toLowerCase().includes(query),
-    )
+    return customerRows.filter((row) => row.customer_name.toLowerCase().includes(query))
   }, [customerRows, customerSearch])
 
   useEffect(() => {
@@ -137,7 +134,6 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
     setEditingCustomerId(row.id)
     setCustomerForm({
       id: row.id,
-      customerCode: row.customer_code,
       customerName: row.customer_name,
     })
     setShowCustomerModal(true)
@@ -148,7 +144,9 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
     setMessage('')
     try {
       if (editingCustomerId) {
-        await patchJson(`/api/customers/${editingCustomerId}`, customerForm)
+        await patchJson(`/api/customers/${editingCustomerId}`, {
+          customerName: customerForm.customerName,
+        })
       } else {
         if (guidedProductDrafts.length === 0) throw new Error('请至少选择一个正在供应产品')
         const acceptedProducts = acceptedProductsPayload(guidedProductDrafts)
@@ -378,9 +376,6 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
         <Message value={message} />
         <Modal title={editingCustomerId ? '编辑客户' : '新增客户'} open={showCustomerModal} onClose={() => setShowCustomerModal(false)}>
           <FormGrid onSubmit={(event) => void saveCustomer(event)}>
-            {editingCustomerId ? (
-              <Field label="客户编码" required value={customerForm.customerCode} onChange={(customerCode) => setCustomerForm({ ...customerForm, customerCode })} />
-            ) : null}
             <Field label="客户名称" required value={customerForm.customerName} onChange={(customerNameValue) => setCustomerForm({ ...customerForm, customerName: customerNameValue })} />
             {!editingCustomerId ? (
               <FormSummary>
@@ -420,7 +415,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
                   return (
                     <div className={active ? 'customer-list-row customer-list-row--active' : 'customer-list-row'} key={row.id} role="listitem">
                       <button
-                        aria-label={`${row.customer_name} ${row.customer_code} ${skuCount} SKU`}
+                        aria-label={`${row.customer_name} ${skuCount} SKU`}
                         className="customer-list-row__main"
                         type="button"
                         onClick={() => setSelectedCustomerId(row.id)}
@@ -428,7 +423,6 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
                         <span className="customer-list-row__avatar" aria-hidden="true">{customerInitial(row.customer_name)}</span>
                         <span className="customer-list-row__copy">
                           <strong>{row.customer_name}</strong>
-                          <small>{row.customer_code}</small>
                         </span>
                         <span className="customer-list-row__sku-count">{skuCount} SKU</span>
                       </button>

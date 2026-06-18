@@ -127,15 +127,17 @@ describe('CustomerCenterPage', () => {
     expect(screen.queryByLabelText('当前客户')).not.toBeInTheDocument()
     expect(screen.getByRole('searchbox', { name: '搜索客户' })).toBeInTheDocument()
 
-    const activeCustomer = screen.getByRole('button', { name: /塔斯汀 CUST-001 1 SKU/ })
+    const activeCustomer = screen.getByRole('button', { name: /塔斯汀 1 SKU/ })
     expect(activeCustomer.closest('.customer-list-row')).toHaveClass('customer-list-row--active')
     expect(within(activeCustomer).getByText('塔')).toHaveClass('customer-list-row__avatar')
     expect(within(activeCustomer).getByText('1 SKU')).toHaveClass('customer-list-row__sku-count')
+    expect(within(activeCustomer).queryByText('CUST-001')).not.toBeInTheDocument()
 
     await user.type(screen.getByRole('searchbox', { name: '搜索客户' }), '正新')
     expect(screen.queryByRole('button', { name: /塔斯汀/ })).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: /正新鸡排 CUST-002 1 SKU/ }))
-    expect(screen.getByRole('button', { name: /正新鸡排 CUST-002 1 SKU/ }).closest('.customer-list-row')).toHaveClass('customer-list-row--active')
+    await user.click(screen.getByRole('button', { name: /正新鸡排 1 SKU/ }))
+    expect(screen.getByRole('button', { name: /正新鸡排 1 SKU/ }).closest('.customer-list-row')).toHaveClass('customer-list-row--active')
+    expect(screen.queryByText('CUST-002')).not.toBeInTheDocument()
   })
 
   it('saves current supply products from the customer center without legacy priority controls', async () => {

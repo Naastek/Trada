@@ -16,22 +16,27 @@ describe('PlanModelSelector', () => {
 
     expect(trigger).toHaveAttribute('aria-expanded', 'false')
     expect(within(selector).getAllByText('周线性')).toHaveLength(1)
-    expect(within(selector).queryByRole('group', { name: '计划口径选项' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: '计划口径选项' })).not.toBeInTheDocument()
     expect(within(selector).queryByText('保存中')).not.toBeInTheDocument()
     expect(selector.querySelector('.plan-model-floating__saving')).not.toBeInTheDocument()
 
     await user.click(trigger)
 
     expect(trigger).toHaveAttribute('aria-expanded', 'true')
-    const group = within(selector).getByRole('group', { name: '计划口径选项' })
-    expect(within(group).getByText('计划口径 · 备齐时点')).toBeInTheDocument()
+    const group = screen.getByRole('group', { name: '计划口径选项' })
+    expect(group.parentElement).toBe(document.body)
+    expect(within(group).queryByText('计划口径')).not.toBeInTheDocument()
+    expect(within(group).queryByText('计划口径 · 备齐时点')).not.toBeInTheDocument()
     expect(within(group).getByRole('button', { name: /周线性 默认/ })).toHaveAttribute('aria-pressed', 'true')
-    expect(within(group).getByText(PLAN_MODEL_DESCRIPTIONS.daily_linear)).toBeInTheDocument()
+    expect(within(group).queryByText(PLAN_MODEL_DESCRIPTIONS.daily_linear)).not.toBeInTheDocument()
+
+    await user.hover(within(group).getByRole('button', { name: /日线性/ }))
+    expect(within(group).getByRole('tooltip')).toHaveTextContent('每天开始前备齐当天应供应份额')
 
     await user.click(within(group).getByRole('button', { name: /日线性/ }))
 
     expect(onChange).toHaveBeenCalledWith('daily_linear')
-    expect(within(selector).queryByRole('group', { name: '计划口径选项' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: '计划口径选项' })).not.toBeInTheDocument()
   })
 
   it('does not render save feedback inside the compact floating selector', async () => {
@@ -46,7 +51,7 @@ describe('PlanModelSelector', () => {
 
     await user.click(within(selector).getByRole('button', { name: /计划口径 月初备齐/ }))
 
-    const group = within(selector).getByRole('group', { name: '计划口径选项' })
+    const group = screen.getByRole('group', { name: '计划口径选项' })
     expect(within(group).getByRole('button', { name: /月初备齐/ })).toHaveAttribute('aria-pressed', 'true')
   })
 
@@ -64,15 +69,15 @@ describe('PlanModelSelector', () => {
     const trigger = within(selector).getByRole('button', { name: /计划口径 周线性/ })
 
     await user.click(trigger)
-    expect(within(selector).getByRole('group', { name: '计划口径选项' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: '计划口径选项' })).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: '矩阵单元格' }))
-    expect(within(selector).queryByRole('group', { name: '计划口径选项' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: '计划口径选项' })).not.toBeInTheDocument()
 
     await user.click(trigger)
-    expect(within(selector).getByRole('group', { name: '计划口径选项' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: '计划口径选项' })).toBeInTheDocument()
 
     await user.keyboard('{Escape}')
-    expect(within(selector).queryByRole('group', { name: '计划口径选项' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: '计划口径选项' })).not.toBeInTheDocument()
   })
 })

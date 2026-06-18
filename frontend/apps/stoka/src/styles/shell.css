@@ -80,7 +80,7 @@
   position: fixed;
   right: 18px;
   bottom: 18px;
-  z-index: 110;
+  z-index: var(--trada-z-popover, 2147483000);
   display: inline-grid;
   gap: 6px;
   width: 112px;

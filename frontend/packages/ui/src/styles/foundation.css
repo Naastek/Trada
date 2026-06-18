@@ -343,7 +343,7 @@ button {
 }
 
 .choice-select-popover {
-  z-index: 5000;
+  z-index: var(--trada-z-popover, 2147483000);
   box-sizing: border-box;
   max-width: calc(100vw - 16px);
   border: 1px solid var(--color-border-medium);

@@ -1,8 +1,11 @@
+import { FormulaValue } from './FormulaValue'
+
 type StatCard = {
   label: string
   value: React.ReactNode
   tone?: string
   description?: string
+  formula?: string
   onClick?: () => void
   actionLabel?: string
 }
@@ -15,7 +18,13 @@ export function StatGrid({ stats }: { stats: StatCard[] }) {
         const content = (
           <>
             <span className="stat-card__label">{stat.label}</span>
-            <strong>{stat.value}</strong>
+            <strong>
+              {stat.formula ? (
+                <FormulaValue label={stat.label} formula={stat.formula}>
+                  {stat.value}
+                </FormulaValue>
+              ) : stat.value}
+            </strong>
             {stat.description ? <span className="stat-card__description">{stat.description}</span> : null}
           </>
         )

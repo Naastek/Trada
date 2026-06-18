@@ -50,6 +50,39 @@ describe('DataTable column controls', () => {
     expect(screen.getByRole('table', { name: '供货矩阵' })).toHaveClass('coverage-overview-table')
   })
 
+  it('adds formula hover affordances to numeric and dated table cells', async () => {
+    const user = userEvent.setup()
+    render(
+      <DataTable
+        ariaLabel="库存公式表"
+        rows={[{ id: '1', quantity: '20.5', updatedAt: '2026-06-18', warehouse: '上海仓' }]}
+        columns={[
+          { key: 'warehouse', title: '仓库', render: (row) => String(row.warehouse) },
+          { key: 'quantity', title: '数量吨', render: (row) => String(row.quantity) },
+          { key: 'updatedAt', title: '更新日期', render: (row) => String(row.updatedAt) },
+        ]}
+      />,
+    )
+
+    const table = screen.getByRole('table', { name: '库存公式表' })
+    expect(within(table).getByText('上海仓').closest('.formula-value')).not.toBeInTheDocument()
+
+    const quantity = within(table).getByText('20.5').closest('.formula-value')
+    const updatedAt = within(table).getByText('2026-06-18').closest('.formula-value')
+    expect(quantity).toBeInTheDocument()
+    expect(updatedAt).toBeInTheDocument()
+    expect(quantity).not.toHaveStyle('border-bottom: 1px dotted')
+
+    await user.hover(within(table).getByText('20.5'))
+    const quantityTooltip = screen.getByRole('tooltip', { name: /数量吨/ })
+    expect(quantityTooltip).toHaveTextContent('汇总值')
+    expect(quantityTooltip.parentElement).toBe(document.body)
+
+    await user.unhover(within(table).getByText('20.5'))
+    await user.hover(within(table).getByText('2026-06-18'))
+    expect(screen.getByRole('tooltip', { name: /更新日期/ })).toHaveTextContent('日期字段')
+  })
+
   it('renders bulk selection actions inside the table control bar', async () => {
     const user = userEvent.setup()
     const onToggleAll = vi.fn()

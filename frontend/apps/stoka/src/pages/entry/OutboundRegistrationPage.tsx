@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, CalendarCheck, Check, Download, Edit3, Minus, Plus, ReceiptText, Save, Trash2, Upload, X } from 'lucide-react'
 import { ActualPickupRow, AppData, User } from '../../types'
 import { deleteJson, downloadXlsx, patchJson, postJson, requestJson } from '../../api/client'
+import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
 import { activeWarehouses, customerProducts, displayDate, n, productName, todayLocalDate, ton, warehouseName } from '../../utils/format'
 import {
   Button,
@@ -9,6 +10,9 @@ import {
   CustomerContextBar,
   DataTable,
   DateInput,
+  Field,
+  FormActions,
+  FormGrid,
   IconButton,
   ImportForm,
   Message,
@@ -22,6 +26,7 @@ import {
 } from '../../components/Primitives'
 import { Badge } from '../../components/Badge'
 import { useConfirmDialog } from '../../hooks/useConfirmDialog'
+import { PlanOrderComparisonPanel } from '../../components/PlanOrderComparisonPanel'
 
 type OrderEditForm = {
   warehouseId: string
@@ -37,11 +42,7 @@ type EditableOrder = {
   form: OrderEditForm
 }
 
-type OrderTableRow = ActualPickupRow & {
-  isNew?: boolean
-}
-
-const newOrderRowId = '__new-customer-order__'
+type OrderTableRow = ActualPickupRow
 
 type PickupImportSummary = {
   totalRows: number
@@ -72,7 +73,11 @@ function startOfIsoWeek(date: string) {
 }
 
 function scrollToOrders() {
-  document.getElementById('customer-order-table-panel')?.scrollIntoView?.({ block: 'start' })
+  const panel = document.getElementById('customer-order-table-panel')
+  if (!panel) return
+  const top = Math.max(0, panel.getBoundingClientRect().top + window.scrollY - 16)
+  document.documentElement.scrollTop = top
+  document.body.scrollTop = top
 }
 
 function isOrderCoverageRisk(row: ActualPickupRow) {
@@ -80,7 +85,6 @@ function isOrderCoverageRisk(row: ActualPickupRow) {
 }
 
 function OrderCoverageChip({ row }: { row: OrderTableRow }) {
-  if (row.isNew) return <span className="order-coverage-chip order-coverage-chip--na"><Minus size={13} aria-hidden="true" />无需覆盖</span>
   if (row.isExpired || row.status !== 'posted') return <span className="order-coverage-chip order-coverage-chip--na"><Minus size={13} aria-hidden="true" />无需覆盖</span>
   if (row.hasCoverageRisk) {
     return (
@@ -97,10 +101,12 @@ export function OutboundRegistrationPage({
   data,
   reload,
   user,
+  planModel = DEFAULT_PLAN_MODEL,
 }: {
   data: AppData
   reload: () => Promise<void>
   user?: User
+  planModel?: PlanModel
 }) {
   const customerOptions = data.customers
   const preferredCustomerId = (
@@ -111,6 +117,7 @@ export function OutboundRegistrationPage({
   ) || (customerOptions[0]?.id ?? '')
   const warehouseOptions = useMemo(() => activeWarehouses(data), [data])
   const [customerId, setCustomerId] = useState(preferredCustomerId)
+  const productOptions = useMemo(() => customerProducts(data, customerId), [data, customerId])
   const selectedCustomer = customerOptions.find((row) => row.id === customerId)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
@@ -136,30 +143,7 @@ export function OutboundRegistrationPage({
   const selectedOrderIdSet = useMemo(() => new Set(selectedOrderIds), [selectedOrderIds])
   const selectedVisibleOrderIds = selectedOrderIds.filter((id) => visibleOrderIdSet.has(id))
   const allVisibleSelected = visibleOrderIds.length > 0 && selectedVisibleOrderIds.length === visibleOrderIds.length
-  const tableRows = useMemo<OrderTableRow[]>(() => {
-    if (editingOrder?.id !== null) return rows
-    return [
-      {
-        id: newOrderRowId,
-        customerId: editingOrder.customerId,
-        warehouseId: editingOrder.form.warehouseId,
-        productId: editingOrder.form.productId,
-        outboundDate: editingOrder.form.outboundDate,
-        qtyTon: editingOrder.form.qtyTon,
-        boxQty: 0,
-        status: 'draft',
-        isExpired: false,
-        source: 'manual',
-        createdBy: null,
-        createdAt: '',
-        cancelledBy: null,
-        cancelledAt: null,
-        remark: editingOrder.form.remark,
-        isNew: true,
-      },
-      ...rows,
-    ]
-  }, [editingOrder, rows])
+  const tableRows = rows
   const canSaveEdit = editingOrder ? canSubmitForm(editingOrder.customerId, editingOrder.form) : false
   const orderSummary = useMemo(() => {
     const currentWeekStart = startOfIsoWeek(todayLocalDate())
@@ -352,7 +336,7 @@ export function OutboundRegistrationPage({
 
   function isEditing(row: OrderTableRow) {
     if (!editingOrder) return false
-    return row.isNew ? editingOrder.id === null : editingOrder.id === row.id
+    return editingOrder.id === row.id
   }
 
   function editableDate(row: OrderTableRow) {
@@ -474,6 +458,44 @@ export function OutboundRegistrationPage({
             onPreview={(event) => void importFlow.runPreview(event)}
           />
         </Modal>
+        <Modal title="新增客户订单" open={editingOrder?.id === null} onClose={() => setEditingOrder(null)}>
+          {editingOrder?.id === null ? (
+            <FormGrid onSubmit={(event) => {
+              event.preventDefault()
+              void saveEdit()
+            }}>
+              <div className="field choice-select-field field--wide">
+                <span>港口大仓</span>
+                <ChoiceSelectControl
+                  label="港口大仓"
+                  ariaLabel="订单港口大仓"
+                  selectedValues={editingOrder.form.warehouseId ? [editingOrder.form.warehouseId] : []}
+                  onSelectedValuesChange={(values) => updateEditForm({ warehouseId: values[0] ?? '' })}
+                  options={warehouseOptions.map((warehouse) => ({ value: warehouse.id, label: warehouse.warehouse_name }))}
+                  allLabel="请选择"
+                />
+              </div>
+              <div className="field choice-select-field field--wide">
+                <span>SKU</span>
+                <ChoiceSelectControl
+                  label="SKU"
+                  ariaLabel="订单 SKU"
+                  selectedValues={editingOrder.form.productId ? [editingOrder.form.productId] : []}
+                  onSelectedValuesChange={(values) => updateEditForm({ productId: values[0] ?? '' })}
+                  options={customerProducts(data, editingOrder.customerId).map((product) => ({ value: product.id, label: `${product.product_name} / ${product.specification}` }))}
+                  allLabel="请选择"
+                />
+              </div>
+              <Field label="订单出货日期" required type="date" value={editingOrder.form.outboundDate} onChange={(outboundDate) => updateEditForm({ outboundDate })} />
+              <Field label="订单吨数" required type="number" value={editingOrder.form.qtyTon} onChange={(qtyTon) => updateEditForm({ qtyTon })} />
+              <Field label="订单备注" value={editingOrder.form.remark} onChange={(remark) => updateEditForm({ remark })} />
+              <FormActions>
+                <Button disabled={!canSaveEdit || busy} icon={<Save size={15} />} type="submit" variant="primary">保存订单</Button>
+                <Button onClick={() => setEditingOrder(null)}>取消</Button>
+              </FormActions>
+            </FormGrid>
+          ) : null}
+        </Modal>
         {confirmDialog}
         <SummaryStrip
           label="订单录入概览"
@@ -525,6 +547,12 @@ export function OutboundRegistrationPage({
             setSelectedOrderIds([])
           }}
         />
+        <PlanOrderComparisonPanel
+          customerId={customerId}
+          planModel={planModel}
+          products={productOptions}
+          warehouses={warehouseOptions}
+        />
         <div id="customer-order-table-panel">
           <Panel
             title="客户订单记录"
@@ -560,7 +588,6 @@ export function OutboundRegistrationPage({
                 title: '选择',
                 render: (row) => {
                   const order = row as unknown as OrderTableRow
-                  if (order.isNew) return '-'
                   return (
                     <input
                       className="row-checkbox"
@@ -577,12 +604,12 @@ export function OutboundRegistrationPage({
               { key: 'warehouse', title: '港口大仓', render: (row) => editableWarehouse(row as unknown as OrderTableRow) },
               { key: 'product', title: 'SKU', render: (row) => editableProduct(row as unknown as OrderTableRow) },
               { key: 'qty', title: '订单吨数', render: (row) => editableQty(row as unknown as OrderTableRow) },
-              { key: 'boxes', title: '箱数', render: (row) => (row.isNew ? '-' : Number(row.boxQty ?? 0).toLocaleString('zh-CN')) },
+              { key: 'boxes', title: '箱数', render: (row) => Number(row.boxQty ?? 0).toLocaleString('zh-CN') },
               { key: 'remark', title: '备注', render: (row) => editableRemark(row as unknown as OrderTableRow) },
               {
                 key: 'status',
                 title: '状态',
-                render: (row) => <Badge value={row.isNew ? '新增' : orderStatus(row as unknown as ActualPickupRow)} />,
+                render: (row) => <Badge value={orderStatus(row as unknown as ActualPickupRow)} />,
               },
               {
                 key: 'coverage',

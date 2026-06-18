@@ -11,9 +11,9 @@ export const PLAN_MODEL_LABELS: Record<PlanModel, string> = {
 }
 
 export const PLAN_MODEL_DESCRIPTIONS: Record<PlanModel, string> = {
-  month_start_full: '把有效计划集中到剩余窗口起点，用于判断月初一次备齐时的供货缺口和补货建议。',
-  iso_week_linear: '默认口径。把有效计划按 ISO 周平均分摊，用于供货总览和补货建议。',
-  daily_linear: '把有效计划按天平均分摊，用于查看更细的库存消耗、断货日期和补货建议。',
+  month_start_full: '按月汇总计划需求，要求每月 1 日前备齐当月全部计划库存。',
+  iso_week_linear: '按 ISO 周拆分计划需求，要求每个周一前备齐本周应供应份额。',
+  daily_linear: '按有效天数平均拆分计划需求，要求每天开始前备齐当天应供应份额。',
 }
 
 export function isPlanModel(value: unknown): value is PlanModel {

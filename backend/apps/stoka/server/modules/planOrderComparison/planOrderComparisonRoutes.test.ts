@@ -1,0 +1,165 @@
+import express from 'express'
+import { newDb } from 'pg-mem'
+import request from 'supertest'
+import { describe, expect, it } from 'vitest'
+
+import { schemaSql } from '../../db/schemaSql.js'
+import { createPlanOrderComparisonRoutes } from './planOrderComparisonRoutes.js'
+
+async function createTestApp() {
+  const db = newDb({ autoCreateForeignKeyIndices: true })
+  db.public.none(schemaSql)
+  const { Pool } = db.adapters.createPg()
+  const pool = new Pool()
+  const app = express()
+  app.use(express.json())
+  app.use((request, _response, next) => {
+    request.pool = pool
+    request.currentUser = {
+      id: 'USER-PLANNER',
+      username: 'planner',
+      displayName: '计划员',
+      role: 'planner',
+    }
+    next()
+  })
+  app.use('/api', createPlanOrderComparisonRoutes())
+
+  await pool.query(
+    `insert into users (id, username, display_name, role, password_hash, status)
+     values ('USER-PLANNER', 'planner', '计划员', 'planner', 'hash', 'active')`,
+  )
+  await pool.query(
+    `insert into customers (id, customer_code, customer_name)
+     values ('CUST-1', 'C001', '塔斯汀'),
+            ('CUST-2', 'C002', '正新鸡排')`,
+  )
+  await pool.query(
+    `insert into products
+       (id, product_code, product_name, product_family, specification, box_conversion_rate, status)
+     values ('PROD-1', 'P001', '起酥油', '油脂', '10kg/箱', 0.01, 'active')`,
+  )
+  await pool.query(
+    `insert into warehouses
+       (id, warehouse_code, warehouse_name, port_name, region, warehouse_type, status)
+     values ('WH-1', 'WH001', '华南仓', '黄埔', '华南', '星双耀港口大仓', 'active')`,
+  )
+  await pool.query(
+    `insert into product_customer_bindings (id, product_id, customer_id)
+     values ('PCB-1', 'PROD-1', 'CUST-1'),
+            ('PCB-2', 'PROD-1', 'CUST-2')`,
+  )
+  await pool.query(
+    `insert into customer_plans
+       (id, customer_id, product_id, plan_start_date, plan_end_date,
+        total_qty_ton, total_box_qty, planning_buffer_pct, total_buffered_qty_ton,
+        total_buffer_extra_qty_ton, source, status)
+     values ('PLAN-EXPIRED', 'CUST-1', 'PROD-1', '2026-05-01', '2026-05-31',
+             310, 31000, 120, 372, 62, 'manual', 'active'),
+            ('PLAN-OTHER', 'CUST-2', 'PROD-1', '2026-05-01', '2026-05-31',
+             999, 99900, 120, 1198.8, 199.8, 'manual', 'active')`,
+  )
+  await pool.query(
+    `insert into customer_plan_splits
+       (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton,
+        split_box_qty, buffered_qty_ton, buffered_box_qty, buffer_extra_qty_ton)
+     values ('SPLIT-EXPIRED', 'PLAN-EXPIRED', 'CUST-1', 'WH-1', 'PROD-1',
+             310, 31000, 372, 37200, 62),
+            ('SPLIT-OTHER', 'PLAN-OTHER', 'CUST-2', 'WH-1', 'PROD-1',
+             999, 99900, 1198.8, 119880, 199.8)`,
+  )
+  await pool.query(
+    `insert into actual_pickups
+       (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
+     values ('ORDER-PAST', 'CUST-1', 'WH-1', 'PROD-1', '2026-05-07', 80, 8000, 'posted', 'manual'),
+            ('ORDER-CANCELLED', 'CUST-1', 'WH-1', 'PROD-1', '2026-05-08', 50, 5000, 'cancelled', 'manual'),
+            ('ORDER-OTHER', 'CUST-2', 'WH-1', 'PROD-1', '2026-05-07', 999, 99900, 'posted', 'manual')`,
+  )
+
+  return { app, pool }
+}
+
+describe('Stoka plan-order comparison routes', () => {
+  it('compares expired active plans with historical posted orders by selected plan model', async () => {
+    const { app } = await createTestApp()
+
+    const response = await request(app)
+      .get('/api/plan-order-comparison')
+      .query({
+        customerId: 'CUST-1',
+        from: '2026-05-01',
+        to: '2026-05-31',
+        grain: 'week',
+        planModel: 'month_start_full',
+      })
+      .expect(200)
+
+    expect(response.body).toMatchObject({
+      customerId: 'CUST-1',
+      from: '2026-05-01',
+      to: '2026-05-31',
+      grain: 'week',
+      planModel: 'month_start_full',
+      planModelLabel: '月初备齐',
+      summary: {
+        plannedQtyTon: '310.000',
+        orderQtyTon: '80.000',
+        varianceQtyTon: '-230.000',
+        fillRatePct: 25.8,
+        rowCount: 1,
+      },
+    })
+    expect(response.body.periods.map((period: { key: string }) => period.key)).toEqual([
+      '2026-04-27',
+      '2026-05-04',
+      '2026-05-11',
+      '2026-05-18',
+      '2026-05-25',
+    ])
+    expect(response.body.rows).toHaveLength(1)
+    expect(response.body.rows[0]).toMatchObject({
+      productId: 'PROD-1',
+      productName: '起酥油',
+      warehouseId: 'WH-1',
+      warehouseName: '华南仓',
+    })
+    expect(response.body.rows[0].cells['2026-04-27']).toMatchObject({
+      plannedQtyTon: '310.000',
+      orderQtyTon: '0.000',
+      varianceQtyTon: '-310.000',
+      fillRatePct: 0,
+      uncoveredPlannedQtyTon: '310.000',
+      status: 'no_order',
+      orderCount: 0,
+      planCount: 1,
+    })
+    expect(response.body.rows[0].cells['2026-05-04']).toMatchObject({
+      plannedQtyTon: '0.000',
+      orderQtyTon: '80.000',
+      varianceQtyTon: '80.000',
+      fillRatePct: null,
+      uncoveredPlannedQtyTon: '0.000',
+      status: 'unplanned_order',
+      orderCount: 1,
+      planCount: 0,
+    })
+  })
+
+  it('rejects comparison reads outside the user customer scope', async () => {
+    const { app, pool } = await createTestApp()
+
+    await pool.query(
+      `insert into user_customer_scopes (id, user_id, customer_id)
+       values ('SCOPE-1', 'USER-PLANNER', 'CUST-1')`,
+    )
+
+    await request(app)
+      .get('/api/plan-order-comparison')
+      .query({
+        customerId: 'CUST-2',
+        from: '2026-05-01',
+        to: '2026-05-31',
+      })
+      .expect(403)
+  })
+})

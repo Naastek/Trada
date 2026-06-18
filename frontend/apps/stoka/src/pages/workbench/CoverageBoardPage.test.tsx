@@ -146,7 +146,7 @@ describe('CoverageBoardPage', () => {
 
     const statusBlock = screen.getByRole('heading', { name: '本周无供货风险' }).closest('.supply-status')
     expect(statusBlock).toHaveClass('supply-status--ok')
-    expect(cssRule('.supply-status--ok')).toContain('border-color: transparent;')
+    expect(cssRule('.supply-status--ok')).toContain('border-color: color-mix(in srgb, var(--color-ok) 22%, var(--color-border-panel));')
   })
 
   it('turns supply risks into an action summary before the worklist', async () => {

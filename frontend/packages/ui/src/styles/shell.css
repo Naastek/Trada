@@ -191,7 +191,7 @@
 
 .sidebar-app-switch__menu {
   position: absolute;
-  z-index: 80;
+  z-index: var(--trada-z-popover, 2147483000);
   right: 0;
   bottom: calc(100% + 8px);
   left: 0;
@@ -358,7 +358,7 @@
   .mobile-header {
     position: sticky;
     top: 0;
-    z-index: 70;
+    z-index: var(--trada-z-popover, 2147483000);
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;

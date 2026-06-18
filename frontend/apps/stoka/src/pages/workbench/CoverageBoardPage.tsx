@@ -3,7 +3,7 @@ import { BarChart3, ClipboardList, RefreshCw } from 'lucide-react'
 import { requestErrorMessage, requestJson } from '../../api/client'
 import { DrillDrawer } from '../../components/DrillDrawer'
 import { LensSwitch, type CoverageLens } from '../../components/LensSwitch'
-import { Button, DataTable, Field, MatrixTable, Page, PageActions, Panel, SegmentedControl, Stack, TextAction } from '../../components/Primitives'
+import { Button, DataTable, Field, FormulaValue, MatrixTable, Page, PageActions, Panel, SegmentedControl, Stack, TextAction } from '../../components/Primitives'
 import { EmptyState, ErrorState, Skeleton } from '../../components/states'
 import { useApi } from '../../hooks/useApi'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
@@ -170,6 +170,17 @@ const summaryCopy: Record<SummaryDrillMode, { title: string; label: string; desc
     label: '未处理预警',
     description: '当前周期仍为未处理状态的预警数量。点击查看具体预警。',
   },
+}
+
+const coverageFormula = {
+  shortageCombos: '缺口组合 = 当前周期内缺口吨数大于 0 的客户/SKU/仓库组合去重数量。',
+  replenishment: '待安排 = 当前周期内所有开放缺口的缺口吨数求和。',
+  deadline: '最早风险 = 当前周期内最早需要入仓补足的缺口需求日期。',
+  coverage: '覆盖率 = 已覆盖吨数 / 需求吨数；无需求时显示 0%。',
+  demand: '需求 = 当前周期内所有计划和订单应供吨数合计。',
+  alerts: '预警 = 当前周期仍未处理的供货预警数量。',
+  cardShortage: '缺口 = 应供吨数 - 已覆盖吨数；小于 0 时按 0 处理。',
+  cardCoverage: '覆盖 = 已覆盖吨数 / 应供吨数。',
 }
 
 function sourceLabel(sourceType: unknown) {
@@ -418,27 +429,51 @@ export function CoverageBoardPage({
           <div className="supply-status__metrics" aria-label="供货状态明细入口">
             <button type="button" onClick={() => void openPeriodDetail('shortages')} aria-label={`查看缺口组合，${periodReplenishmentSummary.comboCount}`}>
               <span>缺口组合</span>
-              <strong>{periodReplenishmentSummary.comboCount}</strong>
+              <strong>
+                <FormulaValue label="缺口组合" formula={coverageFormula.shortageCombos}>
+                  {periodReplenishmentSummary.comboCount}
+                </FormulaValue>
+              </strong>
             </button>
             <button type="button" onClick={() => void openPeriodDetail('requirements')} aria-label={`查看补货吨数，${ton(periodReplenishmentSummary.totalShortage)} 吨`}>
               <span>待安排</span>
-              <strong>{ton(periodReplenishmentSummary.totalShortage)} 吨</strong>
+              <strong>
+                <FormulaValue label="待安排" formula={coverageFormula.replenishment}>
+                  {ton(periodReplenishmentSummary.totalShortage)} 吨
+                </FormulaValue>
+              </strong>
             </button>
             <button type="button" onClick={() => void openPeriodDetail('deadline')} aria-label={`查看最早入仓截止，${periodReplenishmentSummary.urgent ? displayDate(periodReplenishmentSummary.urgent.demandDate) : '无'}`}>
               <span>最早风险</span>
-              <strong>{periodReplenishmentSummary.urgent ? displayDate(periodReplenishmentSummary.urgent.demandDate) : '无'}</strong>
+              <strong>
+                <FormulaValue label="最早风险" formula={coverageFormula.deadline}>
+                  {periodReplenishmentSummary.urgent ? displayDate(periodReplenishmentSummary.urgent.demandDate) : '无'}
+                </FormulaValue>
+              </strong>
             </button>
             <button type="button" onClick={() => void openPeriodDetail('coverage')} aria-label={`查看覆盖率，${coveragePercent.toFixed(1)}%`}>
               <span>覆盖率</span>
-              <strong>{coveragePercent.toFixed(1)}%</strong>
+              <strong>
+                <FormulaValue label="覆盖率" formula={coverageFormula.coverage}>
+                  {coveragePercent.toFixed(1)}%
+                </FormulaValue>
+              </strong>
             </button>
             <button type="button" onClick={() => void openPeriodDetail('demands')} aria-label={`查看需求吨数，${ton(totals.required)} 吨`}>
               <span>需求</span>
-              <strong>{ton(totals.required)} 吨</strong>
+              <strong>
+                <FormulaValue label="需求" formula={coverageFormula.demand}>
+                  {ton(totals.required)} 吨
+                </FormulaValue>
+              </strong>
             </button>
             <button type="button" onClick={() => void openPeriodDetail('alerts')} aria-label={`查看未处理预警，${totals.alerts}`}>
               <span>预警</span>
-              <strong>{totals.alerts}</strong>
+              <strong>
+                <FormulaValue label="预警" formula={coverageFormula.alerts}>
+                  {totals.alerts}
+                </FormulaValue>
+              </strong>
             </button>
           </div>
         </section>
@@ -541,17 +576,21 @@ export function CoverageBoardPage({
                           >
                             <span className="full-matrix-cell__headline">
                               <strong className={headline.value === '-' ? 'full-matrix-cell__value full-matrix-cell__value--empty' : 'full-matrix-cell__value'}>
-                                {headline.value}
-                                {headline.unit ? <span className="full-matrix-cell__unit">{headline.unit}</span> : null}
+                                <FormulaValue label={headline.label} formula={headline.label === '覆盖' ? coverageFormula.cardCoverage : coverageFormula.cardShortage}>
+                                  {headline.value}
+                                  {headline.unit ? <span className="full-matrix-cell__unit">{headline.unit}</span> : null}
+                                </FormulaValue>
                               </strong>
                               <span className="full-matrix-cell__label">{headline.label}</span>
                             </span>
                             <span className="full-matrix-cell__rows">
-                              <span className="full-matrix-cell__row"><span>需求</span><span>{ton(cell.requiredQtyTon)}</span></span>
-                              <span className="full-matrix-cell__row"><span>已供</span><span>{ton(cell.allocatedQtyTon)}</span></span>
+                              <span className="full-matrix-cell__row"><span>需求</span><FormulaValue label="需求" formula={coverageFormula.demand}><span>{ton(cell.requiredQtyTon)}</span></FormulaValue></span>
+                              <span className="full-matrix-cell__row"><span>已供</span><FormulaValue label="已覆盖" formula="已覆盖 = 当前可用库存与可用船期按需求顺序分配后的吨数。"><span>{ton(cell.allocatedQtyTon)}</span></FormulaValue></span>
                               <span className="full-matrix-cell__row">
                                 <span>预警</span>
-                                <span className={n(cell.openAlertCount) > 0 ? 'full-matrix-cell__num--neg' : undefined}>{n(cell.openAlertCount)}</span>
+                                <FormulaValue label="预警" formula={coverageFormula.alerts} className={n(cell.openAlertCount) > 0 ? 'full-matrix-cell__num--neg' : undefined}>
+                                  <span>{n(cell.openAlertCount)}</span>
+                                </FormulaValue>
                               </span>
                             </span>
                           </button>

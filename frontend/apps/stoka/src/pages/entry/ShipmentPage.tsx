@@ -204,6 +204,7 @@ export function ShipmentPage({
         value: `${soonInboundRows.length} 船 · ${ton(soonInboundRows.reduce((sum, row) => sum + n(row.quantity_ton), 0))} 吨`,
         note: '7 天内到仓可发货',
         tone: 'ok',
+        formula: '即将入仓 = 入仓日期距离今天 0-7 天的船期数量与吨数求和。',
       },
       {
         key: 'reminder',
@@ -211,6 +212,7 @@ export function ShipmentPage({
         value: `${shipmentRows.filter((row) => isInboundReady(row, today) && !row.inventory_reminder_notified_at).length} 船`,
         note: '已到仓但未确认通知',
         tone: 'danger',
+        formula: '待通知 = 已到仓可发货但尚未记录库存通知的船期数量。',
       },
       {
         key: 'delayed',
@@ -218,6 +220,7 @@ export function ShipmentPage({
         value: `${delayedRows.length} 船`,
         note: delayedRows.length ? `最长 +${Math.max(...delayedRows.map((row) => n(row.arrival_delay_days)))} 天` : '暂无延误船期',
         tone: 'warning',
+        formula: '延误中 = 可能延迟到港天数大于 0 的船期数量。',
       },
       {
         key: 'transit',
@@ -225,6 +228,7 @@ export function ShipmentPage({
         value: `${inTransitRows.length} 船 · ${ton(inTransitRows.reduce((sum, row) => sum + n(row.quantity_ton), 0))} 吨`,
         note: '未到入仓节点',
         tone: 'neutral',
+        formula: '在途 = 入仓可发货日期晚于今天的船期数量与吨数求和。',
       },
     ]
   }, [shipmentRows, today])
@@ -654,44 +658,60 @@ export function ShipmentPage({
         ) : null}
         <Modal title={editingId ? '编辑船期安排' : '新增船期安排'} open={showModal} onClose={() => setShowModal(false)}>
           <FormGrid onSubmit={(event) => void submit(event)}>
-            <SelectField label="到港港口" required value={form.destinationPort} onChange={selectDestinationPort} options={destinationPortFormOptions.map((portName) => ({ value: portName, label: portName }))} />
-            <SelectField label="目标仓库" required value={form.targetWarehouseId} onChange={selectTargetWarehouse} options={includeSelectedById(warehouseOptions, data.warehouses, form.targetWarehouseId).map((row) => ({ value: row.id, label: formatWarehouseName(row) }))} />
-            <div className="line-items">
-              <div className="line-items__header">
-                <span>产品</span>
-                {!editingId ? <TextAction icon={<Plus size={13} />} onClick={addShipmentLine}>添加产品</TextAction> : null}
+            <section className="shipment-modal-section">
+              <h3>到港与入仓</h3>
+              <div className="shipment-modal-grid">
+                <SelectField label="到港港口" required value={form.destinationPort} onChange={selectDestinationPort} options={destinationPortFormOptions.map((portName) => ({ value: portName, label: portName }))} />
+                <SelectField label="目标仓库" required value={form.targetWarehouseId} onChange={selectTargetWarehouse} options={includeSelectedById(warehouseOptions, data.warehouses, form.targetWarehouseId).map((row) => ({ value: row.id, label: formatWarehouseName(row) }))} />
+                <Field label="预计到港日期" required type="date" value={form.eta} onChange={(eta) => setForm({ ...form, eta })} />
               </div>
-              {shipmentLines.map((line, index) => (
-                <div className="line-item-row" key={`${line.productId}-${index}`}>
-                  <SelectField
-                    label={`产品 ${index + 1}`}
-                    required
-                    value={line.productId}
-                    onChange={(productId) => updateShipmentLine(index, { productId })}
-                    options={includeSelectedById(productOptions, data.products, line.productId).map((row) => ({ value: row.id, label: row.product_name }))}
-                  />
-                  <Field
-                    label="数量吨"
-                    required
-                    type="number"
-                    value={line.quantityTon}
-                    onChange={(quantityTon) => updateShipmentLine(index, { quantityTon })}
-                  />
-                  {!editingId && shipmentLines.length > 1 ? (
-                    <TextAction className="line-remove" danger icon={<Trash2 size={13} />} onClick={() => removeShipmentLine(index)}>
-                      移除
-                    </TextAction>
-                  ) : null}
+            </section>
+            <section className="shipment-modal-section">
+              <h3>产品与数量</h3>
+              <div className="line-items">
+                <div className="line-items__header">
+                  <span>产品</span>
+                  {!editingId ? <TextAction icon={<Plus size={13} />} onClick={addShipmentLine}>添加产品</TextAction> : null}
                 </div>
-              ))}
-            </div>
-            <Field label="预计到港日期" required type="date" value={form.eta} onChange={(eta) => setForm({ ...form, eta })} />
-            <Field label="可能延迟到港天数" type="number" value={form.arrivalDelayDays} onChange={(arrivalDelayDays) => setForm({ ...form, arrivalDelayDays })} />
-            <Field label="清关时间天数" type="number" value={form.customsDays} onChange={(customsDays) => setForm({ ...form, customsDays })} />
-            <Field label="海关抽检查验天数" type="number" value={form.customsInspectionDays} onChange={(customsInspectionDays) => setForm({ ...form, customsInspectionDays })} />
-            <Field label="CIQ 发证过程天数" type="number" value={form.ciqDays} onChange={(ciqDays) => setForm({ ...form, ciqDays })} />
-            <Field label="港口运输入仓天数" type="number" value={form.portToWarehouseDays} onChange={(portToWarehouseDays) => setForm({ ...form, portToWarehouseDays })} />
-            <Field label="备注" value={form.remark} onChange={(remark) => setForm({ ...form, remark })} />
+                {shipmentLines.map((line, index) => (
+                  <div className="line-item-row" key={`${line.productId}-${index}`}>
+                    <SelectField
+                      label={`产品 ${index + 1}`}
+                      required
+                      value={line.productId}
+                      onChange={(productId) => updateShipmentLine(index, { productId })}
+                      options={includeSelectedById(productOptions, data.products, line.productId).map((row) => ({ value: row.id, label: row.product_name }))}
+                    />
+                    <Field
+                      label="数量吨"
+                      required
+                      type="number"
+                      value={line.quantityTon}
+                      onChange={(quantityTon) => updateShipmentLine(index, { quantityTon })}
+                    />
+                    {!editingId && shipmentLines.length > 1 ? (
+                      <TextAction className="line-remove" danger icon={<Trash2 size={13} />} onClick={() => removeShipmentLine(index)}>
+                        移除
+                      </TextAction>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            </section>
+            <section className="shipment-modal-section">
+              <h3>节点耗时</h3>
+              <div className="shipment-modal-grid shipment-modal-grid--timing">
+                <Field label="可能延迟到港天数" type="number" value={form.arrivalDelayDays} onChange={(arrivalDelayDays) => setForm({ ...form, arrivalDelayDays })} />
+                <Field label="清关时间天数" type="number" value={form.customsDays} onChange={(customsDays) => setForm({ ...form, customsDays })} />
+                <Field label="海关抽检查验天数" type="number" value={form.customsInspectionDays} onChange={(customsInspectionDays) => setForm({ ...form, customsInspectionDays })} />
+                <Field label="CIQ 发证过程天数" type="number" value={form.ciqDays} onChange={(ciqDays) => setForm({ ...form, ciqDays })} />
+                <Field label="港口运输入仓天数" type="number" value={form.portToWarehouseDays} onChange={(portToWarehouseDays) => setForm({ ...form, portToWarehouseDays })} />
+              </div>
+            </section>
+            <section className="shipment-modal-section">
+              <h3>备注</h3>
+              <Field label="备注" value={form.remark} onChange={(remark) => setForm({ ...form, remark })} />
+            </section>
             <FormActions>
               <Button type="submit" variant="primary">保存船期安排</Button>
               <Button onClick={() => setShowModal(false)}>取消</Button>

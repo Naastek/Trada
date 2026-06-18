@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { AlertTriangle, Anchor, PackageCheck, Ship } from 'lucide-react'
+import { FormulaValue } from './FormulaValue'
 
 export type ShipmentSummaryStripItem = {
   key: string
@@ -8,6 +9,7 @@ export type ShipmentSummaryStripItem = {
   note: string
   tone: 'ok' | 'warning' | 'danger' | 'neutral'
   icon?: ReactNode
+  formula?: string
 }
 
 const defaultIcons: Record<ShipmentSummaryStripItem['tone'], ReactNode> = {
@@ -26,7 +28,13 @@ export function ShipmentSummaryStrip({ items }: { items: ShipmentSummaryStripIte
             {item.icon ?? defaultIcons[item.tone] ?? <Anchor size={14} aria-hidden="true" />}
             {item.label}
           </span>
-          <strong>{item.value}</strong>
+          <strong>
+            {item.formula ? (
+              <FormulaValue label={item.label} formula={item.formula}>
+                {item.value}
+              </FormulaValue>
+            ) : item.value}
+          </strong>
           <span className="shipment-summary-strip__note">{item.note}</span>
         </div>
       ))}

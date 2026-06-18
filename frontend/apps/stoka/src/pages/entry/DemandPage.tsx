@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, Download, Edit3, Plus, Save, Settings, Trash2, Upload, X } from 'lucide-react'
+import { AlertTriangle, Download, Edit3, ListTree, Plus, Save, Settings, Trash2, Upload, X } from 'lucide-react'
 import { AppData, CustomerPlanRow, CustomerPlanSaveResponse, CustomerPlanSplitTemplateRow, ForecastWarning, Product, User } from '../../types'
 import { deleteJson, downloadXlsx, patchJson, postJson, putJson } from '../../api/client'
+import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
 import {
   activeCustomers,
   activeWarehouses,
@@ -26,7 +27,6 @@ import {
   ChoiceSelectControl,
   CustomerContextBar,
   DataTable,
-  DateInput,
   Field,
   FormActions,
   FormGrid,
@@ -44,6 +44,7 @@ import {
   useXlsxImport,
 } from '../../components/Primitives'
 import { useConfirmDialog } from '../../hooks/useConfirmDialog'
+import { PlanOrderComparisonPanel } from '../../components/PlanOrderComparisonPanel'
 
 type PlanForm = {
   productId: string
@@ -138,7 +139,17 @@ function buildTemplateSplit(
   }
 }
 
-export function DemandPage({ data, reload, user }: { data: AppData; reload: () => Promise<void>; user?: User }) {
+export function DemandPage({
+  data,
+  reload,
+  user,
+  planModel = DEFAULT_PLAN_MODEL,
+}: {
+  data: AppData
+  reload: () => Promise<void>
+  user?: User
+  planModel?: PlanModel
+}) {
   const customerOptions = useMemo(() => activeCustomers(data), [data])
   const warehouseOptions = useMemo(() => activeWarehouses(data), [data])
   const preferredCustomerId = (
@@ -158,8 +169,10 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
   const [splits, setSplits] = useState<SplitForm[]>([])
   const [templateId, setTemplateId] = useState('')
   const [message, setMessage] = useState('')
+  const [showPlanModal, setShowPlanModal] = useState(false)
   const [showTemplateManager, setShowTemplateManager] = useState(false)
   const [editingPlan, setEditingPlan] = useState<EditablePlan | null>(null)
+  const [detailPlan, setDetailPlan] = useState<CustomerPlanRow | null>(null)
   const [busy, setBusy] = useState(false)
   const [showExpiredPlans, setShowExpiredPlans] = useState(false)
   const [forecastWarnings, setForecastWarnings] = useState<ForecastWarning[]>([])
@@ -309,6 +322,7 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
       await reload()
       setForm((prev) => ({ ...prev, totalQtyTon: '' }))
       setSplits((prev) => prev.map((split) => ({ ...split, splitQtyTon: '' })))
+      setShowPlanModal(false)
       setMessage('客户计划已保存')
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '保存失败')
@@ -366,10 +380,6 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
       : prev)
   }
 
-  function isEditingPlan(row: CustomerPlanRow) {
-    return editingPlan?.id === row.id
-  }
-
   async function saveEditingPlan() {
     if (!editingPlan) return
     setMessage('')
@@ -412,101 +422,15 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
     )
   }
 
-  function editablePeriod(row: CustomerPlanRow) {
-    if (!isEditingPlan(row) || !editingPlan) {
-      return displayDateRange(row.planStartDate, row.planEndDate)
-    }
+  function splitSummary(row: CustomerPlanRow) {
+    if (row.splits.length === 0) return <span className="muted">未拆分</span>
+    const splitQtyTon = row.splits.reduce((sum, split) => sum + n(split.splitQtyTon), 0)
     return (
-      <ChipList>
-        <DateInput
-          className="table-input"
-          ariaLabel="编辑计划开始"
-          value={editingPlan.form.planStartDate}
-          onChange={(planStartDate) => updateEditingPlanForm({ planStartDate })}
-        />
-        <DateInput
-          className="table-input"
-          ariaLabel="编辑计划结束"
-          value={editingPlan.form.planEndDate}
-          onChange={(planEndDate) => updateEditingPlanForm({ planEndDate })}
-        />
-      </ChipList>
-    )
-  }
-
-  function editableProduct(row: CustomerPlanRow) {
-    if (!isEditingPlan(row) || !editingPlan) return productName(data, row.productId)
-    return (
-      <ChoiceSelectControl
-        label="需求首选 SKU"
-        ariaLabel="编辑需求首选 SKU"
-        selectedValues={editingPlan.form.productId ? [editingPlan.form.productId] : []}
-        onSelectedValuesChange={(values) => updateEditingPlanForm({ productId: values[0] ?? '' })}
-        options={customerProducts(data, editingPlan.customerId).map((productRow) => ({ value: productRow.id, label: productLabel(productRow) }))}
-        allLabel="请选择"
-        triggerClassName="choice-select-trigger table-input table-input--wide"
-      />
-    )
-  }
-
-  function editableTotalQty(row: CustomerPlanRow) {
-    if (!isEditingPlan(row) || !editingPlan) return ton(row.totalQtyTon)
-    return (
-      <input
-        className="table-input table-input--number"
-        aria-label="编辑计划总量吨"
-        type="number"
-        value={editingPlan.form.totalQtyTon}
-        onChange={(event) => updateEditingPlanForm({ totalQtyTon: event.target.value })}
-      />
-    )
-  }
-
-  function editableBuffer(row: CustomerPlanRow) {
-    if (!isEditingPlan(row) || !editingPlan) {
-      return `${ton(row.totalBufferedQtyTon)} 吨 (+${ton(row.totalBufferExtraQtyTon)})`
-    }
-    return (
-      <input
-        className="table-input table-input--number"
-        aria-label="编辑计划放大比例"
-        type="number"
-        value={editingPlan.form.planningBufferPct}
-        onChange={(event) => updateEditingPlanForm({ planningBufferPct: event.target.value })}
-      />
-    )
-  }
-
-  function editableSplits(row: CustomerPlanRow) {
-    if (!isEditingPlan(row) || !editingPlan) {
-      return (
-        <ChipList>
-          {row.splits.map((split) => (
-            <Chip key={split.id}>
-              {warehouseName(data, split.warehouseId)} +{ton(split.bufferExtraQtyTon)}
-            </Chip>
-          ))}
-        </ChipList>
-      )
-    }
-    return (
-      <ChipList>
-        {editingPlan.splits.map((split) => {
-          const label = warehouseName(data, split.warehouseId)
-          return (
-            <Chip as="label" key={split.warehouseId}>
-              <span>{label}</span>
-              <input
-                className="table-input table-input--number"
-                aria-label={`编辑${label}拆分吨数`}
-                type="number"
-                value={split.splitQtyTon}
-                onChange={(event) => updateEditingPlanSplit(split.warehouseId, event.target.value)}
-              />
-            </Chip>
-          )
-        })}
-      </ChipList>
+      <div className="plan-split-summary">
+        <strong>{row.splits.length} 个大仓</strong>
+        <span>拆分 {ton(splitQtyTon)} 吨 · 放大 +{ton(row.totalBufferExtraQtyTon)} 吨</span>
+        <TextAction icon={<ListTree size={13} />} onClick={() => setDetailPlan(row)}>查看明细</TextAction>
+      </div>
     )
   }
 
@@ -563,6 +487,20 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
     <Page
       title="计划录入"
       description="录入客户计划并直接拆到港口大仓，保存时同步提示远期库存预警。"
+      action={(
+        <>
+          <Button
+            icon={<Settings size={15} />}
+            onClick={() => {
+              templateFlow.reset()
+              setShowTemplateManager(true)
+            }}
+          >
+            管理分摊模板
+          </Button>
+          <Button icon={<Plus size={15} />} variant="primary" onClick={() => setShowPlanModal(true)}>新增计划</Button>
+        </>
+      )}
     >
       <Stack>
         <Message value={message} />
@@ -616,6 +554,157 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
             />
           </Stack>
         </Modal>
+        <Modal className="plan-entry-modal" title="新增计划" open={showPlanModal} onClose={() => setShowPlanModal(false)}>
+          <div className="plan-entry-layout plan-entry-layout--modal">
+            <div className="plan-entry-form-pane">
+              <Panel title="计划信息" hint="每次录入一个客户的一个 SKU；选择分摊模板后会按整箱折算箱数，吨数跟随箱数调整">
+                <FormGrid onSubmit={(event) => void submit(event)}>
+                  <SelectField
+                    label="需求首选 SKU"
+                    required
+                    value={form.productId}
+                    onChange={(productId) => setForm({ ...form, productId })}
+                    options={productOptions.map((row) => ({ value: row.id, label: productLabel(row) }))}
+                    fieldClassName="field--wide"
+                  />
+                  <FormSummary>{substituteHelper}</FormSummary>
+                  <Field label="计划开始" required type="date" value={form.planStartDate} onChange={(planStartDate) => setForm({ ...form, planStartDate })} />
+                  <Field label="计划结束" required type="date" value={form.planEndDate} onChange={(planEndDate) => setForm({ ...form, planEndDate })} />
+                  <Field
+                    label="计划总量吨"
+                    required
+                    type="number"
+                    value={form.totalQtyTon}
+                    onBlur={() => applyTemplateSplit(templateId, true)}
+                    onChange={(totalQtyTon) => setForm({ ...form, totalQtyTon })}
+                  />
+                  <Field label="计划放大比例 %" required type="number" value={form.planningBufferPct} onChange={(planningBufferPct) => setForm({ ...form, planningBufferPct })} />
+                  <SelectField
+                    label="分摊模板"
+                    value={templateId}
+                    onChange={selectTemplate}
+                    options={templateOptions.map((row) => ({
+                      value: row.id,
+                      label: row.templateName,
+                    }))}
+                  />
+                  <FormActions inline>
+                    <Button
+                      icon={<Settings size={15} />}
+                      onClick={() => {
+                        templateFlow.reset()
+                        setShowTemplateManager(true)
+                      }}
+                    >
+                      管理分摊模板
+                    </Button>
+                  </FormActions>
+                  <FormSummary>
+                    总箱数：<strong>{Number.isFinite(totalBoxes) ? totalBoxes.toLocaleString('zh-CN', { maximumFractionDigits: 3 }) : '-'}</strong>
+                    <span>已拆分 {ton(splitTotalQty)} 吨 / {splitTotalBoxes.toLocaleString('zh-CN')} 箱</span>
+                  </FormSummary>
+                  <FormActions>
+                    <Button icon={<Plus size={15} />} type="submit" variant="primary">保存客户计划</Button>
+                    <Button onClick={() => setShowPlanModal(false)}>取消</Button>
+                  </FormActions>
+                </FormGrid>
+              </Panel>
+            </div>
+            <div className="plan-entry-side-pane">
+              <Panel title="大仓拆分" hint="客户计划直接拆到港口大仓；保存后会显示每个大仓放大量和总放大量">
+                <DataTable
+                  rows={splits as unknown as Record<string, unknown>[]}
+                  columns={[
+                    { key: 'warehouse', title: '港口大仓', render: (row) => warehouseName(data, String(row.warehouseId)) },
+                    { key: 'qty', title: '拆分吨数', render: (row) => (
+                      <input
+                        className="table-input table-input--number"
+                        aria-label={`${warehouseName(data, String(row.warehouseId))}拆分吨数`}
+                        type="number"
+                        value={String(row.splitQtyTon ?? '')}
+                        onChange={(event) => {
+                          const warehouseId = String(row.warehouseId)
+                          setSplits((prev) => prev.map((split) => split.warehouseId === warehouseId ? { ...split, splitQtyTon: event.target.value } : split))
+                        }}
+                      />
+                    ) },
+                    { key: 'box', title: '箱数', render: (row) => box(row.splitQtyTon, product) },
+                  ]}
+                />
+              </Panel>
+            </div>
+          </div>
+        </Modal>
+        <Modal className="plan-entry-modal" title="编辑计划" open={Boolean(editingPlan)} onClose={() => setEditingPlan(null)}>
+          {editingPlan ? (
+            <div className="plan-entry-layout plan-entry-layout--modal">
+              <div className="plan-entry-form-pane">
+                <Panel title="计划信息" hint="编辑已保存计划会同步刷新远期库存预警">
+                  <FormGrid onSubmit={(event) => {
+                    event.preventDefault()
+                    void saveEditingPlan()
+                  }}>
+                    <div className="field choice-select-field field--wide">
+                      <span>需求首选 SKU</span>
+                      <ChoiceSelectControl
+                        label="需求首选 SKU"
+                        ariaLabel="编辑需求首选 SKU"
+                        selectedValues={editingPlan.form.productId ? [editingPlan.form.productId] : []}
+                        onSelectedValuesChange={(values) => updateEditingPlanForm({ productId: values[0] ?? '' })}
+                        options={customerProducts(data, editingPlan.customerId).map((productRow) => ({ value: productRow.id, label: productLabel(productRow) }))}
+                        allLabel="请选择"
+                      />
+                    </div>
+                    <Field label="编辑计划开始" required type="date" value={editingPlan.form.planStartDate} onChange={(planStartDate) => updateEditingPlanForm({ planStartDate })} />
+                    <Field label="编辑计划结束" required type="date" value={editingPlan.form.planEndDate} onChange={(planEndDate) => updateEditingPlanForm({ planEndDate })} />
+                    <Field label="编辑计划总量吨" required type="number" value={editingPlan.form.totalQtyTon} onChange={(totalQtyTon) => updateEditingPlanForm({ totalQtyTon })} />
+                    <Field label="编辑计划放大比例" required type="number" value={editingPlan.form.planningBufferPct} onChange={(planningBufferPct) => updateEditingPlanForm({ planningBufferPct })} />
+                    <FormActions>
+                      <Button disabled={!canSaveEditingPlan || busy} icon={<Save size={15} />} type="submit" variant="primary">保存计划</Button>
+                      <Button onClick={() => setEditingPlan(null)}>取消</Button>
+                    </FormActions>
+                  </FormGrid>
+                </Panel>
+              </div>
+              <div className="plan-entry-side-pane">
+                <Panel title="大仓拆分" hint="按港口大仓维护拆分吨数">
+                  <DataTable
+                    rows={editingPlan.splits as unknown as Record<string, unknown>[]}
+                    columns={[
+                      { key: 'warehouse', title: '港口大仓', render: (row) => warehouseName(data, String(row.warehouseId)) },
+                      { key: 'qty', title: '拆分吨数', render: (row) => {
+                        const warehouseId = String(row.warehouseId)
+                        const label = warehouseName(data, warehouseId)
+                        return (
+                          <input
+                            className="table-input table-input--number"
+                            aria-label={`编辑${label}拆分吨数`}
+                            type="number"
+                            value={String(row.splitQtyTon ?? '')}
+                            onChange={(event) => updateEditingPlanSplit(warehouseId, event.target.value)}
+                          />
+                        )
+                      } },
+                    ]}
+                  />
+                </Panel>
+              </div>
+            </div>
+          ) : null}
+        </Modal>
+        <Modal title="大仓明细" open={Boolean(detailPlan)} onClose={() => setDetailPlan(null)}>
+          <DataTable
+            rows={(detailPlan?.splits ?? []) as unknown as Record<string, unknown>[]}
+            empty="当前计划暂无大仓拆分"
+            columns={[
+              { key: 'warehouse', title: '港口大仓', render: (row) => warehouseName(data, String(row.warehouseId)) },
+              { key: 'splitQty', title: '拆分吨数', render: (row) => ton(row.splitQtyTon) },
+              { key: 'splitBox', title: '拆分箱数', render: (row) => Number(row.splitBoxQty ?? 0).toLocaleString('zh-CN') },
+              { key: 'bufferedQty', title: '放大后吨数', render: (row) => ton(row.bufferedQtyTon) },
+              { key: 'bufferExtra', title: '额外放大量', render: (row) => `+${ton(row.bufferExtraQtyTon)}` },
+            ]}
+          />
+        </Modal>
         {confirmDialog}
         <CustomerContextBar
           currentCustomerName={selectedCustomer?.customer_name ?? ''}
@@ -625,6 +714,8 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
           onChange={(nextCustomerId) => {
             setCustomerId(nextCustomerId)
             setEditingPlan(null)
+            setDetailPlan(null)
+            setShowPlanModal(false)
             setForm((prev) => ({ ...prev, productId: customerProducts(data, nextCustomerId)[0]?.id ?? '' }))
           }}
           actions={(
@@ -633,113 +724,39 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
             </Button>
           )}
         />
-        <div className="plan-entry-layout">
-          <div className="plan-entry-form-pane">
-            <Panel title="新增计划" hint="每次录入一个客户的一个 SKU；选择分摊模板后会按整箱折算箱数，吨数跟随箱数调整">
-              <FormGrid onSubmit={(event) => void submit(event)}>
-                <SelectField
-                  label="需求首选 SKU"
-                  required
-                  value={form.productId}
-                  onChange={(productId) => setForm({ ...form, productId })}
-                  options={productOptions.map((row) => ({ value: row.id, label: productLabel(row) }))}
-                  fieldClassName="field--wide"
-                />
-                <FormSummary>{substituteHelper}</FormSummary>
-                <Field label="计划开始" required type="date" value={form.planStartDate} onChange={(planStartDate) => setForm({ ...form, planStartDate })} />
-                <Field label="计划结束" required type="date" value={form.planEndDate} onChange={(planEndDate) => setForm({ ...form, planEndDate })} />
-                <Field
-                  label="计划总量吨"
-                  required
-                  type="number"
-                  value={form.totalQtyTon}
-                  onBlur={() => applyTemplateSplit(templateId, true)}
-                  onChange={(totalQtyTon) => setForm({ ...form, totalQtyTon })}
-                />
-                <Field label="计划放大比例 %" required type="number" value={form.planningBufferPct} onChange={(planningBufferPct) => setForm({ ...form, planningBufferPct })} />
-                <SelectField
-                  label="分摊模板"
-                  value={templateId}
-                  onChange={selectTemplate}
-                  options={templateOptions.map((row) => ({
-                    value: row.id,
-                    label: row.templateName,
-                  }))}
-                />
-                <FormActions inline>
-                  <Button
-                    icon={<Settings size={15} />}
-                    onClick={() => {
-                      templateFlow.reset()
-                      setShowTemplateManager(true)
-                    }}
-                  >
-                    管理分摊模板
-                  </Button>
-                </FormActions>
-                <FormSummary>
-                  总箱数：<strong>{Number.isFinite(totalBoxes) ? totalBoxes.toLocaleString('zh-CN', { maximumFractionDigits: 3 }) : '-'}</strong>
-                  <span>已拆分 {ton(splitTotalQty)} 吨 / {splitTotalBoxes.toLocaleString('zh-CN')} 箱</span>
-                </FormSummary>
-                <FormActions>
-                  <Button icon={<Plus size={15} />} type="submit" variant="primary">保存客户计划</Button>
-                </FormActions>
-              </FormGrid>
-            </Panel>
-          </div>
-          <div className="plan-entry-side-pane">
-            <Panel title="大仓拆分" hint="客户计划直接拆到港口大仓；保存后会显示每个大仓放大量和总放大量">
+        <PlanOrderComparisonPanel
+          customerId={customerId}
+          planModel={planModel}
+          products={productOptions}
+          warehouses={warehouseOptions}
+        />
+        {forecastWarnings.length > 0 ? (
+          <Panel title="远期库存预警" hint="保存计划后若触发远期缺口，直接在页面内给出处理建议">
+            <Stack compact>
+              <div className="inline-banner inline-banner--warning">
+                <span className="inline-banner__icon" aria-hidden="true"><AlertTriangle size={17} /></span>
+                <div className="inline-banner__copy">
+                  <strong>保存后发现 {forecastWarnings.length} 条远期缺口，请按建议补齐生产或船期安排。</strong>
+                  <p>预警不会阻塞继续录入，可处理后清除提示。</p>
+                </div>
+                <div className="inline-banner__actions">
+                  <Button icon={<X size={14} />} onClick={() => setForecastWarnings([])}>清除预警</Button>
+                </div>
+              </div>
               <DataTable
-                rows={splits as unknown as Record<string, unknown>[]}
+                rows={forecastWarnings as unknown as Record<string, unknown>[]}
+                empty="暂无预警"
                 columns={[
-                  { key: 'warehouse', title: '港口大仓', render: (row) => warehouseName(data, String(row.warehouseId)) },
-                  { key: 'qty', title: '拆分吨数', render: (row) => (
-                    <input
-                      className="table-input table-input--number"
-                      aria-label={`${warehouseName(data, String(row.warehouseId))}拆分吨数`}
-                      type="number"
-                      value={String(row.splitQtyTon ?? '')}
-                      onChange={(event) => {
-                        const warehouseId = String(row.warehouseId)
-                        setSplits((prev) => prev.map((split) => split.warehouseId === warehouseId ? { ...split, splitQtyTon: event.target.value } : split))
-                      }}
-                    />
-                  ) },
-                  { key: 'box', title: '箱数', render: (row) => box(row.splitQtyTon, product) },
+                  { key: 'date', title: '缺口日期', render: (row) => String(row.shortageDate ?? '-') },
+                  { key: 'warehouse', title: '仓库', render: (row) => String(row.warehouseName ?? row.warehouseId ?? '-') },
+                  { key: 'product', title: '产品', render: (row) => String(row.productName ?? row.productId ?? '-') },
+                  { key: 'qty', title: '缺口吨数', render: (row) => ton(row.shortageQtyTon) },
+                  { key: 'action', title: '生产/船期安排建议', render: (row) => String(row.suggestedAction ?? '-') },
                 ]}
               />
-            </Panel>
-            <Panel title="远期库存预警" hint="保存计划后若触发远期缺口，直接在页面内给出处理建议">
-              {forecastWarnings.length > 0 ? (
-                <Stack compact>
-                  <div className="inline-banner inline-banner--warning">
-                    <span className="inline-banner__icon" aria-hidden="true"><AlertTriangle size={17} /></span>
-                    <div className="inline-banner__copy">
-                      <strong>保存后发现 {forecastWarnings.length} 条远期缺口，请按建议补齐生产或船期安排。</strong>
-                      <p>预警不会阻塞继续录入，可处理后清除提示。</p>
-                    </div>
-                    <div className="inline-banner__actions">
-                      <Button icon={<X size={14} />} onClick={() => setForecastWarnings([])}>清除预警</Button>
-                    </div>
-                  </div>
-                  <DataTable
-                    rows={forecastWarnings as unknown as Record<string, unknown>[]}
-                    empty="暂无预警"
-                    columns={[
-                      { key: 'date', title: '缺口日期', render: (row) => String(row.shortageDate ?? '-') },
-                      { key: 'warehouse', title: '仓库', render: (row) => String(row.warehouseName ?? row.warehouseId ?? '-') },
-                      { key: 'product', title: '产品', render: (row) => String(row.productName ?? row.productId ?? '-') },
-                      { key: 'qty', title: '缺口吨数', render: (row) => ton(row.shortageQtyTon) },
-                      { key: 'action', title: '生产/船期安排建议', render: (row) => String(row.suggestedAction ?? '-') },
-                    ]}
-                  />
-                </Stack>
-              ) : (
-                <p className="empty-inline">保存客户计划后，若远期库存有缺口，会在这里显示缺口日期、仓库与建议动作。</p>
-              )}
-            </Panel>
-          </div>
-        </div>
+            </Stack>
+          </Panel>
+        ) : null}
         <Panel title="已保存计划" hint={`总放大量 ${ton(totalBufferExtra)} 吨`}>
           <label className="plan-expired-toggle">
             <input
@@ -753,28 +770,19 @@ export function DemandPage({ data, reload, user }: { data: AppData; reload: () =
             rows={rows as unknown as Record<string, unknown>[]}
             rowClassName={(row) => {
               const plan = row as unknown as CustomerPlanRow
-              if (isEditingPlan(plan)) return 'data-row--editing'
               return plan.lifecycleStatus === 'expired' ? 'data-row--muted' : undefined
             }}
             columns={[
-              { key: 'period', title: '周期', render: (row) => editablePeriod(row as unknown as CustomerPlanRow) },
-              { key: 'product', title: '需求首选 SKU', render: (row) => editableProduct(row as unknown as CustomerPlanRow) },
-              { key: 'qty', title: '计划吨数', render: (row) => editableTotalQty(row as unknown as CustomerPlanRow) },
+              { key: 'period', title: '周期', render: (row) => displayDateRange(String(row.planStartDate), String(row.planEndDate)) },
+              { key: 'product', title: '需求首选 SKU', render: (row) => productName(data, String(row.productId)) },
+              { key: 'qty', title: '计划吨数', render: (row) => ton(row.totalQtyTon) },
               { key: 'boxes', title: '箱数', render: (row) => Number(row.totalBoxQty ?? 0).toLocaleString('zh-CN') },
-              { key: 'buffer', title: '放大比例/放大后', render: (row) => editableBuffer(row as unknown as CustomerPlanRow) },
-              { key: 'split', title: '大仓明细', render: (row) => editableSplits(row as unknown as CustomerPlanRow) },
+              { key: 'buffer', title: '放大比例/放大后', render: (row) => `${ton(row.totalBufferedQtyTon)} 吨 (+${ton(row.totalBufferExtraQtyTon)})` },
+              { key: 'split', title: '大仓明细', render: (row) => splitSummary(row as unknown as CustomerPlanRow) },
               { key: 'lifecycle', title: '状态', render: (row) => lifecycleCell(row as unknown as CustomerPlanRow) },
               { key: 'takeover', title: '订单接管', render: (row) => takeoverCell(row as unknown as CustomerPlanRow) },
               { key: 'action', title: '操作', render: (row) => {
                 const plan = row as unknown as CustomerPlanRow
-                if (isEditingPlan(plan)) {
-                  return (
-                    <RowActions>
-                      <IconButton disabled={!canSaveEditingPlan || busy} icon={<Save size={14} />} label="保存计划" onClick={() => void saveEditingPlan()} />
-                      <IconButton icon={<X size={14} />} label="取消编辑" onClick={() => setEditingPlan(null)} />
-                    </RowActions>
-                  )
-                }
                 return (
                   <RowActions>
                     <IconButton disabled={Boolean(editingPlan) || busy} icon={<Edit3 size={14} />} label="编辑计划" onClick={() => startEditPlan(plan)} />

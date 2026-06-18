@@ -419,12 +419,12 @@ export function InventoryTimelinePage({ data, initialContext, planModel = DEFAUL
         <Message value={trend?.openingInventoryWarning ?? ''} />
         <StatGrid
           stats={[
-            { label: '期初库存', value: `${ton(trend?.openingInventoryQtyTon)} 吨`, onClick: () => selectTrendPoint(0) },
-            { label: '窗口入仓', value: `${ton(trendSummary.inbound)} 吨`, onClick: () => selectFirstTrendPoint((point) => n(point.inboundQtyTon) > 0) },
-            { label: '订单需求', value: `${ton(trendSummary.orders)} 吨`, onClick: () => selectFirstTrendPoint((point) => n(point.customerOrderQtyTon) > 0) },
-            { label: '最早断货', value: trendSummary.firstStockout ? displayDate(trendSummary.firstStockout.date) : '不断货', tone: trendSummary.firstStockout ? 'danger' : 'ok', onClick: () => selectFirstTrendPoint((point) => n(point.inventoryBalanceQtyTon) < 0) },
-            { label: '最低库存', value: `${ton(trendSummary.minBalance)} 吨`, tone: trendSummary.minBalance < 0 ? 'danger' : 'ok', onClick: selectMinBalancePoint },
-            { label: '期末库存', value: `${ton(trendSummary.endingBalance)} 吨`, tone: trendSummary.endingBalance < 0 ? 'danger' : 'ok', onClick: () => selectTrendPoint((trend?.points.length ?? 0) > 0 ? (trend?.points.length ?? 1) - 1 : null) },
+            { label: '期初库存', value: `${ton(trend?.openingInventoryQtyTon)} 吨`, formula: '期初库存 = 查询开始日该 SKU 的当前库存快照。', onClick: () => selectTrendPoint(0) },
+            { label: '窗口入仓', value: `${ton(trendSummary.inbound)} 吨`, formula: '窗口入仓 = 查询窗口内预计入仓可发货船期吨数求和。', onClick: () => selectFirstTrendPoint((point) => n(point.inboundQtyTon) > 0) },
+            { label: '订单需求', value: `${ton(trendSummary.orders)} 吨`, formula: '订单需求 = 查询窗口内已发布客户订单吨数求和。', onClick: () => selectFirstTrendPoint((point) => n(point.customerOrderQtyTon) > 0) },
+            { label: '最早断货', value: trendSummary.firstStockout ? displayDate(trendSummary.firstStockout.date) : '不断货', formula: '最早断货 = 预测库存余量首次小于 0 的日期。', tone: trendSummary.firstStockout ? 'danger' : 'ok', onClick: () => selectFirstTrendPoint((point) => n(point.inventoryBalanceQtyTon) < 0) },
+            { label: '最低库存', value: `${ton(trendSummary.minBalance)} 吨`, formula: '最低库存 = 查询窗口内每日预测库存余量的最小值。', tone: trendSummary.minBalance < 0 ? 'danger' : 'ok', onClick: selectMinBalancePoint },
+            { label: '期末库存', value: `${ton(trendSummary.endingBalance)} 吨`, formula: '期末库存 = 查询窗口最后一天的预测库存余量。', tone: trendSummary.endingBalance < 0 ? 'danger' : 'ok', onClick: () => selectTrendPoint((trend?.points.length ?? 0) > 0 ? (trend?.points.length ?? 1) - 1 : null) },
           ]}
         />
         <Panel title="筛选条件" hint="调整筛选后自动刷新走势">

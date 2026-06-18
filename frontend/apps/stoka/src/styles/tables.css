@@ -491,7 +491,7 @@
 
 .table-header-filter--popover {
   position: fixed;
-  z-index: 5000;
+  z-index: var(--trada-z-popover, 2147483000);
   min-width: 168px;
   padding: 8px;
   border: 1px solid var(--color-border-medium);

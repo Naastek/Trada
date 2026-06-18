@@ -70,7 +70,7 @@ const STOKA_ROLE_LABELS: Record<string, string> = {
   dashboard_viewer: '总览看板',
 }
 
-const PLAN_MODEL_VIEWS = new Set(['coverage_board', 'full_matrix', 'warehouse_inventory', 'shortage_worklist', 'sku_trend'])
+const PLAN_MODEL_VIEWS = new Set(['coverage_board', 'full_matrix', 'warehouse_inventory', 'shortage_worklist', 'sku_trend', 'demands', 'outbound_registration'])
 
 function stokaRoleLabel(role: string) {
   return STOKA_ROLE_LABELS[role] ?? role
@@ -356,9 +356,9 @@ export function AppShell({
           />
         )
       case 'demands':
-        return <DemandPage data={data} reload={reload} user={user} />
+        return <DemandPage data={data} reload={reload} user={user} planModel={planModel} />
       case 'outbound_registration':
-        return <OutboundRegistrationPage data={data} reload={reload} user={user} />
+        return <OutboundRegistrationPage data={data} reload={reload} user={user} planModel={planModel} />
       case 'inventory':
         return <InventoryPage data={data} reload={reload} canEdit={user.role !== 'key_account'} />
       case 'sku_trend':

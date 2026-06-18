@@ -96,6 +96,20 @@ describe('ShipmentPage', () => {
     expect(screen.queryByLabelText('ATA')).not.toBeInTheDocument()
   })
 
+  it('groups ship schedule modal fields into consistent vertical sections', async () => {
+    const user = userEvent.setup()
+    const { container } = render(<ShipmentPage data={data} reload={vi.fn(async () => undefined)} />)
+
+    await user.click(screen.getByRole('button', { name: '新增船期安排' }))
+
+    const dialog = screen.getByRole('dialog', { name: '新增船期安排' })
+    expect(within(dialog).getByRole('heading', { name: '到港与入仓' })).toBeInTheDocument()
+    expect(within(dialog).getByRole('heading', { name: '产品与数量' })).toBeInTheDocument()
+    expect(within(dialog).getByRole('heading', { name: '节点耗时' })).toBeInTheDocument()
+    expect(within(dialog).getByRole('heading', { name: '备注' })).toBeInTheDocument()
+    expect(container.querySelectorAll('.shipment-modal-section')).toHaveLength(4)
+  })
+
   it('uses the redesigned milestone column in the ship schedule table', () => {
     render(<ShipmentPage data={data} reload={vi.fn(async () => undefined)} />)
 

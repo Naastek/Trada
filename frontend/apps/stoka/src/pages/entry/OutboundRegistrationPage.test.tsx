@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyData, type ActualPickupRow, type AppData } from '../../types'
-import { downloadXlsx } from '../../api/client'
+import { downloadXlsx, requestJson } from '../../api/client'
 import { OutboundRegistrationPage } from './OutboundRegistrationPage'
 
 vi.mock('../../api/client', async (importOriginal) => {
@@ -11,8 +11,49 @@ vi.mock('../../api/client', async (importOriginal) => {
   return {
     ...actual,
     downloadXlsx: vi.fn(async () => undefined),
+    requestJson: vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/plan-order-comparison')) return planOrderComparisonResponse
+      return actual.requestJson(url, init)
+    }),
   }
 })
+
+const planOrderComparisonResponse = {
+  customerId: 'CUST-001',
+  from: '2026-05-01',
+  to: '2026-05-31',
+  grain: 'week',
+  planModel: 'iso_week_linear',
+  planModelLabel: '周线性',
+  summary: {
+    plannedQtyTon: '20.000',
+    orderQtyTon: '12.000',
+    varianceQtyTon: '-8.000',
+    fillRatePct: 60,
+    rowCount: 1,
+  },
+  periods: [{ key: '2026-05-04', label: 'W19 05-04~05-10', start: '2026-05-04', end: '2026-05-10' }],
+  rows: [
+    {
+      productId: 'SKU-001',
+      productName: '土维艺起酥油',
+      warehouseId: 'WH-001',
+      warehouseName: '上海仓',
+      cells: {
+        '2026-05-04': {
+          plannedQtyTon: '20.000',
+          orderQtyTon: '12.000',
+          varianceQtyTon: '-8.000',
+          fillRatePct: 60,
+          uncoveredPlannedQtyTon: '8.000',
+          status: 'under_ordered',
+          orderCount: 1,
+          planCount: 1,
+        },
+      },
+    },
+  ],
+}
 
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -59,6 +100,7 @@ const data: AppData = {
 describe('OutboundRegistrationPage', () => {
   afterEach(() => {
     vi.mocked(downloadXlsx).mockClear()
+    vi.mocked(requestJson).mockClear()
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
   })
@@ -95,6 +137,25 @@ describe('OutboundRegistrationPage', () => {
     const customerGroup = within(customerContextBar as HTMLElement).getByRole('group', { name: '客户' })
     expect(within(customerGroup).getByRole('button', { name: '正新鸡排' })).toHaveAttribute('aria-pressed', 'true')
     expect(within(customerGroup).getByRole('button', { name: '塔斯汀' })).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('shows plan-order comparison beside customer orders with the selected plan model', async () => {
+    render(<OutboundRegistrationPage data={data} reload={async () => undefined} planModel="month_start_full" />)
+
+    expect(await screen.findByRole('heading', { name: '计划 vs 订单' })).toBeInTheDocument()
+    expect(screen.getByText('计划 20 吨')).toBeInTheDocument()
+    expect(screen.getByText('订单 12 吨')).toBeInTheDocument()
+    expect(screen.getByText('叫货率 60%')).toBeInTheDocument()
+    expect(screen.getByText('差异 -8 吨')).toBeInTheDocument()
+    expect(vi.mocked(requestJson)).toHaveBeenCalledWith(
+      expect.stringContaining('/api/plan-order-comparison?'),
+    )
+    expect(vi.mocked(requestJson)).toHaveBeenCalledWith(
+      expect.stringContaining('customerId=CUST-001'),
+    )
+    expect(vi.mocked(requestJson)).toHaveBeenCalledWith(
+      expect.stringContaining('planModel=month_start_full'),
+    )
   })
 
   it('edits customer orders inline from the records table', async () => {
@@ -143,7 +204,7 @@ describe('OutboundRegistrationPage', () => {
     expect(reload).toHaveBeenCalledTimes(1)
   })
 
-  it('adds one-off customer orders as an editable records-table row', async () => {
+  it('adds one-off customer orders from a modal instead of inserting an editable records-table row', async () => {
     const user = userEvent.setup()
     const fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
       const href = String(url)
@@ -159,11 +220,13 @@ describe('OutboundRegistrationPage', () => {
 
     await user.click(screen.getByRole('button', { name: '新增订单' }))
 
-    expect(screen.getByLabelText('编辑港口大仓')).toHaveTextContent('上海仓')
-    expect(screen.getByLabelText('编辑 SKU')).toHaveTextContent('土维艺起酥油 / 10kg/箱')
-    await user.type(screen.getByLabelText('编辑出货日期'), '2026-05-18')
-    await user.type(screen.getByLabelText('编辑订单吨数'), '8')
-    await user.type(screen.getByLabelText('编辑备注'), '临时加单')
+    const dialog = screen.getByRole('dialog', { name: '新增客户订单' })
+    expect(screen.queryByText('新增')).not.toBeInTheDocument()
+    expect(within(dialog).getByLabelText('订单港口大仓')).toHaveTextContent('上海仓')
+    expect(within(dialog).getByLabelText('订单 SKU')).toHaveTextContent('土维艺起酥油 / 10kg/箱')
+    await user.type(within(dialog).getByLabelText('订单出货日期'), '2026-05-18')
+    await user.type(within(dialog).getByLabelText('订单吨数'), '8')
+    await user.type(within(dialog).getByLabelText('订单备注'), '临时加单')
     await user.click(screen.getByRole('button', { name: '保存订单' }))
 
     await waitFor(() => {
@@ -259,7 +322,8 @@ describe('OutboundRegistrationPage', () => {
 
     const customerContextBar = container.querySelector('.customer-context-bar')
     expect(customerContextBar).not.toBeNull()
-    expect(within(customerContextBar as HTMLElement).getByText('当前客户')).toBeInTheDocument()
+    expect(within(customerContextBar as HTMLElement).queryByText('当前客户')).not.toBeInTheDocument()
+    expect(customerContextBar?.querySelector('.customer-context-bar__title')).not.toBeInTheDocument()
     expect(within(customerContextBar as HTMLElement).getByText('订单记录')).toBeInTheDocument()
     const customerGroup = within(customerContextBar as HTMLElement).getByRole('group', { name: '客户' })
     expect(within(customerGroup).getByRole('button', { name: '塔斯汀' })).toHaveAttribute('aria-pressed', 'true')

@@ -1,7 +1,6 @@
 import { SegmentedControl } from './SegmentedControl'
 
 export function CustomerContextBar({
-  currentCustomerName,
   options,
   value,
   onChange,
@@ -16,11 +15,7 @@ export function CustomerContextBar({
   actions?: React.ReactNode
 }) {
   return (
-    <section className="customer-context-bar" aria-label="当前客户上下文">
-      <div className="customer-context-bar__title">
-        <span>当前客户</span>
-        <strong>{currentCustomerName || '未选择'}</strong>
-      </div>
+    <section className="customer-context-bar" aria-label="客户上下文">
       <SegmentedControl label="客户" value={value} options={options} onChange={onChange} />
       {facts.length ? (
         <div className="customer-context-bar__facts">

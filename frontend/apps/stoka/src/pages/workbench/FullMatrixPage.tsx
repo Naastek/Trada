@@ -3,7 +3,7 @@ import { AlertTriangle, ArrowRight, BarChart3, CalendarClock, ClipboardList, Ref
 import { requestErrorMessage, requestJson } from '../../api/client'
 import type { AppData } from '../../types'
 import { DrillDrawer } from '../../components/DrillDrawer'
-import { Button, ChoiceSelectField, DataTable, Field, MatrixTable, Page, PageActions, Panel, SegmentedControl, Stack } from '../../components/Primitives'
+import { Button, ChoiceSelectField, DataTable, Field, FormulaValue, MatrixTable, Page, PageActions, Panel, SegmentedControl, Stack } from '../../components/Primitives'
 import { EmptyState, ErrorState, Skeleton } from '../../components/states'
 import { useApi } from '../../hooks/useApi'
 import { DEFAULT_PLAN_MODEL, PLAN_MODEL_LABELS, type PlanModel } from '../../planModel'
@@ -332,6 +332,26 @@ function periodDateAccessibleLabel(period: FullMatrixPeriod) {
   return compactDateRange(period.start, period.end)
 }
 
+function periodHeaderAccessibleLabel(period: FullMatrixPeriod) {
+  return `${periodWeekLabel(period)} ${periodDateAccessibleLabel(period)}`
+}
+
+const fullMatrixFormula = {
+  period: '周期 = 当前筛选开始/结束日期按周或日颗粒度切分后生成。',
+  currentInventory: '当前库存 = 当前产品在该港口大仓的可用库存快照。',
+  highRisk: '高风险 = 当前筛选范围内状态为高风险或断供的产品 × 大仓组合数量。',
+  followRisk: '风险 = 当前筛选范围内需 30 天内跟进的产品 × 大仓组合数量。',
+  earliestStockout: '最早断货 = 当前筛选范围内最早出现负余量或补货缺口的日期。',
+  lowestBalance: '最低期末 = 当前筛选范围内所有周期期末余量的最小值。',
+  comboCount: '组合数 = 当前筛选范围内产品 × 港口大仓组合数量。',
+  opening: '期初库存 = 上周期期末余量；首周期取当前可用库存。',
+  order: '订单消耗 = 本周期已发布客户订单吨数合计。',
+  plan: '计划消耗 = 当前计划口径下未被订单接管的计划需求吨数。',
+  inbound: '入仓补充 = 本周期预计入仓可发货船期吨数合计。',
+  ending: '期末余量 = 期初库存 + 入仓补充 - 订单消耗 - 计划消耗。',
+  runway: '可撑天数 = max(0, 期末余量 / 日均消耗速率)，无消耗速率时显示 —。',
+}
+
 function cellContext(row: FullMatrixRow, cell: FullMatrixCell): FullMatrixContext {
   return {
     warehouseId: row.warehouseId,
@@ -586,8 +606,14 @@ export function FullMatrixPage({
                 待处理
               </span>
               <strong>
-                <span>{highRiskCount}</span><small>高风险</small>
-                <span>{followRiskCount}</span><small>风险</small>
+                <FormulaValue label="高风险" formula={fullMatrixFormula.highRisk}>
+                  <span>{highRiskCount}</span>
+                </FormulaValue>
+                <small>高风险</small>
+                <FormulaValue label="风险" formula={fullMatrixFormula.followRisk}>
+                  <span>{followRiskCount}</span>
+                </FormulaValue>
+                <small>风险</small>
               </strong>
               <em>高风险需优先 · 风险 30 天内跟进</em>
             </button>
@@ -602,7 +628,9 @@ export function FullMatrixPage({
                 最早断货
               </span>
               <strong>
-                <span>{summary.earliestStockoutDate ? shortDate(summary.earliestStockoutDate) : '—'}</span>
+                <FormulaValue label="最早断货" formula={fullMatrixFormula.earliestStockout}>
+                  <span>{summary.earliestStockoutDate ? shortDate(summary.earliestStockoutDate) : '—'}</span>
+                </FormulaValue>
                 <small>{daysUntilLabel(summary.earliestStockoutDate)}</small>
               </strong>
               <em>{earliestRiskRow ? `${earliestRiskRow.productName} · ${earliestRiskRow.warehouseName}` : '当前筛选范围内不断货'}</em>
@@ -618,7 +646,9 @@ export function FullMatrixPage({
                 最低期末
               </span>
               <strong>
-                <span>{summary.lowestProjectedBalanceQtyTon ? ton(summary.lowestProjectedBalanceQtyTon) : '—'}</span>
+                <FormulaValue label="最低期末" formula={fullMatrixFormula.lowestBalance}>
+                  <span>{summary.lowestProjectedBalanceQtyTon ? ton(summary.lowestProjectedBalanceQtyTon) : '—'}</span>
+                </FormulaValue>
                 <small>吨</small>
               </strong>
               <em>{lowestRow ? `${lowestRow.productName} · ${lowestRow.warehouseName}` : '暂无组合'}</em>
@@ -632,7 +662,15 @@ export function FullMatrixPage({
           >
             <span>范围</span>
             <strong>观察 {periodLabel} <i>组合 {summary.comboCount}</i></strong>
-            <small>{matrix.from && matrix.to ? `${shortDate(matrix.from)}-${shortDate(matrix.to)}` : '暂无日期'} · 口径 {matrix.planModelLabel ?? PLAN_MODEL_LABELS[planModel]}</small>
+            <small>
+              <FormulaValue label="观察周期" formula={fullMatrixFormula.period}>
+                {matrix.from && matrix.to ? `${shortDate(matrix.from)}-${shortDate(matrix.to)}` : '暂无日期'}
+              </FormulaValue>
+              {' · '}
+              <FormulaValue label="组合数" formula={fullMatrixFormula.comboCount}>
+                口径 {matrix.planModelLabel ?? PLAN_MODEL_LABELS[planModel]}
+              </FormulaValue>
+            </small>
           </button>
         </section>
 
@@ -716,22 +754,22 @@ export function FullMatrixPage({
             <MatrixTable wrapClassName="full-matrix-scroll" tableClassName="full-matrix-table" ariaLabel="全盘透视矩阵">
               <thead>
                 <tr>
-                  <th className="full-matrix-sticky full-matrix-sticky--identity" rowSpan={3}>大仓 · 产品</th>
-                  {periods.map((period) => (
-                    <th className="full-matrix-period-week" key={period.key} scope="col">
-                      <span className="full-matrix-week-badge">{periodWeekLabel(period)}</span>
-                    </th>
-                  ))}
-                </tr>
-                <tr>
+                  <th className="full-matrix-sticky full-matrix-sticky--identity" rowSpan={2}>大仓 · 产品</th>
                   {periods.map((period) => (
                     <th
-                      aria-label={periodDateAccessibleLabel(period)}
-                      className="full-matrix-period-date"
-                      key={`${period.key}-date`}
+                      aria-label={periodHeaderAccessibleLabel(period)}
+                      className="full-matrix-period-heading"
+                      key={period.key}
                       scope="col"
                     >
-                      <span className="full-matrix-period-date-label">{periodDateLabel(period)}</span>
+                      <span className="full-matrix-period-heading__line">
+                        <FormulaValue label="周期" formula={fullMatrixFormula.period}>
+                          <span className="full-matrix-week-badge">{periodWeekLabel(period)}</span>
+                        </FormulaValue>
+                        <FormulaValue label="日期范围" formula={fullMatrixFormula.period}>
+                          <span className="full-matrix-period-date-label">{periodDateLabel(period)}</span>
+                        </FormulaValue>
+                      </span>
                     </th>
                   ))}
                 </tr>
@@ -758,7 +796,9 @@ export function FullMatrixPage({
                       </strong>
                       <span className="full-matrix-dimension__product">
                         <span>{row.productName}</span>
-                        <span className="full-matrix-dimension__stock">{ton(row.currentInventoryQtyTon)}吨</span>
+                        <FormulaValue label="当前库存" formula={fullMatrixFormula.currentInventory} className="full-matrix-dimension__stock">
+                          {ton(row.currentInventoryQtyTon)}吨
+                        </FormulaValue>
                       </span>
                     </th>
                     {periods.map((period) => {
@@ -791,28 +831,44 @@ export function FullMatrixPage({
                           >
                             <span className="full-matrix-cell__headline">
                               <strong className="full-matrix-cell__value">
-                                {ton(cell.openingBalanceQtyTon)}{' '}
-                                <span className="full-matrix-cell__unit">吨</span>
+                                <FormulaValue label="期初库存" formula={fullMatrixFormula.opening}>
+                                  {ton(cell.openingBalanceQtyTon)}{' '}
+                                  <span className="full-matrix-cell__unit">吨</span>
+                                </FormulaValue>
                               </strong>
                               <span className="full-matrix-cell__label">期初</span>
                             </span>
                             <span className="full-matrix-cell__rows">
-                              <span className="full-matrix-cell__row full-matrix-cell__row--out"><span>订单</span><span>{signedConsumption(cell.customerOrderQtyTon)}</span></span>
-                              <span className="full-matrix-cell__row full-matrix-cell__row--out"><span>计划</span><span>{signedConsumption(cell.uncoveredPlannedQtyTon)}</span></span>
+                              <span className="full-matrix-cell__row full-matrix-cell__row--out">
+                                <span>订单</span>
+                                <FormulaValue label="订单消耗" formula={fullMatrixFormula.order}>
+                                  <span>{signedConsumption(cell.customerOrderQtyTon)}</span>
+                                </FormulaValue>
+                              </span>
+                              <span className="full-matrix-cell__row full-matrix-cell__row--out">
+                                <span>计划</span>
+                                <FormulaValue label="计划消耗" formula={fullMatrixFormula.plan}>
+                                  <span>{signedConsumption(cell.uncoveredPlannedQtyTon)}</span>
+                                </FormulaValue>
+                              </span>
                               <span className="full-matrix-cell__row">
                                 <span>入仓</span>
-                                <span className="full-matrix-cell__num--in">{signedInbound(cell.inboundQtyTon)}</span>
+                                <FormulaValue label="入仓补充" formula={fullMatrixFormula.inbound} className="full-matrix-cell__num--in">
+                                  <span>{signedInbound(cell.inboundQtyTon)}</span>
+                                </FormulaValue>
                               </span>
                               <span className="full-matrix-cell__row">
                                 <span>期末</span>
-                                <span className={balanceQty < 0 ? 'full-matrix-cell__num--neg' : undefined}>
-                                  {ton(cell.projectedBalanceQtyTon)}
+                                <FormulaValue label="期末余量" formula={fullMatrixFormula.ending} className={balanceQty < 0 ? 'full-matrix-cell__num--neg' : undefined}>
+                                  <span>{ton(cell.projectedBalanceQtyTon)}</span>
                                   <i aria-label={balanceDelta.label}>{balanceDelta.icon}</i>
-                                </span>
+                                </FormulaValue>
                               </span>
                             </span>
                             <span className="full-matrix-cell__footer">
-                              <span className="full-matrix-cell__runway"><i aria-hidden="true" />可撑 {runwayText(cell.runwayDays)}</span>
+                              <FormulaValue label="可撑天数" formula={fullMatrixFormula.runway} className="full-matrix-cell__runway">
+                                <i aria-hidden="true" />可撑 {runwayText(cell.runwayDays)}
+                              </FormulaValue>
                               {cell.intraPeriodStockoutDate ? (
                                 <span className="full-matrix-cell__stockout">{stockoutLabel}</span>
                               ) : null}

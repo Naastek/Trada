@@ -82,10 +82,15 @@ describe('Stoka form layout', () => {
   })
 
   it('animates floating help bubbles and segmented-control tooltips with shared motion', () => {
+    expect(appStyles).toContain('--trada-z-top-layer: 2147483000;')
     expect(appStyles).toContain('.info-popover__bubble {')
+    expect(appStyles).toContain('z-index: var(--trada-z-tooltip, 2147483000);')
     expect(appStyles).toContain('animation: trada-motion-tooltip-enter var(--trada-motion-duration-fast)')
     expect(appStyles).toContain('.segmented-control__tooltip {')
     expect(appStyles).toContain('transform-origin: top center;')
+    expect(appStyles).toContain('.formula-value__bubble--layer')
+    expect(appStyles).toContain('z-index: var(--trada-z-popover, 2147483000);')
+    expect(appStyles).not.toContain('border-bottom: 1px dotted color-mix(in srgb, currentColor 38%, transparent);')
   })
 
   it('keeps modal backdrop markup inside the Modal component', () => {

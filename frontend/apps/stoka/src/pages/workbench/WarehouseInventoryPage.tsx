@@ -4,7 +4,7 @@ import { WarehouseInventoryOverview, WarehouseInventoryPoolRow, WarehouseInvento
 import { requestErrorMessage, requestJson } from '../../api/client'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
 import { displayDate, todayLocalDate, ton } from '../../utils/format'
-import { Button, DataTable, Field, FilterGrid, FormSummary, Message, Page, Panel, SegmentedControl, SelectField, Stack } from '../../components/Primitives'
+import { Button, DataTable, Field, FilterGrid, FormSummary, FormulaValue, Message, Page, Panel, SegmentedControl, SelectField, Stack } from '../../components/Primitives'
 
 type RiskFilter = 'all' | 'critical' | 'warning' | 'actionable'
 type VisualRiskTone = 'covered' | 'warning' | 'critical' | 'neutral'
@@ -74,6 +74,15 @@ function riskSort<T extends WarehouseInventoryPoolRow | WarehouseInventoryRow>(l
 
 function customerList(row: WarehouseInventoryRow) {
   return row.acceptedCustomers.map((customer) => customer.customerName).join(' / ') || '-'
+}
+
+const warehouseInventoryFormula = {
+  currentShortageCount: '当前缺口池 = 当前日期已经缺货的仓库 × 产品系列池数量。',
+  currentShortageQty: '当前缺口吨数 = 当前日期所有缺口产品池的缺口吨数求和。',
+  futureShortageCount: '未来缺口池 = 预测窗口内将出现缺口的仓库 × 产品系列池数量。',
+  futureShortageQty: '未来缺口吨数 = 预测窗口内所有未来缺口吨数求和。',
+  earliestShortage: '最早缺货日 = 当前筛选范围内最早出现缺口的日期。',
+  affectedCustomers: '影响客户数 = 供应和备选覆盖后仍有缺口的客户去重数量。',
 }
 
 function demandCustomerList(row: WarehouseInventoryRow) {
@@ -218,8 +227,16 @@ export function WarehouseInventoryPage({ planModel = DEFAULT_PLAN_MODEL }: { pla
             }}
           >
             <span>当前缺口池</span>
-            <strong>{summary.currentShortageCount}</strong>
-            <small>{ton(summary.currentShortageQtyTon)} 吨待补</small>
+            <strong>
+              <FormulaValue label="当前缺口池" formula={warehouseInventoryFormula.currentShortageCount}>
+                {summary.currentShortageCount}
+              </FormulaValue>
+            </strong>
+            <small>
+              <FormulaValue label="当前缺口吨数" formula={warehouseInventoryFormula.currentShortageQty}>
+                {ton(summary.currentShortageQtyTon)} 吨待补
+              </FormulaValue>
+            </small>
           </button>
           <button
             className={cardToneClass('coverage-summary-card', futureSummaryTone)}
@@ -230,8 +247,16 @@ export function WarehouseInventoryPage({ planModel = DEFAULT_PLAN_MODEL }: { pla
             }}
           >
             <span>未来缺口池</span>
-            <strong>{summary.futureShortageCount}</strong>
-            <small>{ton(summary.futureShortageQtyTon)} 吨窗口缺口</small>
+            <strong>
+              <FormulaValue label="未来缺口池" formula={warehouseInventoryFormula.futureShortageCount}>
+                {summary.futureShortageCount}
+              </FormulaValue>
+            </strong>
+            <small>
+              <FormulaValue label="未来缺口吨数" formula={warehouseInventoryFormula.futureShortageQty}>
+                {ton(summary.futureShortageQtyTon)} 吨窗口缺口
+              </FormulaValue>
+            </small>
           </button>
           <button
             className={cardToneClass('coverage-summary-card', nearestShortageTone)}
@@ -242,7 +267,11 @@ export function WarehouseInventoryPage({ planModel = DEFAULT_PLAN_MODEL }: { pla
             }}
           >
             <span>最早缺货日</span>
-            <strong>{summary.earliestShortageDate ? displayDate(summary.earliestShortageDate) : '不断货'}</strong>
+            <strong>
+              <FormulaValue label="最早缺货日" formula={warehouseInventoryFormula.earliestShortage}>
+                {summary.earliestShortageDate ? displayDate(summary.earliestShortageDate) : '不断货'}
+              </FormulaValue>
+            </strong>
             <small>按仓库 + 产品系列池统计</small>
           </button>
           <button
@@ -254,7 +283,11 @@ export function WarehouseInventoryPage({ planModel = DEFAULT_PLAN_MODEL }: { pla
             }}
           >
             <span>影响客户数</span>
-            <strong>{summary.affectedCustomerCount}</strong>
+            <strong>
+              <FormulaValue label="影响客户数" formula={warehouseInventoryFormula.affectedCustomers}>
+                {summary.affectedCustomerCount}
+              </FormulaValue>
+            </strong>
             <small>供应和备选覆盖后仍有缺口</small>
           </button>
         </div>

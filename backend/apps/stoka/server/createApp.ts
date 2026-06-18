@@ -28,6 +28,7 @@ import { createBusinessCalendarRoutes } from './modules/businessCalendar/busines
 import { createCalculationRoutes } from './modules/calculation/calculationRoutes.js'
 import { createCoverageRoutes } from './modules/coverage/coverageRoutes.js'
 import { createActualPickupRoutes } from './modules/actualPickup/actualPickupRoutes.js'
+import { createPlanOrderComparisonRoutes } from './modules/planOrderComparison/planOrderComparisonRoutes.js'
 import { createInspectionRoutes } from './modules/inspection/inspectionRoutes.js'
 import { createWarehouseInventoryRoutes } from './modules/warehouseInventory/warehouseInventoryRoutes.js'
 import { createBackupRoutes } from './modules/backup/backupRoutes.js'
@@ -239,6 +240,7 @@ export function createApp(options: CreateAppOptions = {}) {
   app.use('/api', createCoverageRoutes())
   app.use('/api', createWarehouseInventoryRoutes())
   app.use('/api', createActualPickupRoutes())
+  app.use('/api', createPlanOrderComparisonRoutes())
   app.use('/api', createInspectionRoutes())
   app.use('/api', createBackupRoutes())
   app.use('/api', createOperationLogRoutes())

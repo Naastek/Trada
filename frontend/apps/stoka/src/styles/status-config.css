@@ -122,12 +122,85 @@
   gap: var(--panel-gap);
 }
 
+.plan-entry-modal {
+  width: min(1120px, 100%);
+}
+
+.plan-entry-layout--modal {
+  grid-template-columns: minmax(0, 1fr) minmax(340px, 0.82fr);
+}
+
 .plan-entry-form-pane,
 .plan-entry-side-pane {
   min-width: 0;
   display: grid;
   align-content: start;
   gap: var(--panel-gap);
+}
+
+.plan-split-summary {
+  min-width: 180px;
+  display: grid;
+  gap: 3px;
+}
+
+.plan-split-summary strong {
+  color: var(--color-heading);
+  font-size: 13px;
+  line-height: 1.2;
+}
+
+.plan-split-summary span {
+  color: var(--color-text-muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.plan-order-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0 12px;
+}
+
+.plan-order-summary span {
+  min-height: 30px;
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 10px;
+  border: 1px solid var(--color-border-panel);
+  border-radius: 8px;
+  background: var(--color-surface-alt);
+  color: var(--color-text);
+  font-size: 13px;
+  line-height: 1.25;
+}
+
+.plan-order-period-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.plan-order-period-button small {
+  display: block;
+  margin-left: 2px;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.inline-error {
+  margin: 8px 0;
+  color: var(--color-danger);
+  font-size: 13px;
 }
 
 code {
@@ -160,7 +233,7 @@ code {
 
 .customer-center-layout {
   display: grid;
-  grid-template-columns: minmax(280px, 320px) minmax(0, 1fr);
+  grid-template-columns: minmax(320px, 360px) minmax(0, 1fr);
   gap: var(--panel-gap);
   align-content: start;
   align-items: start;
@@ -226,9 +299,9 @@ code {
 
 .customer-list-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   border: 1px solid transparent;
   border-radius: var(--radius);
   background: transparent;
@@ -244,11 +317,11 @@ code {
 .customer-list-row__main {
   min-width: 0;
   width: 100%;
-  min-height: 50px;
+  min-height: 46px;
   display: grid;
-  grid-template-columns: 30px minmax(0, 1fr) auto;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
   border: 0;
   border-radius: var(--radius);
   padding: 7px 9px;
@@ -258,8 +331,8 @@ code {
 }
 
 .customer-list-row__avatar {
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
   display: inline-grid;
   place-items: center;
   border-radius: var(--radius-sm);
@@ -289,7 +362,6 @@ code {
   white-space: nowrap;
 }
 
-.customer-list-row__copy small,
 .customer-list-row__sku-count {
   color: var(--color-text-muted);
   font-family: var(--font-mono);
@@ -303,7 +375,8 @@ code {
 }
 
 .customer-list-row .table-actions {
-  padding-right: 6px;
+  justify-content: flex-end;
+  padding: 0 9px 7px;
 }
 
 .customer-product-family {
@@ -547,10 +620,43 @@ code {
 
 .app-settings-layout {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
   gap: var(--panel-gap);
   max-width: 1180px;
+}
+
+.app-settings-layout--dashboard {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.settings-dashboard-group {
+  min-width: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.settings-dashboard-group__header {
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+}
+
+.settings-dashboard-group__header h2 {
+  margin: 0;
+  color: var(--color-heading);
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.settings-dashboard-group__body {
+  min-width: 0;
+  display: grid;
+  gap: var(--panel-gap);
+}
+
+.settings-dashboard-group__body--split {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .settings-section {

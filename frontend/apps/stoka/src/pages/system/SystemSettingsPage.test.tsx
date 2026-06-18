@@ -60,9 +60,12 @@ function renderSettings() {
 }
 
 describe('SystemSettingsPage', () => {
-  it('uses the design-system settings grid order with full-width admin sections', () => {
+  it('groups settings into preference admin and guide sections', () => {
     const { container } = renderSettings()
 
+    expect(screen.getByRole('heading', { name: '个人偏好' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '管理员维护' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '帮助指南' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '客户偏好' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '界面偏好' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '业务参数' })).toBeInTheDocument()
@@ -72,14 +75,12 @@ describe('SystemSettingsPage', () => {
     const layout = container.querySelector('.app-settings-layout')
     expect(layout).toHaveClass('app-settings-layout--dashboard')
     expect(Array.from(layout?.children ?? []).map((node) => (node as HTMLElement).dataset.settingsSection)).toEqual([
-      'customer',
-      'interface',
-      'parameters',
-      'backup',
+      'preferences',
+      'admin',
       'guide',
     ])
-    expect(container.querySelector('[data-settings-section="parameters"]')).toHaveClass('settings-section--wide')
-    expect(container.querySelector('[data-settings-section="backup"]')).toHaveClass('settings-section--wide')
-    expect(settingsStyles).toMatch(/\.app-settings-layout\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);/s)
+    expect(container.querySelector('[data-settings-section="preferences"]')).toHaveClass('settings-dashboard-group')
+    expect(container.querySelector('[data-settings-section="admin"]')).toHaveClass('settings-dashboard-group')
+    expect(settingsStyles).toMatch(/\.app-settings-layout--dashboard\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/s)
   })
 })

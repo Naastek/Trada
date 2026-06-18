@@ -471,8 +471,8 @@ describe('App account management', () => {
     expect(planCellButton).toHaveTextContent('300')
     expect(within(matrix).getAllByText('期末').length).toBeGreaterThan(0)
     expect(within(matrix).getAllByText('-100').length).toBeGreaterThan(0)
-    expect(within(matrix).getByRole('columnheader', { name: 'W25' })).toBeInTheDocument()
-    expect(within(matrix).getByRole('columnheader', { name: '26/06/15-26/06/21' })).toBeInTheDocument()
+    expect(within(matrix).getByRole('columnheader', { name: 'W25 26/06/15-26/06/21' })).toBeInTheDocument()
+    expect(within(matrix).queryByRole('columnheader', { name: 'W25' })).not.toBeInTheDocument()
 
     await userEvent.click(planCellButton)
 
@@ -2228,12 +2228,13 @@ describe('App account management', () => {
     expect(await screen.findByRole('heading', { level: 1, name: '计划录入' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '操作客户' })).not.toBeInTheDocument()
     const customerContextBar = container.querySelector('.customer-context-bar')
-    const planEntryPanel = screen.getByRole('heading', { level: 2, name: '新增计划' }).closest('section')
+    const headerActions = container.querySelector('.workspace-header .page-actions')
 
     expect(customerContextBar).not.toBeNull()
-    expect(planEntryPanel).not.toBeNull()
     expect(within(customerContextBar as HTMLElement).queryByRole('button', { name: /管理分摊模板/ })).not.toBeInTheDocument()
-    expect(within(planEntryPanel as HTMLElement).getByRole('button', { name: /管理分摊模板/ })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { level: 2, name: '新增计划' })).not.toBeInTheDocument()
+    expect(headerActions).not.toBeNull()
+    expect(within(headerActions as HTMLElement).getByRole('button', { name: /管理分摊模板/ })).toBeInTheDocument()
   })
 
   it('explains customer plan product as the preferred SKU with accepted substitute coverage', async () => {
@@ -2360,6 +2361,8 @@ describe('App account management', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { level: 1, name: '计划录入' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '新增计划' }))
+    expect(screen.getByRole('dialog', { name: '新增计划' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '选择需求首选 SKU' })).toBeInTheDocument()
     expect(screen.getByText(/当前客户供应优先级：主要产品 土维艺起酥油，备选产品 紫维艺起酥油/)).toBeInTheDocument()
     expect(screen.getByText(/不足时按该顺序使用备选产品库存/)).toBeInTheDocument()
@@ -2370,6 +2373,7 @@ describe('App account management', () => {
     expect(screen.getByText('当前客户未为此主要产品指定备选产品，计算只使用主要产品库存。')).toBeInTheDocument()
 
     await userEvent.click(screen.getByLabelText('编辑计划'))
+    expect(screen.getByRole('dialog', { name: '编辑计划' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '编辑需求首选 SKU' })).toBeInTheDocument()
   })
 
@@ -2487,10 +2491,12 @@ describe('App account management', () => {
     expect(isBefore(selectedProductsHeading, substitutionHeading)).toBe(true)
 
     const customerList = screen.getByRole('list', { name: '客户列表' })
-    expect(within(customerList).getByRole('button', { name: '塔斯汀 CUST-001 1 SKU' })).toBeInTheDocument()
-    expect(within(customerList).getByRole('button', { name: '正新鸡排 CUST-002 1 SKU' })).toBeInTheDocument()
+    expect(within(customerList).getByRole('button', { name: '塔斯汀 1 SKU' })).toBeInTheDocument()
+    expect(within(customerList).getByRole('button', { name: '正新鸡排 1 SKU' })).toBeInTheDocument()
+    expect(within(customerList).queryByText('CUST-001')).not.toBeInTheDocument()
+    expect(within(customerList).queryByText('CUST-002')).not.toBeInTheDocument()
 
-    await userEvent.click(within(customerList).getByRole('button', { name: '正新鸡排 CUST-002 1 SKU' }))
+    await userEvent.click(within(customerList).getByRole('button', { name: '正新鸡排 1 SKU' }))
 
     expect(await screen.findByRole('heading', { name: '正新鸡排 供应产品' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '正新鸡排 分摊模板' })).toBeInTheDocument()

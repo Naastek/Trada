@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyData, type AppData } from '../../types'
-import { downloadXlsx } from '../../api/client'
+import { downloadXlsx, requestJson } from '../../api/client'
 import { DemandPage } from './DemandPage'
 
 vi.mock('../../api/client', async (importOriginal) => {
@@ -11,8 +11,49 @@ vi.mock('../../api/client', async (importOriginal) => {
   return {
     ...actual,
     downloadXlsx: vi.fn(async () => undefined),
+    requestJson: vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/plan-order-comparison')) return planOrderComparisonResponse
+      return actual.requestJson(url, init)
+    }),
   }
 })
+
+const planOrderComparisonResponse = {
+  customerId: 'CUST-001',
+  from: '2026-05-01',
+  to: '2026-05-31',
+  grain: 'week',
+  planModel: 'iso_week_linear',
+  planModelLabel: '周线性',
+  summary: {
+    plannedQtyTon: '50.000',
+    orderQtyTon: '12.000',
+    varianceQtyTon: '-38.000',
+    fillRatePct: 24,
+    rowCount: 1,
+  },
+  periods: [{ key: '2026-05-04', label: 'W19 05-04~05-10', start: '2026-05-04', end: '2026-05-10' }],
+  rows: [
+    {
+      productId: 'SKU-001',
+      productName: '土维艺起酥油',
+      warehouseId: 'WH-001',
+      warehouseName: '上海仓',
+      cells: {
+        '2026-05-04': {
+          plannedQtyTon: '50.000',
+          orderQtyTon: '12.000',
+          varianceQtyTon: '-38.000',
+          fillRatePct: 24,
+          uncoveredPlannedQtyTon: '38.000',
+          status: 'under_ordered',
+          orderCount: 1,
+          planCount: 1,
+        },
+      },
+    },
+  ],
+}
 
 const data: AppData = {
   ...emptyData,
@@ -144,23 +185,45 @@ const data: AppData = {
 describe('DemandPage template workflow UI', () => {
   afterEach(() => {
     vi.mocked(downloadXlsx).mockClear()
+    vi.mocked(requestJson).mockClear()
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
     vi.useRealTimers()
   })
 
-  it('defaults the new customer plan period to the full current month', () => {
+  it('shows plan-order comparison for the active customer and current plan model', async () => {
+    render(<DemandPage data={data} reload={vi.fn(async () => undefined)} planModel="daily_linear" />)
+
+    expect(await screen.findByRole('heading', { name: '计划 vs 订单' })).toBeInTheDocument()
+    expect(screen.getByText('计划 50 吨')).toBeInTheDocument()
+    expect(screen.getByText('订单 12 吨')).toBeInTheDocument()
+    expect(screen.getByText('叫货率 24%')).toBeInTheDocument()
+    expect(screen.getByText('差异 -38 吨')).toBeInTheDocument()
+    expect(vi.mocked(requestJson)).toHaveBeenCalledWith(
+      expect.stringContaining('/api/plan-order-comparison?'),
+    )
+    expect(vi.mocked(requestJson)).toHaveBeenCalledWith(
+      expect.stringContaining('customerId=CUST-001'),
+    )
+    expect(vi.mocked(requestJson)).toHaveBeenCalledWith(
+      expect.stringContaining('planModel=daily_linear'),
+    )
+  })
+
+  it('defaults the new customer plan period to the full current month', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-02-15T12:00:00+08:00'))
 
     render(<DemandPage data={data} reload={vi.fn(async () => undefined)} />)
+    fireEvent.click(screen.getByRole('button', { name: '新增计划' }))
 
     expect(screen.getByLabelText('计划开始')).toHaveValue('2026-02-01')
     expect(screen.getByLabelText('计划结束')).toHaveValue('2026-02-28')
   })
 
-  it('gives the new plan preferred SKU selector enough width for the selected SKU label', () => {
+  it('gives the new plan preferred SKU selector enough width for the selected SKU label', async () => {
     render(<DemandPage data={data} reload={vi.fn(async () => undefined)} />)
+    await userEvent.click(screen.getByRole('button', { name: '新增计划' }))
 
     const skuTrigger = screen.getByRole('button', { name: '选择需求首选 SKU' })
 
@@ -196,16 +259,18 @@ describe('DemandPage template workflow UI', () => {
     const { container } = render(<DemandPage data={data} reload={vi.fn(async () => undefined)} />)
 
     expect(container.querySelector('.eyebrow')).not.toBeInTheDocument()
-    expect(container.querySelector('.plan-entry-layout')).not.toBeNull()
-    expect(container.querySelector('.plan-entry-form-pane')).not.toBeNull()
-    expect(container.querySelector('.plan-entry-side-pane')).not.toBeNull()
-    expect(container.querySelector('.workspace-header .page-actions')).not.toBeInTheDocument()
+    expect(container.querySelector('.plan-entry-layout')).not.toBeInTheDocument()
+    const headerActions = container.querySelector('.workspace-header .page-actions')
+    expect(headerActions).not.toBeNull()
+    expect(within(headerActions as HTMLElement).getByRole('button', { name: '管理分摊模板' })).toBeInTheDocument()
+    expect(within(headerActions as HTMLElement).getByRole('button', { name: '新增计划' })).toHaveClass('primary-button')
     expect(screen.queryByRole('heading', { name: '操作客户' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '实际提货' })).not.toBeInTheDocument()
 
     const customerContextBar = container.querySelector('.customer-context-bar')
     expect(customerContextBar).not.toBeNull()
-    expect(within(customerContextBar as HTMLElement).getByText('当前客户')).toBeInTheDocument()
+    expect(within(customerContextBar as HTMLElement).queryByText('当前客户')).not.toBeInTheDocument()
+    expect(customerContextBar?.querySelector('.customer-context-bar__title')).not.toBeInTheDocument()
     expect(within(customerContextBar as HTMLElement).getByText('分摊模板')).toBeInTheDocument()
     expect(within(customerContextBar as HTMLElement).getByText('1 个')).toBeInTheDocument()
     const customerGroup = within(customerContextBar as HTMLElement).getByRole('group', { name: '客户' })
@@ -213,13 +278,20 @@ describe('DemandPage template workflow UI', () => {
     expect(within(customerGroup).getByRole('button', { name: '正新鸡排' })).toHaveAttribute('aria-pressed', 'false')
     expect(screen.queryByRole('combobox', { name: '客户' })).not.toBeInTheDocument()
 
-    const planPanel = screen.getByRole('heading', { name: '新增计划' }).closest('section')
-    expect(planPanel).not.toBeNull()
-    expect(within(planPanel as HTMLElement).queryByRole('button', { name: '下载分摊模板' })).not.toBeInTheDocument()
-    expect(within(planPanel as HTMLElement).queryByRole('button', { name: '上传分摊模板' })).not.toBeInTheDocument()
-    expect(within(planPanel as HTMLElement).queryByRole('button', { name: '平均分摊' })).not.toBeInTheDocument()
-    expect(within(planPanel as HTMLElement).queryByRole('button', { name: '模板分摊' })).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '管理分摊模板' }))
+    expect(screen.getByRole('heading', { name: '已保存计划' })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: '新增计划' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '大仓拆分' })).not.toBeInTheDocument()
+
+    await user.click(within(headerActions as HTMLElement).getByRole('button', { name: '新增计划' }))
+    const createDialog = screen.getByRole('dialog', { name: '新增计划' })
+    expect(within(createDialog).getByText('大仓拆分')).toBeInTheDocument()
+    expect(within(createDialog).queryByRole('button', { name: '下载分摊模板' })).not.toBeInTheDocument()
+    expect(within(createDialog).queryByRole('button', { name: '上传分摊模板' })).not.toBeInTheDocument()
+    expect(within(createDialog).queryByRole('button', { name: '平均分摊' })).not.toBeInTheDocument()
+    expect(within(createDialog).queryByRole('button', { name: '模板分摊' })).not.toBeInTheDocument()
+    await user.click(within(createDialog).getByRole('button', { name: '关闭弹窗' }))
+
+    await user.click(within(headerActions as HTMLElement).getByRole('button', { name: '管理分摊模板' }))
     expect(screen.getByRole('dialog', { name: '分摊模板管理' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '下载模板' }))
     expect(vi.mocked(downloadXlsx)).toHaveBeenCalledWith(
@@ -230,7 +302,8 @@ describe('DemandPage template workflow UI', () => {
 
     expect(screen.getByText('2026/05/01 至 2026/05/31')).toBeInTheDocument()
     expect(screen.queryByText('2026/06/01 至 2026/06/30')).not.toBeInTheDocument()
-    expect(container.querySelectorAll('.split-detail-chip')).toHaveLength(2)
+    expect(screen.getByText(/2 个大仓/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '查看明细' })).toBeInTheDocument()
 
     await user.click(within(customerGroup).getByRole('button', { name: '正新鸡排' }))
 
@@ -263,6 +336,7 @@ describe('DemandPage template workflow UI', () => {
     const reload = vi.fn(async () => undefined)
     const { container } = render(<DemandPage data={data} reload={reload} />)
 
+    await user.click(screen.getByRole('button', { name: '新增计划' }))
     await user.type(screen.getByLabelText('计划总量吨'), '10')
     await user.type(screen.getByLabelText('上海仓拆分吨数'), '6')
     await user.type(screen.getByLabelText('广州仓拆分吨数'), '4')
@@ -324,10 +398,11 @@ describe('DemandPage template workflow UI', () => {
     const user = userEvent.setup()
     render(<DemandPage data={data} reload={vi.fn(async () => undefined)} />)
 
+    await user.click(screen.getByRole('button', { name: '新增计划' }))
     await user.type(screen.getByLabelText('计划总量吨'), '10')
     await user.click(screen.getByRole('button', { name: '选择分摊模板' }))
     await user.click(await screen.findByRole('option', { name: '默认模板' }))
-    const splitPanel = screen.getByRole('heading', { name: '大仓拆分' }).closest('section') as HTMLElement
+    const splitPanel = screen.getByText('大仓拆分').closest('section') as HTMLElement
 
     await waitFor(() => {
       expect(within(within(splitPanel).getByRole('row', { name: /上海仓/ })).getByRole('spinbutton')).toHaveValue(6)
@@ -336,7 +411,7 @@ describe('DemandPage template workflow UI', () => {
     expect(screen.queryByRole('button', { name: '模板分摊' })).not.toBeInTheDocument()
   })
 
-  it('shows directed substitute SKUs even when they are not customer supply products', () => {
+  it('shows directed substitute SKUs even when they are not customer supply products', async () => {
     const substituteData: AppData = {
       ...data,
       products: [
@@ -362,6 +437,7 @@ describe('DemandPage template workflow UI', () => {
     }
 
     render(<DemandPage data={substituteData} reload={vi.fn(async () => undefined)} />)
+    await userEvent.click(screen.getByRole('button', { name: '新增计划' }))
 
     expect(screen.getByText(/备选产品 紫维艺起酥油/)).toBeInTheDocument()
   })
@@ -378,10 +454,11 @@ describe('DemandPage template workflow UI', () => {
     }
     render(<DemandPage data={fractionalBoxData} reload={vi.fn(async () => undefined)} />)
 
+    await user.click(screen.getByRole('button', { name: '新增计划' }))
     await user.click(screen.getByRole('button', { name: '选择分摊模板' }))
     await user.click(await screen.findByRole('option', { name: '默认模板' }))
     await user.type(screen.getByLabelText('计划总量吨'), '10')
-    const splitPanel = screen.getByRole('heading', { name: '大仓拆分' }).closest('section') as HTMLElement
+    const splitPanel = screen.getByText('大仓拆分').closest('section') as HTMLElement
 
     expect(screen.getByLabelText('计划总量吨')).toHaveValue(10)
     await waitFor(() => {
@@ -394,10 +471,11 @@ describe('DemandPage template workflow UI', () => {
     const user = userEvent.setup()
     render(<DemandPage data={data} reload={vi.fn(async () => undefined)} />)
 
+    await user.click(screen.getByRole('button', { name: '新增计划' }))
     await user.type(screen.getByLabelText('计划总量吨'), '0.175')
     await user.click(screen.getByRole('button', { name: '选择分摊模板' }))
     await user.click(await screen.findByRole('option', { name: '默认模板' }))
-    const splitPanel = screen.getByRole('heading', { name: '大仓拆分' }).closest('section') as HTMLElement
+    const splitPanel = screen.getByText('大仓拆分').closest('section') as HTMLElement
 
     await waitFor(() => {
       expect(screen.getByLabelText('计划总量吨')).toHaveValue(0.18)
@@ -458,6 +536,7 @@ describe('DemandPage template workflow UI', () => {
     render(<DemandPage data={data} reload={reload} />)
 
     await user.click(screen.getByRole('button', { name: '编辑计划' }))
+    expect(screen.getByRole('dialog', { name: '编辑计划' })).toBeInTheDocument()
     await user.clear(screen.getByLabelText('编辑计划开始'))
     await user.type(screen.getByLabelText('编辑计划开始'), '2026-05-03')
     await user.clear(screen.getByLabelText('编辑计划结束'))
