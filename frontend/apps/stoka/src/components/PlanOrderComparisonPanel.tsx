@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, ChevronRight } from 'lucide-react'
+import { createPortal } from 'react-dom'
+import { ChevronRight } from 'lucide-react'
 import { requestJson } from '../api/client'
 import { DEFAULT_PLAN_MODEL, PLAN_MODEL_LABELS, type PlanModel } from '../planModel'
 import type { Customer, Product, WarehouseRow } from '../types'
 import { displayDate, displayDateRange, todayLocalDate, ton } from '../utils/format'
 import { DataTable, Field, FilterGrid, Panel, SegmentedControl, SelectField } from './Primitives'
+import { useFloatingLayerPosition } from './floatingLayer'
 
 type PlanOrderComparisonSummary = {
   plannedQtyTon: string
@@ -96,7 +98,7 @@ const DAY_MS = 86_400_000
 const GRAIN_OPTIONS: Array<{ value: PlanOrderComparisonGrain; label: string; description: string }> = [
   { value: 'day', label: '日', description: '每日一列，适合日线性口径和短周期核对。' },
   { value: 'week', label: '周', description: 'ISO 自然周一列，适合周线性口径。' },
-  { value: 'month', label: '月', description: '自然月一列，适合月初备齐口径和跨月范围。' },
+  { value: 'month', label: '月', description: '自然月一列，适合月线性口径和跨月范围。' },
 ]
 
 const GRAIN_LABELS: Record<PlanOrderComparisonGrain, string> = {
@@ -122,6 +124,8 @@ const STATUS_TONES: Record<PlanOrderComparisonStatus, string> = {
   unplanned_order: 'pending',
   empty: 'inactive',
 }
+
+const ORDER_DETAIL_POPOVER_ID = 'plan-order-order-detail-popover'
 
 function productOptionLabel(product: Product) {
   return `${product.product_name}${product.product_code ? ` / ${product.product_code}` : ''}${product.specification ? ` / ${product.specification}` : ''}`
@@ -232,9 +236,19 @@ export function PlanOrderComparisonPanel({
   const [comparison, setComparison] = useState<PlanOrderComparisonResponse | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [selectedDetailRowId, setSelectedDetailRowId] = useState<string | null>(null)
+  const [activeDetailRowId, setActiveDetailRowId] = useState<string | null>(null)
   const previousPlanModelRef = useRef(planModel)
+  const detailAnchorRef = useRef<HTMLButtonElement | null>(null)
+  const detailPopoverRef = useRef<HTMLDivElement | null>(null)
+  const detailCloseTimerRef = useRef<number | null>(null)
   const effectiveGrain = fallbackGrainForRange(grain, from, to)
+  const detailFloating = useFloatingLayerPosition(Boolean(activeDetailRowId), detailAnchorRef, detailPopoverRef, {
+    fallbackHeight: 220,
+    fallbackWidth: 360,
+    gap: 8,
+    margin: 12,
+    placement: 'right',
+  })
 
   const customerOptions = useMemo(
     () => customers.map((customer) => ({ value: customer.id, label: customerOptionLabel(customer) })),
@@ -281,7 +295,7 @@ export function PlanOrderComparisonPanel({
   }, [effectiveGrain, grain])
 
   useEffect(() => {
-    setSelectedDetailRowId(null)
+    setActiveDetailRowId(null)
     let cancelled = false
     setLoading(true)
     setError('')
@@ -309,10 +323,16 @@ export function PlanOrderComparisonPanel({
     }
   }, [effectiveGrain, from, planModel, productId, scopeCustomerId, to, warehouseId])
 
+  useEffect(() => () => {
+    if (detailCloseTimerRef.current !== null) {
+      window.clearTimeout(detailCloseTimerRef.current)
+    }
+  }, [])
+
   const tableRows = useMemo(() => buildComparisonRows(comparison), [comparison])
-  const selectedDetailRow = useMemo(
-    () => tableRows.find((row) => row.id === selectedDetailRowId) ?? null,
-    [selectedDetailRowId, tableRows],
+  const activeDetailRow = useMemo(
+    () => tableRows.find((row) => row.id === activeDetailRowId) ?? null,
+    [activeDetailRowId, tableRows],
   )
   const summary = comparison?.summary
   const scopeCustomerLabel = scopeCustomerId
@@ -321,6 +341,71 @@ export function PlanOrderComparisonPanel({
   const panelHint = comparison
     ? `客户：${scopeCustomerLabel} · ${displayDateRange(comparison.from, comparison.to)} · 口径：${comparison.planModelLabel} · ${GRAIN_LABELS[comparison.grain]}`
     : `口径：${PLAN_MODEL_LABELS[planModel]}`
+
+  const clearDetailCloseTimer = () => {
+    if (detailCloseTimerRef.current !== null) {
+      window.clearTimeout(detailCloseTimerRef.current)
+      detailCloseTimerRef.current = null
+    }
+  }
+  const openOrderDetail = (row: ComparisonTableRow, anchor: HTMLButtonElement) => {
+    clearDetailCloseTimer()
+    detailAnchorRef.current = anchor
+    setActiveDetailRowId(row.id)
+  }
+  const scheduleCloseOrderDetail = () => {
+    clearDetailCloseTimer()
+    detailCloseTimerRef.current = window.setTimeout(() => {
+      setActiveDetailRowId(null)
+      detailCloseTimerRef.current = null
+    }, 120)
+  }
+  const orderDetailPopover = activeDetailRow && typeof document !== 'undefined'
+    ? createPortal(
+      <div
+        aria-label="订单量明细"
+        className="plan-order-detail-popover"
+        data-placement={detailFloating.placement}
+        id={ORDER_DETAIL_POPOVER_ID}
+        ref={detailPopoverRef}
+        role="tooltip"
+        style={detailFloating.style}
+        onMouseEnter={clearDetailCloseTimer}
+        onMouseLeave={scheduleCloseOrderDetail}
+      >
+        <div className="plan-order-detail-popover__header">
+          <div>
+            <strong>订单明细</strong>
+            <span>
+              {activeDetailRow.periodLabel} · {activeDetailRow.productName} · {activeDetailRow.warehouseName}
+            </span>
+          </div>
+          <span>{activeDetailRow.cell.orders.length} 笔</span>
+        </div>
+        <div className="plan-order-detail-popover__table-wrap">
+          <table className="plan-order-detail-popover__table">
+            <thead>
+              <tr>
+                <th scope="col">提货日期</th>
+                <th scope="col">客户</th>
+                <th scope="col">订单量</th>
+              </tr>
+            </thead>
+            <tbody>
+              {activeDetailRow.cell.orders.map((order) => (
+                <tr key={order.id}>
+                  <td>{displayDate(order.outboundDate)}</td>
+                  <td>{order.customerName || order.customerId}</td>
+                  <td>{ton(order.qtyTon)} 吨</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>,
+      document.body,
+    )
+    : null
 
   return (
     <Panel title="计划 vs 订单" hint={panelHint}>
@@ -388,21 +473,37 @@ export function PlanOrderComparisonPanel({
             render: (row) => {
               const current = row as unknown as ComparisonTableRow
               const orders = current.cell.orders ?? []
-              const active = selectedDetailRowId === current.id
+              const active = activeDetailRowId === current.id
               const label = `${ton(current.cell.orderQtyTon)} 吨`
               if (orders.length === 0) return label
               return (
                 <button
-                  aria-controls="plan-order-detail-panel"
+                  aria-controls={active ? ORDER_DETAIL_POPOVER_ID : undefined}
+                  aria-describedby={active ? ORDER_DETAIL_POPOVER_ID : undefined}
                   aria-expanded={active}
-                  aria-label={`查看订单明细，订单量 ${label}，${orders.length} 笔`}
+                  aria-label={`订单量 ${label}，${orders.length} 笔订单，悬停查看明细`}
                   className={active ? 'plan-order-order-button plan-order-order-button--active' : 'plan-order-order-button'}
                   type="button"
-                  onClick={() => setSelectedDetailRowId(active ? null : current.id)}
+                  onBlur={scheduleCloseOrderDetail}
+                  onClick={(event) => {
+                    if (active) {
+                      setActiveDetailRowId(null)
+                      return
+                    }
+                    openOrderDetail(current, event.currentTarget)
+                  }}
+                  onFocus={(event) => openOrderDetail(current, event.currentTarget)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Escape') {
+                      setActiveDetailRowId(null)
+                    }
+                  }}
+                  onMouseEnter={(event) => openOrderDetail(current, event.currentTarget)}
+                  onMouseLeave={scheduleCloseOrderDetail}
                 >
                   <span>{label}</span>
                   <small>{orders.length} 笔</small>
-                  {active ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+                  <ChevronRight size={14} aria-hidden="true" />
                 </button>
               )
             },
@@ -427,42 +528,7 @@ export function PlanOrderComparisonPanel({
           },
         ]}
       />
-      {selectedDetailRow ? (
-        <div className="plan-order-detail-panel" id="plan-order-detail-panel" role="region" aria-label="订单量明细">
-          <div className="plan-order-detail-panel__header">
-            <div>
-              <strong>订单明细</strong>
-              <span>
-                {selectedDetailRow.periodLabel} · {selectedDetailRow.productName} · {selectedDetailRow.warehouseName}
-              </span>
-            </div>
-            <span>{selectedDetailRow.cell.orders.length} 笔订单</span>
-          </div>
-          <div className="plan-order-detail-panel__table-wrap">
-            <DataTable
-              ariaLabel="订单量明细"
-              columns={[
-                {
-                  key: 'outboundDate',
-                  title: '提货日期',
-                  render: (order) => displayDate(String(order.outboundDate)),
-                },
-                {
-                  key: 'customer',
-                  title: '客户',
-                  render: (order) => String(order.customerName || order.customerId),
-                },
-                {
-                  key: 'qtyTon',
-                  title: '订单量',
-                  render: (order) => `${ton(Number(order.qtyTon))} 吨`,
-                },
-              ]}
-              rows={selectedDetailRow.cell.orders}
-            />
-          </div>
-        </div>
-      ) : null}
+      {orderDetailPopover}
     </Panel>
   )
 }

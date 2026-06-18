@@ -21,7 +21,7 @@ vi.mock('../api/client', () => ({
       to,
       grain,
       planModel,
-      planModelLabel: planModel === 'month_start_full' ? '月初备齐' : planModel === 'daily_linear' ? '日线性' : '周线性',
+      planModelLabel: planModel === 'month_start_full' ? '月线性' : planModel === 'daily_linear' ? '日线性' : '周线性',
       summary: {
         plannedQtyTon: '50.000',
         orderQtyTon: '12.000',
@@ -123,7 +123,7 @@ describe('PlanOrderComparisonPanel', () => {
     })
   })
 
-  it('opens order details from the order quantity cell', async () => {
+  it('shows order details beside the order quantity cell on hover', async () => {
     render(
       <PlanOrderComparisonPanel
         customerId="CUST-1"
@@ -133,9 +133,9 @@ describe('PlanOrderComparisonPanel', () => {
       />,
     )
 
-    fireEvent.click(await screen.findByRole('button', { name: /订单量 12 吨/ }))
+    fireEvent.mouseEnter(await screen.findByRole('button', { name: /订单量 12 吨/ }))
 
-    const detail = screen.getByRole('region', { name: '订单量明细' })
+    const detail = screen.getByRole('tooltip', { name: '订单量明细' })
     expect(detail).toBeInTheDocument()
     expect(screen.getByText('W23 06-01~06-07 · 土维艺起酥油 · 上海仓')).toBeInTheDocument()
     expect(within(detail).getByText('2026/06/05')).toBeInTheDocument()
