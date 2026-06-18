@@ -7,7 +7,8 @@ import type { SealAssetVersion, SealLayer } from '../../shared/types'
 import { assetImageUrl } from '../api/client'
 import { fortyMillimeterReferenceRatio, type PageSizeMillimeters } from '../layerGeometry'
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl
+const PDF_WORKER_CACHE_VERSION = 'seal-pdf-worker-20260618-reset'
+pdfjsLib.GlobalWorkerOptions.workerSrc = `${pdfWorkerUrl}?v=${PDF_WORKER_CACHE_VERSION}`
 
 interface RenderedPage {
   height: number

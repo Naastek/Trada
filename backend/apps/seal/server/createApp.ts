@@ -209,6 +209,11 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     }
   })
 
+  app.delete('/api/cases/:id/approval-proof', (request, response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    response.json({ case: repository.clearApprovalProof(stringParam(request, 'id'), actor) })
+  })
+
   app.post('/api/cases/:id/source-file', upload.single('file'), async (request, response, next) => {
     try {
       const actor = requireActor(request as AuthenticatedRequest)
@@ -230,6 +235,11 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     } catch (error) {
       next(error)
     }
+  })
+
+  app.delete('/api/cases/:id/source-file', (request, response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    response.json({ case: repository.clearSourceFile(stringParam(request, 'id'), actor) })
   })
 
   app.get('/api/cases/:id/pdf', async (request, response, next) => {

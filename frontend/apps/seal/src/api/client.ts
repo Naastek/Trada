@@ -63,6 +63,12 @@ export function uploadCaseFile(caseId: string, endpoint: 'approval-proof' | 'sou
   })
 }
 
+export function deleteCaseFile(caseId: string, endpoint: 'approval-proof' | 'source-file') {
+  return requestJson<{ case: SealCaseRecord }>(`/api/cases/${caseId}/${endpoint}`, {
+    method: 'DELETE',
+  })
+}
+
 export function saveLayers(caseId: string, layers: SealLayer[]) {
   return requestJson<{ case: SealCaseRecord }>(`/api/cases/${caseId}/layers`, {
     method: 'PUT',

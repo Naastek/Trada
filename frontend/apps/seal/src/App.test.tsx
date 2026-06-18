@@ -187,4 +187,61 @@ describe('Seal workspace', () => {
     )
     expect(await screen.findAllByText('contract.pdf')).not.toHaveLength(0)
   })
+
+  it('clears OA proof and contract uploads from the current case', async () => {
+    const caseWithUploads = {
+      ...bootstrap.cases[0],
+      sourceFileName: 'contract.pdf',
+      pageCount: 1,
+    }
+    const withoutSource = {
+      ...caseWithUploads,
+      sourceFileName: '',
+      pageCount: 0,
+      layers: [],
+      updatedAt: '2026-06-18T01:00:00.000Z',
+    }
+    const withoutProof = {
+      ...withoutSource,
+      approvalProofFileName: '',
+      updatedAt: '2026-06-18T02:00:00.000Z',
+    }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      if (path.endsWith('/api/bootstrap')) {
+        return jsonResponse({ ...bootstrap, cases: [caseWithUploads] })
+      }
+      if (path.endsWith('/api/cases/case-1/source-file') && init?.method === 'DELETE') {
+        return jsonResponse({ case: withoutSource })
+      }
+      if (path.endsWith('/api/cases/case-1/approval-proof') && init?.method === 'DELETE') {
+        return jsonResponse({ case: withoutProof })
+      }
+
+      return jsonResponse({ message: 'unexpected request' }, 500)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    render(<App />)
+
+    await screen.findByRole('heading', { name: '客户年度采购协议' })
+    expect(screen.getByText('contract.pdf')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '删除当前合同' }))
+
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/seal/api/cases/case-1/source-file',
+        expect.objectContaining({ method: 'DELETE' }),
+      ),
+    )
+    expect(await screen.findByText('未上传合同')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '删除 OA 审批截图' }))
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/seal/api/cases/case-1/approval-proof',
+        expect.objectContaining({ method: 'DELETE' }),
+      ),
+    )
+    expect(await screen.findByText('尚未上传 OA 截图')).toBeInTheDocument()
+  })
 })

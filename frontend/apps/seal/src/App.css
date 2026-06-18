@@ -358,6 +358,13 @@ textarea {
   font-size: 12px;
 }
 
+.upload-strip__filename {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .proof-dropzone {
   display: grid;
   gap: 8px;
@@ -406,12 +413,44 @@ textarea {
   background: #fffefa;
 }
 
+.proof-preview__meta {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+
 .proof-preview figcaption {
   overflow: hidden;
   color: var(--color-text-muted);
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.inline-danger-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 1px solid color-mix(in srgb, #b42318 28%, var(--color-border-medium));
+  border-radius: 6px;
+  background: color-mix(in srgb, #b42318 7%, var(--color-surface));
+  color: #9b1c16;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.inline-danger-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.52;
+}
+
+.inline-danger-button:not(:disabled):hover {
+  border-color: color-mix(in srgb, #b42318 48%, var(--color-border-medium));
+  background: color-mix(in srgb, #b42318 11%, var(--color-surface));
 }
 
 .upload-button {

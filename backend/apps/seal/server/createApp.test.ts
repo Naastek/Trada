@@ -147,4 +147,75 @@ describe('Seal API', () => {
 
     await agent.get(`/api/cases/${created.body.case.id}/pdf`).expect('content-type', /application\/pdf/).expect(200)
   })
+
+  it('clears uploaded OA proof and contract files so operators can re-upload', async () => {
+    const pdf = await PDFDocument.create()
+    pdf.addPage([595.28, 841.89])
+    const pdfBytes = Buffer.from(await pdf.save())
+    const app = createApp(repository, {
+      authOverride: { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' },
+      pdfConverter: async (input) => input,
+      pdfRenderer: async () => Buffer.from('%PDF-1.4 sealed'),
+    })
+    const agent = request.agent(app)
+
+    const created = await agent
+      .post('/api/cases')
+      .send({ title: '客户采购合同', sealReason: '客户合同审批完成后盖章' })
+      .expect(201)
+    const caseId = created.body.case.id
+
+    await agent
+      .post(`/api/cases/${caseId}/approval-proof`)
+      .attach('file', Buffer.from('fake-png'), {
+        contentType: 'image/png',
+        filename: 'oa.png',
+      })
+      .expect(200)
+
+    await agent
+      .post(`/api/cases/${caseId}/source-file`)
+      .attach('file', pdfBytes, {
+        contentType: 'application/pdf',
+        filename: 'contract.pdf',
+      })
+      .expect(200)
+
+    await agent
+      .put(`/api/cases/${caseId}/layers`)
+      .send({
+        layers: [
+          {
+            id: 'layer-date',
+            type: 'date',
+            pageIndex: 0,
+            text: '2026/06/18',
+            xRatio: 0.66,
+            yRatio: 0.78,
+            widthRatio: 0.18,
+            heightRatio: 0.04,
+            rotation: 0,
+          },
+        ],
+      })
+      .expect(200)
+
+    const withoutSource = await agent.delete(`/api/cases/${caseId}/source-file`).expect(200)
+    expect(withoutSource.body.case.sourceFileName).toBe('')
+    expect(withoutSource.body.case.pageCount).toBe(0)
+    expect(withoutSource.body.case.layers).toEqual([])
+    await agent.get(`/api/cases/${caseId}/pdf`).expect(404)
+
+    const withoutProof = await agent.delete(`/api/cases/${caseId}/approval-proof`).expect(200)
+    expect(withoutProof.body.case.approvalProofFileName).toBe('')
+    expect(withoutProof.body.case.status).toBe('draft')
+    await agent.get(`/api/cases/${caseId}/approval-proof`).expect(404)
+
+    expect(repository.listAuditLogs()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ action: 'approval_proof_cleared', actorAuthUserId: 'auth-user-1' }),
+        expect.objectContaining({ action: 'source_file_cleared', actorAuthUserId: 'auth-user-1' }),
+      ]),
+    )
+  })
 })

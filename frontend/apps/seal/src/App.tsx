@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ClipboardEvent, type DragEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type ClipboardEvent, type DragEvent } from 'react'
 import {
   Archive,
   CheckCircle2,
@@ -13,6 +13,7 @@ import {
   Save,
   Search,
   Stamp,
+  Trash2,
   Upload,
 } from 'lucide-react'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
@@ -23,6 +24,7 @@ import {
   caseApprovalProofUrl,
   casePdfUrl,
   createCase,
+  deleteCaseFile,
   fetchBootstrap,
   finalizeCase,
   sealedPdfUrl,
@@ -98,6 +100,13 @@ function proofFileFromClipboard(event: ClipboardEvent<HTMLElement>) {
   const imageItem = items.find((item) => item.kind === 'file' && item.type.startsWith('image/'))
 
   return imageItem?.getAsFile() ?? undefined
+}
+
+function fileFromInput(event: ChangeEvent<HTMLInputElement>) {
+  const file = event.currentTarget.files?.[0]
+  event.currentTarget.value = ''
+
+  return file
 }
 
 export default function App() {
@@ -236,6 +245,31 @@ export default function App() {
       replaceCase(response.case)
     } catch (uploadError) {
       setError(uploadError instanceof Error ? uploadError.message : '上传失败')
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  async function deleteCurrentUpload(endpoint: 'approval-proof' | 'source-file') {
+    if (!activeCase) return
+    setIsSaving(true)
+    setError('')
+    try {
+      const response = await deleteCaseFile(activeCase.id, endpoint)
+      replaceCase(response.case)
+      if (endpoint === 'source-file') {
+        setLayers([])
+        setSelectedLayerId(null)
+        setPageSizes([])
+      }
+    } catch (deleteError) {
+      setError(
+        deleteError instanceof Error
+          ? deleteError.message
+          : endpoint === 'approval-proof'
+            ? 'OA 审批截图删除失败'
+            : '合同文件删除失败',
+      )
     } finally {
       setIsSaving(false)
     }
@@ -475,9 +509,26 @@ export default function App() {
                 <label className="upload-button">
                   <FileText size={14} />
                   上传合同 PDF/Word
-                  <input accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" type="file" onChange={(event) => void uploadForCase('source-file', event.target.files?.[0])} />
+                  <input
+                    accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                    aria-label="上传合同 PDF/Word"
+                    type="file"
+                    onChange={(event) => void uploadForCase('source-file', fileFromInput(event))}
+                  />
                 </label>
-                <span>{activeCase?.sourceFileName || '未上传合同'}</span>
+                <span className="upload-strip__filename">{activeCase?.sourceFileName || '未上传合同'}</span>
+                {activeCase?.sourceFileName ? (
+                  <button
+                    aria-label="删除当前合同"
+                    className="inline-danger-button"
+                    disabled={isSaving}
+                    type="button"
+                    onClick={() => void deleteCurrentUpload('source-file')}
+                  >
+                    <Trash2 size={13} />
+                    <span>删除当前合同</span>
+                  </button>
+                ) : null}
               </div>
               <PdfWorkspace
                 assets={assets}
@@ -544,13 +595,25 @@ export default function App() {
                       aria-label="选择 OA 审批截图"
                       accept="image/png,image/jpeg,image/webp"
                       type="file"
-                      onChange={(event) => void uploadProofFile(event.target.files?.[0])}
+                      onChange={(event) => void uploadProofFile(fileFromInput(event))}
                     />
                   </label>
                   {approvalProofUrl ? (
                     <figure className="proof-preview">
                       <img alt="OA 审批截图预览" src={approvalProofUrl} />
-                      <figcaption>{activeCase?.approvalProofFileName}</figcaption>
+                      <div className="proof-preview__meta">
+                        <figcaption>{activeCase?.approvalProofFileName}</figcaption>
+                        <button
+                          aria-label="删除 OA 审批截图"
+                          className="inline-danger-button"
+                          disabled={isSaving}
+                          type="button"
+                          onClick={() => void deleteCurrentUpload('approval-proof')}
+                        >
+                          <Trash2 size={13} />
+                          <span>删除</span>
+                        </button>
+                      </div>
                     </figure>
                   ) : (
                     <span className="file-status">尚未上传 OA 截图</span>
@@ -660,7 +723,7 @@ export default function App() {
               <label className="upload-button">
                 <Upload size={14} />
                 选择 PNG/JPEG
-                <input accept="image/png,image/jpeg" type="file" onChange={(event) => void submitAsset(event.target.files?.[0])} />
+                <input accept="image/png,image/jpeg" type="file" onChange={(event) => void submitAsset(fileFromInput(event))} />
               </label>
             </form>
             <section className="asset-grid">

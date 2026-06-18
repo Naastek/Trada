@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { copyFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, extname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -28,7 +28,9 @@ export interface Repository {
   listCases(input?: { query?: string; status?: string }, actor?: SealActor): SealCaseRecord[]
   getCase(caseId: string): SealCaseRecord | null
   setApprovalProof(caseId: string, file: StoredFileInput, actor: SealActor): SealCaseRecord
+  clearApprovalProof(caseId: string, actor: SealActor): SealCaseRecord
   setSourceFile(caseId: string, file: StoredFileInput, normalizedPdfPath: string, pageCount: number, actor: SealActor): SealCaseRecord
+  clearSourceFile(caseId: string, actor: SealActor): SealCaseRecord
   setLayers(caseId: string, layers: SealLayer[], actor: SealActor): SealCaseRecord
   finalizeCase(caseId: string, archivedPdfPath: string, actor: SealActor): SealCaseRecord
   createAsset(input: CreateAssetInput, actor: SealActor): Promise<SealAssetVersion>
@@ -367,6 +369,14 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
     return requireCase(record.id)
   }
 
+  function removeStoredPath(path: string) {
+    if (!path || !path.startsWith(storageDir)) {
+      return
+    }
+
+    rmSync(path, { force: true })
+  }
+
   return {
     close() {
       db.close()
@@ -495,6 +505,9 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
 
       const path = storagePath('approval', `${record.id}-${safeFileName(file.originalName)}`)
       mkdirSync(dirname(path), { recursive: true })
+      if (record.approvalProofPath !== path) {
+        removeStoredPath(record.approvalProofPath)
+      }
       writeFileSync(path, file.buffer)
       db.prepare(
         `update seal_cases
@@ -508,12 +521,36 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
 
       return updated
     },
+    clearApprovalProof(caseId, actor) {
+      const record = requireCase(caseId)
+      assertDraft(record)
+      removeStoredPath(record.approvalProofPath)
+      db.prepare(
+        `update seal_cases
+         set approval_proof_path = '',
+             approval_proof_file_name = '',
+             updated_at = ?
+         where id = ?`,
+      ).run(nowIso(), record.id)
+
+      const updated = updateCaseStatus(requireCase(record.id))
+      indexCase(db, updated)
+      recordAuditLog(record.id, actor, 'approval_proof_cleared')
+
+      return updated
+    },
     setSourceFile(caseId, file, normalizedPdfPath, pageCount, actor) {
       const record = requireCase(caseId)
       assertDraft(record)
       const sourcePath = storagePath('source', `${record.id}-${safeFileName(file.originalName)}`)
 
       mkdirSync(dirname(sourcePath), { recursive: true })
+      if (record.sourceFilePath !== sourcePath) {
+        removeStoredPath(record.sourceFilePath)
+      }
+      if (record.normalizedPdfPath !== normalizedPdfPath) {
+        removeStoredPath(record.normalizedPdfPath)
+      }
       writeFileSync(sourcePath, file.buffer)
       db.prepare(
         `update seal_cases
@@ -528,6 +565,28 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
       const updated = updateCaseStatus(requireCase(record.id))
       indexCase(db, updated)
       recordAuditLog(record.id, actor, 'source_file_uploaded', { fileName: file.originalName, pageCount })
+
+      return updated
+    },
+    clearSourceFile(caseId, actor) {
+      const record = requireCase(caseId)
+      assertDraft(record)
+      removeStoredPath(record.sourceFilePath)
+      removeStoredPath(record.normalizedPdfPath)
+      db.prepare(
+        `update seal_cases
+         set source_file_path = '',
+             source_file_name = '',
+             normalized_pdf_path = '',
+             page_count = 0,
+             layers_json = '[]',
+             updated_at = ?
+         where id = ?`,
+      ).run(nowIso(), record.id)
+
+      const updated = updateCaseStatus(requireCase(record.id))
+      indexCase(db, updated)
+      recordAuditLog(record.id, actor, 'source_file_cleared')
 
       return updated
     },
