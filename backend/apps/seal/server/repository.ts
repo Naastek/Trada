@@ -36,6 +36,8 @@ export interface Repository {
   createAsset(input: CreateAssetInput, actor: SealActor): Promise<SealAssetVersion>
   listAssets(actor: SealActor): SealAssetVersion[]
   setAssetEnabled(id: string, enabled: boolean, actor: SealActor): SealAssetVersion
+  updateAsset(id: string, input: UpdateAssetInput, actor: SealActor): SealAssetVersion
+  deleteAsset(id: string, actor: SealActor): SealAssetVersion
   listAssetVersions(ids: string[]): SealAssetVersion[]
   listAuditLogs(): SealAuditLog[]
   casePdfBytes(caseId: string): Promise<Buffer>
@@ -64,6 +66,11 @@ export interface StoredFileInput {
 export interface CreateAssetInput extends StoredFileInput {
   kind: SealAssetKind
   name: string
+}
+
+export interface UpdateAssetInput {
+  enabled?: boolean
+  name?: string
 }
 
 interface CaseRow {
@@ -297,6 +304,28 @@ function normalizeCaseInput(input: SealCaseInput) {
   }
 
   return { title, sealReason, oaExternalRef: input.oaExternalRef?.trim() ?? '' }
+}
+
+function assertCanMaintainAsset(asset: SealAssetVersion, actor: SealActor) {
+  if (asset.kind === 'stamp' && !actor.isPlatformAdmin) {
+    throw new HttpError(403, '仅管理员可维护公共印章')
+  }
+  if (asset.kind === 'signature' && asset.ownerAuthUserId !== actor.authUserId) {
+    throw new HttpError(403, '无权维护其他用户的签名')
+  }
+}
+
+function usedAssetDetails(layers: SealLayer[]) {
+  return layers
+    .filter((layer) => layer.assetVersionId)
+    .map((layer) => ({
+      assetId: layer.assetId ?? '',
+      assetName: layer.assetName ?? '',
+      assetVersionId: layer.assetVersionId ?? '',
+      pageIndex: layer.pageIndex,
+      placement: layer.placement ?? 'normal',
+      type: layer.type,
+    }))
 }
 
 function indexCase(db: DatabaseSync, record: SealCaseRecord) {
@@ -627,7 +656,10 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
 
       const updated = requireCase(record.id)
       indexCase(db, updated)
-      recordAuditLog(record.id, actor, 'case_finalized', { archivedPdfPath })
+      recordAuditLog(record.id, actor, 'case_finalized', {
+        archivedPdfPath,
+        usedAssets: usedAssetDetails(record.layers),
+      })
 
       return updated
     },
@@ -686,20 +718,53 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
       return rows.map(mapAsset)
     },
     setAssetEnabled(id, enabled, actor) {
+      return this.updateAsset(id, { enabled }, actor)
+    },
+    updateAsset(id, input, actor) {
       const existing = this.listAssetVersions([id])[0]
       if (!existing) {
         throw new HttpError(404, '印章或签名不存在')
       }
-      if (existing.kind === 'stamp' && !actor.isPlatformAdmin) {
-        throw new HttpError(403, '仅管理员可维护公共印章')
-      }
-      if (existing.kind === 'signature' && existing.ownerAuthUserId !== actor.authUserId) {
-        throw new HttpError(403, '无权维护其他用户的签名')
-      }
+      assertCanMaintainAsset(existing, actor)
 
-      db.prepare('update seal_asset_versions set enabled = ? where id = ?').run(enabled ? 1 : 0, id)
+      const nextName = input.name === undefined ? existing.name : input.name.trim()
+      if (!nextName) {
+        throw new HttpError(400, existing.kind === 'stamp' ? '印章名称不能为空' : '签名名称不能为空')
+      }
+      const nextEnabled = input.enabled ?? existing.enabled
+
+      db.prepare('update seal_asset_versions set name = ?, enabled = ? where id = ?').run(
+        nextName,
+        nextEnabled ? 1 : 0,
+        id,
+      )
       const updated = this.listAssetVersions([id])[0]
-      recordAuditLog('', actor, 'asset_enabled_changed', { id, enabled })
+      recordAuditLog('', actor, 'asset_updated', {
+        id,
+        assetId: updated.assetId,
+        enabled: updated.enabled,
+        kind: updated.kind,
+        name: updated.name,
+        previousName: existing.name,
+      })
+
+      return updated
+    },
+    deleteAsset(id, actor) {
+      const existing = this.listAssetVersions([id])[0]
+      if (!existing) {
+        throw new HttpError(404, '印章或签名不存在')
+      }
+      assertCanMaintainAsset(existing, actor)
+
+      db.prepare('update seal_asset_versions set enabled = 0 where id = ?').run(id)
+      const updated = this.listAssetVersions([id])[0]
+      recordAuditLog('', actor, 'asset_deleted', {
+        id,
+        assetId: existing.assetId,
+        kind: existing.kind,
+        name: existing.name,
+      })
 
       return updated
     },

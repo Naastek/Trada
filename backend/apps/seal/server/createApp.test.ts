@@ -9,6 +9,11 @@ import { PDFDocument } from 'pdf-lib'
 import { createApp } from './createApp.js'
 import { createRepository, type Repository } from './repository.js'
 
+const pngBytes = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAHUlEQVQ4jWM4IiLynxLMMGrA/9EwEBkNA5FhEQYAPfvrEFFuGbUAAAAASUVORK5CYII=',
+  'base64',
+)
+
 describe('Seal API', () => {
   let runtimeDir = ''
   let repository: Repository
@@ -85,10 +90,12 @@ describe('Seal API', () => {
       .send({
         layers: [
           {
-            id: 'layer-date',
-            type: 'date',
+            id: 'layer-stamp',
+            type: 'stamp',
+            assetId: 'asset-contract',
+            assetName: '合同专用章',
+            assetVersionId: 'asset-version-contract',
             pageIndex: 0,
-            text: '2026/06/18',
             xRatio: 0.66,
             yRatio: 0.78,
             widthRatio: 0.18,
@@ -110,6 +117,17 @@ describe('Seal API', () => {
       expect.objectContaining({ action: 'layers_updated', actorAuthUserId: 'auth-user-1' }),
       expect.objectContaining({ action: 'case_finalized', actorAuthUserId: 'auth-user-1' }),
     ])
+    expect(repository.listAuditLogs().at(-1)?.detail).toEqual(
+      expect.objectContaining({
+        usedAssets: [
+          expect.objectContaining({
+            assetName: '合同专用章',
+            assetVersionId: 'asset-version-contract',
+            type: 'stamp',
+          }),
+        ],
+      }),
+    )
   })
 
   it('accepts Word contracts by converting them to normalized PDF before preview', async () => {
@@ -215,6 +233,53 @@ describe('Seal API', () => {
       expect.arrayContaining([
         expect.objectContaining({ action: 'approval_proof_cleared', actorAuthUserId: 'auth-user-1' }),
         expect.objectContaining({ action: 'source_file_cleared', actorAuthUserId: 'auth-user-1' }),
+      ]),
+    )
+  })
+
+  it('lets only admins manage public stamps while preserving deleted asset versions', async () => {
+    const nonAdminApp = createApp(repository, {
+      authOverride: { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' },
+    })
+    await request(nonAdminApp)
+      .post('/api/assets')
+      .field('kind', 'stamp')
+      .field('name', '普通用户印章')
+      .attach('file', pngBytes, {
+        contentType: 'image/png',
+        filename: 'stamp.png',
+      })
+      .expect(403, { message: '仅管理员可维护公共印章' })
+
+    const adminApp = createApp(repository, {
+      authOverride: { authUserId: 'auth-admin', username: 'admin', displayName: 'Admin', isPlatformAdmin: true },
+    })
+    const agent = request.agent(adminApp)
+    const created = await agent
+      .post('/api/assets')
+      .field('kind', 'stamp')
+      .field('name', '合同专用章')
+      .attach('file', pngBytes, {
+        contentType: 'image/png',
+        filename: 'stamp.png',
+      })
+      .expect(201)
+    const assetId = created.body.asset.id
+
+    const renamed = await agent
+      .patch(`/api/assets/${assetId}`)
+      .send({ name: '合同专用章 A' })
+      .expect(200)
+    expect(renamed.body.asset.name).toBe('合同专用章 A')
+    expect(renamed.body.asset.enabled).toBe(true)
+
+    const deleted = await agent.delete(`/api/assets/${assetId}`).expect(200)
+    expect(deleted.body.asset.enabled).toBe(false)
+    expect(repository.listAssetVersions([assetId])[0]).toEqual(expect.objectContaining({ enabled: false, name: '合同专用章 A' }))
+    expect(repository.listAuditLogs()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ action: 'asset_updated', actorAuthUserId: 'auth-admin' }),
+        expect.objectContaining({ action: 'asset_deleted', actorAuthUserId: 'auth-admin' }),
       ]),
     )
   })

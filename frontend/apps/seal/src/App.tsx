@@ -7,6 +7,7 @@ import {
   FileText,
   LogOut,
   PanelLeft,
+  Pencil,
   PenLine,
   Plus,
   Ruler,
@@ -24,11 +25,13 @@ import {
   caseApprovalProofUrl,
   casePdfUrl,
   createCase,
+  deleteAsset,
   deleteCaseFile,
   fetchBootstrap,
   finalizeCase,
   sealedPdfUrl,
   saveLayers,
+  updateAsset,
   uploadAsset,
   uploadCaseFile,
   type BootstrapPayload,
@@ -69,7 +72,7 @@ function selectedPageSize(pageSizes: PageSizeMillimeters[], layer: SealLayer | n
 }
 
 function selectPreferredAsset(assets: SealAssetVersion[], kind: SealAssetVersion['kind']) {
-  return assets.find((asset) => asset.kind === kind && asset.enabled) ?? assets.find((asset) => asset.kind === kind) ?? null
+  return assets.find((asset) => asset.kind === kind && asset.enabled) ?? null
 }
 
 function titleFromReason(value: string) {
@@ -109,6 +112,41 @@ function fileFromInput(event: ChangeEvent<HTMLInputElement>) {
   return file
 }
 
+function assetTypeLabel(asset: Pick<SealAssetVersion, 'kind'>) {
+  return asset.kind === 'stamp' ? '印章' : '签名'
+}
+
+function layerAssetTypeLabel(layer: SealLayer) {
+  return layer.type === 'signature' ? '签名' : '印章'
+}
+
+function caseAssetUsage(record: SealCaseRecord) {
+  const usage = new Map<string, { count: number; id: string; label: string; type: string }>()
+  for (const layer of record.layers) {
+    if (!layer.assetVersionId) continue
+    const key = `${layer.type}:${layer.assetVersionId}:${layer.assetName ?? ''}`
+    const current = usage.get(key)
+    if (current) {
+      current.count += 1
+    } else {
+      usage.set(key, {
+        count: 1,
+        id: layer.assetVersionId,
+        label: layer.assetName || '未命名资产',
+        type: layerAssetTypeLabel(layer),
+      })
+    }
+  }
+
+  return Array.from(usage.values())
+}
+
+function canManageAsset(asset: SealAssetVersion, currentUser: BootstrapPayload['currentUser']) {
+  if (asset.kind === 'stamp') return Boolean(currentUser.isPlatformAdmin)
+
+  return asset.ownerAuthUserId === currentUser.authUserId
+}
+
 export default function App() {
   const [bootstrap, setBootstrap] = useState<BootstrapPayload | null>(null)
   const [activeView, setActiveView] = useState<ViewKey>('workbench')
@@ -116,6 +154,8 @@ export default function App() {
   const [assetKind, setAssetKind] = useState<SealAssetVersion['kind']>('stamp')
   const [assetName, setAssetName] = useState('')
   const [caseForm, setCaseForm] = useState({ sealReason: '' })
+  const [editingAssetId, setEditingAssetId] = useState('')
+  const [editingAssetName, setEditingAssetName] = useState('')
   const [error, setError] = useState('')
   const [isLoading, setIsLoading] = useState(true)
   const [isSaving, setIsSaving] = useState(false)
@@ -129,13 +169,15 @@ export default function App() {
 
   const cases = useMemo(() => bootstrap?.cases ?? [], [bootstrap?.cases])
   const assets = useMemo(() => bootstrap?.assets ?? [], [bootstrap?.assets])
+  const enabledAssets = useMemo(() => assets.filter((asset) => asset.enabled), [assets])
   const activeCase = cases.find((record) => record.id === activeCaseId) ?? null
   const selectedLayer = layers.find((layer) => layer.id === selectedLayerId) ?? null
-  const selectedAsset = assets.find((asset) => asset.id === selectedAssetId) ?? selectPreferredAsset(assets, assetKind)
+  const selectedAsset = enabledAssets.find((asset) => asset.id === selectedAssetId) ?? selectPreferredAsset(enabledAssets, assetKind)
   const pdfUrl = activeCase?.sourceFileName ? casePdfUrl(activeCase.id, activeCase.updatedAt) : ''
   const approvalProofUrl = activeCase?.approvalProofFileName ? caseApprovalProofUrl(activeCase.id, activeCase.updatedAt) : ''
   const filteredCases = cases.filter((record) => {
-    const value = `${record.title} ${record.sealReason} ${record.operatorDisplayName} ${record.sourceFileName}`.toLowerCase()
+    const usedAssets = caseAssetUsage(record).map((asset) => asset.label).join(' ')
+    const value = `${record.title} ${record.sealReason} ${record.operatorDisplayName} ${record.sourceFileName} ${usedAssets}`.toLowerCase()
     return value.includes(query.trim().toLowerCase())
   })
 
@@ -167,9 +209,9 @@ export default function App() {
   }, [activeCase?.id, activeCase?.layers])
 
   useEffect(() => {
-    const preferred = selectPreferredAsset(assets, assetKind)
+    const preferred = selectPreferredAsset(enabledAssets, assetKind)
     setSelectedAssetId(preferred?.id ?? '')
-  }, [assetKind, assets])
+  }, [assetKind, enabledAssets])
 
   function replaceCase(record: SealCaseRecord) {
     setBootstrap((current) =>
@@ -181,6 +223,17 @@ export default function App() {
         : current,
     )
     setActiveCaseId(record.id)
+  }
+
+  function replaceAsset(record: SealAssetVersion) {
+    setBootstrap((current) =>
+      current
+        ? {
+            ...current,
+            assets: current.assets.map((asset) => (asset.id === record.id ? record : asset)),
+          }
+        : current,
+    )
   }
 
   async function submitCase() {
@@ -307,6 +360,10 @@ export default function App() {
 
   async function submitAsset(file: File | undefined) {
     if (!file) return
+    if (assetKind === 'stamp' && !bootstrap?.currentUser.isPlatformAdmin) {
+      setError('公共印章只能由管理员添加')
+      return
+    }
     setIsSaving(true)
     setError('')
     try {
@@ -323,6 +380,64 @@ export default function App() {
       setSelectedAssetId(response.asset.id)
     } catch (assetError) {
       setError(assetError instanceof Error ? assetError.message : '素材上传失败')
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  function startEditingAsset(asset: SealAssetVersion) {
+    setEditingAssetId(asset.id)
+    setEditingAssetName(asset.name)
+  }
+
+  async function saveAssetName(asset: SealAssetVersion) {
+    const name = editingAssetName.trim()
+    if (!name) {
+      setError(asset.kind === 'stamp' ? '印章名称不能为空' : '签名名称不能为空')
+      return
+    }
+    setIsSaving(true)
+    setError('')
+    try {
+      const response = await updateAsset(asset.id, { name })
+      replaceAsset(response.asset)
+      setEditingAssetId('')
+      setEditingAssetName('')
+    } catch (assetError) {
+      setError(assetError instanceof Error ? assetError.message : '素材编辑失败')
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  async function deleteAssetFromLibrary(asset: SealAssetVersion) {
+    if (!window.confirm(`删除「${asset.name}」后将不能继续用于新的用印，历史归档记录会继续保留该版本信息。`)) {
+      return
+    }
+    setIsSaving(true)
+    setError('')
+    try {
+      const response = await deleteAsset(asset.id)
+      replaceAsset(response.asset)
+      if (selectedAssetId === asset.id) {
+        setSelectedAssetId('')
+      }
+    } catch (assetError) {
+      setError(assetError instanceof Error ? assetError.message : '素材删除失败')
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  async function restoreAsset(asset: SealAssetVersion) {
+    setIsSaving(true)
+    setError('')
+    try {
+      const response = await updateAsset(asset.id, { enabled: true })
+      replaceAsset(response.asset)
+      setSelectedAssetId(response.asset.id)
+    } catch (assetError) {
+      setError(assetError instanceof Error ? assetError.message : '素材恢复失败')
     } finally {
       setIsSaving(false)
     }
@@ -346,22 +461,22 @@ export default function App() {
   }
 
   function addNormalLayer() {
-    const stampAsset = selectedAsset?.kind === 'stamp' ? selectedAsset : selectPreferredAsset(assets, 'stamp')
+    const stampAsset = selectedAsset?.kind === 'stamp' ? selectedAsset : selectPreferredAsset(enabledAssets, 'stamp')
     addAssetLayer(stampAsset, 'normal')
   }
 
   function addFinalStampLayer() {
-    const stampAsset = selectedAsset?.kind === 'stamp' ? selectedAsset : selectPreferredAsset(assets, 'stamp')
+    const stampAsset = selectedAsset?.kind === 'stamp' ? selectedAsset : selectPreferredAsset(enabledAssets, 'stamp')
     addAssetLayer(stampAsset, 'final-page')
   }
 
   function addSignatureLayer() {
-    const signatureAsset = selectedAsset?.kind === 'signature' ? selectedAsset : selectPreferredAsset(assets, 'signature')
+    const signatureAsset = selectedAsset?.kind === 'signature' ? selectedAsset : selectPreferredAsset(enabledAssets, 'signature')
     addAssetLayer(signatureAsset, 'final-page')
   }
 
   function addConsecutiveLayerGroup() {
-    const stampAsset = selectedAsset?.kind === 'stamp' ? selectedAsset : selectPreferredAsset(assets, 'stamp')
+    const stampAsset = selectedAsset?.kind === 'stamp' ? selectedAsset : selectPreferredAsset(enabledAssets, 'stamp')
     if (!stampAsset || !activeCase) return
     const next = createConsecutiveSealLayers({
       assetId: stampAsset.assetId,
@@ -531,7 +646,7 @@ export default function App() {
                 ) : null}
               </div>
               <PdfWorkspace
-                assets={assets}
+                assets={enabledAssets}
                 layers={layers}
                 pdfUrl={pdfUrl}
                 selectedLayer={selectedLayer}
@@ -636,16 +751,16 @@ export default function App() {
                   <label>
                     选择素材
                     <select value={selectedAssetId} onChange={(event) => setSelectedAssetId(event.target.value)}>
-                      {assets.filter((asset) => asset.kind === assetKind).map((asset) => (
+                      {enabledAssets.filter((asset) => asset.kind === assetKind).map((asset) => (
                         <option key={asset.id} value={asset.id}>{asset.name}</option>
                       ))}
                     </select>
                   </label>
                   <div className="button-grid">
-                    <Button disabled={!selectPreferredAsset(assets, 'stamp')} icon={<Stamp size={14} />} onClick={addNormalLayer}>普通盖章</Button>
-                    <Button disabled={!selectPreferredAsset(assets, 'stamp')} icon={<PanelLeft size={14} />} onClick={addConsecutiveLayerGroup}>骑缝章</Button>
-                    <Button disabled={!selectPreferredAsset(assets, 'stamp')} icon={<Stamp size={14} />} onClick={addFinalStampLayer}>末页盖章</Button>
-                    <Button disabled={!selectPreferredAsset(assets, 'signature')} icon={<PenLine size={14} />} onClick={addSignatureLayer}>放置签名</Button>
+                    <Button disabled={!selectPreferredAsset(enabledAssets, 'stamp')} icon={<Stamp size={14} />} onClick={addNormalLayer}>普通盖章</Button>
+                    <Button disabled={!selectPreferredAsset(enabledAssets, 'stamp')} icon={<PanelLeft size={14} />} onClick={addConsecutiveLayerGroup}>骑缝章</Button>
+                    <Button disabled={!selectPreferredAsset(enabledAssets, 'stamp')} icon={<Stamp size={14} />} onClick={addFinalStampLayer}>末页盖章</Button>
+                    <Button disabled={!selectPreferredAsset(enabledAssets, 'signature')} icon={<PenLine size={14} />} onClick={addSignatureLayer}>放置签名</Button>
                     <Button icon={<FileText size={14} />} onClick={addDate}>日期</Button>
                     <Button className="wide-tool-button" icon={<Ruler size={14} />} onClick={() => setShowReference((value) => !value)}>
                       {showReference ? '隐藏 40mm 参考框' : '显示 40mm 参考框'}
@@ -673,6 +788,7 @@ export default function App() {
                     <th>状态</th>
                     <th>操作人</th>
                     <th>用印事由</th>
+                    <th>调用资产</th>
                     <th>文件</th>
                     <th>归档时间</th>
                     <th>操作</th>
@@ -685,6 +801,19 @@ export default function App() {
                       <td>{statusLabel(record.status)}</td>
                       <td>{record.operatorDisplayName}</td>
                       <td>{record.sealReason}</td>
+                      <td>
+                        {caseAssetUsage(record).length > 0 ? (
+                          <div className="usage-list">
+                            {caseAssetUsage(record).map((asset) => (
+                              <span className="usage-pill" key={asset.id}>
+                                {asset.type}：{asset.label}{asset.count > 1 ? ` ×${asset.count}` : ''}
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          '-'
+                        )}
+                      </td>
                       <td>{record.sourceFileName || '-'}</td>
                       <td>{record.archivedAt || '-'}</td>
                       <td>
@@ -713,29 +842,126 @@ export default function App() {
           <section className="assets-view">
             <form className="asset-upload panel" onSubmit={(event) => event.preventDefault()}>
               <div className="panel-heading">
-                <h2>上传素材</h2>
+                <div>
+                  <h2>上传素材</h2>
+                  <span className="muted">公共印章由管理员维护，签名由本人维护。</span>
+                </div>
               </div>
-              <select value={assetKind} onChange={(event) => setAssetKind(event.target.value as SealAssetVersion['kind'])}>
-                <option value="stamp">公共印章</option>
-                <option value="signature">我的签名</option>
-              </select>
-              <input placeholder="素材名称" value={assetName} onChange={(event) => setAssetName(event.target.value)} />
-              <label className="upload-button">
-                <Upload size={14} />
-                选择 PNG/JPEG
-                <input accept="image/png,image/jpeg" type="file" onChange={(event) => void submitAsset(fileFromInput(event))} />
+              <label>
+                素材类型
+                <select value={assetKind} onChange={(event) => setAssetKind(event.target.value as SealAssetVersion['kind'])}>
+                  <option value="stamp">公共印章</option>
+                  <option value="signature">我的签名</option>
+                </select>
               </label>
+              <label>
+                素材名称
+                <input
+                  disabled={assetKind === 'stamp' && !bootstrap.currentUser.isPlatformAdmin}
+                  placeholder="素材名称"
+                  value={assetName}
+                  onChange={(event) => setAssetName(event.target.value)}
+                />
+              </label>
+              {assetKind === 'stamp' && !bootstrap.currentUser.isPlatformAdmin ? (
+                <p className="permission-note">公共印章只能由管理员添加、编辑和删除。</p>
+              ) : (
+                <label className="upload-button">
+                  <Upload size={14} />
+                  选择 PNG/JPEG
+                  <input accept="image/png,image/jpeg" type="file" onChange={(event) => void submitAsset(fileFromInput(event))} />
+                </label>
+              )}
             </form>
-            <section className="asset-grid">
+            <section className="asset-list-panel panel">
+              <div className="panel-heading">
+                <div>
+                  <h2>素材管理</h2>
+                  <span className="muted">删除会停止新用印使用；历史归档仍保留调用版本。</span>
+                </div>
+              </div>
+              <div className="asset-list">
               {assets.map((asset) => (
-                <article className="asset-card panel" key={asset.id}>
-                  <div>
-                    <strong>{asset.name}</strong>
-                    <span>{asset.kind === 'stamp' ? '印章' : '签名'} · {asset.enabled ? '启用' : '停用'}</span>
-                  </div>
+                <article className={asset.enabled ? 'asset-card' : 'asset-card asset-card--disabled'} key={asset.id}>
                   <img alt={asset.name} src={`/seal/api/assets/${asset.id}/image`} />
+                  <div className="asset-card__body">
+                    {editingAssetId === asset.id ? (
+                      <form
+                        className="asset-edit-form"
+                        onSubmit={(event) => {
+                          event.preventDefault()
+                          void saveAssetName(asset)
+                        }}
+                      >
+                        <input
+                          aria-label={`编辑 ${asset.name} 名称`}
+                          value={editingAssetName}
+                          onChange={(event) => setEditingAssetName(event.target.value)}
+                        />
+                        <Button disabled={isSaving} icon={<Save size={13} />} type="submit">保存</Button>
+                        <Button
+                          disabled={isSaving}
+                          onClick={() => {
+                            setEditingAssetId('')
+                            setEditingAssetName('')
+                          }}
+                        >
+                          取消
+                        </Button>
+                      </form>
+                    ) : (
+                      <>
+                        <strong>{asset.name}</strong>
+                        <span>
+                          {assetTypeLabel(asset)} · {asset.enabled ? '启用' : '已删除'} · 版本 {asset.id.slice(-6)}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                  <div className="asset-card__actions">
+                    {canManageAsset(asset, bootstrap.currentUser) ? (
+                      asset.enabled ? (
+                        <>
+                          <button
+                            aria-label={`编辑 ${asset.name}`}
+                            className="asset-action-button"
+                            disabled={isSaving || editingAssetId === asset.id}
+                            type="button"
+                            onClick={() => startEditingAsset(asset)}
+                          >
+                            <Pencil size={13} />
+                            <span>编辑</span>
+                          </button>
+                          <button
+                            aria-label={`删除 ${asset.name}`}
+                            className="asset-action-button asset-action-button--danger"
+                            disabled={isSaving}
+                            type="button"
+                            onClick={() => void deleteAssetFromLibrary(asset)}
+                          >
+                            <Trash2 size={13} />
+                            <span>删除</span>
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          aria-label={`恢复 ${asset.name}`}
+                          className="asset-action-button"
+                          disabled={isSaving}
+                          type="button"
+                          onClick={() => void restoreAsset(asset)}
+                        >
+                          <Plus size={13} />
+                          <span>恢复</span>
+                        </button>
+                      )
+                    ) : (
+                      <span className="asset-card__locked">仅管理员可管理</span>
+                    )}
+                  </div>
                 </article>
               ))}
+              </div>
             </section>
           </section>
         ) : null}

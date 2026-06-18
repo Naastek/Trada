@@ -94,6 +94,19 @@ export function uploadAsset(input: { file: File; kind: 'stamp' | 'signature'; na
   })
 }
 
+export function updateAsset(assetId: string, input: { enabled?: boolean; name?: string }) {
+  return requestJson<{ asset: SealAssetVersion }>(`/api/assets/${encodeURIComponent(assetId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  })
+}
+
+export function deleteAsset(assetId: string) {
+  return requestJson<{ asset: SealAssetVersion }>(`/api/assets/${encodeURIComponent(assetId)}`, {
+    method: 'DELETE',
+  })
+}
+
 export function casePdfUrl(caseId: string, version: string) {
   return apiUrl(`/api/cases/${encodeURIComponent(caseId)}/pdf?v=${encodeURIComponent(version)}`)
 }

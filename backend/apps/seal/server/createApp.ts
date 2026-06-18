@@ -336,8 +336,24 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
 
   app.patch('/api/assets/:id', (request, response) => {
     const actor = requireActor(request as AuthenticatedRequest)
-    const enabled = Boolean((request.body as { enabled?: unknown }).enabled)
-    response.json({ asset: publicAsset(repository.setAssetEnabled(stringParam(request, 'id'), enabled, actor)) })
+    const body = request.body as { enabled?: unknown; name?: unknown }
+    response.json({
+      asset: publicAsset(
+        repository.updateAsset(
+          stringParam(request, 'id'),
+          {
+            enabled: typeof body.enabled === 'boolean' ? body.enabled : undefined,
+            name: typeof body.name === 'string' ? body.name : undefined,
+          },
+          actor,
+        ),
+      ),
+    })
+  })
+
+  app.delete('/api/assets/:id', (request, response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    response.json({ asset: publicAsset(repository.deleteAsset(stringParam(request, 'id'), actor)) })
   })
 
   app.use('/api', (_request, response) => {

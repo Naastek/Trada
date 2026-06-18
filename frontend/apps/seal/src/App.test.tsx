@@ -100,6 +100,7 @@ describe('Seal workspace', () => {
   })
 
   afterEach(() => {
+    vi.restoreAllMocks()
     vi.unstubAllGlobals()
   })
 
@@ -142,6 +143,15 @@ describe('Seal workspace', () => {
     fireEvent.click(await screen.findByRole('button', { name: '选择第一个图层' }))
 
     expect(await screen.findByLabelText('PDF 图层调整')).toBeInTheDocument()
+  })
+
+  it('shows used stamp assets in the archive records table', async () => {
+    render(<App />)
+
+    await screen.findByRole('heading', { name: '客户年度采购协议' })
+    fireEvent.click(screen.getByRole('button', { name: '用印记录' }))
+
+    expect(await screen.findByText('印章：合同专用章')).toBeInTheDocument()
   })
 
   it('creates a draft case before uploading when no active case exists', async () => {
@@ -243,5 +253,80 @@ describe('Seal workspace', () => {
       ),
     )
     expect(await screen.findByText('尚未上传 OA 截图')).toBeInTheDocument()
+  })
+
+  it('lets admins rename and delete stamp assets from the library', async () => {
+    const renamedAsset = {
+      ...bootstrap.assets[0],
+      name: '合同章 A',
+    }
+    const deletedAsset = {
+      ...renamedAsset,
+      enabled: false,
+    }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      if (path.endsWith('/api/bootstrap')) {
+        return jsonResponse(bootstrap)
+      }
+      if (path.endsWith('/api/assets/asset-version-stamp') && init?.method === 'PATCH') {
+        return jsonResponse({ asset: renamedAsset })
+      }
+      if (path.endsWith('/api/assets/asset-version-stamp') && init?.method === 'DELETE') {
+        return jsonResponse({ asset: deletedAsset })
+      }
+
+      return jsonResponse({ message: 'unexpected request' }, 500)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    render(<App />)
+
+    await screen.findByRole('heading', { name: '客户年度采购协议' })
+    fireEvent.click(screen.getByRole('button', { name: '印章库' }))
+    fireEvent.click(await screen.findByRole('button', { name: '编辑 合同专用章' }))
+    fireEvent.change(screen.getByLabelText('编辑 合同专用章 名称'), { target: { value: '合同章 A' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/seal/api/assets/asset-version-stamp',
+        expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ name: '合同章 A' }) }),
+      ),
+    )
+    expect(await screen.findByText('合同章 A')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '删除 合同章 A' }))
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/seal/api/assets/asset-version-stamp',
+        expect.objectContaining({ method: 'DELETE' }),
+      ),
+    )
+    expect(await screen.findByText(/已删除/)).toBeInTheDocument()
+  })
+
+  it('blocks public stamp upload controls for non-admin users', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse({
+          ...bootstrap,
+          currentUser: {
+            ...bootstrap.currentUser,
+            isPlatformAdmin: false,
+          },
+        }),
+      ),
+    )
+    render(<App />)
+
+    await screen.findByRole('heading', { name: '客户年度采购协议' })
+    fireEvent.click(screen.getByRole('button', { name: '印章库' }))
+
+    expect(await screen.findByText('公共印章只能由管理员添加、编辑和删除。')).toBeInTheDocument()
+    expect(screen.queryByText('选择 PNG/JPEG')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '编辑 合同专用章' })).not.toBeInTheDocument()
+    expect(screen.getByText('仅管理员可管理')).toBeInTheDocument()
   })
 })
