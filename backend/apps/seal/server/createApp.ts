@@ -24,6 +24,17 @@ const upload = multer({
   limits: { fileSize: 50 * 1024 * 1024 },
 })
 
+function normalizedUploadFileName(value: string) {
+  const trimmed = value.trim()
+  if (!trimmed) {
+    return 'file'
+  }
+
+  const decoded = Buffer.from(trimmed, 'latin1').toString('utf8')
+
+  return decoded.includes('\uFFFD') ? trimmed : decoded
+}
+
 function fileFromRequest(request: express.Request) {
   const file = request.file
   if (!file) {
@@ -32,7 +43,7 @@ function fileFromRequest(request: express.Request) {
 
   return {
     buffer: file.buffer,
-    originalName: file.originalname,
+    originalName: normalizedUploadFileName(file.originalname),
     mimeType: file.mimetype,
   }
 }

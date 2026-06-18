@@ -105,4 +105,40 @@ describe('Seal API', () => {
       expect.objectContaining({ action: 'case_finalized', actorAuthUserId: 'auth-user-1' }),
     ])
   })
+
+  it('accepts Word contracts by converting them to normalized PDF before preview', async () => {
+    const pdf = await PDFDocument.create()
+    pdf.addPage([595.28, 841.89])
+    pdf.addPage([595.28, 841.89])
+    const pdfBytes = Buffer.from(await pdf.save())
+    const convertedNames: string[] = []
+    const app = createApp(repository, {
+      authOverride: { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' },
+      pdfConverter: async (_input, fileName) => {
+        convertedNames.push(fileName)
+        return pdfBytes
+      },
+      pdfRenderer: async () => Buffer.from('%PDF-1.4 sealed'),
+    })
+    const agent = request.agent(app)
+
+    const created = await agent
+      .post('/api/cases')
+      .send({ title: '合同用印：客户年度采购协议', sealReason: '合同用印：客户年度采购协议' })
+      .expect(201)
+
+    const uploaded = await agent
+      .post(`/api/cases/${created.body.case.id}/source-file`)
+      .attach('file', Buffer.from('fake-docx'), {
+        contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        filename: '客户年度采购协议.docx',
+      })
+      .expect(200)
+
+    expect(convertedNames).toEqual(['客户年度采购协议.docx'])
+    expect(uploaded.body.case.sourceFileName).toBe('客户年度采购协议.docx')
+    expect(uploaded.body.case.pageCount).toBe(2)
+
+    await agent.get(`/api/cases/${created.body.case.id}/pdf`).expect('content-type', /application\/pdf/).expect(200)
+  })
 })

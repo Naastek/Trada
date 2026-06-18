@@ -1,4 +1,5 @@
 import { createApp } from './createApp.js'
+import { ensureDefaultSealAssets } from './defaultAssets.js'
 import { createPdfConverter } from './documentConverter.js'
 import { createRepository } from './repository.js'
 import { ensureRuntimeDirectories, loadRuntimeConfig } from './runtimeConfig.js'
@@ -7,6 +8,7 @@ const config = loadRuntimeConfig()
 ensureRuntimeDirectories(config)
 
 const repository = createRepository({ sqlitePath: config.sqlitePath, storageDir: config.storageDir })
+await ensureDefaultSealAssets(repository)
 const app = createApp(repository, {
   internalPlatformToken: config.internalPlatformToken,
   pdfConverter: createPdfConverter(config.libreOfficeBin),
