@@ -343,11 +343,9 @@ button {
 }
 
 .choice-select-popover {
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 0;
-  z-index: 80;
-  width: max(100%, 220px);
+  z-index: 5000;
+  box-sizing: border-box;
+  max-width: calc(100vw - 16px);
   border: 1px solid var(--color-border-medium);
   border-radius: 8px;
   background: var(--color-surface);
@@ -359,6 +357,10 @@ button {
   .choice-select-popover {
     animation: trada-motion-popover-enter var(--trada-motion-duration-fast) var(--trada-motion-ease-enter);
     transform-origin: top left;
+  }
+
+  .choice-select-popover--top {
+    transform-origin: bottom left;
   }
 }
 

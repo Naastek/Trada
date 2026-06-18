@@ -238,7 +238,6 @@ describe('FullMatrixPage', () => {
   it('keeps filter popovers unclipped and removes inherited board gaps', () => {
     const filtersPanelRule = firstCssRule('#full-matrix-filters-panel .panel')
     const filterGridRule = firstCssRule('#full-matrix-filters-panel .full-matrix-filter-grid')
-    const popoverRule = firstCssRule('#full-matrix-filters-panel .choice-select-popover')
     const boardRule = lastCssRule('.full-matrix-board')
 
     expect(filtersPanelRule).toContain('position: relative;')
@@ -246,7 +245,6 @@ describe('FullMatrixPage', () => {
     expect(filtersPanelRule).toContain('overflow: visible;')
     expect(filterGridRule).toContain('justify-content: start;')
     expect(filterGridRule).toContain('gap: 8px;')
-    expect(popoverRule).toContain('z-index: 260;')
     expect(boardRule).toContain('display: block;')
     expect(boardRule).toContain('gap: 0;')
   })

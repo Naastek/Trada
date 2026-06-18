@@ -2387,10 +2387,6 @@ textarea {
   justify-content: stretch;
 }
 
-#full-matrix-filters-panel .choice-select-popover {
-  z-index: 260;
-}
-
 .full-matrix-legend__swatch {
   box-sizing: border-box;
   width: 28px;
