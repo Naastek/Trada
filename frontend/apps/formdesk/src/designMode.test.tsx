@@ -1,0 +1,46 @@
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import App from './App'
+import { createFormDeskDesignModeFetch, isFormDeskDesignModeEnabled, setupFormDeskDesignMode } from './designMode'
+
+describe('FormDesk Design Mode', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+    window.history.replaceState(null, '', '/formdesk/')
+  })
+
+  it('only enables fixtures for development design mode', () => {
+    expect(isFormDeskDesignModeEnabled({ DEV: true, VITE_DESIGN_MODE: 'true' })).toBe(true)
+    expect(isFormDeskDesignModeEnabled({ DEV: true, VITE_DESIGN_MODE: 'false' })).toBe(false)
+    expect(isFormDeskDesignModeEnabled({ DEV: false, VITE_DESIGN_MODE: 'true' })).toBe(false)
+  })
+
+  it('does not install fixtures outside development design mode', () => {
+    const productionFetch = vi.fn()
+
+    vi.stubGlobal('fetch', productionFetch)
+    setupFormDeskDesignMode({ DEV: false, VITE_DESIGN_MODE: 'true' })
+
+    expect(globalThis.fetch).toBe(productionFetch)
+  })
+
+  it('renders the draft workbench and account profile without backend services', async () => {
+    vi.stubGlobal('fetch', createFormDeskDesignModeFetch())
+    window.history.replaceState(null, '', '/formdesk/')
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '提货单信息' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '送货单信息' })).toBeInTheDocument()
+    expect(screen.getAllByText(/提货委托书/).length).toBeGreaterThan(0)
+
+    await userEvent.click(screen.getByRole('button', { name: '账号' }))
+
+    expect(await screen.findByRole('heading', { name: '账号' })).toBeInTheDocument()
+    expect(screen.getAllByText('设计模式制单员').length).toBeGreaterThan(0)
+  })
+})

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyData, type ActualPickupRow, type AppData } from '../../types'
@@ -106,6 +106,12 @@ const data: AppData = {
   actualPickups: [pickupRow],
 }
 
+async function settlePlanOrderComparison() {
+  await act(async () => {
+    await Promise.resolve()
+  })
+}
+
 describe('OutboundRegistrationPage', () => {
   afterEach(() => {
     vi.mocked(downloadXlsx).mockClear()
@@ -114,7 +120,7 @@ describe('OutboundRegistrationPage', () => {
     vi.unstubAllGlobals()
   })
 
-  it('uses the personal default customer before default filter customers', () => {
+  it('uses the personal default customer before default filter customers', async () => {
     const twoCustomerData = {
       ...data,
       customers: [
@@ -140,6 +146,7 @@ describe('OutboundRegistrationPage', () => {
         }}
       />,
     )
+    await settlePlanOrderComparison()
 
     const customerContextBar = container.querySelector('.customer-context-bar')
     expect(customerContextBar).not.toBeNull()
@@ -257,8 +264,9 @@ describe('OutboundRegistrationPage', () => {
     expect(reload).toHaveBeenCalledTimes(1)
   })
 
-  it('shows saved customer order rows with expired orders muted', () => {
+  it('shows saved customer order rows with expired orders muted', async () => {
     render(<OutboundRegistrationPage data={data} reload={async () => undefined} />)
+    await settlePlanOrderComparison()
 
     expect(screen.getByText('2026/05/05')).toBeInTheDocument()
     expect(screen.getAllByText('上海仓').length).toBeGreaterThan(0)
@@ -266,7 +274,7 @@ describe('OutboundRegistrationPage', () => {
     expect(screen.getByText('已过期')).toBeInTheDocument()
   })
 
-  it('shows order coverage risk for valid orders and skips expired ones', () => {
+  it('shows order coverage risk for valid orders and skips expired ones', async () => {
     const coverageData: AppData = {
       ...data,
       actualPickups: [
@@ -291,6 +299,7 @@ describe('OutboundRegistrationPage', () => {
     }
 
     render(<OutboundRegistrationPage data={coverageData} reload={async () => undefined} />)
+    await settlePlanOrderComparison()
 
     const riskChip = screen.getAllByText(/缺 30 吨/).find((node) => node.classList.contains('order-coverage-chip'))
     expect(riskChip).toBeInTheDocument()

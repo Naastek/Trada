@@ -172,8 +172,8 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
-    await userEvent.click(screen.getByTitle('退出'))
+    const logoutButton = await screen.findByRole('button', { name: '退出' })
+    await userEvent.click(logoutButton)
 
     expect(await screen.findByRole('heading', { name: 'PassAuth 登录' })).toBeInTheDocument()
     expect(requests).toContainEqual(

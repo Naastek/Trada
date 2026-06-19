@@ -1,4 +1,5 @@
 import type { SealAssetFolder, SealAssetVersion, SealCaseRecord, SealLayer } from '../../shared/types'
+import { sealDesignApprovalProofUrl, sealDesignAssetImageUrl, sealDesignPdfUrl } from '../designMode'
 
 function apiUrl(path: string): string {
   return path.startsWith('/seal/api') ? path : `/seal${path}`
@@ -141,17 +142,29 @@ export function deleteAsset(assetId: string) {
 }
 
 export function casePdfUrl(caseId: string, version: string) {
+  const designUrl = sealDesignPdfUrl(caseId)
+  if (designUrl) return designUrl
+
   return apiUrl(`/api/cases/${encodeURIComponent(caseId)}/pdf?v=${encodeURIComponent(version)}`)
 }
 
 export function caseApprovalProofUrl(caseId: string, version: string) {
+  const designUrl = sealDesignApprovalProofUrl(caseId)
+  if (designUrl) return designUrl
+
   return apiUrl(`/api/cases/${encodeURIComponent(caseId)}/approval-proof?v=${encodeURIComponent(version)}`)
 }
 
 export function sealedPdfUrl(caseId: string) {
+  const designUrl = sealDesignPdfUrl(caseId)
+  if (designUrl) return designUrl
+
   return apiUrl(`/api/cases/${encodeURIComponent(caseId)}/sealed-pdf`)
 }
 
 export function assetImageUrl(assetId: string) {
+  const designUrl = sealDesignAssetImageUrl(assetId)
+  if (designUrl) return designUrl
+
   return apiUrl(`/api/assets/${encodeURIComponent(assetId)}/image`)
 }

@@ -1,0 +1,49 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest'
+
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import { App } from './App'
+import { createPlatformDesignModeFetch, isPlatformDesignModeEnabled, setupPlatformDesignMode } from './designMode'
+
+describe('Platform Design Mode', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+    window.history.replaceState(null, '', '/')
+  })
+
+  it('only enables fixtures for development design mode', () => {
+    expect(isPlatformDesignModeEnabled({ DEV: true, VITE_DESIGN_MODE: 'true' })).toBe(true)
+    expect(isPlatformDesignModeEnabled({ DEV: true, VITE_DESIGN_MODE: 'false' })).toBe(false)
+    expect(isPlatformDesignModeEnabled({ DEV: false, VITE_DESIGN_MODE: 'true' })).toBe(false)
+  })
+
+  it('does not install fixtures outside development design mode', () => {
+    const productionFetch = vi.fn()
+
+    vi.stubGlobal('fetch', productionFetch)
+    setupPlatformDesignMode({ DEV: false, VITE_DESIGN_MODE: 'true' })
+
+    expect(globalThis.fetch).toBe(productionFetch)
+  })
+
+  it('renders account overview and account management without backend services', async () => {
+    vi.stubGlobal('fetch', createPlatformDesignModeFetch())
+    window.history.replaceState(null, '', '/account-center')
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '我的账号' })).toBeInTheDocument()
+    expect(screen.getByLabelText('FormDesk 已开通')).toBeInTheDocument()
+    expect(screen.getByLabelText('Stoka 已开通')).toBeInTheDocument()
+    expect(screen.getByLabelText('Seal 已开通')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: '管理所有账号' }))
+
+    expect(await screen.findByRole('heading', { name: '权限管理' })).toBeInTheDocument()
+    expect((await screen.findAllByText('运营设计账号')).length).toBeGreaterThan(0)
+  })
+})

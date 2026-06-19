@@ -76,6 +76,12 @@ describe('Seal draft workflow', () => {
     expect(screen.queryByRole('heading', { level: 1, name: '6.8批次，鹰嘴豆奶(1)' })).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '草稿箱' }))
+    const leaveButton = await screen
+      .findByRole('button', { name: '不保存离开' }, { timeout: 100 })
+      .catch(() => null)
+    if (leaveButton) {
+      fireEvent.click(leaveButton)
+    }
     const draftBox = await screen.findByRole('region', { name: '草稿箱' })
     expect(within(draftBox).getByText('6.8批次，鹰嘴豆奶(1)')).toBeInTheDocument()
 

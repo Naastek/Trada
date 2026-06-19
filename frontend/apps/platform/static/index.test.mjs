@@ -45,9 +45,10 @@ test('app login screens route users through PassAuth', () => {
   assert.match(uiAuthScreens, /window\.location\.replace\(loginUrl\)/)
   assert.match(formDeskApp, /module="formdesk"/)
   assert.match(stokaAuthPages, /module="stoka"/)
-  assert.match(sealApp, /\/login\?next=\/seal\//)
+  assert.match(sealApp, /module="seal"/)
   assert.doesNotMatch(formDeskApp, /href="\/\?app=/)
   assert.doesNotMatch(stokaAuthPages, /href="\/\?app=/)
+  assert.doesNotMatch(sealApp, /href="\/\?app=/)
 })
 
 test('app login screens do not sync raw passwords to the peer app', () => {

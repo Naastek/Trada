@@ -1,28 +1,33 @@
-# Current State Before Frontend / Backend Split
+# Current State After Frontend / Backend Split
 
-Generated during FB0 on 2026-06-17.
+Originally generated during FB0 on 2026-06-17 and refreshed during DR0 on 2026-06-18.
 
 ## Repository Shape
 
-Trada is currently an npm workspaces monorepo with combined frontend/backend app packages:
+Trada is currently an npm workspaces monorepo with physically separated frontend and backend app packages:
 
 ```txt
-apps/formdesk       combined React/Vite web + Express API package
-apps/platform       combined PassAuth React/Vite web + Express API package
-apps/stoka          combined React/Vite web + Express API/Postgres package
-packages/ui         shared frontend UI package
-packages/shared     pure shared module access/runtime topology helpers
-packages/contracts  pure contract package already present as pending workspace work
+frontend/apps/platform   PassAuth React/Vite web package
+frontend/apps/formdesk   FormDesk React/Vite web package
+frontend/apps/stoka      Stoka React/Vite web package
+frontend/apps/seal       Seal React/Vite web package
+frontend/packages/ui     shared frontend UI package
+backend/apps/platform    PassAuth Express API package
+backend/apps/formdesk    FormDesk Express API package
+backend/apps/stoka       Stoka Express API/Postgres package
+backend/apps/seal        Seal Express API package
+packages/shared          pure shared module access/runtime topology helpers
+packages/contracts       pure contract package
 ```
 
 Root `package.json` currently lists:
 
 ```json
 [
-  "packages/*",
-  "apps/formdesk",
-  "apps/stoka",
-  "apps/platform"
+  "frontend/apps/*",
+  "frontend/packages/*",
+  "backend/apps/*",
+  "packages/*"
 ]
 ```
 
@@ -30,64 +35,53 @@ Root `package.json` currently lists:
 
 | App | Current package | Frontend source | Backend source | Notes |
 |---|---|---|---|---|
-| Platform / PassAuth | `@trada/platform` | `apps/platform/src`, `apps/platform/index.html`, `apps/platform/vite.config.ts` | `apps/platform/server`, `apps/platform/tests/integration` | Auth/session/module switching must preserve behavior. `static/` is the root switching shell. |
-| FormDesk | `@trada/formdesk` | `apps/formdesk/src`, `apps/formdesk/index.html`, `apps/formdesk/vite.config.ts` | `apps/formdesk/server`, `apps/formdesk/shared` | `shared/` contains FormDesk-specific pure domain helpers used by both sides; keep inside the app boundary unless proven cross-app. |
-| Stoka | `@trada/stoka` | `apps/stoka/src`, `apps/stoka/public`, `apps/stoka/vite.config.ts`, `apps/stoka/vitest.config.ts` | `apps/stoka/server`, `apps/stoka/tests`, `apps/stoka/drizzle`, Docker files | Most complex split. Do not change schema, import/export behavior, or Stoka business rules. |
+| Platform / PassAuth | `@trada/platform-web` / `@trada/platform-api` | `frontend/apps/platform/src`, `frontend/apps/platform/static`, `frontend/apps/platform/vite.config.ts` | `backend/apps/platform/server`, `backend/apps/platform/tests/integration` | Auth/session/module switching must preserve behavior. `static/` is the root switching shell. |
+| FormDesk | `@trada/formdesk-web` / `@trada/formdesk-api` | `frontend/apps/formdesk/src`, `frontend/apps/formdesk/shared`, `frontend/apps/formdesk/vite.config.ts` | `backend/apps/formdesk/server`, `backend/apps/formdesk/shared` | FormDesk-specific pure domain helpers remain app-local; do not promote business data to shared packages. |
+| Stoka | `@trada/stoka-web` / `@trada/stoka-api` | `frontend/apps/stoka/src`, `frontend/apps/stoka/public`, `frontend/apps/stoka/vite.config.ts`, `frontend/apps/stoka/vitest.config.ts` | `backend/apps/stoka/server`, `backend/apps/stoka/tests`, `backend/apps/stoka/drizzle`, Docker files | Do not change schema, import/export behavior, Stoka business rules or permissions while improving frontend readiness. |
+| Seal | `@trada/seal-web` / `@trada/seal-api` | `frontend/apps/seal/src`, `frontend/apps/seal/shared`, `frontend/apps/seal/vite.config.ts` | `backend/apps/seal/server`, `backend/apps/seal/shared` | Seal owns use-seal records, uploaded originals, stamp/signature assets, archive PDFs, search and audit data. |
 
 ## Shared Packages
 
 | Package | Current path | Current role | Target |
 |---|---|---|---|
-| `@trada/ui` | `packages/ui` | Shared business-agnostic UI primitives, styles, shell helpers | `frontend/packages/ui` |
+| `@trada/ui` | `frontend/packages/ui` | Shared business-agnostic UI primitives, styles, shell helpers | stays `frontend/packages/ui` |
 | `@trada/contracts` | `packages/contracts` | Pure DTO/schema/API contracts | stays root `packages/contracts` |
 | `@trada/shared` | `packages/shared` | Pure runtime topology/module access helpers | stays root `packages/shared` |
 
 ## Runtime, Generated, and Local-Only Data
 
-Do not delete or move local runtime/generated data during the split:
+Do not delete or move local runtime/generated data after the split:
 
 ```txt
-apps/*/node_modules
-apps/*/dist
-apps/*/dist-server
-apps/*/data
-apps/stoka/backups
-apps/stoka/output
-apps/stoka/.playwright-cli
+frontend/apps/*/node_modules
+frontend/apps/*/dist
+backend/apps/*/node_modules
+backend/apps/*/dist-server
+backend/apps/*/data
+backend/apps/stoka/backups
+backend/apps/stoka/output
+backend/apps/stoka/.playwright-cli
+backend/apps/seal/uploads
 ```
 
-Local `.env.production` files are not printed. At audit time, `git status` shows staged deletions for:
-
-```txt
-apps/formdesk/.env.production
-apps/platform/.env.production
-apps/stoka/.env.production
-```
-
-`git ls-files | grep "\.env.production"` returns no tracked files. Local files may still exist on disk and must not be deleted.
+Local `.env.production` files are not printed. `git ls-files | grep "\.env.production"` returns no tracked files. Local files may still exist on disk and must not be deleted.
 
 ## Existing Dirty Worktree
 
-The branch was dirty before FB0 docs were created. Pre-existing changes include:
+DR0 design-readiness baseline on 2026-06-18 started with one untracked user-provided plan file:
 
-- root `package.json` / `package-lock.json`
-- `.gitignore`
-- app source changes in Platform, FormDesk, and Stoka
-- staged `.env.production` removals
-- untracked `packages/contracts`
-- untracked boundary/docs work
-- untracked archive `Trada_Codex_Final_FB_Split_Prompt_Pack.zip`
+```txt
+?? docs/codex/design-readiness-dr0-dr4.md
+```
 
-These changes are treated as pre-existing user/worktree state. The migration must not revert them.
+Do not revert unrelated user/worktree state.
 
 ## Baseline Validation
 
 | Command | Result | Notes |
 |---|---|---|
-| `git status --short` | pass with dirty tree | Dirty state recorded above. |
-| `node -v && npm -v` | pass | Node `v25.2.1`, npm `11.6.2`. |
-| `npm run check:boundaries` | pass | Boundary script scanned 194 source files. |
-| `npm run lint` | pass | All current workspaces linted. |
-| `npm run test` | stopped after timeout | FormDesk passed 13 files / 200 tests. Stoka produced no output for more than 3 minutes after starting and was interrupted with Ctrl-C. Recorded as pre-migration test hang risk. |
-| `npm run build` | pass | Current combined packages build. |
-| `git diff --check` | pass | No whitespace errors at FB0 baseline. |
+| `git status --short` | pass with dirty tree | DR0 plan file recorded above. |
+| `git diff --check` | pass | No whitespace errors at DR0 baseline. |
+| `npm --workspace ./frontend/apps/stoka run test:run -- --reporter=verbose` | pass | Stoka frontend passed 37 files / 231 tests, with existing act warnings recorded in `docs/ui/design-readiness-baseline.md`. |
+
+The historical Stoka backend full-suite blocker remains separate and must not be marked resolved until root tests pass.

@@ -225,13 +225,15 @@ describe('InventoryPage', () => {
   })
 
   it('separates the inventory template download from filled data upload', async () => {
+    const user = userEvent.setup()
+
     render(<InventoryPage data={data} reload={async () => undefined} />)
 
     expect(screen.queryByRole('button', { name: '新增库存记录' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: '下载库存模板' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '下载库存模板' })).toBeInTheDocument()
 
-    await screen.getByRole('button', { name: '上传库存数据' }).click()
+    await user.click(screen.getByRole('button', { name: '上传库存数据' }))
 
     const dialog = await screen.findByRole('dialog', { name: '上传库存数据' })
     expect(within(dialog).getByLabelText('已填写库存数据文件')).toHaveAttribute('accept', '.xlsx')

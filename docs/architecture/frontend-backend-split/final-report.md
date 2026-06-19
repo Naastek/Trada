@@ -12,6 +12,7 @@ frontend/
     platform/
     formdesk/
     stoka/
+    seal/
   packages/
     ui/
 backend/
@@ -19,6 +20,7 @@ backend/
     platform/
     formdesk/
     stoka/
+    seal/
 packages/
   contracts/
   shared/
@@ -31,10 +33,12 @@ packages/
 | `@trada/platform-web` | `frontend/apps/platform` | frontend app |
 | `@trada/formdesk-web` | `frontend/apps/formdesk` | frontend app |
 | `@trada/stoka-web` | `frontend/apps/stoka` | frontend app |
+| `@trada/seal-web` | `frontend/apps/seal` | frontend app |
 | `@trada/ui` | `frontend/packages/ui` | frontend shared UI |
 | `@trada/platform-api` | `backend/apps/platform` | backend app |
 | `@trada/formdesk-api` | `backend/apps/formdesk` | backend app |
 | `@trada/stoka-api` | `backend/apps/stoka` | backend app |
+| `@trada/seal-api` | `backend/apps/seal` | backend app |
 | `@trada/contracts` | `packages/contracts` | shared contracts |
 | `@trada/shared` | `packages/shared` | shared utilities |
 
@@ -65,6 +69,7 @@ Root workspaces:
 - Platform owns shared auth/account/session/module-grant persistence only.
 - FormDesk owns FormDesk business data, SQLite repository, signatures/stamps assets, PDF rendering, and FormDesk customer permissions.
 - Stoka owns Stoka business data, PostgreSQL/Drizzle runtime, roles/business permissions, operation logs, backups, and imports/exports.
+- Seal owns Seal use-seal records, OA screenshots, uploaded originals, stamp/signature assets, archived PDFs, search indexes and audit data.
 - Stoka API can serve a compatibility frontend dist path through `FRONTEND_DIST_PATH`; otherwise it resolves `frontend/apps/stoka/dist`.
 
 ## Deployment Notes
@@ -74,10 +79,12 @@ Root workspaces:
   - `frontend/apps/platform/dist -> /var/www/passauth/`
   - `frontend/apps/formdesk/dist -> /var/www/formdesk/`
   - `frontend/apps/stoka/dist -> /var/www/stoka/`
+  - `frontend/apps/seal/dist -> /var/www/seal/`
 - API services:
   - `backend/apps/platform`
   - `backend/apps/formdesk`
   - `backend/apps/stoka`
+  - `backend/apps/seal`
 - Stoka Docker uses repo-root build context from `backend/apps/stoka/docker-compose.yml`.
 - Deployment details are documented in `docs/ops/frontend-backend-split-deploy.md`.
 
@@ -101,7 +108,7 @@ Root workspaces:
 | `npm run lint` | pass | Package, web, and API lint passed. |
 | `npm run test` | fail | FB12 final gate failed in Stoka API. Repeated reruns failed in different Stoka API tests, including route 404 mismatches, expected 201/got 400, and `socket hang up`. |
 | `npm run build` | pass | Root web and API builds passed. |
-| Explicit frontend/backend workspace builds | pass | UI, Platform, FormDesk, and Stoka frontend/backend builds passed. |
+| Explicit frontend/backend workspace builds | pass | UI, Platform, FormDesk, Stoka, and Seal frontend/backend builds passed where those workspaces were included by the current aggregate scripts. |
 | `git diff --check` | pass | No whitespace errors after FB12 blocker/report edits. |
 
 ## Known Risks
@@ -121,7 +128,7 @@ Root workspaces:
 - No API response behavior changes.
 - No database schema changes.
 - No deletion of local env files, data files, backups, `node_modules`, `dist`, or generated assets.
-- No migration of FormDesk/Stoka business permissions into Platform.
+- No migration of FormDesk/Stoka/Seal business permissions into Platform.
 - No promotion of app-specific business components into `frontend/packages/ui`.
 - No broad route/service/repository refactor beyond path and package-boundary fixes required for the split.
 

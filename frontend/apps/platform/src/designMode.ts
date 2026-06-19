@@ -1,0 +1,335 @@
+import type {
+  AccountWithGrants,
+  BusinessPermissions,
+  CurrentAccount,
+  LoginRecord,
+  ModuleAccessStatusResponse,
+  ModuleConnectionDiagnostic,
+  PublicAccount,
+  StokaRolePermissionSet,
+} from './api'
+import type { ModuleKey } from '@trada/shared/moduleAccess'
+
+type DesignModeEnv = {
+  DEV?: boolean
+  VITE_DESIGN_MODE?: string
+}
+
+const now = '2026-06-18T09:00:00.000+08:00'
+const moduleKeys: ModuleKey[] = ['formdesk', 'stoka', 'seal']
+
+const adminAccount: CurrentAccount = {
+  id: 'DESIGN-PASSAUTH-ADMIN',
+  username: 'design.passauth',
+  displayName: '运营设计账号',
+  platformRoleLabel: '平台管理员',
+  status: 'active',
+  isPlatformAdmin: true,
+  mustChangePassword: false,
+  createdAt: now,
+  updatedAt: now,
+  grants: moduleKeys.map((moduleKey) => ({
+    accountId: 'DESIGN-PASSAUTH-ADMIN',
+    moduleKey,
+    enabled: true,
+    roleLabel: moduleKey === 'formdesk' ? '制单管理员' : moduleKey === 'stoka' ? '库存调度管理员' : 'Seal 用印管理员',
+  })),
+}
+
+const plannerAccount: AccountWithGrants = {
+  id: 'DESIGN-PASSAUTH-PLANNER',
+  username: 'design.planner',
+  displayName: '设计模式计划员',
+  platformRoleLabel: '业务计划员',
+  status: 'active',
+  isPlatformAdmin: false,
+  mustChangePassword: false,
+  createdAt: now,
+  updatedAt: now,
+  grants: [
+    { accountId: 'DESIGN-PASSAUTH-PLANNER', moduleKey: 'formdesk', enabled: true, roleLabel: '客户制单' },
+    { accountId: 'DESIGN-PASSAUTH-PLANNER', moduleKey: 'stoka', enabled: true, roleLabel: '计划员' },
+    { accountId: 'DESIGN-PASSAUTH-PLANNER', moduleKey: 'seal', enabled: false },
+  ],
+}
+
+const accounts: AccountWithGrants[] = [adminAccount, plannerAccount]
+
+const stokaRolePermissions: StokaRolePermissionSet[] = [
+  {
+    role: 'admin',
+    label: '管理员',
+    permissions: [
+      { label: '供货总览', access: '查看全部供货风险' },
+      { label: '船期安排', access: '维护入仓 ETA' },
+      { label: '操作日志', access: '查看审计记录' },
+    ],
+  },
+  {
+    role: 'planner',
+    label: '计划员',
+    permissions: [
+      { label: '客户计划', access: '维护计划与拆仓' },
+      { label: '出库登记', access: '登记客户提货' },
+    ],
+  },
+]
+
+const businessPermissions: BusinessPermissions = {
+  formdesk: {
+    ok: true,
+    data: {
+      profile: {
+        authUserId: adminAccount.id,
+        id: 'DESIGN-FORMDESK-PROFILE',
+        username: adminAccount.username,
+        displayName: adminAccount.displayName,
+        customerIds: ['DESIGN-FORMDESK-CUSTOMER'],
+        updatedAt: now,
+      },
+      customers: [
+        {
+          id: 'DESIGN-FORMDESK-CUSTOMER',
+          name: '设计模式客户有限公司',
+          shortName: '设计客户',
+          status: 'active',
+        },
+      ],
+    },
+  },
+  stoka: {
+    ok: true,
+    data: {
+      profile: {
+        authUserId: adminAccount.id,
+        id: 'DESIGN-STOKA-PROFILE',
+        username: adminAccount.username,
+        displayName: adminAccount.displayName,
+        role: 'admin',
+        status: 'active',
+        defaultManagedCustomerIds: ['DESIGN-STOKA-CUSTOMER'],
+        modulePermissions: {
+          mode: 'role-only',
+          role: 'admin',
+          permissions: stokaRolePermissions[0].permissions,
+        },
+        updatedAt: now,
+      },
+      rolePermissions: stokaRolePermissions,
+      customers: [
+        {
+          id: 'DESIGN-STOKA-CUSTOMER',
+          name: '黄油鸡排客户',
+          status: 'active',
+        },
+      ],
+    },
+  },
+  seal: {
+    ok: true,
+    data: {
+      profile: {
+        authUserId: adminAccount.id,
+        username: adminAccount.username,
+        displayName: adminAccount.displayName,
+        status: 'active',
+        createdAt: now,
+        updatedAt: now,
+      },
+      note: 'Seal 的印章、签名、用印记录和归档权限仍由 Seal 应用维护。',
+    },
+  },
+}
+
+const moduleAccessStatus: ModuleAccessStatusResponse = Object.fromEntries(
+  moduleKeys.map((moduleKey) => [
+    moduleKey,
+    {
+      moduleKey,
+      grantEnabled: true,
+      profileLinked: true,
+      localStatus: 'active',
+      canOpen: true,
+      blockingReason: null,
+    },
+  ]),
+) as ModuleAccessStatusResponse
+
+const connections: ModuleConnectionDiagnostic[] = [
+  {
+    moduleKey: 'formdesk',
+    label: 'FormDesk',
+    configured: true,
+    baseUrl: { origin: 'http://127.0.0.1:5174', path: '/formdesk/api' },
+    status: 'ok',
+    errorCategory: null,
+    message: 'Design Mode fixture',
+    checkedAt: now,
+  },
+  {
+    moduleKey: 'stoka',
+    label: 'Stoka',
+    configured: true,
+    baseUrl: { origin: 'http://127.0.0.1:5175', path: '/stoka/api' },
+    status: 'ok',
+    errorCategory: null,
+    message: 'Design Mode fixture',
+    checkedAt: now,
+  },
+  {
+    moduleKey: 'seal',
+    label: 'Seal',
+    configured: true,
+    baseUrl: { origin: 'http://127.0.0.1:5177', path: '/seal/api' },
+    status: 'ok',
+    errorCategory: null,
+    message: 'Design Mode fixture',
+    checkedAt: now,
+  },
+]
+
+const loginRecords: LoginRecord[] = [
+  {
+    id: 'DESIGN-LOGIN-1',
+    accountId: adminAccount.id,
+    username: adminAccount.username,
+    displayName: adminAccount.displayName,
+    loggedInAt: now,
+    userAgent: 'Claude Design Mode',
+  },
+]
+
+function jsonResponse(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+function requestPath(input: RequestInfo | URL) {
+  const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+  const url = new URL(raw, 'http://127.0.0.1')
+
+  return `${url.pathname}${url.search}`.replace(/^\/passauth\/api(?=\/)/, '/api')
+}
+
+function accountById(accountId: string | undefined): AccountWithGrants {
+  return accounts.find((account) => account.id === accountId) ?? adminAccount
+}
+
+function grantFromPath(pathname: string, account: PublicAccount) {
+  const moduleKey = moduleKeys.find((key) => pathname.endsWith(`/module-grants/${key}`)) ?? 'formdesk'
+
+  return {
+    accountId: account.id,
+    moduleKey,
+    enabled: true,
+    roleLabel: moduleKey === 'formdesk' ? '制单管理员' : moduleKey === 'stoka' ? '库存调度管理员' : 'Seal 用印管理员',
+  }
+}
+
+export function isPlatformDesignModeEnabled(env: DesignModeEnv) {
+  return env.DEV === true && env.VITE_DESIGN_MODE === 'true'
+}
+
+export function createPlatformDesignModeFetch(): typeof fetch {
+  return async (input, init) => {
+    const method = (init?.method ?? 'GET').toUpperCase()
+    const path = requestPath(input)
+    const { pathname } = new URL(path, 'http://127.0.0.1')
+    const accountId = pathname.match(/^\/api\/passauth\/accounts\/([^/]+)/)?.[1]
+    const account = accountById(accountId)
+
+    if (pathname === '/api/auth/me') {
+      return jsonResponse({ account: adminAccount })
+    }
+
+    if (pathname === '/api/auth/login') {
+      return jsonResponse({ account: adminAccount })
+    }
+
+    if (pathname === '/api/auth/logout' || pathname === '/api/auth/password') {
+      return jsonResponse({ ok: true })
+    }
+
+    if (pathname === '/api/passauth/accounts' && method === 'GET') {
+      return jsonResponse({ accounts })
+    }
+
+    if (pathname === '/api/passauth/accounts' && method === 'POST') {
+      return jsonResponse({ account: plannerAccount }, 201)
+    }
+
+    if (pathname === '/api/passauth/login-records') {
+      return jsonResponse({ records: loginRecords })
+    }
+
+    if (pathname === '/api/passauth/system/connections') {
+      return jsonResponse({ connections })
+    }
+
+    if (pathname.endsWith('/business-permissions')) {
+      return jsonResponse(businessPermissions)
+    }
+
+    if (pathname.endsWith('/module-access-status')) {
+      return jsonResponse(moduleAccessStatus)
+    }
+
+    if (pathname.includes('/business-permissions/formdesk/customer-permissions')) {
+      return jsonResponse({ profile: businessPermissions.formdesk.ok ? businessPermissions.formdesk.data.profile : null })
+    }
+
+    if (pathname.includes('/business-permissions/stoka/role')) {
+      return jsonResponse({
+        profile: businessPermissions.stoka.ok ? businessPermissions.stoka.data.profile : null,
+        rolePermissions: stokaRolePermissions,
+      })
+    }
+
+    if (pathname.includes('/business-permissions/stoka/default-managed-customers')) {
+      return jsonResponse({ profile: businessPermissions.stoka.ok ? businessPermissions.stoka.data.profile : null })
+    }
+
+    if (pathname.includes('/module-grants/')) {
+      return jsonResponse({ grant: grantFromPath(pathname, account) })
+    }
+
+    if (pathname.endsWith('/profile') || pathname.endsWith('/status') || pathname.endsWith('/platform-role-label')) {
+      return jsonResponse({ account })
+    }
+
+    if (pathname.endsWith('/password-reset')) {
+      return jsonResponse({ ok: true })
+    }
+
+    if (pathname.endsWith('/temporary-password')) {
+      return jsonResponse({
+        account,
+        credential: { username: account.username, password: 'design-mode-temporary-password' },
+      })
+    }
+
+    if (pathname.includes('/permission-debug/')) {
+      return jsonResponse({
+        debug: {
+          actorAccountId: adminAccount.id,
+          targetAccountId: account.id,
+          moduleKey: 'formdesk',
+          launchUrl: '/formdesk/?debug=design',
+          expiresAt: now,
+        },
+      })
+    }
+
+    return jsonResponse({ message: `Design Mode fixture missing: ${pathname}` }, 404)
+  }
+}
+
+export function setupPlatformDesignMode(env: DesignModeEnv = import.meta.env) {
+  if (!isPlatformDesignModeEnabled(env) || typeof window === 'undefined') {
+    return
+  }
+
+  globalThis.fetch = createPlatformDesignModeFetch()
+}

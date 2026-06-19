@@ -1,0 +1,325 @@
+import type { BootstrapPayload } from './api/client'
+import type { SealAssetFolder, SealAssetVersion, SealCaseRecord } from '../shared/types'
+
+type DesignModeEnv = {
+  DEV?: boolean
+  VITE_DESIGN_MODE?: string
+}
+
+const now = '2026-06-18T09:00:00.000+08:00'
+const designStampSvg = [
+  '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 320 320">',
+  '<rect width="320" height="320" fill="none"/>',
+  '<circle cx="160" cy="160" r="118" fill="none" stroke="#b42318" stroke-width="14"/>',
+  '<circle cx="160" cy="160" r="82" fill="none" stroke="#b42318" stroke-width="6"/>',
+  '<text x="160" y="150" text-anchor="middle" font-size="34" font-family="Arial, sans-serif" font-weight="700" fill="#b42318">设计模式</text>',
+  '<text x="160" y="196" text-anchor="middle" font-size="30" font-family="Arial, sans-serif" fill="#b42318">合同章</text>',
+  '</svg>',
+].join('')
+
+const designSignatureSvg = [
+  '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="120" viewBox="0 0 320 120">',
+  '<rect width="320" height="120" fill="none"/>',
+  '<path d="M28 72 C70 18, 92 103, 132 48 S205 26, 235 70 S274 92, 298 46" fill="none" stroke="#155eef" stroke-width="8" stroke-linecap="round"/>',
+  '<text x="34" y="108" font-size="22" font-family="Arial, sans-serif" fill="#155eef">Design Signature</text>',
+  '</svg>',
+].join('')
+
+const designApprovalSvg = [
+  '<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540">',
+  '<rect width="960" height="540" fill="#f8fafc"/>',
+  '<rect x="72" y="70" width="816" height="400" rx="18" fill="#ffffff" stroke="#cbd5e1" stroke-width="4"/>',
+  '<text x="120" y="145" font-size="42" font-family="Arial, sans-serif" font-weight="700" fill="#0f172a">设计模式 OA 审批截图</text>',
+  '<text x="120" y="220" font-size="30" font-family="Arial, sans-serif" fill="#334155">状态：审批通过</text>',
+  '<text x="120" y="280" font-size="30" font-family="Arial, sans-serif" fill="#334155">合同：设计模式合同.pdf</text>',
+  '<text x="120" y="340" font-size="30" font-family="Arial, sans-serif" fill="#334155">经办人：设计模式用印员</text>',
+  '</svg>',
+].join('')
+
+const designPdf = [
+  '%PDF-1.4',
+  '1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj',
+  '2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj',
+  '3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 4 0 R>>>>/Contents 5 0 R>>endobj',
+  '4 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj',
+  '5 0 obj<</Length 64>>stream',
+  'BT /F1 18 Tf 72 760 Td (Seal Design Mode Placeholder) Tj ET',
+  'endstream endobj',
+  'trailer<</Root 1 0 R>>',
+  '%%EOF',
+].join('\n')
+
+const designAssetFolder: SealAssetFolder = {
+  id: 'DESIGN-SEAL-FOLDER',
+  kind: 'stamp',
+  name: '设计模式文件夹',
+  createdAt: now,
+}
+
+const designStamp: SealAssetVersion = {
+  id: 'DESIGN-SEAL-STAMP-V1',
+  assetId: 'DESIGN-SEAL-STAMP',
+  kind: 'stamp',
+  name: '设计模式合同章',
+  folderId: designAssetFolder.id,
+  ownerAuthUserId: 'DESIGN-SEAL-USER',
+  imageHash: 'design-seal-stamp',
+  widthPx: 320,
+  heightPx: 320,
+  enabled: true,
+  createdAt: now,
+}
+
+const designSignature: SealAssetVersion = {
+  id: 'DESIGN-SEAL-SIGNATURE-V1',
+  assetId: 'DESIGN-SEAL-SIGNATURE',
+  kind: 'signature',
+  name: '设计模式签名',
+  folderId: '',
+  ownerAuthUserId: 'DESIGN-SEAL-USER',
+  imageHash: 'design-seal-signature',
+  widthPx: 320,
+  heightPx: 120,
+  enabled: true,
+  createdAt: now,
+}
+
+const draftCase: SealCaseRecord = {
+  id: 'DESIGN-SEAL-CASE-DRAFT',
+  title: '设计模式待盖章合同',
+  sealReason: '设计模式合同审批完成，等待盖章。',
+  status: 'ready',
+  operatorAuthUserId: 'DESIGN-SEAL-USER',
+  operatorUsername: 'design.seal',
+  operatorDisplayName: '设计模式用印员',
+  approvalProofFileName: '设计模式OA截图.png',
+  sourceFileName: '设计模式合同.pdf',
+  archivedPdfPath: '',
+  pageCount: 1,
+  layers: [
+    {
+      id: 'DESIGN-SEAL-LAYER-STAMP',
+      type: 'stamp',
+      placement: 'normal',
+      pageIndex: 0,
+      assetId: designStamp.assetId,
+      assetVersionId: designStamp.id,
+      assetName: designStamp.name,
+      xRatio: 0.62,
+      yRatio: 0.68,
+      widthRatio: 0.18,
+      heightRatio: 0.13,
+      rotation: 0,
+    },
+    {
+      id: 'DESIGN-SEAL-LAYER-DATE',
+      type: 'date',
+      pageIndex: 0,
+      text: '2026/06/18',
+      xRatio: 0.63,
+      yRatio: 0.82,
+      widthRatio: 0.16,
+      heightRatio: 0.04,
+      rotation: 0,
+    },
+  ],
+  oaExternalRef: 'DESIGN-OA-001',
+  createdAt: now,
+  updatedAt: now,
+  archivedAt: '',
+}
+
+const archivedCase: SealCaseRecord = {
+  id: 'DESIGN-SEAL-CASE-ARCHIVE',
+  title: '设计模式已归档合同',
+  sealReason: '设计模式归档样例。',
+  status: 'archived',
+  operatorAuthUserId: 'DESIGN-SEAL-USER',
+  operatorUsername: 'design.seal',
+  operatorDisplayName: '设计模式用印员',
+  approvalProofFileName: '设计模式OA截图-归档.png',
+  sourceFileName: '设计模式归档合同.pdf',
+  archivedPdfPath: 'design-mode/archive/design-mode.pdf',
+  pageCount: 1,
+  layers: [
+    {
+      id: 'DESIGN-SEAL-LAYER-ARCHIVE-STAMP',
+      type: 'stamp',
+      placement: 'normal',
+      pageIndex: 0,
+      assetId: designStamp.assetId,
+      assetVersionId: designStamp.id,
+      assetName: designStamp.name,
+      xRatio: 0.58,
+      yRatio: 0.7,
+      widthRatio: 0.18,
+      heightRatio: 0.13,
+      rotation: 0,
+    },
+  ],
+  oaExternalRef: 'DESIGN-OA-ARCHIVED',
+  createdAt: now,
+  updatedAt: now,
+  archivedAt: now,
+}
+
+const designBootstrap: BootstrapPayload = {
+  assetFolders: [designAssetFolder],
+  assets: [designStamp, designSignature],
+  cases: [draftCase, archivedCase],
+  currentUser: {
+    authUserId: 'DESIGN-SEAL-USER',
+    username: 'design.seal',
+    displayName: '设计模式用印员',
+    isPlatformAdmin: true,
+    roleLabel: 'Seal 设计管理员',
+  },
+}
+
+function dataUrl(svg: string) {
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`
+}
+
+function pdfDataUrl() {
+  return `data:application/pdf;base64,${btoa(designPdf)}`
+}
+
+function jsonResponse(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+function svgResponse(svg: string) {
+  return new Response(svg, {
+    status: 200,
+    headers: { 'Content-Type': 'image/svg+xml' },
+  })
+}
+
+function pdfResponse() {
+  return new Response(new Blob([designPdf], { type: 'application/pdf' }), {
+    status: 200,
+    headers: { 'Content-Type': 'application/pdf' },
+  })
+}
+
+function requestPath(input: RequestInfo | URL) {
+  const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+  const url = new URL(raw, 'http://127.0.0.1')
+
+  return `${url.pathname}${url.search}`.replace(/^\/seal\/api(?=\/)/, '/api')
+}
+
+function caseForPath(pathname: string) {
+  const caseId = pathname.match(/^\/api\/cases\/([^/]+)/)?.[1]
+
+  return designBootstrap.cases.find((record) => record.id === caseId) ?? draftCase
+}
+
+export function isSealDesignModeEnabled(env: DesignModeEnv) {
+  return env.DEV === true && env.VITE_DESIGN_MODE === 'true'
+}
+
+export function sealDesignAssetImageUrl(assetId: string, env: DesignModeEnv = import.meta.env) {
+  if (!isSealDesignModeEnabled(env)) {
+    return null
+  }
+
+  if (assetId === designStamp.id) {
+    return dataUrl(designStampSvg)
+  }
+
+  if (assetId === designSignature.id) {
+    return dataUrl(designSignatureSvg)
+  }
+
+  return null
+}
+
+export function sealDesignPdfUrl(caseId: string, env: DesignModeEnv = import.meta.env) {
+  if (!isSealDesignModeEnabled(env) || !caseId.startsWith('DESIGN-SEAL-CASE-')) {
+    return null
+  }
+
+  return pdfDataUrl()
+}
+
+export function sealDesignApprovalProofUrl(caseId: string, env: DesignModeEnv = import.meta.env) {
+  if (!isSealDesignModeEnabled(env) || !caseId.startsWith('DESIGN-SEAL-CASE-')) {
+    return null
+  }
+
+  return dataUrl(designApprovalSvg)
+}
+
+export function createSealDesignModeFetch(): typeof fetch {
+  return async (input, init) => {
+    const method = (init?.method ?? 'GET').toUpperCase()
+    const path = requestPath(input)
+    const { pathname } = new URL(path, 'http://127.0.0.1')
+
+    if (pathname === '/api/bootstrap') {
+      return jsonResponse(designBootstrap)
+    }
+
+    if (pathname.endsWith('/image')) {
+      return svgResponse(pathname.includes(designSignature.id) ? designSignatureSvg : designStampSvg)
+    }
+
+    if (pathname.endsWith('/pdf') || pathname.endsWith('/approval-proof') || pathname.endsWith('/sealed-pdf')) {
+      return pdfResponse()
+    }
+
+    if (pathname === '/api/asset-folders' && method === 'POST') {
+      return jsonResponse({ folder: designAssetFolder }, 201)
+    }
+
+    if (pathname.includes('/asset-folders/')) {
+      return jsonResponse({ folder: designAssetFolder })
+    }
+
+    if (pathname === '/api/cases' && method === 'POST') {
+      return jsonResponse({ case: draftCase }, 201)
+    }
+
+    if (pathname.includes('/cases/') && pathname.endsWith('/layers')) {
+      return jsonResponse({ case: caseForPath(pathname) })
+    }
+
+    if (pathname.includes('/cases/') && pathname.endsWith('/finalize')) {
+      return jsonResponse({ case: archivedCase })
+    }
+
+    if (pathname.includes('/cases/') && (pathname.endsWith('/source-file') || pathname.endsWith('/approval-proof'))) {
+      return jsonResponse({ case: caseForPath(pathname) })
+    }
+
+    if (pathname === '/api/assets' && method === 'POST') {
+      return jsonResponse({ asset: designStamp }, 201)
+    }
+
+    if (pathname.includes('/assets/') && pathname.endsWith('/replacement')) {
+      return jsonResponse({ asset: designStamp })
+    }
+
+    if (method === 'DELETE') {
+      return jsonResponse({ deletedCaseId: draftCase.id, deletedAssetId: designStamp.id, deletedVersionIds: [designStamp.id] })
+    }
+
+    if (pathname.includes('/assets/')) {
+      return jsonResponse({ asset: pathname.includes(designSignature.id) ? designSignature : designStamp })
+    }
+
+    return jsonResponse({ message: `Design Mode fixture missing: ${pathname}` }, 404)
+  }
+}
+
+export function setupSealDesignMode(env: DesignModeEnv = import.meta.env) {
+  if (!isSealDesignModeEnabled(env) || typeof window === 'undefined') {
+    return
+  }
+
+  globalThis.fetch = createSealDesignModeFetch()
+}

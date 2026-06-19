@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyData, type AppData } from '../../types'
@@ -191,6 +191,12 @@ const data: AppData = {
   ],
 }
 
+async function settlePlanOrderComparison() {
+  await act(async () => {
+    await Promise.resolve()
+  })
+}
+
 describe('DemandPage template workflow UI', () => {
   afterEach(() => {
     vi.mocked(downloadXlsx).mockClear()
@@ -224,6 +230,7 @@ describe('DemandPage template workflow UI', () => {
     vi.setSystemTime(new Date('2026-02-15T12:00:00+08:00'))
 
     render(<DemandPage data={data} reload={vi.fn(async () => undefined)} />)
+    await settlePlanOrderComparison()
     fireEvent.click(screen.getByRole('button', { name: '新增计划' }))
 
     expect(screen.getByLabelText('计划开始')).toHaveValue('2026-02-01')
@@ -240,7 +247,7 @@ describe('DemandPage template workflow UI', () => {
     expect(skuTrigger.closest('.field')).toHaveClass('field--wide')
   })
 
-  it('uses the personal default customer before default filter customers', () => {
+  it('uses the personal default customer before default filter customers', async () => {
     const { container } = render(
       <DemandPage
         data={data}
@@ -255,6 +262,7 @@ describe('DemandPage template workflow UI', () => {
         }}
       />,
     )
+    await settlePlanOrderComparison()
 
     const customerContextBar = container.querySelector('.customer-context-bar')
     expect(customerContextBar).not.toBeNull()
