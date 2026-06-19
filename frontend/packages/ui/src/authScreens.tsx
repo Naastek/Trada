@@ -59,26 +59,6 @@ export function PassAuthRedirectScreen({
         <ButtonLink href={loginUrl} variant="primary">
           使用 PassAuth 登录
         </ButtonLink>
-        <div className="login-system-switcher" aria-label="选择登录系统">
-          <a
-            className={module === 'formdesk' ? 'login-system-option login-system-option--active' : 'login-system-option'}
-            href={passAuthLoginUrl('formdesk')}
-          >
-            FormDesk
-          </a>
-          <a
-            className={module === 'stoka' ? 'login-system-option login-system-option--active' : 'login-system-option'}
-            href={passAuthLoginUrl('stoka')}
-          >
-            Stoka
-          </a>
-          <a
-            className={module === 'seal' ? 'login-system-option login-system-option--active' : 'login-system-option'}
-            href={passAuthLoginUrl('seal')}
-          >
-            Seal
-          </a>
-        </div>
       </section>
     </main>
   )

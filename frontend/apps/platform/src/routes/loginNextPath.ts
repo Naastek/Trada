@@ -1,5 +1,24 @@
+import { TRADA_APP_SWITCH_OPTIONS } from '@trada/ui/appSwitch'
+
 const ALLOWED_NEXT_PATHS = ['/', '/formdesk', '/stoka', '/seal', '/passauth', '/account-center'] as const
 const NEXT_PATH_BASE_URL = 'https://trada.local'
+
+export type LoginDestinationOption = {
+  description: string
+  id: string
+  label: string
+  path: string
+}
+
+export const LOGIN_APP_DESTINATIONS: readonly LoginDestinationOption[] = [
+  { id: 'trada-root', label: 'Trada 平台', description: '总入口', path: '/' },
+  ...TRADA_APP_SWITCH_OPTIONS.map((option) => ({
+    id: option.key,
+    label: option.label,
+    description: option.description,
+    path: option.href,
+  })),
+]
 
 export function safeNextPath(rawNextPath: string | null): string | null {
   const raw = rawNextPath?.trim()
@@ -29,4 +48,57 @@ export function safeNextPath(rawNextPath: string | null): string | null {
   })
 
   return allowed ? `${nextUrl.pathname}${nextUrl.search}${nextUrl.hash}` : null
+}
+
+export function nextPathLabel(nextPath: string): string {
+  if (nextPath === '/') return 'Trada 平台'
+  if (nextPath.startsWith('/formdesk')) return 'FormDesk'
+  if (nextPath.startsWith('/stoka')) return 'Stoka'
+  if (nextPath.startsWith('/seal')) return 'Seal'
+  if (nextPath.startsWith('/passauth') || nextPath.startsWith('/account-center')) return 'PassAuth'
+
+  return '登录前页面'
+}
+
+function devModuleOrigin(nextPath: string): string | null {
+  if (!import.meta.env.DEV) {
+    return null
+  }
+
+  if (nextPath.startsWith('/formdesk')) {
+    const configuredOrigin = import.meta.env.VITE_FORMDESK_WEB_ORIGIN?.trim().replace(/\/$/, '')
+
+    return configuredOrigin || (window.location.port === '5173' ? 'http://127.0.0.1:5174' : null)
+  }
+
+  if (nextPath.startsWith('/stoka')) {
+    const configuredOrigin = import.meta.env.VITE_STOKA_WEB_ORIGIN?.trim().replace(/\/$/, '')
+
+    return configuredOrigin || (window.location.port === '5173' ? 'http://127.0.0.1:5175' : null)
+  }
+
+  if (nextPath.startsWith('/seal')) {
+    const configuredOrigin = import.meta.env.VITE_SEAL_WEB_ORIGIN?.trim().replace(/\/$/, '')
+
+    return configuredOrigin || (window.location.port === '5173' ? 'http://127.0.0.1:5177' : null)
+  }
+
+  return null
+}
+
+export function loginDestinationLaunchUrl(nextPath: string): string {
+  const origin = devModuleOrigin(nextPath)
+
+  if (!origin) {
+    return nextPath
+  }
+
+  const targetUrl = new URL(nextPath, NEXT_PATH_BASE_URL)
+  const modulePath = nextPath.startsWith('/formdesk')
+    ? targetUrl.pathname.replace(/^\/formdesk\/?/, '/')
+    : nextPath.startsWith('/stoka')
+      ? targetUrl.pathname.replace(/^\/stoka\/?/, '/')
+      : targetUrl.pathname.replace(/^\/seal\/?/, '/')
+
+  return `${origin}${modulePath}${targetUrl.search}${targetUrl.hash}`
 }

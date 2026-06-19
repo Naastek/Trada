@@ -168,6 +168,94 @@ label {
   font-weight: 650;
 }
 
+.login-destination-group {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--color-border-panel);
+  border-radius: 8px;
+  background: var(--color-surface-alt);
+}
+
+.login-destination-group legend {
+  padding: 0 4px;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.login-destination-group p {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.login-destination-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(124px, 1fr));
+  gap: 8px;
+}
+
+.login-destination-option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 9px 10px;
+  border: 1px solid var(--color-border-panel);
+  border-radius: 8px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.login-destination-option:has(input:checked) {
+  border-color: rgba(28, 74, 63, 0.38);
+  background: var(--color-brand-soft);
+  box-shadow: 0 0 0 1px rgba(28, 74, 63, 0.1);
+}
+
+.login-destination-option--primary {
+  min-height: 54px;
+}
+
+.login-destination-option input {
+  width: 16px;
+  min-height: 16px;
+  margin: 0;
+  accent-color: var(--color-brand);
+}
+
+.login-destination-option span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.login-destination-option strong {
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.login-destination-option small {
+  color: var(--color-text-muted);
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 720px) {
+  .login-destination-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .sr-only {
   position: absolute;
   width: 1px;
@@ -210,6 +298,10 @@ label {
 .login-panel {
   display: grid;
   gap: 12px;
+}
+
+.login-panel.login-panel--with-destinations {
+  width: min(760px, calc(100vw - 32px));
 }
 
 .module-launcher-shell {

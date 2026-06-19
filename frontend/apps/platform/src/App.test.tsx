@@ -3,7 +3,7 @@ import '@testing-library/jest-dom/vitest'
 
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -663,6 +663,52 @@ describe('PassAuth UI', () => {
     expect(stableErrorRow).not.toHaveClass('login-error-message--empty')
   })
 
+  it('lets users choose where to go after logging in, with return as the primary destination', async () => {
+    window.history.replaceState(null, '', '/login?next=/stoka/?view=inventory')
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === '/passauth/api/auth/me') {
+        return jsonResponse({ account: null })
+      }
+
+      throw new Error(`Unexpected request: ${String(input)}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: /PassAuth 登录/i })).toBeInTheDocument()
+    const destinationGroup = screen.getByRole('radiogroup', { name: /登录后打开/i })
+    const returnOption = within(destinationGroup).getByRole('radio', { name: /回到登录前页面.*Stoka/i })
+
+    expect(returnOption).toBeChecked()
+    expect(within(destinationGroup).getAllByRole('radio')).toHaveLength(6)
+    expect(within(destinationGroup).getByRole('radio', { name: /Trada 平台.*总入口/i })).toBeInTheDocument()
+    expect(within(destinationGroup).getByRole('radio', { name: /FormDesk.*制单/i })).toBeInTheDocument()
+    expect(within(destinationGroup).getByRole('radio', { name: /Stoka.*计划/i })).toBeInTheDocument()
+    expect(within(destinationGroup).getByRole('radio', { name: /Seal.*用印/i })).toBeInTheDocument()
+    expect(within(destinationGroup).getByRole('radio', { name: /PassAuth.*账号/i })).toBeInTheDocument()
+  })
+
+  it('keeps the return destination distinct from a matching software shortcut', async () => {
+    window.history.replaceState(null, '', '/login?next=/stoka/')
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === '/passauth/api/auth/me') {
+        return jsonResponse({ account: null })
+      }
+
+      throw new Error(`Unexpected request: ${String(input)}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(<App />)
+
+    const destinationGroup = await screen.findByRole('radiogroup', { name: /登录后打开/i })
+
+    expect(within(destinationGroup).getAllByRole('radio', { checked: true })).toHaveLength(1)
+    expect(within(destinationGroup).getByRole('radio', { name: /回到登录前页面.*Stoka/i })).toBeChecked()
+    expect(within(destinationGroup).getByRole('radio', { name: /Stoka.*计划/i })).not.toBeChecked()
+  })
+
   it('admin can inspect another account permission debug view without impersonating it', async () => {
     const fetchMock = mockFetchForAdmin()
     const user = userEvent.setup()
@@ -925,7 +971,7 @@ describe('PassAuth UI', () => {
     expect(safeNextPath('/api/auth/logout')).toBeNull()
   })
 
-  it('existing authenticated sessions follow the login next target', async () => {
+  it('existing authenticated sessions follow the login next target without an intermediate launcher', async () => {
     window.history.replaceState(null, '', '/login?next=/stoka/')
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       if (String(input) === '/passauth/api/auth/me') {
@@ -940,13 +986,13 @@ describe('PassAuth UI', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: /正在打开 stoka/i })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /打开 stoka/i })).toHaveAttribute('href', '/stoka/')
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/passauth/api/auth/me', expect.anything()))
+    expect(screen.queryByRole('heading', { name: /正在打开 Stoka/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /打开 Stoka/i })).not.toBeInTheDocument()
     expect(fetchMock).not.toHaveBeenCalledWith('/api/passauth/accounts', expect.anything())
-    expect(fetchMock).toHaveBeenCalledWith('/passauth/api/auth/me', expect.anything())
   })
 
-  it('existing authenticated sessions can return to the Trada root launcher', async () => {
+  it('existing authenticated sessions can return to the Trada root launcher without an intermediate launcher', async () => {
     window.history.replaceState(null, '', '/login?next=/')
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       if (String(input) === '/passauth/api/auth/me') {
@@ -961,8 +1007,9 @@ describe('PassAuth UI', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: /正在打开 Trada/i })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /打开 Trada/i })).toHaveAttribute('href', '/')
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/passauth/api/auth/me', expect.anything()))
+    expect(screen.queryByRole('heading', { name: /正在打开 Trada/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /打开 Trada/i })).not.toBeInTheDocument()
   })
 
   it('admin can enable module access', async () => {

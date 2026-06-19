@@ -37,15 +37,14 @@ test('root page checks PassAuth session before showing the Trada launcher', () =
 })
 
 test('app login screens route users through PassAuth', () => {
-  // Auth screens live in the shared @trada/ui package; each app wires its module.
+  // App-level auth screens only redirect into PassAuth. The destination picker lives on the real PassAuth login page.
   assert.match(uiAuthScreens, /const loginPath = `\/login\?next=\/\$\{module\}\/`/)
-  assert.match(uiAuthScreens, /href=\{passAuthLoginUrl\('formdesk'\)\}/)
-  assert.match(uiAuthScreens, /href=\{passAuthLoginUrl\('stoka'\)\}/)
-  assert.match(uiAuthScreens, /href=\{passAuthLoginUrl\('seal'\)\}/)
+  assert.match(uiAuthScreens, /href=\{loginUrl\}/)
   assert.match(uiAuthScreens, /window\.location\.replace\(loginUrl\)/)
   assert.match(formDeskApp, /module="formdesk"/)
   assert.match(stokaAuthPages, /module="stoka"/)
   assert.match(sealApp, /module="seal"/)
+  assert.doesNotMatch(uiAuthScreens, /login-system-switcher/)
   assert.doesNotMatch(formDeskApp, /href="\/\?app=/)
   assert.doesNotMatch(stokaAuthPages, /href="\/\?app=/)
   assert.doesNotMatch(sealApp, /href="\/\?app=/)

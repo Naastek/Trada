@@ -12,7 +12,7 @@ import {
 } from 'lucide-react'
 import type { ModuleKey } from '@trada/shared/moduleAccess'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
-import { Button, ButtonLink, IconButton } from '@trada/ui/controls'
+import { Button, IconButton } from '@trada/ui/controls'
 import { ContentRefreshTransition } from '@trada/ui/motion'
 import { AppSwitchMenu, SidebarCollapseButton, ThemeChoiceGroup } from '@trada/ui/shell'
 import {
@@ -29,7 +29,7 @@ import { useToast } from './hooks/useToast'
 import { IdManager } from './routes/IdManager'
 import { Login } from './routes/Login'
 import { PermissionDebug } from './routes/PermissionDebug'
-import { safeNextPath } from './routes/loginNextPath'
+import { loginDestinationLaunchUrl, safeNextPath } from './routes/loginNextPath'
 
 type PassAuthView = 'account' | 'permissions' | 'permission-debug'
 
@@ -42,79 +42,6 @@ const MODULES: Array<{ key: ModuleKey; label: string; href: string }> = [
 ]
 
 const PLATFORM_SWITCH_OPTIONS = appSwitchOptionsFor('passauth')
-
-function nextModuleLabel(nextPath: string): string {
-  if (nextPath === '/') return 'Trada'
-  if (nextPath.startsWith('/formdesk')) return 'FormDesk'
-  if (nextPath.startsWith('/stoka')) return 'Stoka'
-  if (nextPath.startsWith('/seal')) return 'Seal'
-  return 'PassAuth'
-}
-
-function devModuleOrigin(nextPath: string): string | null {
-  if (!import.meta.env.DEV) {
-    return null
-  }
-
-  if (nextPath.startsWith('/formdesk')) {
-    const configuredOrigin = import.meta.env.VITE_FORMDESK_WEB_ORIGIN?.trim().replace(/\/$/, '')
-
-    return configuredOrigin || (window.location.port === '5173' ? 'http://127.0.0.1:5174' : null)
-  }
-
-  if (nextPath.startsWith('/stoka')) {
-    const configuredOrigin = import.meta.env.VITE_STOKA_WEB_ORIGIN?.trim().replace(/\/$/, '')
-
-    return configuredOrigin || (window.location.port === '5173' ? 'http://127.0.0.1:5175' : null)
-  }
-
-  if (nextPath.startsWith('/seal')) {
-    const configuredOrigin = import.meta.env.VITE_SEAL_WEB_ORIGIN?.trim().replace(/\/$/, '')
-
-    return configuredOrigin || (window.location.port === '5173' ? 'http://127.0.0.1:5177' : null)
-  }
-
-  return null
-}
-
-function moduleLaunchUrl(nextPath: string): string {
-  const origin = devModuleOrigin(nextPath)
-
-  if (!origin) {
-    return nextPath
-  }
-
-  const targetUrl = new URL(nextPath, 'https://trada.local')
-  const modulePath = nextPath.startsWith('/formdesk')
-    ? targetUrl.pathname.replace(/^\/formdesk\/?/, '/')
-    : nextPath.startsWith('/stoka')
-      ? targetUrl.pathname.replace(/^\/stoka\/?/, '/')
-      : targetUrl.pathname.replace(/^\/seal\/?/, '/')
-
-  return `${origin}${modulePath}${targetUrl.search}${targetUrl.hash}`
-}
-
-function NextRedirect({ nextPath }: { nextPath: string }) {
-  const moduleLabel = nextModuleLabel(nextPath)
-  const launchUrl = moduleLaunchUrl(nextPath)
-
-  useEffect(() => {
-    window.location.assign(launchUrl)
-  }, [launchUrl])
-
-  return (
-    <main className="admin-shell module-launcher-shell">
-      <section className="message-panel module-launcher-panel" aria-labelledby="next-redirect-title">
-        <p className="eyebrow">PassAuth</p>
-        <h1 id="next-redirect-title">正在打开 {moduleLabel}</h1>
-        <p>PassAuth 会话已准备好。</p>
-        <ButtonLink variant="primary" href={launchUrl}>
-          打开 {moduleLabel}
-        </ButtonLink>
-      </section>
-    </main>
-  )
-}
 
 function accountStatusLabel(status: CurrentAccount['status']) {
   return status === 'active' ? '启用' : '停用'
@@ -534,6 +461,7 @@ function PassAuthWorkspace({ account, onAccountChange, onLogout, onPasswordChang
 export function App() {
   const [account, setAccount] = useState<CurrentAccount | null>(null)
   const [isLoading, setIsLoading] = useState(true)
+  const [isRedirecting, setIsRedirecting] = useState(false)
   const [error, setError] = useState('')
   const nextPath = safeNextPath(new URLSearchParams(window.location.search).get('next'))
 
@@ -544,6 +472,13 @@ export function App() {
 
       try {
         const response = await getCurrentAccount()
+
+        if (response.account && !response.account.mustChangePassword && nextPath) {
+          setIsRedirecting(true)
+          window.location.assign(loginDestinationLaunchUrl(nextPath))
+          return
+        }
+
         setAccount(response.account)
       } catch (requestError) {
         setError(requestError instanceof Error ? requestError.message : '无法加载 PassAuth 会话')
@@ -553,7 +488,7 @@ export function App() {
     }
 
     void loadSession()
-  }, [])
+  }, [nextPath])
 
   async function handleLogout() {
     try {
@@ -567,6 +502,14 @@ export function App() {
     return (
       <main className="admin-shell">
         <p className="loading-state">正在加载 PassAuth...</p>
+      </main>
+    )
+  }
+
+  if (isRedirecting) {
+    return (
+      <main className="admin-shell">
+        <p className="loading-state">正在打开登录目标...</p>
       </main>
     )
   }
@@ -594,10 +537,6 @@ export function App() {
         onPasswordChanged={() => setAccount(null)}
       />
     )
-  }
-
-  if (nextPath) {
-    return <NextRedirect nextPath={nextPath} />
   }
 
   return (
