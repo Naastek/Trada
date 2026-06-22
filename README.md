@@ -147,6 +147,10 @@ npm run build
 
 不要把 SSH 密码、私钥、服务器地址细节或生产凭据复制到 README、应用目录或提交记录里。
 
+同一台服务器上预留给 HWSC 微信小程序后端的 `/hwsc/`、`/hwsc/api/*` 和本机 `127.0.0.1:3101` 不属于 Trada。Trada 部署、Nginx 改动和新模块规划不得复用或改写这些入口；完整部署索引见本地 `.private/ops/server-access.md`，小程序侧说明见 `/Users/junyu/WeChatProjects/hwsc/README.md`。
+
+同一台服务器上单独部署的 Cogentia 占用 `/cogentia/`、`/cogentia/api/*` 和本机 `127.0.0.1:18080`，Docker Compose 项目为 `cogentia-staging`，代码目录为 `/opt/cogentia/current`，SQLite 数据在 Docker volume `cogentia-staging_sqlite-data`。Cogentia 不属于 Trada，也不接入 PassAuth；Trada 新模块不得复用或改写这些入口。
+
 ## Agent 说明
 
 使用 coding agent 修改本仓库前，请先阅读 `AGENTS.md`。该文件记录了项目边界、常用命令、验证要求和敏感信息处理规则。`CLAUDE.md` 是 Claude Code 的入口文件，内容指向 `AGENTS.md`。

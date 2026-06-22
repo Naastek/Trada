@@ -12,6 +12,7 @@ Current public routes:
 - Stoka: `https://111.231.23.215/stoka/`
 - Seal: `https://111.231.23.215/seal/`
 - Reserved for HWSC mini program backend, not Trada: `https://111.231.23.215/hwsc/`
+- Separate Cogentia deployment, not Trada: `https://111.231.23.215/cogentia/`
 
 HTTP is kept only for ACME challenge files and redirects all other requests to HTTPS.
 
@@ -31,6 +32,10 @@ new module entry point, or new platform API path.
 `127.0.0.1:3101`. Trada services, new Trada modules, and Nginx cleanups must not
 reuse or remove this prefix or port.
 
+`/cogentia/api/*` belongs to the separate Cogentia retail business OS deployment
+and proxies through the Cogentia frontend container on `127.0.0.1:18080`.
+It is not a Trada module and does not use PassAuth.
+
 ## Verification
 
 ```bash
@@ -47,6 +52,7 @@ curl -sS -o /tmp/verify-stoka-health.json -w 'stoka_health:%{http_code}\n' https
 curl -sS -o /tmp/verify-stoka-me.json -w 'stoka_me:%{http_code}\n' https://111.231.23.215/stoka/api/me
 curl -sS -o /tmp/verify-seal-bootstrap.json -w 'seal_api:%{http_code}\n' https://111.231.23.215/seal/api/bootstrap
 curl -sS -o /tmp/verify-hwsc-health.json -w 'hwsc_health:%{http_code}\n' https://111.231.23.215/hwsc/health
+curl -sS -o /tmp/verify-cogentia-health.json -w 'cogentia_health:%{http_code}\n' https://111.231.23.215/cogentia/health
 curl -sS -o /tmp/verify-root-api.json -w 'root_api:%{http_code}\n' https://111.231.23.215/api/bootstrap
 ```
 
@@ -66,6 +72,7 @@ stoka_health:200
 stoka_me:401
 seal_api:401
 hwsc_health:200
+cogentia_health:200
 root_api:404
 ```
 
@@ -111,6 +118,7 @@ gzip request: Content-Encoding: gzip
 - Seal production command: from the shared workspace root, run compiled Node output with `npm --workspace ./backend/apps/seal run start` after `npm --workspace ./backend/apps/seal run build`; production systemd should not run `tsx`.
 - Seal app port: `8792`. If this changes, update the Nginx Seal proxy target and PassAuth `SEAL_INTERNAL_BASE_URL` together.
 - Reserved non-Trada service: HWSC mini program backend, systemd `hwsc`, code root `/opt/hwsc/current`, data root `/var/lib/hwsc`, env file `/etc/hwsc/hwsc.env`, loopback port `127.0.0.1:3101`, public prefix `/hwsc/api/`. Do not change this from Trada deployments.
+- Separate non-Trada service: Cogentia retail business OS, Docker Compose root `/opt/cogentia/current`, compose project `cogentia-staging`, env file `/opt/cogentia/current/.env`, Docker volume `cogentia-staging_sqlite-data`, loopback frontend port `127.0.0.1:18080`, internal backend port `8787`, public prefix `/cogentia/` and `/cogentia/api/`. Do not reuse its prefix or port from Trada deployments.
 - Nginx site config: `/etc/nginx/sites-available/formdesk`
 - Tracked Nginx template: `docs/ops/nginx-trada-dual-app.conf`
 - Local env examples: `frontend/apps/platform/.env.example`, `frontend/apps/formdesk/.env.example`, `frontend/apps/stoka/.env.example`, `backend/apps/platform/.env.example`, `backend/apps/formdesk/.env.example`, `backend/apps/stoka/.env.example`, `backend/apps/seal/.env.example`

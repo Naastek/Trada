@@ -65,6 +65,13 @@ test('HWSC mini program route and port are reserved outside Trada apps', () => {
   assert.match(locationBlock('/hwsc/api/'), /proxy_pass\s+http:\/\/127\.0\.0\.1:3101\/api\/;/)
 })
 
+test('Cogentia route uses its own shared-server prefix and loopback port', () => {
+  assert.match(config, /BEGIN Cogentia retail business OS/)
+  assert.match(config, /It owns only \/cogentia\/ and the loopback frontend port 127\.0\.0\.1:18080/)
+  assert.match(locationBlock('/cogentia'), /return\s+308\s+\/cogentia\/;/)
+  assert.match(locationBlock('/cogentia/'), /proxy_pass\s+http:\/\/127\.0\.0\.1:18080\/;/)
+})
+
 test('FormDesk app session cookies are scoped to /formdesk under the shared origin', () => {
   const block = locationBlock('/formdesk/api/')
   const preservePrefixedPath = block.indexOf('proxy_cookie_path /formdesk /formdesk;')
