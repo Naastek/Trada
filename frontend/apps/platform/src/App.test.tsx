@@ -650,7 +650,7 @@ describe('PassAuth UI', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: /PassAuth 登录/i })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /^登录$/i })).toBeInTheDocument()
     const loginPanel = document.querySelector('.login-panel')
     const stableErrorRow = loginPanel?.querySelector('.login-error-message')
 
@@ -663,7 +663,7 @@ describe('PassAuth UI', () => {
     expect(stableErrorRow).not.toHaveClass('login-error-message--empty')
   })
 
-  it('lets users choose where to go after logging in, with return as the primary destination', async () => {
+  it('lets users choose a single login destination, with next selecting the matching app', async () => {
     window.history.replaceState(null, '', '/login?next=/stoka/?view=inventory')
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       if (String(input) === '/passauth/api/auth/me') {
@@ -676,20 +676,41 @@ describe('PassAuth UI', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: /PassAuth 登录/i })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /^登录$/i })).toBeInTheDocument()
     const destinationGroup = screen.getByRole('radiogroup', { name: /登录后打开/i })
-    const returnOption = within(destinationGroup).getByRole('radio', { name: /回到登录前页面.*Stoka/i })
+    const stokaOption = within(destinationGroup).getByRole('radio', { name: /Stoka.*计划/i })
 
-    expect(returnOption).toBeChecked()
-    expect(within(destinationGroup).getAllByRole('radio')).toHaveLength(6)
+    expect(stokaOption).toBeChecked()
+    expect(stokaOption).toHaveAttribute('value', '/stoka/?view=inventory')
+    expect(within(destinationGroup).getAllByRole('radio')).toHaveLength(5)
     expect(within(destinationGroup).getByRole('radio', { name: /Trada 平台.*总入口/i })).toBeInTheDocument()
     expect(within(destinationGroup).getByRole('radio', { name: /FormDesk.*制单/i })).toBeInTheDocument()
     expect(within(destinationGroup).getByRole('radio', { name: /Stoka.*计划/i })).toBeInTheDocument()
     expect(within(destinationGroup).getByRole('radio', { name: /Seal.*用印/i })).toBeInTheDocument()
     expect(within(destinationGroup).getByRole('radio', { name: /PassAuth.*账号/i })).toBeInTheDocument()
+    expect(within(destinationGroup).queryByText(/默认优先回到登录前页面/i)).not.toBeInTheDocument()
   })
 
-  it('keeps the return destination distinct from a matching software shortcut', async () => {
+  it('defaults to the Trada root selector item when there is no next path', async () => {
+    window.history.replaceState(null, '', '/login')
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === '/passauth/api/auth/me') {
+        return jsonResponse({ account: null })
+      }
+
+      throw new Error(`Unexpected request: ${String(input)}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(<App />)
+
+    const destinationGroup = await screen.findByRole('radiogroup', { name: /登录后打开/i })
+
+    expect(within(destinationGroup).getByRole('radio', { name: /Trada 平台.*总入口/i })).toBeChecked()
+    expect(within(destinationGroup).getAllByRole('radio')).toHaveLength(5)
+  })
+
+  it('uses the matching software shortcut directly instead of a duplicate return option', async () => {
     window.history.replaceState(null, '', '/login?next=/stoka/')
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       if (String(input) === '/passauth/api/auth/me') {
@@ -705,8 +726,8 @@ describe('PassAuth UI', () => {
     const destinationGroup = await screen.findByRole('radiogroup', { name: /登录后打开/i })
 
     expect(within(destinationGroup).getAllByRole('radio', { checked: true })).toHaveLength(1)
-    expect(within(destinationGroup).getByRole('radio', { name: /回到登录前页面.*Stoka/i })).toBeChecked()
-    expect(within(destinationGroup).getByRole('radio', { name: /Stoka.*计划/i })).not.toBeChecked()
+    expect(within(destinationGroup).queryByRole('radio', { name: /回到登录前页面.*Stoka/i })).not.toBeInTheDocument()
+    expect(within(destinationGroup).getByRole('radio', { name: /Stoka.*计划/i })).toBeChecked()
   })
 
   it('admin can inspect another account permission debug view without impersonating it', async () => {
@@ -859,7 +880,7 @@ describe('PassAuth UI', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: /PassAuth 登录/i })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /^登录$/i })).toBeInTheDocument()
     await user.type(screen.getByLabelText(/^用户名$/i), 'operator')
     await user.type(screen.getByLabelText(/^密码$/i), 'temporary-password')
     await user.click(screen.getByRole('button', { name: /^登录$/i }))
@@ -879,7 +900,7 @@ describe('PassAuth UI', () => {
         body: JSON.stringify({ currentPassword: 'temporary-password', newPassword: 'permanent-password' }),
       }),
     )
-    expect(await screen.findByRole('heading', { name: /PassAuth 登录/i })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /^登录$/i })).toBeInTheDocument()
   })
 
   it('submits browser-autofilled login fields that did not trigger React change events', async () => {
@@ -905,7 +926,7 @@ describe('PassAuth UI', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: /PassAuth 登录/i })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /^登录$/i })).toBeInTheDocument()
     const usernameInput = screen.getByLabelText(/^用户名$/i) as HTMLInputElement
     const passwordInput = screen.getByLabelText(/^密码$/i) as HTMLInputElement
     const nativeValueSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
@@ -915,6 +936,7 @@ describe('PassAuth UI', () => {
 
     const loginButton = screen.getByRole('button', { name: /^登录$/i })
     expect(loginButton).toBeEnabled()
+    await user.click(screen.getByRole('radio', { name: /PassAuth.*账号/i }))
     await user.click(loginButton)
 
     expect(await screen.findByRole('heading', { name: /我的账号/i })).toBeInTheDocument()
@@ -940,7 +962,7 @@ describe('PassAuth UI', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: /PassAuth 登录/i })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /^登录$/i })).toBeInTheDocument()
     expect(fetchMock).toHaveBeenCalledWith('/passauth/api/auth/me', expect.anything())
   })
 
@@ -957,7 +979,7 @@ describe('PassAuth UI', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: /PassAuth 登录/i })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /^登录$/i })).toBeInTheDocument()
     expect(fetchMock).toHaveBeenCalledWith('/passauth/api/auth/me', expect.anything())
   })
 
@@ -1431,7 +1453,7 @@ describe('PassAuth UI', () => {
         body: JSON.stringify({ currentPassword: 'old-password', newPassword: 'new-password' }),
       }),
     )
-    expect(await screen.findByRole('heading', { name: /PassAuth 登录/i })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /^登录$/i })).toBeInTheDocument()
   })
 
   it('sidebar logout exits PassAuth back to login', async () => {
@@ -1449,7 +1471,7 @@ describe('PassAuth UI', () => {
         method: 'POST',
       }),
     )
-    expect(await screen.findByRole('heading', { name: /PassAuth 登录/i })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /^登录$/i })).toBeInTheDocument()
   })
 
   it('admin can manage FormDesk customer permissions and Stoka role from PassAuth', async () => {

@@ -20,6 +20,37 @@ export const LOGIN_APP_DESTINATIONS: readonly LoginDestinationOption[] = [
   })),
 ]
 
+export function loginDestinationMatchesPath(destinationPath: string, nextPath: string): boolean {
+  if (destinationPath === '/') {
+    return nextPath === '/'
+  }
+
+  if (destinationPath.startsWith('/passauth')) {
+    return nextPath.startsWith('/passauth') || nextPath.startsWith('/account-center')
+  }
+
+  const normalizedDestinationPath = destinationPath.replace(/\/$/, '')
+
+  return nextPath === normalizedDestinationPath || nextPath.startsWith(`${normalizedDestinationPath}/`)
+}
+
+export function loginDestinationsForNextPath(nextPath: string | null): readonly LoginDestinationOption[] {
+  if (!nextPath) {
+    return LOGIN_APP_DESTINATIONS
+  }
+
+  return LOGIN_APP_DESTINATIONS.map((destination) => {
+    if (!loginDestinationMatchesPath(destination.path, nextPath)) {
+      return destination
+    }
+
+    return {
+      ...destination,
+      path: nextPath,
+    }
+  })
+}
+
 export function safeNextPath(rawNextPath: string | null): string | null {
   const raw = rawNextPath?.trim()
 

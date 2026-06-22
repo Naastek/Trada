@@ -4,9 +4,8 @@ import { Button } from '@trada/ui/controls'
 
 import { getCurrentAccount, login, type CurrentAccount } from '../api'
 import {
-  LOGIN_APP_DESTINATIONS,
+  loginDestinationsForNextPath,
   loginDestinationLaunchUrl,
-  nextPathLabel,
   safeNextPath,
 } from './loginNextPath'
 
@@ -14,17 +13,12 @@ interface LoginProps {
   onAuthenticated: (account: CurrentAccount) => void
 }
 
-const RETURN_DESTINATION_VALUE = '__return__'
-
 export function Login({ onAuthenticated }: LoginProps) {
   const requestedNextPath = safeNextPath(new URLSearchParams(window.location.search).get('next'))
-  const primaryDestinationLabel = requestedNextPath ? '回到登录前页面' : '进入 PassAuth 账号中心'
-  const primaryDestinationDescription = requestedNextPath
-    ? `${nextPathLabel(requestedNextPath)} · ${requestedNextPath}`
-    : '登录后打开账号和权限中心'
+  const destinationOptions = loginDestinationsForNextPath(requestedNextPath)
   const [error, setError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const [selectedDestination, setSelectedDestination] = useState(RETURN_DESTINATION_VALUE)
+  const [selectedDestination, setSelectedDestination] = useState(requestedNextPath ?? '/')
   const errorMessageClassName = error
     ? 'error-message login-error-message'
     : 'error-message login-error-message login-error-message--empty'
@@ -56,10 +50,12 @@ export function Login({ onAuthenticated }: LoginProps) {
         return
       }
 
-      const submittedDestination = String(formData.get('destination') ?? RETURN_DESTINATION_VALUE)
-      const nextPath = submittedDestination === RETURN_DESTINATION_VALUE
-        ? requestedNextPath
-        : safeNextPath(submittedDestination)
+      const nextPath = safeNextPath(String(formData.get('destination') ?? '')) ?? '/'
+
+      if (nextPath.startsWith('/passauth') || nextPath.startsWith('/account-center')) {
+        onAuthenticated(response.account)
+        return
+      }
 
       if (nextPath) {
         window.location.assign(loginDestinationLaunchUrl(nextPath))
@@ -77,8 +73,8 @@ export function Login({ onAuthenticated }: LoginProps) {
   return (
     <main className="login-shell">
       <form className="login-panel login-panel--with-destinations" onSubmit={(event) => void submit(event)}>
-        <p className="eyebrow">Trada 平台</p>
-        <h1>PassAuth 登录</h1>
+        <p className="eyebrow">TRADA</p>
+        <h1>登录</h1>
         <label>
           用户名
           <input autoComplete="username" name="username" />
@@ -91,24 +87,10 @@ export function Login({ onAuthenticated }: LoginProps) {
             type="password"
           />
         </label>
-        <fieldset className="login-destination-group" aria-describedby="login-destination-hint" role="radiogroup">
+        <fieldset className="login-destination-group" role="radiogroup">
           <legend>登录后打开</legend>
-          <p id="login-destination-hint">默认优先回到登录前页面；也可以直接进入任一软件。</p>
-          <label className="login-destination-option login-destination-option--primary">
-            <input
-              checked={selectedDestination === RETURN_DESTINATION_VALUE}
-              name="destination"
-              type="radio"
-              value={RETURN_DESTINATION_VALUE}
-              onChange={(event) => setSelectedDestination(event.currentTarget.value)}
-            />
-            <span>
-              <strong>{primaryDestinationLabel}</strong>
-              <small>{primaryDestinationDescription}</small>
-            </span>
-          </label>
           <div className="login-destination-grid" aria-label="软件选择">
-            {LOGIN_APP_DESTINATIONS.map((destination) => (
+            {destinationOptions.map((destination) => (
               <label className="login-destination-option" key={destination.id}>
                 <input
                   checked={selectedDestination === destination.path}
