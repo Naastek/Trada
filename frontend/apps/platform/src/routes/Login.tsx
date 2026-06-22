@@ -4,6 +4,8 @@ import { Button } from '@trada/ui/controls'
 
 import { getCurrentAccount, login, type CurrentAccount } from '../api'
 import {
+  DEFAULT_LOGIN_DESTINATION_PATH,
+  loginDefaultDestinationPath,
   loginDestinationsForNextPath,
   loginDestinationLaunchUrl,
   safeNextPath,
@@ -16,9 +18,11 @@ interface LoginProps {
 export function Login({ onAuthenticated }: LoginProps) {
   const requestedNextPath = safeNextPath(new URLSearchParams(window.location.search).get('next'))
   const destinationOptions = loginDestinationsForNextPath(requestedNextPath)
+  const initialDestination = loginDefaultDestinationPath(requestedNextPath)
   const [error, setError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const [selectedDestination, setSelectedDestination] = useState(requestedNextPath ?? '/')
+  const [selectedDestination, setSelectedDestination] = useState(initialDestination)
+  const showDestinationSelector = destinationOptions.some((destination) => destination.path === selectedDestination)
   const errorMessageClassName = error
     ? 'error-message login-error-message'
     : 'error-message login-error-message login-error-message--empty'
@@ -50,7 +54,7 @@ export function Login({ onAuthenticated }: LoginProps) {
         return
       }
 
-      const nextPath = safeNextPath(String(formData.get('destination') ?? '')) ?? '/'
+      const nextPath = safeNextPath(String(formData.get('destination') ?? '')) ?? DEFAULT_LOGIN_DESTINATION_PATH
 
       if (nextPath.startsWith('/passauth') || nextPath.startsWith('/account-center')) {
         onAuthenticated(response.account)
@@ -87,26 +91,30 @@ export function Login({ onAuthenticated }: LoginProps) {
             type="password"
           />
         </label>
-        <fieldset className="login-destination-group" role="radiogroup">
-          <legend>登录后打开</legend>
-          <div className="login-destination-grid" aria-label="软件选择">
-            {destinationOptions.map((destination) => (
-              <label className="login-destination-option" key={destination.id}>
-                <input
-                  checked={selectedDestination === destination.path}
-                  name="destination"
-                  type="radio"
-                  value={destination.path}
-                  onChange={(event) => setSelectedDestination(event.currentTarget.value)}
-                />
-                <span>
-                  <strong>{destination.label}</strong>
-                  <small>{destination.description}</small>
-                </span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
+        {showDestinationSelector ? (
+          <fieldset className="login-destination-group" role="radiogroup">
+            <legend>登录后打开</legend>
+            <div className="login-destination-grid" aria-label="软件选择">
+              {destinationOptions.map((destination) => (
+                <label className="login-destination-option" key={destination.id}>
+                  <input
+                    checked={selectedDestination === destination.path}
+                    name="destination"
+                    type="radio"
+                    value={destination.path}
+                    onChange={(event) => setSelectedDestination(event.currentTarget.value)}
+                  />
+                  <span>
+                    <strong>{destination.label}</strong>
+                    <small>{destination.description}</small>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        ) : (
+          <input name="destination" type="hidden" value={selectedDestination} />
+        )}
         <p
           aria-live="polite"
           className={errorMessageClassName}

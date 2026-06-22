@@ -9,6 +9,7 @@ PassAuth is the shared account authority for Trada. It owns shared usernames, pa
 - PassAuth web workspace: `/opt/trada/frontend/apps/platform`
 - PassAuth systemd service: `passauth`
 - PassAuth static shell: `/var/www/passauth`
+- Root login redirect shell: `/var/www/trada-selector/current`
 - PassAuth SQLite: `/var/lib/passauth/passauth.sqlite`
 - PassAuth env file: `/etc/passauth/passauth.env`
 - Nginx site: `/etc/nginx/sites-available/formdesk`
@@ -125,6 +126,7 @@ VITE_API_BASE_PATH=/passauth/api npm --workspace ./frontend/apps/platform run bu
 ```bash
 sudo rsync -a --delete /opt/trada/frontend/apps/formdesk/dist/ /var/www/formdesk/
 sudo rsync -a --delete /opt/trada/frontend/apps/platform/dist/ /var/www/passauth/
+sudo rsync -a --delete /opt/trada/frontend/apps/platform/static/ /var/www/trada-selector/current/
 sudo rsync -a --delete /opt/trada/frontend/apps/seal/dist/ /var/www/seal/
 ```
 

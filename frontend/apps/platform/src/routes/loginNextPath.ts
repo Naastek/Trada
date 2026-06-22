@@ -10,15 +10,16 @@ export type LoginDestinationOption = {
   path: string
 }
 
-export const LOGIN_APP_DESTINATIONS: readonly LoginDestinationOption[] = [
-  { id: 'trada-root', label: 'Trada 平台', description: '总入口', path: '/' },
-  ...TRADA_APP_SWITCH_OPTIONS.map((option) => ({
+export const DEFAULT_LOGIN_DESTINATION_PATH = '/formdesk/'
+
+export const LOGIN_APP_DESTINATIONS: readonly LoginDestinationOption[] = TRADA_APP_SWITCH_OPTIONS
+  .filter((option) => option.key !== 'passauth')
+  .map((option) => ({
     id: option.key,
     label: option.label,
     description: option.description,
     path: option.href,
-  })),
-]
+  }))
 
 export function loginDestinationMatchesPath(destinationPath: string, nextPath: string): boolean {
   if (destinationPath === '/') {
@@ -49,6 +50,14 @@ export function loginDestinationsForNextPath(nextPath: string | null): readonly 
       path: nextPath,
     }
   })
+}
+
+export function loginDefaultDestinationPath(nextPath: string | null): string {
+  if (nextPath && nextPath !== '/') {
+    return nextPath
+  }
+
+  return DEFAULT_LOGIN_DESTINATION_PATH
 }
 
 export function safeNextPath(rawNextPath: string | null): string | null {

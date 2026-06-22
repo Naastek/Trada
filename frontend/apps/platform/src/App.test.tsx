@@ -682,16 +682,16 @@ describe('PassAuth UI', () => {
 
     expect(stokaOption).toBeChecked()
     expect(stokaOption).toHaveAttribute('value', '/stoka/?view=inventory')
-    expect(within(destinationGroup).getAllByRole('radio')).toHaveLength(5)
-    expect(within(destinationGroup).getByRole('radio', { name: /Trada 平台.*总入口/i })).toBeInTheDocument()
+    expect(within(destinationGroup).getAllByRole('radio')).toHaveLength(3)
+    expect(within(destinationGroup).queryByRole('radio', { name: /Trada 平台.*总入口/i })).not.toBeInTheDocument()
     expect(within(destinationGroup).getByRole('radio', { name: /FormDesk.*制单/i })).toBeInTheDocument()
     expect(within(destinationGroup).getByRole('radio', { name: /Stoka.*计划/i })).toBeInTheDocument()
     expect(within(destinationGroup).getByRole('radio', { name: /Seal.*用印/i })).toBeInTheDocument()
-    expect(within(destinationGroup).getByRole('radio', { name: /PassAuth.*账号/i })).toBeInTheDocument()
+    expect(within(destinationGroup).queryByRole('radio', { name: /PassAuth.*账号/i })).not.toBeInTheDocument()
     expect(within(destinationGroup).queryByText(/默认优先回到登录前页面/i)).not.toBeInTheDocument()
   })
 
-  it('defaults to the Trada root selector item when there is no next path', async () => {
+  it('defaults to FormDesk when there is no next path', async () => {
     window.history.replaceState(null, '', '/login')
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       if (String(input) === '/passauth/api/auth/me') {
@@ -706,8 +706,8 @@ describe('PassAuth UI', () => {
 
     const destinationGroup = await screen.findByRole('radiogroup', { name: /登录后打开/i })
 
-    expect(within(destinationGroup).getByRole('radio', { name: /Trada 平台.*总入口/i })).toBeChecked()
-    expect(within(destinationGroup).getAllByRole('radio')).toHaveLength(5)
+    expect(within(destinationGroup).getByRole('radio', { name: /FormDesk.*制单/i })).toBeChecked()
+    expect(within(destinationGroup).getAllByRole('radio')).toHaveLength(3)
   })
 
   it('uses the matching software shortcut directly instead of a duplicate return option', async () => {
@@ -728,6 +728,7 @@ describe('PassAuth UI', () => {
     expect(within(destinationGroup).getAllByRole('radio', { checked: true })).toHaveLength(1)
     expect(within(destinationGroup).queryByRole('radio', { name: /回到登录前页面.*Stoka/i })).not.toBeInTheDocument()
     expect(within(destinationGroup).getByRole('radio', { name: /Stoka.*计划/i })).toBeChecked()
+    expect(within(destinationGroup).queryByRole('radio', { name: /PassAuth.*账号/i })).not.toBeInTheDocument()
   })
 
   it('admin can inspect another account permission debug view without impersonating it', async () => {
@@ -904,7 +905,7 @@ describe('PassAuth UI', () => {
   })
 
   it('submits browser-autofilled login fields that did not trigger React change events', async () => {
-    window.history.replaceState(null, '', '/login')
+    window.history.replaceState(null, '', '/login?next=/passauth/')
     let isAuthenticated = false
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
@@ -936,7 +937,7 @@ describe('PassAuth UI', () => {
 
     const loginButton = screen.getByRole('button', { name: /^登录$/i })
     expect(loginButton).toBeEnabled()
-    await user.click(screen.getByRole('radio', { name: /PassAuth.*账号/i }))
+    expect(screen.queryByRole('radiogroup', { name: /登录后打开/i })).not.toBeInTheDocument()
     await user.click(loginButton)
 
     expect(await screen.findByRole('heading', { name: /我的账号/i })).toBeInTheDocument()

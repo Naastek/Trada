@@ -34,6 +34,7 @@ Recommended static asset targets:
 
 ```txt
 frontend/apps/platform/dist -> /var/www/passauth/
+frontend/apps/platform/static -> /var/www/trada-selector/current/
 frontend/apps/formdesk/dist -> /var/www/formdesk/
 frontend/apps/stoka/dist    -> /var/www/stoka/
 ```

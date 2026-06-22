@@ -10,83 +10,17 @@
     <main class="shell">
       <section class="panel" aria-labelledby="page-title">
         <div class="brand">Trada</div>
-        <p class="eyebrow">恒伟实创贸易数字化解决方案</p>
-        <h1 id="page-title">选择软件</h1>
-        <p class="intro" id="session-status">正在检查登录状态。</p>
-
-        <div class="launcher" id="launcher" hidden>
-          <nav class="launcher-options" aria-label="Trada 软件切换">
-            <a class="app-link" href="/formdesk/">
-              <strong>FormDesk</strong>
-              <span>制单</span>
-            </a>
-            <a class="app-link" href="/stoka/">
-              <strong>Stoka</strong>
-              <span>计划</span>
-            </a>
-            <a class="app-link" href="/seal/">
-              <strong>Seal</strong>
-              <span>用印</span>
-            </a>
-            <a class="app-link" href="/passauth/">
-              <strong>PassAuth</strong>
-              <span>账号</span>
-            </a>
-          </nav>
-          <button class="logout-button" id="logout-button" type="button">退出登录</button>
-        </div>
+        <h1 id="page-title">正在打开登录</h1>
+        <p class="intro">Trada 入口已合并到统一登录页。</p>
 
         <noscript>
-          <p class="intro">需要启用浏览器脚本后才能检查登录状态。</p>
-          <a class="fallback-link" href="/login?next=/">打开登录</a>
+          <p class="intro">需要启用浏览器脚本后才能自动跳转。</p>
+          <a class="fallback-link" href="/login?next=/formdesk/">打开登录</a>
         </noscript>
       </section>
     </main>
     <script>
-      const loginPath = '/login?next=/'
-      const sessionEndpoint = '/passauth/api/auth/me'
-      const logoutEndpoint = '/passauth/api/auth/logout'
-      const launcher = document.getElementById('launcher')
-      const logoutButton = document.getElementById('logout-button')
-      const sessionStatus = document.getElementById('session-status')
-
-      async function loadSession() {
-        try {
-          const response = await fetch(sessionEndpoint, { credentials: 'same-origin' })
-
-          if (!response.ok) {
-            window.location.replace(loginPath)
-            return
-          }
-
-          const payload = await response.json()
-
-          if (!payload.account) {
-            window.location.replace(loginPath)
-            return
-          }
-
-          sessionStatus.textContent = `${payload.account.username} 已登录`
-          launcher.hidden = false
-        } catch {
-          window.location.replace(loginPath)
-        }
-      }
-
-      logoutButton.addEventListener('click', async () => {
-        logoutButton.disabled = true
-
-        try {
-          await fetch(logoutEndpoint, {
-            method: 'POST',
-            credentials: 'same-origin',
-          })
-        } finally {
-          window.location.replace('/login')
-        }
-      })
-
-      loadSession()
+      window.location.replace('/login?next=/formdesk/')
     </script>
   </body>
 </html>

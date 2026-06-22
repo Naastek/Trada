@@ -4,7 +4,7 @@
 
 Current public routes:
 
-- Selector: `https://111.231.23.215/`
+- Root login redirect: `https://111.231.23.215/`
 - Shared login: `https://111.231.23.215/login`
 - PassAuth: `https://111.231.23.215/passauth/`
 - Account center: `https://111.231.23.215/account-center`

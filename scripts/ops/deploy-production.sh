@@ -66,6 +66,8 @@ npm ci
 npm --workspace ./backend/apps/platform run build
 npm --workspace ./frontend/apps/platform run build
 sudo rsync -a --delete frontend/apps/platform/dist/ /var/www/passauth/
+sudo install -d /var/www/trada-selector/current
+sudo rsync -a --delete frontend/apps/platform/static/ /var/www/trada-selector/current/
 sudo tee /etc/systemd/system/passauth.service >/dev/null <<'PASSAUTH_UNIT'
 [Unit]
 Description=PassAuth API
