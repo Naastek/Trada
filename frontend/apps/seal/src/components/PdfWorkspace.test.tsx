@@ -7,15 +7,8 @@ import type { SealAssetVersion, SealLayer } from '../../shared/types'
 vi.mock('pdfjs-dist/build/pdf.worker.mjs?url', () => ({ default: '/pdf.worker.mjs' }))
 
 const pdfMocks = vi.hoisted(() => ({
-  getViewport: vi.fn(({ scale }: { scale: number }) => ({
-    height: 841.89 * scale,
-    width: 595.28 * scale,
-  })),
-}))
-
-vi.mock('pdfjs-dist', () => ({
-  GlobalWorkerOptions: {},
-  getDocument: vi.fn(() => ({
+  getDocument: vi.fn((input: unknown) => ({
+    input,
     promise: Promise.resolve({
       numPages: 2,
       getPage: async (pageNumber: number) => ({
@@ -26,6 +19,15 @@ vi.mock('pdfjs-dist', () => ({
       }),
     }),
   })),
+  getViewport: vi.fn(({ scale }: { scale: number }) => ({
+    height: 841.89 * scale,
+    width: 595.28 * scale,
+  })),
+}))
+
+vi.mock('pdfjs-dist', () => ({
+  GlobalWorkerOptions: {},
+  getDocument: pdfMocks.getDocument,
 }))
 
 const assets: SealAssetVersion[] = [
@@ -88,6 +90,7 @@ function renderWorkspace(
 
 describe('PdfWorkspace editor interactions', () => {
   beforeEach(() => {
+    pdfMocks.getDocument.mockClear()
     pdfMocks.getViewport.mockClear()
     Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
       configurable: true,
@@ -125,6 +128,26 @@ describe('PdfWorkspace editor interactions', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '缩小预览' }))
     expect(await screen.findByText('100%')).toBeInTheDocument()
+  })
+
+  it('zooms the rendered preview without refetching the PDF or reporting unchanged page sizes', async () => {
+    const { onPageSizesChange } = renderWorkspace()
+
+    await waitFor(() => expect(onPageSizesChange).toHaveBeenCalledTimes(1))
+    expect(pdfMocks.getDocument).toHaveBeenCalledTimes(1)
+
+    onPageSizesChange.mockClear()
+    pdfMocks.getDocument.mockClear()
+    fireEvent.click(screen.getByRole('button', { name: '放大预览' }))
+
+    expect(await screen.findByText('110%')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(pdfMocks.getViewport).toHaveBeenCalledWith({
+        scale: expect.closeTo((640 / 595.28) * 1.1, 3),
+      }),
+    )
+    expect(pdfMocks.getDocument).not.toHaveBeenCalled()
+    expect(onPageSizesChange).not.toHaveBeenCalled()
   })
 
   it('renders selected-layer handles and a following 40mm reference frame', async () => {

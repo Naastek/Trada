@@ -24,6 +24,31 @@ interface RenderedPage {
   sizeMm: PageSizeMillimeters
 }
 
+interface PdfViewportLike {
+  height: number
+  width: number
+}
+
+interface PdfPageLike {
+  getViewport: (input: { scale: number }) => PdfViewportLike
+  render: (input: {
+    canvas: HTMLCanvasElement
+    canvasContext: CanvasRenderingContext2D
+    viewport: PdfViewportLike
+  }) => { promise: Promise<unknown> }
+}
+
+interface PdfDocumentLike {
+  destroy?: () => Promise<void> | void
+  getPage: (pageNumber: number) => Promise<PdfPageLike>
+  numPages: number
+}
+
+interface PdfLoadingTaskLike {
+  destroy?: () => Promise<void> | void
+  promise: Promise<PdfDocumentLike>
+}
+
 export type PdfWorkspaceDropTool = 'normal-stamp' | 'signature' | 'date'
 
 export interface PdfWorkspaceDropInput {
@@ -56,6 +81,10 @@ function clampRatio(value: number, min = 0, max = 0.98) {
 
 function clampPreviewZoomPercent(value: number) {
   return Math.max(MIN_PREVIEW_ZOOM_PERCENT, Math.min(MAX_PREVIEW_ZOOM_PERCENT, value))
+}
+
+function pageSizesSignature(pageSizes: PageSizeMillimeters[]) {
+  return pageSizes.map((size) => `${size.widthMm.toFixed(3)}x${size.heightMm.toFixed(3)}`).join('|')
 }
 
 function numberFromCss(value: string) {
@@ -280,12 +309,63 @@ export function PdfWorkspace({
   const overlayRef = useRef<HTMLDivElement | null>(null)
   const scrollAreaRef = useRef<HTMLDivElement | null>(null)
   const [activePageIndex, setActivePageIndex] = useState(0)
+  const [pdfDocument, setPdfDocument] = useState<PdfDocumentLike | null>(null)
   const [pages, setPages] = useState<RenderedPage[]>([])
   const [error, setError] = useState('')
   const [previewZoomPercent, setPreviewZoomPercent] = useState(DEFAULT_PREVIEW_ZOOM_PERCENT)
+  const pageSizesSignatureRef = useRef('')
+  const thumbnailUrlsRef = useRef<string[]>([])
 
   useEffect(() => {
     setPreviewZoomPercent(DEFAULT_PREVIEW_ZOOM_PERCENT)
+  }, [pdfUrl])
+
+  useEffect(() => {
+    let cancelled = false
+    let loadingTask: PdfLoadingTaskLike | null = null
+    let loadedDocument: PdfDocumentLike | null = null
+
+    setError('')
+    setPages([])
+    setActivePageIndex(0)
+    setPdfDocument(null)
+    pageSizesSignatureRef.current = ''
+    thumbnailUrlsRef.current = []
+    containerRef.current?.replaceChildren()
+
+    if (!pdfUrl) {
+      return () => {
+        cancelled = true
+      }
+    }
+
+    async function loadPdf() {
+      try {
+        loadingTask = pdfjsLib.getDocument({ url: pdfUrl, withCredentials: true }) as unknown as PdfLoadingTaskLike
+        const pdf = await loadingTask.promise
+        if (cancelled) {
+          void pdf.destroy?.()
+          return
+        }
+        loadedDocument = pdf
+        setPdfDocument(pdf)
+      } catch (loadError) {
+        if (!cancelled) {
+          setError(loadError instanceof Error ? loadError.message : 'PDF 预览加载失败')
+        }
+      }
+    }
+
+    void loadPdf()
+
+    return () => {
+      cancelled = true
+      if (loadedDocument) {
+        void loadedDocument.destroy?.()
+      } else {
+        void loadingTask?.destroy?.()
+      }
+    }
   }, [pdfUrl])
 
   useEffect(() => {
@@ -296,21 +376,23 @@ export function PdfWorkspace({
     async function renderPdf() {
       setError('')
       const container = containerRef.current
-      if (!container || !pdfUrl) return
+      if (!container || !pdfDocument) return
       const scrollArea = scrollAreaRef.current
       const previousScrollLeft = scrollArea?.scrollLeft ?? 0
       const previousScrollTop = scrollArea?.scrollTop ?? 0
+      const previousMaxScrollLeft = Math.max(1, (scrollArea?.scrollWidth ?? 0) - (scrollArea?.clientWidth ?? 0))
+      const previousMaxScrollTop = Math.max(1, (scrollArea?.scrollHeight ?? 0) - (scrollArea?.clientHeight ?? 0))
+      const previousScrollLeftRatio = previousScrollLeft / previousMaxScrollLeft
+      const previousScrollTopRatio = previousScrollTop / previousMaxScrollTop
       const fragment = document.createDocumentFragment()
 
       try {
-        const task = pdfjsLib.getDocument({ url: pdfUrl, withCredentials: true })
-        const pdf = await task.promise
         const nextPages: RenderedPage[] = []
         const nextSizes: PageSizeMillimeters[] = []
 
-        for (let index = 1; index <= pdf.numPages; index += 1) {
+        for (let index = 1; index <= pdfDocument.numPages; index += 1) {
           if (cancelled) return
-          const page = await pdf.getPage(index)
+          const page = await pdfDocument.getPage(index)
           const baseViewport = page.getViewport({ scale: 1 })
           const scale = fitScaleForPageWidth(baseViewport.width, scrollAreaRef.current) * (previewZoomPercent / 100)
           const viewport = page.getViewport({ scale })
@@ -326,11 +408,14 @@ export function PdfWorkspace({
           canvases.push(canvas)
           fragment.appendChild(canvas)
           await page.render({ canvas, canvasContext: context, viewport }).promise
-          let thumbnailUrl = ''
-          try {
-            thumbnailUrl = canvas.toDataURL('image/png')
-          } catch {
-            thumbnailUrl = ''
+          let thumbnailUrl = thumbnailUrlsRef.current[index - 1] ?? ''
+          if (!thumbnailUrl) {
+            try {
+              thumbnailUrl = canvas.toDataURL('image/png')
+              thumbnailUrlsRef.current[index - 1] = thumbnailUrl
+            } catch {
+              thumbnailUrl = ''
+            }
           }
           nextPages.push({
             height: canvas.height,
@@ -350,11 +435,17 @@ export function PdfWorkspace({
           committed = true
           setPages(nextPages)
           setActivePageIndex((current) => Math.min(current, Math.max(0, nextPages.length - 1)))
-          onPageSizesChange(nextSizes)
+          const nextSizesSignature = pageSizesSignature(nextSizes)
+          if (nextSizesSignature !== pageSizesSignatureRef.current) {
+            pageSizesSignatureRef.current = nextSizesSignature
+            onPageSizesChange(nextSizes)
+          }
           requestAnimationFrame(() => {
             if (cancelled || !scrollAreaRef.current) return
-            scrollAreaRef.current.scrollLeft = previousScrollLeft
-            scrollAreaRef.current.scrollTop = previousScrollTop
+            const nextMaxScrollLeft = Math.max(0, scrollAreaRef.current.scrollWidth - scrollAreaRef.current.clientWidth)
+            const nextMaxScrollTop = Math.max(0, scrollAreaRef.current.scrollHeight - scrollAreaRef.current.clientHeight)
+            scrollAreaRef.current.scrollLeft = previousScrollLeftRatio * nextMaxScrollLeft
+            scrollAreaRef.current.scrollTop = previousScrollTopRatio * nextMaxScrollTop
           })
         }
       } catch (renderError) {
@@ -372,7 +463,7 @@ export function PdfWorkspace({
         canvases.forEach((canvas) => canvas.remove())
       }
     }
-  }, [onPageSizesChange, pdfUrl, previewZoomPercent])
+  }, [onPageSizesChange, pdfDocument, previewZoomPercent])
 
   function jumpToPage(pageIndex: number) {
     setActivePageIndex(pageIndex)
