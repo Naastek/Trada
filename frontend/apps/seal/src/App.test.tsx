@@ -147,8 +147,10 @@ function jsonResponse(body: unknown, status = 200) {
   })
 }
 
-async function discardDraftLeavePrompt() {
-  fireEvent.click(await screen.findByRole('button', { name: '不保存离开' }))
+async function openDraft(title = '客户年度采购协议') {
+  fireEvent.click(await screen.findByRole('button', { name: '草稿箱' }))
+  fireEvent.click(await screen.findByRole('button', { name: `继续编辑 ${title}` }))
+  await screen.findByRole('heading', { name: title })
 }
 
 describe('Seal workspace', () => {
@@ -169,8 +171,8 @@ describe('Seal workspace', () => {
   it('puts PDF preview on the left and operation details on the right without records in the workbench', async () => {
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '客户年度采购协议' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /正式提交并归档/ })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '工作台' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /正式提交并归档/ })).toBeDisabled()
     expect(screen.queryByRole('button', { name: '保存草稿' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '用印记录' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '保存图层' })).not.toBeInTheDocument()
@@ -187,7 +189,10 @@ describe('Seal workspace', () => {
     expect(within(preview).queryByText('未命名用印草稿')).not.toBeInTheDocument()
     const titleField = within(sidePanel).getByLabelText('用印标题与事由') as HTMLTextAreaElement
     expect(titleField).toBeRequired()
-    await waitFor(() => expect(titleField).toHaveValue('客户年度采购协议'))
+    await waitFor(() => expect(titleField).toHaveValue(''))
+    expect(within(preview).getByText('上传合同后开始预览')).toBeInTheDocument()
+    expect(screen.getByText('未上传合同')).toBeInTheDocument()
+    expect(screen.queryByText('SV18.png')).not.toBeInTheDocument()
     expect(within(sidePanel).queryByRole('button', { name: '创建用印单' })).not.toBeInTheDocument()
     expect(within(sidePanel).queryByRole('button', { name: /40mm 参考框/ })).not.toBeInTheDocument()
     expect(within(sidePanel).getByRole('button', { name: '普通盖章' })).toHaveAttribute('draggable', 'true')
@@ -208,7 +213,7 @@ describe('Seal workspace', () => {
 
     const { container } = render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '客户年度采购协议' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '工作台' })).toBeInTheDocument()
 
     const footer = container.querySelector('.sidebar-footer')
     expect(footer).not.toBeNull()
@@ -251,7 +256,7 @@ describe('Seal workspace', () => {
   it('supports paste upload for OA approval screenshots and keeps click upload', async () => {
     render(<App />)
 
-    await screen.findByRole('heading', { name: '客户年度采购协议' })
+    await openDraft()
     const proofDropzone = screen.getByLabelText('OA 审批截图粘贴或上传')
 
     expect(proofDropzone).toHaveTextContent('选中后可直接粘贴，或点图标选择图片')
@@ -265,7 +270,7 @@ describe('Seal workspace', () => {
   it('shows selected layer size and rotation controls inside the PDF preview', async () => {
     render(<App />)
 
-    await screen.findByRole('heading', { name: '客户年度采购协议' })
+    await openDraft()
     fireEvent.click(await screen.findByRole('button', { name: '选择第一个图层' }))
 
     expect(await screen.findByLabelText('PDF 图层调整')).toBeInTheDocument()
@@ -281,7 +286,7 @@ describe('Seal workspace', () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ ...bootstrap, cases: [caseWithStalePageCount] })))
     render(<App />)
 
-    await screen.findByRole('heading', { name: '客户年度采购协议' })
+    await openDraft()
     fireEvent.click(await screen.findByRole('button', { name: '报告两页预览' }))
     fireEvent.click(screen.getByRole('button', { name: '骑缝章' }))
 
@@ -302,16 +307,27 @@ describe('Seal workspace', () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ ...bootstrap, cases: [bootstrap.cases[0], archivedCase] })))
     render(<App />)
 
-    await screen.findByRole('heading', { name: '客户年度采购协议' })
-    fireEvent.click(screen.getByRole('button', { name: '用印记录' }))
-    expect(await screen.findByRole('dialog', { name: '离开前保存草稿？' })).toBeInTheDocument()
-    await discardDraftLeavePrompt()
+    fireEvent.click(await screen.findByRole('button', { name: '用印记录' }))
 
-    expect(await screen.findByText('正式归档合同')).toBeInTheDocument()
-    expect(screen.getByRole('img', { name: 'OA 审批截图：正式归档合同' })).toHaveAttribute(
+    expect(await screen.findByText('正式归档合同用印')).toBeInTheDocument()
+    const archiveTable = screen.getByRole('table')
+    expect(within(archiveTable).queryByRole('columnheader', { name: '标题' })).not.toBeInTheDocument()
+    expect(within(archiveTable).queryByRole('columnheader', { name: '状态' })).not.toBeInTheDocument()
+    expect(within(archiveTable).getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
+      '用印事由',
+      '操作人',
+      '调用资产',
+      '文件',
+      'OA 截图',
+      '归档时间',
+      '操作',
+    ])
+    expect(screen.getByRole('img', { name: 'OA 审批截图：正式归档合同用印' })).toHaveAttribute(
       'src',
       '/Trada/seal/api/cases/case-archived/approval-proof?v=2026-06-18T01%3A00%3A00.000Z',
     )
+    expect(screen.queryByText('oa-approval.png')).not.toBeInTheDocument()
+    expect(screen.queryByText('正式归档合同')).not.toBeInTheDocument()
     expect(screen.queryByText('客户年度采购协议')).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '草稿箱' }))
@@ -421,7 +437,7 @@ describe('Seal workspace', () => {
     vi.stubGlobal('fetch', fetchMock)
     render(<App />)
 
-    await screen.findByRole('heading', { name: '客户年度采购协议' })
+    await openDraft()
     fireEvent.change(screen.getByLabelText('用印标题与事由'), {
       target: { value: '客户年度采购协议更新\n审批完成后盖章' },
     })
@@ -477,7 +493,7 @@ describe('Seal workspace', () => {
     vi.stubGlobal('fetch', fetchMock)
     render(<App />)
 
-    await screen.findByRole('heading', { name: '旧版保存标题' })
+    await openDraft('旧版保存标题')
     await waitFor(() => expect(screen.getByLabelText('用印标题与事由')).toHaveValue('旧版保存标题\n旧版用印事由'))
     fireEvent.click(screen.getByRole('button', { name: /正式提交并归档/ }))
 
@@ -493,11 +509,7 @@ describe('Seal workspace', () => {
   it('starts a separate empty workbench while keeping existing drafts available', async () => {
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '客户年度采购协议' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '新建用印' }))
-    expect(await screen.findByRole('dialog', { name: '离开前保存草稿？' })).toBeInTheDocument()
-    await discardDraftLeavePrompt()
-
+    expect(await screen.findByRole('heading', { name: '工作台' })).toBeInTheDocument()
     expect(await screen.findByText('上传合同后开始预览')).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '新建用印单' })).not.toBeInTheDocument()
     expect(screen.getByText('未上传合同')).toBeInTheDocument()
@@ -528,7 +540,7 @@ describe('Seal workspace', () => {
     vi.stubGlobal('fetch', fetchMock)
     render(<App />)
 
-    await screen.findByRole('heading', { name: '客户年度采购协议' })
+    await openDraft()
     fireEvent.click(screen.getByRole('button', { name: '草稿箱' }))
 
     const leaveDialog = await screen.findByRole('dialog', { name: '离开前保存草稿？' })
@@ -550,7 +562,7 @@ describe('Seal workspace', () => {
     const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
     render(<App />)
 
-    await screen.findByRole('heading', { name: '客户年度采购协议' })
+    await openDraft()
     fireEvent.click(screen.getByRole('button', { name: '退出到登录页' }))
 
     expect(await screen.findByRole('dialog', { name: '离开前保存草稿？' })).toBeInTheDocument()
@@ -572,7 +584,7 @@ describe('Seal workspace', () => {
     vi.stubGlobal('fetch', fetchMock)
     render(<App />)
 
-    await screen.findByRole('heading', { name: '客户年度采购协议' })
+    await openDraft()
     fireEvent.click(screen.getByRole('button', { name: '退出到登录页' }))
     fireEvent.click(await screen.findByRole('button', { name: '不保存离开' }))
 
@@ -619,7 +631,7 @@ describe('Seal workspace', () => {
     vi.stubGlobal('fetch', fetchMock)
     render(<App />)
 
-    await screen.findByRole('heading', { name: '客户年度采购协议' })
+    await openDraft()
     expect(screen.getByText('contract.pdf')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '删除当前合同' }))
 
@@ -692,9 +704,8 @@ describe('Seal workspace', () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     render(<App />)
 
-    await screen.findByRole('heading', { name: '客户年度采购协议' })
+    await screen.findByRole('heading', { name: '工作台' })
     fireEvent.click(screen.getByRole('button', { name: '印章库' }))
-    await discardDraftLeavePrompt()
 
     const assetsView = document.querySelector('.assets-view')
     expect(assetsView?.firstElementChild).toHaveClass('asset-folder-panel')
@@ -802,9 +813,8 @@ describe('Seal workspace', () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     render(<App />)
 
-    await screen.findByRole('heading', { name: '客户年度采购协议' })
+    await screen.findByRole('heading', { name: '工作台' })
     fireEvent.click(screen.getByRole('button', { name: '印章库' }))
-    await discardDraftLeavePrompt()
     fireEvent.click(await screen.findByRole('button', { name: '编辑 合同专用章' }))
     fireEvent.change(screen.getByLabelText('编辑 合同专用章 名称'), { target: { value: '合同章 A' } })
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
@@ -854,9 +864,8 @@ describe('Seal workspace', () => {
     )
     render(<App />)
 
-    await screen.findByRole('heading', { name: '客户年度采购协议' })
+    await screen.findByRole('heading', { name: '工作台' })
     fireEvent.click(screen.getByRole('button', { name: '印章库' }))
-    await discardDraftLeavePrompt()
 
     expect(await screen.findByText('公共印章和印章文件夹只能由管理员添加、编辑和删除。')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '新增印章' })).toBeDisabled()

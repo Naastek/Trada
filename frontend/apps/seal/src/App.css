@@ -976,13 +976,6 @@ textarea {
   object-fit: cover;
 }
 
-.archive-proof-link span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .usage-list {
   display: flex;
   align-items: flex-start;

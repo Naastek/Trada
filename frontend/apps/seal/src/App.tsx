@@ -329,7 +329,6 @@ export default function App() {
   const [editingAssetName, setEditingAssetName] = useState('')
   const [editingFolderId, setEditingFolderId] = useState('')
   const [error, setError] = useState('')
-  const [isNewDraftMode, setIsNewDraftMode] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
   const [needsLogin, setNeedsLogin] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
@@ -415,13 +414,6 @@ export default function App() {
   }, [loadBootstrap])
 
   useEffect(() => {
-    if (isNewDraftMode) return
-    if (!activeCaseId && cases[0]) {
-      setActiveCaseId(cases[0].id)
-    }
-  }, [activeCaseId, cases, isNewDraftMode])
-
-  useEffect(() => {
     setLayers(activeCase?.layers ?? [])
     setSelectedLayerId(null)
   }, [activeCase?.id, activeCase?.layers])
@@ -479,7 +471,6 @@ export default function App() {
           }
         : current,
     )
-    setIsNewDraftMode(false)
     setActiveCaseId(record.id)
   }
 
@@ -494,7 +485,6 @@ export default function App() {
     )
     if (activeCaseId === deletedCaseId) {
       setActiveCaseId('')
-      setIsNewDraftMode(true)
       setLayers([])
       setPageSizes([])
       setSelectedLayerId(null)
@@ -508,7 +498,6 @@ export default function App() {
     setEditingAssetId('')
     setEditingAssetName('')
     setError('')
-    setIsNewDraftMode(true)
     setLayers([])
     setPageSizes([])
     setSelectedLayerId(null)
@@ -522,7 +511,6 @@ export default function App() {
   function openCaseInWorkbench(record: SealCaseRecord) {
     setActiveCaseId(record.id)
     setError('')
-    setIsNewDraftMode(false)
     setActiveView('workbench')
   }
 
@@ -1435,17 +1423,15 @@ export default function App() {
             <div className="archive-toolbar">
               <label className="search-box">
                 <Search size={15} />
-                <input placeholder="搜索标题、事由、操作人、文件名" value={query} onChange={(event) => setQuery(event.target.value)} />
+                <input placeholder="搜索用印事由、操作人、文件名" value={query} onChange={(event) => setQuery(event.target.value)} />
               </label>
             </div>
             <div className="archive-table-wrap">
               <table className="archive-table">
                 <thead>
                   <tr>
-                    <th>标题</th>
-                    <th>状态</th>
-                    <th>操作人</th>
                     <th>用印事由</th>
+                    <th>操作人</th>
                     <th>调用资产</th>
                     <th>文件</th>
                     <th>OA 截图</th>
@@ -1457,10 +1443,8 @@ export default function App() {
                   {filteredArchivedCases.length > 0 ? (
                     filteredArchivedCases.map((record) => (
                       <tr key={record.id}>
-                        <td>{caseDisplayTitle(record)}</td>
-                        <td>{statusLabel(record.status)}</td>
-                        <td>{record.operatorDisplayName}</td>
                         <td>{caseDisplayReason(record)}</td>
+                        <td>{record.operatorDisplayName}</td>
                         <td>
                           {caseAssetUsage(record).length > 0 ? (
                             <div className="usage-list">
@@ -1483,8 +1467,7 @@ export default function App() {
                               rel="noreferrer"
                               target="_blank"
                             >
-                              <img alt={`OA 审批截图：${caseDisplayTitle(record)}`} src={caseApprovalProofUrl(record.id, record.updatedAt)} />
-                              <span>{record.approvalProofFileName}</span>
+                              <img alt={`OA 审批截图：${caseDisplayReason(record) || caseDisplayTitle(record)}`} src={caseApprovalProofUrl(record.id, record.updatedAt)} />
                             </a>
                           ) : (
                             '-'
@@ -1498,7 +1481,7 @@ export default function App() {
                     ))
                   ) : (
                     <tr>
-                      <td colSpan={9}>暂无正式用印记录</td>
+                      <td colSpan={7}>暂无正式用印记录</td>
                     </tr>
                   )}
                 </tbody>
