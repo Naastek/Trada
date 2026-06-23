@@ -1,5 +1,13 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent } from 'react'
-import { Minus, Plus, Trash2 } from 'lucide-react'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type DragEvent as ReactDragEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react'
+import { ChevronDown, ChevronUp, GripVertical, Minus, PanelLeftClose, PanelLeftOpen, Plus, Trash2 } from 'lucide-react'
 import * as pdfjsLib from 'pdfjs-dist'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url'
 
@@ -14,11 +22,14 @@ const DEFAULT_PREVIEW_ZOOM_PERCENT = 100
 const MIN_PREVIEW_ZOOM_PERCENT = 50
 const MAX_PREVIEW_ZOOM_PERCENT = 200
 const PREVIEW_ZOOM_STEP_PERCENT = 10
-const FALLBACK_PDF_SCALE = 1.35
+const PDF_CSS_PIXEL_SCALE = 96 / 72
 const CONSECUTIVE_PREVIEW_EDGE_HEIGHT = 158
 const CONSECUTIVE_PREVIEW_MIN_SEGMENT_WIDTH = 10
 const CONSECUTIVE_PREVIEW_MAX_SEGMENT_WIDTH = 28
 const CONSECUTIVE_PREVIEW_FULL_WIDTH = 116
+const MIN_THUMBNAIL_STRIP_WIDTH = 44
+const MAX_THUMBNAIL_STRIP_WIDTH = 96
+const DEFAULT_THUMBNAIL_STRIP_WIDTH = 62
 
 interface RenderedPage {
   height: number
@@ -91,23 +102,8 @@ function pageSizesSignature(pageSizes: PageSizeMillimeters[]) {
   return pageSizes.map((size) => `${size.widthMm.toFixed(3)}x${size.heightMm.toFixed(3)}`).join('|')
 }
 
-function numberFromCss(value: string) {
-  const parsed = Number.parseFloat(value)
-  return Number.isFinite(parsed) ? parsed : 0
-}
-
-function fitScaleForPageWidth(pageWidth: number, scrollArea: HTMLElement | null) {
-  if (!scrollArea || pageWidth <= 0) return FALLBACK_PDF_SCALE
-
-  const rectWidth = scrollArea.getBoundingClientRect().width
-  const frameWidth = rectWidth || scrollArea.clientWidth
-  if (frameWidth <= 0) return FALLBACK_PDF_SCALE
-
-  const style = window.getComputedStyle(scrollArea)
-  const horizontalPadding = numberFromCss(style.paddingLeft) + numberFromCss(style.paddingRight)
-  const availableWidth = Math.max(1, frameWidth - horizontalPadding)
-
-  return Math.max(0.25, availableWidth / pageWidth)
+function previewScaleForZoom(zoomPercent: number) {
+  return PDF_CSS_PIXEL_SCALE * (zoomPercent / 100)
 }
 
 function layerLabel(layer: SealLayer) {
@@ -148,10 +144,14 @@ function LayerImage({ layer, rotateClippedImage = false }: { layer: SealLayer; r
 }
 
 function ConsecutiveSealPreview({
+  collapsed,
   layers,
+  onToggle,
   pages,
 }: {
+  collapsed: boolean
   layers: SealLayer[]
+  onToggle: () => void
   pages: RenderedPage[]
 }) {
   const previewItems = layers
@@ -182,6 +182,24 @@ function ConsecutiveSealPreview({
     Math.min(CONSECUTIVE_PREVIEW_EDGE_HEIGHT - fullSealPreviewHeight - 6, firstLayer.yRatio * CONSECUTIVE_PREVIEW_EDGE_HEIGHT),
   )
 
+  if (collapsed) {
+    return (
+      <section className="consecutive-seal-preview consecutive-seal-preview--collapsed" aria-label="骑缝章效果预览">
+        <button
+          className="consecutive-seal-preview__toggle"
+          type="button"
+          aria-expanded="false"
+          aria-label="展开骑缝章预览"
+          onClick={onToggle}
+        >
+          <strong>骑缝章预览</strong>
+          <span>{pageCount} 页 · 整章 {formatMillimeters(totalWidthMm)}mm</span>
+          <ChevronUp size={14} />
+        </button>
+      </section>
+    )
+  }
+
   return (
     <section className="consecutive-seal-preview" aria-label="骑缝章效果预览">
       <header className="consecutive-seal-preview__header">
@@ -189,7 +207,12 @@ function ConsecutiveSealPreview({
           <strong>骑缝章预览</strong>
           <span>右侧页边 · {pageCount} 页叠页</span>
         </div>
-        <span>整章 {formatMillimeters(totalWidthMm)}mm</span>
+        <div className="consecutive-seal-preview__header-actions">
+          <span>整章 {formatMillimeters(totalWidthMm)}mm</span>
+          <button type="button" aria-expanded="true" aria-label="折叠骑缝章预览" onClick={onToggle}>
+            <ChevronDown size={14} />
+          </button>
+        </div>
       </header>
       <div className="consecutive-seal-preview__body">
         <div
@@ -453,7 +476,13 @@ export function PdfWorkspace({
   const [pages, setPages] = useState<RenderedPage[]>([])
   const [error, setError] = useState('')
   const [previewZoomPercent, setPreviewZoomPercent] = useState(DEFAULT_PREVIEW_ZOOM_PERCENT)
+  const [consecutivePreviewCollapsed, setConsecutivePreviewCollapsed] = useState(false)
+  const [layerToolbarCollapsed, setLayerToolbarCollapsed] = useState(true)
+  const [scrollbarsVisible, setScrollbarsVisible] = useState(false)
+  const [thumbnailStripCollapsed, setThumbnailStripCollapsed] = useState(false)
+  const [thumbnailStripWidth, setThumbnailStripWidth] = useState(DEFAULT_THUMBNAIL_STRIP_WIDTH)
   const pageSizesSignatureRef = useRef('')
+  const scrollbarTimerRef = useRef<number | null>(null)
   const thumbnailUrlsRef = useRef<string[]>([])
   const selectedConsecutiveLayers = useMemo(() => {
     if (selectedLayer?.placement !== 'consecutive' || !selectedLayer.groupId) return []
@@ -465,6 +494,16 @@ export function PdfWorkspace({
   useEffect(() => {
     setPreviewZoomPercent(DEFAULT_PREVIEW_ZOOM_PERCENT)
   }, [pdfUrl])
+
+  useEffect(() => {
+    setLayerToolbarCollapsed(true)
+  }, [selectedLayerId])
+
+  useEffect(() => () => {
+    if (scrollbarTimerRef.current !== null) {
+      window.clearTimeout(scrollbarTimerRef.current)
+    }
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -540,7 +579,7 @@ export function PdfWorkspace({
           if (cancelled) return
           const page = await pdfDocument.getPage(index)
           const baseViewport = page.getViewport({ scale: 1 })
-          const scale = fitScaleForPageWidth(baseViewport.width, scrollAreaRef.current) * (previewZoomPercent / 100)
+          const scale = previewScaleForZoom(previewZoomPercent)
           const viewport = page.getViewport({ scale })
           const canvas = document.createElement('canvas')
           const context = canvas.getContext('2d')
@@ -620,6 +659,36 @@ export function PdfWorkspace({
     scrollArea.scrollTop = Math.max(0, target.offsetTop - 12)
   }
 
+  function showScrollbarsBriefly() {
+    setScrollbarsVisible(true)
+    if (scrollbarTimerRef.current !== null) {
+      window.clearTimeout(scrollbarTimerRef.current)
+    }
+    scrollbarTimerRef.current = window.setTimeout(() => {
+      setScrollbarsVisible(false)
+      scrollbarTimerRef.current = null
+    }, 900)
+  }
+
+  function startResizeThumbnails(event: ReactPointerEvent<HTMLButtonElement>) {
+    event.preventDefault()
+    event.stopPropagation()
+
+    const startX = event.clientX
+    const originWidth = thumbnailStripWidth
+    const move = (moveEvent: PointerEvent) => {
+      const nextWidth = Math.round(originWidth + moveEvent.clientX - startX)
+      setThumbnailStripWidth(Math.max(MIN_THUMBNAIL_STRIP_WIDTH, Math.min(MAX_THUMBNAIL_STRIP_WIDTH, nextWidth)))
+    }
+    const end = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', end)
+    }
+
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', end)
+  }
+
   function handlePageDrop(event: ReactDragEvent<HTMLElement>, page: RenderedPage) {
     const tool = event.dataTransfer.getData('application/x-seal-tool') as PdfWorkspaceDropTool
     if (!onDropTool || !DROP_TOOLS.has(tool)) return
@@ -645,8 +714,21 @@ export function PdfWorkspace({
     )
   }
 
+  const workspaceClassName = [
+    'pdf-workspace',
+    scrollbarsVisible ? 'pdf-workspace--scrollbars-visible' : '',
+    thumbnailStripCollapsed ? 'pdf-workspace--thumbnails-collapsed' : '',
+  ].filter(Boolean).join(' ')
+  const workspaceStyle = {
+    '--pdf-thumbnail-strip-width': `${thumbnailStripWidth}px`,
+  } as CSSProperties
+  const layerToolbarClassName = [
+    'pdf-layer-toolbar',
+    layerToolbarCollapsed ? 'pdf-layer-toolbar--collapsed' : '',
+  ].filter(Boolean).join(' ')
+
   return (
-    <div className="pdf-workspace">
+    <div className={workspaceClassName} style={workspaceStyle}>
       {error ? <p className="error-banner">{error}</p> : null}
       <div className="pdf-preview-toolbar" aria-label="PDF 预览比例">
         <button
@@ -670,44 +752,92 @@ export function PdfWorkspace({
         </button>
       </div>
       {selectedLayer ? (
-        <div className="pdf-layer-toolbar" aria-label="PDF 图层信息">
-          <div className="pdf-layer-toolbar__meta">
-            <strong>{layerLabel(selectedLayer)}</strong>
-            <span>{Math.round(selectedLayerWidth)}mm · {Math.round(selectedLayer.rotation)}°</span>
-          </div>
-          {selectedLayer.type === 'date' ? (
-            <input
-              aria-label="日期文本"
-              value={selectedLayer.text ?? ''}
-              onChange={(event) => onChangeSelectedLayerText?.(event.target.value)}
-            />
-          ) : null}
-          <div className="pdf-layer-toolbar__actions">
+        <div className={layerToolbarClassName} aria-label="PDF 图层操作">
+          <button
+            className="pdf-layer-toolbar__summary"
+            type="button"
+            aria-expanded={!layerToolbarCollapsed}
+            aria-label={layerToolbarCollapsed ? '展开图层操作' : '折叠图层操作'}
+            onClick={() => setLayerToolbarCollapsed((value) => !value)}
+          >
+            <span className="pdf-layer-toolbar__meta">
+              <strong>{layerLabel(selectedLayer)}</strong>
+              <span>{Math.round(selectedLayerWidth)}mm · {Math.round(selectedLayer.rotation)}°</span>
+            </span>
+            {layerToolbarCollapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+          </button>
+          {layerToolbarCollapsed ? (
             <button aria-label="删除图层" className="pdf-layer-toolbar__danger" type="button" onClick={onDeleteSelectedLayer}>
               <Trash2 size={14} />
             </button>
-          </div>
+          ) : (
+            <>
+              {selectedLayer.type === 'date' ? (
+                <input
+                  aria-label="日期文本"
+                  value={selectedLayer.text ?? ''}
+                  onChange={(event) => onChangeSelectedLayerText?.(event.target.value)}
+                />
+              ) : null}
+              <div className="pdf-layer-toolbar__actions">
+                <button aria-label="删除图层" className="pdf-layer-toolbar__danger" type="button" onClick={onDeleteSelectedLayer}>
+                  <Trash2 size={14} />
+                </button>
+              </div>
+            </>
+          )}
         </div>
       ) : null}
       {selectedConsecutiveLayers.length > 0 ? (
-        <ConsecutiveSealPreview layers={selectedConsecutiveLayers} pages={pages} />
+        <ConsecutiveSealPreview
+          collapsed={consecutivePreviewCollapsed}
+          layers={selectedConsecutiveLayers}
+          pages={pages}
+          onToggle={() => setConsecutivePreviewCollapsed((value) => !value)}
+        />
       ) : null}
       <div className="pdf-workspace__body">
-        <aside className="pdf-page-thumbnails" aria-label="PDF 页面导航">
-          {pages.map((page) => (
+        <aside className="pdf-page-thumbnails" aria-label="PDF 页面导航" onScroll={showScrollbarsBriefly}>
+          <div className="pdf-page-thumbnails__controls">
             <button
-              aria-current={activePageIndex === page.pageIndex ? 'page' : undefined}
-              aria-label={`第 ${page.pageIndex + 1} 页缩略图`}
-              className="pdf-thumbnail-button"
-              key={page.pageIndex}
               type="button"
-              onClick={() => jumpToPage(page.pageIndex)}
+              aria-label={thumbnailStripCollapsed ? '显示页面缩略图' : '隐藏页面缩略图'}
+              title={thumbnailStripCollapsed ? '显示页面缩略图' : '隐藏页面缩略图'}
+              onClick={() => setThumbnailStripCollapsed((value) => !value)}
             >
-              {page.thumbnailUrl ? <img alt="" src={page.thumbnailUrl} /> : <span>{page.pageIndex + 1}</span>}
+              {thumbnailStripCollapsed ? <PanelLeftOpen size={14} /> : <PanelLeftClose size={14} />}
             </button>
-          ))}
+            {thumbnailStripCollapsed ? null : <span>{pages.length} 页</span>}
+          </div>
+          {thumbnailStripCollapsed ? null : (
+            <>
+              <div className="pdf-page-thumbnails__list">
+                {pages.map((page) => (
+                  <button
+                    aria-current={activePageIndex === page.pageIndex ? 'page' : undefined}
+                    aria-label={`第 ${page.pageIndex + 1} 页缩略图`}
+                    className="pdf-thumbnail-button"
+                    key={page.pageIndex}
+                    type="button"
+                    onClick={() => jumpToPage(page.pageIndex)}
+                  >
+                    {page.thumbnailUrl ? <img alt="" src={page.thumbnailUrl} /> : <span>{page.pageIndex + 1}</span>}
+                  </button>
+                ))}
+              </div>
+              <button
+                className="pdf-page-thumbnails__resize"
+                type="button"
+                aria-label="调整页面缩略图宽度"
+                title="拖动调整缩略图宽度"
+                onPointerDown={startResizeThumbnails}
+              >
+                <GripVertical size={14} />
+              </button>
+            </>
+          )}
         </aside>
-        <div className="pdf-page-scroll" ref={scrollAreaRef}>
+        <div className="pdf-page-scroll" ref={scrollAreaRef} onScroll={showScrollbarsBriefly}>
           <div className="pdf-page-stage">
             <div className="pdf-render-stack" ref={containerRef} aria-hidden="true" />
             <div className="pdf-overlay-stack" ref={overlayRef} aria-label="PDF 用印预览">

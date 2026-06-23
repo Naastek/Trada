@@ -138,13 +138,13 @@ describe('PdfWorkspace editor interactions', () => {
     })
   })
 
-  it('fits the preview to the scroll frame at 100% and exposes zoom controls', async () => {
+  it('renders the preview at physical 100% scale and exposes zoom controls', async () => {
     renderWorkspace()
 
     expect(await screen.findByText('100%')).toBeInTheDocument()
     await waitFor(() =>
       expect(pdfMocks.getViewport).toHaveBeenCalledWith({
-        scale: expect.closeTo(640 / 595.28, 3),
+        scale: expect.closeTo(96 / 72, 3),
       }),
     )
 
@@ -152,7 +152,7 @@ describe('PdfWorkspace editor interactions', () => {
     expect(await screen.findByText('110%')).toBeInTheDocument()
     await waitFor(() =>
       expect(pdfMocks.getViewport).toHaveBeenCalledWith({
-        scale: expect.closeTo((640 / 595.28) * 1.1, 3),
+        scale: expect.closeTo((96 / 72) * 1.1, 3),
       }),
     )
 
@@ -173,7 +173,7 @@ describe('PdfWorkspace editor interactions', () => {
     expect(await screen.findByText('110%')).toBeInTheDocument()
     await waitFor(() =>
       expect(pdfMocks.getViewport).toHaveBeenCalledWith({
-        scale: expect.closeTo((640 / 595.28) * 1.1, 3),
+        scale: expect.closeTo((96 / 72) * 1.1, 3),
       }),
     )
     expect(pdfMocks.getDocument).not.toHaveBeenCalled()
@@ -186,8 +186,24 @@ describe('PdfWorkspace editor interactions', () => {
     expect(await screen.findByLabelText('40mm 参考框：合同专用章')).toBeInTheDocument()
     expect(screen.getByLabelText('缩放 合同专用章')).toBeInTheDocument()
     expect(screen.getByLabelText('旋转 合同专用章')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '展开图层操作' })).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: '骑缝章效果预览' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '缩小图层' })).not.toBeInTheDocument()
+  })
+
+  it('collapses the selected layer tools and page thumbnail rail to reduce canvas obstruction', async () => {
+    renderWorkspace()
+
+    expect(await screen.findByRole('button', { name: '展开图层操作' })).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(screen.getByRole('button', { name: '展开图层操作' }))
+    expect(screen.getByRole('button', { name: '折叠图层操作' })).toHaveAttribute('aria-expanded', 'true')
+
+    fireEvent.click(screen.getByRole('button', { name: '隐藏页面缩略图' }))
+    expect(screen.getByRole('button', { name: '显示页面缩略图' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '第 1 页缩略图' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '显示页面缩略图' }))
+    expect(await screen.findByRole('button', { name: '第 1 页缩略图' })).toBeInTheDocument()
   })
 
   it('shows a floating stacked preview when a consecutive seal layer is active', async () => {
@@ -205,6 +221,10 @@ describe('PdfWorkspace editor interactions', () => {
     expect(preview).toHaveTextContent('每页 20mm')
     expect(within(preview).getByLabelText('骑缝章完整印面')).toBeInTheDocument()
     expect(within(preview).getAllByLabelText(/第 \d 页右侧切片/)).toHaveLength(2)
+
+    fireEvent.click(within(preview).getByRole('button', { name: '折叠骑缝章预览' }))
+    expect(within(preview).getByRole('button', { name: '展开骑缝章预览' })).toHaveAttribute('aria-expanded', 'false')
+    expect(within(preview).queryByLabelText('右侧骑缝章页边叠放')).not.toBeInTheDocument()
   })
 
   it('renders consecutive seal preview as right-edge slices ordered by page', async () => {

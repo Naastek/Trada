@@ -178,8 +178,9 @@ describe('Seal workspace', () => {
 
   it('keeps PDF preview zoom controls outside layout flow to avoid jumpy resizing', () => {
     expect(appStyles).toContain('.pdf-preview-toolbar {\n  position: absolute;')
+    expect(appStyles).toContain('flex-direction: column;')
     expect(appStyles).toContain('scrollbar-gutter: stable both-edges;')
-    expect(appStyles).toContain('padding-top: 48px;')
+    expect(appStyles).not.toContain('padding-top: 48px;')
   })
 
   it('puts PDF preview on the left and operation details on the right without records in the workbench', async () => {
