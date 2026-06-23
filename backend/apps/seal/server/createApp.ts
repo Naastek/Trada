@@ -12,7 +12,7 @@ import { createPdfConverter, isPdfFile, isWordFile, type PdfConverter } from './
 import { HttpError } from './httpError.js'
 import { saveNormalizedPdf, type Repository } from './repository.js'
 import { renderSealedPdf } from './sealPdf.js'
-import type { SealAssetVersion, SealLayer } from '../shared/types.js'
+import type { SealAssetVersion, SealCaseRecord, SealLayer } from '../shared/types.js'
 
 export interface CreateAppOptions extends AuthOptions {
   internalPlatformToken?: string
@@ -24,6 +24,12 @@ const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 50 * 1024 * 1024 },
 })
+const PENDING_CASE_TITLE = '未填写用印标题'
+const PENDING_CASE_REASON = '未填写用印事由'
+
+function hasPendingCaseInfo(record: SealCaseRecord) {
+  return record.title.trim() === PENDING_CASE_TITLE && record.sealReason.trim() === PENDING_CASE_REASON
+}
 
 function normalizedUploadFileName(value: string) {
   const trimmed = value.trim()
@@ -285,6 +291,9 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       const record = repository.getCase(stringParam(request, 'id'))
       if (!record) {
         throw new HttpError(404, '用印记录不存在')
+      }
+      if (hasPendingCaseInfo(record)) {
+        throw new HttpError(400, '请先填写用印标题与事由')
       }
       if (!record.approvalProofPath) {
         throw new HttpError(400, '请先上传 OA 审批截图')

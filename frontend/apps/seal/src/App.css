@@ -549,14 +549,15 @@ textarea {
 }
 
 .pdf-preview-toolbar {
-  position: sticky;
+  position: absolute;
   z-index: 14;
   top: 12px;
+  right: 14px;
   width: max-content;
   display: flex;
   align-items: center;
   gap: 4px;
-  margin: 0 0 8px auto;
+  margin: 0;
   padding: 4px;
   border: 1px solid color-mix(in srgb, var(--color-brand) 18%, var(--color-border-panel));
   border-radius: 8px;
@@ -672,6 +673,7 @@ textarea {
   display: grid;
   grid-template-columns: 82px minmax(0, 1fr);
   gap: 14px;
+  padding-top: 48px;
 }
 
 .pdf-page-thumbnails {
@@ -713,6 +715,7 @@ textarea {
   min-width: 0;
   max-height: calc(100vh - 218px);
   overflow: auto;
+  scrollbar-gutter: stable both-edges;
   padding: 8px;
 }
 
@@ -1458,6 +1461,10 @@ textarea {
 @media (max-width: 640px) {
   .pdf-workspace {
     padding: 10px;
+  }
+
+  .pdf-preview-toolbar {
+    right: 10px;
   }
 
   .pdf-workspace__body {

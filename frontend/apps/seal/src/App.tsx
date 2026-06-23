@@ -83,6 +83,9 @@ const SEAL_NAV_ITEMS: Array<{ view: ViewKey; label: string; icon: typeof FileSig
 const DEFAULT_PAGE_SIZE: PageSizeMillimeters = { widthMm: 210, heightMm: 297 }
 const ALL_STAMP_FOLDER_ID = 'all-stamps'
 const UNFILED_STAMP_FOLDER_ID = 'unfiled-stamps'
+const PENDING_CASE_TITLE = '未填写用印标题'
+const PENDING_CASE_REASON = '未填写用印事由'
+const PENDING_CASE_INPUT = { title: PENDING_CASE_TITLE, sealReason: PENDING_CASE_REASON }
 
 function todayText() {
   const date = new Date()
@@ -96,14 +99,20 @@ function statusLabel(status: SealCaseRecord['status']) {
 }
 
 function caseDisplayTitle(record: SealCaseRecord | null) {
-  return record?.title.trim() || '未填写用印标题'
+  return record?.title.trim() || PENDING_CASE_TITLE
 }
 
 function caseDisplayReason(record: SealCaseRecord) {
   return record.sealReason
 }
 
+function hasPendingCaseInfo(record: SealCaseRecord) {
+  return record.title.trim() === PENDING_CASE_TITLE && record.sealReason.trim() === PENDING_CASE_REASON
+}
+
 function caseFormText(record: SealCaseRecord) {
+  if (hasPendingCaseInfo(record)) return ''
+
   const title = record.title.trim()
   const reason = record.sealReason.trim()
 
@@ -573,7 +582,7 @@ export default function App() {
     setIsSaving(true)
     setError('')
     try {
-      const targetCase = await ensureCaseInfoForAction()
+      const targetCase = await ensureCaseForDraftAction()
       const response = await saveLayers(targetCase.id, layers)
       replaceCase(response.case)
       const intent = pendingLeaveIntent
@@ -631,7 +640,26 @@ export default function App() {
     void uploadProofFile(file)
   }
 
-  async function ensureCaseInfoForAction() {
+  async function ensureCaseForDraftAction() {
+    const input = caseInfoInputFromReason(caseForm.sealReason)
+
+    if (activeCase) {
+      if (!input || caseInfoMatchesRecord(activeCase, input)) return activeCase
+
+      const response = await updateCaseInfo(activeCase.id, input)
+      replaceCase(response.case)
+
+      return response.case
+    }
+
+    const response = await createCase(input ?? PENDING_CASE_INPUT)
+    replaceCase(response.case)
+    setActiveView('workbench')
+
+    return response.case
+  }
+
+  async function ensureCaseInfoForFinalize() {
     const input = caseInfoInputFromReason(caseForm.sealReason)
     if (!input) {
       throw new Error('请先填写用印标题与事由')
@@ -658,7 +686,7 @@ export default function App() {
     setIsSaving(true)
     setError('')
     try {
-      const targetCase = await ensureCaseInfoForAction()
+      const targetCase = await ensureCaseForDraftAction()
       const response = await uploadCaseFile(targetCase.id, endpoint, file)
       replaceCase(response.case)
     } catch (uploadError) {
@@ -715,7 +743,7 @@ export default function App() {
     setIsSaving(true)
     setError('')
     try {
-      const targetCase = await ensureCaseInfoForAction()
+      const targetCase = await ensureCaseInfoForFinalize()
       await saveLayers(targetCase.id, layers)
       const response = await finalizeCase(targetCase.id)
       replaceCase(response.case)
@@ -1081,11 +1109,6 @@ export default function App() {
   }
 
   const canMaintainStampLibrary = Boolean(bootstrap.currentUser.isPlatformAdmin)
-  const draftCaseInput = caseInfoInputFromReason(caseForm.sealReason)
-  const workbenchHeading =
-    activeCase && caseForm.sealReason === activeCase.sealReason
-      ? caseDisplayTitle(activeCase)
-      : draftCaseInput?.title ?? (activeCase ? caseDisplayTitle(activeCase) : '工作台')
 
   return (
     <div className={sidebarCollapsed ? 'app-shell app-shell--sidebar-collapsed' : 'app-shell'}>
@@ -1136,7 +1159,7 @@ export default function App() {
             <p className="eyebrow">Seal workspace</p>
             <h1>
               {activeView === 'workbench'
-                ? workbenchHeading
+                ? '工作台'
                 : activeView === 'drafts'
                   ? '草稿箱'
                   : activeView === 'archive'

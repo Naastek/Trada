@@ -290,14 +290,17 @@ export function PdfWorkspace({
 
   useEffect(() => {
     let cancelled = false
+    let committed = false
     const canvases: HTMLCanvasElement[] = []
 
     async function renderPdf() {
       setError('')
-      setPages([])
       const container = containerRef.current
       if (!container || !pdfUrl) return
-      container.innerHTML = ''
+      const scrollArea = scrollAreaRef.current
+      const previousScrollLeft = scrollArea?.scrollLeft ?? 0
+      const previousScrollTop = scrollArea?.scrollTop ?? 0
+      const fragment = document.createDocumentFragment()
 
       try {
         const task = pdfjsLib.getDocument({ url: pdfUrl, withCredentials: true })
@@ -321,7 +324,7 @@ export function PdfWorkspace({
           canvas.style.height = `${Math.floor(viewport.height)}px`
           canvas.dataset.pageIndex = String(index - 1)
           canvases.push(canvas)
-          container.appendChild(canvas)
+          fragment.appendChild(canvas)
           await page.render({ canvas, canvasContext: context, viewport }).promise
           let thumbnailUrl = ''
           try {
@@ -343,9 +346,16 @@ export function PdfWorkspace({
         }
 
         if (!cancelled) {
+          container.replaceChildren(fragment)
+          committed = true
           setPages(nextPages)
-          setActivePageIndex(0)
+          setActivePageIndex((current) => Math.min(current, Math.max(0, nextPages.length - 1)))
           onPageSizesChange(nextSizes)
+          requestAnimationFrame(() => {
+            if (cancelled || !scrollAreaRef.current) return
+            scrollAreaRef.current.scrollLeft = previousScrollLeft
+            scrollAreaRef.current.scrollTop = previousScrollTop
+          })
         }
       } catch (renderError) {
         if (!cancelled) {
@@ -358,7 +368,9 @@ export function PdfWorkspace({
 
     return () => {
       cancelled = true
-      canvases.forEach((canvas) => canvas.remove())
+      if (!committed) {
+        canvases.forEach((canvas) => canvas.remove())
+      }
     }
   }, [onPageSizesChange, pdfUrl, previewZoomPercent])
 

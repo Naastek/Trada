@@ -59,6 +59,7 @@ import App from './App'
 import type { BootstrapPayload } from './api/client'
 
 const appSource = readFileSync(resolve(__dirname, 'App.tsx'), 'utf8')
+const appStyles = readFileSync(resolve(__dirname, 'App.css'), 'utf8')
 
 const bootstrap: BootstrapPayload = {
   currentUser: {
@@ -150,7 +151,8 @@ function jsonResponse(body: unknown, status = 200) {
 async function openDraft(title = '客户年度采购协议') {
   fireEvent.click(await screen.findByRole('button', { name: '草稿箱' }))
   fireEvent.click(await screen.findByRole('button', { name: `继续编辑 ${title}` }))
-  await screen.findByRole('heading', { name: title })
+  await screen.findByRole('heading', { name: '工作台' })
+  await waitFor(() => expect((screen.getByLabelText('用印标题与事由') as HTMLTextAreaElement).value).toContain(title))
 }
 
 describe('Seal workspace', () => {
@@ -166,6 +168,12 @@ describe('Seal workspace', () => {
   it('renders archive download text links through shared controls', () => {
     expect(appSource).toContain('TextActionLink')
     expect(appSource).not.toContain('className="text-action"')
+  })
+
+  it('keeps PDF preview zoom controls outside layout flow to avoid jumpy resizing', () => {
+    expect(appStyles).toContain('.pdf-preview-toolbar {\n  position: absolute;')
+    expect(appStyles).toContain('scrollbar-gutter: stable both-edges;')
+    expect(appStyles).toContain('padding-top: 48px;')
   })
 
   it('puts PDF preview on the left and operation details on the right without records in the workbench', async () => {
@@ -335,12 +343,13 @@ describe('Seal workspace', () => {
     expect(screen.queryByText('正式归档合同')).not.toBeInTheDocument()
   })
 
-  it('requires a title before uploading and creates the draft case from that title', async () => {
+  it('allows contract upload before the title and OA proof are filled', async () => {
     const createdCase = {
       ...bootstrap.cases[0],
       id: 'case-created-from-upload',
-      title: '合同用印：客户年度采购协议',
-      sealReason: '合同用印：客户年度采购协议\n审批完成后盖章',
+      title: '未填写用印标题',
+      sealReason: '未填写用印事由',
+      approvalProofFileName: '',
       layers: [],
     }
     const uploadedCase = {
@@ -370,23 +379,14 @@ describe('Seal workspace', () => {
     fireEvent.change(screen.getByLabelText('上传合同 PDF/Word'), {
       target: { files: [new File(['%PDF-1.4'], 'contract.pdf', { type: 'application/pdf' })] },
     })
-    expect(await screen.findByText('请先填写用印标题与事由')).toBeInTheDocument()
-    expect(fetchMock).not.toHaveBeenCalledWith('/Trada/seal/api/cases', expect.objectContaining({ method: 'POST' }))
-
-    fireEvent.change(screen.getByLabelText('用印标题与事由'), {
-      target: { value: '合同用印：客户年度采购协议\n审批完成后盖章' },
-    })
-    fireEvent.change(screen.getByLabelText('上传合同 PDF/Word'), {
-      target: { files: [new File(['%PDF-1.4'], 'contract.pdf', { type: 'application/pdf' })] },
-    })
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/Trada/seal/api/cases', expect.objectContaining({ method: 'POST' })))
     expect(fetchMock).toHaveBeenCalledWith(
       '/Trada/seal/api/cases',
       expect.objectContaining({
         body: JSON.stringify({
-          title: '合同用印：客户年度采购协议',
-          sealReason: '合同用印：客户年度采购协议\n审批完成后盖章',
+          title: '未填写用印标题',
+          sealReason: '未填写用印事由',
         }),
       }),
     )
@@ -396,8 +396,43 @@ describe('Seal workspace', () => {
         expect.objectContaining({ method: 'POST', body: expect.any(FormData) }),
       ),
     )
-    expect(screen.getByLabelText('用印标题与事由')).toHaveValue('合同用印：客户年度采购协议\n审批完成后盖章')
+    expect(screen.queryByText('请先填写用印标题与事由')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '工作台' })).toBeInTheDocument()
+    expect(screen.getByLabelText('用印标题与事由')).toHaveValue('')
     expect(await screen.findAllByText('contract.pdf')).not.toHaveLength(0)
+  })
+
+  it('blocks formal archive export when an uploaded draft still has no title', async () => {
+    const placeholderCase = {
+      ...bootstrap.cases[0],
+      id: 'case-placeholder',
+      title: '未填写用印标题',
+      sealReason: '未填写用印事由',
+      sourceFileName: 'contract.pdf',
+      approvalProofFileName: '',
+      pageCount: 1,
+    }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input)
+      if (path.endsWith('/api/bootstrap')) {
+        return jsonResponse({ ...bootstrap, cases: [placeholderCase] })
+      }
+
+      return jsonResponse({ message: 'unexpected request' }, 500)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    render(<App />)
+
+    fireEvent.click(await screen.findByRole('button', { name: '草稿箱' }))
+    fireEvent.click(await screen.findByRole('button', { name: '继续编辑 未填写用印标题' }))
+    await screen.findByRole('heading', { name: '工作台' })
+    await waitFor(() => expect(screen.getByLabelText('用印标题与事由')).toHaveValue(''))
+
+    fireEvent.click(screen.getByRole('button', { name: /正式提交并归档/ }))
+
+    expect(await screen.findByText('请先填写用印标题与事由')).toBeInTheDocument()
+    expect(fetchMock.mock.calls.some((call) => String(call[0]).endsWith('/api/cases/case-placeholder/finalize'))).toBe(false)
+    expect(fetchMock.mock.calls.some((call) => String(call[0]).endsWith('/api/cases/case-placeholder/layers'))).toBe(false)
   })
 
   it('saves edited title information before final archive', async () => {
@@ -518,7 +553,7 @@ describe('Seal workspace', () => {
     expect(await screen.findByRole('button', { name: '继续编辑 客户年度采购协议' })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '继续编辑 客户年度采购协议' }))
-    expect(await screen.findByRole('heading', { name: '客户年度采购协议' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '工作台' })).toBeInTheDocument()
   })
 
   it('opens a manual draft save dialog before leaving an unfinished case', async () => {

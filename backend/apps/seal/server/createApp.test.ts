@@ -130,6 +130,60 @@ describe('Seal API', () => {
     )
   })
 
+  it('rejects placeholder draft title and reason before final archive', async () => {
+    const pdf = await PDFDocument.create()
+    pdf.addPage([595.28, 841.89])
+    const pdfBytes = Buffer.from(await pdf.save())
+    const app = createApp(repository, {
+      authOverride: { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' },
+      pdfConverter: async (input) => input,
+      pdfRenderer: async () => Buffer.from('%PDF-1.4 sealed'),
+    })
+    const agent = request.agent(app)
+
+    const created = await agent
+      .post('/api/cases')
+      .send({ title: '未填写用印标题', sealReason: '未填写用印事由' })
+      .expect(201)
+
+    await agent
+      .post(`/api/cases/${created.body.case.id}/approval-proof`)
+      .attach('file', Buffer.from('fake-png'), {
+        contentType: 'image/png',
+        filename: 'oa.png',
+      })
+      .expect(200)
+    await agent
+      .post(`/api/cases/${created.body.case.id}/source-file`)
+      .attach('file', pdfBytes, {
+        contentType: 'application/pdf',
+        filename: 'contract.pdf',
+      })
+      .expect(200)
+    await agent
+      .put(`/api/cases/${created.body.case.id}/layers`)
+      .send({
+        layers: [
+          {
+            id: 'layer-date',
+            type: 'date',
+            pageIndex: 0,
+            text: '2026/06/23',
+            xRatio: 0.66,
+            yRatio: 0.78,
+            widthRatio: 0.18,
+            heightRatio: 0.04,
+            rotation: 0,
+          },
+        ],
+      })
+      .expect(200)
+
+    await agent.post(`/api/cases/${created.body.case.id}/finalize`).send().expect(400, {
+      message: '请先填写用印标题与事由',
+    })
+  })
+
   it('accepts Word contracts by converting them to normalized PDF before preview', async () => {
     const pdf = await PDFDocument.create()
     pdf.addPage([595.28, 841.89])
