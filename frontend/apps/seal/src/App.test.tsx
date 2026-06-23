@@ -6,11 +6,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('./components/PdfWorkspace', () => ({
   PdfWorkspace: (props: {
     layers: Array<{ id: string }>
+    onPageSizesChange: (pageSizes: Array<{ widthMm: number; heightMm: number }>) => void
     onSelectLayer: (id: string) => void
     pdfUrl: string
     selectedLayer?: { id: string } | null
   }) => props.pdfUrl || props.layers.length > 0 ? (
     <div aria-label="PDF 用印预览">
+      <span aria-label="图层数量">{props.layers.length}</span>
+      {props.pdfUrl ? (
+        <button
+          type="button"
+          onClick={() => props.onPageSizesChange([
+            { widthMm: 210, heightMm: 297 },
+            { widthMm: 210, heightMm: 297 },
+          ])}
+        >
+          报告两页预览
+        </button>
+      ) : null}
       {props.layers[0] ? <button type="button" onClick={() => props.onSelectLayer(props.layers[0].id)}>选择第一个图层</button> : null}
       {props.selectedLayer ? <div aria-label="PDF 图层调整">尺寸和旋转</div> : null}
     </div>
@@ -170,6 +183,12 @@ describe('Seal workspace', () => {
     expect(within(sidePanel).queryByRole('heading', { name: '用印记录' })).not.toBeInTheDocument()
     expect(within(sidePanel).getByRole('heading', { name: '用印信息' })).toBeInTheDocument()
     expect(within(sidePanel).getByRole('heading', { name: '用印工具' })).toBeInTheDocument()
+    expect(within(preview).queryByText('当前草稿')).not.toBeInTheDocument()
+    expect(within(preview).queryByText('未命名用印草稿')).not.toBeInTheDocument()
+    const titleField = within(sidePanel).getByLabelText('用印标题与事由') as HTMLTextAreaElement
+    expect(titleField).toBeRequired()
+    await waitFor(() => expect(titleField).toHaveValue('客户年度采购协议'))
+    expect(within(sidePanel).queryByRole('button', { name: '创建用印单' })).not.toBeInTheDocument()
     expect(within(sidePanel).queryByRole('button', { name: /40mm 参考框/ })).not.toBeInTheDocument()
     expect(within(sidePanel).getByRole('button', { name: '普通盖章' })).toHaveAttribute('draggable', 'true')
     expect(within(sidePanel).queryByRole('button', { name: '末页盖章' })).not.toBeInTheDocument()
@@ -252,6 +271,23 @@ describe('Seal workspace', () => {
     expect(await screen.findByLabelText('PDF 图层调整')).toBeInTheDocument()
   })
 
+  it('uses the rendered PDF page count when creating consecutive seal layers', async () => {
+    const caseWithStalePageCount = {
+      ...bootstrap.cases[0],
+      sourceFileName: '客户年度采购协议.docx',
+      pageCount: 1,
+      layers: [],
+    }
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ ...bootstrap, cases: [caseWithStalePageCount] })))
+    render(<App />)
+
+    await screen.findByRole('heading', { name: '客户年度采购协议' })
+    fireEvent.click(await screen.findByRole('button', { name: '报告两页预览' }))
+    fireEvent.click(screen.getByRole('button', { name: '骑缝章' }))
+
+    expect(await screen.findByLabelText('图层数量')).toHaveTextContent('2')
+  })
+
   it('keeps formal records in the archive and unfinished cases in the draft box', async () => {
     const archivedCase = {
       ...bootstrap.cases[0],
@@ -259,6 +295,8 @@ describe('Seal workspace', () => {
       title: '正式归档合同',
       sealReason: '正式归档合同用印',
       status: 'archived' as const,
+      approvalProofFileName: 'oa-approval.png',
+      updatedAt: '2026-06-18T01:00:00.000Z',
       archivedAt: '2026-06-18T01:00:00.000Z',
     }
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ ...bootstrap, cases: [bootstrap.cases[0], archivedCase] })))
@@ -270,6 +308,10 @@ describe('Seal workspace', () => {
     await discardDraftLeavePrompt()
 
     expect(await screen.findByText('正式归档合同')).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'OA 审批截图：正式归档合同' })).toHaveAttribute(
+      'src',
+      '/Trada/seal/api/cases/case-archived/approval-proof?v=2026-06-18T01%3A00%3A00.000Z',
+    )
     expect(screen.queryByText('客户年度采购协议')).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '草稿箱' }))
@@ -277,12 +319,12 @@ describe('Seal workspace', () => {
     expect(screen.queryByText('正式归档合同')).not.toBeInTheDocument()
   })
 
-  it('creates a draft case before uploading when no active case exists', async () => {
+  it('requires a title before uploading and creates the draft case from that title', async () => {
     const createdCase = {
       ...bootstrap.cases[0],
       id: 'case-created-from-upload',
-      title: '未命名用印草稿',
-      sealReason: '待填写用印事由',
+      title: '合同用印：客户年度采购协议',
+      sealReason: '合同用印：客户年度采购协议\n审批完成后盖章',
       layers: [],
     }
     const uploadedCase = {
@@ -312,12 +354,24 @@ describe('Seal workspace', () => {
     fireEvent.change(screen.getByLabelText('上传合同 PDF/Word'), {
       target: { files: [new File(['%PDF-1.4'], 'contract.pdf', { type: 'application/pdf' })] },
     })
+    expect(await screen.findByText('请先填写用印标题与事由')).toBeInTheDocument()
+    expect(fetchMock).not.toHaveBeenCalledWith('/Trada/seal/api/cases', expect.objectContaining({ method: 'POST' }))
+
+    fireEvent.change(screen.getByLabelText('用印标题与事由'), {
+      target: { value: '合同用印：客户年度采购协议\n审批完成后盖章' },
+    })
+    fireEvent.change(screen.getByLabelText('上传合同 PDF/Word'), {
+      target: { files: [new File(['%PDF-1.4'], 'contract.pdf', { type: 'application/pdf' })] },
+    })
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/Trada/seal/api/cases', expect.objectContaining({ method: 'POST' })))
     expect(fetchMock).toHaveBeenCalledWith(
       '/Trada/seal/api/cases',
       expect.objectContaining({
-        body: JSON.stringify({ title: '未命名用印草稿', sealReason: '待填写用印事由' }),
+        body: JSON.stringify({
+          title: '合同用印：客户年度采购协议',
+          sealReason: '合同用印：客户年度采购协议\n审批完成后盖章',
+        }),
       }),
     )
     await waitFor(() =>
@@ -326,8 +380,114 @@ describe('Seal workspace', () => {
         expect.objectContaining({ method: 'POST', body: expect.any(FormData) }),
       ),
     )
-    expect(await screen.findByRole('heading', { name: '未命名用印草稿' })).toBeInTheDocument()
+    expect(screen.getByLabelText('用印标题与事由')).toHaveValue('合同用印：客户年度采购协议\n审批完成后盖章')
     expect(await screen.findAllByText('contract.pdf')).not.toHaveLength(0)
+  })
+
+  it('saves edited title information before final archive', async () => {
+    const caseWithUploads = {
+      ...bootstrap.cases[0],
+      sourceFileName: 'contract.pdf',
+      pageCount: 1,
+    }
+    const updatedCase = {
+      ...caseWithUploads,
+      title: '客户年度采购协议更新',
+      sealReason: '客户年度采购协议更新\n审批完成后盖章',
+      updatedAt: '2026-06-18T02:00:00.000Z',
+    }
+    const archivedCase = {
+      ...updatedCase,
+      status: 'archived' as const,
+      archivedAt: '2026-06-18T03:00:00.000Z',
+    }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      if (path.endsWith('/api/bootstrap')) {
+        return jsonResponse({ ...bootstrap, cases: [caseWithUploads] })
+      }
+      if (path.endsWith('/api/cases/case-1') && init?.method === 'PATCH') {
+        return jsonResponse({ case: updatedCase })
+      }
+      if (path.endsWith('/api/cases/case-1/layers') && init?.method === 'PUT') {
+        return jsonResponse({ case: updatedCase })
+      }
+      if (path.endsWith('/api/cases/case-1/finalize') && init?.method === 'POST') {
+        return jsonResponse({ case: archivedCase })
+      }
+
+      return jsonResponse({ message: 'unexpected request' }, 500)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    render(<App />)
+
+    await screen.findByRole('heading', { name: '客户年度采购协议' })
+    fireEvent.change(screen.getByLabelText('用印标题与事由'), {
+      target: { value: '客户年度采购协议更新\n审批完成后盖章' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /正式提交并归档/ }))
+
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/Trada/seal/api/cases/case-1',
+        expect.objectContaining({
+          method: 'PATCH',
+          body: JSON.stringify({
+            title: '客户年度采购协议更新',
+            sealReason: '客户年度采购协议更新\n审批完成后盖章',
+          }),
+        }),
+      ),
+    )
+    const patchCallIndex = fetchMock.mock.calls.findIndex((call) => String(call[0]).endsWith('/api/cases/case-1'))
+    const finalizeCallIndex = fetchMock.mock.calls.findIndex((call) => String(call[0]).endsWith('/api/cases/case-1/finalize'))
+    expect(patchCallIndex).toBeGreaterThan(-1)
+    expect(finalizeCallIndex).toBeGreaterThan(patchCallIndex)
+    expect(await screen.findByRole('heading', { name: '正式用印归档' })).toBeInTheDocument()
+  })
+
+  it('does not rewrite existing mismatched title and reason when the operator has not edited them', async () => {
+    const legacyCase = {
+      ...bootstrap.cases[0],
+      id: 'case-legacy',
+      title: '旧版保存标题',
+      sealReason: '旧版用印事由',
+      sourceFileName: 'contract.pdf',
+      pageCount: 1,
+    }
+    const archivedCase = {
+      ...legacyCase,
+      status: 'archived' as const,
+      archivedAt: '2026-06-18T03:00:00.000Z',
+    }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      if (path.endsWith('/api/bootstrap')) {
+        return jsonResponse({ ...bootstrap, cases: [legacyCase] })
+      }
+      if (path.endsWith('/api/cases/case-legacy/layers') && init?.method === 'PUT') {
+        return jsonResponse({ case: legacyCase })
+      }
+      if (path.endsWith('/api/cases/case-legacy/finalize') && init?.method === 'POST') {
+        return jsonResponse({ case: archivedCase })
+      }
+
+      return jsonResponse({ message: 'unexpected request' }, 500)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    render(<App />)
+
+    await screen.findByRole('heading', { name: '旧版保存标题' })
+    await waitFor(() => expect(screen.getByLabelText('用印标题与事由')).toHaveValue('旧版保存标题\n旧版用印事由'))
+    fireEvent.click(screen.getByRole('button', { name: /正式提交并归档/ }))
+
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/Trada/seal/api/cases/case-legacy/finalize',
+        expect.objectContaining({ method: 'POST' }),
+      ),
+    )
+    expect(fetchMock.mock.calls.some((call) => String(call[0]).endsWith('/api/cases/case-legacy') && call[1]?.method === 'PATCH')).toBe(false)
   })
 
   it('starts a separate empty workbench while keeping existing drafts available', async () => {

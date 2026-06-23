@@ -166,6 +166,36 @@ describe('Seal API', () => {
     await agent.get(`/api/cases/${created.body.case.id}/pdf`).expect('content-type', /application\/pdf/).expect(200)
   })
 
+  it('updates draft case title and reason before archive', async () => {
+    const app = createApp(repository, {
+      authOverride: { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' },
+    })
+    const agent = request.agent(app)
+
+    const created = await agent
+      .post('/api/cases')
+      .send({ title: '旧合同标题', sealReason: '旧合同标题' })
+      .expect(201)
+
+    const updated = await agent
+      .patch(`/api/cases/${created.body.case.id}`)
+      .send({ title: '客户年度采购协议', sealReason: '客户年度采购协议\n审批完成后盖章' })
+      .expect(200)
+
+    expect(updated.body.case.title).toBe('客户年度采购协议')
+    expect(updated.body.case.sealReason).toBe('客户年度采购协议\n审批完成后盖章')
+    expect(repository.listAuditLogs()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ action: 'case_info_updated', actorAuthUserId: 'auth-user-1' }),
+      ]),
+    )
+
+    await agent
+      .patch(`/api/cases/${created.body.case.id}`)
+      .send({ title: '', sealReason: '' })
+      .expect(400, { message: '用印标题不能为空' })
+  })
+
   it('clears uploaded OA proof and contract files so operators can re-upload', async () => {
     const pdf = await PDFDocument.create()
     pdf.addPage([595.28, 841.89])

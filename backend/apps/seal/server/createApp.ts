@@ -202,6 +202,11 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     response.status(201).json({ case: repository.createCase(request.body, actor) })
   })
 
+  app.patch('/api/cases/:id', (request, response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    response.json({ case: repository.updateCaseInfo(stringParam(request, 'id'), request.body, actor) })
+  })
+
   app.delete('/api/cases/:id', (request, response) => {
     const actor = requireActor(request as AuthenticatedRequest)
     response.json(repository.deleteCase(stringParam(request, 'id'), actor))

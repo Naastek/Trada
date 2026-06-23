@@ -88,6 +88,13 @@ export function createCase(input: { title: string; sealReason: string; oaExterna
   })
 }
 
+export function updateCaseInfo(caseId: string, input: { title: string; sealReason: string; oaExternalRef?: string }) {
+  return requestJson<{ case: SealCaseRecord }>(`/api/cases/${encodeURIComponent(caseId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  })
+}
+
 export function deleteCase(caseId: string) {
   return requestJson<{ deletedCaseId: string }>(`/api/cases/${encodeURIComponent(caseId)}`, {
     method: 'DELETE',

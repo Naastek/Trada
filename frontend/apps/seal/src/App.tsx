@@ -49,6 +49,7 @@ import {
   revokePassAuthSession,
   sealedPdfUrl,
   saveLayers,
+  updateCaseInfo,
   updateAssetFolder,
   updateAsset,
   uploadAsset,
@@ -80,8 +81,6 @@ const SEAL_NAV_ITEMS: Array<{ view: ViewKey; label: string; icon: typeof FileSig
   { view: 'assets', label: '印章库', icon: Stamp },
 ]
 const DEFAULT_PAGE_SIZE: PageSizeMillimeters = { widthMm: 210, heightMm: 297 }
-const DEFAULT_DRAFT_REASON = '待填写用印事由'
-const DEFAULT_DRAFT_TITLE = '未命名用印草稿'
 const ALL_STAMP_FOLDER_ID = 'all-stamps'
 const UNFILED_STAMP_FOLDER_ID = 'unfiled-stamps'
 
@@ -96,25 +95,22 @@ function statusLabel(status: SealCaseRecord['status']) {
   return '草稿'
 }
 
-function fileStem(fileName: string) {
-  return fileName.replace(/\.[^.]+$/, '').trim()
-}
-
-function isUploadNamedDraft(record: SealCaseRecord) {
-  const sourceStem = record.sourceFileName ? fileStem(record.sourceFileName) : ''
-
-  return record.status !== 'archived' && Boolean(sourceStem) && record.title.trim() === sourceStem
-}
-
 function caseDisplayTitle(record: SealCaseRecord | null) {
-  if (record && isUploadNamedDraft(record)) return DEFAULT_DRAFT_TITLE
-  return record?.title.trim() || '新建用印单'
+  return record?.title.trim() || '未填写用印标题'
 }
 
 function caseDisplayReason(record: SealCaseRecord) {
-  if (isUploadNamedDraft(record) && record.sealReason.trim() === record.title.trim()) return DEFAULT_DRAFT_REASON
-
   return record.sealReason
+}
+
+function caseFormText(record: SealCaseRecord) {
+  const title = record.title.trim()
+  const reason = record.sealReason.trim()
+
+  if (!title) return reason
+  if (!reason || reason === title || reason.startsWith(`${title}\n`)) return reason || title
+
+  return `${title}\n${reason}`
 }
 
 function selectedPageSize(pageSizes: PageSizeMillimeters[], layer: SealLayer | null) {
@@ -136,11 +132,19 @@ function titleFromReason(value: string) {
   return firstLine?.slice(0, 60) || normalized.slice(0, 60)
 }
 
-function draftCaseInputFromReason(typedReason: string) {
+function caseInfoInputFromReason(typedReason: string) {
   const value = typedReason.trim()
-  if (value) return { title: titleFromReason(value), sealReason: value }
+  if (!value) return null
 
-  return { title: DEFAULT_DRAFT_TITLE, sealReason: DEFAULT_DRAFT_REASON }
+  return { title: titleFromReason(value), sealReason: value }
+}
+
+function caseInfoMatchesRecord(record: SealCaseRecord, input: { title: string; sealReason: string; oaExternalRef?: string }) {
+  return (
+    record.title.trim() === input.title &&
+    (record.sealReason.trim() === input.sealReason || caseFormText(record) === input.sealReason) &&
+    (record.oaExternalRef || '') === (input.oaExternalRef ?? '')
+  )
 }
 
 function imageFileFromClipboardData(clipboardData: DataTransfer | null) {
@@ -379,6 +383,7 @@ export default function App() {
   const selectedAsset = enabledAssets.find((asset) => asset.id === selectedAssetId) ?? selectPreferredAsset(enabledAssets, assetKind)
   const selectedLibraryAsset = libraryAssets.find((asset) => asset.id === selectedLibraryAssetId) ?? null
   const pdfUrl = activeCase?.sourceFileName ? casePdfUrl(activeCase.id, activeCase.updatedAt) : ''
+  const documentPageCount = Math.max(1, pageSizes.length || activeCase?.pageCount || 1)
   const approvalProofUrl = activeCase?.approvalProofFileName ? caseApprovalProofUrl(activeCase.id, activeCase.updatedAt) : ''
   const recordMatchesQuery = useCallback((record: SealCaseRecord) => {
     const usedAssets = caseAssetUsage(record).map((asset) => asset.label).join(' ')
@@ -420,6 +425,14 @@ export default function App() {
     setLayers(activeCase?.layers ?? [])
     setSelectedLayerId(null)
   }, [activeCase?.id, activeCase?.layers])
+
+  useEffect(() => {
+    setCaseForm({ sealReason: activeCase ? caseFormText(activeCase) : '' })
+  }, [activeCase])
+
+  useEffect(() => {
+    setPageSizes([])
+  }, [activeCase?.id, activeCase?.sourceFileName])
 
   useEffect(() => {
     const preferred = selectPreferredAsset(enabledAssets, assetKind)
@@ -524,7 +537,7 @@ export default function App() {
       // Session storage can be unavailable in restricted browser modes.
     }
     await revokePassAuthSession()
-    window.location.href = `${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.seal}`
+    window.location.assign(`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.seal}`)
   }
 
   function logoutToLogin() {
@@ -572,7 +585,8 @@ export default function App() {
     setIsSaving(true)
     setError('')
     try {
-      const response = await saveLayers(activeCase.id, layers)
+      const targetCase = await ensureCaseInfoForAction()
+      const response = await saveLayers(targetCase.id, layers)
       replaceCase(response.case)
       const intent = pendingLeaveIntent
       setPendingLeaveIntent(null)
@@ -611,29 +625,6 @@ export default function App() {
     )
   }, [])
 
-  async function submitCase() {
-    setIsSaving(true)
-    setError('')
-    try {
-      const sealReason = caseForm.sealReason.trim()
-      if (!sealReason) {
-        setError('请先填写用印标题与事由；如果只是先上传合同，可以直接上传并生成未命名草稿。')
-        return
-      }
-      const response = await createCase({
-        title: titleFromReason(sealReason),
-        sealReason,
-      })
-      replaceCase(response.case)
-      setCaseForm({ sealReason: '' })
-      setActiveView('workbench')
-    } catch (submitError) {
-      setError(submitError instanceof Error ? submitError.message : '用印单创建失败')
-    } finally {
-      setIsSaving(false)
-    }
-  }
-
   async function uploadProofFile(file: File | undefined) {
     if (!file) return
     await uploadForCase('approval-proof', file)
@@ -652,12 +643,23 @@ export default function App() {
     void uploadProofFile(file)
   }
 
-  async function ensureCaseForUpload() {
-    if (activeCase) return activeCase
+  async function ensureCaseInfoForAction() {
+    const input = caseInfoInputFromReason(caseForm.sealReason)
+    if (!input) {
+      throw new Error('请先填写用印标题与事由')
+    }
 
-    const response = await createCase(draftCaseInputFromReason(caseForm.sealReason))
+    if (activeCase) {
+      if (caseInfoMatchesRecord(activeCase, input)) return activeCase
+
+      const response = await updateCaseInfo(activeCase.id, input)
+      replaceCase(response.case)
+
+      return response.case
+    }
+
+    const response = await createCase(input)
     replaceCase(response.case)
-    setCaseForm({ sealReason: '' })
     setActiveView('workbench')
 
     return response.case
@@ -668,7 +670,7 @@ export default function App() {
     setIsSaving(true)
     setError('')
     try {
-      const targetCase = await ensureCaseForUpload()
+      const targetCase = await ensureCaseInfoForAction()
       const response = await uploadCaseFile(targetCase.id, endpoint, file)
       replaceCase(response.case)
     } catch (uploadError) {
@@ -725,8 +727,9 @@ export default function App() {
     setIsSaving(true)
     setError('')
     try {
-      await saveLayers(activeCase.id, layers)
-      const response = await finalizeCase(activeCase.id)
+      const targetCase = await ensureCaseInfoForAction()
+      await saveLayers(targetCase.id, layers)
+      const response = await finalizeCase(targetCase.id)
       replaceCase(response.case)
       setActiveView('archive')
     } catch (finalizeError) {
@@ -954,7 +957,7 @@ export default function App() {
     placementTarget?: { pageIndex: number; xRatio: number; yRatio: number },
   ) {
     if (!asset) return
-    const pageIndex = placementTarget?.pageIndex ?? (placement === 'final-page' ? Math.max(0, (activeCase?.pageCount ?? 1) - 1) : 0)
+    const pageIndex = placementTarget?.pageIndex ?? (placement === 'final-page' ? Math.max(0, documentPageCount - 1) : 0)
     const pageSize = pageSizes[pageIndex] ?? DEFAULT_PAGE_SIZE
     const layer = createNormalStampLayer({
       assetId: asset.assetId,
@@ -993,7 +996,7 @@ export default function App() {
       assetId: stampAsset.assetId,
       assetVersionId: stampAsset.id,
       assetName: stampAsset.name,
-      pageCount: Math.max(1, activeCase.pageCount),
+      pageCount: documentPageCount,
       pageSize: pageSizes[0] ?? DEFAULT_PAGE_SIZE,
       yRatio: 0.38,
     })
@@ -1002,7 +1005,7 @@ export default function App() {
   }
 
   function addDate() {
-    const pageIndex = Math.max(0, (activeCase?.pageCount ?? 1) - 1)
+    const pageIndex = Math.max(0, documentPageCount - 1)
     const layer = createDateLayer({ pageIndex, text: todayText() })
     setLayers((current) => [...current, layer])
     setSelectedLayerId(layer.id)
@@ -1090,6 +1093,11 @@ export default function App() {
   }
 
   const canMaintainStampLibrary = Boolean(bootstrap.currentUser.isPlatformAdmin)
+  const draftCaseInput = caseInfoInputFromReason(caseForm.sealReason)
+  const workbenchHeading =
+    activeCase && caseForm.sealReason === activeCase.sealReason
+      ? caseDisplayTitle(activeCase)
+      : draftCaseInput?.title ?? (activeCase ? caseDisplayTitle(activeCase) : '工作台')
 
   return (
     <div className={sidebarCollapsed ? 'app-shell app-shell--sidebar-collapsed' : 'app-shell'}>
@@ -1140,7 +1148,7 @@ export default function App() {
             <p className="eyebrow">Seal workspace</p>
             <h1>
               {activeView === 'workbench'
-                ? '工作台'
+                ? workbenchHeading
                 : activeView === 'drafts'
                   ? '草稿箱'
                   : activeView === 'archive'
@@ -1182,12 +1190,6 @@ export default function App() {
                   <h2>PDF 预览用印</h2>
                 </div>
               </div>
-              {activeCase ? (
-                <div className="current-case-card">
-                  <span>当前草稿</span>
-                  <h2>{caseDisplayTitle(activeCase)}</h2>
-                </div>
-              ) : null}
               <div className="upload-strip">
                 <label className="upload-button">
                   <FileText size={14} />
@@ -1236,19 +1238,20 @@ export default function App() {
                 <div className="panel-heading panel-heading--compact">
                   <h2>用印信息</h2>
                 </div>
-                <form className="case-create-form" onSubmit={(event) => { event.preventDefault(); void submitCase() }}>
+                <div className="case-create-form">
                   <label>
                     用印标题与事由
                     <textarea
                       aria-label="用印标题与事由"
                       placeholder="例如：客户年度采购协议，审批完成后需加盖合同章"
+                      required
                       rows={3}
                       value={caseForm.sealReason}
                       onChange={(event) => setCaseForm({ sealReason: event.target.value })}
                     />
                   </label>
-                  <Button disabled={isSaving} icon={<Plus size={14} />} type="submit" variant="primary">创建用印单</Button>
-                </form>
+                  <span className="field-hint">第一行会作为草稿箱和归档记录标题。</span>
+                </div>
               </section>
 
               <section className="side-panel-section">
@@ -1445,6 +1448,7 @@ export default function App() {
                     <th>用印事由</th>
                     <th>调用资产</th>
                     <th>文件</th>
+                    <th>OA 截图</th>
                     <th>归档时间</th>
                     <th>操作</th>
                   </tr>
@@ -1471,6 +1475,21 @@ export default function App() {
                           )}
                         </td>
                         <td>{record.sourceFileName || '-'}</td>
+                        <td>
+                          {record.approvalProofFileName ? (
+                            <a
+                              className="archive-proof-link"
+                              href={caseApprovalProofUrl(record.id, record.updatedAt)}
+                              rel="noreferrer"
+                              target="_blank"
+                            >
+                              <img alt={`OA 审批截图：${caseDisplayTitle(record)}`} src={caseApprovalProofUrl(record.id, record.updatedAt)} />
+                              <span>{record.approvalProofFileName}</span>
+                            </a>
+                          ) : (
+                            '-'
+                          )}
+                        </td>
                         <td>{record.archivedAt || '-'}</td>
                         <td>
                           <TextActionLink href={sealedPdfUrl(record.id)}>下载 PDF</TextActionLink>
@@ -1479,7 +1498,7 @@ export default function App() {
                     ))
                   ) : (
                     <tr>
-                      <td colSpan={8}>暂无正式用印记录</td>
+                      <td colSpan={9}>暂无正式用印记录</td>
                     </tr>
                   )}
                 </tbody>

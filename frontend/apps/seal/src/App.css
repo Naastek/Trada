@@ -258,8 +258,8 @@ button {
 
 .workspace-side-panel {
   position: sticky;
-  top: 18px;
-  max-height: calc(100vh - 128px);
+  top: 12px;
+  max-height: calc(100vh - 48px);
   overflow: auto;
 }
 
@@ -279,6 +279,12 @@ button {
   color: var(--color-text-secondary);
   font-size: 12px;
   font-weight: 650;
+}
+
+.field-hint {
+  color: var(--color-text-muted);
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .side-panel-section {
@@ -340,30 +346,6 @@ textarea {
 .pdf-panel {
   min-width: 0;
   overflow: hidden;
-}
-
-.current-case-card {
-  display: grid;
-  gap: 3px;
-  padding: 10px 14px 12px;
-  border-bottom: 1px solid var(--color-divider);
-}
-
-.current-case-card span {
-  color: var(--color-text-muted);
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.current-case-card h2 {
-  margin: 0;
-  color: var(--color-heading);
-  font-size: 18px;
-  font-weight: 800;
-  line-height: 1.25;
-  text-wrap: pretty;
 }
 
 .upload-strip {
@@ -566,10 +548,56 @@ textarea {
   background: #d8d2c7;
 }
 
+.pdf-preview-toolbar {
+  position: sticky;
+  z-index: 14;
+  top: 12px;
+  width: max-content;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 8px auto;
+  padding: 4px;
+  border: 1px solid color-mix(in srgb, var(--color-brand) 18%, var(--color-border-panel));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--color-surface) 96%, white);
+  box-shadow: 0 10px 22px rgba(24, 31, 28, 0.15);
+}
+
+.pdf-preview-toolbar button {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--color-border-medium);
+  border-radius: 6px;
+  background: #fffefa;
+  color: var(--color-text);
+  padding: 0;
+}
+
+.pdf-preview-toolbar button:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--color-brand) 42%, var(--color-border-medium));
+  background: var(--color-brand-soft);
+}
+
+.pdf-preview-toolbar button:disabled {
+  cursor: not-allowed;
+  opacity: 0.42;
+}
+
+.pdf-preview-toolbar span {
+  min-width: 46px;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-weight: 750;
+  text-align: center;
+}
+
 .pdf-layer-toolbar {
   position: sticky;
   z-index: 12;
-  top: 12px;
+  top: 58px;
   left: 12px;
   margin: 0 0 -50px 0;
   width: min(520px, calc(100vw - 96px));
@@ -927,6 +955,32 @@ textarea {
   background: var(--color-surface-subtle);
   color: var(--color-text-secondary);
   font-size: 12px;
+}
+
+.archive-proof-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 220px;
+  color: var(--color-link);
+  text-decoration: none;
+}
+
+.archive-proof-link img {
+  width: 72px;
+  height: 48px;
+  flex: 0 0 auto;
+  border: 1px solid var(--color-border-medium);
+  border-radius: 6px;
+  background: #fff;
+  object-fit: cover;
+}
+
+.archive-proof-link span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .usage-list {

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { PdfWorkspace, type PdfWorkspaceDropTool } from './PdfWorkspace'
@@ -6,16 +6,20 @@ import type { SealAssetVersion, SealLayer } from '../../shared/types'
 
 vi.mock('pdfjs-dist/build/pdf.worker.mjs?url', () => ({ default: '/pdf.worker.mjs' }))
 
+const pdfMocks = vi.hoisted(() => ({
+  getViewport: vi.fn(({ scale }: { scale: number }) => ({
+    height: 841.89 * scale,
+    width: 595.28 * scale,
+  })),
+}))
+
 vi.mock('pdfjs-dist', () => ({
   GlobalWorkerOptions: {},
   getDocument: vi.fn(() => ({
     promise: Promise.resolve({
       numPages: 2,
       getPage: async (pageNumber: number) => ({
-        getViewport: ({ scale }: { scale: number }) => ({
-          height: 841.89 * scale,
-          width: 595.28 * scale,
-        }),
+        getViewport: pdfMocks.getViewport,
         render: () => ({
           promise: Promise.resolve(pageNumber),
         }),
@@ -84,6 +88,7 @@ function renderWorkspace(
 
 describe('PdfWorkspace editor interactions', () => {
   beforeEach(() => {
+    pdfMocks.getViewport.mockClear()
     Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
       configurable: true,
       value: vi.fn(() => ({})),
@@ -92,6 +97,34 @@ describe('PdfWorkspace editor interactions', () => {
       configurable: true,
       value: vi.fn(() => 'data:image/png;base64,thumb'),
     })
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+      configurable: true,
+      get() {
+        return this.classList?.contains('pdf-page-scroll') ? 640 : 0
+      },
+    })
+  })
+
+  it('fits the preview to the scroll frame at 100% and exposes zoom controls', async () => {
+    renderWorkspace()
+
+    expect(await screen.findByText('100%')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(pdfMocks.getViewport).toHaveBeenCalledWith({
+        scale: expect.closeTo(640 / 595.28, 3),
+      }),
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '放大预览' }))
+    expect(await screen.findByText('110%')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(pdfMocks.getViewport).toHaveBeenCalledWith({
+        scale: expect.closeTo((640 / 595.28) * 1.1, 3),
+      }),
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '缩小预览' }))
+    expect(await screen.findByText('100%')).toBeInTheDocument()
   })
 
   it('renders selected-layer handles and a following 40mm reference frame', async () => {

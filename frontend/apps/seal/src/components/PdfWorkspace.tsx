@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent } from 'react'
-import { Trash2 } from 'lucide-react'
+import { Minus, Plus, Trash2 } from 'lucide-react'
 import * as pdfjsLib from 'pdfjs-dist'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url'
 
@@ -9,6 +9,12 @@ import { type PageSizeMillimeters } from '../layerGeometry'
 
 const PDF_WORKER_CACHE_VERSION = 'seal-pdf-worker-20260618-reset'
 pdfjsLib.GlobalWorkerOptions.workerSrc = `${pdfWorkerUrl}?v=${PDF_WORKER_CACHE_VERSION}`
+
+const DEFAULT_PREVIEW_ZOOM_PERCENT = 100
+const MIN_PREVIEW_ZOOM_PERCENT = 50
+const MAX_PREVIEW_ZOOM_PERCENT = 200
+const PREVIEW_ZOOM_STEP_PERCENT = 10
+const FALLBACK_PDF_SCALE = 1.35
 
 interface RenderedPage {
   height: number
@@ -46,6 +52,29 @@ const DROP_TOOLS = new Set<PdfWorkspaceDropTool>(['normal-stamp', 'signature', '
 
 function clampRatio(value: number, min = 0, max = 0.98) {
   return Math.max(min, Math.min(max, value))
+}
+
+function clampPreviewZoomPercent(value: number) {
+  return Math.max(MIN_PREVIEW_ZOOM_PERCENT, Math.min(MAX_PREVIEW_ZOOM_PERCENT, value))
+}
+
+function numberFromCss(value: string) {
+  const parsed = Number.parseFloat(value)
+  return Number.isFinite(parsed) ? parsed : 0
+}
+
+function fitScaleForPageWidth(pageWidth: number, scrollArea: HTMLElement | null) {
+  if (!scrollArea || pageWidth <= 0) return FALLBACK_PDF_SCALE
+
+  const rectWidth = scrollArea.getBoundingClientRect().width
+  const frameWidth = rectWidth || scrollArea.clientWidth
+  if (frameWidth <= 0) return FALLBACK_PDF_SCALE
+
+  const style = window.getComputedStyle(scrollArea)
+  const horizontalPadding = numberFromCss(style.paddingLeft) + numberFromCss(style.paddingRight)
+  const availableWidth = Math.max(1, frameWidth - horizontalPadding)
+
+  return Math.max(0.25, availableWidth / pageWidth)
 }
 
 function layerLabel(layer: SealLayer) {
@@ -253,6 +282,11 @@ export function PdfWorkspace({
   const [activePageIndex, setActivePageIndex] = useState(0)
   const [pages, setPages] = useState<RenderedPage[]>([])
   const [error, setError] = useState('')
+  const [previewZoomPercent, setPreviewZoomPercent] = useState(DEFAULT_PREVIEW_ZOOM_PERCENT)
+
+  useEffect(() => {
+    setPreviewZoomPercent(DEFAULT_PREVIEW_ZOOM_PERCENT)
+  }, [pdfUrl])
 
   useEffect(() => {
     let cancelled = false
@@ -274,7 +308,9 @@ export function PdfWorkspace({
         for (let index = 1; index <= pdf.numPages; index += 1) {
           if (cancelled) return
           const page = await pdf.getPage(index)
-          const viewport = page.getViewport({ scale: 1.35 })
+          const baseViewport = page.getViewport({ scale: 1 })
+          const scale = fitScaleForPageWidth(baseViewport.width, scrollAreaRef.current) * (previewZoomPercent / 100)
+          const viewport = page.getViewport({ scale })
           const canvas = document.createElement('canvas')
           const context = canvas.getContext('2d')
           if (!context) continue
@@ -299,8 +335,8 @@ export function PdfWorkspace({
             thumbnailUrl,
             width: canvas.width,
             sizeMm: {
-              widthMm: (viewport.width / 1.35 / 72) * 25.4,
-              heightMm: (viewport.height / 1.35 / 72) * 25.4,
+              widthMm: (baseViewport.width / 72) * 25.4,
+              heightMm: (baseViewport.height / 72) * 25.4,
             },
           })
           nextSizes.push(nextPages[nextPages.length - 1].sizeMm)
@@ -324,7 +360,7 @@ export function PdfWorkspace({
       cancelled = true
       canvases.forEach((canvas) => canvas.remove())
     }
-  }, [onPageSizesChange, pdfUrl])
+  }, [onPageSizesChange, pdfUrl, previewZoomPercent])
 
   function jumpToPage(pageIndex: number) {
     setActivePageIndex(pageIndex)
@@ -363,6 +399,27 @@ export function PdfWorkspace({
   return (
     <div className="pdf-workspace">
       {error ? <p className="error-banner">{error}</p> : null}
+      <div className="pdf-preview-toolbar" aria-label="PDF 预览比例">
+        <button
+          aria-label="缩小预览"
+          disabled={previewZoomPercent <= MIN_PREVIEW_ZOOM_PERCENT}
+          title="缩小预览"
+          type="button"
+          onClick={() => setPreviewZoomPercent((current) => clampPreviewZoomPercent(current - PREVIEW_ZOOM_STEP_PERCENT))}
+        >
+          <Minus size={14} />
+        </button>
+        <span aria-label="预览比例">{previewZoomPercent}%</span>
+        <button
+          aria-label="放大预览"
+          disabled={previewZoomPercent >= MAX_PREVIEW_ZOOM_PERCENT}
+          title="放大预览"
+          type="button"
+          onClick={() => setPreviewZoomPercent((current) => clampPreviewZoomPercent(current + PREVIEW_ZOOM_STEP_PERCENT))}
+        >
+          <Plus size={14} />
+        </button>
+      </div>
       {selectedLayer ? (
         <div className="pdf-layer-toolbar" aria-label="PDF 图层信息">
           <div className="pdf-layer-toolbar__meta">

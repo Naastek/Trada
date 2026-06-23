@@ -26,6 +26,7 @@ export interface Repository {
   provisionPlatformUserProfile(authUserId: string, input: ProvisionPlatformUserProfileInput): SealProfile
   getProfileByAuthUserId(authUserId: string): SealProfile | null
   createCase(input: SealCaseInput, actor: SealActor): SealCaseRecord
+  updateCaseInfo(caseId: string, input: SealCaseInput, actor: SealActor): SealCaseRecord
   deleteCase(caseId: string, actor: SealActor): { deletedCaseId: string }
   listCases(input?: { query?: string; status?: string }, actor?: SealActor): SealCaseRecord[]
   getCase(caseId: string): SealCaseRecord | null
@@ -614,6 +615,25 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
       recordAuditLog(id, actor, 'case_created', { title: record.title })
 
       return record
+    },
+    updateCaseInfo(caseId, input, actor) {
+      const record = requireCase(caseId)
+      assertDraft(record)
+      const normalized = normalizeCaseInput(input)
+      db.prepare(
+        `update seal_cases
+         set title = ?,
+             seal_reason = ?,
+             oa_external_ref = ?,
+             updated_at = ?
+         where id = ?`,
+      ).run(normalized.title, normalized.sealReason, normalized.oaExternalRef, nowIso(), record.id)
+
+      const updated = requireCase(record.id)
+      indexCase(db, updated)
+      recordAuditLog(record.id, actor, 'case_info_updated', { title: updated.title })
+
+      return updated
     },
     deleteCase(caseId, actor) {
       const record = requireCase(caseId)
