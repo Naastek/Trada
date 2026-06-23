@@ -4,7 +4,7 @@ This document describes deployment expectations after Trada's physical frontend/
 
 ## Workspace Roots
 
-Deploy from a full Trada repository checkout, for example `/opt/trada`, so npm workspaces can resolve the root `package-lock.json`, shared packages, frontend apps, and backend apps.
+Deploy from the full Trada repository checkout recorded in the shared server information directory, so npm workspaces can resolve the root `package-lock.json`, shared packages, frontend apps, and backend apps.
 
 ```txt
 frontend/apps/platform
@@ -33,10 +33,10 @@ npm run build:api
 Recommended static asset targets:
 
 ```txt
-frontend/apps/platform/dist -> /var/www/passauth/
-frontend/apps/platform/static -> /var/www/trada-selector/current/
-frontend/apps/formdesk/dist -> /var/www/formdesk/
-frontend/apps/stoka/dist    -> /var/www/stoka/
+frontend/apps/platform/dist -> /path/to/passauth-web/
+frontend/apps/platform/static -> /path/to/trada-selector/
+frontend/apps/formdesk/dist -> /path/to/trada-web-roots/formdesk/
+frontend/apps/stoka/dist    -> /path/to/trada-web-roots/stoka/
 ```
 
 Recommended API services:

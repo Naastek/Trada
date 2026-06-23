@@ -183,10 +183,10 @@ Run:
 
 ```bash
 for url in \
-  https://111.231.23.215/formdesk/ \
-  https://111.231.23.215/formdesk/assets/index-Cj9uZEdM.js \
-  https://111.231.23.215/formdesk/assets/index-DvIeWHiK.css \
-  https://111.231.23.215/formdesk/api/bootstrap; do
+  <shared-server-origin>/formdesk/ \
+  <shared-server-origin>/formdesk/assets/index-Cj9uZEdM.js \
+  <shared-server-origin>/formdesk/assets/index-DvIeWHiK.css \
+  <shared-server-origin>/formdesk/api/bootstrap; do
   printf '%s ' "$url"
   curl -sS -o /tmp/trada-perf-body -w 'status=%{http_code} ttfb=%{time_starttransfer}s total=%{time_total}s size=%{size_download}\n' "$url"
 done
@@ -397,8 +397,8 @@ Expected: reload succeeds without dropping service.
 Run:
 
 ```bash
-curl -sSI https://111.231.23.215/formdesk/assets/index-Cj9uZEdM.js | sed -n '1,20p'
-curl -sSI https://111.231.23.215/formdesk/ | sed -n '1,20p'
+curl -sSI <shared-server-origin>/formdesk/assets/index-Cj9uZEdM.js | sed -n '1,20p'
+curl -sSI <shared-server-origin>/formdesk/ | sed -n '1,20p'
 ```
 
 Expected: assets have long immutable caching; HTML has no-cache.
@@ -932,7 +932,7 @@ git commit -m "fix(platform): keep PassAuth within auth boundary"
 - Modify: `docs/ops/online-dual-app-runbook.md`
 - Create: `docs/ops/platform-auth-deployment.md`
 - Modify: `docs/ops/nginx-trada-dual-app.conf`
-- Modify: `.private/ops/server-access.md` locally only if paths change
+- Modify: `/Users/junyu/DevProjects/SC Server Info/tencent cloud 1/trada/server-access.md` locally only if paths change
 
 - [ ] **Step 1: Add deployment documentation**
 
@@ -996,12 +996,12 @@ Restart platform, FormDesk, and Stoka in a controlled order.
 Run:
 
 ```bash
-curl -sS -o /tmp/trada-root.html -w 'root:%{http_code}\n' https://111.231.23.215/
-curl -sS -o /tmp/trada-login.html -w 'login:%{http_code}\n' https://111.231.23.215/login
-curl -sS -o /tmp/trada-passauth.html -w 'passauth:%{http_code}\n' https://111.231.23.215/passauth/
-curl -sS -o /tmp/trada-account-center.html -w 'account_center:%{http_code}\n' https://111.231.23.215/account-center
-curl -sS -o /tmp/trada-formdesk.html -w 'formdesk:%{http_code}\n' https://111.231.23.215/formdesk/
-curl -sS -o /tmp/trada-stoka.html -w 'stoka:%{http_code}\n' https://111.231.23.215/stoka/
+curl -sS -o /tmp/trada-root.html -w 'root:%{http_code}\n' <shared-server-origin>/
+curl -sS -o /tmp/trada-login.html -w 'login:%{http_code}\n' <shared-server-origin>/login
+curl -sS -o /tmp/trada-passauth.html -w 'passauth:%{http_code}\n' <shared-server-origin>/passauth/
+curl -sS -o /tmp/trada-account-center.html -w 'account_center:%{http_code}\n' <shared-server-origin>/account-center
+curl -sS -o /tmp/trada-formdesk.html -w 'formdesk:%{http_code}\n' <shared-server-origin>/formdesk/
+curl -sS -o /tmp/trada-stoka.html -w 'stoka:%{http_code}\n' <shared-server-origin>/stoka/
 ```
 
 Manual checks:
@@ -1028,7 +1028,7 @@ git commit -m "docs(ops): document platform auth deployment"
 - **Bootstrap cache staleness:** Users could see old FormDesk master data. Mitigation: repository data version must increment on every write that affects bootstrap.
 - **PDF renderer memory leak:** Persistent browser may accumulate pages. Mitigation: one page per export, `finally` close, shutdown hook, test lifecycle, monitor RSS.
 - **Cutover lockout:** Platform auth deployment could block all users. Mitigation: bridge mode first, preserve rollback instructions, verify admin access before required mode.
-- **Operational secret leakage:** Platform introduces more secrets. Mitigation: `.env.example` only placeholders; production env in `.private/ops` locally and server env files only.
+- **Operational secret leakage:** Platform introduces more secrets. Mitigation: `.env.example` only placeholders; production env in `/Users/junyu/DevProjects/SC Server Info/tencent cloud 1/trada` locally and server env files only.
 
 ## Definition Of Done
 

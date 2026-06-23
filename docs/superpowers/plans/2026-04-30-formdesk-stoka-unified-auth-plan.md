@@ -125,12 +125,13 @@ Expected: the destination exists and contains this plan only, or only files inte
 Run:
 
 ```bash
-mkdir -p /Users/junyu/DevProjects/Trada/{apps,packages,scripts/codex,scripts/migration,docs/migration,docs/ops,.codex-local/backups,.codex-local/session-records,.private/ops}
+mkdir -p /Users/junyu/DevProjects/Trada/{apps,packages,scripts/codex,scripts/migration,docs/migration,docs/ops,.codex-local/backups,.codex-local/session-records}
+mkdir -p "/Users/junyu/DevProjects/SC Server Info/tencent cloud 1/trada"
 chmod 700 /Users/junyu/DevProjects/Trada/.codex-local
-chmod 700 /Users/junyu/DevProjects/Trada/.private
+chmod 700 "/Users/junyu/DevProjects/SC Server Info/tencent cloud 1"
 ```
 
-Expected: private directories exist and are accessible only to the local user.
+Expected: private workspace and shared server information directories exist and are accessible only to the local user.
 
 - [ ] **Step 3: Add root `.gitignore` before private copies**
 
@@ -183,7 +184,7 @@ Do not write passwords, private keys, tokens, or production `.env` values in ver
 
 Local-only secret note location:
 
-`/Users/junyu/DevProjects/Trada/.private/ops/server-access.md`
+`/Users/junyu/DevProjects/SC Server Info/tencent cloud 1/server-access.md`
 
 Suggested local fields:
 
@@ -543,12 +544,12 @@ Purpose: FormDesk, Stoka, and the future platform deployment use one shared onli
 
 **Files:**
 
-- Create local only: `/Users/junyu/DevProjects/Trada/.private/ops/server-access.md`
+- Create local only: `/Users/junyu/DevProjects/SC Server Info/tencent cloud 1/server-access.md`
 - Modify or create versioned docs only if safe: `/Users/junyu/DevProjects/Trada/docs/ops/server-access-template.md`
 
 - [ ] **Step 1: Create local-only server access note if needed**
 
-Create `/Users/junyu/DevProjects/Trada/.private/ops/server-access.md` manually or through a secure local editor.
+Create `/Users/junyu/DevProjects/SC Server Info/tencent cloud 1/server-access.md` manually or through a secure local editor.
 
 Allowed content because this file is git-ignored:
 
@@ -567,7 +568,7 @@ database_paths:
 notes:
 ```
 
-Expected: actual SSH password or key reference exists only in `.private/ops/` or macOS Keychain, not in git.
+Expected: actual SSH password or key reference exists only in `/Users/junyu/DevProjects/SC Server Info/tencent cloud 1/trada/` or macOS Keychain, not in git.
 
 - [ ] **Step 2: Make app deployment docs point to shared access context**
 
@@ -575,7 +576,7 @@ When deployment docs are copied into `apps/formdesk` and `apps/stoka`, update th
 
 ```text
 Server access is shared at the Trada project level.
-Use local-only details in /Users/junyu/DevProjects/Trada/.private/ops/server-access.md.
+Use local-only details in /Users/junyu/DevProjects/SC Server Info/tencent cloud 1/server-access.md.
 Do not duplicate SSH passwords or private keys inside app folders.
 ```
 

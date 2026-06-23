@@ -11,14 +11,24 @@ const CONFIRMATION_TEXT = '确认迁移'
 function usage() {
   console.error(`Usage:
   node scripts/ops/passauth-required-cutover.mjs dry-run
-  node scripts/ops/passauth-required-cutover.mjs apply --confirmation 确认迁移 --backup-dir /var/backups/trada/<stamp>
+  node scripts/ops/passauth-required-cutover.mjs apply --confirmation 确认迁移 --backup-dir <backup-dir>
 
 Environment:
-  PLATFORM_SQLITE_PATH     default /var/lib/passauth/passauth.sqlite
-  FORMDESK_SQLITE_PATH     default /var/lib/formdesk/formdesk.sqlite
-  STOKA_COMPOSE_DIR        default /opt/trada/backend/apps/stoka
+  PLATFORM_SQLITE_PATH     required; read from the shared server information directory
+  FORMDESK_SQLITE_PATH     required; read from the shared server information directory
+  STOKA_COMPOSE_DIR        required; read from the shared server information directory
   PRIMARY_ADMIN_USERNAME   default junyu
   LEGACY_ADMIN_USERNAME    default admin`)
+}
+
+function requiredEnv(name) {
+  const value = process.env[name]?.trim()
+
+  if (!value) {
+    throw new Error(`${name} is required; read it from /Users/junyu/DevProjects/SC Server Info/tencent cloud 1/server-access.md or related Trada env files`)
+  }
+
+  return value
 }
 
 function parseArgs(argv) {
@@ -279,9 +289,9 @@ commit;
 }
 
 const { mode, options } = parseArgs(process.argv.slice(2))
-const platformSqlitePath = process.env.PLATFORM_SQLITE_PATH || '/var/lib/passauth/passauth.sqlite'
-const formdeskSqlitePath = process.env.FORMDESK_SQLITE_PATH || '/var/lib/formdesk/formdesk.sqlite'
-const stokaComposeDir = process.env.STOKA_COMPOSE_DIR || '/opt/trada/backend/apps/stoka'
+const platformSqlitePath = requiredEnv('PLATFORM_SQLITE_PATH')
+const formdeskSqlitePath = requiredEnv('FORMDESK_SQLITE_PATH')
+const stokaComposeDir = requiredEnv('STOKA_COMPOSE_DIR')
 const primaryAdminUsername = process.env.PRIMARY_ADMIN_USERNAME || 'junyu'
 const legacyAdminUsername = process.env.LEGACY_ADMIN_USERNAME || 'admin'
 

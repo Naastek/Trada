@@ -424,7 +424,7 @@
     - `/stoka/api/health` HTTP 200
     - `/stoka/api/me` HTTP 401 without login
     - root `/api/bootstrap` HTTP 404
-    - `/hwsc/health` remains unaffected
+    - `<reserved-non-trada-health-route>` remains unaffected
 
 ---
 

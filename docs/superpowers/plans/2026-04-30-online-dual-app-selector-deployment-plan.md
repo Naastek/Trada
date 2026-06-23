@@ -48,7 +48,7 @@
 
 ## Task 4: Server Prerequisites
 
-- [x] Confirm SSH to `ubuntu@111.231.23.215`.
+- [x] Confirm SSH to `<deploy-user>@<shared-server-host>`.
 - [x] Install Docker Engine and Docker Compose plugin if missing.
 - [x] Confirm Node 24, nginx, Chrome remain installed for FormDesk.
 - [x] Confirm only nginx exposes public HTTP.
@@ -58,7 +58,7 @@
 
 - [x] Back up current nginx config and FormDesk app/web directories.
 - [x] Deploy selector to a versioned server directory.
-- [x] Deploy FormDesk to `/opt/formdesk/app` and `/var/www/formdesk`.
+- [x] Deploy FormDesk to `<legacy-formdesk-app-root>` and `<legacy-formdesk-web-root>`.
 - [x] Deploy Stoka to `/opt/stoka`.
 - [x] Create `/opt/stoka/.env` with generated production secrets.
 - [x] Run `docker compose up -d --build` for Stoka.
@@ -73,7 +73,7 @@
 - [x] Verify `/stoka/` loads Stoka.
 - [x] Verify `/stoka/api/me` or equivalent unauthenticated endpoint returns an expected response.
 - [x] Verify `formdesk.service` is active and Stoka containers are healthy.
-- [x] Verify FormDesk data remains under `/var/lib/formdesk` and Stoka data remains in Docker volumes.
+- [x] Verify FormDesk data remains under `<formdesk-data-root>` and Stoka data remains in Docker volumes.
 
 ## Post-Review Fixes
 

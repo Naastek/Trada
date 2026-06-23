@@ -31,7 +31,7 @@ Trada 是 FormDesk、Stoka、Seal 和 PassAuth 共享 platform/auth host 的统�
 - `frontend/packages/ui/`：跨应用共享的 UI 约定（应用切换入口、主题模式定义），同样不能放业务数据或权限逻辑。
 - `docs/`：迁移、运维、设计和执行计划文档。
 - `scripts/ops/`：生产部署脚本、PassAuth required 模式切换工具和兼容退役门禁检查。
-- `.codex-local/`、`.private/`：本地私有目录，不进入版本控制。
+- `.codex-local/`、`.private/`：本地私有目录，不进入版本控制；服务器访问、SSH、生产 env 和共享服务器资源清单统一放在仓库外共享目录。
 
 ## 数据和权限规则
 
@@ -45,7 +45,7 @@ Trada 是 FormDesk、Stoka、Seal 和 PassAuth 共享 platform/auth host 的统�
 ## 认证和账号中心
 
 - 当前 Trada 共享路由统一位于 `/Trada/` 前缀下：`/Trada/login`、`/Trada/formdesk`、`/Trada/stoka`、`/Trada/seal`、`/Trada/account-center`、`/Trada/passauth/api/auth/*`、`/Trada/passauth/api/passauth/*`、`/Trada/formdesk/api/*`、`/Trada/stoka/api/*`、`/Trada/seal/api/*`。
-- `https://111.231.23.215/hwsc/`、`/hwsc/api/*` 和服务器本机 `127.0.0.1:3101` 预留给 HWSC 微信小程序后端，不属于 Trada。Trada 代码、部署脚本、Nginx 改动和新模块规划不得复用、删除或改写这些地址/端口。
+- 共享服务器上的非 Trada 项目、保留公网前缀、本机端口、部署目录、证书路径和 SSH 信息只记录在 `/Users/junyu/DevProjects/SC Server Info/tencent cloud 1/server-access.md` 及同目录相关文件中。Trada 代码、部署脚本、Nginx 改动和新模块规划必须先读取该目录，不得复用、删除或改写其中标记为其它项目占用的资源。
 - 根 `/api/*` 兼容路由已退役，不能作为兼容入口、新模块或新接口默认入口；旧写法 `/api/auth/*`、`/api/formdesk/*`、`/api/stoka/*`、`/api/seal/*` 不是当前部署事实。旧的站点根 Trada 路由 `/login`、`/formdesk`、`/stoka`、`/seal`、`/account-center`、`/passauth/api/*`、`/formdesk/api/*`、`/stoka/api/*`、`/seal/api/*` 也不是当前部署事实，避免和同服务器其它项目冲突。
 - 账号中心直接管理共享账号用户名、显示名、账号类型、账号状态、密码修改或重置、模块访问授权，以及必要的创建/更新时间。
 - 账号中心可以通过模块内部 API 管理 FormDesk 客户权限和 Stoka 角色/业务权限，但不能管理 FormDesk 电话、签章，不能管理 Seal 印章库、签名库、用印记录或归档，也不能把 Stoka/Seal 备份权限、操作日志权限或业务权限持久化到 platform/auth。
@@ -166,10 +166,10 @@ npm run db:seed
 
 `.env.example` 可以作为模板提交。仓库中如果出现 `.env.production`，提交前必须逐项确认它只包含占位符或非敏感模板值。
 
-服务器访问细节只放在本地私有文件：
+服务器访问细节只放在仓库外共享服务器信息目录：
 
 ```text
-/Users/junyu/DevProjects/Trada/.private/ops/server-access.md
+/Users/junyu/DevProjects/SC Server Info/tencent cloud 1/server-access.md
 ```
 
 不要复制到 README、应用目录或提交记录中。

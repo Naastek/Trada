@@ -76,10 +76,10 @@ Root workspaces:
 
 - Preferred model: serve frontend build outputs separately and run backend API services separately.
 - Static outputs:
-  - `frontend/apps/platform/dist -> /var/www/passauth/`
-  - `frontend/apps/formdesk/dist -> /var/www/formdesk/`
-  - `frontend/apps/stoka/dist -> /var/www/stoka/`
-  - `frontend/apps/seal/dist -> /var/www/seal/`
+  - `frontend/apps/platform/dist -> /path/to/passauth-web/`
+  - `frontend/apps/formdesk/dist -> /path/to/trada-web-roots/formdesk/`
+  - `frontend/apps/stoka/dist -> /path/to/trada-web-roots/stoka/`
+  - `frontend/apps/seal/dist -> /path/to/trada-web-roots/seal/`
 - API services:
   - `backend/apps/platform`
   - `backend/apps/formdesk`

@@ -579,11 +579,11 @@ The local `.git/hooks/post-commit` deploy hook should run automatically.
 After deploy:
 
 ```bash
-curl -k -L -I --max-time 20 https://111.231.23.215/stoka/
-curl -k -i --max-time 20 https://111.231.23.215/stoka/api/health
-curl -k -i --max-time 20 https://111.231.23.215/stoka/api/me
-ssh -i .private/ops/keys/default.pem ubuntu@111.231.23.215 \
-  "cd /opt/trada/apps/stoka && sudo docker compose --env-file .env ps"
+curl -k -L -I --max-time 20 <shared-server-origin>/stoka/
+curl -k -i --max-time 20 <shared-server-origin>/stoka/api/health
+curl -k -i --max-time 20 <shared-server-origin>/stoka/api/me
+ssh -i "/Users/junyu/DevProjects/SC Server Info/tencent cloud 1/keys/default.pem" <deploy-user>@<shared-server-host> \
+  "cd <trada-remote-root>/apps/stoka && sudo docker compose --env-file .env ps"
 ```
 
 Expected:

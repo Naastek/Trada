@@ -23,7 +23,7 @@ npm --workspace ./frontend/apps/formdesk run dev
 ## 服务器访问上下文
 
 Server access is shared at the Trada project level.
-Use local-only details in `/Users/junyu/DevProjects/Trada/.private/ops/server-access.md`.
+Use local-only details in `/Users/junyu/DevProjects/SC Server Info/tencent cloud 1/server-access.md`.
 Do not duplicate SSH passwords or private keys inside app folders.
 
 运行时数据仍按应用隔离：FormDesk 的服务、SQLite 数据、日志、备份、签章和客户权限只属于 FormDesk，不与 Stoka 或未来 platform auth 数据混用。

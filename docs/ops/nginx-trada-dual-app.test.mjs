@@ -14,18 +14,19 @@ function locationBlock(path) {
 test('HTTP redirects to HTTPS while ACME challenge files stay reachable', () => {
   assert.match(config, /listen\s+80\s+default_server;/)
   assert.match(config, /location\s+\^~\s+\/\.well-known\/acme-challenge\//)
-  assert.match(config, /root\s+\/var\/www\/letsencrypt;/)
+  assert.match(config, /root\s+\/path\/to\/acme-webroot;/)
   assert.doesNotMatch(config, /if\s+\(\$request_uri/)
   assert.match(locationBlock('/'), /return\s+308\s+https:\/\/\$host\$request_uri;/)
   assert.match(config, /listen\s+443\s+ssl\s+default_server;/)
-  assert.match(config, /ssl_certificate\s+\/etc\/letsencrypt\/live\/111\.231\.23\.215\/fullchain\.pem;/)
-  assert.match(config, /ssl_certificate_key\s+\/etc\/letsencrypt\/live\/111\.231\.23\.215\/privkey\.pem;/)
+  assert.match(config, /server_name\s+example\.invalid\s+_;/)
+  assert.match(config, /ssl_certificate\s+\/etc\/letsencrypt\/live\/example\.invalid\/fullchain\.pem;/)
+  assert.match(config, /ssl_certificate_key\s+\/etc\/letsencrypt\/live\/example\.invalid\/privkey\.pem;/)
 })
 
-test('FormDesk hashed assets use immutable caching from /var/www', () => {
+test('FormDesk hashed assets use immutable caching from /path/to/trada-web-roots', () => {
   const block = locationBlock('/Trada/formdesk/assets/')
 
-  assert.match(block, /root\s+\/var\/www;/)
+  assert.match(block, /root\s+\/path\/to\/trada-web-roots;/)
   assert.match(block, /rewrite\s+\^\/Trada\/\(formdesk\/assets\/\.\*\)\$\s+\/\$1\s+break;/)
   assert.match(block, /add_header\s+Cache-Control\s+"public, max-age=31536000, immutable";/)
   assert.doesNotMatch(block, /expires\s+1y;/)
@@ -76,18 +77,10 @@ test('Trada public routes are isolated under the /Trada shared-server prefix', (
   assert.doesNotMatch(config, /location\s+=\s+\/seal\s+\{/)
 })
 
-test('HWSC mini program route and port are reserved outside Trada apps', () => {
-  assert.match(config, /BEGIN HWSC mini program backend/)
-  assert.match(config, /Reserved for HWSC WeChat mini-program/)
-  assert.match(locationBlock('/hwsc/health'), /proxy_pass\s+http:\/\/127\.0\.0\.1:3101\/health;/)
-  assert.match(locationBlock('/hwsc/api/'), /proxy_pass\s+http:\/\/127\.0\.0\.1:3101\/api\/;/)
-})
-
-test('Cogentia route uses its own shared-server prefix and loopback port', () => {
-  assert.match(config, /BEGIN Cogentia retail business OS/)
-  assert.match(config, /It owns only \/cogentia\/ and the loopback frontend port 127\.0\.0\.1:18080/)
-  assert.match(locationBlock('/cogentia'), /return\s+308\s+\/cogentia\/;/)
-  assert.match(locationBlock('/cogentia/'), /proxy_pass\s+http:\/\/127\.0\.0\.1:18080\/;/)
+test('sanitized template does not carry non-Trada shared-server routes', () => {
+  assert.doesNotMatch(config, /BEGIN .*backend/)
+  assert.doesNotMatch(config, /127\.0\.0\.1:3101/)
+  assert.doesNotMatch(config, /127\.0\.0\.1:18080/)
 })
 
 test('FormDesk app session cookies are scoped to /Trada/formdesk under the shared origin', () => {
@@ -139,16 +132,16 @@ test('internal PassAuth module checks are limited to localhost and Docker bridge
 })
 
 test('PassAuth hashed assets are cacheable from both login and /passauth shells', () => {
-  assert.match(locationBlock('/Trada/assets/'), /root\s+\/var\/www\/passauth;/)
+  assert.match(locationBlock('/Trada/assets/'), /root\s+\/path\/to\/passauth-web;/)
   assert.match(locationBlock('/Trada/assets/'), /Cache-Control\s+"public, max-age=31536000, immutable";/)
-  assert.match(locationBlock('/Trada/passauth/assets/'), /root\s+\/var\/www;/)
+  assert.match(locationBlock('/Trada/passauth/assets/'), /root\s+\/path\/to\/trada-web-roots;/)
   assert.match(locationBlock('/Trada/passauth/assets/'), /Cache-Control\s+"public, max-age=31536000, immutable";/)
 })
 
-test('Seal hashed assets use immutable caching from /var/www', () => {
+test('Seal hashed assets use immutable caching from /path/to/trada-web-roots', () => {
   const block = locationBlock('/Trada/seal/assets/')
 
-  assert.match(block, /root\s+\/var\/www;/)
+  assert.match(block, /root\s+\/path\/to\/trada-web-roots;/)
   assert.match(block, /add_header\s+Cache-Control\s+"public, max-age=31536000, immutable";/)
   assert.match(block, /try_files\s+\$uri\s+=404;/)
 })

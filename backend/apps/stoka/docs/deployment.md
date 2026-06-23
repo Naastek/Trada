@@ -3,7 +3,7 @@
 ## 服务器访问上下文
 
 Server access is shared at the Trada project level.
-Use local-only details in `/Users/junyu/DevProjects/Trada/.private/ops/server-access.md`.
+Use local-only details in `/Users/junyu/DevProjects/SC Server Info/tencent cloud 1/server-access.md`.
 Do not duplicate SSH passwords or private keys inside app folders.
 
 运行时数据仍按应用隔离：Stoka 的服务、数据库、日志和备份路径只属于 Stoka，不与 FormDesk 或未来 platform auth 数据混用。
@@ -47,7 +47,7 @@ docker compose config
 
 1. 安装 Docker 和 Docker Compose。
 2. 上传完整 Trada 仓库到服务器。Stoka Docker build 使用仓库根目录作为 build context，以读取根 `package-lock.json`、`packages/shared`、`frontend/packages/ui`、`frontend/apps/stoka` 和 `backend/apps/stoka`。
-3. 在服务器的 Stoka compose 目录（例如 `/opt/trada/backend/apps/stoka/.env`）设置生产环境变量，至少修改：
+3. 在共享服务器信息目录记录的 Trada 远端根目录下，为 Stoka compose 目录设置生产环境变量，至少修改：
 
 ```env
 STOKA_POSTGRES_PASSWORD=replace-with-long-random-password

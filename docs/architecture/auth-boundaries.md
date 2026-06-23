@@ -64,7 +64,7 @@ Seal 本地 profile 可以保存：
 
 ## 当前部署路由
 
-当前代码、Nginx 模板和部署文档采用 `/Trada/` 下的模块前缀路由，避免和同服务器其它项目冲突：
+当前代码和部署文档采用 `/Trada/` 下的模块前缀路由，避免和同服务器其它项目冲突：
 
 - `/Trada/login`：共享登录页。
 - `/Trada/formdesk`：FormDesk 模块。
@@ -77,7 +77,7 @@ Seal 本地 profile 可以保存：
 - `/Trada/stoka/api/*`：Stoka API。
 - `/Trada/seal/api/*`：Seal API。
 
-`https://111.231.23.215/hwsc/`、`/hwsc/api/*` 和服务器本机 `127.0.0.1:3101` 是 HWSC 微信小程序后端的保留入口，不属于 Trada。Trada 的新模块、兼容路由、Nginx 模板整理和端口调整不能占用、删除或改写这些地址；如果确需调整，必须先在 HWSC 小程序仓库和微信小程序 request 合法域名配置中同步变更。
+共享服务器上的非 Trada 项目、保留公网前缀、本机端口、部署目录和证书路径只记录在 `/Users/junyu/DevProjects/SC Server Info/tencent cloud 1/server-access.md` 及同目录相关文件中。Trada 的新模块、兼容路由、Nginx 模板整理和端口调整不能占用、删除或改写这些资源；如确需调整，必须先按共享服务器信息目录中的归属说明处理。
 
 根 `/api/*` 兼容路由已退役，不能作为兼容入口、新模块或新接口的默认入口。旧写法 `/api/auth/*`、`/api/formdesk/*`、`/api/stoka/*`、`/api/seal/*` 不是当前部署事实。旧的站点根 Trada 路由 `/login`、`/formdesk`、`/stoka`、`/seal`、`/account-center`、`/passauth/api/*`、`/formdesk/api/*`、`/stoka/api/*`、`/seal/api/*` 也不是当前部署事实；如果未来要重新采用，需要同步更新 Nginx、前端 base path、部署 runbook 和测试。
 

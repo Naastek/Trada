@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -23,9 +23,8 @@ function normalizeAuthUserId(authUserId) {
   return normalized
 }
 
-function defaultSqlitePath(envName, productionPath, localPath) {
+function defaultSqlitePath(envName, localPath) {
   if (process.env[envName]) return process.env[envName]
-  if (existsSync(productionPath)) return productionPath
   return path.join(repoRoot, localPath)
 }
 
@@ -487,15 +486,13 @@ function parseArgs(argv) {
     authUserId: '',
     platformSqlite: defaultSqlitePath(
       'PLATFORM_SQLITE_PATH',
-      '/var/lib/passauth/passauth.sqlite',
       'backend/apps/platform/data/platform.sqlite',
     ),
     formdeskSqlite: defaultSqlitePath(
       'FORMDESK_SQLITE_PATH',
-      '/var/lib/formdesk/formdesk.sqlite',
       'backend/apps/formdesk/data/formdesk.sqlite',
     ),
-    backupDir: path.join('/var/backups/trada', `auth-user-delete-${nowStamp()}`),
+    backupDir: process.env.TRADA_BACKUP_DIR || path.join(repoRoot, '.codex-local/backups', `auth-user-delete-${nowStamp()}`),
     stokaMode: 'docker',
     stokaComposeDir: path.join(repoRoot, 'backend/apps/stoka'),
     stokaEnvFile: '.env',

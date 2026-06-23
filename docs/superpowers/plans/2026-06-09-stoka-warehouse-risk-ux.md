@@ -217,6 +217,6 @@
   - Before deployment, run the automated UI tests above covering Stoka module entry, warehouse page, and plan entry copy.
   - Run: `scripts/ops/deploy-production.sh`
   - Online checks:
-    - `curl -k -sS -o /tmp/trada-verify-stoka.html -w 'stoka:%{http_code}\n' --max-time 20 https://111.231.23.215/stoka/`
-    - `curl -k -sS -o /tmp/trada-verify-stoka-health.json -w 'stoka_health:%{http_code}\n' --max-time 20 https://111.231.23.215/stoka/api/health`
-    - `curl -k -sS -o /tmp/trada-verify-hwsc-health.json -w 'hwsc_health:%{http_code}\n' --max-time 20 https://111.231.23.215/hwsc/health`
+    - `curl -k -sS -o /tmp/trada-verify-stoka.html -w 'stoka:%{http_code}\n' --max-time 20 <shared-server-origin>/stoka/`
+    - `curl -k -sS -o /tmp/trada-verify-stoka-health.json -w 'stoka_health:%{http_code}\n' --max-time 20 <shared-server-origin>/stoka/api/health`
+    - `curl -k -sS -o /tmp/trada-verify-reserved-health.json -w 'reserved_health:%{http_code}\n' --max-time 20 <shared-server-origin><reserved-non-trada-health-route>`

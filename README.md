@@ -18,10 +18,10 @@ Trada 是 FormDesk、Stoka、Seal 和 PassAuth 共享 platform/auth host 的统�
 - `docs/domain/stoka-rules.md`：Stoka 业务、计算、权限、备份和 UI 规则。
 - `docs/user/stoka-user-guide.md`：Stoka 面向使用者的操作说明书。
 - `docs/ui/trada-ui-design-system.md`：PassAuth、FormDesk、Stoka、Seal 和未来新软件的统一 UI 设计规范与接入规范。
-- `docs/ops/online-dual-app-runbook.md`：当前线上 Trada 应用验证和服务信息。
+- `docs/ops/online-dual-app-runbook.md`：线上 Trada 应用验证方式和共享服务器信息目录入口；具体服务器资料不保存在仓库中。
 - `scripts/ops/`：生产部署脚本、PassAuth required 模式切换工具和兼容退役门禁检查。
 - `.codex-local/`：本地 Codex 备份和会话记录，不进入版本控制。
-- `.private/`：本地运维秘密和服务器访问说明，不进入版本控制。
+- `.private/`：本地临时私有目录，不进入版本控制；服务器访问、SSH、生产 env 和共享服务器资源清单统一放在仓库外的共享服务器信息目录。
 - `AGENTS.md`：给 coding agent 使用的中文工作指南。
 
 ## 快速开始
@@ -139,19 +139,17 @@ npm run build
 
 如果仓库中出现 `.env.production`，提交前必须确认它只包含占位符或非敏感模板值。
 
-服务器访问上下文只保存在本地：
+服务器访问上下文只保存在仓库外的共享服务器信息目录：
 
 ```text
-/Users/junyu/DevProjects/Trada/.private/ops/server-access.md
+/Users/junyu/DevProjects/SC Server Info/tencent cloud 1/server-access.md
 ```
 
-不要把 SSH 密码、私钥、服务器地址细节或生产凭据复制到 README、应用目录或提交记录里。
+不要把 SSH 密码、私钥、服务器地址细节、其他项目占用资源或生产凭据复制到 README、应用目录或提交记录里。需要部署、排查线上问题、调整 Nginx 或规划新模块前，先读取共享服务器信息目录。
 
 线上 Trada 公开入口统一位于 `/Trada/` 下，例如 `/Trada/login`、`/Trada/formdesk/`、`/Trada/stoka/`、`/Trada/seal/` 和 `/Trada/*/api/*`，避免和同服务器其它项目冲突。
 
-同一台服务器上预留给 HWSC 微信小程序后端的 `/hwsc/`、`/hwsc/api/*` 和本机 `127.0.0.1:3101` 不属于 Trada。Trada 部署、Nginx 改动和新模块规划不得复用或改写这些入口；完整部署索引见本地 `.private/ops/server-access.md`，小程序侧说明见 `/Users/junyu/WeChatProjects/hwsc/README.md`。
-
-同一台服务器上单独部署的 Cogentia 占用 `/cogentia/`、`/cogentia/api/*` 和本机 `127.0.0.1:18080`，Docker Compose 项目为 `cogentia-staging`，代码目录为 `/opt/cogentia/current`，SQLite 数据在 Docker volume `cogentia-staging_sqlite-data`。Cogentia 不属于 Trada，也不接入 PassAuth；Trada 新模块不得复用或改写这些入口。
+同一台服务器上的非 Trada 项目、保留公网前缀、本机端口、部署目录和证书路径以共享服务器信息目录为准。Trada 部署脚本和 Nginx 改动不得在未核对该目录的情况下复用或改写这些资源。
 
 ## Agent 说明
 
