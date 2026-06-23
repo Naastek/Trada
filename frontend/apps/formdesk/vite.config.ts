@@ -5,6 +5,7 @@ import { defineConfig } from 'vitest/config'
 import { defaultViteApiProxyTarget } from '@trada/shared/runtimeTopology'
 
 const apiProxyTarget = process.env.FORMDESK_DEV_SERVER_URL?.trim() || defaultViteApiProxyTarget('formdesk')
+const passAuthApiProxyTarget = process.env.PASSAUTH_DEV_SERVER_URL?.trim() || defaultViteApiProxyTarget('passauth')
 
 export default defineConfig({
   base: './',
@@ -16,6 +17,11 @@ export default defineConfig({
   },
   server: {
     proxy: {
+      '/Trada/passauth/api': {
+        target: passAuthApiProxyTarget,
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/Trada\/passauth\/api/, '/api'),
+      },
       '/Trada/formdesk/api': {
         target: apiProxyTarget,
         changeOrigin: true,

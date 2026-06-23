@@ -3,6 +3,7 @@ import { defineConfig } from 'vite'
 import { defaultViteApiProxyTarget } from '@trada/shared/runtimeTopology'
 
 const apiProxyTarget = process.env.STOKA_DEV_SERVER_URL?.trim() || defaultViteApiProxyTarget('stoka')
+const passAuthApiProxyTarget = process.env.PASSAUTH_DEV_SERVER_URL?.trim() || defaultViteApiProxyTarget('passauth')
 
 export default defineConfig({
   base: './',
@@ -17,6 +18,11 @@ export default defineConfig({
   },
   server: {
     proxy: {
+      '/Trada/passauth/api': {
+        target: passAuthApiProxyTarget,
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/Trada\/passauth\/api/, '/api'),
+      },
       '/Trada/stoka/api': {
         target: apiProxyTarget,
         changeOrigin: true,
