@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { PdfWorkspace, type PdfWorkspaceDropTool } from './PdfWorkspace'
@@ -60,6 +60,31 @@ const stampLayer: SealLayer = {
   heightRatio: 40 / 297,
   rotation: 0,
 }
+
+const consecutiveLayers: SealLayer[] = [
+  {
+    ...stampLayer,
+    id: 'layer-consecutive-1',
+    placement: 'consecutive',
+    groupId: 'group-consecutive',
+    pageIndex: 0,
+    xRatio: 1 - (40 / 210) / 2,
+    widthRatio: (40 / 210) / 2,
+    heightRatio: 40 / 297,
+    clip: { xRatio: 0, widthRatio: 0.5 },
+  },
+  {
+    ...stampLayer,
+    id: 'layer-consecutive-2',
+    placement: 'consecutive',
+    groupId: 'group-consecutive',
+    pageIndex: 1,
+    xRatio: 1 - (40 / 210) / 2,
+    widthRatio: (40 / 210) / 2,
+    heightRatio: 40 / 297,
+    clip: { xRatio: 0.5, widthRatio: 0.5 },
+  },
+]
 
 function renderWorkspace(
   overrides: Partial<React.ComponentProps<typeof PdfWorkspace>> = {},
@@ -156,7 +181,25 @@ describe('PdfWorkspace editor interactions', () => {
     expect(await screen.findByLabelText('40mm 参考框：合同专用章')).toBeInTheDocument()
     expect(screen.getByLabelText('缩放 合同专用章')).toBeInTheDocument()
     expect(screen.getByLabelText('旋转 合同专用章')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: '骑缝章效果预览' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '缩小图层' })).not.toBeInTheDocument()
+  })
+
+  it('shows a floating stacked preview when a consecutive seal layer is active', async () => {
+    renderWorkspace({
+      layers: consecutiveLayers,
+      selectedLayer: consecutiveLayers[0],
+      selectedLayerId: consecutiveLayers[0].id,
+      selectedLayerWidth: 20,
+    })
+
+    const preview = await screen.findByRole('region', { name: '骑缝章效果预览' })
+
+    expect(preview).toHaveTextContent('2 页叠页')
+    expect(preview).toHaveTextContent('整章 40mm')
+    expect(preview).toHaveTextContent('每页 20mm')
+    expect(within(preview).getByLabelText('骑缝章完整印面')).toBeInTheDocument()
+    expect(within(preview).getAllByLabelText(/第 \d 页骑缝章切片/)).toHaveLength(2)
   })
 
   it('renders page thumbnails and lets operators jump to another page without changing layout width', async () => {

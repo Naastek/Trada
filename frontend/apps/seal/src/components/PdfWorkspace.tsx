@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { Minus, Plus, Trash2 } from 'lucide-react'
 import * as pdfjsLib from 'pdfjs-dist'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url'
@@ -15,6 +15,9 @@ const MIN_PREVIEW_ZOOM_PERCENT = 50
 const MAX_PREVIEW_ZOOM_PERCENT = 200
 const PREVIEW_ZOOM_STEP_PERCENT = 10
 const FALLBACK_PDF_SCALE = 1.35
+const CONSECUTIVE_PREVIEW_PAGE_WIDTH = 112
+const CONSECUTIVE_PREVIEW_MAX_OFFSET = 16
+const CONSECUTIVE_PREVIEW_STACK_WIDTH = 64
 
 interface RenderedPage {
   height: number
@@ -111,6 +114,12 @@ function layerLabel(layer: SealLayer) {
   return layer.assetName || (layer.type === 'signature' ? '签名' : '印章')
 }
 
+function formatMillimeters(value: number) {
+  if (!Number.isFinite(value)) return '0'
+  const rounded = Math.round(value * 10) / 10
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1)
+}
+
 function LayerImage({ layer }: { layer: SealLayer }) {
   if (!layer.assetVersionId) {
     return null
@@ -132,6 +141,95 @@ function LayerImage({ layer }: { layer: SealLayer }) {
         }}
       />
     </div>
+  )
+}
+
+function ConsecutiveSealPreview({
+  layers,
+  pages,
+}: {
+  layers: SealLayer[]
+  pages: RenderedPage[]
+}) {
+  const previewItems = layers
+    .map((layer) => ({ layer, page: pages.find((page) => page.pageIndex === layer.pageIndex) }))
+    .filter((item): item is { layer: SealLayer; page: RenderedPage } => Boolean(item.page))
+
+  if (previewItems.length === 0) return null
+
+  const firstItem = previewItems[0]
+  const pageCount = previewItems.length
+  const firstPageSize = firstItem.page.sizeMm
+  const pagePreviewWidth = CONSECUTIVE_PREVIEW_PAGE_WIDTH
+  const pagePreviewHeight = Math.round((firstPageSize.heightMm / firstPageSize.widthMm) * pagePreviewWidth)
+  const pageOffset = pageCount <= 1
+    ? 0
+    : Math.max(5, Math.min(CONSECUTIVE_PREVIEW_MAX_OFFSET, CONSECUTIVE_PREVIEW_STACK_WIDTH / (pageCount - 1)))
+  const stackWidth = pagePreviewWidth + pageOffset * Math.max(0, pageCount - 1)
+  const stackHeight = pagePreviewHeight + 3 * Math.max(0, pageCount - 1)
+  const firstLayer = firstItem.layer
+  const totalWidthMm = firstLayer.clip
+    ? (firstLayer.widthRatio / firstLayer.clip.widthRatio) * firstPageSize.widthMm
+    : firstLayer.widthRatio * firstPageSize.widthMm
+  const segmentWidthMm = firstLayer.widthRatio * firstPageSize.widthMm
+
+  return (
+    <section className="consecutive-seal-preview" aria-label="骑缝章效果预览">
+      <header className="consecutive-seal-preview__header">
+        <div>
+          <strong>骑缝章预览</strong>
+          <span>{pageCount} 页叠页</span>
+        </div>
+        <span>整章 {formatMillimeters(totalWidthMm)}mm</span>
+      </header>
+      <div className="consecutive-seal-preview__body">
+        <div className="consecutive-seal-preview__stack" style={{ height: stackHeight, width: stackWidth }}>
+          {previewItems.map(({ layer, page }, index) => {
+            const sealWidth = Math.max(6, layer.widthRatio * pagePreviewWidth)
+            const sealHeight = Math.max(14, layer.heightRatio * pagePreviewHeight)
+            return (
+              <div
+                className="consecutive-seal-preview__page"
+                key={layer.id}
+                style={{
+                  height: pagePreviewHeight,
+                  left: index * pageOffset,
+                  top: index * 3,
+                  width: pagePreviewWidth,
+                }}
+              >
+                {page.thumbnailUrl ? <img alt="" src={page.thumbnailUrl} /> : <span>{page.pageIndex + 1}</span>}
+                <div
+                  className="consecutive-seal-preview__slice"
+                  aria-label={`第 ${page.pageIndex + 1} 页骑缝章切片`}
+                  style={{
+                    height: sealHeight,
+                    right: 0,
+                    top: layer.yRatio * pagePreviewHeight,
+                    transform: `rotate(${layer.rotation}deg)`,
+                    width: sealWidth,
+                  }}
+                >
+                  <LayerImage layer={layer} />
+                </div>
+              </div>
+            )
+          })}
+        </div>
+        {firstLayer.assetVersionId ? (
+          <div className="consecutive-seal-preview__full">
+            <span>完整印面</span>
+            <div className="consecutive-seal-preview__full-stamp" aria-label="骑缝章完整印面">
+              <img alt="" draggable={false} src={assetImageUrl(firstLayer.assetVersionId)} />
+            </div>
+          </div>
+        ) : null}
+      </div>
+      <footer className="consecutive-seal-preview__meta">
+        <span>每页 {formatMillimeters(segmentWidthMm)}mm</span>
+        <span>{formatMillimeters(firstLayer.yRatio * firstPageSize.heightMm)}mm 处</span>
+      </footer>
+    </section>
   )
 }
 
@@ -315,6 +413,12 @@ export function PdfWorkspace({
   const [previewZoomPercent, setPreviewZoomPercent] = useState(DEFAULT_PREVIEW_ZOOM_PERCENT)
   const pageSizesSignatureRef = useRef('')
   const thumbnailUrlsRef = useRef<string[]>([])
+  const selectedConsecutiveLayers = useMemo(() => {
+    if (selectedLayer?.placement !== 'consecutive' || !selectedLayer.groupId) return []
+    return layers
+      .filter((layer) => layer.placement === 'consecutive' && layer.groupId === selectedLayer.groupId)
+      .sort((left, right) => left.pageIndex - right.pageIndex)
+  }, [layers, selectedLayer])
 
   useEffect(() => {
     setPreviewZoomPercent(DEFAULT_PREVIEW_ZOOM_PERCENT)
@@ -542,6 +646,9 @@ export function PdfWorkspace({
             </button>
           </div>
         </div>
+      ) : null}
+      {selectedConsecutiveLayers.length > 0 ? (
+        <ConsecutiveSealPreview layers={selectedConsecutiveLayers} pages={pages} />
       ) : null}
       <div className="pdf-workspace__body">
         <aside className="pdf-page-thumbnails" aria-label="PDF 页面导航">
