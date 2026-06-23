@@ -126,6 +126,14 @@ function selectedPageSize(pageSizes: PageSizeMillimeters[], layer: SealLayer | n
   return pageSizes[layer?.pageIndex ?? 0] ?? DEFAULT_PAGE_SIZE
 }
 
+function layerDisplayWidthMillimeters(layer: SealLayer, pageSize: PageSizeMillimeters) {
+  const layerWidth = layerWidthMillimeters(layer, pageSize)
+  if (layer.placement === 'consecutive' && layer.clip) {
+    return layerWidth / layer.clip.widthRatio
+  }
+  return layerWidth
+}
+
 function clampLayerPosition(value: number, sizeRatio: number) {
   return Math.max(0, Math.min(0.98 - sizeRatio, value - sizeRatio / 2))
 }
@@ -1093,7 +1101,7 @@ export default function App() {
 
   const selectedLayerWidth = useMemo(() => {
     if (!selectedLayer) return 0
-    return layerWidthMillimeters(selectedLayer, selectedPageSize(pageSizes, selectedLayer))
+    return layerDisplayWidthMillimeters(selectedLayer, selectedPageSize(pageSizes, selectedLayer))
   }, [pageSizes, selectedLayer])
 
   if (isLoading) {

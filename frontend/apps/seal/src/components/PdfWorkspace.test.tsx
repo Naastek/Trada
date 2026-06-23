@@ -86,6 +86,11 @@ const consecutiveLayers: SealLayer[] = [
   },
 ]
 
+const rotatedConsecutiveLayers = consecutiveLayers.map((layer) => ({
+  ...layer,
+  rotation: 28,
+}))
+
 function renderWorkspace(
   overrides: Partial<React.ComponentProps<typeof PdfWorkspace>> = {},
 ) {
@@ -199,7 +204,39 @@ describe('PdfWorkspace editor interactions', () => {
     expect(preview).toHaveTextContent('整章 40mm')
     expect(preview).toHaveTextContent('每页 20mm')
     expect(within(preview).getByLabelText('骑缝章完整印面')).toBeInTheDocument()
-    expect(within(preview).getAllByLabelText(/第 \d 页骑缝章切片/)).toHaveLength(2)
+    expect(within(preview).getAllByLabelText(/第 \d 页右侧切片/)).toHaveLength(2)
+  })
+
+  it('renders consecutive seal preview as right-edge slices ordered by page', async () => {
+    renderWorkspace({
+      layers: consecutiveLayers,
+      selectedLayer: consecutiveLayers[0],
+      selectedLayerId: consecutiveLayers[0].id,
+      selectedLayerWidth: 40,
+    })
+
+    const preview = await screen.findByRole('region', { name: '骑缝章效果预览' })
+    const edgeStack = within(preview).getByLabelText('右侧骑缝章页边叠放')
+    const edgeSlices = within(edgeStack).getAllByLabelText(/第 \d 页右侧切片/)
+
+    expect(edgeSlices.map((slice) => slice.getAttribute('aria-label'))).toEqual(['第 1 页右侧切片', '第 2 页右侧切片'])
+  })
+
+  it('rotates the whole consecutive seal image before clipping each page slice', async () => {
+    renderWorkspace({
+      layers: rotatedConsecutiveLayers,
+      selectedLayer: rotatedConsecutiveLayers[0],
+      selectedLayerId: rotatedConsecutiveLayers[0].id,
+      selectedLayerWidth: 40,
+    })
+
+    await screen.findByRole('region', { name: '骑缝章效果预览' })
+    const selectedSurface = screen.getAllByRole('button', { name: '调整 合同专用章' })[0]
+    const selectedLayerElement = selectedSurface.closest('.seal-layer') as HTMLElement
+    const selectedImage = within(selectedLayerElement).getByRole('img', { name: '合同专用章' })
+
+    expect(selectedLayerElement).toHaveStyle({ transform: 'none' })
+    expect(selectedImage).toHaveStyle({ transform: 'rotate(28deg)' })
   })
 
   it('renders page thumbnails and lets operators jump to another page without changing layout width', async () => {

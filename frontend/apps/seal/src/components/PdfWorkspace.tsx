@@ -15,9 +15,10 @@ const MIN_PREVIEW_ZOOM_PERCENT = 50
 const MAX_PREVIEW_ZOOM_PERCENT = 200
 const PREVIEW_ZOOM_STEP_PERCENT = 10
 const FALLBACK_PDF_SCALE = 1.35
-const CONSECUTIVE_PREVIEW_PAGE_WIDTH = 112
-const CONSECUTIVE_PREVIEW_MAX_OFFSET = 16
-const CONSECUTIVE_PREVIEW_STACK_WIDTH = 64
+const CONSECUTIVE_PREVIEW_EDGE_HEIGHT = 158
+const CONSECUTIVE_PREVIEW_MIN_SEGMENT_WIDTH = 10
+const CONSECUTIVE_PREVIEW_MAX_SEGMENT_WIDTH = 28
+const CONSECUTIVE_PREVIEW_FULL_WIDTH = 116
 
 interface RenderedPage {
   height: number
@@ -120,7 +121,7 @@ function formatMillimeters(value: number) {
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1)
 }
 
-function LayerImage({ layer }: { layer: SealLayer }) {
+function LayerImage({ layer, rotateClippedImage = false }: { layer: SealLayer; rotateClippedImage?: boolean }) {
   if (!layer.assetVersionId) {
     return null
   }
@@ -137,6 +138,8 @@ function LayerImage({ layer }: { layer: SealLayer }) {
         src={assetImageUrl(layer.assetVersionId)}
         style={{
           left: `${-(layer.clip.xRatio / layer.clip.widthRatio) * 100}%`,
+          transform: rotateClippedImage ? `rotate(${layer.rotation}deg)` : undefined,
+          transformOrigin: 'center',
           width: `${(1 / layer.clip.widthRatio) * 100}%`,
         }}
       />
@@ -160,58 +163,73 @@ function ConsecutiveSealPreview({
   const firstItem = previewItems[0]
   const pageCount = previewItems.length
   const firstPageSize = firstItem.page.sizeMm
-  const pagePreviewWidth = CONSECUTIVE_PREVIEW_PAGE_WIDTH
-  const pagePreviewHeight = Math.round((firstPageSize.heightMm / firstPageSize.widthMm) * pagePreviewWidth)
-  const pageOffset = pageCount <= 1
-    ? 0
-    : Math.max(5, Math.min(CONSECUTIVE_PREVIEW_MAX_OFFSET, CONSECUTIVE_PREVIEW_STACK_WIDTH / (pageCount - 1)))
-  const stackWidth = pagePreviewWidth + pageOffset * Math.max(0, pageCount - 1)
-  const stackHeight = pagePreviewHeight + 3 * Math.max(0, pageCount - 1)
   const firstLayer = firstItem.layer
   const totalWidthMm = firstLayer.clip
     ? (firstLayer.widthRatio / firstLayer.clip.widthRatio) * firstPageSize.widthMm
     : firstLayer.widthRatio * firstPageSize.widthMm
+  const totalHeightMm = firstLayer.heightRatio * firstPageSize.heightMm
   const segmentWidthMm = firstLayer.widthRatio * firstPageSize.widthMm
+  const segmentPreviewWidth = Math.max(
+    CONSECUTIVE_PREVIEW_MIN_SEGMENT_WIDTH,
+    Math.min(CONSECUTIVE_PREVIEW_MAX_SEGMENT_WIDTH, CONSECUTIVE_PREVIEW_FULL_WIDTH / pageCount),
+  )
+  const fullSealPreviewWidth = segmentPreviewWidth * pageCount
+  const fullSealPreviewHeight = Math.max(36, Math.round(fullSealPreviewWidth * (totalHeightMm / Math.max(1, totalWidthMm))))
+  const sealPreviewTop = Math.max(
+    6,
+    Math.min(CONSECUTIVE_PREVIEW_EDGE_HEIGHT - fullSealPreviewHeight - 6, firstLayer.yRatio * CONSECUTIVE_PREVIEW_EDGE_HEIGHT),
+  )
 
   return (
     <section className="consecutive-seal-preview" aria-label="骑缝章效果预览">
       <header className="consecutive-seal-preview__header">
         <div>
           <strong>骑缝章预览</strong>
-          <span>{pageCount} 页叠页</span>
+          <span>右侧页边 · {pageCount} 页叠页</span>
         </div>
         <span>整章 {formatMillimeters(totalWidthMm)}mm</span>
       </header>
       <div className="consecutive-seal-preview__body">
-        <div className="consecutive-seal-preview__stack" style={{ height: stackHeight, width: stackWidth }}>
+        <div
+          className="consecutive-seal-preview__edge-stack"
+          aria-label="右侧骑缝章页边叠放"
+          style={{ height: CONSECUTIVE_PREVIEW_EDGE_HEIGHT, width: fullSealPreviewWidth }}
+        >
           {previewItems.map(({ layer, page }, index) => {
-            const sealWidth = Math.max(6, layer.widthRatio * pagePreviewWidth)
-            const sealHeight = Math.max(14, layer.heightRatio * pagePreviewHeight)
+            const clipLeft = layer.clip ? layer.clip.xRatio * fullSealPreviewWidth : index * segmentPreviewWidth
             return (
               <div
-                className="consecutive-seal-preview__page"
+                className="consecutive-seal-preview__edge-page"
                 key={layer.id}
                 style={{
-                  height: pagePreviewHeight,
-                  left: index * pageOffset,
-                  top: index * 3,
-                  width: pagePreviewWidth,
+                  left: index * segmentPreviewWidth,
+                  width: segmentPreviewWidth,
                 }}
               >
-                {page.thumbnailUrl ? <img alt="" src={page.thumbnailUrl} /> : <span>{page.pageIndex + 1}</span>}
                 <div
-                  className="consecutive-seal-preview__slice"
-                  aria-label={`第 ${page.pageIndex + 1} 页骑缝章切片`}
+                  className="consecutive-seal-preview__edge-slice"
+                  aria-label={`第 ${page.pageIndex + 1} 页右侧切片`}
                   style={{
-                    height: sealHeight,
-                    right: 0,
-                    top: layer.yRatio * pagePreviewHeight,
-                    transform: `rotate(${layer.rotation}deg)`,
-                    width: sealWidth,
+                    height: fullSealPreviewHeight,
+                    top: sealPreviewTop,
                   }}
                 >
-                  <LayerImage layer={layer} />
+                  {layer.assetVersionId ? (
+                    <img
+                      alt=""
+                      draggable={false}
+                      src={assetImageUrl(layer.assetVersionId)}
+                      style={{
+                        height: fullSealPreviewHeight,
+                        left: -clipLeft,
+                        transform: `rotate(${layer.rotation}deg)`,
+                        transformOrigin: 'center',
+                        width: fullSealPreviewWidth,
+                      }}
+                    />
+                  ) : null}
                 </div>
+                <span>{page.pageIndex + 1}</span>
               </div>
             )
           })}
@@ -349,7 +367,7 @@ function LayerView({
         height: `${layer.heightRatio * page.height}px`,
         left: `${layer.xRatio * page.width}px`,
         top: `${layer.yRatio * page.height}px`,
-        transform: `rotate(${layer.rotation}deg)`,
+        transform: layer.placement === 'consecutive' ? 'none' : `rotate(${layer.rotation}deg)`,
         width: `${layer.widthRatio * page.width}px`,
       }}
     >
@@ -368,7 +386,11 @@ function LayerView({
         }}
         onPointerDown={startDrag}
       >
-        {layer.type === 'date' ? <span style={{ fontSize: `${dateFontSize}px` }}>{layer.text}</span> : <LayerImage layer={layer} />}
+        {layer.type === 'date' ? (
+          <span style={{ fontSize: `${dateFontSize}px` }}>{layer.text}</span>
+        ) : (
+          <LayerImage layer={layer} rotateClippedImage={layer.placement === 'consecutive'} />
+        )}
       </button>
       {selected ? (
         <>

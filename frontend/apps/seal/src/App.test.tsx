@@ -10,6 +10,7 @@ vi.mock('./components/PdfWorkspace', () => ({
     onSelectLayer: (id: string) => void
     pdfUrl: string
     selectedLayer?: { id: string } | null
+    selectedLayerWidth?: number
   }) => props.pdfUrl || props.layers.length > 0 ? (
     <div aria-label="PDF 用印预览">
       <span aria-label="图层数量">{props.layers.length}</span>
@@ -25,7 +26,12 @@ vi.mock('./components/PdfWorkspace', () => ({
         </button>
       ) : null}
       {props.layers[0] ? <button type="button" onClick={() => props.onSelectLayer(props.layers[0].id)}>选择第一个图层</button> : null}
-      {props.selectedLayer ? <div aria-label="PDF 图层调整">尺寸和旋转</div> : null}
+      {props.selectedLayer ? (
+        <div aria-label="PDF 图层调整">
+          尺寸和旋转
+          <span aria-label="选中图层宽度">{Math.round(props.selectedLayerWidth ?? 0)}mm</span>
+        </div>
+      ) : null}
     </div>
   ) : (
     <div aria-label="PDF 用印预览">
@@ -299,6 +305,7 @@ describe('Seal workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: '骑缝章' }))
 
     expect(await screen.findByLabelText('图层数量')).toHaveTextContent('2')
+    expect(screen.getByLabelText('选中图层宽度')).toHaveTextContent('40mm')
   })
 
   it('keeps formal records in the archive and unfinished cases in the draft box', async () => {
