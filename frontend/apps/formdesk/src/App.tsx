@@ -356,6 +356,16 @@ function sortContractsByAddedDateDesc(contracts: ContractRecord[]): ContractReco
   return [...contracts].sort(compareContractsByAddedDateDesc)
 }
 
+function defaultWarehouseCustomerFilter(bootstrap: BootstrapPayload): string {
+  if (isAdminUser(bootstrap.currentUser)) {
+    return ''
+  }
+
+  const visibleCustomerIds = new Set(bootstrap.masterData.customers.map((customer) => customer.id))
+
+  return (bootstrap.currentUser.customerIds ?? []).find((customerId) => visibleCustomerIds.has(customerId)) ?? ''
+}
+
 function contractTypeLabel(type: ContractRecord['contractType']): string {
   if (type === 'upstream') return '上游采购'
   if (type === 'downstream') return '下游销售'
@@ -2526,7 +2536,7 @@ function SettingsWorkspace({
   onToast: (text: string, tone?: ToastTone) => void
 }) {
   const [editingRecord, setEditingRecord] = useState<{ resource: SettingsPanel; id: string } | null>(null)
-  const [warehouseCustomerFilter, setWarehouseCustomerFilter] = useState('')
+  const [warehouseCustomerFilter, setWarehouseCustomerFilter] = useState(() => defaultWarehouseCustomerFilter(bootstrap))
   const [signingFileName, setSigningFileName] = useState('')
   const [signingPreviewSelection, setSigningPreviewSelection] =
     useState<{ side: DocumentSide; id: string } | null>({ side: 'pickup', id: 'signing-default-preview-pickup' })
@@ -2618,7 +2628,11 @@ function SettingsWorkspace({
 
   useEffect(() => {
     resetForms()
-  }, [activePanel, resetForms])
+
+    if (activePanel === 'warehouses') {
+      setWarehouseCustomerFilter(defaultWarehouseCustomerFilter(bootstrap))
+    }
+  }, [activePanel, bootstrap, resetForms])
 
   useEffect(() => {
     if (activePanel !== 'signingPresets') {

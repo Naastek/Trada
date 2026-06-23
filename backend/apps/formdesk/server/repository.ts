@@ -1553,7 +1553,6 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
         isServiceCompanyVisibleForAccess(company.id, serviceCompanyAccess),
       ),
       contracts: masterData.contracts.filter((contract) => allowedCustomerIds.has(contract.customerId)),
-      warehouses: masterData.warehouses.filter((warehouse) => allowedCustomerIds.has(warehouse.customerId)),
     }
   }
 

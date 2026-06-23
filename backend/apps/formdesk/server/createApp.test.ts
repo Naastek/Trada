@@ -858,8 +858,27 @@ describe('createApp', () => {
     )
   })
 
-  it('binds operator defaults and customer data to the logged-in account permissions', async () => {
+  it('binds operator defaults and customer data to permissions while exposing the warehouse directory', async () => {
     const app = createApp(repository, { sessionCookieName: 'test_session' })
+    const adminUser = repository.getUserByUsername(adminUsername)
+    const zhengxinCustomer = repository
+      .listMasterData(adminUser ?? undefined)
+      .customers.find((customer) => customer.shortName === '正新')
+
+    expect(adminUser).toBeTruthy()
+    expect(zhengxinCustomer).toBeTruthy()
+    const zhengxinWarehouse = repository.createRecord(
+      'warehouses',
+      {
+        customerId: zhengxinCustomer!.id,
+        destinationName: '郑州正新仓',
+        warehouseName: '郑州正新仓',
+        receiverName: '正新收货组',
+        receiverPhone: '13800138000',
+        receiverAddress: '河南省郑州市正新冷链园',
+      },
+      adminUser ?? undefined,
+    )
 
     const jessie = request.agent(app)
     const jessieLogin = await jessie.post('/api/auth/login').send({ username: 'jessie', password: initialPasswordFor('jessie') })
@@ -883,12 +902,9 @@ describe('createApp', () => {
     expect(jessieBootstrap.body.masterData.serviceCompanies).not.toContainEqual(
       expect.objectContaining({ shortName: '恒伟实创' }),
     )
-    expect(
-      jessieBootstrap.body.masterData.warehouses.every(
-        (warehouse: { customerId: string }) =>
-          warehouse.customerId === jessieBootstrap.body.masterData.customers[0].id,
-      ),
-    ).toBe(true)
+    expect(jessieBootstrap.body.masterData.warehouses).toContainEqual(
+      expect.objectContaining({ id: zhengxinWarehouse.id, customerId: zhengxinCustomer!.id }),
+    )
     const nanjingHengwei = repository.listMasterData().serviceCompanies.find(
       (company) => company.shortName === '南京恒伟',
     )

@@ -1762,6 +1762,43 @@ describe('App', () => {
     )
   })
 
+  it('opens the warehouse page for non-admin users with their responsible customer selected by default', async () => {
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input)
+
+      if (url.endsWith('/api/bootstrap')) {
+        return new Response(
+          JSON.stringify({
+            ...bootstrap,
+            currentUser: {
+              id: 'user-jessie',
+              username: 'jessie',
+              role: 'user',
+              name: 'Jessie',
+              phone: '',
+              customerIds: ['customer-tastient'],
+              createdAt: '',
+              updatedAt: '',
+            },
+          }),
+          { status: 200 },
+        )
+      }
+
+      return new Response('{}', { status: 200 })
+    })
+
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+
+    await userEvent.click(screen.getByRole('button', { name: '仓库' }))
+
+    expect(screen.getByRole('heading', { name: '仓库' })).toBeInTheDocument()
+    expect(screen.getByLabelText('筛选客户')).toHaveValue('customer-tastient')
+    expect(screen.getByText('徐州')).toBeInTheDocument()
+    expect(screen.queryByText('上海')).not.toBeInTheDocument()
+  })
+
   it('merges identical route fields into one control per value', async () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
