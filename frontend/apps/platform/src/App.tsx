@@ -30,7 +30,7 @@ import { useToast } from './hooks/useToast'
 import { IdManager } from './routes/IdManager'
 import { Login } from './routes/Login'
 import { PermissionDebug } from './routes/PermissionDebug'
-import { loginDestinationLaunchUrl, safeNextPath } from './routes/loginNextPath'
+import { isTradaRootNextPath, loginDestinationLaunchUrl, safeNextPath } from './routes/loginNextPath'
 
 type PassAuthView = 'account' | 'permissions' | 'permission-debug'
 
@@ -474,7 +474,7 @@ export function App() {
       try {
         const response = await getCurrentAccount()
 
-        if (response.account && !response.account.mustChangePassword && nextPath) {
+        if (response.account && !response.account.mustChangePassword && nextPath && !isTradaRootNextPath(nextPath)) {
           setIsRedirecting(true)
           window.location.assign(loginDestinationLaunchUrl(nextPath))
           return

@@ -46,6 +46,7 @@ import {
   fetchBootstrap,
   finalizeCase,
   replaceAssetImage,
+  revokePassAuthSession,
   sealedPdfUrl,
   saveLayers,
   updateAssetFolder,
@@ -512,7 +513,7 @@ export default function App() {
     setActiveView('workbench')
   }
 
-  function logoutToLoginImmediately() {
+  async function logoutToLoginImmediately() {
     setError('')
     setCaseForm({ sealReason: '' })
     setSelectedLayerId(null)
@@ -522,6 +523,7 @@ export default function App() {
     } catch {
       // Session storage can be unavailable in restricted browser modes.
     }
+    await revokePassAuthSession()
     window.location.href = `${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.seal}`
   }
 
@@ -531,7 +533,7 @@ export default function App() {
 
   function applyLeaveIntent(intent: LeaveIntent) {
     if (intent.type === 'logout') {
-      logoutToLoginImmediately()
+      void logoutToLoginImmediately()
       return
     }
     if (intent.type === 'new-draft') {

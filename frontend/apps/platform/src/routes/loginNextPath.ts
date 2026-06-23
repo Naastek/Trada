@@ -74,7 +74,7 @@ function pathMatchesPrefix(pathname: string, prefix: string): boolean {
   return pathname === prefix || pathname.startsWith(`${prefix}/`)
 }
 
-function isTradaRootNextPath(nextPath: string): boolean {
+export function isTradaRootNextPath(nextPath: string): boolean {
   return nextPath === TRADA_PUBLIC_ROOT_PATH || nextPath === TRADA_PUBLIC_ROOT_WITH_SLASH
 }
 

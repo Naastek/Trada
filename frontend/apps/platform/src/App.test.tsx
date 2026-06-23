@@ -1017,7 +1017,7 @@ describe('PassAuth UI', () => {
     expect(fetchMock).not.toHaveBeenCalledWith('/api/passauth/accounts', expect.anything())
   })
 
-  it('existing authenticated sessions can return to the Trada root launcher without an intermediate launcher', async () => {
+  it('existing authenticated sessions stay on the PassAuth software selector when next is the Trada root', async () => {
     window.history.replaceState(null, '', `${TRADA_LOGIN_PATH}?next=${TRADA_PUBLIC_ROOT_PATH}/`)
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       if (String(input) === '/Trada/passauth/api/auth/me') {
@@ -1033,6 +1033,10 @@ describe('PassAuth UI', () => {
     render(<App />)
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/Trada/passauth/api/auth/me', expect.anything()))
+    expect(await screen.findByRole('heading', { name: /我的账号/i })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /FormDesk 制单/i })).toHaveAttribute('href', '/Trada/formdesk/')
+    expect(screen.getByRole('link', { name: /Stoka 计划/i })).toHaveAttribute('href', '/Trada/stoka/')
+    expect(screen.getByRole('link', { name: /PassAuth 账号/i })).toHaveAttribute('aria-current', 'page')
     expect(screen.queryByRole('heading', { name: /正在打开 Trada/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /打开 Trada/i })).not.toBeInTheDocument()
   })

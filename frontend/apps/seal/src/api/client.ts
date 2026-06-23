@@ -60,6 +60,13 @@ export function fetchBootstrap() {
   return requestJson<BootstrapPayload>('/api/bootstrap')
 }
 
+export async function revokePassAuthSession(): Promise<void> {
+  await fetch(`${TRADA_API_BASE_PATHS.passauth}/auth/logout`, {
+    method: 'POST',
+    credentials: 'include',
+  }).catch(() => undefined)
+}
+
 export function createAssetFolder(input: { name: string }) {
   return requestJson<{ folder: SealAssetFolder }>('/api/asset-folders', {
     method: 'POST',

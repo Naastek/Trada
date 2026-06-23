@@ -397,6 +397,33 @@ describe('Seal workspace', () => {
     expect(confirmSpy).not.toHaveBeenCalled()
   })
 
+  it('revokes the PassAuth session after confirmed logout', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input)
+      if (path.endsWith('/api/bootstrap')) {
+        return jsonResponse(bootstrap)
+      }
+      if (path === '/Trada/passauth/api/auth/logout') {
+        return new Promise<Response>(() => undefined)
+      }
+
+      return jsonResponse({ message: 'unexpected request' }, 500)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    render(<App />)
+
+    await screen.findByRole('heading', { name: '客户年度采购协议' })
+    fireEvent.click(screen.getByRole('button', { name: '退出到登录页' }))
+    fireEvent.click(await screen.findByRole('button', { name: '不保存离开' }))
+
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/Trada/passauth/api/auth/logout',
+        expect.objectContaining({ credentials: 'include', method: 'POST' }),
+      ),
+    )
+  })
+
   it('clears OA proof and contract uploads from the current case', async () => {
     const caseWithUploads = {
       ...bootstrap.cases[0],
