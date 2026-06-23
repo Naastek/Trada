@@ -9,7 +9,7 @@ PassAuth is the shared account authority for Trada. It owns shared usernames, pa
 - PassAuth web workspace: `/opt/trada/frontend/apps/platform`
 - PassAuth systemd service: `passauth`
 - PassAuth static shell: `/var/www/passauth`
-- Root login redirect shell: `/var/www/trada-selector/current`
+- Trada prefix redirect shell: `/var/www/trada-selector/current`
 - PassAuth SQLite: `/var/lib/passauth/passauth.sqlite`
 - PassAuth env file: `/etc/passauth/passauth.env`
 - Nginx site: `/etc/nginx/sites-available/formdesk`
@@ -17,22 +17,25 @@ PassAuth is the shared account authority for Trada. It owns shared usernames, pa
 ## Routes
 
 ```text
-/login
-/passauth/
-/account-center
-/passauth/api/auth/*
-/passauth/api/passauth/*
-/formdesk/
-/formdesk/api/*
-/stoka/
-/stoka/api/*
-/seal/
-/seal/api/*
+/Trada/
+/Trada/login
+/Trada/passauth/
+/Trada/account-center
+/Trada/passauth/api/auth/*
+/Trada/passauth/api/passauth/*
+/Trada/formdesk/
+/Trada/formdesk/api/*
+/Trada/stoka/
+/Trada/stoka/api/*
+/Trada/seal/
+/Trada/seal/api/*
 ```
 
 These module-prefixed API routes are the current deployment contract. Root `/api/*`
 is retired and is not present in the Nginx template; do not use it for PassAuth,
-FormDesk, Stoka, compatibility routing, or future module APIs.
+FormDesk, Stoka, compatibility routing, or future module APIs. Legacy root-level
+Trada routes such as `/login`, `/formdesk/`, `/stoka/`, `/seal/`, and
+`/passauth/api/*` are also not public Trada routes on the shared server.
 
 `/hwsc/` and `/hwsc/api/*` are reserved for the HWSC WeChat mini-program backend,
 which runs outside Trada from `/opt/hwsc/current` on `127.0.0.1:3101`. PassAuth,
@@ -58,6 +61,10 @@ PLATFORM_SESSION_COOKIE_SECURE=false
 PLATFORM_INITIAL_ADMIN_USERNAME=admin
 PLATFORM_INITIAL_ADMIN_PASSWORD=<set-only-for-first-admin-bootstrap>
 ```
+
+Keep backend session cookie paths as internal `/` when Nginx strips public
+`/Trada/...` prefixes before proxying. The public browser cookie scope is narrowed
+by `proxy_cookie_path` in `docs/ops/nginx-trada-dual-app.conf`.
 
 After the first admin account exists, remove both `PLATFORM_INITIAL_ADMIN_USERNAME` and
 `PLATFORM_INITIAL_ADMIN_PASSWORD` from `/etc/passauth/passauth.env`, then restart
@@ -118,7 +125,7 @@ npm --workspace ./frontend/apps/formdesk run build
 npm --workspace ./backend/apps/seal run build
 npm --workspace ./frontend/apps/seal run build
 npm --workspace ./backend/apps/platform run build
-VITE_API_BASE_PATH=/passauth/api npm --workspace ./frontend/apps/platform run build
+VITE_API_BASE_PATH=/Trada/passauth/api npm --workspace ./frontend/apps/platform run build
 ```
 
 4. Copy static shells:

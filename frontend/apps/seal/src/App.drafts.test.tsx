@@ -89,7 +89,7 @@ describe('Seal draft workflow', () => {
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
-        '/seal/api/cases/case-1',
+        '/Trada/seal/api/cases/case-1',
         expect.objectContaining({ method: 'DELETE' }),
       ),
     )

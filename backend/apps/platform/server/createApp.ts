@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import express from 'express'
 
 import { parseModuleKey, permissionDebugCookieName, type ModuleKey } from '@trada/shared/moduleAccess'
+import { TRADA_DEPLOY_BASE_PATHS, withoutTrailingSlash } from '@trada/shared/runtimeTopology'
 import {
   PLATFORM_SESSION_IDLE_TIMEOUT_MS,
   toPublicAccount,
@@ -16,6 +17,7 @@ import {
   type StokaRole,
 } from './moduleAdminClient.js'
 import { hashPassword } from './auth/password.js'
+import { createLoginRateLimiter, type LoginRateLimiter } from './auth/loginRateLimiter.js'
 
 type AccountType = 'standard' | 'platform_admin'
 
@@ -30,6 +32,7 @@ export interface CreateAppOptions {
   secureSessionCookie?: boolean
   moduleAdminClient?: ModuleAdminClient | null
   moduleConnectionDiagnostics?: ModuleConnectionDiagnosticsProvider
+  loginRateLimiter?: LoginRateLimiter
 }
 
 class HttpError extends Error {
@@ -349,9 +352,7 @@ function moduleLabel(moduleKey: ModuleKey) {
 }
 
 function permissionDebugCookiePath(moduleKey: ModuleKey) {
-  if (moduleKey === 'formdesk') return '/formdesk'
-  if (moduleKey === 'stoka') return '/stoka'
-  return '/seal'
+  return withoutTrailingSlash(TRADA_DEPLOY_BASE_PATHS[moduleKey])
 }
 
 function moduleLaunchUrl(moduleKey: ModuleKey, username: string) {
@@ -740,6 +741,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
   const sessionCookiePath = options.sessionCookiePath ?? '/'
   const secureSessionCookie = options.secureSessionCookie ?? false
   const moduleAdminClient = options.moduleAdminClient ?? null
+  const loginRateLimiter = options.loginRateLimiter ?? createLoginRateLimiter()
   const moduleConnectionDiagnostics =
     options.moduleConnectionDiagnostics ??
     (async () => [
@@ -803,12 +805,37 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
 
   app.post('/api/auth/login', async (request, response) => {
     const payload = isPlainObject(request.body) ? request.body : {}
-    const account = repository.authenticateAccount(stringField(payload, 'username'), stringField(payload, 'password'))
+    const username = stringField(payload, 'username')
+    const password = stringField(payload, 'password')
+    const rateLimitKey = `${request.ip ?? ''}\n${username.trim().toLowerCase()}`
+
+    const verdict = loginRateLimiter.check(rateLimitKey)
+
+    if (!verdict.allowed) {
+      response.setHeader('Retry-After', String(verdict.retryAfterSeconds))
+      throw new HttpError(429, '登录尝试过于频繁，请稍后再试')
+    }
+
+    const account = repository.authenticateAccount(username, password)
 
     if (!account) {
+      loginRateLimiter.recordFailure(rateLimitKey)
+      const knownAccount = repository.getAccountByUsername(username)
+      if (knownAccount) {
+        repository.recordAuditLog({
+          actorAccountId: knownAccount.id,
+          targetAccountId: knownAccount.id,
+          action: 'login_failed',
+          detail: {
+            username: knownAccount.username,
+            userAgent: request.get('user-agent') ?? '',
+          },
+        })
+      }
       throw new HttpError(401, '用户名或密码错误')
     }
 
+    loginRateLimiter.reset(rateLimitKey)
     const token = repository.createSession(account.id)
     repository.recordAuditLog({
       actorAccountId: account.id,

@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { LogOut, Menu, X } from 'lucide-react'
+import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { User, ThemeMode } from './types'
 import { navGroups, defaultActiveViewForRole, APP_SWITCH_OPTIONS, canAccessNavItem, canAccessView, readStoredActiveView, writeStoredActiveView, readStoredTheme, writeStoredTheme } from './navigation'
 import { requestErrorStatus, requestErrorMessage, requestJson, revokePassAuthSession } from './api/client'
@@ -512,7 +513,7 @@ export function AppShell({
       >
         <p className="summary-copy">超过 30 分钟没有操作，账号已自动退出。请重新登录后继续使用。</p>
         <ModalActions align="center">
-          <ButtonLink href="/login?next=/stoka/" variant="primary">重新登录</ButtonLink>
+          <ButtonLink href={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.stoka}`} variant="primary">重新登录</ButtonLink>
         </ModalActions>
       </Modal>
     </div>

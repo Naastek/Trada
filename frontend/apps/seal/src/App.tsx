@@ -29,6 +29,7 @@ import {
   X,
 } from 'lucide-react'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
+import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { AccessDeniedScreen as SharedAccessDeniedScreen, PassAuthRedirectScreen as SharedPassAuthRedirectScreen } from '@trada/ui/authScreens'
 import { Button, IconButton, TextAction, TextActionLink } from '@trada/ui/controls'
 import { AppSwitchMenu, SidebarCollapseButton } from '@trada/ui/shell'
@@ -521,7 +522,7 @@ export default function App() {
     } catch {
       // Session storage can be unavailable in restricted browser modes.
     }
-    window.location.href = '/login'
+    window.location.href = `${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.seal}`
   }
 
   function logoutToLogin() {

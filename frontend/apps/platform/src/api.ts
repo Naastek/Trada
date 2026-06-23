@@ -1,4 +1,5 @@
 import type { ModuleGrant, ModuleKey } from '@trada/shared/moduleAccess'
+import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
 
 export type AccountStatus = 'active' | 'disabled'
 export type AccountType = 'standard' | 'platform_admin'
@@ -169,16 +170,7 @@ interface ApiErrorBody {
 }
 
 function defaultApiBasePath(): string {
-  if (typeof window === 'undefined') {
-    return '/passauth/api'
-  }
-
-  const pathname = window.location.pathname
-  if (pathname === '/login' || pathname.startsWith('/passauth') || pathname.startsWith('/account-center')) {
-    return '/passauth/api'
-  }
-
-  return '/passauth/api'
+  return TRADA_API_BASE_PATHS.passauth
 }
 
 function apiBasePath(): string {

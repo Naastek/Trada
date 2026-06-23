@@ -4,12 +4,24 @@ export const TRADA_LOCAL_PORTS = {
     seal: 8792,
     passauth: 5176,
 };
+export const TRADA_PUBLIC_ROOT_PATH = '/Trada';
+export const TRADA_LOGIN_PATH = `${TRADA_PUBLIC_ROOT_PATH}/login`;
+export const TRADA_ACCOUNT_CENTER_PATH = `${TRADA_PUBLIC_ROOT_PATH}/account-center`;
 export const TRADA_DEPLOY_BASE_PATHS = {
-    formdesk: '/formdesk/',
-    stoka: '/stoka/',
-    seal: '/seal/',
-    passauth: '/passauth/',
+    formdesk: `${TRADA_PUBLIC_ROOT_PATH}/formdesk/`,
+    stoka: `${TRADA_PUBLIC_ROOT_PATH}/stoka/`,
+    seal: `${TRADA_PUBLIC_ROOT_PATH}/seal/`,
+    passauth: `${TRADA_PUBLIC_ROOT_PATH}/passauth/`,
 };
+export const TRADA_API_BASE_PATHS = {
+    formdesk: `${TRADA_PUBLIC_ROOT_PATH}/formdesk/api`,
+    stoka: `${TRADA_PUBLIC_ROOT_PATH}/stoka/api`,
+    seal: `${TRADA_PUBLIC_ROOT_PATH}/seal/api`,
+    passauth: `${TRADA_PUBLIC_ROOT_PATH}/passauth/api`,
+};
+export function withoutTrailingSlash(path) {
+    return path.replace(/\/$/, '');
+}
 export const TRADA_INTERNAL_PLATFORM_PATH = '/internal/platform';
 export function localHttpOrigin(port) {
     return `http://127.0.0.1:${port}`;

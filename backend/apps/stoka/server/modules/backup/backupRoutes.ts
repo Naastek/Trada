@@ -188,13 +188,42 @@ async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => 
   }
 }
 
-async function createBackup(pool: Queryable, userId: string | undefined, backupType: 'manual' | 'pre_restore') {
-  await mkdir(backupDir(), { recursive: true })
+async function readAllBackupTables(executor: Queryable): Promise<BackupPayload['tables']> {
   const tables: BackupPayload['tables'] = {}
   for (const table of backupTables) {
-    const result = await pool.query(`select * from ${table}`)
+    const result = await executor.query(`select * from ${table}`)
     tables[table] = result.rows as Record<string, unknown>[]
   }
+  return tables
+}
+
+async function snapshotBackupTables(pool: Queryable): Promise<BackupPayload['tables']> {
+  // Read every table inside a single REPEATABLE READ, READ ONLY transaction so
+  // the exported backup is an internally consistent snapshot. Reading table by
+  // table off the shared pool would otherwise pull each table from a different
+  // connection at a different point in time and could capture a torn state that
+  // violates cross-table invariants (e.g. a plan split referencing a customer
+  // that does not yet appear in the customers table).
+  if (!canConnect(pool)) {
+    return readAllBackupTables(pool)
+  }
+  const client = await pool.connect()
+  try {
+    await client.query('begin isolation level repeatable read read only')
+    const tables = await readAllBackupTables(client)
+    await client.query('commit')
+    return tables
+  } catch (error) {
+    await client.query('rollback').catch(() => undefined)
+    throw error
+  } finally {
+    client.release()
+  }
+}
+
+async function createBackup(pool: Queryable, userId: string | undefined, backupType: 'manual' | 'pre_restore') {
+  await mkdir(backupDir(), { recursive: true })
+  const tables = await snapshotBackupTables(pool)
 
   const payload: BackupPayload = {
     schemaVersion: 3,

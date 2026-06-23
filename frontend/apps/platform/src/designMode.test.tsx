@@ -4,6 +4,7 @@ import '@testing-library/jest-dom/vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { TRADA_ACCOUNT_CENTER_PATH } from '@trada/shared/runtimeTopology'
 
 import { App } from './App'
 import { createPlatformDesignModeFetch, isPlatformDesignModeEnabled, setupPlatformDesignMode } from './designMode'
@@ -32,7 +33,7 @@ describe('Platform Design Mode', () => {
 
   it('renders account overview and account management without backend services', async () => {
     vi.stubGlobal('fetch', createPlatformDesignModeFetch())
-    window.history.replaceState(null, '', '/account-center')
+    window.history.replaceState(null, '', TRADA_ACCOUNT_CENTER_PATH)
 
     render(<App />)
 

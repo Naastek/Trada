@@ -35,7 +35,7 @@ describe('Stoka Design Mode', () => {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
     window.localStorage.clear()
-    window.history.replaceState(null, '', '/stoka/')
+    window.history.replaceState(null, '', '/Trada/stoka/')
   })
 
   it('only enables fixtures for development design mode', () => {
@@ -55,7 +55,7 @@ describe('Stoka Design Mode', () => {
 
   it('renders supply overview, full matrix, and shipment pages without backend services', async () => {
     vi.stubGlobal('fetch', createStokaDesignModeFetch())
-    window.history.replaceState(null, '', '/stoka/')
+    window.history.replaceState(null, '', '/Trada/stoka/')
     window.localStorage.setItem('stoka:active-view:DESIGN-STOKA-USER', 'coverage_board')
 
     render(<App />)

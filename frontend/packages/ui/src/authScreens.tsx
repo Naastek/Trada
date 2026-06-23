@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { ButtonLink } from './controls'
 
 export type TradaModule = 'formdesk' | 'stoka' | 'seal'
@@ -28,7 +29,7 @@ function devPassAuthOrigin(): string | null {
 }
 
 function passAuthLoginUrl(module: TradaModule): string {
-  const loginPath = `/login?next=/${module}/`
+  const loginPath = `${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS[module]}`
   const origin = devPassAuthOrigin()
 
   return origin ? `${origin}${loginPath}` : loginPath
@@ -82,7 +83,7 @@ export function AccessDeniedScreen({
           <h1 id="access-denied-title">{heading}</h1>
         </div>
         <p className="inline-error">{message}</p>
-        <ButtonLink href="/passauth/">打开 PassAuth</ButtonLink>
+        <ButtonLink href={TRADA_DEPLOY_BASE_PATHS.passauth}>打开 PassAuth</ButtonLink>
       </section>
     </main>
   )

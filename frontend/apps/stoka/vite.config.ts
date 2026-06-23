@@ -17,6 +17,11 @@ export default defineConfig({
   },
   server: {
     proxy: {
+      '/Trada/stoka/api': {
+        target: apiProxyTarget,
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/Trada\/stoka\/api/, '/api'),
+      },
       '/stoka/api': {
         target: apiProxyTarget,
         changeOrigin: true,

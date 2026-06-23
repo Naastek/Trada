@@ -7,6 +7,7 @@ import request from 'supertest'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createApp } from '../../server/createApp'
+import { LOGIN_MAX_ATTEMPTS } from '../../server/auth/loginRateLimiter'
 import { loadPlatformConfig } from '../../server/env'
 import { PLATFORM_SCHEMA_SQL } from '../../server/db/schema'
 import { createRepository, type PlatformRepository } from '../../server/db/repository'
@@ -360,5 +361,71 @@ describe('PassAuth platform auth API', () => {
       /signature|phone|customerIds|customer_ids|role|operationLog|operation_log|warehouse|product/i,
     )
     expect(PLATFORM_SCHEMA_SQL).not.toMatch(/shared_password_aliases/)
+  })
+
+  it('throttles repeated failed logins and then blocks even the correct password', async () => {
+    await createAccount('brute-target', 'correct-password')
+    const app = createApp(repository, { sessionCookieName: 'passauth_test', secureSessionCookie: false })
+
+    for (let attempt = 0; attempt < LOGIN_MAX_ATTEMPTS; attempt += 1) {
+      await request(app)
+        .post('/api/auth/login')
+        .send({ username: 'brute-target', password: 'wrong-password' })
+        .expect(401)
+    }
+
+    const locked = await request(app)
+      .post('/api/auth/login')
+      .send({ username: 'brute-target', password: 'wrong-password' })
+      .expect(429)
+    expect(locked.headers['retry-after']).toBeDefined()
+
+    // The lock holds even when the right password is supplied during cooldown.
+    await request(app)
+      .post('/api/auth/login')
+      .send({ username: 'brute-target', password: 'correct-password' })
+      .expect(429)
+  })
+
+  it('records a login_failed audit entry for a known account and skips unknown usernames', async () => {
+    const account = await createAccount('audit-target', 'correct-password')
+    const app = createApp(repository, { sessionCookieName: 'passauth_test', secureSessionCookie: false })
+
+    await request(app)
+      .post('/api/auth/login')
+      .send({ username: 'audit-target', password: 'wrong-password' })
+      .expect(401)
+    await request(app)
+      .post('/api/auth/login')
+      .send({ username: 'ghost-user', password: 'whatever' })
+      .expect(401)
+
+    const failedLogs = repository.listAuditLogs().filter((log) => log.action === 'login_failed')
+    expect(failedLogs).toHaveLength(1)
+    expect(failedLogs[0]).toMatchObject({ actorAccountId: account.id, targetAccountId: account.id })
+    expect(failedLogs[0].detail).not.toHaveProperty('password')
+  })
+
+  it('clears the throttle counter after a successful login', async () => {
+    await createAccount('reset-user', 'correct-password')
+    const app = createApp(repository, { sessionCookieName: 'passauth_test', secureSessionCookie: false })
+
+    for (let attempt = 0; attempt < LOGIN_MAX_ATTEMPTS - 1; attempt += 1) {
+      await request(app)
+        .post('/api/auth/login')
+        .send({ username: 'reset-user', password: 'wrong-password' })
+        .expect(401)
+    }
+
+    await request(app)
+      .post('/api/auth/login')
+      .send({ username: 'reset-user', password: 'correct-password' })
+      .expect(200)
+
+    // Counter reset means a fresh batch of attempts is allowed (not immediately locked).
+    await request(app)
+      .post('/api/auth/login')
+      .send({ username: 'reset-user', password: 'wrong-password' })
+      .expect(401)
   })
 })

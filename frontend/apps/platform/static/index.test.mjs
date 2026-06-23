@@ -22,8 +22,8 @@ test('root page redirects into the unified login selector instead of rendering a
   assert.match(html, /Trada/)
   assert.match(html, /正在打开登录/)
   assert.match(html, /Trada 入口已合并到统一登录页。/)
-  assert.match(html, /window\.location\.replace\('\/login\?next=\/formdesk\/'\)/)
-  assert.match(html, /href="\/login\?next=\/formdesk\/"/)
+  assert.match(html, /window\.location\.replace\('\/Trada\/login\?next=\/Trada\/formdesk\/'\)/)
+  assert.match(html, /href="\/Trada\/login\?next=\/Trada\/formdesk\/"/)
   assert.doesNotMatch(html, /\/passauth\/api\/auth\/me/)
   assert.doesNotMatch(html, /href="\/formdesk\/"[\s\S]*FormDesk[\s\S]*制单/)
   assert.doesNotMatch(html, /href="\/stoka\/"[\s\S]*Stoka[\s\S]*计划/)
@@ -40,7 +40,8 @@ test('root page redirects into the unified login selector instead of rendering a
 
 test('app login screens route users through PassAuth', () => {
   // App-level auth screens only redirect into PassAuth. The destination picker lives on the real PassAuth login page.
-  assert.match(uiAuthScreens, /const loginPath = `\/login\?next=\/\$\{module\}\/`/)
+  assert.match(uiAuthScreens, /TRADA_LOGIN_PATH/)
+  assert.match(uiAuthScreens, /TRADA_DEPLOY_BASE_PATHS\[module\]/)
   assert.match(uiAuthScreens, /href=\{loginUrl\}/)
   assert.match(uiAuthScreens, /window\.location\.replace\(loginUrl\)/)
   assert.match(formDeskApp, /module="formdesk"/)
@@ -92,10 +93,10 @@ test('app sidebars expose a C-mode app switch menu above the account footer', ()
     /className=\{sidebarNavScrolling \? 'nav-list nav-list--scrolling' : 'nav-list'\}[\s\S]*<AppSwitchMenu[\s\S]*className="sidebar-footer"/,
   )
   assert.match(stokaNavigation, /const APP_SWITCH_OPTIONS = appSwitchOptionsFor\('stoka'\)/)
-  assert.match(uiAppSwitch, /href: '\/formdesk\/'[\s\S]*label: 'FormDesk'[\s\S]*description: '制单'/)
-  assert.match(uiAppSwitch, /href: '\/stoka\/'[\s\S]*label: 'Stoka'[\s\S]*description: '计划'/)
-  assert.match(uiAppSwitch, /href: '\/seal\/'[\s\S]*label: 'Seal'[\s\S]*description: '用印'/)
-  assert.match(uiAppSwitch, /href: '\/passauth\/'[\s\S]*label: 'PassAuth'[\s\S]*description: '账号'/)
+  assert.match(uiAppSwitch, /href: TRADA_DEPLOY_BASE_PATHS\.formdesk[\s\S]*label: 'FormDesk'[\s\S]*description: '制单'/)
+  assert.match(uiAppSwitch, /href: TRADA_DEPLOY_BASE_PATHS\.stoka[\s\S]*label: 'Stoka'[\s\S]*description: '计划'/)
+  assert.match(uiAppSwitch, /href: TRADA_DEPLOY_BASE_PATHS\.seal[\s\S]*label: 'Seal'[\s\S]*description: '用印'/)
+  assert.match(uiAppSwitch, /href: TRADA_DEPLOY_BASE_PATHS\.passauth[\s\S]*label: 'PassAuth'[\s\S]*description: '账号'/)
   assert.doesNotMatch(stokaApp, /className="sidebar-app-switch__target"/)
   assert.doesNotMatch(stokaApp, /app-switch-menu/)
   assert.doesNotMatch(stokaApp, /className="brand brand-switcher__summary"/)
@@ -126,7 +127,7 @@ test('mobile menus keep app switching available when desktop sidebars are hidden
   assert.match(designSystem, /移动菜单必须提供软件切换入口/)
   assert.match(
     uiAppSwitch,
-    /TRADA_APP_SWITCH_OPTIONS[\s\S]*href: '\/formdesk\/'[\s\S]*label: 'FormDesk'[\s\S]*description: '制单'[\s\S]*href: '\/stoka\/'[\s\S]*label: 'Stoka'[\s\S]*description: '计划'[\s\S]*href: '\/seal\/'[\s\S]*label: 'Seal'[\s\S]*description: '用印'[\s\S]*href: '\/passauth\/'[\s\S]*label: 'PassAuth'[\s\S]*description: '账号'/,
+    /TRADA_APP_SWITCH_OPTIONS[\s\S]*href: TRADA_DEPLOY_BASE_PATHS\.formdesk[\s\S]*label: 'FormDesk'[\s\S]*description: '制单'[\s\S]*href: TRADA_DEPLOY_BASE_PATHS\.stoka[\s\S]*label: 'Stoka'[\s\S]*description: '计划'[\s\S]*href: TRADA_DEPLOY_BASE_PATHS\.seal[\s\S]*label: 'Seal'[\s\S]*description: '用印'[\s\S]*href: TRADA_DEPLOY_BASE_PATHS\.passauth[\s\S]*label: 'PassAuth'[\s\S]*description: '账号'/,
   )
   assert.match(formDeskApp, /const APP_SWITCH_OPTIONS = appSwitchOptionsFor\('formdesk'\)/)
   assert.match(
@@ -163,9 +164,9 @@ test('PassAuth implements the unified account-scoped theme model', () => {
 })
 
 test('app switcher uses the PassAuth session with direct navigation', () => {
-  assert.match(uiAppSwitch, /href: '\/stoka\/'/)
-  assert.match(uiAppSwitch, /href: '\/formdesk\/'/)
-  assert.match(uiAppSwitch, /href: '\/seal\/'/)
+  assert.match(uiAppSwitch, /href: TRADA_DEPLOY_BASE_PATHS\.stoka/)
+  assert.match(uiAppSwitch, /href: TRADA_DEPLOY_BASE_PATHS\.formdesk/)
+  assert.match(uiAppSwitch, /href: TRADA_DEPLOY_BASE_PATHS\.seal/)
   assert.doesNotMatch(formDeskApp, /\/api\/auth\/switch-token\?target=stoka/)
   assert.doesNotMatch(formDeskApp, /\/stoka\/api\/auth\/bridge-login/)
   assert.doesNotMatch(formDeskApp, /switchToPeerApp/)

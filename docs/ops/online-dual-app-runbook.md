@@ -4,13 +4,13 @@
 
 Current public routes:
 
-- Root login redirect: `https://111.231.23.215/`
-- Shared login: `https://111.231.23.215/login`
-- PassAuth: `https://111.231.23.215/passauth/`
-- Account center: `https://111.231.23.215/account-center`
-- FormDesk: `https://111.231.23.215/formdesk/`
-- Stoka: `https://111.231.23.215/stoka/`
-- Seal: `https://111.231.23.215/seal/`
+- Trada prefix redirect: `https://111.231.23.215/Trada/`
+- Shared login: `https://111.231.23.215/Trada/login`
+- PassAuth: `https://111.231.23.215/Trada/passauth/`
+- Account center: `https://111.231.23.215/Trada/account-center`
+- FormDesk: `https://111.231.23.215/Trada/formdesk/`
+- Stoka: `https://111.231.23.215/Trada/stoka/`
+- Seal: `https://111.231.23.215/Trada/seal/`
 - Reserved for HWSC mini program backend, not Trada: `https://111.231.23.215/hwsc/`
 - Separate Cogentia deployment, not Trada: `https://111.231.23.215/cogentia/`
 
@@ -19,14 +19,16 @@ HTTP is kept only for ACME challenge files and redirects all other requests to H
 The current public API contract uses module prefixes:
 
 ```text
-/passauth/api/*
-/formdesk/api/*
-/stoka/api/*
-/seal/api/*
+/Trada/passauth/api/*
+/Trada/formdesk/api/*
+/Trada/stoka/api/*
+/Trada/seal/api/*
 ```
 
 Root `/api/*` is retired and must not be used as a compatibility entry point,
-new module entry point, or new platform API path.
+new module entry point, or new platform API path. Legacy root-level Trada routes
+such as `/login`, `/formdesk/`, `/stoka/`, `/seal/`, and `/passauth/api/*` are
+not the current shared-server deployment contract.
 
 `/hwsc/api/*` is reserved for the HWSC WeChat mini-program backend and proxies to
 `127.0.0.1:3101`. Trada services, new Trada modules, and Nginx cleanups must not
@@ -39,18 +41,18 @@ It is not a Trada module and does not use PassAuth.
 ## Verification
 
 ```bash
-curl -sS -o /tmp/verify-root.html -w 'root:%{http_code}\n' https://111.231.23.215/
-curl -sS -o /tmp/verify-login.html -w 'login:%{http_code}\n' https://111.231.23.215/login
-curl -sS -o /tmp/verify-passauth.html -w 'passauth:%{http_code}\n' https://111.231.23.215/passauth/
-curl -sS -o /tmp/verify-account-center.html -w 'account_center:%{http_code}\n' https://111.231.23.215/account-center
-curl -sS -o /tmp/verify-formdesk.html -w 'formdesk:%{http_code}\n' https://111.231.23.215/formdesk/
-curl -sS -o /tmp/verify-stoka.html -w 'stoka:%{http_code}\n' https://111.231.23.215/stoka/
-curl -sS -o /tmp/verify-seal.html -w 'seal:%{http_code}\n' https://111.231.23.215/seal/
-curl -sS -o /tmp/verify-passauth-me.json -w 'passauth_me:%{http_code}\n' https://111.231.23.215/passauth/api/auth/me
-curl -sS -o /tmp/verify-formdesk-bootstrap.json -w 'formdesk_api:%{http_code}\n' https://111.231.23.215/formdesk/api/bootstrap
-curl -sS -o /tmp/verify-stoka-health.json -w 'stoka_health:%{http_code}\n' https://111.231.23.215/stoka/api/health
-curl -sS -o /tmp/verify-stoka-me.json -w 'stoka_me:%{http_code}\n' https://111.231.23.215/stoka/api/me
-curl -sS -o /tmp/verify-seal-bootstrap.json -w 'seal_api:%{http_code}\n' https://111.231.23.215/seal/api/bootstrap
+curl -sS -o /tmp/verify-trada.html -w 'trada:%{http_code}\n' https://111.231.23.215/Trada/
+curl -sS -o /tmp/verify-login.html -w 'login:%{http_code}\n' https://111.231.23.215/Trada/login
+curl -sS -o /tmp/verify-passauth.html -w 'passauth:%{http_code}\n' https://111.231.23.215/Trada/passauth/
+curl -sS -o /tmp/verify-account-center.html -w 'account_center:%{http_code}\n' https://111.231.23.215/Trada/account-center
+curl -sS -o /tmp/verify-formdesk.html -w 'formdesk:%{http_code}\n' https://111.231.23.215/Trada/formdesk/
+curl -sS -o /tmp/verify-stoka.html -w 'stoka:%{http_code}\n' https://111.231.23.215/Trada/stoka/
+curl -sS -o /tmp/verify-seal.html -w 'seal:%{http_code}\n' https://111.231.23.215/Trada/seal/
+curl -sS -o /tmp/verify-passauth-me.json -w 'passauth_me:%{http_code}\n' https://111.231.23.215/Trada/passauth/api/auth/me
+curl -sS -o /tmp/verify-formdesk-bootstrap.json -w 'formdesk_api:%{http_code}\n' https://111.231.23.215/Trada/formdesk/api/bootstrap
+curl -sS -o /tmp/verify-stoka-health.json -w 'stoka_health:%{http_code}\n' https://111.231.23.215/Trada/stoka/api/health
+curl -sS -o /tmp/verify-stoka-me.json -w 'stoka_me:%{http_code}\n' https://111.231.23.215/Trada/stoka/api/me
+curl -sS -o /tmp/verify-seal-bootstrap.json -w 'seal_api:%{http_code}\n' https://111.231.23.215/Trada/seal/api/bootstrap
 curl -sS -o /tmp/verify-hwsc-health.json -w 'hwsc_health:%{http_code}\n' https://111.231.23.215/hwsc/health
 curl -sS -o /tmp/verify-cogentia-health.json -w 'cogentia_health:%{http_code}\n' https://111.231.23.215/cogentia/health
 curl -sS -o /tmp/verify-root-api.json -w 'root_api:%{http_code}\n' https://111.231.23.215/api/bootstrap
@@ -59,7 +61,7 @@ curl -sS -o /tmp/verify-root-api.json -w 'root_api:%{http_code}\n' https://111.2
 Expected status codes:
 
 ```text
-root:200
+trada:200
 login:200
 passauth:200
 account_center:200
@@ -79,28 +81,28 @@ root_api:404
 Static asset headers should keep hashed Vite assets cacheable while app shells stay fresh:
 
 ```bash
-formdesk_asset="$(curl -sS https://111.231.23.215/formdesk/ | grep -oE '(src|href)="\./assets/[^"]+' | head -n 1 | sed -E 's/^(src|href)="\.//; s#^#/formdesk#')"
-stoka_asset="$(curl -sS https://111.231.23.215/stoka/ | grep -oE '(src|href)="\./assets/[^"]+' | head -n 1 | sed -E 's/^(src|href)="\.//; s#^#/stoka#')"
-seal_asset="$(curl -sS https://111.231.23.215/seal/ | grep -oE '(src|href)="\./assets/[^"]+' | head -n 1 | sed -E 's/^(src|href)="\.//; s#^#/seal#')"
+formdesk_asset="$(curl -sS https://111.231.23.215/Trada/formdesk/ | grep -oE '(src|href)="\./assets/[^"]+' | head -n 1 | sed -E 's/^(src|href)="\.//; s#^#/Trada/formdesk#')"
+stoka_asset="$(curl -sS https://111.231.23.215/Trada/stoka/ | grep -oE '(src|href)="\./assets/[^"]+' | head -n 1 | sed -E 's/^(src|href)="\.//; s#^#/Trada/stoka#')"
+seal_asset="$(curl -sS https://111.231.23.215/Trada/seal/ | grep -oE '(src|href)="\./assets/[^"]+' | head -n 1 | sed -E 's/^(src|href)="\.//; s#^#/Trada/seal#')"
 
 curl -sSI "https://111.231.23.215${formdesk_asset}" | sed -n '1,20p'
-curl -sSI https://111.231.23.215/formdesk/ | sed -n '1,20p'
+curl -sSI https://111.231.23.215/Trada/formdesk/ | sed -n '1,20p'
 curl -sSI "https://111.231.23.215${stoka_asset}" | sed -n '1,20p'
-curl -sSI https://111.231.23.215/stoka/ | sed -n '1,20p'
+curl -sSI https://111.231.23.215/Trada/stoka/ | sed -n '1,20p'
 curl -sSI "https://111.231.23.215${seal_asset}" | sed -n '1,20p'
-curl -sSI https://111.231.23.215/seal/ | sed -n '1,20p'
+curl -sSI https://111.231.23.215/Trada/seal/ | sed -n '1,20p'
 curl -sSI -H 'Accept-Encoding: gzip' "https://111.231.23.215${formdesk_asset}" | sed -n '1,20p'
 ```
 
 Expected headers:
 
 ```text
-/formdesk/assets/...: Cache-Control: public, max-age=31536000, immutable
-/formdesk/: Cache-Control: no-cache
-/stoka/assets/...: Cache-Control: public, max-age=31536000, immutable
-/stoka/: Cache-Control: no-cache
-/seal/assets/...: Cache-Control: public, max-age=31536000, immutable
-/seal/: Cache-Control: no-cache
+/Trada/formdesk/assets/...: Cache-Control: public, max-age=31536000, immutable
+/Trada/formdesk/: Cache-Control: no-cache
+/Trada/stoka/assets/...: Cache-Control: public, max-age=31536000, immutable
+/Trada/stoka/: Cache-Control: no-cache
+/Trada/seal/assets/...: Cache-Control: public, max-age=31536000, immutable
+/Trada/seal/: Cache-Control: no-cache
 gzip request: Content-Encoding: gzip
 ```
 
@@ -125,7 +127,7 @@ gzip request: Content-Encoding: gzip
 
 ## HTTPS
 
-- Public traffic should use `https://111.231.23.215/`.
+- Public Trada traffic should use `https://111.231.23.215/Trada/`.
 - HTTP remains available only for redirects and ACME challenge files served from `/var/www/letsencrypt`.
 - The current server uses a Let's Encrypt IP address certificate for `111.231.23.215`.
 - IP address certificates are short-lived certificates, so automatic renewal must stay enabled. Certbot should renew with `--preferred-profile shortlived --webroot --webroot-path /var/www/letsencrypt --ip-address 111.231.23.215` and reload Nginx from the deploy hook after successful renewal.
@@ -133,13 +135,13 @@ gzip request: Content-Encoding: gzip
 - Server-local HTTPS verification can bypass cloud edge routing while still checking Nginx and certificate trust:
 
 ```bash
-curl -sS --resolve 111.231.23.215:443:127.0.0.1 -o /tmp/verify-https-root.html -w 'https_root:%{http_code} verify:%{ssl_verify_result}\n' https://111.231.23.215/
+curl -sS --resolve 111.231.23.215:443:127.0.0.1 -o /tmp/verify-https-trada.html -w 'https_trada:%{http_code} verify:%{ssl_verify_result}\n' https://111.231.23.215/Trada/
 ```
 
 Verify from an external client:
 
 ```bash
-curl -sS -o /tmp/verify-https-root.html -w 'https_root:%{http_code} verify:%{ssl_verify_result}\n' https://111.231.23.215/
+curl -sS -o /tmp/verify-https-trada.html -w 'https_trada:%{http_code} verify:%{ssl_verify_result}\n' https://111.231.23.215/Trada/
 ```
 
 Keep secret values in `.private/ops/` locally and in deployed server env files such as `/etc/passauth/passauth.env`, `/etc/formdesk/auth-bridge.env`, `/etc/seal/auth-bridge.env`, and `/opt/trada/backend/apps/stoka/.env`. Do not commit them.

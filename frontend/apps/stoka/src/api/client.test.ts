@@ -49,22 +49,22 @@ describe('apiUrl', () => {
 
     const { apiUrl } = await import('./client')
 
-    expect(apiUrl('/api/inventories/template')).toBe('/stoka/api/inventories/template')
+    expect(apiUrl('/api/inventories/template')).toBe('/Trada/stoka/api/inventories/template')
   })
 
   it('maps Stoka API routes to the configured production prefix', async () => {
-    vi.stubEnv('VITE_API_BASE_PATH', '/stoka/api')
+    vi.stubEnv('VITE_API_BASE_PATH', '/Trada/stoka/api')
     vi.resetModules()
 
     const { apiUrl } = await import('./client')
 
-    expect(apiUrl('/api/inventories/template')).toBe('/stoka/api/inventories/template')
+    expect(apiUrl('/api/inventories/template')).toBe('/Trada/stoka/api/inventories/template')
   })
 })
 
 describe('downloadXlsx', () => {
   it('downloads a template through authenticated fetch and a temporary object URL', async () => {
-    vi.stubEnv('VITE_API_BASE_PATH', '/stoka/api')
+    vi.stubEnv('VITE_API_BASE_PATH', '/Trada/stoka/api')
     vi.resetModules()
     const fetchMock = vi.fn(async () => response(new Blob(['xlsx-bytes'])))
     const clickMock = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
@@ -75,7 +75,7 @@ describe('downloadXlsx', () => {
 
     await downloadXlsx('/api/inventories/template', 'stoka-inventory-template.xlsx')
 
-    expect(fetchMock).toHaveBeenCalledWith('/stoka/api/inventories/template', { credentials: 'include' })
+    expect(fetchMock).toHaveBeenCalledWith('/Trada/stoka/api/inventories/template', { credentials: 'include' })
     expect(createObjectURL).toHaveBeenCalledWith(expect.any(Blob))
     expect(clickMock).toHaveBeenCalledTimes(1)
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:template')

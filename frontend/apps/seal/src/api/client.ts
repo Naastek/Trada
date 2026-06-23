@@ -1,8 +1,19 @@
+import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
 import type { SealAssetFolder, SealAssetVersion, SealCaseRecord, SealLayer } from '../../shared/types'
 import { sealDesignApprovalProofUrl, sealDesignAssetImageUrl, sealDesignPdfUrl } from '../designMode'
 
+const apiBasePath = (import.meta.env.VITE_API_BASE_PATH?.replace(/\/$/, '') || TRADA_API_BASE_PATHS.seal)
+
 function apiUrl(path: string): string {
-  return path.startsWith('/seal/api') ? path : `/seal${path}`
+  if (path.startsWith(apiBasePath)) {
+    return path
+  }
+
+  if (path.startsWith('/seal/api')) {
+    return `${apiBasePath}${path.slice('/seal/api'.length)}`
+  }
+
+  return path.startsWith('/api') ? `${apiBasePath}${path.slice('/api'.length)}` : path
 }
 
 async function parseJsonResponse<T>(response: Response): Promise<T> {

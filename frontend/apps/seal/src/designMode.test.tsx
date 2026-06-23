@@ -13,7 +13,7 @@ describe('Seal Design Mode', () => {
   afterEach(() => {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
-    window.history.replaceState(null, '', '/seal/')
+    window.history.replaceState(null, '', '/Trada/seal/')
   })
 
   it('only enables fixtures for development design mode', () => {
@@ -33,7 +33,7 @@ describe('Seal Design Mode', () => {
 
   it('renders document workspace, drafts, archive, and asset library without backend services', async () => {
     vi.stubGlobal('fetch', createSealDesignModeFetch())
-    window.history.replaceState(null, '', '/seal/')
+    window.history.replaceState(null, '', '/Trada/seal/')
 
     render(<App />)
 

@@ -342,7 +342,7 @@ describe('PassAuth module grants', () => {
         actorAccountId: actor.id,
         targetAccountId: target.id,
         moduleKey: 'stoka',
-        launchUrl: '/stoka/?passauthDebug=operator',
+        launchUrl: '/Trada/stoka/?passauthDebug=operator',
         expiresAt: expect.any(String),
       }),
     })

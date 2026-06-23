@@ -9,12 +9,28 @@ export const TRADA_LOCAL_PORTS = {
   passauth: 5176,
 } as const satisfies Record<RuntimeAppKey, number>
 
+export const TRADA_PUBLIC_ROOT_PATH = '/Trada'
+
+export const TRADA_LOGIN_PATH = `${TRADA_PUBLIC_ROOT_PATH}/login`
+export const TRADA_ACCOUNT_CENTER_PATH = `${TRADA_PUBLIC_ROOT_PATH}/account-center`
+
 export const TRADA_DEPLOY_BASE_PATHS = {
-  formdesk: '/formdesk/',
-  stoka: '/stoka/',
-  seal: '/seal/',
-  passauth: '/passauth/',
+  formdesk: `${TRADA_PUBLIC_ROOT_PATH}/formdesk/`,
+  stoka: `${TRADA_PUBLIC_ROOT_PATH}/stoka/`,
+  seal: `${TRADA_PUBLIC_ROOT_PATH}/seal/`,
+  passauth: `${TRADA_PUBLIC_ROOT_PATH}/passauth/`,
 } as const satisfies Record<RuntimeAppKey, string>
+
+export const TRADA_API_BASE_PATHS = {
+  formdesk: `${TRADA_PUBLIC_ROOT_PATH}/formdesk/api`,
+  stoka: `${TRADA_PUBLIC_ROOT_PATH}/stoka/api`,
+  seal: `${TRADA_PUBLIC_ROOT_PATH}/seal/api`,
+  passauth: `${TRADA_PUBLIC_ROOT_PATH}/passauth/api`,
+} as const satisfies Record<RuntimeAppKey, string>
+
+export function withoutTrailingSlash(path: string) {
+  return path.replace(/\/$/, '')
+}
 
 export const TRADA_INTERNAL_PLATFORM_PATH = '/internal/platform'
 

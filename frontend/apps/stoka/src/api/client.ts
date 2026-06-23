@@ -1,4 +1,6 @@
-export const apiBasePath = (import.meta.env.VITE_API_BASE_PATH?.replace(/\/$/, '') || '/stoka/api')
+import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
+
+export const apiBasePath = (import.meta.env.VITE_API_BASE_PATH?.replace(/\/$/, '') || TRADA_API_BASE_PATHS.stoka)
 export function apiUrl(url: string): string {
   return url.startsWith('/api') ? `${apiBasePath}${url.slice('/api'.length)}` : url
 }
@@ -130,7 +132,7 @@ export async function downloadXlsx(url: string, filename: string): Promise<void>
 }
 
 export async function revokePassAuthSession(): Promise<void> {
-  await fetch('/passauth/api/auth/logout', {
+  await fetch(`${TRADA_API_BASE_PATHS.passauth}/auth/logout`, {
     method: 'POST',
     credentials: 'include',
   }).catch(() => undefined)

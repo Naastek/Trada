@@ -111,6 +111,7 @@ Environment=HOST=127.0.0.1
 Environment=PORT=8791
 Environment=SQLITE_PATH=/var/lib/formdesk/formdesk.sqlite
 Environment=SESSION_COOKIE_NAME=formdesk_session
+Environment=SESSION_COOKIE_PATH=/
 Environment=SESSION_COOKIE_SECURE=false
 Environment=CHROME_BIN=/usr/bin/google-chrome
 EnvironmentFile=-/etc/formdesk/auth-bridge.env
@@ -160,7 +161,7 @@ Environment=SEAL_STORAGE_DIR=/var/lib/seal/files
 Environment=PLATFORM_AUTH_MODE=required
 Environment=PLATFORM_AUTH_VERIFY_URL=http://127.0.0.1:5176
 Environment=PLATFORM_SESSION_COOKIE_NAME=passauth_session
-Environment=SESSION_COOKIE_PATH=/seal
+Environment=SESSION_COOKIE_PATH=/
 Environment=LIBREOFFICE_BIN=/usr/bin/soffice
 EnvironmentFile=-/etc/seal/auth-bridge.env
 ExecStart=/usr/bin/npm --workspace ./backend/apps/seal run start

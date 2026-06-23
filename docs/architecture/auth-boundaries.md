@@ -64,22 +64,22 @@ Seal 本地 profile 可以保存：
 
 ## 当前部署路由
 
-当前代码、Nginx 模板和部署文档采用模块前缀路由：
+当前代码、Nginx 模板和部署文档采用 `/Trada/` 下的模块前缀路由，避免和同服务器其它项目冲突：
 
-- `/login`：共享登录页。
-- `/formdesk`：FormDesk 模块。
-- `/stoka`：Stoka 模块。
-- `/seal`：Seal 用印归档模块。
-- `/account-center`：共享账号中心。
-- `/passauth/api/auth/*`：共享登录、退出、当前账号、密码和账号状态 API。
-- `/passauth/api/passauth/*`：PassAuth 账号中心和模块授权 API。
-- `/formdesk/api/*`：FormDesk API。
-- `/stoka/api/*`：Stoka API。
-- `/seal/api/*`：Seal API。
+- `/Trada/login`：共享登录页。
+- `/Trada/formdesk`：FormDesk 模块。
+- `/Trada/stoka`：Stoka 模块。
+- `/Trada/seal`：Seal 用印归档模块。
+- `/Trada/account-center`：共享账号中心。
+- `/Trada/passauth/api/auth/*`：共享登录、退出、当前账号、密码和账号状态 API。
+- `/Trada/passauth/api/passauth/*`：PassAuth 账号中心和模块授权 API。
+- `/Trada/formdesk/api/*`：FormDesk API。
+- `/Trada/stoka/api/*`：Stoka API。
+- `/Trada/seal/api/*`：Seal API。
 
 `https://111.231.23.215/hwsc/`、`/hwsc/api/*` 和服务器本机 `127.0.0.1:3101` 是 HWSC 微信小程序后端的保留入口，不属于 Trada。Trada 的新模块、兼容路由、Nginx 模板整理和端口调整不能占用、删除或改写这些地址；如果确需调整，必须先在 HWSC 小程序仓库和微信小程序 request 合法域名配置中同步变更。
 
-根 `/api/*` 兼容路由已退役，不能作为兼容入口、新模块或新接口的默认入口。旧写法 `/api/auth/*`、`/api/formdesk/*`、`/api/stoka/*`、`/api/seal/*` 不是当前部署事实；如果未来要重新采用，需要同步更新 Nginx、前端 base path、部署 runbook 和测试。
+根 `/api/*` 兼容路由已退役，不能作为兼容入口、新模块或新接口的默认入口。旧写法 `/api/auth/*`、`/api/formdesk/*`、`/api/stoka/*`、`/api/seal/*` 不是当前部署事实。旧的站点根 Trada 路由 `/login`、`/formdesk`、`/stoka`、`/seal`、`/account-center`、`/passauth/api/*`、`/formdesk/api/*`、`/stoka/api/*`、`/seal/api/*` 也不是当前部署事实；如果未来要重新采用，需要同步更新 Nginx、前端 base path、部署 runbook 和测试。
 
 ## 模块进入条件
 

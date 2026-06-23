@@ -6,6 +6,7 @@ import { resolve } from 'node:path'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { TRADA_LOGIN_PATH, TRADA_PUBLIC_ROOT_PATH } from '@trada/shared/runtimeTopology'
 
 import { App } from './App'
 import { safeNextPath } from './routes/loginNextPath'
@@ -84,7 +85,7 @@ function jsonResponse(body: unknown, init: ResponseInit = {}) {
 function mockedPassAuthApiPath(input: RequestInfo | URL): string {
   const url = typeof input === 'string' ? input : input.toString()
 
-  return url.startsWith('/passauth/api') ? `/api${url.slice('/passauth/api'.length)}` : url
+  return url.startsWith('/Trada/passauth/api') ? `/api${url.slice('/Trada/passauth/api'.length)}` : url
 }
 
 function mockFetchForAdmin() {
@@ -301,7 +302,7 @@ function mockFetchForAdmin() {
           actorAccountId: 'auth-user-admin',
           targetAccountId: 'auth-user-operator',
           moduleKey: 'formdesk',
-          launchUrl: '/formdesk/?passauthDebug=operator',
+          launchUrl: '/Trada/formdesk/?passauthDebug=operator',
           expiresAt: '2026-05-01T00:30:00.000Z',
         },
       })
@@ -585,8 +586,8 @@ describe('PassAuth UI', () => {
     expect(screen.getAllByText('管理员').length).toBeGreaterThan(0)
     expect(screen.getByText('显示名')).toBeInTheDocument()
     expect(screen.queryByText(/当前登录：admin/i)).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /FormDesk 制单/i })).toHaveAttribute('href', '/formdesk/')
-    expect(screen.getByRole('link', { name: /Stoka 计划/i })).toHaveAttribute('href', '/stoka/')
+    expect(screen.getByRole('link', { name: /FormDesk 制单/i })).toHaveAttribute('href', '/Trada/formdesk/')
+    expect(screen.getByRole('link', { name: /Stoka 计划/i })).toHaveAttribute('href', '/Trada/stoka/')
     expect(screen.getByRole('link', { name: /PassAuth 账号/i })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByRole('button', { name: /权限管理/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /权限调试/i })).toBeInTheDocument()
@@ -637,9 +638,9 @@ describe('PassAuth UI', () => {
   })
 
   it('keeps a stable login error row before and after validation errors', async () => {
-    window.history.replaceState(null, '', '/login')
+    window.history.replaceState(null, '', TRADA_LOGIN_PATH)
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      if (String(input) === '/passauth/api/auth/me') {
+      if (String(input) === '/Trada/passauth/api/auth/me') {
         return jsonResponse({ account: null })
       }
 
@@ -664,9 +665,9 @@ describe('PassAuth UI', () => {
   })
 
   it('lets users choose a single login destination, with next selecting the matching app', async () => {
-    window.history.replaceState(null, '', '/login?next=/stoka/?view=inventory')
+    window.history.replaceState(null, '', '/Trada/login?next=/Trada/stoka/?view=inventory')
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      if (String(input) === '/passauth/api/auth/me') {
+      if (String(input) === '/Trada/passauth/api/auth/me') {
         return jsonResponse({ account: null })
       }
 
@@ -681,7 +682,7 @@ describe('PassAuth UI', () => {
     const stokaOption = within(destinationGroup).getByRole('radio', { name: /Stoka.*计划/i })
 
     expect(stokaOption).toBeChecked()
-    expect(stokaOption).toHaveAttribute('value', '/stoka/?view=inventory')
+    expect(stokaOption).toHaveAttribute('value', '/Trada/stoka/?view=inventory')
     expect(within(destinationGroup).getAllByRole('radio')).toHaveLength(3)
     expect(within(destinationGroup).queryByRole('radio', { name: /Trada 平台.*总入口/i })).not.toBeInTheDocument()
     expect(within(destinationGroup).getByRole('radio', { name: /FormDesk.*制单/i })).toBeInTheDocument()
@@ -692,9 +693,9 @@ describe('PassAuth UI', () => {
   })
 
   it('defaults to FormDesk when there is no next path', async () => {
-    window.history.replaceState(null, '', '/login')
+    window.history.replaceState(null, '', TRADA_LOGIN_PATH)
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      if (String(input) === '/passauth/api/auth/me') {
+      if (String(input) === '/Trada/passauth/api/auth/me') {
         return jsonResponse({ account: null })
       }
 
@@ -711,9 +712,9 @@ describe('PassAuth UI', () => {
   })
 
   it('uses the matching software shortcut directly instead of a duplicate return option', async () => {
-    window.history.replaceState(null, '', '/login?next=/stoka/')
+    window.history.replaceState(null, '', '/Trada/login?next=/Trada/stoka/')
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      if (String(input) === '/passauth/api/auth/me') {
+      if (String(input) === '/Trada/passauth/api/auth/me') {
         return jsonResponse({ account: null })
       }
 
@@ -793,7 +794,7 @@ describe('PassAuth UI', () => {
         method: 'POST',
       }),
     )
-    expect(openSpy).toHaveBeenCalledWith('/formdesk/?passauthDebug=operator', '_self', 'noopener')
+    expect(openSpy).toHaveBeenCalledWith('/Trada/formdesk/?passauthDebug=operator', '_self', 'noopener')
   })
 
   it('normal user sees their own account and platform switch without PassAuth admin controls', async () => {
@@ -830,8 +831,8 @@ describe('PassAuth UI', () => {
     expect(await screen.findByRole('heading', { name: /我的账号/i })).toBeInTheDocument()
     expect(screen.getAllByText(/normal-user/i).length).toBeGreaterThan(0)
     expect(screen.getAllByText(/普通用户/i).length).toBeGreaterThan(0)
-    expect(screen.getByRole('link', { name: /FormDesk 制单/i })).toHaveAttribute('href', '/formdesk/')
-    expect(screen.getByRole('link', { name: /Stoka 计划/i })).toHaveAttribute('href', '/stoka/')
+    expect(screen.getByRole('link', { name: /FormDesk 制单/i })).toHaveAttribute('href', '/Trada/formdesk/')
+    expect(screen.getByRole('link', { name: /Stoka 计划/i })).toHaveAttribute('href', '/Trada/stoka/')
     expect(screen.getByRole('link', { name: /PassAuth 账号/i })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByRole('heading', { name: /修改密码/i })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /权限管理/i })).not.toBeInTheDocument()
@@ -841,7 +842,7 @@ describe('PassAuth UI', () => {
   })
 
   it('forces temporary-password users to change password before opening a next module', async () => {
-    window.history.replaceState(null, '', '/login?next=/stoka/')
+    window.history.replaceState(null, '', '/Trada/login?next=/Trada/stoka/')
     const temporaryAccount = {
       ...adminAccount,
       id: 'auth-user-operator',
@@ -860,16 +861,16 @@ describe('PassAuth UI', () => {
       const url = String(input)
       const method = init?.method ?? 'GET'
 
-      if (url === '/passauth/api/auth/me' && method === 'GET') {
+      if (url === '/Trada/passauth/api/auth/me' && method === 'GET') {
         return jsonResponse({ account: isAuthenticated ? temporaryAccount : null })
       }
 
-      if (url === '/passauth/api/auth/login' && method === 'POST') {
+      if (url === '/Trada/passauth/api/auth/login' && method === 'POST') {
         isAuthenticated = true
         return jsonResponse({ account: temporaryAccount })
       }
 
-      if (url === '/passauth/api/auth/password' && method === 'POST') {
+      if (url === '/Trada/passauth/api/auth/password' && method === 'POST') {
         isAuthenticated = false
         return jsonResponse({ ok: true })
       }
@@ -895,7 +896,7 @@ describe('PassAuth UI', () => {
     await user.click(screen.getByRole('button', { name: /修改密码/i }))
 
     expect(fetchMock).toHaveBeenCalledWith(
-      '/passauth/api/auth/password',
+      '/Trada/passauth/api/auth/password',
       expect.objectContaining({
         method: 'POST',
         body: JSON.stringify({ currentPassword: 'temporary-password', newPassword: 'permanent-password' }),
@@ -905,17 +906,17 @@ describe('PassAuth UI', () => {
   })
 
   it('submits browser-autofilled login fields that did not trigger React change events', async () => {
-    window.history.replaceState(null, '', '/login?next=/passauth/')
+    window.history.replaceState(null, '', '/Trada/login?next=/Trada/passauth/')
     let isAuthenticated = false
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
       const method = init?.method ?? 'GET'
 
-      if (url === '/passauth/api/auth/me' && method === 'GET') {
+      if (url === '/Trada/passauth/api/auth/me' && method === 'GET') {
         return jsonResponse({ account: isAuthenticated ? adminAccount : null })
       }
 
-      if (url === '/passauth/api/auth/login' && method === 'POST') {
+      if (url === '/Trada/passauth/api/auth/login' && method === 'POST') {
         isAuthenticated = true
         return jsonResponse({ account: adminAccount })
       }
@@ -942,7 +943,7 @@ describe('PassAuth UI', () => {
 
     expect(await screen.findByRole('heading', { name: /我的账号/i })).toBeInTheDocument()
     expect(fetchMock).toHaveBeenCalledWith(
-      '/passauth/api/auth/login',
+      '/Trada/passauth/api/auth/login',
       expect.objectContaining({
         method: 'POST',
         body: JSON.stringify({ username: 'admin', password: 'admin-password' }),
@@ -951,9 +952,9 @@ describe('PassAuth UI', () => {
   })
 
   it('uses the PassAuth API prefix on public PassAuth routes', async () => {
-    window.history.replaceState(null, '', '/passauth/')
+    window.history.replaceState(null, '', '/Trada/passauth/')
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      if (String(input) === '/passauth/api/auth/me') {
+      if (String(input) === '/Trada/passauth/api/auth/me') {
         return jsonResponse({ account: null })
       }
 
@@ -964,13 +965,13 @@ describe('PassAuth UI', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: /^登录$/i })).toBeInTheDocument()
-    expect(fetchMock).toHaveBeenCalledWith('/passauth/api/auth/me', expect.anything())
+    expect(fetchMock).toHaveBeenCalledWith('/Trada/passauth/api/auth/me', expect.anything())
   })
 
   it('uses the PassAuth API prefix when the platform app is opened from the root shell', async () => {
     window.history.replaceState(null, '', '/')
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      if (String(input) === '/passauth/api/auth/me') {
+      if (String(input) === '/Trada/passauth/api/auth/me') {
         return jsonResponse({ account: null })
       }
 
@@ -981,23 +982,24 @@ describe('PassAuth UI', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: /^登录$/i })).toBeInTheDocument()
-    expect(fetchMock).toHaveBeenCalledWith('/passauth/api/auth/me', expect.anything())
+    expect(fetchMock).toHaveBeenCalledWith('/Trada/passauth/api/auth/me', expect.anything())
   })
 
   it('login next path only allows Trada module destinations', () => {
-    expect(safeNextPath('/')).toBe('/')
-    expect(safeNextPath('/formdesk/')).toBe('/formdesk/')
-    expect(safeNextPath('/stoka/?view=inventory')).toBe('/stoka/?view=inventory')
-    expect(safeNextPath('/passauth/')).toBe('/passauth/')
+    expect(safeNextPath('/')).toBeNull()
+    expect(safeNextPath('/Trada/')).toBe('/Trada/')
+    expect(safeNextPath('/Trada/formdesk/')).toBe('/Trada/formdesk/')
+    expect(safeNextPath('/Trada/stoka/?view=inventory')).toBe('/Trada/stoka/?view=inventory')
+    expect(safeNextPath('/Trada/passauth/')).toBe('/Trada/passauth/')
     expect(safeNextPath('https://example.com')).toBeNull()
     expect(safeNextPath('//example.com/path')).toBeNull()
     expect(safeNextPath('/api/auth/logout')).toBeNull()
   })
 
   it('existing authenticated sessions follow the login next target without an intermediate launcher', async () => {
-    window.history.replaceState(null, '', '/login?next=/stoka/')
+    window.history.replaceState(null, '', '/Trada/login?next=/Trada/stoka/')
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      if (String(input) === '/passauth/api/auth/me') {
+      if (String(input) === '/Trada/passauth/api/auth/me') {
         return jsonResponse({
           account: { ...adminAccount, id: 'auth-user-normal', username: 'normal-user', isPlatformAdmin: false },
         })
@@ -1009,16 +1011,16 @@ describe('PassAuth UI', () => {
 
     render(<App />)
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/passauth/api/auth/me', expect.anything()))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/Trada/passauth/api/auth/me', expect.anything()))
     expect(screen.queryByRole('heading', { name: /正在打开 Stoka/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /打开 Stoka/i })).not.toBeInTheDocument()
     expect(fetchMock).not.toHaveBeenCalledWith('/api/passauth/accounts', expect.anything())
   })
 
   it('existing authenticated sessions can return to the Trada root launcher without an intermediate launcher', async () => {
-    window.history.replaceState(null, '', '/login?next=/')
+    window.history.replaceState(null, '', `${TRADA_LOGIN_PATH}?next=${TRADA_PUBLIC_ROOT_PATH}/`)
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      if (String(input) === '/passauth/api/auth/me') {
+      if (String(input) === '/Trada/passauth/api/auth/me') {
         return jsonResponse({
           account: { ...adminAccount, id: 'auth-user-normal', username: 'normal-user', isPlatformAdmin: false },
         })
@@ -1030,7 +1032,7 @@ describe('PassAuth UI', () => {
 
     render(<App />)
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/passauth/api/auth/me', expect.anything()))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/Trada/passauth/api/auth/me', expect.anything()))
     expect(screen.queryByRole('heading', { name: /正在打开 Trada/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /打开 Trada/i })).not.toBeInTheDocument()
   })

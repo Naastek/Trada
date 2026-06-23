@@ -27,7 +27,7 @@ The plan file is treated as task context and is not modified by DR0.
 - `frontend/packages/ui` owns only business-neutral primitives, shell helpers, design tokens, themes and shared auth screens.
 - App-specific business pages and fixtures remain inside each app.
 - Root workspace globs are `frontend/apps/*`, `frontend/packages/*`, `backend/apps/*` and `packages/*`.
-- Frontend API clients use module-prefixed API bases: `/passauth/api`, `/formdesk/api`, `/stoka/api` and `/seal/api`.
+- Frontend API clients use Trada-prefixed module API bases: `/Trada/passauth/api`, `/Trada/formdesk/api`, `/Trada/stoka/api` and `/Trada/seal/api`.
 - Allowed UI themes remain `sage`, `blue` and `mono`; shared sidebar widths remain `184px` and `72px`.
 
 ## Baseline Checks

@@ -22,6 +22,7 @@ import {
   X,
 } from 'lucide-react'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
+import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { ContentRefreshTransition } from '@trada/ui/motion'
 import {
   DEFAULT_THEME_MODE,
@@ -4206,7 +4207,7 @@ export default function App() {
             <h2>登录已过期</h2>
             <p className="summary-copy">超过 30 分钟没有操作，账号已自动退出。请重新登录后继续使用。</p>
             <div className="form-actions">
-              <ButtonLink variant="primary" href="/login?next=/formdesk/">重新登录</ButtonLink>
+              <ButtonLink variant="primary" href={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.formdesk}`}>重新登录</ButtonLink>
             </div>
           </section>
         </div>

@@ -9,6 +9,7 @@ import type {
   StokaRolePermissionSet,
 } from './api'
 import type { ModuleKey } from '@trada/shared/moduleAccess'
+import { TRADA_API_BASE_PATHS, TRADA_DEPLOY_BASE_PATHS } from '@trada/shared/runtimeTopology'
 
 type DesignModeEnv = {
   DEV?: boolean
@@ -209,8 +210,19 @@ function jsonResponse(body: unknown, status = 200) {
 function requestPath(input: RequestInfo | URL) {
   const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
   const url = new URL(raw, 'http://127.0.0.1')
+  const pathname = normalizeApiPathname(url.pathname)
 
-  return `${url.pathname}${url.search}`.replace(/^\/passauth\/api(?=\/)/, '/api')
+  return `${pathname}${url.search}`
+}
+
+function normalizeApiPathname(pathname: string) {
+  return [TRADA_API_BASE_PATHS.passauth, '/passauth/api'].reduce((currentPathname, prefix) => {
+    if (currentPathname === prefix) {
+      return '/api'
+    }
+
+    return currentPathname.startsWith(`${prefix}/`) ? `/api${currentPathname.slice(prefix.length)}` : currentPathname
+  }, pathname)
 }
 
 function accountById(accountId: string | undefined): AccountWithGrants {
@@ -316,7 +328,7 @@ export function createPlatformDesignModeFetch(): typeof fetch {
           actorAccountId: adminAccount.id,
           targetAccountId: account.id,
           moduleKey: 'formdesk',
-          launchUrl: '/formdesk/?debug=design',
+          launchUrl: `${TRADA_DEPLOY_BASE_PATHS.formdesk}?debug=design`,
           expiresAt: now,
         },
       })

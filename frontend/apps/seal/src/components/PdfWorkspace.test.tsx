@@ -67,7 +67,7 @@ function renderWorkspace(
     <PdfWorkspace
       assets={assets}
       layers={[stampLayer]}
-      pdfUrl="/seal/api/cases/case-1/pdf"
+      pdfUrl="/Trada/seal/api/cases/case-1/pdf"
       selectedLayer={stampLayer}
       selectedLayerId={stampLayer.id}
       selectedLayerWidth={40}

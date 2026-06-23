@@ -68,7 +68,7 @@ npm run dev:seal
 - 前端：http://127.0.0.1:5177
 - 后端：http://127.0.0.1:8792
 
-`frontend/apps/platform/static/` 保留线上根地址到统一登录页的静态跳转壳层；PassAuth 登录、账号中心和模块授权管理分别位于 `frontend/apps/platform/src/` 与 `backend/apps/platform/server/`。
+`frontend/apps/platform/static/` 保留线上 `/Trada/` 到统一登录页的静态跳转壳层；PassAuth 登录、账号中心和模块授权管理分别位于 `frontend/apps/platform/src/` 与 `backend/apps/platform/server/`。
 
 ## 常用命令
 
@@ -146,6 +146,8 @@ npm run build
 ```
 
 不要把 SSH 密码、私钥、服务器地址细节或生产凭据复制到 README、应用目录或提交记录里。
+
+线上 Trada 公开入口统一位于 `/Trada/` 下，例如 `/Trada/login`、`/Trada/formdesk/`、`/Trada/stoka/`、`/Trada/seal/` 和 `/Trada/*/api/*`，避免和同服务器其它项目冲突。
 
 同一台服务器上预留给 HWSC 微信小程序后端的 `/hwsc/`、`/hwsc/api/*` 和本机 `127.0.0.1:3101` 不属于 Trada。Trada 部署、Nginx 改动和新模块规划不得复用或改写这些入口；完整部署索引见本地 `.private/ops/server-access.md`，小程序侧说明见 `/Users/junyu/WeChatProjects/hwsc/README.md`。
 

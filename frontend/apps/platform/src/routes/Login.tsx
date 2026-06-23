@@ -5,6 +5,7 @@ import { Button } from '@trada/ui/controls'
 import { getCurrentAccount, login, type CurrentAccount } from '../api'
 import {
   DEFAULT_LOGIN_DESTINATION_PATH,
+  isPassAuthNextPath,
   loginDefaultDestinationPath,
   loginDestinationsForNextPath,
   loginDestinationLaunchUrl,
@@ -56,7 +57,7 @@ export function Login({ onAuthenticated }: LoginProps) {
 
       const nextPath = safeNextPath(String(formData.get('destination') ?? '')) ?? DEFAULT_LOGIN_DESTINATION_PATH
 
-      if (nextPath.startsWith('/passauth') || nextPath.startsWith('/account-center')) {
+      if (isPassAuthNextPath(nextPath)) {
         onAuthenticated(response.account)
         return
       }

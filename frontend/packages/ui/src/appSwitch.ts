@@ -1,3 +1,5 @@
+import { TRADA_DEPLOY_BASE_PATHS } from '@trada/shared/runtimeTopology'
+
 export type TradaAppKey = 'formdesk' | 'stoka' | 'seal' | 'passauth'
 
 export type TradaAppSwitchOption = {
@@ -8,10 +10,10 @@ export type TradaAppSwitchOption = {
 }
 
 export const TRADA_APP_SWITCH_OPTIONS: readonly TradaAppSwitchOption[] = [
-  { key: 'formdesk', href: '/formdesk/', label: 'FormDesk', description: '制单' },
-  { key: 'stoka', href: '/stoka/', label: 'Stoka', description: '计划' },
-  { key: 'seal', href: '/seal/', label: 'Seal', description: '用印' },
-  { key: 'passauth', href: '/passauth/', label: 'PassAuth', description: '账号' },
+  { key: 'formdesk', href: TRADA_DEPLOY_BASE_PATHS.formdesk, label: 'FormDesk', description: '制单' },
+  { key: 'stoka', href: TRADA_DEPLOY_BASE_PATHS.stoka, label: 'Stoka', description: '计划' },
+  { key: 'seal', href: TRADA_DEPLOY_BASE_PATHS.seal, label: 'Seal', description: '用印' },
+  { key: 'passauth', href: TRADA_DEPLOY_BASE_PATHS.passauth, label: 'PassAuth', description: '账号' },
 ]
 
 export function appSwitchOptionsFor(currentApp: TradaAppKey) {

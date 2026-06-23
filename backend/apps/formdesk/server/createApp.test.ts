@@ -342,7 +342,7 @@ describe('createApp', () => {
 
     expect(exit.body).toEqual({ ok: true })
     expect(String(exit.headers['set-cookie'])).toContain('passauth_debug_formdesk=;')
-    expect(String(exit.headers['set-cookie'])).toContain('Path=/formdesk')
+    expect(String(exit.headers['set-cookie'])).toContain('Path=/Trada/formdesk')
   })
 
   it('required platform auth mode retires local account lifecycle while keeping own signature editable', async () => {

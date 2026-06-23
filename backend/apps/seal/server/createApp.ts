@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, extname } from 'node:path'
 
@@ -98,8 +99,17 @@ function layersFromPayload(payload: unknown): SealLayer[] {
   })
 }
 
+function constantTimeEqual(left: string, right: string): boolean {
+  const leftBuffer = Buffer.from(left)
+  const rightBuffer = Buffer.from(right)
+
+  return leftBuffer.length === rightBuffer.length && timingSafeEqual(leftBuffer, rightBuffer)
+}
+
 function requireInternalToken(request: express.Request, token: string) {
-  if (!token || request.get('x-trada-internal-token') !== token) {
+  const provided = request.get('x-trada-internal-token') ?? ''
+
+  if (!token || !constantTimeEqual(provided, token)) {
     throw new HttpError(401, '内部接口认证失败')
   }
 }

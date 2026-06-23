@@ -2,8 +2,12 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  TRADA_ACCOUNT_CENTER_PATH,
+  TRADA_API_BASE_PATHS,
   TRADA_DEPLOY_BASE_PATHS,
+  TRADA_LOGIN_PATH,
   TRADA_LOCAL_PORTS,
+  TRADA_PUBLIC_ROOT_PATH,
   defaultModuleInternalBaseUrl,
   defaultViteApiProxyTarget,
 } from '@trada/shared/runtimeTopology'
@@ -17,11 +21,20 @@ describe('runtime topology defaults', () => {
       seal: 8792,
       passauth: 5176,
     })
+    expect(TRADA_PUBLIC_ROOT_PATH).toBe('/Trada')
+    expect(TRADA_LOGIN_PATH).toBe('/Trada/login')
+    expect(TRADA_ACCOUNT_CENTER_PATH).toBe('/Trada/account-center')
     expect(TRADA_DEPLOY_BASE_PATHS).toEqual({
-      formdesk: '/formdesk/',
-      stoka: '/stoka/',
-      seal: '/seal/',
-      passauth: '/passauth/',
+      formdesk: '/Trada/formdesk/',
+      stoka: '/Trada/stoka/',
+      seal: '/Trada/seal/',
+      passauth: '/Trada/passauth/',
+    })
+    expect(TRADA_API_BASE_PATHS).toEqual({
+      formdesk: '/Trada/formdesk/api',
+      stoka: '/Trada/stoka/api',
+      seal: '/Trada/seal/api',
+      passauth: '/Trada/passauth/api',
     })
     expect(defaultViteApiProxyTarget('formdesk')).toBe('http://127.0.0.1:8791')
     expect(defaultViteApiProxyTarget('stoka')).toBe('http://127.0.0.1:3000')
@@ -35,6 +48,7 @@ describe('runtime topology defaults', () => {
   it('uses shared topology defaults for PassAuth module internal URLs', () => {
     const config = loadPlatformConfig({}, '/tmp/trada')
 
+    expect(config.sessionCookiePath).toBe('/')
     expect(config.formdeskInternalBaseUrl).toBe(defaultModuleInternalBaseUrl('formdesk'))
     expect(config.stokaInternalBaseUrl).toBe(defaultModuleInternalBaseUrl('stoka'))
     expect(config.sealInternalBaseUrl).toBe(defaultModuleInternalBaseUrl('seal'))

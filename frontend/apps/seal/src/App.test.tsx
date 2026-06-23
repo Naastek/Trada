@@ -23,6 +23,7 @@ vi.mock('./components/PdfWorkspace', () => ({
 
 vi.mock('@trada/ui/authScreens', async () => {
   const actual = await vi.importActual<typeof import('@trada/ui/authScreens')>('@trada/ui/authScreens')
+  const topology = await vi.importActual<typeof import('@trada/shared/runtimeTopology')>('@trada/shared/runtimeTopology')
 
   return {
     ...actual,
@@ -34,7 +35,7 @@ vi.mock('@trada/ui/authScreens', async () => {
             <h1 id="passauth-login-title">PassAuth 登录</h1>
           </div>
           <p className="summary-copy">正在打开统一账号入口。</p>
-          <a href={`/login?next=/${module}/`}>使用 PassAuth 登录</a>
+          <a href={`${topology.TRADA_LOGIN_PATH}?next=${topology.TRADA_DEPLOY_BASE_PATHS[module]}`}>使用 PassAuth 登录</a>
         </section>
       </main>
     ),
@@ -208,7 +209,7 @@ describe('Seal workspace', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: 'PassAuth 登录' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '使用 PassAuth 登录' })).toHaveAttribute('href', '/login?next=/seal/')
+    expect(screen.getByRole('link', { name: '使用 PassAuth 登录' })).toHaveAttribute('href', '/Trada/login?next=/Trada/seal/')
     expect(screen.queryByRole('heading', { name: 'Seal 无法打开' })).not.toBeInTheDocument()
   })
 
@@ -238,7 +239,7 @@ describe('Seal workspace', () => {
     expect(within(proofDropzone).getByRole('button', { name: '打开 OA 审批截图选择器' })).toBeInTheDocument()
     expect(within(proofDropzone).queryByText('选择 OA 审批截图')).not.toBeInTheDocument()
     const preview = within(proofDropzone).getByRole('img', { name: 'OA 审批截图预览' })
-    expect(preview).toHaveAttribute('src', '/seal/api/cases/case-1/approval-proof?v=2026-06-18T00%3A00%3A00.000Z')
+    expect(preview).toHaveAttribute('src', '/Trada/seal/api/cases/case-1/approval-proof?v=2026-06-18T00%3A00%3A00.000Z')
     expect(proofDropzone).toHaveTextContent('SV18.png')
   })
 
@@ -312,16 +313,16 @@ describe('Seal workspace', () => {
       target: { files: [new File(['%PDF-1.4'], 'contract.pdf', { type: 'application/pdf' })] },
     })
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/seal/api/cases', expect.objectContaining({ method: 'POST' })))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/Trada/seal/api/cases', expect.objectContaining({ method: 'POST' })))
     expect(fetchMock).toHaveBeenCalledWith(
-      '/seal/api/cases',
+      '/Trada/seal/api/cases',
       expect.objectContaining({
         body: JSON.stringify({ title: '未命名用印草稿', sealReason: '待填写用印事由' }),
       }),
     )
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
-        '/seal/api/cases/case-created-from-upload/source-file',
+        '/Trada/seal/api/cases/case-created-from-upload/source-file',
         expect.objectContaining({ method: 'POST', body: expect.any(FormData) }),
       ),
     )
@@ -378,7 +379,7 @@ describe('Seal workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: '保存草稿并离开' }))
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
-        '/seal/api/cases/case-1/layers',
+        '/Trada/seal/api/cases/case-1/layers',
         expect.objectContaining({ method: 'PUT', body: JSON.stringify({ layers: bootstrap.cases[0].layers }) }),
       ),
     )
@@ -437,7 +438,7 @@ describe('Seal workspace', () => {
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
-        '/seal/api/cases/case-1/source-file',
+        '/Trada/seal/api/cases/case-1/source-file',
         expect.objectContaining({ method: 'DELETE' }),
       ),
     )
@@ -446,7 +447,7 @@ describe('Seal workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: '删除 OA 审批截图' }))
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
-        '/seal/api/cases/case-1/approval-proof',
+        '/Trada/seal/api/cases/case-1/approval-proof',
         expect.objectContaining({ method: 'DELETE' }),
       ),
     )
@@ -524,7 +525,7 @@ describe('Seal workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: '保存名称' }))
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
-        '/seal/api/asset-folders/folder-wanhui',
+        '/Trada/seal/api/asset-folders/folder-wanhui',
         expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ name: '恒伟实创' }) }),
       ),
     )
@@ -535,7 +536,7 @@ describe('Seal workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: '创建文件夹' }))
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
-        '/seal/api/asset-folders',
+        '/Trada/seal/api/asset-folders',
         expect.objectContaining({ method: 'POST', body: JSON.stringify({ name: '亚太公司' }) }),
       ),
     )
@@ -550,7 +551,7 @@ describe('Seal workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: '保存印章' }))
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
-        '/seal/api/assets',
+        '/Trada/seal/api/assets',
         expect.objectContaining({ method: 'POST', body: expect.any(FormData) }),
       ),
     )
@@ -566,7 +567,7 @@ describe('Seal workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
-        '/seal/api/assets/asset-version-stamp',
+        '/Trada/seal/api/assets/asset-version-stamp',
         expect.objectContaining({
           method: 'PATCH',
           body: JSON.stringify({ folderId: 'folder-yatai', name: '合同专用章' }),
@@ -578,7 +579,7 @@ describe('Seal workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: '删除 合同专用章' }))
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
-        '/seal/api/assets/asset-version-stamp',
+        '/Trada/seal/api/assets/asset-version-stamp',
         expect.objectContaining({ method: 'DELETE' }),
       ),
     )
@@ -623,7 +624,7 @@ describe('Seal workspace', () => {
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
-        '/seal/api/assets/asset-version-stamp',
+        '/Trada/seal/api/assets/asset-version-stamp',
         expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ folderId: 'folder-wanhui', name: '合同章 A' }) }),
       ),
     )
@@ -644,7 +645,7 @@ describe('Seal workspace', () => {
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
-        '/seal/api/assets/asset-version-stamp/replacement',
+        '/Trada/seal/api/assets/asset-version-stamp/replacement',
         expect.objectContaining({ method: 'POST', body: expect.any(FormData) }),
       ),
     )

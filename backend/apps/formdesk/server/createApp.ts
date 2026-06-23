@@ -8,6 +8,7 @@ import {
   type PlatformAuthMode,
   type VerifyPlatformModuleAccess,
 } from '@trada/shared/moduleAccess'
+import { TRADA_DEPLOY_BASE_PATHS, withoutTrailingSlash } from '@trada/shared/runtimeTopology'
 import { resolveDocument } from '../shared/documentResolver.js'
 import { applyAutomaticSigningLayers } from '../shared/signingLayers.js'
 import type {
@@ -416,7 +417,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       httpOnly: true,
       sameSite: 'lax',
       secure: secureSessionCookie,
-      path: '/formdesk',
+      path: withoutTrailingSlash(TRADA_DEPLOY_BASE_PATHS.formdesk),
     })
     response.json({ ok: true })
   })

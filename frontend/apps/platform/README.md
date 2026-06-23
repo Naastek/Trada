@@ -17,7 +17,7 @@ npm --workspace ./frontend/apps/platform run dev
 前端只读取 `VITE_*` 公开变量。不要把服务端 secret 写入前端环境文件。
 
 ```bash
-VITE_API_BASE_PATH=/passauth/api npm --workspace ./frontend/apps/platform run build
+VITE_API_BASE_PATH=/Trada/passauth/api npm --workspace ./frontend/apps/platform run build
 ```
 
 详细规则见：

@@ -44,9 +44,9 @@ Trada 是 FormDesk、Stoka、Seal 和 PassAuth 共享 platform/auth host 的统�
 
 ## 认证和账号中心
 
-- 当前共享路由为 `/login`、`/formdesk`、`/stoka`、`/seal`、`/account-center`、`/passauth/api/auth/*`、`/passauth/api/passauth/*`、`/formdesk/api/*`、`/stoka/api/*`、`/seal/api/*`。
+- 当前 Trada 共享路由统一位于 `/Trada/` 前缀下：`/Trada/login`、`/Trada/formdesk`、`/Trada/stoka`、`/Trada/seal`、`/Trada/account-center`、`/Trada/passauth/api/auth/*`、`/Trada/passauth/api/passauth/*`、`/Trada/formdesk/api/*`、`/Trada/stoka/api/*`、`/Trada/seal/api/*`。
 - `https://111.231.23.215/hwsc/`、`/hwsc/api/*` 和服务器本机 `127.0.0.1:3101` 预留给 HWSC 微信小程序后端，不属于 Trada。Trada 代码、部署脚本、Nginx 改动和新模块规划不得复用、删除或改写这些地址/端口。
-- 根 `/api/*` 兼容路由已退役，不能作为兼容入口、新模块或新接口默认入口；旧写法 `/api/auth/*`、`/api/formdesk/*`、`/api/stoka/*`、`/api/seal/*` 不是当前部署事实。
+- 根 `/api/*` 兼容路由已退役，不能作为兼容入口、新模块或新接口默认入口；旧写法 `/api/auth/*`、`/api/formdesk/*`、`/api/stoka/*`、`/api/seal/*` 不是当前部署事实。旧的站点根 Trada 路由 `/login`、`/formdesk`、`/stoka`、`/seal`、`/account-center`、`/passauth/api/*`、`/formdesk/api/*`、`/stoka/api/*`、`/seal/api/*` 也不是当前部署事实，避免和同服务器其它项目冲突。
 - 账号中心直接管理共享账号用户名、显示名、账号类型、账号状态、密码修改或重置、模块访问授权，以及必要的创建/更新时间。
 - 账号中心可以通过模块内部 API 管理 FormDesk 客户权限和 Stoka 角色/业务权限，但不能管理 FormDesk 电话、签章，不能管理 Seal 印章库、签名库、用印记录或归档，也不能把 Stoka/Seal 备份权限、操作日志权限或业务权限持久化到 platform/auth。
 - 共享 session 只保存最小认证信息，例如 `authUserId`。不要把模块业务权限塞进共享 session。
@@ -109,6 +109,50 @@ npm run db:seed
 - PassAuth、FormDesk、Stoka 和新软件的 UI 壳层、侧栏、主题、权限展示必须遵循 `docs/ui/trada-ui-design-system.md`。
 - 后端改动要明确输入校验、错误返回、会话权限和数据持久化边界。
 - 文档要写当前真实状态；不确定的规划内容标明是未来目标。
+
+## 工程与数据安全硬约束
+
+下列规则适用于所有应用，违反会直接造成数据损坏、越权或上线事故，改动前后必须遵守：
+
+### 数据库迁移与 seed
+
+- 迁移默认只做加列、加表、加索引、加约束。删除列/表、`delete`、`truncate`、重写历史数据的迁移属于例外，必须：只针对可重算的派生数据或已确认退役的字段；一次性、可重复执行安全（`if exists` / `on conflict`）；并在 PR 说明影响范围。严禁默认删除客户、产品、仓库、单据、库存、发运、计划、签章、用印、合同、归档等原始业务数据。
+- seed 只能补齐“缺失的基础数据”，对已存在的数据必须 `on conflict ... do nothing` 或显式跳过。严禁在 seed 里覆盖用户维护的值。特别注意：Stoka 容器在每次启动都会重跑 `db:migrate` + `db:seed`（见 `backend/apps/stoka/Dockerfile`），所以任何 seed 写入对“已有数据”都必须是幂等且非破坏的。`parameters` 等运行时可调配置在 seed 里只能刷新 `label`/`category` 元数据，绝不能回写 `value_json`。
+- 新增 seed/迁移要补回归测试，验证“再次运行不覆盖用户改动”和“缺失数据会被补齐”。
+
+### 备份与恢复
+
+- Stoka（Postgres）逻辑备份必须在单个 `repeatable read` 快照事务内读取所有表，保证跨表一致；恢复必须在事务内先建 pre-restore 备份、再覆盖，并要求确认文本。
+- FormDesk / Seal / PassAuth（SQLite）在线备份必须使用 SQLite 在线备份接口（如 `.backup` / `db.backup()`），不得在运行期直接复制主 `.sqlite` 文件——WAL 模式下裸复制会得到不一致或损坏的副本。备份要校验（大小/checksum）并可恢复。
+
+### 后端校验、权限与事务
+
+- 所有财务、成本、报价、利润、提成、业绩、库存、计划、月结/锁账相关写入必须在后端强制校验（金额/数量/日期/枚举/ID/非空/非负/上限），并在涉及多表或多步时使用事务，失败回滚不留半写入。
+- 一旦引入月结/锁账（lock）机制，锁定期间的历史数据写入必须在后端拒绝，不能只靠前端隐藏入口。
+- RBAC 必须在服务端强制，读写权限分离；前端隐藏按钮不等于受保护，对应 API 必须独立鉴权和越权（IDOR）校验。
+
+### 敏感字段与审计
+
+- 成本、价格、利润、提成、密码、token、密钥不得出现在普通 API 响应、写入响应、导出文件或审计日志明文中。审计日志记录“谁、何时、做了什么、对象 ID”，不记录敏感值本身。
+- 失败登录要可审计、可限流；不要在错误信息里暴露账号是否存在等过多细节。
+
+### 前端与令牌
+
+- 会话令牌只走 httpOnly cookie，不得持久化到 `localStorage` / `sessionStorage`。前端缓存（主题、视图、bootstrap 缓存等）不得写入令牌或越权业务数据，并要按用户隔离（如带 userId/etag）。
+- 前端不得“假成功”：API 报错必须如实反馈，不得吞掉错误后展示成功。
+- 动态公式/表达式不得用 `eval` / `new Function` 执行任意 JS；富文本/HTML 注入点（`dangerouslySetInnerHTML`、`innerHTML`）要严格规避或转义。
+
+### 生产配置与部署
+
+- 生产/预发必须拒绝默认、占位、弱密钥（session secret、internal token、bridge secret、初始管理员密码等）。各应用的 `env`/`runtimeConfig` 已有生产守卫，新增密钥要补同样的守卫。
+- 生产会话 cookie 必须 `Secure`（TLS 边缘 + `trust proxy`）；新应用接入反代时同步确认。
+- 安全响应头（`X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`、HSTS）在 Nginx 边缘统一下发；注意 Nginx `add_header` 不跨层合并，凡是自带 `add_header` 的 location 需自行重复安全头（见 `docs/ops/nginx-trada-dual-app.conf` 与其测试）。
+- 升级 Docker / Node / 依赖后必须同步验证构建与运行（`build` + `test` + 容器 `compose config`/启动）。
+
+### 验证与回归
+
+- 每次改动按范围运行项目规定的 typecheck/test/build/lint（单应用在应用目录，跨应用在根目录）。
+- Critical / High / Medium 级别的修复必须带可重复的回归测试，证明问题被锁定。
 
 ## 安全和私密信息
 

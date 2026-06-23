@@ -125,6 +125,51 @@ describe('seed data', () => {
     expect(warehouse.rows[0].warehouse_name).toBe('用户修改大仓')
   })
 
+  it('does not overwrite admin-tuned parameter values when seed runs again', async () => {
+    const pool = await createTestPool()
+
+    // Operator tunes calculation-driving parameters through the parameters UI.
+    await pool.query("update parameters set value_json = '15' where key = 'safety_stock_ratio'")
+    await pool.query("update parameters set value_json = '200' where key = 'planning_buffer_pct'")
+    await pool.query("update parameters set value_json = '21' where key = 'alert_runway_warning_days'")
+
+    // The production container re-runs the seed on every start.
+    await seedDatabase(pool)
+
+    const tuned = await pool.query<{ key: string; value_json: unknown; label: string }>(
+      `select key, value_json, label from parameters
+       where key in ('safety_stock_ratio', 'planning_buffer_pct', 'alert_runway_warning_days')
+       order by key`,
+    )
+    const byKey = Object.fromEntries(tuned.rows.map((row) => [row.key, row]))
+
+    expect(Number(byKey.safety_stock_ratio.value_json)).toBe(15)
+    expect(Number(byKey.planning_buffer_pct.value_json)).toBe(200)
+    expect(Number(byKey.alert_runway_warning_days.value_json)).toBe(21)
+    // Cosmetic metadata still tracks the seed defaults.
+    expect(byKey.safety_stock_ratio.label).toBe('默认安全库存比例')
+  })
+
+  it('re-inserts a missing default parameter on a later seed run without touching tuned values', async () => {
+    const pool = await createTestPool()
+
+    await pool.query("update parameters set value_json = '15' where key = 'safety_stock_ratio'")
+    await pool.query("delete from parameters where key = 'customs_days'")
+
+    await seedDatabase(pool)
+
+    const reinserted = await pool.query<{ value_json: unknown }>(
+      "select value_json from parameters where key = 'customs_days'",
+    )
+    const preserved = await pool.query<{ value_json: unknown }>(
+      "select value_json from parameters where key = 'safety_stock_ratio'",
+    )
+
+    expect(reinserted.rowCount).toBe(1)
+    expect(Number(reinserted.rows[0].value_json)).toBe(7)
+    expect(Number(preserved.rows[0].value_json)).toBe(15)
+  })
+
   it('does not recreate deleted seeded bindings or split templates when seed runs again', async () => {
     const pool = await createTestPool()
 

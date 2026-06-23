@@ -20,7 +20,7 @@ describe('FormDesk API client', () => {
     ).resolves.toEqual({ ok: true })
 
     expect(fetchMock).toHaveBeenCalledWith(
-      '/formdesk/api/example',
+      '/Trada/formdesk/api/example',
       expect.objectContaining({
         body: '{"name":"FormDesk"}',
         credentials: 'include',

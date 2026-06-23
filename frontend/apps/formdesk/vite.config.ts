@@ -16,6 +16,11 @@ export default defineConfig({
   },
   server: {
     proxy: {
+      '/Trada/formdesk/api': {
+        target: apiProxyTarget,
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/Trada\/formdesk\/api/, '/api'),
+      },
       '/formdesk/api': {
         target: apiProxyTarget,
         changeOrigin: true,

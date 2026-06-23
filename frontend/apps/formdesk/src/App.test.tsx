@@ -560,9 +560,9 @@ describe('App', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
 
-    expect(screen.getByRole('menuitem', { name: 'FormDesk 制单' })).toHaveAttribute('href', '/formdesk/')
-    expect(screen.getByRole('menuitem', { name: 'Stoka 计划' })).toHaveAttribute('href', '/stoka/')
-    expect(screen.getByRole('menuitem', { name: 'PassAuth 账号' })).toHaveAttribute('href', '/passauth/')
+    expect(screen.getByRole('menuitem', { name: 'FormDesk 制单' })).toHaveAttribute('href', '/Trada/formdesk/')
+    expect(screen.getByRole('menuitem', { name: 'Stoka 计划' })).toHaveAttribute('href', '/Trada/stoka/')
+    expect(screen.getByRole('menuitem', { name: 'PassAuth 账号' })).toHaveAttribute('href', '/Trada/passauth/')
   })
 
   it('shows the session expired dialog with a relogin link when a request returns 401', async () => {
@@ -578,7 +578,7 @@ describe('App', () => {
 
     const dialog = await screen.findByRole('dialog', { name: '登录已过期' })
     expect(within(dialog).getByText('登录已过期')).toBeInTheDocument()
-    expect(within(dialog).getByRole('link', { name: '重新登录' })).toHaveAttribute('href', '/login?next=/formdesk/')
+    expect(within(dialog).getByRole('link', { name: '重新登录' })).toHaveAttribute('href', '/Trada/login?next=/Trada/formdesk/')
   })
 
   it('keeps the shared session alive only after user activity', async () => {
@@ -616,10 +616,10 @@ describe('App', () => {
     await userEvent.click(screen.getByRole('button', { name: '退出登录' }))
 
     expect(await screen.findByRole('heading', { name: 'PassAuth 登录' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '使用 PassAuth 登录' })).toHaveAttribute('href', '/login?next=/formdesk/')
+    expect(screen.getByRole('link', { name: '使用 PassAuth 登录' })).toHaveAttribute('href', '/Trada/login?next=/Trada/formdesk/')
     expect(window.sessionStorage.getItem('formdesk:bootstrap-cache')).toBeNull()
     expect(fetch).toHaveBeenCalledWith(
-      '/passauth/api/auth/logout',
+      '/Trada/passauth/api/auth/logout',
       expect.objectContaining({ credentials: 'include', method: 'POST' }),
     )
   })
@@ -701,10 +701,10 @@ describe('App', () => {
     )
 
     expect(await screen.findByRole('heading', { name: 'PassAuth 登录' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '使用 PassAuth 登录' })).toHaveAttribute('href', '/login?next=/formdesk/')
+    expect(screen.getByRole('link', { name: '使用 PassAuth 登录' })).toHaveAttribute('href', '/Trada/login?next=/Trada/formdesk/')
     expect(screen.queryByRole('button', { name: '登录' })).not.toBeInTheDocument()
     expect(urls.some((url) => url.endsWith('/api/auth/login'))).toBe(false)
-    expect(urls.some((url) => url.endsWith('/stoka/api/auth/login'))).toBe(false)
+    expect(urls.some((url) => url.endsWith('/Trada/stoka/api/auth/login'))).toBe(false)
   })
 
   it('shows access denied instead of redirecting when PassAuth denies FormDesk access', async () => {
@@ -1244,7 +1244,7 @@ describe('App', () => {
     await userEvent.click(within(tastientRow!).getByLabelText('李子钊'))
 
     expect(fetchMock).toHaveBeenCalledWith(
-      '/formdesk/api/customer-assignments/customer-tastient',
+      '/Trada/formdesk/api/customer-assignments/customer-tastient',
       expect.objectContaining({
         method: 'PUT',
         body: JSON.stringify({ userIds: ['user-jessie', 'user-lizizhao'] }),
@@ -1383,14 +1383,14 @@ describe('App', () => {
     await userEvent.click(screen.getByRole('button', { name: '保存签章' }))
 
     expect(fetch).toHaveBeenCalledWith(
-      '/formdesk/api/signing-presets/preset-stamp',
+      '/Trada/formdesk/api/signing-presets/preset-stamp',
       expect.objectContaining({
         method: 'PUT',
         body: expect.stringContaining('"name":"默认图章新版"'),
       }),
     )
     expect(fetch).toHaveBeenCalledWith(
-      '/formdesk/api/signing-presets/preset-stamp',
+      '/Trada/formdesk/api/signing-presets/preset-stamp',
       expect.objectContaining({
         body: expect.stringContaining('"width":280'),
       }),
@@ -1738,7 +1738,7 @@ describe('App', () => {
     await userEvent.click(screen.getByRole('button', { name: '保存修改' }))
 
     expect(fetchMock).toHaveBeenCalledWith(
-      '/formdesk/api/master-data/warehouses/warehouse-xuzhou',
+      '/Trada/formdesk/api/master-data/warehouses/warehouse-xuzhou',
       expect.objectContaining({
         method: 'PUT',
         body: expect.stringContaining('19999999999'),
@@ -1754,7 +1754,7 @@ describe('App', () => {
     await userEvent.click(screen.getByRole('button', { name: '保存修改' }))
 
     expect(fetchMock).toHaveBeenCalledWith(
-      '/formdesk/api/master-data/customers/customer-tastient',
+      '/Trada/formdesk/api/master-data/customers/customer-tastient',
       expect.objectContaining({
         method: 'PUT',
         body: expect.stringContaining('塔斯汀新'),
@@ -1811,18 +1811,18 @@ describe('App', () => {
     const contractInput = screen.getByLabelText('快速填写-上游采购合同编号')
     await userEvent.type(contractInput, 'UP-2026-NEW')
 
-    expect(fetchMock.mock.calls.some((call) => call[0] === '/formdesk/api/master-data/contracts')).toBe(false)
+    expect(fetchMock.mock.calls.some((call) => call[0] === '/Trada/formdesk/api/master-data/contracts')).toBe(false)
 
     await userEvent.tab()
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
-        '/formdesk/api/master-data/contracts',
+        '/Trada/formdesk/api/master-data/contracts',
         expect.objectContaining({ method: 'POST' }),
       )
     })
 
-    const createContractCall = fetchMock.mock.calls.find((call) => call[0] === '/formdesk/api/master-data/contracts')
+    const createContractCall = fetchMock.mock.calls.find((call) => call[0] === '/Trada/formdesk/api/master-data/contracts')
     expect(JSON.parse(String(createContractCall?.[1]?.body))).toMatchObject({
       customerId: 'customer-tastient',
       contractNumber: 'UP-2026-NEW',
@@ -1991,7 +1991,7 @@ describe('App', () => {
 
     await waitFor(() => {
       expect(fetch).toHaveBeenCalledWith(
-        '/formdesk/api/document-export/pdf/delivery',
+        '/Trada/formdesk/api/document-export/pdf/delivery',
         expect.objectContaining({ method: 'POST' }),
       )
     })
@@ -2360,13 +2360,13 @@ describe('App', () => {
     await userEvent.click(screen.getByRole('button', { name: '保存签名' }))
 
     expect(fetchMock).toHaveBeenCalledWith(
-      '/formdesk/api/account/signature',
+      '/Trada/formdesk/api/account/signature',
       expect.objectContaining({
         method: 'PUT',
         body: JSON.stringify({ signatureImage: '' }),
       }),
     )
-    expect(fetchMock).not.toHaveBeenCalledWith('/formdesk/api/users', expect.anything())
+    expect(fetchMock).not.toHaveBeenCalledWith('/Trada/formdesk/api/users', expect.anything())
   })
 
   it('lets non-admin users view their own FormDesk profile without account management controls', async () => {

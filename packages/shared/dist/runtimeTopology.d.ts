@@ -6,12 +6,22 @@ export declare const TRADA_LOCAL_PORTS: {
     readonly seal: 8792;
     readonly passauth: 5176;
 };
+export declare const TRADA_PUBLIC_ROOT_PATH = "/Trada";
+export declare const TRADA_LOGIN_PATH = "/Trada/login";
+export declare const TRADA_ACCOUNT_CENTER_PATH = "/Trada/account-center";
 export declare const TRADA_DEPLOY_BASE_PATHS: {
-    readonly formdesk: "/formdesk/";
-    readonly stoka: "/stoka/";
-    readonly seal: "/seal/";
-    readonly passauth: "/passauth/";
+    readonly formdesk: "/Trada/formdesk/";
+    readonly stoka: "/Trada/stoka/";
+    readonly seal: "/Trada/seal/";
+    readonly passauth: "/Trada/passauth/";
 };
+export declare const TRADA_API_BASE_PATHS: {
+    readonly formdesk: "/Trada/formdesk/api";
+    readonly stoka: "/Trada/stoka/api";
+    readonly seal: "/Trada/seal/api";
+    readonly passauth: "/Trada/passauth/api";
+};
+export declare function withoutTrailingSlash(path: string): string;
 export declare const TRADA_INTERNAL_PLATFORM_PATH = "/internal/platform";
 export declare function localHttpOrigin(port: number): string;
 export declare function defaultViteApiProxyTarget(appKey: RuntimeAppKey): string;

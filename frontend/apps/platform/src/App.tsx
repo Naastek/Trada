@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react'
 import type { ModuleKey } from '@trada/shared/moduleAccess'
+import { TRADA_DEPLOY_BASE_PATHS } from '@trada/shared/runtimeTopology'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { Button, IconButton } from '@trada/ui/controls'
 import { ContentRefreshTransition } from '@trada/ui/motion'
@@ -36,9 +37,9 @@ type PassAuthView = 'account' | 'permissions' | 'permission-debug'
 const PASSAUTH_THEME_STORAGE_PREFIX = 'passauth-theme'
 
 const MODULES: Array<{ key: ModuleKey; label: string; href: string }> = [
-  { key: 'formdesk', label: 'FormDesk', href: '/formdesk/' },
-  { key: 'stoka', label: 'Stoka', href: '/stoka/' },
-  { key: 'seal', label: 'Seal', href: '/seal/' },
+  { key: 'formdesk', label: 'FormDesk', href: TRADA_DEPLOY_BASE_PATHS.formdesk },
+  { key: 'stoka', label: 'Stoka', href: TRADA_DEPLOY_BASE_PATHS.stoka },
+  { key: 'seal', label: 'Seal', href: TRADA_DEPLOY_BASE_PATHS.seal },
 ]
 
 const PLATFORM_SWITCH_OPTIONS = appSwitchOptionsFor('passauth')

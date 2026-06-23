@@ -1,4 +1,5 @@
 import type { BootstrapPayload, MasterDataResourceName, SigningPresetRecord, UserRecord } from '../shared/types'
+import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
 
 type DesignModeEnv = {
   DEV?: boolean
@@ -138,8 +139,21 @@ function blobResponse(body: BlobPart, type: string) {
 function requestPath(input: RequestInfo | URL) {
   const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
   const url = new URL(raw, 'http://127.0.0.1')
+  const pathname = [
+    [TRADA_API_BASE_PATHS.formdesk, '/api'],
+    [TRADA_API_BASE_PATHS.passauth, '/passauth/api'],
+    ['/formdesk/api', '/api'],
+  ].reduce((currentPathname, [prefix, target]) => replaceApiPrefix(currentPathname, prefix, target), url.pathname)
 
-  return `${url.pathname}${url.search}`.replace(/^\/formdesk\/api(?=\/)/, '/api')
+  return `${pathname}${url.search}`
+}
+
+function replaceApiPrefix(pathname: string, prefix: string, target: string) {
+  if (pathname === prefix) {
+    return target
+  }
+
+  return pathname.startsWith(`${prefix}/`) ? `${target}${pathname.slice(prefix.length)}` : pathname
 }
 
 function resourceRows(resourceName: string) {

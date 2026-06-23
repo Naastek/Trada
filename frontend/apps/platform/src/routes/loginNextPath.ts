@@ -1,7 +1,21 @@
 import { TRADA_APP_SWITCH_OPTIONS } from '@trada/ui/appSwitch'
+import {
+  TRADA_ACCOUNT_CENTER_PATH,
+  TRADA_DEPLOY_BASE_PATHS,
+  TRADA_PUBLIC_ROOT_PATH,
+  withoutTrailingSlash,
+} from '@trada/shared/runtimeTopology'
 
-const ALLOWED_NEXT_PATHS = ['/', '/formdesk', '/stoka', '/seal', '/passauth', '/account-center'] as const
 const NEXT_PATH_BASE_URL = 'https://trada.local'
+const TRADA_PUBLIC_ROOT_WITH_SLASH = `${TRADA_PUBLIC_ROOT_PATH}/`
+const ALLOWED_NEXT_ROOT_PATHS = [TRADA_PUBLIC_ROOT_PATH, TRADA_PUBLIC_ROOT_WITH_SLASH] as const
+const ALLOWED_NEXT_PREFIXES = [
+  withoutTrailingSlash(TRADA_DEPLOY_BASE_PATHS.formdesk),
+  withoutTrailingSlash(TRADA_DEPLOY_BASE_PATHS.stoka),
+  withoutTrailingSlash(TRADA_DEPLOY_BASE_PATHS.seal),
+  withoutTrailingSlash(TRADA_DEPLOY_BASE_PATHS.passauth),
+  TRADA_ACCOUNT_CENTER_PATH,
+] as const
 
 export type LoginDestinationOption = {
   description: string
@@ -10,7 +24,7 @@ export type LoginDestinationOption = {
   path: string
 }
 
-export const DEFAULT_LOGIN_DESTINATION_PATH = '/formdesk/'
+export const DEFAULT_LOGIN_DESTINATION_PATH = TRADA_DEPLOY_BASE_PATHS.formdesk
 
 export const LOGIN_APP_DESTINATIONS: readonly LoginDestinationOption[] = TRADA_APP_SWITCH_OPTIONS
   .filter((option) => option.key !== 'passauth')
@@ -22,15 +36,11 @@ export const LOGIN_APP_DESTINATIONS: readonly LoginDestinationOption[] = TRADA_A
   }))
 
 export function loginDestinationMatchesPath(destinationPath: string, nextPath: string): boolean {
-  if (destinationPath === '/') {
-    return nextPath === '/'
+  if (isPassAuthNextPath(destinationPath)) {
+    return isPassAuthNextPath(nextPath)
   }
 
-  if (destinationPath.startsWith('/passauth')) {
-    return nextPath.startsWith('/passauth') || nextPath.startsWith('/account-center')
-  }
-
-  const normalizedDestinationPath = destinationPath.replace(/\/$/, '')
+  const normalizedDestinationPath = withoutTrailingSlash(destinationPath)
 
   return nextPath === normalizedDestinationPath || nextPath.startsWith(`${normalizedDestinationPath}/`)
 }
@@ -53,11 +63,24 @@ export function loginDestinationsForNextPath(nextPath: string | null): readonly 
 }
 
 export function loginDefaultDestinationPath(nextPath: string | null): string {
-  if (nextPath && nextPath !== '/') {
+  if (nextPath && !isTradaRootNextPath(nextPath)) {
     return nextPath
   }
 
   return DEFAULT_LOGIN_DESTINATION_PATH
+}
+
+function pathMatchesPrefix(pathname: string, prefix: string): boolean {
+  return pathname === prefix || pathname.startsWith(`${prefix}/`)
+}
+
+function isTradaRootNextPath(nextPath: string): boolean {
+  return nextPath === TRADA_PUBLIC_ROOT_PATH || nextPath === TRADA_PUBLIC_ROOT_WITH_SLASH
+}
+
+export function isPassAuthNextPath(nextPath: string): boolean {
+  return pathMatchesPrefix(nextPath, withoutTrailingSlash(TRADA_DEPLOY_BASE_PATHS.passauth)) ||
+    pathMatchesPrefix(nextPath, TRADA_ACCOUNT_CENTER_PATH)
 }
 
 export function safeNextPath(rawNextPath: string | null): string | null {
@@ -79,23 +102,18 @@ export function safeNextPath(rawNextPath: string | null): string | null {
     return null
   }
 
-  const allowed = ALLOWED_NEXT_PATHS.some((path) => {
-    if (path === '/') {
-      return nextUrl.pathname === '/'
-    }
-
-    return nextUrl.pathname === path || nextUrl.pathname.startsWith(`${path}/`)
-  })
+  const allowed = ALLOWED_NEXT_ROOT_PATHS.includes(nextUrl.pathname as (typeof ALLOWED_NEXT_ROOT_PATHS)[number]) ||
+    ALLOWED_NEXT_PREFIXES.some((path) => pathMatchesPrefix(nextUrl.pathname, path))
 
   return allowed ? `${nextUrl.pathname}${nextUrl.search}${nextUrl.hash}` : null
 }
 
 export function nextPathLabel(nextPath: string): string {
-  if (nextPath === '/') return 'Trada 平台'
-  if (nextPath.startsWith('/formdesk')) return 'FormDesk'
-  if (nextPath.startsWith('/stoka')) return 'Stoka'
-  if (nextPath.startsWith('/seal')) return 'Seal'
-  if (nextPath.startsWith('/passauth') || nextPath.startsWith('/account-center')) return 'PassAuth'
+  if (isTradaRootNextPath(nextPath)) return 'Trada 平台'
+  if (pathMatchesPrefix(nextPath, withoutTrailingSlash(TRADA_DEPLOY_BASE_PATHS.formdesk))) return 'FormDesk'
+  if (pathMatchesPrefix(nextPath, withoutTrailingSlash(TRADA_DEPLOY_BASE_PATHS.stoka))) return 'Stoka'
+  if (pathMatchesPrefix(nextPath, withoutTrailingSlash(TRADA_DEPLOY_BASE_PATHS.seal))) return 'Seal'
+  if (isPassAuthNextPath(nextPath)) return 'PassAuth'
 
   return '登录前页面'
 }
@@ -105,19 +123,19 @@ function devModuleOrigin(nextPath: string): string | null {
     return null
   }
 
-  if (nextPath.startsWith('/formdesk')) {
+  if (pathMatchesPrefix(nextPath, withoutTrailingSlash(TRADA_DEPLOY_BASE_PATHS.formdesk))) {
     const configuredOrigin = import.meta.env.VITE_FORMDESK_WEB_ORIGIN?.trim().replace(/\/$/, '')
 
     return configuredOrigin || (window.location.port === '5173' ? 'http://127.0.0.1:5174' : null)
   }
 
-  if (nextPath.startsWith('/stoka')) {
+  if (pathMatchesPrefix(nextPath, withoutTrailingSlash(TRADA_DEPLOY_BASE_PATHS.stoka))) {
     const configuredOrigin = import.meta.env.VITE_STOKA_WEB_ORIGIN?.trim().replace(/\/$/, '')
 
     return configuredOrigin || (window.location.port === '5173' ? 'http://127.0.0.1:5175' : null)
   }
 
-  if (nextPath.startsWith('/seal')) {
+  if (pathMatchesPrefix(nextPath, withoutTrailingSlash(TRADA_DEPLOY_BASE_PATHS.seal))) {
     const configuredOrigin = import.meta.env.VITE_SEAL_WEB_ORIGIN?.trim().replace(/\/$/, '')
 
     return configuredOrigin || (window.location.port === '5173' ? 'http://127.0.0.1:5177' : null)
@@ -134,11 +152,15 @@ export function loginDestinationLaunchUrl(nextPath: string): string {
   }
 
   const targetUrl = new URL(nextPath, NEXT_PATH_BASE_URL)
-  const modulePath = nextPath.startsWith('/formdesk')
-    ? targetUrl.pathname.replace(/^\/formdesk\/?/, '/')
-    : nextPath.startsWith('/stoka')
-      ? targetUrl.pathname.replace(/^\/stoka\/?/, '/')
-      : targetUrl.pathname.replace(/^\/seal\/?/, '/')
+  const moduleBasePath = [
+    TRADA_DEPLOY_BASE_PATHS.formdesk,
+    TRADA_DEPLOY_BASE_PATHS.stoka,
+    TRADA_DEPLOY_BASE_PATHS.seal,
+  ].find((path) => pathMatchesPrefix(targetUrl.pathname, withoutTrailingSlash(path)))
+  const normalizedModuleBasePath = withoutTrailingSlash(moduleBasePath ?? '')
+  const modulePath = targetUrl.pathname === normalizedModuleBasePath
+    ? '/'
+    : targetUrl.pathname.slice(normalizedModuleBasePath.length) || '/'
 
   return `${origin}${modulePath}${targetUrl.search}${targetUrl.hash}`
 }

@@ -18,7 +18,7 @@ services:
       context: ../../..
       dockerfile: backend/apps/stoka/Dockerfile
       args:
-        VITE_API_BASE_PATH: /stoka/api
+        VITE_API_BASE_PATH: /Trada/stoka/api
     environment:
       NODE_ENV: production
       PORT: ${STOKA_PORT:-3000}
@@ -32,7 +32,9 @@ services:
       COMPAT_USER_PASSWORDS_JSON: ${STOKA_COMPAT_USER_PASSWORDS_JSON:-}
       SESSION_COOKIE_NAME: stoka_session
       SESSION_COOKIE_PATH: /
-      SESSION_COOKIE_SECURE: "false"
+      # Served only behind the HTTPS Nginx edge with TRUST_PROXY enabled, so the
+      # session cookie must be Secure. Override only for local plain-HTTP setups.
+      SESSION_COOKIE_SECURE: ${STOKA_SESSION_COOKIE_SECURE:-true}
       TRUST_PROXY: "true"
       INITIAL_ADMIN_PASSWORD: ${STOKA_INITIAL_ADMIN_PASSWORD:?STOKA_INITIAL_ADMIN_PASSWORD is required}
       BACKUP_DIR: /app/backups

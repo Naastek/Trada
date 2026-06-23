@@ -245,14 +245,19 @@ async function seedWarehouses(pool: Queryable): Promise<void> {
 async function seedParameters(pool: Queryable): Promise<void> {
   await pool.query("delete from parameters where key in ('planning_horizon_days', 'safety_stock_days', 'shipment_delay_alert_days')")
   for (const parameter of defaultParameters) {
+    // Seed only inserts defaults for missing keys and refreshes the cosmetic
+    // label/category metadata. value_json must never be overwritten here: the
+    // production container re-runs the seed on every start (see Dockerfile CMD),
+    // and these parameters are admin-editable runtime config that drives the
+    // calculation engine (safety stock, planning buffer, alert thresholds,
+    // lead times). Overwriting value_json would silently revert operator tuning
+    // on each restart.
     await pool.query(
       `insert into parameters (key, value_json, label, category)
        values ($1, $2, $3, $4)
        on conflict (key) do update
        set label = excluded.label,
-           category = excluded.category,
-           value_json = excluded.value_json,
-           updated_at = now()`,
+           category = excluded.category`,
       [parameter[0], JSON.stringify(parameter[1]), parameter[2], parameter[3]],
     )
   }

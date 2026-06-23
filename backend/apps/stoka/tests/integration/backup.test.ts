@@ -55,6 +55,27 @@ describe('backup api', () => {
     expect(restoredSeedProduct.rowCount).toBe(1)
   })
 
+  it('captures committed rows in a consistent snapshot when exporting a backup', async () => {
+    const { app } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await agent
+      .post('/api/products')
+      .send({ id: 'SKU-SNAP', productCode: 'SKU-SNAP', productName: '快照产品', boxConversionRate: 10 })
+      .expect(201)
+
+    const backup = await agent.post('/api/backups').send({}).expect(201)
+    const backupBody = JSON.parse(await readFile(backup.body.row.filePath, 'utf8')) as {
+      tables: Record<string, Array<{ id?: string }>>
+    }
+
+    // The snapshot transaction must read committed data for every whitelisted
+    // table, not an empty or stale view.
+    expect(backupBody.tables.products.some((row) => row.id === 'SKU-SNAP')).toBe(true)
+    expect(backupBody.tables.products.some((row) => row.id === 'SKU-001')).toBe(true)
+    expect(backupBody.tables.warehouses.length).toBeGreaterThan(0)
+  })
+
   it('exports only Stoka business whitelist tables and excludes auth, audit, and backup state', async () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)

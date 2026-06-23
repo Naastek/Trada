@@ -56,7 +56,7 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env, cwd = pr
     port,
     secureSessionCookie: parseBoolean(env.SESSION_COOKIE_SECURE, env.NODE_ENV === 'production'),
     sessionCookieName: env.SESSION_COOKIE_NAME?.trim() || 'seal_session',
-    sessionCookiePath: env.SESSION_COOKIE_PATH?.trim() || '/seal',
+    sessionCookiePath: env.SESSION_COOKIE_PATH?.trim() || '/',
     sqlitePath: resolveRuntimePath(cwd, env.SQLITE_PATH?.trim() || 'data/seal.sqlite'),
     storageDir: resolveRuntimePath(cwd, env.SEAL_STORAGE_DIR?.trim() || 'data/files'),
   }

@@ -1,4 +1,5 @@
 import type { AppData, User, WarehouseInventoryOverview } from './types'
+import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
 
 type DesignModeEnv = {
   DEV?: boolean
@@ -518,8 +519,21 @@ function blobResponse() {
 function requestPath(input: RequestInfo | URL) {
   const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
   const url = new URL(raw, 'http://127.0.0.1')
+  const pathname = [
+    [TRADA_API_BASE_PATHS.stoka, '/api'],
+    [TRADA_API_BASE_PATHS.passauth, '/passauth/api'],
+    ['/stoka/api', '/api'],
+  ].reduce((currentPathname, [prefix, target]) => replaceApiPrefix(currentPathname, prefix, target), url.pathname)
 
-  return `${url.pathname}${url.search}`.replace(/^\/stoka\/api(?=\/)/, '/api')
+  return `${pathname}${url.search}`
+}
+
+function replaceApiPrefix(pathname: string, prefix: string, target: string) {
+  if (pathname === prefix) {
+    return target
+  }
+
+  return pathname.startsWith(`${prefix}/`) ? `${target}${pathname.slice(prefix.length)}` : pathname
 }
 
 function rowPayload(pathname: string) {

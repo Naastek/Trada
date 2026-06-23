@@ -1,8 +1,9 @@
 import type { BootstrapPayload, DraftFormValues, SignatureLayerState } from '../../shared/types'
+import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
 
 export const SESSION_EXPIRED_EVENT = 'formdesk:session-expired'
 
-const apiBasePath = (import.meta.env.VITE_API_BASE_PATH?.replace(/\/$/, '') || '/formdesk/api')
+const apiBasePath = (import.meta.env.VITE_API_BASE_PATH?.replace(/\/$/, '') || TRADA_API_BASE_PATHS.formdesk)
 const BOOTSTRAP_CACHE_STORAGE_KEY = 'formdesk:bootstrap-cache'
 const LEGACY_BRIDGE_BOOTSTRAP_STORAGE_KEY = 'formdesk:bridge-bootstrap'
 
@@ -73,7 +74,7 @@ export async function requestJson<T>(url: string, init?: RequestInit): Promise<T
 }
 
 export async function revokePassAuthSession(): Promise<void> {
-  await fetch('/passauth/api/auth/logout', {
+  await fetch(`${TRADA_API_BASE_PATHS.passauth}/auth/logout`, {
     method: 'POST',
     credentials: 'include',
   }).catch(() => undefined)

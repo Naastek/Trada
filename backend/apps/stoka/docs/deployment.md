@@ -63,7 +63,7 @@ STOKA_INITIAL_ADMIN_PASSWORD=replace-before-first-seed
 STOKA_COMPAT_USER_PASSWORDS_JSON=
 ```
 
-生产环境必须显式配置 `STOKA_SESSION_SECRET` 和 `AUTH_BRIDGE_SECRET`，不能使用开发默认值。`STOKA_PORT` 默认 `3000`，需要和 Nginx 的 `/stoka/api/`、`/stoka/assets/`、`/stoka/` 代理目标保持一致。FormDesk 兼容账号只会在 `STOKA_COMPAT_USER_PASSWORDS_JSON` 中显式提供初始密码时创建。
+生产环境必须显式配置 `STOKA_SESSION_SECRET` 和 `AUTH_BRIDGE_SECRET`，不能使用开发默认值。`STOKA_PORT` 默认 `3000`，需要和 Nginx 的 `/Trada/stoka/api/`、`/Trada/stoka/assets/`、`/Trada/stoka/` 代理目标保持一致。FormDesk 兼容账号只会在 `STOKA_COMPAT_USER_PASSWORDS_JSON` 中显式提供初始密码时创建。
 
 4. 启动服务：
 
