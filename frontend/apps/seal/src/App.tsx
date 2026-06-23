@@ -396,7 +396,7 @@ export default function App() {
   const activeCase = cases.find((record) => record.id === activeCaseId) ?? null
   const shouldPromptBeforeLeavingDraft = Boolean(activeView === 'workbench' && activeCase && activeCase.status !== 'archived')
   const selectedLayer = layers.find((layer) => layer.id === selectedLayerId) ?? null
-  const selectedAsset = enabledAssets.find((asset) => asset.id === selectedAssetId) ?? selectPreferredAsset(enabledAssets, assetKind)
+  const selectedAsset = enabledAssets.find((asset) => asset.id === selectedAssetId && asset.kind === assetKind) ?? selectPreferredAsset(enabledAssets, assetKind)
   const selectedLibraryAsset = libraryAssets.find((asset) => asset.id === selectedLibraryAssetId) ?? null
   const pdfUrl = activeCase?.sourceFileName ? casePdfUrl(activeCase.id, activeCase.updatedAt) : ''
   const documentPageCount = Math.max(1, pageSizes.length || activeCase?.pageCount || 1)
@@ -1088,6 +1088,31 @@ export default function App() {
     })
   }
 
+  function replaceSelectedLayerAsset(asset: SealAssetVersion) {
+    setLayers((current) => {
+      const selected = current.find((layer) => layer.id === selectedLayerId)
+      if (!selected || selected.type === 'date' || selected.type !== asset.kind) return current
+
+      return current.map((layer) => {
+        const shouldReplaceGroup = selected.placement === 'consecutive' && selected.groupId && layer.groupId === selected.groupId
+        if (!shouldReplaceGroup && layer.id !== selected.id) return layer
+
+        return {
+          ...layer,
+          assetId: asset.assetId,
+          assetVersionId: asset.id,
+          assetName: asset.name,
+        }
+      })
+    })
+  }
+
+  function selectAssetForTool(assetVersionId: string) {
+    setSelectedAssetId(assetVersionId)
+    const asset = enabledAssets.find((item) => item.id === assetVersionId)
+    if (asset) replaceSelectedLayerAsset(asset)
+  }
+
   function removeSelectedLayer() {
     if (!selectedLayerId) return
     const selected = layers.find((layer) => layer.id === selectedLayerId)
@@ -1348,7 +1373,7 @@ export default function App() {
                   </label>
                   <label>
                     选择素材
-                    <select value={selectedAssetId} onChange={(event) => setSelectedAssetId(event.target.value)}>
+                    <select value={selectedAssetId} onChange={(event) => selectAssetForTool(event.target.value)}>
                       {enabledAssets.filter((asset) => asset.kind === assetKind).map((asset) => (
                         <option key={asset.id} value={asset.id}>{asset.name}</option>
                       ))}

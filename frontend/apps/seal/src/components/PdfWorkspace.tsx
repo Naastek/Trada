@@ -175,6 +175,8 @@ function ConsecutiveSealPreview({
   )
   const fullSealPreviewWidth = segmentPreviewWidth * pageCount
   const fullSealPreviewHeight = Math.max(36, Math.round(fullSealPreviewWidth * (totalHeightMm / Math.max(1, totalWidthMm))))
+  const referenceFrameWidth = 86
+  const referenceFrameHeight = Math.max(52, Math.round(referenceFrameWidth * (totalHeightMm / Math.max(1, totalWidthMm))))
   const sealPreviewTop = Math.max(
     6,
     Math.min(CONSECUTIVE_PREVIEW_EDGE_HEIGHT - fullSealPreviewHeight - 6, firstLayer.yRatio * CONSECUTIVE_PREVIEW_EDGE_HEIGHT),
@@ -236,9 +238,27 @@ function ConsecutiveSealPreview({
         </div>
         {firstLayer.assetVersionId ? (
           <div className="consecutive-seal-preview__full">
-            <span>完整印面</span>
-            <div className="consecutive-seal-preview__full-stamp" aria-label="骑缝章完整印面">
-              <img alt="" draggable={false} src={assetImageUrl(firstLayer.assetVersionId)} />
+            <span>40mm 参考框</span>
+            <div
+              className="consecutive-seal-preview__reference-frame"
+              aria-label="骑缝章40mm参考框"
+              style={{
+                height: referenceFrameHeight,
+                width: referenceFrameWidth,
+              }}
+            >
+              <div className="consecutive-seal-preview__full-stamp" aria-label="骑缝章完整印面">
+                <img
+                  alt=""
+                  draggable={false}
+                  src={assetImageUrl(firstLayer.assetVersionId)}
+                  style={{
+                    transform: `rotate(${firstLayer.rotation}deg)`,
+                  }}
+                />
+              </div>
+              <span className="consecutive-seal-preview__reference-width">{formatMillimeters(totalWidthMm)}mm</span>
+              <span className="consecutive-seal-preview__reference-height">{formatMillimeters(totalHeightMm)}mm</span>
             </div>
           </div>
         ) : null}

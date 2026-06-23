@@ -767,21 +767,59 @@ textarea {
   gap: 6px;
 }
 
+.consecutive-seal-preview__reference-frame {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: visible;
+  border: 1px dashed rgba(139, 47, 47, 0.7);
+  border-radius: 6px;
+  background:
+    linear-gradient(rgba(139, 47, 47, 0.08) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(139, 47, 47, 0.08) 1px, transparent 1px),
+    #fffafa;
+  background-size: 12px 12px;
+}
+
 .consecutive-seal-preview__full-stamp {
-  width: 74px;
-  height: 74px;
+  width: calc(100% - 12px);
+  height: calc(100% - 12px);
   display: grid;
   place-items: center;
   overflow: hidden;
-  border: 1px dashed rgba(139, 47, 47, 0.66);
-  border-radius: 6px;
-  background: #fffafa;
+  border: 1px solid rgba(139, 47, 47, 0.14);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.62);
 }
 
 .consecutive-seal-preview__full-stamp img {
   width: 100%;
   height: 100%;
   object-fit: contain;
+  transform-origin: center;
+}
+
+.consecutive-seal-preview__reference-width,
+.consecutive-seal-preview__reference-height {
+  position: absolute;
+  color: color-mix(in srgb, var(--color-text-muted) 78%, transparent);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.consecutive-seal-preview__reference-width {
+  top: -15px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.consecutive-seal-preview__reference-height {
+  top: 50%;
+  right: -28px;
+  transform: translateY(-50%) rotate(90deg);
+  transform-origin: center;
 }
 
 .pdf-workspace__body {
@@ -832,7 +870,8 @@ textarea {
   max-height: calc(100vh - 218px);
   overflow: auto;
   scrollbar-gutter: stable both-edges;
-  padding: 18px 44px 24px 18px;
+  padding: 18px 84px 28px 18px;
+  scroll-padding: 18px 84px 28px 18px;
 }
 
 .pdf-page-stage {
@@ -1602,7 +1641,8 @@ textarea {
 
   .pdf-page-scroll {
     max-height: calc(100vh - 286px);
-    padding: 12px 30px 18px 10px;
+    padding: 12px 56px 18px 10px;
+    scroll-padding: 12px 56px 18px 10px;
   }
 
   .pdf-layer-toolbar {
