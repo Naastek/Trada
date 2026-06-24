@@ -20,7 +20,7 @@ The detailed production runbook that used to live here has been moved to:
 Trada owns only the `/trada/` prefixed routes on the shared origin:
 
 ```text
-/trada/
+/trada/                 # app switcher; checks PassAuth session and falls back to login
 /trada/login
 /trada/passauth/
 /trada/account-center

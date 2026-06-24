@@ -68,7 +68,7 @@ npm run dev:seal
 - 前端：http://127.0.0.1:5177
 - 后端：http://127.0.0.1:8792
 
-`frontend/apps/platform/static/` 保留线上 `/trada/` 到统一登录页的静态跳转壳层；PassAuth 登录、账号中心和模块授权管理分别位于 `frontend/apps/platform/src/` 与 `backend/apps/platform/server/`。
+`frontend/apps/platform/static/` 保留线上 `/trada/` 应用切换器；它会检查 PassAuth 会话，已登录时展示 FormDesk、Stoka、Seal 和 PassAuth 入口，未登录时进入统一登录页。PassAuth 登录、账号中心和模块授权管理分别位于 `frontend/apps/platform/src/` 与 `backend/apps/platform/server/`。
 
 ## 常用命令
 

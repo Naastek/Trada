@@ -66,6 +66,7 @@ Seal 本地 profile 可以保存：
 
 当前代码和部署文档采用 `/trada/` 下的模块前缀路由，避免和同服务器其它项目冲突：
 
+- `/trada/`：应用切换器。它检查 PassAuth 会话，已登录时展示 FormDesk、Stoka、Seal 和 PassAuth 入口，未登录时进入统一登录页。
 - `/trada/login`：共享登录页。
 - `/trada/formdesk`：FormDesk 模块。
 - `/trada/stoka`：Stoka 模块。
