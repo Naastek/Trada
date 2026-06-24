@@ -103,11 +103,11 @@ function pageSizesSignature(pageSizes: PageSizeMillimeters[]) {
   return pageSizes.map((size) => `${size.widthMm.toFixed(3)}x${size.heightMm.toFixed(3)}`).join('|')
 }
 
-function previewScaleForZoom(zoomPercent: number, basePageWidth = 0, scrollAreaWidth = 0) {
+function previewScaleForZoom(zoomPercent: number, basePageWidth = 0, availableWidth = 0) {
   const requestedScale = PDF_CSS_PIXEL_SCALE * (zoomPercent / 100)
-  if (!basePageWidth || !scrollAreaWidth) return requestedScale
+  if (!basePageWidth || !availableWidth) return requestedScale
 
-  const maxPageWidth = Math.max(320, scrollAreaWidth - PDF_PREVIEW_HORIZONTAL_MARGIN_PX * 2)
+  const maxPageWidth = Math.max(320, availableWidth - PDF_PREVIEW_HORIZONTAL_MARGIN_PX * 2)
   return Math.min(requestedScale, maxPageWidth / basePageWidth)
 }
 
@@ -390,7 +390,6 @@ export function PdfWorkspace({
   const [previewZoomPercent, setPreviewZoomPercent] = useState(DEFAULT_PREVIEW_ZOOM_PERCENT)
   const [consecutivePreviewCollapsed, setConsecutivePreviewCollapsed] = useState(false)
   const [scrollbarsVisible, setScrollbarsVisible] = useState(false)
-  const [scrollAreaWidth, setScrollAreaWidth] = useState(0)
   const [thumbnailStripCollapsed, setThumbnailStripCollapsed] = useState(false)
   const [thumbnailStripWidth, setThumbnailStripWidth] = useState(DEFAULT_THUMBNAIL_STRIP_WIDTH)
   const pageSizesSignatureRef = useRef('')
@@ -405,25 +404,6 @@ export function PdfWorkspace({
 
   useEffect(() => {
     setPreviewZoomPercent(DEFAULT_PREVIEW_ZOOM_PERCENT)
-  }, [pdfUrl])
-
-  useEffect(() => {
-    const scrollArea = scrollAreaRef.current
-    if (!scrollArea) return undefined
-
-    const updateWidth = () => {
-      setScrollAreaWidth(scrollArea.clientWidth)
-    }
-
-    updateWidth()
-    if (typeof ResizeObserver === 'undefined') {
-      window.addEventListener('resize', updateWidth)
-      return () => window.removeEventListener('resize', updateWidth)
-    }
-
-    const observer = new ResizeObserver(updateWidth)
-    observer.observe(scrollArea)
-    return () => observer.disconnect()
   }, [pdfUrl])
 
   useEffect(() => () => {
@@ -493,6 +473,7 @@ export function PdfWorkspace({
       const previousScrollTop = scrollArea?.scrollTop ?? 0
       const previousMaxScrollTop = Math.max(1, (scrollArea?.scrollHeight ?? 0) - (scrollArea?.clientHeight ?? 0))
       const previousScrollTopRatio = previousScrollTop / previousMaxScrollTop
+      const renderAvailableWidth = scrollArea?.clientWidth ?? 0
       const fragment = document.createDocumentFragment()
 
       try {
@@ -503,7 +484,7 @@ export function PdfWorkspace({
           if (cancelled) return
           const page = await pdfDocument.getPage(index)
           const baseViewport = page.getViewport({ scale: 1 })
-          const scale = previewScaleForZoom(previewZoomPercent, baseViewport.width, scrollAreaWidth)
+          const scale = previewScaleForZoom(previewZoomPercent, baseViewport.width, renderAvailableWidth)
           const viewport = page.getViewport({ scale })
           const canvas = document.createElement('canvas')
           const context = canvas.getContext('2d')
@@ -571,7 +552,7 @@ export function PdfWorkspace({
         canvases.forEach((canvas) => canvas.remove())
       }
     }
-  }, [onPageSizesChange, pdfDocument, previewZoomPercent, scrollAreaWidth])
+  }, [onPageSizesChange, pdfDocument, previewZoomPercent])
 
   function jumpToPage(pageIndex: number) {
     setActivePageIndex(pageIndex)

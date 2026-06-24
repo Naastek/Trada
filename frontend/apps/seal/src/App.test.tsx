@@ -66,6 +66,7 @@ import type { BootstrapPayload } from './api/client'
 
 const appSource = readFileSync(resolve(__dirname, 'App.tsx'), 'utf8')
 const appStyles = readFileSync(resolve(__dirname, 'App.css'), 'utf8')
+const pdfWorkspaceSource = readFileSync(resolve(__dirname, 'components/PdfWorkspace.tsx'), 'utf8')
 
 const bootstrap: BootstrapPayload = {
   currentUser: {
@@ -180,8 +181,11 @@ describe('Seal workspace', () => {
     expect(appStyles).toContain('.pdf-workspace-toolbar {\n  position: absolute;')
     expect(appStyles).toContain('bottom: 14px;')
     expect(appStyles).toContain('.pdf-workspace__body {\n  height: 100%;\n  min-height: 0;\n  display: block;')
-    expect(appStyles).toContain('overflow-x: hidden;')
+    expect(appStyles).toContain('overflow-x: clip;')
     expect(appStyles).toContain('scrollbar-gutter: stable;')
+    expect(appStyles).toContain('.pdf-page-thumbnails__resize {\n  position: absolute;\n  top: 0;\n  right: 0;')
+    expect(pdfWorkspaceSource).not.toContain('ResizeObserver')
+    expect(pdfWorkspaceSource).not.toContain('scrollAreaWidth')
     expect(appStyles).not.toContain('.pdf-preview-toolbar')
     expect(appStyles).not.toContain('padding-top: 48px;')
   })
