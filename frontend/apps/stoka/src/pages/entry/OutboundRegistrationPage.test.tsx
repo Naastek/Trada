@@ -155,6 +155,25 @@ describe('OutboundRegistrationPage', () => {
     expect(within(customerGroup).getByRole('button', { name: '塔斯汀' })).toHaveAttribute('aria-pressed', 'false')
   })
 
+  it('disables order import actions until a valid customer is available', async () => {
+    const user = userEvent.setup()
+    render(<OutboundRegistrationPage data={emptyData} reload={async () => undefined} />)
+
+    const downloadButton = screen.getByRole('button', { name: '下载订单模板' })
+    const uploadButton = screen.getByRole('button', { name: '上传订单数据' })
+    const createButton = screen.getByRole('button', { name: '新增订单' })
+
+    expect(downloadButton).toBeDisabled()
+    expect(uploadButton).toBeDisabled()
+    expect(createButton).toBeDisabled()
+
+    await user.click(downloadButton)
+    await user.click(uploadButton)
+
+    expect(vi.mocked(downloadXlsx)).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog', { name: '上传客户订单数据' })).not.toBeInTheDocument()
+  })
+
   it('shows plan-order comparison beside customer orders with the selected plan model', async () => {
     render(<OutboundRegistrationPage data={data} reload={async () => undefined} planModel="month_start_full" />)
 

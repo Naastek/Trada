@@ -118,6 +118,12 @@ export function OutboundRegistrationPage({
   const warehouseOptions = useMemo(() => activeWarehouses(data), [data])
   const [customerId, setCustomerId] = useState(preferredCustomerId)
   const selectedCustomer = customerOptions.find((row) => row.id === customerId)
+  const activeCustomerId = selectedCustomer?.id ?? (
+    preferredCustomerId && customerOptions.some((row) => row.id === preferredCustomerId)
+      ? preferredCustomerId
+      : ''
+  )
+  const activeCustomer = selectedCustomer ?? customerOptions.find((row) => row.id === activeCustomerId)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [showImportModal, setShowImportModal] = useState(false)
@@ -133,9 +139,9 @@ export function OutboundRegistrationPage({
   const { confirm, confirmDialog } = useConfirmDialog()
   const rows = useMemo(
     () => data.actualPickups
-      .filter((row) => row.customerId === customerId)
+      .filter((row) => row.customerId === activeCustomerId)
       .sort((left, right) => `${right.outboundDate}${right.createdAt}`.localeCompare(`${left.outboundDate}${left.createdAt}`)),
-    [customerId, data.actualPickups],
+    [activeCustomerId, data.actualPickups],
   )
   const visibleOrderIds = useMemo(() => rows.map((row) => row.id), [rows])
   const visibleOrderIdSet = useMemo(() => new Set(visibleOrderIds), [visibleOrderIds])
@@ -182,7 +188,7 @@ export function OutboundRegistrationPage({
     })
   }, [visibleOrderIdSet])
 
-  function payload(value: OrderEditForm, selectedCustomerId = customerId) {
+  function payload(value: OrderEditForm, selectedCustomerId = activeCustomerId) {
     return { customerId: selectedCustomerId, ...value }
   }
 
@@ -279,7 +285,8 @@ export function OutboundRegistrationPage({
   }
 
   function importEndpoint(path: string) {
-    return `${path}?customerId=${encodeURIComponent(customerId)}`
+    if (!activeCustomerId) throw new Error('请选择客户')
+    return `${path}?customerId=${encodeURIComponent(activeCustomerId)}`
   }
 
   async function confirmImport() {
@@ -296,8 +303,12 @@ export function OutboundRegistrationPage({
 
   async function downloadTemplate() {
     setMessage('')
+    if (!activeCustomerId) {
+      setMessage('请选择客户')
+      return
+    }
     try {
-      await downloadXlsx(importEndpoint('/api/customer-orders/template'), `stoka-customer-order-template-${customerId}.xlsx`)
+      await downloadXlsx(importEndpoint('/api/customer-orders/template'), `stoka-customer-order-template-${activeCustomerId}.xlsx`)
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '下载订单模板失败')
     }
@@ -318,11 +329,15 @@ export function OutboundRegistrationPage({
   }
 
   function startCreate() {
-    const products = customerProducts(data, customerId)
+    if (!activeCustomerId) {
+      setMessage('请选择客户')
+      return
+    }
+    const products = customerProducts(data, activeCustomerId)
     setSelectedOrderIds([])
     setEditingOrder({
       id: null,
-      customerId,
+      customerId: activeCustomerId,
       form: {
         warehouseId: warehouseOptions[0]?.id ?? '',
         productId: products[0]?.id ?? '',
@@ -411,8 +426,9 @@ export function OutboundRegistrationPage({
       description="录入客户订单，用于近两周订单覆盖判断和客户计划的时间接管。"
       action={(
         <>
-          <Button icon={<Download size={15} />} onClick={() => void downloadTemplate()}>下载订单模板</Button>
+          <Button disabled={!activeCustomerId} icon={<Download size={15} />} onClick={() => void downloadTemplate()}>下载订单模板</Button>
           <Button
+            disabled={!activeCustomerId}
             icon={<Upload size={15} />}
             onClick={() => {
               importFlow.reset()
@@ -421,7 +437,7 @@ export function OutboundRegistrationPage({
           >
             上传订单数据
           </Button>
-          <Button disabled={Boolean(editingOrder)} icon={<Plus size={15} />} variant="primary" onClick={startCreate}>新增订单</Button>
+          <Button disabled={!activeCustomerId || Boolean(editingOrder)} icon={<Plus size={15} />} variant="primary" onClick={startCreate}>新增订单</Button>
         </>
       )}
     >
@@ -503,7 +519,7 @@ export function OutboundRegistrationPage({
               key: 'orders',
               label: '当前客户订单',
               value: `${rows.length} 条 · ${ton(orderSummary.totalQtyTon)} 吨`,
-              note: `${selectedCustomer?.customer_name ?? '未选择客户'} · 全部记录`,
+              note: `${activeCustomer?.customer_name ?? '未选择客户'} · 全部记录`,
               icon: <ReceiptText size={14} aria-hidden="true" />,
               onClick: scrollToOrders,
             },
@@ -536,8 +552,8 @@ export function OutboundRegistrationPage({
           ]}
         />
         <CustomerContextBar
-          currentCustomerName={selectedCustomer?.customer_name ?? ''}
-          value={customerId}
+          currentCustomerName={activeCustomer?.customer_name ?? ''}
+          value={activeCustomerId}
           options={customerOptions.map((row) => ({ value: row.id, label: row.customer_name }))}
           facts={[{ label: '订单记录', value: `${rows.length} 条` }]}
           onChange={(nextCustomerId) => {
@@ -546,13 +562,15 @@ export function OutboundRegistrationPage({
             setSelectedOrderIds([])
           }}
         />
-        <PlanOrderComparisonPanel
-          customerId={customerId}
-          planModel={planModel}
-          customers={customerOptions}
-          products={activeProducts(data)}
-          warehouses={warehouseOptions}
-        />
+        {activeCustomerId ? (
+          <PlanOrderComparisonPanel
+            customerId={activeCustomerId}
+            planModel={planModel}
+            customers={customerOptions}
+            products={activeProducts(data)}
+            warehouses={warehouseOptions}
+          />
+        ) : null}
         <div id="customer-order-table-panel">
           <Panel
             title="客户订单记录"
