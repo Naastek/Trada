@@ -9,7 +9,7 @@ export const TRADA_LOCAL_PORTS = {
   passauth: 5176,
 } as const satisfies Record<RuntimeAppKey, number>
 
-export const TRADA_PUBLIC_ROOT_PATH = '/Trada'
+export const TRADA_PUBLIC_ROOT_PATH = '/trada'
 
 export const TRADA_LOGIN_PATH = `${TRADA_PUBLIC_ROOT_PATH}/login`
 export const TRADA_ACCOUNT_CENTER_PATH = `${TRADA_PUBLIC_ROOT_PATH}/account-center`

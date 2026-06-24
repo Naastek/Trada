@@ -305,7 +305,7 @@ describe('auth', () => {
 
     expect(exit.body).toEqual({ ok: true })
     expect(String(exit.headers['set-cookie'])).toContain('passauth_debug_stoka=;')
-    expect(String(exit.headers['set-cookie'])).toContain('Path=/Trada/stoka')
+    expect(String(exit.headers['set-cookie'])).toContain('Path=/trada/stoka')
   })
 
   it('required platform auth mode denies username-only local Stoka profile matches', async () => {

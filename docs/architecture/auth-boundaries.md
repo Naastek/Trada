@@ -64,18 +64,18 @@ Seal 本地 profile 可以保存：
 
 ## 当前部署路由
 
-当前代码和部署文档采用 `/Trada/` 下的模块前缀路由，避免和同服务器其它项目冲突：
+当前代码和部署文档采用 `/trada/` 下的模块前缀路由，避免和同服务器其它项目冲突：
 
-- `/Trada/login`：共享登录页。
-- `/Trada/formdesk`：FormDesk 模块。
-- `/Trada/stoka`：Stoka 模块。
-- `/Trada/seal`：Seal 用印归档模块。
-- `/Trada/account-center`：共享账号中心。
-- `/Trada/passauth/api/auth/*`：共享登录、退出、当前账号、密码和账号状态 API。
-- `/Trada/passauth/api/passauth/*`：PassAuth 账号中心和模块授权 API。
-- `/Trada/formdesk/api/*`：FormDesk API。
-- `/Trada/stoka/api/*`：Stoka API。
-- `/Trada/seal/api/*`：Seal API。
+- `/trada/login`：共享登录页。
+- `/trada/formdesk`：FormDesk 模块。
+- `/trada/stoka`：Stoka 模块。
+- `/trada/seal`：Seal 用印归档模块。
+- `/trada/account-center`：共享账号中心。
+- `/trada/passauth/api/auth/*`：共享登录、退出、当前账号、密码和账号状态 API。
+- `/trada/passauth/api/passauth/*`：PassAuth 账号中心和模块授权 API。
+- `/trada/formdesk/api/*`：FormDesk API。
+- `/trada/stoka/api/*`：Stoka API。
+- `/trada/seal/api/*`：Seal API。
 
 共享服务器上的非 Trada 项目、保留公网前缀、本机端口、部署目录和证书路径只记录在 `/Users/junyu/DevProjects/SC Server Info/tencent cloud 1/server-access.md` 及同目录相关文件中。Trada 的新模块、兼容路由、Nginx 模板整理和端口调整不能占用、删除或改写这些资源；如确需调整，必须先按共享服务器信息目录中的归属说明处理。
 

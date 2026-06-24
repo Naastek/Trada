@@ -17,20 +17,20 @@ The detailed production runbook that used to live here has been moved to:
 
 ## Public Route Contract
 
-Trada owns only the `/Trada/` prefixed routes on the shared origin:
+Trada owns only the `/trada/` prefixed routes on the shared origin:
 
 ```text
-/Trada/
-/Trada/login
-/Trada/passauth/
-/Trada/account-center
-/Trada/formdesk/
-/Trada/stoka/
-/Trada/seal/
-/Trada/passauth/api/*
-/Trada/formdesk/api/*
-/Trada/stoka/api/*
-/Trada/seal/api/*
+/trada/
+/trada/login
+/trada/passauth/
+/trada/account-center
+/trada/formdesk/
+/trada/stoka/
+/trada/seal/
+/trada/passauth/api/*
+/trada/formdesk/api/*
+/trada/stoka/api/*
+/trada/seal/api/*
 ```
 
 Root `/api/*` is retired and must not be used as a compatibility entry point,
@@ -50,18 +50,18 @@ then verify Trada routes with commands shaped like:
 ```bash
 TRADA_PUBLIC_ORIGIN='<read-from-shared-server-info>'
 
-curl -sS -o /tmp/verify-trada.html -w 'trada:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/Trada/"
-curl -sS -o /tmp/verify-login.html -w 'login:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/Trada/login"
-curl -sS -o /tmp/verify-passauth.html -w 'passauth:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/Trada/passauth/"
-curl -sS -o /tmp/verify-account-center.html -w 'account_center:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/Trada/account-center"
-curl -sS -o /tmp/verify-formdesk.html -w 'formdesk:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/Trada/formdesk/"
-curl -sS -o /tmp/verify-stoka.html -w 'stoka:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/Trada/stoka/"
-curl -sS -o /tmp/verify-seal.html -w 'seal:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/Trada/seal/"
-curl -sS -o /tmp/verify-passauth-me.json -w 'passauth_me:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/Trada/passauth/api/auth/me"
-curl -sS -o /tmp/verify-formdesk-bootstrap.json -w 'formdesk_api:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/Trada/formdesk/api/bootstrap"
-curl -sS -o /tmp/verify-stoka-health.json -w 'stoka_health:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/Trada/stoka/api/health"
-curl -sS -o /tmp/verify-stoka-me.json -w 'stoka_me:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/Trada/stoka/api/me"
-curl -sS -o /tmp/verify-seal-bootstrap.json -w 'seal_api:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/Trada/seal/api/bootstrap"
+curl -sS -o /tmp/verify-trada.html -w 'trada:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/"
+curl -sS -o /tmp/verify-login.html -w 'login:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/login"
+curl -sS -o /tmp/verify-passauth.html -w 'passauth:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/passauth/"
+curl -sS -o /tmp/verify-account-center.html -w 'account_center:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/account-center"
+curl -sS -o /tmp/verify-formdesk.html -w 'formdesk:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/formdesk/"
+curl -sS -o /tmp/verify-stoka.html -w 'stoka:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/stoka/"
+curl -sS -o /tmp/verify-seal.html -w 'seal:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/seal/"
+curl -sS -o /tmp/verify-passauth-me.json -w 'passauth_me:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/passauth/api/auth/me"
+curl -sS -o /tmp/verify-formdesk-bootstrap.json -w 'formdesk_api:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/formdesk/api/bootstrap"
+curl -sS -o /tmp/verify-stoka-health.json -w 'stoka_health:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/stoka/api/health"
+curl -sS -o /tmp/verify-stoka-me.json -w 'stoka_me:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/stoka/api/me"
+curl -sS -o /tmp/verify-seal-bootstrap.json -w 'seal_api:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/seal/api/bootstrap"
 ```
 
 Expected status codes for Trada routes:

@@ -18,15 +18,15 @@ export default defineConfig({
   },
   server: {
     proxy: {
-      '/Trada/passauth/api': {
+      '/trada/passauth/api': {
         target: passAuthApiProxyTarget,
         changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/Trada\/passauth\/api/, '/api'),
+        rewrite: (path) => path.replace(/^\/trada\/passauth\/api/, '/api'),
       },
-      '/Trada/stoka/api': {
+      '/trada/stoka/api': {
         target: apiProxyTarget,
         changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/Trada\/stoka\/api/, '/api'),
+        rewrite: (path) => path.replace(/^\/trada\/stoka\/api/, '/api'),
       },
       '/stoka/api': {
         target: apiProxyTarget,

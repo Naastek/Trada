@@ -4,7 +4,7 @@ export const TRADA_LOCAL_PORTS = {
     seal: 8792,
     passauth: 5176,
 };
-export const TRADA_PUBLIC_ROOT_PATH = '/Trada';
+export const TRADA_PUBLIC_ROOT_PATH = '/trada';
 export const TRADA_LOGIN_PATH = `${TRADA_PUBLIC_ROOT_PATH}/login`;
 export const TRADA_ACCOUNT_CENTER_PATH = `${TRADA_PUBLIC_ROOT_PATH}/account-center`;
 export const TRADA_DEPLOY_BASE_PATHS = {

@@ -19,10 +19,10 @@ export default defineConfig({
   },
   server: {
     proxy: {
-      '/Trada/passauth/api': {
+      '/trada/passauth/api': {
         target: apiProxyTarget,
         changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/Trada\/passauth\/api/, '/api'),
+        rewrite: (path) => path.replace(/^\/trada\/passauth\/api/, '/api'),
       },
       '/passauth/api': {
         target: apiProxyTarget,

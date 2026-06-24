@@ -16,20 +16,20 @@ frontend/apps/seal
 Frontend `.env.example` files must contain only public Vite variables. The current public API settings use the deployed module API prefixes:
 
 ```txt
-frontend/apps/platform/.env.example: VITE_API_BASE_PATH=/Trada/passauth/api
-frontend/apps/formdesk/.env.example: VITE_API_BASE_PATH=/Trada/formdesk/api
-frontend/apps/stoka/.env.example: VITE_API_BASE_PATH=/Trada/stoka/api
-frontend/apps/seal/.env.example: VITE_API_BASE_PATH=/Trada/seal/api
+frontend/apps/platform/.env.example: VITE_API_BASE_PATH=/trada/passauth/api
+frontend/apps/formdesk/.env.example: VITE_API_BASE_PATH=/trada/formdesk/api
+frontend/apps/stoka/.env.example: VITE_API_BASE_PATH=/trada/stoka/api
+frontend/apps/seal/.env.example: VITE_API_BASE_PATH=/trada/seal/api
 ```
 
 The browser clients map existing `/api/*` call sites through `VITE_API_BASE_PATH`:
 
 | App | Client | Default behavior |
 |---|---|---|
-| Platform | `frontend/apps/platform/src/api.ts` | Uses `VITE_API_BASE_PATH`, then falls back to `/Trada/passauth/api`. |
-| FormDesk | `frontend/apps/formdesk/src/api/client.ts` | Uses `VITE_API_BASE_PATH`, then falls back to `/Trada/formdesk/api`. |
-| Stoka | `frontend/apps/stoka/src/api/client.ts` | Uses `VITE_API_BASE_PATH`, then falls back to `/Trada/stoka/api`. |
-| Seal | `frontend/apps/seal/src/api/client.ts` | Uses `VITE_API_BASE_PATH`, then falls back to `/Trada/seal/api`; legacy `/seal/api` inputs are normalized to the Trada prefix. |
+| Platform | `frontend/apps/platform/src/api.ts` | Uses `VITE_API_BASE_PATH`, then falls back to `/trada/passauth/api`. |
+| FormDesk | `frontend/apps/formdesk/src/api/client.ts` | Uses `VITE_API_BASE_PATH`, then falls back to `/trada/formdesk/api`. |
+| Stoka | `frontend/apps/stoka/src/api/client.ts` | Uses `VITE_API_BASE_PATH`, then falls back to `/trada/stoka/api`. |
+| Seal | `frontend/apps/seal/src/api/client.ts` | Uses `VITE_API_BASE_PATH`, then falls back to `/trada/seal/api`; legacy `/seal/api` inputs are normalized to the Trada prefix. |
 
 Frontend Vite dev servers proxy the module-prefixed API paths to the matching backend through these optional local-only shell variables:
 

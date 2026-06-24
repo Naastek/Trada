@@ -16,10 +16,10 @@ export default defineConfig({
   },
   server: {
     proxy: {
-      '/Trada/seal/api': {
+      '/trada/seal/api': {
         target: apiProxyTarget,
         changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/Trada\/seal\/api/, '/api'),
+        rewrite: (path) => path.replace(/^\/trada\/seal\/api/, '/api'),
       },
       '/seal/api': {
         target: apiProxyTarget,

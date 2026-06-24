@@ -50,9 +50,9 @@ backend/apps/stoka    -> Stoka API service or Docker app service
 Nginx should serve hashed frontend assets with immutable caching and HTML shells with no-cache headers. API prefixes should continue to route through the existing deployment paths:
 
 ```txt
-/Trada/passauth/api/*
-/Trada/formdesk/api/*
-/Trada/stoka/api/*
+/trada/passauth/api/*
+/trada/formdesk/api/*
+/trada/stoka/api/*
 ```
 
 Do not restore root `/api/*` compatibility routes as new deployment defaults.

@@ -9,7 +9,7 @@ describe('FormDesk Design Mode', () => {
   afterEach(() => {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
-    window.history.replaceState(null, '', '/Trada/formdesk/')
+    window.history.replaceState(null, '', '/trada/formdesk/')
   })
 
   it('only enables fixtures for development design mode', () => {
@@ -29,7 +29,7 @@ describe('FormDesk Design Mode', () => {
 
   it('renders the draft workbench and account profile without backend services', async () => {
     vi.stubGlobal('fetch', createFormDeskDesignModeFetch())
-    window.history.replaceState(null, '', '/Trada/formdesk/')
+    window.history.replaceState(null, '', '/trada/formdesk/')
 
     render(<App />)
 

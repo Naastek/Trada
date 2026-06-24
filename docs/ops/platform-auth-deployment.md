@@ -23,18 +23,18 @@ The detailed production deployment note that used to live here has been moved to
 ## Routes
 
 ```text
-/Trada/
-/Trada/login
-/Trada/passauth/
-/Trada/account-center
-/Trada/passauth/api/auth/*
-/Trada/passauth/api/passauth/*
-/Trada/formdesk/
-/Trada/formdesk/api/*
-/Trada/stoka/
-/Trada/stoka/api/*
-/Trada/seal/
-/Trada/seal/api/*
+/trada/
+/trada/login
+/trada/passauth/
+/trada/account-center
+/trada/passauth/api/auth/*
+/trada/passauth/api/passauth/*
+/trada/formdesk/
+/trada/formdesk/api/*
+/trada/stoka/
+/trada/stoka/api/*
+/trada/seal/
+/trada/seal/api/*
 ```
 
 These module-prefixed API routes are the current Trada deployment contract. Root

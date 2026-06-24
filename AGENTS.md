@@ -44,7 +44,7 @@ Trada 是 FormDesk、Stoka、Seal 和 PassAuth 共享 platform/auth host 的统�
 
 ## 认证和账号中心
 
-- 当前 Trada 共享路由统一位于 `/Trada/` 前缀下：`/Trada/login`、`/Trada/formdesk`、`/Trada/stoka`、`/Trada/seal`、`/Trada/account-center`、`/Trada/passauth/api/auth/*`、`/Trada/passauth/api/passauth/*`、`/Trada/formdesk/api/*`、`/Trada/stoka/api/*`、`/Trada/seal/api/*`。
+- 当前 Trada 共享路由统一位于 `/trada/` 前缀下：`/trada/login`、`/trada/formdesk`、`/trada/stoka`、`/trada/seal`、`/trada/account-center`、`/trada/passauth/api/auth/*`、`/trada/passauth/api/passauth/*`、`/trada/formdesk/api/*`、`/trada/stoka/api/*`、`/trada/seal/api/*`。
 - 共享服务器上的非 Trada 项目、保留公网前缀、本机端口、部署目录、证书路径和 SSH 信息只记录在 `/Users/junyu/DevProjects/SC Server Info/tencent cloud 1/server-access.md` 及同目录相关文件中。Trada 代码、部署脚本、Nginx 改动和新模块规划必须先读取该目录，不得复用、删除或改写其中标记为其它项目占用的资源。
 - 根 `/api/*` 兼容路由已退役，不能作为兼容入口、新模块或新接口默认入口；旧写法 `/api/auth/*`、`/api/formdesk/*`、`/api/stoka/*`、`/api/seal/*` 不是当前部署事实。旧的站点根 Trada 路由 `/login`、`/formdesk`、`/stoka`、`/seal`、`/account-center`、`/passauth/api/*`、`/formdesk/api/*`、`/stoka/api/*`、`/seal/api/*` 也不是当前部署事实，避免和同服务器其它项目冲突。
 - 账号中心直接管理共享账号用户名、显示名、账号类型、账号状态、密码修改或重置、模块访问授权，以及必要的创建/更新时间。

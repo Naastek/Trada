@@ -104,7 +104,7 @@ describe('App account management', () => {
       configurable: true,
       value: localStorageMock,
     })
-    window.history.replaceState(null, '', '/Trada/stoka/')
+    window.history.replaceState(null, '', '/trada/stoka/')
     window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'coverage_board')
     vi.spyOn(window, 'confirm').mockReturnValue(true)
   })
@@ -131,7 +131,7 @@ describe('App account management', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: 'PassAuth 登录' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '使用 PassAuth 登录' })).toHaveAttribute('href', '/Trada/login?next=/Trada/stoka/')
+    expect(screen.getByRole('link', { name: '使用 PassAuth 登录' })).toHaveAttribute('href', '/trada/login?next=/trada/stoka/')
     expect(screen.queryByRole('button', { name: '登录' })).not.toBeInTheDocument()
     expect(requests).toEqual(['/api/me'])
   })
@@ -163,7 +163,7 @@ describe('App account management', () => {
         return jsonResponse({ user: adminUser })
       }
 
-      if (url === '/api/auth/logout' || url === '/Trada/passauth/api/auth/logout') {
+      if (url === '/api/auth/logout' || url === '/trada/passauth/api/auth/logout') {
         return jsonResponse({ ok: true })
       }
 
@@ -178,7 +178,7 @@ describe('App account management', () => {
     expect(await screen.findByRole('heading', { name: 'PassAuth 登录' })).toBeInTheDocument()
     expect(requests).toContainEqual(
       expect.objectContaining({
-        url: '/Trada/passauth/api/auth/logout',
+        url: '/trada/passauth/api/auth/logout',
         init: expect.objectContaining({ credentials: 'include', method: 'POST' }),
       }),
     )
@@ -347,9 +347,9 @@ describe('App account management', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
 
-    expect(screen.getByRole('menuitem', { name: 'Stoka 计划' })).toHaveAttribute('href', '/Trada/stoka/')
-    expect(screen.getByRole('menuitem', { name: 'FormDesk 制单' })).toHaveAttribute('href', '/Trada/formdesk/')
-    expect(screen.getByRole('menuitem', { name: 'PassAuth 账号' })).toHaveAttribute('href', '/Trada/passauth/')
+    expect(screen.getByRole('menuitem', { name: 'Stoka 计划' })).toHaveAttribute('href', '/trada/stoka/')
+    expect(screen.getByRole('menuitem', { name: 'FormDesk 制单' })).toHaveAttribute('href', '/trada/formdesk/')
+    expect(screen.getByRole('menuitem', { name: 'PassAuth 账号' })).toHaveAttribute('href', '/trada/passauth/')
   })
 
   it('ignores a retired dashboard view and opens the coverage board', async () => {
@@ -1760,7 +1760,7 @@ describe('App account management', () => {
 
     const dialog = await screen.findByRole('dialog', { name: '登录已过期' })
     expect(dialog).toHaveTextContent('超过 30 分钟没有操作，账号已自动退出')
-    expect(within(dialog).getByRole('link', { name: '重新登录' })).toHaveAttribute('href', '/Trada/login?next=/Trada/stoka/')
+    expect(within(dialog).getByRole('link', { name: '重新登录' })).toHaveAttribute('href', '/trada/login?next=/trada/stoka/')
   })
 
   it('keeps supply analysis views in the workbench without embedding calculation history in the supply overview', async () => {

@@ -6,20 +6,20 @@ export declare const TRADA_LOCAL_PORTS: {
     readonly seal: 8792;
     readonly passauth: 5176;
 };
-export declare const TRADA_PUBLIC_ROOT_PATH = "/Trada";
-export declare const TRADA_LOGIN_PATH = "/Trada/login";
-export declare const TRADA_ACCOUNT_CENTER_PATH = "/Trada/account-center";
+export declare const TRADA_PUBLIC_ROOT_PATH = "/trada";
+export declare const TRADA_LOGIN_PATH = "/trada/login";
+export declare const TRADA_ACCOUNT_CENTER_PATH = "/trada/account-center";
 export declare const TRADA_DEPLOY_BASE_PATHS: {
-    readonly formdesk: "/Trada/formdesk/";
-    readonly stoka: "/Trada/stoka/";
-    readonly seal: "/Trada/seal/";
-    readonly passauth: "/Trada/passauth/";
+    readonly formdesk: "/trada/formdesk/";
+    readonly stoka: "/trada/stoka/";
+    readonly seal: "/trada/seal/";
+    readonly passauth: "/trada/passauth/";
 };
 export declare const TRADA_API_BASE_PATHS: {
-    readonly formdesk: "/Trada/formdesk/api";
-    readonly stoka: "/Trada/stoka/api";
-    readonly seal: "/Trada/seal/api";
-    readonly passauth: "/Trada/passauth/api";
+    readonly formdesk: "/trada/formdesk/api";
+    readonly stoka: "/trada/stoka/api";
+    readonly seal: "/trada/seal/api";
+    readonly passauth: "/trada/passauth/api";
 };
 export declare function withoutTrailingSlash(path: string): string;
 export declare const TRADA_INTERNAL_PLATFORM_PATH = "/internal/platform";
