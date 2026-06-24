@@ -91,6 +91,15 @@ const rotatedConsecutiveLayers = consecutiveLayers.map((layer) => ({
   rotation: 28,
 }))
 
+const fitToWorkspaceScale = (640 - 32) / 595.28
+
+function latestRenderedScale() {
+  const renderedScales = pdfMocks.getViewport.mock.calls
+    .map(([input]) => input.scale)
+    .filter((scale) => scale !== 1)
+  return renderedScales.at(-1) ?? 0
+}
+
 function renderWorkspace(
   overrides: Partial<React.ComponentProps<typeof PdfWorkspace>> = {},
 ) {
@@ -138,22 +147,18 @@ describe('PdfWorkspace editor interactions', () => {
     })
   })
 
-  it('renders the preview at physical 100% scale and exposes zoom controls', async () => {
+  it('fits the rendered preview to the workspace width and exposes zoom controls', async () => {
     renderWorkspace()
 
     expect(await screen.findByText('100%')).toBeInTheDocument()
     await waitFor(() =>
-      expect(pdfMocks.getViewport).toHaveBeenCalledWith({
-        scale: expect.closeTo(96 / 72, 3),
-      }),
+      expect(latestRenderedScale()).toBeCloseTo(fitToWorkspaceScale, 3),
     )
 
     fireEvent.click(screen.getByRole('button', { name: '放大预览' }))
     expect(await screen.findByText('110%')).toBeInTheDocument()
     await waitFor(() =>
-      expect(pdfMocks.getViewport).toHaveBeenCalledWith({
-        scale: expect.closeTo((96 / 72) * 1.1, 3),
-      }),
+      expect(latestRenderedScale()).toBeCloseTo(fitToWorkspaceScale, 3),
     )
 
     fireEvent.click(screen.getByRole('button', { name: '缩小预览' }))
@@ -172,9 +177,7 @@ describe('PdfWorkspace editor interactions', () => {
 
     expect(await screen.findByText('110%')).toBeInTheDocument()
     await waitFor(() =>
-      expect(pdfMocks.getViewport).toHaveBeenCalledWith({
-        scale: expect.closeTo((96 / 72) * 1.1, 3),
-      }),
+      expect(latestRenderedScale()).toBeCloseTo(fitToWorkspaceScale, 3),
     )
     expect(pdfMocks.getDocument).not.toHaveBeenCalled()
     expect(onPageSizesChange).not.toHaveBeenCalled()
@@ -233,6 +236,8 @@ describe('PdfWorkspace editor interactions', () => {
     expect(preview).toHaveTextContent('2 页叠页')
     expect(preview).toHaveTextContent('整章 40mm')
     expect(preview).toHaveTextContent('每页 20mm')
+    expect(within(preview).getByRole('button', { name: '放大骑缝章' })).toBeInTheDocument()
+    expect(within(preview).getByRole('button', { name: '顺时针旋转骑缝章' })).toBeInTheDocument()
     expect(within(preview).getByLabelText('骑缝章完整印面')).toBeInTheDocument()
     expect(within(preview).getAllByLabelText(/第 \d 页右侧切片/)).toHaveLength(2)
 
