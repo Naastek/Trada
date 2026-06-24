@@ -1,6 +1,6 @@
 FROM node:24-slim AS build
 WORKDIR /app
-ARG VITE_API_BASE_PATH=/Trada/stoka/api
+ARG VITE_API_BASE_PATH=/trada/stoka/api
 ENV VITE_API_BASE_PATH=$VITE_API_BASE_PATH
 
 COPY package.json package-lock.json ./

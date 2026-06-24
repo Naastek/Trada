@@ -24,17 +24,17 @@ test('HTTP redirects to HTTPS while ACME challenge files stay reachable', () => 
 })
 
 test('FormDesk hashed assets use immutable caching from /path/to/trada-web-roots', () => {
-  const block = locationBlock('/Trada/formdesk/assets/')
+  const block = locationBlock('/trada/formdesk/assets/')
 
   assert.match(block, /root\s+\/path\/to\/trada-web-roots;/)
-  assert.match(block, /rewrite\s+\^\/Trada\/\(formdesk\/assets\/\.\*\)\$\s+\/\$1\s+break;/)
+  assert.match(block, /rewrite\s+\^\/trada\/\(formdesk\/assets\/\.\*\)\$\s+\/\$1\s+break;/)
   assert.match(block, /add_header\s+Cache-Control\s+"public, max-age=31536000, immutable";/)
   assert.doesNotMatch(block, /expires\s+1y;/)
   assert.match(block, /try_files\s+\$uri\s+=404;/)
 })
 
 test('Stoka hashed assets use immutable caching through the app asset proxy', () => {
-  const block = locationBlock('/Trada/stoka/assets/')
+  const block = locationBlock('/trada/stoka/assets/')
 
   assert.match(block, /proxy_pass\s+http:\/\/127\.0\.0\.1:3000\/assets\/;/)
   assert.match(block, /proxy_http_version\s+1\.1;/)
@@ -44,33 +44,35 @@ test('Stoka hashed assets use immutable caching through the app asset proxy', ()
 })
 
 test('HTML app shells stay no-cache', () => {
-  assert.match(locationBlock('/Trada/login'), /add_header\s+Cache-Control\s+"no-cache";/)
-  assert.match(locationBlock('/Trada/account-center'), /add_header\s+Cache-Control\s+"no-cache";/)
-  assert.match(locationBlock('/Trada/passauth/'), /add_header\s+Cache-Control\s+"no-cache";/)
-  assert.match(locationBlock('/Trada/formdesk/'), /add_header\s+Cache-Control\s+"no-cache";/)
-  assert.match(locationBlock('/Trada/stoka/'), /proxy_hide_header\s+Cache-Control;/)
-  assert.match(locationBlock('/Trada/stoka/'), /proxy_hide_header\s+Expires;/)
-  assert.match(locationBlock('/Trada/stoka/'), /add_header\s+Cache-Control\s+"no-cache"\s+always;/)
-  assert.match(locationBlock('/Trada/seal/'), /add_header\s+Cache-Control\s+"no-cache";/)
+  assert.match(locationBlock('/trada/login'), /add_header\s+Cache-Control\s+"no-cache";/)
+  assert.match(locationBlock('/trada/account-center'), /add_header\s+Cache-Control\s+"no-cache";/)
+  assert.match(locationBlock('/trada/passauth/'), /add_header\s+Cache-Control\s+"no-cache";/)
+  assert.match(locationBlock('/trada/formdesk/'), /add_header\s+Cache-Control\s+"no-cache";/)
+  assert.match(locationBlock('/trada/stoka/'), /proxy_hide_header\s+Cache-Control;/)
+  assert.match(locationBlock('/trada/stoka/'), /proxy_hide_header\s+Expires;/)
+  assert.match(locationBlock('/trada/stoka/'), /add_header\s+Cache-Control\s+"no-cache"\s+always;/)
+  assert.match(locationBlock('/trada/seal/'), /add_header\s+Cache-Control\s+"no-cache";/)
 })
 
 test('static Trada app shells resolve directly to deployed index files', () => {
-  assert.match(locationBlock('/Trada/passauth/'), /try_files\s+\/passauth\/index\.html\s+=404;/)
-  assert.match(locationBlock('/Trada/formdesk/'), /try_files\s+\/formdesk\/index\.html\s+=404;/)
-  assert.match(locationBlock('/Trada/seal/'), /try_files\s+\/seal\/index\.html\s+=404;/)
+  assert.match(locationBlock('/trada/passauth/'), /try_files\s+\/passauth\/index\.html\s+=404;/)
+  assert.match(locationBlock('/trada/formdesk/'), /try_files\s+\/formdesk\/index\.html\s+=404;/)
+  assert.match(locationBlock('/trada/seal/'), /try_files\s+\/seal\/index\.html\s+=404;/)
 })
 
 test('PassAuth API routes proxy to the platform service without root /api compatibility', () => {
-  assert.match(locationBlock('/Trada/passauth/api/auth/'), /proxy_pass\s+http:\/\/127\.0\.0\.1:5176\/api\/auth\/;/)
-  assert.match(locationBlock('/Trada/passauth/api/passauth/'), /proxy_pass\s+http:\/\/127\.0\.0\.1:5176\/api\/passauth\/;/)
+  assert.match(locationBlock('/trada/passauth/api/auth/'), /proxy_pass\s+http:\/\/127\.0\.0\.1:5176\/api\/auth\/;/)
+  assert.match(locationBlock('/trada/passauth/api/passauth/'), /proxy_pass\s+http:\/\/127\.0\.0\.1:5176\/api\/passauth\/;/)
   assert.doesNotMatch(config, /location\s+\/api\/\s+\{/)
 })
 
-test('Trada public routes are isolated under the /Trada shared-server prefix', () => {
-  assert.match(locationBlock('/Trada'), /return\s+308\s+\/Trada\/;/)
-  assert.match(locationBlock('/Trada/formdesk'), /return\s+308\s+\/Trada\/formdesk\/;/)
-  assert.match(locationBlock('/Trada/stoka'), /return\s+308\s+\/Trada\/stoka\/;/)
-  assert.match(locationBlock('/Trada/seal'), /return\s+308\s+\/Trada\/seal\/;/)
+test('Trada public routes are isolated under the /trada shared-server prefix', () => {
+  assert.match(locationBlock('/Trada'), /return\s+308\s+\/trada\/\$is_args\$args;/)
+  assert.match(config, /location\s+~\s+\^\/Trada\(\?<trada_suffix>\/\.\*\)\$\s+\{[\s\S]*return\s+308\s+\/trada\$trada_suffix\$is_args\$args;/)
+  assert.match(locationBlock('/trada'), /return\s+308\s+\/trada\/;/)
+  assert.match(locationBlock('/trada/formdesk'), /return\s+308\s+\/trada\/formdesk\/;/)
+  assert.match(locationBlock('/trada/stoka'), /return\s+308\s+\/trada\/stoka\/;/)
+  assert.match(locationBlock('/trada/seal'), /return\s+308\s+\/trada\/seal\/;/)
   assert.doesNotMatch(config, /location\s+=\s+\/login\s+\{/)
   assert.doesNotMatch(config, /location\s+=\s+\/formdesk\s+\{/)
   assert.doesNotMatch(config, /location\s+=\s+\/stoka\s+\{/)
@@ -83,39 +85,39 @@ test('sanitized template does not carry non-Trada shared-server routes', () => {
   assert.doesNotMatch(config, /127\.0\.0\.1:18080/)
 })
 
-test('FormDesk app session cookies are scoped to /Trada/formdesk under the shared origin', () => {
-  const block = locationBlock('/Trada/formdesk/api/')
-  const preservePrefixedPath = block.indexOf('proxy_cookie_path /formdesk /Trada/formdesk;')
-  const rewriteRootPath = block.indexOf('proxy_cookie_path / /Trada/formdesk;')
+test('FormDesk app session cookies are scoped to /trada/formdesk under the shared origin', () => {
+  const block = locationBlock('/trada/formdesk/api/')
+  const preservePrefixedPath = block.indexOf('proxy_cookie_path /formdesk /trada/formdesk;')
+  const rewriteRootPath = block.indexOf('proxy_cookie_path / /trada/formdesk;')
 
-  assert.ok(preservePrefixedPath >= 0, 'expected /formdesk cookies to be scoped to /Trada/formdesk')
-  assert.ok(rewriteRootPath >= 0, 'expected backend root cookies to be scoped to /Trada/formdesk')
+  assert.ok(preservePrefixedPath >= 0, 'expected /formdesk cookies to be scoped to /trada/formdesk')
+  assert.ok(rewriteRootPath >= 0, 'expected backend root cookies to be scoped to /trada/formdesk')
   assert.ok(
     preservePrefixedPath < rewriteRootPath,
     'expected the /formdesk no-op cookie path rule before the root rewrite rule',
   )
 })
 
-test('Stoka app session cookies are scoped to /Trada/stoka under the shared origin', () => {
-  const block = locationBlock('/Trada/stoka/api/')
-  const preservePrefixedPath = block.indexOf('proxy_cookie_path /stoka /Trada/stoka;')
-  const rewriteRootPath = block.indexOf('proxy_cookie_path / /Trada/stoka;')
+test('Stoka app session cookies are scoped to /trada/stoka under the shared origin', () => {
+  const block = locationBlock('/trada/stoka/api/')
+  const preservePrefixedPath = block.indexOf('proxy_cookie_path /stoka /trada/stoka;')
+  const rewriteRootPath = block.indexOf('proxy_cookie_path / /trada/stoka;')
 
-  assert.ok(preservePrefixedPath >= 0, 'expected /stoka cookies to be scoped to /Trada/stoka')
-  assert.ok(rewriteRootPath >= 0, 'expected backend root cookies to be scoped to /Trada/stoka')
+  assert.ok(preservePrefixedPath >= 0, 'expected /stoka cookies to be scoped to /trada/stoka')
+  assert.ok(rewriteRootPath >= 0, 'expected backend root cookies to be scoped to /trada/stoka')
   assert.ok(
     preservePrefixedPath < rewriteRootPath,
     'expected the /stoka no-op cookie path rule before the root rewrite rule',
   )
 })
 
-test('Seal app session cookies are scoped to /Trada/seal under the shared origin', () => {
-  const block = locationBlock('/Trada/seal/api/')
-  const preservePrefixedPath = block.indexOf('proxy_cookie_path /seal /Trada/seal;')
-  const rewriteRootPath = block.indexOf('proxy_cookie_path / /Trada/seal;')
+test('Seal app session cookies are scoped to /trada/seal under the shared origin', () => {
+  const block = locationBlock('/trada/seal/api/')
+  const preservePrefixedPath = block.indexOf('proxy_cookie_path /seal /trada/seal;')
+  const rewriteRootPath = block.indexOf('proxy_cookie_path / /trada/seal;')
 
-  assert.ok(preservePrefixedPath >= 0, 'expected /seal cookies to be scoped to /Trada/seal')
-  assert.ok(rewriteRootPath >= 0, 'expected backend root cookies to be scoped to /Trada/seal')
+  assert.ok(preservePrefixedPath >= 0, 'expected /seal cookies to be scoped to /trada/seal')
+  assert.ok(rewriteRootPath >= 0, 'expected backend root cookies to be scoped to /trada/seal')
   assert.ok(
     preservePrefixedPath < rewriteRootPath,
     'expected the /seal no-op cookie path rule before the root rewrite rule',
@@ -132,14 +134,14 @@ test('internal PassAuth module checks are limited to localhost and Docker bridge
 })
 
 test('PassAuth hashed assets are cacheable from both login and /passauth shells', () => {
-  assert.match(locationBlock('/Trada/assets/'), /root\s+\/path\/to\/passauth-web;/)
-  assert.match(locationBlock('/Trada/assets/'), /Cache-Control\s+"public, max-age=31536000, immutable";/)
-  assert.match(locationBlock('/Trada/passauth/assets/'), /root\s+\/path\/to\/trada-web-roots;/)
-  assert.match(locationBlock('/Trada/passauth/assets/'), /Cache-Control\s+"public, max-age=31536000, immutable";/)
+  assert.match(locationBlock('/trada/assets/'), /root\s+\/path\/to\/passauth-web;/)
+  assert.match(locationBlock('/trada/assets/'), /Cache-Control\s+"public, max-age=31536000, immutable";/)
+  assert.match(locationBlock('/trada/passauth/assets/'), /root\s+\/path\/to\/trada-web-roots;/)
+  assert.match(locationBlock('/trada/passauth/assets/'), /Cache-Control\s+"public, max-age=31536000, immutable";/)
 })
 
 test('Seal hashed assets use immutable caching from /path/to/trada-web-roots', () => {
-  const block = locationBlock('/Trada/seal/assets/')
+  const block = locationBlock('/trada/seal/assets/')
 
   assert.match(block, /root\s+\/path\/to\/trada-web-roots;/)
   assert.match(block, /add_header\s+Cache-Control\s+"public, max-age=31536000, immutable";/)
@@ -155,7 +157,7 @@ test('baseline security headers are present at server scope and on HTML shells',
 
   // Nginx does not merge add_header across levels, so HTML shells that set their
   // own Cache-Control header must also repeat the clickjacking/sniffing headers.
-  for (const shell of ['/Trada/login', '/Trada/formdesk/', '/Trada/stoka/', '/Trada/seal/']) {
+  for (const shell of ['/trada/login', '/trada/formdesk/', '/trada/stoka/', '/trada/seal/']) {
     const block = locationBlock(shell)
     assert.match(block, /add_header\s+X-Frame-Options\s+"SAMEORIGIN"\s+always;/, `expected X-Frame-Options in ${shell}`)
     assert.match(block, /add_header\s+X-Content-Type-Options\s+"nosniff"\s+always;/, `expected nosniff in ${shell}`)
