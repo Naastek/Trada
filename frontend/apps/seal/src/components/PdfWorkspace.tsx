@@ -7,7 +7,7 @@ import {
   type DragEvent as ReactDragEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react'
-import { Minus, PanelLeftClose, PanelLeftOpen, Plus, RotateCcw, RotateCw, Trash2 } from 'lucide-react'
+import { GripVertical, Minus, PanelLeftClose, PanelLeftOpen, Plus, RotateCcw, RotateCw, Trash2 } from 'lucide-react'
 import * as pdfjsLib from 'pdfjs-dist'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url'
 
@@ -30,7 +30,6 @@ const CONSECUTIVE_PREVIEW_FULL_WIDTH = 116
 const MIN_THUMBNAIL_STRIP_WIDTH = 44
 const MAX_THUMBNAIL_STRIP_WIDTH = 96
 const DEFAULT_THUMBNAIL_STRIP_WIDTH = 62
-const PDF_PREVIEW_HORIZONTAL_MARGIN_PX = 16
 
 interface RenderedPage {
   height: number
@@ -103,12 +102,8 @@ function pageSizesSignature(pageSizes: PageSizeMillimeters[]) {
   return pageSizes.map((size) => `${size.widthMm.toFixed(3)}x${size.heightMm.toFixed(3)}`).join('|')
 }
 
-function previewScaleForZoom(zoomPercent: number, basePageWidth = 0, scrollAreaWidth = 0) {
-  const requestedScale = PDF_CSS_PIXEL_SCALE * (zoomPercent / 100)
-  if (!basePageWidth || !scrollAreaWidth) return requestedScale
-
-  const maxPageWidth = Math.max(320, scrollAreaWidth - PDF_PREVIEW_HORIZONTAL_MARGIN_PX * 2)
-  return Math.min(requestedScale, maxPageWidth / basePageWidth)
+function previewScaleForZoom(zoomPercent: number) {
+  return PDF_CSS_PIXEL_SCALE * (zoomPercent / 100)
 }
 
 function layerLabel(layer: SealLayer) {
@@ -151,14 +146,10 @@ function LayerImage({ layer, rotateClippedImage = false }: { layer: SealLayer; r
 function ConsecutiveSealPreview({
   collapsed,
   layers,
-  onResizeLayer,
-  onRotateLayer,
   pages,
 }: {
   collapsed: boolean
   layers: SealLayer[]
-  onResizeLayer: (scale: number) => void
-  onRotateLayer: (deltaDegrees: number) => void
   pages: RenderedPage[]
 }) {
   const previewItems = layers
@@ -196,21 +187,7 @@ function ConsecutiveSealPreview({
           <strong>骑缝章预览</strong>
           <span>右侧页边 · {pageCount} 页叠页</span>
         </div>
-        <div className="consecutive-seal-preview__actions">
-          <span>整章 {formatMillimeters(totalWidthMm)}mm</span>
-          <button type="button" aria-label="缩小骑缝章" title="缩小骑缝章" onClick={() => onResizeLayer(0.92)}>
-            <Minus size={13} />
-          </button>
-          <button type="button" aria-label="放大骑缝章" title="放大骑缝章" onClick={() => onResizeLayer(1.08)}>
-            <Plus size={13} />
-          </button>
-          <button type="button" aria-label="逆时针旋转骑缝章" title="逆时针旋转骑缝章" onClick={() => onRotateLayer(-5)}>
-            <RotateCcw size={13} />
-          </button>
-          <button type="button" aria-label="顺时针旋转骑缝章" title="顺时针旋转骑缝章" onClick={() => onRotateLayer(5)}>
-            <RotateCw size={13} />
-          </button>
-        </div>
+        <span>整章 {formatMillimeters(totalWidthMm)}mm</span>
       </header>
       <div className="consecutive-seal-preview__body">
         <div
@@ -259,6 +236,7 @@ function ConsecutiveSealPreview({
         </div>
         {firstLayer.assetVersionId ? (
           <div className="consecutive-seal-preview__full">
+            <span>参考框</span>
             <div
               className="consecutive-seal-preview__reference-frame"
               aria-label="骑缝章40mm参考框"
@@ -390,7 +368,6 @@ export function PdfWorkspace({
   const [previewZoomPercent, setPreviewZoomPercent] = useState(DEFAULT_PREVIEW_ZOOM_PERCENT)
   const [consecutivePreviewCollapsed, setConsecutivePreviewCollapsed] = useState(false)
   const [scrollbarsVisible, setScrollbarsVisible] = useState(false)
-  const [scrollAreaWidth, setScrollAreaWidth] = useState(0)
   const [thumbnailStripCollapsed, setThumbnailStripCollapsed] = useState(false)
   const [thumbnailStripWidth, setThumbnailStripWidth] = useState(DEFAULT_THUMBNAIL_STRIP_WIDTH)
   const pageSizesSignatureRef = useRef('')
@@ -405,25 +382,6 @@ export function PdfWorkspace({
 
   useEffect(() => {
     setPreviewZoomPercent(DEFAULT_PREVIEW_ZOOM_PERCENT)
-  }, [pdfUrl])
-
-  useEffect(() => {
-    const scrollArea = scrollAreaRef.current
-    if (!scrollArea) return undefined
-
-    const updateWidth = () => {
-      setScrollAreaWidth(scrollArea.clientWidth)
-    }
-
-    updateWidth()
-    if (typeof ResizeObserver === 'undefined') {
-      window.addEventListener('resize', updateWidth)
-      return () => window.removeEventListener('resize', updateWidth)
-    }
-
-    const observer = new ResizeObserver(updateWidth)
-    observer.observe(scrollArea)
-    return () => observer.disconnect()
   }, [pdfUrl])
 
   useEffect(() => () => {
@@ -490,8 +448,11 @@ export function PdfWorkspace({
       const container = containerRef.current
       if (!container || !pdfDocument) return
       const scrollArea = scrollAreaRef.current
+      const previousScrollLeft = scrollArea?.scrollLeft ?? 0
       const previousScrollTop = scrollArea?.scrollTop ?? 0
+      const previousMaxScrollLeft = Math.max(1, (scrollArea?.scrollWidth ?? 0) - (scrollArea?.clientWidth ?? 0))
       const previousMaxScrollTop = Math.max(1, (scrollArea?.scrollHeight ?? 0) - (scrollArea?.clientHeight ?? 0))
+      const previousScrollLeftRatio = previousScrollLeft / previousMaxScrollLeft
       const previousScrollTopRatio = previousScrollTop / previousMaxScrollTop
       const fragment = document.createDocumentFragment()
 
@@ -503,7 +464,7 @@ export function PdfWorkspace({
           if (cancelled) return
           const page = await pdfDocument.getPage(index)
           const baseViewport = page.getViewport({ scale: 1 })
-          const scale = previewScaleForZoom(previewZoomPercent, baseViewport.width, scrollAreaWidth)
+          const scale = previewScaleForZoom(previewZoomPercent)
           const viewport = page.getViewport({ scale })
           const canvas = document.createElement('canvas')
           const context = canvas.getContext('2d')
@@ -551,8 +512,9 @@ export function PdfWorkspace({
           }
           requestAnimationFrame(() => {
             if (cancelled || !scrollAreaRef.current) return
+            const nextMaxScrollLeft = Math.max(0, scrollAreaRef.current.scrollWidth - scrollAreaRef.current.clientWidth)
             const nextMaxScrollTop = Math.max(0, scrollAreaRef.current.scrollHeight - scrollAreaRef.current.clientHeight)
-            scrollAreaRef.current.scrollLeft = 0
+            scrollAreaRef.current.scrollLeft = previousScrollLeftRatio * nextMaxScrollLeft
             scrollAreaRef.current.scrollTop = previousScrollTopRatio * nextMaxScrollTop
           })
         }
@@ -571,7 +533,7 @@ export function PdfWorkspace({
         canvases.forEach((canvas) => canvas.remove())
       }
     }
-  }, [onPageSizesChange, pdfDocument, previewZoomPercent, scrollAreaWidth])
+  }, [onPageSizesChange, pdfDocument, previewZoomPercent])
 
   function jumpToPage(pageIndex: number) {
     setActivePageIndex(pageIndex)
@@ -678,8 +640,6 @@ export function PdfWorkspace({
         <ConsecutiveSealPreview
           collapsed={consecutivePreviewCollapsed}
           layers={selectedConsecutiveLayers}
-          onResizeLayer={resizeSelectedLayer}
-          onRotateLayer={rotateSelectedLayer}
           pages={pages}
         />
       ) : null}
@@ -710,6 +670,7 @@ export function PdfWorkspace({
               title="拖动调整缩略图宽度"
               onPointerDown={startResizeThumbnails}
             >
+              <GripVertical size={14} />
             </button>
           </aside>
         )}

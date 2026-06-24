@@ -698,30 +698,6 @@ textarea {
   gap: 10px;
 }
 
-.consecutive-seal-preview__actions {
-  display: flex;
-  align-items: center;
-  flex: 0 0 auto;
-  gap: 4px;
-}
-
-.consecutive-seal-preview__actions button {
-  width: 24px;
-  height: 24px;
-  display: grid;
-  place-items: center;
-  border: 1px solid var(--color-border-medium);
-  border-radius: 6px;
-  background: #fffefa;
-  color: var(--color-text-secondary);
-  padding: 0;
-}
-
-.consecutive-seal-preview__actions button:hover {
-  border-color: color-mix(in srgb, var(--color-brand) 42%, var(--color-border-medium));
-  background: var(--color-brand-soft);
-}
-
 .consecutive-seal-preview__header > div:first-child {
   display: grid;
   gap: 1px;
@@ -869,8 +845,7 @@ textarea {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   gap: 8px;
-  overflow-x: hidden;
-  overflow-y: auto;
+  overflow: auto;
   padding: 7px;
   border: 1px solid color-mix(in srgb, var(--color-brand) 14%, transparent);
   border-radius: 8px;
@@ -895,7 +870,7 @@ textarea {
 .pdf-workspace--scrollbars-visible .pdf-page-thumbnails::-webkit-scrollbar,
 .pdf-workspace--scrollbars-visible .pdf-page-scroll::-webkit-scrollbar {
   width: 8px;
-  height: 0;
+  height: 8px;
 }
 
 .pdf-workspace--scrollbars-visible .pdf-page-thumbnails::-webkit-scrollbar-thumb,
@@ -940,29 +915,17 @@ textarea {
 
 .pdf-page-thumbnails__resize {
   position: absolute;
-  top: 0;
-  right: -5px;
-  bottom: 0;
-  width: 9px;
+  top: 42px;
+  right: -6px;
+  bottom: 6px;
+  width: 10px;
   display: grid;
   place-items: center;
   border: 0;
   background: transparent;
+  color: color-mix(in srgb, var(--color-text-muted) 58%, transparent);
   cursor: col-resize;
   padding: 0;
-}
-
-.pdf-page-thumbnails__resize::after {
-  width: 2px;
-  height: 42px;
-  border-radius: 999px;
-  content: "";
-  background: transparent;
-}
-
-.pdf-page-thumbnails__resize:hover::after,
-.pdf-page-thumbnails__resize:focus-visible::after {
-  background: color-mix(in srgb, var(--color-brand) 38%, transparent);
 }
 
 .pdf-thumbnail-button {
@@ -995,9 +958,8 @@ textarea {
   min-width: 0;
   height: 100%;
   max-height: 100%;
-  overflow-x: hidden;
-  overflow-y: auto;
-  scrollbar-gutter: stable;
+  overflow: auto;
+  scrollbar-gutter: stable both-edges;
   padding: 16px 84px 118px;
   scroll-padding: 16px 84px 118px;
   scrollbar-color: transparent transparent;
@@ -1012,7 +974,6 @@ textarea {
 .pdf-page-stage {
   position: relative;
   width: max-content;
-  max-width: 100%;
   min-width: 0;
   margin: 0 auto;
 }
@@ -1721,14 +1682,15 @@ textarea {
 
   .pdf-page-thumbnails {
     top: 10px;
-    bottom: 70px;
+    bottom: auto;
     left: 10px;
-    width: var(--pdf-thumbnail-strip-width);
-    height: auto;
-    grid-template-columns: 1fr;
-    grid-template-rows: auto minmax(0, 1fr);
-    overflow-x: hidden;
-    overflow-y: auto;
+    width: min(280px, calc(100% - 20px));
+    height: 86px;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: 1fr;
+    grid-auto-columns: auto;
+    overflow-x: auto;
+    overflow-y: hidden;
     padding: 6px;
   }
 
@@ -1738,18 +1700,17 @@ textarea {
   }
 
   .pdf-page-thumbnails__list {
-    grid-auto-flow: row;
-    grid-auto-columns: auto;
-    grid-auto-rows: auto;
+    grid-auto-flow: column;
+    grid-auto-columns: 54px;
     overflow: visible;
   }
 
   .pdf-page-thumbnails__resize {
-    display: grid;
+    display: none;
   }
 
   .pdf-thumbnail-button {
-    width: calc(var(--pdf-thumbnail-strip-width) - 14px);
+    width: 54px;
   }
 
   .pdf-page-scroll {
