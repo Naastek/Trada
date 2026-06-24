@@ -1985,7 +1985,7 @@ export default function App() {
               </div>
               <div className="asset-dialog-actions draft-leave-dialog__actions">
                 <Button disabled={isSaving} onClick={cancelDraftLeavePrompt}>继续编辑</Button>
-                <Button disabled={isSaving} onClick={discardDraftAndLeave}>不保存离开</Button>
+                <Button disabled={isSaving} variant="danger" onClick={discardDraftAndLeave}>不保存离开</Button>
                 <Button disabled={isSaving} icon={<Save size={14} />} variant="primary" onClick={() => void saveDraftAndLeave()}>
                   保存并离开
                 </Button>
