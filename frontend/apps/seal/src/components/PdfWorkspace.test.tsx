@@ -103,7 +103,7 @@ function renderWorkspace(
     <PdfWorkspace
       assets={assets}
       layers={[stampLayer]}
-      pdfUrl="/Trada/seal/api/cases/case-1/pdf"
+      pdfUrl="/trada/seal/api/cases/case-1/pdf"
       selectedLayer={stampLayer}
       selectedLayerId={stampLayer.id}
       selectedLayerWidth={40}
@@ -180,23 +180,37 @@ describe('PdfWorkspace editor interactions', () => {
     expect(onPageSizesChange).not.toHaveBeenCalled()
   })
 
-  it('renders selected-layer handles and a following 40mm reference frame', async () => {
-    renderWorkspace()
+  it('moves selected-layer scale and rotate controls into the floating toolbar', async () => {
+    const { onChangeLayer } = renderWorkspace()
 
     expect(await screen.findByLabelText('40mm 参考框：合同专用章')).toBeInTheDocument()
-    expect(screen.getByLabelText('缩放 合同专用章')).toBeInTheDocument()
-    expect(screen.getByLabelText('旋转 合同专用章')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '展开图层操作' })).toBeInTheDocument()
+    expect(screen.queryByLabelText('缩放 合同专用章')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('旋转 合同专用章')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '缩小图层' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '放大图层' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '逆时针旋转图层' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '顺时针旋转图层' })).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: '骑缝章效果预览' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '缩小图层' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '放大图层' }))
+    expect(onChangeLayer).toHaveBeenCalledWith(
+      stampLayer.id,
+      {
+        widthRatio: expect.closeTo(stampLayer.widthRatio * 1.08, 5),
+        heightRatio: expect.closeTo(stampLayer.heightRatio * 1.08, 5),
+      },
+      false,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '顺时针旋转图层' }))
+    expect(onChangeLayer).toHaveBeenCalledWith(stampLayer.id, { rotation: 5 }, false)
   })
 
-  it('collapses the selected layer tools and page thumbnail rail to reduce canvas obstruction', async () => {
+  it('uses the floating toolbar to hide and show the page thumbnail overlay', async () => {
     renderWorkspace()
 
-    expect(await screen.findByRole('button', { name: '展开图层操作' })).toHaveAttribute('aria-expanded', 'false')
-    fireEvent.click(screen.getByRole('button', { name: '展开图层操作' }))
-    expect(screen.getByRole('button', { name: '折叠图层操作' })).toHaveAttribute('aria-expanded', 'true')
+    expect(await screen.findByLabelText('PDF 浮动工具栏')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '展开图层操作' })).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '隐藏页面缩略图' }))
     expect(screen.getByRole('button', { name: '显示页面缩略图' })).toBeInTheDocument()
@@ -222,9 +236,11 @@ describe('PdfWorkspace editor interactions', () => {
     expect(within(preview).getByLabelText('骑缝章完整印面')).toBeInTheDocument()
     expect(within(preview).getAllByLabelText(/第 \d 页右侧切片/)).toHaveLength(2)
 
-    fireEvent.click(within(preview).getByRole('button', { name: '折叠骑缝章预览' }))
-    expect(within(preview).getByRole('button', { name: '展开骑缝章预览' })).toHaveAttribute('aria-expanded', 'false')
-    expect(within(preview).queryByLabelText('右侧骑缝章页边叠放')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '隐藏骑缝章预览' }))
+    expect(screen.queryByRole('region', { name: '骑缝章效果预览' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '显示骑缝章预览' }))
+    expect(await screen.findByRole('region', { name: '骑缝章效果预览' })).toBeInTheDocument()
   })
 
   it('renders consecutive seal preview as right-edge slices ordered by page', async () => {

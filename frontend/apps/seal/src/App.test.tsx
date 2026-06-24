@@ -176,10 +176,12 @@ describe('Seal workspace', () => {
     expect(appSource).not.toContain('className="text-action"')
   })
 
-  it('keeps PDF preview zoom controls outside layout flow to avoid jumpy resizing', () => {
-    expect(appStyles).toContain('.pdf-preview-toolbar {\n  position: absolute;')
-    expect(appStyles).toContain('flex-direction: column;')
+  it('keeps PDF preview controls in one floating toolbar without reserving layout width', () => {
+    expect(appStyles).toContain('.pdf-workspace-toolbar {\n  position: absolute;')
+    expect(appStyles).toContain('bottom: 14px;')
+    expect(appStyles).toContain('.pdf-workspace__body {\n  height: 100%;\n  min-height: 0;\n  display: block;')
     expect(appStyles).toContain('scrollbar-gutter: stable both-edges;')
+    expect(appStyles).not.toContain('.pdf-preview-toolbar')
     expect(appStyles).not.toContain('padding-top: 48px;')
   })
 
