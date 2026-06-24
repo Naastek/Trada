@@ -389,11 +389,9 @@ export function PdfWorkspace({
   const [error, setError] = useState('')
   const [previewZoomPercent, setPreviewZoomPercent] = useState(DEFAULT_PREVIEW_ZOOM_PERCENT)
   const [consecutivePreviewCollapsed, setConsecutivePreviewCollapsed] = useState(false)
-  const [scrollbarsVisible, setScrollbarsVisible] = useState(false)
   const [thumbnailStripCollapsed, setThumbnailStripCollapsed] = useState(false)
   const [thumbnailStripWidth, setThumbnailStripWidth] = useState(DEFAULT_THUMBNAIL_STRIP_WIDTH)
   const pageSizesSignatureRef = useRef('')
-  const scrollbarTimerRef = useRef<number | null>(null)
   const thumbnailUrlsRef = useRef<string[]>([])
   const selectedConsecutiveLayers = useMemo(() => {
     if (selectedLayer?.placement !== 'consecutive' || !selectedLayer.groupId) return []
@@ -405,12 +403,6 @@ export function PdfWorkspace({
   useEffect(() => {
     setPreviewZoomPercent(DEFAULT_PREVIEW_ZOOM_PERCENT)
   }, [pdfUrl])
-
-  useEffect(() => () => {
-    if (scrollbarTimerRef.current !== null) {
-      window.clearTimeout(scrollbarTimerRef.current)
-    }
-  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -563,17 +555,6 @@ export function PdfWorkspace({
     scrollArea.scrollTop = Math.max(0, target.offsetTop - 12)
   }
 
-  function showScrollbarsBriefly() {
-    setScrollbarsVisible(true)
-    if (scrollbarTimerRef.current !== null) {
-      window.clearTimeout(scrollbarTimerRef.current)
-    }
-    scrollbarTimerRef.current = window.setTimeout(() => {
-      setScrollbarsVisible(false)
-      scrollbarTimerRef.current = null
-    }, 900)
-  }
-
   function startResizeThumbnails(event: ReactPointerEvent<HTMLButtonElement>) {
     event.preventDefault()
     event.stopPropagation()
@@ -641,7 +622,6 @@ export function PdfWorkspace({
 
   const workspaceClassName = [
     'pdf-workspace',
-    scrollbarsVisible ? 'pdf-workspace--scrollbars-visible' : '',
     thumbnailStripCollapsed ? 'pdf-workspace--thumbnails-collapsed' : '',
   ].filter(Boolean).join(' ')
   const workspaceStyle = {
@@ -666,7 +646,7 @@ export function PdfWorkspace({
       ) : null}
       <div className="pdf-workspace__body">
         {thumbnailStripCollapsed ? null : (
-          <aside className="pdf-page-thumbnails" aria-label="PDF 页面导航" onScroll={showScrollbarsBriefly}>
+          <aside className="pdf-page-thumbnails" aria-label="PDF 页面导航">
             <div className="pdf-page-thumbnails__controls">
               <span>{pages.length} 页</span>
             </div>
@@ -694,7 +674,7 @@ export function PdfWorkspace({
             </button>
           </aside>
         )}
-        <div className="pdf-page-scroll" ref={scrollAreaRef} onScroll={showScrollbarsBriefly}>
+        <div className="pdf-page-scroll" ref={scrollAreaRef}>
           <div className="pdf-page-stage">
             <div className="pdf-render-stack" ref={containerRef} aria-hidden="true" />
             <div className="pdf-overlay-stack" ref={overlayRef} aria-label="PDF 用印预览">

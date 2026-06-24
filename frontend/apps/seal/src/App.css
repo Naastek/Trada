@@ -546,11 +546,11 @@ textarea {
 .pdf-workspace {
   position: relative;
   --pdf-thumbnail-strip-width: 62px;
-  min-height: 520px;
-  height: max(520px, calc(100vh - 244px));
-  max-height: max(520px, calc(100vh - 244px));
+  min-height: 620px;
+  height: max(620px, calc(100vh - 184px));
+  max-height: max(620px, calc(100vh - 184px));
   overflow: hidden;
-  padding: 10px 12px 12px;
+  padding: 8px;
   background: #d8d2c7;
 }
 
@@ -881,27 +881,10 @@ textarea {
   scrollbar-width: none;
 }
 
-.pdf-workspace--scrollbars-visible .pdf-page-thumbnails {
-  scrollbar-color: color-mix(in srgb, var(--color-text-muted) 52%, transparent) transparent;
-  scrollbar-width: thin;
-}
-
 .pdf-page-thumbnails::-webkit-scrollbar,
 .pdf-page-scroll::-webkit-scrollbar {
   width: 0;
   height: 0;
-}
-
-.pdf-workspace--scrollbars-visible .pdf-page-thumbnails::-webkit-scrollbar,
-.pdf-workspace--scrollbars-visible .pdf-page-scroll::-webkit-scrollbar {
-  width: 8px;
-  height: 0;
-}
-
-.pdf-workspace--scrollbars-visible .pdf-page-thumbnails::-webkit-scrollbar-thumb,
-.pdf-workspace--scrollbars-visible .pdf-page-scroll::-webkit-scrollbar-thumb {
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--color-text-muted) 52%, transparent);
 }
 
 .pdf-page-thumbnails__controls {
@@ -998,16 +981,10 @@ textarea {
   max-height: 100%;
   overflow-x: clip;
   overflow-y: auto;
-  scrollbar-gutter: stable;
-  padding: 16px 84px 118px;
-  scroll-padding: 16px 84px 118px;
+  padding: 10px 28px 76px;
+  scroll-padding: 10px 28px 76px;
   scrollbar-color: transparent transparent;
   scrollbar-width: none;
-}
-
-.pdf-workspace--scrollbars-visible .pdf-page-scroll {
-  scrollbar-color: color-mix(in srgb, var(--color-text-muted) 52%, transparent) transparent;
-  scrollbar-width: thin;
 }
 
 .pdf-page-stage {
@@ -1703,9 +1680,9 @@ textarea {
 
 @media (max-width: 640px) {
   .pdf-workspace {
-    height: calc(100vh - 250px);
-    min-height: 480px;
-    padding: 10px;
+    height: max(560px, calc(100vh - 190px));
+    min-height: 560px;
+    padding: 8px;
   }
 
   .pdf-workspace-toolbar {
@@ -1755,8 +1732,8 @@ textarea {
 
   .pdf-page-scroll {
     max-height: 100%;
-    padding: 12px 56px 106px;
-    scroll-padding: 12px 56px 106px;
+    padding: 10px 18px 74px;
+    scroll-padding: 10px 18px 74px;
   }
 
   .consecutive-seal-preview {
