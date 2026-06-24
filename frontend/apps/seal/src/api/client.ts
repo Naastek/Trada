@@ -101,6 +101,28 @@ export function deleteCase(caseId: string) {
   })
 }
 
+export async function previewContractPdf(file: File) {
+  const formData = new FormData()
+  formData.append('file', file)
+
+  const response = await fetch(apiUrl('/api/pdf-preview'), {
+    method: 'POST',
+    body: formData,
+  })
+  if (!response.ok) {
+    let message = 'PDF 预览生成失败'
+    try {
+      const body = (await response.json()) as { message?: string }
+      message = body.message ?? message
+    } catch {
+      // Keep fallback message.
+    }
+    throw new Error(message)
+  }
+
+  return response.blob()
+}
+
 export function uploadCaseFile(caseId: string, endpoint: 'approval-proof' | 'source-file', file: File) {
   const formData = new FormData()
   formData.append('file', file)

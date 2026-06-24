@@ -220,6 +220,34 @@ describe('Seal API', () => {
     await agent.get(`/api/cases/${created.body.case.id}/pdf`).expect('content-type', /application\/pdf/).expect(200)
   })
 
+  it('previews uploaded contracts as PDF without creating a draft case', async () => {
+    const pdf = await PDFDocument.create()
+    pdf.addPage([595.28, 841.89])
+    const pdfBytes = Buffer.from(await pdf.save())
+    const convertedNames: string[] = []
+    const app = createApp(repository, {
+      authOverride: { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' },
+      pdfConverter: async (_input, fileName) => {
+        convertedNames.push(fileName)
+        return pdfBytes
+      },
+    })
+    const agent = request.agent(app)
+
+    const preview = await agent
+      .post('/api/pdf-preview')
+      .attach('file', Buffer.from('fake-docx'), {
+        contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        filename: '客户年度采购协议.docx',
+      })
+      .expect('content-type', /application\/pdf/)
+      .expect(200)
+
+    expect(Buffer.from(preview.body)).toEqual(pdfBytes)
+    expect(convertedNames).toEqual(['客户年度采购协议.docx'])
+    expect(repository.listCases()).toEqual([])
+  })
+
   it('updates draft case title and reason before archive', async () => {
     const app = createApp(repository, {
       authOverride: { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' },

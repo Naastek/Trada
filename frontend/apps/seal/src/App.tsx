@@ -45,6 +45,7 @@ import {
   deleteCaseFile,
   fetchBootstrap,
   finalizeCase,
+  previewContractPdf,
   replaceAssetImage,
   revokePassAuthSession,
   sealedPdfUrl,
@@ -73,6 +74,17 @@ type LeaveIntent =
   | { type: 'new-draft' }
   | { type: 'view'; view: ViewKey }
 
+interface LocalDraftFiles {
+  approvalProofFile: File | null
+  approvalProofFileName: string
+  approvalProofPreviewUrl: string
+  approvalProofRemoved: boolean
+  sourceFile: File | null
+  sourceFileName: string
+  sourcePreviewUrl: string
+  sourceRemoved: boolean
+}
+
 const APP_SWITCH_OPTIONS = appSwitchOptionsFor('seal')
 const SEAL_NAV_ITEMS: Array<{ view: ViewKey; label: string; icon: typeof FileSignature }> = [
   { view: 'workbench', label: '工作台', icon: FileSignature },
@@ -86,6 +98,35 @@ const UNFILED_STAMP_FOLDER_ID = 'unfiled-stamps'
 const PENDING_CASE_TITLE = '未填写用印标题'
 const PENDING_CASE_REASON = '未填写用印事由'
 const PENDING_CASE_INPUT = { title: PENDING_CASE_TITLE, sealReason: PENDING_CASE_REASON }
+const EMPTY_LOCAL_DRAFT_FILES: LocalDraftFiles = {
+  approvalProofFile: null,
+  approvalProofFileName: '',
+  approvalProofPreviewUrl: '',
+  approvalProofRemoved: false,
+  sourceFile: null,
+  sourceFileName: '',
+  sourcePreviewUrl: '',
+  sourceRemoved: false,
+}
+
+function canCreateObjectUrl() {
+  return typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+}
+
+function createObjectUrl(blob: Blob) {
+  return canCreateObjectUrl() ? URL.createObjectURL(blob) : ''
+}
+
+function revokeObjectUrl(url: string) {
+  if (url && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+    URL.revokeObjectURL(url)
+  }
+}
+
+function revokeLocalDraftFileUrls(files: LocalDraftFiles) {
+  revokeObjectUrl(files.approvalProofPreviewUrl)
+  revokeObjectUrl(files.sourcePreviewUrl)
+}
 
 function todayText() {
   const date = new Date()
@@ -349,6 +390,7 @@ export default function App() {
   const [isLoading, setIsLoading] = useState(true)
   const [needsLogin, setNeedsLogin] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
+  const [localDraftFiles, setLocalDraftFiles] = useState<LocalDraftFiles>(EMPTY_LOCAL_DRAFT_FILES)
   const [layers, setLayers] = useState<SealLayer[]>([])
   const [newFolderName, setNewFolderName] = useState('')
   const [newStampFile, setNewStampFile] = useState<File | null>(null)
@@ -363,6 +405,7 @@ export default function App() {
   const [selectedLayerId, setSelectedLayerId] = useState<string | null>(null)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const localDraftFilesRef = useRef(localDraftFiles)
 
   const cases = useMemo(() => bootstrap?.cases ?? [], [bootstrap?.cases])
   const draftCases = useMemo(() => cases.filter((record) => record.status !== 'archived'), [cases])
@@ -394,13 +437,31 @@ export default function App() {
     return counts
   }, [stampLibraryAssets])
   const activeCase = cases.find((record) => record.id === activeCaseId) ?? null
-  const shouldPromptBeforeLeavingDraft = Boolean(activeView === 'workbench' && activeCase && activeCase.status !== 'archived')
+  const activeSourceFileName = localDraftFiles.sourceFileName || (localDraftFiles.sourceRemoved ? '' : activeCase?.sourceFileName ?? '')
+  const activeApprovalProofFileName = localDraftFiles.approvalProofFileName || (localDraftFiles.approvalProofRemoved ? '' : activeCase?.approvalProofFileName ?? '')
+  const hasEffectiveSourceFile = Boolean(activeSourceFileName)
+  const hasEffectiveApprovalProof = Boolean(activeApprovalProofFileName)
+  const hasLocalDraftFiles = Boolean(
+    localDraftFiles.approvalProofFile ||
+      localDraftFiles.approvalProofRemoved ||
+      localDraftFiles.sourceFile ||
+      localDraftFiles.sourceRemoved,
+  )
+  const hasDraftWorkbenchContent = Boolean(
+    (activeCase && activeCase.status !== 'archived') ||
+      caseForm.sealReason.trim() ||
+      layers.length > 0 ||
+      hasLocalDraftFiles,
+  )
+  const shouldPromptBeforeLeavingDraft = Boolean(activeView === 'workbench' && hasDraftWorkbenchContent)
   const selectedLayer = layers.find((layer) => layer.id === selectedLayerId) ?? null
   const selectedAsset = enabledAssets.find((asset) => asset.id === selectedAssetId && asset.kind === assetKind) ?? selectPreferredAsset(enabledAssets, assetKind)
   const selectedLibraryAsset = libraryAssets.find((asset) => asset.id === selectedLibraryAssetId) ?? null
-  const pdfUrl = activeCase?.sourceFileName ? casePdfUrl(activeCase.id, activeCase.updatedAt) : ''
-  const documentPageCount = Math.max(1, pageSizes.length || activeCase?.pageCount || 1)
-  const approvalProofUrl = activeCase?.approvalProofFileName ? caseApprovalProofUrl(activeCase.id, activeCase.updatedAt) : ''
+  const pdfUrl = localDraftFiles.sourcePreviewUrl || (activeCase?.sourceFileName && !localDraftFiles.sourceRemoved ? casePdfUrl(activeCase.id, activeCase.updatedAt) : '')
+  const documentPageCount = Math.max(1, pageSizes.length || (localDraftFiles.sourcePreviewUrl ? 1 : activeCase?.pageCount) || 1)
+  const approvalProofUrl =
+    localDraftFiles.approvalProofPreviewUrl ||
+    (activeCase?.approvalProofFileName && !localDraftFiles.approvalProofRemoved ? caseApprovalProofUrl(activeCase.id, activeCase.updatedAt) : '')
   const recordMatchesQuery = useCallback((record: SealCaseRecord) => {
     const usedAssets = caseAssetUsage(record).map((asset) => asset.label).join(' ')
     const value = `${caseDisplayTitle(record)} ${caseDisplayReason(record)} ${record.operatorDisplayName} ${record.sourceFileName} ${usedAssets}`.toLowerCase()
@@ -429,6 +490,12 @@ export default function App() {
   useEffect(() => {
     void loadBootstrap()
   }, [loadBootstrap])
+
+  useEffect(() => {
+    localDraftFilesRef.current = localDraftFiles
+  }, [localDraftFiles])
+
+  useEffect(() => () => revokeLocalDraftFileUrls(localDraftFilesRef.current), [])
 
   useEffect(() => {
     setLayers(activeCase?.layers ?? [])
@@ -508,16 +575,36 @@ export default function App() {
     }
   }
 
-  function startNewDraftImmediately() {
-    setActiveCaseId('')
+  function clearLocalDraftFiles() {
+    setLocalDraftFiles((current) => {
+      revokeLocalDraftFileUrls(current)
+      return EMPTY_LOCAL_DRAFT_FILES
+    })
+  }
+
+  function resetWorkbenchLocalState() {
+    clearLocalDraftFiles()
     setCaseForm({ sealReason: '' })
-    setEditingAssetFolderId('')
-    setEditingAssetId('')
-    setEditingAssetName('')
     setError('')
     setLayers([])
     setPageSizes([])
     setSelectedLayerId(null)
+  }
+
+  function restorePersistedWorkbenchState() {
+    clearLocalDraftFiles()
+    setCaseForm({ sealReason: activeCase ? caseFormText(activeCase) : '' })
+    setLayers(activeCase?.layers ?? [])
+    setPageSizes([])
+    setSelectedLayerId(null)
+  }
+
+  function startNewDraftImmediately() {
+    setActiveCaseId('')
+    setEditingAssetFolderId('')
+    setEditingAssetId('')
+    setEditingAssetName('')
+    resetWorkbenchLocalState()
     setActiveView('workbench')
   }
 
@@ -526,7 +613,12 @@ export default function App() {
   }
 
   function openCaseInWorkbench(record: SealCaseRecord) {
+    clearLocalDraftFiles()
     setActiveCaseId(record.id)
+    setCaseForm({ sealReason: caseFormText(record) })
+    setLayers(record.layers)
+    setPageSizes([])
+    setSelectedLayerId(null)
     setError('')
     setActiveView('workbench')
   }
@@ -537,7 +629,7 @@ export default function App() {
     setSelectedLayerId(null)
     setQuery('')
     try {
-      window.sessionStorage.setItem('seal:lastLogoutNotice', '已退出 Seal，本次页面提示已清除；未正式提交的用印单仍保留在草稿箱。')
+      window.sessionStorage.setItem('seal:lastLogoutNotice', '已退出 Seal；未点击保存并离开的本次用印内容不会保留到草稿箱。')
     } catch {
       // Session storage can be unavailable in restricted browser modes.
     }
@@ -582,17 +674,57 @@ export default function App() {
   function discardDraftAndLeave() {
     const intent = pendingLeaveIntent
     setPendingLeaveIntent(null)
+    restorePersistedWorkbenchState()
     if (intent) applyLeaveIntent(intent)
   }
 
+  async function persistCurrentDraft(options: { requireCaseInfo?: boolean } = {}) {
+    const input = caseInfoInputFromReason(caseForm.sealReason)
+    if (options.requireCaseInfo && !input) {
+      throw new Error('请先填写用印标题与事由')
+    }
+
+    let targetCase = activeCase
+    if (targetCase) {
+      if (input && !caseInfoMatchesRecord(targetCase, input)) {
+        const response = await updateCaseInfo(targetCase.id, input)
+        targetCase = response.case
+      }
+    } else {
+      const response = await createCase(input ?? PENDING_CASE_INPUT)
+      targetCase = response.case
+    }
+
+    if (localDraftFiles.sourceRemoved && targetCase.sourceFileName) {
+      const response = await deleteCaseFile(targetCase.id, 'source-file')
+      targetCase = response.case
+    }
+    if (localDraftFiles.sourceFile) {
+      const response = await uploadCaseFile(targetCase.id, 'source-file', localDraftFiles.sourceFile)
+      targetCase = response.case
+    }
+    if (localDraftFiles.approvalProofRemoved && targetCase.approvalProofFileName) {
+      const response = await deleteCaseFile(targetCase.id, 'approval-proof')
+      targetCase = response.case
+    }
+    if (localDraftFiles.approvalProofFile) {
+      const response = await uploadCaseFile(targetCase.id, 'approval-proof', localDraftFiles.approvalProofFile)
+      targetCase = response.case
+    }
+
+    const response = await saveLayers(targetCase.id, layers)
+    replaceCase(response.case)
+    clearLocalDraftFiles()
+
+    return response.case
+  }
+
   async function saveDraftAndLeave() {
-    if (!activeCase || !pendingLeaveIntent) return
+    if (!pendingLeaveIntent) return
     setIsSaving(true)
     setError('')
     try {
-      const targetCase = await ensureCaseForDraftAction()
-      const response = await saveLayers(targetCase.id, layers)
-      replaceCase(response.case)
+      await persistCurrentDraft()
       const intent = pendingLeaveIntent
       setPendingLeaveIntent(null)
       applyLeaveIntent(intent)
@@ -632,7 +764,18 @@ export default function App() {
 
   async function uploadProofFile(file: File | undefined) {
     if (!file) return
-    await uploadForCase('approval-proof', file)
+    const previewUrl = createObjectUrl(file)
+    setLocalDraftFiles((current) => {
+      revokeObjectUrl(current.approvalProofPreviewUrl)
+      return {
+        ...current,
+        approvalProofFile: file,
+        approvalProofFileName: file.name,
+        approvalProofPreviewUrl: previewUrl,
+        approvalProofRemoved: false,
+      }
+    })
+    setError('')
   }
 
   function uploadProofFromPaste(event: ReactClipboardEvent<HTMLElement>) {
@@ -648,90 +791,65 @@ export default function App() {
     void uploadProofFile(file)
   }
 
-  async function ensureCaseForDraftAction() {
-    const input = caseInfoInputFromReason(caseForm.sealReason)
-
-    if (activeCase) {
-      if (!input || caseInfoMatchesRecord(activeCase, input)) return activeCase
-
-      const response = await updateCaseInfo(activeCase.id, input)
-      replaceCase(response.case)
-
-      return response.case
-    }
-
-    const response = await createCase(input ?? PENDING_CASE_INPUT)
-    replaceCase(response.case)
-    setActiveView('workbench')
-
-    return response.case
-  }
-
-  async function ensureCaseInfoForFinalize() {
-    const input = caseInfoInputFromReason(caseForm.sealReason)
-    if (!input) {
-      throw new Error('请先填写用印标题与事由')
-    }
-
-    if (activeCase) {
-      if (caseInfoMatchesRecord(activeCase, input)) return activeCase
-
-      const response = await updateCaseInfo(activeCase.id, input)
-      replaceCase(response.case)
-
-      return response.case
-    }
-
-    const response = await createCase(input)
-    replaceCase(response.case)
-    setActiveView('workbench')
-
-    return response.case
-  }
-
-  async function uploadForCase(endpoint: 'approval-proof' | 'source-file', file: File | undefined) {
+  async function previewSourceFile(file: File | undefined) {
     if (!file) return
     setIsSaving(true)
     setError('')
     try {
-      const targetCase = await ensureCaseForDraftAction()
-      const response = await uploadCaseFile(targetCase.id, endpoint, file)
-      replaceCase(response.case)
+      const pdfBlob = await previewContractPdf(file)
+      const previewUrl = createObjectUrl(pdfBlob)
+      setLocalDraftFiles((current) => {
+        revokeObjectUrl(current.sourcePreviewUrl)
+        return {
+          ...current,
+          sourceFile: file,
+          sourceFileName: file.name,
+          sourcePreviewUrl: previewUrl,
+          sourceRemoved: false,
+        }
+      })
+      setPageSizes([])
     } catch (uploadError) {
-      setError(uploadError instanceof Error ? uploadError.message : '上传失败')
+      setError(uploadError instanceof Error ? uploadError.message : '合同预览生成失败')
     } finally {
       setIsSaving(false)
     }
   }
 
   async function deleteCurrentUpload(endpoint: 'approval-proof' | 'source-file') {
-    if (!activeCase) return
-    setIsSaving(true)
     setError('')
-    try {
-      const response = await deleteCaseFile(activeCase.id, endpoint)
-      replaceCase(response.case)
-      if (endpoint === 'source-file') {
-        setLayers([])
-        setSelectedLayerId(null)
-        setPageSizes([])
-      }
-    } catch (deleteError) {
-      setError(
-        deleteError instanceof Error
-          ? deleteError.message
-          : endpoint === 'approval-proof'
-            ? 'OA 审批截图删除失败'
-            : '合同文件删除失败',
-      )
-    } finally {
-      setIsSaving(false)
+    if (endpoint === 'source-file') {
+      setLocalDraftFiles((current) => {
+        revokeObjectUrl(current.sourcePreviewUrl)
+        return {
+          ...current,
+          sourceFile: null,
+          sourceFileName: '',
+          sourcePreviewUrl: '',
+          sourceRemoved: Boolean(activeCase?.sourceFileName),
+        }
+      })
+      setLayers([])
+      setSelectedLayerId(null)
+      setPageSizes([])
+      return
     }
+
+    setLocalDraftFiles((current) => {
+      revokeObjectUrl(current.approvalProofPreviewUrl)
+      return {
+        ...current,
+        approvalProofFile: null,
+        approvalProofFileName: '',
+        approvalProofPreviewUrl: '',
+        approvalProofRemoved: Boolean(activeCase?.approvalProofFileName),
+      }
+    })
   }
 
   async function deleteDraftCase(record: SealCaseRecord) {
     const displayTitle = caseDisplayTitle(record)
-    const confirmed = window.confirm(`确认删除草稿「${displayTitle}」？删除后会清除该草稿的上传文件和图层，正式归档记录不会受影响。`)
+    const confirmed = window.confirm(`确认彻底删除草稿「${displayTitle}」？删除后会清除该草稿记录、上传文件和图层，不能恢复。`)
     if (!confirmed) return
 
     setIsSaving(true)
@@ -747,12 +865,23 @@ export default function App() {
   }
 
   async function finalizeCurrentCase() {
-    if (!activeCase) return
     setIsSaving(true)
     setError('')
     try {
-      const targetCase = await ensureCaseInfoForFinalize()
-      await saveLayers(targetCase.id, layers)
+      if (!caseInfoInputFromReason(caseForm.sealReason)) {
+        throw new Error('请先填写用印标题与事由')
+      }
+      if (!hasEffectiveApprovalProof) {
+        throw new Error('请先上传 OA 审批截图')
+      }
+      if (!hasEffectiveSourceFile) {
+        throw new Error('请先上传合同文件')
+      }
+      if (layers.length === 0) {
+        throw new Error('请先放置至少一个印章、签名或日期')
+      }
+
+      const targetCase = await persistCurrentDraft({ requireCaseInfo: true })
       const response = await finalizeCase(targetCase.id)
       replaceCase(response.case)
       setActiveView('archive')
@@ -1015,7 +1144,7 @@ export default function App() {
 
   function addConsecutiveLayerGroup() {
     const stampAsset = selectedAsset?.kind === 'stamp' ? selectedAsset : selectPreferredAsset(enabledAssets, 'stamp')
-    if (!stampAsset || !activeCase) return
+    if (!stampAsset || !pdfUrl) return
     const next = createConsecutiveSealLayers({
       assetId: stampAsset.assetId,
       assetVersionId: stampAsset.id,
@@ -1214,7 +1343,7 @@ export default function App() {
               <>
                 <Button icon={<Plus size={15} />} onClick={startNewDraft}>新建用印</Button>
                 <Button
-                  disabled={activeView !== 'workbench' || !activeCase || isSaving}
+                  disabled={activeView !== 'workbench' || !hasDraftWorkbenchContent || isSaving}
                   icon={<CheckCircle2 size={15} />}
                   variant="primary"
                   onClick={() => void finalizeCurrentCase()}
@@ -1242,11 +1371,11 @@ export default function App() {
                     accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                     aria-label="上传合同 PDF/Word"
                     type="file"
-                    onChange={(event) => void uploadForCase('source-file', fileFromInput(event))}
+                    onChange={(event) => void previewSourceFile(fileFromInput(event))}
                   />
                 </label>
-                <span className="upload-strip__filename">{activeCase?.sourceFileName || '未上传合同'}</span>
-                {activeCase?.sourceFileName ? (
+                <span className="upload-strip__filename">{activeSourceFileName || '未上传合同'}</span>
+                {activeSourceFileName ? (
                   <button
                     aria-label="删除当前合同"
                     className="inline-danger-button"
@@ -1340,7 +1469,7 @@ export default function App() {
                     <figure className="proof-preview">
                       <img alt="OA 审批截图预览" src={approvalProofUrl} />
                       <div className="proof-preview__meta">
-                        <figcaption>{activeCase?.approvalProofFileName}</figcaption>
+                        <figcaption>{activeApprovalProofFileName}</figcaption>
                         <button
                           aria-label="删除 OA 审批截图"
                           className="inline-danger-button"
@@ -1420,7 +1549,7 @@ export default function App() {
                 <Search size={15} />
                 <input placeholder="搜索草稿标题、事由、操作人、文件名" value={query} onChange={(event) => setQuery(event.target.value)} />
               </label>
-              <span className="muted">未正式提交并导出的用印单会保留在草稿箱。</span>
+              <span className="muted">只有点击保存并离开的用印单会保留在草稿箱；删除草稿会彻底删除记录和文件。</span>
             </div>
             <div className="archive-table-wrap">
               <table className="archive-table">
@@ -1840,7 +1969,7 @@ export default function App() {
             ) : null}
           </section>
         ) : null}
-        {pendingLeaveIntent && activeCase ? (
+        {pendingLeaveIntent ? (
           <div className="asset-modal-backdrop">
             <section aria-labelledby="draft-leave-dialog-title" aria-modal="true" className="asset-modal draft-leave-dialog panel" role="dialog">
               <div className="panel-heading">
@@ -1852,13 +1981,13 @@ export default function App() {
               <div className="draft-leave-dialog__body">
                 <span className="draft-leave-dialog__label">用印单</span>
                 <strong>{caseDisplayTitle(activeCase)}</strong>
-                <p>保存会写入当前印章、签名、日期和骑缝章图层；不保存则只离开当前页面，本草稿仍保留在草稿箱。</p>
+                <p>保存会写入当前合同、OA 截图、印章、签名、日期和骑缝章图层；不保存会丢弃本次未保存内容。</p>
               </div>
               <div className="asset-dialog-actions draft-leave-dialog__actions">
                 <Button disabled={isSaving} onClick={cancelDraftLeavePrompt}>继续编辑</Button>
                 <Button disabled={isSaving} onClick={discardDraftAndLeave}>不保存离开</Button>
                 <Button disabled={isSaving} icon={<Save size={14} />} variant="primary" onClick={() => void saveDraftAndLeave()}>
-                  保存草稿并离开
+                  保存并离开
                 </Button>
               </div>
             </section>

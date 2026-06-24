@@ -242,6 +242,23 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     response.json({ case: repository.clearApprovalProof(stringParam(request, 'id'), actor) })
   })
 
+  app.post('/api/pdf-preview', upload.single('file'), async (request, response, next) => {
+    try {
+      requireActor(request as AuthenticatedRequest)
+      const file = fileFromRequest(request)
+
+      if (!isPdfFile(file.originalName, file.mimeType) && !isWordFile(file.originalName)) {
+        throw new HttpError(400, '合同文件仅支持 PDF、Word 文档')
+      }
+
+      const pdfBytes = await pdfConverter(file.buffer, file.originalName)
+      response.setHeader('content-type', 'application/pdf')
+      response.send(pdfBytes)
+    } catch (error) {
+      next(error)
+    }
+  })
+
   app.post('/api/cases/:id/source-file', upload.single('file'), async (request, response, next) => {
     try {
       const actor = requireActor(request as AuthenticatedRequest)

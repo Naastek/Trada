@@ -362,34 +362,53 @@ describe('Seal workspace', () => {
     expect(screen.queryByText('正式归档合同')).not.toBeInTheDocument()
   })
 
-  it('allows contract upload before the title and OA proof are filled', async () => {
-    const createdCase = {
+  it('keeps new uploads local until the operator explicitly saves the draft', async () => {
+    const savedCase = {
       ...bootstrap.cases[0],
-      id: 'case-created-from-upload',
-      title: '未填写用印标题',
-      sealReason: '未填写用印事由',
+      id: 'case-saved-draft',
+      title: '本地合同草稿',
+      sealReason: '本地合同草稿\n审批通过后盖章',
       approvalProofFileName: '',
+      sourceFileName: '',
       layers: [],
     }
-    const uploadedCase = {
-      ...createdCase,
+    const caseWithSource = {
+      ...savedCase,
       sourceFileName: 'contract.pdf',
       pageCount: 1,
+    }
+    const caseWithProof = {
+      ...caseWithSource,
+      approvalProofFileName: 'oa.png',
     }
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = String(input)
       if (path.endsWith('/api/bootstrap')) {
         return jsonResponse({ ...bootstrap, cases: [] })
       }
-      if (path.endsWith('/api/cases') && init?.method === 'POST') {
-        return jsonResponse({ case: createdCase }, 201)
+      if (path.endsWith('/api/pdf-preview') && init?.method === 'POST') {
+        return new Response('%PDF-1.4 preview', { headers: { 'content-type': 'application/pdf' } })
       }
-      if (path.endsWith('/api/cases/case-created-from-upload/source-file') && init?.method === 'POST') {
-        return jsonResponse({ case: uploadedCase })
+      if (path.endsWith('/api/cases') && init?.method === 'POST') {
+        return jsonResponse({ case: savedCase }, 201)
+      }
+      if (path.endsWith('/api/cases/case-saved-draft/source-file') && init?.method === 'POST') {
+        return jsonResponse({ case: caseWithSource })
+      }
+      if (path.endsWith('/api/cases/case-saved-draft/approval-proof') && init?.method === 'POST') {
+        return jsonResponse({ case: caseWithProof })
+      }
+      if (path.endsWith('/api/cases/case-saved-draft/layers') && init?.method === 'PUT') {
+        return jsonResponse({ case: caseWithProof })
       }
       return jsonResponse({ message: 'unexpected request' }, 500)
     })
     vi.stubGlobal('fetch', fetchMock)
+    vi.stubGlobal('URL', {
+      ...URL,
+      createObjectURL: vi.fn(() => 'blob:seal-preview'),
+      revokeObjectURL: vi.fn(),
+    })
     render(<App />)
 
     await screen.findByRole('heading', { name: 'PDF 预览用印' })
@@ -399,26 +418,86 @@ describe('Seal workspace', () => {
       target: { files: [new File(['%PDF-1.4'], 'contract.pdf', { type: 'application/pdf' })] },
     })
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/trada/seal/api/cases', expect.objectContaining({ method: 'POST' })))
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/trada/seal/api/cases',
-      expect.objectContaining({
-        body: JSON.stringify({
-          title: '未填写用印标题',
-          sealReason: '未填写用印事由',
-        }),
-      }),
-    )
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
-        '/trada/seal/api/cases/case-created-from-upload/source-file',
+        '/trada/seal/api/pdf-preview',
         expect.objectContaining({ method: 'POST', body: expect.any(FormData) }),
       ),
     )
+    fireEvent.change(screen.getByLabelText('OA 审批截图文件'), {
+      target: { files: [new File(['fake-png'], 'oa.png', { type: 'image/png' })] },
+    })
+    fireEvent.change(screen.getByLabelText('用印标题与事由'), {
+      target: { value: '本地合同草稿\n审批通过后盖章' },
+    })
+    expect(fetchMock.mock.calls.some((call) => String(call[0]).endsWith('/api/cases') && call[1]?.method === 'POST')).toBe(false)
     expect(screen.queryByText('请先填写用印标题与事由')).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '工作台' })).toBeInTheDocument()
-    expect(screen.getByLabelText('用印标题与事由')).toHaveValue('')
+    expect(screen.getByLabelText('用印标题与事由')).toHaveValue('本地合同草稿\n审批通过后盖章')
     expect(await screen.findAllByText('contract.pdf')).not.toHaveLength(0)
+
+    fireEvent.click(screen.getByRole('button', { name: '草稿箱' }))
+    fireEvent.click(await screen.findByRole('button', { name: '保存并离开' }))
+
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/trada/seal/api/cases',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({
+            title: '本地合同草稿',
+            sealReason: '本地合同草稿\n审批通过后盖章',
+          }),
+        }),
+      ),
+    )
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/trada/seal/api/cases/case-saved-draft/source-file',
+      expect.objectContaining({ method: 'POST', body: expect.any(FormData) }),
+    )
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/trada/seal/api/cases/case-saved-draft/approval-proof',
+      expect.objectContaining({ method: 'POST', body: expect.any(FormData) }),
+    )
+    expect(await screen.findByRole('heading', { name: '草稿箱' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: '继续编辑 本地合同草稿' })).toBeInTheDocument()
+  })
+
+  it('does not keep a new uploaded draft when the operator leaves without saving', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      if (path.endsWith('/api/bootstrap')) {
+        return jsonResponse({ ...bootstrap, cases: [] })
+      }
+      if (path.endsWith('/api/pdf-preview') && init?.method === 'POST') {
+        return new Response('%PDF-1.4 preview', { headers: { 'content-type': 'application/pdf' } })
+      }
+
+      return jsonResponse({ message: 'unexpected request' }, 500)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    vi.stubGlobal('URL', {
+      ...URL,
+      createObjectURL: vi.fn(() => 'blob:discarded-preview'),
+      revokeObjectURL: vi.fn(),
+    })
+    render(<App />)
+
+    await screen.findByRole('heading', { name: 'PDF 预览用印' })
+    fireEvent.change(screen.getByLabelText('上传合同 PDF/Word'), {
+      target: { files: [new File(['%PDF-1.4'], 'contract.pdf', { type: 'application/pdf' })] },
+    })
+    await waitFor(() => expect(screen.getByText('contract.pdf')).toBeInTheDocument())
+    fireEvent.change(screen.getByLabelText('用印标题与事由'), {
+      target: { value: '不保存的合同草稿' },
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: '草稿箱' }))
+    fireEvent.click(await screen.findByRole('button', { name: '不保存离开' }))
+
+    const draftBox = await screen.findByRole('region', { name: '草稿箱' })
+    expect(within(draftBox).getByText('暂无草稿')).toBeInTheDocument()
+    expect(fetchMock.mock.calls.some((call) => String(call[0]).endsWith('/api/cases') && call[1]?.method === 'POST')).toBe(false)
   })
 
   it('blocks formal archive export when an uploaded draft still has no title', async () => {
@@ -602,7 +681,7 @@ describe('Seal workspace', () => {
     expect(within(leaveDialog).getByText('客户年度采购协议')).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '草稿箱' })).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: '保存草稿并离开' }))
+    fireEvent.click(screen.getByRole('button', { name: '保存并离开' }))
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
         '/trada/seal/api/cases/case-1/layers',
@@ -679,6 +758,9 @@ describe('Seal workspace', () => {
       if (path.endsWith('/api/cases/case-1/approval-proof') && init?.method === 'DELETE') {
         return jsonResponse({ case: withoutProof })
       }
+      if (path.endsWith('/api/cases/case-1/layers') && init?.method === 'PUT') {
+        return jsonResponse({ case: withoutProof })
+      }
 
       return jsonResponse({ message: 'unexpected request' }, 500)
     })
@@ -689,22 +771,30 @@ describe('Seal workspace', () => {
     expect(screen.getByText('contract.pdf')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '删除当前合同' }))
 
+    expect(await screen.findByText('未上传合同')).toBeInTheDocument()
+    expect(fetchMock.mock.calls.some((call) => String(call[0]).endsWith('/api/cases/case-1/source-file'))).toBe(false)
+
+    fireEvent.click(screen.getByRole('button', { name: '删除 OA 审批截图' }))
+    expect(await screen.findByText('尚未上传 OA 截图')).toBeInTheDocument()
+    expect(fetchMock.mock.calls.some((call) => String(call[0]).endsWith('/api/cases/case-1/approval-proof'))).toBe(false)
+
+    fireEvent.click(screen.getByRole('button', { name: '草稿箱' }))
+    fireEvent.click(await screen.findByRole('button', { name: '保存并离开' }))
+
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
         '/trada/seal/api/cases/case-1/source-file',
         expect.objectContaining({ method: 'DELETE' }),
       ),
     )
-    expect(await screen.findByText('未上传合同')).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: '删除 OA 审批截图' }))
-    await waitFor(() =>
-      expect(fetchMock).toHaveBeenCalledWith(
-        '/trada/seal/api/cases/case-1/approval-proof',
-        expect.objectContaining({ method: 'DELETE' }),
-      ),
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/trada/seal/api/cases/case-1/approval-proof',
+      expect.objectContaining({ method: 'DELETE' }),
     )
-    expect(await screen.findByText('尚未上传 OA 截图')).toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/trada/seal/api/cases/case-1/layers',
+      expect.objectContaining({ method: 'PUT', body: JSON.stringify({ layers: [] }) }),
+    )
   })
 
   it('uses stamp library actions for folders, stamp creation, and permanent deletion', async () => {
