@@ -35,28 +35,63 @@ function visibleHeaders(sheet: ExcelJS.Worksheet) {
   return values
 }
 
+function dbDate(value: string | Date) {
+  return value instanceof Date ? value.toISOString().slice(0, 10) : String(value).slice(0, 10)
+}
+
 async function shipmentWorkbook(rows: unknown[][]): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook()
   const sheet = workbook.addWorksheet('船期安排')
-  sheet.addRow([
+  sheet.addRow(shipmentWorkbookHeaders)
+  for (const row of rows) {
+    sheet.addRow(row)
+  }
+  const buffer = await workbook.xlsx.writeBuffer()
+  return Buffer.from(buffer)
+}
+
+const shipmentWorkbookHeaders = [
+  '船期编号',
+  '到港港口',
+  '目标仓库',
+  '产品名称',
+  '数量吨',
+  '预计到港日期',
+  '可能延迟到港天数',
+  '清关时间天数',
+  '海关抽检查验天数',
+  'CIQ 发证过程天数',
+  '港口运输入仓天数',
+  '备注',
+]
+
+async function shipmentWorkbookWithHeaders(headers: string[], rows: unknown[][]): Promise<Buffer> {
+  const workbook = new ExcelJS.Workbook()
+  const sheet = workbook.addWorksheet('船期安排')
+  sheet.addRow(headers)
+  for (const row of rows) {
+    sheet.addRow(row)
+  }
+  const buffer = await workbook.xlsx.writeBuffer()
+  return Buffer.from(buffer)
+}
+
+function shipmentWorkbookHeadersWithWeek() {
+  return [
     '船期编号',
     '到港港口',
     '目标仓库',
     '产品名称',
     '数量吨',
     '预计到港日期',
+    '预计到港周数',
     '可能延迟到港天数',
     '清关时间天数',
     '海关抽检查验天数',
     'CIQ 发证过程天数',
     '港口运输入仓天数',
     '备注',
-  ])
-  for (const row of rows) {
-    sheet.addRow(row)
-  }
-  const buffer = await workbook.xlsx.writeBuffer()
-  return Buffer.from(buffer)
+  ]
 }
 
 describe('shipment xlsx import', () => {
@@ -94,6 +129,7 @@ describe('shipment xlsx import', () => {
       '产品名称',
       '数量吨',
       '预计到港日期',
+      '预计到港周数',
       '可能延迟到港天数',
       '清关时间天数',
       '海关抽检查验天数',
@@ -103,7 +139,7 @@ describe('shipment xlsx import', () => {
     ])
   })
 
-  it('downloads ship schedule templates with port and warehouse dropdowns plus port-driven warehouse formulas', async () => {
+  it('downloads ship schedule templates with port, warehouse and product dropdowns plus port-driven warehouse formulas', async () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -127,20 +163,25 @@ describe('shipment xlsx import', () => {
     expect(optionsSheet).toBeDefined()
     if (!optionsSheet) throw new Error('船期安排选项工作表不存在')
     expect(optionsSheet?.state).toBe('veryHidden')
-    expect([optionsSheet.getCell('A1').value, optionsSheet.getCell('B1').value]).toEqual(['到港港口', '目标仓库'])
+    expect([optionsSheet.getCell('A1').value, optionsSheet.getCell('B1').value, optionsSheet.getCell('C1').value]).toEqual(['到港港口', '目标仓库', '产品名称'])
     const optionPorts = Array.from({ length: optionsSheet.rowCount }, (_, index) => optionsSheet.getCell(index + 1, 1).value)
     const optionWarehouses = Array.from({ length: optionsSheet.rowCount }, (_, index) => optionsSheet.getCell(index + 1, 2).value)
+    const optionProducts = Array.from({ length: optionsSheet.rowCount }, (_, index) => optionsSheet.getCell(index + 1, 3).value)
     expect(optionPorts).toContain('上海')
     expect(optionWarehouses).toContain('上海仓')
+    expect(optionProducts).toContain('土维艺起酥油')
     expect(sheet.getCell('B2').dataValidation).toMatchObject({ type: 'list', allowBlank: true })
     expect(String(sheet.getCell('B2').dataValidation?.formulae?.[0])).toContain("'船期安排选项'!$A$2:$A$")
     expect(sheet.getCell('C2').dataValidation).toMatchObject({ type: 'list', allowBlank: true })
     expect(String(sheet.getCell('C2').dataValidation?.formulae?.[0])).toContain("'船期安排选项'!$B$2:$B$")
+    expect(sheet.getCell('D2').dataValidation).toMatchObject({ type: 'list', allowBlank: true })
+    expect(String(sheet.getCell('D2').dataValidation?.formulae?.[0])).toContain("'船期安排选项'!$C$2:$C$")
     expect(sheet.getCell('C2').value).toMatchObject({
       formula: expect.stringContaining('VLOOKUP(B2'),
       result: '上海仓',
     })
     expect(sheet.getCell('B200').dataValidation).toMatchObject({ type: 'list', allowBlank: true })
+    expect(sheet.getCell('D200').dataValidation).toMatchObject({ type: 'list', allowBlank: true })
     expect(sheet.getCell('C200').value).toMatchObject({
       formula: expect.stringContaining('VLOOKUP(B200'),
     })
@@ -287,6 +328,102 @@ describe('shipment xlsx import', () => {
     expect(rows.rows[1].remark).toBe('新增')
   })
 
+  it('imports ship schedule rows by arrival week and stores the ISO week Sunday as eta', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    const workbook = await shipmentWorkbookWithHeaders(shipmentWorkbookHeadersWithWeek(), [
+      [
+        '',
+        '上海',
+        '上海仓',
+        '土维艺起酥油',
+        20,
+        '',
+        '2026W30',
+        0,
+        1,
+        0,
+        1,
+        1,
+        '按周数到港',
+      ],
+    ])
+
+    const preview = await agent.post('/api/shipments/import/preview').attach('file', workbook, 'shipments.xlsx').expect(200)
+    expect(preview.body.summary).toMatchObject({
+      createRows: 1,
+      updateRows: 0,
+      errorRows: 0,
+    })
+    expect(preview.body.rows[0]).toMatchObject({
+      eta: '2026-07-26',
+      productName: '土维艺起酥油',
+      warehouseName: '上海仓',
+    })
+
+    await agent.post('/api/shipments/import/confirm').attach('file', workbook, 'shipments.xlsx').expect(200)
+
+    const rows = await pool.query<{ eta: string | Date; expected_available_date: string | Date; remark: string | null }>(
+      `select eta, expected_available_date, remark
+       from shipments
+       where remark = '按周数到港'`,
+    )
+    expect(rows.rows).toHaveLength(1)
+    expect(dbDate(rows.rows[0].eta)).toBe('2026-07-26')
+    expect(dbDate(rows.rows[0].expected_available_date)).toBe('2026-07-29')
+    expect(rows.rows[0].remark).toBe('按周数到港')
+  })
+
+  it('requires exactly one of arrival date or arrival week when the week column is present', async () => {
+    const { app } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    const workbook = await shipmentWorkbookWithHeaders(shipmentWorkbookHeadersWithWeek(), [
+      [
+        '',
+        '上海',
+        '上海仓',
+        '土维艺起酥油',
+        20,
+        '',
+        '',
+        0,
+        1,
+        0,
+        1,
+        1,
+        '缺少日期和周数',
+      ],
+      [
+        '',
+        '上海',
+        '上海仓',
+        '土维艺起酥油',
+        20,
+        '2026-07-20',
+        '2026W30',
+        0,
+        1,
+        0,
+        1,
+        1,
+        '同时填写日期和周数',
+      ],
+    ])
+
+    const preview = await agent.post('/api/shipments/import/preview').attach('file', workbook, 'shipments.xlsx').expect(200)
+    expect(preview.body.summary).toMatchObject({
+      totalRows: 2,
+      importRows: 0,
+      errorRows: 2,
+    })
+    expect(preview.body.errors).toEqual([
+      { rowNumber: 2, message: '预计到港日期和预计到港周数必须二选一填写' },
+      { rowNumber: 3, message: '预计到港日期和预计到港周数只能填写一个' },
+    ])
+  })
+
   it('round-trips downloaded ship schedule data by hidden product id when product names duplicate', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
@@ -313,14 +450,14 @@ describe('shipment xlsx import', () => {
     const response = await agent.get('/api/shipments/template').buffer(true).parse(parseBinary).expect(200)
     const workbook = await loadWorkbook(response.body)
     const sheet = workbook.worksheets[0]
-    expect(sheet.getColumn(13).hidden).toBe(true)
-    expect(sheet.getRow(1).getCell(13).value).toBe('产品系统ID')
+    expect(sheet.getColumn(14).hidden).toBe(true)
+    expect(sheet.getRow(1).getCell(14).value).toBe('产品系统ID')
     let foundDuplicateProductRow = false
     for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber += 1) {
       const row = sheet.getRow(rowNumber)
-      if (row.getCell(1).value === 'SUP-DUP-SHIPMENT' && row.getCell(13).value === 'SKU-DUP-SHIPMENT') {
+      if (row.getCell(1).value === 'SUP-DUP-SHIPMENT' && row.getCell(14).value === 'SKU-DUP-SHIPMENT') {
         row.getCell(5).value = 14
-        row.getCell(12).value = '隐藏 ID 回传'
+        row.getCell(13).value = '隐藏 ID 回传'
         foundDuplicateProductRow = true
         break
       }

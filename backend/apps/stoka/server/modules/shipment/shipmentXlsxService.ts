@@ -4,6 +4,7 @@ import { parseDateOnly } from '../../shared/dates.js'
 import type { Queryable, TransactionCapable } from '../../shared/types.js'
 import { createShipment, updateShipment } from './shipmentService.js'
 
+const arrivalWeekHeader = '预计到港周数'
 const headers = [
   '船期编号',
   '到港港口',
@@ -18,11 +19,26 @@ const headers = [
   '港口运输入仓天数',
   '备注',
 ] as const
+const templateHeaders = [
+  '船期编号',
+  '到港港口',
+  '目标仓库',
+  '产品名称',
+  '数量吨',
+  '预计到港日期',
+  arrivalWeekHeader,
+  '可能延迟到港天数',
+  '清关时间天数',
+  '海关抽检查验天数',
+  'CIQ 发证过程天数',
+  '港口运输入仓天数',
+  '备注',
+] as const
 const productIdHeader = '产品系统ID'
 const optionSheetName = '船期安排选项'
 const templateEditableRows = 200
 
-type HeaderName = (typeof headers)[number]
+type HeaderName = (typeof headers)[number] | typeof arrivalWeekHeader
 
 type ProductMaster = {
   id: string
@@ -151,6 +167,44 @@ function optionalDate(cell: ExcelJS.Cell): string | null | 'invalid' {
   return dateText(cell.value) ?? 'invalid'
 }
 
+function isoWeekStartDate(year: number): Date {
+  const jan4 = new Date(Date.UTC(year, 0, 4))
+  const day = jan4.getUTCDay() || 7
+  jan4.setUTCDate(jan4.getUTCDate() - day + 1)
+  return jan4
+}
+
+function addUtcDays(date: Date, days: number): Date {
+  const next = new Date(date)
+  next.setUTCDate(next.getUTCDate() + days)
+  return next
+}
+
+function formatUtcDate(date: Date): string {
+  return date.toISOString().slice(0, 10)
+}
+
+function isoWeeksInYear(year: number): number {
+  const start = isoWeekStartDate(year)
+  const nextStart = isoWeekStartDate(year + 1)
+  return Math.round((nextStart.getTime() - start.getTime()) / (7 * 24 * 60 * 60 * 1000))
+}
+
+function parseArrivalWeek(value: string): string | null {
+  const match = value.trim().toUpperCase().match(/^(\d{4})W(\d{1,2})$/)
+  if (!match) return null
+  const year = Number(match[1])
+  const week = Number(match[2])
+  if (!Number.isInteger(year) || !Number.isInteger(week) || week < 1 || week > isoWeeksInYear(year)) return null
+  return formatUtcDate(addUtcDays(isoWeekStartDate(year), (week - 1) * 7 + 6))
+}
+
+function optionalArrivalWeek(cell: ExcelJS.Cell): string | null | 'invalid' {
+  const text = cellText(cell)
+  if (!text) return null
+  return parseArrivalWeek(text) ?? 'invalid'
+}
+
 function positiveQuantity(cell: ExcelJS.Cell): number | null | 'invalid' {
   const text = cellText(cell)
   if (!text) return null
@@ -231,19 +285,23 @@ async function getMasters(pool: Queryable) {
 export async function createShipmentTemplateWorkbook(pool: Queryable): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook()
   const sheet = workbook.addWorksheet('船期安排')
-  sheet.addRow([...headers])
-  sheet.getRow(1).getCell(headers.length + 1).value = productIdHeader
-  const { shipments, warehouses } = await getMasters(pool)
+  sheet.addRow([...templateHeaders])
+  sheet.getRow(1).getCell(templateHeaders.length + 1).value = productIdHeader
+  const { shipments, warehouses, products } = await getMasters(pool)
   const optionsSheet = workbook.addWorksheet(optionSheetName)
-  optionsSheet.addRow(['到港港口', '目标仓库'])
-  for (const warehouse of warehouses) {
-    optionsSheet.addRow([warehouse.port_name, warehouse.warehouse_name])
+  optionsSheet.addRow(['到港港口', '目标仓库', '产品名称'])
+  const maxOptionRows = Math.max(warehouses.length, products.length)
+  for (let index = 0; index < maxOptionRows; index += 1) {
+    const warehouse = warehouses[index]
+    const product = products[index]
+    optionsSheet.addRow([warehouse?.port_name ?? '', warehouse?.warehouse_name ?? '', product?.product_name ?? ''])
   }
   optionsSheet.columns.forEach((column) => {
     column.width = 18
   })
   optionsSheet.state = 'veryHidden'
-  const lastOptionRow = Math.max(2, warehouses.length + 1)
+  const lastWarehouseOptionRow = Math.max(2, warehouses.length + 1)
+  const lastProductOptionRow = Math.max(2, products.length + 1)
   for (const row of shipments) {
     sheet.addRow([
       row.shipment_code,
@@ -252,6 +310,7 @@ export async function createShipmentTemplateWorkbook(pool: Queryable): Promise<B
       row.product_name,
       row.quantity_ton,
       shipmentDate(row.eta),
+      '',
       row.arrival_delay_days,
       row.customs_days,
       row.customs_inspection_days,
@@ -265,10 +324,12 @@ export async function createShipmentTemplateWorkbook(pool: Queryable): Promise<B
   for (let rowNumber = 2; rowNumber <= maxTemplateRow; rowNumber += 1) {
     const portCell = sheet.getCell(rowNumber, 2)
     const warehouseCell = sheet.getCell(rowNumber, 3)
-    applyListValidation(portCell, sheetRange('A', lastOptionRow))
-    applyListValidation(warehouseCell, sheetRange('B', lastOptionRow))
+    const productCell = sheet.getCell(rowNumber, 4)
+    applyListValidation(portCell, sheetRange('A', lastWarehouseOptionRow))
+    applyListValidation(warehouseCell, sheetRange('B', lastWarehouseOptionRow))
+    applyListValidation(productCell, sheetRange('C', lastProductOptionRow))
     warehouseCell.value = {
-      formula: portToWarehouseFormula(rowNumber, lastOptionRow),
+      formula: portToWarehouseFormula(rowNumber, lastWarehouseOptionRow),
       result: rowNumber <= shipments.length + 1 ? String(sheet.getCell(rowNumber, 3).value ?? '') : '',
     }
   }
@@ -281,7 +342,7 @@ export async function createShipmentTemplateWorkbook(pool: Queryable): Promise<B
   sheet.getColumn(10).width = 20
   sheet.getColumn(11).width = 20
   sheet.getColumn(12).width = 20
-  sheet.getColumn(headers.length + 1).hidden = true
+  sheet.getColumn(templateHeaders.length + 1).hidden = true
   sheet.getRow(1).font = { bold: true }
   const buffer = await workbook.xlsx.writeBuffer()
   return Buffer.from(buffer)
@@ -323,6 +384,8 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
     if (!text) return
     if ((headers as readonly string[]).includes(text)) {
       headerMap.set(text as HeaderName, columnNumber)
+    } else if (text === arrivalWeekHeader) {
+      headerMap.set(arrivalWeekHeader, columnNumber)
     } else if (text === productIdHeader) {
       productIdColumn = columnNumber
     } else {
@@ -349,6 +412,8 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
     const productName = cellText(row.getCell(headerMap.get('产品名称') ?? 4))
     const quantityTon = positiveQuantity(row.getCell(headerMap.get('数量吨') ?? 5))
     const eta = optionalDate(row.getCell(headerMap.get('预计到港日期') ?? 6))
+    const etaWeekColumn = headerMap.get(arrivalWeekHeader)
+    const etaFromWeek = etaWeekColumn ? optionalArrivalWeek(row.getCell(etaWeekColumn)) : null
     const arrivalDelayDays = nonNegativeInteger(row.getCell(headerMap.get('可能延迟到港天数') ?? 7))
     const customsDays = nonNegativeInteger(row.getCell(headerMap.get('清关时间天数') ?? 8))
     const customsInspectionDays = nonNegativeInteger(row.getCell(headerMap.get('海关抽检查验天数') ?? 9))
@@ -364,6 +429,7 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
       !productName &&
       quantityTon === null &&
       eta === null &&
+      etaFromWeek === null &&
       arrivalDelayDays === null &&
       customsDays === null &&
       customsInspectionDays === null &&
@@ -424,7 +490,29 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
       errors.push({ rowNumber, message: '数量吨必须是大于 0 的数字' })
       continue
     }
-    if (eta === null || eta === 'invalid') {
+    if (eta === 'invalid') {
+      errors.push({ rowNumber, message: '预计到港日期格式必须正确' })
+      continue
+    }
+    if (etaFromWeek === 'invalid') {
+      errors.push({ rowNumber, message: '预计到港周数格式必须是 YYYYWww，例如 2026W30' })
+      continue
+    }
+    if (etaWeekColumn) {
+      if (eta === null && etaFromWeek === null) {
+        errors.push({ rowNumber, message: '预计到港日期和预计到港周数必须二选一填写' })
+        continue
+      }
+      if (eta !== null && etaFromWeek !== null) {
+        errors.push({ rowNumber, message: '预计到港日期和预计到港周数只能填写一个' })
+        continue
+      }
+    } else if (eta === null) {
+      errors.push({ rowNumber, message: '预计到港日期必填且格式必须正确' })
+      continue
+    }
+    const resolvedEta = eta ?? etaFromWeek
+    if (!resolvedEta) {
       errors.push({ rowNumber, message: '预计到港日期必填且格式必须正确' })
       continue
     }
@@ -453,7 +541,7 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
       product,
       warehouse,
       quantityTon,
-      eta,
+      eta: resolvedEta,
       arrivalDelayDays: arrivalDelayDays === 'invalid' ? null : arrivalDelayDays,
       customsDays: customsDays === 'invalid' ? null : customsDays,
       customsInspectionDays: customsInspectionDays === 'invalid' ? null : customsInspectionDays,
