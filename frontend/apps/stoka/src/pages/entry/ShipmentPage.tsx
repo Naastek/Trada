@@ -613,6 +613,9 @@ export function ShipmentPage({
       description="在途与近期到货船期 · 沿到港 → 清关 → 查验 → CIQ → 入仓的里程碑跟踪，每格含日期与耗时。"
       action={canEdit ? (
         <PageActions>
+          <Button icon={<Download size={15} />} onClick={() => void downloadTemplate()}>
+            下载船期模板
+          </Button>
           <Button
             icon={<Upload size={15} />}
             onClick={() => {
@@ -621,7 +624,7 @@ export function ShipmentPage({
               setShowImportModal(true)
             }}
           >
-            导入 xlsx
+            上传船期数据
           </Button>
           <Button icon={<Plus size={15} />} variant="primary" onClick={openCreate}>新增船期安排</Button>
         </PageActions>
