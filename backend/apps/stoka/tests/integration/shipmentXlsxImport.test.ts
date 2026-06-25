@@ -340,7 +340,82 @@ describe('shipment xlsx import', () => {
     expect(updated.rows[0].remark).toBe('隐藏 ID 回传')
   })
 
-  it('uses the business key to avoid duplicate ship schedule rows when supply id is blank', async () => {
+  it('creates separate ship schedule rows for repeated product, warehouse, and eta combinations', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    const workbook = await shipmentWorkbook([
+      [
+        '',
+        '上海',
+        '上海仓',
+        '土维艺起酥油',
+        10,
+        '2026-09-01',
+        0,
+        1,
+        0,
+        1,
+        1,
+        '同日多次到港-1',
+      ],
+      [
+        '',
+        '上海',
+        '上海仓',
+        '土维艺起酥油',
+        12,
+        '2026-09-01',
+        0,
+        1,
+        0,
+        1,
+        1,
+        '同日多次到港-2',
+      ],
+      [
+        '',
+        '上海',
+        '上海仓',
+        '土维艺起酥油',
+        14,
+        '2026-09-01',
+        0,
+        1,
+        0,
+        1,
+        1,
+        '同日多次到港-3',
+      ],
+    ])
+
+    const preview = await agent.post('/api/shipments/import/preview').attach('file', workbook, 'shipments.xlsx').expect(200)
+    expect(preview.body.summary).toMatchObject({
+      totalRows: 3,
+      importRows: 3,
+      createRows: 3,
+      updateRows: 0,
+      errorRows: 0,
+    })
+
+    await agent.post('/api/shipments/import/confirm').attach('file', workbook, 'shipments.xlsx').expect(200)
+
+    const rows = await pool.query<{ shipment_code: string; quantity_ton: string; remark: string | null }>(
+      `select shipment_code, quantity_ton, remark
+       from shipments
+       where product_id = 'SKU-001'
+         and target_warehouse_id = 'WH-001'
+         and eta = '2026-09-01'
+         and remark like '同日多次到港-%'
+       order by quantity_ton`,
+    )
+    expect(rows.rows).toHaveLength(3)
+    expect(new Set(rows.rows.map((row) => row.shipment_code)).size).toBe(3)
+    expect(rows.rows.map((row) => Number(row.quantity_ton))).toEqual([10, 12, 14])
+    expect(rows.rows.map((row) => row.remark)).toEqual(['同日多次到港-1', '同日多次到港-2', '同日多次到港-3'])
+  })
+
+  it('creates a new ship schedule row when supply id is blank even if the product, warehouse, and eta match an existing row', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -376,21 +451,30 @@ describe('shipment xlsx import', () => {
       ],
     ])
 
-    await agent.post('/api/shipments/import/confirm').attach('file', workbook, 'shipments.xlsx').expect(200)
+    const preview = await agent.post('/api/shipments/import/preview').attach('file', workbook, 'shipments.xlsx').expect(200)
+    expect(preview.body.summary).toMatchObject({
+      createRows: 1,
+      updateRows: 0,
+      errorRows: 0,
+    })
+
     await agent.post('/api/shipments/import/confirm').attach('file', workbook, 'shipments.xlsx').expect(200)
 
-    const rows = await pool.query<{ count: string; qty: string; remark: string | null }>(
-      `select count(*)::text as count,
-              max(quantity_ton)::text as qty,
-              max(remark) as remark
+    const rows = await pool.query<{ shipment_code: string; quantity_ton: string; remark: string | null }>(
+      `select shipment_code, quantity_ton, remark
        from shipments
        where product_id = 'SKU-001'
          and target_warehouse_id = 'WH-001'
-         and eta = '2026-09-01'`,
+         and eta = '2026-09-01'
+       order by shipment_code`,
     )
-    expect(rows.rows[0].count).toBe('1')
-    expect(Number(rows.rows[0].qty)).toBe(16)
-    expect(rows.rows[0].remark).toBe('按业务键覆盖')
+    expect(rows.rows).toHaveLength(2)
+    const original = rows.rows.find((row) => row.shipment_code === 'SUP-XLSX-BKEY')
+    const imported = rows.rows.find((row) => row.remark === '按业务键覆盖')
+    expect(original).toMatchObject({ shipment_code: 'SUP-XLSX-BKEY', remark: null })
+    expect(Number(original?.quantity_ton)).toBe(8)
+    expect(imported?.shipment_code).not.toBe('SUP-XLSX-BKEY')
+    expect(Number(imported?.quantity_ton)).toBe(16)
   })
 
   it('imports ship schedule rows when a unique port is selected and warehouse is left for formula fill', async () => {
@@ -431,7 +515,7 @@ describe('shipment xlsx import', () => {
     expect(rows.rows).toEqual([{ destination_port: '上海', target_warehouse_id: 'WH-001' }])
   })
 
-  it('uses the business key to avoid duplicate rows when supply id is changed', async () => {
+  it('creates a new ship schedule row when a new supply id reuses an existing product, warehouse, and eta', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -469,8 +553,8 @@ describe('shipment xlsx import', () => {
 
     const preview = await agent.post('/api/shipments/import/preview').attach('file', workbook, 'shipments.xlsx').expect(200)
     expect(preview.body.summary).toMatchObject({
-      createRows: 0,
-      updateRows: 1,
+      createRows: 1,
+      updateRows: 0,
       errorRows: 0,
     })
 
@@ -483,11 +567,12 @@ describe('shipment xlsx import', () => {
        from shipments
        where product_id = 'SKU-001'
          and target_warehouse_id = 'WH-001'
-         and eta = '2026-09-10'`,
+         and eta = '2026-09-10'
+       order by shipment_code`,
     )
-    expect(rows.rows).toHaveLength(1)
-    expect(rows.rows[0].shipment_code).toBe('SUP-XLSX-NEW-CODE')
-    expect(Number(rows.rows[0].qty)).toBe(18)
-    expect(rows.rows[0].remark).toBe('按业务键改编号覆盖')
+    expect(rows.rows).toHaveLength(2)
+    expect(rows.rows.map((row) => row.shipment_code)).toEqual(['SUP-XLSX-NEW-CODE', 'SUP-XLSX-OLD-CODE'])
+    expect(rows.rows.map((row) => Number(row.qty))).toEqual([18, 8])
+    expect(rows.rows.map((row) => row.remark)).toEqual(['按业务键改编号覆盖', null])
   })
 })

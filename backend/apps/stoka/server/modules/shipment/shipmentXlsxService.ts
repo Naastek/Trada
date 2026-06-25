@@ -171,10 +171,6 @@ function shipmentDate(value: string | Date | null): string {
   return dateText(value) ?? ''
 }
 
-function businessKey(productCode: string, warehouseId: string, eta: string) {
-  return `${productCode.trim()}\u0000${warehouseId}\u0000${eta}`
-}
-
 function productIdKey(productId: string) {
   return productId.trim()
 }
@@ -318,11 +314,6 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
     warehousesByPort.set(port, [...(warehousesByPort.get(port) ?? []), warehouse])
   }
   const shipmentByCode = new Map(shipments.map((row) => [row.shipment_code.trim(), row]))
-  const shipmentsByBusinessKey = new Map<string, ShipmentMaster[]>()
-  for (const shipment of shipments) {
-    const key = businessKey(shipment.product_code, shipment.target_warehouse_id, shipmentDate(shipment.eta))
-    shipmentsByBusinessKey.set(key, [...(shipmentsByBusinessKey.get(key) ?? []), shipment])
-  }
 
   const headerMap = new Map<HeaderName, number>()
   let productIdColumn: number | null = null
@@ -346,7 +337,6 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
   const errors: RowError[] = []
   const parsedRows: ParsedRow[] = []
   const seenShipmentCodes = new Set<string>()
-  const seenBusinessKeys = new Set<string>()
   let totalRows = 0
   let skippedRows = 0
 
@@ -443,26 +433,14 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
       continue
     }
 
-    const key = businessKey(product.product_code, warehouse.id, eta)
-    const existingByKey = shipmentsByBusinessKey.get(key) ?? []
     const existingByCode = shipmentCode ? shipmentByCode.get(shipmentCode) : null
-    const existingId = existingByCode?.id ?? (existingByKey.length === 1 ? existingByKey[0].id : null)
-    if (!existingByCode && existingByKey.length > 1) {
-      errors.push({ rowNumber, message: '同一产品、目标仓库和预计到港日期匹配多条记录，请填写船期编号' })
-      continue
-    }
+    const existingId = existingByCode?.id ?? null
     if (shipmentCode) {
       if (seenShipmentCodes.has(shipmentCode)) {
         errors.push({ rowNumber, message: '船期编号在模板中重复出现' })
         continue
       }
       seenShipmentCodes.add(shipmentCode)
-    } else {
-      if (seenBusinessKeys.has(key)) {
-        errors.push({ rowNumber, message: '同一产品、目标仓库和预计到港日期在模板中重复出现' })
-        continue
-      }
-      seenBusinessKeys.add(key)
     }
 
     parsedRows.push({
