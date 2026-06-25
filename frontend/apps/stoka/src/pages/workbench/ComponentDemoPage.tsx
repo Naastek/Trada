@@ -16,7 +16,6 @@ import {
   TextAction,
 } from '../../components/Primitives'
 import { CoverageBadge } from '../../components/CoverageBadge'
-import { LensSwitch } from '../../components/LensSwitch'
 import { StatusCell } from '../../components/StatusCell'
 import { MiniTimeline } from '../../components/MiniTimeline'
 
@@ -68,9 +67,8 @@ export function ComponentDemoPage() {
             {[100, 82, 63, 32, 0].map((value) => <CoverageBadge key={value} percent={value} />)}
           </PageActions>
         </Panel>
-        <Panel title="视角与单元格">
+        <Panel title="矩阵单元格">
           <Stack>
-            <LensSwitch value="customer_product" onChange={() => undefined} />
             <div className="grid-2">
               <StatusCell percent={96} shortageQtyTon="0.000" />
               <StatusCell percent={42} shortageQtyTon="28.000" />

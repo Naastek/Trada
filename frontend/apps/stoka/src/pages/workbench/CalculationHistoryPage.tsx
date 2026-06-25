@@ -111,7 +111,7 @@ export function CalculationHistoryPanel({ showHeading = false }: { showHeading?:
               <DataTable
                 rows={changedRows as unknown as Record<string, unknown>[]}
                 columns={[
-                  { key: 'row', title: '客户 x SKU', render: (row) => `${row.labelPrimary ?? '-'} / ${row.labelSecondary ?? '-'}` },
+                  { key: 'row', title: '仓库 x SKU', render: (row) => `${row.labelPrimary ?? '-'} / ${row.labelSecondary ?? '-'}` },
                   { key: 'period', title: '周期', render: (row) => String(row.periodKey ?? '-') },
                   { key: 'coverage', title: '覆盖变化', render: (row) => `${Number(row.fromCoveragePercent ?? 0).toFixed(1)}% -> ${Number(row.toCoveragePercent ?? 0).toFixed(1)}%` },
                   { key: 'shortage', title: '缺口变化', render: (row) => `${ton(row.fromShortageQtyTon)} -> ${ton(row.toShortageQtyTon)} 吨` },

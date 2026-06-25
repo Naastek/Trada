@@ -517,7 +517,7 @@ export async function refreshCoveragePeriodCells(pool: Queryable, calculationRun
 }
 
 function summarizeCells(cells: Array<ReturnType<typeof buildCellsForPeriod>[number]>) {
-  const primaryCells = cells.filter((cell) => cell.lens === 'customer_product' && cell.period.key === 'this_week')
+  const primaryCells = cells.filter((cell) => cell.lens === 'warehouse_product' && cell.period.key === 'this_week')
   const totals = primaryCells.reduce(
     (summary, cell) => ({
       requiredQtyTon: summary.requiredQtyTon + Number(cell.requiredQtyTon),
@@ -1069,14 +1069,14 @@ export async function getCalculationHistoryDiff(pool: Queryable, baselineId: unk
       `select row_key, row_label_primary, row_label_secondary, period_key, period_start,
               coverage_percent, shortage_qty_ton
        from coverage_period_cells
-       where calculation_run_id = $1 and plan_model = $2 and lens = 'customer_product'`,
+       where calculation_run_id = $1 and plan_model = $2 and lens = 'warehouse_product'`,
       [baseline, planModel],
     ),
     pool.query<DiffCellRow>(
       `select row_key, row_label_primary, row_label_secondary, period_key, period_start,
               coverage_percent, shortage_qty_ton
        from coverage_period_cells
-       where calculation_run_id = $1 and plan_model = $2 and lens = 'customer_product'`,
+       where calculation_run_id = $1 and plan_model = $2 and lens = 'warehouse_product'`,
       [target, planModel],
     ),
   ])

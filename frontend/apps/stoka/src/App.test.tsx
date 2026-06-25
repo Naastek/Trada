@@ -77,8 +77,8 @@ function jsonResponse(body: unknown, status = 200) {
   })
 }
 
-function isCustomerProductOverviewUrl(url: string) {
-  return url.startsWith('/api/coverage/overview?lens=customer_product')
+function isWarehouseProductOverviewUrl(url: string) {
+  return url.startsWith('/api/coverage/overview?lens=warehouse_product')
 }
 
 function isShortageWorklistListUrl(url: string) {
@@ -559,7 +559,7 @@ describe('App account management', () => {
         return jsonResponse({ user: dashboardViewerUser })
       }
 
-      if (isCustomerProductOverviewUrl(url)) {
+      if (isWarehouseProductOverviewUrl(url)) {
         return jsonResponse({ calculationRunId: null, periods: [], rows: [] })
       }
 
@@ -1054,7 +1054,7 @@ describe('App account management', () => {
         return jsonResponse({ user: adminUser })
       }
 
-      if (isCustomerProductOverviewUrl(url)) {
+      if (isWarehouseProductOverviewUrl(url)) {
         return jsonResponse({ calculationRunId: null, periods: [], rows: [] })
       }
 
@@ -1076,7 +1076,7 @@ describe('App account management', () => {
         return jsonResponse({ user: adminUser })
       }
 
-      if (isCustomerProductOverviewUrl(url)) {
+      if (isWarehouseProductOverviewUrl(url)) {
         return jsonResponse({
           calculationRunId: 'RUN-SUPPLY',
           periods: [
@@ -1085,10 +1085,10 @@ describe('App account management', () => {
           ],
           rows: [
             {
-              rowKey: 'CUST-001::SKU-001',
-              labelPrimary: '塔斯汀',
+              rowKey: 'WH-1::SKU-001',
+              labelPrimary: '广州黄埔仓',
               labelSecondary: '土维艺起酥油',
-              customerId: 'CUST-001',
+              warehouseId: 'WH-1',
               productId: 'SKU-001',
               cells: {
                 this_week: {
@@ -1096,8 +1096,10 @@ describe('App account management', () => {
                   periodLabel: '本周 (W19)',
                   periodStart: '2026-05-04',
                   periodEnd: '2026-05-10',
-                  lens: 'customer_product',
-                  rowKey: 'CUST-001::SKU-001',
+                  lens: 'warehouse_product',
+                  rowKey: 'WH-1::SKU-001',
+                  warehouseId: 'WH-1',
+                  productId: 'SKU-001',
                   requiredQtyTon: '500.000',
                   allocatedQtyTon: '380.000',
                   shortageQtyTon: '120.000',
@@ -1111,8 +1113,10 @@ describe('App account management', () => {
                   periodLabel: '下周 (W20)',
                   periodStart: '2026-05-11',
                   periodEnd: '2026-05-17',
-                  lens: 'customer_product',
-                  rowKey: 'CUST-001::SKU-001',
+                  lens: 'warehouse_product',
+                  rowKey: 'WH-1::SKU-001',
+                  warehouseId: 'WH-1',
+                  productId: 'SKU-001',
                   requiredQtyTon: '0.000',
                   allocatedQtyTon: '0.000',
                   shortageQtyTon: '0.000',
@@ -1147,7 +1151,7 @@ describe('App account management', () => {
               reason: '当前库存不足',
               suggestedAction: '补充船期安排',
               status: 'open',
-              rowKey: 'CUST-001::SKU-001',
+              rowKey: 'WH-1::SKU-001',
             },
           ],
         })
@@ -1160,7 +1164,7 @@ describe('App account management', () => {
 
     expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
     const supplyMatrix = await screen.findByRole('table', { name: '供货矩阵' })
-    const riskCell = within(supplyMatrix).getByRole('button', { name: /塔斯汀.*土维艺起酥油.*风险.*缺口 120 吨.*需求 500 吨.*已覆盖 380 吨.*预警 1 条/ })
+    const riskCell = within(supplyMatrix).getByRole('button', { name: /广州黄埔仓.*土维艺起酥油.*风险.*缺口 120 吨.*需求 500 吨.*已覆盖 380 吨.*预警 1 条/ })
     expect(riskCell).toHaveClass('full-matrix-cell', 'coverage-matrix-card', 'full-matrix-cell--risk')
     expect(within(riskCell).getByText('缺口')).toHaveClass('full-matrix-cell__label')
     expect(within(riskCell).getByText('需求')).toBeInTheDocument()
@@ -1199,7 +1203,7 @@ describe('App account management', () => {
         return jsonResponse({ user: { ...adminUser, defaultPlanModel: 'iso_week_linear' } })
       }
 
-      if (isCustomerProductOverviewUrl(url)) {
+      if (isWarehouseProductOverviewUrl(url)) {
         return jsonResponse({ calculationRunId: 'RUN-PLAN-MODEL', planModel: 'iso_week_linear', periods: [], rows: [] })
       }
 
@@ -1246,7 +1250,7 @@ describe('App account management', () => {
         return jsonResponse({ user: adminUser })
       }
 
-      if (isCustomerProductOverviewUrl(url)) {
+      if (isWarehouseProductOverviewUrl(url)) {
         return jsonResponse({
           calculationRunId: 'RUN-SUPPLY',
           periods: [
@@ -1254,10 +1258,10 @@ describe('App account management', () => {
           ],
           rows: [
             {
-              rowKey: 'CUST-001::SKU-001',
-              labelPrimary: '塔斯汀',
+              rowKey: 'WH-1::SKU-001',
+              labelPrimary: '广州黄埔仓',
               labelSecondary: '土维艺起酥油',
-              customerId: 'CUST-001',
+              warehouseId: 'WH-1',
               productId: 'SKU-001',
               cells: {
                 this_week: {
@@ -1265,8 +1269,10 @@ describe('App account management', () => {
                   periodLabel: '本周 (W19)',
                   periodStart: '2026-05-04',
                   periodEnd: '2026-05-10',
-                  lens: 'customer_product',
-                  rowKey: 'CUST-001::SKU-001',
+                  lens: 'warehouse_product',
+                  rowKey: 'WH-1::SKU-001',
+                  warehouseId: 'WH-1',
+                  productId: 'SKU-001',
                   requiredQtyTon: '500.000',
                   allocatedQtyTon: '380.000',
                   shortageQtyTon: '120.000',
@@ -1307,7 +1313,7 @@ describe('App account management', () => {
         })
       }
 
-      if (url.startsWith('/api/coverage/period-detail?lens=customer_product&periodKey=this_week&from=2026-05-04&to=2026-05-10')) {
+      if (url.startsWith('/api/coverage/period-detail?lens=warehouse_product&periodKey=this_week&from=2026-05-04&to=2026-05-10')) {
         return jsonResponse({
           period: { key: 'this_week', label: '本周 (W19)', start: '2026-05-04', end: '2026-05-10' },
           demands: [
@@ -1376,7 +1382,7 @@ describe('App account management', () => {
         return jsonResponse({ user: adminUser })
       }
 
-      if (isCustomerProductOverviewUrl(url)) {
+      if (isWarehouseProductOverviewUrl(url)) {
         return jsonResponse({
           calculationRunId: 'RUN-SUPPLY',
           periods: [
@@ -1412,9 +1418,9 @@ describe('App account management', () => {
         })
       }
 
-      if (url.startsWith('/api/coverage/period-detail?lens=customer_product&periodKey=this_week&from=2026-05-04&to=2026-05-10')) {
+      if (url.startsWith('/api/coverage/period-detail?lens=warehouse_product&periodKey=this_week&from=2026-05-04&to=2026-05-10')) {
         return jsonResponse({
-          lens: 'customer_product',
+          lens: 'warehouse_product',
           period: { key: 'this_week', label: '本周 (W19)', start: '2026-05-04', end: '2026-05-10' },
           demands: [],
           shortages: [],
@@ -1450,7 +1456,7 @@ describe('App account management', () => {
         return jsonResponse({ user: adminUser })
       }
 
-      if (isCustomerProductOverviewUrl(url)) {
+      if (isWarehouseProductOverviewUrl(url)) {
         return jsonResponse({
           calculationRunId: 'RUN-SUPPLY',
           periods: [
@@ -1458,10 +1464,10 @@ describe('App account management', () => {
           ],
           rows: [
             {
-              rowKey: 'CUST-001::SKU-001',
-              labelPrimary: '塔斯汀',
+              rowKey: 'WH-1::SKU-001',
+              labelPrimary: '广州黄埔仓',
               labelSecondary: '土维艺起酥油',
-              customerId: 'CUST-001',
+              warehouseId: 'WH-1',
               productId: 'SKU-001',
               cells: {
                 this_week: {
@@ -1469,8 +1475,10 @@ describe('App account management', () => {
                   periodLabel: '本周 (W19)',
                   periodStart: '2026-05-04',
                   periodEnd: '2026-05-10',
-                  lens: 'customer_product',
-                  rowKey: 'CUST-001::SKU-001',
+                  lens: 'warehouse_product',
+                  rowKey: 'WH-1::SKU-001',
+                  warehouseId: 'WH-1',
+                  productId: 'SKU-001',
                   requiredQtyTon: '500.000',
                   allocatedQtyTon: '380.000',
                   shortageQtyTon: '120.000',
@@ -1489,14 +1497,16 @@ describe('App account management', () => {
         return jsonResponse({ rows: [] })
       }
 
-      if (url.startsWith('/api/coverage/drill?lens=customer_product&rowKey=CUST-001%3A%3ASKU-001&periodKey=this_week&from=2026-05-04&to=2026-05-10')) {
+      if (url.startsWith('/api/coverage/drill?lens=warehouse_product&rowKey=WH-1%3A%3ASKU-001&periodKey=this_week&from=2026-05-04&to=2026-05-10')) {
         return jsonResponse({
-          lens: 'customer_product',
+          lens: 'warehouse_product',
           period: { key: 'this_week', label: '本周 (W19)', start: '2026-05-04', end: '2026-05-10' },
           context: {
-            customerId: 'CUST-001',
+            customerId: null,
+            warehouseId: 'WH-1',
             productId: 'SKU-001',
-            customerName: '塔斯汀',
+            customerName: null,
+            warehouseName: '广州黄埔仓',
             productName: '土维艺起酥油',
           },
           demands: [
@@ -1555,7 +1565,7 @@ describe('App account management', () => {
     expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
     await userEvent.click(await screen.findByRole('button', { name: /需求 500 吨/ }))
 
-    expect(await screen.findByRole('heading', { name: /塔斯汀/ })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /广州黄埔仓/ })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '需求明细' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '缺口明细' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '预警明细' })).toBeInTheDocument()
@@ -1772,7 +1782,7 @@ describe('App account management', () => {
         return jsonResponse({ user: adminUser })
       }
 
-      if (isCustomerProductOverviewUrl(url)) {
+      if (isWarehouseProductOverviewUrl(url)) {
         return jsonResponse({ calculationRunId: null, periods: [], rows: [] })
       }
 
@@ -1958,7 +1968,7 @@ describe('App account management', () => {
         return jsonResponse({ user: adminUser })
       }
 
-      if (isCustomerProductOverviewUrl(url)) {
+      if (isWarehouseProductOverviewUrl(url)) {
         return jsonResponse({ calculationRunId: null, periods: [], rows: [] })
       }
 

@@ -230,10 +230,10 @@ const coverageOverview = {
   periods: [coveragePeriod, coverageNextPeriod],
   rows: [
     {
-      rowKey: 'DESIGN-STOKA-CUSTOMER::DESIGN-STOKA-SKU',
-      customerId: 'DESIGN-STOKA-CUSTOMER',
+      rowKey: 'DESIGN-STOKA-WAREHOUSE::DESIGN-STOKA-SKU',
+      warehouseId: 'DESIGN-STOKA-WAREHOUSE',
       productId: 'DESIGN-STOKA-SKU',
-      labelPrimary: '黄油鸡排客户',
+      labelPrimary: '上海港一仓',
       labelSecondary: '设计模式黄油鸡排',
       cells: {
         this_week: {
@@ -241,9 +241,9 @@ const coverageOverview = {
           periodLabel: coveragePeriod.label,
           periodStart: coveragePeriod.start,
           periodEnd: coveragePeriod.end,
-          lens: 'customer_product',
-          rowKey: 'DESIGN-STOKA-CUSTOMER::DESIGN-STOKA-SKU',
-          customerId: 'DESIGN-STOKA-CUSTOMER',
+          lens: 'warehouse_product',
+          rowKey: 'DESIGN-STOKA-WAREHOUSE::DESIGN-STOKA-SKU',
+          warehouseId: 'DESIGN-STOKA-WAREHOUSE',
           productId: 'DESIGN-STOKA-SKU',
           requiredQtyTon: '220.000',
           allocatedQtyTon: '160.000',
@@ -258,9 +258,9 @@ const coverageOverview = {
           periodLabel: coverageNextPeriod.label,
           periodStart: coverageNextPeriod.start,
           periodEnd: coverageNextPeriod.end,
-          lens: 'customer_product',
-          rowKey: 'DESIGN-STOKA-CUSTOMER::DESIGN-STOKA-SKU',
-          customerId: 'DESIGN-STOKA-CUSTOMER',
+          lens: 'warehouse_product',
+          rowKey: 'DESIGN-STOKA-WAREHOUSE::DESIGN-STOKA-SKU',
+          warehouseId: 'DESIGN-STOKA-WAREHOUSE',
           productId: 'DESIGN-STOKA-SKU',
           requiredQtyTon: '140.000',
           allocatedQtyTon: '140.000',
@@ -592,11 +592,11 @@ export function createStokaDesignModeFetch(): typeof fetch {
 
     if (pathname === '/api/coverage/drill' || pathname === '/api/coverage/period-detail') {
       return jsonResponse({
-        lens: 'customer_product',
+        lens: 'warehouse_product',
         period: coveragePeriod,
         context: {
-          customerId: 'DESIGN-STOKA-CUSTOMER',
-          customerName: '黄油鸡排客户',
+          customerId: null,
+          customerName: null,
           warehouseId: 'DESIGN-STOKA-WAREHOUSE',
           warehouseName: '上海港一仓',
           productId: 'DESIGN-STOKA-SKU',

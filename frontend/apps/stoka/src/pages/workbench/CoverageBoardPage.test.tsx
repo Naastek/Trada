@@ -31,10 +31,10 @@ const overviewResponse = {
   planModel: 'iso_week_linear',
   periods: [{ key: 'this_week', label: '本周', start: '2026-06-01', end: '2026-06-07' }],
   rows: [{
-    rowKey: 'CUST-001::SKU-001',
-    labelPrimary: '塔斯汀',
+    rowKey: 'WH-1::SKU-001',
+    labelPrimary: '广州黄埔仓',
     labelSecondary: '土维艺起酥油',
-    customerId: 'CUST-001',
+    warehouseId: 'WH-1',
     productId: 'SKU-001',
     cells: {
       this_week: {
@@ -42,8 +42,10 @@ const overviewResponse = {
         periodLabel: '本周',
         periodStart: '2026-06-01',
         periodEnd: '2026-06-07',
-        lens: 'customer_product',
-        rowKey: 'CUST-001::SKU-001',
+        lens: 'warehouse_product',
+        rowKey: 'WH-1::SKU-001',
+        warehouseId: 'WH-1',
+        productId: 'SKU-001',
         requiredQtyTon: '100.000',
         allocatedQtyTon: '80.000',
         shortageQtyTon: '20.000',
@@ -105,10 +107,10 @@ describe('CoverageBoardPage', () => {
           calculationRunId: 'RUN-HEALTHY',
           periods: [{ key: 'this_week', label: '本周 (W23)', start: '2026-06-08', end: '2026-06-14' }],
           rows: [{
-            rowKey: 'CUST-001::SKU-001',
-            labelPrimary: '塔斯汀',
+            rowKey: 'WH-1::SKU-001',
+            labelPrimary: '广州黄埔仓',
             labelSecondary: '土维艺起酥油',
-            customerId: 'CUST-001',
+            warehouseId: 'WH-1',
             productId: 'SKU-001',
             cells: {
               this_week: {
@@ -116,8 +118,10 @@ describe('CoverageBoardPage', () => {
                 periodLabel: '本周',
                 periodStart: '2026-06-08',
                 periodEnd: '2026-06-14',
-                lens: 'customer_product',
-                rowKey: 'CUST-001::SKU-001',
+                lens: 'warehouse_product',
+                rowKey: 'WH-1::SKU-001',
+                warehouseId: 'WH-1',
+                productId: 'SKU-001',
                 requiredQtyTon: '3.000',
                 allocatedQtyTon: '3.000',
                 shortageQtyTon: '0.000',
@@ -207,9 +211,11 @@ describe('CoverageBoardPage', () => {
     expect(screen.getByText('塔斯汀 / 土维艺起酥油')).toBeInTheDocument()
   })
 
-  it('uses the shared segmented control and matches matrix legend colors to the cards', async () => {
+  it('uses warehouse SKU as the only supply matrix lens and matches legend colors to the cards', async () => {
+    const requests: string[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)
+      requests.push(url)
 
       if (url.includes('/api/coverage/overview')) return jsonResponse(overviewResponse)
       if (url.includes('/api/shortage-worklist')) return jsonResponse({ rows: [] })
@@ -219,11 +225,11 @@ describe('CoverageBoardPage', () => {
     const { container } = render(<CoverageBoardPage onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
 
     expect(await screen.findByRole('table', { name: '供货矩阵' })).toBeInTheDocument()
-    const lensControl = screen.getByRole('group', { name: '覆盖视角' })
-    expect(lensControl).toHaveClass('segmented-control')
-    expect(lensControl).not.toHaveClass('lens-switch')
-    expect(screen.getByRole('button', { name: '客户 x SKU' })).toHaveClass('segmented-button--active')
-    expect(screen.getByRole('button', { name: '客户 x SKU' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('columnheader', { name: '仓库 / SKU' })).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: '覆盖视角' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '客户 x SKU' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '客户 x 大仓' })).not.toBeInTheDocument()
+    expect(requests.some((url) => url.includes('/api/coverage/overview?lens=warehouse_product'))).toBe(true)
 
     expect(container.querySelector('.coverage-matrix-card.full-matrix-cell--risk')).not.toBeNull()
     expect(cssRule(':is(.coverage-matrix-card.full-matrix-cell--risk)')).toContain('background: var(--coverage-warning-soft-bg);')

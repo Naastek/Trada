@@ -23,7 +23,7 @@ import {
 const coverageLenses = new Set<CoverageLens>(['customer_product', 'warehouse_product', 'customer_warehouse'])
 
 function lensFromQuery(value: unknown): CoverageLens {
-  return coverageLenses.has(value as CoverageLens) ? (value as CoverageLens) : 'customer_product'
+  return coverageLenses.has(value as CoverageLens) ? (value as CoverageLens) : 'warehouse_product'
 }
 
 function requireDate(value: unknown, label: string): string {

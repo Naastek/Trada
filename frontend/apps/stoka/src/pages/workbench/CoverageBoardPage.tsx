@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react'
 import { BarChart3, ClipboardList } from 'lucide-react'
 import { requestErrorMessage, requestJson } from '../../api/client'
 import { DrillDrawer } from '../../components/DrillDrawer'
-import { LensSwitch, type CoverageLens } from '../../components/LensSwitch'
 import { Button, DataSyncStatus, DataTable, Field, FormulaValue, MatrixTable, Page, PageActions, Panel, SegmentedControl, Stack, TextAction } from '../../components/Primitives'
 import { EmptyState, ErrorState, Skeleton } from '../../components/states'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
@@ -19,6 +18,8 @@ export type CoverageContext = {
   to?: string
   rowKey?: string
 }
+
+type CoverageLens = 'customer_product' | 'warehouse_product' | 'customer_warehouse'
 
 type CoverageCell = CoverageContext & {
   periodKey: string
@@ -98,6 +99,7 @@ type SummaryDrillMode = 'shortages' | 'requirements' | 'deadline' | 'coverage' |
 const emptyOverview: CoverageOverviewResponse = { calculationRunId: null, periods: [], rows: [] }
 const emptyWorklist: ShortageWorklistResponse = { rows: [] }
 const COVERAGE_LEGEND_STATUSES: CoverageCardStatus[] = ['ok', 'risk', 'critical', 'missing']
+const SUPPLY_MATRIX_LENS: CoverageLens = 'warehouse_product'
 
 function addDays(date: string, days: number) {
   const parsed = new Date(`${date}T00:00:00.000Z`)
@@ -208,7 +210,6 @@ export function CoverageBoardPage({
   onOpenShortage: (context: CoverageContext) => void
   onOpenTrend: (context: CoverageContext) => void
 }) {
-  const [lens, setLens] = useState<CoverageLens>('customer_product')
   const [periodMode, setPeriodMode] = useState<'fixed' | 'custom'>('fixed')
   const [customFrom, setCustomFrom] = useState(todayLocalDate())
   const [customTo, setCustomTo] = useState(() => addDays(todayLocalDate(), 13))
@@ -221,8 +222,8 @@ export function CoverageBoardPage({
   const [periodDetailLoading, setPeriodDetailLoading] = useState(false)
   const [periodDetailError, setPeriodDetailError] = useState('')
   const url = periodMode === 'custom'
-    ? `/api/coverage/overview?lens=${lens}&period=custom&from=${customFrom}&to=${customTo}&planModel=${planModel}`
-    : `/api/coverage/overview?lens=${lens}&planModel=${planModel}`
+    ? `/api/coverage/overview?lens=${SUPPLY_MATRIX_LENS}&period=custom&from=${customFrom}&to=${customTo}&planModel=${planModel}`
+    : `/api/coverage/overview?lens=${SUPPLY_MATRIX_LENS}&planModel=${planModel}`
   const { data, loading, error, reload, lastSyncedAt } = useApi<CoverageOverviewResponse>(url, emptyOverview)
   const {
     data: shortageWorklist,
@@ -311,7 +312,7 @@ export function CoverageBoardPage({
     setDrillError('')
     setDrillLoading(true)
     const params = new URLSearchParams({
-      lens,
+      lens: SUPPLY_MATRIX_LENS,
       rowKey: row.rowKey,
       periodKey: cell.periodKey,
       from: cell.periodStart,
@@ -337,7 +338,7 @@ export function CoverageBoardPage({
     setPeriodDetailError('')
     setPeriodDetailLoading(true)
     const params = new URLSearchParams({
-      lens,
+      lens: SUPPLY_MATRIX_LENS,
       periodKey: summaryPeriod.key,
       from: summaryPeriod.start,
       to: summaryPeriod.end,
@@ -507,9 +508,8 @@ export function CoverageBoardPage({
             />
           ) : <EmptyState title="当前没有待补缺口" />}
         </Panel>
-        <Panel title="供货矩阵" hint="按客户、SKU、仓库和周期看能否供上">
+        <Panel title="供货矩阵" hint="按港口大仓、SKU 和周期看库存池能否供上；客户留在筛选和明细里追溯">
           <div className="coverage-controls">
-            <LensSwitch value={lens} onChange={setLens} />
             <SegmentedControl
               label="周期模式"
               value={periodMode}
@@ -546,7 +546,7 @@ export function CoverageBoardPage({
             <MatrixTable wrapClassName="coverage-table-wrap" tableClassName="coverage-overview-table coverage-overview-table--cards" ariaLabel="供货矩阵">
               <thead>
                 <tr>
-                  <th>{lens === 'customer_product' ? '客户 / SKU' : lens === 'warehouse_product' ? '仓库 / SKU' : '客户 / 大仓'}</th>
+                  <th>仓库 / SKU</th>
                   {periods.map((period) => (
                     <th key={period.key}>
                       <strong>{displayDateRange(period.start, period.end)}</strong>

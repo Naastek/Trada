@@ -47,7 +47,7 @@ No broad visual rewrite was performed in A5.
 |---|---|---|
 | `TableSystem` / `DataTable` / `MatrixTable` | Encodes Stoka table density, filters, bulk actions, and matrix behavior tied to supply-chain pages. | Would turn `frontend/packages/ui` into a business-table framework before cross-app requirements are proven. |
 | `CoverageBadge`, `StatusCell`, coverage classes/tokens | Encodes coverage thresholds and supply risk semantics. | Other apps may misuse coverage risk colors for unrelated states. |
-| `LensSwitch`, `DrillDrawer`, `MiniTimeline` | Current usage is coverage/matrix/workbench drilldown. | Moving now would freeze Stoka-specific terms into the shared package. |
+| `DrillDrawer`, `MiniTimeline` | Current usage is coverage/matrix/workbench drilldown. | Moving now would freeze Stoka-specific terms into the shared package. |
 | `ImportFlow`, `useXlsxImport` | Stoka-specific Excel import workflow and validation flow. | FormDesk import/export flows differ and should not inherit Stoka assumptions. |
 | `ShipmentSummaryStrip`, `SummaryStrip`, `StatGrid` | Current semantics are inventory/shipment/workbench summaries. | May over-generalize operational metric cards too early. |
 | `CustomerContextBar`, customer/product supply priority UI | Stoka customer scope and product-substitution semantics. | Would violate package boundary by carrying Stoka domain language into shared UI. |

@@ -20,7 +20,7 @@
 
 页面要回答这些问题：
 
-- 哪些 `客户 x SKU x 港口大仓` 在未来周期内会跌破安全范围？
+- 哪些 `港口大仓 x SKU` 在未来周期内会跌破安全范围？
 - 当前库存、船期安排、客户订单和按计划开始日入账的客户计划如何共同影响预测余量？
 - 哪些红色风险是订单覆盖不足，哪些是计划补货缺口？
 - 从全盘宽表能否直接下钻到现有 `补货清单` 和 `库存走势`？
@@ -59,9 +59,9 @@
 - SKU：多选或全部。
 - 港口大仓：多选或全部。
 - 风险过滤：全部、只看风险组合。
-- 显示指标：客户需求、预测余量、计划量、缺口、预警。
+- 显示指标：预测余量、订单、计划量、缺口、预警。
 
-默认视图是 `客户 x SKU x 港口大仓`。后续可增加 `SKU x 港口大仓` 视角，但 MVP 不默认切换多个透视维度。
+默认视图是 `港口大仓 x SKU`。客户只作为筛选和下钻明细里的需求归属，不作为库存池行维度。
 
 ### 摘要条
 
@@ -176,16 +176,18 @@ type FullMatrixResponse = {
 
 type FullMatrixRow = {
   rowKey: string
-  customerId: string
-  customerName: string
   productId: string
+  productCode: string
   productName: string
   warehouseId: string
+  warehouseCode: string
   warehouseName: string
   currentInventoryQtyTon: string
   dailyConsumptionQtyTon: string
-  currentRunwayDays: string | null
-  nearestRisk: 'P0' | 'P1' | 'P2' | 'P3' | null
+  currentRunwayDays: number | null
+  lowestProjectedBalanceQtyTon: string
+  earliestRiskDate: string | null
+  nearestRiskLevel: 'P0' | 'P1' | 'P2' | 'P3' | null
   cells: Record<string, FullMatrixCell>
 }
 

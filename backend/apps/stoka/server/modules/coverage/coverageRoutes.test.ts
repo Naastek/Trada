@@ -57,6 +57,39 @@ async function createTestApp() {
 }
 
 describe('Stoka coverage routes', () => {
+  it('defaults the coverage overview to warehouse SKU rows', async () => {
+    const { app, pool } = await createTestApp()
+
+    await pool.query(
+      `insert into warehouse_replenishment_requirements
+         (id, calculation_run_id, demand_id, customer_id, warehouse_id, product_id,
+          period_start, period_end, required_qty_ton, reserved_qty_ton, shortage_qty_ton)
+       values
+         ('REQ-1', 'RUN-1', 'PLAN-1', 'CUST-1', 'WH-1', 'PROD-1',
+          '2026-05-04', '2026-05-10', 100, 40, 60)`,
+    )
+
+    const response = await request(app)
+      .get('/api/coverage/overview?asOf=2026-05-04')
+      .expect(200)
+
+    expect(response.body.rows[0]).toMatchObject({
+      rowKey: 'WH-1::PROD-1',
+      labelPrimary: '华南仓',
+      labelSecondary: '起酥油',
+      customerId: null,
+      warehouseId: 'WH-1',
+      productId: 'PROD-1',
+    })
+    expect(response.body.rows[0].cells.this_week).toMatchObject({
+      lens: 'warehouse_product',
+      rowKey: 'WH-1::PROD-1',
+      requiredQtyTon: '100.000',
+      allocatedQtyTon: '40.000',
+      shortageQtyTon: '60.000',
+    })
+  })
+
   it('updates shortage worklist ownership and status with an operation log', async () => {
     const { app, pool } = await createTestApp()
 
