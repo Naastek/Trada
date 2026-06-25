@@ -157,35 +157,37 @@ export async function updateInventory(
   id: string,
   input: Record<string, unknown>,
 ) {
-  const current = await pool.query<Record<string, string | null>>('select * from inventories where id = $1', [id])
-  const oldValue = current.rows[0]
-  if (!oldValue) notFound('库存记录不存在')
-  const payload = await upsertInventory(pool, userId, {
-    id,
-    warehouseId: input.warehouseId ?? oldValue.warehouse_id,
-    productId: input.productId ?? oldValue.product_id,
-    onHandQtyTon: input.onHandQtyTon ?? oldValue.on_hand_qty_ton,
-    allocatedQtyTon: input.allocatedQtyTon ?? oldValue.allocated_qty_ton,
-    frozenQtyTon: input.frozenQtyTon ?? oldValue.frozen_qty_ton,
-    safetyStockQtyTon: input.safetyStockQtyTon ?? oldValue.safety_stock_qty_ton,
-    expiryDate: input.expiryDate === undefined ? oldValue.expiry_date : input.expiryDate,
-    balanceDate: input.balanceDate === undefined
-      ? input.onHandQtyTon !== undefined
-        ? currentLocalDate()
-        : oldValue.balance_date
-      : input.balanceDate,
-    updateSource: input.updateSource ?? oldValue.update_source,
-    status: input.status ?? oldValue.status,
-  }, { skipOperationLog: true })
-  await logOperation(pool, {
-    userId,
-    actionType: 'update',
-    objectType: 'inventory',
-    objectId: id,
-    oldValue,
-    newValue: payload,
+  return withTransaction(pool, async (client) => {
+    const current = await client.query<Record<string, string | null>>('select * from inventories where id = $1', [id])
+    const oldValue = current.rows[0]
+    if (!oldValue) notFound('库存记录不存在')
+    const payload = await upsertInventory(client, userId, {
+      id,
+      warehouseId: input.warehouseId ?? oldValue.warehouse_id,
+      productId: input.productId ?? oldValue.product_id,
+      onHandQtyTon: input.onHandQtyTon ?? oldValue.on_hand_qty_ton,
+      allocatedQtyTon: input.allocatedQtyTon ?? oldValue.allocated_qty_ton,
+      frozenQtyTon: input.frozenQtyTon ?? oldValue.frozen_qty_ton,
+      safetyStockQtyTon: input.safetyStockQtyTon ?? oldValue.safety_stock_qty_ton,
+      expiryDate: input.expiryDate === undefined ? oldValue.expiry_date : input.expiryDate,
+      balanceDate: input.balanceDate === undefined
+        ? input.onHandQtyTon !== undefined
+          ? currentLocalDate()
+          : oldValue.balance_date
+        : input.balanceDate,
+      updateSource: input.updateSource ?? oldValue.update_source,
+      status: input.status ?? oldValue.status,
+    }, { skipOperationLog: true })
+    await logOperation(client, {
+      userId,
+      actionType: 'update',
+      objectType: 'inventory',
+      objectId: id,
+      oldValue,
+      newValue: payload,
+    })
+    return payload
   })
-  return payload
 }
 
 type ConsumptionRateKey = {
@@ -281,16 +283,18 @@ export async function getConsumptionRate(
 }
 
 export async function deleteInventory(pool: Queryable, userId: string | undefined, id: string) {
-  const current = await pool.query<Record<string, unknown>>('select * from inventories where id = $1', [id])
-  const oldValue = current.rows[0]
-  if (!oldValue) notFound('库存记录不存在')
-  await pool.query('delete from inventories where id = $1', [id])
-  await logOperation(pool, {
-    userId,
-    actionType: 'delete',
-    objectType: 'inventory',
-    objectId: id,
-    newValue: { id, deleted: true },
+  return withTransaction(pool, async (client) => {
+    const current = await client.query<Record<string, unknown>>('select * from inventories where id = $1', [id])
+    const oldValue = current.rows[0]
+    if (!oldValue) notFound('库存记录不存在')
+    await client.query('delete from inventories where id = $1', [id])
+    await logOperation(client, {
+      userId,
+      actionType: 'delete',
+      objectType: 'inventory',
+      objectId: id,
+      newValue: { id, deleted: true },
+    })
+    return { id, deleted: true }
   })
-  return { id, deleted: true }
 }

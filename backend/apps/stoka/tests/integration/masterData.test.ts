@@ -576,6 +576,76 @@ describe('master data api', () => {
     ).resolves.toMatchObject({ rowCount: 0 })
   })
 
+  it('permanently deletes master data only referenced by deleted customer plans', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    async function createDeletedPlan(scope: string) {
+      const productId = `SKU-DELETED-PLAN-${scope}`
+      const customerId = `CUST-DELETED-PLAN-${scope}`
+      const warehouseId = `WH-DELETED-PLAN-${scope}`
+      const planId = `PLAN-DELETED-PLAN-${scope}`
+
+      await agent
+        .post('/api/products')
+        .send({ id: productId, productCode: productId, productName: `已删计划 SKU ${scope}`, boxWeightKg: 16 })
+        .expect(201)
+      await agent
+        .post('/api/customers/guided')
+        .send({
+          id: customerId,
+          customerCode: customerId,
+          customerName: `已删计划客户 ${scope}`,
+          acceptedProducts: [{ productId }],
+        })
+        .expect(201)
+      await agent
+        .post('/api/warehouses')
+        .send({
+          id: warehouseId,
+          warehouseCode: warehouseId,
+          portName: `已删计划港 ${scope}`,
+        })
+        .expect(201)
+      await agent
+        .post('/api/customer-plans')
+        .send({
+          id: planId,
+          customerId,
+          productId,
+          planStartDate: '2026-06-01',
+          planEndDate: '2026-06-01',
+          totalQtyTon: 16,
+          splits: [{ warehouseId, splitQtyTon: 16 }],
+        })
+        .expect(201)
+      await agent.delete(`/api/customer-plans/${planId}`).expect(200)
+
+      return { productId, customerId, warehouseId, planId }
+    }
+
+    const productCase = await createDeletedPlan('PRODUCT')
+    const customerCase = await createDeletedPlan('CUSTOMER')
+    const warehouseCase = await createDeletedPlan('WAREHOUSE')
+
+    await agent.delete(`/api/products/${productCase.productId}`).expect(200)
+    await agent.delete(`/api/customers/${customerCase.customerId}`).expect(200)
+    await agent.delete(`/api/warehouses/${warehouseCase.warehouseId}`).expect(200)
+
+    await expect(pool.query(
+      `select 1
+       from customer_plans
+       where id = any($1::text[])`,
+      [[productCase.planId, customerCase.planId, warehouseCase.planId]],
+    )).resolves.toMatchObject({ rowCount: 0 })
+    await expect(pool.query(
+      `select 1
+       from customer_plan_splits
+       where plan_id = any($1::text[])`,
+      [[productCase.planId, customerCase.planId, warehouseCase.planId]],
+    )).resolves.toMatchObject({ rowCount: 0 })
+  })
+
   it('blocks product and warehouse deletion when business records still reference them', async () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)

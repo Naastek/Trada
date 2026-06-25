@@ -142,6 +142,13 @@ async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => 
 
 async function purgeLegacySoftDeletedOperationalRows(pool: Queryable): Promise<void> {
   await pool.query(
+    `delete from customer_plan_splits
+     where plan_id in (
+       select id from customer_plans where status in ('cancelled', 'deleted')
+     )`,
+  )
+  await pool.query("delete from customer_plans where status in ('cancelled', 'deleted')")
+  await pool.query(
     `delete from allocations
      where source_type = 'shipment'
        and source_id in (
