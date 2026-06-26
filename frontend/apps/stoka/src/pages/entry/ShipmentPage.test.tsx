@@ -397,6 +397,7 @@ describe('ShipmentPage', () => {
     const reload = vi.fn(async () => undefined)
     const dueShipment = {
       ...shipment,
+      quantity_ton: '362.880',
       expected_warehouse_date: '2000-01-02',
       expected_available_date: '2000-01-02',
     }
@@ -406,6 +407,8 @@ describe('ShipmentPage', () => {
     const banner = screen.getByRole('status', { name: '入仓可发货提醒' })
     expect(screen.queryByRole('dialog', { name: '入仓可发货提醒' })).not.toBeInTheDocument()
     expect(banner).toHaveTextContent('供应 SHIP-001 的货物已到达上海仓，请立即通知库存管理员更新库存')
+    expect(banner).toHaveTextContent('362.88 吨')
+    expect(banner).not.toHaveTextContent('363 吨')
     expect(within(banner).getByRole('button', { name: '确认到货' })).toHaveClass('primary-button')
     expect(within(banner).getByRole('button', { name: '知道了，暂不处理' })).toHaveClass('secondary-button')
 

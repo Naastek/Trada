@@ -658,7 +658,7 @@ export function ShipmentPage({
             </p>
             <div className="shipment-reminder-meta">
               <span>{String(activeReminder.product_name ?? '-')}</span>
-              <span>{ton(activeReminder.quantity_ton)} 吨</span>
+              <span>{shipmentQuantityTon(activeReminder.quantity_ton)} 吨</span>
               <span>入仓可发货：{shipmentInboundDateLabel(activeReminder)}</span>
             </div>
           </InlineBanner>
