@@ -3837,21 +3837,26 @@ textarea {
 .table-control-head:has(.milestone-heading) .table-header-title-row {
   position: relative;
   grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
 }
 
 .table-control-head:has(.milestone-heading) .table-header-title,
-.table-control-head:has(.milestone-heading) .table-header-title > span {
+.table-control-head:has(.milestone-heading) .table-header-title > span:has(.milestone-heading),
+.table-control-head:has(.milestone-heading) .table-header-title > span:has(.milestone-heading) > .milestone-heading {
   width: 100%;
 }
 
 .table-control-head:has(.milestone-heading) .table-header-title--button {
   position: relative;
+  align-items: stretch;
+  justify-content: center;
 }
 
 .table-control-head:has(.milestone-heading) .sort-indicator {
   position: absolute;
-  top: 4px;
+  top: 5px;
   right: 34px;
+  width: auto;
 }
 
 .table-control-head:has(.milestone-heading) .table-filter-button {
@@ -3867,11 +3872,20 @@ textarea {
   width: 100%;
 }
 
+.milestone-heading {
+  grid-template-rows: 28px auto;
+}
+
 .milestone-heading__title {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 100%;
   min-height: 26px;
-  padding-right: 76px;
+  padding: 0 76px;
+  line-height: 1;
+  text-align: center;
 }
 
 .table-legend {
