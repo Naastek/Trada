@@ -183,6 +183,20 @@ describe('ShipmentPage', () => {
     expect(within(milestoneBar).getByLabelText('入仓 2026/05/30 3天')).toHaveClass('milestone-cell--done')
   })
 
+  it('formats ship schedule list quantities with two decimal places', () => {
+    const shipments = [
+      shipment,
+      { ...shipment, id: 'SHIP-002', shipment_code: 'SHIP-002', quantity_ton: '12.345' },
+    ]
+
+    render(<ShipmentPage data={{ ...data, shipments }} reload={vi.fn(async () => undefined)} />)
+
+    const firstRow = screen.getByRole('row', { name: /SHIP-001/ })
+    const secondRow = screen.getByRole('row', { name: /SHIP-002/ })
+    expect(within(firstRow).getByText('80.00')).toBeInTheDocument()
+    expect(within(secondRow).getByText('12.35')).toBeInTheDocument()
+  })
+
   it('marks the next unfinished shipment milestone as current in sequence', () => {
     const pendingCustomsShipment = {
       ...shipment,

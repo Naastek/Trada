@@ -48,6 +48,10 @@ function isInboundReady(row: Pick<ShipmentRow, 'expected_warehouse_date' | 'expe
   return Boolean(inboundDate && inboundDate <= today)
 }
 
+function shipmentQuantityTon(value: unknown): string {
+  return n(value).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}
+
 const defaultShipmentSorts: ShipmentTableSort[] = [{ field: 'eta', direction: 'asc' }]
 
 export function ShipmentPage({
@@ -540,7 +544,7 @@ export function ShipmentPage({
       key: 'quantity',
       title: '数量吨',
       sortField: 'quantity',
-      render: (row) => <span className="numeric-cell">{ton(row.quantity_ton)}</span>,
+      render: (row) => <span className="numeric-cell">{shipmentQuantityTon(row.quantity_ton)}</span>,
     },
     {
       key: 'route',
