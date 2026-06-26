@@ -15,8 +15,8 @@ const rows: ShipmentTableRow[] = [
     expected_warehouse_date: '2026-05-20',
     arrival_delay_days: 2,
     expected_arrival_date: '2026-05-12',
+    expected_customs_inspection_complete_date: '2026-05-13',
     expected_customs_complete_date: '2026-05-16',
-    expected_customs_inspection_complete_date: '2026-05-17',
     expected_ciq_certification_date: '2026-05-18',
     updated_at: '2026-04-20T08:00:00.000Z',
   },
@@ -33,8 +33,8 @@ const rows: ShipmentTableRow[] = [
     expected_warehouse_date: null,
     arrival_delay_days: 0,
     expected_arrival_date: '2026-05-09',
+    expected_customs_inspection_complete_date: '2026-05-10',
     expected_customs_complete_date: '2026-05-17',
-    expected_customs_inspection_complete_date: '2026-05-18',
     expected_ciq_certification_date: '2026-05-19',
     updated_at: '2026-04-21T08:00:00.000Z',
   },
@@ -51,8 +51,8 @@ const rows: ShipmentTableRow[] = [
     expected_warehouse_date: '2026-05-25',
     arrival_delay_days: 5,
     expected_arrival_date: '2026-05-14',
+    expected_customs_inspection_complete_date: '2026-05-15',
     expected_customs_complete_date: '2026-05-15',
-    expected_customs_inspection_complete_date: '2026-05-16',
     expected_ciq_certification_date: '2026-05-17',
     updated_at: '2026-04-22T08:00:00.000Z',
   },
@@ -128,7 +128,7 @@ describe('filterAndSortShipmentRows', () => {
     expect(sortBy('arrivalDelay')).toEqual(['SUP-A', 'SUP-B', 'SUP-C'])
     expect(sortBy('arrival')).toEqual(['SUP-A', 'SUP-B', 'SUP-C'])
     expect(sortBy('customs')).toEqual(['SUP-C', 'SUP-B', 'SUP-A'])
-    expect(sortBy('inspection')).toEqual(['SUP-C', 'SUP-B', 'SUP-A'])
+    expect(sortBy('inspection')).toEqual(['SUP-A', 'SUP-B', 'SUP-C'])
     expect(sortBy('ciq')).toEqual(['SUP-C', 'SUP-B', 'SUP-A'])
   })
 

@@ -5,6 +5,7 @@ import { deleteJson, downloadXlsx, patchJson, postJson, requestJson } from '../.
 import { dateOnly, displayDate, todayLocalDate, numberInputText, ton, parameterInputText, compactDateTime, productName, formatWarehouseName, warehouseName, warehousePortName, activeProducts, activeWarehouses, includeSelectedById, n } from '../../utils/format'
 import {
   Button,
+  CollapsiblePanel,
   DataTable,
   DateInput,
   Field,
@@ -48,6 +49,10 @@ function isInboundReady(row: Pick<ShipmentRow, 'expected_warehouse_date' | 'expe
   return Boolean(inboundDate && inboundDate <= today)
 }
 
+function isHistoricalShipment(row: Pick<ShipmentRow, 'expected_warehouse_date' | 'expected_available_date' | 'inventory_reminder_notified_at'>, today: string): boolean {
+  return Boolean(row.inventory_reminder_notified_at && isInboundReady(row, today))
+}
+
 function shipmentQuantityTon(value: unknown): string {
   return n(value).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
@@ -70,8 +75,8 @@ export function ShipmentPage({
     targetWarehouseId: string
     eta: string
     arrivalDelayDays: string
-    customsDays: string
     customsInspectionDays: string
+    customsDays: string
     ciqDays: string
     portToWarehouseDays: string
     remark: string
@@ -96,8 +101,8 @@ export function ShipmentPage({
     targetWarehouseId: defaultWarehouse?.id ?? '',
     eta: '',
     arrivalDelayDays: parameterInputText(data, 'arrival_delay_days', 0),
-    customsDays: parameterInputText(data, 'customs_days', 7),
     customsInspectionDays: parameterInputText(data, 'customs_inspection_days', 0),
+    customsDays: parameterInputText(data, 'customs_days', 7),
     ciqDays: parameterInputText(data, 'ciq_days', 0),
     portToWarehouseDays: parameterInputText(data, 'port_to_warehouse_days', 3),
     remark: '',
@@ -130,10 +135,6 @@ export function ShipmentPage({
   const [sort, setSort] = useState<ShipmentTableSort[]>(defaultShipmentSorts)
   const [selectedShipmentIds, setSelectedShipmentIds] = useState<string[]>([])
   const [bulkDeleting, setBulkDeleting] = useState(false)
-  const supplyOptions = useMemo(
-    () => Array.from(new Set(data.shipments.map((row) => row.shipment_code).filter(Boolean))),
-    [data.shipments],
-  )
   const destinationPortOptions = useMemo(
     () => Array.from(new Set(warehouseOptions.map((row) => row.port_name).filter(Boolean))),
     [warehouseOptions],
@@ -152,9 +153,33 @@ export function ShipmentPage({
       })),
     [data],
   )
+  const currentShipmentRows = useMemo(
+    () => shipmentRows.filter((row) => !isHistoricalShipment(row, today)),
+    [shipmentRows, today],
+  )
+  const supplyOptions = useMemo(
+    () => Array.from(new Set(currentShipmentRows.map((row) => row.shipment_code).filter(Boolean))),
+    [currentShipmentRows],
+  )
+  const historyShipmentRows = useMemo(
+    () => filterAndSortShipmentRows(
+      shipmentRows.filter((row) => isHistoricalShipment(row, today)),
+      {
+        filters: {
+          supplyCode: '',
+          productId: '',
+          destinationPort: '',
+          warehouseId: '',
+          inboundAvailableDate: '',
+        },
+        sort: { field: 'available', direction: 'desc' },
+      },
+    ),
+    [shipmentRows, today],
+  )
   const sortedShipmentRows = useMemo(
-    () => filterAndSortShipmentRows(shipmentRows, { filters, sort }),
-    [filters, shipmentRows, sort],
+    () => filterAndSortShipmentRows(currentShipmentRows, { filters, sort }),
+    [currentShipmentRows, filters, sort],
   )
   const visibleShipmentRows = useMemo(() => {
     const normalizedSearch = searchQuery.trim().toLocaleLowerCase('zh-Hans-CN')
@@ -172,8 +197,8 @@ export function ShipmentPage({
   const selectedVisibleShipmentIds = selectedShipmentIds.filter((id) => visibleShipmentIdSet.has(id))
   const allVisibleSelected = visibleShipmentIds.length > 0 && selectedVisibleShipmentIds.length === visibleShipmentIds.length
   const allShipmentTotals = useMemo(
-    () => shipmentRows.reduce((sum, row) => sum + n(row.quantity_ton), 0),
-    [shipmentRows],
+    () => currentShipmentRows.reduce((sum, row) => sum + n(row.quantity_ton), 0),
+    [currentShipmentRows],
   )
   const visibleShipmentTotals = useMemo(
     () => visibleShipmentRows.reduce((sum, row) => sum + n(row.quantity_ton), 0),
@@ -189,14 +214,14 @@ export function ShipmentPage({
     [dismissedReminderIds, shipmentRows, today],
   )
   const shipmentSummaryItems = useMemo<ShipmentSummaryStripItem[]>(() => {
-    const soonInboundRows = shipmentRows.filter((row) => {
+    const soonInboundRows = currentShipmentRows.filter((row) => {
       const inboundDate = shipmentInboundDate(row)
       if (!inboundDate) return false
       const diffDays = Math.floor((Date.parse(inboundDate) - Date.parse(today)) / 86400000)
       return diffDays >= 0 && diffDays <= 7
     })
-    const delayedRows = shipmentRows.filter((row) => n(row.arrival_delay_days) > 0)
-    const inTransitRows = shipmentRows.filter((row) => {
+    const delayedRows = currentShipmentRows.filter((row) => n(row.arrival_delay_days) > 0)
+    const inTransitRows = currentShipmentRows.filter((row) => {
       const inboundDate = shipmentInboundDate(row)
       return Boolean(inboundDate && inboundDate > today)
     })
@@ -213,7 +238,7 @@ export function ShipmentPage({
       {
         key: 'reminder',
         label: '待通知',
-        value: `${shipmentRows.filter((row) => isInboundReady(row, today) && !row.inventory_reminder_notified_at).length} 船`,
+        value: `${currentShipmentRows.filter((row) => isInboundReady(row, today) && !row.inventory_reminder_notified_at).length} 船`,
         note: '已到仓但未确认通知',
         tone: 'danger',
         formula: '待通知 = 已到仓可发货但尚未记录库存通知的船期数量。',
@@ -235,7 +260,7 @@ export function ShipmentPage({
         formula: '在途 = 入仓可发货日期晚于今天的船期数量与吨数求和。',
       },
     ]
-  }, [shipmentRows, today])
+  }, [currentShipmentRows, today])
   const activeShipmentFilters = [
     filters.supplyCode
       ? {
@@ -326,8 +351,8 @@ export function ShipmentPage({
       targetWarehouseId: row.target_warehouse_id,
       eta: dateOnly(row.eta),
       arrivalDelayDays: String(row.arrival_delay_days ?? 0),
-      customsDays: String(row.customs_days),
       customsInspectionDays: String(row.customs_inspection_days ?? 0),
+      customsDays: String(row.customs_days),
       ciqDays: String(row.ciq_days ?? 0),
       portToWarehouseDays: String(row.port_to_warehouse_days),
       remark: row.remark ?? '',
@@ -610,11 +635,12 @@ export function ShipmentPage({
         }]
       : []),
   ]
+  const shipmentHistoryTableColumns = shipmentTableColumns.filter((column) => column.key !== 'select')
 
   return (
     <Page
       title="船期安排"
-      description="在途与近期到货船期 · 沿到港 → 清关 → 查验 → CIQ → 入仓的里程碑跟踪，每格含日期与耗时。"
+      description="在途与近期到货船期 · 沿到港 → 查验 → 清关 → CIQ → 入仓的里程碑跟踪，每格含日期与耗时。"
       action={canEdit ? (
         <PageActions>
           <Button icon={<Download size={15} />} onClick={() => void downloadTemplate()}>
@@ -709,8 +735,8 @@ export function ShipmentPage({
               <h3>节点耗时</h3>
               <div className="shipment-modal-grid shipment-modal-grid--timing">
                 <Field label="可能延迟到港天数" type="number" value={form.arrivalDelayDays} onChange={(arrivalDelayDays) => setForm({ ...form, arrivalDelayDays })} />
-                <Field label="清关时间天数" type="number" value={form.customsDays} onChange={(customsDays) => setForm({ ...form, customsDays })} />
                 <Field label="海关抽检查验天数" type="number" value={form.customsInspectionDays} onChange={(customsInspectionDays) => setForm({ ...form, customsInspectionDays })} />
+                <Field label="清关时间天数" type="number" value={form.customsDays} onChange={(customsDays) => setForm({ ...form, customsDays })} />
                 <Field label="CIQ 发证过程天数" type="number" value={form.ciqDays} onChange={(ciqDays) => setForm({ ...form, ciqDays })} />
                 <Field label="港口运输入仓天数" type="number" value={form.portToWarehouseDays} onChange={(portToWarehouseDays) => setForm({ ...form, portToWarehouseDays })} />
               </div>
@@ -758,7 +784,7 @@ export function ShipmentPage({
         {confirmDialog}
         <Panel
           title="船期安排列表"
-          hint={`显示 ${visibleShipmentRows.length} / ${shipmentRows.length} 条 · 总船期量 ${ton(tableShipmentTotals)} 吨`}
+          hint={`显示 ${visibleShipmentRows.length} / ${currentShipmentRows.length} 条 · 历史 ${historyShipmentRows.length} 条 · 总船期量 ${ton(tableShipmentTotals)} 吨`}
           actions={(
             <PageActions>
               <label className="shipment-search">
@@ -841,6 +867,15 @@ export function ShipmentPage({
             ]}
           />
         </Panel>
+        {historyShipmentRows.length > 0 ? (
+          <CollapsiblePanel title={`历史船期（${historyShipmentRows.length}）`} hint="已到仓并确认通知库存的船期默认折叠">
+            <DataTable
+              rows={historyShipmentRows as unknown as Record<string, unknown>[]}
+              rowClassName={() => 'data-row--muted'}
+              columns={shipmentHistoryTableColumns}
+            />
+          </CollapsiblePanel>
+        ) : null}
       </Stack>
     </Page>
   )

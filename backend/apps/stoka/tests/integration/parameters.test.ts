@@ -17,6 +17,9 @@ describe('parameters api', () => {
     const list = await agent.get('/api/parameters').expect(200)
     const values = Object.fromEntries(list.body.rows.map((row: { key: string; value_json: number }) => [row.key, row.value_json]))
     const labels = Object.fromEntries(list.body.rows.map((row: { key: string; label: string }) => [row.key, row.label]))
+    const timeParameterKeys = list.body.rows
+      .filter((row: { category: string }) => row.category === 'time')
+      .map((row: { key: string }) => row.key)
 
     expect(values.production_days).toBeUndefined()
     expect(values.ocean_days).toBeUndefined()
@@ -42,6 +45,13 @@ describe('parameters api', () => {
     expect(values.inspection_delay_days).toBeUndefined()
     expect(values.quota_period_granularity).toBeUndefined()
     expect(values.snapshot_retention_days).toBeUndefined()
+    expect(timeParameterKeys.slice(0, 5)).toEqual([
+      'arrival_delay_days',
+      'customs_inspection_days',
+      'customs_days',
+      'ciq_days',
+      'port_to_warehouse_days',
+    ])
 
     await agent.patch('/api/parameters/customs_days').send({ value: 8 }).expect(200)
     const logs = await pool.query(

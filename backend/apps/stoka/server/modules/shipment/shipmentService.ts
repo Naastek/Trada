@@ -122,8 +122,8 @@ function positiveQuantityTon(value: unknown): string {
 async function resolveShipmentTiming(pool: Queryable, input: Record<string, unknown>) {
   return {
     arrivalDelayDays: dayCount(input.arrivalDelayDays, await getParameterNumber(pool, 'arrival_delay_days', 0)),
-    customsDays: dayCount(input.customsDays, await getParameterNumber(pool, 'customs_days', 7)),
     customsInspectionDays: dayCount(input.customsInspectionDays, await getParameterNumber(pool, 'customs_inspection_days', 0)),
+    customsDays: dayCount(input.customsDays, await getParameterNumber(pool, 'customs_days', 7)),
     ciqDays: dayCount(input.ciqDays, await getParameterNumber(pool, 'ciq_days', 0)),
     portToWarehouseDays: dayCount(input.portToWarehouseDays, await getParameterNumber(pool, 'port_to_warehouse_days', 3)),
   }
@@ -143,17 +143,9 @@ export async function calculateShipmentDates(pool: Queryable, input: Record<stri
     badRequest('请填写预计到港日期')
   }
   const delayedArrivalDate = addDays(expectedArrivalDate, timing.arrivalDelayDays)
-  const expectedCustomsCompleteDate = await addBusinessDays(pool, delayedArrivalDate, timing.customsDays)
-  const expectedCustomsInspectionCompleteDate = await addBusinessDays(
-    pool,
-    expectedCustomsCompleteDate,
-    timing.customsInspectionDays,
-  )
-  const expectedCiqCertificationDate = await addBusinessDays(
-    pool,
-    expectedCustomsInspectionCompleteDate,
-    timing.ciqDays,
-  )
+  const expectedCustomsInspectionCompleteDate = await addBusinessDays(pool, delayedArrivalDate, timing.customsInspectionDays)
+  const expectedCustomsCompleteDate = await addBusinessDays(pool, expectedCustomsInspectionCompleteDate, timing.customsDays)
+  const expectedCiqCertificationDate = await addBusinessDays(pool, expectedCustomsCompleteDate, timing.ciqDays)
   const expectedWarehouseDate = addDays(expectedCiqCertificationDate, timing.portToWarehouseDays)
   return {
     ...timing,
@@ -189,13 +181,13 @@ export async function createShipment(pool: Queryable, userId: string | undefined
     targetWarehouseId,
     eta: optionalDateText(input.eta, 'ETA'),
     arrivalDelayDays: dates.arrivalDelayDays,
-    customsDays: dates.customsDays,
     customsInspectionDays: dates.customsInspectionDays,
+    customsDays: dates.customsDays,
     ciqDays: dates.ciqDays,
     portToWarehouseDays: dates.portToWarehouseDays,
     expectedArrivalDate: dates.expectedArrivalDate,
-    expectedCustomsCompleteDate: dates.expectedCustomsCompleteDate,
     expectedCustomsInspectionCompleteDate: dates.expectedCustomsInspectionCompleteDate,
+    expectedCustomsCompleteDate: dates.expectedCustomsCompleteDate,
     expectedCiqCertificationDate: dates.expectedCiqCertificationDate,
     expectedWarehouseDate: dates.expectedWarehouseDate,
     expectedAvailableDate: dates.expectedAvailableDate,
@@ -224,8 +216,8 @@ export async function updateShipment(
     targetWarehouseId: input.targetWarehouseId ?? oldValue.target_warehouse_id,
     eta: input.eta === undefined ? oldValue.eta : input.eta,
     arrivalDelayDays: input.arrivalDelayDays ?? oldValue.arrival_delay_days,
-    customsDays: input.customsDays ?? oldValue.customs_days,
     customsInspectionDays: input.customsInspectionDays ?? oldValue.customs_inspection_days,
+    customsDays: input.customsDays ?? oldValue.customs_days,
     ciqDays: input.ciqDays ?? oldValue.ciq_days,
     portToWarehouseDays: input.portToWarehouseDays ?? oldValue.port_to_warehouse_days,
     remark: input.remark === undefined ? oldValue.remark : input.remark,
@@ -243,13 +235,13 @@ export async function updateShipment(
     targetWarehouseId: String(merged.targetWarehouseId),
     eta: optionalDateText(merged.eta, 'ETA'),
     arrivalDelayDays: dates.arrivalDelayDays,
-    customsDays: dates.customsDays,
     customsInspectionDays: dates.customsInspectionDays,
+    customsDays: dates.customsDays,
     ciqDays: dates.ciqDays,
     portToWarehouseDays: dates.portToWarehouseDays,
     expectedArrivalDate: dates.expectedArrivalDate,
-    expectedCustomsCompleteDate: dates.expectedCustomsCompleteDate,
     expectedCustomsInspectionCompleteDate: dates.expectedCustomsInspectionCompleteDate,
+    expectedCustomsCompleteDate: dates.expectedCustomsCompleteDate,
     expectedCiqCertificationDate: dates.expectedCiqCertificationDate,
     expectedWarehouseDate: dates.expectedWarehouseDate,
     expectedAvailableDate: dates.expectedAvailableDate,

@@ -89,8 +89,8 @@ const managedStokaUsers = [
 
 const defaultParameters = [
   ['arrival_delay_days', 0, '可能延迟到港天数', 'time'],
-  ['customs_days', 7, '清关时间天数', 'time'],
   ['customs_inspection_days', 0, '海关抽检查验天数', 'time'],
+  ['customs_days', 7, '清关时间天数', 'time'],
   ['ciq_days', 0, 'CIQ 发证过程天数', 'time'],
   ['port_to_warehouse_days', 3, '港口运输入仓天数', 'time'],
   ['safety_stock_ratio', 10, '默认安全库存比例', 'inventory'],

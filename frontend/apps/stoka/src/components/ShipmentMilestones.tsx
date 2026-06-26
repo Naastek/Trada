@@ -13,7 +13,7 @@ type ShipmentMilestone = {
   position: MilestonePosition
 }
 
-type ShipmentStepKey = 'arrival' | 'customs' | 'inspection' | 'ciq' | 'warehouse'
+type ShipmentStepKey = 'arrival' | 'inspection' | 'customs' | 'ciq' | 'warehouse'
 
 type ShipmentStep = {
   key: ShipmentStepKey
@@ -57,8 +57,8 @@ function computeShipmentMilestones(row: ShipmentRow, currentDate = todayLocalDat
   const hasInspection = Number(row.customs_inspection_days ?? 0) > 0
   const steps: ShipmentStep[] = [
     { key: 'arrival', date: arrivalDate },
-    { key: 'customs', date: customsDate },
     ...(hasInspection ? [{ key: 'inspection' as const, date: inspectionDate }] : []),
+    { key: 'customs', date: customsDate },
     { key: 'ciq', date: ciqDate },
     { key: 'warehouse', date: warehouseDate },
   ]
@@ -83,19 +83,19 @@ function computeShipmentMilestones(row: ShipmentRow, currentDate = todayLocalDat
       position: 'mid',
     },
     {
-      key: 'customs',
-      label: '清关',
-      state: milestoneStepState(customsDate, 'customs', currentStep, currentDate),
-      date: customsDate,
-      badge: scheduleDaysLabel(row.customs_days),
-      position: 'mid',
-    },
-    {
       key: 'inspection',
       label: '查验',
       state: hasInspection ? milestoneStepState(inspectionDate, 'inspection', currentStep, currentDate) : 'exempt',
       date: inspectionDate,
       badge: hasInspection ? scheduleDaysLabel(row.customs_inspection_days) : undefined,
+      position: 'mid',
+    },
+    {
+      key: 'customs',
+      label: '清关',
+      state: milestoneStepState(customsDate, 'customs', currentStep, currentDate),
+      date: customsDate,
+      badge: scheduleDaysLabel(row.customs_days),
       position: 'mid',
     },
     {
@@ -122,8 +122,8 @@ export function MilestoneHeader() {
     <span className="milestone-header" aria-hidden="true">
       <span>延期</span>
       <span>到港</span>
-      <span>清关</span>
       <span>查验</span>
+      <span>清关</span>
       <span>CIQ</span>
       <span>入仓</span>
     </span>

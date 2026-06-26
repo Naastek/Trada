@@ -353,7 +353,7 @@ describe('OutboundRegistrationPage', () => {
     expect(screen.getByRole('button', { name: /当前客户订单/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /近两周覆盖不足/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /本周出货/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /已选/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /已选/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '操作客户' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: '下载订单模板' })).not.toBeInTheDocument()
 

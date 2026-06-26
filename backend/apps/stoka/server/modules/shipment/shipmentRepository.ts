@@ -13,13 +13,13 @@ export type ShipmentPersistenceInput = {
   targetWarehouseId: string
   eta: string | null
   arrivalDelayDays: number
-  customsDays: number
   customsInspectionDays: number
+  customsDays: number
   ciqDays: number
   portToWarehouseDays: number
   expectedArrivalDate: string
-  expectedCustomsCompleteDate: string
   expectedCustomsInspectionCompleteDate: string
+  expectedCustomsCompleteDate: string
   expectedCiqCertificationDate: string
   expectedWarehouseDate: string
   expectedAvailableDate: string
@@ -69,8 +69,8 @@ export async function insertShipment(pool: Queryable, input: ShipmentPersistence
   await pool.query(
     `insert into shipments
       (id, shipment_code, product_id, quantity_ton, origin, destination_port, target_warehouse_id,
-       eta, arrival_delay_days, customs_days, customs_inspection_days, ciq_days, port_to_warehouse_days,
-       expected_arrival_date, expected_customs_complete_date, expected_customs_inspection_complete_date,
+       eta, arrival_delay_days, customs_inspection_days, customs_days, ciq_days, port_to_warehouse_days,
+       expected_arrival_date, expected_customs_inspection_complete_date, expected_customs_complete_date,
        expected_ciq_certification_date, expected_warehouse_date, expected_available_date, remark)
      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
              $14, $15, $16, $17, $18, $19, $20)`,
@@ -94,13 +94,13 @@ export async function updateShipmentById(pool: Queryable, input: ShipmentPersist
          eta = $8,
          ata = null,
          arrival_delay_days = $9,
-         customs_days = $10,
-         customs_inspection_days = $11,
+         customs_inspection_days = $10,
+         customs_days = $11,
          ciq_days = $12,
          port_to_warehouse_days = $13,
          expected_arrival_date = $14,
-         expected_customs_complete_date = $15,
-         expected_customs_inspection_complete_date = $16,
+         expected_customs_inspection_complete_date = $15,
+         expected_customs_complete_date = $16,
          expected_ciq_certification_date = $17,
          expected_warehouse_date = $18,
          expected_available_date = $19,
@@ -144,13 +144,13 @@ function shipmentPersistenceValues(input: ShipmentPersistenceInput) {
     input.targetWarehouseId,
     input.eta,
     input.arrivalDelayDays,
-    input.customsDays,
     input.customsInspectionDays,
+    input.customsDays,
     input.ciqDays,
     input.portToWarehouseDays,
     input.expectedArrivalDate,
-    input.expectedCustomsCompleteDate,
     input.expectedCustomsInspectionCompleteDate,
+    input.expectedCustomsCompleteDate,
     input.expectedCiqCertificationDate,
     input.expectedWarehouseDate,
     input.expectedAvailableDate,

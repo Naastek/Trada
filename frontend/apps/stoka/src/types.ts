@@ -202,12 +202,12 @@ export type ShipmentRow = {
   target_warehouse_id: string
   eta: string | null
   arrival_delay_days: number
-  customs_days: number
   customs_inspection_days: number
+  customs_days: number
   ciq_days: number
   expected_arrival_date: string | null
-  expected_customs_complete_date: string | null
   expected_customs_inspection_complete_date: string | null
+  expected_customs_complete_date: string | null
   expected_ciq_certification_date: string | null
   expected_warehouse_date: string | null
   port_to_warehouse_days: number

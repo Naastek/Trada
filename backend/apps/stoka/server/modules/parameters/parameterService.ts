@@ -4,10 +4,10 @@ import { logOperation } from '../operationLog/operationLogService.js'
 
 const integerDayParameterKeys = new Set([
   'arrival_delay_days',
-  'customs_days',
   'customs_inspection_days',
-  'port_to_warehouse_days',
+  'customs_days',
   'ciq_days',
+  'port_to_warehouse_days',
 ])
 const boundedDayParameterKeys = new Set([
   'alert_runway_warning_days',
@@ -89,7 +89,26 @@ export async function getParameterNumber(pool: Queryable, key: string, fallback:
 }
 
 export async function listParameters(pool: Queryable) {
-  const result = await pool.query('select * from parameters order by category, key')
+  const result = await pool.query(`
+    select *
+    from parameters
+    order by
+      case category
+        when 'time' then 1
+        when 'inventory' then 2
+        when 'alert' then 3
+        else 4
+      end,
+      case key
+        when 'arrival_delay_days' then 1
+        when 'customs_inspection_days' then 2
+        when 'customs_days' then 3
+        when 'ciq_days' then 4
+        when 'port_to_warehouse_days' then 5
+        else 100
+      end,
+      key
+  `)
   return result.rows
 }
 

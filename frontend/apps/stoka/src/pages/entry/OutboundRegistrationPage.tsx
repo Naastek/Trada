@@ -541,14 +541,6 @@ export function OutboundRegistrationPage({
               icon: <CalendarCheck size={14} aria-hidden="true" />,
               onClick: scrollToOrders,
             },
-            {
-              key: 'selected',
-              label: '已选',
-              value: `${selectedVisibleOrderIds.length} 条`,
-              note: selectedVisibleOrderIds.length > 0 ? '可批量删除所选订单' : '勾选后可批量删除',
-              icon: <Trash2 size={14} aria-hidden="true" />,
-              onClick: scrollToOrders,
-            },
           ]}
         />
         <CustomerContextBar

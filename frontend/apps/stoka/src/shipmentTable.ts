@@ -27,8 +27,8 @@ export type ShipmentTableRow = {
   eta: string | null
   arrival_delay_days: number
   expected_arrival_date: string | null
-  expected_customs_complete_date: string | null
   expected_customs_inspection_complete_date: string | null
+  expected_customs_complete_date: string | null
   expected_ciq_certification_date: string | null
   expected_available_date: string
   expected_warehouse_date: string | null

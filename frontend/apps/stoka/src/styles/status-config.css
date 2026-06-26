@@ -100,21 +100,6 @@
   font-size: 11px;
 }
 
-.plan-expired-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 10px;
-  color: var(--color-text-secondary);
-  font-size: 13px;
-}
-
-.plan-expired-toggle input {
-  width: 14px;
-  height: 14px;
-  margin: 0;
-}
-
 .plan-entry-layout {
   display: grid;
   grid-template-columns: minmax(0, 1.05fr) minmax(360px, 0.95fr);

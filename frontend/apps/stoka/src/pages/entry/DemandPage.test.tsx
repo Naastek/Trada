@@ -295,7 +295,10 @@ describe('DemandPage template workflow UI', () => {
     expect(within(customerGroup).getByRole('button', { name: '正新鸡排' })).toHaveAttribute('aria-pressed', 'false')
     expect(screen.queryByRole('combobox', { name: '客户' })).not.toBeInTheDocument()
 
-    expect(screen.getByRole('heading', { name: '已保存计划' })).toBeInTheDocument()
+    const savedPlansHeading = screen.getByRole('heading', { name: '已保存计划' })
+    expect(savedPlansHeading).toBeInTheDocument()
+    const comparisonHeading = await screen.findByRole('heading', { name: '计划 vs 订单' })
+    expect(savedPlansHeading.compareDocumentPosition(comparisonHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(screen.queryByRole('dialog', { name: '新增计划' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '大仓拆分' })).not.toBeInTheDocument()
 
@@ -501,7 +504,7 @@ describe('DemandPage template workflow UI', () => {
     })
   })
 
-  it('hides expired plans by default and shows lifecycle and takeover metrics', async () => {
+  it('moves expired plans into a collapsed history section and shows lifecycle metrics when expanded', async () => {
     const user = userEvent.setup()
     const lifecycleData: AppData = {
       ...data,
@@ -532,8 +535,9 @@ describe('DemandPage template workflow UI', () => {
     expect(screen.getByText(/接管至 2026\/05\/10/)).toBeInTheDocument()
     expect(screen.getByText(/叫货率 80%/)).toBeInTheDocument()
     expect(screen.queryByText('已过期')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/显示已过期计划/)).not.toBeInTheDocument()
 
-    await user.click(screen.getByLabelText(/显示已过期计划/))
+    await user.click(screen.getByRole('button', { name: /历史计划/ }))
     expect(screen.getByText('已过期')).toBeInTheDocument()
   })
 

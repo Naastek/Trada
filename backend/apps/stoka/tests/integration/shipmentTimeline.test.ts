@@ -35,8 +35,8 @@ describe('shipment timeline', () => {
       ciqDays: 1,
       portToWarehouseDays: 2,
       expectedArrivalDate: '2026-06-03',
-      expectedCustomsCompleteDate: '2026-06-05',
-      expectedCustomsInspectionCompleteDate: '2026-06-06',
+      expectedCustomsInspectionCompleteDate: '2026-06-04',
+      expectedCustomsCompleteDate: '2026-06-06',
       expectedCiqCertificationDate: '2026-06-08',
       expectedWarehouseDate: '2026-06-10',
       expectedAvailableDate: '2026-06-10',
@@ -70,7 +70,8 @@ describe('shipment timeline', () => {
       arrivalDelayDays: 2,
       customsInspectionDays: 1,
       expectedArrivalDate: '2026-06-03',
-      expectedCustomsInspectionCompleteDate: '2026-06-06',
+      expectedCustomsInspectionCompleteDate: '2026-06-04',
+      expectedCustomsCompleteDate: '2026-06-06',
       expectedWarehouseDate: '2026-06-10',
       expectedAvailableDate: '2026-06-10',
     })
@@ -82,18 +83,25 @@ describe('shipment timeline', () => {
           id: 'SHIP-TIMELINE-001',
           arrival_delay_days: 2,
           customs_inspection_days: 1,
-          expected_customs_inspection_complete_date: expect.stringMatching(/^2026-06-06/),
+          expected_customs_inspection_complete_date: expect.stringMatching(/^2026-06-04/),
+          expected_customs_complete_date: expect.stringMatching(/^2026-06-06/),
           expected_warehouse_date: expect.stringMatching(/^2026-06-10/),
         }),
       ]),
     )
 
-    const inbound = await pool.query<{ expected_warehouse_date: unknown }>(
-      `select expected_warehouse_date
+    const inbound = await pool.query<{ expected_customs_inspection_complete_date: unknown; expected_customs_complete_date: unknown; expected_warehouse_date: unknown }>(
+      `select expected_customs_inspection_complete_date,
+              expected_customs_complete_date,
+              expected_warehouse_date
        from shipments
        where id = 'SHIP-TIMELINE-001'`,
     )
+    const expectedInspectionDate = inbound.rows[0].expected_customs_inspection_complete_date
+    const expectedCustomsDate = inbound.rows[0].expected_customs_complete_date
     const expectedWarehouseDate = inbound.rows[0].expected_warehouse_date
+    expect(expectedInspectionDate instanceof Date ? expectedInspectionDate.toISOString().slice(0, 10) : expectedInspectionDate).toBe('2026-06-04')
+    expect(expectedCustomsDate instanceof Date ? expectedCustomsDate.toISOString().slice(0, 10) : expectedCustomsDate).toBe('2026-06-06')
     expect(expectedWarehouseDate instanceof Date ? expectedWarehouseDate.toISOString().slice(0, 10) : expectedWarehouseDate).toBe('2026-06-10')
   })
 

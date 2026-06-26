@@ -26,6 +26,7 @@ import {
   Chip,
   ChipList,
   ChoiceSelectControl,
+  CollapsiblePanel,
   CustomerContextBar,
   DataTable,
   Field,
@@ -175,7 +176,6 @@ export function DemandPage({
   const [editingPlan, setEditingPlan] = useState<EditablePlan | null>(null)
   const [detailPlan, setDetailPlan] = useState<CustomerPlanRow | null>(null)
   const [busy, setBusy] = useState(false)
-  const [showExpiredPlans, setShowExpiredPlans] = useState(false)
   const [forecastWarnings, setForecastWarnings] = useState<ForecastWarning[]>([])
   const { confirm, confirmDialog } = useConfirmDialog()
   const templateFlow = useXlsxImport<TemplateImportSummary>({
@@ -224,17 +224,19 @@ export function DemandPage({
     () => data.customerPlans.filter((row) => row.customerId === customerId),
     [customerId, data.customerPlans],
   )
-  const expiredPlanCount = useMemo(
-    () => customerPlanRows.filter((row) => row.lifecycleStatus === 'expired').length,
+  const currentPlanRows = useMemo(
+    () => customerPlanRows
+      .filter((row) => row.lifecycleStatus !== 'expired')
+      .sort((left, right) => `${right.planStartDate}${right.createdAt}`.localeCompare(`${left.planStartDate}${left.createdAt}`)),
     [customerPlanRows],
   )
-  const rows = useMemo(
+  const expiredPlanRows = useMemo(
     () => customerPlanRows
-      .filter((row) => showExpiredPlans || row.lifecycleStatus !== 'expired')
+      .filter((row) => row.lifecycleStatus === 'expired')
       .sort((left, right) => `${right.planStartDate}${right.createdAt}`.localeCompare(`${left.planStartDate}${left.createdAt}`)),
-    [customerPlanRows, showExpiredPlans],
+    [customerPlanRows],
   )
-  const totalBufferExtra = rows.reduce((sum, row) => sum + n(row.totalBufferExtraQtyTon), 0)
+  const totalBufferExtra = currentPlanRows.reduce((sum, row) => sum + n(row.totalBufferExtraQtyTon), 0)
   const canSaveEditingPlan = editingPlan ? Boolean(
     editingPlan.customerId &&
     editingPlan.form.productId &&
@@ -484,6 +486,38 @@ export function DemandPage({
     }
   }
 
+  function renderPlanTable(planRows: CustomerPlanRow[], empty: string) {
+    return (
+      <DataTable
+        rows={planRows as unknown as Record<string, unknown>[]}
+        empty={empty}
+        rowClassName={(row) => {
+          const plan = row as unknown as CustomerPlanRow
+          return plan.lifecycleStatus === 'expired' ? 'data-row--muted' : undefined
+        }}
+        columns={[
+          { key: 'period', title: '周期', render: (row) => displayDateRange(String(row.planStartDate), String(row.planEndDate)) },
+          { key: 'product', title: '需求首选 SKU', render: (row) => productName(data, String(row.productId)) },
+          { key: 'qty', title: '计划吨数', render: (row) => ton(row.totalQtyTon) },
+          { key: 'boxes', title: '箱数', render: (row) => Number(row.totalBoxQty ?? 0).toLocaleString('zh-CN') },
+          { key: 'buffer', title: '放大比例/放大后', render: (row) => `${ton(row.totalBufferedQtyTon)} 吨 (+${ton(row.totalBufferExtraQtyTon)})` },
+          { key: 'split', title: '大仓明细', render: (row) => splitSummary(row as unknown as CustomerPlanRow) },
+          { key: 'lifecycle', title: '状态', render: (row) => lifecycleCell(row as unknown as CustomerPlanRow) },
+          { key: 'takeover', title: '订单接管', render: (row) => takeoverCell(row as unknown as CustomerPlanRow) },
+          { key: 'action', title: '操作', render: (row) => {
+            const plan = row as unknown as CustomerPlanRow
+            return (
+              <RowActions>
+                <IconButton disabled={Boolean(editingPlan) || busy} icon={<Edit3 size={14} />} label="编辑计划" onClick={() => startEditPlan(plan)} />
+                <IconButton disabled={busy} icon={<Trash2 size={14} />} label="删除计划" onClick={() => void deletePlan(plan)} />
+              </RowActions>
+            )
+          } },
+        ]}
+      />
+    )
+  }
+
   return (
     <Page
       title="计划录入"
@@ -725,13 +759,6 @@ export function DemandPage({
             </Button>
           )}
         />
-        <PlanOrderComparisonPanel
-          customerId={customerId}
-          planModel={planModel}
-          customers={customerOptions}
-          products={activeProducts(data)}
-          warehouses={warehouseOptions}
-        />
         {forecastWarnings.length > 0 ? (
           <Panel title="远期库存预警" hint="保存计划后若触发远期缺口，直接在页面内给出处理建议">
             <Stack compact>
@@ -760,41 +787,20 @@ export function DemandPage({
           </Panel>
         ) : null}
         <Panel title="已保存计划" hint={`总放大量 ${ton(totalBufferExtra)} 吨`}>
-          <label className="plan-expired-toggle">
-            <input
-              type="checkbox"
-              checked={showExpiredPlans}
-              onChange={(event) => setShowExpiredPlans(event.target.checked)}
-            />
-            显示已过期计划{expiredPlanCount > 0 ? `（${expiredPlanCount} 条）` : ''}
-          </label>
-          <DataTable
-            rows={rows as unknown as Record<string, unknown>[]}
-            rowClassName={(row) => {
-              const plan = row as unknown as CustomerPlanRow
-              return plan.lifecycleStatus === 'expired' ? 'data-row--muted' : undefined
-            }}
-            columns={[
-              { key: 'period', title: '周期', render: (row) => displayDateRange(String(row.planStartDate), String(row.planEndDate)) },
-              { key: 'product', title: '需求首选 SKU', render: (row) => productName(data, String(row.productId)) },
-              { key: 'qty', title: '计划吨数', render: (row) => ton(row.totalQtyTon) },
-              { key: 'boxes', title: '箱数', render: (row) => Number(row.totalBoxQty ?? 0).toLocaleString('zh-CN') },
-              { key: 'buffer', title: '放大比例/放大后', render: (row) => `${ton(row.totalBufferedQtyTon)} 吨 (+${ton(row.totalBufferExtraQtyTon)})` },
-              { key: 'split', title: '大仓明细', render: (row) => splitSummary(row as unknown as CustomerPlanRow) },
-              { key: 'lifecycle', title: '状态', render: (row) => lifecycleCell(row as unknown as CustomerPlanRow) },
-              { key: 'takeover', title: '订单接管', render: (row) => takeoverCell(row as unknown as CustomerPlanRow) },
-              { key: 'action', title: '操作', render: (row) => {
-                const plan = row as unknown as CustomerPlanRow
-                return (
-                  <RowActions>
-                    <IconButton disabled={Boolean(editingPlan) || busy} icon={<Edit3 size={14} />} label="编辑计划" onClick={() => startEditPlan(plan)} />
-                    <IconButton disabled={busy} icon={<Trash2 size={14} />} label="删除计划" onClick={() => void deletePlan(plan)} />
-                  </RowActions>
-                )
-              } },
-            ]}
-          />
+          {renderPlanTable(currentPlanRows, '当前客户暂无有效计划')}
         </Panel>
+        {expiredPlanRows.length > 0 ? (
+          <CollapsiblePanel title={`历史计划（${expiredPlanRows.length}）`} hint="已过期计划默认折叠，保留为历史对比">
+            {renderPlanTable(expiredPlanRows, '当前客户暂无历史计划')}
+          </CollapsiblePanel>
+        ) : null}
+        <PlanOrderComparisonPanel
+          customerId={customerId}
+          planModel={planModel}
+          customers={customerOptions}
+          products={activeProducts(data)}
+          warehouses={warehouseOptions}
+        />
       </Stack>
     </Page>
   )

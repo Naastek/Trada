@@ -69,6 +69,9 @@
       ▼
   预计到港时间
       │
+      ▼  查验天数按工作日，支持节假日和调休
+  预计查验完成时间
+      │
       ▼  清关天数按工作日，支持节假日和调休
   预计清关完成时间
       │
@@ -112,7 +115,8 @@ flowchart TB
   subgraph S["船期安排"]
     ShipmentPlan --> Ship[船期安排记录]
     Ship --> ETA[预计到港]
-    ETA --> Customs[预计清关完成<br/>工作日]
+    ETA --> Inspection[预计查验完成<br/>工作日]
+    Inspection --> Customs[预计清关完成<br/>工作日]
     Customs --> CIQ[预计 CIQ 发证<br/>工作日]
     CIQ --> Warehouse[预计入仓]
     Warehouse --> Feasibility
@@ -177,7 +181,7 @@ flowchart TB
 |---|---|---|
 | 客户计划录入 | `customer_plans`, `customer_plan_splits` | 录入计划、拆分 DC、显示 120% 放大量 |
 | 实际提货录入 | `actual_pickups`, `inventories`, `shipments` | 保存前校验出库日库存 |
-| 船期安排录入 | `shipments`, `business_calendar_days` | 维护到港、清关、CIQ、入仓日期 |
+| 船期安排录入 | `shipments`, `business_calendar_days` | 维护到港、查验、清关、CIQ、入仓日期 |
 | 客户 DC 配置 | `customer_dcs`, `customer_dc_warehouse_routes` | 维护唯一服务大仓 |
 | 检视看板 | 计划、实际提货、库存快照、船期安排 | 单 SKU 趋势折线图和缺口预警 |
 

@@ -72,6 +72,9 @@ describe('InventoryPage', () => {
 
     expect(screen.getByRole('group', { name: '库存录入概览' })).toHaveClass('summary-strip--metrics')
     expect(screen.getByRole('button', { name: /待确认项/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /可用库存/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /账面库存/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /库存组合/ })).not.toBeInTheDocument()
     const table = screen.getByRole('table')
     expect(within(table).getByRole('columnheader', { name: '库存余量' })).toBeInTheDocument()
     expect(within(table).getByRole('columnheader', { name: '已分配' })).toBeInTheDocument()

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { AlertTriangle, Boxes, Download, PackageCheck, Pencil, Upload, Warehouse } from 'lucide-react'
+import { AlertTriangle, Download, PackageCheck, Pencil, Upload, Warehouse } from 'lucide-react'
 import { InventoryRow, Product, WarehouseRow, AppData } from '../../types'
 import { downloadXlsx, requestJson } from '../../api/client'
 import { n, ton, compactDateTime, inventoryStatusOptions, productName, formatWarehouseName, warehouseName, activeProducts, activeWarehouses, optionLabel, todayLocalDate } from '../../utils/format'
@@ -379,14 +379,6 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
               value: `${ton(tableInventoryTotals.onHandQtyTon)} 吨`,
               note: '当前筛选范围内的库存余量合计。',
               icon: <Warehouse size={14} aria-hidden="true" />,
-              onClick: () => scrollToSection('inventory-table-panel'),
-            },
-            {
-              key: 'pairs',
-              label: '库存组合',
-              value: `${visibleInventoryRows.length} / ${inventoryRows.length}`,
-              note: '当前筛选 / 全部仓库 + SKU 组合。',
-              icon: <Boxes size={14} aria-hidden="true" />,
               onClick: () => scrollToSection('inventory-table-panel'),
             },
           ]}

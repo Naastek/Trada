@@ -204,6 +204,13 @@
       "when": 1781262000000,
       "tag": "0028_drop_stale_unique_constraints",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1782432000000,
+      "tag": "0029_resequence_shipment_customs_flow",
+      "breakpoints": true
     }
   ]
 }

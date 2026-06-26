@@ -32,9 +32,9 @@ const shipment: ShipmentRow = {
   customs_inspection_days: 1,
   ciq_days: 0,
   expected_arrival_date: '2026-05-20',
-  expected_customs_complete_date: '2026-05-27',
-  expected_customs_inspection_complete_date: '2026-05-28',
-  expected_ciq_certification_date: '2026-05-27',
+  expected_customs_inspection_complete_date: '2026-05-21',
+  expected_customs_complete_date: '2026-05-28',
+  expected_ciq_certification_date: '2026-05-28',
   expected_warehouse_date: '2026-05-30',
   port_to_warehouse_days: 3,
   expected_available_date: '2026-05-30',
@@ -101,6 +101,9 @@ describe('ShipmentPage', () => {
     expect(screen.getByLabelText('预计到港日期')).toBeRequired()
     expect(screen.getByLabelText('可能延迟到港天数')).toBeInTheDocument()
     expect(screen.getByLabelText('海关抽检查验天数')).toBeInTheDocument()
+    const inspectionInput = screen.getByLabelText('海关抽检查验天数')
+    const customsInput = screen.getByLabelText('清关时间天数')
+    expect(Boolean(inspectionInput.compareDocumentPosition(customsInput) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true)
     expect(screen.queryByLabelText('ETD')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('ATD')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('ETA')).not.toBeInTheDocument()
@@ -135,8 +138,9 @@ describe('ShipmentPage', () => {
     const milestoneHeader = screen.getByRole('columnheader', { name: /到港 → 入仓/ })
     expect(within(milestoneHeader).getByText('延期')).toBeInTheDocument()
     expect(within(milestoneHeader).getByText('到港')).toBeInTheDocument()
-    expect(within(milestoneHeader).getByText('清关')).toBeInTheDocument()
-    expect(within(milestoneHeader).getByText('查验')).toBeInTheDocument()
+    const inspectionLabel = within(milestoneHeader).getByText('查验')
+    const customsLabel = within(milestoneHeader).getByText('清关')
+    expect(Boolean(inspectionLabel.compareDocumentPosition(customsLabel) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true)
     expect(within(milestoneHeader).getByText('CIQ')).toBeInTheDocument()
     expect(within(milestoneHeader).getByText('入仓')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^延迟后到港/ })).not.toBeInTheDocument()
@@ -177,9 +181,9 @@ describe('ShipmentPage', () => {
     const milestoneBar = within(row).getByLabelText(/SHIP-001 到港到入仓里程碑/)
     expect(milestoneBar).toHaveClass('milestone-bar')
     expect(within(milestoneBar).getByLabelText('延期 2026/05/20 +2天')).toHaveClass('milestone-cell--delay')
-    expect(within(milestoneBar).getByLabelText('清关 2026/05/27 7天')).toHaveClass('milestone-cell--done')
-    expect(within(milestoneBar).getByLabelText('查验 2026/05/28 1天')).toHaveClass('milestone-cell--done')
-    expect(within(milestoneBar).getByLabelText('CIQ 2026/05/27 0天')).toHaveClass('milestone-cell--done')
+    expect(within(milestoneBar).getByLabelText('查验 2026/05/21 1天')).toHaveClass('milestone-cell--done')
+    expect(within(milestoneBar).getByLabelText('清关 2026/05/28 7天')).toHaveClass('milestone-cell--done')
+    expect(within(milestoneBar).getByLabelText('CIQ 2026/05/28 0天')).toHaveClass('milestone-cell--done')
     expect(within(milestoneBar).getByLabelText('入仓 2026/05/30 3天')).toHaveClass('milestone-cell--done')
   })
 
@@ -205,8 +209,8 @@ describe('ShipmentPage', () => {
       arrival_delay_days: 0,
       expected_arrival_date: '2000-01-01',
       eta: '2000-01-01',
-      expected_customs_complete_date: '2999-01-05',
-      expected_customs_inspection_complete_date: '2999-01-07',
+      expected_customs_inspection_complete_date: '2999-01-05',
+      expected_customs_complete_date: '2999-01-07',
       expected_ciq_certification_date: '2999-01-08',
       expected_warehouse_date: '2999-01-10',
       expected_available_date: '2999-01-10',
@@ -218,8 +222,8 @@ describe('ShipmentPage', () => {
     const milestoneBar = within(row).getByLabelText(/SHIP-SEQ 到港到入仓里程碑/)
 
     expect(within(milestoneBar).getByLabelText('到港 2000/01/01 到港')).toHaveClass('milestone-cell--done')
-    expect(within(milestoneBar).getByLabelText('清关 2999/01/05 7天')).toHaveClass('milestone-cell--current')
-    expect(within(milestoneBar).getByLabelText('查验 2999/01/07 1天')).toHaveClass('milestone-cell--todo')
+    expect(within(milestoneBar).getByLabelText('查验 2999/01/05 1天')).toHaveClass('milestone-cell--current')
+    expect(within(milestoneBar).getByLabelText('清关 2999/01/07 7天')).toHaveClass('milestone-cell--todo')
     expect(within(milestoneBar).getByLabelText('入仓 2999/01/10 3天')).toHaveClass('milestone-cell--todo')
   })
 
@@ -418,7 +422,7 @@ describe('ShipmentPage', () => {
     expect(screen.queryByRole('status', { name: '入仓可发货提醒' })).not.toBeInTheDocument()
   })
 
-  it('acknowledges due shipment reminders and highlights acknowledged inbound rows', async () => {
+  it('acknowledges due shipment reminders and moves acknowledged inbound rows into history', async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ row: {} }), {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
@@ -451,7 +455,9 @@ describe('ShipmentPage', () => {
     rerender(<ShipmentPage data={{ ...data, shipments: [acknowledgedShipment] }} reload={reload} />)
 
     expect(screen.queryByRole('status', { name: '入仓可发货提醒' })).not.toBeInTheDocument()
-    expect(screen.getByRole('row', { name: /SHIP-001.*土维艺起酥油/ })).toHaveClass('table-row--inbound-ready')
+    expect(screen.queryByRole('row', { name: /SHIP-001.*土维艺起酥油/ })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /历史船期/ }))
+    expect(screen.getByRole('row', { name: /SHIP-001.*土维艺起酥油/ })).toHaveClass('data-row--muted')
   })
 
   it('deletes a ship schedule row through the Stoka confirmation dialog', async () => {

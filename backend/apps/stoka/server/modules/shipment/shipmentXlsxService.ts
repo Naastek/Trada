@@ -13,8 +13,8 @@ const headers = [
   '数量吨',
   '预计到港日期',
   '可能延迟到港天数',
-  '清关时间天数',
   '海关抽检查验天数',
+  '清关时间天数',
   'CIQ 发证过程天数',
   '港口运输入仓天数',
   '备注',
@@ -28,8 +28,8 @@ const templateHeaders = [
   '预计到港日期',
   arrivalWeekHeader,
   '可能延迟到港天数',
-  '清关时间天数',
   '海关抽检查验天数',
+  '清关时间天数',
   'CIQ 发证过程天数',
   '港口运输入仓天数',
   '备注',
@@ -312,8 +312,8 @@ export async function createShipmentTemplateWorkbook(pool: Queryable): Promise<B
       shipmentDate(row.eta),
       '',
       row.arrival_delay_days,
-      row.customs_days,
       row.customs_inspection_days,
+      row.customs_days,
       row.ciq_days,
       row.port_to_warehouse_days,
       row.remark ?? '',
@@ -415,8 +415,8 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
     const etaWeekColumn = headerMap.get(arrivalWeekHeader)
     const etaFromWeek = etaWeekColumn ? optionalArrivalWeek(row.getCell(etaWeekColumn)) : null
     const arrivalDelayDays = nonNegativeInteger(row.getCell(headerMap.get('可能延迟到港天数') ?? 7))
-    const customsDays = nonNegativeInteger(row.getCell(headerMap.get('清关时间天数') ?? 8))
-    const customsInspectionDays = nonNegativeInteger(row.getCell(headerMap.get('海关抽检查验天数') ?? 9))
+    const customsInspectionDays = nonNegativeInteger(row.getCell(headerMap.get('海关抽检查验天数') ?? 8))
+    const customsDays = nonNegativeInteger(row.getCell(headerMap.get('清关时间天数') ?? 9))
     const ciqDays = nonNegativeInteger(row.getCell(headerMap.get('CIQ 发证过程天数') ?? 10))
     const portToWarehouseDays = nonNegativeInteger(row.getCell(headerMap.get('港口运输入仓天数') ?? 11))
     const remark = cellText(row.getCell(headerMap.get('备注') ?? 12))

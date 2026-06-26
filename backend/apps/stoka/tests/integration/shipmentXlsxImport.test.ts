@@ -58,8 +58,8 @@ const shipmentWorkbookHeaders = [
   '数量吨',
   '预计到港日期',
   '可能延迟到港天数',
-  '清关时间天数',
   '海关抽检查验天数',
+  '清关时间天数',
   'CIQ 发证过程天数',
   '港口运输入仓天数',
   '备注',
@@ -86,8 +86,8 @@ function shipmentWorkbookHeadersWithWeek() {
     '预计到港日期',
     '预计到港周数',
     '可能延迟到港天数',
-    '清关时间天数',
     '海关抽检查验天数',
+    '清关时间天数',
     'CIQ 发证过程天数',
     '港口运输入仓天数',
     '备注',
@@ -131,8 +131,8 @@ describe('shipment xlsx import', () => {
       '预计到港日期',
       '预计到港周数',
       '可能延迟到港天数',
-      '清关时间天数',
       '海关抽检查验天数',
+      '清关时间天数',
       'CIQ 发证过程天数',
       '港口运输入仓天数',
       '备注',
@@ -185,6 +185,9 @@ describe('shipment xlsx import', () => {
     expect(sheet.getCell('C200').value).toMatchObject({
       formula: expect.stringContaining('VLOOKUP(B200'),
     })
+    const shipmentRow = sheet.getRows(2, sheet.rowCount - 1)?.find((row) => row.getCell(1).value === 'SHIP-DROPDOWN-001')
+    expect(shipmentRow?.getCell(9).value).toBe(0)
+    expect(shipmentRow?.getCell(10).value).toBe(7)
   })
 
   it('downloads customer-scoped planning and order templates without internal columns', async () => {
@@ -279,8 +282,8 @@ describe('shipment xlsx import', () => {
         12,
         '2026-08-01',
         0,
-        1,
         0,
+        1,
         1,
         1,
         '按编号更新',
@@ -293,8 +296,8 @@ describe('shipment xlsx import', () => {
         20,
         '2026-08-10',
         0,
-        1,
         0,
+        1,
         1,
         1,
         '新增',
@@ -312,8 +315,8 @@ describe('shipment xlsx import', () => {
 
     await agent.post('/api/shipments/import/confirm').attach('file', workbook, 'shipments.xlsx').expect(200)
 
-    const rows = await pool.query<{ shipment_code: string; quantity_ton: string; remark: string | null }>(
-      `select shipment_code, quantity_ton, remark
+    const rows = await pool.query<{ shipment_code: string; quantity_ton: string; customs_days: number; customs_inspection_days: number; remark: string | null }>(
+      `select shipment_code, quantity_ton, customs_days, customs_inspection_days, remark
        from shipments
        where shipment_code = 'SUP-XLSX-ID'
           or remark = '新增'
@@ -322,9 +325,13 @@ describe('shipment xlsx import', () => {
     expect(rows.rows).toHaveLength(2)
     expect(rows.rows[0].shipment_code).toBe('SUP-XLSX-ID')
     expect(Number(rows.rows[0].quantity_ton)).toBe(12)
+    expect(rows.rows[0].customs_inspection_days).toBe(0)
+    expect(rows.rows[0].customs_days).toBe(1)
     expect(rows.rows[0].remark).toBe('按编号更新')
     expect(rows.rows[1].shipment_code).toMatch(/^SUP-\d{8}-\d{3}$/)
     expect(Number(rows.rows[1].quantity_ton)).toBe(20)
+    expect(rows.rows[1].customs_inspection_days).toBe(0)
+    expect(rows.rows[1].customs_days).toBe(1)
     expect(rows.rows[1].remark).toBe('新增')
   })
 
@@ -342,8 +349,8 @@ describe('shipment xlsx import', () => {
         '',
         '2026W30',
         0,
-        1,
         0,
+        1,
         1,
         1,
         '按周数到港',
@@ -389,8 +396,8 @@ describe('shipment xlsx import', () => {
         '',
         '',
         0,
-        1,
         0,
+        1,
         1,
         1,
         '缺少日期和周数',
@@ -404,8 +411,8 @@ describe('shipment xlsx import', () => {
         '2026-07-20',
         '2026W30',
         0,
-        1,
         0,
+        1,
         1,
         1,
         '同时填写日期和周数',
@@ -490,8 +497,8 @@ describe('shipment xlsx import', () => {
         10,
         '2026-09-01',
         0,
-        1,
         0,
+        1,
         1,
         1,
         '同日多次到港-1',
@@ -504,8 +511,8 @@ describe('shipment xlsx import', () => {
         12,
         '2026-09-01',
         0,
-        1,
         0,
+        1,
         1,
         1,
         '同日多次到港-2',
@@ -518,8 +525,8 @@ describe('shipment xlsx import', () => {
         14,
         '2026-09-01',
         0,
-        1,
         0,
+        1,
         1,
         1,
         '同日多次到港-3',
@@ -580,8 +587,8 @@ describe('shipment xlsx import', () => {
         16,
         '20260901',
         0,
-        1,
         0,
+        1,
         1,
         1,
         '按业务键覆盖',
@@ -627,8 +634,8 @@ describe('shipment xlsx import', () => {
         16,
         '20260903',
         0,
-        1,
         0,
+        1,
         1,
         1,
         '按港口选择',
@@ -680,8 +687,8 @@ describe('shipment xlsx import', () => {
         18,
         '20260910',
         0,
-        1,
         0,
+        1,
         1,
         1,
         '按业务键改编号覆盖',
