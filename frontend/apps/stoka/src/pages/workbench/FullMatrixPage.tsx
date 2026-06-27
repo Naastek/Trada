@@ -512,11 +512,13 @@ function periodStatusSummary(rows: FullMatrixRow[], periodKey: string) {
 
 export function FullMatrixPage({
   data,
+  embedded = false,
   planModel = DEFAULT_PLAN_MODEL,
   onOpenShortage,
   onOpenTrend,
 }: {
   data: AppData
+  embedded?: boolean
   planModel?: PlanModel
   onOpenShortage: (context: FullMatrixContext) => void
   onOpenTrend: (context: FullMatrixContext) => void
@@ -647,19 +649,17 @@ export function FullMatrixPage({
     return null
   }, [summaryDrawer])
 
-  return (
-    <Page
-      title="全盘透视"
-      description="按产品 SKU × 港口大仓横向扫描各周期的期初库存、订单、计划、入仓和期末余量。"
-      action={(
-        <DataSyncStatus
-          error={error}
-          lastSyncedAt={lastSyncedAt}
-          loading={loading}
-          onRetry={() => void reload()}
-        />
-      )}
-    >
+  const syncStatus = (
+    <DataSyncStatus
+      error={error}
+      lastSyncedAt={lastSyncedAt}
+      loading={loading}
+      onRetry={() => void reload()}
+    />
+  )
+
+  const content = (
+    <>
       <Stack>
         <section className="full-matrix-overview" aria-label="全盘透视摘要">
           <div className="full-matrix-overview__metrics">
@@ -1130,6 +1130,28 @@ export function FullMatrixPage({
           </Stack>
         ) : null}
       </DrillDrawer>
+    </>
+  )
+
+  if (embedded) {
+    return (
+      <section className="workbench-lens workbench-lens--matrix" aria-label="矩阵视角">
+        <div className="workbench-lens-hint">
+          <span>矩阵：SKU x 大仓 x 周期 明细</span>
+          {syncStatus}
+        </div>
+        {content}
+      </section>
+    )
+  }
+
+  return (
+    <Page
+      title="全盘透视"
+      description="按产品 SKU × 港口大仓横向扫描各周期的期初库存、订单、计划、入仓和期末余量。"
+      action={syncStatus}
+    >
+      {content}
     </Page>
   )
 }

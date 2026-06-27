@@ -71,13 +71,17 @@ describe('Stoka Design Mode', () => {
     expect((await screen.findAllByText(/上海港一仓/)).length).toBeGreaterThan(0)
 
     await userEvent.click(screen.getByRole('tab', { name: '总览' }))
-    expect(await findLazyPageHeading('总览')).toBeInTheDocument()
+    expect(await findLazyPageHeading('全盘透视')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '总览', level: 1 })).not.toBeInTheDocument()
+    expect(await screen.findByText(/总览：结论\/摘要/)).toBeInTheDocument()
     expect((await screen.findAllByText(/黄油鸡排客户/)).length).toBeGreaterThan(0)
 
     await userEvent.click(screen.getByRole('tab', { name: '矩阵' }))
     expect(await findLazyPageHeading('全盘透视')).toBeInTheDocument()
+    expect(await screen.findByText(/矩阵：SKU x 大仓 x 周期 明细/)).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('tab', { name: '仓库产品池' }))
+    expect(await screen.findByText(/仓库产品池：大仓 x 产品系列 库存与备选覆盖/)).toBeInTheDocument()
     expect(await screen.findByRole('heading', { name: '仓库产品池风险' })).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: '船期安排' }))

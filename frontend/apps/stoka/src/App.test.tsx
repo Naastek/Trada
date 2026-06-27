@@ -86,9 +86,12 @@ function isShortageWorklistListUrl(url: string) {
 }
 
 async function openWorkbenchOverviewTab() {
-  expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: '全盘透视', level: 1 })).toBeInTheDocument()
   await userEvent.click(screen.getByRole('tab', { name: '总览' }))
-  expect(await screen.findByRole('heading', { name: '总览' })).toBeInTheDocument()
+  expect(screen.getByRole('tab', { name: '总览' })).toHaveAttribute('aria-selected', 'true')
+  expect(screen.getByRole('heading', { name: '全盘透视', level: 1 })).toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: '总览', level: 1 })).not.toBeInTheDocument()
+  expect(await screen.findByText(/总览：结论\/摘要/)).toBeInTheDocument()
 }
 
 describe('App account management', () => {
@@ -486,12 +489,14 @@ describe('App account management', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
+    expect(screen.getAllByRole('heading', { name: '全盘透视', level: 1 })).toHaveLength(1)
     const mainNav = screen.getByRole('navigation', { name: '主导航' })
 
     expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: '总览' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: '矩阵' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByRole('tab', { name: '仓库产品池' })).toBeInTheDocument()
+    expect(screen.getByText(/矩阵：SKU x 大仓 x 周期 明细/)).toBeInTheDocument()
     expect(within(mainNav).queryByRole('button', { name: '供货总览' })).not.toBeInTheDocument()
     expect(within(mainNav).getByRole('button', { name: '补货队列' })).toBeInTheDocument()
     expect(within(mainNav).queryByText('库存信息')).not.toBeInTheDocument()
@@ -977,6 +982,11 @@ describe('App account management', () => {
     expect(appStyles).toContain('--sidebar-width: 184px;')
     expect(appStyles).toContain('--sidebar-collapsed-width: 72px;')
     expect(appStyles).toContain('grid-template-columns: var(--sidebar-width) minmax(0, 1fr);')
+    expect(appStyles).toContain('@media (min-width: 1024px)')
+    expect(appStyles).toContain('height: 100dvh;')
+    expect(appStyles).toContain('overflow: hidden;')
+    expect(appStyles).toContain('overflow-y: auto;')
+    expect(appStyles).toContain('overscroll-behavior: contain;')
     expect(appStyles).toContain('@media (max-width: 1023px)')
     expect(appStyles).toContain('.mobile-header')
     expect(appStyles).toContain('.sidebar {\n    display: none;')
@@ -1377,7 +1387,7 @@ describe('App account management', () => {
     expect(await screen.findByRole('heading', { name: '本周有 1 个缺口组合需要处理' })).toBeInTheDocument()
     expect(screen.getByText('待安排 120 吨，最早 2026/05/08 前入仓。')).toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: /未处理预警/ }))
+    await userEvent.click(screen.getByRole('button', { name: /预警，1/ }))
 
     expect(await screen.findByRole('heading', { name: '未处理预警明细' })).toBeInTheDocument()
     expect(screen.getAllByText('订单覆盖不足').length).toBeGreaterThan(0)
@@ -1449,11 +1459,10 @@ describe('App account management', () => {
 
     await openWorkbenchOverviewTab()
     expect(await screen.findByText('2026/05/18 前入仓')).toBeInTheDocument()
-    expect(within(screen.getByRole('button', { name: /缺口组合/ })).getByText('0')).toBeInTheDocument()
-    expect(within(screen.getByRole('button', { name: /补货吨数/ })).getByText('0 吨')).toBeInTheDocument()
-    expect(within(screen.getByRole('button', { name: /最早入仓截止/ })).getByText('无')).toBeInTheDocument()
+    expect(within(screen.getByRole('button', { name: '缺口，0 吨，查看明细' })).getByText('0 吨')).toBeInTheDocument()
+    expect(within(screen.getByRole('button', { name: /预警，0/ })).getByText('0')).toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: /缺口组合/ }))
+    await userEvent.click(screen.getByRole('button', { name: '缺口，0 吨，查看明细' }))
 
     expect((await screen.findAllByRole('heading', { name: '缺口明细' })).length).toBeGreaterThan(0)
     expect(screen.getAllByText('当前周期没有缺口').length).toBeGreaterThan(0)
@@ -1575,7 +1584,7 @@ describe('App account management', () => {
     render(<App />)
 
     await openWorkbenchOverviewTab()
-    await userEvent.click(await screen.findByRole('button', { name: /查看覆盖率，76.0%/ }))
+    await userEvent.click(await screen.findByRole('button', { name: '覆盖率，76.0%，查看明细' }))
 
     expect(await screen.findByRole('dialog', { name: '覆盖率明细' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '需求明细' })).toBeInTheDocument()
@@ -1995,6 +2004,9 @@ describe('App account management', () => {
 
     expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('tab', { name: '仓库产品池' }))
+    expect(screen.getByRole('heading', { name: '全盘透视', level: 1 })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '仓库产品池', level: 1 })).not.toBeInTheDocument()
+    expect(await screen.findByText(/仓库产品池：大仓 x 产品系列 库存与备选覆盖/)).toBeInTheDocument()
     expect(await screen.findByText('当前缺口池')).toBeInTheDocument()
     expect(screen.getByText('未来缺口池')).toBeInTheDocument()
     expect(screen.getByText('影响客户数')).toBeInTheDocument()

@@ -211,6 +211,17 @@ describe('WarehouseInventoryPage', () => {
     })
   })
 
+  it('renders as an embedded warehouse-pool lens without its own page heading', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(overviewResponse))
+
+    render(<WarehouseInventoryPage embedded />)
+
+    await screen.findByRole('heading', { name: '仓库产品池风险' })
+    expect(screen.queryByRole('heading', { name: '仓库产品池', level: 1 })).not.toBeInTheDocument()
+    expect(screen.getByText(/仓库产品池：大仓 x 产品系列 库存与备选覆盖/)).toBeInTheDocument()
+    expect(screen.getByRole('status', { name: '数据同步状态' })).toHaveTextContent('已同步')
+  })
+
   it('opens the SKU timeline from SKU detail rows when supplied by the workbench', async () => {
     const user = userEvent.setup()
     const onOpenTrend = vi.fn()

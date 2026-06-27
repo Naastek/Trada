@@ -13,6 +13,7 @@ import { STOKA_TOAST_EVENT, type ToastEventDetail } from './components/toastEven
 import { useToast } from './hooks/useToast'
 import { PlanModelSelector } from './components/PlanModelSelector'
 import { ContentRefreshTransition } from './components/ContentRefreshTransition'
+import { Page } from './components/Primitives'
 import { IconButton } from '@trada/ui/controls'
 import { SessionExpiredDialog } from '@trada/ui/authScreens'
 import { AppSwitchMenu, PermissionDebugFloatingNotice as PermissionDebugNotice, SidebarCollapseButton } from '@trada/ui/shell'
@@ -328,49 +329,61 @@ export function AppShell({
     switch (workbenchSubview) {
       case 'overview':
         return (
-          <CoverageBoardPage
-            planModel={planModel}
-            onOpenShortage={(context) => {
-              setAnalysisContext(context)
-              setActiveView('shortage_worklist')
-            }}
-          />
+          <Suspense fallback={<PageLoadingFallback />}>
+            <CoverageBoardPage
+              embedded
+              planModel={planModel}
+              onOpenShortage={(context) => {
+                setAnalysisContext(context)
+                setActiveView('shortage_worklist')
+              }}
+            />
+          </Suspense>
         )
       case 'warehouse_pool':
         return (
-          <WarehouseInventoryPage
-            planModel={planModel}
-            onOpenTrend={(context) => {
-              setAnalysisContext(context)
-              setActiveView('sku_trend')
-            }}
-          />
+          <Suspense fallback={<PageLoadingFallback />}>
+            <WarehouseInventoryPage
+              embedded
+              planModel={planModel}
+              onOpenTrend={(context) => {
+                setAnalysisContext(context)
+                setActiveView('sku_trend')
+              }}
+            />
+          </Suspense>
         )
       case 'matrix':
       default:
         return (
-          <FullMatrixPage
-            data={data}
-            planModel={planModel}
-            onOpenShortage={(context) => {
-              setAnalysisContext(context)
-              setActiveView('shortage_worklist')
-            }}
-            onOpenTrend={(context) => {
-              setAnalysisContext(context)
-              setActiveView('sku_trend')
-            }}
-          />
+          <Suspense fallback={<PageLoadingFallback />}>
+            <FullMatrixPage
+              data={data}
+              embedded
+              planModel={planModel}
+              onOpenShortage={(context) => {
+                setAnalysisContext(context)
+                setActiveView('shortage_worklist')
+              }}
+              onOpenTrend={(context) => {
+                setAnalysisContext(context)
+                setActiveView('sku_trend')
+              }}
+            />
+          </Suspense>
         )
     }
   }
 
   function renderSupplyWorkbenchView() {
     return (
-      <>
+      <Page
+        title="全盘透视"
+        description="统一查看总览结论、SKU x 大仓 x 周期矩阵明细，以及仓库产品池的库存与备选覆盖。"
+      >
         {renderWorkbenchTabs()}
         {renderWorkbenchSubview()}
-      </>
+      </Page>
     )
   }
 

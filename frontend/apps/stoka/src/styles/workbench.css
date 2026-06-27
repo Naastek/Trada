@@ -6,6 +6,34 @@
   flex-wrap: wrap;
 }
 
+.workbench-lens {
+  display: grid;
+  gap: var(--panel-gap);
+}
+
+.workbench-lens-hint {
+  min-width: 0;
+  min-height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--color-border-panel);
+  border-radius: 8px;
+  background: var(--color-surface-subtle);
+  color: var(--color-text-secondary);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.workbench-lens-hint > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .coverage-summary-grid,
 .snapshot-summary-grid {
   display: grid;
@@ -180,6 +208,16 @@
   font-size: 18px;
   font-weight: 700;
   line-height: 1.12;
+}
+
+.supply-status__kpis .stat-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.supply-status__kpis .stat-card {
+  min-height: 86px;
+  padding: 12px;
 }
 
 .coverage-card-grid {

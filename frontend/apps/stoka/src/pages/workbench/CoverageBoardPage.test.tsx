@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CoverageBoardPage } from './CoverageBoardPage'
 
@@ -169,6 +170,77 @@ describe('CoverageBoardPage', () => {
     expect(screen.getByRole('status', { name: '数据同步状态' })).toHaveTextContent('已同步')
   })
 
+  it('renders as an embedded overview lens without its own page heading', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+      if (url.includes('/api/coverage/overview')) return jsonResponse(overviewResponse)
+      if (url.includes('/api/shortage-worklist')) return jsonResponse({ rows: [] })
+      return jsonResponse({})
+    })
+
+    render(<CoverageBoardPage embedded onOpenShortage={vi.fn()} />)
+
+    expect(await screen.findByRole('heading', { name: '本周有 1 个缺口组合需要处理' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '总览', level: 1 })).not.toBeInTheDocument()
+    expect(screen.getByText(/总览：结论\/摘要/)).toBeInTheDocument()
+    expect(screen.getByRole('status', { name: '数据同步状态' })).toHaveTextContent('已同步')
+  })
+
+  it('renders four clickable KPI cards that open the period detail drawer', async () => {
+    const user = userEvent.setup()
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+
+      if (url.includes('/api/coverage/period-detail')) {
+        return jsonResponse({
+          lens: 'warehouse_product',
+          period: { key: 'this_week', label: '本周', start: '2026-06-01', end: '2026-06-07' },
+          demands: [{
+            demand_date: '2026-06-01',
+            customer_name: '塔斯汀',
+            product_name: '土维艺起酥油',
+            warehouse_name: '广州黄埔仓',
+            quantity_ton: '100.000',
+          }],
+          allocations: [],
+          shortages: [{
+            demand_date: '2026-06-01',
+            customer_name: '塔斯汀',
+            product_name: '土维艺起酥油',
+            warehouse_name: '广州黄埔仓',
+            shortage_qty_ton: '20.000',
+            reason: '当前库存不足',
+          }],
+          replenishmentRequirements: [],
+          alerts: [],
+        })
+      }
+
+      if (url.includes('/api/coverage/overview')) return jsonResponse(overviewResponse)
+      if (url.includes('/api/shortage-worklist')) return jsonResponse({ rows: [] })
+      return jsonResponse({})
+    })
+
+    render(<CoverageBoardPage onOpenShortage={vi.fn()} />)
+
+    expect(await screen.findByRole('heading', { name: '本周有 1 个缺口组合需要处理' })).toBeInTheDocument()
+    const kpiGroup = screen.getByLabelText('总览 KPI 下钻')
+    expect(kpiGroup).toHaveTextContent('需求')
+    expect(kpiGroup).toHaveTextContent('覆盖率')
+    expect(kpiGroup).toHaveTextContent('缺口')
+    expect(kpiGroup).toHaveTextContent('预警')
+    expect(kpiGroup.querySelectorAll('.stat-card')).toHaveLength(4)
+
+    await user.click(screen.getByRole('button', { name: '需求，100 吨，查看明细' }))
+
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/api/coverage/period-detail'))).toBe(true)
+    })
+    const drawer = await screen.findByRole('dialog', { name: '需求明细' })
+    expect(drawer).toHaveTextContent('塔斯汀')
+    expect(drawer).toHaveTextContent('土维艺起酥油')
+  })
+
   it('turns supply risks into an action summary before the worklist', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)
@@ -208,7 +280,7 @@ describe('CoverageBoardPage', () => {
 
     expect(await screen.findByRole('heading', { name: '本周有 1 个缺口组合需要处理' })).toBeInTheDocument()
     expect(screen.getByText('待安排 20 吨，最早 2026/06/01 前入仓。')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /查看补货吨数/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '缺口，20 吨，查看明细' })).toBeInTheDocument()
     expect(screen.getByText('塔斯汀 / 土维艺起酥油')).toBeInTheDocument()
   })
 

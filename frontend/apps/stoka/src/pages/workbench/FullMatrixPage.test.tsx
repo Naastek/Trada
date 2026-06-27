@@ -1,12 +1,29 @@
 import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { dirname, resolve } from 'node:path'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyData } from '../../types'
 import { FullMatrixPage } from './FullMatrixPage'
 
+function resolveCssImport(fromFile: string, importPath: string): string {
+  if (importPath.startsWith('@trada/ui/')) {
+    return resolve(__dirname, '../../../../../packages/ui/src', importPath.slice('@trada/ui/'.length))
+  }
+  return resolve(dirname(fromFile), importPath)
+}
+
+function readCssWithImports(filePath: string, visited = new Set<string>()): string {
+  if (visited.has(filePath)) return ''
+  visited.add(filePath)
+  const css = readFileSync(filePath, 'utf8')
+  return css.replace(/@import ['"](.+)['"];/g, (_statement, importPath: string) =>
+    readCssWithImports(resolveCssImport(filePath, importPath), visited),
+  )
+}
+
 const redesignStyles = readFileSync(resolve(__dirname, '../../styles/trada-redesign.css'), 'utf8')
+const appStyles = readCssWithImports(resolve(__dirname, '../../App.css'))
 
 function lastCssRule(selector: string) {
   const escapedSelector = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -17,6 +34,15 @@ function lastCssRule(selector: string) {
 function firstCssRule(selector: string) {
   const escapedSelector = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   return redesignStyles.match(new RegExp(`${escapedSelector} \\{[^}]+\\}`, 'g'))?.[0] ?? ''
+}
+
+function appCssRules(selector: string) {
+  const escapedSelector = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return [...appStyles.matchAll(new RegExp(`${escapedSelector} \\{[^}]+\\}`, 'g'))].map((match) => match[0])
+}
+
+function appCssRuleContaining(selector: string, declaration: string) {
+  return appCssRules(selector).find((rule) => rule.includes(declaration)) ?? ''
 }
 
 function jsonResponse(body: unknown) {
@@ -200,6 +226,54 @@ describe('FullMatrixPage', () => {
     expect(await screen.findByRole('table', { name: '全盘透视矩阵' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '刷新' })).not.toBeInTheDocument()
     expect(screen.getByRole('status', { name: '数据同步状态' })).toHaveTextContent('已同步')
+  })
+
+  it('renders as an embedded matrix lens without its own page heading', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(matrixResponse))
+
+    render(
+      <FullMatrixPage
+        data={data}
+        embedded
+        onOpenShortage={vi.fn()}
+        onOpenTrend={vi.fn()}
+      />,
+    )
+
+    expect(await screen.findByRole('table', { name: '全盘透视矩阵' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '全盘透视', level: 1 })).not.toBeInTheDocument()
+    expect(screen.getByText(/矩阵：SKU x 大仓 x 周期 明细/)).toBeInTheDocument()
+    expect(screen.getByRole('status', { name: '数据同步状态' })).toHaveTextContent('已同步')
+  })
+
+  it('uses the canonical design-system active tab colors without duplicate glow rules', () => {
+    const activeTabRules = appCssRules('.result-tab--active')
+    const activeTabRule = appCssRuleContaining('.result-tab--active', 'background: var(--color-brand-soft);')
+    const segmentedButtonRule = appCssRuleContaining('.segmented-button--active', 'background: var(--color-brand-soft);')
+
+    expect(activeTabRules).toHaveLength(1)
+    expect(activeTabRule).toContain('background: var(--color-brand-soft);')
+    expect(activeTabRule).toContain('color: var(--color-brand-strong);')
+    expect(activeTabRule).not.toContain('box-shadow')
+    expect(activeTabRule).not.toContain('var(--color-accent)')
+    expect(segmentedButtonRule).toContain('color: var(--color-brand-strong);')
+    expect(segmentedButtonRule).not.toContain('box-shadow')
+    expect(segmentedButtonRule).not.toContain('var(--color-accent)')
+  })
+
+  it('keeps the desktop shell fixed while the main content owns scrolling', () => {
+    const shellRule = appCssRuleContaining('.app-shell', 'height: 100dvh;')
+    const sidebarRule = appCssRuleContaining('.sidebar', 'height: 100dvh;')
+    const mainAreaRule = appCssRuleContaining('.main-area', 'overflow-y: auto;')
+
+    expect(shellRule).toContain('height: 100dvh;')
+    expect(shellRule).toContain('overflow: hidden;')
+    expect(sidebarRule).toContain('height: 100dvh;')
+    expect(sidebarRule).toContain('overflow-y: auto;')
+    expect(sidebarRule).toContain('overscroll-behavior: contain;')
+    expect(mainAreaRule).toContain('min-height: 0;')
+    expect(mainAreaRule).toContain('overflow-y: auto;')
+    expect(mainAreaRule).toContain('overscroll-behavior: contain;')
   })
 
   it('keeps period status chips centered inside their background pills', () => {

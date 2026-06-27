@@ -98,9 +98,11 @@ function scrollToSection(id: string) {
 }
 
 export function WarehouseInventoryPage({
+  embedded = false,
   planModel = DEFAULT_PLAN_MODEL,
   onOpenTrend,
 }: {
+  embedded?: boolean
   planModel?: PlanModel
   onOpenTrend?: (context: CoverageContext) => void
 }) {
@@ -195,19 +197,17 @@ export function WarehouseInventoryPage({
     scrollToSection('warehouse-pool-detail-panel')
   }
 
-  return (
-    <Page
-      title="仓库产品池"
-      description="按港口大仓和产品系列看当前库存、入仓和未来缺口；SKU 明细用于追溯库存权属。"
-      action={(
-        <DataSyncStatus
-          error={syncError}
-          lastSyncedAt={lastSyncedAt}
-          loading={loading}
-          onRetry={() => void loadOverview()}
-        />
-      )}
-    >
+  const syncStatus = (
+    <DataSyncStatus
+      error={syncError}
+      lastSyncedAt={lastSyncedAt}
+      loading={loading}
+      onRetry={() => void loadOverview()}
+    />
+  )
+
+  const content = (
+    <>
       <Stack>
         <Message value={message} />
         <Panel title="查询条件" hint={overview ? `预测窗口：${displayDate(overview.today)} 至 ${displayDate(overview.horizonEnd)}` : '按仓库和 SKU 查看当前库存、远期缺口和客户供应范围'}>
@@ -438,6 +438,28 @@ export function WarehouseInventoryPage({
           />
         </Panel>
       </Stack>
+    </>
+  )
+
+  if (embedded) {
+    return (
+      <section className="workbench-lens workbench-lens--warehouse" aria-label="仓库产品池视角">
+        <div className="workbench-lens-hint">
+          <span>仓库产品池：大仓 x 产品系列 库存与备选覆盖</span>
+          {syncStatus}
+        </div>
+        {content}
+      </section>
+    )
+  }
+
+  return (
+    <Page
+      title="仓库产品池"
+      description="按港口大仓和产品系列看当前库存、入仓和未来缺口；SKU 明细用于追溯库存权属。"
+      action={syncStatus}
+    >
+      {content}
     </Page>
   )
 }

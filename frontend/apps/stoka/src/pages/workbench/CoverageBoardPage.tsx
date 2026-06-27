@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { requestErrorMessage, requestJson } from '../../api/client'
 import { DrillDrawer } from '../../components/DrillDrawer'
-import { DataSyncStatus, DataTable, Field, FormulaValue, Page, Panel, SegmentedControl, Stack, TextAction } from '../../components/Primitives'
+import { DataSyncStatus, DataTable, Field, Page, Panel, SegmentedControl, Stack, StatGrid, TextAction } from '../../components/Primitives'
 import { EmptyState, ErrorState, Skeleton } from '../../components/states'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
 import { useApi } from '../../hooks/useApi'
@@ -164,9 +164,11 @@ function summaryPeriodLabel(period: { key: string; label: string } | undefined) 
 }
 
 export function CoverageBoardPage({
+  embedded = false,
   planModel = DEFAULT_PLAN_MODEL,
   onOpenShortage,
 }: {
+  embedded?: boolean
   planModel?: PlanModel
   onOpenShortage: (context: CoverageContext) => void
 }) {
@@ -260,18 +262,23 @@ export function CoverageBoardPage({
       urgent: rows[0] ?? null,
     }
   }, [openShortageRows, summaryPeriod])
-  const hasSupplyRisk = periodReplenishmentSummary.comboCount > 0 || totals.alerts > 0 || (totals.required > 0 && coveragePercent < 100)
-  const statusHeadline = periodReplenishmentSummary.comboCount > 0
-    ? `${summaryLabel}有 ${periodReplenishmentSummary.comboCount} 个缺口组合需要处理`
+  const summaryPeriodStats = summaryPeriod
+    ? periodSummaries.find((period) => period.key === summaryPeriod.key)
+    : null
+  const shortageComboCount = Math.max(periodReplenishmentSummary.comboCount, summaryPeriodStats?.shortageCombos ?? 0)
+  const actionableShortageQty = Math.max(periodReplenishmentSummary.totalShortage, totals.shortage)
+  const hasSupplyRisk = shortageComboCount > 0 || totals.shortage > 0 || totals.alerts > 0 || (totals.required > 0 && coveragePercent < 100)
+  const statusHeadline = shortageComboCount > 0
+    ? `${summaryLabel}有 ${shortageComboCount} 个缺口组合需要处理`
     : totals.alerts > 0
       ? `${summaryLabel}有 ${totals.alerts} 条未处理预警`
       : totals.required > 0 && coveragePercent < 100
         ? `${summaryLabel}覆盖率 ${coveragePercent.toFixed(1)}%，需要复核缺口`
         : `${summaryLabel}无供货风险`
   const statusDescription = (() => {
-    if (periodReplenishmentSummary.comboCount > 0) {
+    if (shortageComboCount > 0) {
       const deadline = periodReplenishmentSummary.urgent ? `，最早 ${displayDate(periodReplenishmentSummary.urgent.demandDate)} 前入仓` : ''
-      return `待安排 ${ton(periodReplenishmentSummary.totalShortage)} 吨${deadline}。`
+      return `待安排 ${ton(actionableShortageQty)} 吨${deadline}。`
     }
 
     if (totals.alerts > 0) {
@@ -378,21 +385,19 @@ export function CoverageBoardPage({
     )
   }
 
-  return (
-    <Page
-      title="总览"
-      description="全盘透视内的摘要视角，先看当前周期缺口、补货截止和预警，再下钻到客户、SKU、仓库和周期明细。"
-      action={(
-        <DataSyncStatus
-          error={error || shortageError}
-          lastSyncedAt={lastSyncedAt}
-          loading={loading || shortageLoading}
-          onRetry={() => {
-            void Promise.all([reload(), reloadShortageWorklist()])
-          }}
-        />
-      )}
-    >
+  const syncStatus = (
+    <DataSyncStatus
+      error={error || shortageError}
+      lastSyncedAt={lastSyncedAt}
+      loading={loading || shortageLoading}
+      onRetry={() => {
+        void Promise.all([reload(), reloadShortageWorklist()])
+      }}
+    />
+  )
+
+  const content = (
+    <>
       <Stack>
         <section className={hasSupplyRisk ? 'supply-status supply-status--risk' : 'supply-status supply-status--ok'} aria-label="供货状态摘要">
           <div className="supply-status__copy">
@@ -400,55 +405,46 @@ export function CoverageBoardPage({
             <h2>{statusHeadline}</h2>
             <p>{statusDescription}</p>
           </div>
-          <div className="supply-status__metrics" aria-label="供货状态明细入口">
-            <button type="button" onClick={() => void openPeriodDetail('shortages')} aria-label={`查看缺口组合，${periodReplenishmentSummary.comboCount}`}>
-              <span>缺口组合</span>
-              <strong>
-                <FormulaValue label="缺口组合" formula={coverageFormula.shortageCombos}>
-                  {periodReplenishmentSummary.comboCount}
-                </FormulaValue>
-              </strong>
-            </button>
-            <button type="button" onClick={() => void openPeriodDetail('requirements')} aria-label={`查看补货吨数，${ton(periodReplenishmentSummary.totalShortage)} 吨`}>
-              <span>待安排</span>
-              <strong>
-                <FormulaValue label="待安排" formula={coverageFormula.replenishment}>
-                  {ton(periodReplenishmentSummary.totalShortage)} 吨
-                </FormulaValue>
-              </strong>
-            </button>
-            <button type="button" onClick={() => void openPeriodDetail('deadline')} aria-label={`查看最早入仓截止，${periodReplenishmentSummary.urgent ? displayDate(periodReplenishmentSummary.urgent.demandDate) : '无'}`}>
-              <span>最早风险</span>
-              <strong>
-                <FormulaValue label="最早风险" formula={coverageFormula.deadline}>
-                  {periodReplenishmentSummary.urgent ? displayDate(periodReplenishmentSummary.urgent.demandDate) : '无'}
-                </FormulaValue>
-              </strong>
-            </button>
-            <button type="button" onClick={() => void openPeriodDetail('coverage')} aria-label={`查看覆盖率，${coveragePercent.toFixed(1)}%`}>
-              <span>覆盖率</span>
-              <strong>
-                <FormulaValue label="覆盖率" formula={coverageFormula.coverage}>
-                  {coveragePercent.toFixed(1)}%
-                </FormulaValue>
-              </strong>
-            </button>
-            <button type="button" onClick={() => void openPeriodDetail('demands')} aria-label={`查看需求吨数，${ton(totals.required)} 吨`}>
-              <span>需求</span>
-              <strong>
-                <FormulaValue label="需求" formula={coverageFormula.demand}>
-                  {ton(totals.required)} 吨
-                </FormulaValue>
-              </strong>
-            </button>
-            <button type="button" onClick={() => void openPeriodDetail('alerts')} aria-label={`查看未处理预警，${totals.alerts}`}>
-              <span>预警</span>
-              <strong>
-                <FormulaValue label="预警" formula={coverageFormula.alerts}>
-                  {totals.alerts}
-                </FormulaValue>
-              </strong>
-            </button>
+          <div className="supply-status__kpis" aria-label="总览 KPI 下钻">
+            <StatGrid
+              stats={[
+                {
+                  label: '需求',
+                  value: `${ton(totals.required)} 吨`,
+                  formula: coverageFormula.demand,
+                  description: `${summaryLabel}应供总量`,
+                  onClick: () => void openPeriodDetail('demands'),
+                  actionLabel: `需求，${ton(totals.required)} 吨，查看明细`,
+                },
+                {
+                  label: '覆盖率',
+                  value: `${coveragePercent.toFixed(1)}%`,
+                  tone: coveragePercent >= 100 ? 'ok' : coveragePercent >= 80 ? 'warn' : 'danger',
+                  formula: coverageFormula.coverage,
+                  description: `已覆盖 ${ton(totals.allocated)} 吨`,
+                  onClick: () => void openPeriodDetail('coverage'),
+                  actionLabel: `覆盖率，${coveragePercent.toFixed(1)}%，查看明细`,
+                },
+                {
+                  label: '缺口',
+                  value: `${ton(totals.shortage)} 吨`,
+                  tone: totals.shortage > 0 ? 'danger' : 'ok',
+                  formula: coverageFormula.cardShortage,
+                  description: `${shortageComboCount} 个组合需处理`,
+                  onClick: () => void openPeriodDetail('shortages'),
+                  actionLabel: `缺口，${ton(totals.shortage)} 吨，查看明细`,
+                },
+                {
+                  label: '预警',
+                  value: `${totals.alerts}`,
+                  tone: totals.alerts > 0 ? 'warn' : 'ok',
+                  formula: coverageFormula.alerts,
+                  description: '未处理供货预警',
+                  onClick: () => void openPeriodDetail('alerts'),
+                  actionLabel: `预警，${totals.alerts}，查看明细`,
+                },
+              ]}
+            />
           </div>
         </section>
         <Panel title="补货优先级">
@@ -567,6 +563,28 @@ export function CoverageBoardPage({
           </Stack>
         ) : null}
       </DrillDrawer>
+    </>
+  )
+
+  if (embedded) {
+    return (
+      <section className="workbench-lens workbench-lens--overview" aria-label="总览视角">
+        <div className="workbench-lens-hint">
+          <span>总览：结论/摘要</span>
+          {syncStatus}
+        </div>
+        {content}
+      </section>
+    )
+  }
+
+  return (
+    <Page
+      title="总览"
+      description="全盘透视内的摘要视角，先看当前周期缺口、补货截止和预警，再下钻到客户、SKU、仓库和周期明细。"
+      action={syncStatus}
+    >
+      {content}
     </Page>
   )
 }

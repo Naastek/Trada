@@ -1102,7 +1102,6 @@ textarea {
 .table-state-chip--sort,
 .table-state-chip--filter:hover,
 .table-filter-button--active,
-.result-tab--active,
 .segmented-button--active {
   background: var(--color-brand-soft);
   color: var(--color-brand-strong);
