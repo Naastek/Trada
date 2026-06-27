@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState, type MouseEvent } from 'react'
+import { ArrowLeft } from 'lucide-react'
 import { requestJson } from '../../api/client'
 import { AppData } from '../../types'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
 import { activeProducts, activeWarehouses, displayDate, n, productName, todayLocalDate, ton, warehouseName } from '../../utils/format'
-import { DataSyncStatus, DataTable, Field, FilterGrid, Message, Page, Panel, SegmentedControl, SelectField, Stack, StatGrid } from '../../components/Primitives'
+import { Button, DataSyncStatus, DataTable, Field, FilterGrid, Message, Page, PageActions, Panel, SegmentedControl, SelectField, Stack, StatGrid } from '../../components/Primitives'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
 import type { CoverageContext } from '../workbench/CoverageBoardPage'
 
@@ -51,6 +52,13 @@ type TrendResponse = {
   openingInventoryQtyTon: string
   openingInventoryWarning: string | null
   points: TrendPoint[]
+}
+
+function normalizeTrendResponse(response: TrendResponse): TrendResponse {
+  return {
+    ...response,
+    points: Array.isArray(response.points) ? response.points : [],
+  }
 }
 
 const series = [
@@ -220,7 +228,17 @@ function trendSeriesColor(tone: TrendSeriesTone) {
   return `var(--trend-series-${tone})`
 }
 
-export function InventoryTimelinePage({ data, initialContext, planModel = DEFAULT_PLAN_MODEL }: { data: AppData; initialContext: CoverageContext; planModel?: PlanModel }) {
+export function InventoryTimelinePage({
+  data,
+  initialContext,
+  planModel = DEFAULT_PLAN_MODEL,
+  onBackToWorkbench,
+}: {
+  data: AppData
+  initialContext: CoverageContext
+  planModel?: PlanModel
+  onBackToWorkbench?: () => void
+}) {
   const defaultProductId = initialContext.productId ?? data.products.find((row) => row.status === 'active')?.id ?? ''
   const [warehouseId, setWarehouseId] = useState(initialContext.warehouseId ?? '')
   const [productId, setProductId] = useState(defaultProductId)
@@ -371,7 +389,7 @@ export function InventoryTimelinePage({ data, initialContext, planModel = DEFAUL
     try {
       const params = new URLSearchParams({ productId, from, to, planModel })
       if (warehouseId) params.set('warehouseId', warehouseId)
-      setTrend(await requestJson<TrendResponse>(`/api/inspection/sku-trend?${params}`))
+      setTrend(normalizeTrendResponse(await requestJson<TrendResponse>(`/api/inspection/sku-trend?${params}`)))
       setLastSyncedAt(new Date())
     } catch (error) {
       const nextMessage = error instanceof Error ? error.message : '趋势加载失败'
@@ -424,15 +442,20 @@ export function InventoryTimelinePage({ data, initialContext, planModel = DEFAUL
 
   return (
     <Page
-      title="库存走势"
+      title="SKU 时间线"
       description="从单 SKU 视角解释订单、计划、入仓和预测库存余量，定位断货窗口。"
       action={(
-        <DataSyncStatus
-          error={syncError}
-          lastSyncedAt={lastSyncedAt}
-          loading={loading}
-          onRetry={() => void loadTrend()}
-        />
+        <PageActions>
+          {onBackToWorkbench ? (
+            <Button icon={<ArrowLeft size={15} />} onClick={onBackToWorkbench}>回到全盘透视</Button>
+          ) : null}
+          <DataSyncStatus
+            error={syncError}
+            lastSyncedAt={lastSyncedAt}
+            loading={loading}
+            onRetry={() => void loadTrend()}
+          />
+        </PageActions>
       )}
     >
       <Stack>
@@ -475,7 +498,7 @@ export function InventoryTimelinePage({ data, initialContext, planModel = DEFAUL
           >
           <div className="trend-chart-layout">
             <svg
-              aria-label="库存走势交互图"
+              aria-label="库存时间线交互图"
               role="img"
               viewBox={`0 0 ${CHART.width} ${CHART.height}`}
               className="trend-chart"
@@ -608,7 +631,7 @@ export function InventoryTimelinePage({ data, initialContext, planModel = DEFAUL
                     fill="transparent"
                     className="trend-chart__date-hit-area"
                     tabIndex={0}
-                    aria-label={`${displayDate(point.date)} 库存走势`}
+                    aria-label={`${displayDate(point.date)} SKU 时间线`}
                     onMouseEnter={() => setActivePointIndex(index)}
                     onFocus={() => setActivePointIndex(index)}
                     onClick={() => setActivePointIndex(index)}

@@ -3,8 +3,9 @@ import { WarehouseInventoryOverview, WarehouseInventoryPoolRow, WarehouseInvento
 import { requestErrorMessage, requestJson } from '../../api/client'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
 import { displayDate, todayLocalDate, ton } from '../../utils/format'
-import { DataSyncStatus, DataTable, Field, FilterGrid, FormSummary, FormulaValue, Message, Page, Panel, SegmentedControl, SelectField, Stack } from '../../components/Primitives'
+import { DataSyncStatus, DataTable, Field, FilterGrid, FormSummary, FormulaValue, Message, Page, Panel, SegmentedControl, SelectField, Stack, TextAction } from '../../components/Primitives'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
+import type { CoverageContext } from './CoverageBoardPage'
 
 type RiskFilter = 'all' | 'critical' | 'warning' | 'actionable'
 type VisualRiskTone = 'covered' | 'warning' | 'critical' | 'neutral'
@@ -96,7 +97,13 @@ function scrollToSection(id: string) {
   document.getElementById(id)?.scrollIntoView?.({ block: 'start' })
 }
 
-export function WarehouseInventoryPage({ planModel = DEFAULT_PLAN_MODEL }: { planModel?: PlanModel }) {
+export function WarehouseInventoryPage({
+  planModel = DEFAULT_PLAN_MODEL,
+  onOpenTrend,
+}: {
+  planModel?: PlanModel
+  onOpenTrend?: (context: CoverageContext) => void
+}) {
   const [today, setToday] = useState(todayLocalDate())
   const [horizonDays, setHorizonDays] = useState('90')
   const [overview, setOverview] = useState<WarehouseInventoryOverview | null>(null)
@@ -117,7 +124,7 @@ export function WarehouseInventoryPage({ planModel = DEFAULT_PLAN_MODEL }: { pla
       setOverview(await requestJson<WarehouseInventoryOverview>(`/api/warehouse-inventory/overview?${params.toString()}`))
       setLastSyncedAt(new Date())
     } catch (error) {
-      const nextMessage = requestErrorMessage(error, '仓库库存读取失败')
+      const nextMessage = requestErrorMessage(error, '仓库产品池读取失败')
       setMessage(nextMessage)
       setSyncError(nextMessage)
     } finally {
@@ -190,7 +197,7 @@ export function WarehouseInventoryPage({ planModel = DEFAULT_PLAN_MODEL }: { pla
 
   return (
     <Page
-      title="仓库库存"
+      title="仓库产品池"
       description="按港口大仓和产品系列看当前库存、入仓和未来缺口；SKU 明细用于追溯库存权属。"
       action={(
         <DataSyncStatus
@@ -226,7 +233,7 @@ export function WarehouseInventoryPage({ planModel = DEFAULT_PLAN_MODEL }: { pla
             />
           </FilterGrid>
         </Panel>
-        <div className="coverage-summary-grid" aria-label="仓库库存风险汇总">
+        <div className="coverage-summary-grid" aria-label="仓库产品池风险汇总">
           <button
             className={cardToneClass('coverage-summary-card', shortageSummaryTone)}
             type="button"
@@ -409,6 +416,24 @@ export function WarehouseInventoryPage({ planModel = DEFAULT_PLAN_MODEL }: { pla
               } },
               { key: 'accepted', title: '供应客户', render: (row) => customerList(row as unknown as WarehouseInventoryRow) },
               { key: 'demand', title: '客户需求', render: (row) => demandCustomerList(row as unknown as WarehouseInventoryRow) },
+              ...(onOpenTrend ? [{
+                key: 'action',
+                title: '动作',
+                render: (row: Record<string, unknown>) => {
+                  const item = row as unknown as WarehouseInventoryRow
+                  return (
+                    <TextAction onClick={() => onOpenTrend({
+                      customerId: item.nearestShortageCustomerId ?? item.acceptedCustomers[0]?.customerId ?? null,
+                      warehouseId: item.warehouseId,
+                      productId: item.productId,
+                      from: today,
+                      to: overview?.horizonEnd,
+                    })}>
+                      看 SKU 时间线
+                    </TextAction>
+                  )
+                },
+              }] : []),
             ]}
           />
         </Panel>

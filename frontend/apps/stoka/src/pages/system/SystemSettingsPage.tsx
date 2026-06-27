@@ -261,7 +261,7 @@ function CustomerPreferenceSettings({
         <section className="setting-row setting-row--wide setting-row--stacked">
           <span>
             <strong>默认客户筛选</strong>
-            <small>进入全盘透视和补货建议时预先筛选这些客户；清空后仍可查看全部客户。</small>
+            <small>进入全盘透视和补货队列时预先筛选这些客户；清空后仍可查看全部客户。</small>
           </span>
           <div className="settings-customer-filter-control">
             {customerOptions.length === 0 ? (

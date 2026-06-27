@@ -449,6 +449,65 @@ const detailPayload = {
   ],
 }
 
+const skuTrend = {
+  productId: 'DESIGN-STOKA-SKU',
+  customerId: null,
+  warehouseId: 'DESIGN-STOKA-WAREHOUSE',
+  planModel: 'iso_week_linear',
+  planModelLabel: '周线性',
+  from: '2026-06-15',
+  to: '2026-06-28',
+  openingInventoryQtyTon: '180.000',
+  openingInventoryWarning: null,
+  points: [
+    {
+      date: '2026-06-15',
+      openingBalanceQtyTon: '180.000',
+      plannedQtyTon: '28.000',
+      bufferedPlannedQtyTon: '30.800',
+      customerOrderQtyTon: '0.000',
+      inboundQtyTon: '0.000',
+      inventoryBalanceQtyTon: '152.000',
+    },
+    {
+      date: '2026-06-18',
+      openingBalanceQtyTon: '152.000',
+      plannedQtyTon: '42.000',
+      bufferedPlannedQtyTon: '46.200',
+      customerOrderQtyTon: '0.000',
+      inboundQtyTon: '0.000',
+      inventoryBalanceQtyTon: '110.000',
+    },
+    {
+      date: '2026-06-20',
+      openingBalanceQtyTon: '110.000',
+      plannedQtyTon: '30.000',
+      bufferedPlannedQtyTon: '33.000',
+      customerOrderQtyTon: '80.000',
+      inboundQtyTon: '0.000',
+      inventoryBalanceQtyTon: '-60.000',
+    },
+    {
+      date: '2026-06-24',
+      openingBalanceQtyTon: '-60.000',
+      plannedQtyTon: '36.000',
+      bufferedPlannedQtyTon: '39.600',
+      customerOrderQtyTon: '0.000',
+      inboundQtyTon: '0.000',
+      inventoryBalanceQtyTon: '-96.000',
+    },
+    {
+      date: '2026-06-28',
+      openingBalanceQtyTon: '-96.000',
+      plannedQtyTon: '24.000',
+      bufferedPlannedQtyTon: '26.400',
+      customerOrderQtyTon: '0.000',
+      inboundQtyTon: '240.000',
+      inventoryBalanceQtyTon: '120.000',
+    },
+  ],
+}
+
 const warehouseInventoryOverview: WarehouseInventoryOverview = {
   today: '2026-06-18',
   horizonEnd: '2026-07-18',
@@ -657,7 +716,7 @@ export function createStokaDesignModeFetch(): typeof fetch {
     }
 
     if (pathname === '/api/inspection/sku-trend') {
-      return jsonResponse({ series: [], rows: [], productId: 'DESIGN-STOKA-SKU', warehouseId: 'DESIGN-STOKA-WAREHOUSE' })
+      return jsonResponse(skuTrend)
     }
 
     if (pathname === '/api/user-preferences/default-plan-model') {

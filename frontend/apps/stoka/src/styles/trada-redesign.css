@@ -3450,7 +3450,7 @@ textarea {
 }
 
 .drill-drawer {
-  z-index: 220;
+  z-index: calc(var(--trada-z-top-layer, 2147483000) + 1);
 }
 
 .drill-drawer__scrim {

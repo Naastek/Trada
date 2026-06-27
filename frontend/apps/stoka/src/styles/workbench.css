@@ -1100,7 +1100,7 @@
 .drill-drawer {
   position: fixed;
   inset: 0;
-  z-index: 40;
+  z-index: calc(var(--trada-z-top-layer, 2147483000) + 1);
 }
 
 .drill-drawer__scrim {

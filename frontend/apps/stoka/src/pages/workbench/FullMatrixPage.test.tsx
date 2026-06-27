@@ -270,6 +270,12 @@ describe('FullMatrixPage', () => {
     expect(boardRule).toContain('gap: 0;')
   })
 
+  it('keeps the drill drawer above floating plan controls', () => {
+    const drawerRule = lastCssRule('.drill-drawer')
+
+    expect(drawerRule).toContain('z-index: calc(var(--trada-z-top-layer, 2147483000) + 1);')
+  })
+
   it('renders the matrix identity column with warehouse as the primary label', () => {
     const identityRule = lastCssRule('.full-matrix-sticky--identity')
     const dimensionRule = lastCssRule('.full-matrix-table th.full-matrix-dimension')
@@ -608,6 +614,8 @@ describe('FullMatrixPage', () => {
     expect(within(drawer).getByRole('heading', { name: '入仓' })).toBeInTheDocument()
     expect(screen.getByText('SHIP-DETAIL-001')).toBeInTheDocument()
     expect(screen.getByText('已订舱')).toBeInTheDocument()
+    expect(within(drawer).getByRole('button', { name: /看补货队列/ })).toBeInTheDocument()
+    expect(within(drawer).getByRole('button', { name: /看 SKU 时间线/ })).toBeInTheDocument()
   })
 
   it('opens summary cards in a drawer before drilling into the matrix', async () => {
@@ -628,8 +636,8 @@ describe('FullMatrixPage', () => {
     const drawer = await screen.findByRole('dialog', { name: /风险组合/ })
     expect(within(drawer).queryByText('塔斯汀')).not.toBeInTheDocument()
     expect(within(drawer).getByText('起酥油')).toBeInTheDocument()
-    expect(within(drawer).getByRole('button', { name: /看补货建议/ })).toBeInTheDocument()
-    expect(within(drawer).getByRole('button', { name: /看库存走势/ })).toBeInTheDocument()
+    expect(within(drawer).getByRole('button', { name: /看补货队列/ })).toBeInTheDocument()
+    expect(within(drawer).getByRole('button', { name: /看 SKU 时间线/ })).toBeInTheDocument()
   })
 
   it('uses explicit choice menus for product and warehouse filters without customer filtering', async () => {

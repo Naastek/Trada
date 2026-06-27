@@ -1,4 +1,4 @@
-import { BarChart3, ClipboardList, Cog, FileClock, Home, Package, Search, Ship, Table2, Truck, Users, Warehouse } from 'lucide-react'
+import { ClipboardList, Cog, FileClock, Home, Package, Search, Ship, Table2, Truck, Users, Warehouse } from 'lucide-react'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { isTradaThemeMode } from '@trada/ui/theme'
 import { User, ThemeMode, defaultThemeMode, themeStoragePrefix } from './types'
@@ -19,16 +19,8 @@ export const navGroups: NavGroup[] = [
   {
     label: '工作台',
     items: [
-      { id: 'coverage_board', label: '供货总览', icon: Home, roles: ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer'] },
       { id: 'full_matrix', label: '全盘透视', icon: Table2, roles: ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer'] },
-      { id: 'shortage_worklist', label: '补货建议', icon: Search, roles: ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer', 'upstream_singapore'] },
-    ],
-  },
-  {
-    label: '库存信息',
-    items: [
-      { id: 'warehouse_inventory', label: '仓库库存', icon: Warehouse, roles: ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer'] },
-      { id: 'sku_trend', label: '库存走势', icon: BarChart3, roles: ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer'] },
+      { id: 'shortage_worklist', label: '补货队列', icon: Search, roles: ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer', 'upstream_singapore'] },
     ],
   },
   {
@@ -51,7 +43,7 @@ export const navGroups: NavGroup[] = [
   },
 ]
 
-export const defaultActiveView = 'coverage_board'
+export const defaultActiveView = 'full_matrix'
 export function defaultActiveViewForRole(role: string) {
   if (role === 'upstream_china') return 'inventory'
   if (role === 'upstream_singapore') return 'shipments'
@@ -59,6 +51,7 @@ export function defaultActiveViewForRole(role: string) {
 }
 export const APP_SWITCH_OPTIONS = appSwitchOptionsFor('stoka')
 export const activeViewStoragePrefix = 'stoka:active-view:'
+const legacyWorkbenchViews = new Set(['coverage_board', 'warehouse_inventory', 'sku_trend'])
 type NavigationOptions = {
   allowInternalDemo?: boolean
 }
@@ -90,7 +83,8 @@ export function readStoredActiveView(user: User, options?: NavigationOptions) {
       return 'component_demo'
     }
     const urlView = new URLSearchParams(window.location.search).get('view')
-    const storedView = urlView || localStorage.getItem(activeViewStorageKey(user))
+    const requestedView = urlView || localStorage.getItem(activeViewStorageKey(user))
+    const storedView = requestedView && legacyWorkbenchViews.has(requestedView) ? defaultActiveView : requestedView
     return storedView && canAccessView(storedView, user.role, options) ? storedView : defaultActiveViewForRole(user.role)
   } catch {
     return defaultActiveViewForRole(user.role)

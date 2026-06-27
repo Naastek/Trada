@@ -72,6 +72,15 @@ const STOKA_ROLE_LABELS: Record<string, string> = {
 }
 
 const PLAN_MODEL_VIEWS = new Set(['coverage_board', 'full_matrix', 'warehouse_inventory', 'shortage_worklist', 'sku_trend', 'demands', 'outbound_registration'])
+const INTERNAL_DRILLDOWN_VIEWS = new Set(['sku_trend'])
+
+type WorkbenchSubview = 'overview' | 'matrix' | 'warehouse_pool'
+
+const WORKBENCH_SUBVIEWS: Array<{ id: WorkbenchSubview; label: string }> = [
+  { id: 'overview', label: '总览' },
+  { id: 'matrix', label: '矩阵' },
+  { id: 'warehouse_pool', label: '仓库产品池' },
+]
 
 function stokaRoleLabel(role: string) {
   return STOKA_ROLE_LABELS[role] ?? role
@@ -79,6 +88,13 @@ function stokaRoleLabel(role: string) {
 
 function permissionDebugAccountLabel(account: { displayName: string; username: string }) {
   return account.displayName.trim() || account.username
+}
+
+function canRenderActiveView(viewId: string, role: string) {
+  if (canAccessView(viewId, role)) return true
+  if (!INTERNAL_DRILLDOWN_VIEWS.has(viewId)) return false
+
+  return canAccessView('full_matrix', role)
 }
 
 function removePassAuthDebugQuery() {
@@ -152,12 +168,16 @@ export function AppShell({
   onUserPreferencesChange: (preferences: UserPreferenceUpdate) => void
 }) {
   const [activeView, setActiveView] = useViewState(readStoredActiveView(user))
+  const [workbenchSubview, setWorkbenchSubview] = useState<WorkbenchSubview>('matrix')
   const [analysisContext, setAnalysisContext] = useState<AnalysisContext>({})
   const [planModel, setPlanModel] = useState<PlanModel>(() => normalizePlanModel(user.defaultPlanModel ?? DEFAULT_PLAN_MODEL))
   const [savingPlanModel, setSavingPlanModel] = useState(false)
 
   function openViewFromNav(view: string) {
     setAnalysisContext({})
+    if (view === 'full_matrix') {
+      setWorkbenchSubview('matrix')
+    }
     setActiveView(view)
   }
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem('stoka:sidebar') === 'collapsed')
@@ -180,9 +200,14 @@ export function AppShell({
     [user.role],
   )
   const activeViewLabel = useMemo(
-    () => visibleNavGroups.flatMap((group) => group.items).find((item) => item.id === activeView)?.label ?? '供货总览',
+    () => {
+      if (activeView === 'sku_trend') return 'SKU 时间线'
+      return visibleNavGroups.flatMap((group) => group.items).find((item) => item.id === activeView)?.label ?? '全盘透视'
+    },
     [activeView, visibleNavGroups],
   )
+  const activeNavView = activeView === 'sku_trend' ? 'full_matrix' : activeView
+  const canOpenInventoryTimeline = canAccessView('full_matrix', user.role)
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -194,7 +219,7 @@ export function AppShell({
   }, [sidebarCollapsed])
 
   useEffect(() => {
-    if (!canAccessView(activeView, user.role)) {
+    if (!canRenderActiveView(activeView, user.role)) {
       setActiveView(defaultActiveViewForRole(user.role))
       return
     }
@@ -279,6 +304,76 @@ export function AppShell({
     }
   }
 
+  function renderWorkbenchTabs() {
+    return (
+      <div className="result-tabs workbench-subview-tabs" role="tablist" aria-label="工作台视角">
+        {WORKBENCH_SUBVIEWS.map((subview) => (
+          <button
+            aria-selected={workbenchSubview === subview.id}
+            className={workbenchSubview === subview.id ? 'result-tab result-tab--active' : 'result-tab'}
+            key={subview.id}
+            onClick={() => setWorkbenchSubview(subview.id)}
+            role="tab"
+            tabIndex={workbenchSubview === subview.id ? 0 : -1}
+            type="button"
+          >
+            {subview.label}
+          </button>
+        ))}
+      </div>
+    )
+  }
+
+  function renderWorkbenchSubview() {
+    switch (workbenchSubview) {
+      case 'overview':
+        return (
+          <CoverageBoardPage
+            planModel={planModel}
+            onOpenShortage={(context) => {
+              setAnalysisContext(context)
+              setActiveView('shortage_worklist')
+            }}
+          />
+        )
+      case 'warehouse_pool':
+        return (
+          <WarehouseInventoryPage
+            planModel={planModel}
+            onOpenTrend={(context) => {
+              setAnalysisContext(context)
+              setActiveView('sku_trend')
+            }}
+          />
+        )
+      case 'matrix':
+      default:
+        return (
+          <FullMatrixPage
+            data={data}
+            planModel={planModel}
+            onOpenShortage={(context) => {
+              setAnalysisContext(context)
+              setActiveView('shortage_worklist')
+            }}
+            onOpenTrend={(context) => {
+              setAnalysisContext(context)
+              setActiveView('sku_trend')
+            }}
+          />
+        )
+    }
+  }
+
+  function renderSupplyWorkbenchView() {
+    return (
+      <>
+        {renderWorkbenchTabs()}
+        {renderWorkbenchSubview()}
+      </>
+    )
+  }
+
   function renderActiveView() {
     if (loading) return <PageLoadingFallback>读取数据中</PageLoadingFallback>
     if (loadError) {
@@ -299,31 +394,22 @@ export function AppShell({
               setAnalysisContext(context)
               setActiveView('shortage_worklist')
             }}
-            onOpenTrend={(context) => {
-              setAnalysisContext(context)
-              setActiveView('sku_trend')
-            }}
           />
         )
       case 'component_demo':
         return <ComponentDemoPage />
       case 'full_matrix':
+        return renderSupplyWorkbenchView()
+      case 'warehouse_inventory':
         return (
-          <FullMatrixPage
-            data={data}
+          <WarehouseInventoryPage
             planModel={planModel}
-            onOpenShortage={(context) => {
-              setAnalysisContext(context)
-              setActiveView('shortage_worklist')
-            }}
             onOpenTrend={(context) => {
               setAnalysisContext(context)
               setActiveView('sku_trend')
             }}
           />
         )
-      case 'warehouse_inventory':
-        return <WarehouseInventoryPage planModel={planModel} />
       case 'shortage_worklist':
         return (
           <ResultPage
@@ -331,7 +417,9 @@ export function AppShell({
             planModel={planModel}
             initialContext={analysisContext}
             user={user}
+            canOpenTrend={canOpenInventoryTimeline}
             onOpenTrend={(context) => {
+              if (!canOpenInventoryTimeline) return
               setAnalysisContext(context)
               setActiveView('sku_trend')
             }}
@@ -363,7 +451,14 @@ export function AppShell({
       case 'inventory':
         return <InventoryPage data={data} reload={reload} canEdit={user.role !== 'key_account'} />
       case 'sku_trend':
-        return <InventoryTimelinePage data={data} initialContext={analysisContext} planModel={planModel} />
+        return (
+          <InventoryTimelinePage
+            data={data}
+            initialContext={analysisContext}
+            planModel={planModel}
+            onBackToWorkbench={() => setActiveView('full_matrix')}
+          />
+        )
       case 'shipments':
         return <ShipmentPage data={data} reload={reload} initialContext={analysisContext} canEdit={user.role !== 'key_account'} />
       case 'master':
@@ -373,7 +468,7 @@ export function AppShell({
       case 'logs':
         return <LogsPage data={data} />
       default:
-        return <CoverageBoardPage planModel={planModel} onOpenShortage={() => undefined} onOpenTrend={() => undefined} />
+        return renderSupplyWorkbenchView()
     }
   }
 
@@ -400,7 +495,7 @@ export function AppShell({
                 return (
                   <button
                     key={`${group.label}-${item.id}`}
-                    className={activeView === item.id ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
+                    className={activeNavView === item.id ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
                     onClick={() => openViewFromNav(item.id)}
                     role="menuitem"
                     type="button"
@@ -462,7 +557,7 @@ export function AppShell({
                   return (
                     <button
                       key={item.id}
-                      className={activeView === item.id ? 'nav-item nav-item--active' : 'nav-item'}
+                      className={activeNavView === item.id ? 'nav-item nav-item--active' : 'nav-item'}
                       onClick={() => openViewFromNav(item.id)}
                       type="button"
                     >

@@ -1,30 +1,77 @@
-import { describe, expect, it } from 'vitest'
-import { canAccessView, navGroups } from './navigation'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { activeViewStorageKey, canAccessView, defaultActiveView, navGroups, readStoredActiveView } from './navigation'
+import type { User } from './types'
+
+const adminUser = {
+  id: 'USER-ADMIN',
+  username: 'admin',
+  displayName: '管理员',
+  role: 'admin',
+} as User
 
 describe('Stoka navigation', () => {
-  it('orders workbench views by decision flow', () => {
+  beforeEach(() => {
+    const localStorageData = new Map<string, string>()
+    const localStorageMock = {
+      getItem: vi.fn((key: string) => localStorageData.get(key) ?? null),
+      setItem: vi.fn((key: string, value: string) => {
+        localStorageData.set(key, value)
+      }),
+      removeItem: vi.fn((key: string) => {
+        localStorageData.delete(key)
+      }),
+      clear: vi.fn(() => {
+        localStorageData.clear()
+      }),
+    }
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      value: localStorageMock,
+    })
+  })
+
+  afterEach(() => {
+    window.localStorage.clear()
+    vi.restoreAllMocks()
+    window.history.replaceState(null, '', '/trada/stoka/')
+  })
+
+  it('shows only the consolidated workbench entry points in the sidebar', () => {
     const workbenchGroup = navGroups.find((group) => group.label === '工作台')
 
     expect(workbenchGroup?.items.map((item) => item.label)).toEqual([
-      '供货总览',
       '全盘透视',
-      '补货建议',
+      '补货队列',
     ])
   })
 
-  it('keeps inventory information directly below the workbench', () => {
+  it('removes redundant inventory analysis from sidebar-level navigation', () => {
     expect(navGroups.slice(0, 3).map((group) => group.label)).toEqual([
       '工作台',
-      '库存信息',
       '数据录入',
+      '配置系统',
     ])
 
-    const inventoryInfoGroup = navGroups.find((group) => group.label === '库存信息')
+    expect(navGroups.map((group) => group.label)).not.toContain('库存信息')
+    expect(canAccessView('coverage_board', 'admin')).toBe(false)
+    expect(canAccessView('warehouse_inventory', 'admin')).toBe(false)
+    expect(canAccessView('sku_trend', 'admin')).toBe(false)
+    expect(canAccessView('full_matrix', 'admin')).toBe(true)
+    expect(defaultActiveView).toBe('full_matrix')
+  })
 
-    expect(inventoryInfoGroup?.items.map((item) => item.label)).toEqual([
-      '仓库库存',
-      '库存走势',
-    ])
+  it('falls back old stored and URL workbench views to full matrix', () => {
+    window.localStorage.setItem(activeViewStorageKey(adminUser), 'coverage_board')
+    expect(readStoredActiveView(adminUser)).toBe('full_matrix')
+
+    window.localStorage.setItem(activeViewStorageKey(adminUser), 'warehouse_inventory')
+    expect(readStoredActiveView(adminUser)).toBe('full_matrix')
+
+    window.localStorage.setItem(activeViewStorageKey(adminUser), 'sku_trend')
+    expect(readStoredActiveView(adminUser)).toBe('full_matrix')
+
+    window.history.replaceState(null, '', '/trada/stoka/?view=warehouse_inventory')
+    expect(readStoredActiveView(adminUser)).toBe('full_matrix')
   })
 
   it('orders data entry by operational flow', () => {

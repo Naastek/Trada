@@ -85,6 +85,12 @@ function isShortageWorklistListUrl(url: string) {
   return url === '/api/shortage-worklist' || url.startsWith('/api/shortage-worklist?')
 }
 
+async function openWorkbenchOverviewTab() {
+  expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('tab', { name: '总览' }))
+  expect(await screen.findByRole('heading', { name: '总览' })).toBeInTheDocument()
+}
+
 describe('App account management', () => {
   beforeEach(() => {
     const localStorageData = new Map<string, string>()
@@ -105,7 +111,7 @@ describe('App account management', () => {
       value: localStorageMock,
     })
     window.history.replaceState(null, '', '/trada/stoka/')
-    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'coverage_board')
+    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'full_matrix')
     vi.spyOn(window, 'confirm').mockReturnValue(true)
   })
 
@@ -225,7 +231,7 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
     expect(screen.getByText(/正在模拟：运营账号/i)).toBeInTheDocument()
     expect(screen.getByText(/默认账号：管理员/i)).toBeInTheDocument()
 
@@ -254,7 +260,7 @@ describe('App account management', () => {
 
     const { container } = render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
 
     const switcher = container.querySelector('.sidebar-app-switch')
     expect(switcher).not.toBeNull()
@@ -284,7 +290,7 @@ describe('App account management', () => {
 
     const { container } = render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
 
     const footer = container.querySelector('.sidebar-footer')
     expect(footer).not.toBeNull()
@@ -305,7 +311,7 @@ describe('App account management', () => {
 
     const { container } = render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
 
     const footer = container.querySelector('.sidebar-footer')
     expect(footer).not.toBeNull()
@@ -343,7 +349,7 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
 
@@ -352,7 +358,7 @@ describe('App account management', () => {
     expect(screen.getByRole('menuitem', { name: 'PassAuth 账号' })).toHaveAttribute('href', '/trada/passauth/')
   })
 
-  it('ignores a retired dashboard view and opens the coverage board', async () => {
+  it('ignores a retired dashboard view and opens the full matrix', async () => {
     window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'dashboard')
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       if (String(input) === '/api/me') {
@@ -363,8 +369,8 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
-    expect(window.localStorage.setItem).toHaveBeenCalledWith('stoka:active-view:USER-ADMIN', 'coverage_board')
+    expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
+    expect(window.localStorage.setItem).toHaveBeenCalledWith('stoka:active-view:USER-ADMIN', 'full_matrix')
   })
 
   it('opens the full matrix workbench and drills into the plan-start week', async () => {
@@ -479,11 +485,17 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
     const mainNav = screen.getByRole('navigation', { name: '主导航' })
-    await userEvent.click(within(mainNav).getByRole('button', { name: '全盘透视' }))
 
     expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '总览' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '矩阵' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('tab', { name: '仓库产品池' })).toBeInTheDocument()
+    expect(within(mainNav).queryByRole('button', { name: '供货总览' })).not.toBeInTheDocument()
+    expect(within(mainNav).getByRole('button', { name: '补货队列' })).toBeInTheDocument()
+    expect(within(mainNav).queryByText('库存信息')).not.toBeInTheDocument()
+    expect(within(mainNav).queryByRole('button', { name: '库存走势' })).not.toBeInTheDocument()
     expect(await screen.findByRole('button', { name: /观察周期，6 周，查看明细/ })).toBeInTheDocument()
     const matrix = screen.getByRole('table', { name: '全盘透视矩阵' })
     expect(within(matrix).queryByText('SKU-001')).not.toBeInTheDocument()
@@ -500,8 +512,12 @@ describe('App account management', () => {
     const detailDrawer = await screen.findByRole('dialog', { name: /单元格明细/ })
     expect(detailDrawer).toHaveTextContent('塔斯汀')
     expect(detailDrawer).toHaveTextContent('上海仓')
-    expect(screen.getByRole('button', { name: /看补货建议/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /看库存走势/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '看补货队列' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '看 SKU 时间线' })).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: '看 SKU 时间线' }))
+    expect(await screen.findByRole('heading', { name: 'SKU 时间线' })).toBeInTheDocument()
+    expect(screen.getByLabelText('库存时间线交互图')).toBeInTheDocument()
   })
 
   it('does not expose local account management in Stoka', async () => {
@@ -521,7 +537,7 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '账号管理' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '账号管理' })).not.toBeInTheDocument()
     expect(requests.map((request) => request.url)).not.toContain('/api/users')
@@ -544,7 +560,7 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '操作日志' })).not.toBeInTheDocument()
     expect(requests).not.toContain('/api/operation-logs')
   })
@@ -568,7 +584,7 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
     const mainNav = screen.getByRole('navigation', { name: '主导航' })
 
     expect(within(mainNav).queryByRole('button', { name: '计划录入' })).not.toBeInTheDocument()
@@ -1033,7 +1049,7 @@ describe('App account management', () => {
 
     const { container } = render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
 
     const navList = container.querySelector('.nav-list')
     expect(navList).not.toBeNull()
@@ -1045,7 +1061,7 @@ describe('App account management', () => {
     await waitFor(() => expect(navList).not.toHaveClass('nav-list--scrolling'), { interval: 50, timeout: 1000 })
   })
 
-  it('falls back to coverage board when an old localStorage view is saved', async () => {
+  it('falls back to full matrix when an old localStorage view is saved', async () => {
     window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'alerts')
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)
@@ -1063,12 +1079,12 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '补货清单' })).not.toBeInTheDocument()
   })
 
   it('frames the workbench around supply decisions and surfaces the urgent replenishment priority', async () => {
-    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'coverage_board')
+    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'full_matrix')
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)
 
@@ -1162,23 +1178,20 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
-    const supplyMatrix = await screen.findByRole('table', { name: '供货矩阵' })
-    const riskCell = within(supplyMatrix).getByRole('button', { name: /广州黄埔仓.*土维艺起酥油.*风险.*缺口 120 吨.*需求 500 吨.*已覆盖 380 吨.*预警 1 条/ })
-    expect(riskCell).toHaveClass('full-matrix-cell', 'coverage-matrix-card', 'full-matrix-cell--risk')
-    expect(within(riskCell).getByText('缺口')).toHaveClass('full-matrix-cell__label')
-    expect(within(riskCell).getByText('需求')).toBeInTheDocument()
-    expect(within(riskCell).getByText('已供')).toBeInTheDocument()
-    expect(within(riskCell).getByText('预警')).toBeInTheDocument()
-    expect(within(supplyMatrix).getByRole('button', { name: /无需求/ })).toBeDisabled()
+    await openWorkbenchOverviewTab()
+    const periodSummary = await screen.findByRole('table', { name: '周期摘要' })
+    expect(within(periodSummary).getByRole('columnheader', { name: '周期' })).toBeInTheDocument()
+    expect(within(periodSummary).getByRole('columnheader', { name: '覆盖率' })).toBeInTheDocument()
+    expect(within(periodSummary).getByText('本周 (W19) · 2026/05/04 至 2026/05/10')).toBeInTheDocument()
+    expect(within(periodSummary).getByText('有缺口')).toBeInTheDocument()
+    expect(within(periodSummary).getByText('76.0%')).toBeInTheDocument()
+    expect(screen.queryByRole('table', { name: '供货矩阵' })).not.toBeInTheDocument()
     expect(screen.queryByText('大数字：覆盖率/缺口 · 明细：需求 / 已供 / 预警')).not.toBeInTheDocument()
-    const supplyLegend = screen.getByRole('img', { name: '颜色说明' })
-    expect(within(supplyLegend).getAllByText(/没问题|风险|高风险|断供/)).toHaveLength(4)
     const mainNav = screen.getByRole('navigation', { name: '主导航' })
-    expect(within(mainNav).getByRole('button', { name: '供货总览' })).toBeInTheDocument()
-    expect(within(mainNav).getByRole('button', { name: '补货建议' })).toBeInTheDocument()
-    expect(within(mainNav).getByText('库存信息')).toBeInTheDocument()
-    expect(within(mainNav).getByRole('button', { name: '库存走势' })).toBeInTheDocument()
+    expect(within(mainNav).queryByRole('button', { name: '供货总览' })).not.toBeInTheDocument()
+    expect(within(mainNav).getByRole('button', { name: '补货队列' })).toBeInTheDocument()
+    expect(within(mainNav).queryByText('库存信息')).not.toBeInTheDocument()
+    expect(within(mainNav).queryByRole('button', { name: '库存走势' })).not.toBeInTheDocument()
     expect(within(mainNav).queryByRole('button', { name: '补货清单' })).not.toBeInTheDocument()
     expect(within(mainNav).queryByRole('button', { name: '覆盖看板' })).not.toBeInTheDocument()
     expect(await screen.findByText('补货优先级')).toBeInTheDocument()
@@ -1192,7 +1205,7 @@ describe('App account management', () => {
   })
 
   it('switches the global plan model and reloads workbench requests with the selected model', async () => {
-    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'coverage_board')
+    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'full_matrix')
     const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined)
     const requests: Array<{ url: string; init?: RequestInit }> = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
@@ -1220,7 +1233,7 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '计划口径 周线性' })).toHaveAttribute('aria-expanded', 'false')
 
     await userEvent.click(screen.getByRole('button', { name: '计划口径 周线性' }))
@@ -1234,8 +1247,7 @@ describe('App account management', () => {
         url: expect.stringContaining('/api/user-preferences/default-plan-model'),
         init: expect.objectContaining({ method: 'PUT' }),
       }))
-      expect(requests.some((request) => request.url.includes('/api/coverage/overview') && request.url.includes('planModel=daily_linear'))).toBe(true)
-      expect(requests.some((request) => request.url.includes('/api/shortage-worklist') && request.url.includes('planModel=daily_linear'))).toBe(true)
+      expect(requests.some((request) => request.url.includes('/api/inspection/full-matrix') && request.url.includes('planModel=daily_linear'))).toBe(true)
     })
     expect(screen.getByRole('button', { name: '计划口径 日线性' })).toHaveAttribute('aria-expanded', 'false')
     expect(scrollTo).not.toHaveBeenCalled()
@@ -1361,7 +1373,7 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
+    await openWorkbenchOverviewTab()
     expect(await screen.findByRole('heading', { name: '本周有 1 个缺口组合需要处理' })).toBeInTheDocument()
     expect(screen.getByText('待安排 120 吨，最早 2026/05/08 前入仓。')).toBeInTheDocument()
 
@@ -1435,7 +1447,7 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
+    await openWorkbenchOverviewTab()
     expect(await screen.findByText('2026/05/18 前入仓')).toBeInTheDocument()
     expect(within(screen.getByRole('button', { name: /缺口组合/ })).getByText('0')).toBeInTheDocument()
     expect(within(screen.getByRole('button', { name: /补货吨数/ })).getByText('0 吨')).toBeInTheDocument()
@@ -1447,7 +1459,7 @@ describe('App account management', () => {
     expect(screen.getAllByText('当前周期没有缺口').length).toBeGreaterThan(0)
   })
 
-  it('shows warehouse-level demand, shortage, and warning details when opening a matrix cell', async () => {
+  it('shows warehouse-level demand and shortage details from the overview period summary', async () => {
     window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'coverage_board')
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)
@@ -1497,7 +1509,7 @@ describe('App account management', () => {
         return jsonResponse({ rows: [] })
       }
 
-      if (url.startsWith('/api/coverage/drill?lens=warehouse_product&rowKey=WH-1%3A%3ASKU-001&periodKey=this_week&from=2026-05-04&to=2026-05-10')) {
+      if (url.startsWith('/api/coverage/period-detail?lens=warehouse_product&periodKey=this_week&from=2026-05-04&to=2026-05-10')) {
         return jsonResponse({
           lens: 'warehouse_product',
           period: { key: 'this_week', label: '本周 (W19)', start: '2026-05-04', end: '2026-05-10' },
@@ -1562,16 +1574,15 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
-    await userEvent.click(await screen.findByRole('button', { name: /需求 500 吨/ }))
+    await openWorkbenchOverviewTab()
+    await userEvent.click(await screen.findByRole('button', { name: /查看覆盖率，76.0%/ }))
 
-    expect(await screen.findByRole('heading', { name: /广州黄埔仓/ })).toBeInTheDocument()
+    expect(await screen.findByRole('dialog', { name: '覆盖率明细' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '需求明细' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '缺口明细' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '预警明细' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '已覆盖来源' })).toBeInTheDocument()
     expect(screen.getAllByText('广州黄埔仓').length).toBeGreaterThan(0)
     expect(screen.getByText('当前库存不足')).toBeInTheDocument()
-    expect(screen.getAllByText('订单覆盖不足').length).toBeGreaterThan(0)
   })
 
   it('shows replenishment handling as the single worklist entry', async () => {
@@ -1628,11 +1639,11 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '补货建议' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '补货队列' })).toBeInTheDocument()
     const mainNav = screen.getByRole('navigation', { name: '主导航' })
-    expect(within(mainNav).getByRole('button', { name: '补货建议' })).toBeInTheDocument()
-    expect(within(mainNav).getByText('库存信息')).toBeInTheDocument()
-    expect(within(mainNav).getByRole('button', { name: '库存走势' })).toBeInTheDocument()
+    expect(within(mainNav).getByRole('button', { name: '补货队列' })).toBeInTheDocument()
+    expect(within(mainNav).queryByText('库存信息')).not.toBeInTheDocument()
+    expect(within(mainNav).queryByRole('button', { name: '库存走势' })).not.toBeInTheDocument()
     expect(within(mainNav).queryByRole('button', { name: '补货清单' })).not.toBeInTheDocument()
     expect(within(mainNav).queryByRole('button', { name: '建议总览' })).not.toBeInTheDocument()
     expect(within(mainNav).queryByRole('button', { name: '分配建议' })).not.toBeInTheDocument()
@@ -1727,12 +1738,17 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '补货建议' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '补货队列' })).toBeInTheDocument()
     const mainNav = screen.getByRole('navigation', { name: '主导航' })
-    expect(within(mainNav).getByRole('button', { name: '补货建议' })).toBeInTheDocument()
+    expect(within(mainNav).getByRole('button', { name: '补货队列' })).toBeInTheDocument()
     expect(within(mainNav).getByRole('button', { name: '船期安排' })).toBeInTheDocument()
     expect(within(mainNav).queryByRole('button', { name: '供货总览' })).not.toBeInTheDocument()
     expect(await screen.findByText('土维艺起酥油')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByText('土维艺起酥油'))
+    const suggestionPanel = (await screen.findByRole('heading', { name: /安排建议：塔斯汀/ })).closest('section') as HTMLElement
+    expect(within(suggestionPanel).queryByRole('button', { name: 'SKU 时间线' })).not.toBeInTheDocument()
+    expect(within(suggestionPanel).getByRole('button', { name: '船期安排' })).toBeInTheDocument()
 
     const priorityTable = screen.getByRole('table', { name: '补货优先级' })
     await userEvent.click(within(priorityTable).getByRole('button', { name: '客户筛选' }))
@@ -1747,7 +1763,7 @@ describe('App account management', () => {
   })
 
   it('shows a session expired modal with a login link when an api call returns 401', async () => {
-    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'coverage_board')
+    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'full_matrix')
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)
 
@@ -1760,7 +1776,7 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
     expect(screen.queryByRole('dialog', { name: '登录已过期' })).not.toBeInTheDocument()
 
     fetchMock.mockImplementation(async () => jsonResponse({ message: '请先登录 PassAuth' }, 401))
@@ -1777,7 +1793,7 @@ describe('App account management', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
 
     try {
-      window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'coverage_board')
+      window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'full_matrix')
       const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
         const url = String(input)
 
@@ -1790,7 +1806,7 @@ describe('App account management', () => {
 
       render(<App />)
 
-      expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
+      expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
 
       act(() => {
         vi.advanceTimersByTime(60 * 60 * 1000)
@@ -1800,10 +1816,10 @@ describe('App account management', () => {
       expect(dialog).toHaveTextContent('超过 1 小时没有操作，账号已自动退出')
 
       const requestCountBeforeClick = fetchMock.mock.calls.length
-      fireEvent.click(screen.getByRole('button', { name: '仓库库存' }))
+      fireEvent.click(screen.getByRole('button', { name: '补货队列' }))
 
-      expect(screen.getByRole('heading', { name: '供货总览' })).toBeInTheDocument()
-      expect(screen.queryByRole('heading', { name: '仓库库存' })).not.toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
+      expect(screen.queryByRole('heading', { name: '补货队列' })).not.toBeInTheDocument()
       expect(fetchMock.mock.calls).toHaveLength(requestCountBeforeClick)
     } finally {
       vi.useRealTimers()
@@ -1811,7 +1827,7 @@ describe('App account management', () => {
   })
 
   it('keeps supply analysis views in the workbench without embedding calculation history in the supply overview', async () => {
-    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'coverage_board')
+    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'full_matrix')
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)
 
@@ -1851,12 +1867,15 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
     const mainNav = screen.getByRole('navigation', { name: '主导航' })
-    expect(within(mainNav).getByRole('button', { name: '供货总览' })).toBeInTheDocument()
-    expect(within(mainNav).getByRole('button', { name: '补货建议' })).toBeInTheDocument()
-    expect(within(mainNav).getByText('库存信息')).toBeInTheDocument()
-    expect(within(mainNav).getByRole('button', { name: '库存走势' })).toBeInTheDocument()
+    expect(within(mainNav).queryByRole('button', { name: '供货总览' })).not.toBeInTheDocument()
+    expect(within(mainNav).getByRole('button', { name: '补货队列' })).toBeInTheDocument()
+    expect(within(mainNav).queryByText('库存信息')).not.toBeInTheDocument()
+    expect(within(mainNav).queryByRole('button', { name: '库存走势' })).not.toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '总览' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '矩阵' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('tab', { name: '仓库产品池' })).toBeInTheDocument()
     expect(within(mainNav).queryByRole('button', { name: '补货清单' })).not.toBeInTheDocument()
     expect(within(mainNav).queryByText('分析处理')).not.toBeInTheDocument()
     expect(within(mainNav).queryByRole('button', { name: '计算历史' })).not.toBeInTheDocument()
@@ -1864,7 +1883,7 @@ describe('App account management', () => {
   })
 
   it('shows warehouse inventory as a risk-first pool view with SKU traceability', async () => {
-    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'warehouse_inventory')
+    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'full_matrix')
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)
 
@@ -1974,8 +1993,9 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '仓库库存' })).toBeInTheDocument()
-    expect(screen.getByText('当前缺口池')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('tab', { name: '仓库产品池' }))
+    expect(await screen.findByText('当前缺口池')).toBeInTheDocument()
     expect(screen.getByText('未来缺口池')).toBeInTheDocument()
     expect(screen.getByText('影响客户数')).toBeInTheDocument()
     expect(await screen.findByText('60 吨窗口缺口')).toBeInTheDocument()
@@ -2014,7 +2034,7 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
   })
 
   it('requires typed confirmation before restoring a backup from settings', async () => {

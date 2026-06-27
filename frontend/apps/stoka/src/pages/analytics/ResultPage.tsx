@@ -196,6 +196,7 @@ export function ResultPage({
   planModel = DEFAULT_PLAN_MODEL,
   initialContext,
   user,
+  canOpenTrend = true,
   onOpenTrend,
   onOpenShipments,
 }: {
@@ -203,6 +204,7 @@ export function ResultPage({
   planModel?: PlanModel
   initialContext?: CoverageContext | null
   user?: User
+  canOpenTrend?: boolean
   onOpenTrend: (context: CoverageContext) => void
   onOpenShipments: (context?: CoverageContext) => void
 }) {
@@ -416,7 +418,7 @@ export function ResultPage({
 
   return (
     <Page
-      title="补货建议"
+      title="补货队列"
       description="把缺口转成客户、SKU、目标仓和到仓截止的待办清单，方便安排船期或调货。"
       action={(
         <DataSyncStatus
@@ -429,7 +431,7 @@ export function ResultPage({
     >
       <Stack>
         <SummaryStrip
-          label="补货建议概览"
+          label="补货队列概览"
           items={[
             {
               key: 'shortage-count',
@@ -528,7 +530,9 @@ export function ResultPage({
               hint={`${displayDate(selected.demandDate)} 前入仓 ${ton(selected.shortageQtyTon)} 吨`}
               actions={(
                 <PageActions>
-                  <Button icon={<BarChart3 size={15} />} onClick={() => onOpenTrend({ ...selected, from: filters.from, to: filters.to })}>库存走势</Button>
+                  {canOpenTrend ? (
+                    <Button icon={<BarChart3 size={15} />} onClick={() => onOpenTrend({ ...selected, from: filters.from, to: filters.to })}>SKU 时间线</Button>
+                  ) : null}
                   <Button icon={<Ship size={15} />} onClick={() => onOpenShipments({ ...selected, from: filters.from, to: filters.to })}>船期安排</Button>
                 </PageActions>
               )}

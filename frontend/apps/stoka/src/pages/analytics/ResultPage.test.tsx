@@ -85,7 +85,7 @@ describe('ResultPage', () => {
 
     render(<ResultPage data={data} onOpenTrend={vi.fn()} onOpenShipments={vi.fn()} />)
 
-    expect(await screen.findByRole('heading', { name: '补货建议' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '补货队列' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '刷新' })).not.toBeInTheDocument()
     expect(screen.getByRole('status', { name: '数据同步状态' })).toHaveTextContent('已同步')
   })
@@ -102,8 +102,8 @@ describe('ResultPage', () => {
 
     const { rerender } = render(<ResultPage {...props} />)
 
-    expect(await screen.findByRole('heading', { name: '补货建议' })).toBeInTheDocument()
-    expect(screen.getByRole('group', { name: '补货建议概览' })).toHaveClass('summary-strip--metrics')
+    expect(await screen.findByRole('heading', { name: '补货队列' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: '补货队列概览' })).toHaveClass('summary-strip--metrics')
     expect(screen.getByRole('button', { name: /缺口任务数/ })).toBeInTheDocument()
     expect(screen.queryByText('每一行=客户+SKU+目标仓+到仓截止的一条缺口；不是单纯仓库数量。')).not.toBeInTheDocument()
     expect(screen.getByText('客户/SKU/目标仓级缺口')).toBeInTheDocument()
@@ -129,7 +129,7 @@ describe('ResultPage', () => {
 
     const { container } = render(<ResultPage data={data} onOpenTrend={vi.fn()} onOpenShipments={vi.fn()} />)
 
-    expect(await screen.findByRole('heading', { name: '补货建议' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '补货队列' })).toBeInTheDocument()
     expect(container.querySelector('.eyebrow')).not.toBeInTheDocument()
     const priorityTable = await screen.findByRole('table', { name: '补货优先级' })
     expect(within(priorityTable).getByRole('columnheader', { name: '建议生产时间' })).toBeInTheDocument()
@@ -147,6 +147,27 @@ describe('ResultPage', () => {
 
     expect(within(priorityTable).getByText('2026/05/01 开始安排')).toBeInTheDocument()
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('opens selected shortage details with the SKU timeline drilldown copy', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+      if (url.startsWith('/api/coverage/drill')) {
+        return jsonResponse({ allocations: [], alerts: [], replenishmentRequirements: [] })
+      }
+      return jsonResponse({ rows: [worklistRow] })
+    })
+    const user = userEvent.setup()
+
+    render(<ResultPage data={data} onOpenTrend={vi.fn()} onOpenShipments={vi.fn()} />)
+
+    const priorityTable = await screen.findByRole('table', { name: '补货优先级' })
+    await user.click(within(priorityTable).getByRole('row', { name: /塔斯汀.*土维艺起酥油/ }))
+
+    const detailPanel = await screen.findByRole('heading', { name: '安排建议：塔斯汀 / 土维艺起酥油' })
+    const panel = detailPanel.closest('section') as HTMLElement
+    expect(within(panel).getByRole('button', { name: 'SKU 时间线' })).toBeInTheDocument()
+    expect(within(panel).queryByRole('button', { name: '库存走势' })).not.toBeInTheDocument()
   })
 
   it('keeps deadline sorting independent from shortage quantity', async () => {

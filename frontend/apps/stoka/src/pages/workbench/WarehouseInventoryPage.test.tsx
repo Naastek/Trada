@@ -165,9 +165,10 @@ describe('WarehouseInventoryPage', () => {
 
     render(<WarehouseInventoryPage />)
 
+    expect(await screen.findByRole('heading', { name: '仓库产品池' })).toBeInTheDocument()
     await screen.findByRole('heading', { name: '仓库产品池风险' })
 
-    const summary = screen.getByLabelText('仓库库存风险汇总')
+    const summary = screen.getByLabelText('仓库产品池风险汇总')
     expect(within(summary).getByText('当前缺口池').closest('.coverage-summary-card')).toHaveClass('coverage-summary-card--critical')
     expect(within(summary).getByText('未来缺口池').closest('.coverage-summary-card')).toHaveClass('coverage-summary-card--warning')
     expect(within(summary).getByText('最早缺货日').closest('.coverage-summary-card')).toHaveClass('coverage-summary-card--critical')
@@ -192,6 +193,7 @@ describe('WarehouseInventoryPage', () => {
 
     render(<WarehouseInventoryPage />)
 
+    expect(await screen.findByRole('heading', { name: '仓库产品池' })).toBeInTheDocument()
     await screen.findByRole('heading', { name: '仓库产品池风险' })
     expect(screen.queryByRole('button', { name: '刷新' })).not.toBeInTheDocument()
     expect(screen.getByRole('status', { name: '数据同步状态' })).toHaveTextContent('已同步')
@@ -206,6 +208,25 @@ describe('WarehouseInventoryPage', () => {
     await user.click(within(screen.getByRole('group', { name: '预测窗口选项' })).getByRole('option', { name: '60 天' }))
     await waitFor(() => {
       expect(requests.some((url) => url.includes('horizonDays=60'))).toBe(true)
+    })
+  })
+
+  it('opens the SKU timeline from SKU detail rows when supplied by the workbench', async () => {
+    const user = userEvent.setup()
+    const onOpenTrend = vi.fn()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(overviewResponse))
+
+    render(<WarehouseInventoryPage onOpenTrend={onOpenTrend} />)
+
+    const skuPanel = (await screen.findByRole('heading', { name: 'SKU 明细追溯' })).closest('section') as HTMLElement
+    await user.click(within(skuPanel).getAllByRole('button', { name: '看 SKU 时间线' })[0])
+
+    expect(onOpenTrend).toHaveBeenCalledWith({
+      customerId: 'CUST-001',
+      warehouseId: 'WH-001',
+      productId: 'SKU-001',
+      from: expect.any(String),
+      to: '2026-09-07',
     })
   })
 })

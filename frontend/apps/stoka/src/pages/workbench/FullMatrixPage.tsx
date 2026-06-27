@@ -1065,10 +1065,10 @@ export function FullMatrixPage({
             ) : null}
             <PageActions>
               <Button icon={<ClipboardList size={15} />} onClick={() => onOpenShortage(cellContext(selected.row, selected.cell))}>
-                看补货建议
+                看补货队列
               </Button>
               <Button icon={<BarChart3 size={15} />} onClick={() => onOpenTrend(cellContext(selected.row, selected.cell))}>
-                看库存走势
+                看 SKU 时间线
               </Button>
             </PageActions>
           </Stack>
@@ -1105,7 +1105,7 @@ export function FullMatrixPage({
                   if (summaryContext) onOpenShortage(summaryContext.context)
                 }}
               >
-                看补货建议
+                看补货队列
               </Button>
               <Button
                 disabled={!summaryContext}
@@ -1114,7 +1114,7 @@ export function FullMatrixPage({
                   if (summaryContext) onOpenTrend(summaryContext.context)
                 }}
               >
-                看库存走势
+                看 SKU 时间线
               </Button>
               <Button
                 disabled={!summaryContext}

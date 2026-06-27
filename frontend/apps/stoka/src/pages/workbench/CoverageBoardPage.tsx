@@ -1,8 +1,7 @@
 import { useMemo, useState } from 'react'
-import { BarChart3, ClipboardList } from 'lucide-react'
 import { requestErrorMessage, requestJson } from '../../api/client'
 import { DrillDrawer } from '../../components/DrillDrawer'
-import { Button, DataSyncStatus, DataTable, Field, FormulaValue, MatrixTable, Page, PageActions, Panel, SegmentedControl, Stack, TextAction } from '../../components/Primitives'
+import { DataSyncStatus, DataTable, Field, FormulaValue, Page, Panel, SegmentedControl, Stack, TextAction } from '../../components/Primitives'
 import { EmptyState, ErrorState, Skeleton } from '../../components/states'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
 import { useApi } from '../../hooks/useApi'
@@ -52,8 +51,6 @@ type CoverageOverviewResponse = {
   rows: CoverageOverviewRow[]
 }
 
-type CoverageCardStatus = 'ok' | 'risk' | 'critical' | 'missing'
-
 type ShortageWorklistRow = CoverageContext & {
   id: string
   demandId: string
@@ -95,51 +92,16 @@ type DrillPayload = {
 type PeriodDetailPayload = Pick<DrillPayload, 'lens' | 'period' | 'demands' | 'allocations' | 'shortages' | 'replenishmentRequirements' | 'alerts'>
 
 type SummaryDrillMode = 'shortages' | 'requirements' | 'deadline' | 'coverage' | 'demands' | 'alerts'
+type CoveragePeriod = { key: string; label: string; start: string; end: string }
 
 const emptyOverview: CoverageOverviewResponse = { calculationRunId: null, periods: [], rows: [] }
 const emptyWorklist: ShortageWorklistResponse = { rows: [] }
-const COVERAGE_LEGEND_STATUSES: CoverageCardStatus[] = ['ok', 'risk', 'critical', 'missing']
 const SUPPLY_MATRIX_LENS: CoverageLens = 'warehouse_product'
 
 function addDays(date: string, days: number) {
   const parsed = new Date(`${date}T00:00:00.000Z`)
   parsed.setUTCDate(parsed.getUTCDate() + days)
   return parsed.toISOString().slice(0, 10)
-}
-
-function coverageCardStatus(status: CoverageCell['status']): CoverageCardStatus {
-  if (status === 'missing') return 'missing'
-  if (status === 'critical') return 'critical'
-  if (status === 'warning' || status === 'risk') return 'risk'
-  return 'ok'
-}
-
-function coverageCardStatusLabel(status: CoverageCardStatus) {
-  return {
-    ok: '没问题',
-    risk: '风险',
-    critical: '高风险',
-    missing: '断供',
-  }[status]
-}
-
-function coverageCardHeadline(cell: CoverageCell) {
-  const shortage = n(cell.shortageQtyTon)
-  if (cell.status === 'none') return { value: '-', unit: '', label: '无需求' }
-  if (shortage > 0) return { value: ton(shortage), unit: '吨', label: '缺口' }
-  return { value: Number(cell.coveragePercent).toFixed(1), unit: '%', label: '覆盖' }
-}
-
-function cellContext(row: CoverageOverviewRow, cell: CoverageCell): CoverageContext {
-  return {
-    customerId: cell.customerId ?? row.customerId ?? null,
-    warehouseId: cell.warehouseId ?? row.warehouseId ?? null,
-    productId: cell.productId ?? row.productId ?? null,
-    periodKey: cell.periodKey,
-    from: cell.periodStart,
-    to: cell.periodEnd,
-    rowKey: row.rowKey,
-  }
 }
 
 const summaryCopy: Record<SummaryDrillMode, { title: string; label: string; description: string }> = {
@@ -204,20 +166,14 @@ function summaryPeriodLabel(period: { key: string; label: string } | undefined) 
 export function CoverageBoardPage({
   planModel = DEFAULT_PLAN_MODEL,
   onOpenShortage,
-  onOpenTrend,
 }: {
   planModel?: PlanModel
   onOpenShortage: (context: CoverageContext) => void
-  onOpenTrend: (context: CoverageContext) => void
 }) {
   const [periodMode, setPeriodMode] = useState<'fixed' | 'custom'>('fixed')
   const [customFrom, setCustomFrom] = useState(todayLocalDate())
   const [customTo, setCustomTo] = useState(() => addDays(todayLocalDate(), 13))
-  const [selected, setSelected] = useState<{ row: CoverageOverviewRow; cell: CoverageCell } | null>(null)
-  const [drill, setDrill] = useState<DrillPayload | null>(null)
-  const [drillLoading, setDrillLoading] = useState(false)
-  const [drillError, setDrillError] = useState('')
-  const [summaryDrill, setSummaryDrill] = useState<{ mode: SummaryDrillMode; title: string } | null>(null)
+  const [summaryDrill, setSummaryDrill] = useState<{ mode: SummaryDrillMode; title: string; period: CoveragePeriod } | null>(null)
   const [periodDetail, setPeriodDetail] = useState<PeriodDetailPayload | null>(null)
   const [periodDetailLoading, setPeriodDetailLoading] = useState(false)
   const [periodDetailError, setPeriodDetailError] = useState('')
@@ -249,6 +205,40 @@ export function CoverageBoardPage({
     }), { required: 0, allocated: 0, shortage: 0, alerts: 0 })
   }, [overviewRows, summaryPeriod])
   const coveragePercent = totals.required > 0 ? Math.min((totals.allocated / totals.required) * 100, 999) : 0
+  const periodSummaries = useMemo(() => periods.map((period) => {
+    const cells = overviewRows.map((row) => row.cells[period.key]).filter(Boolean)
+    const periodTotals = cells.reduce((summary, cell) => ({
+      required: summary.required + n(cell.requiredQtyTon),
+      allocated: summary.allocated + n(cell.allocatedQtyTon),
+      shortage: summary.shortage + n(cell.shortageQtyTon),
+      alerts: summary.alerts + n(cell.openAlertCount),
+      shortageCombos: summary.shortageCombos + (n(cell.shortageQtyTon) > 0 ? 1 : 0),
+    }), { required: 0, allocated: 0, shortage: 0, alerts: 0, shortageCombos: 0 })
+    const periodCoveragePercent = periodTotals.required > 0
+      ? Math.min((periodTotals.allocated / periodTotals.required) * 100, 999)
+      : 0
+    const status = periodTotals.shortage > 0
+      ? '有缺口'
+      : periodTotals.alerts > 0
+        ? '有预警'
+        : periodTotals.required > 0 && periodCoveragePercent < 100
+          ? '待复核'
+          : periodTotals.required > 0
+            ? '已覆盖'
+            : '无需求'
+
+    return {
+      ...period,
+      range: displayDateRange(period.start, period.end),
+      required: periodTotals.required,
+      allocated: periodTotals.allocated,
+      shortage: periodTotals.shortage,
+      alerts: periodTotals.alerts,
+      shortageCombos: periodTotals.shortageCombos,
+      coveragePercent: periodCoveragePercent,
+      status,
+    }
+  }), [overviewRows, periods])
   const summaryLabel = summaryPeriodLabel(summaryPeriod)
   const summaryRangeLabel = summaryPeriod
     ? displayDateRange(summaryPeriod.start, summaryPeriod.end)
@@ -289,7 +279,7 @@ export function CoverageBoardPage({
     }
 
     if (totals.required > 0 && coveragePercent < 100) {
-      return `已覆盖 ${ton(totals.allocated)} / ${ton(totals.required)} 吨，请复核供货矩阵。`
+      return `已覆盖 ${ton(totals.allocated)} / ${ton(totals.required)} 吨，请切到矩阵复核具体 SKU。`
     }
 
     if (totals.required > 0) {
@@ -303,45 +293,17 @@ export function CoverageBoardPage({
     await Promise.all([reload(), reloadShortageWorklist()])
   })
 
-  async function openCell(row: CoverageOverviewRow, cell: CoverageCell) {
-    setSelected({ row, cell })
-    setSummaryDrill(null)
-    setPeriodDetail(null)
-    setPeriodDetailError('')
-    setDrill(null)
-    setDrillError('')
-    setDrillLoading(true)
-    const params = new URLSearchParams({
-      lens: SUPPLY_MATRIX_LENS,
-      rowKey: row.rowKey,
-      periodKey: cell.periodKey,
-      from: cell.periodStart,
-      to: cell.periodEnd,
-      planModel,
-    })
-    try {
-      setDrill(await requestJson<DrillPayload>(`/api/coverage/drill?${params}`))
-    } catch (nextError) {
-      setDrillError(requestErrorMessage(nextError, '覆盖明细加载失败'))
-    } finally {
-      setDrillLoading(false)
-    }
-  }
-
-  async function openPeriodDetail(mode: SummaryDrillMode) {
-    if (!summaryPeriod) return
-    setSelected(null)
-    setDrill(null)
-    setDrillError('')
-    setSummaryDrill({ mode, title: summaryCopy[mode].title })
+  async function openPeriodDetail(mode: SummaryDrillMode, period: CoveragePeriod | undefined = summaryPeriod) {
+    if (!period) return
+    setSummaryDrill({ mode, title: summaryCopy[mode].title, period })
     setPeriodDetail(null)
     setPeriodDetailError('')
     setPeriodDetailLoading(true)
     const params = new URLSearchParams({
       lens: SUPPLY_MATRIX_LENS,
-      periodKey: summaryPeriod.key,
-      from: summaryPeriod.start,
-      to: summaryPeriod.end,
+      periodKey: period.key,
+      from: period.start,
+      to: period.end,
       planModel,
     })
     try {
@@ -418,8 +380,8 @@ export function CoverageBoardPage({
 
   return (
     <Page
-      title="供货总览"
-      description="先看当前周期缺口、补货截止和预警，再下钻到客户、SKU、仓库和周期明细。"
+      title="总览"
+      description="全盘透视内的摘要视角，先看当前周期缺口、补货截止和预警，再下钻到客户、SKU、仓库和周期明细。"
       action={(
         <DataSyncStatus
           error={error || shortageError}
@@ -501,14 +463,14 @@ export function CoverageBoardPage({
                 { key: 'shortage', title: '需安排吨数', render: (row) => `${ton(row.shortageQtyTon)} 吨` },
                 { key: 'action', title: '动作', render: (row) => (
                   <TextAction onClick={() => onOpenShortage(row as unknown as ShortageWorklistRow)}>
-                    看补货建议
+                    看补货队列
                   </TextAction>
                 ) },
               ]}
             />
           ) : <EmptyState title="当前没有待补缺口" />}
         </Panel>
-        <Panel title="供货矩阵" hint="按港口大仓、SKU 和周期看库存池能否供上；客户留在筛选和明细里追溯">
+        <Panel title="周期摘要" hint="按周期汇总需求、覆盖、缺口和预警；逐 SKU 横向扫描请切到矩阵">
           <div className="coverage-controls">
             <SegmentedControl
               label="周期模式"
@@ -527,147 +489,33 @@ export function CoverageBoardPage({
             ) : null}
           </div>
 
-          {initialOverviewLoading ? <Skeleton label="供货总览加载中" /> : null}
+          {initialOverviewLoading ? <Skeleton label="总览加载中" /> : null}
           {error ? <ErrorState message={error} /> : null}
           {!loading && !error && !hasOverviewRows ? <EmptyState title="暂无覆盖数据" /> : null}
 
-          {hasOverviewRows ? (
-          <div className="full-matrix-board">
-            <div className="full-matrix-legend coverage-matrix-legend">
-              <span className="full-matrix-legend__items" role="img" aria-label="颜色说明">
-                {COVERAGE_LEGEND_STATUSES.map((status) => (
-                  <span key={status} className="full-matrix-legend__item">
-                    <i className={`full-matrix-legend__swatch full-matrix-legend__swatch--${status}`} aria-hidden="true" />
-                    {coverageCardStatusLabel(status)}
-                  </span>
-                ))}
-              </span>
-            </div>
-            <MatrixTable wrapClassName="coverage-table-wrap" tableClassName="coverage-overview-table coverage-overview-table--cards" ariaLabel="供货矩阵">
-              <thead>
-                <tr>
-                  <th>仓库 / SKU</th>
-                  {periods.map((period) => (
-                    <th key={period.key}>
-                      <strong>{displayDateRange(period.start, period.end)}</strong>
-                      <span>{period.key === 'custom' ? '自定义日期' : '固定周期'}</span>
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {overviewRows.map((row) => (
-                  <tr key={row.rowKey}>
-                    <th scope="row">
-                      <strong>{row.labelPrimary}</strong>
-                      <span>{row.labelSecondary}</span>
-                    </th>
-                    {periods.map((period) => {
-                      const cell = row.cells[period.key]
-                      if (!cell) return <td key={period.key} className="full-matrix-empty">-</td>
-                      const visibleStatus = coverageCardStatus(cell.status)
-                      const headline = coverageCardHeadline(cell)
-                      return (
-                        <td key={period.key}>
-                          <button
-                            className={`full-matrix-cell coverage-matrix-card full-matrix-cell--${visibleStatus}`}
-                            type="button"
-                            aria-label={[
-                              row.labelPrimary,
-                              row.labelSecondary,
-                              displayDateRange(cell.periodStart, cell.periodEnd),
-                              coverageCardStatusLabel(visibleStatus),
-                              `${headline.label} ${headline.value}${headline.unit ? ` ${headline.unit}` : ''}`,
-                              `需求 ${ton(cell.requiredQtyTon)} 吨`,
-                              `已覆盖 ${ton(cell.allocatedQtyTon)} 吨`,
-                              `预警 ${n(cell.openAlertCount)} 条`,
-                            ].join(' · ')}
-                            disabled={cell.status === 'none'}
-                            onClick={() => void openCell(row, cell)}
-                          >
-                            <span className="full-matrix-cell__headline">
-                              <strong className={headline.value === '-' ? 'full-matrix-cell__value full-matrix-cell__value--empty' : 'full-matrix-cell__value'}>
-                                <FormulaValue label={headline.label} formula={headline.label === '覆盖' ? coverageFormula.cardCoverage : coverageFormula.cardShortage}>
-                                  {headline.value}
-                                  {headline.unit ? <span className="full-matrix-cell__unit">{headline.unit}</span> : null}
-                                </FormulaValue>
-                              </strong>
-                              <span className="full-matrix-cell__label">{headline.label}</span>
-                            </span>
-                            <span className="full-matrix-cell__rows">
-                              <span className="full-matrix-cell__row"><span>需求</span><FormulaValue label="需求" formula={coverageFormula.demand}><span>{ton(cell.requiredQtyTon)}</span></FormulaValue></span>
-                              <span className="full-matrix-cell__row"><span>已供</span><FormulaValue label="已覆盖" formula="已覆盖 = 当前可用库存与可用船期按需求顺序分配后的吨数。"><span>{ton(cell.allocatedQtyTon)}</span></FormulaValue></span>
-                              <span className="full-matrix-cell__row">
-                                <span>预警</span>
-                                <FormulaValue label="预警" formula={coverageFormula.alerts} className={n(cell.openAlertCount) > 0 ? 'full-matrix-cell__num--neg' : undefined}>
-                                  <span>{n(cell.openAlertCount)}</span>
-                                </FormulaValue>
-                              </span>
-                            </span>
-                          </button>
-                        </td>
-                      )
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </MatrixTable>
-          </div>
+          {periodSummaries.length > 0 ? (
+            <DataTable
+              ariaLabel="周期摘要"
+              rows={periodSummaries as unknown as Record<string, unknown>[]}
+              empty="暂无周期摘要"
+              columns={[
+                { key: 'period', title: '周期', render: (row) => <strong>{String(row.label)} · {String(row.range)}</strong> },
+                { key: 'status', title: '状态', render: (row) => String(row.status) },
+                { key: 'coverage', title: '覆盖率', render: (row) => `${n(row.coveragePercent).toFixed(1)}%` },
+                { key: 'shortage', title: '待安排', render: (row) => `${ton(row.shortage)} 吨` },
+                { key: 'demand', title: '需求', render: (row) => `${ton(row.required)} 吨` },
+                { key: 'alerts', title: '预警', render: (row) => `${n(row.alerts)} 条` },
+                { key: 'action', title: '动作', render: (row) => (
+                  <TextAction onClick={() => void openPeriodDetail('coverage', row as unknown as CoveragePeriod)}>
+                    看周期明细
+                  </TextAction>
+                ) },
+              ]}
+            />
           ) : null}
         </Panel>
       </Stack>
 
-      <DrillDrawer
-        open={Boolean(selected)}
-        title={selected ? `${selected.row.labelPrimary} / ${displayDateRange(selected.cell.periodStart, selected.cell.periodEnd)}` : '供货明细'}
-        onClose={() => {
-          setSelected(null)
-          setDrill(null)
-          setDrillError('')
-          setDrillLoading(false)
-        }}
-      >
-        {selected ? (
-          <Stack>
-            <div className="drawer-metrics">
-              <div><span>应供量</span><strong>{ton(selected.cell.requiredQtyTon)} 吨</strong></div>
-              <div><span>已覆盖</span><strong>{ton(selected.cell.allocatedQtyTon)} 吨</strong></div>
-              <div><span>需补货</span><strong>{ton(selected.cell.shortageQtyTon)} 吨</strong></div>
-              <div><span>到仓截止</span><strong>{selected.cell.periodEnd}</strong></div>
-              <div><span>未处理预警</span><strong>{selected.cell.openAlertCount}</strong></div>
-            </div>
-            <PageActions>
-              <Button icon={<ClipboardList size={15} />} onClick={() => onOpenShortage(cellContext(selected.row, selected.cell))}>
-                补货建议
-              </Button>
-              <Button icon={<BarChart3 size={15} />} onClick={() => onOpenTrend(cellContext(selected.row, selected.cell))}>
-                库存走势
-              </Button>
-            </PageActions>
-            {drillLoading ? <Skeleton label="明细链路加载中" /> : null}
-            {drillError ? <ErrorState message={drillError} /> : null}
-            {drill ? (
-              <>
-                <Panel title="需求明细" hint={`${drill.demands.length} 条`}>
-                  {renderDemandTable(drill.demands)}
-                </Panel>
-                <Panel title="缺口明细" hint={`${drill.shortages.length} 条`}>
-                  {renderShortageTable(drill.shortages)}
-                </Panel>
-                <Panel title="已覆盖来源" hint={`${drill.allocations.length} 条`}>
-                  {renderAllocationTable(drill.allocations)}
-                </Panel>
-                <Panel title="预警明细" hint={`${drill.alerts.length} 条`}>
-                  {renderAlertTable(drill.alerts)}
-                </Panel>
-                <Panel title="仓库补货基准" hint={`${drill.replenishmentRequirements.length} 条`}>
-                  {renderRequirementTable(drill.replenishmentRequirements)}
-                </Panel>
-              </>
-            ) : null}
-          </Stack>
-        ) : null}
-      </DrillDrawer>
       <DrillDrawer
         open={Boolean(summaryDrill)}
         title={summaryDrill?.title ?? '周期明细'}
@@ -682,7 +530,7 @@ export function CoverageBoardPage({
           <Stack>
             <div className="summary-drill-note">
               <strong>{summaryDrill.title}</strong>
-              <span>{summaryPeriod ? `${summaryPeriod.label}：${summaryPeriod.start} 至 ${summaryPeriod.end}` : '当前周期'}</span>
+              <span>{`${summaryDrill.period.label}：${summaryDrill.period.start} 至 ${summaryDrill.period.end}`}</span>
               <p>{summaryCopy[summaryDrill.mode].description}</p>
             </div>
             {periodDetailLoading ? <Skeleton label="周期明细加载中" /> : null}

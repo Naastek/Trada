@@ -70,6 +70,7 @@ describe('InventoryTimelinePage', () => {
       />,
     )
 
+    expect(await screen.findByRole('heading', { name: 'SKU 时间线' })).toBeInTheDocument()
     await waitFor(() => {
       expect(requests.some((url) => url.includes('from=2026-05-04') && url.includes('to=2026-05-10'))).toBe(true)
     })
@@ -122,6 +123,29 @@ describe('InventoryTimelinePage', () => {
       expect(fetchMock).toHaveBeenCalledTimes(2)
       expect(screen.getByRole('status', { name: '数据同步状态' })).toHaveTextContent('已同步')
     })
+  })
+
+  it('keeps rendering an empty timeline when the trend response omits points', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({
+      productId: 'SKU-001',
+      customerId: null,
+      warehouseId: 'WH-001',
+      from: '2026-06-01',
+      to: '2026-06-08',
+      openingInventoryQtyTon: '100.000',
+      openingInventoryWarning: null,
+    }))
+
+    render(
+      <InventoryTimelinePage
+        data={data}
+        initialContext={{ warehouseId: 'WH-001', productId: 'SKU-001', from: '2026-06-01', to: '2026-06-08' }}
+      />,
+    )
+
+    expect(await screen.findByRole('heading', { name: 'SKU 时间线' })).toBeInTheDocument()
+    expect(screen.getByLabelText('库存时间线交互图')).toBeInTheDocument()
+    expect(screen.getByRole('table', { name: '库存变更总表' })).toBeInTheDocument()
   })
 
   it('shows a large inventory change table and aggregates it by week', async () => {
@@ -293,7 +317,7 @@ describe('InventoryTrendChartInteraction', () => {
       />,
     )
 
-    await screen.findByRole('img', { name: '库存走势交互图' })
+    await screen.findByRole('img', { name: '库存时间线交互图' })
 
     const ticks = screen.getAllByTestId(/trend-axis-tick-/)
     expect(ticks).toHaveLength(6)
