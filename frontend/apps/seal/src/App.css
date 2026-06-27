@@ -180,6 +180,20 @@ button {
   padding: 18px;
 }
 
+@media (min-width: 1024px) {
+  .app-shell,
+  .app-shell--sidebar-collapsed {
+    min-height: 0;
+  }
+
+  .sidebar {
+    height: 100dvh;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
 .workspace-header {
   display: flex;
   align-items: flex-start;

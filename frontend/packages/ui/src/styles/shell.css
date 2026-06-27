@@ -388,7 +388,8 @@
     overscroll-behavior: contain;
   }
 
-  .main-area {
+  .main-area,
+  .main-content {
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;

@@ -264,16 +264,18 @@ describe('FullMatrixPage', () => {
   it('keeps the desktop shell fixed while the main content owns scrolling', () => {
     const shellRule = appCssRuleContaining('.app-shell', 'height: 100dvh;')
     const sidebarRule = appCssRuleContaining('.sidebar', 'height: 100dvh;')
-    const mainAreaRule = appCssRuleContaining('.main-area', 'overflow-y: auto;')
+    const mainScrollRule = appCssRuleContaining('.main-content', 'overflow-y: auto;')
 
     expect(shellRule).toContain('height: 100dvh;')
     expect(shellRule).toContain('overflow: hidden;')
     expect(sidebarRule).toContain('height: 100dvh;')
     expect(sidebarRule).toContain('overflow-y: auto;')
     expect(sidebarRule).toContain('overscroll-behavior: contain;')
-    expect(mainAreaRule).toContain('min-height: 0;')
-    expect(mainAreaRule).toContain('overflow-y: auto;')
-    expect(mainAreaRule).toContain('overscroll-behavior: contain;')
+    expect(appStyles).toContain('.main-area,\n  .main-content {')
+    expect(mainScrollRule).toContain('.main-content')
+    expect(mainScrollRule).toContain('min-height: 0;')
+    expect(mainScrollRule).toContain('overflow-y: auto;')
+    expect(mainScrollRule).toContain('overscroll-behavior: contain;')
   })
 
   it('keeps period status chips centered inside their background pills', () => {
