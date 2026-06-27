@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -261,6 +261,34 @@ describe('Seal workspace', () => {
     expect(await screen.findByRole('heading', { name: 'PassAuth 登录' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '使用 PassAuth 登录' })).toHaveAttribute('href', '/trada/login?next=/trada/seal/')
     expect(screen.queryByRole('heading', { name: 'Seal 无法打开' })).not.toBeInTheDocument()
+  })
+
+  it('locks cached Seal pages after 1 hour idle and blocks page actions', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+
+    try {
+      render(<App />)
+
+      expect(await screen.findByRole('heading', { name: '工作台' })).toBeInTheDocument()
+
+      act(() => {
+        vi.advanceTimersByTime(60 * 60 * 1000)
+      })
+
+      const dialog = await screen.findByRole('dialog', { name: '登录已过期' })
+      expect(dialog).toHaveTextContent('超过 1 小时没有操作，账号已自动退出')
+      expect(within(dialog).getByRole('link', { name: '重新登录' })).toHaveAttribute(
+        'href',
+        '/trada/login?next=/trada/seal/',
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: '草稿箱' }))
+
+      expect(screen.getByRole('heading', { name: '工作台' })).toBeInTheDocument()
+      expect(screen.queryByRole('heading', { name: '草稿箱' })).not.toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('keeps module access failures on the Seal blocked page', async () => {

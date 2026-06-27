@@ -3,7 +3,7 @@ import '@testing-library/jest-dom/vitest'
 
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TRADA_LOGIN_PATH, TRADA_PUBLIC_ROOT_PATH } from '@trada/shared/runtimeTopology'
@@ -628,6 +628,39 @@ describe('PassAuth UI', () => {
     await user.click(screen.getByRole('button', { name: /我的账号/i }))
     expect(screen.getByRole('heading', { name: /我的账号/i })).toBeInTheDocument()
     expect(screen.queryByRole('table', { name: /^账号$/i })).not.toBeInTheDocument()
+  })
+
+  it('locks the cached PassAuth workspace after 1 hour idle and blocks page actions', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+
+    try {
+      const fetchMock = mockFetchForAdmin()
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+
+      render(<App />)
+
+      expect(await screen.findByRole('heading', { name: /我的账号/i })).toBeInTheDocument()
+      expect(screen.queryByRole('dialog', { name: '登录已过期' })).not.toBeInTheDocument()
+
+      act(() => {
+        vi.advanceTimersByTime(60 * 60 * 1000)
+      })
+
+      const dialog = await screen.findByRole('dialog', { name: '登录已过期' })
+      expect(dialog).toHaveTextContent('超过 1 小时没有操作，账号已自动退出')
+      expect(within(dialog).getByRole('link', { name: '重新登录' })).toHaveAttribute(
+        'href',
+        '/trada/login?next=/trada/passauth/',
+      )
+
+      await user.click(screen.getByRole('button', { name: /权限管理/i }))
+
+      expect(screen.getByRole('heading', { name: /我的账号/i })).toBeInTheDocument()
+      expect(screen.queryByRole('heading', { name: /权限管理/i })).not.toBeInTheDocument()
+      expect(fetchMock).not.toHaveBeenCalledWith('/api/passauth/accounts', expect.anything())
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('keeps the login panel centered without reserving a top offset', () => {

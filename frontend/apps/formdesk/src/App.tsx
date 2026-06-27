@@ -29,9 +29,14 @@ import {
   isTradaThemeMode,
   type ThemeMode,
 } from '@trada/ui/theme'
-import { Button, ButtonLink, IconButton } from '@trada/ui/controls'
+import { Button, IconButton } from '@trada/ui/controls'
 import { AppSwitchMenu, PermissionDebugFloatingNotice as PermissionDebugNotice, SidebarCollapseButton, ThemeChoiceGroup } from '@trada/ui/shell'
-import { AccessDeniedScreen as SharedAccessDeniedScreen, PassAuthRedirectScreen as SharedPassAuthRedirectScreen } from '@trada/ui/authScreens'
+import {
+  AccessDeniedScreen as SharedAccessDeniedScreen,
+  PassAuthRedirectScreen as SharedPassAuthRedirectScreen,
+  SessionExpiredDialog,
+} from '@trada/ui/authScreens'
+import { useIdleSessionGuard } from '@trada/ui/sessionGuard'
 
 import { recognizeDraftFromRawInput } from '../shared/autoFill'
 import {
@@ -3881,9 +3886,6 @@ function PermissionDebugFloatingNotice({
   )
 }
 
-const SESSION_KEEPALIVE_INTERVAL_MS = 5 * 60 * 1000
-const SESSION_ACTIVITY_EVENTS: Array<keyof WindowEventMap> = ['pointerdown', 'keydown', 'wheel', 'touchstart']
-
 /**
  * 会话守卫：
  * - 用户在页面上有真实操作（点击、键盘、滚动、触摸）时，定期向服务端发心跳，
@@ -3891,47 +3893,10 @@ const SESSION_ACTIVITY_EVENTS: Array<keyof WindowEventMap> = ['pointerdown', 'ke
  * - 任何请求返回 401（notifySessionExpired 派发 SESSION_EXPIRED_EVENT）即标记会话过期。
  */
 function useSessionGuard() {
-  const [sessionExpired, setSessionExpired] = useState(false)
-
-  useEffect(() => {
-    function markExpired() {
-      setSessionExpired(true)
-    }
-
-    window.addEventListener(SESSION_EXPIRED_EVENT, markExpired)
-    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, markExpired)
-  }, [])
-
-  useEffect(() => {
-    let lastActivityAt = Date.now()
-    let lastKeepAliveAt = Date.now()
-
-    function markActivity() {
-      lastActivityAt = Date.now()
-    }
-
-    for (const eventName of SESSION_ACTIVITY_EVENTS) {
-      window.addEventListener(eventName, markActivity, { passive: true })
-    }
-
-    const timer = window.setInterval(() => {
-      if (lastActivityAt <= lastKeepAliveAt) {
-        return
-      }
-
-      lastKeepAliveAt = Date.now()
-      void requestJson('/api/me').catch(() => undefined)
-    }, SESSION_KEEPALIVE_INTERVAL_MS)
-
-    return () => {
-      window.clearInterval(timer)
-      for (const eventName of SESSION_ACTIVITY_EVENTS) {
-        window.removeEventListener(eventName, markActivity)
-      }
-    }
-  }, [])
-
-  return sessionExpired
+  return useIdleSessionGuard({
+    keepAlive: () => requestJson('/api/me'),
+    sessionExpiredEventName: SESSION_EXPIRED_EVENT,
+  })
 }
 
 export default function App() {
@@ -4210,22 +4175,10 @@ export default function App() {
         </ContentRefreshTransition>
       </main>
       {toast ? <div className={`toast toast--${toast.tone}`}>{toast.text}</div> : null}
-      {sessionExpired ? (
-        <div className="session-expired-backdrop trada-motion-backdrop" role="presentation">
-          <section
-            className="session-expired-modal trada-motion-surface trada-motion-surface--dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-label="登录已过期"
-          >
-            <h2>登录已过期</h2>
-            <p className="summary-copy">超过 30 分钟没有操作，账号已自动退出。请重新登录后继续使用。</p>
-            <div className="form-actions">
-              <ButtonLink variant="primary" href={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.formdesk}`}>重新登录</ButtonLink>
-            </div>
-          </section>
-        </div>
-      ) : null}
+      <SessionExpiredDialog
+        open={sessionExpired}
+        loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.formdesk}`}
+      />
     </div>
   )
 }

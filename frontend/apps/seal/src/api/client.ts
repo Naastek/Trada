@@ -4,6 +4,8 @@ import { sealDesignApprovalProofUrl, sealDesignAssetImageUrl, sealDesignPdfUrl }
 
 const apiBasePath = (import.meta.env.VITE_API_BASE_PATH?.replace(/\/$/, '') || TRADA_API_BASE_PATHS.seal)
 
+export const SESSION_EXPIRED_EVENT = 'seal:session-expired'
+
 function apiUrl(path: string): string {
   if (path.startsWith(apiBasePath)) {
     return path
@@ -16,8 +18,20 @@ function apiUrl(path: string): string {
   return path.startsWith('/api') ? `${apiBasePath}${path.slice('/api'.length)}` : path
 }
 
-async function parseJsonResponse<T>(response: Response): Promise<T> {
+function notifySessionExpired(path: string) {
+  if (path.includes('/auth/logout')) {
+    return
+  }
+
+  window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
+}
+
+async function parseJsonResponse<T>(response: Response, path: string): Promise<T> {
   if (!response.ok) {
+    if (response.status === 401) {
+      notifySessionExpired(path)
+    }
+
     let message = '请求失败'
     try {
       const body = (await response.json()) as { message?: string }
@@ -40,6 +54,7 @@ export async function requestJson<T>(path: string, init?: RequestInit): Promise<
         ...init?.headers,
       },
     }),
+    path,
   )
 }
 
@@ -110,6 +125,10 @@ export async function previewContractPdf(file: File) {
     body: formData,
   })
   if (!response.ok) {
+    if (response.status === 401) {
+      notifySessionExpired('/api/pdf-preview')
+    }
+
     let message = 'PDF 预览生成失败'
     try {
       const body = (await response.json()) as { message?: string }

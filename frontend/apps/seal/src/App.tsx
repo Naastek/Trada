@@ -30,9 +30,14 @@ import {
 } from 'lucide-react'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
-import { AccessDeniedScreen as SharedAccessDeniedScreen, PassAuthRedirectScreen as SharedPassAuthRedirectScreen } from '@trada/ui/authScreens'
+import {
+  AccessDeniedScreen as SharedAccessDeniedScreen,
+  PassAuthRedirectScreen as SharedPassAuthRedirectScreen,
+  SessionExpiredDialog,
+} from '@trada/ui/authScreens'
 import { Button, IconButton, TextAction, TextActionLink } from '@trada/ui/controls'
 import { AppSwitchMenu, SidebarCollapseButton } from '@trada/ui/shell'
+import { useIdleSessionGuard } from '@trada/ui/sessionGuard'
 
 import {
   caseApprovalProofUrl,
@@ -50,6 +55,7 @@ import {
   revokePassAuthSession,
   sealedPdfUrl,
   saveLayers,
+  SESSION_EXPIRED_EVENT,
   updateCaseInfo,
   updateAssetFolder,
   updateAsset,
@@ -406,6 +412,11 @@ export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const localDraftFilesRef = useRef(localDraftFiles)
+  const sessionExpired = useIdleSessionGuard({
+    enabled: Boolean(bootstrap),
+    keepAlive: fetchBootstrap,
+    sessionExpiredEventName: SESSION_EXPIRED_EVENT,
+  })
 
   const cases = useMemo(() => bootstrap?.cases ?? [], [bootstrap?.cases])
   const draftCases = useMemo(() => cases.filter((record) => record.status !== 'archived'), [cases])
@@ -1994,6 +2005,10 @@ export default function App() {
           </div>
         ) : null}
       </main>
+      <SessionExpiredDialog
+        open={sessionExpired}
+        loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.seal}`}
+      />
     </div>
   )
 }

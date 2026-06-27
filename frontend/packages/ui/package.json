@@ -61,6 +61,10 @@
       "types": "./src/authScreens.tsx",
       "default": "./src/authScreens.tsx"
     },
+    "./sessionGuard": {
+      "types": "./src/sessionGuard.ts",
+      "default": "./src/sessionGuard.ts"
+    },
     "./motion": {
       "types": "./src/motion.tsx",
       "default": "./src/motion.tsx"

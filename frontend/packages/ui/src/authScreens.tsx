@@ -1,6 +1,8 @@
 import { useEffect } from 'react'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { ButtonLink } from './controls'
+import { MotionSurface } from './motion'
+import { ModalActions } from './surfaces'
 
 export type TradaModule = 'formdesk' | 'stoka' | 'seal'
 
@@ -34,6 +36,8 @@ function passAuthLoginUrl(module: TradaModule): string {
 
   return origin ? `${origin}${loginPath}` : loginPath
 }
+
+export const SESSION_EXPIRED_MESSAGE = '超过 1 小时没有操作，账号已自动退出。请重新登录后继续使用。'
 
 /** PassAuth 统一登录跳转屏，两个 app 共用（仅 eyebrow 文案和当前模块不同）。 */
 export function PassAuthRedirectScreen({
@@ -86,5 +90,48 @@ export function AccessDeniedScreen({
         <ButtonLink href={TRADA_DEPLOY_BASE_PATHS.passauth}>打开 PassAuth</ButtonLink>
       </section>
     </main>
+  )
+}
+
+export function SessionExpiredDialog({
+  open,
+  loginHref,
+  message = SESSION_EXPIRED_MESSAGE,
+}: {
+  open: boolean
+  loginHref: string
+  message?: string
+}) {
+  if (!open) {
+    return null
+  }
+
+  return (
+    <div
+      className="modal-backdrop session-expired-backdrop trada-motion-backdrop"
+      data-session-expired-allow="true"
+      role="presentation"
+    >
+      <MotionSurface
+        as="section"
+        className="modal-panel session-expired-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="登录已过期"
+        variant="dialog"
+      >
+        <div className="modal-heading">
+          <div className="modal-heading__title">
+            <h2>登录已过期</h2>
+          </div>
+        </div>
+        <p className="summary-copy">{message}</p>
+        <ModalActions align="center">
+          <ButtonLink variant="primary" href={loginHref}>
+            重新登录
+          </ButtonLink>
+        </ModalActions>
+      </MotionSurface>
+    </div>
   )
 }

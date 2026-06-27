@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -542,7 +542,8 @@ describe('App', () => {
   })
 
   it('renders generic FormDesk action controls through shared control components', () => {
-    expect(appSource).toContain("import { Button, ButtonLink, IconButton } from '@trada/ui/controls'")
+    expect(appSource).toContain("import { Button, IconButton } from '@trada/ui/controls'")
+    expect(appSource).toContain('SessionExpiredDialog')
     expect(documentPreviewSource).toContain("import { Button } from '@trada/ui/controls'")
 
     for (const [fileName, source] of [
@@ -579,6 +580,31 @@ describe('App', () => {
     const dialog = await screen.findByRole('dialog', { name: '登录已过期' })
     expect(within(dialog).getByText('登录已过期')).toBeInTheDocument()
     expect(within(dialog).getByRole('link', { name: '重新登录' })).toHaveAttribute('href', '/trada/login?next=/trada/formdesk/')
+  })
+
+  it('locks cached FormDesk pages after 1 hour idle and blocks page actions', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+
+    try {
+      render(<App />)
+      expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
+
+      act(() => {
+        vi.advanceTimersByTime(60 * 60 * 1000)
+      })
+
+      const dialog = await screen.findByRole('dialog', { name: '登录已过期' })
+      expect(dialog).toHaveTextContent('超过 1 小时没有操作，账号已自动退出')
+
+      const requestCountBeforeClick = vi.mocked(fetch).mock.calls.length
+      fireEvent.click(screen.getByRole('button', { name: '客户' }))
+
+      expect(screen.getByRole('heading', { name: '制单台' })).toBeInTheDocument()
+      expect(screen.queryByRole('heading', { name: '客户' })).not.toBeInTheDocument()
+      expect(vi.mocked(fetch).mock.calls).toHaveLength(requestCountBeforeClick)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('keeps the shared session alive only after user activity', async () => {

@@ -169,6 +169,16 @@ interface ApiErrorBody {
   message?: string
 }
 
+export const SESSION_EXPIRED_EVENT = 'passauth:session-expired'
+
+function notifySessionExpired(path: string) {
+  if (path.includes('/auth/logout')) {
+    return
+  }
+
+  window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
+}
+
 function defaultApiBasePath(): string {
   return TRADA_API_BASE_PATHS.passauth
 }
@@ -192,6 +202,10 @@ async function requestJson<T>(path: string, options: RequestInit = {}): Promise<
   })
 
   if (!response.ok) {
+    if (response.status === 401) {
+      notifySessionExpired(path)
+    }
+
     let body: ApiErrorBody = {}
 
     try {

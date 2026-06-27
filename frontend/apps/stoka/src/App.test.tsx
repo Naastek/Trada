@@ -1769,8 +1769,45 @@ describe('App account management', () => {
     })
 
     const dialog = await screen.findByRole('dialog', { name: '登录已过期' })
-    expect(dialog).toHaveTextContent('超过 30 分钟没有操作，账号已自动退出')
+    expect(dialog).toHaveTextContent('超过 1 小时没有操作，账号已自动退出')
     expect(within(dialog).getByRole('link', { name: '重新登录' })).toHaveAttribute('href', '/trada/login?next=/trada/stoka/')
+  })
+
+  it('locks cached Stoka pages after 1 hour idle and blocks page actions', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+
+    try {
+      window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'coverage_board')
+      const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+        const url = String(input)
+
+        if (url === '/api/me') {
+          return jsonResponse({ user: adminUser })
+        }
+
+        return rowsResponse()
+      })
+
+      render(<App />)
+
+      expect(await screen.findByRole('heading', { name: '供货总览' })).toBeInTheDocument()
+
+      act(() => {
+        vi.advanceTimersByTime(60 * 60 * 1000)
+      })
+
+      const dialog = await screen.findByRole('dialog', { name: '登录已过期' })
+      expect(dialog).toHaveTextContent('超过 1 小时没有操作，账号已自动退出')
+
+      const requestCountBeforeClick = fetchMock.mock.calls.length
+      fireEvent.click(screen.getByRole('button', { name: '仓库库存' }))
+
+      expect(screen.getByRole('heading', { name: '供货总览' })).toBeInTheDocument()
+      expect(screen.queryByRole('heading', { name: '仓库库存' })).not.toBeInTheDocument()
+      expect(fetchMock.mock.calls).toHaveLength(requestCountBeforeClick)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('keeps supply analysis views in the workbench without embedding calculation history in the supply overview', async () => {

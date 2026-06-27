@@ -13,8 +13,8 @@ import { STOKA_TOAST_EVENT, type ToastEventDetail } from './components/toastEven
 import { useToast } from './hooks/useToast'
 import { PlanModelSelector } from './components/PlanModelSelector'
 import { ContentRefreshTransition } from './components/ContentRefreshTransition'
-import { Modal, ModalActions } from '@trada/ui/surfaces'
-import { ButtonLink, IconButton } from '@trada/ui/controls'
+import { IconButton } from '@trada/ui/controls'
+import { SessionExpiredDialog } from '@trada/ui/authScreens'
 import { AppSwitchMenu, PermissionDebugFloatingNotice as PermissionDebugNotice, SidebarCollapseButton } from '@trada/ui/shell'
 import { DEFAULT_PLAN_MODEL, normalizePlanModel, type PlanModel } from './planModel'
 
@@ -504,18 +504,10 @@ export function AppShell({
         ) : null}
       </main>
       <ToastContainer toasts={toasts} />
-      <Modal
-        className="session-expired-modal"
-        hideCloseButton
-        onClose={() => undefined}
+      <SessionExpiredDialog
         open={sessionExpired}
-        title="登录已过期"
-      >
-        <p className="summary-copy">超过 30 分钟没有操作，账号已自动退出。请重新登录后继续使用。</p>
-        <ModalActions align="center">
-          <ButtonLink href={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.stoka}`} variant="primary">重新登录</ButtonLink>
-        </ModalActions>
-      </Modal>
+        loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.stoka}`}
+      />
     </div>
   )
 }

@@ -11,18 +11,20 @@ import {
   X,
 } from 'lucide-react'
 import type { ModuleKey } from '@trada/shared/moduleAccess'
-import { TRADA_DEPLOY_BASE_PATHS } from '@trada/shared/runtimeTopology'
+import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { Button, IconButton } from '@trada/ui/controls'
 import { ContentRefreshTransition } from '@trada/ui/motion'
 import { AppSwitchMenu, SidebarCollapseButton, ThemeChoiceGroup } from '@trada/ui/shell'
+import { SessionExpiredDialog } from '@trada/ui/authScreens'
+import { useIdleSessionGuard } from '@trada/ui/sessionGuard'
 import {
   DEFAULT_THEME_MODE,
   isTradaThemeMode,
   type ThemeMode,
 } from '@trada/ui/theme'
 
-import { getCurrentAccount, logout, type CurrentAccount } from './api'
+import { getCurrentAccount, logout, SESSION_EXPIRED_EVENT, type CurrentAccount } from './api'
 import { ChangeOwnPasswordPanel } from './components/ChangeOwnPasswordPanel'
 import { ToastContainer } from './components/Toast'
 import { PASSAUTH_TOAST_EVENT, type ToastEventDetail } from './components/toastEvents'
@@ -319,6 +321,16 @@ function PassAuthWorkspace({ account, onAccountChange, onLogout, onPasswordChang
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => readStoredThemeMode(account))
   const { toasts, pushToast } = useToast()
+  const sessionExpired = useIdleSessionGuard({
+    keepAlive: async () => {
+      const response = await getCurrentAccount()
+
+      if (!response.account) {
+        window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
+      }
+    },
+    sessionExpiredEventName: SESSION_EXPIRED_EVENT,
+  })
   const activeViewLabel = view === 'permissions' ? '权限管理' : view === 'permission-debug' ? '权限调试' : '我的账号'
 
   useEffect(() => {
@@ -455,6 +467,10 @@ function PassAuthWorkspace({ account, onAccountChange, onLogout, onPasswordChang
         </ContentRefreshTransition>
       </main>
       <ToastContainer toasts={toasts} />
+      <SessionExpiredDialog
+        open={sessionExpired}
+        loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.passauth}`}
+      />
     </div>
   )
 }
