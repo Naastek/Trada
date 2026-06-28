@@ -3,7 +3,7 @@ import { ArrowLeft } from 'lucide-react'
 import { requestJson } from '../../api/client'
 import { AppData } from '../../types'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
-import { activeProducts, activeWarehouses, displayDate, n, productName, todayLocalDate, ton, warehouseName } from '../../utils/format'
+import { activeCustomers, activeProducts, activeWarehouses, displayDate, n, productName, todayLocalDate, ton, warehouseName } from '../../utils/format'
 import { Button, DataSyncStatus, DataTable, Field, FilterGrid, Message, Page, PageActions, Panel, SegmentedControl, SelectField, Stack, StatGrid } from '../../components/Primitives'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
 import type { CoverageContext } from '../workbench/CoverageBoardPage'
@@ -16,6 +16,26 @@ type TrendPoint = {
   customerOrderQtyTon: string
   inboundQtyTon: string
   inventoryBalanceQtyTon: string
+  netChangeQtyTon?: string
+  inboundShipments?: TrendShipmentContributor[]
+  customerOrders?: TrendCustomerOrderContributor[]
+}
+
+type TrendShipmentContributor = {
+  id?: string
+  shipmentCode: string
+  qtyTon: string
+  inboundDate?: string
+  status?: string
+}
+
+type TrendCustomerOrderContributor = {
+  id?: string
+  customerId: string
+  customerName: string
+  qtyTon: string
+  outboundDate?: string
+  status?: string
 }
 
 type TrendTableMode = 'day' | 'week'
@@ -57,7 +77,13 @@ type TrendResponse = {
 function normalizeTrendResponse(response: TrendResponse): TrendResponse {
   return {
     ...response,
-    points: Array.isArray(response.points) ? response.points : [],
+    points: Array.isArray(response.points)
+      ? response.points.map((point) => ({
+          ...point,
+          inboundShipments: Array.isArray(point.inboundShipments) ? point.inboundShipments : [],
+          customerOrders: Array.isArray(point.customerOrders) ? point.customerOrders : [],
+        }))
+      : [],
   }
 }
 
@@ -70,6 +96,22 @@ const series = [
 
 const demandSeries = series.filter((item) => item.key !== 'inventoryBalanceQtyTon')
 const balanceSeries = series.find((item) => item.key === 'inventoryBalanceQtyTon') ?? series[3]
+
+function isPlanSeriesKey(key: string) {
+  return key === 'plannedQtyTon' || key === 'bufferedPlannedQtyTon'
+}
+
+function shouldShowPlanSeries(date: string, today: string) {
+  return date >= today
+}
+
+function visibleDemandSeriesForPoint(point: TrendPoint, today: string) {
+  return demandSeries.filter((item) => !isPlanSeriesKey(item.key) || shouldShowPlanSeries(point.date, today))
+}
+
+function visibleSeriesForPoint(point: TrendPoint, today: string) {
+  return series.filter((item) => !isPlanSeriesKey(item.key) || shouldShowPlanSeries(point.date, today))
+}
 
 const CHART = {
   width: 900,
@@ -240,10 +282,14 @@ export function InventoryTimelinePage({
   onBackToWorkbench?: () => void
 }) {
   const defaultProductId = initialContext.productId ?? data.products.find((row) => row.status === 'active')?.id ?? ''
+  const today = todayLocalDate()
+  const defaultFrom = addDays(today, -30)
+  const defaultTo = addDays(today, 30)
+  const [customerId, setCustomerId] = useState(initialContext.customerId ?? '')
   const [warehouseId, setWarehouseId] = useState(initialContext.warehouseId ?? '')
   const [productId, setProductId] = useState(defaultProductId)
-  const [from, setFrom] = useState(initialContext.from ?? todayLocalDate())
-  const [to, setTo] = useState(initialContext.to ?? addDays(todayLocalDate(), 30))
+  const [from, setFrom] = useState(initialContext.from ?? defaultFrom)
+  const [to, setTo] = useState(initialContext.to ?? defaultTo)
   const [trend, setTrend] = useState<TrendResponse | null>(null)
   const [trendTableMode, setTrendTableMode] = useState<TrendTableMode>('day')
   const [activePointIndex, setActivePointIndex] = useState<number | null>(null)
@@ -251,6 +297,7 @@ export function InventoryTimelinePage({
   const [syncError, setSyncError] = useState('')
   const [loading, setLoading] = useState(true)
   const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null)
+  const customerOptions = activeCustomers(data)
   const productOptions = activeProducts(data)
   const warehouseOptions = activeWarehouses(data)
   const chartScale = useMemo(() => {
@@ -264,9 +311,9 @@ export function InventoryTimelinePage({
     }
   }, [trend])
   const demandMax = useMemo(() => {
-    const values = trend?.points.flatMap((point) => demandSeries.map((item) => n(point[item.key]))) ?? [0]
+    const values = trend?.points.flatMap((point) => visibleDemandSeriesForPoint(point, today).map((item) => n(point[item.key]))) ?? [0]
     return Math.max(1, ...values)
-  }, [trend])
+  }, [today, trend])
   const trendSummary = useMemo(() => {
     const points = trend?.points ?? []
     const firstStockout = points.find((point) => n(point.inventoryBalanceQtyTon) < 0) ?? null
@@ -284,14 +331,18 @@ export function InventoryTimelinePage({
     const indexes = new Set<number>(xAxisTickIndexes)
     const points = trend?.points ?? []
     points.forEach((point, index) => {
-      const hasDemand = demandSeries.some((item) => n(point[item.key]) > 0)
+      const hasDemand = visibleDemandSeriesForPoint(point, today).some((item) => n(point[item.key]) > 0)
       if (hasDemand || n(point.inboundQtyTon) > 0 || n(point.inventoryBalanceQtyTon) < 0) indexes.add(index)
     })
     if (activePointIndex !== null && activePointIndex >= 0 && activePointIndex < points.length) {
       indexes.add(activePointIndex)
     }
     return indexes
-  }, [activePointIndex, trend, xAxisTickIndexes])
+  }, [activePointIndex, today, trend, xAxisTickIndexes])
+  const todayPointIndex = useMemo(() => {
+    const points = trend?.points ?? []
+    return points.findIndex((point) => point.date === today)
+  }, [today, trend])
   const selectedPointIndex = useMemo(() => {
     const points = trend?.points ?? []
     if (points.length === 0) return null
@@ -306,7 +357,7 @@ export function InventoryTimelinePage({
     if (!point || !chartPoint) return null
     const previous = selectedPointIndex > 0 ? trend.points[selectedPointIndex - 1] : null
     const date = displayDate(point.date)
-    const lines = series.map((item) => ({
+    const lines = visibleSeriesForPoint(point, today).map((item) => ({
       label: item.label,
       value: fixedTon(point[item.key]),
       tone: item.tone,
@@ -323,10 +374,12 @@ export function InventoryTimelinePage({
       x: chartPoint.x,
       date,
       lines: [...lines, inboundLine],
+      inboundShipments: point.inboundShipments ?? [],
+      customerOrders: point.customerOrders ?? [],
       balanceChange,
       isStockout: n(point.inventoryBalanceQtyTon) < 0,
     }
-  }, [chartBalancePoints, selectedPointIndex, trend])
+  }, [chartBalancePoints, selectedPointIndex, today, trend])
   const trendTableRows = useMemo((): TrendTableRow[] => {
     const points = trend?.points ?? []
     if (trendTableMode === 'day') {
@@ -335,8 +388,8 @@ export function InventoryTimelinePage({
         label: displayDate(point.date),
         openingBalanceQtyTon: fixedTon(point.openingBalanceQtyTon ?? point.inventoryBalanceQtyTon),
         customerOrderQtyTon: fixedTon(point.customerOrderQtyTon),
-        plannedQtyTon: fixedTon(point.plannedQtyTon),
-        bufferedPlannedQtyTon: fixedTon(point.bufferedPlannedQtyTon),
+        plannedQtyTon: shouldShowPlanSeries(point.date, today) ? fixedTon(point.plannedQtyTon) : '-',
+        bufferedPlannedQtyTon: shouldShowPlanSeries(point.date, today) ? fixedTon(point.bufferedPlannedQtyTon) : '-',
         inboundQtyTon: fixedTon(point.inboundQtyTon),
         inventoryBalanceQtyTon: fixedTon(point.inventoryBalanceQtyTon),
       }))
@@ -359,13 +412,13 @@ export function InventoryTimelinePage({
         label: `${displayDate(periodStart)} 至 ${displayDate(periodEnd)}`,
         openingBalanceQtyTon: fixedTon(first?.openingBalanceQtyTon ?? first?.inventoryBalanceQtyTon),
         customerOrderQtyTon: fixedTon(weekPoints.reduce((sum, point) => sum + n(point.customerOrderQtyTon), 0)),
-        plannedQtyTon: fixedTon(weekPoints.reduce((sum, point) => sum + n(point.plannedQtyTon), 0)),
-        bufferedPlannedQtyTon: fixedTon(weekPoints.reduce((sum, point) => sum + n(point.bufferedPlannedQtyTon), 0)),
+        plannedQtyTon: fixedTon(weekPoints.reduce((sum, point) => sum + (shouldShowPlanSeries(point.date, today) ? n(point.plannedQtyTon) : 0), 0)),
+        bufferedPlannedQtyTon: fixedTon(weekPoints.reduce((sum, point) => sum + (shouldShowPlanSeries(point.date, today) ? n(point.bufferedPlannedQtyTon) : 0), 0)),
         inboundQtyTon: fixedTon(weekPoints.reduce((sum, point) => sum + n(point.inboundQtyTon), 0)),
         inventoryBalanceQtyTon: fixedTon(last?.inventoryBalanceQtyTon),
       }
     })
-  }, [trend, trendTableMode])
+  }, [today, trend, trendTableMode])
 
   function handleTrendPointerMove(event: MouseEvent<SVGSVGElement>) {
     if (chartBalancePoints.length === 0) return
@@ -388,6 +441,7 @@ export function InventoryTimelinePage({
     setSyncError('')
     try {
       const params = new URLSearchParams({ productId, from, to, planModel })
+      if (customerId) params.set('customerId', customerId)
       if (warehouseId) params.set('warehouseId', warehouseId)
       setTrend(normalizeTrendResponse(await requestJson<TrendResponse>(`/api/inspection/sku-trend?${params}`)))
       setLastSyncedAt(new Date())
@@ -398,7 +452,7 @@ export function InventoryTimelinePage({
     } finally {
       setLoading(false)
     }
-  }, [from, planModel, productId, to, warehouseId])
+  }, [customerId, from, planModel, productId, to, warehouseId])
 
   useEffect(() => {
     if (!productId && defaultProductId) setProductId(defaultProductId)
@@ -411,11 +465,12 @@ export function InventoryTimelinePage({
   useAutoDataSync(loadTrend, { enabled: Boolean(productId && from && to) })
 
   useEffect(() => {
+    setCustomerId(initialContext.customerId ?? '')
     setWarehouseId(initialContext.warehouseId ?? '')
     setProductId(initialContext.productId ?? defaultProductId)
-    setFrom(initialContext.from ?? todayLocalDate())
-    setTo(initialContext.to ?? addDays(todayLocalDate(), 30))
-  }, [defaultProductId, initialContext])
+    setFrom(initialContext.from ?? defaultFrom)
+    setTo(initialContext.to ?? defaultTo)
+  }, [defaultFrom, defaultProductId, defaultTo, initialContext])
 
   function selectTrendPoint(index: number | null) {
     if (index !== null && index >= 0) setActivePointIndex(index)
@@ -444,6 +499,7 @@ export function InventoryTimelinePage({
     <Page
       title="SKU 时间线"
       description="从单 SKU 视角解释订单、计划、入仓和预测库存余量，定位断货窗口。"
+      showTitle
       action={(
         <PageActions>
           {onBackToWorkbench ? (
@@ -473,6 +529,13 @@ export function InventoryTimelinePage({
         />
         <Panel title="筛选条件" hint="调整筛选后自动刷新走势">
           <FilterGrid variant="default">
+            <SelectField
+              label="客户"
+              value={customerId}
+              onChange={setCustomerId}
+              options={customerOptions.map((row) => ({ value: row.id, label: row.customer_name }))}
+              emptyLabel="全部客户"
+            />
             <SelectField
               label="SKU"
               value={productId}
@@ -563,11 +626,12 @@ export function InventoryTimelinePage({
                 <line x1={CHART.left} y1={CHART.demandBottom} x2={CHART.left + plotWidth} y2={CHART.demandBottom} className="trend-chart__axis" />
                 <text x={CHART.left} y={CHART.demandTop - 10} className="trend-chart__lane-label">当日需求量</text>
                 {trend?.points.flatMap((point, pointIndex) => {
+                  const visibleSeries = visibleDemandSeriesForPoint(point, today)
                   const step = chartXStep(trend.points.length)
                   const gap = step < 18 ? 1 : 2
-                  const barWidth = clamp((Math.min(step * 0.72, 24) - gap * (demandSeries.length - 1)) / demandSeries.length, 2.5, 7)
-                  const totalBarWidth = demandSeries.length * barWidth + (demandSeries.length - 1) * gap
-                  return demandSeries.map((item, seriesIndex) => {
+                  const barWidth = clamp((Math.min(step * 0.72, 24) - gap * (visibleSeries.length - 1)) / Math.max(visibleSeries.length, 1), 2.5, 7)
+                  const totalBarWidth = visibleSeries.length * barWidth + (visibleSeries.length - 1) * gap
+                  return visibleSeries.map((item, seriesIndex) => {
                     const value = n(point[item.key])
                     if (value <= 0) return null
                     const height = demandBarHeight(value, demandMax)
@@ -581,6 +645,7 @@ export function InventoryTimelinePage({
                         height={height}
                         rx="2"
                         opacity="0.78"
+                        data-testid={`trend-demand-bar-${point.date}-${item.key}`}
                         className={`trend-chart__demand-bar trend-chart__demand-bar--${item.tone}`}
                       />
                     )
@@ -598,6 +663,25 @@ export function InventoryTimelinePage({
                   </g>
                 )
               })}
+              {todayPointIndex >= 0 ? (
+                <g data-testid="trend-today-marker" className="trend-chart__today-marker">
+                  <line
+                    x1={chartX(todayPointIndex, trend?.points.length ?? 0)}
+                    y1={CHART.balanceTop}
+                    x2={chartX(todayPointIndex, trend?.points.length ?? 0)}
+                    y2={CHART.demandBottom + 12}
+                    className="trend-chart__today-line"
+                  />
+                  <text
+                    x={chartX(todayPointIndex, trend?.points.length ?? 0)}
+                    y={CHART.balanceTop - 10}
+                    className="trend-chart__today-label"
+                    textAnchor="middle"
+                  >
+                    今天
+                  </text>
+                </g>
+              ) : null}
               {chartBalancePoints.map((point) => {
                 if (!visibleBalanceMarkerIndexes.has(point.index)) return null
                 const isActive = selectedPointInfo?.index === point.index
@@ -652,6 +736,32 @@ export function InventoryTimelinePage({
                     </span>
                   ))}
                 </div>
+                {selectedPointInfo.inboundShipments.length > 0 ? (
+                  <div className="trend-detail-card__contributors">
+                    <strong>增加项</strong>
+                    <ul>
+                      {selectedPointInfo.inboundShipments.map((shipment) => (
+                        <li key={shipment.id ?? `${shipment.shipmentCode}-${shipment.inboundDate ?? selectedPointInfo.date}`}>
+                          <span>{shipment.shipmentCode}</span>
+                          <b>{fixedTon(shipment.qtyTon)} 吨</b>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+                {selectedPointInfo.customerOrders.length > 0 ? (
+                  <div className="trend-detail-card__contributors">
+                    <strong>减少项</strong>
+                    <ul>
+                      {selectedPointInfo.customerOrders.map((order) => (
+                        <li key={order.id ?? `${order.customerId}-${order.outboundDate ?? selectedPointInfo.date}`}>
+                          <span>{order.customerName}</span>
+                          <b>{fixedTon(order.qtyTon)} 吨</b>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
               </aside>
             ) : null}
           </div>

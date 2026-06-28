@@ -136,6 +136,14 @@
   padding-top: 0;
 }
 
+.stoka-page__titlebar {
+  justify-content: space-between;
+}
+
+.stoka-page__titlebar .workspace-header__actions {
+  margin-left: auto;
+}
+
 /* panel-heading, panel-tools, collapse-title, muted, form-grid, form-actions,
    form-summary → shared @trada/ui/styles/components.css */
 
@@ -414,6 +422,20 @@
   stroke: color-mix(in srgb, var(--color-danger) 82%, var(--color-text-secondary));
 }
 
+.trend-chart__today-line {
+  stroke: color-mix(in srgb, var(--color-brand) 58%, var(--color-text-secondary));
+  stroke-dasharray: 3 4;
+  stroke-width: 1.2;
+  pointer-events: none;
+  vector-effect: non-scaling-stroke;
+}
+
+.trend-chart__today-label {
+  fill: var(--color-brand-strong);
+  font-size: 11px;
+  font-weight: 800;
+}
+
 .trend-chart__date-hit-area:focus {
   outline: none;
 }
@@ -482,6 +504,50 @@
 
 .trend-detail-card__line:last-child {
   border-bottom: 0;
+}
+
+.trend-detail-card__contributors {
+  display: grid;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-border-panel);
+}
+
+.trend-detail-card__contributors strong {
+  color: var(--color-heading);
+  font-size: 12px;
+}
+
+.trend-detail-card__contributors ul {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.trend-detail-card__contributors li {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.trend-detail-card__contributors span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trend-detail-card__contributors b {
+  color: var(--color-heading);
+  font-weight: 800;
+  white-space: nowrap;
 }
 
 @media (max-width: 920px) {

@@ -12,9 +12,30 @@ import {
 } from '../customerPlan/customerPlanService.js'
 import { getConsumptionRate } from '../inventory/inventoryService.js'
 
-type DailyQtyRow = {
+type SkuTrendOrderContributorRow = {
+  id: string
+  customer_id: string
+  customer_name: string
   date: unknown
-  qty: string
+  qty_ton: string
+  box_qty: number
+  status: string
+  source: string
+  remark: string | null
+  created_at: unknown
+}
+
+type SkuTrendShipmentContributorRow = {
+  id: string
+  shipment_code: string
+  date: unknown
+  quantity_ton: string
+  eta: unknown
+  expected_warehouse_date: unknown
+  expected_available_date: unknown
+  status: string
+  remark: string | null
+  updated_at: unknown
 }
 
 type FullMatrixGrain = 'week' | 'day'
@@ -152,6 +173,11 @@ const INTRA_PERIOD_STOCKOUT_EPSILON = 0.0005
 
 function addDailyQty(bucket: Map<string, number>, date: string, qty: number) {
   bucket.set(date, (bucket.get(date) ?? 0) + qty)
+}
+
+function addGroupedItem<T>(bucket: Map<string, T[]>, date: unknown, item: T) {
+  const key = dateOnly(date)
+  bucket.set(key, [...(bucket.get(key) ?? []), item])
 }
 
 const riskRank: Record<RiskLevel, number> = { P0: 0, P1: 1, P2: 2, P3: 3 }
@@ -397,6 +423,7 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
   const customerIds = parseFilterList(query.customerIds)
   const warehouseId = query.warehouseId ? String(query.warehouseId) : null
   const dates = dateRange(from, to)
+  const today = observationDate(query.today)
   const openingValues: unknown[] = [productId, warehouseId]
 
   const opening = await pool.query<{ qty: string }>(
@@ -407,18 +434,41 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
        and ($2::text is null or i.warehouse_id = $2)`,
     openingValues,
   )
-  const snapshotValues: unknown[] = [productId, from, warehouseId]
-  const openingSnapshot = await pool.query<{ count: string }>(
-    `select count(*)::int as count
-     from inventory_snapshots snap
-     where ($1::text is null or snap.product_id = $1)
-       and snap.snapshot_at::date <= $2
-       and ($3::text is null or snap.warehouse_id = $3)`,
+  const currentInventoryQty = toNumber(opening.rows[0]?.qty)
+  const snapshotValues: unknown[] = [productId, warehouseId, from]
+  const openingSnapshot = await pool.query<{ qty: string; snapshot_count: string; expected_count: string }>(
+    `with scoped_inventory as (
+       select distinct i.warehouse_id, i.product_id
+       from inventories i
+       where ($1::text is null or i.product_id = $1)
+         and i.status = 'normal'
+         and ($2::text is null or i.warehouse_id = $2)
+     ),
+     latest as (
+       select snap.warehouse_id, snap.product_id, max(snap.snapshot_at) as snapshot_at
+       from inventory_snapshots snap
+       join scoped_inventory scoped on scoped.warehouse_id = snap.warehouse_id
+         and scoped.product_id = snap.product_id
+       where snap.balance_date = $3::date
+       group by snap.warehouse_id, snap.product_id
+     )
+     select coalesce(sum(snap.on_hand_qty_ton - snap.allocated_qty_ton - snap.frozen_qty_ton), 0) as qty,
+            count(snap.id)::int as snapshot_count,
+            (select count(*)::int from scoped_inventory) as expected_count
+     from scoped_inventory scoped
+     left join latest on latest.warehouse_id = scoped.warehouse_id
+       and latest.product_id = scoped.product_id
+     left join inventory_snapshots snap on snap.warehouse_id = latest.warehouse_id
+       and snap.product_id = latest.product_id
+       and snap.snapshot_at = latest.snapshot_at`,
     snapshotValues,
   )
+  const snapshotCount = Number(openingSnapshot.rows[0]?.snapshot_count ?? 0)
+  const expectedSnapshotCount = Number(openingSnapshot.rows[0]?.expected_count ?? 0)
+  const hasCompleteOpeningSnapshot = from < today && expectedSnapshotCount > 0 && snapshotCount === expectedSnapshotCount
 
   const planSupply = (await listPlanSupplyInputs(pool, {
-    today: observationDate(query.today),
+    today,
     productId: productId ?? undefined,
     warehouseId: warehouseId ?? undefined,
     customerId: customerId ?? undefined,
@@ -445,39 +495,132 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
   }
   if (customerId) {
     pickupParams.push(customerId)
-    pickupFilters.push(`customer_id = $${pickupParams.length}`)
+    pickupFilters.push(`ap.customer_id = $${pickupParams.length}`)
   } else if (customerIds.length) {
-    addListFilter(pickupParams, pickupFilters, 'customer_id', customerIds)
+    addListFilter(pickupParams, pickupFilters, 'ap.customer_id', customerIds)
   }
   const pickupFilterClause = pickupFilters.length ? `and ${pickupFilters.join(' and ')}` : ''
-  const orderRows = await pool.query<DailyQtyRow>(
-    `select outbound_date as date, coalesce(sum(qty_ton), 0) as qty
-     from actual_pickups
-     where ($1::text is null or product_id = $1)
-       and status = 'posted'
-       and outbound_date >= $2
-       and outbound_date <= $3
+  const orderRows = await pool.query<SkuTrendOrderContributorRow>(
+    `select ap.id, ap.customer_id, c.customer_name, ap.outbound_date as date, ap.qty_ton,
+            ap.box_qty, ap.status, ap.source, ap.remark, ap.created_at
+     from actual_pickups ap
+     join customers c on c.id = ap.customer_id
+     where ($1::text is null or ap.product_id = $1)
+       and ap.status = 'posted'
+       and ap.outbound_date >= $2
+       and ap.outbound_date <= $3
        ${pickupFilterClause}
-     group by outbound_date`,
+     order by ap.outbound_date, c.customer_name, ap.created_at, ap.id`,
     pickupParams,
   )
-  const orderByDate = new Map(orderRows.rows.map((row) => [dateOnly(row.date), toNumber(row.qty)]))
+  const customerOrdersByDate = new Map<string, Array<{
+    id: string
+    customerId: string
+    customerName: string
+    qtyTon: string
+    boxQty: number
+    outboundDate: string
+    status: string
+    source: string
+    remark: string | null
+  }>>()
+  const orderByDate = new Map<string, number>()
+  for (const row of orderRows.rows) {
+    const date = dateOnly(row.date)
+    addDailyQty(orderByDate, date, toNumber(row.qty_ton))
+    addGroupedItem(customerOrdersByDate, date, {
+      id: row.id,
+      customerId: row.customer_id,
+      customerName: row.customer_name,
+      qtyTon: toFixedTon(toNumber(row.qty_ton)),
+      boxQty: Number(row.box_qty ?? 0),
+      outboundDate: date,
+      status: row.status,
+      source: row.source,
+      remark: row.remark,
+    })
+  }
 
   const inboundValues: unknown[] = [productId, from, to, warehouseId]
-  const inboundRows = await pool.query<DailyQtyRow>(
-    `select coalesce(expected_warehouse_date, expected_available_date) as date, coalesce(sum(quantity_ton), 0) as qty
+  const inboundRows = await pool.query<SkuTrendShipmentContributorRow>(
+    `select id, shipment_code, coalesce(expected_warehouse_date, expected_available_date) as date,
+            quantity_ton, eta, expected_warehouse_date, expected_available_date, status, remark, updated_at
      from shipments
      where ($1::text is null or product_id = $1)
        and status not in ('cancelled', 'deleted')
        and coalesce(expected_warehouse_date, expected_available_date) >= $2
        and coalesce(expected_warehouse_date, expected_available_date) <= $3
        and ($4::text is null or target_warehouse_id = $4)
-     group by coalesce(expected_warehouse_date, expected_available_date)`,
+     order by coalesce(expected_warehouse_date, expected_available_date), shipment_code, id`,
     inboundValues,
   )
-  const inboundByDate = new Map(inboundRows.rows.map((row) => [dateOnly(row.date), toNumber(row.qty)]))
+  const inboundShipmentsByDate = new Map<string, Array<{
+    id: string
+    shipmentCode: string
+    qtyTon: string
+    inboundDate: string
+    eta: string
+    expectedWarehouseDate: string
+    expectedAvailableDate: string
+    status: string
+    remark: string | null
+  }>>()
+  const inboundByDate = new Map<string, number>()
+  for (const row of inboundRows.rows) {
+    const date = dateOnly(row.date)
+    addDailyQty(inboundByDate, date, toNumber(row.quantity_ton))
+    addGroupedItem(inboundShipmentsByDate, date, {
+      id: row.id,
+      shipmentCode: row.shipment_code,
+      qtyTon: toFixedTon(toNumber(row.quantity_ton)),
+      inboundDate: date,
+      eta: dateOnly(row.eta),
+      expectedWarehouseDate: dateOnly(row.expected_warehouse_date),
+      expectedAvailableDate: dateOnly(row.expected_available_date),
+      status: row.status,
+      remark: row.remark,
+    })
+  }
 
-  let inventoryBalance = toNumber(opening.rows[0]?.qty)
+  let openingInventoryQty = hasCompleteOpeningSnapshot ? toNumber(openingSnapshot.rows[0]?.qty) : currentInventoryQty
+  if (from < today && !hasCompleteOpeningSnapshot) {
+    const fallbackValues: unknown[] = [productId, from, today, warehouseId]
+    const fallbackOrderFilters: string[] = []
+    if (customerId) {
+      fallbackValues.push(customerId)
+      fallbackOrderFilters.push(`ap.customer_id = $${fallbackValues.length}`)
+    } else if (customerIds.length) {
+      addListFilter(fallbackValues, fallbackOrderFilters, 'ap.customer_id', customerIds)
+    }
+    const fallbackOrderFilterClause = fallbackOrderFilters.length ? `and ${fallbackOrderFilters.join(' and ')}` : ''
+    const fallbackRows = await pool.query<{ inbound_qty: string; order_qty: string }>(
+      `select
+         coalesce((
+           select sum(quantity_ton)
+           from shipments ship
+           where ($1::text is null or ship.product_id = $1)
+             and status not in ('cancelled', 'deleted')
+             and coalesce(expected_warehouse_date, expected_available_date) >= $2
+             and coalesce(expected_warehouse_date, expected_available_date) < $3
+             and ($4::text is null or ship.target_warehouse_id = $4)
+         ), 0) as inbound_qty,
+         coalesce((
+           select sum(qty_ton)
+           from actual_pickups ap
+           where ($1::text is null or ap.product_id = $1)
+             and ap.status = 'posted'
+             and ap.outbound_date >= $2
+             and ap.outbound_date < $3
+             and ($4::text is null or ap.warehouse_id = $4)
+             ${fallbackOrderFilterClause}
+         ), 0) as order_qty`,
+      fallbackValues,
+    )
+    const netChangeSinceFrom = toNumber(fallbackRows.rows[0]?.inbound_qty) - toNumber(fallbackRows.rows[0]?.order_qty)
+    openingInventoryQty = currentInventoryQty - netChangeSinceFrom
+  }
+
+  let inventoryBalance = openingInventoryQty
   const points = dates.map((date) => {
     const openingBalance = inventoryBalance
     const inboundQty = inboundByDate.get(date) ?? 0
@@ -498,6 +641,8 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
       uncoveredPlannedQtyTon: toFixedTon(uncoveredPlannedQty),
       projectedDemandQtyTon: toFixedTon(projectedDemandQty),
       inboundQtyTon: toFixedTon(inboundQty),
+      inboundShipments: inboundShipmentsByDate.get(date) ?? [],
+      customerOrders: customerOrdersByDate.get(date) ?? [],
       netChangeQtyTon: toFixedTon(inboundQty - projectedDemandQty),
       inventoryBalanceQtyTon: toFixedTon(inventoryBalance),
     }
@@ -511,10 +656,10 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
     planModelLabel: planModelLabel(planModel),
     from,
     to,
-    openingInventoryQtyTon: toFixedTon(toNumber(opening.rows[0]?.qty)),
-    openingInventoryWarning: Number(openingSnapshot.rows[0]?.count ?? 0) > 0
-      ? null
-      : '当前时间段没有期初库存快照，库存余量以当前库存倒推，仅供参考',
+    openingInventoryQtyTon: toFixedTon(openingInventoryQty),
+    openingInventoryWarning: !hasCompleteOpeningSnapshot
+      ? '当前时间段没有期初库存快照，库存余量以当前库存倒推，仅供参考'
+      : null,
     points,
   }
 }

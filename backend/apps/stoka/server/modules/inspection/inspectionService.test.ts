@@ -2,7 +2,7 @@ import { newDb } from 'pg-mem'
 import { describe, expect, it } from 'vitest'
 
 import { schemaSql } from '../../db/schemaSql'
-import { getFullMatrix } from './inspectionService'
+import { getFullMatrix, getSkuTrend } from './inspectionService'
 
 async function createTestPool() {
   const db = newDb({ autoCreateForeignKeyIndices: true })
@@ -13,6 +13,10 @@ async function createTestPool() {
   await pool.query(
     `insert into customers (id, customer_code, customer_name)
      values ('CUST-1', 'C001', '塔斯汀')`,
+  )
+  await pool.query(
+    `insert into customers (id, customer_code, customer_name)
+     values ('CUST-2', 'C002', '正新鸡排')`,
   )
   await pool.query(
     `insert into products
@@ -27,6 +31,10 @@ async function createTestPool() {
   await pool.query(
     `insert into product_customer_bindings (id, product_id, customer_id)
      values ('PCB-1', 'PROD-1', 'CUST-1')`,
+  )
+  await pool.query(
+    `insert into product_customer_bindings (id, product_id, customer_id)
+     values ('PCB-2', 'PROD-1', 'CUST-2')`,
   )
   await pool.query(
     `insert into inventories
@@ -54,9 +62,41 @@ async function createTestPool() {
         expected_warehouse_date, expected_available_date, status)
      values ('SHIP-1', 'SHIP-001', 'PROD-1', 80, '上海', 'WH-SH', '2026-06-18', '2026-06-18', 'planned')`,
   )
+  await pool.query(
+    `insert into inventory_snapshots
+       (id, warehouse_id, product_id, on_hand_qty_ton, allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, balance_date, snapshot_at, source)
+     values ('SNAP-PAST', 'WH-SH', 'PROD-1', 120, 10, 0, 0, '2026-06-10', '2026-06-10T08:00:00Z', 'test')`,
+  )
   await pool.query("insert into calculation_runs (id, created_at) values ('RUN-1', '2026-06-12T00:00:00Z')")
 
   return pool
+}
+
+async function addSkuTrendContributorRows(pool: Awaited<ReturnType<typeof createTestPool>>) {
+  await pool.query(
+    `insert into actual_pickups
+       (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
+     values ('ORDER-CUST-2', 'CUST-2', 'WH-SH', 'PROD-1', '2026-06-17', 70, 7000, 'posted', 'manual')`,
+  )
+  await pool.query(
+    `insert into shipments
+       (id, shipment_code, product_id, quantity_ton, destination_port, target_warehouse_id,
+        expected_warehouse_date, expected_available_date, status)
+     values ('SHIP-2', 'SHIP-002', 'PROD-1', 20, '上海', 'WH-SH', '2026-06-18', '2026-06-18', 'planned')`,
+  )
+}
+
+async function addSecondWarehouseInventory(pool: Awaited<ReturnType<typeof createTestPool>>) {
+  await pool.query(
+    `insert into warehouses
+       (id, warehouse_code, warehouse_name, port_name, region, warehouse_type, status)
+     values ('WH-NB', 'NB001', '宁波仓', '宁波', '华东', '星双耀港口大仓', 'active')`,
+  )
+  await pool.query(
+    `insert into inventories
+       (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, status)
+     values ('INV-2', 'WH-NB', 'PROD-1', 40, 40, 0, 0, 0, 'normal')`,
+  )
 }
 
 describe('getFullMatrix', () => {
@@ -97,5 +137,173 @@ describe('getFullMatrix', () => {
       riskLevel: 'P1',
     })
     expect(cell.inboundEvents).toEqual([{ date: '2026-06-18', qtyTon: '80.000' }])
+  })
+})
+
+describe('getSkuTrend', () => {
+  it('returns per-day shipment and customer order contributors while preserving aggregate fields', async () => {
+    const pool = await createTestPool()
+    await addSkuTrendContributorRows(pool)
+
+    const trend = await getSkuTrend(pool, {
+      productId: 'PROD-1',
+      warehouseId: 'WH-SH',
+      from: '2026-06-17',
+      to: '2026-06-18',
+      today: '2026-06-17',
+      planModel: 'iso_week_linear',
+    })
+
+    expect(trend.openingInventoryQtyTon).toBe('50.000')
+    const orderDay = trend.points.find((point) => point.date === '2026-06-17')
+    expect(orderDay).toMatchObject({
+      customerOrderQtyTon: '100.000',
+      inboundQtyTon: '0.000',
+    })
+    expect(orderDay?.customerOrders).toEqual([
+      expect.objectContaining({
+        id: 'ORDER-2',
+        customerId: 'CUST-1',
+        customerName: '塔斯汀',
+        qtyTon: '30.000',
+      }),
+      expect.objectContaining({
+        id: 'ORDER-CUST-2',
+        customerId: 'CUST-2',
+        customerName: '正新鸡排',
+        qtyTon: '70.000',
+      }),
+    ])
+
+    const inboundDay = trend.points.find((point) => point.date === '2026-06-18')
+    expect(inboundDay).toMatchObject({ inboundQtyTon: '100.000' })
+    expect(inboundDay?.inboundShipments).toEqual([
+      expect.objectContaining({ id: 'SHIP-1', shipmentCode: 'SHIP-001', qtyTon: '80.000' }),
+      expect.objectContaining({ id: 'SHIP-2', shipmentCode: 'SHIP-002', qtyTon: '20.000' }),
+    ])
+  })
+
+  it('scopes customer order contributors and uses historical opening snapshots for past windows', async () => {
+    const pool = await createTestPool()
+    await addSkuTrendContributorRows(pool)
+
+    const trend = await getSkuTrend(pool, {
+      productId: 'PROD-1',
+      warehouseId: 'WH-SH',
+      from: '2026-06-10',
+      to: '2026-06-17',
+      today: '2026-06-17',
+      customerIds: 'CUST-1',
+      planModel: 'iso_week_linear',
+    })
+
+    expect(trend.openingInventoryQtyTon).toBe('110.000')
+    const scopedDay = trend.points.find((point) => point.date === '2026-06-17')
+    expect(scopedDay).toMatchObject({ customerOrderQtyTon: '30.000' })
+    expect(scopedDay?.customerOrders).toEqual([
+      expect.objectContaining({
+        id: 'ORDER-2',
+        customerId: 'CUST-1',
+        customerName: '塔斯汀',
+        qtyTon: '30.000',
+      }),
+    ])
+    expect(scopedDay?.customerOrders.some((order) => order.customerId === 'CUST-2')).toBe(false)
+  })
+
+  it('back-calculates past opening from scoped customer orders when no historical snapshot exists', async () => {
+    const pool = await createTestPool()
+    await pool.query('delete from inventory_snapshots')
+    await addSkuTrendContributorRows(pool)
+
+    const trend = await getSkuTrend(pool, {
+      productId: 'PROD-1',
+      warehouseId: 'WH-SH',
+      from: '2026-06-17',
+      to: '2026-06-17',
+      today: '2026-06-18',
+      customerIds: 'CUST-1',
+      planModel: 'iso_week_linear',
+    })
+
+    expect(trend.openingInventoryQtyTon).toBe('80.000')
+    expect(trend.openingInventoryWarning).toContain('当前库存倒推')
+    const scopedDay = trend.points.find((point) => point.date === '2026-06-17')
+    expect(scopedDay).toMatchObject({
+      customerOrderQtyTon: '30.000',
+      openingBalanceQtyTon: '80.000',
+      inventoryBalanceQtyTon: '50.000',
+    })
+    expect(scopedDay?.customerOrders).toEqual([
+      expect.objectContaining({ customerId: 'CUST-1', customerName: '塔斯汀', qtyTon: '30.000' }),
+    ])
+  })
+
+  it('falls back with warning when historical snapshot coverage is partial for an all-warehouse view', async () => {
+    const pool = await createTestPool()
+    await addSecondWarehouseInventory(pool)
+
+    const trend = await getSkuTrend(pool, {
+      productId: 'PROD-1',
+      from: '2026-06-10',
+      to: '2026-06-10',
+      today: '2026-06-17',
+      planModel: 'iso_week_linear',
+    })
+
+    expect(trend.openingInventoryQtyTon).toBe('180.000')
+    expect(trend.openingInventoryWarning).toContain('当前库存倒推')
+    expect(trend.points[0]).toMatchObject({
+      openingBalanceQtyTon: '180.000',
+      customerOrderQtyTon: '30.000',
+      inventoryBalanceQtyTon: '150.000',
+    })
+  })
+
+  it('falls back with warning when the latest snapshot is stale before the requested start date', async () => {
+    const pool = await createTestPool()
+
+    const trend = await getSkuTrend(pool, {
+      productId: 'PROD-1',
+      warehouseId: 'WH-SH',
+      from: '2026-06-17',
+      to: '2026-06-17',
+      today: '2026-06-18',
+      planModel: 'iso_week_linear',
+    })
+
+    expect(trend.openingInventoryQtyTon).toBe('80.000')
+    expect(trend.openingInventoryWarning).toContain('当前库存倒推')
+    expect(trend.points[0]).toMatchObject({
+      openingBalanceQtyTon: '80.000',
+      customerOrderQtyTon: '30.000',
+      inventoryBalanceQtyTon: '50.000',
+    })
+  })
+
+  it('matches exact opening snapshots by balance date even when imported later', async () => {
+    const pool = await createTestPool()
+    await pool.query(
+      `update inventory_snapshots
+       set snapshot_at = '2026-06-12T08:00:00Z'
+       where id = 'SNAP-PAST'`,
+    )
+
+    const trend = await getSkuTrend(pool, {
+      productId: 'PROD-1',
+      warehouseId: 'WH-SH',
+      from: '2026-06-10',
+      to: '2026-06-10',
+      today: '2026-06-17',
+      planModel: 'iso_week_linear',
+    })
+
+    expect(trend.openingInventoryQtyTon).toBe('110.000')
+    expect(trend.openingInventoryWarning).toBeNull()
+    expect(trend.points[0]).toMatchObject({
+      openingBalanceQtyTon: '110.000',
+      customerOrderQtyTon: '30.000',
+      inventoryBalanceQtyTon: '80.000',
+    })
   })
 })

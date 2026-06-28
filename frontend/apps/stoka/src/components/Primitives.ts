@@ -8,27 +8,48 @@ export * from '@trada/ui/form'
 export * from '@trada/ui/surfaces'
 
 export function Page({
+  eyebrow,
   title,
+  description,
+  showTitle = false,
   action,
   children,
 }: {
   eyebrow?: ReactNode
   title: string
   description?: ReactNode
+  showTitle?: boolean
   action?: ReactNode
   children: ReactNode
 }) {
+  const visibleTitle = showTitle
+    ? createElement(
+        'div',
+        { className: 'workspace-header__copy' },
+        eyebrow ? createElement('p', { className: 'eyebrow' }, eyebrow) : null,
+        createElement('h1', null, title),
+        description ? createElement('p', { className: 'workspace-header__description' }, description) : null,
+      )
+    : createElement('h1', { className: 'sr-only' }, title)
+  const header = showTitle || action
+    ? createElement(
+        'header',
+        { className: showTitle ? 'workspace-header stoka-page__titlebar' : 'workspace-header stoka-page__actionbar' },
+        visibleTitle,
+        action
+          ? createElement(
+              'div',
+              { className: 'page-actions workspace-header__actions' },
+              action,
+            )
+          : null,
+      )
+    : visibleTitle
+
   return createElement(
     'section',
     { className: 'workspace stoka-page' },
-    createElement('h1', { className: 'sr-only' }, title),
-    action
-      ? createElement(
-          'header',
-          { className: 'workspace-header stoka-page__actionbar' },
-          createElement('div', { className: 'page-actions workspace-header__actions' }, action),
-        )
-      : null,
+    header,
     children,
   )
 }

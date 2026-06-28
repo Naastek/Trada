@@ -27,7 +27,10 @@ const data = {
     min_production_qty: null,
     status: 'active',
   }],
-  customers: [{ id: 'CUST-001', customer_code: 'CUST-001', customer_name: '塔斯汀' }],
+  customers: [
+    { id: 'CUST-001', customer_code: 'CUST-001', customer_name: '塔斯汀' },
+    { id: 'CUST-002', customer_code: 'CUST-002', customer_name: '正新鸡排' },
+  ],
   warehouses: [{
     id: 'WH-001',
     warehouse_code: 'WH-001',
@@ -37,7 +40,10 @@ const data = {
     warehouse_type: '星双耀港口大仓',
     status: 'active',
   }],
-  bindings: [{ id: 'BIND-001', product_id: 'SKU-001', customer_id: 'CUST-001' }],
+  bindings: [
+    { id: 'BIND-001', product_id: 'SKU-001', customer_id: 'CUST-001' },
+    { id: 'BIND-002', product_id: 'SKU-001', customer_id: 'CUST-002' },
+  ],
 }
 
 const timelineSource = readFileSync(resolve(__dirname, 'InventoryTimelinePage.tsx'), 'utf8')
@@ -45,6 +51,7 @@ const timelineSource = readFileSync(resolve(__dirname, 'InventoryTimelinePage.ts
 describe('InventoryTimelinePage', () => {
   afterEach(() => {
     vi.restoreAllMocks()
+    vi.useRealTimers()
   })
 
   it('reloads trend when the same customer SKU context changes period', async () => {
@@ -217,7 +224,7 @@ describe('InventoryTimelinePage', () => {
     expect(within(table).getByText('22.000')).toBeInTheDocument()
   })
 
-  it('renders SKU and warehouse filters without applying customer context', async () => {
+  it('restores the customer filter and sends customerId to the SKU trend endpoint', async () => {
     const requests: string[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       requests.push(String(input))
@@ -259,12 +266,157 @@ describe('InventoryTimelinePage', () => {
     await waitFor(() => {
       const latestTrendRequest = requests.filter((url) => url.includes('/api/inspection/sku-trend')).at(-1) ?? ''
       expect(latestTrendRequest).toContain('productId=SKU-001')
-      expect(latestTrendRequest).not.toContain('customerId=')
+      expect(latestTrendRequest).toContain('customerId=CUST-001')
     })
 
-    expect(screen.queryByRole('button', { name: '选择客户' })).not.toBeInTheDocument()
     const filterLabels = Array.from(document.querySelectorAll('.form-grid > .field > span')).map((node) => node.textContent)
-    expect(filterLabels).toEqual(['SKU', '港口大仓', '开始日期', '结束日期'])
+    expect(filterLabels).toEqual(['客户', 'SKU', '港口大仓', '开始日期', '结束日期'])
+    expect(screen.getByRole('button', { name: '选择客户' })).toBeInTheDocument()
+  })
+
+  it('defaults to a today-centered 61 day window and marks today on the chart', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.setSystemTime(new Date('2026-06-17T09:00:00+08:00'))
+    const requests: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+      requests.push(url)
+      const params = new URLSearchParams(url.split('?')[1] ?? '')
+      const from = params.get('from') ?? '2026-05-18'
+      const points = Array.from({ length: 61 }, (_, index) => {
+        const date = new Date(`${from}T00:00:00.000Z`)
+        date.setUTCDate(date.getUTCDate() + index)
+        return {
+          date: date.toISOString().slice(0, 10),
+          openingBalanceQtyTon: '100.000',
+          plannedQtyTon: '0.000',
+          bufferedPlannedQtyTon: '0.000',
+          customerOrderQtyTon: '0.000',
+          inboundQtyTon: '0.000',
+          inventoryBalanceQtyTon: '100.000',
+          inboundShipments: [],
+          customerOrders: [],
+        }
+      })
+      return jsonResponse({
+        productId: 'SKU-001',
+        customerId: null,
+        warehouseId: null,
+        from,
+        to: params.get('to') ?? '2026-07-17',
+        openingInventoryQtyTon: '100.000',
+        openingInventoryWarning: null,
+        points,
+      })
+    })
+
+    render(
+      <InventoryTimelinePage
+        data={data}
+        initialContext={{ productId: 'SKU-001' }}
+      />,
+    )
+
+    await waitFor(() => {
+      const latestTrendRequest = requests.filter((url) => url.includes('/api/inspection/sku-trend')).at(-1) ?? ''
+      expect(latestTrendRequest).toContain('from=2026-05-18')
+      expect(latestTrendRequest).toContain('to=2026-07-17')
+    })
+    expect(await screen.findByTestId('trend-today-marker')).toBeInTheDocument()
+    expect(screen.getByText('今天')).toBeInTheDocument()
+  })
+
+  it('hides planned and buffered plan series for dates before today but keeps them for future dates', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.setSystemTime(new Date('2026-06-17T09:00:00+08:00'))
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({
+      productId: 'SKU-001',
+      customerId: null,
+      warehouseId: 'WH-001',
+      from: '2026-06-16',
+      to: '2026-06-18',
+      openingInventoryQtyTon: '100.000',
+      openingInventoryWarning: null,
+      points: [
+        {
+          date: '2026-06-16',
+          openingBalanceQtyTon: '100.000',
+          plannedQtyTon: '9.000',
+          bufferedPlannedQtyTon: '10.800',
+          customerOrderQtyTon: '3.000',
+          inboundQtyTon: '0.000',
+          inventoryBalanceQtyTon: '97.000',
+          inboundShipments: [],
+          customerOrders: [{ id: 'ORDER-PAST', customerId: 'CUST-001', customerName: '塔斯汀', qtyTon: '3.000' }],
+        },
+        {
+          date: '2026-06-18',
+          openingBalanceQtyTon: '97.000',
+          plannedQtyTon: '7.000',
+          bufferedPlannedQtyTon: '8.400',
+          customerOrderQtyTon: '0.000',
+          inboundQtyTon: '0.000',
+          inventoryBalanceQtyTon: '90.000',
+          inboundShipments: [],
+          customerOrders: [],
+        },
+      ],
+    }))
+
+    const { container } = render(
+      <InventoryTimelinePage
+        data={data}
+        initialContext={{ warehouseId: 'WH-001', productId: 'SKU-001', from: '2026-06-16', to: '2026-06-18' }}
+      />,
+    )
+
+    const table = await screen.findByRole('table', { name: '库存变更总表' })
+    expect(within(table).getByText('2026/06/16')).toBeInTheDocument()
+    expect(within(table).queryByText('9.000')).not.toBeInTheDocument()
+    expect(within(table).queryByText('10.800')).not.toBeInTheDocument()
+    expect(within(table).getByText('7.000')).toBeInTheDocument()
+    expect(within(table).getByText('8.400')).toBeInTheDocument()
+    expect(screen.queryByTestId('trend-demand-bar-2026-06-16-plannedQtyTon')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('trend-demand-bar-2026-06-16-bufferedPlannedQtyTon')).not.toBeInTheDocument()
+    expect(container.querySelector('[data-testid="trend-demand-bar-2026-06-18-plannedQtyTon"]')).toBeInTheDocument()
+  })
+
+  it('shows shipment and customer order contributors in the selected day detail', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({
+      productId: 'SKU-001',
+      customerId: null,
+      warehouseId: 'WH-001',
+      from: '2026-06-18',
+      to: '2026-06-18',
+      openingInventoryQtyTon: '100.000',
+      openingInventoryWarning: null,
+      points: [{
+        date: '2026-06-18',
+        openingBalanceQtyTon: '100.000',
+        plannedQtyTon: '0.000',
+        bufferedPlannedQtyTon: '0.000',
+        customerOrderQtyTon: '30.000',
+        inboundQtyTon: '80.000',
+        inventoryBalanceQtyTon: '150.000',
+        inboundShipments: [{ id: 'SHIP-001', shipmentCode: 'SHIP-001', qtyTon: '80.000' }],
+        customerOrders: [{ id: 'ORDER-001', customerId: 'CUST-001', customerName: '塔斯汀', qtyTon: '30.000' }],
+      }],
+    }))
+
+    render(
+      <InventoryTimelinePage
+        data={data}
+        initialContext={{ warehouseId: 'WH-001', productId: 'SKU-001', from: '2026-06-18', to: '2026-06-18' }}
+      />,
+    )
+
+    const detail = await screen.findByLabelText('选中日期明细')
+    expect(within(detail).getByText('增加项')).toBeInTheDocument()
+    expect(within(detail).getByText(/SHIP-001/)).toBeInTheDocument()
+    expect(within(detail).getAllByText(/80.000 吨/).length).toBeGreaterThan(0)
+    expect(within(detail).getByText('减少项')).toBeInTheDocument()
+    expect(within(detail).getByText(/塔斯汀/)).toBeInTheDocument()
+    expect(within(detail).getAllByText(/30.000 吨/).length).toBeGreaterThan(0)
   })
 
   it('routes trend series colors through design-system tokens instead of inline hex', () => {
