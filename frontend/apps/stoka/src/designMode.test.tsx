@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -60,6 +60,12 @@ describe('Stoka Design Mode', () => {
     render(<App />)
 
     expect(await findLazyPageHeading('全盘透视')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '全盘透视', level: 1 })).toHaveClass('sr-only')
+    const toolbar = screen.getByRole('toolbar', { name: '全盘透视视角切换' })
+    expect(within(toolbar).getByRole('tablist', { name: '工作台视角' })).toBeInTheDocument()
+    await waitFor(() => {
+      expect(within(toolbar).getByRole('status', { name: '数据同步状态' })).toHaveTextContent('已同步')
+    })
     expect(screen.getByRole('tab', { name: '总览' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: '矩阵' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByRole('tab', { name: '仓库产品池' })).toBeInTheDocument()
@@ -73,19 +79,28 @@ describe('Stoka Design Mode', () => {
     await userEvent.click(screen.getByRole('tab', { name: '总览' }))
     expect(await findLazyPageHeading('全盘透视')).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '总览', level: 1 })).not.toBeInTheDocument()
-    expect(await screen.findByText(/总览：结论\/摘要/)).toBeInTheDocument()
+    expect(screen.queryByText(/总览：结论\/摘要/)).not.toBeInTheDocument()
+    await waitFor(() => {
+      expect(within(screen.getByRole('toolbar', { name: '全盘透视视角切换' })).getByRole('status', { name: '数据同步状态' })).toHaveTextContent('已同步')
+    })
     expect((await screen.findAllByText(/黄油鸡排客户/)).length).toBeGreaterThan(0)
 
     await userEvent.click(screen.getByRole('tab', { name: '矩阵' }))
     expect(await findLazyPageHeading('全盘透视')).toBeInTheDocument()
-    expect(await screen.findByText(/矩阵：SKU x 大仓 x 周期 明细/)).toBeInTheDocument()
+    expect(screen.queryByText(/矩阵：SKU x 大仓 x 周期 明细/)).not.toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('tab', { name: '仓库产品池' }))
-    expect(await screen.findByText(/仓库产品池：大仓 x 产品系列 库存与备选覆盖/)).toBeInTheDocument()
     expect(await screen.findByRole('heading', { name: '仓库产品池风险' })).toBeInTheDocument()
+    expect(screen.queryByText(/仓库产品池：大仓 x 产品系列 库存与备选覆盖/)).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('仓库产品池风险汇总')).not.toBeInTheDocument()
+    const riskPanel = screen.getByRole('heading', { name: '仓库产品池风险' }).closest('section') as HTMLElement
+    const skuPanel = screen.getByRole('heading', { name: 'SKU 明细追溯' }).closest('section') as HTMLElement
+    const filterPanel = screen.getByRole('heading', { name: '查询条件' }).closest('section') as HTMLElement
+    expect(riskPanel.compareDocumentPosition(filterPanel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(skuPanel.compareDocumentPosition(filterPanel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
     await userEvent.click(screen.getByRole('button', { name: '船期安排' }))
-    expect(await findLazyPageHeading('船期安排')).toBeInTheDocument()
+    expect(await findLazyPageHeading('船期安排')).toHaveClass('sr-only')
     expect(await screen.findByText('DESIGN-SHIP-001')).toBeInTheDocument()
   })
 })

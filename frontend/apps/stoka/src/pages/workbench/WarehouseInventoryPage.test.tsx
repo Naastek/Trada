@@ -160,27 +160,30 @@ describe('WarehouseInventoryPage', () => {
     vi.restoreAllMocks()
   })
 
-  it('marks shortage summary cards and inventory rows with restrained risk colors', async () => {
+  it('renders risk rows first, removes the summary grid, and leaves filters last', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(overviewResponse))
 
     render(<WarehouseInventoryPage />)
 
     expect(await screen.findByRole('heading', { name: '仓库产品池' })).toBeInTheDocument()
     await screen.findByRole('heading', { name: '仓库产品池风险' })
-
-    const summary = screen.getByLabelText('仓库产品池风险汇总')
-    expect(within(summary).getByText('当前缺口池').closest('.coverage-summary-card')).toHaveClass('coverage-summary-card--critical')
-    expect(within(summary).getByText('未来缺口池').closest('.coverage-summary-card')).toHaveClass('coverage-summary-card--warning')
-    expect(within(summary).getByText('最早缺货日').closest('.coverage-summary-card')).toHaveClass('coverage-summary-card--critical')
+    expect(screen.queryByLabelText('仓库产品池风险汇总')).not.toBeInTheDocument()
+    expect(screen.queryByText('当前缺口池')).not.toBeInTheDocument()
+    expect(screen.queryByText('未来缺口池')).not.toBeInTheDocument()
+    expect(screen.queryByText('影响客户数')).not.toBeInTheDocument()
 
     const poolPanel = screen.getByRole('heading', { name: '仓库产品池风险' }).closest('section') as HTMLElement
     const skuPanel = screen.getByRole('heading', { name: 'SKU 明细追溯' }).closest('section') as HTMLElement
+    const filterPanel = screen.getByRole('heading', { name: '查询条件' }).closest('section') as HTMLElement
     await waitFor(() => {
       expect(within(poolPanel).getByRole('row', { name: /当前缺口.*南沙仓.*起酥油/ })).toHaveClass('table-row--risk-critical')
       expect(within(poolPanel).getByRole('row', { name: /未来缺口.*上海仓.*奶油/ })).toHaveClass('table-row--risk-warning')
       expect(within(skuPanel).getByRole('row', { name: /当前缺口.*南沙仓.*土维艺起酥油/ })).toHaveClass('table-row--risk-critical')
       expect(within(skuPanel).getByRole('row', { name: /未来缺口.*上海仓.*稀奶油/ })).toHaveClass('table-row--risk-warning')
     })
+    expect(poolPanel.compareDocumentPosition(filterPanel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(skuPanel.compareDocumentPosition(filterPanel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(filterPanel.parentElement?.lastElementChild).toBe(filterPanel)
   })
 
   it('shows sync status instead of a refresh button and reloads when date controls change', async () => {
@@ -212,14 +215,18 @@ describe('WarehouseInventoryPage', () => {
   })
 
   it('renders as an embedded warehouse-pool lens without its own page heading', async () => {
+    const onSyncStatusChange = vi.fn()
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(overviewResponse))
 
-    render(<WarehouseInventoryPage embedded />)
+    render(<WarehouseInventoryPage embedded onSyncStatusChange={onSyncStatusChange} />)
 
     await screen.findByRole('heading', { name: '仓库产品池风险' })
     expect(screen.queryByRole('heading', { name: '仓库产品池', level: 1 })).not.toBeInTheDocument()
-    expect(screen.getByText(/仓库产品池：大仓 x 产品系列 库存与备选覆盖/)).toBeInTheDocument()
-    expect(screen.getByRole('status', { name: '数据同步状态' })).toHaveTextContent('已同步')
+    expect(screen.queryByText(/仓库产品池：大仓 x 产品系列 库存与备选覆盖/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('status', { name: '数据同步状态' })).not.toBeInTheDocument()
+    await waitFor(() => {
+      expect(onSyncStatusChange).toHaveBeenCalledWith(expect.any(Object))
+    })
   })
 
   it('opens the SKU timeline from SKU detail rows when supplied by the workbench', async () => {

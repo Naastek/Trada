@@ -5,6 +5,7 @@ import { dirname, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import { requestJson } from './api/client'
+import { Page } from './components/Primitives'
 
 function resolveCssImport(fromFile: string, importPath: string): string {
   if (importPath.startsWith('@trada/ui/')) {
@@ -89,10 +90,40 @@ async function openWorkbenchOverviewTab() {
   expect(await screen.findByRole('heading', { name: '全盘透视', level: 1 })).toBeInTheDocument()
   await userEvent.click(screen.getByRole('tab', { name: '总览' }))
   expect(screen.getByRole('tab', { name: '总览' })).toHaveAttribute('aria-selected', 'true')
-  expect(screen.getByRole('heading', { name: '全盘透视', level: 1 })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: '全盘透视', level: 1 })).toHaveClass('sr-only')
   expect(screen.queryByRole('heading', { name: '总览', level: 1 })).not.toBeInTheDocument()
-  expect(await screen.findByText(/总览：结论\/摘要/)).toBeInTheDocument()
+  expect(screen.getByRole('toolbar', { name: '全盘透视视角切换' })).toBeInTheDocument()
+  await expectWorkbenchToolbarSyncStatus()
+  expect(screen.queryByText(/总览：结论\/摘要/)).not.toBeInTheDocument()
+  await screen.findByRole('heading', { name: /本周/ })
 }
+
+async function expectWorkbenchToolbarSyncStatus() {
+  const toolbar = screen.getByRole('toolbar', { name: '全盘透视视角切换' })
+  expect(within(toolbar).getByRole('tablist', { name: '工作台视角' })).toBeInTheDocument()
+  await waitFor(() => {
+    expect(within(toolbar).getByRole('status', { name: '数据同步状态' })).toHaveTextContent('已同步')
+  })
+}
+
+describe('Stoka local Page chrome', () => {
+  it('keeps page titles accessible but removes visible title and description chrome', () => {
+    render(
+      <Page
+        title="库存录入"
+        description="重复的页面说明"
+        action={<button type="button">同步状态</button>}
+      >
+        <p>页面主体</p>
+      </Page>,
+    )
+
+    expect(screen.getByRole('heading', { name: '库存录入', level: 1 })).toHaveClass('sr-only')
+    expect(screen.queryByText('重复的页面说明')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '同步状态' })).toBeInTheDocument()
+    expect(screen.getByText('页面主体')).toBeInTheDocument()
+  })
+})
 
 describe('App account management', () => {
   beforeEach(() => {
@@ -376,6 +407,27 @@ describe('App account management', () => {
     expect(window.localStorage.setItem).toHaveBeenCalledWith('stoka:active-view:USER-ADMIN', 'full_matrix')
   })
 
+  it('keeps the workbench sync status when re-clicking the active tab', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input) === '/api/me') {
+        return jsonResponse({ user: adminUser })
+      }
+
+      return rowsResponse()
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
+    const activeTab = screen.getByRole('tab', { name: '矩阵' })
+    expect(activeTab).toHaveAttribute('aria-selected', 'true')
+    await expectWorkbenchToolbarSyncStatus()
+
+    await userEvent.click(activeTab)
+
+    await expectWorkbenchToolbarSyncStatus()
+  })
+
   it('opens the full matrix workbench and drills into the plan-start week', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)
@@ -496,7 +548,8 @@ describe('App account management', () => {
     expect(screen.getByRole('tab', { name: '总览' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: '矩阵' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByRole('tab', { name: '仓库产品池' })).toBeInTheDocument()
-    expect(screen.getByText(/矩阵：SKU x 大仓 x 周期 明细/)).toBeInTheDocument()
+    await expectWorkbenchToolbarSyncStatus()
+    expect(screen.queryByText(/矩阵：SKU x 大仓 x 周期 明细/)).not.toBeInTheDocument()
     expect(within(mainNav).queryByRole('button', { name: '供货总览' })).not.toBeInTheDocument()
     expect(within(mainNav).getByRole('button', { name: '补货队列' })).toBeInTheDocument()
     expect(within(mainNav).queryByText('库存信息')).not.toBeInTheDocument()
@@ -2006,19 +2059,27 @@ describe('App account management', () => {
     await userEvent.click(screen.getByRole('tab', { name: '仓库产品池' }))
     expect(screen.getByRole('heading', { name: '全盘透视', level: 1 })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '仓库产品池', level: 1 })).not.toBeInTheDocument()
-    expect(await screen.findByText(/仓库产品池：大仓 x 产品系列 库存与备选覆盖/)).toBeInTheDocument()
-    expect(await screen.findByText('当前缺口池')).toBeInTheDocument()
-    expect(screen.getByText('未来缺口池')).toBeInTheDocument()
-    expect(screen.getByText('影响客户数')).toBeInTheDocument()
-    expect(await screen.findByText('60 吨窗口缺口')).toBeInTheDocument()
+    await screen.findByRole('heading', { name: '仓库产品池风险' })
+    await expectWorkbenchToolbarSyncStatus()
+    expect(screen.queryByText(/仓库产品池：大仓 x 产品系列 库存与备选覆盖/)).not.toBeInTheDocument()
+    expect(screen.queryByText('当前缺口池')).not.toBeInTheDocument()
+    expect(screen.queryByText('未来缺口池')).not.toBeInTheDocument()
+    expect(screen.queryByText('影响客户数')).not.toBeInTheDocument()
+    expect(screen.queryByText('60 吨窗口缺口')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '只看需处理' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '当前缺口' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '未来缺口' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '仓库产品池风险' })).toBeInTheDocument()
     expect(screen.getByText('起酥油')).toBeInTheDocument()
     expect(screen.getByText(/土维艺起酥油 \/ SKU-001/)).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'SKU 明细追溯' })).toBeInTheDocument()
     expect(screen.getByText('土维艺起酥油 / 起酥油')).toBeInTheDocument()
+
+    const riskPanel = screen.getByRole('heading', { name: '仓库产品池风险' }).closest('section') as HTMLElement
+    const skuPanel = screen.getByRole('heading', { name: 'SKU 明细追溯' }).closest('section') as HTMLElement
+    const filterPanel = screen.getByRole('heading', { name: '查询条件' }).closest('section') as HTMLElement
+    expect(riskPanel.compareDocumentPosition(filterPanel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(skuPanel.compareDocumentPosition(filterPanel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(filterPanel.parentElement?.lastElementChild).toBe(filterPanel)
   })
 
   it.each([

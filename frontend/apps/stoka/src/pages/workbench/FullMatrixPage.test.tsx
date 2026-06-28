@@ -229,12 +229,14 @@ describe('FullMatrixPage', () => {
   })
 
   it('renders as an embedded matrix lens without its own page heading', async () => {
+    const onSyncStatusChange = vi.fn()
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(matrixResponse))
 
     render(
       <FullMatrixPage
         data={data}
         embedded
+        onSyncStatusChange={onSyncStatusChange}
         onOpenShortage={vi.fn()}
         onOpenTrend={vi.fn()}
       />,
@@ -242,8 +244,11 @@ describe('FullMatrixPage', () => {
 
     expect(await screen.findByRole('table', { name: '全盘透视矩阵' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '全盘透视', level: 1 })).not.toBeInTheDocument()
-    expect(screen.getByText(/矩阵：SKU x 大仓 x 周期 明细/)).toBeInTheDocument()
-    expect(screen.getByRole('status', { name: '数据同步状态' })).toHaveTextContent('已同步')
+    expect(screen.queryByText(/矩阵：SKU x 大仓 x 周期 明细/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('status', { name: '数据同步状态' })).not.toBeInTheDocument()
+    await waitFor(() => {
+      expect(onSyncStatusChange).toHaveBeenCalledWith(expect.any(Object))
+    })
   })
 
   it('uses the canonical design-system active tab colors without duplicate glow rules', () => {

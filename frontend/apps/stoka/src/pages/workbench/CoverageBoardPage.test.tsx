@@ -171,6 +171,7 @@ describe('CoverageBoardPage', () => {
   })
 
   it('renders as an embedded overview lens without its own page heading', async () => {
+    const onSyncStatusChange = vi.fn()
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)
       if (url.includes('/api/coverage/overview')) return jsonResponse(overviewResponse)
@@ -178,12 +179,21 @@ describe('CoverageBoardPage', () => {
       return jsonResponse({})
     })
 
-    render(<CoverageBoardPage embedded onOpenShortage={vi.fn()} />)
+    render(
+      <CoverageBoardPage
+        embedded
+        onOpenShortage={vi.fn()}
+        onSyncStatusChange={onSyncStatusChange}
+      />,
+    )
 
     expect(await screen.findByRole('heading', { name: '本周有 1 个缺口组合需要处理' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '总览', level: 1 })).not.toBeInTheDocument()
-    expect(screen.getByText(/总览：结论\/摘要/)).toBeInTheDocument()
-    expect(screen.getByRole('status', { name: '数据同步状态' })).toHaveTextContent('已同步')
+    expect(screen.queryByText(/总览：结论\/摘要/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('status', { name: '数据同步状态' })).not.toBeInTheDocument()
+    await waitFor(() => {
+      expect(onSyncStatusChange).toHaveBeenCalledWith(expect.any(Object))
+    })
   })
 
   it('renders four clickable KPI cards that open the period detail drawer', async () => {

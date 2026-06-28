@@ -11,27 +11,29 @@
   gap: var(--panel-gap);
 }
 
-.workbench-lens-hint {
-  min-width: 0;
-  min-height: 38px;
+.workbench-tab-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 8px 12px;
-  border: 1px solid var(--color-border-panel);
-  border-radius: 8px;
-  background: var(--color-surface-subtle);
-  color: var(--color-text-secondary);
-  font-size: 12.5px;
-  font-weight: 700;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
 }
 
-.workbench-lens-hint > span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.workbench-subview-tabs {
+  flex: 0 1 auto;
+}
+
+.workbench-tab-toolbar__sync {
+  min-width: max-content;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  margin-left: auto;
+}
+
+.workbench-tab-toolbar__sync:empty {
+  display: none;
 }
 
 .coverage-summary-grid,

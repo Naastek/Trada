@@ -125,6 +125,17 @@
   color: var(--color-brand-strong);
 }
 
+.stoka-page__actionbar {
+  justify-content: flex-end;
+  margin-bottom: 14px;
+  padding: 0 2px;
+}
+
+.stoka-page__actionbar .workspace-header__actions {
+  margin-left: auto;
+  padding-top: 0;
+}
+
 /* panel-heading, panel-tools, collapse-title, muted, form-grid, form-actions,
    form-summary → shared @trada/ui/styles/components.css */
 

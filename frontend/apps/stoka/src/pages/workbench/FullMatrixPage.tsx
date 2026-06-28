@@ -514,12 +514,14 @@ export function FullMatrixPage({
   data,
   embedded = false,
   planModel = DEFAULT_PLAN_MODEL,
+  onSyncStatusChange,
   onOpenShortage,
   onOpenTrend,
 }: {
   data: AppData
   embedded?: boolean
   planModel?: PlanModel
+  onSyncStatusChange?: (syncStatus: ReactNode | null) => void
   onOpenShortage: (context: FullMatrixContext) => void
   onOpenTrend: (context: FullMatrixContext) => void
 }) {
@@ -649,14 +651,20 @@ export function FullMatrixPage({
     return null
   }, [summaryDrawer])
 
-  const syncStatus = (
+  const syncStatus = useMemo(() => (
     <DataSyncStatus
       error={error}
       lastSyncedAt={lastSyncedAt}
       loading={loading}
       onRetry={() => void reload()}
     />
-  )
+  ), [error, lastSyncedAt, loading, reload])
+
+  useEffect(() => {
+    if (!embedded || !onSyncStatusChange) return
+    onSyncStatusChange(syncStatus)
+    return () => onSyncStatusChange(null)
+  }, [embedded, onSyncStatusChange, syncStatus])
 
   const content = (
     <>
@@ -1136,10 +1144,6 @@ export function FullMatrixPage({
   if (embedded) {
     return (
       <section className="workbench-lens workbench-lens--matrix" aria-label="矩阵视角">
-        <div className="workbench-lens-hint">
-          <span>矩阵：SKU x 大仓 x 周期 明细</span>
-          {syncStatus}
-        </div>
         {content}
       </section>
     )

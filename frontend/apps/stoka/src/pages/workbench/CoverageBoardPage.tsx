@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { requestErrorMessage, requestJson } from '../../api/client'
 import { DrillDrawer } from '../../components/DrillDrawer'
 import { DataSyncStatus, DataTable, Field, Page, Panel, SegmentedControl, Stack, StatGrid, TextAction } from '../../components/Primitives'
@@ -166,10 +166,12 @@ function summaryPeriodLabel(period: { key: string; label: string } | undefined) 
 export function CoverageBoardPage({
   embedded = false,
   planModel = DEFAULT_PLAN_MODEL,
+  onSyncStatusChange,
   onOpenShortage,
 }: {
   embedded?: boolean
   planModel?: PlanModel
+  onSyncStatusChange?: (syncStatus: ReactNode | null) => void
   onOpenShortage: (context: CoverageContext) => void
 }) {
   const [periodMode, setPeriodMode] = useState<'fixed' | 'custom'>('fixed')
@@ -385,7 +387,7 @@ export function CoverageBoardPage({
     )
   }
 
-  const syncStatus = (
+  const syncStatus = useMemo(() => (
     <DataSyncStatus
       error={error || shortageError}
       lastSyncedAt={lastSyncedAt}
@@ -394,7 +396,13 @@ export function CoverageBoardPage({
         void Promise.all([reload(), reloadShortageWorklist()])
       }}
     />
-  )
+  ), [error, lastSyncedAt, loading, reload, reloadShortageWorklist, shortageError, shortageLoading])
+
+  useEffect(() => {
+    if (!embedded || !onSyncStatusChange) return
+    onSyncStatusChange(syncStatus)
+    return () => onSyncStatusChange(null)
+  }, [embedded, onSyncStatusChange, syncStatus])
 
   const content = (
     <>
@@ -569,10 +577,6 @@ export function CoverageBoardPage({
   if (embedded) {
     return (
       <section className="workbench-lens workbench-lens--overview" aria-label="总览视角">
-        <div className="workbench-lens-hint">
-          <span>总览：结论/摘要</span>
-          {syncStatus}
-        </div>
         {content}
       </section>
     )

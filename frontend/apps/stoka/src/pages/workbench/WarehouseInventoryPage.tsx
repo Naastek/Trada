@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { WarehouseInventoryOverview, WarehouseInventoryPoolRow, WarehouseInventoryRow } from '../../types'
 import { requestErrorMessage, requestJson } from '../../api/client'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
 import { displayDate, todayLocalDate, ton } from '../../utils/format'
-import { DataSyncStatus, DataTable, Field, FilterGrid, FormSummary, FormulaValue, Message, Page, Panel, SegmentedControl, SelectField, Stack, TextAction } from '../../components/Primitives'
+import { DataSyncStatus, DataTable, Field, FilterGrid, FormSummary, Message, Page, Panel, SegmentedControl, SelectField, Stack, TextAction } from '../../components/Primitives'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
 import type { CoverageContext } from './CoverageBoardPage'
 
@@ -77,15 +77,6 @@ function customerList(row: WarehouseInventoryRow) {
   return row.acceptedCustomers.map((customer) => customer.customerName).join(' / ') || '-'
 }
 
-const warehouseInventoryFormula = {
-  currentShortageCount: '当前缺口池 = 当前日期已经缺货的仓库 × 产品系列池数量。',
-  currentShortageQty: '当前缺口吨数 = 当前日期所有缺口产品池的缺口吨数求和。',
-  futureShortageCount: '未来缺口池 = 预测窗口内将出现缺口的仓库 × 产品系列池数量。',
-  futureShortageQty: '未来缺口吨数 = 预测窗口内所有未来缺口吨数求和。',
-  earliestShortage: '最早缺货日 = 当前筛选范围内最早出现缺口的日期。',
-  affectedCustomers: '影响客户数 = 供应和备选覆盖后仍有缺口的客户去重数量。',
-}
-
 function demandCustomerList(row: WarehouseInventoryRow) {
   return row.demandCustomers
     .filter((customer) => Number(customer.requiredQtyTon) > 0)
@@ -93,17 +84,15 @@ function demandCustomerList(row: WarehouseInventoryRow) {
     .join(' / ') || '-'
 }
 
-function scrollToSection(id: string) {
-  document.getElementById(id)?.scrollIntoView?.({ block: 'start' })
-}
-
 export function WarehouseInventoryPage({
   embedded = false,
   planModel = DEFAULT_PLAN_MODEL,
+  onSyncStatusChange,
   onOpenTrend,
 }: {
   embedded?: boolean
   planModel?: PlanModel
+  onSyncStatusChange?: (syncStatus: ReactNode | null) => void
   onOpenTrend?: (context: CoverageContext) => void
 }) {
   const [today, setToday] = useState(todayLocalDate())
@@ -165,148 +154,25 @@ export function WarehouseInventoryPage({
     () => pools.find((row) => row.id === selectedPoolId) ?? pools[0] ?? null,
     [pools, selectedPoolId],
   )
-  const summary = overview?.summary ?? {
-    currentShortageCount: 0,
-    futureShortageCount: 0,
-    okCount: 0,
-    currentShortageQtyTon: '0',
-    futureShortageQtyTon: '0',
-    earliestShortageDate: null,
-    affectedCustomerCount: 0,
-  }
-  const shortageSummaryTone: VisualRiskTone = Number(summary.currentShortageQtyTon) > 0 || summary.currentShortageCount > 0
-    ? 'critical'
-    : 'covered'
-  const futureSummaryTone: VisualRiskTone = Number(summary.futureShortageQtyTon) > 0 || summary.futureShortageCount > 0
-    ? 'warning'
-    : 'covered'
-  const nearestShortageTone: VisualRiskTone = summary.earliestShortageDate
-    ? shortageSummaryTone === 'critical' ? 'critical' : 'warning'
-    : 'covered'
-  const affectedCustomerTone: VisualRiskTone = summary.affectedCustomerCount > 0 ? nearestShortageTone : 'covered'
-
-  function filteredPoolsForSummary() {
-    return (overview?.pools ?? [])
-      .filter((row) => !warehouseFilter || row.warehouseId === warehouseFilter)
-      .sort(riskSort)
-  }
-
-  function selectPoolForSummary(matches: (row: WarehouseInventoryPoolRow) => boolean) {
-    const pool = filteredPoolsForSummary().find(matches) ?? filteredPoolsForSummary()[0]
-    if (pool) setSelectedPoolId(pool.id)
-    scrollToSection('warehouse-pool-detail-panel')
-  }
-
-  const syncStatus = (
+  const syncStatus = useMemo(() => (
     <DataSyncStatus
       error={syncError}
       lastSyncedAt={lastSyncedAt}
       loading={loading}
       onRetry={() => void loadOverview()}
     />
-  )
+  ), [lastSyncedAt, loadOverview, loading, syncError])
+
+  useEffect(() => {
+    if (!embedded || !onSyncStatusChange) return
+    onSyncStatusChange(syncStatus)
+    return () => onSyncStatusChange(null)
+  }, [embedded, onSyncStatusChange, syncStatus])
 
   const content = (
     <>
       <Stack>
         <Message value={message} />
-        <Panel title="查询条件" hint={overview ? `预测窗口：${displayDate(overview.today)} 至 ${displayDate(overview.horizonEnd)}` : '按仓库和 SKU 查看当前库存、远期缺口和客户供应范围'}>
-          <FilterGrid variant="compact">
-            <Field label="起始日期" type="date" value={today} onChange={setToday} />
-            <SelectField
-              label="预测窗口"
-              value={horizonDays}
-              onChange={setHorizonDays}
-              options={[
-                { value: '30', label: '30 天' },
-                { value: '60', label: '60 天' },
-                { value: '90', label: '90 天' },
-                { value: '180', label: '180 天' },
-              ]}
-            />
-            <SelectField
-              label="仓库"
-              value={warehouseFilter}
-              onChange={setWarehouseFilter}
-              options={warehouseOptions}
-              emptyLabel="全部仓库"
-            />
-          </FilterGrid>
-        </Panel>
-        <div className="coverage-summary-grid" aria-label="仓库产品池风险汇总">
-          <button
-            className={cardToneClass('coverage-summary-card', shortageSummaryTone)}
-            type="button"
-            onClick={() => {
-              setRiskFilter('critical')
-              scrollToSection('warehouse-pool-risk-panel')
-            }}
-          >
-            <span>当前缺口池</span>
-            <strong>
-              <FormulaValue label="当前缺口池" formula={warehouseInventoryFormula.currentShortageCount}>
-                {summary.currentShortageCount}
-              </FormulaValue>
-            </strong>
-            <small>
-              <FormulaValue label="当前缺口吨数" formula={warehouseInventoryFormula.currentShortageQty}>
-                {ton(summary.currentShortageQtyTon)} 吨待补
-              </FormulaValue>
-            </small>
-          </button>
-          <button
-            className={cardToneClass('coverage-summary-card', futureSummaryTone)}
-            type="button"
-            onClick={() => {
-              setRiskFilter('warning')
-              scrollToSection('warehouse-pool-risk-panel')
-            }}
-          >
-            <span>未来缺口池</span>
-            <strong>
-              <FormulaValue label="未来缺口池" formula={warehouseInventoryFormula.futureShortageCount}>
-                {summary.futureShortageCount}
-              </FormulaValue>
-            </strong>
-            <small>
-              <FormulaValue label="未来缺口吨数" formula={warehouseInventoryFormula.futureShortageQty}>
-                {ton(summary.futureShortageQtyTon)} 吨窗口缺口
-              </FormulaValue>
-            </small>
-          </button>
-          <button
-            className={cardToneClass('coverage-summary-card', nearestShortageTone)}
-            type="button"
-            onClick={() => {
-              setRiskFilter('actionable')
-              selectPoolForSummary((pool) => pool.nearestShortageDate === summary.earliestShortageDate)
-            }}
-          >
-            <span>最早缺货日</span>
-            <strong>
-              <FormulaValue label="最早缺货日" formula={warehouseInventoryFormula.earliestShortage}>
-                {summary.earliestShortageDate ? displayDate(summary.earliestShortageDate) : '不断货'}
-              </FormulaValue>
-            </strong>
-            <small>按仓库 + 产品系列池统计</small>
-          </button>
-          <button
-            className={cardToneClass('coverage-summary-card', affectedCustomerTone)}
-            type="button"
-            onClick={() => {
-              setRiskFilter('actionable')
-              selectPoolForSummary((pool) => pool.affectedCustomerCount > 0)
-            }}
-          >
-            <span>影响客户数</span>
-            <strong>
-              <FormulaValue label="影响客户数" formula={warehouseInventoryFormula.affectedCustomers}>
-                {summary.affectedCustomerCount}
-              </FormulaValue>
-            </strong>
-            <small>供应和备选覆盖后仍有缺口</small>
-          </button>
-        </div>
         <div className="workbench-toolbar">
           <SegmentedControl
             label="风险筛选"
@@ -437,6 +303,29 @@ export function WarehouseInventoryPage({
             ]}
           />
         </Panel>
+        <Panel title="查询条件" hint={overview ? `预测窗口：${displayDate(overview.today)} 至 ${displayDate(overview.horizonEnd)}` : '按仓库和 SKU 查看当前库存、远期缺口和客户供应范围'}>
+          <FilterGrid variant="compact">
+            <Field label="起始日期" type="date" value={today} onChange={setToday} />
+            <SelectField
+              label="预测窗口"
+              value={horizonDays}
+              onChange={setHorizonDays}
+              options={[
+                { value: '30', label: '30 天' },
+                { value: '60', label: '60 天' },
+                { value: '90', label: '90 天' },
+                { value: '180', label: '180 天' },
+              ]}
+            />
+            <SelectField
+              label="仓库"
+              value={warehouseFilter}
+              onChange={setWarehouseFilter}
+              options={warehouseOptions}
+              emptyLabel="全部仓库"
+            />
+          </FilterGrid>
+        </Panel>
       </Stack>
     </>
   )
@@ -444,10 +333,6 @@ export function WarehouseInventoryPage({
   if (embedded) {
     return (
       <section className="workbench-lens workbench-lens--warehouse" aria-label="仓库产品池视角">
-        <div className="workbench-lens-hint">
-          <span>仓库产品池：大仓 x 产品系列 库存与备选覆盖</span>
-          {syncStatus}
-        </div>
         {content}
       </section>
     )

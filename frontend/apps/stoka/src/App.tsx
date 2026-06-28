@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { LogOut, Menu, X } from 'lucide-react'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { User, ThemeMode } from './types'
@@ -170,6 +170,7 @@ export function AppShell({
 }) {
   const [activeView, setActiveView] = useViewState(readStoredActiveView(user))
   const [workbenchSubview, setWorkbenchSubview] = useState<WorkbenchSubview>('matrix')
+  const [workbenchSyncStatus, setWorkbenchSyncStatus] = useState<ReactNode>(null)
   const [analysisContext, setAnalysisContext] = useState<AnalysisContext>({})
   const [planModel, setPlanModel] = useState<PlanModel>(() => normalizePlanModel(user.defaultPlanModel ?? DEFAULT_PLAN_MODEL))
   const [savingPlanModel, setSavingPlanModel] = useState(false)
@@ -305,22 +306,32 @@ export function AppShell({
     }
   }
 
-  function renderWorkbenchTabs() {
+  function renderWorkbenchToolbar() {
     return (
-      <div className="result-tabs workbench-subview-tabs" role="tablist" aria-label="工作台视角">
-        {WORKBENCH_SUBVIEWS.map((subview) => (
-          <button
-            aria-selected={workbenchSubview === subview.id}
-            className={workbenchSubview === subview.id ? 'result-tab result-tab--active' : 'result-tab'}
-            key={subview.id}
-            onClick={() => setWorkbenchSubview(subview.id)}
-            role="tab"
-            tabIndex={workbenchSubview === subview.id ? 0 : -1}
-            type="button"
-          >
-            {subview.label}
-          </button>
-        ))}
+      <div className="workbench-tab-toolbar" role="toolbar" aria-label="全盘透视视角切换">
+        <div className="result-tabs workbench-subview-tabs" role="tablist" aria-label="工作台视角">
+          {WORKBENCH_SUBVIEWS.map((subview) => (
+            <button
+              aria-selected={workbenchSubview === subview.id}
+              className={workbenchSubview === subview.id ? 'result-tab result-tab--active' : 'result-tab'}
+              key={subview.id}
+              onClick={() => {
+                if (workbenchSubview !== subview.id) {
+                  setWorkbenchSyncStatus(null)
+                  setWorkbenchSubview(subview.id)
+                }
+              }}
+              role="tab"
+              tabIndex={workbenchSubview === subview.id ? 0 : -1}
+              type="button"
+            >
+              {subview.label}
+            </button>
+          ))}
+        </div>
+        <div className="workbench-tab-toolbar__sync">
+          {workbenchSyncStatus}
+        </div>
       </div>
     )
   }
@@ -333,6 +344,7 @@ export function AppShell({
             <CoverageBoardPage
               embedded
               planModel={planModel}
+              onSyncStatusChange={setWorkbenchSyncStatus}
               onOpenShortage={(context) => {
                 setAnalysisContext(context)
                 setActiveView('shortage_worklist')
@@ -346,6 +358,7 @@ export function AppShell({
             <WarehouseInventoryPage
               embedded
               planModel={planModel}
+              onSyncStatusChange={setWorkbenchSyncStatus}
               onOpenTrend={(context) => {
                 setAnalysisContext(context)
                 setActiveView('sku_trend')
@@ -361,6 +374,7 @@ export function AppShell({
               data={data}
               embedded
               planModel={planModel}
+              onSyncStatusChange={setWorkbenchSyncStatus}
               onOpenShortage={(context) => {
                 setAnalysisContext(context)
                 setActiveView('shortage_worklist')
@@ -381,7 +395,7 @@ export function AppShell({
         title="全盘透视"
         description="统一查看总览结论、SKU x 大仓 x 周期矩阵明细，以及仓库产品池的库存与备选覆盖。"
       >
-        {renderWorkbenchTabs()}
+        {renderWorkbenchToolbar()}
         {renderWorkbenchSubview()}
       </Page>
     )
