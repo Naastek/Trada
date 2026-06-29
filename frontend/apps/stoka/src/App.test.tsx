@@ -1824,6 +1824,68 @@ describe('App account management', () => {
     expect(requests).not.toContain('/api/inventories')
   })
 
+  it('lets shipment planners schedule shipments without inventory-entry controls', async () => {
+    window.localStorage.setItem('stoka:active-view:USER-SHIPPER', 'shipments')
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+
+      if (url === '/api/me') {
+        return jsonResponse({
+          user: {
+            id: 'USER-SHIPPER',
+            username: 'KPNSG',
+            displayName: '船期计划员',
+            role: 'upstream_singapore',
+          },
+        })
+      }
+
+      if (url === '/api/shipments') {
+        return jsonResponse({
+          rows: [{
+            id: 'SHIP-ROLE-001',
+            shipment_code: 'SHIP-ROLE-001',
+            product_id: 'SKU-001',
+            quantity_ton: '16.000',
+            origin: null,
+            destination_port: '上海',
+            target_warehouse_id: 'WH-001',
+            eta: '2026-06-01',
+            arrival_delay_days: 0,
+            customs_inspection_days: 0,
+            customs_days: 1,
+            ciq_days: 1,
+            expected_arrival_date: '2026-06-01',
+            expected_customs_inspection_complete_date: '2026-06-01',
+            expected_customs_complete_date: '2026-06-02',
+            expected_ciq_certification_date: '2026-06-03',
+            expected_warehouse_date: '2026-06-04',
+            port_to_warehouse_days: 1,
+            expected_available_date: '2026-06-04',
+            inventory_reminder_notified_at: null,
+            inventory_reminder_notified_by: null,
+            remark: null,
+            updated_at: '2026-06-01T00:00:00.000Z',
+            product_name: '土维艺起酥油',
+            warehouse_name: '上海仓',
+          }],
+        })
+      }
+
+      return rowsResponse()
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '船期安排' })).toBeInTheDocument()
+    const shipmentRow = screen.getByRole('row', { name: /SHIP-ROLE-001/ })
+    expect(screen.getByRole('button', { name: '新增船期安排' })).toBeInTheDocument()
+    expect(within(shipmentRow).getByRole('button', { name: '编辑' })).toBeInTheDocument()
+    expect(within(shipmentRow).getByRole('button', { name: '删除' })).toBeInTheDocument()
+    expect(within(shipmentRow).queryByRole('button', { name: '直接录入库存' })).not.toBeInTheDocument()
+    expect(within(shipmentRow).queryByRole('button', { name: '撤销录入' })).not.toBeInTheDocument()
+  })
+
   it('shows a session expired modal with a login link when an api call returns 401', async () => {
     window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'full_matrix')
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {

@@ -213,6 +213,8 @@ CREATE TABLE IF NOT EXISTS inventory_snapshots (
   balance_date date,
   snapshot_at timestamptz NOT NULL DEFAULT now(),
   source text NOT NULL,
+  operator_id text REFERENCES users(id),
+  reason text,
   UNIQUE(warehouse_id, product_id, snapshot_at)
 );
 
@@ -243,6 +245,9 @@ CREATE TABLE IF NOT EXISTS shipments (
   expected_available_date date NOT NULL,
   inventory_reminder_notified_at timestamptz,
   inventory_reminder_notified_by text REFERENCES users(id),
+  inventory_entered_at timestamptz,
+  inventory_entered_by text REFERENCES users(id),
+  inventory_entry_snapshot_id text REFERENCES inventory_snapshots(id),
   status text NOT NULL DEFAULT 'planned',
   remark text,
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -414,6 +419,10 @@ CREATE INDEX IF NOT EXISTS idx_actual_pickups_posted_product_wh_date
 CREATE INDEX IF NOT EXISTS idx_shipments_active_available_date_product_wh
   ON shipments ((coalesce(expected_warehouse_date, expected_available_date)), product_id, target_warehouse_id)
   WHERE status NOT IN ('cancelled', 'deleted');
+
+CREATE INDEX IF NOT EXISTS idx_shipments_unentered_expected_wh_product
+  ON shipments (target_warehouse_id, product_id, expected_warehouse_date, expected_available_date, id)
+  WHERE status NOT IN ('cancelled', 'deleted') AND inventory_entered_at IS NULL;
 
 CREATE INDEX IF NOT EXISTS idx_inventories_normal_product_wh
   ON inventories (product_id, warehouse_id)

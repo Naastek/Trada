@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { BellRing, Download, Edit3, Plus, Search, Trash2, Upload } from 'lucide-react'
+import { BellRing, Download, Edit3, PackageCheck, Plus, RotateCcw, Search, Trash2, Upload } from 'lucide-react'
 import { ShipmentRow, AppData } from '../../types'
 import { deleteJson, downloadXlsx, patchJson, postJson, requestJson } from '../../api/client'
 import { dateOnly, displayDate, todayLocalDate, numberInputText, ton, parameterInputText, compactDateTime, productName, formatWarehouseName, warehouseName, warehousePortName, activeProducts, activeWarehouses, includeSelectedById, n } from '../../utils/format'
@@ -57,6 +57,16 @@ function shipmentQuantityTon(value: unknown): string {
   return n(value).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 
+type ShipmentRowWithInventoryEntry = ShipmentRow & {
+  inventory_entered_at?: string | null
+  inventory_entered_by?: string | null
+  inventory_entry_snapshot_id?: string | null
+}
+
+function hasInventoryEntry(row: ShipmentRowWithInventoryEntry): boolean {
+  return Boolean(row.inventory_entered_at || row.inventory_entry_snapshot_id)
+}
+
 const defaultShipmentSorts: ShipmentTableSort[] = [{ field: 'eta', direction: 'asc' }]
 
 export function ShipmentPage({
@@ -64,11 +74,13 @@ export function ShipmentPage({
   reload,
   initialContext,
   canEdit = true,
+  canEnterInventory = canEdit,
 }: {
   data: AppData
   reload: () => Promise<void>
   initialContext?: { productId?: string | null; warehouseId?: string | null }
   canEdit?: boolean
+  canEnterInventory?: boolean
 }) {
   type ShipmentForm = {
     destinationPort: string
@@ -135,6 +147,7 @@ export function ShipmentPage({
   const [sort, setSort] = useState<ShipmentTableSort[]>(defaultShipmentSorts)
   const [selectedShipmentIds, setSelectedShipmentIds] = useState<string[]>([])
   const [bulkDeleting, setBulkDeleting] = useState(false)
+  const [inventoryEntryBusyIds, setInventoryEntryBusyIds] = useState<Set<string>>(() => new Set())
   const destinationPortOptions = useMemo(
     () => Array.from(new Set(warehouseOptions.map((row) => row.port_name).filter(Boolean))),
     [warehouseOptions],
@@ -480,6 +493,44 @@ export function ShipmentPage({
     }
   }
 
+  async function enterShipmentInventory(id: string) {
+    if (inventoryEntryBusyIds.has(id)) return
+    setMessage('')
+    setInventoryEntryBusyIds((current) => new Set(current).add(id))
+    try {
+      await postJson(`/api/shipments/${id}/enter-inventory`, {})
+      await reload()
+      setMessage('已将船期数量录入库存')
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '船期库存录入失败')
+    } finally {
+      setInventoryEntryBusyIds((current) => {
+        const next = new Set(current)
+        next.delete(id)
+        return next
+      })
+    }
+  }
+
+  async function undoShipmentInventoryEntry(id: string) {
+    if (inventoryEntryBusyIds.has(id)) return
+    setMessage('')
+    setInventoryEntryBusyIds((current) => new Set(current).add(id))
+    try {
+      await postJson(`/api/shipments/${id}/undo-inventory-entry`, {})
+      await reload()
+      setMessage('已撤销船期库存录入')
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '撤销船期库存录入失败')
+    } finally {
+      setInventoryEntryBusyIds((current) => {
+        const next = new Set(current)
+        next.delete(id)
+        return next
+      })
+    }
+  }
+
   async function downloadTemplate() {
     setMessage('')
     try {
@@ -622,16 +673,43 @@ export function ShipmentPage({
       render: (row) => <MilestoneBar row={row as unknown as ShipmentRow} />,
     },
     { key: 'updated', title: '更新', sortField: 'updated', render: (row) => compactDateTime(String(row.updated_at ?? '')) },
-    ...(canEdit
+    ...(canEdit || canEnterInventory
       ? [{
           key: 'action',
           title: '操作',
-          render: (row: Record<string, unknown>) => (
-            <span className="row-hover-actions">
-              <IconButton label="编辑" icon={<Edit3 size={14} />} onClick={() => openEdit(row as unknown as ShipmentRow)} />
-              <IconButton className="row-hover-actions__delete" label="删除" icon={<Trash2 size={14} />} onClick={() => void deleteRow(String(row.id))} />
-            </span>
-          ),
+          render: (row: Record<string, unknown>) => {
+            const shipment = row as unknown as ShipmentRowWithInventoryEntry
+            const inventoryEntered = hasInventoryEntry(shipment)
+            const inventoryBusy = inventoryEntryBusyIds.has(shipment.id)
+            return (
+              <span className="row-hover-actions">
+                {inventoryEntered ? <span title="已录入库存">已录入</span> : null}
+                {canEnterInventory ? (
+                  inventoryEntered ? (
+                    <IconButton
+                      label="撤销录入"
+                      icon={<RotateCcw size={14} />}
+                      disabled={inventoryBusy}
+                      onClick={() => void undoShipmentInventoryEntry(shipment.id)}
+                    />
+                  ) : (
+                    <IconButton
+                      label="直接录入库存"
+                      icon={<PackageCheck size={14} />}
+                      disabled={inventoryBusy}
+                      onClick={() => void enterShipmentInventory(shipment.id)}
+                    />
+                  )
+                ) : null}
+                {canEdit ? (
+                  <>
+                    <IconButton label="编辑" icon={<Edit3 size={14} />} onClick={() => openEdit(shipment)} />
+                    <IconButton className="row-hover-actions__delete" label="删除" icon={<Trash2 size={14} />} onClick={() => void deleteRow(shipment.id)} />
+                  </>
+                ) : null}
+              </span>
+            )
+          },
         }]
       : []),
   ]

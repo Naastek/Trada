@@ -5,9 +5,11 @@ import {
   deleteShipmentById,
   findActiveWarehousePortNameById,
   findShipmentById,
+  clearShipmentInventoryEntry,
   insertShipment,
   listActiveShipments,
   listShipmentCodesByPrefix,
+  markShipmentInventoryEntered,
   markShipmentInventoryReminderNotified,
   updateShipmentById,
 } from './shipmentRepository.js'
@@ -126,6 +128,29 @@ describe('shipmentRepository', () => {
       'SHIP-001',
       'user-1',
     ])
+  })
+
+  it('marks shipment inventory entry separately from reminder notifications', async () => {
+    const updatedRow = { id: 'SHIP-001', inventory_entered_by: 'user-1', inventory_entry_snapshot_id: 'IS-001' }
+    const query = vi.fn().mockResolvedValue({ rows: [updatedRow] })
+
+    await expect(
+      markShipmentInventoryEntered({ query } as unknown as Queryable, 'SHIP-001', 'user-1', 'IS-001'),
+    ).resolves.toEqual(updatedRow)
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('set inventory_entered_at = now()'), [
+      'SHIP-001',
+      'user-1',
+      'IS-001',
+    ])
+    expect(query.mock.calls[0]?.[0]).not.toContain('inventory_reminder_notified_at')
+  })
+
+  it('clears shipment inventory entry state for undo', async () => {
+    const updatedRow = { id: 'SHIP-001', inventory_entered_by: null, inventory_entry_snapshot_id: null }
+    const query = vi.fn().mockResolvedValue({ rows: [updatedRow] })
+
+    await expect(clearShipmentInventoryEntry({ query } as unknown as Queryable, 'SHIP-001')).resolves.toEqual(updatedRow)
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('inventory_entry_snapshot_id = null'), ['SHIP-001'])
   })
 
   it('deletes shipments by id', async () => {

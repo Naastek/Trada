@@ -163,4 +163,195 @@ describe('shipment timeline', () => {
       ]),
     )
   })
+
+  it('enters a shipment into inventory once and can undo the inventory delta', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await agent
+      .post('/api/inventories')
+      .send({
+        id: 'INV-SHIPMENT-ENTRY',
+        warehouseId: 'WH-001',
+        productId: 'SKU-001',
+        onHandQtyTon: '10.000',
+        allocatedQtyTon: '2.000',
+        frozenQtyTon: '1.000',
+        safetyStockQtyTon: '0.500',
+        balanceDate: '2026-06-01',
+      })
+      .expect(201)
+
+    await agent
+      .post('/api/shipments')
+      .send({
+        id: 'SHIP-INVENTORY-001',
+        shipmentCode: 'SHIP-INVENTORY-001',
+        productId: 'SKU-001',
+        quantityTon: '16.000',
+        targetWarehouseId: 'WH-001',
+        eta: '2026-06-01',
+        customsDays: 0,
+        customsInspectionDays: 0,
+        ciqDays: 0,
+        portToWarehouseDays: 0,
+      })
+      .expect(201)
+
+    const entered = await agent
+      .post('/api/shipments/SHIP-INVENTORY-001/enter-inventory')
+      .send({})
+      .expect(200)
+
+    expect(entered.body.row).toBeUndefined()
+    expect(entered.body.shipment).toMatchObject({
+      shipmentId: 'SHIP-INVENTORY-001',
+      inventoryEntered: true,
+      inventoryEnteredBy: 'USER-ADMIN',
+      inventoryEntrySnapshotId: expect.any(String),
+    })
+    expect(entered.body.shipment.inventoryEnteredAt).toEqual(expect.any(String))
+    expect(entered.body.inventory).toMatchObject({
+      id: 'INV-SHIPMENT-ENTRY',
+      onHandQtyTon: '26.000',
+      allocatedQtyTon: '2.000',
+      frozenQtyTon: '1.000',
+      safetyStockQtyTon: '0.500',
+      updateSource: 'shipment:SHIP-INVENTORY-001',
+    })
+
+    await agent
+      .post('/api/shipments/SHIP-INVENTORY-001/enter-inventory')
+      .send({})
+      .expect(200)
+
+    const afterRepeat = await pool.query<{ on_hand_qty_ton: string }>(
+      `select on_hand_qty_ton
+       from inventories
+       where id = 'INV-SHIPMENT-ENTRY'`,
+    )
+    const shipmentSnapshots = await pool.query<{ count: string }>(
+      `select count(*)::text as count
+       from inventory_snapshots
+       where source = 'shipment:SHIP-INVENTORY-001'`,
+    )
+    expect(Number(afterRepeat.rows[0].on_hand_qty_ton)).toBe(26)
+    expect(shipmentSnapshots.rows[0].count).toBe('1')
+
+    const undo = await agent
+      .post('/api/shipments/SHIP-INVENTORY-001/undo-inventory-entry')
+      .send({})
+      .expect(200)
+
+    expect(undo.body.row).toBeUndefined()
+    expect(undo.body.shipment).toMatchObject({
+      shipmentId: 'SHIP-INVENTORY-001',
+      inventoryEntered: false,
+      inventoryEnteredAt: null,
+      inventoryEnteredBy: null,
+      inventoryEntrySnapshotId: null,
+    })
+    expect(undo.body.inventory).toMatchObject({
+      id: 'INV-SHIPMENT-ENTRY',
+      onHandQtyTon: '10.000',
+      updateSource: 'shipment:SHIP-INVENTORY-001:undo',
+    })
+
+    const logs = await pool.query<{ action_type: string; object_type: string; object_id: string }>(
+      `select action_type, object_type, object_id
+       from operation_logs
+       where object_id = 'SHIP-INVENTORY-001'
+       order by created_at`,
+    )
+    expect(logs.rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          action_type: 'shipment_enter_inventory',
+          object_type: 'shipment',
+          object_id: 'SHIP-INVENTORY-001',
+        }),
+        expect.objectContaining({
+          action_type: 'shipment_undo_inventory_entry',
+          object_type: 'shipment',
+          object_id: 'SHIP-INVENTORY-001',
+        }),
+      ]),
+    )
+  })
+
+  it('rejects undo after a newer inventory snapshot for the same warehouse and SKU', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await agent
+      .post('/api/inventories')
+      .send({
+        id: 'INV-SHIPMENT-UNDO-GUARD',
+        warehouseId: 'WH-001',
+        productId: 'SKU-001',
+        onHandQtyTon: '10.000',
+        balanceDate: '2026-06-01',
+      })
+      .expect(201)
+
+    await agent
+      .post('/api/shipments')
+      .send({
+        id: 'SHIP-UNDO-GUARD',
+        shipmentCode: 'SHIP-UNDO-GUARD',
+        productId: 'SKU-001',
+        quantityTon: '16.000',
+        targetWarehouseId: 'WH-001',
+        eta: '2026-06-01',
+        customsDays: 0,
+        customsInspectionDays: 0,
+        ciqDays: 0,
+        portToWarehouseDays: 0,
+      })
+      .expect(201)
+
+    const entered = await agent
+      .post('/api/shipments/SHIP-UNDO-GUARD/enter-inventory')
+      .send({})
+      .expect(200)
+    expect(entered.body.inventory).toMatchObject({
+      id: 'INV-SHIPMENT-UNDO-GUARD',
+      onHandQtyTon: '26.000',
+      updateSource: 'shipment:SHIP-UNDO-GUARD',
+    })
+
+    await agent
+      .post('/api/inventories/align')
+      .send({
+        id: 'INV-SHIPMENT-UNDO-GUARD',
+        warehouseId: 'WH-001',
+        productId: 'SKU-001',
+        onHandQtyTon: '40.000',
+        balanceDate: '2026-06-02',
+        reason: '后续盘点覆盖船期录入',
+      })
+      .expect(200)
+
+    const undo = await agent
+      .post('/api/shipments/SHIP-UNDO-GUARD/undo-inventory-entry')
+      .send({})
+      .expect(400)
+
+    expect(undo.body.message).toBe('该库存已被后续调整覆盖，请先手动核对后再撤销')
+
+    const stock = await pool.query<{ on_hand_qty_ton: string }>(
+      `select on_hand_qty_ton
+       from inventories
+       where id = 'INV-SHIPMENT-UNDO-GUARD'`,
+    )
+    expect(Number(stock.rows[0].on_hand_qty_ton)).toBe(40)
+
+    const shipment = await pool.query<{ inventory_entered_at: string | null; inventory_entry_snapshot_id: string | null }>(
+      `select inventory_entered_at, inventory_entry_snapshot_id
+       from shipments
+       where id = 'SHIP-UNDO-GUARD'`,
+    )
+    expect(shipment.rows[0].inventory_entered_at).not.toBeNull()
+    expect(shipment.rows[0].inventory_entry_snapshot_id).toEqual(expect.any(String))
+  })
 })

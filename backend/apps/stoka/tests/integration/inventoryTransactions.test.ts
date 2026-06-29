@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import type { QueryResult, QueryResultRow } from 'pg'
 import type { Queryable, TransactionCapable, TransactionClient } from '../../server/shared/types'
-import { deleteInventory, updateInventory } from '../../server/modules/inventory/inventoryService'
+import { adjustInventoryOnHand, deleteInventory, updateInventory } from '../../server/modules/inventory/inventoryService'
 
 type TestPool = Queryable & TransactionCapable
 
@@ -41,6 +41,9 @@ function createAuditFailingPool() {
     events.push(`${target}:${normalized}`)
 
     if (['begin', 'commit', 'rollback'].includes(normalized)) {
+      return queryResult<T>()
+    }
+    if (normalized.startsWith('select pg_advisory_xact_lock')) {
       return queryResult<T>()
     }
     if (normalized.startsWith('select * from inventories where id = $1')) {
@@ -82,6 +85,218 @@ function createAuditFailingPool() {
   return { events, pool }
 }
 
+function createDeltaPool() {
+  const events: string[] = []
+  const inventoryRow = {
+    id: 'INV-DELTA-TXN',
+    warehouse_id: 'WH-DELTA-TXN',
+    product_id: 'SKU-DELTA-TXN',
+    on_hand_qty_ton: '10.000',
+    available_qty_ton: '10.000',
+    allocated_qty_ton: '2.000',
+    frozen_qty_ton: '1.000',
+    safety_stock_qty_ton: '0.500',
+    expiry_date: null,
+    balance_date: '2026-06-01',
+    update_source: 'manual',
+    status: 'normal',
+  }
+
+  async function runQuery<T extends QueryResultRow>(
+    target: 'pool' | 'client',
+    text: string,
+  ): Promise<QueryResult<T>> {
+    const normalized = text.replace(/\s+/g, ' ').trim()
+    events.push(`${target}:${normalized}`)
+
+    if (['begin', 'commit', 'rollback'].includes(normalized)) {
+      return queryResult<T>()
+    }
+    if (normalized.startsWith('select pg_advisory_xact_lock')) {
+      return queryResult<T>()
+    }
+    if (normalized.startsWith('select 1 from warehouses where id = $1')) {
+      return queryResult([{ exists: 1 }] as T[], 1)
+    }
+    if (normalized.startsWith('select 1 from products where id = $1')) {
+      return queryResult([{ exists: 1 }] as T[], 1)
+    }
+    if (
+      normalized.startsWith('select id, warehouse_id, product_id, on_hand_qty_ton') &&
+      normalized.includes('for update')
+    ) {
+      return queryResult([inventoryRow] as T[])
+    }
+    if (
+      normalized.startsWith('insert into inventories') ||
+      normalized.startsWith('insert into inventory_snapshots')
+    ) {
+      return queryResult<T>([], 1)
+    }
+
+    throw new Error(`unexpected query: ${normalized}`)
+  }
+
+  const pool: TestPool = {
+    query: <T extends QueryResultRow = QueryResultRow>(text: string) => runQuery<T>('pool', text),
+    async connect(): Promise<TransactionClient> {
+      const client: TransactionClient = {
+        query: <T extends QueryResultRow = QueryResultRow>(text: string) => runQuery<T>('client', text),
+        release: () => {
+          events.push('client:release')
+        },
+      }
+      return client
+    },
+  }
+
+  return { events, pool }
+}
+
+function createConcurrentNewPairDeltaPool() {
+  const events: string[] = []
+  const inventories: Array<{
+    id: string
+    warehouse_id: string
+    product_id: string
+    on_hand_qty_ton: string
+    available_qty_ton: string
+    allocated_qty_ton: string
+    frozen_qty_ton: string
+    safety_stock_qty_ton: string
+    expiry_date: string | null
+    balance_date: string | null
+    update_source: string
+    status: string
+  }> = []
+  let clientSequence = 0
+  let advisoryLockHolder: number | null = null
+  const advisoryLockQueue: Array<() => void> = []
+
+  function releaseAdvisoryLock(clientId: number) {
+    if (advisoryLockHolder !== clientId) return
+    const next = advisoryLockQueue.shift()
+    if (next) {
+      next()
+      return
+    }
+    advisoryLockHolder = null
+  }
+
+  async function acquireAdvisoryLock(clientId: number) {
+    if (advisoryLockHolder === null) {
+      advisoryLockHolder = clientId
+      return
+    }
+    await new Promise<void>((resolve) => {
+      advisoryLockQueue.push(() => {
+        advisoryLockHolder = clientId
+        resolve()
+      })
+    })
+  }
+
+  async function runQuery<T extends QueryResultRow>(
+    clientId: number,
+    text: string,
+    values: unknown[] = [],
+  ): Promise<QueryResult<T>> {
+    const normalized = text.replace(/\s+/g, ' ').trim()
+    events.push(`client${clientId}:${normalized}`)
+
+    if (normalized === 'begin') return queryResult<T>()
+    if (normalized === 'commit' || normalized === 'rollback') {
+      releaseAdvisoryLock(clientId)
+      return queryResult<T>()
+    }
+    if (normalized.startsWith('select pg_advisory_xact_lock')) {
+      await acquireAdvisoryLock(clientId)
+      return queryResult<T>()
+    }
+    if (normalized.startsWith('select 1 from warehouses where id = $1')) {
+      return queryResult([{ exists: 1 }] as T[], 1)
+    }
+    if (normalized.startsWith('select 1 from products where id = $1')) {
+      return queryResult([{ exists: 1 }] as T[], 1)
+    }
+    if (
+      normalized.startsWith('select id, warehouse_id, product_id, on_hand_qty_ton') &&
+      normalized.includes('for update')
+    ) {
+      const [warehouseId, productId] = values
+      const current = inventories.findLast((row) =>
+        row.warehouse_id === warehouseId &&
+        row.product_id === productId &&
+        row.status === 'normal',
+      )
+      return queryResult((current ? [current] : []) as T[])
+    }
+    if (normalized.startsWith('insert into inventories')) {
+      const [
+        id,
+        warehouseId,
+        productId,
+        onHandQtyTon,
+        availableQtyTon,
+        allocatedQtyTon,
+        frozenQtyTon,
+        safetyStockQtyTon,
+        expiryDate,
+        balanceDate,
+        updateSource,
+        status,
+      ] = values as string[]
+      const existing = inventories.find((row) => row.id === id)
+      const next = {
+        id,
+        warehouse_id: warehouseId,
+        product_id: productId,
+        on_hand_qty_ton: onHandQtyTon,
+        available_qty_ton: availableQtyTon,
+        allocated_qty_ton: allocatedQtyTon,
+        frozen_qty_ton: frozenQtyTon,
+        safety_stock_qty_ton: safetyStockQtyTon,
+        expiry_date: expiryDate,
+        balance_date: balanceDate,
+        update_source: updateSource,
+        status,
+      }
+      if (existing) {
+        Object.assign(existing, next)
+      } else {
+        inventories.push(next)
+      }
+      return queryResult<T>([], 1)
+    }
+    if (normalized.startsWith('insert into inventory_snapshots')) {
+      return queryResult<T>([], 1)
+    }
+
+    throw new Error(`unexpected query: ${normalized}`)
+  }
+
+  const pool: TestPool = {
+    query: (text: string, values?: unknown[]): never => {
+      throw new Error(`unexpected pool query outside transaction: ${text} ${JSON.stringify(values ?? [])}`)
+    },
+    async connect(): Promise<TransactionClient> {
+      clientSequence += 1
+      const clientId = clientSequence
+      const client: TransactionClient = {
+        query: <T extends QueryResultRow = QueryResultRow>(text: string, values?: unknown[]) =>
+          runQuery<T>(clientId, text, values),
+        release: () => {
+          releaseAdvisoryLock(clientId)
+          events.push(`client${clientId}:release`)
+        },
+      }
+      return client
+    },
+  }
+
+  return { events, inventories, pool }
+}
+
 describe('inventory audit transactions', () => {
   it('keeps inventory updates, snapshots and operation logs in one rollbackable transaction', async () => {
     const { events, pool } = createAuditFailingPool()
@@ -111,5 +326,63 @@ describe('inventory audit transactions', () => {
     expect(events).not.toContain('client:commit')
     expect(events.some((event) => event.startsWith('pool:delete from inventories'))).toBe(false)
     expect(events.some((event) => event.startsWith('pool:insert into operation_logs'))).toBe(false)
+  })
+
+  it('locks the current inventory row before applying a shipment inventory delta', async () => {
+    const { events, pool } = createDeltaPool()
+
+    await expect(adjustInventoryOnHand(pool, 'USER-ADMIN', {
+      warehouseId: 'WH-DELTA-TXN',
+      productId: 'SKU-DELTA-TXN',
+      deltaQtyTon: 5,
+      source: 'shipment:SHIP-DELTA-TXN',
+      balanceDate: '2026-06-02',
+    })).resolves.toMatchObject({
+      id: 'INV-DELTA-TXN',
+      onHandQtyTon: '15.000',
+      updateSource: 'shipment:SHIP-DELTA-TXN',
+    })
+
+    const lockIndex = events.findIndex((event) =>
+      event.startsWith('client:select id, warehouse_id, product_id, on_hand_qty_ton') &&
+      event.includes('for update'),
+    )
+    const writeIndex = events.findIndex((event) => event.startsWith('client:insert into inventories'))
+    expect(lockIndex).toBeGreaterThan(-1)
+    expect(writeIndex).toBeGreaterThan(lockIndex)
+    expect(events).toContain('client:commit')
+    expect(events).toContain('client:release')
+  })
+
+  it('serializes concurrent shipment inventory deltas for a brand-new warehouse and SKU', async () => {
+    const { events, inventories, pool } = createConcurrentNewPairDeltaPool()
+
+    const [first, second] = await Promise.all([
+      adjustInventoryOnHand(pool, 'USER-ADMIN', {
+        warehouseId: 'WH-NEW-PAIR',
+        productId: 'SKU-NEW-PAIR',
+        deltaQtyTon: 10,
+        source: 'shipment:SHIP-NEW-PAIR-A',
+        balanceDate: '2026-06-02',
+      }),
+      adjustInventoryOnHand(pool, 'USER-ADMIN', {
+        warehouseId: 'WH-NEW-PAIR',
+        productId: 'SKU-NEW-PAIR',
+        deltaQtyTon: 15,
+        source: 'shipment:SHIP-NEW-PAIR-B',
+        balanceDate: '2026-06-02',
+      }),
+    ])
+
+    expect(first).toMatchObject({ onHandQtyTon: '10.000' })
+    expect(second).toMatchObject({ onHandQtyTon: '25.000' })
+    expect(inventories).toHaveLength(1)
+    expect(inventories[0]).toMatchObject({
+      warehouse_id: 'WH-NEW-PAIR',
+      product_id: 'SKU-NEW-PAIR',
+      on_hand_qty_ton: '25.000',
+      update_source: 'shipment:SHIP-NEW-PAIR-B',
+    })
+    expect(events.filter((event) => event.includes('select pg_advisory_xact_lock'))).toHaveLength(2)
   })
 })

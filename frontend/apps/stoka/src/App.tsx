@@ -74,6 +74,7 @@ const STOKA_ROLE_LABELS: Record<string, string> = {
 
 const PLAN_MODEL_VIEWS = new Set(['coverage_board', 'full_matrix', 'warehouse_inventory', 'shortage_worklist', 'sku_trend', 'demands', 'outbound_registration'])
 const INTERNAL_DRILLDOWN_VIEWS = new Set(['sku_trend'])
+const INVENTORY_WRITE_ROLES = new Set(['admin', 'sales_assistant', 'upstream_china'])
 
 type WorkbenchSubview = 'overview' | 'matrix' | 'warehouse_pool'
 
@@ -96,6 +97,10 @@ function canRenderActiveView(viewId: string, role: string) {
   if (!INTERNAL_DRILLDOWN_VIEWS.has(viewId)) return false
 
   return canAccessView('full_matrix', role)
+}
+
+function canWriteInventory(role: string) {
+  return INVENTORY_WRITE_ROLES.has(role)
 }
 
 function removePassAuthDebugQuery() {
@@ -487,7 +492,15 @@ export function AppShell({
           />
         )
       case 'shipments':
-        return <ShipmentPage data={data} reload={reload} initialContext={analysisContext} canEdit={user.role !== 'key_account'} />
+        return (
+          <ShipmentPage
+            data={data}
+            reload={reload}
+            initialContext={analysisContext}
+            canEdit={user.role !== 'key_account'}
+            canEnterInventory={canWriteInventory(user.role)}
+          />
+        )
       case 'master':
         return <MasterDataPage data={data} reload={reload} />
       case 'customer_workbench':

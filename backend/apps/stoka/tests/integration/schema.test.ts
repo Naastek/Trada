@@ -112,6 +112,11 @@ describe('schema', () => {
        from information_schema.columns
        where table_schema = 'public' and table_name = 'inventories'`,
     )
+    const inventorySnapshotColumns = await pool.query<{ column_name: string }>(
+      `select column_name
+       from information_schema.columns
+       where table_schema = 'public' and table_name = 'inventory_snapshots'`,
+    )
 
     expect(shipmentColumns.rows.map((row) => row.column_name)).not.toContain('inspection_delay_days')
     expect(shipmentColumns.rows.map((row) => row.column_name)).not.toContain('production_days')
@@ -123,7 +128,12 @@ describe('schema', () => {
     expect(shipmentColumns.rows.map((row) => row.column_name)).toContain('expected_customs_inspection_complete_date')
     expect(shipmentColumns.rows.map((row) => row.column_name)).toContain('inventory_reminder_notified_at')
     expect(shipmentColumns.rows.map((row) => row.column_name)).toContain('inventory_reminder_notified_by')
+    expect(shipmentColumns.rows.map((row) => row.column_name)).toContain('inventory_entered_at')
+    expect(shipmentColumns.rows.map((row) => row.column_name)).toContain('inventory_entered_by')
+    expect(shipmentColumns.rows.map((row) => row.column_name)).toContain('inventory_entry_snapshot_id')
     expect(inventoryColumns.rows.map((row) => row.column_name)).not.toContain('batch_no')
+    expect(inventorySnapshotColumns.rows.map((row) => row.column_name)).toContain('operator_id')
+    expect(inventorySnapshotColumns.rows.map((row) => row.column_name)).toContain('reason')
   })
 
   it('does not keep customer status or current-supply status columns', async () => {

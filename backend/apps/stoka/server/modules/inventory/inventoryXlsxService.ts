@@ -3,11 +3,11 @@ import { badRequest, badRequestWithDetails } from '../../shared/errors.js'
 import { parseDateOnly } from '../../shared/dates.js'
 import type { Queryable, TransactionCapable } from '../../shared/types.js'
 import { logOperation } from '../operationLog/operationLogService.js'
-import { upsertInventory } from './inventoryService.js'
+import { findLatestInventoryForPair, lockInventoryBucket, upsertInventory } from './inventoryService.js'
 
 const headers = ['仓库名称', '产品名称', '当前库存余量', '余量日期', '备注'] as const
 const productIdHeader = '产品系统ID'
-const importSource = 'xlsx_import'
+const importSource = 'alignment'
 
 type HeaderName = (typeof headers)[number]
 
@@ -386,25 +386,34 @@ export async function confirmInventoryImport(pool: Queryable, userId: string | u
   const updatedRows = parsed.parsedRows.filter((row) => row.quantityTon !== null)
   await withTransaction(pool, async (client) => {
     for (const row of updatedRows) {
+      await lockInventoryBucket(client, row.master.warehouse_id, row.master.product_id)
+      const current = await findLatestInventoryForPair(client, row.master.warehouse_id, row.master.product_id)
       const payload = await upsertInventory(client, userId, {
-        id: row.master.inventory_id ?? undefined,
+        id: current?.id ?? row.master.inventory_id ?? undefined,
         warehouseId: row.master.warehouse_id,
         productId: row.master.product_id,
         onHandQtyTon: row.quantityTon,
-        allocatedQtyTon: row.master.allocated_qty_ton ?? 0,
-        frozenQtyTon: row.master.frozen_qty_ton ?? 0,
-        safetyStockQtyTon: row.master.safety_stock_qty_ton ?? 0,
-        expiryDate: dateText(row.master.expiry_date),
+        allocatedQtyTon: current?.allocated_qty_ton ?? row.master.allocated_qty_ton ?? 0,
+        frozenQtyTon: current?.frozen_qty_ton ?? row.master.frozen_qty_ton ?? 0,
+        safetyStockQtyTon: current?.safety_stock_qty_ton ?? row.master.safety_stock_qty_ton ?? 0,
+        expiryDate: dateText(current?.expiry_date ?? row.master.expiry_date),
         balanceDate: row.balanceDate,
         updateSource: importSource,
-        status: row.master.status ?? 'normal',
-      })
+        status: current?.status ?? row.master.status ?? 'normal',
+        snapshotReason: row.remark || null,
+      }, { assumeInventoryBucketLocked: true })
       await logOperation(client, {
         userId,
         actionType: 'inventory_xlsx_import',
         objectType: 'inventory',
         objectId: payload.id,
-        oldValue: row.master.inventory_id
+        oldValue: current
+          ? {
+              id: current.id,
+              onHandQtyTon: current.on_hand_qty_ton,
+              balanceDate: dateText(current.balance_date),
+            }
+          : row.master.inventory_id
           ? {
               id: row.master.inventory_id,
               onHandQtyTon: row.master.on_hand_qty_ton,

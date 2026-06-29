@@ -229,7 +229,7 @@ describe('inventory xlsx import', () => {
        limit 1`,
     )
     expect(Number(updated.rows[0].on_hand_qty_ton)).toBe(0)
-    expect(updated.rows[0].update_source).toBe('xlsx_import')
+    expect(updated.rows[0].update_source).toBe('alignment')
     expect(dateText(updated.rows[0].balance_date)).toBe('2026-05-06')
 
     const synced = await pool.query<{
@@ -251,7 +251,7 @@ describe('inventory xlsx import', () => {
        limit 1`,
     )
     expect(dateText(importedSnapshot.rows[0].balance_date)).toBe('2026-05-06')
-    expect(importedSnapshot.rows[0].source).toBe('xlsx_import')
+    expect(importedSnapshot.rows[0].source).toBe('alignment')
   })
 
   it('does not reconnect a transaction client while confirming a filled inventory data file', async () => {
@@ -321,5 +321,64 @@ describe('inventory xlsx import', () => {
        where id = 'INV-EXPIRY'`,
     )
     expect(dateText(row.rows[0].expiry_date)).toBe('2026-12-31')
+  })
+
+  it('records manual inventory alignments with alignment snapshots and operation logs', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await agent
+      .post('/api/inventories')
+      .send({
+        id: 'INV-MANUAL-ALIGN',
+        warehouseId: 'WH-001',
+        productId: 'SKU-001',
+        onHandQtyTon: '10.000',
+        balanceDate: '2026-06-01',
+      })
+      .expect(201)
+
+    const aligned = await agent
+      .post('/api/inventories/align')
+      .send({
+        id: 'INV-MANUAL-ALIGN',
+        warehouseId: 'WH-001',
+        productId: 'SKU-001',
+        onHandQtyTon: '18.500',
+        balanceDate: '2026-06-02',
+        reason: '盘点差异对齐',
+      })
+      .expect(200)
+
+    expect(aligned.body.row).toMatchObject({
+      id: 'INV-MANUAL-ALIGN',
+      onHandQtyTon: '18.500',
+      updateSource: 'manual_alignment',
+    })
+
+    const snapshot = await pool.query<{ source: string; on_hand_qty_ton: string; balance_date: string }>(
+      `select source, on_hand_qty_ton, balance_date
+       from inventory_snapshots
+       where warehouse_id = 'WH-001' and product_id = 'SKU-001'
+       order by snapshot_at desc
+       limit 1`,
+    )
+    expect(snapshot.rows[0].source).toBe('manual_alignment')
+    expect(Number(snapshot.rows[0].on_hand_qty_ton)).toBe(18.5)
+    expect(dateText(snapshot.rows[0].balance_date)).toBe('2026-06-02')
+
+    const logs = await pool.query<{ action_type: string; object_type: string; object_id: string; reason: string | null }>(
+      `select action_type, object_type, object_id, reason
+       from operation_logs
+       where object_id = 'INV-MANUAL-ALIGN'
+       order by created_at desc
+       limit 1`,
+    )
+    expect(logs.rows[0]).toMatchObject({
+      action_type: 'inventory_manual_alignment',
+      object_type: 'inventory',
+      object_id: 'INV-MANUAL-ALIGN',
+      reason: '盘点差异对齐',
+    })
   })
 })

@@ -129,6 +129,44 @@ export async function markShipmentInventoryReminderNotified(
   return updated.rows[0]
 }
 
+export async function markShipmentInventoryEntered(
+  pool: Queryable,
+  id: string,
+  userId: string | undefined,
+  snapshotId: string,
+): Promise<ShipmentPersistenceRow | undefined> {
+  const updated = await pool.query<ShipmentPersistenceRow>(
+    `update shipments
+     set inventory_entered_at = now(),
+         inventory_entered_by = $2,
+         inventory_entry_snapshot_id = $3,
+         updated_at = now()
+     where id = $1
+     returning *`,
+    [id, userId ?? null, snapshotId],
+  )
+
+  return updated.rows[0]
+}
+
+export async function clearShipmentInventoryEntry(
+  pool: Queryable,
+  id: string,
+): Promise<ShipmentPersistenceRow | undefined> {
+  const updated = await pool.query<ShipmentPersistenceRow>(
+    `update shipments
+     set inventory_entered_at = null,
+         inventory_entered_by = null,
+         inventory_entry_snapshot_id = null,
+         updated_at = now()
+     where id = $1
+     returning *`,
+    [id],
+  )
+
+  return updated.rows[0]
+}
+
 export async function deleteShipmentById(pool: Queryable, id: string): Promise<void> {
   await pool.query('delete from shipments where id = $1', [id])
 }

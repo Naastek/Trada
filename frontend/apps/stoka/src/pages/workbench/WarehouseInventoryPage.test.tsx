@@ -11,6 +11,37 @@ function jsonResponse(body: unknown) {
   })
 }
 
+const historyResponse = {
+  warehouseId: 'WH-001',
+  warehouseName: '南沙仓',
+  productId: 'SKU-001',
+  productName: '土维艺起酥油',
+  points: [
+    {
+      id: 'SNAP-001',
+      kind: 'confirmed',
+      source: 'manual_alignment',
+      sourceLabel: '手动对齐',
+      happenedAt: '2026-06-08T10:00:00.000Z',
+      effectiveDate: '2026-06-08',
+      qtyTon: '20.000',
+      balanceQtyTon: '20.000',
+      reason: '月末盘点对齐',
+    },
+    {
+      id: 'SHIP-001',
+      kind: 'expected',
+      source: 'shipment',
+      sourceLabel: '预计入仓',
+      happenedAt: '2026-06-11T00:00:00.000Z',
+      effectiveDate: '2026-06-11',
+      qtyTon: '45.000',
+      shipmentId: 'SHIP-001',
+      shipmentCode: 'STK-20260611',
+    },
+  ],
+}
+
 const overviewResponse = {
   today: '2026-06-09',
   horizonEnd: '2026-09-07',
@@ -246,5 +277,27 @@ describe('WarehouseInventoryPage', () => {
       from: expect.any(String),
       to: '2026-09-07',
     })
+  })
+
+  it('opens SKU inventory history on demand and shows confirmed and expected points', async () => {
+    const user = userEvent.setup()
+    const requests: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+      requests.push(url)
+      if (url.includes('/api/warehouses/WH-001/inventory-history')) return jsonResponse(historyResponse)
+      return jsonResponse(overviewResponse)
+    })
+
+    render(<WarehouseInventoryPage />)
+
+    const skuPanel = (await screen.findByRole('heading', { name: 'SKU 明细追溯' })).closest('section') as HTMLElement
+    await user.click(within(skuPanel).getAllByRole('button', { name: '查看历史' })[0])
+
+    expect(requests.some((url) => url.includes('/api/warehouses/WH-001/inventory-history?productId=SKU-001'))).toBe(true)
+    const drawer = await screen.findByRole('dialog', { name: '库存历史' })
+    expect(within(drawer).getByText('南沙仓 / 土维艺起酥油')).toBeInTheDocument()
+    expect(within(drawer).getByRole('row', { name: /已确认.*手动对齐.*2026\/06\/08.*20.*20.*月末盘点对齐/ })).toHaveClass('table-row--risk-covered')
+    expect(within(drawer).getByRole('row', { name: /预计.*预计入仓.*2026\/06\/11.*45.*STK-20260611/ })).toHaveClass('table-row--risk-warning')
   })
 })

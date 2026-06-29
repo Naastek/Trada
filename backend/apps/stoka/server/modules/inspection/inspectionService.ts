@@ -541,17 +541,39 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
     })
   }
 
-  const inboundValues: unknown[] = [productId, from, to, warehouseId]
+  const usesBackCalculatedOpening = from < today && !hasCompleteOpeningSnapshot
+  const inboundValues: unknown[] = [productId, from, to, warehouseId, hasCompleteOpeningSnapshot, from, usesBackCalculatedOpening]
   const inboundRows = await pool.query<SkuTrendShipmentContributorRow>(
-    `select id, shipment_code, coalesce(expected_warehouse_date, expected_available_date) as date,
-            quantity_ton, eta, expected_warehouse_date, expected_available_date, status, remark, updated_at
-     from shipments
-     where ($1::text is null or product_id = $1)
-       and status not in ('cancelled', 'deleted')
-       and coalesce(expected_warehouse_date, expected_available_date) >= $2
-       and coalesce(expected_warehouse_date, expected_available_date) <= $3
-       and ($4::text is null or target_warehouse_id = $4)
-     order by coalesce(expected_warehouse_date, expected_available_date), shipment_code, id`,
+    `with scoped_shipments as (
+       select s.id, s.shipment_code,
+              case
+                when s.inventory_entered_at is not null
+                  and (
+                    ($5::boolean and $6::date < coalesce(entry_snap.balance_date, s.inventory_entered_at::date))
+                    or ($7::boolean and $6::date <= coalesce(entry_snap.balance_date, s.inventory_entered_at::date))
+                  )
+                  then coalesce(entry_snap.balance_date, s.inventory_entered_at::date)
+                else coalesce(s.expected_warehouse_date, s.expected_available_date)
+              end as date,
+              s.quantity_ton, s.eta, s.expected_warehouse_date, s.expected_available_date,
+              s.status, s.remark, s.updated_at
+       from shipments s
+       left join inventory_snapshots entry_snap on entry_snap.id = s.inventory_entry_snapshot_id
+       where ($1::text is null or s.product_id = $1)
+         and s.status not in ('cancelled', 'deleted')
+         and (
+           s.inventory_entered_at is null
+           or ($5::boolean and $6::date < coalesce(entry_snap.balance_date, s.inventory_entered_at::date))
+           or ($7::boolean and $6::date <= coalesce(entry_snap.balance_date, s.inventory_entered_at::date))
+         )
+         and ($4::text is null or s.target_warehouse_id = $4)
+     )
+     select id, shipment_code, date, quantity_ton, eta, expected_warehouse_date,
+            expected_available_date, status, remark, updated_at
+     from scoped_shipments
+     where date >= $2
+       and date <= $3
+     order by date, shipment_code, id`,
     inboundValues,
   )
   const inboundShipmentsByDate = new Map<string, Array<{
@@ -596,12 +618,23 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
     const fallbackRows = await pool.query<{ inbound_qty: string; order_qty: string }>(
       `select
          coalesce((
-           select sum(quantity_ton)
+           select sum(ship.quantity_ton)
            from shipments ship
+           left join inventory_snapshots entry_snap on entry_snap.id = ship.inventory_entry_snapshot_id
            where ($1::text is null or ship.product_id = $1)
-             and status not in ('cancelled', 'deleted')
-             and coalesce(expected_warehouse_date, expected_available_date) >= $2
-             and coalesce(expected_warehouse_date, expected_available_date) < $3
+             and ship.status not in ('cancelled', 'deleted')
+             and (
+               (
+                 ship.inventory_entered_at is null
+                 and coalesce(ship.expected_warehouse_date, ship.expected_available_date) >= $2
+                 and coalesce(ship.expected_warehouse_date, ship.expected_available_date) < $3
+               )
+               or (
+                 ship.inventory_entered_at is not null
+                 and coalesce(entry_snap.balance_date, ship.inventory_entered_at::date) >= $2
+                 and coalesce(entry_snap.balance_date, ship.inventory_entered_at::date) < $3
+               )
+             )
              and ($4::text is null or ship.target_warehouse_id = $4)
          ), 0) as inbound_qty,
          coalesce((
@@ -767,6 +800,7 @@ export async function getFullMatrixDetail(pool: Queryable, query: Record<string,
      where product_id = $1
        and target_warehouse_id = $2
        and status not in ('cancelled', 'deleted')
+       and inventory_entered_at is null
        and coalesce(expected_warehouse_date, expected_available_date) >= $3
        and coalesce(expected_warehouse_date, expected_available_date) <= $4
      order by coalesce(expected_warehouse_date, expected_available_date), shipment_code, id`,
@@ -958,6 +992,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
      join products p on p.id = sh.product_id
      join warehouses w on w.id = sh.target_warehouse_id
      where sh.status not in ('cancelled', 'deleted')
+       and sh.inventory_entered_at is null
        and p.status = 'active'
        and w.status = 'active'
        and coalesce(sh.expected_warehouse_date, sh.expected_available_date) >= $1

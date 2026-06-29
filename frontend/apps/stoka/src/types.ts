@@ -302,6 +302,29 @@ export type WarehouseInventoryOverview = {
   rows: WarehouseInventoryRow[]
 }
 
+export type WarehouseInventoryHistoryPoint = {
+  id: string
+  kind: 'confirmed' | 'expected'
+  source: string
+  sourceLabel: string
+  happenedAt: string
+  effectiveDate: string
+  qtyTon: string
+  balanceQtyTon?: string | null
+  shipmentId?: string | null
+  shipmentCode?: string | null
+  operatorId?: string | null
+  reason?: string | null
+}
+
+export type WarehouseInventoryHistory = {
+  warehouseId: string
+  warehouseName: string
+  productId: string
+  productName: string
+  points: WarehouseInventoryHistoryPoint[]
+}
+
 export type BackupRow = {
   id: string
   file_name: string

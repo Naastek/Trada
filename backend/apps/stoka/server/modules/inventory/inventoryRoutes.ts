@@ -1,8 +1,8 @@
 import { Router, type Response } from 'express'
 import multer from 'multer'
-import { INVENTORY_READ_ROLES, requireAuth, requireRole } from '../auth/permissions.js'
+import { INVENTORY_READ_ROLES, INVENTORY_WRITE_ROLES, requireAuth, requireRole } from '../auth/permissions.js'
 import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
-import { deleteInventory, getConsumptionRate, updateInventory, upsertInventory } from './inventoryService.js'
+import { alignInventory, deleteInventory, getConsumptionRate, updateInventory, upsertInventory } from './inventoryService.js'
 import { getParameterNumber } from '../parameters/parameterService.js'
 import {
   confirmInventoryImport,
@@ -21,7 +21,7 @@ export function createInventoryRoutes() {
   const router = Router()
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } })
   const readRoles = requireRole(...INVENTORY_READ_ROLES)
-  const writeRoles = requireRole('admin', 'sales_assistant', 'upstream_china')
+  const writeRoles = requireRole(...INVENTORY_WRITE_ROLES)
 
   router.get('/inventories', requireAuth, readRoles, async (request, response, next) => {
     try {
@@ -104,6 +104,13 @@ export function createInventoryRoutes() {
   router.post('/inventories', requireAuth, writeRoles, async (request, response, next) => {
     try {
       response.status(201).json(await withAutomaticCalculation(request, { row: await upsertInventory(request.pool, request.currentUser?.id, request.body) }))
+    } catch (error) {
+      next(error)
+    }
+  })
+  router.post('/inventories/align', requireAuth, writeRoles, async (request, response, next) => {
+    try {
+      response.json(await withAutomaticCalculation(request, { row: await alignInventory(request.pool, request.currentUser?.id, request.body) }))
     } catch (error) {
       next(error)
     }

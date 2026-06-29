@@ -127,11 +127,11 @@ describe('InventoryPage', () => {
     }
   })
 
-  it('edits an existing inventory balance from the all warehouse product table', async () => {
+  it('manually aligns an existing inventory balance after a second confirmation', async () => {
     const user = userEvent.setup()
     const fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
       const href = String(url)
-      if (href.endsWith('/api/inventories/INV-001') && init?.method === 'PATCH') {
+      if (href.endsWith('/api/inventories/align') && init?.method === 'POST') {
         return jsonResponse({ row: { id: 'INV-001', onHandQtyTon: '128.000' } })
       }
       return jsonResponse({ rows: [] })
@@ -142,9 +142,9 @@ describe('InventoryPage', () => {
     render(<InventoryPage data={data} reload={reload} />)
 
     const row = screen.getByRole('row', { name: /上海仓.*土维艺起酥油.*100.*20.*80/ })
-    await user.click(within(row).getByRole('button', { name: '编辑库存余量' }))
+    await user.click(within(row).getByRole('button', { name: '手动对齐库存' }))
 
-    const dialog = await screen.findByRole('dialog', { name: '编辑库存余量' })
+    const dialog = await screen.findByRole('dialog', { name: '手动对齐库存' })
     expect(within(dialog).getByLabelText('仓库')).toHaveValue('上海仓')
     expect(within(dialog).getByLabelText('产品')).toHaveValue('土维艺起酥油')
     const balanceInput = within(dialog).getByLabelText('库存余量')
@@ -152,25 +152,38 @@ describe('InventoryPage', () => {
 
     await user.clear(balanceInput)
     await user.type(balanceInput, '128')
-    await user.click(within(dialog).getByRole('button', { name: '保存库存余量' }))
+    await user.type(within(dialog).getByLabelText('对齐原因'), '月末盘点对齐')
+    await user.click(within(dialog).getByRole('button', { name: '保存对齐' }))
+
+    expect(fetchMock).not.toHaveBeenCalled()
+    const confirmDialog = await screen.findByRole('dialog', { name: '确认手动对齐库存' })
+    expect(confirmDialog).toHaveTextContent('月末盘点对齐')
+    await user.click(within(confirmDialog).getByRole('button', { name: '确认对齐' }))
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
-        expect.stringContaining('/api/inventories/INV-001'),
+        expect.stringContaining('/api/inventories/align'),
         expect.objectContaining({
-          method: 'PATCH',
-          body: JSON.stringify({ onHandQtyTon: '128', balanceDate: todayLocalDate() }),
+          method: 'POST',
+          body: JSON.stringify({
+            id: 'INV-001',
+            warehouseId: 'WH-001',
+            productId: 'SKU-001',
+            onHandQtyTon: '128',
+            balanceDate: todayLocalDate(),
+            reason: '月末盘点对齐',
+          }),
         }),
       )
     })
     expect(reload).toHaveBeenCalledTimes(1)
   })
 
-  it('creates a missing warehouse product inventory record from a placeholder row', async () => {
+  it('manually aligns a missing warehouse product inventory row without an existing id', async () => {
     const user = userEvent.setup()
     const fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
       const href = String(url)
-      if (href.endsWith('/api/inventories') && init?.method === 'POST') {
+      if (href.endsWith('/api/inventories/align') && init?.method === 'POST') {
         return jsonResponse({ row: { id: 'INV-NEW', onHandQtyTon: '36.000' } }, 201)
       }
       return jsonResponse({ rows: [] })
@@ -199,15 +212,21 @@ describe('InventoryPage', () => {
     render(<InventoryPage data={expandedData} reload={reload} />)
 
     const placeholderRow = screen.getByRole('row', { name: /上海仓.*紫维艺起酥油.*0.*0.*0/ })
-    await user.click(within(placeholderRow).getByRole('button', { name: '编辑库存余量' }))
-    const dialog = await screen.findByRole('dialog', { name: '编辑库存余量' })
+    await user.click(within(placeholderRow).getByRole('button', { name: '手动对齐库存' }))
+    const dialog = await screen.findByRole('dialog', { name: '手动对齐库存' })
     await user.clear(within(dialog).getByLabelText('库存余量'))
     await user.type(within(dialog).getByLabelText('库存余量'), '36')
-    await user.click(within(dialog).getByRole('button', { name: '保存库存余量' }))
+    await user.click(within(dialog).getByRole('button', { name: '保存对齐' }))
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(within(dialog).getByLabelText('对齐原因')).toBeInvalid()
+
+    await user.type(within(dialog).getByLabelText('对齐原因'), '新增盘点记录')
+    await user.click(within(dialog).getByRole('button', { name: '保存对齐' }))
+    await user.click(within(await screen.findByRole('dialog', { name: '确认手动对齐库存' })).getByRole('button', { name: '确认对齐' }))
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
-        expect.stringContaining('/api/inventories'),
+        expect.stringContaining('/api/inventories/align'),
         expect.objectContaining({
           method: 'POST',
           body: JSON.stringify({
@@ -215,11 +234,7 @@ describe('InventoryPage', () => {
             productId: 'SKU-002',
             onHandQtyTon: '36',
             balanceDate: todayLocalDate(),
-            allocatedQtyTon: '0',
-            frozenQtyTon: '0',
-            safetyStockQtyTon: '0',
-            updateSource: 'manual',
-            status: 'normal',
+            reason: '新增盘点记录',
           }),
         }),
       )
@@ -243,6 +258,71 @@ describe('InventoryPage', () => {
     expect(within(dialog).getByRole('button', { name: '预检库存数据' })).toBeDisabled()
   })
 
+  it('uses the Stoka confirmation dialog before confirming inventory XLSX import', async () => {
+    const user = userEvent.setup()
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      const href = String(url)
+      if (href.endsWith('/api/inventories/import/preview') && init?.method === 'POST') {
+        return jsonResponse({
+          summary: {
+            totalRows: 2,
+            updateRows: 2,
+            zeroRows: 1,
+            skippedRows: 0,
+            missingSystemRows: 0,
+            errorRows: 0,
+          },
+          errors: [],
+        })
+      }
+      if (href.endsWith('/api/inventories/import/confirm') && init?.method === 'POST') {
+        return jsonResponse({
+          summary: {
+            totalRows: 2,
+            updateRows: 2,
+            zeroRows: 1,
+            skippedRows: 0,
+            missingSystemRows: 0,
+            errorRows: 0,
+          },
+        })
+      }
+      return jsonResponse({ rows: [] })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const reload = vi.fn(async () => undefined)
+
+    render(<InventoryPage data={data} reload={reload} />)
+
+    await user.click(screen.getByRole('button', { name: '上传库存数据' }))
+    const dialog = await screen.findByRole('dialog', { name: '上传库存数据' })
+    await user.upload(
+      within(dialog).getByLabelText('已填写库存数据文件'),
+      new File(['inventory'], 'inventory.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+    )
+    await user.click(within(dialog).getByRole('button', { name: '预检库存数据' }))
+    await screen.findByText(/更新：/)
+
+    await user.click(within(dialog).getByRole('button', { name: '确认同步' }))
+    expect(confirmSpy).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      expect.stringContaining('/api/inventories/import/confirm'),
+      expect.anything(),
+    )
+
+    const confirmDialog = await screen.findByRole('dialog', { name: '确认同步库存数据' })
+    await user.click(within(confirmDialog).getByRole('button', { name: '确认同步' }))
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('/api/inventories/import/confirm'),
+        expect.objectContaining({ method: 'POST' }),
+      )
+    })
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+
   it('hides all write controls in read-only mode', () => {
     render(<InventoryPage data={data} reload={async () => undefined} canEdit={false} />)
 
@@ -250,7 +330,7 @@ describe('InventoryPage', () => {
     expect(screen.getByText('当前账号仅可查看库存，不能修改')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '下载库存模板' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '上传库存数据' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '编辑库存余量' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '手动对齐库存' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '清除筛选' })).toBeInTheDocument()
   })
 })

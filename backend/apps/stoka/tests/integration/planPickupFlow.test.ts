@@ -394,6 +394,45 @@ describe('customer plan and customer order flow', () => {
     expect(feasibility.body.availableQtyTon).toBe('16.000')
   })
 
+  it('does not double-count shipments already entered into inventory in customer order feasibility', async () => {
+    const { app } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await agent
+      .post('/api/shipments')
+      .send({
+        id: 'SHIP-PICKUP-ENTERED',
+        shipmentCode: 'SHIP-PICKUP-ENTERED',
+        productId: 'SKU-001',
+        quantityTon: '16.000',
+        targetWarehouseId: 'WH-001',
+        eta: '2026-06-01',
+        customsDays: 1,
+        ciqDays: 1,
+        portToWarehouseDays: 1,
+      })
+      .expect(201)
+
+    await agent.post('/api/shipments/SHIP-PICKUP-ENTERED/enter-inventory').send({}).expect(200)
+
+    const feasibility = await agent
+      .post('/api/customer-orders/feasibility')
+      .send({
+        customerId: 'CUST-001',
+        warehouseId: 'WH-001',
+        productId: 'SKU-001',
+        outboundDate: '2026-06-10',
+        qtyTon: '24.000',
+      })
+      .expect(200)
+
+    expect(feasibility.body.canSave).toBe(false)
+    expect(feasibility.body.availableQtyTon).toBe('16.000')
+    expect(feasibility.body.currentStockQtyTon).toBe('16.000')
+    expect(feasibility.body.inboundBeforeOutboundQtyTon).toBe('0.000')
+    expect(feasibility.body.shortageQtyTon).toBe('8.000')
+  })
+
   it('calculates customs and CIQ dates with holidays and makeup workdays', async () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)

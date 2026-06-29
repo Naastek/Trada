@@ -9,6 +9,12 @@ async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
   return agent
 }
 
+async function login(app: Parameters<typeof request.agent>[0], username: string, password: string) {
+  const agent = request.agent(app)
+  await agent.post('/api/auth/login').send({ username, password }).expect(200)
+  return agent
+}
+
 describe('warehouse inventory overview', () => {
   it('shows warehouse SKU stock and substitutable customer shortage risk', async () => {
     const { app, pool } = await createSeededTestApp()
@@ -276,5 +282,155 @@ describe('warehouse inventory overview', () => {
     expect(poolRow.acceptedCoverageProductLabels.join('、')).toContain('同系列独立需求')
     expect(poolRow.acceptedCoverageProductLabels.join('、')).not.toContain('紫维艺')
     expect(poolRow.suggestedAction).not.toContain('紫维艺')
+  })
+
+  it('merges confirmed inventory snapshots and expected unentered shipments in warehouse product history', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await pool.query('delete from shipments')
+    await pool.query('delete from inventory_snapshots')
+    await pool.query('delete from inventories')
+
+    await agent
+      .post('/api/inventories')
+      .send({
+        id: 'INV-HISTORY-001',
+        warehouseId: 'WH-001',
+        productId: 'SKU-001',
+        onHandQtyTon: '10.000',
+        balanceDate: '2026-06-01',
+      })
+      .expect(201)
+
+    await pool.query(
+      `insert into inventory_snapshots
+        (id, warehouse_id, product_id, on_hand_qty_ton, allocated_qty_ton, frozen_qty_ton,
+         safety_stock_qty_ton, balance_date, snapshot_at, source)
+       values
+        ('IS-HISTORY-SHIP', 'WH-001', 'SKU-001', 26, 0, 0, 0, '2026-06-02', '2026-06-02T08:00:00Z', 'shipment:SHIP-ENTERED'),
+        ('IS-HISTORY-ALIGN', 'WH-001', 'SKU-001', 30, 0, 0, 0, '2026-06-03', '2026-06-03T08:00:00Z', 'manual_alignment'),
+        ('IS-HISTORY-UNDO', 'WH-001', 'SKU-001', 14, 0, 0, 0, '2026-06-04', '2026-06-04T08:00:00Z', 'shipment:SHIP-ENTERED:undo')`,
+    )
+
+    await pool.query(
+      `insert into shipments
+        (id, shipment_code, product_id, quantity_ton, origin, destination_port, target_warehouse_id,
+         eta, expected_arrival_date, expected_customs_inspection_complete_date,
+         expected_customs_complete_date, expected_ciq_certification_date, expected_warehouse_date,
+         expected_available_date, status)
+       values
+        ('SHIP-ENTERED', 'SHIP-ENTERED', 'SKU-001', 16, '印尼', '上海', 'WH-001',
+         '2026-06-01', '2026-06-01', '2026-06-01', '2026-06-01', '2026-06-01',
+         '2026-06-02', '2026-06-02', 'planned'),
+        ('SHIP-EXPECTED', 'SHIP-EXPECTED', 'SKU-001', 12, '印尼', '上海', 'WH-001',
+         '2026-07-01', '2026-07-01', '2026-07-01', '2026-07-01', '2026-07-01',
+         '2026-07-03', '2026-07-03', 'planned')`,
+    )
+    await pool.query(
+      `update shipments
+       set inventory_entered_at = '2026-06-02T08:00:00Z',
+           inventory_entered_by = 'USER-ADMIN',
+           inventory_entry_snapshot_id = 'IS-HISTORY-SHIP'
+       where id = 'SHIP-ENTERED'`,
+    )
+    await pool.query(
+      `insert into operation_logs
+        (id, user_id, action_type, object_type, object_id, new_value, reason, created_at)
+       values
+        ('LOG-HISTORY-ALIGN', 'USER-ADMIN', 'inventory_manual_alignment', 'inventory', 'INV-HISTORY-001',
+         '{"inventorySnapshotId":"IS-HISTORY-ALIGN"}'::jsonb, '盘点差异对齐', '2026-06-03T08:00:01Z')`,
+    )
+
+    const history = await agent
+      .get('/api/warehouses/WH-001/inventory-history?productId=SKU-001')
+      .expect(200)
+
+    expect(history.body).toMatchObject({
+      warehouseId: 'WH-001',
+      productId: 'SKU-001',
+    })
+    expect(history.body.points).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        kind: 'confirmed',
+        source: 'shipment:SHIP-ENTERED',
+        shipmentId: 'SHIP-ENTERED',
+        qtyTon: '16.000',
+        balanceQtyTon: '26.000',
+      }),
+      expect.objectContaining({
+        kind: 'confirmed',
+        source: 'manual_alignment',
+        reason: '盘点差异对齐',
+        qtyTon: '30.000',
+        balanceQtyTon: '30.000',
+      }),
+      expect.objectContaining({
+        kind: 'confirmed',
+        source: 'shipment:SHIP-ENTERED:undo',
+        sourceLabel: '船期撤销库存录入',
+        shipmentId: 'SHIP-ENTERED',
+        qtyTon: '16.000',
+        balanceQtyTon: '14.000',
+      }),
+      expect.objectContaining({
+        kind: 'expected',
+        source: 'shipment:SHIP-EXPECTED',
+        shipmentId: 'SHIP-EXPECTED',
+        shipmentCode: 'SHIP-EXPECTED',
+        qtyTon: '12.000',
+      }),
+    ]))
+  })
+
+  it('filters inventory history by the current user customer scope', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const admin = await loginAdmin(app)
+    const jessie = await login(app, 'jessie', 'hwscjessie123321@#')
+
+    await pool.query('delete from shipments')
+    await pool.query('delete from inventory_snapshots')
+    await pool.query('delete from inventories')
+    await pool.query(
+      `insert into user_customer_scopes (id, user_id, customer_id)
+       values ('UCS-HISTORY-JESSIE', 'USER-JESSIE', 'CUST-001')
+       on conflict (user_id, customer_id) do nothing`,
+    )
+
+    await admin
+      .post('/api/inventories')
+      .send({
+        id: 'INV-HISTORY-SCOPE-IN',
+        warehouseId: 'WH-001',
+        productId: 'SKU-001',
+        onHandQtyTon: '10.000',
+        balanceDate: '2026-06-01',
+      })
+      .expect(201)
+    await admin
+      .post('/api/inventories')
+      .send({
+        id: 'INV-HISTORY-SCOPE-OUT',
+        warehouseId: 'WH-001',
+        productId: 'SKU-002',
+        onHandQtyTon: '20.000',
+        balanceDate: '2026-06-01',
+      })
+      .expect(201)
+
+    const inScope = await jessie
+      .get('/api/warehouses/WH-001/inventory-history?productId=SKU-001')
+      .expect(200)
+    const outOfScope = await jessie
+      .get('/api/warehouses/WH-001/inventory-history?productId=SKU-002')
+      .expect(200)
+
+    expect(inScope.body.points).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        productId: 'SKU-001',
+        balanceQtyTon: '10.000',
+      }),
+    ]))
+    expect(outOfScope.body.points).toEqual([])
   })
 })

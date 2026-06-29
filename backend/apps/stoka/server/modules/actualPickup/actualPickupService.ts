@@ -166,6 +166,7 @@ async function getActualPickupFeasibilityForResolved(pool: Queryable, resolved: 
      where target_warehouse_id = $1
        and product_id = $2
        and status not in ('cancelled', 'deleted')
+       and inventory_entered_at is null
        and coalesce(expected_warehouse_date, expected_available_date) <= $3`,
     [resolved.warehouseId, resolved.productId, resolved.outboundDate],
   )

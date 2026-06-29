@@ -5,14 +5,17 @@ import type { Queryable, TransactionCapable } from '../../shared/types.js'
 import { addBusinessDays } from '../businessCalendar/businessCalendarService.js'
 import { logOperation } from '../operationLog/operationLogService.js'
 import { assertProductActive } from '../masterData/masterDataService.js'
+import { adjustInventoryOnHand, lockInventoryBucket } from '../inventory/inventoryService.js'
 import { getParameterNumber } from '../parameters/parameterService.js'
 import {
+  clearShipmentInventoryEntry,
   deleteShipmentById,
   findActiveWarehousePortNameById,
   findShipmentById,
   insertShipment,
   listActiveShipments,
   listShipmentCodesByPrefix,
+  markShipmentInventoryEntered,
   markShipmentInventoryReminderNotified,
   updateShipmentById,
 } from './shipmentRepository.js'
@@ -119,6 +122,77 @@ function positiveQuantityTon(value: unknown): string {
   return String(value)
 }
 
+function shipmentQty(row: Record<string, unknown>): number {
+  const parsed = Number(row.quantity_ton ?? 0)
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    badRequest('船期安排数量必须大于 0')
+  }
+  return parsed
+}
+
+function shipmentCanChangeInventoryFields(oldValue: Record<string, unknown>, input: Record<string, unknown>) {
+  if (!oldValue.inventory_entered_at) return true
+  const nextProductId = input.productId ?? oldValue.product_id
+  const nextWarehouseId = input.targetWarehouseId ?? oldValue.target_warehouse_id
+  const nextQuantityTon = input.quantityTon ?? oldValue.quantity_ton
+  return String(nextProductId) === String(oldValue.product_id) &&
+    String(nextWarehouseId) === String(oldValue.target_warehouse_id) &&
+    Number(nextQuantityTon) === Number(oldValue.quantity_ton)
+}
+
+function compactShipmentInventoryState(row: Record<string, unknown> | undefined) {
+  return {
+    shipmentId: String(row?.id ?? ''),
+    inventoryEntered: Boolean(row?.inventory_entered_at || row?.inventory_entry_snapshot_id),
+    inventoryEnteredAt: row?.inventory_entered_at ?? null,
+    inventoryEnteredBy: row?.inventory_entered_by ?? null,
+    inventoryEntrySnapshotId: row?.inventory_entry_snapshot_id ?? null,
+  }
+}
+
+async function findShipmentForInventoryMutation(pool: Queryable, id: string) {
+  const result = await pool.query<Record<string, unknown>>(
+    `select *
+     from shipments
+     where id = $1
+     for update`,
+    [id],
+  )
+  return result.rows[0] ?? null
+}
+
+async function assertUndoNotCoveredByNewerInventorySnapshot(pool: Queryable, shipment: Record<string, unknown>) {
+  const result = await pool.query<{ has_newer: boolean | string | number }>(
+    `select exists(
+       select 1
+       from inventory_snapshots newer
+       where newer.warehouse_id = $1
+         and newer.product_id = $2
+         and newer.id <> coalesce($3::text, '')
+         and newer.snapshot_at > coalesce(
+           (
+             select entry.snapshot_at
+             from inventory_snapshots entry
+             where entry.id = $3::text
+               and entry.warehouse_id = $1
+               and entry.product_id = $2
+           ),
+           $4::timestamptz
+         )
+     ) as has_newer`,
+    [
+      String(shipment.target_warehouse_id),
+      String(shipment.product_id),
+      shipment.inventory_entry_snapshot_id ? String(shipment.inventory_entry_snapshot_id) : null,
+      shipment.inventory_entered_at,
+    ],
+  )
+  const value = result.rows[0]?.has_newer
+  if (value === true || value === 'true' || value === 1 || value === '1') {
+    badRequest('该库存已被后续调整覆盖，请先手动核对后再撤销')
+  }
+}
+
 async function resolveShipmentTiming(pool: Queryable, input: Record<string, unknown>) {
   return {
     arrivalDelayDays: dayCount(input.arrivalDelayDays, await getParameterNumber(pool, 'arrival_delay_days', 0)),
@@ -204,59 +278,64 @@ export async function updateShipment(
   id: string,
   input: Record<string, unknown>,
 ) {
-  const oldValue = await findShipmentById(pool, id) as Record<string, string | number | null> | null
-  if (!oldValue) notFound('船期安排记录不存在')
-  const nextShipmentCode = optionalText(input.shipmentCode) ?? String(oldValue.shipment_code)
-  const merged = {
-    shipmentCode: nextShipmentCode,
-    productId: input.productId ?? oldValue.product_id,
-    quantityTon: input.quantityTon ?? oldValue.quantity_ton,
-    origin: oldValue.origin,
-    destinationPort: input.destinationPort ?? oldValue.destination_port,
-    targetWarehouseId: input.targetWarehouseId ?? oldValue.target_warehouse_id,
-    eta: input.eta === undefined ? oldValue.eta : input.eta,
-    arrivalDelayDays: input.arrivalDelayDays ?? oldValue.arrival_delay_days,
-    customsInspectionDays: input.customsInspectionDays ?? oldValue.customs_inspection_days,
-    customsDays: input.customsDays ?? oldValue.customs_days,
-    ciqDays: input.ciqDays ?? oldValue.ciq_days,
-    portToWarehouseDays: input.portToWarehouseDays ?? oldValue.port_to_warehouse_days,
-    remark: input.remark === undefined ? oldValue.remark : input.remark,
-  }
-  const dates = await calculateShipmentDates(pool, merged)
-  await assertProductActive(pool, String(merged.productId))
-  const destinationPort = await getActiveWarehousePortName(pool, String(merged.targetWarehouseId))
-  const payload = {
-    id,
-    shipmentCode: String(merged.shipmentCode),
-    productId: String(merged.productId),
-    quantityTon: positiveQuantityTon(merged.quantityTon),
-    origin: merged.origin ? String(merged.origin) : null,
-    destinationPort,
-    targetWarehouseId: String(merged.targetWarehouseId),
-    eta: optionalDateText(merged.eta, 'ETA'),
-    arrivalDelayDays: dates.arrivalDelayDays,
-    customsInspectionDays: dates.customsInspectionDays,
-    customsDays: dates.customsDays,
-    ciqDays: dates.ciqDays,
-    portToWarehouseDays: dates.portToWarehouseDays,
-    expectedArrivalDate: dates.expectedArrivalDate,
-    expectedCustomsInspectionCompleteDate: dates.expectedCustomsInspectionCompleteDate,
-    expectedCustomsCompleteDate: dates.expectedCustomsCompleteDate,
-    expectedCiqCertificationDate: dates.expectedCiqCertificationDate,
-    expectedWarehouseDate: dates.expectedWarehouseDate,
-    expectedAvailableDate: dates.expectedAvailableDate,
-    remark: optionalText(merged.remark),
-  }
-  await updateShipmentById(pool, payload)
-  await logOperation(pool, {
-    userId,
-    actionType: 'update',
-    objectType: 'shipment',
-    objectId: id,
-    oldValue,
-    newValue: payload,
+  return withTransaction(pool, async (client) => {
+    const oldValue = await findShipmentForInventoryMutation(client, id)
+    if (!oldValue) notFound('船期安排记录不存在')
+    if (!shipmentCanChangeInventoryFields(oldValue, input)) {
+      badRequest('船期已录入库存，请先撤销库存录入后再修改产品、数量或目标仓')
+    }
+    const nextShipmentCode = optionalText(input.shipmentCode) ?? String(oldValue.shipment_code)
+    const merged = {
+      shipmentCode: nextShipmentCode,
+      productId: input.productId ?? oldValue.product_id,
+      quantityTon: input.quantityTon ?? oldValue.quantity_ton,
+      origin: oldValue.origin,
+      destinationPort: input.destinationPort ?? oldValue.destination_port,
+      targetWarehouseId: input.targetWarehouseId ?? oldValue.target_warehouse_id,
+      eta: input.eta === undefined ? oldValue.eta : input.eta,
+      arrivalDelayDays: input.arrivalDelayDays ?? oldValue.arrival_delay_days,
+      customsInspectionDays: input.customsInspectionDays ?? oldValue.customs_inspection_days,
+      customsDays: input.customsDays ?? oldValue.customs_days,
+      ciqDays: input.ciqDays ?? oldValue.ciq_days,
+      portToWarehouseDays: input.portToWarehouseDays ?? oldValue.port_to_warehouse_days,
+      remark: input.remark === undefined ? oldValue.remark : input.remark,
+    }
+    const dates = await calculateShipmentDates(client, merged)
+    await assertProductActive(client, String(merged.productId))
+    const destinationPort = await getActiveWarehousePortName(client, String(merged.targetWarehouseId))
+    const payload = {
+      id,
+      shipmentCode: String(merged.shipmentCode),
+      productId: String(merged.productId),
+      quantityTon: positiveQuantityTon(merged.quantityTon),
+      origin: merged.origin ? String(merged.origin) : null,
+      destinationPort,
+      targetWarehouseId: String(merged.targetWarehouseId),
+      eta: optionalDateText(merged.eta, 'ETA'),
+      arrivalDelayDays: dates.arrivalDelayDays,
+      customsInspectionDays: dates.customsInspectionDays,
+      customsDays: dates.customsDays,
+      ciqDays: dates.ciqDays,
+      portToWarehouseDays: dates.portToWarehouseDays,
+      expectedArrivalDate: dates.expectedArrivalDate,
+      expectedCustomsInspectionCompleteDate: dates.expectedCustomsInspectionCompleteDate,
+      expectedCustomsCompleteDate: dates.expectedCustomsCompleteDate,
+      expectedCiqCertificationDate: dates.expectedCiqCertificationDate,
+      expectedWarehouseDate: dates.expectedWarehouseDate,
+      expectedAvailableDate: dates.expectedAvailableDate,
+      remark: optionalText(merged.remark),
+    }
+    await updateShipmentById(client, payload)
+    await logOperation(client, {
+      userId,
+      actionType: 'update',
+      objectType: 'shipment',
+      objectId: id,
+      oldValue,
+      newValue: payload,
+    })
+    return payload
   })
-  return payload
 }
 
 export async function notifyShipmentInventoryReminder(
@@ -282,18 +361,98 @@ export async function notifyShipmentInventoryReminder(
   return newValue
 }
 
-export async function deleteShipment(pool: Queryable, userId: string | undefined, id: string) {
-  const oldValue = await findShipmentById(pool, id)
-  if (!oldValue) notFound('船期安排记录不存在')
-  await deleteShipmentById(pool, id)
-  await logOperation(pool, {
-    userId,
-    actionType: 'delete',
-    objectType: 'shipment',
-    objectId: id,
-    newValue: { id, deleted: true },
+export async function enterShipmentInventory(
+  pool: Queryable,
+  userId: string | undefined,
+  id: string,
+) {
+  return withTransaction(pool, async (client) => {
+    const oldValue = await findShipmentForInventoryMutation(client, id)
+    if (!oldValue) notFound('船期安排记录不存在')
+    if (oldValue.status === 'cancelled' || oldValue.status === 'deleted') {
+      badRequest('已取消或删除的船期不能录入库存')
+    }
+    if (oldValue.inventory_entered_at) {
+      return { shipment: compactShipmentInventoryState(oldValue), inventory: null, alreadyEntered: true }
+    }
+
+    const shipmentId = String(oldValue.id)
+    const inventory = await adjustInventoryOnHand(client, userId, {
+      warehouseId: String(oldValue.target_warehouse_id),
+      productId: String(oldValue.product_id),
+      deltaQtyTon: shipmentQty(oldValue),
+      source: `shipment:${shipmentId}`,
+    })
+    const newValue = await markShipmentInventoryEntered(client, shipmentId, userId, inventory.inventorySnapshotId)
+    await logOperation(client, {
+      userId,
+      actionType: 'shipment_enter_inventory',
+      objectType: 'shipment',
+      objectId: shipmentId,
+      oldValue,
+      newValue: {
+        ...newValue,
+        inventory,
+      },
+    })
+    return { shipment: compactShipmentInventoryState(newValue), inventory, alreadyEntered: false }
   })
-  return { id, deleted: true }
+}
+
+export async function undoShipmentInventoryEntry(
+  pool: Queryable,
+  userId: string | undefined,
+  id: string,
+) {
+  return withTransaction(pool, async (client) => {
+    const oldValue = await findShipmentForInventoryMutation(client, id)
+    if (!oldValue) notFound('船期安排记录不存在')
+    if (!oldValue.inventory_entered_at) {
+      return { shipment: compactShipmentInventoryState(oldValue), inventory: null, alreadyCleared: true }
+    }
+
+    const shipmentId = String(oldValue.id)
+    await lockInventoryBucket(client, String(oldValue.target_warehouse_id), String(oldValue.product_id))
+    await assertUndoNotCoveredByNewerInventorySnapshot(client, oldValue)
+    const inventory = await adjustInventoryOnHand(client, userId, {
+      warehouseId: String(oldValue.target_warehouse_id),
+      productId: String(oldValue.product_id),
+      deltaQtyTon: -shipmentQty(oldValue),
+      source: `shipment:${shipmentId}:undo`,
+    })
+    const newValue = await clearShipmentInventoryEntry(client, shipmentId)
+    await logOperation(client, {
+      userId,
+      actionType: 'shipment_undo_inventory_entry',
+      objectType: 'shipment',
+      objectId: shipmentId,
+      oldValue,
+      newValue: {
+        ...newValue,
+        inventory,
+      },
+    })
+    return { shipment: compactShipmentInventoryState(newValue), inventory, alreadyCleared: false }
+  })
+}
+
+export async function deleteShipment(pool: Queryable, userId: string | undefined, id: string) {
+  return withTransaction(pool, async (client) => {
+    const oldValue = await findShipmentForInventoryMutation(client, id)
+    if (!oldValue) notFound('船期安排记录不存在')
+    if (oldValue.inventory_entered_at) {
+      badRequest('船期已录入库存，请先撤销库存录入后再删除')
+    }
+    await deleteShipmentById(client, id)
+    await logOperation(client, {
+      userId,
+      actionType: 'delete',
+      objectType: 'shipment',
+      objectId: id,
+      newValue: { id, deleted: true },
+    })
+    return { id, deleted: true }
+  })
 }
 
 export async function deleteShipments(pool: Queryable, userId: string | undefined, ids: string[]) {

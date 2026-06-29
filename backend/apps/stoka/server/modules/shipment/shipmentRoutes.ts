@@ -2,15 +2,17 @@ import { Router, type Response } from 'express'
 import multer from 'multer'
 import { badRequest } from '../../shared/errors.js'
 import type { Queryable, TransactionCapable } from '../../shared/types.js'
-import { SHIPMENT_READ_ROLES, requireAuth, requireRole } from '../auth/permissions.js'
+import { INVENTORY_WRITE_ROLES, SHIPMENT_READ_ROLES, requireAuth, requireRole } from '../auth/permissions.js'
 import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
 import {
   calculateShipmentDates,
   createShipment,
   deleteShipment,
   deleteShipments,
+  enterShipmentInventory,
   listShipments,
   notifyShipmentInventoryReminder,
+  undoShipmentInventoryEntry,
   updateShipment,
 } from './shipmentService.js'
 import {
@@ -53,6 +55,7 @@ export function createShipmentRoutes() {
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } })
   const readRoles = requireRole(...SHIPMENT_READ_ROLES)
   const manage = [requireAuth, requireRole('admin', 'sales_assistant', 'upstream_singapore')]
+  const inventoryWrite = [requireAuth, requireRole(...INVENTORY_WRITE_ROLES)]
 
   router.get('/shipments', requireAuth, readRoles, async (request, response, next) => {
     try {
@@ -144,6 +147,28 @@ export function createShipmentRoutes() {
   router.post('/shipments/:id/inventory-reminder/notify', ...manage, async (request, response, next) => {
     try {
       response.json({ row: await notifyShipmentInventoryReminder(request.pool, request.currentUser?.id, String(request.params.id)) })
+    } catch (error) {
+      next(error)
+    }
+  })
+  router.post('/shipments/:id/enter-inventory', ...inventoryWrite, async (request, response, next) => {
+    try {
+      const shipmentId = String(request.params.id)
+      response.json(await withAutomaticCalculation(
+        request,
+        await enterShipmentInventory(request.pool, request.currentUser?.id, shipmentId),
+      ))
+    } catch (error) {
+      next(error)
+    }
+  })
+  router.post('/shipments/:id/undo-inventory-entry', ...inventoryWrite, async (request, response, next) => {
+    try {
+      const shipmentId = String(request.params.id)
+      response.json(await withAutomaticCalculation(
+        request,
+        await undoShipmentInventoryEntry(request.pool, request.currentUser?.id, shipmentId),
+      ))
     } catch (error) {
       next(error)
     }

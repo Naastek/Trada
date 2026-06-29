@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { AlertTriangle, Download, PackageCheck, Pencil, Upload, Warehouse } from 'lucide-react'
-import { InventoryRow, Product, WarehouseRow, AppData } from '../../types'
+import type { InventoryRow, Product, WarehouseRow, AppData } from '../../types'
 import { downloadXlsx, requestJson } from '../../api/client'
 import { n, ton, compactDateTime, inventoryStatusOptions, productName, formatWarehouseName, warehouseName, activeProducts, activeWarehouses, optionLabel, todayLocalDate } from '../../utils/format'
 import {
@@ -28,6 +28,7 @@ import {
 import { filterAndSortInventoryRows, InventorySortField, InventoryTableFilters, InventoryTableSort } from '../../inventoryTable'
 import { createTableSortChips, moveTableSort, nextTableSort, removeTableSort, sameTableSortStack, tableSortLabelFromColumns } from '../../tableControls'
 import { Badge } from '../../components/Badge'
+import { useConfirmDialog } from '../../hooks/useConfirmDialog'
 
 function displayUnallocated(row: Pick<InventoryRow, 'on_hand_qty_ton' | 'allocated_qty_ton'>) {
   return n(row.on_hand_qty_ton) - n(row.allocated_qty_ton)
@@ -69,8 +70,10 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
   const [showImportModal, setShowImportModal] = useState(false)
   const [editingRow, setEditingRow] = useState<InventoryDisplayRow | null>(null)
   const [editingOnHandQtyTon, setEditingOnHandQtyTon] = useState('')
+  const [editingReason, setEditingReason] = useState('')
   const [editingBusy, setEditingBusy] = useState(false)
   const [message, setMessage] = useState('')
+  const { confirm, confirmDialog } = useConfirmDialog()
   const importFlow = useXlsxImport<InventoryImportSummary>({
     previewEndpoint: () => '/api/inventories/import/preview',
     confirmEndpoint: () => '/api/inventories/import/confirm',
@@ -218,42 +221,49 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
     setMessage('')
     setEditingRow(row)
     setEditingOnHandQtyTon(row.on_hand_qty_ton)
+    setEditingReason('')
   }
 
   async function saveInventoryBalance(event: React.FormEvent) {
     event.preventDefault()
     if (!editingRow) return
+    const reason = editingReason.trim()
+    if (!reason) {
+      setMessage('请填写手动对齐原因')
+      return
+    }
+    const confirmed = await confirm({
+      title: '确认手动对齐库存',
+      message: `确认将 ${editingRow.warehouse_name} / ${editingRow.product_name} 库存手动对齐为 ${ton(editingOnHandQtyTon)} 吨？`,
+      impact: [
+        `原因：${reason}`,
+        '保存后会写入库存快照并触发相关计算刷新。',
+      ],
+      confirmLabel: '确认对齐',
+    })
+    if (!confirmed) return
     setMessage('')
     setEditingBusy(true)
     try {
       const balanceDate = todayLocalDate()
-      if (editingRow.hasRecord) {
-        await requestJson(`/api/inventories/${editingRow.id}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ onHandQtyTon: editingOnHandQtyTon, balanceDate }),
-        })
-      } else {
-        await requestJson('/api/inventories', {
-          method: 'POST',
-          body: JSON.stringify({
-            warehouseId: editingRow.warehouse_id,
-            productId: editingRow.product_id,
-            onHandQtyTon: editingOnHandQtyTon,
-            balanceDate,
-            allocatedQtyTon: '0',
-            frozenQtyTon: '0',
-            safetyStockQtyTon: '0',
-            updateSource: 'manual',
-            status: 'normal',
-          }),
-        })
-      }
+      await requestJson('/api/inventories/align', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...(editingRow.hasRecord ? { id: editingRow.id } : {}),
+          warehouseId: editingRow.warehouse_id,
+          productId: editingRow.product_id,
+          onHandQtyTon: editingOnHandQtyTon,
+          balanceDate,
+          reason,
+        }),
+      })
       await reload()
       setEditingRow(null)
       setEditingOnHandQtyTon('')
-      setMessage('库存余量已更新，更新时间已同步')
+      setEditingReason('')
+      setMessage('库存已手动对齐，更新时间已同步')
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : '库存余量更新失败')
+      setMessage(error instanceof Error ? error.message : '库存手动对齐失败')
     } finally {
       setEditingBusy(false)
     }
@@ -261,7 +271,16 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
 
   async function confirmImport() {
     if (!importFlow.preview || importFlow.preview.summary.errorRows > 0) return
-    if (!window.confirm(`确认同步 ${importFlow.preview.summary.updateRows} 条库存余量？`)) return
+    const confirmed = await confirm({
+      title: '确认同步库存数据',
+      message: `确认同步 ${importFlow.preview.summary.updateRows} 条库存余量？`,
+      impact: [
+        `清零 ${importFlow.preview.summary.zeroRows} 条，跳过 ${importFlow.preview.summary.skippedRows} 条。`,
+        '同步后后端会按库存对齐来源记录快照。',
+      ],
+      confirmLabel: '确认同步',
+    })
+    if (!confirmed) return
     const result = await importFlow.runConfirm<{ summary: InventoryImportSummary }>()
     if (!result) return
     await reload()
@@ -339,7 +358,7 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
           render: (row: Record<string, unknown>) => (
             <IconButton
               icon={<Pencil size={15} />}
-              label="编辑库存余量"
+              label="手动对齐库存"
               onClick={() => openInventoryEditor(row as unknown as InventoryDisplayRow)}
             />
           ),
@@ -407,10 +426,11 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
             onPreview={(event) => void importFlow.runPreview(event)}
           />
         </Modal>
-        <Modal title="编辑库存余量" open={Boolean(editingRow)} onClose={() => {
+        <Modal title="手动对齐库存" open={Boolean(editingRow)} onClose={() => {
           if (editingBusy) return
           setEditingRow(null)
           setEditingOnHandQtyTon('')
+          setEditingReason('')
         }}>
           {editingRow ? (
             <FormGrid onSubmit={(event) => void saveInventoryBalance(event)}>
@@ -427,17 +447,27 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
                   onChange={(event) => setEditingOnHandQtyTon(event.target.value)}
                 />
               </label>
+              <label className="field">
+                <span>对齐原因</span>
+                <input
+                  required
+                  value={editingReason}
+                  onChange={(event) => setEditingReason(event.target.value)}
+                  placeholder="例如：月末盘点对齐"
+                />
+              </label>
               <FormSummary>
                 <span>已分配：<strong>{ton(editingRow.allocated_qty_ton)}</strong></span>
-                <span>修改后保存会刷新本行更新时间。</span>
+                <span>手动对齐会记录原因并刷新本行更新时间。</span>
               </FormSummary>
               <FormActions>
-                <Button disabled={editingBusy} type="submit" variant="primary">保存库存余量</Button>
+                <Button disabled={editingBusy} type="submit" variant="primary">保存对齐</Button>
                 <Button
                   disabled={editingBusy}
                   onClick={() => {
                     setEditingRow(null)
                     setEditingOnHandQtyTon('')
+                    setEditingReason('')
                   }}
                 >
                   取消
@@ -495,6 +525,7 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
           />
           </Panel>
         </div>
+        {confirmDialog}
       </Stack>
     </Page>
   )

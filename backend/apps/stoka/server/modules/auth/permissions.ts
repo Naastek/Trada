@@ -16,6 +16,7 @@ export const REPLENISHMENT_RECOMMENDATION_READ_ROLES: Role[] = [
 ]
 export const INVENTORY_READ_ROLES: Role[] = [...WORKBENCH_READ_ROLES, 'upstream_china']
 export const SHIPMENT_READ_ROLES: Role[] = [...WORKBENCH_READ_ROLES, 'upstream_singapore']
+export const INVENTORY_WRITE_ROLES: Role[] = ['admin', 'sales_assistant', 'upstream_china']
 
 declare module 'express-session' {
   interface SessionData {

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { WarehouseInventoryOverview, WarehouseInventoryPoolRow, WarehouseInventoryRow } from '../../types'
+import type { WarehouseInventoryHistory, WarehouseInventoryHistoryPoint, WarehouseInventoryOverview, WarehouseInventoryPoolRow, WarehouseInventoryRow } from '../../types'
 import { requestErrorMessage, requestJson } from '../../api/client'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
-import { displayDate, todayLocalDate, ton } from '../../utils/format'
-import { DataSyncStatus, DataTable, Field, FilterGrid, FormSummary, Message, Page, Panel, SegmentedControl, SelectField, Stack, TextAction } from '../../components/Primitives'
+import { compactDateTime, displayDate, todayLocalDate, ton } from '../../utils/format'
+import { DataSyncStatus, DataTable, Field, FilterGrid, FormSummary, Message, Page, Panel, SegmentedControl, SelectField, Stack, TableActions, TextAction } from '../../components/Primitives'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
 import type { CoverageContext } from './CoverageBoardPage'
+import { DrillDrawer } from '../../components/DrillDrawer'
 
 type RiskFilter = 'all' | 'critical' | 'warning' | 'actionable'
 type VisualRiskTone = 'covered' | 'warning' | 'critical' | 'neutral'
@@ -84,6 +85,15 @@ function demandCustomerList(row: WarehouseInventoryRow) {
     .join(' / ') || '-'
 }
 
+function historyKindLabel(point: WarehouseInventoryHistoryPoint) {
+  return point.kind === 'expected' ? '预计' : '已确认'
+}
+
+function historyRowClass(row: Record<string, unknown>) {
+  const point = row as unknown as WarehouseInventoryHistoryPoint
+  return point.kind === 'expected' ? 'table-row--risk-warning' : 'table-row--risk-covered'
+}
+
 export function WarehouseInventoryPage({
   embedded = false,
   planModel = DEFAULT_PLAN_MODEL,
@@ -105,6 +115,10 @@ export function WarehouseInventoryPage({
   const [syncError, setSyncError] = useState('')
   const [loading, setLoading] = useState(true)
   const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null)
+  const [historyTarget, setHistoryTarget] = useState<WarehouseInventoryRow | null>(null)
+  const [history, setHistory] = useState<WarehouseInventoryHistory | null>(null)
+  const [historyLoading, setHistoryLoading] = useState(false)
+  const [historyError, setHistoryError] = useState('')
 
   const loadOverview = useCallback(async () => {
     setLoading(true)
@@ -168,6 +182,28 @@ export function WarehouseInventoryPage({
     onSyncStatusChange(syncStatus)
     return () => onSyncStatusChange(null)
   }, [embedded, onSyncStatusChange, syncStatus])
+
+  async function openHistoryDrawer(row: WarehouseInventoryRow) {
+    setHistoryTarget(row)
+    setHistory(null)
+    setHistoryError('')
+    setHistoryLoading(true)
+    try {
+      const params = new URLSearchParams({ productId: row.productId })
+      setHistory(await requestJson<WarehouseInventoryHistory>(`/api/warehouses/${row.warehouseId}/inventory-history?${params.toString()}`))
+    } catch (error) {
+      setHistoryError(requestErrorMessage(error, '库存历史读取失败'))
+    } finally {
+      setHistoryLoading(false)
+    }
+  }
+
+  function closeHistoryDrawer() {
+    setHistoryTarget(null)
+    setHistory(null)
+    setHistoryError('')
+    setHistoryLoading(false)
+  }
 
   const content = (
     <>
@@ -282,24 +318,31 @@ export function WarehouseInventoryPage({
               } },
               { key: 'accepted', title: '供应客户', render: (row) => customerList(row as unknown as WarehouseInventoryRow) },
               { key: 'demand', title: '客户需求', render: (row) => demandCustomerList(row as unknown as WarehouseInventoryRow) },
-              ...(onOpenTrend ? [{
+              {
                 key: 'action',
                 title: '动作',
                 render: (row: Record<string, unknown>) => {
                   const item = row as unknown as WarehouseInventoryRow
                   return (
-                    <TextAction onClick={() => onOpenTrend({
-                      customerId: item.nearestShortageCustomerId ?? item.acceptedCustomers[0]?.customerId ?? null,
-                      warehouseId: item.warehouseId,
-                      productId: item.productId,
-                      from: today,
-                      to: overview?.horizonEnd,
-                    })}>
-                      看 SKU 时间线
-                    </TextAction>
+                    <TableActions>
+                      <TextAction onClick={() => void openHistoryDrawer(item)}>
+                        查看历史
+                      </TextAction>
+                      {onOpenTrend ? (
+                        <TextAction onClick={() => onOpenTrend({
+                          customerId: item.nearestShortageCustomerId ?? item.acceptedCustomers[0]?.customerId ?? null,
+                          warehouseId: item.warehouseId,
+                          productId: item.productId,
+                          from: today,
+                          to: overview?.horizonEnd,
+                        })}>
+                          看 SKU 时间线
+                        </TextAction>
+                      ) : null}
+                    </TableActions>
                   )
                 },
-              }] : []),
+              },
             ]}
           />
         </Panel>
@@ -327,6 +370,37 @@ export function WarehouseInventoryPage({
           </FilterGrid>
         </Panel>
       </Stack>
+      <DrillDrawer
+        open={Boolean(historyTarget)}
+        title="库存历史"
+        onClose={closeHistoryDrawer}
+      >
+        <Stack>
+          <FormSummary>
+            {history ? `${history.warehouseName} / ${history.productName}` : historyTarget ? `${historyTarget.warehouseName} / ${historyTarget.productName}` : '库存历史'}
+          </FormSummary>
+          {historyLoading ? <FormSummary>读取库存历史中</FormSummary> : null}
+          {historyError ? <Message value={historyError} /> : null}
+          <DataTable
+            rows={(history?.points ?? []) as unknown as Record<string, unknown>[]}
+            empty={historyLoading ? '读取中' : '暂无库存历史'}
+            rowClassName={historyRowClass}
+            columns={[
+              { key: 'kind', title: '类型', render: (row) => historyKindLabel(row as unknown as WarehouseInventoryHistoryPoint) },
+              { key: 'source', title: '来源', render: (row) => String((row as unknown as WarehouseInventoryHistoryPoint).sourceLabel || (row as unknown as WarehouseInventoryHistoryPoint).source) },
+              { key: 'effective', title: '生效日期', render: (row) => displayDate(String((row as unknown as WarehouseInventoryHistoryPoint).effectiveDate)) },
+              { key: 'qty', title: '数量', render: (row) => `${ton((row as unknown as WarehouseInventoryHistoryPoint).qtyTon)} 吨` },
+              { key: 'balance', title: '结余', render: (row) => {
+                const point = row as unknown as WarehouseInventoryHistoryPoint
+                return point.balanceQtyTon == null ? '-' : `${ton(point.balanceQtyTon)} 吨`
+              } },
+              { key: 'shipment', title: '船期', render: (row) => (row as unknown as WarehouseInventoryHistoryPoint).shipmentCode ?? '-' },
+              { key: 'happened', title: '记录时间', render: (row) => compactDateTime(String((row as unknown as WarehouseInventoryHistoryPoint).happenedAt)) },
+              { key: 'reason', title: '原因', render: (row) => (row as unknown as WarehouseInventoryHistoryPoint).reason ?? '-' },
+            ]}
+          />
+        </Stack>
+      </DrillDrawer>
     </>
   )
 

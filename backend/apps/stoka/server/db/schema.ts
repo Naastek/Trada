@@ -336,6 +336,8 @@ export const inventorySnapshots = pgTable(
     balanceDate: date('balance_date'),
     snapshotAt: timestamp('snapshot_at', { withTimezone: true }).notNull().defaultNow(),
     source: text('source').notNull(),
+    operatorId: text('operator_id').references(() => users.id),
+    reason: text('reason'),
   },
   (table) => [unique().on(table.warehouseId, table.productId, table.snapshotAt)],
 )
@@ -373,6 +375,9 @@ export const shipments = pgTable(
     expectedAvailableDate: date('expected_available_date').notNull(),
     inventoryReminderNotifiedAt: timestamp('inventory_reminder_notified_at', { withTimezone: true }),
     inventoryReminderNotifiedBy: text('inventory_reminder_notified_by').references(() => users.id),
+    inventoryEnteredAt: timestamp('inventory_entered_at', { withTimezone: true }),
+    inventoryEnteredBy: text('inventory_entered_by').references(() => users.id),
+    inventoryEntrySnapshotId: text('inventory_entry_snapshot_id').references(() => inventorySnapshots.id),
     status: text('status').notNull().default('planned'),
     remark: text('remark'),
     ...timestamps,
@@ -383,6 +388,13 @@ export const shipments = pgTable(
       table.productId,
       table.targetWarehouseId,
     ).where(sql`${table.status} not in ('cancelled', 'deleted')`),
+    index('idx_shipments_unentered_expected_wh_product').on(
+      table.targetWarehouseId,
+      table.productId,
+      table.expectedWarehouseDate,
+      table.expectedAvailableDate,
+      table.id,
+    ).where(sql`${table.status} not in ('cancelled', 'deleted') and ${table.inventoryEnteredAt} is null`),
   ],
 )
 

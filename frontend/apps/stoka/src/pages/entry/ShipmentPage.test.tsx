@@ -460,6 +460,111 @@ describe('ShipmentPage', () => {
     expect(screen.getByRole('row', { name: /SHIP-001.*土维艺起酥油/ })).toHaveClass('data-row--muted')
   })
 
+  it('enters a shipment row into inventory through the shipment transaction endpoint', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ row: {} }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+    const reload = vi.fn(async () => undefined)
+    const toastMessages: string[] = []
+    window.addEventListener('stoka:toast', ((event: CustomEvent<{ message: string }>) => {
+      toastMessages.push(event.detail.message)
+    }) as EventListener)
+    const enteredShipment: ShipmentRow & {
+      inventory_entered_at: string
+      inventory_entered_by: string
+      inventory_entry_snapshot_id: string
+    } = {
+      ...shipment,
+      inventory_entered_at: '2026-05-30T08:00:00.000Z',
+      inventory_entered_by: 'USER-001',
+      inventory_entry_snapshot_id: 'SNAP-001',
+    }
+
+    const { rerender } = render(<ShipmentPage data={data} reload={reload} />)
+
+    const shipmentRow = screen.getByRole('row', { name: /SHIP-001/ })
+    await user.click(within(shipmentRow).getByRole('button', { name: '直接录入库存' }))
+
+    expect(fetchMock).toHaveBeenCalledWith('/api/shipments/SHIP-001/enter-inventory', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    })
+    expect(reload).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(toastMessages).toContain('已将船期数量录入库存'))
+
+    rerender(<ShipmentPage data={{ ...data, shipments: [enteredShipment] }} reload={reload} />)
+
+    const updatedShipmentRow = screen.getByRole('row', { name: /SHIP-001/ })
+    expect(within(updatedShipmentRow).getByText('已录入')).toBeInTheDocument()
+    expect(within(updatedShipmentRow).getByRole('button', { name: '撤销录入' })).toBeInTheDocument()
+  })
+
+  it('undoes shipment inventory entry through the shipment transaction endpoint', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ row: {} }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+    const reload = vi.fn(async () => undefined)
+    const toastMessages: string[] = []
+    window.addEventListener('stoka:toast', ((event: CustomEvent<{ message: string }>) => {
+      toastMessages.push(event.detail.message)
+    }) as EventListener)
+    const enteredShipment: ShipmentRow & {
+      inventory_entered_at: string
+      inventory_entered_by: string
+      inventory_entry_snapshot_id: string
+    } = {
+      ...shipment,
+      inventory_entered_at: '2026-05-30T08:00:00.000Z',
+      inventory_entered_by: 'USER-001',
+      inventory_entry_snapshot_id: 'SNAP-001',
+    }
+
+    render(<ShipmentPage data={{ ...data, shipments: [enteredShipment] }} reload={reload} />)
+
+    const shipmentRow = screen.getByRole('row', { name: /SHIP-001/ })
+    expect(within(shipmentRow).getByText('已录入')).toBeInTheDocument()
+    await user.click(within(shipmentRow).getByRole('button', { name: '撤销录入' }))
+
+    expect(fetchMock).toHaveBeenCalledWith('/api/shipments/SHIP-001/undo-inventory-entry', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    })
+    expect(reload).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(toastMessages).toContain('已撤销船期库存录入'))
+  })
+
+  it('keeps shipment edit controls visible while hiding inventory-entry controls without inventory permission', () => {
+    const enteredShipment: ShipmentRow & {
+      inventory_entered_at: string
+      inventory_entered_by: string
+      inventory_entry_snapshot_id: string
+    } = {
+      ...shipment,
+      inventory_entered_at: '2026-05-30T08:00:00.000Z',
+      inventory_entered_by: 'USER-001',
+      inventory_entry_snapshot_id: 'SNAP-001',
+    }
+
+    render(<ShipmentPage data={{ ...data, shipments: [enteredShipment] }} reload={vi.fn(async () => undefined)} canEdit canEnterInventory={false} />)
+
+    const shipmentRow = screen.getByRole('row', { name: /SHIP-001/ })
+    expect(within(shipmentRow).getByText('已录入')).toBeInTheDocument()
+    expect(within(shipmentRow).getByRole('button', { name: '编辑' })).toBeInTheDocument()
+    expect(within(shipmentRow).getByRole('button', { name: '删除' })).toBeInTheDocument()
+    expect(within(shipmentRow).queryByRole('button', { name: '直接录入库存' })).not.toBeInTheDocument()
+    expect(within(shipmentRow).queryByRole('button', { name: '撤销录入' })).not.toBeInTheDocument()
+  })
+
   it('deletes a ship schedule row through the Stoka confirmation dialog', async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ row: { id: 'SHIP-001', deleted: true } }), {
       status: 200,

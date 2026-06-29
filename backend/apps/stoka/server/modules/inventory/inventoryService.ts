@@ -11,6 +11,29 @@ function canConnect(pool: Queryable): pool is Queryable & TransactionCapable {
   return typeof maybePool.connect === 'function' && typeof maybePool.release !== 'function'
 }
 
+function isTransactionScoped(pool: Queryable): boolean {
+  const maybePool = pool as Partial<TransactionCapable> & { release?: unknown }
+  return canConnect(pool) || typeof maybePool.release === 'function'
+}
+
+function isUnsupportedAdvisoryLockError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : ''
+  return message.includes('pg_advisory_xact_lock') || message.includes('hashtext')
+}
+
+export async function lockInventoryBucket(pool: Queryable, warehouseId: string, productId: string) {
+  if (!isTransactionScoped(pool)) return
+  try {
+    await pool.query('select pg_advisory_xact_lock(hashtext($1::text), hashtext($2::text))', [
+      warehouseId,
+      productId,
+    ])
+  } catch (error) {
+    if (isUnsupportedAdvisoryLockError(error)) return
+    throw error
+  }
+}
+
 async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => Promise<T>) {
   if (!canConnect(pool)) return work(pool)
   const client = await pool.connect()
@@ -60,11 +83,69 @@ function numberField(value: unknown, fallback = 0): number {
   return parsed
 }
 
+function signedNumberField(value: unknown, fallback = 0): number {
+  if (value === '') return fallback
+  const parsed = Number(value ?? fallback)
+  if (!Number.isFinite(parsed)) {
+    badRequest('库存数字字段格式不正确')
+  }
+  return parsed
+}
+
+function requiredText(value: unknown, message: string): string {
+  const text = String(value ?? '').trim()
+  if (!text) badRequest(message)
+  return text
+}
+
+export type InventoryCurrentRow = {
+  id: string
+  warehouse_id: string
+  product_id: string
+  on_hand_qty_ton: string
+  allocated_qty_ton: string
+  frozen_qty_ton: string
+  safety_stock_qty_ton: string
+  expiry_date: string | null
+  balance_date: string | null
+  update_source: string
+  status: string
+}
+
+export async function findLatestInventoryForPair(
+  pool: Queryable,
+  warehouseId: string,
+  productId: string,
+): Promise<InventoryCurrentRow | null> {
+  const result = await pool.query<InventoryCurrentRow>(
+    `select id,
+            warehouse_id,
+            product_id,
+            on_hand_qty_ton,
+            allocated_qty_ton,
+            frozen_qty_ton,
+            safety_stock_qty_ton,
+            expiry_date,
+            balance_date,
+            update_source,
+            status
+     from inventories
+     where warehouse_id = $1
+       and product_id = $2
+       and status = 'normal'
+     order by update_time desc, created_at desc, id desc
+     limit 1
+     for update`,
+    [warehouseId, productId],
+  )
+  return result.rows[0] ?? null
+}
+
 export async function upsertInventory(
   pool: Queryable,
   userId: string | undefined,
   input: Record<string, unknown>,
-  options: { skipOperationLog?: boolean } = {},
+  options: { skipOperationLog?: boolean; assumeInventoryBucketLocked?: boolean } = {},
 ) {
   return withTransaction(pool, async (client) => {
     const id = String(input.id || createId('INV'))
@@ -72,6 +153,9 @@ export async function upsertInventory(
     const productId = String(input.productId)
     await assertWarehouseActive(client, warehouseId)
     await assertProductActive(client, productId)
+    if (!options.assumeInventoryBucketLocked) {
+      await lockInventoryBucket(client, warehouseId, productId)
+    }
     const onHand = numberField(input.onHandQtyTon)
     const allocated = numberField(input.allocatedQtyTon)
     const frozen = numberField(input.frozenQtyTon)
@@ -94,6 +178,8 @@ export async function upsertInventory(
       updateSource: String(input.updateSource ?? 'manual'),
       status: String(input.status ?? 'normal'),
     }
+    const snapshotId = String(input.inventorySnapshotId || createId('IS'))
+    const snapshotReason = optionalText(input.snapshotReason ?? input.reason)
     await client.query(
       `insert into inventories
         (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton,
@@ -130,10 +216,11 @@ export async function upsertInventory(
     )
     await client.query(
       `insert into inventory_snapshots
-        (id, warehouse_id, product_id, on_hand_qty_ton, allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, balance_date, source)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        (id, warehouse_id, product_id, on_hand_qty_ton, allocated_qty_ton, frozen_qty_ton,
+         safety_stock_qty_ton, balance_date, source, operator_id, reason)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
       [
-        createId('IS'),
+        snapshotId,
         payload.warehouseId,
         payload.productId,
         payload.onHandQtyTon,
@@ -142,11 +229,102 @@ export async function upsertInventory(
         payload.safetyStockQtyTon,
         payload.balanceDate,
         payload.updateSource,
+        userId ?? null,
+        snapshotReason,
       ],
     )
     if (!options.skipOperationLog) {
       await logOperation(client, { userId, actionType: 'upsert', objectType: 'inventory', objectId: id, newValue: payload })
     }
+    return { ...payload, inventorySnapshotId: snapshotId }
+  })
+}
+
+export async function adjustInventoryOnHand(
+  pool: Queryable,
+  userId: string | undefined,
+  input: {
+    warehouseId: string
+    productId: string
+    deltaQtyTon: unknown
+    source: string
+    balanceDate?: unknown
+  },
+) {
+  return withTransaction(pool, async (client) => {
+    const warehouseId = requiredText(input.warehouseId, '仓库不能为空')
+    const productId = requiredText(input.productId, '产品不能为空')
+    const source = requiredText(input.source, '库存来源不能为空')
+    await lockInventoryBucket(client, warehouseId, productId)
+    await assertWarehouseActive(client, warehouseId)
+    await assertProductActive(client, productId)
+
+    const current = await findLatestInventoryForPair(client, warehouseId, productId)
+    const delta = signedNumberField(input.deltaQtyTon)
+    const nextOnHand = Number(current?.on_hand_qty_ton ?? 0) + delta
+    if (nextOnHand < 0) {
+      badRequest('撤销后库存余量不能小于 0')
+    }
+
+    return upsertInventory(client, userId, {
+      id: current?.id ?? createId('INV'),
+      warehouseId,
+      productId,
+      onHandQtyTon: nextOnHand,
+      allocatedQtyTon: current?.allocated_qty_ton ?? 0,
+      frozenQtyTon: current?.frozen_qty_ton ?? 0,
+      safetyStockQtyTon: current?.safety_stock_qty_ton ?? 0,
+      expiryDate: current?.expiry_date ?? null,
+      balanceDate: input.balanceDate ?? currentLocalDate(),
+      updateSource: source,
+      status: current?.status ?? 'normal',
+    }, { skipOperationLog: true, assumeInventoryBucketLocked: true })
+  })
+}
+
+export async function alignInventory(
+  pool: Queryable,
+  userId: string | undefined,
+  input: Record<string, unknown>,
+) {
+  return withTransaction(pool, async (client) => {
+    const reason = requiredText(input.reason, '请填写库存对齐原因')
+    const id = input.id === undefined || input.id === null || input.id === '' ? undefined : String(input.id)
+    const warehouseId = requiredText(input.warehouseId, '仓库不能为空')
+    const productId = requiredText(input.productId, '产品不能为空')
+    await lockInventoryBucket(client, warehouseId, productId)
+    const current = id
+      ? (await client.query<InventoryCurrentRow>('select * from inventories where id = $1', [id])).rows[0] ?? null
+      : await findLatestInventoryForPair(client, warehouseId, productId)
+
+    if (current && (current.warehouse_id !== warehouseId || current.product_id !== productId)) {
+      badRequest('库存记录与仓库或产品不匹配')
+    }
+
+    const payload = await upsertInventory(client, userId, {
+      id: current?.id ?? id ?? createId('INV'),
+      warehouseId,
+      productId,
+      onHandQtyTon: input.onHandQtyTon,
+      allocatedQtyTon: current?.allocated_qty_ton ?? 0,
+      frozenQtyTon: current?.frozen_qty_ton ?? 0,
+      safetyStockQtyTon: current?.safety_stock_qty_ton ?? 0,
+      expiryDate: current?.expiry_date ?? null,
+      balanceDate: input.balanceDate ?? currentLocalDate(),
+      updateSource: 'manual_alignment',
+      status: current?.status ?? 'normal',
+      snapshotReason: reason,
+    }, { skipOperationLog: true, assumeInventoryBucketLocked: true })
+
+    await logOperation(client, {
+      userId,
+      actionType: 'inventory_manual_alignment',
+      objectType: 'inventory',
+      objectId: payload.id,
+      oldValue: current,
+      newValue: payload,
+      reason,
+    })
     return payload
   })
 }

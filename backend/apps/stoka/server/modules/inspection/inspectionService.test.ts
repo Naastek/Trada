@@ -239,6 +239,55 @@ describe('getSkuTrend', () => {
     ])
   })
 
+  it('backs out entered shipments and shows their inbound event in fallback trends without opening snapshots', async () => {
+    const pool = await createTestPool()
+    await pool.query('delete from inventory_snapshots')
+    await pool.query('delete from actual_pickups')
+    await pool.query(
+      `update inventories
+       set on_hand_qty_ton = 130,
+           available_qty_ton = 130
+       where id = 'INV-1'`,
+    )
+    await pool.query(
+      `update shipments
+       set inventory_entered_at = '2026-06-18T08:00:00Z'
+       where id = 'SHIP-1'`,
+    )
+
+    const trend = await getSkuTrend(pool, {
+      productId: 'PROD-1',
+      warehouseId: 'WH-SH',
+      from: '2026-06-17',
+      to: '2026-06-18',
+      today: '2026-06-19',
+      planModel: 'iso_week_linear',
+    })
+
+    expect(trend.openingInventoryQtyTon).toBe('50.000')
+    expect(trend.openingInventoryWarning).toContain('当前库存倒推')
+    expect(trend.points[0]).toMatchObject({
+      date: '2026-06-17',
+      openingBalanceQtyTon: '50.000',
+      inboundQtyTon: '0.000',
+      inventoryBalanceQtyTon: '50.000',
+    })
+    expect(trend.points[1]).toMatchObject({
+      date: '2026-06-18',
+      openingBalanceQtyTon: '50.000',
+      inboundQtyTon: '80.000',
+      inventoryBalanceQtyTon: '130.000',
+    })
+    expect(trend.points[1]?.inboundShipments).toEqual([
+      expect.objectContaining({
+        id: 'SHIP-1',
+        shipmentCode: 'SHIP-001',
+        inboundDate: '2026-06-18',
+        qtyTon: '80.000',
+      }),
+    ])
+  })
+
   it('falls back with warning when historical snapshot coverage is partial for an all-warehouse view', async () => {
     const pool = await createTestPool()
     await addSecondWarehouseInventory(pool)
@@ -305,5 +354,88 @@ describe('getSkuTrend', () => {
       customerOrderQtyTon: '30.000',
       inventoryBalanceQtyTon: '80.000',
     })
+  })
+
+  it('includes entered shipments when the historical opening snapshot predates inventory entry', async () => {
+    const pool = await createTestPool()
+    await pool.query(
+      `update shipments
+       set inventory_entered_at = '2026-06-12T08:00:00Z'
+       where id = 'SHIP-1'`,
+    )
+
+    const trend = await getSkuTrend(pool, {
+      productId: 'PROD-1',
+      warehouseId: 'WH-SH',
+      from: '2026-06-10',
+      to: '2026-06-18',
+      today: '2026-06-20',
+      planModel: 'iso_week_linear',
+    })
+
+    expect(trend.openingInventoryQtyTon).toBe('110.000')
+    expect(trend.openingInventoryWarning).toBeNull()
+    const inboundDay = trend.points.find((point) => point.date === '2026-06-12')
+    expect(inboundDay).toMatchObject({
+      openingBalanceQtyTon: '80.000',
+      inboundQtyTon: '80.000',
+      inventoryBalanceQtyTon: '160.000',
+    })
+    expect(inboundDay?.inboundShipments).toEqual([
+      expect.objectContaining({
+        id: 'SHIP-1',
+        shipmentCode: 'SHIP-001',
+        inboundDate: '2026-06-12',
+        qtyTon: '80.000',
+      }),
+    ])
+  })
+
+  it('dates entered shipments by inventory entry date when expected warehouse date is stale before the window', async () => {
+    const pool = await createTestPool()
+    await pool.query(
+      `insert into inventory_snapshots
+       (id, warehouse_id, product_id, on_hand_qty_ton, allocated_qty_ton, frozen_qty_ton,
+        safety_stock_qty_ton, balance_date, snapshot_at, source)
+       values ('SNAP-SHIP-ENTRY', 'WH-SH', 'PROD-1', 200, 10, 0, 0,
+        '2026-06-12', '2026-06-12T08:00:00Z', 'shipment:SHIP-1')`,
+    )
+    await pool.query(
+      `update shipments
+       set expected_warehouse_date = '2026-06-05',
+           expected_available_date = '2026-06-05',
+           inventory_entered_at = '2026-06-12T08:00:00Z',
+           inventory_entry_snapshot_id = 'SNAP-SHIP-ENTRY'
+       where id = 'SHIP-1'`,
+    )
+
+    const trend = await getSkuTrend(pool, {
+      productId: 'PROD-1',
+      warehouseId: 'WH-SH',
+      from: '2026-06-10',
+      to: '2026-06-12',
+      today: '2026-06-20',
+      planModel: 'iso_week_linear',
+    })
+
+    expect(trend.openingInventoryQtyTon).toBe('110.000')
+    expect(trend.openingInventoryWarning).toBeNull()
+    const staleExpectedDay = trend.points.find((point) => point.date === '2026-06-05')
+    expect(staleExpectedDay).toBeUndefined()
+    const entryDay = trend.points.find((point) => point.date === '2026-06-12')
+    expect(entryDay).toMatchObject({
+      inboundQtyTon: '80.000',
+      inventoryBalanceQtyTon: '160.000',
+    })
+    expect(entryDay?.inboundShipments).toEqual([
+      expect.objectContaining({
+        id: 'SHIP-1',
+        shipmentCode: 'SHIP-001',
+        inboundDate: '2026-06-12',
+        expectedWarehouseDate: '2026-06-05',
+        expectedAvailableDate: '2026-06-05',
+        qtyTon: '80.000',
+      }),
+    ])
   })
 })

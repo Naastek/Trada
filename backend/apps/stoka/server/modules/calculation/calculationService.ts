@@ -257,7 +257,8 @@ export async function runCalculation(pool: Queryable, options: RunCalculationOpt
        from shipments s
        join products p on p.id = s.product_id and p.status = 'active'
        join warehouses w on w.id = s.target_warehouse_id and w.status = 'active'
-       where s.status not in ('cancelled', 'deleted')`,
+       where s.status not in ('cancelled', 'deleted')
+         and s.inventory_entered_at is null`,
     )
     const customerOrders = await listOrderCoverageOrders(client, { today: runDate })
     const lookbackDays = await getParameterNumber(client, 'demand_consumption_lookback_days', 30)

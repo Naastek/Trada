@@ -211,6 +211,13 @@
       "when": 1782432000000,
       "tag": "0029_resequence_shipment_customs_flow",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1782604800000,
+      "tag": "0030_shipment_inventory_entry_alignment",
+      "breakpoints": true
     }
   ]
 }
