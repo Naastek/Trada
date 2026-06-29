@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 
-import { hashPassword, verifyPassword } from '../auth/password.js'
+import { hashPasswordAsync, verifyPassword } from '../auth/password.js'
 import { createSessionToken, hashSessionToken } from '../auth/session.js'
 import { migratePlatformDatabase } from './migrate.js'
 import { MODULE_KEYS, type ModuleGrant, type ModuleKey } from '@trada/shared/moduleAccess'
@@ -82,7 +82,7 @@ export interface PlatformRepository {
     moduleKey: ModuleKey
     expiresAt: string
   }): { session: PermissionDebugSession; token: string }
-  authenticateAccount(username: string, password: string): PlatformAccount | null
+  authenticateAccount(username: string, password: string): Promise<PlatformAccount | null>
   createSession(accountId: string): string
   getAccountBySessionToken(token: string): PlatformAccount | null
   refreshSessionToken(token: string): void
@@ -104,7 +104,7 @@ export interface PlatformRepository {
   revokeSessionsForAccount(accountId: string): void
   revokeSessionToken(token: string): void
   setAccountProfile(accountId: string, input: { displayName: string; isPlatformAdmin: boolean }): PlatformAccount
-  setAccountPassword(accountId: string, password: string, options?: { mustChangePassword?: boolean }): PlatformAccount
+  setAccountPassword(accountId: string, password: string, options?: { mustChangePassword?: boolean }): Promise<PlatformAccount>
   setAccountStatus(accountId: string, status: PlatformAccountStatus): PlatformAccount
   setPlatformRoleLabel(accountId: string, roleLabel: string): PlatformAccount
   setModuleGrant(accountId: string, moduleKey: ModuleKey, enabled: boolean, roleLabel?: string): ModuleGrant
@@ -253,7 +253,7 @@ function toPermissionDebugSession(row: PermissionDebugSessionRow): PermissionDeb
   }
 }
 
-function passwordMatchesAccount(account: PlatformAccount, password: string): boolean {
+async function passwordMatchesAccount(account: PlatformAccount, password: string): Promise<boolean> {
   return verifyPassword(password, account.passwordHash)
 }
 
@@ -392,10 +392,10 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Platf
       return { session, token }
     },
 
-    authenticateAccount(username, password) {
+    async authenticateAccount(username, password) {
       const account = this.getAccountByUsername(username)
 
-      if (!account || account.status !== 'active' || !passwordMatchesAccount(account, password)) {
+      if (!account || account.status !== 'active' || !(await passwordMatchesAccount(account, password))) {
         return null
       }
 
@@ -610,7 +610,7 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Platf
       return log
     },
 
-    setAccountPassword(accountId, password, options = {}) {
+    async setAccountPassword(accountId, password, options = {}) {
       const updatedAt = nowIso()
       const mustChangePassword = options.mustChangePassword ?? false
 
@@ -618,12 +618,7 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Platf
         `update shared_accounts
          set password_hash = ?, must_change_password = ?, updated_at = ?
          where id = ?`,
-      ).run(
-        hashPassword(password),
-        mustChangePassword ? 1 : 0,
-        updatedAt,
-        accountId,
-      )
+      ).run(await hashPasswordAsync(password), mustChangePassword ? 1 : 0, updatedAt, accountId)
 
       const account = getAccountById(accountId)
 

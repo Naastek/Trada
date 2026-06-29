@@ -207,14 +207,40 @@ function addListFilter(params: unknown[], clause: string[], expression: string, 
   if (clauseText) clause.push(clauseText)
 }
 
+function addProductScopeValues(params: unknown[], productIds: string[] | null) {
+  if (productIds === null) return null
+  if (productIds.length === 0) return []
+  const placeholders = productIds.map((_, index) => `$${params.length + index + 1}`)
+  params.push(...productIds)
+  return placeholders
+}
+
+function productScopeCondition(expression: string, placeholders: string[] | null) {
+  if (placeholders === null) return null
+  if (placeholders.length === 0) return 'false'
+  return `${expression} in (${placeholders.join(', ')})`
+}
+
+function addProductScopeFilter(params: unknown[], filters: string[], expression: string, productIds: string[] | null) {
+  const condition = productScopeCondition(expression, addProductScopeValues(params, productIds))
+  if (condition) filters.push(condition)
+}
+
 async function acceptedProductIdsForCustomers(pool: Queryable, customerIds: string[]) {
   if (customerIds.length === 0) return []
   const params: unknown[] = []
   const customerClause = inClause(params, 'customer_id', customerIds)
   const result = await pool.query<{ product_id: string }>(
     `select distinct product_id
-     from product_customer_bindings
-     where ${customerClause ?? 'false'}
+     from (
+       select product_id
+       from product_customer_bindings
+       where ${customerClause ?? 'false'}
+       union
+       select substitute_product_id as product_id
+       from product_customer_substitutions
+       where ${customerClause ?? 'false'}
+     ) visible_products
      order by product_id`,
     params,
   )
@@ -223,16 +249,8 @@ async function acceptedProductIdsForCustomers(pool: Queryable, customerIds: stri
 
 async function canSeeProductForCustomers(pool: Queryable, productId: string, customerIds: string[]) {
   if (customerIds.length === 0) return true
-  const params: unknown[] = [productId]
-  const customerClause = inClause(params, 'customer_id', customerIds)
-  const result = await pool.query(
-    `select 1
-     from product_customer_bindings
-     where product_id = $1 and ${customerClause ?? 'false'}
-     limit 1`,
-    params,
-  )
-  return result.rows.length > 0
+  const scopedProductIds = await acceptedProductIdsForCustomers(pool, customerIds)
+  return scopedProductIds.includes(productId)
 }
 
 // 未接管计划尾段按整周期日速率线性分摊到 [from, to] 内的每一天；
@@ -422,25 +440,40 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
   const customerId = query.customerId ? String(query.customerId) : null
   const customerIds = parseFilterList(query.customerIds)
   const warehouseId = query.warehouseId ? String(query.warehouseId) : null
+  const visibilityCustomerIds = customerId ? [customerId] : customerIds
+  const scopedProductIds = visibilityCustomerIds.length
+    ? await acceptedProductIdsForCustomers(pool, visibilityCustomerIds)
+    : null
+  if (productId && scopedProductIds !== null && !scopedProductIds.includes(productId)) {
+    badRequest('该客户未供应该产品')
+  }
   const dates = dateRange(from, to)
   const today = observationDate(query.today)
   const openingValues: unknown[] = [productId, warehouseId]
+  const openingFilters: string[] = []
+  addProductScopeFilter(openingValues, openingFilters, 'i.product_id', scopedProductIds)
+  const openingScopeClause = openingFilters.length ? `and ${openingFilters.join(' and ')}` : ''
 
   const opening = await pool.query<{ qty: string }>(
     `select coalesce(sum(on_hand_qty_ton - allocated_qty_ton - frozen_qty_ton), 0) as qty
      from inventories i
      where ($1::text is null or i.product_id = $1)
+       ${openingScopeClause}
        and i.status = 'normal'
        and ($2::text is null or i.warehouse_id = $2)`,
     openingValues,
   )
   const currentInventoryQty = toNumber(opening.rows[0]?.qty)
   const snapshotValues: unknown[] = [productId, warehouseId, from]
+  const snapshotFilters: string[] = []
+  addProductScopeFilter(snapshotValues, snapshotFilters, 'i.product_id', scopedProductIds)
+  const snapshotScopeClause = snapshotFilters.length ? `and ${snapshotFilters.join(' and ')}` : ''
   const openingSnapshot = await pool.query<{ qty: string; snapshot_count: string; expected_count: string }>(
     `with scoped_inventory as (
        select distinct i.warehouse_id, i.product_id
        from inventories i
        where ($1::text is null or i.product_id = $1)
+         ${snapshotScopeClause}
          and i.status = 'normal'
          and ($2::text is null or i.warehouse_id = $2)
      ),
@@ -473,7 +506,9 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
     warehouseId: warehouseId ?? undefined,
     customerId: customerId ?? undefined,
     validOnly: true,
-  })).filter((row) => !customerIds.length || customerIds.includes(row.customerId))
+  })).filter((row) =>
+    (!customerIds.length || customerIds.includes(row.customerId)) &&
+    (scopedProductIds === null || scopedProductIds.includes(row.productId)))
   const plannedByDate = new Map<string, number>()
   const bufferedByDate = new Map<string, number>()
   accumulatePlanDailyShares({
@@ -489,6 +524,7 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
 
   const pickupParams: unknown[] = [productId, from, to]
   const pickupFilters: string[] = []
+  addProductScopeFilter(pickupParams, pickupFilters, 'ap.product_id', scopedProductIds)
   if (warehouseId) {
     pickupParams.push(warehouseId)
     pickupFilters.push(`warehouse_id = $${pickupParams.length}`)
@@ -542,30 +578,40 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
   }
 
   const usesBackCalculatedOpening = from < today && !hasCompleteOpeningSnapshot
-  const inboundValues: unknown[] = [productId, from, to, warehouseId, hasCompleteOpeningSnapshot, from, usesBackCalculatedOpening]
+  const enteredShipmentDateExpression = 'coalesce(entry_snap.balance_date, s.inventory_entered_at::date)'
+  const enteredShipmentDateClause = hasCompleteOpeningSnapshot
+    ? `and $5::date < ${enteredShipmentDateExpression}`
+    : usesBackCalculatedOpening
+      ? `and $5::date <= ${enteredShipmentDateExpression}`
+      : 'and false'
+  const inboundValues: unknown[] = [productId, from, to, warehouseId, from]
+  const inboundFilters: string[] = []
+  addProductScopeFilter(inboundValues, inboundFilters, 's.product_id', scopedProductIds)
+  const inboundScopeClause = inboundFilters.length ? `and ${inboundFilters.join(' and ')}` : ''
   const inboundRows = await pool.query<SkuTrendShipmentContributorRow>(
     `with scoped_shipments as (
        select s.id, s.shipment_code,
-              case
-                when s.inventory_entered_at is not null
-                  and (
-                    ($5::boolean and $6::date < coalesce(entry_snap.balance_date, s.inventory_entered_at::date))
-                    or ($7::boolean and $6::date <= coalesce(entry_snap.balance_date, s.inventory_entered_at::date))
-                  )
-                  then coalesce(entry_snap.balance_date, s.inventory_entered_at::date)
-                else coalesce(s.expected_warehouse_date, s.expected_available_date)
-              end as date,
+              coalesce(s.expected_warehouse_date, s.expected_available_date) as date,
+              s.quantity_ton, s.eta, s.expected_warehouse_date, s.expected_available_date,
+              s.status, s.remark, s.updated_at
+       from shipments s
+       where ($1::text is null or s.product_id = $1)
+         ${inboundScopeClause}
+         and s.status not in ('cancelled', 'deleted')
+         and s.inventory_entered_at is null
+         and ($4::text is null or s.target_warehouse_id = $4)
+       union all
+       select s.id, s.shipment_code,
+              coalesce(entry_snap.balance_date, s.inventory_entered_at::date) as date,
               s.quantity_ton, s.eta, s.expected_warehouse_date, s.expected_available_date,
               s.status, s.remark, s.updated_at
        from shipments s
        left join inventory_snapshots entry_snap on entry_snap.id = s.inventory_entry_snapshot_id
        where ($1::text is null or s.product_id = $1)
+         ${inboundScopeClause}
          and s.status not in ('cancelled', 'deleted')
-         and (
-           s.inventory_entered_at is null
-           or ($5::boolean and $6::date < coalesce(entry_snap.balance_date, s.inventory_entered_at::date))
-           or ($7::boolean and $6::date <= coalesce(entry_snap.balance_date, s.inventory_entered_at::date))
-         )
+         and s.inventory_entered_at is not null
+         ${enteredShipmentDateClause}
          and ($4::text is null or s.target_warehouse_id = $4)
      )
      select id, shipment_code, date, quantity_ton, eta, expected_warehouse_date,
@@ -607,6 +653,9 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
   let openingInventoryQty = hasCompleteOpeningSnapshot ? toNumber(openingSnapshot.rows[0]?.qty) : currentInventoryQty
   if (from < today && !hasCompleteOpeningSnapshot) {
     const fallbackValues: unknown[] = [productId, from, today, warehouseId]
+    const fallbackProductPlaceholders = addProductScopeValues(fallbackValues, scopedProductIds)
+    const fallbackInboundProductScope = productScopeCondition('ship.product_id', fallbackProductPlaceholders)
+    const fallbackOrderProductScope = productScopeCondition('ap.product_id', fallbackProductPlaceholders)
     const fallbackOrderFilters: string[] = []
     if (customerId) {
       fallbackValues.push(customerId)
@@ -622,6 +671,7 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
            from shipments ship
            left join inventory_snapshots entry_snap on entry_snap.id = ship.inventory_entry_snapshot_id
            where ($1::text is null or ship.product_id = $1)
+             ${fallbackInboundProductScope ? `and ${fallbackInboundProductScope}` : ''}
              and ship.status not in ('cancelled', 'deleted')
              and (
                (
@@ -641,6 +691,7 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
            select sum(qty_ton)
            from actual_pickups ap
            where ($1::text is null or ap.product_id = $1)
+             ${fallbackOrderProductScope ? `and ${fallbackOrderProductScope}` : ''}
              and ap.status = 'posted'
              and ap.outbound_date >= $2
              and ap.outbound_date < $3

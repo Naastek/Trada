@@ -1,5 +1,5 @@
 import { timingSafeEqual } from 'node:crypto'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, extname } from 'node:path'
 
 import express from 'express'
@@ -225,8 +225,8 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
 
   app.get('/api/cases/:id/approval-proof', async (request, response, next) => {
     try {
-      requireActor(request as AuthenticatedRequest)
-      const record = repository.getCase(stringParam(request, 'id'))
+      const actor = requireActor(request as AuthenticatedRequest)
+      const record = repository.requireCaseForActor(stringParam(request, 'id'), actor, 'download')
       if (!record?.approvalProofPath) {
         throw new HttpError(404, 'OA 审批截图不存在')
       }
@@ -260,24 +260,34 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   })
 
   app.post('/api/cases/:id/source-file', upload.single('file'), async (request, response, next) => {
+    let pendingNormalizedPath = ''
     try {
       const actor = requireActor(request as AuthenticatedRequest)
       const file = fileFromRequest(request)
+      const caseId = stringParam(request, 'id')
+      const record = repository.requireCaseForActor(caseId, actor, 'edit')
+      if (record.status === 'archived') {
+        throw new HttpError(409, '正式归档后不能修改')
+      }
 
       if (!isPdfFile(file.originalName, file.mimeType) && !isWordFile(file.originalName)) {
         throw new HttpError(400, '合同文件仅支持 PDF、Word 文档')
       }
 
       const pdfBytes = await pdfConverter(file.buffer, file.originalName)
-      const caseId = stringParam(request, 'id')
       const { pageCount, path } = await saveNormalizedPdf({
         repository,
         caseId,
         pdfBytes,
       })
+      pendingNormalizedPath = path
 
       response.json({ case: repository.setSourceFile(caseId, file, path, pageCount, actor) })
+      pendingNormalizedPath = ''
     } catch (error) {
+      if (pendingNormalizedPath) {
+        await rm(pendingNormalizedPath, { force: true }).catch(() => undefined)
+      }
       next(error)
     }
   })
@@ -289,7 +299,8 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
 
   app.get('/api/cases/:id/pdf', async (request, response, next) => {
     try {
-      const pdfBytes = await repository.casePdfBytes(stringParam(request, 'id'))
+      const actor = requireActor(request as AuthenticatedRequest)
+      const pdfBytes = await repository.casePdfBytes(stringParam(request, 'id'), actor)
       response.setHeader('content-type', 'application/pdf')
       response.send(pdfBytes)
     } catch (error) {
@@ -305,9 +316,9 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   app.post('/api/cases/:id/finalize', async (request, response, next) => {
     try {
       const actor = requireActor(request as AuthenticatedRequest)
-      const record = repository.getCase(stringParam(request, 'id'))
-      if (!record) {
-        throw new HttpError(404, '用印记录不存在')
+      const record = repository.requireCaseForActor(stringParam(request, 'id'), actor, 'finalize')
+      if (record.status === 'archived') {
+        throw new HttpError(409, '正式归档后不能修改')
       }
       if (hasPendingCaseInfo(record)) {
         throw new HttpError(400, '请先填写用印标题与事由')
@@ -323,11 +334,11 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       }
 
       const pdfBytes = await readFile(record.normalizedPdfPath)
-      const assetIds = record.layers.flatMap((layer) => (layer.assetVersionId ? [layer.assetVersionId] : []))
+      const validatedLayers = repository.requireLayerAssetsForActor(record.layers, actor)
       const sealed = await pdfRenderer({
         pdfBytes,
-        layers: record.layers,
-        assetVersions: repository.listAssetVersions(assetIds),
+        layers: validatedLayers.layers,
+        assetVersions: validatedLayers.assetVersions,
       })
       const archivedPath = repository.storagePath('archive', `${record.id}.pdf`)
 
@@ -341,7 +352,8 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
 
   app.get('/api/cases/:id/sealed-pdf', async (request, response, next) => {
     try {
-      const record = repository.getCase(stringParam(request, 'id'))
+      const actor = requireActor(request as AuthenticatedRequest)
+      const record = repository.requireCaseForActor(stringParam(request, 'id'), actor, 'download')
       if (!record?.archivedPdfPath) {
         throw new HttpError(404, '归档 PDF 不存在')
       }
@@ -399,11 +411,8 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
 
   app.get('/api/assets/:id/image', async (request, response, next) => {
     try {
-      requireActor(request as AuthenticatedRequest)
-      const asset = repository.listAssetVersions([stringParam(request, 'id')])[0]
-      if (!asset) {
-        throw new HttpError(404, '印章或签名不存在')
-      }
+      const actor = requireActor(request as AuthenticatedRequest)
+      const asset = repository.getAssetImageForActor(stringParam(request, 'id'), actor)
       response.setHeader('content-type', 'image/png')
       response.send(await readFile(asset.imagePath))
     } catch (error) {

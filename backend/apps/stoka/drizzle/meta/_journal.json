@@ -218,6 +218,13 @@
       "when": 1782604800000,
       "tag": "0030_shipment_inventory_entry_alignment",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1782777600000,
+      "tag": "0031_current_inventory_unique_bucket",
+      "breakpoints": true
     }
   ]
 }

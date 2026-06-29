@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { readFile } from 'node:fs/promises'
+import { newDb } from 'pg-mem'
 import { describe, expect, it } from 'vitest'
 import { applySchema } from '../../server/db/migrate'
 import { schemaSql } from '../../server/db/schemaSql'
@@ -13,6 +14,13 @@ const queryIndexNames = [
   'idx_shipments_active_available_date_product_wh',
   'idx_inventories_normal_product_wh',
 ]
+
+function splitMigration(sql: string): string[] {
+  return sql
+    .split('--> statement-breakpoint')
+    .map((statement) => statement.trim())
+    .filter(Boolean)
+}
 
 describe('schema', () => {
   it('creates warehouse-first core tables and removes the old customer DC model', async () => {
@@ -259,5 +267,93 @@ describe('schema', () => {
       expect(schemaSql).toContain(`CREATE INDEX IF NOT EXISTS ${indexName}`)
       expect(migrationSql).toContain(`CREATE INDEX IF NOT EXISTS ${indexName}`)
     }
+  })
+
+  it('dedupes current inventory buckets before adding the unique current index', async () => {
+    const db = newDb({ autoCreateForeignKeyIndices: true })
+    const { Pool } = db.adapters.createPg()
+    const pool = new Pool()
+    await pool.query(`
+      create table inventories (
+        id text primary key,
+        warehouse_id text not null,
+        product_id text not null,
+        on_hand_qty_ton numeric(12,3) not null default 0,
+        available_qty_ton numeric(12,3) not null default 0,
+        allocated_qty_ton numeric(12,3) not null default 0,
+        frozen_qty_ton numeric(12,3) not null default 0,
+        safety_stock_qty_ton numeric(12,3) not null default 0,
+        expiry_date date,
+        balance_date date,
+        update_source text not null default 'manual',
+        update_time timestamptz not null,
+        status text not null default 'normal',
+        created_at timestamptz not null,
+        updated_at timestamptz not null
+      )
+    `)
+    await pool.query(
+      `insert into inventories
+        (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton,
+         frozen_qty_ton, safety_stock_qty_ton, update_source, update_time, status, created_at, updated_at)
+       values
+        ('INV-MERGE-OLD', 'WH-DEDUP', 'SKU-DEDUP', 5, 4, 1, 0, 2, 'manual', '2026-06-01T00:00:00Z', 'normal', '2026-06-01T00:00:00Z', '2026-06-01T00:00:00Z'),
+        ('INV-MERGE-KEEP', 'WH-DEDUP', 'SKU-DEDUP', 10, 7, 2, 1, 4, 'manual', '2026-06-02T00:00:00Z', 'normal', '2026-06-02T00:00:00Z', '2026-06-02T00:00:00Z'),
+        ('INV-OTHER', 'WH-DEDUP', 'SKU-OTHER', 3, 3, 0, 0, 0, 'manual', '2026-06-01T00:00:00Z', 'normal', '2026-06-01T00:00:00Z', '2026-06-01T00:00:00Z')`,
+    )
+
+    const migrationSql = await readFile(new URL('../../drizzle/0031_current_inventory_unique_bucket.sql', import.meta.url), 'utf8')
+    for (const statement of splitMigration(migrationSql)) {
+      await pool.query(statement)
+    }
+
+    const rows = await pool.query<{
+      id: string
+      status: string
+      on_hand_qty_ton: string
+      available_qty_ton: string
+      allocated_qty_ton: string
+      frozen_qty_ton: string
+      safety_stock_qty_ton: string
+    }>(
+      `select id, status, on_hand_qty_ton, available_qty_ton, allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton
+       from inventories
+       where warehouse_id = 'WH-DEDUP' and product_id = 'SKU-DEDUP'
+       order by id`,
+    )
+    expect(rows.rows.map((row) => ({
+      id: row.id,
+      status: row.status,
+      onHandQtyTon: Number(row.on_hand_qty_ton),
+      availableQtyTon: Number(row.available_qty_ton),
+      allocatedQtyTon: Number(row.allocated_qty_ton),
+      frozenQtyTon: Number(row.frozen_qty_ton),
+      safetyStockQtyTon: Number(row.safety_stock_qty_ton),
+    }))).toEqual([
+      {
+        id: 'INV-MERGE-KEEP',
+        status: 'normal',
+        onHandQtyTon: 15,
+        availableQtyTon: 11,
+        allocatedQtyTon: 3,
+        frozenQtyTon: 1,
+        safetyStockQtyTon: 6,
+      },
+      {
+        id: 'INV-MERGE-OLD',
+        status: 'deduped',
+        onHandQtyTon: 5,
+        availableQtyTon: 4,
+        allocatedQtyTon: 1,
+        frozenQtyTon: 0,
+        safetyStockQtyTon: 2,
+      },
+    ])
+    await expect(pool.query(
+      `insert into inventories
+        (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton,
+         frozen_qty_ton, safety_stock_qty_ton, update_time, status, created_at, updated_at)
+       values ('INV-DUP-REJECT', 'WH-DEDUP', 'SKU-DEDUP', 1, 1, 0, 0, 0, '2026-06-03T00:00:00Z', 'normal', '2026-06-03T00:00:00Z', '2026-06-03T00:00:00Z')`,
+    )).rejects.toThrow()
   })
 })

@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { pathToFileURL } from 'node:url'
 
 import { createRequiredCutoverPlan } from '../../backend/apps/platform/dist-server/server/migration/requiredCutover.js'
 
 const CONFIRMATION_TEXT = '确认迁移'
+const CHECKPOINT_FILE = 'passauth-required-cutover-checkpoints.json'
 
 function usage() {
   console.error(`Usage:
@@ -129,6 +132,126 @@ function assertBackupInputs(options) {
   if (missing.length > 0) {
     throw new Error(`Backup directory is missing: ${missing.join(', ')}`)
   }
+}
+
+function cutoverCheckpointPath(backupDir) {
+  return path.join(backupDir, CHECKPOINT_FILE)
+}
+
+function emptyCheckpoint() {
+  return {
+    schemaVersion: 1,
+    phases: {
+      platform: false,
+      formdesk: false,
+      stoka: false,
+    },
+  }
+}
+
+function readCutoverCheckpoint(backupDir) {
+  const checkpointPath = cutoverCheckpointPath(backupDir)
+
+  if (!existsSync(checkpointPath)) {
+    return emptyCheckpoint()
+  }
+
+  const parsed = JSON.parse(readFileSync(checkpointPath, 'utf8'))
+  return {
+    schemaVersion: 1,
+    phases: {
+      platform: parsed?.phases?.platform === true,
+      formdesk: parsed?.phases?.formdesk === true,
+      stoka: parsed?.phases?.stoka === true,
+    },
+  }
+}
+
+function writeCutoverCheckpoint(backupDir, checkpoint) {
+  mkdirSync(backupDir, { recursive: true })
+  writeFileSync(cutoverCheckpointPath(backupDir), `${JSON.stringify(checkpoint, null, 2)}\n`)
+}
+
+function markCutoverPhase(backupDir, checkpoint, phase) {
+  const next = {
+    ...checkpoint,
+    phases: {
+      ...checkpoint.phases,
+      [phase]: true,
+    },
+  }
+  writeCutoverCheckpoint(backupDir, next)
+  return next
+}
+
+function assertPlanPreconditions(plan) {
+  if (plan.passwordConflicts.length > 0) {
+    const usernames = plan.passwordConflicts.map((conflict) => conflict.username).join(', ')
+    throw new Error(`Password conflicts must be resolved before apply: ${usernames}`)
+  }
+
+  const invalidAccount = plan.accountsToUpsert.find((account) => !account.username || !account.passwordHash)
+  if (invalidAccount) {
+    throw new Error(`Cutover account plan is incomplete: ${invalidAccount.username || '<missing username>'}`)
+  }
+}
+
+function readFormdeskUserRefs(formdeskSqlitePath) {
+  return readSqliteRows(formdeskSqlitePath, 'select id, username from users order by username')
+}
+
+function assertLinkedProfilesExist(plan, formdeskUsers, stokaUsers) {
+  const formdeskById = new Map(formdeskUsers.map((user) => [user.id, user]))
+  const stokaById = new Map(stokaUsers.map((user) => [user.id, user]))
+
+  for (const link of plan.profileLinks) {
+    if (link.module === 'formdesk') {
+      const user = formdeskById.get(link.profileId)
+      if (!user || user.username !== link.username) {
+        throw new Error(`FormDesk profile missing before cutover apply: ${link.username}`)
+      }
+    }
+
+    if (link.module === 'stoka') {
+      const user = stokaById.get(link.profileId)
+      if (!user || user.username !== link.username) {
+        throw new Error(`Stoka profile missing before cutover apply: ${link.username}`)
+      }
+    }
+  }
+}
+
+function readPlatformAccountIds(plan, platformSqlitePath) {
+  const usernames = [
+    ...new Set([
+      ...plan.accountsToUpsert.map((account) => account.username),
+      ...plan.moduleGrants.map((grant) => grant.username),
+      ...plan.profileLinks.map((link) => link.username),
+    ]),
+  ]
+  const db = new DatabaseSync(platformSqlitePath, { readOnly: true })
+  const usernameToAccountId = new Map()
+
+  try {
+    for (const username of usernames) {
+      const row = db.prepare('select id from shared_accounts where username = ?').get(username)
+      if (row?.id) {
+        usernameToAccountId.set(username, row.id)
+      }
+    }
+  } finally {
+    db.close()
+  }
+
+  const missing = plan.accountsToUpsert
+    .map((account) => account.username)
+    .filter((username) => !usernameToAccountId.has(username))
+
+  if (missing.length > 0) {
+    throw new Error(`Checkpoint says Platform applied, but accounts are missing: ${missing.join(', ')}`)
+  }
+
+  return usernameToAccountId
 }
 
 function applyPlatform(plan, platformSqlitePath) {
@@ -288,48 +411,101 @@ commit;
   stokaPsql(composeDir, sql)
 }
 
-const { mode, options } = parseArgs(process.argv.slice(2))
-const platformSqlitePath = requiredEnv('PLATFORM_SQLITE_PATH')
-const formdeskSqlitePath = requiredEnv('FORMDESK_SQLITE_PATH')
-const stokaComposeDir = requiredEnv('STOKA_COMPOSE_DIR')
-const primaryAdminUsername = process.env.PRIMARY_ADMIN_USERNAME || 'junyu'
-const legacyAdminUsername = process.env.LEGACY_ADMIN_USERNAME || 'admin'
-
-const existingPlatformAccounts = readSqliteRows(
+export function applyRequiredCutoverPlan({
+  plan,
   platformSqlitePath,
-  'select id, username, password_hash as passwordHash from shared_accounts order by username',
-)
-const formdeskUsers = readSqliteRows(
   formdeskSqlitePath,
-  'select id, username, password_hash as passwordHash from users order by username',
-)
-const stokaUsers = readStokaUsers(stokaComposeDir)
-const plan = createRequiredCutoverPlan({
-  primaryAdminUsername,
-  legacyAdminUsername,
-  existingPlatformAccounts,
-  formdeskUsers,
+  stokaComposeDir,
+  backupDir,
   stokaUsers,
-})
+  applyStokaLinksFn = applyStokaLinks,
+}) {
+  assertPlanPreconditions(plan)
+  const formdeskUsers = readFormdeskUserRefs(formdeskSqlitePath)
+  const resolvedStokaUsers = stokaUsers ?? readStokaUsers(stokaComposeDir)
+  assertLinkedProfilesExist(plan, formdeskUsers, resolvedStokaUsers)
 
-if (mode === 'dry-run') {
-  console.log(JSON.stringify({ mode, ...summarizePlan(plan) }, null, 2))
-  process.exit(0)
+  let checkpoint = readCutoverCheckpoint(backupDir)
+  const resumedFromCheckpoint = Object.values(checkpoint.phases).some(Boolean)
+  const usernameToAccountId = checkpoint.phases.platform
+    ? readPlatformAccountIds(plan, platformSqlitePath)
+    : applyPlatform(plan, platformSqlitePath)
+
+  if (!checkpoint.phases.platform) {
+    checkpoint = markCutoverPhase(backupDir, checkpoint, 'platform')
+  }
+
+  if (!checkpoint.phases.formdesk) {
+    applyFormDeskLinks(plan, usernameToAccountId, formdeskSqlitePath)
+    checkpoint = markCutoverPhase(backupDir, checkpoint, 'formdesk')
+  }
+
+  if (!checkpoint.phases.stoka) {
+    applyStokaLinksFn(plan, usernameToAccountId, stokaComposeDir)
+    checkpoint = markCutoverPhase(backupDir, checkpoint, 'stoka')
+  }
+
+  return {
+    applied: true,
+    resumedFromCheckpoint,
+    checkpointPath: cutoverCheckpointPath(backupDir),
+    phases: checkpoint.phases,
+  }
 }
 
-if (options.confirmation !== CONFIRMATION_TEXT) {
-  throw new Error(`--confirmation must be exactly ${CONFIRMATION_TEXT}`)
+function main() {
+  const { mode, options } = parseArgs(process.argv.slice(2))
+  const platformSqlitePath = requiredEnv('PLATFORM_SQLITE_PATH')
+  const formdeskSqlitePath = requiredEnv('FORMDESK_SQLITE_PATH')
+  const stokaComposeDir = requiredEnv('STOKA_COMPOSE_DIR')
+  const primaryAdminUsername = process.env.PRIMARY_ADMIN_USERNAME || 'junyu'
+  const legacyAdminUsername = process.env.LEGACY_ADMIN_USERNAME || 'admin'
+
+  const existingPlatformAccounts = readSqliteRows(
+    platformSqlitePath,
+    'select id, username, password_hash as passwordHash from shared_accounts order by username',
+  )
+  const formdeskUsers = readSqliteRows(
+    formdeskSqlitePath,
+    'select id, username, password_hash as passwordHash from users order by username',
+  )
+  const stokaUsers = readStokaUsers(stokaComposeDir)
+  const plan = createRequiredCutoverPlan({
+    primaryAdminUsername,
+    legacyAdminUsername,
+    existingPlatformAccounts,
+    formdeskUsers,
+    stokaUsers,
+  })
+
+  if (mode === 'dry-run') {
+    console.log(JSON.stringify({ mode, ...summarizePlan(plan) }, null, 2))
+    return
+  }
+
+  if (options.confirmation !== CONFIRMATION_TEXT) {
+    throw new Error(`--confirmation must be exactly ${CONFIRMATION_TEXT}`)
+  }
+
+  assertBackupInputs(options)
+
+  const applyResult = applyRequiredCutoverPlan({
+    plan,
+    platformSqlitePath,
+    formdeskSqlitePath,
+    stokaComposeDir,
+    backupDir: options['backup-dir'],
+    stokaUsers,
+  })
+
+  console.log(JSON.stringify({ mode, ...applyResult, ...summarizePlan(plan) }, null, 2))
 }
 
-if (plan.passwordConflicts.length > 0) {
-  const usernames = plan.passwordConflicts.map((conflict) => conflict.username).join(', ')
-  throw new Error(`Password conflicts must be resolved before apply: ${usernames}`)
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try {
+    main()
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error))
+    process.exit(1)
+  }
 }
-
-assertBackupInputs(options)
-
-const usernameToAccountId = applyPlatform(plan, platformSqlitePath)
-applyFormDeskLinks(plan, usernameToAccountId, formdeskSqlitePath)
-applyStokaLinks(plan, usernameToAccountId, stokaComposeDir)
-
-console.log(JSON.stringify({ mode, applied: true, ...summarizePlan(plan) }, null, 2))

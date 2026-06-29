@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { copyFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, extname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -30,6 +30,7 @@ export interface Repository {
   deleteCase(caseId: string, actor: SealActor): { deletedCaseId: string }
   listCases(input?: { query?: string; status?: string }, actor?: SealActor): SealCaseRecord[]
   getCase(caseId: string): SealCaseRecord | null
+  requireCaseForActor(caseId: string, actor: SealActor, action: SealCaseAction): SealCaseRecord
   setApprovalProof(caseId: string, file: StoredFileInput, actor: SealActor): SealCaseRecord
   clearApprovalProof(caseId: string, actor: SealActor): SealCaseRecord
   setSourceFile(caseId: string, file: StoredFileInput, normalizedPdfPath: string, pageCount: number, actor: SealActor): SealCaseRecord
@@ -46,8 +47,10 @@ export interface Repository {
   updateAsset(id: string, input: UpdateAssetInput, actor: SealActor): SealAssetVersion
   deleteAsset(id: string, actor: SealActor): DeleteAssetResult
   listAssetVersions(ids: string[]): SealAssetVersion[]
+  getAssetImageForActor(id: string, actor: SealActor): SealAssetVersion
+  requireLayerAssetsForActor(layers: SealLayer[], actor: SealActor): LayerAssetValidationResult
   listAuditLogs(): SealAuditLog[]
-  casePdfBytes(caseId: string): Promise<Buffer>
+  casePdfBytes(caseId: string, actor: SealActor): Promise<Buffer>
   storagePath(...parts: string[]): string
   writeStoredFile(scope: string, input: StoredFileInput): Promise<string>
 }
@@ -63,6 +66,13 @@ export interface SealActor {
   displayName: string
   isPlatformAdmin?: boolean
   roleLabel?: string
+}
+
+export type SealCaseAction = 'read' | 'download' | 'edit' | 'delete' | 'finalize'
+
+export interface LayerAssetValidationResult {
+  layers: SealLayer[]
+  assetVersions: SealAssetVersion[]
 }
 
 export interface StoredFileInput {
@@ -197,6 +207,19 @@ function ensureSchema(db: DatabaseSync) {
       updated_at text not null,
       archived_at text not null default ''
     );
+
+    create table if not exists seal_case_grants (
+      id text primary key,
+      case_id text not null,
+      grantee_auth_user_id text not null,
+      can_read integer not null default 1,
+      can_write integer not null default 0,
+      created_at text not null,
+      unique(case_id, grantee_auth_user_id)
+    );
+
+    create index if not exists seal_case_grants_grantee_case_idx
+      on seal_case_grants(grantee_auth_user_id, case_id);
 
     create virtual table if not exists seal_cases_fts using fts5(
       case_id unindexed,
@@ -475,6 +498,63 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
     return record
   }
 
+  function caseGrantAllowsAction(action: SealCaseAction) {
+    return action === 'read' || action === 'download'
+      ? '(can_read = 1 or can_write = 1)'
+      : 'can_write = 1'
+  }
+
+  function hasExplicitCaseGrant(caseId: string, actor: SealActor, action: SealCaseAction) {
+    const row = db
+      .prepare(
+        `select 1
+         from seal_case_grants
+         where case_id = ?
+           and grantee_auth_user_id = ?
+           and ${caseGrantAllowsAction(action)}
+         limit 1`,
+      )
+      .get(caseId, actor.authUserId)
+
+    return Boolean(row)
+  }
+
+  function canAccessCase(record: SealCaseRecord, actor: SealActor, action: SealCaseAction) {
+    return actor.isPlatformAdmin === true ||
+      record.operatorAuthUserId === actor.authUserId ||
+      hasExplicitCaseGrant(record.id, actor, action)
+  }
+
+  function requireCaseForActor(caseId: string, actor: SealActor, action: SealCaseAction) {
+    const record = requireCase(caseId)
+
+    if (!canAccessCase(record, actor, action)) {
+      throw new HttpError(403, '无权访问该用印记录')
+    }
+
+    return record
+  }
+
+  function caseListAccessSql(tableName: string, actor?: SealActor) {
+    if (!actor || actor.isPlatformAdmin) {
+      return { params: [] as string[], sql: '' }
+    }
+
+    return {
+      params: [actor.authUserId, actor.authUserId],
+      sql: `and (
+        ${tableName}.operator_auth_user_id = ?
+        or exists (
+          select 1
+          from seal_case_grants
+          where seal_case_grants.case_id = ${tableName}.id
+            and seal_case_grants.grantee_auth_user_id = ?
+            and (seal_case_grants.can_read = 1 or seal_case_grants.can_write = 1)
+        )
+      )`,
+    }
+  }
+
   function recordAuditLog(caseId: string, actor: SealActor, action: string, detail: Record<string, unknown> = {}) {
     db.prepare(
       `insert into seal_audit_logs(
@@ -535,6 +615,78 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
     }
 
     return folder
+  }
+
+  function getAssetVersion(id: string): SealAssetVersion | null {
+    const assetId = id.trim()
+    if (!assetId) return null
+    const row = db.prepare('select * from seal_asset_versions where id = ?').get(assetId) as AssetRow | undefined
+
+    return row ? mapAsset(row) : null
+  }
+
+  function assertCanReadAssetImage(asset: SealAssetVersion, actor: SealActor) {
+    if (asset.kind === 'signature' && asset.ownerAuthUserId !== actor.authUserId) {
+      throw new HttpError(404, '印章或签名不存在')
+    }
+  }
+
+  function requireLayerAssetsForActor(layers: SealLayer[], actor: SealActor): LayerAssetValidationResult {
+    const assetsById = new Map<string, SealAssetVersion>()
+    const assetVersions: SealAssetVersion[] = []
+    const normalizedLayers: SealLayer[] = layers.map((layer): SealLayer => {
+      if (layer.type === 'date') {
+        return {
+          id: layer.id,
+          type: layer.type,
+          placement: layer.placement,
+          groupId: layer.groupId,
+          pageIndex: layer.pageIndex,
+          text: layer.text,
+          xRatio: layer.xRatio,
+          yRatio: layer.yRatio,
+          widthRatio: layer.widthRatio,
+          heightRatio: layer.heightRatio,
+          rotation: layer.rotation,
+          clip: layer.clip,
+        }
+      }
+
+      const assetVersionId = layer.assetVersionId?.trim() ?? ''
+      if (!assetVersionId) {
+        throw new HttpError(400, '请先选择印章或签名')
+      }
+
+      let asset = assetsById.get(assetVersionId)
+      if (!asset) {
+        const existing = getAssetVersion(assetVersionId)
+        if (!existing) {
+          throw new HttpError(400, '图层引用的印章或签名不存在')
+        }
+        asset = existing
+        assetsById.set(asset.id, asset)
+        assetVersions.push(asset)
+      }
+
+      if (!asset.enabled) {
+        throw new HttpError(400, '图层引用的印章或签名已停用')
+      }
+      if (asset.kind !== layer.type) {
+        throw new HttpError(400, '图层类型与素材类型不匹配')
+      }
+      if (asset.kind === 'signature' && asset.ownerAuthUserId !== actor.authUserId) {
+        throw new HttpError(403, '无权使用其他用户的签名')
+      }
+
+      return {
+        ...layer,
+        assetId: asset.assetId,
+        assetName: asset.name,
+        assetVersionId: asset.id,
+      }
+    })
+
+    return { assetVersions, layers: normalizedLayers }
   }
 
   return {
@@ -617,7 +769,7 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
       return record
     },
     updateCaseInfo(caseId, input, actor) {
-      const record = requireCase(caseId)
+      const record = requireCaseForActor(caseId, actor, 'edit')
       assertDraft(record)
       const normalized = normalizeCaseInput(input)
       db.prepare(
@@ -636,7 +788,7 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
       return updated
     },
     deleteCase(caseId, actor) {
-      const record = requireCase(caseId)
+      const record = requireCaseForActor(caseId, actor, 'delete')
       if (record.status === 'archived') {
         throw new HttpError(409, '正式归档记录不能删除')
       }
@@ -655,9 +807,10 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
 
       return { deletedCaseId: record.id }
     },
-    listCases(input = {}) {
+    listCases(input = {}, actor) {
       const status = input.status?.trim()
       const query = input.query?.trim()
+      const access = caseListAccessSql('seal_cases', actor)
       if (query) {
         const rows = db
           .prepare(
@@ -666,9 +819,10 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
              join seal_cases on seal_cases.id = seal_cases_fts.case_id
              where seal_cases_fts match ?
                and (? = '' or seal_cases.status = ?)
+               ${access.sql}
              order by seal_cases.updated_at desc`,
           )
-          .all(`${query.replaceAll('"', '""')}*`, status ?? '', status ?? '') as unknown as CaseRow[]
+          .all(`${query.replaceAll('"', '""')}*`, status ?? '', status ?? '', ...access.params) as unknown as CaseRow[]
 
         return rows.map(mapCase)
       }
@@ -678,13 +832,15 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
           `select *
            from seal_cases
            where (? = '' or status = ?)
+           ${access.sql}
            order by updated_at desc`,
         )
-        .all(status ?? '', status ?? '') as unknown as CaseRow[]
+        .all(status ?? '', status ?? '', ...access.params) as unknown as CaseRow[]
 
       return rows.map(mapCase)
     },
     getCase,
+    requireCaseForActor,
     async writeStoredFile(scope, input) {
       const id = createId(scope)
       const extension = extname(input.originalName) || ''
@@ -696,7 +852,7 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
       return target
     },
     setApprovalProof(caseId, file, actor) {
-      const record = requireCase(caseId)
+      const record = requireCaseForActor(caseId, actor, 'edit')
       assertDraft(record)
       if (!file.mimeType.startsWith('image/')) {
         throw new HttpError(400, 'OA 审批截图必须是图片')
@@ -721,7 +877,7 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
       return updated
     },
     clearApprovalProof(caseId, actor) {
-      const record = requireCase(caseId)
+      const record = requireCaseForActor(caseId, actor, 'edit')
       assertDraft(record)
       removeStoredPath(record.approvalProofPath)
       db.prepare(
@@ -739,27 +895,50 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
       return updated
     },
     setSourceFile(caseId, file, normalizedPdfPath, pageCount, actor) {
-      const record = requireCase(caseId)
+      const record = requireCaseForActor(caseId, actor, 'edit')
       assertDraft(record)
       const sourcePath = storagePath('source', `${record.id}-${safeFileName(file.originalName)}`)
+      const sourceTempPath = storagePath('source', `.pending-${record.id}-${randomUUID()}${extname(file.originalName) || ''}`)
+      const normalizedTargetPath = storagePath('normalized', `${record.id}.pdf`)
+      let committedNormalizedPath = ''
+      let committedSourcePath = ''
 
-      mkdirSync(dirname(sourcePath), { recursive: true })
+      try {
+        mkdirSync(dirname(sourcePath), { recursive: true })
+        mkdirSync(dirname(normalizedTargetPath), { recursive: true })
+        if (normalizedPdfPath !== normalizedTargetPath) {
+          renameSync(normalizedPdfPath, normalizedTargetPath)
+          committedNormalizedPath = normalizedTargetPath
+        }
+        writeFileSync(sourceTempPath, file.buffer)
+        renameSync(sourceTempPath, sourcePath)
+        committedSourcePath = sourcePath
+        db.prepare(
+          `update seal_cases
+           set source_file_path = ?,
+               source_file_name = ?,
+               normalized_pdf_path = ?,
+               page_count = ?,
+               updated_at = ?
+           where id = ?`,
+        ).run(sourcePath, safeFileName(file.originalName), normalizedTargetPath, Math.max(1, pageCount), nowIso(), record.id)
+      } catch (error) {
+        removeStoredPath(sourceTempPath)
+        if (committedSourcePath && committedSourcePath !== record.sourceFilePath) {
+          removeStoredPath(committedSourcePath)
+        }
+        if (committedNormalizedPath && committedNormalizedPath !== record.normalizedPdfPath) {
+          removeStoredPath(committedNormalizedPath)
+        }
+        throw error
+      }
+
       if (record.sourceFilePath !== sourcePath) {
         removeStoredPath(record.sourceFilePath)
       }
-      if (record.normalizedPdfPath !== normalizedPdfPath) {
+      if (record.normalizedPdfPath && record.normalizedPdfPath !== normalizedTargetPath) {
         removeStoredPath(record.normalizedPdfPath)
       }
-      writeFileSync(sourcePath, file.buffer)
-      db.prepare(
-        `update seal_cases
-         set source_file_path = ?,
-             source_file_name = ?,
-             normalized_pdf_path = ?,
-             page_count = ?,
-             updated_at = ?
-         where id = ?`,
-      ).run(sourcePath, safeFileName(file.originalName), normalizedPdfPath, Math.max(1, pageCount), nowIso(), record.id)
 
       const updated = updateCaseStatus(requireCase(record.id))
       indexCase(db, updated)
@@ -768,7 +947,7 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
       return updated
     },
     clearSourceFile(caseId, actor) {
-      const record = requireCase(caseId)
+      const record = requireCaseForActor(caseId, actor, 'edit')
       assertDraft(record)
       removeStoredPath(record.sourceFilePath)
       removeStoredPath(record.normalizedPdfPath)
@@ -790,10 +969,11 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
       return updated
     },
     setLayers(caseId, layers, actor) {
-      const record = requireCase(caseId)
+      const record = requireCaseForActor(caseId, actor, 'edit')
       assertDraft(record)
+      const validated = requireLayerAssetsForActor(layers, actor)
       db.prepare('update seal_cases set layers_json = ?, updated_at = ? where id = ?').run(
-        JSON.stringify(layers),
+        JSON.stringify(validated.layers),
         nowIso(),
         record.id,
       )
@@ -804,7 +984,7 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
       return updated
     },
     finalizeCase(caseId, archivedPdfPath, actor) {
-      const record = requireCase(caseId)
+      const record = requireCaseForActor(caseId, actor, 'finalize')
       assertDraft(record)
 
       if (!record.approvalProofPath) {
@@ -816,6 +996,7 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
       if (record.layers.length === 0) {
         throw new HttpError(400, '请先放置至少一个印章、签名或日期')
       }
+      const validated = requireLayerAssetsForActor(record.layers, actor)
 
       const timestamp = nowIso()
       db.prepare(
@@ -828,7 +1009,7 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
       indexCase(db, updated)
       recordAuditLog(record.id, actor, 'case_finalized', {
         archivedPdfPath,
-        usedAssets: usedAssetDetails(record.layers),
+        usedAssets: usedAssetDetails(validated.layers),
       })
 
       return updated
@@ -1058,11 +1239,21 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
 
       return rows.map(mapAsset)
     },
+    getAssetImageForActor(id, actor) {
+      const asset = getAssetVersion(id)
+      if (!asset) {
+        throw new HttpError(404, '印章或签名不存在')
+      }
+      assertCanReadAssetImage(asset, actor)
+
+      return asset
+    },
+    requireLayerAssetsForActor,
     listAuditLogs() {
       return (db.prepare('select * from seal_audit_logs order by created_at asc, id asc').all() as unknown as AuditRow[]).map(mapAudit)
     },
-    async casePdfBytes(caseId) {
-      const record = requireCase(caseId)
+    async casePdfBytes(caseId, actor) {
+      const record = requireCaseForActor(caseId, actor, 'download')
       if (!record.normalizedPdfPath) {
         throw new HttpError(404, '合同 PDF 不存在')
       }
@@ -1082,11 +1273,12 @@ export async function saveNormalizedPdf({
   caseId: string
   pdfBytes: Buffer
 }): Promise<{ pageCount: number; path: string }> {
-  const path = repository.storagePath('normalized', `${caseId}.pdf`)
+  const pageCount = await readPdfPageCount(pdfBytes)
+  const path = repository.storagePath('normalized', `.pending-${caseId}-${randomUUID()}.pdf`)
   await mkdir(dirname(path), { recursive: true })
   await writeFile(path, pdfBytes)
 
-  return { pageCount: await readPdfPageCount(pdfBytes), path }
+  return { pageCount, path }
 }
 
 export async function copyArchivedPdf(repository: Repository, caseId: string, sourcePath: string): Promise<string> {

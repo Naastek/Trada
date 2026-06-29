@@ -428,6 +428,10 @@ CREATE INDEX IF NOT EXISTS idx_inventories_normal_product_wh
   ON inventories (product_id, warehouse_id)
   WHERE status = 'normal';
 
+CREATE UNIQUE INDEX IF NOT EXISTS idx_inventories_current_wh_product_unique
+  ON inventories (warehouse_id, product_id)
+  WHERE status = 'normal';
+
 CREATE INDEX IF NOT EXISTS idx_user_customer_scopes_user
   ON user_customer_scopes (user_id, customer_id);
 

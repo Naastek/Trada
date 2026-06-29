@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import path from 'node:path'
@@ -67,8 +68,25 @@ function stokaAuthSqlExpression(authUserId) {
   return authUserId ? pgLiteral(normalizeAuthUserId(authUserId)) : ":'auth_user_id'"
 }
 
+export function pseudonymizedAuthUserId(authUserId) {
+  const normalized = normalizeAuthUserId(authUserId)
+  const digest = createHash('sha256').update(normalized).digest('hex').slice(0, 16)
+  return `auth-user-deleted-${digest}`
+}
+
+function tombstoneUserId(authUserId) {
+  const normalized = normalizeAuthUserId(authUserId)
+  const digest = createHash('sha256').update(`formdesk:${normalized}`).digest('hex').slice(0, 16)
+  return `deleted-user-${digest}`
+}
+
+function stokaPseudonymSqlExpression(authUserId) {
+  return authUserId ? pgLiteral(pseudonymizedAuthUserId(authUserId)) : ":'pseudonym_auth_user_id'"
+}
+
 export function purgePlatformSqlite({ sqlitePath, authUserId, apply = false }) {
   const normalized = normalizeAuthUserId(authUserId)
+  const pseudonym = pseudonymizedAuthUserId(normalized)
   const db = openSqlite(sqlitePath)
 
   try {
@@ -98,11 +116,14 @@ export function purgePlatformSqlite({ sqlitePath, authUserId, apply = false }) {
 
     runTransaction(db, () => {
       db.prepare(
-        `delete from platform_audit_logs
+        `update platform_audit_logs
+         set actor_account_id = case when actor_account_id = ? then ? else actor_account_id end,
+             target_account_id = case when target_account_id = ? then ? else target_account_id end,
+             detail_json = replace(detail_json, ?, ?)
          where actor_account_id = ?
             or target_account_id = ?
             or detail_json like ?`,
-      ).run(normalized, normalized, likePattern(normalized))
+      ).run(normalized, pseudonym, normalized, pseudonym, normalized, pseudonym, normalized, normalized, likePattern(normalized))
       db.prepare(
         `delete from permission_debug_sessions
          where actor_account_id = ? or target_account_id = ?`,
@@ -120,6 +141,8 @@ export function purgePlatformSqlite({ sqlitePath, authUserId, apply = false }) {
 
 export function purgeFormdeskSqlite({ sqlitePath, authUserId, apply = false }) {
   const normalized = normalizeAuthUserId(authUserId)
+  const pseudonym = pseudonymizedAuthUserId(normalized)
+  const deletedUserId = tombstoneUserId(normalized)
   const db = openSqlite(sqlitePath)
 
   try {
@@ -167,12 +190,36 @@ export function purgeFormdeskSqlite({ sqlitePath, authUserId, apply = false }) {
     if (!apply) return summary
 
     runTransaction(db, () => {
+      if (summary.customerPermissionAuditLogs > 0) {
+        db.prepare(
+          `insert into users (
+            id, username, role, name, auth_user_id, password_hash, created_at, updated_at
+          ) values (?, ?, 'guest', '已删除账号', null, '', datetime('now'), datetime('now'))
+          on conflict(id) do nothing`,
+        ).run(deletedUserId, deletedUserId)
+      }
       db.prepare(
-        `delete from customer_permission_audit_logs
+        `update customer_permission_audit_logs
+         set actor_auth_user_id = case when actor_auth_user_id = ? then ? else actor_auth_user_id end,
+             target_auth_user_id = case when target_auth_user_id = ? then ? else target_auth_user_id end,
+             target_user_id = case
+               when target_user_id in (select id from users where auth_user_id = ?) then ?
+               else target_user_id
+             end
          where actor_auth_user_id = ?
             or target_auth_user_id = ?
             or target_user_id in (select id from users where auth_user_id = ?)`,
-      ).run(normalized, normalized, normalized)
+      ).run(
+        normalized,
+        pseudonym,
+        normalized,
+        pseudonym,
+        normalized,
+        deletedUserId,
+        normalized,
+        normalized,
+        normalized,
+      )
       db.prepare(
         `delete from signing_presets
          where user_id in (select id from users where auth_user_id = ?)`,
@@ -191,6 +238,63 @@ export function purgeFormdeskSqlite({ sqlitePath, authUserId, apply = false }) {
          where user_id in (select id from users where auth_user_id = ?)`,
       ).run(normalized)
       db.prepare('delete from users where auth_user_id = ?').run(normalized)
+    })
+
+    return summary
+  } finally {
+    db.close()
+  }
+}
+
+export function purgeSealSqlite({ sqlitePath, authUserId, apply = false }) {
+  const normalized = normalizeAuthUserId(authUserId)
+  const pseudonym = pseudonymizedAuthUserId(normalized)
+  const db = openSqlite(sqlitePath)
+
+  try {
+    const summary = {
+      profiles: scalar(db, 'select count(*) as value from seal_profiles where auth_user_id = ?', [normalized]),
+      cases: scalar(db, 'select count(*) as value from seal_cases where operator_auth_user_id = ?', [normalized]),
+      caseGrants: scalar(db, 'select count(*) as value from seal_case_grants where grantee_auth_user_id = ?', [normalized]),
+      assetVersions: scalar(db, 'select count(*) as value from seal_asset_versions where owner_auth_user_id = ?', [normalized]),
+      auditLogs: scalar(
+        db,
+        `select count(*) as value
+         from seal_audit_logs
+         where actor_auth_user_id = ?
+            or detail_json like ?`,
+        [normalized, likePattern(normalized)],
+      ),
+    }
+
+    if (!apply) return summary
+
+    runTransaction(db, () => {
+      db.prepare(
+        `update seal_cases
+         set operator_auth_user_id = ?,
+             operator_username = '',
+             operator_display_name = '已删除账号',
+             updated_at = datetime('now')
+         where operator_auth_user_id = ?`,
+      ).run(pseudonym, normalized)
+      db.prepare(
+        `delete from seal_case_grants
+         where grantee_auth_user_id = ?`,
+      ).run(normalized)
+      db.prepare(
+        `update seal_asset_versions
+         set owner_auth_user_id = ?
+         where owner_auth_user_id = ?`,
+      ).run(pseudonym, normalized)
+      db.prepare(
+        `update seal_audit_logs
+         set actor_auth_user_id = case when actor_auth_user_id = ? then ? else actor_auth_user_id end,
+             detail_json = replace(detail_json, ?, ?)
+         where actor_auth_user_id = ?
+            or detail_json like ?`,
+      ).run(normalized, pseudonym, normalized, pseudonym, normalized, likePattern(normalized))
+      db.prepare('delete from seal_profiles where auth_user_id = ?').run(normalized)
     })
 
     return summary
@@ -228,20 +332,35 @@ order by 1;
 
 export function buildStokaApplySql(authUserId) {
   const authExpr = stokaAuthSqlExpression(authUserId)
+  const pseudonymExpr = stokaPseudonymSqlExpression(authUserId)
   return `
 begin;
 select set_config('trada.auth_user_id', ${authExpr}, true);
+select set_config('trada.pseudonym_auth_user_id', ${pseudonymExpr}, true);
 
 with target as (select id from users where auth_user_id = current_setting('trada.auth_user_id')),
-deleted as (
-  delete from operation_logs
+updated as (
+  update operation_logs
+  set user_id = null,
+      old_value = case
+        when old_value is null then null
+        else replace(old_value::text, current_setting('trada.auth_user_id'), current_setting('trada.pseudonym_auth_user_id'))::jsonb
+      end,
+      new_value = case
+        when new_value is null then null
+        else replace(new_value::text, current_setting('trada.auth_user_id'), current_setting('trada.pseudonym_auth_user_id'))::jsonb
+      end,
+      reason = case
+        when reason is null then null
+        else replace(reason, current_setting('trada.auth_user_id'), current_setting('trada.pseudonym_auth_user_id'))
+      end
   where user_id in (select id from target)
      or old_value::text like '%' || current_setting('trada.auth_user_id') || '%'
      or new_value::text like '%' || current_setting('trada.auth_user_id') || '%'
      or coalesce(reason, '') like '%' || current_setting('trada.auth_user_id') || '%'
   returning 1
 )
-select 'operation_logs', count(*)::bigint from deleted;
+select 'operation_logs', count(*)::bigint from updated;
 
 with target as (select id from users where auth_user_id = current_setting('trada.auth_user_id')),
 updated as (
@@ -454,6 +573,8 @@ function runStokaPsql({ sql, authUserId, composeDir, envFile, dbUser, dbName, us
     'ON_ERROR_STOP=1',
     '-v',
     `auth_user_id=${authUserId}`,
+    '-v',
+    `pseudonym_auth_user_id=${pseudonymizedAuthUserId(authUserId)}`,
     '-qAt',
     '-F',
     '\t',
@@ -478,7 +599,7 @@ export function backupSqliteDatabase(sqlitePath, backupPath) {
 function parseArgs(argv) {
   const [mode, ...rest] = argv
   if (!['dry-run', 'apply'].includes(mode)) {
-    throw new Error('Usage: node scripts/ops/delete-auth-user.mjs <dry-run|apply> --auth-user-id <auth-user-id>')
+    throw new Error('Usage: node scripts/ops/delete-auth-user.mjs <dry-run|apply> --auth-user-id <auth-user-id> [--platform-sqlite path] [--formdesk-sqlite path] [--seal-sqlite path]')
   }
 
   const options = {
@@ -491,6 +612,10 @@ function parseArgs(argv) {
     formdeskSqlite: defaultSqlitePath(
       'FORMDESK_SQLITE_PATH',
       'backend/apps/formdesk/data/formdesk.sqlite',
+    ),
+    sealSqlite: defaultSqlitePath(
+      'SEAL_SQLITE_PATH',
+      'backend/apps/seal/data/seal.sqlite',
     ),
     backupDir: process.env.TRADA_BACKUP_DIR || path.join(repoRoot, '.codex-local/backups', `auth-user-delete-${nowStamp()}`),
     stokaMode: 'docker',
@@ -513,6 +638,7 @@ function parseArgs(argv) {
     if (arg === '--auth-user-id') options.authUserId = next()
     else if (arg === '--platform-sqlite') options.platformSqlite = next()
     else if (arg === '--formdesk-sqlite') options.formdeskSqlite = next()
+    else if (arg === '--seal-sqlite') options.sealSqlite = next()
     else if (arg === '--backup-dir') options.backupDir = next()
     else if (arg === '--skip-stoka') options.stokaMode = 'none'
     else if (arg === '--stoka-compose-dir') options.stokaComposeDir = next()
@@ -538,11 +664,13 @@ function backupBeforeApply(options) {
   const backups = {
     platform: path.join(options.backupDir, `passauth-${stamp}.sqlite`),
     formdesk: path.join(options.backupDir, `formdesk-${stamp}.sqlite`),
+    seal: path.join(options.backupDir, `seal-${stamp}.sqlite`),
     stoka: options.stokaMode === 'docker' ? path.join(options.backupDir, `stoka-${stamp}.sql`) : null,
   }
 
   backupSqliteDatabase(options.platformSqlite, backups.platform)
   backupSqliteDatabase(options.formdeskSqlite, backups.formdesk)
+  backupSqliteDatabase(options.sealSqlite, backups.seal)
   if (backups.stoka) {
     const dockerArgs = [
       'docker',
@@ -587,6 +715,11 @@ function runCli(options) {
     }),
     formdesk: purgeFormdeskSqlite({
       sqlitePath: options.formdeskSqlite,
+      authUserId: options.authUserId,
+      apply,
+    }),
+    seal: purgeSealSqlite({
+      sqlitePath: options.sealSqlite,
       authUserId: options.authUserId,
       apply,
     }),

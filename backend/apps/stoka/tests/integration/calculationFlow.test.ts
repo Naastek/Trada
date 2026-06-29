@@ -1,11 +1,18 @@
 // @vitest-environment node
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
+import type { Queryable, TransactionCapable, TransactionClient } from '../../server/shared/types'
 import { createSeededTestApp } from '../fixtures/testApp'
 
 async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
   const agent = request.agent(app)
   await agent.post('/api/auth/login').send({ username: 'admin', password: 'Admin123!' }).expect(200)
+  return agent
+}
+
+async function login(app: Parameters<typeof request.agent>[0], username: string, password: string) {
+  const agent = request.agent(app)
+  await agent.post('/api/auth/login').send({ username, password }).expect(200)
   return agent
 }
 
@@ -111,6 +118,128 @@ describe('calculation flow', () => {
     expect(daily.body.rows).toHaveLength(10)
     expect(daily.body.rows[0]).toMatchObject({ plan_model: 'daily_linear' })
     expect(String(daily.body.rows[0].demand_date).slice(0, 10)).toBe('2026-06-21')
+  })
+
+  it('reads raw calculation result routes from the latest run and applies customer scope', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const admin = await loginAdmin(app)
+    const jessie = await login(app, 'jessie', 'hwscjessie123321@#')
+
+    await pool.query('delete from allocations')
+    await pool.query('delete from shortages')
+    await pool.query('delete from alerts')
+    await pool.query('delete from warehouse_replenishment_requirements')
+    await pool.query('delete from coverage_period_cells')
+    await pool.query('delete from calculation_runs')
+    await pool.query(
+      `insert into user_customer_scopes (id, user_id, customer_id)
+       values ('UCS-CALC-JESSIE', 'USER-JESSIE', 'CUST-001')
+       on conflict (user_id, customer_id) do nothing`,
+    )
+    await pool.query(
+      `insert into calculation_runs (id, created_at)
+       values
+        ('RUN-RAW-OLD', '2026-06-01T00:00:00Z'),
+        ('RUN-RAW-NEW', '2026-06-02T00:00:00Z')`,
+    )
+    await pool.query(
+      `insert into allocations
+        (id, calculation_run_id, plan_model, demand_id, customer_id, product_id, source_type, source_id,
+         source_warehouse_id, required_date, available_date, allocated_qty_ton)
+       values
+        ('ALLOC-OLD-IN', 'RUN-RAW-OLD', 'iso_week_linear', 'DEMAND-OLD-IN', 'CUST-001', 'SKU-001', 'inventory', 'INV-OLD-IN', 'WH-001', '2026-06-01', '2026-06-01', 1),
+        ('ALLOC-NEW-IN', 'RUN-RAW-NEW', 'iso_week_linear', 'DEMAND-NEW-IN', 'CUST-001', 'SKU-001', 'inventory', 'INV-NEW-IN', 'WH-001', '2026-06-02', '2026-06-02', 2),
+        ('ALLOC-NEW-OUT', 'RUN-RAW-NEW', 'iso_week_linear', 'DEMAND-NEW-OUT', 'CUST-002', 'SKU-002', 'inventory', 'INV-NEW-OUT', 'WH-001', '2026-06-02', '2026-06-02', 3)`,
+    )
+    await pool.query(
+      `insert into shortages
+        (id, calculation_run_id, plan_model, demand_id, customer_id, warehouse_id, product_id, demand_date,
+         required_qty_ton, allocated_qty_ton, shortage_qty_ton, reason, risk_level, suggested_action)
+       values
+        ('SHORT-OLD-IN', 'RUN-RAW-OLD', 'iso_week_linear', 'DEMAND-OLD-IN', 'CUST-001', 'WH-001', 'SKU-001', '2026-06-01', 1, 0, 1, '旧批次', 'P1', '旧批次'),
+        ('SHORT-NEW-IN', 'RUN-RAW-NEW', 'iso_week_linear', 'DEMAND-NEW-IN', 'CUST-001', 'WH-001', 'SKU-001', '2026-06-02', 2, 0, 2, '新批次', 'P1', '新批次'),
+        ('SHORT-NEW-OUT', 'RUN-RAW-NEW', 'iso_week_linear', 'DEMAND-NEW-OUT', 'CUST-002', 'WH-001', 'SKU-002', '2026-06-02', 3, 0, 3, '越权客户', 'P1', '越权客户')`,
+    )
+    await pool.query(
+      `insert into alerts
+        (id, calculation_run_id, plan_model, alert_type, risk_level, customer_id, warehouse_id, product_id,
+         affected_qty_ton, affected_date, reason, suggested_action)
+       values
+        ('ALERT-OLD-IN', 'RUN-RAW-OLD', 'iso_week_linear', 'plan_supply_shortage', 'P1', 'CUST-001', 'WH-001', 'SKU-001', 1, '2026-06-01', '旧批次', '旧批次'),
+        ('ALERT-NEW-IN', 'RUN-RAW-NEW', 'iso_week_linear', 'plan_supply_shortage', 'P1', 'CUST-001', 'WH-001', 'SKU-001', 2, '2026-06-02', '新批次', '新批次'),
+        ('ALERT-NEW-OUT', 'RUN-RAW-NEW', 'iso_week_linear', 'plan_supply_shortage', 'P1', 'CUST-002', 'WH-001', 'SKU-002', 3, '2026-06-02', '越权客户', '越权客户')`,
+    )
+
+    expect((await admin.get('/api/allocations').expect(200)).body.rows.map((row: { id: string }) => row.id).sort())
+      .toEqual(['ALLOC-NEW-IN', 'ALLOC-NEW-OUT'])
+    expect((await jessie.get('/api/allocations').expect(200)).body.rows.map((row: { id: string }) => row.id))
+      .toEqual(['ALLOC-NEW-IN'])
+    expect((await jessie.get('/api/shortages').expect(200)).body.rows.map((row: { id: string }) => row.id))
+      .toEqual(['SHORT-NEW-IN'])
+    expect((await jessie.get('/api/alerts').expect(200)).body.rows.map((row: { id: string }) => row.id))
+      .toEqual(['ALERT-NEW-IN'])
+  })
+
+  it('takes a calculation advisory lock before refreshing result tables', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    const queries: string[] = []
+    const connectable = pool as Queryable & TransactionCapable
+    const originalConnect = connectable.connect.bind(connectable)
+    connectable.connect = async (): Promise<TransactionClient> => {
+      const client = await originalConnect()
+      const originalQuery = client.query.bind(client)
+      client.query = (async (text: string, values?: unknown[]) => {
+        queries.push(text.replace(/\s+/g, ' ').trim())
+        return originalQuery(text, values)
+      }) as TransactionClient['query']
+      return client
+    }
+
+    try {
+      await agent.post('/api/calculation/run').send({ today: '2026-06-01' }).expect(200)
+    } finally {
+      connectable.connect = originalConnect
+    }
+
+    const lockIndex = queries.findIndex((query) => query.startsWith('select pg_advisory_xact_lock'))
+    const deleteIndex = queries.findIndex((query) => query.startsWith('delete from allocations'))
+    expect(lockIndex).toBeGreaterThan(-1)
+    expect(deleteIndex).toBeGreaterThan(lockIndex)
+  })
+
+  it('preserves manual or locked replenishment rows and prunes only stale auto rows', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await pool.query('delete from warehouse_replenishment_requirements')
+    await pool.query(
+      `insert into calculation_runs (id, created_at)
+       values ('RUN-STALE-WRR', '2026-05-01T00:00:00Z')
+       on conflict (id) do nothing`,
+    )
+    await pool.query(
+      `insert into warehouse_replenishment_requirements
+        (id, calculation_run_id, plan_model, customer_id, warehouse_id, product_id,
+         period_start, period_end, required_qty_ton, reserved_qty_ton, shortage_qty_ton, source, status)
+       values
+        ('WRR-MANUAL-KEEP', 'RUN-STALE-WRR', 'iso_week_linear', 'CUST-001', 'WH-001', 'SKU-001', '2026-06-01', '2026-06-07', 10, 0, 10, 'manual', 'open'),
+        ('WRR-LOCKED-KEEP', 'RUN-STALE-WRR', 'iso_week_linear', 'CUST-001', 'WH-001', 'SKU-001', '2026-06-08', '2026-06-14', 20, 0, 20, 'auto', 'locked'),
+        ('WRR-AUTO-STALE', 'RUN-STALE-WRR', 'iso_week_linear', 'CUST-001', 'WH-001', 'SKU-001', '2026-06-15', '2026-06-21', 30, 0, 30, 'auto', 'open')`,
+    )
+
+    await agent.post('/api/calculation/run').send({ today: '2026-06-01' }).expect(200)
+
+    const rows = await pool.query<{ id: string; source: string; status: string }>(
+      `select id, source, status
+       from warehouse_replenishment_requirements
+       where id in ('WRR-MANUAL-KEEP', 'WRR-LOCKED-KEEP', 'WRR-AUTO-STALE')
+       order by id`,
+    )
+    expect(rows.rows).toEqual([
+      { id: 'WRR-LOCKED-KEEP', source: 'auto', status: 'locked' },
+      { id: 'WRR-MANUAL-KEEP', source: 'manual', status: 'open' },
+    ])
   })
 
   it('calculates shortage from customer plan demand with current and ship schedule', async () => {

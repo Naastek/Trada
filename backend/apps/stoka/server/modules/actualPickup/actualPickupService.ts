@@ -414,18 +414,29 @@ export async function updateCustomerOrder(
 
 export async function deleteCustomerOrder(pool: Queryable, userId: string | undefined, id: string) {
   return withTransaction(pool, async (client) => {
-    const row = await client.query<ActualPickupRow>(
-      "delete from actual_pickups where id = $1 and status <> 'deleted' returning *",
+    const currentResult = await client.query<ActualPickupRow>(
+      "select * from actual_pickups where id = $1 and status <> 'deleted'",
       [id],
     )
+    const current = currentResult.rows[0]
+    if (!current) notFound('客户订单不存在')
+    const row = await client.query<ActualPickupRow>(
+      `update actual_pickups
+       set status = 'deleted',
+           cancelled_by = $2,
+           cancelled_at = now()
+       where id = $1
+       returning *`,
+      [id, userId ?? null],
+    )
     const deleted = row.rows[0]
-    if (!deleted) notFound('客户订单不存在')
     await logOperation(client, {
       userId,
       actionType: 'delete',
       objectType: 'customer_order',
       objectId: id,
-      oldValue: pickupDto(deleted),
+      oldValue: pickupDto(current),
+      newValue: { ...pickupDto(deleted), deleted: true },
     })
     return { id, deleted: true }
   })

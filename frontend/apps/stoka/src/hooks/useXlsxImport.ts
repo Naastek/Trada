@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { requestJson } from '../api/client'
 
 export type ImportRowError = { rowNumber: number; message: string }
@@ -6,6 +6,12 @@ export type ImportRowError = { rowNumber: number; message: string }
 export type XlsxImportPreview<Summary> = {
   summary: Summary
   errors: ImportRowError[]
+}
+
+type BoundPreview<Summary> = {
+  file: File
+  requestId: number
+  preview: XlsxImportPreview<Summary>
 }
 
 export function useXlsxImport<Summary extends { errorRows: number }>({
@@ -22,46 +28,68 @@ export function useXlsxImport<Summary extends { errorRows: number }>({
   onMessage: (message: string) => void
 }) {
   const [file, setFile] = useState<File | null>(null)
-  const [preview, setPreview] = useState<XlsxImportPreview<Summary> | null>(null)
+  const [boundPreview, setBoundPreview] = useState<BoundPreview<Summary> | null>(null)
   const [busy, setBusy] = useState(false)
+  const selectedFileRef = useRef<File | null>(null)
+  const previewRequestIdRef = useRef(0)
+  const preview = boundPreview?.file === file ? boundPreview.preview : null
 
-  function formData() {
+  function formData(sourceFile: File) {
     const body = new FormData()
-    if (file) body.append('file', file)
+    body.append('file', sourceFile)
     return body
   }
 
   function selectFile(next: File | null) {
+    selectedFileRef.current = next
+    previewRequestIdRef.current += 1
     setFile(next)
-    setPreview(null)
+    setBoundPreview(null)
+    setBusy(false)
   }
 
   function reset() {
+    selectedFileRef.current = null
+    previewRequestIdRef.current += 1
     setFile(null)
-    setPreview(null)
+    setBoundPreview(null)
+    setBusy(false)
   }
 
   async function runPreview(event?: React.FormEvent) {
     event?.preventDefault()
-    if (!file) return
+    const previewFile = file
+    if (!previewFile) return
+    const requestId = previewRequestIdRef.current + 1
+    previewRequestIdRef.current = requestId
     onMessage('')
     setBusy(true)
-    setPreview(null)
+    setBoundPreview(null)
     try {
-      setPreview(await requestJson<XlsxImportPreview<Summary>>(previewEndpoint(), { method: 'POST', body: formData() }))
+      const nextPreview = await requestJson<XlsxImportPreview<Summary>>(previewEndpoint(), {
+        method: 'POST',
+        body: formData(previewFile),
+      })
+      if (selectedFileRef.current === previewFile && previewRequestIdRef.current === requestId) {
+        setBoundPreview({ file: previewFile, requestId, preview: nextPreview })
+      }
     } catch (error) {
-      onMessage(error instanceof Error ? error.message : previewErrorFallback)
+      if (selectedFileRef.current === previewFile && previewRequestIdRef.current === requestId) {
+        onMessage(error instanceof Error ? error.message : previewErrorFallback)
+      }
     } finally {
-      setBusy(false)
+      if (selectedFileRef.current === previewFile && previewRequestIdRef.current === requestId) {
+        setBusy(false)
+      }
     }
   }
 
   async function runConfirm<Result>(): Promise<Result | null> {
-    if (!file || !preview || preview.summary.errorRows > 0) return null
+    if (!file || !boundPreview || boundPreview.file !== file || boundPreview.preview.summary.errorRows > 0) return null
     onMessage('')
     setBusy(true)
     try {
-      return await requestJson<Result>(confirmEndpoint(), { method: 'POST', body: formData() })
+      return await requestJson<Result>(confirmEndpoint(), { method: 'POST', body: formData(file) })
     } catch (error) {
       onMessage(error instanceof Error ? error.message : confirmErrorFallback)
       return null

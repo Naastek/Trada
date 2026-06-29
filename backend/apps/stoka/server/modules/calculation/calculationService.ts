@@ -35,6 +35,20 @@ function canConnect(pool: Queryable): pool is Queryable & TransactionCapable {
   return typeof (pool as Partial<TransactionCapable>).connect === 'function'
 }
 
+function isUnsupportedAdvisoryLockError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : ''
+  return message.includes('pg_advisory_xact_lock') || message.includes('hashtext')
+}
+
+async function lockCalculationRun(pool: Queryable) {
+  try {
+    await pool.query("select pg_advisory_xact_lock(hashtext('stoka_calculation'), hashtext('run'))")
+  } catch (error) {
+    if (isUnsupportedAdvisoryLockError(error)) return
+    throw error
+  }
+}
+
 function calculationToday(value: unknown): string {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
     return today()
@@ -215,6 +229,7 @@ function acceptedProductIdsFor(input: {
 
 export async function runCalculation(pool: Queryable, options: RunCalculationOptions = {}) {
   return withTransaction(pool, async (client) => {
+    await lockCalculationRun(client)
     const runId = createId('RUN')
     const runDate = calculationToday(options.today)
     await client.query('insert into calculation_runs (id, triggered_by) values ($1, $2)', [
@@ -223,7 +238,6 @@ export async function runCalculation(pool: Queryable, options: RunCalculationOpt
     ])
     await client.query('delete from allocations')
     await client.query('delete from shortages')
-    await client.query('delete from warehouse_replenishment_requirements')
     await client.query(
       `delete from alerts
        where alert_type in (
@@ -493,6 +507,13 @@ export async function runCalculation(pool: Queryable, options: RunCalculationOpt
       }
     }
 
+    await client.query(
+      `delete from warehouse_replenishment_requirements
+       where source = 'auto'
+         and status <> 'locked'
+         and (calculation_run_id is null or calculation_run_id <> $1)`,
+      [runId],
+    )
     const coverage = await refreshCoveragePeriodCells(client, runId, runDate)
     const result = resultsByModel.get(DEFAULT_PLAN_MODEL) ?? resultsByModel.values().next().value
     return { calculationRunId: runId, coverage, result, resultsByModel: Object.fromEntries(resultsByModel) }

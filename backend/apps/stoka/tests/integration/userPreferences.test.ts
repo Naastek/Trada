@@ -181,10 +181,9 @@ describe('user customer preferences', () => {
     expect(Object.values(scopedMatrixRow.cells).some((cell) => Number((cell as { openAlertCount: number }).openAlertCount) > 0))
       .toBe(true)
 
-    const scopedTrend = await planner
+    await planner
       .get('/api/inspection/sku-trend?from=2026-06-20&to=2026-06-20&productId=SKU-002')
-      .expect(200)
-    expect(scopedTrend.body.points[0].plannedQtyTon).toBe('0.000')
+      .expect(400)
     await planner
       .get('/api/inspection/sku-trend?from=2026-06-20&to=2026-06-20&productId=SKU-002&customerId=CUST-002')
       .expect(403)

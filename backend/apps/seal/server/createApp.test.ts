@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { access, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -50,6 +50,15 @@ describe('Seal API', () => {
       .post('/api/cases')
       .send({ title: '客户采购合同', sealReason: '客户合同审批完成后盖章' })
       .expect(201)
+    const signature = await agent
+      .post('/api/assets')
+      .field('kind', 'signature')
+      .field('name', '经办人签名')
+      .attach('file', pngBytes, {
+        contentType: 'image/png',
+        filename: 'signature.png',
+      })
+      .expect(201)
 
     await agent.post(`/api/cases/${created.body.case.id}/finalize`).send().expect(400, {
       message: '请先上传 OA 审批截图',
@@ -91,10 +100,10 @@ describe('Seal API', () => {
         layers: [
           {
             id: 'layer-stamp',
-            type: 'stamp',
-            assetId: 'asset-contract',
-            assetName: '合同专用章',
-            assetVersionId: 'asset-version-contract',
+            type: 'signature',
+            assetId: signature.body.asset.assetId,
+            assetName: signature.body.asset.name,
+            assetVersionId: signature.body.asset.id,
             pageIndex: 0,
             xRatio: 0.66,
             yRatio: 0.78,
@@ -110,20 +119,23 @@ describe('Seal API', () => {
 
     expect(finalized.body.case.status).toBe('archived')
     expect(finalized.body.case.archivedPdfPath).toMatch(/archive/)
-    expect(repository.listAuditLogs()).toEqual([
-      expect.objectContaining({ action: 'case_created', actorAuthUserId: 'auth-user-1' }),
-      expect.objectContaining({ action: 'approval_proof_uploaded', actorAuthUserId: 'auth-user-1' }),
-      expect.objectContaining({ action: 'source_file_uploaded', actorAuthUserId: 'auth-user-1' }),
-      expect.objectContaining({ action: 'layers_updated', actorAuthUserId: 'auth-user-1' }),
-      expect.objectContaining({ action: 'case_finalized', actorAuthUserId: 'auth-user-1' }),
-    ])
+    expect(repository.listAuditLogs()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ action: 'case_created', actorAuthUserId: 'auth-user-1' }),
+        expect.objectContaining({ action: 'asset_created', actorAuthUserId: 'auth-user-1' }),
+        expect.objectContaining({ action: 'approval_proof_uploaded', actorAuthUserId: 'auth-user-1' }),
+        expect.objectContaining({ action: 'source_file_uploaded', actorAuthUserId: 'auth-user-1' }),
+        expect.objectContaining({ action: 'layers_updated', actorAuthUserId: 'auth-user-1' }),
+        expect.objectContaining({ action: 'case_finalized', actorAuthUserId: 'auth-user-1' }),
+      ]),
+    )
     expect(repository.listAuditLogs().at(-1)?.detail).toEqual(
       expect.objectContaining({
         usedAssets: [
           expect.objectContaining({
-            assetName: '合同专用章',
-            assetVersionId: 'asset-version-contract',
-            type: 'stamp',
+            assetName: '经办人签名',
+            assetVersionId: signature.body.asset.id,
+            type: 'signature',
           }),
         ],
       }),
@@ -347,6 +359,287 @@ describe('Seal API', () => {
         expect.objectContaining({ action: 'source_file_cleared', actorAuthUserId: 'auth-user-1' }),
       ]),
     )
+  })
+
+  it('denies non-owner Seal users from case and private asset routes', async () => {
+    repository.provisionPlatformUserProfile('auth-user-2', {
+      username: 'other',
+      displayName: 'Other',
+    })
+    const pdf = await PDFDocument.create()
+    pdf.addPage([595.28, 841.89])
+    const pdfBytes = Buffer.from(await pdf.save())
+    const ownerApp = createApp(repository, {
+      authOverride: { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' },
+      pdfConverter: async (input) => input,
+      pdfRenderer: async () => Buffer.from('%PDF-1.4 sealed'),
+    })
+    const owner = request.agent(ownerApp)
+    const otherApp = createApp(repository, {
+      authOverride: { authUserId: 'auth-user-2', username: 'other', displayName: 'Other' },
+      pdfConverter: async (input) => input,
+      pdfRenderer: async () => Buffer.from('%PDF-1.4 sealed'),
+    })
+    const other = request.agent(otherApp)
+
+    const created = await owner
+      .post('/api/cases')
+      .send({ title: '客户采购合同', sealReason: '客户合同审批完成后盖章' })
+      .expect(201)
+    const caseId = created.body.case.id
+    const sourceOnly = await owner
+      .post('/api/cases')
+      .send({ title: '只测越权上传', sealReason: '未授权用户不能写文件' })
+      .expect(201)
+    const signature = await owner
+      .post('/api/assets')
+      .field('kind', 'signature')
+      .field('name', '经办人签名')
+      .attach('file', pngBytes, {
+        contentType: 'image/png',
+        filename: 'signature.png',
+      })
+      .expect(201)
+
+    await owner
+      .post(`/api/cases/${caseId}/approval-proof`)
+      .attach('file', Buffer.from('fake-png'), {
+        contentType: 'image/png',
+        filename: 'oa.png',
+      })
+      .expect(200)
+    await owner
+      .post(`/api/cases/${caseId}/source-file`)
+      .attach('file', pdfBytes, {
+        contentType: 'application/pdf',
+        filename: 'contract.pdf',
+      })
+      .expect(200)
+
+    const listed = await other.get('/api/cases').expect(200)
+    expect(listed.body.cases).toEqual([])
+    const searched = await other.get('/api/cases').query({ query: '客户采购合同' }).expect(200)
+    expect(searched.body.cases).toEqual([])
+    const bootstrap = await other.get('/api/bootstrap').expect(200)
+    expect(bootstrap.body.cases).toEqual([])
+
+    await other
+      .patch(`/api/cases/${caseId}`)
+      .send({ title: '越权改名', sealReason: '越权改名' })
+      .expect(403, { message: '无权访问该用印记录' })
+    await other
+      .post(`/api/cases/${caseId}/approval-proof`)
+      .attach('file', Buffer.from('other-png'), {
+        contentType: 'image/png',
+        filename: 'other-oa.png',
+      })
+      .expect(403, { message: '无权访问该用印记录' })
+    await other
+      .post(`/api/cases/${sourceOnly.body.case.id}/source-file`)
+      .attach('file', pdfBytes, {
+        contentType: 'application/pdf',
+        filename: 'other-contract.pdf',
+      })
+      .expect(403, { message: '无权访问该用印记录' })
+    expect(repository.getCase(sourceOnly.body.case.id)?.normalizedPdfPath).toBe('')
+    await expect(access(join(runtimeDir, 'files', 'normalized', `${sourceOnly.body.case.id}.pdf`))).rejects.toThrow()
+
+    await other
+      .put(`/api/cases/${caseId}/layers`)
+      .send({
+        layers: [
+          {
+            id: 'other-layer',
+            type: 'signature',
+            assetId: signature.body.asset.assetId,
+            assetName: signature.body.asset.name,
+            assetVersionId: signature.body.asset.id,
+            pageIndex: 0,
+            xRatio: 0.66,
+            yRatio: 0.78,
+            widthRatio: 0.18,
+            heightRatio: 0.04,
+            rotation: 0,
+          },
+        ],
+      })
+      .expect(403, { message: '无权访问该用印记录' })
+    await other.post(`/api/cases/${caseId}/finalize`).send().expect(403, { message: '无权访问该用印记录' })
+    await other.get(`/api/cases/${caseId}/approval-proof`).expect(403, { message: '无权访问该用印记录' })
+    await other.get(`/api/cases/${caseId}/pdf`).expect(403, { message: '无权访问该用印记录' })
+    await other.delete(`/api/cases/${caseId}/approval-proof`).expect(403, { message: '无权访问该用印记录' })
+    await other.delete(`/api/cases/${caseId}/source-file`).expect(403, { message: '无权访问该用印记录' })
+    await other.delete(`/api/cases/${caseId}`).expect(403, { message: '无权访问该用印记录' })
+    await other.get(`/api/assets/${signature.body.asset.id}/image`).expect(404, { message: '印章或签名不存在' })
+
+    await owner
+      .put(`/api/cases/${caseId}/layers`)
+      .send({
+        layers: [
+          {
+            id: 'owner-layer',
+            type: 'signature',
+            assetId: signature.body.asset.assetId,
+            assetName: signature.body.asset.name,
+            assetVersionId: signature.body.asset.id,
+            pageIndex: 0,
+            xRatio: 0.66,
+            yRatio: 0.78,
+            widthRatio: 0.18,
+            heightRatio: 0.04,
+            rotation: 0,
+          },
+        ],
+      })
+      .expect(200)
+    await owner.post(`/api/cases/${caseId}/finalize`).send().expect(200)
+    await other.get(`/api/cases/${caseId}/sealed-pdf`).expect(403, { message: '无权访问该用印记录' })
+  })
+
+  it('rejects layer assets that are missing, mismatched, disabled, or outside the actor scope', async () => {
+    repository.provisionPlatformUserProfile('auth-user-2', {
+      username: 'other',
+      displayName: 'Other',
+    })
+    const pdf = await PDFDocument.create()
+    pdf.addPage([595.28, 841.89])
+    const pdfBytes = Buffer.from(await pdf.save())
+    const ownerApp = createApp(repository, {
+      authOverride: { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' },
+      pdfConverter: async (input) => input,
+      pdfRenderer: async () => Buffer.from('%PDF-1.4 sealed'),
+    })
+    const owner = request.agent(ownerApp)
+    const otherApp = createApp(repository, {
+      authOverride: { authUserId: 'auth-user-2', username: 'other', displayName: 'Other' },
+    })
+    const other = request.agent(otherApp)
+
+    const created = await owner
+      .post('/api/cases')
+      .send({ title: '资产校验合同', sealReason: '验证图层资产范围' })
+      .expect(201)
+    const caseId = created.body.case.id
+    const ownerSignature = await owner
+      .post('/api/assets')
+      .field('kind', 'signature')
+      .field('name', '经办人签名')
+      .attach('file', pngBytes, {
+        contentType: 'image/png',
+        filename: 'signature.png',
+      })
+      .expect(201)
+    const otherSignature = await other
+      .post('/api/assets')
+      .field('kind', 'signature')
+      .field('name', '其他人签名')
+      .attach('file', pngBytes, {
+        contentType: 'image/png',
+        filename: 'other-signature.png',
+      })
+      .expect(201)
+
+    await owner
+      .put(`/api/cases/${caseId}/layers`)
+      .send({
+        layers: [
+          {
+            id: 'missing-layer',
+            type: 'signature',
+            assetId: 'asset-any',
+            assetName: '任意签名',
+            assetVersionId: 'asset-version-missing',
+            pageIndex: 0,
+            xRatio: 0.66,
+            yRatio: 0.78,
+            widthRatio: 0.18,
+            heightRatio: 0.04,
+            rotation: 0,
+          },
+        ],
+      })
+      .expect(400, { message: '图层引用的印章或签名不存在' })
+    await owner
+      .put(`/api/cases/${caseId}/layers`)
+      .send({
+        layers: [
+          {
+            id: 'other-signature-layer',
+            type: 'signature',
+            assetId: otherSignature.body.asset.assetId,
+            assetName: otherSignature.body.asset.name,
+            assetVersionId: otherSignature.body.asset.id,
+            pageIndex: 0,
+            xRatio: 0.66,
+            yRatio: 0.78,
+            widthRatio: 0.18,
+            heightRatio: 0.04,
+            rotation: 0,
+          },
+        ],
+      })
+      .expect(403, { message: '无权使用其他用户的签名' })
+    await owner
+      .put(`/api/cases/${caseId}/layers`)
+      .send({
+        layers: [
+          {
+            id: 'mismatched-layer',
+            type: 'stamp',
+            assetId: ownerSignature.body.asset.assetId,
+            assetName: ownerSignature.body.asset.name,
+            assetVersionId: ownerSignature.body.asset.id,
+            pageIndex: 0,
+            xRatio: 0.66,
+            yRatio: 0.78,
+            widthRatio: 0.18,
+            heightRatio: 0.04,
+            rotation: 0,
+          },
+        ],
+      })
+      .expect(400, { message: '图层类型与素材类型不匹配' })
+
+    await owner
+      .put(`/api/cases/${caseId}/layers`)
+      .send({
+        layers: [
+          {
+            id: 'owner-layer',
+            type: 'signature',
+            assetId: ownerSignature.body.asset.assetId,
+            assetName: '伪造展示名',
+            assetVersionId: ownerSignature.body.asset.id,
+            pageIndex: 0,
+            xRatio: 0.66,
+            yRatio: 0.78,
+            widthRatio: 0.18,
+            heightRatio: 0.04,
+            rotation: 0,
+          },
+        ],
+      })
+      .expect(200)
+    expect(repository.getCase(caseId)?.layers[0]).toEqual(expect.objectContaining({ assetName: '经办人签名' }))
+
+    await owner
+      .post(`/api/cases/${caseId}/approval-proof`)
+      .attach('file', Buffer.from('fake-png'), {
+        contentType: 'image/png',
+        filename: 'oa.png',
+      })
+      .expect(200)
+    await owner
+      .post(`/api/cases/${caseId}/source-file`)
+      .attach('file', pdfBytes, {
+        contentType: 'application/pdf',
+        filename: 'contract.pdf',
+      })
+      .expect(200)
+    await owner.patch(`/api/assets/${ownerSignature.body.asset.id}`).send({ enabled: false }).expect(200)
+    await owner.post(`/api/cases/${caseId}/finalize`).send().expect(400, {
+      message: '图层引用的印章或签名已停用',
+    })
   })
 
   it('lets admins organize public stamps into folders and permanently delete a stamp', async () => {

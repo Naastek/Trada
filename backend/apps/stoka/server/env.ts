@@ -61,6 +61,12 @@ if (parsedEnv.NODE_ENV === 'production') {
   if (!internalToken || internalToken === devSessionSecret || internalToken === 'dev-internal-token') {
     throw new Error('TRADA_INTERNAL_TOKEN is required in production and cannot use a development default')
   }
+  if (!parsedEnv.SESSION_COOKIE_SECURE) {
+    throw new Error('SESSION_COOKIE_SECURE must be true in production')
+  }
+  if (!parsedEnv.TRUST_PROXY) {
+    throw new Error('TRUST_PROXY must be true in production so secure cookies work behind TLS termination')
+  }
 }
 
 const compatUserPasswordsJson =

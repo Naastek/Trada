@@ -11,6 +11,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
 } from 'drizzle-orm/pg-core'
 
 const timestamps = {
@@ -314,6 +315,8 @@ export const inventories = pgTable(
     ...timestamps,
   },
   (table) => [
+    uniqueIndex('idx_inventories_current_wh_product_unique').on(table.warehouseId, table.productId)
+      .where(sql`${table.status} = 'normal'`),
     index('idx_inventories_normal_product_wh').on(table.productId, table.warehouseId)
       .where(sql`${table.status} = 'normal'`),
   ],

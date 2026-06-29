@@ -11,7 +11,7 @@ import { LOGIN_MAX_ATTEMPTS } from '../../server/auth/loginRateLimiter'
 import { loadPlatformConfig } from '../../server/env'
 import { PLATFORM_SCHEMA_SQL } from '../../server/db/schema'
 import { createRepository, type PlatformRepository } from '../../server/db/repository'
-import { hashPassword } from '../../server/auth/password'
+import { hashPassword, hashPasswordAsync, verifyPassword } from '../../server/auth/password'
 
 let tempDir = ''
 let repository: PlatformRepository
@@ -133,6 +133,28 @@ describe('PassAuth platform auth API', () => {
 
     await request(app).post('/api/auth/login').send({ username: 'stoka-user', password: 'wrong-password' }).expect(401)
     await request(app).post('/api/auth/login').send({ username: 'stoka-user', password: 'stoka-password' }).expect(200)
+  })
+
+  it('verifies supported password hashes asynchronously and rejects wrong passwords', async () => {
+    const pbkdf2Hash = hashPassword('correct-password')
+    const pbkdf2Verification = verifyPassword('correct-password', pbkdf2Hash)
+
+    expect(pbkdf2Verification).toBeInstanceOf(Promise)
+    await expect(pbkdf2Verification).resolves.toBe(true)
+    await expect(verifyPassword('wrong-password', pbkdf2Hash)).resolves.toBe(false)
+
+    const bcryptHash = await bcrypt.hash('bcrypt-password', 4)
+    const bcryptVerification = verifyPassword('bcrypt-password', bcryptHash)
+
+    expect(bcryptVerification).toBeInstanceOf(Promise)
+    await expect(bcryptVerification).resolves.toBe(true)
+    await expect(verifyPassword('wrong-password', bcryptHash)).resolves.toBe(false)
+
+    const asyncHashResult = hashPasswordAsync('async-password')
+    expect(asyncHashResult).toBeInstanceOf(Promise)
+    const asyncHash = await asyncHashResult
+    await expect(verifyPassword('async-password', asyncHash)).resolves.toBe(true)
+    await expect(verifyPassword('wrong-password', asyncHash)).resolves.toBe(false)
   })
 
   it('login rejects retired module password aliases', async () => {
@@ -356,6 +378,58 @@ describe('PassAuth platform auth API', () => {
     ).toThrow(/TRADA_INTERNAL_TOKEN/)
   })
 
+  it('production env refuses insecure cookie or disabled trust proxy overrides', () => {
+    const productionEnv = {
+      NODE_ENV: 'production',
+      PLATFORM_SESSION_SECRET: 'real-platform-session-secret',
+      TRADA_INTERNAL_TOKEN: 'real-internal-token',
+    }
+
+    expect(() =>
+      loadPlatformConfig(
+        {
+          ...productionEnv,
+          PLATFORM_SESSION_COOKIE_SECURE: 'false',
+        },
+        tempDir,
+      ),
+    ).toThrow(/PLATFORM_SESSION_COOKIE_SECURE/)
+    expect(() =>
+      loadPlatformConfig(
+        {
+          ...productionEnv,
+          PLATFORM_TRUST_PROXY: 'false',
+        },
+        tempDir,
+      ),
+    ).toThrow(/PLATFORM_TRUST_PROXY/)
+    expect(() =>
+      loadPlatformConfig(
+        {
+          ...productionEnv,
+          PLATFORM_TRUST_PROXY: '0',
+        },
+        tempDir,
+      ),
+    ).toThrow(/PLATFORM_TRUST_PROXY/)
+  })
+
+  it('parses trusted proxy hop counts without trusting every forwarded address', () => {
+    expect(loadPlatformConfig({ PLATFORM_TRUST_PROXY: '1' }, tempDir).trustProxy).toBe(1)
+    expect(
+      loadPlatformConfig(
+        {
+          NODE_ENV: 'production',
+          PLATFORM_SESSION_SECRET: 'real-platform-session-secret',
+          TRADA_INTERNAL_TOKEN: 'real-internal-token',
+        },
+        tempDir,
+      ).trustProxy,
+    ).toBe(1)
+    expect(() => loadPlatformConfig({ PLATFORM_TRUST_PROXY: 'true' }, tempDir)).toThrow(/PLATFORM_TRUST_PROXY/)
+    expect(() => loadPlatformConfig({ PLATFORM_TRUST_PROXY: 'many' }, tempDir)).toThrow(/PLATFORM_TRUST_PROXY/)
+  })
+
   it('platform auth tables do not include forbidden module business fields', () => {
     expect(PLATFORM_SCHEMA_SQL).not.toMatch(
       /signature|phone|customerIds|customer_ids|role|operationLog|operation_log|warehouse|product/i,
@@ -385,6 +459,74 @@ describe('PassAuth platform auth API', () => {
       .post('/api/auth/login')
       .send({ username: 'brute-target', password: 'correct-password' })
       .expect(429)
+  })
+
+  it('throttles username spraying across one trusted client IP', async () => {
+    const app = createApp(repository, {
+      sessionCookieName: 'passauth_test',
+      secureSessionCookie: false,
+      trustProxy: 1,
+    })
+
+    for (let attempt = 0; attempt < LOGIN_MAX_ATTEMPTS; attempt += 1) {
+      await request(app)
+        .post('/api/auth/login')
+        .set('X-Forwarded-For', '203.0.113.10')
+        .send({ username: `spray-${attempt}`, password: 'wrong-password' })
+        .expect(401)
+    }
+
+    const locked = await request(app)
+      .post('/api/auth/login')
+      .set('X-Forwarded-For', '203.0.113.10')
+      .send({ username: 'another-spray-target', password: 'wrong-password' })
+      .expect(429)
+    expect(locked.headers['retry-after']).toBeDefined()
+
+    await request(app)
+      .post('/api/auth/login')
+      .set('X-Forwarded-For', '203.0.113.11')
+      .send({ username: 'different-ip-target', password: 'wrong-password' })
+      .expect(401)
+  })
+
+  it('uses the one-hop client IP for login throttling when X-Forwarded-For contains spoofed entries', async () => {
+    const ipThrottleEvents: string[] = []
+    const app = createApp(repository, {
+      sessionCookieName: 'passauth_test',
+      secureSessionCookie: false,
+      trustProxy: 1,
+      loginIpRateLimiter: {
+        check(key) {
+          ipThrottleEvents.push(`check:${key}`)
+          return { allowed: true as const }
+        },
+        recordFailure(key) {
+          ipThrottleEvents.push(`failure:${key}`)
+        },
+        reset() {
+          throw new Error('unexpected successful login')
+        },
+      },
+    })
+
+    await request(app)
+      .post('/api/auth/login')
+      .set('X-Forwarded-For', '198.51.100.77, 203.0.113.10')
+      .send({ username: 'spoof-one', password: 'wrong-password' })
+      .expect(401)
+    await request(app)
+      .post('/api/auth/login')
+      .set('X-Forwarded-For', '198.51.100.88, 203.0.113.10')
+      .send({ username: 'spoof-two', password: 'wrong-password' })
+      .expect(401)
+
+    expect(ipThrottleEvents).toEqual([
+      'check:203.0.113.10',
+      'failure:203.0.113.10',
+      'check:203.0.113.10',
+      'failure:203.0.113.10',
+    ])
   })
 
   it('records a login_failed audit entry for a known account and skips unknown usernames', async () => {

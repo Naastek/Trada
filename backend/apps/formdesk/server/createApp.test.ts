@@ -594,6 +594,55 @@ describe('createApp', () => {
     expect(restartedBootstrap.headers.etag).toBe(firstEtag)
   })
 
+  it('preserves legacy contracts with blank customer ids during schema startup and flags them for repair', () => {
+    const sqlitePath = join(tempDir, 'legacy-contracts.sqlite')
+    repository.close()
+
+    const db = new DatabaseSync(sqlitePath)
+    db.exec(`
+      create table contracts (
+        id text primary key,
+        customer_id text not null default '',
+        contract_number text not null unique,
+        contract_type text not null default 'general',
+        added_date text not null default '',
+        description text not null default ''
+      );
+    `)
+    db.prepare(
+      `insert into contracts(id, customer_id, contract_number, contract_type, added_date, description)
+       values(?, ?, ?, ?, ?, ?)`,
+    ).run('contract-legacy-orphan', '', 'LEGACY-ORPHAN-001', 'general', '', '缺客户归属的历史合同')
+    db.close()
+
+    repository = createRepository({ sqlitePath })
+
+    const inspected = new DatabaseSync(sqlitePath)
+    const preserved = inspected
+      .prepare(
+        `select
+           id,
+           customer_id as customerId,
+           contract_number as contractNumber,
+           description
+         from contracts
+         where id = ?`,
+      )
+      .get('contract-legacy-orphan')
+    const repairFlag = inspected
+      .prepare("select value from repository_metadata where key = 'contracts_missing_customer_id_ids'")
+      .get() as { value: string } | undefined
+    inspected.close()
+
+    expect(preserved).toEqual({
+      id: 'contract-legacy-orphan',
+      customerId: '',
+      contractNumber: 'LEGACY-ORPHAN-001',
+      description: '缺客户归属的历史合同',
+    })
+    expect(repairFlag).toEqual({ value: JSON.stringify(['contract-legacy-orphan']) })
+  })
+
   it('refreshes seeded customers when old data stored the short name as the full name', () => {
     const sqlitePath = join(tempDir, 'test.sqlite')
     repository.close()
@@ -858,14 +907,18 @@ describe('createApp', () => {
     )
   })
 
-  it('binds operator defaults and customer data to permissions while exposing the warehouse directory', async () => {
+  it('binds operator defaults and customer data to permissions while exposing only scoped warehouses', async () => {
     const app = createApp(repository, { sessionCookieName: 'test_session' })
     const adminUser = repository.getUserByUsername(adminUsername)
+    const tastientCustomer = repository
+      .listMasterData(adminUser ?? undefined)
+      .customers.find((customer) => customer.shortName === '塔斯汀')
     const zhengxinCustomer = repository
       .listMasterData(adminUser ?? undefined)
       .customers.find((customer) => customer.shortName === '正新')
 
     expect(adminUser).toBeTruthy()
+    expect(tastientCustomer).toBeTruthy()
     expect(zhengxinCustomer).toBeTruthy()
     const zhengxinWarehouse = repository.createRecord(
       'warehouses',
@@ -902,9 +955,14 @@ describe('createApp', () => {
     expect(jessieBootstrap.body.masterData.serviceCompanies).not.toContainEqual(
       expect.objectContaining({ shortName: '恒伟实创' }),
     )
-    expect(jessieBootstrap.body.masterData.warehouses).toContainEqual(
+    expect(jessieBootstrap.body.masterData.warehouses).not.toContainEqual(
       expect.objectContaining({ id: zhengxinWarehouse.id, customerId: zhengxinCustomer!.id }),
     )
+    expect(
+      jessieBootstrap.body.masterData.warehouses.every(
+        (warehouse: { customerId: string }) => warehouse.customerId === tastientCustomer!.id,
+      ),
+    ).toBe(true)
     const nanjingHengwei = repository.listMasterData().serviceCompanies.find(
       (company) => company.shortName === '南京恒伟',
     )
@@ -941,6 +999,9 @@ describe('createApp', () => {
     expect(lizizhaoBootstrap.body.masterData.serviceCompanies).not.toContainEqual(
       expect.objectContaining({ shortName: '吉维尼' }),
     )
+    expect(lizizhaoBootstrap.body.masterData.warehouses).toEqual([
+      expect.objectContaining({ id: zhengxinWarehouse.id, customerId: zhengxinCustomer!.id }),
+    ])
   })
 
   it('scopes signature presets to their owner, including admins', async () => {

@@ -9,6 +9,7 @@ export interface PlatformConfig {
   sessionCookieName: string
   sessionCookiePath: string
   secureSessionCookie: boolean
+  trustProxy: false | number
   sessionSecret: string
   internalToken: string
   formdeskInternalBaseUrl: string
@@ -34,6 +35,30 @@ function parseBoolean(value: string | undefined, fallback: boolean): boolean {
   return ['1', 'true', 'yes', 'on'].includes(value.toLowerCase())
 }
 
+function parseTrustProxy(value: string | undefined, fallback: false | number): false | number {
+  if (value == null || value.trim() === '') {
+    return fallback
+  }
+
+  const normalized = value.trim().toLowerCase()
+
+  if (['false', 'no', 'off'].includes(normalized)) {
+    return false
+  }
+
+  if (['true', 'yes', 'on'].includes(normalized)) {
+    throw new Error('PLATFORM_TRUST_PROXY 必须是数字代理跳数，不能设置为 true')
+  }
+
+  if (!/^\d+$/.test(normalized)) {
+    throw new Error(`无效 PLATFORM_TRUST_PROXY: ${value}`)
+  }
+
+  const hopCount = Number.parseInt(normalized, 10)
+
+  return hopCount === 0 ? false : hopCount
+}
+
 export function loadPlatformConfig(env: NodeJS.ProcessEnv = process.env, cwd = process.cwd()): PlatformConfig {
   const port = Number.parseInt(env.PORT ?? String(TRADA_LOCAL_PORTS.passauth), 10)
   const nodeEnv = env.NODE_ENV?.trim() ?? ''
@@ -42,6 +67,8 @@ export function loadPlatformConfig(env: NodeJS.ProcessEnv = process.env, cwd = p
   const internalToken = env.TRADA_INTERNAL_TOKEN?.trim() || ''
   const initialAdminUsername = env.PLATFORM_INITIAL_ADMIN_USERNAME?.trim() || 'admin'
   const initialAdminPassword = env.PLATFORM_INITIAL_ADMIN_PASSWORD?.trim() || null
+  const secureSessionCookie = parseBoolean(env.PLATFORM_SESSION_COOKIE_SECURE, isProduction)
+  const trustProxy = parseTrustProxy(env.PLATFORM_TRUST_PROXY, isProduction ? 1 : false)
 
   if (!Number.isInteger(port) || port <= 0 || port > 65_535) {
     throw new Error(`无效端口: ${env.PORT ?? ''}`)
@@ -59,13 +86,22 @@ export function loadPlatformConfig(env: NodeJS.ProcessEnv = process.env, cwd = p
     throw new Error('生产环境设置 PLATFORM_INITIAL_ADMIN_USERNAME 时必须同时设置 PLATFORM_INITIAL_ADMIN_PASSWORD')
   }
 
+  if (isProduction && !secureSessionCookie) {
+    throw new Error('生产环境必须启用 PLATFORM_SESSION_COOKIE_SECURE')
+  }
+
+  if (isProduction && trustProxy === false) {
+    throw new Error('生产环境必须设置 PLATFORM_TRUST_PROXY 为正整数代理跳数')
+  }
+
   return {
     host: env.HOST?.trim() || '127.0.0.1',
     port,
     sqlitePath: resolveRuntimePath(cwd, env.PLATFORM_SQLITE_PATH?.trim() || 'data/platform.sqlite'),
     sessionCookieName: env.PLATFORM_SESSION_COOKIE_NAME?.trim() || 'passauth_session',
     sessionCookiePath: env.PLATFORM_SESSION_COOKIE_PATH?.trim() || '/',
-    secureSessionCookie: parseBoolean(env.PLATFORM_SESSION_COOKIE_SECURE, isProduction),
+    secureSessionCookie,
+    trustProxy,
     sessionSecret,
     internalToken,
     formdeskInternalBaseUrl: env.FORMDESK_INTERNAL_BASE_URL?.trim() || defaultModuleInternalBaseUrl('formdesk'),

@@ -267,8 +267,8 @@ describe('customer plan and customer order flow', () => {
     expect(Number(inventory.rows[0].on_hand_qty_ton)).toBe(8)
   })
 
-  it('updates and deletes customer orders', async () => {
-    const { app } = await createSeededTestApp()
+  it('updates and soft deletes customer orders', async () => {
+    const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
     await agent
@@ -303,6 +303,10 @@ describe('customer plan and customer order flow', () => {
     await agent.delete('/api/customer-orders/ORDER-EDITABLE').expect(200)
     const listed = await agent.get('/api/customer-orders').expect(200)
     expect(listed.body.rows.some((row: { id: string }) => row.id === 'ORDER-EDITABLE')).toBe(false)
+    const retained = await pool.query<{ status: string }>(
+      "select status from actual_pickups where id = 'ORDER-EDITABLE'",
+    )
+    expect(retained.rows).toEqual([{ status: 'deleted' }])
   })
 
   it('bulk deletes selected customer orders', async () => {

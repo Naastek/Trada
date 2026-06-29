@@ -16,10 +16,11 @@ import {
   type StokaLocalStatus,
   type StokaRole,
 } from './moduleAdminClient.js'
-import { hashPassword } from './auth/password.js'
+import { hashPasswordAsync } from './auth/password.js'
 import { createLoginRateLimiter, type LoginRateLimiter } from './auth/loginRateLimiter.js'
 
 type AccountType = 'standard' | 'platform_admin'
+type TrustProxyConfig = boolean | number | string | string[]
 
 interface AuthenticatedRequest extends express.Request {
   currentAccount?: ReturnType<PlatformRepository['getAccountBySessionToken']>
@@ -33,6 +34,9 @@ export interface CreateAppOptions {
   moduleAdminClient?: ModuleAdminClient | null
   moduleConnectionDiagnostics?: ModuleConnectionDiagnosticsProvider
   loginRateLimiter?: LoginRateLimiter
+  loginIpRateLimiter?: LoginRateLimiter
+  trustProxy?: TrustProxyConfig
+  allowedMutationOrigins?: string[]
 }
 
 class HttpError extends Error {
@@ -57,6 +61,51 @@ interface ModuleAccessStatus {
   localStatus: ModuleAccessLocalStatus
   canOpen: boolean
   blockingReason: string | null
+}
+
+const SAFE_HTTP_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
+
+function normalizeOrigin(value: string): string | null {
+  try {
+    return new URL(value).origin
+  } catch {
+    return null
+  }
+}
+
+function requestSelfOrigin(request: express.Request): string | null {
+  const host = request.get('host')
+
+  if (!host) {
+    return null
+  }
+
+  return `${request.protocol}://${host}`
+}
+
+function isAllowedMutationOrigin(request: express.Request, configuredOrigins: readonly string[]): boolean {
+  const selfOrigin = requestSelfOrigin(request)
+  const allowedOrigins = new Set(configuredOrigins)
+
+  if (selfOrigin) {
+    allowedOrigins.add(selfOrigin)
+  }
+
+  const origin = request.get('origin')
+
+  if (origin) {
+    const normalizedOrigin = normalizeOrigin(origin)
+    return normalizedOrigin !== null && allowedOrigins.has(normalizedOrigin)
+  }
+
+  const referer = request.get('referer')
+
+  if (referer) {
+    const normalizedReferer = normalizeOrigin(referer)
+    return normalizedReferer !== null && allowedOrigins.has(normalizedReferer)
+  }
+
+  return true
 }
 
 function parseCookies(cookieHeader: string | undefined): Record<string, string> {
@@ -742,6 +791,16 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
   const secureSessionCookie = options.secureSessionCookie ?? false
   const moduleAdminClient = options.moduleAdminClient ?? null
   const loginRateLimiter = options.loginRateLimiter ?? createLoginRateLimiter()
+  const loginIpRateLimiter = options.loginIpRateLimiter ?? createLoginRateLimiter()
+  const allowedMutationOrigins = (options.allowedMutationOrigins ?? []).map((origin) => {
+    const normalizedOrigin = normalizeOrigin(origin)
+
+    if (!normalizedOrigin) {
+      throw new Error(`Invalid allowed mutation origin: ${origin}`)
+    }
+
+    return normalizedOrigin
+  })
   const moduleConnectionDiagnostics =
     options.moduleConnectionDiagnostics ??
     (async () => [
@@ -777,6 +836,8 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
       },
     ])
 
+  app.set('trust proxy', options.trustProxy ?? false)
+
   function setSessionCookie(response: express.Response, token: string) {
     response.cookie(sessionCookieName, token, {
       httpOnly: true,
@@ -803,23 +864,48 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     next()
   })
 
+  app.use((request, _response, next) => {
+    if (SAFE_HTTP_METHODS.has(request.method)) {
+      next()
+      return
+    }
+
+    if (!(request as AuthenticatedRequest).currentAccount) {
+      next()
+      return
+    }
+
+    if (!isAllowedMutationOrigin(request, allowedMutationOrigins)) {
+      next(new HttpError(403, '请求来源无效'))
+      return
+    }
+
+    next()
+  })
+
   app.post('/api/auth/login', async (request, response) => {
     const payload = isPlainObject(request.body) ? request.body : {}
     const username = stringField(payload, 'username')
     const password = stringField(payload, 'password')
-    const rateLimitKey = `${request.ip ?? ''}\n${username.trim().toLowerCase()}`
+    const clientIp = request.ip ?? request.socket.remoteAddress ?? ''
+    const rateLimitKey = `${clientIp}\n${username.trim().toLowerCase()}`
+    const ipRateLimitKey = clientIp
 
     const verdict = loginRateLimiter.check(rateLimitKey)
+    const ipVerdict = loginIpRateLimiter.check(ipRateLimitKey)
 
-    if (!verdict.allowed) {
-      response.setHeader('Retry-After', String(verdict.retryAfterSeconds))
+    const blockedVerdict = !ipVerdict.allowed ? ipVerdict : !verdict.allowed ? verdict : null
+
+    if (blockedVerdict) {
+      response.setHeader('Retry-After', String(blockedVerdict.retryAfterSeconds))
       throw new HttpError(429, '登录尝试过于频繁，请稍后再试')
     }
 
-    const account = repository.authenticateAccount(username, password)
+    const account = await repository.authenticateAccount(username, password)
 
     if (!account) {
       loginRateLimiter.recordFailure(rateLimitKey)
+      loginIpRateLimiter.recordFailure(ipRateLimitKey)
       const knownAccount = repository.getAccountByUsername(username)
       if (knownAccount) {
         repository.recordAuditLog({
@@ -867,7 +953,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     response.json({ account: await toCurrentAccount(repository, moduleAdminClient, account ?? null) })
   })
 
-  app.post('/api/auth/password', (request, response) => {
+  app.post('/api/auth/password', async (request, response) => {
     const account = requireAccount(request as AuthenticatedRequest)
     const payload = request.body
 
@@ -878,7 +964,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     const currentPassword = stringField(payload, 'currentPassword')
     const newPassword = stringField(payload, 'newPassword').trim()
 
-    if (repository.authenticateAccount(account.username, currentPassword)?.id !== account.id) {
+    if ((await repository.authenticateAccount(account.username, currentPassword))?.id !== account.id) {
       throw new HttpError(400, '当前密码错误')
     }
 
@@ -886,7 +972,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
       throw new HttpError(400, '新密码至少需要 8 个字符')
     }
 
-    repository.setAccountPassword(account.id, newPassword, { mustChangePassword: false })
+    await repository.setAccountPassword(account.id, newPassword, { mustChangePassword: false })
     repository.recordAuditLog({
       actorAccountId: account.id,
       targetAccountId: account.id,
@@ -959,7 +1045,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     const account = repository.createAccount({
       username,
       displayName,
-      passwordHash: hashPassword(password),
+      passwordHash: await hashPasswordAsync(password),
       status: 'active',
       isPlatformAdmin,
     })
@@ -1117,7 +1203,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     })
   })
 
-  app.post('/api/passauth/accounts/:id/password-reset', (request, response) => {
+  app.post('/api/passauth/accounts/:id/password-reset', async (request, response) => {
     const actor = requirePlatformAdmin(request as AuthenticatedRequest)
 
     const payload = isPlainObject(request.body) ? request.body : {}
@@ -1140,7 +1226,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
       throw new HttpError(400, '临时密码至少需要 8 个字符')
     }
 
-    repository.setAccountPassword(account.id, newPassword, { mustChangePassword: true })
+    await repository.setAccountPassword(account.id, newPassword, { mustChangePassword: true })
     repository.recordAuditLog({
       actorAccountId: actor.id,
       targetAccountId: account.id,
@@ -1167,7 +1253,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     }
 
     const temporaryPassword = generateTemporaryPassword()
-    const updatedAccount = repository.setAccountPassword(account.id, temporaryPassword, { mustChangePassword: true })
+    const updatedAccount = await repository.setAccountPassword(account.id, temporaryPassword, { mustChangePassword: true })
     repository.recordAuditLog({
       actorAccountId: actor.id,
       targetAccountId: account.id,

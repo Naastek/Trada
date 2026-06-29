@@ -432,11 +432,22 @@ export async function getWarehouseInventoryOverview(
     customerIds.add(binding.customer_id)
     acceptedCustomersByProduct.set(binding.product_id, customerIds)
   }
+  const scopedAllowedProductIds = scopedCustomerSet
+    ? new Set([
+        ...bindings.rows
+          .filter((row) => scopedCustomerSet.has(row.customer_id))
+          .map((row) => row.product_id),
+        ...substitutions.rows
+          .filter((row) => scopedCustomerSet.has(row.customer_id))
+          .map((row) => row.substitute_product_id),
+      ])
+    : null
 
   const metrics = new Map<string, ProductMetric>()
   const rowKeys = new Set<string>()
   const supplies: SubstitutionSupplyInput[] = []
   for (const inventory of inventories.rows) {
+    if (scopedAllowedProductIds && !scopedAllowedProductIds.has(inventory.product_id)) continue
     const product = productById.get(inventory.product_id)
     if (!product) continue
     const key = productKey(inventory.warehouse_id, inventory.product_id)
@@ -460,6 +471,7 @@ export async function getWarehouseInventoryOverview(
   }
 
   for (const shipment of shipments.rows) {
+    if (scopedAllowedProductIds && !scopedAllowedProductIds.has(shipment.product_id)) continue
     const product = productById.get(shipment.product_id)
     if (!product) continue
     const availableDate = dateOnly(shipment.available_date)

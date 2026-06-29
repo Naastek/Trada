@@ -141,6 +141,7 @@ User=ubuntu
 Group=ubuntu
 WorkingDirectory=$remote_root
 EnvironmentFile=$passauth_env_file
+Environment=NODE_ENV=production
 ExecStart=/usr/bin/npm --workspace ./backend/apps/platform run start
 Restart=always
 RestartSec=5
@@ -152,6 +153,37 @@ ReadWritePaths=$passauth_data_dir /tmp
 [Install]
 WantedBy=multi-user.target
 PASSAUTH_UNIT
+preflight_passauth_production_env() {
+  sudo bash -c 'set -euo pipefail
+env_file="\$1"
+remote_root="\$2"
+if [ ! -r "\$env_file" ]; then
+  echo "PassAuth production env file is not readable: \$env_file" >&2
+  exit 1
+fi
+set -a
+source "\$env_file"
+set +a
+if [ "\${NODE_ENV:-production}" != "production" ]; then
+  echo "PassAuth production env file must omit NODE_ENV or set NODE_ENV=production" >&2
+  exit 1
+fi
+export NODE_ENV=production
+cd "\$remote_root"
+node --input-type=module <<NODE
+import { loadPlatformConfig } from "./backend/apps/platform/dist-server/server/env.js";
+
+const config = loadPlatformConfig(process.env, process.cwd());
+if (!config.secureSessionCookie) {
+  throw new Error("PassAuth production preflight failed: PLATFORM_SESSION_COOKIE_SECURE must be true or omitted");
+}
+if (config.trustProxy === false) {
+  throw new Error("PassAuth production preflight failed: PLATFORM_TRUST_PROXY must trust the TLS reverse proxy");
+}
+NODE
+' bash '$passauth_env_file' '$remote_root'
+}
+preflight_passauth_production_env
 sudo systemctl daemon-reload
 sudo systemctl restart passauth
 npm --workspace ./backend/apps/formdesk run build
@@ -174,7 +206,7 @@ Environment=PORT=8791
 Environment=SQLITE_PATH=$formdesk_sqlite_path
 Environment=SESSION_COOKIE_NAME=formdesk_session
 Environment=SESSION_COOKIE_PATH=/
-Environment=SESSION_COOKIE_SECURE=false
+Environment=SESSION_COOKIE_SECURE=true
 Environment=CHROME_BIN=/usr/bin/google-chrome
 EnvironmentFile=-$formdesk_auth_bridge_env_file
 ExecStart=/usr/bin/npm --workspace ./backend/apps/formdesk run start
@@ -190,6 +222,7 @@ WantedBy=multi-user.target
 FORMDESK_UNIT
 sudo systemctl daemon-reload
 sudo systemctl restart formdesk
+echo 'Deploy risk: FormDesk login smoke test required after Secure cookie cutover behind Nginx TLS.'
 npm --workspace ./backend/apps/seal run build
 npm --workspace ./frontend/apps/seal run build
 if ! command -v soffice >/dev/null 2>&1; then

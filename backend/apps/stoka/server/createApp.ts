@@ -31,7 +31,7 @@ import { createActualPickupRoutes } from './modules/actualPickup/actualPickupRou
 import { createPlanOrderComparisonRoutes } from './modules/planOrderComparison/planOrderComparisonRoutes.js'
 import { createInspectionRoutes } from './modules/inspection/inspectionRoutes.js'
 import { createWarehouseInventoryRoutes } from './modules/warehouseInventory/warehouseInventoryRoutes.js'
-import { createBackupRoutes } from './modules/backup/backupRoutes.js'
+import { createBackupRoutes, rejectMutatingRoutesDuringRestore } from './modules/backup/backupRoutes.js'
 import { createOperationLogRoutes } from './modules/operationLog/operationLogRoutes.js'
 import { createPlatformAdminRoutes } from './modules/platformAdminRoutes.js'
 
@@ -127,6 +127,7 @@ export function createApp(options: CreateAppOptions = {}) {
     request.pool = pool
     next()
   })
+  app.use(rejectMutatingRoutesDuringRestore())
   app.use(
     session({
       name: env.SESSION_COOKIE_NAME,

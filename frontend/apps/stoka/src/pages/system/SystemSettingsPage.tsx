@@ -23,11 +23,74 @@ const PARAMETER_CATEGORY_META: Record<string, { title: string; hint: string }> =
   },
 }
 
+const INTEGER_DAY_PARAMETER_KEYS = new Set([
+  'arrival_delay_days',
+  'customs_inspection_days',
+  'customs_days',
+  'ciq_days',
+  'port_to_warehouse_days',
+])
+
+const BOUNDED_DAY_PARAMETER_KEYS = new Set([
+  'alert_runway_warning_days',
+  'alert_runway_critical_days',
+  'overstock_dos_threshold_days',
+  'shipment_delay_warn_days',
+  'risk_lead_p0_days',
+  'risk_lead_p1_days',
+  'risk_lead_p2_days',
+  'demand_consumption_lookback_days',
+])
+
+const NON_NEGATIVE_NUMBER_PARAMETER_KEYS = new Set(['safety_stock_ratio', 'planning_buffer_pct'])
+const BOOLEAN_PARAMETER_KEYS = new Set<string>()
+
 function parameterCategoryMeta(category: string) {
   return PARAMETER_CATEGORY_META[category] ?? {
     title: `${category} 参数`,
     hint: '业务计算读取的 Stoka 本地参数。',
   }
+}
+
+type ParsedParameterValue =
+  | { ok: true; value: unknown }
+  | { ok: false; message: string }
+
+function parseParameterInputValue(key: string, rawValue: string): ParsedParameterValue {
+  const trimmed = rawValue.trim()
+  if (!trimmed) return { ok: false, message: '不能为空' }
+
+  const parsedNumber = Number(trimmed)
+  if (INTEGER_DAY_PARAMETER_KEYS.has(key)) {
+    if (!Number.isInteger(parsedNumber) || parsedNumber < 0) {
+      return { ok: false, message: '必须是非负整数' }
+    }
+    return { ok: true, value: parsedNumber }
+  }
+
+  if (BOUNDED_DAY_PARAMETER_KEYS.has(key)) {
+    if (!Number.isInteger(parsedNumber) || parsedNumber < 1 || parsedNumber > 365) {
+      return { ok: false, message: '必须是 1-365 的整数' }
+    }
+    return { ok: true, value: parsedNumber }
+  }
+
+  if (NON_NEGATIVE_NUMBER_PARAMETER_KEYS.has(key)) {
+    if (!Number.isFinite(parsedNumber) || parsedNumber < 0) {
+      return { ok: false, message: '不能小于 0' }
+    }
+    return { ok: true, value: parsedNumber }
+  }
+
+  if (BOOLEAN_PARAMETER_KEYS.has(key)) {
+    if (trimmed === 'true') return { ok: true, value: true }
+    if (trimmed === 'false') return { ok: true, value: false }
+    return { ok: false, message: '只能是 true 或 false' }
+  }
+
+  if (trimmed === 'true') return { ok: true, value: true }
+  if (trimmed === 'false') return { ok: true, value: false }
+  return { ok: true, value: Number.isFinite(parsedNumber) ? parsedNumber : trimmed }
 }
 
 export function SystemSettingsPage({
@@ -322,12 +385,19 @@ function BusinessParameterSettings({ data, reload }: { data: AppData; reload: ()
   async function save(key: string) {
     setMessage('')
     try {
-      const raw = values[key]
-      const parsed = raw === 'true' ? true : raw === 'false' ? false : Number.isNaN(Number(raw)) ? raw : Number(raw)
-      await patchJson(`/api/parameters/${key}`, { value: parsed })
-      await reload()
       const row = parameters.find((item) => item.key === key)
-      setMessage(`「${row ? parameterLabel(row as unknown as Record<string, unknown>) : key}」已更新`)
+      const label = row ? parameterLabel(row as unknown as Record<string, unknown>) : key
+      const parsed = parseParameterInputValue(key, values[key] ?? '')
+      if (!parsed.ok) {
+        if (row) {
+          setValues((prev) => ({ ...prev, [key]: valueText(row.value_json) }))
+        }
+        setMessage(`「${label}」${parsed.message}，已保留原值`)
+        return
+      }
+      await patchJson(`/api/parameters/${key}`, { value: parsed.value })
+      await reload()
+      setMessage(`「${label}」已更新`)
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '保存失败')
     }

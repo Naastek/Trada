@@ -1,8 +1,10 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
+import request from 'supertest'
 import type { QueryResult, QueryResultRow } from 'pg'
 import type { Queryable, TransactionCapable, TransactionClient } from '../../server/shared/types'
 import { adjustInventoryOnHand, deleteInventory, updateInventory } from '../../server/modules/inventory/inventoryService'
+import { createSeededTestApp } from '../fixtures/testApp'
 
 type TestPool = Queryable & TransactionCapable
 
@@ -14,6 +16,12 @@ function queryResult<T extends QueryResultRow>(rows: T[] = [], rowCount = rows.l
     oid: 0,
     fields: [],
   } as QueryResult<T>
+}
+
+async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
+  const agent = request.agent(app)
+  await agent.post('/api/auth/login').send({ username: 'admin', password: 'Admin123!' }).expect(200)
+  return agent
 }
 
 function createAuditFailingPool() {
@@ -384,5 +392,44 @@ describe('inventory audit transactions', () => {
       update_source: 'shipment:SHIP-NEW-PAIR-B',
     })
     expect(events.filter((event) => event.includes('select pg_advisory_xact_lock'))).toHaveLength(2)
+  })
+})
+
+describe('inventory current bucket integrity', () => {
+  it('updates the existing normal warehouse/product row when POST omits an id', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await pool.query('delete from shipments')
+    await pool.query('delete from inventory_snapshots')
+    await pool.query('delete from inventories')
+
+    const first = await agent
+      .post('/api/inventories')
+      .send({ warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 10 })
+      .expect(201)
+    const second = await agent
+      .post('/api/inventories')
+      .send({ warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 25 })
+      .expect(201)
+
+    expect(second.body.row.id).toBe(first.body.row.id)
+    const rows = await pool.query<{ id: string; on_hand_qty_ton: string }>(
+      `select id, on_hand_qty_ton
+       from inventories
+       where warehouse_id = 'WH-001'
+         and product_id = 'SKU-001'
+         and status = 'normal'`,
+    )
+    expect(rows.rows).toHaveLength(1)
+    expect(rows.rows[0]?.id).toBe(first.body.row.id)
+    expect(Number(rows.rows[0]?.on_hand_qty_ton)).toBe(25)
+    const snapshots = await pool.query<{ count: string }>(
+      `select count(*)::text as count
+       from inventory_snapshots
+       where warehouse_id = 'WH-001'
+         and product_id = 'SKU-001'`,
+    )
+    expect(snapshots.rows[0]?.count).toBe('2')
   })
 })

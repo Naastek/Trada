@@ -239,6 +239,104 @@ describe('getSkuTrend', () => {
     ])
   })
 
+  it('rejects scoped SKU trend requests for products outside customer binding and substitution visibility', async () => {
+    const pool = await createTestPool()
+    await pool.query(
+      `insert into products
+         (id, product_code, product_name, product_family, specification, box_conversion_rate, status)
+       values
+         ('PROD-SUB', 'P-SUB', '可见替代品', '油脂', '10kg/箱', 0.01, 'active'),
+         ('PROD-OUT', 'P-OUT', '越权产品', '油脂', '10kg/箱', 0.01, 'active')`,
+    )
+    await pool.query(
+      `insert into product_customer_substitutions
+         (id, customer_id, product_id, substitute_product_id, substitution_priority)
+       values ('PCS-TREND-SUB', 'CUST-1', 'PROD-1', 'PROD-SUB', 1)`,
+    )
+    await pool.query(
+      `insert into inventories
+         (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, status)
+       values
+         ('INV-SUB', 'WH-SH', 'PROD-SUB', 20, 20, 0, 0, 0, 'normal'),
+         ('INV-OUT', 'WH-SH', 'PROD-OUT', 999, 999, 0, 0, 0, 'normal')`,
+    )
+
+    await expect(getSkuTrend(pool, {
+      productId: 'PROD-OUT',
+      warehouseId: 'WH-SH',
+      from: '2026-06-17',
+      to: '2026-06-17',
+      today: '2026-06-17',
+      customerIds: 'CUST-1',
+      planModel: 'iso_week_linear',
+    })).rejects.toThrow('该客户未供应该产品')
+
+    const substituteTrend = await getSkuTrend(pool, {
+      productId: 'PROD-SUB',
+      warehouseId: 'WH-SH',
+      from: '2026-06-17',
+      to: '2026-06-17',
+      today: '2026-06-17',
+      customerIds: 'CUST-1',
+      planModel: 'iso_week_linear',
+    })
+    expect(substituteTrend.openingInventoryQtyTon).toBe('20.000')
+  })
+
+  it('limits omitted-product scoped trends to the scoped customers accepted products', async () => {
+    const pool = await createTestPool()
+    await pool.query(
+      `insert into products
+         (id, product_code, product_name, product_family, specification, box_conversion_rate, status)
+       values
+         ('PROD-SUB', 'P-SUB', '可见替代品', '油脂', '10kg/箱', 0.01, 'active'),
+         ('PROD-OUT', 'P-OUT', '越权产品', '油脂', '10kg/箱', 0.01, 'active')`,
+    )
+    await pool.query(
+      `insert into product_customer_bindings (id, product_id, customer_id)
+       values ('PCB-OUT-CUST-2', 'PROD-OUT', 'CUST-2')`,
+    )
+    await pool.query(
+      `insert into product_customer_substitutions
+         (id, customer_id, product_id, substitute_product_id, substitution_priority)
+       values ('PCS-TREND-SUB-ALL', 'CUST-1', 'PROD-1', 'PROD-SUB', 1)`,
+    )
+    await pool.query(
+      `insert into inventories
+         (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, status)
+       values
+         ('INV-SUB-ALL', 'WH-SH', 'PROD-SUB', 20, 20, 0, 0, 0, 'normal'),
+         ('INV-OUT-ALL', 'WH-SH', 'PROD-OUT', 999, 999, 0, 0, 0, 'normal')`,
+    )
+    await pool.query(
+      `insert into shipments
+         (id, shipment_code, product_id, quantity_ton, destination_port, target_warehouse_id,
+          expected_warehouse_date, expected_available_date, status)
+       values
+         ('SHIP-SUB-ALL', 'SHIP-SUB-ALL', 'PROD-SUB', 7, '上海', 'WH-SH', '2026-06-18', '2026-06-18', 'planned'),
+         ('SHIP-OUT-ALL', 'SHIP-OUT-ALL', 'PROD-OUT', 300, '上海', 'WH-SH', '2026-06-18', '2026-06-18', 'planned')`,
+    )
+
+    const trend = await getSkuTrend(pool, {
+      warehouseId: 'WH-SH',
+      from: '2026-06-17',
+      to: '2026-06-18',
+      today: '2026-06-17',
+      customerIds: 'CUST-1',
+      planModel: 'iso_week_linear',
+    })
+
+    expect(trend.productId).toBeNull()
+    expect(trend.openingInventoryQtyTon).toBe('70.000')
+    const inboundDay = trend.points.find((point) => point.date === '2026-06-18')
+    expect(inboundDay).toMatchObject({ inboundQtyTon: '87.000' })
+    expect(inboundDay?.inboundShipments.map((shipment) => shipment.id).sort()).toEqual([
+      'SHIP-1',
+      'SHIP-SUB-ALL',
+    ])
+    expect(inboundDay?.inboundShipments.some((shipment) => shipment.id === 'SHIP-OUT-ALL')).toBe(false)
+  })
+
   it('backs out entered shipments and shows their inbound event in fallback trends without opening snapshots', async () => {
     const pool = await createTestPool()
     await pool.query('delete from inventory_snapshots')

@@ -150,6 +150,7 @@ const DEFAULT_GUEST_USERNAME = 'guest'
 const DEFAULT_GUEST_PASSWORD = 'hwscguest111'
 const DATA_VERSION_METADATA_KEY = 'data_version'
 const BOOTSTRAP_FINGERPRINT_METADATA_KEY = 'bootstrap_fingerprint'
+const CONTRACTS_MISSING_CUSTOMER_ID_METADATA_KEY = 'contracts_missing_customer_id_ids'
 
 function svgDataUrl(svg: string): string {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
@@ -355,6 +356,23 @@ function migrateCustomerNameUniqueness(db: DatabaseSync) {
   }
 }
 
+function flagContractsMissingCustomerId(db: DatabaseSync) {
+  const rows = db
+    .prepare("select id from contracts where customer_id = '' order by id asc")
+    .all() as Array<{ id: string }>
+
+  if (rows.length === 0) {
+    db.prepare('delete from repository_metadata where key = ?').run(CONTRACTS_MISSING_CUSTOMER_ID_METADATA_KEY)
+    return
+  }
+
+  db.prepare(
+    `insert into repository_metadata(key, value)
+     values(?, ?)
+     on conflict(key) do update set value = excluded.value`,
+  ).run(CONTRACTS_MISSING_CUSTOMER_ID_METADATA_KEY, JSON.stringify(rows.map((row) => row.id)))
+}
+
 function ensureSchema(db: DatabaseSync) {
   db.exec(`
     pragma foreign_keys = on;
@@ -540,8 +558,8 @@ function ensureSchema(db: DatabaseSync) {
     db.exec("alter table contracts add column added_date text not null default ''")
   }
 
-  db.exec("delete from contracts where customer_id = ''")
-  db.prepare("update contracts set added_date = ? where added_date = ''").run(todayInputValue())
+  flagContractsMissingCustomerId(db)
+  db.prepare("update contracts set added_date = ? where added_date = '' and customer_id <> ''").run(todayInputValue())
 
   const initialPasswordRows = db
     .prepare(
@@ -1553,6 +1571,7 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
         isServiceCompanyVisibleForAccess(company.id, serviceCompanyAccess),
       ),
       contracts: masterData.contracts.filter((contract) => allowedCustomerIds.has(contract.customerId)),
+      warehouses: masterData.warehouses.filter((warehouse) => allowedCustomerIds.has(warehouse.customerId)),
     }
   }
 

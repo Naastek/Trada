@@ -148,7 +148,7 @@ export async function upsertInventory(
   options: { skipOperationLog?: boolean; assumeInventoryBucketLocked?: boolean } = {},
 ) {
   return withTransaction(pool, async (client) => {
-    const id = String(input.id || createId('INV'))
+    let id = optionalText(input.id)
     const warehouseId = String(input.warehouseId)
     const productId = String(input.productId)
     await assertWarehouseActive(client, warehouseId)
@@ -164,6 +164,11 @@ export async function upsertInventory(
     if (available < 0) {
       badRequest('可用库存不能小于 0')
     }
+    const status = String(input.status ?? 'normal')
+    if (!id && status === 'normal') {
+      id = (await findLatestInventoryForPair(client, warehouseId, productId))?.id ?? null
+    }
+    id ??= createId('INV')
     const payload = {
       id,
       warehouseId,
@@ -176,7 +181,7 @@ export async function upsertInventory(
       expiryDate: optionalText(input.expiryDate),
       balanceDate: optionalDate(input.balanceDate === undefined && input.onHandQtyTon !== undefined ? currentLocalDate() : input.balanceDate),
       updateSource: String(input.updateSource ?? 'manual'),
-      status: String(input.status ?? 'normal'),
+      status,
     }
     const snapshotId = String(input.inventorySnapshotId || createId('IS'))
     const snapshotReason = optionalText(input.snapshotReason ?? input.reason)

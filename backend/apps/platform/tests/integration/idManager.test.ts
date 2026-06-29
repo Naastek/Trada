@@ -250,7 +250,7 @@ describe('PassAuth account administration API', () => {
     )
     expect(response.body.account).not.toHaveProperty('passwordHash')
     expect(response.body.account).not.toHaveProperty('password_hash')
-    expect(repository.authenticateAccount('operator', 'initial-password')).toEqual(
+    expect(await repository.authenticateAccount('operator', 'initial-password')).toEqual(
       expect.objectContaining({ username: 'operator' }),
     )
 
@@ -261,6 +261,26 @@ describe('PassAuth account administration API', () => {
         targetAccountId: response.body.account.id,
       }),
     )
+  })
+
+  it('rejects cross-origin cookie-authenticated account mutations', async () => {
+    await createAccount('admin', { isPlatformAdmin: true })
+    const app = createApp(repository)
+    const admin = request.agent(app)
+
+    await login(admin, 'admin')
+    await admin
+      .post('/api/passauth/accounts')
+      .set('Origin', 'https://evil.example')
+      .send({
+        username: 'csrf-created-user',
+        displayName: 'CSRF Created User',
+        password: 'initial-password',
+        accountType: 'standard',
+      })
+      .expect(403)
+
+    expect(repository.getAccountByUsername('csrf-created-user')).toBeNull()
   })
 
   it('updates account display name and account type through PassAuth', async () => {

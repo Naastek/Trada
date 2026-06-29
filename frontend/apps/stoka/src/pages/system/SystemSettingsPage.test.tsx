@@ -1,7 +1,8 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyData, type AppData, type User } from '../../types'
 import { SystemSettingsPage } from './SystemSettingsPage'
 
@@ -42,11 +43,11 @@ const data: AppData = {
   ],
 }
 
-function renderSettings() {
+function renderSettings({ reload = vi.fn(async () => undefined) }: { reload?: () => Promise<void> } = {}) {
   return render(
     <SystemSettingsPage
       data={data}
-      reload={vi.fn(async () => undefined)}
+      reload={reload}
       user={user}
       onUserPreferencesChange={vi.fn()}
       theme="sage"
@@ -60,6 +61,11 @@ function renderSettings() {
 }
 
 describe('SystemSettingsPage', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
   it('groups settings into preference admin and guide sections', () => {
     const { container } = renderSettings()
 
@@ -82,5 +88,33 @@ describe('SystemSettingsPage', () => {
     expect(container.querySelector('[data-settings-section="preferences"]')).toHaveClass('settings-dashboard-group')
     expect(container.querySelector('[data-settings-section="admin"]')).toHaveClass('settings-dashboard-group')
     expect(settingsStyles).toMatch(/\.app-settings-layout--dashboard\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/s)
+  })
+
+  it('rejects blank parameter edits before PATCH and restores the prior planning value', async () => {
+    const user = userEvent.setup()
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ row: data.parameters[0] }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    const reload = vi.fn(async () => undefined)
+    const toastMessages: string[] = []
+    window.addEventListener('stoka:toast', ((event: CustomEvent<{ message: string }>) => {
+      toastMessages.push(event.detail.message)
+    }) as EventListener)
+
+    renderSettings({ reload })
+
+    const input = screen.getByLabelText('计划安全库存放大比例 当前值')
+    await user.clear(input)
+    await user.type(input, '   ')
+    await user.click(screen.getByRole('button', { name: '保存' }))
+
+    await waitFor(() => {
+      expect(fetchMock).not.toHaveBeenCalled()
+    })
+    expect(reload).not.toHaveBeenCalled()
+    expect(input).toHaveValue('120')
+    await waitFor(() => expect(toastMessages).toContain('「计划安全库存放大比例」不能为空，已保留原值'))
   })
 })

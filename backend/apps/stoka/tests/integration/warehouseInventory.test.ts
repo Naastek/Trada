@@ -433,4 +433,78 @@ describe('warehouse inventory overview', () => {
     ]))
     expect(outOfScope.body.points).toEqual([])
   })
+
+  it('filters scoped overview inventory and shipments to bound or substitute products only', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const admin = await loginAdmin(app)
+    const jessie = await login(app, 'jessie', 'hwscjessie123321@#')
+
+    await pool.query('delete from actual_pickups')
+    await pool.query('delete from shipments')
+    await pool.query('delete from inventories')
+    await pool.query('delete from customer_plans')
+    await pool.query('delete from product_customer_substitutions')
+    await pool.query('delete from product_customer_bindings')
+    await pool.query(
+      `insert into user_customer_scopes (id, user_id, customer_id)
+       values ('UCS-OVERVIEW-JESSIE', 'USER-JESSIE', 'CUST-001')
+       on conflict (user_id, customer_id) do nothing`,
+    )
+    await pool.query(
+      `update products
+       set product_family = '范围过滤系列'
+       where id in ('SKU-001', 'SKU-002')`,
+    )
+    await pool.query(
+      `insert into products (id, product_code, product_name, product_family, specification, box_weight_kg, box_conversion_rate)
+       values ('SKU-SCOPE-OUT', 'SKU-SCOPE-OUT', '越权库存 SKU', '范围过滤系列', '16kg/箱', 16, 62.5)`,
+    )
+    await pool.query(
+      `insert into product_customer_bindings (id, product_id, customer_id)
+       values
+        ('PCB-OVERVIEW-SCOPE-REQ', 'SKU-001', 'CUST-001'),
+        ('PCB-OVERVIEW-SCOPE-OTHER', 'SKU-SCOPE-OUT', 'CUST-002')`,
+    )
+    await pool.query(
+      `insert into product_customer_substitutions
+        (id, customer_id, product_id, substitute_product_id, substitution_priority)
+       values ('PCS-OVERVIEW-SCOPE-SUB', 'CUST-001', 'SKU-001', 'SKU-002', 1)`,
+    )
+
+    await admin
+      .post('/api/inventories')
+      .send({ id: 'INV-OVERVIEW-SCOPE-REQ', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 10 })
+      .expect(201)
+    await admin
+      .post('/api/inventories')
+      .send({ id: 'INV-OVERVIEW-SCOPE-SUB', warehouseId: 'WH-001', productId: 'SKU-002', onHandQtyTon: 20 })
+      .expect(201)
+    await admin
+      .post('/api/inventories')
+      .send({ id: 'INV-OVERVIEW-SCOPE-OUT', warehouseId: 'WH-001', productId: 'SKU-SCOPE-OUT', onHandQtyTon: 999 })
+      .expect(201)
+    await admin
+      .post('/api/shipments')
+      .send({
+        id: 'SHIP-OVERVIEW-SCOPE-OUT',
+        shipmentCode: 'SHIP-OVERVIEW-SCOPE-OUT',
+        productId: 'SKU-SCOPE-OUT',
+        quantityTon: 888,
+        targetWarehouseId: 'WH-001',
+        eta: '2026-06-01',
+      })
+      .expect(201)
+
+    const overview = await jessie
+      .get('/api/warehouse-inventory/overview?today=2026-06-09&horizonDays=60')
+      .expect(200)
+    const productIds = overview.body.rows.map((row: { productId: string }) => row.productId)
+
+    expect(productIds).toContain('SKU-001')
+    expect(productIds).toContain('SKU-002')
+    expect(productIds).not.toContain('SKU-SCOPE-OUT')
+    expect(overview.body.rows.reduce((sum: number, row: { currentAvailableQtyTon: string; futureInboundQtyTon: string }) =>
+      sum + Number(row.currentAvailableQtyTon) + Number(row.futureInboundQtyTon),
+    0)).toBe(30)
+  })
 })

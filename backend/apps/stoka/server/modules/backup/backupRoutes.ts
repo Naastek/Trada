@@ -1,7 +1,7 @@
 import crypto from 'node:crypto'
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { Router } from 'express'
+import { Router, type NextFunction, type Request, type Response } from 'express'
 import multer from 'multer'
 import { env } from '../../env.js'
 import { HttpError } from '../../shared/errors.js'
@@ -13,6 +13,7 @@ import { logOperation } from '../operationLog/operationLogService.js'
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 30 * 1024 * 1024 } })
 const restoreConfirmationText = '确认恢复'
+const mutatingMethods = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 
 const backupTables = [
   'products',
@@ -66,6 +67,104 @@ function safeFileName(name: string) {
 
 function canConnect(pool: Queryable): pool is Queryable & TransactionCapable {
   return typeof (pool as Partial<TransactionCapable>).connect === 'function'
+}
+
+function isRestoreRoute(request: Request) {
+  return request.method === 'POST' && /^\/api\/backups\/[^/]+\/restore$/.test(request.path)
+}
+
+async function hasRunningRestore(pool: Queryable) {
+  const result = await pool.query("select 1 from restore_jobs where status = 'running' limit 1")
+  return (result.rowCount ?? result.rows.length) > 0
+}
+
+async function assertNoRestoreInProgress(pool: Queryable) {
+  if (await hasRunningRestore(pool)) {
+    throw new HttpError(503, '系统正在恢复备份，请稍后再试')
+  }
+}
+
+let inProcessRestoreLockHeld = false
+
+function isUnsupportedAdvisoryLockError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : ''
+  return message.includes('pg_try_advisory_xact_lock') || message.includes('hashtext')
+}
+
+function restoreLockAcquired(value: unknown) {
+  return value === true || value === 'true' || value === 't'
+}
+
+async function withInProcessRestoreLock<T>(work: () => Promise<T>) {
+  if (inProcessRestoreLockHeld) {
+    throw new HttpError(503, '系统正在恢复备份，请稍后再试')
+  }
+  inProcessRestoreLockHeld = true
+  try {
+    return await work()
+  } finally {
+    inProcessRestoreLockHeld = false
+  }
+}
+
+async function withRestoreRunLock<T>(pool: Queryable, work: () => Promise<T>) {
+  if (!canConnect(pool)) {
+    return withInProcessRestoreLock(work)
+  }
+
+  const client = await pool.connect()
+  let transactionStarted = false
+  let releaseClient = true
+  try {
+    await client.query('begin')
+    transactionStarted = true
+    try {
+      const lock = await client.query<{ acquired: unknown }>(
+        "select pg_try_advisory_xact_lock(hashtext('stoka_restore'), hashtext('run')) as acquired",
+      )
+      if (!restoreLockAcquired(lock.rows[0]?.acquired)) {
+        throw new HttpError(503, '系统正在恢复备份，请稍后再试')
+      }
+    } catch (error) {
+      if (!isUnsupportedAdvisoryLockError(error)) {
+        throw error
+      }
+      await client.query('rollback').catch(() => undefined)
+      transactionStarted = false
+      client.release()
+      releaseClient = false
+      return await withInProcessRestoreLock(work)
+    }
+
+    const result = await work()
+    await client.query('commit')
+    transactionStarted = false
+    return result
+  } catch (error) {
+    if (transactionStarted) {
+      await client.query('rollback').catch(() => undefined)
+    }
+    throw error
+  } finally {
+    if (releaseClient) {
+      client.release()
+    }
+  }
+}
+
+export function rejectMutatingRoutesDuringRestore() {
+  return async (request: Request, _response: Response, next: NextFunction) => {
+    try {
+      if (!mutatingMethods.has(request.method) || isRestoreRoute(request)) {
+        next()
+        return
+      }
+      await assertNoRestoreInProgress(request.pool)
+      next()
+    } catch (error) {
+      next(error)
+    }
+  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -255,67 +354,97 @@ async function createBackup(pool: Queryable, userId: string | undefined, backupT
 }
 
 async function readBackup(pool: Queryable, id: string): Promise<BackupPayload> {
-  const result = await pool.query<{ file_path: string }>('select file_path from backup_files where id = $1', [id])
+  const result = await pool.query<{ file_path: string; checksum: string | null }>(
+    'select file_path, checksum from backup_files where id = $1',
+    [id],
+  )
   const row = result.rows[0]
   if (!row) {
     throw new HttpError(404, '备份文件不存在')
   }
   const body = await readFile(row.file_path, 'utf8')
+  const checksum = crypto.createHash('sha256').update(body).digest('hex')
+  if (!row.checksum || checksum !== row.checksum) {
+    throw new HttpError(400, '备份文件校验失败，请重新导入或选择其他备份')
+  }
   return parseBackupPayload(body)
 }
 
 async function restoreBackup(pool: Queryable, backupId: string, userId: string | undefined) {
   const payload = await readBackup(pool, backupId)
-  const preRestore = await createBackup(pool, userId, 'pre_restore')
-  const jobId = createId('RESTORE')
-
-  await withTransaction(pool, async (client) => {
-    const columnsByTable = await readBackupTableColumns(client)
-    await client.query(
+  return withRestoreRunLock(pool, async () => {
+    await assertNoRestoreInProgress(pool)
+    const jobId = createId('RESTORE')
+    await pool.query(
       `insert into restore_jobs
-        (id, backup_file_id, status, requested_by, pre_restore_backup_file_id, started_at, message)
-       values ($1, $2, 'running', $3, $4, now(), '恢复中')`,
-      [jobId, backupId, userId ?? null, preRestore.id],
+        (id, backup_file_id, status, requested_by, started_at, message)
+       values ($1, $2, 'running', $3, now(), '恢复中')`,
+      [jobId, backupId, userId ?? null],
     )
-    for (const table of [...backupTables].reverse()) {
-      await client.query(`delete from ${table}`)
-    }
-    for (const table of backupTables) {
-      const rows = payload.tables[table] ?? []
-      for (const row of rows) {
-        const normalizedRow = normalizeBackupRow(table, row)
-        if (!normalizedRow) continue
-        const tableColumns = columnsByTable.get(table) ?? new Set<string>()
-        const columns = Object.keys(normalizedRow).filter((column) => tableColumns.has(column))
-        if (columns.length === 0) continue
-        const placeholders = columns.map((_, index) => `$${index + 1}`).join(', ')
-        await client.query(
-          `insert into ${table} (${columns.map(quoteIdentifier).join(', ')}) values (${placeholders})`,
-          columns.map((column) => restoreColumnValue(table, column, normalizedRow[column])),
-        )
-      }
-    }
-    await client.query(
-      `update restore_jobs set status = 'completed', completed_at = now(), message = '恢复完成' where id = $1`,
-      [jobId],
-    )
-  })
 
-  await logOperation(pool, {
-    userId,
-    actionType: 'restore',
-    objectType: 'backup',
-    objectId: backupId,
-    newValue: { restoreJobId: jobId, preRestoreBackupFileId: preRestore.id },
+    let preRestore: Awaited<ReturnType<typeof createBackup>> | null = null
+    try {
+      preRestore = await createBackup(pool, userId, 'pre_restore')
+      await pool.query(
+        `update restore_jobs
+         set pre_restore_backup_file_id = $2
+         where id = $1`,
+        [jobId, preRestore.id],
+      )
+
+      await withTransaction(pool, async (client) => {
+        const columnsByTable = await readBackupTableColumns(client)
+        for (const table of [...backupTables].reverse()) {
+          await client.query(`delete from ${table}`)
+        }
+        for (const table of backupTables) {
+          const rows = payload.tables[table] ?? []
+          for (const row of rows) {
+            const normalizedRow = normalizeBackupRow(table, row)
+            if (!normalizedRow) continue
+            const tableColumns = columnsByTable.get(table) ?? new Set<string>()
+            const columns = Object.keys(normalizedRow).filter((column) => tableColumns.has(column))
+            if (columns.length === 0) continue
+            const placeholders = columns.map((_, index) => `$${index + 1}`).join(', ')
+            await client.query(
+              `insert into ${table} (${columns.map(quoteIdentifier).join(', ')}) values (${placeholders})`,
+              columns.map((column) => restoreColumnValue(table, column, normalizedRow[column])),
+            )
+          }
+        }
+      })
+
+      await pool.query(
+        `update restore_jobs set status = 'completed', completed_at = now(), message = '恢复完成' where id = $1`,
+        [jobId],
+      )
+    } catch (error) {
+      await pool.query(
+        `update restore_jobs set status = 'failed', completed_at = now(), message = $2 where id = $1`,
+        [jobId, error instanceof Error ? error.message : '恢复失败'],
+      )
+      throw error
+    }
+    if (!preRestore) {
+      throw new HttpError(500, '恢复前备份创建失败')
+    }
+
+    await logOperation(pool, {
+      userId,
+      actionType: 'restore',
+      objectType: 'backup',
+      objectId: backupId,
+      newValue: { restoreJobId: jobId, preRestoreBackupFileId: preRestore.id },
+    })
+    const calculation = await runCalculation(pool, { userId: userId ?? null })
+    return {
+      id: jobId,
+      backupFileId: backupId,
+      preRestoreBackupFileId: preRestore.id,
+      calculationRunId: calculation.calculationRunId,
+      status: 'completed',
+    }
   })
-  const calculation = await runCalculation(pool, { userId: userId ?? null })
-  return {
-    id: jobId,
-    backupFileId: backupId,
-    preRestoreBackupFileId: preRestore.id,
-    calculationRunId: calculation.calculationRunId,
-    status: 'completed',
-  }
 }
 
 export function createBackupRoutes() {

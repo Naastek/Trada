@@ -7,6 +7,7 @@ const originalSessionCookieName = process.env.SESSION_COOKIE_NAME
 const originalSessionCookiePath = process.env.SESSION_COOKIE_PATH
 const originalSessionSecret = process.env.SESSION_SECRET
 const originalAuthBridgeSecret = process.env.AUTH_BRIDGE_SECRET
+const originalInternalToken = process.env.TRADA_INTERNAL_TOKEN
 const originalNodeEnv = process.env.NODE_ENV
 
 afterEach(() => {
@@ -39,6 +40,11 @@ afterEach(() => {
     delete process.env.AUTH_BRIDGE_SECRET
   } else {
     process.env.AUTH_BRIDGE_SECRET = originalAuthBridgeSecret
+  }
+  if (originalInternalToken === undefined) {
+    delete process.env.TRADA_INTERNAL_TOKEN
+  } else {
+    process.env.TRADA_INTERNAL_TOKEN = originalInternalToken
   }
   if (originalNodeEnv === undefined) {
     delete process.env.NODE_ENV
@@ -116,5 +122,23 @@ describe('env', () => {
     delete process.env.AUTH_BRIDGE_SECRET
 
     await expect(import('../../server/env')).rejects.toThrow(/AUTH_BRIDGE_SECRET/)
+  })
+
+  it('requires secure proxy-safe cookies in production', async () => {
+    vi.resetModules()
+    process.env.NODE_ENV = 'production'
+    process.env.SESSION_SECRET = 'production-session-secret'
+    process.env.AUTH_BRIDGE_SECRET = 'production-bridge-secret'
+    process.env.TRADA_INTERNAL_TOKEN = 'production-internal-token'
+    process.env.SESSION_COOKIE_SECURE = 'false'
+    process.env.TRUST_PROXY = 'true'
+
+    await expect(import('../../server/env')).rejects.toThrow(/SESSION_COOKIE_SECURE/)
+
+    vi.resetModules()
+    process.env.SESSION_COOKIE_SECURE = 'true'
+    process.env.TRUST_PROXY = 'false'
+
+    await expect(import('../../server/env')).rejects.toThrow(/TRUST_PROXY/)
   })
 })
