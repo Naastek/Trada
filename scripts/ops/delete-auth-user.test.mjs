@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -40,6 +41,10 @@ async function withTempSqlite(name, setup, assertions) {
 
 function scalar(db, sql, params = []) {
   return db.prepare(sql).get(...params).value
+}
+
+function shellSingleQuote(value) {
+  return `'${value.replaceAll("'", "'\\''")}'`
 }
 
 test('purges PassAuth account records while retaining pseudonymized audit rows', async () => {
@@ -442,15 +447,85 @@ test('backs up SQLite databases without requiring the sqlite3 CLI', async () => 
 
 test('deploy production units force production env and secure FormDesk cookies', async () => {
   const script = await readFile(new URL('./deploy-production.sh', import.meta.url), 'utf8')
+  const passauthPreflight = await readFile(new URL('./passauth-production-preflight.mjs', import.meta.url), 'utf8')
   const passauthUnit = script.match(/sudo tee \/etc\/systemd\/system\/passauth\.service[\s\S]*?\nPASSAUTH_UNIT/)?.[0] ?? ''
   const formdeskUnit = script.match(/sudo tee \/etc\/systemd\/system\/formdesk\.service[\s\S]*?\nFORMDESK_UNIT/)?.[0] ?? ''
 
   assert.match(passauthUnit, /Environment=NODE_ENV=production/)
   assert.match(script, /preflight_passauth_production_env/)
-  assert.match(script, /PLATFORM_SESSION_COOKIE_SECURE/)
+  assert.match(script, /node scripts\/ops\/passauth-production-preflight\.mjs/)
+  assert.match(passauthPreflight, /PLATFORM_SESSION_COOKIE_SECURE/)
   assert.match(formdeskUnit, /Environment=SESSION_COOKIE_SECURE=true/)
   assert.doesNotMatch(formdeskUnit, /Environment=SESSION_COOKIE_SECURE=false/)
   assert.match(script, /FormDesk login smoke test/)
+})
+
+test('deploy production PassAuth preflight keeps the ESM import out of fragile SSH inline quoting', async () => {
+  const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-deploy-preflight-'))
+  const binDir = path.join(tmpdir, 'bin')
+  const capturePath = path.join(tmpdir, 'ssh-command.txt')
+  const keyPath = path.join(tmpdir, 'deploy.pem')
+  const nginxPath = path.join(tmpdir, 'nginx.conf')
+
+  try {
+    await mkdir(binDir)
+    await writeFile(keyPath, 'test deploy key\n')
+    await writeFile(nginxPath, 'server {}\n')
+    await writeFile(path.join(binDir, 'rsync'), '#!/usr/bin/env bash\nexit 0\n')
+    await writeFile(
+      path.join(binDir, 'ssh'),
+      `#!/usr/bin/env bash\nfor arg in "$@"; do printf '%s\\0' "$arg"; done > ${shellSingleQuote(capturePath)}\n`,
+    )
+    await chmod(path.join(binDir, 'rsync'), 0o755)
+    await chmod(path.join(binDir, 'ssh'), 0o755)
+
+    execFileSync('bash', ['scripts/ops/deploy-production.sh'], {
+      cwd: process.cwd(),
+      env: {
+        ...process.env,
+        PATH: `${binDir}:${process.env.PATH ?? ''}`,
+        TRADA_SKIP_DEPLOY: '',
+        TRADA_DEPLOY_ENV_FILE: path.join(tmpdir, 'missing.env'),
+        TRADA_DEPLOY_SSH_KEY: keyPath,
+        TRADA_DEPLOY_REMOTE: 'deploy@example.invalid',
+        TRADA_DEPLOY_REMOTE_ROOT: '/opt/trada',
+        TRADA_DEPLOY_SSH_PORT: '22',
+        TRADA_DEPLOY_NGINX_CONFIG: nginxPath,
+        TRADA_PASSAUTH_WEB_ROOT: '/var/www/passauth',
+        TRADA_SELECTOR_WEB_ROOT: '/var/www/trada',
+        TRADA_FORMDESK_WEB_ROOT: '/var/www/formdesk',
+        TRADA_SEAL_WEB_ROOT: '/var/www/seal',
+        TRADA_PASSAUTH_ENV_FILE: '/etc/passauth/passauth.env',
+        TRADA_PASSAUTH_DATA_DIR: '/var/lib/passauth',
+        TRADA_FORMDESK_SQLITE_PATH: '/var/lib/formdesk/formdesk.sqlite',
+        TRADA_FORMDESK_AUTH_BRIDGE_ENV_FILE: '/etc/formdesk/auth-bridge.env',
+        TRADA_FORMDESK_DATA_DIR: '/var/lib/formdesk',
+        TRADA_SEAL_SQLITE_PATH: '/var/lib/seal/seal.sqlite',
+        TRADA_SEAL_STORAGE_DIR: '/var/lib/seal/uploads',
+        TRADA_SEAL_AUTH_BRIDGE_ENV_FILE: '/etc/seal/auth-bridge.env',
+        TRADA_NGINX_SITE: '/etc/nginx/sites-available/trada',
+      },
+      stdio: 'pipe',
+    })
+
+    const sshArgs = (await readFile(capturePath)).toString('utf8').split('\0').filter(Boolean)
+    assert.equal(sshArgs.length, 6)
+    const sshCommand = sshArgs.at(-1) ?? ''
+    assert.doesNotMatch(
+      sshCommand,
+      /from \.\/backend\/apps\/platform\/dist-server\/server\/env\.js/,
+      'local shell parsing must not strip quotes around the PassAuth ESM import path',
+    )
+    assert.doesNotMatch(sshCommand, /node --input-type=module <<NODE/)
+    assert.match(sshCommand, /node scripts\/ops\/passauth-production-preflight\.mjs/)
+
+    execFileSync(process.execPath, ['--check', 'scripts/ops/passauth-production-preflight.mjs'], {
+      cwd: process.cwd(),
+      stdio: 'pipe',
+    })
+  } finally {
+    await rm(tmpdir, { recursive: true, force: true })
+  }
 })
 
 async function withCutoverDatabases(assertions) {

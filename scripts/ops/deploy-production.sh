@@ -155,32 +155,22 @@ WantedBy=multi-user.target
 PASSAUTH_UNIT
 preflight_passauth_production_env() {
   sudo bash -c 'set -euo pipefail
-env_file="\$1"
-remote_root="\$2"
-if [ ! -r "\$env_file" ]; then
-  echo "PassAuth production env file is not readable: \$env_file" >&2
+env_file=\"\$1\"
+remote_root=\"\$2\"
+if [ ! -r \"\$env_file\" ]; then
+  echo \"PassAuth production env file is not readable: \$env_file\" >&2
   exit 1
 fi
 set -a
-source "\$env_file"
+source \"\$env_file\"
 set +a
-if [ "\${NODE_ENV:-production}" != "production" ]; then
-  echo "PassAuth production env file must omit NODE_ENV or set NODE_ENV=production" >&2
+if [ \"\${NODE_ENV:-production}\" != \"production\" ]; then
+  echo \"PassAuth production env file must omit NODE_ENV or set NODE_ENV=production\" >&2
   exit 1
 fi
 export NODE_ENV=production
-cd "\$remote_root"
-node --input-type=module <<NODE
-import { loadPlatformConfig } from "./backend/apps/platform/dist-server/server/env.js";
-
-const config = loadPlatformConfig(process.env, process.cwd());
-if (!config.secureSessionCookie) {
-  throw new Error("PassAuth production preflight failed: PLATFORM_SESSION_COOKIE_SECURE must be true or omitted");
-}
-if (config.trustProxy === false) {
-  throw new Error("PassAuth production preflight failed: PLATFORM_TRUST_PROXY must trust the TLS reverse proxy");
-}
-NODE
+cd \"\$remote_root\"
+node scripts/ops/passauth-production-preflight.mjs
 ' bash '$passauth_env_file' '$remote_root'
 }
 preflight_passauth_production_env
