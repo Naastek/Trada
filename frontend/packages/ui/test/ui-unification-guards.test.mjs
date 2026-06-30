@@ -1,0 +1,185 @@
+import assert from 'node:assert/strict'
+import { readdir, readFile } from 'node:fs/promises'
+import test from 'node:test'
+
+const repoRoot = new URL('../../../../', import.meta.url)
+const appSourceRoot = new URL('frontend/apps/', repoRoot)
+const sharedShellCssUrl = new URL('../src/styles/shell.css', import.meta.url)
+
+const shellSelectors = [
+  '.brand-block',
+  '.mobile-header',
+  '.sidebar-footer',
+  '.app-shell--sidebar-collapsed',
+]
+
+const allowedExistingShellSelectorDefinitions = new Map([
+  ['frontend/apps/seal/src/App.css:.brand-block', 1],
+  ['frontend/apps/seal/src/App.css:.sidebar-footer', 1],
+  ['frontend/apps/stoka/src/styles/trada-redesign.css:.mobile-header', 1],
+  ['frontend/apps/stoka/src/styles/trada-redesign.css:.sidebar-footer', 1],
+])
+
+const migratedDialogRootClasses = [
+  'unrecognized-info-dialog',
+  'draft-leave-dialog',
+  'role-label-dialog',
+  'create-account-dialog',
+]
+
+async function collectFiles(dirUrl, predicate) {
+  const entries = await readdir(dirUrl, { withFileTypes: true })
+  const files = await Promise.all(
+    entries.map((entry) => {
+      const entryUrl = new URL(entry.isDirectory() ? `${entry.name}/` : entry.name, dirUrl)
+      if (entry.isDirectory()) return collectFiles(entryUrl, predicate)
+      if (entry.isFile() && predicate(entry.name)) return [entryUrl]
+      return []
+    }),
+  )
+  return files.flat()
+}
+
+function repoPath(fileUrl) {
+  return fileUrl.pathname.replace(repoRoot.pathname, '')
+}
+
+function stripCssComments(source) {
+  return source.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, ''))
+}
+
+function countOccurrences(source, value) {
+  return source.split(value).length - 1
+}
+
+function collectTopLevelSelectorDefinitions(source, selectors) {
+  const matches = []
+  const wanted = new Set(selectors)
+  const lines = stripCssComments(source).split('\n')
+  let depth = 0
+  let pendingSelector = ''
+  let pendingLine = 0
+
+  for (const [index, line] of lines.entries()) {
+    const lineNumber = index + 1
+    const trimmed = line.trim()
+
+    if (depth === 0 && trimmed && !trimmed.startsWith('}')) {
+      if (!pendingSelector) pendingLine = lineNumber
+
+      const openIndex = line.indexOf('{')
+      if (openIndex >= 0) {
+        const prelude = `${pendingSelector} ${line.slice(0, openIndex).trim()}`.trim()
+        if (prelude && !prelude.startsWith('@')) {
+          for (const selector of prelude.split(',').map((part) => part.trim())) {
+            if (wanted.has(selector)) {
+              matches.push({ selector, line: pendingLine })
+            }
+          }
+        }
+        pendingSelector = ''
+      } else {
+        pendingSelector = `${pendingSelector} ${trimmed}`.trim()
+      }
+    }
+
+    depth += countOccurrences(line, '{') - countOccurrences(line, '}')
+    if (depth < 0) depth = 0
+  }
+
+  return matches
+}
+
+function formatList(items) {
+  return items.length > 0 ? `\n${items.join('\n')}` : ''
+}
+
+test('apps do not define a local Page component that shadows @trada/ui/surfaces', async () => {
+  const files = await collectFiles(
+    appSourceRoot,
+    (name) => /\.(ts|tsx)$/.test(name) && !/\.(test|spec)\./.test(name) && !/\.d\.ts$/.test(name),
+  )
+  const pageDefinitionPatterns = [
+    /\bexport\s+(?:default\s+)?function\s+Page\s*\(/,
+    /(?<![\w$])function\s+Page\s*\(/,
+    /\b(?:export\s+)?const\s+Page\b\s*(?::[^=]+)?=/,
+  ]
+  const violations = []
+
+  for (const fileUrl of files) {
+    const source = await readFile(fileUrl, 'utf8')
+    if (pageDefinitionPatterns.some((pattern) => pattern.test(source))) {
+      violations.push(repoPath(fileUrl))
+    }
+  }
+
+  assert.deepEqual(
+    violations,
+    [],
+    `App source must import/re-export shared Page instead of defining a local Page component:${formatList(violations)}`,
+  )
+})
+
+test('shared shell selectors stay owned by @trada/ui/styles/shell.css', async () => {
+  const sharedSource = await readFile(sharedShellCssUrl, 'utf8')
+  const sharedDefinitions = collectTopLevelSelectorDefinitions(sharedSource, shellSelectors)
+  const missingSharedSelectors = shellSelectors.filter(
+    (selector) => !sharedDefinitions.some((definition) => definition.selector === selector),
+  )
+
+  assert.deepEqual(
+    missingSharedSelectors,
+    [],
+    `Shared shell.css must define the consolidated shell selectors:${formatList(missingSharedSelectors)}`,
+  )
+
+  const cssFiles = await collectFiles(appSourceRoot, (name) => /\.css$/.test(name))
+  const seenAllowedDefinitions = new Map()
+  const violations = []
+
+  for (const fileUrl of cssFiles) {
+    const source = await readFile(fileUrl, 'utf8')
+    for (const definition of collectTopLevelSelectorDefinitions(source, shellSelectors)) {
+      const path = repoPath(fileUrl)
+      const key = `${path}:${definition.selector}`
+      const allowedCount = allowedExistingShellSelectorDefinitions.get(key) ?? 0
+      const seenCount = (seenAllowedDefinitions.get(key) ?? 0) + 1
+      seenAllowedDefinitions.set(key, seenCount)
+      if (seenCount <= allowedCount) continue
+      violations.push(`${path}:${definition.line} ${definition.selector}`)
+    }
+  }
+
+  assert.deepEqual(
+    violations,
+    [],
+    `App CSS must not add top-level definitions for shell selectors owned by shared shell.css:${formatList(violations)}`,
+  )
+})
+
+test('migrated simple dialog root classes are only applied to shared Modal', async () => {
+  const files = await collectFiles(
+    appSourceRoot,
+    (name) => /\.tsx$/.test(name) && !/\.(test|spec)\./.test(name),
+  )
+  const classAttributePattern = /<([A-Za-z][\w.]*)\b[^<>]*\bclassName=\{?["'`]([^"'`}]*)["'`]\}?/g
+  const forbiddenClasses = new Set(migratedDialogRootClasses)
+  const violations = []
+
+  for (const fileUrl of files) {
+    const source = await readFile(fileUrl, 'utf8')
+    for (const match of source.matchAll(classAttributePattern)) {
+      const [, tagName, className] = match
+      const classes = className.split(/\s+/).filter(Boolean)
+      const matchedClass = classes.find((classNamePart) => forbiddenClasses.has(classNamePart))
+      if (!matchedClass || tagName === 'Modal') continue
+      violations.push(`${repoPath(fileUrl)} uses ${matchedClass} on <${tagName}>`)
+    }
+  }
+
+  assert.deepEqual(
+    violations,
+    [],
+    `Migrated simple dialog root classes must stay on shared Modal instances only:${formatList(violations)}`,
+  )
+})
