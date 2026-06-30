@@ -117,6 +117,8 @@ npm run db:seed
 1. **页头单一来源**：标题/描述只走 `@trada/ui/surfaces` `Page`，默认紧凑（标题 `sr-only`、无装饰描述）；禁止手写 `className="workspace-header"` + `<h1>` 或本地覆盖共享 `Page`。
 2. **AppHeader/PageHeader 标题和描述必须有统一 source of truth**；业务例外用显式 prop 声明并在 `UI_UNIFICATION_STRATEGY.md` 例外登记。
 3. **涉及统一 UI（页头/AppShell/侧栏/移动菜单/Modal/状态/权限）的修改必须检查全部 4 个应用**；改共享组件时同步迁移所有调用方并补测试。
+   - 通用确认/编辑弹窗一律走 `@trada/ui/surfaces` `Modal`（业务专用抽屉如 Seal PDF 工作区、FormDesk 文档预览除外，不得误迁移）。加载/空/错误/成功/无权限走 `@trada/ui/states`（`LoadingState`/`EmptyState`/`ErrorState`/`SuccessState`/`PermissionGate`；前端显隐不替代后端鉴权）。
+   - **z-index 阶梯不可破坏**：`mobile-header(120) < modal(1000) < popover(2147483000)`，token 唯一定义在 `@trada/ui/styles/foundation.css`（`--trada-z-modal` / `--trada-z-popover`），`.modal-backdrop` 用 token 而非硬编码。护栏 `ui-unification-guards.test.mjs`。
 4. **新增后端能力必须判断是否需要前端入口**；不需要的标注豁免原因（internal / system job / admin only / service-to-service / deprecated / future / feature flag / permission gated）。
 5. 新增 **required field** 检查前端表单字段；新增 **workflow action** 检查 CTA 和成功/失败反馈；新增 **permission** 检查前端显隐/禁用/说明（后端独立鉴权）；新增 **error code** 检查用户友好提示；新增 **async job** 检查状态/进度/失败重试。
 6. 判定某能力前端「缺失」前，必须 grep 到前端**实际实现**确认，避免大文件浅读把已有入口误判成缺失。

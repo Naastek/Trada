@@ -4,6 +4,23 @@
 > 最后更新：2026-06-30
 > 依据：[UI_AUDIT_REPORT.md](../ui/UI_AUDIT_REPORT.md)、[STOKA_HEADER_DESCRIPTION_RCA.md](../ui/STOKA_HEADER_DESCRIPTION_RCA.md)、[UI_UNIFICATION_STRATEGY.md](../ui/UI_UNIFICATION_STRATEGY.md)、[BACKEND_FRONTEND_COVERAGE_AUDIT.md](../product/BACKEND_FRONTEND_COVERAGE_AUDIT.md)
 
+## 交付状态（CX2–CX10 已上线，2026-06-30 更新）
+
+下表任务已完成并提交到生产分支 `codex/trada-deep-optimization-deploy`（commit==自动部署）：
+
+| 任务 | 内容 | Commit | 状态 |
+|---|---|---|---|
+| CX2 | 页头单一来源 + 四应用迁移 | `5190c17a` | ✅ |
+| CX3 | 壳层 CSS 上移 `@trada/ui/styles/shell.css` | `efd46d92` | ✅ |
+| CX4 | 简单 Modal 统一（FormDesk/Seal/Platform） | `c65e6efa` | ✅ |
+| CX7a | 共享状态组件 + PermissionGate | `4f1ca249` | ✅ |
+| CX7b | Stoka 补货队列 owner/status 处置入口 | `0f974a75` | ✅ |
+| CX8 | 回归护栏 | `0f8ae98a` | ✅ |
+| CX9 | 工程验证（基线 lint/test/build 全绿） | — | ✅ |
+| CX10 | Modal z-index 阶梯修复 | `ccca6192` | ✅ |
+
+**仍待办（Phase 6 收尾）**：表单基元统一（formdesk/platform/seal 仍有裸控件，见 §CX7 第 3 点，部分完成）；**共享 AppShell 容器抽取**（最高风险，按应用单独迁移/验证/部署，见 [UI_UNIFICATION_STRATEGY.md](../ui/UI_UNIFICATION_STRATEGY.md) §8.7）。核验见 [POST_CX_UI_VISUAL_VERIFICATION.md](../ui/POST_CX_UI_VISUAL_VERIFICATION.md)，执行记录见 [FINAL_UI_UNIFICATION_EXECUTION_LEDGER.md](../ui/FINAL_UI_UNIFICATION_EXECUTION_LEDGER.md)。
+
 ## 总览与校准
 
 总控已完成只读审计 + 复核（等价于原计划 Agent 1/5/6 的产出，并纠正了 FormDesk/Seal/Platform 覆盖类假阳性）。因此本任务包**重心是 UI 统一化**（高价值、真问题），覆盖类实现已大幅收敛为少量 P2/P3。

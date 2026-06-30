@@ -5,6 +5,9 @@
 ## UI 统一化回归
 - [ ] 跨应用页头一致性测试通过：四应用页头均由共享 `Page` 渲染，默认标题 `sr-only`、无装饰描述。
 - [ ] 护栏测试通过：`frontend/apps/*/src` 未新增手写 `workspace-header`/`.sidebar`/`.nav-item`/`primary-button`/`form-grid` 等壳层或控件 class。
+- [ ] z-index 阶梯护栏通过：`mobile-header(120) < modal(1000) < popover(2147483000)`；`.modal-backdrop` 用 `var(--trada-z-modal)`（`ui-unification-guards.test.mjs`）。
+- [ ] 通用弹窗走共享 `Modal`；加载/空/错误/成功/无权限走 `@trada/ui/states`（含 `PermissionGate`，前端显隐不替代后端鉴权）。
+- [ ] 迁移弹窗根类（`unrecognized-info-dialog`/`draft-leave-dialog`/`role-label-dialog`/`create-account-dialog`）只挂共享 `<Modal>`；Seal PDF 工作区、FormDesk 文档预览等业务专用面板未被误迁移。
 - [ ] 改共享组件（`@trada/ui/*`）后，所有调用方应用展示/交互/权限一致（手动或快照核对四应用）。
 - [ ] 四应用 `build` + 各自 `test:run` 通过。
 

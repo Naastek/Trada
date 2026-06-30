@@ -203,6 +203,7 @@ Stoka 标准业务表格统一使用 `frontend/apps/stoka/src/components/TableSy
   - `@trada/ui/layout`：`Stack`（`compact`）、`PageActions`、`RowActions`、`TableActions`、`ChipList` / `Chip`。
   - `@trada/ui/surfaces`：`Page`（**所有应用页头的唯一来源**，见下「页头单一来源与显示规则」）、`Panel` / `CollapsiblePanel`、`Modal` / `ModalActions`（通用确认/编辑弹窗一律走共享 `Modal`，禁止手写 dialog；业务专用抽屉如 Seal PDF 工作区除外）。
   - `@trada/ui/shell`：`AppSwitchMenu`（软件切换菜单）、`SidebarCollapseButton`（统一侧栏折叠按钮）、`ThemeChoiceGroup`（账号级主题切换）、`PermissionDebugFloatingNotice`（模拟账号提示条）。
+  - `@trada/ui/states`：`LoadingState` / `EmptyState` / `ErrorState` / `SuccessState`（加载/空/错误/成功统一状态表达）、`PermissionGate`（`allowed` + `fallback`，统一权限显隐；前端隐藏不替代后端鉴权）。
   - `@trada/ui/authScreens`：`PassAuthRedirectScreen` / `AccessDeniedScreen`。
   - `@trada/ui/choiceSelect`、`@trada/ui/motion`、`@trada/ui/theme`、`@trada/ui/appSwitch`：既有共享实现。
   - 基础 CSS：`@trada/ui/styles.css`（聚合 `styles/foundation.css` 设计 token/主题/控件/字段/登录、`styles/components.css` 面板/表单/弹窗/主题切换/文字动作、`styles/shell.css` 侧栏/导航/软件切换/移动菜单/模拟提示）。各应用入口先引入 `@trada/ui/motion.css`，再 `@import '@trada/ui/styles.css'`，最后叠加本应用样式。
@@ -218,6 +219,25 @@ Stoka 标准业务表格统一使用 `frontend/apps/stoka/src/components/TableSy
 - 业务例外必须显式声明：确需可见标题/描述的页面用显式 prop（`showTitle` / 传入 `description`）声明，并在 [UI_UNIFICATION_STRATEGY.md](UI_UNIFICATION_STRATEGY.md) 的「例外登记」登记，不得各写各的 JSX。
 - 为什么有这条规则：历史上「Stoka 移除页头标题/描述」的改动落在 Stoka 私有的 `Page` 覆盖里，而 FormDesk/Seal/PassAuth 各自硬编码页头，结构上无法同步，导致只有 Stoka 生效（根因见 [STOKA_HEADER_DESCRIPTION_RCA.md](STOKA_HEADER_DESCRIPTION_RCA.md)）。
 - 防回归：跨应用页头一致性测试 + 护栏测试（禁止 `frontend/apps/*/src` 新增内联页头 class）。涉及页头/AppShell/侧栏/Modal/状态/权限的统一 UI 改动，必须检查全部 4 个应用（见 [PR_REVIEW_CHECKLIST.md](../checklists/PR_REVIEW_CHECKLIST.md)）。
+
+### z-index 叠放阶梯（硬规则）
+
+叠放层级 token 唯一定义在 `@trada/ui/styles/foundation.css`，任何应用不得另立硬编码：
+
+```css
+:root {
+  --trada-z-modal: 1000;        /* Modal/Drawer 遮罩与面板 */
+  --trada-z-popover: 2147483000; /* ChoiceSelect / 表格筛选等 portal 浮层 */
+}
+/* mobile header 固定为 z-index: 120（shell.css） */
+```
+
+阶梯：**`mobile-header(120) < modal(1000) < popover(2147483000)`**。
+
+- Modal 必须盖住移动端固定页头，所以 modal > 120。
+- Modal 内部打开的 dropdown/popover（ChoiceSelect、表格筛选）必须盖住 modal，所以 modal < popover。
+- `.modal-backdrop` 必须使用 `var(--trada-z-modal)`，禁止写死数值。
+- 护栏：`frontend/packages/ui/test/ui-unification-guards.test.mjs` 锁定该阶梯（CX10）。
 
 ### 控件与导入流程
 

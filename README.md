@@ -19,6 +19,7 @@ Trada 是 FormDesk、Stoka、Seal 和 PassAuth 共享 platform/auth host 的统�
 - `docs/user/stoka-user-guide.md`：Stoka 面向使用者的操作说明书。
 - `docs/ui/trada-ui-design-system.md`：PassAuth、FormDesk、Stoka、Seal 和未来新软件的统一 UI 设计规范与接入规范。
 - `docs/ui/UI_AUDIT_REPORT.md`、`docs/ui/STOKA_HEADER_DESCRIPTION_RCA.md`、`docs/ui/UI_UNIFICATION_STRATEGY.md`：UI 一致性审计、页头单一来源 RCA 与统一化策略。
+- `docs/ui/POST_CX_UI_VISUAL_VERIFICATION.md`、`docs/ui/FINAL_UI_UNIFICATION_EXECUTION_LEDGER.md`：CX2–CX10 上线后核验与本轮 UI 统一执行记录（任务/commit/部署/风险/回滚）。
 - `docs/product/BACKEND_FRONTEND_COVERAGE_AUDIT.md`、`docs/product/BACKEND_FRONTEND_COVERAGE_STRATEGY.md`：后端能力→前端入口覆盖审计与治理策略。
 - `docs/checklists/`：PR Review、Regression、API→UI Coverage 检查清单。
 - `docs/codex/CODEX_UI_AND_FRONTEND_COVERAGE_AGENT_TASKS.md`：UI 统一化与覆盖类工程任务的 Codex 分发任务包。

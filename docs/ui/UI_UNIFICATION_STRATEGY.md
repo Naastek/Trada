@@ -67,12 +67,16 @@
 
 ## 8. 实施顺序（先低风险高价值，逐步深入）
 
-1. **页头 SoT 统一 + 4 应用迁移**（直接回应用户原始问题，bounded、可测）。
-2. 壳层 CSS 上移（`.sidebar`/`.nav-item`/`.mobile-header`/`.workspace-header` → 共享）。
-3. Modal 统一（FormDesk/Seal/Platform 迁移到共享 `Modal`）。
-4. 共享状态组件 + 补齐 empty/error。
-5. PermissionGate + 无权限说明统一。
-6. 表单基元统一。
-7. AppShell 组件抽取（风险最高，放最后，单独验证）。
+1. ✅ **页头 SoT 统一 + 4 应用迁移**（CX2 `5190c17a`）。
+2. ✅ 壳层 CSS 上移（`.sidebar`/`.nav-item`/`.mobile-header`/`.workspace-header` → 共享 `shell.css`，CX3 `efd46d92`）。
+3. ✅ Modal 统一（FormDesk/Seal/Platform 迁移到共享 `Modal`，CX4 `c65e6efa`）。
+4. ✅ 共享状态组件 + 补齐 empty/error（CX7a `4f1ca249`）。
+5. ✅ PermissionGate + 无权限说明统一（CX7a `4f1ca249`）。
+6. ⏳ 表单基元统一（部分完成：Stoka 已用 `@trada/ui/form`；formdesk/platform/seal 仍有裸控件待迁移）。
+7. ⏳ AppShell 组件抽取（风险最高，放最后，按应用单独验证 + 单独部署）。
 
-> 每一步都是独立 Codex 任务，逐步验证后合并；不一次性把高风险大重构盲推到生产。
+> 每一步都是独立任务，逐步验证后合并；**不一次性把高风险大重构盲推到生产**。AppShell（§8.7）按「设计共享 API → 只读 review → 逐应用迁移 + 逐应用 commit/deploy/smoke」推进。
+
+### z-index 阶梯（不可破坏，CX10 锁定）
+
+唯一阶梯定义在 `@trada/ui/styles/foundation.css`：`--trada-z-modal: 1000`、`--trada-z-popover: 2147483000`；mobile header 为 `120`（`shell.css`）。**`mobile-header(120) < modal(1000) < popover(2147483000)`**——modal 必须盖住移动页头，modal 内 dropdown/popover 必须盖住 modal。`.modal-backdrop` 必须用 `var(--trada-z-modal)`，禁止硬编码。护栏：`ui-unification-guards.test.mjs`。
