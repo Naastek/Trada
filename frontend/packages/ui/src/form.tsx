@@ -1,6 +1,49 @@
 import type { FormHTMLAttributes, ReactNode } from 'react'
 import { ChoiceSelectField } from './choiceSelect'
 
+export type FieldHighlight = false | 'required' | 'optional'
+
+type InputModeValue = 'none' | 'text' | 'tel' | 'url' | 'email' | 'numeric' | 'decimal' | 'search'
+
+// Single source for the `.field` wrapper + invalid/missing/optional state classes.
+// Keeps the historical DOM identical (`<label class="field"><span>{label}</span>...`)
+// so existing consumers stay byte-equivalent; optional hint/error/description only
+// render when supplied.
+function fieldStateClassName(highlight: boolean | FieldHighlight, extra?: string) {
+  const isRequired = highlight === true || highlight === 'required'
+  return ['field', extra, isRequired ? 'field--missing' : '', highlight === 'optional' ? 'field--optional' : '']
+    .filter(Boolean)
+    .join(' ')
+}
+
+export function FieldFrame({
+  label,
+  highlight = false,
+  hint,
+  error,
+  description,
+  className,
+  children,
+}: {
+  label?: ReactNode
+  highlight?: boolean | FieldHighlight
+  hint?: ReactNode
+  error?: ReactNode
+  description?: ReactNode
+  className?: string
+  children: ReactNode
+}) {
+  return (
+    <label className={fieldStateClassName(highlight, className)}>
+      {label !== undefined ? <span>{label}</span> : null}
+      {children}
+      {description ? <small className="field__description">{description}</small> : null}
+      {hint ? <small className="field__hint">{hint}</small> : null}
+      {error ? <small className="field__error">{error}</small> : null}
+    </label>
+  )
+}
+
 function dateInputValue(value: string) {
   const normalized = value.trim()
   return normalized.replace(/^(\d{4})\/(\d{2})\/(\d{2})$/, '$1-$2-$3')
@@ -18,6 +61,7 @@ export function DateInput({
   required = false,
   placeholder = 'YYYY-MM-DD',
   disabled = false,
+  readOnly = false,
   className,
   ariaLabel,
 }: {
@@ -26,6 +70,7 @@ export function DateInput({
   required?: boolean
   placeholder?: string
   disabled?: boolean
+  readOnly?: boolean
   className?: string
   ariaLabel?: string
 }) {
@@ -35,6 +80,7 @@ export function DateInput({
       className={className}
       disabled={disabled}
       placeholder={placeholder}
+      readOnly={readOnly}
       required={required}
       type="date"
       value={dateInputValue(value)}
@@ -52,6 +98,13 @@ export function Field({
   required = false,
   placeholder,
   disabled = false,
+  readOnly = false,
+  highlight = false,
+  name,
+  id,
+  autoComplete,
+  maxLength,
+  inputMode,
 }: {
   label: string
   value: string
@@ -61,30 +114,45 @@ export function Field({
   required?: boolean
   placeholder?: string
   disabled?: boolean
+  readOnly?: boolean
+  highlight?: boolean | FieldHighlight
+  name?: string
+  id?: string
+  autoComplete?: string
+  maxLength?: number
+  inputMode?: InputModeValue
 }) {
+  const isRequiredHighlight = highlight === true || highlight === 'required'
   return (
-    <label className="field">
-      <span>{label}</span>
+    <FieldFrame label={label} highlight={highlight}>
       {type === 'date' ? (
         <DateInput
           disabled={disabled}
           placeholder={placeholder}
+          readOnly={readOnly}
           required={required}
           value={value}
           onChange={onChange}
         />
       ) : (
         <input
+          aria-invalid={isRequiredHighlight || undefined}
+          autoComplete={autoComplete}
+          disabled={disabled}
+          id={id}
+          inputMode={inputMode}
+          maxLength={maxLength}
+          name={name}
+          placeholder={placeholder}
+          readOnly={readOnly}
           required={required}
           type={type}
           value={value}
-          placeholder={placeholder}
-          disabled={disabled}
           onBlur={onBlur}
           onChange={(event) => onChange(event.target.value)}
         />
       )}
-    </label>
+    </FieldFrame>
   )
 }
 
@@ -118,6 +186,100 @@ export function SelectField({
       fieldClassName={fieldClassName}
       required={required}
     />
+  )
+}
+
+// Native <select> field — preserves native select semantics (NOT the ChoiceSelect
+// popover that `SelectField` renders). Use this when migrating raw native selects so
+// keyboard / form-submit / option behavior stays identical.
+export function NativeSelectField({
+  label,
+  value,
+  onChange,
+  children,
+  options,
+  highlight = false,
+  disabled = false,
+  required = false,
+  name,
+  id,
+}: {
+  label?: ReactNode
+  value: string
+  onChange: (value: string) => void
+  children?: ReactNode
+  options?: Array<{ value: string; label: string }>
+  highlight?: boolean | FieldHighlight
+  disabled?: boolean
+  required?: boolean
+  name?: string
+  id?: string
+}) {
+  const isRequiredHighlight = highlight === true || highlight === 'required'
+  return (
+    <FieldFrame label={label} highlight={highlight}>
+      <select
+        aria-invalid={isRequiredHighlight || undefined}
+        disabled={disabled}
+        id={id}
+        name={name}
+        required={required}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      >
+        {options ? options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>) : children}
+      </select>
+    </FieldFrame>
+  )
+}
+
+export function TextAreaField({
+  label,
+  value,
+  onChange,
+  onBlur,
+  highlight = false,
+  disabled = false,
+  readOnly = false,
+  required = false,
+  placeholder,
+  rows,
+  maxLength,
+  name,
+  id,
+}: {
+  label?: ReactNode
+  value: string
+  onChange: (value: string) => void
+  onBlur?: () => void
+  highlight?: boolean | FieldHighlight
+  disabled?: boolean
+  readOnly?: boolean
+  required?: boolean
+  placeholder?: string
+  rows?: number
+  maxLength?: number
+  name?: string
+  id?: string
+}) {
+  const isRequiredHighlight = highlight === true || highlight === 'required'
+  return (
+    <FieldFrame label={label} highlight={highlight}>
+      <textarea
+        aria-invalid={isRequiredHighlight || undefined}
+        disabled={disabled}
+        id={id}
+        maxLength={maxLength}
+        name={name}
+        placeholder={placeholder}
+        readOnly={readOnly}
+        required={required}
+        rows={rows}
+        value={value}
+        onBlur={onBlur}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </FieldFrame>
   )
 }
 

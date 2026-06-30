@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+
+const packageJson = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+const source = readFileSync(new URL('../src/form.tsx', import.meta.url), 'utf8')
+
+test('@trada/ui/form is exported and exposes the shared primitive set', () => {
+  assert.deepEqual(packageJson.exports?.['./form'], {
+    types: './src/form.tsx',
+    default: './src/form.tsx',
+  })
+
+  for (const symbol of [
+    'FieldFrame',
+    'DateInput',
+    'Field',
+    'SelectField',
+    'NativeSelectField',
+    'TextAreaField',
+    'FormGrid',
+    'FilterGrid',
+    'FormActions',
+    'FormSummary',
+  ]) {
+    assert.match(source, new RegExp(`export function ${symbol}\\b`), `missing export: ${symbol}`)
+  }
+  assert.match(source, /export type FieldHighlight = false \| 'required' \| 'optional'/)
+})
+
+test('FieldFrame owns the .field wrapper + missing/optional state classes', () => {
+  assert.match(source, /'field'/)
+  assert.match(source, /field--missing/)
+  assert.match(source, /field--optional/)
+  // Historical DOM preserved: label.field > span(label) > control
+  assert.match(source, /<label className=\{fieldStateClassName/)
+})
+
+test('NativeSelectField renders a native <select> (NOT the ChoiceSelect popover)', () => {
+  // SelectField delegates to the custom ChoiceSelect; NativeSelectField must stay native
+  // so migrated native selects keep keyboard / form-submit / option semantics.
+  assert.match(source, /export function SelectField[\s\S]*?ChoiceSelectField/)
+  const nativeBlock = source.slice(source.indexOf('export function NativeSelectField'))
+  assert.match(nativeBlock, /<select/)
+  assert.ok(!nativeBlock.slice(0, nativeBlock.indexOf('export function TextAreaField')).includes('ChoiceSelectField'))
+})
+
+test('inputs support readOnly + invalid + native passthrough props', () => {
+  // DateInput honors readOnly (so migrated read-only date fields stay read-only)
+  assert.match(source, /export function DateInput[\s\S]*?readOnly/)
+  // Field exposes the native passthrough surface required for safe migrations
+  for (const prop of ['readOnly', 'name', 'id', 'autoComplete', 'maxLength', 'inputMode', 'highlight']) {
+    assert.match(source, new RegExp(`\\b${prop}\\b`), `Field should support ${prop}`)
+  }
+  // invalid state is expressed via aria-invalid on the control, driven by highlight
+  assert.match(source, /aria-invalid=\{isRequiredHighlight \|\| undefined\}/)
+})
+
+test('TextAreaField is a native textarea with blur-commit + readOnly support', () => {
+  const block = source.slice(source.indexOf('export function TextAreaField'))
+  assert.match(block, /<textarea/)
+  assert.match(block, /onBlur=\{onBlur\}/)
+  assert.match(block, /readOnly=\{readOnly\}/)
+})

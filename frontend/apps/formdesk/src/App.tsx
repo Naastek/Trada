@@ -32,6 +32,7 @@ import {
 import { Button, IconButton } from '@trada/ui/controls'
 import { Modal, ModalActions, Page } from '@trada/ui/surfaces'
 import { EmptyState, LoadingState } from '@trada/ui/states'
+import { Field as TextField, NativeSelectField as SelectField } from '@trada/ui/form'
 import { AppSwitchMenu, PermissionDebugFloatingNotice as PermissionDebugNotice, SidebarCollapseButton, ThemeChoiceGroup } from '@trada/ui/shell'
 import {
   AccessDeniedScreen as SharedAccessDeniedScreen,
@@ -1058,44 +1059,6 @@ function MobileHeader({
   )
 }
 
-function TextField({
-  label,
-  value,
-  onChange,
-  type = 'text',
-  highlight = false,
-  readOnly = false,
-}: {
-  label: string
-  value: string
-  onChange: (value: string) => void
-  type?: string
-  highlight?: boolean | FieldHighlight
-  readOnly?: boolean
-}) {
-  const isRequiredHighlight = highlight === true || highlight === 'required'
-  const className = [
-    'field',
-    isRequiredHighlight ? 'field--missing' : '',
-    highlight === 'optional' ? 'field--optional' : '',
-  ]
-    .filter(Boolean)
-    .join(' ')
-
-  return (
-    <label className={className}>
-      <span>{label}</span>
-      <input
-        aria-invalid={isRequiredHighlight || undefined}
-        readOnly={readOnly}
-        type={type}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-      />
-    </label>
-  )
-}
-
 function ArrivalDateField({
   arrivalDate,
   highlight = false,
@@ -1166,45 +1129,6 @@ function ArrivalDateField({
         </div>
       </div>
     </div>
-  )
-}
-
-function SelectField({
-  label,
-  value,
-  children,
-  onChange,
-  highlight = false,
-  disabled = false,
-}: {
-  label: string
-  value: string
-  children: React.ReactNode
-  onChange: (value: string) => void
-  highlight?: boolean | FieldHighlight
-  disabled?: boolean
-}) {
-  const isRequiredHighlight = highlight === true || highlight === 'required'
-  const className = [
-    'field',
-    isRequiredHighlight ? 'field--missing' : '',
-    highlight === 'optional' ? 'field--optional' : '',
-  ]
-    .filter(Boolean)
-    .join(' ')
-
-  return (
-    <label className={className}>
-      <span>{label}</span>
-      <select
-        aria-invalid={isRequiredHighlight || undefined}
-        disabled={disabled}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-      >
-        {children}
-      </select>
-    </label>
   )
 }
 

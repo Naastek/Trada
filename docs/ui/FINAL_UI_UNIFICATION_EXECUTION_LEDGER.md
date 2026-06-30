@@ -84,20 +84,34 @@
 - 改动文件：`docs/codex/CODEX_UI_AND_FRONTEND_COVERAGE_AGENT_TASKS.md`（交付状态表 + AppShell 待办）、`docs/ui/UI_UNIFICATION_STRATEGY.md`（§8 标记完成 + z-index 阶梯）、`docs/ui/UI_AUDIT_REPORT.md`（收敛状态）、`docs/ui/trada-ui-design-system.md`（`@trada/ui/states` 边界 + z-index 阶梯硬规则）、`docs/checklists/REGRESSION_CHECKLIST.md`（z-index/states/Modal 迁移护栏行）、`AGENTS.md`（Modal/states/z-index 硬约束）、`README.md`（新文档索引）、本 ledger。
 - 未写不存在路径；顶层 `apps/` 未当源码；checklist 用真实文件名（`*_CHECKLIST.md`）。
 
-## D. Form primitives unification — ✅ 审计完成；结论：本轮不做强制迁移（安全面≈0，记录原因）
+## D. Form primitives unification — ✅ 完成工程闭环（D1 升级 + D2 迁移 + D3 deferred + D4 gate）
 
-逐应用审计原始 `<input/select/textarea>` 与本地包装后的证据化结论：
+### D1 — Shared primitive capability upgrade（`frontend/packages/ui/src/form.tsx`）
+新增/增强（最小必要，非表单框架；向后兼容 Stoka 现有用法，DOM 在不传新 prop 时 byte-identical）：
+- `FieldHighlight` 类型 + `fieldStateClassName` + **`FieldFrame`**（`.field` 包裹 + `field--missing`/`field--optional` 状态类 + 可选 label/hint/error/description，单一来源）。
+- `DateInput` 增 `readOnly`。
+- `Field` 增 `highlight`/`readOnly`/`name`/`id`/`autoComplete`/`maxLength`/`inputMode` + `aria-invalid`（仅 highlight 时），复用 FieldFrame。
+- **`NativeSelectField`**：原生 `<select>`（保留 native 提交/键盘/option 语义，**不**换成 ChoiceSelect popover），支持 children/options/highlight/disabled/required/name/id。
+- **`TextAreaField`**：原生 `<textarea>`，支持 highlight/readOnly/disabled/maxLength/rows + blur-commit。
+- 测试：`frontend/packages/ui/test/form-primitives.test.mjs`（23 ui 测试全绿，含 5 项新基元守护）。
 
-| 应用 | 原始/本地表单元素 | 能否安全迁移到共享 `@trada/ui/form` | 原因 |
-|---|---|---|---|
-| stoka | 已用 `@trada/ui/form`（3 文件） | 已统一 | 范式 |
-| seal | `<select assetKind/selectedAssetId>`（盖章工具）、2×搜索框 `<input>` | ❌ | select 落在 PDF 盖章工具区（禁区）且 cast 到 `SealAssetVersion['kind']` 类型枚举；搜索框是 `label.search-box`+图标 结构，与 `Field` 形状不同 |
-| platform | 登录 `<input name/autoComplete>`（非受控原生表单提交）、`statusFilter/moduleFilter/accountType/stokaRole/stokaStatus` 原生 `<select>`（cast 类型枚举）、确认输入 | ❌ | 登录是禁区（auth/提交逻辑）；account-type/role 选择属权限相邻（禁区）；原生 select→`SelectField`(ChoiceSelect) 是生产交互变更；`Field` 不支持 `name`/`autoComplete` |
-| formdesk | 制单 line-item `<input>`（placeholder-only、fieldset 紧凑栅格、`readOnly`、`onBlur` 提交语义）、本地 `TextField`/`SelectField` 包装 | ❌ | line-item 是核心制单业务表单（提交语义）；本地 `TextField`/`SelectField` 携带 `highlight`/`field--missing`/`field--optional`+`aria-invalid`（文档自动识别「缺失/不确定字段」UX，有测试），共享基元无此能力——替换会**回归真实功能**；本地 select 为原生 select |
+### D2 — Safe migration（行为等价，已上线验证）
+- **FormDesk** 删除本地重复 `TextField`/`SelectField` 包装，`import { Field as TextField, NativeSelectField as SelectField } from '@trada/ui/form'`。~58 处调用零改动；DOM 对 text/select byte-identical；date 经 DateInput 但 native date input 只产出 ISO，`normalizeDateInputValue` 对 ISO 为恒等 → value 流等价，且补了 `readOnly`。保留 `ArrivalDateField`（复合业务控件）与 `FieldHighlight` 本地类型（与共享结构同构）。
+- 验证：formdesk lint 干净 + **119 测试全绿**（DraftWorkbench/line-item/识别高亮渲染通过）→ 行为等价。
 
-**结论**：共享 `@trada/ui/form` 基元刻意精简（无 `name`/`id`/`maxLength`/`readOnly`/`highlight`/原生 select）。剩余候选要么会回归业务功能、要么落在禁区（auth/权限/PDF/提交语义）、要么把原生 select 变 ChoiceSelect（生产交互变更）。在「按检查点批量部署 + 谨慎」策略下，不为「完成阶段」而制造高风险负价值改动。
+### D3 — Deferred list（高风险，不本轮迁移）
+| 项 | 文件/页面 | 为何不能本轮迁移 | 需要的 shared primitive 能力 | 后续如何迁移 | 需要测试 |
+|---|---|---|---|---|---|
+| 登录表单 | `platform/src/routes/Login.tsx` | 非受控 native form submit（`name`/`autoComplete`，无受控 value），auth 禁区 | uncontrolled/defaultValue 模式 + native form 提交保真 | 引入 uncontrolled Field 变体后迁移 | 登录提交 e2e/单测 |
+| 账号/角色/状态选择 | `platform/src/routes/IdManager.tsx`（accountType/stokaRole/stokaStatus） | 权限相邻（禁区）；现为 `<label>文本<select>` 无 `.field`，迁移会改视觉 | NativeSelectField 已具备；需评估 `.field` 视觉收敛 | 视觉对齐后用 NativeSelectField 迁移 | IdManager 角色/状态回归 |
+| 状态/模块筛选 | `platform/src/routes/IdManager.tsx`（statusFilter/moduleFilter） | 低价值；`.field` 包裹会改 PassAuth 视觉 | 同上 | 视觉评估后迁移 | 筛选行为单测 |
+| 制单 line-item 表单 | `formdesk/src/App.tsx`（车号/司机/吨数等，`onBlur` 提交语义、fieldset 紧凑栅格、placeholder-only 无 label） | 核心制单业务 + 紧凑栅格布局，`Field`(label 版) 会破坏布局 | label-less 紧凑 Field 变体（fieldset 内联） | 设计紧凑变体后迁移 | formdesk 制单提交/onBlur 回归 |
+| 盖章素材选择 | `seal/src/App.tsx`（assetKind/selectedAssetId） | PDF 盖章工具区（禁区），cast `SealAssetVersion['kind']` 枚举 | 无（属禁区，原则上不迁） | 不计划迁移（业务专用工具） | — |
+| 搜索框 | `seal/src/App.tsx`（`label.search-box`+图标 `<input>`） | 复合搜索框组件形状，非标准 Field | 共享 SearchBox 基元（含图标 slot） | 设计 SearchBox 后迁移 | — |
+| 文档预览 / 复杂上传 / Excel 导入 / 计划计算 | formdesk DocumentPreview、seal PdfWorkspace、stoka ImportFlow/计划计算 | 业务专用、禁区，明确不抽象 | — | 不计划迁移 | 既有业务测试 |
 
-**建议（独立后续增量，非本轮）**：先扩展共享基元（`Field` 增 `highlight`/`readOnly`；新增原生 select 变体或全量推 ChoiceSelect 约定到 4 应用 + 护栏），再迁移 FormDesk 包装与 platform 只读筛选。属 shared UI API 设计 + 4 应用迁移，须单独排期。
+### D4 — Gate / commit / deploy
+见下方「Phase D gate 执行记录」（与本 wave 一并 gate + 真实部署，因含代码改动）。
 ## E. Deep AppShell extraction — 🔵 设计完成，待执行 pilot 迁移（最高风险）
 
 - E.1 ✅ 审计 4 应用壳层 + 设计 slot-based 共享 `AppShell` API + 选定 pilot=Seal + 只读 API 自审 → [APPSHELL_EXTRACTION_REPORT.md](APPSHELL_EXTRACTION_REPORT.md)。
