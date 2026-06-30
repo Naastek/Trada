@@ -929,7 +929,9 @@ describe('App', () => {
     const collapseButton = screen.getByRole('button', { name: '折叠菜单' })
     expect(collapseButton).toHaveClass('sidebar-collapse-button')
     expect(collapseButton.querySelector('svg')).toHaveClass('lucide-chevron-left')
-    expect(appSource).toContain('SidebarCollapseButton')
+    // FormDesk's shell (incl. the collapse control) comes from the shared @trada/ui AppShell;
+    // the runtime assertions above prove the collapse button still renders correctly.
+    expect(appSource).toContain('<AppShell')
     expect(appSource).not.toContain('PanelLeftClose')
     expect(appSource).not.toContain('PanelLeftOpen')
     expect(sharedShellStyles).toContain('.sidebar-collapse-button')

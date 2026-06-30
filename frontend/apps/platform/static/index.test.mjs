@@ -75,13 +75,12 @@ test('app sidebars expose a C-mode app switch menu above the account footer', ()
   )
   assert.doesNotMatch(sharedSwitchSummary, /FormDesk|Stoka|Document Desk|Supply Plan/)
 
-  assert.match(formDeskApp, /className="brand-block"/)
-  assert.match(formDeskApp, /<AppSwitchMenu options=\{APP_SWITCH_OPTIONS\}/)
+  // FormDesk adopts the shared AppShell; the app-switch-above-footer chrome is centralized (verified vs uiShell above).
+  assert.match(formDeskApp, /<AppShell/)
+  assert.match(formDeskApp, /brand=\{\{ title: APP_NAME/)
+  assert.match(formDeskApp, /appSwitchOptions=\{APP_SWITCH_OPTIONS\}/)
   assert.match(formDeskApp, /const APP_SWITCH_OPTIONS = appSwitchOptionsFor\('formdesk'\)/)
-  assert.match(
-    formDeskApp,
-    /className="nav-list sidebar-account-nav"[\s\S]*<AppSwitchMenu[\s\S]*className="sidebar-footer"/,
-  )
+  assert.match(formDeskApp, /className="nav-list sidebar-account-nav"/)
   assert.doesNotMatch(formDeskApp, /className="sidebar-app-switch__target"/)
   assert.doesNotMatch(formDeskApp, /app-switch-menu/)
   assert.doesNotMatch(formDeskApp, /className="brand brand-switcher__summary"/)
@@ -121,10 +120,10 @@ test('desktop sidebars implement the required unified collapse control', () => {
   assert.match(uiShell, /aria-label=\{label\}/)
   assert.match(uiShell, /ChevronRight aria-hidden="true"/)
   assert.match(uiShell, /ChevronLeft aria-hidden="true"/)
-  assert.match(formDeskApp, /<SidebarCollapseButton[\s\S]*?collapseLabel="折叠菜单"[\s\S]*?expandLabel="展开菜单"/)
+  assert.match(formDeskApp, /<AppShell[\s\S]*?collapseLabel="折叠菜单"[\s\S]*?expandLabel="展开菜单"/)
   assert.match(stokaApp, /<SidebarCollapseButton[\s\S]*?collapsed=\{sidebarCollapsed\}/)
   // Seal routes collapse state through the shared AppShell, which renders the shared SidebarCollapseButton.
-  assert.match(uiShell, /<SidebarCollapseButton collapsed=\{collapsed\} onToggle=\{onToggleCollapsed\}/)
+  assert.match(uiShell, /<SidebarCollapseButton[\s\S]*?collapsed=\{collapsed\}[\s\S]*?onToggle=\{onToggleCollapsed\}/)
   assert.match(sealApp, /<AppShell[\s\S]*?collapsed=\{sidebarCollapsed\}/)
   assert.match(platformApp, /<SidebarCollapseButton[\s\S]*?collapseLabel="折叠菜单"[\s\S]*?expandLabel="展开菜单"/)
   assert.doesNotMatch(platformApp, /PanelLeftClose|PanelLeftOpen/)
@@ -137,9 +136,10 @@ test('mobile menus keep app switching available when desktop sidebars are hidden
     /TRADA_APP_SWITCH_OPTIONS[\s\S]*href: TRADA_DEPLOY_BASE_PATHS\.formdesk[\s\S]*label: 'FormDesk'[\s\S]*description: '制单'[\s\S]*href: TRADA_DEPLOY_BASE_PATHS\.stoka[\s\S]*label: 'Stoka'[\s\S]*description: '计划'[\s\S]*href: TRADA_DEPLOY_BASE_PATHS\.seal[\s\S]*label: 'Seal'[\s\S]*description: '用印'[\s\S]*href: TRADA_DEPLOY_BASE_PATHS\.passauth[\s\S]*label: 'PassAuth'[\s\S]*description: '账号'/,
   )
   assert.match(formDeskApp, /const APP_SWITCH_OPTIONS = appSwitchOptionsFor\('formdesk'\)/)
+  // FormDesk supplies the mobile menu content (incl. app switching) via the shared AppShell mobile.menu slot.
   assert.match(
     formDeskApp,
-    /<nav aria-label="手机导航"[\s\S]*APP_SWITCH_OPTIONS\.map\(\(option\) => \([\s\S]*href=\{option\.href\}[\s\S]*role="menuitem"[\s\S]*\{option\.label\}[\s\S]*\{option\.description\}/,
+    /APP_SWITCH_OPTIONS\.map\(\(option\) => \([\s\S]*href=\{option\.href\}[\s\S]*role="menuitem"[\s\S]*\{option\.label\}[\s\S]*\{option\.description\}/,
   )
   assert.match(stokaNavigation, /const APP_SWITCH_OPTIONS = appSwitchOptionsFor\('stoka'\)/)
   assert.match(

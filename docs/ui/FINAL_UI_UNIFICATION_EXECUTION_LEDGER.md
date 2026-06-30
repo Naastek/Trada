@@ -117,14 +117,17 @@
 - Smoke（`https://111.231.23.215`，自签证书 `-k`/Node fetch）：`/trada/` `/trada/login` `/trada/passauth/` `/trada/formdesk/` `/trada/stoka/` `/trada/seal/` 全 200；`/trada/stoka/api/health` 200。无 5xx / 启动错误。
   - 备注：`/trada/passauth/api/auth/me` 未登录返回 200（guest payload），与本次改动无关（未碰 auth/backend），非回归。
 - Rollback：`git revert ef42babc` + 重新部署 → 恢复旧 `form.tsx` + FormDesk 本地包装。
-## E. Deep AppShell extraction — 🔵 设计完成，待执行 pilot 迁移（最高风险）
+## E. Deep AppShell extraction — 🔵 进行中（pilot 完成并上线，逐应用推进）
 
 - E.1 ✅ 审计 4 应用壳层 + 设计 slot-based 共享 `AppShell` API + 选定 pilot=Seal + 只读 API 自审 → [APPSHELL_EXTRACTION_REPORT.md](APPSHELL_EXTRACTION_REPORT.md)。
-- 设计要点：共享只统一不变 chrome 骨架（app-shell 包裹/mobile-header/aside/brand/折叠/AppSwitch/footer 包裹/main），nav/footer/mobile-menu/content 作 slot 透传，复用已共享的 `SidebarCollapseButton`/`AppSwitchMenu`；不下沉业务/路由/权限/API。
-- pilot=Seal 理由：单 flat nav、已用共享壳层类、壳层区块与 PdfWorkspace 完全解耦。
-- E.2 ⏳ 待执行（下一 wave，原子完成）：`AppShell` 加到 `@trada/ui/shell` + Seal `App.tsx` 壳层迁移（slot 透传，行为 identity）；含重构 seal 本地 `MobileHeader`（让 AppShell 渲染 header 骨架、菜单内容作 slot）。gate（lint:web/test:web/build:web/ui guards/seal test:run）→ commit → **真实部署**（首个代码 wave，发布含此前 skip 的文档）→ smoke。
-- E.3+ ⏳ FormDesk（双 nav）→ Stoka（nav-group + 统一 `--collapsed`→`--sidebar-collapsed`，需先确认 stoka CSS）→ Platform（passauth-* 类逃生舱，最后）。逐应用单独 gate/commit/deploy/smoke。
-- 风险/rollback：每应用独立 commit==部署；smoke 异常 revert 该 commit 即回滚。
+- E.2 ✅ **实现共享 `AppShell`（`@trada/ui/shell`）+ Seal pilot 迁移上线**。
+  - `AppShell` 渲染不变 chrome（app-shell 包裹 + collapsed 修饰、mobile-header + 菜单 slot、aside：brand-block + `SidebarCollapseButton` + nav slot + `AppSwitchMenu` + sidebar-footer slot、main-content、可选 overlay slot）；不下沉业务/路由/权限/API（全在 caller slots）。
+  - Seal：删手写 app-shell/MobileHeader/aside，改 `<AppShell>` + slots（nav=flat、footer=用户+登出、mobile.menu=导航+切换+登出、overlay=SessionExpiredDialog）；移除冗余本地 `MobileHeader` 与 `Menu/X/AppSwitchMenu/SidebarCollapseButton` 导入；行为 identity。
+  - 护栏（`platform/static/index.test.mjs`）AppShell-aware 升级：结构断言移到共享组件（对 `uiShell` 验证一次）+ 校验 Seal 正确采用（**强化非削弱**，无覆盖删除）。
+  - Gate：lint:web ✓ / test:web ✓（ui 23 / platform 56 / formdesk 119 / stoka 264 / seal 46 / static 8）/ build:web ✓。Commit `7913d916` → 真实部署 ✓ → smoke：6 路由全 200、stoka health 200、seal HTML 正常。生产 HEAD → `7913d916`。
+- E.3a ✅ **FormDesk 迁移上线**：`AppShell` 扩参（`mainClassName`/`brandHiddenWhenCollapsed`/`collapseLabel`/`expandLabel` 容纳 FormDesk 历史差异：`main-area` 类、brand collapsed `aria-hidden`、`折叠菜单`/`展开菜单` 标签）；FormDesk 把 `Sidebar`/`MobileHeader` 拆成纯 slot helper（`FormDeskSidebarNav` 双 nav + nav-separator、`FormDeskMobileMenu`），footer/overlay(toast+SessionExpiredDialog) 作 slot，children=permissionDebug+ContentRefreshTransition。移除冗余 `AppSwitchMenu`/`SidebarCollapseButton`/`Menu`/`X` 导入。static guard + formdesk `App.test.tsx`（折叠按钮运行时断言仍通过）AppShell-aware 升级。119 测试全绿。
+- E.3b ⏳ Stoka（nav-group + 统一 `--collapsed`→`--sidebar-collapsed`，先确认 stoka CSS）→ E.3c ⏳ Platform（passauth-* 类逃生舱，最后）。每应用单独 gate/commit/deploy/smoke + 同步升级 static guard。
+- 风险/rollback：每应用独立 commit==部署；smoke 异常 `git revert` 该 commit + 重新部署即回滚。
 ## F. Regression / smoke strengthening — ⏳ 待执行
 ## G. Final read-only review — ⏳ 待执行
 ## H. Final completion report — ⏳ 待执行

@@ -8,7 +8,6 @@ import {
   Download,
   FileText,
   LogOut,
-  Menu,
   Minus,
   Package,
   Pencil,
@@ -19,7 +18,6 @@ import {
   Trash2,
   UserRound,
   Warehouse,
-  X,
 } from 'lucide-react'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
@@ -33,7 +31,7 @@ import { Button, IconButton } from '@trada/ui/controls'
 import { Modal, ModalActions, Page } from '@trada/ui/surfaces'
 import { EmptyState, LoadingState } from '@trada/ui/states'
 import { Field as TextField, NativeSelectField as SelectField } from '@trada/ui/form'
-import { AppSwitchMenu, PermissionDebugFloatingNotice as PermissionDebugNotice, SidebarCollapseButton, ThemeChoiceGroup } from '@trada/ui/shell'
+import { AppShell, PermissionDebugFloatingNotice as PermissionDebugNotice, ThemeChoiceGroup } from '@trada/ui/shell'
 import {
   AccessDeniedScreen as SharedAccessDeniedScreen,
   PassAuthRedirectScreen as SharedPassAuthRedirectScreen,
@@ -917,20 +915,12 @@ function AccessDeniedScreen({ message }: { message: string }) {
   return <SharedAccessDeniedScreen eyebrow={`${APP_NAME} 1.0`} heading="FormDesk access denied" message={message} />
 }
 
-function Sidebar({
+function FormDeskSidebarNav({
   activeView,
-  collapsed,
-  currentUser,
-  onLogout,
   onNavigate,
-  onToggle,
 }: {
   activeView: ViewKey
-  collapsed: boolean
-  currentUser: UserRecord
-  onLogout: () => void
   onNavigate: (view: ViewKey) => void
-  onToggle: () => void
 }) {
   const navItems = createNavigationItems()
   const mainNavItems = navItems.filter((item) => item.id !== 'accounts')
@@ -953,19 +943,7 @@ function Sidebar({
   }
 
   return (
-    <aside className="sidebar">
-      <div className="sidebar-top">
-        <div aria-hidden={collapsed ? 'true' : undefined} className="brand-block">
-          <strong>{APP_NAME}</strong>
-          <span>Document Desk</span>
-        </div>
-        <SidebarCollapseButton
-          collapsed={collapsed}
-          collapseLabel="折叠菜单"
-          expandLabel="展开菜单"
-          onToggle={onToggle}
-        />
-      </div>
+    <>
       <nav aria-label="主导航" className="nav-list sidebar-main-nav">
         {renderItem(mainNavItems[0])}
         <div aria-hidden="true" className="nav-separator" />
@@ -976,86 +954,59 @@ function Sidebar({
           {renderItem(accountItem)}
         </nav>
       ) : null}
-      <AppSwitchMenu options={APP_SWITCH_OPTIONS} collapsed={collapsed} />
-      <div className="sidebar-footer">
-        <div>
-          <strong>{currentUser.name}</strong>
-          <span>{currentUser.roleLabel?.trim() || currentUser.username}</span>
-        </div>
-        <IconButton icon={<LogOut aria-hidden="true" size={16} />} label="退出登录" light={false} onClick={onLogout} />
-      </div>
-    </aside>
+    </>
   )
 }
 
-function MobileHeader({
+function FormDeskMobileMenu({
   activeView,
-  menuOpen,
   onLogout,
   onNavigate,
-  onToggleMenu,
 }: {
   activeView: ViewKey
-  menuOpen: boolean
   onLogout: () => void
   onNavigate: (view: ViewKey) => void
-  onToggleMenu: () => void
 }) {
   const navItems = createNavigationItems()
 
   return (
-    <header className="mobile-header">
-      <div className="mobile-header__brand">
-        <strong>{APP_NAME}</strong>
-        <span>{viewLabel(activeView)}</span>
-      </div>
-      <IconButton
-        aria-expanded={menuOpen}
-        className="mobile-menu-toggle"
-        icon={menuOpen ? <X aria-hidden="true" size={18} /> : <Menu aria-hidden="true" size={18} />}
-        label={menuOpen ? '关闭手机菜单' : '打开手机菜单'}
-        onClick={onToggleMenu}
-      />
-      {menuOpen ? (
-        <nav aria-label="手机导航" className="mobile-menu" role="menu">
-          {navItems.map((item) => {
-            const Icon = item.icon
+    <>
+      {navItems.map((item) => {
+        const Icon = item.icon
 
-            return (
-              <button
-                key={item.id}
-                aria-current={activeView === item.id ? 'page' : undefined}
-                className={activeView === item.id ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
-                onClick={() => onNavigate(item.id)}
-                role="menuitem"
-                type="button"
-              >
-                <Icon aria-hidden="true" size={16} />
-                <span>{item.label}</span>
-              </button>
-            )
-          })}
-          {APP_SWITCH_OPTIONS.map((option) => (
-            <a
-              aria-current={option.current ? 'page' : undefined}
-              aria-label={`${option.label} ${option.description}`}
-              className="mobile-menu__item"
-              href={option.href}
-              key={option.label}
-              onClick={option.current ? (event) => event.preventDefault() : undefined}
-              role="menuitem"
-            >
-              <span>{option.label}</span>
-              <strong>{option.description}</strong>
-            </a>
-          ))}
-          <button className="mobile-menu__item mobile-menu__item--logout" onClick={onLogout} role="menuitem" type="button">
-            <LogOut aria-hidden="true" size={16} />
-            <span>退出登录</span>
+        return (
+          <button
+            key={item.id}
+            aria-current={activeView === item.id ? 'page' : undefined}
+            className={activeView === item.id ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
+            onClick={() => onNavigate(item.id)}
+            role="menuitem"
+            type="button"
+          >
+            <Icon aria-hidden="true" size={16} />
+            <span>{item.label}</span>
           </button>
-        </nav>
-      ) : null}
-    </header>
+        )
+      })}
+      {APP_SWITCH_OPTIONS.map((option) => (
+        <a
+          aria-current={option.current ? 'page' : undefined}
+          aria-label={`${option.label} ${option.description}`}
+          className="mobile-menu__item"
+          href={option.href}
+          key={option.label}
+          onClick={option.current ? (event) => event.preventDefault() : undefined}
+          role="menuitem"
+        >
+          <span>{option.label}</span>
+          <strong>{option.description}</strong>
+        </a>
+      ))}
+      <button className="mobile-menu__item mobile-menu__item--logout" onClick={onLogout} role="menuitem" type="button">
+        <LogOut aria-hidden="true" size={16} />
+        <span>退出登录</span>
+      </button>
+    </>
   )
 }
 
@@ -4007,23 +3958,51 @@ export default function App() {
   }
 
   return (
-    <div className={sidebarCollapsed ? 'app-shell app-shell--sidebar-collapsed' : 'app-shell'}>
-      <MobileHeader
-        activeView={activeView}
-        menuOpen={mobileMenuOpen}
-        onLogout={() => void handleLogout()}
-        onNavigate={handleMobileNavigate}
-        onToggleMenu={() => setMobileMenuOpen((current) => !current)}
-      />
-      <Sidebar
-        activeView={activeView}
-        collapsed={sidebarCollapsed}
-        currentUser={bootstrap.authenticatedUser ?? bootstrap.currentUser}
-        onLogout={() => void handleLogout()}
-        onNavigate={handleNavigate}
-        onToggle={() => setSidebarCollapsed((current) => !current)}
-      />
-      <main className="main-area">
+    <AppShell
+      collapsed={sidebarCollapsed}
+      onToggleCollapsed={() => setSidebarCollapsed((current) => !current)}
+      brand={{ title: APP_NAME, subtitle: 'Document Desk' }}
+      brandHiddenWhenCollapsed
+      collapseLabel="折叠菜单"
+      expandLabel="展开菜单"
+      mainClassName="main-area"
+      appSwitchOptions={APP_SWITCH_OPTIONS}
+      nav={<FormDeskSidebarNav activeView={activeView} onNavigate={handleNavigate} />}
+      footer={
+        <>
+          <div>
+            <strong>{(bootstrap.authenticatedUser ?? bootstrap.currentUser).name}</strong>
+            <span>
+              {(bootstrap.authenticatedUser ?? bootstrap.currentUser).roleLabel?.trim() ||
+                (bootstrap.authenticatedUser ?? bootstrap.currentUser).username}
+            </span>
+          </div>
+          <IconButton icon={<LogOut aria-hidden="true" size={16} />} label="退出登录" light={false} onClick={() => void handleLogout()} />
+        </>
+      }
+      mobile={{
+        menuOpen: mobileMenuOpen,
+        onToggleMenu: () => setMobileMenuOpen((current) => !current),
+        subtitle: viewLabel(activeView),
+        menu: (
+          <FormDeskMobileMenu
+            activeView={activeView}
+            onLogout={() => void handleLogout()}
+            onNavigate={handleMobileNavigate}
+          />
+        ),
+      }}
+      overlay={
+        <>
+          {toast ? <div className={`toast toast--${toast.tone}`}>{toast.text}</div> : null}
+          <SessionExpiredDialog
+            open={sessionExpired}
+            loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.formdesk}`}
+          />
+        </>
+      }
+    >
+      <>
         {bootstrap.permissionDebug ? (
           <PermissionDebugFloatingNotice
             isExiting={permissionDebugExiting}
@@ -4070,12 +4049,7 @@ export default function App() {
             />
           ) : null}
         </ContentRefreshTransition>
-      </main>
-      {toast ? <div className={`toast toast--${toast.tone}`}>{toast.text}</div> : null}
-      <SessionExpiredDialog
-        open={sessionExpired}
-        loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.formdesk}`}
-      />
-    </div>
+      </>
+    </AppShell>
   )
 }

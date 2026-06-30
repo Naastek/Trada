@@ -111,6 +111,10 @@ export function AppShell({
   mobile,
   overlay,
   collapsedModifier = 'app-shell--sidebar-collapsed',
+  mainClassName = 'main-content',
+  brandHiddenWhenCollapsed = false,
+  collapseLabel,
+  expandLabel,
   sidebarLabel,
   children,
 }: {
@@ -121,10 +125,17 @@ export function AppShell({
   appSwitchOptions: readonly AppSwitchMenuOption[]
   footer: ReactNode
   mobile: AppShellMobileConfig
-  /** Rendered after <main>, inside the app-shell wrapper (session-expired dialog, floating notices, etc.). */
+  /** Desktop collapse button labels; omit to use the shared defaults (收起导航/展开导航). */
+  collapseLabel?: string
+  expandLabel?: string
+  /** Rendered after <main>, inside the app-shell wrapper (session-expired dialog, toasts, floating notices, etc.). */
   overlay?: ReactNode
   /** Some apps historically used `app-shell--collapsed`; default matches the shared shell.css. */
   collapsedModifier?: string
+  /** Main content class. Defaults to `main-content`; FormDesk keeps `main-area`. */
+  mainClassName?: string
+  /** Hide the desktop brand from assistive tech when collapsed (matches FormDesk's历史行为). */
+  brandHiddenWhenCollapsed?: boolean
   sidebarLabel?: string
   children: ReactNode
 }) {
@@ -152,17 +163,22 @@ export function AppShell({
       </header>
       <aside aria-label={sidebarLabel} className="sidebar">
         <div className="sidebar-top">
-          <div className="brand-block">
+          <div aria-hidden={collapsed && brandHiddenWhenCollapsed ? 'true' : undefined} className="brand-block">
             <strong>{brand.title}</strong>
             {brand.subtitle != null ? <span>{brand.subtitle}</span> : null}
           </div>
-          <SidebarCollapseButton collapsed={collapsed} onToggle={onToggleCollapsed} />
+          <SidebarCollapseButton
+            collapseLabel={collapseLabel}
+            collapsed={collapsed}
+            expandLabel={expandLabel}
+            onToggle={onToggleCollapsed}
+          />
         </div>
         {nav}
         <AppSwitchMenu options={appSwitchOptions} collapsed={collapsed} />
         <div className="sidebar-footer">{footer}</div>
       </aside>
-      <main className="main-content">{children}</main>
+      <main className={mainClassName}>{children}</main>
       {overlay}
     </div>
   )
