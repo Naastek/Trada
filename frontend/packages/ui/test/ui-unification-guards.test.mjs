@@ -52,6 +52,10 @@ function countOccurrences(source, value) {
   return source.split(value).length - 1
 }
 
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
 function collectTopLevelSelectorDefinitions(source, selectors) {
   const matches = []
   const wanted = new Set(selectors)
@@ -188,8 +192,33 @@ const foundationCssUrl = new URL('../src/styles/foundation.css', import.meta.url
 const componentsCssUrl = new URL('../src/styles/components.css', import.meta.url)
 
 function readTokenValue(css, name) {
-  const match = css.match(new RegExp(`${name.replace(/[-]/g, '\\-')}\\s*:\\s*(\\d+)`))
+  const match = css.match(new RegExp(`${escapeRegExp(name)}\\s*:\\s*(\\d+)`))
   return match ? Number(match[1]) : null
+}
+
+function readSelectorDeclarationValue(css, selector, property) {
+  const rulePattern = new RegExp(`${escapeRegExp(selector)}\\s*\\{([^}]*)\\}`, 'g')
+  const declarationPattern = new RegExp(`(?:^|;)\\s*${escapeRegExp(property)}\\s*:\\s*([^;]+)`)
+
+  for (const match of stripCssComments(css).matchAll(rulePattern)) {
+    const declaration = match[1].match(declarationPattern)
+    if (declaration) return declaration[1].trim()
+  }
+
+  return null
+}
+
+function resolveZIndexValue(value, foundation) {
+  const numeric = value.match(/^\d+$/)
+  if (numeric) return Number(value)
+
+  const variable = value.match(/^var\((--[-\w]+),\s*(\d+)\)$/)
+  if (!variable) assert.fail(`Unsupported z-index value: ${value}`)
+
+  const [, tokenName, fallbackValue] = variable
+  const tokenValue = readTokenValue(foundation, tokenName)
+  assert.equal(tokenValue, Number(fallbackValue), `${tokenName} must match its z-index fallback`)
+  return tokenValue
 }
 
 // Modal must sit ABOVE the mobile header / normal content, but BELOW the popover
@@ -202,8 +231,10 @@ test('shared modal z-index sits above the mobile header but below the popover la
 
   const popover = readTokenValue(foundation, '--trada-z-popover')
   const modal = readTokenValue(foundation, '--trada-z-modal')
+  const mobileHeader = readTokenValue(foundation, '--trada-z-mobile-header')
   assert.ok(popover, 'foundation.css must define --trada-z-popover')
   assert.ok(modal, 'foundation.css must define --trada-z-modal')
+  assert.ok(mobileHeader, 'foundation.css must define --trada-z-mobile-header')
 
   // .modal-backdrop must consume the modal token (not a hardcoded z-index).
   assert.match(
@@ -212,8 +243,13 @@ test('shared modal z-index sits above the mobile header but below the popover la
     '.modal-backdrop must use var(--trada-z-modal)',
   )
 
-  const mobileHeaderZ = 120 // shell.css .mobile-header
-  assert.ok(shell.includes('z-index: 120'), 'shell.css mobile header layer (z-index 120) expected')
+  const mobileHeaderValue = readSelectorDeclarationValue(shell, '.mobile-header', 'z-index')
+  assert.ok(mobileHeaderValue, 'shell.css .mobile-header z-index expected')
+  assert.ok(
+    !mobileHeaderValue.includes('--trada-z-popover'),
+    '.mobile-header must not use the popover layer token',
+  )
+  const mobileHeaderZ = resolveZIndexValue(mobileHeaderValue, foundation)
 
   assert.ok(modal > mobileHeaderZ, `modal z (${modal}) must be > mobile header (${mobileHeaderZ})`)
   assert.ok(modal < popover, `modal z (${modal}) must be < popover (${popover}) so in-modal popovers stay on top`)

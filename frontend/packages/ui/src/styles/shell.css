@@ -433,7 +433,7 @@
   .mobile-header {
     position: sticky;
     top: 0;
-    z-index: var(--trada-z-popover, 2147483000);
+    z-index: var(--trada-z-mobile-header, 120);
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;

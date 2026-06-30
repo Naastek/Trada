@@ -64,6 +64,7 @@ export function DateInput({
   readOnly = false,
   className,
   ariaLabel,
+  ariaInvalid,
 }: {
   value: string
   onChange: (value: string) => void
@@ -73,10 +74,12 @@ export function DateInput({
   readOnly?: boolean
   className?: string
   ariaLabel?: string
+  ariaInvalid?: boolean
 }) {
   return (
     <input
       aria-label={ariaLabel}
+      aria-invalid={ariaInvalid || undefined}
       className={className}
       disabled={disabled}
       placeholder={placeholder}
@@ -127,6 +130,7 @@ export function Field({
     <FieldFrame label={label} highlight={highlight}>
       {type === 'date' ? (
         <DateInput
+          ariaInvalid={isRequiredHighlight}
           disabled={disabled}
           placeholder={placeholder}
           readOnly={readOnly}

@@ -48,12 +48,17 @@ test('NativeSelectField renders a native <select> (NOT the ChoiceSelect popover)
 test('inputs support readOnly + invalid + native passthrough props', () => {
   // DateInput honors readOnly (so migrated read-only date fields stay read-only)
   assert.match(source, /export function DateInput[\s\S]*?readOnly/)
+  const dateInputBlock = source.slice(source.indexOf('export function DateInput'), source.indexOf('export function Field({'))
+  assert.match(dateInputBlock, /ariaInvalid\?: boolean/)
+  assert.match(dateInputBlock, /aria-invalid=\{ariaInvalid \|\| undefined\}/)
   // Field exposes the native passthrough surface required for safe migrations
   for (const prop of ['readOnly', 'name', 'id', 'autoComplete', 'maxLength', 'inputMode', 'highlight']) {
     assert.match(source, new RegExp(`\\b${prop}\\b`), `Field should support ${prop}`)
   }
   // invalid state is expressed via aria-invalid on the control, driven by highlight
   assert.match(source, /aria-invalid=\{isRequiredHighlight \|\| undefined\}/)
+  const fieldDateBranch = source.match(/\{type === 'date' \? \(\s*<DateInput[\s\S]*?\/>\s*\) : \(/)?.[0] ?? ''
+  assert.match(fieldDateBranch, /ariaInvalid=\{isRequiredHighlight\}/)
 })
 
 test('TextAreaField is a native textarea with blur-commit + readOnly support', () => {
