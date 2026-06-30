@@ -136,7 +136,16 @@
   - Platform 评估结论（独立 read-only Codex Review）：**APPROVE_DEFERRAL**（high confidence，静态）。证据确认（更正：Platform 确有复用部分共享子组件类 `sidebar-collapse-button`/`sidebar-app-switch`/`mobile-header`/`mobile-menu`，故「0 共享」为夸大；但壳层布局类为独立 `passauth-layout`/`passauth-sidebar`/`passauth-main`，从不渲染 `<AppShell>`，且有多套整页状态）。行为等价迁移需替换 Platform 类钩子（auth 关键面视觉回归风险）或加宽 single-consumer override（含 root `passauth-layout` wrapper override）使 AppShell 仅贡献 JSX 骨架而无共享 CSS。→ **Platform 作为显式 auth-critical 壳层例外 defer**，已登记到 [UI_UNIFICATION_STRATEGY.md](UI_UNIFICATION_STRATEGY.md) §8 例外。翻转条件：Platform 壳层 CSS 对齐共享 token/类、或有多消费者 `classNames` API + 视觉回归覆盖、或产品接受 Platform chrome 视觉变化。
 - **E 阶段小结**：AppShell 抽取完成；Seal/FormDesk/Stoka 三应用迁移上线，Platform 经独立 review 批准 defer。shared `AppShell` API：`brand`/`nav`/`appSwitchOptions`/`footer`/`mobile`/`overlay`/`children` + 历史差异 props（`collapsedModifier`/`mainClassName`/`brandRowClassName`/`brandHiddenWhenCollapsed`/`collapseLabel`/`expandLabel`/`mobile.light`/`sidebarLabel`）。
 - 风险/rollback：每应用独立 commit==部署；smoke 异常 `git revert` 该 commit + 重新部署即回滚。
-## F. Regression / smoke strengthening — ⏳ 待执行
+## F. Regression / smoke strengthening — ✅ 完成（Codex 实现，Orchestrator gate）
+
+新增护栏（`frontend/packages/ui/test/ui-unification-guards.test.mjs`，务实非 snapshot）：
+- **AppShell usage guard**：`formdesk`/`seal`/`stoka` 的 `App.tsx` 必须含 `<AppShell` 且**不得**手写 `<aside className="sidebar"` / `<header className="mobile-header"`（壳层骨架归共享 AppShell，应用经 slot 采用）；**Platform 显式豁免**（注释引用 UI_UNIFICATION_STRATEGY.md AppShell 例外）。
+- **Form primitive guard**：`frontend/apps/*/src` 不得本地 `function TextField(`/`function SelectField(` 重声明（已迁移到 `@trada/ui/form`；只禁本地 function 重声明，允许 alias import）。
+- **Coverage note**：注释登记其余维度已有护栏覆盖处（z-index 阶梯、modal-backdrop token、Page shadowing、共享壳层选择器、迁移弹窗类、`states.test.mjs`、stoka `ResultPage.test.tsx` shortage-worklist）。
+
+既有护栏（保留并通过）：page-header 一致性、states、design-tokens、跨应用 static `index.test.mjs`（含各应用 AppShell 采用断言）。
+
+Gate：lint:web ✓ / test:web ✓（ui **25** / platform 56 / formdesk 119 / stoka 264 / seal 46 / static 8）/ build:web ✓。Commit `__FHASH__`（test-only，skip-deploy；由 H 最终部署覆盖）。
 ## G. Final read-only review — ⏳ 待执行
 ## H. Final completion report — ⏳ 待执行
 

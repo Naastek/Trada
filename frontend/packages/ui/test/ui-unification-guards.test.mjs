@@ -98,6 +98,70 @@ function formatList(items) {
   return items.length > 0 ? `\n${items.join('\n')}` : ''
 }
 
+// Phase F coverage note:
+// - z-index ladder and .modal-backdrop token usage are covered below in this file.
+// - Page shadowing, shared shell selectors, and migrated dialog root classes are covered below in this file.
+// - Shared states are covered by frontend/packages/ui/test/states.test.mjs.
+// - Stoka shortage-worklist coverage is covered by frontend/apps/stoka/src/pages/analytics/ResultPage.test.tsx.
+test('AppShell-adopting apps use the shared shell skeleton via slots', async () => {
+  const appShellAdoptingApps = [
+    'formdesk',
+    'seal',
+    'stoka',
+    // Platform/PassAuth is excluded by docs/ui/UI_UNIFICATION_STRATEGY.md "AppShell 采用与例外登记".
+  ]
+  const violations = []
+
+  for (const app of appShellAdoptingApps) {
+    const appFileUrl = new URL(`${app}/src/App.tsx`, appSourceRoot)
+    const source = await readFile(appFileUrl, 'utf8')
+    const path = repoPath(appFileUrl)
+
+    if (!source.includes('<AppShell')) {
+      violations.push(`${path} must render <AppShell`)
+    }
+    if (source.includes('<aside className="sidebar"')) {
+      violations.push(`${path} must not hand-write <aside className="sidebar"`)
+    }
+    if (source.includes('<header className="mobile-header"')) {
+      violations.push(`${path} must not hand-write <header className="mobile-header"`)
+    }
+  }
+
+  assert.deepEqual(
+    violations,
+    [],
+    `Shell skeleton is owned by shared @trada/ui AppShell; apps must adopt it via nav/footer/mobile.menu slots (see UI_UNIFICATION_STRATEGY.md AppShell 采用与例外登记):${formatList(violations)}`,
+  )
+})
+
+test('apps do not redeclare local form wrappers that duplicate @trada/ui/form primitives', async () => {
+  const files = await collectFiles(
+    appSourceRoot,
+    (name) => /\.(ts|tsx)$/.test(name) && !/\.(test|spec)\./.test(name) && !/\.d\.ts$/.test(name),
+  )
+  const localFormWrapperPatterns = [
+    { name: 'TextField', pattern: /function\s+TextField\s*\(/ },
+    { name: 'SelectField', pattern: /function\s+SelectField\s*\(/ },
+  ]
+  const violations = []
+
+  for (const fileUrl of files) {
+    const source = await readFile(fileUrl, 'utf8')
+    for (const { name, pattern } of localFormWrapperPatterns) {
+      if (pattern.test(source)) {
+        violations.push(`${repoPath(fileUrl)} defines local function ${name}`)
+      }
+    }
+  }
+
+  assert.deepEqual(
+    violations,
+    [],
+    `App source must use @trada/ui/form Field/NativeSelectField instead of local TextField/SelectField wrapper functions; imported aliases are allowed:${formatList(violations)}`,
+  )
+})
+
 test('apps do not define a local Page component that shadows @trada/ui/surfaces', async () => {
   const files = await collectFiles(
     appSourceRoot,
