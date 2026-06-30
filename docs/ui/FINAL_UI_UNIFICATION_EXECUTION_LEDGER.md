@@ -174,7 +174,9 @@
   - B2：`foundation.css` 增 `--trada-z-mobile-header: 120`；`shell.css` `.mobile-header` z-index → `var(--trada-z-mobile-header, 120)`（仅改该行）；`ui-unification-guards.test.mjs` 重写 z-index 护栏：精确提取 `.mobile-header` 规则的 z-index、解析 `var(token,fallback)`、断言不使用 popover token 且 `mobile-header < modal < popover`（消除假阳性，若回到 popover 层即 FAIL）。
 - Orchestrator 验证：diff scope = form.tsx + foundation.css + shell.css + 两个 ui 测试（+ 本 ledger），无 app/backend 改动；z-index 改动仅 1 行 + token；护栏强化无削弱。
 - Gate：lint:web ✓ / test:web ✓（ui 23 / platform 56 / formdesk 119 / stoka 264 / seal 46 / static 8）/ build:web ✓。
-- Commit `__FIXHASH__` → 真实部署 → smoke（见下）。
+- Commit `ac7de9b7` → 真实部署 ✓（stoka 容器 recreate/started、nginx -t 通过）→ smoke：`/trada/` `/trada/formdesk/` `/trada/stoka/` `/trada/seal/` `/trada/passauth/` `/trada/login` 全 200、stoka health 200。生产 HEAD → `ac7de9b7`。
 - 人工清单新增：移动端 modal 是否正确盖住 mobile header（z-index 改动跨四应用，需真机/窄屏抽验）。
+- Re-review（read-only Codex，GPT-5 Codex/high）结论：**NO_BLOCKERS**。B1 RESOLVED（DateInput `ariaInvalid` + Field date 分支传 `ariaInvalid={isRequiredHighlight}`，无高亮时不变，text 分支不变，归一化/readOnly 完好）；B2 RESOLVED（token 阶梯 120<1000<2147483000；`.mobile-header` 用 mobile-header token，仅该行改；`.permission-debug-floating` 未动；移动菜单为 header 内 `position:absolute`，叠放仍正确）；GUARD STRENGTHENED（精确读取 `.mobile-header` z-index、解析 token、拒绝 popover、断言阶梯；旧覆盖保留；date aria-invalid 已守护）；NEW ISSUES：none。Confidence：high（静态复核，未跑 runtime/browser）。
+- → 纠偏闭环完成：D + Seal + FormDesk + 修复 均通过独立 Codex review。后续 Stoka/Platform 由 Codex Implementation Agent 实现。
 
 > 每个 wave 完成后按固定 Gate 记录：git status → quiescence → diff scope → targeted tests → lint:web → test:web → build:web → high-risk review → commit → deploy → smoke → ledger。
