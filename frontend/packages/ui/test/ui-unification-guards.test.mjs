@@ -183,3 +183,38 @@ test('migrated simple dialog root classes are only applied to shared Modal', asy
     `Migrated simple dialog root classes must stay on shared Modal instances only:${formatList(violations)}`,
   )
 })
+
+const foundationCssUrl = new URL('../src/styles/foundation.css', import.meta.url)
+const componentsCssUrl = new URL('../src/styles/components.css', import.meta.url)
+
+function readTokenValue(css, name) {
+  const match = css.match(new RegExp(`${name.replace(/[-]/g, '\\-')}\\s*:\\s*(\\d+)`))
+  return match ? Number(match[1]) : null
+}
+
+// Modal must sit ABOVE the mobile header / normal content, but BELOW the popover
+// layer so portal popovers (choice-select / table-filter menus) opened inside a
+// modal still render above it. This pins the ordering CX9 flagged + CX10 fixed.
+test('shared modal z-index sits above the mobile header but below the popover layer', async () => {
+  const foundation = await readFile(foundationCssUrl, 'utf8')
+  const components = await readFile(componentsCssUrl, 'utf8')
+  const shell = await readFile(sharedShellCssUrl, 'utf8')
+
+  const popover = readTokenValue(foundation, '--trada-z-popover')
+  const modal = readTokenValue(foundation, '--trada-z-modal')
+  assert.ok(popover, 'foundation.css must define --trada-z-popover')
+  assert.ok(modal, 'foundation.css must define --trada-z-modal')
+
+  // .modal-backdrop must consume the modal token (not a hardcoded z-index).
+  assert.match(
+    components,
+    /\.modal-backdrop\s*\{[^}]*z-index:\s*var\(--trada-z-modal\)/s,
+    '.modal-backdrop must use var(--trada-z-modal)',
+  )
+
+  const mobileHeaderZ = 120 // shell.css .mobile-header
+  assert.ok(shell.includes('z-index: 120'), 'shell.css mobile header layer (z-index 120) expected')
+
+  assert.ok(modal > mobileHeaderZ, `modal z (${modal}) must be > mobile header (${mobileHeaderZ})`)
+  assert.ok(modal < popover, `modal z (${modal}) must be < popover (${popover}) so in-modal popovers stay on top`)
+})
