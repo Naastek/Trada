@@ -16,6 +16,7 @@ const appStyles = readFileSync(resolve(__dirname, 'App.css'), 'utf8')
 const appSource = readFileSync(resolve(__dirname, 'App.tsx'), 'utf8')
 const documentPreviewSource = readFileSync(resolve(__dirname, 'components/DocumentPreview.tsx'), 'utf8')
 const sharedShellStyles = readFileSync(resolve(__dirname, '../../../packages/ui/src/styles/shell.css'), 'utf8')
+const sharedComponentStyles = readFileSync(resolve(__dirname, '../../../packages/ui/src/styles/components.css'), 'utf8')
 
 const bootstrap: BootstrapPayload = {
   currentUser: {
@@ -532,13 +533,14 @@ describe('App', () => {
     expect(appStyles).not.toContain('.nav-item--active::before')
   })
 
-  it('uses shared motion for dropdowns, modal backdrops and dialog surfaces', () => {
+  it('uses shared motion for dropdowns and the shared modal shell', () => {
     expect(appStyles).toContain('.choice-select-popover {')
     expect(appStyles).toContain('animation: trada-motion-popover-enter var(--trada-motion-duration-fast)')
-    expect(appStyles).toContain('.session-expired-backdrop,\n  .unrecognized-info-backdrop,\n  .document-preview-modal')
+    expect(sharedComponentStyles).toContain('.modal-backdrop')
+    expect(sharedComponentStyles).toContain('.modal-panel')
     expect(appStyles).toContain('animation: trada-motion-backdrop-enter var(--trada-motion-duration-panel)')
-    expect(appStyles).toContain('.session-expired-modal,\n  .unrecognized-info-dialog,\n  .document-preview-modal__dialog')
     expect(appStyles).toContain('animation: trada-motion-dialog-enter var(--trada-motion-duration-panel)')
+    expect(appStyles).not.toContain('.unrecognized-info-backdrop')
   })
 
   it('renders generic FormDesk action controls through shared control components', () => {
@@ -2022,6 +2024,8 @@ describe('App', () => {
     await userEvent.click(screen.getByRole('button', { name: '识别填入' }))
 
     const dialog = screen.getByRole('dialog', { name: '未识别信息' })
+    expect(dialog).toHaveClass('modal-panel')
+    expect(dialog.closest('.modal-backdrop')).not.toBeNull()
     expect(within(dialog).getByText('客户：不存在客户')).toBeInTheDocument()
 
     await userEvent.click(within(dialog).getByRole('button', { name: '知道了' }))

@@ -2141,13 +2141,13 @@ button {
   }
 
   .session-expired-backdrop,
-  .unrecognized-info-backdrop,
+  .modal-backdrop,
   .document-preview-modal {
     animation: trada-motion-backdrop-enter var(--trada-motion-duration-panel) var(--trada-motion-ease-standard);
   }
 
   .session-expired-modal,
-  .unrecognized-info-dialog,
+  .modal-panel,
   .document-preview-modal__dialog {
     animation: trada-motion-dialog-enter var(--trada-motion-duration-panel) var(--trada-motion-ease-enter);
   }
@@ -2156,10 +2156,10 @@ button {
 @media (prefers-reduced-motion: reduce) {
   .choice-select-popover,
   .session-expired-backdrop,
-  .unrecognized-info-backdrop,
+  .modal-backdrop,
   .document-preview-modal,
   .session-expired-modal,
-  .unrecognized-info-dialog,
+  .modal-panel,
   .document-preview-modal__dialog {
     animation: none !important;
     transform: none !important;
@@ -2206,7 +2206,7 @@ button {
   text-decoration: none;
 }
 
-.unrecognized-info-backdrop {
+.modal-backdrop {
   position: fixed;
   inset: 0;
   z-index: 120;
@@ -2217,10 +2217,10 @@ button {
   background: rgba(20, 31, 26, 0.34);
 }
 
-.unrecognized-info-dialog {
-  display: grid;
-  gap: 12px;
-  width: min(460px, 100%);
+.modal-panel {
+  width: min(880px, 100%);
+  max-height: calc(100dvh - 96px);
+  overflow: auto;
   padding: 16px;
   border: 1px solid var(--color-border-panel);
   border-radius: 8px;
@@ -2228,16 +2228,38 @@ button {
   box-shadow: var(--shadow-panel);
 }
 
-.unrecognized-info-dialog__header {
+.modal-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  margin-bottom: 14px;
 }
 
-.unrecognized-info-dialog h2 {
+.modal-heading__title {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.modal-heading h2 {
   margin: 0;
   font-size: 18px;
+}
+
+.modal-actions--center {
+  justify-content: center;
+}
+
+.modal-actions--end {
+  justify-content: flex-end;
+}
+
+.unrecognized-info-dialog {
+  display: grid;
+  gap: 12px;
+  width: min(460px, 100%);
 }
 
 .unrecognized-info-dialog .summary-copy {

@@ -13,6 +13,7 @@ import { safeNextPath } from './routes/loginNextPath'
 
 const appStyles = readFileSync(resolve(__dirname, 'styles.css'), 'utf8')
 const sharedShellStyles = readFileSync(resolve(__dirname, '../../../packages/ui/src/styles/shell.css'), 'utf8')
+const sharedComponentStyles = readFileSync(resolve(__dirname, '../../../packages/ui/src/styles/components.css'), 'utf8')
 const appSource = readFileSync(resolve(__dirname, 'App.tsx'), 'utf8')
 const loginSource = readFileSync(resolve(__dirname, 'routes/Login.tsx'), 'utf8')
 const changeOwnPasswordPanelSource = readFileSync(resolve(__dirname, 'components/ChangeOwnPasswordPanel.tsx'), 'utf8')
@@ -1158,6 +1159,8 @@ describe('PassAuth UI', () => {
     await user.click(screen.getByRole('button', { name: /^编辑用户角色$/i }))
 
     const roleLabelDialog = await screen.findByRole('dialog', { name: /^批量编辑左下角角色文字$/i })
+    expect(roleLabelDialog).toHaveClass('modal-panel')
+    expect(roleLabelDialog.closest('.modal-backdrop')).not.toBeNull()
     const roleLabelRegion = within(roleLabelDialog).getByRole('region', { name: /^左下角角色文字$/i })
     const adminPassAuthInput = within(roleLabelRegion).getByLabelText('admin 的 PassAuth 左下角角色文字')
     const operatorFormDeskInput = within(roleLabelRegion).getByLabelText('operator 的 FormDesk 左下角角色文字')
@@ -1266,6 +1269,8 @@ describe('PassAuth UI', () => {
     await user.click(screen.getByRole('button', { name: /^新增账号$/i }))
 
     const dialog = await screen.findByRole('dialog', { name: /^新增账号$/i })
+    expect(dialog).toHaveClass('modal-panel')
+    expect(dialog.closest('.modal-backdrop')).not.toBeNull()
     expect(within(dialog).getByLabelText(/^用户名$/i)).toBeInTheDocument()
     expect(within(dialog).getByLabelText(/初始密码/i)).toBeInTheDocument()
   })
@@ -1883,13 +1888,14 @@ describe('PassAuth UI', () => {
     expect(appStyles).not.toContain('.sidebar-app-switch__menu {')
   })
 
-  it('uses shared motion for account dialogs and floating menus', () => {
+  it('uses shared motion for account drawers, shared modals and floating menus', () => {
     expect(appStyles).toContain('.sidebar-app-switch[open] .sidebar-app-switch__menu,\n  .mobile-menu')
     expect(appStyles).toContain('animation: trada-motion-popover-enter var(--trada-motion-duration-fast)')
+    expect(sharedComponentStyles).toContain('.modal-backdrop')
+    expect(sharedComponentStyles).toContain('.modal-panel')
     expect(appStyles).toContain('.account-dialog-layer {')
     expect(appStyles).toContain('animation: trada-motion-backdrop-enter var(--trada-motion-duration-panel)')
-    expect(appStyles).toContain('.account-dialog.trada-motion-surface--dialog {')
-    expect(appStyles).toContain('animation: trada-motion-dialog-enter var(--trada-motion-duration-panel)')
+    expect(appStyles).not.toContain('.account-dialog.trada-motion-surface--dialog {')
     expect(appStyles).toContain('.account-dialog.trada-motion-surface--drawer {')
     expect(appStyles).toContain('animation: trada-motion-drawer-enter var(--trada-motion-duration-panel)')
   })

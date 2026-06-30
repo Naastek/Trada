@@ -849,7 +849,7 @@ label {
   align-items: start;
 }
 
-.account-dialog.role-label-dialog {
+.role-label-dialog {
   width: min(1180px, 100%);
 }
 
@@ -1929,10 +1929,6 @@ label {
 
   .account-dialog-layer {
     animation: trada-motion-backdrop-enter var(--trada-motion-duration-panel) var(--trada-motion-ease-standard);
-  }
-
-  .account-dialog.trada-motion-surface--dialog {
-    animation: trada-motion-dialog-enter var(--trada-motion-duration-panel) var(--trada-motion-ease-enter);
   }
 
   .account-dialog.trada-motion-surface--drawer {

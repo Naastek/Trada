@@ -36,7 +36,7 @@ import {
   SessionExpiredDialog,
 } from '@trada/ui/authScreens'
 import { Button, IconButton, TextAction, TextActionLink } from '@trada/ui/controls'
-import { Page } from '@trada/ui/surfaces'
+import { Modal, ModalActions, Page } from '@trada/ui/surfaces'
 import { AppSwitchMenu, SidebarCollapseButton } from '@trada/ui/shell'
 import { useIdleSessionGuard } from '@trada/ui/sessionGuard'
 
@@ -1977,30 +1977,27 @@ export default function App() {
             ) : null}
           </section>
         ) : null}
-        {pendingLeaveIntent ? (
-          <div className="asset-modal-backdrop">
-            <section aria-labelledby="draft-leave-dialog-title" aria-modal="true" className="asset-modal draft-leave-dialog panel" role="dialog">
-              <div className="panel-heading">
-                <div>
-                  <h2 id="draft-leave-dialog-title">离开前保存草稿？</h2>
-                  <span className="muted">当前用印单尚未正式提交归档。</span>
-                </div>
-              </div>
-              <div className="draft-leave-dialog__body">
-                <span className="draft-leave-dialog__label">用印单</span>
-                <strong>{caseDisplayTitle(activeCase)}</strong>
-                <p>保存会写入当前合同、OA 截图、印章、签名、日期和骑缝章图层；不保存会丢弃本次未保存内容。</p>
-              </div>
-              <div className="asset-dialog-actions draft-leave-dialog__actions">
-                <Button disabled={isSaving} onClick={cancelDraftLeavePrompt}>继续编辑</Button>
-                <Button disabled={isSaving} variant="danger" onClick={discardDraftAndLeave}>不保存离开</Button>
-                <Button disabled={isSaving} icon={<Save size={14} />} variant="primary" onClick={() => void saveDraftAndLeave()}>
-                  保存并离开
-                </Button>
-              </div>
-            </section>
+        <Modal
+          className="draft-leave-dialog"
+          hideCloseButton
+          open={Boolean(pendingLeaveIntent)}
+          title="离开前保存草稿？"
+          onClose={cancelDraftLeavePrompt}
+        >
+          <p className="muted">当前用印单尚未正式提交归档。</p>
+          <div className="draft-leave-dialog__body">
+            <span className="draft-leave-dialog__label">用印单</span>
+            <strong>{caseDisplayTitle(activeCase)}</strong>
+            <p>保存会写入当前合同、OA 截图、印章、签名、日期和骑缝章图层；不保存会丢弃本次未保存内容。</p>
           </div>
-        ) : null}
+          <ModalActions align="end" className="draft-leave-dialog__actions">
+            <Button disabled={isSaving} onClick={cancelDraftLeavePrompt}>继续编辑</Button>
+            <Button disabled={isSaving} variant="danger" onClick={discardDraftAndLeave}>不保存离开</Button>
+            <Button disabled={isSaving} icon={<Save size={14} />} variant="primary" onClick={() => void saveDraftAndLeave()}>
+              保存并离开
+            </Button>
+          </ModalActions>
+        </Modal>
         </Page>
       </main>
       <SessionExpiredDialog

@@ -2,7 +2,7 @@ import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } fro
 import { History, KeyRound, Search, ServerCog, ShieldCheck, SlidersHorizontal, UserPlus, X } from 'lucide-react'
 import { MODULE_KEYS, type ModuleGrant, type ModuleKey } from '@trada/shared/moduleAccess'
 import { Button, IconButton } from '@trada/ui/controls'
-import { Page } from '@trada/ui/surfaces'
+import { Modal, ModalActions, Page } from '@trada/ui/surfaces'
 
 import {
   createAccount,
@@ -807,69 +807,59 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
         />
       ) : null}
 
-      {createAccountOpen ? (
-        <div className="account-dialog-layer create-account-dialog-layer">
-          <section
-            className="account-dialog create-account-dialog trada-motion-surface trada-motion-surface--dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="create-account-title"
-          >
-            <div className="detail-header">
-              <div>
-                <p className="eyebrow">PassAuth</p>
-                <h2 id="create-account-title">新增账号</h2>
-              </div>
-              <IconButton icon={<X aria-hidden="true" size={16} />} label="关闭新增账号" onClick={() => setCreateAccountOpen(false)} />
-            </div>
-            <div className="account-dialog-body create-account-dialog-body">
-              <form id="create-account-form" className="create-account-form" onSubmit={(event) => void submitNewAccount(event)}>
-                <label>
-                  用户名
-                  <input
-                    autoComplete="username"
-                    value={newUsername}
-                    onChange={(event) => setNewUsername(event.target.value)}
-                  />
-                </label>
-                <label>
-                  显示名
-                  <input
-                    autoComplete="name"
-                    value={newDisplayName}
-                    onChange={(event) => setNewDisplayName(event.target.value)}
-                  />
-                </label>
-                <label>
-                  初始密码
-                  <input
-                    autoComplete="new-password"
-                    type="password"
-                    value={newPassword}
-                    onChange={(event) => setNewPassword(event.target.value)}
-                  />
-                </label>
-                <label>
-                  账户类型
-                  <select value={newAccountType} onChange={(event) => setNewAccountType(event.target.value as AccountType)}>
-                    <option value="standard">普通账号</option>
-                    <option value="platform_admin">平台管理员</option>
-                  </select>
-                </label>
-              </form>
-              <ToastMessage value={createMessage} />
-            </div>
-            <footer className="account-dialog-footer">
-              <Button onClick={() => setCreateAccountOpen(false)}>
-                取消
-              </Button>
-              <Button disabled={!canCreateAccount} type="submit" form="create-account-form" variant="primary">
-                创建账号
-              </Button>
-            </footer>
-          </section>
+      <Modal
+        className="create-account-dialog"
+        open={createAccountOpen}
+        title="新增账号"
+        onClose={() => setCreateAccountOpen(false)}
+      >
+        <p className="eyebrow">PassAuth</p>
+        <div className="account-dialog-body create-account-dialog-body">
+          <form id="create-account-form" className="create-account-form" onSubmit={(event) => void submitNewAccount(event)}>
+            <label>
+              用户名
+              <input
+                autoComplete="username"
+                value={newUsername}
+                onChange={(event) => setNewUsername(event.target.value)}
+              />
+            </label>
+            <label>
+              显示名
+              <input
+                autoComplete="name"
+                value={newDisplayName}
+                onChange={(event) => setNewDisplayName(event.target.value)}
+              />
+            </label>
+            <label>
+              初始密码
+              <input
+                autoComplete="new-password"
+                type="password"
+                value={newPassword}
+                onChange={(event) => setNewPassword(event.target.value)}
+              />
+            </label>
+            <label>
+              账户类型
+              <select value={newAccountType} onChange={(event) => setNewAccountType(event.target.value as AccountType)}>
+                <option value="standard">普通账号</option>
+                <option value="platform_admin">平台管理员</option>
+              </select>
+            </label>
+          </form>
+          <ToastMessage value={createMessage} />
         </div>
-      ) : null}
+        <ModalActions align="end">
+          <Button onClick={() => setCreateAccountOpen(false)}>
+            取消
+          </Button>
+          <Button disabled={!canCreateAccount} type="submit" form="create-account-form" variant="primary">
+            创建账号
+          </Button>
+        </ModalActions>
+      </Modal>
     </Page>
   )
 }
@@ -1041,46 +1031,33 @@ function RoleLabelManagerDialog({
   onSave,
 }: RoleLabelManagerDialogProps) {
   return (
-    <div className="account-dialog-layer role-label-dialog-layer">
-      <section
-        className="account-dialog role-label-dialog trada-motion-surface trada-motion-surface--dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="role-label-dialog-title"
-      >
-        <div className="detail-header">
-          <div>
-            <p className="eyebrow">批量编辑</p>
-            <h2 id="role-label-dialog-title">批量编辑左下角角色文字</h2>
-            <p className="summary-copy">这些文字只用于各项目侧栏左下角显示，不改变模块业务权限。</p>
-          </div>
-          <div className="role-label-dialog-header-actions">
-            <span className="summary-copy">{changeCount > 0 ? `${changeCount} 项未保存` : '无未保存修改'}</span>
-            <Button disabled={changeCount === 0 || isSaving} variant="primary" onClick={onSave}>
-              {isSaving ? '保存中' : '保存角色文字'}
-            </Button>
-            <IconButton icon={<X aria-hidden="true" size={16} />} label="关闭编辑用户角色" onClick={onClose} />
-          </div>
-        </div>
-        <div className="role-label-dialog-body">
-          <ModuleRoleLabelMatrix
-            accounts={accounts}
-            changeCount={changeCount}
-            drafts={drafts}
-            isSaving={isSaving}
-            message={message}
-            roleLabelSnapshots={roleLabelSnapshots}
-            onChange={onChange}
-            onSave={onSave}
-          />
-        </div>
-        <footer className="account-dialog-footer">
-          <Button onClick={onClose}>
-            关闭
-          </Button>
-        </footer>
-      </section>
-    </div>
+    <Modal className="role-label-dialog" open title="批量编辑左下角角色文字" onClose={onClose}>
+      <p className="eyebrow">批量编辑</p>
+      <p className="summary-copy">这些文字只用于各项目侧栏左下角显示，不改变模块业务权限。</p>
+      <div className="role-label-dialog-header-actions">
+        <span className="summary-copy">{changeCount > 0 ? `${changeCount} 项未保存` : '无未保存修改'}</span>
+        <Button disabled={changeCount === 0 || isSaving} variant="primary" onClick={onSave}>
+          {isSaving ? '保存中' : '保存角色文字'}
+        </Button>
+      </div>
+      <div className="role-label-dialog-body">
+        <ModuleRoleLabelMatrix
+          accounts={accounts}
+          changeCount={changeCount}
+          drafts={drafts}
+          isSaving={isSaving}
+          message={message}
+          roleLabelSnapshots={roleLabelSnapshots}
+          onChange={onChange}
+          onSave={onSave}
+        />
+      </div>
+      <ModalActions align="end">
+        <Button onClick={onClose}>
+          关闭
+        </Button>
+      </ModalActions>
+    </Modal>
   )
 }
 

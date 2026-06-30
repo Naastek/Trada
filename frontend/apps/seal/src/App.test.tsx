@@ -705,6 +705,8 @@ describe('Seal workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: '草稿箱' }))
 
     const leaveDialog = await screen.findByRole('dialog', { name: '离开前保存草稿？' })
+    expect(leaveDialog).toHaveClass('modal-panel')
+    expect(leaveDialog.closest('.modal-backdrop')).not.toBeNull()
     expect(leaveDialog).toBeInTheDocument()
     expect(within(leaveDialog).getByText('客户年度采购协议')).toBeInTheDocument()
     expect(within(leaveDialog).getByRole('button', { name: '不保存离开' })).toHaveClass('danger-button')

@@ -30,7 +30,7 @@ import {
   type ThemeMode,
 } from '@trada/ui/theme'
 import { Button, IconButton } from '@trada/ui/controls'
-import { Page } from '@trada/ui/surfaces'
+import { Modal, ModalActions, Page } from '@trada/ui/surfaces'
 import { AppSwitchMenu, PermissionDebugFloatingNotice as PermissionDebugNotice, SidebarCollapseButton, ThemeChoiceGroup } from '@trada/ui/shell'
 import {
   AccessDeniedScreen as SharedAccessDeniedScreen,
@@ -2155,36 +2155,24 @@ function DraftWorkbench({
         </Button>
       ) : null}
     >
-      {unrecognizedItems.length > 0 ? (
-        <div className="unrecognized-info-backdrop trada-motion-backdrop" role="presentation">
-          <section
-            aria-labelledby="unrecognized-info-title"
-            aria-modal="true"
-            className="unrecognized-info-dialog trada-motion-surface trada-motion-surface--dialog"
-            role="dialog"
-          >
-            <div className="unrecognized-info-dialog__header">
-              <h2 id="unrecognized-info-title">未识别信息</h2>
-              <IconButton
-                icon={<X aria-hidden="true" size={16} />}
-                label="关闭未识别信息"
-                onClick={() => setUnrecognizedItems([])}
-              />
-            </div>
-            <p className="summary-copy">以下内容没有匹配到资料或格式，请确认后手动补全。</p>
-            <ul className="unrecognized-info-dialog__list">
-              {unrecognizedItems.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
-            <div className="form-actions">
-              <Button variant="primary" onClick={() => setUnrecognizedItems([])}>
-                知道了
-              </Button>
-            </div>
-          </section>
-        </div>
-      ) : null}
+      <Modal
+        className="unrecognized-info-dialog"
+        open={unrecognizedItems.length > 0}
+        title="未识别信息"
+        onClose={() => setUnrecognizedItems([])}
+      >
+        <p className="summary-copy">以下内容没有匹配到资料或格式，请确认后手动补全。</p>
+        <ul className="unrecognized-info-dialog__list">
+          {unrecognizedItems.map((item) => (
+            <li key={item}>{item}</li>
+          ))}
+        </ul>
+        <ModalActions>
+          <Button variant="primary" onClick={() => setUnrecognizedItems([])}>
+            知道了
+          </Button>
+        </ModalActions>
+      </Modal>
       <div className="draft-completion" role="status" aria-label="制单完成度">
         <div className="draft-completion__summary">
           <strong>{canExport ? '可导出' : '不可导出'}</strong>
