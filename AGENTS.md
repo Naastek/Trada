@@ -106,9 +106,20 @@ npm run db:seed
 - 组件修改完成后，应检查并同步调整其他调用该组件的模块；必要时补充对应测试或验证，确保调用方展示、交互和权限行为一致。
 - 前端改动要遵循现有视觉风格和交互密度，避免把业务工具做成营销页。
 - 内部运营 UI 保持紧凑、表格优先、8px 圆角、lucide-react 图标；不要做营销页、大 Hero 或装饰性强的页面。
-- PassAuth、FormDesk、Stoka 和新软件的 UI 壳层、侧栏、主题、权限展示必须遵循 `docs/ui/trada-ui-design-system.md`。
+- PassAuth、FormDesk、Stoka、Seal 和新软件的 UI 壳层、侧栏、主题、权限展示必须遵循 `docs/ui/trada-ui-design-system.md`。
 - 后端改动要明确输入校验、错误返回、会话权限和数据持久化边界。
 - 文档要写当前真实状态；不确定的规划内容标明是未来目标。
+
+## UI 一致性与前端入口覆盖（硬约束）
+
+同类 UI 必须优先走共享 `@trada/ui` / Layout / Config，禁止各应用重复造同名组件或同名 CSS。详见 `docs/ui/trada-ui-design-system.md`、`docs/ui/UI_UNIFICATION_STRATEGY.md`、`docs/product/BACKEND_FRONTEND_COVERAGE_STRATEGY.md`，PR 与回归勾选 `docs/checklists/`。
+
+1. **页头单一来源**：标题/描述只走 `@trada/ui/surfaces` `Page`，默认紧凑（标题 `sr-only`、无装饰描述）；禁止手写 `className="workspace-header"` + `<h1>` 或本地覆盖共享 `Page`。
+2. **AppHeader/PageHeader 标题和描述必须有统一 source of truth**；业务例外用显式 prop 声明并在 `UI_UNIFICATION_STRATEGY.md` 例外登记。
+3. **涉及统一 UI（页头/AppShell/侧栏/移动菜单/Modal/状态/权限）的修改必须检查全部 4 个应用**；改共享组件时同步迁移所有调用方并补测试。
+4. **新增后端能力必须判断是否需要前端入口**；不需要的标注豁免原因（internal / system job / admin only / service-to-service / deprecated / future / feature flag / permission gated）。
+5. 新增 **required field** 检查前端表单字段；新增 **workflow action** 检查 CTA 和成功/失败反馈；新增 **permission** 检查前端显隐/禁用/说明（后端独立鉴权）；新增 **error code** 检查用户友好提示；新增 **async job** 检查状态/进度/失败重试。
+6. 判定某能力前端「缺失」前，必须 grep 到前端**实际实现**确认，避免大文件浅读把已有入口误判成缺失。
 
 ## 工程与数据安全硬约束
 

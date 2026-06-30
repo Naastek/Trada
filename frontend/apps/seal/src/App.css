@@ -180,6 +180,12 @@ button {
   padding: 18px;
 }
 
+.main-content > .workspace {
+  min-height: auto;
+  padding: 0;
+  overflow-x: visible;
+}
+
 @media (min-width: 1024px) {
   .app-shell,
   .app-shell--sidebar-collapsed {

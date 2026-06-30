@@ -11,28 +11,52 @@ export function Page({
   eyebrow,
   title,
   description,
+  showTitle = false,
   action,
+  className,
   children,
-}: {
-  eyebrow?: ReactNode
-  title: string
-  description?: ReactNode
-  action?: ReactNode
-  children: ReactNode
-}) {
+}: PageProps) {
+  const headerClassName = classNames([
+    'workspace-header',
+    showTitle ? 'workspace-header--titlebar' : 'workspace-header--actionbar',
+    showTitle ? 'stoka-page__titlebar' : 'stoka-page__actionbar',
+  ])
+
+  const titleContent = showTitle ? (
+    <div className="workspace-header__copy">
+      {eyebrow ? <p className="eyebrow">{eyebrow}</p> : null}
+      <h1>{title}</h1>
+      {showTitle && description ? <p className="workspace-header__description">{description}</p> : null}
+    </div>
+  ) : (
+    <h1 className="sr-only">{title}</h1>
+  )
+
+  const header = showTitle || action ? (
+    <header className={headerClassName}>
+      {titleContent}
+      {action ? <div className="page-actions workspace-header__actions">{action}</div> : null}
+    </header>
+  ) : (
+    titleContent
+  )
+
   return (
-    <section className="workspace">
-      <header className="workspace-header">
-        <div className="workspace-header__copy">
-          {eyebrow ? <p className="eyebrow">{eyebrow}</p> : null}
-          <h1>{title}</h1>
-          {description ? <p className="workspace-header__description">{description}</p> : null}
-        </div>
-        {action ? <div className="page-actions workspace-header__actions">{action}</div> : null}
-      </header>
+    <section className={classNames(['workspace', 'stoka-page', className])}>
+      {header}
       {children}
     </section>
   )
+}
+
+export interface PageProps {
+  eyebrow?: ReactNode
+  title: string
+  description?: ReactNode
+  showTitle?: boolean
+  action?: ReactNode
+  className?: string
+  children: ReactNode
 }
 
 export function Panel({

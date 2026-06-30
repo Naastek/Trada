@@ -2405,8 +2405,8 @@ describe('App', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '账号' }))
 
-    expect(await screen.findByRole('heading', { name: '账号' })).toBeInTheDocument()
-    expect(screen.getByText('账号创建、状态、密码和权限调整由 PassAuth 统一管理。')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '账号' })).toHaveClass('sr-only')
+    expect(container.querySelector('.workspace-header__description')).not.toBeInTheDocument()
     expect(container.querySelector('.accounts-layout')).toHaveClass('accounts-layout--single')
     expect(screen.getByRole('heading', { name: '当前账号' })).toBeInTheDocument()
     expect(screen.getAllByText(accountBootstrap.currentUser.username).length).toBeGreaterThan(0)

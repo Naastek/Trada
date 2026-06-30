@@ -1,0 +1,37 @@
+# PR Review Checklist（Trada）
+
+> 适用于所有改动。UI / 覆盖 / 数据安全分区勾选。
+
+## 通用
+- [ ] 改动小而聚焦，未顺手重构无关代码。
+- [ ] 改动前后 `git status --short` 确认未覆盖用户改动。
+- [ ] 新增行为有对应测试；修 bug 有失败用例或明确复现。
+- [ ] 未提交密码/token/密钥/生产 env/数据/备份。
+
+## UI（涉及壳层/页头/侧栏/移动菜单/Modal/状态/权限/表单时必填）
+- [ ] 同类 UI 优先走共享 `@trada/ui` / Layout / Config，未在应用内重复造同名组件或同名 CSS。
+- [ ] 页头标题/描述只走共享 `@trada/ui/surfaces` `Page`；未手写 `className="workspace-header"` + `<h1>`，未用本地组件覆盖共享 `Page`。
+- [ ] AppHeader/PageHeader 的标题和描述有统一 source of truth；默认紧凑（标题 `sr-only`、无装饰描述）。
+- [ ] 业务例外用显式 prop 声明，并在 [UI_UNIFICATION_STRATEGY.md](../ui/UI_UNIFICATION_STRATEGY.md) 例外登记。
+- [ ] 涉及统一 UI 的修改**检查了全部 4 个应用**（PassAuth/FormDesk/Stoka/Seal），保持一致；改共享组件时同步迁移所有调用方。
+- [ ] 通用弹窗走共享 `Modal`；加载/空/错误/成功/无权限走共享状态组件。
+- [ ] 未在 `frontend/apps/*/src` 新增手写壳层/页头/控件 class（护栏测试通过）。
+
+## API → UI 覆盖（涉及后端能力时必填）
+- [ ] 新增后端能力已判断是否需要前端入口；不需要的标注豁免原因（internal / system job / admin only / service-to-service / deprecated / future / feature flag / permission gated）。
+- [ ] 新增 **required field** → 前端表单有该字段 + 校验 + 错误提示。
+- [ ] 新增 **workflow action** → 前端有 CTA + 成功/失败反馈。
+- [ ] 新增 **permission** → 前端有显隐/禁用/说明（且后端独立鉴权，前端隐藏不替代校验）。
+- [ ] 新增 **error code** → 前端有用户友好提示（非 generic error）。
+- [ ] 新增 **async job** → 前端有状态/进度/失败重试。
+- [ ] 判定某能力前端「缺失」前，已 grep 到前端**实际实现**确认（避免大文件浅读假阳性）。
+
+## 数据与安全（见 AGENTS.md「工程与数据安全硬约束」）
+- [ ] 迁移默认非破坏；seed 幂等且不回写用户值。
+- [ ] 财务/库存/计划/月结写入后端强制校验 + 事务；RBAC 服务端强制。
+- [ ] 敏感字段不出现在响应/导出/审计明文；令牌只走 httpOnly cookie。
+- [ ] 生产拒绝默认/弱密钥；安全响应头按 Nginx 边缘规则下发。
+
+## 验证
+- [ ] 按范围跑了 typecheck/test/build/lint（单应用在应用目录，跨应用在根目录）。
+- [ ] Critical/High/Medium 修复带可重复回归测试。

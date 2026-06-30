@@ -1,0 +1,78 @@
+# Trada UI 统一化策略
+
+> 归属：UI 治理 / Phase 5
+> 最后更新：2026-06-30
+> 依据：[UI_AUDIT_REPORT.md](UI_AUDIT_REPORT.md)、[STOKA_HEADER_DESCRIPTION_RCA.md](STOKA_HEADER_DESCRIPTION_RCA.md)
+
+## 1. 核心原则
+
+1. **同类 UI 优先走共享 `@trada/ui` / Layout / Config**，禁止各应用重复造同名组件或同名 CSS。
+2. **每一类壳层 chrome（AppShell、页头、侧栏、移动菜单、Modal、状态、权限表达）必须有唯一 source of truth。**
+3. **业务例外必须显式声明**（用组件 prop + 文档登记），不能用各写 JSX 的方式制造隐性分叉。
+4. **改统一 UI 必须检查全部 4 个应用**，并由护栏测试防止再分叉。
+
+## 2. 各维度 Source of Truth 定义
+
+| 维度 | Source of Truth | 必须统一 | 允许业务例外 |
+|---|---|---|---|
+| 页头（标题/描述/eyebrow/action） | `@trada/ui/surfaces` `Page`（+ 显示规则 prop） | 是 | 用 `showTitle`/`description` 显式声明 |
+| AppShell（侧栏+移动菜单+布局栅格） | 新增 `@trada/ui/appShell`（或等价共享壳层） | 是 | 导航项/分组结构按应用（仍走同一壳层组件） |
+| 侧栏/导航 CSS（`.sidebar`/`.nav-item`/`.mobile-header`/`.workspace-header`） | `@trada/ui/styles/shell.css` | 是 | 仅布局位置微调（如 `margin-top:auto`） |
+| Modal/Drawer | `@trada/ui/surfaces` `Modal` | 是 | 业务专用抽屉（如 Seal PDF 工作区）保留 |
+| 状态（Empty/Loading/Error/Success/无权限） | 新增共享状态组件（`@trada/ui` 状态族） | 是 | 业务专用空态文案按页面 |
+| 权限表达（显隐/禁用/说明） | 新增共享 `PermissionGate` + 统一「无权限说明」 | 是 | 具体角色判断逻辑按应用 |
+| 表单基元 | `@trada/ui/form` + `@trada/ui/controls` | 是 | 业务字段组件（ArrivalDateField 等）按应用，但底层用共享基元 |
+| 按钮/IconButton | `@trada/ui/controls` | 是（已达成） | — |
+| 表格 | 见 §4（待定标准） | 部分 | Stoka `TableSystem`/覆盖率组件保留 |
+
+## 3. 页头显示规则（直接回应 Goal B）
+
+- 默认：内部运营工具紧凑优先，页头标题渲染为 `sr-only`（保留可访问性），不展示装饰性描述。这与用户对 Stoka「移除冗余 page chrome」的产品意图一致，**并对所有应用一致生效**。
+- 业务例外：确需可见标题/描述的页面用显式 prop（`showTitle` / 传入 `description`）声明，并在本文件「例外登记」登记。
+- 落地：以 `@trada/ui/surfaces` `Page` 为唯一实现；**删除 Stoka 本地 `Page` 覆盖**（`components/Primitives.ts`），把显示规则上移到共享组件；FormDesk/Seal/Platform 的内联 `workspace-header`/`<h1>` 迁移到共享 `Page`。
+
+### 例外登记（exceptions）
+> 新增可见页头标题/描述的页面在此登记（含理由）。当前默认全紧凑，无登记项。
+
+## 4. 表格统一的取舍
+
+- 现状：Stoka 有成熟的 `TableSystem`/`DataTable`（业务专用，富筛选/排序/状态色）；Platform 用裸 `<table>`；FormDesk 手写 `data-table`。
+- 策略：**不强行把 Stoka `TableSystem` 上移**（业务耦合高，风险大）。改为：
+  - 简单只读表（Platform 账号表、FormDesk 资料表）统一一套共享 `.data-table` 基础样式（上移到 `@trada/ui/styles`），消除各自重复 CSS。
+  - 复杂业务表保留各应用实现，但禁止页面层手写筛选浮层/批量条（沿用设计系统 doc:187-191 已有约定）。
+  - 是否上移 `TableSystem` 列为后续评估项，不在本轮强制。
+
+## 5. 必须统一 / 允许业务例外（清单）
+
+**必须统一（交 Codex）**：页头 SoT + 4 应用迁移；AppShell + 壳层 CSS 上移；Modal 统一；共享状态组件 + 补齐 empty/error；PermissionGate + 无权限说明；表单基元统一（移除 FormDesk 重复包装、Platform/Seal 裸控件）。
+
+**允许业务例外（保留）**：各应用导航项与分组、业务字段/业务表单逻辑、Stoka `TableSystem`/覆盖率组件、Seal PDF 工作区与盖章交互、各应用品牌名与短动作副标题（经统一组件接收 props）。
+
+## 6. 新应用如何继承
+
+新应用按 [trada-ui-design-system.md](trada-ui-design-system.md) 的「新软件接入规则」落地，且**默认从 `@trada/ui` 取用 AppShell / Page / Modal / 状态 / 权限 / 表单 / 控件**，不得复制壳层 JSX 或同名 CSS。业务例外用显式 prop + 本文件登记。
+
+## 7. Review / Regression Checklist（防回归）
+
+**PR Review Checklist（UI）**：
+- [ ] 涉及页头/标题/描述/AppShell/侧栏/移动菜单/Modal/状态/权限 的改动，是否检查了全部 4 个应用并保持一致？
+- [ ] 是否新增了页面层手写的 `workspace-header`/`.sidebar`/`.nav-item`/`primary-button`/`form-grid` 等壳层或控件 class？（应改用共享组件）
+- [ ] 业务例外是否用显式 prop 声明并在策略文档登记？
+- [ ] 是否新增了与 `@trada/ui` 重名的本地组件或 CSS？
+
+**Regression Checklist（UI）**：
+- [ ] 跨应用页头一致性测试通过（默认紧凑，标题 `sr-only`）。
+- [ ] 护栏测试：`frontend/apps/*/src` 内不新增手写壳层/页头 class（boundary/lint 或快照断言）。
+- [ ] 四应用 build + 各自 `test:run` 通过。
+
+## 8. 实施顺序（先低风险高价值，逐步深入）
+
+1. **页头 SoT 统一 + 4 应用迁移**（直接回应用户原始问题，bounded、可测）。
+2. 壳层 CSS 上移（`.sidebar`/`.nav-item`/`.mobile-header`/`.workspace-header` → 共享）。
+3. Modal 统一（FormDesk/Seal/Platform 迁移到共享 `Modal`）。
+4. 共享状态组件 + 补齐 empty/error。
+5. PermissionGate + 无权限说明统一。
+6. 表单基元统一。
+7. AppShell 组件抽取（风险最高，放最后，单独验证）。
+
+> 每一步都是独立 Codex 任务，逐步验证后合并；不一次性把高风险大重构盲推到生产。

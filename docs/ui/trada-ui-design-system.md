@@ -193,7 +193,7 @@ Stoka 标准业务表格统一使用 `frontend/apps/stoka/src/components/TableSy
 
 ### 共享组件库 `@trada/ui`
 
-平台 UI 基元统一收口到 `@trada/ui`，FormDesk 和 Stoka 共用同一份实现，未来新软件也从这里取用，不在各应用内重复造同名组件或同名 CSS。
+平台 UI 基元统一收口到 `@trada/ui`，**PassAuth、FormDesk、Stoka、Seal 四个应用都必须共用同一份实现**，未来新软件也从这里取用，不在各应用内重复造同名组件或同名 CSS。（历史上仅 FormDesk 和 Stoka 较完整采用，PassAuth/Seal 存在大量手写壳层、页头、弹窗、状态、权限 UI，属待收敛的技术债，见 [UI_AUDIT_REPORT.md](UI_AUDIT_REPORT.md) 与 [UI_UNIFICATION_STRATEGY.md](UI_UNIFICATION_STRATEGY.md)。）
 
 边界：
 
@@ -201,7 +201,7 @@ Stoka 标准业务表格统一使用 `frontend/apps/stoka/src/components/TableSy
   - `@trada/ui/controls`：`Button`（`variant: primary | secondary | danger | black`，默认 `type="button"`，图标走 `icon` 属性）、`IconButton`（必填 `label`，自动补 `aria-label`/`title`）、`TextAction`（表格内文字按钮动作，`danger` 表示删除类）、`TextActionLink`（表格内文字链接动作）、`ButtonLink`（按钮外观的导航链接）。
   - `@trada/ui/form`：`Field` / `SelectField` / `DateInput`、`FormGrid`（`variant: default | compact | filters`）、`FilterGrid`、`FormSummary`（`tone: plain | stats | errors`）、`FormActions`（`inline`）。
   - `@trada/ui/layout`：`Stack`（`compact`）、`PageActions`、`RowActions`、`TableActions`、`ChipList` / `Chip`。
-  - `@trada/ui/surfaces`：`Page`（workspace 头部）、`Panel` / `CollapsiblePanel`、`Modal` / `ModalActions`。
+  - `@trada/ui/surfaces`：`Page`（**所有应用页头的唯一来源**，见下「页头单一来源与显示规则」）、`Panel` / `CollapsiblePanel`、`Modal` / `ModalActions`（通用确认/编辑弹窗一律走共享 `Modal`，禁止手写 dialog；业务专用抽屉如 Seal PDF 工作区除外）。
   - `@trada/ui/shell`：`AppSwitchMenu`（软件切换菜单）、`SidebarCollapseButton`（统一侧栏折叠按钮）、`ThemeChoiceGroup`（账号级主题切换）、`PermissionDebugFloatingNotice`（模拟账号提示条）。
   - `@trada/ui/authScreens`：`PassAuthRedirectScreen` / `AccessDeniedScreen`。
   - `@trada/ui/choiceSelect`、`@trada/ui/motion`、`@trada/ui/theme`、`@trada/ui/appSwitch`：既有共享实现。
@@ -209,6 +209,15 @@ Stoka 标准业务表格统一使用 `frontend/apps/stoka/src/components/TableSy
 - **保留各应用本地（业务相关）**：Stoka 的 `TableSystem`/`DataTable`、覆盖率组件、`ImportFlow`、状态色与表格/工作台 CSS、业务页面；FormDesk 的 `DraftWorkbench`、`DocumentPreview`、签章系统、制单/设置业务 CSS。各应用的侧栏折叠修饰类与导航分组结构因导航模型不同而各自保留（Stoka 按业务域 `nav-group`，FormDesk 主导航+账号导航 `nav-separator`），但软件切换菜单、品牌折叠、底部用户区、移动菜单、模拟提示这些一致的壳层 chrome 走共享组件。
 
 页面层不在自己代码里手写 `primary-button`、`form-grid`、`row-actions` 等控件 class，统一用上述共享组件（Stoka 的 `ControlSystemUsage` 测试锁定该约定，`ChoiceSelectUsage` 测试锁定不使用原生 `select`）。Stoka 通过 `frontend/apps/stoka/src/components/Primitives.ts` 统一 re-export 共享基元；FormDesk 直接从 `@trada/ui/*` 取用。
+
+### 页头单一来源与显示规则（硬规则）
+
+页头标题/描述（左上角标题 + 描述）**只有一个 source of truth：`@trada/ui/surfaces` 的 `Page`**。四个应用一律消费它，禁止在应用内手写 `className="workspace-header"` + `<h1>` 的页头，也禁止用本地组件覆盖（shadow）共享 `Page`。
+
+- 默认显示规则：内部运营工具紧凑优先，页头标题渲染为 `sr-only`（保留可访问性），不展示装饰性描述。该决策对**所有应用一致生效**。
+- 业务例外必须显式声明：确需可见标题/描述的页面用显式 prop（`showTitle` / 传入 `description`）声明，并在 [UI_UNIFICATION_STRATEGY.md](UI_UNIFICATION_STRATEGY.md) 的「例外登记」登记，不得各写各的 JSX。
+- 为什么有这条规则：历史上「Stoka 移除页头标题/描述」的改动落在 Stoka 私有的 `Page` 覆盖里，而 FormDesk/Seal/PassAuth 各自硬编码页头，结构上无法同步，导致只有 Stoka 生效（根因见 [STOKA_HEADER_DESCRIPTION_RCA.md](STOKA_HEADER_DESCRIPTION_RCA.md)）。
+- 防回归：跨应用页头一致性测试 + 护栏测试（禁止 `frontend/apps/*/src` 新增内联页头 class）。涉及页头/AppShell/侧栏/Modal/状态/权限的统一 UI 改动，必须检查全部 4 个应用（见 [PR_REVIEW_CHECKLIST.md](../checklists/PR_REVIEW_CHECKLIST.md)）。
 
 ### 控件与导入流程
 
@@ -294,7 +303,7 @@ Stoka 用户客户范围属于 Stoka 本地业务权限。它可以显示在 Sto
 
 新建平行软件时，按以下顺序落地：
 
-1. 在 `apps/<app-name>/` 创建应用，保持自己的服务、数据、日志、备份和业务权限边界。
+1. 在 `frontend/apps/<app-name>/` 和 `backend/apps/<app-name>/` 创建应用，保持自己的服务、数据、日志、备份和业务权限边界。
 2. 共享身份只接收 `authUserId`，不要把业务权限写入 platform/auth。
 3. 路由接入平台软件切换入口，新增 `<AppName> / <短动作>`。
 4. 使用本文档的主题 token、侧栏宽度、移动端顶部菜单、圆角和控件密度。
@@ -318,3 +327,8 @@ Stoka 用户客户范围属于 Stoka 本地业务权限。它可以显示在 Sto
 - PassAuth 中 Stoka 角色展示权限明细。
 - 共享 auth 不持久化 FormDesk/Stoka 或新软件业务权限。
 - 新软件的业务数据和权限校验留在本应用。
+- 页头标题/描述只走共享 `@trada/ui/surfaces` `Page`，默认紧凑（标题 `sr-only`、无装饰描述），可见标题用 `showTitle` 显式声明并登记。
+- 通用确认/编辑弹窗走共享 `Modal`，未手写 dialog（业务专用抽屉除外）。
+- 加载/空/错误/成功/无权限状态走共享状态组件，四应用一致。
+- 未在 `frontend/apps/*/src` 新增手写壳层/页头/控件 class（护栏测试通过）。
+- 新增后端能力已判断是否需要前端入口；不需要的标注豁免原因（见 [API_TO_UI_COVERAGE_CHECKLIST.md](../checklists/API_TO_UI_COVERAGE_CHECKLIST.md)）。

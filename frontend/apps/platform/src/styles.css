@@ -548,6 +548,20 @@ label {
   padding: var(--space-page);
 }
 
+.passauth-main > .workspace,
+.admin-shell > .workspace {
+  min-height: auto;
+  padding: 0;
+  overflow-x: visible;
+}
+
+.passauth-main .workspace-header,
+.admin-shell > .workspace .workspace-header {
+  border-bottom: 1px solid #d8ddd8;
+  padding-bottom: 16px;
+  margin-bottom: 0;
+}
+
 .account-dashboard,
 .manager-screen {
   display: grid;

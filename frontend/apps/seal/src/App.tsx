@@ -36,6 +36,7 @@ import {
   SessionExpiredDialog,
 } from '@trada/ui/authScreens'
 import { Button, IconButton, TextAction, TextActionLink } from '@trada/ui/controls'
+import { Page } from '@trada/ui/surfaces'
 import { AppSwitchMenu, SidebarCollapseButton } from '@trada/ui/shell'
 import { useIdleSessionGuard } from '@trada/ui/sessionGuard'
 
@@ -1282,6 +1283,14 @@ export default function App() {
   }
 
   const canMaintainStampLibrary = Boolean(bootstrap.currentUser.isPlatformAdmin)
+  const activeViewTitle =
+    activeView === 'workbench'
+      ? '工作台'
+      : activeView === 'drafts'
+        ? '草稿箱'
+        : activeView === 'archive'
+          ? '正式用印归档'
+          : '印章库'
 
   return (
     <div className={sidebarCollapsed ? 'app-shell app-shell--sidebar-collapsed' : 'app-shell'}>
@@ -1327,46 +1336,34 @@ export default function App() {
       </aside>
 
       <main className="main-content">
-        <header className="workspace-header">
-          <div>
-            <p className="eyebrow">Seal workspace</p>
-            <h1>
-              {activeView === 'workbench'
-                ? '工作台'
-                : activeView === 'drafts'
-                  ? '草稿箱'
-                  : activeView === 'archive'
-                    ? '正式用印归档'
-                    : '印章库'}
-            </h1>
-          </div>
-          <div className="page-actions">
-            {activeView === 'assets' ? (
-              <>
-                <Button disabled={!canMaintainStampLibrary || isSaving} icon={<Stamp size={15} />} onClick={openNewStampDialog}>
-                  新增印章
-                </Button>
-                <Button disabled={!canMaintainStampLibrary || isSaving} icon={<FolderPlus size={15} />} variant="primary" onClick={openNewFolderDialog}>
-                  新增文件夹
-                </Button>
-              </>
-            ) : (
-              <>
-                <Button icon={<Plus size={15} />} onClick={startNewDraft}>新建用印</Button>
-                <Button
-                  disabled={activeView !== 'workbench' || !hasDraftWorkbenchContent || isSaving}
-                  icon={<CheckCircle2 size={15} />}
-                  variant="primary"
-                  onClick={() => void finalizeCurrentCase()}
-                >
-                  正式提交并归档 / 导出 PDF
-                </Button>
-              </>
-            )}
-          </div>
-        </header>
-        {error ? <p className="error-banner">{error}</p> : null}
-        {activeView === 'workbench' ? (
+        <Page
+          title={activeViewTitle}
+          eyebrow="Seal workspace"
+          action={activeView === 'assets' ? (
+            <>
+              <Button disabled={!canMaintainStampLibrary || isSaving} icon={<Stamp size={15} />} onClick={openNewStampDialog}>
+                新增印章
+              </Button>
+              <Button disabled={!canMaintainStampLibrary || isSaving} icon={<FolderPlus size={15} />} variant="primary" onClick={openNewFolderDialog}>
+                新增文件夹
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button icon={<Plus size={15} />} onClick={startNewDraft}>新建用印</Button>
+              <Button
+                disabled={activeView !== 'workbench' || !hasDraftWorkbenchContent || isSaving}
+                icon={<CheckCircle2 size={15} />}
+                variant="primary"
+                onClick={() => void finalizeCurrentCase()}
+              >
+                正式提交并归档 / 导出 PDF
+              </Button>
+            </>
+          )}
+        >
+          {error ? <p className="error-banner">{error}</p> : null}
+          {activeView === 'workbench' ? (
           <section aria-label="Seal 工作台" className="seal-workbench">
             <section className="pdf-panel panel" aria-label="PDF 预览用印">
               <div className="panel-heading">
@@ -2004,6 +2001,7 @@ export default function App() {
             </section>
           </div>
         ) : null}
+        </Page>
       </main>
       <SessionExpiredDialog
         open={sessionExpired}

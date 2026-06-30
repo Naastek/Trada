@@ -101,6 +101,6 @@ describe('Stoka Design Mode', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '船期安排' }))
     expect(await findLazyPageHeading('船期安排')).toHaveClass('sr-only')
-    expect(await screen.findByText('DESIGN-SHIP-001')).toBeInTheDocument()
+    expect((await screen.findAllByText('DESIGN-SHIP-001')).length).toBeGreaterThan(0)
   })
 })

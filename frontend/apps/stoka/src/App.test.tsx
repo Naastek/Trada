@@ -106,7 +106,7 @@ async function expectWorkbenchToolbarSyncStatus() {
   })
 }
 
-describe('Stoka local Page chrome', () => {
+describe('Shared Page chrome in Stoka', () => {
   it('keeps page titles accessible but removes visible title and description chrome', () => {
     render(
       <Page

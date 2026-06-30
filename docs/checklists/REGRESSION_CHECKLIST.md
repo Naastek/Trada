@@ -1,0 +1,24 @@
+# Regression Checklist（Trada）
+
+> 防止「只改一个应用 / 只改调用处 / 浅读误判」造成的回归。
+
+## UI 统一化回归
+- [ ] 跨应用页头一致性测试通过：四应用页头均由共享 `Page` 渲染，默认标题 `sr-only`、无装饰描述。
+- [ ] 护栏测试通过：`frontend/apps/*/src` 未新增手写 `workspace-header`/`.sidebar`/`.nav-item`/`primary-button`/`form-grid` 等壳层或控件 class。
+- [ ] 改共享组件（`@trada/ui/*`）后，所有调用方应用展示/交互/权限一致（手动或快照核对四应用）。
+- [ ] 四应用 `build` + 各自 `test:run` 通过。
+
+## API → UI 覆盖回归
+- [ ] 关键路径前后端贯通测试：required field 校验、workflow action CTA、permission 显隐、error 提示、状态反馈。
+- [ ] 标注「无需前端入口」的能力，豁免原因仍成立。
+- [ ] 真缺口（如 Stoka 补货队列处置）修复后有锁定测试。
+
+## 数据安全回归（见 AGENTS.md）
+- [ ] seed/迁移再次运行不覆盖用户改动、缺失数据会被补齐。
+- [ ] 备份一致性（Stoka 单事务快照 / SQLite 在线备份接口）+ 可恢复校验。
+- [ ] 月结/锁账期间历史写入后端拒绝；越权（IDOR）校验。
+- [ ] 会话令牌不入 localStorage/sessionStorage；前端缓存按用户隔离。
+
+## 认证/账号中心回归
+- [ ] 登录、切换 FormDesk/Stoka/Seal、普通用户权限、账号禁用、退出流程。
+- [ ] 共享 auth 未持久化 FormDesk/Stoka/Seal 业务字段。

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ExternalLink, Search, ShieldCheck } from 'lucide-react'
 import type { ModuleKey } from '@trada/shared/moduleAccess'
 import { Button } from '@trada/ui/controls'
+import { Page } from '@trada/ui/surfaces'
 
 import {
   createPermissionDebugLaunch,
@@ -222,20 +223,18 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
   }
 
   return (
-    <section className="manager-screen permission-debug-screen" aria-labelledby="permission-debug-title">
-      <header className="admin-header">
-        <div>
-          <p className="eyebrow">PassAuth</p>
-          <h1 id="permission-debug-title">权限调试</h1>
-          <p className="header-copy">
-            当前登录：{accountDisplayName(currentAccount)}（{currentAccount.username}）。查看其他账号实际会拿到的入口和业务权限结果。
-          </p>
-        </div>
+    <Page
+      className="manager-screen permission-debug-screen"
+      title="权限调试"
+      eyebrow="PassAuth"
+      description={`当前登录：${accountDisplayName(currentAccount)}（${currentAccount.username}）。查看其他账号实际会拿到的入口和业务权限结果。`}
+      action={(
         <span className="admin-badge">
           <ShieldCheck aria-hidden="true" size={16} />
           临时模拟
         </span>
-      </header>
+      )}
+    >
 
       <section className="message-panel permission-debug-boundary" aria-labelledby="permission-debug-boundary-title">
         <div className="section-title-row">
@@ -471,6 +470,6 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
       ) : !isLoadingAccounts ? (
         <p className="empty-state">暂无可调试账号。</p>
       ) : null}
-    </section>
+    </Page>
   )
 }

@@ -1,0 +1,60 @@
+# 后端能力 → 前端入口 覆盖治理策略
+
+> 归属：产品覆盖治理 / Phase 5
+> 最后更新：2026-06-30
+> 依据：[BACKEND_FRONTEND_COVERAGE_AUDIT.md](BACKEND_FRONTEND_COVERAGE_AUDIT.md)
+
+## 1. 目标
+
+让「后端已具备/已补齐/业务必须存在的能力」与「前端入口」保持可治理的对应关系：要么有入口，要么显式声明无需入口及原因。避免能力沉默地缺前端入口，也避免把已有入口误判成缺失而重复造。
+
+## 2. Source of Truth
+
+- **后端能力清单**：以各应用 `backend/apps/<app>/server/**/*Routes.ts`（路由 + `requireRole` + zod/schema 校验）为准。
+- **前端入口事实**：以 `frontend/apps/<app>/src` 中**实际渲染的表单/按钮/列/筛选/状态**为准，必须读到实现，不以「摘要里没看到」为缺失依据（本轮假阳性教训）。
+- **覆盖判定登记**：以 [BACKEND_FRONTEND_COVERAGE_AUDIT.md](BACKEND_FRONTEND_COVERAGE_AUDIT.md) 为登记台账。
+
+## 3. 新增后端能力时的判定流程（必须执行）
+
+每新增/改动一个后端能力，PR 必须回答：
+
+1. 这个能力是否面向最终用户？
+   - 否 → 标注豁免原因之一并停止：`internal only` / `system job only` / `admin only` / `service-to-service only` / `deprecated` / `future feature` / `feature flag` / `permission gated`。
+   - 是 → 继续。
+2. 对应前端入口是什么类型？页面 / CTA / 表单字段 / 表格列 / 筛选排序 / 详情 / 权限显隐 / 错误提示 / 状态反馈 / 异步进度。
+3. 该入口是否已存在？（grep 实际实现确认）存在则登记 Covered；不存在则建条目并定级 P0–P3。
+4. 涉及以下类别必须同时检查对应前端：
+   - 新增 **required field** → 前端表单必须有该字段（含校验与错误提示）。
+   - 新增 **workflow action**（状态流转）→ 前端必须有 CTA + 成功/失败反馈。
+   - 新增 **permission** → 前端必须有显隐/禁用/说明。
+   - 新增 **error code** → 前端必须有用户友好提示（非 generic error）。
+   - 新增 **async job** → 前端必须有状态/进度/失败重试。
+   - 新增 **import/export/bulk** / **audit log/history** / **settings/flag** / **file/attachment** → 前端必须有对应入口。
+
+## 4. 优先级定义
+
+- **P0**：核心业务流程无法完成。
+- **P1**：重要能力缺入口，用户必须依赖人工/数据库/脚本/接口工具。
+- **P2**：入口不完整，影响效率、状态理解、权限理解或错误处理。
+- **P3**：低频或辅助能力不完整。
+
+## 5. 当前结论（已复核）
+
+- **无 P0 缺口。** 四应用核心流程端到端可用。
+- 真实缺口集中在 Stoka 辅助流（补货队列项处置 P2、单对象历史下钻 P3、入仓提醒通知 P3）。
+- FormDesk/Seal/PassAuth 的初版「缺失」多为审计假阳性，已纠正为 Covered；剩余 Unknown 项需定点复核再决定，**禁止默认补建**。
+
+## 6. Review / Regression Checklist（API-to-UI Coverage）
+
+**PR Review Checklist（覆盖）**：
+- [ ] 新增/改动后端路由是否在覆盖台账登记 Covered 或豁免原因？
+- [ ] 新增 required field / workflow action / permission / error code / async job 是否检查并补了对应前端入口？
+- [ ] 判定 Missing 前是否 grep 到前端**实际实现**（避免假阳性）？
+
+**Regression Checklist（覆盖）**：
+- [ ] 关键路径有前后端贯通测试（required field 校验、workflow action CTA、permission 显隐、error 提示、状态反馈）。
+- [ ] 标注为「无需前端入口」的能力，豁免原因仍成立。
+
+## 7. 与 UI 治理的关系
+
+覆盖治理回答「能力是否有入口」，UI 治理（[UI_UNIFICATION_STRATEGY.md](../ui/UI_UNIFICATION_STRATEGY.md)）回答「入口是否一致、是否复用共享组件」。两者共用同一套 PR/Regression checklist 入口（见 PR_REVIEW_CHECKLIST / REGRESSION_CHECKLIST）。

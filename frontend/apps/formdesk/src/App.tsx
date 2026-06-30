@@ -30,6 +30,7 @@ import {
   type ThemeMode,
 } from '@trada/ui/theme'
 import { Button, IconButton } from '@trada/ui/controls'
+import { Page } from '@trada/ui/surfaces'
 import { AppSwitchMenu, PermissionDebugFloatingNotice as PermissionDebugNotice, SidebarCollapseButton, ThemeChoiceGroup } from '@trada/ui/shell'
 import {
   AccessDeniedScreen as SharedAccessDeniedScreen,
@@ -2145,7 +2146,15 @@ function DraftWorkbench({
   }
 
   return (
-    <section className="workspace workspace--draft">
+    <Page
+      title="制单台"
+      className="workspace--draft"
+      action={!isReadOnly ? (
+        <Button variant="primary" disabled={!canExport} onClick={() => void handleExport()}>
+          制单导出
+        </Button>
+      ) : null}
+    >
       {unrecognizedItems.length > 0 ? (
         <div className="unrecognized-info-backdrop trada-motion-backdrop" role="presentation">
           <section
@@ -2176,17 +2185,6 @@ function DraftWorkbench({
           </section>
         </div>
       ) : null}
-      <div className="workspace-header">
-        <div>
-          <h1>制单台</h1>
-        </div>
-        {!isReadOnly ? (
-          <Button variant="primary" disabled={!canExport} onClick={() => void handleExport()}>
-            制单导出
-          </Button>
-        ) : null}
-      </div>
-
       <div className="draft-completion" role="status" aria-label="制单完成度">
         <div className="draft-completion__summary">
           <strong>{canExport ? '可导出' : '不可导出'}</strong>
@@ -2525,7 +2523,7 @@ function DraftWorkbench({
           </div>
         </section>
       </div>
-    </section>
+    </Page>
   )
 }
 
@@ -3414,12 +3412,7 @@ function SettingsWorkspace({
   }
 
   return (
-    <section className="workspace">
-      <div className="workspace-header">
-        <div>
-          <h1>{settingsPanelLabels[activePanel]}</h1>
-        </div>
-      </div>
+    <Page title={settingsPanelLabels[activePanel]}>
       <div className={activePanel === 'signingPresets' ? 'settings-layout settings-layout--signing' : 'settings-layout settings-layout--single'}>
         {activePanel !== 'signingPresets' && !isEditingCurrentPanel && !isReadOnly ? (
           <section className="panel settings-create-panel">
@@ -3640,7 +3633,7 @@ function SettingsWorkspace({
         </section>
         ) : null}
       </div>
-    </section>
+    </Page>
   )
 }
 
@@ -3678,13 +3671,7 @@ function AppSettingsWorkspace({
   }
 
   return (
-    <section className="workspace">
-      <header className="workspace-header">
-        <div>
-          <h1>设置</h1>
-        </div>
-      </header>
-
+    <Page title="设置">
       <div className="app-settings-layout">
         {!isReadOnly ? (
           <section className="panel app-settings-panel">
@@ -3720,7 +3707,7 @@ function AppSettingsWorkspace({
           <ThemeChoiceGroup theme={themeMode} onThemeChange={onThemeModeChange} />
         </section>
       </div>
-    </section>
+    </Page>
   )
 }
 
@@ -3785,14 +3772,7 @@ function AccountsWorkspace({
   }
 
   return (
-    <section className="workspace">
-      <div className="workspace-header">
-        <div>
-          <p className="eyebrow">FormDesk profile</p>
-          <h1>账号</h1>
-          <p className="muted">账号创建、状态、密码和权限调整由 PassAuth 统一管理。</p>
-        </div>
-      </div>
+    <Page title="账号" eyebrow="FormDesk profile">
       <div className="settings-layout settings-layout--single accounts-layout accounts-layout--single">
         <section className="panel account-profile-panel" aria-labelledby="account-profile-title">
           <div className="panel-heading">
@@ -3848,7 +3828,7 @@ function AccountsWorkspace({
           </div>
         </section>
       </div>
-    </section>
+    </Page>
   )
 }
 

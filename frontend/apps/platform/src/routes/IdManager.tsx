@@ -2,6 +2,7 @@ import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } fro
 import { History, KeyRound, Search, ServerCog, ShieldCheck, SlidersHorizontal, UserPlus, X } from 'lucide-react'
 import { MODULE_KEYS, type ModuleGrant, type ModuleKey } from '@trada/shared/moduleAccess'
 import { Button, IconButton } from '@trada/ui/controls'
+import { Page } from '@trada/ui/surfaces'
 
 import {
   createAccount,
@@ -682,15 +683,12 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
   const canCreateAccount = newUsername.trim().length >= 2 && newPassword.length >= 8 && !isCreating
 
   return (
-    <section className="manager-screen" aria-labelledby="permission-management-title">
-      <header className="admin-header">
-        <div>
-          <p className="eyebrow">PassAuth</p>
-          <h1 id="permission-management-title">权限管理</h1>
-          <p className="header-copy">
-            当前登录：{accountDisplayName(currentAccount)}（{currentAccount.username}）。统一管理账号状态、模块访问和业务权限入口。
-          </p>
-        </div>
+    <Page
+      className="manager-screen"
+      title="权限管理"
+      eyebrow="PassAuth"
+      description={`当前登录：${accountDisplayName(currentAccount)}（${currentAccount.username}）。统一管理账号状态、模块访问和业务权限入口。`}
+      action={(
         <div className="admin-header-actions">
           <Button icon={<ServerCog aria-hidden="true" size={15} />} onClick={() => setShowDiagnostics(true)}>
             打开诊断
@@ -713,7 +711,8 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
             平台管理员
           </span>
         </div>
-      </header>
+      )}
+    >
 
       <ToastMessage value={createMessage} />
 
@@ -871,7 +870,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
           </section>
         </div>
       ) : null}
-    </section>
+    </Page>
   )
 }
 

@@ -15,6 +15,7 @@ import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtime
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { Button, IconButton } from '@trada/ui/controls'
 import { ContentRefreshTransition } from '@trada/ui/motion'
+import { Page } from '@trada/ui/surfaces'
 import { AppSwitchMenu, SidebarCollapseButton, ThemeChoiceGroup } from '@trada/ui/shell'
 import { SessionExpiredDialog } from '@trada/ui/authScreens'
 import { useIdleSessionGuard } from '@trada/ui/sessionGuard'
@@ -222,20 +223,17 @@ function MyAccountDashboard({
   onThemeModeChange,
 }: MyAccountDashboardProps) {
   return (
-    <section className="account-dashboard" aria-labelledby="my-account-title">
-      <header className="admin-header account-dashboard-header">
-        <div>
-          <p className="eyebrow">PassAuth</p>
-          <h1 id="my-account-title">我的账号</h1>
-          <p className="header-copy">查看账号状态、平台开通情况和密码修改入口。</p>
-        </div>
-        {account.isPlatformAdmin ? (
-          <Button icon={<Users aria-hidden="true" size={16} />} variant="primary" onClick={onOpenPermissions}>
-            <span>管理所有账号</span>
-          </Button>
-        ) : null}
-      </header>
-
+    <Page
+      className="account-dashboard"
+      title="我的账号"
+      eyebrow="PassAuth"
+      description="查看账号状态、平台开通情况和密码修改入口。"
+      action={account.isPlatformAdmin ? (
+        <Button icon={<Users aria-hidden="true" size={16} />} variant="primary" onClick={onOpenPermissions}>
+          <span>管理所有账号</span>
+        </Button>
+      ) : null}
+    >
       <div className="account-summary-grid">
         <section className="message-panel account-card" aria-labelledby="account-status-title">
           <div className="section-title-row">
@@ -269,7 +267,7 @@ function MyAccountDashboard({
 
       <ChangeOwnPasswordPanel onPasswordChanged={onPasswordChanged} />
       <ThemePanel themeMode={themeMode} onThemeModeChange={onThemeModeChange} />
-    </section>
+    </Page>
   )
 }
 
@@ -282,28 +280,28 @@ interface ForcedPasswordChangeGateProps {
 function ForcedPasswordChangeGate({ account, onLogout, onPasswordChanged }: ForcedPasswordChangeGateProps) {
   return (
     <main className="admin-shell forced-password-shell">
-      <section className="message-panel account-card" aria-labelledby="forced-password-account-title">
-        <p className="eyebrow">PassAuth</p>
-        <h1 id="forced-password-account-title">请先修改临时密码</h1>
-        <dl className="field-list compact-field-list">
-          <div>
-            <dt>显示名</dt>
-            <dd>{accountDisplayName(account)}</dd>
-          </div>
-          <div>
-            <dt>用户名</dt>
-            <dd>{account.username}</dd>
-          </div>
-        </dl>
-        <Button icon={<LogOut aria-hidden="true" size={16} />} onClick={onLogout}>
-          <span>退出登录</span>
-        </Button>
-      </section>
-      <ChangeOwnPasswordPanel
-        title="修改临时密码"
-        description="当前密码请填写管理员提供的临时密码。修改成功后需要重新登录。"
-        onPasswordChanged={onPasswordChanged}
-      />
+      <Page className="forced-password-page" title="请先修改临时密码" eyebrow="PassAuth" showTitle>
+        <section className="message-panel account-card">
+          <dl className="field-list compact-field-list">
+            <div>
+              <dt>显示名</dt>
+              <dd>{accountDisplayName(account)}</dd>
+            </div>
+            <div>
+              <dt>用户名</dt>
+              <dd>{account.username}</dd>
+            </div>
+          </dl>
+          <Button icon={<LogOut aria-hidden="true" size={16} />} onClick={onLogout}>
+            <span>退出登录</span>
+          </Button>
+        </section>
+        <ChangeOwnPasswordPanel
+          title="修改临时密码"
+          description="当前密码请填写管理员提供的临时密码。修改成功后需要重新登录。"
+          onPasswordChanged={onPasswordChanged}
+        />
+      </Page>
     </main>
   )
 }
@@ -534,10 +532,11 @@ export function App() {
   if (error) {
     return (
       <main className="admin-shell">
-        <section className="message-panel">
-          <h1>PassAuth 暂不可用</h1>
-          <p>{error}</p>
-        </section>
+        <Page title="PassAuth 暂不可用" showTitle>
+          <section className="message-panel">
+            <p>{error}</p>
+          </section>
+        </Page>
       </main>
     )
   }
