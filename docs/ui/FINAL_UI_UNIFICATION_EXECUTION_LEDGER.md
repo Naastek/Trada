@@ -110,8 +110,13 @@
 | 搜索框 | `seal/src/App.tsx`（`label.search-box`+图标 `<input>`） | 复合搜索框组件形状，非标准 Field | 共享 SearchBox 基元（含图标 slot） | 设计 SearchBox 后迁移 | — |
 | 文档预览 / 复杂上传 / Excel 导入 / 计划计算 | formdesk DocumentPreview、seal PdfWorkspace、stoka ImportFlow/计划计算 | 业务专用、禁区，明确不抽象 | — | 不计划迁移 | 既有业务测试 |
 
-### D4 — Gate / commit / deploy
-见下方「Phase D gate 执行记录」（与本 wave 一并 gate + 真实部署，因含代码改动）。
+### D4 — Gate / commit / deploy ✅
+- Gate：quiescence（无 codex inline editor）✓；diff scope = `form.tsx` + formdesk `App.tsx` + `form-primitives.test.mjs` + ledger ✓；targeted（ui 23、formdesk 119）✓；`lint:web` ✓ / `test:web` ✓ / `build:web` ✓。
+- Commit：`ef42babc`（先 `TRADA_SKIP_DEPLOY=1` 提交，再显式 `scripts/ops/deploy-production.sh` 真实部署 HEAD）。
+- Deploy：✅ 成功（远端 `npm ci` + 四应用构建；stoka docker 镜像重建 + 容器 recreate/started；passauth/formdesk/seal 服务重启；`nginx -t` 通过）。**首个真实部署，同时发布了之前 skip 的文档 commit `3e9dd73b`/`94cd8dba`。** 生产 HEAD → `ef42babc`。
+- Smoke（`https://111.231.23.215`，自签证书 `-k`/Node fetch）：`/trada/` `/trada/login` `/trada/passauth/` `/trada/formdesk/` `/trada/stoka/` `/trada/seal/` 全 200；`/trada/stoka/api/health` 200。无 5xx / 启动错误。
+  - 备注：`/trada/passauth/api/auth/me` 未登录返回 200（guest payload），与本次改动无关（未碰 auth/backend），非回归。
+- Rollback：`git revert ef42babc` + 重新部署 → 恢复旧 `form.tsx` + FormDesk 本地包装。
 ## E. Deep AppShell extraction — 🔵 设计完成，待执行 pilot 迁移（最高风险）
 
 - E.1 ✅ 审计 4 应用壳层 + 设计 slot-based 共享 `AppShell` API + 选定 pilot=Seal + 只读 API 自审 → [APPSHELL_EXTRACTION_REPORT.md](APPSHELL_EXTRACTION_REPORT.md)。
