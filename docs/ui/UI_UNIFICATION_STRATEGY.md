@@ -77,6 +77,13 @@
 
 > 每一步都是独立任务，逐步验证后合并；**不一次性把高风险大重构盲推到生产**。AppShell（§8.7）按「设计共享 API → 只读 review → 逐应用迁移 + 逐应用 commit/deploy/smoke」推进。
 
+### AppShell 采用与例外登记
+
+共享 `AppShell`（`@trada/ui/shell`）抽取完成（Phase 6/E）。**Seal、FormDesk、Stoka 已迁移**：各自渲染 `<AppShell>`，导航/页脚/移动菜单/内容作 slot 透传，历史差异经 props 保留（`collapsedModifier`/`mainClassName`/`brandRowClassName`/`brandHiddenWhenCollapsed`/`collapseLabel`/`expandLabel`/`mobile.light`/`sidebarLabel`）。
+
+**例外（review-approved defer）**：
+- **Platform / PassAuth**：保留自有 `passauth-layout`/`passauth-sidebar`/`passauth-main` 壳层，暂不迁移 `AppShell`。理由：auth 关键面，壳层 CSS 全 `passauth-*`、无 `.app-shell` 栅格、含多套整页状态；行为等价迁移需替换类钩子（视觉回归风险）或加宽 single-consumer override（膨胀且共享零 CSS）。经独立 read-only review 批准。翻转条件：Platform 壳层 CSS 对齐共享 token/类、或出现多消费者 `classNames` API + 视觉回归覆盖、或产品接受 Platform chrome 视觉变化。（记录日期 2026-06-30；详见 [FINAL_UI_UNIFICATION_EXECUTION_LEDGER.md](FINAL_UI_UNIFICATION_EXECUTION_LEDGER.md) E.3c。）
+
 ### z-index 阶梯（不可破坏，CX10 锁定）
 
 唯一阶梯定义在 `@trada/ui/styles/foundation.css`：`--trada-z-modal: 1000`、`--trada-z-popover: 2147483000`；mobile header 为 `120`（`shell.css`）。**`mobile-header(120) < modal(1000) < popover(2147483000)`**——modal 必须盖住移动页头，modal 内 dropdown/popover 必须盖住 modal。`.modal-backdrop` 必须用 `var(--trada-z-modal)`，禁止硬编码。护栏：`ui-unification-guards.test.mjs`。
