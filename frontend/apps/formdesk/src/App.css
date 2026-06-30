@@ -595,14 +595,6 @@ button {
   transition: grid-template-columns var(--trada-motion-duration-fast) var(--trada-motion-ease-standard);
 }
 
-.mobile-header {
-  display: none;
-}
-
-.app-shell--sidebar-collapsed {
-  grid-template-columns: var(--sidebar-collapsed-width) minmax(0, 1fr);
-}
-
 .sidebar {
   position: sticky;
   top: 0;
@@ -632,23 +624,6 @@ button {
 .app-shell--sidebar-collapsed .sidebar-top {
   grid-template-columns: 1fr;
   justify-items: center;
-}
-
-.brand-block {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-  padding: 2px 0 0;
-}
-
-.brand-block strong {
-  font-size: 20px;
-}
-
-.brand-block span,
-.sidebar-footer span {
-  color: var(--color-sidebar-muted);
-  font-size: 12px;
 }
 
 .sidebar-top > .sidebar-collapse-button {
@@ -712,29 +687,8 @@ button {
   white-space: nowrap;
 }
 
-.app-shell--sidebar-collapsed .nav-item {
-  justify-content: center;
-  padding: 0;
-}
-
-.sidebar-footer {
-  margin-top: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 8px;
-  border-top: 1px solid color-mix(in srgb, var(--color-sidebar-text) 13%, transparent);
-}
-
 .sidebar-account-nav + .sidebar-footer {
   margin-top: 0;
-}
-
-.sidebar-footer div {
-  min-width: 0;
-  display: grid;
-  gap: 2px;
 }
 
 .icon-button:not(.sidebar-collapse-button) {
@@ -2178,9 +2132,6 @@ button {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .sidebar-app-switch[open] .sidebar-app-switch__menu,
-  .mobile-menu,
-  .permission-debug-floating,
   .choice-select-popover {
     animation: trada-motion-popover-enter var(--trada-motion-duration-fast) var(--trada-motion-ease-enter);
   }
@@ -2203,12 +2154,6 @@ button {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .app-shell,
-  .sidebar-app-switch__summary,
-  .sidebar-app-switch__chevron,
-  .sidebar-app-switch__option,
-  .mobile-menu,
-  .permission-debug-floating,
   .choice-select-popover,
   .session-expired-backdrop,
   .unrecognized-info-backdrop,
@@ -3113,32 +3058,10 @@ button {
     min-width: 0;
   }
 
-  .sidebar {
-    display: none;
-  }
-
   .mobile-header {
-    position: sticky;
-    top: 0;
     z-index: 70;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 12px;
-    min-width: 0;
-    min-height: 64px;
-    padding: 10px 12px;
     border-bottom: 1px solid color-mix(in srgb, var(--color-brand-strong) 12%, transparent);
-    background: color-mix(in srgb, var(--color-surface) 96%, transparent);
-    color: var(--color-text);
     box-shadow: var(--shadow-soft);
-    backdrop-filter: blur(12px);
-  }
-
-  .mobile-header__brand {
-    min-width: 0;
-    display: grid;
-    gap: 1px;
   }
 
   .mobile-header__brand--link {
@@ -3152,72 +3075,10 @@ button {
     outline-offset: 3px;
   }
 
-  .mobile-header__brand strong {
-    font-size: 18px;
-    line-height: 1.1;
-  }
-
-  .mobile-header__brand span {
-    overflow: hidden;
-    color: var(--color-text-muted);
-    font-size: 12px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .mobile-menu-toggle {
-    width: 44px;
-    height: 44px;
-    background: var(--color-brand-strong);
-  }
-
   .mobile-menu {
-    position: absolute;
-    top: calc(100% + 6px);
-    right: 10px;
-    left: 10px;
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
     max-height: calc(100dvh - 82px);
-    overflow: auto;
-    padding: 10px;
     border: 1px solid color-mix(in srgb, var(--color-brand-strong) 12%, transparent);
-    border-radius: 8px;
-    background: var(--color-surface);
     box-shadow: var(--shadow-floating);
-  }
-
-  .mobile-menu__item {
-    min-width: 0;
-    min-height: 44px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: flex-start;
-    gap: 8px;
-    padding: 0 10px;
-    border: 1px solid var(--color-border-panel);
-    border-radius: 6px;
-    background: var(--color-surface-alt);
-    color: var(--color-heading);
-    font-weight: 650;
-    text-align: left;
-    text-decoration: none;
-  }
-
-  .mobile-menu__item--active {
-    background: var(--color-brand-strong);
-    color: var(--color-brand-contrast);
-  }
-
-  .mobile-menu__item--logout {
-    color: var(--color-danger);
-  }
-
-  .mobile-menu__item strong {
-    margin-left: auto;
-    color: var(--color-text-muted);
-    font-size: 11px;
   }
 
   .main-area,
