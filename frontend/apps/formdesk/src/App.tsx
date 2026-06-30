@@ -31,6 +31,7 @@ import {
 } from '@trada/ui/theme'
 import { Button, IconButton } from '@trada/ui/controls'
 import { Modal, ModalActions, Page } from '@trada/ui/surfaces'
+import { EmptyState, LoadingState } from '@trada/ui/states'
 import { AppSwitchMenu, PermissionDebugFloatingNotice as PermissionDebugNotice, SidebarCollapseButton, ThemeChoiceGroup } from '@trada/ui/shell'
 import {
   AccessDeniedScreen as SharedAccessDeniedScreen,
@@ -2429,7 +2430,7 @@ function DraftWorkbench({
                   )),
                 )}
                 {signatureLayers.pickup.length + signatureLayers.delivery.length === 0 ? (
-                  <p className="muted signing-empty-state">暂无签章图层。</p>
+                  <EmptyState className="muted signing-empty-state" title={null} message="暂无签章图层。" />
                 ) : null}
               </div>
             </section>
@@ -2478,7 +2479,11 @@ function DraftWorkbench({
                   </Button>
                 </div>
               ) : (
-                <p className="muted signing-empty-state">从左侧或预览图选择一个签名或图章后，可调整位置、大小和角度。</p>
+                <EmptyState
+                  className="muted signing-empty-state"
+                  title={null}
+                  message="从左侧或预览图选择一个签名或图章后，可调整位置、大小和角度。"
+                />
               )}
             </section>
             </div>
@@ -3807,7 +3812,7 @@ function AccountsWorkspace({
               </Button>
             </div>
           ) : (
-            <p className="muted account-signature-empty">未配置签名图片。</p>
+            <EmptyState className="muted account-signature-empty" title={null} message="未配置签名图片。" />
           )}
           <div className="form-actions">
             <Button variant="primary" disabled={isSaving} onClick={() => void saveSignature()}>
@@ -4066,7 +4071,7 @@ export default function App() {
   }
 
   if (loading) {
-    return <main className="loading-screen">正在准备制单台。</main>
+    return <main className="loading-screen"><LoadingState message="正在准备制单台。" /></main>
   }
 
   if (accessDeniedMessage) {

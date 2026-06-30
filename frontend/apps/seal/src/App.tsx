@@ -37,6 +37,7 @@ import {
 } from '@trada/ui/authScreens'
 import { Button, IconButton, TextAction, TextActionLink } from '@trada/ui/controls'
 import { Modal, ModalActions, Page } from '@trada/ui/surfaces'
+import { EmptyState, LoadingState } from '@trada/ui/states'
 import { AppSwitchMenu, SidebarCollapseButton } from '@trada/ui/shell'
 import { useIdleSessionGuard } from '@trada/ui/sessionGuard'
 
@@ -1271,7 +1272,7 @@ export default function App() {
   }, [pageSizes, selectedLayer])
 
   if (isLoading) {
-    return <main className="loading-screen">Seal 正在加载...</main>
+    return <main className="loading-screen"><LoadingState message="Seal 正在加载..." /></main>
   }
 
   if (needsLogin) {
@@ -1741,7 +1742,7 @@ export default function App() {
               </div>
               <div className="asset-list">
               {visibleStampLibraryAssets.length === 0 ? (
-                <p className="asset-list-empty">当前文件夹暂无印章。</p>
+                <EmptyState className="asset-list-empty" title={null} message="当前文件夹暂无印章。" />
               ) : null}
               {visibleStampLibraryAssets.map((asset) => {
                 const canManageCurrentAsset = canManageAsset(asset, bootstrap.currentUser)

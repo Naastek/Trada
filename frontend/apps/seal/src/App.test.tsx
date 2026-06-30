@@ -177,6 +177,14 @@ describe('Seal workspace', () => {
     expect(appSource).not.toContain('className="text-action"')
   })
 
+  it('uses shared state components for compact Seal loading and empty displays', () => {
+    expect(appSource).toContain("import { EmptyState, LoadingState } from '@trada/ui/states'")
+    expect(appSource).toContain('<LoadingState message="Seal 正在加载..." />')
+    expect(appSource).toContain('<EmptyState className="asset-list-empty" title={null} message="当前文件夹暂无印章。" />')
+    expect(pdfWorkspaceSource).toContain("import { EmptyState } from '@trada/ui/states'")
+    expect(pdfWorkspaceSource).toContain('className="pdf-empty-state"')
+  })
+
   it('keeps PDF preview controls in one floating toolbar without reserving layout width', () => {
     expect(appStyles).toContain('.pdf-workspace-toolbar {\n  position: absolute;')
     expect(appStyles).toContain('bottom: 14px;')

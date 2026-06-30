@@ -7,6 +7,7 @@ import { emptyData, type AppData, type User } from '../../types'
 import { SystemSettingsPage } from './SystemSettingsPage'
 
 const settingsStyles = readFileSync(resolve(__dirname, '../../styles/status-config.css'), 'utf8')
+const settingsSource = readFileSync(resolve(__dirname, 'SystemSettingsPage.tsx'), 'utf8')
 
 const user: User = {
   id: 'USER-001',
@@ -43,7 +44,15 @@ const data: AppData = {
   ],
 }
 
-function renderSettings({ reload = vi.fn(async () => undefined) }: { reload?: () => Promise<void> } = {}) {
+function renderSettings({
+  reload = vi.fn(async () => undefined),
+  canManageBackups = true,
+  canManageParameters = true,
+}: {
+  reload?: () => Promise<void>
+  canManageBackups?: boolean
+  canManageParameters?: boolean
+} = {}) {
   return render(
     <SystemSettingsPage
       data={data}
@@ -54,8 +63,8 @@ function renderSettings({ reload = vi.fn(async () => undefined) }: { reload?: ()
       onThemeChange={vi.fn()}
       sidebarCollapsed={false}
       onSidebarCollapsedChange={vi.fn()}
-      canManageBackups
-      canManageParameters
+      canManageBackups={canManageBackups}
+      canManageParameters={canManageParameters}
     />,
   )
 }
@@ -88,6 +97,17 @@ describe('SystemSettingsPage', () => {
     expect(container.querySelector('[data-settings-section="preferences"]')).toHaveClass('settings-dashboard-group')
     expect(container.querySelector('[data-settings-section="admin"]')).toHaveClass('settings-dashboard-group')
     expect(settingsStyles).toMatch(/\.app-settings-layout--dashboard\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/s)
+  })
+
+  it('wraps admin-only display sections in the shared PermissionGate without changing predicates', () => {
+    expect(settingsSource).toContain("import { PermissionGate } from '@trada/ui/states'")
+    expect(settingsSource).toContain('<PermissionGate allowed={canManageParameters}>')
+    expect(settingsSource).toContain('<PermissionGate allowed={canManageBackups}>')
+
+    renderSettings({ canManageBackups: false, canManageParameters: false })
+
+    expect(screen.queryByRole('heading', { name: '业务参数' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '备份管理' })).not.toBeInTheDocument()
   })
 
   it('rejects blank parameter edits before PATCH and restores the prior planning value', async () => {

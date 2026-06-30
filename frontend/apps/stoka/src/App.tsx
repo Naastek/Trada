@@ -17,6 +17,7 @@ import { Page } from './components/Primitives'
 import { IconButton } from '@trada/ui/controls'
 import { SessionExpiredDialog } from '@trada/ui/authScreens'
 import { AppSwitchMenu, PermissionDebugFloatingNotice as PermissionDebugNotice, SidebarCollapseButton } from '@trada/ui/shell'
+import { ErrorState } from '@trada/ui/states'
 import { DEFAULT_PLAN_MODEL, normalizePlanModel, type PlanModel } from './planModel'
 
 const CoverageBoardPage = lazy(() =>
@@ -411,8 +412,7 @@ export function AppShell({
     if (loadError) {
       return (
         <main className="loading-screen">
-          <strong>数据加载失败</strong>
-          <span>{loadError}</span>
+          <ErrorState title="数据加载失败" message={loadError} />
         </main>
       )
     }

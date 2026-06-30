@@ -53,6 +53,10 @@
       "types": "./src/surfaces.tsx",
       "default": "./src/surfaces.tsx"
     },
+    "./states": {
+      "types": "./src/states.tsx",
+      "default": "./src/states.tsx"
+    },
     "./shell": {
       "types": "./src/shell.tsx",
       "default": "./src/shell.tsx"

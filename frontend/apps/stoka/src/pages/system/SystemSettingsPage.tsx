@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { DatabaseBackup, RotateCcw, Save, Upload } from 'lucide-react'
 import { ThemeMode, AppData, User } from '../../types'
 import { ThemeChoiceGroup } from '@trada/ui/shell'
+import { PermissionGate } from '@trada/ui/states'
 import { patchJson, putJson, requestJson } from '../../api/client'
 import { n, parameterLabel, valueText } from '../../utils/format'
 import { Button, ChoiceSelectControl, DataTable, Message, Page, Panel, Stack, TableActions, TextAction } from '../../components/Primitives'
@@ -142,16 +143,16 @@ export function SystemSettingsPage({
             <h2>管理员维护</h2>
           </header>
           <div className="settings-dashboard-group__body">
-            {canManageParameters ? (
+            <PermissionGate allowed={canManageParameters}>
               <div className="settings-section settings-section--parameters">
                 <BusinessParameterSettings data={data} reload={reload} />
               </div>
-            ) : null}
-            {canManageBackups ? (
+            </PermissionGate>
+            <PermissionGate allowed={canManageBackups}>
               <div className="settings-section settings-section--backup">
                 <BackupManagementPanels data={data} reload={reload} />
               </div>
-            ) : null}
+            </PermissionGate>
           </div>
         </section>
         <section className="settings-dashboard-group" data-settings-section="guide">

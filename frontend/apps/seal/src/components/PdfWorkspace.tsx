@@ -10,6 +10,7 @@ import {
 import { Minus, PanelLeftClose, PanelLeftOpen, Plus, RotateCcw, RotateCw, Trash2 } from 'lucide-react'
 import * as pdfjsLib from 'pdfjs-dist'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url'
+import { EmptyState } from '@trada/ui/states'
 
 import type { SealAssetVersion, SealLayer } from '../../shared/types'
 import { assetImageUrl } from '../api/client'
@@ -613,10 +614,11 @@ export function PdfWorkspace({
 
   if (!pdfUrl) {
     return (
-      <div className="pdf-empty-state">
-        <strong>上传合同后开始预览</strong>
-        <span>PDF 和 Word 会先统一成 PDF，然后在这里盖章、签名和放日期。</span>
-      </div>
+      <EmptyState
+        className="pdf-empty-state"
+        title="上传合同后开始预览"
+        message="PDF 和 Word 会先统一成 PDF，然后在这里盖章、签名和放日期。"
+      />
     )
   }
 
