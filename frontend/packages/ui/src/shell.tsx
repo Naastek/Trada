@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react'
-import { ArrowLeftRight, ChevronDown, ChevronLeft, ChevronRight, LogOut } from 'lucide-react'
+import { ArrowLeftRight, ChevronDown, ChevronLeft, ChevronRight, LogOut, Menu, X } from 'lucide-react'
 import type { TradaAppSwitchOption } from './appSwitch'
 import { TRADA_THEME_OPTIONS, type ThemeMode } from './theme'
-import { Button } from './controls'
+import { Button, IconButton } from './controls'
 
 export type AppSwitchMenuOption = TradaAppSwitchOption & { current: boolean }
 
@@ -72,6 +72,99 @@ export function AppSwitchMenu({
         ))}
       </div>
     </details>
+  )
+}
+
+export interface AppShellBrand {
+  title: ReactNode
+  subtitle?: ReactNode
+}
+
+export interface AppShellMobileConfig {
+  menuOpen: boolean
+  onToggleMenu: () => void
+  menu: ReactNode
+  /** Mobile brand subtitle (e.g. the active view label). Falls back to brand.subtitle. */
+  subtitle?: ReactNode
+  /** Mobile brand title. Falls back to brand.title. */
+  title?: ReactNode
+  navLabel?: string
+  openLabel?: string
+  closeLabel?: string
+}
+
+/**
+ * Shared application shell chrome: the invariant `app-shell` wrapper, fixed mobile
+ * header, desktop sidebar (brand + collapse + nav slot + app switcher + footer slot)
+ * and the scrollable `main-content`. App-specific structure stays in the caller's
+ * slots — `nav` (flat list / nav groups / multiple navs), `footer` (session/user
+ * display), `mobile.menu` (mobile nav content) and `children` (page content). The
+ * component holds NO business / routing / permission / API logic.
+ */
+export function AppShell({
+  collapsed,
+  onToggleCollapsed,
+  brand,
+  nav,
+  appSwitchOptions,
+  footer,
+  mobile,
+  overlay,
+  collapsedModifier = 'app-shell--sidebar-collapsed',
+  sidebarLabel,
+  children,
+}: {
+  collapsed: boolean
+  onToggleCollapsed: () => void
+  brand: AppShellBrand
+  nav: ReactNode
+  appSwitchOptions: readonly AppSwitchMenuOption[]
+  footer: ReactNode
+  mobile: AppShellMobileConfig
+  /** Rendered after <main>, inside the app-shell wrapper (session-expired dialog, floating notices, etc.). */
+  overlay?: ReactNode
+  /** Some apps historically used `app-shell--collapsed`; default matches the shared shell.css. */
+  collapsedModifier?: string
+  sidebarLabel?: string
+  children: ReactNode
+}) {
+  const mobileTitle = mobile.title ?? brand.title
+  const mobileSubtitle = mobile.subtitle ?? brand.subtitle
+  return (
+    <div className={collapsed ? `app-shell ${collapsedModifier}` : 'app-shell'}>
+      <header className="mobile-header">
+        <div className="mobile-header__brand">
+          <strong>{mobileTitle}</strong>
+          {mobileSubtitle != null ? <span>{mobileSubtitle}</span> : null}
+        </div>
+        <IconButton
+          aria-expanded={mobile.menuOpen}
+          className="mobile-menu-toggle"
+          icon={mobile.menuOpen ? <X aria-hidden="true" size={18} /> : <Menu aria-hidden="true" size={18} />}
+          label={mobile.menuOpen ? mobile.closeLabel ?? '关闭手机菜单' : mobile.openLabel ?? '打开手机菜单'}
+          onClick={mobile.onToggleMenu}
+        />
+        {mobile.menuOpen ? (
+          <nav aria-label={mobile.navLabel ?? '手机导航'} className="mobile-menu" role="menu">
+            {mobile.menu}
+          </nav>
+        ) : null}
+      </header>
+      <aside aria-label={sidebarLabel} className="sidebar">
+        <div className="sidebar-top">
+          <div className="brand-block">
+            <strong>{brand.title}</strong>
+            {brand.subtitle != null ? <span>{brand.subtitle}</span> : null}
+          </div>
+          <SidebarCollapseButton collapsed={collapsed} onToggle={onToggleCollapsed} />
+        </div>
+        {nav}
+        <AppSwitchMenu options={appSwitchOptions} collapsed={collapsed} />
+        <div className="sidebar-footer">{footer}</div>
+      </aside>
+      <main className="main-content">{children}</main>
+      {overlay}
+    </div>
   )
 }
 

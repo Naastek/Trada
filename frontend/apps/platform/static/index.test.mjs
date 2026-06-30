@@ -102,10 +102,14 @@ test('app sidebars expose a C-mode app switch menu above the account footer', ()
   assert.doesNotMatch(stokaApp, /app-switch-menu/)
   assert.doesNotMatch(stokaApp, /className="brand brand-switcher__summary"/)
 
-  assert.match(sealApp, /className="brand-block"/)
-  assert.match(sealApp, /<AppSwitchMenu options=\{APP_SWITCH_OPTIONS\}/)
+  // Seal adopts the shared AppShell: the app-switch-above-footer chrome is centralized in @trada/ui/shell,
+  // so the structural assertion moves to the shared component and Seal is checked for correct adoption.
+  assert.match(uiShell, /\{nav\}[\s\S]*<AppSwitchMenu options=\{appSwitchOptions\}[\s\S]*<div className="sidebar-footer">/)
+  assert.match(sealApp, /<AppShell/)
+  assert.match(sealApp, /brand=\{\{ title: 'Seal'/)
+  assert.match(sealApp, /appSwitchOptions=\{APP_SWITCH_OPTIONS\}/)
   assert.match(sealApp, /const APP_SWITCH_OPTIONS = appSwitchOptionsFor\('seal'\)/)
-  assert.match(sealApp, /className="nav-list sidebar-main-nav"[\s\S]*<AppSwitchMenu[\s\S]*className="sidebar-footer"/)
+  assert.match(sealApp, /className="nav-list sidebar-main-nav"/)
 })
 
 test('desktop sidebars implement the required unified collapse control', () => {
@@ -119,7 +123,9 @@ test('desktop sidebars implement the required unified collapse control', () => {
   assert.match(uiShell, /ChevronLeft aria-hidden="true"/)
   assert.match(formDeskApp, /<SidebarCollapseButton[\s\S]*?collapseLabel="折叠菜单"[\s\S]*?expandLabel="展开菜单"/)
   assert.match(stokaApp, /<SidebarCollapseButton[\s\S]*?collapsed=\{sidebarCollapsed\}/)
-  assert.match(sealApp, /<SidebarCollapseButton[\s\S]*?collapsed=\{sidebarCollapsed\}/)
+  // Seal routes collapse state through the shared AppShell, which renders the shared SidebarCollapseButton.
+  assert.match(uiShell, /<SidebarCollapseButton collapsed=\{collapsed\} onToggle=\{onToggleCollapsed\}/)
+  assert.match(sealApp, /<AppShell[\s\S]*?collapsed=\{sidebarCollapsed\}/)
   assert.match(platformApp, /<SidebarCollapseButton[\s\S]*?collapseLabel="折叠菜单"[\s\S]*?expandLabel="展开菜单"/)
   assert.doesNotMatch(platformApp, /PanelLeftClose|PanelLeftOpen/)
 })
@@ -140,10 +146,14 @@ test('mobile menus keep app switching available when desktop sidebars are hidden
     stokaApp,
     /<nav aria-label="手机导航"[\s\S]*APP_SWITCH_OPTIONS\.map\(\(option\) => \([\s\S]*href=\{option\.href\}[\s\S]*role="menuitem"[\s\S]*\{option\.label\}[\s\S]*\{option\.description\}/,
   )
-  assert.match(sealApp, /<header className="mobile-header"/)
+  // Seal's mobile header + mobile-nav wrapper are rendered by the shared AppShell; Seal supplies the
+  // mobile menu content (incl. app switching) via the AppShell `mobile.menu` slot.
+  assert.match(uiShell, /<header className="mobile-header"/)
+  assert.match(uiShell, /<nav aria-label=\{mobile\.navLabel \?\? '手机导航'\} className="mobile-menu"/)
+  assert.match(sealApp, /<AppShell/)
   assert.match(
     sealApp,
-    /<nav aria-label="手机导航"[\s\S]*APP_SWITCH_OPTIONS\.map\(\(option\) => \([\s\S]*href=\{option\.href\}[\s\S]*role="menuitem"[\s\S]*\{option\.label\}[\s\S]*\{option\.description\}/,
+    /menu: \([\s\S]*APP_SWITCH_OPTIONS\.map\(\(option\) => \([\s\S]*href=\{option\.href\}[\s\S]*role="menuitem"[\s\S]*\{option\.label\}[\s\S]*\{option\.description\}/,
   )
   assert.match(sealStyles, /@media \(max-width: 1023px\)[\s\S]*\.sidebar\s*\{[\s\S]*display: none;/)
   assert.doesNotMatch(sealStyles, /@media \(max-width: 1023px\)[\s\S]*\.sidebar\s*\{[^}]*flex-direction: row;/)

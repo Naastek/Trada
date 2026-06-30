@@ -16,7 +16,6 @@ import {
   FolderPlus,
   Inbox,
   LogOut,
-  Menu,
   PanelLeft,
   Pencil,
   PenLine,
@@ -26,7 +25,6 @@ import {
   Stamp,
   Trash2,
   Upload,
-  X,
 } from 'lucide-react'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
@@ -38,7 +36,7 @@ import {
 import { Button, IconButton, TextAction, TextActionLink } from '@trada/ui/controls'
 import { Modal, ModalActions, Page } from '@trada/ui/surfaces'
 import { EmptyState, LoadingState } from '@trada/ui/states'
-import { AppSwitchMenu, SidebarCollapseButton } from '@trada/ui/shell'
+import { AppShell } from '@trada/ui/shell'
 import { useIdleSessionGuard } from '@trada/ui/sessionGuard'
 
 import {
@@ -315,71 +313,6 @@ function AccessDeniedPage({ message }: { message: string }) {
 
 function viewLabel(view: ViewKey) {
   return SEAL_NAV_ITEMS.find((item) => item.view === view)?.label ?? '工作台'
-}
-
-function MobileHeader({
-  activeView,
-  menuOpen,
-  onLogout,
-  onNavigate,
-  onToggleMenu,
-}: {
-  activeView: ViewKey
-  menuOpen: boolean
-  onLogout: () => void
-  onNavigate: (view: ViewKey) => void
-  onToggleMenu: () => void
-}) {
-  return (
-    <header className="mobile-header">
-      <div className="mobile-header__brand">
-        <strong>Seal</strong>
-        <span>{viewLabel(activeView)}</span>
-      </div>
-      <IconButton
-        aria-expanded={menuOpen}
-        className="mobile-menu-toggle"
-        icon={menuOpen ? <X aria-hidden="true" size={18} /> : <Menu aria-hidden="true" size={18} />}
-        label={menuOpen ? '关闭手机菜单' : '打开手机菜单'}
-        onClick={onToggleMenu}
-      />
-      {menuOpen ? (
-        <nav aria-label="手机导航" className="mobile-menu" role="menu">
-          {SEAL_NAV_ITEMS.map(({ view, label, icon: Icon }) => (
-            <button
-              aria-current={activeView === view ? 'page' : undefined}
-              className={activeView === view ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
-              key={view}
-              onClick={() => onNavigate(view)}
-              role="menuitem"
-              type="button"
-            >
-              <Icon aria-hidden="true" size={16} />
-              <span>{label}</span>
-            </button>
-          ))}
-          {APP_SWITCH_OPTIONS.map((option) => (
-            <a
-              aria-current={option.current ? 'page' : undefined}
-              aria-label={`${option.label} ${option.description}`}
-              className="mobile-menu__item"
-              href={option.href}
-              key={option.label}
-              onClick={option.current ? (event) => event.preventDefault() : undefined}
-              role="menuitem"
-            >
-              <span>{option.label}</span>
-              <strong>{option.description}</strong>
-            </a>
-          ))}
-          <button className="mobile-menu__item mobile-menu__item--logout" onClick={onLogout} role="menuitem" type="button">
-            <LogOut aria-hidden="true" size={16} />
-            <span>退出登录</span>
-          </button>
-        </nav>
-      ) : null}
-    </header>
-  )
 }
 
 export default function App() {
@@ -1294,25 +1227,12 @@ export default function App() {
           : '印章库'
 
   return (
-    <div className={sidebarCollapsed ? 'app-shell app-shell--sidebar-collapsed' : 'app-shell'}>
-      <MobileHeader
-        activeView={activeView}
-        menuOpen={mobileMenuOpen}
-        onLogout={() => {
-          setMobileMenuOpen(false)
-          logoutToLogin()
-        }}
-        onNavigate={handleMobileNavigate}
-        onToggleMenu={() => setMobileMenuOpen((value) => !value)}
-      />
-      <aside className="sidebar">
-        <div className="sidebar-top">
-          <div className="brand-block">
-            <strong>Seal</strong>
-            <span>用印归档</span>
-          </div>
-          <SidebarCollapseButton collapsed={sidebarCollapsed} onToggle={() => setSidebarCollapsed((value) => !value)} />
-        </div>
+    <AppShell
+      collapsed={sidebarCollapsed}
+      onToggleCollapsed={() => setSidebarCollapsed((value) => !value)}
+      brand={{ title: 'Seal', subtitle: '用印归档' }}
+      appSwitchOptions={APP_SWITCH_OPTIONS}
+      nav={
         <nav className="nav-list sidebar-main-nav" aria-label="Seal 导航">
           {SEAL_NAV_ITEMS.map(({ view, label, icon: Icon }) => (
             <button
@@ -1326,17 +1246,72 @@ export default function App() {
             </button>
           ))}
         </nav>
-        <AppSwitchMenu options={APP_SWITCH_OPTIONS} collapsed={sidebarCollapsed} />
-        <div className="sidebar-footer">
+      }
+      footer={
+        <>
           <div title={bootstrap.currentUser.username}>
             <strong>{bootstrap.currentUser.displayName || bootstrap.currentUser.username}</strong>
             <span>{permissionSummary(bootstrap.currentUser)}</span>
           </div>
           <IconButton label="退出到登录页" icon={<LogOut size={15} />} light={false} onClick={logoutToLogin} />
-        </div>
-      </aside>
-
-      <main className="main-content">
+        </>
+      }
+      mobile={{
+        menuOpen: mobileMenuOpen,
+        onToggleMenu: () => setMobileMenuOpen((value) => !value),
+        subtitle: viewLabel(activeView),
+        navLabel: '手机导航',
+        menu: (
+          <>
+            {SEAL_NAV_ITEMS.map(({ view, label, icon: Icon }) => (
+              <button
+                aria-current={activeView === view ? 'page' : undefined}
+                className={activeView === view ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
+                key={view}
+                onClick={() => handleMobileNavigate(view)}
+                role="menuitem"
+                type="button"
+              >
+                <Icon aria-hidden="true" size={16} />
+                <span>{label}</span>
+              </button>
+            ))}
+            {APP_SWITCH_OPTIONS.map((option) => (
+              <a
+                aria-current={option.current ? 'page' : undefined}
+                aria-label={`${option.label} ${option.description}`}
+                className="mobile-menu__item"
+                href={option.href}
+                key={option.label}
+                onClick={option.current ? (event) => event.preventDefault() : undefined}
+                role="menuitem"
+              >
+                <span>{option.label}</span>
+                <strong>{option.description}</strong>
+              </a>
+            ))}
+            <button
+              className="mobile-menu__item mobile-menu__item--logout"
+              onClick={() => {
+                setMobileMenuOpen(false)
+                logoutToLogin()
+              }}
+              role="menuitem"
+              type="button"
+            >
+              <LogOut aria-hidden="true" size={16} />
+              <span>退出登录</span>
+            </button>
+          </>
+        ),
+      }}
+      overlay={
+        <SessionExpiredDialog
+          open={sessionExpired}
+          loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.seal}`}
+        />
+      }
+    >
         <Page
           title={activeViewTitle}
           eyebrow="Seal workspace"
@@ -2000,11 +1975,6 @@ export default function App() {
           </ModalActions>
         </Modal>
         </Page>
-      </main>
-      <SessionExpiredDialog
-        open={sessionExpired}
-        loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.seal}`}
-      />
-    </div>
+    </AppShell>
   )
 }
