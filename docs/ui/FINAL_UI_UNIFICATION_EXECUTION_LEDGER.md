@@ -84,8 +84,28 @@
 - 改动文件：`docs/codex/CODEX_UI_AND_FRONTEND_COVERAGE_AGENT_TASKS.md`（交付状态表 + AppShell 待办）、`docs/ui/UI_UNIFICATION_STRATEGY.md`（§8 标记完成 + z-index 阶梯）、`docs/ui/UI_AUDIT_REPORT.md`（收敛状态）、`docs/ui/trada-ui-design-system.md`（`@trada/ui/states` 边界 + z-index 阶梯硬规则）、`docs/checklists/REGRESSION_CHECKLIST.md`（z-index/states/Modal 迁移护栏行）、`AGENTS.md`（Modal/states/z-index 硬约束）、`README.md`（新文档索引）、本 ledger。
 - 未写不存在路径；顶层 `apps/` 未当源码；checklist 用真实文件名（`*_CHECKLIST.md`）。
 
-## D. Form primitives unification — ⏳ 待执行（部分：仅 stoka 已用 `@trada/ui/form`）
-## E. Deep AppShell extraction — ⏳ 待执行（最高风险，pilot-first 逐应用）
+## D. Form primitives unification — ✅ 审计完成；结论：本轮不做强制迁移（安全面≈0，记录原因）
+
+逐应用审计原始 `<input/select/textarea>` 与本地包装后的证据化结论：
+
+| 应用 | 原始/本地表单元素 | 能否安全迁移到共享 `@trada/ui/form` | 原因 |
+|---|---|---|---|
+| stoka | 已用 `@trada/ui/form`（3 文件） | 已统一 | 范式 |
+| seal | `<select assetKind/selectedAssetId>`（盖章工具）、2×搜索框 `<input>` | ❌ | select 落在 PDF 盖章工具区（禁区）且 cast 到 `SealAssetVersion['kind']` 类型枚举；搜索框是 `label.search-box`+图标 结构，与 `Field` 形状不同 |
+| platform | 登录 `<input name/autoComplete>`（非受控原生表单提交）、`statusFilter/moduleFilter/accountType/stokaRole/stokaStatus` 原生 `<select>`（cast 类型枚举）、确认输入 | ❌ | 登录是禁区（auth/提交逻辑）；account-type/role 选择属权限相邻（禁区）；原生 select→`SelectField`(ChoiceSelect) 是生产交互变更；`Field` 不支持 `name`/`autoComplete` |
+| formdesk | 制单 line-item `<input>`（placeholder-only、fieldset 紧凑栅格、`readOnly`、`onBlur` 提交语义）、本地 `TextField`/`SelectField` 包装 | ❌ | line-item 是核心制单业务表单（提交语义）；本地 `TextField`/`SelectField` 携带 `highlight`/`field--missing`/`field--optional`+`aria-invalid`（文档自动识别「缺失/不确定字段」UX，有测试），共享基元无此能力——替换会**回归真实功能**；本地 select 为原生 select |
+
+**结论**：共享 `@trada/ui/form` 基元刻意精简（无 `name`/`id`/`maxLength`/`readOnly`/`highlight`/原生 select）。剩余候选要么会回归业务功能、要么落在禁区（auth/权限/PDF/提交语义）、要么把原生 select 变 ChoiceSelect（生产交互变更）。在「按检查点批量部署 + 谨慎」策略下，不为「完成阶段」而制造高风险负价值改动。
+
+**建议（独立后续增量，非本轮）**：先扩展共享基元（`Field` 增 `highlight`/`readOnly`；新增原生 select 变体或全量推 ChoiceSelect 约定到 4 应用 + 护栏），再迁移 FormDesk 包装与 platform 只读筛选。属 shared UI API 设计 + 4 应用迁移，须单独排期。
+## E. Deep AppShell extraction — 🔵 设计完成，待执行 pilot 迁移（最高风险）
+
+- E.1 ✅ 审计 4 应用壳层 + 设计 slot-based 共享 `AppShell` API + 选定 pilot=Seal + 只读 API 自审 → [APPSHELL_EXTRACTION_REPORT.md](APPSHELL_EXTRACTION_REPORT.md)。
+- 设计要点：共享只统一不变 chrome 骨架（app-shell 包裹/mobile-header/aside/brand/折叠/AppSwitch/footer 包裹/main），nav/footer/mobile-menu/content 作 slot 透传，复用已共享的 `SidebarCollapseButton`/`AppSwitchMenu`；不下沉业务/路由/权限/API。
+- pilot=Seal 理由：单 flat nav、已用共享壳层类、壳层区块与 PdfWorkspace 完全解耦。
+- E.2 ⏳ 待执行（下一 wave，原子完成）：`AppShell` 加到 `@trada/ui/shell` + Seal `App.tsx` 壳层迁移（slot 透传，行为 identity）；含重构 seal 本地 `MobileHeader`（让 AppShell 渲染 header 骨架、菜单内容作 slot）。gate（lint:web/test:web/build:web/ui guards/seal test:run）→ commit → **真实部署**（首个代码 wave，发布含此前 skip 的文档）→ smoke。
+- E.3+ ⏳ FormDesk（双 nav）→ Stoka（nav-group + 统一 `--collapsed`→`--sidebar-collapsed`，需先确认 stoka CSS）→ Platform（passauth-* 类逃生舱，最后）。逐应用单独 gate/commit/deploy/smoke。
+- 风险/rollback：每应用独立 commit==部署；smoke 异常 revert 该 commit 即回滚。
 ## F. Regression / smoke strengthening — ⏳ 待执行
 ## G. Final read-only review — ⏳ 待执行
 ## H. Final completion report — ⏳ 待执行
