@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, BarChart3, CalendarClock, PackageCheck, Scale, Ship } from 'lucide-react'
-import { requestErrorMessage, requestJson } from '../../api/client'
-import { Button, DataSyncStatus, DataTable, DateInput, Field, Page, PageActions, Panel, Stack, SummaryStrip, TableControlSummary, TableFilterSelect, type DataTableColumn, type TableFilterChip } from '../../components/Primitives'
+import { AlertTriangle, BarChart3, CalendarClock, PackageCheck, Pencil, Save, Scale, Ship } from 'lucide-react'
+import { PermissionGate } from '@trada/ui/states'
+import { patchJson, requestErrorMessage, requestJson } from '../../api/client'
+import { Button, DataSyncStatus, DataTable, DateInput, Field, FormGrid, FormSummary, Modal, ModalActions, Page, PageActions, Panel, SegmentedControl, Stack, SummaryStrip, TableControlSummary, TableFilterSelect, TextAction, type DataTableColumn, type TableFilterChip } from '../../components/Primitives'
 import { EmptyState, ErrorState, Skeleton } from '../../components/states'
+import { dispatchToast } from '../../components/toastEvents'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
 import { useApi } from '../../hooks/useApi'
 import { createTableSortChips, moveTableSort, nextTableSort, removeTableSort, sameTableSortStack, tableSortLabelFromColumns } from '../../tableControls'
 import { AppData, User } from '../../types'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
+import { normalizeShortageStatus, shortageStatusBadgeClass, shortageStatusLabel, shortageStatusOptions, type ShortageStatus } from '../../shortageWorklist'
 import { activeCustomers, activeProducts, activeWarehouses, alertTypeLabel, customerProducts, displayDate, displayDateRange, n, ton, warehouseName } from '../../utils/format'
 import type { CoverageContext } from '../workbench/CoverageBoardPage'
 
@@ -25,7 +28,7 @@ type ShortageWorklistRow = CoverageContext & {
   reason: string
   suggestedAction: string
   owner: string | null
-  status: string
+  status: ShortageStatus
   rowKey: string
 }
 
@@ -66,6 +69,7 @@ type ShortageTableSort = {
 const defaultShortageSort: ShortageTableSort = { field: 'deadline', direction: 'asc' }
 const defaultShortageSorts: ShortageTableSort[] = [defaultShortageSort]
 const defaultProductionLeadDays = 7
+const shortageOwnerMaxLength = 80
 
 function queryString(filters: ShortageFilters, planModel: PlanModel) {
   const params = new URLSearchParams()
@@ -224,10 +228,14 @@ export function ResultPage({
   const [drillError, setDrillError] = useState('')
   const [sort, setSort] = useState<ShortageTableSort[]>(defaultShortageSorts)
   const [productionLeadDays, setProductionLeadDays] = useState(String(defaultProductionLeadDays))
+  const [editingShortage, setEditingShortage] = useState<{ row: ShortageWorklistRow; owner: string; status: ShortageStatus } | null>(null)
+  const [editSubmitting, setEditSubmitting] = useState(false)
+  const [editError, setEditError] = useState('')
   const { data: worklist, loading, error, reload, lastSyncedAt } = useApi<ShortageWorklistResponse>(
     `/api/shortage-worklist${queryString(filters, planModel)}`,
     emptyWorklist,
   )
+  const canEditShortageWorklist = user?.role === 'admin' || user?.role === 'planner'
   const hasWorklistRows = worklist.rows.length > 0
   const initialWorklistLoading = loading && !hasWorklistRows
   const productionLeadDayCount = useMemo(() => effectiveProductionLeadDays(productionLeadDays), [productionLeadDays])
@@ -336,6 +344,59 @@ export function ResultPage({
     scrollToSection('shortage-priority-panel')
   }
 
+  function openEditShortage(row: ShortageWorklistRow) {
+    setEditingShortage({
+      row,
+      owner: row.owner ?? '',
+      status: normalizeShortageStatus(row.status),
+    })
+    setEditError('')
+  }
+
+  function closeEditShortage() {
+    if (editSubmitting) return
+    setEditingShortage(null)
+    setEditError('')
+  }
+
+  function updateEditingOwner(owner: string) {
+    setEditingShortage((current) => (
+      current ? { ...current, owner: owner.slice(0, shortageOwnerMaxLength) } : current
+    ))
+  }
+
+  function updateEditingStatus(status: string) {
+    setEditingShortage((current) => (
+      current ? { ...current, status: normalizeShortageStatus(status) } : current
+    ))
+  }
+
+  async function saveEditingShortage() {
+    if (!editingShortage) return
+    const owner = editingShortage.owner.trim()
+    if (owner.length > shortageOwnerMaxLength) {
+      setEditError(`负责人最多 ${shortageOwnerMaxLength} 个字符`)
+      return
+    }
+
+    setEditSubmitting(true)
+    setEditError('')
+    try {
+      const { row } = await patchJson<{ row: ShortageWorklistRow }>(
+        `/api/shortage-worklist/${editingShortage.row.id}`,
+        { owner, status: editingShortage.status },
+      )
+      setSelected((current) => current?.id === row.id ? row : current)
+      await reload()
+      setEditingShortage(null)
+      dispatchToast('补货任务已更新', 'success')
+    } catch (nextError) {
+      setEditError(requestErrorMessage(nextError, '补货任务更新失败'))
+    } finally {
+      setEditSubmitting(false)
+    }
+  }
+
   const shortageTableColumns: Array<DataTableColumn<Record<string, unknown>>> = [
     {
       key: 'deadline',
@@ -404,6 +465,20 @@ export function ResultPage({
       render: (row) => String(row.warehouseName ?? '-'),
     },
     {
+      key: 'owner',
+      title: '负责人',
+      render: (row) => row.owner ? String(row.owner) : <span className="muted">未指派</span>,
+    },
+    {
+      key: 'status',
+      title: '处理状态',
+      render: (row) => (
+        <span className={shortageStatusBadgeClass(String(row.status ?? ''))}>
+          {shortageStatusLabel(String(row.status ?? ''))}
+        </span>
+      ),
+    },
+    {
       key: 'shortage',
       title: '需安排吨数',
       sortField: 'shortage',
@@ -414,6 +489,27 @@ export function ResultPage({
       ),
     },
     { key: 'covered', title: '应供 / 已覆盖', sortField: 'covered', render: (row) => `${ton(row.requiredQtyTon)} / ${ton(row.allocatedQtyTon)} 吨` },
+    ...(canEditShortageWorklist ? [{
+      key: 'edit',
+      title: '处理',
+      render: (row: Record<string, unknown>) => {
+        const shortage = row as unknown as ShortageWorklistRow
+        return (
+          <PermissionGate allowed={canEditShortageWorklist}>
+            <TextAction
+              aria-label={`编辑 ${shortage.customerName} ${shortage.productName}`}
+              icon={<Pencil aria-hidden="true" size={14} />}
+              onClick={(event) => {
+                event.stopPropagation()
+                openEditShortage(shortage)
+              }}
+            >
+              编辑
+            </TextAction>
+          </PermissionGate>
+        )
+      },
+    }] : []),
   ]
 
   return (
@@ -578,6 +674,49 @@ export function ResultPage({
           </>
         ) : null}
       </Stack>
+      <Modal title="处理补货任务" open={Boolean(editingShortage)} onClose={closeEditShortage}>
+        {editingShortage ? (
+          <FormGrid
+            variant="compact"
+            onSubmit={(event) => {
+              event.preventDefault()
+              void saveEditingShortage()
+            }}
+          >
+            <FormSummary tone="plain">
+              <strong>{editingShortage.row.customerName} / {editingShortage.row.productName}</strong>
+              <p>{editingShortage.row.warehouseName} · {displayDate(editingShortage.row.demandDate)} 前入仓 · {ton(editingShortage.row.shortageQtyTon)} 吨</p>
+            </FormSummary>
+            <Field
+              label="负责人"
+              value={editingShortage.owner}
+              onChange={updateEditingOwner}
+              placeholder="未指派"
+            />
+            <div className="field shortage-edit-status-field">
+              <span>处理状态</span>
+              <SegmentedControl
+                label="处理状态"
+                value={editingShortage.status}
+                options={[...shortageStatusOptions]}
+                onChange={updateEditingStatus}
+              />
+            </div>
+            {editError ? (
+              <FormSummary tone="errors">
+                <strong>保存失败</strong>
+                <p>{editError}</p>
+              </FormSummary>
+            ) : null}
+            <ModalActions align="end">
+              <Button disabled={editSubmitting} onClick={closeEditShortage}>取消</Button>
+              <Button disabled={editSubmitting} icon={<Save aria-hidden="true" size={15} />} type="submit" variant="primary">
+                {editSubmitting ? '保存中' : '保存'}
+              </Button>
+            </ModalActions>
+          </FormGrid>
+        ) : null}
+      </Modal>
     </Page>
   )
 }

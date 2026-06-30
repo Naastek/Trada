@@ -133,7 +133,8 @@ describe('ResultPage', () => {
     expect(container.querySelector('.eyebrow')).not.toBeInTheDocument()
     const priorityTable = await screen.findByRole('table', { name: '补货优先级' })
     expect(within(priorityTable).getByRole('columnheader', { name: '建议生产时间' })).toBeInTheDocument()
-    expect(within(priorityTable).queryByRole('columnheader', { name: '状态' })).not.toBeInTheDocument()
+    expect(within(priorityTable).getByRole('columnheader', { name: '负责人' })).toBeInTheDocument()
+    expect(within(priorityTable).getByRole('columnheader', { name: '处理状态' })).toBeInTheDocument()
     expect(within(priorityTable).queryByRole('button', { name: '状态筛选' })).not.toBeInTheDocument()
     expect(within(priorityTable).getByText('2026/05/29 开始安排')).toBeInTheDocument()
     expect(within(priorityTable).getByText('60 吨')).toHaveClass('shortage-quantity shortage-quantity--danger')
@@ -194,5 +195,84 @@ describe('ResultPage', () => {
 
     expect(dataRows[0]).toHaveTextContent('正新鸡排')
     expect(dataRows[1]).toHaveTextContent('塔斯汀')
+  })
+
+  it('lets admin and planner users edit shortage owner and status from the worklist', async () => {
+    const requests: Array<{ url: string; init?: RequestInit }> = []
+    const toastMessages: string[] = []
+    window.addEventListener('stoka:toast', ((event: Event) => {
+      toastMessages.push((event as CustomEvent<{ message: string }>).detail.message)
+    }) as EventListener)
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input)
+      requests.push({ url, init })
+
+      if (url === '/api/shortage-worklist/SHORT-1' && init?.method === 'PATCH') {
+        return jsonResponse({ row: { ...worklistRow, owner: '王计划', status: 'waiting' } })
+      }
+
+      return jsonResponse({ rows: [worklistRow] })
+    })
+    const user = userEvent.setup()
+
+    render(
+      <ResultPage
+        data={data}
+        user={{ id: 'USER-PLANNER', username: 'planner', displayName: '计划员', role: 'planner' }}
+        onOpenTrend={vi.fn()}
+        onOpenShipments={vi.fn()}
+      />,
+    )
+
+    const priorityTable = await screen.findByRole('table', { name: '补货优先级' })
+    expect(within(priorityTable).getByRole('columnheader', { name: '负责人' })).toBeInTheDocument()
+    expect(within(priorityTable).getByRole('columnheader', { name: '处理状态' })).toBeInTheDocument()
+    expect(within(priorityTable).getByText('计划部')).toBeInTheDocument()
+    expect(within(priorityTable).getByText('待处理')).toBeInTheDocument()
+
+    await user.click(within(priorityTable).getByRole('button', { name: '编辑 塔斯汀 土维艺起酥油' }))
+
+    const dialog = await screen.findByRole('dialog', { name: '处理补货任务' })
+    const statusGroup = within(dialog).getByRole('group', { name: '处理状态' })
+    expect(within(statusGroup).getAllByRole('button').map((button) => button.textContent)).toEqual([
+      '待处理',
+      '处理中',
+      '等待中',
+      '已解决',
+      '已忽略',
+    ])
+
+    await user.clear(within(dialog).getByLabelText('负责人'))
+    await user.type(within(dialog).getByLabelText('负责人'), '王计划')
+    await user.click(within(statusGroup).getByRole('button', { name: '等待中' }))
+    await user.click(within(dialog).getByRole('button', { name: '保存' }))
+
+    await waitFor(() => {
+      expect(requests.some(({ url, init }) => (
+        url === '/api/shortage-worklist/SHORT-1' &&
+        init?.method === 'PATCH' &&
+        String(init.body) === JSON.stringify({ owner: '王计划', status: 'waiting' })
+      ))).toBe(true)
+    })
+    await waitFor(() => expect(toastMessages).toContain('补货任务已更新'))
+    expect(requests.filter(({ url }) => url.startsWith('/api/shortage-worklist?')).length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('does not show the shortage edit action to read-only roles', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({ rows: [worklistRow] }))
+
+    render(
+      <ResultPage
+        data={data}
+        user={{ id: 'USER-SHIPPER', username: 'shipper', displayName: '船期计划员', role: 'upstream_singapore' }}
+        onOpenTrend={vi.fn()}
+        onOpenShipments={vi.fn()}
+      />,
+    )
+
+    const priorityTable = await screen.findByRole('table', { name: '补货优先级' })
+    expect(within(priorityTable).getByText('计划部')).toBeInTheDocument()
+    expect(within(priorityTable).getByText('待处理')).toBeInTheDocument()
+    expect(within(priorityTable).queryByRole('button', { name: '编辑 塔斯汀 土维艺起酥油' })).not.toBeInTheDocument()
   })
 })

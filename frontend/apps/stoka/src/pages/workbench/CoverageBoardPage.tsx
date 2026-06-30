@@ -6,6 +6,7 @@ import { EmptyState, ErrorState, Skeleton } from '../../components/states'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
 import { useApi } from '../../hooks/useApi'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
+import { shortageStatusBadgeClass, shortageStatusLabel, type ShortageStatus } from '../../shortageWorklist'
 import { alertTypeLabel, displayDate, displayDateRange, n, todayLocalDate, ton } from '../../utils/format'
 
 export type CoverageContext = {
@@ -64,7 +65,8 @@ type ShortageWorklistRow = CoverageContext & {
   riskLevel: string
   reason: string
   suggestedAction: string
-  status: string
+  owner: string | null
+  status: ShortageStatus
   rowKey: string
 }
 
@@ -465,6 +467,12 @@ export function CoverageBoardPage({
                 { key: 'deadline', title: '到仓截止', render: (row) => `${displayDate(row.demandDate)} 前入仓` },
                 { key: 'warehouse', title: '目标仓', render: (row) => String(row.warehouseName ?? '-') },
                 { key: 'shortage', title: '需安排吨数', render: (row) => `${ton(row.shortageQtyTon)} 吨` },
+                { key: 'owner', title: '负责人', render: (row) => row.owner ? String(row.owner) : <span className="muted">未指派</span> },
+                { key: 'status', title: '处理状态', render: (row) => (
+                  <span className={shortageStatusBadgeClass(String(row.status ?? ''))}>
+                    {shortageStatusLabel(String(row.status ?? ''))}
+                  </span>
+                ) },
                 { key: 'action', title: '动作', render: (row) => (
                   <TextAction onClick={() => onOpenShortage(row as unknown as ShortageWorklistRow)}>
                     看补货队列
