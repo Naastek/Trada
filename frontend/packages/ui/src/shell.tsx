@@ -88,6 +88,8 @@ export interface AppShellMobileConfig {
   subtitle?: ReactNode
   /** Mobile brand title. Falls back to brand.title. */
   title?: ReactNode
+  /** Mobile menu toggle light variant. Defaults to IconButton's default when omitted. */
+  light?: boolean
   navLabel?: string
   openLabel?: string
   closeLabel?: string
@@ -112,6 +114,7 @@ export function AppShell({
   overlay,
   collapsedModifier = 'app-shell--sidebar-collapsed',
   mainClassName = 'main-content',
+  brandRowClassName = 'sidebar-top',
   brandHiddenWhenCollapsed = false,
   collapseLabel,
   expandLabel,
@@ -134,6 +137,8 @@ export function AppShell({
   collapsedModifier?: string
   /** Main content class. Defaults to `main-content`; FormDesk keeps `main-area`. */
   mainClassName?: string
+  /** Brand/collapse row class. Defaults to `sidebar-top`; Stoka keeps `brand-row`. */
+  brandRowClassName?: string
   /** Hide the desktop brand from assistive tech when collapsed (matches FormDesk's历史行为). */
   brandHiddenWhenCollapsed?: boolean
   sidebarLabel?: string
@@ -153,6 +158,7 @@ export function AppShell({
           className="mobile-menu-toggle"
           icon={mobile.menuOpen ? <X aria-hidden="true" size={18} /> : <Menu aria-hidden="true" size={18} />}
           label={mobile.menuOpen ? mobile.closeLabel ?? '关闭手机菜单' : mobile.openLabel ?? '打开手机菜单'}
+          light={mobile.light}
           onClick={mobile.onToggleMenu}
         />
         {mobile.menuOpen ? (
@@ -162,7 +168,7 @@ export function AppShell({
         ) : null}
       </header>
       <aside aria-label={sidebarLabel} className="sidebar">
-        <div className="sidebar-top">
+        <div className={brandRowClassName}>
           <div aria-hidden={collapsed && brandHiddenWhenCollapsed ? 'true' : undefined} className="brand-block">
             <strong>{brand.title}</strong>
             {brand.subtitle != null ? <span>{brand.subtitle}</span> : null}

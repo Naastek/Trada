@@ -86,11 +86,17 @@ test('app sidebars expose a C-mode app switch menu above the account footer', ()
   assert.doesNotMatch(formDeskApp, /className="brand brand-switcher__summary"/)
   assert.doesNotMatch(formDeskApp, /className="mobile-header__brand mobile-header__brand--link"/)
 
-  assert.match(stokaApp, /className="brand-block"/)
-  assert.match(stokaApp, /<AppSwitchMenu options=\{APP_SWITCH_OPTIONS\}/)
+  // Stoka adopts the shared AppShell; Stoka-specific class names and grouped nav remain app-local slots.
+  assert.match(stokaApp, /<AppShell/)
+  assert.match(stokaApp, /brand=\{\{ title: 'Stoka'/)
+  assert.match(stokaApp, /appSwitchOptions=\{APP_SWITCH_OPTIONS\}/)
+  assert.match(stokaApp, /<AppShell[\s\S]*?collapsed=\{sidebarCollapsed\}/)
+  assert.match(stokaApp, /brandRowClassName="brand-row"/)
+  assert.match(stokaApp, /collapsedModifier="app-shell--collapsed"/)
+  assert.match(stokaApp, /mainClassName="main-area"/)
   assert.match(
     stokaApp,
-    /className=\{sidebarNavScrolling \? 'nav-list nav-list--scrolling' : 'nav-list'\}[\s\S]*<AppSwitchMenu[\s\S]*className="sidebar-footer"/,
+    /nav=\{[\s\S]*className=\{sidebarNavScrolling \? 'nav-list nav-list--scrolling' : 'nav-list'\}[\s\S]*onScroll=\{handleSidebarNavScroll\}[\s\S]*visibleNavGroups\.map\(\(group\) => \([\s\S]*className="nav-group"[\s\S]*className="nav-group-title"[\s\S]*className="nav-group-items"/,
   )
   assert.match(stokaNavigation, /const APP_SWITCH_OPTIONS = appSwitchOptionsFor\('stoka'\)/)
   assert.match(uiAppSwitch, /href: TRADA_DEPLOY_BASE_PATHS\.formdesk[\s\S]*label: 'FormDesk'[\s\S]*description: '制单'/)
@@ -121,7 +127,7 @@ test('desktop sidebars implement the required unified collapse control', () => {
   assert.match(uiShell, /ChevronRight aria-hidden="true"/)
   assert.match(uiShell, /ChevronLeft aria-hidden="true"/)
   assert.match(formDeskApp, /<AppShell[\s\S]*?collapseLabel="折叠菜单"[\s\S]*?expandLabel="展开菜单"/)
-  assert.match(stokaApp, /<SidebarCollapseButton[\s\S]*?collapsed=\{sidebarCollapsed\}/)
+  assert.match(stokaApp, /<AppShell[\s\S]*?collapsed=\{sidebarCollapsed\}/)
   // Seal routes collapse state through the shared AppShell, which renders the shared SidebarCollapseButton.
   assert.match(uiShell, /<SidebarCollapseButton[\s\S]*?collapsed=\{collapsed\}[\s\S]*?onToggle=\{onToggleCollapsed\}/)
   assert.match(sealApp, /<AppShell[\s\S]*?collapsed=\{sidebarCollapsed\}/)
@@ -144,7 +150,7 @@ test('mobile menus keep app switching available when desktop sidebars are hidden
   assert.match(stokaNavigation, /const APP_SWITCH_OPTIONS = appSwitchOptionsFor\('stoka'\)/)
   assert.match(
     stokaApp,
-    /<nav aria-label="手机导航"[\s\S]*APP_SWITCH_OPTIONS\.map\(\(option\) => \([\s\S]*href=\{option\.href\}[\s\S]*role="menuitem"[\s\S]*\{option\.label\}[\s\S]*\{option\.description\}/,
+    /menu: \([\s\S]*visibleNavGroups\.flatMap\(\(group\) =>[\s\S]*className=\{activeNavView === item\.id \? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'\}[\s\S]*APP_SWITCH_OPTIONS\.map\(\(option\) => \([\s\S]*href=\{option\.href\}[\s\S]*role="menuitem"[\s\S]*\{option\.label\}[\s\S]*\{option\.description\}/,
   )
   // Seal's mobile header + mobile-nav wrapper are rendered by the shared AppShell; Seal supplies the
   // mobile menu content (incl. app switching) via the AppShell `mobile.menu` slot.

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { LogOut, Menu, X } from 'lucide-react'
+import { LogOut } from 'lucide-react'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { User, ThemeMode } from './types'
 import { navGroups, defaultActiveViewForRole, APP_SWITCH_OPTIONS, canAccessNavItem, canAccessView, readStoredActiveView, writeStoredActiveView, readStoredTheme, writeStoredTheme } from './navigation'
@@ -16,7 +16,7 @@ import { ContentRefreshTransition } from './components/ContentRefreshTransition'
 import { Page } from './components/Primitives'
 import { IconButton } from '@trada/ui/controls'
 import { SessionExpiredDialog } from '@trada/ui/authScreens'
-import { AppSwitchMenu, PermissionDebugFloatingNotice as PermissionDebugNotice, SidebarCollapseButton } from '@trada/ui/shell'
+import { AppShell, PermissionDebugFloatingNotice as PermissionDebugNotice } from '@trada/ui/shell'
 import { ErrorState } from '@trada/ui/states'
 import { DEFAULT_PLAN_MODEL, normalizePlanModel, type PlanModel } from './planModel'
 
@@ -163,7 +163,7 @@ type UserPreferenceUpdate = Partial<Pick<
   'customerScope' | 'defaultCustomerId' | 'defaultManagedCustomerIds' | 'defaultManagedCustomers' | 'defaultPlanModel'
 >>
 
-export function AppShell({
+function StokaWorkspace({
   user,
   onLogout,
   onPermissionDebugExit,
@@ -513,22 +513,59 @@ export function AppShell({
   }
 
   return (
-    <div className={sidebarCollapsed ? 'app-shell app-shell--collapsed' : 'app-shell'}>
-      <header className="mobile-header">
-        <div className="mobile-header__brand">
-          <strong>Stoka</strong>
-          <span>{activeViewLabel}</span>
-        </div>
-        <IconButton
-          aria-expanded={mobileMenuOpen}
-          className="mobile-menu-toggle"
-          icon={mobileMenuOpen ? <X size={18} /> : <Menu size={18} />}
-          label={mobileMenuOpen ? '关闭手机菜单' : '打开手机菜单'}
-          light={false}
-          onClick={() => setMobileMenuOpen((value) => !value)}
-        />
-        {mobileMenuOpen ? (
-          <nav aria-label="手机导航" className="mobile-menu" role="menu">
+    <AppShell
+      collapsed={sidebarCollapsed}
+      onToggleCollapsed={() => setSidebarCollapsed((value) => !value)}
+      brand={{ title: 'Stoka', subtitle: '供应链调度' }}
+      appSwitchOptions={APP_SWITCH_OPTIONS}
+      collapsedModifier="app-shell--collapsed"
+      brandRowClassName="brand-row"
+      mainClassName="main-area"
+      nav={
+        <nav
+          className={sidebarNavScrolling ? 'nav-list nav-list--scrolling' : 'nav-list'}
+          aria-label="主导航"
+          onScroll={handleSidebarNavScroll}
+        >
+          {visibleNavGroups.map((group) => (
+            <section className="nav-group" key={group.label} aria-label={group.label}>
+              <div className="nav-group-title">{group.label}</div>
+              <div className="nav-group-items">
+                {group.items.map((item) => {
+                  const Icon = item.icon
+                  return (
+                    <button
+                      key={item.id}
+                      className={activeNavView === item.id ? 'nav-item nav-item--active' : 'nav-item'}
+                      onClick={() => openViewFromNav(item.id)}
+                      type="button"
+                    >
+                      <Icon size={17} />
+                      <span>{item.label}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            </section>
+          ))}
+        </nav>
+      }
+      footer={
+        <>
+          <div>
+            <strong>{user.displayName}</strong>
+            <span>{user.roleLabel?.trim() || stokaRoleLabel(user.role)}</span>
+          </div>
+          <IconButton icon={<LogOut size={16} />} label="退出" light={false} onClick={() => void logout()} />
+        </>
+      }
+      mobile={{
+        menuOpen: mobileMenuOpen,
+        onToggleMenu: () => setMobileMenuOpen((value) => !value),
+        light: false,
+        subtitle: activeViewLabel,
+        menu: (
+          <>
             {visibleNavGroups.flatMap((group) =>
               group.items.map((item) => {
                 const Icon = item.icon
@@ -569,81 +606,37 @@ export function AppShell({
               <LogOut aria-hidden="true" size={16} />
               <span>退出</span>
             </button>
-          </nav>
-        ) : null}
-      </header>
-      <aside className="sidebar">
-        <div className="brand-row">
-          <div className="brand-block">
-            <strong>Stoka</strong>
-            <span>供应链调度</span>
-          </div>
-          <SidebarCollapseButton
-            collapsed={sidebarCollapsed}
-            onToggle={() => setSidebarCollapsed((value) => !value)}
+          </>
+        ),
+      }}
+      overlay={
+        <>
+          <ToastContainer toasts={toasts} />
+          <SessionExpiredDialog
+            open={sessionExpired}
+            loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.stoka}`}
           />
-        </div>
-        <nav
-          className={sidebarNavScrolling ? 'nav-list nav-list--scrolling' : 'nav-list'}
-          aria-label="主导航"
-          onScroll={handleSidebarNavScroll}
-        >
-          {visibleNavGroups.map((group) => (
-            <section className="nav-group" key={group.label} aria-label={group.label}>
-              <div className="nav-group-title">{group.label}</div>
-              <div className="nav-group-items">
-                {group.items.map((item) => {
-                  const Icon = item.icon
-                  return (
-                    <button
-                      key={item.id}
-                      className={activeNavView === item.id ? 'nav-item nav-item--active' : 'nav-item'}
-                      onClick={() => openViewFromNav(item.id)}
-                      type="button"
-                    >
-                      <Icon size={17} />
-                      <span>{item.label}</span>
-                    </button>
-                  )
-                })}
-              </div>
-            </section>
-          ))}
-        </nav>
-        <AppSwitchMenu options={APP_SWITCH_OPTIONS} collapsed={sidebarCollapsed} />
-        <div className="sidebar-footer">
-          <div>
-            <strong>{user.displayName}</strong>
-            <span>{user.roleLabel?.trim() || stokaRoleLabel(user.role)}</span>
-          </div>
-          <IconButton icon={<LogOut size={16} />} label="退出" light={false} onClick={() => void logout()} />
-        </div>
-      </aside>
-      <main className="main-area">
-        <PermissionDebugFloatingNotice
-          isExiting={permissionDebugExiting}
-          onExit={() => void exitPermissionDebug()}
-          user={user}
-        />
-        <ContentRefreshTransition preserveScroll={false} transitionKey={activeView}>
-          <Suspense fallback={<PageLoadingFallback />}>
-            {renderActiveView()}
-          </Suspense>
-        </ContentRefreshTransition>
-        {PLAN_MODEL_VIEWS.has(activeView) ? (
-          <PlanModelSelector
-            saving={savingPlanModel}
-            value={planModel}
-            onChange={(nextPlanModel) => void changePlanModel(nextPlanModel)}
-          />
-        ) : null}
-      </main>
-      <ToastContainer toasts={toasts} />
-      <SessionExpiredDialog
-        open={sessionExpired}
-        loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.stoka}`}
+        </>
+      }
+    >
+      <PermissionDebugFloatingNotice
+        isExiting={permissionDebugExiting}
+        onExit={() => void exitPermissionDebug()}
+        user={user}
       />
-    </div>
+      <ContentRefreshTransition preserveScroll={false} transitionKey={activeView}>
+        <Suspense fallback={<PageLoadingFallback />}>
+          {renderActiveView()}
+        </Suspense>
+      </ContentRefreshTransition>
+      {PLAN_MODEL_VIEWS.has(activeView) ? (
+        <PlanModelSelector
+          saving={savingPlanModel}
+          value={planModel}
+          onChange={(nextPlanModel) => void changePlanModel(nextPlanModel)}
+        />
+      ) : null}
+    </AppShell>
   )
 }
 
@@ -701,7 +694,7 @@ export function App() {
   }
 
   return (
-    <AppShell
+    <StokaWorkspace
       user={user}
       onLogout={() => {
         setAccessDeniedMessage('')

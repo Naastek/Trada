@@ -126,7 +126,13 @@
   - 护栏（`platform/static/index.test.mjs`）AppShell-aware 升级：结构断言移到共享组件（对 `uiShell` 验证一次）+ 校验 Seal 正确采用（**强化非削弱**，无覆盖删除）。
   - Gate：lint:web ✓ / test:web ✓（ui 23 / platform 56 / formdesk 119 / stoka 264 / seal 46 / static 8）/ build:web ✓。Commit `7913d916` → 真实部署 ✓ → smoke：6 路由全 200、stoka health 200、seal HTML 正常。生产 HEAD → `7913d916`。
 - E.3a ✅ **FormDesk 迁移上线**：`AppShell` 扩参（`mainClassName`/`brandHiddenWhenCollapsed`/`collapseLabel`/`expandLabel` 容纳 FormDesk 历史差异：`main-area` 类、brand collapsed `aria-hidden`、`折叠菜单`/`展开菜单` 标签）；FormDesk 把 `Sidebar`/`MobileHeader` 拆成纯 slot helper（`FormDeskSidebarNav` 双 nav + nav-separator、`FormDeskMobileMenu`），footer/overlay(toast+SessionExpiredDialog) 作 slot，children=permissionDebug+ContentRefreshTransition。移除冗余 `AppSwitchMenu`/`SidebarCollapseButton`/`Menu`/`X` 导入。static guard + formdesk `App.test.tsx`（折叠按钮运行时断言仍通过）AppShell-aware 升级。119 测试全绿。
-- E.3b ⏳ Stoka（nav-group + 统一 `--collapsed`→`--sidebar-collapsed`，先确认 stoka CSS）→ E.3c ⏳ Platform（passauth-* 类逃生舱，最后）。每应用单独 gate/commit/deploy/smoke + 同步升级 static guard。
+- E.3b ✅ **Stoka 迁移（Codex Implementation Agent 实现，Orchestrator gate/commit/deploy）**：
+  - `AppShell` 新增 `brandRowClassName`（默认 `sidebar-top`）+ `mobile.light?`（移动 toggle light 变体透传）。
+  - Stoka 用 `<AppShell>`，经 props 保留其分叉类（**未改 stoka CSS**）：`collapsedModifier="app-shell--collapsed"`、`brandRowClassName="brand-row"`、`mainClassName="main-area"`、`mobile.light=false`（保留原 toggle 非 light 样式）；nav slot 保留 nav-group + 角色过滤 `visibleNavGroups` + 滚动处理 `handleSidebarNavScroll` + 动态 class；footer/mobile-menu/overlay(ToastContainer+SessionExpiredDialog)/children(PermissionDebug+ContentRefreshTransition+PlanModelSelector) 原样透传。
+  - 行为等价；Codex 标记的 `IconButton light` 差异已用 `mobile.light` 修正保留。
+  - 护栏：static guard Stoka AppShell-aware（验证 `<AppShell>` 采用 + brand/appSwitchOptions/collapsed/brandRowClassName/collapsedModifier/mainClassName/nav-group slot）；stoka `App.test.tsx` 源断言改 `<AppShell>`（运行时折叠按钮断言保留并通过）。
+  - Gate：lint:web ✓ / test:web ✓（ui 23 / platform 56 / formdesk 119 / stoka 264 / seal 46 / static 8）/ build:web ✓。Commit `__STOKAHASH__` → 真实部署 → smoke（见下）。
+- E.3c ⏳ Platform（passauth-* 类逃生舱，最后）。
 - 风险/rollback：每应用独立 commit==部署；smoke 异常 `git revert` 该 commit + 重新部署即回滚。
 ## F. Regression / smoke strengthening — ⏳ 待执行
 ## G. Final read-only review — ⏳ 待执行

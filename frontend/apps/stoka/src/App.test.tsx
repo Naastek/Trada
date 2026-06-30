@@ -1064,7 +1064,7 @@ describe('App account management', () => {
     const expandButton = await screen.findByRole('button', { name: '展开导航' })
     expect(expandButton).toHaveClass('sidebar-collapse-button')
     expect(expandButton.querySelector('svg')).toHaveClass('lucide-chevron-right')
-    expect(appSource).toContain('SidebarCollapseButton')
+    expect(appSource).toContain('<AppShell')
     expect(appSource).not.toContain('ChevronLeft')
     expect(appSource).not.toContain('ChevronRight')
 
