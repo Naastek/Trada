@@ -598,15 +598,29 @@ textarea {
   min-width: 0;
   display: grid;
   grid-template-columns: 1fr;
+  justify-items: center;
   align-items: center;
   gap: 6px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid color-mix(in srgb, var(--color-border-medium) 72%, transparent);
+  padding: 6px 0;
+  outline: 1px solid color-mix(in srgb, var(--color-border-medium) 62%, transparent);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--color-surface) 82%, white);
 }
 
-.pdf-workspace-toolbar__group:last-child {
-  padding-bottom: 0;
-  border-bottom: 0;
+.pdf-workspace-toolbar__group--consecutive {
+  background: color-mix(in srgb, var(--color-brand-soft) 48%, var(--color-surface));
+}
+
+.pdf-workspace-toolbar__section-label {
+  width: 32px;
+  min-height: 14px;
+  display: grid;
+  place-items: center;
+  color: color-mix(in srgb, var(--color-text-muted) 88%, transparent);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
 }
 
 .pdf-workspace-toolbar button {
@@ -693,12 +707,16 @@ textarea {
 .pdf-workspace-toolbar .pdf-workspace-toolbar__preview-toggle {
   width: 32px;
   min-width: 0;
-  height: 32px;
+  height: auto;
+  min-height: 32px;
   justify-self: center;
   padding: 0;
   color: var(--color-text-secondary);
-  font-size: 12px;
-  font-weight: 750;
+  font-size: 10px;
+  font-weight: 850;
+  line-height: 1.05;
+  text-align: center;
+  white-space: nowrap;
 }
 
 .consecutive-seal-preview {

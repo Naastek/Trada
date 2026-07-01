@@ -733,7 +733,8 @@ export function PdfWorkspace({
         </div>
       </div>
       <div className="pdf-workspace-toolbar" aria-label="PDF 右侧工具栏">
-        <div className="pdf-workspace-toolbar__group" aria-label="页面与比例">
+        <div className="pdf-workspace-toolbar__group" role="group" aria-label="PDF 预览缩放">
+          <span className="pdf-workspace-toolbar__section-label">预览</span>
           <button
             aria-label="缩小预览"
             disabled={previewZoomPercent <= MIN_PREVIEW_ZOOM_PERCENT}
@@ -755,7 +756,8 @@ export function PdfWorkspace({
           </button>
         </div>
         {selectedLayer ? (
-          <div className="pdf-workspace-toolbar__group pdf-workspace-toolbar__layer" aria-label="PDF 图层操作">
+          <div className="pdf-workspace-toolbar__group pdf-workspace-toolbar__layer" role="group" aria-label="选中印章操作">
+            <span className="pdf-workspace-toolbar__section-label">编辑</span>
             <span className="pdf-workspace-toolbar__meta">
               <strong>{selectedLayerName}</strong>
               <span>{selectedLayerMeta}</span>
@@ -791,16 +793,18 @@ export function PdfWorkspace({
           </div>
         ) : null}
         {selectedConsecutiveLayers.length > 0 ? (
-          <button
-            className="pdf-workspace-toolbar__preview-toggle"
-            type="button"
-            aria-expanded={!consecutivePreviewCollapsed}
-            title={consecutivePreviewCollapsed ? '显示骑缝章预览' : '隐藏骑缝章预览'}
-            aria-label={consecutivePreviewCollapsed ? '显示骑缝章预览' : '隐藏骑缝章预览'}
-            onClick={() => setConsecutivePreviewCollapsed((value) => !value)}
-          >
-            <span aria-hidden="true">骑</span>
-          </button>
+          <div className="pdf-workspace-toolbar__group pdf-workspace-toolbar__group--consecutive" role="group" aria-label="骑缝章预览">
+            <button
+              className="pdf-workspace-toolbar__preview-toggle"
+              type="button"
+              aria-expanded={!consecutivePreviewCollapsed}
+              title={consecutivePreviewCollapsed ? '显示骑缝章预览' : '隐藏骑缝章预览'}
+              aria-label={consecutivePreviewCollapsed ? '显示骑缝章预览' : '隐藏骑缝章预览'}
+              onClick={() => setConsecutivePreviewCollapsed((value) => !value)}
+            >
+              <span>骑缝章</span>
+            </button>
+          </div>
         ) : null}
       </div>
     </div>

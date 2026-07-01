@@ -258,6 +258,24 @@ describe('PdfWorkspace editor interactions', () => {
     expect(await screen.findByRole('region', { name: '骑缝章效果预览' })).toBeInTheDocument()
   })
 
+  it('separates preview, selected-layer, and consecutive-seal controls in the right toolbar', async () => {
+    renderWorkspace({
+      layers: [stampLayer, ...consecutiveLayers],
+      selectedLayer: consecutiveLayers[0],
+      selectedLayerId: consecutiveLayers[0].id,
+      selectedLayerWidth: 20,
+    })
+
+    const toolbar = await screen.findByLabelText('PDF 右侧工具栏')
+    expect(within(toolbar).getByRole('group', { name: 'PDF 预览缩放' })).toBeInTheDocument()
+    expect(within(toolbar).getByRole('group', { name: '选中印章操作' })).toBeInTheDocument()
+    expect(within(toolbar).getByRole('group', { name: '骑缝章预览' })).toBeInTheDocument()
+    expect(within(toolbar).getByText('预览')).toBeInTheDocument()
+    expect(within(toolbar).getByText('编辑')).toBeInTheDocument()
+    expect(within(toolbar).getByRole('button', { name: '隐藏骑缝章预览' })).toHaveTextContent('骑缝章')
+    expect(within(toolbar).queryByText('骑')).not.toBeInTheDocument()
+  })
+
   it('renders consecutive seal preview as right-edge slices ordered by page', async () => {
     renderWorkspace({
       layers: consecutiveLayers,
