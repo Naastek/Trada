@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { DateInput, Field } from '@trada/ui/form'
 
 describe('DateInput', () => {
-  it('renders as a native date picker and keeps ISO date values', async () => {
+  it('renders as an app-owned calendar input and keeps ISO date values', async () => {
     const user = userEvent.setup()
     const handleChange = vi.fn()
 
@@ -21,21 +21,32 @@ describe('DateInput', () => {
     render(<DateInputHarness />)
 
     const input = screen.getByLabelText('计划开始')
-    expect(input).toHaveAttribute('type', 'date')
-    expect(input).not.toHaveAttribute('pattern')
+    expect(input).toHaveAttribute('type', 'text')
+    expect(input).toHaveAttribute('inputmode', 'numeric')
     expect(input).toHaveValue('2026-06-01')
 
-    await user.clear(input)
-    await user.type(input, '2026-06-10')
+    await user.click(input)
+    expect(screen.getByRole('dialog', { name: '计划开始日期选择' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '选择 2026-06-10' }))
 
     expect(handleChange).toHaveBeenLastCalledWith('2026-06-10')
+    expect(input).toHaveValue('2026-06-10')
+
+    await user.clear(input)
+    await user.type(input, '2026/06/11')
+
+    expect(handleChange).toHaveBeenLastCalledWith('2026-06-11')
   })
 })
 
 describe('Field date input', () => {
-  it('uses the native date picker for date fields', () => {
+  it('uses the shared app date picker for date fields', async () => {
+    const user = userEvent.setup()
     render(<Field label="计划结束" type="date" value="2026-06-30" onChange={vi.fn()} />)
 
-    expect(screen.getByLabelText('计划结束')).toHaveAttribute('type', 'date')
+    const input = screen.getByLabelText('计划结束')
+    expect(input).toHaveAttribute('type', 'text')
+    await user.click(input)
+    expect(screen.getByRole('dialog', { name: '计划结束日期选择' })).toBeInTheDocument()
   })
 })

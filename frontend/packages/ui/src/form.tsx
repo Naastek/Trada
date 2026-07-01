@@ -1,4 +1,6 @@
-import type { FormHTMLAttributes, ReactNode } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type FormHTMLAttributes, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { ChevronLeft, ChevronRight, Upload } from 'lucide-react'
 import { ChoiceSelectField } from './choiceSelect'
 
 export type FieldHighlight = false | 'required' | 'optional'
@@ -55,6 +57,96 @@ function normalizeDateInputValue(value: string) {
   return match ? `${match[1]}-${match[2]}-${match[3]}` : value
 }
 
+type CalendarCell = {
+  day: number
+  iso: string
+  outside: boolean
+}
+
+type DateInputPopoverPosition = {
+  left: number
+  placement: 'bottom' | 'top'
+  top: number
+  width: number
+}
+
+const DATE_INPUT_POPOVER_GAP = 4
+const DATE_INPUT_POPOVER_MARGIN = 8
+const DATE_INPUT_POPOVER_WIDTH = 276
+const DATE_INPUT_POPOVER_FALLBACK_HEIGHT = 318
+const WEEKDAY_LABELS = ['一', '二', '三', '四', '五', '六', '日']
+
+function padDatePart(value: number) {
+  return String(value).padStart(2, '0')
+}
+
+function isoDate(date: Date) {
+  return `${date.getFullYear()}-${padDatePart(date.getMonth() + 1)}-${padDatePart(date.getDate())}`
+}
+
+function parseDateValue(value: string) {
+  const normalized = normalizeDateInputValue(value)
+  const match = normalized.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  if (!match) return null
+  const year = Number(match[1])
+  const month = Number(match[2]) - 1
+  const day = Number(match[3])
+  const date = new Date(year, month, day)
+  if (date.getFullYear() !== year || date.getMonth() !== month || date.getDate() !== day) return null
+  return date
+}
+
+function startOfMonth(date: Date) {
+  return new Date(date.getFullYear(), date.getMonth(), 1)
+}
+
+function addMonths(date: Date, offset: number) {
+  return new Date(date.getFullYear(), date.getMonth() + offset, 1)
+}
+
+function calendarCells(month: Date): CalendarCell[] {
+  const firstDay = startOfMonth(month)
+  const mondayOffset = (firstDay.getDay() + 6) % 7
+  const start = new Date(firstDay.getFullYear(), firstDay.getMonth(), 1 - mondayOffset)
+
+  return Array.from({ length: 42 }, (_, index) => {
+    const date = new Date(start.getFullYear(), start.getMonth(), start.getDate() + index)
+    return {
+      day: date.getDate(),
+      iso: isoDate(date),
+      outside: date.getMonth() !== firstDay.getMonth(),
+    }
+  })
+}
+
+function dateInputPopoverPosition(trigger: HTMLElement, popover: HTMLElement | null): DateInputPopoverPosition {
+  const rect = trigger.getBoundingClientRect()
+  const viewportWidth = window.innerWidth || document.documentElement.clientWidth
+  const viewportHeight = window.innerHeight || document.documentElement.clientHeight
+  const width = Math.min(DATE_INPUT_POPOVER_WIDTH, Math.max(0, viewportWidth - DATE_INPUT_POPOVER_MARGIN * 2))
+  const maxLeft = Math.max(DATE_INPUT_POPOVER_MARGIN, viewportWidth - width - DATE_INPUT_POPOVER_MARGIN)
+  const left = Math.max(DATE_INPUT_POPOVER_MARGIN, Math.min(Math.round(rect.left), maxLeft))
+  const popoverHeight = Math.ceil(
+    popover?.getBoundingClientRect().height
+      || popover?.offsetHeight
+      || DATE_INPUT_POPOVER_FALLBACK_HEIGHT,
+  )
+  const belowTop = Math.round(rect.bottom + DATE_INPUT_POPOVER_GAP)
+  const aboveTop = Math.round(rect.top - popoverHeight - DATE_INPUT_POPOVER_GAP)
+  const belowFits = belowTop + popoverHeight <= viewportHeight - DATE_INPUT_POPOVER_MARGIN
+  const aboveFits = aboveTop >= DATE_INPUT_POPOVER_MARGIN
+  const shouldPlaceAbove = !belowFits && aboveFits && rect.top > viewportHeight - rect.bottom
+  const unclampedTop = shouldPlaceAbove ? aboveTop : belowTop
+  const maxTop = Math.max(DATE_INPUT_POPOVER_MARGIN, viewportHeight - popoverHeight - DATE_INPUT_POPOVER_MARGIN)
+
+  return {
+    left,
+    placement: shouldPlaceAbove ? 'top' : 'bottom',
+    top: Math.max(DATE_INPUT_POPOVER_MARGIN, Math.min(unclampedTop, maxTop)),
+    width,
+  }
+}
+
 export function DateInput({
   value,
   onChange,
@@ -76,19 +168,169 @@ export function DateInput({
   ariaLabel?: string
   ariaInvalid?: boolean
 }) {
+  const selectedDate = useMemo(() => parseDateValue(value), [value])
+  const selectedIso = selectedDate ? isoDate(selectedDate) : ''
+  const inputRef = useRef<HTMLInputElement | null>(null)
+  const popoverRef = useRef<HTMLDivElement | null>(null)
+  const popoverId = useId()
+  const [open, setOpen] = useState(false)
+  const [viewMonth, setViewMonth] = useState(() => startOfMonth(selectedDate ?? new Date()))
+  const [popoverPosition, setPopoverPosition] = useState<DateInputPopoverPosition | null>(null)
+  const cells = useMemo(() => calendarCells(viewMonth), [viewMonth])
+  const monthLabel = `${viewMonth.getFullYear()} 年 ${viewMonth.getMonth() + 1} 月`
+  const todayIso = isoDate(new Date())
+  const label = ariaLabel ?? '日期'
+
+  const updatePopoverPosition = useCallback(() => {
+    if (!inputRef.current) return
+    setPopoverPosition(dateInputPopoverPosition(inputRef.current, popoverRef.current))
+  }, [])
+
+  const openCalendar = useCallback(() => {
+    if (disabled || readOnly) return
+    setViewMonth(startOfMonth(selectedDate ?? new Date()))
+    updatePopoverPosition()
+    setOpen(true)
+  }, [disabled, readOnly, selectedDate, updatePopoverPosition])
+
+  useEffect(() => {
+    if (!open || disabled || readOnly) {
+      setPopoverPosition(null)
+      return
+    }
+    updatePopoverPosition()
+  }, [disabled, open, readOnly, updatePopoverPosition])
+
+  useEffect(() => {
+    if (!open || disabled || readOnly) return undefined
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as Node
+      if (inputRef.current?.contains(target)) return
+      if (popoverRef.current?.contains(target)) return
+      setOpen(false)
+      setPopoverPosition(null)
+    }
+    document.addEventListener('pointerdown', handlePointerDown)
+    return () => document.removeEventListener('pointerdown', handlePointerDown)
+  }, [disabled, open, readOnly])
+
+  useEffect(() => {
+    if (!open || disabled || readOnly) return undefined
+    const handleViewportChange = () => updatePopoverPosition()
+    window.addEventListener('resize', handleViewportChange)
+    window.addEventListener('scroll', handleViewportChange, true)
+    return () => {
+      window.removeEventListener('resize', handleViewportChange)
+      window.removeEventListener('scroll', handleViewportChange, true)
+    }
+  }, [disabled, open, readOnly, updatePopoverPosition])
+
+  const popoverStyle: CSSProperties = popoverPosition
+    ? {
+      left: popoverPosition.left,
+      position: 'fixed',
+      top: popoverPosition.top,
+      width: popoverPosition.width,
+    }
+    : {
+      left: 0,
+      position: 'fixed',
+      top: 0,
+      visibility: 'hidden',
+      width: DATE_INPUT_POPOVER_WIDTH,
+    }
+  const popoverClassName = [
+    'date-input-popover',
+    popoverPosition?.placement === 'top' ? 'date-input-popover--top' : undefined,
+  ].filter(Boolean).join(' ')
+  const popover = open && !disabled && !readOnly && typeof document !== 'undefined'
+    ? createPortal(
+      <div
+        aria-label={`${label}日期选择`}
+        className={popoverClassName}
+        id={popoverId}
+        ref={popoverRef}
+        role="dialog"
+        style={popoverStyle}
+      >
+        <div className="date-input-popover__header">
+          <button aria-label="上一月" type="button" onClick={() => setViewMonth((current) => addMonths(current, -1))}>
+            <ChevronLeft size={14} aria-hidden="true" />
+          </button>
+          <strong>{monthLabel}</strong>
+          <button aria-label="下一月" type="button" onClick={() => setViewMonth((current) => addMonths(current, 1))}>
+            <ChevronRight size={14} aria-hidden="true" />
+          </button>
+        </div>
+        <div className="date-input-weekdays" aria-hidden="true">
+          {WEEKDAY_LABELS.map((weekday) => <span key={weekday}>{weekday}</span>)}
+        </div>
+        <div className="date-input-calendar" role="group" aria-label={monthLabel}>
+          {cells.map((cell) => {
+            const isSelected = cell.iso === selectedIso
+            const isToday = cell.iso === todayIso
+            const dayClassName = [
+              'date-input-day',
+              cell.outside ? 'date-input-day--outside' : undefined,
+              isSelected ? 'date-input-day--selected' : undefined,
+              isToday ? 'date-input-day--today' : undefined,
+            ].filter(Boolean).join(' ')
+            return (
+              <button
+                aria-label={`选择 ${cell.iso}`}
+                aria-pressed={isSelected}
+                className={dayClassName}
+                key={cell.iso}
+                type="button"
+                onClick={() => {
+                  onChange(cell.iso)
+                  setOpen(false)
+                  setPopoverPosition(null)
+                }}
+              >
+                {cell.day}
+              </button>
+            )
+          })}
+        </div>
+      </div>,
+      document.body,
+    )
+    : null
+
   return (
-    <input
-      aria-label={ariaLabel}
-      aria-invalid={ariaInvalid || undefined}
-      className={className}
-      disabled={disabled}
-      placeholder={placeholder}
-      readOnly={readOnly}
-      required={required}
-      type="date"
-      value={dateInputValue(value)}
-      onChange={(event) => onChange(normalizeDateInputValue(event.target.value))}
-    />
+    <>
+      <input
+        aria-controls={open ? popoverId : undefined}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        aria-label={ariaLabel}
+        aria-invalid={ariaInvalid || undefined}
+        className={['date-input__field', className].filter(Boolean).join(' ')}
+        disabled={disabled}
+        inputMode="numeric"
+        placeholder={placeholder}
+        readOnly={readOnly}
+        ref={inputRef}
+        required={required}
+        type="text"
+        value={dateInputValue(value)}
+        onChange={(event) => onChange(normalizeDateInputValue(event.target.value))}
+        onClick={openCalendar}
+        onFocus={openCalendar}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            setOpen(false)
+            setPopoverPosition(null)
+          }
+          if (event.key === 'ArrowDown') {
+            event.preventDefault()
+            openCalendar()
+          }
+        }}
+      />
+      {popover}
+    </>
   )
 }
 
@@ -130,6 +372,7 @@ export function Field({
     <FieldFrame label={label} highlight={highlight}>
       {type === 'date' ? (
         <DateInput
+          ariaLabel={label}
           ariaInvalid={isRequiredHighlight}
           disabled={disabled}
           placeholder={placeholder}
@@ -284,6 +527,56 @@ export function TextAreaField({
         onChange={(event) => onChange(event.target.value)}
       />
     </FieldFrame>
+  )
+}
+
+export function FileInput({
+  label,
+  file,
+  placeholder,
+  onFileSelect,
+  accept,
+  buttonLabel = '选择文件',
+  disabled = false,
+  className,
+}: {
+  label: ReactNode
+  file: File | null
+  placeholder: string
+  onFileSelect: (file: File | null) => void
+  accept?: string
+  buttonLabel?: string
+  disabled?: boolean
+  className?: string
+}) {
+  const inputRef = useRef<HTMLInputElement | null>(null)
+
+  useEffect(() => {
+    if (!file && inputRef.current) inputRef.current.value = ''
+  }, [file])
+
+  return (
+    <label className={fieldStateClassName(false, ['file-input-field', className].filter(Boolean).join(' '))}>
+      <span>{label}</span>
+      <input
+        aria-label={typeof label === 'string' ? label : undefined}
+        accept={accept}
+        className="sr-only"
+        disabled={disabled}
+        ref={inputRef}
+        type="file"
+        onChange={(event) => onFileSelect(event.target.files?.[0] ?? null)}
+      />
+      <span className={disabled ? 'file-input-control file-input-control--disabled' : 'file-input-control'}>
+        <span className="file-input-button">
+          <Upload size={14} aria-hidden="true" />
+          {buttonLabel}
+        </span>
+        <span className={file ? 'file-input-name' : 'file-input-placeholder'}>
+          {file ? file.name : placeholder}
+        </span>
+      </span>
+    </label>
   )
 }
 

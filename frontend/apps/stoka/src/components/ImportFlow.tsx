@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import type { ImportRowError } from '../hooks/useXlsxImport'
 import { Button } from '@trada/ui/controls'
-import { FormActions, FormGrid, FormSummary } from '@trada/ui/form'
+import { FileInput, FormActions, FormGrid, FormSummary } from '@trada/ui/form'
 
 export function ImportForm({
   fileLabel,
@@ -42,16 +42,14 @@ export function ImportForm({
 }) {
   return (
     <FormGrid onSubmit={onPreview}>
-      <label className="field">
-        <span>{fileLabel}</span>
-        <input
-          accept=".xlsx"
-          type="file"
-          onChange={(event) => onFileSelect(event.target.files?.[0] ?? null)}
-        />
-      </label>
+      <FileInput
+        accept=".xlsx"
+        file={file}
+        label={fileLabel}
+        placeholder={filePlaceholder}
+        onFileSelect={onFileSelect}
+      />
       {utilityActions ? <FormActions inline>{utilityActions}</FormActions> : null}
-      <FormSummary>{file ? file.name : filePlaceholder}</FormSummary>
       {summary?.length ? (
         <FormSummary tone="stats">
           {summary.map((item) => (

@@ -717,4 +717,9 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
+}
+
+.inline-upload__file {
+  min-width: min(280px, 100%);
 }

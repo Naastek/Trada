@@ -5,7 +5,7 @@ import { ThemeChoiceGroup } from '@trada/ui/shell'
 import { PermissionGate } from '@trada/ui/states'
 import { patchJson, putJson, requestJson } from '../../api/client'
 import { n, parameterLabel, valueText } from '../../utils/format'
-import { Button, ChoiceSelectControl, DataTable, Message, Page, Panel, Stack, TableActions, TextAction } from '../../components/Primitives'
+import { Button, ChoiceSelectControl, DataTable, FileInput, Message, Page, Panel, Stack, TableActions, TextAction } from '../../components/Primitives'
 import { Badge } from '../../components/Badge'
 import { StokaOperationGuideEntry } from './StokaOperationGuide'
 
@@ -511,7 +511,14 @@ export function BackupManagementPanels({ data, reload }: { data: AppData; reload
         <div className="toolbar">
           <Button icon={<DatabaseBackup size={15} />} variant="primary" onClick={() => void createBackup()}>立即备份</Button>
           <form className="inline-upload" onSubmit={(event) => void importBackup(event)}>
-            <input type="file" accept="application/json,.json" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
+            <FileInput
+              accept="application/json,.json"
+              className="inline-upload__file"
+              file={file}
+              label="备份文件"
+              placeholder="请选择 JSON 备份文件"
+              onFileSelect={setFile}
+            />
             <Button disabled={!file} icon={<Upload size={15} />} type="submit">导入备份</Button>
           </form>
         </div>

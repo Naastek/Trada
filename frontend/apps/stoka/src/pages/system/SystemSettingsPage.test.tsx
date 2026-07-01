@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -108,6 +108,32 @@ describe('SystemSettingsPage', () => {
 
     expect(screen.queryByRole('heading', { name: '业务参数' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '备份管理' })).not.toBeInTheDocument()
+  })
+
+  it('uses the shared app file control for backup imports', async () => {
+    const user = userEvent.setup()
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    const reload = vi.fn(async () => undefined)
+
+    renderSettings({ reload })
+
+    const fileInput = screen.getByLabelText('备份文件')
+    expect(fileInput).toHaveClass('sr-only')
+    expect(screen.getByText('选择文件')).toBeInTheDocument()
+
+    await user.upload(fileInput, new File(['{}'], 'stoka-backup.json', { type: 'application/json' }))
+    expect(within(fileInput.closest('label') as HTMLElement).getByText('stoka-backup.json')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '导入备份' }))
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith('/api/backups/import', expect.objectContaining({ method: 'POST' }))
+    })
+    expect(reload).toHaveBeenCalledTimes(1)
   })
 
   it('rejects blank parameter edits before PATCH and restores the prior planning value', async () => {

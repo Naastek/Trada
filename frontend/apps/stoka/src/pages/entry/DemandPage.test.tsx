@@ -394,7 +394,12 @@ describe('DemandPage template workflow UI', () => {
     render(<DemandPage data={data} reload={reload} />)
 
     await user.click(screen.getByRole('button', { name: '管理分摊模板' }))
-    await user.upload(screen.getByLabelText('分摊模板文件'), new File(['xlsx'], 'split.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
+    const dialog = screen.getByRole('dialog', { name: '分摊模板管理' })
+    const fileInput = within(dialog).getByLabelText('分摊模板文件')
+    expect(fileInput).toHaveClass('sr-only')
+    expect(within(dialog).getByText('选择文件')).toBeInTheDocument()
+    await user.upload(fileInput, new File(['xlsx'], 'split.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
+    expect(within(dialog).getByText('split.xlsx')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '预检上传' }))
 
     await waitFor(() => {
@@ -420,6 +425,7 @@ describe('DemandPage template workflow UI', () => {
 
     await user.click(screen.getByRole('button', { name: '新增计划' }))
     await user.type(screen.getByLabelText('计划总量吨'), '10')
+    expect(screen.queryByRole('combobox', { name: '分摊模板' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '选择分摊模板' }))
     await user.click(await screen.findByRole('option', { name: '默认模板' }))
     const splitPanel = screen.getByText('大仓拆分').closest('section') as HTMLElement

@@ -18,6 +18,7 @@ test('@trada/ui/form is exported and exposes the shared primitive set', () => {
     'SelectField',
     'NativeSelectField',
     'TextAreaField',
+    'FileInput',
     'FormGrid',
     'FilterGrid',
     'FormActions',
@@ -47,10 +48,14 @@ test('NativeSelectField renders a native <select> (NOT the ChoiceSelect popover)
 
 test('inputs support readOnly + invalid + native passthrough props', () => {
   // DateInput honors readOnly (so migrated read-only date fields stay read-only)
+  // but renders an app-owned text trigger + calendar popover, not the browser date picker.
   assert.match(source, /export function DateInput[\s\S]*?readOnly/)
   const dateInputBlock = source.slice(source.indexOf('export function DateInput'), source.indexOf('export function Field({'))
   assert.match(dateInputBlock, /ariaInvalid\?: boolean/)
   assert.match(dateInputBlock, /aria-invalid=\{ariaInvalid \|\| undefined\}/)
+  assert.match(dateInputBlock, /type="text"/)
+  assert.doesNotMatch(dateInputBlock, /type="date"/)
+  assert.match(dateInputBlock, /date-input-popover/)
   // Field exposes the native passthrough surface required for safe migrations
   for (const prop of ['readOnly', 'name', 'id', 'autoComplete', 'maxLength', 'inputMode', 'highlight']) {
     assert.match(source, new RegExp(`\\b${prop}\\b`), `Field should support ${prop}`)
@@ -59,6 +64,14 @@ test('inputs support readOnly + invalid + native passthrough props', () => {
   assert.match(source, /aria-invalid=\{isRequiredHighlight \|\| undefined\}/)
   const fieldDateBranch = source.match(/\{type === 'date' \? \(\s*<DateInput[\s\S]*?\/>\s*\) : \(/)?.[0] ?? ''
   assert.match(fieldDateBranch, /ariaInvalid=\{isRequiredHighlight\}/)
+})
+
+test('FileInput hides native browser chrome behind the shared app control', () => {
+  const block = source.slice(source.indexOf('export function FileInput'), source.indexOf('type FormGridVariant'))
+  assert.match(block, /type="file"/)
+  assert.match(block, /className="sr-only"/)
+  assert.match(block, /file-input-control/)
+  assert.match(block, /onFileSelect\(event\.target\.files\?\.\[0\] \?\? null\)/)
 })
 
 test('TextAreaField is a native textarea with blur-commit + readOnly support', () => {
