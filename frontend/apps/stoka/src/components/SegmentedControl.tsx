@@ -8,6 +8,8 @@ export type SegmentedControlOption = {
   description?: string
 }
 
+type SegmentedControlRole = 'group' | 'tablist'
+
 function optionDescriptionId(label: string, value: string) {
   return `${label}-${value}-description`.replace(/[^a-zA-Z0-9_-]/g, '-')
 }
@@ -19,6 +21,7 @@ function SegmentedControlItem({
   label,
   onSelect,
   orientation,
+  role,
 }: {
   active: boolean
   description?: string
@@ -26,6 +29,7 @@ function SegmentedControlItem({
   label: string
   onSelect: () => void
   orientation: 'horizontal' | 'vertical'
+  role: SegmentedControlRole
 }) {
   const [open, setOpen] = useState(false)
   const buttonRef = useRef<HTMLButtonElement | null>(null)
@@ -46,7 +50,10 @@ function SegmentedControlItem({
         className={active ? 'segmented-button segmented-button--active' : 'segmented-button'}
         type="button"
         aria-describedby={descriptionId}
-        aria-pressed={active}
+        aria-pressed={role === 'group' ? active : undefined}
+        aria-selected={role === 'tablist' ? active : undefined}
+        role={role === 'tablist' ? 'tab' : undefined}
+        tabIndex={role === 'tablist' ? (active ? 0 : -1) : undefined}
         ref={buttonRef}
         onBlur={() => setOpen(false)}
         onClick={onSelect}
@@ -74,17 +81,21 @@ function SegmentedControlItem({
 }
 
 export function SegmentedControl({
+  className,
   label,
   value,
   options,
   onChange,
   orientation = 'horizontal',
+  role = 'group',
 }: {
+  className?: string
   label: string
   value: string
   options: SegmentedControlOption[]
   onChange: (value: string) => void
   orientation?: 'horizontal' | 'vertical'
+  role?: SegmentedControlRole
 }) {
   const tooltipIdPrefix = useId()
   const hasTooltips = options.some((option) => option.description)
@@ -92,10 +103,11 @@ export function SegmentedControl({
     'segmented-control',
     `segmented-control--${orientation}`,
     hasTooltips ? 'segmented-control--has-tooltips' : '',
+    className,
   ].filter(Boolean).join(' ')
 
   return (
-    <div className={classes} aria-label={label} aria-orientation={orientation} role="group">
+    <div className={classes} aria-label={label} aria-orientation={orientation} role={role}>
       {options.map((option) => {
         const descriptionId = option.description ? `${tooltipIdPrefix}-${optionDescriptionId(label, option.value)}` : undefined
 
@@ -107,6 +119,7 @@ export function SegmentedControl({
             key={option.value}
             label={option.label}
             orientation={orientation}
+            role={role}
             onSelect={() => onChange(option.value)}
           />
         )

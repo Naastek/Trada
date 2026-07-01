@@ -370,6 +370,19 @@ describe('App account management', () => {
     expect(appStyles).toContain('min-height: min(420px, calc(100vh - 80px));')
   })
 
+  it('uses the unified segmented control for workbench subview tabs', () => {
+    const toolbarStart = appSource.indexOf('function renderWorkbenchToolbar')
+    const toolbarEnd = appSource.indexOf('function renderWorkbenchSubview')
+    const toolbarSource = appSource.slice(toolbarStart, toolbarEnd)
+
+    expect(toolbarSource).toContain('<SegmentedControl')
+    expect(toolbarSource).toContain('role="tablist"')
+    expect(toolbarSource).not.toContain('result-tabs')
+    expect(toolbarSource).not.toContain('result-tab')
+    expect(appStyles).not.toContain('.result-tabs')
+    expect(appStyles).not.toContain('.result-tab')
+  })
+
   it('keeps software switching available inside the mobile menu', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)

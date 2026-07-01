@@ -383,9 +383,7 @@ textarea {
 .table-input,
 .header-select,
 .segmented-control,
-.segmented-button,
-.result-tabs,
-.result-tab {
+.segmented-button {
   border-radius: var(--radius);
 }
 

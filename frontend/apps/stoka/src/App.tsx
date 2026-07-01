@@ -13,7 +13,7 @@ import { STOKA_TOAST_EVENT, type ToastEventDetail } from './components/toastEven
 import { useToast } from './hooks/useToast'
 import { PlanModelSelector } from './components/PlanModelSelector'
 import { ContentRefreshTransition } from './components/ContentRefreshTransition'
-import { Page } from './components/Primitives'
+import { Page, SegmentedControl } from './components/Primitives'
 import { IconButton } from '@trada/ui/controls'
 import { SessionExpiredDialog } from '@trada/ui/authScreens'
 import { AppShell, PermissionDebugFloatingNotice as PermissionDebugNotice } from '@trada/ui/shell'
@@ -84,6 +84,7 @@ const WORKBENCH_SUBVIEWS: Array<{ id: WorkbenchSubview; label: string }> = [
   { id: 'matrix', label: '矩阵' },
   { id: 'warehouse_pool', label: '仓库产品池' },
 ]
+const WORKBENCH_SUBVIEW_OPTIONS = WORKBENCH_SUBVIEWS.map(({ id, label }) => ({ value: id, label }))
 
 function stokaRoleLabel(role: string) {
   return STOKA_ROLE_LABELS[role] ?? role
@@ -315,26 +316,20 @@ function StokaWorkspace({
   function renderWorkbenchToolbar() {
     return (
       <div className="workbench-tab-toolbar" role="toolbar" aria-label="全盘透视视角切换">
-        <div className="result-tabs workbench-subview-tabs" role="tablist" aria-label="工作台视角">
-          {WORKBENCH_SUBVIEWS.map((subview) => (
-            <button
-              aria-selected={workbenchSubview === subview.id}
-              className={workbenchSubview === subview.id ? 'result-tab result-tab--active' : 'result-tab'}
-              key={subview.id}
-              onClick={() => {
-                if (workbenchSubview !== subview.id) {
-                  setWorkbenchSyncStatus(null)
-                  setWorkbenchSubview(subview.id)
-                }
-              }}
-              role="tab"
-              tabIndex={workbenchSubview === subview.id ? 0 : -1}
-              type="button"
-            >
-              {subview.label}
-            </button>
-          ))}
-        </div>
+        <SegmentedControl
+          className="workbench-subview-tabs"
+          label="工作台视角"
+          onChange={(value) => {
+            const nextSubview = value as WorkbenchSubview
+            if (workbenchSubview !== nextSubview) {
+              setWorkbenchSyncStatus(null)
+              setWorkbenchSubview(nextSubview)
+            }
+          }}
+          options={WORKBENCH_SUBVIEW_OPTIONS}
+          role="tablist"
+          value={workbenchSubview}
+        />
         <div className="workbench-tab-toolbar__sync">
           {workbenchSyncStatus}
         </div>

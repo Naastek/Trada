@@ -251,18 +251,13 @@ describe('FullMatrixPage', () => {
     })
   })
 
-  it('uses the canonical design-system active tab colors without duplicate glow rules', () => {
-    const activeTabRules = appCssRules('.result-tab--active')
-    const activeTabRule = appCssRuleContaining('.result-tab--active', 'background: var(--color-brand-soft);')
-    const segmentedButtonRule = appCssRuleContaining('.segmented-button--active', 'background: var(--color-brand-soft);')
+  it('uses the unified segmented-control active treatment for workbench tabs', () => {
+    const resultTabRules = appCssRules('.result-tab')
+    const segmentedButtonRule = appCssRuleContaining('.segmented-button--active', 'background: var(--color-brand-strong);')
 
-    expect(activeTabRules).toHaveLength(1)
-    expect(activeTabRule).toContain('background: var(--color-brand-soft);')
-    expect(activeTabRule).toContain('color: var(--color-brand-strong);')
-    expect(activeTabRule).not.toContain('box-shadow')
-    expect(activeTabRule).not.toContain('var(--color-accent)')
-    expect(segmentedButtonRule).toContain('color: var(--color-brand-strong);')
-    expect(segmentedButtonRule).not.toContain('box-shadow')
+    expect(resultTabRules).toHaveLength(0)
+    expect(segmentedButtonRule).toContain('color: var(--color-brand-contrast);')
+    expect(segmentedButtonRule).toContain('box-shadow: none;')
     expect(segmentedButtonRule).not.toContain('var(--color-accent)')
   })
 
