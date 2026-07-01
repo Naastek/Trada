@@ -66,6 +66,14 @@ test('inputs support readOnly + invalid + native passthrough props', () => {
   assert.match(fieldDateBranch, /ariaInvalid=\{isRequiredHighlight\}/)
 })
 
+test('DateInput measures its popover before paint to avoid visible position jumps', () => {
+  const dateInputBlock = source.slice(source.indexOf('export function DateInput'), source.indexOf('export function Field({'))
+  assert.match(source, /useLayoutEffect/)
+  assert.match(dateInputBlock, /if \(open\) \{[\s\S]*?updatePopoverPosition\(\)[\s\S]*?return[\s\S]*?\}/)
+  assert.match(dateInputBlock, /setPopoverPosition\(null\)[\s\S]*?setOpen\(true\)/)
+  assert.match(dateInputBlock, /useLayoutEffect\(\(\) => \{[\s\S]*?updatePopoverPosition\(\)/)
+})
+
 test('FileInput hides native browser chrome behind the shared app control', () => {
   const block = source.slice(source.indexOf('export function FileInput'), source.indexOf('type FormGridVariant'))
   assert.match(block, /type="file"/)

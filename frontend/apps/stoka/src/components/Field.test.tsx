@@ -26,7 +26,7 @@ describe('DateInput', () => {
     expect(input).toHaveValue('2026-06-01')
 
     await user.click(input)
-    expect(screen.getByRole('dialog', { name: '计划开始日期选择' })).toBeInTheDocument()
+    expect(await screen.findByRole('dialog', { name: '计划开始日期选择' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '选择 2026-06-10' }))
 
     expect(handleChange).toHaveBeenLastCalledWith('2026-06-10')
@@ -47,6 +47,6 @@ describe('Field date input', () => {
     const input = screen.getByLabelText('计划结束')
     expect(input).toHaveAttribute('type', 'text')
     await user.click(input)
-    expect(screen.getByRole('dialog', { name: '计划结束日期选择' })).toBeInTheDocument()
+    expect(await screen.findByRole('dialog', { name: '计划结束日期选择' })).toBeInTheDocument()
   })
 })

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type FormHTMLAttributes, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormHTMLAttributes, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronLeft, ChevronRight, Upload } from 'lucide-react'
 import { ChoiceSelectField } from './choiceSelect'
@@ -189,11 +189,15 @@ export function DateInput({
   const openCalendar = useCallback(() => {
     if (disabled || readOnly) return
     setViewMonth(startOfMonth(selectedDate ?? new Date()))
-    updatePopoverPosition()
+    if (open) {
+      updatePopoverPosition()
+      return
+    }
+    setPopoverPosition(null)
     setOpen(true)
-  }, [disabled, readOnly, selectedDate, updatePopoverPosition])
+  }, [disabled, open, readOnly, selectedDate, updatePopoverPosition])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open || disabled || readOnly) {
       setPopoverPosition(null)
       return
