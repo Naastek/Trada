@@ -147,7 +147,7 @@ describe('PdfWorkspace editor interactions', () => {
     })
   })
 
-  it('fits the rendered preview to the workspace width and exposes zoom controls', async () => {
+  it('starts fitted to the workspace width and zooms the rendered preview from that baseline', async () => {
     renderWorkspace()
 
     expect(await screen.findByText('100%')).toBeInTheDocument()
@@ -158,11 +158,14 @@ describe('PdfWorkspace editor interactions', () => {
     fireEvent.click(screen.getByRole('button', { name: '放大预览' }))
     expect(await screen.findByText('110%')).toBeInTheDocument()
     await waitFor(() =>
-      expect(latestRenderedScale()).toBeCloseTo(fitToWorkspaceScale, 3),
+      expect(latestRenderedScale()).toBeCloseTo(fitToWorkspaceScale * 1.1, 3),
     )
 
     fireEvent.click(screen.getByRole('button', { name: '缩小预览' }))
     expect(await screen.findByText('100%')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(latestRenderedScale()).toBeCloseTo(fitToWorkspaceScale, 3),
+    )
   })
 
   it('zooms the rendered preview without refetching the PDF or reporting unchanged page sizes', async () => {
@@ -177,7 +180,7 @@ describe('PdfWorkspace editor interactions', () => {
 
     expect(await screen.findByText('110%')).toBeInTheDocument()
     await waitFor(() =>
-      expect(latestRenderedScale()).toBeCloseTo(fitToWorkspaceScale, 3),
+      expect(latestRenderedScale()).toBeCloseTo(fitToWorkspaceScale * 1.1, 3),
     )
     expect(pdfMocks.getDocument).not.toHaveBeenCalled()
     expect(onPageSizesChange).not.toHaveBeenCalled()

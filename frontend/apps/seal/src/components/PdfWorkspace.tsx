@@ -105,11 +105,13 @@ function pageSizesSignature(pageSizes: PageSizeMillimeters[]) {
 }
 
 function previewScaleForZoom(zoomPercent: number, basePageWidth = 0, availableWidth = 0) {
-  const requestedScale = PDF_CSS_PIXEL_SCALE * (zoomPercent / 100)
-  if (!basePageWidth || !availableWidth) return requestedScale
+  const zoomRatio = zoomPercent / DEFAULT_PREVIEW_ZOOM_PERCENT
+  if (!basePageWidth || !availableWidth) return PDF_CSS_PIXEL_SCALE * zoomRatio
 
   const maxPageWidth = Math.max(320, availableWidth - PDF_PREVIEW_HORIZONTAL_MARGIN_PX * 2)
-  return Math.min(requestedScale, maxPageWidth / basePageWidth)
+  const fittedScale = maxPageWidth / basePageWidth
+  const baselineScale = Math.min(PDF_CSS_PIXEL_SCALE, fittedScale)
+  return baselineScale * zoomRatio
 }
 
 function layerLabel(layer: SealLayer) {
@@ -793,10 +795,11 @@ export function PdfWorkspace({
             className="pdf-workspace-toolbar__preview-toggle"
             type="button"
             aria-expanded={!consecutivePreviewCollapsed}
+            title={consecutivePreviewCollapsed ? '显示骑缝章预览' : '隐藏骑缝章预览'}
             aria-label={consecutivePreviewCollapsed ? '显示骑缝章预览' : '隐藏骑缝章预览'}
             onClick={() => setConsecutivePreviewCollapsed((value) => !value)}
           >
-            骑缝预览
+            <span aria-hidden="true">骑</span>
           </button>
         ) : null}
       </div>
