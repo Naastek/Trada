@@ -117,7 +117,9 @@
 - Smoke（`https://111.231.23.215`，自签证书 `-k`/Node fetch）：`/trada/` `/trada/login` `/trada/passauth/` `/trada/formdesk/` `/trada/stoka/` `/trada/seal/` 全 200；`/trada/stoka/api/health` 200。无 5xx / 启动错误。
   - 备注：`/trada/passauth/api/auth/me` 未登录返回 200（guest payload），与本次改动无关（未碰 auth/backend），非回归。
 - Rollback：`git revert ef42babc` + 重新部署 → 恢复旧 `form.tsx` + FormDesk 本地包装。
-## E. Deep AppShell extraction — 🔵 进行中（pilot 完成并上线，逐应用推进）
+## E. Deep AppShell extraction — ✅ 完成（Seal/FormDesk/Stoka 迁移上线，Platform 经独立 review 批准 defer）
+
+<!-- Post-release acceptance (2026-07-01) 状态校正：本阶段已完成，下方 E.3c 已批准 defer；原 "🔵 进行中" 为迁移过程中的中间态字样，与本节结论（E 阶段小结）及 FINAL_UI_UNIFICATION_COMPLETION_REPORT.md 一致对齐。 -->
 
 - E.1 ✅ 审计 4 应用壳层 + 设计 slot-based 共享 `AppShell` API + 选定 pilot=Seal + 只读 API 自审 → [APPSHELL_EXTRACTION_REPORT.md](APPSHELL_EXTRACTION_REPORT.md)。
 - E.2 ✅ **实现共享 `AppShell`（`@trada/ui/shell`）+ Seal pilot 迁移上线**。
@@ -132,7 +134,7 @@
   - 行为等价；Codex 标记的 `IconButton light` 差异已用 `mobile.light` 修正保留。
   - 护栏：static guard Stoka AppShell-aware（验证 `<AppShell>` 采用 + brand/appSwitchOptions/collapsed/brandRowClassName/collapsedModifier/mainClassName/nav-group slot）；stoka `App.test.tsx` 源断言改 `<AppShell>`（运行时折叠按钮断言保留并通过）。
   - Gate：lint:web ✓ / test:web ✓（ui 23 / platform 56 / formdesk 119 / stoka 264 / seal 46 / static 8）/ build:web ✓。Commit `c6484ad7` → 真实部署 ✓（stoka 容器 recreate/started、nginx -t 通过）→ smoke：`/trada/` `/trada/stoka/` `/trada/formdesk/` `/trada/seal/` `/trada/passauth/` 全 200、stoka health 200、stoka HTML 正常。生产 HEAD → `c6484ad7`。
-- E.3c 🔵 Platform（PassAuth）— **提议 defer，正交由独立 read-only Codex Review 评估**。证据：platform `styles.css` 35 个 `passauth-*` 壳层选择器 / 0 `.sidebar` / 0 `.app-shell`；无 `.app-shell` 栅格容器；多套整页布局（`passauth-main` / `admin-shell` / `forced-password-shell` / 不可用页）；auth 关键应用。行为等价迁移需either 强加共享 `.app-shell` 栅格（视觉回归风险）or ~6 个 className 覆盖 prop 使 AppShell 输出全 passauth 类（共享零 CSS，反而是 contortion + 膨胀 AppShell）。→ Review 结论见下；APPROVE_DEFERRAL 则记入 final report，RECOMMEND_MIGRATE 则 Codex 实现。
+- E.3c ✅ Platform（PassAuth）— **经独立 read-only Codex Review 批准 defer（APPROVE_DEFERRAL，结论见下）**。原始提议证据：platform `styles.css` 35 个 `passauth-*` 壳层选择器 / 0 `.sidebar` / 0 `.app-shell`；无 `.app-shell` 栅格容器；多套整页布局（`passauth-main` / `admin-shell` / `forced-password-shell` / 不可用页）；auth 关键应用。行为等价迁移需either 强加共享 `.app-shell` 栅格（视觉回归风险）or ~6 个 className 覆盖 prop 使 AppShell 输出全 passauth 类（共享零 CSS，反而是 contortion + 膨胀 AppShell）。→ Review 结论见下；APPROVE_DEFERRAL 则记入 final report，RECOMMEND_MIGRATE 则 Codex 实现。
   - Platform 评估结论（独立 read-only Codex Review）：**APPROVE_DEFERRAL**（high confidence，静态）。证据确认（更正：Platform 确有复用部分共享子组件类 `sidebar-collapse-button`/`sidebar-app-switch`/`mobile-header`/`mobile-menu`，故「0 共享」为夸大；但壳层布局类为独立 `passauth-layout`/`passauth-sidebar`/`passauth-main`，从不渲染 `<AppShell>`，且有多套整页状态）。行为等价迁移需替换 Platform 类钩子（auth 关键面视觉回归风险）或加宽 single-consumer override（含 root `passauth-layout` wrapper override）使 AppShell 仅贡献 JSX 骨架而无共享 CSS。→ **Platform 作为显式 auth-critical 壳层例外 defer**，已登记到 [UI_UNIFICATION_STRATEGY.md](UI_UNIFICATION_STRATEGY.md) §8 例外。翻转条件：Platform 壳层 CSS 对齐共享 token/类、或有多消费者 `classNames` API + 视觉回归覆盖、或产品接受 Platform chrome 视觉变化。
 - **E 阶段小结**：AppShell 抽取完成；Seal/FormDesk/Stoka 三应用迁移上线，Platform 经独立 review 批准 defer。shared `AppShell` API：`brand`/`nav`/`appSwitchOptions`/`footer`/`mobile`/`overlay`/`children` + 历史差异 props（`collapsedModifier`/`mainClassName`/`brandRowClassName`/`brandHiddenWhenCollapsed`/`collapseLabel`/`expandLabel`/`mobile.light`/`sidebarLabel`）。
 - 风险/rollback：每应用独立 commit==部署；smoke 异常 `git revert` 该 commit + 重新部署即回滚。
