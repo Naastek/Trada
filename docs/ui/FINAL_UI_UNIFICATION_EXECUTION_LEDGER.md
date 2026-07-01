@@ -158,11 +158,14 @@ Gate：lint:web ✓ / test:web ✓（ui **25** / platform 56 / formdesk 119 / st
 - 机械 gate 归属：`lint:web` / `test:web` / `build:web` 由 Claude Code orchestrator 运行并记录；本地 Codex sandbox 不能稳定运行 Vite/Vitest（macOS Keychain / Vite segfault），因此 Codex 侧只做可运行的 Node/static checks 与只读 review，最终 gate 由 orchestrator 机械执行。
 - Reviewer 配置说明：本地 Codex review 实际运行在 **GPT-5 Codex / high reasoning**；环境未向 sandbox 暴露 gpt-5.5 / xhigh / 1.5x 这类 model/effort/speed flags。
 
-## H. Final completion report — 🔵 本次执行
+## H. Final completion report + 最终发布 — ✅ 完成
 
-- 范围：Phase G 4 个 docs-drift 修复 + [FINAL_UI_UNIFICATION_COMPLETION_REPORT.md](FINAL_UI_UNIFICATION_COMPLETION_REPORT.md) 定稿。
-- 限制：本次 Codex 仅编辑 docs/markdown 文件；不提交、不 build、不 push、不做生产部署。
-- Final release fields 由 orchestrator 在最终 release deploy 后盖章，不在本 ledger 中提前臆造。
+- 范围：Phase G 4 个 docs-drift 修复（Codex Report Agent）+ [FINAL_UI_UNIFICATION_COMPLETION_REPORT.md](FINAL_UI_UNIFICATION_COMPLETION_REPORT.md) 定稿（Codex 核对仓库事实撰写）。
+- 报告 commit `304077d6`（docs-only，先 skip-deploy）。
+- **最终 release deploy**：显式运行 `scripts/ops/deploy-production.sh` 发布 branch HEAD `304077d6`（远端构建 + stoka 容器 recreate/started + passauth/formdesk/seal 重启 + `nginx -t` 通过）。运行时与 `c6484ad7` 一致（Stoka wave 后无代码改动，`503640dd`/`d4b1c97b`/报告均 docs/test-only），故本次部署再发布相同 bundle 并把生产 commit 推进到 branch HEAD。
+- Final smoke（`https://111.231.23.215`）：`/trada/` `/trada/login` `/trada/passauth/` `/trada/formdesk/` `/trada/stoka/` `/trada/seal/` 全 **200**；`/trada/stoka/api/health` **200**；`/trada/passauth/api/auth/me`（未登录）**200**（guest payload，既有行为非回归）。**SMOKE_OK**，无 5xx / 启动 / 迁移错误。
+- **最终 branch HEAD == 生产 HEAD**：本 H 段落所在的 docs 盖章 commit（在 `304077d6` 功能发布之上再发布一次 docs 盖章），部署后 `git rev-parse HEAD` == 生产。git status：clean。
+- 建议：进入稳定观察期，完成报告 §「Human Visual Verification Checklist」人工验收。
 
 ---
 

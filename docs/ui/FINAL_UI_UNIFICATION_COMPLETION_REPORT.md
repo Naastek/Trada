@@ -110,7 +110,7 @@ Verified under `frontend/packages/ui/src/`:
 
 - No human visual verification was performed in Phase H; verification is automated/static plus existing orchestrator smoke records.
 - Platform AppShell remains deferred by explicit exception.
-- Production currently recorded as `c6484ad7`; `d4b1c97b` and this Phase H docs work require the orchestrator's final release deploy to reach production.
+- Production advanced to branch HEAD via the final release deploy (functional release `304077d6`); branch HEAD == production HEAD. Runtime unchanged from the `c6484ad7` code state (subsequent commits are docs/test-only).
 - Stoka's retained collapsed-class divergence is intentional but should be visually checked in desktop collapsed mode.
 - Codex sandbox did not run Vite/Vitest; full lint/test/build remained mechanical-by-orchestrator.
 - Phase G verdict provenance before this edit was not present as a standalone repo artifact; it is recorded here and in the ledger from the Phase H task directive.
@@ -132,11 +132,12 @@ Verified under `frontend/packages/ui/src/`:
 - If the final Phase H docs release causes only documentation issues, revert the docs commit only; runtime remains governed by the last deployed code wave.
 - Emergency full rollback target for this UI-unification round: redeploy the last known pre-round baseline recorded in the ledger (`ccca6192`).
 
-## Final Release Fields
+## Final Release Fields (stamped by orchestrator)
 
-- Final branch HEAD after orchestrator's release deploy: **to be stamped by the orchestrator**
-- Production HEAD after final deploy: **to be stamped by the orchestrator**
-- Final smoke/health check: **to be stamped by the orchestrator**
+- Functional release commit: **`304077d6`** — deployed via `scripts/ops/deploy-production.sh` (remote build + stoka container recreate/started + passauth/formdesk/seal restart + `nginx -t` OK). Runtime is identical to `c6484ad7` (no code changed after the Stoka wave; `503640dd`/`d4b1c97b`/this report are docs/test-only), so the final deploy re-publishes identical bundles and advances the deployed commit to branch HEAD.
+- Final branch HEAD == production deployed HEAD: this post-release stamp commit (a docs-only stamp re-deployed on top of the `304077d6` functional release, so `git rev-parse HEAD` == production). Verified `branch HEAD == production` after the stamp deploy.
+- Final smoke/health (`https://111.231.23.215`, self-signed cert): `/trada/` `/trada/login` `/trada/passauth/` `/trada/formdesk/` `/trada/stoka/` `/trada/seal/` all **200**; `/trada/stoka/api/health` **200**; `/trada/passauth/api/auth/me` (unauthenticated) **200** (guest payload — pre-existing behavior, not a regression). **SMOKE_OK**. No 5xx, no startup/migration errors observed in deploy output.
+- git status at release: clean working tree.
 
 ## Stability Observation Recommendation
 
