@@ -756,11 +756,13 @@ describe('App', () => {
   })
 
   it('opens the usable draft workbench after bootstrap', async () => {
-    render(<App />)
+    const { container } = render(<App />)
 
     expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
     expect(screen.getAllByText('Document Desk').length).toBeGreaterThan(0)
-    expect(screen.getByRole('button', { name: '制单导出' })).toBeInTheDocument()
+    const exportButton = screen.getByRole('button', { name: '制单导出' })
+    expect(container.querySelector('.draft-floating-export')).toContainElement(exportButton)
+    expect(container.querySelector('.workspace-header__actions')).toBeNull()
     expect(screen.getByLabelText('原文识别')).toBeInTheDocument()
     expect(screen.getByText('提货委托书（汽车自提）')).toBeInTheDocument()
   })
@@ -925,6 +927,10 @@ describe('App', () => {
     expect(appStyles).toContain('@container draft-workspace (max-width: 780px)')
     expect(appStyles).toContain('@container draft-raw-panel (max-width: 640px)')
     expect(appStyles).not.toContain('@container draft-workspace (max-width: 1320px)')
+    expect(appStyles).toContain('.draft-floating-export {\n  position: fixed;')
+    expect(appStyles).toContain('right: clamp(16px, 3vw, 28px);')
+    expect(appStyles).toContain('bottom: clamp(16px, 3vw, 28px);')
+    expect(appStyles).toContain('z-index: 40;')
 
     const collapseButton = screen.getByRole('button', { name: '折叠菜单' })
     expect(collapseButton).toHaveClass('sidebar-collapse-button')

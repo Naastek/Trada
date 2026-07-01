@@ -648,9 +648,17 @@ export function PdfWorkspace({
       ) : null}
       <div className="pdf-workspace__body">
         {thumbnailStripCollapsed ? null : (
-          <aside className="pdf-page-thumbnails" aria-label="PDF 页面导航">
+          <nav className="pdf-page-thumbnails" aria-label="PDF 页面导航">
             <div className="pdf-page-thumbnails__controls">
               <span>{pages.length} 页</span>
+              <button
+                type="button"
+                aria-label="隐藏页面缩略图"
+                title="隐藏页面缩略图"
+                onClick={() => setThumbnailStripCollapsed(true)}
+              >
+                <PanelLeftClose size={14} />
+              </button>
             </div>
             <div className="pdf-page-thumbnails__list">
               {pages.map((page) => (
@@ -674,8 +682,20 @@ export function PdfWorkspace({
               onPointerDown={startResizeThumbnails}
             >
             </button>
-          </aside>
+          </nav>
         )}
+        {thumbnailStripCollapsed ? (
+          <div className="pdf-page-thumbnails-toggle" aria-label="PDF 缩略图折叠栏">
+            <button
+              type="button"
+              aria-label="显示页面缩略图"
+              title="显示页面缩略图"
+              onClick={() => setThumbnailStripCollapsed(false)}
+            >
+              <PanelLeftOpen size={14} />
+            </button>
+          </div>
+        ) : null}
         <div className="pdf-page-scroll" ref={scrollAreaRef}>
           <div className="pdf-page-stage">
             <div className="pdf-render-stack" ref={containerRef} aria-hidden="true" />
@@ -710,16 +730,8 @@ export function PdfWorkspace({
           </div>
         </div>
       </div>
-      <div className="pdf-workspace-toolbar" aria-label="PDF 浮动工具栏">
+      <div className="pdf-workspace-toolbar" aria-label="PDF 右侧工具栏">
         <div className="pdf-workspace-toolbar__group" aria-label="页面与比例">
-          <button
-            type="button"
-            aria-label={thumbnailStripCollapsed ? '显示页面缩略图' : '隐藏页面缩略图'}
-            title={thumbnailStripCollapsed ? '显示页面缩略图' : '隐藏页面缩略图'}
-            onClick={() => setThumbnailStripCollapsed((value) => !value)}
-          >
-            {thumbnailStripCollapsed ? <PanelLeftOpen size={14} /> : <PanelLeftClose size={14} />}
-          </button>
           <button
             aria-label="缩小预览"
             disabled={previewZoomPercent <= MIN_PREVIEW_ZOOM_PERCENT}

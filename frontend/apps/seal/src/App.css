@@ -258,7 +258,7 @@ button {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
   gap: 14px;
-  align-items: start;
+  align-items: stretch;
 }
 
 .workspace-side-panel {
@@ -350,6 +350,10 @@ textarea {
 
 .pdf-panel {
   min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  height: clamp(560px, calc(100dvh - 128px), 960px);
   overflow: hidden;
 }
 
@@ -540,7 +544,8 @@ textarea {
 }
 
 .pdf-empty-state {
-  min-height: 520px;
+  min-height: 0;
+  height: 100%;
   display: grid;
   place-content: center;
   gap: 6px;
@@ -551,30 +556,31 @@ textarea {
 .pdf-workspace {
   position: relative;
   --pdf-thumbnail-strip-width: 62px;
-  min-height: 620px;
-  height: max(620px, calc(100vh - 184px));
-  max-height: max(620px, calc(100vh - 184px));
+  min-height: 0;
+  height: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(132px, 148px);
+  gap: 8px;
   overflow: hidden;
   padding: 8px;
   background: #d8d2c7;
 }
 
 .pdf-workspace-toolbar {
-  position: absolute;
+  position: relative;
   z-index: 18;
-  left: 50%;
-  bottom: 14px;
-  max-width: calc(100% - 28px);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  overflow-x: clip;
-  padding: 5px;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: repeat(3, auto);
+  align-content: start;
+  gap: 8px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 6px;
   border: 1px solid color-mix(in srgb, var(--color-brand) 18%, var(--color-border-panel));
   border-radius: 8px;
   background: color-mix(in srgb, var(--color-surface) 97%, white);
-  box-shadow: 0 16px 32px rgba(24, 31, 28, 0.2);
-  transform: translateX(-50%);
+  box-shadow: 0 14px 26px rgba(24, 31, 28, 0.16);
   scrollbar-width: none;
 }
 
@@ -583,26 +589,26 @@ textarea {
 }
 
 .pdf-workspace-toolbar__group {
-  display: flex;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: center;
-  flex: 0 0 auto;
-  gap: 4px;
-  min-height: 32px;
-  padding-right: 6px;
-  border-right: 1px solid color-mix(in srgb, var(--color-border-medium) 72%, transparent);
+  gap: 6px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid color-mix(in srgb, var(--color-border-medium) 72%, transparent);
 }
 
 .pdf-workspace-toolbar__group:last-child {
-  padding-right: 0;
-  border-right: 0;
+  padding-bottom: 0;
+  border-bottom: 0;
 }
 
 .pdf-workspace-toolbar button {
-  width: 30px;
-  height: 30px;
+  width: 100%;
+  min-width: 0;
+  height: 32px;
   display: grid;
   place-items: center;
-  flex: 0 0 auto;
   border: 1px solid var(--color-border-medium);
   border-radius: 6px;
   background: #fffefa;
@@ -621,8 +627,9 @@ textarea {
 }
 
 .pdf-workspace-toolbar__value {
-  min-width: 42px;
-  min-height: 30px;
+  grid-column: 1 / -1;
+  min-width: 0;
+  min-height: 28px;
   display: grid;
   place-items: center;
   color: var(--color-text-secondary);
@@ -632,15 +639,16 @@ textarea {
 }
 
 .pdf-workspace-toolbar__layer {
-  max-width: min(520px, calc(100vw - 260px));
+  max-width: none;
 }
 
 .pdf-workspace-toolbar__meta {
-  min-width: 114px;
-  max-width: 168px;
+  grid-column: 1 / -1;
+  min-width: 0;
+  max-width: none;
   display: grid;
   gap: 1px;
-  padding: 0 4px;
+  padding: 0 2px;
 }
 
 .pdf-workspace-toolbar__meta strong {
@@ -660,8 +668,9 @@ textarea {
 }
 
 .pdf-workspace-toolbar input {
-  width: 112px;
-  min-height: 30px;
+  grid-column: 1 / -1;
+  width: 100%;
+  min-height: 32px;
   padding: 5px 7px;
   font-size: 12px;
 }
@@ -671,8 +680,9 @@ textarea {
 }
 
 .pdf-workspace-toolbar .pdf-workspace-toolbar__preview-toggle {
-  width: auto;
-  min-width: 76px;
+  grid-column: 1 / -1;
+  width: 100%;
+  min-width: 0;
   padding: 0 10px;
   color: var(--color-text-secondary);
   font-size: 11px;
@@ -682,9 +692,9 @@ textarea {
 .consecutive-seal-preview {
   position: absolute;
   left: 50%;
-  bottom: 72px;
+  bottom: 16px;
   z-index: 14;
-  width: min(324px, calc(100% - 28px));
+  width: min(324px, calc(100% - 178px));
   display: grid;
   gap: 10px;
   padding: 10px;
@@ -861,21 +871,25 @@ textarea {
 .pdf-workspace__body {
   height: 100%;
   min-height: 0;
-  display: block;
+  display: grid;
+  grid-template-columns: var(--pdf-thumbnail-strip-width) minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+}
+
+.pdf-workspace--thumbnails-collapsed .pdf-workspace__body {
+  grid-template-columns: 36px minmax(0, 1fr);
 }
 
 .pdf-page-thumbnails {
-  position: absolute;
+  position: relative;
   z-index: 16;
-  top: 12px;
-  bottom: 72px;
-  left: 12px;
-  width: var(--pdf-thumbnail-strip-width);
+  min-width: 0;
+  height: 100%;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
-  gap: 8px;
-  overflow-x: clip;
-  overflow-y: auto;
+  gap: 7px;
+  overflow: hidden;
   padding: 7px;
   border: 1px solid color-mix(in srgb, var(--color-brand) 14%, transparent);
   border-radius: 8px;
@@ -893,11 +907,10 @@ textarea {
 }
 
 .pdf-page-thumbnails__controls {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 30px;
-  gap: 5px;
+  display: grid;
+  justify-items: center;
+  min-height: 0;
+  gap: 4px;
 }
 
 .pdf-page-thumbnails__controls button {
@@ -924,6 +937,34 @@ textarea {
   align-content: start;
   gap: 8px;
   min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.pdf-page-thumbnails-toggle {
+  min-width: 0;
+  height: 100%;
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  padding: 7px 3px;
+  border: 1px solid color-mix(in srgb, var(--color-brand) 14%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--color-surface) 72%, transparent);
+  box-shadow: 0 14px 26px rgba(30, 28, 24, 0.1);
+  backdrop-filter: blur(8px);
+}
+
+.pdf-page-thumbnails-toggle button {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--color-brand) 22%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--color-surface) 76%, transparent);
+  color: var(--color-text-secondary);
+  padding: 0;
 }
 
 .pdf-page-thumbnails__resize {
@@ -986,8 +1027,8 @@ textarea {
   max-height: 100%;
   overflow-x: clip;
   overflow-y: auto;
-  padding: 10px 28px 76px;
-  scroll-padding: 10px 28px 76px;
+  padding: 10px 16px;
+  scroll-padding: 10px 16px;
   scrollbar-color: transparent transparent;
   scrollbar-width: none;
 }
@@ -1678,53 +1719,33 @@ textarea {
     max-height: none;
   }
 
+  .pdf-panel {
+    height: clamp(520px, calc(100dvh - 120px), 840px);
+  }
+
   .workspace-header {
     display: grid;
   }
 }
 
 @media (max-width: 640px) {
+  .pdf-panel {
+    height: clamp(500px, calc(100dvh - 108px), 760px);
+  }
+
   .pdf-workspace {
-    height: max(560px, calc(100vh - 190px));
-    min-height: 560px;
+    grid-template-columns: minmax(0, 1fr) 48px;
+    gap: 6px;
     padding: 8px;
   }
 
   .pdf-workspace-toolbar {
-    right: 10px;
-    bottom: 10px;
-    left: 10px;
-    max-width: none;
-    transform: none;
-  }
-
-  .pdf-workspace__body {
-    display: block;
+    gap: 6px;
+    padding: 5px;
   }
 
   .pdf-page-thumbnails {
-    top: 10px;
-    bottom: 70px;
-    left: 10px;
-    width: var(--pdf-thumbnail-strip-width);
-    height: auto;
-    grid-template-columns: 1fr;
-    grid-template-rows: auto minmax(0, 1fr);
-    overflow-x: clip;
-    overflow-y: auto;
     padding: 6px;
-  }
-
-  .pdf-page-thumbnails__controls {
-    justify-content: flex-start;
-    min-height: 0;
-  }
-
-  .pdf-page-thumbnails__list {
-    grid-auto-flow: row;
-    grid-auto-columns: auto;
-    grid-auto-rows: auto;
-    overflow: visible;
   }
 
   .pdf-page-thumbnails__resize {
@@ -1737,25 +1758,29 @@ textarea {
 
   .pdf-page-scroll {
     max-height: 100%;
-    padding: 10px 18px 74px;
-    scroll-padding: 10px 18px 74px;
+    padding: 10px 12px;
+    scroll-padding: 10px 12px;
   }
 
   .consecutive-seal-preview {
-    bottom: 70px;
+    bottom: 12px;
     width: min(300px, calc(100% - 20px));
   }
 
-  .pdf-workspace-toolbar__layer {
-    max-width: none;
+  .pdf-workspace-toolbar__group {
+    grid-template-columns: 1fr;
   }
 
   .pdf-workspace-toolbar__meta {
-    min-width: 100px;
-    max-width: 132px;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
   }
 
   .pdf-workspace-toolbar input {
-    width: 96px;
+    min-width: 0;
   }
 }

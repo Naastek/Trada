@@ -209,17 +209,24 @@ describe('PdfWorkspace editor interactions', () => {
     expect(onChangeLayer).toHaveBeenCalledWith(stampLayer.id, { rotation: 5 }, false)
   })
 
-  it('uses the floating toolbar to hide and show the page thumbnail overlay', async () => {
+  it('uses the thumbnail strip controls to hide and show the page thumbnails', async () => {
     renderWorkspace()
 
-    expect(await screen.findByLabelText('PDF 浮动工具栏')).toBeInTheDocument()
+    expect(await screen.findByLabelText('PDF 右侧工具栏')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '展开图层操作' })).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: '隐藏页面缩略图' }))
-    expect(screen.getByRole('button', { name: '显示页面缩略图' })).toBeInTheDocument()
+    const thumbnailNavigation = screen.getByRole('navigation', { name: 'PDF 页面导航' })
+    const rightToolbar = screen.getByLabelText('PDF 右侧工具栏')
+    const hideThumbnails = within(thumbnailNavigation).getByRole('button', { name: '隐藏页面缩略图' })
+    expect(rightToolbar).not.toContainElement(hideThumbnails)
+
+    fireEvent.click(hideThumbnails)
+    const collapsedRail = screen.getByLabelText('PDF 缩略图折叠栏')
+    const showThumbnails = within(collapsedRail).getByRole('button', { name: '显示页面缩略图' })
+    expect(rightToolbar).not.toContainElement(showThumbnails)
     expect(screen.queryByRole('button', { name: '第 1 页缩略图' })).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: '显示页面缩略图' }))
+    fireEvent.click(showThumbnails)
     expect(await screen.findByRole('button', { name: '第 1 页缩略图' })).toBeInTheDocument()
   })
 

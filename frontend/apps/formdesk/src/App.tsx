@@ -2025,11 +2025,6 @@ function DraftWorkbench({
     <Page
       title="制单台"
       className="workspace--draft"
-      action={!isReadOnly ? (
-        <Button variant="primary" disabled={!canExport} onClick={() => void handleExport()}>
-          制单导出
-        </Button>
-      ) : null}
     >
       <Modal
         className="unrecognized-info-dialog"
@@ -2391,6 +2386,13 @@ function DraftWorkbench({
           </div>
         </section>
       </div>
+      {!isReadOnly ? (
+        <div className="draft-floating-export">
+          <Button icon={<Download aria-hidden="true" size={16} />} variant="primary" disabled={!canExport} onClick={() => void handleExport()}>
+            制单导出
+          </Button>
+        </div>
+      ) : null}
     </Page>
   )
 }

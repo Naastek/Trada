@@ -185,13 +185,18 @@ describe('Seal workspace', () => {
     expect(pdfWorkspaceSource).toContain('className="pdf-empty-state"')
   })
 
-  it('keeps PDF preview controls in one floating toolbar without reserving layout width', () => {
-    expect(appStyles).toContain('.pdf-workspace-toolbar {\n  position: absolute;')
-    expect(appStyles).toContain('bottom: 14px;')
-    expect(appStyles).toContain('.pdf-workspace__body {\n  height: 100%;\n  min-height: 0;\n  display: block;')
-    expect(appStyles).toContain('overflow-x: clip;')
-    expect(appStyles).toContain('padding: 10px 28px 76px;')
-    expect(appStyles).toContain('height: max(620px, calc(100vh - 184px));')
+  it('keeps PDF preview controls in a right-side tool rail and reserves stable preview height', () => {
+    expect(appStyles).toContain('.pdf-panel {\n  min-width: 0;\n  min-height: 0;\n  display: grid;')
+    expect(appStyles).toContain('grid-template-rows: auto auto minmax(0, 1fr);')
+    expect(appStyles).toContain('height: clamp(560px, calc(100dvh - 128px), 960px);')
+    expect(appStyles).toContain('.pdf-workspace {\n  position: relative;\n  --pdf-thumbnail-strip-width: 62px;\n  min-height: 0;\n  height: 100%;\n  display: grid;')
+    expect(appStyles).toContain('grid-template-columns: minmax(0, 1fr) minmax(132px, 148px);')
+    expect(appStyles).toContain('.pdf-workspace-toolbar {\n  position: relative;')
+    expect(appStyles).toContain('grid-template-rows: repeat(3, auto);')
+    expect(appStyles).toContain('.pdf-workspace__body {\n  height: 100%;\n  min-height: 0;\n  display: grid;')
+    expect(appStyles).toContain('grid-template-columns: var(--pdf-thumbnail-strip-width) minmax(0, 1fr);')
+    expect(appStyles).toContain('.pdf-workspace--thumbnails-collapsed .pdf-workspace__body')
+    expect(appStyles).toContain('grid-template-columns: 36px minmax(0, 1fr);')
     expect(appStyles).toContain('.pdf-page-thumbnails__resize {\n  position: absolute;\n  top: 0;\n  right: 0;')
     expect(pdfWorkspaceSource).not.toContain('ResizeObserver')
     expect(pdfWorkspaceSource).not.toContain('scrollAreaWidth')
@@ -200,6 +205,7 @@ describe('Seal workspace', () => {
     expect(appStyles).not.toContain('pdf-workspace--scrollbars-visible')
     expect(appStyles).not.toContain('.pdf-preview-toolbar')
     expect(appStyles).not.toContain('padding-top: 48px;')
+    expect(appStyles).not.toContain('bottom: 14px;')
   })
 
   it('puts PDF preview on the left and operation details on the right without records in the workbench', async () => {

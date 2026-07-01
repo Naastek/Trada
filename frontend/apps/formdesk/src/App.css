@@ -745,6 +745,7 @@ button {
 
 .workspace--draft {
   container: draft-workspace / inline-size;
+  padding-bottom: 86px;
 }
 
 .workspace-header {
@@ -801,6 +802,22 @@ button {
   display: grid;
   gap: var(--panel-gap);
   min-width: 0;
+}
+
+.draft-floating-export {
+  position: fixed;
+  right: clamp(16px, 3vw, 28px);
+  bottom: clamp(16px, 3vw, 28px);
+  z-index: 40;
+  display: flex;
+  pointer-events: none;
+}
+
+.draft-floating-export .primary-button {
+  min-height: 42px;
+  padding-inline: 18px;
+  box-shadow: var(--shadow-floating);
+  pointer-events: auto;
 }
 
 .draft-top,
