@@ -72,10 +72,10 @@
 3. ✅ Modal 统一（FormDesk/Seal/Platform 迁移到共享 `Modal`，CX4 `c65e6efa`）。
 4. ✅ 共享状态组件 + 补齐 empty/error（CX7a `4f1ca249`）。
 5. ✅ PermissionGate + 无权限说明统一（CX7a `4f1ca249`）。
-6. ⏳ 表单基元统一（部分完成：Stoka 已用 `@trada/ui/form`；formdesk/platform/seal 仍有裸控件待迁移）。
-7. ⏳ AppShell 组件抽取（风险最高，放最后，按应用单独验证 + 单独部署）。
+6. ✅ 表单基元统一第一阶段完成（Stoka 已用 `@trada/ui/form`；FormDesk 本地 `TextField`/`SelectField` 包装已迁到共享基元；Platform/Seal 与业务专用表单面按 D3 deferred list 后续处理）。
+7. ✅ AppShell 组件抽取完成（Phase 6/E：Seal、FormDesk、Stoka 已迁移；Platform/PassAuth 是下方登记的 review-approved exception，**不迁移**）。
 
-> 每一步都是独立任务，逐步验证后合并；**不一次性把高风险大重构盲推到生产**。AppShell（§8.7）按「设计共享 API → 只读 review → 逐应用迁移 + 逐应用 commit/deploy/smoke」推进。
+> 每一步都是独立任务，逐步验证后合并；**不一次性把高风险大重构盲推到生产**。AppShell（§8.7）已按「设计共享 API → 只读 review → 逐应用迁移 + 逐应用 commit/deploy/smoke」完成 Seal/FormDesk/Stoka 迁移；Platform/PassAuth 例外见下方登记。
 
 ### AppShell 采用与例外登记
 

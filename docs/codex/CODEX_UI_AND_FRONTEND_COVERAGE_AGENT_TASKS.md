@@ -19,7 +19,7 @@
 | CX9 | 工程验证（基线 lint/test/build 全绿） | — | ✅ |
 | CX10 | Modal z-index 阶梯修复 | `ccca6192` | ✅ |
 
-**仍待办（Phase 6 收尾）**：表单基元统一（formdesk/platform/seal 仍有裸控件，见 §CX7 第 3 点，部分完成）；**共享 AppShell 容器抽取**（最高风险，按应用单独迁移/验证/部署，见 [UI_UNIFICATION_STRATEGY.md](../ui/UI_UNIFICATION_STRATEGY.md) §8.7）。核验见 [POST_CX_UI_VISUAL_VERIFICATION.md](../ui/POST_CX_UI_VISUAL_VERIFICATION.md)，执行记录见 [FINAL_UI_UNIFICATION_EXECUTION_LEDGER.md](../ui/FINAL_UI_UNIFICATION_EXECUTION_LEDGER.md)。
+**Phase 6 收尾状态（更新于 2026-07-01）**：表单基元统一第一阶段已完成（FormDesk 本地包装已迁移；Platform/Seal 与业务专用表单面按 deferred list 后续处理）。**共享 AppShell 容器抽取已完成**：Seal/FormDesk/Stoka 已迁移到 `@trada/ui/shell` `AppShell`；Platform/PassAuth 是 review-approved exception，明确不迁移。核验见 [POST_CX_UI_VISUAL_VERIFICATION.md](../ui/POST_CX_UI_VISUAL_VERIFICATION.md)，执行记录见 [FINAL_UI_UNIFICATION_EXECUTION_LEDGER.md](../ui/FINAL_UI_UNIFICATION_EXECUTION_LEDGER.md) 与 [UI_UNIFICATION_STRATEGY.md](../ui/UI_UNIFICATION_STRATEGY.md) §8「AppShell 采用与例外登记」。
 
 ## 总览与校准
 

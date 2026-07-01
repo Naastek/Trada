@@ -145,9 +145,24 @@
 
 既有护栏（保留并通过）：page-header 一致性、states、design-tokens、跨应用 static `index.test.mjs`（含各应用 AppShell 采用断言）。
 
-Gate：lint:web ✓ / test:web ✓（ui **25** / platform 56 / formdesk 119 / stoka 264 / seal 46 / static 8）/ build:web ✓。Commit `__FHASH__`（test-only，skip-deploy；由 H 最终部署覆盖）。
-## G. Final read-only review — ⏳ 待执行
-## H. Final completion report — ⏳ 待执行
+Gate：lint:web ✓ / test:web ✓（ui **25** / platform 56 / formdesk 119 / stoka 264 / seal 46 / static 8）/ build:web ✓。Commit `d4b1c97b`（test-only，skip-deploy；由 H 最终部署覆盖）。
+
+## G. Final read-only review — ✅ 完成
+
+- 结论：**NO_BLOCKERS**。
+- 非阻塞 findings：4 个 docs-drift 项，均不影响运行时代码、权限边界、部署或已上线生产 HEAD；交由 Phase H 文档修复：
+  1. [UI_UNIFICATION_STRATEGY.md](UI_UNIFICATION_STRATEGY.md) §8 仍把 AppShell 抽取标为未完成的第 7 步，需与下方 Platform 例外登记一致。
+  2. [CODEX_UI_AND_FRONTEND_COVERAGE_AGENT_TASKS.md](../codex/CODEX_UI_AND_FRONTEND_COVERAGE_AGENT_TASKS.md) 仍把共享 AppShell 容器抽取描述为剩余工作。
+  3. [APPSHELL_EXTRACTION_REPORT.md](APPSHELL_EXTRACTION_REPORT.md) 仍计划把 Stoka `--collapsed` 统一成 `--sidebar-collapsed`，但实际实现有意通过 `collapsedModifier="app-shell--collapsed"` 保留 Stoka CSS 钩子，避免视觉回归。
+  4. 本 ledger 的 Phase F hash 仍为占位符，且 G/H 区域未记录最终 review 结果与机械 gate 归属。
+- 机械 gate 归属：`lint:web` / `test:web` / `build:web` 由 Claude Code orchestrator 运行并记录；本地 Codex sandbox 不能稳定运行 Vite/Vitest（macOS Keychain / Vite segfault），因此 Codex 侧只做可运行的 Node/static checks 与只读 review，最终 gate 由 orchestrator 机械执行。
+- Reviewer 配置说明：本地 Codex review 实际运行在 **GPT-5 Codex / high reasoning**；环境未向 sandbox 暴露 gpt-5.5 / xhigh / 1.5x 这类 model/effort/speed flags。
+
+## H. Final completion report — 🔵 本次执行
+
+- 范围：Phase G 4 个 docs-drift 修复 + [FINAL_UI_UNIFICATION_COMPLETION_REPORT.md](FINAL_UI_UNIFICATION_COMPLETION_REPORT.md) 定稿。
+- 限制：本次 Codex 仅编辑 docs/markdown 文件；不提交、不 build、不 push、不做生产部署。
+- Final release fields 由 orchestrator 在最终 release deploy 后盖章，不在本 ledger 中提前臆造。
 
 ---
 

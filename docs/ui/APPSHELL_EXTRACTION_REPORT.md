@@ -43,7 +43,7 @@ export function AppShell({
   appSwitchOptions,   // AppSwitchMenu 的 options
   footer,             // ReactNode：应用自己的用户信息 + logout（session 显示各异）
   mobile,             // { brandSubtitle: ReactNode; menuOpen: boolean; onToggleMenu: () => void; menu: ReactNode }
-  collapsedModifier = 'app-shell--sidebar-collapsed', // stoka 暂用 'app-shell--collapsed'，迁移时统一
+  collapsedModifier = 'app-shell--sidebar-collapsed', // Stoka 可传 'app-shell--collapsed' 保留历史 CSS 钩子
   children,           // <main> 内容（Page + 业务）
 }: AppShellProps)
 ```
@@ -64,7 +64,7 @@ export function AppShell({
 
 1. **Seal（pilot）**：抽取 `AppShell` 到 `@trada/ui/shell`；seal `App.tsx` 用 `<AppShell>` 包裹，nav/footer/mobile-menu 作 slot 透传；保持视觉/行为 identity。验证后部署 + smoke。
 2. **FormDesk**：双 nav 放进 nav slot（`<nav main/><nav account/>`）。
-3. **Stoka**：nav-group + 角色过滤放进 nav slot；统一 `--collapsed` → `--sidebar-collapsed`（同步改 stoka CSS + 护栏，**需先确认 stoka CSS 选择器**）。
+3. **Stoka**：nav-group + 角色过滤放进 nav slot；实施时**有意保留**历史 `app-shell--collapsed` 修饰类，经 `collapsedModifier="app-shell--collapsed"` 传给共享 `AppShell`，不把 Stoka CSS 迁到 `app-shell--sidebar-collapsed`。理由：Stoka 折叠态 CSS 已围绕该类名建立，保留可避免一次性 CSS 重写和视觉回归。
 4. **Platform**：最后；passauth-* 类需 className 逃生舱或并入共享 `.sidebar`（视觉风险评估后再定）。
 
 每应用迁移后必检：desktop sidebar / mobile header+menu / active nav state / app switcher / logout+session actions / permission+customer display / content scroll area / responsive / tests+build+smoke。
@@ -74,7 +74,7 @@ export function AppShell({
 - ✅ slot-based，不下沉业务/路由/权限/API；可删除点为零。
 - ✅ 复用已验证的 `SidebarCollapseButton`/`AppSwitchMenu`，不新造重复逻辑。
 - ✅ 保留各应用 nav/footer/mobile-menu 原样 → 行为 identity，blast radius 最小。
-- ⚠️ stoka `--collapsed` 类分叉：迁移 stoka 时必须同步 CSS + 护栏，单独验证。
+- ✅ stoka `--collapsed` 类分叉：最终实现确认保留，而非统一改名。`frontend/apps/stoka/src/App.tsx` 通过 `collapsedModifier="app-shell--collapsed"` 使用共享 `AppShell`，同时保留 Stoka 既有 CSS 钩子，降低视觉回归风险。
 - ⚠️ platform passauth-* 类：需逃生舱，单独评估视觉回归，放最后。
 - ⚠️ 新增护栏：迁移后应加「应用层不再手写 `app-shell`+`aside.sidebar` 骨架，改用共享 `AppShell`」的 usage guard（Phase F）。
 
