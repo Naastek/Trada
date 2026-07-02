@@ -1,17 +1,43 @@
 # Agent 工作指南
 
-本文件给 Codex、Claude Code、Cursor Agent 等 coding agent 使用。除非用户明确要求覆盖，这些约定适用于整个 Trada 仓库。
+本文件给 Codex、Claude Code、Cursor Agent 等 coding agent 使用。除非用户明确要求覆盖，这些约定适用于整个 Trada 仓库。Claude Code 通过根目录 `CLAUDE.md` 的 `@AGENTS.md` 导入读取本文件；本文件是 agent 约定的唯一真实来源，其它规则文件只允许引用，不允许复制。
 
-## 项目定位
+## 项目概览
 
-Trada 是 FormDesk、Stoka、Seal 和 PassAuth 共享 platform/auth host 的统一工作区。仓库当前是 npm workspaces monorepo，业务应用之间需要保持数据和权限边界清晰。
+Trada 是 FormDesk（制单台）、Stoka（进销存/调度）、Seal（用印归档）和 PassAuth（共享登录壳层）共用 platform/auth host 的统一工作区，npm workspaces monorepo。业务应用之间必须保持数据和权限边界清晰。
+
+技术栈：Node >= 22.5.0、TypeScript ~5.9、React 19 + Vite 8（前端）、Express + Drizzle ORM（后端）、Vitest 4（测试）、lucide-react（图标）。数据库：Stoka 用 Postgres，FormDesk / Seal / PassAuth 用 SQLite。
+
+## 边界分级
+
+**必须做：**
+
+- 改动前先读「先读上下文」列出的文档；完成后按「完成前检查」运行验证。
+- 涉及迁移、seed、备份、财务/月结写入、敏感字段、令牌、生产配置时，逐条遵守「工程与数据安全硬约束」。
+- 统一 UI（页头/AppShell/侧栏/Modal/状态/权限展示）改动必须检查全部 4 个应用；页头只走共享 `Page`（见「UI 一致性与前端入口覆盖」）。
+- Critical / High / Medium 级别修复必须补可重复的回归测试。
+
+**先问再做：**
+
+- 提交代码：post-commit 钩子会在每次提交后自动执行 `scripts/ops/deploy-production.sh` 部署生产（见「Git / 提交约定」）。用户未确认部署时不要提交。
+- 修改可复用/共享组件本体（相对于只改调用处）：先确认是否连组件一起改（见「变更原则」）。
+- 删除列/表、`delete`、`truncate`、重写历史数据的迁移：默认迁移非破坏，例外条件见「工程与数据安全硬约束」。
+- 修改 Nginx、部署脚本或共享服务器资源：先读仓库外服务器信息目录（见「认证和账号中心」），不得动其它项目占用的资源。
+
+**绝不要做：**
+
+- 提交密码、token、密钥、生产 `.env`、数据库/备份文件（完整清单见「安全和私密信息」）。
+- 把 FormDesk / Stoka / Seal 的业务数据或业务权限混进 platform/auth、`packages/shared/`、`packages/contracts/` 或 `frontend/packages/ui/`。
+- 手改构建产物 `dist/`、`dist-server/`；改写已应用的 `backend/apps/stoka/drizzle/*.sql` 迁移文件。
+- 在 seed 里覆盖用户维护的值；在运行期裸复制 SQLite 主文件当备份。
+- 把会话令牌写入 `localStorage` / `sessionStorage`；前端吞掉 API 错误展示假成功。
+- 把根 `/api/*` 退役路由当作新接口入口。
 
 ## 先读上下文
 
 开始改动前先查看：
 
 - 根目录 `README.md`
-- 根目录 `AGENTS.md`
 - 当前应用自己的 README，例如 `frontend/apps/formdesk/README.md` 或 `backend/apps/formdesk/README.md`
 - 根目录和目标应用的 `package.json`
 - 认证、边界或账号相关任务：`docs/architecture/auth-boundaries.md`
@@ -28,10 +54,51 @@ Trada 是 FormDesk、Stoka、Seal 和 PassAuth 共享 platform/auth host 的统�
 - `frontend/apps/seal/`、`backend/apps/seal/`：Seal 用印归档系统，拥有自己的服务、SQLite 数据、上传原件、OA 截图、规范 PDF、归档 PDF、印章/签名资产版本、搜索索引、审计日志和用印权限。
 - `frontend/apps/platform/`、`backend/apps/platform/`：PassAuth 共享登录、会话加载、模块切换和账号中心壳层。
 - `packages/shared/`：仅放跨应用安全共享的代码（模块授权模型、运行时端口拓扑等）。
+- `packages/contracts/`：跨包共享的 TypeScript 请求/响应 DTO 与 schema 占位，不放组件、路由、数据库客户端或业务运行时逻辑。
 - `frontend/packages/ui/`：跨应用共享的 UI 约定（应用切换入口、主题模式定义），同样不能放业务数据或权限逻辑。
 - `docs/`：迁移、运维、设计和执行计划文档。
 - `scripts/ops/`：生产部署脚本、PassAuth required 模式切换工具和兼容退役门禁检查。
 - `.codex-local/`、`.private/`：本地私有目录，不进入版本控制；服务器访问、SSH、生产 env 和共享服务器资源清单统一放在仓库外共享目录。
+
+自动生成的内容不要手改：`dist/`、`dist-server/` 是构建产物（已被 gitignore）；`backend/apps/stoka/drizzle/` 下的迁移 SQL 用 `npm run db:generate` 生成，已应用的迁移文件不要改写。
+
+## 常用命令
+
+根目录：
+
+```bash
+npm install                # Node >= 22.5.0
+npm run dev:formdesk       # 同理 dev:stoka / dev:seal / dev:platform，前后端并发启动
+npm run lint
+npm run test               # = test:web + test:api + test:ops
+npm run build              # = build:packages + build:web + build:api
+npm run check:boundaries   # 目录边界守卫（--strict）
+```
+
+应用目录：
+
+```bash
+npm run dev
+npm run lint
+npm run test:run                          # 整个套件（vitest run --fileParallelism=false）
+npm run test:run -- src/path/to/x.test.ts # 单个测试文件
+npm run build
+```
+
+Stoka 后端（`backend/apps/stoka/`）数据库脚本：
+
+```bash
+npm run db:generate   # drizzle-kit 生成迁移
+npm run db:migrate
+npm run db:seed       # 必须幂等：容器每次启动都会重跑 migrate + seed（见硬约束）
+```
+
+## Git / 提交约定
+
+- 分支从 `main` 切出，命名 `codex/<主题>`；当前工作分支可能领先 `main`，动手前用 `git branch` 和 `git log` 确认。
+- 提交信息用英文祈使句一行说清改动，可带 `type(scope):` 前缀（如 `docs(ui):`、`refactor(ui):`）。
+- **提交即部署**：post-commit 钩子会自动执行 `scripts/ops/deploy-production.sh` 部署生产。未经用户确认不要提交；确需只提交不部署时，用 `TRADA_SKIP_DEPLOY=1 git commit ...`。
+- 仓库没有配置 git remote，不要执行 push / pull，也不要假设存在 GitHub PR 流程。
 
 ## 数据和权限规则
 
@@ -65,37 +132,6 @@ Trada 是 FormDesk、Stoka、Seal 和 PassAuth 共享 platform/auth host 的统�
 - 关键业务修改、人工调整、账号角色状态修改、备份恢复操作必须记录操作日志。
 
 详细规则见 `docs/domain/stoka-rules.md`。
-
-## 常用命令
-
-根目录：
-
-```bash
-npm install
-npm run dev:formdesk
-npm run dev:stoka
-npm run dev:seal
-npm run lint
-npm run test
-npm run build
-```
-
-应用目录：
-
-```bash
-npm run dev
-npm run lint
-npm run test:run
-npm run build
-```
-
-Stoka 还包含数据库脚本：
-
-```bash
-npm run db:generate
-npm run db:migrate
-npm run db:seed
-```
 
 ## 变更原则
 
