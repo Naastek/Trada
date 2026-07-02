@@ -1,5 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
-import { useCallback, useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { GripVertical, ListFilter, X } from 'lucide-react'
 import { ChoiceSelectMenu, type ChoiceSelectOption } from '@trada/ui/choiceSelect'
@@ -25,6 +25,18 @@ export type DataTableColumn<Row extends Record<string, unknown> = Record<string,
   filterActive?: boolean
 }
 
+export type DataTableRowClickMeta = {
+  event: MouseEvent<HTMLTableRowElement> | KeyboardEvent<HTMLTableRowElement>
+  rowElement: HTMLTableRowElement
+  trigger: 'keyboard' | 'pointer'
+}
+
+export type DataTableRowPopupState = {
+  hasPopup?: boolean | 'menu' | 'listbox' | 'tree' | 'grid' | 'dialog'
+  expanded?: boolean
+  controls?: string
+}
+
 export type DataTableProps<Row extends Record<string, unknown> = Record<string, unknown>> = {
   columns: Array<DataTableColumn<Row>>
   rows: Row[]
@@ -36,7 +48,8 @@ export type DataTableProps<Row extends Record<string, unknown> = Record<string, 
   controlSummary?: ReactNode
   bulkSelection?: DataTableBulkSelection
   rowClassName?: (row: Row) => string | undefined
-  onRowClick?: (row: Row) => void
+  onRowClick?: (row: Row, meta?: DataTableRowClickMeta) => void
+  rowPopupState?: (row: Row) => DataTableRowPopupState | undefined
   ariaLabel?: string
 }
 
@@ -149,9 +162,35 @@ function filterLayerPositionFromRect(rect: DOMRect): FilterLayerPosition {
 }
 
 const explainableColumnTitlePattern = /日期|时间|吨|数量|箱|率|比例|天|周期|库存|缺口|需求|计划|覆盖|预警|大小|更新|创建|到仓|入仓|期末|期初/
+const rowClickInteractiveSelector = [
+  'a',
+  'button',
+  'input',
+  'select',
+  'textarea',
+  'label',
+  'summary',
+  '[contenteditable="true"]',
+  '[role="button"]',
+  '[role="checkbox"]',
+  '[role="combobox"]',
+  '[role="link"]',
+  '[role="menuitem"]',
+  '[role="option"]',
+  '[role="radio"]',
+  '[role="switch"]',
+  '[tabindex]:not([tabindex="-1"])',
+  '[data-row-click-ignore]',
+].join(',')
 
 function isPrimitiveCellContent(content: ReactNode): content is string | number {
   return typeof content === 'string' || typeof content === 'number'
+}
+
+function isInteractiveRowClickTarget(target: EventTarget | null, rowElement: HTMLTableRowElement) {
+  if (!(target instanceof Element)) return false
+  const interactiveElement = target.closest(rowClickInteractiveSelector)
+  return Boolean(interactiveElement && interactiveElement !== rowElement && rowElement.contains(interactiveElement))
 }
 
 function shouldExplainTableCell(title: string, content: string | number) {
@@ -190,6 +229,7 @@ export function DataTable({
   bulkSelection,
   rowClassName,
   onRowClick,
+  rowPopupState,
   ariaLabel,
 }: DataTableProps) {
   const tableId = useId()
@@ -360,18 +400,27 @@ export function DataTable({
                 const className = [rowClassName?.(row), onRowClick ? 'data-table-row--clickable' : undefined]
                   .filter(Boolean)
                   .join(' ') || undefined
+                const popupState = onRowClick ? rowPopupState?.(row) : undefined
                 return (
                   <tr
                     key={String(row.id || row.key || index)}
+                    aria-controls={popupState?.controls}
+                    aria-expanded={popupState?.expanded}
+                    aria-haspopup={popupState?.hasPopup}
                     className={className}
                     tabIndex={onRowClick ? 0 : undefined}
-                    onClick={onRowClick ? () => onRowClick(row) : undefined}
+                    onClick={onRowClick
+                      ? (event) => {
+                        if (isInteractiveRowClickTarget(event.target, event.currentTarget)) return
+                        onRowClick(row, { event, rowElement: event.currentTarget, trigger: 'pointer' })
+                      }
+                      : undefined}
                     onKeyDown={onRowClick
                       ? (event) => {
                         if (event.target !== event.currentTarget) return
                         if (event.key === 'Enter' || event.key === ' ') {
                           event.preventDefault()
-                          onRowClick(row)
+                          onRowClick(row, { event, rowElement: event.currentTarget, trigger: 'keyboard' })
                         }
                       }
                       : undefined}

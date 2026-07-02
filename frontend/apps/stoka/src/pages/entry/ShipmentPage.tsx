@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { BellRing, Download, Edit3, PackageCheck, Plus, RotateCcw, Search, Trash2, Upload } from 'lucide-react'
 import { ShipmentRow, AppData } from '../../types'
 import { deleteJson, downloadXlsx, patchJson, postJson, requestJson } from '../../api/client'
@@ -35,6 +36,7 @@ import { InlineBanner } from '../../components/InlineBanner'
 import { MilestoneBar, MilestoneHeader } from '../../components/ShipmentMilestones'
 import { ShipmentSummaryStrip, type ShipmentSummaryStripItem } from '../../components/ShipmentSummaryStrip'
 import { TableLegend } from '../../components/TableLegend'
+import { useFloatingLayerPosition } from '../../components/floatingLayer'
 
 function shipmentInboundDate(row: Pick<ShipmentRow, 'expected_warehouse_date' | 'expected_available_date'>): string {
   return dateOnly(row.expected_warehouse_date ?? row.expected_available_date)
@@ -63,8 +65,64 @@ type ShipmentRowWithInventoryEntry = ShipmentRow & {
   inventory_entry_snapshot_id?: string | null
 }
 
+type ShipmentActionMenuScope = 'current' | 'history'
+
+type ShipmentActionMenuState = {
+  rowId: string
+  scope: ShipmentActionMenuScope
+  trigger: 'keyboard' | 'pointer'
+  anchorElement: HTMLTableRowElement
+}
+
+type ShipmentActionItem = {
+  key: string
+  label: string
+  icon: ReactNode
+  disabled?: boolean
+  danger?: boolean
+  onClick: () => void
+}
+
+type CloseShipmentActionMenuOptions = {
+  restoreFocus?: boolean
+}
+
 function hasInventoryEntry(row: ShipmentRowWithInventoryEntry): boolean {
   return Boolean(row.inventory_entered_at || row.inventory_entry_snapshot_id)
+}
+
+function useActionMenuAnchorFocusRestore() {
+  const actionMenuAnchorFocusTimerRef = useRef<number | null>(null)
+
+  const clearPendingActionMenuAnchorFocus = useCallback(() => {
+    if (actionMenuAnchorFocusTimerRef.current === null) return
+    if (typeof window !== 'undefined') {
+      window.clearTimeout(actionMenuAnchorFocusTimerRef.current)
+    }
+    actionMenuAnchorFocusTimerRef.current = null
+  }, [])
+
+  const restoreActionMenuAnchorFocus = useCallback((anchor: HTMLTableRowElement | null) => {
+    clearPendingActionMenuAnchorFocus()
+    if (!anchor) return
+    const focusAnchor = () => {
+      actionMenuAnchorFocusTimerRef.current = null
+      if (anchor.isConnected) anchor.focus({ preventScroll: true })
+    }
+    if (typeof window === 'undefined') {
+      focusAnchor()
+      return
+    }
+    actionMenuAnchorFocusTimerRef.current = window.setTimeout(focusAnchor, 0)
+  }, [clearPendingActionMenuAnchorFocus])
+
+  useEffect(() => {
+    return () => {
+      clearPendingActionMenuAnchorFocus()
+    }
+  }, [clearPendingActionMenuAnchorFocus])
+
+  return { clearPendingActionMenuAnchorFocus, restoreActionMenuAnchorFocus }
 }
 
 const defaultShipmentSorts: ShipmentTableSort[] = [{ field: 'eta', direction: 'asc' }]
@@ -148,6 +206,11 @@ export function ShipmentPage({
   const [selectedShipmentIds, setSelectedShipmentIds] = useState<string[]>([])
   const [bulkDeleting, setBulkDeleting] = useState(false)
   const [inventoryEntryBusyIds, setInventoryEntryBusyIds] = useState<Set<string>>(() => new Set())
+  const [actionMenu, setActionMenu] = useState<ShipmentActionMenuState | null>(null)
+  const actionMenuId = useId()
+  const actionMenuAnchorRef = useRef<HTMLTableRowElement | null>(null)
+  const actionMenuRef = useRef<HTMLDivElement | null>(null)
+  const { clearPendingActionMenuAnchorFocus, restoreActionMenuAnchorFocus } = useActionMenuAnchorFocusRestore()
   const destinationPortOptions = useMemo(
     () => Array.from(new Set(warehouseOptions.map((row) => row.port_name).filter(Boolean))),
     [warehouseOptions],
@@ -196,14 +259,39 @@ export function ShipmentPage({
   )
   const visibleShipmentRows = useMemo(() => {
     const normalizedSearch = searchQuery.trim().toLocaleLowerCase('zh-Hans-CN')
-    if (!normalizedSearch) return sortedShipmentRows
-    return sortedShipmentRows.filter((row) => [
-      row.shipment_code,
-      row.product_name,
-      row.destination_port,
-      row.warehouse_name,
-    ].some((value) => String(value ?? '').toLocaleLowerCase('zh-Hans-CN').includes(normalizedSearch)))
-  }, [searchQuery, sortedShipmentRows])
+    const searchedRows = normalizedSearch
+      ? sortedShipmentRows.filter((row) => [
+          row.shipment_code,
+          row.product_name,
+          row.destination_port,
+          row.warehouse_name,
+        ].some((value) => String(value ?? '').toLocaleLowerCase('zh-Hans-CN').includes(normalizedSearch)))
+      : sortedShipmentRows
+    const readyRows: typeof searchedRows = []
+    const otherRows: typeof searchedRows = []
+    searchedRows.forEach((row) => {
+      if (isInboundReady(row, today)) {
+        readyRows.push(row)
+      } else {
+        otherRows.push(row)
+      }
+    })
+    return [...readyRows, ...otherRows]
+  }, [searchQuery, sortedShipmentRows, today])
+  const activeActionShipment = useMemo(() => {
+    if (!actionMenu) return null
+    const rows = actionMenu.scope === 'history' ? historyShipmentRows : visibleShipmentRows
+    return (rows.find((row) => row.id === actionMenu.rowId) as ShipmentRowWithInventoryEntry | undefined) ?? null
+  }, [actionMenu, historyShipmentRows, visibleShipmentRows])
+  const actionMenuOpen = Boolean(actionMenu && activeActionShipment)
+  const actionMenuFloating = useFloatingLayerPosition(actionMenuOpen, actionMenuAnchorRef, actionMenuRef, {
+    fallbackHeight: 156,
+    fallbackWidth: 248,
+    gap: 7,
+    hideWhenAnchorOutOfView: true,
+    margin: 12,
+    placement: 'bottom-end',
+  })
   const visibleShipmentIds = useMemo(() => visibleShipmentRows.map((row) => row.id), [visibleShipmentRows])
   const visibleShipmentIdSet = useMemo(() => new Set(visibleShipmentIds), [visibleShipmentIds])
   const selectedShipmentIdSet = useMemo(() => new Set(selectedShipmentIds), [selectedShipmentIds])
@@ -344,6 +432,51 @@ export function ShipmentPage({
     })
   }, [visibleShipmentIds])
 
+  useEffect(() => {
+    if (!actionMenu || activeActionShipment) return
+    const anchor = actionMenu.anchorElement
+    setActionMenu(null)
+    restoreActionMenuAnchorFocus(anchor)
+  }, [actionMenu, activeActionShipment, restoreActionMenuAnchorFocus])
+
+  useEffect(() => {
+    if (actionMenu) return
+    actionMenuAnchorRef.current = null
+  }, [actionMenu])
+
+  useEffect(() => {
+    if (!actionMenuOpen || actionMenu?.trigger !== 'keyboard') return undefined
+    const focusTimer = window.setTimeout(() => {
+      const firstEnabledAction = actionMenuRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')
+      firstEnabledAction?.focus({ preventScroll: true })
+    }, 0)
+    return () => window.clearTimeout(focusTimer)
+  }, [actionMenuOpen, actionMenu?.rowId, actionMenu?.scope, actionMenu?.trigger])
+
+  useEffect(() => {
+    if (!actionMenuOpen) return undefined
+    const closeMenu = () => {
+      const anchor = actionMenuAnchorRef.current
+      setActionMenu(null)
+      restoreActionMenuAnchorFocus(anchor)
+    }
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null
+      if (target && actionMenuRef.current?.contains(target)) return
+      if (target && actionMenuAnchorRef.current?.contains(target)) return
+      closeMenu()
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closeMenu()
+    }
+    document.addEventListener('pointerdown', handlePointerDown)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [actionMenuOpen, restoreActionMenuAnchorFocus])
+
   function openCreate() {
     setEditingId(null)
     setForm({
@@ -477,6 +610,41 @@ export function ShipmentPage({
     setSelectedShipmentIds((current) => toggleAllSelection(current, visibleShipmentIds))
   }
 
+  function closeShipmentActionMenu({ restoreFocus = true }: CloseShipmentActionMenuOptions = {}) {
+    const anchor = actionMenu?.anchorElement ?? null
+    setActionMenu(null)
+    if (restoreFocus) {
+      restoreActionMenuAnchorFocus(anchor)
+    } else {
+      clearPendingActionMenuAnchorFocus()
+    }
+  }
+
+  function toggleShipmentActionMenu(
+    row: ShipmentRow,
+    scope: ShipmentActionMenuScope,
+    rowElement?: HTMLTableRowElement,
+    trigger: 'keyboard' | 'pointer' = 'pointer',
+  ) {
+    if (!canEdit && !canEnterInventory) return
+    if (!rowElement) return
+    if (actionMenu?.rowId === row.id && actionMenu.scope === scope) {
+      closeShipmentActionMenu()
+      return
+    }
+    actionMenuAnchorRef.current = rowElement
+    setActionMenu({ rowId: row.id, scope, trigger, anchorElement: rowElement })
+  }
+
+  function shipmentRowPopupState(row: Record<string, unknown>, scope: ShipmentActionMenuScope) {
+    const expanded = actionMenuOpen && actionMenu?.scope === scope && actionMenu.rowId === String(row.id)
+    return {
+      hasPopup: 'dialog' as const,
+      expanded,
+      controls: expanded ? actionMenuId : undefined,
+    }
+  }
+
   function dismissReminder(id: string) {
     setDismissedReminderIds((prev) => new Set([...prev, id]))
   }
@@ -529,6 +697,119 @@ export function ShipmentPage({
         return next
       })
     }
+  }
+
+  function shipmentActionItems(shipment: ShipmentRowWithInventoryEntry): { inventoryEntered: boolean; items: ShipmentActionItem[] } {
+    const inventoryEntered = hasInventoryEntry(shipment)
+    const inventoryBusy = inventoryEntryBusyIds.has(shipment.id)
+    const items: ShipmentActionItem[] = []
+    if (canEnterInventory) {
+      items.push(inventoryEntered
+        ? {
+            key: 'undo-inventory-entry',
+            label: '撤销录入',
+            icon: <RotateCcw size={14} />,
+            disabled: inventoryBusy,
+            onClick: () => {
+              closeShipmentActionMenu()
+              void undoShipmentInventoryEntry(shipment.id)
+            },
+          }
+        : {
+            key: 'enter-inventory',
+            label: '直接录入库存',
+            icon: <PackageCheck size={14} />,
+            disabled: inventoryBusy,
+            onClick: () => {
+              closeShipmentActionMenu()
+              void enterShipmentInventory(shipment.id)
+            },
+          })
+    }
+    if (canEdit) {
+      items.push(
+        {
+          key: 'edit',
+          label: '编辑',
+          icon: <Edit3 size={14} />,
+          onClick: () => {
+            closeShipmentActionMenu({ restoreFocus: false })
+            openEdit(shipment)
+          },
+        },
+        {
+          key: 'delete',
+          label: '删除',
+          icon: <Trash2 size={14} />,
+          danger: true,
+          onClick: () => {
+            closeShipmentActionMenu({ restoreFocus: false })
+            void deleteRow(shipment.id)
+          },
+        },
+      )
+    }
+    return { inventoryEntered, items }
+  }
+
+  function renderShipmentHoverActions(shipment: ShipmentRowWithInventoryEntry) {
+    const { inventoryEntered, items } = shipmentActionItems(shipment)
+    return (
+      <span className="row-hover-actions" data-row-click-ignore="">
+        {inventoryEntered ? <span title="已录入库存">已录入</span> : null}
+        {items.map((item) => (
+          <IconButton
+            key={item.key}
+            className={item.danger ? 'row-hover-actions__delete' : undefined}
+            label={item.label}
+            icon={item.icon}
+            disabled={item.disabled}
+            onClick={item.onClick}
+          />
+        ))}
+      </span>
+    )
+  }
+
+  function renderShipmentActionMenu() {
+    if (!actionMenuOpen || !activeActionShipment) return null
+    const { inventoryEntered, items } = shipmentActionItems(activeActionShipment)
+    if (!items.length) return null
+    return createPortal(
+      <div
+        aria-label={`船期 ${activeActionShipment.shipment_code || activeActionShipment.id} 操作`}
+        className="shipment-row-action-menu"
+        data-placement={actionMenuFloating.placement}
+        id={actionMenuId}
+        ref={actionMenuRef}
+        role="dialog"
+        style={actionMenuFloating.style}
+        tabIndex={-1}
+      >
+        <div className="shipment-row-action-menu__header">
+          <div>
+            <strong>船期操作</strong>
+            <span>{activeActionShipment.shipment_code || activeActionShipment.id}</span>
+          </div>
+          {inventoryEntered ? <span className="shipment-row-action-menu__status">已录入</span> : null}
+        </div>
+        <div className="shipment-row-action-menu__actions">
+          {items.map((item) => (
+            <Button
+              key={item.key}
+              className={item.danger ? 'shipment-row-action-menu__danger' : undefined}
+              disabled={item.disabled}
+              icon={item.icon}
+              variant={item.danger ? 'danger' : 'secondary'}
+              onClick={item.onClick}
+            >
+              {item.label}
+            </Button>
+          ))}
+        </div>
+      </div>,
+      document.body,
+    )
   }
 
   async function downloadTemplate() {
@@ -593,12 +874,19 @@ export function ShipmentPage({
           allLabel="全部船期编号"
         />
       ),
-      render: (row) => (
-        <span className="shipment-code-cell">
-          <span>{String(row.shipment_code || '-')}</span>
-          <small>{n(row.arrival_delay_days) > 0 ? `延误 +${n(row.arrival_delay_days)} 天` : '按计划推进'}</small>
-        </span>
-      ),
+      render: (row) => {
+        const shipment = row as unknown as ShipmentRowWithInventoryEntry
+        const inventoryEntered = hasInventoryEntry(shipment)
+        const showArrivalPrompt = isInboundReady(shipment, today) && !isHistoricalShipment(shipment, today) && !inventoryEntered
+        return (
+          <span className="shipment-code-cell">
+            <span>{String(row.shipment_code || '-')}</span>
+            <small>{n(row.arrival_delay_days) > 0 ? `延误 +${n(row.arrival_delay_days)} 天` : '按计划推进'}</small>
+            {showArrivalPrompt ? <small className="shipment-arrival-prompt">已到仓 · 是否手动入库?</small> : null}
+            {inventoryEntered ? <small className="shipment-inventory-entered">已录入库存</small> : null}
+          </span>
+        )
+      },
     },
     {
       key: 'product',
@@ -679,36 +967,7 @@ export function ShipmentPage({
           title: '操作',
           render: (row: Record<string, unknown>) => {
             const shipment = row as unknown as ShipmentRowWithInventoryEntry
-            const inventoryEntered = hasInventoryEntry(shipment)
-            const inventoryBusy = inventoryEntryBusyIds.has(shipment.id)
-            return (
-              <span className="row-hover-actions">
-                {inventoryEntered ? <span title="已录入库存">已录入</span> : null}
-                {canEnterInventory ? (
-                  inventoryEntered ? (
-                    <IconButton
-                      label="撤销录入"
-                      icon={<RotateCcw size={14} />}
-                      disabled={inventoryBusy}
-                      onClick={() => void undoShipmentInventoryEntry(shipment.id)}
-                    />
-                  ) : (
-                    <IconButton
-                      label="直接录入库存"
-                      icon={<PackageCheck size={14} />}
-                      disabled={inventoryBusy}
-                      onClick={() => void enterShipmentInventory(shipment.id)}
-                    />
-                  )
-                ) : null}
-                {canEdit ? (
-                  <>
-                    <IconButton label="编辑" icon={<Edit3 size={14} />} onClick={() => openEdit(shipment)} />
-                    <IconButton className="row-hover-actions__delete" label="删除" icon={<Trash2 size={14} />} onClick={() => void deleteRow(shipment.id)} />
-                  </>
-                ) : null}
-              </span>
-            )
+            return renderShipmentHoverActions(shipment)
           },
         }]
       : []),
@@ -860,6 +1119,7 @@ export function ShipmentPage({
           />
         </Modal>
         {confirmDialog}
+        {renderShipmentActionMenu()}
         <Panel
           title="船期安排列表"
           hint={`显示 ${visibleShipmentRows.length} / ${currentShipmentRows.length} 条 · 历史 ${historyShipmentRows.length} 条 · 总船期量 ${ton(tableShipmentTotals)} 吨`}
@@ -920,10 +1180,16 @@ export function ShipmentPage({
                 }
               : undefined}
             rowClassName={(row) =>
-              row.inventory_reminder_notified_at && isInboundReady(row as unknown as ShipmentRow, today)
-                ? 'table-row--inbound-ready'
+              isInboundReady(row as unknown as ShipmentRow, today)
+                ? 'table-row--arrival-alert'
                 : undefined
             }
+            onRowClick={(canEdit || canEnterInventory)
+              ? (row, meta) => toggleShipmentActionMenu(row as unknown as ShipmentRow, 'current', meta?.rowElement, meta?.trigger)
+              : undefined}
+            rowPopupState={(canEdit || canEnterInventory)
+              ? (row) => shipmentRowPopupState(row, 'current')
+              : undefined}
             controlSummary={(
               <TableControlSummary
                 sortLabel={tableSortLabelFromColumns(sort, shipmentTableColumns)}
@@ -950,6 +1216,12 @@ export function ShipmentPage({
             <DataTable
               rows={historyShipmentRows as unknown as Record<string, unknown>[]}
               rowClassName={() => 'data-row--muted'}
+              onRowClick={(canEdit || canEnterInventory)
+                ? (row, meta) => toggleShipmentActionMenu(row as unknown as ShipmentRow, 'history', meta?.rowElement, meta?.trigger)
+                : undefined}
+              rowPopupState={(canEdit || canEnterInventory)
+                ? (row) => shipmentRowPopupState(row, 'history')
+                : undefined}
               columns={shipmentHistoryTableColumns}
             />
           </CollapsiblePanel>
