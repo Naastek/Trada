@@ -149,6 +149,23 @@ export async function markShipmentInventoryEntered(
   return updated.rows[0]
 }
 
+export async function clearShipmentInventoryReminderNotification(
+  pool: Queryable,
+  id: string,
+): Promise<ShipmentPersistenceRow | undefined> {
+  const updated = await pool.query<ShipmentPersistenceRow>(
+    `update shipments
+     set inventory_reminder_notified_at = null,
+         inventory_reminder_notified_by = null,
+         updated_at = now()
+     where id = $1
+     returning *`,
+    [id],
+  )
+
+  return updated.rows[0]
+}
+
 export async function clearShipmentInventoryEntry(
   pool: Queryable,
   id: string,

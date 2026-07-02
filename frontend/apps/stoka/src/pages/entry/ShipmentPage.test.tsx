@@ -92,6 +92,27 @@ function shipmentCodesInTable(table: HTMLElement) {
     .filter((code): code is string => Boolean(code))
 }
 
+function stubRect(element: Element, rect: Partial<DOMRect>) {
+  const fullRect = {
+    x: rect.x ?? rect.left ?? 0,
+    y: rect.y ?? rect.top ?? 0,
+    width: rect.width ?? 0,
+    height: rect.height ?? 0,
+    top: rect.top ?? rect.y ?? 0,
+    left: rect.left ?? rect.x ?? 0,
+    right: rect.right ?? (rect.left ?? rect.x ?? 0) + (rect.width ?? 0),
+    bottom: rect.bottom ?? (rect.top ?? rect.y ?? 0) + (rect.height ?? 0),
+    toJSON: () => ({}),
+  } as DOMRect
+  vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(fullRect)
+}
+
+function numericStylePx(element: HTMLElement, property: 'left' | 'top') {
+  const value = element.style[property]
+  expect(value.endsWith('px')).toBe(true)
+  return Number.parseFloat(value)
+}
+
 describe('ShipmentPage', () => {
   afterEach(() => {
     vi.restoreAllMocks()
@@ -168,6 +189,7 @@ describe('ShipmentPage', () => {
     expect(screen.queryByText('起运地')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'ETD' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'ETA' })).not.toBeInTheDocument()
+    expect(screen.getByText('双击单元格行内编辑 · 点击行打开操作菜单')).toBeInTheDocument()
   })
 
   it('keeps the milestone header scale aligned with the row milestone bar', () => {
@@ -311,7 +333,13 @@ describe('ShipmentPage', () => {
     expect(within(headerActions as HTMLElement).getByRole('button', { name: '上传船期数据' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '上传数据' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '新增船期安排' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '编辑' })).toBeInTheDocument()
+    expect(screen.queryByRole('columnheader', { name: '操作' })).not.toBeInTheDocument()
+
+    const shipmentRow = screen.getByRole('row', { name: /SHIP-001/ })
+    await user.click(within(shipmentRow).getByText('土维艺起酥油'))
+    const actionMenu = await screen.findByRole('dialog', { name: '船期 SHIP-001 操作' })
+    expect(within(actionMenu).getByRole('button', { name: '编辑' })).toBeInTheDocument()
+    await user.keyboard('{Escape}')
 
     await user.click(within(headerActions as HTMLElement).getByRole('button', { name: '下载船期模板' }))
     expect(vi.mocked(downloadXlsx)).toHaveBeenCalledWith(
@@ -465,6 +493,73 @@ describe('ShipmentPage', () => {
     ])
   })
 
+  it('removes operation columns from current and history tables and keeps entered badges in the shipment code cell', async () => {
+    const user = userEvent.setup()
+    const enteredCurrentShipment = {
+      ...buildShipment({
+        id: 'SHIP-ENTERED-CURRENT',
+        expected_warehouse_date: '2999-01-03',
+        expected_available_date: '2999-01-03',
+      }),
+      inventory_entered_at: '2000-01-04T00:00:00.000Z',
+      inventory_entered_by: 'USER-001',
+      inventory_entry_snapshot_id: 'SNAP-001',
+    }
+    const enteredHistoryShipment = {
+      ...buildShipment({
+        id: 'SHIP-ENTERED-HISTORY',
+        expected_warehouse_date: '2000-01-03',
+        expected_available_date: '2000-01-03',
+      }),
+      inventory_entered_at: '2000-01-04T00:00:00.000Z',
+      inventory_entered_by: 'USER-001',
+      inventory_entry_snapshot_id: 'SNAP-001',
+      inventory_reminder_notified_at: '2000-01-04T00:00:00.000Z',
+    }
+
+    render(<ShipmentPage data={{ ...data, shipments: [enteredCurrentShipment, enteredHistoryShipment] }} reload={vi.fn(async () => undefined)} />)
+
+    const currentTable = screen.getByRole('table')
+    expect(within(currentTable).queryByRole('columnheader', { name: '操作' })).not.toBeInTheDocument()
+    const currentRow = within(currentTable).getByRole('row', { name: /SHIP-ENTERED-CURRENT/ })
+    const currentCodeCell = within(currentRow).getByText('SHIP-ENTERED-CURRENT').closest('.shipment-code-cell')
+    expect(currentCodeCell).toBeInstanceOf(HTMLElement)
+    expect(within(currentCodeCell as HTMLElement).getByText('已录入')).toHaveClass('shipment-inventory-entered')
+    expect(within(currentRow).queryByRole('button', { name: '撤销录入' })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /历史船期/ }))
+
+    const tables = screen.getAllByRole('table')
+    const historyTable = tables[tables.length - 1]!
+    expect(within(historyTable).queryByRole('columnheader', { name: '操作' })).not.toBeInTheDocument()
+    const historyRow = within(historyTable).getByRole('row', { name: /SHIP-ENTERED-HISTORY/ })
+    const historyCodeCell = within(historyRow).getByText('SHIP-ENTERED-HISTORY').closest('.shipment-code-cell')
+    expect(historyCodeCell).toBeInstanceOf(HTMLElement)
+    expect(within(historyCodeCell as HTMLElement).getByText('已录入')).toHaveClass('shipment-inventory-entered')
+    expect(within(historyRow).queryByRole('button', { name: '直接录入库存' })).not.toBeInTheDocument()
+  })
+
+  it('shows a future direct-entered shipment in history after inventory entry confirms arrival', async () => {
+    const user = userEvent.setup()
+    const futureEnteredShipment = {
+      ...buildShipment({
+        id: 'SHIP-FUTURE-ENTERED',
+        expected_warehouse_date: '2999-01-03',
+        expected_available_date: '2999-01-03',
+      }),
+      inventory_entered_at: '2000-01-04T00:00:00.000Z',
+      inventory_entered_by: 'USER-001',
+      inventory_entry_snapshot_id: 'SNAP-001',
+      inventory_reminder_notified_at: '2000-01-04T00:00:00.000Z',
+    }
+
+    render(<ShipmentPage data={{ ...data, shipments: [futureEnteredShipment] }} reload={vi.fn(async () => undefined)} />)
+
+    expect(screen.queryByRole('row', { name: /SHIP-FUTURE-ENTERED/ })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /历史船期/ }))
+    expect(screen.getByRole('row', { name: /SHIP-FUTURE-ENTERED/ })).toBeInTheDocument()
+  })
+
   it('marks arrived shipment rows with inventory prompts, entered status, and alert styling', () => {
     const dueShipment = buildShipment({
       id: 'SHIP-DUE',
@@ -492,18 +587,24 @@ describe('ShipmentPage', () => {
     const enteredRow = screen.getByRole('row', { name: /SHIP-ENTERED/ })
     expect(enteredRow).toHaveClass('table-row--arrival-alert')
     expect(within(enteredRow).queryByText(/是否.*手动入库/)).not.toBeInTheDocument()
-    expect(within(enteredRow).getByText('已录入库存')).toHaveClass('shipment-inventory-entered')
+    expect(within(enteredRow).getByText('已录入')).toHaveClass('shipment-inventory-entered')
   })
 
-  it('opens the shipment action menu from a non-interactive row area and opens the edit modal from it', async () => {
+  it('opens the shipment action menu at the mouse click position and opens the edit modal from it', async () => {
     const user = userEvent.setup()
 
     render(<ShipmentPage data={data} reload={vi.fn(async () => undefined)} />)
 
     const shipmentRow = screen.getByRole('row', { name: /SHIP-001/ })
-    await user.click(within(shipmentRow).getByText('土维艺起酥油'))
+    fireEvent.click(within(shipmentRow).getByText('土维艺起酥油'), { clientX: 260, clientY: 180 })
 
     const actionMenu = await screen.findByRole('dialog', { name: '船期 SHIP-001 操作' })
+    await waitFor(() => {
+      expect(numericStylePx(actionMenu, 'left')).toBe(260)
+      expect(numericStylePx(actionMenu, 'top')).toBeGreaterThanOrEqual(180)
+      expect(numericStylePx(actionMenu, 'top')).toBeLessThan(200)
+    })
+    expect(actionMenu).toHaveAttribute('data-placement', 'bottom-start')
     expect(within(actionMenu).getByRole('button', { name: '直接录入库存' })).toBeInTheDocument()
     expect(within(actionMenu).getByRole('button', { name: '编辑' })).toBeInTheDocument()
     expect(within(actionMenu).getByRole('button', { name: '删除' })).toBeInTheDocument()
@@ -541,12 +642,19 @@ describe('ShipmentPage', () => {
     const shipmentRow = screen.getByRole('row', { name: /SHIP-001/ })
     expect(shipmentRow).toHaveAttribute('aria-haspopup', 'dialog')
     expect(shipmentRow).toHaveAttribute('aria-expanded', 'false')
+    stubRect(shipmentRow, { left: 80, top: 100, right: 480, bottom: 132, width: 400, height: 32 })
     shipmentRow.focus()
 
     await user.keyboard('{Enter}')
 
     const actionMenu = await screen.findByRole('dialog', { name: '船期 SHIP-001 操作' })
     expect(shipmentRow).toHaveAttribute('aria-expanded', 'true')
+    await waitFor(() => {
+      expect(numericStylePx(actionMenu, 'left')).toBeGreaterThanOrEqual(80)
+      expect(numericStylePx(actionMenu, 'left')).toBeLessThanOrEqual(480)
+      expect(numericStylePx(actionMenu, 'top')).toBeGreaterThanOrEqual(132)
+    })
+    expect(actionMenu).toHaveAttribute('data-placement', 'bottom-end')
     await waitFor(() => {
       expect(within(actionMenu).getByRole('button', { name: '直接录入库存' })).toHaveFocus()
     })
@@ -678,11 +786,9 @@ describe('ShipmentPage', () => {
     await user.click(within(shipmentRow).getByText('土维艺起酥油'))
     let actionMenu = await screen.findByRole('dialog', { name: '船期 SHIP-001 操作' })
     await user.click(within(actionMenu).getByRole('button', { name: '直接录入库存' }))
+    await user.click(within(await screen.findByRole('dialog', { name: '确认直接录入库存' })).getByRole('button', { name: '确认录入' }))
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith('/api/shipments/SHIP-001/enter-inventory', expect.anything())
-    })
-    await waitFor(() => {
-      expect(shipmentRow).toHaveFocus()
     })
 
     await user.click(within(shipmentRow).getByText('土维艺起酥油'))
@@ -736,7 +842,7 @@ describe('ShipmentPage', () => {
     expect(screen.queryByRole('dialog', { name: '船期 SHIP-001 操作' })).not.toBeInTheDocument()
   })
 
-  it('opens the shipment action menu from a history table row', async () => {
+  it('opens the history shipment action menu with only move-out and edit actions', async () => {
     const user = userEvent.setup()
     const historicalShipment = buildShipment({
       id: 'SHIP-HISTORY',
@@ -752,9 +858,11 @@ describe('ShipmentPage', () => {
     await user.click(within(historyRow).getByText('土维艺起酥油'))
 
     const actionMenu = await screen.findByRole('dialog', { name: '船期 SHIP-HISTORY 操作' })
-    expect(within(actionMenu).getByRole('button', { name: '直接录入库存' })).toBeInTheDocument()
+    expect(within(actionMenu).getByRole('button', { name: '移出历史' })).toBeInTheDocument()
     expect(within(actionMenu).getByRole('button', { name: '编辑' })).toBeInTheDocument()
-    expect(within(actionMenu).getByRole('button', { name: '删除' })).toBeInTheDocument()
+    expect(within(actionMenu).queryByRole('button', { name: '删除' })).not.toBeInTheDocument()
+    expect(within(actionMenu).queryByRole('button', { name: '直接录入库存' })).not.toBeInTheDocument()
+    expect(within(actionMenu).queryByRole('button', { name: '撤销录入' })).not.toBeInTheDocument()
   })
 
   it('confirms shipment xlsx sync with the Stoka dialog before uploading', async () => {
@@ -883,7 +991,7 @@ describe('ShipmentPage', () => {
     expect(screen.getByRole('row', { name: /SHIP-001.*土维艺起酥油/ })).toHaveClass('data-row--muted')
   })
 
-  it('enters a shipment row into inventory through the shipment transaction endpoint', async () => {
+  it('confirms before entering a shipment row into inventory through the shipment transaction endpoint', async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ row: {} }), {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
@@ -909,7 +1017,22 @@ describe('ShipmentPage', () => {
     const { rerender } = render(<ShipmentPage data={data} reload={reload} />)
 
     const shipmentRow = screen.getByRole('row', { name: /SHIP-001/ })
-    await user.click(within(shipmentRow).getByRole('button', { name: '直接录入库存' }))
+    await user.click(within(shipmentRow).getByText('土维艺起酥油'))
+    const actionMenu = await screen.findByRole('dialog', { name: '船期 SHIP-001 操作' })
+    await user.click(within(actionMenu).getByRole('button', { name: '直接录入库存' }))
+
+    const cancelDialog = await screen.findByRole('dialog', { name: '确认直接录入库存' })
+    expect(within(cancelDialog).getByText('将把 80.00 吨 土维艺起酥油 录入 上海仓 库存，并把该船期归档到历史船期。')).toBeInTheDocument()
+    await user.click(within(cancelDialog).getByRole('button', { name: '取消' }))
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    await user.click(within(shipmentRow).getByText('土维艺起酥油'))
+    await user.click(within(await screen.findByRole('dialog', { name: '船期 SHIP-001 操作' })).getByRole('button', { name: '直接录入库存' }))
+    const confirmDialog = await screen.findByRole('dialog', { name: '确认直接录入库存' })
+    await waitFor(() => {
+      expect(within(confirmDialog).getByRole('button', { name: '确认录入' })).toHaveFocus()
+    })
+    await user.click(within(confirmDialog).getByRole('button', { name: '确认录入' }))
 
     expect(fetchMock).toHaveBeenCalledWith('/api/shipments/SHIP-001/enter-inventory', {
       method: 'POST',
@@ -918,13 +1041,14 @@ describe('ShipmentPage', () => {
       body: '{}',
     })
     expect(reload).toHaveBeenCalledTimes(1)
-    await waitFor(() => expect(toastMessages).toContain('已将船期数量录入库存'))
+    await waitFor(() => expect(toastMessages).toContain('已录入库存并归档到历史船期'))
 
     rerender(<ShipmentPage data={{ ...data, shipments: [enteredShipment] }} reload={reload} />)
 
     const updatedShipmentRow = screen.getByRole('row', { name: /SHIP-001/ })
     expect(within(updatedShipmentRow).getByText('已录入')).toBeInTheDocument()
-    expect(within(updatedShipmentRow).getByRole('button', { name: '撤销录入' })).toBeInTheDocument()
+    await user.click(within(updatedShipmentRow).getByText('土维艺起酥油'))
+    expect(within(await screen.findByRole('dialog', { name: '船期 SHIP-001 操作' })).getByRole('button', { name: '撤销录入' })).toBeInTheDocument()
   })
 
   it('undoes shipment inventory entry through the shipment transaction endpoint', async () => {
@@ -954,7 +1078,8 @@ describe('ShipmentPage', () => {
 
     const shipmentRow = screen.getByRole('row', { name: /SHIP-001/ })
     expect(within(shipmentRow).getByText('已录入')).toBeInTheDocument()
-    await user.click(within(shipmentRow).getByRole('button', { name: '撤销录入' }))
+    await user.click(within(shipmentRow).getByText('土维艺起酥油'))
+    await user.click(within(await screen.findByRole('dialog', { name: '船期 SHIP-001 操作' })).getByRole('button', { name: '撤销录入' }))
 
     expect(fetchMock).toHaveBeenCalledWith('/api/shipments/SHIP-001/undo-inventory-entry', {
       method: 'POST',
@@ -964,6 +1089,30 @@ describe('ShipmentPage', () => {
     })
     expect(reload).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(toastMessages).toContain('已撤销船期库存录入'))
+  })
+
+  it('shows the backend error when direct shipment inventory entry fails', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ message: '该库存已被后续调整覆盖，请先手动核对后再录入' }), {
+      status: 400,
+      headers: { 'Content-Type': 'application/json' },
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+    const reload = vi.fn(async () => undefined)
+    const toastMessages: string[] = []
+    window.addEventListener('stoka:toast', ((event: CustomEvent<{ message: string }>) => {
+      toastMessages.push(event.detail.message)
+    }) as EventListener)
+
+    render(<ShipmentPage data={data} reload={reload} />)
+
+    const shipmentRow = screen.getByRole('row', { name: /SHIP-001/ })
+    await user.click(within(shipmentRow).getByText('土维艺起酥油'))
+    await user.click(within(await screen.findByRole('dialog', { name: '船期 SHIP-001 操作' })).getByRole('button', { name: '直接录入库存' }))
+    await user.click(within(await screen.findByRole('dialog', { name: '确认直接录入库存' })).getByRole('button', { name: '确认录入' }))
+
+    await waitFor(() => expect(toastMessages).toContain('该库存已被后续调整覆盖，请先手动核对后再录入'))
+    expect(reload).not.toHaveBeenCalled()
   })
 
   it('keeps shipment edit controls visible while hiding inventory-entry controls without inventory permission', () => {
@@ -982,8 +1131,10 @@ describe('ShipmentPage', () => {
 
     const shipmentRow = screen.getByRole('row', { name: /SHIP-001/ })
     expect(within(shipmentRow).getByText('已录入')).toBeInTheDocument()
-    expect(within(shipmentRow).getByRole('button', { name: '编辑' })).toBeInTheDocument()
-    expect(within(shipmentRow).getByRole('button', { name: '删除' })).toBeInTheDocument()
+    fireEvent.click(within(shipmentRow).getByText('土维艺起酥油'))
+    const actionMenu = screen.getByRole('dialog', { name: '船期 SHIP-001 操作' })
+    expect(within(actionMenu).getByRole('button', { name: '编辑' })).toBeInTheDocument()
+    expect(within(actionMenu).getByRole('button', { name: '删除' })).toBeInTheDocument()
     expect(within(shipmentRow).queryByRole('button', { name: '直接录入库存' })).not.toBeInTheDocument()
     expect(within(shipmentRow).queryByRole('button', { name: '撤销录入' })).not.toBeInTheDocument()
   })
@@ -1005,7 +1156,8 @@ describe('ShipmentPage', () => {
     render(<ShipmentPage data={{ ...data, shipments }} reload={reload} />)
 
     const shipmentRow = screen.getByRole('row', { name: /SHIP-001/ })
-    await user.click(within(shipmentRow).getByRole('button', { name: '删除' }))
+    await user.click(within(shipmentRow).getByText('土维艺起酥油'))
+    await user.click(within(await screen.findByRole('dialog', { name: '船期 SHIP-001 操作' })).getByRole('button', { name: '删除' }))
     const confirmDialog = await screen.findByRole('dialog', { name: '确认删除船期安排' })
     expect(within(confirmDialog).getByText('确认删除这条船期安排记录？')).toBeInTheDocument()
     await user.click(within(confirmDialog).getByRole('button', { name: '删除记录' }))
@@ -1019,6 +1171,85 @@ describe('ShipmentPage', () => {
     })
     expect(reload).toHaveBeenCalledTimes(1)
     expect(screen.queryByRole('dialog', { name: '确认删除船期安排' })).not.toBeInTheDocument()
+  })
+
+  it('moves a history shipment back to the current list after confirmation', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ row: { id: 'SHIP-HISTORY' } }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+    const reload = vi.fn(async () => undefined)
+    const toastMessages: string[] = []
+    window.addEventListener('stoka:toast', ((event: CustomEvent<{ message: string }>) => {
+      toastMessages.push(event.detail.message)
+    }) as EventListener)
+    const historicalShipment = {
+      ...buildShipment({
+        id: 'SHIP-HISTORY',
+        expected_warehouse_date: '2000-01-02',
+        expected_available_date: '2000-01-02',
+      }),
+      inventory_entered_at: '2000-01-03T00:00:00.000Z',
+      inventory_entry_snapshot_id: 'SNAP-001',
+      inventory_reminder_notified_at: '2000-01-03T00:00:00.000Z',
+    }
+
+    render(<ShipmentPage data={{ ...data, shipments: [historicalShipment] }} reload={reload} />)
+
+    await user.click(screen.getByRole('button', { name: /历史船期/ }))
+    const historyRow = screen.getByRole('row', { name: /SHIP-HISTORY/ })
+    await user.click(within(historyRow).getByText('土维艺起酥油'))
+    await user.click(within(await screen.findByRole('dialog', { name: '船期 SHIP-HISTORY 操作' })).getByRole('button', { name: '移出历史' }))
+
+    const confirmDialog = await screen.findByRole('dialog', { name: '确认移出历史船期' })
+    expect(within(confirmDialog).getByText('将把该船期移回当前列表；若已录入库存，同时从 上海仓 回减 80.00 吨库存。')).toBeInTheDocument()
+    await user.click(within(confirmDialog).getByRole('button', { name: '移出历史' }))
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith('/api/shipments/SHIP-HISTORY/remove-from-history', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      })
+    })
+    expect(reload).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(toastMessages).toContain('已将船期移回当前列表'))
+  })
+
+  it('shows the backend error when moving a history shipment fails', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ message: '已月结锁账，不能移出历史船期' }), {
+      status: 400,
+      headers: { 'Content-Type': 'application/json' },
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+    const reload = vi.fn(async () => undefined)
+    const toastMessages: string[] = []
+    window.addEventListener('stoka:toast', ((event: CustomEvent<{ message: string }>) => {
+      toastMessages.push(event.detail.message)
+    }) as EventListener)
+    const historicalShipment = {
+      ...buildShipment({
+        id: 'SHIP-HISTORY',
+        expected_warehouse_date: '2000-01-02',
+        expected_available_date: '2000-01-02',
+      }),
+      inventory_reminder_notified_at: '2000-01-03T00:00:00.000Z',
+    }
+
+    render(<ShipmentPage data={{ ...data, shipments: [historicalShipment] }} reload={reload} />)
+
+    await user.click(screen.getByRole('button', { name: /历史船期/ }))
+    const historyRow = screen.getByRole('row', { name: /SHIP-HISTORY/ })
+    await user.click(within(historyRow).getByText('土维艺起酥油'))
+    await user.click(within(await screen.findByRole('dialog', { name: '船期 SHIP-HISTORY 操作' })).getByRole('button', { name: '移出历史' }))
+    await user.click(within(await screen.findByRole('dialog', { name: '确认移出历史船期' })).getByRole('button', { name: '移出历史' }))
+
+    await waitFor(() => expect(toastMessages).toContain('已月结锁账，不能移出历史船期'))
+    expect(reload).not.toHaveBeenCalled()
   })
 
   it('bulk deletes selected ship schedule rows through the Stoka confirmation dialog', async () => {

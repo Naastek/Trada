@@ -12,7 +12,6 @@ import {
   Field,
   FormActions,
   FormGrid,
-  IconButton,
   ImportForm,
   Message,
   Modal,
@@ -27,6 +26,7 @@ import {
   TextAction,
   useXlsxImport,
   type DataTableColumn,
+  type DataTableRowClickMeta,
 } from '../../components/Primitives'
 import { filterAndSortShipmentRows, ShipmentSortField, ShipmentTableFilters, ShipmentTableSort } from '../../shipmentTable'
 import { createTableSortChips, moveTableSort, nextTableSort, removeTableSort, sameTableSortStack, tableSortLabelFromColumns } from '../../tableControls'
@@ -51,8 +51,18 @@ function isInboundReady(row: Pick<ShipmentRow, 'expected_warehouse_date' | 'expe
   return Boolean(inboundDate && inboundDate <= today)
 }
 
-function isHistoricalShipment(row: Pick<ShipmentRow, 'expected_warehouse_date' | 'expected_available_date' | 'inventory_reminder_notified_at'>, today: string): boolean {
-  return Boolean(row.inventory_reminder_notified_at && isInboundReady(row, today))
+function hasInventoryEntry(row: { inventory_entered_at?: unknown; inventory_entry_snapshot_id?: unknown }): boolean {
+  return Boolean(row.inventory_entered_at || row.inventory_entry_snapshot_id)
+}
+
+function isHistoricalShipment(
+  row: Pick<ShipmentRow, 'expected_warehouse_date' | 'expected_available_date' | 'inventory_reminder_notified_at'> & {
+    inventory_entered_at?: unknown
+    inventory_entry_snapshot_id?: unknown
+  },
+  today: string,
+): boolean {
+  return Boolean(row.inventory_reminder_notified_at && (isInboundReady(row, today) || hasInventoryEntry(row)))
 }
 
 function shipmentQuantityTon(value: unknown): string {
@@ -87,8 +97,22 @@ type CloseShipmentActionMenuOptions = {
   restoreFocus?: boolean
 }
 
-function hasInventoryEntry(row: ShipmentRowWithInventoryEntry): boolean {
-  return Boolean(row.inventory_entered_at || row.inventory_entry_snapshot_id)
+function pointRect(clientX: number, clientY: number): DOMRect {
+  return {
+    x: clientX,
+    y: clientY,
+    width: 1,
+    height: 1,
+    top: clientY,
+    left: clientX,
+    right: clientX + 1,
+    bottom: clientY + 1,
+    toJSON: () => ({}),
+  } as DOMRect
+}
+
+async function postRemoveShipmentFromHistory(id: string): Promise<void> {
+  await postJson(`/api/shipments/${id}/remove-from-history`, {})
 }
 
 function useActionMenuAnchorFocusRestore() {
@@ -209,6 +233,8 @@ export function ShipmentPage({
   const [actionMenu, setActionMenu] = useState<ShipmentActionMenuState | null>(null)
   const actionMenuId = useId()
   const actionMenuAnchorRef = useRef<HTMLTableRowElement | null>(null)
+  const actionMenuPositionAnchorRef = useRef<HTMLElement | null>(null)
+  const actionMenuPointAnchorRef = useRef<HTMLElement | null>(null)
   const actionMenuRef = useRef<HTMLDivElement | null>(null)
   const { clearPendingActionMenuAnchorFocus, restoreActionMenuAnchorFocus } = useActionMenuAnchorFocusRestore()
   const destinationPortOptions = useMemo(
@@ -284,13 +310,13 @@ export function ShipmentPage({
     return (rows.find((row) => row.id === actionMenu.rowId) as ShipmentRowWithInventoryEntry | undefined) ?? null
   }, [actionMenu, historyShipmentRows, visibleShipmentRows])
   const actionMenuOpen = Boolean(actionMenu && activeActionShipment)
-  const actionMenuFloating = useFloatingLayerPosition(actionMenuOpen, actionMenuAnchorRef, actionMenuRef, {
+  const actionMenuFloating = useFloatingLayerPosition(actionMenuOpen, actionMenuPositionAnchorRef, actionMenuRef, {
     fallbackHeight: 156,
     fallbackWidth: 248,
     gap: 7,
     hideWhenAnchorOutOfView: true,
     margin: 12,
-    placement: 'bottom-end',
+    placement: actionMenu?.trigger === 'pointer' ? 'bottom-start' : 'bottom-end',
   })
   const visibleShipmentIds = useMemo(() => visibleShipmentRows.map((row) => row.id), [visibleShipmentRows])
   const visibleShipmentIdSet = useMemo(() => new Set(visibleShipmentIds), [visibleShipmentIds])
@@ -442,7 +468,15 @@ export function ShipmentPage({
   useEffect(() => {
     if (actionMenu) return
     actionMenuAnchorRef.current = null
+    actionMenuPositionAnchorRef.current = null
   }, [actionMenu])
+
+  useEffect(() => {
+    return () => {
+      actionMenuPointAnchorRef.current?.remove()
+      actionMenuPointAnchorRef.current = null
+    }
+  }, [])
 
   useEffect(() => {
     if (!actionMenuOpen || actionMenu?.trigger !== 'keyboard') return undefined
@@ -620,19 +654,41 @@ export function ShipmentPage({
     }
   }
 
+  function setShipmentActionMenuPointAnchor(clientX: number, clientY: number) {
+    const anchor = document.createElement('span')
+    anchor.setAttribute('aria-hidden', 'true')
+    anchor.style.position = 'fixed'
+    anchor.style.pointerEvents = 'none'
+    anchor.style.width = '1px'
+    anchor.style.height = '1px'
+    anchor.style.left = `${clientX}px`
+    anchor.style.top = `${clientY}px`
+    anchor.getBoundingClientRect = () => pointRect(clientX, clientY)
+    actionMenuPointAnchorRef.current?.remove()
+    document.body.appendChild(anchor)
+    actionMenuPointAnchorRef.current = anchor
+    actionMenuPositionAnchorRef.current = anchor
+  }
+
   function toggleShipmentActionMenu(
     row: ShipmentRow,
     scope: ShipmentActionMenuScope,
-    rowElement?: HTMLTableRowElement,
-    trigger: 'keyboard' | 'pointer' = 'pointer',
+    meta?: DataTableRowClickMeta,
   ) {
     if (!canEdit && !canEnterInventory) return
+    const rowElement = meta?.rowElement
     if (!rowElement) return
     if (actionMenu?.rowId === row.id && actionMenu.scope === scope) {
       closeShipmentActionMenu()
       return
     }
+    const trigger = meta?.trigger ?? 'pointer'
     actionMenuAnchorRef.current = rowElement
+    if (trigger === 'pointer' && typeof meta?.clientX === 'number' && typeof meta.clientY === 'number') {
+      setShipmentActionMenuPointAnchor(meta.clientX, meta.clientY)
+    } else {
+      actionMenuPositionAnchorRef.current = rowElement
+    }
     setActionMenu({ rowId: row.id, scope, trigger, anchorElement: rowElement })
   }
 
@@ -661,14 +717,21 @@ export function ShipmentPage({
     }
   }
 
-  async function enterShipmentInventory(id: string) {
+  async function enterShipmentInventory(row: ShipmentRow) {
+    const id = row.id
     if (inventoryEntryBusyIds.has(id)) return
+    const confirmed = await confirm({
+      title: '确认直接录入库存',
+      message: `将把 ${shipmentQuantityTon(row.quantity_ton)} 吨 ${productName(data, row.product_id)} 录入 ${warehouseName(data, row.target_warehouse_id)} 库存，并把该船期归档到历史船期。`,
+      confirmLabel: '确认录入',
+    })
+    if (!confirmed) return
     setMessage('')
     setInventoryEntryBusyIds((current) => new Set(current).add(id))
     try {
       await postJson(`/api/shipments/${id}/enter-inventory`, {})
       await reload()
-      setMessage('已将船期数量录入库存')
+      setMessage('已录入库存并归档到历史船期')
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '船期库存录入失败')
     } finally {
@@ -699,11 +762,53 @@ export function ShipmentPage({
     }
   }
 
-  function shipmentActionItems(shipment: ShipmentRowWithInventoryEntry): { inventoryEntered: boolean; items: ShipmentActionItem[] } {
+  async function moveShipmentOutOfHistory(row: ShipmentRowWithInventoryEntry) {
+    const id = row.id
+    if (inventoryEntryBusyIds.has(id)) return
+    const confirmed = await confirm({
+      title: '确认移出历史船期',
+      message: `将把该船期移回当前列表；若已录入库存，同时从 ${warehouseName(data, row.target_warehouse_id)} 回减 ${shipmentQuantityTon(row.quantity_ton)} 吨库存。`,
+      confirmLabel: '移出历史',
+    })
+    if (!confirmed) return
+    setMessage('')
+    setInventoryEntryBusyIds((current) => new Set(current).add(id))
+    try {
+      await postRemoveShipmentFromHistory(id)
+      await reload()
+      setMessage('已将船期移回当前列表')
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '移出历史失败')
+    } finally {
+      setInventoryEntryBusyIds((current) => {
+        const next = new Set(current)
+        next.delete(id)
+        return next
+      })
+    }
+  }
+
+  function shipmentActionItems(
+    shipment: ShipmentRowWithInventoryEntry,
+    scope: ShipmentActionMenuScope,
+  ): { inventoryEntered: boolean; items: ShipmentActionItem[] } {
     const inventoryEntered = hasInventoryEntry(shipment)
     const inventoryBusy = inventoryEntryBusyIds.has(shipment.id)
     const items: ShipmentActionItem[] = []
-    if (canEnterInventory) {
+    if (scope === 'history') {
+      if (canEnterInventory) {
+        items.push({
+          key: 'remove-from-history',
+          label: '移出历史',
+          icon: <RotateCcw size={14} />,
+          disabled: inventoryBusy,
+          onClick: () => {
+            closeShipmentActionMenu({ restoreFocus: false })
+            void moveShipmentOutOfHistory(shipment)
+          },
+        })
+      }
+    } else if (canEnterInventory) {
       items.push(inventoryEntered
         ? {
             key: 'undo-inventory-entry',
@@ -717,27 +822,27 @@ export function ShipmentPage({
           }
         : {
             key: 'enter-inventory',
-            label: '直接录入库存',
-            icon: <PackageCheck size={14} />,
-            disabled: inventoryBusy,
-            onClick: () => {
-              closeShipmentActionMenu()
-              void enterShipmentInventory(shipment.id)
-            },
-          })
-    }
-    if (canEdit) {
-      items.push(
-        {
-          key: 'edit',
-          label: '编辑',
-          icon: <Edit3 size={14} />,
+          label: '直接录入库存',
+          icon: <PackageCheck size={14} />,
+          disabled: inventoryBusy,
           onClick: () => {
             closeShipmentActionMenu({ restoreFocus: false })
-            openEdit(shipment)
+            void enterShipmentInventory(shipment)
           },
+        })
+    }
+    if (canEdit) {
+      items.push({
+        key: 'edit',
+        label: '编辑',
+        icon: <Edit3 size={14} />,
+        onClick: () => {
+          closeShipmentActionMenu({ restoreFocus: false })
+          openEdit(shipment)
         },
-        {
+      })
+      if (scope !== 'history') {
+        items.push({
           key: 'delete',
           label: '删除',
           icon: <Trash2 size={14} />,
@@ -746,34 +851,15 @@ export function ShipmentPage({
             closeShipmentActionMenu({ restoreFocus: false })
             void deleteRow(shipment.id)
           },
-        },
-      )
+        })
+      }
     }
     return { inventoryEntered, items }
   }
 
-  function renderShipmentHoverActions(shipment: ShipmentRowWithInventoryEntry) {
-    const { inventoryEntered, items } = shipmentActionItems(shipment)
-    return (
-      <span className="row-hover-actions" data-row-click-ignore="">
-        {inventoryEntered ? <span title="已录入库存">已录入</span> : null}
-        {items.map((item) => (
-          <IconButton
-            key={item.key}
-            className={item.danger ? 'row-hover-actions__delete' : undefined}
-            label={item.label}
-            icon={item.icon}
-            disabled={item.disabled}
-            onClick={item.onClick}
-          />
-        ))}
-      </span>
-    )
-  }
-
   function renderShipmentActionMenu() {
     if (!actionMenuOpen || !activeActionShipment) return null
-    const { inventoryEntered, items } = shipmentActionItems(activeActionShipment)
+    const { inventoryEntered, items } = shipmentActionItems(activeActionShipment, actionMenu?.scope ?? 'current')
     if (!items.length) return null
     return createPortal(
       <div
@@ -883,7 +969,7 @@ export function ShipmentPage({
             <span>{String(row.shipment_code || '-')}</span>
             <small>{n(row.arrival_delay_days) > 0 ? `延误 +${n(row.arrival_delay_days)} 天` : '按计划推进'}</small>
             {showArrivalPrompt ? <small className="shipment-arrival-prompt">已到仓 · 是否手动入库?</small> : null}
-            {inventoryEntered ? <small className="shipment-inventory-entered">已录入库存</small> : null}
+            {inventoryEntered ? <small className="shipment-inventory-entered">已录入</small> : null}
           </span>
         )
       },
@@ -961,16 +1047,6 @@ export function ShipmentPage({
       render: (row) => <MilestoneBar row={row as unknown as ShipmentRow} />,
     },
     { key: 'updated', title: '更新', sortField: 'updated', render: (row) => compactDateTime(String(row.updated_at ?? '')) },
-    ...(canEdit || canEnterInventory
-      ? [{
-          key: 'action',
-          title: '操作',
-          render: (row: Record<string, unknown>) => {
-            const shipment = row as unknown as ShipmentRowWithInventoryEntry
-            return renderShipmentHoverActions(shipment)
-          },
-        }]
-      : []),
   ]
   const shipmentHistoryTableColumns = shipmentTableColumns.filter((column) => column.key !== 'select')
 
@@ -1185,7 +1261,7 @@ export function ShipmentPage({
                 : undefined
             }
             onRowClick={(canEdit || canEnterInventory)
-              ? (row, meta) => toggleShipmentActionMenu(row as unknown as ShipmentRow, 'current', meta?.rowElement, meta?.trigger)
+              ? (row, meta) => toggleShipmentActionMenu(row as unknown as ShipmentRow, 'current', meta)
               : undefined}
             rowPopupState={(canEdit || canEnterInventory)
               ? (row) => shipmentRowPopupState(row, 'current')
@@ -1202,7 +1278,7 @@ export function ShipmentPage({
           />
           <TableLegend
             label="船期里程碑图例"
-            note="双击单元格行内编辑 · 行尾铅笔打开完整编辑"
+            note="双击单元格行内编辑 · 点击行打开操作菜单"
             items={[
               { tone: 'done', label: '浅绿：已完成' },
               { tone: 'current', label: '深色：进行中' },
@@ -1217,7 +1293,7 @@ export function ShipmentPage({
               rows={historyShipmentRows as unknown as Record<string, unknown>[]}
               rowClassName={() => 'data-row--muted'}
               onRowClick={(canEdit || canEnterInventory)
-                ? (row, meta) => toggleShipmentActionMenu(row as unknown as ShipmentRow, 'history', meta?.rowElement, meta?.trigger)
+                ? (row, meta) => toggleShipmentActionMenu(row as unknown as ShipmentRow, 'history', meta)
                 : undefined}
               rowPopupState={(canEdit || canEnterInventory)
                 ? (row) => shipmentRowPopupState(row, 'history')

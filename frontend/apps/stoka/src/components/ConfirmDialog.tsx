@@ -37,11 +37,11 @@ export function ConfirmDialog({
         {requiredText ? (
           <label className="field-label">
             输入"{requiredText}"后确认
-            <input className="table-input" value={input} onChange={(event) => setInput(event.target.value)} />
+            <input autoFocus className="table-input" value={input} onChange={(event) => setInput(event.target.value)} />
           </label>
         ) : null}
         <FormActions>
-          <Button disabled={!canConfirm} variant="danger" onClick={onConfirm}>{confirmLabel}</Button>
+          <Button autoFocus={!requiredText} disabled={!canConfirm} variant="danger" onClick={onConfirm}>{confirmLabel}</Button>
           <Button onClick={onCancel}>取消</Button>
         </FormActions>
       </Stack>

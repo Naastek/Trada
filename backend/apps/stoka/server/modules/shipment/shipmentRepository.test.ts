@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import type { Queryable } from '../../shared/types.js'
 import {
+  clearShipmentInventoryReminderNotification,
   deleteShipmentById,
   findActiveWarehousePortNameById,
   findShipmentById,
@@ -151,6 +152,16 @@ describe('shipmentRepository', () => {
 
     await expect(clearShipmentInventoryEntry({ query } as unknown as Queryable, 'SHIP-001')).resolves.toEqual(updatedRow)
     expect(query).toHaveBeenCalledWith(expect.stringContaining('inventory_entry_snapshot_id = null'), ['SHIP-001'])
+  })
+
+  it('clears shipment inventory reminder notification state for history removal', async () => {
+    const updatedRow = { id: 'SHIP-001', inventory_reminder_notified_by: null }
+    const query = vi.fn().mockResolvedValue({ rows: [updatedRow] })
+
+    await expect(
+      clearShipmentInventoryReminderNotification({ query } as unknown as Queryable, 'SHIP-001'),
+    ).resolves.toEqual(updatedRow)
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('inventory_reminder_notified_at = null'), ['SHIP-001'])
   })
 
   it('deletes shipments by id', async () => {

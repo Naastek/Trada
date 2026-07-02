@@ -12,6 +12,7 @@ import {
   enterShipmentInventory,
   listShipments,
   notifyShipmentInventoryReminder,
+  removeShipmentFromHistory,
   undoShipmentInventoryEntry,
   updateShipment,
 } from './shipmentService.js'
@@ -56,6 +57,7 @@ export function createShipmentRoutes() {
   const readRoles = requireRole(...SHIPMENT_READ_ROLES)
   const manage = [requireAuth, requireRole('admin', 'sales_assistant', 'upstream_singapore')]
   const inventoryWrite = [requireAuth, requireRole(...INVENTORY_WRITE_ROLES)]
+  const removeFromHistory = [requireAuth, requireRole(...INVENTORY_WRITE_ROLES.filter((role) => SHIPMENT_READ_ROLES.includes(role)))]
 
   router.get('/shipments', requireAuth, readRoles, async (request, response, next) => {
     try {
@@ -168,6 +170,17 @@ export function createShipmentRoutes() {
       response.json(await withAutomaticCalculation(
         request,
         await undoShipmentInventoryEntry(request.pool, request.currentUser?.id, shipmentId),
+      ))
+    } catch (error) {
+      next(error)
+    }
+  })
+  router.post('/shipments/:id/remove-from-history', ...removeFromHistory, async (request, response, next) => {
+    try {
+      const shipmentId = String(request.params.id)
+      response.json(await withAutomaticCalculation(
+        request,
+        { row: await removeShipmentFromHistory(request.pool, request.currentUser?.id, shipmentId) },
       ))
     } catch (error) {
       next(error)

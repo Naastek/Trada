@@ -9,6 +9,7 @@ import { adjustInventoryOnHand, lockInventoryBucket } from '../inventory/invento
 import { getParameterNumber } from '../parameters/parameterService.js'
 import {
   clearShipmentInventoryEntry,
+  clearShipmentInventoryReminderNotification,
   deleteShipmentById,
   findActiveWarehousePortNameById,
   findShipmentById,
@@ -131,7 +132,7 @@ function shipmentQty(row: Record<string, unknown>): number {
 }
 
 function shipmentCanChangeInventoryFields(oldValue: Record<string, unknown>, input: Record<string, unknown>) {
-  if (!oldValue.inventory_entered_at) return true
+  if (!hasShipmentInventoryEntry(oldValue)) return true
   const nextProductId = input.productId ?? oldValue.product_id
   const nextWarehouseId = input.targetWarehouseId ?? oldValue.target_warehouse_id
   const nextQuantityTon = input.quantityTon ?? oldValue.quantity_ton
@@ -140,13 +141,19 @@ function shipmentCanChangeInventoryFields(oldValue: Record<string, unknown>, inp
     Number(nextQuantityTon) === Number(oldValue.quantity_ton)
 }
 
+function hasShipmentInventoryEntry(row: Record<string, unknown> | undefined) {
+  return Boolean(row?.inventory_entered_at || row?.inventory_entry_snapshot_id)
+}
+
 function compactShipmentInventoryState(row: Record<string, unknown> | undefined) {
   return {
     shipmentId: String(row?.id ?? ''),
-    inventoryEntered: Boolean(row?.inventory_entered_at || row?.inventory_entry_snapshot_id),
+    inventoryEntered: hasShipmentInventoryEntry(row),
     inventoryEnteredAt: row?.inventory_entered_at ?? null,
     inventoryEnteredBy: row?.inventory_entered_by ?? null,
     inventoryEntrySnapshotId: row?.inventory_entry_snapshot_id ?? null,
+    inventoryReminderNotifiedAt: row?.inventory_reminder_notified_at ?? null,
+    inventoryReminderNotifiedBy: row?.inventory_reminder_notified_by ?? null,
   }
 }
 
@@ -190,6 +197,50 @@ async function assertUndoNotCoveredByNewerInventorySnapshot(pool: Queryable, shi
   const value = result.rows[0]?.has_newer
   if (value === true || value === 'true' || value === 1 || value === '1') {
     badRequest('该库存已被后续调整覆盖，请先手动核对后再撤销')
+  }
+}
+
+async function undoInventoryEntryForLockedShipment(
+  pool: Queryable,
+  userId: string | undefined,
+  shipment: Record<string, unknown>,
+) {
+  if (!hasShipmentInventoryEntry(shipment)) {
+    return {
+      shipment,
+      inventory: null,
+      inventoryCleared: false,
+      inventoryAdjustment: null,
+    }
+  }
+
+  const shipmentId = String(shipment.id)
+  const warehouseId = String(shipment.target_warehouse_id)
+  const productId = String(shipment.product_id)
+  const quantityTon = shipmentQty(shipment)
+  await lockInventoryBucket(pool, warehouseId, productId)
+  await assertUndoNotCoveredByNewerInventorySnapshot(pool, shipment)
+  const inventory = await adjustInventoryOnHand(pool, userId, {
+    warehouseId,
+    productId,
+    deltaQtyTon: -quantityTon,
+    source: `shipment:${shipmentId}:undo`,
+  })
+  const newValue = await clearShipmentInventoryEntry(pool, shipmentId)
+  if (!newValue) notFound('船期安排记录不存在')
+
+  return {
+    shipment: newValue,
+    inventory,
+    inventoryCleared: true,
+    inventoryAdjustment: {
+      warehouseId,
+      productId,
+      quantityTon: quantityTon.toFixed(3),
+      inventoryId: inventory.id,
+      inventorySnapshotId: inventory.inventorySnapshotId,
+      updateSource: inventory.updateSource,
+    },
   }
 }
 
@@ -372,7 +423,7 @@ export async function enterShipmentInventory(
     if (oldValue.status === 'cancelled' || oldValue.status === 'deleted') {
       badRequest('已取消或删除的船期不能录入库存')
     }
-    if (oldValue.inventory_entered_at) {
+    if (hasShipmentInventoryEntry(oldValue)) {
       return { shipment: compactShipmentInventoryState(oldValue), inventory: null, alreadyEntered: true }
     }
 
@@ -383,7 +434,13 @@ export async function enterShipmentInventory(
       deltaQtyTon: shipmentQty(oldValue),
       source: `shipment:${shipmentId}`,
     })
-    const newValue = await markShipmentInventoryEntered(client, shipmentId, userId, inventory.inventorySnapshotId)
+    let newValue = await markShipmentInventoryEntered(client, shipmentId, userId, inventory.inventorySnapshotId)
+    if (!newValue) notFound('船期安排记录不存在')
+    const confirmedInventoryReminder = !oldValue.inventory_reminder_notified_at
+    if (confirmedInventoryReminder) {
+      newValue = await markShipmentInventoryReminderNotified(client, shipmentId, userId)
+      if (!newValue) notFound('船期安排记录不存在')
+    }
     await logOperation(client, {
       userId,
       actionType: 'shipment_enter_inventory',
@@ -393,6 +450,8 @@ export async function enterShipmentInventory(
       newValue: {
         ...newValue,
         inventory,
+        actionDetail: confirmedInventoryReminder ? '录入并确认到货' : '录入库存',
+        inventoryReminderConfirmed: confirmedInventoryReminder,
       },
     })
     return { shipment: compactShipmentInventoryState(newValue), inventory, alreadyEntered: false }
@@ -407,20 +466,12 @@ export async function undoShipmentInventoryEntry(
   return withTransaction(pool, async (client) => {
     const oldValue = await findShipmentForInventoryMutation(client, id)
     if (!oldValue) notFound('船期安排记录不存在')
-    if (!oldValue.inventory_entered_at) {
+    if (!hasShipmentInventoryEntry(oldValue)) {
       return { shipment: compactShipmentInventoryState(oldValue), inventory: null, alreadyCleared: true }
     }
 
     const shipmentId = String(oldValue.id)
-    await lockInventoryBucket(client, String(oldValue.target_warehouse_id), String(oldValue.product_id))
-    await assertUndoNotCoveredByNewerInventorySnapshot(client, oldValue)
-    const inventory = await adjustInventoryOnHand(client, userId, {
-      warehouseId: String(oldValue.target_warehouse_id),
-      productId: String(oldValue.product_id),
-      deltaQtyTon: -shipmentQty(oldValue),
-      source: `shipment:${shipmentId}:undo`,
-    })
-    const newValue = await clearShipmentInventoryEntry(client, shipmentId)
+    const undoResult = await undoInventoryEntryForLockedShipment(client, userId, oldValue)
     await logOperation(client, {
       userId,
       actionType: 'shipment_undo_inventory_entry',
@@ -428,11 +479,44 @@ export async function undoShipmentInventoryEntry(
       objectId: shipmentId,
       oldValue,
       newValue: {
-        ...newValue,
-        inventory,
+        ...undoResult.shipment,
+        inventory: undoResult.inventory,
       },
     })
-    return { shipment: compactShipmentInventoryState(newValue), inventory, alreadyCleared: false }
+    return { shipment: compactShipmentInventoryState(undoResult.shipment), inventory: undoResult.inventory, alreadyCleared: false }
+  })
+}
+
+export async function removeShipmentFromHistory(
+  pool: Queryable,
+  userId: string | undefined,
+  id: string,
+) {
+  return withTransaction(pool, async (client) => {
+    const oldValue = await findShipmentForInventoryMutation(client, id)
+    if (!oldValue) notFound('船期安排记录不存在')
+    if (!oldValue.inventory_reminder_notified_at) {
+      badRequest('船期尚未确认到货，不能移出历史')
+    }
+
+    const shipmentId = String(oldValue.id)
+    const undoResult = await undoInventoryEntryForLockedShipment(client, userId, oldValue)
+    const newValue = await clearShipmentInventoryReminderNotification(client, shipmentId)
+    if (!newValue) notFound('船期安排记录不存在')
+
+    await logOperation(client, {
+      userId,
+      actionType: 'shipment_remove_from_history',
+      objectType: 'shipment',
+      objectId: shipmentId,
+      oldValue,
+      newValue: {
+        ...newValue,
+        actionDetail: undoResult.inventoryCleared ? '移出历史并回减库存' : '移出历史',
+        inventoryAdjustment: undoResult.inventoryAdjustment,
+      },
+    })
+    return newValue
   })
 }
 
@@ -440,7 +524,7 @@ export async function deleteShipment(pool: Queryable, userId: string | undefined
   return withTransaction(pool, async (client) => {
     const oldValue = await findShipmentForInventoryMutation(client, id)
     if (!oldValue) notFound('船期安排记录不存在')
-    if (oldValue.inventory_entered_at) {
+    if (hasShipmentInventoryEntry(oldValue)) {
       badRequest('船期已录入库存，请先撤销库存录入后再删除')
     }
     await deleteShipmentById(client, id)

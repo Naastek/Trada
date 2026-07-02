@@ -29,6 +29,8 @@ export type DataTableRowClickMeta = {
   event: MouseEvent<HTMLTableRowElement> | KeyboardEvent<HTMLTableRowElement>
   rowElement: HTMLTableRowElement
   trigger: 'keyboard' | 'pointer'
+  clientX?: number
+  clientY?: number
 }
 
 export type DataTableRowPopupState = {
@@ -412,7 +414,13 @@ export function DataTable({
                     onClick={onRowClick
                       ? (event) => {
                         if (isInteractiveRowClickTarget(event.target, event.currentTarget)) return
-                        onRowClick(row, { event, rowElement: event.currentTarget, trigger: 'pointer' })
+                        onRowClick(row, {
+                          event,
+                          rowElement: event.currentTarget,
+                          trigger: 'pointer',
+                          clientX: event.clientX,
+                          clientY: event.clientY,
+                        })
                       }
                       : undefined}
                     onKeyDown={onRowClick
