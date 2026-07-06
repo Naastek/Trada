@@ -38,6 +38,21 @@ describe('user customer preferences', () => {
     })
   })
 
+  it('does not let planners manage another user customer scope by default', async () => {
+    const { app } = await createSeededTestApp()
+    const planner = await login(app, 'jessie', 'hwscjessie123321@#')
+
+    await planner
+      .put('/api/user-preferences/customer-scope')
+      .send({ userId: 'USER-ADMIN', customerIds: ['CUST-001'] })
+      .expect(403)
+
+    const scope = await planner
+      .get('/api/user-preferences/customer-scope?userId=USER-ADMIN')
+      .expect(200)
+    expect(scope.body.userId).toBe('USER-JESSIE')
+  })
+
   it('lets users save a default plan display model', async () => {
     const { app } = await createSeededTestApp()
     const planner = await login(app, 'jessie', 'hwscjessie123321@#')

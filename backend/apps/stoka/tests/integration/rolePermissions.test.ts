@@ -1,6 +1,7 @@
 // @vitest-environment node
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
+import { defaultPermissionKeysForRole } from '../../server/modules/auth/permissions'
 import { createSeededTestApp } from '../fixtures/testApp'
 
 async function login(app: Parameters<typeof request.agent>[0], username: string, password: string) {
@@ -14,6 +15,10 @@ function dateText(value: unknown) {
 }
 
 describe('Stoka role permissions', () => {
+  it('keeps customer-scope management out of the planner default role', () => {
+    expect(defaultPermissionKeysForRole('planner')).not.toContain('system.customer_scope.manage')
+  })
+
   it('allows inventory writes only for admins, inventory updaters and sales assistants', async () => {
     const { app, pool } = await createSeededTestApp()
     const jessie = await login(app, 'jessie', 'hwscjessie123321@#')

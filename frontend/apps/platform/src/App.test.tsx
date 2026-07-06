@@ -21,6 +21,7 @@ const idManagerSource = readFileSync(resolve(__dirname, 'routes/IdManager.tsx'),
 const accountTableSource = readFileSync(resolve(__dirname, 'components/AccountTable.tsx'), 'utf8')
 const moduleGrantPanelSource = readFileSync(resolve(__dirname, 'components/ModuleGrantPanel.tsx'), 'utf8')
 const permissionDebugSource = readFileSync(resolve(__dirname, 'routes/PermissionDebug.tsx'), 'utf8')
+const uiStrategySource = readFileSync(resolve(__dirname, '../../../../docs/ui/UI_UNIFICATION_STRATEGY.md'), 'utf8')
 
 const adminAccount = {
   id: 'auth-user-admin',
@@ -74,6 +75,48 @@ const disabledAccount = {
     { accountId: 'auth-user-disabled', moduleKey: 'stoka', enabled: true },
     { accountId: 'auth-user-disabled', moduleKey: 'seal', enabled: false },
   ],
+}
+
+const formDeskPagePermissions = {
+  catalog: [
+    { key: 'documents.read', label: '查看单据', group: '单据' },
+    { key: 'documents.export', label: '导出单据', group: '单据' },
+    { key: 'settings.manage', label: '资料设置', group: '设置' },
+  ],
+  role: 'user',
+  roleLabel: '制单员',
+  roleDefaultPermissionKeys: ['documents.read'],
+  overrides: { allow: ['documents.export'], deny: ['settings.manage'] },
+  effectivePermissionKeys: ['documents.read', 'documents.export'],
+  locked: false,
+}
+
+const stokaPagePermissions = {
+  catalog: [
+    { key: 'inventory.view', label: '库存查看', group: '库存' },
+    { key: 'inventory.write', label: '库存编辑', group: '库存' },
+    { key: 'settings.manage', label: '系统设置', group: '系统' },
+  ],
+  role: 'planner',
+  roleLabel: '计划员',
+  roleDefaultPermissionKeys: ['inventory.view'],
+  overrides: { allow: ['inventory.write'], deny: ['settings.manage'] },
+  effectivePermissionKeys: ['inventory.view', 'inventory.write'],
+  locked: false,
+}
+
+const sealPagePermissions = {
+  catalog: [
+    { key: 'cases.view', label: '查看用印', group: '用印' },
+    { key: 'cases.archive', label: '归档用印', group: '用印' },
+    { key: 'assets.manage', label: '印章维护', group: '资产' },
+  ],
+  role: 'operator',
+  roleLabel: '用印员',
+  roleDefaultPermissionKeys: ['cases.view'],
+  overrides: { allow: ['cases.archive'], deny: ['assets.manage'] },
+  effectivePermissionKeys: ['cases.view', 'cases.archive'],
+  locked: false,
 }
 
 function jsonResponse(body: unknown, init: ResponseInit = {}) {
@@ -297,6 +340,35 @@ function mockFetchForAdmin() {
       })
     }
 
+    if (url === '/api/passauth/accounts/auth-user-admin/module-access-status' && method === 'GET') {
+      return jsonResponse({
+        formdesk: {
+          moduleKey: 'formdesk',
+          grantEnabled: true,
+          profileLinked: true,
+          localStatus: 'active',
+          canOpen: true,
+          blockingReason: null,
+        },
+        stoka: {
+          moduleKey: 'stoka',
+          grantEnabled: true,
+          profileLinked: true,
+          localStatus: 'active',
+          canOpen: true,
+          blockingReason: null,
+        },
+        seal: {
+          moduleKey: 'seal',
+          grantEnabled: true,
+          profileLinked: true,
+          localStatus: 'active',
+          canOpen: true,
+          blockingReason: null,
+        },
+      })
+    }
+
     if (url === '/api/passauth/accounts/auth-user-operator/permission-debug/formdesk' && method === 'POST') {
       return jsonResponse({
         debug: {
@@ -319,6 +391,7 @@ function mockFetchForAdmin() {
               id: 'fd-operator',
               username: 'operator',
               displayName: '运营账号',
+              role: 'user',
               customerIds: ['customer-a'],
               updatedAt: '2026-05-01T00:00:00.000Z',
             },
@@ -326,6 +399,7 @@ function mockFetchForAdmin() {
               { id: 'customer-a', name: 'Customer A', shortName: 'A', status: 'active' },
               { id: 'customer-b', name: 'Customer B', shortName: 'B', status: 'active' },
             ],
+            pagePermissions: formDeskPagePermissions,
           },
         },
         stoka: {
@@ -368,9 +442,14 @@ function mockFetchForAdmin() {
                   { label: '需求、分配、缺口处理', access: '读写' },
                   { label: '库存和船期安排', access: '读写' },
                 ],
+                defaultPermissionKeys: ['inventory.view'],
+                overrides: { allow: ['inventory.write'], deny: ['settings.manage'] },
+                effectivePermissionKeys: ['inventory.view', 'inventory.write'],
               },
               updatedAt: '2026-05-01T00:00:00.000Z',
             },
+            customerScope: { customerIds: ['CUST-001'], locked: false },
+            pagePermissions: stokaPagePermissions,
           },
         },
         seal: {
@@ -380,10 +459,12 @@ function mockFetchForAdmin() {
               authUserId: 'auth-user-operator',
               username: 'operator',
               displayName: '运营账号',
+              role: 'operator',
               status: 'active',
               createdAt: '2026-05-01T00:00:00.000Z',
               updatedAt: '2026-05-01T00:00:00.000Z',
             },
+            pagePermissions: sealPagePermissions,
             note: 'Seal 的用印权限、印章库、签名库和审计记录由 Seal 模块独立管理。',
           },
         },
@@ -393,8 +474,24 @@ function mockFetchForAdmin() {
     if (url === '/api/passauth/accounts/auth-user-admin/business-permissions' && method === 'GET') {
       return jsonResponse({
         formdesk: {
-          ok: false,
-          error: { status: 404, message: '未初始化', category: 'not_found' },
+          ok: true,
+          data: {
+            profile: {
+              authUserId: 'auth-user-admin',
+              id: 'fd-admin',
+              username: 'admin',
+              displayName: '管理员',
+              role: 'admin',
+              customerIds: [],
+              updatedAt: '2026-05-01T00:00:00.000Z',
+            },
+            customers: [],
+            pagePermissions: {
+              ...formDeskPagePermissions,
+              role: 'admin',
+              roleLabel: '管理员',
+            },
+          },
         },
         stoka: {
           ok: true,
@@ -416,11 +513,33 @@ function mockFetchForAdmin() {
               },
               updatedAt: '2026-05-01T00:00:00.000Z',
             },
+            customerScope: { customerIds: [], locked: false },
+            pagePermissions: {
+              ...stokaPagePermissions,
+              role: 'admin',
+              roleLabel: '管理员',
+            },
           },
         },
         seal: {
-          ok: false,
-          error: { status: 404, message: '未初始化', category: 'not_found' },
+          ok: true,
+          data: {
+            profile: {
+              authUserId: 'auth-user-admin',
+              username: 'admin',
+              displayName: '管理员',
+              role: 'admin',
+              status: 'active',
+              createdAt: '2026-05-01T00:00:00.000Z',
+              updatedAt: '2026-05-01T00:00:00.000Z',
+            },
+            pagePermissions: {
+              ...sealPagePermissions,
+              role: 'admin',
+              roleLabel: '管理员',
+            },
+            note: 'Seal 的用印权限、印章库、签名库和审计记录由 Seal 模块独立管理。',
+          },
         },
       })
     }
@@ -451,6 +570,8 @@ function mockFetchForAdmin() {
               },
               updatedAt: '2026-05-01T00:00:00.000Z',
             },
+            customerScope: { customerIds: [], locked: false },
+            pagePermissions: { ...stokaPagePermissions, role: 'upstream_china', roleLabel: '库存更新员' },
           },
         },
         seal: {
@@ -477,6 +598,40 @@ function mockFetchForAdmin() {
       })
     }
 
+    if (url === '/api/passauth/accounts/auth-user-operator/business-permissions/formdesk/role' && method === 'PUT') {
+      const body = JSON.parse(String(init?.body))
+      return jsonResponse({
+        profile: {
+          authUserId: 'auth-user-operator',
+          id: 'fd-operator',
+          username: 'operator',
+          displayName: '运营账号',
+          role: body.role,
+          customerIds: ['customer-a', 'customer-b'],
+          updatedAt: '2026-05-01T00:00:00.000Z',
+        },
+        pagePermissions: {
+          ...formDeskPagePermissions,
+          role: body.role,
+          roleLabel: body.role === 'guest' ? '访客' : body.role === 'admin' ? '管理员' : '制单员',
+        },
+      })
+    }
+
+    if (
+      url === '/api/passauth/accounts/auth-user-operator/business-permissions/formdesk/page-permissions' &&
+      method === 'PUT'
+    ) {
+      const body = JSON.parse(String(init?.body))
+      return jsonResponse({
+        pagePermissions: {
+          ...formDeskPagePermissions,
+          overrides: { allow: body.allowKeys, deny: body.denyKeys },
+          effectivePermissionKeys: ['documents.read', ...body.allowKeys].filter((key) => !body.denyKeys.includes(key)),
+        },
+      })
+    }
+
     if (url === '/api/passauth/accounts/auth-user-operator/business-permissions/stoka/role' && method === 'PUT') {
       const body = JSON.parse(String(init?.body))
       return jsonResponse({
@@ -494,8 +649,40 @@ function mockFetchForAdmin() {
             permissions: [
               { label: body.role === 'dashboard_viewer' ? '总览、缺口、预警' : '需求、分配、缺口处理', access: body.role === 'dashboard_viewer' ? '只读' : '读写' },
             ],
+            defaultPermissionKeys: body.role === 'dashboard_viewer' ? ['inventory.view'] : ['inventory.view', 'inventory.write'],
+            overrides: { allow: ['inventory.write'], deny: ['settings.manage'] },
+            effectivePermissionKeys: body.role === 'dashboard_viewer' ? ['inventory.view'] : ['inventory.view', 'inventory.write'],
           },
           updatedAt: '2026-05-01T00:00:00.000Z',
+        },
+        pagePermissions: {
+          ...stokaPagePermissions,
+          role: body.role,
+          roleLabel: body.role === 'dashboard_viewer' ? '总览看板' : '计划员',
+        },
+      })
+    }
+
+    if (
+      url === '/api/passauth/accounts/auth-user-operator/business-permissions/stoka/customer-scope' &&
+      method === 'PUT'
+    ) {
+      const body = JSON.parse(String(init?.body))
+      return jsonResponse({
+        customerScope: { customerIds: body.customerIds, locked: false },
+      })
+    }
+
+    if (
+      url === '/api/passauth/accounts/auth-user-operator/business-permissions/stoka/page-permissions' &&
+      method === 'PUT'
+    ) {
+      const body = JSON.parse(String(init?.body))
+      return jsonResponse({
+        pagePermissions: {
+          ...stokaPagePermissions,
+          overrides: { allow: body.allowKeys, deny: body.denyKeys },
+          effectivePermissionKeys: ['inventory.view', ...body.allowKeys].filter((key) => !body.denyKeys.includes(key)),
         },
       })
     }
@@ -520,8 +707,45 @@ function mockFetchForAdmin() {
             permissions: [
               { label: '总览、缺口、预警', access: '只读' },
             ],
+            defaultPermissionKeys: ['inventory.view'],
+            overrides: { allow: ['inventory.write'], deny: ['settings.manage'] },
+            effectivePermissionKeys: ['inventory.view', 'inventory.write'],
           },
           updatedAt: '2026-05-01T00:00:00.000Z',
+        },
+      })
+    }
+
+    if (url === '/api/passauth/accounts/auth-user-operator/business-permissions/seal/role' && method === 'PUT') {
+      const body = JSON.parse(String(init?.body))
+      return jsonResponse({
+        profile: {
+          authUserId: 'auth-user-operator',
+          username: 'operator',
+          displayName: '运营账号',
+          role: body.role,
+          status: 'active',
+          createdAt: '2026-05-01T00:00:00.000Z',
+          updatedAt: '2026-05-01T00:00:00.000Z',
+        },
+        pagePermissions: {
+          ...sealPagePermissions,
+          role: body.role,
+          roleLabel: body.role === 'viewer' ? '查阅员' : body.role === 'admin' ? '管理员' : '用印员',
+        },
+      })
+    }
+
+    if (
+      url === '/api/passauth/accounts/auth-user-operator/business-permissions/seal/page-permissions' &&
+      method === 'PUT'
+    ) {
+      const body = JSON.parse(String(init?.body))
+      return jsonResponse({
+        pagePermissions: {
+          ...sealPagePermissions,
+          overrides: { allow: body.allowKeys, deny: body.denyKeys },
+          effectivePermissionKeys: ['cases.view', ...body.allowKeys].filter((key) => !body.denyKeys.includes(key)),
         },
       })
     }
@@ -629,6 +853,62 @@ describe('PassAuth UI', () => {
     await user.click(screen.getByRole('button', { name: /我的账号/i }))
     expect(screen.getByRole('heading', { name: /我的账号/i })).toBeInTheDocument()
     expect(screen.queryByRole('table', { name: /^账号$/i })).not.toBeInTheDocument()
+  })
+
+  it('renders compact visible Page headers for the three PassAuth admin views', async () => {
+    const user = userEvent.setup()
+    mockFetchForAdmin()
+
+    const { container } = render(<App />)
+
+    const accountHeader = await waitFor(() => {
+      const header = container.querySelector('.account-dashboard > .workspace-header')
+      expect(header).toBeInTheDocument()
+      return header as HTMLElement
+    })
+    expect(accountHeader).toHaveClass('workspace-header--titlebar')
+    expect(within(accountHeader).getByRole('heading', { name: '我的账号' })).not.toHaveClass('sr-only')
+    expect(within(accountHeader).getByText('查看账号状态、模块访问和安全设置。')).toBeInTheDocument()
+    expect(within(accountHeader).getByRole('button', { name: /管理所有账号/i })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /权限管理/i }))
+    const managerHeader = await waitFor(() => {
+      const header = container.querySelector('.manager-screen > .workspace-header')
+      expect(header).toBeInTheDocument()
+      return header as HTMLElement
+    })
+    expect(managerHeader).toHaveClass('workspace-header--titlebar')
+    expect(within(managerHeader).getByRole('heading', { name: '权限管理' })).not.toHaveClass('sr-only')
+    expect(within(managerHeader).getByText(/管理账号状态、模块访问和业务权限入口。/i)).toBeInTheDocument()
+    expect(within(managerHeader).getByRole('button', { name: /新增账号/i })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /权限调试/i }))
+    const debugHeader = await waitFor(() => {
+      const header = container.querySelector('.permission-debug-screen > .workspace-header')
+      expect(header).toBeInTheDocument()
+      return header as HTMLElement
+    })
+    expect(debugHeader).toHaveClass('workspace-header--titlebar')
+    expect(within(debugHeader).getByRole('heading', { name: '权限调试' })).not.toHaveClass('sr-only')
+    expect(within(debugHeader).getByText(/查看目标账号的模块入口和业务权限结果。/i)).toBeInTheDocument()
+    expect(within(debugHeader).getByText('临时模拟')).toBeInTheDocument()
+  })
+
+  it('keeps diagnostics below the account table so filters and table stay the first workflow', async () => {
+    const user = userEvent.setup()
+    mockFetchForAdmin()
+
+    render(<App />)
+
+    await openPermissionManagement(user)
+    await user.click(screen.getByRole('button', { name: /打开诊断/i }))
+
+    const table = screen.getByRole('table', { name: /^账号$/i })
+    const systemDiagnostics = await screen.findByRole('region', { name: /系统连接/i })
+    const loginDiagnostics = await screen.findByRole('region', { name: /登录记录/i })
+
+    expect(table.compareDocumentPosition(systemDiagnostics) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(systemDiagnostics.compareDocumentPosition(loginDiagnostics) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('locks the cached PassAuth workspace after 1 hour idle and blocks page actions', async () => {
@@ -787,6 +1067,12 @@ describe('PassAuth UI', () => {
     expect(screen.getAllByText('读写').length).toBeGreaterThan(0)
     expect(screen.getByRole('checkbox', { name: /塔斯汀/i })).toBeChecked()
     expect(screen.getByRole('checkbox', { name: /正新/i })).not.toBeChecked()
+    expect(screen.getByRole('region', { name: /FormDesk 有效页面权限/i })).toHaveTextContent('导出单据命中')
+    expect(screen.getByRole('region', { name: /FormDesk 有效页面权限/i })).toHaveTextContent('资料设置未命中')
+    expect(screen.getByRole('region', { name: /Stoka 有效页面权限/i })).toHaveTextContent('库存编辑命中')
+    expect(screen.getByRole('region', { name: /Stoka 有效页面权限/i })).toHaveTextContent('系统设置未命中')
+    expect(screen.getByRole('region', { name: /Seal 有效页面权限/i })).toHaveTextContent('归档用印命中')
+    expect(screen.getByRole('region', { name: /Seal 有效页面权限/i })).toHaveTextContent('印章维护未命中')
 
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/passauth/accounts/auth-user-operator/module-access-status',
@@ -1136,8 +1422,8 @@ describe('PassAuth UI', () => {
 
     await openPermissionManagement(user)
     const dialog = await openAccountDetail(user, 'operator')
-    const overviewRegion = within(dialog).getByRole('region', { name: /^账号概览$/i })
-    const sharedRegion = within(dialog).getByRole('region', { name: /^共享账号与模块入口$/i })
+    const overviewRegion = within(dialog).getByRole('region', { name: /^账号摘要$/i })
+    const sharedRegion = within(dialog).getByRole('region', { name: /^模块访问$/i })
 
     expect(within(overviewRegion).getByText('运营账号')).toBeInTheDocument()
     expect(within(sharedRegion).getByText('当前显示：制单员')).toBeInTheDocument()
@@ -1145,6 +1431,31 @@ describe('PassAuth UI', () => {
     expect(within(sharedRegion).getByText('当前显示：Seal 用户 · 签名维护')).toBeInTheDocument()
     expect(within(sharedRegion).queryByText(/模块默认文字/i)).not.toBeInTheDocument()
     expect(within(sharedRegion).queryByText(/按 Stoka 角色显示/i)).not.toBeInTheDocument()
+  })
+
+  it('orders account drawer sections from summary to module access, business permissions, danger, and sticky save', async () => {
+    const user = userEvent.setup()
+    mockFetchForAdmin()
+
+    render(<App />)
+
+    await openPermissionManagement(user)
+    const dialog = await openAccountDetail(user, 'operator')
+    const summaryRegion = within(dialog).getByRole('region', { name: /^账号摘要$/i })
+    const moduleAccessRegion = within(dialog).getByRole('region', { name: /^模块访问$/i })
+    const businessRegion = await within(dialog).findByRole('region', { name: /^业务权限$/i })
+    const dangerRegion = within(dialog).getByRole('region', { name: /^危险操作$/i })
+    const saveFooter = dialog.querySelector('.account-dialog-footer')
+
+    expect(summaryRegion).toHaveTextContent('账号类型')
+    expect(summaryRegion).toHaveTextContent('状态')
+    expect(moduleAccessRegion).toHaveTextContent('FormDesk')
+    expect(moduleAccessRegion).toHaveTextContent('模块访问')
+    expect(summaryRegion.compareDocumentPosition(moduleAccessRegion) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(moduleAccessRegion.compareDocumentPosition(businessRegion) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(businessRegion.compareDocumentPosition(dangerRegion) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(saveFooter).toHaveClass('account-dialog-footer--sticky')
+    expect(saveFooter).toHaveTextContent('确认保存')
   })
 
   it('admin opens a dialog to bulk edit PassAuth and module sidebar role labels', async () => {
@@ -1333,6 +1644,34 @@ describe('PassAuth UI', () => {
       }),
     )
     expect(await screen.findByText(/账号设置已保存/i)).toBeInTheDocument()
+  })
+
+  it('shows the real backend error when shared account save fails', async () => {
+    const baseFetch = mockFetchForAdmin()
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = mockedPassAuthApiPath(input)
+      const method = init?.method ?? 'GET'
+
+      if (url === '/api/passauth/accounts/auth-user-operator/profile' && method === 'PATCH') {
+        return jsonResponse({ message: '显示名保存失败：后端拒绝' }, { status: 500 })
+      }
+
+      return baseFetch(url, init)
+    })
+    const user = userEvent.setup()
+
+    render(<App />)
+
+    await openPermissionManagement(user)
+    const dialog = await openAccountDetail(user, 'operator')
+    await user.clear(within(dialog).getByLabelText(/^显示名$/i))
+    await user.type(within(dialog).getByLabelText(/^显示名$/i), '错误显示名')
+    await user.click(within(dialog).getByRole('button', { name: /^确认保存$/i }))
+
+    expect(await screen.findByText('显示名保存失败：后端拒绝')).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: /账号设置.*operator/i })).toBeInTheDocument()
+    expect(within(dialog).getByLabelText(/^显示名$/i)).toHaveValue('错误显示名')
+    expect(screen.queryByText(/账号设置已保存|模块访问开关已保存/i)).not.toBeInTheDocument()
   })
 
   it('module access revocation requires exact username confirmation', async () => {
@@ -1552,7 +1891,7 @@ describe('PassAuth UI', () => {
     )
 
     await user.selectOptions(stokaRoleSelect, 'dashboard_viewer')
-    await user.click(screen.getByRole('checkbox', { name: /正新/i }))
+    await user.click(screen.getByRole('checkbox', { name: /默认管理客户：正新/i }))
     expect(screen.getByText('Stoka 角色：总览看板')).toBeInTheDocument()
     expect(screen.getByText('总览、缺口、预警')).toBeInTheDocument()
     expect(screen.getAllByText('只读').length).toBeGreaterThan(0)
@@ -1575,6 +1914,134 @@ describe('PassAuth UI', () => {
     )
   })
 
+  it('renders per-app role, customer scope, and grouped page permission editors in the account drawer', async () => {
+    const user = userEvent.setup()
+    mockFetchForAdmin()
+
+    render(<App />)
+
+    await openPermissionManagement(user)
+    const dialog = await openAccountDetail(user, 'operator')
+    const businessRegion = await within(dialog).findByRole('region', { name: /^业务权限$/i })
+    const formDeskModule = within(businessRegion).getByRole('region', { name: /^FormDesk 模块$/i })
+    const stokaModule = within(businessRegion).getByRole('region', { name: /^Stoka 模块$/i })
+    const sealModule = within(businessRegion).getByRole('region', { name: /^Seal 模块$/i })
+
+    expect(within(formDeskModule).getByRole('combobox', { name: /^FormDesk 角色$/i })).toHaveValue('user')
+    expect(within(formDeskModule).getByText(/角色说明：制单员/i)).toBeInTheDocument()
+    expect(within(formDeskModule).getByRole('group', { name: /单据 页面权限/i })).toHaveTextContent('角色默认')
+    expect(within(formDeskModule).getByText(/有效权限：查看单据、导出单据/i)).toBeInTheDocument()
+    expect(within(formDeskModule).getByRole('checkbox', { name: /导出单据 额外允许/i })).toBeChecked()
+    expect(within(formDeskModule).getByRole('checkbox', { name: /资料设置 禁用/i })).toBeChecked()
+
+    expect(within(stokaModule).getByRole('group', { name: /Stoka 客户范围/i })).toBeInTheDocument()
+    expect(within(stokaModule).getByRole('checkbox', { name: /客户范围：塔斯汀/i })).toBeChecked()
+    expect(within(stokaModule).getByRole('checkbox', { name: /客户范围：正新/i })).not.toBeChecked()
+    expect(within(stokaModule).getByRole('checkbox', { name: /默认管理客户：塔斯汀/i })).toBeChecked()
+    expect(within(stokaModule).getByRole('group', { name: /库存 页面权限/i })).toHaveTextContent('库存编辑')
+    expect(within(stokaModule).getByText(/有效权限：库存查看、库存编辑/i)).toBeInTheDocument()
+
+    expect(within(sealModule).getByRole('combobox', { name: /^Seal 角色$/i })).toHaveValue('operator')
+    expect(within(sealModule).getByText(/角色说明：用印员/i)).toBeInTheDocument()
+    expect(within(sealModule).getByRole('group', { name: /用印 页面权限/i })).toHaveTextContent('归档用印')
+    expect(within(sealModule).getByText(/有效权限：查看用印、归档用印/i)).toBeInTheDocument()
+  })
+
+  it('edits page permission overrides as allow/deny changes and refreshes the module after saving', async () => {
+    const fetchMock = mockFetchForAdmin()
+    const user = userEvent.setup()
+
+    render(<App />)
+
+    await openPermissionManagement(user)
+    const dialog = await openAccountDetail(user, 'operator')
+    const businessRegion = await within(dialog).findByRole('region', { name: /^业务权限$/i })
+    const formDeskModule = within(businessRegion).getByRole('region', { name: /^FormDesk 模块$/i })
+
+    await user.click(within(formDeskModule).getByRole('checkbox', { name: /资料设置 额外允许/i }))
+
+    expect(within(formDeskModule).getByRole('checkbox', { name: /资料设置 禁用/i })).not.toBeChecked()
+    expect(within(formDeskModule).getByText(/有效权限：查看单据、导出单据、资料设置/i)).toBeInTheDocument()
+
+    await user.type(within(formDeskModule).getByLabelText(/输入 operator 确认 FormDesk/i), 'operator')
+    await user.click(within(formDeskModule).getByRole('button', { name: /保存 FormDesk/i }))
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/passauth/accounts/auth-user-operator/business-permissions/formdesk/page-permissions',
+      expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify({
+          allowKeys: ['documents.export', 'settings.manage'],
+          denyKeys: [],
+          confirmation: 'operator',
+        }),
+      }),
+    )
+    expect(
+      fetchMock.mock.calls.filter(([input]) => String(input) === '/api/passauth/accounts/auth-user-operator/business-permissions')
+        .length,
+    ).toBeGreaterThanOrEqual(2)
+  })
+
+  it('shows real module save errors without claiming success', async () => {
+    const fetchMock = mockFetchForAdmin()
+    const defaultImplementation = fetchMock.getMockImplementation()
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const method = init?.method ?? 'GET'
+      if (
+        input === '/api/passauth/accounts/auth-user-operator/business-permissions/formdesk/page-permissions' &&
+        method === 'PUT'
+      ) {
+        return jsonResponse({ message: 'FormDesk override proxy failed' }, { status: 502 })
+      }
+
+      return defaultImplementation!(input, init)
+    })
+    const user = userEvent.setup()
+
+    render(<App />)
+
+    await openPermissionManagement(user)
+    const dialog = await openAccountDetail(user, 'operator')
+    const businessRegion = await within(dialog).findByRole('region', { name: /^业务权限$/i })
+    const formDeskModule = within(businessRegion).getByRole('region', { name: /^FormDesk 模块$/i })
+
+    await user.click(within(formDeskModule).getByRole('checkbox', { name: /资料设置 额外允许/i }))
+    await user.type(within(formDeskModule).getByLabelText(/输入 operator 确认 FormDesk/i), 'operator')
+    await user.click(within(formDeskModule).getByRole('button', { name: /保存 FormDesk/i }))
+
+    expect(await within(formDeskModule).findByText('FormDesk override proxy failed')).toBeInTheDocument()
+    expect(within(formDeskModule).queryByText('FormDesk 权限已保存')).not.toBeInTheDocument()
+  })
+
+  it('keeps module business permission panels editable for platform-admin targets when modules do not lock them', async () => {
+    const user = userEvent.setup()
+    mockFetchForAdmin()
+
+    render(<App />)
+
+    await openPermissionManagement(user)
+    const dialog = await openAccountDetail(user, 'admin')
+    const businessRegion = await within(dialog).findByRole('region', { name: /^业务权限$/i })
+
+    const formDeskModule = within(businessRegion).getByRole('region', { name: /^FormDesk 模块$/i })
+    const stokaModule = within(businessRegion).getByRole('region', { name: /^Stoka 模块$/i })
+    const sealModule = within(businessRegion).getByRole('region', { name: /^Seal 模块$/i })
+
+    expect(within(businessRegion).queryByText('模块返回锁定权限，不可修改')).not.toBeInTheDocument()
+
+    await user.type(within(formDeskModule).getByLabelText(/输入 admin 确认 FormDesk/i), 'admin')
+    await user.type(within(stokaModule).getByLabelText(/输入 admin 确认 Stoka/i), 'admin')
+    await user.type(within(sealModule).getByLabelText(/输入 admin 确认 Seal/i), 'admin')
+
+    expect(within(formDeskModule).getByRole('button', { name: /保存 FormDesk/i })).toBeEnabled()
+    expect(within(stokaModule).getByRole('button', { name: /保存 Stoka/i })).toBeEnabled()
+    expect(within(sealModule).getByRole('button', { name: /保存 Seal/i })).toBeEnabled()
+    expect(within(businessRegion).getByText(/有效权限：查看单据、导出单据/i)).toBeInTheDocument()
+    expect(within(businessRegion).getByText(/有效权限：库存查看、库存编辑/i)).toBeInTheDocument()
+    expect(within(businessRegion).getByText(/有效权限：查看用印、归档用印/i)).toBeInTheDocument()
+  })
+
   it('organizes account business permissions as a summary followed by FormDesk, Stoka, and Seal modules', async () => {
     const user = userEvent.setup()
     mockFetchForAdmin()
@@ -1592,13 +2059,13 @@ describe('PassAuth UI', () => {
     expect(summaryRegion).toHaveTextContent('可进入模块1/3')
     expect(summaryRegion).toHaveTextContent('FormDesk 客户1/2')
     expect(summaryRegion).toHaveTextContent('Stoka计划员 · 启用')
-    expect(summaryRegion).toHaveTextContent('Seal已初始化')
+    expect(summaryRegion).toHaveTextContent('Seal用印员 · 启用')
     expect(summaryRegion.compareDocumentPosition(formDeskModule) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(formDeskModule.compareDocumentPosition(stokaModule) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(stokaModule.compareDocumentPosition(sealModule) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(within(formDeskModule).getByRole('heading', { name: /^FormDesk 客户权限$/i })).toBeInTheDocument()
     expect(within(stokaModule).getByRole('heading', { name: /^Stoka 角色权限$/i })).toBeInTheDocument()
-    expect(within(sealModule).getByRole('heading', { name: /^Seal 用印边界$/i })).toBeInTheDocument()
+    expect(within(sealModule).getByRole('heading', { name: /^Seal 角色与页面权限$/i })).toBeInTheDocument()
   })
 
   it('keeps account business permission drawer copy and save controls compact', async () => {
@@ -1612,9 +2079,10 @@ describe('PassAuth UI', () => {
     const businessRegion = await within(dialog).findByRole('region', { name: /^业务权限$/i })
     const saveRows = businessRegion.querySelectorAll('.permission-save-row')
 
-    expect(saveRows).toHaveLength(2)
+    expect(saveRows).toHaveLength(3)
     expect(within(businessRegion).getByRole('button', { name: /^保存 FormDesk$/i })).toBeInTheDocument()
     expect(within(businessRegion).getByRole('button', { name: /^保存 Stoka$/i })).toBeInTheDocument()
+    expect(within(businessRegion).getByRole('button', { name: /^保存 Seal$/i })).toBeInTheDocument()
     expect(screen.queryByText(/先看共享入口和模块资料状态/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/共享开关、模块资料和本地状态同时满足/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/输入 operator 确认 Stoka 权限变更/i)).not.toBeInTheDocument()
@@ -1834,6 +2302,11 @@ describe('PassAuth UI', () => {
     expect(appSource).not.toContain('<details aria-hidden={collapsed ?')
   })
 
+  it('does not offer unsupported Seal roles in account business permissions', () => {
+    expect(idManagerSource).not.toContain("value: 'archivist'")
+    expect(idManagerSource).not.toContain('归档员')
+  })
+
   it('renders PassAuth top-level action controls through shared control components', () => {
     const checkedSources = [appSource, loginSource, changeOwnPasswordPanelSource]
 
@@ -1894,10 +2367,29 @@ describe('PassAuth UI', () => {
     expect(sharedComponentStyles).toContain('.modal-backdrop')
     expect(sharedComponentStyles).toContain('.modal-panel')
     expect(appStyles).toContain('.account-dialog-layer {')
+    expect(appStyles).toMatch(/\.account-dialog-layer\s*\{[^}]*z-index:\s*var\(--trada-z-modal\)/s)
+    expect(appStyles).not.toMatch(/\.account-dialog-layer\s*\{[^}]*z-index:\s*\d+/s)
     expect(appStyles).toContain('animation: trada-motion-backdrop-enter var(--trada-motion-duration-panel)')
     expect(appStyles).not.toContain('.account-dialog.trada-motion-surface--dialog {')
     expect(appStyles).toContain('.account-dialog.trada-motion-surface--drawer {')
     expect(appStyles).toContain('animation: trada-motion-drawer-enter var(--trada-motion-duration-panel)')
+  })
+
+  it('keeps PassAuth page layout rules compact and even', () => {
+    expect(appStyles).not.toMatch(
+      /\.passauth-main \.workspace-header,\s*\.admin-shell > \.workspace \.workspace-header\s*\{[^}]*padding-bottom:\s*16px/s,
+    )
+    expect(appStyles).toMatch(/\.account-summary-grid\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/s)
+    expect(appStyles).not.toMatch(/\.password-panel\s*\{[^}]*width:\s*min\(720px,\s*100%\)/s)
+    expect(appStyles).toMatch(/\.permission-debug-boundary\s*\{[^}]*width:\s*100%/s)
+    expect(appStyles).toMatch(/\.permission-debug-grid\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/s)
+  })
+
+  it('documents PassAuth visible Page header exceptions in the UI strategy', () => {
+    expect(uiStrategySource).toContain('PassAuth / 我的账号')
+    expect(uiStrategySource).toContain('PassAuth / 权限管理')
+    expect(uiStrategySource).toContain('PassAuth / 权限调试')
+    expect(uiStrategySource).toContain('三页是 PassAuth 工作区首屏和管理员工具入口')
   })
 
   it('uses the unified mobile top menu for PassAuth instead of a full-width mobile sidebar', async () => {

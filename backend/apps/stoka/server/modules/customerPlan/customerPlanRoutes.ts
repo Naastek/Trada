@@ -1,7 +1,7 @@
 import { Router, type Response } from 'express'
 import multer from 'multer'
 import { badRequest } from '../../shared/errors.js'
-import { CUSTOMER_OPERATION_ROLES, assertCanAccessCustomer, getCustomerScope, requireAuth, requireRole } from '../auth/permissions.js'
+import { assertCanAccessCustomer, getCustomerScope, requireAuth, requirePermission } from '../auth/permissions.js'
 import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
 import { getForecastWarningsForCustomerPlan } from '../warehouseInventory/warehouseInventoryService.js'
 import { createCustomerPlan, deleteCustomerPlan, listCustomerPlans, updateCustomerPlan } from './customerPlanService.js'
@@ -78,10 +78,10 @@ async function assertTemplateCustomerScope(request: Parameters<typeof withAutoma
 export function createCustomerPlanRoutes() {
   const router = Router()
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } })
-  const customerOperation = requireRole(...CUSTOMER_OPERATION_ROLES)
-  const manage = [requireAuth, customerOperation]
+  const readPlans = requirePermission('entry.demands.read')
+  const writePlans = [requireAuth, requirePermission('entry.demands.write')]
 
-  router.get('/customer-plans', requireAuth, customerOperation, async (request, response, next) => {
+  router.get('/customer-plans', requireAuth, readPlans, async (request, response, next) => {
     try {
       response.json({ rows: await listCustomerPlans(request.pool, await customerScopedFilters(request)) })
     } catch (error) {
@@ -89,7 +89,7 @@ export function createCustomerPlanRoutes() {
     }
   })
 
-  router.post('/customer-plans', ...manage, async (request, response, next) => {
+  router.post('/customer-plans', ...writePlans, async (request, response, next) => {
     try {
       await assertCanAccessCustomer(request.pool, request.currentUser, String(request.body?.customerId ?? ''))
       const row = await createCustomerPlan(request.pool, request.currentUser?.id, request.body ?? {})
@@ -99,7 +99,7 @@ export function createCustomerPlanRoutes() {
     }
   })
 
-  router.patch('/customer-plans/:id', ...manage, async (request, response, next) => {
+  router.patch('/customer-plans/:id', ...writePlans, async (request, response, next) => {
     try {
       await assertCurrentPlanCustomerScope(request, String(request.params.id))
       if (request.body?.customerId) {
@@ -112,7 +112,7 @@ export function createCustomerPlanRoutes() {
     }
   })
 
-  router.get('/customer-plan-split-templates', requireAuth, customerOperation, async (request, response, next) => {
+  router.get('/customer-plan-split-templates', requireAuth, readPlans, async (request, response, next) => {
     try {
       response.json({
         rows: await listCustomerPlanSplitTemplates(request.pool, await customerScopedFilters(request)),
@@ -122,7 +122,7 @@ export function createCustomerPlanRoutes() {
     }
   })
 
-  router.get('/customer-plan-split-templates/template', ...manage, async (request, response, next) => {
+  router.get('/customer-plan-split-templates/template', ...writePlans, async (request, response, next) => {
     try {
       const customerId = queryCustomerId(request.query.customerId)
       await assertCanAccessCustomer(request.pool, request.currentUser, customerId)
@@ -133,7 +133,7 @@ export function createCustomerPlanRoutes() {
     }
   })
 
-  router.post('/customer-plan-split-templates/import/preview', ...manage, upload.single('file'), async (request, response, next) => {
+  router.post('/customer-plan-split-templates/import/preview', ...writePlans, upload.single('file'), async (request, response, next) => {
     try {
       if (!request.file?.buffer) {
         response.status(400).json({ message: '请上传客户计划分摊模板文件' })
@@ -147,7 +147,7 @@ export function createCustomerPlanRoutes() {
     }
   })
 
-  router.post('/customer-plan-split-templates/import/confirm', ...manage, upload.single('file'), async (request, response, next) => {
+  router.post('/customer-plan-split-templates/import/confirm', ...writePlans, upload.single('file'), async (request, response, next) => {
     try {
       if (!request.file?.buffer) {
         response.status(400).json({ message: '请上传客户计划分摊模板文件' })
@@ -161,7 +161,7 @@ export function createCustomerPlanRoutes() {
     }
   })
 
-  router.delete('/customer-plan-split-templates/:id', ...manage, async (request, response, next) => {
+  router.delete('/customer-plan-split-templates/:id', ...writePlans, async (request, response, next) => {
     try {
       await assertTemplateCustomerScope(request, String(request.params.id))
       response.json({
@@ -172,7 +172,7 @@ export function createCustomerPlanRoutes() {
     }
   })
 
-  router.delete('/customer-plans/:id', ...manage, async (request, response, next) => {
+  router.delete('/customer-plans/:id', ...writePlans, async (request, response, next) => {
     try {
       await assertCurrentPlanCustomerScope(request, String(request.params.id))
       response.json(await withAutomaticCalculation(request, {

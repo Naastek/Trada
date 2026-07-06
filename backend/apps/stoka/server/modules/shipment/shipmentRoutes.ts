@@ -2,7 +2,7 @@ import { Router, type Response } from 'express'
 import multer from 'multer'
 import { badRequest } from '../../shared/errors.js'
 import type { Queryable, TransactionCapable } from '../../shared/types.js'
-import { INVENTORY_WRITE_ROLES, SHIPMENT_READ_ROLES, requireAuth, requireRole } from '../auth/permissions.js'
+import { requireAllPermissions, requireAuth, requirePermission } from '../auth/permissions.js'
 import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
 import {
   calculateShipmentDates,
@@ -54,19 +54,19 @@ async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => 
 export function createShipmentRoutes() {
   const router = Router()
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } })
-  const readRoles = requireRole(...SHIPMENT_READ_ROLES)
-  const manage = [requireAuth, requireRole('admin', 'sales_assistant', 'upstream_singapore')]
-  const inventoryWrite = [requireAuth, requireRole(...INVENTORY_WRITE_ROLES)]
-  const removeFromHistory = [requireAuth, requireRole(...INVENTORY_WRITE_ROLES.filter((role) => SHIPMENT_READ_ROLES.includes(role)))]
+  const readShipments = requirePermission('entry.shipments.read')
+  const writeShipments = [requireAuth, requirePermission('entry.shipments.write')]
+  const inventoryWrite = [requireAuth, requirePermission('entry.inventory.write')]
+  const removeFromHistory = [requireAuth, requireAllPermissions('entry.shipments.read', 'entry.inventory.write')]
 
-  router.get('/shipments', requireAuth, readRoles, async (request, response, next) => {
+  router.get('/shipments', requireAuth, readShipments, async (request, response, next) => {
     try {
       response.json({ rows: await listShipments(request.pool) })
     } catch (error) {
       next(error)
     }
   })
-  router.get('/shipments/template', ...manage, async (request, response, next) => {
+  router.get('/shipments/template', ...writeShipments, async (request, response, next) => {
     try {
       const buffer = await createShipmentTemplateWorkbook(request.pool)
       sendXlsx(response, buffer, 'stoka-shipment-template.xlsx')
@@ -74,7 +74,7 @@ export function createShipmentRoutes() {
       next(error)
     }
   })
-  router.post('/shipments/import/preview', ...manage, upload.single('file'), async (request, response, next) => {
+  router.post('/shipments/import/preview', ...writeShipments, upload.single('file'), async (request, response, next) => {
     try {
       if (!request.file?.buffer) {
         response.status(400).json({ message: '请上传已填写船期安排数据文件' })
@@ -85,7 +85,7 @@ export function createShipmentRoutes() {
       next(error)
     }
   })
-  router.post('/shipments/import/confirm', ...manage, upload.single('file'), async (request, response, next) => {
+  router.post('/shipments/import/confirm', ...writeShipments, upload.single('file'), async (request, response, next) => {
     try {
       if (!request.file?.buffer) {
         response.status(400).json({ message: '请上传已填写船期安排数据文件' })
@@ -96,21 +96,21 @@ export function createShipmentRoutes() {
       next(error)
     }
   })
-  router.post('/shipments', ...manage, async (request, response, next) => {
+  router.post('/shipments', ...writeShipments, async (request, response, next) => {
     try {
       response.status(201).json(await withAutomaticCalculation(request, { row: await createShipment(request.pool, request.currentUser?.id, request.body) }))
     } catch (error) {
       next(error)
     }
   })
-  router.post('/shipments/calculate-dates', requireAuth, readRoles, async (request, response, next) => {
+  router.post('/shipments/calculate-dates', requireAuth, readShipments, async (request, response, next) => {
     try {
       response.json(await calculateShipmentDates(request.pool, request.body ?? {}))
     } catch (error) {
       next(error)
     }
   })
-  router.post('/shipments/bulk', ...manage, async (request, response, next) => {
+  router.post('/shipments/bulk', ...writeShipments, async (request, response, next) => {
     try {
       const lines = Array.isArray(request.body?.lines) ? request.body.lines : []
       if (lines.length === 0) {
@@ -135,7 +135,7 @@ export function createShipmentRoutes() {
       next(error)
     }
   })
-  router.post('/shipments/bulk-delete', ...manage, async (request, response, next) => {
+  router.post('/shipments/bulk-delete', ...writeShipments, async (request, response, next) => {
     try {
       const ids = Array.isArray(request.body?.ids)
         ? request.body.ids.map((id: unknown) => String(id ?? '').trim()).filter(Boolean)
@@ -146,7 +146,7 @@ export function createShipmentRoutes() {
       next(error)
     }
   })
-  router.post('/shipments/:id/inventory-reminder/notify', ...manage, async (request, response, next) => {
+  router.post('/shipments/:id/inventory-reminder/notify', ...writeShipments, async (request, response, next) => {
     try {
       response.json({ row: await notifyShipmentInventoryReminder(request.pool, request.currentUser?.id, String(request.params.id)) })
     } catch (error) {
@@ -186,14 +186,14 @@ export function createShipmentRoutes() {
       next(error)
     }
   })
-  router.patch('/shipments/:id', ...manage, async (request, response, next) => {
+  router.patch('/shipments/:id', ...writeShipments, async (request, response, next) => {
     try {
       response.json(await withAutomaticCalculation(request, { row: await updateShipment(request.pool, request.currentUser?.id, String(request.params.id), request.body) }))
     } catch (error) {
       next(error)
     }
   })
-  router.delete('/shipments/:id', ...manage, async (request, response, next) => {
+  router.delete('/shipments/:id', ...writeShipments, async (request, response, next) => {
     try {
       response.json(await withAutomaticCalculation(request, { row: await deleteShipment(request.pool, request.currentUser?.id, String(request.params.id)) }))
     } catch (error) {

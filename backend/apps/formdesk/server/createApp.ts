@@ -28,11 +28,13 @@ import { requestTimingMiddleware } from './metrics.js'
 import type { Repository } from './repository.js'
 import { createAuthBridgeToken, verifyAuthBridgeToken } from './authBridge.js'
 import { createBootstrapEtag } from './bootstrapCache.js'
+import type { FormDeskPermissionKey } from './formdeskPermissions.js'
 import { createModuleAdminRoutes } from './moduleAdminRoutes.js'
 
 type AuthenticatedRequest = express.Request & {
   currentUser?: UserRecord | null
   permissionDebug?: PermissionDebugContext | null
+  platformAccess?: { isPlatformAdmin: boolean } | null
   sessionToken?: string
 }
 
@@ -105,6 +107,10 @@ function requireUser(request: AuthenticatedRequest): UserRecord {
   return request.currentUser
 }
 
+function permissionOptions(): { locked?: boolean } {
+  return {}
+}
+
 function effectiveUser(request: AuthenticatedRequest): UserRecord {
   return requireUser(request)
 }
@@ -119,14 +125,38 @@ function requireMutableEffectiveUser(request: AuthenticatedRequest): UserRecord 
   return user
 }
 
-function requireAdminUser(request: AuthenticatedRequest): UserRecord {
-  const user = requireMutableEffectiveUser(request)
+function withModulePermissions(
+  repository: Repository,
+  user: UserRecord,
+  options: { locked?: boolean } = {},
+): UserRecord {
+  return {
+    ...user,
+    modulePermissions: repository.getUserModulePermissions(user.id, options),
+  }
+}
 
-  if (user.role !== 'admin') {
-    throw new HttpError(403, '仅管理员可调整客户权限')
+function repositoryAccessUser(user: UserRecord): UserRecord {
+  return user
+}
+
+function requirePermissions(
+  repository: Repository,
+  request: AuthenticatedRequest,
+  keys: readonly FormDeskPermissionKey[],
+  options: { mutable?: boolean } = {},
+): UserRecord {
+  const user = options.mutable ? requireMutableEffectiveUser(request) : effectiveUser(request)
+
+  if (keys.some((key) => !repository.hasUserPermission(user.id, key, permissionOptions()))) {
+    throw new HttpError(403, '无权访问该 FormDesk 功能')
   }
 
   return user
+}
+
+function repositoryUserForRequest(user: UserRecord): UserRecord {
+  return repositoryAccessUser(user)
 }
 
 function userIdsValue(value: unknown): string[] {
@@ -148,17 +178,53 @@ function buildBootstrapForUsers(
   authenticatedUser: UserRecord,
   currentUser: UserRecord,
   permissionDebug?: PermissionDebugContext | null,
+  modulePermissionOptions: { locked?: boolean } = {},
 ) {
+  const currentUserWithPermissions = withModulePermissions(repository, currentUser, modulePermissionOptions)
+  const authenticatedUserWithPermissions = authenticatedUser.id === currentUser.id
+    ? currentUserWithPermissions
+    : withModulePermissions(repository, authenticatedUser, modulePermissionOptions)
+  const dataAccessUser = repositoryAccessUser(currentUser)
+  const masterData = repository.listMasterData(dataAccessUser)
+  const hasPermission = (key: FormDeskPermissionKey) =>
+    repository.hasUserPermission(currentUser.id, key, modulePermissionOptions)
+  const hasPermissions = (...keys: FormDeskPermissionKey[]) => keys.every(hasPermission)
+
   return {
-    currentUser,
-    authenticatedUser,
+    currentUser: currentUserWithPermissions,
+    authenticatedUser: authenticatedUserWithPermissions,
     ...(permissionDebug ? { permissionDebug } : {}),
-    masterData: repository.listMasterData(currentUser),
+    masterData: {
+      customers: hasPermissions('formdesk.page.customers', 'formdesk.masterData.customers.read')
+        ? masterData.customers
+        : [],
+      upstreamCompanies: hasPermissions(
+        'formdesk.page.upstreamCompanies',
+        'formdesk.masterData.upstreamCompanies.read',
+      )
+        ? masterData.upstreamCompanies
+        : [],
+      serviceCompanies: hasPermissions(
+        'formdesk.page.serviceCompanies',
+        'formdesk.masterData.serviceCompanies.read',
+      )
+        ? masterData.serviceCompanies
+        : [],
+      products: hasPermissions('formdesk.page.products', 'formdesk.masterData.products.read') ? masterData.products : [],
+      contracts: hasPermissions('formdesk.page.contracts', 'formdesk.masterData.contracts.read')
+        ? masterData.contracts
+        : [],
+      warehouses: hasPermissions('formdesk.page.warehouses', 'formdesk.masterData.warehouses.read')
+        ? masterData.warehouses
+        : [],
+    },
     documentDefaults: {
       operatorName: currentUser.name,
       operatorPhone: currentUser.phone,
     },
-    signingPresets: repository.listSigningPresets(currentUser),
+    signingPresets: hasPermissions('formdesk.page.signingPresets', 'formdesk.signingPresets.read')
+      ? repository.listSigningPresets(dataAccessUser)
+      : [],
   }
 }
 
@@ -166,7 +232,13 @@ function buildBootstrap(repository: Repository, request: AuthenticatedRequest) {
   const authenticatedUser = requireUser(request)
   const currentUser = effectiveUser(request)
 
-  return buildBootstrapForUsers(repository, authenticatedUser, currentUser, request.permissionDebug)
+  return buildBootstrapForUsers(
+    repository,
+    authenticatedUser,
+    currentUser,
+    request.permissionDebug,
+    permissionOptions(),
+  )
 }
 
 function isRetiredApiPath(path: string): boolean {
@@ -188,6 +260,42 @@ function extractResource(resource: string): MasterDataResourceName {
   }
 
   throw new HttpError(400, '不支持的资料类型')
+}
+
+const masterDataPermissionKeys: Record<
+  MasterDataResourceName,
+  { page: FormDeskPermissionKey; read: FormDeskPermissionKey; write: FormDeskPermissionKey }
+> = {
+  customers: {
+    page: 'formdesk.page.customers',
+    read: 'formdesk.masterData.customers.read',
+    write: 'formdesk.masterData.customers.write',
+  },
+  upstreamCompanies: {
+    page: 'formdesk.page.upstreamCompanies',
+    read: 'formdesk.masterData.upstreamCompanies.read',
+    write: 'formdesk.masterData.upstreamCompanies.write',
+  },
+  serviceCompanies: {
+    page: 'formdesk.page.serviceCompanies',
+    read: 'formdesk.masterData.serviceCompanies.read',
+    write: 'formdesk.masterData.serviceCompanies.write',
+  },
+  products: {
+    page: 'formdesk.page.products',
+    read: 'formdesk.masterData.products.read',
+    write: 'formdesk.masterData.products.write',
+  },
+  contracts: {
+    page: 'formdesk.page.contracts',
+    read: 'formdesk.masterData.contracts.read',
+    write: 'formdesk.masterData.contracts.write',
+  },
+  warehouses: {
+    page: 'formdesk.page.warehouses',
+    read: 'formdesk.masterData.warehouses.read',
+    write: 'formdesk.masterData.warehouses.write',
+  },
 }
 
 function sideFromParam(value: string): ExportDocumentSide {
@@ -275,6 +383,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     authRequest.sessionToken = token
     authRequest.currentUser = repository.getUserBySessionToken(token)
     authRequest.permissionDebug = null
+    authRequest.platformAccess = null
     next()
   })
 
@@ -327,6 +436,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         ...user,
         ...(access.roleLabel ? { roleLabel: access.roleLabel } : {}),
       }
+      authRequest.platformAccess = { isPlatformAdmin: access.isPlatformAdmin === true }
       authRequest.permissionDebug = access.permissionDebug ?? null
       next()
     } catch (error) {
@@ -367,7 +477,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       path: sessionCookiePath,
       maxAge: 1000 * 60 * 60 * 24 * 30,
     })
-    response.json({ user })
+    response.json({ user: withModulePermissions(repository, user) })
   })
 
   app.post('/api/auth/bridge-login', (request, response) => {
@@ -455,6 +565,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     const etag = createBootstrapEtag({
       userId: authenticatedUser.id,
       roleLabel: authRequest.currentUser?.roleLabel ?? '',
+      lockedPermissions: false,
       dataVersion: repository.getDataVersion(),
     })
 
@@ -470,11 +581,9 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
 
   app.put('/api/account/signature', (request, response) => {
     const authRequest = request as AuthenticatedRequest
-    const user = requireUser(authRequest)
-
-    if (user.role === 'guest') {
-      throw new HttpError(403, '游客账号不能修改签名')
-    }
+    const user = requirePermissions(repository, authRequest, ['formdesk.page.accounts', 'formdesk.account.signature.write'], {
+      mutable: true,
+    })
 
     const payload = isPlainObject(request.body) ? request.body : {}
     const signatureImage = payload.signatureImage
@@ -497,76 +606,141 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   })
 
   app.get('/api/customer-assignments', (request, response) => {
-    requireAdminUser(request as AuthenticatedRequest)
+    requirePermissions(
+      repository,
+      request as AuthenticatedRequest,
+      ['formdesk.page.customers', 'formdesk.customerAssignments.manage'],
+      { mutable: true },
+    )
     response.json(repository.listCustomerAssignments())
   })
 
   app.put('/api/customer-assignments/:customerId', (request, response) => {
-    requireAdminUser(request as AuthenticatedRequest)
+    requirePermissions(
+      repository,
+      request as AuthenticatedRequest,
+      ['formdesk.page.customers', 'formdesk.customerAssignments.manage'],
+      { mutable: true },
+    )
     const payload = isPlainObject(request.body) ? request.body : {}
 
     response.json(repository.setCustomerAssignedUsers(request.params.customerId, userIdsValue(payload.userIds)))
   })
 
   app.get('/api/master-data/:resource', (request, response) => {
-    const currentUser = effectiveUser(request as AuthenticatedRequest)
+    const authRequest = request as AuthenticatedRequest
+    const resource = extractResource(request.params.resource)
+    const currentUser = requirePermissions(
+      repository,
+      authRequest,
+      [masterDataPermissionKeys[resource].page, masterDataPermissionKeys[resource].read],
+    )
 
-    response.json(repository.listRecords(extractResource(request.params.resource), currentUser))
+    response.json(repository.listRecords(resource, repositoryUserForRequest(currentUser)))
   })
 
   app.post('/api/master-data/:resource', (request, response) => {
-    const currentUser = requireMutableEffectiveUser(request as AuthenticatedRequest)
+    const authRequest = request as AuthenticatedRequest
     const resource = extractResource(request.params.resource)
+    const currentUser = requirePermissions(
+      repository,
+      authRequest,
+      [masterDataPermissionKeys[resource].page, masterDataPermissionKeys[resource].write],
+      { mutable: true },
+    )
     const payload = request.body as CreateRecordInputMap[typeof resource]
 
-    response.status(201).json(repository.createRecord(resource, payload, currentUser))
+    response.status(201).json(repository.createRecord(resource, payload, repositoryUserForRequest(currentUser)))
   })
 
   app.put('/api/master-data/:resource/:id', (request, response) => {
-    const currentUser = requireMutableEffectiveUser(request as AuthenticatedRequest)
+    const authRequest = request as AuthenticatedRequest
     const resource = extractResource(request.params.resource)
+    const currentUser = requirePermissions(
+      repository,
+      authRequest,
+      [masterDataPermissionKeys[resource].page, masterDataPermissionKeys[resource].write],
+      { mutable: true },
+    )
     const payload = request.body as UpdateRecordInputMap[typeof resource]
 
-    response.json(repository.updateRecord(resource, request.params.id, payload, currentUser))
+    response.json(
+      repository.updateRecord(resource, request.params.id, payload, repositoryUserForRequest(currentUser)),
+    )
   })
 
   app.delete('/api/master-data/:resource/:id', (request, response) => {
-    const currentUser = requireMutableEffectiveUser(request as AuthenticatedRequest)
+    const authRequest = request as AuthenticatedRequest
+    const resource = extractResource(request.params.resource)
+    const currentUser = requirePermissions(
+      repository,
+      authRequest,
+      [masterDataPermissionKeys[resource].page, masterDataPermissionKeys[resource].write],
+      { mutable: true },
+    )
 
-    repository.deleteRecord(extractResource(request.params.resource), request.params.id, currentUser)
+    repository.deleteRecord(resource, request.params.id, repositoryUserForRequest(currentUser))
     response.status(204).send()
   })
 
   app.post('/api/signing-presets', (request, response) => {
-    const currentUser = requireMutableEffectiveUser(request as AuthenticatedRequest)
+    const authRequest = request as AuthenticatedRequest
+    const currentUser = requirePermissions(
+      repository,
+      authRequest,
+      ['formdesk.page.signingPresets', 'formdesk.signingPresets.write'],
+      { mutable: true },
+    )
 
-    response.status(201).json(repository.createSigningPreset(request.body as SigningPresetInput, currentUser))
+    response.status(201).json(
+      repository.createSigningPreset(request.body as SigningPresetInput, repositoryUserForRequest(currentUser)),
+    )
   })
 
   app.put('/api/signing-presets/:id', (request, response) => {
-    const currentUser = requireMutableEffectiveUser(request as AuthenticatedRequest)
+    const authRequest = request as AuthenticatedRequest
+    const currentUser = requirePermissions(
+      repository,
+      authRequest,
+      ['formdesk.page.signingPresets', 'formdesk.signingPresets.write'],
+      { mutable: true },
+    )
 
-    response.json(repository.updateSigningPreset(request.params.id, request.body as SigningPresetInput, currentUser))
+    response.json(
+      repository.updateSigningPreset(
+        request.params.id,
+        request.body as SigningPresetInput,
+        repositoryUserForRequest(currentUser),
+      ),
+    )
   })
 
   app.delete('/api/signing-presets/:id', (request, response) => {
-    const currentUser = requireMutableEffectiveUser(request as AuthenticatedRequest)
+    const authRequest = request as AuthenticatedRequest
+    const currentUser = requirePermissions(
+      repository,
+      authRequest,
+      ['formdesk.page.signingPresets', 'formdesk.signingPresets.write'],
+      { mutable: true },
+    )
 
-    repository.deleteSigningPreset(request.params.id, currentUser)
+    repository.deleteSigningPreset(request.params.id, repositoryUserForRequest(currentUser))
     response.status(204).send()
   })
 
   app.post('/api/document/resolve', (request, response) => {
-    const currentUser = effectiveUser(request as AuthenticatedRequest)
+    const authRequest = request as AuthenticatedRequest
+    const currentUser = requirePermissions(repository, authRequest, ['formdesk.page.draft', 'formdesk.document.resolve'])
+    const dataAccessUser = repositoryUserForRequest(currentUser)
     const payload = request.body as ExportDocumentInput
     const bootstrap = {
       currentUser,
-      masterData: repository.listMasterData(currentUser),
+      masterData: repository.listMasterData(dataAccessUser),
       documentDefaults: {
         operatorName: currentUser.name,
         operatorPhone: currentUser.phone,
       },
-      signingPresets: repository.listSigningPresets(currentUser),
+      signingPresets: repository.listSigningPresets(dataAccessUser),
     }
 
     response.json(
@@ -580,17 +754,24 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
 
   app.post('/api/document-export/pdf/:side', async (request, response, next) => {
     try {
-      const currentUser = requireMutableEffectiveUser(request as AuthenticatedRequest)
+      const authRequest = request as AuthenticatedRequest
+      const currentUser = requirePermissions(
+        repository,
+        authRequest,
+        ['formdesk.page.draft', 'formdesk.document.exportPdf'],
+        { mutable: true },
+      )
+      const dataAccessUser = repositoryUserForRequest(currentUser)
       const side = sideFromParam(request.params.side)
       const payload = request.body as ExportDocumentInput
       const bootstrap = {
         currentUser,
-        masterData: repository.listMasterData(currentUser),
+        masterData: repository.listMasterData(dataAccessUser),
         documentDefaults: {
           operatorName: currentUser.name,
           operatorPhone: currentUser.phone,
         },
-        signingPresets: repository.listSigningPresets(currentUser),
+        signingPresets: repository.listSigningPresets(dataAccessUser),
       }
       const resolved = resolveDocument(
         bootstrap,

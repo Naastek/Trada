@@ -1,0 +1,359 @@
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+
+import request from 'supertest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+
+import { createApp } from './createApp.js'
+import { createRepository, type Repository } from './repository.js'
+
+const INTERNAL_TOKEN = 'internal-secret'
+
+describe('Seal PassAuth business permissions', () => {
+  let runtimeDir = ''
+  let sqlitePath = ''
+  let repository: Repository
+
+  beforeEach(async () => {
+    runtimeDir = await mkdtemp(join(tmpdir(), 'seal-permissions-'))
+    sqlitePath = join(runtimeDir, 'seal.sqlite')
+    repository = createRepository({
+      sqlitePath,
+      storageDir: join(runtimeDir, 'files'),
+    })
+    repository.provisionPlatformUserProfile('auth-user-1', {
+      username: 'operator',
+      displayName: 'Operator',
+    })
+  })
+
+  afterEach(async () => {
+    repository.close()
+    await rm(runtimeDir, { force: true, recursive: true })
+  })
+
+  function appWithOperator() {
+    return createApp(repository, {
+      authOverride: { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' },
+      internalPlatformToken: INTERNAL_TOKEN,
+    })
+  }
+
+  it('returns the Seal permission catalog and resolves role defaults plus allow/deny overrides', async () => {
+    const app = appWithOperator()
+
+    const initial = await request(app)
+      .get('/internal/platform/users/auth-user-1/permissions')
+      .set('X-Trada-Internal-Token', INTERNAL_TOKEN)
+      .expect(200)
+
+    expect(initial.body.permissionCatalog).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ key: 'page.workbench', label: '工作台', group: '页面' }),
+        expect.objectContaining({ key: 'page.drafts', label: '草稿箱', group: '页面' }),
+        expect.objectContaining({ key: 'page.archive', label: '用印记录', group: '页面' }),
+        expect.objectContaining({ key: 'page.assets', label: '印章库', group: '页面' }),
+        expect.objectContaining({ key: 'case.search', label: '搜索用印记录', group: '用印记录' }),
+        expect.objectContaining({ key: 'asset.signature.manage', label: '个人签名维护', group: '签名库' }),
+        expect.objectContaining({ key: 'asset.stamp.manage', label: '公共印章维护', group: '印章库' }),
+        expect.objectContaining({ key: 'audit.read', label: '查看审计日志', group: '审计' }),
+      ]),
+    )
+    expect(initial.body.role).toBe('operator')
+    expect(initial.body.locked).toBe(false)
+    expect(initial.body.effectivePermissions).toEqual(expect.arrayContaining(['case.create', 'case.finalize']))
+    expect(initial.body.effectivePermissions).not.toContain('asset.stamp.manage')
+
+    const updated = await request(app)
+      .put('/internal/platform/users/auth-user-1/permission-overrides')
+      .set('X-Trada-Internal-Token', INTERNAL_TOKEN)
+      .send({
+        overrides: [
+          { key: 'case.finalize', effect: 'deny' },
+          { key: 'asset.stamp.manage', effect: 'allow' },
+        ],
+        actorAuthUserId: 'auth-admin',
+        actorUsername: 'admin',
+        actorDisplayName: '平台管理员',
+      })
+      .expect(200)
+
+    expect(updated.body.overrides).toEqual([
+      { key: 'asset.stamp.manage', effect: 'allow' },
+      { key: 'case.finalize', effect: 'deny' },
+    ])
+    expect(updated.body.effectivePermissions).toEqual(expect.arrayContaining(['asset.stamp.manage']))
+    expect(updated.body.effectivePermissions).not.toContain('case.finalize')
+    expect(repository.listAuditLogs()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          action: 'platform_permission_overrides_updated',
+          actorAuthUserId: 'auth-admin',
+          detail: expect.objectContaining({
+            targetAuthUserId: 'auth-user-1',
+            nextOverrides: [
+              { key: 'asset.stamp.manage', effect: 'allow' },
+              { key: 'case.finalize', effect: 'deny' },
+            ],
+          }),
+        }),
+      ]),
+    )
+  })
+
+  it('exposes the PassAuth business-permissions endpoint with the permission state', async () => {
+    const app = appWithOperator()
+
+    const response = await request(app)
+      .get('/internal/platform/users/auth-user-1/business-permissions')
+      .set('X-Trada-Internal-Token', INTERNAL_TOKEN)
+      .expect(200)
+
+    expect(response.body.profile).toMatchObject({
+      authUserId: 'auth-user-1',
+      username: 'operator',
+      displayName: 'Operator',
+    })
+    expect(response.body.permissionCatalog).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ key: 'page.workbench', label: '工作台', group: '页面' }),
+      ]),
+    )
+    expect(response.body.role).toBe('operator')
+    expect(response.body.locked).toBe(false)
+    expect(response.body.note).toBe('Seal 的用印权限、印章库、签名库和审计记录由 Seal 模块独立管理。')
+  })
+
+  it('ignores platform administrator markers when resolving Seal-local permissions', async () => {
+    const app = appWithOperator()
+
+    const response = await request(app)
+      .get('/internal/platform/users/auth-user-1/permissions')
+      .query({ isPlatformAdmin: 'true' })
+      .set('X-Trada-Internal-Token', INTERNAL_TOKEN)
+      .expect(200)
+
+    expect(response.body.locked).toBe(false)
+    expect(response.body.role).toBe('operator')
+    expect(response.body.effectivePermissions).toContain('case.create')
+    expect(response.body.effectivePermissions).not.toContain('asset.stamp.manage')
+
+    const roleResponse = await request(app)
+      .put('/internal/platform/users/auth-user-1/role')
+      .set('X-Trada-Internal-Token', INTERNAL_TOKEN)
+      .send({
+        role: 'viewer',
+        targetIsPlatformAdmin: true,
+        actorAuthUserId: 'auth-admin',
+      })
+      .expect(200)
+    expect(roleResponse.body.role).toBe('viewer')
+
+    const overrideResponse = await request(app)
+      .put('/internal/platform/users/auth-user-1/permission-overrides')
+      .set('X-Trada-Internal-Token', INTERNAL_TOKEN)
+      .send({
+        overrides: [{ key: 'case.finalize', effect: 'deny' }],
+        targetIsPlatformAdmin: true,
+        actorAuthUserId: 'auth-admin',
+      })
+      .expect(200)
+    expect(overrideResponse.body.overrides).toEqual([{ key: 'case.finalize', effect: 'deny' }])
+
+    const unlocked = await request(app)
+      .get('/internal/platform/users/auth-user-1/permissions')
+      .set('X-Trada-Internal-Token', INTERNAL_TOKEN)
+      .expect(200)
+    expect(unlocked.body.role).toBe('viewer')
+    expect(unlocked.body.locked).toBe(false)
+    expect(unlocked.body.overrides).toEqual([{ key: 'case.finalize', effect: 'deny' }])
+  })
+
+  it('updates the local Seal role through the PassAuth-facing setter and audits the change', async () => {
+    const app = appWithOperator()
+
+    const response = await request(app)
+      .put('/internal/platform/users/auth-user-1/role')
+      .set('X-Trada-Internal-Token', INTERNAL_TOKEN)
+      .send({
+        role: 'viewer',
+        password: 'do-not-log',
+        actorAuthUserId: 'auth-admin',
+        actorUsername: 'admin',
+        actorDisplayName: '平台管理员',
+      })
+      .expect(200)
+
+    expect(response.body.role).toBe('viewer')
+    expect(response.body.effectivePermissions).toEqual(expect.arrayContaining(['page.archive', 'case.download_pdf']))
+    expect(response.body.effectivePermissions).not.toContain('case.create')
+    const roleAudit = repository.listAuditLogs().find((log) => log.action === 'platform_role_updated')
+    expect(roleAudit).toEqual(
+      expect.objectContaining({
+        actorAuthUserId: 'auth-admin',
+        detail: expect.objectContaining({
+          previousRole: 'operator',
+          nextRole: 'viewer',
+          targetAuthUserId: 'auth-user-1',
+        }),
+      }),
+    )
+    expect(JSON.stringify(roleAudit?.detail)).not.toContain('do-not-log')
+  })
+
+  it('enforces effective permissions on Seal API routes', async () => {
+    const app = appWithOperator()
+
+    await request(app)
+      .put('/internal/platform/users/auth-user-1/role')
+      .set('X-Trada-Internal-Token', INTERNAL_TOKEN)
+      .send({
+        role: 'viewer',
+        actorAuthUserId: 'auth-admin',
+      })
+      .expect(200)
+
+    await request(app)
+      .post('/api/cases')
+      .send({ title: '客户采购合同', sealReason: '客户合同审批完成后盖章' })
+      .expect(403, { message: 'Seal 权限不足：新建用印' })
+  })
+
+  it('requires the search permission only when the cases endpoint is queried', async () => {
+    const app = appWithOperator()
+
+    await request(app)
+      .post('/api/cases')
+      .send({ title: '客户采购合同', sealReason: '客户合同审批完成后盖章' })
+      .expect(201)
+
+    await request(app)
+      .put('/internal/platform/users/auth-user-1/permission-overrides')
+      .set('X-Trada-Internal-Token', INTERNAL_TOKEN)
+      .send({
+        overrides: [{ key: 'case.search', effect: 'deny' }],
+        actorAuthUserId: 'auth-admin',
+      })
+      .expect(200)
+
+    await request(app)
+      .get('/api/cases')
+      .expect(200)
+
+    await request(app)
+      .get('/api/cases')
+      .query({ query: '客户' })
+      .expect(403, { message: 'Seal 权限不足：搜索用印记录' })
+  })
+
+  it('protects audit log reads with the effective audit permission', async () => {
+    const app = appWithOperator()
+
+    await request(app)
+      .post('/api/cases')
+      .send({ title: '客户采购合同', sealReason: '客户合同审批完成后盖章' })
+      .expect(201)
+
+    await request(app)
+      .get('/api/audit-logs')
+      .expect(403, { message: 'Seal 权限不足：查看审计日志' })
+
+    const updated = await request(app)
+      .put('/internal/platform/users/auth-user-1/permission-overrides')
+      .set('X-Trada-Internal-Token', INTERNAL_TOKEN)
+      .send({
+        overrides: [{ key: 'audit.read', effect: 'allow' }],
+        actorAuthUserId: 'auth-admin',
+      })
+      .expect(200)
+    expect(updated.body.effectivePermissions).toContain('audit.read')
+
+    const auditLogs = await request(app)
+      .get('/api/audit-logs')
+      .expect(200)
+
+    expect(auditLogs.body.auditLogs).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ action: 'case_created', actorAuthUserId: 'auth-user-1' }),
+        expect.objectContaining({ action: 'platform_permission_overrides_updated', actorAuthUserId: 'auth-admin' }),
+      ]),
+    )
+  })
+
+  it('rejects inactive local profiles through the existing PassAuth bridge', async () => {
+    const db = new DatabaseSync(sqlitePath)
+    db.prepare("update seal_profiles set status = 'inactive' where auth_user_id = ?").run('auth-user-1')
+    db.close()
+
+    const app = createApp(repository, {
+      internalPlatformToken: INTERNAL_TOKEN,
+      platformAuthMode: 'required',
+      verifyPlatformAccess: async () => ({
+        accountId: 'auth-user-1',
+        username: 'operator',
+        displayName: 'Operator',
+        isPlatformAdmin: false,
+        moduleKey: 'seal',
+      }),
+    })
+
+    await request(app)
+      .get('/api/bootstrap')
+      .set('Cookie', 'passauth_session=session-token')
+      .expect(403, { message: 'Seal 本地账号不存在或已停用' })
+  })
+
+  it('keeps role and overrides intact when schema initialization and profile provisioning re-run', async () => {
+    let app = appWithOperator()
+    await request(app)
+      .put('/internal/platform/users/auth-user-1/role')
+      .set('X-Trada-Internal-Token', INTERNAL_TOKEN)
+      .send({
+        role: 'viewer',
+        actorAuthUserId: 'auth-admin',
+      })
+      .expect(200)
+    await request(app)
+      .put('/internal/platform/users/auth-user-1/permission-overrides')
+      .set('X-Trada-Internal-Token', INTERNAL_TOKEN)
+      .send({
+        overrides: [
+          { key: 'case.create', effect: 'allow' },
+          { key: 'case.download_pdf', effect: 'deny' },
+        ],
+        actorAuthUserId: 'auth-admin',
+      })
+      .expect(200)
+
+    repository.close()
+    repository = createRepository({
+      sqlitePath,
+      storageDir: join(runtimeDir, 'files'),
+    })
+    repository.provisionPlatformUserProfile('auth-user-1', {
+      username: 'operator-renamed',
+      displayName: 'Operator Renamed',
+    })
+    app = appWithOperator()
+
+    const response = await request(app)
+      .get('/internal/platform/users/auth-user-1/permissions')
+      .set('X-Trada-Internal-Token', INTERNAL_TOKEN)
+      .expect(200)
+
+    expect(response.body.profile).toEqual(expect.objectContaining({
+      authUserId: 'auth-user-1',
+      username: 'operator-renamed',
+      displayName: 'Operator Renamed',
+      role: 'viewer',
+    }))
+    expect(response.body.overrides).toEqual([
+      { key: 'case.create', effect: 'allow' },
+      { key: 'case.download_pdf', effect: 'deny' },
+    ])
+    expect(response.body.effectivePermissions).toContain('case.create')
+    expect(response.body.effectivePermissions).not.toContain('case.download_pdf')
+  })
+})

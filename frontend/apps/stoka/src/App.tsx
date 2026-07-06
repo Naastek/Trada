@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type
 import { LogOut } from 'lucide-react'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { User, ThemeMode } from './types'
-import { navGroups, defaultActiveViewForRole, APP_SWITCH_OPTIONS, canAccessNavItem, canAccessView, readStoredActiveView, writeStoredActiveView, readStoredTheme, writeStoredTheme } from './navigation'
+import { navGroups, defaultActiveViewForUser, APP_SWITCH_OPTIONS, canAccessNavItem, canAccessView, hasStokaPermission, readStoredActiveView, writeStoredActiveView, readStoredTheme, writeStoredTheme } from './navigation'
 import { requestErrorStatus, requestErrorMessage, requestJson, revokePassAuthSession } from './api/client'
 import { useAppData } from './hooks/useAppData'
 import { useSessionGuard } from './hooks/useSessionGuard'
@@ -94,15 +94,15 @@ function permissionDebugAccountLabel(account: { displayName: string; username: s
   return account.displayName.trim() || account.username
 }
 
-function canRenderActiveView(viewId: string, role: string) {
-  if (canAccessView(viewId, role)) return true
+function canRenderActiveView(viewId: string, user: User) {
+  if (canAccessView(viewId, user)) return true
   if (!INTERNAL_DRILLDOWN_VIEWS.has(viewId)) return false
 
-  return canAccessView('full_matrix', role)
+  return canAccessView('full_matrix', user)
 }
 
-function canWriteInventory(role: string) {
-  return INVENTORY_WRITE_ROLES.has(role)
+function canWriteInventory(user: User) {
+  return hasStokaPermission(user, 'entry.inventory.write', [...INVENTORY_WRITE_ROLES])
 }
 
 function removePassAuthDebugQuery() {
@@ -203,10 +203,10 @@ function StokaWorkspace({
       navGroups
         .map((group) => ({
           ...group,
-          items: group.items.filter((item) => canAccessNavItem(item, user.role)),
+          items: group.items.filter((item) => canAccessNavItem(item, user)),
         }))
         .filter((group) => group.items.length > 0),
-    [user.role],
+    [user],
   )
   const activeViewLabel = useMemo(
     () => {
@@ -216,7 +216,7 @@ function StokaWorkspace({
     [activeView, visibleNavGroups],
   )
   const activeNavView = activeView === 'sku_trend' ? 'full_matrix' : activeView
-  const canOpenInventoryTimeline = canAccessView('full_matrix', user.role)
+  const canOpenInventoryTimeline = canAccessView('full_matrix', user)
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -228,8 +228,8 @@ function StokaWorkspace({
   }, [sidebarCollapsed])
 
   useEffect(() => {
-    if (!canRenderActiveView(activeView, user.role)) {
-      setActiveView(defaultActiveViewForRole(user.role))
+    if (!canRenderActiveView(activeView, user)) {
+      setActiveView(defaultActiveViewForUser(user))
       return
     }
     writeStoredActiveView(user, activeView)
@@ -467,8 +467,8 @@ function StokaWorkspace({
             onThemeChange={setTheme}
             sidebarCollapsed={sidebarCollapsed}
             onSidebarCollapsedChange={setSidebarCollapsed}
-            canManageBackups={user.role === 'admin'}
-            canManageParameters={user.role === 'admin'}
+            canManageBackups={hasStokaPermission(user, 'system.backups.manage')}
+            canManageParameters={hasStokaPermission(user, 'system.parameters.manage')}
           />
         )
       case 'demands':
@@ -476,7 +476,7 @@ function StokaWorkspace({
       case 'outbound_registration':
         return <OutboundRegistrationPage data={data} reload={reload} user={user} planModel={planModel} />
       case 'inventory':
-        return <InventoryPage data={data} reload={reload} canEdit={user.role !== 'key_account'} />
+        return <InventoryPage data={data} reload={reload} canEdit={canWriteInventory(user)} />
       case 'sku_trend':
         return (
           <InventoryTimelinePage
@@ -492,8 +492,8 @@ function StokaWorkspace({
             data={data}
             reload={reload}
             initialContext={analysisContext}
-            canEdit={user.role !== 'key_account'}
-            canEnterInventory={canWriteInventory(user.role)}
+            canEdit={hasStokaPermission(user, 'entry.shipments.write', ['admin', 'sales_assistant', 'upstream_singapore'])}
+            canEnterInventory={canWriteInventory(user)}
           />
         )
       case 'master':

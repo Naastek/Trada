@@ -15,15 +15,25 @@ import {
   resetAccountPassword,
   setAccountProfile,
   setFormDeskCustomerPermissions,
+  setFormDeskPagePermissions,
+  setFormDeskRole,
   setAccountStatus,
   setModuleGrant,
   setPlatformRoleLabel,
   setStokaBusinessRole,
+  setStokaCustomerScope,
   setStokaDefaultManagedCustomers,
+  setStokaPagePermissions,
+  setSealPagePermissions,
+  setSealRole,
+  type AppPagePermissionState,
+  type BusinessPermissionCatalogItem,
+  type BusinessPermissionOverride,
   type AccountStatus,
   type AccountType,
   type AccountWithGrants,
   type BusinessPermissions,
+  type FormDeskRole,
   type FormDeskBusinessPermissions,
   type LoginRecord,
   type ModuleAccessStatus,
@@ -56,6 +66,18 @@ const STOKA_ROLE_OPTIONS: Array<{ value: StokaRole; label: string }> = [
   { value: 'upstream_china', label: '库存更新员' },
   { value: 'upstream_singapore', label: '船期计划员' },
   { value: 'dashboard_viewer', label: '总览看板' },
+]
+
+const FORMDESK_ROLE_OPTIONS: Array<{ value: FormDeskRole; label: string; description: string }> = [
+  { value: 'admin', label: '管理员', description: '可管理制单台资料、客户权限和单据流程' },
+  { value: 'user', label: '制单员', description: '按客户权限处理制单、资料和导出' },
+  { value: 'guest', label: '访客', description: '只保留受限查看能力' },
+]
+
+const SEAL_ROLE_OPTIONS: Array<{ value: string; label: string; description: string }> = [
+  { value: 'admin', label: '管理员', description: '可维护用印资料和公共资产' },
+  { value: 'operator', label: '用印员', description: '可处理日常用印和归档流程' },
+  { value: 'viewer', label: '查阅员', description: '只保留用印记录查阅能力' },
 ]
 
 const MODULE_LABELS: Record<ModuleKey, string> = {
@@ -119,6 +141,27 @@ function stokaLocalStatusLabel(status: StokaLocalStatus) {
 
 function stokaRoleLabel(role: StokaRole) {
   return STOKA_ROLE_OPTIONS.find((option) => option.value === role)?.label ?? role
+}
+
+function formDeskRoleLabel(role: FormDeskRole | string | undefined) {
+  return FORMDESK_ROLE_OPTIONS.find((option) => option.value === role)?.label ?? role ?? '未返回'
+}
+
+function formDeskRoleDescription(role: FormDeskRole | string | undefined) {
+  return FORMDESK_ROLE_OPTIONS.find((option) => option.value === role)?.description ?? '模块未返回这个角色的说明'
+}
+
+function sealRoleLabel(role: string | undefined) {
+  return SEAL_ROLE_OPTIONS.find((option) => option.value === role)?.label ?? role ?? '未返回'
+}
+
+function sealRoleDescription(role: string | undefined) {
+  return SEAL_ROLE_OPTIONS.find((option) => option.value === role)?.description ?? '模块未返回这个角色的说明'
+}
+
+function stokaRoleDescription(role: StokaRole | undefined) {
+  const label = role ? stokaRoleLabel(role) : '未返回'
+  return `${label}：权限由 Stoka 角色默认值叠加用户级 override 得出`
 }
 
 function accountMatchesModule(account: AccountWithGrants, moduleFilter: ModuleFilter) {
@@ -205,6 +248,100 @@ function sameStringSet(left: string[], right: string[]) {
   const normalizedRight = [...right].sort()
 
   return normalizedLeft.every((value, index) => value === normalizedRight[index])
+}
+
+function emptyPermissionOverride(): BusinessPermissionOverride {
+  return { allow: [], deny: [] }
+}
+
+function normalizeOverride(overrides: BusinessPermissionOverride | null | undefined): BusinessPermissionOverride {
+  return {
+    allow: [...new Set(overrides?.allow ?? [])],
+    deny: [...new Set(overrides?.deny ?? [])],
+  }
+}
+
+function samePermissionOverride(left: BusinessPermissionOverride, right: BusinessPermissionOverride) {
+  return sameStringSet(left.allow, right.allow) && sameStringSet(left.deny, right.deny)
+}
+
+function orderedPermissionItems(
+  catalog: BusinessPermissionCatalogItem[],
+  keys: string[],
+): BusinessPermissionCatalogItem[] {
+  const keySet = new Set(keys)
+  const fromCatalog = catalog.filter((item) => keySet.has(item.key))
+  const catalogKeys = new Set(fromCatalog.map((item) => item.key))
+  const missingItems = keys
+    .filter((key) => !catalogKeys.has(key))
+    .map((key) => ({ key, label: key, group: '其它' }))
+
+  return [...fromCatalog, ...missingItems]
+}
+
+function effectivePermissionKeys(
+  pagePermissions: AppPagePermissionState | null | undefined,
+  overrides: BusinessPermissionOverride,
+) {
+  if (!pagePermissions) return []
+  if (pagePermissions.locked) return pagePermissions.effectivePermissionKeys
+
+  const denyKeys = new Set(overrides.deny)
+  const effective = new Set(pagePermissions.roleDefaultPermissionKeys)
+
+  for (const key of overrides.allow) {
+    effective.add(key)
+  }
+
+  for (const key of denyKeys) {
+    effective.delete(key)
+  }
+
+  return orderedPermissionItems(pagePermissions.catalog, [...effective]).map((item) => item.key)
+}
+
+function pagePermissionEffectiveLabels(
+  pagePermissions: AppPagePermissionState | null | undefined,
+  overrides: BusinessPermissionOverride,
+) {
+  if (!pagePermissions) return '未返回'
+
+  const labels = orderedPermissionItems(
+    pagePermissions.catalog,
+    effectivePermissionKeys(pagePermissions, overrides),
+  ).map((item) => item.label)
+
+  return labels.length > 0 ? labels.join('、') : '无'
+}
+
+function pagePermissionGroupEntries(catalog: BusinessPermissionCatalogItem[]) {
+  const groups = new Map<string, BusinessPermissionCatalogItem[]>()
+
+  for (const item of catalog) {
+    const group = item.group || '未分组'
+    groups.set(group, [...(groups.get(group) ?? []), item])
+  }
+
+  return [...groups.entries()]
+}
+
+function updateOverrideValue(
+  currentOverride: BusinessPermissionOverride,
+  key: string,
+  effect: keyof BusinessPermissionOverride,
+  enabled: boolean,
+) {
+  const next = normalizeOverride(currentOverride)
+  const oppositeEffect: keyof BusinessPermissionOverride = effect === 'allow' ? 'deny' : 'allow'
+
+  next[effect] = enabled
+    ? [...new Set([...next[effect], key])]
+    : next[effect].filter((currentKey) => currentKey !== key)
+  if (enabled) {
+    next[oppositeEffect] = next[oppositeEffect].filter((currentKey) => currentKey !== key)
+  }
+
+  return next
 }
 
 function mergeGrant(account: AccountWithGrants, grant: ModuleGrant): AccountWithGrants {
@@ -687,7 +824,8 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
       className="manager-screen"
       title="权限管理"
       eyebrow="PassAuth"
-      description={`当前登录：${accountDisplayName(currentAccount)}（${currentAccount.username}）。统一管理账号状态、模块访问和业务权限入口。`}
+      description={`当前登录：${accountDisplayName(currentAccount)}（${currentAccount.username}）。管理账号状态、模块访问和业务权限入口。`}
+      showTitle
       action={(
         <div className="admin-header-actions">
           <Button icon={<ServerCog aria-hidden="true" size={15} />} onClick={() => setShowDiagnostics(true)}>
@@ -715,13 +853,6 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
     >
 
       <ToastMessage value={createMessage} />
-
-      {showDiagnostics ? (
-        <>
-          <SystemConnectionsPanel />
-          <LoginRecordsPanel />
-        </>
-      ) : null}
 
       <section className="filters-bar" aria-label="账号筛选">
         <label className="search-field">
@@ -792,6 +923,13 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
           }}
         />
       </div>
+
+      {showDiagnostics ? (
+        <div className="diagnostics-stack" aria-label="权限管理诊断">
+          <SystemConnectionsPanel />
+          <LoginRecordsPanel />
+        </div>
+      ) : null}
 
       {roleLabelManagerOpen ? (
         <RoleLabelManagerDialog
@@ -1399,10 +1537,10 @@ function AccountDetailPanel({
         </div>
 
         <div className="account-dialog-body">
-          <section className="detail-section account-overview-section" aria-labelledby="account-overview-title">
+          <section className="detail-section account-overview-section" aria-labelledby="account-summary-title">
             <div className="section-title-row">
               <ShieldCheck aria-hidden="true" size={16} />
-              <h3 id="account-overview-title">账号概览</h3>
+              <h3 id="account-summary-title">账号摘要</h3>
             </div>
             <dl className="field-list account-overview-list">
               <div>
@@ -1430,13 +1568,7 @@ function AccountDetailPanel({
                 </dd>
               </div>
             </dl>
-          </section>
 
-          <section className="detail-section" aria-labelledby="shared-settings-title">
-            <div className="section-title-row">
-              <ShieldCheck aria-hidden="true" size={16} />
-              <h3 id="shared-settings-title">共享账号与模块入口</h3>
-            </div>
             <div className="shared-profile-grid">
               <label>
                 显示名
@@ -1452,6 +1584,28 @@ function AccountDetailPanel({
                   <option value="platform_admin">平台管理员</option>
                 </select>
               </label>
+            </div>
+
+            {isCurrentAccount ? (
+              <p className="summary-copy">账号状态需要由另一位平台管理员处理。</p>
+            ) : (
+              <label className="status-edit-field">
+                账号状态
+                <select
+                  value={draftStatus}
+                  onChange={(event) => setDraftStatus(event.target.value as AccountStatus)}
+                >
+                  <option value="active">{accountStatusLabel('active')}</option>
+                  <option value="disabled">{accountStatusLabel('disabled')}</option>
+                </select>
+              </label>
+            )}
+          </section>
+
+          <section className="detail-section" aria-labelledby="module-access-settings-title">
+            <div className="section-title-row">
+              <ShieldCheck aria-hidden="true" size={16} />
+              <h3 id="module-access-settings-title">模块访问</h3>
             </div>
             <div className="grant-list">
               {MODULE_OPTIONS.map((module) => (
@@ -1501,21 +1655,6 @@ function AccountDetailPanel({
               ))}
             </div>
 
-            {isCurrentAccount ? (
-              <p className="summary-copy">账号状态需要由另一位平台管理员处理。</p>
-            ) : (
-              <label className="status-edit-field">
-                账号状态
-                <select
-                  value={draftStatus}
-                  onChange={(event) => setDraftStatus(event.target.value as AccountStatus)}
-                >
-                  <option value="active">{accountStatusLabel('active')}</option>
-                  <option value="disabled">{accountStatusLabel('disabled')}</option>
-                </select>
-              </label>
-            )}
-
             {requiresSharedConfirmation ? (
               <label className="shared-confirm-field">
                 输入 {activeAccount.username} 确认账号设置变更
@@ -1537,21 +1676,22 @@ function AccountDetailPanel({
           />
 
           {isCurrentAccount ? (
-            <section className="detail-section" aria-labelledby="self-admin-title">
+            <section className="detail-section danger-section" aria-labelledby="danger-actions-title">
               <div className="section-title-row">
                 <KeyRound aria-hidden="true" size={16} />
-                <h3 id="self-admin-title">当前管理员保护</h3>
+                <h3 id="danger-actions-title">危险操作</h3>
               </div>
               <p className="summary-copy">
                 当前登录管理员不能在这里修改自己的账号状态。请使用普通密码修改流程，或由另一位平台管理员处理账号状态变更。
               </p>
             </section>
           ) : (
-            <section className="detail-section" aria-labelledby="password-reset-title">
+            <section className="detail-section danger-section" aria-labelledby="danger-actions-title">
               <div className="section-title-row">
                 <KeyRound aria-hidden="true" size={16} />
-                <h3 id="password-reset-title">重置密码</h3>
+                <h3 id="danger-actions-title">危险操作</h3>
               </div>
+              <p className="summary-copy">重置密码会立即替换该账号的登录凭据。</p>
               {!resetOpen ? (
                 <Button onClick={() => setResetOpen(true)}>
                   重置密码
@@ -1584,7 +1724,7 @@ function AccountDetailPanel({
           )}
         </div>
 
-        <footer className="account-dialog-footer">
+        <footer className="account-dialog-footer account-dialog-footer--sticky">
           <Button onClick={onClose}>
             关闭
           </Button>
@@ -1608,6 +1748,106 @@ interface BusinessPermissionPanelProps {
   onStokaRoleSnapshot: (accountId: string, role: StokaRole | null, error?: string) => void
 }
 
+interface PagePermissionEditorProps {
+  moduleLabel: string
+  pagePermissions: AppPagePermissionState | null | undefined
+  overrideDraft: BusinessPermissionOverride
+  disabled?: boolean
+  locked?: boolean
+  onOverrideChange: (nextOverride: BusinessPermissionOverride) => void
+}
+
+function PagePermissionEditor({
+  moduleLabel,
+  pagePermissions,
+  overrideDraft,
+  disabled = false,
+  locked = false,
+  onOverrideChange,
+}: PagePermissionEditorProps) {
+  if (!pagePermissions) {
+    return <p className="summary-copy">模块暂未返回页面/功能权限目录。</p>
+  }
+
+  const normalizedDraft = normalizeOverride(overrideDraft)
+  const defaultKeys = new Set(pagePermissions.roleDefaultPermissionKeys)
+  const allowKeys = new Set(normalizedDraft.allow)
+  const denyKeys = new Set(normalizedDraft.deny)
+  const effectiveKeys = new Set(effectivePermissionKeys(pagePermissions, normalizedDraft))
+  const editorDisabled = disabled || locked || pagePermissions.locked
+
+  return (
+    <section className="page-permission-editor" aria-label={`${moduleLabel} 页面/功能权限`}>
+      {locked || pagePermissions.locked ? (
+        <p className="permission-lock-note">模块返回锁定权限，不可修改</p>
+      ) : null}
+      <div className="page-permission-role-summary">
+        <span>角色默认值：{pagePermissions.roleLabel}</span>
+        <strong>当前结果 {effectiveKeys.size}/{pagePermissions.catalog.length}</strong>
+      </div>
+      <div className="page-permission-groups">
+        {pagePermissionGroupEntries(pagePermissions.catalog).map(([group, items]) => (
+          <fieldset className="page-permission-group" aria-label={`${moduleLabel} ${group} 页面权限`} key={group}>
+            <legend>{group}</legend>
+            {items.map((item) => {
+              const isDefault = defaultKeys.has(item.key)
+              const isEffective = effectiveKeys.has(item.key)
+
+              return (
+                <div className="page-permission-row" key={item.key}>
+                  <div className="page-permission-main">
+                    <span>{item.label}</span>
+                    <small>{item.key}</small>
+                  </div>
+                  <span className={isDefault ? 'permission-state-chip permission-state-chip--default' : 'permission-state-chip'}>
+                    {isDefault ? '角色默认' : '默认关闭'}
+                  </span>
+                  <label className="permission-toggle">
+                    <input
+                      aria-label={`${item.label} 额外允许`}
+                      checked={allowKeys.has(item.key)}
+                      disabled={editorDisabled}
+                      type="checkbox"
+                      onChange={(event) =>
+                        onOverrideChange(updateOverrideValue(normalizedDraft, item.key, 'allow', event.currentTarget.checked))
+                      }
+                    />
+                    <span>额外允许</span>
+                  </label>
+                  <label className="permission-toggle">
+                    <input
+                      aria-label={`${item.label} 禁用`}
+                      checked={denyKeys.has(item.key)}
+                      disabled={editorDisabled}
+                      type="checkbox"
+                      onChange={(event) =>
+                        onOverrideChange(updateOverrideValue(normalizedDraft, item.key, 'deny', event.currentTarget.checked))
+                      }
+                    />
+                    <span>禁用</span>
+                  </label>
+                  <span className={isEffective ? 'permission-result permission-result--hit' : 'permission-result'}>
+                    {isEffective ? '命中' : '未命中'}
+                  </span>
+                </div>
+              )
+            })}
+          </fieldset>
+        ))}
+      </div>
+      <p className="page-permission-effective">有效权限：{pagePermissionEffectiveLabels(pagePermissions, normalizedDraft)}</p>
+    </section>
+  )
+}
+
+function InlineModuleMessage({ value }: { value: string }) {
+  if (!value) return null
+
+  const isError = /失败|错误|请输入|不可|failed|error/i.test(value)
+
+  return <p className={isError ? 'error-message' : 'success-message'}>{value}</p>
+}
+
 function BusinessPermissionPanel({
   account,
   onDirtyChange,
@@ -1619,29 +1859,91 @@ function BusinessPermissionPanel({
   const [moduleAccessMessage, setModuleAccessMessage] = useState('')
   const [selectedCustomerIds, setSelectedCustomerIds] = useState<string[]>([])
   const [savedCustomerIds, setSavedCustomerIds] = useState<string[]>([])
+  const [formDeskRole, setFormDeskRoleDraft] = useState<FormDeskRole>('user')
+  const [savedFormDeskRole, setSavedFormDeskRole] = useState<FormDeskRole>('user')
+  const [formDeskPageOverride, setFormDeskPageOverride] = useState<BusinessPermissionOverride>(() => emptyPermissionOverride())
+  const [savedFormDeskPageOverride, setSavedFormDeskPageOverride] = useState<BusinessPermissionOverride>(() => emptyPermissionOverride())
   const [formDeskConfirmation, setFormDeskConfirmation] = useState('')
   const [formDeskMessage, setFormDeskMessage] = useState('')
   const [stokaRole, setStokaRole] = useState<StokaRole>('planner')
   const [savedStokaRole, setSavedStokaRole] = useState<StokaRole>('planner')
   const [stokaStatus, setStokaStatus] = useState<StokaLocalStatus>('active')
   const [savedStokaStatus, setSavedStokaStatus] = useState<StokaLocalStatus>('active')
+  const [selectedStokaCustomerScopeIds, setSelectedStokaCustomerScopeIds] = useState<string[]>([])
+  const [savedStokaCustomerScopeIds, setSavedStokaCustomerScopeIds] = useState<string[]>([])
   const [selectedStokaDefaultManagedCustomerIds, setSelectedStokaDefaultManagedCustomerIds] = useState<string[]>([])
   const [savedStokaDefaultManagedCustomerIds, setSavedStokaDefaultManagedCustomerIds] = useState<string[]>([])
+  const [stokaPageOverride, setStokaPageOverride] = useState<BusinessPermissionOverride>(() => emptyPermissionOverride())
+  const [savedStokaPageOverride, setSavedStokaPageOverride] = useState<BusinessPermissionOverride>(() => emptyPermissionOverride())
   const [stokaConfirmation, setStokaConfirmation] = useState('')
   const [stokaMessage, setStokaMessage] = useState('')
+  const [sealRole, setSealRoleDraft] = useState('operator')
+  const [savedSealRole, setSavedSealRole] = useState('operator')
+  const [sealPageOverride, setSealPageOverride] = useState<BusinessPermissionOverride>(() => emptyPermissionOverride())
+  const [savedSealPageOverride, setSavedSealPageOverride] = useState<BusinessPermissionOverride>(() => emptyPermissionOverride())
+  const [sealConfirmation, setSealConfirmation] = useState('')
+  const [sealMessage, setSealMessage] = useState('')
   const [isLoading, setIsLoading] = useState(false)
   const [isSavingFormDesk, setIsSavingFormDesk] = useState(false)
   const [isSavingStoka, setIsSavingStoka] = useState(false)
+  const [isSavingSeal, setIsSavingSeal] = useState(false)
   const moduleGrantFingerprint = useMemo(
     () => account.grants.map((grant) => `${grant.moduleKey}:${grant.enabled}`).sort().join('|'),
     [account.grants],
   )
 
-  const refreshModuleAccessStatus = useCallback(async () => {
-    const response = await getModuleAccessStatus(account.id)
-    setModuleAccessStatus(response)
+  const applyPermissionSnapshot = useCallback((response: BusinessPermissions, accessStatusResponse: ModuleAccessStatusResponse) => {
+    setPermissions(response)
+    setModuleAccessStatus(accessStatusResponse)
+
+    const formdesk = moduleData<FormDeskBusinessPermissions>(response.formdesk)
+    const stoka = moduleData<StokaBusinessPermissions>(response.stoka)
+    const seal = moduleData<SealBusinessPermissions>(response.seal)
+
+    const nextCustomerIds = formdesk?.profile?.customerIds ?? []
+    const nextFormDeskRole = (formdesk?.pagePermissions?.role ?? formdesk?.profile?.role ?? 'user') as FormDeskRole
+    const nextFormDeskPageOverride = normalizeOverride(formdesk?.pagePermissions?.overrides)
+    const nextStokaRole = stoka?.profile?.role ?? 'planner'
+    const nextStokaStatus = stoka?.profile?.status === 'inactive' ? 'inactive' : 'active'
+    const nextStokaCustomerScopeIds = stoka?.customerScope?.customerIds ?? stoka?.profile?.customerScope?.customerIds ?? []
+    const nextStokaDefaultManagedCustomerIds = stoka?.profile?.defaultManagedCustomerIds ?? []
+    const nextStokaPageOverride = normalizeOverride(stoka?.pagePermissions?.overrides ?? stoka?.profile?.modulePermissions.overrides)
+    const nextSealRole = seal?.pagePermissions?.role ?? seal?.profile?.role ?? 'operator'
+    const nextSealPageOverride = normalizeOverride(seal?.pagePermissions?.overrides)
+
+    onStokaRoleSnapshot(account.id, stoka?.profile?.role ?? null, moduleErrorMessage(response.stoka) || 'Stoka 角色未初始化')
+
+    setSelectedCustomerIds(nextCustomerIds)
+    setSavedCustomerIds(nextCustomerIds)
+    setFormDeskRoleDraft(nextFormDeskRole)
+    setSavedFormDeskRole(nextFormDeskRole)
+    setFormDeskPageOverride(nextFormDeskPageOverride)
+    setSavedFormDeskPageOverride(nextFormDeskPageOverride)
+    setStokaRole(nextStokaRole)
+    setSavedStokaRole(nextStokaRole)
+    setStokaStatus(nextStokaStatus)
+    setSavedStokaStatus(nextStokaStatus)
+    setSelectedStokaCustomerScopeIds(nextStokaCustomerScopeIds)
+    setSavedStokaCustomerScopeIds(nextStokaCustomerScopeIds)
+    setSelectedStokaDefaultManagedCustomerIds(nextStokaDefaultManagedCustomerIds)
+    setSavedStokaDefaultManagedCustomerIds(nextStokaDefaultManagedCustomerIds)
+    setStokaPageOverride(nextStokaPageOverride)
+    setSavedStokaPageOverride(nextStokaPageOverride)
+    setSealRoleDraft(nextSealRole)
+    setSavedSealRole(nextSealRole)
+    setSealPageOverride(nextSealPageOverride)
+    setSavedSealPageOverride(nextSealPageOverride)
+  }, [account.id, onStokaRoleSnapshot])
+
+  const refreshPermissionSnapshot = useCallback(async () => {
+    const [response, accessStatusResponse] = await Promise.all([
+      getBusinessPermissions(account.id),
+      getModuleAccessStatus(account.id),
+    ])
+
+    applyPermissionSnapshot(response, accessStatusResponse)
     setModuleAccessMessage('')
-  }, [account.id])
+  }, [account.id, applyPermissionSnapshot])
 
   useEffect(() => {
     let isCurrent = true
@@ -1657,8 +1959,18 @@ function BusinessPermissionPanel({
       setFormDeskMessage('')
       setStokaConfirmation('')
       setStokaMessage('')
+      setSealConfirmation('')
+      setSealMessage('')
       setSelectedStokaDefaultManagedCustomerIds([])
       setSavedStokaDefaultManagedCustomerIds([])
+      setSelectedStokaCustomerScopeIds([])
+      setSavedStokaCustomerScopeIds([])
+      setFormDeskPageOverride(emptyPermissionOverride())
+      setSavedFormDeskPageOverride(emptyPermissionOverride())
+      setStokaPageOverride(emptyPermissionOverride())
+      setSavedStokaPageOverride(emptyPermissionOverride())
+      setSealPageOverride(emptyPermissionOverride())
+      setSavedSealPageOverride(emptyPermissionOverride())
 
       try {
         const [response, accessStatusResponse] = await Promise.all([
@@ -1668,24 +1980,7 @@ function BusinessPermissionPanel({
 
         if (!isCurrent) return
 
-        setPermissions(response)
-        setModuleAccessStatus(accessStatusResponse)
-        const formdesk = moduleData<FormDeskBusinessPermissions>(response.formdesk)
-        const stoka = moduleData<StokaBusinessPermissions>(response.stoka)
-        const nextCustomerIds = formdesk?.profile?.customerIds ?? []
-        const nextStokaRole = stoka?.profile?.role ?? 'planner'
-        const nextStokaStatus = stoka?.profile?.status === 'inactive' ? 'inactive' : 'active'
-        const nextStokaDefaultManagedCustomerIds = stoka?.profile?.defaultManagedCustomerIds ?? []
-        onStokaRoleSnapshot(account.id, stoka?.profile?.role ?? null, moduleErrorMessage(response.stoka) || 'Stoka 角色未初始化')
-
-        setSelectedCustomerIds(nextCustomerIds)
-        setSavedCustomerIds(nextCustomerIds)
-        setStokaRole(nextStokaRole)
-        setSavedStokaRole(nextStokaRole)
-        setStokaStatus(nextStokaStatus)
-        setSavedStokaStatus(nextStokaStatus)
-        setSelectedStokaDefaultManagedCustomerIds(nextStokaDefaultManagedCustomerIds)
-        setSavedStokaDefaultManagedCustomerIds(nextStokaDefaultManagedCustomerIds)
+        applyPermissionSnapshot(response, accessStatusResponse)
       } catch (error) {
         if (!isCurrent) return
         const message = error instanceof Error ? error.message : '业务权限暂不可用'
@@ -1702,7 +1997,7 @@ function BusinessPermissionPanel({
     return () => {
       isCurrent = false
     }
-  }, [account.id, account.status, moduleGrantFingerprint, onStokaRoleSnapshot])
+  }, [account.id, account.status, applyPermissionSnapshot, moduleGrantFingerprint])
 
   function toggleCustomer(customerId: string, enabled: boolean) {
     setSelectedCustomerIds((currentIds) => {
@@ -1724,6 +2019,16 @@ function BusinessPermissionPanel({
     })
   }
 
+  function toggleStokaCustomerScope(customerId: string, enabled: boolean) {
+    setSelectedStokaCustomerScopeIds((currentIds) => {
+      if (enabled) {
+        return currentIds.includes(customerId) ? currentIds : [...currentIds, customerId]
+      }
+
+      return currentIds.filter((currentId) => currentId !== customerId)
+    })
+  }
+
   const saveFormDeskCustomerAccess = useCallback(async () => {
     if (formDeskConfirmation !== account.username) {
       setFormDeskMessage(`请输入 ${account.username} 确认`)
@@ -1734,35 +2039,58 @@ function BusinessPermissionPanel({
     setFormDeskMessage('')
 
     try {
-      const response = await setFormDeskCustomerPermissions(account.id, selectedCustomerIds, formDeskConfirmation)
-      setPermissions((currentPermissions) =>
-        currentPermissions
-          ? {
-              ...currentPermissions,
-              formdesk: {
-                ...currentPermissions.formdesk,
-                ok: true,
-                data: {
-                  ...(moduleData<FormDeskBusinessPermissions>(currentPermissions.formdesk) ?? { customers: [] }),
-                  profile: response.profile,
-                },
-              },
-            }
-          : currentPermissions,
-      )
-      setSelectedCustomerIds(response.profile.customerIds)
-      setSavedCustomerIds(response.profile.customerIds)
-      await refreshModuleAccessStatus()
+      const formdesk = moduleData<FormDeskBusinessPermissions>(permissions?.formdesk)
+      const pagePermissions = formdesk?.pagePermissions
+      const roleChanged = formDeskRole !== savedFormDeskRole
+      const customersChanged = !sameStringSet(selectedCustomerIds, savedCustomerIds)
+      const pagePermissionsChanged = Boolean(pagePermissions) && !samePermissionOverride(formDeskPageOverride, savedFormDeskPageOverride)
+
+      if (!roleChanged && !customersChanged && !pagePermissionsChanged) {
+        setFormDeskConfirmation('')
+        setFormDeskMessage('FormDesk 权限没有变化')
+        return true
+      }
+
+      if (roleChanged) {
+        await setFormDeskRole(account.id, formDeskRole, formDeskConfirmation)
+      }
+
+      if (customersChanged) {
+        await setFormDeskCustomerPermissions(account.id, selectedCustomerIds, formDeskConfirmation)
+      }
+
+      if (pagePermissionsChanged) {
+        await setFormDeskPagePermissions(
+          account.id,
+          formDeskPageOverride.allow,
+          formDeskPageOverride.deny,
+          formDeskConfirmation,
+        )
+      }
+
+      await refreshPermissionSnapshot()
       setFormDeskConfirmation('')
-      setFormDeskMessage('FormDesk 客户权限已保存')
+      setFormDeskMessage('FormDesk 权限已保存')
       return true
     } catch (error) {
-      setFormDeskMessage(error instanceof Error ? error.message : 'FormDesk 客户权限更新失败')
+      setFormDeskMessage(error instanceof Error ? error.message : 'FormDesk 权限更新失败')
       return false
     } finally {
       setIsSavingFormDesk(false)
     }
-  }, [account.id, account.username, formDeskConfirmation, refreshModuleAccessStatus, selectedCustomerIds])
+  }, [
+    account.id,
+    account.username,
+    formDeskConfirmation,
+    formDeskPageOverride,
+    formDeskRole,
+    permissions,
+    refreshPermissionSnapshot,
+    savedCustomerIds,
+    savedFormDeskPageOverride,
+    savedFormDeskRole,
+    selectedCustomerIds,
+  ])
 
   const saveStokaBusinessPermissions = useCallback(async () => {
     if (stokaConfirmation !== account.username) {
@@ -1774,57 +2102,48 @@ function BusinessPermissionPanel({
     setStokaMessage('')
 
     try {
-      let roleResponse: Awaited<ReturnType<typeof setStokaBusinessRole>> | null = null
-      let defaultManagedResponse: Awaited<ReturnType<typeof setStokaDefaultManagedCustomers>> | null = null
+      const stoka = moduleData<StokaBusinessPermissions>(permissions?.stoka)
+      const pagePermissions = stoka?.pagePermissions
+      const roleChanged = stokaRole !== savedStokaRole || stokaStatus !== savedStokaStatus
+      const customerScopeChanged = !sameStringSet(selectedStokaCustomerScopeIds, savedStokaCustomerScopeIds)
+      const defaultManagedChanged = !sameStringSet(
+        selectedStokaDefaultManagedCustomerIds,
+        savedStokaDefaultManagedCustomerIds,
+      )
+      const pagePermissionsChanged = Boolean(pagePermissions) && !samePermissionOverride(stokaPageOverride, savedStokaPageOverride)
 
-      if (stokaRole !== savedStokaRole || stokaStatus !== savedStokaStatus) {
-        roleResponse = await setStokaBusinessRole(account.id, stokaRole, stokaStatus, stokaConfirmation)
+      if (!roleChanged && !customerScopeChanged && !defaultManagedChanged && !pagePermissionsChanged) {
+        setStokaConfirmation('')
+        setStokaMessage('Stoka 权限没有变化')
+        return true
       }
 
-      if (!sameStringSet(selectedStokaDefaultManagedCustomerIds, savedStokaDefaultManagedCustomerIds)) {
-        defaultManagedResponse = await setStokaDefaultManagedCustomers(
+      if (roleChanged) {
+        await setStokaBusinessRole(account.id, stokaRole, stokaStatus, stokaConfirmation)
+      }
+
+      if (customerScopeChanged) {
+        await setStokaCustomerScope(account.id, selectedStokaCustomerScopeIds, stokaConfirmation)
+      }
+
+      if (defaultManagedChanged) {
+        await setStokaDefaultManagedCustomers(
           account.id,
           selectedStokaDefaultManagedCustomerIds,
           stokaConfirmation,
         )
       }
 
-      const nextProfile = defaultManagedResponse?.profile ?? roleResponse?.profile
-      const nextRolePermissions = roleResponse?.rolePermissions
-
-      if (!nextProfile) {
-        setStokaConfirmation('')
-        setStokaMessage('Stoka 权限没有变化')
-        return true
+      if (pagePermissionsChanged) {
+        await setStokaPagePermissions(
+          account.id,
+          stokaPageOverride.allow,
+          stokaPageOverride.deny,
+          stokaConfirmation,
+        )
       }
 
-      setPermissions((currentPermissions) =>
-        currentPermissions
-          ? {
-              ...currentPermissions,
-              stoka: {
-                ...currentPermissions.stoka,
-                ok: true,
-                data: {
-                  ...(moduleData<StokaBusinessPermissions>(currentPermissions.stoka) ?? { rolePermissions: [], customers: [] }),
-                  profile: nextProfile,
-                  rolePermissions:
-                    nextRolePermissions ??
-                    moduleData<StokaBusinessPermissions>(currentPermissions.stoka)?.rolePermissions ??
-                    [],
-                },
-              },
-          }
-        : currentPermissions,
-      )
-      setStokaRole(nextProfile.role)
-      setStokaStatus(nextProfile.status === 'inactive' ? 'inactive' : 'active')
-      setSavedStokaRole(nextProfile.role)
-      setSavedStokaStatus(nextProfile.status === 'inactive' ? 'inactive' : 'active')
-      setSelectedStokaDefaultManagedCustomerIds(nextProfile.defaultManagedCustomerIds ?? [])
-      setSavedStokaDefaultManagedCustomerIds(nextProfile.defaultManagedCustomerIds ?? [])
-      onStokaRoleSnapshot(account.id, nextProfile.role)
-      await refreshModuleAccessStatus()
+      await refreshPermissionSnapshot()
       setStokaConfirmation('')
       setStokaMessage('Stoka 权限已保存')
       return true
@@ -1837,15 +2156,75 @@ function BusinessPermissionPanel({
   }, [
     account.id,
     account.username,
-    refreshModuleAccessStatus,
+    permissions,
+    refreshPermissionSnapshot,
     savedStokaDefaultManagedCustomerIds,
+    savedStokaCustomerScopeIds,
+    savedStokaPageOverride,
     savedStokaRole,
     savedStokaStatus,
     selectedStokaDefaultManagedCustomerIds,
-    onStokaRoleSnapshot,
+    selectedStokaCustomerScopeIds,
+    stokaPageOverride,
     stokaConfirmation,
     stokaRole,
     stokaStatus,
+  ])
+
+  const saveSealBusinessPermissions = useCallback(async () => {
+    if (sealConfirmation !== account.username) {
+      setSealMessage(`请输入 ${account.username} 确认`)
+      return false
+    }
+
+    setIsSavingSeal(true)
+    setSealMessage('')
+
+    try {
+      const seal = moduleData<SealBusinessPermissions>(permissions?.seal)
+      const pagePermissions = seal?.pagePermissions
+      const roleChanged = sealRole !== savedSealRole
+      const pagePermissionsChanged = Boolean(pagePermissions) && !samePermissionOverride(sealPageOverride, savedSealPageOverride)
+
+      if (!roleChanged && !pagePermissionsChanged) {
+        setSealConfirmation('')
+        setSealMessage('Seal 权限没有变化')
+        return true
+      }
+
+      if (roleChanged) {
+        await setSealRole(account.id, sealRole, sealConfirmation)
+      }
+
+      if (pagePermissionsChanged) {
+        await setSealPagePermissions(
+          account.id,
+          sealPageOverride.allow,
+          sealPageOverride.deny,
+          sealConfirmation,
+        )
+      }
+
+      await refreshPermissionSnapshot()
+      setSealConfirmation('')
+      setSealMessage('Seal 权限已保存')
+      return true
+    } catch (error) {
+      setSealMessage(error instanceof Error ? error.message : 'Seal 权限更新失败')
+      return false
+    } finally {
+      setIsSavingSeal(false)
+    }
+  }, [
+    account.id,
+    account.username,
+    permissions,
+    refreshPermissionSnapshot,
+    savedSealPageOverride,
+    savedSealRole,
+    sealConfirmation,
+    sealPageOverride,
+    sealRole,
   ])
 
   const formDeskPermissions = moduleData<FormDeskBusinessPermissions>(permissions?.formdesk)
@@ -1854,12 +2233,30 @@ function BusinessPermissionPanel({
   const formDeskProfile = formDeskPermissions?.profile ?? null
   const stokaProfile = stokaPermissions?.profile ?? null
   const sealProfile = sealPermissions?.profile ?? null
+  const formDeskPagePermissions = formDeskPermissions?.pagePermissions ?? null
+  const stokaPagePermissions = stokaPermissions?.pagePermissions ?? null
+  const sealPagePermissions = sealPermissions?.pagePermissions ?? null
+  const stokaCustomerScope = stokaPermissions?.customerScope ?? stokaProfile?.customerScope ?? null
+  const formDeskLocked = formDeskPagePermissions?.locked === true
+  const stokaLocked = stokaPagePermissions?.locked === true || stokaCustomerScope?.locked === true
+  const sealLocked = sealPagePermissions?.locked === true
   const stokaRolePermissionDetails = rolePermissionDetails(stokaPermissions, stokaRole)
-  const formDeskDirty = Boolean(formDeskProfile) && !sameStringSet(selectedCustomerIds, savedCustomerIds)
-  const stokaDirty = Boolean(stokaProfile) && (
-    stokaRole !== savedStokaRole ||
-    stokaStatus !== savedStokaStatus ||
-    !sameStringSet(selectedStokaDefaultManagedCustomerIds, savedStokaDefaultManagedCustomerIds)
+  const formDeskDirty = !formDeskLocked && Boolean(formDeskProfile || formDeskPagePermissions) && (
+    (Boolean(formDeskProfile) && (formDeskRole !== savedFormDeskRole || !sameStringSet(selectedCustomerIds, savedCustomerIds))) ||
+    (Boolean(formDeskPagePermissions) && !samePermissionOverride(formDeskPageOverride, savedFormDeskPageOverride))
+  )
+  const stokaDirty = !stokaLocked && Boolean(stokaProfile || stokaPagePermissions || stokaCustomerScope) && (
+    (Boolean(stokaProfile) && (
+      stokaRole !== savedStokaRole ||
+      stokaStatus !== savedStokaStatus ||
+      !sameStringSet(selectedStokaDefaultManagedCustomerIds, savedStokaDefaultManagedCustomerIds)
+    )) ||
+    (Boolean(stokaCustomerScope) && !sameStringSet(selectedStokaCustomerScopeIds, savedStokaCustomerScopeIds)) ||
+    (Boolean(stokaPagePermissions) && !samePermissionOverride(stokaPageOverride, savedStokaPageOverride))
+  )
+  const sealDirty = !sealLocked && Boolean(sealProfile || sealPagePermissions) && (
+    (Boolean(sealProfile) && sealRole !== savedSealRole) ||
+    (Boolean(sealPagePermissions) && !samePermissionOverride(sealPageOverride, savedSealPageOverride))
   )
   const formDeskAccessStatus = moduleAccessStatus?.formdesk
   const stokaAccessStatus = moduleAccessStatus?.stoka
@@ -1871,14 +2268,17 @@ function BusinessPermissionPanel({
   const stokaCustomerTotal = (stokaPermissions?.customers ?? []).length
   const formDeskCustomerSummary = formDeskProfile ? `${selectedCustomerIds.length}/${formDeskCustomerTotal}` : '未初始化'
   const stokaSummary = stokaProfile ? `${stokaRoleLabel(stokaRole)} · ${stokaLocalStatusLabel(stokaStatus)}` : '未初始化'
+  const stokaCustomerScopeSummary = stokaCustomerScope
+    ? (selectedStokaCustomerScopeIds.length > 0 ? `${selectedStokaCustomerScopeIds.length}/${stokaCustomerTotal}` : '全部客户')
+    : '未初始化'
   const stokaDefaultCustomerSummary = stokaProfile
     ? `${selectedStokaDefaultManagedCustomerIds.length}/${stokaCustomerTotal}`
     : '未初始化'
-  const sealSummary = sealProfile ? (sealProfile.status === 'inactive' ? '本地停用' : '已初始化') : '未初始化'
+  const sealSummary = sealProfile ? `${sealRoleLabel(sealRole)} · ${sealProfile.status === 'inactive' ? '本地停用' : '启用'}` : '未初始化'
 
   useEffect(() => {
-    onDirtyChange(formDeskDirty || stokaDirty)
-  }, [formDeskDirty, onDirtyChange, stokaDirty])
+    onDirtyChange(formDeskDirty || stokaDirty || sealDirty)
+  }, [formDeskDirty, onDirtyChange, sealDirty, stokaDirty])
 
   useEffect(() => {
     onRegisterSaveHandler(async () => {
@@ -1892,11 +2292,23 @@ function BusinessPermissionPanel({
         saved = (await saveStokaBusinessPermissions()) && saved
       }
 
+      if (sealDirty) {
+        saved = (await saveSealBusinessPermissions()) && saved
+      }
+
       return saved
     })
 
     return () => onRegisterSaveHandler(null)
-  }, [formDeskDirty, onRegisterSaveHandler, saveFormDeskCustomerAccess, saveStokaBusinessPermissions, stokaDirty])
+  }, [
+    formDeskDirty,
+    onRegisterSaveHandler,
+    saveFormDeskCustomerAccess,
+    saveSealBusinessPermissions,
+    saveStokaBusinessPermissions,
+    sealDirty,
+    stokaDirty,
+  ])
 
   return (
     <section className="detail-section business-permission-section" aria-labelledby="business-permissions-title">
@@ -1978,6 +2390,10 @@ function BusinessPermissionPanel({
               <dd>{moduleAccessReason(formDeskAccessStatus)}</dd>
             </div>
             <div>
+              <dt>角色</dt>
+              <dd>{formDeskProfile || formDeskPagePermissions ? formDeskRoleLabel(formDeskRole) : '未初始化'}</dd>
+            </div>
+            <div>
               <dt>客户</dt>
               <dd>{formDeskCustomerSummary}</dd>
             </div>
@@ -1985,32 +2401,69 @@ function BusinessPermissionPanel({
 
           <section className="permission-section permission-module-section" aria-labelledby="formdesk-customer-access-title">
             <h3 id="formdesk-customer-access-title">FormDesk 客户权限</h3>
-            {formDeskProfile ? (
+            {formDeskProfile || formDeskPagePermissions ? (
               <>
-                <div className="checkbox-grid">
-                  {(formDeskPermissions?.customers ?? []).map((customer) => (
-                    <label className="checkbox-row" key={customer.id}>
-                      <input
-                        checked={selectedCustomerIds.includes(customer.id)}
-                        type="checkbox"
-                        onChange={(event) => toggleCustomer(customer.id, event.currentTarget.checked)}
-                      />
-                      <span>
-                        {customer.name}
-                        {customer.shortName && customer.shortName !== customer.name ? ` (${customer.shortName})` : ''}
-                      </span>
-                    </label>
-                  ))}
+                <div className="permission-role-grid">
+                  <label className="permission-role-field">
+                    FormDesk 角色
+                    <select
+                      aria-label="FormDesk 角色"
+                      disabled={formDeskLocked || !formDeskProfile}
+                      value={formDeskRole}
+                      onChange={(event) => setFormDeskRoleDraft(event.target.value as FormDeskRole)}
+                    >
+                      {FORMDESK_ROLE_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <p className="role-current-summary">
+                    角色说明：{formDeskRoleLabel(formDeskRole)} · {formDeskRoleDescription(formDeskRole)}
+                  </p>
                 </div>
+                {formDeskProfile ? (
+                  <section className="role-permission-summary" aria-labelledby="formdesk-customer-list-title">
+                    <h4 id="formdesk-customer-list-title">客户权限</h4>
+                    <div className="checkbox-grid">
+                      {(formDeskPermissions?.customers ?? []).map((customer) => (
+                        <label className="checkbox-row" key={customer.id}>
+                          <input
+                            checked={selectedCustomerIds.includes(customer.id)}
+                            disabled={formDeskLocked}
+                            type="checkbox"
+                            onChange={(event) => toggleCustomer(customer.id, event.currentTarget.checked)}
+                          />
+                          <span>
+                            {customer.name}
+                            {customer.shortName && customer.shortName !== customer.name ? ` (${customer.shortName})` : ''}
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                  </section>
+                ) : (
+                  <p className="summary-copy">这个账号的 FormDesk 模块资料正在初始化，页面权限仍可查看。</p>
+                )}
+                <PagePermissionEditor
+                  disabled={isSavingFormDesk}
+                  locked={formDeskLocked}
+                  moduleLabel="FormDesk"
+                  overrideDraft={formDeskPageOverride}
+                  pagePermissions={formDeskPagePermissions}
+                  onOverrideChange={setFormDeskPageOverride}
+                />
                 <div className="permission-save-row">
                   <input
                     aria-label={`输入 ${account.username} 确认 FormDesk`}
+                    disabled={formDeskLocked || isSavingFormDesk}
                     placeholder={`输入 ${account.username} 确认`}
                     value={formDeskConfirmation}
                     onChange={(event) => setFormDeskConfirmation(event.target.value)}
                   />
                   <Button
-                    disabled={formDeskConfirmation !== account.username || isSavingFormDesk}
+                    disabled={formDeskLocked || formDeskConfirmation !== account.username || isSavingFormDesk}
                     onClick={() => void saveFormDeskCustomerAccess()}
                   >
                     保存 FormDesk
@@ -2022,6 +2475,7 @@ function BusinessPermissionPanel({
                 {moduleErrorMessage(permissions?.formdesk) || '这个账号的 FormDesk 模块资料正在初始化或未返回。'}
               </p>
             )}
+            <InlineModuleMessage value={formDeskMessage} />
             <ToastMessage value={formDeskMessage} />
           </section>
         </section>
@@ -2046,17 +2500,25 @@ function BusinessPermissionPanel({
               <dt>状态</dt>
               <dd>{stokaProfile ? stokaLocalStatusLabel(stokaStatus) : '未初始化'}</dd>
             </div>
+            <div>
+              <dt>客户范围</dt>
+              <dd>{stokaCustomerScopeSummary}</dd>
+            </div>
           </dl>
 
           <section className="permission-section permission-module-section" aria-labelledby="stoka-role-title">
             <h3 id="stoka-role-title">Stoka 角色权限</h3>
-            {stokaProfile ? (
+            {stokaProfile || stokaPagePermissions || stokaCustomerScope ? (
               <div className="confirm-stack">
                 <p className="role-current-summary">Stoka 角色：{stokaRoleLabel(stokaRole)}</p>
                 <div className="stoka-control-grid">
                   <label>
                     修改 Stoka 角色
-                    <select value={stokaRole} onChange={(event) => setStokaRole(event.target.value as StokaRole)}>
+                    <select
+                      disabled={stokaLocked || !stokaProfile}
+                      value={stokaRole}
+                      onChange={(event) => setStokaRole(event.target.value as StokaRole)}
+                    >
                       {STOKA_ROLE_OPTIONS.map((option) => (
                         <option key={option.value} value={option.value}>
                           {option.label}
@@ -2066,12 +2528,37 @@ function BusinessPermissionPanel({
                   </label>
                   <label>
                     Stoka 本地状态
-                    <select value={stokaStatus} onChange={(event) => setStokaStatus(event.target.value as StokaLocalStatus)}>
+                    <select
+                      disabled={stokaLocked || !stokaProfile}
+                      value={stokaStatus}
+                      onChange={(event) => setStokaStatus(event.target.value as StokaLocalStatus)}
+                    >
                       <option value="active">{stokaLocalStatusLabel('active')}</option>
                       <option value="inactive">{stokaLocalStatusLabel('inactive')}</option>
                     </select>
                   </label>
                 </div>
+                <p className="summary-copy">角色说明：{stokaRoleDescription(stokaRole)}</p>
+                <section className="role-permission-summary" aria-labelledby="stoka-customer-scope-title">
+                  <h4 id="stoka-customer-scope-title">Stoka 客户范围</h4>
+                  {stokaCustomerScope ? (
+                    <fieldset className="checkbox-grid checkbox-grid--fieldset" aria-label="Stoka 客户范围">
+                      {(stokaPermissions?.customers ?? []).map((customer) => (
+                        <label className="checkbox-row" key={customer.id}>
+                          <input
+                            checked={selectedStokaCustomerScopeIds.includes(customer.id)}
+                            disabled={stokaLocked || stokaCustomerScope.locked}
+                            type="checkbox"
+                            onChange={(event) => toggleStokaCustomerScope(customer.id, event.currentTarget.checked)}
+                          />
+                          <span>客户范围：{customer.name}</span>
+                        </label>
+                      ))}
+                    </fieldset>
+                  ) : (
+                    <p className="summary-copy">Stoka 暂未返回客户范围；未限制时视为全部客户。</p>
+                  )}
+                </section>
                 <section className="role-permission-summary" aria-labelledby="stoka-default-managed-customers-title">
                   <h4 id="stoka-default-managed-customers-title">默认管理客户</h4>
                   {(stokaPermissions?.customers ?? []).length > 0 ? (
@@ -2080,10 +2567,11 @@ function BusinessPermissionPanel({
                         <label className="checkbox-row" key={customer.id}>
                           <input
                             checked={selectedStokaDefaultManagedCustomerIds.includes(customer.id)}
+                            disabled={stokaLocked || !stokaProfile}
                             type="checkbox"
                             onChange={(event) => toggleStokaDefaultManagedCustomer(customer.id, event.currentTarget.checked)}
                           />
-                          <span>{customer.name}</span>
+                          <span>默认管理客户：{customer.name}</span>
                         </label>
                       ))}
                     </div>
@@ -2091,15 +2579,24 @@ function BusinessPermissionPanel({
                     <p className="summary-copy">Stoka 暂未返回客户列表。</p>
                   )}
                 </section>
+                <PagePermissionEditor
+                  disabled={isSavingStoka}
+                  locked={stokaLocked}
+                  moduleLabel="Stoka"
+                  overrideDraft={stokaPageOverride}
+                  pagePermissions={stokaPagePermissions}
+                  onOverrideChange={setStokaPageOverride}
+                />
                 <div className="permission-save-row">
                   <input
                     aria-label={`输入 ${account.username} 确认 Stoka`}
+                    disabled={stokaLocked || isSavingStoka}
                     placeholder={`输入 ${account.username} 确认`}
                     value={stokaConfirmation}
                     onChange={(event) => setStokaConfirmation(event.target.value)}
                   />
                   <Button
-                    disabled={stokaConfirmation !== account.username || isSavingStoka}
+                    disabled={stokaLocked || stokaConfirmation !== account.username || isSavingStoka}
                     onClick={() => void saveStokaBusinessPermissions()}
                   >
                     保存 Stoka
@@ -2132,6 +2629,7 @@ function BusinessPermissionPanel({
                 {moduleErrorMessage(permissions?.stoka) || '这个账号的 Stoka 模块资料正在初始化或未返回。'}
               </p>
             )}
+            <InlineModuleMessage value={stokaMessage} />
             <ToastMessage value={stokaMessage} />
           </section>
         </section>
@@ -2153,21 +2651,68 @@ function BusinessPermissionPanel({
               <dd>{sealProfile ? sealProfile.displayName || sealProfile.username : '未初始化'}</dd>
             </div>
             <div>
-              <dt>业务权限</dt>
-              <dd>Seal 内管理</dd>
+              <dt>角色</dt>
+              <dd>{sealProfile || sealPagePermissions ? sealRoleLabel(sealRole) : '未初始化'}</dd>
             </div>
           </dl>
-          <section className="permission-section permission-module-section" aria-labelledby="seal-boundary-title">
-            <h3 id="seal-boundary-title">Seal 用印边界</h3>
-            {sealProfile ? (
-              <p className="summary-copy">
-                {sealPermissions?.note || 'Seal 的用印权限、印章库、签名库、归档和审计记录由 Seal 模块独立管理。'}
-              </p>
+          <section className="permission-section permission-module-section" aria-labelledby="seal-permission-title">
+            <h3 id="seal-permission-title">Seal 角色与页面权限</h3>
+            {sealProfile || sealPagePermissions ? (
+              <div className="confirm-stack">
+                <div className="permission-role-grid">
+                  <label className="permission-role-field">
+                    Seal 角色
+                    <select
+                      aria-label="Seal 角色"
+                      disabled={sealLocked || !sealProfile}
+                      value={sealRole}
+                      onChange={(event) => setSealRoleDraft(event.target.value)}
+                    >
+                      {SEAL_ROLE_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <p className="role-current-summary">
+                    角色说明：{sealRoleLabel(sealRole)} · {sealRoleDescription(sealRole)}
+                  </p>
+                </div>
+                <PagePermissionEditor
+                  disabled={isSavingSeal}
+                  locked={sealLocked}
+                  moduleLabel="Seal"
+                  overrideDraft={sealPageOverride}
+                  pagePermissions={sealPagePermissions}
+                  onOverrideChange={setSealPageOverride}
+                />
+                <p className="summary-copy">
+                  {sealPermissions?.note || 'Seal 的用印权限、印章库、签名库、归档和审计记录由 Seal 模块独立管理。'}
+                </p>
+                <div className="permission-save-row">
+                  <input
+                    aria-label={`输入 ${account.username} 确认 Seal`}
+                    disabled={sealLocked || isSavingSeal}
+                    placeholder={`输入 ${account.username} 确认`}
+                    value={sealConfirmation}
+                    onChange={(event) => setSealConfirmation(event.target.value)}
+                  />
+                  <Button
+                    disabled={sealLocked || sealConfirmation !== account.username || isSavingSeal}
+                    onClick={() => void saveSealBusinessPermissions()}
+                  >
+                    保存 Seal
+                  </Button>
+                </div>
+              </div>
             ) : (
               <p className="summary-copy">
                 {moduleErrorMessage(permissions?.seal) || '这个账号的 Seal 模块资料正在初始化或未返回。'}
               </p>
             )}
+            <InlineModuleMessage value={sealMessage} />
+            <ToastMessage value={sealMessage} />
           </section>
         </section>
       </div>

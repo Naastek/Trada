@@ -6,7 +6,8 @@ const SYSTEM_ACTOR: SealActor = {
   authUserId: 'seal-system',
   username: 'seal-system',
   displayName: 'Seal 系统',
-  isPlatformAdmin: true,
+  effectivePermissionKeys: ['asset.read', 'asset.stamp.manage'],
+  role: 'admin',
 }
 
 const DEFAULT_STAMPS = [

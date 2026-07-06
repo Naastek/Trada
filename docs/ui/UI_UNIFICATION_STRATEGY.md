@@ -32,7 +32,13 @@
 - 落地：以 `@trada/ui/surfaces` `Page` 为唯一实现；**删除 Stoka 本地 `Page` 覆盖**（`components/Primitives.ts`），把显示规则上移到共享组件；FormDesk/Seal/Platform 的内联 `workspace-header`/`<h1>` 迁移到共享 `Page`。
 
 ### 例外登记（exceptions）
-> 新增可见页头标题/描述的页面在此登记（含理由）。当前默认全紧凑，无登记项。
+> 新增可见页头标题/描述的页面在此登记（含理由）。
+
+| 页面 | 显式声明 | 理由 |
+|---|---|---|
+| PassAuth / 我的账号 | `showTitle` + `description` | 三页是 PassAuth 工作区首屏和管理员工具入口；需要在同一壳层中清楚区分账号概览、管理和调试上下文，同时保持紧凑页头。 |
+| PassAuth / 权限管理 | `showTitle` + `description` | 三页是 PassAuth 工作区首屏和管理员工具入口；权限管理承载账号表格、模块访问和业务权限转发，首行需要明确当前上下文和主要操作。 |
+| PassAuth / 权限调试 | `showTitle` + `description` | 三页是 PassAuth 工作区首屏和管理员工具入口；调试视角具有临时模拟语义，需要显式标题和简短边界说明避免误用。 |
 
 ## 4. 表格统一的取舍
 

@@ -13,6 +13,7 @@ import {
   ModuleAdminHttpError,
   type ModuleAdminClient,
   type ModuleConnectionDiagnosticsProvider,
+  type FormDeskRole,
   type StokaLocalStatus,
   type StokaRole,
 } from './moduleAdminClient.js'
@@ -320,6 +321,32 @@ function stokaStatusField(payload: Record<string, unknown>, key: string): StokaL
   throw new HttpError(400, 'Stoka 本地状态无效')
 }
 
+function formDeskRoleField(payload: Record<string, unknown>, key: string): FormDeskRole {
+  const value = payload[key]
+
+  if (value === 'admin' || value === 'user' || value === 'guest') {
+    return value
+  }
+
+  throw new HttpError(400, 'FormDesk 角色无效')
+}
+
+function appRoleField(payload: Record<string, unknown>, key: string, appLabel: string): string {
+  const value = payload[key]
+
+  if (typeof value !== 'string') {
+    throw new HttpError(400, `${appLabel} 角色必须是文本`)
+  }
+
+  const role = value.trim()
+
+  if (!role || role.length > 60) {
+    throw new HttpError(400, `${appLabel} 角色无效`)
+  }
+
+  return role
+}
+
 function stringArrayField(payload: Record<string, unknown>, key: string): string[] {
   const value = payload[key]
 
@@ -330,6 +357,22 @@ function stringArrayField(payload: Record<string, unknown>, key: string): string
   return value.map((item) => {
     if (typeof item !== 'string') {
       throw new HttpError(400, '客户权限必须是字符串数组')
+    }
+
+    return item.trim()
+  })
+}
+
+function permissionKeyArrayField(payload: Record<string, unknown>, key: string): string[] {
+  const value = payload[key]
+
+  if (!Array.isArray(value)) {
+    throw new HttpError(400, '页面权限键必须是字符串数组')
+  }
+
+  return value.map((item) => {
+    if (typeof item !== 'string') {
+      throw new HttpError(400, '页面权限键必须是字符串数组')
     }
 
     return item.trim()
@@ -426,6 +469,24 @@ function moduleProfileProvisionInput(
     actorAuthUserId: actor.id,
     actorUsername: actor.username,
     actorDisplayName: actor.displayName.trim() || actor.username,
+  }
+}
+
+function modulePermissionContext(account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>) {
+  return {
+    targetIsPlatformAdmin: account.isPlatformAdmin,
+  }
+}
+
+function moduleMutationActorInput(
+  actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
+  account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
+) {
+  return {
+    actorAuthUserId: actor.id,
+    actorUsername: actor.username,
+    actorDisplayName: actor.displayName.trim() || actor.username,
+    targetIsPlatformAdmin: account.isPlatformAdmin,
   }
 }
 
@@ -1305,7 +1366,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
             if (repository.getModuleGrant(account.id, 'formdesk').enabled && moduleAdminClient.provisionFormDeskProfile) {
               await ensureFormDeskProfile(moduleAdminClient, account, actor)
             }
-            return moduleAdminClient.getFormDeskPermissions(account.id)
+            return moduleAdminClient.getFormDeskPermissions(account.id, modulePermissionContext(account))
           })
         : Promise.resolve({
             ok: false as const,
@@ -1316,7 +1377,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
             if (repository.getModuleGrant(account.id, 'stoka').enabled && moduleAdminClient.provisionStokaProfile) {
               await ensureStokaProfile(moduleAdminClient, account, actor)
             }
-            return moduleAdminClient.getStokaPermissions(account.id)
+            return moduleAdminClient.getStokaPermissions(account.id, modulePermissionContext(account))
           })
         : Promise.resolve({
             ok: false as const,
@@ -1327,7 +1388,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
             if (repository.getModuleGrant(account.id, 'seal').enabled && moduleAdminClient.provisionSealProfile) {
               await ensureSealProfile(moduleAdminClient, account, actor)
             }
-            return moduleAdminClient.getSealPermissions?.(account.id) ?? Promise.reject(new ModuleAdminHttpError(503, 'Seal 权限接口未配置'))
+            return moduleAdminClient.getSealPermissions?.(account.id, modulePermissionContext(account)) ?? Promise.reject(new ModuleAdminHttpError(503, 'Seal 权限接口未配置'))
           })
         : Promise.resolve({
             ok: false as const,
@@ -1378,13 +1439,60 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
       account.id,
       {
         customerIds: stringArrayField(payload, 'customerIds'),
-        actorAuthUserId: actor.id,
-        actorUsername: actor.username,
-        actorDisplayName: actor.displayName.trim() || actor.username,
+        ...moduleMutationActorInput(actor, account),
       },
     )
 
     response.json({ profile })
+  })
+
+  app.put('/api/passauth/accounts/:id/business-permissions/formdesk/role', async (request, response) => {
+    const actor = requirePlatformAdmin(request as AuthenticatedRequest)
+
+    const payload = isPlainObject(request.body) ? request.body : {}
+    const account = repository.getAccountById(request.params.id)
+
+    if (!account) {
+      throw new HttpError(404, '共享账号不存在')
+    }
+
+    if (!moduleAdminClient?.setFormDeskRole) {
+      throw new HttpError(503, 'FormDesk 角色权限接口未配置')
+    }
+
+    if (stringField(payload, 'confirmation') !== account.username) {
+      throw new HttpError(400, '请确认目标账号用户名')
+    }
+
+    response.json(await moduleAdminClient.setFormDeskRole(account.id, {
+      ...moduleMutationActorInput(actor, account),
+      role: formDeskRoleField(payload, 'role'),
+    }))
+  })
+
+  app.put('/api/passauth/accounts/:id/business-permissions/formdesk/page-permissions', async (request, response) => {
+    const actor = requirePlatformAdmin(request as AuthenticatedRequest)
+
+    const payload = isPlainObject(request.body) ? request.body : {}
+    const account = repository.getAccountById(request.params.id)
+
+    if (!account) {
+      throw new HttpError(404, '共享账号不存在')
+    }
+
+    if (!moduleAdminClient?.setFormDeskPagePermissions) {
+      throw new HttpError(503, 'FormDesk 页面权限接口未配置')
+    }
+
+    if (stringField(payload, 'confirmation') !== account.username) {
+      throw new HttpError(400, '请确认目标账号用户名')
+    }
+
+    response.json(await moduleAdminClient.setFormDeskPagePermissions(account.id, {
+      ...moduleMutationActorInput(actor, account),
+      allowKeys: permissionKeyArrayField(payload, 'allowKeys'),
+      denyKeys: permissionKeyArrayField(payload, 'denyKeys'),
+    }))
   })
 
   app.put('/api/passauth/accounts/:id/business-permissions/stoka/role', async (request, response) => {
@@ -1406,14 +1514,61 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     }
 
     const stoka = await moduleAdminClient.setStokaRole(account.id, {
-      actorAuthUserId: actor.id,
-      actorUsername: actor.username,
-      actorDisplayName: actor.displayName.trim() || actor.username,
+      ...moduleMutationActorInput(actor, account),
       role: stokaRoleField(payload, 'role'),
       status: stokaStatusField(payload, 'status'),
     })
 
     response.json(stoka)
+  })
+
+  app.put('/api/passauth/accounts/:id/business-permissions/stoka/customer-scope', async (request, response) => {
+    const actor = requirePlatformAdmin(request as AuthenticatedRequest)
+
+    const payload = isPlainObject(request.body) ? request.body : {}
+    const account = repository.getAccountById(request.params.id)
+
+    if (!account) {
+      throw new HttpError(404, '共享账号不存在')
+    }
+
+    if (!moduleAdminClient?.setStokaCustomerScope) {
+      throw new HttpError(503, 'Stoka 客户范围接口未配置')
+    }
+
+    if (stringField(payload, 'confirmation') !== account.username) {
+      throw new HttpError(400, '请确认目标账号用户名')
+    }
+
+    response.json(await moduleAdminClient.setStokaCustomerScope(account.id, {
+      ...moduleMutationActorInput(actor, account),
+      customerIds: stringArrayField(payload, 'customerIds'),
+    }))
+  })
+
+  app.put('/api/passauth/accounts/:id/business-permissions/stoka/page-permissions', async (request, response) => {
+    const actor = requirePlatformAdmin(request as AuthenticatedRequest)
+
+    const payload = isPlainObject(request.body) ? request.body : {}
+    const account = repository.getAccountById(request.params.id)
+
+    if (!account) {
+      throw new HttpError(404, '共享账号不存在')
+    }
+
+    if (!moduleAdminClient?.setStokaPagePermissions) {
+      throw new HttpError(503, 'Stoka 页面权限接口未配置')
+    }
+
+    if (stringField(payload, 'confirmation') !== account.username) {
+      throw new HttpError(400, '请确认目标账号用户名')
+    }
+
+    response.json(await moduleAdminClient.setStokaPagePermissions(account.id, {
+      ...moduleMutationActorInput(actor, account),
+      allowKeys: permissionKeyArrayField(payload, 'allowKeys'),
+      denyKeys: permissionKeyArrayField(payload, 'denyKeys'),
+    }))
   })
 
   app.put('/api/passauth/accounts/:id/business-permissions/stoka/default-managed-customers', async (request, response) => {
@@ -1440,12 +1595,59 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
 
     const profile = await moduleAdminClient.setStokaDefaultManagedCustomers(account.id, {
       customerIds: stringArrayField(payload, 'customerIds'),
-      actorAuthUserId: actor.id,
-      actorUsername: actor.username,
-      actorDisplayName: actor.displayName.trim() || actor.username,
+      ...moduleMutationActorInput(actor, account),
     })
 
     response.json({ profile })
+  })
+
+  app.put('/api/passauth/accounts/:id/business-permissions/seal/role', async (request, response) => {
+    const actor = requirePlatformAdmin(request as AuthenticatedRequest)
+
+    const payload = isPlainObject(request.body) ? request.body : {}
+    const account = repository.getAccountById(request.params.id)
+
+    if (!account) {
+      throw new HttpError(404, '共享账号不存在')
+    }
+
+    if (!moduleAdminClient?.setSealRole) {
+      throw new HttpError(503, 'Seal 角色权限接口未配置')
+    }
+
+    if (stringField(payload, 'confirmation') !== account.username) {
+      throw new HttpError(400, '请确认目标账号用户名')
+    }
+
+    response.json(await moduleAdminClient.setSealRole(account.id, {
+      ...moduleMutationActorInput(actor, account),
+      role: appRoleField(payload, 'role', 'Seal'),
+    }))
+  })
+
+  app.put('/api/passauth/accounts/:id/business-permissions/seal/page-permissions', async (request, response) => {
+    const actor = requirePlatformAdmin(request as AuthenticatedRequest)
+
+    const payload = isPlainObject(request.body) ? request.body : {}
+    const account = repository.getAccountById(request.params.id)
+
+    if (!account) {
+      throw new HttpError(404, '共享账号不存在')
+    }
+
+    if (!moduleAdminClient?.setSealPagePermissions) {
+      throw new HttpError(503, 'Seal 页面权限接口未配置')
+    }
+
+    if (stringField(payload, 'confirmation') !== account.username) {
+      throw new HttpError(400, '请确认目标账号用户名')
+    }
+
+    response.json(await moduleAdminClient.setSealPagePermissions(account.id, {
+      ...moduleMutationActorInput(actor, account),
+      allowKeys: permissionKeyArrayField(payload, 'allowKeys'),
+      denyKeys: permissionKeyArrayField(payload, 'denyKeys'),
+    }))
   })
 
   app.post('/api/passauth/accounts/:id/permission-debug/:moduleKey', async (request, response) => {

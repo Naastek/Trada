@@ -563,6 +563,67 @@ describe('App', () => {
     expect(appSource).toContain('<EmptyState className="muted account-signature-empty" title={null} message="未配置签名图片。" />')
   })
 
+  it('uses FormDesk effective page permissions for navigation visibility', () => {
+    expect(appSource).toContain('effectivePermissionKeys')
+    expect(appSource).toContain('formdesk.page.draft')
+    expect(appSource).toContain('canAccessFormDeskView')
+  })
+
+  it('uses effective FormDesk action permissions instead of role-only write gates', async () => {
+    const actionLimitedBootstrap: BootstrapPayload = {
+      ...bootstrap,
+      currentUser: {
+        ...bootstrap.currentUser,
+        role: 'admin',
+        modulePermissions: {
+          mode: 'role-defaults-plus-overrides',
+          role: 'admin',
+          locked: false,
+          defaultPermissionKeys: [],
+          overrides: { allow: [], deny: [] },
+          effectivePermissionKeys: [
+            'formdesk.page.draft',
+            'formdesk.page.customers',
+            'formdesk.page.products',
+            'formdesk.page.signingPresets',
+            'formdesk.page.settings',
+            'formdesk.masterData.customers.read',
+            'formdesk.masterData.products.read',
+            'formdesk.signingPresets.read',
+            'formdesk.settings.view',
+          ],
+        },
+      },
+    }
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/api/bootstrap')) {
+        return new Response(JSON.stringify(actionLimitedBootstrap), { status: 200 })
+      }
+      return new Response(JSON.stringify({}), { status: 404 })
+    })
+
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+
+    await userEvent.click(screen.getByRole('button', { name: '产品' }))
+    expect(screen.getByRole('heading', { name: '产品' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '保存资料' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /编辑产品/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /删除产品/ })).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: '客户' }))
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: '签章' }))
+    expect(screen.getByRole('list', { name: '签章素材列表' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /编辑签章素材/ })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('素材类型')).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: '设置' }))
+    expect(screen.queryByRole('button', { name: '导出全部数据' })).not.toBeInTheDocument()
+  })
+
   it('keeps software switching available inside the mobile menu', async () => {
     render(<App />)
 

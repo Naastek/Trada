@@ -12,10 +12,12 @@ export interface FormDeskPermissionProfile {
   id: string
   username: string
   displayName: string
+  role?: 'admin' | 'user' | 'guest'
   customerIds: string[]
   updatedAt: unknown
 }
 
+export type FormDeskRole = 'admin' | 'user' | 'guest'
 export type StokaRole = 'admin' | 'planner' | 'sales_assistant' | 'key_account' | 'upstream_china' | 'upstream_singapore' | 'dashboard_viewer'
 export type StokaLocalStatus = 'active' | 'inactive'
 
@@ -44,10 +46,21 @@ export interface StokaPermissionProfile {
   role: StokaRole
   status: string
   defaultManagedCustomerIds: string[]
+  customerScope?: {
+    restricted: boolean
+    customerIds: string[]
+  }
   modulePermissions: {
-    mode: 'role-only'
+    mode: 'role-only' | 'role-overrides'
     role: StokaRole
+    locked?: boolean
     permissions: StokaRolePermissionItem[]
+    defaultPermissionKeys?: string[]
+    overrides?: {
+      allow: string[]
+      deny: string[]
+    }
+    effectivePermissionKeys?: string[]
   }
   updatedAt: unknown
 }
@@ -56,24 +69,57 @@ export interface SealPermissionProfile {
   authUserId: string
   username: string
   displayName: string
+  role?: string
   status: 'active' | 'inactive'
   createdAt: unknown
   updatedAt: unknown
+}
+
+export interface ModulePermissionContext {
+  targetIsPlatformAdmin: boolean
+}
+
+export interface ModulePagePermissionItem {
+  key: string
+  label: string
+  group: string
+}
+
+export interface ModulePagePermissionState<Role extends string = string> {
+  catalog: ModulePagePermissionItem[]
+  role: Role
+  roleLabel: string
+  roleDefaultPermissionKeys: string[]
+  overrides: {
+    allow: string[]
+    deny: string[]
+  }
+  effectivePermissionKeys: string[]
+  locked: boolean
+}
+
+export interface ModuleCustomerScopeState {
+  customerIds: string[]
+  locked: boolean
 }
 
 export interface ModuleBusinessPermissions {
   formdesk: {
     profile: FormDeskPermissionProfile | null
     customers: FormDeskCustomerPermissionOption[]
+    pagePermissions?: ModulePagePermissionState<FormDeskRole>
   }
   stoka: {
     profile: StokaPermissionProfile | null
     rolePermissions: StokaRolePermissionSet[]
     customers: StokaCustomerPermissionOption[]
+    customerScope?: ModuleCustomerScopeState
+    pagePermissions?: ModulePagePermissionState<StokaRole>
   }
   seal: {
     profile: SealPermissionProfile | null
-    note: string
+    pagePermissions?: ModulePagePermissionState
+    note?: string
   }
 }
 
@@ -107,6 +153,32 @@ export interface FormDeskCustomerPermissionUpdateInput {
   actorAuthUserId: string
   actorUsername?: string
   actorDisplayName?: string
+  targetIsPlatformAdmin: boolean
+}
+
+export interface FormDeskRoleUpdateInput {
+  role: FormDeskRole
+  actorAuthUserId: string
+  actorUsername?: string
+  actorDisplayName?: string
+  targetIsPlatformAdmin: boolean
+}
+
+export interface PagePermissionOverrideUpdateInput {
+  allowKeys: string[]
+  denyKeys: string[]
+  actorAuthUserId: string
+  actorUsername?: string
+  actorDisplayName?: string
+  targetIsPlatformAdmin: boolean
+}
+
+export interface StokaCustomerScopeUpdateInput {
+  customerIds: string[]
+  actorAuthUserId: string
+  actorUsername?: string
+  actorDisplayName?: string
+  targetIsPlatformAdmin: boolean
 }
 
 export interface StokaDefaultManagedCustomersUpdateInput {
@@ -114,6 +186,7 @@ export interface StokaDefaultManagedCustomersUpdateInput {
   actorAuthUserId: string
   actorUsername?: string
   actorDisplayName?: string
+  targetIsPlatformAdmin: boolean
 }
 
 export interface ModuleProfileProvisionInput {
@@ -135,17 +208,25 @@ export interface ModuleAdminClient {
     authUserId: string,
     input: ModuleProfileProvisionInput,
   ): Promise<FormDeskPermissionProfile>
-  getFormDeskPermissions(authUserId: string): Promise<ModuleBusinessPermissions['formdesk']>
+  getFormDeskPermissions(authUserId: string, context?: ModulePermissionContext): Promise<ModuleBusinessPermissions['formdesk']>
   setFormDeskCustomerPermissions(
     authUserId: string,
     input: FormDeskCustomerPermissionUpdateInput,
   ): Promise<FormDeskPermissionProfile>
+  setFormDeskRole?(
+    authUserId: string,
+    input: FormDeskRoleUpdateInput,
+  ): Promise<{ profile: FormDeskPermissionProfile; pagePermissions?: ModulePagePermissionState<FormDeskRole> }>
+  setFormDeskPagePermissions?(
+    authUserId: string,
+    input: PagePermissionOverrideUpdateInput,
+  ): Promise<{ pagePermissions: ModulePagePermissionState<FormDeskRole> }>
   getStokaProfile?(authUserId: string): Promise<StokaPermissionProfile | null>
   provisionStokaProfile?(
     authUserId: string,
     input: StokaProfileProvisionInput,
   ): Promise<{ profile: StokaPermissionProfile; rolePermissions: StokaRolePermissionSet[] }>
-  getStokaPermissions(authUserId: string): Promise<ModuleBusinessPermissions['stoka']>
+  getStokaPermissions(authUserId: string, context?: ModulePermissionContext): Promise<ModuleBusinessPermissions['stoka']>
   setStokaRole(
     authUserId: string,
     input: {
@@ -154,8 +235,17 @@ export interface ModuleAdminClient {
       actorDisplayName?: string
       role: StokaRole
       status?: StokaLocalStatus
+      targetIsPlatformAdmin?: boolean
     },
   ): Promise<{ profile: StokaPermissionProfile; rolePermissions: StokaRolePermissionSet[] }>
+  setStokaCustomerScope?(
+    authUserId: string,
+    input: StokaCustomerScopeUpdateInput,
+  ): Promise<{ customerScope: ModuleCustomerScopeState }>
+  setStokaPagePermissions?(
+    authUserId: string,
+    input: PagePermissionOverrideUpdateInput,
+  ): Promise<{ pagePermissions: ModulePagePermissionState<StokaRole> }>
   setStokaDefaultManagedCustomers?(
     authUserId: string,
     input: StokaDefaultManagedCustomersUpdateInput,
@@ -165,7 +255,21 @@ export interface ModuleAdminClient {
     authUserId: string,
     input: ModuleProfileProvisionInput,
   ): Promise<SealPermissionProfile>
-  getSealPermissions?(authUserId: string): Promise<ModuleBusinessPermissions['seal']>
+  getSealPermissions?(authUserId: string, context?: ModulePermissionContext): Promise<ModuleBusinessPermissions['seal']>
+  setSealRole?(
+    authUserId: string,
+    input: {
+      role: string
+      actorAuthUserId: string
+      actorUsername?: string
+      actorDisplayName?: string
+      targetIsPlatformAdmin: boolean
+    },
+  ): Promise<{ profile: SealPermissionProfile; pagePermissions?: ModulePagePermissionState }>
+  setSealPagePermissions?(
+    authUserId: string,
+    input: PagePermissionOverrideUpdateInput,
+  ): Promise<{ pagePermissions: ModulePagePermissionState }>
 }
 
 interface CreateHttpModuleAdminClientOptions {
@@ -238,6 +342,239 @@ function healthCheckMessage(status: Exclude<ModuleConnectionStatus, 'ok'>): stri
   return '模块内部健康检查返回错误'
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function stringValue(value: unknown): string {
+  return typeof value === 'string' ? value : ''
+}
+
+function stringArrayValue(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+}
+
+function catalogValue(value: unknown): ModulePagePermissionItem[] {
+  if (!Array.isArray(value)) return []
+  return value
+    .filter(isRecord)
+    .map((item) => ({
+      key: stringValue(item.key),
+      label: stringValue(item.label),
+      group: stringValue(item.group),
+    }))
+    .filter((item) => item.key && item.label && item.group)
+}
+
+function overrideObjectValue(value: unknown): { allow: string[]; deny: string[] } {
+  if (Array.isArray(value)) {
+    const overrides = { allow: [] as string[], deny: [] as string[] }
+    for (const item of value.filter(isRecord)) {
+      const key = stringValue(item.key)
+      if (!key) continue
+      if (item.effect === 'allow') overrides.allow.push(key)
+      if (item.effect === 'deny') overrides.deny.push(key)
+    }
+    return overrides
+  }
+
+  if (!isRecord(value)) {
+    return { allow: [], deny: [] }
+  }
+
+  return {
+    allow: stringArrayValue(value.allow),
+    deny: stringArrayValue(value.deny),
+  }
+}
+
+function roleLabel(moduleKey: ModuleKey, role: string, payload: Record<string, unknown>): string {
+  const roles = Array.isArray(payload.roles) ? payload.roles.filter(isRecord) : []
+  const roleMatch = roles.find((item) => item.role === role)
+  const roleMatchLabel = stringValue(roleMatch?.label)
+  if (roleMatchLabel) return roleMatchLabel
+
+  const rolePermissions = Array.isArray(payload.rolePermissions) ? payload.rolePermissions.filter(isRecord) : []
+  const permissionMatch = rolePermissions.find((item) => item.role === role)
+  const permissionMatchLabel = stringValue(permissionMatch?.label)
+  if (permissionMatchLabel) return permissionMatchLabel
+
+  if (moduleKey === 'formdesk') {
+    if (role === 'admin') return '管理员'
+    if (role === 'user') return '普通用户'
+    if (role === 'guest') return '访客'
+  }
+
+  if (moduleKey === 'stoka') {
+    if (role === 'admin') return '管理员'
+    if (role === 'planner') return '内部计划员'
+    if (role === 'sales_assistant') return '销售助理'
+    if (role === 'key_account') return 'KA'
+    if (role === 'upstream_china') return '库存更新员'
+    if (role === 'upstream_singapore') return '船期计划员'
+    if (role === 'dashboard_viewer') return '总览看板账号'
+  }
+
+  if (moduleKey === 'seal') {
+    if (role === 'admin') return 'Seal 管理员'
+    if (role === 'operator') return '用印员'
+    if (role === 'viewer') return '查阅员'
+  }
+
+  return role
+}
+
+function defaultKeysFromRoleCatalog(role: string, payload: Record<string, unknown>): string[] {
+  const roles = Array.isArray(payload.roles) ? payload.roles.filter(isRecord) : []
+  const roleMatch = roles.find((item) => item.role === role)
+  return stringArrayValue(roleMatch?.defaultPermissions)
+}
+
+function pagePermissionStateFromPayload<Role extends string = string>(
+  moduleKey: ModuleKey,
+  payload: unknown,
+): ModulePagePermissionState<Role> | undefined {
+  if (!isRecord(payload)) return undefined
+  if (isRecord(payload.pagePermissions)) return payload.pagePermissions as unknown as ModulePagePermissionState<Role>
+
+  const profile = isRecord(payload.profile) ? payload.profile : {}
+  const modulePermissions = isRecord(profile.modulePermissions) ? profile.modulePermissions : null
+
+  if (modulePermissions) {
+    const role = stringValue(modulePermissions.role) || stringValue(profile.role)
+    return {
+      catalog: catalogValue(payload.permissionCatalog),
+      role: role as Role,
+      roleLabel: roleLabel(moduleKey, role, payload),
+      roleDefaultPermissionKeys: stringArrayValue(modulePermissions.defaultPermissionKeys),
+      overrides: overrideObjectValue(modulePermissions.overrides),
+      effectivePermissionKeys: stringArrayValue(modulePermissions.effectivePermissionKeys),
+      locked: modulePermissions.locked === true,
+    }
+  }
+
+  const role = stringValue(payload.role) || stringValue(profile.role)
+  const effectivePermissionKeys = stringArrayValue(payload.effectivePermissions)
+  const catalog = catalogValue(payload.permissionCatalog)
+
+  if (!role && effectivePermissionKeys.length === 0 && catalog.length === 0) {
+    return undefined
+  }
+
+  return {
+    catalog,
+    role: role as Role,
+    roleLabel: roleLabel(moduleKey, role, payload),
+    roleDefaultPermissionKeys: defaultKeysFromRoleCatalog(role, payload),
+    overrides: overrideObjectValue(payload.overrides),
+    effectivePermissionKeys,
+    locked: payload.locked === true,
+  }
+}
+
+function formDeskProfileValue(value: unknown): FormDeskPermissionProfile | null {
+  if (!isRecord(value)) return null
+
+  const role = stringValue(value.role)
+
+  return {
+    authUserId: stringValue(value.authUserId),
+    id: stringValue(value.id),
+    username: stringValue(value.username),
+    displayName: stringValue(value.displayName),
+    ...(role ? { role: role as FormDeskRole } : {}),
+    customerIds: stringArrayValue(value.customerIds),
+    updatedAt: value.updatedAt,
+  }
+}
+
+function normalizeFormDeskPermissions(
+  payload: unknown,
+  customers: FormDeskCustomerPermissionOption[] = [],
+): ModuleBusinessPermissions['formdesk'] {
+  const record = isRecord(payload) ? payload : {}
+  const pagePermissions = pagePermissionStateFromPayload<FormDeskRole>('formdesk', record)
+
+  return {
+    profile: formDeskProfileValue(record.profile),
+    customers: (record.customers as FormDeskCustomerPermissionOption[] | undefined) ?? customers,
+    ...(pagePermissions ? { pagePermissions } : {}),
+  }
+}
+
+function normalizeStokaCustomerScope(payload: unknown, pagePermissions?: ModulePagePermissionState): ModuleCustomerScopeState | undefined {
+  const record = isRecord(payload) ? payload : {}
+  if (isRecord(record.customerScope)) {
+    return {
+      customerIds: stringArrayValue(record.customerScope.customerIds),
+      locked: record.customerScope.locked === true,
+    }
+  }
+
+  const profile = isRecord(record.profile) ? record.profile : {}
+  if (!isRecord(profile.customerScope)) {
+    return undefined
+  }
+
+  return {
+    customerIds: stringArrayValue(profile.customerScope.customerIds),
+    locked: pagePermissions?.locked === true,
+  }
+}
+
+function normalizeStokaPermissions(
+  payload: unknown,
+  customers: StokaCustomerPermissionOption[] = [],
+): ModuleBusinessPermissions['stoka'] {
+  const record = isRecord(payload) ? payload : {}
+  const pagePermissions = pagePermissionStateFromPayload<StokaRole>('stoka', record)
+  const customerScope = normalizeStokaCustomerScope(record, pagePermissions)
+
+  return {
+    profile: (record.profile as StokaPermissionProfile | null | undefined) ?? null,
+    rolePermissions: (record.rolePermissions as StokaRolePermissionSet[] | undefined) ?? [],
+    customers: (record.customers as StokaCustomerPermissionOption[] | undefined) ?? customers,
+    ...(customerScope ? { customerScope } : {}),
+    ...(pagePermissions ? { pagePermissions } : {}),
+  }
+}
+
+function normalizeSealPermissions(payload: unknown): ModuleBusinessPermissions['seal'] {
+  const record = isRecord(payload) ? payload : {}
+  const pagePermissions = pagePermissionStateFromPayload('seal', record)
+  const note = stringValue(record.note)
+
+  return {
+    profile: (record.profile as SealPermissionProfile | null | undefined) ?? null,
+    ...(pagePermissions ? { pagePermissions } : {}),
+    ...(note ? { note } : {}),
+  }
+}
+
+function permissionOverridePayload(input: PagePermissionOverrideUpdateInput) {
+  return {
+    allow: input.allowKeys,
+    deny: input.denyKeys,
+    actorAuthUserId: input.actorAuthUserId,
+    actorUsername: input.actorUsername,
+    actorDisplayName: input.actorDisplayName,
+    targetIsPlatformAdmin: input.targetIsPlatformAdmin,
+  }
+}
+
+function sealPermissionOverridePayload(input: PagePermissionOverrideUpdateInput) {
+  return {
+    overrides: [
+      ...input.allowKeys.map((key) => ({ key, effect: 'allow' })),
+      ...input.denyKeys.map((key) => ({ key, effect: 'deny' })),
+    ],
+    actorAuthUserId: input.actorAuthUserId,
+    actorUsername: input.actorUsername,
+    actorDisplayName: input.actorDisplayName,
+    targetIsPlatformAdmin: input.targetIsPlatformAdmin,
+  }
+}
+
 async function parseResponseMessage(response: Response): Promise<string> {
   try {
     const body = (await response.json()) as ApiErrorBody
@@ -279,6 +616,22 @@ async function nullableRequest<T>(request: () => Promise<T>): Promise<T | null> 
 
     throw error
   }
+}
+
+async function optionalEndpointRequest<T>(request: () => Promise<T>): Promise<T | null> {
+  try {
+    return await request()
+  } catch (error) {
+    if (error instanceof ModuleAdminHttpError && error.status === 404) {
+      return null
+    }
+
+    throw error
+  }
+}
+
+function targetPlatformAdminQuery(context?: ModulePermissionContext): string {
+  return `?targetIsPlatformAdmin=${context?.targetIsPlatformAdmin === true ? 'true' : 'false'}`
 }
 
 export function createModuleConnectionDiagnostics({
@@ -476,7 +829,36 @@ export function createHttpModuleAdminClient({
       return response.profile
     },
 
-    async getFormDeskPermissions(authUserId) {
+    async getFormDeskPermissions(authUserId, context) {
+      const businessPermissions = await optionalEndpointRequest(() =>
+        requestJson<ModuleBusinessPermissions['formdesk']>(
+          requireFormDeskBaseUrl(),
+          normalizedInternalToken,
+          `/users/${encodeURIComponent(authUserId)}/business-permissions${targetPlatformAdminQuery(context)}`,
+        ),
+      )
+
+      if (businessPermissions) {
+        return normalizeFormDeskPermissions(businessPermissions)
+      }
+
+      const permissions = await optionalEndpointRequest(() =>
+        requestJson<unknown>(
+          requireFormDeskBaseUrl(),
+          normalizedInternalToken,
+          `/users/${encodeURIComponent(authUserId)}/permissions${targetPlatformAdminQuery(context)}`,
+        ),
+      )
+
+      if (permissions) {
+        const customerResponse = await requestJson<{ customers: FormDeskCustomerPermissionOption[] }>(
+          requireFormDeskBaseUrl(),
+          normalizedInternalToken,
+          '/customers',
+        )
+        return normalizeFormDeskPermissions(permissions, customerResponse.customers)
+      }
+
       const [profileResponse, customerResponse] = await Promise.all([
         getFormDeskProfileResponse(authUserId),
         requestJson<{ customers: FormDeskCustomerPermissionOption[] }>(
@@ -487,8 +869,7 @@ export function createHttpModuleAdminClient({
       ])
 
       return {
-        profile: profileResponse?.profile ?? null,
-        customers: customerResponse.customers,
+        ...normalizeFormDeskPermissions(profileResponse ?? {}, customerResponse.customers),
       }
     },
 
@@ -504,6 +885,34 @@ export function createHttpModuleAdminClient({
       )
 
       return response.profile
+    },
+
+    async setFormDeskRole(authUserId, input) {
+      return normalizeFormDeskPermissions(await requestJson<unknown>(
+        requireFormDeskBaseUrl(),
+        normalizedInternalToken,
+        `/users/${encodeURIComponent(authUserId)}/role`,
+        {
+          method: 'PUT',
+          body: JSON.stringify(input),
+        },
+      )) as { profile: FormDeskPermissionProfile; pagePermissions?: ModulePagePermissionState<FormDeskRole> }
+    },
+
+    async setFormDeskPagePermissions(authUserId, input) {
+      const response = await requestJson<unknown>(
+        requireFormDeskBaseUrl(),
+        normalizedInternalToken,
+        `/users/${encodeURIComponent(authUserId)}/permission-overrides`,
+        {
+          method: 'PUT',
+          body: JSON.stringify(permissionOverridePayload(input)),
+        },
+      )
+
+      return {
+        pagePermissions: normalizeFormDeskPermissions(response).pagePermissions as ModulePagePermissionState<FormDeskRole>,
+      }
     },
 
     async getStokaProfile(authUserId) {
@@ -524,7 +933,19 @@ export function createHttpModuleAdminClient({
       return { profile: response.profile, rolePermissions: response.rolePermissions ?? [] }
     },
 
-    async getStokaPermissions(authUserId) {
+    async getStokaPermissions(authUserId, context) {
+      const businessPermissions = await optionalEndpointRequest(() =>
+        requestJson<ModuleBusinessPermissions['stoka']>(
+          requireStokaBaseUrl(),
+          normalizedInternalToken,
+          `/users/${encodeURIComponent(authUserId)}/business-permissions${targetPlatformAdminQuery(context)}`,
+        ),
+      )
+
+      if (businessPermissions) {
+        return normalizeStokaPermissions(businessPermissions)
+      }
+
       const [response, customerResponse] = await Promise.all([
         getStokaProfileResponse(authUserId),
         requestJson<{ customers: StokaCustomerPermissionOption[] }>(
@@ -534,7 +955,7 @@ export function createHttpModuleAdminClient({
         ),
       ])
 
-      return { profile: response?.profile ?? null, rolePermissions: response?.rolePermissions ?? [], customers: customerResponse.customers }
+      return normalizeStokaPermissions(response ?? {}, customerResponse.customers)
     },
 
     async setStokaRole(authUserId, input) {
@@ -548,7 +969,41 @@ export function createHttpModuleAdminClient({
         },
       )
 
-      return { profile: response.profile, rolePermissions: response.rolePermissions ?? [] }
+      return {
+        profile: response.profile,
+        rolePermissions: response.rolePermissions ?? [],
+        ...(normalizeStokaPermissions(response).pagePermissions ? { pagePermissions: normalizeStokaPermissions(response).pagePermissions } : {}),
+        ...(normalizeStokaPermissions(response).customerScope ? { customerScope: normalizeStokaPermissions(response).customerScope } : {}),
+      }
+    },
+
+    async setStokaCustomerScope(authUserId, input) {
+      const response = await requestJson<unknown>(
+        requireStokaBaseUrl(),
+        normalizedInternalToken,
+        `/users/${encodeURIComponent(authUserId)}/customer-scope`,
+        {
+          method: 'PUT',
+          body: JSON.stringify(input),
+        },
+      )
+      return { customerScope: normalizeStokaPermissions(response).customerScope ?? { customerIds: [], locked: input.targetIsPlatformAdmin } }
+    },
+
+    async setStokaPagePermissions(authUserId, input) {
+      const response = await requestJson<unknown>(
+        requireStokaBaseUrl(),
+        normalizedInternalToken,
+        `/users/${encodeURIComponent(authUserId)}/permission-overrides`,
+        {
+          method: 'PUT',
+          body: JSON.stringify(permissionOverridePayload(input)),
+        },
+      )
+
+      return {
+        pagePermissions: normalizeStokaPermissions(response).pagePermissions as ModulePagePermissionState<StokaRole>,
+      }
     },
 
     async setStokaDefaultManagedCustomers(authUserId, input) {
@@ -583,10 +1038,66 @@ export function createHttpModuleAdminClient({
       return response.profile
     },
 
-    async getSealPermissions(authUserId) {
+    async getSealPermissions(authUserId, context) {
+      const businessPermissions = await optionalEndpointRequest(() =>
+        requestJson<ModuleBusinessPermissions['seal']>(
+          requireSealBaseUrl(),
+          normalizedInternalToken,
+          `/users/${encodeURIComponent(authUserId)}/business-permissions${targetPlatformAdminQuery(context)}`,
+        ),
+      )
+
+      if (businessPermissions) {
+        return normalizeSealPermissions(businessPermissions)
+      }
+
+      const permissions = await optionalEndpointRequest(() =>
+        requestJson<unknown>(
+          requireSealBaseUrl(),
+          normalizedInternalToken,
+          `/users/${encodeURIComponent(authUserId)}/permissions${targetPlatformAdminQuery(context)}`,
+        ),
+      )
+
+      if (permissions) {
+        return normalizeSealPermissions(permissions)
+      }
+
       return {
         profile: (await getSealProfileResponse(authUserId))?.profile ?? null,
         note: 'Seal 的用印权限、印章库、签名库和审计记录由 Seal 模块独立管理。',
+      }
+    },
+
+    async setSealRole(authUserId, input) {
+      const response = await requestJson<unknown>(
+        requireSealBaseUrl(),
+        normalizedInternalToken,
+        `/users/${encodeURIComponent(authUserId)}/role`,
+        {
+          method: 'PUT',
+          body: JSON.stringify(input),
+        },
+      )
+      const permissions = normalizeSealPermissions(response)
+      return {
+        profile: permissions.profile as SealPermissionProfile,
+        pagePermissions: permissions.pagePermissions,
+      }
+    },
+
+    async setSealPagePermissions(authUserId, input) {
+      const response = await requestJson<unknown>(
+        requireSealBaseUrl(),
+        normalizedInternalToken,
+        `/users/${encodeURIComponent(authUserId)}/permission-overrides`,
+        {
+          method: 'PUT',
+          body: JSON.stringify(sealPermissionOverridePayload(input)),
+        },
+      )
+      return {
+        pagePermissions: normalizeSealPermissions(response).pagePermissions as ModulePagePermissionState,
       }
     },
   }

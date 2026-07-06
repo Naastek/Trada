@@ -3,7 +3,15 @@ import request from 'supertest'
 import { describe, expect, it } from 'vitest'
 
 import { createApp } from '../../server/createApp'
+import { applySchema } from '../../server/db/migrate'
+import { seedDatabase } from '../../server/db/seed'
 import { createTestPool } from '../fixtures/testDb'
+
+async function login(app: Parameters<typeof request.agent>[0], username: string, password: string) {
+  const agent = request.agent(app)
+  await agent.post('/api/auth/login').send({ username, password }).expect(200)
+  return agent
+}
 
 describe('Stoka internal platform admin routes', () => {
   it('rejects missing and wrong internal tokens', async () => {
@@ -207,6 +215,240 @@ describe('Stoka internal platform admin routes', () => {
         source: 'passauth',
         actorAuthUserId: 'auth-user-admin',
       },
+    })
+  })
+
+  it('resolves effective permissions from role defaults plus user allow and deny overrides', async () => {
+    const pool = await createTestPool(true)
+    await pool.query("update users set auth_user_id = 'auth-user-jessie', role = 'key_account' where username = 'jessie'")
+    await pool.query("update users set auth_user_id = 'auth-user-admin' where username = 'admin'")
+    const app = createApp({ pool, useMemorySession: true, internalPlatformToken: 'internal-secret' })
+
+    const response = await request(app)
+      .put('/internal/platform/users/auth-user-jessie/permission-overrides')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .send({
+        allow: ['entry.inventory.write'],
+        deny: ['entry.outbound_registration.write'],
+        actorAuthUserId: 'auth-user-admin',
+        actorUsername: 'platform-admin',
+      })
+      .expect(200)
+
+    expect(response.body.permissionCatalog).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ key: 'entry.inventory.write', label: '库存录入：编辑', group: '数据录入' }),
+        expect.objectContaining({ key: 'entry.outbound_registration.write', label: '订单录入：编辑', group: '数据录入' }),
+      ]),
+    )
+    expect(response.body.profile.modulePermissions).toMatchObject({
+      mode: 'role-overrides',
+      role: 'key_account',
+      locked: false,
+      overrides: {
+        allow: ['entry.inventory.write'],
+        deny: ['entry.outbound_registration.write'],
+      },
+    })
+    expect(response.body.profile.modulePermissions.effectivePermissionKeys).toContain('entry.inventory.write')
+    expect(response.body.profile.modulePermissions.effectivePermissionKeys).not.toContain('entry.outbound_registration.write')
+
+    const jessie = await login(app, 'jessie', 'hwscjessie123321@#')
+    await jessie.get('/api/inventories/template').expect(200)
+    await jessie.get('/api/customer-orders/template?customerId=CUST-001').expect(403)
+
+    const logs = await pool.query(
+      `select action_type, object_type, object_id, new_value
+       from operation_logs
+       where action_type = 'platform_permission_overrides_update'
+       order by created_at desc
+       limit 1`,
+    )
+    expect(logs.rows[0]).toMatchObject({
+      action_type: 'platform_permission_overrides_update',
+      object_type: 'user_permission_overrides',
+      object_id: response.body.profile.id,
+    })
+    expect(logs.rows[0].new_value).toMatchObject({
+      modulePermissions: {
+        overrides: {
+          allow: ['entry.inventory.write'],
+          deny: ['entry.outbound_registration.write'],
+        },
+      },
+      platformActor: {
+        source: 'passauth',
+        actorAuthUserId: 'auth-user-admin',
+      },
+    })
+    expect(JSON.stringify(logs.rows[0].new_value)).not.toMatch(/password|hash|token|secret/i)
+  })
+
+  it('ignores platform administrator markers when resolving Stoka-local permissions', async () => {
+    const pool = await createTestPool(true)
+    await pool.query("update users set auth_user_id = 'auth-user-junyu', role = 'dashboard_viewer' where username = 'junyu'")
+    await pool.query("update users set auth_user_id = 'auth-user-admin' where username = 'admin'")
+    const app = createApp({ pool, useMemorySession: true, internalPlatformToken: 'internal-secret' })
+
+    const response = await request(app)
+      .get('/internal/platform/users/auth-user-junyu/profile?targetIsPlatformAdmin=true')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .expect(200)
+
+    expect(response.body.profile.modulePermissions).toMatchObject({
+      locked: false,
+      overrides: { allow: [], deny: [] },
+    })
+    expect(response.body.profile.modulePermissions.effectivePermissionKeys).toContain('workbench.full_matrix.read')
+    expect(response.body.profile.modulePermissions.effectivePermissionKeys).not.toContain('entry.inventory.write')
+    expect(response.body.profile.customerScope).toEqual({ restricted: false, customerIds: [] })
+
+    const roleResponse = await request(app)
+      .put('/internal/platform/users/auth-user-junyu/role')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .send({
+        role: 'planner',
+        targetIsPlatformAdmin: true,
+        actorAuthUserId: 'auth-user-admin',
+      })
+      .expect(200)
+    expect(roleResponse.body.profile.modulePermissions.role).toBe('planner')
+
+    const overrideResponse = await request(app)
+      .put('/internal/platform/users/auth-user-junyu/permission-overrides')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .send({
+        allow: ['entry.inventory.write'],
+        targetIsPlatformAdmin: true,
+        actorAuthUserId: 'auth-user-admin',
+      })
+      .expect(200)
+    expect(overrideResponse.body.profile.modulePermissions.overrides.allow).toEqual(['entry.inventory.write'])
+
+    const scopeResponse = await request(app)
+      .put('/internal/platform/users/auth-user-junyu/customer-scope')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .send({
+        customerIds: ['CUST-001'],
+        targetIsPlatformAdmin: true,
+        actorAuthUserId: 'auth-user-admin',
+      })
+      .expect(200)
+    expect(scopeResponse.body.profile.customerScope).toEqual({ restricted: true, customerIds: ['CUST-001'] })
+
+    const defaultsResponse = await request(app)
+      .put('/internal/platform/users/auth-user-junyu/default-managed-customers')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .send({
+        customerIds: ['CUST-001'],
+        targetIsPlatformAdmin: true,
+        actorAuthUserId: 'auth-user-admin',
+      })
+      .expect(200)
+    expect(defaultsResponse.body.profile.defaultManagedCustomerIds).toEqual(['CUST-001'])
+
+    const user = await pool.query("select role from users where auth_user_id = 'auth-user-junyu'")
+    expect(user.rows[0].role).toBe('planner')
+    const overrides = await pool.query('select * from user_permission_overrides where user_id = $1', [response.body.profile.id])
+    const scopes = await pool.query('select * from user_customer_scopes where user_id = $1', [response.body.profile.id])
+    const defaultManagedCustomers = await pool.query('select * from user_default_managed_customers where user_id = $1', [response.body.profile.id])
+    expect(overrides.rows).toHaveLength(1)
+    expect(scopes.rows).toHaveLength(1)
+    expect(defaultManagedCustomers.rows).toHaveLength(1)
+  })
+
+  it('lets PassAuth set customer scope and enforces scoped customer access server-side', async () => {
+    const pool = await createTestPool(true)
+    await pool.query("update users set auth_user_id = 'auth-user-johnson' where username = 'johnson'")
+    await pool.query("update users set auth_user_id = 'auth-user-admin' where username = 'admin'")
+    const app = createApp({ pool, useMemorySession: true, internalPlatformToken: 'internal-secret' })
+
+    const response = await request(app)
+      .put('/internal/platform/users/auth-user-johnson/customer-scope')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .send({
+        customerIds: ['CUST-001', 'CUST-001'],
+        actorAuthUserId: 'auth-user-admin',
+        actorUsername: 'platform-admin',
+      })
+      .expect(200)
+
+    expect(response.body.profile.customerScope).toEqual({
+      restricted: true,
+      customerIds: ['CUST-001'],
+    })
+
+    const johnson = await login(app, 'johnson', 'hwscjohnson123321@#')
+    const customers = await johnson.get('/api/customers').expect(200)
+    expect(customers.body.rows.map((row: { id: string }) => row.id)).toEqual(['CUST-001'])
+
+    await johnson
+      .post('/api/customer-orders')
+      .send({
+        id: 'ORDER-SCOPE-BLOCKED',
+        customerId: 'CUST-002',
+        productId: 'SKU-002',
+        warehouseId: 'WH-001',
+        outboundDate: '2026-07-01',
+        quantityTon: '1.000',
+        boxQty: 63,
+      })
+      .expect(403)
+
+    await johnson.get('/api/customer-orders/template?customerId=CUST-002').expect(403)
+
+    const logs = await pool.query(
+      `select action_type, object_type, object_id, new_value
+       from operation_logs
+       where action_type = 'platform_customer_scope_update'
+       order by created_at desc
+       limit 1`,
+    )
+    expect(logs.rows[0]).toMatchObject({
+      action_type: 'platform_customer_scope_update',
+      object_type: 'user_customer_scopes',
+      object_id: response.body.profile.id,
+    })
+    expect(logs.rows[0].new_value).toMatchObject({
+      customerScope: {
+        restricted: true,
+        customerIds: ['CUST-001'],
+      },
+      platformActor: {
+        source: 'passauth',
+        actorAuthUserId: 'auth-user-admin',
+      },
+    })
+    expect(JSON.stringify(logs.rows[0].new_value)).not.toMatch(/password|hash|token|secret/i)
+  })
+
+  it('keeps permission overrides intact when schema init and seed rerun', async () => {
+    const pool = await createTestPool(true)
+    await pool.query("update users set auth_user_id = 'auth-user-jessie' where username = 'jessie'")
+    await pool.query("update users set auth_user_id = 'auth-user-admin' where username = 'admin'")
+    const app = createApp({ pool, useMemorySession: true, internalPlatformToken: 'internal-secret' })
+
+    await request(app)
+      .put('/internal/platform/users/auth-user-jessie/permission-overrides')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .send({
+        allow: ['entry.inventory.write'],
+        deny: ['system.operation_logs.read'],
+        actorAuthUserId: 'auth-user-admin',
+      })
+      .expect(200)
+
+    await applySchema(pool)
+    await seedDatabase(pool)
+
+    const profile = await request(app)
+      .get('/internal/platform/users/auth-user-jessie/profile')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .expect(200)
+
+    expect(profile.body.profile.modulePermissions.overrides).toEqual({
+      allow: ['entry.inventory.write'],
+      deny: ['system.operation_logs.read'],
     })
   })
 

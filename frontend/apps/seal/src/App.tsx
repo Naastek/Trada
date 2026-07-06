@@ -74,6 +74,17 @@ import {
 } from './layerGeometry'
 
 type ViewKey = 'workbench' | 'drafts' | 'archive' | 'assets'
+type SealPermissionKey =
+  | 'page.workbench'
+  | 'page.drafts'
+  | 'page.archive'
+  | 'page.assets'
+  | 'case.create'
+  | 'case.finalize'
+  | 'asset.read'
+  | 'asset.stamp.manage'
+  | 'asset.folder.manage'
+  | 'asset.signature.manage'
 
 type LeaveIntent =
   | { type: 'logout' }
@@ -92,11 +103,11 @@ interface LocalDraftFiles {
 }
 
 const APP_SWITCH_OPTIONS = appSwitchOptionsFor('seal')
-const SEAL_NAV_ITEMS: Array<{ view: ViewKey; label: string; icon: typeof FileSignature }> = [
-  { view: 'workbench', label: '工作台', icon: FileSignature },
-  { view: 'drafts', label: '草稿箱', icon: Inbox },
-  { view: 'archive', label: '用印记录', icon: Archive },
-  { view: 'assets', label: '印章库', icon: Stamp },
+const SEAL_NAV_ITEMS: Array<{ view: ViewKey; label: string; icon: typeof FileSignature; permissionKey: SealPermissionKey }> = [
+  { view: 'workbench', label: '工作台', icon: FileSignature, permissionKey: 'page.workbench' },
+  { view: 'drafts', label: '草稿箱', icon: Inbox, permissionKey: 'page.drafts' },
+  { view: 'archive', label: '用印记录', icon: Archive, permissionKey: 'page.archive' },
+  { view: 'assets', label: '印章库', icon: Stamp, permissionKey: 'page.assets' },
 ]
 const DEFAULT_PAGE_SIZE: PageSizeMillimeters = { widthMm: 210, heightMm: 297 }
 const ALL_STAMP_FOLDER_ID = 'all-stamps'
@@ -286,17 +297,38 @@ function caseAssetUsage(record: SealCaseRecord) {
   return Array.from(usage.values())
 }
 
-function canManageAsset(asset: SealAssetVersion, currentUser: BootstrapPayload['currentUser']) {
-  if (asset.kind === 'stamp') return Boolean(currentUser.isPlatformAdmin)
+const SEAL_ROLE_PERMISSION_FALLBACKS: Record<NonNullable<BootstrapPayload['currentUser']['role']>, SealPermissionKey[]> = {
+  admin: ['page.workbench', 'page.drafts', 'page.archive', 'page.assets', 'case.create', 'case.finalize', 'asset.read', 'asset.stamp.manage', 'asset.folder.manage', 'asset.signature.manage'],
+  operator: ['page.workbench', 'page.drafts', 'page.archive', 'page.assets', 'case.create', 'case.finalize', 'asset.read', 'asset.signature.manage'],
+  viewer: ['page.archive'],
+}
 
-  return asset.ownerAuthUserId === currentUser.authUserId
+function hasSealPermission(currentUser: BootstrapPayload['currentUser'], permissionKey: SealPermissionKey) {
+  const effectivePermissionKeys = currentUser.effectivePermissionKeys
+  if (Array.isArray(effectivePermissionKeys)) {
+    return effectivePermissionKeys.includes(permissionKey)
+  }
+
+  return currentUser.role ? SEAL_ROLE_PERMISSION_FALLBACKS[currentUser.role]?.includes(permissionKey) ?? false : false
+}
+
+function canManageAsset(asset: SealAssetVersion, currentUser: BootstrapPayload['currentUser']) {
+  if (asset.kind === 'stamp') return hasSealPermission(currentUser, 'asset.stamp.manage')
+
+  return asset.ownerAuthUserId === currentUser.authUserId && hasSealPermission(currentUser, 'asset.signature.manage')
 }
 
 function permissionSummary(currentUser: BootstrapPayload['currentUser']) {
   const roleLabel = currentUser.roleLabel?.trim()
   if (roleLabel) return roleLabel
 
-  return currentUser.isPlatformAdmin ? '平台管理员 · 公共印章维护' : 'Seal 用户 · 签名维护'
+  if (hasSealPermission(currentUser, 'asset.stamp.manage') || hasSealPermission(currentUser, 'asset.folder.manage')) {
+    return 'Seal 管理员 · 公共印章维护'
+  }
+  if (hasSealPermission(currentUser, 'case.create') || hasSealPermission(currentUser, 'case.finalize')) {
+    return 'Seal 经办 · 用印流程'
+  }
+  return 'Seal 用户 · 归档查看'
 }
 
 function requiresPassAuthLogin(message: string) {
@@ -415,6 +447,16 @@ export default function App() {
   }, [query])
   const filteredDraftCases = draftCases.filter(recordMatchesQuery)
   const filteredArchivedCases = archivedCases.filter(recordMatchesQuery)
+  const visibleNavItems = useMemo(
+    () => (bootstrap ? SEAL_NAV_ITEMS.filter((item) => hasSealPermission(bootstrap.currentUser, item.permissionKey)) : SEAL_NAV_ITEMS),
+    [bootstrap],
+  )
+  const canCreateCases = bootstrap
+    ? hasSealPermission(bootstrap.currentUser, 'page.workbench') && hasSealPermission(bootstrap.currentUser, 'case.create')
+    : false
+  const canFinalizeCases = bootstrap
+    ? hasSealPermission(bootstrap.currentUser, 'page.workbench') && hasSealPermission(bootstrap.currentUser, 'case.finalize')
+    : false
 
   const loadBootstrap = useCallback(async () => {
     setIsLoading(true)
@@ -436,6 +478,13 @@ export default function App() {
   useEffect(() => {
     void loadBootstrap()
   }, [loadBootstrap])
+
+  useEffect(() => {
+    if (!bootstrap) return
+    if (visibleNavItems.some((item) => item.view === activeView)) return
+
+    setActiveView(visibleNavItems[0]?.view ?? 'archive')
+  }, [activeView, bootstrap, visibleNavItems])
 
   useEffect(() => {
     localDraftFilesRef.current = localDraftFiles
@@ -637,6 +686,9 @@ export default function App() {
         targetCase = response.case
       }
     } else {
+      if (!bootstrap || !hasSealPermission(bootstrap.currentUser, 'case.create')) {
+        throw new Error('无权新建用印')
+      }
       const response = await createCase(input ?? PENDING_CASE_INPUT)
       targetCase = response.case
     }
@@ -811,6 +863,11 @@ export default function App() {
   }
 
   async function finalizeCurrentCase() {
+    if (!canFinalizeCases) {
+      setError('无权正式提交归档')
+      return
+    }
+
     setIsSaving(true)
     setError('')
     try {
@@ -874,7 +931,7 @@ export default function App() {
   }
 
   async function submitAssetFolder() {
-    if (!bootstrap?.currentUser.isPlatformAdmin) {
+    if (!bootstrap || !hasSealPermission(bootstrap.currentUser, 'asset.folder.manage')) {
       setError('仅管理员可维护印章文件夹')
       return
     }
@@ -912,7 +969,7 @@ export default function App() {
   }
 
   async function submitStampAsset() {
-    if (!bootstrap?.currentUser.isPlatformAdmin) {
+    if (!bootstrap || !hasSealPermission(bootstrap.currentUser, 'asset.stamp.manage')) {
       setError('仅管理员可维护公共印章')
       return
     }
@@ -1216,7 +1273,9 @@ export default function App() {
     return <AccessDeniedPage message={error || '请确认 Seal 模块访问已开通。'} />
   }
 
-  const canMaintainStampLibrary = Boolean(bootstrap.currentUser.isPlatformAdmin)
+  const canManageStampAssets = hasSealPermission(bootstrap.currentUser, 'asset.stamp.manage')
+  const canManageAssetFolders = hasSealPermission(bootstrap.currentUser, 'asset.folder.manage')
+  const canMaintainStampLibrary = canManageStampAssets || canManageAssetFolders
   const activeViewTitle =
     activeView === 'workbench'
       ? '工作台'
@@ -1234,7 +1293,7 @@ export default function App() {
       appSwitchOptions={APP_SWITCH_OPTIONS}
       nav={
         <nav className="nav-list sidebar-main-nav" aria-label="Seal 导航">
-          {SEAL_NAV_ITEMS.map(({ view, label, icon: Icon }) => (
+          {visibleNavItems.map(({ view, label, icon: Icon }) => (
             <button
               className={activeView === view ? 'nav-item active' : 'nav-item'}
               key={view}
@@ -1263,7 +1322,7 @@ export default function App() {
         navLabel: '手机导航',
         menu: (
           <>
-            {SEAL_NAV_ITEMS.map(({ view, label, icon: Icon }) => (
+            {visibleNavItems.map(({ view, label, icon: Icon }) => (
               <button
                 aria-current={activeView === view ? 'page' : undefined}
                 className={activeView === view ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
@@ -1317,24 +1376,28 @@ export default function App() {
           eyebrow="Seal workspace"
           action={activeView === 'assets' ? (
             <>
-              <Button disabled={!canMaintainStampLibrary || isSaving} icon={<Stamp size={15} />} onClick={openNewStampDialog}>
+              <Button disabled={!canManageStampAssets || isSaving} icon={<Stamp size={15} />} onClick={openNewStampDialog}>
                 新增印章
               </Button>
-              <Button disabled={!canMaintainStampLibrary || isSaving} icon={<FolderPlus size={15} />} variant="primary" onClick={openNewFolderDialog}>
+              <Button disabled={!canManageAssetFolders || isSaving} icon={<FolderPlus size={15} />} variant="primary" onClick={openNewFolderDialog}>
                 新增文件夹
               </Button>
             </>
           ) : (
             <>
-              <Button icon={<Plus size={15} />} onClick={startNewDraft}>新建用印</Button>
-              <Button
-                disabled={activeView !== 'workbench' || !hasDraftWorkbenchContent || isSaving}
-                icon={<CheckCircle2 size={15} />}
-                variant="primary"
-                onClick={() => void finalizeCurrentCase()}
-              >
-                正式提交并归档 / 导出 PDF
-              </Button>
+              {canCreateCases ? (
+                <Button icon={<Plus size={15} />} onClick={startNewDraft}>新建用印</Button>
+              ) : null}
+              {canFinalizeCases ? (
+                <Button
+                  disabled={activeView !== 'workbench' || !hasDraftWorkbenchContent || isSaving}
+                  icon={<CheckCircle2 size={15} />}
+                  variant="primary"
+                  onClick={() => void finalizeCurrentCase()}
+                >
+                  正式提交并归档 / 导出 PDF
+                </Button>
+              ) : null}
             </>
           )}
         >
@@ -1684,7 +1747,7 @@ export default function App() {
                       <span>{folder.name}</span>
                       <strong>{stampFolderCounts.get(folder.id) ?? 0}</strong>
                     </button>
-                    {canMaintainStampLibrary ? (
+                    {canManageAssetFolders ? (
                       <button
                         aria-label={`编辑文件夹 ${folder.name}`}
                         className="asset-folder-edit-button"

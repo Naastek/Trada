@@ -74,6 +74,19 @@ const bootstrap: BootstrapPayload = {
     username: 'junyu',
     displayName: 'Junyu',
     isPlatformAdmin: true,
+    role: 'admin',
+    effectivePermissionKeys: [
+      'page.workbench',
+      'page.drafts',
+      'page.archive',
+      'page.assets',
+      'case.create',
+      'case.finalize',
+      'asset.read',
+      'asset.stamp.manage',
+      'asset.folder.manage',
+      'asset.signature.manage',
+    ],
   },
   assetFolders: [
     {
@@ -1062,7 +1075,9 @@ describe('Seal workspace', () => {
           currentUser: {
             ...bootstrap.currentUser,
             isPlatformAdmin: false,
-          },
+            role: 'operator',
+            effectivePermissionKeys: ['page.workbench', 'page.archive', 'page.assets', 'asset.read'],
+          } as BootstrapPayload['currentUser'] & { role: string; effectivePermissionKeys: string[] },
         }),
       ),
     )
@@ -1076,5 +1091,55 @@ describe('Seal workspace', () => {
     expect(screen.getByRole('button', { name: '新增文件夹' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: '编辑 合同专用章' })).not.toBeInTheDocument()
     expect(screen.getByText('仅管理员可管理')).toBeInTheDocument()
+  })
+
+  it('lets Seal admins manage public stamps without requiring platform admin status', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse({
+          ...bootstrap,
+          currentUser: {
+            ...bootstrap.currentUser,
+            isPlatformAdmin: false,
+            role: 'admin',
+            effectivePermissionKeys: ['page.workbench', 'page.assets', 'asset.read', 'asset.stamp.manage', 'asset.folder.manage'],
+          } as BootstrapPayload['currentUser'] & { role: string; effectivePermissionKeys: string[] },
+        }),
+      ),
+    )
+    render(<App />)
+
+    await screen.findByRole('heading', { name: '工作台' })
+    fireEvent.click(screen.getByRole('button', { name: '印章库' }))
+
+    expect(screen.getByRole('button', { name: '新增印章' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '新增文件夹' })).toBeEnabled()
+    expect(await screen.findByRole('button', { name: '编辑 合同专用章' })).toBeInTheDocument()
+  })
+
+  it('only shows Seal pages granted by effective page permissions', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse({
+          ...bootstrap,
+          currentUser: {
+            ...bootstrap.currentUser,
+            isPlatformAdmin: false,
+            role: 'viewer',
+            effectivePermissionKeys: ['page.archive', 'case.read', 'case.search', 'case.download_pdf'],
+          } as BootstrapPayload['currentUser'] & { role: string; effectivePermissionKeys: string[] },
+        }),
+      ),
+    )
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '正式用印归档' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '用印记录' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '工作台' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '印章库' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '新建用印' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /正式提交并归档/ })).not.toBeInTheDocument()
   })
 })

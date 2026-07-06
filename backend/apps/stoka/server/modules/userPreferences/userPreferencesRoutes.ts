@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import { requireAuth, requireRole } from '../auth/permissions.js'
+import { getEffectivePermissionKeys, requireAuth, requirePermission } from '../auth/permissions.js'
 import {
   getUserCustomerPreferences,
   replaceUserCustomerScope,
@@ -14,14 +14,16 @@ export function createUserPreferencesRoutes() {
   router.get('/user-preferences/customer-scope', requireAuth, async (request, response, next) => {
     try {
       const requestedUserId = String(request.query.userId ?? request.currentUser?.id ?? '')
-      const userId = request.currentUser?.role === 'admin' && requestedUserId ? requestedUserId : String(request.currentUser?.id)
+      const effective = request.currentUser ? await getEffectivePermissionKeys(request.pool, request.currentUser) : []
+      const canManageScope = effective.includes('system.customer_scope.manage')
+      const userId = canManageScope && requestedUserId ? requestedUserId : String(request.currentUser?.id)
       response.json(await getUserCustomerPreferences(request.pool, userId))
     } catch (error) {
       next(error)
     }
   })
 
-  router.put('/user-preferences/customer-scope', requireAuth, requireRole('admin'), async (request, response, next) => {
+  router.put('/user-preferences/customer-scope', requireAuth, requirePermission('system.customer_scope.manage'), async (request, response, next) => {
     try {
       response.json(await replaceUserCustomerScope(
         request.pool,

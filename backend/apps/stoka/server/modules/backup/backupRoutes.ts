@@ -7,7 +7,7 @@ import { env } from '../../env.js'
 import { HttpError } from '../../shared/errors.js'
 import { createId } from '../../shared/ids.js'
 import type { Queryable, TransactionCapable } from '../../shared/types.js'
-import { requireAuth, requireRole } from '../auth/permissions.js'
+import { requireAuth, requirePermission } from '../auth/permissions.js'
 import { runCalculation } from '../calculation/calculationService.js'
 import { logOperation } from '../operationLog/operationLogService.js'
 
@@ -450,7 +450,7 @@ async function restoreBackup(pool: Queryable, backupId: string, userId: string |
 export function createBackupRoutes() {
   const router = Router()
 
-  router.get('/backups', requireAuth, requireRole('admin'), async (request, response, next) => {
+  router.get('/backups', requireAuth, requirePermission('system.backups.manage'), async (request, response, next) => {
     try {
       const result = await request.pool.query('select * from backup_files order by created_at desc')
       response.json({ rows: result.rows })
@@ -459,7 +459,7 @@ export function createBackupRoutes() {
     }
   })
 
-  router.post('/backups', requireAuth, requireRole('admin'), async (request, response, next) => {
+  router.post('/backups', requireAuth, requirePermission('system.backups.manage'), async (request, response, next) => {
     try {
       response.status(201).json({ row: await createBackup(request.pool, request.currentUser?.id, 'manual') })
     } catch (error) {
@@ -467,7 +467,7 @@ export function createBackupRoutes() {
     }
   })
 
-  router.post('/backups/import', requireAuth, requireRole('admin'), upload.single('file'), async (request, response, next) => {
+  router.post('/backups/import', requireAuth, requirePermission('system.backups.manage'), upload.single('file'), async (request, response, next) => {
     try {
       if (!request.file) {
         response.status(400).json({ message: '请选择备份文件' })
@@ -501,7 +501,7 @@ export function createBackupRoutes() {
     }
   })
 
-  router.post('/backups/:id/restore', requireAuth, requireRole('admin'), async (request, response, next) => {
+  router.post('/backups/:id/restore', requireAuth, requirePermission('system.backups.manage'), async (request, response, next) => {
     try {
       if (!isRecord(request.body) || request.body.confirmation !== restoreConfirmationText) {
         throw new HttpError(400, `请输入${restoreConfirmationText}后再恢复备份`)

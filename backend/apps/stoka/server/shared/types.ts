@@ -31,6 +31,7 @@ export type CurrentUser = {
   displayName: string
   role: Role
   roleLabel?: string
+  isPlatformAdmin?: boolean
   permissionDebug?: PermissionDebugContext
 }
 

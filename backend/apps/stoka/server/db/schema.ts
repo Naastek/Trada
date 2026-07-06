@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm'
 import {
   bigint,
   boolean,
+  check,
   date,
   index,
   integer,
@@ -67,6 +68,24 @@ export const userCustomerScopes = pgTable(
   (table) => [
     unique().on(table.userId, table.customerId),
     index('idx_user_customer_scopes_user').on(table.userId, table.customerId),
+  ],
+)
+
+export const userPermissionOverrides = pgTable(
+  'user_permission_overrides',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    permissionKey: text('permission_key').notNull(),
+    effect: text('effect').notNull(),
+    ...timestamps,
+  },
+  (table) => [
+    unique().on(table.userId, table.permissionKey),
+    index('idx_user_permission_overrides_user').on(table.userId, table.permissionKey),
+    check('chk_user_permission_overrides_effect', sql`${table.effect} in ('allow', 'deny')`),
   ],
 )
 

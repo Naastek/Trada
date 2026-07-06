@@ -18,6 +18,17 @@ import type {
   SealProfile,
 } from '../shared/types.js'
 import { HttpError } from './httpError.js'
+import {
+  SEAL_PERMISSION_CATALOG,
+  SEAL_ROLE_CATALOG,
+  effectivePermissionsForRole,
+  normalizePermissionOverrides,
+  permissionLabel,
+  roleFromDatabase,
+  type SealPermissionKey,
+  type SealPermissionOverride,
+  type SealRole,
+} from './permissions.js'
 import { readPdfPageCount } from './sealPdf.js'
 
 export interface Repository {
@@ -25,6 +36,12 @@ export interface Repository {
   checkHealth(): void
   provisionPlatformUserProfile(authUserId: string, input: ProvisionPlatformUserProfileInput): SealProfile
   getProfileByAuthUserId(authUserId: string): SealProfile | null
+  getPermissionState(authUserId: string, input?: GetPermissionStateInput): SealPermissionState
+  setSealRole(authUserId: string, input: SetSealRoleInput): SealPermissionState
+  setPermissionOverrides(authUserId: string, input: SetPermissionOverridesInput): SealPermissionState
+  hasPermission(actor: SealActor, key: SealPermissionKey): boolean
+  requirePermission(actor: SealActor, key: SealPermissionKey): void
+  requireAnyPermission(actor: SealActor, keys: SealPermissionKey[]): void
   createCase(input: SealCaseInput, actor: SealActor): SealCaseRecord
   updateCaseInfo(caseId: string, input: SealCaseInput, actor: SealActor): SealCaseRecord
   deleteCase(caseId: string, actor: SealActor): { deletedCaseId: string }
@@ -64,8 +81,44 @@ export interface SealActor {
   authUserId: string
   username: string
   displayName: string
+  role?: SealRole
+  effectivePermissionKeys?: SealPermissionKey[]
   isPlatformAdmin?: boolean
   roleLabel?: string
+}
+
+export interface PermissionAuditActor {
+  authUserId: string
+  username?: string
+  displayName?: string
+}
+
+export interface GetPermissionStateInput {
+  isPlatformAdmin?: boolean
+}
+
+export interface SetSealRoleInput extends GetPermissionStateInput {
+  role: SealRole
+  actor: PermissionAuditActor
+}
+
+export interface SetPermissionOverridesInput extends GetPermissionStateInput {
+  overrides: SealPermissionOverride[]
+  actor: PermissionAuditActor
+}
+
+export interface SealPermissionState {
+  profile: SealProfile
+  permissionCatalog: typeof SEAL_PERMISSION_CATALOG
+  roles: Array<{
+    role: SealRole
+    label: string
+    defaultPermissions: SealPermissionKey[]
+  }>
+  role: SealRole
+  overrides: SealPermissionOverride[]
+  effectivePermissions: SealPermissionKey[]
+  locked: boolean
 }
 
 export type SealCaseAction = 'read' | 'download' | 'edit' | 'delete' | 'finalize'
@@ -139,6 +192,7 @@ interface AssetRow {
   owner_auth_user_id: string
   image_path: string
   image_hash: string
+  image_size_bytes: number
   width_px: number
   height_px: number
   enabled: number
@@ -163,6 +217,11 @@ interface AuditRow {
   created_at: string
 }
 
+interface PermissionOverrideRow {
+  permission_key: string
+  effect: string
+}
+
 function nowIso(): string {
   return new Date().toISOString()
 }
@@ -179,10 +238,23 @@ function ensureSchema(db: DatabaseSync) {
       auth_user_id text primary key,
       username text not null,
       display_name text not null,
+      role text not null default 'operator',
       status text not null default 'active',
       created_at text not null,
       updated_at text not null
     );
+
+    create table if not exists seal_permission_overrides (
+      auth_user_id text not null,
+      permission_key text not null,
+      effect text not null,
+      created_at text not null,
+      updated_at text not null,
+      primary key(auth_user_id, permission_key)
+    );
+
+    create index if not exists seal_permission_overrides_permission_key_idx
+      on seal_permission_overrides(permission_key);
 
     create table if not exists seal_cases (
       id text primary key,
@@ -240,6 +312,7 @@ function ensureSchema(db: DatabaseSync) {
       owner_auth_user_id text not null,
       image_path text not null,
       image_hash text not null,
+      image_size_bytes integer not null default 0,
       width_px integer not null,
       height_px integer not null,
       enabled integer not null default 1,
@@ -268,7 +341,9 @@ function ensureSchema(db: DatabaseSync) {
     );
   `)
 
+  ensureColumn(db, 'seal_profiles', 'role', `alter table seal_profiles add column role text not null default 'operator'`)
   ensureColumn(db, 'seal_asset_versions', 'folder_id', `alter table seal_asset_versions add column folder_id text not null default ''`)
+  ensureColumn(db, 'seal_asset_versions', 'image_size_bytes', `alter table seal_asset_versions add column image_size_bytes integer not null default 0`)
 }
 
 function ensureColumn(db: DatabaseSync, table: string, column: string, statement: string) {
@@ -369,6 +444,14 @@ function mapAudit(row: AuditRow): SealAuditLog {
   }
 }
 
+function mapProfile(row: Omit<SealProfile, 'role' | 'status'> & { role: string; status: string }): SealProfile {
+  return {
+    ...row,
+    role: roleFromDatabase(row.role),
+    status: row.status === 'inactive' ? 'inactive' : 'active',
+  }
+}
+
 function assertDraft(record: SealCaseRecord) {
   if (record.status === 'archived') {
     throw new HttpError(409, '正式归档后不能修改')
@@ -390,17 +473,20 @@ function normalizeCaseInput(input: SealCaseInput) {
   return { title, sealReason, oaExternalRef: input.oaExternalRef?.trim() ?? '' }
 }
 
-function assertCanMaintainAsset(asset: SealAssetVersion, actor: SealActor) {
-  if (asset.kind === 'stamp' && !actor.isPlatformAdmin) {
+function assertCanMaintainAsset(asset: SealAssetVersion, actor: SealActor, can: (key: SealPermissionKey) => boolean) {
+  if (asset.kind === 'stamp' && !can('asset.stamp.manage')) {
     throw new HttpError(403, '仅管理员可维护公共印章')
+  }
+  if (asset.kind === 'signature' && !can('asset.signature.manage')) {
+    throw new HttpError(403, 'Seal 权限不足：个人签名维护')
   }
   if (asset.kind === 'signature' && asset.ownerAuthUserId !== actor.authUserId) {
     throw new HttpError(403, '无权维护其他用户的签名')
   }
 }
 
-function assertCanMaintainAssetFolder(actor: SealActor) {
-  if (!actor.isPlatformAdmin) {
+function assertCanMaintainAssetFolder(can: (key: SealPermissionKey) => boolean) {
+  if (!can('asset.folder.manage')) {
     throw new HttpError(403, '仅管理员可维护印章文件夹')
   }
 }
@@ -425,14 +511,126 @@ function assertSupportedAssetImage(input: StoredFileInput) {
   }
 }
 
-async function normalizeAssetImage(input: StoredFileInput) {
+export const ASSET_IMAGE_MAX_SIDE_PX = 1600
+
+async function imageHasTransparentPixels(buffer: Buffer) {
+  const stats = await sharp(buffer).ensureAlpha().stats()
+  const alpha = stats.channels[3]
+
+  return Boolean(alpha && alpha.min < 255)
+}
+
+function assetImagePipeline(buffer: Buffer) {
+  return sharp(buffer)
+    .rotate()
+    .resize({
+      fit: 'inside',
+      height: ASSET_IMAGE_MAX_SIDE_PX,
+      width: ASSET_IMAGE_MAX_SIDE_PX,
+      withoutEnlargement: true,
+    })
+}
+
+async function palettePngIsEffectivelyLossless(fullColorPng: Buffer, palettePng: Buffer) {
+  const full = await sharp(fullColorPng).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+  const palette = await sharp(palettePng).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+
+  if (full.info.width !== palette.info.width || full.info.height !== palette.info.height || full.data.length !== palette.data.length) {
+    return false
+  }
+
+  let comparedChannels = 0
+  let totalSquaredDelta = 0
+  let maxDelta = 0
+  for (let index = 0; index < full.data.length; index += 4) {
+    const fullAlpha = full.data[index + 3]
+    const paletteAlpha = palette.data[index + 3]
+    const alphaDelta = Math.abs(fullAlpha - paletteAlpha)
+    maxDelta = Math.max(maxDelta, alphaDelta)
+    totalSquaredDelta += alphaDelta * alphaDelta
+    comparedChannels += 1
+    if (maxDelta > 1) {
+      return false
+    }
+
+    if (fullAlpha === 0 && paletteAlpha === 0) {
+      continue
+    }
+
+    for (let channel = 0; channel < 3; channel += 1) {
+      const delta = Math.abs(full.data[index + channel] - palette.data[index + channel])
+      maxDelta = Math.max(maxDelta, delta)
+      totalSquaredDelta += delta * delta
+      comparedChannels += 1
+      if (maxDelta > 1) {
+        return false
+      }
+    }
+  }
+
+  return totalSquaredDelta / comparedChannels <= 0.1
+}
+
+async function encodeOptimizedAssetPng(buffer: Buffer) {
+  const pipeline = assetImagePipeline(buffer)
+  const fullColorPng = await pipeline
+    .clone()
+    .png({
+      adaptiveFiltering: true,
+      compressionLevel: 9,
+      effort: 10,
+      palette: false,
+    })
+    .toBuffer()
+  const stats = await pipeline.clone().ensureAlpha().stats()
+
+  if (stats.entropy > 4.2) {
+    return fullColorPng
+  }
+
+  const palettePng = await pipeline
+    .clone()
+    .png({
+      adaptiveFiltering: true,
+      colors: 256,
+      compressionLevel: 9,
+      effort: 10,
+      palette: true,
+      quality: 100,
+    })
+    .toBuffer()
+
+  if (palettePng.length < fullColorPng.length && await palettePngIsEffectivelyLossless(fullColorPng, palettePng)) {
+    return palettePng
+  }
+
+  return fullColorPng
+}
+
+export async function normalizeAssetImage(input: StoredFileInput) {
   assertSupportedAssetImage(input)
 
-  const png = await sharp(input.buffer).rotate().png().toBuffer()
+  const inputMetadata = await sharp(input.buffer).metadata()
+  const inputHasTransparency = inputMetadata.hasAlpha ? await imageHasTransparentPixels(input.buffer) : false
+  let png = await encodeOptimizedAssetPng(input.buffer)
+  for (let pass = 0; pass < 3; pass += 1) {
+    const next = await encodeOptimizedAssetPng(png)
+    if (next.length >= png.length) {
+      break
+    }
+    png = next
+  }
   const metadata = await sharp(png).metadata()
+  if (metadata.format !== 'png') {
+    throw new HttpError(400, '素材图片转换失败')
+  }
+  if (inputHasTransparency && !metadata.hasAlpha) {
+    throw new HttpError(400, '素材图片透明通道转换失败')
+  }
 
   return {
     imageHash: createHash('sha256').update(png).digest('hex'),
+    imageSizeBytes: png.length,
     png,
     widthPx: metadata.width ?? 0,
     heightPx: metadata.height ?? 0,
@@ -482,6 +680,100 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
     return join(storageDir, ...parts)
   }
 
+  function getProfileByAuthUserId(authUserId: string): SealProfile | null {
+    const row = db
+      .prepare(
+        `select auth_user_id as authUserId,
+                username,
+                display_name as displayName,
+                role,
+                status,
+                created_at as createdAt,
+                updated_at as updatedAt
+           from seal_profiles
+           where auth_user_id = ?`,
+      )
+      .get(authUserId.trim()) as (Omit<SealProfile, 'role' | 'status'> & { role: string; status: string }) | undefined
+
+    return row ? mapProfile(row) : null
+  }
+
+  function findProfileByAuthUserId(authUserId: string): SealProfile {
+    const profile = getProfileByAuthUserId(authUserId)
+    if (!profile) {
+      throw new HttpError(404, 'Seal profile 不存在')
+    }
+
+    return profile
+  }
+
+  function listPermissionOverrides(authUserId: string): SealPermissionOverride[] {
+    const rows = db
+      .prepare(
+        `select permission_key, effect
+         from seal_permission_overrides
+         where auth_user_id = ?
+         order by permission_key asc`,
+      )
+      .all(authUserId.trim()) as unknown as PermissionOverrideRow[]
+
+    return rows
+      .map((row) => {
+        try {
+          return normalizePermissionOverrides([{ key: row.permission_key, effect: row.effect }])[0]
+        } catch {
+          return null
+        }
+      })
+      .filter((item): item is SealPermissionOverride => item !== null)
+  }
+
+  function permissionState(authUserId: string, _input: GetPermissionStateInput = {}): SealPermissionState {
+    void _input
+    const profile = findProfileByAuthUserId(authUserId)
+    const overrides = listPermissionOverrides(profile.authUserId)
+
+    return {
+      profile,
+      permissionCatalog: SEAL_PERMISSION_CATALOG,
+      roles: SEAL_ROLE_CATALOG.map((role) => ({
+        role: role.role,
+        label: role.label,
+        defaultPermissions: [...role.defaultPermissions],
+      })),
+      role: profile.role,
+      overrides,
+      effectivePermissions: effectivePermissionsForRole(profile.role, overrides),
+      locked: false,
+    }
+  }
+
+  function hasPermission(actor: SealActor, key: SealPermissionKey): boolean {
+    const profile = getProfileByAuthUserId(actor.authUserId)
+    if (profile) {
+      if (profile.status !== 'active') {
+        return false
+      }
+      return effectivePermissionsForRole(profile.role, listPermissionOverrides(profile.authUserId)).includes(key)
+    }
+
+    return actor.effectivePermissionKeys?.includes(key) ?? false
+  }
+
+  function requirePermission(actor: SealActor, key: SealPermissionKey): void {
+    if (!hasPermission(actor, key)) {
+      throw new HttpError(403, `Seal 权限不足：${permissionLabel(key)}`)
+    }
+  }
+
+  function requireAnyPermission(actor: SealActor, keys: SealPermissionKey[]): void {
+    if (keys.some((key) => hasPermission(actor, key))) {
+      return
+    }
+
+    throw new HttpError(403, 'Seal 权限不足：模块入口')
+  }
+
   function getCase(caseId: string): SealCaseRecord | null {
     const row = db.prepare('select * from seal_cases where id = ?').get(caseId) as CaseRow | undefined
 
@@ -520,8 +812,7 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
   }
 
   function canAccessCase(record: SealCaseRecord, actor: SealActor, action: SealCaseAction) {
-    return actor.isPlatformAdmin === true ||
-      record.operatorAuthUserId === actor.authUserId ||
+    return record.operatorAuthUserId === actor.authUserId ||
       hasExplicitCaseGrant(record.id, actor, action)
   }
 
@@ -536,7 +827,7 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
   }
 
   function caseListAccessSql(tableName: string, actor?: SealActor) {
-    if (!actor || actor.isPlatformAdmin) {
+    if (!actor) {
       return { params: [] as string[], sql: '' }
     }
 
@@ -555,7 +846,9 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
     }
   }
 
-  function recordAuditLog(caseId: string, actor: SealActor, action: string, detail: Record<string, unknown> = {}) {
+  function recordAuditLog(caseId: string, actor: PermissionAuditActor, action: string, detail: Record<string, unknown> = {}) {
+    const actorUsername = actor.username?.trim() ?? ''
+    const actorDisplayName = actor.displayName?.trim() || actorUsername || actor.authUserId
     db.prepare(
       `insert into seal_audit_logs(
          id, case_id, actor_auth_user_id, actor_username, actor_display_name, action, detail_json, created_at
@@ -564,8 +857,8 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
       createId('audit'),
       caseId,
       actor.authUserId,
-      actor.username,
-      actor.displayName.trim() || actor.username,
+      actorUsername,
+      actorDisplayName,
       action,
       JSON.stringify(detail),
       nowIso(),
@@ -674,6 +967,12 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
       if (asset.kind !== layer.type) {
         throw new HttpError(400, '图层类型与素材类型不匹配')
       }
+      if (asset.kind === 'stamp' && !hasPermission(actor, 'asset.stamp.use')) {
+        throw new HttpError(403, `Seal 权限不足：${permissionLabel('asset.stamp.use')}`)
+      }
+      if (asset.kind === 'signature' && !hasPermission(actor, 'asset.signature.use')) {
+        throw new HttpError(403, `Seal 权限不足：${permissionLabel('asset.signature.use')}`)
+      }
       if (asset.kind === 'signature' && asset.ownerAuthUserId !== actor.authUserId) {
         throw new HttpError(403, '无权使用其他用户的签名')
       }
@@ -722,24 +1021,58 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
 
       return profile
     },
-    getProfileByAuthUserId(authUserId) {
-      const row = db
-        .prepare(
-          `select auth_user_id as authUserId, username, display_name as displayName, status, created_at as createdAt, updated_at as updatedAt
-           from seal_profiles
-           where auth_user_id = ?`,
-        )
-        .get(authUserId.trim()) as SealProfile | undefined
+    getProfileByAuthUserId,
+    getPermissionState: permissionState,
+    setSealRole(authUserId, input) {
+      const profile = findProfileByAuthUserId(authUserId)
+      const timestamp = nowIso()
+      db.prepare('update seal_profiles set role = ?, updated_at = ? where auth_user_id = ?').run(
+        input.role,
+        timestamp,
+        profile.authUserId,
+      )
+      recordAuditLog('', input.actor, 'platform_role_updated', {
+        targetAuthUserId: profile.authUserId,
+        previousRole: profile.role,
+        nextRole: input.role,
+      })
 
-      if (!row) {
-        return null
-      }
-
-      return {
-        ...row,
-        status: row.status === 'inactive' ? 'inactive' : 'active',
-      }
+      return permissionState(profile.authUserId)
     },
+    setPermissionOverrides(authUserId, input) {
+      const profile = findProfileByAuthUserId(authUserId)
+      const nextOverrides = normalizePermissionOverrides(input.overrides)
+      const previousOverrides = listPermissionOverrides(profile.authUserId)
+      const timestamp = nowIso()
+
+      db.exec('begin')
+      try {
+        db.prepare('delete from seal_permission_overrides where auth_user_id = ?').run(profile.authUserId)
+        const insert = db.prepare(
+          `insert into seal_permission_overrides(auth_user_id, permission_key, effect, created_at, updated_at)
+           values(?, ?, ?, ?, ?)`,
+        )
+        for (const override of nextOverrides) {
+          insert.run(profile.authUserId, override.key, override.effect, timestamp, timestamp)
+        }
+        db.prepare('update seal_profiles set updated_at = ? where auth_user_id = ?').run(timestamp, profile.authUserId)
+        db.exec('commit')
+      } catch (error) {
+        db.exec('rollback')
+        throw error
+      }
+
+      recordAuditLog('', input.actor, 'platform_permission_overrides_updated', {
+        targetAuthUserId: profile.authUserId,
+        previousOverrides,
+        nextOverrides,
+      })
+
+      return permissionState(profile.authUserId)
+    },
+    hasPermission,
+    requirePermission,
+    requireAnyPermission,
     createCase(input, actor) {
       const normalized = normalizeCaseInput(input)
       const timestamp = nowIso()
@@ -1015,7 +1348,7 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
       return updated
     },
     createAssetFolder(input, actor) {
-      assertCanMaintainAssetFolder(actor)
+      assertCanMaintainAssetFolder((key) => hasPermission(actor, key))
       const name = normalizeAssetFolderName(input.name)
       const existing = db.prepare('select * from seal_asset_folders where kind = ? and name = ?').get('stamp', name) as AssetFolderRow | undefined
       if (existing) {
@@ -1050,7 +1383,7 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
       return rows.map(mapAssetFolder)
     },
     updateAssetFolder(id, input, actor) {
-      assertCanMaintainAssetFolder(actor)
+      assertCanMaintainAssetFolder((key) => hasPermission(actor, key))
       const existing = requireAssetFolder(id)
       const name = normalizeAssetFolderName(input.name)
       const duplicate = db
@@ -1067,8 +1400,11 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
       return folder
     },
     async createAsset(input, actor) {
-      if (input.kind === 'stamp' && !actor.isPlatformAdmin) {
+      if (input.kind === 'stamp' && !hasPermission(actor, 'asset.stamp.manage')) {
         throw new HttpError(403, '仅管理员可维护公共印章')
+      }
+      if (input.kind === 'signature' && !hasPermission(actor, 'asset.signature.manage')) {
+        throw new HttpError(403, 'Seal 权限不足：个人签名维护')
       }
       if (input.kind === 'signature' && !input.name.trim()) {
         throw new HttpError(400, '签名名称不能为空')
@@ -1085,8 +1421,8 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
       await writeFile(path, image.png)
       db.prepare(
         `insert into seal_asset_versions(
-           id, asset_id, kind, name, folder_id, owner_auth_user_id, image_path, image_hash, width_px, height_px, enabled, created_at
-         ) values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+           id, asset_id, kind, name, folder_id, owner_auth_user_id, image_path, image_hash, image_size_bytes, width_px, height_px, enabled, created_at
+         ) values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
       ).run(
         id,
         assetId,
@@ -1096,6 +1432,7 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
         input.kind === 'signature' ? actor.authUserId : '',
         path,
         image.imageHash,
+        image.imageSizeBytes,
         image.widthPx,
         image.heightPx,
         timestamp,
@@ -1111,7 +1448,7 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
       if (!existing) {
         throw new HttpError(404, '印章或签名不存在')
       }
-      assertCanMaintainAsset(existing, actor)
+      assertCanMaintainAsset(existing, actor, (key) => hasPermission(actor, key))
 
       const image = await normalizeAssetImage(input)
       const nextId = createId('asset-version')
@@ -1123,8 +1460,8 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
       db.prepare('update seal_asset_versions set enabled = 0 where id = ?').run(id)
       db.prepare(
         `insert into seal_asset_versions(
-           id, asset_id, kind, name, folder_id, owner_auth_user_id, image_path, image_hash, width_px, height_px, enabled, created_at
-         ) values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+           id, asset_id, kind, name, folder_id, owner_auth_user_id, image_path, image_hash, image_size_bytes, width_px, height_px, enabled, created_at
+         ) values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
       ).run(
         nextId,
         existing.assetId,
@@ -1134,6 +1471,7 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
         existing.ownerAuthUserId,
         path,
         image.imageHash,
+        image.imageSizeBytes,
         image.widthPx,
         image.heightPx,
         timestamp,
@@ -1172,7 +1510,7 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
       if (!existing) {
         throw new HttpError(404, '印章或签名不存在')
       }
-      assertCanMaintainAsset(existing, actor)
+      assertCanMaintainAsset(existing, actor, (key) => hasPermission(actor, key))
 
       const nextName = input.name === undefined ? existing.name : input.name.trim()
       if (!nextName) {
@@ -1206,7 +1544,7 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
       if (!existing) {
         throw new HttpError(404, '印章或签名不存在')
       }
-      assertCanMaintainAsset(existing, actor)
+      assertCanMaintainAsset(existing, actor, (key) => hasPermission(actor, key))
 
       const rows = db.prepare('select * from seal_asset_versions where asset_id = ?').all(existing.assetId) as unknown as AssetRow[]
       const deletedVersionIds = rows.map((row) => row.id)

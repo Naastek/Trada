@@ -19,6 +19,15 @@ export type User = {
   defaultPlanModel?: PlanModel
   defaultManagedCustomerIds?: string[]
   defaultManagedCustomers?: Array<{ customerId: string; customerName: string }>
+  modulePermissions?: {
+    mode?: string
+    role?: string
+    locked?: boolean
+    permissions?: Array<{ label: string; access: string }>
+    defaultPermissionKeys?: string[]
+    overrides?: { allow: string[]; deny: string[] }
+    effectivePermissionKeys?: string[]
+  }
   permissionDebug?: PermissionDebugContext
 }
 

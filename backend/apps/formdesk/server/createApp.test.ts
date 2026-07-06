@@ -281,6 +281,171 @@ describe('createApp', () => {
     expect(bootstrap.body.currentUser).not.toHaveProperty('passwordHash')
   })
 
+  it('enforces FormDesk permission overrides before protected API writes', async () => {
+    setFormDeskAuthUserId('jessie', 'auth-user-jessie')
+    const app = createApp(repository, {
+      internalPlatformToken: 'internal-secret',
+      sessionCookieName: 'test_session',
+    })
+
+    await request(app)
+      .put('/internal/platform/users/auth-user-jessie/permission-overrides')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .send({
+        deny: ['formdesk.masterData.products.write'],
+        actorAuthUserId: 'auth-user-admin',
+      })
+      .expect(200)
+
+    const jessie = request.agent(app)
+    await jessie.post('/api/auth/login').send({ username: 'jessie', password: initialPasswordFor('jessie') }).expect(200)
+
+    const response = await jessie
+      .post('/api/master-data/products')
+      .send({
+        officialName: '无权限产品',
+        aliasName: '无权限',
+        specification: '1kg/箱',
+        unit: '箱',
+      })
+      .expect(403)
+
+    expect(response.body.message).toBe('无权访问该 FormDesk 功能')
+    expect(repository.listRecords('products')).not.toContainEqual(
+      expect.objectContaining({ officialName: '无权限产品' }),
+    )
+  })
+
+  it('requires page permissions before direct FormDesk page API access', async () => {
+    setFormDeskAuthUserId('jessie', 'auth-user-jessie')
+    const app = createApp(repository, {
+      internalPlatformToken: 'internal-secret',
+      sessionCookieName: 'test_session',
+    })
+
+    await request(app)
+      .put('/internal/platform/users/auth-user-jessie/permission-overrides')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .send({
+        deny: ['formdesk.page.products'],
+        actorAuthUserId: 'auth-user-admin',
+      })
+      .expect(200)
+
+    const jessie = request.agent(app)
+    await jessie.post('/api/auth/login').send({ username: 'jessie', password: initialPasswordFor('jessie') }).expect(200)
+
+    const readResponse = await jessie.get('/api/master-data/products').expect(403)
+    expect(readResponse.body.message).toBe('无权访问该 FormDesk 功能')
+
+    await jessie
+      .post('/api/master-data/products')
+      .send({
+        officialName: '页面无权限产品',
+        aliasName: '页面无权限',
+        specification: '1kg/箱',
+        unit: '箱',
+      })
+      .expect(403)
+    expect(repository.listRecords('products')).not.toContainEqual(
+      expect.objectContaining({ officialName: '页面无权限产品' }),
+    )
+  })
+
+  it('filters bootstrap master data and signing presets by effective read permissions', async () => {
+    setFormDeskAuthUserId('jessie', 'auth-user-jessie')
+    const app = createApp(repository, {
+      internalPlatformToken: 'internal-secret',
+      sessionCookieName: 'test_session',
+    })
+
+    await request(app)
+      .put('/internal/platform/users/auth-user-jessie/permission-overrides')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .send({
+        deny: [
+          'formdesk.masterData.products.read',
+          'formdesk.masterData.contracts.read',
+          'formdesk.signingPresets.read',
+        ],
+        actorAuthUserId: 'auth-user-admin',
+      })
+      .expect(200)
+
+    const jessie = request.agent(app)
+    await jessie.post('/api/auth/login').send({ username: 'jessie', password: initialPasswordFor('jessie') }).expect(200)
+    const bootstrap = await jessie.get('/api/bootstrap').expect(200)
+
+    expect(bootstrap.body.masterData.products).toEqual([])
+    expect(bootstrap.body.masterData.contracts).toEqual([])
+    expect(bootstrap.body.signingPresets).toEqual([])
+    expect(bootstrap.body.masterData.customers).toEqual([
+      expect.objectContaining({ id: 'customer-tastient' }),
+    ])
+  })
+
+  it('keeps PassAuth platform administrators on module-local FormDesk permissions for API access', async () => {
+    setFormDeskAuthUserId('jessie', 'auth-user-jessie')
+    const app = createApp(repository, {
+      platformAuthMode: 'required',
+      platformSessionCookieName: 'passauth_test',
+      internalPlatformToken: 'internal-secret',
+      verifyPlatformAccess: async () => ({
+        accountId: 'auth-user-jessie',
+        moduleKey: 'formdesk',
+        username: 'jessie',
+        isPlatformAdmin: true,
+      }),
+    })
+
+    await request(app)
+      .put('/internal/platform/users/auth-user-jessie/permission-overrides')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .send({
+        deny: ['formdesk.masterData.products.write'],
+        actorAuthUserId: 'auth-user-admin',
+      })
+      .expect(200)
+
+    const bootstrap = await request(app).get('/api/bootstrap').set('Cookie', 'passauth_test=allowed-session').expect(200)
+
+    expect(bootstrap.body.currentUser.modulePermissions).toMatchObject({
+      locked: false,
+      role: 'user',
+    })
+    expect(bootstrap.body.currentUser.modulePermissions.effectivePermissionKeys).not.toContain(
+      'formdesk.masterData.products.write',
+    )
+
+    const customers = await request(app)
+      .get('/api/master-data/customers')
+      .set('Cookie', 'passauth_test=allowed-session')
+      .expect(200)
+    expect(customers.body.length).toBe(bootstrap.body.masterData.customers.length)
+
+    await request(app)
+      .post('/api/master-data/products')
+      .set('Cookie', 'passauth_test=allowed-session')
+      .send({
+        officialName: '平台管理员可维护产品',
+        aliasName: '平台管理员产品',
+        specification: '1kg/箱',
+        unit: '箱',
+      })
+      .expect(403)
+
+    await request(app)
+      .post('/api/signing-presets')
+      .set('Cookie', 'passauth_test=allowed-session')
+      .send({
+        kind: 'stamp',
+        name: '平台管理员图章',
+        imageData: 'data:image/png;base64,c3RhbXA=',
+        serviceCompanyId: '',
+      })
+      .expect(403)
+  })
+
   it('forwards the module-scoped PassAuth permission debug token during platform verification', async () => {
     setFormDeskAuthUserId(adminUsername, 'auth-user-junyu')
     const verifyPlatformAccess = vi.fn(async () => ({

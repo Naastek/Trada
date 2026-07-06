@@ -1134,6 +1134,41 @@ textarea {
   padding: 0;
 }
 
+.seal-layer__drag-grip {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  z-index: 3;
+  width: 18px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--color-border-medium);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--color-surface) 92%, transparent);
+  color: var(--color-text-secondary);
+  opacity: 0;
+  padding: 0;
+  pointer-events: none;
+  box-shadow: 0 6px 14px rgba(20, 31, 26, 0.12);
+  transition:
+    opacity 120ms ease,
+    background 120ms ease,
+    color 120ms ease;
+}
+
+.seal-layer:hover .seal-layer__drag-grip,
+.seal-layer--selected .seal-layer__drag-grip {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.seal-layer__drag-grip:hover,
+.seal-layer__drag-grip:focus-visible {
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
+}
+
 .seal-layer__surface img,
 .seal-layer__clip {
   width: 100%;

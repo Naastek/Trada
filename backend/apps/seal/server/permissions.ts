@@ -1,0 +1,165 @@
+import { HttpError } from './httpError.js'
+
+export const SEAL_PERMISSION_CATALOG = [
+  { key: 'page.workbench', label: '工作台', group: '页面' },
+  { key: 'page.drafts', label: '草稿箱', group: '页面' },
+  { key: 'page.archive', label: '用印记录', group: '页面' },
+  { key: 'page.assets', label: '印章库', group: '页面' },
+  { key: 'case.read', label: '查看用印记录', group: '用印流程' },
+  { key: 'case.search', label: '搜索用印记录', group: '用印记录' },
+  { key: 'case.create', label: '新建用印', group: '用印流程' },
+  { key: 'case.update', label: '编辑用印信息', group: '用印流程' },
+  { key: 'case.delete_draft', label: '删除草稿', group: '用印流程' },
+  { key: 'case.approval_proof.manage', label: 'OA 审批截图维护', group: '用印流程' },
+  { key: 'case.source_file.manage', label: '合同文件维护', group: '用印流程' },
+  { key: 'case.layers.manage', label: '用印图层编辑', group: '用印工具' },
+  { key: 'case.finalize', label: '正式提交归档', group: '用印流程' },
+  { key: 'case.download_pdf', label: '下载归档 PDF', group: '用印记录' },
+  { key: 'asset.read', label: '查看素材', group: '印章库' },
+  { key: 'asset.stamp.use', label: '使用公共印章', group: '用印工具' },
+  { key: 'asset.signature.use', label: '使用个人签名', group: '签名库' },
+  { key: 'asset.signature.manage', label: '个人签名维护', group: '签名库' },
+  { key: 'asset.stamp.manage', label: '公共印章维护', group: '印章库' },
+  { key: 'asset.folder.manage', label: '印章文件夹维护', group: '印章库' },
+  { key: 'audit.read', label: '查看审计日志', group: '审计' },
+] as const
+
+export type SealPermissionKey = (typeof SEAL_PERMISSION_CATALOG)[number]['key']
+export type SealPermissionEffect = 'allow' | 'deny'
+export type SealRole = 'admin' | 'operator' | 'viewer'
+
+export interface SealPermissionOverride {
+  key: SealPermissionKey
+  effect: SealPermissionEffect
+}
+
+export interface SealRoleDefinition {
+  role: SealRole
+  label: string
+  defaultPermissions: SealPermissionKey[]
+}
+
+const allPermissionKeys = SEAL_PERMISSION_CATALOG.map((permission) => permission.key) as SealPermissionKey[]
+const permissionLabels = new Map(SEAL_PERMISSION_CATALOG.map((permission) => [permission.key, permission.label]))
+const permissionKeySet = new Set<string>(allPermissionKeys)
+
+export const SEAL_ROLE_CATALOG: SealRoleDefinition[] = [
+  {
+    role: 'admin',
+    label: 'Seal 管理员',
+    defaultPermissions: allPermissionKeys,
+  },
+  {
+    role: 'operator',
+    label: '用印员',
+    defaultPermissions: [
+      'page.workbench',
+      'page.drafts',
+      'page.archive',
+      'page.assets',
+      'case.read',
+      'case.search',
+      'case.create',
+      'case.update',
+      'case.delete_draft',
+      'case.approval_proof.manage',
+      'case.source_file.manage',
+      'case.layers.manage',
+      'case.finalize',
+      'case.download_pdf',
+      'asset.read',
+      'asset.stamp.use',
+      'asset.signature.use',
+      'asset.signature.manage',
+    ],
+  },
+  {
+    role: 'viewer',
+    label: '查阅员',
+    defaultPermissions: [
+      'page.archive',
+      'case.read',
+      'case.search',
+      'case.download_pdf',
+    ],
+  },
+]
+
+const roleSet = new Set<string>(SEAL_ROLE_CATALOG.map((role) => role.role))
+
+export function isSealRole(value: string): value is SealRole {
+  return roleSet.has(value)
+}
+
+export function roleFromDatabase(value: string): SealRole {
+  return isSealRole(value) ? value : 'operator'
+}
+
+export function roleFromPayload(value: unknown): SealRole {
+  const normalized = typeof value === 'string' ? value.trim() : ''
+  if (!isSealRole(normalized)) {
+    throw new HttpError(400, 'Seal 角色无效')
+  }
+
+  return normalized
+}
+
+export function permissionKeyFromPayload(value: unknown): SealPermissionKey {
+  if (typeof value !== 'string' || !permissionKeySet.has(value.trim())) {
+    throw new HttpError(400, 'Seal 权限键无效')
+  }
+
+  return value.trim() as SealPermissionKey
+}
+
+export function permissionEffectFromPayload(value: unknown): SealPermissionEffect {
+  if (value === 'allow' || value === 'deny') {
+    return value
+  }
+
+  throw new HttpError(400, 'Seal 权限覆盖类型无效')
+}
+
+export function normalizePermissionOverrides(value: unknown): SealPermissionOverride[] {
+  if (!Array.isArray(value)) {
+    throw new HttpError(400, 'overrides 必须是权限覆盖数组')
+  }
+
+  const byKey = new Map<SealPermissionKey, SealPermissionEffect>()
+  for (const item of value) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      throw new HttpError(400, 'overrides 必须是权限覆盖数组')
+    }
+    const override = item as { key?: unknown; effect?: unknown }
+    byKey.set(permissionKeyFromPayload(override.key), permissionEffectFromPayload(override.effect))
+  }
+
+  return Array.from(byKey.entries())
+    .map(([key, effect]) => ({ key, effect }))
+    .sort((left, right) => left.key.localeCompare(right.key))
+}
+
+export function defaultPermissionsForRole(role: SealRole): SealPermissionKey[] {
+  return [...(SEAL_ROLE_CATALOG.find((item) => item.role === role)?.defaultPermissions ?? [])]
+}
+
+export function effectivePermissionsForRole(role: SealRole, overrides: SealPermissionOverride[], locked = false): SealPermissionKey[] {
+  if (locked) {
+    return [...allPermissionKeys]
+  }
+
+  const effective = new Set<SealPermissionKey>(defaultPermissionsForRole(role))
+  for (const override of overrides) {
+    if (override.effect === 'allow') {
+      effective.add(override.key)
+    } else {
+      effective.delete(override.key)
+    }
+  }
+
+  return allPermissionKeys.filter((key) => effective.has(key))
+}
+
+export function permissionLabel(key: SealPermissionKey): string {
+  return permissionLabels.get(key) ?? key
+}

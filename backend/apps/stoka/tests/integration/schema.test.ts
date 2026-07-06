@@ -172,6 +172,7 @@ describe('schema', () => {
            'product_customer_bindings',
            'product_customer_substitutions',
            'user_customer_scopes',
+           'user_permission_overrides',
            'user_preferences'
          )`,
     )
@@ -203,6 +204,14 @@ describe('schema', () => {
       'id',
       'user_id',
       'customer_id',
+      'created_at',
+      'updated_at',
+    ]))
+    expect(columnsByTable.get('user_permission_overrides')).toEqual(expect.arrayContaining([
+      'id',
+      'user_id',
+      'permission_key',
+      'effect',
       'created_at',
       'updated_at',
     ]))

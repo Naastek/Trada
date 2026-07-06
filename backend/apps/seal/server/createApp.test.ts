@@ -664,8 +664,16 @@ describe('Seal API', () => {
       })
       .expect(403, { message: '仅管理员可维护公共印章' })
 
+    repository.provisionPlatformUserProfile('auth-admin', {
+      username: 'admin',
+      displayName: 'Admin',
+    })
+    repository.setSealRole('auth-admin', {
+      role: 'admin',
+      actor: { authUserId: 'test-admin', username: 'test-admin', displayName: 'Test Admin' },
+    })
     const adminApp = createApp(repository, {
-      authOverride: { authUserId: 'auth-admin', username: 'admin', displayName: 'Admin', isPlatformAdmin: true },
+      authOverride: { authUserId: 'auth-admin', username: 'admin', displayName: 'Admin' },
     })
     const agent = request.agent(adminApp)
     const folder = await agent.post('/api/asset-folders').send({ name: '万汇公司' }).expect(201)

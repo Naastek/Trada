@@ -66,6 +66,8 @@ export interface BootstrapPayload {
     authUserId: string
     username: string
     displayName: string
+    role?: 'admin' | 'operator' | 'viewer'
+    effectivePermissionKeys?: string[]
     isPlatformAdmin?: boolean
     roleLabel?: string
   }

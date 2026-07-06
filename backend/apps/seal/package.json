@@ -7,6 +7,7 @@
     "dev": "tsx watch server/index.ts",
     "start": "node dist-server/server/index.js",
     "build": "npm --prefix ../../../packages/shared run build && tsc -p tsconfig.json",
+    "assets:recompress": "tsx server/scripts/recompressAssets.ts",
     "test": "vitest",
     "test:run": "vitest run --fileParallelism=false",
     "lint": "eslint ."

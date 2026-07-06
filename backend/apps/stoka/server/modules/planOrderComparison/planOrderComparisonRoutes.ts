@@ -1,10 +1,10 @@
 import { Router } from 'express'
-import { CUSTOMER_OPERATION_ROLES, requireAuth, requireRole } from '../auth/permissions.js'
+import { requireAnyPermission, requireAuth } from '../auth/permissions.js'
 import { getPlanOrderComparison } from './planOrderComparisonService.js'
 
 export function createPlanOrderComparisonRoutes() {
   const router = Router()
-  const customerOperation = requireRole(...CUSTOMER_OPERATION_ROLES)
+  const customerOperation = requireAnyPermission('entry.demands.read', 'entry.outbound_registration.read')
 
   router.get('/plan-order-comparison', requireAuth, customerOperation, async (request, response, next) => {
     try {

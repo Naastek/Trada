@@ -721,6 +721,199 @@ describe('PassAuth account administration API', () => {
     })
   })
 
+  it('passes target platform-admin context without platform-side business-permission locking', async () => {
+    await createAccount('root', { isPlatformAdmin: true })
+    const targetAdmin = await createAccount('admin-target', { isPlatformAdmin: true })
+    const contexts: unknown[] = []
+    const permissionState = () => ({
+      catalog: [{ key: 'documents.read', label: '查看单据', group: '单据' }],
+      role: 'admin',
+      roleLabel: '管理员',
+      roleDefaultPermissionKeys: ['documents.read'],
+      overrides: { allow: [], deny: [] },
+      effectivePermissionKeys: ['documents.read'],
+      locked: false,
+    })
+    const app = createApp(repository, {
+      moduleAdminClient: {
+        getFormDeskPermissions: async (authUserId: string, context?: { targetIsPlatformAdmin?: boolean }) => {
+          contexts.push({ moduleKey: 'formdesk', authUserId, context })
+          return {
+            profile: null,
+            customers: [],
+            pagePermissions: permissionState(),
+          }
+        },
+        setFormDeskCustomerPermissions: async () => {
+          throw new Error('unexpected formdesk update')
+        },
+        getStokaPermissions: async (authUserId: string, context?: { targetIsPlatformAdmin?: boolean }) => {
+          contexts.push({ moduleKey: 'stoka', authUserId, context })
+          return {
+            profile: null,
+            rolePermissions: [],
+            customers: [],
+            customerScope: { customerIds: [], locked: false },
+            pagePermissions: permissionState(),
+          }
+        },
+        setStokaRole: async () => {
+          throw new Error('unexpected stoka update')
+        },
+        getSealPermissions: async (authUserId: string, context?: { targetIsPlatformAdmin?: boolean }) => {
+          contexts.push({ moduleKey: 'seal', authUserId, context })
+          return {
+            profile: null,
+            pagePermissions: permissionState(),
+          }
+        },
+      } as never,
+    })
+    const admin = request.agent(app)
+
+    await login(admin, 'root')
+    const response = await admin.get(`/api/passauth/accounts/${targetAdmin.id}/business-permissions`).expect(200)
+
+    expect(contexts).toEqual([
+      { moduleKey: 'formdesk', authUserId: targetAdmin.id, context: { targetIsPlatformAdmin: true } },
+      { moduleKey: 'stoka', authUserId: targetAdmin.id, context: { targetIsPlatformAdmin: true } },
+      { moduleKey: 'seal', authUserId: targetAdmin.id, context: { targetIsPlatformAdmin: true } },
+    ])
+    expect(response.body.formdesk.data.pagePermissions.locked).toBe(false)
+    expect(response.body.stoka.data.pagePermissions.locked).toBe(false)
+    expect(response.body.stoka.data.customerScope.locked).toBe(false)
+    expect(response.body.seal.data.pagePermissions.locked).toBe(false)
+  })
+
+  it('forwards business-permission mutations for platform-admin targets to module-local stores', async () => {
+    await createAccount('root', { isPlatformAdmin: true })
+    const targetAdmin = await createAccount('admin-target', { isPlatformAdmin: true })
+    const calls: unknown[] = []
+    const pagePermissions = {
+      catalog: [],
+      role: 'admin',
+      roleLabel: '管理员',
+      roleDefaultPermissionKeys: [],
+      overrides: { allow: [], deny: [] },
+      effectivePermissionKeys: [],
+      locked: false,
+    }
+    const app = createApp(repository, {
+      moduleAdminClient: {
+        getFormDeskPermissions: async () => ({ profile: null, customers: [], pagePermissions }),
+        setFormDeskCustomerPermissions: async (authUserId: string, input: unknown) => {
+          calls.push({ authUserId, input, operation: 'formdesk.customer-permissions' })
+          return { authUserId, customerIds: ['customer-a'] }
+        },
+        setFormDeskRole: async (authUserId: string, input: unknown) => {
+          calls.push({ authUserId, input, operation: 'formdesk.role' })
+          return { profile: { authUserId, role: 'guest' }, pagePermissions }
+        },
+        setFormDeskPagePermissions: async (authUserId: string, input: unknown) => {
+          calls.push({ authUserId, input, operation: 'formdesk.page-permissions' })
+          return { pagePermissions }
+        },
+        getStokaPermissions: async () => ({
+          profile: null,
+          rolePermissions: [],
+          customers: [],
+          customerScope: { customerIds: [], locked: false },
+          pagePermissions,
+        }),
+        setStokaRole: async (authUserId: string, input: unknown) => {
+          calls.push({ authUserId, input, operation: 'stoka.role' })
+          return { profile: { authUserId, role: 'dashboard_viewer', status: 'inactive' } }
+        },
+        setStokaDefaultManagedCustomers: async (authUserId: string, input: unknown) => {
+          calls.push({ authUserId, input, operation: 'stoka.default-managed-customers' })
+          return { authUserId, defaultManagedCustomerIds: ['CUST-001'] }
+        },
+        setStokaCustomerScope: async (authUserId: string, input: unknown) => {
+          calls.push({ authUserId, input, operation: 'stoka.customer-scope' })
+          return { customerScope: { customerIds: ['CUST-001'], locked: false } }
+        },
+        setStokaPagePermissions: async (authUserId: string, input: unknown) => {
+          calls.push({ authUserId, input, operation: 'stoka.page-permissions' })
+          return { pagePermissions }
+        },
+        getSealPermissions: async () => ({ profile: null, pagePermissions }),
+        setSealRole: async (authUserId: string, input: unknown) => {
+          calls.push({ authUserId, input, operation: 'seal.role' })
+          return { profile: { authUserId, role: 'viewer' }, pagePermissions }
+        },
+        setSealPagePermissions: async (authUserId: string, input: unknown) => {
+          calls.push({ authUserId, input, operation: 'seal.page-permissions' })
+          return { pagePermissions }
+        },
+      } as never,
+    })
+    const admin = request.agent(app)
+
+    await login(admin, 'root')
+
+    const requests = [
+      {
+        path: `/api/passauth/accounts/${targetAdmin.id}/business-permissions/formdesk/customer-permissions`,
+        body: { customerIds: ['customer-a'], confirmation: 'admin-target' },
+      },
+      {
+        path: `/api/passauth/accounts/${targetAdmin.id}/business-permissions/formdesk/role`,
+        body: { role: 'guest', confirmation: 'admin-target' },
+      },
+      {
+        path: `/api/passauth/accounts/${targetAdmin.id}/business-permissions/formdesk/page-permissions`,
+        body: { allowKeys: ['documents.export'], denyKeys: [], confirmation: 'admin-target' },
+      },
+      {
+        path: `/api/passauth/accounts/${targetAdmin.id}/business-permissions/stoka/role`,
+        body: { role: 'dashboard_viewer', status: 'inactive', confirmation: 'admin-target' },
+      },
+      {
+        path: `/api/passauth/accounts/${targetAdmin.id}/business-permissions/stoka/default-managed-customers`,
+        body: { customerIds: ['CUST-001'], confirmation: 'admin-target' },
+      },
+      {
+        path: `/api/passauth/accounts/${targetAdmin.id}/business-permissions/stoka/customer-scope`,
+        body: { customerIds: ['CUST-001'], confirmation: 'admin-target' },
+      },
+      {
+        path: `/api/passauth/accounts/${targetAdmin.id}/business-permissions/stoka/page-permissions`,
+        body: { allowKeys: ['inventory.write'], denyKeys: [], confirmation: 'admin-target' },
+      },
+      {
+        path: `/api/passauth/accounts/${targetAdmin.id}/business-permissions/seal/role`,
+        body: { role: 'viewer', confirmation: 'admin-target' },
+      },
+      {
+        path: `/api/passauth/accounts/${targetAdmin.id}/business-permissions/seal/page-permissions`,
+        body: { allowKeys: ['cases.read'], denyKeys: [], confirmation: 'admin-target' },
+      },
+    ]
+
+    for (const { path, body } of requests) {
+      await admin.put(path).send(body).expect(200)
+    }
+    expect(calls.map((call) => (call as { operation: string }).operation)).toEqual([
+      'formdesk.customer-permissions',
+      'formdesk.role',
+      'formdesk.page-permissions',
+      'stoka.role',
+      'stoka.default-managed-customers',
+      'stoka.customer-scope',
+      'stoka.page-permissions',
+      'seal.role',
+      'seal.page-permissions',
+    ])
+    expect(calls).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          authUserId: targetAdmin.id,
+          input: expect.objectContaining({ targetIsPlatformAdmin: true }),
+        }),
+      ]),
+    )
+  })
+
   it('returns module-level business permission errors without hiding the healthy module', async () => {
     await createAccount('admin', { isPlatformAdmin: true })
     const operator = await createAccount('operator')
@@ -1186,6 +1379,7 @@ describe('PassAuth account administration API', () => {
           actorAuthUserId: adminAccount.id,
           actorUsername: 'admin',
           actorDisplayName: 'admin',
+          targetIsPlatformAdmin: false,
         },
       },
     ])
@@ -1247,6 +1441,7 @@ describe('PassAuth account administration API', () => {
           actorDisplayName: 'admin',
           role: 'dashboard_viewer',
           status: 'inactive',
+          targetIsPlatformAdmin: false,
         },
       },
     ])
@@ -1327,6 +1522,7 @@ describe('PassAuth account administration API', () => {
           actorUsername: 'admin',
           actorDisplayName: 'admin',
           customerIds: ['CUST-001', 'CUST-002'],
+          targetIsPlatformAdmin: false,
         },
       },
     ])
@@ -1335,5 +1531,155 @@ describe('PassAuth account administration API', () => {
       username: 'operator',
       defaultManagedCustomerIds: ['CUST-001', 'CUST-002'],
     })
+  })
+
+  it('updates per-app roles, customer scopes, and page permission overrides through module adapters', async () => {
+    const adminAccount = await createAccount('admin', { isPlatformAdmin: true })
+    const operator = await createAccount('operator')
+    const calls: unknown[] = []
+    const pagePermissions = {
+      catalog: [{ key: 'documents.read', label: '查看单据', group: '单据' }],
+      role: 'user',
+      roleLabel: '普通用户',
+      roleDefaultPermissionKeys: ['documents.read'],
+      overrides: { allow: ['documents.export'], deny: ['settings.manage'] },
+      effectivePermissionKeys: ['documents.read', 'documents.export'],
+      locked: false,
+    }
+    const app = createApp(repository, {
+      moduleAdminClient: {
+        getFormDeskPermissions: async () => ({ profile: null, customers: [] }),
+        setFormDeskCustomerPermissions: async () => {
+          throw new Error('unexpected formdesk customer update')
+        },
+        setFormDeskRole: async (authUserId: string, input: unknown) => {
+          calls.push({ moduleKey: 'formdesk', operation: 'role', authUserId, input })
+          return {
+            profile: {
+              authUserId,
+              id: 'fd-operator',
+              username: 'operator',
+              displayName: 'Operator',
+              role: 'guest',
+              customerIds: [],
+              updatedAt: '2026-05-01T00:00:00.000Z',
+            },
+            pagePermissions: { ...pagePermissions, role: 'guest', roleLabel: '访客' },
+          }
+        },
+        setFormDeskPagePermissions: async (authUserId: string, input: unknown) => {
+          calls.push({ moduleKey: 'formdesk', operation: 'page-permissions', authUserId, input })
+          return { pagePermissions }
+        },
+        getStokaPermissions: async () => ({ profile: null, rolePermissions: [], customers: [] }),
+        setStokaRole: async () => {
+          throw new Error('unexpected stoka role update')
+        },
+        setStokaCustomerScope: async (authUserId: string, input: unknown) => {
+          calls.push({ moduleKey: 'stoka', operation: 'customer-scope', authUserId, input })
+          return { customerScope: { customerIds: ['CUST-001'], locked: false } }
+        },
+        setStokaPagePermissions: async (authUserId: string, input: unknown) => {
+          calls.push({ moduleKey: 'stoka', operation: 'page-permissions', authUserId, input })
+          return { pagePermissions: { ...pagePermissions, role: 'planner', roleLabel: '内部计划员' } }
+        },
+        getSealPermissions: async () => ({ profile: null, pagePermissions }),
+        setSealRole: async (authUserId: string, input: unknown) => {
+          calls.push({ moduleKey: 'seal', operation: 'role', authUserId, input })
+          return {
+            profile: {
+              authUserId,
+              username: 'operator',
+              displayName: 'Operator',
+              role: 'viewer',
+              status: 'active',
+              createdAt: '2026-05-01T00:00:00.000Z',
+              updatedAt: '2026-05-01T00:00:00.000Z',
+            },
+            pagePermissions: { ...pagePermissions, role: 'viewer', roleLabel: '查阅员' },
+          }
+        },
+        setSealPagePermissions: async (authUserId: string, input: unknown) => {
+          calls.push({ moduleKey: 'seal', operation: 'page-permissions', authUserId, input })
+          return { pagePermissions: { ...pagePermissions, role: 'viewer', roleLabel: '查阅员' } }
+        },
+      } as never,
+    })
+    const admin = request.agent(app)
+
+    await login(admin, 'admin')
+    await admin
+      .put(`/api/passauth/accounts/${operator.id}/business-permissions/formdesk/role`)
+      .send({ role: 'guest', confirmation: 'wrong' })
+      .expect(400)
+
+    await admin
+      .put(`/api/passauth/accounts/${operator.id}/business-permissions/formdesk/role`)
+      .send({ role: 'guest', confirmation: 'operator' })
+      .expect(200)
+    await admin
+      .put(`/api/passauth/accounts/${operator.id}/business-permissions/formdesk/page-permissions`)
+      .send({ allowKeys: ['documents.export'], denyKeys: ['settings.manage'], confirmation: 'operator' })
+      .expect(200)
+    await admin
+      .put(`/api/passauth/accounts/${operator.id}/business-permissions/stoka/customer-scope`)
+      .send({ customerIds: ['CUST-001'], confirmation: 'operator' })
+      .expect(200)
+    await admin
+      .put(`/api/passauth/accounts/${operator.id}/business-permissions/stoka/page-permissions`)
+      .send({ allowKeys: ['inventory.write'], denyKeys: ['settings.manage'], confirmation: 'operator' })
+      .expect(200)
+    await admin
+      .put(`/api/passauth/accounts/${operator.id}/business-permissions/seal/role`)
+      .send({ role: 'viewer', confirmation: 'operator' })
+      .expect(200)
+    await admin
+      .put(`/api/passauth/accounts/${operator.id}/business-permissions/seal/page-permissions`)
+      .send({ allowKeys: ['cases.archive'], denyKeys: ['assets.manage'], confirmation: 'operator' })
+      .expect(200)
+
+    const actor = {
+      actorAuthUserId: adminAccount.id,
+      actorUsername: 'admin',
+      actorDisplayName: 'admin',
+    }
+    expect(calls).toEqual([
+      {
+        moduleKey: 'formdesk',
+        operation: 'role',
+        authUserId: operator.id,
+        input: { ...actor, role: 'guest', targetIsPlatformAdmin: false },
+      },
+      {
+        moduleKey: 'formdesk',
+        operation: 'page-permissions',
+        authUserId: operator.id,
+        input: { ...actor, allowKeys: ['documents.export'], denyKeys: ['settings.manage'], targetIsPlatformAdmin: false },
+      },
+      {
+        moduleKey: 'stoka',
+        operation: 'customer-scope',
+        authUserId: operator.id,
+        input: { ...actor, customerIds: ['CUST-001'], targetIsPlatformAdmin: false },
+      },
+      {
+        moduleKey: 'stoka',
+        operation: 'page-permissions',
+        authUserId: operator.id,
+        input: { ...actor, allowKeys: ['inventory.write'], denyKeys: ['settings.manage'], targetIsPlatformAdmin: false },
+      },
+      {
+        moduleKey: 'seal',
+        operation: 'role',
+        authUserId: operator.id,
+        input: { ...actor, role: 'viewer', targetIsPlatformAdmin: false },
+      },
+      {
+        moduleKey: 'seal',
+        operation: 'page-permissions',
+        authUserId: operator.id,
+        input: { ...actor, allowKeys: ['cases.archive'], denyKeys: ['assets.manage'], targetIsPlatformAdmin: false },
+      },
+    ])
   })
 })

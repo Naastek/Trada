@@ -1,10 +1,10 @@
 import { Router } from 'express'
-import { requireAuth, requireRole } from '../auth/permissions.js'
+import { requireAuth, requirePermission } from '../auth/permissions.js'
 
 export function createOperationLogRoutes() {
   const router = Router()
 
-  router.get('/operation-logs', requireAuth, requireRole('admin', 'planner'), async (request, response, next) => {
+  router.get('/operation-logs', requireAuth, requirePermission('system.operation_logs.read'), async (request, response, next) => {
     try {
       const result = await request.pool.query(
         `select l.*, u.username, u.display_name

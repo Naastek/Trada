@@ -1,10 +1,10 @@
 import { Router } from 'express'
-import { WORKBENCH_READ_ROLES, getCustomerScope, requireAuth, requireRole } from '../auth/permissions.js'
+import { getCustomerScope, requireAuth, requirePermission } from '../auth/permissions.js'
 import { getWarehouseInventoryHistory, getWarehouseInventoryOverview } from './warehouseInventoryService.js'
 
 export function createWarehouseInventoryRoutes() {
   const router = Router()
-  const readWorkbench = requireRole(...WORKBENCH_READ_ROLES)
+  const readWorkbench = requirePermission('workbench.full_matrix.read')
 
   router.get('/warehouse-inventory/overview', requireAuth, readWorkbench, async (request, response, next) => {
     try {

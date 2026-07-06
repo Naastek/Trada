@@ -121,13 +121,56 @@ describe('Stoka internal platform admin routes', () => {
     )
 
     expect(response.body.profile.modulePermissions).toMatchObject({
-      mode: 'role-only',
+      mode: 'role-overrides',
       role: 'upstream_singapore',
+      locked: false,
+      overrides: { allow: [], deny: [] },
     })
     expect(shipmentPlannerPermissions.permissions).toEqual([
       { label: '船期安排', access: '读写' },
       { label: '补货建议', access: '只读' },
       { label: '其他工作台、计划、库存、配置', access: '无权限' },
     ])
+  })
+
+  it('returns page permission state through explicit permissions and business-permissions read endpoints', async () => {
+    const { app } = await createTestApp()
+
+    await request(app)
+      .put('/internal/platform/users/auth-user-jessie/profile')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .send({
+        username: 'jessie',
+        displayName: '金洁华',
+        defaultRole: 'key_account',
+        actorAuthUserId: 'auth-user-admin',
+      })
+      .expect(200)
+
+    const permissions = await request(app)
+      .get('/internal/platform/users/auth-user-jessie/permissions')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .expect(200)
+
+    expect(permissions.body.pagePermissions).toMatchObject({
+      catalog: expect.arrayContaining([
+        expect.objectContaining({ key: 'entry.inventory.read', label: '库存录入：查看', group: '数据录入' }),
+      ]),
+      role: 'key_account',
+      roleLabel: 'KA',
+      overrides: { allow: [], deny: [] },
+      locked: false,
+    })
+    expect(permissions.body.pagePermissions.roleDefaultPermissionKeys).toContain('entry.inventory.read')
+    expect(permissions.body.pagePermissions.effectivePermissionKeys).toContain('entry.inventory.read')
+
+    const businessPermissions = await request(app)
+      .get('/internal/platform/users/auth-user-jessie/business-permissions')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .expect(200)
+
+    expect(businessPermissions.body.customers).toEqual([])
+    expect(businessPermissions.body.customerScope).toEqual({ customerIds: [], locked: false })
+    expect(businessPermissions.body.pagePermissions).toEqual(permissions.body.pagePermissions)
   })
 })

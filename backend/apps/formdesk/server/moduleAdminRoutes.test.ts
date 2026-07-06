@@ -22,6 +22,41 @@ function linkAuthUser(username: string, authUserId: string) {
   db.close()
 }
 
+function setLocalRole(username: string, role: string) {
+  const db = new DatabaseSync(databasePath())
+  db.prepare('update users set role = ? where username = ?').run(role, username)
+  db.close()
+}
+
+function permissionAuditLogs() {
+  const db = new DatabaseSync(databasePath())
+  const rows = db
+    .prepare(
+      `select
+         action_type as actionType,
+         actor_auth_user_id as actorAuthUserId,
+         target_auth_user_id as targetAuthUserId,
+         old_value as oldValue,
+         new_value as newValue
+       from formdesk_permission_audit_logs
+       order by created_at asc, id asc`,
+    )
+    .all() as Array<{
+      actionType: string
+      actorAuthUserId: string
+      targetAuthUserId: string
+      oldValue: string
+      newValue: string
+    }>
+  db.close()
+
+  return rows.map((row) => ({
+    ...row,
+    oldValue: JSON.parse(row.oldValue) as unknown,
+    newValue: JSON.parse(row.newValue) as unknown,
+  }))
+}
+
 beforeEach(async () => {
   tempDir = await mkdtemp(join(tmpdir(), 'formdesk-module-admin-'))
   repository = createRepository({ sqlitePath: databasePath() })
@@ -162,6 +197,12 @@ describe('FormDesk internal platform admin routes', () => {
       username: 'jessie',
       customerIds,
     })
+    expect(response.body.profile.modulePermissions).toMatchObject({
+      mode: 'role-defaults-plus-overrides',
+      role: 'user',
+      locked: false,
+    })
+    expect(response.body.profile.modulePermissions.effectivePermissionKeys).toContain('formdesk.page.draft')
     expect(repository.getUserByAuthUserId('auth-user-jessie')?.customerIds).toEqual(customerIds)
     expect(repository.getUserByAuthUserId('auth-user-jessie')?.username).toBe('jessie')
     expect(repository.listCustomerPermissionAuditLogs()).toEqual([
@@ -256,5 +297,231 @@ describe('FormDesk internal platform admin routes', () => {
 
     expect(repository.getUserByAuthUserId('auth-user-jessie')?.customerIds).toEqual(existingCustomerIds)
     expect(repository.listCustomerPermissionAuditLogs()).toEqual([])
+  })
+
+  it('returns the FormDesk permission catalog and resolves role defaults with allow and deny overrides', async () => {
+    linkAuthUser('jessie', 'auth-user-jessie')
+    const app = createApp(repository, { internalPlatformToken: 'internal-secret' })
+
+    const initial = await request(app)
+      .get('/internal/platform/users/auth-user-jessie/permissions')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .expect(200)
+
+    expect(initial.body.permissionCatalog).toEqual(
+      expect.arrayContaining([
+        { key: 'formdesk.page.draft', label: '制单台', group: '页面' },
+        { key: 'formdesk.masterData.products.write', label: '维护产品', group: '资料' },
+      ]),
+    )
+    expect(initial.body.profile.modulePermissions).toMatchObject({
+      mode: 'role-defaults-plus-overrides',
+      role: 'user',
+      locked: false,
+      overrides: { allow: [], deny: [] },
+    })
+    expect(initial.body.profile.modulePermissions.defaultPermissionKeys).toContain('formdesk.document.exportPdf')
+    expect(initial.body.profile.modulePermissions.defaultPermissionKeys).not.toContain(
+      'formdesk.customerAssignments.manage',
+    )
+    expect(initial.body.profile.modulePermissions.effectivePermissionKeys).toContain('formdesk.document.exportPdf')
+    expect(initial.body.profile.modulePermissions.effectivePermissionKeys).not.toContain(
+      'formdesk.customerAssignments.manage',
+    )
+
+    const updated = await request(app)
+      .put('/internal/platform/users/auth-user-jessie/permission-overrides')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .send({
+        allow: ['formdesk.customerAssignments.manage'],
+        deny: ['formdesk.document.exportPdf'],
+        actorAuthUserId: 'auth-user-admin',
+        actorUsername: 'admin',
+        actorDisplayName: '平台管理员',
+      })
+      .expect(200)
+
+    expect(updated.body.profile.modulePermissions).toMatchObject({
+      overrides: {
+        allow: ['formdesk.customerAssignments.manage'],
+        deny: ['formdesk.document.exportPdf'],
+      },
+    })
+    expect(updated.body.profile.modulePermissions.effectivePermissionKeys).toContain(
+      'formdesk.customerAssignments.manage',
+    )
+    expect(updated.body.profile.modulePermissions.effectivePermissionKeys).not.toContain('formdesk.document.exportPdf')
+  })
+
+  it('returns PassAuth business permissions with customer options and page permission defaults', async () => {
+    linkAuthUser('jessie', 'auth-user-jessie')
+    const app = createApp(repository, { internalPlatformToken: 'internal-secret' })
+
+    const response = await request(app)
+      .get('/internal/platform/users/auth-user-jessie/business-permissions')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .expect(200)
+
+    expect(response.body.profile).toMatchObject({
+      authUserId: 'auth-user-jessie',
+      role: 'user',
+      customerIds: ['customer-tastient'],
+    })
+    expect(response.body.customers).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 'customer-tastient', name: expect.any(String), status: 'active' }),
+      ]),
+    )
+    expect(response.body.pagePermissions).toMatchObject({
+      role: 'user',
+      roleLabel: '普通用户',
+      locked: false,
+      overrides: { allow: [], deny: [] },
+    })
+    expect(response.body.pagePermissions.catalog).toEqual(response.body.permissionCatalog)
+    expect(response.body.pagePermissions.roleDefaultPermissionKeys).toContain('formdesk.document.exportPdf')
+    expect(response.body.pagePermissions.roleDefaultPermissionKeys).not.toContain(
+      'formdesk.customerAssignments.manage',
+    )
+    expect(response.body.pagePermissions.effectivePermissionKeys).toContain('formdesk.document.exportPdf')
+  })
+
+  it('treats platform administrator markers as account-center metadata, not locked FormDesk permissions', async () => {
+    linkAuthUser('jessie', 'auth-user-jessie')
+    setLocalRole('jessie', 'guest')
+    const customerIds = repository.listRecords('customers').map((customer) => customer.id)
+    const initialCustomerIds = customerIds.slice(-1)
+    const attemptedCustomerIds = customerIds.filter((customerId) => !initialCustomerIds.includes(customerId)).slice(0, 1)
+    expect(attemptedCustomerIds).toHaveLength(1)
+    repository.setUserCustomerPermissionsByAuthUserId('auth-user-jessie', initialCustomerIds)
+    const app = createApp(repository, { internalPlatformToken: 'internal-secret' })
+
+    const response = await request(app)
+      .get('/internal/platform/users/auth-user-jessie/permissions?targetIsPlatformAdmin=true')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .expect(200)
+
+    expect(response.body.profile.modulePermissions).toMatchObject({
+      role: 'guest',
+      locked: false,
+      overrides: { allow: [], deny: [] },
+    })
+    expect(response.body.profile.modulePermissions.effectivePermissionKeys).not.toContain(
+      'formdesk.masterData.products.write',
+    )
+
+    const roleResponse = await request(app)
+      .put('/internal/platform/users/auth-user-jessie/role')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .send({
+        role: 'admin',
+        targetIsPlatformAdmin: true,
+        actorAuthUserId: 'auth-user-admin',
+      })
+      .expect(200)
+    expect(roleResponse.body.profile.modulePermissions).toMatchObject({ role: 'admin', locked: false })
+
+    const overrideResponse = await request(app)
+      .put('/internal/platform/users/auth-user-jessie/permission-overrides')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .send({
+        deny: ['formdesk.page.draft'],
+        targetIsPlatformAdmin: true,
+        actorAuthUserId: 'auth-user-admin',
+      })
+      .expect(200)
+    expect(overrideResponse.body.profile.modulePermissions.overrides.deny).toEqual(['formdesk.page.draft'])
+
+    const customerResponse = await request(app)
+      .put('/internal/platform/users/auth-user-jessie/customer-permissions')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .send({
+        customerIds: attemptedCustomerIds,
+        targetIsPlatformAdmin: true,
+        actorAuthUserId: 'auth-user-admin',
+      })
+      .expect(200)
+    expect(customerResponse.body.profile.customerIds).toEqual(attemptedCustomerIds)
+
+    expect(repository.getUserByAuthUserId('auth-user-jessie')?.role).toBe('admin')
+    expect(repository.getUserByAuthUserId('auth-user-jessie')?.customerIds).toEqual(attemptedCustomerIds)
+
+    const unlocked = await request(app)
+      .get('/internal/platform/users/auth-user-jessie/permissions')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .expect(200)
+    expect(unlocked.body.profile.modulePermissions.overrides).toEqual({ allow: [], deny: ['formdesk.page.draft'] })
+  })
+
+  it('allows PassAuth to update a FormDesk role and writes a permission audit log', async () => {
+    linkAuthUser('jessie', 'auth-user-jessie')
+    const app = createApp(repository, { internalPlatformToken: 'internal-secret' })
+
+    const response = await request(app)
+      .put('/internal/platform/users/auth-user-jessie/role')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .send({
+        role: 'guest',
+        actorAuthUserId: 'auth-user-admin',
+        actorUsername: 'admin',
+        actorDisplayName: '平台管理员',
+      })
+      .expect(200)
+
+    expect(response.body.profile).toMatchObject({
+      authUserId: 'auth-user-jessie',
+      role: 'guest',
+    })
+    expect(response.body.profile.modulePermissions).toMatchObject({
+      role: 'guest',
+      locked: false,
+    })
+    expect(response.body.profile.modulePermissions.effectivePermissionKeys).not.toContain('formdesk.document.exportPdf')
+    expect(repository.getUserByAuthUserId('auth-user-jessie')?.role).toBe('guest')
+    expect(permissionAuditLogs()).toEqual([
+      expect.objectContaining({
+        actionType: 'platform_role_update',
+        actorAuthUserId: 'auth-user-admin',
+        targetAuthUserId: 'auth-user-jessie',
+        oldValue: { role: 'user' },
+        newValue: { role: 'guest' },
+      }),
+    ])
+  })
+
+  it('keeps permission overrides intact across idempotent schema initialization', async () => {
+    linkAuthUser('jessie', 'auth-user-jessie')
+    const sqlitePath = databasePath()
+    const app = createApp(repository, { internalPlatformToken: 'internal-secret' })
+
+    await request(app)
+      .put('/internal/platform/users/auth-user-jessie/permission-overrides')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .send({
+        allow: ['formdesk.customerAssignments.manage'],
+        deny: ['formdesk.masterData.products.write'],
+        actorAuthUserId: 'auth-user-admin',
+      })
+      .expect(200)
+
+    repository.close()
+    repository = createRepository({ sqlitePath })
+    const restartedApp = createApp(repository, { internalPlatformToken: 'internal-secret' })
+
+    const response = await request(restartedApp)
+      .get('/internal/platform/users/auth-user-jessie/permissions')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .expect(200)
+
+    expect(response.body.profile.modulePermissions.overrides).toEqual({
+      allow: ['formdesk.customerAssignments.manage'],
+      deny: ['formdesk.masterData.products.write'],
+    })
+    expect(response.body.profile.modulePermissions.effectivePermissionKeys).toContain(
+      'formdesk.customerAssignments.manage',
+    )
+    expect(response.body.profile.modulePermissions.effectivePermissionKeys).not.toContain(
+      'formdesk.masterData.products.write',
+    )
   })
 })

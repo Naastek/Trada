@@ -10,7 +10,8 @@ import { TRADA_INTERNAL_PLATFORM_PATH } from '@trada/shared/runtimeTopology'
 import { attachActor, requireActor, type AuthOptions, type AuthenticatedRequest } from './auth.js'
 import { createPdfConverter, isPdfFile, isWordFile, type PdfConverter } from './documentConverter.js'
 import { HttpError } from './httpError.js'
-import { saveNormalizedPdf, type Repository } from './repository.js'
+import { roleFromPayload, normalizePermissionOverrides, type SealPermissionKey } from './permissions.js'
+import { saveNormalizedPdf, type PermissionAuditActor, type Repository } from './repository.js'
 import { renderSealedPdf } from './sealPdf.js'
 import type { SealAssetVersion, SealCaseRecord, SealLayer } from '../shared/types.js'
 
@@ -26,6 +27,7 @@ const upload = multer({
 })
 const PENDING_CASE_TITLE = '未填写用印标题'
 const PENDING_CASE_REASON = '未填写用印事由'
+const SEAL_BUSINESS_PERMISSIONS_NOTE = 'Seal 的用印权限、印章库、签名库和审计记录由 Seal 模块独立管理。'
 
 function hasPendingCaseInfo(record: SealCaseRecord) {
   return record.title.trim() === PENDING_CASE_TITLE && record.sealReason.trim() === PENDING_CASE_REASON
@@ -125,6 +127,60 @@ function stringParam(request: express.Request, key: string): string {
   return Array.isArray(value) ? value[0] ?? '' : value ?? ''
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+function trimmedString(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+function permissionAuditActor(payload: Record<string, unknown>): PermissionAuditActor {
+  const authUserId = trimmedString(payload.actorAuthUserId)
+  if (!authUserId) {
+    throw new HttpError(400, 'actorAuthUserId 必须是非空字符串')
+  }
+
+  const username = trimmedString(payload.actorUsername)
+  const displayName = trimmedString(payload.actorDisplayName)
+
+  return {
+    authUserId,
+    ...(username ? { username } : {}),
+    ...(displayName ? { displayName } : {}),
+  }
+}
+
+function actorWithPermission(request: express.Request, repository: Repository, key: SealPermissionKey) {
+  const actor = requireActor(request as AuthenticatedRequest)
+  repository.requirePermission(actor, key)
+
+  return actor
+}
+
+function actorWithAnyPermission(request: express.Request, repository: Repository, keys: SealPermissionKey[]) {
+  const actor = requireActor(request as AuthenticatedRequest)
+  repository.requireAnyPermission(actor, keys)
+
+  return actor
+}
+
+function assetImageEtag(asset: SealAssetVersion) {
+  return `"seal-asset-${asset.id}-${asset.imageHash}"`
+}
+
+function requestHasMatchingEtag(request: express.Request, etag: string) {
+  const ifNoneMatch = request.get('if-none-match')
+  if (!ifNoneMatch) {
+    return false
+  }
+
+  return ifNoneMatch
+    .split(',')
+    .map((value) => value.trim())
+    .some((value) => value === '*' || value === etag)
+}
+
 function publicAsset(asset: SealAssetVersion) {
   return {
     id: asset.id,
@@ -171,6 +227,37 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     })
   })
 
+  app.get(`${TRADA_INTERNAL_PLATFORM_PATH}/users/:authUserId/permissions`, (request, response) => {
+    requireInternalToken(request, internalToken)
+    response.json(repository.getPermissionState(stringParam(request, 'authUserId')))
+  })
+
+  app.get(`${TRADA_INTERNAL_PLATFORM_PATH}/users/:authUserId/business-permissions`, (request, response) => {
+    requireInternalToken(request, internalToken)
+    response.json({
+      ...repository.getPermissionState(stringParam(request, 'authUserId')),
+      note: SEAL_BUSINESS_PERMISSIONS_NOTE,
+    })
+  })
+
+  app.put(`${TRADA_INTERNAL_PLATFORM_PATH}/users/:authUserId/role`, (request, response) => {
+    requireInternalToken(request, internalToken)
+    const payload = isPlainObject(request.body) ? request.body : {}
+    response.json(repository.setSealRole(stringParam(request, 'authUserId'), {
+      actor: permissionAuditActor(payload),
+      role: roleFromPayload(payload.role),
+    }))
+  })
+
+  app.put(`${TRADA_INTERNAL_PLATFORM_PATH}/users/:authUserId/permission-overrides`, (request, response) => {
+    requireInternalToken(request, internalToken)
+    const payload = isPlainObject(request.body) ? request.body : {}
+    response.json(repository.setPermissionOverrides(stringParam(request, 'authUserId'), {
+      actor: permissionAuditActor(payload),
+      overrides: normalizePermissionOverrides(payload.overrides),
+    }))
+  })
+
   app.use('/api', async (request, _response, next) => {
     try {
       await attachActor(request as AuthenticatedRequest, repository, options)
@@ -181,21 +268,25 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   })
 
   app.get('/api/bootstrap', (request, response) => {
-    const actor = requireActor(request as AuthenticatedRequest)
+    const actor = actorWithAnyPermission(request, repository, ['page.workbench', 'page.drafts', 'page.archive', 'page.assets'])
     response.json({
       currentUser: actor,
-      assetFolders: repository.listAssetFolders(actor),
-      assets: repository.listAssets(actor).map(publicAsset),
-      cases: repository.listCases({}, actor),
+      assetFolders: repository.hasPermission(actor, 'asset.read') ? repository.listAssetFolders(actor) : [],
+      assets: repository.hasPermission(actor, 'asset.read') ? repository.listAssets(actor).map(publicAsset) : [],
+      cases: repository.hasPermission(actor, 'case.read') ? repository.listCases({}, actor) : [],
     })
   })
 
   app.get('/api/cases', (request, response) => {
-    const actor = requireActor(request as AuthenticatedRequest)
+    const actor = actorWithPermission(request, repository, 'case.read')
+    const query = typeof request.query.query === 'string' ? request.query.query : ''
+    if (query.trim()) {
+      repository.requirePermission(actor, 'case.search')
+    }
     response.json({
       cases: repository.listCases(
         {
-          query: typeof request.query.query === 'string' ? request.query.query : '',
+          query,
           status: typeof request.query.status === 'string' ? request.query.status : '',
         },
         actor,
@@ -204,28 +295,28 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   })
 
   app.post('/api/cases', (request, response) => {
-    const actor = requireActor(request as AuthenticatedRequest)
+    const actor = actorWithPermission(request, repository, 'case.create')
     response.status(201).json({ case: repository.createCase(request.body, actor) })
   })
 
   app.patch('/api/cases/:id', (request, response) => {
-    const actor = requireActor(request as AuthenticatedRequest)
+    const actor = actorWithPermission(request, repository, 'case.update')
     response.json({ case: repository.updateCaseInfo(stringParam(request, 'id'), request.body, actor) })
   })
 
   app.delete('/api/cases/:id', (request, response) => {
-    const actor = requireActor(request as AuthenticatedRequest)
+    const actor = actorWithPermission(request, repository, 'case.delete_draft')
     response.json(repository.deleteCase(stringParam(request, 'id'), actor))
   })
 
   app.post('/api/cases/:id/approval-proof', upload.single('file'), (request, response) => {
-    const actor = requireActor(request as AuthenticatedRequest)
+    const actor = actorWithPermission(request, repository, 'case.approval_proof.manage')
     response.json({ case: repository.setApprovalProof(stringParam(request, 'id'), fileFromRequest(request), actor) })
   })
 
   app.get('/api/cases/:id/approval-proof', async (request, response, next) => {
     try {
-      const actor = requireActor(request as AuthenticatedRequest)
+      const actor = actorWithPermission(request, repository, 'case.read')
       const record = repository.requireCaseForActor(stringParam(request, 'id'), actor, 'download')
       if (!record?.approvalProofPath) {
         throw new HttpError(404, 'OA 审批截图不存在')
@@ -238,13 +329,13 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   })
 
   app.delete('/api/cases/:id/approval-proof', (request, response) => {
-    const actor = requireActor(request as AuthenticatedRequest)
+    const actor = actorWithPermission(request, repository, 'case.approval_proof.manage')
     response.json({ case: repository.clearApprovalProof(stringParam(request, 'id'), actor) })
   })
 
   app.post('/api/pdf-preview', upload.single('file'), async (request, response, next) => {
     try {
-      requireActor(request as AuthenticatedRequest)
+      actorWithPermission(request, repository, 'case.source_file.manage')
       const file = fileFromRequest(request)
 
       if (!isPdfFile(file.originalName, file.mimeType) && !isWordFile(file.originalName)) {
@@ -262,7 +353,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   app.post('/api/cases/:id/source-file', upload.single('file'), async (request, response, next) => {
     let pendingNormalizedPath = ''
     try {
-      const actor = requireActor(request as AuthenticatedRequest)
+      const actor = actorWithPermission(request, repository, 'case.source_file.manage')
       const file = fileFromRequest(request)
       const caseId = stringParam(request, 'id')
       const record = repository.requireCaseForActor(caseId, actor, 'edit')
@@ -293,13 +384,13 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   })
 
   app.delete('/api/cases/:id/source-file', (request, response) => {
-    const actor = requireActor(request as AuthenticatedRequest)
+    const actor = actorWithPermission(request, repository, 'case.source_file.manage')
     response.json({ case: repository.clearSourceFile(stringParam(request, 'id'), actor) })
   })
 
   app.get('/api/cases/:id/pdf', async (request, response, next) => {
     try {
-      const actor = requireActor(request as AuthenticatedRequest)
+      const actor = actorWithPermission(request, repository, 'case.read')
       const pdfBytes = await repository.casePdfBytes(stringParam(request, 'id'), actor)
       response.setHeader('content-type', 'application/pdf')
       response.send(pdfBytes)
@@ -309,13 +400,13 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   })
 
   app.put('/api/cases/:id/layers', (request, response) => {
-    const actor = requireActor(request as AuthenticatedRequest)
+    const actor = actorWithPermission(request, repository, 'case.layers.manage')
     response.json({ case: repository.setLayers(stringParam(request, 'id'), layersFromPayload(request.body), actor) })
   })
 
   app.post('/api/cases/:id/finalize', async (request, response, next) => {
     try {
-      const actor = requireActor(request as AuthenticatedRequest)
+      const actor = actorWithPermission(request, repository, 'case.finalize')
       const record = repository.requireCaseForActor(stringParam(request, 'id'), actor, 'finalize')
       if (record.status === 'archived') {
         throw new HttpError(409, '正式归档后不能修改')
@@ -352,7 +443,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
 
   app.get('/api/cases/:id/sealed-pdf', async (request, response, next) => {
     try {
-      const actor = requireActor(request as AuthenticatedRequest)
+      const actor = actorWithPermission(request, repository, 'case.download_pdf')
       const record = repository.requireCaseForActor(stringParam(request, 'id'), actor, 'download')
       if (!record?.archivedPdfPath) {
         throw new HttpError(404, '归档 PDF 不存在')
@@ -365,11 +456,13 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   })
 
   app.get('/api/assets', (request, response) => {
-    response.json({ assets: repository.listAssets(requireActor(request as AuthenticatedRequest)).map(publicAsset) })
+    const actor = actorWithPermission(request, repository, 'asset.read')
+    response.json({ assets: repository.listAssets(actor).map(publicAsset) })
   })
 
   app.get('/api/asset-folders', (request, response) => {
-    response.json({ folders: repository.listAssetFolders(requireActor(request as AuthenticatedRequest)) })
+    const actor = actorWithPermission(request, repository, 'asset.read')
+    response.json({ folders: repository.listAssetFolders(actor) })
   })
 
   app.post('/api/asset-folders', (request, response) => {
@@ -388,8 +481,8 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
 
   app.post('/api/assets', upload.single('file'), async (request, response, next) => {
     try {
-      const actor = requireActor(request as AuthenticatedRequest)
       const kind = request.body.kind === 'signature' ? 'signature' : 'stamp'
+      const actor = requireActor(request as AuthenticatedRequest)
       const name = typeof request.body.name === 'string' ? request.body.name : ''
       const folderId = typeof request.body.folderId === 'string' ? request.body.folderId : ''
       const asset = await repository.createAsset({ ...fileFromRequest(request), folderId, kind, name }, actor)
@@ -411,13 +504,25 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
 
   app.get('/api/assets/:id/image', async (request, response, next) => {
     try {
-      const actor = requireActor(request as AuthenticatedRequest)
+      const actor = actorWithPermission(request, repository, 'asset.read')
       const asset = repository.getAssetImageForActor(stringParam(request, 'id'), actor)
+      const etag = assetImageEtag(asset)
       response.setHeader('content-type', 'image/png')
+      response.setHeader('etag', etag)
+      response.setHeader('cache-control', 'private, max-age=0, must-revalidate')
+      if (requestHasMatchingEtag(request, etag)) {
+        response.status(304).end()
+        return
+      }
       response.send(await readFile(asset.imagePath))
     } catch (error) {
       next(error)
     }
+  })
+
+  app.get('/api/audit-logs', (request, response) => {
+    actorWithPermission(request, repository, 'audit.read')
+    response.json({ auditLogs: repository.listAuditLogs() })
   })
 
   app.patch('/api/assets/:id', (request, response) => {

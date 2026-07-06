@@ -885,6 +885,38 @@ describe('App account management', () => {
     expect(screen.getByRole('button', { name: '系统设置' })).toBeInTheDocument()
   })
 
+  it('uses Stoka effective page permissions instead of role-only navigation', async () => {
+    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'inventory')
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+
+      if (url === '/api/me') {
+        return jsonResponse({
+          user: {
+            ...adminUser,
+            modulePermissions: {
+              mode: 'role-defaults-plus-overrides',
+              role: 'admin',
+              locked: false,
+              defaultPermissionKeys: [],
+              overrides: { allow: [], deny: [] },
+              effectivePermissionKeys: ['entry.inventory.read'],
+            },
+          },
+        })
+      }
+
+      return rowsResponse()
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '库存录入' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '库存录入' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '全盘透视' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '系统设置' })).not.toBeInTheDocument()
+  })
+
   it('lets users update their default customer filters from system settings', async () => {
     window.localStorage.setItem('stoka:active-view:USER-PLANNER', 'settings')
     const requests: Array<{ url: string; init?: RequestInit }> = []
@@ -1897,8 +1929,10 @@ describe('App account management', () => {
     expect(await screen.findByRole('heading', { name: '船期安排' })).toBeInTheDocument()
     const shipmentRow = screen.getByRole('row', { name: /SHIP-ROLE-001/ })
     expect(screen.getByRole('button', { name: '新增船期安排' })).toBeInTheDocument()
-    expect(within(shipmentRow).getByRole('button', { name: '编辑' })).toBeInTheDocument()
-    expect(within(shipmentRow).getByRole('button', { name: '删除' })).toBeInTheDocument()
+    await userEvent.click(within(shipmentRow).getByText('土维艺起酥油'))
+    const actionMenu = await screen.findByRole('dialog', { name: '船期 SHIP-ROLE-001 操作' })
+    expect(within(actionMenu).getByRole('button', { name: '编辑' })).toBeInTheDocument()
+    expect(within(actionMenu).getByRole('button', { name: '删除' })).toBeInTheDocument()
     expect(within(shipmentRow).queryByRole('button', { name: '直接录入库存' })).not.toBeInTheDocument()
     expect(within(shipmentRow).queryByRole('button', { name: '撤销录入' })).not.toBeInTheDocument()
   })
@@ -2189,10 +2223,11 @@ describe('App account management', () => {
     expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
   })
 
-  it('requires typed confirmation before restoring a backup from settings', async () => {
+  it('requires the Stoka confirmation dialog before restoring a backup from settings', async () => {
     window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'settings')
+    const user = userEvent.setup()
     const requests: Array<{ url: string; init?: RequestInit }> = []
-    const prompt = vi.spyOn(window, 'prompt')
+    const prompt = vi.spyOn(window, 'prompt').mockReturnValue('取消')
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = String(input)
@@ -2229,14 +2264,18 @@ describe('App account management', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
-    prompt.mockReturnValueOnce('取消')
-    await userEvent.click(screen.getByRole('button', { name: '恢复' }))
+    await user.click(screen.getByRole('button', { name: '恢复' }))
 
-    expect(prompt).toHaveBeenCalledWith(expect.stringContaining('确认恢复'), '')
+    expect(prompt).not.toHaveBeenCalled()
+    const cancelDialog = await screen.findByRole('dialog', { name: '确认恢复备份' })
+    expect(within(cancelDialog).getByRole('button', { name: '恢复备份' })).toBeDisabled()
+    await user.click(within(cancelDialog).getByRole('button', { name: '取消' }))
     expect(requests.some((request) => request.url === '/api/backups/BACKUP-1/restore')).toBe(false)
 
-    prompt.mockReturnValueOnce('确认恢复')
-    await userEvent.click(screen.getByRole('button', { name: '恢复' }))
+    await user.click(screen.getByRole('button', { name: '恢复' }))
+    const restoreDialog = await screen.findByRole('dialog', { name: '确认恢复备份' })
+    await user.type(within(restoreDialog).getByLabelText('输入"确认恢复"后确认'), '确认恢复')
+    await user.click(within(restoreDialog).getByRole('button', { name: '恢复备份' }))
 
     await waitFor(() => {
       expect(requests).toContainEqual(

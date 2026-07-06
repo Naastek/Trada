@@ -25,7 +25,7 @@ PassAuth 是统一账号和权限入口。
 - 通过模块内部 API 查询到的业务权限摘要。
 - FormDesk 客户权限选择。
 - Stoka 角色、Stoka 本地状态，以及角色对应权限明细。
-- Seal 最小 profile 和入口状态；Seal 业务权限只显示边界说明，不在 PassAuth 编辑。
+- Seal 本地 profile、角色、页面权限和入口状态；Seal 业务权限由 PassAuth 转发给 Seal 保存与审计。
 
 不应显示或保存：
 
@@ -303,6 +303,7 @@ PassAuth 只作为统一入口展示和转发业务权限：
 - FormDesk 客户权限由 FormDesk 返回和保存。
 - Stoka 角色和权限明细由 Stoka 返回和保存。
 - Stoka 默认管理客户由 Stoka 返回和保存；用户可在 Stoka 系统设置自助维护，PassAuth 可以通过 Stoka 内部 API 代管设置，但只作为 Stoka 页面默认筛选，不等同于客户范围限制。
+- Seal 角色和页面权限由 Seal 返回和保存；PassAuth 只能通过 Seal 内部 API 转发变更，不保存 Seal 业务权限副本。
 - Platform/auth 不保存模块业务权限，只保存共享账号、显示名、共享状态、平台管理员标记、模块访问授权和 session。
 
 Stoka 权限展示结构应包含：

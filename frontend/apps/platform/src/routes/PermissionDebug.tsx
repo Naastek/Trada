@@ -10,6 +10,8 @@ import {
   getModuleAccessStatus,
   listAccounts,
   type AccountStatus,
+  type AppPagePermissionState,
+  type BusinessPermissionCatalogItem,
   type AccountWithGrants,
   type BusinessPermissions,
   type CurrentAccount,
@@ -95,6 +97,64 @@ function rolePermissionDetails(
   if (fromProfile?.length) return fromProfile
 
   return permissions?.rolePermissions.find((permissionSet) => permissionSet.role === role)?.permissions ?? []
+}
+
+function groupedPermissionItems(catalog: BusinessPermissionCatalogItem[]) {
+  const groups = new Map<string, BusinessPermissionCatalogItem[]>()
+
+  for (const item of catalog) {
+    const group = item.group || '未分组'
+    groups.set(group, [...(groups.get(group) ?? []), item])
+  }
+
+  return [...groups.entries()]
+}
+
+function PagePermissionDebugResult({
+  moduleLabel,
+  pagePermissions,
+}: {
+  moduleLabel: string
+  pagePermissions: AppPagePermissionState | null | undefined
+}) {
+  if (!pagePermissions) {
+    return (
+      <section className="permission-debug-page-permissions" aria-label={`${moduleLabel} 有效页面权限`}>
+        <h3>{moduleLabel} 有效页面权限</h3>
+        <p className="summary-copy">模块暂未返回页面权限结果。</p>
+      </section>
+    )
+  }
+
+  const effectiveKeys = new Set(pagePermissions.effectivePermissionKeys)
+
+  return (
+    <section className="permission-debug-page-permissions" aria-label={`${moduleLabel} 有效页面权限`}>
+      <h3>{moduleLabel} 有效页面权限</h3>
+      <p className="summary-copy">
+        {pagePermissions.locked ? '平台管理员全量命中' : `角色默认：${pagePermissions.roleLabel}`}
+      </p>
+      <div className="permission-debug-page-groups">
+        {groupedPermissionItems(pagePermissions.catalog).map(([group, items]) => (
+          <div className="permission-debug-page-group" key={group}>
+            <strong>{group}</strong>
+            {items.map((item) => {
+              const hit = effectiveKeys.has(item.key)
+
+              return (
+                <div className="permission-debug-page-item" key={item.key}>
+                  <span>{item.label}</span>
+                  <em className={hit ? 'permission-result permission-result--hit' : 'permission-result'}>
+                    {hit ? '命中' : '未命中'}
+                  </em>
+                </div>
+              )
+            })}
+          </div>
+        ))}
+      </div>
+    </section>
+  )
 }
 
 interface PermissionDebugProps {
@@ -227,7 +287,8 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
       className="manager-screen permission-debug-screen"
       title="权限调试"
       eyebrow="PassAuth"
-      description={`当前登录：${accountDisplayName(currentAccount)}（${currentAccount.username}）。查看其他账号实际会拿到的入口和业务权限结果。`}
+      description={`当前登录：${accountDisplayName(currentAccount)}（${currentAccount.username}）。查看目标账号的模块入口和业务权限结果。`}
+      showTitle
       action={(
         <span className="admin-badge">
           <ShieldCheck aria-hidden="true" size={16} />
@@ -372,6 +433,10 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
                         <p className="summary-copy">未分配客户权限。</p>
                       )}
                     </div>
+                    <PagePermissionDebugResult
+                      moduleLabel="FormDesk"
+                      pagePermissions={formDeskPermissions?.pagePermissions}
+                    />
                   </>
                 ) : (
                   <p className="summary-copy">
@@ -429,6 +494,10 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
                         )}
                       </div>
                     </div>
+                    <PagePermissionDebugResult
+                      moduleLabel="Stoka"
+                      pagePermissions={stokaPermissions?.pagePermissions}
+                    />
                   </>
                 ) : (
                   <p className="summary-copy">
@@ -457,6 +526,10 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
                     <p className="summary-copy">
                       {sealPermissions?.note || 'Seal 的用印权限、印章库、签名库和归档审计由 Seal 模块独立管理。'}
                     </p>
+                    <PagePermissionDebugResult
+                      moduleLabel="Seal"
+                      pagePermissions={sealPermissions?.pagePermissions}
+                    />
                   </>
                 ) : (
                   <p className="summary-copy">

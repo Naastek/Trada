@@ -34,10 +34,12 @@ export interface FormDeskPermissionProfile {
   id: string
   username: string
   displayName: string
+  role?: FormDeskRole
   customerIds: string[]
   updatedAt: string
 }
 
+export type FormDeskRole = 'admin' | 'user' | 'guest'
 export type StokaRole = 'admin' | 'planner' | 'sales_assistant' | 'key_account' | 'upstream_china' | 'upstream_singapore' | 'dashboard_viewer'
 export type StokaLocalStatus = 'active' | 'inactive'
 
@@ -66,12 +68,43 @@ export interface StokaPermissionProfile {
   role: StokaRole
   status: StokaLocalStatus
   defaultManagedCustomerIds: string[]
+  customerScope?: AppCustomerScopeState
   modulePermissions: {
-    mode: 'role-only'
+    mode: 'role-only' | 'role-overrides'
     role: StokaRole
+    locked?: boolean
     permissions: StokaRolePermissionItem[]
+    defaultPermissionKeys?: string[]
+    overrides?: BusinessPermissionOverride
+    effectivePermissionKeys?: string[]
   }
   updatedAt: string
+}
+
+export interface BusinessPermissionOverride {
+  allow: string[]
+  deny: string[]
+}
+
+export interface BusinessPermissionCatalogItem {
+  key: string
+  label: string
+  group: string
+}
+
+export interface AppPagePermissionState<Role extends string = string> {
+  catalog: BusinessPermissionCatalogItem[]
+  role: Role
+  roleLabel: string
+  roleDefaultPermissionKeys: string[]
+  overrides: BusinessPermissionOverride
+  effectivePermissionKeys: string[]
+  locked: boolean
+}
+
+export interface AppCustomerScopeState {
+  customerIds: string[]
+  locked: boolean
 }
 
 export type ModulePermissionResult<T> =
@@ -81,18 +114,22 @@ export type ModulePermissionResult<T> =
 export interface FormDeskBusinessPermissions {
   profile: FormDeskPermissionProfile | null
   customers: FormDeskCustomerPermissionOption[]
+  pagePermissions?: AppPagePermissionState<FormDeskRole>
 }
 
 export interface StokaBusinessPermissions {
   profile: StokaPermissionProfile | null
   rolePermissions: StokaRolePermissionSet[]
   customers: StokaCustomerPermissionOption[]
+  customerScope?: AppCustomerScopeState
+  pagePermissions?: AppPagePermissionState<StokaRole>
 }
 
 export interface SealPermissionProfile {
   authUserId: string
   username: string
   displayName: string
+  role?: string
   status: 'active' | 'inactive'
   createdAt: string
   updatedAt: string
@@ -100,6 +137,7 @@ export interface SealPermissionProfile {
 
 export interface SealBusinessPermissions {
   profile: SealPermissionProfile | null
+  pagePermissions?: AppPagePermissionState
   note: string
 }
 
@@ -345,6 +383,31 @@ export async function setFormDeskCustomerPermissions(accountId: string, customer
   )
 }
 
+export async function setFormDeskRole(accountId: string, role: FormDeskRole, confirmation: string) {
+  return requestJson<{ profile: FormDeskPermissionProfile; pagePermissions?: AppPagePermissionState<FormDeskRole> }>(
+    `/api/passauth/accounts/${accountId}/business-permissions/formdesk/role`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ role, confirmation }),
+    },
+  )
+}
+
+export async function setFormDeskPagePermissions(
+  accountId: string,
+  allowKeys: string[],
+  denyKeys: string[],
+  confirmation: string,
+) {
+  return requestJson<{ pagePermissions: AppPagePermissionState<FormDeskRole> }>(
+    `/api/passauth/accounts/${accountId}/business-permissions/formdesk/page-permissions`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ allowKeys, denyKeys, confirmation }),
+    },
+  )
+}
+
 export async function setStokaBusinessRole(
   accountId: string,
   role: StokaRole,
@@ -360,12 +423,62 @@ export async function setStokaBusinessRole(
   )
 }
 
+export async function setStokaCustomerScope(accountId: string, customerIds: string[], confirmation: string) {
+  return requestJson<{ customerScope: AppCustomerScopeState }>(
+    `/api/passauth/accounts/${accountId}/business-permissions/stoka/customer-scope`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ customerIds, confirmation }),
+    },
+  )
+}
+
+export async function setStokaPagePermissions(
+  accountId: string,
+  allowKeys: string[],
+  denyKeys: string[],
+  confirmation: string,
+) {
+  return requestJson<{ pagePermissions: AppPagePermissionState<StokaRole> }>(
+    `/api/passauth/accounts/${accountId}/business-permissions/stoka/page-permissions`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ allowKeys, denyKeys, confirmation }),
+    },
+  )
+}
+
 export async function setStokaDefaultManagedCustomers(accountId: string, customerIds: string[], confirmation: string) {
   return requestJson<{ profile: StokaPermissionProfile }>(
     `/api/passauth/accounts/${accountId}/business-permissions/stoka/default-managed-customers`,
     {
       method: 'PUT',
       body: JSON.stringify({ customerIds, confirmation }),
+    },
+  )
+}
+
+export async function setSealRole(accountId: string, role: string, confirmation: string) {
+  return requestJson<{ profile: SealPermissionProfile; pagePermissions?: AppPagePermissionState }>(
+    `/api/passauth/accounts/${accountId}/business-permissions/seal/role`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ role, confirmation }),
+    },
+  )
+}
+
+export async function setSealPagePermissions(
+  accountId: string,
+  allowKeys: string[],
+  denyKeys: string[],
+  confirmation: string,
+) {
+  return requestJson<{ pagePermissions: AppPagePermissionState }>(
+    `/api/passauth/accounts/${accountId}/business-permissions/seal/page-permissions`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ allowKeys, denyKeys, confirmation }),
     },
   )
 }

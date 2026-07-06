@@ -1,7 +1,7 @@
 import { badRequest, forbidden, notFound, unauthorized } from '../../shared/errors.js'
 import { createId } from '../../shared/ids.js'
 import type { CurrentUser, Queryable, TransactionCapable } from '../../shared/types.js'
-import { assertCanAccessCustomer } from '../auth/permissions.js'
+import { assertCanAccessCustomer, getEffectivePermissionKeys } from '../auth/permissions.js'
 import { PLAN_MODELS, parsePlanModel, type PlanModel } from '../customerPlan/customerPlanService.js'
 import { logOperation } from '../operationLog/operationLogService.js'
 
@@ -116,7 +116,8 @@ export async function replaceUserCustomerScope(
   customerIdsInput: unknown,
 ) {
   if (!actor) unauthorized()
-  if (actor.role !== 'admin') forbidden()
+  const effective = await getEffectivePermissionKeys(pool, actor)
+  if (!effective.includes('system.customer_scope.manage')) forbidden()
   const customerIds = normalizeCustomerIds(customerIdsInput)
   return withTransaction(pool, async (client) => {
     await assertUserExists(client, targetUserId)

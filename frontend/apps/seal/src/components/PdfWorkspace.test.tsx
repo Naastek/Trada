@@ -319,6 +319,86 @@ describe('PdfWorkspace editor interactions', () => {
     expect(secondPage).toHaveAttribute('aria-current', 'page')
   })
 
+  it('moves an overflowing layer to the geometrically targeted page under the drag pointer', async () => {
+    const { onChangeLayer } = renderWorkspace()
+    const firstPage = await screen.findByLabelText('第 1 页')
+    const secondPage = await screen.findByLabelText('第 2 页')
+    const surface = screen.getByRole('button', { name: '调整 合同专用章' })
+
+    vi.spyOn(firstPage, 'getBoundingClientRect').mockReturnValue({
+      bottom: 900,
+      height: 800,
+      left: 100,
+      right: 700,
+      top: 100,
+      width: 600,
+      x: 100,
+      y: 100,
+      toJSON: () => ({}),
+    })
+    vi.spyOn(secondPage, 'getBoundingClientRect').mockReturnValue({
+      bottom: 1800,
+      height: 800,
+      left: 100,
+      right: 700,
+      top: 1000,
+      width: 600,
+      x: 100,
+      y: 1000,
+      toJSON: () => ({}),
+    })
+    Object.defineProperty(document, 'elementFromPoint', {
+      configurable: true,
+      value: vi.fn(() => surface),
+    })
+
+    fireEvent.pointerDown(surface, { clientX: 400, clientY: 500 })
+    fireEvent.pointerMove(window, { clientX: 400, clientY: 1200 })
+    fireEvent.pointerUp(window)
+
+    expect(onChangeLayer).toHaveBeenCalledWith(
+      stampLayer.id,
+      {
+        pageIndex: 1,
+        xRatio: expect.closeTo(stampLayer.xRatio, 2),
+        yRatio: expect.closeTo(0.15, 2),
+      },
+      false,
+    )
+  })
+
+  it('clamps dragged layer top-left ratios so the whole layer stays on page', async () => {
+    const { onChangeLayer } = renderWorkspace()
+    const firstPage = await screen.findByLabelText('第 1 页')
+    const surface = screen.getByRole('button', { name: '调整 合同专用章' })
+
+    vi.spyOn(firstPage, 'getBoundingClientRect').mockReturnValue({
+      bottom: 900,
+      height: 800,
+      left: 100,
+      right: 700,
+      top: 100,
+      width: 600,
+      x: 100,
+      y: 100,
+      toJSON: () => ({}),
+    })
+
+    fireEvent.pointerDown(surface, { clientX: 400, clientY: 500 })
+    fireEvent.pointerMove(window, { clientX: 900, clientY: 1200 })
+    fireEvent.pointerUp(window)
+
+    expect(onChangeLayer).toHaveBeenCalledWith(
+      stampLayer.id,
+      {
+        pageIndex: 0,
+        xRatio: expect.closeTo(1 - stampLayer.widthRatio, 5),
+        yRatio: expect.closeTo(1 - stampLayer.heightRatio, 5),
+      },
+      false,
+    )
+  })
+
   it('accepts right-panel tool drops and reports page-relative placement', async () => {
     const { onDropTool } = renderWorkspace()
     const page = await screen.findByLabelText('第 1 页')

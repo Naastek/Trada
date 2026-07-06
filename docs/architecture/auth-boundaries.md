@@ -114,7 +114,8 @@ PassAuth 打开模块 grant 时必须通过模块内部管理 API 幂等初始�
 - Stoka 角色和当前角色模型下的权限明细。
 - Stoka 本地 profile 启用状态。
 - Stoka 默认管理客户，用作模块页面默认筛选，不作为客户范围限制；用户可在 Stoka 系统设置自助维护，PassAuth 可作为管理员代管入口配置。
-- FormDesk/Stoka/Seal 最小模块 profile 初始化和显示名同步。
+- Seal 角色和页面权限；PassAuth 只转发到 Seal 内部 API，由 Seal 本地持久化、校验和审计。
+- FormDesk/Stoka/Seal 模块 profile 初始化和显示名同步。
 
 这些数据必须继续由各自模块持久化、校验和审计。Platform 只做请求鉴权、确认门槛和转发，不在共享 auth 表中保存业务权限。
 
@@ -130,7 +131,7 @@ PassAuth 打开模块 grant 时必须通过模块内部管理 API 幂等初始�
 
 - FormDesk 显示当前账号的 FormDesk 本地 profile：角色、客户权限和签名。签名可以由本人修改；客户资料新增属于 FormDesk 本地业务，普通用户新增的客户默认只授权创建人且管理员可见，管理员可在 FormDesk 客户页调配负责用户；同名客户不重复创建，用户应找管理员开通权限。账号创建、密码和共享账号字段在 PassAuth 完成；PassAuth 通过 FormDesk 内部接口读取和调整同一份客户权限，不在 platform/auth 中保存客户归属。
 - Stoka 不显示本地账号管理页面。Stoka 本地 profile 只保留 `auth_user_id` 绑定、显示名、角色、状态和操作日志归属；profile 初始化、显示名同步、角色和状态由 PassAuth 通过 Stoka 内部管理 API 调整。
-- Seal 不通过 PassAuth 管理印章库、签名库、用印记录或归档。PassAuth 只通过 Seal 内部 API 初始化/查询最小 Seal profile 和入口状态；Seal 应用内自行保存并审计用印权限、资产版本、搜索索引和归档记录。
+- Seal 不通过 PassAuth 管理印章库、签名库、用印记录或归档。PassAuth 可以通过 Seal 内部 API 初始化/查询 Seal profile、入口状态、角色和页面权限，并转发角色/页面权限变更；Seal 应用内自行保存、校验并审计用印权限、资产版本、搜索索引和归档记录。
 - 在 `PLATFORM_AUTH_MODE=required` 下，FormDesk/Stoka 的本地账号生命周期 API 必须拒绝创建账号、修改密码、重置密码、删除账号、模拟账号或直接改角色。
 
 Stoka 当前权限模型是 role-only：PassAuth 展示“角色权限明细”，并通过 Stoka 的 `/internal/platform/users/:authUserId/role` 内部接口设置角色和状态。PassAuth 初始化新 Stoka profile 时可以按用户名传入默认角色，但角色仍由 Stoka 本地 profile 持久化和审计。默认管理客户由 Stoka 的 `/api/user-preferences/default-managed-customers` 提供用户自助设置，并由 `/internal/platform/users/:authUserId/default-managed-customers` 提供 PassAuth 管理员代管设置，只影响默认筛选，不写入 platform/auth。旧 `/internal/platform/users/:authUserId/module-permissions` 兼容接口已退役，不能重新描述成独立细粒度 module permissions。

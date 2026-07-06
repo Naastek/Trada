@@ -5,6 +5,16 @@ import { z } from 'zod'
 import { forbidden, HttpError, notFound } from '../shared/errors.js'
 import { logOperation } from './operationLog/operationLogService.js'
 import { hashPassword } from './auth/password.js'
+import {
+  allStokaPermissionKeys,
+  defaultPermissionKeysForRole,
+  getUserPermissionOverrides,
+  isPermissionKey,
+  permissionCatalog,
+  resolveEffectivePermissionKeys,
+  type PermissionKey,
+  type PermissionOverrides,
+} from './auth/permissions.js'
 import type { Queryable, Role, TransactionCapable } from '../shared/types.js'
 import { createId } from '../shared/ids.js'
 
@@ -16,6 +26,7 @@ const roleUpdateSchema = z.object({
   displayName: z.string().min(1).optional(),
   status: statusSchema.optional(),
   role: roleSchema,
+  targetIsPlatformAdmin: z.boolean().optional(),
   actorAuthUserId: z.string().min(1),
   actorUsername: z.string().min(1).optional(),
   actorDisplayName: z.string().min(1).optional(),
@@ -25,6 +36,7 @@ const profileProvisionSchema = z.object({
   username: z.string().trim().min(1),
   displayName: z.string().trim().min(1).optional(),
   defaultRole: roleSchema.default('dashboard_viewer'),
+  targetIsPlatformAdmin: z.boolean().optional(),
   actorAuthUserId: z.string().min(1),
   actorUsername: z.string().min(1).optional(),
   actorDisplayName: z.string().min(1).optional(),
@@ -32,6 +44,24 @@ const profileProvisionSchema = z.object({
 
 const defaultManagedCustomersUpdateSchema = z.object({
   customerIds: z.array(z.string()).default([]),
+  targetIsPlatformAdmin: z.boolean().optional(),
+  actorAuthUserId: z.string().min(1),
+  actorUsername: z.string().min(1).optional(),
+  actorDisplayName: z.string().min(1).optional(),
+})
+
+const permissionOverridesUpdateSchema = z.object({
+  allow: z.array(z.string()).default([]),
+  deny: z.array(z.string()).default([]),
+  targetIsPlatformAdmin: z.boolean().optional(),
+  actorAuthUserId: z.string().min(1),
+  actorUsername: z.string().min(1).optional(),
+  actorDisplayName: z.string().min(1).optional(),
+})
+
+const customerScopeUpdateSchema = z.object({
+  customerIds: z.array(z.string()).default([]),
+  targetIsPlatformAdmin: z.boolean().optional(),
   actorAuthUserId: z.string().min(1),
   actorUsername: z.string().min(1).optional(),
   actorDisplayName: z.string().min(1).optional(),
@@ -151,6 +181,45 @@ function permissionsForRole(role: Role): RolePermissionItem[] {
   return rolePermissions.find((permissionSet) => permissionSet.role === role)?.permissions ?? []
 }
 
+function roleLabelForRole(role: Role): string {
+  return rolePermissions.find((permissionSet) => permissionSet.role === role)?.label ?? role
+}
+
+function targetIsPlatformAdminFromQuery() {
+  return false
+}
+
+function assertTargetUnlocked(_targetIsPlatformAdmin: boolean) {
+  void _targetIsPlatformAdmin
+}
+
+function normalizePermissionKeys(value: string[], fieldName: string): PermissionKey[] {
+  const seen = new Set<PermissionKey>()
+  const keys: PermissionKey[] = []
+  for (const item of value) {
+    const key = item.trim()
+    if (!key) continue
+    if (!isPermissionKey(key)) {
+      throw new HttpError(400, `${fieldName} 包含未知权限：${key}`)
+    }
+    if (seen.has(key)) continue
+    seen.add(key)
+    keys.push(key)
+  }
+  return keys.sort((left, right) => allStokaPermissionKeys().indexOf(left) - allStokaPermissionKeys().indexOf(right))
+}
+
+function normalizePermissionOverrides(input: z.infer<typeof permissionOverridesUpdateSchema>): PermissionOverrides {
+  const allow = normalizePermissionKeys(input.allow, 'allow')
+  const deny = normalizePermissionKeys(input.deny, 'deny')
+  const allowSet = new Set(allow)
+  const overlap = deny.filter((key) => allowSet.has(key))
+  if (overlap.length > 0) {
+    throw new HttpError(400, `权限不能同时允许和拒绝：${overlap.join(', ')}`)
+  }
+  return { allow, deny }
+}
+
 function constantTimeEqual(left: string, right: string): boolean {
   const leftBuffer = Buffer.from(left)
   const rightBuffer = Buffer.from(right)
@@ -229,7 +298,7 @@ async function platformActorForInput(
   }
 }
 
-function toProfile(user: StokaUserProfile) {
+function baseProfile(user: StokaUserProfile) {
   return {
     authUserId: user.auth_user_id,
     id: user.id,
@@ -237,12 +306,6 @@ function toProfile(user: StokaUserProfile) {
     displayName: user.display_name,
     role: user.role,
     status: user.status,
-    defaultManagedCustomerIds: [],
-    modulePermissions: {
-      mode: 'role-only',
-      role: user.role,
-      permissions: permissionsForRole(user.role),
-    },
     updatedAt: user.updated_at,
   }
 }
@@ -255,13 +318,55 @@ function toProfileSnapshot(user: NullableStokaUserProfile) {
     displayName: user.display_name,
     role: user.role,
     status: user.status,
-    defaultManagedCustomerIds: [],
-    modulePermissions: {
-      mode: 'role-only',
-      role: user.role,
-      permissions: permissionsForRole(user.role),
-    },
     updatedAt: user.updated_at,
+  }
+}
+
+async function customerScopeForUser(
+  pool: Queryable,
+  user: StokaUserProfile,
+): Promise<{ restricted: boolean; customerIds: string[] }> {
+  if (user.role === 'admin') {
+    return { restricted: false, customerIds: [] }
+  }
+  const result = await pool.query<{ customer_id: string }>(
+    `select customer_id
+     from user_customer_scopes
+     where user_id = $1
+     order by customer_id`,
+    [user.id],
+  )
+  const customerIds = result.rows.map((row) => row.customer_id)
+  return { restricted: customerIds.length > 0, customerIds }
+}
+
+async function modulePermissionsForUser(
+  pool: Queryable,
+  user: StokaUserProfile,
+) {
+  const overrides = await getUserPermissionOverrides(pool, user.id)
+  return {
+    mode: 'role-overrides',
+    role: user.role,
+    locked: false,
+    permissions: permissionsForRole(user.role),
+    defaultPermissionKeys: defaultPermissionKeysForRole(user.role),
+    overrides,
+    effectivePermissionKeys: resolveEffectivePermissionKeys(user.role, overrides),
+  }
+}
+
+async function toProfile(
+  pool: Queryable,
+  user: StokaUserProfile,
+  options: { targetIsPlatformAdmin?: boolean } = {},
+) {
+  void options
+  return {
+    ...baseProfile(user),
+    defaultManagedCustomerIds: await defaultManagedCustomerIdsForUser(pool, user.id),
+    customerScope: await customerScopeForUser(pool, user),
+    modulePermissions: await modulePermissionsForUser(pool, user),
   }
 }
 
@@ -277,10 +382,71 @@ async function defaultManagedCustomerIdsForUser(pool: Queryable, userId: string)
   return result.rows.map((row) => row.customer_id)
 }
 
-async function toProfileWithDefaults(pool: Queryable, user: StokaUserProfile) {
+async function toProfileWithDefaults(
+  pool: Queryable,
+  user: StokaUserProfile,
+  options: { targetIsPlatformAdmin?: boolean } = {},
+) {
+  return toProfile(pool, user, options)
+}
+
+async function platformProfileResponse(
+  pool: Queryable,
+  user: StokaUserProfile,
+  options: { targetIsPlatformAdmin?: boolean } = {},
+) {
   return {
-    ...toProfile(user),
-    defaultManagedCustomerIds: await defaultManagedCustomerIdsForUser(pool, user.id),
+    ...(await permissionsResponse(pool, user, options)),
+    rolePermissions,
+  }
+}
+
+type ProfileResponse = Awaited<ReturnType<typeof toProfileWithDefaults>>
+
+function pagePermissionsFromProfile(profile: ProfileResponse) {
+  const modulePermissions = profile.modulePermissions
+  return {
+    catalog: permissionCatalog,
+    role: modulePermissions.role,
+    roleLabel: roleLabelForRole(modulePermissions.role),
+    roleDefaultPermissionKeys: modulePermissions.defaultPermissionKeys,
+    overrides: modulePermissions.overrides,
+    effectivePermissionKeys: modulePermissions.effectivePermissionKeys,
+    locked: modulePermissions.locked,
+  }
+}
+
+function customerScopeStateFromProfile(profile: ProfileResponse) {
+  return {
+    customerIds: profile.customerScope.customerIds,
+    locked: profile.modulePermissions.locked,
+  }
+}
+
+async function permissionsResponse(
+  pool: Queryable,
+  user: StokaUserProfile,
+  options: { targetIsPlatformAdmin?: boolean } = {},
+) {
+  const profile = await toProfileWithDefaults(pool, user, options)
+  return {
+    permissionCatalog,
+    profile,
+    pagePermissions: pagePermissionsFromProfile(profile),
+  }
+}
+
+async function businessPermissionsResponse(
+  pool: Queryable,
+  user: StokaUserProfile,
+  options: { targetIsPlatformAdmin?: boolean } = {},
+) {
+  const permissions = await permissionsResponse(pool, user, options)
+  return {
+    ...permissions,
+    rolePermissions,
+    customers: await listCustomers(pool),
+    customerScope: customerScopeStateFromProfile(permissions.profile),
   }
 }
 
@@ -353,6 +519,7 @@ async function updateRoleOwnedFields(
   actionType: string,
 ) {
   return withTransaction(pool, async (client) => {
+    assertTargetUnlocked(input.targetIsPlatformAdmin === true)
     const platformActor = await platformActorForInput(client, input)
     const oldValue = await findUserByAuthUserId(client, authUserId)
     const nextDisplayName = input.displayName?.trim() || oldValue.display_name
@@ -375,8 +542,8 @@ async function updateRoleOwnedFields(
       actionType,
       objectType: 'user',
       objectId: updatedUser.id,
-      oldValue: toProfile(oldValue),
-      newValue: { ...toProfile(updatedUser), platformActor: platformActor.snapshot },
+      oldValue: await toProfile(client, oldValue),
+      newValue: { ...(await toProfile(client, updatedUser)), platformActor: platformActor.snapshot },
       reason: `PassAuth adapter role update by ${platformActor.snapshot.actorAuthUserId}`,
     })
 
@@ -390,6 +557,7 @@ async function updateDefaultManagedCustomers(
   input: z.infer<typeof defaultManagedCustomersUpdateSchema>,
 ) {
   return withTransaction(pool, async (client) => {
+    assertTargetUnlocked(input.targetIsPlatformAdmin === true)
     const platformActor = await platformActorForInput(client, input)
     const user = await findUserByAuthUserId(client, authUserId)
     const customerIds = normalizeCustomerIds(input.customerIds)
@@ -421,6 +589,117 @@ async function updateDefaultManagedCustomers(
       oldValue,
       newValue,
       reason: `PassAuth adapter default managed customers update by ${platformActor.snapshot.actorAuthUserId}`,
+    })
+
+    return updatedUser
+  })
+}
+
+async function updatePermissionOverrides(
+  pool: Queryable,
+  authUserId: string,
+  input: z.infer<typeof permissionOverridesUpdateSchema>,
+) {
+  return withTransaction(pool, async (client) => {
+    assertTargetUnlocked(input.targetIsPlatformAdmin === true)
+    const platformActor = await platformActorForInput(client, input)
+    const user = await findUserByAuthUserId(client, authUserId)
+    const overrides = normalizePermissionOverrides(input)
+    const oldValue = await toProfile(client, user)
+
+    await client.query('delete from user_permission_overrides where user_id = $1', [user.id])
+    for (const key of overrides.allow) {
+      await client.query(
+        `insert into user_permission_overrides (id, user_id, permission_key, effect)
+         values ($1, $2, $3, 'allow')
+         on conflict (user_id, permission_key) do update
+         set effect = excluded.effect,
+             updated_at = now()`,
+        [createId('UPO'), user.id, key],
+      )
+    }
+    for (const key of overrides.deny) {
+      await client.query(
+        `insert into user_permission_overrides (id, user_id, permission_key, effect)
+         values ($1, $2, $3, 'deny')
+         on conflict (user_id, permission_key) do update
+         set effect = excluded.effect,
+             updated_at = now()`,
+        [createId('UPO'), user.id, key],
+      )
+    }
+
+    const updatedUser = await findUserByAuthUserId(client, authUserId)
+    const newValue = {
+      ...(await toProfile(client, updatedUser)),
+      platformActor: platformActor.snapshot,
+    }
+
+    await logOperation(client, {
+      userId: platformActor.userId,
+      actionType: 'platform_permission_overrides_update',
+      objectType: 'user_permission_overrides',
+      objectId: updatedUser.id,
+      oldValue,
+      newValue,
+      reason: `PassAuth adapter permission override update by ${platformActor.snapshot.actorAuthUserId}`,
+    })
+
+    return updatedUser
+  })
+}
+
+async function updateCustomerScope(
+  pool: Queryable,
+  authUserId: string,
+  input: z.infer<typeof customerScopeUpdateSchema>,
+) {
+  return withTransaction(pool, async (client) => {
+    assertTargetUnlocked(input.targetIsPlatformAdmin === true)
+    const platformActor = await platformActorForInput(client, input)
+    const user = await findUserByAuthUserId(client, authUserId)
+    const customerIds = normalizeCustomerIds(input.customerIds)
+    await assertCustomersExist(client, customerIds)
+    const oldValue = await toProfile(client, user)
+
+    await client.query('delete from user_customer_scopes where user_id = $1', [user.id])
+    for (const customerId of customerIds) {
+      await client.query(
+        `insert into user_customer_scopes (id, user_id, customer_id)
+         values ($1, $2, $3)
+         on conflict (user_id, customer_id) do nothing`,
+        [createId('UCS'), user.id, customerId],
+      )
+    }
+    const currentDefault = await client.query<{ default_customer_id: string | null }>(
+      'select default_customer_id from user_preferences where user_id = $1',
+      [user.id],
+    )
+    const defaultCustomerId = currentDefault.rows[0]?.default_customer_id
+    if (defaultCustomerId && customerIds.length > 0 && !customerIds.includes(defaultCustomerId)) {
+      await client.query(
+        `update user_preferences
+         set default_customer_id = null,
+             updated_at = now()
+         where user_id = $1`,
+        [user.id],
+      )
+    }
+
+    const updatedUser = await findUserByAuthUserId(client, authUserId)
+    const newValue = {
+      ...(await toProfile(client, updatedUser)),
+      platformActor: platformActor.snapshot,
+    }
+
+    await logOperation(client, {
+      userId: platformActor.userId,
+      actionType: 'platform_customer_scope_update',
+      objectType: 'user_customer_scopes',
+      objectId: updatedUser.id,
+      oldValue,
+      newValue,
+      reason: `PassAuth adapter customer scope update by ${platformActor.snapshot.actorAuthUserId}`,
     })
 
     return updatedUser
@@ -461,8 +740,8 @@ async function provisionPlatformProfile(
         actionType: 'platform_profile_provision',
         objectType: 'user',
         objectId: updatedUser.id,
-        oldValue: toProfile(existingByAuthUserId),
-        newValue: { ...toProfile(updatedUser), platformActor: platformActor.snapshot },
+        oldValue: await toProfile(client, existingByAuthUserId),
+        newValue: { ...(await toProfile(client, updatedUser, { targetIsPlatformAdmin: input.targetIsPlatformAdmin })), platformActor: platformActor.snapshot },
         reason: `PassAuth adapter profile provision by ${platformActor.snapshot.actorAuthUserId}`,
       })
 
@@ -499,7 +778,7 @@ async function provisionPlatformProfile(
         objectType: 'user',
         objectId: updatedUser.id,
         oldValue: toProfileSnapshot(legacyUser),
-        newValue: { ...toProfile(updatedUser), platformActor: platformActor.snapshot },
+        newValue: { ...(await toProfile(client, updatedUser, { targetIsPlatformAdmin: input.targetIsPlatformAdmin })), platformActor: platformActor.snapshot },
         reason: `PassAuth adapter profile provision by ${platformActor.snapshot.actorAuthUserId}`,
       })
 
@@ -528,7 +807,7 @@ async function provisionPlatformProfile(
       objectType: 'user',
       objectId: createdUser.id,
       oldValue: null,
-      newValue: { ...toProfile(createdUser), platformActor: platformActor.snapshot },
+      newValue: { ...(await toProfile(client, createdUser, { targetIsPlatformAdmin: input.targetIsPlatformAdmin })), platformActor: platformActor.snapshot },
       reason: `PassAuth adapter profile provision by ${platformActor.snapshot.actorAuthUserId}`,
     })
 
@@ -552,13 +831,35 @@ export function createPlatformAdminRoutes(internalPlatformToken: string) {
 
   router.get('/platform/users/:authUserId/profile', async (request, response, next) => {
     try {
-      response.json({
-        profile: await toProfileWithDefaults(
-          request.pool,
-          await findUserByAuthUserId(request.pool, request.params.authUserId),
-        ),
-        rolePermissions,
-      })
+      response.json(await platformProfileResponse(
+        request.pool,
+        await findUserByAuthUserId(request.pool, request.params.authUserId),
+        { targetIsPlatformAdmin: targetIsPlatformAdminFromQuery() },
+      ))
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  router.get('/platform/users/:authUserId/permissions', async (request, response, next) => {
+    try {
+      response.json(await permissionsResponse(
+        request.pool,
+        await findUserByAuthUserId(request.pool, request.params.authUserId),
+        { targetIsPlatformAdmin: targetIsPlatformAdminFromQuery() },
+      ))
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  router.get('/platform/users/:authUserId/business-permissions', async (request, response, next) => {
+    try {
+      response.json(await businessPermissionsResponse(
+        request.pool,
+        await findUserByAuthUserId(request.pool, request.params.authUserId),
+        { targetIsPlatformAdmin: targetIsPlatformAdminFromQuery() },
+      ))
     } catch (error) {
       next(error)
     }
@@ -569,7 +870,9 @@ export function createPlatformAdminRoutes(internalPlatformToken: string) {
       const input = profileProvisionSchema.parse(request.body)
       const updatedUser = await provisionPlatformProfile(request.pool, request.params.authUserId, input)
 
-      response.json({ profile: await toProfileWithDefaults(request.pool, updatedUser), rolePermissions })
+      response.json(await platformProfileResponse(request.pool, updatedUser, {
+        targetIsPlatformAdmin: input.targetIsPlatformAdmin,
+      }))
     } catch (error) {
       next(error)
     }
@@ -585,7 +888,18 @@ export function createPlatformAdminRoutes(internalPlatformToken: string) {
         'platform_role_update',
       )
 
-      response.json({ profile: await toProfileWithDefaults(request.pool, updatedUser), rolePermissions })
+      response.json(await platformProfileResponse(request.pool, updatedUser))
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  router.put('/platform/users/:authUserId/permission-overrides', async (request, response, next) => {
+    try {
+      const input = permissionOverridesUpdateSchema.parse(request.body)
+      const updatedUser = await updatePermissionOverrides(request.pool, request.params.authUserId, input)
+
+      response.json(await platformProfileResponse(request.pool, updatedUser))
     } catch (error) {
       next(error)
     }
@@ -604,7 +918,18 @@ export function createPlatformAdminRoutes(internalPlatformToken: string) {
       const input = defaultManagedCustomersUpdateSchema.parse(request.body)
       const updatedUser = await updateDefaultManagedCustomers(request.pool, request.params.authUserId, input)
 
-      response.json({ profile: await toProfileWithDefaults(request.pool, updatedUser), rolePermissions })
+      response.json(await platformProfileResponse(request.pool, updatedUser))
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  router.put('/platform/users/:authUserId/customer-scope', async (request, response, next) => {
+    try {
+      const input = customerScopeUpdateSchema.parse(request.body)
+      const updatedUser = await updateCustomerScope(request.pool, request.params.authUserId, input)
+
+      response.json(await platformProfileResponse(request.pool, updatedUser))
     } catch (error) {
       next(error)
     }

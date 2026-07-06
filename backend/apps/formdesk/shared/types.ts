@@ -2,11 +2,32 @@ import type { PermissionDebugContext } from '@trada/shared/moduleAccess'
 
 export type UserRole = 'admin' | 'user' | 'guest'
 
+export interface FormDeskPermissionCatalogItem {
+  key: string
+  label: string
+  group: string
+}
+
+export interface FormDeskPermissionOverrides {
+  allow: string[]
+  deny: string[]
+}
+
+export interface FormDeskModulePermissions {
+  mode: 'role-defaults-plus-overrides'
+  role: UserRole
+  locked: boolean
+  defaultPermissionKeys: string[]
+  overrides: FormDeskPermissionOverrides
+  effectivePermissionKeys: string[]
+}
+
 export interface UserRecord {
   id: string
   username: string
   role: UserRole
   roleLabel?: string
+  modulePermissions?: FormDeskModulePermissions
   name: string
   phone: string
   signatureImage?: string

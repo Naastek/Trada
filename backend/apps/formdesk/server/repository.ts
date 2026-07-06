@@ -10,6 +10,8 @@ import type {
   ContractType,
   CustomerAssignmentsPayload,
   CustomerRecord,
+  FormDeskModulePermissions,
+  FormDeskPermissionOverrides,
   MasterDataResourceName,
   MasterDataSet,
   ProductRecord,
@@ -27,6 +29,12 @@ import type {
   WarehouseRecord,
 } from '../shared/types.js'
 import { todayInputValue } from '../shared/draftModel.js'
+import {
+  allFormDeskPermissionKeys,
+  isFormDeskPermissionKey,
+  resolveFormDeskModulePermissions,
+  type FormDeskPermissionKey,
+} from './formdeskPermissions.js'
 import { HttpError } from './httpError.js'
 
 export interface CustomerPermissionAuditActor {
@@ -47,6 +55,25 @@ export interface CustomerPermissionAuditLog {
   createdAt: string
 }
 
+export interface PermissionAuditActor {
+  actorAuthUserId: string
+  actorUsername?: string
+  actorDisplayName?: string
+}
+
+export interface FormDeskPermissionAuditLog {
+  id: string
+  actionType: string
+  actorAuthUserId: string
+  actorUsername: string
+  actorDisplayName: string
+  targetAuthUserId: string
+  targetUserId: string
+  oldValue: unknown
+  newValue: unknown
+  createdAt: string
+}
+
 export interface Repository {
   close(): void
   checkHealth(): void
@@ -61,12 +88,21 @@ export interface Repository {
   createUser(input: CreateUserInput): UserRecord
   provisionPlatformUserProfile(authUserId: string, input: ProvisionPlatformUserProfileInput): UserRecord
   updateUser(id: string, input: UpdateUserInput): UserRecord
+  getUserModulePermissions(userId: string, options?: { locked?: boolean }): FormDeskModulePermissions
+  hasUserPermission(userId: string, key: string, options?: { locked?: boolean }): boolean
+  setUserRoleByAuthUserId(authUserId: string, role: UserRole, actor: PermissionAuditActor): UserRecord
+  setUserPermissionOverridesByAuthUserId(
+    authUserId: string,
+    overrides: FormDeskPermissionOverrides,
+    actor: PermissionAuditActor,
+  ): UserRecord
   setUserCustomerPermissionsByAuthUserId(
     authUserId: string,
     customerIds: string[],
     actor?: CustomerPermissionAuditActor,
   ): UserRecord
   listCustomerPermissionAuditLogs(): CustomerPermissionAuditLog[]
+  listPermissionAuditLogs(): FormDeskPermissionAuditLog[]
   setUserPassword(id: string, password: string): UserRecord
   resetUserToInitialPassword(id: string): UserRecord
   listMasterData(user?: UserRecord): MasterDataSet
@@ -418,6 +454,28 @@ function ensureSchema(db: DatabaseSync) {
       created_at text not null
     );
 
+    create table if not exists user_permission_overrides (
+      user_id text not null references users(id) on delete cascade,
+      permission_key text not null,
+      effect text not null check(effect in ('allow', 'deny')),
+      created_at text not null,
+      updated_at text not null,
+      primary key (user_id, permission_key)
+    );
+
+    create table if not exists formdesk_permission_audit_logs (
+      id text primary key,
+      action_type text not null,
+      actor_auth_user_id text not null,
+      actor_username text not null default '',
+      actor_display_name text not null default '',
+      target_auth_user_id text not null,
+      target_user_id text not null references users(id) on delete cascade,
+      old_value text not null,
+      new_value text not null,
+      created_at text not null
+    );
+
     create table if not exists customers (
       id text primary key,
       name text not null,
@@ -683,6 +741,13 @@ function createBootstrapDataFingerprint(db: DatabaseSync): string {
         `select user_id, customer_id
          from user_customer_permissions
          order by user_id asc, customer_id asc`,
+      )
+      .all(),
+    userPermissionOverrides: db
+      .prepare(
+        `select user_id, permission_key, effect
+         from user_permission_overrides
+         order by user_id asc, permission_key asc`,
       )
       .all(),
     customers: db
@@ -1485,6 +1550,117 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
     }
   }
 
+  function parseJsonSnapshot(value: string): unknown {
+    try {
+      return JSON.parse(value) as unknown
+    } catch {
+      return null
+    }
+  }
+
+  function readUserPermissionOverrides(userId: string): FormDeskPermissionOverrides {
+    const rows = db
+      .prepare(
+        `select permission_key as permissionKey, effect
+         from user_permission_overrides
+         where user_id = ?
+         order by permission_key asc`,
+      )
+      .all(userId) as Array<{ permissionKey: string; effect: string }>
+
+    return {
+      allow: rows.filter((row) => row.effect === 'allow').map((row) => row.permissionKey),
+      deny: rows.filter((row) => row.effect === 'deny').map((row) => row.permissionKey),
+    }
+  }
+
+  function normalizePermissionKeyList(value: string[], fieldName: string): FormDeskPermissionKey[] {
+    if (!Array.isArray(value)) {
+      throw new HttpError(400, `${fieldName} 必须是权限 key 数组`)
+    }
+
+    const normalized = value.map((item) => {
+      if (typeof item !== 'string') {
+        throw new HttpError(400, `${fieldName} 必须是权限 key 数组`)
+      }
+
+      return item.trim()
+    })
+
+    normalized.forEach((key) => {
+      if (!isFormDeskPermissionKey(key)) {
+        throw new HttpError(400, `未知 FormDesk 权限：${key}`)
+      }
+    })
+
+    const ordered = allFormDeskPermissionKeys().filter((key) => normalized.includes(key))
+
+    return [...new Set(ordered)]
+  }
+
+  function normalizePermissionOverrides(overrides: FormDeskPermissionOverrides): FormDeskPermissionOverrides {
+    const allow = normalizePermissionKeyList(overrides.allow ?? [], 'allow')
+    const deny = normalizePermissionKeyList(overrides.deny ?? [], 'deny')
+    const allowSet = new Set(allow)
+    const overlapped = deny.find((key) => allowSet.has(key))
+
+    if (overlapped) {
+      throw new HttpError(400, `权限不能同时允许和拒绝：${overlapped}`)
+    }
+
+    return { allow, deny }
+  }
+
+  function normalizedPermissionActor(actor: PermissionAuditActor): Required<PermissionAuditActor> {
+    const actorAuthUserId = actor.actorAuthUserId.trim()
+
+    if (!actorAuthUserId) {
+      throw new HttpError(400, 'actorAuthUserId 必须是非空字符串')
+    }
+
+    return {
+      actorAuthUserId,
+      actorUsername: actor.actorUsername?.trim() ?? '',
+      actorDisplayName: actor.actorDisplayName?.trim() ?? '',
+    }
+  }
+
+  function writePermissionAuditLog(input: {
+    actionType: string
+    actor: Required<PermissionAuditActor>
+    targetAuthUserId: string
+    targetUserId: string
+    oldValue: unknown
+    newValue: unknown
+  }) {
+    db.prepare(
+      `insert into formdesk_permission_audit_logs(
+         id,
+         action_type,
+         actor_auth_user_id,
+         actor_username,
+         actor_display_name,
+         target_auth_user_id,
+         target_user_id,
+         old_value,
+         new_value,
+         created_at
+       )
+       values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      createId('FPA'),
+      input.actionType,
+      input.actor.actorAuthUserId,
+      input.actor.actorUsername,
+      input.actor.actorDisplayName,
+      input.targetAuthUserId,
+      input.targetUserId,
+      JSON.stringify(input.oldValue),
+      JSON.stringify(input.newValue),
+      nowIso(),
+    )
+  }
+
   function customerFilterForUser(user?: UserRecord): Set<string> | null {
     if (!user || isAdminUserRecord(user)) {
       return null
@@ -1678,6 +1854,31 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
     return row ? mapUser(row, listCustomerIdsForUser(row.id)) : null
   }
 
+  function getUserModulePermissions(
+    userId: string,
+    options: { locked?: boolean } = {},
+  ): FormDeskModulePermissions {
+    const user = getUserById(userId)
+
+    if (!user) {
+      throw new HttpError(404, '账号不存在')
+    }
+
+    return resolveFormDeskModulePermissions(
+      user.role,
+      readUserPermissionOverrides(user.id),
+      { locked: options.locked === true },
+    )
+  }
+
+  function hasUserPermission(userId: string, key: string, options: { locked?: boolean } = {}): boolean {
+    if (!isFormDeskPermissionKey(key)) {
+      return false
+    }
+
+    return getUserModulePermissions(userId, options).effectivePermissionKeys.includes(key)
+  }
+
   function getUserPasswordState(id: string): { passwordHash: string; initialPasswordHash: string | null } | null {
     const row = db
       .prepare(
@@ -1690,6 +1891,108 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
       .get(id) as { passwordHash: string; initialPasswordHash: string | null } | undefined
 
     return row ?? null
+  }
+
+  function setUserRoleByAuthUserId(
+    authUserId: string,
+    role: UserRole,
+    actor: PermissionAuditActor,
+  ): UserRecord {
+    const normalizedRole = validateUserRole(role)
+    const normalizedActor = normalizedPermissionActor(actor)
+    const user = getUserByAuthUserId(authUserId)
+
+    if (!user) {
+      throw new HttpError(404, '账号不存在')
+    }
+
+    const timestamp = nowIso()
+
+    db.exec('begin immediate')
+
+    try {
+      db.prepare('update users set role = ?, updated_at = ? where id = ?').run(normalizedRole, timestamp, user.id)
+      writePermissionAuditLog({
+        actionType: 'platform_role_update',
+        actor: normalizedActor,
+        targetAuthUserId: authUserId,
+        targetUserId: user.id,
+        oldValue: { role: user.role },
+        newValue: { role: normalizedRole },
+      })
+      db.exec('commit')
+    } catch (error) {
+      db.exec('rollback')
+      throw error
+    }
+
+    bumpDataVersion()
+
+    const updatedUser = getUserByAuthUserId(authUserId)
+
+    if (!updatedUser) {
+      throw new HttpError(404, '账号不存在')
+    }
+
+    return updatedUser
+  }
+
+  function setUserPermissionOverridesByAuthUserId(
+    authUserId: string,
+    overrides: FormDeskPermissionOverrides,
+    actor: PermissionAuditActor,
+  ): UserRecord {
+    const normalizedActor = normalizedPermissionActor(actor)
+    const normalizedOverrides = normalizePermissionOverrides(overrides)
+    const user = getUserByAuthUserId(authUserId)
+
+    if (!user) {
+      throw new HttpError(404, '账号不存在')
+    }
+
+    const oldValue = readUserPermissionOverrides(user.id)
+    const timestamp = nowIso()
+
+    db.exec('begin immediate')
+
+    try {
+      db.prepare('delete from user_permission_overrides where user_id = ?').run(user.id)
+
+      const insertOverride = db.prepare(
+        `insert into user_permission_overrides(user_id, permission_key, effect, created_at, updated_at)
+         values(?, ?, ?, ?, ?)`,
+      )
+
+      normalizedOverrides.allow.forEach((key) => {
+        insertOverride.run(user.id, key, 'allow', timestamp, timestamp)
+      })
+      normalizedOverrides.deny.forEach((key) => {
+        insertOverride.run(user.id, key, 'deny', timestamp, timestamp)
+      })
+
+      writePermissionAuditLog({
+        actionType: 'platform_permission_override_update',
+        actor: normalizedActor,
+        targetAuthUserId: authUserId,
+        targetUserId: user.id,
+        oldValue,
+        newValue: normalizedOverrides,
+      })
+      db.exec('commit')
+    } catch (error) {
+      db.exec('rollback')
+      throw error
+    }
+
+    bumpDataVersion()
+
+    const updatedUser = getUserByAuthUserId(authUserId)
+
+    if (!updatedUser) {
+      throw new HttpError(404, '账号不存在')
+    }
+
+    return updatedUser
   }
 
   function replaceUserCustomerPermissions(
@@ -1910,6 +2213,35 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
       ...row,
       oldCustomerIds: parseCustomerIdSnapshot(row.oldCustomerIds),
       newCustomerIds: parseCustomerIdSnapshot(row.newCustomerIds),
+    }))
+  }
+
+  function listPermissionAuditLogs(): FormDeskPermissionAuditLog[] {
+    const rows = db
+      .prepare(
+        `select
+           id,
+           action_type as actionType,
+           actor_auth_user_id as actorAuthUserId,
+           actor_username as actorUsername,
+           actor_display_name as actorDisplayName,
+           target_auth_user_id as targetAuthUserId,
+           target_user_id as targetUserId,
+           old_value as oldValue,
+           new_value as newValue,
+           created_at as createdAt
+         from formdesk_permission_audit_logs
+         order by created_at asc, id asc`,
+      )
+      .all() as Array<Omit<FormDeskPermissionAuditLog, 'oldValue' | 'newValue'> & {
+        oldValue: string
+        newValue: string
+      }>
+
+    return rows.map((row) => ({
+      ...row,
+      oldValue: parseJsonSnapshot(row.oldValue),
+      newValue: parseJsonSnapshot(row.newValue),
     }))
   }
 
@@ -2420,6 +2752,8 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
     },
     getUserByUsername,
     getUserByAuthUserId,
+    getUserModulePermissions,
+    hasUserPermission,
     createSession(userId) {
       const user = getUserById(userId)
 
@@ -2664,8 +2998,11 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
 
       return user
     },
+    setUserRoleByAuthUserId,
+    setUserPermissionOverridesByAuthUserId,
     setUserCustomerPermissionsByAuthUserId,
     listCustomerPermissionAuditLogs,
+    listPermissionAuditLogs,
     setUserPassword(id, password) {
       const user = getUserById(id)
 

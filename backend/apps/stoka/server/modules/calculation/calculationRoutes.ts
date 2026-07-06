@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import { WORKBENCH_READ_ROLES, customerScopeQuery, requireAuth, requireRole } from '../auth/permissions.js'
+import { customerScopeQuery, requireAuth, requirePermission } from '../auth/permissions.js'
 import { parsePlanModel, planModelLabel } from '../customerPlan/customerPlanService.js'
 import type { Queryable } from '../../shared/types.js'
 import { runCalculation } from './calculationService.js'
@@ -13,9 +13,9 @@ async function latestCalculationRunId(pool: Queryable) {
 
 export function createCalculationRoutes() {
   const router = Router()
-  const readWorkbench = requireRole(...WORKBENCH_READ_ROLES)
+  const readWorkbench = requirePermission('workbench.full_matrix.read')
 
-  router.post('/calculation/run', requireAuth, requireRole('admin', 'planner'), async (request, response, next) => {
+  router.post('/calculation/run', requireAuth, requirePermission('system.calculation.run'), async (request, response, next) => {
     try {
       response.json(await runCalculation(request.pool, {
         userId: request.currentUser?.id ?? null,

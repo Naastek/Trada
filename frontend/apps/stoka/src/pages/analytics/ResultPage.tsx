@@ -7,6 +7,7 @@ import { EmptyState, ErrorState, Skeleton } from '../../components/states'
 import { dispatchToast } from '../../components/toastEvents'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
 import { useApi } from '../../hooks/useApi'
+import { hasStokaPermission } from '../../navigation'
 import { createTableSortChips, moveTableSort, nextTableSort, removeTableSort, sameTableSortStack, tableSortLabelFromColumns } from '../../tableControls'
 import { AppData, User } from '../../types'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
@@ -235,7 +236,12 @@ export function ResultPage({
     `/api/shortage-worklist${queryString(filters, planModel)}`,
     emptyWorklist,
   )
-  const canEditShortageWorklist = user?.role === 'admin' || user?.role === 'planner'
+  const canEditShortageWorklist = user
+    ? hasStokaPermission(user, 'workbench.shortage_worklist.write', ['admin', 'planner'])
+    : false
+  const canOpenShipmentsFromWorklist = user
+    ? hasStokaPermission(user, 'entry.shipments.read', ['admin', 'sales_assistant', 'upstream_singapore', 'key_account'])
+    : false
   const hasWorklistRows = worklist.rows.length > 0
   const initialWorklistLoading = loading && !hasWorklistRows
   const productionLeadDayCount = useMemo(() => effectiveProductionLeadDays(productionLeadDays), [productionLeadDays])
@@ -590,7 +596,9 @@ export function ResultPage({
                 >
                   清除筛选
                 </Button>
-                <Button icon={<Ship size={15} />} onClick={() => onOpenShipments()}>船期安排</Button>
+                {canOpenShipmentsFromWorklist ? (
+                  <Button icon={<Ship size={15} />} onClick={() => onOpenShipments()}>船期安排</Button>
+                ) : null}
               </PageActions>
             )}
           >
@@ -629,7 +637,9 @@ export function ResultPage({
                   {canOpenTrend ? (
                     <Button icon={<BarChart3 size={15} />} onClick={() => onOpenTrend({ ...selected, from: filters.from, to: filters.to })}>SKU 时间线</Button>
                   ) : null}
-                  <Button icon={<Ship size={15} />} onClick={() => onOpenShipments({ ...selected, from: filters.from, to: filters.to })}>船期安排</Button>
+                  {canOpenShipmentsFromWorklist ? (
+                    <Button icon={<Ship size={15} />} onClick={() => onOpenShipments({ ...selected, from: filters.from, to: filters.to })}>船期安排</Button>
+                  ) : null}
                 </PageActions>
               )}
             >

@@ -2,12 +2,10 @@ import { Router, type Request } from 'express'
 import { badRequest } from '../../shared/errors.js'
 import { isDateOnly } from '../../shared/dates.js'
 import {
-  REPLENISHMENT_RECOMMENDATION_READ_ROLES,
-  WORKBENCH_READ_ROLES,
   assertCanAccessCustomer,
   getCustomerScope,
   requireAuth,
-  requireRole,
+  requirePermission,
 } from '../auth/permissions.js'
 import {
   getCalculationHistory,
@@ -45,8 +43,8 @@ async function scopedQuery(request: Request) {
 
 export function createCoverageRoutes() {
   const router = Router()
-  const readWorkbench = requireRole(...WORKBENCH_READ_ROLES)
-  const readReplenishmentRecommendations = requireRole(...REPLENISHMENT_RECOMMENDATION_READ_ROLES)
+  const readWorkbench = requirePermission('workbench.full_matrix.read')
+  const readReplenishmentRecommendations = requirePermission('workbench.shortage_worklist.read')
 
   router.get('/coverage/overview', requireAuth, readWorkbench, async (request, response, next) => {
     try {
@@ -92,7 +90,7 @@ export function createCoverageRoutes() {
     }
   })
 
-  router.patch('/shortage-worklist/:id', requireAuth, requireRole('admin', 'planner'), async (request, response, next) => {
+  router.patch('/shortage-worklist/:id', requireAuth, requirePermission('workbench.shortage_worklist.write'), async (request, response, next) => {
     try {
       const result = await request.pool.query<{ customer_id: string }>(
         `select customer_id from shortages where id = $1
@@ -116,7 +114,7 @@ export function createCoverageRoutes() {
     }
   })
 
-  router.get('/calculation-history', requireAuth, requireRole('admin', 'planner'), async (request, response, next) => {
+  router.get('/calculation-history', requireAuth, requirePermission('system.calculation_history.read'), async (request, response, next) => {
     try {
       response.json(await getCalculationHistory(request.pool))
     } catch (error) {
@@ -124,7 +122,7 @@ export function createCoverageRoutes() {
     }
   })
 
-  router.get('/calculation-history/diff', requireAuth, requireRole('admin', 'planner'), async (request, response, next) => {
+  router.get('/calculation-history/diff', requireAuth, requirePermission('system.calculation_history.read'), async (request, response, next) => {
     try {
       response.json(await getCalculationHistoryDiff(request.pool, request.query.baseline, request.query.target, request.query.planModel))
     } catch (error) {

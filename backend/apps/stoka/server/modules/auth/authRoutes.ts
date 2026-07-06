@@ -1,4 +1,4 @@
-import { Router } from 'express'
+import { Router, type Request } from 'express'
 import { z } from 'zod'
 import { permissionDebugCookieName, type PlatformAuthMode } from '@trada/shared/moduleAccess'
 import { TRADA_DEPLOY_BASE_PATHS, withoutTrailingSlash } from '@trada/shared/runtimeTopology'
@@ -6,6 +6,11 @@ import { unauthorized } from '../../shared/errors.js'
 import { getUserCustomerPreferences } from '../userPreferences/userPreferencesService.js'
 import { authenticateUser, findActiveUserByUsername } from './authService.js'
 import { createAuthBridgeToken, verifyAuthBridgeToken } from './authBridge.js'
+import {
+  defaultPermissionKeysForRole,
+  getUserPermissionOverrides,
+  resolveEffectivePermissionKeys,
+} from './permissions.js'
 
 const loginSchema = z.object({
   username: z.string().min(1),
@@ -15,6 +20,22 @@ const loginSchema = z.object({
 const bridgeLoginSchema = z.object({
   token: z.string().min(1),
 })
+
+async function modulePermissionsForCurrentUser(
+  request: Pick<Request, 'pool' | 'currentUser'> & { currentUser: NonNullable<Request['currentUser']> },
+) {
+  const user = request.currentUser
+  const overrides = await getUserPermissionOverrides(request.pool, user.id)
+
+  return {
+    mode: 'role-overrides',
+    role: user.role,
+    locked: false,
+    defaultPermissionKeys: defaultPermissionKeysForRole(user.role),
+    overrides,
+    effectivePermissionKeys: resolveEffectivePermissionKeys(user.role, overrides),
+  }
+}
 
 export function createAuthRoutes(authBridgeSecret: string, platformAuthMode: PlatformAuthMode = 'bridge') {
   const router = Router()
@@ -116,9 +137,14 @@ export function createAuthRoutes(authBridgeSecret: string, platformAuthMode: Pla
         return
       }
       const preferences = await getUserCustomerPreferences(request.pool, request.currentUser.id)
+      const modulePermissions = await modulePermissionsForCurrentUser({
+        pool: request.pool,
+        currentUser: request.currentUser,
+      })
       response.json({
         user: {
           ...request.currentUser,
+          modulePermissions,
           customerScope: preferences.customerScope,
           defaultCustomerId: preferences.defaultCustomerId,
           defaultPlanModel: preferences.defaultPlanModel,

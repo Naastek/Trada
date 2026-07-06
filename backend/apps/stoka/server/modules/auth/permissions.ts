@@ -18,6 +18,176 @@ export const INVENTORY_READ_ROLES: Role[] = [...WORKBENCH_READ_ROLES, 'upstream_
 export const SHIPMENT_READ_ROLES: Role[] = [...WORKBENCH_READ_ROLES, 'upstream_singapore']
 export const INVENTORY_WRITE_ROLES: Role[] = ['admin', 'sales_assistant', 'upstream_china']
 
+export const permissionCatalog = [
+  { key: 'workbench.full_matrix.read', label: '全盘透视：查看', group: '工作台' },
+  { key: 'workbench.shortage_worklist.read', label: '补货队列：查看', group: '工作台' },
+  { key: 'workbench.shortage_worklist.write', label: '补货队列：处置', group: '工作台' },
+  { key: 'workbench.sku_timeline.read', label: 'SKU 时间线：查看', group: '工作台' },
+  { key: 'entry.inventory.read', label: '库存录入：查看', group: '数据录入' },
+  { key: 'entry.inventory.write', label: '库存录入：编辑', group: '数据录入' },
+  { key: 'entry.demands.read', label: '计划录入：查看', group: '数据录入' },
+  { key: 'entry.demands.write', label: '计划录入：编辑', group: '数据录入' },
+  { key: 'entry.outbound_registration.read', label: '订单录入：查看', group: '数据录入' },
+  { key: 'entry.outbound_registration.write', label: '订单录入：编辑', group: '数据录入' },
+  { key: 'entry.shipments.read', label: '船期安排：查看', group: '数据录入' },
+  { key: 'entry.shipments.write', label: '船期安排：编辑', group: '数据录入' },
+  { key: 'config.customer_workbench.read', label: '客户管理：查看', group: '配置系统' },
+  { key: 'config.customer_workbench.write', label: '客户管理：维护', group: '配置系统' },
+  { key: 'config.master_data.read', label: '产品与仓库：查看', group: '配置系统' },
+  { key: 'config.master_data.write', label: '产品与仓库：维护', group: '配置系统' },
+  { key: 'config.master_data.hard_delete', label: '产品与仓库：彻底删除', group: '配置系统' },
+  { key: 'system.settings.read', label: '系统设置：查看', group: '配置系统' },
+  { key: 'system.parameters.manage', label: '业务参数：维护', group: '配置系统' },
+  { key: 'system.backups.manage', label: '备份恢复：管理', group: '配置系统' },
+  { key: 'system.operation_logs.read', label: '操作日志：查看', group: '配置系统' },
+  { key: 'system.customer_scope.manage', label: '用户客户范围：维护', group: '配置系统' },
+  { key: 'system.business_calendar.manage', label: '业务日历：维护', group: '系统功能' },
+  { key: 'system.calculation.run', label: '计算任务：执行', group: '系统功能' },
+  { key: 'system.calculation_history.read', label: '计算历史：查看', group: '系统功能' },
+] as const
+
+export type PermissionKey = (typeof permissionCatalog)[number]['key']
+export type PermissionOverrideEffect = 'allow' | 'deny'
+export type PermissionOverrides = {
+  allow: PermissionKey[]
+  deny: PermissionKey[]
+}
+
+const permissionCatalogByKey = new Map(permissionCatalog.map((item) => [item.key, item]))
+const permissionOrder = new Map(permissionCatalog.map((item, index) => [item.key, index]))
+const allPermissionKeys = permissionCatalog.map((item) => item.key)
+
+const roleDefaultPermissions: Record<Role, PermissionKey[]> = {
+  admin: allPermissionKeys,
+  planner: [
+    'workbench.full_matrix.read',
+    'workbench.shortage_worklist.read',
+    'workbench.shortage_worklist.write',
+    'workbench.sku_timeline.read',
+    'entry.inventory.read',
+    'entry.demands.read',
+    'entry.demands.write',
+    'entry.outbound_registration.read',
+    'entry.outbound_registration.write',
+    'entry.shipments.read',
+    'config.customer_workbench.read',
+    'config.customer_workbench.write',
+    'config.master_data.read',
+    'config.master_data.write',
+    'system.settings.read',
+    'system.operation_logs.read',
+    'system.business_calendar.manage',
+    'system.calculation.run',
+    'system.calculation_history.read',
+  ],
+  sales_assistant: [
+    'workbench.full_matrix.read',
+    'workbench.shortage_worklist.read',
+    'workbench.sku_timeline.read',
+    'entry.inventory.read',
+    'entry.inventory.write',
+    'entry.demands.read',
+    'entry.demands.write',
+    'entry.outbound_registration.read',
+    'entry.outbound_registration.write',
+    'entry.shipments.read',
+    'entry.shipments.write',
+    'system.settings.read',
+  ],
+  key_account: [
+    'workbench.full_matrix.read',
+    'workbench.shortage_worklist.read',
+    'workbench.sku_timeline.read',
+    'entry.inventory.read',
+    'entry.demands.read',
+    'entry.demands.write',
+    'entry.outbound_registration.read',
+    'entry.outbound_registration.write',
+    'entry.shipments.read',
+    'system.settings.read',
+  ],
+  upstream_china: [
+    'entry.inventory.read',
+    'entry.inventory.write',
+    'system.settings.read',
+  ],
+  upstream_singapore: [
+    'workbench.shortage_worklist.read',
+    'entry.shipments.read',
+    'entry.shipments.write',
+    'system.settings.read',
+  ],
+  dashboard_viewer: [
+    'workbench.full_matrix.read',
+    'workbench.shortage_worklist.read',
+    'workbench.sku_timeline.read',
+    'system.settings.read',
+  ],
+}
+
+function sortPermissionKeys(keys: Iterable<PermissionKey>): PermissionKey[] {
+  return [...new Set(keys)].sort((left, right) => (permissionOrder.get(left) ?? 0) - (permissionOrder.get(right) ?? 0))
+}
+
+export function isPermissionKey(value: string): value is PermissionKey {
+  return permissionCatalogByKey.has(value as PermissionKey)
+}
+
+export function allStokaPermissionKeys(): PermissionKey[] {
+  return [...allPermissionKeys]
+}
+
+export function defaultPermissionKeysForRole(role: Role): PermissionKey[] {
+  return [...roleDefaultPermissions[role]]
+}
+
+export function resolveEffectivePermissionKeys(
+  role: Role,
+  overrides: PermissionOverrides = { allow: [], deny: [] },
+  options: { locked?: boolean } = {},
+): PermissionKey[] {
+  if (options.locked) {
+    return allStokaPermissionKeys()
+  }
+
+  const effective = new Set(defaultPermissionKeysForRole(role))
+  for (const key of overrides.allow) {
+    effective.add(key)
+  }
+  for (const key of overrides.deny) {
+    effective.delete(key)
+  }
+  return sortPermissionKeys(effective)
+}
+
+export async function getUserPermissionOverrides(pool: Queryable, userId: string): Promise<PermissionOverrides> {
+  const result = await pool.query<{ permission_key: string; effect: PermissionOverrideEffect }>(
+    `select permission_key, effect
+     from user_permission_overrides
+     where user_id = $1
+     order by permission_key`,
+    [userId],
+  )
+  const allow: PermissionKey[] = []
+  const deny: PermissionKey[] = []
+  for (const row of result.rows) {
+    if (!isPermissionKey(row.permission_key)) continue
+    if (row.effect === 'allow') {
+      allow.push(row.permission_key)
+    } else if (row.effect === 'deny') {
+      deny.push(row.permission_key)
+    }
+  }
+  return {
+    allow: sortPermissionKeys(allow),
+    deny: sortPermissionKeys(deny),
+  }
+}
+
+export async function getEffectivePermissionKeys(pool: Queryable, user: CurrentUser): Promise<PermissionKey[]> {
+  return resolveEffectivePermissionKeys(user.role, await getUserPermissionOverrides(pool, user.id))
+}
+
 declare module 'express-session' {
   interface SessionData {
     userId?: string
@@ -79,6 +249,44 @@ export function requireRole(...roles: Role[]) {
     }
     next()
   }
+}
+
+export function requireAnyPermission(...keys: PermissionKey[]) {
+  return async (request: Request, _response: Response, next: NextFunction) => {
+    try {
+      if (!request.currentUser) {
+        unauthorized()
+      }
+      const effective = await getEffectivePermissionKeys(request.pool, request.currentUser)
+      if (!keys.some((key) => effective.includes(key))) {
+        forbidden()
+      }
+      next()
+    } catch (error) {
+      next(error)
+    }
+  }
+}
+
+export function requireAllPermissions(...keys: PermissionKey[]) {
+  return async (request: Request, _response: Response, next: NextFunction) => {
+    try {
+      if (!request.currentUser) {
+        unauthorized()
+      }
+      const effective = await getEffectivePermissionKeys(request.pool, request.currentUser)
+      if (!keys.every((key) => effective.includes(key))) {
+        forbidden()
+      }
+      next()
+    } catch (error) {
+      next(error)
+    }
+  }
+}
+
+export function requirePermission(key: PermissionKey) {
+  return requireAnyPermission(key)
 }
 
 export function canManageMasterData(user: CurrentUser): boolean {

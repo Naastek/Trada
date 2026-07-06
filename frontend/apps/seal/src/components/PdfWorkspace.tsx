@@ -7,7 +7,7 @@ import {
   type DragEvent as ReactDragEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react'
-import { Minus, PanelLeftClose, PanelLeftOpen, Plus, RotateCcw, RotateCw, Trash2 } from 'lucide-react'
+import { GripVertical, Minus, PanelLeftClose, PanelLeftOpen, Plus, RotateCcw, RotateCw, Trash2 } from 'lucide-react'
 import * as pdfjsLib from 'pdfjs-dist'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url'
 import { EmptyState } from '@trada/ui/states'
@@ -96,6 +96,10 @@ function clampRatio(value: number, min = 0, max = 0.98) {
   return Math.max(min, Math.min(max, value))
 }
 
+function clampLayerTopLeftRatio(value: number, sizeRatio: number) {
+  return clampRatio(value, 0, Math.max(0, 1 - sizeRatio))
+}
+
 function clampPreviewZoomPercent(value: number) {
   return Math.max(MIN_PREVIEW_ZOOM_PERCENT, Math.min(MAX_PREVIEW_ZOOM_PERCENT, value))
 }
@@ -123,6 +127,22 @@ function formatMillimeters(value: number) {
   if (!Number.isFinite(value)) return '0'
   const rounded = Math.round(value * 10) / 10
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1)
+}
+
+function pageIndexFromElement(pageElement: HTMLElement) {
+  const pageIndex = Number(pageElement.dataset.pageIndex)
+  return Number.isInteger(pageIndex) ? pageIndex : null
+}
+
+function findPageElementAtPoint(clientX: number, clientY: number, fallbackPageElement: HTMLElement) {
+  const overlay = fallbackPageElement.closest('.pdf-overlay-stack') ?? document
+  const pages = Array.from(overlay.querySelectorAll<HTMLElement>('.pdf-page[data-page-index]'))
+  const containingPage = pages.find((candidate) => {
+    const rect = candidate.getBoundingClientRect()
+    return clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom
+  })
+
+  return containingPage ?? fallbackPageElement
 }
 
 function LayerImage({ layer, rotateClippedImage = false }: { layer: SealLayer; rotateClippedImage?: boolean }) {
@@ -322,10 +342,29 @@ function LayerView({
     const startY = event.clientY
     const originX = layer.xRatio
     const originY = layer.yRatio
+    const pointerOffsetX = startX - (rect.left + originX * rect.width)
+    const pointerOffsetY = startY - (rect.top + originY * rect.height)
+    let currentPageElement = pageElement
     const move = (moveEvent: PointerEvent) => {
-      const nextX = Math.max(0, Math.min(0.98, originX + (moveEvent.clientX - startX) / rect.width))
-      const nextY = Math.max(0, Math.min(0.98, originY + (moveEvent.clientY - startY) / rect.height))
-      onChangeLayer(layer.id, { xRatio: nextX, yRatio: nextY }, layer.placement === 'consecutive')
+      const targetPageElement = findPageElementAtPoint(moveEvent.clientX, moveEvent.clientY, currentPageElement)
+      const targetPageIndex = pageIndexFromElement(targetPageElement)
+      const targetRect = targetPageElement.getBoundingClientRect()
+      if (targetPageIndex === null || !targetRect.width || !targetRect.height) return
+      currentPageElement = targetPageElement
+
+      const nextX = clampLayerTopLeftRatio(
+        (moveEvent.clientX - targetRect.left - pointerOffsetX) / targetRect.width,
+        layer.widthRatio,
+      )
+      const nextY = clampLayerTopLeftRatio(
+        (moveEvent.clientY - targetRect.top - pointerOffsetY) / targetRect.height,
+        layer.heightRatio,
+      )
+      onChangeLayer(
+        layer.id,
+        { pageIndex: targetPageIndex, xRatio: nextX, yRatio: nextY },
+        layer.placement === 'consecutive',
+      )
     }
     const end = () => {
       window.removeEventListener('pointermove', move)
@@ -365,6 +404,20 @@ function LayerView({
         ) : (
           <LayerImage layer={layer} rotateClippedImage={layer.placement === 'consecutive'} />
         )}
+      </button>
+      <button
+        aria-label={`拖动 ${layerName}`}
+        className="seal-layer__drag-grip"
+        title="拖动图层"
+        tabIndex={selected ? 0 : -1}
+        type="button"
+        onClick={(event) => {
+          event.stopPropagation()
+          onSelectLayer(layer.id)
+        }}
+        onPointerDown={startDrag}
+      >
+        <GripVertical size={14} strokeWidth={2.4} />
       </button>
     </div>
   )

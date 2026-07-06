@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import { CUSTOMER_OPERATION_ROLES, WORKBENCH_READ_ROLES, assertCanAccessCustomer, customerScopeQuery, requireAuth, requireRole } from '../auth/permissions.js'
+import { assertCanAccessCustomer, customerScopeQuery, requireAnyPermission, requireAuth, requirePermission } from '../auth/permissions.js'
 import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
 import {
   bindProductToCustomer,
@@ -21,9 +21,19 @@ import {
 
 export function createMasterDataRoutes() {
   const router = Router()
-  const readCustomers = requireRole(...WORKBENCH_READ_ROLES)
-  const customerOperation = requireRole(...CUSTOMER_OPERATION_ROLES)
-  const manage = [requireAuth, requireRole('admin', 'planner')]
+  const readCustomers = requireAnyPermission(
+    'workbench.full_matrix.read',
+    'entry.demands.read',
+    'entry.outbound_registration.read',
+    'config.customer_workbench.read',
+  )
+  const readCustomerOperations = requireAnyPermission(
+    'entry.demands.read',
+    'entry.outbound_registration.read',
+    'config.customer_workbench.read',
+  )
+  const manageCustomers = [requireAuth, requirePermission('config.customer_workbench.write')]
+  const manageMasterData = [requireAuth, requirePermission('config.master_data.write')]
 
   async function assertBindingCustomerScope(request: Parameters<typeof withAutomaticCalculation>[0], bindingId: string) {
     const result = await request.pool.query<{ customer_id: string }>(
@@ -50,28 +60,28 @@ export function createMasterDataRoutes() {
       next(error)
     }
   })
-  router.post('/products', ...manage, async (request, response, next) => {
+  router.post('/products', ...manageMasterData, async (request, response, next) => {
     try {
       response.status(201).json(await withAutomaticCalculation(request, { row: await createProduct(request.pool, request.currentUser?.id, request.body) }))
     } catch (error) {
       next(error)
     }
   })
-  router.patch('/products/:id', ...manage, async (request, response, next) => {
+  router.patch('/products/:id', ...manageMasterData, async (request, response, next) => {
     try {
       response.json(await withAutomaticCalculation(request, { row: await updateProduct(request.pool, request.currentUser?.id, String(request.params.id), request.body) }))
     } catch (error) {
       next(error)
     }
   })
-  router.delete('/products/:id', ...manage, async (request, response, next) => {
+  router.delete('/products/:id', ...manageMasterData, async (request, response, next) => {
     try {
       response.json(await withAutomaticCalculation(request, { row: await deleteProduct(request.pool, request.currentUser?.id, String(request.params.id)) }))
     } catch (error) {
       next(error)
     }
   })
-  router.delete('/products/:id/hard', requireAuth, requireRole('admin'), async (request, response, next) => {
+  router.delete('/products/:id/hard', requireAuth, requirePermission('config.master_data.hard_delete'), async (request, response, next) => {
     try {
       response.json(await withAutomaticCalculation(request, { row: await hardDeleteProduct(request.pool, request.currentUser?.id, String(request.params.id)) }))
     } catch (error) {
@@ -94,14 +104,14 @@ export function createMasterDataRoutes() {
       next(error)
     }
   })
-  router.post('/customers', ...manage, async (request, response, next) => {
+  router.post('/customers', ...manageCustomers, async (request, response, next) => {
     try {
       response.status(201).json(await withAutomaticCalculation(request, { row: await createCustomer(request.pool, request.currentUser?.id, request.body) }))
     } catch (error) {
       next(error)
     }
   })
-  router.post('/customers/guided', ...manage, async (request, response, next) => {
+  router.post('/customers/guided', ...manageCustomers, async (request, response, next) => {
     try {
       response.status(201).json(await withAutomaticCalculation(request, {
         row: await createGuidedCustomer(request.pool, request.currentUser?.id, request.body ?? {}),
@@ -110,7 +120,7 @@ export function createMasterDataRoutes() {
       next(error)
     }
   })
-  router.put('/customers/:id/accepted-products', ...manage, async (request, response, next) => {
+  router.put('/customers/:id/accepted-products', ...manageCustomers, async (request, response, next) => {
     try {
       await assertCanAccessCustomer(request.pool, request.currentUser, String(request.params.id))
       response.json(await withAutomaticCalculation(request, {
@@ -125,7 +135,7 @@ export function createMasterDataRoutes() {
       next(error)
     }
   })
-  router.patch('/customers/:id', ...manage, async (request, response, next) => {
+  router.patch('/customers/:id', ...manageCustomers, async (request, response, next) => {
     try {
       await assertCanAccessCustomer(request.pool, request.currentUser, String(request.params.id))
       response.json(await withAutomaticCalculation(request, { row: await updateCustomer(request.pool, request.currentUser?.id, String(request.params.id), request.body) }))
@@ -133,7 +143,7 @@ export function createMasterDataRoutes() {
       next(error)
     }
   })
-  router.delete('/customers/:id', ...manage, async (request, response, next) => {
+  router.delete('/customers/:id', ...manageCustomers, async (request, response, next) => {
     try {
       await assertCanAccessCustomer(request.pool, request.currentUser, String(request.params.id))
       response.json(await withAutomaticCalculation(request, { row: await deleteCustomer(request.pool, request.currentUser?.id, String(request.params.id)) }))
@@ -142,7 +152,7 @@ export function createMasterDataRoutes() {
     }
   })
 
-  router.get('/product-customer-bindings', requireAuth, customerOperation, async (request, response, next) => {
+  router.get('/product-customer-bindings', requireAuth, readCustomerOperations, async (request, response, next) => {
     try {
       const scope = await customerScopeQuery(request.pool, request.currentUser, 'pcb.customer_id')
       const result = await request.pool.query<{
@@ -193,7 +203,7 @@ export function createMasterDataRoutes() {
       next(error)
     }
   })
-  router.post('/product-customer-bindings', ...manage, async (request, response, next) => {
+  router.post('/product-customer-bindings', ...manageCustomers, async (request, response, next) => {
     try {
       await assertCanAccessCustomer(request.pool, request.currentUser, String(request.body.customerId))
       response.status(201).json(await withAutomaticCalculation(request, {
@@ -209,7 +219,7 @@ export function createMasterDataRoutes() {
       next(error)
     }
   })
-  router.patch('/product-customer-bindings/:id', ...manage, async (request, response, next) => {
+  router.patch('/product-customer-bindings/:id', ...manageCustomers, async (request, response, next) => {
     try {
       await assertBindingCustomerScope(request, String(request.params.id))
       response.json(await withAutomaticCalculation(request, {
@@ -219,7 +229,7 @@ export function createMasterDataRoutes() {
       next(error)
     }
   })
-  router.delete('/product-customer-bindings/:id', ...manage, async (request, response, next) => {
+  router.delete('/product-customer-bindings/:id', ...manageCustomers, async (request, response, next) => {
     try {
       await assertBindingCustomerScope(request, String(request.params.id))
       response.json(await withAutomaticCalculation(request, {
@@ -238,21 +248,21 @@ export function createMasterDataRoutes() {
       next(error)
     }
   })
-  router.post('/warehouses', ...manage, async (request, response, next) => {
+  router.post('/warehouses', ...manageMasterData, async (request, response, next) => {
     try {
       response.status(201).json(await withAutomaticCalculation(request, { row: await createWarehouse(request.pool, request.currentUser?.id, request.body) }))
     } catch (error) {
       next(error)
     }
   })
-  router.patch('/warehouses/:id', ...manage, async (request, response, next) => {
+  router.patch('/warehouses/:id', ...manageMasterData, async (request, response, next) => {
     try {
       response.json(await withAutomaticCalculation(request, { row: await updateWarehouse(request.pool, request.currentUser?.id, String(request.params.id), request.body) }))
     } catch (error) {
       next(error)
     }
   })
-  router.delete('/warehouses/:id', ...manage, async (request, response, next) => {
+  router.delete('/warehouses/:id', ...manageMasterData, async (request, response, next) => {
     try {
       response.json(await withAutomaticCalculation(request, { row: await deleteWarehouse(request.pool, request.currentUser?.id, String(request.params.id)) }))
     } catch (error) {

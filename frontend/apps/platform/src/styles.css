@@ -336,7 +336,7 @@ label {
 }
 
 .password-panel {
-  width: min(720px, 100%);
+  width: 100%;
 }
 
 .module-launcher-grid {
@@ -553,9 +553,36 @@ label {
 
 .passauth-main .workspace-header,
 .admin-shell > .workspace .workspace-header {
-  border-bottom: 1px solid #d8ddd8;
-  padding-bottom: 16px;
   margin-bottom: 0;
+  border-bottom: 0;
+  padding: 0;
+}
+
+.passauth-main .workspace-header--titlebar,
+.admin-shell > .workspace .workspace-header--titlebar {
+  align-items: center;
+  border-bottom: 1px solid #d8ddd8;
+  padding-bottom: 12px;
+  margin-bottom: 0;
+}
+
+.passauth-main .workspace-header h1,
+.admin-shell > .workspace .workspace-header h1 {
+  font-size: 22px;
+  font-weight: 650;
+  line-height: 1.18;
+}
+
+.passauth-main .workspace-header__description,
+.admin-shell > .workspace .workspace-header__description {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.passauth-main .workspace-header__actions,
+.admin-shell > .workspace .workspace-header__actions {
+  padding-top: 0;
 }
 
 .account-dashboard,
@@ -571,13 +598,14 @@ label {
 
 .account-summary-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(260px, 0.8fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 20px;
   align-items: stretch;
 }
 
 .account-card,
-.platform-switch-panel {
+.platform-switch-panel,
+.permission-debug-boundary {
   width: 100%;
 }
 
@@ -753,6 +781,11 @@ label {
   border-radius: 8px;
   background: #ffffff;
   padding: 16px;
+}
+
+.diagnostics-stack {
+  display: grid;
+  gap: 18px;
 }
 
 .system-connections-panel h2,
@@ -1191,7 +1224,7 @@ label {
 
 .account-dialog-layer {
   position: fixed;
-  z-index: 70;
+  z-index: var(--trada-z-modal);
   top: 0;
   right: 0;
   bottom: 0;
@@ -1209,7 +1242,7 @@ label {
 .account-dialog {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
-  width: min(760px, 100%);
+  width: min(840px, 100%);
   max-height: 100%;
   overflow: hidden;
   border: 1px solid #cfd8d2;
@@ -1222,12 +1255,14 @@ label {
 .account-dialog-body {
   overflow: auto;
   display: grid;
-  gap: 12px;
+  gap: 18px;
   background: #f8faf7;
-  padding: 12px;
+  padding: 18px;
 }
 
 .account-dialog-footer {
+  position: sticky;
+  bottom: 0;
   display: flex;
   justify-content: flex-end;
   gap: 10px;
@@ -1297,7 +1332,7 @@ label {
 
 .detail-section,
 .permission-grid {
-  border-bottom: 1px solid #e5e9e5;
+  border-bottom: 0;
 }
 
 .account-dialog-body > .detail-section {
@@ -1308,7 +1343,7 @@ label {
 
 .account-overview-section {
   display: grid;
-  gap: 8px;
+  gap: 14px;
 }
 
 .account-overview-list {
@@ -1330,6 +1365,11 @@ label {
 .business-permission-section {
   display: grid;
   gap: 18px;
+}
+
+.danger-section {
+  border-color: #eed0cb;
+  background: #fffaf8;
 }
 
 .permission-overview-card,
@@ -1468,6 +1508,26 @@ label {
   line-height: 1.3;
 }
 
+.permission-role-grid {
+  display: grid;
+  grid-template-columns: minmax(180px, 0.42fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: stretch;
+}
+
+.permission-role-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: #5d6963;
+  font-size: 11px;
+  font-weight: 750;
+}
+
+.permission-role-field select {
+  width: 100%;
+}
+
 .stoka-control-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1494,6 +1554,7 @@ label {
 .permission-debug-boundary {
   display: grid;
   gap: 8px;
+  width: 100%;
 }
 
 .permission-debug-picker select {
@@ -1523,7 +1584,7 @@ label {
 
 .permission-debug-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
   align-items: start;
 }
@@ -1575,12 +1636,13 @@ label {
   display: grid;
   grid-template-columns: repeat(2, minmax(160px, 1fr));
   gap: 10px;
-  margin-bottom: 12px;
+  margin-top: 4px;
+  margin-bottom: 0;
 }
 
 .status-edit-field,
 .shared-confirm-field {
-  margin-top: 10px;
+  margin-top: 0;
 }
 
 .grant-item {
@@ -1842,6 +1904,142 @@ label {
   line-height: 1.35;
 }
 
+.page-permission-editor {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid #e2e7e2;
+  border-radius: 8px;
+  background: #fbfcfb;
+}
+
+.permission-lock-note {
+  margin: 0;
+  border: 1px solid #d6e3d4;
+  border-radius: 6px;
+  background: #f4faf3;
+  color: #17613f;
+  padding: 8px 10px;
+  font-size: 12px;
+  font-weight: 750;
+  line-height: 1.35;
+}
+
+.page-permission-role-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  color: #5c6761;
+  font-size: 12px;
+}
+
+.page-permission-role-summary strong {
+  color: #17201c;
+  white-space: nowrap;
+}
+
+.page-permission-groups {
+  display: grid;
+  gap: 10px;
+}
+
+.page-permission-group {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  margin: 0;
+  border: 1px solid #e8ece8;
+  border-radius: 8px;
+  background: #ffffff;
+  padding: 10px;
+}
+
+.page-permission-group legend {
+  padding: 0 4px;
+  color: #23302a;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.page-permission-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 76px 92px 70px 58px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 34px;
+  border-top: 1px solid #f0f2ef;
+  padding-top: 7px;
+  color: #17201c;
+  font-size: 12px;
+}
+
+.page-permission-row:first-of-type {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.page-permission-main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.page-permission-main span,
+.page-permission-main small {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.page-permission-main small {
+  color: #7a8079;
+  font-size: 10px;
+}
+
+.permission-state-chip,
+.permission-result {
+  justify-self: start;
+  border-radius: 999px;
+  background: #f1f3f0;
+  color: #627069;
+  padding: 3px 7px;
+  font-size: 11px;
+  font-weight: 750;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.permission-state-chip--default,
+.permission-result--hit {
+  background: #e7f4ea;
+  color: #17613f;
+}
+
+.permission-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  color: #39453f;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.permission-toggle input {
+  margin: 0;
+}
+
+.page-permission-effective {
+  margin: 0;
+  color: #17201c;
+  font-size: 12px;
+  font-weight: 750;
+  line-height: 1.4;
+}
+
 .role-permission-list {
   display: grid;
   gap: 8px;
@@ -1871,6 +2069,60 @@ label {
   font-size: 12px;
 }
 
+.checkbox-grid--fieldset {
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+
+.permission-debug-page-permissions {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+  border-top: 1px solid #edf0ed;
+  padding-top: 10px;
+}
+
+.permission-debug-page-permissions h3 {
+  margin: 0;
+  color: #23302a;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.permission-debug-page-groups {
+  display: grid;
+  gap: 8px;
+}
+
+.permission-debug-page-group {
+  display: grid;
+  gap: 5px;
+}
+
+.permission-debug-page-group > strong {
+  color: #5d6963;
+  font-size: 11px;
+}
+
+.permission-debug-page-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  border: 1px solid #e8ece8;
+  border-radius: 6px;
+  background: #ffffff;
+  padding: 5px 7px;
+  color: #17201c;
+  font-size: 12px;
+}
+
+.permission-debug-page-item em {
+  font-style: normal;
+}
+
 .sync-message {
   margin: 10px 0 0;
   color: #50605a;
@@ -1879,6 +2131,12 @@ label {
 .error-message {
   margin: 0;
   color: #8a2c22;
+  font-weight: 700;
+}
+
+.success-message {
+  margin: 0;
+  color: #17613f;
   font-weight: 700;
 }
 
@@ -1894,7 +2152,7 @@ label {
   position: fixed;
   top: 18px;
   right: 18px;
-  z-index: 120;
+  z-index: var(--trada-z-popover);
   display: grid;
   gap: 8px;
   max-width: min(420px, calc(100vw - 32px));
@@ -1963,7 +2221,7 @@ label {
   }
 
   .mobile-header {
-    z-index: 70;
+    z-index: var(--trada-z-mobile-header, 120);
     box-shadow: 0 8px 20px rgba(27, 38, 33, 0.08);
   }
 
@@ -1998,9 +2256,12 @@ label {
     grid-template-columns: 1fr;
   }
 
-  .permission-debug-layout,
-  .permission-debug-grid {
+  .permission-debug-layout {
     grid-template-columns: 1fr;
+  }
+
+  .permission-debug-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .account-dialog-layer {
@@ -2055,9 +2316,20 @@ label {
 
   .permission-overview-grid,
   .permission-module-meta,
+  .permission-role-grid,
   .stoka-control-grid,
-  .permission-save-row {
+  .permission-save-row,
+  .permission-debug-grid {
     grid-template-columns: 1fr;
+  }
+
+  .page-permission-row {
+    grid-template-columns: 1fr;
+    align-items: start;
+  }
+
+  .page-permission-role-summary {
+    display: grid;
   }
 
   .search-field {

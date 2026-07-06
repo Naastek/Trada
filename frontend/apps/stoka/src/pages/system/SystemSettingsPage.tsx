@@ -4,6 +4,7 @@ import { ThemeMode, AppData, User } from '../../types'
 import { ThemeChoiceGroup } from '@trada/ui/shell'
 import { PermissionGate } from '@trada/ui/states'
 import { patchJson, putJson, requestJson } from '../../api/client'
+import { useConfirmDialog } from '../../hooks/useConfirmDialog'
 import { n, parameterLabel, valueText } from '../../utils/format'
 import { Button, ChoiceSelectControl, DataTable, FileInput, Message, Page, Panel, Stack, TableActions, TextAction } from '../../components/Primitives'
 import { Badge } from '../../components/Badge'
@@ -458,6 +459,7 @@ function BusinessParameterSettings({ data, reload }: { data: AppData; reload: ()
 export function BackupManagementPanels({ data, reload }: { data: AppData; reload: () => Promise<void> }) {
   const [message, setMessage] = useState('')
   const [file, setFile] = useState<File | null>(null)
+  const { confirm, confirmDialog } = useConfirmDialog()
 
   async function createBackup() {
     setMessage('')
@@ -487,8 +489,17 @@ export function BackupManagementPanels({ data, reload }: { data: AppData; reload
   }
 
   async function restoreBackup(id: string) {
-    const confirmation = window.prompt('恢复会覆盖当前业务数据。请输入“确认恢复”继续。', '')
-    if (confirmation !== '确认恢复') {
+    const confirmed = await confirm({
+      title: '确认恢复备份',
+      message: '恢复会覆盖当前业务数据，并在恢复前自动创建 pre-restore 备份。',
+      impact: [
+        '当前客户、产品、库存、计划、订单、船期和参数会被备份内容覆盖。',
+        '恢复完成后会重新计算库存覆盖结果。',
+      ],
+      requiredText: '确认恢复',
+      confirmLabel: '恢复备份',
+    })
+    if (!confirmed) {
       setMessage('已取消恢复')
       return
     }
@@ -496,7 +507,7 @@ export function BackupManagementPanels({ data, reload }: { data: AppData; reload
     try {
       await requestJson(`/api/backups/${id}/restore`, {
         method: 'POST',
-        body: JSON.stringify({ confirmation }),
+        body: JSON.stringify({ confirmation: '确认恢复' }),
       })
       await reload()
       setMessage('已从备份恢复')
@@ -538,6 +549,7 @@ export function BackupManagementPanels({ data, reload }: { data: AppData; reload
             ),
           },
         ]} />
+        {confirmDialog}
       </Stack>
     </Panel>
   )

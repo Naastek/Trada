@@ -116,11 +116,23 @@ type DocumentSide = 'pickup' | 'delivery'
 type ToastTone = 'info' | 'success' | 'error'
 type FieldHighlight = false | 'required' | 'optional'
 
+type FormDeskPagePermissionKey =
+  | 'formdesk.page.draft'
+  | 'formdesk.page.customers'
+  | 'formdesk.page.serviceCompanies'
+  | 'formdesk.page.upstreamCompanies'
+  | 'formdesk.page.products'
+  | 'formdesk.page.contracts'
+  | 'formdesk.page.warehouses'
+  | 'formdesk.page.signingPresets'
+  | 'formdesk.page.settings'
+  | 'formdesk.page.accounts'
+
 function displayDate(value: string | null | undefined, fallback = '/') {
   const normalized = value?.trim() ?? ''
   return normalized ? normalized.replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$1/$2/$3') : fallback
 }
-type NavItem = { id: ViewKey; label: string; icon: typeof FileText }
+type NavItem = { id: ViewKey; label: string; icon: typeof FileText; permissionKey: FormDeskPagePermissionKey }
 type LocationHashMode = 'push' | 'replace'
 type DataTableColumnKind =
   | 'customer'
@@ -449,7 +461,7 @@ function isSigningPresetVisibleForUser(preset: SigningPresetRecord, user: UserRe
 }
 
 function canManageSigningPreset(preset: SigningPresetRecord, user: UserRecord): boolean {
-  if (isGuestUser(user)) {
+  if (!canWriteSigningPresetsForUser(user)) {
     return false
   }
 
@@ -877,27 +889,101 @@ const settingsTableColumns: Record<MasterDataSettingsPanel, DataTableColumn[]> =
   ],
 }
 
-const settingsNavItems: Array<{ id: SettingsPanel; label: string; icon: typeof FileText }> = [
-  { id: 'customers', label: settingsPanelLabels.customers, icon: BookUser },
-  { id: 'serviceCompanies', label: settingsPanelLabels.serviceCompanies, icon: Building2 },
-  { id: 'upstreamCompanies', label: settingsPanelLabels.upstreamCompanies, icon: Database },
-  { id: 'products', label: settingsPanelLabels.products, icon: Package },
-  { id: 'contracts', label: settingsPanelLabels.contracts, icon: ScrollText },
-  { id: 'warehouses', label: settingsPanelLabels.warehouses, icon: Warehouse },
-  { id: 'signingPresets', label: settingsPanelLabels.signingPresets, icon: Signature },
+const settingsNavItems: NavItem[] = [
+  { id: 'customers', label: settingsPanelLabels.customers, icon: BookUser, permissionKey: 'formdesk.page.customers' },
+  { id: 'serviceCompanies', label: settingsPanelLabels.serviceCompanies, icon: Building2, permissionKey: 'formdesk.page.serviceCompanies' },
+  { id: 'upstreamCompanies', label: settingsPanelLabels.upstreamCompanies, icon: Database, permissionKey: 'formdesk.page.upstreamCompanies' },
+  { id: 'products', label: settingsPanelLabels.products, icon: Package, permissionKey: 'formdesk.page.products' },
+  { id: 'contracts', label: settingsPanelLabels.contracts, icon: ScrollText, permissionKey: 'formdesk.page.contracts' },
+  { id: 'warehouses', label: settingsPanelLabels.warehouses, icon: Warehouse, permissionKey: 'formdesk.page.warehouses' },
+  { id: 'signingPresets', label: settingsPanelLabels.signingPresets, icon: Signature, permissionKey: 'formdesk.page.signingPresets' },
 ]
+
+const masterDataWritePermissionKeys: Record<MasterDataSettingsPanel, string> = {
+  customers: 'formdesk.masterData.customers.write',
+  serviceCompanies: 'formdesk.masterData.serviceCompanies.write',
+  upstreamCompanies: 'formdesk.masterData.upstreamCompanies.write',
+  products: 'formdesk.masterData.products.write',
+  contracts: 'formdesk.masterData.contracts.write',
+  warehouses: 'formdesk.masterData.warehouses.write',
+}
 
 function isSettingsPanel(view: ViewKey): view is SettingsPanel {
   return view !== 'draft' && view !== 'settings' && view !== 'accounts'
 }
 
-function createNavigationItems(): NavItem[] {
-  return [
-    { id: 'draft', label: '制单台', icon: FileText },
+function formDeskEffectivePermissionKeys(user: UserRecord): string[] | null {
+  const keys = user.modulePermissions?.effectivePermissionKeys
+  return Array.isArray(keys) ? keys : null
+}
+
+function canAccessFormDeskPermission(user: UserRecord, permissionKey: string): boolean {
+  const keys = formDeskEffectivePermissionKeys(user)
+  if (!keys) return true
+
+  return keys.includes(permissionKey)
+}
+
+function viewPermissionKey(view: ViewKey): FormDeskPagePermissionKey {
+  if (view === 'draft') return 'formdesk.page.draft'
+  if (view === 'settings') return 'formdesk.page.settings'
+  if (view === 'accounts') return 'formdesk.page.accounts'
+  return `formdesk.page.${view}` as FormDeskPagePermissionKey
+}
+
+function canAccessFormDeskView(user: UserRecord, view: ViewKey): boolean {
+  return canAccessFormDeskPermission(user, viewPermissionKey(view))
+}
+
+function canWriteMasterDataPanel(user: UserRecord, resource: MasterDataSettingsPanel): boolean {
+  if (!formDeskEffectivePermissionKeys(user)) {
+    return !isGuestUser(user)
+  }
+
+  return canAccessFormDeskView(user, resource) &&
+    canAccessFormDeskPermission(user, masterDataWritePermissionKeys[resource])
+}
+
+function canManageCustomerAssignmentsForUser(user: UserRecord): boolean {
+  if (!formDeskEffectivePermissionKeys(user)) {
+    return isAdminUser(user)
+  }
+
+  return canAccessFormDeskView(user, 'customers') &&
+    canAccessFormDeskPermission(user, 'formdesk.customerAssignments.manage')
+}
+
+function canWriteSigningPresetsForUser(user: UserRecord): boolean {
+  if (!formDeskEffectivePermissionKeys(user)) {
+    return !isGuestUser(user)
+  }
+
+  return canAccessFormDeskView(user, 'signingPresets') &&
+    canAccessFormDeskPermission(user, 'formdesk.signingPresets.write')
+}
+
+function canExportSavedDataForUser(user: UserRecord): boolean {
+  if (!formDeskEffectivePermissionKeys(user)) {
+    return !isGuestUser(user)
+  }
+
+  return canAccessFormDeskView(user, 'settings') &&
+    canAccessFormDeskPermission(user, 'formdesk.settings.exportData')
+}
+
+function firstAccessibleFormDeskView(user: UserRecord): ViewKey {
+  return createNavigationItems(user)[0]?.id ?? 'draft'
+}
+
+function createNavigationItems(user: UserRecord): NavItem[] {
+  const items: NavItem[] = [
+    { id: 'draft', label: '制单台', icon: FileText, permissionKey: 'formdesk.page.draft' },
     ...settingsNavItems,
-    { id: 'settings', label: '设置', icon: Settings },
-    { id: 'accounts', label: '账号', icon: UserRound },
+    { id: 'settings', label: '设置', icon: Settings, permissionKey: 'formdesk.page.settings' },
+    { id: 'accounts', label: '账号', icon: UserRound, permissionKey: 'formdesk.page.accounts' },
   ]
+
+  return items.filter((item) => canAccessFormDeskPermission(user, item.permissionKey))
 }
 
 function viewLabel(view: ViewKey): string {
@@ -917,12 +1003,14 @@ function AccessDeniedScreen({ message }: { message: string }) {
 
 function FormDeskSidebarNav({
   activeView,
+  user,
   onNavigate,
 }: {
   activeView: ViewKey
+  user: UserRecord
   onNavigate: (view: ViewKey) => void
 }) {
-  const navItems = createNavigationItems()
+  const navItems = createNavigationItems(user)
   const mainNavItems = navItems.filter((item) => item.id !== 'accounts')
   const accountItem = navItems.find((item) => item.id === 'accounts')
   const renderItem = (item: NavItem) => {
@@ -945,8 +1033,8 @@ function FormDeskSidebarNav({
   return (
     <>
       <nav aria-label="主导航" className="nav-list sidebar-main-nav">
-        {renderItem(mainNavItems[0])}
-        <div aria-hidden="true" className="nav-separator" />
+        {mainNavItems[0] ? renderItem(mainNavItems[0]) : null}
+        {mainNavItems.length > 1 ? <div aria-hidden="true" className="nav-separator" /> : null}
         {mainNavItems.slice(1).map(renderItem)}
       </nav>
       {accountItem ? (
@@ -960,14 +1048,16 @@ function FormDeskSidebarNav({
 
 function FormDeskMobileMenu({
   activeView,
+  user,
   onLogout,
   onNavigate,
 }: {
   activeView: ViewKey
+  user: UserRecord
   onLogout: () => void
   onNavigate: (view: ViewKey) => void
 }) {
-  const navItems = createNavigationItems()
+  const navItems = createNavigationItems(user)
 
   return (
     <>
@@ -1121,7 +1211,9 @@ function DraftWorkbench({
   const arrivalOffsetDays = readArrivalOffsetDays(draft.pickupDate, draft.arrivalDate)
   const missingFields = getDraftExportMissingFields(draft)
   const attentionMissingFields = getDraftAttentionMissingFields(draft)
-  const canExport = !isReadOnly && missingFields.length === 0
+  const canExport = !isReadOnly &&
+    canAccessFormDeskPermission(bootstrap.currentUser, 'formdesk.document.exportPdf') &&
+    missingFields.length === 0
   const highlightMissing = attentionMissingFields.length > 0
   const draftInfoPanelClassName = [
     'panel draft-info-panel',
@@ -2448,8 +2540,10 @@ function SettingsWorkspace({
   const [signingUsers, setSigningUsers] = useState<UserRecord[]>(() => [bootstrap.currentUser])
   const [customerAssignments, setCustomerAssignments] = useState<CustomerAssignmentsPayload | null>(null)
   const [savingCustomerAssignmentId, setSavingCustomerAssignmentId] = useState<string | null>(null)
-  const isReadOnly = isGuestUser(bootstrap.currentUser)
-  const canManageCustomerAssignments = isAdminUser(bootstrap.currentUser) && !isReadOnly
+  const canWriteActivePanel =
+    activePanel !== 'signingPresets' && canWriteMasterDataPanel(bootstrap.currentUser, activePanel)
+  const canWriteSigningPresets = canWriteSigningPresetsForUser(bootstrap.currentUser)
+  const canManageCustomerAssignments = canManageCustomerAssignmentsForUser(bootstrap.currentUser)
   const isEditingCurrentPanel = editingRecord?.resource === activePanel
   const visibleSigningPresets = useMemo(
     () => bootstrap.signingPresets.filter((preset) => isSigningPresetVisibleForUser(preset, bootstrap.currentUser)),
@@ -2562,7 +2656,7 @@ function SettingsWorkspace({
   }
 
   function editRecord(resource: MasterDataSettingsPanel, record: MasterDataSet[MasterDataSettingsPanel][number]) {
-    if (isReadOnly) {
+    if (!canWriteMasterDataPanel(bootstrap.currentUser, resource)) {
       return
     }
 
@@ -2613,7 +2707,7 @@ function SettingsWorkspace({
   }
 
   async function saveRecord(resource: MasterDataSettingsPanel) {
-    if (isReadOnly) {
+    if (!canWriteMasterDataPanel(bootstrap.currentUser, resource)) {
       return
     }
 
@@ -2647,7 +2741,7 @@ function SettingsWorkspace({
   }
 
   async function deleteRecord(resource: MasterDataSettingsPanel, id: string, label: string) {
-    if (isReadOnly) {
+    if (!canWriteMasterDataPanel(bootstrap.currentUser, resource)) {
       return
     }
 
@@ -2903,7 +2997,7 @@ function SettingsWorkspace({
     const actionLabel = recordActionLabel(resource)
     const actionsColumn = settingsTableColumns[resource][settingsTableColumns[resource].length - 1]
 
-    if (isReadOnly) {
+    if (!canWriteMasterDataPanel(bootstrap.currentUser, resource)) {
       return <td className={tableCellClassName(actionsColumn, 'settings-actions-cell')} data-label="操作" />
     }
 
@@ -2934,7 +3028,7 @@ function SettingsWorkspace({
   }
 
   function renderInlineEditRow(resource: MasterDataSettingsPanel, id: string, label: string) {
-    if (isReadOnly) {
+    if (!canWriteMasterDataPanel(bootstrap.currentUser, resource)) {
       return null
     }
 
@@ -2980,7 +3074,7 @@ function SettingsWorkspace({
   }
 
   function editSigningPreset(record: SigningPresetRecord) {
-    if (isReadOnly) {
+    if (!canManageSigningPreset(record, bootstrap.currentUser)) {
       return
     }
 
@@ -3012,7 +3106,7 @@ function SettingsWorkspace({
   }
 
   async function saveSigningPreset() {
-    if (isReadOnly) {
+    if (!canWriteSigningPresets) {
       return
     }
 
@@ -3050,7 +3144,7 @@ function SettingsWorkspace({
   }
 
   async function setDefaultSigningPreset(preset: SigningPresetRecord) {
-    if (isReadOnly) {
+    if (!canManageSigningPreset(preset, bootstrap.currentUser)) {
       return
     }
 
@@ -3071,7 +3165,8 @@ function SettingsWorkspace({
   }
 
   async function deleteSigningPreset(id: string, name: string) {
-    if (isReadOnly) {
+    const preset = bootstrap.signingPresets.find((item) => item.id === id)
+    if (!preset || !canManageSigningPreset(preset, bootstrap.currentUser)) {
       return
     }
 
@@ -3144,7 +3239,7 @@ function SettingsWorkspace({
                       </button>
                     </>
                   ) : (
-                    <span className="muted signing-preset-item__readonly">仅管理员可调整</span>
+                    <span className="muted signing-preset-item__readonly">无维护权限</span>
                   )}
                 </div>
               </div>
@@ -3284,7 +3379,7 @@ function SettingsWorkspace({
   return (
     <Page title={settingsPanelLabels[activePanel]}>
       <div className={activePanel === 'signingPresets' ? 'settings-layout settings-layout--signing' : 'settings-layout settings-layout--single'}>
-        {activePanel !== 'signingPresets' && !isEditingCurrentPanel && !isReadOnly ? (
+        {activePanel !== 'signingPresets' && !isEditingCurrentPanel && canWriteActivePanel ? (
           <section className="panel settings-create-panel">
             <div className="panel-heading">
               <h2>新增</h2>
@@ -3330,7 +3425,7 @@ function SettingsWorkspace({
             </table>
           )}
         </section>
-        {activePanel === 'signingPresets' && !isReadOnly ? (
+        {activePanel === 'signingPresets' && canWriteSigningPresets ? (
         <section className="panel settings-form-panel settings-form-panel--signing">
           <div className="panel-heading">
             <h2>{isEditingCurrentPanel ? '编辑' : '新增'}</h2>
@@ -3527,10 +3622,10 @@ function AppSettingsWorkspace({
     ['仓库', bootstrap.masterData.warehouses.length],
     ['签章', bootstrap.signingPresets.length],
   ] as const
-  const isReadOnly = isGuestUser(bootstrap.currentUser)
+  const canExportSavedData = canExportSavedDataForUser(bootstrap.currentUser)
 
   function handleExport() {
-    if (isReadOnly) {
+    if (!canExportSavedData) {
       return
     }
 
@@ -3543,7 +3638,7 @@ function AppSettingsWorkspace({
   return (
     <Page title="设置">
       <div className="app-settings-layout">
-        {!isReadOnly ? (
+        {canExportSavedData ? (
           <section className="panel app-settings-panel">
             <div className="panel-heading">
               <div>
@@ -3821,12 +3916,29 @@ export default function App() {
 
   useEffect(() => {
     function handleHashChange() {
-      setActiveView(parseViewHash(window.location.hash) ?? 'draft')
+      const requestedView = parseViewHash(window.location.hash) ?? 'draft'
+      if (bootstrap && !canAccessFormDeskView(bootstrap.currentUser, requestedView)) {
+        const fallbackView = firstAccessibleFormDeskView(bootstrap.currentUser)
+        setActiveView(fallbackView)
+        writeActiveViewHash(fallbackView, 'replace')
+        return
+      }
+      setActiveView(requestedView)
     }
 
     window.addEventListener('hashchange', handleHashChange)
     return () => window.removeEventListener('hashchange', handleHashChange)
-  }, [])
+  }, [bootstrap])
+
+  useEffect(() => {
+    if (!bootstrap || canAccessFormDeskView(bootstrap.currentUser, activeView)) {
+      return
+    }
+
+    const fallbackView = firstAccessibleFormDeskView(bootstrap.currentUser)
+    setActiveView(fallbackView)
+    writeActiveViewHash(fallbackView, 'replace')
+  }, [activeView, bootstrap])
 
   useEffect(() => {
     if (bootstrap && typeof window.localStorage?.setItem === 'function') {
@@ -3876,6 +3988,10 @@ export default function App() {
   function handleNavigate(view: ViewKey): boolean {
     if (view === activeView) {
       return true
+    }
+
+    if (!bootstrap || !canAccessFormDeskView(bootstrap.currentUser, view)) {
+      return false
     }
 
     if (activeView === 'draft' && !confirmDraftExit()) {
@@ -3969,7 +4085,7 @@ export default function App() {
       expandLabel="展开菜单"
       mainClassName="main-area"
       appSwitchOptions={APP_SWITCH_OPTIONS}
-      nav={<FormDeskSidebarNav activeView={activeView} onNavigate={handleNavigate} />}
+      nav={<FormDeskSidebarNav activeView={activeView} user={bootstrap.currentUser} onNavigate={handleNavigate} />}
       footer={
         <>
           <div>
@@ -3989,6 +4105,7 @@ export default function App() {
         menu: (
           <FormDeskMobileMenu
             activeView={activeView}
+            user={bootstrap.currentUser}
             onLogout={() => void handleLogout()}
             onNavigate={handleMobileNavigate}
           />

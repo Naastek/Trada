@@ -1,6 +1,6 @@
 import { Router, type Response } from 'express'
 import multer from 'multer'
-import { INVENTORY_READ_ROLES, INVENTORY_WRITE_ROLES, requireAuth, requireRole } from '../auth/permissions.js'
+import { requireAuth, requirePermission } from '../auth/permissions.js'
 import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
 import { alignInventory, deleteInventory, getConsumptionRate, updateInventory, upsertInventory } from './inventoryService.js'
 import { getParameterNumber } from '../parameters/parameterService.js'
@@ -20,10 +20,10 @@ function sendXlsx(response: Response, buffer: Buffer, filename: string) {
 export function createInventoryRoutes() {
   const router = Router()
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } })
-  const readRoles = requireRole(...INVENTORY_READ_ROLES)
-  const writeRoles = requireRole(...INVENTORY_WRITE_ROLES)
+  const readInventory = requirePermission('entry.inventory.read')
+  const writeInventory = requirePermission('entry.inventory.write')
 
-  router.get('/inventories', requireAuth, readRoles, async (request, response, next) => {
+  router.get('/inventories', requireAuth, readInventory, async (request, response, next) => {
     try {
       const result = await request.pool.query(
         `select i.id,
@@ -71,7 +71,7 @@ export function createInventoryRoutes() {
       next(error)
     }
   })
-  router.get('/inventories/template', requireAuth, writeRoles, async (request, response, next) => {
+  router.get('/inventories/template', requireAuth, writeInventory, async (request, response, next) => {
     try {
       const buffer = await createInventoryTemplateWorkbook(request.pool)
       sendXlsx(response, buffer, 'stoka-inventory-template.xlsx')
@@ -79,7 +79,7 @@ export function createInventoryRoutes() {
       next(error)
     }
   })
-  router.post('/inventories/import/preview', requireAuth, writeRoles, upload.single('file'), async (request, response, next) => {
+  router.post('/inventories/import/preview', requireAuth, writeInventory, upload.single('file'), async (request, response, next) => {
     try {
       if (!request.file?.buffer) {
         response.status(400).json({ message: '请上传已填写库存数据文件' })
@@ -90,7 +90,7 @@ export function createInventoryRoutes() {
       next(error)
     }
   })
-  router.post('/inventories/import/confirm', requireAuth, writeRoles, upload.single('file'), async (request, response, next) => {
+  router.post('/inventories/import/confirm', requireAuth, writeInventory, upload.single('file'), async (request, response, next) => {
     try {
       if (!request.file?.buffer) {
         response.status(400).json({ message: '请上传已填写库存数据文件' })
@@ -101,28 +101,28 @@ export function createInventoryRoutes() {
       next(error)
     }
   })
-  router.post('/inventories', requireAuth, writeRoles, async (request, response, next) => {
+  router.post('/inventories', requireAuth, writeInventory, async (request, response, next) => {
     try {
       response.status(201).json(await withAutomaticCalculation(request, { row: await upsertInventory(request.pool, request.currentUser?.id, request.body) }))
     } catch (error) {
       next(error)
     }
   })
-  router.post('/inventories/align', requireAuth, writeRoles, async (request, response, next) => {
+  router.post('/inventories/align', requireAuth, writeInventory, async (request, response, next) => {
     try {
       response.json(await withAutomaticCalculation(request, { row: await alignInventory(request.pool, request.currentUser?.id, request.body) }))
     } catch (error) {
       next(error)
     }
   })
-  router.patch('/inventories/:id', requireAuth, writeRoles, async (request, response, next) => {
+  router.patch('/inventories/:id', requireAuth, writeInventory, async (request, response, next) => {
     try {
       response.json(await withAutomaticCalculation(request, { row: await updateInventory(request.pool, request.currentUser?.id, String(request.params.id), request.body) }))
     } catch (error) {
       next(error)
     }
   })
-  router.delete('/inventories/:id', requireAuth, writeRoles, async (request, response, next) => {
+  router.delete('/inventories/:id', requireAuth, writeInventory, async (request, response, next) => {
     try {
       response.json(await withAutomaticCalculation(request, { row: await deleteInventory(request.pool, request.currentUser?.id, String(request.params.id)) }))
     } catch (error) {

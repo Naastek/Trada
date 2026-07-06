@@ -16,7 +16,7 @@ import {
   User,
   WarehouseRow,
 } from '../types'
-import { canAccessView } from '../navigation'
+import { canAccessView, hasStokaPermission } from '../navigation'
 import { optionalRows, requestErrorMessage, rows } from '../api/client'
 
 export function useAppData({ user, activeView }: { user: User; activeView: string }) {
@@ -28,13 +28,13 @@ export function useAppData({ user, activeView }: { user: User; activeView: strin
     const requestInit = options.signal ? { signal: options.signal } : undefined
     setLoadError('')
     const readsBroadWorkbench = ['coverage_board', 'warehouse_inventory', 'full_matrix', 'sku_trend']
-      .some((viewId) => canAccessView(viewId, user.role))
+      .some((viewId) => canAccessView(viewId, user))
     const readsCustomerOperations =
-      canAccessView('demands', user.role) ||
-      canAccessView('outbound_registration', user.role) ||
-      canAccessView('customer_workbench', user.role)
-    const readsInventory = canAccessView('inventory', user.role) || readsBroadWorkbench
-    const readsShipments = canAccessView('shipments', user.role) || readsBroadWorkbench
+      canAccessView('demands', user) ||
+      canAccessView('outbound_registration', user) ||
+      canAccessView('customer_workbench', user)
+    const readsInventory = canAccessView('inventory', user) || readsBroadWorkbench
+    const readsShipments = canAccessView('shipments', user) || readsBroadWorkbench
     const [
       products,
       customers,
@@ -59,8 +59,8 @@ export function useAppData({ user, activeView }: { user: User; activeView: strin
       readsCustomerOperations ? rows<ActualPickupRow>('/api/customer-orders', requestInit) : Promise.resolve([]),
       readsInventory ? rows<InventoryRow>('/api/inventories', requestInit) : Promise.resolve([]),
       readsShipments ? rows<ShipmentRow>('/api/shipments', requestInit) : Promise.resolve([]),
-      user.role === 'admin' ? optionalRows<BackupRow>('/api/backups', requestInit) : Promise.resolve([]),
-      canAccessView('logs', user.role)
+      hasStokaPermission(user, 'system.backups.manage') ? optionalRows<BackupRow>('/api/backups', requestInit) : Promise.resolve([]),
+      canAccessView('logs', user)
         ? activeView === 'logs'
           ? rows<OperationLogRow>('/api/operation-logs', requestInit)
           : optionalRows<OperationLogRow>('/api/operation-logs', requestInit)

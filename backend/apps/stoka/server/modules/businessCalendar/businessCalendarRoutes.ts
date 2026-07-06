@@ -1,11 +1,11 @@
 import { Router } from 'express'
-import { requireAuth, requireRole } from '../auth/permissions.js'
+import { requireAuth, requirePermission } from '../auth/permissions.js'
 import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
 import { listBusinessCalendarDays, upsertBusinessCalendarDay } from './businessCalendarService.js'
 
 export function createBusinessCalendarRoutes() {
   const router = Router()
-  const manage = [requireAuth, requireRole('admin', 'planner')]
+  const manage = [requireAuth, requirePermission('system.business_calendar.manage')]
 
   router.get('/business-calendar', requireAuth, async (request, response, next) => {
     try {

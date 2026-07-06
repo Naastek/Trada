@@ -227,7 +227,8 @@ function MyAccountDashboard({
       className="account-dashboard"
       title="我的账号"
       eyebrow="PassAuth"
-      description="查看账号状态、平台开通情况和密码修改入口。"
+      description="查看账号状态、模块访问和安全设置。"
+      showTitle
       action={account.isPlatformAdmin ? (
         <Button icon={<Users aria-hidden="true" size={16} />} variant="primary" onClick={onOpenPermissions}>
           <span>管理所有账号</span>
@@ -263,10 +264,10 @@ function MyAccountDashboard({
         </section>
 
         <ModuleAccessCard account={account} />
-      </div>
 
-      <ChangeOwnPasswordPanel onPasswordChanged={onPasswordChanged} />
-      <ThemePanel themeMode={themeMode} onThemeModeChange={onThemeModeChange} />
+        <ChangeOwnPasswordPanel onPasswordChanged={onPasswordChanged} />
+        <ThemePanel themeMode={themeMode} onThemeModeChange={onThemeModeChange} />
+      </div>
     </Page>
   )
 }

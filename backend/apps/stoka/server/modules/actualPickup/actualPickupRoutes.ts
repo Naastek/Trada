@@ -1,7 +1,7 @@
 import { Router, type Response } from 'express'
 import multer from 'multer'
 import { badRequest } from '../../shared/errors.js'
-import { CUSTOMER_OPERATION_ROLES, assertCanAccessCustomer, getCustomerScope, requireAuth, requireRole } from '../auth/permissions.js'
+import { assertCanAccessCustomer, getCustomerScope, requireAuth, requirePermission } from '../auth/permissions.js'
 import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
 import {
   createCustomerOrder,
@@ -56,10 +56,10 @@ async function assertCurrentOrderCustomerScope(request: Parameters<typeof withAu
 export function createActualPickupRoutes() {
   const router = Router()
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } })
-  const customerOperation = requireRole(...CUSTOMER_OPERATION_ROLES)
-  const manage = [requireAuth, customerOperation]
+  const readOrders = requirePermission('entry.outbound_registration.read')
+  const writeOrders = [requireAuth, requirePermission('entry.outbound_registration.write')]
 
-  router.get('/customer-orders', requireAuth, customerOperation, async (request, response, next) => {
+  router.get('/customer-orders', requireAuth, readOrders, async (request, response, next) => {
     try {
       response.json({ rows: await listActualPickups(request.pool, await scopedFilters(request)) })
     } catch (error) {
@@ -67,7 +67,7 @@ export function createActualPickupRoutes() {
     }
   })
 
-  router.post('/customer-orders/feasibility', requireAuth, customerOperation, async (request, response, next) => {
+  router.post('/customer-orders/feasibility', requireAuth, readOrders, async (request, response, next) => {
     try {
       await assertCanAccessCustomer(request.pool, request.currentUser, String(request.body?.customerId ?? ''))
       response.json(await getActualPickupFeasibility(request.pool, request.body ?? {}))
@@ -76,7 +76,7 @@ export function createActualPickupRoutes() {
     }
   })
 
-  router.get('/customer-orders/template', ...manage, async (request, response, next) => {
+  router.get('/customer-orders/template', ...writeOrders, async (request, response, next) => {
     try {
       const customerId = queryCustomerId(request.query.customerId)
       await assertCanAccessCustomer(request.pool, request.currentUser, customerId)
@@ -87,7 +87,7 @@ export function createActualPickupRoutes() {
     }
   })
 
-  router.post('/customer-orders/import/preview', ...manage, upload.single('file'), async (request, response, next) => {
+  router.post('/customer-orders/import/preview', ...writeOrders, upload.single('file'), async (request, response, next) => {
     try {
       if (!request.file?.buffer) {
         response.status(400).json({ message: '请上传已填写客户订单数据文件' })
@@ -101,7 +101,7 @@ export function createActualPickupRoutes() {
     }
   })
 
-  router.post('/customer-orders/import/confirm', ...manage, upload.single('file'), async (request, response, next) => {
+  router.post('/customer-orders/import/confirm', ...writeOrders, upload.single('file'), async (request, response, next) => {
     try {
       if (!request.file?.buffer) {
         response.status(400).json({ message: '请上传已填写客户订单数据文件' })
@@ -115,7 +115,7 @@ export function createActualPickupRoutes() {
     }
   })
 
-  router.post('/customer-orders', ...manage, async (request, response, next) => {
+  router.post('/customer-orders', ...writeOrders, async (request, response, next) => {
     try {
       await assertCanAccessCustomer(request.pool, request.currentUser, String(request.body?.customerId ?? ''))
       response.status(201).json(await withAutomaticCalculation(request, {
@@ -126,7 +126,7 @@ export function createActualPickupRoutes() {
     }
   })
 
-  router.patch('/customer-orders/:id', ...manage, async (request, response, next) => {
+  router.patch('/customer-orders/:id', ...writeOrders, async (request, response, next) => {
     try {
       await assertCurrentOrderCustomerScope(request, String(request.params.id))
       if (request.body?.customerId) {
@@ -140,7 +140,7 @@ export function createActualPickupRoutes() {
     }
   })
 
-  router.post('/customer-orders/bulk-delete', ...manage, async (request, response, next) => {
+  router.post('/customer-orders/bulk-delete', ...writeOrders, async (request, response, next) => {
     try {
       const ids = Array.isArray(request.body?.ids)
         ? request.body.ids.map((id: unknown) => String(id ?? '').trim()).filter(Boolean)
@@ -155,7 +155,7 @@ export function createActualPickupRoutes() {
     }
   })
 
-  router.delete('/customer-orders/:id', ...manage, async (request, response, next) => {
+  router.delete('/customer-orders/:id', ...writeOrders, async (request, response, next) => {
     try {
       await assertCurrentOrderCustomerScope(request, String(request.params.id))
       response.json(await withAutomaticCalculation(request, {
