@@ -482,7 +482,7 @@ export function CoverageBoardPage({
             />
           ) : <EmptyState title="当前没有待补缺口" />}
         </Panel>
-        <Panel title="周期摘要" hint="按周期汇总需求、覆盖、缺口和预警；逐 SKU 横向扫描请切到矩阵">
+        <Panel title="周期摘要" titleHint="按周期汇总需求、覆盖、缺口和预警；逐 SKU 横向扫描请切到矩阵">
           <div className="coverage-controls">
             <SegmentedControl
               label="周期模式"

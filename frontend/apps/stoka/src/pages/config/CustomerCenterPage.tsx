@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Check, Edit3, GripVertical, Plus, Search, Trash2 } from 'lucide-react'
+import { useEffect, useId, useMemo, useState } from 'react'
+import { Check, Edit3, GripVertical, Info, Plus, Search, Trash2 } from 'lucide-react'
 import { AppData, Customer, Product } from '../../types'
 import { deleteJson, patchJson, postJson, putJson } from '../../api/client'
 import { activeProducts, warehouseName } from '../../utils/format'
@@ -65,6 +65,8 @@ function productFallback(productId: string): Product {
 function customerInitial(name: string) {
   return Array.from(name.trim())[0] ?? '客'
 }
+
+const supplyPriorityHelp = '客户计划选择这个产品时，系统先使用主要产品库存；主要产品不足时，才按下面顺序使用备选产品库存。'
 
 export function CustomerCenterPage({ data, reload, title = '客户中心' }: { data: AppData; reload: () => Promise<void>; title?: string }) {
   const blankCustomer: CustomerForm = { id: '', customerName: '' }
@@ -304,12 +306,12 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
     return (
       <fieldset className="substitution-card" key={draft.productId} aria-label={`${product.product_name} 供应优先级`}>
         <legend>
-          <span>主要产品：{product.product_name}</span>
+          <span className="substitution-card__title">
+            <span>主要产品：{product.product_name}</span>
+            <SupplyPriorityHelp />
+          </span>
           <small>{product.product_family}</small>
         </legend>
-        <p className="substitution-card__hint">
-          客户计划选择这个产品时，系统先使用主要产品库存；主要产品不足时，才按下面顺序使用备选产品库存。
-        </p>
         <div className="substitution-candidates">
           {candidates.length ? candidates.map((candidate) => (
             <label className="substitution-candidate" key={candidate.id}>
@@ -356,7 +358,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
                 <span>{substitute.product_name}</span>
               </div>
             )
-          }) : <span className="muted">未指定备选产品；主要产品库存不足时不会使用其他产品库存</span>}
+          }) : <span className="muted">未指定备选产品</span>}
         </div>
       </fieldset>
     )
@@ -391,7 +393,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
         </Modal>
         {confirmDialog}
         <div className="customer-center-layout">
-          <Panel title="客户" hint="选择客户后维护该客户正在供应的主要产品、备选产品顺序和分摊模板">
+          <Panel title="客户" titleHint="选择客户后维护该客户正在供应的主要产品、备选产品顺序和分摊模板">
             <div className="customer-selector-stack">
               <label className="customer-search-field">
                 <Search size={15} aria-hidden="true" />
@@ -437,20 +439,20 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
             </div>
           </Panel>
           <div className="customer-center-detail">
-            <Panel title={selectedCustomer ? `${selectedCustomer.customer_name} 供应产品` : '供应产品'} hint="勾选当前客户正在供应、可录入计划的主要产品；备选产品不需要加入这里，只要同类即可在下面选择">
+            <Panel title={selectedCustomer ? `${selectedCustomer.customer_name} 供应产品` : '供应产品'} titleHint="勾选当前客户正在供应、可录入计划的主要产品；备选产品不需要加入这里，只要同类即可在下面选择">
               {renderProductPool(acceptedDrafts, setAcceptedDrafts)}
               <FormActions inline>
                 <Button disabled={!selectedCustomerId} icon={<Check size={15} />} onClick={() => void saveAcceptedProducts()}>保存供应产品</Button>
               </FormActions>
             </Panel>
-            <Panel title="供应优先级" hint="每个主要产品单独配置备选产品；第 1 顺位固定为主要产品，主要产品不足时才按后续顺位使用备选产品库存">
+            <Panel title="供应优先级" titleHint="每个主要产品单独配置备选产品；第 1 顺位固定为主要产品，主要产品不足时才按后续顺位使用备选产品库存">
               <div className="substitution-card-grid">
                 {acceptedDrafts.length
                   ? acceptedDrafts.map((draft) => renderSupplyPriorityCard(draft))
                   : <div className="empty-cell">请先选择正在供应产品</div>}
               </div>
             </Panel>
-            <Panel title={selectedCustomer ? `${selectedCustomer.customer_name} 分摊模板` : '分摊模板'} hint="模板在客户计划页的管理弹窗维护；这里仅展示当前客户可用模板">
+            <Panel title={selectedCustomer ? `${selectedCustomer.customer_name} 分摊模板` : '分摊模板'} titleHint="模板在客户计划页的管理弹窗维护；这里仅展示当前客户可用模板">
               <DataTable
                 rows={selectedTemplates as unknown as Record<string, unknown>[]}
                 empty="当前客户暂无分摊模板"
@@ -468,5 +470,36 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
         </div>
       </Stack>
     </Page>
+  )
+}
+
+function SupplyPriorityHelp() {
+  const [open, setOpen] = useState(false)
+  const tooltipId = useId()
+  return (
+    <span
+      className="substitution-card__help-wrap"
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => setOpen(false)}
+    >
+      <button
+        aria-controls={open ? tooltipId : undefined}
+        aria-describedby={open ? tooltipId : undefined}
+        aria-expanded={open}
+        aria-label={supplyPriorityHelp}
+        className="substitution-card__help"
+        type="button"
+        onBlur={() => setOpen(false)}
+        onClick={() => setOpen(true)}
+        onFocus={() => setOpen(true)}
+      >
+        <Info aria-hidden="true" size={13} />
+      </button>
+      {open ? (
+        <span className="substitution-card__tooltip" id={tooltipId} role="tooltip">
+          {supplyPriorityHelp}
+        </span>
+      ) : null}
+    </span>
   )
 }

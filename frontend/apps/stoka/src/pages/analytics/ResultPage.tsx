@@ -578,7 +578,8 @@ export function ResultPage({
         {hasWorklistRows ? (
           <Panel
             title="补货优先级"
-            hint={urgent ? `${urgent.customerName} / ${urgent.productName} ${displayDate(urgent.demandDate)} 前入仓 · 点行查看原因` : '点行查看原因'}
+            titleHint="点行查看原因"
+            hint={urgent ? `${urgent.customerName} / ${urgent.productName} ${displayDate(urgent.demandDate)} 前入仓` : undefined}
             actions={(
               <PageActions>
                 <Field

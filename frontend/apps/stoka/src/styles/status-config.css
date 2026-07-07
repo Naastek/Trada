@@ -651,10 +651,56 @@ code {
   font-weight: 700;
 }
 
-.substitution-card__hint {
-  margin: 0;
+.substitution-card__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.substitution-card__help-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
+
+.substitution-card__help {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: help;
+}
+
+.substitution-card__help:hover,
+.substitution-card__help:focus-visible {
+  background: var(--color-surface-subtle);
+  color: var(--color-brand);
+  outline: none;
+}
+
+.substitution-card__tooltip {
+  position: absolute;
+  z-index: var(--trada-z-tooltip, 2147483000);
+  top: calc(100% + 6px);
+  left: 0;
+  width: max-content;
+  max-width: min(360px, calc(100vw - 32px));
+  padding: 8px 10px;
+  border: 1px solid var(--color-border-medium);
+  border-radius: 6px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-panel);
   color: var(--color-text-secondary);
   font-size: 12px;
+  font-weight: 500;
   line-height: 1.45;
 }
 

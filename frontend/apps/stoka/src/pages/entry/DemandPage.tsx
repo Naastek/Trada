@@ -592,7 +592,7 @@ export function DemandPage({
         <Modal className="plan-entry-modal" title="新增计划" open={showPlanModal} onClose={() => setShowPlanModal(false)}>
           <div className="plan-entry-layout plan-entry-layout--modal">
             <div className="plan-entry-form-pane">
-              <Panel title="计划信息" hint="每次录入一个客户的一个 SKU；选择分摊模板后会按整箱折算箱数，吨数跟随箱数调整">
+              <Panel title="计划信息" titleHint="每次录入一个客户的一个 SKU；选择分摊模板后会按整箱折算箱数，吨数跟随箱数调整">
                 <FormGrid onSubmit={(event) => void submit(event)}>
                   <SelectField
                     label="需求首选 SKU"
@@ -646,7 +646,7 @@ export function DemandPage({
               </Panel>
             </div>
             <div className="plan-entry-side-pane">
-              <Panel title="大仓拆分" hint="客户计划直接拆到港口大仓；保存后会显示每个大仓放大量和总放大量">
+              <Panel title="大仓拆分" titleHint="客户计划直接拆到港口大仓；保存后会显示每个大仓放大量和总放大量">
                 <DataTable
                   rows={splits as unknown as Record<string, unknown>[]}
                   columns={[
@@ -674,7 +674,7 @@ export function DemandPage({
           {editingPlan ? (
             <div className="plan-entry-layout plan-entry-layout--modal">
               <div className="plan-entry-form-pane">
-                <Panel title="计划信息" hint="编辑已保存计划会同步刷新远期库存预警">
+                <Panel title="计划信息" titleHint="编辑已保存计划会同步刷新远期库存预警">
                   <FormGrid onSubmit={(event) => {
                     event.preventDefault()
                     void saveEditingPlan()
@@ -702,7 +702,7 @@ export function DemandPage({
                 </Panel>
               </div>
               <div className="plan-entry-side-pane">
-                <Panel title="大仓拆分" hint="按港口大仓维护拆分吨数">
+                <Panel title="大仓拆分" titleHint="按港口大仓维护拆分吨数">
                   <DataTable
                     rows={editingPlan.splits as unknown as Record<string, unknown>[]}
                     columns={[
@@ -760,7 +760,7 @@ export function DemandPage({
           )}
         />
         {forecastWarnings.length > 0 ? (
-          <Panel title="远期库存预警" hint="保存计划后若触发远期缺口，直接在页面内给出处理建议">
+          <Panel title="远期库存预警" titleHint="保存计划后若触发远期缺口，直接在页面内给出处理建议">
             <Stack compact>
               <div className="inline-banner inline-banner--warning">
                 <span className="inline-banner__icon" aria-hidden="true"><AlertTriangle size={17} /></span>
@@ -790,7 +790,7 @@ export function DemandPage({
           {renderPlanTable(currentPlanRows, '当前客户暂无有效计划')}
         </Panel>
         {expiredPlanRows.length > 0 ? (
-          <CollapsiblePanel title={`历史计划（${expiredPlanRows.length}）`} hint="已过期计划默认折叠，保留为历史对比">
+          <CollapsiblePanel title={`历史计划（${expiredPlanRows.length}）`} titleHint="已过期计划默认折叠，保留为历史对比">
             {renderPlanTable(expiredPlanRows, '当前客户暂无历史计划')}
           </CollapsiblePanel>
         ) : null}

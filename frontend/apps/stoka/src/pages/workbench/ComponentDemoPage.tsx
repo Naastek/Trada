@@ -23,7 +23,7 @@ export function ComponentDemoPage() {
   return (
     <Page title="Stoka 组件样例" description="内部组件检查页，用于快速查看控件、覆盖状态、视角切换和趋势组件。">
       <Stack>
-        <Panel title="按钮与动作" hint="页面统一使用 Button / IconButton / TextAction，不手写按钮 class">
+        <Panel title="按钮与动作" titleHint="页面统一使用 Button / IconButton / TextAction，不手写按钮 class">
           <Stack compact>
             <PageActions>
               <Button icon={<Plus size={15} />} variant="primary">主操作</Button>
@@ -41,7 +41,7 @@ export function ComponentDemoPage() {
             </PageActions>
           </Stack>
         </Panel>
-        <Panel title="表单脚手架" hint="FormGrid + FormSummary + FormActions 组合录入区">
+        <Panel title="表单脚手架" titleHint="FormGrid + FormSummary + FormActions 组合录入区">
           <FormGrid onSubmit={(event) => event.preventDefault()}>
             <Field label="示例字段" value="" onChange={() => undefined} placeholder="只读样例" disabled />
             <Field label="数量吨" type="number" value="" onChange={() => undefined} disabled />
@@ -55,7 +55,7 @@ export function ComponentDemoPage() {
             </FormActions>
           </FormGrid>
         </Panel>
-        <Panel title="标签与拆分明细" hint="ChipList / Chip 用于大仓拆分、模板比例等短标签组">
+        <Panel title="标签与拆分明细" titleHint="ChipList / Chip 用于大仓拆分、模板比例等短标签组">
           <ChipList>
             <Chip>上海仓 +3.000</Chip>
             <Chip>广州仓 +2.000</Chip>

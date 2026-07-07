@@ -479,7 +479,8 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
         <div id="inventory-table-panel">
           <Panel
             title="所有仓库 / 产品库存"
-            hint={canEdit ? '库存以系统固定模板整体上传；缺行或空数量会报错，填 0 表示清零' : '当前账号仅可查看库存，不能修改'}
+            titleHint={canEdit ? '库存以系统固定模板整体上传；缺行或空数量会报错，填 0 表示清零' : undefined}
+            hint={canEdit ? undefined : '当前账号仅可查看库存，不能修改'}
             actions={(
               <PageActions>
                 {canEdit ? (

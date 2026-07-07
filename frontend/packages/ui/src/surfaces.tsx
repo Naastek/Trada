@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import type { ReactNode } from 'react'
-import { ChevronDown, ChevronRight, X } from 'lucide-react'
+import { ChevronDown, ChevronRight, Info, X } from 'lucide-react'
 import { MotionSurface } from './motion'
 
 function classNames(values: Array<string | false | null | undefined>) {
@@ -61,11 +61,13 @@ export interface PageProps {
 
 export function Panel({
   title,
+  titleHint,
   hint,
   actions,
   children,
 }: {
   title: string
+  titleHint?: string
   hint?: ReactNode
   actions?: ReactNode
   children: ReactNode
@@ -73,7 +75,7 @@ export function Panel({
   return (
     <section className="panel">
       <div className="panel-heading">
-        <h2>{title}</h2>
+        <PanelTitle title={title} titleHint={titleHint} />
         <div className="panel-tools">
           {hint ? <span className="muted">{hint}</span> : null}
           {actions}
@@ -86,12 +88,14 @@ export function Panel({
 
 export function CollapsiblePanel({
   title,
+  titleHint,
   hint,
   children,
   defaultOpen = false,
   actions,
 }: {
   title: string
+  titleHint?: string
   hint?: ReactNode
   children: ReactNode
   defaultOpen?: boolean
@@ -101,10 +105,13 @@ export function CollapsiblePanel({
   return (
     <section className="panel collapsible-panel">
       <div className="panel-heading">
-        <button className="collapse-title" type="button" onClick={() => setOpen((value) => !value)}>
-          {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-          <span>{title}</span>
-        </button>
+        <div className="panel-title-row">
+          <button className="collapse-title" type="button" onClick={() => setOpen((value) => !value)}>
+            {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+            <span>{title}</span>
+          </button>
+          <PanelTitleHelp titleHint={titleHint} />
+        </div>
         <div className="panel-tools">
           {hint ? <span className="muted">{hint}</span> : null}
           {actions}
@@ -112,6 +119,47 @@ export function CollapsiblePanel({
       </div>
       {open ? children : null}
     </section>
+  )
+}
+
+function PanelTitle({ title, titleHint }: { title: string; titleHint?: string }) {
+  return (
+    <div className="panel-title-row">
+      <h2>{title}</h2>
+      <PanelTitleHelp titleHint={titleHint} />
+    </div>
+  )
+}
+
+function PanelTitleHelp({ titleHint }: { titleHint?: string }) {
+  const [open, setOpen] = useState(false)
+  const tooltipId = useId()
+  if (!titleHint) return null
+  return (
+    <span
+      className="panel-title-help-wrap"
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => setOpen(false)}
+    >
+      <button
+        aria-controls={open ? tooltipId : undefined}
+        aria-describedby={open ? tooltipId : undefined}
+        aria-expanded={open}
+        aria-label={titleHint}
+        className="panel-title-help"
+        type="button"
+        onBlur={() => setOpen(false)}
+        onClick={() => setOpen(true)}
+        onFocus={() => setOpen(true)}
+      >
+        <Info aria-hidden="true" size={14} />
+      </button>
+      {open ? (
+        <span className="panel-title-tooltip" id={tooltipId} role="tooltip">
+          {titleHint}
+        </span>
+      ) : null}
+    </span>
   )
 }
 

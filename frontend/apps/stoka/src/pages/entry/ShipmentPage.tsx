@@ -1288,7 +1288,7 @@ export function ShipmentPage({
           />
         </Panel>
         {historyShipmentRows.length > 0 ? (
-          <CollapsiblePanel title={`历史船期（${historyShipmentRows.length}）`} hint="已到仓并确认通知库存的船期默认折叠">
+          <CollapsiblePanel title={`历史船期（${historyShipmentRows.length}）`} titleHint="已到仓并确认通知库存的船期默认折叠">
             <DataTable
               rows={historyShipmentRows as unknown as Record<string, unknown>[]}
               rowClassName={() => 'data-row--muted'}

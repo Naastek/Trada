@@ -134,9 +134,10 @@ describe('CustomerCenterPage', () => {
     expect(within(activeCustomer).queryByText('CUST-001')).not.toBeInTheDocument()
 
     await user.type(screen.getByRole('searchbox', { name: '搜索客户' }), '正新')
-    expect(screen.queryByRole('button', { name: /塔斯汀/ })).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: /正新鸡排 1 SKU/ }))
-    expect(screen.getByRole('button', { name: /正新鸡排 1 SKU/ }).closest('.customer-list-row')).toHaveClass('customer-list-row--active')
+    const customerList = screen.getByRole('list', { name: '客户列表' })
+    expect(within(customerList).queryByRole('button', { name: /塔斯汀/ })).not.toBeInTheDocument()
+    await user.click(within(customerList).getByRole('button', { name: /正新鸡排 1 SKU/ }))
+    expect(within(customerList).getByRole('button', { name: /正新鸡排 1 SKU/ }).closest('.customer-list-row')).toHaveClass('customer-list-row--active')
     expect(screen.queryByText('CUST-002')).not.toBeInTheDocument()
   })
 
@@ -158,6 +159,34 @@ describe('CustomerCenterPage', () => {
         { productId: 'SKU-002', substituteProductIds: [] },
       ],
     })))
+  })
+
+  it('keeps customer-center instructional copy in title tooltips instead of visible panel text', async () => {
+    const user = userEvent.setup()
+    render(<CustomerCenterPage data={customerCenterData} reload={vi.fn(async () => undefined)} />)
+
+    const customerHelp = '选择客户后维护该客户正在供应的主要产品、备选产品顺序和分摊模板'
+    const supplyHelp = '勾选当前客户正在供应、可录入计划的主要产品；备选产品不需要加入这里，只要同类即可在下面选择'
+    const substitutionHelp = '每个主要产品单独配置备选产品；第 1 顺位固定为主要产品，主要产品不足时才按后续顺位使用备选产品库存'
+    const templateHelp = '模板在客户计划页的管理弹窗维护；这里仅展示当前客户可用模板'
+    const productHelp = '客户计划选择这个产品时，系统先使用主要产品库存；主要产品不足时，才按下面顺序使用备选产品库存。'
+
+    for (const text of [customerHelp, supplyHelp, substitutionHelp, templateHelp, productHelp]) {
+      expect(screen.queryByText(text)).not.toBeInTheDocument()
+    }
+
+    for (const text of [customerHelp, supplyHelp, substitutionHelp, templateHelp, productHelp]) {
+      expect(screen.getByRole('button', { name: text })).toBeInTheDocument()
+    }
+
+    const supplyHelpButton = screen.getByRole('button', { name: supplyHelp })
+    await user.click(supplyHelpButton)
+    expect(screen.getByRole('tooltip')).toHaveTextContent(supplyHelp)
+    fireEvent.blur(supplyHelpButton)
+    await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument())
+
+    await user.click(screen.getByRole('button', { name: productHelp }))
+    expect(screen.getByRole('tooltip')).toHaveTextContent(productHelp)
   })
 
   it('saves same-family backup products in dragged supply priority order without adding them as current supply products', async () => {

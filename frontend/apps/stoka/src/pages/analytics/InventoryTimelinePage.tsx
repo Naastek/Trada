@@ -527,7 +527,7 @@ export function InventoryTimelinePage({
             { label: '期末库存', value: `${ton(trendSummary.endingBalance)} 吨`, formula: '期末库存 = 查询窗口最后一天的预测库存余量。', tone: trendSummary.endingBalance < 0 ? 'danger' : 'ok', onClick: () => selectTrendPoint((trend?.points.length ?? 0) > 0 ? (trend?.points.length ?? 1) - 1 : null) },
           ]}
         />
-        <Panel title="筛选条件" hint="调整筛选后自动刷新走势">
+        <Panel title="筛选条件" titleHint="调整筛选后自动刷新走势">
           <FilterGrid variant="default">
             <SelectField
               label="客户"

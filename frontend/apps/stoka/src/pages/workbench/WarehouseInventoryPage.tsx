@@ -222,7 +222,7 @@ export function WarehouseInventoryPage({
           <FormSummary>当前显示 {pools.length} 个产品池 / {rows.length} 条 SKU 明细</FormSummary>
         </div>
         <div id="warehouse-pool-risk-panel">
-        <Panel title="仓库产品池风险" hint="点行查看处理建议和客户需求；备选覆盖 SKU 来自客户正在供应的主要产品和已指定的同类备选产品">
+        <Panel title="仓库产品池风险" titleHint="点行查看处理建议和客户需求；备选覆盖 SKU 来自客户正在供应的主要产品和已指定的同类备选产品">
           <DataTable
             rows={pools as unknown as Record<string, unknown>[]}
             empty={loading ? '读取中' : '当前筛选下暂无缺口产品池'}
@@ -291,7 +291,7 @@ export function WarehouseInventoryPage({
           </Panel>
           </div>
         ) : null}
-        <Panel title="SKU 明细追溯" hint="库存、船期安排和分配仍按具体 SKU 记录；这里用于追溯产品池内每个 SKU 的库存和客户需求">
+        <Panel title="SKU 明细追溯" titleHint="库存、船期安排和分配仍按具体 SKU 记录；这里用于追溯产品池内每个 SKU 的库存和客户需求">
           <DataTable
             rows={rows as unknown as Record<string, unknown>[]}
             empty={loading ? '读取中' : '当前筛选下暂无 SKU 明细'}
@@ -346,7 +346,7 @@ export function WarehouseInventoryPage({
             ]}
           />
         </Panel>
-        <Panel title="查询条件" hint={overview ? `预测窗口：${displayDate(overview.today)} 至 ${displayDate(overview.horizonEnd)}` : '按仓库和 SKU 查看当前库存、远期缺口和客户供应范围'}>
+        <Panel title="查询条件" titleHint="按仓库和 SKU 查看当前库存、远期缺口和客户供应范围" hint={overview ? `预测窗口：${displayDate(overview.today)} 至 ${displayDate(overview.horizonEnd)}` : undefined}>
           <FilterGrid variant="compact">
             <Field label="起始日期" type="date" value={today} onChange={setToday} />
             <SelectField
