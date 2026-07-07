@@ -262,6 +262,28 @@ describe('createApp', () => {
     await request(app).get('/api/bootstrap').set('Cookie', 'passauth_test=denied-session').expect(403)
   })
 
+  it('recovers browser document navigation to protected FormDesk APIs through login', async () => {
+    const app = createApp(repository, {
+      platformAuthMode: 'required',
+      platformSessionCookieName: 'passauth_test',
+      verifyPlatformAccess: async () => {
+        throw Object.assign(new Error('missing session'), { status: 401 })
+      },
+    })
+
+    const browserResponse = await request(app)
+      .get('/api/bootstrap')
+      .set('Accept', 'text/html,application/xhtml+xml')
+      .expect(302)
+
+    expect(browserResponse.headers.location).toBe('/trada/login?next=%2Ftrada%2Fformdesk%2F')
+
+    await request(app)
+      .get('/api/bootstrap')
+      .set('Accept', 'application/json')
+      .expect(401, { message: '请先登录 PassAuth' })
+  })
+
   it('required platform auth mode allows an enabled grant with a local FormDesk profile', async () => {
     setFormDeskAuthUserId(adminUsername, 'auth-user-junyu')
     const app = createApp(repository, {

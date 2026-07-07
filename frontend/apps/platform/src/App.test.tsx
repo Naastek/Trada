@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TRADA_LOGIN_PATH, TRADA_PUBLIC_ROOT_PATH } from '@trada/shared/runtimeTopology'
 
 import { App } from './App'
+import { ChangeOwnPasswordPanel } from './components/ChangeOwnPasswordPanel'
 import { safeNextPath } from './routes/loginNextPath'
 
 const appStyles = readFileSync(resolve(__dirname, 'styles.css'), 'utf8')
@@ -2319,6 +2320,18 @@ describe('PassAuth UI', () => {
     }
   })
 
+  it('includes username context in PassAuth password-change forms for browser password managers', () => {
+    expect(appSource.match(/username=\{account\.username\}/g)).toHaveLength(2)
+
+    const { container } = render(<ChangeOwnPasswordPanel username="juny" />)
+    expect(container.querySelector('input[autocomplete="username"][name="username"][readonly]')).toHaveValue('juny')
+    expect(screen.getByLabelText('当前密码')).toHaveAttribute('id', 'own-current-password')
+    expect(screen.getByLabelText('当前密码')).toHaveAttribute('name', 'currentPassword')
+    expect(screen.getByLabelText('新密码')).toHaveAttribute('id', 'own-new-password')
+    expect(screen.getByLabelText('新密码')).toHaveAttribute('name', 'newPassword')
+    expect(screen.getByRole('button', { name: '修改密码' })).toHaveClass('secondary-button')
+  })
+
   it('does not hand-code shared button classes in Platform page components', () => {
     const platformControlSources = [
       ['App.tsx', appSource],
@@ -2379,8 +2392,15 @@ describe('PassAuth UI', () => {
     expect(appStyles).not.toMatch(
       /\.passauth-main \.workspace-header,\s*\.admin-shell > \.workspace \.workspace-header\s*\{[^}]*padding-bottom:\s*16px/s,
     )
-    expect(appStyles).toMatch(/\.account-summary-grid\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/s)
+    expect(appStyles).toMatch(
+      /\.account-summary-grid\s*\{[^}]*grid-template-columns:\s*repeat\(auto-fit,\s*minmax\(min\(100%,\s*380px\),\s*1fr\)\)/s,
+    )
     expect(appStyles).not.toMatch(/\.password-panel\s*\{[^}]*width:\s*min\(720px,\s*100%\)/s)
+    expect(appStyles).toMatch(/\.password-panel\s*\{[^}]*container-type:\s*inline-size/s)
+    expect(appStyles).toMatch(
+      /@container\s*\(max-width:\s*480px\)\s*\{[^}]*\.inline-form-grid\s*\{[^}]*grid-template-columns:\s*1fr/s,
+    )
+    expect(appStyles).toMatch(/\.inline-form-grid \.secondary-button\s*\{[^}]*justify-self:\s*stretch/s)
     expect(appStyles).toMatch(/\.permission-debug-boundary\s*\{[^}]*width:\s*100%/s)
     expect(appStyles).toMatch(/\.permission-debug-grid\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/s)
   })

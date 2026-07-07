@@ -5,7 +5,8 @@ import { dirname, extname } from 'node:path'
 import express from 'express'
 import multer from 'multer'
 
-import { TRADA_INTERNAL_PLATFORM_PATH } from '@trada/shared/runtimeTopology'
+import { isBrowserHtmlNavigationRequest } from '@trada/shared/httpNavigation'
+import { TRADA_INTERNAL_PLATFORM_PATH, tradaAuthRecoveryPath } from '@trada/shared/runtimeTopology'
 
 import { attachActor, requireActor, type AuthOptions, type AuthenticatedRequest } from './auth.js'
 import { createPdfConverter, isPdfFile, isWordFile, type PdfConverter } from './documentConverter.js'
@@ -179,6 +180,15 @@ function requestHasMatchingEtag(request: express.Request, etag: string) {
     .split(',')
     .map((value) => value.trim())
     .some((value) => value === '*' || value === etag)
+}
+
+function shouldRecoverBrowserAuthNavigation(request: express.Request, status: number) {
+  return (status === 401 || status === 403) && isBrowserHtmlNavigationRequest({
+    method: request.method,
+    accept: request.get('accept'),
+    secFetchDest: request.get('sec-fetch-dest'),
+    requestedWith: request.get('x-requested-with'),
+  })
 }
 
 function publicAsset(asset: SealAssetVersion) {
@@ -552,9 +562,13 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     response.status(404).json({ message: '接口不存在' })
   })
 
-  app.use((error: unknown, _request: express.Request, response: express.Response, next: express.NextFunction) => {
+  app.use((error: unknown, request: express.Request, response: express.Response, next: express.NextFunction) => {
     void next
     const status = error instanceof HttpError ? error.status : 400
+    if (shouldRecoverBrowserAuthNavigation(request, status)) {
+      response.redirect(tradaAuthRecoveryPath('seal', status))
+      return
+    }
     response.status(status).json({ message: error instanceof Error ? error.message : '请求失败' })
   })
 

@@ -1,8 +1,9 @@
 import { randomBytes } from 'node:crypto'
 import express from 'express'
 
+import { isBrowserHtmlNavigationRequest } from '@trada/shared/httpNavigation'
 import { parseModuleKey, permissionDebugCookieName, type ModuleKey } from '@trada/shared/moduleAccess'
-import { TRADA_DEPLOY_BASE_PATHS, withoutTrailingSlash } from '@trada/shared/runtimeTopology'
+import { TRADA_DEPLOY_BASE_PATHS, tradaAuthRecoveryPath, withoutTrailingSlash } from '@trada/shared/runtimeTopology'
 import {
   PLATFORM_SESSION_IDLE_TIMEOUT_MS,
   toPublicAccount,
@@ -416,6 +417,15 @@ function moduleErrorStatus(error: unknown) {
 
 function moduleErrorMessage(error: unknown) {
   return error instanceof Error ? error.message : '模块权限接口请求失败'
+}
+
+function shouldRecoverBrowserAuthNavigation(request: express.Request, status: number) {
+  return (status === 401 || status === 403) && isBrowserHtmlNavigationRequest({
+    method: request.method,
+    accept: request.get('accept'),
+    secFetchDest: request.get('sec-fetch-dest'),
+    requestedWith: request.get('x-requested-with'),
+  })
 }
 
 function generateTemporaryPassword() {
@@ -1809,18 +1819,26 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     })
   })
 
-  app.use((error: unknown, _request: express.Request, response: express.Response, next: express.NextFunction) => {
+  app.use((error: unknown, request: express.Request, response: express.Response, next: express.NextFunction) => {
     if (response.headersSent) {
       next(error)
       return
     }
 
     if (error instanceof HttpError) {
+      if (shouldRecoverBrowserAuthNavigation(request, error.status)) {
+        response.redirect(tradaAuthRecoveryPath('passauth', error.status))
+        return
+      }
       response.status(error.status).json({ message: error.message })
       return
     }
 
     if (error instanceof ModuleAdminHttpError) {
+      if (shouldRecoverBrowserAuthNavigation(request, error.status)) {
+        response.redirect(tradaAuthRecoveryPath('passauth', error.status))
+        return
+      }
       response.status(error.status).json({ message: error.message })
       return
     }
@@ -1828,6 +1846,10 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     const status = statusFromError(error)
 
     if (status) {
+      if (shouldRecoverBrowserAuthNavigation(request, status)) {
+        response.redirect(tradaAuthRecoveryPath('passauth', status))
+        return
+      }
       response.status(status).json({ message: '请求内容无效' })
       return
     }

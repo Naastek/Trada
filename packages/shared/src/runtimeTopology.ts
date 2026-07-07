@@ -10,6 +10,7 @@ export const TRADA_LOCAL_PORTS = {
 } as const satisfies Record<RuntimeAppKey, number>
 
 export const TRADA_PUBLIC_ROOT_PATH = '/trada'
+export const TRADA_PUBLIC_ROOT_WITH_SLASH = `${TRADA_PUBLIC_ROOT_PATH}/`
 
 export const TRADA_LOGIN_PATH = `${TRADA_PUBLIC_ROOT_PATH}/login`
 export const TRADA_ACCOUNT_CENTER_PATH = `${TRADA_PUBLIC_ROOT_PATH}/account-center`
@@ -30,6 +31,14 @@ export const TRADA_API_BASE_PATHS = {
 
 export function withoutTrailingSlash(path: string) {
   return path.replace(/\/$/, '')
+}
+
+export function tradaLoginRedirectPath(nextPath = TRADA_PUBLIC_ROOT_WITH_SLASH) {
+  return `${TRADA_LOGIN_PATH}?next=${encodeURIComponent(nextPath)}`
+}
+
+export function tradaAuthRecoveryPath(appKey: RuntimeAppKey, status: number) {
+  return status === 401 ? tradaLoginRedirectPath(TRADA_DEPLOY_BASE_PATHS[appKey]) : TRADA_DEPLOY_BASE_PATHS[appKey]
 }
 
 export const TRADA_INTERNAL_PLATFORM_PATH = '/internal/platform'

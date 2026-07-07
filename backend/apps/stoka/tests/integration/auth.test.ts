@@ -214,6 +214,31 @@ describe('auth', () => {
     await request(app).get('/api/me').set('Cookie', 'passauth_test=denied-session').expect(403)
   })
 
+  it('recovers browser document navigation to protected Stoka APIs through login', async () => {
+    const pool = await createTestPool(true)
+    const app = createApp({
+      pool,
+      useMemorySession: true,
+      platformAuthMode: 'required',
+      platformSessionCookieName: 'passauth_test',
+      verifyPlatformAccess: async () => {
+        throw Object.assign(new Error('missing session'), { status: 401 })
+      },
+    })
+
+    const browserResponse = await request(app)
+      .get('/api/me')
+      .set('Accept', 'text/html,application/xhtml+xml')
+      .expect(302)
+
+    expect(browserResponse.headers.location).toBe('/trada/login?next=%2Ftrada%2Fstoka%2F')
+
+    await request(app)
+      .get('/api/me')
+      .set('Accept', 'application/json')
+      .expect(401, { message: '请先登录 PassAuth' })
+  })
+
   it('required platform auth mode allows an enabled grant with an active local Stoka profile', async () => {
     const pool = await createTestPool(true)
     await pool.query("update users set auth_user_id = 'auth-user-junyu' where username = 'junyu'")

@@ -4,6 +4,7 @@ import cookieParser from 'cookie-parser'
 import express, { type NextFunction, type Request, type Response } from 'express'
 import session from 'express-session'
 import connectPgSimple from 'connect-pg-simple'
+import { isBrowserHtmlNavigationRequest } from '@trada/shared/httpNavigation'
 import {
   createPlatformModuleAccessVerifier,
   parsePlatformAuthMode,
@@ -11,6 +12,7 @@ import {
   type PlatformAuthMode,
   type VerifyPlatformModuleAccess,
 } from '@trada/shared/moduleAccess'
+import { tradaAuthRecoveryPath } from '@trada/shared/runtimeTopology'
 import { env } from './env.js'
 import { createPool } from './db/client.js'
 import type { Queryable } from './shared/types.js'
@@ -67,6 +69,15 @@ function bridgeAuthErrorStatus(error: unknown): number | null {
         : null
 
   return status === 401 || status === 403 ? status : null
+}
+
+function shouldRecoverBrowserAuthNavigation(request: Request, status: number) {
+  return (status === 401 || status === 403) && isBrowserHtmlNavigationRequest({
+    method: request.method,
+    accept: request.get('accept'),
+    secFetchDest: request.get('sec-fetch-dest'),
+    requestedWith: request.get('x-requested-with'),
+  })
 }
 
 function isLocalAuthCompatibilityPath(path: string): boolean {
@@ -260,9 +271,13 @@ export function createApp(options: CreateAppOptions = {}) {
     response.sendFile(path.join(distPath, 'index.html'))
   })
 
-  app.use((error: unknown, _request: Request, response: Response, next: NextFunction) => {
+  app.use((error: unknown, request: Request, response: Response, next: NextFunction) => {
     void next
     if (error instanceof HttpError) {
+      if (shouldRecoverBrowserAuthNavigation(request, error.status)) {
+        response.redirect(tradaAuthRecoveryPath('stoka', error.status))
+        return
+      }
       response.status(error.status).json({ message: error.message, ...(error.details ?? {}) })
       return
     }

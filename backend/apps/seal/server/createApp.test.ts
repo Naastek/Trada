@@ -142,6 +142,22 @@ describe('Seal API', () => {
     )
   })
 
+  it('recovers browser document navigation to protected Seal APIs through login', async () => {
+    const app = createApp(repository, { platformAuthMode: 'required' })
+
+    const browserResponse = await request(app)
+      .get('/api/bootstrap')
+      .set('Accept', 'text/html,application/xhtml+xml')
+      .expect(302)
+
+    expect(browserResponse.headers.location).toBe('/trada/login?next=%2Ftrada%2Fseal%2F')
+
+    await request(app)
+      .get('/api/bootstrap')
+      .set('Accept', 'application/json')
+      .expect(401, { message: '请先登录 PassAuth' })
+  })
+
   it('rejects placeholder draft title and reason before final archive', async () => {
     const pdf = await PDFDocument.create()
     pdf.addPage([595.28, 841.89])

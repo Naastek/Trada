@@ -265,7 +265,7 @@ function MyAccountDashboard({
 
         <ModuleAccessCard account={account} />
 
-        <ChangeOwnPasswordPanel onPasswordChanged={onPasswordChanged} />
+        <ChangeOwnPasswordPanel username={account.username} onPasswordChanged={onPasswordChanged} />
         <ThemePanel themeMode={themeMode} onThemeModeChange={onThemeModeChange} />
       </div>
     </Page>
@@ -300,6 +300,7 @@ function ForcedPasswordChangeGate({ account, onLogout, onPasswordChanged }: Forc
         <ChangeOwnPasswordPanel
           title="修改临时密码"
           description="当前密码请填写管理员提供的临时密码。修改成功后需要重新登录。"
+          username={account.username}
           onPasswordChanged={onPasswordChanged}
         />
       </Page>

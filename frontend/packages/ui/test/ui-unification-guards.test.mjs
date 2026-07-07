@@ -318,3 +318,18 @@ test('shared modal z-index sits above the mobile header but below the popover la
   assert.ok(modal > mobileHeaderZ, `modal z (${modal}) must be > mobile header (${mobileHeaderZ})`)
   assert.ok(modal < popover, `modal z (${modal}) must be < popover (${popover}) so in-modal popovers stay on top`)
 })
+
+test('shared expired-session dialog uses compact responsive sizing', async () => {
+  const components = await readFile(componentsCssUrl, 'utf8')
+
+  assert.match(
+    components,
+    /\.session-expired-modal\s*\{[^}]*width:\s*min\(420px,\s*100%\)/s,
+    'SessionExpiredDialog must not inherit the generic 880px modal width',
+  )
+  assert.match(
+    components,
+    /\.session-expired-modal \.form-actions\s*\{[^}]*justify-content:\s*center/s,
+    'SessionExpiredDialog actions should stay centered at compact widths',
+  )
+})

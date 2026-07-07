@@ -7,12 +7,14 @@ import { ToastMessage } from './Toast'
 interface ChangeOwnPasswordPanelProps {
   title?: string
   description?: string
+  username?: string
   onPasswordChanged?: () => void
 }
 
 export function ChangeOwnPasswordPanel({
   title = '修改密码',
   description,
+  username,
   onPasswordChanged,
 }: ChangeOwnPasswordPanelProps) {
   const [currentPassword, setCurrentPassword] = useState('')
@@ -44,10 +46,15 @@ export function ChangeOwnPasswordPanel({
       <h2 id="own-password-title">{title}</h2>
       {description ? <p className="summary-copy">{description}</p> : null}
       <form className="inline-form-grid" onSubmit={(event) => void submitPasswordChange(event)}>
+        {username ? (
+          <input autoComplete="username" hidden name="username" readOnly type="text" value={username} />
+        ) : null}
         <label>
           当前密码
           <input
             autoComplete="current-password"
+            id="own-current-password"
+            name="currentPassword"
             type="password"
             value={currentPassword}
             onChange={(event) => setCurrentPassword(event.target.value)}
@@ -57,6 +64,8 @@ export function ChangeOwnPasswordPanel({
           新密码
           <input
             autoComplete="new-password"
+            id="own-new-password"
+            name="newPassword"
             type="password"
             value={newPassword}
             onChange={(event) => setNewPassword(event.target.value)}

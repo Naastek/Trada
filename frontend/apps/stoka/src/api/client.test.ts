@@ -75,7 +75,10 @@ describe('downloadXlsx', () => {
 
     await downloadXlsx('/api/inventories/template', 'stoka-inventory-template.xlsx')
 
-    expect(fetchMock).toHaveBeenCalledWith('/trada/stoka/api/inventories/template', { credentials: 'include' })
+    expect(fetchMock).toHaveBeenCalledWith('/trada/stoka/api/inventories/template', {
+      credentials: 'include',
+      headers: { Accept: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/json' },
+    })
     expect(createObjectURL).toHaveBeenCalledWith(expect.any(Blob))
     expect(clickMock).toHaveBeenCalledTimes(1)
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:template')

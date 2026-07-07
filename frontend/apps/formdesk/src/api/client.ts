@@ -53,6 +53,7 @@ export async function requestJson<T>(url: string, init?: RequestInit): Promise<T
     credentials: 'include',
     ...init,
     headers: {
+      Accept: 'application/json',
       ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
       ...init?.headers,
     },
@@ -149,7 +150,10 @@ export async function fetchBootstrapWithCache(): Promise<BootstrapPayload> {
   const cached = readCachedBootstrap()
   const response = await fetch(apiUrl('/api/bootstrap'), {
     credentials: 'include',
-    headers: cached ? { 'If-None-Match': cached.etag } : {},
+    headers: {
+      Accept: 'application/json',
+      ...(cached ? { 'If-None-Match': cached.etag } : {}),
+    },
   })
 
   if (response.status === 304 && cached) {
@@ -197,7 +201,7 @@ export async function downloadDocumentPdf({
   const response = await fetch(apiUrl(`/api/document-export/pdf/${side}`), {
     method: 'POST',
     credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { Accept: 'application/pdf, application/json', 'Content-Type': 'application/json' },
     body: JSON.stringify({ draft, signatureLayers, deliveryIndex }),
   })
 

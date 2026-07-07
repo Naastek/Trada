@@ -337,6 +337,7 @@ label {
 
 .password-panel {
   width: 100%;
+  container-type: inline-size;
 }
 
 .module-launcher-grid {
@@ -598,7 +599,7 @@ label {
 
 .account-summary-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
   gap: 20px;
   align-items: stretch;
 }
@@ -911,6 +912,21 @@ label {
   grid-template-columns: repeat(2, minmax(160px, 1fr)) auto;
   gap: 10px;
   align-items: end;
+}
+
+.inline-form-grid label {
+  min-width: 0;
+}
+
+@container (max-width: 480px) {
+  .inline-form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .inline-form-grid .primary-button,
+  .inline-form-grid .secondary-button {
+    justify-self: stretch;
+  }
 }
 
 .search-field {

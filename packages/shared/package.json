@@ -12,6 +12,10 @@
       "types": "./dist/moduleAccess.d.ts",
       "default": "./dist/moduleAccess.js"
     },
+    "./httpNavigation": {
+      "types": "./dist/httpNavigation.d.ts",
+      "default": "./dist/httpNavigation.js"
+    },
     "./runtimeTopology": {
       "types": "./dist/runtimeTopology.d.ts",
       "default": "./dist/runtimeTopology.js"

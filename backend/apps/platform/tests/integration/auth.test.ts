@@ -219,6 +219,22 @@ describe('PassAuth platform auth API', () => {
     await operator.get('/api/passauth/login-records').expect(403)
   })
 
+  it('recovers browser document navigation to protected PassAuth APIs through login', async () => {
+    const app = createApp(repository)
+
+    const browserResponse = await request(app)
+      .get('/api/passauth/accounts')
+      .set('Accept', 'text/html,application/xhtml+xml')
+      .expect(302)
+
+    expect(browserResponse.headers.location).toBe('/trada/login?next=%2Ftrada%2Fpassauth%2F')
+
+    await request(app)
+      .get('/api/passauth/accounts')
+      .set('Accept', 'application/json')
+      .expect(401, { message: '请先登录 PassAuth' })
+  })
+
   it('login rejects missing or null JSON bodies without a server error', async () => {
     const app = createApp(repository)
 

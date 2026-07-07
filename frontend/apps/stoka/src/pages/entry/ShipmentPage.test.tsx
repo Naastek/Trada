@@ -978,7 +978,7 @@ describe('ShipmentPage', () => {
     expect(fetchMock).toHaveBeenCalledWith('/api/shipments/SHIP-001/inventory-reminder/notify', {
       method: 'POST',
       credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
       body: '{}',
     })
     expect(reload).toHaveBeenCalledTimes(1)
@@ -1037,7 +1037,7 @@ describe('ShipmentPage', () => {
     expect(fetchMock).toHaveBeenCalledWith('/api/shipments/SHIP-001/enter-inventory', {
       method: 'POST',
       credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
       body: '{}',
     })
     expect(reload).toHaveBeenCalledTimes(1)
@@ -1084,7 +1084,7 @@ describe('ShipmentPage', () => {
     expect(fetchMock).toHaveBeenCalledWith('/api/shipments/SHIP-001/undo-inventory-entry', {
       method: 'POST',
       credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
       body: '{}',
     })
     expect(reload).toHaveBeenCalledTimes(1)
@@ -1166,7 +1166,7 @@ describe('ShipmentPage', () => {
       expect(fetchMock).toHaveBeenCalledWith('/api/shipments/SHIP-001', {
         method: 'DELETE',
         credentials: 'include',
-        headers: {},
+        headers: { Accept: 'application/json' },
       })
     })
     expect(reload).toHaveBeenCalledTimes(1)
@@ -1211,7 +1211,7 @@ describe('ShipmentPage', () => {
       expect(fetchMock).toHaveBeenCalledWith('/api/shipments/SHIP-HISTORY/remove-from-history', {
         method: 'POST',
         credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
         body: '{}',
       })
     })
@@ -1286,7 +1286,7 @@ describe('ShipmentPage', () => {
       expect(fetchMock).toHaveBeenCalledWith('/api/shipments/bulk-delete', {
         method: 'POST',
         credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
         body: JSON.stringify({ ids: ['SHIP-001', 'SHIP-002'] }),
       })
     })

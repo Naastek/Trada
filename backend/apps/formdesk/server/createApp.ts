@@ -1,5 +1,6 @@
 import express from 'express'
 
+import { isBrowserHtmlNavigationRequest } from '@trada/shared/httpNavigation'
 import {
   createPlatformModuleAccessVerifier,
   parsePlatformAuthMode,
@@ -8,7 +9,7 @@ import {
   type PlatformAuthMode,
   type VerifyPlatformModuleAccess,
 } from '@trada/shared/moduleAccess'
-import { TRADA_DEPLOY_BASE_PATHS, withoutTrailingSlash } from '@trada/shared/runtimeTopology'
+import { TRADA_DEPLOY_BASE_PATHS, tradaAuthRecoveryPath, withoutTrailingSlash } from '@trada/shared/runtimeTopology'
 import { resolveDocument } from '../shared/documentResolver.js'
 import { applyAutomaticSigningLayers } from '../shared/signingLayers.js'
 import type {
@@ -89,6 +90,15 @@ function bridgeAuthErrorStatus(error: unknown): number | null {
         : null
 
   return status === 401 || status === 403 ? status : null
+}
+
+function shouldRecoverBrowserAuthNavigation(request: express.Request, status: number) {
+  return (status === 401 || status === 403) && isBrowserHtmlNavigationRequest({
+    method: request.method,
+    accept: request.get('accept'),
+    secFetchDest: request.get('sec-fetch-dest'),
+    requestedWith: request.get('x-requested-with'),
+  })
 }
 
 function isLocalAuthCompatibilityPath(path: string): boolean {
@@ -823,12 +833,16 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   app.use(
     (
       error: unknown,
-      _: express.Request,
+      request: express.Request,
       response: express.Response,
       next: express.NextFunction,
     ) => {
       void next
       const status = error instanceof HttpError ? error.status : 400
+      if (shouldRecoverBrowserAuthNavigation(request, status)) {
+        response.redirect(tradaAuthRecoveryPath('formdesk', status))
+        return
+      }
       response.status(status).json({
         message: error instanceof Error ? error.message : '请求失败',
       })

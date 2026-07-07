@@ -50,6 +50,7 @@ export async function requestJson<T>(path: string, init?: RequestInit): Promise<
     await fetch(apiUrl(path), {
       ...init,
       headers: {
+        Accept: 'application/json',
         ...(init?.body instanceof FormData ? {} : { 'content-type': 'application/json' }),
         ...init?.headers,
       },
@@ -125,6 +126,7 @@ export async function previewContractPdf(file: File) {
   const response = await fetch(apiUrl('/api/pdf-preview'), {
     method: 'POST',
     body: formData,
+    headers: { Accept: 'application/pdf, application/json' },
   })
   if (!response.ok) {
     if (response.status === 401) {

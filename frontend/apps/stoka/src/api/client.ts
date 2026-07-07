@@ -73,6 +73,7 @@ export async function requestJson<T>(url: string, init?: RequestInit): Promise<T
     credentials: 'include',
     ...init,
     headers: {
+      Accept: 'application/json',
       ...(init?.body && !isForm ? { 'Content-Type': 'application/json' } : {}),
       ...init?.headers,
     },
@@ -110,7 +111,10 @@ async function downloadError(response: Response): Promise<RequestError> {
 }
 
 export async function downloadXlsx(url: string, filename: string): Promise<void> {
-  const response = await fetch(apiUrl(url), { credentials: 'include' })
+  const response = await fetch(apiUrl(url), {
+    credentials: 'include',
+    headers: { Accept: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/json' },
+  })
   if (!response.ok) {
     if (response.status === 401) notifySessionExpired(url)
     throw await downloadError(response)

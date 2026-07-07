@@ -7,6 +7,7 @@ export declare const TRADA_LOCAL_PORTS: {
     readonly passauth: 5176;
 };
 export declare const TRADA_PUBLIC_ROOT_PATH = "/trada";
+export declare const TRADA_PUBLIC_ROOT_WITH_SLASH = "/trada/";
 export declare const TRADA_LOGIN_PATH = "/trada/login";
 export declare const TRADA_ACCOUNT_CENTER_PATH = "/trada/account-center";
 export declare const TRADA_DEPLOY_BASE_PATHS: {
@@ -22,6 +23,8 @@ export declare const TRADA_API_BASE_PATHS: {
     readonly passauth: "/trada/passauth/api";
 };
 export declare function withoutTrailingSlash(path: string): string;
+export declare function tradaLoginRedirectPath(nextPath?: string): string;
+export declare function tradaAuthRecoveryPath(appKey: RuntimeAppKey, status: number): string;
 export declare const TRADA_INTERNAL_PLATFORM_PATH = "/internal/platform";
 export declare function localHttpOrigin(port: number): string;
 export declare function defaultViteApiProxyTarget(appKey: RuntimeAppKey): string;
