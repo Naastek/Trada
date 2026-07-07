@@ -95,25 +95,6 @@
   background: var(--color-warning-soft);
 }
 
-.stoka-page__actionbar {
-  justify-content: flex-end;
-  margin-bottom: 14px;
-  padding: 0 2px;
-}
-
-.stoka-page__actionbar .workspace-header__actions {
-  margin-left: auto;
-  padding-top: 0;
-}
-
-.stoka-page__titlebar {
-  justify-content: space-between;
-}
-
-.stoka-page__titlebar .workspace-header__actions {
-  margin-left: auto;
-}
-
 /* panel-heading, panel-tools, collapse-title, muted, form-grid, form-actions,
    form-summary → shared @trada/ui/styles/components.css */
 

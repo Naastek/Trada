@@ -4,7 +4,7 @@ import { AlertTriangle, ArrowRight, BarChart3, CalendarClock, ClipboardList, Tre
 import { requestErrorMessage, requestJson } from '../../api/client'
 import type { AppData } from '../../types'
 import { DrillDrawer } from '../../components/DrillDrawer'
-import { Button, ChoiceSelectField, DataSyncStatus, DataTable, Field, FormulaValue, MatrixTable, Page, PageActions, Panel, SegmentedControl, Stack } from '../../components/Primitives'
+import { Button, ChoiceSelectField, DataSyncStatus, DataTable, Field, FormulaValue, MatrixTable, Page, PageActions, Panel, Section, SegmentedControl, Stack } from '../../components/Primitives'
 import { useFloatingLayerPosition } from '../../components/floatingLayer'
 import { EmptyState, ErrorState, Skeleton } from '../../components/states'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
@@ -995,8 +995,7 @@ export function FullMatrixPage({
             {detailLoading ? <Skeleton label="单元格明细加载中" /> : null}
             {detailError ? <ErrorState message={detailError} /> : null}
             {detail ? (
-              <div className="full-matrix-source-stack">
-                <h3 className="full-matrix-source-stack__title">本期增减来源</h3>
+              <Section className="full-matrix-source-stack" title="本期增减来源">
                 <MatrixSourceSection title="订单" subtitle="消耗" total={signedConsumption(selected.cell.customerOrderQtyTon)}>
                   {detail.orders.length ? (
                     <div className="full-matrix-order-list" role="list" aria-label="订单明细列表">
@@ -1069,7 +1068,7 @@ export function FullMatrixPage({
                     <small>可用 · 账面 {ton(detail.inventories[0].onHandQtyTon)} 吨 · 冻结 {ton(detail.inventories[0].frozenQtyTon)} 吨</small>
                   </div>
                 ) : null}
-              </div>
+              </Section>
             ) : null}
             <PageActions>
               <Button icon={<ClipboardList size={15} />} onClick={() => onOpenShortage(cellContext(selected.row, selected.cell))}>
@@ -1152,7 +1151,7 @@ export function FullMatrixPage({
   return (
     <Page
       title="全盘透视"
-      description="按产品 SKU × 港口大仓横向扫描各周期的期初库存、订单、计划、入仓和期末余量。"
+      className="full-matrix-page"
       action={syncStatus}
     >
       {content}

@@ -1,7 +1,7 @@
 # Trada UI 统一化策略
 
 > 归属：UI 治理 / Phase 5
-> 最后更新：2026-06-30
+> 最后更新：2026-07-07
 > 依据：[UI_AUDIT_REPORT.md](UI_AUDIT_REPORT.md)、[STOKA_HEADER_DESCRIPTION_RCA.md](STOKA_HEADER_DESCRIPTION_RCA.md)
 
 ## 1. 核心原则
@@ -15,9 +15,11 @@
 
 | 维度 | Source of Truth | 必须统一 | 允许业务例外 |
 |---|---|---|---|
-| 页头（标题/描述/eyebrow/action） | `@trada/ui/surfaces` `Page`（+ 显示规则 prop） | 是 | 用 `showTitle`/`description` 显式声明 |
-| AppShell（侧栏+移动菜单+布局栅格） | 新增 `@trada/ui/appShell`（或等价共享壳层） | 是 | 导航项/分组结构按应用（仍走同一壳层组件） |
-| 侧栏/导航 CSS（`.sidebar`/`.nav-item`/`.mobile-header`/`.workspace-header`） | `@trada/ui/styles/shell.css` | 是 | 仅布局位置微调（如 `margin-top:auto`） |
+| 页头（标题/描述/eyebrow/action） | `@trada/ui/surfaces` `Page`（+ 显示规则 prop） | 是 | 只有侧栏未命名的下钻/详情页可用 `showTitle`，且需登记 |
+| 内容 spacing（页面 padding / panel gap / panel padding） | foundation token + 共享 `.workspace` / `.panel` / `.stack` | 是 | 仅允许应用 `:root` 覆盖 token 值 |
+| 分组标题（卡片外 heading） | `@trada/ui/surfaces` `Section` | 是 | 只用于 >=2 个相关 `Panel` 的组 |
+| AppShell（侧栏+移动菜单+布局栅格） | `@trada/ui/shell` `AppShell` | 是 | 导航项/分组结构按应用（仍走同一壳层组件）；Platform/PassAuth 见 §8 例外 |
+| 侧栏/导航/布局 CSS（`.sidebar`/`.nav-item`/`.mobile-header`/`.workspace`/`.panel`/`.stack`/`.main-content`） | `@trada/ui/styles/*.css` | 是 | 不允许应用重写共享布局选择器；密度差异走 token |
 | Modal/Drawer | `@trada/ui/surfaces` `Modal` | 是 | 业务专用抽屉（如 Seal PDF 工作区）保留 |
 | 状态（Empty/Loading/Error/Success/无权限） | 新增共享状态组件（`@trada/ui` 状态族） | 是 | 业务专用空态文案按页面 |
 | 权限表达（显隐/禁用/说明） | 新增共享 `PermissionGate` + 统一「无权限说明」 | 是 | 具体角色判断逻辑按应用 |
@@ -25,20 +27,23 @@
 | 按钮/IconButton | `@trada/ui/controls` | 是（已达成） | — |
 | 表格 | 见 §4（待定标准） | 部分 | Stoka `TableSystem`/覆盖率组件保留 |
 
-## 3. 页头显示规则（直接回应 Goal B）
+## 3. 页头、spacing 与分组显示规则（直接回应 Goal B）
 
-- 默认：内部运营工具紧凑优先，页头标题渲染为 `sr-only`（保留可访问性），不展示装饰性描述。这与用户对 Stoka「移除冗余 page chrome」的产品意图一致，**并对所有应用一致生效**。
-- 业务例外：确需可见标题/描述的页面用显式 prop（`showTitle` / 传入 `description`）声明，并在本文件「例外登记」登记。
+- 默认：内部运营工具紧凑优先，页面没有可见 H1；页头标题渲染为 `sr-only`（保留可访问性），不展示装饰性描述。左侧侧栏已经标识当前页面，可见页头标题会重复。该决策对所有应用一致生效。
+- 业务例外：只有侧栏未命名的下钻页/详情页，才允许用 `showTitle` 展示可见标题，并在本文件「例外登记」登记。
+- `description` 只能跟随 `showTitle` 使用；不允许传入无可见标题的描述。
 - 落地：以 `@trada/ui/surfaces` `Page` 为唯一实现；**删除 Stoka 本地 `Page` 覆盖**（`components/Primitives.ts`），把显示规则上移到共享组件；FormDesk/Seal/Platform 的内联 `workspace-header`/`<h1>` 迁移到共享 `Page`。
+- 内容 spacing：AppShell 主内容区只滚动、不加 padding；`.workspace` / `.panel` / `.stack` 从 `--page-padding-*`、`--panel-gap`、`--panel-padding`、`--radius` 取值。应用不得重写 `.workspace`、`.workspace-header`、`.panel`、`.panel-heading`、`.stack`、`.main-content`、`.main-area`，密度差异只能改应用 `:root` token。
+- 卡片标题：单个面板标题必须在卡片内部，通过共享 `Panel` 的 `title` 渲染到 `.panel-heading`。
+- 分组标题：`Section` 是唯一允许的卡片外 heading，用于给 >=2 个相关 `Panel` 的组命名。侧栏标识页面，`Section` 标识页面内部子分组。
 
 ### 例外登记（exceptions）
-> 新增可见页头标题/描述的页面在此登记（含理由）。
+> 新增可见页头标题/描述的页面在此登记（含理由）。默认页面均为紧凑页头；只有无侧栏标签的全屏状态页或未命名详情页可登记 `showTitle`。
 
-| 页面 | 显式声明 | 理由 |
+| 页面 | 当前显式声明 | 理由 |
 |---|---|---|
-| PassAuth / 我的账号 | `showTitle` + `description` | 三页是 PassAuth 工作区首屏和管理员工具入口；需要在同一壳层中清楚区分账号概览、管理和调试上下文，同时保持紧凑页头。 |
-| PassAuth / 权限管理 | `showTitle` + `description` | 三页是 PassAuth 工作区首屏和管理员工具入口；权限管理承载账号表格、模块访问和业务权限转发，首行需要明确当前上下文和主要操作。 |
-| PassAuth / 权限调试 | `showTitle` + `description` | 三页是 PassAuth 工作区首屏和管理员工具入口；调试视角具有临时模拟语义，需要显式标题和简短边界说明避免误用。 |
+| PassAuth / forced-password 全屏状态页 | `showTitle` + `eyebrow` | 用户必须先修改临时密码，页面脱离 PassAuth 侧栏，无侧栏标签可标识当前状态。 |
+| PassAuth / unavailable 全屏状态页 | `showTitle` | PassAuth 加载失败状态脱离 PassAuth 侧栏，无侧栏标签可标识当前状态。 |
 
 ## 4. 表格统一的取舍
 
@@ -63,12 +68,17 @@
 **PR Review Checklist（UI）**：
 - [ ] 涉及页头/标题/描述/AppShell/侧栏/移动菜单/Modal/状态/权限 的改动，是否检查了全部 4 个应用并保持一致？
 - [ ] 是否新增了页面层手写的 `workspace-header`/`.sidebar`/`.nav-item`/`primary-button`/`form-grid` 等壳层或控件 class？（应改用共享组件）
+- [ ] 是否在应用 CSS 重写了 `.workspace`/`.workspace-header`/`.panel`/`.panel-heading`/`.stack`/`.main-content`/`.main-area`？（禁止；密度差异走 token）
+- [ ] 卡片标题是否在共享 `Panel` 内部？卡片外分组标题是否走共享 `Section`？
+- [ ] 是否存在未配 `showTitle` 的 `description`？（禁止）
 - [ ] 业务例外是否用显式 prop 声明并在策略文档登记？
 - [ ] 是否新增了与 `@trada/ui` 重名的本地组件或 CSS？
 
 **Regression Checklist（UI）**：
 - [ ] 跨应用页头一致性测试通过（默认紧凑，标题 `sr-only`）。
 - [ ] 护栏测试：`frontend/apps/*/src` 内不新增手写壳层/页头 class（boundary/lint 或快照断言）。
+- [ ] 内容 padding/rhythm 只来自 token + 共享组件；应用未 shadow 共享布局选择器。
+- [ ] 卡片标题、分组标题和 `Page description` 规则符合 §3。
 - [ ] 四应用 build + 各自 `test:run` 通过。
 
 ## 8. 实施顺序（先低风险高价值，逐步深入）

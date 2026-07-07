@@ -169,7 +169,8 @@ Seal 是用印归档系统，承担合同上传、PDF 预览内用印编辑、�
 - 输入框、按钮、表格内控件：`6px` 圆角。
 - 图标容器：`6px` 或 `7px` 圆角。
 - 默认控件高度：`34px` 到 `36px`；移动端可提升到 `42px`。
-- 页面保持表格优先和工具效率，但不能把区块、说明、表单和保存动作全部压在一起；桌面主内容区建议使用 `24px` 到 `34px` 页面内边距，常规面板建议 `18px` 左右内边距，面板之间建议 `18px` 左右间距。
+- 页面保持表格优先和工具效率，但不能把区块、说明、表单和保存动作全部压在一起；页面内边距、面板内边距和面板间距只从 foundation token 读取：`--page-padding-x`、`--page-padding-y`、`--panel-gap`、`--panel-padding`、`--radius`。
+- 主内容区 spacing 单一来源：`AppShell` 的 `<main>` / `.main-content` / `.main-area` **只负责滚动，不加 padding**；页面内容间距由共享 `Page` 的 `.workspace` 消费上述 token。应用如需密度差异，只能在应用 `:root` 覆盖 token，不得重写 `.workspace`、`.workspace-header`、`.panel`、`.panel-heading`、`.stack`、`.main-content`、`.main-area` 等共享布局选择器。
 - 权限抽屉、下钻抽屉和复杂配置表单应使用“摘要 -> 模块/分组 -> 明细 -> 保存动作”的垂直节奏；分组卡片、勾选列表、角色明细和确认保存行之间要保留可扫描的空白，不用说明文字堆密度。
 - 表格单元格仍保持中高密度，主要通过表格外的控制条、摘要卡、面板标题和抽屉分段增加呼吸感。
 - 不使用大面积装饰背景。
@@ -201,7 +202,7 @@ Stoka 标准业务表格统一使用 `frontend/apps/stoka/src/components/TableSy
   - `@trada/ui/controls`：`Button`（`variant: primary | secondary | danger | black`，默认 `type="button"`，图标走 `icon` 属性）、`IconButton`（必填 `label`，自动补 `aria-label`/`title`）、`TextAction`（表格内文字按钮动作，`danger` 表示删除类）、`TextActionLink`（表格内文字链接动作）、`ButtonLink`（按钮外观的导航链接）。
   - `@trada/ui/form`：`Field` / `SelectField` / `DateInput`、`FormGrid`（`variant: default | compact | filters`）、`FilterGrid`、`FormSummary`（`tone: plain | stats | errors`）、`FormActions`（`inline`）。
   - `@trada/ui/layout`：`Stack`（`compact`）、`PageActions`、`RowActions`、`TableActions`、`ChipList` / `Chip`。
-  - `@trada/ui/surfaces`：`Page`（**所有应用页头的唯一来源**，见下「页头单一来源与显示规则」）、`Panel` / `CollapsiblePanel`、`Modal` / `ModalActions`（通用确认/编辑弹窗一律走共享 `Modal`，禁止手写 dialog；业务专用抽屉如 Seal PDF 工作区除外）。
+  - `@trada/ui/surfaces`：`Page`（**所有应用页头的唯一来源**，见下「页头单一来源与显示规则」）、`Section`（>=2 个相关面板的外部分组标题唯一模式）、`Panel` / `CollapsiblePanel`、`Modal` / `ModalActions`（通用确认/编辑弹窗一律走共享 `Modal`，禁止手写 dialog；业务专用抽屉如 Seal PDF 工作区除外）。
   - `@trada/ui/shell`：`AppSwitchMenu`（软件切换菜单）、`SidebarCollapseButton`（统一侧栏折叠按钮）、`ThemeChoiceGroup`（账号级主题切换）、`PermissionDebugFloatingNotice`（模拟账号提示条）。
   - `@trada/ui/states`：`LoadingState` / `EmptyState` / `ErrorState` / `SuccessState`（加载/空/错误/成功统一状态表达）、`PermissionGate`（`allowed` + `fallback`，统一权限显隐；前端隐藏不替代后端鉴权）。
   - `@trada/ui/authScreens`：`PassAuthRedirectScreen` / `AccessDeniedScreen`。
@@ -215,10 +216,17 @@ Stoka 标准业务表格统一使用 `frontend/apps/stoka/src/components/TableSy
 
 页头标题/描述（左上角标题 + 描述）**只有一个 source of truth：`@trada/ui/surfaces` 的 `Page`**。四个应用一律消费它，禁止在应用内手写 `className="workspace-header"` + `<h1>` 的页头，也禁止用本地组件覆盖（shadow）共享 `Page`。
 
-- 默认显示规则：内部运营工具紧凑优先，页头标题渲染为 `sr-only`（保留可访问性），不展示装饰性描述。该决策对**所有应用一致生效**。
-- 业务例外必须显式声明：确需可见标题/描述的页面用显式 prop（`showTitle` / 传入 `description`）声明，并在 [UI_UNIFICATION_STRATEGY.md](UI_UNIFICATION_STRATEGY.md) 的「例外登记」登记，不得各写各的 JSX。
+- 默认显示规则：内部运营工具紧凑优先，**页面没有可见 H1**；`Page` 的 `title` 渲染为 `sr-only`（保留可访问性），不展示描述。左侧侧栏已经标识当前页面，可见页头标题会重复。
+- 业务例外必须显式声明：只有侧栏没有命名的下钻页/详情页，才允许用 `showTitle` 展示可见标题；该例外必须在 [UI_UNIFICATION_STRATEGY.md](UI_UNIFICATION_STRATEGY.md) 的「例外登记」登记，不得各写各的 JSX。
+- `description` 只能跟随 `showTitle` 使用；不允许传入无可见标题的描述。默认紧凑页不展示描述，也不保留隐藏描述。
 - 为什么有这条规则：历史上「Stoka 移除页头标题/描述」的改动落在 Stoka 私有的 `Page` 覆盖里，而 FormDesk/Seal/PassAuth 各自硬编码页头，结构上无法同步，导致只有 Stoka 生效（根因见 [STOKA_HEADER_DESCRIPTION_RCA.md](STOKA_HEADER_DESCRIPTION_RCA.md)）。
 - 防回归：跨应用页头一致性测试 + 护栏测试（禁止 `frontend/apps/*/src` 新增内联页头 class）。涉及页头/AppShell/侧栏/Modal/状态/权限的统一 UI 改动，必须检查全部 4 个应用（见 [PR_REVIEW_CHECKLIST.md](../checklists/PR_REVIEW_CHECKLIST.md)）。
+
+### 内容 spacing、卡片标题与分组标题（硬规则）
+
+- 内容区 padding/rhythm 只从 foundation token 到共享组件：`.workspace` 使用 `--page-padding-*`，`.panel` 使用 `--panel-padding` / `--radius`，`.stack` 使用 `--panel-gap`。应用不得 shadow `.workspace`、`.workspace-header`、`.panel`、`.panel-heading`、`.stack`、`.main-content`、`.main-area`。
+- 单个数据卡片/面板的标题必须在卡片内部，通过共享 `Panel` 的 `title` 渲染到 `.panel-heading`。一个独立数据面板应该有内部标题；不得同时出现卡片外标题和卡片内标题。
+- `Section` 是唯一允许的“卡片外标题”模式，只用于给 >=2 个相关 `Panel` 组成的组命名。侧栏标识页面；`Section` 标识页面内部的子分组，两者语义不同。`Section` 标题为可见 `h2`，页面级 `h1` 仍由 `Page` 保持 `sr-only`。
 
 ### z-index 叠放阶梯（硬规则）
 

@@ -3,10 +3,7 @@ import {
   Home,
   LogOut,
   Menu,
-  Palette,
   Search,
-  ShieldCheck,
-  UserRound,
   Users,
   X,
 } from 'lucide-react'
@@ -15,7 +12,7 @@ import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtime
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { Button, IconButton } from '@trada/ui/controls'
 import { ContentRefreshTransition } from '@trada/ui/motion'
-import { Page } from '@trada/ui/surfaces'
+import { Page, Panel } from '@trada/ui/surfaces'
 import { AppSwitchMenu, SidebarCollapseButton, ThemeChoiceGroup } from '@trada/ui/shell'
 import { SessionExpiredDialog } from '@trada/ui/authScreens'
 import { useIdleSessionGuard } from '@trada/ui/sessionGuard'
@@ -161,11 +158,7 @@ function PassAuthSidebar({ account, collapsed, view, onLogout, onToggle, onViewC
 
 function ModuleAccessCard({ account }: { account: CurrentAccount }) {
   return (
-    <section className="message-panel account-card" aria-labelledby="module-access-title">
-      <div className="section-title-row">
-        <ShieldCheck aria-hidden="true" size={16} />
-        <h2 id="module-access-title">平台开通状态</h2>
-      </div>
+    <Panel title="平台开通状态">
       <div className="account-module-grid">
         {MODULES.map((module) => {
           const enabled = moduleGrantEnabled(account, module.key)
@@ -183,7 +176,7 @@ function ModuleAccessCard({ account }: { account: CurrentAccount }) {
           )
         })}
       </div>
-    </section>
+    </Panel>
   )
 }
 
@@ -194,16 +187,9 @@ interface ThemePanelProps {
 
 function ThemePanel({ themeMode, onThemeModeChange }: ThemePanelProps) {
   return (
-    <section className="message-panel account-card" aria-labelledby="theme-panel-title">
-      <div className="section-title-row">
-        <Palette aria-hidden="true" size={16} />
-        <div>
-          <h2 id="theme-panel-title">主题</h2>
-          <p className="muted theme-panel-copy">主题会按当前账号保存。</p>
-        </div>
-      </div>
+    <Panel title="主题" hint="主题会按当前账号保存。">
       <ThemeChoiceGroup theme={themeMode} onThemeChange={onThemeModeChange} />
-    </section>
+    </Panel>
   )
 }
 
@@ -226,9 +212,6 @@ function MyAccountDashboard({
     <Page
       className="account-dashboard"
       title="我的账号"
-      eyebrow="PassAuth"
-      description="查看账号状态、模块访问和安全设置。"
-      showTitle
       action={account.isPlatformAdmin ? (
         <Button icon={<Users aria-hidden="true" size={16} />} variant="primary" onClick={onOpenPermissions}>
           <span>管理所有账号</span>
@@ -236,11 +219,7 @@ function MyAccountDashboard({
       ) : null}
     >
       <div className="account-summary-grid">
-        <section className="message-panel account-card" aria-labelledby="account-status-title">
-          <div className="section-title-row">
-            <UserRound aria-hidden="true" size={16} />
-            <h2 id="account-status-title">账号状态</h2>
-          </div>
+        <Panel title="账号状态">
           <dl className="field-list compact-field-list">
             <div>
               <dt>显示名</dt>
@@ -261,7 +240,7 @@ function MyAccountDashboard({
               <dd>{accountRoleLabel(account)}</dd>
             </div>
           </dl>
-        </section>
+        </Panel>
 
         <ModuleAccessCard account={account} />
 
@@ -282,7 +261,7 @@ function ForcedPasswordChangeGate({ account, onLogout, onPasswordChanged }: Forc
   return (
     <main className="admin-shell forced-password-shell">
       <Page className="forced-password-page" title="请先修改临时密码" eyebrow="PassAuth" showTitle>
-        <section className="message-panel account-card">
+        <Panel title="当前账号">
           <dl className="field-list compact-field-list">
             <div>
               <dt>显示名</dt>
@@ -296,7 +275,7 @@ function ForcedPasswordChangeGate({ account, onLogout, onPasswordChanged }: Forc
           <Button icon={<LogOut aria-hidden="true" size={16} />} onClick={onLogout}>
             <span>退出登录</span>
           </Button>
-        </section>
+        </Panel>
         <ChangeOwnPasswordPanel
           title="修改临时密码"
           description="当前密码请填写管理员提供的临时密码。修改成功后需要重新登录。"

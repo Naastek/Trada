@@ -22,6 +22,8 @@ export function Page({
     showTitle ? 'stoka-page__titlebar' : 'stoka-page__actionbar',
   ])
 
+  // Page descriptions are visible-title content: pass `showTitle` when a drill-in
+  // page needs both title and description. Guard tests enforce this policy.
   const titleContent = showTitle ? (
     <div className="workspace-header__copy">
       {eyebrow ? <p className="eyebrow">{eyebrow}</p> : null}
@@ -57,6 +59,37 @@ export interface PageProps {
   action?: ReactNode
   className?: string
   children: ReactNode
+}
+
+export interface SectionProps {
+  title: string
+  description?: ReactNode
+  action?: ReactNode
+  id?: string
+  className?: string
+  children: ReactNode
+}
+
+export function Section({
+  title,
+  description,
+  action,
+  id,
+  className,
+  children,
+}: SectionProps) {
+  return (
+    <section className={classNames(['trada-section', className])} id={id}>
+      <div className="trada-section__header">
+        <div className="trada-section__heading">
+          <h2 className="trada-section__title">{title}</h2>
+          {description ? <p className="trada-section__description">{description}</p> : null}
+        </div>
+        {action ? <div className="trada-section__actions">{action}</div> : null}
+      </div>
+      <div className="trada-section__body stack">{children}</div>
+    </section>
+  )
 }
 
 export function Panel({

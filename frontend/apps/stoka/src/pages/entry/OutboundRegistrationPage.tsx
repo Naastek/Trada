@@ -423,7 +423,6 @@ export function OutboundRegistrationPage({
   return (
     <Page
       title="订单录入"
-      description="录入客户订单，用于近两周订单覆盖判断和客户计划的时间接管。"
       action={(
         <>
           <Button disabled={!activeCustomerId} icon={<Download size={15} />} onClick={() => void downloadTemplate()}>下载订单模板</Button>

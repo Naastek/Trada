@@ -11,7 +11,9 @@
 ## UI（涉及壳层/页头/侧栏/移动菜单/Modal/状态/权限/表单时必填）
 - [ ] 同类 UI 优先走共享 `@trada/ui` / Layout / Config，未在应用内重复造同名组件或同名 CSS。
 - [ ] 页头标题/描述只走共享 `@trada/ui/surfaces` `Page`；未手写 `className="workspace-header"` + `<h1>`，未用本地组件覆盖共享 `Page`。
-- [ ] AppHeader/PageHeader 的标题和描述有统一 source of truth；默认紧凑（标题 `sr-only`、无装饰描述）。
+- [ ] AppHeader/PageHeader 的标题和描述有统一 source of truth；默认紧凑（标题 `sr-only`、无可见 H1、无描述）；未传入没有 `showTitle` 的 `description`。
+- [ ] 内容 padding/rhythm 只来自 foundation token + 共享 `.workspace` / `.panel` / `.stack`；应用未重写 `.workspace`/`.workspace-header`/`.panel`/`.panel-heading`/`.stack`/`.main-content`/`.main-area`，密度差异只改应用 `:root` token。
+- [ ] 卡片标题在共享 `Panel` 内部；卡片外分组标题只走共享 `Section`，且仅用于 >=2 个相关 panel。
 - [ ] 业务例外用显式 prop 声明，并在 [UI_UNIFICATION_STRATEGY.md](../ui/UI_UNIFICATION_STRATEGY.md) 例外登记。
 - [ ] 涉及统一 UI 的修改**检查了全部 4 个应用**（PassAuth/FormDesk/Stoka/Seal），保持一致；改共享组件时同步迁移所有调用方。
 - [ ] 通用弹窗走共享 `Modal`；加载/空/错误/成功/无权限走共享状态组件。

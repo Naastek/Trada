@@ -6,7 +6,7 @@ import { PermissionGate } from '@trada/ui/states'
 import { patchJson, putJson, requestJson } from '../../api/client'
 import { useConfirmDialog } from '../../hooks/useConfirmDialog'
 import { n, parameterLabel, valueText } from '../../utils/format'
-import { Button, ChoiceSelectControl, DataTable, FileInput, Message, Page, Panel, Stack, TableActions, TextAction } from '../../components/Primitives'
+import { Button, ChoiceSelectControl, DataTable, FileInput, Message, Page, Panel, Section, Stack, TableActions, TextAction } from '../../components/Primitives'
 import { Badge } from '../../components/Badge'
 import { StokaOperationGuideEntry } from './StokaOperationGuide'
 
@@ -119,51 +119,44 @@ export function SystemSettingsPage({
   canManageParameters: boolean
 }) {
   return (
-    <Page title="系统设置" description="维护界面偏好、业务参数和备份恢复入口；账号和模块授权仍在 PassAuth 管理。">
+    <Page title="系统设置">
       <div className="app-settings-layout app-settings-layout--dashboard">
-        <section className="settings-dashboard-group" data-settings-section="preferences">
-          <header className="settings-dashboard-group__header">
-            <h2>个人偏好</h2>
-          </header>
-          <div className="settings-dashboard-group__body settings-dashboard-group__body--split">
-            <div className="settings-section settings-section--customer">
-              <CustomerPreferenceSettings data={data} user={user} onUserPreferencesChange={onUserPreferencesChange} />
-            </div>
-            <div className="settings-section settings-section--interface">
-              <InterfacePreferenceSettings
-                theme={theme}
-                onThemeChange={onThemeChange}
-                sidebarCollapsed={sidebarCollapsed}
-                onSidebarCollapsedChange={onSidebarCollapsedChange}
-              />
-            </div>
-          </div>
-        </section>
-        <section className="settings-dashboard-group" data-settings-section="admin">
-          <header className="settings-dashboard-group__header">
-            <h2>管理员维护</h2>
-          </header>
-          <div className="settings-dashboard-group__body">
-            <PermissionGate allowed={canManageParameters}>
-              <div className="settings-section settings-section--parameters">
-                <BusinessParameterSettings data={data} reload={reload} />
+        <div data-settings-section="preferences">
+          <Section className="settings-dashboard-group" title="个人偏好">
+            <div className="settings-dashboard-group__body settings-dashboard-group__body--split">
+              <div className="settings-section settings-section--customer">
+                <CustomerPreferenceSettings data={data} user={user} onUserPreferencesChange={onUserPreferencesChange} />
               </div>
-            </PermissionGate>
-            <PermissionGate allowed={canManageBackups}>
-              <div className="settings-section settings-section--backup">
-                <BackupManagementPanels data={data} reload={reload} />
+              <div className="settings-section settings-section--interface">
+                <InterfacePreferenceSettings
+                  theme={theme}
+                  onThemeChange={onThemeChange}
+                  sidebarCollapsed={sidebarCollapsed}
+                  onSidebarCollapsedChange={onSidebarCollapsedChange}
+                />
               </div>
-            </PermissionGate>
-          </div>
-        </section>
-        <section className="settings-dashboard-group" data-settings-section="guide">
-          <header className="settings-dashboard-group__header">
-            <h2>帮助指南</h2>
-          </header>
-          <div className="settings-section settings-section--guide">
+            </div>
+          </Section>
+        </div>
+        <div data-settings-section="admin">
+          <Section className="settings-dashboard-group" title="管理员维护">
+            <div className="settings-dashboard-group__body">
+              <PermissionGate allowed={canManageParameters}>
+                <div className="settings-section settings-section--parameters">
+                  <BusinessParameterSettings data={data} reload={reload} />
+                </div>
+              </PermissionGate>
+              <PermissionGate allowed={canManageBackups}>
+                <div className="settings-section settings-section--backup">
+                  <BackupManagementPanels data={data} reload={reload} />
+                </div>
+              </PermissionGate>
+            </div>
+          </Section>
+        </div>
+        <div className="settings-section settings-section--guide" data-settings-section="guide">
           <StokaOperationGuideEntry />
-          </div>
-        </section>
+        </div>
       </div>
     </Page>
   )

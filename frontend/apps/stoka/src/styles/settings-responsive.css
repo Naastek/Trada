@@ -256,22 +256,6 @@
     flex-basis: 100%;
   }
 
-  .workspace {
-    padding: 14px 12px 18px;
-  }
-
-  .workspace-header {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .workspace-header__actions {
-    width: 100%;
-    justify-content: flex-start;
-    margin-left: 0;
-    padding-top: 0;
-  }
-
   .modal-backdrop {
     padding: 14px;
   }

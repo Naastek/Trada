@@ -498,8 +498,6 @@ export function InventoryTimelinePage({
   return (
     <Page
       title="SKU 时间线"
-      description="从单 SKU 视角解释订单、计划、入仓和预测库存余量，定位断货窗口。"
-      showTitle
       action={(
         <PageActions>
           {onBackToWorkbench ? (

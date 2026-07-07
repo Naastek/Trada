@@ -521,7 +521,6 @@ export function DemandPage({
   return (
     <Page
       title="计划录入"
-      description="录入客户计划并直接拆到港口大仓，保存时同步提示远期库存预警。"
       action={(
         <>
           <Button

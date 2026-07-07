@@ -1,9 +1,7 @@
-/* Shared Trada UI base. FormDesk only adopts shared shell + foundation primitives
-   (it keeps its own form-grid / panel / workspace layout), so it imports just the
-   foundation tokens/controls and the shell chrome — NOT the component-layout layer,
-   which would otherwise leak flex form-grid / workspace overflow rules into FormDesk. */
+/* Shared Trada UI base. FormDesk keeps business-specific draft/table CSS locally. */
 @import '@trada/ui/styles/foundation.css';
 @import '@trada/ui/styles/shell.css';
+@import '@trada/ui/styles/components.css';
 
 :root {
   --color-brand: #1c4a3f;
@@ -45,8 +43,6 @@
   --shadow-floating: 0 18px 42px rgba(27, 38, 33, 0.18);
   --shadow-soft: 0 8px 20px rgba(27, 38, 33, 0.08);
   --control-height: 36px;
-  --panel-gap: 14px;
-  --panel-padding: 14px;
   --sidebar-width: 184px;
   --sidebar-collapsed-width: 72px;
   --font-display: "Newsreader", "Songti SC", "Noto Serif SC", serif;
@@ -170,8 +166,7 @@ button {
   box-shadow: var(--shadow-panel);
 }
 
-.login-panel h1,
-.workspace-header h1 {
+.login-panel h1 {
   margin: 0;
   font-size: 26px;
   letter-spacing: 0;
@@ -738,22 +733,9 @@ button {
   flex: 0 0 auto;
 }
 
-.workspace {
-  min-height: 100vh;
-  padding: 18px 20px 22px;
-}
-
 .workspace--draft {
   container: draft-workspace / inline-size;
   padding-bottom: 86px;
-}
-
-.workspace-header {
-  height: 54px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 14px;
 }
 
 .draft-completion {
@@ -859,13 +841,6 @@ button {
   container: draft-lines-panel / inline-size;
 }
 
-.panel {
-  padding: var(--panel-padding);
-  border: 1px solid var(--color-border-panel);
-  border-radius: 8px;
-  background: var(--color-panel);
-}
-
 .panel--needs-attention {
   border-color: rgba(177, 36, 36, 0.48);
   background: rgba(255, 248, 246, 0.96);
@@ -876,19 +851,6 @@ button {
   border-color: rgba(3, 105, 161, 0.36);
   background: rgba(240, 249, 255, 0.96);
   box-shadow: 0 0 0 2px rgba(3, 105, 161, 0.08);
-}
-
-.panel-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 13px;
-}
-
-.panel-heading h2 {
-  margin: 0;
-  font-size: 16px;
 }
 
 .panel-heading__actions {
@@ -1284,9 +1246,12 @@ button {
 .signing-layer-panel,
 .signing-adjustment-panel {
   min-width: 0;
+  min-inline-size: 0;
   display: grid;
   gap: 8px;
+  margin: 0;
   padding: 0;
+  border: 0;
   background: transparent;
 }
 
@@ -1295,19 +1260,24 @@ button {
   border-left: 1px solid var(--color-divider);
 }
 
-.signing-section-heading {
+.signing-layer-panel legend,
+.signing-adjustment-panel legend {
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  padding: 0;
   color: var(--color-heading);
 }
 
-.signing-section-heading strong {
+.signing-layer-panel legend strong,
+.signing-adjustment-panel legend strong {
   font-size: 13px;
 }
 
-.signing-section-heading span {
+.signing-layer-panel legend span,
+.signing-adjustment-panel legend span {
   overflow: hidden;
   color: var(--color-text-muted);
   font-size: 12px;
@@ -2012,10 +1982,6 @@ button {
 }
 
 @media (max-width: 1280px) {
-  .workspace {
-    padding-inline: 16px;
-  }
-
   .draft-top {
     grid-template-columns: minmax(260px, 0.36fr) minmax(500px, 1fr);
   }
@@ -3059,8 +3025,6 @@ button {
 @media (max-width: 1023px) {
   :root {
     --control-height: 42px;
-    --panel-gap: 12px;
-    --panel-padding: 12px;
   }
 
   body {
@@ -3133,37 +3097,6 @@ button {
     min-width: 0;
   }
 
-  .workspace {
-    min-height: auto;
-    padding: 12px;
-  }
-
-  .workspace-header {
-    height: auto;
-    min-height: 44px;
-    align-items: flex-start;
-    flex-wrap: wrap;
-    gap: 12px;
-    margin-bottom: 12px;
-  }
-
-  .workspace-header > div {
-    min-width: 0;
-    flex: 1 1 auto;
-  }
-
-  .workspace-header h1 {
-    font-size: 22px;
-    line-height: 1.2;
-  }
-
-  .workspace-header .primary-button,
-  .workspace-header .secondary-button {
-    flex: 0 1 auto;
-    max-width: 100%;
-    white-space: normal;
-  }
-
   .draft-top,
   .settings-layout,
   .settings-layout--records,
@@ -3174,15 +3107,6 @@ button {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .panel-heading {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .panel-heading > div {
-    min-width: 0;
-  }
-
   .panel-heading__actions,
   .form-actions {
     width: 100%;
@@ -3191,8 +3115,6 @@ button {
   }
 
   .panel-heading__actions .secondary-button,
-  .panel-heading > .primary-button,
-  .panel-heading > .secondary-button,
   .form-actions .primary-button,
   .form-actions .secondary-button,
   .field-action,

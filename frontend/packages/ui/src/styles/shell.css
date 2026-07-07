@@ -336,8 +336,17 @@
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-sidebar-text) 28%, transparent);
 }
 
-.main-area {
+/* Main content region contract:
+   AppShell owns scrolling only and adds no padding. Page content spacing is
+   owned by Page's .workspace via foundation tokens (--page-padding-*,
+   --panel-gap, --panel-padding). Apps must not add padding to the main region
+   or redefine shared layout selectors; density changes go through token
+   overrides at the app root. Platform/PassAuth keeps its passauth-layout
+   exception, but should align passauth-main to these tokens when reconciled. */
+.main-area,
+.main-content {
   min-width: 0;
+  padding: 0;
 }
 
 .content-refresh-transition {

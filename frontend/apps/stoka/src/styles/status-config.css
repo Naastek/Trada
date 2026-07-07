@@ -823,20 +823,6 @@ code {
   white-space: nowrap;
 }
 
-.section-heading-row {
-  min-height: 34px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 10px;
-}
-
-.section-heading-row strong {
-  color: var(--color-heading);
-  font-size: 14px;
-}
-
 .empty-inline {
   margin: 0;
   color: var(--color-text-muted);
@@ -861,19 +847,6 @@ code {
   gap: 10px;
 }
 
-.settings-dashboard-group__header {
-  display: flex;
-  align-items: center;
-  min-height: 28px;
-}
-
-.settings-dashboard-group__header h2 {
-  margin: 0;
-  color: var(--color-heading);
-  font-size: 14px;
-  font-weight: 800;
-}
-
 .settings-dashboard-group__body {
   min-width: 0;
   display: grid;
@@ -890,10 +863,6 @@ code {
 
 .settings-section--wide {
   grid-column: 1 / -1;
-}
-
-.settings-section > .panel {
-  height: 100%;
 }
 
 .settings-parameter-stack {

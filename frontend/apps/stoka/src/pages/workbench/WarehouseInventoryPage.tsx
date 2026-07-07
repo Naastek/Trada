@@ -415,7 +415,6 @@ export function WarehouseInventoryPage({
   return (
     <Page
       title="仓库产品池"
-      description="按港口大仓和产品系列看当前库存、入仓和未来缺口；SKU 明细用于追溯库存权属。"
       action={syncStatus}
     >
       {content}

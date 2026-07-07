@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ExternalLink, Search, ShieldCheck } from 'lucide-react'
+import { ExternalLink, ShieldCheck } from 'lucide-react'
 import type { ModuleKey } from '@trada/shared/moduleAccess'
 import { Button } from '@trada/ui/controls'
 import { Page } from '@trada/ui/surfaces'
@@ -286,9 +286,6 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
     <Page
       className="manager-screen permission-debug-screen"
       title="权限调试"
-      eyebrow="PassAuth"
-      description={`当前登录：${accountDisplayName(currentAccount)}（${currentAccount.username}）。查看目标账号的模块入口和业务权限结果。`}
-      showTitle
       action={(
         <span className="admin-badge">
           <ShieldCheck aria-hidden="true" size={16} />
@@ -297,10 +294,11 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
       )}
     >
 
-      <section className="message-panel permission-debug-boundary" aria-labelledby="permission-debug-boundary-title">
-        <div className="section-title-row">
-          <ShieldCheck aria-hidden="true" size={16} />
-          <h2 id="permission-debug-boundary-title">调试边界</h2>
+      <section className="panel permission-debug-boundary" aria-labelledby="permission-debug-boundary-title">
+        <div className="panel-heading">
+          <div className="panel-title-row">
+            <h2 id="permission-debug-boundary-title">调试边界</h2>
+          </div>
         </div>
         <p>
           仅为当前管理员生成临时调试入口；实际界面由目标账号在 FormDesk、Stoka 或 Seal 的本地权限决定，不会把业务权限写入 PassAuth。
@@ -330,10 +328,11 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
 
       {selectedAccount ? (
         <div className="permission-debug-layout">
-          <section className="message-panel permission-debug-target-card" aria-labelledby="permission-debug-target-title">
-            <div className="section-title-row">
-              <Search aria-hidden="true" size={16} />
-              <h2 id="permission-debug-target-title">目标账号</h2>
+          <section className="panel permission-debug-target-card" aria-labelledby="permission-debug-target-title">
+            <div className="panel-heading">
+              <div className="panel-title-row">
+                <h2 id="permission-debug-target-title">目标账号</h2>
+              </div>
             </div>
             <p className="permission-debug-viewing">
               正在查看：{accountDisplayName(selectedAccount)}（{selectedAccount.username}）
@@ -404,10 +403,11 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
             </section>
 
             <div className="permission-debug-grid">
-              <section className="message-panel account-card" aria-labelledby="permission-debug-formdesk-title">
-                <div className="section-title-row">
-                  <ShieldCheck aria-hidden="true" size={16} />
-                  <h2 id="permission-debug-formdesk-title">FormDesk 客户权限</h2>
+              <section className="panel account-card" aria-labelledby="permission-debug-formdesk-title">
+                <div className="panel-heading">
+                  <div className="panel-title-row">
+                    <h2 id="permission-debug-formdesk-title">FormDesk 客户权限</h2>
+                  </div>
                 </div>
                 {formDeskProfile ? (
                   <>
@@ -445,10 +445,11 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
                 )}
               </section>
 
-              <section className="message-panel account-card" aria-labelledby="permission-debug-stoka-title">
-                <div className="section-title-row">
-                  <ShieldCheck aria-hidden="true" size={16} />
-                  <h2 id="permission-debug-stoka-title">Stoka 角色权限</h2>
+              <section className="panel account-card" aria-labelledby="permission-debug-stoka-title">
+                <div className="panel-heading">
+                  <div className="panel-title-row">
+                    <h2 id="permission-debug-stoka-title">Stoka 角色权限</h2>
+                  </div>
                 </div>
                 {stokaProfile ? (
                   <>
@@ -506,10 +507,11 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
                 )}
               </section>
 
-              <section className="message-panel account-card" aria-labelledby="permission-debug-seal-title">
-                <div className="section-title-row">
-                  <ShieldCheck aria-hidden="true" size={16} />
-                  <h2 id="permission-debug-seal-title">Seal 用印边界</h2>
+              <section className="panel account-card" aria-labelledby="permission-debug-seal-title">
+                <div className="panel-heading">
+                  <div className="panel-title-row">
+                    <h2 id="permission-debug-seal-title">Seal 用印边界</h2>
+                  </div>
                 </div>
                 {sealProfile ? (
                   <>

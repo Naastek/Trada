@@ -102,6 +102,12 @@ export interface AppShellMobileConfig {
  * slots — `nav` (flat list / nav groups / multiple navs), `footer` (session/user
  * display), `mobile.menu` (mobile nav content) and `children` (page content). The
  * component holds NO business / routing / permission / API logic.
+ *
+ * Main content region contract: AppShell owns scrolling only and adds no padding.
+ * Page content spacing is owned by `Page`'s `.workspace` via foundation tokens
+ * (`--page-padding-*`, `--panel-gap`, `--panel-padding`). Apps must not add padding
+ * to the main region or redefine shared layout selectors; density changes go
+ * through token overrides at the app root.
  */
 export function AppShell({
   collapsed,

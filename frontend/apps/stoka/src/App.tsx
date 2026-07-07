@@ -394,7 +394,6 @@ function StokaWorkspace({
     return (
       <Page
         title="全盘透视"
-        description="统一查看总览结论、SKU x 大仓 x 周期矩阵明细，以及仓库产品池的库存与备选覆盖。"
       >
         {renderWorkbenchToolbar()}
         {renderWorkbenchSubview()}

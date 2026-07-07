@@ -3,8 +3,8 @@ export * from '@trada/ui/controls'
 export * from '@trada/ui/layout'
 export * from '@trada/ui/form'
 export * from '@trada/ui/surfaces'
-export { Page } from '@trada/ui/surfaces'
-export type { PageProps } from '@trada/ui/surfaces'
+export { Page, Section } from '@trada/ui/surfaces'
+export type { PageProps, SectionProps } from '@trada/ui/surfaces'
 
 export * from '@trada/ui/choiceSelect'
 

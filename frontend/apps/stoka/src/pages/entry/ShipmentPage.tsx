@@ -1053,7 +1053,6 @@ export function ShipmentPage({
   return (
     <Page
       title="船期安排"
-      description="在途与近期到货船期 · 沿到港 → 查验 → 清关 → CIQ → 入仓的里程碑跟踪，每格含日期与耗时。"
       action={canEdit ? (
         <PageActions>
           <Button icon={<Download size={15} />} onClick={() => void downloadTemplate()}>

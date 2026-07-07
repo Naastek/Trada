@@ -1,8 +1,8 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { History, KeyRound, Search, ServerCog, ShieldCheck, SlidersHorizontal, UserPlus, X } from 'lucide-react'
+import { Search, ServerCog, ShieldCheck, SlidersHorizontal, UserPlus, X } from 'lucide-react'
 import { MODULE_KEYS, type ModuleGrant, type ModuleKey } from '@trada/shared/moduleAccess'
 import { Button, IconButton } from '@trada/ui/controls'
-import { Modal, ModalActions, Page } from '@trada/ui/surfaces'
+import { Modal, ModalActions, Page, Section } from '@trada/ui/surfaces'
 
 import {
   createAccount,
@@ -823,9 +823,6 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
     <Page
       className="manager-screen"
       title="权限管理"
-      eyebrow="PassAuth"
-      description={`当前登录：${accountDisplayName(currentAccount)}（${currentAccount.username}）。管理账号状态、模块访问和业务权限入口。`}
-      showTitle
       action={(
         <div className="admin-header-actions">
           <Button icon={<ServerCog aria-hidden="true" size={15} />} onClick={() => setShowDiagnostics(true)}>
@@ -890,7 +887,12 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
       {isLoading ? <p className="loading-state">正在加载账号...</p> : null}
 
       <div className="manager-layout">
-        <section className="table-panel" aria-label="账号表格">
+        <section className="table-panel" aria-labelledby="account-table-title">
+          <div className="panel-heading table-panel-heading">
+            <div className="panel-title-row">
+              <h2 id="account-table-title">账号列表</h2>
+            </div>
+          </div>
           <AccountTable
             accounts={filteredAccounts}
             currentAccountId={currentAccount.id}
@@ -925,10 +927,13 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
       </div>
 
       {showDiagnostics ? (
-        <div className="diagnostics-stack" aria-label="权限管理诊断">
+        <Section
+          title="权限管理诊断"
+          description="只读检查登录记录和模块内部管理接口状态。"
+        >
           <SystemConnectionsPanel />
           <LoginRecordsPanel />
-        </div>
+        </Section>
       ) : null}
 
       {roleLabelManagerOpen ? (
@@ -1037,11 +1042,12 @@ function LoginRecordsPanel() {
 
   return (
     <section className="login-records-panel" aria-labelledby="login-records-title">
-      <div className="section-title-row">
-        <History aria-hidden="true" size={16} />
-        <div>
+      <div className="panel-heading">
+        <div className="panel-title-row">
           <h2 id="login-records-title">登录记录</h2>
-          <p className="summary-copy">最近 200 条成功登录</p>
+        </div>
+        <div className="panel-tools">
+          <span className="muted">最近 200 条成功登录</span>
         </div>
       </div>
       {isLoading ? <p className="summary-copy">正在加载登录记录...</p> : null}
@@ -1111,11 +1117,12 @@ function SystemConnectionsPanel() {
 
   return (
     <section className="system-connections-panel" aria-labelledby="system-connections-title">
-      <div className="section-title-row">
-        <ServerCog aria-hidden="true" size={16} />
-        <div>
+      <div className="panel-heading">
+        <div className="panel-title-row">
           <h2 id="system-connections-title">系统连接</h2>
-          <p className="summary-copy">只读诊断模块内部管理接口；不会显示 token 或修改连接配置。</p>
+        </div>
+        <div className="panel-tools">
+          <span className="muted">只读诊断模块内部管理接口；不会显示 token 或修改连接配置。</span>
         </div>
       </div>
       {isLoading ? <p className="summary-copy">正在检查系统连接...</p> : null}
@@ -1538,9 +1545,10 @@ function AccountDetailPanel({
 
         <div className="account-dialog-body">
           <section className="detail-section account-overview-section" aria-labelledby="account-summary-title">
-            <div className="section-title-row">
-              <ShieldCheck aria-hidden="true" size={16} />
-              <h3 id="account-summary-title">账号摘要</h3>
+            <div className="panel-heading">
+              <div className="panel-title-row">
+                <h3 id="account-summary-title">账号摘要</h3>
+              </div>
             </div>
             <dl className="field-list account-overview-list">
               <div>
@@ -1603,9 +1611,10 @@ function AccountDetailPanel({
           </section>
 
           <section className="detail-section" aria-labelledby="module-access-settings-title">
-            <div className="section-title-row">
-              <ShieldCheck aria-hidden="true" size={16} />
-              <h3 id="module-access-settings-title">模块访问</h3>
+            <div className="panel-heading">
+              <div className="panel-title-row">
+                <h3 id="module-access-settings-title">模块访问</h3>
+              </div>
             </div>
             <div className="grant-list">
               {MODULE_OPTIONS.map((module) => (
@@ -1677,9 +1686,10 @@ function AccountDetailPanel({
 
           {isCurrentAccount ? (
             <section className="detail-section danger-section" aria-labelledby="danger-actions-title">
-              <div className="section-title-row">
-                <KeyRound aria-hidden="true" size={16} />
-                <h3 id="danger-actions-title">危险操作</h3>
+              <div className="panel-heading">
+                <div className="panel-title-row">
+                  <h3 id="danger-actions-title">危险操作</h3>
+                </div>
               </div>
               <p className="summary-copy">
                 当前登录管理员不能在这里修改自己的账号状态。请使用普通密码修改流程，或由另一位平台管理员处理账号状态变更。
@@ -1687,9 +1697,10 @@ function AccountDetailPanel({
             </section>
           ) : (
             <section className="detail-section danger-section" aria-labelledby="danger-actions-title">
-              <div className="section-title-row">
-                <KeyRound aria-hidden="true" size={16} />
-                <h3 id="danger-actions-title">危险操作</h3>
+              <div className="panel-heading">
+                <div className="panel-title-row">
+                  <h3 id="danger-actions-title">危险操作</h3>
+                </div>
               </div>
               <p className="summary-copy">重置密码会立即替换该账号的登录凭据。</p>
               {!resetOpen ? (
@@ -2312,9 +2323,10 @@ function BusinessPermissionPanel({
 
   return (
     <section className="detail-section business-permission-section" aria-labelledby="business-permissions-title">
-      <div className="section-title-row">
-        <ShieldCheck aria-hidden="true" size={16} />
-        <h3 id="business-permissions-title">业务权限</h3>
+      <div className="panel-heading">
+        <div className="panel-title-row">
+          <h3 id="business-permissions-title">业务权限</h3>
+        </div>
       </div>
 
       {isLoading ? <p className="summary-copy">正在加载业务权限...</p> : null}

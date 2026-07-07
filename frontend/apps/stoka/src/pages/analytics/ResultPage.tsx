@@ -521,7 +521,6 @@ export function ResultPage({
   return (
     <Page
       title="补货队列"
-      description="把缺口转成客户、SKU、目标仓和到仓截止的待办清单，方便安排船期或调货。"
       action={(
         <DataSyncStatus
           error={error}

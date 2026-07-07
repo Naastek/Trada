@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { RefreshCw } from 'lucide-react'
 import { MODULE_KEYS, type ModuleGrant, type ModuleKey } from '@trada/shared/moduleAccess'
 import { Button } from '@trada/ui/controls'
 
@@ -55,9 +54,10 @@ export function ModuleGrantPanel({ account, onChange }: ModuleGrantPanelProps) {
 
   return (
     <section className="detail-section" aria-labelledby="module-grants-title">
-      <div className="section-title-row">
-        <RefreshCw aria-hidden="true" size={16} />
-        <h3 id="module-grants-title">模块访问</h3>
+      <div className="panel-heading">
+        <div className="panel-title-row">
+          <h3 id="module-grants-title">模块访问</h3>
+        </div>
       </div>
 
       <div className="grant-list">

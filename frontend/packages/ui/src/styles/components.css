@@ -76,6 +76,55 @@
   gap: 14px;
 }
 
+.trada-section {
+  min-width: 0;
+  display: grid;
+  gap: calc(var(--panel-gap) / 2);
+}
+
+.trada-section__header {
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--panel-gap);
+}
+
+.trada-section__heading {
+  min-width: 0;
+  display: grid;
+  gap: calc(var(--panel-gap) / 3);
+}
+
+.trada-section__title {
+  margin: 0;
+  color: var(--color-heading);
+  font-family: var(--font-body);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0;
+}
+
+.trada-section__description {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.trada-section__actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: calc(var(--panel-gap) / 2);
+  flex-wrap: wrap;
+}
+
+.trada-section__body {
+  gap: var(--panel-gap);
+}
+
 .panel-heading {
   display: flex;
   align-items: center;

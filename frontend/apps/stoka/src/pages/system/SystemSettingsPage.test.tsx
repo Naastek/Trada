@@ -80,7 +80,7 @@ describe('SystemSettingsPage', () => {
 
     expect(screen.getByRole('heading', { name: '个人偏好' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '管理员维护' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '帮助指南' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '帮助指南' })).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '客户偏好' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '界面偏好' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '业务参数' })).toBeInTheDocument()
@@ -94,8 +94,10 @@ describe('SystemSettingsPage', () => {
       'admin',
       'guide',
     ])
-    expect(container.querySelector('[data-settings-section="preferences"]')).toHaveClass('settings-dashboard-group')
-    expect(container.querySelector('[data-settings-section="admin"]')).toHaveClass('settings-dashboard-group')
+    expect(container.querySelector('[data-settings-section="preferences"] .settings-dashboard-group')).toBeInTheDocument()
+    expect(container.querySelector('[data-settings-section="admin"] .settings-dashboard-group')).toBeInTheDocument()
+    expect(settingsSource).toContain('<Section className="settings-dashboard-group" title="个人偏好">')
+    expect(settingsSource).toContain('<Section className="settings-dashboard-group" title="管理员维护">')
     expect(settingsStyles).toMatch(/\.app-settings-layout--dashboard\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/s)
   })
 

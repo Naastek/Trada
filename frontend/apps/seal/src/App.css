@@ -160,17 +160,6 @@ button {
   white-space: nowrap;
 }
 
-.main-content {
-  min-width: 0;
-  padding: 18px;
-}
-
-.main-content > .workspace {
-  min-height: auto;
-  padding: 0;
-  overflow-x: visible;
-}
-
 @media (min-width: 1024px) {
   .app-shell,
   .app-shell--sidebar-collapsed {
@@ -185,21 +174,6 @@ button {
   }
 }
 
-.workspace-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 14px;
-  margin-bottom: 12px;
-}
-
-.workspace-header h1 {
-  margin: 0;
-  color: var(--color-heading);
-  font-size: 24px;
-  line-height: 1.15;
-}
-
 .eyebrow {
   margin: 0 0 5px;
   color: var(--color-text-muted);
@@ -207,36 +181,6 @@ button {
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-}
-
-.page-actions,
-.panel-tools {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.panel {
-  border: 1px solid var(--color-border-panel);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--color-surface) 92%, white);
-  box-shadow: var(--shadow-panel);
-}
-
-.panel-heading {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 14px;
-  border-bottom: 1px solid var(--color-divider);
-}
-
-.panel-heading h2 {
-  margin: 0;
-  color: var(--color-heading);
-  font-size: 16px;
 }
 
 .muted,
@@ -300,11 +244,6 @@ button {
   border-bottom: 0;
 }
 
-.panel-heading--compact {
-  padding: 12px 14px 10px;
-  border-bottom: 0;
-}
-
 input,
 select,
 textarea {
@@ -355,10 +294,6 @@ textarea {
   grid-template-rows: auto auto minmax(0, 1fr);
   height: clamp(560px, calc(100dvh - 128px), 960px);
   overflow: hidden;
-}
-
-.pdf-panel .panel-heading {
-  padding: 10px 14px;
 }
 
 .upload-strip {
@@ -1756,10 +1691,6 @@ textarea {
     display: none;
   }
 
-  .main-content {
-    padding: 16px;
-  }
-
   .seal-workbench,
   .assets-view {
     grid-template-columns: 1fr;
@@ -1786,10 +1717,6 @@ textarea {
 
   .pdf-panel {
     height: clamp(520px, calc(100dvh - 120px), 840px);
-  }
-
-  .workspace-header {
-    display: grid;
   }
 }
 

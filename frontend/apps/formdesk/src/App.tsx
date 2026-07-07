@@ -2356,98 +2356,98 @@ function DraftWorkbench({
           ) : null}
           {!isReadOnly ? (
             <div className="signing-workspace">
-            <section className="signing-layer-panel">
-              <div className="signing-section-heading">
-                <strong>已添加</strong>
-                <span>{signatureLayers.pickup.length + signatureLayers.delivery.length} 个图层</span>
-              </div>
-              <div className="signing-layer-list" aria-label="已添加签章">
-                {(['pickup', 'delivery'] as DocumentSide[]).flatMap((side) =>
-                  signatureLayers[side].map((layer) => (
-                    <div
-                      className={
-                        selectedSignatureLayer?.id === layer.id
-                          ? 'signing-layer-row signing-layer-row--active'
-                          : 'signing-layer-row'
-                      }
-                      key={layer.id}
-                    >
-                      <button
-                        className="signing-layer-select"
-                        type="button"
-                        onClick={() => setSelectedSignatureLayer({ side, id: layer.id })}
+              <fieldset className="signing-layer-panel">
+                <legend>
+                  <strong>已添加</strong>
+                  <span>{signatureLayers.pickup.length + signatureLayers.delivery.length} 个图层</span>
+                </legend>
+                <div className="signing-layer-list" aria-label="已添加签章">
+                  {(['pickup', 'delivery'] as DocumentSide[]).flatMap((side) =>
+                    signatureLayers[side].map((layer) => (
+                      <div
+                        className={
+                          selectedSignatureLayer?.id === layer.id
+                            ? 'signing-layer-row signing-layer-row--active'
+                            : 'signing-layer-row'
+                        }
+                        key={layer.id}
                       >
-                        <span>{layer.name} · {sideLabel(side)}</span>
-                        <small>{signingKindLabel(layer.kind)}</small>
-                      </button>
-                      <button
-                        aria-label={`删除签章图层 ${layer.name}`}
-                        className="table-action table-action--danger"
-                        onClick={() => removeSignatureLayer(side, layer.id)}
-                        type="button"
-                      >
-                        <Trash2 aria-hidden="true" size={14} />
-                      </button>
-                    </div>
-                  )),
-                )}
-                {signatureLayers.pickup.length + signatureLayers.delivery.length === 0 ? (
-                  <EmptyState className="muted signing-empty-state" title={null} message="暂无签章图层。" />
-                ) : null}
-              </div>
-            </section>
-            <section className="signing-adjustment-panel">
-              <div className="signing-section-heading">
-                <strong>位置与样式</strong>
-                <span>{selectedLayer ? selectedLayer.name : '选择图层后调整'}</span>
-              </div>
-              {selectedLayer && selectedSignatureLayer ? (
-                <div className="signature-adjustments">
-                  <TextField
-                    label="横向位置"
-                    type="number"
-                    value={String(selectedLayer.x)}
-                    onChange={(value) => updateSignatureLayer('x', value)}
-                  />
-                  <TextField
-                    label="纵向位置"
-                    type="number"
-                    value={String(selectedLayer.y)}
-                    onChange={(value) => updateSignatureLayer('y', value)}
-                  />
-                  <TextField
-                    label="宽度"
-                    type="number"
-                    value={String(selectedLayer.width)}
-                    onChange={(value) => updateSignatureLayer('width', value)}
-                  />
-                  <TextField
-                    label="高度"
-                    type="number"
-                    value={String(selectedLayer.height)}
-                    onChange={(value) => updateSignatureLayer('height', value)}
-                  />
-                  <TextField
-                    label="角度"
-                    type="number"
-                    value={String(selectedLayer.rotation)}
-                    onChange={(value) => updateSignatureLayer('rotation', value)}
-                  />
-                  <Button
-                    className="signature-default-save"
-                    onClick={() => void saveSelectedSignatureLayerAsPresetDefault()}
-                  >
-                    保存为默认参数
-                  </Button>
+                        <button
+                          className="signing-layer-select"
+                          type="button"
+                          onClick={() => setSelectedSignatureLayer({ side, id: layer.id })}
+                        >
+                          <span>{layer.name} · {sideLabel(side)}</span>
+                          <small>{signingKindLabel(layer.kind)}</small>
+                        </button>
+                        <button
+                          aria-label={`删除签章图层 ${layer.name}`}
+                          className="table-action table-action--danger"
+                          onClick={() => removeSignatureLayer(side, layer.id)}
+                          type="button"
+                        >
+                          <Trash2 aria-hidden="true" size={14} />
+                        </button>
+                      </div>
+                    )),
+                  )}
+                  {signatureLayers.pickup.length + signatureLayers.delivery.length === 0 ? (
+                    <EmptyState className="muted signing-empty-state" title={null} message="暂无签章图层。" />
+                  ) : null}
                 </div>
-              ) : (
-                <EmptyState
-                  className="muted signing-empty-state"
-                  title={null}
-                  message="从左侧或预览图选择一个签名或图章后，可调整位置、大小和角度。"
-                />
-              )}
-            </section>
+              </fieldset>
+              <fieldset className="signing-adjustment-panel">
+                <legend>
+                  <strong>位置与样式</strong>
+                  <span>{selectedLayer ? selectedLayer.name : '选择图层后调整'}</span>
+                </legend>
+                {selectedLayer && selectedSignatureLayer ? (
+                  <div className="signature-adjustments">
+                    <TextField
+                      label="横向位置"
+                      type="number"
+                      value={String(selectedLayer.x)}
+                      onChange={(value) => updateSignatureLayer('x', value)}
+                    />
+                    <TextField
+                      label="纵向位置"
+                      type="number"
+                      value={String(selectedLayer.y)}
+                      onChange={(value) => updateSignatureLayer('y', value)}
+                    />
+                    <TextField
+                      label="宽度"
+                      type="number"
+                      value={String(selectedLayer.width)}
+                      onChange={(value) => updateSignatureLayer('width', value)}
+                    />
+                    <TextField
+                      label="高度"
+                      type="number"
+                      value={String(selectedLayer.height)}
+                      onChange={(value) => updateSignatureLayer('height', value)}
+                    />
+                    <TextField
+                      label="角度"
+                      type="number"
+                      value={String(selectedLayer.rotation)}
+                      onChange={(value) => updateSignatureLayer('rotation', value)}
+                    />
+                    <Button
+                      className="signature-default-save"
+                      onClick={() => void saveSelectedSignatureLayerAsPresetDefault()}
+                    >
+                      保存为默认参数
+                    </Button>
+                  </div>
+                ) : (
+                  <EmptyState
+                    className="muted signing-empty-state"
+                    title={null}
+                    message="从左侧或预览图选择一个签名或图章后，可调整位置、大小和角度。"
+                  />
+                )}
+              </fieldset>
             </div>
           ) : null}
         </section>
@@ -3737,7 +3737,7 @@ function AccountsWorkspace({
   }
 
   return (
-    <Page title="账号" eyebrow="FormDesk profile">
+    <Page title="账号">
       <div className="settings-layout settings-layout--single accounts-layout accounts-layout--single">
         <section className="panel account-profile-panel" aria-labelledby="account-profile-title">
           <div className="panel-heading">

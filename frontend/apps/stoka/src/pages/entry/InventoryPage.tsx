@@ -369,7 +369,6 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
   return (
     <Page
       title="库存录入"
-      description="维护各仓库 SKU 的账面库存；库存、分配和追溯仍按具体 SKU 记录。"
     >
       <Stack>
         <SummaryStrip

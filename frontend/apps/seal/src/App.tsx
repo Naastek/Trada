@@ -34,7 +34,7 @@ import {
   SessionExpiredDialog,
 } from '@trada/ui/authScreens'
 import { Button, IconButton, TextAction, TextActionLink } from '@trada/ui/controls'
-import { Modal, ModalActions, Page } from '@trada/ui/surfaces'
+import { Modal, ModalActions, Page, Panel } from '@trada/ui/surfaces'
 import { EmptyState, LoadingState } from '@trada/ui/states'
 import { AppShell } from '@trada/ui/shell'
 import { useIdleSessionGuard } from '@trada/ui/sessionGuard'
@@ -1373,7 +1373,6 @@ export default function App() {
     >
         <Page
           title={activeViewTitle}
-          eyebrow="Seal workspace"
           action={activeView === 'assets' ? (
             <>
               <Button disabled={!canManageStampAssets || isSaving} icon={<Stamp size={15} />} onClick={openNewStampDialog}>
@@ -1455,7 +1454,7 @@ export default function App() {
 
             <aside aria-label="操作细节" className="workspace-side-panel panel">
               <section className="side-panel-section">
-                <div className="panel-heading panel-heading--compact">
+                <div className="panel-heading">
                   <h2>用印信息</h2>
                 </div>
                 <div className="case-create-form">
@@ -1475,7 +1474,7 @@ export default function App() {
               </section>
 
               <section className="side-panel-section">
-                <div className="panel-heading panel-heading--compact">
+                <div className="panel-heading">
                   <h2>OA 审批截图</h2>
                 </div>
                 <div
@@ -1536,7 +1535,7 @@ export default function App() {
               </section>
 
               <section className="side-panel-section">
-                <div className="panel-heading panel-heading--compact">
+                <div className="panel-heading">
                   <h2>用印工具</h2>
                 </div>
                 <div className="tool-section">
@@ -1590,333 +1589,335 @@ export default function App() {
         ) : null}
 
         {activeView === 'drafts' ? (
-          <section className="archive-view panel" aria-label="草稿箱">
-            <div className="archive-toolbar archive-toolbar--split">
-              <label className="search-box">
-                <Search size={15} />
-                <input placeholder="搜索草稿标题、事由、操作人、文件名" value={query} onChange={(event) => setQuery(event.target.value)} />
-              </label>
-              <span className="muted">只有点击保存并离开的用印单会保留在草稿箱；删除草稿会彻底删除记录和文件。</span>
-            </div>
-            <div className="archive-table-wrap">
-              <table className="archive-table">
-                <thead>
-                  <tr>
-                    <th>标题</th>
-                    <th>状态</th>
-                    <th>操作人</th>
-                    <th>用印事由</th>
-                    <th>文件</th>
-                    <th>更新时间</th>
-                    <th>操作</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredDraftCases.length > 0 ? (
-                    filteredDraftCases.map((record) => (
-                      <tr key={record.id}>
-                        <td>{caseDisplayTitle(record)}</td>
-                        <td>{statusLabel(record.status)}</td>
-                        <td>{record.operatorDisplayName}</td>
-                        <td>{caseDisplayReason(record)}</td>
-                        <td>{record.sourceFileName || '-'}</td>
-                        <td>{record.updatedAt}</td>
-                        <td>
-                          <span className="table-actions">
-                            <TextAction aria-label={`继续编辑 ${caseDisplayTitle(record)}`} disabled={isSaving} onClick={() => openCaseInWorkbench(record)}>
-                              继续编辑
-                            </TextAction>
-                            <TextAction
-                              aria-label={`删除草稿 ${caseDisplayTitle(record)}`}
-                              danger
-                              disabled={isSaving}
-                              icon={<Trash2 size={12} />}
-                              onClick={() => void deleteDraftCase(record)}
-                            >
-                              删除
-                            </TextAction>
-                          </span>
-                        </td>
-                      </tr>
-                    ))
-                  ) : (
+          <section className="archive-view" aria-label="草稿箱">
+            <Panel title="草稿列表">
+              <div className="archive-toolbar archive-toolbar--split">
+                <label className="search-box">
+                  <Search size={15} />
+                  <input placeholder="搜索草稿标题、事由、操作人、文件名" value={query} onChange={(event) => setQuery(event.target.value)} />
+                </label>
+                <span className="muted">只有点击保存并离开的用印单会保留在草稿箱；删除草稿会彻底删除记录和文件。</span>
+              </div>
+              <div className="archive-table-wrap">
+                <table className="archive-table">
+                  <thead>
                     <tr>
-                      <td colSpan={7}>暂无草稿</td>
+                      <th>标题</th>
+                      <th>状态</th>
+                      <th>操作人</th>
+                      <th>用印事由</th>
+                      <th>文件</th>
+                      <th>更新时间</th>
+                      <th>操作</th>
                     </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {filteredDraftCases.length > 0 ? (
+                      filteredDraftCases.map((record) => (
+                        <tr key={record.id}>
+                          <td>{caseDisplayTitle(record)}</td>
+                          <td>{statusLabel(record.status)}</td>
+                          <td>{record.operatorDisplayName}</td>
+                          <td>{caseDisplayReason(record)}</td>
+                          <td>{record.sourceFileName || '-'}</td>
+                          <td>{record.updatedAt}</td>
+                          <td>
+                            <span className="table-actions">
+                              <TextAction aria-label={`继续编辑 ${caseDisplayTitle(record)}`} disabled={isSaving} onClick={() => openCaseInWorkbench(record)}>
+                                继续编辑
+                              </TextAction>
+                              <TextAction
+                                aria-label={`删除草稿 ${caseDisplayTitle(record)}`}
+                                danger
+                                disabled={isSaving}
+                                icon={<Trash2 size={12} />}
+                                onClick={() => void deleteDraftCase(record)}
+                              >
+                                删除
+                              </TextAction>
+                            </span>
+                          </td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr>
+                        <td colSpan={7}>暂无草稿</td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </Panel>
           </section>
         ) : null}
 
         {activeView === 'archive' ? (
-          <section className="archive-view panel">
-            <div className="archive-toolbar">
-              <label className="search-box">
-                <Search size={15} />
-                <input placeholder="搜索用印事由、操作人、文件名" value={query} onChange={(event) => setQuery(event.target.value)} />
-              </label>
-            </div>
-            <div className="archive-table-wrap">
-              <table className="archive-table">
-                <thead>
-                  <tr>
-                    <th>用印事由</th>
-                    <th>操作人</th>
-                    <th>调用资产</th>
-                    <th>文件</th>
-                    <th>OA 截图</th>
-                    <th>归档时间</th>
-                    <th>操作</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredArchivedCases.length > 0 ? (
-                    filteredArchivedCases.map((record) => (
-                      <tr key={record.id}>
-                        <td>{caseDisplayReason(record)}</td>
-                        <td>{record.operatorDisplayName}</td>
-                        <td>
-                          {caseAssetUsage(record).length > 0 ? (
-                            <div className="usage-list">
-                              {caseAssetUsage(record).map((asset) => (
-                                <span className="usage-pill" key={asset.id}>
-                                  {asset.type}：{asset.label}{asset.count > 1 ? ` ×${asset.count}` : ''}
-                                </span>
-                              ))}
-                            </div>
-                          ) : (
-                            '-'
-                          )}
-                        </td>
-                        <td>{record.sourceFileName || '-'}</td>
-                        <td>
-                          {record.approvalProofFileName ? (
-                            <a
-                              className="archive-proof-link"
-                              href={caseApprovalProofUrl(record.id, record.updatedAt)}
-                              rel="noreferrer"
-                              target="_blank"
-                            >
-                              <img alt={`OA 审批截图：${caseDisplayReason(record) || caseDisplayTitle(record)}`} src={caseApprovalProofUrl(record.id, record.updatedAt)} />
-                            </a>
-                          ) : (
-                            '-'
-                          )}
-                        </td>
-                        <td>{record.archivedAt || '-'}</td>
-                        <td>
-                          <TextActionLink href={sealedPdfUrl(record.id)}>下载 PDF</TextActionLink>
-                        </td>
-                      </tr>
-                    ))
-                  ) : (
+          <section className="archive-view" aria-label="用印记录">
+            <Panel title="归档列表">
+              <div className="archive-toolbar">
+                <label className="search-box">
+                  <Search size={15} />
+                  <input placeholder="搜索用印事由、操作人、文件名" value={query} onChange={(event) => setQuery(event.target.value)} />
+                </label>
+              </div>
+              <div className="archive-table-wrap">
+                <table className="archive-table">
+                  <thead>
                     <tr>
-                      <td colSpan={7}>暂无正式用印记录</td>
+                      <th>用印事由</th>
+                      <th>操作人</th>
+                      <th>调用资产</th>
+                      <th>文件</th>
+                      <th>OA 截图</th>
+                      <th>归档时间</th>
+                      <th>操作</th>
                     </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {filteredArchivedCases.length > 0 ? (
+                      filteredArchivedCases.map((record) => (
+                        <tr key={record.id}>
+                          <td>{caseDisplayReason(record)}</td>
+                          <td>{record.operatorDisplayName}</td>
+                          <td>
+                            {caseAssetUsage(record).length > 0 ? (
+                              <div className="usage-list">
+                                {caseAssetUsage(record).map((asset) => (
+                                  <span className="usage-pill" key={asset.id}>
+                                    {asset.type}：{asset.label}{asset.count > 1 ? ` ×${asset.count}` : ''}
+                                  </span>
+                                ))}
+                              </div>
+                            ) : (
+                              '-'
+                            )}
+                          </td>
+                          <td>{record.sourceFileName || '-'}</td>
+                          <td>
+                            {record.approvalProofFileName ? (
+                              <a
+                                className="archive-proof-link"
+                                href={caseApprovalProofUrl(record.id, record.updatedAt)}
+                                rel="noreferrer"
+                                target="_blank"
+                              >
+                                <img alt={`OA 审批截图：${caseDisplayReason(record) || caseDisplayTitle(record)}`} src={caseApprovalProofUrl(record.id, record.updatedAt)} />
+                              </a>
+                            ) : (
+                              '-'
+                            )}
+                          </td>
+                          <td>{record.archivedAt || '-'}</td>
+                          <td>
+                            <TextActionLink href={sealedPdfUrl(record.id)}>下载 PDF</TextActionLink>
+                          </td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr>
+                        <td colSpan={7}>暂无正式用印记录</td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </Panel>
           </section>
         ) : null}
 
         {activeView === 'assets' ? (
           <section className="assets-view">
-            <section className="asset-folder-panel panel" aria-label="印章文件夹">
-              {!canMaintainStampLibrary ? (
-                <p className="permission-note">公共印章和印章文件夹只能由管理员添加、编辑和删除。</p>
-              ) : null}
-              <div className="asset-folder-list">
-                <button
-                  className={selectedStampFolderId === ALL_STAMP_FOLDER_ID ? 'asset-folder-item asset-folder-item--active' : 'asset-folder-item'}
-                  type="button"
-                  onClick={() => setSelectedStampFolderId(ALL_STAMP_FOLDER_ID)}
-                >
-                  <span>全部印章</span>
-                  <strong>{stampLibraryAssets.length}</strong>
-                </button>
-                {assetFolders.map((folder) => (
-                  <span className="asset-folder-control" key={folder.id}>
-                    <button
-                      className={selectedStampFolderId === folder.id ? 'asset-folder-item asset-folder-item--active' : 'asset-folder-item'}
-                      type="button"
-                      onClick={() => setSelectedStampFolderId(folder.id)}
-                    >
-                      <span>{folder.name}</span>
-                      <strong>{stampFolderCounts.get(folder.id) ?? 0}</strong>
-                    </button>
-                    {canManageAssetFolders ? (
+            <section className="asset-folder-panel" aria-label="印章文件夹">
+              <Panel title="印章文件夹">
+                {!canMaintainStampLibrary ? (
+                  <p className="permission-note">公共印章和印章文件夹只能由管理员添加、编辑和删除。</p>
+                ) : null}
+                <div className="asset-folder-list">
+                  <button
+                    className={selectedStampFolderId === ALL_STAMP_FOLDER_ID ? 'asset-folder-item asset-folder-item--active' : 'asset-folder-item'}
+                    type="button"
+                    onClick={() => setSelectedStampFolderId(ALL_STAMP_FOLDER_ID)}
+                  >
+                    <span>全部印章</span>
+                    <strong>{stampLibraryAssets.length}</strong>
+                  </button>
+                  {assetFolders.map((folder) => (
+                    <span className="asset-folder-control" key={folder.id}>
                       <button
-                        aria-label={`编辑文件夹 ${folder.name}`}
-                        className="asset-folder-edit-button"
-                        disabled={isSaving}
-                        title="编辑文件夹名称"
+                        className={selectedStampFolderId === folder.id ? 'asset-folder-item asset-folder-item--active' : 'asset-folder-item'}
                         type="button"
-                        onClick={() => openEditFolderDialog(folder)}
+                        onClick={() => setSelectedStampFolderId(folder.id)}
                       >
-                        <Pencil size={12} />
+                        <span>{folder.name}</span>
+                        <strong>{stampFolderCounts.get(folder.id) ?? 0}</strong>
                       </button>
-                    ) : null}
-                  </span>
-                ))}
-                <button
-                  className={selectedStampFolderId === UNFILED_STAMP_FOLDER_ID ? 'asset-folder-item asset-folder-item--active' : 'asset-folder-item'}
-                  type="button"
-                  onClick={() => setSelectedStampFolderId(UNFILED_STAMP_FOLDER_ID)}
-                >
-                  <span>未分类</span>
-                  <strong>{stampFolderCounts.get(UNFILED_STAMP_FOLDER_ID) ?? 0}</strong>
-                </button>
-              </div>
-            </section>
-            <section className="asset-list-panel panel">
-              <div className="panel-heading">
-                <div>
-                  <h2>印章清单</h2>
-                  <span className="muted">替换图片会生成新版本；删除会彻底移除该印章。</span>
-                </div>
-              </div>
-              <div className="asset-list">
-              {visibleStampLibraryAssets.length === 0 ? (
-                <EmptyState className="asset-list-empty" title={null} message="当前文件夹暂无印章。" />
-              ) : null}
-              {visibleStampLibraryAssets.map((asset) => {
-                const canManageCurrentAsset = canManageAsset(asset, bootstrap.currentUser)
-                const isSelectedAsset = selectedLibraryAssetId === asset.id
-
-                return (
-                <article
-                  aria-label={`${asset.name} 素材卡片`}
-                  className={[
-                    asset.enabled ? 'asset-card' : 'asset-card asset-card--disabled',
-                    isSelectedAsset ? 'asset-card--selected' : '',
-                    editingAssetId === asset.id ? 'asset-card--editing' : '',
-                  ].filter(Boolean).join(' ')}
-                  key={asset.id}
-                  tabIndex={0}
-                  onClick={() => setSelectedLibraryAssetId(asset.id)}
-                  onFocus={() => setSelectedLibraryAssetId(asset.id)}
-                  onPaste={(event) => {
-                    if (!pasteAssetImageFromLibrary(asset, event.clipboardData)) return
-                    event.preventDefault()
-                  }}
-                >
-                  {asset.enabled ? (
-                    <img alt={asset.name} src={assetImageUrl(asset.id)} />
-                  ) : (
-                    <div aria-label={`${asset.name} 图片已删除`} className="asset-card__image-empty">
-                      <Upload size={16} />
-                      <span>粘贴新图片</span>
-                    </div>
-                  )}
-                  <div className="asset-card__body">
-                    {editingAssetId === asset.id ? (
-                      <form
-                        className="asset-edit-form"
-                        onSubmit={(event) => {
-                          event.preventDefault()
-                          void saveAssetMetadata(asset)
-                        }}
-                      >
-                        <label>
-                          名称
-                          <input
-                            aria-label={`编辑 ${asset.name} 名称`}
-                            value={editingAssetName}
-                            onChange={(event) => setEditingAssetName(event.target.value)}
-                          />
-                        </label>
-                        {asset.kind === 'stamp' ? (
-                          <label>
-                            文件夹
-                            <select
-                              aria-label={`移动 ${asset.name} 到文件夹`}
-                              value={editingAssetFolderId}
-                              onChange={(event) => setEditingAssetFolderId(event.target.value)}
-                            >
-                              <option value="">未分类</option>
-                              {assetFolders.map((folder) => (
-                                <option key={folder.id} value={folder.id}>{folder.name}</option>
-                              ))}
-                            </select>
-                          </label>
-                        ) : null}
-                        <Button disabled={isSaving} icon={<Save size={13} />} type="submit">保存</Button>
-                        <Button
+                      {canManageAssetFolders ? (
+                        <button
+                          aria-label={`编辑文件夹 ${folder.name}`}
+                          className="asset-folder-edit-button"
                           disabled={isSaving}
-                          onClick={() => {
-                            setEditingAssetFolderId('')
-                            setEditingAssetId('')
-                            setEditingAssetName('')
+                          title="编辑文件夹名称"
+                          type="button"
+                          onClick={() => openEditFolderDialog(folder)}
+                        >
+                          <Pencil size={12} />
+                        </button>
+                      ) : null}
+                    </span>
+                  ))}
+                  <button
+                    className={selectedStampFolderId === UNFILED_STAMP_FOLDER_ID ? 'asset-folder-item asset-folder-item--active' : 'asset-folder-item'}
+                    type="button"
+                    onClick={() => setSelectedStampFolderId(UNFILED_STAMP_FOLDER_ID)}
+                  >
+                    <span>未分类</span>
+                    <strong>{stampFolderCounts.get(UNFILED_STAMP_FOLDER_ID) ?? 0}</strong>
+                  </button>
+                </div>
+              </Panel>
+            </section>
+            <section className="asset-list-panel" aria-label="印章清单">
+              <Panel title="印章清单" hint="替换图片会生成新版本；删除会彻底移除该印章。">
+                <div className="asset-list">
+                {visibleStampLibraryAssets.length === 0 ? (
+                  <EmptyState className="asset-list-empty" title={null} message="当前文件夹暂无印章。" />
+                ) : null}
+                {visibleStampLibraryAssets.map((asset) => {
+                  const canManageCurrentAsset = canManageAsset(asset, bootstrap.currentUser)
+                  const isSelectedAsset = selectedLibraryAssetId === asset.id
+
+                  return (
+                  <article
+                    aria-label={`${asset.name} 素材卡片`}
+                    className={[
+                      asset.enabled ? 'asset-card' : 'asset-card asset-card--disabled',
+                      isSelectedAsset ? 'asset-card--selected' : '',
+                      editingAssetId === asset.id ? 'asset-card--editing' : '',
+                    ].filter(Boolean).join(' ')}
+                    key={asset.id}
+                    tabIndex={0}
+                    onClick={() => setSelectedLibraryAssetId(asset.id)}
+                    onFocus={() => setSelectedLibraryAssetId(asset.id)}
+                    onPaste={(event) => {
+                      if (!pasteAssetImageFromLibrary(asset, event.clipboardData)) return
+                      event.preventDefault()
+                    }}
+                  >
+                    {asset.enabled ? (
+                      <img alt={asset.name} src={assetImageUrl(asset.id)} />
+                    ) : (
+                      <div aria-label={`${asset.name} 图片已删除`} className="asset-card__image-empty">
+                        <Upload size={16} />
+                        <span>粘贴新图片</span>
+                      </div>
+                    )}
+                    <div className="asset-card__body">
+                      {editingAssetId === asset.id ? (
+                        <form
+                          className="asset-edit-form"
+                          onSubmit={(event) => {
+                            event.preventDefault()
+                            void saveAssetMetadata(asset)
                           }}
                         >
-                          取消
-                        </Button>
-                      </form>
-                    ) : (
-                      <>
-                        <strong>{asset.name}</strong>
-                        <div className="asset-card__meta">
-                          <span className="asset-card__folder">文件夹：{assetFolderLabel(asset, assetFolders)}</span>
-                          <span>{asset.enabled ? '启用' : '图片已删除'}</span>
-                          <span>版本 {asset.id.slice(-6)}</span>
-                        </div>
-                        <span className="asset-card__hint">
-                          {isSelectedAsset ? '已选中，可直接粘贴新图片' : '点击选中后可粘贴新图片'}
-                        </span>
-                      </>
-                    )}
-                  </div>
-                  <div className="asset-card__actions">
-                    {canManageCurrentAsset && editingAssetId !== asset.id ? (
-                      <>
-                        <button
-                          aria-label={`编辑 ${asset.name}`}
-                          className="asset-action-button"
-                          disabled={isSaving}
-                          type="button"
-                          onClick={() => startEditingAsset(asset)}
-                        >
-                          <Pencil size={13} />
-                          <span>编辑</span>
-                        </button>
-                        <label
-                          aria-label={`替换 ${asset.name} 图片`}
-                          className={isSaving ? 'asset-action-button asset-action-button--disabled' : 'asset-action-button'}
-                        >
-                          <Upload size={13} />
-                          <span>{asset.enabled ? '替换图片' : '上传图片'}</span>
-                          <input
-                            accept="image/png,image/jpeg"
-                            aria-label={`替换 ${asset.name} 图片文件`}
+                          <label>
+                            名称
+                            <input
+                              aria-label={`编辑 ${asset.name} 名称`}
+                              value={editingAssetName}
+                              onChange={(event) => setEditingAssetName(event.target.value)}
+                            />
+                          </label>
+                          {asset.kind === 'stamp' ? (
+                            <label>
+                              文件夹
+                              <select
+                                aria-label={`移动 ${asset.name} 到文件夹`}
+                                value={editingAssetFolderId}
+                                onChange={(event) => setEditingAssetFolderId(event.target.value)}
+                              >
+                                <option value="">未分类</option>
+                                {assetFolders.map((folder) => (
+                                  <option key={folder.id} value={folder.id}>{folder.name}</option>
+                                ))}
+                              </select>
+                            </label>
+                          ) : null}
+                          <Button disabled={isSaving} icon={<Save size={13} />} type="submit">保存</Button>
+                          <Button
                             disabled={isSaving}
-                            type="file"
-                            onChange={(event) => void replaceAssetImageFromLibrary(asset, fileFromInput(event))}
-                          />
-                        </label>
-                        {asset.enabled ? (
+                            onClick={() => {
+                              setEditingAssetFolderId('')
+                              setEditingAssetId('')
+                              setEditingAssetName('')
+                            }}
+                          >
+                            取消
+                          </Button>
+                        </form>
+                      ) : (
+                        <>
+                          <strong>{asset.name}</strong>
+                          <div className="asset-card__meta">
+                            <span className="asset-card__folder">文件夹：{assetFolderLabel(asset, assetFolders)}</span>
+                            <span>{asset.enabled ? '启用' : '图片已删除'}</span>
+                            <span>版本 {asset.id.slice(-6)}</span>
+                          </div>
+                          <span className="asset-card__hint">
+                            {isSelectedAsset ? '已选中，可直接粘贴新图片' : '点击选中后可粘贴新图片'}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                    <div className="asset-card__actions">
+                      {canManageCurrentAsset && editingAssetId !== asset.id ? (
+                        <>
                           <button
-                            aria-label={`删除 ${asset.name}`}
-                            className="asset-action-button asset-action-button--danger"
+                            aria-label={`编辑 ${asset.name}`}
+                            className="asset-action-button"
                             disabled={isSaving}
                             type="button"
-                            onClick={() => void deleteAssetFromLibrary(asset)}
+                            onClick={() => startEditingAsset(asset)}
                           >
-                            <Trash2 size={13} />
-                            <span>删除</span>
+                            <Pencil size={13} />
+                            <span>编辑</span>
                           </button>
-                        ) : null}
-                      </>
-                    ) : !canManageCurrentAsset ? (
-                      <span className="asset-card__locked">仅管理员可管理</span>
-                    ) : null}
-                  </div>
-                </article>
-                )
-              })}
-              </div>
+                          <label
+                            aria-label={`替换 ${asset.name} 图片`}
+                            className={isSaving ? 'asset-action-button asset-action-button--disabled' : 'asset-action-button'}
+                          >
+                            <Upload size={13} />
+                            <span>{asset.enabled ? '替换图片' : '上传图片'}</span>
+                            <input
+                              accept="image/png,image/jpeg"
+                              aria-label={`替换 ${asset.name} 图片文件`}
+                              disabled={isSaving}
+                              type="file"
+                              onChange={(event) => void replaceAssetImageFromLibrary(asset, fileFromInput(event))}
+                            />
+                          </label>
+                          {asset.enabled ? (
+                            <button
+                              aria-label={`删除 ${asset.name}`}
+                              className="asset-action-button asset-action-button--danger"
+                              disabled={isSaving}
+                              type="button"
+                              onClick={() => void deleteAssetFromLibrary(asset)}
+                            >
+                              <Trash2 size={13} />
+                              <span>删除</span>
+                            </button>
+                          ) : null}
+                        </>
+                      ) : !canManageCurrentAsset ? (
+                        <span className="asset-card__locked">仅管理员可管理</span>
+                      ) : null}
+                    </div>
+                  </article>
+                  )
+                })}
+                </div>
+              </Panel>
             </section>
             {assetDialog === 'folder' ? (
               <div className="asset-modal-backdrop">

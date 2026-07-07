@@ -34,7 +34,7 @@ test('shared Page owns the compact default title and description behavior', asyn
 test('Stoka re-exports the shared Page instead of shadowing it locally', async () => {
   const source = await readRepoFile('frontend/apps/stoka/src/components/Primitives.ts')
 
-  assert.match(source, /export \{ Page \} from '@trada\/ui\/surfaces'/)
+  assert.match(source, /export \{[^}]*\bPage\b[^}]*\} from '@trada\/ui\/surfaces'/)
   assert.doesNotMatch(source, /export function Page/)
 })
 

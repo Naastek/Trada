@@ -593,7 +593,6 @@ export function CoverageBoardPage({
   return (
     <Page
       title="总览"
-      description="全盘透视内的摘要视角，先看当前周期缺口、补货截止和预警，再下钻到客户、SKU、仓库和周期明细。"
       action={syncStatus}
     >
       {content}

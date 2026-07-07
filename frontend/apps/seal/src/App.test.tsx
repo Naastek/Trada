@@ -926,7 +926,8 @@ describe('Seal workspace', () => {
 
     const assetsView = document.querySelector('.assets-view')
     expect(assetsView?.firstElementChild).toHaveClass('asset-folder-panel')
-    expect(screen.queryByRole('heading', { name: '文件夹' })).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '印章文件夹' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '印章清单' })).toBeInTheDocument()
     expect(await screen.findByText('文件夹：万汇公司')).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: '新增印章' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '新增文件夹' })).toBeInTheDocument()

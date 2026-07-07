@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { DataTable, FilterGrid, Page, Panel, SelectField, Stack, StatGrid } from '../../components/Primitives'
+import { DataTable, FilterGrid, Page, Panel, Section, SelectField, Stack, StatGrid } from '../../components/Primitives'
 import { EmptyState, ErrorState, Skeleton } from '../../components/states'
 import { useApi } from '../../hooks/useApi'
 import { compactDateTime, ton } from '../../utils/format'
@@ -65,13 +65,8 @@ export function CalculationHistoryPanel({ showHeading = false }: { showHeading?:
     row.fromCoveragePercent !== row.toCoveragePercent || row.fromShortageQtyTon !== row.toShortageQtyTon
   )), [diff.data.rows])
 
-  return (
-    <Stack>
-      {showHeading ? (
-        <div className="section-heading-row">
-          <strong>计算历史</strong>
-        </div>
-      ) : null}
+  const content = (
+    <>
       <StatGrid
         stats={[
           { label: '历史批次', value: history.data.rows.length, onClick: () => scrollToSection('calculation-run-list') },
@@ -100,35 +95,45 @@ export function CalculationHistoryPanel({ showHeading = false }: { showHeading?:
             </Panel>
           </div>
           <div id="calculation-diff-panel">
-          <Panel title="批次对比" hint={`${changedRows.length} 个变化单元`}>
-            <FilterGrid>
-              <SelectField label="基准批次" value={effectiveBaseline} onChange={setBaselineId} options={options} />
-              <SelectField label="目标批次" value={effectiveTarget} onChange={setTargetId} options={options} />
-            </FilterGrid>
-            {diff.loading ? <Skeleton label="批次变化加载中" /> : null}
-            {diff.error ? <ErrorState message={diff.error} /> : null}
-            {!diff.loading && !diff.error ? (
-              <DataTable
-                rows={changedRows as unknown as Record<string, unknown>[]}
-                columns={[
-                  { key: 'row', title: '仓库 x SKU', render: (row) => `${row.labelPrimary ?? '-'} / ${row.labelSecondary ?? '-'}` },
-                  { key: 'period', title: '周期', render: (row) => String(row.periodKey ?? '-') },
-                  { key: 'coverage', title: '覆盖变化', render: (row) => `${Number(row.fromCoveragePercent ?? 0).toFixed(1)}% -> ${Number(row.toCoveragePercent ?? 0).toFixed(1)}%` },
-                  { key: 'shortage', title: '缺口变化', render: (row) => `${ton(row.fromShortageQtyTon)} -> ${ton(row.toShortageQtyTon)} 吨` },
-                ]}
-              />
-            ) : null}
-          </Panel>
+            <Panel title="批次对比" hint={`${changedRows.length} 个变化单元`}>
+              <FilterGrid>
+                <SelectField label="基准批次" value={effectiveBaseline} onChange={setBaselineId} options={options} />
+                <SelectField label="目标批次" value={effectiveTarget} onChange={setTargetId} options={options} />
+              </FilterGrid>
+              {diff.loading ? <Skeleton label="批次变化加载中" /> : null}
+              {diff.error ? <ErrorState message={diff.error} /> : null}
+              {!diff.loading && !diff.error ? (
+                <DataTable
+                  rows={changedRows as unknown as Record<string, unknown>[]}
+                  columns={[
+                    { key: 'row', title: '仓库 x SKU', render: (row) => `${row.labelPrimary ?? '-'} / ${row.labelSecondary ?? '-'}` },
+                    { key: 'period', title: '周期', render: (row) => String(row.periodKey ?? '-') },
+                    { key: 'coverage', title: '覆盖变化', render: (row) => `${Number(row.fromCoveragePercent ?? 0).toFixed(1)}% -> ${Number(row.toCoveragePercent ?? 0).toFixed(1)}%` },
+                    { key: 'shortage', title: '缺口变化', render: (row) => `${ton(row.fromShortageQtyTon)} -> ${ton(row.toShortageQtyTon)} 吨` },
+                  ]}
+                />
+              ) : null}
+            </Panel>
           </div>
         </>
       ) : null}
+    </>
+  )
+
+  if (showHeading) {
+    return <Section title="计算历史">{content}</Section>
+  }
+
+  return (
+    <Stack>
+      {content}
     </Stack>
   )
 }
 
 export function CalculationHistoryPage() {
   return (
-    <Page title="计算历史" description="查看计算批次、覆盖率变化和缺口变化，用于排查口径或数据更新影响。">
+    <Page title="计算历史">
       <CalculationHistoryPanel />
     </Page>
   )

@@ -42,8 +42,12 @@ export function ChangeOwnPasswordPanel({
   }
 
   return (
-    <section className="message-panel password-panel" aria-labelledby="own-password-title">
-      <h2 id="own-password-title">{title}</h2>
+    <section className="panel password-panel" aria-labelledby="own-password-title">
+      <div className="panel-heading">
+        <div className="panel-title-row">
+          <h2 id="own-password-title">{title}</h2>
+        </div>
+      </div>
       {description ? <p className="summary-copy">{description}</p> : null}
       <form className="inline-form-grid" onSubmit={(event) => void submitPasswordChange(event)}>
         {username ? (

@@ -30,10 +30,10 @@
   --sidebar-hover: var(--color-sidebar-hover);
   --sidebar-width: 184px;
   --sidebar-collapsed-width: 72px;
-  --space-page: clamp(24px, 2.4vw, 34px);
-  --space-page-mobile: 14px;
-  --space-panel: 18px;
-  --space-section: 18px;
+  --page-padding-x: clamp(24px, 2.4vw, 34px);
+  --page-padding-y: 24px;
+  --panel-gap: 18px;
+  --panel-padding: 18px;
   --space-inline: 14px;
   --font-display: "Newsreader", "Songti SC", "Noto Serif SC", serif;
   --font-body: "Hanken Grotesk", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
@@ -289,32 +289,34 @@ label {
   border: 0;
 }
 
-.admin-shell,
-.login-shell {
+.admin-shell {
   min-height: 100vh;
-  padding: var(--space-page);
 }
 
 .admin-shell {
   display: grid;
   align-content: start;
-  gap: var(--space-section);
+  gap: var(--panel-gap);
+}
+
+.admin-shell > .loading-state {
+  margin: var(--page-padding-y) var(--page-padding-x);
 }
 
 .login-shell {
   display: grid;
   min-height: 100dvh;
   place-items: center;
-  padding-block: var(--space-page);
+  padding: var(--page-padding-y) var(--page-padding-x);
 }
 
 .login-panel,
 .message-panel {
   width: min(420px, 100%);
   border: 1px solid #cfd6d1;
-  border-radius: 8px;
+  border-radius: var(--radius);
   background: #ffffff;
-  padding: var(--space-panel);
+  padding: var(--panel-padding);
 }
 
 .login-panel {
@@ -542,65 +544,19 @@ label {
 
 .passauth-main {
   min-width: 0;
-  padding: var(--space-page);
-}
-
-.passauth-main > .workspace,
-.admin-shell > .workspace {
-  min-height: auto;
-  padding: 0;
-  overflow-x: visible;
-}
-
-.passauth-main .workspace-header,
-.admin-shell > .workspace .workspace-header {
-  margin-bottom: 0;
-  border-bottom: 0;
-  padding: 0;
-}
-
-.passauth-main .workspace-header--titlebar,
-.admin-shell > .workspace .workspace-header--titlebar {
-  align-items: center;
-  border-bottom: 1px solid #d8ddd8;
-  padding-bottom: 12px;
-  margin-bottom: 0;
-}
-
-.passauth-main .workspace-header h1,
-.admin-shell > .workspace .workspace-header h1 {
-  font-size: 22px;
-  font-weight: 650;
-  line-height: 1.18;
-}
-
-.passauth-main .workspace-header__description,
-.admin-shell > .workspace .workspace-header__description {
-  margin-top: 4px;
-  font-size: 12px;
-  line-height: 1.4;
-}
-
-.passauth-main .workspace-header__actions,
-.admin-shell > .workspace .workspace-header__actions {
-  padding-top: 0;
 }
 
 .account-dashboard,
 .manager-screen {
   display: grid;
   align-content: start;
-  gap: 20px;
-}
-
-.account-dashboard-header {
-  border-bottom: 1px solid #d8ddd8;
+  gap: var(--panel-gap);
 }
 
 .account-summary-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
-  gap: 20px;
+  gap: var(--panel-gap);
   align-items: stretch;
 }
 
@@ -784,19 +740,6 @@ label {
   padding: 16px;
 }
 
-.diagnostics-stack {
-  display: grid;
-  gap: 18px;
-}
-
-.system-connections-panel h2,
-.login-records-panel h2 {
-  margin: 0;
-  color: #17201c;
-  font-size: 15px;
-  line-height: 1.3;
-}
-
 .login-records-table {
   min-width: 720px;
 }
@@ -960,6 +903,13 @@ label {
   border: 1px solid #d8ddd8;
   border-radius: 8px;
   background: #ffffff;
+}
+
+.table-panel-heading {
+  margin: 0;
+  border-bottom: 1px solid #e5e9e5;
+  background: #fbfcfb;
+  padding: 14px 18px;
 }
 
 .module-role-label-panel {
@@ -1248,7 +1198,7 @@ label {
   display: flex;
   justify-content: flex-end;
   pointer-events: none;
-  padding: var(--space-page);
+  padding: var(--page-padding-y) var(--page-padding-x);
 }
 
 .passauth-layout--sidebar-collapsed .account-dialog-layer {
@@ -1632,14 +1582,6 @@ label {
 .debug-readonly-item strong {
   color: var(--accent);
   font-size: 12px;
-}
-
-.section-title-row {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin-bottom: 10px;
-  color: #23302a;
 }
 
 .grant-list,
@@ -2282,15 +2224,18 @@ label {
 
   .account-dialog-layer {
     left: 0;
-    padding: var(--space-page-mobile);
+    padding: var(--page-padding-y) var(--page-padding-x);
   }
 }
 
 @media (max-width: 640px) {
-  .admin-shell,
-  .login-shell,
-  .passauth-main {
-    padding: var(--space-page-mobile);
+  :root {
+    --page-padding-x: 14px;
+    --page-padding-y: 14px;
+  }
+
+  .login-shell {
+    padding: var(--page-padding-y) var(--page-padding-x);
   }
 
   .admin-header {

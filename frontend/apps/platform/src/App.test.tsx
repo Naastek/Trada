@@ -22,7 +22,6 @@ const idManagerSource = readFileSync(resolve(__dirname, 'routes/IdManager.tsx'),
 const accountTableSource = readFileSync(resolve(__dirname, 'components/AccountTable.tsx'), 'utf8')
 const moduleGrantPanelSource = readFileSync(resolve(__dirname, 'components/ModuleGrantPanel.tsx'), 'utf8')
 const permissionDebugSource = readFileSync(resolve(__dirname, 'routes/PermissionDebug.tsx'), 'utf8')
-const uiStrategySource = readFileSync(resolve(__dirname, '../../../../docs/ui/UI_UNIFICATION_STRATEGY.md'), 'utf8')
 
 const adminAccount = {
   id: 'auth-user-admin',
@@ -856,7 +855,7 @@ describe('PassAuth UI', () => {
     expect(screen.queryByRole('table', { name: /^账号$/i })).not.toBeInTheDocument()
   })
 
-  it('renders compact visible Page headers for the three PassAuth admin views', async () => {
+  it('renders compact sr-only Page headers for the three PassAuth sidebar views', async () => {
     const user = userEvent.setup()
     mockFetchForAdmin()
 
@@ -867,9 +866,9 @@ describe('PassAuth UI', () => {
       expect(header).toBeInTheDocument()
       return header as HTMLElement
     })
-    expect(accountHeader).toHaveClass('workspace-header--titlebar')
-    expect(within(accountHeader).getByRole('heading', { name: '我的账号' })).not.toHaveClass('sr-only')
-    expect(within(accountHeader).getByText('查看账号状态、模块访问和安全设置。')).toBeInTheDocument()
+    expect(accountHeader).toHaveClass('workspace-header--actionbar')
+    expect(within(accountHeader).getByRole('heading', { name: '我的账号' })).toHaveClass('sr-only')
+    expect(screen.queryByText('查看账号状态、模块访问和安全设置。')).not.toBeInTheDocument()
     expect(within(accountHeader).getByRole('button', { name: /管理所有账号/i })).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: /权限管理/i }))
@@ -878,9 +877,9 @@ describe('PassAuth UI', () => {
       expect(header).toBeInTheDocument()
       return header as HTMLElement
     })
-    expect(managerHeader).toHaveClass('workspace-header--titlebar')
-    expect(within(managerHeader).getByRole('heading', { name: '权限管理' })).not.toHaveClass('sr-only')
-    expect(within(managerHeader).getByText(/管理账号状态、模块访问和业务权限入口。/i)).toBeInTheDocument()
+    expect(managerHeader).toHaveClass('workspace-header--actionbar')
+    expect(within(managerHeader).getByRole('heading', { name: '权限管理' })).toHaveClass('sr-only')
+    expect(screen.queryByText(/管理账号状态、模块访问和业务权限入口。/i)).not.toBeInTheDocument()
     expect(within(managerHeader).getByRole('button', { name: /新增账号/i })).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: /权限调试/i }))
@@ -889,9 +888,9 @@ describe('PassAuth UI', () => {
       expect(header).toBeInTheDocument()
       return header as HTMLElement
     })
-    expect(debugHeader).toHaveClass('workspace-header--titlebar')
-    expect(within(debugHeader).getByRole('heading', { name: '权限调试' })).not.toHaveClass('sr-only')
-    expect(within(debugHeader).getByText(/查看目标账号的模块入口和业务权限结果。/i)).toBeInTheDocument()
+    expect(debugHeader).toHaveClass('workspace-header--actionbar')
+    expect(within(debugHeader).getByRole('heading', { name: '权限调试' })).toHaveClass('sr-only')
+    expect(screen.queryByText(/查看目标账号的模块入口和业务权限结果。/i)).not.toBeInTheDocument()
     expect(within(debugHeader).getByText('临时模拟')).toBeInTheDocument()
   })
 
@@ -2389,6 +2388,9 @@ describe('PassAuth UI', () => {
   })
 
   it('keeps PassAuth page layout rules compact and even', () => {
+    expect(appStyles).toMatch(/\.passauth-main\s*\{\s*min-width:\s*0;\s*\}/)
+    expect(appStyles).not.toContain('.passauth-main > .workspace')
+    expect(appStyles).not.toContain('.section-title-row')
     expect(appStyles).not.toMatch(
       /\.passauth-main \.workspace-header,\s*\.admin-shell > \.workspace \.workspace-header\s*\{[^}]*padding-bottom:\s*16px/s,
     )
@@ -2403,13 +2405,6 @@ describe('PassAuth UI', () => {
     expect(appStyles).toMatch(/\.inline-form-grid \.secondary-button\s*\{[^}]*justify-self:\s*stretch/s)
     expect(appStyles).toMatch(/\.permission-debug-boundary\s*\{[^}]*width:\s*100%/s)
     expect(appStyles).toMatch(/\.permission-debug-grid\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/s)
-  })
-
-  it('documents PassAuth visible Page header exceptions in the UI strategy', () => {
-    expect(uiStrategySource).toContain('PassAuth / 我的账号')
-    expect(uiStrategySource).toContain('PassAuth / 权限管理')
-    expect(uiStrategySource).toContain('PassAuth / 权限调试')
-    expect(uiStrategySource).toContain('三页是 PassAuth 工作区首屏和管理员工具入口')
   })
 
   it('uses the unified mobile top menu for PassAuth instead of a full-width mobile sidebar', async () => {

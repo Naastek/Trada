@@ -332,14 +332,12 @@ describe('FullMatrixPage', () => {
     expect(okStatusHeaderRule).toContain('color: var(--color-ok);')
   })
 
-  it('keeps filter popovers unclipped and removes inherited board gaps', () => {
-    const filtersPanelRule = firstCssRule('#full-matrix-filters-panel .panel')
+  it('keeps filter controls aligned and removes inherited board gaps', () => {
     const filterGridRule = firstCssRule('#full-matrix-filters-panel .full-matrix-filter-grid')
     const boardRule = lastCssRule('.full-matrix-board')
 
-    expect(filtersPanelRule).toContain('position: relative;')
-    expect(filtersPanelRule).toContain('z-index: 30;')
-    expect(filtersPanelRule).toContain('overflow: visible;')
+    expect(appStyles).not.toContain('#full-matrix-filters-panel .panel')
+    expect(appStyles).not.toContain('#full-matrix-filters-panel .panel-heading')
     expect(filterGridRule).toContain('justify-content: start;')
     expect(filterGridRule).toContain('gap: 8px;')
     expect(boardRule).toContain('display: block;')
@@ -386,7 +384,7 @@ describe('FullMatrixPage', () => {
   })
 
   it('renders legend swatches with the same state treatment as matrix cards', () => {
-    const overviewRule = firstCssRule('.workspace:has(.full-matrix-overview)')
+    const overviewRule = firstCssRule('.full-matrix-page')
     const swatchRule = lastCssRule('.full-matrix-legend__swatch')
     const okRule = lastCssRule('.full-matrix-legend__swatch--ok')
     const riskRule = lastCssRule('.full-matrix-legend__swatch--risk')
@@ -399,6 +397,8 @@ describe('FullMatrixPage', () => {
     const finalMissingInboundRule = lastCssRule('.full-matrix-cell.full-matrix-cell--missing .full-matrix-cell__num--in')
 
     expect(overviewRule).toContain('--full-matrix-risk-line: color-mix(in srgb, var(--coverage-warning-fg) 30%, var(--coverage-warning-bg));')
+    expect(overviewRule).not.toContain('padding:')
+    expect(appStyles).not.toContain('.workspace:has(.full-matrix-overview)')
     expect(swatchRule).toContain('width: 28px;')
     expect(swatchRule).not.toContain('border-left-width: 4px;')
     expect(okRule).not.toContain('border-left-color')
