@@ -36,6 +36,10 @@ export function requestErrorMessage(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback
 }
 
+function isAbortError(error: unknown): boolean {
+  return error instanceof DOMException && error.name === 'AbortError'
+}
+
 export function apiUrl(url: string): string {
   return url.startsWith('/api') ? `${apiBasePath}${url.slice('/api'.length)}` : url
 }
@@ -79,6 +83,26 @@ export async function revokePassAuthSession(): Promise<void> {
     method: 'POST',
     credentials: 'include',
   }).catch(() => undefined)
+}
+
+export async function refreshPassAuthSession(signal?: AbortSignal): Promise<void> {
+  try {
+    const payload = await requestJson<{ account?: unknown }>(`${TRADA_API_BASE_PATHS.passauth}/auth/me`, { signal })
+
+    if (!payload.account || typeof payload.account !== 'object') {
+      window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
+    }
+  } catch (error) {
+    const status = requestErrorStatus(error)
+
+    if (status === 401 || isAbortError(error)) {
+      return
+    }
+
+    console.warn(status
+      ? `PassAuth session refresh failed with status ${status}; will retry.`
+      : 'PassAuth session refresh failed; will retry.')
+  }
 }
 
 function isBootstrapPayload(value: unknown): value is BootstrapPayload {

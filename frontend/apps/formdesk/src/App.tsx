@@ -78,6 +78,7 @@ import {
   requestErrorMessage,
   requestErrorStatus,
   requestJson,
+  refreshPassAuthSession,
   revokePassAuthSession,
   SESSION_EXPIRED_EVENT,
 } from './api/client'
@@ -3837,9 +3838,11 @@ function PermissionDebugFloatingNotice({
  *   让共享登录会话按"最近操作时间"滑动续期；无操作则不续期，服务端按空闲超时自动过期。
  * - 任何请求返回 401（notifySessionExpired 派发 SESSION_EXPIRED_EVENT）即标记会话过期。
  */
-function useSessionGuard() {
+function useSessionGuard(enabled: boolean) {
   return useIdleSessionGuard({
-    keepAlive: () => requestJson('/api/me'),
+    enabled,
+    keepAlive: (signal) => requestJson('/api/me', { signal }),
+    passAuthKeepAlive: refreshPassAuthSession,
     sessionExpiredEventName: SESSION_EXPIRED_EVENT,
   })
 }
@@ -3860,7 +3863,8 @@ export default function App() {
   const [accessDeniedMessage, setAccessDeniedMessage] = useState('')
   const [toast, setToast] = useState<ToastState | null>(null)
   const [permissionDebugExiting, setPermissionDebugExiting] = useState(false)
-  const sessionExpired = useSessionGuard()
+  const [loggingOut, setLoggingOut] = useState(false)
+  const sessionExpired = useSessionGuard(Boolean(bootstrap) && !needsLogin && !loggingOut)
 
   function pushToast(text: string, tone: ToastTone = 'info') {
     setToast({ text, tone })
@@ -4027,6 +4031,7 @@ export default function App() {
       return
     }
 
+    setLoggingOut(true)
     clearCachedBootstrap()
     await Promise.allSettled([
       requestJson('/api/auth/logout', { method: 'POST' }),

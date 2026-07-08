@@ -6,6 +6,27 @@ const apiBasePath = (import.meta.env.VITE_API_BASE_PATH?.replace(/\/$/, '') || T
 
 export const SESSION_EXPIRED_EVENT = 'seal:session-expired'
 
+interface RequestError extends Error {
+  status?: number
+}
+
+function createRequestError(message: string, status: number): RequestError {
+  return Object.assign(new Error(message), { status })
+}
+
+function requestErrorStatus(error: unknown): number | null {
+  return typeof error === 'object' &&
+    error !== null &&
+    'status' in error &&
+    typeof (error as { status?: unknown }).status === 'number'
+    ? (error as { status: number }).status
+    : null
+}
+
+function isAbortError(error: unknown): boolean {
+  return error instanceof DOMException && error.name === 'AbortError'
+}
+
 function apiUrl(path: string): string {
   if (path.startsWith(apiBasePath)) {
     return path
@@ -39,7 +60,7 @@ async function parseJsonResponse<T>(response: Response, path: string): Promise<T
     } catch {
       // Keep fallback message.
     }
-    throw new Error(message)
+    throw createRequestError(message, response.status)
   }
 
   return (await response.json()) as T
@@ -49,6 +70,7 @@ export async function requestJson<T>(path: string, init?: RequestInit): Promise<
   return parseJsonResponse<T>(
     await fetch(apiUrl(path), {
       ...init,
+      credentials: 'include',
       headers: {
         Accept: 'application/json',
         ...(init?.body instanceof FormData ? {} : { 'content-type': 'application/json' }),
@@ -74,8 +96,8 @@ export interface BootstrapPayload {
   }
 }
 
-export function fetchBootstrap() {
-  return requestJson<BootstrapPayload>('/api/bootstrap')
+export function fetchBootstrap(signal?: AbortSignal) {
+  return requestJson<BootstrapPayload>('/api/bootstrap', { signal })
 }
 
 export async function revokePassAuthSession(): Promise<void> {
@@ -83,6 +105,26 @@ export async function revokePassAuthSession(): Promise<void> {
     method: 'POST',
     credentials: 'include',
   }).catch(() => undefined)
+}
+
+export async function refreshPassAuthSession(signal?: AbortSignal): Promise<void> {
+  try {
+    const payload = await requestJson<{ account?: unknown }>(`${TRADA_API_BASE_PATHS.passauth}/auth/me`, { signal })
+
+    if (!payload.account || typeof payload.account !== 'object') {
+      window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
+    }
+  } catch (error) {
+    const status = requestErrorStatus(error)
+
+    if (status === 401 || isAbortError(error)) {
+      return
+    }
+
+    console.warn(status
+      ? `PassAuth session refresh failed with status ${status}; will retry.`
+      : 'PassAuth session refresh failed; will retry.')
+  }
 }
 
 export function createAssetFolder(input: { name: string }) {

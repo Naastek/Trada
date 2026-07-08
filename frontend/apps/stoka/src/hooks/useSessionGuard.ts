@@ -1,5 +1,5 @@
 import { useIdleSessionGuard } from '@trada/ui/sessionGuard'
-import { SESSION_EXPIRED_EVENT, requestJson } from '../api/client'
+import { SESSION_EXPIRED_EVENT, refreshPassAuthSession, requestJson } from '../api/client'
 
 /**
  * 会话守卫：
@@ -7,9 +7,11 @@ import { SESSION_EXPIRED_EVENT, requestJson } from '../api/client'
  *   让共享登录会话按"最近操作时间"滑动续期；无操作则不续期，服务端按空闲超时自动过期。
  * - 任何请求返回 401（client.ts 派发 SESSION_EXPIRED_EVENT）即标记会话过期。
  */
-export function useSessionGuard() {
+export function useSessionGuard(enabled = true) {
   return useIdleSessionGuard({
-    keepAlive: () => requestJson('/api/me'),
+    enabled,
+    keepAlive: (signal) => requestJson('/api/me', { signal }),
+    passAuthKeepAlive: refreshPassAuthSession,
     sessionExpiredEventName: SESSION_EXPIRED_EVENT,
   })
 }

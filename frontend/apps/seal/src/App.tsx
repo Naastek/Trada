@@ -51,6 +51,7 @@ import {
   fetchBootstrap,
   finalizeCase,
   previewContractPdf,
+  refreshPassAuthSession,
   replaceAssetImage,
   revokePassAuthSession,
   sealedPdfUrl,
@@ -378,10 +379,12 @@ export default function App() {
   const [selectedLayerId, setSelectedLayerId] = useState<string | null>(null)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const [loggingOut, setLoggingOut] = useState(false)
   const localDraftFilesRef = useRef(localDraftFiles)
   const sessionExpired = useIdleSessionGuard({
-    enabled: Boolean(bootstrap),
+    enabled: Boolean(bootstrap) && !needsLogin && !loggingOut,
     keepAlive: fetchBootstrap,
+    passAuthKeepAlive: refreshPassAuthSession,
     sessionExpiredEventName: SESSION_EXPIRED_EVENT,
   })
 
@@ -619,6 +622,7 @@ export default function App() {
   }
 
   async function logoutToLoginImmediately() {
+    setLoggingOut(true)
     setError('')
     setCaseForm({ sealReason: '' })
     setSelectedLayerId(null)

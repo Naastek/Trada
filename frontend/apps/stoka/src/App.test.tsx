@@ -2001,6 +2001,61 @@ describe('App account management', () => {
     }
   })
 
+  it('stops PassAuth keepalive immediately after logout starts', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+
+    try {
+      window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'full_matrix')
+      const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+        const url = String(input)
+
+        if (url === '/api/me') {
+          return jsonResponse({ user: adminUser })
+        }
+
+        if (url === '/trada/passauth/api/auth/me') {
+          return jsonResponse({ account: { username: adminUser.username } })
+        }
+
+        if ((url === '/api/auth/logout' || url === '/trada/passauth/api/auth/logout') && init?.method === 'POST') {
+          return new Promise<Response>(() => undefined)
+        }
+
+        return rowsResponse()
+      })
+
+      render(<App />)
+
+      expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
+      await act(async () => undefined)
+
+      const moduleKeepAliveCalls = () => fetchMock.mock.calls.filter(([input]) => String(input) === '/api/me').length
+      const passAuthKeepAliveCalls = () =>
+        fetchMock.mock.calls.filter(([input]) => String(input) === '/trada/passauth/api/auth/me').length
+      const initialModuleKeepAliveCalls = moduleKeepAliveCalls()
+
+      fireEvent.pointerDown(window)
+      act(() => {
+        vi.advanceTimersByTime(10 * 60 * 1000)
+      })
+      expect(moduleKeepAliveCalls()).toBe(initialModuleKeepAliveCalls + 1)
+      expect(passAuthKeepAliveCalls()).toBe(1)
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: '退出' }))
+      })
+
+      fireEvent.pointerDown(window)
+      act(() => {
+        vi.advanceTimersByTime(10 * 60 * 1000)
+      })
+      expect(moduleKeepAliveCalls()).toBe(initialModuleKeepAliveCalls + 1)
+      expect(passAuthKeepAliveCalls()).toBe(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('keeps supply analysis views in the workbench without embedding calculation history in the supply overview', async () => {
     window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'full_matrix')
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {

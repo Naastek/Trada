@@ -5,6 +5,7 @@ import { defineConfig } from 'vitest/config'
 import { defaultViteApiProxyTarget } from '@trada/shared/runtimeTopology'
 
 const apiProxyTarget = process.env.SEAL_DEV_SERVER_URL?.trim() || defaultViteApiProxyTarget('seal')
+const passAuthApiProxyTarget = process.env.PASSAUTH_DEV_SERVER_URL?.trim() || defaultViteApiProxyTarget('passauth')
 
 export default defineConfig({
   base: './',
@@ -16,6 +17,11 @@ export default defineConfig({
   },
   server: {
     proxy: {
+      '/trada/passauth/api': {
+        target: passAuthApiProxyTarget,
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/trada\/passauth\/api/, '/api'),
+      },
       '/trada/seal/api': {
         target: apiProxyTarget,
         changeOrigin: true,

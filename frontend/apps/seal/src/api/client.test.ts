@@ -34,4 +34,68 @@ describe('Seal API client URLs', () => {
       expect.objectContaining({ headers: expect.objectContaining({ 'content-type': 'application/json' }) }),
     )
   })
+
+  it('treats an authenticated PassAuth account response as a successful refresh', async () => {
+    vi.resetModules()
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ account: { username: 'junyu' } }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    const sessionExpiredListener = vi.fn()
+    const { refreshPassAuthSession, SESSION_EXPIRED_EVENT } = await import('./client')
+    window.addEventListener(SESSION_EXPIRED_EVENT, sessionExpiredListener)
+
+    try {
+      await refreshPassAuthSession()
+    } finally {
+      window.removeEventListener(SESSION_EXPIRED_EVENT, sessionExpiredListener)
+    }
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/trada/passauth/api/auth/me',
+      expect.objectContaining({ credentials: 'include' }),
+    )
+    expect(sessionExpiredListener).not.toHaveBeenCalled()
+  })
+
+  it('dispatches session expiration when PassAuth returns no account', async () => {
+    vi.resetModules()
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ account: null }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    })))
+    const sessionExpiredListener = vi.fn()
+    const { refreshPassAuthSession, SESSION_EXPIRED_EVENT } = await import('./client')
+    window.addEventListener(SESSION_EXPIRED_EVENT, sessionExpiredListener)
+
+    try {
+      await refreshPassAuthSession()
+    } finally {
+      window.removeEventListener(SESSION_EXPIRED_EVENT, sessionExpiredListener)
+    }
+
+    expect(sessionExpiredListener).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not force logout for transient PassAuth refresh failures', async () => {
+    vi.resetModules()
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ message: 'bad gateway' }), {
+      status: 502,
+      headers: { 'Content-Type': 'application/json' },
+    })))
+    const sessionExpiredListener = vi.fn()
+    const { refreshPassAuthSession, SESSION_EXPIRED_EVENT } = await import('./client')
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    window.addEventListener(SESSION_EXPIRED_EVENT, sessionExpiredListener)
+
+    try {
+      await refreshPassAuthSession()
+    } finally {
+      window.removeEventListener(SESSION_EXPIRED_EVENT, sessionExpiredListener)
+    }
+
+    expect(sessionExpiredListener).not.toHaveBeenCalled()
+    expect(warnSpy).toHaveBeenCalledWith('PassAuth session refresh failed with status 502; will retry.')
+  })
 })

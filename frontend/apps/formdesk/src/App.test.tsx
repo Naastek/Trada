@@ -658,6 +658,7 @@ describe('App', () => {
     try {
       render(<App />)
       expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
+      await act(async () => undefined)
 
       act(() => {
         vi.advanceTimersByTime(60 * 60 * 1000)
@@ -677,24 +678,107 @@ describe('App', () => {
     }
   })
 
-  it('keeps the shared session alive only after user activity', async () => {
+  it('keeps the module and PassAuth sessions alive only after user activity', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
-      render(<App />)
+      const { unmount } = render(<App />)
       await screen.findByRole('heading', { name: '制单台' })
+      await act(async () => undefined)
 
-      const keepAliveCalls = () =>
+      const moduleKeepAliveCalls = () =>
         vi.mocked(fetch).mock.calls.filter(([input]) => String(input).endsWith('/api/me')).length
+      const passAuthKeepAliveCalls = () =>
+        vi.mocked(fetch).mock.calls.filter(([input]) => String(input) === '/trada/passauth/api/auth/me').length
 
-      vi.advanceTimersByTime(5 * 60 * 1000)
-      expect(keepAliveCalls()).toBe(0)
+      act(() => {
+        vi.advanceTimersByTime(10 * 60 * 1000)
+      })
+      expect(moduleKeepAliveCalls()).toBe(0)
+      expect(passAuthKeepAliveCalls()).toBe(0)
 
       fireEvent.pointerDown(window)
-      vi.advanceTimersByTime(5 * 60 * 1000)
-      expect(keepAliveCalls()).toBe(1)
+      act(() => {
+        vi.advanceTimersByTime(10 * 60 * 1000)
+      })
+      expect(moduleKeepAliveCalls()).toBe(1)
+      expect(passAuthKeepAliveCalls()).toBe(1)
+      expect(fetch).toHaveBeenCalledWith(
+        '/trada/passauth/api/auth/me',
+        expect.objectContaining({ credentials: 'include' }),
+      )
 
-      vi.advanceTimersByTime(5 * 60 * 1000)
-      expect(keepAliveCalls()).toBe(1)
+      act(() => {
+        vi.advanceTimersByTime(10 * 60 * 1000)
+      })
+      expect(moduleKeepAliveCalls()).toBe(1)
+      expect(passAuthKeepAliveCalls()).toBe(1)
+
+      unmount()
+      fireEvent.pointerDown(window)
+      act(() => {
+        vi.advanceTimersByTime(10 * 60 * 1000)
+      })
+      expect(moduleKeepAliveCalls()).toBe(1)
+      expect(passAuthKeepAliveCalls()).toBe(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('stops PassAuth keepalive immediately after logout starts', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+
+        if (url.endsWith('/api/bootstrap')) {
+          return new Response(JSON.stringify(bootstrap), { status: 200 })
+        }
+
+        if (url.endsWith('/api/me')) {
+          return new Response(JSON.stringify({ currentUser: bootstrap.currentUser }), { status: 200 })
+        }
+
+        if (url === '/trada/passauth/api/auth/me') {
+          return new Response(JSON.stringify({ account: { username: bootstrap.currentUser.username } }), { status: 200 })
+        }
+
+        if (
+          (url.endsWith('/api/auth/logout') || url === '/trada/passauth/api/auth/logout') &&
+          init?.method === 'POST'
+        ) {
+          return new Promise<Response>(() => undefined)
+        }
+
+        return new Response('{}', { status: 200 })
+      })
+
+      render(<App />)
+      expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
+      await act(async () => undefined)
+
+      const moduleKeepAliveCalls = () =>
+        vi.mocked(fetch).mock.calls.filter(([input]) => String(input).endsWith('/api/me')).length
+      const passAuthKeepAliveCalls = () =>
+        vi.mocked(fetch).mock.calls.filter(([input]) => String(input) === '/trada/passauth/api/auth/me').length
+
+      fireEvent.pointerDown(window)
+      act(() => {
+        vi.advanceTimersByTime(10 * 60 * 1000)
+      })
+      expect(moduleKeepAliveCalls()).toBe(1)
+      expect(passAuthKeepAliveCalls()).toBe(1)
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: '退出登录' }))
+      })
+
+      fireEvent.pointerDown(window)
+      act(() => {
+        vi.advanceTimersByTime(10 * 60 * 1000)
+      })
+      expect(moduleKeepAliveCalls()).toBe(1)
+      expect(passAuthKeepAliveCalls()).toBe(1)
     } finally {
       vi.useRealTimers()
     }

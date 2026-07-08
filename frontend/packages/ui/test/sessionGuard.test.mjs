@@ -1,0 +1,175 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { JSDOM } from 'jsdom'
+import React, { act } from 'react'
+import { createRoot } from 'react-dom/client'
+
+import { useIdleSessionGuard } from '../src/sessionGuard.ts'
+
+function setupDom() {
+  const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'http://127.0.0.1/trada/formdesk/' })
+
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  globalThis.window = dom.window
+  globalThis.document = dom.window.document
+  globalThis.Element = dom.window.Element
+  globalThis.AbortController = dom.window.AbortController
+  globalThis.AbortSignal = dom.window.AbortSignal
+  globalThis.DOMException = dom.window.DOMException
+
+  Object.defineProperty(dom.window.document, 'visibilityState', {
+    configurable: true,
+    value: 'visible',
+  })
+
+  dom.window.setTimeout = globalThis.setTimeout
+  dom.window.clearTimeout = globalThis.clearTimeout
+  dom.window.setInterval = globalThis.setInterval
+  dom.window.clearInterval = globalThis.clearInterval
+  dom.window.Date = globalThis.Date
+
+  return dom
+}
+
+async function renderGuard({
+  enabled = true,
+  keepAliveIntervalMs = 100,
+  keepAlive,
+  passAuthKeepAlive,
+} = {}) {
+  const rootElement = document.getElementById('root')
+  const root = createRoot(rootElement)
+
+  function Harness(props) {
+    useIdleSessionGuard({
+      enabled: props.enabled,
+      idleTimeoutMs: 10_000,
+      keepAliveIntervalMs,
+      keepAlive,
+      passAuthKeepAlive,
+    })
+    return null
+  }
+
+  await act(async () => {
+    root.render(React.createElement(Harness, { enabled }))
+  })
+
+  return {
+    rerender: async (nextEnabled) => {
+      await act(async () => {
+        root.render(React.createElement(Harness, { enabled: nextEnabled }))
+      })
+    },
+    unmount: async () => {
+      await act(async () => {
+        root.unmount()
+      })
+    },
+  }
+}
+
+async function advanceTimers(t, ms) {
+  await act(async () => {
+    t.mock.timers.tick(ms)
+  })
+}
+
+function dispatchActivity() {
+  window.dispatchEvent(new window.Event('pointerdown'))
+}
+
+function enableMockTimers(t) {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: 0 })
+}
+
+test('passAuthKeepAlive fires on the interval while enabled and visible', async (t) => {
+  enableMockTimers(t)
+  const dom = setupDom()
+  const passAuthKeepAlive = t.mock.fn()
+
+  const guard = await renderGuard({ passAuthKeepAlive })
+  await advanceTimers(t, 100)
+  assert.equal(passAuthKeepAlive.mock.callCount(), 0)
+
+  await advanceTimers(t, 1)
+  dispatchActivity()
+  await advanceTimers(t, 100)
+  assert.equal(passAuthKeepAlive.mock.callCount(), 1)
+
+  await guard.unmount()
+  dom.window.close()
+})
+
+test('in-flight overlap guard prevents concurrent keepalive pings', async (t) => {
+  enableMockTimers(t)
+  const dom = setupDom()
+  let resolveKeepAlive
+  const passAuthKeepAlive = t.mock.fn(() => new Promise((resolve) => {
+    resolveKeepAlive = resolve
+  }))
+
+  const guard = await renderGuard({ passAuthKeepAlive })
+  await advanceTimers(t, 1)
+  dispatchActivity()
+  await advanceTimers(t, 100)
+  assert.equal(passAuthKeepAlive.mock.callCount(), 1)
+
+  await advanceTimers(t, 100)
+  assert.equal(passAuthKeepAlive.mock.callCount(), 1)
+
+  await act(async () => {
+    resolveKeepAlive()
+  })
+  await advanceTimers(t, 1)
+  dispatchActivity()
+  await advanceTimers(t, 100)
+  assert.equal(passAuthKeepAlive.mock.callCount(), 2)
+
+  await guard.unmount()
+  dom.window.close()
+})
+
+test('disabling the guard stops pings and aborts in-flight keepalive work', async (t) => {
+  enableMockTimers(t)
+  const dom = setupDom()
+  const signals = []
+  const passAuthKeepAlive = t.mock.fn((signal) => {
+    signals.push(signal)
+    return new Promise(() => undefined)
+  })
+
+  const guard = await renderGuard({ passAuthKeepAlive })
+  await advanceTimers(t, 1)
+  dispatchActivity()
+  await advanceTimers(t, 100)
+  assert.equal(passAuthKeepAlive.mock.callCount(), 1)
+  assert.equal(signals[0].aborted, false)
+
+  await guard.rerender(false)
+  assert.equal(signals[0].aborted, true)
+
+  await advanceTimers(t, 1)
+  dispatchActivity()
+  await advanceTimers(t, 100)
+  assert.equal(passAuthKeepAlive.mock.callCount(), 1)
+
+  await guard.unmount()
+  dom.window.close()
+})
+
+test('cleanup on unmount removes timers and activity listeners', async (t) => {
+  enableMockTimers(t)
+  const dom = setupDom()
+  const passAuthKeepAlive = t.mock.fn()
+
+  const guard = await renderGuard({ passAuthKeepAlive })
+  await guard.unmount()
+
+  await advanceTimers(t, 1)
+  dispatchActivity()
+  await advanceTimers(t, 100)
+  assert.equal(passAuthKeepAlive.mock.callCount(), 0)
+
+  dom.window.close()
+})

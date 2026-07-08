@@ -193,11 +193,12 @@ function StokaWorkspace({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [theme, setTheme] = useState<ThemeMode>(() => readStoredTheme(user))
   const [permissionDebugExiting, setPermissionDebugExiting] = useState(false)
+  const [loggingOut, setLoggingOut] = useState(false)
   const [sidebarNavScrolling, setSidebarNavScrolling] = useState(false)
   const sidebarNavScrollTimerRef = useRef<number | null>(null)
   const { data, loading, loadError, reload } = useAppData({ user, activeView })
   const { toasts, pushToast } = useToast()
-  const sessionExpired = useSessionGuard()
+  const sessionExpired = useSessionGuard(!loggingOut)
   const visibleNavGroups = useMemo(
     () =>
       navGroups
@@ -276,6 +277,7 @@ function StokaWorkspace({
   }, [])
 
   async function logout() {
+    setLoggingOut(true)
     await Promise.allSettled([
       requestJson('/api/auth/logout', { method: 'POST', body: JSON.stringify({}) }),
       revokePassAuthSession(),

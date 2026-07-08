@@ -333,6 +333,62 @@ describe('Seal workspace', () => {
     }
   })
 
+  it('stops PassAuth keepalive immediately after logout starts', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+
+    try {
+      const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+        const path = String(input)
+
+        if (path.endsWith('/api/bootstrap')) {
+          return jsonResponse(bootstrap)
+        }
+
+        if (path === '/trada/passauth/api/auth/me') {
+          return jsonResponse({ account: { username: bootstrap.currentUser.username } })
+        }
+
+        if (path === '/trada/passauth/api/auth/logout') {
+          return new Promise<Response>(() => undefined)
+        }
+
+        return jsonResponse({ message: 'unexpected request' }, 500)
+      })
+      vi.stubGlobal('fetch', fetchMock)
+
+      render(<App />)
+
+      expect(await screen.findByRole('heading', { name: '工作台' })).toBeInTheDocument()
+      await act(async () => undefined)
+
+      const moduleKeepAliveCalls = () =>
+        fetchMock.mock.calls.filter(([input]) => String(input).endsWith('/api/bootstrap')).length
+      const passAuthKeepAliveCalls = () =>
+        fetchMock.mock.calls.filter(([input]) => String(input) === '/trada/passauth/api/auth/me').length
+      const initialModuleKeepAliveCalls = moduleKeepAliveCalls()
+
+      fireEvent.pointerDown(window)
+      act(() => {
+        vi.advanceTimersByTime(10 * 60 * 1000)
+      })
+      expect(moduleKeepAliveCalls()).toBe(initialModuleKeepAliveCalls + 1)
+      expect(passAuthKeepAliveCalls()).toBe(1)
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: '退出到登录页' }))
+      })
+
+      fireEvent.pointerDown(window)
+      act(() => {
+        vi.advanceTimersByTime(10 * 60 * 1000)
+      })
+      expect(moduleKeepAliveCalls()).toBe(initialModuleKeepAliveCalls + 1)
+      expect(passAuthKeepAliveCalls()).toBe(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('keeps module access failures on the Seal blocked page', async () => {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       if (String(input).endsWith('/api/bootstrap')) {
