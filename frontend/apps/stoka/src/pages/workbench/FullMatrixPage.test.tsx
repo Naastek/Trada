@@ -243,6 +243,7 @@ describe('FullMatrixPage', () => {
     )
 
     expect(await screen.findByRole('table', { name: '全盘透视矩阵' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: '矩阵视角' })).toHaveClass('full-matrix-page')
     expect(screen.queryByRole('heading', { name: '全盘透视', level: 1 })).not.toBeInTheDocument()
     expect(screen.queryByText(/矩阵：SKU x 大仓 x 周期 明细/)).not.toBeInTheDocument()
     expect(screen.queryByRole('status', { name: '数据同步状态' })).not.toBeInTheDocument()
@@ -529,6 +530,7 @@ describe('FullMatrixPage', () => {
 
     const detail = await screen.findByRole('tooltip', { name: '风险说明' })
     expect(detail.parentElement).toBe(document.body)
+    expect(detail).toHaveClass('full-matrix-page')
     expect(within(detail).getByText('风险')).toBeInTheDocument()
     expect(detail).toHaveTextContent('补货缺口')
     expect(detail).toHaveTextContent('库存可撑 8-30 天')

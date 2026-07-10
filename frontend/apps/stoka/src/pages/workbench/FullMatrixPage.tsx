@@ -312,7 +312,7 @@ function LegendStatusItem({ status, standard }: { status: MatrixCardStatus; stan
         ? createPortal(
           <span
             aria-label={`${label}说明`}
-            className="full-matrix-legend-detail full-matrix-legend-detail--tooltip"
+            className="full-matrix-page full-matrix-legend-detail full-matrix-legend-detail--tooltip"
             data-placement={floating.placement}
             id={tooltipId}
             ref={tooltipRef}
@@ -1142,7 +1142,7 @@ export function FullMatrixPage({
 
   if (embedded) {
     return (
-      <section className="workbench-lens workbench-lens--matrix" aria-label="矩阵视角">
+      <section className="full-matrix-page workbench-lens workbench-lens--matrix" aria-label="矩阵视角">
         {content}
       </section>
     )
