@@ -332,15 +332,19 @@ function parsedConfiguration(source, { allowMaintenanceGate = false } = {}) {
 export function verifyPreservedNonTradaLocations(
   liveSource,
   candidateSource,
-  { allowMaintenanceGate = false, allowManagedLocationAdditions = false } = {},
+  {
+    allowLiveMaintenanceGate = false,
+    allowMaintenanceGate = false,
+    allowManagedLocationAdditions = false,
+  } = {},
 ) {
   if (allowManagedLocationAdditions) {
-    const liveRoot = parsedConfiguration(liveSource)
+    const liveRoot = parsedConfiguration(liveSource, { allowMaintenanceGate: allowLiveMaintenanceGate })
     const candidateRoot = parsedConfiguration(candidateSource, { allowMaintenanceGate })
     assertOnlyManagedLocationAdditions(liveRoot, candidateRoot)
     return
   }
-  if (configurationPreservationKey(liveSource) !==
+  if (configurationPreservationKey(liveSource, { allowMaintenanceGate: allowLiveMaintenanceGate }) !==
     configurationPreservationKey(candidateSource, { allowMaintenanceGate })) {
     throw new Error(
       'candidate does not exactly preserve non-Trada content, the full Nginx root tree, top-level directive/server order, or location structure outside Trada-managed location bodies',
@@ -350,11 +354,15 @@ export function verifyPreservedNonTradaLocations(
 
 async function main() {
   const [livePath, candidatePath, ...options] = process.argv.slice(2)
-  const allowedOptions = new Set(['--allow-maintenance-gate', '--allow-managed-location-additions'])
+  const allowedOptions = new Set([
+    '--allow-live-maintenance-gate',
+    '--allow-maintenance-gate',
+    '--allow-managed-location-additions',
+  ])
   if (!livePath || !candidatePath || options.some((option) => !allowedOptions.has(option)) ||
     options.length !== new Set(options).size) {
     throw new Error(
-      'Usage: verify-preserved-nginx-locations.mjs <live-config> <candidate-config> [--allow-maintenance-gate] [--allow-managed-location-additions]',
+      'Usage: verify-preserved-nginx-locations.mjs <live-config> <candidate-config> [--allow-live-maintenance-gate] [--allow-maintenance-gate] [--allow-managed-location-additions]',
     )
   }
   const [liveSource, candidateSource] = await Promise.all([
@@ -362,6 +370,7 @@ async function main() {
     readFile(candidatePath, 'utf8'),
   ])
   verifyPreservedNonTradaLocations(liveSource, candidateSource, {
+    allowLiveMaintenanceGate: options.includes('--allow-live-maintenance-gate'),
     allowMaintenanceGate: options.includes('--allow-maintenance-gate'),
     allowManagedLocationAdditions: options.includes('--allow-managed-location-additions'),
   })

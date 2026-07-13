@@ -511,3 +511,36 @@ server {
     await rm(tmpdir, { recursive: true, force: true })
   }
 })
+
+test('final candidate can replace a verified live maintenance gate and add a Trada route', async () => {
+  const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-nginx-maintenance-cutover-'))
+  const sourcePath = path.join(tmpdir, 'source.conf')
+  const maintenancePath = path.join(tmpdir, 'maintenance.conf')
+  const sourceConfig = sharedServerConfig()
+  const finalConfig = sharedServerConfig({
+    extraLocationBlocks: 'location /trada/fapiaorule/ { proxy_pass http://fapiaorule; }',
+  })
+
+  try {
+    await writeFile(sourcePath, sourceConfig)
+    const generated = spawnSync(process.execPath, [maintenanceGeneratorPath, sourcePath, maintenancePath], {
+      cwd: process.cwd(),
+      encoding: 'utf8',
+    })
+    assert.equal(generated.status, 0, generated.stderr)
+    const maintenanceConfig = await readFile(maintenancePath, 'utf8')
+    const fixture = await runInstaller({
+      allowManagedLocationAdditions: true,
+      candidateConfig: finalConfig,
+      liveConfig: maintenanceConfig,
+    })
+    try {
+      assert.equal(fixture.result.status, 0, fixture.result.stderr)
+      assert.equal(await readFile(fixture.livePath, 'utf8'), finalConfig)
+    } finally {
+      await fixture.cleanup()
+    }
+  } finally {
+    await rm(tmpdir, { recursive: true, force: true })
+  }
+})

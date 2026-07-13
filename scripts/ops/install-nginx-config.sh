@@ -44,6 +44,9 @@ require_preserved_non_trada_locations() {
   if grep -q 'TRADA_MAINTENANCE_UNIVERSAL_GATE' "$candidate"; then
     verifier_args+=(--allow-maintenance-gate)
   fi
+  if grep -q 'TRADA_MAINTENANCE_UNIVERSAL_GATE' "$live_snapshot"; then
+    verifier_args+=(--allow-live-maintenance-gate)
+  fi
   if [[ "$allow_managed_location_additions" == "--allow-managed-location-additions" ]]; then
     verifier_args+=(--allow-managed-location-additions)
   fi
