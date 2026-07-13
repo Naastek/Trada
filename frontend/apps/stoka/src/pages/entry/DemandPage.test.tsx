@@ -2,7 +2,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { emptyData, type AppData } from '../../types'
+import { emptyData, type AppData, type User } from '../../types'
 import { downloadXlsx, requestJson } from '../../api/client'
 import { DemandPage } from './DemandPage'
 
@@ -191,6 +191,26 @@ const data: AppData = {
   ],
 }
 
+const salesAssistantWithHistory: User = {
+  id: 'USER-SALES-HISTORY',
+  username: 'sales-history',
+  displayName: '销售助理（可看历史）',
+  role: 'sales_assistant',
+  modulePermissions: {
+    effectivePermissionKeys: ['entry.demands.read', 'entry.demands.write', 'system.operation_logs.read'],
+  },
+}
+
+const keyAccountWithoutHistory: User = {
+  id: 'USER-KA-NO-HISTORY',
+  username: 'ka-no-history',
+  displayName: 'KA（不可看历史）',
+  role: 'key_account',
+  modulePermissions: {
+    effectivePermissionKeys: ['entry.demands.read', 'entry.demands.write'],
+  },
+}
+
 async function settlePlanOrderComparison() {
   await act(async () => {
     await Promise.resolve()
@@ -235,6 +255,12 @@ describe('DemandPage template workflow UI', () => {
 
     expect(screen.getByLabelText('计划开始')).toHaveValue('2026-02-01')
     expect(screen.getByLabelText('计划结束')).toHaveValue('2026-02-28')
+    expect(screen.getByLabelText('计划总量吨')).toHaveAttribute('min', '0.001')
+    expect(screen.getByLabelText('计划总量吨')).toHaveAttribute('step', '0.001')
+    expect(screen.getByLabelText('计划总箱数')).toHaveAttribute('max', '2147483647')
+    expect(screen.getByLabelText('计划放大比例 %')).toHaveAttribute('min', '100')
+    expect(screen.getByLabelText('计划放大比例 %')).toHaveAttribute('max', '9999.99')
+    expect(screen.getByLabelText('计划放大比例 %')).toHaveAttribute('step', '0.01')
   })
 
   it('gives the new plan preferred SKU selector enough width for the selected SKU label', async () => {
@@ -331,6 +357,47 @@ describe('DemandPage template workflow UI', () => {
     expect(screen.queryByText('2026/05/01 至 2026/05/31')).not.toBeInTheDocument()
   })
 
+  it('opens object-scoped operation history from a customer plan row', async () => {
+    const user = userEvent.setup()
+    const fetchMock = vi.fn(async (url: RequestInfo | URL) => {
+      const href = String(url)
+      if (href === '/api/operation-logs?objectType=customer_plan&objectId=PLAN-001') {
+        return new Response(JSON.stringify({
+          rows: [{
+            id: 'LOG-PLAN-001',
+            username: 'planner',
+            display_name: '计划员',
+            action_type: 'update_customer_plan',
+            object_type: 'customer_plan',
+            object_id: 'PLAN-001',
+            reason: '调整大仓拆分',
+            created_at: '2026-06-18T08:00:00.000Z',
+          }],
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
+      return new Response(JSON.stringify({ rows: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(<DemandPage data={data} reload={vi.fn(async () => undefined)} user={salesAssistantWithHistory} />)
+    await settlePlanOrderComparison()
+    await user.click(screen.getByRole('button', { name: '查看计划历史' }))
+
+    const dialog = await screen.findByRole('dialog', { name: '客户计划操作历史' })
+    expect(within(dialog).getByText('调整大仓拆分')).toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/operation-logs?objectType=customer_plan&objectId=PLAN-001',
+      expect.objectContaining({ credentials: 'include' }),
+    )
+  })
+
+  it('hides customer plan history when a key-account user lacks operation-log permission', async () => {
+    render(<DemandPage data={data} reload={vi.fn(async () => undefined)} user={keyAccountWithoutHistory} />)
+    await settlePlanOrderComparison()
+
+    expect(screen.queryByRole('button', { name: '查看计划历史' })).not.toBeInTheDocument()
+  })
+
   it('shows forecast warnings inline after saving instead of blocking the page with a modal', async () => {
     const user = userEvent.setup()
     const fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
@@ -389,7 +456,7 @@ describe('DemandPage template workflow UI', () => {
       return new Response(JSON.stringify({ rows: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } })
     })
     vi.stubGlobal('fetch', fetchMock)
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
     const reload = vi.fn(async () => undefined)
     render(<DemandPage data={data} reload={reload} />)
 
@@ -409,6 +476,9 @@ describe('DemandPage template workflow UI', () => {
       )
     })
     await user.click(screen.getByRole('button', { name: '确认同步' }))
+    const confirmDialog = await screen.findByRole('dialog', { name: '确认同步分摊模板' })
+    expect(confirmSpy).not.toHaveBeenCalled()
+    await user.click(within(confirmDialog).getByRole('button', { name: '同步模板' }))
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
@@ -431,8 +501,10 @@ describe('DemandPage template workflow UI', () => {
     const splitPanel = screen.getByText('大仓拆分').closest('section') as HTMLElement
 
     await waitFor(() => {
-      expect(within(within(splitPanel).getByRole('row', { name: /上海仓/ })).getByRole('spinbutton')).toHaveValue(6)
-      expect(within(within(splitPanel).getByRole('row', { name: /广州仓/ })).getByRole('spinbutton')).toHaveValue(4)
+      expect(within(splitPanel).getByLabelText('上海仓拆分吨数')).toHaveValue(6)
+      expect(within(splitPanel).getByLabelText('上海仓拆分箱数')).toHaveValue(600)
+      expect(within(splitPanel).getByLabelText('广州仓拆分吨数')).toHaveValue(4)
+      expect(within(splitPanel).getByLabelText('广州仓拆分箱数')).toHaveValue(400)
     })
     expect(screen.queryByRole('button', { name: '模板分摊' })).not.toBeInTheDocument()
   })
@@ -488,8 +560,8 @@ describe('DemandPage template workflow UI', () => {
 
     expect(screen.getByLabelText('计划总量吨')).toHaveValue(10)
     await waitFor(() => {
-      expect(within(within(splitPanel).getByRole('row', { name: /上海仓/ })).getByRole('spinbutton')).toHaveValue(6)
-      expect(within(within(splitPanel).getByRole('row', { name: /广州仓/ })).getByRole('spinbutton')).toHaveValue(4)
+      expect(within(splitPanel).getByLabelText('上海仓拆分吨数')).toHaveValue(6)
+      expect(within(splitPanel).getByLabelText('广州仓拆分吨数')).toHaveValue(4)
     })
   })
 
@@ -505,9 +577,44 @@ describe('DemandPage template workflow UI', () => {
 
     await waitFor(() => {
       expect(screen.getByLabelText('计划总量吨')).toHaveValue(0.18)
-      expect(within(within(splitPanel).getByRole('row', { name: /上海仓/ })).getByRole('spinbutton')).toHaveValue(0.11)
-      expect(within(within(splitPanel).getByRole('row', { name: /广州仓/ })).getByRole('spinbutton')).toHaveValue(0.07)
+      expect(within(splitPanel).getByLabelText('上海仓拆分吨数')).toHaveValue(0.11)
+      expect(within(splitPanel).getByLabelText('广州仓拆分吨数')).toHaveValue(0.07)
     })
+  })
+
+  it('keeps the plan dialog usable and explains how to repair a legacy invalid split template', async () => {
+    const user = userEvent.setup()
+    const toastMessages: string[] = []
+    const onToast = ((event: CustomEvent<{ message: string }>) => {
+      toastMessages.push(event.detail.message)
+    }) as EventListener
+    window.addEventListener('stoka:toast', onToast)
+    const legacyTemplateData: AppData = {
+      ...data,
+      planSplitTemplates: data.planSplitTemplates.map((template) => ({
+        ...template,
+        lines: template.lines.map((line, index) => ({
+          ...line,
+          splitRatioPct: index === 0 ? '50.00' : '49.99',
+        })),
+      })),
+    }
+    try {
+      render(<DemandPage data={legacyTemplateData} reload={vi.fn(async () => undefined)} />)
+
+      await user.click(screen.getByRole('button', { name: '新增计划' }))
+      await user.type(screen.getByLabelText('计划总量吨'), '300')
+      await user.click(screen.getByRole('button', { name: '选择分摊模板' }))
+      await user.click(await screen.findByRole('option', { name: '默认模板' }))
+
+      await waitFor(() => expect(toastMessages).toContain('分摊模板比例合计必须等于 100%，请重新导入模板'))
+      expect(screen.getByRole('dialog', { name: '新增计划' })).toBeInTheDocument()
+      expect(screen.getByLabelText('计划总量吨')).toHaveValue(300)
+      expect(screen.getByLabelText('上海仓拆分箱数')).toHaveValue(null)
+      expect(screen.getByLabelText('广州仓拆分箱数')).toHaveValue(null)
+    } finally {
+      window.removeEventListener('stoka:toast', onToast)
+    }
   })
 
   it('moves expired plans into a collapsed history section and shows lifecycle metrics when expanded', async () => {
@@ -586,11 +693,12 @@ describe('DemandPage template workflow UI', () => {
             productId: 'SKU-001',
             planStartDate: '2026-05-03',
             planEndDate: '2026-06-02',
-            totalQtyTon: '60',
-            planningBufferPct: '120',
+            totalQtyTon: '60.000',
+            totalBoxQty: 6000,
+            planningBufferPct: '120.00',
             splits: [
-              { warehouseId: 'WH-001', splitQtyTon: '36' },
-              { warehouseId: 'WH-002', splitQtyTon: '24' },
+              { warehouseId: 'WH-001', splitQtyTon: '36.000', splitBoxQty: 3600 },
+              { warehouseId: 'WH-002', splitQtyTon: '24.000', splitBoxQty: 2400 },
             ],
           }),
         }),

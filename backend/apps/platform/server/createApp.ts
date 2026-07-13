@@ -1,14 +1,20 @@
-import { randomBytes } from 'node:crypto'
+import { randomBytes, timingSafeEqual } from 'node:crypto'
 import express from 'express'
 
 import { isBrowserHtmlNavigationRequest } from '@trada/shared/httpNavigation'
-import { parseModuleKey, permissionDebugCookieName, type ModuleKey } from '@trada/shared/moduleAccess'
+import { PLATFORM_INTERNAL_AUTH_REJECTED_HEADER, parseModuleKey, permissionDebugCookieName, type ModuleKey } from '@trada/shared/moduleAccess'
 import { TRADA_DEPLOY_BASE_PATHS, tradaAuthRecoveryPath, withoutTrailingSlash } from '@trada/shared/runtimeTopology'
 import {
+  AccountMutationConflictError,
+  DuplicatePlatformUsernameError,
+  LastActivePlatformAdminError,
   PLATFORM_SESSION_IDLE_TIMEOUT_MS,
+  PlatformCommitOutcomeUnknownError,
+  PlatformRepositoryUnavailableError,
   toPublicAccount,
   type PlatformAccountStatus,
   type PlatformRepository,
+  type ProfileSyncSnapshot,
 } from './db/repository.js'
 import {
   ModuleAdminHttpError,
@@ -20,6 +26,11 @@ import {
 } from './moduleAdminClient.js'
 import { hashPasswordAsync } from './auth/password.js'
 import { createLoginRateLimiter, type LoginRateLimiter } from './auth/loginRateLimiter.js'
+import {
+  PlatformAdminOperationLockReleaseError,
+  PlatformAdminOperationLockTimeoutError,
+  PlatformAdminOperationLockUnavailableError,
+} from './db/adminOperationLock.js'
 
 type AccountType = 'standard' | 'platform_admin'
 type TrustProxyConfig = boolean | number | string | string[]
@@ -30,6 +41,7 @@ interface AuthenticatedRequest extends express.Request {
 }
 
 export interface CreateAppOptions {
+  internalToken?: string
   sessionCookieName?: string
   sessionCookiePath?: string
   secureSessionCookie?: boolean
@@ -47,6 +59,78 @@ class HttpError extends Error {
     message: string,
   ) {
     super(message)
+  }
+}
+
+class InternalTokenRejectedError extends HttpError {}
+
+class ProfileReconciliationRequiredError extends Error {
+  readonly retryable: false | undefined
+
+  constructor(readonly committed = false) {
+    super('账号资料同步需要人工核对，请稍后重试')
+    this.name = 'ProfileReconciliationRequiredError'
+    this.retryable = committed ? false : undefined
+  }
+}
+
+function emitProfileReconciliationEvent(input: {
+  actorAccountId: string
+  targetAccountId: string
+  moduleKeys: readonly ModuleKey[]
+  stage: 'module_sync' | 'platform_transaction' | 'platform_commit_outcome_unknown'
+  status: 500 | 503
+  code?: 'PASSAUTH_COMMIT_OUTCOME_UNKNOWN'
+  committed?: true
+}) {
+  try {
+    console.error(JSON.stringify({
+      event: 'passauth.profile_reconciliation_required',
+      actorAccountId: input.actorAccountId,
+      targetAccountId: input.targetAccountId,
+      moduleKeys: [...input.moduleKeys],
+      stage: input.stage,
+      category: 'reconciliation_required',
+      status: input.status,
+      ...(input.code ? { code: input.code } : {}),
+      ...(input.committed ? { committed: true, retryable: false } : {}),
+    }))
+  } catch {
+    // Reconciliation API semantics must not depend on the availability of the external logger.
+  }
+}
+
+function emitProfileFailureAuditUnavailableEvent(input: {
+  actorAccountId: string
+  targetAccountId: string
+  moduleKeys: readonly ModuleKey[]
+  stage: 'module_sync' | 'platform_transaction'
+  status: number
+}) {
+  try {
+    console.error(JSON.stringify({
+      event: 'passauth.profile_sync_failure_audit_unavailable',
+      actorAccountId: input.actorAccountId,
+      targetAccountId: input.targetAccountId,
+      moduleKeys: [...input.moduleKeys],
+      stage: input.stage,
+      category: 'audit_unavailable',
+      status: input.status,
+    }))
+  } catch {
+    // The original request outcome must not depend on the availability of the external logger.
+  }
+}
+
+function persistProfileFailureEvidence(
+  repository: PlatformRepository,
+  audit: Parameters<PlatformRepository['recordAuditLog']>[0],
+  fallback: Parameters<typeof emitProfileFailureAuditUnavailableEvent>[0],
+) {
+  try {
+    repository.recordAuditLog(audit)
+  } catch {
+    emitProfileFailureAuditUnavailableEvent(fallback)
   }
 }
 
@@ -138,6 +222,18 @@ function parseCookies(cookieHeader: string | undefined): Record<string, string> 
   }
 
   return cookies
+}
+
+function constantTimeEqual(left: string, right: string): boolean {
+  const leftBuffer = Buffer.from(left)
+  const rightBuffer = Buffer.from(right)
+  return leftBuffer.length === rightBuffer.length && timingSafeEqual(leftBuffer, rightBuffer)
+}
+
+function requireInternalToken(request: express.Request, token: string) {
+  if (!token || !constantTimeEqual(request.get('x-trada-internal-token') ?? '', token)) {
+    throw new InternalTokenRejectedError(401, '内部接口认证失败')
+  }
 }
 
 function requireAccount(request: AuthenticatedRequest) {
@@ -416,7 +512,14 @@ function moduleErrorStatus(error: unknown) {
 }
 
 function moduleErrorMessage(error: unknown) {
-  return error instanceof Error ? error.message : '模块权限接口请求失败'
+  const status = moduleErrorStatus(error)
+
+  if (status === 401) return '模块服务认证失败'
+  if (status === 403) return '模块服务拒绝访问'
+  if (status === 404) return '模块服务接口不存在'
+  if (status === 503) return '模块权限管理未配置'
+  if (status === 504) return '模块服务请求超时'
+  return '模块服务请求失败'
 }
 
 function shouldRecoverBrowserAuthNavigation(request: express.Request, status: number) {
@@ -436,6 +539,7 @@ async function modulePermissionResult<T>(request: () => Promise<T>): Promise<Mod
   try {
     return { ok: true, data: await request() }
   } catch (error) {
+    if (error instanceof ProfileReconciliationRequiredError) throw error
     return {
       ok: false,
       error: {
@@ -562,18 +666,308 @@ async function ensureModuleProfile(
   await ensureStokaProfile(moduleAdminClient, account, actor)
 }
 
-async function ensureEnabledModuleProfiles(
+function profileSyncSnapshotsEqual(left: ProfileSyncSnapshot, right: ProfileSyncSnapshot) {
+  return left.displayName === right.displayName &&
+    left.isPlatformAdmin === right.isPlatformAdmin &&
+    left.status === right.status &&
+    left.enabledGrants.length === right.enabledGrants.length &&
+    left.enabledGrants.every((grant, index) => {
+      const expectedGrant = right.enabledGrants[index]
+      return grant.moduleKey === expectedGrant?.moduleKey && grant.roleLabel === expectedGrant.roleLabel
+    })
+}
+
+function throwProvisionReconciliationRequired(
   repository: PlatformRepository,
-  moduleAdminClient: ModuleAdminClient | null,
-  account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
+  targetAccountId: string,
+  moduleKeys: readonly ModuleKey[],
+  actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
+): never {
+  const failureAudit = {
+    actorAccountId: actor.id,
+    targetAccountId,
+    action: 'sync_shared_account_profile_reconciliation_required',
+    detail: {
+      attemptedModuleKeys: [...moduleKeys],
+      compensatedModuleKeys: [] as ModuleKey[],
+      compensationFailedModuleKeys: [...moduleKeys],
+      failedModuleKey: null,
+      failureStage: 'module_sync',
+      errorCategory: 'reconciliation_required',
+      status: 503,
+    },
+  }
+  try {
+    repository.recordAuditLog(failureAudit)
+  } catch {
+    emitProfileReconciliationEvent({
+      actorAccountId: actor.id,
+      targetAccountId,
+      moduleKeys,
+      stage: 'module_sync',
+      status: 503,
+    })
+  }
+  throw new ProfileReconciliationRequiredError()
+}
+
+function currentProfileSyncTarget(
+  repository: PlatformRepository,
+  targetAccountId: string,
+  moduleKeys: readonly ModuleKey[],
   actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
 ) {
-  await Promise.all(
-    repository
-      .listModuleGrants(account.id)
-      .filter((grant) => grant.enabled)
-      .map((grant) => ensureModuleProfile(grant.moduleKey, moduleAdminClient, account, actor)),
-  )
+  try {
+    const current = repository.getProfileSyncTarget(targetAccountId)
+    if (current) return current
+  } catch {
+    // A failed current-state read cannot provide a trustworthy repair source.
+  }
+  return throwProvisionReconciliationRequired(repository, targetAccountId, moduleKeys, actor)
+}
+
+async function repairProvisionedModuleToSnapshot(
+  repository: PlatformRepository,
+  moduleAdminClient: ModuleAdminClient | null,
+  moduleKey: ModuleKey,
+  current: NonNullable<ReturnType<PlatformRepository['getProfileSyncTarget']>>,
+  actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
+) {
+  try {
+    await ensureModuleProfile(moduleKey, moduleAdminClient, current.account, actor)
+  } catch {
+    return throwProvisionReconciliationRequired(repository, current.account.id, [moduleKey], actor)
+  }
+
+  const verified = currentProfileSyncTarget(repository, current.account.id, [moduleKey], actor)
+  if (!profileSyncSnapshotsEqual(verified.snapshot, current.snapshot)) {
+    return throwProvisionReconciliationRequired(repository, current.account.id, [moduleKey], actor)
+  }
+  return verified.account
+}
+
+async function provisionModuleProfileForRead(
+  repository: PlatformRepository,
+  moduleAdminClient: ModuleAdminClient | null,
+  moduleKey: ModuleKey,
+  targetAccountId: string,
+  actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
+) {
+  const before = currentProfileSyncTarget(repository, targetAccountId, [moduleKey], actor)
+  try {
+    await ensureModuleProfile(moduleKey, moduleAdminClient, before.account, actor)
+  } catch (error) {
+    const current = currentProfileSyncTarget(repository, targetAccountId, [moduleKey], actor)
+    await repairProvisionedModuleToSnapshot(repository, moduleAdminClient, moduleKey, current, actor)
+    throw error
+  }
+
+  const current = currentProfileSyncTarget(repository, targetAccountId, [moduleKey], actor)
+  if (profileSyncSnapshotsEqual(current.snapshot, before.snapshot)) return current.account
+  return repairProvisionedModuleToSnapshot(repository, moduleAdminClient, moduleKey, current, actor)
+}
+
+async function synchronizeEnabledModuleProfiles(
+  repository: PlatformRepository,
+  moduleAdminClient: ModuleAdminClient | null,
+  nextAccount: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
+  enabledModuleKeys: readonly ModuleKey[],
+  actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
+) {
+  const attemptedModuleKeys: ModuleKey[] = []
+
+  for (const moduleKey of enabledModuleKeys) {
+    attemptedModuleKeys.push(moduleKey)
+
+    try {
+      await ensureModuleProfile(moduleKey, moduleAdminClient, nextAccount, actor)
+    } catch (error) {
+      const { ok: repairVerified, ...compensation } = await repairModuleProfilesToVerifiedCurrent(
+        repository,
+        moduleAdminClient,
+        nextAccount.id,
+        [...attemptedModuleKeys].reverse(),
+        actor,
+      )
+      const reconciliationRequired = !repairVerified
+      const failureAudit = {
+        actorAccountId: actor.id,
+        targetAccountId: nextAccount.id,
+        action: reconciliationRequired
+          ? 'sync_shared_account_profile_reconciliation_required'
+          : 'sync_shared_account_profile_failed',
+        detail: {
+          attemptedModuleKeys,
+          ...compensation,
+          failedModuleKey: moduleKey,
+          failureStage: 'module_sync',
+          errorCategory: reconciliationRequired ? 'reconciliation_required' : moduleErrorCategory(error),
+          status: reconciliationRequired ? 503 : moduleErrorStatus(error),
+        },
+      }
+      if (reconciliationRequired) {
+        try {
+          repository.recordAuditLog(failureAudit)
+        } catch {
+          emitProfileReconciliationEvent({
+            actorAccountId: actor.id,
+            targetAccountId: nextAccount.id,
+            moduleKeys: attemptedModuleKeys,
+            stage: 'module_sync',
+            status: 503,
+          })
+        }
+        throw new ProfileReconciliationRequiredError()
+      }
+      persistProfileFailureEvidence(repository, failureAudit, {
+        actorAccountId: actor.id,
+        targetAccountId: nextAccount.id,
+        moduleKeys: attemptedModuleKeys,
+        stage: 'module_sync',
+        status: moduleErrorStatus(error),
+      })
+      throw error
+    }
+  }
+
+  return attemptedModuleKeys
+}
+
+async function compensateModuleProfiles(
+  moduleKeys: ModuleKey[],
+  moduleAdminClient: ModuleAdminClient | null,
+  compensationAccount: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
+  actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
+) {
+  const compensatedModuleKeys: ModuleKey[] = []
+  const compensationFailedModuleKeys: ModuleKey[] = []
+
+  for (const moduleKey of moduleKeys) {
+    try {
+      await ensureModuleProfile(moduleKey, moduleAdminClient, compensationAccount, actor)
+      compensatedModuleKeys.push(moduleKey)
+    } catch {
+      compensationFailedModuleKeys.push(moduleKey)
+    }
+  }
+
+  return { compensatedModuleKeys, compensationFailedModuleKeys }
+}
+
+async function repairModuleProfilesToVerifiedCurrent(
+  repository: PlatformRepository,
+  moduleAdminClient: ModuleAdminClient | null,
+  targetAccountId: string,
+  moduleKeys: readonly ModuleKey[],
+  actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
+) {
+  const failedRepair = () => ({
+    ok: false as const,
+    compensatedModuleKeys: [] as ModuleKey[],
+    compensationFailedModuleKeys: [...moduleKeys],
+  })
+  const readCurrent = () => {
+    try {
+      return repository.getProfileSyncTarget(targetAccountId)
+    } catch {
+      return null
+    }
+  }
+  const current = readCurrent()
+  if (!current) return failedRepair()
+
+  const firstRepair = await compensateModuleProfiles([...moduleKeys], moduleAdminClient, current.account, actor)
+  if (firstRepair.compensationFailedModuleKeys.length > 0) {
+    return { ok: false as const, ...firstRepair }
+  }
+
+  const verified = readCurrent()
+  if (!verified) return failedRepair()
+  if (profileSyncSnapshotsEqual(verified.snapshot, current.snapshot)) {
+    return { ok: true as const, ...firstRepair }
+  }
+
+  const secondRepair = await compensateModuleProfiles([...moduleKeys], moduleAdminClient, verified.account, actor)
+  if (secondRepair.compensationFailedModuleKeys.length > 0) {
+    return { ok: false as const, ...secondRepair }
+  }
+
+  const repairVerified = readCurrent()
+  if (!repairVerified || !profileSyncSnapshotsEqual(repairVerified.snapshot, verified.snapshot)) {
+    return failedRepair()
+  }
+  return { ok: true as const, ...secondRepair }
+}
+
+async function finalizeCommittedModuleProfiles(
+  repository: PlatformRepository,
+  moduleAdminClient: ModuleAdminClient | null,
+  targetAccountId: string,
+  moduleKeys: readonly ModuleKey[],
+  actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
+) {
+  const failedFinalization = () => ({
+    compensatedModuleKeys: [] as ModuleKey[],
+    compensationFailedModuleKeys: [...moduleKeys],
+  })
+  const throwFinalizationFailure = (finalization: ReturnType<typeof failedFinalization>): never => {
+    const failureAudit = {
+      actorAccountId: actor.id,
+      targetAccountId,
+      action: 'sync_shared_account_profile_reconciliation_required',
+      detail: {
+        attemptedModuleKeys: [...moduleKeys],
+        ...finalization,
+        failedModuleKey: null,
+        failureStage: 'post_commit_finalize',
+        errorCategory: 'reconciliation_required',
+        status: 503,
+        committed: true,
+      },
+    }
+    try {
+      repository.recordAuditLog(failureAudit)
+    } catch {
+      emitProfileReconciliationEvent({
+        actorAccountId: actor.id,
+        targetAccountId,
+        moduleKeys,
+        stage: 'platform_transaction',
+        status: 503,
+        committed: true,
+      })
+    }
+    throw new ProfileReconciliationRequiredError(true)
+  }
+
+  const readCurrent = () => {
+    try {
+      return repository.getProfileSyncTarget(targetAccountId)
+    } catch {
+      return null
+    }
+  }
+  const current = readCurrent()
+  if (!current) return throwFinalizationFailure(failedFinalization())
+
+  const finalization = await compensateModuleProfiles([...moduleKeys], moduleAdminClient, current.account, actor)
+  if (finalization.compensationFailedModuleKeys.length > 0) {
+    return throwFinalizationFailure(finalization)
+  }
+
+  const verified = readCurrent()
+  if (!verified) return throwFinalizationFailure(failedFinalization())
+  if (profileSyncSnapshotsEqual(verified.snapshot, current.snapshot)) return verified.account
+
+  const repair = await compensateModuleProfiles([...moduleKeys], moduleAdminClient, verified.account, actor)
+  if (repair.compensationFailedModuleKeys.length > 0) return throwFinalizationFailure(repair)
+
+  const repairVerified = readCurrent()
+  if (!repairVerified || !profileSyncSnapshotsEqual(repairVerified.snapshot, verified.snapshot)) {
+    return throwFinalizationFailure(failedFinalization())
+  }
+
+  return repairVerified.account
 }
 
 function moduleAccessStatus({
@@ -621,7 +1015,8 @@ async function formDeskAccessStatus(
   account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
   actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
 ) {
-  const grantEnabled = repository.getModuleGrant(account.id, 'formdesk').enabled
+  let currentAccount = account
+  let grantEnabled = repository.getModuleGrant(account.id, 'formdesk').enabled
 
   if (!moduleAdminClient) {
     return moduleAccessStatus({
@@ -635,7 +1030,9 @@ async function formDeskAccessStatus(
   }
 
   if (grantEnabled && moduleAdminClient.provisionFormDeskProfile) {
-    const provisionResult = await modulePermissionResult(() => ensureFormDeskProfile(moduleAdminClient, account, actor))
+    const provisionResult = await modulePermissionResult(() =>
+      provisionModuleProfileForRead(repository, moduleAdminClient, 'formdesk', account.id, actor),
+    )
 
     if (!provisionResult.ok) {
       return moduleAccessStatus({
@@ -647,17 +1044,19 @@ async function formDeskAccessStatus(
         moduleErrorMessage: provisionResult.error.message,
       })
     }
+    currentAccount = provisionResult.data
+    grantEnabled = repository.getModuleGrant(currentAccount.id, 'formdesk').enabled
   }
 
   const result = await modulePermissionResult(() =>
     moduleAdminClient.getFormDeskProfile
-      ? moduleAdminClient.getFormDeskProfile(account.id)
-      : moduleAdminClient.getFormDeskPermissions(account.id).then((permissions) => permissions.profile),
+      ? moduleAdminClient.getFormDeskProfile(currentAccount.id)
+      : moduleAdminClient.getFormDeskPermissions(currentAccount.id).then((permissions) => permissions.profile),
   )
 
   if (!result.ok) {
     return moduleAccessStatus({
-      accountStatus: account.status,
+      accountStatus: currentAccount.status,
       moduleKey: 'formdesk',
       grantEnabled,
       profileLinked: false,
@@ -669,7 +1068,7 @@ async function formDeskAccessStatus(
   const profileLinked = Boolean(result.data)
 
   return moduleAccessStatus({
-    accountStatus: account.status,
+    accountStatus: currentAccount.status,
     moduleKey: 'formdesk',
     grantEnabled,
     profileLinked,
@@ -683,7 +1082,8 @@ async function stokaAccessStatus(
   account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
   actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
 ) {
-  const grantEnabled = repository.getModuleGrant(account.id, 'stoka').enabled
+  let currentAccount = account
+  let grantEnabled = repository.getModuleGrant(account.id, 'stoka').enabled
 
   if (!moduleAdminClient) {
     return moduleAccessStatus({
@@ -697,7 +1097,9 @@ async function stokaAccessStatus(
   }
 
   if (grantEnabled && moduleAdminClient.provisionStokaProfile) {
-    const provisionResult = await modulePermissionResult(() => ensureStokaProfile(moduleAdminClient, account, actor))
+    const provisionResult = await modulePermissionResult(() =>
+      provisionModuleProfileForRead(repository, moduleAdminClient, 'stoka', account.id, actor),
+    )
 
     if (!provisionResult.ok) {
       return moduleAccessStatus({
@@ -709,17 +1111,19 @@ async function stokaAccessStatus(
         moduleErrorMessage: provisionResult.error.message,
       })
     }
+    currentAccount = provisionResult.data
+    grantEnabled = repository.getModuleGrant(currentAccount.id, 'stoka').enabled
   }
 
   const result = await modulePermissionResult(() =>
     moduleAdminClient.getStokaProfile
-      ? moduleAdminClient.getStokaProfile(account.id)
-      : moduleAdminClient.getStokaPermissions(account.id).then((permissions) => permissions.profile),
+      ? moduleAdminClient.getStokaProfile(currentAccount.id)
+      : moduleAdminClient.getStokaPermissions(currentAccount.id).then((permissions) => permissions.profile),
   )
 
   if (!result.ok) {
     return moduleAccessStatus({
-      accountStatus: account.status,
+      accountStatus: currentAccount.status,
       moduleKey: 'stoka',
       grantEnabled,
       profileLinked: false,
@@ -731,7 +1135,7 @@ async function stokaAccessStatus(
   const status = result.data?.status === 'inactive' ? 'inactive' : result.data ? 'active' : null
 
   return moduleAccessStatus({
-    accountStatus: account.status,
+    accountStatus: currentAccount.status,
     moduleKey: 'stoka',
     grantEnabled,
     profileLinked: Boolean(result.data),
@@ -745,7 +1149,8 @@ async function sealAccessStatus(
   account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
   actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
 ) {
-  const grantEnabled = repository.getModuleGrant(account.id, 'seal').enabled
+  let currentAccount = account
+  let grantEnabled = repository.getModuleGrant(account.id, 'seal').enabled
 
   if (!moduleAdminClient) {
     return moduleAccessStatus({
@@ -759,7 +1164,9 @@ async function sealAccessStatus(
   }
 
   if (grantEnabled && moduleAdminClient.provisionSealProfile) {
-    const provisionResult = await modulePermissionResult(() => ensureSealProfile(moduleAdminClient, account, actor))
+    const provisionResult = await modulePermissionResult(() =>
+      provisionModuleProfileForRead(repository, moduleAdminClient, 'seal', account.id, actor),
+    )
 
     if (!provisionResult.ok) {
       return moduleAccessStatus({
@@ -771,19 +1178,21 @@ async function sealAccessStatus(
         moduleErrorMessage: provisionResult.error.message,
       })
     }
+    currentAccount = provisionResult.data
+    grantEnabled = repository.getModuleGrant(currentAccount.id, 'seal').enabled
   }
 
   const result = await modulePermissionResult(() =>
     moduleAdminClient.getSealProfile
-      ? moduleAdminClient.getSealProfile(account.id)
+      ? moduleAdminClient.getSealProfile(currentAccount.id)
       : moduleAdminClient.getSealPermissions
-        ? moduleAdminClient.getSealPermissions(account.id).then((permissions) => permissions.profile)
+        ? moduleAdminClient.getSealPermissions(currentAccount.id).then((permissions) => permissions.profile)
         : Promise.reject(new ModuleAdminHttpError(503, 'Seal profile 查询接口未配置')),
   )
 
   if (!result.ok) {
     return moduleAccessStatus({
-      accountStatus: account.status,
+      accountStatus: currentAccount.status,
       moduleKey: 'seal',
       grantEnabled,
       profileLinked: false,
@@ -795,7 +1204,7 @@ async function sealAccessStatus(
   const status = result.data?.status === 'inactive' ? 'inactive' : result.data ? 'active' : null
 
   return moduleAccessStatus({
-    accountStatus: account.status,
+    accountStatus: currentAccount.status,
     moduleKey: 'seal',
     grantEnabled,
     profileLinked: Boolean(result.data),
@@ -860,7 +1269,9 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
   const sessionCookieName = options.sessionCookieName ?? 'passauth_session'
   const sessionCookiePath = options.sessionCookiePath ?? '/'
   const secureSessionCookie = options.secureSessionCookie ?? false
+  const internalToken = options.internalToken ?? 'dev-internal-token'
   const moduleAdminClient = options.moduleAdminClient ?? null
+  const accountMutationQueues = new Map<string, Promise<void>>()
   const loginRateLimiter = options.loginRateLimiter ?? createLoginRateLimiter()
   const loginIpRateLimiter = options.loginIpRateLimiter ?? createLoginRateLimiter()
   const allowedMutationOrigins = (options.allowedMutationOrigins ?? []).map((origin) => {
@@ -906,6 +1317,73 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
         checkedAt: new Date().toISOString(),
       },
     ])
+
+  async function serializeAccountMutations<T>(accountIds: readonly string[], mutation: () => Promise<T>): Promise<T> {
+    const uniqueAccountIds = [...new Set(accountIds)].sort()
+    const previousMutations = uniqueAccountIds.map(
+      (accountId) => accountMutationQueues.get(accountId) ?? Promise.resolve(),
+    )
+    const result = Promise.all(previousMutations).then(mutation)
+    const settled = result.then(
+      () => undefined,
+      () => undefined,
+    )
+    for (const accountId of uniqueAccountIds) {
+      accountMutationQueues.set(accountId, settled)
+    }
+
+    try {
+      return await result
+    } finally {
+      for (const accountId of uniqueAccountIds) {
+        if (accountMutationQueues.get(accountId) === settled) {
+          accountMutationQueues.delete(accountId)
+        }
+      }
+    }
+  }
+
+  function freshPlatformAdmin(accountId: string) {
+    const account = repository.getAccountById(accountId)
+    if (!account || account.status !== 'active') {
+      throw new HttpError(403, '管理员账号状态已发生变化，请重新登录')
+    }
+    if (!account.isPlatformAdmin) {
+      throw new HttpError(403, '管理员权限已发生变化，请刷新后重试')
+    }
+    if (account.mustChangePassword) {
+      throw new HttpError(403, '请先修改临时密码')
+    }
+    return account
+  }
+
+  async function serializeAccountMutation<T>(accountId: string, mutation: () => Promise<T>): Promise<T> {
+    return serializeAccountMutations([accountId], mutation)
+  }
+
+  async function serializePlatformAdminOperation<T>(
+    actorAccountId: string,
+    targetAccountIds: readonly string[],
+    operation: (actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>) => Promise<T>,
+  ): Promise<T> {
+    void targetAccountIds
+    return repository.runPlatformAdminOperation(async () => operation(freshPlatformAdmin(actorAccountId)))
+  }
+
+  async function serializeExistingAdminAccountMutation<T>(
+    actorAccountId: string,
+    accountId: string,
+    mutation: (
+      account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
+      actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
+    ) => Promise<T>,
+  ): Promise<T> {
+    return serializePlatformAdminOperation(actorAccountId, [accountId], async (actor) => {
+      const account = repository.getAccountById(accountId)
+      if (!account) throw new HttpError(404, '共享账号不存在')
+      return mutation(account, actor)
+    })
+  }
 
   app.set('trust proxy', options.trustProxy ?? false)
 
@@ -972,9 +1450,30 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
       throw new HttpError(429, '登录尝试过于频繁，请稍后再试')
     }
 
-    const account = await repository.authenticateAccount(username, password)
+    const knownAccountBeforeAuthentication = repository.getAccountByUsername(username)
+    const login = async () => {
+      const account = await repository.authenticateAccount(username, password)
+      if (!account) return null
 
-    if (!account) {
+      const token = repository.createSessionWithAudit(account.id, {
+        passwordHash: account.passwordHash,
+        status: account.status,
+      }, {
+        actorAccountId: account.id,
+        action: 'login_success',
+        detail: {
+          username: account.username,
+          displayName: account.displayName.trim() || account.username,
+          userAgent: request.get('user-agent') ?? '',
+        },
+      })
+      return { account, token }
+    }
+    const authenticatedLogin = knownAccountBeforeAuthentication
+      ? await serializeAccountMutation(knownAccountBeforeAuthentication.id, login)
+      : await login()
+
+    if (!authenticatedLogin) {
       loginRateLimiter.recordFailure(rateLimitKey)
       loginIpRateLimiter.recordFailure(ipRateLimitKey)
       const knownAccount = repository.getAccountByUsername(username)
@@ -993,18 +1492,8 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     }
 
     loginRateLimiter.reset(rateLimitKey)
-    const token = repository.createSession(account.id)
-    repository.recordAuditLog({
-      actorAccountId: account.id,
-      action: 'login_success',
-      detail: {
-        username: account.username,
-        displayName: account.displayName.trim() || account.username,
-        userAgent: request.get('user-agent') ?? '',
-      },
-    })
-    setSessionCookie(response, token)
-    response.json({ account: await toCurrentAccount(repository, moduleAdminClient, account) })
+    setSessionCookie(response, authenticatedLogin.token)
+    response.json({ account: await toCurrentAccount(repository, moduleAdminClient, authenticatedLogin.account) })
   })
 
   app.post('/api/auth/logout', (request, response) => {
@@ -1035,25 +1524,35 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     const currentPassword = stringField(payload, 'currentPassword')
     const newPassword = stringField(payload, 'newPassword').trim()
 
-    if ((await repository.authenticateAccount(account.username, currentPassword))?.id !== account.id) {
-      throw new HttpError(400, '当前密码错误')
-    }
-
     if (newPassword.length < 8) {
       throw new HttpError(400, '新密码至少需要 8 个字符')
     }
 
-    await repository.setAccountPassword(account.id, newPassword, { mustChangePassword: false })
-    repository.recordAuditLog({
-      actorAccountId: account.id,
-      targetAccountId: account.id,
-      action: 'change_own_shared_password',
-      detail: {
-        username: account.username,
+    await serializeAccountMutation(account.id, async () => {
+      const currentAccount = repository.getAccountById(account.id)
+      if (!currentAccount || currentAccount.status !== 'active') {
+        throw new AccountMutationConflictError()
+      }
+
+      const authenticatedAccount = await repository.authenticateAccount(currentAccount.username, currentPassword)
+      if (authenticatedAccount?.id !== currentAccount.id) {
+        throw new HttpError(400, '当前密码错误')
+      }
+
+      await repository.setAccountPasswordWithAudit(currentAccount.id, newPassword, {
         mustChangePassword: false,
-      },
+        expectedPasswordHash: authenticatedAccount.passwordHash,
+        expectedStatus: authenticatedAccount.status,
+      }, {
+        actorAccountId: currentAccount.id,
+        targetAccountId: currentAccount.id,
+        action: 'change_own_shared_password',
+        detail: {
+          username: currentAccount.username,
+          mustChangePassword: false,
+        },
+      })
     })
-    repository.revokeSessionsForAccount(account.id)
     response.clearCookie(sessionCookieName, {
       httpOnly: true,
       sameSite: 'lax',
@@ -1064,16 +1563,18 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
   })
 
   app.get('/api/passauth/accounts', async (request, response) => {
-    requirePlatformAdmin(request as AuthenticatedRequest)
-    const accounts = await Promise.all(
-      repository
-        .listAccounts()
-        .filter((account) => !(account.username === 'admin' && account.status === 'disabled'))
-        .map(async (account) => ({
-          ...toPublicAccount(account),
-          displayName: await accountDisplayName(moduleAdminClient, account),
-          grants: repository.listModuleGrants(account.id),
-        })),
+    const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
+    const accounts = await serializePlatformAdminOperation(requestActor.id, [], async () =>
+      Promise.all(
+        repository
+          .listAccounts()
+          .filter((account) => !(account.username === 'admin' && account.status === 'disabled'))
+          .map(async (account) => ({
+            ...toPublicAccount(account),
+            displayName: await accountDisplayName(moduleAdminClient, account),
+            grants: repository.listModuleGrants(account.id),
+          })),
+      ),
     )
 
     response.json({
@@ -1087,13 +1588,15 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
   })
 
   app.get('/api/passauth/system/connections', async (request, response) => {
-    requirePlatformAdmin(request as AuthenticatedRequest)
+    const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
 
-    response.json({ connections: await moduleConnectionDiagnostics() })
+    response.json({
+      connections: await serializePlatformAdminOperation(requestActor.id, [], () => moduleConnectionDiagnostics()),
+    })
   })
 
   app.post('/api/passauth/accounts', async (request, response) => {
-    const actor = requirePlatformAdmin(request as AuthenticatedRequest)
+    const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
     const payload = isPlainObject(request.body) ? request.body : {}
     const username = stringField(payload, 'username').trim()
     const displayName = displayNameField(payload, 'displayName')
@@ -1109,26 +1612,27 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
       throw new HttpError(400, '初始密码至少需要 8 个字符')
     }
 
-    if (repository.getAccountByUsername(username)) {
-      throw new HttpError(409, '账号用户名已存在')
-    }
+    const account = await serializePlatformAdminOperation(requestActor.id, [], async (actor) => {
+      if (repository.getAccountByUsername(username)) {
+        throw new HttpError(409, '账号用户名已存在')
+      }
 
-    const account = repository.createAccount({
-      username,
-      displayName,
-      passwordHash: await hashPasswordAsync(password),
-      status: 'active',
-      isPlatformAdmin,
-    })
-    repository.recordAuditLog({
-      actorAccountId: actor.id,
-      targetAccountId: account.id,
-      action: 'create_shared_account',
-      detail: {
-        username: account.username,
-        displayName: account.displayName,
-        isPlatformAdmin: account.isPlatformAdmin,
-      },
+      const passwordHash = await hashPasswordAsync(password)
+      return repository.createAccountWithAudit({
+        username,
+        displayName,
+        passwordHash,
+        status: 'active',
+        isPlatformAdmin,
+      }, {
+        actorAccountId: actor.id,
+        action: 'create_shared_account',
+        detail: {
+          username,
+          displayName: displayName || username,
+          isPlatformAdmin,
+        },
+      })
     })
 
     response.status(201).json({
@@ -1141,87 +1645,180 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
   })
 
   app.patch('/api/passauth/accounts/:id/profile', async (request, response) => {
-    const actor = requirePlatformAdmin(request as AuthenticatedRequest)
+    const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
     const payload = isPlainObject(request.body) ? request.body : {}
-    const account = repository.getAccountById(request.params.id)
+    const publicAccount = await serializePlatformAdminOperation(requestActor.id, [request.params.id], async (actor) => {
+      const profileSyncTarget = repository.getProfileSyncTarget(request.params.id)
 
-    if (!account) {
-      throw new HttpError(404, '账号不存在')
-    }
+      if (!profileSyncTarget) {
+        throw new HttpError(404, '账号不存在')
+      }
 
-    const accountType = accountTypeField(payload, 'accountType')
-    const displayName = displayNameField(payload, 'displayName', account.displayName)
-    const isPlatformAdmin = accountType ? accountTypeToIsPlatformAdmin(accountType) : account.isPlatformAdmin
-    const accountTypeChanged = isPlatformAdmin !== account.isPlatformAdmin
+      const { account, snapshot: expectedProfileSyncSnapshot } = profileSyncTarget
 
-    if (!hasOwnField(payload, 'displayName') && !accountType) {
-      throw new HttpError(400, '没有可更新的账号资料')
-    }
+      const accountType = accountTypeField(payload, 'accountType')
+      const displayName = displayNameField(payload, 'displayName', account.displayName)
+      const isPlatformAdmin = accountType ? accountTypeToIsPlatformAdmin(accountType) : account.isPlatformAdmin
+      const accountTypeChanged = isPlatformAdmin !== account.isPlatformAdmin
 
-    if (accountTypeChanged && stringField(payload, 'confirmation') !== account.username) {
-      throw new HttpError(400, '请确认目标账号用户名')
-    }
+      if (!hasOwnField(payload, 'displayName') && !accountType) {
+        throw new HttpError(400, '没有可更新的账号资料')
+      }
 
-    if (accountTypeChanged && account.id === actor.id && !isPlatformAdmin) {
-      throw new HttpError(400, '当前管理员不能取消自己的平台管理员权限')
-    }
+      if (accountTypeChanged && stringField(payload, 'confirmation') !== account.username) {
+        throw new HttpError(400, '请确认目标账号用户名')
+      }
 
-    if (
-      accountTypeChanged &&
-      account.status === 'active' &&
-      account.isPlatformAdmin &&
-      !isPlatformAdmin &&
-      repository.countActivePlatformAdmins() <= 1
-    ) {
-      throw new HttpError(400, '不能取消最后一个启用的 PassAuth 管理员')
-    }
+      if (accountTypeChanged && account.id === actor.id && !isPlatformAdmin) {
+        throw new HttpError(400, '当前管理员不能取消自己的平台管理员权限')
+      }
 
-    const updatedAccount = repository.setAccountProfile(account.id, {
-      displayName,
-      isPlatformAdmin,
-    })
-    await ensureEnabledModuleProfiles(repository, moduleAdminClient, updatedAccount, actor)
-    repository.recordAuditLog({
-      actorAccountId: actor.id,
-      targetAccountId: account.id,
-      action: 'update_shared_account_profile',
-      detail: {
-        username: account.username,
-        displayName: updatedAccount.displayName,
-        isPlatformAdmin: updatedAccount.isPlatformAdmin,
-      },
+      const stagedAccount = {
+        ...account,
+        displayName,
+        isPlatformAdmin,
+      }
+      const synchronizedModuleKeys = await synchronizeEnabledModuleProfiles(
+        repository,
+        moduleAdminClient,
+        stagedAccount,
+        expectedProfileSyncSnapshot.enabledGrants.map((grant) => grant.moduleKey),
+        actor,
+      )
+      let updatedAccount: ReturnType<PlatformRepository['setAccountProfileWithAudit']>
+
+      try {
+        updatedAccount = repository.setAccountProfileWithAudit(
+          account.id,
+          { displayName, isPlatformAdmin },
+          expectedProfileSyncSnapshot,
+          {
+            actorAccountId: actor.id,
+            targetAccountId: account.id,
+            action: 'update_shared_account_profile',
+            detail: {
+              username: account.username,
+              displayName,
+              isPlatformAdmin,
+            },
+          },
+        )
+      } catch (error) {
+        if (error instanceof PlatformCommitOutcomeUnknownError) {
+          emitProfileReconciliationEvent({
+            actorAccountId: actor.id,
+            targetAccountId: account.id,
+            moduleKeys: synchronizedModuleKeys,
+            stage: 'platform_commit_outcome_unknown',
+            status: 500,
+            code: error.code,
+          })
+          throw error
+        }
+
+        const { ok: repairVerified, ...compensation } = await repairModuleProfilesToVerifiedCurrent(
+          repository,
+          moduleAdminClient,
+          account.id,
+          [...synchronizedModuleKeys].reverse(),
+          actor,
+        )
+        const reconciliationRequired = !repairVerified
+        const lastActiveAdminRejected = error instanceof LastActivePlatformAdminError
+        const failureAudit = {
+          actorAccountId: actor.id,
+          targetAccountId: account.id,
+          action: reconciliationRequired
+            ? 'sync_shared_account_profile_reconciliation_required'
+            : 'sync_shared_account_profile_failed',
+          detail: {
+            attemptedModuleKeys: synchronizedModuleKeys,
+            ...compensation,
+            failedModuleKey: null,
+            failureStage: 'platform_transaction',
+            errorCategory: reconciliationRequired
+              ? 'reconciliation_required'
+              : lastActiveAdminRejected
+                ? 'last_active_admin'
+                : error instanceof AccountMutationConflictError
+                  ? 'concurrent_account_change'
+                  : 'platform_transaction',
+            status: reconciliationRequired
+              ? 503
+              : lastActiveAdminRejected
+                ? 400
+                : error instanceof AccountMutationConflictError
+                  ? 409
+                  : 500,
+          },
+        }
+        if (reconciliationRequired) {
+          try {
+            repository.recordAuditLog(failureAudit)
+          } catch {
+            emitProfileReconciliationEvent({
+              actorAccountId: actor.id,
+              targetAccountId: account.id,
+              moduleKeys: synchronizedModuleKeys,
+              stage: 'platform_transaction',
+              status: 503,
+            })
+          }
+          throw new ProfileReconciliationRequiredError()
+        }
+        persistProfileFailureEvidence(repository, failureAudit, {
+          actorAccountId: actor.id,
+          targetAccountId: account.id,
+          moduleKeys: synchronizedModuleKeys,
+          stage: 'platform_transaction',
+          status: lastActiveAdminRejected
+            ? 400
+            : error instanceof AccountMutationConflictError
+              ? 409
+              : 500,
+        })
+        throw error
+      }
+
+      const responseAccount = synchronizedModuleKeys.length > 0
+        ? await finalizeCommittedModuleProfiles(
+            repository,
+            moduleAdminClient,
+            updatedAccount.id,
+            synchronizedModuleKeys,
+            actor,
+          )
+        : updatedAccount
+
+      return {
+        ...toPublicAccount(responseAccount),
+        displayName: await accountDisplayName(moduleAdminClient, responseAccount),
+        grants: repository.listModuleGrants(responseAccount.id),
+      }
     })
 
     response.json({
-      account: {
-        ...toPublicAccount(updatedAccount),
-        displayName: await accountDisplayName(moduleAdminClient, updatedAccount),
-        grants: repository.listModuleGrants(updatedAccount.id),
-      },
+      account: publicAccount,
     })
   })
 
   app.put('/api/passauth/accounts/:id/platform-role-label', async (request, response) => {
-    const actor = requirePlatformAdmin(request as AuthenticatedRequest)
+    const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
     const payload = isPlainObject(request.body) ? request.body : {}
-    const account = repository.getAccountById(request.params.id)
-
-    if (!account) {
-      throw new HttpError(404, '共享账号不存在')
-    }
-
     const platformRoleLabel = roleLabelField(payload, 'roleLabel') ?? ''
-    const updatedAccount = repository.setPlatformRoleLabel(account.id, platformRoleLabel)
-
-    repository.recordAuditLog({
-      actorAccountId: actor.id,
-      targetAccountId: account.id,
-      action: 'update_platform_role_label',
-      detail: {
-        username: account.username,
-        platformRoleLabel: updatedAccount.platformRoleLabel,
-      },
-    })
+    const updatedAccount = await serializeExistingAdminAccountMutation(
+      requestActor.id,
+      request.params.id,
+      async (account, actor) => repository.setPlatformRoleLabelWithAudit(account.id, platformRoleLabel, {
+        actorAccountId: actor.id,
+        targetAccountId: account.id,
+        action: 'update_platform_role_label',
+        detail: {
+          username: account.username,
+          platformRoleLabel,
+        },
+      }),
+    )
 
     response.json({
       account: {
@@ -1233,39 +1830,33 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
   })
 
   app.patch('/api/passauth/accounts/:id/status', async (request, response) => {
-    const actor = requirePlatformAdmin(request as AuthenticatedRequest)
-
+    const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
     const payload = isPlainObject(request.body) ? request.body : {}
-    const account = repository.getAccountById(request.params.id)
+    const updatedAccount = await serializeExistingAdminAccountMutation(
+      requestActor.id,
+      request.params.id,
+      async (account, actor) => {
+        if (stringField(payload, 'confirmation') !== account.username) {
+          throw new HttpError(400, '请确认目标账号用户名')
+        }
 
-    if (!account) {
-      throw new HttpError(404, '共享账号不存在')
-    }
+        const status = accountStatusField(payload, 'status')
 
-    if (stringField(payload, 'confirmation') !== account.username) {
-      throw new HttpError(400, '请确认目标账号用户名')
-    }
+        if (status === 'disabled' && account.id === actor.id) {
+          throw new HttpError(400, '当前管理员不能禁用自己的共享账号')
+        }
 
-    const status = accountStatusField(payload, 'status')
-
-    if (status === 'disabled' && account.id === actor.id) {
-      throw new HttpError(400, '当前管理员不能禁用自己的共享账号')
-    }
-
-    if (status === 'disabled' && account.isPlatformAdmin && repository.countActivePlatformAdmins() <= 1) {
-      throw new HttpError(400, '不能禁用最后一个启用的 PassAuth 管理员')
-    }
-
-    const updatedAccount = repository.setAccountStatus(account.id, status)
-    repository.recordAuditLog({
-      actorAccountId: actor.id,
-      targetAccountId: account.id,
-      action: 'update_shared_account_status',
-      detail: {
-        username: account.username,
-        status: updatedAccount.status,
+        return repository.setAccountStatusWithAudit(account.id, status, {
+          actorAccountId: actor.id,
+          targetAccountId: account.id,
+          action: 'update_shared_account_status',
+          detail: {
+            username: account.username,
+            status,
+          },
+        })
       },
-    })
+    )
     response.json({
       account: {
         ...toPublicAccount(updatedAccount),
@@ -1275,66 +1866,62 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
   })
 
   app.post('/api/passauth/accounts/:id/password-reset', async (request, response) => {
-    const actor = requirePlatformAdmin(request as AuthenticatedRequest)
-
+    const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
     const payload = isPlainObject(request.body) ? request.body : {}
-    const account = repository.getAccountById(request.params.id)
     const newPassword = stringField(payload, 'newPassword').trim()
-
-    if (!account) {
-      throw new HttpError(404, '共享账号不存在')
-    }
-
-    if (account.id === actor.id) {
-      throw new HttpError(400, '当前管理员不能重置自己的共享密码')
-    }
-
-    if (stringField(payload, 'confirmation') !== account.username) {
-      throw new HttpError(400, '请确认目标账号用户名')
-    }
 
     if (newPassword.length < 8) {
       throw new HttpError(400, '临时密码至少需要 8 个字符')
     }
 
-    await repository.setAccountPassword(account.id, newPassword, { mustChangePassword: true })
-    repository.recordAuditLog({
-      actorAccountId: actor.id,
-      targetAccountId: account.id,
-      action: 'reset_shared_account_password',
-      detail: {
-        username: account.username,
+    await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
+      if (account.id === actor.id) throw new HttpError(400, '当前管理员不能重置自己的共享密码')
+      if (stringField(payload, 'confirmation') !== account.username) {
+        throw new HttpError(400, '请确认目标账号用户名')
+      }
+
+      await repository.setAccountPasswordWithAudit(account.id, newPassword, {
         mustChangePassword: true,
-      },
+        expectedPasswordHash: account.passwordHash,
+        expectedStatus: account.status,
+      }, {
+        actorAccountId: actor.id,
+        targetAccountId: account.id,
+        action: 'reset_shared_account_password',
+        detail: {
+          username: account.username,
+          mustChangePassword: true,
+        },
+      })
     })
-    repository.revokeSessionsForAccount(account.id)
     response.json({ ok: true })
   })
 
   app.post('/api/passauth/accounts/:id/temporary-password', async (request, response) => {
-    const actor = requirePlatformAdmin(request as AuthenticatedRequest)
-    const account = repository.getAccountById(request.params.id)
-
-    if (!account) {
-      throw new HttpError(404, '共享账号不存在')
-    }
-
-    if (account.id === actor.id) {
-      throw new HttpError(400, '当前管理员不能重置自己的共享密码')
-    }
-
+    const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
     const temporaryPassword = generateTemporaryPassword()
-    const updatedAccount = await repository.setAccountPassword(account.id, temporaryPassword, { mustChangePassword: true })
-    repository.recordAuditLog({
-      actorAccountId: actor.id,
-      targetAccountId: account.id,
-      action: 'generate_shared_account_temporary_password',
-      detail: {
-        username: account.username,
-        mustChangePassword: true,
-      },
+    const updatedAccount = await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
+      if (account.id === actor.id) throw new HttpError(400, '当前管理员不能重置自己的共享密码')
+
+      return repository.setAccountPasswordWithAudit(
+        account.id,
+        temporaryPassword,
+        {
+          mustChangePassword: true,
+          expectedPasswordHash: account.passwordHash,
+          expectedStatus: account.status,
+        },
+        {
+          actorAccountId: actor.id,
+          targetAccountId: account.id,
+          action: 'generate_shared_account_temporary_password',
+          detail: {
+            username: account.username,
+            mustChangePassword: true,
+          },
+        },
+      )
     })
-    repository.revokeSessionsForAccount(account.id)
 
     response.json({
       account: {
@@ -1362,344 +1949,261 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
   })
 
   app.get('/api/passauth/accounts/:id/business-permissions', async (request, response) => {
-    const actor = requirePlatformAdmin(request as AuthenticatedRequest)
-
-    const account = repository.getAccountById(request.params.id)
-
-    if (!account) {
-      throw new HttpError(404, '共享账号不存在')
-    }
-
-    const [formdesk, stoka, seal] = await Promise.all([
-      moduleAdminClient
-        ? modulePermissionResult(async () => {
-            if (repository.getModuleGrant(account.id, 'formdesk').enabled && moduleAdminClient.provisionFormDeskProfile) {
-              await ensureFormDeskProfile(moduleAdminClient, account, actor)
-            }
-            return moduleAdminClient.getFormDeskPermissions(account.id, modulePermissionContext(account))
-          })
-        : Promise.resolve({
-            ok: false as const,
-            error: { status: 503, message: 'FormDesk 模块权限管理未配置', category: 'unconfigured' },
-          }),
-      moduleAdminClient
-        ? modulePermissionResult(async () => {
-            if (repository.getModuleGrant(account.id, 'stoka').enabled && moduleAdminClient.provisionStokaProfile) {
-              await ensureStokaProfile(moduleAdminClient, account, actor)
-            }
-            return moduleAdminClient.getStokaPermissions(account.id, modulePermissionContext(account))
-          })
-        : Promise.resolve({
-            ok: false as const,
-            error: { status: 503, message: 'Stoka 模块权限管理未配置', category: 'unconfigured' },
-          }),
-      moduleAdminClient?.getSealPermissions
-        ? modulePermissionResult(async () => {
-            if (repository.getModuleGrant(account.id, 'seal').enabled && moduleAdminClient.provisionSealProfile) {
-              await ensureSealProfile(moduleAdminClient, account, actor)
-            }
-            return moduleAdminClient.getSealPermissions?.(account.id, modulePermissionContext(account)) ?? Promise.reject(new ModuleAdminHttpError(503, 'Seal 权限接口未配置'))
-          })
-        : Promise.resolve({
-            ok: false as const,
-            error: { status: 503, message: 'Seal 模块权限管理未配置', category: 'unconfigured' },
-          }),
-    ])
-
-    response.json({ formdesk, stoka, seal })
+    const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
+    response.json(await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
+      const [formdesk, stoka, seal] = await Promise.all([
+        moduleAdminClient
+          ? modulePermissionResult(async () => {
+              let currentAccount = account
+              if (repository.getModuleGrant(account.id, 'formdesk').enabled && moduleAdminClient.provisionFormDeskProfile) {
+                currentAccount = await provisionModuleProfileForRead(
+                  repository,
+                  moduleAdminClient,
+                  'formdesk',
+                  account.id,
+                  actor,
+                )
+              }
+              return moduleAdminClient.getFormDeskPermissions(account.id, modulePermissionContext(currentAccount))
+            })
+          : Promise.resolve({
+              ok: false as const,
+              error: { status: 503, message: 'FormDesk 模块权限管理未配置', category: 'unconfigured' },
+            }),
+        moduleAdminClient
+          ? modulePermissionResult(async () => {
+              let currentAccount = account
+              if (repository.getModuleGrant(account.id, 'stoka').enabled && moduleAdminClient.provisionStokaProfile) {
+                currentAccount = await provisionModuleProfileForRead(
+                  repository,
+                  moduleAdminClient,
+                  'stoka',
+                  account.id,
+                  actor,
+                )
+              }
+              return moduleAdminClient.getStokaPermissions(account.id, modulePermissionContext(currentAccount))
+            })
+          : Promise.resolve({
+              ok: false as const,
+              error: { status: 503, message: 'Stoka 模块权限管理未配置', category: 'unconfigured' },
+            }),
+        moduleAdminClient?.getSealPermissions
+          ? modulePermissionResult(async () => {
+              let currentAccount = account
+              if (repository.getModuleGrant(account.id, 'seal').enabled && moduleAdminClient.provisionSealProfile) {
+                currentAccount = await provisionModuleProfileForRead(
+                  repository,
+                  moduleAdminClient,
+                  'seal',
+                  account.id,
+                  actor,
+                )
+              }
+              return moduleAdminClient.getSealPermissions?.(account.id, modulePermissionContext(currentAccount)) ?? Promise.reject(new ModuleAdminHttpError(503, 'Seal 权限接口未配置'))
+            })
+          : Promise.resolve({
+              ok: false as const,
+              error: { status: 503, message: 'Seal 模块权限管理未配置', category: 'unconfigured' },
+            }),
+      ])
+      return { formdesk, stoka, seal }
+    }))
   })
 
   app.get('/api/passauth/accounts/:id/module-access-status', async (request, response) => {
-    const actor = requirePlatformAdmin(request as AuthenticatedRequest)
-
-    const account = repository.getAccountById(request.params.id)
-
-    if (!account) {
-      throw new HttpError(404, '共享账号不存在')
-    }
-
-    const [formdesk, stoka, seal] = await Promise.all([
-      formDeskAccessStatus(repository, moduleAdminClient, account, actor),
-      stokaAccessStatus(repository, moduleAdminClient, account, actor),
-      sealAccessStatus(repository, moduleAdminClient, account, actor),
-    ])
-
-    response.json({ formdesk, stoka, seal })
+    const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
+    response.json(await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
+      const [formdesk, stoka, seal] = await Promise.all([
+        formDeskAccessStatus(repository, moduleAdminClient, account, actor),
+        stokaAccessStatus(repository, moduleAdminClient, account, actor),
+        sealAccessStatus(repository, moduleAdminClient, account, actor),
+      ])
+      return { formdesk, stoka, seal }
+    }))
   })
 
   app.put('/api/passauth/accounts/:id/business-permissions/formdesk/customer-permissions', async (request, response) => {
-    const actor = requirePlatformAdmin(request as AuthenticatedRequest)
-
+    const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
     const payload = isPlainObject(request.body) ? request.body : {}
-    const account = repository.getAccountById(request.params.id)
-
-    if (!account) {
-      throw new HttpError(404, '共享账号不存在')
-    }
-
-    if (!moduleAdminClient) {
-      throw new HttpError(503, '模块权限管理未配置')
-    }
-
-    if (stringField(payload, 'confirmation') !== account.username) {
-      throw new HttpError(400, '请确认目标账号用户名')
-    }
-
-    const profile = await moduleAdminClient.setFormDeskCustomerPermissions(
-      account.id,
-      {
+    const profile = await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
+      if (!moduleAdminClient) throw new HttpError(503, '模块权限管理未配置')
+      if (stringField(payload, 'confirmation') !== account.username) {
+        throw new HttpError(400, '请确认目标账号用户名')
+      }
+      return moduleAdminClient.setFormDeskCustomerPermissions(account.id, {
         customerIds: stringArrayField(payload, 'customerIds'),
         ...moduleMutationActorInput(actor, account),
-      },
-    )
+      })
+    })
 
     response.json({ profile })
   })
 
   app.put('/api/passauth/accounts/:id/business-permissions/formdesk/role', async (request, response) => {
-    const actor = requirePlatformAdmin(request as AuthenticatedRequest)
-
+    const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
     const payload = isPlainObject(request.body) ? request.body : {}
-    const account = repository.getAccountById(request.params.id)
-
-    if (!account) {
-      throw new HttpError(404, '共享账号不存在')
-    }
-
-    if (!moduleAdminClient?.setFormDeskRole) {
-      throw new HttpError(503, 'FormDesk 角色权限接口未配置')
-    }
-
-    if (stringField(payload, 'confirmation') !== account.username) {
-      throw new HttpError(400, '请确认目标账号用户名')
-    }
-
-    response.json(await moduleAdminClient.setFormDeskRole(account.id, {
-      ...moduleMutationActorInput(actor, account),
-      role: formDeskRoleField(payload, 'role'),
+    response.json(await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
+      if (!moduleAdminClient?.setFormDeskRole) throw new HttpError(503, 'FormDesk 角色权限接口未配置')
+      if (stringField(payload, 'confirmation') !== account.username) {
+        throw new HttpError(400, '请确认目标账号用户名')
+      }
+      return moduleAdminClient.setFormDeskRole(account.id, {
+        ...moduleMutationActorInput(actor, account),
+        role: formDeskRoleField(payload, 'role'),
+      })
     }))
   })
 
   app.put('/api/passauth/accounts/:id/business-permissions/formdesk/page-permissions', async (request, response) => {
-    const actor = requirePlatformAdmin(request as AuthenticatedRequest)
-
+    const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
     const payload = isPlainObject(request.body) ? request.body : {}
-    const account = repository.getAccountById(request.params.id)
-
-    if (!account) {
-      throw new HttpError(404, '共享账号不存在')
-    }
-
-    if (!moduleAdminClient?.setFormDeskPagePermissions) {
-      throw new HttpError(503, 'FormDesk 页面权限接口未配置')
-    }
-
-    if (stringField(payload, 'confirmation') !== account.username) {
-      throw new HttpError(400, '请确认目标账号用户名')
-    }
-
-    response.json(await moduleAdminClient.setFormDeskPagePermissions(account.id, {
-      ...moduleMutationActorInput(actor, account),
-      allowKeys: permissionKeyArrayField(payload, 'allowKeys'),
-      denyKeys: permissionKeyArrayField(payload, 'denyKeys'),
+    response.json(await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
+      if (!moduleAdminClient?.setFormDeskPagePermissions) {
+        throw new HttpError(503, 'FormDesk 页面权限接口未配置')
+      }
+      if (stringField(payload, 'confirmation') !== account.username) {
+        throw new HttpError(400, '请确认目标账号用户名')
+      }
+      return moduleAdminClient.setFormDeskPagePermissions(account.id, {
+        ...moduleMutationActorInput(actor, account),
+        allowKeys: permissionKeyArrayField(payload, 'allowKeys'),
+        denyKeys: permissionKeyArrayField(payload, 'denyKeys'),
+      })
     }))
   })
 
   app.put('/api/passauth/accounts/:id/business-permissions/stoka/role', async (request, response) => {
-    const actor = requirePlatformAdmin(request as AuthenticatedRequest)
-
+    const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
     const payload = isPlainObject(request.body) ? request.body : {}
-    const account = repository.getAccountById(request.params.id)
-
-    if (!account) {
-      throw new HttpError(404, '共享账号不存在')
-    }
-
-    if (!moduleAdminClient) {
-      throw new HttpError(503, '模块权限管理未配置')
-    }
-
-    if (stringField(payload, 'confirmation') !== account.username) {
-      throw new HttpError(400, '请确认目标账号用户名')
-    }
-
-    const stoka = await moduleAdminClient.setStokaRole(account.id, {
-      ...moduleMutationActorInput(actor, account),
-      role: stokaRoleField(payload, 'role'),
-      status: stokaStatusField(payload, 'status'),
+    const stoka = await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
+      if (!moduleAdminClient) throw new HttpError(503, '模块权限管理未配置')
+      if (stringField(payload, 'confirmation') !== account.username) {
+        throw new HttpError(400, '请确认目标账号用户名')
+      }
+      return moduleAdminClient.setStokaRole(account.id, {
+        ...moduleMutationActorInput(actor, account),
+        role: stokaRoleField(payload, 'role'),
+        status: stokaStatusField(payload, 'status'),
+      })
     })
 
     response.json(stoka)
   })
 
   app.put('/api/passauth/accounts/:id/business-permissions/stoka/customer-scope', async (request, response) => {
-    const actor = requirePlatformAdmin(request as AuthenticatedRequest)
-
+    const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
     const payload = isPlainObject(request.body) ? request.body : {}
-    const account = repository.getAccountById(request.params.id)
-
-    if (!account) {
-      throw new HttpError(404, '共享账号不存在')
-    }
-
-    if (!moduleAdminClient?.setStokaCustomerScope) {
-      throw new HttpError(503, 'Stoka 客户范围接口未配置')
-    }
-
-    if (stringField(payload, 'confirmation') !== account.username) {
-      throw new HttpError(400, '请确认目标账号用户名')
-    }
-
-    response.json(await moduleAdminClient.setStokaCustomerScope(account.id, {
-      ...moduleMutationActorInput(actor, account),
-      customerIds: stringArrayField(payload, 'customerIds'),
+    response.json(await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
+      if (!moduleAdminClient?.setStokaCustomerScope) throw new HttpError(503, 'Stoka 客户范围接口未配置')
+      if (stringField(payload, 'confirmation') !== account.username) {
+        throw new HttpError(400, '请确认目标账号用户名')
+      }
+      return moduleAdminClient.setStokaCustomerScope(account.id, {
+        ...moduleMutationActorInput(actor, account),
+        customerIds: stringArrayField(payload, 'customerIds'),
+      })
     }))
   })
 
   app.put('/api/passauth/accounts/:id/business-permissions/stoka/page-permissions', async (request, response) => {
-    const actor = requirePlatformAdmin(request as AuthenticatedRequest)
-
+    const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
     const payload = isPlainObject(request.body) ? request.body : {}
-    const account = repository.getAccountById(request.params.id)
-
-    if (!account) {
-      throw new HttpError(404, '共享账号不存在')
-    }
-
-    if (!moduleAdminClient?.setStokaPagePermissions) {
-      throw new HttpError(503, 'Stoka 页面权限接口未配置')
-    }
-
-    if (stringField(payload, 'confirmation') !== account.username) {
-      throw new HttpError(400, '请确认目标账号用户名')
-    }
-
-    response.json(await moduleAdminClient.setStokaPagePermissions(account.id, {
-      ...moduleMutationActorInput(actor, account),
-      allowKeys: permissionKeyArrayField(payload, 'allowKeys'),
-      denyKeys: permissionKeyArrayField(payload, 'denyKeys'),
+    response.json(await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
+      if (!moduleAdminClient?.setStokaPagePermissions) throw new HttpError(503, 'Stoka 页面权限接口未配置')
+      if (stringField(payload, 'confirmation') !== account.username) {
+        throw new HttpError(400, '请确认目标账号用户名')
+      }
+      return moduleAdminClient.setStokaPagePermissions(account.id, {
+        ...moduleMutationActorInput(actor, account),
+        allowKeys: permissionKeyArrayField(payload, 'allowKeys'),
+        denyKeys: permissionKeyArrayField(payload, 'denyKeys'),
+      })
     }))
   })
 
   app.put('/api/passauth/accounts/:id/business-permissions/stoka/default-managed-customers', async (request, response) => {
-    const actor = requirePlatformAdmin(request as AuthenticatedRequest)
-
+    const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
     const payload = isPlainObject(request.body) ? request.body : {}
-    const account = repository.getAccountById(request.params.id)
-
-    if (!account) {
-      throw new HttpError(404, '共享账号不存在')
-    }
-
-    if (!moduleAdminClient) {
-      throw new HttpError(503, '模块权限管理未配置')
-    }
-
-    if (!moduleAdminClient.setStokaDefaultManagedCustomers) {
-      throw new HttpError(503, 'Stoka 默认管理客户接口未配置')
-    }
-
-    if (stringField(payload, 'confirmation') !== account.username) {
-      throw new HttpError(400, '请确认目标账号用户名')
-    }
-
-    const profile = await moduleAdminClient.setStokaDefaultManagedCustomers(account.id, {
-      customerIds: stringArrayField(payload, 'customerIds'),
-      ...moduleMutationActorInput(actor, account),
+    const profile = await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
+      if (!moduleAdminClient?.setStokaDefaultManagedCustomers) {
+        throw new HttpError(503, 'Stoka 默认管理客户接口未配置')
+      }
+      if (stringField(payload, 'confirmation') !== account.username) {
+        throw new HttpError(400, '请确认目标账号用户名')
+      }
+      return moduleAdminClient.setStokaDefaultManagedCustomers(account.id, {
+        customerIds: stringArrayField(payload, 'customerIds'),
+        ...moduleMutationActorInput(actor, account),
+      })
     })
 
     response.json({ profile })
   })
 
   app.put('/api/passauth/accounts/:id/business-permissions/seal/role', async (request, response) => {
-    const actor = requirePlatformAdmin(request as AuthenticatedRequest)
-
+    const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
     const payload = isPlainObject(request.body) ? request.body : {}
-    const account = repository.getAccountById(request.params.id)
-
-    if (!account) {
-      throw new HttpError(404, '共享账号不存在')
-    }
-
-    if (!moduleAdminClient?.setSealRole) {
-      throw new HttpError(503, 'Seal 角色权限接口未配置')
-    }
-
-    if (stringField(payload, 'confirmation') !== account.username) {
-      throw new HttpError(400, '请确认目标账号用户名')
-    }
-
-    response.json(await moduleAdminClient.setSealRole(account.id, {
-      ...moduleMutationActorInput(actor, account),
-      role: appRoleField(payload, 'role', 'Seal'),
+    response.json(await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
+      if (!moduleAdminClient?.setSealRole) throw new HttpError(503, 'Seal 角色权限接口未配置')
+      if (stringField(payload, 'confirmation') !== account.username) {
+        throw new HttpError(400, '请确认目标账号用户名')
+      }
+      return moduleAdminClient.setSealRole(account.id, {
+        ...moduleMutationActorInput(actor, account),
+        role: appRoleField(payload, 'role', 'Seal'),
+      })
     }))
   })
 
   app.put('/api/passauth/accounts/:id/business-permissions/seal/page-permissions', async (request, response) => {
-    const actor = requirePlatformAdmin(request as AuthenticatedRequest)
-
+    const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
     const payload = isPlainObject(request.body) ? request.body : {}
-    const account = repository.getAccountById(request.params.id)
-
-    if (!account) {
-      throw new HttpError(404, '共享账号不存在')
-    }
-
-    if (!moduleAdminClient?.setSealPagePermissions) {
-      throw new HttpError(503, 'Seal 页面权限接口未配置')
-    }
-
-    if (stringField(payload, 'confirmation') !== account.username) {
-      throw new HttpError(400, '请确认目标账号用户名')
-    }
-
-    response.json(await moduleAdminClient.setSealPagePermissions(account.id, {
-      ...moduleMutationActorInput(actor, account),
-      allowKeys: permissionKeyArrayField(payload, 'allowKeys'),
-      denyKeys: permissionKeyArrayField(payload, 'denyKeys'),
+    response.json(await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
+      if (!moduleAdminClient?.setSealPagePermissions) throw new HttpError(503, 'Seal 页面权限接口未配置')
+      if (stringField(payload, 'confirmation') !== account.username) {
+        throw new HttpError(400, '请确认目标账号用户名')
+      }
+      return moduleAdminClient.setSealPagePermissions(account.id, {
+        ...moduleMutationActorInput(actor, account),
+        allowKeys: permissionKeyArrayField(payload, 'allowKeys'),
+        denyKeys: permissionKeyArrayField(payload, 'denyKeys'),
+      })
     }))
   })
 
   app.post('/api/passauth/accounts/:id/permission-debug/:moduleKey', async (request, response) => {
-    const actor = requirePlatformAdmin(request as AuthenticatedRequest)
+    const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
     const moduleKey = moduleKeyFromParam(request.params.moduleKey)
-    const account = repository.getAccountById(request.params.id)
+    const launch = await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
+      if (account.id === actor.id) throw new HttpError(400, '不能对当前登录管理员自己启动权限调试')
 
-    if (!account) {
-      throw new HttpError(404, '共享账号不存在')
-    }
+      const accessStatus = await moduleAccessStatusForModule(moduleKey, repository, moduleAdminClient, account, actor)
+      if (!accessStatus.canOpen) {
+        throw new HttpError(400, accessStatus.blockingReason ?? `${moduleLabel(moduleKey)} 入口条件未满足`)
+      }
 
-    if (account.id === actor.id) {
-      throw new HttpError(400, '不能对当前登录管理员自己启动权限调试')
-    }
-
-    const accessStatus = await moduleAccessStatusForModule(moduleKey, repository, moduleAdminClient, account, actor)
-
-    if (!accessStatus.canOpen) {
-      throw new HttpError(400, accessStatus.blockingReason ?? `${moduleLabel(moduleKey)} 入口条件未满足`)
-    }
-
-    const expiresAt = new Date(Date.now() + 1000 * 60 * 30).toISOString()
-    const { session, token } = repository.createPermissionDebugSession({
-      actorAccountId: actor.id,
-      targetAccountId: account.id,
-      moduleKey,
-      expiresAt,
-    })
-
-    repository.recordAuditLog({
-      actorAccountId: actor.id,
-      targetAccountId: account.id,
-      action: 'start_permission_debug_session',
-      moduleKey,
-      detail: {
-        targetUsername: account.username,
-        targetDisplayName: account.displayName,
+      const expiresAt = new Date(Date.now() + 1000 * 60 * 30).toISOString()
+      const result = repository.createPermissionDebugSessionWithAudit({
+        actorAccountId: actor.id,
+        targetAccountId: account.id,
+        moduleKey,
         expiresAt,
-      },
+      }, {
+        actorAccountId: actor.id,
+        targetAccountId: account.id,
+        action: 'start_permission_debug_session',
+        moduleKey,
+        detail: {
+          targetUsername: account.username,
+          targetDisplayName: account.displayName,
+          expiresAt,
+        },
+      })
+      return { ...result, account }
     })
 
-    response.cookie(permissionDebugCookieName(moduleKey), token, {
+    response.cookie(permissionDebugCookieName(moduleKey), launch.token, {
       httpOnly: true,
       sameSite: 'lax',
       secure: secureSessionCookie,
@@ -1708,49 +2212,122 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     })
     response.json({
       debug: {
-        actorAccountId: session.actorAccountId,
-        targetAccountId: session.targetAccountId,
-        moduleKey: session.moduleKey,
-        launchUrl: moduleLaunchUrl(moduleKey, account.username),
-        expiresAt: session.expiresAt,
+        actorAccountId: launch.session.actorAccountId,
+        targetAccountId: launch.session.targetAccountId,
+        moduleKey: launch.session.moduleKey,
+        launchUrl: moduleLaunchUrl(moduleKey, launch.account.username),
+        expiresAt: launch.session.expiresAt,
       },
     })
   })
 
   app.put('/api/passauth/accounts/:id/module-grants/:moduleKey', async (request, response) => {
-    const actor = requirePlatformAdmin(request as AuthenticatedRequest)
-
+    const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
     const moduleKey = moduleKeyFromParam(request.params.moduleKey)
     const payload = isPlainObject(request.body) ? request.body : {}
-    const account = repository.getAccountById(request.params.id)
-
-    if (!account) {
-      throw new HttpError(404, '共享账号不存在')
-    }
-
     const enabled = booleanField(payload, 'enabled')
     const roleLabel = roleLabelField(payload, 'roleLabel')
-    const previousGrant = repository.getModuleGrant(account.id, moduleKey)
+    const grant = await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (lockedAccount, actor) => {
+      const profileSyncTarget = repository.getProfileSyncTarget(lockedAccount.id)
+      if (!profileSyncTarget) throw new HttpError(404, '共享账号不存在')
+      const account = profileSyncTarget.account
+      const previousGrant = repository.getModuleGrant(account.id, moduleKey)
 
-    if (previousGrant.enabled && !enabled && stringField(payload, 'confirmation') !== account.username) {
-      throw new HttpError(400, '请确认目标账号用户名后撤销模块访问')
-    }
+      if (previousGrant.enabled && !enabled && stringField(payload, 'confirmation') !== account.username) {
+        throw new HttpError(400, '请确认目标账号用户名后撤销模块访问')
+      }
 
-    if (enabled) {
-      await ensureModuleProfile(moduleKey, moduleAdminClient, account, actor)
-    }
+      if (enabled) {
+        await ensureModuleProfile(moduleKey, moduleAdminClient, account, actor)
+      }
 
-    const grant = repository.setModuleGrant(account.id, moduleKey, enabled, roleLabel)
-    repository.recordAuditLog({
-      actorAccountId: actor.id,
-      targetAccountId: account.id,
-      action: 'update_module_grant',
-      moduleKey,
-      detail: {
-        username: account.username,
-        enabled: grant.enabled,
-        roleLabel: grant.roleLabel ?? '',
-      },
+      const effectiveRoleLabel = roleLabel === undefined ? (previousGrant.roleLabel ?? '') : roleLabel
+      let committedGrant: ReturnType<PlatformRepository['setModuleGrantWithAudit']>
+      try {
+        committedGrant = repository.setModuleGrantWithAudit(
+          account.id,
+          moduleKey,
+          enabled,
+          roleLabel,
+          { profile: profileSyncTarget.snapshot, previousGrant },
+          {
+            actorAccountId: actor.id,
+            targetAccountId: account.id,
+            action: 'update_module_grant',
+            moduleKey,
+            detail: {
+              username: account.username,
+              enabled,
+              roleLabel: effectiveRoleLabel,
+            },
+          },
+        )
+      } catch (error) {
+        if (error instanceof PlatformCommitOutcomeUnknownError || !enabled) throw error
+
+        const { ok: repairVerified, ...compensation } = await repairModuleProfilesToVerifiedCurrent(
+          repository,
+          moduleAdminClient,
+          account.id,
+          [moduleKey],
+          actor,
+        )
+        const reconciliationRequired = !repairVerified
+        const failureStatus = error instanceof AccountMutationConflictError ? 409 : 500
+        const failureAudit = {
+          actorAccountId: actor.id,
+          targetAccountId: account.id,
+          action: reconciliationRequired
+            ? 'sync_shared_account_profile_reconciliation_required'
+            : 'sync_shared_account_profile_failed',
+          moduleKey,
+          detail: {
+            attemptedModuleKeys: [moduleKey],
+            ...compensation,
+            failedModuleKey: null,
+            failureStage: 'platform_transaction',
+            errorCategory: reconciliationRequired
+              ? 'reconciliation_required'
+              : error instanceof AccountMutationConflictError
+                ? 'concurrent_account_change'
+                : 'platform_transaction',
+            status: reconciliationRequired ? 503 : failureStatus,
+          },
+        }
+        if (reconciliationRequired) {
+          try {
+            repository.recordAuditLog(failureAudit)
+          } catch {
+            emitProfileReconciliationEvent({
+              actorAccountId: actor.id,
+              targetAccountId: account.id,
+              moduleKeys: [moduleKey],
+              stage: 'platform_transaction',
+              status: 503,
+            })
+          }
+          throw new ProfileReconciliationRequiredError()
+        }
+        persistProfileFailureEvidence(repository, failureAudit, {
+          actorAccountId: actor.id,
+          targetAccountId: account.id,
+          moduleKeys: [moduleKey],
+          stage: 'platform_transaction',
+          status: failureStatus,
+        })
+        throw error
+      }
+
+      if (enabled) {
+        await finalizeCommittedModuleProfiles(
+          repository,
+          moduleAdminClient,
+          account.id,
+          [moduleKey],
+          actor,
+        )
+      }
+      return committedGrant
     })
     response.json({ grant })
   })
@@ -1758,6 +2335,9 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
   app.get('/internal/passauth/module-access/:moduleKey', (request, response) => {
     const moduleKey = moduleKeyFromParam(request.params.moduleKey)
     const account = requireAccount(request as AuthenticatedRequest)
+    if (account.mustChangePassword) {
+      throw new HttpError(403, '请先修改临时密码')
+    }
     const debugToken = parseCookies(request.headers.cookie)[permissionDebugCookieName(moduleKey)] ?? ''
     const debugSession = repository.getPermissionDebugSessionByToken(debugToken, moduleKey)
 
@@ -1819,10 +2399,31 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     })
   })
 
+  app.get('/internal/passauth/session-identity', (request, response) => {
+    requireInternalToken(request, internalToken)
+    const account = requireAccount(request as AuthenticatedRequest)
+    if (account.mustChangePassword) {
+      throw new HttpError(403, '请先修改临时密码')
+    }
+    response.json({
+      identity: {
+        authUserId: account.id,
+        username: account.username,
+        displayName: account.displayName.trim() || account.username,
+        isPlatformAdmin: account.isPlatformAdmin,
+        status: account.status,
+      },
+    })
+  })
+
   app.use((error: unknown, request: express.Request, response: express.Response, next: express.NextFunction) => {
     if (response.headersSent) {
       next(error)
       return
+    }
+
+    if (error instanceof InternalTokenRejectedError) {
+      response.set(PLATFORM_INTERNAL_AUTH_REJECTED_HEADER, '1')
     }
 
     if (error instanceof HttpError) {
@@ -1839,7 +2440,76 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
         response.redirect(tradaAuthRecoveryPath('passauth', error.status))
         return
       }
-      response.status(error.status).json({ message: error.message })
+      response.status(error.status).json({ message: moduleErrorMessage(error) })
+      return
+    }
+
+    if (error instanceof LastActivePlatformAdminError) {
+      response.status(400).json({ message: error.message })
+      return
+    }
+
+    if (error instanceof AccountMutationConflictError) {
+      response.status(409).json({ message: '账号凭据或状态已发生变化，请刷新后重试' })
+      return
+    }
+
+    if (error instanceof DuplicatePlatformUsernameError) {
+      response.status(409).json({ message: '账号用户名已存在' })
+      return
+    }
+
+    if (error instanceof ProfileReconciliationRequiredError) {
+      response.status(503).json({
+        message: error.message,
+        ...(error.committed ? { committed: true, retryable: false } : {}),
+      })
+      return
+    }
+
+    if (error instanceof PlatformCommitOutcomeUnknownError) {
+      response.status(500).json({
+        message: '操作提交结果状态不确定，请勿重复操作，请刷新页面确认',
+        code: error.code,
+        retryable: error.retryable,
+      })
+      return
+    }
+
+    if (error instanceof PlatformRepositoryUnavailableError) {
+      response.status(503).json({
+        message: 'PassAuth 数据服务暂不可用，请联系管理员检查服务状态',
+        code: error.code,
+        retryable: error.retryable,
+      })
+      return
+    }
+
+    if (error instanceof PlatformAdminOperationLockTimeoutError) {
+      response.status(503).json({
+        message: error.message,
+        code: error.code,
+        retryable: error.retryable,
+      })
+      return
+    }
+
+    if (error instanceof PlatformAdminOperationLockReleaseError) {
+      response.status(503).json({
+        message: error.message,
+        code: error.code,
+        committed: error.committed,
+        retryable: error.retryable,
+      })
+      return
+    }
+
+    if (error instanceof PlatformAdminOperationLockUnavailableError) {
+      response.status(503).json({
+        message: error.message,
+        code: error.code,
+        retryable: error.retryable,
+      })
       return
     }
 

@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   BookUser,
   Building2,
@@ -28,8 +28,8 @@ import {
   type ThemeMode,
 } from '@trada/ui/theme'
 import { Button, IconButton } from '@trada/ui/controls'
-import { Modal, ModalActions, Page } from '@trada/ui/surfaces'
-import { EmptyState, LoadingState } from '@trada/ui/states'
+import { Modal, ModalActions, Page, useConfirmDialog } from '@trada/ui/surfaces'
+import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { Field as TextField, NativeSelectField as SelectField } from '@trada/ui/form'
 import { AppShell, PermissionDebugFloatingNotice as PermissionDebugNotice, ThemeChoiceGroup } from '@trada/ui/shell'
 import {
@@ -1009,7 +1009,7 @@ function FormDeskSidebarNav({
 }: {
   activeView: ViewKey
   user: UserRecord
-  onNavigate: (view: ViewKey) => void
+  onNavigate: (view: ViewKey) => Promise<boolean>
 }) {
   const navItems = createNavigationItems(user)
   const mainNavItems = navItems.filter((item) => item.id !== 'accounts')
@@ -1022,7 +1022,7 @@ function FormDeskSidebarNav({
         key={item.id}
         aria-current={activeView === item.id ? 'page' : undefined}
         className={activeView === item.id ? 'nav-item nav-item--active' : 'nav-item'}
-        onClick={() => onNavigate(item.id)}
+        onClick={() => void onNavigate(item.id)}
         type="button"
       >
         <Icon aria-hidden="true" size={16} />
@@ -1049,14 +1049,16 @@ function FormDeskSidebarNav({
 
 function FormDeskMobileMenu({
   activeView,
+  logoutDisabled,
   user,
   onLogout,
   onNavigate,
 }: {
   activeView: ViewKey
+  logoutDisabled: boolean
   user: UserRecord
   onLogout: () => void
-  onNavigate: (view: ViewKey) => void
+  onNavigate: (view: ViewKey) => Promise<void>
 }) {
   const navItems = createNavigationItems(user)
 
@@ -1070,8 +1072,7 @@ function FormDeskMobileMenu({
             key={item.id}
             aria-current={activeView === item.id ? 'page' : undefined}
             className={activeView === item.id ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
-            onClick={() => onNavigate(item.id)}
-            role="menuitem"
+            onClick={() => void onNavigate(item.id)}
             type="button"
           >
             <Icon aria-hidden="true" size={16} />
@@ -1087,13 +1088,17 @@ function FormDeskMobileMenu({
           href={option.href}
           key={option.label}
           onClick={option.current ? (event) => event.preventDefault() : undefined}
-          role="menuitem"
         >
           <span>{option.label}</span>
           <strong>{option.description}</strong>
         </a>
       ))}
-      <button className="mobile-menu__item mobile-menu__item--logout" onClick={onLogout} role="menuitem" type="button">
+      <button
+        className="mobile-menu__item mobile-menu__item--logout"
+        disabled={logoutDisabled}
+        onClick={onLogout}
+        type="button"
+      >
         <LogOut aria-hidden="true" size={16} />
         <span>退出登录</span>
       </button>
@@ -1927,31 +1932,35 @@ function DraftWorkbench({
       return
     }
 
-    const defaultLayers = getSigningPresetDefaultLayers(preset)
-    const saved = await requestJson<SigningPresetRecord>(`/api/signing-presets/${preset.id}`, {
-      method: 'PUT',
-      body: JSON.stringify({
-        ...preset,
-        defaultLayers: {
-          ...defaultLayers,
-          [selectedSignatureLayer.side]: {
-            x: selectedLayer.x,
-            y: selectedLayer.y,
-            width: selectedLayer.width,
-            height: selectedLayer.height,
-            rotation: selectedLayer.rotation,
+    try {
+      const defaultLayers = getSigningPresetDefaultLayers(preset)
+      const saved = await requestJson<SigningPresetRecord>(`/api/signing-presets/${preset.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          ...preset,
+          defaultLayers: {
+            ...defaultLayers,
+            [selectedSignatureLayer.side]: {
+              x: selectedLayer.x,
+              y: selectedLayer.y,
+              width: selectedLayer.width,
+              height: selectedLayer.height,
+              rotation: selectedLayer.rotation,
+            },
           },
-        },
-      }),
-    })
+        }),
+      })
 
-    onBootstrapChange({
-      ...bootstrap,
-      signingPresets: bootstrap.signingPresets.map((record) =>
-        record.id === saved.id ? saved : record,
-      ),
-    })
-    onToast('签章默认参数已保存。', 'success')
+      onBootstrapChange({
+        ...bootstrap,
+        signingPresets: bootstrap.signingPresets.map((record) =>
+          record.id === saved.id ? saved : record,
+        ),
+      })
+      onToast('签章默认参数已保存。', 'success')
+    } catch (error) {
+      onToast(requestErrorMessage(error, '签章默认参数保存失败。'), 'error')
+    }
   }
 
   async function downloadPdf(side: 'pickup' | 'delivery', deliveryIndex?: number) {
@@ -2541,6 +2550,7 @@ function SettingsWorkspace({
   const [signingUsers, setSigningUsers] = useState<UserRecord[]>(() => [bootstrap.currentUser])
   const [customerAssignments, setCustomerAssignments] = useState<CustomerAssignmentsPayload | null>(null)
   const [savingCustomerAssignmentId, setSavingCustomerAssignmentId] = useState<string | null>(null)
+  const { confirm, confirmDialog } = useConfirmDialog()
   const canWriteActivePanel =
     activePanel !== 'signingPresets' && canWriteMasterDataPanel(bootstrap.currentUser, activePanel)
   const canWriteSigningPresets = canWriteSigningPresetsForUser(bootstrap.currentUser)
@@ -2746,19 +2756,29 @@ function SettingsWorkspace({
       return
     }
 
-    if (!window.confirm(`确定删除 ${label}？`)) {
+    const confirmed = await confirm({
+      title: `确认删除${recordActionLabel(resource)}`,
+      message: `确定删除 ${label}？`,
+      confirmLabel: '删除',
+    })
+
+    if (!confirmed) {
       return
     }
 
-    await requestJson<void>(`/api/master-data/${resource}/${id}`, { method: 'DELETE' })
-    onBootstrapChange({
-      ...bootstrap,
-      masterData: {
-        ...bootstrap.masterData,
-        [resource]: bootstrap.masterData[resource].filter((record) => record.id !== id),
-      },
-    })
-    onToast('资料已删除。', 'success')
+    try {
+      await requestJson<void>(`/api/master-data/${resource}/${id}`, { method: 'DELETE' })
+      onBootstrapChange({
+        ...bootstrap,
+        masterData: {
+          ...bootstrap.masterData,
+          [resource]: bootstrap.masterData[resource].filter((record) => record.id !== id),
+        },
+      })
+      onToast('资料已删除。', 'success')
+    } catch (error) {
+      onToast(requestErrorMessage(error, '资料删除失败。'), 'error')
+    }
   }
 
   function renderMasterDataFields(resource: MasterDataSettingsPanel) {
@@ -3111,37 +3131,41 @@ function SettingsWorkspace({
       return
     }
 
-    const editing = editingRecord?.resource === 'signingPresets' ? editingRecord : null
-    const payload: SigningPresetInput = {
-      ...signingPresetForm,
-      imageData: await optimizeSigningImageDataUrl(signingPresetForm.imageData, signingPresetForm.kind),
-      userId: signingPresetForm.kind === 'signature'
-        ? signingPresetForm.userId || bootstrap.currentUser.id
-        : '',
-      serviceCompanyId: signingPresetForm.kind === 'stamp' ? signingPresetForm.serviceCompanyId ?? '' : '',
-    }
-    const saved = await requestJson<SigningPresetRecord>(
-      editing ? `/api/signing-presets/${editing.id}` : '/api/signing-presets',
-      {
-        method: editing ? 'PUT' : 'POST',
-        body: JSON.stringify(payload),
-      },
-    )
+    try {
+      const editing = editingRecord?.resource === 'signingPresets' ? editingRecord : null
+      const payload: SigningPresetInput = {
+        ...signingPresetForm,
+        imageData: await optimizeSigningImageDataUrl(signingPresetForm.imageData, signingPresetForm.kind),
+        userId: signingPresetForm.kind === 'signature'
+          ? signingPresetForm.userId || bootstrap.currentUser.id
+          : '',
+        serviceCompanyId: signingPresetForm.kind === 'stamp' ? signingPresetForm.serviceCompanyId ?? '' : '',
+      }
+      const saved = await requestJson<SigningPresetRecord>(
+        editing ? `/api/signing-presets/${editing.id}` : '/api/signing-presets',
+        {
+          method: editing ? 'PUT' : 'POST',
+          body: JSON.stringify(payload),
+        },
+      )
 
-    onBootstrapChange({
-      ...bootstrap,
-      signingPresets: (
-        editing
-          ? bootstrap.signingPresets.map((preset) => (preset.id === saved.id ? saved : preset))
-          : [...bootstrap.signingPresets, saved]
-      ).map((preset) =>
-        saved.isDefault && signingPresetDefaultScopeMatches(preset, saved)
-          ? { ...preset, isDefault: preset.id === saved.id }
-          : preset,
-      ),
-    })
-    resetForms()
-    onToast('签章素材已保存。', 'success')
+      onBootstrapChange({
+        ...bootstrap,
+        signingPresets: (
+          editing
+            ? bootstrap.signingPresets.map((preset) => (preset.id === saved.id ? saved : preset))
+            : [...bootstrap.signingPresets, saved]
+        ).map((preset) =>
+          saved.isDefault && signingPresetDefaultScopeMatches(preset, saved)
+            ? { ...preset, isDefault: preset.id === saved.id }
+            : preset,
+        ),
+      })
+      resetForms()
+      onToast('签章素材已保存。', 'success')
+    } catch (error) {
+      onToast(requestErrorMessage(error, '签章素材保存失败。'), 'error')
+    }
   }
 
   async function setDefaultSigningPreset(preset: SigningPresetRecord) {
@@ -3149,20 +3173,24 @@ function SettingsWorkspace({
       return
     }
 
-    const saved = await requestJson<SigningPresetRecord>(`/api/signing-presets/${preset.id}`, {
-      method: 'PUT',
-      body: JSON.stringify({ ...preset, isDefault: true }),
-    })
+    try {
+      const saved = await requestJson<SigningPresetRecord>(`/api/signing-presets/${preset.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({ ...preset, isDefault: true }),
+      })
 
-    onBootstrapChange({
-      ...bootstrap,
-      signingPresets: bootstrap.signingPresets.map((current) =>
-        signingPresetDefaultScopeMatches(current, saved)
-          ? { ...current, isDefault: current.id === saved.id }
-          : current,
-      ),
-    })
-    onToast('默认签章已更新。', 'success')
+      onBootstrapChange({
+        ...bootstrap,
+        signingPresets: bootstrap.signingPresets.map((current) =>
+          signingPresetDefaultScopeMatches(current, saved)
+            ? { ...current, isDefault: current.id === saved.id }
+            : current,
+        ),
+      })
+      onToast('默认签章已更新。', 'success')
+    } catch (error) {
+      onToast(requestErrorMessage(error, '默认签章更新失败。'), 'error')
+    }
   }
 
   async function deleteSigningPreset(id: string, name: string) {
@@ -3171,18 +3199,28 @@ function SettingsWorkspace({
       return
     }
 
-    if (!window.confirm(`确定删除 ${name}？`)) {
+    const confirmed = await confirm({
+      title: '确认删除签章素材',
+      message: `确定删除 ${name}？`,
+      confirmLabel: '删除',
+    })
+
+    if (!confirmed) {
       return
     }
 
-    await requestJson<void>(`/api/signing-presets/${id}`, { method: 'DELETE' })
-    const nextPresets = bootstrap.signingPresets.filter((preset) => preset.id !== id)
+    try {
+      await requestJson<void>(`/api/signing-presets/${id}`, { method: 'DELETE' })
+      const nextPresets = bootstrap.signingPresets.filter((preset) => preset.id !== id)
 
-    onBootstrapChange({
-      ...bootstrap,
-      signingPresets: nextPresets,
-    })
-    onToast('签章素材已删除。', 'success')
+      onBootstrapChange({
+        ...bootstrap,
+        signingPresets: nextPresets,
+      })
+      onToast('签章素材已删除。', 'success')
+    } catch (error) {
+      onToast(requestErrorMessage(error, '签章素材删除失败。'), 'error')
+    }
   }
 
   function renderSigningPresetCards() {
@@ -3599,6 +3637,7 @@ function SettingsWorkspace({
         </section>
         ) : null}
       </div>
+      {confirmDialog}
     </Page>
   )
 }
@@ -3864,6 +3903,15 @@ export default function App() {
   const [toast, setToast] = useState<ToastState | null>(null)
   const [permissionDebugExiting, setPermissionDebugExiting] = useState(false)
   const [loggingOut, setLoggingOut] = useState(false)
+  const [logoutError, setLogoutError] = useState('')
+  const logoutInFlightRef = useRef(false)
+  const logoutProgressRef = useRef({
+    authenticatedUserId: null as string | null,
+    draftExitConfirmed: false,
+    passAuthRevoked: false,
+    localRevoked: false,
+  })
+  const { confirm, confirmDialog } = useConfirmDialog()
   const sessionExpired = useSessionGuard(Boolean(bootstrap) && !needsLogin && !loggingOut)
 
   function pushToast(text: string, tone: ToastTone = 'info') {
@@ -3985,11 +4033,19 @@ export default function App() {
     return () => window.removeEventListener('beforeunload', handleBeforeUnload)
   }, [hasUnsavedDraftWork])
 
-  function confirmDraftExit(): boolean {
-    return !hasUnsavedDraftWork || window.confirm('你确认要离开吗？')
+  async function confirmDraftExit(): Promise<boolean> {
+    if (!hasUnsavedDraftWork) {
+      return true
+    }
+
+    return confirm({
+      title: '放弃未保存的制单内容？',
+      message: '当前制单内容尚未保存。继续操作会丢失这些修改。',
+      confirmLabel: '放弃并继续',
+    })
   }
 
-  function handleNavigate(view: ViewKey): boolean {
+  async function handleNavigate(view: ViewKey): Promise<boolean> {
     if (view === activeView) {
       return true
     }
@@ -3998,7 +4054,7 @@ export default function App() {
       return false
     }
 
-    if (activeView === 'draft' && !confirmDraftExit()) {
+    if (activeView === 'draft' && !(await confirmDraftExit())) {
       return false
     }
 
@@ -4007,8 +4063,8 @@ export default function App() {
     return true
   }
 
-  function handleMobileNavigate(view: ViewKey) {
-    if (handleNavigate(view)) {
+  async function handleMobileNavigate(view: ViewKey) {
+    if (await handleNavigate(view)) {
       setMobileMenuOpen(false)
     }
   }
@@ -4027,27 +4083,71 @@ export default function App() {
   }
 
   async function handleLogout() {
-    if (!confirmDraftExit()) {
+    if (logoutInFlightRef.current) {
       return
     }
 
+    logoutInFlightRef.current = true
     setLoggingOut(true)
-    clearCachedBootstrap()
-    await Promise.allSettled([
-      requestJson('/api/auth/logout', { method: 'POST' }),
-      revokePassAuthSession(),
-    ])
-    setBootstrap(null)
-    setDraft(null)
-    setCleanDraftSnapshot('')
-    setRawInputDirty(false)
-    setSignatureLayers(createEmptySignatureLayers())
-    setAccessDeniedMessage('')
-    setNeedsLogin(true)
+    try {
+      const authenticatedUserId = (bootstrap?.authenticatedUser ?? bootstrap?.currentUser)?.id ?? null
+      if (logoutProgressRef.current.authenticatedUserId !== authenticatedUserId) {
+        logoutProgressRef.current = {
+          authenticatedUserId,
+          draftExitConfirmed: false,
+          passAuthRevoked: false,
+          localRevoked: false,
+        }
+        setLogoutError('')
+      }
+
+      if (!logoutProgressRef.current.draftExitConfirmed) {
+        if (!(await confirmDraftExit())) {
+          return
+        }
+        logoutProgressRef.current.draftExitConfirmed = true
+      }
+
+      if (!logoutProgressRef.current.passAuthRevoked) {
+        try {
+          await revokePassAuthSession()
+          logoutProgressRef.current.passAuthRevoked = true
+        } catch (error) {
+          const detail = requestErrorMessage(error, 'PassAuth 会话撤销请求失败')
+          logoutProgressRef.current.draftExitConfirmed = false
+          setLogoutError(`PassAuth 退出失败：${detail}。FormDesk 工作区仍保留，本地会话尚未撤销，请重试。`)
+          return
+        }
+      }
+
+      if (!logoutProgressRef.current.localRevoked) {
+        try {
+          await requestJson('/api/auth/logout', { method: 'POST' })
+          logoutProgressRef.current.localRevoked = true
+        } catch (error) {
+          const detail = requestErrorMessage(error, 'FormDesk 会话撤销请求失败')
+          logoutProgressRef.current.draftExitConfirmed = false
+          setLogoutError(`PassAuth 已退出，但 FormDesk 退出失败：${detail}。当前 FormDesk 会话仍可能有效，请重试完成退出。`)
+          return
+        }
+      }
+
+      clearCachedBootstrap()
+      setBootstrap(null)
+      setDraft(null)
+      setCleanDraftSnapshot('')
+      setRawInputDirty(false)
+      setSignatureLayers(createEmptySignatureLayers())
+      setAccessDeniedMessage('')
+      setNeedsLogin(true)
+    } finally {
+      logoutInFlightRef.current = false
+      setLoggingOut(false)
+    }
   }
 
   async function handlePermissionDebugExit() {
-    if (!confirmDraftExit()) {
+    if (!(await confirmDraftExit())) {
       return
     }
 
@@ -4100,7 +4200,13 @@ export default function App() {
                 (bootstrap.authenticatedUser ?? bootstrap.currentUser).username}
             </span>
           </div>
-          <IconButton icon={<LogOut aria-hidden="true" size={16} />} label="退出登录" light={false} onClick={() => void handleLogout()} />
+          <IconButton
+            disabled={loggingOut}
+            icon={<LogOut aria-hidden="true" size={16} />}
+            label="退出登录"
+            light={false}
+            onClick={() => void handleLogout()}
+          />
         </>
       }
       mobile={{
@@ -4110,6 +4216,7 @@ export default function App() {
         menu: (
           <FormDeskMobileMenu
             activeView={activeView}
+            logoutDisabled={loggingOut}
             user={bootstrap.currentUser}
             onLogout={() => void handleLogout()}
             onNavigate={handleMobileNavigate}
@@ -4118,7 +4225,19 @@ export default function App() {
       }}
       overlay={
         <>
-          {toast ? <div className={`toast toast--${toast.tone}`}>{toast.text}</div> : null}
+          {toast ? (
+            <div className={`toast toast--${toast.tone}`} role={toast.tone === 'error' ? 'alert' : 'status'}>
+              {toast.text}
+            </div>
+          ) : null}
+          {logoutError && !sessionExpired ? (
+            <ErrorState
+              className="logout-error-banner"
+              message={logoutError}
+              action={<Button disabled={loggingOut} onClick={() => void handleLogout()}>重试退出</Button>}
+            />
+          ) : null}
+          {confirmDialog}
           <SessionExpiredDialog
             open={sessionExpired}
             loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.formdesk}`}

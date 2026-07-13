@@ -19,6 +19,7 @@ function readCssWithImports(filePath: string, visited = new Set<string>()): stri
 }
 
 const appStyles = readCssWithImports(resolve(__dirname, 'App.css'))
+const redesignStyles = readFileSync(resolve(__dirname, 'styles/trada-redesign.css'), 'utf8')
 const formGridFieldRule = appStyles.match(/\.form-grid > \.field \{[^}]+\}/)?.[0] ?? ''
 const modalBackdropRule = appStyles.match(/\.modal-backdrop \{[^}]+\}/)?.[0] ?? ''
 const modalPanelRule = appStyles.match(/\.modal-panel \{[^}]+\}/)?.[0] ?? ''
@@ -82,7 +83,9 @@ describe('Stoka form layout', () => {
   })
 
   it('animates floating help bubbles and segmented-control tooltips with shared motion', () => {
-    expect(appStyles).toContain('--trada-z-top-layer: 2147483000;')
+    expect(redesignStyles).not.toContain('--trada-z-top-layer')
+    expect(redesignStyles).not.toContain('--trada-z-popover:')
+    expect(redesignStyles).toContain('--trada-z-tooltip: var(--trada-z-popover);')
     expect(appStyles).toContain('.info-popover__bubble {')
     expect(appStyles).toContain('z-index: var(--trada-z-tooltip, 2147483000);')
     expect(appStyles).toContain('animation: trada-motion-tooltip-enter var(--trada-motion-duration-fast)')
@@ -94,7 +97,7 @@ describe('Stoka form layout', () => {
   })
 
   it('keeps modal backdrop markup inside the Modal component', () => {
-    expect(readFileSync(modalComponentPath, 'utf8')).toContain('className="modal-backdrop"')
+    expect(readFileSync(modalComponentPath, 'utf8')).toContain("classNames(['modal-backdrop', backdropClassName])")
     expect(modalBackdropMarkupOwners).toEqual([])
   })
 

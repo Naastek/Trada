@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import {
   AppData,
-  BackupRow,
   Binding,
   Customer,
   ActualPickupRow,
@@ -9,17 +8,16 @@ import {
   CustomerPlanSplitTemplateRow,
   emptyData,
   InventoryRow,
-  OperationLogRow,
   ParameterRow,
   Product,
   ShipmentRow,
   User,
   WarehouseRow,
 } from '../types'
-import { canAccessView, hasStokaPermission } from '../navigation'
-import { optionalRows, requestErrorMessage, rows } from '../api/client'
+import { canAccessView } from '../navigation'
+import { requestErrorMessage, rows } from '../api/client'
 
-export function useAppData({ user, activeView }: { user: User; activeView: string }) {
+export function useAppData({ user }: { user: User }) {
   const [data, setData] = useState<AppData>(emptyData)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
@@ -46,8 +44,6 @@ export function useAppData({ user, activeView }: { user: User; activeView: strin
       actualPickups,
       inventories,
       shipments,
-      backups,
-      logs,
     ] = await Promise.all([
       rows<Product>('/api/products', requestInit),
       readsBroadWorkbench || readsCustomerOperations ? rows<Customer>('/api/customers', requestInit) : Promise.resolve([]),
@@ -59,12 +55,6 @@ export function useAppData({ user, activeView }: { user: User; activeView: strin
       readsCustomerOperations ? rows<ActualPickupRow>('/api/customer-orders', requestInit) : Promise.resolve([]),
       readsInventory ? rows<InventoryRow>('/api/inventories', requestInit) : Promise.resolve([]),
       readsShipments ? rows<ShipmentRow>('/api/shipments', requestInit) : Promise.resolve([]),
-      hasStokaPermission(user, 'system.backups.manage') ? optionalRows<BackupRow>('/api/backups', requestInit) : Promise.resolve([]),
-      canAccessView('logs', user)
-        ? activeView === 'logs'
-          ? rows<OperationLogRow>('/api/operation-logs', requestInit)
-          : optionalRows<OperationLogRow>('/api/operation-logs', requestInit)
-        : Promise.resolve([]),
     ])
     setData({
       products,
@@ -77,8 +67,8 @@ export function useAppData({ user, activeView }: { user: User; activeView: strin
       actualPickups,
       inventories,
       shipments,
-      backups,
-      logs,
+      backups: [],
+      logs: [],
     })
   }
 
@@ -96,7 +86,7 @@ export function useAppData({ user, activeView }: { user: User; activeView: strin
         }
       })
     return () => controller.abort()
-    // Initial bootstrap only; reload captures the current authenticated user and active view.
+    // Initial bootstrap only; operational views own logs and backups independently.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 

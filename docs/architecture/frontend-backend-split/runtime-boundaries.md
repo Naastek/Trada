@@ -62,9 +62,9 @@ Backend `.env.example` files contain server-only placeholders for ports, persist
 | App | Env template | Server-owned examples |
 |---|---|---|
 | Platform | `backend/apps/platform/.env.example` | `PLATFORM_SQLITE_PATH`, `PLATFORM_SESSION_SECRET`, `TRADA_INTERNAL_TOKEN`, internal module base URLs, initial admin placeholders. |
-| FormDesk | `backend/apps/formdesk/.env.example` | `SQLITE_PATH`, FormDesk session cookie settings, `AUTH_BRIDGE_SECRET`, optional `CHROME_BIN`. |
+| FormDesk | `backend/apps/formdesk/.env.example` | `SQLITE_PATH`, FormDesk session cookie settings, `AUTH_BRIDGE_SECRET`, `TRADA_INTERNAL_TOKEN`, required-mode `PLATFORM_AUTH_MODE` / `PLATFORM_AUTH_VERIFY_URL`, optional `CHROME_BIN`. |
 | Stoka | `backend/apps/stoka/.env.example` | Postgres password placeholder, Stoka session and bridge secrets, internal token, auth bridge settings, initial admin placeholder, optional compatibility user JSON, optional `FRONTEND_DIST_PATH`. |
-| Seal | `backend/apps/seal/.env.example` | SQLite/data/upload paths, Seal session settings, internal token, auth bridge settings and bootstrap placeholders. |
+| Seal | `backend/apps/seal/.env.example` | SQLite/data/upload paths, internal token, required-mode PassAuth verifier settings and bootstrap placeholders. Seal does not issue a local session cookie. |
 
 `FRONTEND_DIST_PATH` is a backend-only Stoka override for serving the built frontend from a non-default path. If unset, the Stoka API resolves the split workspace default at `frontend/apps/stoka/dist`.
 

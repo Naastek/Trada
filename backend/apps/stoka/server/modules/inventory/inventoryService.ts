@@ -1,41 +1,29 @@
 import { createId } from '../../shared/ids.js'
-import type { Queryable, TransactionCapable } from '../../shared/types.js'
+import { isTransactionCapablePool, isTransactionClient } from '../../shared/transactions.js'
+import type { Queryable } from '../../shared/types.js'
 import { badRequest, notFound } from '../../shared/errors.js'
 import { parseDateOnly } from '../../shared/dates.js'
 import { logOperation } from '../operationLog/operationLogService.js'
 import { assertProductActive, assertWarehouseActive } from '../masterData/masterDataService.js'
 import { DEFAULT_PLAN_MODEL } from '../customerPlan/customerPlanService.js'
-
-function canConnect(pool: Queryable): pool is Queryable & TransactionCapable {
-  const maybePool = pool as Partial<TransactionCapable> & { release?: unknown }
-  return typeof maybePool.connect === 'function' && typeof maybePool.release !== 'function'
-}
-
-function isTransactionScoped(pool: Queryable): boolean {
-  const maybePool = pool as Partial<TransactionCapable> & { release?: unknown }
-  return canConnect(pool) || typeof maybePool.release === 'function'
-}
-
-function isUnsupportedAdvisoryLockError(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : ''
-  return message.includes('pg_advisory_xact_lock') || message.includes('hashtext')
-}
+import { isExplicitUnsupportedAdvisoryLockError } from '../shared/advisoryLocks.js'
+import { nonNegativeNumeric12Scale3 } from '../shared/inputValidation.js'
 
 export async function lockInventoryBucket(pool: Queryable, warehouseId: string, productId: string) {
-  if (!isTransactionScoped(pool)) return
+  if (!isTransactionClient(pool)) return
   try {
     await pool.query('select pg_advisory_xact_lock(hashtext($1::text), hashtext($2::text))', [
       warehouseId,
       productId,
     ])
   } catch (error) {
-    if (isUnsupportedAdvisoryLockError(error)) return
+    if (isExplicitUnsupportedAdvisoryLockError(error)) return
     throw error
   }
 }
 
 async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => Promise<T>) {
-  if (!canConnect(pool)) return work(pool)
+  if (!isTransactionCapablePool(pool)) return work(pool)
   const client = await pool.connect()
   try {
     await client.query('begin')
@@ -71,25 +59,40 @@ function optionalDate(value: unknown): string | null {
   return normalized
 }
 
-function numberField(value: unknown, fallback = 0): number {
-  if (value === '') return fallback
-  const parsed = Number(value ?? fallback)
-  if (!Number.isFinite(parsed)) {
-    badRequest('库存数字字段格式不正确')
-  }
-  if (parsed < 0) {
-    badRequest('库存数字字段不能小于 0')
-  }
-  return parsed
+function normalizedScale3Millis(normalized: string): number {
+  const [integer, fraction = ''] = normalized.split('.')
+  return Number(integer) * 1000 + Number(fraction.padEnd(3, '0'))
 }
 
-function signedNumberField(value: unknown, fallback = 0): number {
-  if (value === '') return fallback
-  const parsed = Number(value ?? fallback)
-  if (!Number.isFinite(parsed)) {
+function numberFieldMillis(value: unknown, fallback = 0): number {
+  const normalized = nonNegativeNumeric12Scale3(
+    value === '' || value === undefined || value === null ? fallback : value,
+    '库存数字字段',
+  )
+  return normalizedScale3Millis(normalized)
+}
+
+function signedNumberFieldMillis(value: unknown, fallback = 0): number {
+  const raw = value === '' || value === undefined || value === null ? fallback : value
+  if (typeof raw !== 'string' && typeof raw !== 'number') {
     badRequest('库存数字字段格式不正确')
   }
-  return parsed
+  const match = /^([+-]?)(\d+)(?:\.(\d+))?$/.exec(String(raw))
+  if (!match || (match[3] ?? '').length > 3) {
+    badRequest('库存数字字段格式不正确')
+  }
+  const integer = match[2].replace(/^0+(?=\d)/, '')
+  if (integer.length > 9) {
+    badRequest('库存数字字段不能超过 999999999.999')
+  }
+  const absoluteMillis = Number(integer) * 1000 + Number((match[3] ?? '').padEnd(3, '0'))
+  return match[1] === '-' ? -absoluteMillis : absoluteMillis
+}
+
+function scale3MillisText(value: number): string {
+  const absolute = Math.abs(value)
+  const sign = value < 0 ? '-' : ''
+  return `${sign}${Math.trunc(absolute / 1000)}.${String(absolute % 1000).padStart(3, '0')}`
 }
 
 function requiredText(value: unknown, message: string): string {
@@ -156,12 +159,12 @@ export async function upsertInventory(
     if (!options.assumeInventoryBucketLocked) {
       await lockInventoryBucket(client, warehouseId, productId)
     }
-    const onHand = numberField(input.onHandQtyTon)
-    const allocated = numberField(input.allocatedQtyTon)
-    const frozen = numberField(input.frozenQtyTon)
-    const safety = numberField(input.safetyStockQtyTon)
-    const available = onHand - allocated - frozen
-    if (available < 0) {
+    const onHandMillis = numberFieldMillis(input.onHandQtyTon)
+    const allocatedMillis = numberFieldMillis(input.allocatedQtyTon)
+    const frozenMillis = numberFieldMillis(input.frozenQtyTon)
+    const safetyMillis = numberFieldMillis(input.safetyStockQtyTon)
+    const availableMillis = onHandMillis - allocatedMillis - frozenMillis
+    if (availableMillis < 0) {
       badRequest('可用库存不能小于 0')
     }
     const status = String(input.status ?? 'normal')
@@ -173,11 +176,11 @@ export async function upsertInventory(
       id,
       warehouseId,
       productId,
-      onHandQtyTon: onHand.toFixed(3),
-      allocatedQtyTon: allocated.toFixed(3),
-      safetyStockQtyTon: safety.toFixed(3),
-      availableQtyTon: available.toFixed(3),
-      frozenQtyTon: frozen.toFixed(3),
+      onHandQtyTon: scale3MillisText(onHandMillis),
+      allocatedQtyTon: scale3MillisText(allocatedMillis),
+      safetyStockQtyTon: scale3MillisText(safetyMillis),
+      availableQtyTon: scale3MillisText(availableMillis),
+      frozenQtyTon: scale3MillisText(frozenMillis),
       expiryDate: optionalText(input.expiryDate),
       balanceDate: optionalDate(input.balanceDate === undefined && input.onHandQtyTon !== undefined ? currentLocalDate() : input.balanceDate),
       updateSource: String(input.updateSource ?? 'manual'),
@@ -265,9 +268,10 @@ export async function adjustInventoryOnHand(
     await assertProductActive(client, productId)
 
     const current = await findLatestInventoryForPair(client, warehouseId, productId)
-    const delta = signedNumberField(input.deltaQtyTon)
-    const nextOnHand = Number(current?.on_hand_qty_ton ?? 0) + delta
-    if (nextOnHand < 0) {
+    const deltaMillis = signedNumberFieldMillis(input.deltaQtyTon)
+    const currentOnHandMillis = numberFieldMillis(current?.on_hand_qty_ton ?? 0)
+    const nextOnHandMillis = currentOnHandMillis + deltaMillis
+    if (nextOnHandMillis < 0) {
       badRequest('撤销后库存余量不能小于 0')
     }
 
@@ -275,7 +279,7 @@ export async function adjustInventoryOnHand(
       id: current?.id ?? createId('INV'),
       warehouseId,
       productId,
-      onHandQtyTon: nextOnHand,
+      onHandQtyTon: scale3MillisText(nextOnHandMillis),
       allocatedQtyTon: current?.allocated_qty_ton ?? 0,
       frozenQtyTon: current?.frozen_qty_ton ?? 0,
       safetyStockQtyTon: current?.safety_stock_qty_ton ?? 0,

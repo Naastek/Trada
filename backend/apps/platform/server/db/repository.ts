@@ -5,6 +5,15 @@ import { hashPasswordAsync, verifyPassword } from '../auth/password.js'
 import { createSessionToken, hashSessionToken } from '../auth/session.js'
 import { migratePlatformDatabase } from './migrate.js'
 import { MODULE_KEYS, type ModuleGrant, type ModuleKey } from '@trada/shared/moduleAccess'
+import {
+  PlatformCommitOutcomeUnknownError,
+  runPlatformTransactionProtocol,
+} from './transactionProtocol.js'
+import {
+  createPlatformAdminOperationLock,
+  type PlatformAdminOperationLock,
+  type PlatformAdminOperationLockOptions,
+} from './adminOperationLock.js'
 
 export type PlatformAccountStatus = 'active' | 'disabled'
 export const PLATFORM_SESSION_IDLE_TIMEOUT_MS = 1000 * 60 * 60
@@ -20,6 +29,26 @@ export interface PlatformAccount {
   mustChangePassword: boolean
   createdAt: string
   updatedAt: string
+}
+
+export interface ProfileSyncSnapshot {
+  displayName: string
+  isPlatformAdmin: boolean
+  status: PlatformAccountStatus
+  enabledGrants: Array<{
+    moduleKey: ModuleKey
+    roleLabel: string
+  }>
+}
+
+export interface ProfileSyncTarget {
+  account: PlatformAccount
+  snapshot: ProfileSyncSnapshot
+}
+
+export interface ModuleGrantSyncExpectation {
+  profile: ProfileSyncSnapshot
+  previousGrant: ModuleGrant
 }
 
 export interface PlatformAuditLog {
@@ -72,21 +101,86 @@ export interface CreateAccountInput {
   mustChangePassword?: boolean
 }
 
+export interface AuditLogInput {
+  actorAccountId: string
+  targetAccountId?: string | null
+  action: string
+  moduleKey?: ModuleKey | null
+  detail?: Record<string, unknown>
+}
+
+export class LastActivePlatformAdminError extends Error {
+  constructor(readonly operation: 'profile' | 'status') {
+    super(operation === 'profile'
+      ? '不能取消最后一个启用的 PassAuth 管理员'
+      : '不能禁用最后一个启用的 PassAuth 管理员')
+    this.name = 'LastActivePlatformAdminError'
+  }
+}
+
+export class AccountMutationConflictError extends Error {
+  constructor() {
+    super('Platform account credentials or status changed concurrently')
+    this.name = 'AccountMutationConflictError'
+  }
+}
+
+export class DuplicatePlatformUsernameError extends Error {
+  constructor() {
+    super('Platform username already exists')
+    this.name = 'DuplicatePlatformUsernameError'
+  }
+}
+
+export class PlatformRepositoryUnavailableError extends Error {
+  readonly code = 'PASSAUTH_REPOSITORY_POISONED'
+  readonly retryable = false
+
+  constructor(cause?: unknown) {
+    super('PassAuth repository is unavailable after a transaction failure', { cause })
+    this.name = 'PlatformRepositoryUnavailableError'
+  }
+}
+
+export { PlatformCommitOutcomeUnknownError }
+
+export type InitialAdminBootstrapOutcome = 'created' | 'already_completed' | 'skipped_nonempty'
+
+export interface InitialAdminBootstrapResult {
+  outcome: InitialAdminBootstrapOutcome
+  account: PlatformAccount | null
+}
+
 export interface PlatformRepository {
+  bootstrapInitialAdmin(input: { username: string; passwordHash: string }): InitialAdminBootstrapResult
   close(): void
+  runPlatformAdminOperation<T>(operation: () => Promise<T>): Promise<T>
   countActivePlatformAdmins(): number
   createAccount(input: CreateAccountInput): PlatformAccount
+  createAccountWithAudit(input: CreateAccountInput, audit: Omit<AuditLogInput, 'targetAccountId'>): PlatformAccount
   createPermissionDebugSession(input: {
     actorAccountId: string
     targetAccountId: string
     moduleKey: ModuleKey
     expiresAt: string
   }): { session: PermissionDebugSession; token: string }
+  createPermissionDebugSessionWithAudit(input: {
+    actorAccountId: string
+    targetAccountId: string
+    moduleKey: ModuleKey
+    expiresAt: string
+  }, audit: AuditLogInput): { session: PermissionDebugSession; token: string }
   authenticateAccount(username: string, password: string): Promise<PlatformAccount | null>
   createSession(accountId: string): string
+  createSessionWithAudit(
+    accountId: string,
+    expected: { passwordHash: string; status: PlatformAccountStatus },
+    audit: AuditLogInput,
+  ): string
   getAccountBySessionToken(token: string): PlatformAccount | null
   refreshSessionToken(token: string): void
   getAccountById(accountId: string): PlatformAccount | null
+  getProfileSyncTarget(accountId: string): ProfileSyncTarget | null
   getPermissionDebugSessionByToken(token: string, moduleKey: ModuleKey): PermissionDebugSession | null
   getAccountByUsername(username: string): PlatformAccount | null
   getModuleGrant(accountId: string, moduleKey: ModuleKey): ModuleGrant
@@ -94,24 +188,47 @@ export interface PlatformRepository {
   listAuditLogs(): PlatformAuditLog[]
   listLoginRecords(): PlatformLoginRecord[]
   listModuleGrants(accountId: string): ModuleGrant[]
-  recordAuditLog(input: {
-    actorAccountId: string
-    targetAccountId?: string | null
-    action: string
-    moduleKey?: ModuleKey | null
-    detail?: Record<string, unknown>
-  }): PlatformAuditLog
+  recordAuditLog(input: AuditLogInput): PlatformAuditLog
   revokeSessionsForAccount(accountId: string): void
   revokeSessionToken(token: string): void
   setAccountProfile(accountId: string, input: { displayName: string; isPlatformAdmin: boolean }): PlatformAccount
+  setAccountProfileWithAudit(
+    accountId: string,
+    input: { displayName: string; isPlatformAdmin: boolean },
+    expected: ProfileSyncSnapshot,
+    audit: AuditLogInput,
+  ): PlatformAccount
   setAccountPassword(accountId: string, password: string, options?: { mustChangePassword?: boolean }): Promise<PlatformAccount>
+  setAccountPasswordWithAudit(
+    accountId: string,
+    password: string,
+    options: {
+      mustChangePassword?: boolean
+      expectedPasswordHash: string
+      expectedStatus: PlatformAccountStatus
+    },
+    audit: AuditLogInput,
+  ): Promise<PlatformAccount>
   setAccountStatus(accountId: string, status: PlatformAccountStatus): PlatformAccount
+  setAccountStatusWithAudit(accountId: string, status: PlatformAccountStatus, audit: AuditLogInput): PlatformAccount
   setPlatformRoleLabel(accountId: string, roleLabel: string): PlatformAccount
+  setPlatformRoleLabelWithAudit(accountId: string, roleLabel: string, audit: AuditLogInput): PlatformAccount
   setModuleGrant(accountId: string, moduleKey: ModuleKey, enabled: boolean, roleLabel?: string): ModuleGrant
+  setModuleGrantWithAudit(
+    accountId: string,
+    moduleKey: ModuleKey,
+    enabled: boolean,
+    roleLabel: string | undefined,
+    expected: ModuleGrantSyncExpectation,
+    audit: AuditLogInput,
+  ): ModuleGrant
 }
 
-interface CreateRepositoryOptions {
+export interface CreateRepositoryOptions {
   sqlitePath: string
+  closeDatabase?: (database: DatabaseSync) => void
+  adminOperationLock?: PlatformAdminOperationLock
+  adminOperationLockOptions?: Omit<PlatformAdminOperationLockOptions, 'sqlitePath'>
 }
 
 interface AccountRow {
@@ -125,6 +242,11 @@ interface AccountRow {
   must_change_password: 0 | 1
   created_at: string
   updated_at: string
+}
+
+interface ProfileSyncTargetRow extends AccountRow {
+  enabled_module_key: ModuleKey | null
+  enabled_display_label: string | null
 }
 
 interface ModuleGrantRow {
@@ -204,6 +326,38 @@ function toModuleGrant(accountId: string, moduleKey: ModuleKey, enabled: boolean
   }
 }
 
+function profileSyncSnapshot(
+  account: PlatformAccount,
+  enabledGrants: ReadonlyArray<{ moduleKey: ModuleKey; roleLabel: string }>,
+): ProfileSyncSnapshot {
+  return {
+    displayName: account.displayName,
+    isPlatformAdmin: account.isPlatformAdmin,
+    status: account.status,
+    enabledGrants: enabledGrants
+      .map((grant) => ({ moduleKey: grant.moduleKey, roleLabel: normalizeRoleLabel(grant.roleLabel) }))
+      .sort((left, right) => left.moduleKey.localeCompare(right.moduleKey)),
+  }
+}
+
+function profileSyncSnapshotsEqual(left: ProfileSyncSnapshot, right: ProfileSyncSnapshot): boolean {
+  return left.displayName === right.displayName &&
+    left.isPlatformAdmin === right.isPlatformAdmin &&
+    left.status === right.status &&
+    left.enabledGrants.length === right.enabledGrants.length &&
+    left.enabledGrants.every((grant, index) => {
+      const expectedGrant = right.enabledGrants[index]
+      return grant.moduleKey === expectedGrant?.moduleKey && grant.roleLabel === expectedGrant.roleLabel
+    })
+}
+
+function moduleGrantsEqual(left: ModuleGrant, right: ModuleGrant): boolean {
+  return left.accountId === right.accountId &&
+    left.moduleKey === right.moduleKey &&
+    left.enabled === right.enabled &&
+    normalizeRoleLabel(left.roleLabel) === normalizeRoleLabel(right.roleLabel)
+}
+
 function toAuditLog(row: AuditLogRow): PlatformAuditLog {
   let detail: Record<string, unknown> = {}
 
@@ -271,9 +425,40 @@ export function toPublicAccount(account: PlatformAccount): PublicPlatformAccount
   }
 }
 
-export function createRepository({ sqlitePath }: CreateRepositoryOptions): PlatformRepository {
+export function createRepository(options: CreateRepositoryOptions): PlatformRepository {
+  const { sqlitePath } = options
   const db = new DatabaseSync(sqlitePath)
-  migratePlatformDatabase(db)
+  const closeConnection = options.closeDatabase ?? ((database: DatabaseSync) => database.close())
+  let physicallyClosed = false
+  let tombstone: PlatformRepositoryUnavailableError | null = null
+
+  function bestEffortCloseAfterInitializationFailure(): void {
+    if (physicallyClosed) return
+    try {
+      closeConnection(db)
+      physicallyClosed = true
+    } catch {
+      // Preserve the original initialization failure.
+    }
+  }
+
+  try {
+    db.exec('pragma busy_timeout = 5000')
+    migratePlatformDatabase(db)
+  } catch (initializationFailure) {
+    bestEffortCloseAfterInitializationFailure()
+    throw initializationFailure
+  }
+  let adminOperationLock: PlatformAdminOperationLock
+  try {
+    adminOperationLock = options.adminOperationLock ?? createPlatformAdminOperationLock({
+      sqlitePath,
+      ...options.adminOperationLockOptions,
+    })
+  } catch (initializationFailure) {
+    bestEffortCloseAfterInitializationFailure()
+    throw initializationFailure
+  }
 
   function getAccountById(accountId: string): PlatformAccount | null {
     const row = db.prepare('select * from shared_accounts where id = ?').get(accountId) as AccountRow | undefined
@@ -281,34 +466,96 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Platf
     return row ? toAccount(row) : null
   }
 
-  return {
-    close() {
-      db.close()
-    },
+  function getProfileSyncTarget(accountId: string): ProfileSyncTarget | null {
+    const rows = db.prepare(
+      `select shared_accounts.*,
+              module_grants.module_key as enabled_module_key,
+              module_grants.display_label as enabled_display_label
+       from shared_accounts
+       left join module_grants
+         on module_grants.account_id = shared_accounts.id
+        and module_grants.enabled = 1
+       where id = ?`,
+    ).all(accountId) as unknown as ProfileSyncTargetRow[]
 
-    countActivePlatformAdmins() {
-      const row = db
-        .prepare("select count(*) as count from shared_accounts where status = 'active' and is_platform_admin = 1")
-        .get() as { count: number }
+    const firstRow = rows[0]
+    if (!firstRow) return null
 
-      return row.count
-    },
+    const account = toAccount(firstRow)
+    const enabledGrants = rows.flatMap((row) =>
+      row.enabled_module_key && MODULE_KEYS.includes(row.enabled_module_key)
+        ? [{
+            moduleKey: row.enabled_module_key,
+            roleLabel: normalizeRoleLabel(row.enabled_display_label ?? ''),
+          }]
+        : [],
+    )
+    return { account, snapshot: profileSyncSnapshot(account, enabledGrants) }
+  }
 
-    createAccount(input) {
-      const createdAt = nowIso()
-      const account: PlatformAccount = {
-        id: createId('auth-user'),
-        username: input.username.trim(),
-        displayName: normalizeDisplayName(input.displayName, input.username),
-        platformRoleLabel: '',
-        passwordHash: input.passwordHash,
-        status: input.status ?? 'active',
-        isPlatformAdmin: input.isPlatformAdmin ?? false,
-        mustChangePassword: input.mustChangePassword ?? false,
-        createdAt,
-        updatedAt: createdAt,
+  function assertRepositoryAvailable() {
+    if (tombstone) throw tombstone
+  }
+
+  function runImmediateTransaction<T>(work: () => T): T {
+    assertRepositoryAvailable()
+    return runPlatformTransactionProtocol({
+      begin: () => db.exec('begin immediate'),
+      work,
+      commit: () => db.exec('commit'),
+      rollback: () => db.exec('rollback'),
+      poison: (transactionError) => {
+        tombstone ??= new PlatformRepositoryUnavailableError(transactionError)
+        if (!physicallyClosed) {
+          try {
+            closeConnection(db)
+            physicallyClosed = true
+          } catch (closeError) {
+            if (transactionError instanceof PlatformCommitOutcomeUnknownError) {
+              transactionError.attachPoisonCloseError(closeError)
+            }
+            throw closeError
+          }
+        }
+      },
+    })
+  }
+
+  function closeDatabase() {
+    tombstone ??= new PlatformRepositoryUnavailableError()
+    let closeFailure: unknown
+    try {
+      adminOperationLock.close()
+    } catch (error) {
+      closeFailure = error
+    }
+    if (!physicallyClosed) {
+      try {
+        closeConnection(db)
+        physicallyClosed = true
+      } catch (error) {
+        closeFailure ??= error
       }
+    }
+    if (closeFailure !== undefined) throw closeFailure
+  }
 
+  function insertAccount(input: CreateAccountInput): PlatformAccount {
+    const createdAt = nowIso()
+    const account: PlatformAccount = {
+      id: createId('auth-user'),
+      username: input.username.trim(),
+      displayName: normalizeDisplayName(input.displayName, input.username),
+      platformRoleLabel: '',
+      passwordHash: input.passwordHash,
+      status: input.status ?? 'active',
+      isPlatformAdmin: input.isPlatformAdmin ?? false,
+      mustChangePassword: input.mustChangePassword ?? false,
+      createdAt,
+      updatedAt: createdAt,
+    }
+
+    try {
       db.prepare(
         `insert into shared_accounts (
           id,
@@ -332,8 +579,206 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Platf
         account.createdAt,
         account.updatedAt,
       )
+    } catch (error) {
+      if (error instanceof Error && error.message.includes('UNIQUE constraint failed: shared_accounts.username')) {
+        throw new DuplicatePlatformUsernameError()
+      }
+      throw error
+    }
 
-      return account
+    return account
+  }
+
+  function insertAuditLog(input: AuditLogInput): PlatformAuditLog {
+    const createdAt = nowIso()
+    const log: PlatformAuditLog = {
+      id: createId('audit'),
+      actorAccountId: input.actorAccountId,
+      targetAccountId: input.targetAccountId ?? null,
+      action: input.action,
+      moduleKey: input.moduleKey ?? null,
+      detail: input.detail ?? {},
+      createdAt,
+    }
+
+    db.prepare(
+      `insert into platform_audit_logs (
+        id,
+        actor_account_id,
+        target_account_id,
+        action,
+        module_key,
+        detail_json,
+        created_at
+      ) values (?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      log.id,
+      log.actorAccountId,
+      log.targetAccountId,
+      log.action,
+      log.moduleKey,
+      JSON.stringify(log.detail),
+      log.createdAt,
+    )
+
+    return log
+  }
+
+  function insertSession(accountId: string): string {
+    const account = getAccountById(accountId)
+
+    if (!account || account.status !== 'active') {
+      throw new Error('Cannot create a session for an inactive platform account')
+    }
+
+    const token = createSessionToken()
+    const createdAt = nowIso()
+    const expiresAt = sessionExpiresAt()
+
+    db.prepare(
+      `insert into shared_sessions (
+        id,
+        account_id,
+        token_hash,
+        created_at,
+        last_activity_at,
+        expires_at,
+        revoked_at
+      ) values (?, ?, ?, ?, ?, ?, null)`,
+    ).run(createId('session'), accountId, hashSessionToken(token), createdAt, createdAt, expiresAt)
+
+    return token
+  }
+
+  function updateAccountPasswordHash(
+    accountId: string,
+    passwordHash: string,
+    mustChangePassword: boolean,
+  ): PlatformAccount {
+    const updatedAt = nowIso()
+    const result = db.prepare(
+      `update shared_accounts
+       set password_hash = ?, must_change_password = ?, updated_at = ?
+       where id = ?`,
+    ).run(passwordHash, mustChangePassword ? 1 : 0, updatedAt, accountId)
+
+    if (result.changes !== 1) {
+      throw new Error('Platform account not found')
+    }
+
+    const account = getAccountById(accountId)
+    if (!account) throw new Error('Platform account not found')
+    return account
+  }
+
+  function compareAndSetAccountPasswordHash(
+    accountId: string,
+    passwordHash: string,
+    mustChangePassword: boolean,
+    expectedPasswordHash: string,
+    expectedStatus: PlatformAccountStatus,
+  ): PlatformAccount {
+    const updatedAt = nowIso()
+    const result = db.prepare(
+      `update shared_accounts
+       set password_hash = ?, must_change_password = ?, updated_at = ?
+       where id = ? and password_hash = ? and status = ?`,
+    ).run(
+      passwordHash,
+      mustChangePassword ? 1 : 0,
+      updatedAt,
+      accountId,
+      expectedPasswordHash,
+      expectedStatus,
+    )
+
+    if (result.changes !== 1) {
+      if (!getAccountById(accountId)) throw new Error('Platform account not found')
+      throw new AccountMutationConflictError()
+    }
+
+    const account = getAccountById(accountId)
+    if (!account) throw new Error('Platform account not found')
+    return account
+  }
+
+  function revokeAccountSessions(accountId: string) {
+    db.prepare(
+      `update shared_sessions
+       set revoked_at = ?
+       where account_id = ? and revoked_at is null`,
+    ).run(nowIso(), accountId)
+  }
+
+  const repository: PlatformRepository = {
+    bootstrapInitialAdmin(input) {
+      return runImmediateTransaction(() => {
+        const marker = db
+          .prepare("select marker_key from platform_bootstrap_markers where marker_key = 'initial_admin'")
+          .get()
+
+        if (marker) {
+          return { outcome: 'already_completed', account: null }
+        }
+
+        const accountCount = db.prepare('select count(*) as count from shared_accounts').get() as { count: number }
+        if (accountCount.count > 0) {
+          db.prepare(
+            `insert into platform_bootstrap_markers(marker_key, outcome, completed_at)
+             values('initial_admin', 'skipped_nonempty', ?)`,
+          ).run(nowIso())
+          return { outcome: 'skipped_nonempty', account: null }
+        }
+
+        const account = this.createAccount({
+          username: input.username,
+          passwordHash: input.passwordHash,
+          status: 'active',
+          isPlatformAdmin: true,
+        })
+        db.prepare(
+          `insert into platform_bootstrap_markers(marker_key, outcome, completed_at)
+           values('initial_admin', 'created', ?)`,
+        ).run(nowIso())
+        insertAuditLog({
+          actorAccountId: account.id,
+          targetAccountId: account.id,
+          action: 'bootstrap_initial_platform_admin',
+          detail: {
+            username: account.username,
+            isPlatformAdmin: true,
+          },
+        })
+        return { outcome: 'created', account }
+      })
+    },
+
+    close() {
+      closeDatabase()
+    },
+
+    runPlatformAdminOperation(operation) {
+      return adminOperationLock.runExclusive(operation)
+    },
+
+    countActivePlatformAdmins() {
+      const row = db
+        .prepare("select count(*) as count from shared_accounts where status = 'active' and is_platform_admin = 1")
+        .get() as { count: number }
+
+      return row.count
+    },
+
+    createAccount(input) {
+      return insertAccount(input)
+    },
+
+    createAccountWithAudit(input, audit) {
+      return runImmediateTransaction(() => {
+        const account = insertAccount(input)
+        insertAuditLog({ ...audit, targetAccountId: account.id })
+        return account
+      })
     },
 
     createPermissionDebugSession(input) {
@@ -353,8 +798,7 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Platf
         revokedAt: null,
       }
 
-      db.exec('begin immediate')
-      try {
+      return runImmediateTransaction(() => {
         db.prepare(
           `update permission_debug_sessions
            set revoked_at = ?
@@ -383,49 +827,91 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Platf
           session.createdAt,
           session.expiresAt,
         )
-        db.exec('commit')
-      } catch (error) {
-        db.exec('rollback')
-        throw error
+        return { session, token }
+      })
+    },
+
+    createPermissionDebugSessionWithAudit(input, audit) {
+      if (!getAccountById(input.actorAccountId) || !getAccountById(input.targetAccountId)) {
+        throw new Error('Platform account not found')
       }
 
-      return { session, token }
+      const token = createSessionToken()
+      const createdAt = nowIso()
+      const session: PermissionDebugSession = {
+        id: createId('permission-debug'),
+        actorAccountId: input.actorAccountId,
+        targetAccountId: input.targetAccountId,
+        moduleKey: input.moduleKey,
+        createdAt,
+        expiresAt: input.expiresAt,
+        revokedAt: null,
+      }
+
+      return runImmediateTransaction(() => {
+        db.prepare(
+          `update permission_debug_sessions
+           set revoked_at = ?
+           where actor_account_id = ?
+             and module_key = ?
+             and revoked_at is null`,
+        ).run(createdAt, input.actorAccountId, input.moduleKey)
+
+        db.prepare(
+          `insert into permission_debug_sessions (
+            id,
+            actor_account_id,
+            target_account_id,
+            module_key,
+            token_hash,
+            created_at,
+            expires_at,
+            revoked_at
+          ) values (?, ?, ?, ?, ?, ?, ?, null)`,
+        ).run(
+          session.id,
+          session.actorAccountId,
+          session.targetAccountId,
+          session.moduleKey,
+          hashSessionToken(token),
+          session.createdAt,
+          session.expiresAt,
+        )
+        insertAuditLog(audit)
+        return { session, token }
+      })
     },
 
     async authenticateAccount(username, password) {
       const account = this.getAccountByUsername(username)
 
       if (!account || account.status !== 'active' || !(await passwordMatchesAccount(account, password))) {
+        assertRepositoryAvailable()
         return null
       }
 
+      assertRepositoryAvailable()
       return account
     },
 
     createSession(accountId) {
-      const account = getAccountById(accountId)
+      return insertSession(accountId)
+    },
 
-      if (!account || account.status !== 'active') {
-        throw new Error('Cannot create a session for an inactive platform account')
-      }
-
-      const token = createSessionToken()
-      const createdAt = nowIso()
-      const expiresAt = sessionExpiresAt()
-
-      db.prepare(
-        `insert into shared_sessions (
-          id,
-          account_id,
-          token_hash,
-          created_at,
-          last_activity_at,
-          expires_at,
-          revoked_at
-        ) values (?, ?, ?, ?, ?, ?, null)`,
-      ).run(createId('session'), accountId, hashSessionToken(token), createdAt, createdAt, expiresAt)
-
-      return token
+    createSessionWithAudit(accountId, expected, audit) {
+      return runImmediateTransaction(() => {
+        const currentAccount = getAccountById(accountId)
+        if (
+          !currentAccount ||
+          currentAccount.passwordHash !== expected.passwordHash ||
+          currentAccount.status !== expected.status
+        ) {
+          throw new AccountMutationConflictError()
+        }
+        const token = insertSession(accountId)
+        insertAuditLog(audit)
+        return token
+      })
     },
 
     getAccountBySessionToken(token) {
@@ -466,6 +952,8 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Platf
     },
 
     getAccountById,
+
+    getProfileSyncTarget,
 
     getPermissionDebugSessionByToken(token, moduleKey) {
       if (!token) {
@@ -575,58 +1063,58 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Platf
       return account
     },
 
+    setAccountProfileWithAudit(accountId, input, expected, audit) {
+      return runImmediateTransaction(() => {
+        const current = getProfileSyncTarget(accountId)
+        if (!current) throw new Error('Platform account not found')
+        if (!profileSyncSnapshotsEqual(current.snapshot, expected)) {
+          throw new AccountMutationConflictError()
+        }
+
+        const currentAccount = current.account
+
+        if (
+          currentAccount.status === 'active' &&
+          currentAccount.isPlatformAdmin &&
+          !input.isPlatformAdmin &&
+          this.countActivePlatformAdmins() <= 1
+        ) {
+          throw new LastActivePlatformAdminError('profile')
+        }
+
+        const account = this.setAccountProfile(accountId, input)
+        insertAuditLog(audit)
+        return account
+      })
+    },
+
     recordAuditLog(input) {
-      const createdAt = nowIso()
-      const log: PlatformAuditLog = {
-        id: createId('audit'),
-        actorAccountId: input.actorAccountId,
-        targetAccountId: input.targetAccountId ?? null,
-        action: input.action,
-        moduleKey: input.moduleKey ?? null,
-        detail: input.detail ?? {},
-        createdAt,
-      }
-
-      db.prepare(
-        `insert into platform_audit_logs (
-          id,
-          actor_account_id,
-          target_account_id,
-          action,
-          module_key,
-          detail_json,
-          created_at
-        ) values (?, ?, ?, ?, ?, ?, ?)`,
-      ).run(
-        log.id,
-        log.actorAccountId,
-        log.targetAccountId,
-        log.action,
-        log.moduleKey,
-        JSON.stringify(log.detail),
-        log.createdAt,
-      )
-
-      return log
+      return insertAuditLog(input)
     },
 
     async setAccountPassword(accountId, password, options = {}) {
-      const updatedAt = nowIso()
       const mustChangePassword = options.mustChangePassword ?? false
+      const passwordHash = await hashPasswordAsync(password)
+      assertRepositoryAvailable()
+      return updateAccountPasswordHash(accountId, passwordHash, mustChangePassword)
+    },
 
-      db.prepare(
-        `update shared_accounts
-         set password_hash = ?, must_change_password = ?, updated_at = ?
-         where id = ?`,
-      ).run(await hashPasswordAsync(password), mustChangePassword ? 1 : 0, updatedAt, accountId)
+    async setAccountPasswordWithAudit(accountId, password, options, audit) {
+      const mustChangePassword = options.mustChangePassword ?? false
+      const passwordHash = await hashPasswordAsync(password)
 
-      const account = getAccountById(accountId)
-
-      if (!account) {
-        throw new Error('Platform account not found')
-      }
-
-      return account
+      return runImmediateTransaction(() => {
+        const account = compareAndSetAccountPasswordHash(
+          accountId,
+          passwordHash,
+          mustChangePassword,
+          options.expectedPasswordHash,
+          options.expectedStatus,
+        )
+        revokeAccountSessions(accountId)
+        insertAuditLog(audit)
+        return account
+      })
     },
 
     setAccountStatus(accountId, status) {
@@ -647,6 +1135,26 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Platf
       return account
     },
 
+    setAccountStatusWithAudit(accountId, status, audit) {
+      return runImmediateTransaction(() => {
+        const currentAccount = getAccountById(accountId)
+        if (!currentAccount) throw new Error('Platform account not found')
+
+        if (
+          status === 'disabled' &&
+          currentAccount.status === 'active' &&
+          currentAccount.isPlatformAdmin &&
+          this.countActivePlatformAdmins() <= 1
+        ) {
+          throw new LastActivePlatformAdminError('status')
+        }
+
+        const account = this.setAccountStatus(accountId, status)
+        insertAuditLog(audit)
+        return account
+      })
+    },
+
     setPlatformRoleLabel(accountId, roleLabel) {
       const updatedAt = nowIso()
       const normalizedRoleLabel = normalizeRoleLabel(roleLabel)
@@ -661,6 +1169,14 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Platf
       }
 
       return account
+    },
+
+    setPlatformRoleLabelWithAudit(accountId, roleLabel, audit) {
+      return runImmediateTransaction(() => {
+        const account = this.setPlatformRoleLabel(accountId, roleLabel)
+        insertAuditLog(audit)
+        return account
+      })
     },
 
     setModuleGrant(accountId, moduleKey, enabled, roleLabel) {
@@ -692,5 +1208,45 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Platf
 
       return toModuleGrant(accountId, moduleKey, enabled, normalizedRoleLabel)
     },
+
+    setModuleGrantWithAudit(accountId, moduleKey, enabled, roleLabel, expected, audit) {
+      return runImmediateTransaction(() => {
+        const current = getProfileSyncTarget(accountId)
+        if (!current) throw new Error('Platform account not found')
+        if (
+          current.snapshot.displayName !== expected.profile.displayName ||
+          current.snapshot.isPlatformAdmin !== expected.profile.isPlatformAdmin ||
+          current.snapshot.status !== expected.profile.status ||
+          !moduleGrantsEqual(this.getModuleGrant(accountId, moduleKey), expected.previousGrant)
+        ) {
+          throw new AccountMutationConflictError()
+        }
+        const grant = this.setModuleGrant(accountId, moduleKey, enabled, roleLabel)
+        insertAuditLog(audit)
+        return grant
+      })
+    },
   }
+
+  const guardedMethods = new Map<PropertyKey, (...args: unknown[]) => unknown>()
+  const guardedRepository = new Proxy(repository, {
+    get(target, property, receiver) {
+      const value = Reflect.get(target, property, receiver)
+      if (typeof value !== 'function') return value
+
+      const cached = guardedMethods.get(property)
+      if (cached) return cached
+
+      const guarded = (...args: unknown[]) => {
+        if (property !== 'close' && tombstone) {
+          throw tombstone
+        }
+        return Reflect.apply(value, guardedRepository, args)
+      }
+      guardedMethods.set(property, guarded)
+      return guarded
+    },
+  })
+
+  return guardedRepository
 }

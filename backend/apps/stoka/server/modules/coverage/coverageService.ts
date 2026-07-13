@@ -2,7 +2,8 @@ import { addDays, dateOnly, endOfIsoWeek, getIsoWeek, isDateOnly, startOfIsoWeek
 import { badRequest, notFound } from '../../shared/errors.js'
 import { createId } from '../../shared/ids.js'
 import { toFixedTon, toNumber } from '../../shared/numbers.js'
-import type { Queryable, TransactionCapable } from '../../shared/types.js'
+import { isTransactionCapablePool } from '../../shared/transactions.js'
+import type { Queryable } from '../../shared/types.js'
 import {
   DEFAULT_PLAN_MODEL,
   PLAN_MODELS,
@@ -126,10 +127,6 @@ type LoadCoverageDataOptions = {
   planModel?: unknown
 }
 
-function canConnect(pool: Queryable): pool is Queryable & TransactionCapable {
-  return typeof (pool as Partial<TransactionCapable>).connect === 'function'
-}
-
 function inClause(params: unknown[], expression: string, values: string[]) {
   if (!values.length) return
   const placeholders = values.map((_, index) => `$${params.length + index + 1}`).join(', ')
@@ -152,7 +149,7 @@ async function acceptedProductIdsForCustomers(pool: Queryable, customerIds: stri
 }
 
 async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => Promise<T>) {
-  if (!canConnect(pool)) {
+  if (!isTransactionCapablePool(pool)) {
     return work(pool)
   }
   const client = await pool.connect()

@@ -7,6 +7,8 @@ import connectPgSimple from 'connect-pg-simple'
 import { isBrowserHtmlNavigationRequest } from '@trada/shared/httpNavigation'
 import {
   createPlatformModuleAccessVerifier,
+  isProductionLikeEnvironment,
+  normalizePlatformModuleAccessError,
   parsePlatformAuthMode,
   permissionDebugCookieName,
   type PlatformAuthMode,
@@ -17,9 +19,14 @@ import { env } from './env.js'
 import { createPool } from './db/client.js'
 import type { Queryable } from './shared/types.js'
 import { HttpError } from './shared/errors.js'
+import { completeMutationRequest } from './shared/mutationHandlerCompletion.js'
 import { loadCurrentUser } from './modules/auth/permissions.js'
 import { createAuthRoutes } from './modules/auth/authRoutes.js'
 import { findActiveUserByAuthUserId, findActiveUserByUsername } from './modules/auth/authService.js'
+import {
+  assertPlatformSessionCanMutate,
+  fingerprintPlatformSessionToken,
+} from './modules/auth/platformSessionReauth.js'
 import { createUserPreferencesRoutes } from './modules/userPreferences/userPreferencesRoutes.js'
 import { createMasterDataRoutes } from './modules/masterData/masterDataRoutes.js'
 import { createParameterRoutes } from './modules/parameters/parameterRoutes.js'
@@ -34,6 +41,21 @@ import { createPlanOrderComparisonRoutes } from './modules/planOrderComparison/p
 import { createInspectionRoutes } from './modules/inspection/inspectionRoutes.js'
 import { createWarehouseInventoryRoutes } from './modules/warehouseInventory/warehouseInventoryRoutes.js'
 import { createBackupRoutes, rejectMutatingRoutesDuringRestore } from './modules/backup/backupRoutes.js'
+import {
+  createRestoreMaintenanceBarrier,
+  type RestoreMaintenanceBarrier,
+} from './modules/backup/restoreMaintenanceBarrier.js'
+import {
+  nodeCronBackupScheduler,
+  startBackupScheduler,
+  type BackupScheduler,
+} from './modules/backup/backupScheduler.js'
+import {
+  runAutomaticBackupCycle,
+  type AutomaticBackupLock,
+  type BackupCreationOptions,
+  type BackupFileIo,
+} from './modules/backup/backupService.js'
 import { createOperationLogRoutes } from './modules/operationLog/operationLogRoutes.js'
 import { createPlatformAdminRoutes } from './modules/platformAdminRoutes.js'
 
@@ -44,20 +66,17 @@ type CreateAppOptions = {
   platformSessionCookieName?: string
   internalPlatformToken?: string
   verifyPlatformAccess?: VerifyPlatformModuleAccess
+  backupAutomaticLock?: AutomaticBackupLock
+  backupDirectory?: string
+  backupFileIo?: BackupFileIo
+  backupNow?: () => Date
+  backupRetentionDays?: number
+  backupScheduler?: BackupScheduler
+  frontendDistPath?: string
   pool?: Queryable
+  restoreMaintenanceBarrier?: RestoreMaintenanceBarrier
+  runtimeEnvironment?: string
   useMemorySession?: boolean
-}
-
-function statusFromError(error: unknown): number {
-  if (error instanceof HttpError) {
-    return error.status
-  }
-
-  if (typeof error === 'object' && error !== null && 'status' in error && typeof error.status === 'number') {
-    return [400, 401, 403, 404, 503].includes(error.status) ? error.status : 500
-  }
-
-  return 401
 }
 
 function bridgeAuthErrorStatus(error: unknown): number | null {
@@ -97,6 +116,17 @@ function isRetiredApiPath(path: string): boolean {
     path.startsWith('/quotas/')
 }
 
+function isMutatingRequest(request: Request): boolean {
+  return request.method !== 'GET' && request.method !== 'HEAD' && request.method !== 'OPTIONS'
+}
+
+function isAuthenticationRecoveryPath(path: string): boolean {
+  return path === '/auth/logout' ||
+    path === '/auth/permission-debug' ||
+    path === '/auth/login' ||
+    path === '/auth/bridge-login'
+}
+
 export function resolveClientDistPath(moduleUrl = import.meta.url, configuredDistPath = env.FRONTEND_DIST_PATH) {
   const trimmedConfiguredDistPath = configuredDistPath?.trim()
   if (trimmedConfiguredDistPath) {
@@ -119,6 +149,7 @@ export function createApp(options: CreateAppOptions = {}) {
   const platformAuthVerifyUrl = options.platformAuthVerifyUrl ?? env.PLATFORM_AUTH_VERIFY_URL
   const platformSessionCookieName = options.platformSessionCookieName ?? env.PLATFORM_SESSION_COOKIE_NAME
   const internalPlatformToken = options.internalPlatformToken ?? env.TRADA_INTERNAL_TOKEN
+  const runtimeEnvironment = options.runtimeEnvironment ?? env.NODE_ENV
   const verifyPlatformAccess = options.verifyPlatformAccess ?? (
     platformAuthVerifyUrl
       ? createPlatformModuleAccessVerifier({
@@ -127,6 +158,26 @@ export function createApp(options: CreateAppOptions = {}) {
         })
       : undefined
   )
+  const backupOptions: BackupCreationOptions = {
+    ...(options.backupDirectory ? { directory: options.backupDirectory } : {}),
+    ...(options.backupFileIo ? { io: options.backupFileIo } : {}),
+    ...(options.backupNow ? { now: options.backupNow } : {}),
+  }
+  const restoreMaintenanceBarrier = options.restoreMaintenanceBarrier ?? createRestoreMaintenanceBarrier(pool)
+  const backupScheduler = options.backupScheduler ?? (env.NODE_ENV === 'test' ? undefined : nodeCronBackupScheduler)
+  if (backupScheduler) {
+    startBackupScheduler({
+      scheduler: backupScheduler,
+      expression: env.BACKUP_CRON,
+      run: async () => {
+        await runAutomaticBackupCycle(pool, {
+          ...backupOptions,
+          retentionDays: options.backupRetentionDays ?? env.BACKUP_RETENTION_DAYS,
+          ...(options.backupAutomaticLock ? { lock: options.backupAutomaticLock } : {}),
+        })
+      },
+    })
+  }
 
   if (env.TRUST_PROXY) {
     app.set('trust proxy', 1)
@@ -138,7 +189,7 @@ export function createApp(options: CreateAppOptions = {}) {
     request.pool = pool
     next()
   })
-  app.use(rejectMutatingRoutesDuringRestore())
+  app.use(rejectMutatingRoutesDuringRestore(restoreMaintenanceBarrier))
   app.use(
     session({
       name: env.SESSION_COOKIE_NAME,
@@ -161,9 +212,10 @@ export function createApp(options: CreateAppOptions = {}) {
   )
   app.use(loadCurrentUser)
   app.use('/internal', createPlatformAdminRoutes(internalPlatformToken))
-  app.use('/api', (request, response, next) => {
+  app.use('/api', async (request, response, next) => {
     if (isRetiredApiPath(request.path)) {
       response.status(404).json({ message: '接口不存在' })
+      await completeMutationRequest(request)
       return
     }
     next()
@@ -175,7 +227,7 @@ export function createApp(options: CreateAppOptions = {}) {
         return
       }
 
-      if (request.path === '/auth/permission-debug') {
+      if (request.path === '/auth/permission-debug' || request.path === '/auth/logout') {
         next()
         return
       }
@@ -211,6 +263,17 @@ export function createApp(options: CreateAppOptions = {}) {
         throw new HttpError(403, 'Stoka 本地账号不存在或已停用')
       }
 
+      if (platformAuthMode === 'required') {
+        const sessionFingerprint = fingerprintPlatformSessionToken(platformSessionToken)
+        request.platformAuth = {
+          accountId: access.accountId,
+          sessionFingerprint,
+        }
+        if (isMutatingRequest(request) && !isAuthenticationRecoveryPath(request.path)) {
+          await assertPlatformSessionCanMutate(request.pool, sessionFingerprint)
+        }
+      }
+
       request.currentUser = {
         id: user.id,
         username: user.username,
@@ -221,12 +284,13 @@ export function createApp(options: CreateAppOptions = {}) {
       }
       next()
     } catch (error) {
+      const authError = error instanceof HttpError ? error : normalizePlatformModuleAccessError(error)
       const bridgeStatus =
         platformAuthMode === 'bridge' && !isLocalAuthCompatibilityPath(request.path)
-          ? bridgeAuthErrorStatus(error)
+          ? bridgeAuthErrorStatus(authError)
           : null
       if (bridgeStatus) {
-        next(new HttpError(bridgeStatus, error instanceof Error ? error.message : 'PassAuth 校验失败'))
+        next(new HttpError(bridgeStatus, authError.message))
         return
       }
 
@@ -234,14 +298,17 @@ export function createApp(options: CreateAppOptions = {}) {
         next()
         return
       }
-      next(new HttpError(statusFromError(error), error instanceof Error ? error.message : 'PassAuth 校验失败'))
+      next(authError instanceof HttpError ? authError : new HttpError(authError.status, authError.message))
     }
   })
 
   app.get('/api/health', (_request, response) => {
     response.json({ ok: true })
   })
-  app.use('/api', createAuthRoutes(authBridgeSecret, platformAuthMode))
+  app.use('/api', createAuthRoutes(authBridgeSecret, platformAuthMode, {
+    sessionCookieName: env.SESSION_COOKIE_NAME,
+    sessionCookiePath: env.SESSION_COOKIE_PATH,
+  }))
   app.use('/api', createUserPreferencesRoutes())
   app.use('/api', createMasterDataRoutes())
   app.use('/api', createParameterRoutes())
@@ -255,38 +322,52 @@ export function createApp(options: CreateAppOptions = {}) {
   app.use('/api', createActualPickupRoutes())
   app.use('/api', createPlanOrderComparisonRoutes())
   app.use('/api', createInspectionRoutes())
-  app.use('/api', createBackupRoutes())
+  app.use('/api', createBackupRoutes(backupOptions, restoreMaintenanceBarrier))
   app.use('/api', createOperationLogRoutes())
-  app.use('/api', (_request, response) => {
+  app.use('/api', async (request, response) => {
     response.status(404).json({ message: '接口不存在' })
+    await completeMutationRequest(request)
   })
 
-  const distPath = resolveClientDistPath()
+  const distPath = resolveClientDistPath(import.meta.url, options.frontendDistPath ?? env.FRONTEND_DIST_PATH)
   app.use(express.static(distPath))
   app.get(/.*/, (_request, response, next) => {
-    if (env.NODE_ENV !== 'production') {
+    if (!isProductionLikeEnvironment(runtimeEnvironment)) {
       next()
       return
     }
     response.sendFile(path.join(distPath, 'index.html'))
   })
 
-  app.use((error: unknown, request: Request, response: Response, next: NextFunction) => {
+  app.use(async (request, response, next) => {
+    if (!isMutatingRequest(request)) {
+      next()
+      return
+    }
+    response.status(404).json({ message: '接口不存在' })
+    await completeMutationRequest(request)
+  })
+
+  app.use(async (error: unknown, request: Request, response: Response, next: NextFunction) => {
     void next
-    if (error instanceof HttpError) {
-      if (shouldRecoverBrowserAuthNavigation(request, error.status)) {
-        response.redirect(tradaAuthRecoveryPath('stoka', error.status))
+    try {
+      if (error instanceof HttpError) {
+        if (shouldRecoverBrowserAuthNavigation(request, error.status)) {
+          response.redirect(tradaAuthRecoveryPath('stoka', error.status))
+          return
+        }
+        response.status(error.status).json({ message: error.message, ...(error.details ?? {}) })
         return
       }
-      response.status(error.status).json({ message: error.message, ...(error.details ?? {}) })
-      return
+      if (error instanceof Error && error.name === 'ZodError') {
+        response.status(400).json({ message: error.message })
+        return
+      }
+      console.error(error)
+      response.status(500).json({ message: '服务器错误' })
+    } finally {
+      await completeMutationRequest(request)
     }
-    if (error instanceof Error && error.name === 'ZodError') {
-      response.status(400).json({ message: error.message })
-      return
-    }
-    console.error(error)
-    response.status(500).json({ message: '服务器错误' })
   })
 
   return app

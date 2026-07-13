@@ -71,9 +71,7 @@
   --shadow-floating: 0 30px 80px rgba(20, 31, 26, 0.22);
   --shadow-soft: 0 8px 20px rgba(20, 31, 26, 0.08);
   --shadow-hairline: 0 1px 0 rgba(20, 31, 26, 0.03);
-  --trada-z-top-layer: 2147483000;
-  --trada-z-popover: var(--trada-z-top-layer);
-  --trada-z-tooltip: var(--trada-z-top-layer);
+  --trada-z-tooltip: var(--trada-z-popover);
   --stoka-panel-bg: rgba(251, 249, 244, 0.92);
   --stoka-panel-bg-solid: #fbf9f4;
   --stoka-panel-hover: rgba(255, 250, 240, 0.58);
@@ -263,8 +261,7 @@ textarea {
 .table-control-bar,
 .customer-context-bar,
 .summary-drill-note,
-.line-items,
-.state-box {
+.line-items {
   border-color: var(--color-border-panel);
   border-radius: var(--radius);
   background: var(--stoka-panel-bg);
@@ -3407,10 +3404,6 @@ textarea {
   #full-matrix-filters-panel .full-matrix-toggle {
     justify-content: space-between;
   }
-}
-
-.drill-drawer {
-  z-index: calc(var(--trada-z-top-layer, 2147483000) + 1);
 }
 
 .drill-drawer__scrim {

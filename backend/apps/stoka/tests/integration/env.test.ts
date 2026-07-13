@@ -8,7 +8,17 @@ const originalSessionCookiePath = process.env.SESSION_COOKIE_PATH
 const originalSessionSecret = process.env.SESSION_SECRET
 const originalAuthBridgeSecret = process.env.AUTH_BRIDGE_SECRET
 const originalInternalToken = process.env.TRADA_INTERNAL_TOKEN
+const originalInitialAdminPassword = process.env.INITIAL_ADMIN_PASSWORD
+const originalPlatformAuthMode = process.env.PLATFORM_AUTH_MODE
+const originalPlatformAuthVerifyUrl = process.env.PLATFORM_AUTH_VERIFY_URL
+const originalCompatUserPasswordsJson = process.env.COMPAT_USER_PASSWORDS_JSON
+const originalStokaCompatUserPasswordsJson = process.env.STOKA_COMPAT_USER_PASSWORDS_JSON
+const originalBackupRetentionDays = process.env.BACKUP_RETENTION_DAYS
 const originalNodeEnv = process.env.NODE_ENV
+const strongSessionSecret = 'stoka-session-secret-32-bytes-minimum'
+const strongBridgeSecret = 'stoka-bridge-secret-32-bytes-minimum'
+const strongInternalToken = 'stoka-internal-token-32-bytes-minimum'
+const platformAuthVerifyUrl = 'http://127.0.0.1:5176'
 
 afterEach(() => {
   if (originalSessionCookieSecure === undefined) {
@@ -45,6 +55,36 @@ afterEach(() => {
     delete process.env.TRADA_INTERNAL_TOKEN
   } else {
     process.env.TRADA_INTERNAL_TOKEN = originalInternalToken
+  }
+  if (originalInitialAdminPassword === undefined) {
+    delete process.env.INITIAL_ADMIN_PASSWORD
+  } else {
+    process.env.INITIAL_ADMIN_PASSWORD = originalInitialAdminPassword
+  }
+  if (originalPlatformAuthMode === undefined) {
+    delete process.env.PLATFORM_AUTH_MODE
+  } else {
+    process.env.PLATFORM_AUTH_MODE = originalPlatformAuthMode
+  }
+  if (originalPlatformAuthVerifyUrl === undefined) {
+    delete process.env.PLATFORM_AUTH_VERIFY_URL
+  } else {
+    process.env.PLATFORM_AUTH_VERIFY_URL = originalPlatformAuthVerifyUrl
+  }
+  if (originalCompatUserPasswordsJson === undefined) {
+    delete process.env.COMPAT_USER_PASSWORDS_JSON
+  } else {
+    process.env.COMPAT_USER_PASSWORDS_JSON = originalCompatUserPasswordsJson
+  }
+  if (originalStokaCompatUserPasswordsJson === undefined) {
+    delete process.env.STOKA_COMPAT_USER_PASSWORDS_JSON
+  } else {
+    process.env.STOKA_COMPAT_USER_PASSWORDS_JSON = originalStokaCompatUserPasswordsJson
+  }
+  if (originalBackupRetentionDays === undefined) {
+    delete process.env.BACKUP_RETENTION_DAYS
+  } else {
+    process.env.BACKUP_RETENTION_DAYS = originalBackupRetentionDays
   }
   if (originalNodeEnv === undefined) {
     delete process.env.NODE_ENV
@@ -103,6 +143,13 @@ describe('env', () => {
     expect(env.SESSION_COOKIE_PATH).toBe('/stoka')
   })
 
+  it.each(['0', '-1', '1.5', 'not-a-number'])('rejects unsafe BACKUP_RETENTION_DAYS=%s at startup', async (retentionDays) => {
+    process.env.BACKUP_RETENTION_DAYS = retentionDays
+    vi.resetModules()
+
+    await expect(import('../../server/env')).rejects.toThrow()
+  })
+
   it('requires explicit non-dev secrets in production', async () => {
     vi.resetModules()
     process.env.NODE_ENV = 'production'
@@ -113,23 +160,157 @@ describe('env', () => {
 
     vi.resetModules()
     process.env.SESSION_SECRET = 'dev-session-secret'
-    process.env.AUTH_BRIDGE_SECRET = 'production-bridge-secret'
+    process.env.AUTH_BRIDGE_SECRET = strongBridgeSecret
+    process.env.TRADA_INTERNAL_TOKEN = strongInternalToken
 
     await expect(import('../../server/env')).rejects.toThrow(/SESSION_SECRET/)
 
     vi.resetModules()
-    process.env.SESSION_SECRET = 'production-session-secret'
+    process.env.SESSION_SECRET = strongSessionSecret
     delete process.env.AUTH_BRIDGE_SECRET
 
     await expect(import('../../server/env')).rejects.toThrow(/AUTH_BRIDGE_SECRET/)
   })
 
+  it('rejects short and placeholder production secrets using UTF-8 byte length', async () => {
+    process.env.NODE_ENV = 'production'
+    process.env.SESSION_COOKIE_SECURE = 'true'
+    process.env.TRUST_PROXY = 'true'
+    process.env.PLATFORM_AUTH_MODE = 'required'
+    process.env.SESSION_SECRET = 'x'
+    process.env.AUTH_BRIDGE_SECRET = strongBridgeSecret
+    process.env.TRADA_INTERNAL_TOKEN = strongInternalToken
+
+    await expect(import('../../server/env')).rejects.toThrow(/32/)
+
+    vi.resetModules()
+    process.env.SESSION_SECRET = strongSessionSecret
+    process.env.AUTH_BRIDGE_SECRET = 'change-me'
+
+    await expect(import('../../server/env')).rejects.toThrow(/placeholder/i)
+
+    vi.resetModules()
+    process.env.AUTH_BRIDGE_SECRET = 'replace-with-same-secret-as-formdesk'
+
+    await expect(import('../../server/env')).rejects.toThrow(/placeholder/i)
+
+    vi.resetModules()
+    process.env.AUTH_BRIDGE_SECRET = strongBridgeSecret
+    process.env.TRADA_INTERNAL_TOKEN = 'replace-with-same-internal-token-as-passauth-and-formdesk'
+
+    await expect(import('../../server/env')).rejects.toThrow(/placeholder/i)
+
+    vi.resetModules()
+    process.env.TRADA_INTERNAL_TOKEN = 'short-token'
+
+    await expect(import('../../server/env')).rejects.toThrow(/32/)
+
+    vi.resetModules()
+    process.env.TRADA_INTERNAL_TOKEN = strongInternalToken
+    process.env.INITIAL_ADMIN_PASSWORD = 'replace-before-first-seed'
+
+    await expect(import('../../server/env')).rejects.toThrow(/placeholder/i)
+
+    vi.resetModules()
+    delete process.env.INITIAL_ADMIN_PASSWORD
+    process.env.SESSION_SECRET = '密'.repeat(11)
+    process.env.PLATFORM_AUTH_VERIFY_URL = platformAuthVerifyUrl
+
+    expect((await import('../../server/env')).env.SESSION_SECRET).toBe('密'.repeat(11))
+  })
+
+  it('requires an explicit platform auth mode in production while allowing an intentional bridge migration', async () => {
+    process.env.NODE_ENV = 'production'
+    process.env.SESSION_SECRET = strongSessionSecret
+    process.env.AUTH_BRIDGE_SECRET = strongBridgeSecret
+    process.env.TRADA_INTERNAL_TOKEN = strongInternalToken
+    process.env.SESSION_COOKIE_SECURE = 'true'
+    process.env.TRUST_PROXY = 'true'
+    delete process.env.PLATFORM_AUTH_MODE
+
+    await expect(import('../../server/env')).rejects.toThrow(/PLATFORM_AUTH_MODE/)
+
+    vi.resetModules()
+    process.env.PLATFORM_AUTH_MODE = 'bridge'
+
+    expect((await import('../../server/env')).env.PLATFORM_AUTH_MODE).toBe('bridge')
+  })
+
+  it.each(['development', 'test', 'production'])(
+    'requires a valid platform verifier URL in required mode for NODE_ENV=%s',
+    async (nodeEnv) => {
+      process.env.NODE_ENV = nodeEnv
+      process.env.PLATFORM_AUTH_MODE = 'required'
+      delete process.env.PLATFORM_AUTH_VERIFY_URL
+      if (nodeEnv === 'production') {
+        process.env.SESSION_SECRET = strongSessionSecret
+        process.env.AUTH_BRIDGE_SECRET = strongBridgeSecret
+        process.env.TRADA_INTERNAL_TOKEN = strongInternalToken
+        process.env.SESSION_COOKIE_SECURE = 'true'
+        process.env.TRUST_PROXY = 'true'
+      }
+
+      vi.resetModules()
+      await expect(import('../../server/env')).rejects.toThrow(/PLATFORM_AUTH_VERIFY_URL/)
+
+      process.env.PLATFORM_AUTH_VERIFY_URL = '   '
+      vi.resetModules()
+      await expect(import('../../server/env')).rejects.toThrow(/PLATFORM_AUTH_VERIFY_URL/)
+
+      process.env.PLATFORM_AUTH_VERIFY_URL = 'not a URL'
+      vi.resetModules()
+      await expect(import('../../server/env')).rejects.toThrow(/PLATFORM_AUTH_VERIFY_URL/)
+
+      process.env.PLATFORM_AUTH_VERIFY_URL = 'ftp://passauth.test'
+      vi.resetModules()
+      await expect(import('../../server/env')).rejects.toThrow(/PLATFORM_AUTH_VERIFY_URL/)
+
+      process.env.PLATFORM_AUTH_VERIFY_URL = platformAuthVerifyUrl
+      vi.resetModules()
+      expect((await import('../../server/env')).env.PLATFORM_AUTH_VERIFY_URL).toBe(platformAuthVerifyUrl)
+    },
+  )
+
+  it.each([
+    ['development', 'bridge'],
+    ['development', 'off'],
+    ['production', 'bridge'],
+    ['production', 'off'],
+  ] as const)(
+    'allows %s %s mode without a verifier URL but validates an explicitly configured URL',
+    async (nodeEnv, platformAuthMode) => {
+      process.env.NODE_ENV = nodeEnv
+      process.env.PLATFORM_AUTH_MODE = platformAuthMode
+      delete process.env.PLATFORM_AUTH_VERIFY_URL
+      if (nodeEnv === 'production') {
+        process.env.SESSION_SECRET = strongSessionSecret
+        process.env.AUTH_BRIDGE_SECRET = strongBridgeSecret
+        process.env.TRADA_INTERNAL_TOKEN = strongInternalToken
+        process.env.SESSION_COOKIE_SECURE = 'true'
+        process.env.TRUST_PROXY = 'true'
+      }
+
+      vi.resetModules()
+      expect((await import('../../server/env')).env.PLATFORM_AUTH_VERIFY_URL).toBeUndefined()
+
+      process.env.PLATFORM_AUTH_VERIFY_URL = 'not a URL'
+      vi.resetModules()
+      await expect(import('../../server/env')).rejects.toThrow(/PLATFORM_AUTH_VERIFY_URL/)
+
+      process.env.PLATFORM_AUTH_VERIFY_URL = platformAuthVerifyUrl
+      vi.resetModules()
+      expect((await import('../../server/env')).env.PLATFORM_AUTH_VERIFY_URL).toBe(platformAuthVerifyUrl)
+    },
+  )
+
   it('requires secure proxy-safe cookies in production', async () => {
     vi.resetModules()
     process.env.NODE_ENV = 'production'
-    process.env.SESSION_SECRET = 'production-session-secret'
-    process.env.AUTH_BRIDGE_SECRET = 'production-bridge-secret'
-    process.env.TRADA_INTERNAL_TOKEN = 'production-internal-token'
+    process.env.SESSION_SECRET = strongSessionSecret
+    process.env.AUTH_BRIDGE_SECRET = strongBridgeSecret
+    process.env.TRADA_INTERNAL_TOKEN = strongInternalToken
+    process.env.PLATFORM_AUTH_MODE = 'required'
+    process.env.PLATFORM_AUTH_VERIFY_URL = platformAuthVerifyUrl
     process.env.SESSION_COOKIE_SECURE = 'false'
     process.env.TRUST_PROXY = 'true'
 
@@ -141,4 +322,73 @@ describe('env', () => {
 
     await expect(import('../../server/env')).rejects.toThrow(/TRUST_PROXY/)
   })
+
+  it.each(['staging', 'qa'])(
+    'applies production secret, explicit auth, and secure-cookie guards in %s',
+    async (nodeEnv) => {
+      process.env.NODE_ENV = nodeEnv
+      delete process.env.SESSION_SECRET
+      delete process.env.AUTH_BRIDGE_SECRET
+      delete process.env.TRADA_INTERNAL_TOKEN
+      delete process.env.PLATFORM_AUTH_MODE
+      delete process.env.PLATFORM_AUTH_VERIFY_URL
+      delete process.env.SESSION_COOKIE_SECURE
+      delete process.env.TRUST_PROXY
+
+      vi.resetModules()
+      await expect(import('../../server/env')).rejects.toThrow(/SESSION_SECRET/)
+
+      process.env.SESSION_SECRET = strongSessionSecret
+      process.env.AUTH_BRIDGE_SECRET = strongBridgeSecret
+      process.env.TRADA_INTERNAL_TOKEN = strongInternalToken
+      process.env.PLATFORM_AUTH_MODE = 'required'
+      process.env.PLATFORM_AUTH_VERIFY_URL = platformAuthVerifyUrl
+      process.env.SESSION_COOKIE_SECURE = 'true'
+      process.env.TRUST_PROXY = 'true'
+      vi.resetModules()
+
+      await expect(import('../../server/env')).resolves.toMatchObject({
+        env: expect.objectContaining({
+          PLATFORM_AUTH_MODE: 'required',
+          SESSION_COOKIE_SECURE: true,
+          TRUST_PROXY: true,
+        }),
+      })
+    },
+  )
+
+  it.each(['COMPAT_USER_PASSWORDS_JSON', 'STOKA_COMPAT_USER_PASSWORDS_JSON'] as const)(
+    'rejects weak production compatibility passwords from %s without echoing them',
+    async (variableName) => {
+      process.env.NODE_ENV = 'production'
+      process.env.SESSION_SECRET = strongSessionSecret
+      process.env.AUTH_BRIDGE_SECRET = strongBridgeSecret
+      process.env.TRADA_INTERNAL_TOKEN = strongInternalToken
+      process.env.PLATFORM_AUTH_MODE = 'required'
+      process.env.PLATFORM_AUTH_VERIFY_URL = platformAuthVerifyUrl
+      process.env.SESSION_COOKIE_SECURE = 'true'
+      process.env.TRUST_PROXY = 'true'
+      const weakPassword = 'short-password'
+      process.env[variableName] = JSON.stringify({ jessie: weakPassword })
+
+      let failure: unknown
+      try {
+        await import('../../server/env')
+      } catch (error) {
+        failure = error
+      }
+      expect(failure).toBeInstanceOf(Error)
+      expect(String((failure as Error).message)).toMatch(/32/)
+      expect(String((failure as Error).message)).not.toContain(weakPassword)
+
+      vi.resetModules()
+      const placeholderPassword = 'replace-with-long-random-password'
+      process.env[variableName] = JSON.stringify({ jessie: placeholderPassword })
+      await expect(import('../../server/env')).rejects.toThrow(/placeholder/i)
+
+      vi.resetModules()
+      process.env[variableName] = JSON.stringify({ jessie: '强'.repeat(11) })
+      await expect(import('../../server/env')).resolves.toBeDefined()
+    },
+  )
 })

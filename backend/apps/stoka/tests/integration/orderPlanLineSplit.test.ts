@@ -1,11 +1,12 @@
 // @vitest-environment node
+import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
 import { createSeededTestApp } from '../fixtures/testApp'
 
 async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
   const agent = request.agent(app)
-  await agent.post('/api/auth/login').send({ username: 'admin', password: 'Admin123!' }).expect(200)
+  await agent.post('/api/auth/login').send({ username: 'admin', password: TEST_ONLY_PASSWORDS.admin }).expect(200)
   return agent
 }
 

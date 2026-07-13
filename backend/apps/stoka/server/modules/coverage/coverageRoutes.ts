@@ -1,5 +1,6 @@
-import { Router, type Request } from 'express'
+import type { Request } from 'express'
 import { badRequest } from '../../shared/errors.js'
+import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletion.js'
 import { isDateOnly } from '../../shared/dates.js'
 import {
   assertCanAccessCustomer,
@@ -42,7 +43,7 @@ async function scopedQuery(request: Request) {
 }
 
 export function createCoverageRoutes() {
-  const router = Router()
+  const router = createMutationAwareRouter()
   const readWorkbench = requirePermission('workbench.full_matrix.read')
   const readReplenishmentRecommendations = requirePermission('workbench.shortage_worklist.read')
 

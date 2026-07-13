@@ -127,8 +127,13 @@ export interface Repository {
   deleteSigningPreset(id: string, user?: UserRecord): void
 }
 
-interface CreateRepositoryOptions {
+export type InitialPasswordProvider = (username: string) => string
+export type InitialPasswordEntropyProvider = (size: number) => Buffer
+
+export interface CreateRepositoryOptions {
   sqlitePath: string
+  initialPasswordProvider?: InitialPasswordProvider
+  initialPasswordEntropyProvider?: InitialPasswordEntropyProvider
 }
 
 const DEFAULT_WAREHOUSES = [
@@ -174,19 +179,65 @@ function hashPassword(password: string): string {
   return `pbkdf2_sha256$120000$${salt}$${hash}`
 }
 
-function createInitialPassword(username: string): string {
-  return `hwsc${username}123321@#`
-}
-
-const previousInitialPasswords = ['admin123'] as const
 const DEFAULT_ADMIN_USER_ID = 'user-admin'
 const DEFAULT_ADMIN_USERNAME = 'junyu'
 const DEFAULT_GUEST_USER_ID = 'user-guest'
 const DEFAULT_GUEST_USERNAME = 'guest'
-const DEFAULT_GUEST_PASSWORD = 'hwscguest111'
+// Migration-only values: never use these predictable passwords for new accounts or resets.
+const LEGACY_SHARED_INITIAL_PASSWORDS = ['admin123'] as const
+const LEGACY_GUEST_INITIAL_PASSWORD = 'hwscguest111'
+const LEGACY_SEED_USERNAME_BY_USER_ID = new Map([
+  [DEFAULT_ADMIN_USER_ID, DEFAULT_ADMIN_USERNAME],
+  [DEFAULT_GUEST_USER_ID, DEFAULT_GUEST_USERNAME],
+  ['user-jessie', 'jessie'],
+  ['user-lizizhao', 'lizizhao'],
+])
 const DATA_VERSION_METADATA_KEY = 'data_version'
 const BOOTSTRAP_FINGERPRINT_METADATA_KEY = 'bootstrap_fingerprint'
 const CONTRACTS_MISSING_CUSTOMER_ID_METADATA_KEY = 'contracts_missing_customer_id_ids'
+
+function legacyInitialPasswordsForUsername(username: string): string[] {
+  return [
+    `hwsc${username}123321@#`,
+    ...(username === DEFAULT_GUEST_USERNAME ? [LEGACY_GUEST_INITIAL_PASSWORD] : []),
+    ...LEGACY_SHARED_INITIAL_PASSWORDS,
+  ]
+}
+
+function usesLegacyWeakInitialPassword(passwordHash: string, usernames: string[]): boolean {
+  return [...new Set(usernames)]
+    .flatMap((username) => legacyInitialPasswordsForUsername(username))
+    .some((password) => verifyPassword(password, passwordHash))
+}
+
+function createSecureInitialPassword(
+  entropyProvider: InitialPasswordEntropyProvider = randomBytes,
+): string {
+  return entropyProvider(32).toString('base64url')
+}
+
+function createLifecycleInitialPasswordProvider(
+  provider?: InitialPasswordProvider,
+  entropyProvider: InitialPasswordEntropyProvider = randomBytes,
+): InitialPasswordProvider {
+  const resolvedProvider = provider ?? (() => createSecureInitialPassword(entropyProvider))
+  const passwordsByUsername = new Map<string, string>()
+
+  return (username) => {
+    const cached = passwordsByUsername.get(username)
+    if (cached) {
+      return cached
+    }
+
+    const password = resolvedProvider(username)
+    if (!password.trim()) {
+      throw new Error('initialPasswordProvider must return a non-empty password')
+    }
+
+    passwordsByUsername.set(username, password)
+    return password
+  }
+}
 
 function svgDataUrl(svg: string): string {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
@@ -210,10 +261,6 @@ function createDefaultSigningImage(kind: SigningPresetKind): string {
       <text x="110" y="138" text-anchor="middle" fill="#c03232" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="18">FORMDESK</text>
     </svg>
   `)
-}
-
-function initialPasswordForUsername(username: string): string {
-  return username === DEFAULT_GUEST_USERNAME ? DEFAULT_GUEST_PASSWORD : createInitialPassword(username)
 }
 
 function cloneGuestDemoMasterData(): MasterDataSet {
@@ -318,14 +365,6 @@ function imageAssetDataUrl(
   }
 }
 
-function isPlaceholderAccountSignature(imageData: string): boolean {
-  if (!imageData.startsWith('data:image/svg+xml')) {
-    return false
-  }
-
-  return imageData.includes('负责人签名') || imageData.includes(encodeURIComponent('负责人签名'))
-}
-
 function verifyPassword(password: string, storedHash: string): boolean {
   const [algorithm, iterationsRaw, salt, expectedHash] = storedHash.split('$')
 
@@ -338,10 +377,6 @@ function verifyPassword(password: string, storedHash: string): boolean {
   const expected = Buffer.from(expectedHash, 'hex')
 
   return expected.length === actual.length && timingSafeEqual(actual, expected)
-}
-
-function usesPreviousInitialPassword(passwordHash: string): boolean {
-  return previousInitialPasswords.some((password) => verifyPassword(password, passwordHash))
 }
 
 function quoteSqlIdentifier(identifier: string): string {
@@ -409,7 +444,7 @@ function flagContractsMissingCustomerId(db: DatabaseSync) {
   ).run(CONTRACTS_MISSING_CUSTOMER_ID_METADATA_KEY, JSON.stringify(rows.map((row) => row.id)))
 }
 
-function ensureSchema(db: DatabaseSync) {
+function ensureSchema(db: DatabaseSync, initialPasswordForUsername: InitialPasswordProvider) {
   db.exec(`
     pragma foreign_keys = on;
 
@@ -557,6 +592,10 @@ function ensureSchema(db: DatabaseSync) {
 
   if (!userColumns.includes('role')) {
     db.exec("alter table users add column role text not null default 'user'")
+    db.prepare("update users set role = 'admin' where id = ? or username = ?").run(
+      DEFAULT_ADMIN_USER_ID,
+      DEFAULT_ADMIN_USERNAME,
+    )
   }
 
   if (!userColumns.includes('auth_user_id')) {
@@ -564,11 +603,6 @@ function ensureSchema(db: DatabaseSync) {
   }
 
   db.exec('create unique index if not exists users_auth_user_id_unique on users(auth_user_id) where auth_user_id is not null')
-
-  db.prepare("update users set role = 'admin' where id = ? or username = ?").run(
-    DEFAULT_ADMIN_USER_ID,
-    DEFAULT_ADMIN_USERNAME,
-  )
 
   const signingPresetColumns = (
     db.prepare('pragma table_info(signing_presets)').all() as Array<{ name: string }>
@@ -634,7 +668,6 @@ function ensureSchema(db: DatabaseSync) {
     passwordHash: string
     initialPasswordHash: string | null
   }>
-  const updateInitialPassword = db.prepare('update users set initial_password_hash = ? where id = ?')
   const updateCurrentAndInitialPassword = db.prepare(
     `update users
      set password_hash = ?,
@@ -643,88 +676,23 @@ function ensureSchema(db: DatabaseSync) {
   )
 
   initialPasswordRows.forEach((row) => {
-    const initialPassword = initialPasswordForUsername(row.username)
-    const nextInitialPasswordHash = hashPassword(initialPassword)
-    const initialHashUsesCurrentFormula = row.initialPasswordHash
-      ? verifyPassword(initialPassword, row.initialPasswordHash)
-      : false
-    const currentPasswordUsesCurrentFormula = verifyPassword(initialPassword, row.passwordHash)
-    const currentPasswordUsesPreviousInitialPassword = usesPreviousInitialPassword(row.passwordHash)
-
-    if (initialHashUsesCurrentFormula) {
-      if (currentPasswordUsesPreviousInitialPassword) {
-        updateCurrentAndInitialPassword.run(nextInitialPasswordHash, nextInitialPasswordHash, row.id)
-      }
-      return
-    }
-
-    if (
-      (row.initialPasswordHash && row.passwordHash === row.initialPasswordHash) ||
-      currentPasswordUsesCurrentFormula ||
-      currentPasswordUsesPreviousInitialPassword
-    ) {
-      updateCurrentAndInitialPassword.run(nextInitialPasswordHash, nextInitialPasswordHash, row.id)
-      return
-    }
-
-    updateInitialPassword.run(nextInitialPasswordHash, row.id)
-  })
-
-  const defaultAdmin = db
-    .prepare(
-      `select
-         id,
-         username,
-         password_hash as passwordHash,
-         initial_password_hash as initialPasswordHash
-       from users
-       where id = ?
-       limit 1`,
+    const usesStoredInitialPassword = Boolean(
+      row.initialPasswordHash && row.passwordHash === row.initialPasswordHash,
     )
-    .get(DEFAULT_ADMIN_USER_ID) as
-    | {
-        id: string
-        username: string
-        passwordHash: string
-        initialPasswordHash: string | null
-      }
-    | undefined
+    const legacySeedUsername = LEGACY_SEED_USERNAME_BY_USER_ID.get(row.id)
+    const legacyUsernames = [
+      row.username,
+      ...(legacySeedUsername ? [legacySeedUsername] : []),
+      ...(row.id === DEFAULT_ADMIN_USER_ID ? ['admin'] : []),
+    ]
+    const usesLegacyPassword = !usesStoredInitialPassword &&
+      usesLegacyWeakInitialPassword(row.passwordHash, legacyUsernames)
 
-  if (defaultAdmin) {
-    const existingJunyu = db
-      .prepare('select id from users where username = ?')
-      .get(DEFAULT_ADMIN_USERNAME) as { id: string } | undefined
-    const nextInitialPasswordHash = hashPassword(initialPasswordForUsername(DEFAULT_ADMIN_USERNAME))
-    const initialHashUsesNextInitialPassword = defaultAdmin.initialPasswordHash
-      ? verifyPassword(initialPasswordForUsername(DEFAULT_ADMIN_USERNAME), defaultAdmin.initialPasswordHash)
-      : false
-    const currentPasswordUsesInitialPassword =
-      Boolean(defaultAdmin.initialPasswordHash && defaultAdmin.passwordHash === defaultAdmin.initialPasswordHash) ||
-      verifyPassword(initialPasswordForUsername(defaultAdmin.username), defaultAdmin.passwordHash) ||
-      usesPreviousInitialPassword(defaultAdmin.passwordHash)
-    const needsCanonicalFields = defaultAdmin.username !== DEFAULT_ADMIN_USERNAME
-
-    if (
-      (!existingJunyu || existingJunyu.id === defaultAdmin.id) &&
-      (needsCanonicalFields || !initialHashUsesNextInitialPassword || usesPreviousInitialPassword(defaultAdmin.passwordHash))
-    ) {
-      db.prepare(
-        `update users
-         set username = ?,
-             role = 'admin',
-             password_hash = ?,
-             initial_password_hash = ?,
-             updated_at = ?
-         where id = ?`,
-      ).run(
-        DEFAULT_ADMIN_USERNAME,
-        currentPasswordUsesInitialPassword ? nextInitialPasswordHash : defaultAdmin.passwordHash,
-        nextInitialPasswordHash,
-        nowIso(),
-        defaultAdmin.id,
-      )
+    if (usesStoredInitialPassword || usesLegacyPassword) {
+      const nextInitialPasswordHash = hashPassword(initialPasswordForUsername(row.username))
+      updateCurrentAndInitialPassword.run(nextInitialPasswordHash, nextInitialPasswordHash, row.id)
     }
-  }
+  })
 }
 
 function createBootstrapDataFingerprint(db: DatabaseSync): string {
@@ -804,7 +772,7 @@ function createBootstrapDataFingerprint(db: DatabaseSync): string {
   return createHash('sha256').update(JSON.stringify(snapshot)).digest('hex')
 }
 
-function seedDefaults(db: DatabaseSync) {
+function seedDefaults(db: DatabaseSync, initialPasswordForUsername: InitialPasswordProvider) {
   const createdAt = nowIso()
 
   function ensureUser(
@@ -814,27 +782,17 @@ function seedDefaults(db: DatabaseSync) {
     name: string,
     phone: string,
     signatureImage = '',
-  ): string {
+  ): { id: string; created: boolean } {
     const existing = db.prepare(
-      `select id, signature_image as signatureImage
+      `select id
        from users
        where id = ? or username = ?
        order by case when id = ? then 0 else 1 end
        limit 1`,
-    ).get(id, username, id) as { id: string; signatureImage: string } | undefined
+    ).get(id, username, id) as { id: string } | undefined
 
     if (existing) {
-      if (
-        signatureImage &&
-        (!existing.signatureImage || isPlaceholderAccountSignature(existing.signatureImage))
-      ) {
-        db.prepare('update users set signature_image = ?, updated_at = ? where id = ?').run(
-          signatureImage,
-          createdAt,
-          existing.id,
-        )
-      }
-      return existing.id
+      return { id: existing.id, created: false }
     }
 
     const initialPasswordHash = hashPassword(initialPasswordForUsername(username))
@@ -865,117 +823,15 @@ function seedDefaults(db: DatabaseSync) {
       createdAt,
     )
 
-    return id
+    return { id, created: true }
   }
 
-  function ensureFixedSeedUser(
+  function ensureCustomer(
     id: string,
-    username: string,
-    role: UserRole,
     name: string,
-    phone: string,
-    initialPassword: string,
-  ): string {
-    const existing = db
-      .prepare(
-        `select
-           id,
-           username,
-           role,
-           name,
-           phone,
-           password_hash as passwordHash,
-           initial_password_hash as initialPasswordHash
-         from users
-         where id = ? or username = ?
-         order by case when id = ? then 0 else 1 end
-         limit 1`,
-      )
-      .get(id, username, id) as
-      | {
-          id: string
-          username: string
-          role: string
-          name: string
-          phone: string
-          passwordHash: string
-          initialPasswordHash: string | null
-        }
-      | undefined
-
-    if (existing) {
-      const initialHashUsesDesiredInitialPassword = existing.initialPasswordHash
-        ? verifyPassword(initialPassword, existing.initialPasswordHash)
-        : false
-      const passwordUsesDesiredInitialPassword = verifyPassword(initialPassword, existing.passwordHash)
-      const passwordUsesInitialPassword =
-        Boolean(existing.initialPasswordHash && existing.passwordHash === existing.initialPasswordHash) ||
-        passwordUsesDesiredInitialPassword ||
-        verifyPassword(initialPasswordForUsername(existing.username), existing.passwordHash) ||
-        usesPreviousInitialPassword(existing.passwordHash)
-      const needsVisibleRepair =
-        existing.username !== username ||
-        existing.role !== role ||
-        existing.name !== name ||
-        existing.phone !== phone
-
-      if (
-        !needsVisibleRepair &&
-        initialHashUsesDesiredInitialPassword &&
-        (passwordUsesDesiredInitialPassword || !passwordUsesInitialPassword)
-      ) {
-        return existing.id
-      }
-
-      const initialPasswordHash = hashPassword(initialPassword)
-      const nextPasswordHash = passwordUsesInitialPassword ? initialPasswordHash : existing.passwordHash
-
-      db.prepare(
-        `update users
-         set username = ?,
-             role = ?,
-             name = ?,
-             phone = ?,
-             password_hash = ?,
-             initial_password_hash = ?,
-             updated_at = ?
-         where id = ?`,
-      ).run(
-        username,
-        role,
-        name,
-        phone,
-        nextPasswordHash,
-        initialPasswordHash,
-        createdAt,
-        existing.id,
-      )
-
-      return existing.id
-    }
-
-    const timestamp = createdAt
-    const initialPasswordHash = hashPassword(initialPassword)
-
-    db.prepare(
-      `insert into users(
-         id,
-         username,
-         role,
-         name,
-         phone,
-         signature_image,
-         password_hash,
-         initial_password_hash,
-         created_at,
-         updated_at
-       ) values(?, ?, ?, ?, ?, '', ?, ?, ?, ?)`,
-    ).run(id, username, role, name, phone, initialPasswordHash, initialPasswordHash, timestamp, timestamp)
-
-    return id
-  }
-
-  function ensureCustomer(id: string, name: string, shortName: string, keyword: string): string {
+    shortName: string,
+    keyword: string,
+  ): { id: string; created: boolean } {
     const existing = db
       .prepare(
         `select id, name, short_name as shortName
@@ -989,18 +845,7 @@ function seedDefaults(db: DatabaseSync) {
       | undefined
 
     if (existing) {
-      const hasOnlySeedShortNameAsName =
-        existing.name.trim() === shortName && (!existing.shortName.trim() || existing.shortName.trim() === shortName)
-
-      if (hasOnlySeedShortNameAsName) {
-        db.prepare('update customers set name = ?, short_name = ? where id = ?').run(
-          name,
-          shortName,
-          existing.id,
-        )
-      }
-
-      return existing.id
+      return { id: existing.id, created: false }
     }
 
     db.prepare('insert into customers(id, name, short_name) values(?, ?, ?)').run(
@@ -1009,10 +854,15 @@ function seedDefaults(db: DatabaseSync) {
       shortName,
     )
 
-    return id
+    return { id, created: true }
   }
 
-  function ensureServiceCompany(id: string, name: string, shortName: string, keyword: string): string {
+  function ensureServiceCompany(
+    id: string,
+    name: string,
+    shortName: string,
+    keyword: string,
+  ): { id: string; created: boolean } {
     const existing = db
       .prepare(
         `select id from service_companies
@@ -1023,12 +873,7 @@ function seedDefaults(db: DatabaseSync) {
       .get(id, `%${keyword}%`, `%${keyword}%`, id) as { id: string } | undefined
 
     if (existing) {
-      db.prepare('update service_companies set name = ?, short_name = ? where id = ?').run(
-        name,
-        shortName,
-        existing.id,
-      )
-      return existing.id
+      return { id: existing.id, created: false }
     }
 
     db.prepare('insert into service_companies(id, name, short_name) values(?, ?, ?)').run(
@@ -1037,7 +882,7 @@ function seedDefaults(db: DatabaseSync) {
       shortName,
     )
 
-    return id
+    return { id, created: true }
   }
 
   function ensurePermission(userId: string, customerId: string) {
@@ -1047,18 +892,18 @@ function seedDefaults(db: DatabaseSync) {
     ).run(userId, customerId)
   }
 
-  ensureUser(DEFAULT_ADMIN_USER_ID, DEFAULT_ADMIN_USERNAME, 'admin', '管理员', '')
-  ensureFixedSeedUser(DEFAULT_GUEST_USER_ID, DEFAULT_GUEST_USERNAME, 'guest', '游客', '', DEFAULT_GUEST_PASSWORD)
-  const tastientCustomerId = ensureCustomer(
+  const defaultAdmin = ensureUser(DEFAULT_ADMIN_USER_ID, DEFAULT_ADMIN_USERNAME, 'admin', '管理员', '')
+  ensureUser(DEFAULT_GUEST_USER_ID, DEFAULT_GUEST_USERNAME, 'guest', '游客', '')
+  const tastientCustomer = ensureCustomer(
     'customer-tastient',
     '塔斯汀餐饮管理有限公司',
     '塔斯汀',
     '塔斯汀',
   )
-  const zhengxinCustomerId = ensureCustomer('customer-zhengxin', '正新集团', '正新', '正新')
+  const zhengxinCustomer = ensureCustomer('customer-zhengxin', '正新集团', '正新', '正新')
   const jessieSignatureImage = imageAssetDataUrl('jessie-signature.png', 'image/png', 'signature')
   const lizizhaoSignatureImage = imageAssetDataUrl('lizizhao-signature.png', 'image/png', 'signature')
-  const jessieUserId = ensureUser(
+  const jessieUser = ensureUser(
     'user-jessie',
     'jessie',
     'user',
@@ -1066,7 +911,7 @@ function seedDefaults(db: DatabaseSync) {
     '',
     jessieSignatureImage,
   )
-  const lizizhaoUserId = ensureUser(
+  const lizizhaoUser = ensureUser(
     'user-lizizhao',
     'lizizhao',
     'user',
@@ -1075,24 +920,30 @@ function seedDefaults(db: DatabaseSync) {
     lizizhaoSignatureImage,
   )
 
-  ensurePermission(jessieUserId, tastientCustomerId)
-  ensurePermission(lizizhaoUserId, zhengxinCustomerId)
-  ensurePermission(DEFAULT_ADMIN_USER_ID, tastientCustomerId)
-  ensurePermission(DEFAULT_ADMIN_USER_ID, zhengxinCustomerId)
+  if (jessieUser.created) {
+    ensurePermission(jessieUser.id, tastientCustomer.id)
+  }
+  if (lizizhaoUser.created) {
+    ensurePermission(lizizhaoUser.id, zhengxinCustomer.id)
+  }
+  if (defaultAdmin.created) {
+    ensurePermission(defaultAdmin.id, tastientCustomer.id)
+    ensurePermission(defaultAdmin.id, zhengxinCustomer.id)
+  }
 
-  const givernyServiceCompanyId = ensureServiceCompany(
+  const givernyServiceCompany = ensureServiceCompany(
     'service-giverny',
     '吉维尼（上海）实业发展有限公司',
     '吉维尼',
     '吉维尼',
   )
-  const nanjingHengweiServiceCompanyId = ensureServiceCompany(
+  const nanjingHengweiServiceCompany = ensureServiceCompany(
     'service-nanjing-hengwei',
     '南京恒伟供应链管理有限公司',
     '南京恒伟',
     '南京恒伟',
   )
-  const hengweiShichuangServiceCompanyId = ensureServiceCompany(
+  const hengweiShichuangServiceCompany = ensureServiceCompany(
     'service-hengwei-shichuang',
     '恒伟实创（上海）食品科技有限公司',
     '恒伟实创',
@@ -1105,12 +956,20 @@ function seedDefaults(db: DatabaseSync) {
          delivery_service_company_id = ?
      where id = ?`,
   )
-  updateCustomerServiceCompanyDefaults.run(givernyServiceCompanyId, givernyServiceCompanyId, tastientCustomerId)
-  updateCustomerServiceCompanyDefaults.run(
-    nanjingHengweiServiceCompanyId,
-    hengweiShichuangServiceCompanyId,
-    zhengxinCustomerId,
-  )
+  if (tastientCustomer.created) {
+    updateCustomerServiceCompanyDefaults.run(
+      givernyServiceCompany.id,
+      givernyServiceCompany.id,
+      tastientCustomer.id,
+    )
+  }
+  if (zhengxinCustomer.created) {
+    updateCustomerServiceCompanyDefaults.run(
+      nanjingHengweiServiceCompany.id,
+      hengweiShichuangServiceCompany.id,
+      zhengxinCustomer.id,
+    )
+  }
 
   const upstreamCompanyCount = db.prepare('select count(*) as count from upstream_companies').get() as { count: number }
   if (Number(upstreamCompanyCount.count) === 0) {
@@ -1164,33 +1023,16 @@ function seedDefaults(db: DatabaseSync) {
     })
   }
 
-  const oldShippingWarehouseNames = new Set(['广州仓', '重庆仓', '上海仓', '武汉仓', '青岛仓', '天津仓'])
-  const updateDefaultWarehouse = db.prepare(
-    `update warehouses
-     set warehouse_name = ?,
-         receiver_name = ?,
-         receiver_phone = ?,
-         receiver_address = ?
-     where id = ? and warehouse_name = ?`,
-  )
-
-  DEFAULT_WAREHOUSES.forEach(([destinationName, receiverName, receiverPhone, receiverAddress]) => {
-    oldShippingWarehouseNames.forEach((oldName) => {
-      updateDefaultWarehouse.run(
-        destinationName,
-        receiverName,
-        receiverPhone,
-        receiverAddress,
-        `warehouse-${destinationName}`,
-        oldName,
-      )
-    })
-  })
-
   function ensureSigningPreset(id: string, kind: SigningPresetKind, name: string) {
     const existing = db
-      .prepare("select id from signing_presets where kind = ? and user_id = '' order by is_default desc, name asc limit 1")
-      .get(kind) as { id: string } | undefined
+      .prepare(
+        `select id
+         from signing_presets
+         where id = ? or (kind = ? and user_id = '')
+         order by case when id = ? then 0 else 1 end, is_default desc, name asc
+         limit 1`,
+      )
+      .get(id, kind, id) as { id: string } | undefined
 
     if (existing) {
       return
@@ -1211,50 +1053,15 @@ function seedDefaults(db: DatabaseSync) {
   ) {
     const existing = db
       .prepare(
-        `select
-           id,
-           kind,
-           name,
-           image_data as imageData,
-           user_id as userId,
-           service_company_id as serviceCompanyId
+        `select id
          from signing_presets
          where id = ? or (kind = ? and name = ? and user_id = '')
          order by case when id = ? then 0 else 1 end
          limit 1`,
       )
-      .get(id, kind, name, id) as
-      | {
-          id: string
-          kind: string
-          name: string
-          imageData: string
-          userId: string
-          serviceCompanyId: string
-        }
-      | undefined
+      .get(id, kind, name, id) as { id: string } | undefined
 
     if (existing) {
-      if (
-        existing.kind === kind &&
-        existing.name === name &&
-        existing.imageData === imageData &&
-        existing.userId === '' &&
-        existing.serviceCompanyId === serviceCompanyId
-      ) {
-        return
-      }
-
-      db.prepare(
-        `update signing_presets
-         set kind = ?,
-             name = ?,
-             image_data = ?,
-             user_id = '',
-             service_company_id = ?,
-             updated_at = ?
-         where id = ?`,
-      ).run(kind, name, imageData, serviceCompanyId, createdAt, existing.id)
       return
     }
 
@@ -1271,23 +1078,15 @@ function seedDefaults(db: DatabaseSync) {
 
     const existing = db
       .prepare(
-        `select id, image_data as imageData
+        `select id
          from signing_presets
-         where kind = 'signature' and user_id = ?
-         order by is_default desc, name asc
+         where id = ? or (kind = 'signature' and user_id = ?)
+         order by case when id = ? then 0 else 1 end, is_default desc, name asc
          limit 1`,
       )
-      .get(userId) as { id: string; imageData: string } | undefined
+      .get(id, userId, id) as { id: string } | undefined
 
     if (existing) {
-      if (!existing.imageData || isPlaceholderAccountSignature(existing.imageData)) {
-        db.prepare(
-          `update signing_presets
-           set image_data = ?,
-               updated_at = ?
-           where id = ?`,
-        ).run(imageData, createdAt, existing.id)
-      }
       return
     }
 
@@ -1299,21 +1098,14 @@ function seedDefaults(db: DatabaseSync) {
 
   ensureSigningPreset('signing-preset-default-signature', 'signature', '默认签名')
   ensureSigningPreset('signing-preset-default-stamp', 'stamp', '默认图章')
-  db.prepare(
-    `update signing_presets
-     set image_data = ?,
-         updated_at = ?
-     where id = 'signing-preset-default-stamp'
-       and image_data like '%TRADA%'`,
-  ).run(createDefaultSigningImage('stamp'), createdAt)
-  ensureUserSignaturePreset('signing-preset-user-jessie-signature', jessieUserId, 'Jessie签名', jessieSignatureImage)
-  ensureUserSignaturePreset('signing-preset-user-lizizhao-signature', lizizhaoUserId, '李子钊签名', lizizhaoSignatureImage)
+  ensureUserSignaturePreset('signing-preset-user-jessie-signature', jessieUser.id, 'Jessie签名', jessieSignatureImage)
+  ensureUserSignaturePreset('signing-preset-user-lizizhao-signature', lizizhaoUser.id, '李子钊签名', lizizhaoSignatureImage)
   ensureLinkedSigningPreset(
     'signing-preset-giverny-business-stamp',
     'stamp',
     '吉维尼业务章',
     imageAssetDataUrl('giverny-business-stamp.png', 'image/png'),
-    givernyServiceCompanyId,
+    givernyServiceCompany.id,
   )
 }
 
@@ -1480,10 +1272,18 @@ function isServiceCompanyVisibleForAccess(
     access.allowedServiceCompanyIds.has(serviceCompanyId)
 }
 
-export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repository {
+export function createRepository({
+  sqlitePath,
+  initialPasswordProvider,
+  initialPasswordEntropyProvider,
+}: CreateRepositoryOptions): Repository {
+  const initialPasswordForUsername = createLifecycleInitialPasswordProvider(
+    initialPasswordProvider,
+    initialPasswordEntropyProvider,
+  )
   const db = new DatabaseSync(sqlitePath)
-  ensureSchema(db)
-  seedDefaults(db)
+  ensureSchema(db, initialPasswordForUsername)
+  seedDefaults(db, initialPasswordForUsername)
   let dataVersion = readDataVersion()
   let bootstrapFingerprint = readMetadata(BOOTSTRAP_FINGERPRINT_METADATA_KEY)
   refreshBootstrapFingerprint()
@@ -2924,8 +2724,7 @@ export function createRepository({ sqlitePath }: CreateRepositoryOptions): Repos
       const currentPasswordUsesInitialPassword = passwordState
         ? Boolean(
             (passwordState.initialPasswordHash && passwordState.passwordHash === passwordState.initialPasswordHash) ||
-            verifyPassword(initialPasswordForUsername(existing.username), passwordState.passwordHash) ||
-            usesPreviousInitialPassword(passwordState.passwordHash),
+            usesLegacyWeakInitialPassword(passwordState.passwordHash, [existing.username]),
           )
         : false
       const signatureImage =

@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
@@ -74,7 +74,6 @@ describe('Control system usage', () => {
 
   it('keeps shared utility components on shared control primitives', () => {
     const scannedFiles = [
-      path.join(sourceRoot, 'components/ConfirmDialog.tsx'),
       path.join(sourceRoot, 'components/DrillDrawer.tsx'),
       path.join(sourceRoot, 'components/TableSystem.tsx'),
     ]
@@ -84,5 +83,25 @@ describe('Control system usage', () => {
     ]
 
     expect(violations).toEqual([])
+  })
+
+  it('uses shared confirmation and state primitives without native confirm fallbacks', () => {
+    const localUiWrappers = [
+      path.join(sourceRoot, 'components/ConfirmDialog.tsx'),
+      path.join(sourceRoot, 'hooks/useConfirmDialog.tsx'),
+      path.join(sourceRoot, 'components/states'),
+    ].filter(existsSync).map((filePath) => path.relative(sourceRoot, filePath))
+    const nativeConfirmCalls = sourceFiles(sourceRoot).flatMap((filePath) => {
+      const source = readFileSync(filePath, 'utf8')
+      return source.includes('window.confirm(') ? [path.relative(sourceRoot, filePath)] : []
+    })
+    const localStateImports = sourceFiles(sourceRoot).flatMap((filePath) => {
+      const source = readFileSync(filePath, 'utf8')
+      return source.includes('components/states') ? [path.relative(sourceRoot, filePath)] : []
+    })
+
+    expect(localUiWrappers).toEqual([])
+    expect(nativeConfirmCalls).toEqual([])
+    expect(localStateImports).toEqual([])
   })
 })

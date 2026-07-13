@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
 import { createHmac } from 'node:crypto'
 import request from 'supertest'
 import { describe, expect, it, vi } from 'vitest'
@@ -30,7 +31,7 @@ describe('auth', () => {
 
     const login = await agent
       .post('/api/auth/login')
-      .send({ username: 'admin', password: 'Admin123!' })
+      .send({ username: 'admin', password: TEST_ONLY_PASSWORDS.admin })
       .expect(200)
 
     expect(login.body.user.role).toBe('admin')
@@ -45,15 +46,15 @@ describe('auth', () => {
 
     await request(app)
       .post('/api/auth/login')
-      .send({ username: 'junyu', password: 'hwscjunyu123321@#' })
+      .send({ username: 'junyu', password: TEST_ONLY_PASSWORDS.compatibleUser })
       .expect(200)
     await request(app)
       .post('/api/auth/login')
-      .send({ username: 'jessie', password: 'hwscjessie123321@#' })
+      .send({ username: 'jessie', password: TEST_ONLY_PASSWORDS.compatibleUser })
       .expect(200)
     await request(app)
       .post('/api/auth/login')
-      .send({ username: 'lizizhao', password: 'hwsclizizhao123321@#' })
+      .send({ username: 'lizizhao', password: TEST_ONLY_PASSWORDS.compatibleUser })
       .expect(200)
   })
 
@@ -62,7 +63,7 @@ describe('auth', () => {
     const app = createApp({ authBridgeSecret: 'test-bridge-secret', pool, useMemorySession: true })
     const agent = request.agent(app)
 
-    await agent.post('/api/auth/login').send({ username: 'junyu', password: 'hwscjunyu123321@#' }).expect(200)
+    await agent.post('/api/auth/login').send({ username: 'junyu', password: TEST_ONLY_PASSWORDS.compatibleUser }).expect(200)
 
     const switchToken = await agent.get('/api/auth/switch-token?target=formdesk').expect(200)
     expect(decodeAuthBridgePayload(switchToken.body.token)).toMatchObject({
@@ -138,7 +139,7 @@ describe('auth', () => {
     await request(app)
       .post('/api/auth/login')
       .set('Cookie', 'passauth_session=existing-platform-session')
-      .send({ username: 'admin', password: 'Admin123!' })
+      .send({ username: 'admin', password: TEST_ONLY_PASSWORDS.admin })
       .expect(200)
   })
 
@@ -157,7 +158,7 @@ describe('auth', () => {
     await request(app)
       .post('/api/auth/login')
       .set('Cookie', 'passauth_session=stale-platform-session')
-      .send({ username: 'admin', password: 'Admin123!' })
+      .send({ username: 'admin', password: TEST_ONLY_PASSWORDS.admin })
       .expect(200)
   })
 
@@ -176,7 +177,7 @@ describe('auth', () => {
 
     const response = await request(app).get('/api/me').set('Cookie', 'passauth_test=denied-session').expect(403)
 
-    expect(response.body.message).toBe('Stoka access is not enabled')
+    expect(response.body.message).toBe('当前账号无权访问该模块')
   })
 
   it('bridge platform auth mode denies a PassAuth session without a linked local Stoka profile', async () => {
@@ -212,6 +213,93 @@ describe('auth', () => {
     })
 
     await request(app).get('/api/me').set('Cookie', 'passauth_test=denied-session').expect(403)
+  })
+
+  it('required platform auth mode allows idempotent local logout after the PassAuth cookie is gone', async () => {
+    const pool = await createTestPool(true)
+    const app = createApp({
+      pool,
+      useMemorySession: true,
+      platformAuthMode: 'required',
+      platformSessionCookieName: 'passauth_test',
+    })
+
+    const response = await request(app)
+      .post('/api/auth/logout')
+      .set('Cookie', 'stoka_session=stale-local-session')
+      .send({})
+      .expect(200)
+
+    expect(response.body).toEqual({ ok: true })
+    expect(String(response.headers['set-cookie'])).toContain('stoka_session=;')
+  })
+
+  it('required platform auth mode reports untyped PassAuth verifier failures as a sanitized bad gateway', async () => {
+    const pool = await createTestPool(true)
+    const app = createApp({
+      pool,
+      useMemorySession: true,
+      platformAuthMode: 'required',
+      platformSessionCookieName: 'passauth_test',
+      verifyPlatformAccess: async () => {
+        throw new Error('credential=secret leaked by module')
+      },
+    })
+
+    const response = await request(app)
+      .get('/api/me')
+      .set('Cookie', 'passauth_test=upstream-failure')
+      .expect(502)
+
+    expect(response.body.message).toBe('PassAuth 模块访问校验失败')
+    expect(JSON.stringify(response.body)).not.toContain('credential=secret')
+  })
+
+  it.each([
+    [401, '请先登录 PassAuth'],
+    [403, '当前账号无权访问该模块'],
+    [502, 'PassAuth 模块访问校验失败'],
+    [504, 'PassAuth 模块访问校验超时'],
+  ])('required platform auth mode preserves explicit upstream status %s with safe copy', async (status, expectedMessage) => {
+    const pool = await createTestPool(true)
+    const app = createApp({
+      pool,
+      useMemorySession: true,
+      platformAuthMode: 'required',
+      platformSessionCookieName: 'passauth_test',
+      verifyPlatformAccess: async () => {
+        throw Object.assign(new Error('credential=secret leaked by module'), { status })
+      },
+    })
+
+    const response = await request(app)
+      .get('/api/me')
+      .set('Cookie', 'passauth_test=upstream-failure')
+      .expect(status)
+
+    expect(response.body.message).toBe(expectedMessage)
+    expect(JSON.stringify(response.body)).not.toContain('credential=secret')
+  })
+
+  it('required platform auth mode maps a bare timeout to 504 with sanitized copy', async () => {
+    const pool = await createTestPool(true)
+    const app = createApp({
+      pool,
+      useMemorySession: true,
+      platformAuthMode: 'required',
+      platformSessionCookieName: 'passauth_test',
+      verifyPlatformAccess: async () => {
+        throw Object.assign(new Error('credential=secret leaked by timed out verifier'), { name: 'TimeoutError' })
+      },
+    })
+
+    const response = await request(app)
+      .get('/api/me')
+      .set('Cookie', 'passauth_test=upstream-timeout')
+      .expect(504)
+
+    expect(response.body.message).toBe('PassAuth 模块访问校验超时')
+    expect(JSON.stringify(response.body)).not.toContain('credential=secret')
   })
 
   it('recovers browser document navigation to protected Stoka APIs through login', async () => {
@@ -395,7 +483,7 @@ describe('auth', () => {
     const app = createApp({ authBridgeSecret: 'test-bridge-secret', pool, useMemorySession: true })
     const agent = request.agent(app)
 
-    await agent.post('/api/auth/login').send({ username: 'junyu', password: 'hwscjunyu123321@#' }).expect(200)
+    await agent.post('/api/auth/login').send({ username: 'junyu', password: TEST_ONLY_PASSWORDS.compatibleUser }).expect(200)
     await agent.get('/api/auth/switch-token?target=stoka').expect(400)
   })
 
@@ -430,7 +518,7 @@ describe('auth', () => {
        from users where username = 'admin'`,
     )
     const agent = request.agent(app)
-    await agent.post('/api/auth/login').send({ username: 'planner', password: 'Admin123!' }).expect(200)
+    await agent.post('/api/auth/login').send({ username: 'planner', password: TEST_ONLY_PASSWORDS.admin }).expect(200)
     await agent.get('/api/backups').expect(403)
   })
 })

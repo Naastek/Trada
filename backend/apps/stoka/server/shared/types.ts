@@ -19,7 +19,7 @@ export type Queryable = {
   ): Promise<QueryResult<T>>
 }
 
-export type TransactionClient = Queryable & { release: () => void }
+export type TransactionClient = Queryable & { release: (error?: unknown) => void }
 
 export type TransactionCapable = Queryable & {
   connect: () => Promise<TransactionClient>
@@ -33,6 +33,11 @@ export type CurrentUser = {
   roleLabel?: string
   isPlatformAdmin?: boolean
   permissionDebug?: PermissionDebugContext
+}
+
+export type PlatformAuthRequestContext = {
+  accountId: string
+  sessionFingerprint: string
 }
 
 export type AppContext = {

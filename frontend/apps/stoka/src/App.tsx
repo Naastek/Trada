@@ -3,7 +3,13 @@ import { LogOut } from 'lucide-react'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { User, ThemeMode } from './types'
 import { navGroups, defaultActiveViewForUser, APP_SWITCH_OPTIONS, canAccessNavItem, canAccessView, hasStokaPermission, readStoredActiveView, writeStoredActiveView, readStoredTheme, writeStoredTheme } from './navigation'
-import { requestErrorStatus, requestErrorMessage, requestJson, revokePassAuthSession } from './api/client'
+import {
+  requestErrorStatus,
+  requestErrorMessage,
+  requestJson,
+  RESTORE_REAUTH_REQUIRED_EVENT,
+  revokePassAuthSession,
+} from './api/client'
 import { useAppData } from './hooks/useAppData'
 import { useSessionGuard } from './hooks/useSessionGuard'
 import { useViewState } from './hooks/useViewState'
@@ -13,7 +19,7 @@ import { STOKA_TOAST_EVENT, type ToastEventDetail } from './components/toastEven
 import { useToast } from './hooks/useToast'
 import { PlanModelSelector } from './components/PlanModelSelector'
 import { ContentRefreshTransition } from './components/ContentRefreshTransition'
-import { Page, SegmentedControl } from './components/Primitives'
+import { Button, Page, SegmentedControl } from './components/Primitives'
 import { IconButton } from '@trada/ui/controls'
 import { SessionExpiredDialog } from '@trada/ui/authScreens'
 import { AppShell, PermissionDebugFloatingNotice as PermissionDebugNotice } from '@trada/ui/shell'
@@ -116,6 +122,49 @@ function removePassAuthDebugQuery() {
   window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`)
 }
 
+type StoredRestoreReloginMarker = {
+  version: 2
+}
+
+function restoreReloginStorageKey(userId: string) {
+  return `stoka:restore-relogin-required:${userId}`
+}
+
+function readStoredRestoreReloginMarker(userId: string): StoredRestoreReloginMarker | null {
+  try {
+    const raw = window.localStorage.getItem(restoreReloginStorageKey(userId))
+    if (!raw) return null
+    const value = JSON.parse(raw) as Record<string, unknown>
+    if (value.version === 2) return { version: 2 }
+    if (
+      value.version === 1 &&
+      typeof value.passAuthRevoked === 'boolean' &&
+      typeof value.localRevoked === 'boolean'
+    ) return { version: 2 }
+    return null
+  } catch {
+    return null
+  }
+}
+
+function writeStoredRestoreReloginMarker(userId: string) {
+  try {
+    window.localStorage.setItem(restoreReloginStorageKey(userId), JSON.stringify({
+      version: 2,
+    } satisfies StoredRestoreReloginMarker))
+  } catch {
+    // The in-memory hard gate remains authoritative if browser storage is unavailable.
+  }
+}
+
+function clearStoredRestoreReloginMarker(userId: string) {
+  try {
+    window.localStorage.removeItem(restoreReloginStorageKey(userId))
+  } catch {
+    // A stale marker is safer than unlocking a restored workspace early.
+  }
+}
+
 function PageLoadingFallback({ children = '读取页面中' }: { children?: string }) {
   return (
     <main className="loading-screen page-loading-fallback trada-route-loading" aria-live="polite">
@@ -193,12 +242,21 @@ function StokaWorkspace({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [theme, setTheme] = useState<ThemeMode>(() => readStoredTheme(user))
   const [permissionDebugExiting, setPermissionDebugExiting] = useState(false)
+  const [initialRestoreReloginMarker] = useState(() => readStoredRestoreReloginMarker(user.id))
   const [loggingOut, setLoggingOut] = useState(false)
+  const [logoutError, setLogoutError] = useState('')
+  const [restoreReloginRequired, setRestoreReloginRequired] = useState(Boolean(initialRestoreReloginMarker))
+  const [restoreReloginError, setRestoreReloginError] = useState(
+    initialRestoreReloginMarker ? '检测到恢复后的安全退出尚未完成，请继续退出并重新登录。' : '',
+  )
+  const logoutProgressRef = useRef({ passAuthRevoked: false, localRevoked: false })
+  const logoutInFlightRef = useRef(false)
+  const restoreHardGateStartedRef = useRef(Boolean(initialRestoreReloginMarker))
   const [sidebarNavScrolling, setSidebarNavScrolling] = useState(false)
   const sidebarNavScrollTimerRef = useRef<number | null>(null)
-  const { data, loading, loadError, reload } = useAppData({ user, activeView })
+  const { data, loading, loadError, reload } = useAppData({ user })
   const { toasts, pushToast } = useToast()
-  const sessionExpired = useSessionGuard(!loggingOut)
+  const sessionExpired = useSessionGuard(!loggingOut && !restoreReloginRequired)
   const visibleNavGroups = useMemo(
     () =>
       navGroups
@@ -276,14 +334,79 @@ function StokaWorkspace({
     }, 700)
   }, [])
 
-  async function logout() {
+  const completeOrderedLogout = useCallback(async (context: 'normal' | 'restore') => {
+    if (logoutInFlightRef.current) return
+    logoutInFlightRef.current = true
     setLoggingOut(true)
-    await Promise.allSettled([
-      requestJson('/api/auth/logout', { method: 'POST', body: JSON.stringify({}) }),
-      revokePassAuthSession(),
-    ])
-    onLogout()
+    if (context === 'restore') {
+      setRestoreReloginError('')
+    } else {
+      setLogoutError('')
+    }
+    try {
+      if (!logoutProgressRef.current.passAuthRevoked) {
+        try {
+          await revokePassAuthSession()
+          logoutProgressRef.current.passAuthRevoked = true
+        } catch (error) {
+          const detail = requestErrorMessage(error, 'PassAuth 会话撤销请求失败')
+          if (context === 'restore') {
+            setRestoreReloginError(`恢复已完成，必须重新登录。PassAuth 退出失败：${detail}。请重试安全退出。`)
+          } else {
+            setLogoutError(`PassAuth 退出失败：${detail}。Stoka 工作区仍保留，请重试。`)
+          }
+          return
+        }
+      }
+
+      if (!logoutProgressRef.current.localRevoked) {
+        try {
+          await requestJson('/api/auth/logout', { method: 'POST', body: JSON.stringify({}) })
+          logoutProgressRef.current.localRevoked = true
+        } catch (error) {
+          const detail = requestErrorMessage(error, 'Stoka 会话撤销请求失败')
+          if (context === 'restore') {
+            setRestoreReloginError(`恢复已完成且 PassAuth 已退出，但 Stoka 退出失败：${detail}。请重试完成退出。`)
+          } else {
+            setLogoutError(`PassAuth 已退出，但 Stoka 退出失败：${detail}。当前 Stoka 会话仍可能有效，请重试完成退出。`)
+          }
+          return
+        }
+      }
+
+      if (logoutProgressRef.current.localRevoked) {
+        if (context === 'restore') {
+          clearStoredRestoreReloginMarker(user.id)
+        }
+        onLogout()
+      }
+    } finally {
+      logoutInFlightRef.current = false
+      setLoggingOut(false)
+    }
+  }, [onLogout, user.id])
+
+  async function logout() {
+    await completeOrderedLogout('normal')
   }
+
+  const requireReloginAfterRestore = useCallback(async () => {
+    if (restoreHardGateStartedRef.current) return
+    restoreHardGateStartedRef.current = true
+    writeStoredRestoreReloginMarker(user.id)
+    setRestoreReloginRequired(true)
+    setRestoreReloginError('')
+    logoutProgressRef.current = { passAuthRevoked: false, localRevoked: false }
+    await completeOrderedLogout('restore')
+  }, [completeOrderedLogout, user.id])
+
+  useEffect(() => {
+    const handleRestoreReauthRequired = () => {
+      void requireReloginAfterRestore()
+    }
+    window.addEventListener(RESTORE_REAUTH_REQUIRED_EVENT, handleRestoreReauthRequired)
+    return () => window.removeEventListener(RESTORE_REAUTH_REQUIRED_EVENT, handleRestoreReauthRequired)
+  }, [requireReloginAfterRestore])
 
   async function exitPermissionDebug() {
     setPermissionDebugExiting(true)
@@ -470,6 +593,7 @@ function StokaWorkspace({
             onSidebarCollapsedChange={setSidebarCollapsed}
             canManageBackups={hasStokaPermission(user, 'system.backups.manage')}
             canManageParameters={hasStokaPermission(user, 'system.parameters.manage')}
+            onRestoreCompleted={requireReloginAfterRestore}
           />
         )
       case 'demands':
@@ -502,10 +626,32 @@ function StokaWorkspace({
       case 'customer_workbench':
         return <CustomerWorkbenchPage data={data} reload={reload} />
       case 'logs':
-        return <LogsPage data={data} />
+        return <LogsPage />
       default:
         return renderSupplyWorkbenchView()
     }
+  }
+
+  if (restoreReloginRequired) {
+    return (
+      <main className="login-shell restore-relogin-gate">
+        <section className="login-panel" aria-labelledby="restore-relogin-title">
+          <div>
+            <p className="eyebrow">库存调度维护</p>
+            <h1 id="restore-relogin-title">恢复已完成，请重新登录</h1>
+          </div>
+          <p className="summary-copy">业务数据已经恢复。为避免继续使用恢复前的会话状态，当前工作区已锁定。</p>
+          {restoreReloginError ? (
+            <p className="inline-error" role="alert">{restoreReloginError}</p>
+          ) : (
+            <p role="status">{loggingOut ? '正在安全退出...' : '请完成安全退出后重新登录。'}</p>
+          )}
+          <Button disabled={loggingOut} onClick={() => void completeOrderedLogout('restore')} variant="primary">
+            {loggingOut ? '正在退出...' : '重试退出并重新登录'}
+          </Button>
+        </section>
+      </main>
+    )
   }
 
   return (
@@ -552,7 +698,7 @@ function StokaWorkspace({
             <strong>{user.displayName}</strong>
             <span>{user.roleLabel?.trim() || stokaRoleLabel(user.role)}</span>
           </div>
-          <IconButton icon={<LogOut size={16} />} label="退出" light={false} onClick={() => void logout()} />
+          <IconButton disabled={loggingOut} icon={<LogOut size={16} />} label="退出" light={false} onClick={() => void logout()} />
         </>
       }
       mobile={{
@@ -570,7 +716,6 @@ function StokaWorkspace({
                     key={`${group.label}-${item.id}`}
                     className={activeNavView === item.id ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
                     onClick={() => openViewFromNav(item.id)}
-                    role="menuitem"
                     type="button"
                   >
                     <Icon aria-hidden="true" size={16} />
@@ -587,7 +732,6 @@ function StokaWorkspace({
                 href={option.href}
                 key={option.label}
                 onClick={option.current ? (event) => event.preventDefault() : undefined}
-                role="menuitem"
               >
                 <span>{option.label}</span>
                 <strong>{option.description}</strong>
@@ -595,8 +739,8 @@ function StokaWorkspace({
             ))}
             <button
               className="mobile-menu__item mobile-menu__item--logout"
+              disabled={loggingOut}
               onClick={() => void logout()}
-              role="menuitem"
               type="button"
             >
               <LogOut aria-hidden="true" size={16} />
@@ -608,6 +752,13 @@ function StokaWorkspace({
       overlay={
         <>
           <ToastContainer toasts={toasts} />
+          {logoutError && !sessionExpired ? (
+            <ErrorState
+              className="logout-error-banner"
+              message={logoutError}
+              action={<Button onClick={() => void logout()}>重试退出</Button>}
+            />
+          ) : null}
           <SessionExpiredDialog
             open={sessionExpired}
             loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.stoka}`}

@@ -4,6 +4,8 @@ import test from 'node:test'
 
 const packageJson = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
 const source = readFileSync(new URL('../src/form.tsx', import.meta.url), 'utf8')
+const foundationCss = readFileSync(new URL('../src/styles/foundation.css', import.meta.url), 'utf8')
+const componentCss = readFileSync(new URL('../src/styles/components.css', import.meta.url), 'utf8')
 
 test('@trada/ui/form is exported and exposes the shared primitive set', () => {
   assert.deepEqual(packageJson.exports?.['./form'], {
@@ -77,9 +79,33 @@ test('DateInput measures its popover before paint to avoid visible position jump
 test('FileInput hides native browser chrome behind the shared app control', () => {
   const block = source.slice(source.indexOf('export function FileInput'), source.indexOf('type FormGridVariant'))
   assert.match(block, /type="file"/)
-  assert.match(block, /className="sr-only"/)
+  assert.match(block, /className="sr-only file-input-native"/)
   assert.match(block, /file-input-control/)
   assert.match(block, /onFileSelect\(event\.target\.files\?\.\[0\] \?\? null\)/)
+
+  const hiddenRule = foundationCss.match(/\.file-input-native\s*\{(?<body>[\s\S]*?)\}/)?.groups?.body ?? ''
+  assert.notEqual(hiddenRule, '', 'FileInput must own a robust native-input hiding rule')
+  for (const declaration of [
+    ['position', 'absolute'],
+    ['width', '1px'],
+    ['height', '1px'],
+    ['min-width', '0'],
+    ['min-height', '0'],
+    ['margin', '-1px'],
+    ['padding', '0'],
+    ['overflow', 'hidden'],
+    ['clip-path', 'inset\\(50%\\)'],
+    ['white-space', 'nowrap'],
+    ['border', '0'],
+  ]) {
+    const [property, value] = declaration
+    assert.match(
+      hiddenRule,
+      new RegExp(`(?:^|\\n)\\s*${property}\\s*:\\s*${value}\\s*!important\\s*;`),
+      `${property} must resist later .field input rules`,
+    )
+  }
+  assert.doesNotMatch(hiddenRule, /display\s*:\s*none|visibility\s*:\s*hidden/)
 })
 
 test('TextAreaField is a native textarea with blur-commit + readOnly support', () => {
@@ -87,4 +113,20 @@ test('TextAreaField is a native textarea with blur-commit + readOnly support', (
   assert.match(block, /<textarea/)
   assert.match(block, /onBlur=\{onBlur\}/)
   assert.match(block, /readOnly=\{readOnly\}/)
+})
+
+test('logout errors stay below hard dialogs and every app suppresses them after session expiry', () => {
+  const bannerRule = componentCss.match(/\.logout-error-banner\s*\{(?<body>[\s\S]*?)\}/)?.groups?.body ?? ''
+  assert.notEqual(bannerRule, '', 'shared logout error banner rule must exist')
+  assert.doesNotMatch(bannerRule, /z-index\s*:\s*var\(--trada-z-popover\)/)
+  assert.match(bannerRule, /z-index\s*:\s*calc\(var\(--trada-z-modal\) - 1\)/)
+
+  for (const app of ['formdesk', 'platform', 'seal', 'stoka', 'fapiaorule']) {
+    const appSource = readFileSync(new URL(`../../../apps/${app}/src/App.tsx`, import.meta.url), 'utf8')
+    assert.match(
+      appSource,
+      /\{logoutError && !sessionExpired \? \(/,
+      `${app} must hide its retry banner while the session-expired hard gate is open`,
+    )
+  }
 })

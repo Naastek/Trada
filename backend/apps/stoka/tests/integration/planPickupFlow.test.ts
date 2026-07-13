@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
 import ExcelJS from 'exceljs'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
@@ -6,7 +7,7 @@ import { createSeededTestApp } from '../fixtures/testApp'
 
 async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
   const agent = request.agent(app)
-  await agent.post('/api/auth/login').send({ username: 'admin', password: 'Admin123!' }).expect(200)
+  await agent.post('/api/auth/login').send({ username: 'admin', password: TEST_ONLY_PASSWORDS.admin }).expect(200)
   return agent
 }
 
@@ -21,6 +22,166 @@ async function splitTemplateWorkbook(): Promise<Buffer> {
 }
 
 describe('customer plan and customer order flow', () => {
+  it('uses exact 12kg box weight for plans, JSON orders, and explicit box-count consistency', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    await pool.query(
+      `insert into products
+        (id, product_code, product_name, product_family, specification, box_weight_kg, box_conversion_rate)
+       values ('SKU-12KG-EXACT', 'SKU-12KG-EXACT', '十二公斤产品', '精确箱重系列', '12kg/箱', 12.000, 83.333)`,
+    )
+    await pool.query(
+      `insert into product_customer_bindings (id, product_id, customer_id)
+       values ('PCB-12KG-EXACT', 'SKU-12KG-EXACT', 'CUST-001')`,
+    )
+
+    const plan = await agent.post('/api/customer-plans').send({
+      id: 'PLAN-12KG-EXACT', customerId: 'CUST-001', productId: 'SKU-12KG-EXACT',
+      planStartDate: '2026-06-20', planEndDate: '2026-06-20', totalQtyTon: '0.012', planningBufferPct: '100.00',
+      splits: [{ warehouseId: 'WH-001', splitQtyTon: '0.012' }],
+    }).expect(201)
+    expect(plan.body.row).toMatchObject({ totalQtyTon: '0.012', totalBoxQty: 1 })
+    expect(plan.body.row.splits[0]).toMatchObject({ splitQtyTon: '0.012', splitBoxQty: 1 })
+
+    const order = await agent.post('/api/customer-orders').send({
+      id: 'ORDER-12KG-EXACT', customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-12KG-EXACT',
+      outboundDate: '2026-06-20', qtyTon: '0.012',
+    }).expect(201)
+    expect(order.body.row).toMatchObject({ qtyTon: '0.012', boxQty: 1 })
+
+    const explicit = await agent.post('/api/customer-orders').send({
+      id: 'ORDER-12KG-BOX', customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-12KG-EXACT',
+      outboundDate: '2026-06-21', boxQty: 1,
+    }).expect(201)
+    expect(explicit.body.row).toMatchObject({ qtyTon: '0.012', boxQty: 1 })
+
+    await agent.post('/api/customer-orders').send({
+      id: 'ORDER-12KG-MISMATCH', customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-12KG-EXACT',
+      outboundDate: '2026-06-22', qtyTon: '0.024', boxQty: 1,
+    }).expect(400, { message: '订单吨数与箱数不一致' })
+  })
+
+  it('uses box-authoritative aggregate rounding for non-integer kg plans and ton-only orders', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    await pool.query(
+      `insert into products
+        (id, product_code, product_name, product_family, specification, box_weight_kg, box_conversion_rate)
+       values ('SKU-16-5KG-PLAN', 'SKU-16-5KG-PLAN', '十六点五公斤计划产品', '精确箱重系列', '16.5kg/箱', 16.500, 60.606)`,
+    )
+    await pool.query(
+      `insert into product_customer_bindings (id, product_id, customer_id)
+       values ('PCB-16-5KG-PLAN', 'SKU-16-5KG-PLAN', 'CUST-001')`,
+    )
+
+    const plan = await agent.post('/api/customer-plans').send({
+      id: 'PLAN-16-5KG-ROUNDING', customerId: 'CUST-001', productId: 'SKU-16-5KG-PLAN',
+      planStartDate: '2026-06-20', planEndDate: '2026-06-20', totalQtyTon: '0.033', totalBoxQty: 2,
+      planningBufferPct: '100.00',
+      splits: [
+        { warehouseId: 'WH-001', splitQtyTon: '0.017', splitBoxQty: 1 },
+        { warehouseId: 'WH-003', splitQtyTon: '0.016', splitBoxQty: 1 },
+      ],
+    }).expect(201)
+    expect(plan.body.row).toMatchObject({ totalQtyTon: '0.033', totalBoxQty: 2, totalBufferedQtyTon: '0.033' })
+    expect(plan.body.row.splits).toEqual(expect.arrayContaining([
+      expect.objectContaining({ warehouseId: 'WH-001', splitQtyTon: '0.017', splitBoxQty: 1 }),
+      expect.objectContaining({ warehouseId: 'WH-003', splitQtyTon: '0.016', splitBoxQty: 1 }),
+    ]))
+    expect(plan.body.row.splits.reduce((sum: number, split: { splitBoxQty: number }) => sum + split.splitBoxQty, 0)).toBe(2)
+    expect(plan.body.row.splits.reduce((sum: number, split: { splitQtyTon: string }) => sum + Number(split.splitQtyTon), 0)).toBe(0.033)
+
+    const order = await agent.post('/api/customer-orders').send({
+      id: 'ORDER-16-5KG-TON-ONLY', customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-16-5KG-PLAN',
+      outboundDate: '2026-06-21', qtyTon: '0.017',
+    }).expect(201)
+    expect(order.body.row).toMatchObject({ qtyTon: '0.017', boxQty: 1 })
+
+    await agent.post('/api/customer-plans').send({
+      id: 'PLAN-16-5KG-BOX-MISMATCH', customerId: 'CUST-001', productId: 'SKU-16-5KG-PLAN',
+      planStartDate: '2026-06-20', planEndDate: '2026-06-20', totalQtyTon: '0.033', totalBoxQty: 2,
+      planningBufferPct: '100.00',
+      splits: [
+        { warehouseId: 'WH-001', splitBoxQty: 1 },
+        { warehouseId: 'WH-003', splitBoxQty: 2 },
+      ],
+    }).expect(400, { message: '计划总箱数必须等于大仓拆分箱数合计' })
+  })
+
+  it('rejects non-exact planning-buffer percentages without inserting plans or logs', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    for (const [suffix, planningBufferPct] of [
+      ['BELOW_MIN', '99.99'], ['ZERO', '0'], ['PRECISION', '120.001'], ['RANGE', '10000'], ['SCIENTIFIC', '1e2'],
+    ]) {
+      await agent.post('/api/customer-plans').send({
+        id: `PLAN-BUFFER-${suffix}`, customerId: 'CUST-001', productId: 'SKU-001',
+        planStartDate: '2026-06-20', planEndDate: '2026-06-20', totalQtyTon: '16.000', planningBufferPct,
+        splits: [{ warehouseId: 'WH-001', splitQtyTon: '16.000' }],
+      }).expect(400)
+    }
+    expect((await pool.query<{ count: number }>(
+      "select count(*)::int as count from customer_plans where id like 'PLAN-BUFFER-%'",
+    )).rows[0]?.count).toBe(0)
+    expect((await pool.query<{ count: number }>(
+      "select count(*)::int as count from operation_logs where object_id like 'PLAN-BUFFER-%'",
+    )).rows[0]?.count).toBe(0)
+  })
+
+  it('rejects a JSON singleton-array plan date instead of coercing it to text', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await agent.post('/api/customer-plans').send({
+      id: 'PLAN-ARRAY-DATE', customerId: 'CUST-001', productId: 'SKU-001',
+      planStartDate: ['2026-06-20'], planEndDate: '2026-06-20', totalQtyTon: '16.000',
+      planningBufferPct: '100.00',
+      splits: [{ warehouseId: 'WH-001', splitQtyTon: '16.000' }],
+    }).expect(400, { message: '计划开始日期必须是有效的 YYYY-MM-DD 日期' })
+
+    expect((await pool.query("select 1 from customer_plans where id = 'PLAN-ARRAY-DATE'")).rowCount).toBe(0)
+  })
+
+  it('rejects a JSON singleton-array plan quantity instead of coercing it to a decimal', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await agent.post('/api/customer-plans').send({
+      id: 'PLAN-ARRAY-QUANTITY', customerId: 'CUST-001', productId: 'SKU-001',
+      planStartDate: '2026-06-20', planEndDate: '2026-06-20', totalQtyTon: ['16.000'],
+      planningBufferPct: '100.00',
+      splits: [{ warehouseId: 'WH-001', splitQtyTon: '16.000' }],
+    }).expect(400, { message: '计划总量数字格式不正确' })
+
+    expect((await pool.query("select 1 from customer_plans where id = 'PLAN-ARRAY-QUANTITY'")).rowCount).toBe(0)
+  })
+
+  it('rejects customer-plan quantities outside exact numeric(12,3) input boundaries', async () => {
+    const { app } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    const base = {
+      customerId: 'CUST-001', productId: 'SKU-001', planStartDate: '2026-06-20',
+      planEndDate: '2026-06-20', planningBufferPct: 100,
+    }
+
+    await agent.post('/api/customer-plans').send({
+      ...base, id: 'PLAN-PRECISION-OVERFLOW', totalQtyTon: '16.0001',
+      splits: [{ warehouseId: 'WH-001', splitQtyTon: '16.0001' }],
+    }).expect(400)
+    await agent.post('/api/customer-plans').send({
+      ...base, id: 'PLAN-INTEGER-OVERFLOW', totalQtyTon: '1000000000',
+      splits: [{ warehouseId: 'WH-001', splitQtyTon: '1000000000' }],
+    }).expect(400)
+    await agent.post('/api/customer-plans').send({
+      ...base, id: 'PLAN-BOX-OVERFLOW', totalQtyTon: '34359738.368',
+      splits: [{ warehouseId: 'WH-001', splitQtyTon: '34359738.368' }],
+    }).expect(400, { message: '计划总箱数不能超过 2147483647' })
+    await agent.post('/api/customer-plans').send({
+      ...base, id: 'PLAN-BUFFERED-BOX-OVERFLOW', totalQtyTon: '34359738.352', planningBufferPct: 120,
+      splits: [{ warehouseId: 'WH-001', splitQtyTon: '34359738.352' }],
+    }).expect(400, { message: '放大后箱数不能超过 2147483647' })
+  })
+
   it('rejects customer plan splits that do not sum to the total quantity or whole boxes', async () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)
@@ -340,6 +501,23 @@ describe('customer plan and customer order flow', () => {
     expect(ids).toContain('ORDER-BULK-KEEP')
   })
 
+  it('rejects customer orders whose derived box quantity exceeds PostgreSQL int32', async () => {
+    const { app } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await agent
+      .post('/api/customer-orders')
+      .send({
+        id: 'ORDER-BOX-OVERFLOW',
+        customerId: 'CUST-001',
+        warehouseId: 'WH-001',
+        productId: 'SKU-001',
+        outboundDate: '2026-06-10',
+        qtyTon: '34359738.368',
+      })
+      .expect(400, { message: '订单箱数不能超过 2147483647' })
+  })
+
   it('marks customer orders before the system date as expired', async () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)
@@ -399,7 +577,7 @@ describe('customer plan and customer order flow', () => {
   })
 
   it('does not double-count shipments already entered into inventory in customer order feasibility', async () => {
-    const { app } = await createSeededTestApp()
+    const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
     await agent
@@ -418,6 +596,21 @@ describe('customer plan and customer order flow', () => {
       .expect(201)
 
     await agent.post('/api/shipments/SHIP-PICKUP-ENTERED/enter-inventory').send({}).expect(200)
+    await pool.query(
+      `update shipments
+       set inventory_entered_at = null
+       where id = 'SHIP-PICKUP-ENTERED'`,
+    )
+
+    const markerOnlyShipment = await pool.query(
+      `select inventory_entered_at, inventory_entry_snapshot_id
+       from shipments
+       where id = 'SHIP-PICKUP-ENTERED'`,
+    )
+    expect(markerOnlyShipment.rows[0]).toMatchObject({
+      inventory_entered_at: null,
+      inventory_entry_snapshot_id: expect.any(String),
+    })
 
     const feasibility = await agent
       .post('/api/customer-orders/feasibility')

@@ -1,14 +1,15 @@
 // @vitest-environment node
+import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
 import ExcelJS from 'exceljs'
 import request from 'supertest'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { confirmActualPickupImport, previewActualPickupImport } from '../../server/modules/actualPickup/actualPickupXlsxService'
 import type { Queryable } from '../../server/shared/types'
 import { createSeededTestApp } from '../fixtures/testApp'
 
 async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
   const agent = request.agent(app)
-  await agent.post('/api/auth/login').send({ username: 'admin', password: 'Admin123!' }).expect(200)
+  await agent.post('/api/auth/login').send({ username: 'admin', password: TEST_ONLY_PASSWORDS.admin }).expect(200)
   return agent
 }
 
@@ -19,6 +20,27 @@ async function customerOrderWorkbook(): Promise<Buffer> {
   sheet.addRow(['塔斯汀', '上海仓', '土维艺起酥油', '20260508', 1.6, '批量导入'])
   const buffer = await workbook.xlsx.writeBuffer()
   return Buffer.from(buffer)
+}
+
+async function invalidNumericCustomerOrderWorkbook(): Promise<Buffer> {
+  const workbook = new ExcelJS.Workbook()
+  const sheet = workbook.addWorksheet('客户订单')
+  sheet.addRow(['客户', '仓库名称', 'SKU 名称', '出货日期', '订单吨数', '备注'])
+  sheet.addRow(['塔斯汀', '上海仓', '土维艺起酥油', '20260508', '1.0001', '精度超限'])
+  sheet.addRow(['塔斯汀', '上海仓', '土维艺起酥油', '20260509', '1000000000', '范围超限'])
+  sheet.addRow(['塔斯汀', '上海仓', '土维艺起酥油', '20260510', '1.001', '非整箱'])
+  sheet.addRow(['塔斯汀', '上海仓', '土维艺起酥油', '20260511', '999999999.984', '箱数超限'])
+  return Buffer.from(await workbook.xlsx.writeBuffer())
+}
+
+async function twelveKgCustomerOrderWorkbook(): Promise<Buffer> {
+  const workbook = new ExcelJS.Workbook()
+  const sheet = workbook.addWorksheet('客户订单')
+  sheet.addRow(['客户', '仓库名称', 'SKU 名称', '出库日期', '到货日期', '订单箱数', '订单吨数', '备注'])
+  sheet.addRow(['塔斯汀', '上海仓', '十二公斤导入产品', '', '2026-05-10', 1, '0.012', '十二公斤精确导入'])
+  sheet.addRow(['塔斯汀', '上海仓', '十六点五公斤导入产品', '', '2026-05-11', 1, '0.017', '小数箱重四舍五入导入'])
+  sheet.addRow(['塔斯汀', '上海仓', '十六点五公斤导入产品', '', '2026-05-12', '', '0.017', '小数箱重仅吨数导入'])
+  return Buffer.from(await workbook.xlsx.writeBuffer())
 }
 
 async function legacyCustomerOrderWorkbookWithoutCustomer(): Promise<Buffer> {
@@ -98,6 +120,16 @@ async function duplicateBusinessKeyCustomerOrderWorkbook(): Promise<Buffer> {
   return Buffer.from(buffer)
 }
 
+async function fractionalDuplicateBusinessKeyCustomerOrderWorkbook(): Promise<Buffer> {
+  const workbook = new ExcelJS.Workbook()
+  const sheet = workbook.addWorksheet('客户订单')
+  sheet.addRow(['客户', '仓库名称', 'SKU 名称', '出库日期', '到货日期', '订单箱数', '订单吨数', '备注'])
+  sheet.addRow(['塔斯汀', '上海仓', '土维艺起酥油', '', '2026-05-08', 1, 0.016, '第一箱'])
+  sheet.addRow(['塔斯汀', '上海仓', '土维艺起酥油', '', '2026-05-08', 8, 0.128, '后八箱'])
+  const buffer = await workbook.xlsx.writeBuffer()
+  return Buffer.from(buffer)
+}
+
 async function oldArrivalDcCustomerOrderWorkbook(): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook()
   const sheet = workbook.addWorksheet('客户订单')
@@ -127,7 +159,12 @@ async function loadWorkbook(buffer: Buffer) {
 type TransactionClientLike = Queryable & { connect: () => Promise<never>; release: () => void }
 type ProductionLikePool = Queryable & { connect: () => Promise<TransactionClientLike> }
 
-function productionLikePool(pool: Queryable): ProductionLikePool {
+function productionLikePool(
+  pool: Queryable,
+  nestedConnect: () => Promise<never> = async () => {
+    throw new Error('nested connect attempted')
+  },
+): ProductionLikePool {
   const connectable = pool as Queryable & { connect: () => Promise<Queryable & { release: () => void }> }
   return {
     query: connectable.query.bind(connectable),
@@ -135,11 +172,7 @@ function productionLikePool(pool: Queryable): ProductionLikePool {
       const client = await connectable.connect()
       return new Proxy(client, {
         get(target, prop, receiver) {
-          if (prop === 'connect') {
-            return async () => {
-              throw new Error('nested connect attempted')
-            }
-          }
+          if (prop === 'connect') return nestedConnect
           const value = Reflect.get(target, prop, receiver)
           return typeof value === 'function' ? value.bind(target) : value
         },
@@ -149,15 +182,96 @@ function productionLikePool(pool: Queryable): ProductionLikePool {
 }
 
 describe('customer order xlsx import', () => {
+  it('uses exact numeric(12,3) validation during both order preview and confirm', async () => {
+    const { pool } = await createSeededTestApp()
+    const workbook = await invalidNumericCustomerOrderWorkbook()
+
+    const preview = await previewActualPickupImport(productionLikePool(pool), 'CUST-001', workbook)
+    expect(preview.summary).toMatchObject({ importRows: 0, errorRows: 4 })
+    expect(preview.errors).toEqual([
+      { rowNumber: 2, message: '订单吨数最多支持 3 位小数' },
+      { rowNumber: 3, message: '订单吨数不能超过 999999999.999' },
+      { rowNumber: 4, message: '订单吨数必须符合整箱，不能出现小数箱' },
+      { rowNumber: 5, message: '订单箱数不能超过 2147483647' },
+    ])
+    await expect(confirmActualPickupImport(
+      productionLikePool(pool),
+      'USER-ADMIN',
+      'CUST-001',
+      workbook,
+    )).rejects.toMatchObject({ status: 400, message: '客户订单数据文件存在错误' })
+    expect((await pool.query("select 1 from actual_pickups where remark in ('精度超限', '范围超限', '非整箱', '箱数超限')")).rowCount).toBe(0)
+  })
+
+  it('uses exact 12kg weight in preview, confirm, and ROUNDed template formulas', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    await pool.query(
+      `insert into products
+        (id, product_code, product_name, product_family, specification, box_weight_kg, box_conversion_rate)
+       values
+         ('SKU-12KG-XLSX', 'SKU-12KG-XLSX', '十二公斤导入产品', '精确箱重系列', '12kg/箱', 12.000, 83.333),
+         ('SKU-16-5KG-XLSX', 'SKU-16-5KG-XLSX', '十六点五公斤导入产品', '精确箱重系列', '16.5kg/箱', 16.500, 60.606)`,
+    )
+    await pool.query(
+      `insert into product_customer_bindings (id, product_id, customer_id)
+       values
+         ('PCB-12KG-XLSX', 'SKU-12KG-XLSX', 'CUST-001'),
+         ('PCB-16-5KG-XLSX', 'SKU-16-5KG-XLSX', 'CUST-001')`,
+    )
+    const workbook = await twelveKgCustomerOrderWorkbook()
+    const preview = await previewActualPickupImport(productionLikePool(pool), 'CUST-001', workbook)
+    expect(preview).toMatchObject({
+      summary: { importRows: 3, errorRows: 0 },
+      rows: [{ qtyTon: '0.012' }, { qtyTon: '0.017' }, { qtyTon: '0.017' }],
+    })
+    await confirmActualPickupImport(productionLikePool(pool), 'USER-ADMIN', 'CUST-001', workbook)
+    const imported = (await pool.query<{ qty_ton: string | number; box_qty: number }>(
+      "select qty_ton, box_qty from actual_pickups where remark = '十二公斤精确导入'",
+    )).rows[0]
+    expect(Number(imported?.qty_ton)).toBe(0.012)
+    expect(Number(imported?.box_qty)).toBe(1)
+    const roundedImport = (await pool.query<{ qty_ton: string | number; box_qty: number }>(
+      "select qty_ton, box_qty from actual_pickups where remark = '小数箱重四舍五入导入'",
+    )).rows[0]
+    expect(Number(roundedImport?.qty_ton)).toBe(0.017)
+    expect(Number(roundedImport?.box_qty)).toBe(1)
+    const tonOnlyImport = (await pool.query<{ qty_ton: string | number; box_qty: number }>(
+      "select qty_ton, box_qty from actual_pickups where remark = '小数箱重仅吨数导入'",
+    )).rows[0]
+    expect(Number(tonOnlyImport?.qty_ton)).toBe(0.017)
+    expect(Number(tonOnlyImport?.box_qty)).toBe(1)
+
+    const response = await agent.get('/api/customer-orders/template?customerId=CUST-001').buffer(true).parse(parseBinary).expect(200)
+    const template = await loadWorkbook(response.body)
+    const sheet = template.worksheets[0]
+    let formula = ''
+    for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber += 1) {
+      if (sheet.getCell(rowNumber, 3).value === '十二公斤导入产品') {
+        formula = String((sheet.getCell(rowNumber, 7).value as { formula?: string } | null)?.formula ?? '')
+        break
+      }
+    }
+    expect(formula).toMatch(/^IF\(F\d+="","",ROUND\(F\d+\*12\/1000,3\)\)$/)
+  })
+
   it('does not reconnect a transaction client while confirming filled order data', async () => {
     const { pool } = await createSeededTestApp()
+    const nestedConnect = vi.fn(async (): Promise<never> => {
+      throw new Error('nested connect attempted')
+    })
+    const client = await productionLikePool(pool, nestedConnect).connect()
+    await client.query('begin')
 
-    const result = await confirmActualPickupImport(productionLikePool(pool), 'USER-ADMIN', 'CUST-001', await customerOrderWorkbook())
+    const result = await confirmActualPickupImport(client, 'USER-ADMIN', 'CUST-001', await customerOrderWorkbook())
+    await client.query('commit')
+    client.release()
 
     expect(result.summary).toMatchObject({
       importRows: 1,
       errorRows: 0,
     })
+    expect(nestedConnect).not.toHaveBeenCalled()
   })
 
   it('imports multiple outbound dates for the same warehouse and SKU from separate rows', async () => {
@@ -343,6 +457,32 @@ describe('customer order xlsx import', () => {
     }))).toEqual([
       { outbound_date: '2026-05-07', qty_ton: 16.32, box_qty: 1020, remark: '第一批；补充批' },
     ])
+  })
+
+  it('merges valid three-decimal duplicate rows without floating-point scale drift', async () => {
+    const { pool } = await createSeededTestApp()
+
+    const result = await confirmActualPickupImport(
+      productionLikePool(pool),
+      'USER-ADMIN',
+      'CUST-001',
+      await fractionalDuplicateBusinessKeyCustomerOrderWorkbook(),
+    )
+
+    expect(result.summary).toMatchObject({ totalRows: 2, importRows: 1, errorRows: 0 })
+    const rows = await pool.query<{ qty_ton: string; box_qty: number; remark: string | null }>(
+      `select qty_ton::text, box_qty, remark
+       from actual_pickups
+       where customer_id = 'CUST-001'
+         and warehouse_id = 'WH-001'
+         and product_id = 'SKU-001'
+         and outbound_date = '2026-05-07'`,
+    )
+    expect(rows.rows.map((row) => ({
+      qty_ton: Number(row.qty_ton),
+      box_qty: Number(row.box_qty),
+      remark: row.remark,
+    }))).toEqual([{ qty_ton: 0.144, box_qty: 9, remark: '第一箱；后八箱' }])
   })
 
   it('rejects old customer order templates that still contain an arrival DC column', async () => {

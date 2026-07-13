@@ -18,7 +18,7 @@ import {
   TableActions,
   TextAction,
 } from '../../components/Primitives'
-import { useConfirmDialog } from '../../hooks/useConfirmDialog'
+import { useConfirmDialog } from '@trada/ui/surfaces'
 
 type CustomerForm = {
   id: string

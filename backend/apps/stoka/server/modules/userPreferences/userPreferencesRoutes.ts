@@ -1,4 +1,4 @@
-import { Router } from 'express'
+import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletion.js'
 import { getEffectivePermissionKeys, requireAuth, requirePermission } from '../auth/permissions.js'
 import {
   getUserCustomerPreferences,
@@ -9,7 +9,7 @@ import {
 } from './userPreferencesService.js'
 
 export function createUserPreferencesRoutes() {
-  const router = Router()
+  const router = createMutationAwareRouter()
 
   router.get('/user-preferences/customer-scope', requireAuth, async (request, response, next) => {
     try {

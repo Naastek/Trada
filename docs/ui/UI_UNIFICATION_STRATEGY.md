@@ -102,4 +102,4 @@
 
 ### z-index 阶梯（不可破坏，CX10 锁定）
 
-唯一阶梯定义在 `@trada/ui/styles/foundation.css`：`--trada-z-modal: 1000`、`--trada-z-popover: 2147483000`；mobile header 为 `120`（`shell.css`）。**`mobile-header(120) < modal(1000) < popover(2147483000)`**——modal 必须盖住移动页头，modal 内 dropdown/popover 必须盖住 modal。`.modal-backdrop` 必须用 `var(--trada-z-modal)`，禁止硬编码。护栏：`ui-unification-guards.test.mjs`。
+唯一阶梯定义在 `@trada/ui/styles/foundation.css`：`--trada-z-modal: 1000`、`--trada-z-popover: 2147483000`、`--trada-z-session-gate: 2147483600`；mobile header 为 `120`（`shell.css`）。**`mobile-header(120) < modal(1000) < popover(2147483000) < session-gate(2147483600)`**——modal 必须盖住移动页头，modal 内 dropdown/popover 必须盖住 modal，不可关闭的会话失效门禁必须盖住全部普通浮层。`.modal-backdrop` 必须用 `var(--trada-z-modal)`，`.session-expired-backdrop` 必须用 `var(--trada-z-session-gate)`，禁止硬编码。护栏：`ui-unification-guards.test.mjs`。

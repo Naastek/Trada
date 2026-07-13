@@ -1,5 +1,6 @@
-import { addDays, dateOnly, isDateOnly, today as currentDate } from '../../shared/dates.js'
+import { addDays, dateOnly, isDateOnly, startOfIsoWeek, today as currentDate } from '../../shared/dates.js'
 import { badRequest } from '../../shared/errors.js'
+import { pendingShipmentArrivalPredicate } from '../shared/shipmentArrival.js'
 import { toFixedTon, toNumber } from '../../shared/numbers.js'
 import type { Queryable } from '../../shared/types.js'
 import { expandPlanSupplyDemands, listPlanSupplyInputs, parsePlanModel, planModelLabel } from '../customerPlan/customerPlanService.js'
@@ -407,7 +408,7 @@ export async function getWarehouseInventoryOverview(
        join products p on p.id = s.product_id and p.status = 'active'
        join warehouses w on w.id = s.target_warehouse_id and w.status = 'active'
        where s.status not in ('cancelled', 'deleted')
-         and s.inventory_entered_at is null
+         and ${pendingShipmentArrivalPredicate('s')}
          and coalesce(s.expected_warehouse_date, s.expected_available_date) <= $1
        order by available_date, s.product_id, s.id`,
       [horizonEnd],
@@ -645,7 +646,11 @@ export async function getForecastWarningsForCustomerPlan(
       productFamily: row.productFamily,
       riskLevel: demandCustomer.nearestShortageDate && demandCustomer.nearestShortageDate <= overview.today ? 'critical' : 'warning',
       shortageDate: demandCustomer.nearestShortageDate ?? row.nearestShortageDate,
-      latestWarehouseDate: demandCustomer.nearestShortageDate ?? row.nearestShortageDate,
+      latestWarehouseDate: demandCustomer.nearestShortageDate
+        ? startOfIsoWeek(demandCustomer.nearestShortageDate)
+        : row.nearestShortageDate
+          ? startOfIsoWeek(row.nearestShortageDate)
+          : null,
       requiredQtyTon: demandCustomer.requiredQtyTon,
       allocatedQtyTon: demandCustomer.allocatedQtyTon,
       shortageQtyTon: demandCustomer.shortageQtyTon,
@@ -813,7 +818,7 @@ export async function getWarehouseInventoryHistory(
      where s.target_warehouse_id = $1
        and ($2::text is null or s.product_id = $2)
        and s.status not in ('cancelled', 'deleted')
-       and s.inventory_entered_at is null
+       and ${pendingShipmentArrivalPredicate('s')}
        and coalesce(s.expected_warehouse_date, s.expected_available_date) is not null
        ${expectedScopeFilter}
      order by coalesce(s.expected_warehouse_date, s.expected_available_date), s.shipment_code, s.id`,

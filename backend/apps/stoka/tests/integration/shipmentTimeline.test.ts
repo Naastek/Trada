@@ -1,11 +1,12 @@
 // @vitest-environment node
+import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
 import { createSeededTestApp } from '../fixtures/testApp'
 
 async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
   const agent = request.agent(app)
-  await agent.post('/api/auth/login').send({ username: 'admin', password: 'Admin123!' }).expect(200)
+  await agent.post('/api/auth/login').send({ username: 'admin', password: TEST_ONLY_PASSWORDS.admin }).expect(200)
   return agent
 }
 
@@ -81,6 +82,90 @@ describe('shipment timeline', () => {
       expectedWarehouseDate: '2026-06-10',
       expectedAvailableDate: '2026-06-10',
     })
+  })
+
+  it('rejects every shipment stage outside the shared 0-365 integer boundary', async () => {
+    const { app } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    const base = {
+      eta: '2026-06-01',
+      arrivalDelayDays: 0,
+      customsInspectionDays: 0,
+      customsDays: 0,
+      ciqDays: 0,
+      portToWarehouseDays: 0,
+    }
+
+    for (const field of ['arrivalDelayDays', 'customsInspectionDays', 'customsDays', 'ciqDays', 'portToWarehouseDays']) {
+      await agent
+        .post('/api/shipments/calculate-dates')
+        .send({ ...base, [field]: 366 })
+        .expect(400, { message: '供应周期天数必须是 0-365 的整数' })
+    }
+  })
+
+  it('falls back only for absent shipment timing fields and rejects explicit empty values on create and update', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    const invalidByField = {
+      arrivalDelayDays: null,
+      customsInspectionDays: '',
+      customsDays: [],
+      ciqDays: {},
+      portToWarehouseDays: null,
+    } as const
+    const base = {
+      eta: '2026-06-01',
+      arrivalDelayDays: 0,
+      customsInspectionDays: 0,
+      customsDays: 0,
+      ciqDays: 0,
+      portToWarehouseDays: 0,
+    }
+    for (const [field, invalidValue] of Object.entries(invalidByField)) {
+      await agent.post('/api/shipments/calculate-dates').send({ ...base, [field]: invalidValue })
+        .expect(400, { message: '供应周期天数必须是 0-365 的整数' })
+    }
+
+    await agent.post('/api/shipments').send({
+      id: 'SHIP-STRICT-TIMING-UPDATE', shipmentCode: 'SHIP-STRICT-TIMING-UPDATE',
+      productId: 'SKU-001', quantityTon: '16.000', targetWarehouseId: 'WH-001', eta: '2026-06-01',
+    }).expect(201)
+    for (const [field, invalidValue] of Object.entries(invalidByField)) {
+      await agent.patch('/api/shipments/SHIP-STRICT-TIMING-UPDATE').send({ [field]: invalidValue })
+        .expect(400, { message: '供应周期天数必须是 0-365 的整数' })
+    }
+    const stored = (await pool.query<{
+      arrival_delay_days: number
+      customs_inspection_days: number
+      customs_days: number
+      ciq_days: number
+      port_to_warehouse_days: number
+    }>(
+      `select arrival_delay_days, customs_inspection_days, customs_days, ciq_days, port_to_warehouse_days
+       from shipments where id = 'SHIP-STRICT-TIMING-UPDATE'`,
+    )).rows[0]
+    expect(stored).toEqual({
+      arrival_delay_days: 0,
+      customs_inspection_days: 0,
+      customs_days: 7,
+      ciq_days: 0,
+      port_to_warehouse_days: 3,
+    })
+  })
+
+  it('rejects shipment quantities that would be rounded or overflow numeric(12,3)', async () => {
+    const { app } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    const base = {
+      shipmentCode: 'SHIP-NUMERIC-BOUNDARY',
+      productId: 'SKU-001',
+      targetWarehouseId: 'WH-001',
+      eta: '2026-06-01',
+    }
+
+    await agent.post('/api/shipments').send({ ...base, quantityTon: '1.0001' }).expect(400)
+    await agent.post('/api/shipments').send({ ...base, quantityTon: '1000000000' }).expect(400)
   })
 
   it('persists per-shipment delay and inspection timing for inventory coverage', async () => {
@@ -604,7 +689,7 @@ describe('shipment timeline', () => {
   it('requires both shipment access and inventory write permission to remove a shipment from history', async () => {
     const { app, pool } = await createSeededTestApp()
     const admin = await loginAdmin(app)
-    const jessie = await login(app, 'jessie', 'hwscjessie123321@#')
+    const jessie = await login(app, 'jessie', TEST_ONLY_PASSWORDS.compatibleUser)
 
     await createShipment(admin, 'SHIP-HISTORY-PERMISSION')
     await admin.post('/api/shipments/SHIP-HISTORY-PERMISSION/inventory-reminder/notify').send({}).expect(200)

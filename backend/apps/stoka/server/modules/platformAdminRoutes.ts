@@ -1,8 +1,10 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto'
-import { Router, type RequestHandler } from 'express'
+import type { RequestHandler } from 'express'
 import { z } from 'zod'
 
 import { forbidden, HttpError, notFound } from '../shared/errors.js'
+import { createMutationAwareRouter } from '../shared/mutationHandlerCompletion.js'
+import { isTransactionCapablePool } from '../shared/transactions.js'
 import { logOperation } from './operationLog/operationLogService.js'
 import { hashPassword } from './auth/password.js'
 import {
@@ -10,12 +12,13 @@ import {
   defaultPermissionKeysForRole,
   getUserPermissionOverrides,
   isPermissionKey,
+  isProtectedPermissionOverrideKey,
   permissionCatalog,
   resolveEffectivePermissionKeys,
   type PermissionKey,
   type PermissionOverrides,
 } from './auth/permissions.js'
-import type { Queryable, Role, TransactionCapable } from '../shared/types.js'
+import type { Queryable, Role } from '../shared/types.js'
 import { createId } from '../shared/ids.js'
 
 const INTERNAL_TOKEN_HEADER = 'x-trada-internal-token'
@@ -212,6 +215,13 @@ function normalizePermissionKeys(value: string[], fieldName: string): Permission
 function normalizePermissionOverrides(input: z.infer<typeof permissionOverridesUpdateSchema>): PermissionOverrides {
   const allow = normalizePermissionKeys(input.allow, 'allow')
   const deny = normalizePermissionKeys(input.deny, 'deny')
+  const protectedKeys = [...allow, ...deny].filter(isProtectedPermissionOverrideKey)
+  if (protectedKeys.length > 0) {
+    const ordered = [...new Set(protectedKeys)].sort(
+      (left, right) => allStokaPermissionKeys().indexOf(left) - allStokaPermissionKeys().indexOf(right),
+    )
+    throw new HttpError(400, `以下权限不支持用户 override：${ordered.join(', ')}`)
+  }
   const allowSet = new Set(allow)
   const overlap = deny.filter((key) => allowSet.has(key))
   if (overlap.length > 0) {
@@ -492,12 +502,8 @@ async function assertCustomersExist(pool: Queryable, customerIds: string[]) {
   }
 }
 
-function canConnect(pool: Queryable): pool is Queryable & TransactionCapable {
-  return typeof (pool as Partial<TransactionCapable>).connect === 'function'
-}
-
 async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => Promise<T>) {
-  if (!canConnect(pool)) return work(pool)
+  if (!isTransactionCapablePool(pool)) return work(pool)
   const client = await pool.connect()
   try {
     await client.query('begin')
@@ -816,7 +822,7 @@ async function provisionPlatformProfile(
 }
 
 export function createPlatformAdminRoutes(internalPlatformToken: string) {
-  const router = Router()
+  const router = createMutationAwareRouter()
 
   router.use(requireInternalToken(internalPlatformToken))
 

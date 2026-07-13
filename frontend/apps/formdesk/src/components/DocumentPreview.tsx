@@ -1,5 +1,7 @@
-import { forwardRef, useEffect, useRef, useState } from 'react'
-import { Button } from '@trada/ui/controls'
+import { forwardRef, useEffect, useId, useRef, useState } from 'react'
+import { Maximize2 } from 'lucide-react'
+import { Button, IconButton } from '@trada/ui/controls'
+import { useDialogFocusLifecycle } from '@trada/ui/surfaces'
 
 import { DOCUMENT_DETAIL_LINE_COUNT } from '../../shared/documentLines'
 import type { ResolvedDocumentDraft, ResolvedDocumentLineItem, SignatureLayer } from '../../shared/types'
@@ -330,6 +332,20 @@ function documentSideLabel(side: DocumentSide): string {
   return side === 'pickup' ? '提货单' : '送货单'
 }
 
+function deliveryPreviewContext(
+  draft: ResolvedDocumentDraft['deliveryDocument'],
+  index: number,
+  total: number,
+) {
+  if (total <= 1) return ''
+
+  const destination = [draft.receiverWarehouseName, draft.destinationName]
+    .map((value) => value.trim())
+    .find((value) => value && value !== '/')
+
+  return destination ? `第${index + 1}份 · ${destination}` : `第${index + 1}份`
+}
+
 function cornerLabel(corner: ResizeCorner): string {
   const labels: Record<ResizeCorner, string> = {
     nw: '左上角',
@@ -589,7 +605,7 @@ function PickupSheet({
     interaction?: 'change' | 'commit',
   ) => void | Promise<void>
   onChangeSignatureLayer?: DocumentPreviewProps['onChangeSignatureLayer']
-  onOpenExpanded: () => void
+  onOpenExpanded?: () => void
   onSelectSignatureLayer?: (selection: SignatureLayerSelection) => void
   selectedSignatureLayer?: SignatureLayerSelection | null
 }) {
@@ -604,11 +620,26 @@ function PickupSheet({
     <article
       className="paper-sheet pickup-sheet"
       data-export-sheet="pickup"
-      onClick={() => {
+      onClick={onOpenExpanded ? (event) => {
+        event.currentTarget
+          .querySelector<HTMLButtonElement>('.paper-sheet__expand-button')
+          ?.focus({ preventScroll: true })
         onActivateField(null)
         onOpenExpanded()
-      }}
+      } : undefined}
     >
+      {onOpenExpanded ? (
+        <IconButton
+          className="paper-sheet__expand-button"
+          icon={<Maximize2 aria-hidden="true" size={16} />}
+          label="放大提货单预览"
+          onClick={(event) => {
+            event.stopPropagation()
+            onActivateField(null)
+            onOpenExpanded()
+          }}
+        />
+      ) : null}
       <header className="pickup-sheet__header">
         <div className="pickup-sheet__service-company">
           {draft.serviceCompanyName.trim() ? <span>{draft.serviceCompanyName}</span> : null}
@@ -901,6 +932,7 @@ function DeliverySheet({
   onOpenExpanded,
   onSelectSignatureLayer,
   selectedSignatureLayer,
+  expandContext,
 }: {
   draft: ResolvedDocumentDraft['deliveryDocument']
   editableField: string | null
@@ -917,9 +949,10 @@ function DeliverySheet({
     interaction?: 'change' | 'commit',
   ) => void | Promise<void>
   onChangeSignatureLayer?: DocumentPreviewProps['onChangeSignatureLayer']
-  onOpenExpanded: () => void
+  onOpenExpanded?: () => void
   onSelectSignatureLayer?: (selection: SignatureLayerSelection) => void
   selectedSignatureLayer?: SignatureLayerSelection | null
+  expandContext?: string
 }) {
   const deliveryRows = Array.from(
     { length: DOCUMENT_DETAIL_LINE_COUNT },
@@ -932,11 +965,26 @@ function DeliverySheet({
     <article
       className="paper-sheet delivery-sheet"
       data-export-sheet="delivery"
-      onClick={() => {
+      onClick={onOpenExpanded ? (event) => {
+        event.currentTarget
+          .querySelector<HTMLButtonElement>('.paper-sheet__expand-button')
+          ?.focus({ preventScroll: true })
         onActivateField(null)
         onOpenExpanded()
-      }}
+      } : undefined}
     >
+      {onOpenExpanded ? (
+        <IconButton
+          className="paper-sheet__expand-button"
+          icon={<Maximize2 aria-hidden="true" size={16} />}
+          label={`放大送货单预览${expandContext ? `：${expandContext}` : ''}`}
+          onClick={(event) => {
+            event.stopPropagation()
+            onActivateField(null)
+            onOpenExpanded()
+          }}
+        />
+      ) : null}
       <header className="delivery-sheet__header">
         <h2>{draft.serviceCompanyName.trim() ? <span>{draft.serviceCompanyName}</span> : null}</h2>
         <h3>送货单</h3>
@@ -1421,6 +1469,7 @@ function ExpandedSheetDialog({
   onChangeSignatureLayer,
   onClose,
   onSelectSignatureLayer,
+  deliveryContext,
 }: {
   draft: ResolvedDocumentDraft
   deliveryDocument?: ResolvedDocumentDraft['deliveryDocument']
@@ -1440,23 +1489,35 @@ function ExpandedSheetDialog({
   onChangeSignatureLayer?: DocumentPreviewProps['onChangeSignatureLayer']
   onClose: () => void
   onSelectSignatureLayer?: (selection: SignatureLayerSelection) => void
+  deliveryContext?: string
 }) {
-  const title = expandedSide === 'pickup' ? '提货单放大审阅' : '送货单放大审阅'
+  const title = expandedSide === 'pickup'
+    ? '提货单放大审阅'
+    : `送货单放大审阅${deliveryContext ? `：${deliveryContext}` : ''}`
+  const titleId = useId()
   const [localEditableField, setLocalEditableField] = useState<string | null>(null)
+  const { containerRef, handleDialogKeyDown } = useDialogFocusLifecycle<HTMLDivElement>({
+    open: true,
+    onClose,
+  })
 
   return (
     <div
-      aria-label={title}
+      aria-labelledby={titleId}
+      aria-modal="true"
       className="document-preview-modal trada-motion-backdrop"
+      ref={containerRef}
       role="dialog"
+      tabIndex={-1}
       onClick={onClose}
+      onKeyDown={handleDialogKeyDown}
     >
       <div className="document-preview-modal__dialog trada-motion-surface trada-motion-surface--dialog">
         <div
           className="document-preview-modal__header"
           onClick={(event) => event.stopPropagation()}
         >
-          <strong>{title}</strong>
+          <strong id={titleId}>{title}</strong>
           <Button aria-label="关闭放大预览" onClick={onClose}>
             关闭
           </Button>
@@ -1479,7 +1540,6 @@ function ExpandedSheetDialog({
                 onActivateField={setLocalEditableField}
                 onChangeField={onChangeField}
                 onChangeSignatureLayer={onChangeSignatureLayer}
-                onOpenExpanded={() => undefined}
                 onSelectSignatureLayer={onSelectSignatureLayer}
               />
             ) : (
@@ -1495,7 +1555,6 @@ function ExpandedSheetDialog({
                 onActivateField={setLocalEditableField}
                 onChangeField={onChangeField}
                 onChangeSignatureLayer={onChangeSignatureLayer}
-                onOpenExpanded={() => undefined}
                 onSelectSignatureLayer={onSelectSignatureLayer}
               />
             )}
@@ -1623,6 +1682,7 @@ export const DocumentPreview = forwardRef<HTMLDivElement, DocumentPreviewProps>(
                     <DeliverySheet
                       key={`${deliveryDocument.destinationName}-${deliveryDocument.receiverWarehouseName}-${index}`}
                       draft={deliveryDocument}
+                      expandContext={deliveryPreviewContext(deliveryDocument, index, deliveryDocuments.length)}
                       editableField={editableField}
                       fieldOptions={fieldOptions}
                       fieldValues={fieldValues}
@@ -1650,6 +1710,11 @@ export const DocumentPreview = forwardRef<HTMLDivElement, DocumentPreviewProps>(
           <ExpandedSheetDialog
             draft={draft}
             deliveryDocument={deliveryDocuments[expandedDeliveryIndex] ?? deliveryDocuments[0]}
+            deliveryContext={deliveryPreviewContext(
+              deliveryDocuments[expandedDeliveryIndex] ?? deliveryDocuments[0],
+              expandedDeliveryIndex,
+              deliveryDocuments.length,
+            )}
             expandedSide={expandedSide}
             fieldOptions={fieldOptions}
             fieldValues={fieldValues}

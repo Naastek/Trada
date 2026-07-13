@@ -1,0 +1,1199 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+if [[ "$#" -ne 20 ]]; then
+  echo "deploy-production-remote.sh expected 20 encoded arguments, received $#" >&2
+  exit 2
+fi
+
+decode_arg() { printf '%s' "$1" | base64 -d; }
+systemd_escape() {
+  local value="$1"
+  value="${value//\\/\\\\}"
+  value="${value//\"/\\\"}"
+  printf '%s' "$value"
+}
+
+remote_root="$(decode_arg "$1")"
+passauth_web_root="$(decode_arg "$2")"
+trada_selector_root="$(decode_arg "$3")"
+formdesk_web_root="$(decode_arg "$4")"
+seal_web_root="$(decode_arg "$5")"
+fapiaorule_web_root="$(decode_arg "$6")"
+passauth_env_file="$(decode_arg "$7")"
+passauth_data_dir="$(decode_arg "$8")"
+formdesk_sqlite_path="$(decode_arg "$9")"
+formdesk_auth_bridge_env_file="$(decode_arg "${10}")"
+formdesk_data_dir="$(decode_arg "${11}")"
+seal_sqlite_path="$(decode_arg "${12}")"
+seal_storage_dir="$(decode_arg "${13}")"
+seal_auth_bridge_env_file="$(decode_arg "${14}")"
+fapiaorule_sqlite_path="$(decode_arg "${15}")"
+nginx_site="$(decode_arg "${16}")"
+nginx_site_bak="$(decode_arg "${17}")"
+health_attempts="$(decode_arg "${18}")"
+release_token="$(decode_arg "${19}")"
+public_origin="$(decode_arg "${20}")"
+
+[[ "$release_token" =~ ^[A-Za-z0-9._-]+$ ]] || { echo 'Invalid deployment release token' >&2; exit 2; }
+[[ "$public_origin" == https://* ]] || { echo 'Release public origin must use https://' >&2; exit 2; }
+public_origin="${public_origin%/}"
+
+deploy_root="$remote_root/.trada-deploy"
+incoming_release="$deploy_root/incoming-$release_token"
+releases_root="$deploy_root/releases"
+release_id="$release_token"
+release_root="$releases_root/$release_id"
+rollback_root="$deploy_root/rollbacks/$release_id"
+current_release_link="$deploy_root/current"
+systemd_unit_dir="${TRADA_SYSTEMD_UNIT_DIR:-/etc/systemd/system}"
+stoka_env_file="$remote_root/backend/apps/stoka/.env"
+stoka_project="${TRADA_STOKA_COMPOSE_PROJECT:-stoka}"
+stoka_lock_max_seconds="${TRADA_DEPLOY_DB_LOCK_MAX_SECONDS:-900}"
+[[ "$stoka_lock_max_seconds" =~ ^[1-9][0-9]*$ ]] || { echo 'TRADA_DEPLOY_DB_LOCK_MAX_SECONDS must be a positive integer' >&2; exit 2; }
+((stoka_lock_max_seconds >= 60 && stoka_lock_max_seconds <= 3600)) || { echo 'TRADA_DEPLOY_DB_LOCK_MAX_SECONDS must be between 60 and 3600' >&2; exit 2; }
+stoka_lock_heartbeat_seconds="${TRADA_DEPLOY_DB_LOCK_HEARTBEAT_SECONDS:-10}"
+[[ "$stoka_lock_heartbeat_seconds" =~ ^[1-9][0-9]*$ ]] || { echo 'TRADA_DEPLOY_DB_LOCK_HEARTBEAT_SECONDS must be a positive integer' >&2; exit 2; }
+((stoka_lock_heartbeat_seconds * 3 <= stoka_lock_max_seconds)) || { echo 'TRADA_DEPLOY_DB_LOCK_HEARTBEAT_SECONDS must be at most one third of the lock idle timeout' >&2; exit 2; }
+
+deployment_backups_root="$deploy_root/backups"
+deployment_backup_stage="$deployment_backups_root/.stage-$release_id"
+deployment_backup_root="$deployment_backups_root/$release_id"
+stoka_lock_root="$deploy_root/locks/$release_id"
+stoka_lock_fifo="$stoka_lock_root/psql.stdin"
+stoka_lock_output="$stoka_lock_root/psql.stdout"
+stoka_lock_error="$stoka_lock_root/psql.stderr"
+stoka_lock_pid=""
+stoka_lock_input_fd=""
+stoka_locks_acquired=0
+stoka_lock_heartbeat=0
+stoka_lock_watchdog_pid=""
+stoka_lock_watchdog_stop="$stoka_lock_root/watchdog.stop"
+stoka_lock_watchdog_failure="$stoka_lock_root/watchdog.failed"
+stoka_guard_child_pid=""
+
+mutation_started=0
+deployment_committed=0
+deployment_interrupted=0
+rollback_running=0
+termination_signal=""
+nginx_mutated=0
+maintenance_active=0
+maintenance_activation_failed=0
+stoka_env_mutated=0
+previous_stoka_container=""
+previous_stoka_image=""
+stoka_candidate_image="trada-stoka-candidate:$release_id"
+stoka_candidate_image_built=0
+stoka_stable_image="$stoka_project-app:latest"
+stoka_rollback_image="trada-stoka-rollback:$release_id"
+stoka_stable_tag_mutated=0
+stoka_container_switch_attempted=0
+stoka_rollback_tag_created=0
+previous_active_release="$remote_root"
+previous_current_link_present=0
+previous_nginx_present=0
+previous_seal_enabled_state="disabled"
+previous_fapiaorule_enabled_state="disabled"
+passauth_swapped=0
+selector_swapped=0
+formdesk_swapped=0
+seal_swapped=0
+fapiaorule_swapped=0
+passauth_unit_swapped=0
+formdesk_unit_swapped=0
+seal_unit_swapped=0
+fapiaorule_unit_swapped=0
+stoka_env_had_legacy=0
+stoka_sanitized_env=""
+maintenance_candidate="$rollback_root/nginx.trada-maintenance.conf"
+maintenance_live_backup="$rollback_root/nginx.maintenance-live"
+maintenance_rollback_backup="$rollback_root/nginx.pre-rollback-final"
+
+checkpoint() {
+  local name="$1"
+  if [[ "${TRADA_DEPLOY_TEST_FAIL_AT:-}" == "$name" ]]; then
+    echo "Injected deploy failure at $name" >&2
+    return 97
+  fi
+}
+
+wait_for_lock_marker() {
+  local marker="$1"
+  for ((attempt = 1; attempt <= 100; attempt += 1)); do
+    if { [[ -r "$stoka_lock_output" ]] && grep -Fqx -- "$marker" "$stoka_lock_output"; } \
+      || { [[ -r "$stoka_lock_error" ]] && grep -Fqx -- "$marker" "$stoka_lock_error"; }; then
+      return 0
+    fi
+    if [[ -n "$stoka_lock_pid" ]] && ! kill -0 "$stoka_lock_pid" 2>/dev/null; then
+      [[ ! -s "$stoka_lock_error" ]] || cat "$stoka_lock_error" >&2
+      if grep -Fq 'TRADA_DEPLOY_RUNNING_JOB_CONFLICT' "$stoka_lock_output" "$stoka_lock_error" 2>/dev/null; then
+        echo 'Stoka has a running restore or backup record; retry after it finishes or explicitly reconcile the interrupted job before deployment.' >&2
+      elif grep -Fq 'TRADA_DEPLOY_LOCK_CONFLICT' "$stoka_lock_output" "$stoka_lock_error" 2>/dev/null; then
+        echo 'Stoka restore or backup advisory lock is active; retry after the operation finishes.' >&2
+      fi
+      echo "Stoka deployment lock session exited before marker: $marker" >&2
+      return 1
+    fi
+    sleep 0.1
+  done
+  [[ ! -s "$stoka_lock_error" ]] || cat "$stoka_lock_error" >&2
+  echo "Timed out waiting for Stoka deployment lock marker: $marker" >&2
+  return 1
+}
+
+stop_stoka_lock_watchdog() {
+  [[ -n "$stoka_lock_watchdog_pid" ]] || return 0
+  : > "$stoka_lock_watchdog_stop"
+  if kill -0 "$stoka_lock_watchdog_pid" 2>/dev/null; then
+    kill -TERM "$stoka_lock_watchdog_pid" 2>/dev/null || true
+  fi
+  wait "$stoka_lock_watchdog_pid" 2>/dev/null || true
+  stoka_lock_watchdog_pid=""
+}
+
+start_stoka_lock_watchdog() {
+  local main_pid="$$"
+  local lock_pid="$stoka_lock_pid"
+  rm -f -- "$stoka_lock_watchdog_stop" "$stoka_lock_watchdog_failure"
+  (
+    watchdog_sleep_pid=""
+    trap '[[ -z "$watchdog_sleep_pid" ]] || kill -TERM "$watchdog_sleep_pid" 2>/dev/null || true; exit 0' HUP INT TERM
+    watchdog_iteration=0
+    while true; do
+      sleep "$stoka_lock_heartbeat_seconds" &
+      watchdog_sleep_pid=$!
+      wait "$watchdog_sleep_pid" || exit 0
+      watchdog_sleep_pid=""
+      [[ ! -e "$stoka_lock_watchdog_stop" ]] || exit 0
+
+      watchdog_iteration=$((watchdog_iteration + 1))
+      marker="TRADA_DEPLOY_LOCK_HEARTBEAT_WATCHDOG_${main_pid}_$watchdog_iteration"
+      failure=""
+      if ! kill -0 "$lock_pid" 2>/dev/null; then
+        failure='Stoka deployment lock PostgreSQL session exited during watchdog monitoring.'
+      elif ! printf '%s\n' \
+        'select 1 as trada_deploy_lock_heartbeat;' \
+        "\\warn $marker" >&8; then
+        failure='Stoka deployment lock watchdog could not write its SQL heartbeat.'
+      elif ! wait_for_lock_marker "$marker"; then
+        failure='Stoka deployment lock watchdog did not receive its SQL heartbeat acknowledgement.'
+      fi
+
+      if [[ -n "$failure" ]]; then
+        [[ ! -e "$stoka_lock_watchdog_stop" ]] || exit 0
+        (umask 077; printf '%s\n' "$failure" > "$stoka_lock_watchdog_failure")
+        kill -USR1 "$main_pid" 2>/dev/null || true
+        exit 1
+      fi
+    done
+  ) &
+  stoka_lock_watchdog_pid=$!
+}
+
+stoka_lock_guard_failed() {
+  [[ "$stoka_locks_acquired" == 1 ]] || return 0
+  [[ ! -s "$stoka_lock_watchdog_failure" ]] || return 0
+  [[ -n "$stoka_lock_watchdog_pid" ]] && kill -0 "$stoka_lock_watchdog_pid" 2>/dev/null || return 0
+  [[ -n "$stoka_lock_pid" ]] && kill -0 "$stoka_lock_pid" 2>/dev/null || return 0
+  return 1
+}
+
+report_stoka_lock_guard_failure() {
+  [[ ! -s "$stoka_lock_watchdog_failure" ]] || cat "$stoka_lock_watchdog_failure" >&2
+  echo 'Stoka deployment lock guard failed; interrupting the active deployment operation.' >&2
+}
+
+terminate_stoka_guard_child() {
+  local child_pid="$stoka_guard_child_pid"
+  [[ -n "$child_pid" ]] || return 0
+  if kill -0 "$child_pid" 2>/dev/null; then
+    kill -TERM -- "-$child_pid" 2>/dev/null || kill -TERM "$child_pid" 2>/dev/null || true
+    for ((attempt = 1; attempt <= 20; attempt += 1)); do
+      kill -0 "$child_pid" 2>/dev/null || break
+      sleep 0.1
+    done
+  fi
+  if kill -0 "$child_pid" 2>/dev/null; then
+    kill -KILL -- "-$child_pid" 2>/dev/null || kill -KILL "$child_pid" 2>/dev/null || true
+  fi
+  wait "$child_pid" 2>/dev/null || true
+  stoka_guard_child_pid=""
+}
+
+run_with_stoka_lock_watchdog() {
+  local monitor_was_enabled=0
+  local child_status=0
+  if stoka_lock_guard_failed; then
+    report_stoka_lock_guard_failure
+    return 98
+  fi
+
+  [[ "$-" != *m* ]] || monitor_was_enabled=1
+  set -m
+  "$@" &
+  stoka_guard_child_pid=$!
+  [[ "$monitor_was_enabled" == 1 ]] || set +m
+
+  while kill -0 "$stoka_guard_child_pid" 2>/dev/null; do
+    if stoka_lock_guard_failed; then
+      report_stoka_lock_guard_failure
+      terminate_stoka_guard_child
+      return 98
+    fi
+    sleep 0.1
+  done
+
+  if wait "$stoka_guard_child_pid"; then
+    child_status=0
+  else
+    child_status=$?
+  fi
+  stoka_guard_child_pid=""
+  return "$child_status"
+}
+
+release_stoka_deploy_locks() {
+  local status=0
+  stop_stoka_lock_watchdog
+  if [[ -n "$stoka_lock_input_fd" ]]; then
+    exec 8>&- || status=1
+    stoka_lock_input_fd=""
+  fi
+
+  if [[ -n "$stoka_lock_pid" ]]; then
+    for ((attempt = 1; attempt <= 50; attempt += 1)); do
+      kill -0 "$stoka_lock_pid" 2>/dev/null || break
+      sleep 0.1
+    done
+    if kill -0 "$stoka_lock_pid" 2>/dev/null; then
+      kill -TERM "$stoka_lock_pid" 2>/dev/null || true
+      for ((attempt = 1; attempt <= 20; attempt += 1)); do
+        kill -0 "$stoka_lock_pid" 2>/dev/null || break
+        sleep 0.1
+      done
+    fi
+    if kill -0 "$stoka_lock_pid" 2>/dev/null; then
+      kill -KILL "$stoka_lock_pid" 2>/dev/null || true
+      status=1
+    fi
+    wait "$stoka_lock_pid" 2>/dev/null || status=1
+    stoka_lock_pid=""
+  fi
+
+  stoka_locks_acquired=0
+  if [[ "$status" == 0 ]]; then
+    rm -rf -- "$stoka_lock_root"
+  else
+    echo "Stoka deployment lock cleanup was not clean; bounded server timeout is ${stoka_lock_max_seconds}s and evidence remains at $stoka_lock_root" >&2
+  fi
+  return "$status"
+}
+
+acquire_stoka_deploy_locks() {
+  rm -rf -- "$stoka_lock_root"
+  install -d -m 700 -- "$stoka_lock_root"
+  : > "$stoka_lock_output"
+  : > "$stoka_lock_error"
+  chmod 600 "$stoka_lock_output" "$stoka_lock_error"
+  mkfifo -m 600 "$stoka_lock_fifo"
+
+  sudo docker compose -p "$stoka_project" \
+    --env-file "$stoka_env_file" \
+    -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" \
+    exec -T postgres psql -X -v ON_ERROR_STOP=1 -U stoka -d stoka \
+    < "$stoka_lock_fifo" > "$stoka_lock_output" 2> "$stoka_lock_error" &
+  stoka_lock_pid=$!
+  exec 8>"$stoka_lock_fifo"
+  stoka_lock_input_fd=8
+
+  printf '%s\n' \
+    "set application_name = 'trada-deploy-$release_id';" \
+    "set statement_timeout = '30s';" \
+    "set lock_timeout = '5s';" \
+    "set idle_session_timeout = '${stoka_lock_max_seconds}s';" \
+    "select pg_try_advisory_lock(hashtext('stoka_restore'), hashtext('run')) as legacy_restore_lock \\gset" \
+    '\if :legacy_restore_lock' \
+    '  select pg_try_advisory_lock(821074002) as restore_lock \gset' \
+    '  \if :restore_lock' \
+    '    select pg_try_advisory_lock(821074001) as backup_lock \gset' \
+    '    \if :backup_lock' \
+    "      with recovered as (update backup_files set status = 'failed', completed_at = now(), message = '备份进程中断，已自动结束' where status = 'running' and created_at <= now() - interval '1 hour' returning id, created_by, backup_type), audit as (insert into operation_logs (id, user_id, action_type, object_type, object_id, old_value, new_value, reason) select 'LOG-BACKUP-INTERRUPTED-' || id, created_by, 'backup_interrupted', 'backup', id, null, jsonb_build_object('backupType', backup_type, 'status', 'failed'), '部署门禁自动恢复超时运行备份' from recovered on conflict (id) do nothing returning object_id) select count(*) as recovered_stale_backups from audit;" \
+    "      select exists(select 1 from restore_jobs where status = 'running') as restore_running \\gset" \
+    "      select exists(select 1 from backup_files where status = 'running') as backup_running \\gset" \
+    '      \if :restore_running' \
+    '        \warn TRADA_DEPLOY_RUNNING_JOB_CONFLICT restore=:restore_running backup=:backup_running' \
+    '        \quit 76' \
+    '      \elif :backup_running' \
+    '        \warn TRADA_DEPLOY_RUNNING_JOB_CONFLICT restore=:restore_running backup=:backup_running' \
+    '        \quit 76' \
+    '      \else' \
+    '        \warn TRADA_DEPLOY_LOCK_READY' \
+    '      \endif' \
+    '    \else' \
+    '      select pg_advisory_unlock(821074002);' \
+    "      select pg_advisory_unlock(hashtext('stoka_restore'), hashtext('run'));" \
+    '      \warn TRADA_DEPLOY_LOCK_CONFLICT' \
+    '      \quit 75' \
+    '    \endif' \
+    '  \else' \
+    "    select pg_advisory_unlock(hashtext('stoka_restore'), hashtext('run'));" \
+    '    \warn TRADA_DEPLOY_LOCK_CONFLICT' \
+    '    \quit 75' \
+    '  \endif' \
+    '\else' \
+    '  \warn TRADA_DEPLOY_LOCK_CONFLICT' \
+    '  \quit 75' \
+    '\endif' \
+    >&"$stoka_lock_input_fd"
+
+  if ! wait_for_lock_marker TRADA_DEPLOY_LOCK_READY; then
+    release_stoka_deploy_locks || true
+    echo 'Stoka restore/backup/deployment locks are unavailable; refusing production cutover.' >&2
+    return 1
+  fi
+  stoka_locks_acquired=1
+  start_stoka_lock_watchdog
+}
+
+assert_stoka_deploy_locks_held() {
+  if [[ -s "$stoka_lock_watchdog_failure" ]]; then
+    cat "$stoka_lock_watchdog_failure" >&2
+    echo 'Stoka deployment lock watchdog reported a failure; refusing to continue.' >&2
+    return 1
+  fi
+  if [[ -z "$stoka_lock_watchdog_pid" ]] || ! kill -0 "$stoka_lock_watchdog_pid" 2>/dev/null; then
+    echo 'Stoka deployment lock watchdog is no longer alive; refusing to continue.' >&2
+    return 1
+  fi
+  if [[ "$stoka_locks_acquired" != 1 || -z "$stoka_lock_pid" ]] || ! kill -0 "$stoka_lock_pid" 2>/dev/null; then
+    [[ ! -s "$stoka_lock_error" ]] || cat "$stoka_lock_error" >&2
+    echo 'Stoka deployment lock session is no longer alive; refusing to continue.' >&2
+    return 1
+  fi
+  stoka_lock_heartbeat=$((stoka_lock_heartbeat + 1))
+  local marker="TRADA_DEPLOY_LOCK_HEARTBEAT_$stoka_lock_heartbeat"
+  if ! printf '%s\n' \
+    'select 1 as trada_deploy_lock_heartbeat;' \
+    "\\warn $marker" >&"$stoka_lock_input_fd"; then
+    echo 'Stoka deployment lock heartbeat could not be sent; refusing to continue.' >&2
+    return 1
+  fi
+  wait_for_lock_marker "$marker"
+}
+
+wait_for_systemd() {
+  local service="$1"
+  for ((attempt = 1; attempt <= health_attempts; attempt += 1)); do
+    if sudo systemctl is-active --quiet "$service"; then return 0; fi
+    if ((attempt < health_attempts)); then sleep 1; fi
+  done
+  sudo systemctl status "$service" --no-pager >&2 || true
+  echo "Service did not become active: $service" >&2
+  return 1
+}
+
+wait_for_http_status() {
+  local name="$1" url="$2" accepted="$3" tls_mode="${4:-verify}"
+  local status="" curl_status=0
+  for ((attempt = 1; attempt <= health_attempts; attempt += 1)); do
+    if [[ "$tls_mode" == "insecure" ]]; then
+      status="$(curl -k -sS -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 "$url")" && curl_status=0 || curl_status=$?
+    elif status="$(curl -sS -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 "$url")"; then
+      curl_status=0
+    else
+      curl_status=$?
+    fi
+    case " $accepted " in
+      *" $status ") [[ "$curl_status" == 0 ]] && return 0 ;;
+    esac
+    if ((attempt < health_attempts)); then sleep 1; fi
+  done
+  echo "Health check failed for $name at $url; expected [$accepted], got ${status:-request-error} (curl exit $curl_status)" >&2
+  return 1
+}
+
+wait_for_fapiaorule_health() {
+  local name="$1" url="$2"
+  local status="" curl_status=0
+  for ((attempt = 1; attempt <= health_attempts; attempt += 1)); do
+    if status="$(sudo bash -c 'set -euo pipefail
+env_file="$1"
+url="$2"
+set -a; source "$env_file"; set +a
+token="${TRADA_INTERNAL_TOKEN:-}"
+[[ -n "$token" ]] || { echo "TRADA_INTERNAL_TOKEN is required for FapiaoRule health check" >&2; exit 1; }
+curl -sS -o /dev/null -w "%{http_code}" --connect-timeout 2 --max-time 5 -H "x-trada-internal-token: $token" "$url"
+' bash "$seal_auth_bridge_env_file" "$url")"; then
+      curl_status=0
+    else
+      curl_status=$?
+    fi
+    if [[ "$curl_status" == 0 && "$status" == 200 ]]; then return 0; fi
+    if ((attempt < health_attempts)); then sleep 1; fi
+  done
+  echo "Health check failed for $name at $url; expected [200], got ${status:-request-error} (curl exit $curl_status)" >&2
+  return 1
+}
+
+capture_service_state() {
+  local service="$1"
+  local enabled active
+  enabled="$(sudo systemctl is-enabled "$service" 2>/dev/null || true)"
+  active="$(sudo systemctl is-active "$service" 2>/dev/null || true)"
+  printf '%s\n%s\n' "${enabled:-not-found}" "${active:-inactive}" > "$rollback_root/$service.state"
+}
+
+restore_service_state() {
+  local service="$1" enabled active
+  local status=0
+  enabled="$(sed -n '1p' "$rollback_root/$service.state")"
+  active="$(sed -n '2p' "$rollback_root/$service.state")"
+  case "$enabled" in
+    enabled|enabled-runtime|linked|linked-runtime|alias) sudo systemctl enable "$service" >/dev/null || status=1 ;;
+    masked|masked-runtime) sudo systemctl mask "$service" >/dev/null || status=1 ;;
+    *) sudo systemctl disable "$service" >/dev/null 2>&1 || status=1 ;;
+  esac
+  if [[ "$active" == "active" ]]; then
+    sudo systemctl restart "$service" || status=1
+  else
+    sudo systemctl stop "$service" >/dev/null 2>&1 || status=1
+  fi
+  return "$status"
+}
+
+stage_web_root() {
+  local source="$1" live="$2" variable_prefix="$3"
+  local parent base stage old live_present=0
+  parent="$(dirname -- "$live")"
+  base="$(basename -- "$live")"
+  stage="$parent/.${base}.trada-stage-$release_id"
+  old="$parent/.${base}.trada-old-$release_id"
+  sudo install -d -- "$parent"
+  sudo rm -rf -- "$stage" "$old"
+  sudo install -d -- "$stage"
+  sudo rsync -a --delete "$source/" "$stage/"
+  if sudo test -e "$live"; then live_present=1; fi
+  printf -v "${variable_prefix}_stage" '%s' "$stage"
+  printf -v "${variable_prefix}_old" '%s' "$old"
+  printf -v "${variable_prefix}_live_present" '%s' "$live_present"
+}
+
+swap_web_root() {
+  local live="$1" stage="$2" old="$3" flag="$4"
+  printf -v "$flag" '%s' 1
+  if sudo test -e "$live"; then sudo mv -- "$live" "$old"; fi
+  sudo mv -- "$stage" "$live"
+}
+
+restore_one_web_root() {
+  local live="$1" old="$2" live_was_present="$3"
+  local status=0
+  if sudo test -e "$old"; then
+    sudo rm -rf -- "$live" || status=1
+    sudo mv -- "$old" "$live" || status=1
+  elif [[ "$live_was_present" != 1 ]]; then
+    sudo rm -rf -- "$live" || status=1
+  fi
+  return "$status"
+}
+
+restore_web_roots() {
+  local status=0
+  [[ "$passauth_swapped" != 1 ]] || restore_one_web_root "$passauth_web_root" "$passauth_old" "${passauth_live_present:-1}" || status=1
+  [[ "$selector_swapped" != 1 ]] || restore_one_web_root "$trada_selector_root" "$selector_old" "${selector_live_present:-1}" || status=1
+  [[ "$formdesk_swapped" != 1 ]] || restore_one_web_root "$formdesk_web_root" "$formdesk_old" "${formdesk_live_present:-1}" || status=1
+  [[ "$seal_swapped" != 1 ]] || restore_one_web_root "$seal_web_root" "$seal_old" "${seal_live_present:-1}" || status=1
+  [[ "$fapiaorule_swapped" != 1 ]] || restore_one_web_root "$fapiaorule_web_root" "$fapiaorule_old" "${fapiaorule_live_present:-1}" || status=1
+  return "$status"
+}
+
+restore_systemd_units() {
+  local service live old live_was_present_variable live_was_present
+  local status=0
+  for service in passauth formdesk seal fapiaorule; do
+    local flag="${service}_unit_swapped"
+    [[ "${!flag}" == 1 ]] || continue
+    live="$systemd_unit_dir/$service.service"
+    old="$systemd_unit_dir/.$service.service.trada-old-$release_id"
+    live_was_present_variable="${service}_unit_live_present"
+    live_was_present="${!live_was_present_variable:-1}"
+    if sudo test -e "$old"; then
+      sudo rm -f -- "$live" || status=1
+      sudo mv -- "$old" "$live" || status=1
+    elif [[ "$live_was_present" != 1 ]]; then
+      sudo rm -f -- "$live" || status=1
+    fi
+  done
+  sudo systemctl daemon-reload || status=1
+  restore_service_state passauth || status=1
+  restore_service_state formdesk || status=1
+  restore_service_state seal || status=1
+  restore_service_state fapiaorule || status=1
+  return "$status"
+}
+
+restore_stoka_environment() {
+  if [[ "$stoka_env_mutated" == 1 ]]; then
+    local stage="$stoka_env_file.trada-restore-$release_id"
+    sudo cp -p -- "$rollback_root/stoka.env" "$stage" || return 1
+    sudo mv -f -- "$stage" "$stoka_env_file" || return 1
+  fi
+}
+
+restore_stoka_container() {
+  [[ "$stoka_stable_tag_mutated" == 1 ]] || return 0
+  [[ -n "$previous_stoka_image" ]] || return 1
+  sudo docker image tag "$previous_stoka_image" "$stoka_stable_image" || return 1
+  [[ "$stoka_container_switch_attempted" == 1 ]] || return 0
+  sudo docker compose -p "$stoka_project" \
+    --env-file "$stoka_env_file" \
+    -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" \
+    up -d --no-build
+}
+
+restore_nginx() {
+  [[ "$nginx_mutated" != 1 ]] && return 0
+  local status=0
+  if [[ "$previous_nginx_present" == 1 ]]; then
+    local stage
+    if stage="$(sudo mktemp "$(dirname -- "$nginx_site")/.trada-nginx-restore.XXXXXX")"; then
+      if sudo cp -p -- "$rollback_root/nginx.site" "$stage"; then
+        sudo mv -f -- "$stage" "$nginx_site" || status=1
+      else
+        sudo rm -f -- "$stage" || true
+        status=1
+      fi
+    else
+      status=1
+    fi
+  else
+    sudo rm -f -- "$nginx_site" || status=1
+  fi
+  if sudo nginx -t; then
+    if sudo systemctl reload nginx; then maintenance_active=0; else status=1; fi
+  else
+    status=1
+  fi
+  return "$status"
+}
+
+prepare_trada_maintenance() {
+  [[ "$previous_nginx_present" == 1 ]] || {
+    echo 'Live Nginx site is required to build the bounded Trada maintenance gate.' >&2
+    return 1
+  }
+  node "$release_root/scripts/ops/create-trada-maintenance-nginx.mjs" \
+    "$rollback_root/nginx.site" "$maintenance_candidate"
+  node "$release_root/scripts/ops/verify-preserved-nginx-locations.mjs" \
+    "$rollback_root/nginx.site" "$maintenance_candidate" --allow-maintenance-gate
+}
+
+activate_trada_maintenance() {
+  local backup_path="$1"
+  bash "$release_root/scripts/ops/install-nginx-config.sh" \
+    "$maintenance_candidate" "$nginx_site" "$backup_path"
+  maintenance_active=1
+  wait_for_http_status trada-maintenance https://127.0.0.1/trada/ '503' insecure
+}
+
+install_final_nginx() {
+  bash "$release_root/scripts/ops/install-nginx-config.sh" \
+    "$release_root/docs/ops/nginx-trada-dual-app.conf" "$nginx_site" "$maintenance_live_backup" \
+    --allow-managed-location-additions
+  maintenance_active=0
+}
+
+verify_previous_services() {
+  local service active
+  local status=0
+  for service in passauth formdesk seal fapiaorule; do
+    active="$(sed -n '2p' "$rollback_root/$service.state")"
+    if [[ "$active" == active ]]; then sudo systemctl is-active --quiet "$service" || status=1; fi
+  done
+  wait_for_http_status rollback-passauth http://127.0.0.1:5176/api/auth/me '200' || status=1
+  wait_for_http_status rollback-formdesk http://127.0.0.1:8791/api/bootstrap '401' || status=1
+  wait_for_http_status rollback-stoka http://127.0.0.1:3000/api/health '200' || status=1
+  if [[ "$(sed -n '2p' "$rollback_root/seal.state")" == active ]]; then
+    wait_for_http_status rollback-seal http://127.0.0.1:8792/api/bootstrap '401' || status=1
+  fi
+  if [[ "$(sed -n '2p' "$rollback_root/fapiaorule.state")" == active ]]; then
+    wait_for_fapiaorule_health rollback-fapiaorule http://127.0.0.1:8793/internal/platform/health || status=1
+  fi
+  return "$status"
+}
+
+rollback_deployment() {
+  [[ "$rollback_running" == 1 ]] && return 1
+  rollback_running=1
+  set +e
+  echo "Deployment failed after live mutation; restoring previous release." >&2
+  local rollback_status=0
+  if [[ "$nginx_mutated" == 1 && "$maintenance_active" != 1 ]]; then
+    if ! activate_trada_maintenance "$maintenance_rollback_backup"; then
+      echo 'Rollback maintenance gate could not be activated; refusing any further stack mutation.' >&2
+      set -e
+      return 1
+    fi
+    maintenance_active=1
+  fi
+  restore_stoka_environment || rollback_status=1
+  restore_stoka_container || rollback_status=1
+  restore_web_roots || rollback_status=1
+  restore_systemd_units || rollback_status=1
+  verify_previous_services || rollback_status=1
+  if [[ "$rollback_status" == 0 ]]; then
+    restore_nginx || rollback_status=1
+  else
+    echo 'Previous stack restore or health verification failed; Trada maintenance remains active and Nginx is not restored.' >&2
+  fi
+  if [[ "$rollback_status" == 0 ]]; then
+    if [[ "$previous_current_link_present" == 1 ]]; then
+      ln -sfn -- "$previous_active_release" "$current_release_link" || rollback_status=1
+    else
+      rm -f -- "$current_release_link" || rollback_status=1
+    fi
+  fi
+  checkpoint rollback-complete || rollback_status=$?
+  set -e
+  return "$rollback_status"
+}
+
+cleanup_failed_release() {
+  local cleanup_status=0 path
+  for path in \
+    "${passauth_stage:-}" "${selector_stage:-}" "${formdesk_stage:-}" "${seal_stage:-}" "${fapiaorule_stage:-}" \
+    "${passauth_unit_stage:-}" "${formdesk_unit_stage:-}" "${seal_unit_stage:-}" "${fapiaorule_unit_stage:-}" \
+    "${stoka_sanitized_env:-}"; do
+    [[ -z "$path" ]] && continue
+    sudo rm -rf -- "$path" || cleanup_status=1
+  done
+  rm -rf -- "$deployment_backup_stage" || cleanup_status=1
+  rm -rf -- "$incoming_release" "$release_root" "$rollback_root" || cleanup_status=1
+  if [[ "$stoka_candidate_image_built" == 1 ]] &&
+    ! sudo docker image rm "$stoka_candidate_image" >/dev/null 2>&1; then
+    echo "Candidate image cleanup failed: $stoka_candidate_image" >&2
+    cleanup_status=1
+  fi
+  if [[ "$stoka_rollback_tag_created" == 1 ]] &&
+    ! sudo docker image rm "$stoka_rollback_image" >/dev/null 2>&1; then
+    echo "Rollback image cleanup failed: $stoka_rollback_image" >&2
+    cleanup_status=1
+  fi
+  return "$cleanup_status"
+}
+
+cleanup_success_artifacts() {
+  local cleanup_status=0 path
+  for path in "$passauth_old" "$selector_old" "$formdesk_old" "$seal_old" "$fapiaorule_old" \
+    "$systemd_unit_dir/.passauth.service.trada-old-$release_id" \
+    "$systemd_unit_dir/.formdesk.service.trada-old-$release_id" \
+    "$systemd_unit_dir/.seal.service.trada-old-$release_id" \
+    "$systemd_unit_dir/.fapiaorule.service.trada-old-$release_id"; do
+    sudo rm -rf -- "$path" || cleanup_status=1
+  done
+  rm -rf -- "$rollback_root" || cleanup_status=1
+  sudo docker image rm "$stoka_candidate_image" >/dev/null 2>&1 || cleanup_status=1
+  [[ "$stoka_rollback_tag_created" != 1 ]] || sudo docker image rm "$stoka_rollback_image" >/dev/null 2>&1 || cleanup_status=1
+
+  local kept=0 candidate candidates
+  if candidates="$(find "$releases_root" -mindepth 1 -maxdepth 1 -type d -print | sort -r)"; then
+    while IFS= read -r candidate; do
+      [[ -z "$candidate" ]] && continue
+      if [[ "$candidate" == "$release_root" || "$candidate" == "$previous_active_release" || "$kept" -lt 2 ]]; then
+        kept=$((kept + 1))
+        continue
+      fi
+      rm -rf -- "$candidate" || cleanup_status=1
+    done <<< "$candidates"
+  else
+    cleanup_status=1
+  fi
+  return "$cleanup_status"
+}
+
+handle_stoka_lock_watchdog_signal() {
+  report_stoka_lock_guard_failure
+  terminate_stoka_guard_child
+  echo 'Stoka deployment lock watchdog failed; refusing to continue.' >&2
+  exit 98
+}
+
+handle_termination_signal() {
+  local signal_name="$1" signal_status="$2"
+  trap '' HUP INT TERM
+  deployment_interrupted=1
+  termination_signal="$signal_name"
+  echo "Deployment interrupted by $signal_name" >&2
+  terminate_stoka_guard_child
+  exit "$signal_status"
+}
+
+handle_exit() {
+  local status="$1"
+  local rollback_complete=0
+  trap - ERR EXIT
+  trap '' HUP INT TERM USR1
+  terminate_stoka_guard_child
+  if [[ "$status" != 0 && "$maintenance_activation_failed" == 1 && "$deployment_committed" != 1 ]]; then
+    echo 'Maintenance activation failed before application mutation; refusing rollback mutations and retaining evidence.' >&2
+    status=1
+  elif [[ "$status" != 0 && "$mutation_started" == 1 && "$deployment_committed" != 1 ]]; then
+    if rollback_deployment; then
+      rollback_complete=1
+    else
+      echo 'Rollback incomplete: one or more previous-release restore checks failed.' >&2
+      status=1
+    fi
+  fi
+  if [[ -n "$stoka_lock_pid" || -n "$stoka_lock_input_fd" ]]; then
+    if ! release_stoka_deploy_locks; then
+      echo 'Failed to cleanly release the Stoka deployment lock session.' >&2
+      status=1
+    fi
+  fi
+  if [[ "$status" != 0 && "$deployment_interrupted" == 1 && "$mutation_started" == 1 && "$deployment_committed" != 1 ]]; then
+    echo "Interruption evidence retained for ${termination_signal:-unknown-signal} at $rollback_root; release retained at $release_root" >&2
+  elif [[ "$status" != 0 && "$maintenance_activation_failed" == 1 && "$deployment_committed" != 1 ]]; then
+    echo "Maintenance activation evidence retained at $rollback_root; release retained at $release_root" >&2
+  elif [[ "$status" != 0 && "$deployment_committed" != 1 && ( "$mutation_started" != 1 || "$rollback_complete" == 1 ) ]]; then
+    cleanup_failed_release || status=1
+  elif [[ "$status" != 0 && "$mutation_started" == 1 && "$rollback_complete" != 1 ]]; then
+    echo "Rollback evidence retained at $rollback_root; release retained at $release_root" >&2
+  fi
+  exit "$status"
+}
+trap 'handle_exit "$?"' EXIT
+trap 'handle_termination_signal SIGHUP 129' HUP
+trap 'handle_termination_signal SIGINT 130' INT
+trap 'handle_termination_signal SIGTERM 143' TERM
+trap 'handle_stoka_lock_watchdog_signal' USR1
+
+mkdir -p -- "$deploy_root" "$releases_root"
+install -d -m 700 -- "$rollback_root"
+exec 9>"$deploy_root/deploy.lock"
+if ! flock -n 9; then
+  echo 'Another Trada deployment is already running; refusing concurrent cutover.' >&2
+  exit 1
+fi
+[[ -d "$incoming_release" ]] || { echo "Incoming release is missing: $incoming_release" >&2; exit 1; }
+mv -- "$incoming_release" "$release_root"
+
+if [[ -L "$current_release_link" ]]; then
+  previous_active_release="$(readlink -f -- "$current_release_link")"
+  previous_current_link_present=1
+fi
+[[ -d "$previous_active_release" ]] || { echo "Previous active release is unavailable" >&2; exit 1; }
+[[ -r "$stoka_env_file" ]] || { echo "Stoka production env is not readable" >&2; exit 1; }
+
+cd "$release_root"
+npm ci
+checkpoint build
+npm run build:packages
+npm run build
+npm run verify:seal-production-layout
+
+preflight_passauth_production_env() {
+  sudo bash -c 'set -euo pipefail
+env_file="$1"
+release_root="$2"
+[[ -r "$env_file" ]] || { echo "PassAuth production env file is not readable" >&2; exit 1; }
+set -a; source "$env_file"; set +a
+[[ "${NODE_ENV:-production}" == production ]] || { echo "PassAuth production env must use NODE_ENV=production" >&2; exit 1; }
+export NODE_ENV=production
+cd "$release_root"
+node scripts/ops/passauth-production-preflight.mjs
+' bash "$passauth_env_file" "$release_root"
+}
+
+read_passauth_sqlite_path() {
+  sudo bash -c 'set -euo pipefail
+env_file="$1"
+release_root="$2"
+set -a; source "$env_file"; set +a
+sqlite_path="${PLATFORM_SQLITE_PATH:-}"
+[[ -n "$sqlite_path" ]] || { echo "PassAuth PLATFORM_SQLITE_PATH is required for deployment backup" >&2; exit 1; }
+[[ "$sqlite_path" == /* ]] || { echo "PassAuth PLATFORM_SQLITE_PATH must be absolute in production" >&2; exit 1; }
+printf "%s" "$sqlite_path"
+' bash "$passauth_env_file" "$release_root"
+}
+
+create_deployment_backups() {
+  local passauth_sqlite_path="$1"
+  local fapiaorule_backup_created=1
+  [[ ! -e "$deployment_backup_root" ]] || { echo "Deployment backup already exists: $deployment_backup_root" >&2; return 1; }
+  rm -rf -- "$deployment_backup_stage"
+  install -d -m 700 -- "$deployment_backups_root" "$deployment_backup_stage"
+
+  node "$release_root/scripts/ops/create-deploy-backups.mjs" sqlite \
+    --source "$passauth_sqlite_path" \
+    --destination "$deployment_backup_stage/passauth.sqlite" \
+    --database-identity passauth \
+    --required-table shared_accounts
+  node "$release_root/scripts/ops/create-deploy-backups.mjs" sqlite \
+    --source "$formdesk_sqlite_path" \
+    --destination "$deployment_backup_stage/formdesk.sqlite" \
+    --database-identity formdesk \
+    --required-table users
+  node "$release_root/scripts/ops/create-deploy-backups.mjs" sqlite \
+    --source "$seal_sqlite_path" \
+    --destination "$deployment_backup_stage/seal.sqlite" \
+    --database-identity seal \
+    --required-table seal_cases
+  if [[ ! -e "$fapiaorule_sqlite_path" ]]; then
+    echo "Skipping FapiaoRule deployment backup: database is not initialized yet ($fapiaorule_sqlite_path)"
+    fapiaorule_backup_created=0
+  elif node --input-type=module - "$fapiaorule_sqlite_path" <<'NODE'
+import { DatabaseSync } from 'node:sqlite'
+
+const database = new DatabaseSync(process.argv[2], { readOnly: true })
+try {
+  const table = database.prepare(
+    "select name from sqlite_master where type = 'table' and name = 'custom_rule_categories'",
+  ).get()
+  process.exit(table ? 0 : 2)
+} finally {
+  database.close()
+}
+NODE
+  then
+    node "$release_root/scripts/ops/create-deploy-backups.mjs" sqlite \
+      --source "$fapiaorule_sqlite_path" \
+      --destination "$deployment_backup_stage/fapiaorule.sqlite" \
+      --database-identity fapiaorule \
+      --required-table custom_rule_categories
+  else
+    fapiaorule_backup_status=$?
+    if [[ "$fapiaorule_backup_status" -eq 2 ]]; then
+      echo "Skipping FapiaoRule deployment backup: custom_rule_categories is not initialized yet ($fapiaorule_sqlite_path)"
+      fapiaorule_backup_created=0
+    else
+      echo "Unable to inspect FapiaoRule database before deployment backup: $fapiaorule_sqlite_path" >&2
+      return "$fapiaorule_backup_status"
+    fi
+  fi
+
+  if ! (
+    umask 077
+    sudo docker compose -p "$stoka_project" \
+      --env-file "$stoka_env_file" \
+      -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" \
+      exec -T postgres pg_dump \
+      --format=p --clean --if-exists --no-owner --no-privileges --serializable-deferrable \
+      -U stoka -d stoka > "$deployment_backup_stage/stoka.sql"
+  ); then
+    echo 'Consistent Stoka pg_dump failed; refusing production cutover.' >&2
+    return 1
+  fi
+  chmod 600 "$deployment_backup_stage/stoka.sql"
+
+  local manifest_args=(manifest --directory "$deployment_backup_stage" --operation "production-deploy:$release_id")
+  if [[ "$fapiaorule_backup_created" -eq 0 ]]; then
+    manifest_args+=(--optional-database-identities fapiaorule)
+  fi
+  node "$release_root/scripts/ops/create-deploy-backups.mjs" "${manifest_args[@]}"
+  [[ -s "$deployment_backup_stage/backup-manifest.json" ]] || { echo 'Deployment backup manifest is missing' >&2; return 1; }
+  mv -- "$deployment_backup_stage" "$deployment_backup_root"
+  node "$release_root/scripts/ops/create-deploy-backups.mjs" fsync-directory \
+    --directory "$deployment_backups_root"
+  echo "Verified deployment database backup retained at $deployment_backup_root"
+}
+
+preflight_passauth_production_env
+command -v soffice >/dev/null 2>&1 || { echo 'LibreOffice soffice is required before deployment' >&2; exit 1; }
+sudo test -s "$seal_auth_bridge_env_file" || { echo 'Seal auth bridge env must exist before deployment' >&2; exit 1; }
+
+stage_web_root "$release_root/frontend/apps/platform/dist" "$passauth_web_root" passauth
+stage_web_root "$release_root/frontend/apps/platform/static" "$trada_selector_root" selector
+stage_web_root "$release_root/frontend/apps/formdesk/dist" "$formdesk_web_root" formdesk
+stage_web_root "$release_root/frontend/apps/seal/dist" "$seal_web_root" seal
+stage_web_root "$release_root/frontend/apps/fapiaorule/dist" "$fapiaorule_web_root" fapiaorule
+
+release_root_unit="$(systemd_escape "$release_root")"
+passauth_env_file_unit="$(systemd_escape "$passauth_env_file")"
+passauth_data_dir_unit="$(systemd_escape "$passauth_data_dir")"
+formdesk_sqlite_path_unit="$(systemd_escape "$formdesk_sqlite_path")"
+formdesk_auth_bridge_env_file_unit="$(systemd_escape "$formdesk_auth_bridge_env_file")"
+formdesk_data_dir_unit="$(systemd_escape "$formdesk_data_dir")"
+seal_sqlite_path_unit="$(systemd_escape "$seal_sqlite_path")"
+seal_storage_dir_unit="$(systemd_escape "$seal_storage_dir")"
+seal_auth_bridge_env_file_unit="$(systemd_escape "$seal_auth_bridge_env_file")"
+fapiaorule_sqlite_path_unit="$(systemd_escape "$fapiaorule_sqlite_path")"
+sudo install -d -- "$systemd_unit_dir"
+passauth_unit_stage="$systemd_unit_dir/.passauth.service.trada-stage-$release_id"
+formdesk_unit_stage="$systemd_unit_dir/.formdesk.service.trada-stage-$release_id"
+seal_unit_stage="$systemd_unit_dir/.seal.service.trada-stage-$release_id"
+fapiaorule_unit_stage="$systemd_unit_dir/.fapiaorule.service.trada-stage-$release_id"
+
+# Final atomic target: sudo tee /etc/systemd/system/passauth.service
+sudo tee "$passauth_unit_stage" >/dev/null <<PASSAUTH_UNIT
+[Unit]
+Description=PassAuth API
+After=network.target
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory="$release_root_unit"
+EnvironmentFile="$passauth_env_file_unit"
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/npm --workspace ./backend/apps/platform run start
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ReadWritePaths="$passauth_data_dir_unit" /tmp
+[Install]
+WantedBy=multi-user.target
+PASSAUTH_UNIT
+
+# Final atomic target: sudo tee /etc/systemd/system/formdesk.service
+sudo tee "$formdesk_unit_stage" >/dev/null <<FORMDESK_UNIT
+[Unit]
+Description=FormDesk API
+After=network.target passauth.service
+Wants=passauth.service
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory="$release_root_unit"
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=8791
+Environment="SQLITE_PATH=$formdesk_sqlite_path_unit"
+Environment=SESSION_COOKIE_NAME=formdesk_session
+Environment=SESSION_COOKIE_PATH=/
+Environment=SESSION_COOKIE_SECURE=true
+Environment=CHROME_BIN=/usr/bin/google-chrome
+EnvironmentFile="-$formdesk_auth_bridge_env_file_unit"
+ExecStart=/usr/bin/npm --workspace ./backend/apps/formdesk run start
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ReadWritePaths="$formdesk_data_dir_unit" /tmp
+[Install]
+WantedBy=multi-user.target
+FORMDESK_UNIT
+
+# SEAL_UNIT_CONTENT
+sudo tee "$seal_unit_stage" >/dev/null <<SEAL_UNIT
+[Unit]
+Description=Seal API
+After=network.target passauth.service
+Wants=passauth.service
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory="$release_root_unit"
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=8792
+Environment="SQLITE_PATH=$seal_sqlite_path_unit"
+Environment="SEAL_STORAGE_DIR=$seal_storage_dir_unit"
+Environment=PLATFORM_AUTH_MODE=required
+Environment=PLATFORM_AUTH_VERIFY_URL=http://127.0.0.1:5176
+Environment=PLATFORM_SESSION_COOKIE_NAME=passauth_session
+Environment=LIBREOFFICE_BIN=/usr/bin/soffice
+EnvironmentFile="-$seal_auth_bridge_env_file_unit"
+ExecStart=/usr/bin/npm --workspace ./backend/apps/seal run start
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ReadWritePaths="$(systemd_escape "$(dirname "$seal_sqlite_path")")" "$seal_storage_dir_unit" /tmp
+[Install]
+WantedBy=multi-user.target
+SEAL_UNIT
+# SEAL_UNIT_CONTENT_END
+
+# FAPIAORULE_UNIT_CONTENT
+sudo tee "$fapiaorule_unit_stage" >/dev/null <<FAPIAORULE_UNIT
+[Unit]
+Description=FapiaoRule API
+After=network.target passauth.service
+Wants=passauth.service
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory="$release_root_unit"
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=8793
+Environment="SQLITE_PATH=$fapiaorule_sqlite_path_unit"
+Environment=PLATFORM_AUTH_MODE=required
+Environment=PLATFORM_AUTH_VERIFY_URL=http://127.0.0.1:5176
+Environment=PLATFORM_SESSION_COOKIE_NAME=passauth_session
+EnvironmentFile="-$seal_auth_bridge_env_file_unit"
+ExecStart=/usr/bin/npm --workspace ./backend/apps/fapiaorule run start
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ReadWritePaths="$(systemd_escape "$(dirname "$fapiaorule_sqlite_path")")" /tmp
+[Install]
+WantedBy=multi-user.target
+FAPIAORULE_UNIT
+# FAPIAORULE_UNIT_CONTENT_END
+
+for service in passauth formdesk seal fapiaorule; do capture_service_state "$service"; done
+previous_seal_enabled_state="$(sed -n '1p' "$rollback_root/seal.state")"
+previous_fapiaorule_enabled_state="$(sed -n '1p' "$rollback_root/fapiaorule.state")"
+if sudo test -e "$nginx_site"; then
+  sudo cp -p -- "$nginx_site" "$rollback_root/nginx.site"
+  previous_nginx_present=1
+fi
+
+previous_stoka_container="$(sudo docker compose -p "$stoka_project" --env-file "$stoka_env_file" -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" ps -q app)"
+[[ -n "$previous_stoka_container" ]] || { echo 'Running Stoka app container was not found' >&2; exit 1; }
+previous_stoka_image="$(sudo docker inspect --format '{{.Image}}' "$previous_stoka_container")"
+[[ -n "$previous_stoka_image" ]] || { echo 'Running Stoka app image was not found' >&2; exit 1; }
+
+stoka_sanitized_env="$stoka_env_file.trada-sanitized-$release_id"
+sudo install -m 600 /dev/null "$stoka_sanitized_env"
+sudo awk '!/^STOKA_INITIAL_ADMIN_PASSWORD=/' "$stoka_env_file" | sudo tee "$stoka_sanitized_env" >/dev/null
+sudo chown --reference="$stoka_env_file" "$stoka_sanitized_env"
+sudo chmod 600 "$stoka_sanitized_env"
+sudo cp -p -- "$stoka_env_file" "$rollback_root/stoka.env"
+if sudo grep -q '^STOKA_INITIAL_ADMIN_PASSWORD=' "$stoka_env_file"; then stoka_env_had_legacy=1; fi
+
+sudo systemctl is-active --quiet passauth
+sudo systemctl is-active --quiet formdesk
+sudo systemctl is-active --quiet seal
+wait_for_http_status baseline-passauth http://127.0.0.1:5176/api/auth/me '200'
+wait_for_http_status baseline-formdesk http://127.0.0.1:8791/api/bootstrap '401'
+wait_for_http_status baseline-seal http://127.0.0.1:8792/api/bootstrap '401'
+if sudo systemctl is-active --quiet fapiaorule; then
+  wait_for_fapiaorule_health baseline-fapiaorule http://127.0.0.1:8793/internal/platform/health
+elif sudo test -e "$systemd_unit_dir/fapiaorule.service"; then
+  echo 'Existing FapiaoRule unit is inactive; refusing deployment.' >&2
+  exit 1
+fi
+wait_for_http_status baseline-stoka http://127.0.0.1:3000/api/health '200'
+
+sudo docker compose -p "$stoka_project" --env-file "$stoka_sanitized_env" -f "$release_root/backend/apps/stoka/docker-compose.yml" config --quiet
+sudo docker build \
+  --build-arg VITE_API_BASE_PATH=/trada/stoka/api \
+  --file "$release_root/backend/apps/stoka/Dockerfile" \
+  --tag "$stoka_candidate_image" \
+  "$release_root"
+stoka_candidate_image_built=1
+node "$release_root/scripts/ops/verify-forward-compatible-schema.mjs" "$previous_active_release" "$release_root"
+passauth_sqlite_path="$(read_passauth_sqlite_path)"
+acquire_stoka_deploy_locks
+run_with_stoka_lock_watchdog create_deployment_backups "$passauth_sqlite_path"
+assert_stoka_deploy_locks_held
+checkpoint preflight-complete
+prepare_trada_maintenance
+
+mutation_started=1
+nginx_mutated=1
+checkpoint mutation-started
+if ! run_with_stoka_lock_watchdog activate_trada_maintenance "$nginx_site_bak"; then
+  maintenance_activation_failed=1
+  echo 'Trada maintenance gate activation failed; no application stack mutation was attempted.' >&2
+  exit 1
+fi
+maintenance_active=1
+checkpoint maintenance-active
+swap_web_root "$passauth_web_root" "$passauth_stage" "$passauth_old" passauth_swapped
+checkpoint after-passauth-swap
+swap_web_root "$trada_selector_root" "$selector_stage" "$selector_old" selector_swapped
+checkpoint after-selector-swap
+swap_web_root "$formdesk_web_root" "$formdesk_stage" "$formdesk_old" formdesk_swapped
+checkpoint after-formdesk-swap
+swap_web_root "$seal_web_root" "$seal_stage" "$seal_old" seal_swapped
+checkpoint after-seal-swap
+swap_web_root "$fapiaorule_web_root" "$fapiaorule_stage" "$fapiaorule_old" fapiaorule_swapped
+checkpoint after-fapiaorule-swap
+
+for service in passauth formdesk seal fapiaorule; do
+  live="$systemd_unit_dir/$service.service"
+  stage_variable="${service}_unit_stage"
+  old="$systemd_unit_dir/.$service.service.trada-old-$release_id"
+  live_present_variable="${service}_unit_live_present"
+  if sudo test -e "$live"; then
+    printf -v "$live_present_variable" '%s' 1
+  else
+    printf -v "$live_present_variable" '%s' 0
+  fi
+  flag="${service}_unit_swapped"
+  printf -v "$flag" '%s' 1
+  if [[ "${!live_present_variable}" == 1 ]]; then sudo mv -- "$live" "$old"; fi
+  sudo mv -- "${!stage_variable}" "$live"
+  checkpoint "after-$service-unit-swap"
+done
+
+remove_legacy_stoka_initial_admin_password() {
+  stoka_env_mutated=1
+  sudo mv -f -- "$stoka_sanitized_env" "$stoka_env_file"
+  stoka_sanitized_env=""
+}
+remove_legacy_stoka_initial_admin_password
+
+run_with_stoka_lock_watchdog sudo systemctl daemon-reload
+run_with_stoka_lock_watchdog sudo systemctl enable seal >/dev/null
+run_with_stoka_lock_watchdog sudo systemctl enable fapiaorule >/dev/null
+run_with_stoka_lock_watchdog sudo systemctl restart passauth formdesk seal fapiaorule
+run_with_stoka_lock_watchdog wait_for_systemd passauth
+run_with_stoka_lock_watchdog wait_for_systemd formdesk
+run_with_stoka_lock_watchdog wait_for_systemd seal
+run_with_stoka_lock_watchdog wait_for_systemd fapiaorule
+run_with_stoka_lock_watchdog wait_for_http_status passauth http://127.0.0.1:5176/api/auth/me '200'
+run_with_stoka_lock_watchdog wait_for_http_status formdesk http://127.0.0.1:8791/api/bootstrap '401'
+run_with_stoka_lock_watchdog wait_for_http_status seal http://127.0.0.1:8792/api/bootstrap '401'
+run_with_stoka_lock_watchdog wait_for_fapiaorule_health fapiaorule http://127.0.0.1:8793/internal/platform/health
+echo 'Deploy risk: FormDesk login smoke test required after Secure cookie cutover behind Nginx TLS.'
+assert_stoka_deploy_locks_held
+
+run_with_stoka_lock_watchdog sudo docker compose -p "$stoka_project" --env-file "$stoka_env_file" -f "$release_root/backend/apps/stoka/docker-compose.yml" config --quiet
+stoka_rollback_tag_created=1
+run_with_stoka_lock_watchdog sudo docker image tag "$previous_stoka_image" "$stoka_rollback_image"
+stoka_stable_tag_mutated=1
+run_with_stoka_lock_watchdog sudo docker image tag "$stoka_candidate_image" "$stoka_stable_image"
+stoka_container_switch_attempted=1
+run_with_stoka_lock_watchdog sudo docker compose -p "$stoka_project" --env-file "$stoka_env_file" -f "$release_root/backend/apps/stoka/docker-compose.yml" up -d --no-build
+run_with_stoka_lock_watchdog wait_for_http_status stoka http://127.0.0.1:3000/api/health '200'
+assert_stoka_deploy_locks_held
+# Delegation contract: bash scripts/ops/install-nginx-config.sh
+maintenance_active=0
+run_with_stoka_lock_watchdog install_final_nginx
+checkpoint maintenance-released
+run_with_stoka_lock_watchdog wait_for_http_status trada-selector https://127.0.0.1/trada/ '200' insecure
+run_with_stoka_lock_watchdog wait_for_http_status passauth-edge https://127.0.0.1/trada/passauth/ '200' insecure
+run_with_stoka_lock_watchdog wait_for_http_status formdesk-edge https://127.0.0.1/trada/formdesk/ '200' insecure
+run_with_stoka_lock_watchdog wait_for_http_status stoka-edge https://127.0.0.1/trada/stoka/ '200' insecure
+run_with_stoka_lock_watchdog wait_for_http_status seal-edge https://127.0.0.1/trada/seal/ '200' insecure
+run_with_stoka_lock_watchdog wait_for_http_status fapiaorule-edge https://127.0.0.1/trada/fapiaorule/ '200' insecure
+run_with_stoka_lock_watchdog wait_for_http_status public-trada-selector "$public_origin/trada/" '200'
+run_with_stoka_lock_watchdog wait_for_http_status public-passauth "$public_origin/trada/passauth/" '200'
+run_with_stoka_lock_watchdog wait_for_http_status public-formdesk "$public_origin/trada/formdesk/" '200'
+run_with_stoka_lock_watchdog wait_for_http_status public-stoka "$public_origin/trada/stoka/" '200'
+run_with_stoka_lock_watchdog wait_for_http_status public-seal "$public_origin/trada/seal/" '200'
+run_with_stoka_lock_watchdog wait_for_http_status public-fapiaorule "$public_origin/trada/fapiaorule/" '200'
+assert_stoka_deploy_locks_held
+checkpoint late-health
+
+commit_current_release() {
+  local stage="$deploy_root/.current.trada-stage-$release_id"
+  ln -s -- "$release_root" "$stage"
+  mv -Tf -- "$stage" "$current_release_link"
+}
+commit_current_release
+deployment_committed=1
+if ! release_stoka_deploy_locks; then
+  echo 'Production release is committed and healthy, but Stoka deployment-lock cleanup needs operator attention; rollback was not attempted.' >&2
+  exit 1
+fi
+if ! cleanup_success_artifacts; then
+  echo 'Release committed, but bounded rollback artifact cleanup needs operator attention.' >&2
+  exit 1
+fi
+echo "Production release committed: $release_id"

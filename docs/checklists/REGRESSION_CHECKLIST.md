@@ -8,8 +8,8 @@
 - [ ] 内容 padding/rhythm 只来自 foundation token + 共享 `.workspace` / `.panel` / `.stack`；应用未 shadow `.workspace`/`.workspace-header`/`.panel`/`.panel-heading`/`.stack`/`.main-content`/`.main-area`。
 - [ ] 卡片标题在共享 `Panel` 内部；>=2 个相关 panel 的卡片外分组标题走共享 `Section`。
 - [ ] 护栏测试通过：`frontend/apps/*/src` 未新增手写 `workspace-header`/`.sidebar`/`.nav-item`/`primary-button`/`form-grid` 等壳层或控件 class。
-- [ ] z-index 阶梯护栏通过：`mobile-header(120) < modal(1000) < popover(2147483000)`；`.modal-backdrop` 用 `var(--trada-z-modal)`（`ui-unification-guards.test.mjs`）。
-- [ ] 通用弹窗走共享 `Modal`；加载/空/错误/成功/无权限走 `@trada/ui/states`（含 `PermissionGate`，前端显隐不替代后端鉴权）。
+- [ ] z-index 阶梯护栏通过：`mobile-header(120) < modal(1000) < popover(2147483000) < session-gate(2147483600)`；`.modal-backdrop` 用 `var(--trada-z-modal)`，不可关闭的会话门禁用 `var(--trada-z-session-gate)`（`ui-unification-guards.test.mjs`）。
+- [ ] 通用弹窗和异步确认走共享 `Modal` / `useConfirmDialog`，焦点进入、Tab 约束、Escape 和焦点恢复有测试；只有同步离页/`beforeunload` 保留原生确认。加载/空/错误/成功/无权限走 `@trada/ui/states`（含 `PermissionGate`，前端显隐不替代后端鉴权）。
 - [ ] 迁移弹窗根类（`unrecognized-info-dialog`/`draft-leave-dialog`/`role-label-dialog`/`create-account-dialog`）只挂共享 `<Modal>`；Seal PDF 工作区、FormDesk 文档预览等业务专用面板未被误迁移。
 - [ ] 改共享组件（`@trada/ui/*`）后，所有调用方应用展示/交互/权限一致（手动或快照核对四应用）。
 - [ ] 四应用 `build` + 各自 `test:run` 通过。
@@ -17,7 +17,7 @@
 ## API → UI 覆盖回归
 - [ ] 关键路径前后端贯通测试：required field 校验、workflow action CTA、permission 显隐、error 提示、状态反馈。
 - [ ] 标注「无需前端入口」的能力，豁免原因仍成立。
-- [ ] 真缺口（如 Stoka 补货队列处置）修复后有锁定测试。
+- [ ] 真缺口修复后有锁定测试；已确认 Covered 的 Stoka 补货队列处置和入仓提醒不得重新登记为 Missing。
 
 ## 数据安全回归（见 AGENTS.md）
 - [ ] seed/迁移再次运行不覆盖用户改动、缺失数据会被补齐。

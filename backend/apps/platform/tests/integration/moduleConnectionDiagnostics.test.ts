@@ -18,9 +18,12 @@ describe('module connection diagnostics', () => {
       internalToken: 'internal-secret',
     })()
 
-    expect(fetchMock).toHaveBeenCalledWith('http://127.0.0.1:8791/internal/platform/health', {
-      headers: { 'x-trada-internal-token': 'internal-secret' },
-    })
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://127.0.0.1:8791/internal/platform/health',
+      expect.objectContaining({
+        headers: { 'x-trada-internal-token': 'internal-secret' },
+      }),
+    )
     expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining('/profile'), expect.anything())
     expect(diagnostics[0]).toMatchObject({
       moduleKey: 'formdesk',
@@ -57,11 +60,91 @@ describe('module connection diagnostics', () => {
     expect(JSON.stringify(diagnostics)).not.toContain('/var/lib/db')
     expect(JSON.stringify(diagnostics)).not.toContain('token@example')
   })
+
+  it('uses an injected finite timeout for module health checks', async () => {
+    const timeoutCause = Object.assign(new Error('timed out'), { name: 'TimeoutError' })
+    const fetchMock = vi.fn(async (_url: string | URL | Request, options?: RequestInit) => {
+      expect(options?.signal).toBeInstanceOf(AbortSignal)
+      throw timeoutCause
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const diagnostics = await createModuleConnectionDiagnostics({
+      formdeskBaseUrl: 'http://127.0.0.1:8791/internal/platform',
+      internalToken: 'internal-secret',
+      requestTimeoutMs: 25,
+    })()
+
+    expect(diagnostics[0]).toMatchObject({ status: 'connection', errorCategory: 'connection' })
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://127.0.0.1:8791/internal/platform/health',
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    )
+  })
 })
 
 describe('HTTP module admin client', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
+  })
+
+  it('preserves explicit authorization status and maps network, parse, and timeout failures', async () => {
+    const networkCause = new Error('connect failed')
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ message: 'denied' }), { status: 403 }))
+      .mockRejectedValueOnce(networkCause)
+      .mockResolvedValueOnce(new Response('not-json', { status: 200 }))
+      .mockImplementationOnce((_url: string | URL | Request, options?: RequestInit) => {
+        expect(options?.signal).toBeInstanceOf(AbortSignal)
+        const signal = options?.signal as AbortSignal
+        return new Promise<Response>((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+        })
+      })
+    vi.stubGlobal('fetch', fetchMock)
+    const client = createHttpModuleAdminClient({
+      formdeskBaseUrl: 'http://127.0.0.1:8791/internal/platform',
+      internalToken: 'internal-secret',
+      requestTimeoutMs: 25,
+    })
+
+    await expect(client?.getFormDeskProfile?.('auth-user-1')).rejects.toMatchObject({ status: 403 })
+    await expect(client?.getFormDeskProfile?.('auth-user-1')).rejects.toMatchObject({
+      status: 502,
+      cause: networkCause,
+    })
+    await expect(client?.getFormDeskProfile?.('auth-user-1')).rejects.toMatchObject({
+      status: 502,
+      cause: expect.any(Error),
+    })
+    await expect(client?.getFormDeskProfile?.('auth-user-1')).rejects.toMatchObject({
+      status: 504,
+      cause: expect.objectContaining({ name: 'TimeoutError' }),
+    })
+  })
+
+  it('preserves a timeout while reading a successful module response body as 504', async () => {
+    const timeoutCause = Object.assign(new Error('credential=secret leaked while reading body'), {
+      name: 'AbortError',
+    })
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: vi.fn(async () => {
+        throw timeoutCause
+      }),
+    } as unknown as Response)))
+    const client = createHttpModuleAdminClient({
+      formdeskBaseUrl: 'http://127.0.0.1:8791/internal/platform',
+      internalToken: 'internal-secret',
+    })
+
+    await expect(client?.getFormDeskProfile?.('auth-user-1')).rejects.toMatchObject({
+      status: 504,
+      message: '模块权限接口请求超时',
+      cause: timeoutCause,
+    })
   })
 
   it('uses Stoka business-permissions as the primary path and keeps the 404 fallback safe', async () => {

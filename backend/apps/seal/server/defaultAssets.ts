@@ -30,7 +30,11 @@ function stampSvg({ center, ring }: { center: string; ring: string }) {
   `
 }
 
-export async function ensureDefaultSealAssets(repository: Repository) {
+export async function ensureDefaultSealAssets(repository: Repository, enabled = false) {
+  if (!enabled) {
+    return
+  }
+
   const existingStamps = repository.listAssets(SYSTEM_ACTOR).filter((asset) => asset.kind === 'stamp')
   if (existingStamps.length > 0) {
     return

@@ -1,4 +1,4 @@
-import { Router } from 'express'
+import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletion.js'
 import { customerScopeQuery, requireAuth, requirePermission } from '../auth/permissions.js'
 import { parsePlanModel, planModelLabel } from '../customerPlan/customerPlanService.js'
 import type { Queryable } from '../../shared/types.js'
@@ -12,13 +12,14 @@ async function latestCalculationRunId(pool: Queryable) {
 }
 
 export function createCalculationRoutes() {
-  const router = Router()
+  const router = createMutationAwareRouter()
   const readWorkbench = requirePermission('workbench.full_matrix.read')
 
   router.post('/calculation/run', requireAuth, requirePermission('system.calculation.run'), async (request, response, next) => {
     try {
       response.json(await runCalculation(request.pool, {
-        userId: request.currentUser?.id ?? null,
+        actorId: request.currentUser?.id ?? null,
+        trigger: 'manual',
         today: (request.body as Record<string, unknown> | undefined)?.today,
       }))
     } catch (error) {

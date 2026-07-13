@@ -1,10 +1,11 @@
 import { newDb } from 'pg-mem'
 import { afterEach } from 'vitest'
-import type { Queryable } from '../../server/shared/types'
+import type { Queryable, TransactionCapable, TransactionClient } from '../../server/shared/types'
 import { applySchema } from '../../server/db/migrate'
 import { seedDatabase } from '../../server/db/seed'
+import { TEST_ONLY_SEED_OPTIONS } from './testCredentials'
 
-type TestPool = Queryable & {
+type TestPool = Queryable & TransactionCapable & {
   end?: () => Promise<void>
 }
 
@@ -16,7 +17,7 @@ afterEach(async () => {
   await Promise.all(pools.map((pool) => pool.end?.()))
 })
 
-export async function createTestPool(seed = true): Promise<Queryable> {
+async function createTestDatabase(seed: boolean) {
   const db = newDb({ autoCreateForeignKeyIndices: true, noAstCoverageCheck: true })
   db.public.registerFunction({
     name: 'now',
@@ -24,11 +25,28 @@ export async function createTestPool(seed = true): Promise<Queryable> {
     implementation: () => new Date(),
   })
   const { Pool } = db.adapters.createPg()
-  const pool = new Pool() as TestPool
-  openPools.add(pool)
-  await applySchema(pool)
-  if (seed) {
-    await seedDatabase(pool)
+  const adapterPool = new Pool()
+  const pool: TestPool = {
+    query: (text, values) => adapterPool.query(text, values),
+    connect: async () => adapterPool.connect() as Promise<TransactionClient>,
+    end: () => adapterPool.end(),
   }
-  return pool
+  openPools.add(pool)
+  await applySchema(adapterPool as Queryable)
+  if (seed) {
+    await seedDatabase(adapterPool as Queryable, TEST_ONLY_SEED_OPTIONS)
+  }
+  return { db, pool }
+}
+
+export async function createTestPool(seed = true): Promise<Queryable> {
+  return (await createTestDatabase(seed)).pool
+}
+
+export async function createSnapshotCapableTestPool(seed = true) {
+  const { db, pool } = await createTestDatabase(seed)
+  return {
+    pool: pool as Queryable,
+    snapshot: () => db.backup(),
+  }
 }

@@ -4,7 +4,7 @@
 
 ## 目标
 
-FormDesk、Stoka、Seal 和 platform host 共用一套登录入口，同时保持业务数据、业务权限、操作日志、备份和模块配置隔离。
+FormDesk、Stoka、Seal、FapiaoRule 和 platform host 共用一套登录入口，同时保持业务数据、业务权限、操作日志、备份和模块配置隔离。
 
 共享认证只解决“这个人是谁、账号是否可用、是否已经登录”。业务模块自己决定“这个人在本模块能做什么”。PassAuth 可以作为管理员统一入口，通过模块内部管理 API 查询和设置模块业务权限，但权限数据、校验和操作日志仍归模块自己。
 
@@ -21,7 +21,7 @@ FormDesk、Stoka、Seal 和 platform host 共用一套登录入口，同时保�
 - 必要的账号创建/更新时间
 - 模块访问授权，例如账号是否可以打开 FormDesk、Stoka 或 Seal
 
-`authUserId` 是 FormDesk、Stoka 和 Seal 之间唯一稳定的身份桥。
+`authUserId` 是 FormDesk、Stoka、Seal 和 FapiaoRule 之间唯一稳定的身份桥。
 
 ## 共享 Auth 禁止拥有的数据
 
@@ -30,6 +30,7 @@ FormDesk、Stoka、Seal 和 platform host 共用一套登录入口，同时保�
 - FormDesk 电话、签章、客户权限、客户资料、主体、上游、产品、合同、仓库、PDF/export 数据和 FormDesk 备份策略。
 - Stoka 角色、模块权限、客户、港口大仓、产品、客户计划、客户订单、库存、船期安排、计算结果、操作日志、备份和业务表。
 - Seal 用印记录、OA 审批截图、上传原件、规范 PDF、归档 PDF、印章/签名资产版本、全文搜索索引、OCR/摘要结果、Seal 审计日志和用印权限。
+- FapiaoRule 自定义规则覆盖和审计记录。
 - 跨模块业务权限的持久化副本。PassAuth 可以转发管理员操作给模块内部 API，但不能在共享 auth 表中保存这些业务权限。
 - 跨模块业务操作日志。
 
@@ -62,31 +63,42 @@ Seal 本地 profile 可以保存：
 - 印章库、签名库和用印权限归属
 - 审计日志归属
 
+FapiaoRule 不创建模块 profile 或业务角色；它自己的 SQLite 仅保存规则覆盖和审计记录，并将审计归属关联到已验证的 `authUserId`。
+
 ## 当前部署路由
 
 当前代码和部署文档采用 `/trada/` 下的模块前缀路由，避免和同服务器其它项目冲突：
 
-- `/trada/`：应用切换器。它检查 PassAuth 会话，已登录时展示 FormDesk、Stoka、Seal 和 PassAuth 入口，未登录时进入统一登录页。
+- `/trada/`：应用切换器。它检查 PassAuth 会话，已登录时展示 FormDesk、Stoka、Seal、FapiaoRule 和 PassAuth 入口，未登录时进入统一登录页。
 - `/trada/login`：共享登录页。
 - `/trada/formdesk`：FormDesk 模块。
 - `/trada/stoka`：Stoka 模块。
 - `/trada/seal`：Seal 用印归档模块。
+- `/trada/fapiaorule`：FapiaoRule 发票规则共享工具。
 - `/trada/account-center`：共享账号中心。
 - `/trada/passauth/api/auth/*`：共享登录、退出、当前账号、密码和账号状态 API。
 - `/trada/passauth/api/passauth/*`：PassAuth 账号中心和模块授权 API。
 - `/trada/formdesk/api/*`：FormDesk API。
 - `/trada/stoka/api/*`：Stoka API。
 - `/trada/seal/api/*`：Seal API。
+- `/trada/fapiaorule/api/*`：FapiaoRule API。
 
 共享服务器上的非 Trada 项目、保留公网前缀、本机端口、部署目录和证书路径只记录在 `/Users/junyu/DevProjects/SC Server Info/tencent cloud 1/server-access.md` 及同目录相关文件中。Trada 的新模块、兼容路由、Nginx 模板整理和端口调整不能占用、删除或改写这些资源；如确需调整，必须先按共享服务器信息目录中的归属说明处理。
 
 根 `/api/*` 兼容路由已退役，不能作为兼容入口、新模块或新接口的默认入口。旧写法 `/api/auth/*`、`/api/formdesk/*`、`/api/stoka/*`、`/api/seal/*` 不是当前部署事实。旧的站点根 Trada 路由 `/login`、`/formdesk`、`/stoka`、`/seal`、`/account-center`、`/passauth/api/*`、`/formdesk/api/*`、`/stoka/api/*`、`/seal/api/*` 也不是当前部署事实；如果未来要重新采用，需要同步更新 Nginx、前端 base path、部署 runbook 和测试。
+
+## 共享工具：仅会话访问
+
+FapiaoRule 属于共享工具而非模块授权应用：所有 `active` PassAuth 账号只要持有有效共享会话即可使用；它不读取或写入 `module_grants`，不需要本地 profile 或业务角色，账号中心也不显示管理入口。禁用账号、失效会话和 `mustChangePassword=true` 的会话仍必须被拒绝。
+
+模块和共享工具都通过仅限受信内网调用的 PassAuth `/internal/passauth/session-identity` 校验会话身份。该端点返回最小身份（包括 `authUserId`、展示名和账号活动状态），不返回业务权限、模块 grant 或 session token；调用方必须独立执行自身的业务边界校验。FapiaoRule 只接受该端点确认的有效活动会话。
 
 ## 模块进入条件
 
 模块访问授权只表示 PassAuth 共享开关已经打开，不等于用户一定能进入模块。模块能否进入必须同时满足：
 
 - 共享账号必须是 `active`。
+- 使用临时密码且 `mustChangePassword=true` 的共享账号必须先在 PassAuth 完成改密；内部模块授权接口在普通访问和权限调试两条分支都必须拒绝当前会话，不能只依赖前端强制改密页面。
 - PassAuth 对应模块 grant 必须 enabled。
 - 模块本地 profile 必须存在，并关联同一个 `auth_user_id`。
 - 模块本地 profile 必须满足本模块状态要求，例如 Stoka 本地账号必须是 `active`。
@@ -94,6 +106,12 @@ Seal 本地 profile 可以保存：
 - Seal 进入后的用印能力、公共印章维护、个人签名、归档和搜索权限仍由 Seal 本地规则决定。
 
 PassAuth 打开模块 grant 时必须通过模块内部管理 API 幂等初始化对应模块的最小 profile；已经打开 grant 但缺 profile 的历史账号，PassAuth 在读取模块进入状态或业务权限前也应自动补齐。PassAuth UI 和 API 应把这些条件表达为“共享访问开关 + 模块资料状态 + 可进入状态”，避免把 module grant 保存成功误读为完整授权完成。
+
+账号资料与模块 grant 的同步必须按账号线性化，并用持久化快照做并发校验：profile 提交同时校验原 profile 和已启用模块集合，grant 提交同时校验目标 profile 和原 grant。远端 provision 后要重新读取当前持久状态并修正陈旧写入；已知本地提交成功后再按当前 profile 完成一次最终同步。最终同步失败属于“本地已提交、远端需人工核对”，必须返回 `committed: true`、`retryable: false` 的稳定错误并留下脱敏证据；SQLite `COMMIT` 结果未知时不得读取、补偿或自动重试。
+
+PassAuth 管理员操作还必须跨进程全局线性化。所有进入 `serializePlatformAdminOperation` 的操作——包括共享账号写入、模块业务权限转发、会补齐模块 profile 的 GET、模块进入状态读取和权限调试启动——都先经过进程内 FIFO，再在独立锁库执行非阻塞 `BEGIN IMMEDIATE`；竞争时只能通过异步定时器重试，不能让同步 `busy_timeout` 阻塞持锁请求所在的事件循环。锁在远端副作用和本地提交全部完成后才释放，取得锁后必须重新读取 actor，确保另一个实例的降权或禁用要么排在旧操作之后，要么使尚未开始的旧操作返回 403，不能出现“撤权先返回 200、旧权限操作随后仍返回 200”。
+
+文件型 Platform SQLite 的锁库路径固定由主库路径派生为 `<PLATFORM_SQLITE_PATH>.admin-operation-lock.sqlite`；blue-green/滚动部署的所有 PassAuth 进程必须共享同一个主库路径及其派生锁文件，不能为每个进程复制一份。进程崩溃由 SQLite 连接关闭自然释放锁，不使用可能误放行长操作的 TTL。从进入进程内 FIFO 到取得跨进程 SQLite 锁的总等待有统一上限；超时条目会安全跳过且不阻塞后继，并返回稳定、可重试的 503。业务已经成功但锁释放/关闭失败时返回脱敏的 `committed: true`、`retryable: false`，失败路径则保留原业务错误并仅输出脱敏的锁故障证据。`:memory:` 测试库不创建旁路文件，改用进程内互斥。
 
 ## 账号中心范围
 
@@ -134,7 +152,9 @@ PassAuth 打开模块 grant 时必须通过模块内部管理 API 幂等初始�
 - Seal 不通过 PassAuth 管理印章库、签名库、用印记录或归档。PassAuth 可以通过 Seal 内部 API 初始化/查询 Seal profile、入口状态、角色和页面权限，并转发角色/页面权限变更；Seal 应用内自行保存、校验并审计用印权限、资产版本、搜索索引和归档记录。
 - 在 `PLATFORM_AUTH_MODE=required` 下，FormDesk/Stoka 的本地账号生命周期 API 必须拒绝创建账号、修改密码、重置密码、删除账号、模拟账号或直接改角色。
 
-Stoka 当前权限模型是 role-only：PassAuth 展示“角色权限明细”，并通过 Stoka 的 `/internal/platform/users/:authUserId/role` 内部接口设置角色和状态。PassAuth 初始化新 Stoka profile 时可以按用户名传入默认角色，但角色仍由 Stoka 本地 profile 持久化和审计。默认管理客户由 Stoka 的 `/api/user-preferences/default-managed-customers` 提供用户自助设置，并由 `/internal/platform/users/:authUserId/default-managed-customers` 提供 PassAuth 管理员代管设置，只影响默认筛选，不写入 platform/auth。旧 `/internal/platform/users/:authUserId/module-permissions` 兼容接口已退役，不能重新描述成独立细粒度 module permissions。
+Stoka 当前权限模型是 `role + business permission overrides + customer scope`：PassAuth 展示“角色权限明细”，通过 Stoka 内部接口设置角色、状态、业务权限 override 和客户范围；这些数据仍只由 Stoka 本地 profile 持久化、校验和审计。备份、恢复与系统参数等敏感系统权限不可通过用户 override 下放，并由 Stoka 路由再次执行管理员门禁。默认管理客户由 Stoka 的 `/api/user-preferences/default-managed-customers` 提供用户自助设置，并由 `/internal/platform/users/:authUserId/default-managed-customers` 提供 PassAuth 管理员代管设置，只影响默认筛选，不写入 platform/auth。旧 `/internal/platform/users/:authUserId/module-permissions` 兼容接口已退役，不能重新描述成另一套独立权限存储。
+
+Stoka 数据恢复后的强制重新认证也归 Stoka 边界：Stoka 对已经由 PassAuth 验证成功、且实际发起恢复的高熵 session cookie 计算 SHA-256 指纹，在恢复成功事务中持久化到 Stoka 自己的 `platform_session_reauth_blocks`。这里不保存 cookie/token，不把门禁写入 platform/auth，也不扩展共享 session 业务字段。旧会话后续只能读取或执行退出，所有业务写入由 Stoka 服务端返回 `STOKA_REAUTH_REQUIRED_AFTER_RESTORE`；同一用户重新登录 PassAuth 获得新 cookie 后自然放行。客户端标记只改善刷新后的恢复体验，删除或篡改标记不能绕过服务端门禁。
 
 当前 Stoka 角色或状态由 PassAuth 修改时，PassAuth 会把平台管理员的 `actorAuthUserId`、username 和 displayName 传给 Stoka 内部 API。Stoka 会优先把 `actorAuthUserId` 映射到本地用户并写入 `operation_logs.user_id`；如果平台管理员没有 Stoka 本地 profile，Stoka 仍允许本次平台管理操作，但会在 `operation_logs.new_value.platformActor` 中记录 `source=passauth`、`actorAuthUserId`、`actorUsername`、`actorDisplayName` 和 `stokaUserId=null`，避免为了审计而要求平台管理员伪装成本地业务用户。
 

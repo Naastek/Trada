@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import request from 'supertest'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PDFDocument } from 'pdf-lib'
 
 import { createApp } from './createApp.js'
@@ -156,6 +156,69 @@ describe('Seal API', () => {
       .get('/api/bootstrap')
       .set('Accept', 'application/json')
       .expect(401, { message: '请先登录 PassAuth' })
+  })
+
+  it.each(['bridge', 'off'] as const)(
+    'fails closed when Seal is constructed with unsupported %s authentication',
+    async (platformAuthMode) => {
+      const verifyPlatformAccess = vi.fn(async () => ({
+        accountId: 'auth-user-1',
+        username: 'operator',
+        moduleKey: 'seal' as const,
+      }))
+      const app = createApp(repository, {
+        platformAuthMode,
+        platformSessionCookieName: 'passauth_test',
+        verifyPlatformAccess,
+      })
+
+      await request(app)
+        .get('/api/bootstrap')
+        .set('Cookie', 'passauth_test=session-token')
+        .expect(503, { message: 'Seal 仅支持 PassAuth required 模式' })
+      expect(verifyPlatformAccess).not.toHaveBeenCalled()
+    },
+  )
+
+  it('preserves PassAuth denials and maps verifier network and timeout failures to gateway statuses', async () => {
+    const deniedApp = createApp(repository, {
+      platformAuthMode: 'required',
+      platformSessionCookieName: 'passauth_test',
+      verifyPlatformAccess: async () => {
+        throw Object.assign(new Error('denied'), { status: 403 })
+      },
+    })
+
+    await request(deniedApp)
+      .get('/api/bootstrap')
+      .set('Cookie', 'passauth_test=session-token')
+      .expect(403)
+
+    const networkApp = createApp(repository, {
+      platformAuthMode: 'required',
+      platformSessionCookieName: 'passauth_test',
+      verifyPlatformAccess: async () => {
+        throw new Error('upstream unavailable')
+      },
+    })
+
+    await request(networkApp)
+      .get('/api/bootstrap')
+      .set('Cookie', 'passauth_test=session-token')
+      .expect(502)
+
+    const timeoutApp = createApp(repository, {
+      platformAuthMode: 'required',
+      platformSessionCookieName: 'passauth_test',
+      verifyPlatformAccess: async () => {
+        throw Object.assign(new Error('timed out'), { name: 'TimeoutError' })
+      },
+    })
+
+    await request(timeoutApp)
+      .get('/api/bootstrap')
+      .set('Cookie', 'passauth_test=session-token')
+      .expect(504)
   })
 
   it('rejects placeholder draft title and reason before final archive', async () => {

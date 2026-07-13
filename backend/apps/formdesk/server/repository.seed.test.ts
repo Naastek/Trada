@@ -1,0 +1,466 @@
+import { pbkdf2Sync } from 'node:crypto'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+
+import request from 'supertest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+
+import { createApp } from './createApp'
+import { createRepository, type Repository } from './repository'
+
+const testInitialPasswordFor = (username: string) => `TestOnly-${username}-InitialPassword!`
+
+function passwordHash(password: string): string {
+  const salt = '00112233445566778899aabbccddeeff'
+  const hash = pbkdf2Sync(password, salt, 120_000, 32, 'sha256').toString('hex')
+
+  return `pbkdf2_sha256$120000$${salt}$${hash}`
+}
+
+describe('FormDesk repository seed password safety', () => {
+  let tempDir = ''
+  let repository: Repository | null = null
+
+  beforeEach(async () => {
+    tempDir = await mkdtemp(join(tmpdir(), 'formdesk-repository-seed-'))
+  })
+
+  afterEach(async () => {
+    repository?.close()
+    repository = null
+    await rm(tempDir, { recursive: true, force: true })
+  })
+
+  function openRepository(sqlitePath: string): Repository {
+    repository = createRepository({
+      sqlitePath,
+      initialPasswordProvider: testInitialPasswordFor,
+    })
+    return repository
+  }
+
+  function closeRepository() {
+    repository?.close()
+    repository = null
+  }
+
+  it('preserves customized default-admin fields and password across repeated restarts', () => {
+    const sqlitePath = join(tempDir, 'admin.sqlite')
+    const customPassword = 'Custom-Admin-Password!'
+    openRepository(sqlitePath).setUserPassword('user-admin', customPassword)
+    closeRepository()
+
+    const db = new DatabaseSync(sqlitePath)
+    db.prepare(
+      `update users
+       set username = 'custom-admin',
+           role = 'user',
+           name = 'Custom Admin',
+           phone = '13900000001',
+           signature_image = 'data:image/png;base64,custom-admin-signature',
+           initial_password_hash = null
+       where id = 'user-admin'`,
+    ).run()
+    db.prepare("delete from user_customer_permissions where user_id = 'user-admin'").run()
+    db.close()
+
+    for (let restart = 0; restart < 2; restart += 1) {
+      const restarted = openRepository(sqlitePath)
+      expect(restarted.authenticateUser('custom-admin', customPassword)).toMatchObject({
+        id: 'user-admin',
+        username: 'custom-admin',
+        role: 'user',
+        name: 'Custom Admin',
+        phone: '13900000001',
+        signatureImage: 'data:image/png;base64,custom-admin-signature',
+        customerIds: [],
+      })
+      expect(restarted.getUserByUsername('junyu')).toBeNull()
+      closeRepository()
+    }
+  })
+
+  it('preserves customized guest fields and password across repeated restarts', () => {
+    const sqlitePath = join(tempDir, 'guest.sqlite')
+    const customPassword = 'Custom-Guest-Password!'
+    openRepository(sqlitePath).setUserPassword('user-guest', customPassword)
+    closeRepository()
+
+    const db = new DatabaseSync(sqlitePath)
+    db.prepare(
+      `update users
+       set username = 'custom-guest',
+           role = 'user',
+           name = 'Custom Guest',
+           phone = '13900000002',
+           signature_image = 'data:image/png;base64,custom-guest-signature',
+           initial_password_hash = null
+       where id = 'user-guest'`,
+    ).run()
+    db.close()
+
+    for (let restart = 0; restart < 2; restart += 1) {
+      const restarted = openRepository(sqlitePath)
+      expect(restarted.authenticateUser('custom-guest', customPassword)).toMatchObject({
+        id: 'user-guest',
+        username: 'custom-guest',
+        role: 'user',
+        name: 'Custom Guest',
+        phone: '13900000002',
+        signatureImage: 'data:image/png;base64,custom-guest-signature',
+      })
+      closeRepository()
+    }
+  })
+
+  it('does not restore a seeded account signature that a user cleared', () => {
+    const sqlitePath = join(tempDir, 'signature.sqlite')
+    openRepository(sqlitePath)
+    closeRepository()
+
+    const db = new DatabaseSync(sqlitePath)
+    db.prepare("update users set signature_image = '' where id = 'user-jessie'").run()
+    db.close()
+
+    const restarted = openRepository(sqlitePath)
+    expect(restarted.getUserByUsername('jessie')?.signatureImage).toBe('')
+  })
+
+  it('preserves existing customer and service-company fields and associations', () => {
+    const sqlitePath = join(tempDir, 'customer-service-company.sqlite')
+    openRepository(sqlitePath)
+    closeRepository()
+
+    const db = new DatabaseSync(sqlitePath)
+    db.prepare(
+      `update customers
+       set name = '塔斯汀',
+           short_name = '塔斯汀',
+           pickup_service_company_id = '',
+           delivery_service_company_id = ''
+       where id = 'customer-tastient'`,
+    ).run()
+    db.prepare(
+      `update service_companies
+       set name = '用户维护服务公司',
+           short_name = '用户简称'
+       where id = 'service-giverny'`,
+    ).run()
+    db.close()
+
+    const restarted = openRepository(sqlitePath)
+    const masterData = restarted.listMasterData()
+    expect(masterData.customers.find((customer) => customer.id === 'customer-tastient')).toMatchObject({
+      name: '塔斯汀',
+      shortName: '塔斯汀',
+      pickupServiceCompanyId: '',
+      deliveryServiceCompanyId: '',
+    })
+    expect(masterData.serviceCompanies.find((company) => company.id === 'service-giverny')).toMatchObject({
+      name: '用户维护服务公司',
+      shortName: '用户简称',
+    })
+  })
+
+  it('preserves existing warehouse names and receiver details', () => {
+    const sqlitePath = join(tempDir, 'warehouse.sqlite')
+    openRepository(sqlitePath)
+    closeRepository()
+
+    const db = new DatabaseSync(sqlitePath)
+    db.prepare(
+      `update warehouses
+       set destination_name = '用户目的地',
+           warehouse_name = '青岛仓',
+           receiver_name = '用户收货人',
+           receiver_phone = '13900000003',
+           receiver_address = '用户维护地址'
+       where id = 'warehouse-青岛'`,
+    ).run()
+    db.close()
+
+    const restarted = openRepository(sqlitePath)
+    expect(restarted.listMasterData().warehouses.find((warehouse) => warehouse.id === 'warehouse-青岛')).toMatchObject({
+      destinationName: '用户目的地',
+      warehouseName: '青岛仓',
+      receiverName: '用户收货人',
+      receiverPhone: '13900000003',
+      receiverAddress: '用户维护地址',
+    })
+  })
+
+  it('preserves every field of existing signing presets', () => {
+    const sqlitePath = join(tempDir, 'signing-presets.sqlite')
+    openRepository(sqlitePath)
+    closeRepository()
+
+    const customLayers = {
+      pickup: { x: 1, y: 2, width: 3, height: 4, rotation: 5 },
+      delivery: { x: 6, y: 7, width: 8, height: 9, rotation: 10 },
+    }
+    const db = new DatabaseSync(sqlitePath)
+    db.prepare(
+      `update signing_presets
+       set name = '用户默认图章',
+           image_data = 'TRADA-user-maintained-stamp',
+           service_company_id = 'service-nanjing-hengwei',
+           default_layers = ?,
+           is_default = 0
+       where id = 'signing-preset-default-stamp'`,
+    ).run(JSON.stringify(customLayers))
+    db.prepare(
+      `update signing_presets
+       set kind = 'signature',
+           name = '用户业务素材',
+           image_data = 'data:image/png;base64,user-business-asset',
+           user_id = 'user-admin',
+           service_company_id = '',
+           default_layers = ?,
+           is_default = 1
+       where id = 'signing-preset-giverny-business-stamp'`,
+    ).run(JSON.stringify(customLayers))
+    db.prepare(
+      `update signing_presets
+       set name = '用户清空的签名',
+           image_data = '',
+           service_company_id = 'service-giverny',
+           default_layers = ?,
+           is_default = 0
+       where id = 'signing-preset-user-jessie-signature'`,
+    ).run(JSON.stringify(customLayers))
+    db.close()
+
+    const restarted = openRepository(sqlitePath)
+    const presets = restarted.listSigningPresets()
+    expect(presets.find((preset) => preset.id === 'signing-preset-default-stamp')).toMatchObject({
+      kind: 'stamp',
+      name: '用户默认图章',
+      imageData: 'TRADA-user-maintained-stamp',
+      userId: '',
+      serviceCompanyId: 'service-nanjing-hengwei',
+      defaultLayers: customLayers,
+      isDefault: false,
+    })
+    expect(presets.find((preset) => preset.id === 'signing-preset-giverny-business-stamp')).toMatchObject({
+      kind: 'signature',
+      name: '用户业务素材',
+      imageData: 'data:image/png;base64,user-business-asset',
+      userId: 'user-admin',
+      serviceCompanyId: '',
+      defaultLayers: customLayers,
+      isDefault: true,
+    })
+    expect(presets.find((preset) => preset.id === 'signing-preset-user-jessie-signature')).toMatchObject({
+      kind: 'signature',
+      name: '用户清空的签名',
+      imageData: '',
+      userId: 'user-jessie',
+      serviceCompanyId: 'service-giverny',
+      defaultLayers: customLayers,
+      isDefault: false,
+    })
+  })
+
+  it('seeds the complete baseline on a fresh database', () => {
+    const sqlitePath = join(tempDir, 'fresh-baseline.sqlite')
+    const fresh = openRepository(sqlitePath)
+
+    expect(
+      Object.fromEntries(
+        fresh.listUsers().map((user) => [user.id, {
+          username: user.username,
+          role: user.role,
+          customerIds: user.customerIds,
+        }]),
+      ),
+    ).toEqual({
+      'user-admin': {
+        username: 'junyu',
+        role: 'admin',
+        customerIds: ['customer-tastient', 'customer-zhengxin'],
+      },
+      'user-guest': {
+        username: 'guest',
+        role: 'guest',
+        customerIds: [],
+      },
+      'user-jessie': {
+        username: 'jessie',
+        role: 'user',
+        customerIds: ['customer-tastient'],
+      },
+      'user-lizizhao': {
+        username: 'lizizhao',
+        role: 'user',
+        customerIds: ['customer-zhengxin'],
+      },
+    })
+
+    const masterData = fresh.listMasterData()
+    expect(masterData.customers).toHaveLength(2)
+    expect(masterData.customers.find((customer) => customer.id === 'customer-tastient')).toMatchObject({
+      name: '塔斯汀餐饮管理有限公司',
+      shortName: '塔斯汀',
+      pickupServiceCompanyId: 'service-giverny',
+      deliveryServiceCompanyId: 'service-giverny',
+    })
+    expect(masterData.customers.find((customer) => customer.id === 'customer-zhengxin')).toMatchObject({
+      name: '正新集团',
+      shortName: '正新',
+      pickupServiceCompanyId: 'service-nanjing-hengwei',
+      deliveryServiceCompanyId: 'service-hengwei-shichuang',
+    })
+    expect(masterData.serviceCompanies.map((company) => company.id).sort()).toEqual([
+      'service-giverny',
+      'service-hengwei-shichuang',
+      'service-nanjing-hengwei',
+    ])
+    expect(masterData.upstreamCompanies.map((company) => company.id)).toEqual(['upstream-xingshuangyao'])
+    expect(masterData.products.map((product) => product.id)).toEqual(['product-sample'])
+    expect(masterData.warehouses).toHaveLength(21)
+    expect(masterData.warehouses.find((warehouse) => warehouse.id === 'warehouse-青岛')).toMatchObject({
+      customerId: 'customer-tastient',
+      destinationName: '青岛',
+      warehouseName: '青岛',
+      receiverName: '张家于',
+      receiverPhone: '15159336009',
+      receiverAddress: '山东省青岛市即墨区大信镇天山三路26号的万纬青即墨园区',
+    })
+
+    expect(fresh.listSigningPresets().map((preset) => preset.id).sort()).toEqual([
+      'signing-preset-default-signature',
+      'signing-preset-default-stamp',
+      'signing-preset-giverny-business-stamp',
+      'signing-preset-user-jessie-signature',
+      'signing-preset-user-lizizhao-signature',
+    ])
+  })
+
+  it('rotates a legacy predictable password even when its initial marker is missing', () => {
+    const sqlitePath = join(tempDir, 'legacy-password.sqlite')
+    openRepository(sqlitePath)
+    closeRepository()
+
+    const legacyPassword = 'hwscjessie123321@#'
+    const db = new DatabaseSync(sqlitePath)
+    db.prepare(
+      `update users
+       set password_hash = ?, initial_password_hash = null
+       where id = 'user-jessie'`,
+    ).run(passwordHash(legacyPassword))
+    db.close()
+
+    const restarted = openRepository(sqlitePath)
+    expect(restarted.authenticateUser('jessie', legacyPassword)).toBeNull()
+    expect(restarted.authenticateUser('jessie', testInitialPasswordFor('jessie'))).toMatchObject({
+      id: 'user-jessie',
+    })
+  })
+
+  it('rotates a fixed seed account legacy password without restoring its old username', () => {
+    const sqlitePath = join(tempDir, 'renamed-legacy-guest.sqlite')
+    openRepository(sqlitePath)
+    closeRepository()
+
+    const db = new DatabaseSync(sqlitePath)
+    db.prepare(
+      `update users
+       set username = 'custom-guest',
+           password_hash = ?,
+           initial_password_hash = null
+       where id = 'user-guest'`,
+    ).run(passwordHash('hwscguest111'))
+    db.close()
+
+    const restarted = openRepository(sqlitePath)
+    expect(restarted.getUserByUsername('guest')).toBeNull()
+    expect(restarted.authenticateUser('custom-guest', 'hwscguest111')).toBeNull()
+    expect(restarted.authenticateUser('custom-guest', testInitialPasswordFor('custom-guest'))).toMatchObject({
+      id: 'user-guest',
+      username: 'custom-guest',
+    })
+  })
+
+  it('rotates a password that still equals its stored initial hash', () => {
+    const sqlitePath = join(tempDir, 'stored-initial.sqlite')
+    openRepository(sqlitePath)
+    closeRepository()
+
+    const retiredInitialPassword = 'Retired-Random-Initial!'
+    const retiredInitialHash = passwordHash(retiredInitialPassword)
+    const db = new DatabaseSync(sqlitePath)
+    db.prepare(
+      `update users
+       set password_hash = ?, initial_password_hash = ?
+       where id = 'user-jessie'`,
+    ).run(retiredInitialHash, retiredInitialHash)
+    db.close()
+
+    const restarted = openRepository(sqlitePath)
+    expect(restarted.authenticateUser('jessie', retiredInitialPassword)).toBeNull()
+    expect(restarted.authenticateUser('jessie', testInitialPasswordFor('jessie'))).toMatchObject({
+      id: 'user-jessie',
+    })
+  })
+
+  it('uses one injected initial password per username during a repository lifecycle', () => {
+    const sqlitePath = join(tempDir, 'provider-cache.sqlite')
+    const calls = new Map<string, number>()
+    const provider = (username: string) => {
+      const nextCall = (calls.get(username) ?? 0) + 1
+      calls.set(username, nextCall)
+      return `TestOnly-${username}-${nextCall}`
+    }
+
+    repository = createRepository({ sqlitePath, initialPasswordProvider: provider })
+    repository.resetUserToInitialPassword('user-admin')
+    repository.resetUserToInitialPassword('user-admin')
+
+    expect(calls.get('junyu')).toBe(1)
+    expect(repository.authenticateUser('junyu', 'TestOnly-junyu-1')).toMatchObject({ id: 'user-admin' })
+  })
+
+  it('derives distinct default initial passwords from each repository entropy source', () => {
+    const firstPath = join(tempDir, 'random-first.sqlite')
+    const secondPath = join(tempDir, 'random-second.sqlite')
+    const firstEntropy = Buffer.alloc(32, 0x11)
+    const secondEntropy = Buffer.alloc(32, 0x22)
+    const firstPassword = firstEntropy.toString('base64url')
+    const secondPassword = secondEntropy.toString('base64url')
+
+    repository = createRepository({
+      sqlitePath: firstPath,
+      initialPasswordEntropyProvider: () => firstEntropy,
+    })
+    expect(repository.authenticateUser('junyu', firstPassword)).toMatchObject({ id: 'user-admin' })
+    expect(repository.authenticateUser('junyu', secondPassword)).toBeNull()
+    expect(repository.authenticateUser('junyu', 'hwscjunyu123321@#')).toBeNull()
+    expect(repository.authenticateUser('guest', 'hwscguest111')).toBeNull()
+    closeRepository()
+
+    repository = createRepository({
+      sqlitePath: secondPath,
+      initialPasswordEntropyProvider: () => secondEntropy,
+    })
+    expect(repository.authenticateUser('junyu', secondPassword)).toMatchObject({ id: 'user-admin' })
+    expect(repository.authenticateUser('junyu', firstPassword)).toBeNull()
+    expect(repository.authenticateUser('junyu', 'hwscjunyu123321@#')).toBeNull()
+    expect(repository.authenticateUser('guest', 'hwscguest111')).toBeNull()
+  })
+
+  it('allows local guest and admin login only through an explicit test provider', async () => {
+    const sqlitePath = join(tempDir, 'local-login.sqlite')
+    const app = createApp(openRepository(sqlitePath), { sessionCookieName: 'test_session' })
+
+    await request(app)
+      .post('/api/auth/login')
+      .send({ username: 'junyu', password: testInitialPasswordFor('junyu') })
+      .expect(200)
+    await request(app)
+      .post('/api/auth/login')
+      .send({ username: 'guest', password: testInitialPasswordFor('guest') })
+      .expect(200)
+  })
+})

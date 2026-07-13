@@ -420,6 +420,10 @@
   background: color-mix(in srgb, var(--color-brand-strong) 36%, transparent);
 }
 
+.session-expired-backdrop {
+  z-index: var(--trada-z-session-gate);
+}
+
 .modal-panel {
   width: min(880px, 100%);
   max-height: calc(100dvh - 40px);
@@ -488,4 +492,46 @@
 
 .modal-actions--end {
   justify-content: flex-end;
+}
+
+.confirm-dialog {
+  width: min(520px, 100%);
+}
+
+.confirm-dialog__message {
+  margin: 0;
+  color: var(--color-text-secondary);
+  line-height: 1.55;
+}
+
+.confirm-dialog__impact {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0 0;
+  padding-left: 20px;
+  color: var(--color-text-secondary);
+}
+
+.confirm-dialog__field {
+  margin-top: 12px;
+}
+
+.logout-error-banner {
+  position: fixed;
+  top: 18px;
+  right: 18px;
+  z-index: calc(var(--trada-z-modal) - 1);
+  width: min(420px, calc(100vw - 36px));
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--color-danger-border, var(--color-border-medium));
+  border-radius: 8px;
+  background: var(--color-danger-surface, var(--color-surface));
+  color: var(--color-danger-strong, var(--color-danger));
+  box-shadow: var(--shadow-panel);
+}
+
+.logout-error-banner .secondary-button {
+  justify-self: end;
 }

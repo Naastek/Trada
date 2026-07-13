@@ -1,11 +1,12 @@
 // @vitest-environment node
+import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
 import { createSeededTestApp } from '../fixtures/testApp'
 
 async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
   const agent = request.agent(app)
-  await agent.post('/api/auth/login').send({ username: 'admin', password: 'Admin123!' }).expect(200)
+  await agent.post('/api/auth/login').send({ username: 'admin', password: TEST_ONLY_PASSWORDS.admin }).expect(200)
   return agent
 }
 
@@ -16,6 +17,48 @@ async function login(app: Parameters<typeof request.agent>[0], username: string,
 }
 
 describe('warehouse inventory overview', () => {
+  it('does not add marker-only inventory-entered shipments to future inbound supply', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await pool.query('delete from actual_pickups')
+    await pool.query('delete from shipments')
+    await pool.query('delete from inventory_snapshots')
+    await pool.query('delete from inventories')
+    await pool.query('delete from customer_plans')
+
+    await pool.query(
+      `insert into inventories
+         (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton,
+          allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, status)
+       values ('INV-OVERVIEW-MARKER', 'WH-001', 'SKU-001', 16, 16, 0, 0, 0, 'normal')`,
+    )
+    await pool.query(
+      `insert into inventory_snapshots
+         (id, warehouse_id, product_id, on_hand_qty_ton, allocated_qty_ton, frozen_qty_ton,
+          safety_stock_qty_ton, balance_date, snapshot_at, source)
+       values ('SNAP-OVERVIEW-MARKER', 'WH-001', 'SKU-001', 16, 0, 0, 0,
+        '2026-06-01', '2026-06-01T08:00:00Z', 'shipment:SHIP-OVERVIEW-MARKER')`,
+    )
+    await pool.query(
+      `insert into shipments
+         (id, shipment_code, product_id, quantity_ton, destination_port, target_warehouse_id,
+          expected_warehouse_date, expected_available_date, status, inventory_entry_snapshot_id)
+       values ('SHIP-OVERVIEW-MARKER', 'SHIP-OVERVIEW-MARKER', 'SKU-001', 16, '上海', 'WH-001',
+        '2026-06-05', '2026-06-05', 'planned', 'SNAP-OVERVIEW-MARKER')`,
+    )
+
+    const overview = await agent.get('/api/warehouse-inventory/overview?today=2026-06-01&horizonDays=60').expect(200)
+    const row = overview.body.rows.find((item: { warehouseId: string; productId: string }) =>
+      item.warehouseId === 'WH-001' && item.productId === 'SKU-001',
+    )
+    expect(row).toMatchObject({
+      currentOnHandQtyTon: '16.000',
+      currentAvailableQtyTon: '16.000',
+      futureInboundQtyTon: '0.000',
+    })
+  })
+
   it('shows warehouse SKU stock and substitutable customer shortage risk', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
@@ -284,7 +327,7 @@ describe('warehouse inventory overview', () => {
     expect(poolRow.suggestedAction).not.toContain('紫维艺')
   })
 
-  it('merges confirmed inventory snapshots and expected unentered shipments in warehouse product history', async () => {
+  it('merges confirmed snapshots and excludes marker-only entered shipments from expected history', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -329,8 +372,7 @@ describe('warehouse inventory overview', () => {
     )
     await pool.query(
       `update shipments
-       set inventory_entered_at = '2026-06-02T08:00:00Z',
-           inventory_entered_by = 'USER-ADMIN',
+       set inventory_entered_by = 'USER-ADMIN',
            inventory_entry_snapshot_id = 'IS-HISTORY-SHIP'
        where id = 'SHIP-ENTERED'`,
     )
@@ -381,12 +423,15 @@ describe('warehouse inventory overview', () => {
         qtyTon: '12.000',
       }),
     ]))
+    expect(history.body.points
+      .filter((point: { kind: string }) => point.kind === 'expected')
+      .map((point: { shipmentId: string }) => point.shipmentId)).toEqual(['SHIP-EXPECTED'])
   })
 
   it('filters inventory history by the current user customer scope', async () => {
     const { app, pool } = await createSeededTestApp()
     const admin = await loginAdmin(app)
-    const jessie = await login(app, 'jessie', 'hwscjessie123321@#')
+    const jessie = await login(app, 'jessie', TEST_ONLY_PASSWORDS.compatibleUser)
 
     await pool.query('delete from shipments')
     await pool.query('delete from inventory_snapshots')
@@ -437,7 +482,7 @@ describe('warehouse inventory overview', () => {
   it('filters scoped overview inventory and shipments to bound or substitute products only', async () => {
     const { app, pool } = await createSeededTestApp()
     const admin = await loginAdmin(app)
-    const jessie = await login(app, 'jessie', 'hwscjessie123321@#')
+    const jessie = await login(app, 'jessie', TEST_ONLY_PASSWORDS.compatibleUser)
 
     await pool.query('delete from actual_pickups')
     await pool.query('delete from shipments')

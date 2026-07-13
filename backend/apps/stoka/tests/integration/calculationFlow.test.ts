@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
 import type { Queryable, TransactionCapable, TransactionClient } from '../../server/shared/types'
@@ -6,7 +7,7 @@ import { createSeededTestApp } from '../fixtures/testApp'
 
 async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
   const agent = request.agent(app)
-  await agent.post('/api/auth/login').send({ username: 'admin', password: 'Admin123!' }).expect(200)
+  await agent.post('/api/auth/login').send({ username: 'admin', password: TEST_ONLY_PASSWORDS.admin }).expect(200)
   return agent
 }
 
@@ -17,6 +18,107 @@ async function login(app: Parameters<typeof request.agent>[0], username: string,
 }
 
 describe('calculation flow', () => {
+  it('does not count marker-only inventory-entered shipments as pending calculation supply', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await pool.query('delete from actual_pickups')
+    await pool.query('delete from shipments')
+    await pool.query('delete from inventory_snapshots')
+    await pool.query('delete from inventories')
+    await pool.query('delete from customer_plans')
+
+    await pool.query(
+      `insert into inventories
+         (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton,
+          allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, status)
+       values ('INV-CALC-MARKER', 'WH-001', 'SKU-001', 16, 16, 0, 0, 0, 'normal')`,
+    )
+    await pool.query(
+      `insert into inventory_snapshots
+         (id, warehouse_id, product_id, on_hand_qty_ton, allocated_qty_ton, frozen_qty_ton,
+          safety_stock_qty_ton, balance_date, snapshot_at, source)
+       values ('SNAP-CALC-MARKER', 'WH-001', 'SKU-001', 16, 0, 0, 0,
+        '2026-06-01', '2026-06-01T08:00:00Z', 'shipment:SHIP-CALC-MARKER')`,
+    )
+    await pool.query(
+      `insert into shipments
+         (id, shipment_code, product_id, quantity_ton, destination_port, target_warehouse_id,
+          expected_warehouse_date, expected_available_date, status, inventory_entry_snapshot_id)
+       values ('SHIP-CALC-MARKER', 'SHIP-CALC-MARKER', 'SKU-001', 16, '上海', 'WH-001',
+        '2026-06-01', '2026-06-01', 'planned', 'SNAP-CALC-MARKER')`,
+    )
+    await pool.query(
+      `insert into actual_pickups
+         (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status)
+       values ('ORDER-CALC-MARKER', 'CUST-001', 'WH-001', 'SKU-001', '2026-06-02', 24, 1500, 'posted')`,
+    )
+
+    const calculation = await agent.post('/api/calculation/run').send({ today: '2026-06-01' }).expect(200)
+    const shortage = await pool.query<{ affected_qty_ton: unknown }>(
+      `select affected_qty_ton
+       from alerts
+       where calculation_run_id = $1
+         and alert_type = 'order_coverage_shortage'
+         and customer_id = 'CUST-001'
+         and product_id = 'SKU-001'
+         and plan_model = 'iso_week_linear'`,
+      [calculation.body.calculationRunId],
+    )
+
+    expect(shortage.rows.map((row) => Number(row.affected_qty_ton))).toEqual([8])
+  })
+
+  it('rejects invalid calculation dates', async () => {
+    const { app } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await agent
+      .post('/api/calculation/run')
+      .send({ today: '2026-02-31' })
+      .expect(400, { message: '计算日期必须是有效的 YYYY-MM-DD 日期' })
+  })
+
+  it('audits manual and automatic runs by run id', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    const manual = await agent.post('/api/calculation/run').send({ today: '2026-06-01' }).expect(200)
+    const manualRunId = String(manual.body.calculationRunId)
+    const manualLog = await pool.query(
+      `select user_id, action_type, object_type, object_id, new_value
+       from operation_logs
+       where object_type = 'calculation_run' and object_id = $1`,
+      [manualRunId],
+    )
+    expect(manualLog.rows[0]).toMatchObject({
+      user_id: expect.any(String),
+      action_type: 'run',
+      object_type: 'calculation_run',
+      object_id: manualRunId,
+      new_value: { trigger: 'manual' },
+    })
+
+    const automatic = await agent
+      .post('/api/inventories')
+      .send({ id: 'INV-AUTOMATIC-AUDIT', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 1 })
+      .expect(201)
+    const automaticRunId = String(automatic.body.calculation.calculationRunId)
+    const automaticLog = await pool.query(
+      `select user_id, action_type, object_type, object_id, new_value
+       from operation_logs
+       where object_type = 'calculation_run' and object_id = $1`,
+      [automaticRunId],
+    )
+    expect(automaticLog.rows[0]).toMatchObject({
+      user_id: expect.any(String),
+      action_type: 'run',
+      object_type: 'calculation_run',
+      object_id: automaticRunId,
+      new_value: { trigger: 'automatic' },
+    })
+  })
+
   it('requires weekly cumulative supply to cover the monthly customer plan', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
@@ -123,7 +225,7 @@ describe('calculation flow', () => {
   it('reads raw calculation result routes from the latest run and applies customer scope', async () => {
     const { app, pool } = await createSeededTestApp()
     const admin = await loginAdmin(app)
-    const jessie = await login(app, 'jessie', 'hwscjessie123321@#')
+    const jessie = await login(app, 'jessie', TEST_ONLY_PASSWORDS.compatibleUser)
 
     await pool.query('delete from allocations')
     await pool.query('delete from shortages')

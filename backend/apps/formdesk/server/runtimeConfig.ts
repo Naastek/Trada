@@ -1,7 +1,13 @@
 import { mkdirSync } from 'node:fs'
 import { dirname, isAbsolute, resolve } from 'node:path'
 
-import { parsePlatformAuthMode, type PlatformAuthMode } from '@trada/shared/moduleAccess'
+import {
+  assertStrongProductionSecret,
+  isProductionLikeEnvironment,
+  parsePlatformAuthMode,
+  parsePlatformAuthVerifyUrl,
+  type PlatformAuthMode,
+} from '@trada/shared/moduleAccess'
 
 export interface RuntimeConfig {
   authBridgeSecret: string
@@ -25,37 +31,47 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env, cwd = pr
   const port = Number.parseInt(env.PORT ?? '8791', 10)
   const authBridgeSecret = env.AUTH_BRIDGE_SECRET?.trim()
   const internalPlatformToken = env.TRADA_INTERNAL_TOKEN?.trim()
+  const isProductionLike = isProductionLikeEnvironment(env.NODE_ENV)
+  const platformAuthModeValue = env.PLATFORM_AUTH_MODE?.trim()
+  const secureSessionCookie = env.SESSION_COOKIE_SECURE == null
+    ? isProductionLike
+    : ['1', 'true', 'yes', 'on'].includes(env.SESSION_COOKIE_SECURE.trim().toLowerCase())
 
   if (!Number.isInteger(port) || port <= 0 || port > 65_535) {
     throw new Error(`无效端口: ${env.PORT ?? ''}`)
   }
 
-  if (!authBridgeSecret && env.NODE_ENV === 'production') {
-    throw new Error('生产环境必须设置 AUTH_BRIDGE_SECRET')
+  if (isProductionLike) {
+    assertStrongProductionSecret('AUTH_BRIDGE_SECRET', authBridgeSecret)
+    assertStrongProductionSecret('TRADA_INTERNAL_TOKEN', internalPlatformToken)
+
+    if (!platformAuthModeValue) {
+      throw new Error('生产类环境（含 staging/qa）必须显式设置 PLATFORM_AUTH_MODE')
+    }
+
+    if (!secureSessionCookie) {
+      throw new Error('生产类环境（含 staging/qa）SESSION_COOKIE_SECURE 必须启用')
+    }
   }
 
-  if (
-    env.NODE_ENV === 'production' &&
-    (!internalPlatformToken || internalPlatformToken === 'dev-session-secret' || internalPlatformToken === 'dev-internal-token')
-  ) {
-    throw new Error('生产环境必须设置非默认 TRADA_INTERNAL_TOKEN')
-  }
+  const platformAuthMode = parsePlatformAuthMode(platformAuthModeValue)
+  const platformAuthVerifyUrl = parsePlatformAuthVerifyUrl(
+    env.PLATFORM_AUTH_VERIFY_URL,
+    platformAuthMode,
+  )
 
   return {
     authBridgeSecret: authBridgeSecret || 'dev-session-secret',
     host: env.HOST?.trim() || '127.0.0.1',
     internalPlatformToken: internalPlatformToken || 'dev-internal-token',
     port,
-    platformAuthMode: parsePlatformAuthMode(env.PLATFORM_AUTH_MODE),
-    platformAuthVerifyUrl: env.PLATFORM_AUTH_VERIFY_URL?.trim() || undefined,
+    platformAuthMode,
+    platformAuthVerifyUrl,
     platformSessionCookieName: env.PLATFORM_SESSION_COOKIE_NAME?.trim() || 'passauth_session',
     sqlitePath: resolveRuntimePath(cwd, env.SQLITE_PATH?.trim() || 'data/formdesk.sqlite'),
     sessionCookieName: env.SESSION_COOKIE_NAME?.trim() || 'formdesk_session',
     sessionCookiePath: env.SESSION_COOKIE_PATH?.trim() || '/',
-    secureSessionCookie:
-      env.SESSION_COOKIE_SECURE == null
-        ? env.NODE_ENV === 'production'
-        : ['1', 'true', 'yes', 'on'].includes(env.SESSION_COOKIE_SECURE.toLowerCase()),
+    secureSessionCookie,
   }
 }
 

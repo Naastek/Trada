@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, Download, Edit3, ListTree, Plus, Save, Settings, Trash2, Upload, X } from 'lucide-react'
+import { AlertTriangle, Download, Edit3, History, ListTree, Plus, Save, Settings, Trash2, Upload, X } from 'lucide-react'
 import { AppData, CustomerPlanRow, CustomerPlanSaveResponse, CustomerPlanSplitTemplateRow, ForecastWarning, Product, User } from '../../types'
 import { deleteJson, downloadXlsx, patchJson, postJson, putJson } from '../../api/client'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
@@ -7,12 +7,10 @@ import {
   activeProducts,
   activeCustomers,
   activeWarehouses,
-  box,
   customerProducts,
   displayDate,
   displayDateRange,
   n,
-  numberInputText,
   optionLabel,
   parameterInputText,
   planLifecycleOptions,
@@ -45,20 +43,36 @@ import {
   TextAction,
   useXlsxImport,
 } from '../../components/Primitives'
-import { useConfirmDialog } from '../../hooks/useConfirmDialog'
+import { useConfirmDialog } from '@trada/ui/surfaces'
+import { PermissionGate } from '@trada/ui/states'
 import { PlanOrderComparisonPanel } from '../../components/PlanOrderComparisonPanel'
+import { OperationHistoryDialog, type OperationHistoryTarget } from '../../components/OperationHistoryDialog'
+import { hasStokaPermission } from '../../navigation'
+import {
+  parseNumeric12Scale3Text,
+  parsePlanningBufferPercentText,
+  parsePositiveInt32Text,
+} from '../../businessInputValidation'
+import {
+  allocateRoundedQuantitiesForBoxes,
+  distributeBoxesByRatio,
+  nearestBoxQtyForTon,
+  resolveUniqueBoxQtyFromTon,
+} from '../../productQuantity'
 
 type PlanForm = {
   productId: string
   planStartDate: string
   planEndDate: string
   totalQtyTon: string
+  totalBoxQty: string
   planningBufferPct: string
 }
 
 type SplitForm = {
   warehouseId: string
   splitQtyTon: string
+  splitBoxQty: string
 }
 
 type EditablePlan = {
@@ -76,6 +90,8 @@ type TemplateImportSummary = {
   errorRows: number
 }
 
+const invalidSplitTemplateRatioMessage = '分摊模板比例合计必须等于 100%，请重新导入模板'
+
 function monthEnd(date: string) {
   const value = new Date(`${date.slice(0, 7)}-01T00:00:00.000Z`)
   value.setUTCMonth(value.getUTCMonth() + 1)
@@ -91,53 +107,96 @@ function currentMonthPlanPeriod() {
   }
 }
 
-function boxesForQty(qtyTon: string, conversionRate: number) {
-  const boxes = n(qtyTon) * conversionRate
-  return Number.isFinite(boxes) ? boxes : 0
-}
-
-function qtyTextForBoxes(boxes: number, conversionRate: number) {
-  return boxes > 0 && conversionRate > 0 ? numberInputText((boxes / conversionRate).toFixed(3)) : ''
-}
-
 function productLabel(product: { product_name: string; product_code?: string; specification?: string }) {
   return `${product.product_name}${product.product_code ? ` / ${product.product_code}` : ''}${product.specification ? ` / ${product.specification}` : ''}`
-}
-
-function distributeBoxes(totalBoxes: number, ratios: Array<{ warehouseId: string; ratioPct: number }>) {
-  const floors = ratios.map((line) => {
-    const raw = (totalBoxes * line.ratioPct) / 100
-    return { ...line, boxes: Math.floor(raw), fraction: raw - Math.floor(raw) }
-  })
-  let remaining = totalBoxes - floors.reduce((sum, line) => sum + line.boxes, 0)
-  for (const line of [...floors].sort((left, right) => right.fraction - left.fraction)) {
-    if (remaining <= 0) break
-    line.boxes += 1
-    remaining -= 1
-  }
-  return floors
 }
 
 function buildTemplateSplit(
   template: CustomerPlanSplitTemplateRow | undefined,
   warehouseOptions: Array<{ id: string }>,
   totalQtyTon: string,
-  conversionRate: number,
+  totalBoxQty: string,
+  boxWeightKg: string,
 ) {
-  if (!template || conversionRate <= 0 || n(totalQtyTon) <= 0) return null
-  const totalBoxes = boxesForQty(totalQtyTon, conversionRate)
-  const wholeBoxes = Math.max(1, Math.round(totalBoxes))
-  const adjustedTotalQtyTon = qtyTextForBoxes(wholeBoxes, conversionRate)
-  const distributed = distributeBoxes(
-    wholeBoxes,
-    template.lines.map((line) => ({ warehouseId: line.warehouseId, ratioPct: n(line.splitRatioPct) })),
-  )
-  const qtyByWarehouse = new Map(distributed.map((line) => [line.warehouseId, qtyTextForBoxes(line.boxes, conversionRate)]))
+  if (!template) return null
+  const explicitBoxes = totalBoxQty ? parsePositiveInt32Text(totalBoxQty, '计划总箱数') : null
+  const wholeBoxes = explicitBoxes?.ok ? explicitBoxes.value : nearestBoxQtyForTon(totalQtyTon, boxWeightKg)
+  if (!wholeBoxes) return null
+  const adjustedTotalQtyTon = allocateRoundedQuantitiesForBoxes([wholeBoxes], boxWeightKg)[0]
+  let distributed: ReturnType<typeof distributeBoxesByRatio>
+  try {
+    distributed = distributeBoxesByRatio(
+      wholeBoxes,
+      template.lines.map((line) => ({ key: line.warehouseId, ratioPct: line.splitRatioPct })),
+    )
+  } catch (error) {
+    if (error instanceof Error && error.message === '分摊模板比例合计必须等于 100%') {
+      return { error: invalidSplitTemplateRatioMessage }
+    }
+    throw error
+  }
+  const positiveLines = distributed.filter((line) => line.boxes > 0)
+  const allocatedQuantities = allocateRoundedQuantitiesForBoxes(positiveLines.map((line) => line.boxes), boxWeightKg)
+  const splitByWarehouse = new Map(positiveLines.map((line, index) => [line.key, {
+    splitQtyTon: allocatedQuantities[index],
+    splitBoxQty: String(line.boxes),
+  }]))
   return {
     adjustedTotalQtyTon,
-    splits: warehouseOptions.map((warehouse) => ({ warehouseId: warehouse.id, splitQtyTon: qtyByWarehouse.get(warehouse.id) ?? '' })),
-    totalBoxes,
+    splits: warehouseOptions.map((warehouse) => ({
+      warehouseId: warehouse.id,
+      splitQtyTon: splitByWarehouse.get(warehouse.id)?.splitQtyTon ?? '',
+      splitBoxQty: splitByWarehouse.get(warehouse.id)?.splitBoxQty ?? '',
+    })),
     wholeBoxes,
+  }
+}
+
+function boxCountForQuantity(qtyTon: string, explicitBoxQty: string, boxWeightKg: string, label: string): {
+  qtyTon: string
+  boxQty: number
+} {
+  const parsedQty = parseNumeric12Scale3Text(qtyTon, label, false)
+  if (!parsedQty.ok) throw new Error(parsedQty.message)
+  if (explicitBoxQty) {
+    const parsedBoxes = parsePositiveInt32Text(explicitBoxQty, `${label}箱数`)
+    if (!parsedBoxes.ok) throw new Error(parsedBoxes.message)
+    return { qtyTon: parsedQty.value, boxQty: parsedBoxes.value }
+  }
+  const resolved = resolveUniqueBoxQtyFromTon(parsedQty.value, boxWeightKg)
+  if (!resolved.ok) {
+    if (resolved.reason === 'ambiguous') throw new Error(`${label}对应多个可能箱数，请明确填写箱数`)
+    if (resolved.reason === 'overflow') throw new Error(`${label}箱数不能超过 2147483647`)
+    throw new Error(`${label}必须符合整箱，不能出现小数箱`)
+  }
+  return { qtyTon: parsedQty.value, boxQty: resolved.boxQty }
+}
+
+function preparePlanQuantities(form: PlanForm, splits: SplitForm[], boxWeightKg: string) {
+  const total = boxCountForQuantity(form.totalQtyTon, form.totalBoxQty, boxWeightKg, '计划总量')
+  const activeSplits = splits.filter((split) => split.warehouseId && (split.splitQtyTon || split.splitBoxQty))
+  if (activeSplits.length === 0) throw new Error('请至少填写一个大仓拆分')
+  const resolvedSplits = activeSplits.map((split) => ({
+    split,
+    ...boxCountForQuantity(split.splitQtyTon, split.splitBoxQty, boxWeightKg, '大仓拆分量'),
+  }))
+  if (resolvedSplits.reduce((sum, split) => sum + split.boxQty, 0) !== total.boxQty) {
+    throw new Error('计划总箱数必须等于大仓拆分箱数合计')
+  }
+  const allocated = allocateRoundedQuantitiesForBoxes(resolvedSplits.map((split) => split.boxQty), boxWeightKg)
+  resolvedSplits.forEach((split, index) => {
+    if (split.qtyTon !== allocated[index]) throw new Error('大仓拆分量与箱数分配结果不一致')
+  })
+  const roundedTotal = allocateRoundedQuantitiesForBoxes([total.boxQty], boxWeightKg)[0]
+  if (total.qtyTon !== roundedTotal) throw new Error('计划总量与总箱数不一致')
+  return {
+    totalQtyTon: total.qtyTon,
+    totalBoxQty: total.boxQty,
+    splits: resolvedSplits.map((resolved, index) => ({
+      warehouseId: resolved.split.warehouseId,
+      splitQtyTon: allocated[index],
+      splitBoxQty: resolved.boxQty,
+    })),
   }
 }
 
@@ -166,6 +225,7 @@ export function DemandPage({
     productId: productOptions[0]?.id ?? '',
     ...currentMonthPlanPeriod(),
     totalQtyTon: '',
+    totalBoxQty: '',
     planningBufferPct: parameterInputText(data, 'planning_buffer_pct', 120),
   }))
   const [splits, setSplits] = useState<SplitForm[]>([])
@@ -175,9 +235,13 @@ export function DemandPage({
   const [showTemplateManager, setShowTemplateManager] = useState(false)
   const [editingPlan, setEditingPlan] = useState<EditablePlan | null>(null)
   const [detailPlan, setDetailPlan] = useState<CustomerPlanRow | null>(null)
+  const [historyTarget, setHistoryTarget] = useState<OperationHistoryTarget | null>(null)
   const [busy, setBusy] = useState(false)
   const [forecastWarnings, setForecastWarnings] = useState<ForecastWarning[]>([])
   const { confirm, confirmDialog } = useConfirmDialog()
+  const canReadOperationHistory = user
+    ? hasStokaPermission(user, 'system.operation_logs.read', ['admin', 'planner'])
+    : false
   const templateFlow = useXlsxImport<TemplateImportSummary>({
     previewEndpoint: () => splitTemplateEndpoint('/api/customer-plan-split-templates/import/preview'),
     confirmEndpoint: () => splitTemplateEndpoint('/api/customer-plan-split-templates/import/confirm'),
@@ -212,10 +276,18 @@ export function DemandPage({
     if (acceptedCoverageProducts.length <= 1) return '当前客户未为此主要产品指定备选产品，计算只使用主要产品库存。'
     return `当前客户供应优先级：主要产品 ${product.product_name}，备选产品 ${acceptedCoverageProducts.slice(1).map((row) => row.product_name).join('、')}。计算会先使用主要产品库存，不足时按该顺序使用备选产品库存。`
   }, [acceptedCoverageProducts, product])
-  const conversionRate = n(product?.box_conversion_rate)
-  const totalBoxes = boxesForQty(form.totalQtyTon, conversionRate)
+  const boxWeightKg = String(product?.box_weight_kg ?? '')
+  const resolvedTotalBoxes = form.totalBoxQty
+    ? parsePositiveInt32Text(form.totalBoxQty, '计划总箱数')
+    : resolveUniqueBoxQtyFromTon(form.totalQtyTon, boxWeightKg)
+  const totalBoxes = resolvedTotalBoxes.ok
+    ? ('value' in resolvedTotalBoxes ? resolvedTotalBoxes.value : resolvedTotalBoxes.boxQty)
+    : 0
   const splitTotalQty = splits.reduce((sum, split) => sum + n(split.splitQtyTon), 0)
-  const splitTotalBoxes = splits.reduce((sum, split) => sum + Math.round(boxesForQty(split.splitQtyTon, conversionRate)), 0)
+  const splitTotalBoxes = splits.reduce((sum, split) => {
+    const parsed = parsePositiveInt32Text(split.splitBoxQty, '拆分箱数')
+    return sum + (parsed.ok ? parsed.value : 0)
+  }, 0)
   const templateOptions = useMemo(
     () => data.planSplitTemplates.filter((row) => row.customerId === customerId && row.status === 'active'),
     [data.planSplitTemplates, customerId],
@@ -243,7 +315,7 @@ export function DemandPage({
     editingPlan.form.planStartDate &&
     editingPlan.form.planEndDate &&
     n(editingPlan.form.totalQtyTon) > 0 &&
-    n(editingPlan.form.planningBufferPct) >= 0 &&
+    n(editingPlan.form.planningBufferPct) >= 100 &&
     editingPlan.splits.some((split) => split.warehouseId && n(split.splitQtyTon) > 0),
   ) : false
 
@@ -266,8 +338,12 @@ export function DemandPage({
 
   useEffect(() => {
     setSplits((prev) => {
-      const existing = new Map(prev.map((row) => [row.warehouseId, row.splitQtyTon]))
-      return warehouseOptions.map((warehouse) => ({ warehouseId: warehouse.id, splitQtyTon: existing.get(warehouse.id) ?? '' }))
+      const existing = new Map(prev.map((row) => [row.warehouseId, row]))
+      return warehouseOptions.map((warehouse) => ({
+        warehouseId: warehouse.id,
+        splitQtyTon: existing.get(warehouse.id)?.splitQtyTon ?? '',
+        splitBoxQty: existing.get(warehouse.id)?.splitBoxQty ?? '',
+      }))
     })
   }, [warehouseOptions])
 
@@ -276,16 +352,19 @@ export function DemandPage({
       templateOptions.find((row) => row.id === nextTemplateId),
       warehouseOptions,
       form.totalQtyTon,
-      conversionRate,
+      form.totalBoxQty,
+      boxWeightKg,
     )
     if (!result) return
-    if (
-      shouldAdjustTotalQtyTon &&
-      Math.abs(result.totalBoxes - result.wholeBoxes) > 1e-6 &&
-      result.adjustedTotalQtyTon !== form.totalQtyTon
-    ) {
-      setForm((prev) => ({ ...prev, totalQtyTon: result.adjustedTotalQtyTon }))
+    if ('error' in result) {
+      setMessage(result.error ?? invalidSplitTemplateRatioMessage)
+      return
     }
+    setForm((prev) => ({
+      ...prev,
+      totalQtyTon: shouldAdjustTotalQtyTon ? result.adjustedTotalQtyTon : prev.totalQtyTon,
+      totalBoxQty: String(result.wholeBoxes),
+    }))
     setSplits(result.splits)
     setMessage('')
   }
@@ -295,17 +374,22 @@ export function DemandPage({
       templateOptions.find((row) => row.id === templateId),
       warehouseOptions,
       form.totalQtyTon,
-      conversionRate,
+      form.totalBoxQty,
+      boxWeightKg,
     )
     if (!result) return
+    if ('error' in result) {
+      setMessage(result.error ?? invalidSplitTemplateRatioMessage)
+      return
+    }
     setSplits(result.splits)
     setMessage('')
-  }, [conversionRate, form.totalQtyTon, templateId, templateOptions, warehouseOptions])
+  }, [boxWeightKg, form.totalBoxQty, form.totalQtyTon, templateId, templateOptions, warehouseOptions])
 
   function selectTemplate(nextTemplateId: string) {
     setTemplateId(nextTemplateId)
     if (!nextTemplateId) return
-    if (!product || conversionRate <= 0 || n(form.totalQtyTon) <= 0) {
+    if (!product || n(boxWeightKg) <= 0 || n(form.totalQtyTon) <= 0) {
       setMessage('请先选择 SKU 并填写计划总量')
       return
     }
@@ -315,16 +399,23 @@ export function DemandPage({
   async function submit(event: React.FormEvent) {
     event.preventDefault()
     setMessage('')
+    const planningBuffer = parsePlanningBufferPercentText(form.planningBufferPct)
+    if (!planningBuffer.ok) {
+      setMessage(planningBuffer.message)
+      return
+    }
     try {
+      const quantities = preparePlanQuantities(form, splits, boxWeightKg)
       const result = await postJson<CustomerPlanSaveResponse>('/api/customer-plans', {
         customerId,
         ...form,
-        splits: splits.filter((split) => split.warehouseId && split.splitQtyTon !== ''),
+        ...quantities,
+        planningBufferPct: planningBuffer.value,
       })
       setForecastWarnings(result.forecastWarnings ?? [])
       await reload()
-      setForm((prev) => ({ ...prev, totalQtyTon: '' }))
-      setSplits((prev) => prev.map((split) => ({ ...split, splitQtyTon: '' })))
+      setForm((prev) => ({ ...prev, totalQtyTon: '', totalBoxQty: '' }))
+      setSplits((prev) => prev.map((split) => ({ ...split, splitQtyTon: '', splitBoxQty: '' })))
       setShowPlanModal(false)
       setMessage('客户计划已保存')
     } catch (error) {
@@ -351,7 +442,7 @@ export function DemandPage({
   }
 
   function startEditPlan(row: CustomerPlanRow) {
-    const splitQtyByWarehouse = new Map(row.splits.map((split) => [split.warehouseId, split.splitQtyTon]))
+    const splitByWarehouse = new Map(row.splits.map((split) => [split.warehouseId, split]))
     setEditingPlan({
       id: row.id,
       customerId: row.customerId,
@@ -360,11 +451,13 @@ export function DemandPage({
         planStartDate: row.planStartDate,
         planEndDate: row.planEndDate,
         totalQtyTon: String(row.totalQtyTon ?? ''),
+        totalBoxQty: String(row.totalBoxQty ?? ''),
         planningBufferPct: String(row.planningBufferPct ?? ''),
       },
       splits: warehouseOptions.map((warehouse) => ({
         warehouseId: warehouse.id,
-        splitQtyTon: splitQtyByWarehouse.get(warehouse.id) ?? '',
+        splitQtyTon: splitByWarehouse.get(warehouse.id)?.splitQtyTon ?? '',
+        splitBoxQty: String(splitByWarehouse.get(warehouse.id)?.splitBoxQty ?? ''),
       })),
     })
     setMessage('')
@@ -374,11 +467,11 @@ export function DemandPage({
     setEditingPlan((prev) => prev ? { ...prev, form: { ...prev.form, ...patch } } : prev)
   }
 
-  function updateEditingPlanSplit(warehouseId: string, splitQtyTon: string) {
+  function updateEditingPlanSplit(warehouseId: string, patch: Partial<SplitForm>) {
     setEditingPlan((prev) => prev
       ? {
           ...prev,
-          splits: prev.splits.map((split) => split.warehouseId === warehouseId ? { ...split, splitQtyTon } : split),
+          splits: prev.splits.map((split) => split.warehouseId === warehouseId ? { ...split, ...patch } : split),
         }
       : prev)
   }
@@ -386,12 +479,21 @@ export function DemandPage({
   async function saveEditingPlan() {
     if (!editingPlan) return
     setMessage('')
+    const planningBuffer = parsePlanningBufferPercentText(editingPlan.form.planningBufferPct)
+    if (!planningBuffer.ok) {
+      setMessage(planningBuffer.message)
+      return
+    }
+    const editingProduct = data.products.find((row) => row.id === editingPlan.form.productId)
+    const editingBoxWeightKg = String(editingProduct?.box_weight_kg ?? '')
     setBusy(true)
     try {
+      const quantities = preparePlanQuantities(editingPlan.form, editingPlan.splits, editingBoxWeightKg)
       const result = await patchJson<CustomerPlanSaveResponse>(`/api/customer-plans/${editingPlan.id}`, {
         customerId: editingPlan.customerId,
         ...editingPlan.form,
-        splits: editingPlan.splits.filter((split) => split.warehouseId && split.splitQtyTon !== ''),
+        ...quantities,
+        planningBufferPct: planningBuffer.value,
       })
       setForecastWarnings(result.forecastWarnings ?? [])
       await reload()
@@ -458,7 +560,15 @@ export function DemandPage({
 
   async function confirmTemplateImport() {
     if (!templateFlow.preview || templateFlow.preview.summary.errorRows > 0) return
-    if (!window.confirm(`确认同步 ${templateFlow.preview.summary.templateCount} 个分摊模板？`)) return
+    const confirmed = await confirm({
+      title: '确认同步分摊模板',
+      message: `确认同步 ${templateFlow.preview.summary.templateCount} 个分摊模板？`,
+      impact: templateFlow.preview.summary.overwriteTemplates > 0
+        ? [`将覆盖 ${templateFlow.preview.summary.overwriteTemplates} 个同名模板。`]
+        : undefined,
+      confirmLabel: '同步模板',
+    })
+    if (!confirmed) return
     const result = await templateFlow.runConfirm<{ summary: TemplateImportSummary }>()
     if (!result) return
     await reload()
@@ -508,6 +618,17 @@ export function DemandPage({
             const plan = row as unknown as CustomerPlanRow
             return (
               <RowActions>
+                <PermissionGate allowed={canReadOperationHistory}>
+                  <IconButton
+                    icon={<History size={14} />}
+                    label="查看计划历史"
+                    onClick={() => setHistoryTarget({
+                      objectType: 'customer_plan',
+                      objectId: plan.id,
+                      title: '客户计划操作历史',
+                    })}
+                  />
+                </PermissionGate>
                 <IconButton disabled={Boolean(editingPlan) || busy} icon={<Edit3 size={14} />} label="编辑计划" onClick={() => startEditPlan(plan)} />
                 <IconButton disabled={busy} icon={<Trash2 size={14} />} label="删除计划" onClick={() => void deletePlan(plan)} />
               </RowActions>
@@ -604,15 +725,18 @@ export function DemandPage({
                   <FormSummary>{substituteHelper}</FormSummary>
                   <Field label="计划开始" required type="date" value={form.planStartDate} onChange={(planStartDate) => setForm({ ...form, planStartDate })} />
                   <Field label="计划结束" required type="date" value={form.planEndDate} onChange={(planEndDate) => setForm({ ...form, planEndDate })} />
-                  <Field
-                    label="计划总量吨"
-                    required
-                    type="number"
-                    value={form.totalQtyTon}
-                    onBlur={() => applyTemplateSplit(templateId, true)}
-                    onChange={(totalQtyTon) => setForm({ ...form, totalQtyTon })}
-                  />
-                  <Field label="计划放大比例 %" required type="number" value={form.planningBufferPct} onChange={(planningBufferPct) => setForm({ ...form, planningBufferPct })} />
+                  <label className="field">
+                    <span>计划总量吨</span>
+                    <input required aria-label="计划总量吨" type="number" min="0.001" max="999999999.999" step="0.001" value={form.totalQtyTon} onBlur={() => applyTemplateSplit(templateId, true)} onChange={(event) => setForm({ ...form, totalQtyTon: event.target.value, totalBoxQty: '' })} />
+                  </label>
+                  <label className="field">
+                    <span>计划总箱数</span>
+                    <input aria-label="计划总箱数" type="number" min="1" max="2147483647" step="1" value={form.totalBoxQty} onChange={(event) => setForm({ ...form, totalBoxQty: event.target.value })} />
+                  </label>
+                  <label className="field">
+                    <span>计划放大比例 %</span>
+                    <input required aria-label="计划放大比例 %" type="number" min="100" max="9999.99" step="0.01" value={form.planningBufferPct} onChange={(event) => setForm({ ...form, planningBufferPct: event.target.value })} />
+                  </label>
                   <SelectField
                     label="分摊模板"
                     value={templateId}
@@ -634,7 +758,7 @@ export function DemandPage({
                     </Button>
                   </FormActions>
                   <FormSummary>
-                    总箱数：<strong>{Number.isFinite(totalBoxes) ? totalBoxes.toLocaleString('zh-CN', { maximumFractionDigits: 3 }) : '-'}</strong>
+                    总箱数：<strong>{totalBoxes > 0 ? totalBoxes.toLocaleString('zh-CN') : '-'}</strong>
                     <span>已拆分 {ton(splitTotalQty)} 吨 / {splitTotalBoxes.toLocaleString('zh-CN')} 箱</span>
                   </FormSummary>
                   <FormActions>
@@ -655,14 +779,33 @@ export function DemandPage({
                         className="table-input table-input--number"
                         aria-label={`${warehouseName(data, String(row.warehouseId))}拆分吨数`}
                         type="number"
+                        min="0.001"
+                        max="999999999.999"
+                        step="0.001"
                         value={String(row.splitQtyTon ?? '')}
                         onChange={(event) => {
                           const warehouseId = String(row.warehouseId)
-                          setSplits((prev) => prev.map((split) => split.warehouseId === warehouseId ? { ...split, splitQtyTon: event.target.value } : split))
+                          setSplits((prev) => prev.map((split) => split.warehouseId === warehouseId
+                            ? { ...split, splitQtyTon: event.target.value, splitBoxQty: '' }
+                            : split))
                         }}
                       />
                     ) },
-                    { key: 'box', title: '箱数', render: (row) => box(row.splitQtyTon, product) },
+                    { key: 'box', title: '箱数', render: (row) => (
+                      <input
+                        className="table-input table-input--number"
+                        aria-label={`${warehouseName(data, String(row.warehouseId))}拆分箱数`}
+                        type="number"
+                        min="1"
+                        max="2147483647"
+                        step="1"
+                        value={String(row.splitBoxQty ?? '')}
+                        onChange={(event) => {
+                          const warehouseId = String(row.warehouseId)
+                          setSplits((prev) => prev.map((split) => split.warehouseId === warehouseId ? { ...split, splitBoxQty: event.target.value } : split))
+                        }}
+                      />
+                    ) },
                   ]}
                 />
               </Panel>
@@ -691,8 +834,18 @@ export function DemandPage({
                     </div>
                     <Field label="编辑计划开始" required type="date" value={editingPlan.form.planStartDate} onChange={(planStartDate) => updateEditingPlanForm({ planStartDate })} />
                     <Field label="编辑计划结束" required type="date" value={editingPlan.form.planEndDate} onChange={(planEndDate) => updateEditingPlanForm({ planEndDate })} />
-                    <Field label="编辑计划总量吨" required type="number" value={editingPlan.form.totalQtyTon} onChange={(totalQtyTon) => updateEditingPlanForm({ totalQtyTon })} />
-                    <Field label="编辑计划放大比例" required type="number" value={editingPlan.form.planningBufferPct} onChange={(planningBufferPct) => updateEditingPlanForm({ planningBufferPct })} />
+                    <label className="field">
+                      <span>编辑计划总量吨</span>
+                      <input required aria-label="编辑计划总量吨" type="number" min="0.001" max="999999999.999" step="0.001" value={editingPlan.form.totalQtyTon} onChange={(event) => updateEditingPlanForm({ totalQtyTon: event.target.value, totalBoxQty: '' })} />
+                    </label>
+                    <label className="field">
+                      <span>编辑计划总箱数</span>
+                      <input aria-label="编辑计划总箱数" type="number" min="1" max="2147483647" step="1" value={editingPlan.form.totalBoxQty} onChange={(event) => updateEditingPlanForm({ totalBoxQty: event.target.value })} />
+                    </label>
+                    <label className="field">
+                      <span>编辑计划放大比例</span>
+                      <input required aria-label="编辑计划放大比例" type="number" min="100" max="9999.99" step="0.01" value={editingPlan.form.planningBufferPct} onChange={(event) => updateEditingPlanForm({ planningBufferPct: event.target.value })} />
+                    </label>
                     <FormActions>
                       <Button disabled={!canSaveEditingPlan || busy} icon={<Save size={15} />} type="submit" variant="primary">保存计划</Button>
                       <Button onClick={() => setEditingPlan(null)}>取消</Button>
@@ -714,8 +867,27 @@ export function DemandPage({
                             className="table-input table-input--number"
                             aria-label={`编辑${label}拆分吨数`}
                             type="number"
+                            min="0.001"
+                            max="999999999.999"
+                            step="0.001"
                             value={String(row.splitQtyTon ?? '')}
-                            onChange={(event) => updateEditingPlanSplit(warehouseId, event.target.value)}
+                            onChange={(event) => updateEditingPlanSplit(warehouseId, { splitQtyTon: event.target.value, splitBoxQty: '' })}
+                          />
+                        )
+                      } },
+                      { key: 'box', title: '箱数', render: (row) => {
+                        const warehouseId = String(row.warehouseId)
+                        const label = warehouseName(data, warehouseId)
+                        return (
+                          <input
+                            className="table-input table-input--number"
+                            aria-label={`编辑${label}拆分箱数`}
+                            type="number"
+                            min="1"
+                            max="2147483647"
+                            step="1"
+                            value={String(row.splitBoxQty ?? '')}
+                            onChange={(event) => updateEditingPlanSplit(warehouseId, { splitBoxQty: event.target.value })}
                           />
                         )
                       } },
@@ -739,6 +911,7 @@ export function DemandPage({
             ]}
           />
         </Modal>
+        {historyTarget ? <OperationHistoryDialog target={historyTarget} onClose={() => setHistoryTarget(null)} /> : null}
         {confirmDialog}
         <CustomerContextBar
           currentCustomerName={selectedCustomer?.customer_name ?? ''}

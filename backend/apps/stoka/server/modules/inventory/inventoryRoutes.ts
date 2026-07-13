@@ -1,5 +1,6 @@
-import { Router, type Response } from 'express'
+import type { Response } from 'express'
 import multer from 'multer'
+import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletion.js'
 import { requireAuth, requirePermission } from '../auth/permissions.js'
 import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
 import { alignInventory, deleteInventory, getConsumptionRate, updateInventory, upsertInventory } from './inventoryService.js'
@@ -18,7 +19,7 @@ function sendXlsx(response: Response, buffer: Buffer, filename: string) {
 }
 
 export function createInventoryRoutes() {
-  const router = Router()
+  const router = createMutationAwareRouter()
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } })
   const readInventory = requirePermission('entry.inventory.read')
   const writeInventory = requirePermission('entry.inventory.write')
@@ -96,35 +97,46 @@ export function createInventoryRoutes() {
         response.status(400).json({ message: '请上传已填写库存数据文件' })
         return
       }
-      response.json(await withAutomaticCalculation(request, await confirmInventoryImport(request.pool, request.currentUser?.id, request.file.buffer)))
+      response.json(await withAutomaticCalculation(
+        request,
+        (client) => confirmInventoryImport(client, request.currentUser?.id, request.file!.buffer),
+      ))
     } catch (error) {
       next(error)
     }
   })
   router.post('/inventories', requireAuth, writeInventory, async (request, response, next) => {
     try {
-      response.status(201).json(await withAutomaticCalculation(request, { row: await upsertInventory(request.pool, request.currentUser?.id, request.body) }))
+      response.status(201).json(await withAutomaticCalculation(request, async (client) => ({
+        row: await upsertInventory(client, request.currentUser?.id, request.body),
+      })))
     } catch (error) {
       next(error)
     }
   })
   router.post('/inventories/align', requireAuth, writeInventory, async (request, response, next) => {
     try {
-      response.json(await withAutomaticCalculation(request, { row: await alignInventory(request.pool, request.currentUser?.id, request.body) }))
+      response.json(await withAutomaticCalculation(request, async (client) => ({
+        row: await alignInventory(client, request.currentUser?.id, request.body),
+      })))
     } catch (error) {
       next(error)
     }
   })
   router.patch('/inventories/:id', requireAuth, writeInventory, async (request, response, next) => {
     try {
-      response.json(await withAutomaticCalculation(request, { row: await updateInventory(request.pool, request.currentUser?.id, String(request.params.id), request.body) }))
+      response.json(await withAutomaticCalculation(request, async (client) => ({
+        row: await updateInventory(client, request.currentUser?.id, String(request.params.id), request.body),
+      })))
     } catch (error) {
       next(error)
     }
   })
   router.delete('/inventories/:id', requireAuth, writeInventory, async (request, response, next) => {
     try {
-      response.json(await withAutomaticCalculation(request, { row: await deleteInventory(request.pool, request.currentUser?.id, String(request.params.id)) }))
+      response.json(await withAutomaticCalculation(request, async (client) => ({
+        row: await deleteInventory(client, request.currentUser?.id, String(request.params.id)),
+      })))
     } catch (error) {
       next(error)
     }

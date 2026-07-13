@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
 import { describe, expect, it } from 'vitest'
 import request from 'supertest'
 import type { QueryResult, QueryResultRow } from 'pg'
@@ -20,7 +21,7 @@ function queryResult<T extends QueryResultRow>(rows: T[] = [], rowCount = rows.l
 
 async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
   const agent = request.agent(app)
-  await agent.post('/api/auth/login').send({ username: 'admin', password: 'Admin123!' }).expect(200)
+  await agent.post('/api/auth/login').send({ username: 'admin', password: TEST_ONLY_PASSWORDS.admin }).expect(200)
   return agent
 }
 
@@ -396,6 +397,41 @@ describe('inventory audit transactions', () => {
 })
 
 describe('inventory current bucket integrity', () => {
+  it('computes available inventory in exact scale-3 units', async () => {
+    const { app } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    const base = { warehouseId: 'WH-001', productId: 'SKU-001', balanceDate: '2026-06-01' }
+
+    const exactZero = await agent.post('/api/inventories').send({
+      ...base,
+      id: 'INV-EXACT-SCALE3',
+      onHandQtyTon: '0.300',
+      allocatedQtyTon: '0.100',
+      frozenQtyTon: '0.200',
+      safetyStockQtyTon: '0.000',
+    }).expect(201)
+    expect(exactZero.body.row.availableQtyTon).toBe('0.000')
+
+    await agent.post('/api/inventories').send({
+      ...base,
+      id: 'INV-EXACT-NEGATIVE',
+      onHandQtyTon: '0.299',
+      allocatedQtyTon: '0.100',
+      frozenQtyTon: '0.200',
+      safetyStockQtyTon: '0.000',
+    }).expect(400, { message: '可用库存不能小于 0' })
+  })
+
+  it('rejects direct inventory values outside non-negative numeric(12,3) boundaries', async () => {
+    const { app } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    const base = { warehouseId: 'WH-001', productId: 'SKU-001', balanceDate: '2026-06-01' }
+
+    await agent.post('/api/inventories').send({ ...base, onHandQtyTon: '1.0001' }).expect(400)
+    await agent.post('/api/inventories').send({ ...base, onHandQtyTon: '1000000000' }).expect(400)
+    await agent.post('/api/inventories').send({ ...base, onHandQtyTon: '-0.001' }).expect(400)
+  })
+
   it('updates the existing normal warehouse/product row when POST omits an id', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)

@@ -1,7 +1,9 @@
 import { createId } from '../../shared/ids.js'
 import { toFixedTon, toNumber } from '../../shared/numbers.js'
-import { today } from '../../shared/dates.js'
-import type { Queryable, TransactionCapable } from '../../shared/types.js'
+import { isDateOnly, today } from '../../shared/dates.js'
+import { badRequest } from '../../shared/errors.js'
+import { isTransactionCapablePool } from '../../shared/transactions.js'
+import type { Queryable } from '../../shared/types.js'
 import { listOrderCoverageOrders } from '../actualPickup/actualPickupService.js'
 import {
   DEFAULT_PLAN_MODEL,
@@ -12,12 +14,16 @@ import {
 } from '../customerPlan/customerPlanService.js'
 import { getConsumptionRates } from '../inventory/inventoryService.js'
 import { getParameterNumber } from '../parameters/parameterService.js'
+import { logOperation } from '../operationLog/operationLogService.js'
 import { refreshCoveragePeriodCells } from '../coverage/coverageService.js'
+import { pendingShipmentArrivalPredicate } from '../shared/shipmentArrival.js'
+import { isExplicitUnsupportedAdvisoryLockError } from '../shared/advisoryLocks.js'
 import { calculateAllocationPlan } from './calculationEngine.js'
 import type { AlertParams, CustomerOrderInput, DemandInput, InventoryInput, ShipmentInput } from './calculationTypes.js'
 
 type RunCalculationOptions = {
-  userId?: string | null
+  actorId?: string | null
+  trigger: 'manual' | 'automatic'
   today?: unknown
 }
 
@@ -31,27 +37,19 @@ function dateOnly(value: unknown): string {
   return String(value).slice(0, 10)
 }
 
-function canConnect(pool: Queryable): pool is Queryable & TransactionCapable {
-  return typeof (pool as Partial<TransactionCapable>).connect === 'function'
-}
-
-function isUnsupportedAdvisoryLockError(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : ''
-  return message.includes('pg_advisory_xact_lock') || message.includes('hashtext')
-}
-
 async function lockCalculationRun(pool: Queryable) {
   try {
     await pool.query("select pg_advisory_xact_lock(hashtext('stoka_calculation'), hashtext('run'))")
   } catch (error) {
-    if (isUnsupportedAdvisoryLockError(error)) return
+    if (isExplicitUnsupportedAdvisoryLockError(error)) return
     throw error
   }
 }
 
 function calculationToday(value: unknown): string {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    return today()
+  if (value === undefined || value === null || value === '') return today()
+  if (!isDateOnly(value)) {
+    badRequest('计算日期必须是有效的 YYYY-MM-DD 日期')
   }
   return value
 }
@@ -69,7 +67,7 @@ async function getAlertParams(pool: Queryable): Promise<AlertParams> {
 }
 
 async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => Promise<T>) {
-  if (!canConnect(pool)) {
+  if (!isTransactionCapablePool(pool)) {
     return work(pool)
   }
   const client = await pool.connect()
@@ -227,14 +225,14 @@ function acceptedProductIdsFor(input: {
   return [input.productId]
 }
 
-export async function runCalculation(pool: Queryable, options: RunCalculationOptions = {}) {
+export async function runCalculation(pool: Queryable, options: RunCalculationOptions) {
   return withTransaction(pool, async (client) => {
     await lockCalculationRun(client)
     const runId = createId('RUN')
     const runDate = calculationToday(options.today)
     await client.query('insert into calculation_runs (id, triggered_by) values ($1, $2)', [
       runId,
-      options.userId ?? null,
+      options.actorId ?? null,
     ])
     await client.query('delete from allocations')
     await client.query('delete from shortages')
@@ -272,7 +270,7 @@ export async function runCalculation(pool: Queryable, options: RunCalculationOpt
        join products p on p.id = s.product_id and p.status = 'active'
        join warehouses w on w.id = s.target_warehouse_id and w.status = 'active'
        where s.status not in ('cancelled', 'deleted')
-         and s.inventory_entered_at is null`,
+         and ${pendingShipmentArrivalPredicate('s')}`,
     )
     const customerOrders = await listOrderCoverageOrders(client, { today: runDate })
     const lookbackDays = await getParameterNumber(client, 'demand_consumption_lookback_days', 30)
@@ -516,6 +514,13 @@ export async function runCalculation(pool: Queryable, options: RunCalculationOpt
     )
     const coverage = await refreshCoveragePeriodCells(client, runId, runDate)
     const result = resultsByModel.get(DEFAULT_PLAN_MODEL) ?? resultsByModel.values().next().value
+    await logOperation(client, {
+      userId: options.actorId,
+      actionType: 'run',
+      objectType: 'calculation_run',
+      objectId: runId,
+      newValue: { trigger: options.trigger, runDate },
+    })
     return { calculationRunId: runId, coverage, result, resultsByModel: Object.fromEntries(resultsByModel) }
   })
 }

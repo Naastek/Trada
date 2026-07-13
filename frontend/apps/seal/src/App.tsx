@@ -34,8 +34,9 @@ import {
   SessionExpiredDialog,
 } from '@trada/ui/authScreens'
 import { Button, IconButton, TextAction, TextActionLink } from '@trada/ui/controls'
-import { Modal, ModalActions, Page, Panel } from '@trada/ui/surfaces'
+import { Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, LoadingState } from '@trada/ui/states'
+import { ErrorState } from '@trada/ui/states'
 import { AppShell } from '@trada/ui/shell'
 import { useIdleSessionGuard } from '@trada/ui/sessionGuard'
 
@@ -125,6 +126,20 @@ const EMPTY_LOCAL_DRAFT_FILES: LocalDraftFiles = {
   sourceFileName: '',
   sourcePreviewUrl: '',
   sourceRemoved: false,
+}
+const SEAL_DATE_TIME_FORMATTER = new Intl.DateTimeFormat('zh-CN', {
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+})
+
+function formatSealDateTime(value: string | null | undefined) {
+  if (!value) return '-'
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? '-' : SEAL_DATE_TIME_FORMATTER.format(date)
 }
 
 function canCreateObjectUrl() {
@@ -371,6 +386,7 @@ export default function App() {
   const [newStampFolderId, setNewStampFolderId] = useState('')
   const [newStampName, setNewStampName] = useState('')
   const [pageSizes, setPageSizes] = useState<PageSizeMillimeters[]>([])
+  const [hasPendingCreatedCase, setHasPendingCreatedCase] = useState(false)
   const [pendingLeaveIntent, setPendingLeaveIntent] = useState<LeaveIntent | null>(null)
   const [query, setQuery] = useState('')
   const [selectedAssetId, setSelectedAssetId] = useState('')
@@ -380,7 +396,10 @@ export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [loggingOut, setLoggingOut] = useState(false)
+  const [logoutError, setLogoutError] = useState('')
   const localDraftFilesRef = useRef(localDraftFiles)
+  const pendingCreatedCaseRef = useRef<SealCaseRecord | null>(null)
+  const { confirm, confirmDialog } = useConfirmDialog()
   const sessionExpired = useIdleSessionGuard({
     enabled: Boolean(bootstrap) && !needsLogin && !loggingOut,
     keepAlive: fetchBootstrap,
@@ -496,9 +515,10 @@ export default function App() {
   useEffect(() => () => revokeLocalDraftFileUrls(localDraftFilesRef.current), [])
 
   useEffect(() => {
+    if (activeCaseId && pendingCreatedCaseRef.current?.id === activeCaseId) return
     setLayers(activeCase?.layers ?? [])
     setSelectedLayerId(null)
-  }, [activeCase?.id, activeCase?.layers])
+  }, [activeCaseId, activeCase?.layers])
 
   useEffect(() => {
     setCaseForm({ sealReason: activeCase ? caseFormText(activeCase) : '' })
@@ -582,6 +602,8 @@ export default function App() {
 
   function resetWorkbenchLocalState() {
     clearLocalDraftFiles()
+    pendingCreatedCaseRef.current = null
+    setHasPendingCreatedCase(false)
     setCaseForm({ sealReason: '' })
     setError('')
     setLayers([])
@@ -591,6 +613,8 @@ export default function App() {
 
   function restorePersistedWorkbenchState() {
     clearLocalDraftFiles()
+    pendingCreatedCaseRef.current = null
+    setHasPendingCreatedCase(false)
     setCaseForm({ sealReason: activeCase ? caseFormText(activeCase) : '' })
     setLayers(activeCase?.layers ?? [])
     setPageSizes([])
@@ -612,6 +636,8 @@ export default function App() {
 
   function openCaseInWorkbench(record: SealCaseRecord) {
     clearLocalDraftFiles()
+    pendingCreatedCaseRef.current = null
+    setHasPendingCreatedCase(false)
     setActiveCaseId(record.id)
     setCaseForm({ sealReason: caseFormText(record) })
     setLayers(record.layers)
@@ -622,18 +648,23 @@ export default function App() {
   }
 
   async function logoutToLoginImmediately() {
+    if (loggingOut) return
     setLoggingOut(true)
-    setError('')
-    setCaseForm({ sealReason: '' })
-    setSelectedLayerId(null)
-    setQuery('')
+    setLogoutError('')
     try {
-      window.sessionStorage.setItem('seal:lastLogoutNotice', '已退出 Seal；未点击保存并离开的本次用印内容不会保留到草稿箱。')
-    } catch {
-      // Session storage can be unavailable in restricted browser modes.
+      await revokePassAuthSession()
+      try {
+        window.sessionStorage.setItem('seal:lastLogoutNotice', '已退出 Seal；未点击保存并离开的本次用印内容不会保留到草稿箱。')
+      } catch {
+        // Session storage can be unavailable in restricted browser modes.
+      }
+      window.location.assign(`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.seal}`)
+    } catch (logoutFailure) {
+      const detail = logoutFailure instanceof Error ? logoutFailure.message : ''
+      setLogoutError(detail ? `退出失败：${detail}。请重试。` : '退出失败，请重试。')
+    } finally {
+      setLoggingOut(false)
     }
-    await revokePassAuthSession()
-    window.location.assign(`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.seal}`)
   }
 
   function logoutToLogin() {
@@ -683,11 +714,19 @@ export default function App() {
       throw new Error('请先填写用印标题与事由')
     }
 
-    let targetCase = activeCase
+    const checkpointCreatedCase = (record: SealCaseRecord) => {
+      if (!pendingCreatedCaseRef.current) return
+      pendingCreatedCaseRef.current = record
+      setHasPendingCreatedCase(true)
+      replaceCase(record)
+    }
+
+    let targetCase = activeCase ?? pendingCreatedCaseRef.current
     if (targetCase) {
       if (input && !caseInfoMatchesRecord(targetCase, input)) {
         const response = await updateCaseInfo(targetCase.id, input)
         targetCase = response.case
+        checkpointCreatedCase(targetCase)
       }
     } else {
       if (!bootstrap || !hasSealPermission(bootstrap.currentUser, 'case.create')) {
@@ -695,26 +734,35 @@ export default function App() {
       }
       const response = await createCase(input ?? PENDING_CASE_INPUT)
       targetCase = response.case
+      pendingCreatedCaseRef.current = targetCase
+      setHasPendingCreatedCase(true)
+      replaceCase(targetCase)
     }
 
     if (localDraftFiles.sourceRemoved && targetCase.sourceFileName) {
       const response = await deleteCaseFile(targetCase.id, 'source-file')
       targetCase = response.case
+      checkpointCreatedCase(targetCase)
     }
     if (localDraftFiles.sourceFile) {
       const response = await uploadCaseFile(targetCase.id, 'source-file', localDraftFiles.sourceFile)
       targetCase = response.case
+      checkpointCreatedCase(targetCase)
     }
     if (localDraftFiles.approvalProofRemoved && targetCase.approvalProofFileName) {
       const response = await deleteCaseFile(targetCase.id, 'approval-proof')
       targetCase = response.case
+      checkpointCreatedCase(targetCase)
     }
     if (localDraftFiles.approvalProofFile) {
       const response = await uploadCaseFile(targetCase.id, 'approval-proof', localDraftFiles.approvalProofFile)
       targetCase = response.case
+      checkpointCreatedCase(targetCase)
     }
 
     const response = await saveLayers(targetCase.id, layers)
+    pendingCreatedCaseRef.current = null
+    setHasPendingCreatedCase(false)
     replaceCase(response.case)
     clearLocalDraftFiles()
 
@@ -851,7 +899,12 @@ export default function App() {
 
   async function deleteDraftCase(record: SealCaseRecord) {
     const displayTitle = caseDisplayTitle(record)
-    const confirmed = window.confirm(`确认彻底删除草稿「${displayTitle}」？删除后会清除该草稿记录、上传文件和图层，不能恢复。`)
+    const confirmed = await confirm({
+      title: '彻底删除草稿',
+      message: `确认彻底删除草稿「${displayTitle}」？`,
+      impact: ['该草稿记录、上传文件和图层都会被清除，且不能恢复。'],
+      confirmLabel: '删除草稿',
+    })
     if (!confirmed) return
 
     setIsSaving(true)
@@ -1041,9 +1094,16 @@ export default function App() {
   }
 
   async function deleteAssetFromLibrary(asset: SealAssetVersion) {
-    if (!window.confirm(`彻底删除「${asset.name}」后，它会从印章库移除，包含同一印章的历史素材版本也会移除。已导出的归档 PDF 不受影响。`)) {
-      return
-    }
+    const confirmed = await confirm({
+      title: '彻底删除印章',
+      message: `确认彻底删除「${asset.name}」？`,
+      impact: [
+        '该印章及其历史素材版本会从印章库移除。',
+        '已导出的归档 PDF 不受影响。',
+      ],
+      confirmLabel: '删除印章',
+    })
+    if (!confirmed) return
     setIsSaving(true)
     setError('')
     try {
@@ -1316,7 +1376,7 @@ export default function App() {
             <strong>{bootstrap.currentUser.displayName || bootstrap.currentUser.username}</strong>
             <span>{permissionSummary(bootstrap.currentUser)}</span>
           </div>
-          <IconButton label="退出到登录页" icon={<LogOut size={15} />} light={false} onClick={logoutToLogin} />
+          <IconButton disabled={loggingOut} label="退出到登录页" icon={<LogOut size={15} />} light={false} onClick={logoutToLogin} />
         </>
       }
       mobile={{
@@ -1332,7 +1392,6 @@ export default function App() {
                 className={activeView === view ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
                 key={view}
                 onClick={() => handleMobileNavigate(view)}
-                role="menuitem"
                 type="button"
               >
                 <Icon aria-hidden="true" size={16} />
@@ -1347,7 +1406,6 @@ export default function App() {
                 href={option.href}
                 key={option.label}
                 onClick={option.current ? (event) => event.preventDefault() : undefined}
-                role="menuitem"
               >
                 <span>{option.label}</span>
                 <strong>{option.description}</strong>
@@ -1355,11 +1413,11 @@ export default function App() {
             ))}
             <button
               className="mobile-menu__item mobile-menu__item--logout"
+              disabled={loggingOut}
               onClick={() => {
                 setMobileMenuOpen(false)
                 logoutToLogin()
               }}
-              role="menuitem"
               type="button"
             >
               <LogOut aria-hidden="true" size={16} />
@@ -1369,10 +1427,20 @@ export default function App() {
         ),
       }}
       overlay={
-        <SessionExpiredDialog
-          open={sessionExpired}
-          loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.seal}`}
-        />
+        <>
+          {logoutError && !sessionExpired ? (
+            <ErrorState
+              className="logout-error-banner"
+              message={logoutError}
+              action={<Button onClick={() => void logoutToLoginImmediately()}>重试退出</Button>}
+            />
+          ) : null}
+          {confirmDialog}
+          <SessionExpiredDialog
+            open={sessionExpired}
+            loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.seal}`}
+          />
+        </>
       }
     >
         <Page
@@ -1386,7 +1454,7 @@ export default function App() {
                 新增文件夹
               </Button>
             </>
-          ) : (
+          ) : activeView === 'workbench' ? (
             <>
               {canCreateCases ? (
                 <Button icon={<Plus size={15} />} onClick={startNewDraft}>新建用印</Button>
@@ -1402,7 +1470,7 @@ export default function App() {
                 </Button>
               ) : null}
             </>
-          )}
+          ) : undefined}
         >
           {error ? <p className="error-banner">{error}</p> : null}
           {activeView === 'workbench' ? (
@@ -1624,7 +1692,7 @@ export default function App() {
                           <td>{record.operatorDisplayName}</td>
                           <td>{caseDisplayReason(record)}</td>
                           <td>{record.sourceFileName || '-'}</td>
-                          <td>{record.updatedAt}</td>
+                          <td>{formatSealDateTime(record.updatedAt)}</td>
                           <td>
                             <span className="table-actions">
                               <TextAction aria-label={`继续编辑 ${caseDisplayTitle(record)}`} disabled={isSaving} onClick={() => openCaseInWorkbench(record)}>
@@ -1711,7 +1779,7 @@ export default function App() {
                               '-'
                             )}
                           </td>
-                          <td>{record.archivedAt || '-'}</td>
+                          <td>{formatSealDateTime(record.archivedAt)}</td>
                           <td>
                             <TextActionLink href={sealedPdfUrl(record.id)}>下载 PDF</TextActionLink>
                           </td>
@@ -1923,102 +1991,96 @@ export default function App() {
                 </div>
               </Panel>
             </section>
-            {assetDialog === 'folder' ? (
-              <div className="asset-modal-backdrop">
-                <section aria-labelledby="asset-folder-dialog-title" aria-modal="true" className="asset-modal panel" role="dialog">
-                  <div className="panel-heading">
-                    <div>
-                      <h2 id="asset-folder-dialog-title">{editingFolderId ? '编辑文件夹' : '新增文件夹'}</h2>
-                      <span className="muted">{editingFolderId ? '修改后会同步显示在印章清单和筛选中。' : '用于按公司整理公共印章。'}</span>
-                    </div>
-                  </div>
-                  <form
-                    className="asset-dialog-form"
-                    onSubmit={(event) => {
-                      event.preventDefault()
-                      void submitAssetFolder()
-                    }}
+            <Modal className="asset-modal"
+              closeOnEscape={!isSaving}
+              hideCloseButton={isSaving}
+              open={assetDialog === 'folder'}
+              title={editingFolderId ? '编辑文件夹' : '新增文件夹'}
+              onClose={isSaving ? () => undefined : closeAssetDialog}
+            >
+              <p className="muted">{editingFolderId ? '修改后会同步显示在印章清单和筛选中。' : '用于按公司整理公共印章。'}</p>
+              <form
+                className="asset-dialog-form"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  void submitAssetFolder()
+                }}
+              >
+                <label>
+                  文件夹名称
+                  <input
+                    aria-label="文件夹名称"
+                    data-modal-initial-focus="true"
+                    placeholder="例如：亚太公司"
+                    value={newFolderName}
+                    onChange={(event) => setNewFolderName(event.target.value)}
+                  />
+                </label>
+                <div className="asset-dialog-actions">
+                  <Button disabled={isSaving} onClick={closeAssetDialog}>取消</Button>
+                  <Button disabled={isSaving} icon={editingFolderId ? <Save size={14} /> : <FolderPlus size={14} />} type="submit" variant="primary">
+                    {editingFolderId ? '保存名称' : '创建文件夹'}
+                  </Button>
+                </div>
+              </form>
+            </Modal>
+            <Modal className="asset-modal"
+              closeOnEscape={!isSaving}
+              hideCloseButton={isSaving}
+              open={assetDialog === 'stamp'}
+              title="新增印章"
+              onClose={isSaving ? () => undefined : closeAssetDialog}
+            >
+              <p className="muted">支持 PNG、JPG、JPEG，保存后进入所选文件夹。</p>
+              <form
+                className="asset-dialog-form"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  void submitStampAsset()
+                }}
+              >
+                <label>
+                  印章名称
+                  <input
+                    aria-label="印章名称"
+                    data-modal-initial-focus="true"
+                    placeholder="例如：亚太合同章"
+                    value={newStampName}
+                    onChange={(event) => setNewStampName(event.target.value)}
+                  />
+                </label>
+                <label>
+                  所属文件夹
+                  <select
+                    aria-label="所属文件夹"
+                    value={newStampFolderId}
+                    onChange={(event) => setNewStampFolderId(event.target.value)}
                   >
-                    <label>
-                      文件夹名称
-                      <input
-                        autoFocus
-                        aria-label="文件夹名称"
-                        placeholder="例如：亚太公司"
-                        value={newFolderName}
-                        onChange={(event) => setNewFolderName(event.target.value)}
-                      />
-                    </label>
-                    <div className="asset-dialog-actions">
-                      <Button disabled={isSaving} onClick={closeAssetDialog}>取消</Button>
-                      <Button disabled={isSaving} icon={editingFolderId ? <Save size={14} /> : <FolderPlus size={14} />} type="submit" variant="primary">
-                        {editingFolderId ? '保存名称' : '创建文件夹'}
-                      </Button>
-                    </div>
-                  </form>
-                </section>
-              </div>
-            ) : null}
-            {assetDialog === 'stamp' ? (
-              <div className="asset-modal-backdrop">
-                <section aria-labelledby="asset-stamp-dialog-title" aria-modal="true" className="asset-modal panel" role="dialog">
-                  <div className="panel-heading">
-                    <div>
-                      <h2 id="asset-stamp-dialog-title">新增印章</h2>
-                      <span className="muted">支持 PNG、JPG、JPEG，保存后进入所选文件夹。</span>
-                    </div>
-                  </div>
-                  <form
-                    className="asset-dialog-form"
-                    onSubmit={(event) => {
-                      event.preventDefault()
-                      void submitStampAsset()
-                    }}
-                  >
-                    <label>
-                      印章名称
-                      <input
-                        autoFocus
-                        aria-label="印章名称"
-                        placeholder="例如：亚太合同章"
-                        value={newStampName}
-                        onChange={(event) => setNewStampName(event.target.value)}
-                      />
-                    </label>
-                    <label>
-                      所属文件夹
-                      <select
-                        aria-label="所属文件夹"
-                        value={newStampFolderId}
-                        onChange={(event) => setNewStampFolderId(event.target.value)}
-                      >
-                        <option value="">未分类</option>
-                        {assetFolders.map((folder) => (
-                          <option key={folder.id} value={folder.id}>{folder.name}</option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="asset-file-field">
-                      印章图片
-                      <span className="asset-file-field__control">
-                        <Upload size={14} />
-                        {newStampFile?.name || '选择图片'}
-                        <input
-                          accept="image/png,image/jpeg"
-                          aria-label="上传印章图片"
-                          type="file"
-                          onChange={(event) => setNewStampFile(fileFromInput(event) ?? null)}
-                        />
-                      </span>
-                    </label>
-                    <div className="asset-dialog-actions">
-                      <Button disabled={isSaving} onClick={closeAssetDialog}>取消</Button>
-                      <Button disabled={isSaving} icon={<Stamp size={14} />} type="submit" variant="primary">保存印章</Button>
-                    </div>
-                  </form>
-                </section>
-              </div>
-            ) : null}
+                    <option value="">未分类</option>
+                    {assetFolders.map((folder) => (
+                      <option key={folder.id} value={folder.id}>{folder.name}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="asset-file-field">
+                  印章图片
+                  <span className="asset-file-field__control">
+                    <Upload size={14} />
+                    {newStampFile?.name || '选择图片'}
+                    <input
+                      accept="image/png,image/jpeg"
+                      aria-label="上传印章图片"
+                      type="file"
+                      onChange={(event) => setNewStampFile(fileFromInput(event) ?? null)}
+                    />
+                  </span>
+                </label>
+                <div className="asset-dialog-actions">
+                  <Button disabled={isSaving} onClick={closeAssetDialog}>取消</Button>
+                  <Button disabled={isSaving} icon={<Stamp size={14} />} type="submit" variant="primary">保存印章</Button>
+                </div>
+              </form>
+            </Modal>
           </section>
         ) : null}
         <Modal
@@ -2032,11 +2094,21 @@ export default function App() {
           <div className="draft-leave-dialog__body">
             <span className="draft-leave-dialog__label">用印单</span>
             <strong>{caseDisplayTitle(activeCase)}</strong>
-            <p>保存会写入当前合同、OA 截图、印章、签名、日期和骑缝章图层；不保存会丢弃本次未保存内容。</p>
+            {hasPendingCreatedCase ? (
+              <p>服务器已创建可见草稿。离开会保留该草稿；本次未成功保存的文件或图层仍不会写入。</p>
+            ) : (
+              <p>保存会写入当前合同、OA 截图、印章、签名、日期和骑缝章图层；不保存会丢弃本次未保存内容。</p>
+            )}
           </div>
           <ModalActions align="end" className="draft-leave-dialog__actions">
             <Button disabled={isSaving} onClick={cancelDraftLeavePrompt}>继续编辑</Button>
-            <Button disabled={isSaving} variant="danger" onClick={discardDraftAndLeave}>不保存离开</Button>
+            <Button
+              disabled={isSaving}
+              variant={hasPendingCreatedCase ? 'secondary' : 'danger'}
+              onClick={discardDraftAndLeave}
+            >
+              {hasPendingCreatedCase ? '保留已创建草稿并离开' : '不保存离开'}
+            </Button>
             <Button disabled={isSaving} icon={<Save size={14} />} variant="primary" onClick={() => void saveDraftAndLeave()}>
               保存并离开
             </Button>

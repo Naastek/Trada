@@ -2,7 +2,8 @@ import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } fro
 import { Search, ServerCog, ShieldCheck, SlidersHorizontal, UserPlus, X } from 'lucide-react'
 import { MODULE_KEYS, type ModuleGrant, type ModuleKey } from '@trada/shared/moduleAccess'
 import { Button, IconButton } from '@trada/ui/controls'
-import { Modal, ModalActions, Page, Section } from '@trada/ui/surfaces'
+import { Modal, ModalActions, Page, Section, useConfirmDialog } from '@trada/ui/surfaces'
+import { EmptyState, ErrorState, LoadingState, SuccessState } from '@trada/ui/states'
 
 import {
   createAccount,
@@ -377,6 +378,12 @@ function moduleErrorMessage(result: BusinessPermissions[keyof BusinessPermission
   return result && !result.ok ? result.error.message : ''
 }
 
+function ModuleUnavailableState({ error, message }: { error?: string; message: string }) {
+  return error
+    ? <ErrorState message={error} />
+    : <EmptyState title={null} message={message} />
+}
+
 function moduleAccessFollowUp(status: ModuleAccessStatus | null | undefined) {
   return status?.grantEnabled && !status.profileLinked ? 'PassAuth 会自动初始化模块资料；如果持续出现，请检查模块内部管理连接' : ''
 }
@@ -457,6 +464,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
   const [isSavingBulkRoleLabels, setIsSavingBulkRoleLabels] = useState(false)
   const [roleLabelSnapshots, setRoleLabelSnapshots] = useState<RoleLabelSnapshots>({})
   const saveSelectedAccountRef = useRef<(() => Promise<boolean>) | null>(null)
+  const { confirm, confirmDialog } = useConfirmDialog()
 
   useEffect(() => {
     async function load() {
@@ -709,7 +717,12 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
 
   async function selectAccount(account: AccountWithGrants) {
     if (selectedAccountId && selectedAccountId !== account.id && hasUnsavedDetailChanges) {
-      const shouldSave = window.confirm('是否保存当前未保存的修改？')
+      const shouldSave = await confirm({
+        title: '保存未保存的修改？',
+        message: '切换账号前保存当前账号的未保存修改。',
+        confirmLabel: '保存并继续',
+        confirmVariant: 'primary',
+      })
 
       if (!shouldSave) {
         return
@@ -728,7 +741,12 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
 
   async function closeAccountDetail() {
     if (hasUnsavedDetailChanges) {
-      const shouldSave = window.confirm('是否保存当前未保存的修改？')
+      const shouldSave = await confirm({
+        title: '保存未保存的修改？',
+        message: '关闭账号详情前保存当前账号的未保存修改。',
+        confirmLabel: '保存并继续',
+        confirmVariant: 'primary',
+      })
 
       if (!shouldSave) {
         return
@@ -883,8 +901,8 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
         </label>
       </section>
 
-      {error ? <p className="error-message">{error}</p> : null}
-      {isLoading ? <p className="loading-state">正在加载账号...</p> : null}
+      {error ? <ErrorState message={error} /> : null}
+      {isLoading ? <LoadingState message="正在加载账号..." /> : null}
 
       <div className="manager-layout">
         <section className="table-panel" aria-labelledby="account-table-title">
@@ -1003,6 +1021,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
           </Button>
         </ModalActions>
       </Modal>
+      {confirmDialog}
     </Page>
   )
 }
@@ -1050,9 +1069,11 @@ function LoginRecordsPanel() {
           <span className="muted">最近 200 条成功登录</span>
         </div>
       </div>
-      {isLoading ? <p className="summary-copy">正在加载登录记录...</p> : null}
-      {message ? <p className="error-message">{message}</p> : null}
-      {!isLoading && !message && records.length === 0 ? <p className="empty-state">暂无登录记录。</p> : null}
+      {isLoading ? <LoadingState message="正在加载登录记录..." /> : null}
+      {message ? <ErrorState message={message} /> : null}
+      {!isLoading && !message && records.length === 0 ? (
+        <EmptyState title={null} message="暂无登录记录。" />
+      ) : null}
       {records.length > 0 ? (
         <div className="table-wrap">
           <table className="account-table login-records-table" aria-label="登录记录">
@@ -1125,8 +1146,11 @@ function SystemConnectionsPanel() {
           <span className="muted">只读诊断模块内部管理接口；不会显示 token 或修改连接配置。</span>
         </div>
       </div>
-      {isLoading ? <p className="summary-copy">正在检查系统连接...</p> : null}
-      {message ? <p className="error-message">{message}</p> : null}
+      {isLoading ? <LoadingState message="正在检查系统连接..." /> : null}
+      {message ? <ErrorState message={message} /> : null}
+      {!isLoading && !message && connections.length === 0 ? (
+        <EmptyState title={null} message="暂无系统连接诊断结果。" />
+      ) : null}
       {connections.length > 0 ? (
         <div className="system-connection-list">
           {connections.map((connection) => (
@@ -1260,7 +1284,7 @@ function ModuleRoleLabelMatrix({
           </tbody>
         </table>
       </div>
-      {accounts.length === 0 ? <p className="empty-state">暂无账号可编辑。</p> : null}
+      {accounts.length === 0 ? <EmptyState title={null} message="暂无账号可编辑。" /> : null}
       {message ? <p className="module-role-label-message" role="status">{message}</p> : null}
       <ToastMessage value={message} />
     </section>
@@ -1315,6 +1339,44 @@ function AccountDetailPanel({
   const [businessPermissionDirty, setBusinessPermissionDirty] = useState(false)
   const previousAccountIdRef = useRef<string | null>(null)
   const businessSaveHandlerRef = useRef<(() => Promise<boolean>) | null>(null)
+  const accountDialogRef = useRef<HTMLElement | null>(null)
+  const accountDialogOpenerRef = useRef<HTMLElement | null>(null)
+  const onCloseRef = useRef(onClose)
+  const accountDetailOpen = account !== null
+  const activeAccountId = account?.id ?? null
+
+  useEffect(() => {
+    onCloseRef.current = onClose
+  }, [onClose])
+
+  useEffect(() => {
+    if (!activeAccountId || !accountDialogRef.current) return
+    const activeElement = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    if (activeElement && !accountDialogRef.current.contains(activeElement)) {
+      accountDialogOpenerRef.current = activeElement
+    }
+    accountDialogRef.current.querySelector<HTMLButtonElement>('[aria-label="关闭账号详情"]')?.focus()
+  }, [activeAccountId])
+
+  useEffect(() => {
+    if (!accountDetailOpen) return undefined
+
+    const handleEscape = (event: KeyboardEvent) => {
+      const target = event.target instanceof Element ? event.target : null
+      if (event.key !== 'Escape' || event.defaultPrevented || target?.closest('[aria-modal="true"]')) return
+      event.preventDefault()
+      onCloseRef.current()
+    }
+    document.addEventListener('keydown', handleEscape)
+    return () => {
+      document.removeEventListener('keydown', handleEscape)
+      const opener = accountDialogOpenerRef.current
+      accountDialogOpenerRef.current = null
+      if (opener?.isConnected) {
+        opener.focus()
+      }
+    }
+  }, [accountDetailOpen])
 
   useEffect(() => {
     if (!account) {
@@ -1529,7 +1591,9 @@ function AccountDetailPanel({
   return (
     <div className="account-dialog-layer">
       <aside
+        aria-modal="false"
         className="account-dialog trada-motion-surface trada-motion-surface--drawer"
+        ref={accountDialogRef}
         role="dialog"
         aria-labelledby="account-detail-title"
       >
@@ -1777,7 +1841,7 @@ function PagePermissionEditor({
   onOverrideChange,
 }: PagePermissionEditorProps) {
   if (!pagePermissions) {
-    return <p className="summary-copy">模块暂未返回页面/功能权限目录。</p>
+    return <EmptyState title={null} message="模块暂未返回页面/功能权限目录。" />
   }
 
   const normalizedDraft = normalizeOverride(overrideDraft)
@@ -1856,7 +1920,7 @@ function InlineModuleMessage({ value }: { value: string }) {
 
   const isError = /失败|错误|请输入|不可|failed|error/i.test(value)
 
-  return <p className={isError ? 'error-message' : 'success-message'}>{value}</p>
+  return isError ? <ErrorState message={value} /> : <SuccessState message={value} />
 }
 
 function BusinessPermissionPanel({
@@ -2329,7 +2393,7 @@ function BusinessPermissionPanel({
         </div>
       </div>
 
-      {isLoading ? <p className="summary-copy">正在加载业务权限...</p> : null}
+      {isLoading ? <LoadingState message="正在加载业务权限..." /> : null}
 
       <section className="permission-overview-card" aria-labelledby="business-permission-overview-title">
         <div className="permission-overview-header">
@@ -2381,8 +2445,12 @@ function BusinessPermissionPanel({
                 )
               })}
             </div>
+          ) : isLoading ? (
+            <LoadingState message="正在加载模块可进入状态..." />
+          ) : moduleAccessMessage ? (
+            <ErrorState message={moduleAccessMessage} />
           ) : (
-            <p className="summary-copy">正在加载模块可进入状态...</p>
+            <EmptyState title={null} message="模块暂未返回可进入状态。" />
           )}
         </section>
         <ToastMessage value={moduleAccessMessage} />
@@ -2483,9 +2551,10 @@ function BusinessPermissionPanel({
                 </div>
               </>
             ) : (
-              <p className="summary-copy">
-                {moduleErrorMessage(permissions?.formdesk) || '这个账号的 FormDesk 模块资料正在初始化或未返回。'}
-              </p>
+              <ModuleUnavailableState
+                error={moduleErrorMessage(permissions?.formdesk)}
+                message="这个账号的 FormDesk 模块资料正在初始化或未返回。"
+              />
             )}
             <InlineModuleMessage value={formDeskMessage} />
             <ToastMessage value={formDeskMessage} />
@@ -2568,7 +2637,7 @@ function BusinessPermissionPanel({
                       ))}
                     </fieldset>
                   ) : (
-                    <p className="summary-copy">Stoka 暂未返回客户范围；未限制时视为全部客户。</p>
+                    <EmptyState title={null} message="Stoka 暂未返回客户范围；未限制时视为全部客户。" />
                   )}
                 </section>
                 <section className="role-permission-summary" aria-labelledby="stoka-default-managed-customers-title">
@@ -2588,7 +2657,7 @@ function BusinessPermissionPanel({
                       ))}
                     </div>
                   ) : (
-                    <p className="summary-copy">Stoka 暂未返回客户列表。</p>
+                    <EmptyState title={null} message="Stoka 暂未返回客户列表。" />
                   )}
                 </section>
                 <PagePermissionEditor
@@ -2632,14 +2701,15 @@ function BusinessPermissionPanel({
                       ))}
                     </div>
                   ) : (
-                    <p className="summary-copy">Stoka 暂未返回这个角色的权限明细。</p>
+                    <EmptyState title={null} message="Stoka 暂未返回这个角色的权限明细。" />
                   )}
                 </section>
               </div>
             ) : (
-              <p className="summary-copy">
-                {moduleErrorMessage(permissions?.stoka) || '这个账号的 Stoka 模块资料正在初始化或未返回。'}
-              </p>
+              <ModuleUnavailableState
+                error={moduleErrorMessage(permissions?.stoka)}
+                message="这个账号的 Stoka 模块资料正在初始化或未返回。"
+              />
             )}
             <InlineModuleMessage value={stokaMessage} />
             <ToastMessage value={stokaMessage} />
@@ -2719,9 +2789,10 @@ function BusinessPermissionPanel({
                 </div>
               </div>
             ) : (
-              <p className="summary-copy">
-                {moduleErrorMessage(permissions?.seal) || '这个账号的 Seal 模块资料正在初始化或未返回。'}
-              </p>
+              <ModuleUnavailableState
+                error={moduleErrorMessage(permissions?.seal)}
+                message="这个账号的 Seal 模块资料正在初始化或未返回。"
+              />
             )}
             <InlineModuleMessage value={sealMessage} />
             <ToastMessage value={sealMessage} />

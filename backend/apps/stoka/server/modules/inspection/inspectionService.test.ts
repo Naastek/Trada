@@ -141,6 +141,51 @@ describe('getFullMatrix', () => {
 })
 
 describe('getSkuTrend', () => {
+  it('uses the inventory snapshot date for marker-only entered shipments instead of the stale expected date', async () => {
+    const pool = await createTestPool()
+    await pool.query('delete from actual_pickups')
+    await pool.query(
+      `update inventories
+       set on_hand_qty_ton = 130,
+           available_qty_ton = 130
+       where id = 'INV-1'`,
+    )
+    await pool.query(
+      `insert into inventory_snapshots
+         (id, warehouse_id, product_id, on_hand_qty_ton, allocated_qty_ton, frozen_qty_ton,
+          safety_stock_qty_ton, balance_date, snapshot_at, source)
+       values ('SNAP-MARKER-ONLY', 'WH-SH', 'PROD-1', 130, 0, 0, 0,
+        '2026-06-18', '2026-06-18T08:00:00Z', 'shipment:SHIP-1')`,
+    )
+    await pool.query(
+      `update shipments
+       set expected_warehouse_date = '2026-06-15',
+           expected_available_date = '2026-06-15',
+           inventory_entered_at = null,
+           inventory_entry_snapshot_id = 'SNAP-MARKER-ONLY'
+       where id = 'SHIP-1'`,
+    )
+
+    const trend = await getSkuTrend(pool, {
+      productId: 'PROD-1',
+      warehouseId: 'WH-SH',
+      from: '2026-06-15',
+      to: '2026-06-18',
+      today: '2026-06-20',
+      planModel: 'iso_week_linear',
+    })
+
+    expect(trend.points.find((point) => point.date === '2026-06-15')).toMatchObject({ inboundQtyTon: '0.000' })
+    expect(trend.points.find((point) => point.date === '2026-06-18')).toMatchObject({ inboundQtyTon: '80.000' })
+    expect(trend.points.find((point) => point.date === '2026-06-18')?.inboundShipments).toEqual([
+      expect.objectContaining({
+        id: 'SHIP-1',
+        inboundDate: '2026-06-18',
+        expectedWarehouseDate: '2026-06-15',
+      }),
+    ])
+  })
+
   it('returns per-day shipment and customer order contributors while preserving aggregate fields', async () => {
     const pool = await createTestPool()
     await addSkuTrendContributorRows(pool)

@@ -1,7 +1,13 @@
 import { badRequest, notFound } from '../../shared/errors.js'
 import { createId } from '../../shared/ids.js'
-import type { Queryable, TransactionCapable } from '../../shared/types.js'
+import { isTransactionCapablePool } from '../../shared/transactions.js'
+import type { Queryable } from '../../shared/types.js'
 import { logOperation } from '../operationLog/operationLogService.js'
+import {
+  nonNegativeNumeric12Scale3,
+  nullablePositiveInt32,
+  positiveNumeric12Scale3,
+} from '../shared/inputValidation.js'
 
 const ownedWarehouseType = '星双耀港口大仓'
 const internalUnpartitionedRegion = '未分区'
@@ -12,22 +18,13 @@ function warehouseNameFromPort(portName: unknown): string {
   return port.endsWith('仓') ? port : `${port}仓`
 }
 
-function nullableNumber(value: unknown): number | null {
+function nullableNonNegativeNumeric12Scale3(value: unknown, label: string): string | null {
   if (value === undefined || value === null || value === '') return null
-  const parsed = Number(value)
-  if (!Number.isFinite(parsed)) {
-    badRequest('数字字段格式不正确')
-  }
-  return parsed
+  return nonNegativeNumeric12Scale3(value, label)
 }
 
-function positiveNumber(value: unknown, fallback: number): number {
-  const parsed = nullableNumber(value)
-  if (parsed === null) return fallback
-  if (parsed <= 0) {
-    badRequest('重量必须大于 0')
-  }
-  return parsed
+function positiveNumeric(value: unknown, fallback: unknown, label: string): string {
+  return positiveNumeric12Scale3(value === undefined || value === null || value === '' ? fallback : value, label)
 }
 
 function statusValue(value: unknown, fallback = 'active'): string {
@@ -57,7 +54,7 @@ function rejectRetiredSubstitutionFields(input: unknown): void {
 }
 
 function conversionRateFromWeight(boxWeightKg: number): string {
-  return (1000 / boxWeightKg).toFixed(3)
+  return positiveNumeric12Scale3((1000 / boxWeightKg).toFixed(3), '箱规换算率')
 }
 
 function productSpecFromWeight(boxWeightKg: number): string {
@@ -120,12 +117,8 @@ function acceptedProductConfigs(input: unknown): AcceptedProductConfig[] {
   return result
 }
 
-function canConnect(pool: Queryable): pool is Queryable & TransactionCapable {
-  return typeof (pool as Partial<TransactionCapable>).connect === 'function'
-}
-
 async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => Promise<T>) {
-  if (!canConnect(pool)) return work(pool)
+  if (!isTransactionCapablePool(pool)) return work(pool)
   const client = await pool.connect()
   try {
     await client.query('begin')
@@ -193,18 +186,19 @@ export async function assertCustomerProductBinding(
 export async function createProduct(pool: Queryable, userId: string | undefined, input: Record<string, unknown>) {
   rejectRetiredSubstitutionFields(input)
   const id = String(input.id || createId('SKU'))
-  const fallbackRate = Number(input.boxConversionRate ?? 100)
-  const boxWeightKg = positiveNumber(input.boxWeightKg, fallbackRate > 0 ? 1000 / fallbackRate : 10)
+  const fallbackRate = Number(positiveNumeric(input.boxConversionRate, 100, '箱规换算率'))
+  const boxWeightText = positiveNumeric(input.boxWeightKg, (1000 / fallbackRate).toFixed(3), '单箱重量')
+  const boxWeightKg = Number(boxWeightText)
   const payload = {
     id,
     productCode: String(input.productCode || id),
     productName: String(input.productName),
     productFamily: String(input.productFamily ?? '默认系列'),
     specification: String(input.specification ?? productSpecFromWeight(boxWeightKg)),
-    boxWeightKg: boxWeightKg.toFixed(3),
+    boxWeightKg: boxWeightText,
     boxConversionRate: conversionRateFromWeight(boxWeightKg),
-    shelfLifeDays: nullableNumber(input.shelfLifeDays),
-    minProductionQty: nullableNumber(input.minProductionQty),
+    shelfLifeDays: nullablePositiveInt32(input.shelfLifeDays, '保质期天数'),
+    minProductionQty: nullableNonNegativeNumeric12Scale3(input.minProductionQty, '最小生产量'),
     status: statusValue(input.status),
   }
   await pool.query(
@@ -241,19 +235,24 @@ export async function updateProduct(
   if (!oldValue) notFound('产品不存在')
 
   const fallbackWeight = Number(oldValue.box_weight_kg ?? 10)
-  const boxWeightKg = positiveNumber(input.boxWeightKg, fallbackWeight)
+  const boxWeightText = positiveNumeric(input.boxWeightKg, fallbackWeight, '单箱重量')
+  const boxWeightKg = Number(boxWeightText)
   const payload = {
     id,
     productCode: String(input.productCode ?? oldValue.product_code),
     productName: String(input.productName ?? oldValue.product_name),
     productFamily: String(input.productFamily ?? oldValue.product_family),
     specification: String(input.specification ?? oldValue.specification ?? productSpecFromWeight(boxWeightKg)),
-    boxWeightKg: boxWeightKg.toFixed(3),
+    boxWeightKg: boxWeightText,
     boxConversionRate: conversionRateFromWeight(boxWeightKg),
     shelfLifeDays:
-      input.shelfLifeDays === undefined ? oldValue.shelf_life_days : nullableNumber(input.shelfLifeDays),
+      input.shelfLifeDays === undefined
+        ? oldValue.shelf_life_days
+        : nullablePositiveInt32(input.shelfLifeDays, '保质期天数'),
     minProductionQty:
-      input.minProductionQty === undefined ? oldValue.min_production_qty : nullableNumber(input.minProductionQty),
+      input.minProductionQty === undefined
+        ? oldValue.min_production_qty
+        : nullableNonNegativeNumeric12Scale3(input.minProductionQty, '最小生产量'),
     status: statusValue(input.status, String(oldValue.status)),
   }
   await pool.query(
@@ -419,13 +418,35 @@ async function assertCustomerBoundProducts(pool: Queryable, customerId: string, 
   const result = await pool.query<{ product_id: string }>(
     `select product_id
      from product_customer_bindings
-     where customer_id = $1 and product_id in (${placeholders})`,
+     where customer_id = $1 and product_id in (${placeholders})
+     for update`,
     [customerId, ...productIds],
   )
   const boundIds = new Set(result.rows.map((row) => row.product_id))
   const missing = productIds.filter((productId) => !boundIds.has(productId))
   if (missing.length > 0) {
     badRequest(`主要产品必须先加入该客户供应 SKU：${missing.join('、')}`)
+  }
+}
+
+async function assertSubstitutesShareProductFamily(
+  pool: Queryable,
+  productId: string,
+  substituteProductIds: string[],
+) {
+  if (substituteProductIds.includes(productId)) {
+    badRequest('备选产品不能选择主要产品自身')
+  }
+  const families = await productFamilyMap(pool, [productId, ...substituteProductIds])
+  const baseFamily = families.get(productId)
+  if (!baseFamily) {
+    badRequest('产品不存在或已停用')
+  }
+  const crossFamily = substituteProductIds.filter(
+    (substituteProductId) => families.get(substituteProductId) !== baseFamily,
+  )
+  if (crossFamily.length > 0) {
+    badRequest(`备选产品必须是同一产品系列：${crossFamily.join('、')}`)
   }
 }
 
@@ -436,19 +457,8 @@ async function replaceProductSubstitutes(
   substituteProductIds: string[],
 ) {
   const cleaned = cleanStringList(substituteProductIds)
-  if (cleaned.includes(productId)) {
-    badRequest('备选产品不能选择主要产品自身')
-  }
   await assertCustomerBoundProducts(pool, customerId, [productId])
-  const families = await productFamilyMap(pool, [productId, ...cleaned])
-  const baseFamily = families.get(productId)
-  if (!baseFamily) {
-    badRequest('产品不存在或已停用')
-  }
-  const crossFamily = cleaned.filter((substituteProductId) => families.get(substituteProductId) !== baseFamily)
-  if (crossFamily.length > 0) {
-    badRequest(`备选产品必须是同一产品系列：${crossFamily.join('、')}`)
-  }
+  await assertSubstitutesShareProductFamily(pool, productId, cleaned)
 
   await pool.query(
     `delete from product_customer_substitutions
@@ -758,43 +768,49 @@ export async function bindProductToCustomer(
   customerId: string,
   input: unknown = {},
 ) {
-  const id = `PCB-${productId}-${customerId}`
-  const record = input && typeof input === 'object' && !Array.isArray(input) ? input as Record<string, unknown> : {}
-  rejectCustomerSupplyStatus(record.status)
-  rejectRetiredSubstitutionFields(record)
-  await assertProductActive(pool, productId)
-  const customer = await pool.query('select 1 from customers where id = $1', [customerId])
-  if (customer.rowCount === 0) {
-    badRequest('客户不存在')
-  }
-  const existing = await pool.query('select 1 from product_customer_bindings where product_id = $1 and customer_id = $2', [
-    productId,
-    customerId,
-  ])
-  if (existing.rowCount && existing.rowCount > 0) {
-    badRequest('该客户已在供应此产品')
-  }
-  await pool.query(
-    `insert into product_customer_bindings
-       (id, product_id, customer_id)
-     values ($1, $2, $3)`,
-    [id, productId, customerId],
-  )
-  const substituteProductIds = await replaceProductSubstitutes(
-    pool,
-    customerId,
-    productId,
-    cleanStringList(record.substituteProductIds ?? record.substitute_product_ids),
-  )
-  const payload = { id, productId, customerId, substituteProductIds }
-  await logOperation(pool, {
-    userId,
-    actionType: 'bind',
-    objectType: 'product_customer_binding',
-    objectId: id,
-    newValue: payload,
+  return withTransaction(pool, async (client) => {
+    const id = `PCB-${productId}-${customerId}`
+    const record = input && typeof input === 'object' && !Array.isArray(input) ? input as Record<string, unknown> : {}
+    rejectCustomerSupplyStatus(record.status)
+    rejectRetiredSubstitutionFields(record)
+    await assertProductActive(client, productId)
+    const customer = await client.query('select 1 from customers where id = $1', [customerId])
+    if (customer.rowCount === 0) {
+      badRequest('客户不存在')
+    }
+    const existing = await client.query('select 1 from product_customer_bindings where product_id = $1 and customer_id = $2', [
+      productId,
+      customerId,
+    ])
+    if (existing.rowCount && existing.rowCount > 0) {
+      badRequest('该客户已在供应此产品')
+    }
+    const requestedSubstituteProductIds = cleanStringList(
+      record.substituteProductIds ?? record.substitute_product_ids,
+    )
+    await assertSubstitutesShareProductFamily(client, productId, requestedSubstituteProductIds)
+    await client.query(
+      `insert into product_customer_bindings
+         (id, product_id, customer_id)
+       values ($1, $2, $3)`,
+      [id, productId, customerId],
+    )
+    const substituteProductIds = await replaceProductSubstitutes(
+      client,
+      customerId,
+      productId,
+      requestedSubstituteProductIds,
+    )
+    const payload = { id, productId, customerId, substituteProductIds }
+    await logOperation(client, {
+      userId,
+      actionType: 'bind',
+      objectType: 'product_customer_binding',
+      objectId: id,
+      newValue: payload,
+    })
+    return payload
   })
-  return payload
 }
 
 export async function updateProductCustomerBinding(
@@ -803,75 +819,95 @@ export async function updateProductCustomerBinding(
   id: string,
   input: Record<string, unknown>,
 ) {
-  const current = await pool.query<{
-    id: string
-    product_id: string
-    customer_id: string
-  }>('select id, product_id, customer_id from product_customer_bindings where id = $1', [id])
-  const oldValue = current.rows[0]
-  if (!oldValue) notFound('供应关系不存在')
-  rejectRetiredSubstitutionFields(input)
-  if (
-    (input.productId !== undefined && String(input.productId) !== oldValue.product_id) ||
-    (input.customerId !== undefined && String(input.customerId) !== oldValue.customer_id)
-  ) {
-    badRequest('已有供应关系不允许直接修改客户或产品，请新增供应关系并删除旧关系')
-  }
-  if (input.status !== undefined) {
-    badRequest('客户供应产品不支持启停状态；请删除供应关系')
-  }
-  const oldSubstituteProductIds = await listSubstituteProductIds(pool, oldValue.customer_id, oldValue.product_id)
-  const hasSubstituteProductIds = input.substituteProductIds !== undefined || input.substitute_product_ids !== undefined
-  const substituteProductIds = hasSubstituteProductIds
-    ? cleanStringList(input.substituteProductIds ?? input.substitute_product_ids)
-    : oldSubstituteProductIds
-  const payload = {
-    id,
-    productId: String(oldValue.product_id),
-    customerId: String(oldValue.customer_id),
-    substituteProductIds,
-  }
-  await pool.query(
-    `update product_customer_bindings
-     set updated_at = now()
-     where id = $1`,
-    [id],
-  )
-  if (hasSubstituteProductIds) {
-    await replaceProductSubstitutes(pool, payload.customerId, payload.productId, substituteProductIds)
-  }
-  await logOperation(pool, {
-    userId,
-    actionType: 'update',
-    objectType: 'product_customer_binding',
-    objectId: id,
-    oldValue: { ...oldValue, substituteProductIds: oldSubstituteProductIds },
-    newValue: payload,
+  return withTransaction(pool, async (client) => {
+    const current = await client.query<{
+      id: string
+      product_id: string
+      customer_id: string
+    }>(
+      `select id, product_id, customer_id
+       from product_customer_bindings
+       where id = $1
+       for update`,
+      [id],
+    )
+    const oldValue = current.rows[0]
+    if (!oldValue) notFound('供应关系不存在')
+    rejectRetiredSubstitutionFields(input)
+    if (
+      (input.productId !== undefined && String(input.productId) !== oldValue.product_id) ||
+      (input.customerId !== undefined && String(input.customerId) !== oldValue.customer_id)
+    ) {
+      badRequest('已有供应关系不允许直接修改客户或产品，请新增供应关系并删除旧关系')
+    }
+    if (input.status !== undefined) {
+      badRequest('客户供应产品不支持启停状态；请删除供应关系')
+    }
+    const oldSubstituteProductIds = await listSubstituteProductIds(client, oldValue.customer_id, oldValue.product_id)
+    const hasSubstituteProductIds = input.substituteProductIds !== undefined || input.substitute_product_ids !== undefined
+    const substituteProductIds = hasSubstituteProductIds
+      ? cleanStringList(input.substituteProductIds ?? input.substitute_product_ids)
+      : oldSubstituteProductIds
+    const payload = {
+      id,
+      productId: String(oldValue.product_id),
+      customerId: String(oldValue.customer_id),
+      substituteProductIds,
+    }
+    const updated = await client.query(
+      `update product_customer_bindings
+       set updated_at = now()
+       where id = $1`,
+      [id],
+    )
+    if (updated.rowCount !== 1) {
+      notFound('供应关系不存在')
+    }
+    if (hasSubstituteProductIds) {
+      await replaceProductSubstitutes(client, payload.customerId, payload.productId, substituteProductIds)
+    }
+    await logOperation(client, {
+      userId,
+      actionType: 'update',
+      objectType: 'product_customer_binding',
+      objectId: id,
+      oldValue: { ...oldValue, substituteProductIds: oldSubstituteProductIds },
+      newValue: payload,
+    })
+    return payload
   })
-  return payload
 }
 
 export async function deleteProductCustomerBinding(pool: Queryable, userId: string | undefined, id: string) {
-  const current = await pool.query<Record<string, unknown>>('select * from product_customer_bindings where id = $1', [
-    id,
-  ])
-  const oldValue = current.rows[0]
-  if (!oldValue) notFound('供应关系不存在')
-  await pool.query(
-    `delete from product_customer_substitutions
-     where customer_id = $1
-       and product_id = $2`,
-    [String(oldValue.customer_id), String(oldValue.product_id)],
-  )
-  await pool.query('delete from product_customer_bindings where id = $1', [id])
-  await logOperation(pool, {
-    userId,
-    actionType: 'delete',
-    objectType: 'product_customer_binding',
-    objectId: id,
-    newValue: { id, deleted: true },
+  return withTransaction(pool, async (client) => {
+    const current = await client.query<Record<string, unknown>>(
+      `select *
+       from product_customer_bindings
+       where id = $1
+       for update`,
+      [id],
+    )
+    const oldValue = current.rows[0]
+    if (!oldValue) notFound('供应关系不存在')
+    await client.query(
+      `delete from product_customer_substitutions
+       where customer_id = $1
+         and product_id = $2`,
+      [String(oldValue.customer_id), String(oldValue.product_id)],
+    )
+    const deleted = await client.query('delete from product_customer_bindings where id = $1', [id])
+    if (deleted.rowCount !== 1) {
+      notFound('供应关系不存在')
+    }
+    await logOperation(client, {
+      userId,
+      actionType: 'delete',
+      objectType: 'product_customer_binding',
+      objectId: id,
+      newValue: { id, deleted: true },
+    })
+    return { id, deleted: true }
   })
-  return { id, deleted: true }
 }
 
 export async function replaceCustomerAcceptedProducts(

@@ -1,7 +1,9 @@
 import ExcelJS from 'exceljs'
-import { badRequest, badRequestWithDetails } from '../../shared/errors.js'
+import { badRequest, badRequestWithDetails, HttpError } from '../../shared/errors.js'
 import { parseDateOnly } from '../../shared/dates.js'
-import type { Queryable, TransactionCapable } from '../../shared/types.js'
+import { isTransactionCapablePool } from '../../shared/transactions.js'
+import type { Queryable } from '../../shared/types.js'
+import { positiveNumeric12Scale3Number, supplyCycleDay } from '../shared/inputValidation.js'
 import { createShipment, updateShipment } from './shipmentService.js'
 
 const arrivalWeekHeader = '预计到港周数'
@@ -123,12 +125,8 @@ export type ShipmentImportPreview = {
   }>
 }
 
-function canConnect(pool: Queryable): pool is Queryable & TransactionCapable {
-  return typeof (pool as Partial<TransactionCapable>).connect === 'function'
-}
-
 async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => Promise<T>) {
-  if (!canConnect(pool)) return work(pool)
+  if (!isTransactionCapablePool(pool)) return work(pool)
   const client = await pool.connect()
   try {
     await client.query('begin')
@@ -205,20 +203,26 @@ function optionalArrivalWeek(cell: ExcelJS.Cell): string | null | 'invalid' {
   return parseArrivalWeek(text) ?? 'invalid'
 }
 
-function positiveQuantity(cell: ExcelJS.Cell): number | null | 'invalid' {
+type ParsedCellNumber = { value: number | null; error: string | null }
+
+function positiveQuantity(cell: ExcelJS.Cell): ParsedCellNumber {
   const text = cellText(cell)
-  if (!text) return null
-  const parsed = Number(text)
-  if (!Number.isFinite(parsed) || parsed <= 0) return 'invalid'
-  return parsed
+  if (!text) return { value: null, error: null }
+  try {
+    return { value: positiveNumeric12Scale3Number(text, '数量吨'), error: null }
+  } catch (error) {
+    return { value: null, error: error instanceof HttpError ? error.message : '数量吨必须是大于 0 的数字' }
+  }
 }
 
-function nonNegativeInteger(cell: ExcelJS.Cell): number | null | 'invalid' {
+function nonNegativeInteger(cell: ExcelJS.Cell): ParsedCellNumber {
   const text = cellText(cell)
-  if (!text) return null
-  const parsed = Number(text)
-  if (!Number.isInteger(parsed) || parsed < 0) return 'invalid'
-  return parsed
+  if (!text) return { value: null, error: null }
+  try {
+    return { value: supplyCycleDay(text, '周期天数'), error: null }
+  } catch (error) {
+    return { value: null, error: error instanceof HttpError ? error.message : '周期天数必须是 0-365 的整数' }
+  }
 }
 
 function shipmentDate(value: string | Date | null): string {
@@ -410,15 +414,21 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
     const destinationPort = cellText(row.getCell(headerMap.get('到港港口') ?? 2))
     const targetWarehouseName = cellText(row.getCell(headerMap.get('目标仓库') ?? 3))
     const productName = cellText(row.getCell(headerMap.get('产品名称') ?? 4))
-    const quantityTon = positiveQuantity(row.getCell(headerMap.get('数量吨') ?? 5))
+    const quantityTonResult = positiveQuantity(row.getCell(headerMap.get('数量吨') ?? 5))
+    const quantityTon = quantityTonResult.value
     const eta = optionalDate(row.getCell(headerMap.get('预计到港日期') ?? 6))
     const etaWeekColumn = headerMap.get(arrivalWeekHeader)
     const etaFromWeek = etaWeekColumn ? optionalArrivalWeek(row.getCell(etaWeekColumn)) : null
-    const arrivalDelayDays = nonNegativeInteger(row.getCell(headerMap.get('可能延迟到港天数') ?? 7))
-    const customsInspectionDays = nonNegativeInteger(row.getCell(headerMap.get('海关抽检查验天数') ?? 8))
-    const customsDays = nonNegativeInteger(row.getCell(headerMap.get('清关时间天数') ?? 9))
-    const ciqDays = nonNegativeInteger(row.getCell(headerMap.get('CIQ 发证过程天数') ?? 10))
-    const portToWarehouseDays = nonNegativeInteger(row.getCell(headerMap.get('港口运输入仓天数') ?? 11))
+    const arrivalDelayDaysResult = nonNegativeInteger(row.getCell(headerMap.get('可能延迟到港天数') ?? 7))
+    const customsInspectionDaysResult = nonNegativeInteger(row.getCell(headerMap.get('海关抽检查验天数') ?? 8))
+    const customsDaysResult = nonNegativeInteger(row.getCell(headerMap.get('清关时间天数') ?? 9))
+    const ciqDaysResult = nonNegativeInteger(row.getCell(headerMap.get('CIQ 发证过程天数') ?? 10))
+    const portToWarehouseDaysResult = nonNegativeInteger(row.getCell(headerMap.get('港口运输入仓天数') ?? 11))
+    const arrivalDelayDays = arrivalDelayDaysResult.value
+    const customsInspectionDays = customsInspectionDaysResult.value
+    const customsDays = customsDaysResult.value
+    const ciqDays = ciqDaysResult.value
+    const portToWarehouseDays = portToWarehouseDaysResult.value
     const remark = cellText(row.getCell(headerMap.get('备注') ?? 12))
     const productId = productIdColumn ? cellText(row.getCell(productIdColumn)) : ''
 
@@ -486,8 +496,8 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
       errors.push({ rowNumber, message: '到港港口与目标仓库不匹配' })
       continue
     }
-    if (quantityTon === null || quantityTon === 'invalid') {
-      errors.push({ rowNumber, message: '数量吨必须是大于 0 的数字' })
+    if (quantityTonResult.error || quantityTon === null) {
+      errors.push({ rowNumber, message: quantityTonResult.error ?? '数量吨必须是大于 0 的数字' })
       continue
     }
     if (eta === 'invalid') {
@@ -516,8 +526,15 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
       errors.push({ rowNumber, message: '预计到港日期必填且格式必须正确' })
       continue
     }
-    if ([arrivalDelayDays, customsDays, customsInspectionDays, ciqDays, portToWarehouseDays].includes('invalid')) {
-      errors.push({ rowNumber, message: '周期天数必须是非负整数' })
+    const timingError = [
+      arrivalDelayDaysResult,
+      customsInspectionDaysResult,
+      customsDaysResult,
+      ciqDaysResult,
+      portToWarehouseDaysResult,
+    ].find((result) => result.error)?.error
+    if (timingError) {
+      errors.push({ rowNumber, message: timingError })
       continue
     }
 
@@ -542,11 +559,11 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
       warehouse,
       quantityTon,
       eta: resolvedEta,
-      arrivalDelayDays: arrivalDelayDays === 'invalid' ? null : arrivalDelayDays,
-      customsDays: customsDays === 'invalid' ? null : customsDays,
-      customsInspectionDays: customsInspectionDays === 'invalid' ? null : customsInspectionDays,
-      ciqDays: ciqDays === 'invalid' ? null : ciqDays,
-      portToWarehouseDays: portToWarehouseDays === 'invalid' ? null : portToWarehouseDays,
+      arrivalDelayDays,
+      customsDays,
+      customsInspectionDays,
+      ciqDays,
+      portToWarehouseDays,
       remark,
     })
   }

@@ -14,8 +14,8 @@ const platformPackage = JSON.parse(await readFile(new URL('../../package.json', 
 
 describe('PassAuth package metadata', () => {
   it('declares a Node version with node:sqlite support at root and platform package levels', () => {
-    expect(rootPackage.engines?.node).toBe('>=22.5.0')
-    expect(platformPackage.engines?.node).toBe('>=22.5.0')
+    expect(rootPackage.engines?.node).toBe('>=22.16.0')
+    expect(platformPackage.engines?.node).toBe('>=22.16.0')
   })
 
   it('keeps root test scripts aligned with the split frontend/backend workspaces', () => {

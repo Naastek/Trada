@@ -10,6 +10,21 @@ const passAuthApiProxyTarget = process.env.PASSAUTH_DEV_SERVER_URL?.trim() || de
 export default defineConfig({
   base: './',
   plugins: [react()],
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: 'pdf-vendor',
+              test: /node_modules[\\/]pdfjs-dist[\\/]/,
+              priority: 20,
+            },
+          ],
+        },
+      },
+    },
+  },
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),

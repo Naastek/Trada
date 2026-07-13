@@ -181,7 +181,7 @@ describe('DataTable column controls', () => {
     expect(menu).toHaveClass('table-filter-layer')
     expect(within(menu).queryByRole('combobox', { name: '筛选仓库' })).not.toBeInTheDocument()
     expect(within(menu).getByRole('listbox', { name: '筛选仓库' })).toBeInTheDocument()
-    expect(within(menu).getByRole('option', { name: '全部仓库' })).toHaveAttribute('aria-selected', 'true')
+    expect(within(menu).getByRole('button', { name: '全部仓库' })).toHaveAttribute('aria-pressed', 'true')
     const warehouseOption = within(menu).getByRole('option', { name: '上海仓' })
     expect(filterButton).toHaveAttribute('aria-expanded', 'true')
 

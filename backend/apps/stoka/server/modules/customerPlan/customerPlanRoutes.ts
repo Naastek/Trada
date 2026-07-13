@@ -1,6 +1,8 @@
-import { Router, type Response } from 'express'
+import type { Response } from 'express'
 import multer from 'multer'
-import { badRequest } from '../../shared/errors.js'
+import { badRequest, notFound } from '../../shared/errors.js'
+import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletion.js'
+import type { Queryable } from '../../shared/types.js'
 import { assertCanAccessCustomer, getCustomerScope, requireAuth, requirePermission } from '../auth/permissions.js'
 import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
 import { getForecastWarningsForCustomerPlan } from '../warehouseInventory/warehouseInventoryService.js'
@@ -28,15 +30,18 @@ function queryCustomerId(value: unknown) {
 
 async function withCustomerPlanForecast(
   request: Parameters<typeof withAutomaticCalculation>[0],
-  row: Awaited<ReturnType<typeof createCustomerPlan>>,
+  mutation: (client: Queryable) => Promise<Awaited<ReturnType<typeof createCustomerPlan>>>,
 ) {
-  const calculated = await withAutomaticCalculation(request, { row })
-  return {
-    ...calculated,
-    forecastWarnings: await getForecastWarningsForCustomerPlan(request.pool, row, {
-      today: request.query.today,
+  return withAutomaticCalculation(
+    request,
+    async (client) => ({ row: await mutation(client) }),
+    async (client, calculated) => ({
+      ...calculated,
+      forecastWarnings: await getForecastWarningsForCustomerPlan(client, calculated.row, {
+        today: request.query.today,
+      }),
     }),
-  }
+  )
 }
 
 async function customerScopedFilters(request: Parameters<typeof withAutomaticCalculation>[0]) {
@@ -53,30 +58,36 @@ async function customerScopedFilters(request: Parameters<typeof withAutomaticCal
   return filters
 }
 
-async function assertCurrentPlanCustomerScope(request: Parameters<typeof withAutomaticCalculation>[0], planId: string) {
-  const result = await request.pool.query<{ customer_id: string }>(
-    "select customer_id from customer_plans where id = $1 and status <> 'deleted'",
+async function assertCurrentPlanCustomerScope(
+  pool: Queryable,
+  request: Parameters<typeof withAutomaticCalculation>[0],
+  planId: string,
+) {
+  const result = await pool.query<{ customer_id: string }>(
+    "select customer_id from customer_plans where id = $1 and status <> 'deleted' for update",
     [planId],
   )
   const customerId = result.rows[0]?.customer_id
-  if (customerId) {
-    await assertCanAccessCustomer(request.pool, request.currentUser, customerId)
-  }
+  if (!customerId) notFound('客户计划不存在')
+  await assertCanAccessCustomer(pool, request.currentUser, customerId)
 }
 
-async function assertTemplateCustomerScope(request: Parameters<typeof withAutomaticCalculation>[0], templateId: string) {
-  const result = await request.pool.query<{ customer_id: string }>(
-    'select customer_id from customer_plan_split_templates where id = $1',
+async function assertTemplateCustomerScope(
+  pool: Queryable,
+  request: Parameters<typeof withAutomaticCalculation>[0],
+  templateId: string,
+) {
+  const result = await pool.query<{ customer_id: string }>(
+    'select customer_id from customer_plan_split_templates where id = $1 for update',
     [templateId],
   )
   const customerId = result.rows[0]?.customer_id
-  if (customerId) {
-    await assertCanAccessCustomer(request.pool, request.currentUser, customerId)
-  }
+  if (!customerId) notFound('分摊模板不存在')
+  await assertCanAccessCustomer(pool, request.currentUser, customerId)
 }
 
 export function createCustomerPlanRoutes() {
-  const router = Router()
+  const router = createMutationAwareRouter()
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } })
   const readPlans = requirePermission('entry.demands.read')
   const writePlans = [requireAuth, requirePermission('entry.demands.write')]
@@ -91,9 +102,13 @@ export function createCustomerPlanRoutes() {
 
   router.post('/customer-plans', ...writePlans, async (request, response, next) => {
     try {
-      await assertCanAccessCustomer(request.pool, request.currentUser, String(request.body?.customerId ?? ''))
-      const row = await createCustomerPlan(request.pool, request.currentUser?.id, request.body ?? {})
-      response.status(201).json(await withCustomerPlanForecast(request, row))
+      response.status(201).json(await withCustomerPlanForecast(
+        request,
+        async (client) => {
+          await assertCanAccessCustomer(client, request.currentUser, String(request.body?.customerId ?? ''))
+          return createCustomerPlan(client, request.currentUser?.id, request.body ?? {})
+        },
+      ))
     } catch (error) {
       next(error)
     }
@@ -101,12 +116,21 @@ export function createCustomerPlanRoutes() {
 
   router.patch('/customer-plans/:id', ...writePlans, async (request, response, next) => {
     try {
-      await assertCurrentPlanCustomerScope(request, String(request.params.id))
-      if (request.body?.customerId) {
-        await assertCanAccessCustomer(request.pool, request.currentUser, String(request.body.customerId))
-      }
-      const row = await updateCustomerPlan(request.pool, request.currentUser?.id, String(request.params.id), request.body ?? {})
-      response.json(await withCustomerPlanForecast(request, row))
+      response.json(await withCustomerPlanForecast(
+        request,
+        async (client) => {
+          await assertCurrentPlanCustomerScope(client, request, String(request.params.id))
+          if (request.body?.customerId !== undefined) {
+            await assertCanAccessCustomer(client, request.currentUser, String(request.body.customerId))
+          }
+          return updateCustomerPlan(
+            client,
+            request.currentUser?.id,
+            String(request.params.id),
+            request.body ?? {},
+          )
+        },
+      ))
     } catch (error) {
       next(error)
     }
@@ -154,8 +178,10 @@ export function createCustomerPlanRoutes() {
         return
       }
       const customerId = queryCustomerId(request.query.customerId)
-      await assertCanAccessCustomer(request.pool, request.currentUser, customerId)
-      response.json(await confirmCustomerPlanSplitTemplateImport(request.pool, request.currentUser?.id, customerId, request.file.buffer))
+      response.json(await withAutomaticCalculation(request, async (client) => {
+        await assertCanAccessCustomer(client, request.currentUser, customerId)
+        return confirmCustomerPlanSplitTemplateImport(client, request.currentUser?.id, customerId, request.file!.buffer)
+      }))
     } catch (error) {
       next(error)
     }
@@ -163,10 +189,12 @@ export function createCustomerPlanRoutes() {
 
   router.delete('/customer-plan-split-templates/:id', ...writePlans, async (request, response, next) => {
     try {
-      await assertTemplateCustomerScope(request, String(request.params.id))
-      response.json({
-        row: await deleteCustomerPlanSplitTemplate(request.pool, request.currentUser?.id, String(request.params.id)),
-      })
+      response.json(await withAutomaticCalculation(request, async (client) => {
+        await assertTemplateCustomerScope(client, request, String(request.params.id))
+        return {
+          row: await deleteCustomerPlanSplitTemplate(client, request.currentUser?.id, String(request.params.id)),
+        }
+      }))
     } catch (error) {
       next(error)
     }
@@ -174,9 +202,11 @@ export function createCustomerPlanRoutes() {
 
   router.delete('/customer-plans/:id', ...writePlans, async (request, response, next) => {
     try {
-      await assertCurrentPlanCustomerScope(request, String(request.params.id))
-      response.json(await withAutomaticCalculation(request, {
-        row: await deleteCustomerPlan(request.pool, request.currentUser?.id, String(request.params.id)),
+      response.json(await withAutomaticCalculation(request, async (client) => {
+        await assertCurrentPlanCustomerScope(client, request, String(request.params.id))
+        return {
+          row: await deleteCustomerPlan(client, request.currentUser?.id, String(request.params.id)),
+        }
       }))
     } catch (error) {
       next(error)

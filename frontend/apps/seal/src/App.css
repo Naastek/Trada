@@ -75,26 +75,6 @@ button {
   box-shadow: var(--shadow-panel);
 }
 
-.app-shell {
-  min-height: 100vh;
-  display: grid;
-  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
-  background: var(--color-app-bg);
-}
-
-.sidebar {
-  position: sticky;
-  top: 0;
-  height: 100vh;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 14px 12px;
-  overflow: hidden;
-  background: var(--color-sidebar-bg);
-  color: var(--color-sidebar-text);
-}
-
 .sidebar-top {
   display: flex;
   align-items: flex-start;
@@ -158,20 +138,6 @@ button {
   font-size: 13px;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-@media (min-width: 1024px) {
-  .app-shell,
-  .app-shell--sidebar-collapsed {
-    min-height: 0;
-  }
-
-  .sidebar {
-    height: 100dvh;
-    overflow-x: hidden;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-  }
 }
 
 .eyebrow {
@@ -1607,16 +1573,6 @@ textarea {
   line-height: 1.45;
 }
 
-.asset-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  display: grid;
-  place-items: center;
-  padding: 18px;
-  background: rgba(21, 36, 31, 0.28);
-}
-
 .asset-modal {
   width: min(460px, 100%);
   overflow: hidden;
@@ -1681,16 +1637,6 @@ textarea {
 }
 
 @media (max-width: 1023px) {
-  .app-shell,
-  .app-shell--sidebar-collapsed {
-    display: grid;
-    grid-template-columns: 1fr;
-  }
-
-  .sidebar {
-    display: none;
-  }
-
   .seal-workbench,
   .assets-view {
     grid-template-columns: 1fr;

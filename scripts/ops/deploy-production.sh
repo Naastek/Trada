@@ -28,6 +28,7 @@ passauth_web_root="${TRADA_PASSAUTH_WEB_ROOT:-}"
 trada_selector_root="${TRADA_SELECTOR_WEB_ROOT:-}"
 formdesk_web_root="${TRADA_FORMDESK_WEB_ROOT:-}"
 seal_web_root="${TRADA_SEAL_WEB_ROOT:-}"
+fapiaorule_web_root="${TRADA_FAPIAORULE_WEB_ROOT:-}"
 passauth_env_file="${TRADA_PASSAUTH_ENV_FILE:-}"
 passauth_data_dir="${TRADA_PASSAUTH_DATA_DIR:-}"
 formdesk_sqlite_path="${TRADA_FORMDESK_SQLITE_PATH:-}"
@@ -36,15 +37,13 @@ formdesk_data_dir="${TRADA_FORMDESK_DATA_DIR:-}"
 seal_sqlite_path="${TRADA_SEAL_SQLITE_PATH:-}"
 seal_storage_dir="${TRADA_SEAL_STORAGE_DIR:-}"
 seal_auth_bridge_env_file="${TRADA_SEAL_AUTH_BRIDGE_ENV_FILE:-}"
+fapiaorule_sqlite_path="${TRADA_FAPIAORULE_SQLITE_PATH:-}"
 nginx_site="${TRADA_NGINX_SITE:-}"
 nginx_site_bak="${nginx_site}.bak"
+public_origin="${TRADA_PUBLIC_ORIGIN:-}"
+public_origin="${public_origin%/}"
+health_attempts="${TRADA_HEALTH_ATTEMPTS:-30}"
 ssh_args=(-i "$ssh_key" -p "$ssh_port")
-
-single_quote() {
-  printf "'%s'" "${1//\'/\'\\\'\'}"
-}
-
-rsync_ssh_cmd="ssh -i $(single_quote "$ssh_key") -p $(single_quote "$ssh_port")"
 
 require_value() {
   local name="$1"
@@ -56,12 +55,52 @@ require_value() {
   fi
 }
 
+require_absolute_remote_path() {
+  local name="$1"
+  local value="$2"
+  if [[ "$value" != /* || "$value" == *$'\n'* || "$value" == *$'\r'* ]]; then
+    echo "$name must be an absolute path without control characters." >&2
+    exit 1
+  fi
+}
+
+encode_arg() {
+  printf '%s' "$1" | base64 | tr -d '\n'
+}
+
+wait_for_public_status() {
+  local name="$1"
+  local url="$2"
+  local status=""
+  local curl_status=0
+
+  for ((attempt = 1; attempt <= health_attempts; attempt += 1)); do
+    if status="$(curl -sS -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 "$url")"; then
+      curl_status=0
+    else
+      curl_status=$?
+    fi
+
+    if [[ "$curl_status" == "0" && "$status" == "200" ]]; then
+      return 0
+    fi
+
+    if ((attempt < health_attempts)); then
+      sleep 1
+    fi
+  done
+
+  echo "Public smoke failed for $name at $url; expected [200], got ${status:-request-error} (curl exit $curl_status)" >&2
+  return 1
+}
+
 require_value TRADA_DEPLOY_REMOTE "$remote"
 require_value TRADA_DEPLOY_REMOTE_ROOT "$remote_root"
 require_value TRADA_PASSAUTH_WEB_ROOT "$passauth_web_root"
 require_value TRADA_SELECTOR_WEB_ROOT "$trada_selector_root"
 require_value TRADA_FORMDESK_WEB_ROOT "$formdesk_web_root"
 require_value TRADA_SEAL_WEB_ROOT "$seal_web_root"
+require_value TRADA_FAPIAORULE_WEB_ROOT "$fapiaorule_web_root"
 require_value TRADA_PASSAUTH_ENV_FILE "$passauth_env_file"
 require_value TRADA_PASSAUTH_DATA_DIR "$passauth_data_dir"
 require_value TRADA_FORMDESK_SQLITE_PATH "$formdesk_sqlite_path"
@@ -70,7 +109,49 @@ require_value TRADA_FORMDESK_DATA_DIR "$formdesk_data_dir"
 require_value TRADA_SEAL_SQLITE_PATH "$seal_sqlite_path"
 require_value TRADA_SEAL_STORAGE_DIR "$seal_storage_dir"
 require_value TRADA_SEAL_AUTH_BRIDGE_ENV_FILE "$seal_auth_bridge_env_file"
+require_value TRADA_FAPIAORULE_SQLITE_PATH "$fapiaorule_sqlite_path"
 require_value TRADA_NGINX_SITE "$nginx_site"
+require_value TRADA_PUBLIC_ORIGIN "$public_origin"
+
+if [[ ! "$remote" =~ ^([A-Za-z_][A-Za-z0-9._-]*@)?([A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?|\[[0-9A-Fa-f:]+\])$ ]]; then
+  echo "TRADA_DEPLOY_REMOTE must be a plain user@host or host value; option-like or shell content is forbidden." >&2
+  exit 1
+fi
+
+for remote_path_entry in \
+  "TRADA_DEPLOY_REMOTE_ROOT:$remote_root" \
+  "TRADA_PASSAUTH_WEB_ROOT:$passauth_web_root" \
+  "TRADA_SELECTOR_WEB_ROOT:$trada_selector_root" \
+  "TRADA_FORMDESK_WEB_ROOT:$formdesk_web_root" \
+  "TRADA_SEAL_WEB_ROOT:$seal_web_root" \
+  "TRADA_FAPIAORULE_WEB_ROOT:$fapiaorule_web_root" \
+  "TRADA_PASSAUTH_ENV_FILE:$passauth_env_file" \
+  "TRADA_PASSAUTH_DATA_DIR:$passauth_data_dir" \
+  "TRADA_FORMDESK_SQLITE_PATH:$formdesk_sqlite_path" \
+  "TRADA_FORMDESK_AUTH_BRIDGE_ENV_FILE:$formdesk_auth_bridge_env_file" \
+  "TRADA_FORMDESK_DATA_DIR:$formdesk_data_dir" \
+  "TRADA_SEAL_SQLITE_PATH:$seal_sqlite_path" \
+  "TRADA_SEAL_STORAGE_DIR:$seal_storage_dir" \
+  "TRADA_SEAL_AUTH_BRIDGE_ENV_FILE:$seal_auth_bridge_env_file" \
+  "TRADA_FAPIAORULE_SQLITE_PATH:$fapiaorule_sqlite_path" \
+  "TRADA_NGINX_SITE:$nginx_site"; do
+  require_absolute_remote_path "${remote_path_entry%%:*}" "${remote_path_entry#*:}"
+done
+
+if [[ "$public_origin" != https://* ]]; then
+  echo "TRADA_PUBLIC_ORIGIN must use https:// for normal-TLS smoke checks." >&2
+  exit 1
+fi
+
+if [[ ! "$health_attempts" =~ ^[1-9][0-9]*$ ]]; then
+  echo "TRADA_HEALTH_ATTEMPTS must be a positive integer." >&2
+  exit 1
+fi
+
+if [[ ! "$ssh_port" =~ ^[1-9][0-9]*$ || "$ssh_port" -gt 65535 ]]; then
+  echo "TRADA_DEPLOY_SSH_PORT must be an integer from 1 to 65535." >&2
+  exit 1
+fi
 
 if [[ ! -r "$ssh_key" ]]; then
   echo "Deploy SSH key is not readable: $ssh_key" >&2
@@ -82,14 +163,84 @@ if [[ ! -r "$nginx_config" ]]; then
   exit 1
 fi
 
+if ! rsync_bin="$(command -v rsync)"; then
+  echo "rsync is required for production deploy." >&2
+  exit 1
+fi
+
+# Prefer rsync's native protected-argument mode when the installed client supports it.
+rsync_args=(-az --delete)
+if "$rsync_bin" --secluded-args --version >/dev/null 2>&1; then
+  rsync_args+=(--secluded-args)
+elif "$rsync_bin" --protect-args --version >/dev/null 2>&1; then
+  rsync_args+=(--protect-args)
+fi
+
 tmpdir="$(mktemp -d)"
-trap 'rm -rf "$tmpdir"' EXIT
+control_tmpdir="$(mktemp -d)"
+trap 'rm -rf "$tmpdir" "$control_tmpdir"' EXIT
 
 git archive --format=tar HEAD | tar -xf - -C "$tmpdir"
 cp "$nginx_config" "$tmpdir/docs/ops/nginx-trada-dual-app.conf"
+archived_controller="$tmpdir/scripts/ops/deploy-production-remote.sh"
+if [[ ! -r "$archived_controller" ]]; then
+  echo 'HEAD archive does not contain scripts/ops/deploy-production-remote.sh; commit it before deployment.' >&2
+  exit 1
+fi
+if ! cmp -s "$archived_controller" scripts/ops/deploy-production-remote.sh; then
+  echo 'Working-tree deploy controller differs from HEAD; commit or discard it before deployment.' >&2
+  exit 1
+fi
+release_token="$(git rev-parse --short=12 HEAD)-$(date -u +%Y%m%dT%H%M%SZ)-$$"
 
-rsync -az --delete \
-  -e "$rsync_ssh_cmd" \
+ssh_key_encoded="$(encode_arg "$ssh_key")"
+ssh_port_encoded="$(encode_arg "$ssh_port")"
+rsync_ssh_wrapper="$control_tmpdir/rsync-ssh"
+printf '%s\n' \
+  '#!/usr/bin/env bash' \
+  'set -euo pipefail' \
+  "ssh_key_encoded=$ssh_key_encoded" \
+  "ssh_port_encoded=$ssh_port_encoded" \
+  'ssh_key="$(printf '\''%s'\'' "$ssh_key_encoded" | base64 -d)"' \
+  'ssh_port="$(printf '\''%s'\'' "$ssh_port_encoded" | base64 -d)"' \
+  'exec ssh -i "$ssh_key" -p "$ssh_port" "$@"' \
+  > "$rsync_ssh_wrapper"
+chmod 700 "$rsync_ssh_wrapper"
+
+incoming_root="$remote_root/.trada-deploy/incoming-$release_token"
+incoming_root_encoded="$(encode_arg "$incoming_root")"
+# macOS openrsync 2.6.9 strips quotes from --rsync-path. Empty IFS plus
+# disabled globbing keeps the decoded expansion one data argument without
+# interpolating the path itself into remote shell syntax.
+rsync_remote_command="IFS=; set -f; incoming=\$(printf %s $incoming_root_encoded | base64 -d); mkdir -p -- \$incoming && cd -- \$incoming && exec rsync"
+
+cleanup_partial_incoming() {
+  if ! ssh "${ssh_args[@]}" "$remote" "bash -s -- $incoming_root_encoded" <<'REMOTE_CLEANUP'
+set -euo pipefail
+incoming="$(printf '%s' "$1" | base64 -d)"
+[[ "$incoming" == /*/.trada-deploy/incoming-* ]] || {
+  echo 'Refusing invalid partial deployment cleanup path' >&2
+  exit 2
+}
+deploy_root="${incoming%/incoming-*}"
+exec 9>"$deploy_root/deploy.lock"
+if ! flock -n 9; then
+  echo 'Deployment lock is active; incoming cleanup was safely skipped.' >&2
+  exit 0
+fi
+if [[ -e "$incoming" || -L "$incoming" ]]; then
+  rm -rf -- "$incoming"
+fi
+REMOTE_CLEANUP
+  then
+    echo "Failed to remove partial incoming deployment tree: $incoming_root" >&2
+    return 1
+  fi
+}
+
+if "$rsync_bin" "${rsync_args[@]}" \
+  --rsync-path="$rsync_remote_command" \
+  -e "$rsync_ssh_wrapper" \
   --exclude='/.env' \
   --exclude='/.env.*' \
   --exclude='/**/.env' \
@@ -120,157 +271,53 @@ rsync -az --delete \
   --exclude='/apps/*/data/' \
   --exclude='/backups/' \
   --exclude='/uploads/' \
-  "$tmpdir/" "$remote:$remote_root/"
-
-ssh "${ssh_args[@]}" "$remote" "set -euo pipefail
-cd '$remote_root'
-npm ci
-npm --workspace ./backend/apps/platform run build
-npm --workspace ./frontend/apps/platform run build
-sudo rsync -a --delete frontend/apps/platform/dist/ '$passauth_web_root/'
-sudo install -d '$trada_selector_root'
-sudo rsync -a --delete frontend/apps/platform/static/ '$trada_selector_root/'
-sudo tee /etc/systemd/system/passauth.service >/dev/null <<'PASSAUTH_UNIT'
-[Unit]
-Description=PassAuth API
-After=network.target
-
-[Service]
-Type=simple
-User=ubuntu
-Group=ubuntu
-WorkingDirectory=$remote_root
-EnvironmentFile=$passauth_env_file
-Environment=NODE_ENV=production
-ExecStart=/usr/bin/npm --workspace ./backend/apps/platform run start
-Restart=always
-RestartSec=5
-NoNewPrivileges=true
-PrivateTmp=true
-ProtectSystem=full
-ReadWritePaths=$passauth_data_dir /tmp
-
-[Install]
-WantedBy=multi-user.target
-PASSAUTH_UNIT
-preflight_passauth_production_env() {
-  sudo bash -c 'set -euo pipefail
-env_file=\"\$1\"
-remote_root=\"\$2\"
-if [ ! -r \"\$env_file\" ]; then
-  echo \"PassAuth production env file is not readable: \$env_file\" >&2
-  exit 1
+  "$tmpdir/" "$remote:./"; then
+  :
+else
+  rsync_status=$?
+  cleanup_partial_incoming || true
+  exit "$rsync_status"
 fi
-set -a
-source \"\$env_file\"
-set +a
-if [ \"\${NODE_ENV:-production}\" != \"production\" ]; then
-  echo \"PassAuth production env file must omit NODE_ENV or set NODE_ENV=production\" >&2
-  exit 1
-fi
-export NODE_ENV=production
-cd \"\$remote_root\"
-node scripts/ops/passauth-production-preflight.mjs
-' bash '$passauth_env_file' '$remote_root'
-}
-preflight_passauth_production_env
-sudo systemctl daemon-reload
-sudo systemctl restart passauth
-npm --workspace ./backend/apps/formdesk run build
-npm --workspace ./frontend/apps/formdesk run build
-sudo rsync -a --delete frontend/apps/formdesk/dist/ '$formdesk_web_root/'
-sudo tee /etc/systemd/system/formdesk.service >/dev/null <<'FORMDESK_UNIT'
-[Unit]
-Description=FormDesk API
-After=network.target passauth.service
-Wants=passauth.service
 
-[Service]
-Type=simple
-User=ubuntu
-Group=ubuntu
-WorkingDirectory=$remote_root
-Environment=NODE_ENV=production
-Environment=HOST=127.0.0.1
-Environment=PORT=8791
-Environment=SQLITE_PATH=$formdesk_sqlite_path
-Environment=SESSION_COOKIE_NAME=formdesk_session
-Environment=SESSION_COOKIE_PATH=/
-Environment=SESSION_COOKIE_SECURE=true
-Environment=CHROME_BIN=/usr/bin/google-chrome
-EnvironmentFile=-$formdesk_auth_bridge_env_file
-ExecStart=/usr/bin/npm --workspace ./backend/apps/formdesk run start
-Restart=always
-RestartSec=5
-NoNewPrivileges=true
-PrivateTmp=true
-ProtectSystem=full
-ReadWritePaths=$formdesk_data_dir /tmp
+remote_values=(
+  "$remote_root"
+  "$passauth_web_root"
+  "$trada_selector_root"
+  "$formdesk_web_root"
+  "$seal_web_root"
+  "$fapiaorule_web_root"
+  "$passauth_env_file"
+  "$passauth_data_dir"
+  "$formdesk_sqlite_path"
+  "$formdesk_auth_bridge_env_file"
+  "$formdesk_data_dir"
+  "$seal_sqlite_path"
+  "$seal_storage_dir"
+  "$seal_auth_bridge_env_file"
+  "$fapiaorule_sqlite_path"
+  "$nginx_site"
+  "$nginx_site_bak"
+  "$health_attempts"
+  "$release_token"
+  "$public_origin"
+)
+encoded_remote_values=()
+for value in "${remote_values[@]}"; do
+  encoded_remote_values+=("$(encode_arg "$value")")
+done
+remote_command="bash -s -- ${encoded_remote_values[*]}"
 
-[Install]
-WantedBy=multi-user.target
-FORMDESK_UNIT
-sudo systemctl daemon-reload
-sudo systemctl restart formdesk
-echo 'Deploy risk: FormDesk login smoke test required after Secure cookie cutover behind Nginx TLS.'
-npm --workspace ./backend/apps/seal run build
-npm --workspace ./frontend/apps/seal run build
-if ! command -v soffice >/dev/null 2>&1; then
-  sudo apt-get update
-  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y libreoffice-writer
+if ssh "${ssh_args[@]}" "$remote" "$remote_command" < "$archived_controller"; then
+  :
+else
+  controller_status=$?
+  cleanup_partial_incoming || true
+  exit "$controller_status"
 fi
-sudo rsync -a --delete frontend/apps/seal/dist/ '$seal_web_root/'
-sudo install -d -o ubuntu -g ubuntu '$(dirname "$seal_sqlite_path")' '$seal_storage_dir'
-sudo install -d -m 0750 '$(dirname "$seal_auth_bridge_env_file")'
-if [ ! -s '$seal_auth_bridge_env_file' ]; then
-  sudo awk -F= '/^TRADA_INTERNAL_TOKEN=/{print; found=1} END{if(!found) exit 1}' '$passauth_env_file' | sudo tee '$seal_auth_bridge_env_file' >/dev/null
-  sudo chmod 600 '$seal_auth_bridge_env_file'
-  sudo chown root:root '$seal_auth_bridge_env_file'
-fi
-sudo tee /etc/systemd/system/seal.service >/dev/null <<'SEAL_UNIT'
-[Unit]
-Description=Seal API
-After=network.target passauth.service
-Wants=passauth.service
 
-[Service]
-Type=simple
-User=ubuntu
-Group=ubuntu
-WorkingDirectory=$remote_root
-Environment=NODE_ENV=production
-Environment=HOST=127.0.0.1
-Environment=PORT=8792
-Environment=SQLITE_PATH=$seal_sqlite_path
-Environment=SEAL_STORAGE_DIR=$seal_storage_dir
-Environment=PLATFORM_AUTH_MODE=required
-Environment=PLATFORM_AUTH_VERIFY_URL=http://127.0.0.1:5176
-Environment=PLATFORM_SESSION_COOKIE_NAME=passauth_session
-Environment=SESSION_COOKIE_PATH=/
-Environment=LIBREOFFICE_BIN=/usr/bin/soffice
-EnvironmentFile=-$seal_auth_bridge_env_file
-ExecStart=/usr/bin/npm --workspace ./backend/apps/seal run start
-Restart=always
-RestartSec=5
-NoNewPrivileges=true
-PrivateTmp=true
-ProtectSystem=full
-ReadWritePaths=$(dirname "$seal_sqlite_path") $seal_storage_dir /tmp
-
-[Install]
-WantedBy=multi-user.target
-SEAL_UNIT
-sudo systemctl daemon-reload
-sudo systemctl restart seal
-cd '$remote_root/backend/apps/stoka'
-sudo docker compose --env-file .env up -d --build
-cd '$remote_root'
-sudo cp -f '$nginx_site' '$nginx_site_bak' 2>/dev/null || true
-sudo cp docs/ops/nginx-trada-dual-app.conf '$nginx_site'
-if ! sudo nginx -t; then
-  echo 'nginx config test failed; restoring previous config and aborting deploy' >&2
-  sudo cp -f '$nginx_site_bak' '$nginx_site' 2>/dev/null || true
-  exit 1
-fi
-sudo systemctl reload nginx
-"
+wait_for_public_status public-trada-selector "$public_origin/trada/"
+wait_for_public_status public-passauth "$public_origin/trada/passauth/"
+wait_for_public_status public-formdesk "$public_origin/trada/formdesk/"
+wait_for_public_status public-stoka "$public_origin/trada/stoka/"
+wait_for_public_status public-seal "$public_origin/trada/seal/"
+wait_for_public_status public-fapiaorule "$public_origin/trada/fapiaorule/"

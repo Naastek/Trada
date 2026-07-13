@@ -13,7 +13,8 @@ import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { Button, IconButton } from '@trada/ui/controls'
 import { ContentRefreshTransition } from '@trada/ui/motion'
 import { Page, Panel } from '@trada/ui/surfaces'
-import { AppSwitchMenu, SidebarCollapseButton, ThemeChoiceGroup } from '@trada/ui/shell'
+import { AppSwitchMenu, SidebarCollapseButton, ThemeChoiceGroup, useMobileNavigationDisclosure } from '@trada/ui/shell'
+import { ErrorState, LoadingState } from '@trada/ui/states'
 import { SessionExpiredDialog } from '@trada/ui/authScreens'
 import { useIdleSessionGuard } from '@trada/ui/sessionGuard'
 import {
@@ -253,62 +254,86 @@ function MyAccountDashboard({
 
 interface ForcedPasswordChangeGateProps {
   account: CurrentAccount
+  logoutError: string
   onLogout: () => void
   onPasswordChanged: () => void
+  sessionExpired: boolean
 }
 
-function ForcedPasswordChangeGate({ account, onLogout, onPasswordChanged }: ForcedPasswordChangeGateProps) {
+function ForcedPasswordChangeGate({
+  account,
+  logoutError,
+  onLogout,
+  onPasswordChanged,
+  sessionExpired,
+}: ForcedPasswordChangeGateProps) {
   return (
-    <main className="admin-shell forced-password-shell">
-      <Page className="forced-password-page" title="请先修改临时密码" eyebrow="PassAuth" showTitle>
-        <Panel title="当前账号">
-          <dl className="field-list compact-field-list">
-            <div>
-              <dt>显示名</dt>
-              <dd>{accountDisplayName(account)}</dd>
-            </div>
-            <div>
-              <dt>用户名</dt>
-              <dd>{account.username}</dd>
-            </div>
-          </dl>
-          <Button icon={<LogOut aria-hidden="true" size={16} />} onClick={onLogout}>
-            <span>退出登录</span>
-          </Button>
-        </Panel>
-        <ChangeOwnPasswordPanel
-          title="修改临时密码"
-          description="当前密码请填写管理员提供的临时密码。修改成功后需要重新登录。"
-          username={account.username}
-          onPasswordChanged={onPasswordChanged}
-        />
-      </Page>
-    </main>
+    <>
+      <main className="admin-shell forced-password-shell">
+        <Page className="forced-password-page" title="请先修改临时密码" eyebrow="PassAuth" showTitle>
+          {logoutError && !sessionExpired ? (
+            <ErrorState
+              className="logout-error-banner"
+              message={logoutError}
+              action={<Button onClick={onLogout}>重试退出</Button>}
+            />
+          ) : null}
+          <Panel title="当前账号">
+            <dl className="field-list compact-field-list">
+              <div>
+                <dt>显示名</dt>
+                <dd>{accountDisplayName(account)}</dd>
+              </div>
+              <div>
+                <dt>用户名</dt>
+                <dd>{account.username}</dd>
+              </div>
+            </dl>
+            <Button icon={<LogOut aria-hidden="true" size={16} />} onClick={onLogout}>
+              <span>退出登录</span>
+            </Button>
+          </Panel>
+          <ChangeOwnPasswordPanel
+            title="修改临时密码"
+            description="当前密码请填写管理员提供的临时密码。修改成功后需要重新登录。"
+            username={account.username}
+            onPasswordChanged={onPasswordChanged}
+          />
+        </Page>
+      </main>
+      <SessionExpiredDialog
+        open={sessionExpired}
+        loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.passauth}`}
+      />
+    </>
   )
 }
 
 interface PassAuthWorkspaceProps {
   account: CurrentAccount
+  logoutError: string
   onAccountChange: (account: CurrentAccount) => void
   onLogout: () => void
   onPasswordChanged: () => void
+  sessionExpired: boolean
 }
 
-function PassAuthWorkspace({ account, onAccountChange, onLogout, onPasswordChanged }: PassAuthWorkspaceProps) {
+function PassAuthWorkspace({
+  account,
+  logoutError,
+  onAccountChange,
+  onLogout,
+  onPasswordChanged,
+  sessionExpired,
+}: PassAuthWorkspaceProps) {
   const [view, setView] = useState<PassAuthView>('account')
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => readStoredThemeMode(account))
   const { toasts, pushToast } = useToast()
-  const sessionExpired = useIdleSessionGuard({
-    keepAlive: async () => {
-      const response = await getCurrentAccount()
-
-      if (!response.account) {
-        window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
-      }
-    },
-    sessionExpiredEventName: SESSION_EXPIRED_EVENT,
+  const { headerRef: mobileHeaderRef, menuRef: mobileMenuRef } = useMobileNavigationDisclosure({
+    open: mobileMenuOpen,
+    onClose: () => setMobileMenuOpen(false),
   })
   const activeViewLabel = view === 'permissions' ? '权限管理' : view === 'permission-debug' ? '权限调试' : '我的账号'
 
@@ -348,7 +373,7 @@ function PassAuthWorkspace({ account, onAccountChange, onLogout, onPasswordChang
 
   return (
     <div className={sidebarCollapsed ? 'passauth-layout passauth-layout--sidebar-collapsed' : 'passauth-layout'}>
-      <header className="mobile-header passauth-mobile-header">
+      <header className="mobile-header passauth-mobile-header" ref={mobileHeaderRef}>
         <div className="mobile-header__brand">
           <strong>PassAuth</strong>
           <span>{activeViewLabel}</span>
@@ -358,14 +383,14 @@ function PassAuthWorkspace({ account, onAccountChange, onLogout, onPasswordChang
           className="mobile-menu-toggle"
           icon={mobileMenuOpen ? <X aria-hidden="true" size={18} /> : <Menu aria-hidden="true" size={18} />}
           label={mobileMenuOpen ? '关闭手机菜单' : '打开手机菜单'}
+          light={false}
           onClick={() => setMobileMenuOpen((value) => !value)}
         />
         {mobileMenuOpen ? (
-          <nav aria-label="手机导航" className="mobile-menu" role="menu">
+          <nav aria-label="手机导航" className="mobile-menu" ref={mobileMenuRef}>
             <button
               className={view === 'account' ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
               onClick={() => changeView('account')}
-              role="menuitem"
               type="button"
             >
               <Home aria-hidden="true" size={16} />
@@ -376,7 +401,6 @@ function PassAuthWorkspace({ account, onAccountChange, onLogout, onPasswordChang
                 <button
                   className={view === 'permissions' ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
                   onClick={() => changeView('permissions')}
-                  role="menuitem"
                   type="button"
                 >
                   <Users aria-hidden="true" size={16} />
@@ -387,7 +411,6 @@ function PassAuthWorkspace({ account, onAccountChange, onLogout, onPasswordChang
                     view === 'permission-debug' ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'
                   }
                   onClick={() => changeView('permission-debug')}
-                  role="menuitem"
                   type="button"
                 >
                   <Search aria-hidden="true" size={16} />
@@ -402,7 +425,6 @@ function PassAuthWorkspace({ account, onAccountChange, onLogout, onPasswordChang
                 href={option.href}
                 key={option.label}
                 onClick={option.current ? (event) => event.preventDefault() : undefined}
-                role="menuitem"
               >
                 <span>{option.label}</span>
                 <strong>{option.description}</strong>
@@ -411,7 +433,6 @@ function PassAuthWorkspace({ account, onAccountChange, onLogout, onPasswordChang
             <button
               className="mobile-menu__item mobile-menu__item--logout"
               onClick={onLogout}
-              role="menuitem"
               type="button"
             >
               <LogOut aria-hidden="true" size={16} />
@@ -446,6 +467,13 @@ function PassAuthWorkspace({ account, onAccountChange, onLogout, onPasswordChang
         </ContentRefreshTransition>
       </main>
       <ToastContainer toasts={toasts} />
+      {logoutError && !sessionExpired ? (
+        <ErrorState
+          className="logout-error-banner"
+          message={logoutError}
+          action={<Button onClick={onLogout}>重试退出</Button>}
+        />
+      ) : null}
       <SessionExpiredDialog
         open={sessionExpired}
         loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.passauth}`}
@@ -459,7 +487,19 @@ export function App() {
   const [isLoading, setIsLoading] = useState(true)
   const [isRedirecting, setIsRedirecting] = useState(false)
   const [error, setError] = useState('')
+  const [logoutError, setLogoutError] = useState('')
   const nextPath = safeNextPath(new URLSearchParams(window.location.search).get('next'))
+  const sessionExpired = useIdleSessionGuard({
+    enabled: Boolean(account),
+    keepAlive: async () => {
+      const response = await getCurrentAccount()
+
+      if (!response.account) {
+        window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
+      }
+    },
+    sessionExpiredEventName: SESSION_EXPIRED_EVENT,
+  })
 
   useEffect(() => {
     async function loadSession() {
@@ -487,17 +527,20 @@ export function App() {
   }, [nextPath])
 
   async function handleLogout() {
+    setLogoutError('')
     try {
       await logout()
-    } finally {
       setAccount(null)
+    } catch (requestError) {
+      const detail = requestError instanceof Error ? requestError.message : ''
+      setLogoutError(detail ? `退出失败：${detail}。请重试。` : '退出失败，请重试。')
     }
   }
 
   if (isLoading) {
     return (
       <main className="admin-shell">
-        <p className="loading-state">正在加载 PassAuth...</p>
+        <LoadingState message="正在加载 PassAuth..." />
       </main>
     )
   }
@@ -505,7 +548,7 @@ export function App() {
   if (isRedirecting) {
     return (
       <main className="admin-shell">
-        <p className="loading-state">正在打开登录目标...</p>
+        <LoadingState message="正在打开登录目标..." />
       </main>
     )
   }
@@ -514,9 +557,7 @@ export function App() {
     return (
       <main className="admin-shell">
         <Page title="PassAuth 暂不可用" showTitle>
-          <section className="message-panel">
-            <p>{error}</p>
-          </section>
+          <ErrorState message={error} />
         </Page>
       </main>
     )
@@ -530,8 +571,10 @@ export function App() {
     return (
       <ForcedPasswordChangeGate
         account={account}
+        logoutError={logoutError}
         onLogout={() => void handleLogout()}
         onPasswordChanged={() => setAccount(null)}
+        sessionExpired={sessionExpired}
       />
     )
   }
@@ -539,9 +582,11 @@ export function App() {
   return (
     <PassAuthWorkspace
       account={account}
+      logoutError={logoutError}
       onAccountChange={setAccount}
       onLogout={() => void handleLogout()}
       onPasswordChanged={() => setAccount(null)}
+      sessionExpired={sessionExpired}
     />
   )
 }

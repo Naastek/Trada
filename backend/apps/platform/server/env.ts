@@ -1,5 +1,6 @@
 import { mkdirSync } from 'node:fs'
 import { dirname, isAbsolute, resolve } from 'node:path'
+import { assertStrongProductionSecret, isProductionLikeEnvironment } from '@trada/shared/moduleAccess'
 import { defaultModuleInternalBaseUrl, TRADA_LOCAL_PORTS } from '@trada/shared/runtimeTopology'
 
 export interface PlatformConfig {
@@ -20,8 +21,6 @@ export interface PlatformConfig {
 }
 
 const DEFAULT_SESSION_SECRET = 'dev-session-secret'
-const DEFAULT_LIKE_SECRETS = new Set(['dev-session-secret', 'change-me', 'changeme', 'default-session-secret'])
-const DEFAULT_LIKE_INTERNAL_TOKENS = new Set(['dev-internal-token', 'change-me', 'changeme', 'default-internal-token'])
 
 function resolveRuntimePath(cwd: string, value: string): string {
   return isAbsolute(value) ? value : resolve(cwd, value)
@@ -62,36 +61,39 @@ function parseTrustProxy(value: string | undefined, fallback: false | number): f
 export function loadPlatformConfig(env: NodeJS.ProcessEnv = process.env, cwd = process.cwd()): PlatformConfig {
   const port = Number.parseInt(env.PORT ?? String(TRADA_LOCAL_PORTS.passauth), 10)
   const nodeEnv = env.NODE_ENV?.trim() ?? ''
-  const isProduction = nodeEnv === 'production'
+  const isProductionLike = isProductionLikeEnvironment(nodeEnv)
   const sessionSecret = env.PLATFORM_SESSION_SECRET?.trim() || DEFAULT_SESSION_SECRET
   const internalToken = env.TRADA_INTERNAL_TOKEN?.trim() || ''
-  const initialAdminUsername = env.PLATFORM_INITIAL_ADMIN_USERNAME?.trim() || 'admin'
+  const initialAdminUsername = env.PLATFORM_INITIAL_ADMIN_USERNAME === undefined
+    ? 'admin'
+    : env.PLATFORM_INITIAL_ADMIN_USERNAME.trim()
   const initialAdminPassword = env.PLATFORM_INITIAL_ADMIN_PASSWORD?.trim() || null
-  const secureSessionCookie = parseBoolean(env.PLATFORM_SESSION_COOKIE_SECURE, isProduction)
-  const trustProxy = parseTrustProxy(env.PLATFORM_TRUST_PROXY, isProduction ? 1 : false)
+  const secureSessionCookie = parseBoolean(env.PLATFORM_SESSION_COOKIE_SECURE, isProductionLike)
+  const trustProxy = parseTrustProxy(env.PLATFORM_TRUST_PROXY, isProductionLike ? 1 : false)
 
   if (!Number.isInteger(port) || port <= 0 || port > 65_535) {
     throw new Error(`无效端口: ${env.PORT ?? ''}`)
   }
 
-  if (isProduction && DEFAULT_LIKE_SECRETS.has(sessionSecret)) {
-    throw new Error('生产环境必须设置非默认 PLATFORM_SESSION_SECRET')
+  if (isProductionLike) {
+    assertStrongProductionSecret('PLATFORM_SESSION_SECRET', sessionSecret)
+    assertStrongProductionSecret('TRADA_INTERNAL_TOKEN', internalToken)
   }
 
-  if (isProduction && (!internalToken || DEFAULT_LIKE_INTERNAL_TOKENS.has(internalToken))) {
-    throw new Error('生产环境必须设置非默认 TRADA_INTERNAL_TOKEN')
+  if (initialAdminPassword && !initialAdminUsername) {
+    throw new Error('设置 PLATFORM_INITIAL_ADMIN_PASSWORD 时必须同时设置非空 PLATFORM_INITIAL_ADMIN_USERNAME')
   }
 
-  if (isProduction && env.PLATFORM_INITIAL_ADMIN_USERNAME && !initialAdminPassword) {
-    throw new Error('生产环境设置 PLATFORM_INITIAL_ADMIN_USERNAME 时必须同时设置 PLATFORM_INITIAL_ADMIN_PASSWORD')
+  if (isProductionLike && initialAdminPassword) {
+    assertStrongProductionSecret('PLATFORM_INITIAL_ADMIN_PASSWORD', initialAdminPassword)
   }
 
-  if (isProduction && !secureSessionCookie) {
-    throw new Error('生产环境必须启用 PLATFORM_SESSION_COOKIE_SECURE')
+  if (isProductionLike && !secureSessionCookie) {
+    throw new Error('生产类环境（含 staging/qa）必须启用 PLATFORM_SESSION_COOKIE_SECURE')
   }
 
-  if (isProduction && trustProxy === false) {
-    throw new Error('生产环境必须设置 PLATFORM_TRUST_PROXY 为正整数代理跳数')
+  if (isProductionLike && trustProxy === false) {
+    throw new Error('生产类环境（含 staging/qa）必须设置 PLATFORM_TRUST_PROXY 为正整数代理跳数')
   }
 
   return {

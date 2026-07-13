@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, CalendarCheck, Check, Download, Edit3, Minus, Plus, ReceiptText, Save, Trash2, Upload, X } from 'lucide-react'
+import { AlertTriangle, CalendarCheck, Check, Download, Edit3, History, Minus, Plus, ReceiptText, Save, Trash2, Upload, X } from 'lucide-react'
 import { ActualPickupRow, AppData, User } from '../../types'
 import { deleteJson, downloadXlsx, patchJson, postJson, requestJson } from '../../api/client'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
@@ -25,14 +25,19 @@ import {
   useXlsxImport,
 } from '../../components/Primitives'
 import { Badge } from '../../components/Badge'
-import { useConfirmDialog } from '../../hooks/useConfirmDialog'
+import { useConfirmDialog } from '@trada/ui/surfaces'
+import { PermissionGate } from '@trada/ui/states'
 import { PlanOrderComparisonPanel } from '../../components/PlanOrderComparisonPanel'
+import { OperationHistoryDialog, type OperationHistoryTarget } from '../../components/OperationHistoryDialog'
+import { hasStokaPermission } from '../../navigation'
+import { parseNumeric12Scale3Text, parseOptionalPositiveInt32Text } from '../../businessInputValidation'
 
 type OrderEditForm = {
   warehouseId: string
   productId: string
   outboundDate: string
   qtyTon: string
+  boxQty: string
   remark: string
 }
 
@@ -136,7 +141,11 @@ export function OutboundRegistrationPage({
   })
   const [editingOrder, setEditingOrder] = useState<EditableOrder | null>(null)
   const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>([])
+  const [historyTarget, setHistoryTarget] = useState<OperationHistoryTarget | null>(null)
   const { confirm, confirmDialog } = useConfirmDialog()
+  const canReadOperationHistory = user
+    ? hasStokaPermission(user, 'system.operation_logs.read', ['admin', 'planner'])
+    : false
   const rows = useMemo(
     () => data.actualPickups
       .filter((row) => row.customerId === activeCustomerId)
@@ -189,7 +198,17 @@ export function OutboundRegistrationPage({
   }, [visibleOrderIdSet])
 
   function payload(value: OrderEditForm, selectedCustomerId = activeCustomerId) {
-    return { customerId: selectedCustomerId, ...value }
+    const { boxQty, ...rest } = value
+    const parsedQty = parseNumeric12Scale3Text(value.qtyTon, '订单吨数', false)
+    if (!parsedQty.ok) throw new Error(parsedQty.message)
+    const parsedBoxes = parseOptionalPositiveInt32Text(boxQty, '订单箱数')
+    if (!parsedBoxes.ok) throw new Error(parsedBoxes.message)
+    return {
+      customerId: selectedCustomerId,
+      ...rest,
+      qtyTon: parsedQty.value,
+      ...(parsedBoxes.value === null ? {} : { boxQty: parsedBoxes.value }),
+    }
   }
 
   function canSubmitForm(selectedCustomerId: string, value: OrderEditForm) {
@@ -291,7 +310,15 @@ export function OutboundRegistrationPage({
 
   async function confirmImport() {
     if (!importFlow.preview || importFlow.preview.summary.errorRows > 0) return
-    if (!window.confirm(`确认覆盖同步 ${importFlow.preview.summary.importRows} 条客户订单记录？`)) return
+    const confirmed = await confirm({
+      title: '确认同步客户订单',
+      message: `确认覆盖同步 ${importFlow.preview.summary.importRows} 条客户订单记录？`,
+      impact: importFlow.preview.summary.overwriteRows > 0
+        ? [`将覆盖 ${importFlow.preview.summary.overwriteRows} 条同客户、仓库、SKU 和日期的订单。`]
+        : undefined,
+      confirmLabel: '同步订单',
+    })
+    if (!confirmed) return
     const result = await importFlow.runConfirm<{ summary: PickupImportSummary }>()
     if (!result) return
     await reload()
@@ -323,6 +350,7 @@ export function OutboundRegistrationPage({
         productId: row.productId,
         outboundDate: row.outboundDate,
         qtyTon: String(row.qtyTon ?? ''),
+        boxQty: String(row.boxQty ?? ''),
         remark: row.remark ?? '',
       },
     })
@@ -343,6 +371,7 @@ export function OutboundRegistrationPage({
         productId: products[0]?.id ?? '',
         outboundDate: '',
         qtyTon: '',
+        boxQty: '',
         remark: '',
       },
     })
@@ -402,8 +431,27 @@ export function OutboundRegistrationPage({
         className="table-input table-input--number"
         aria-label="编辑订单吨数"
         type="number"
+        min="0.001"
+        max="999999999.999"
+        step="0.001"
         value={editingOrder.form.qtyTon}
-        onChange={(event) => updateEditForm({ qtyTon: event.target.value })}
+        onChange={(event) => updateEditForm({ qtyTon: event.target.value, boxQty: '' })}
+      />
+    )
+  }
+
+  function editableBoxQty(row: OrderTableRow) {
+    if (!isEditing(row) || !editingOrder) return Number(row.boxQty ?? 0).toLocaleString('zh-CN')
+    return (
+      <input
+        className="table-input table-input--number"
+        aria-label="编辑订单箱数"
+        type="number"
+        min="1"
+        max="2147483647"
+        step="1"
+        value={editingOrder.form.boxQty}
+        onChange={(event) => updateEditForm({ boxQty: event.target.value })}
       />
     )
   }
@@ -501,7 +549,14 @@ export function OutboundRegistrationPage({
                 />
               </div>
               <Field label="订单出货日期" required type="date" value={editingOrder.form.outboundDate} onChange={(outboundDate) => updateEditForm({ outboundDate })} />
-              <Field label="订单吨数" required type="number" value={editingOrder.form.qtyTon} onChange={(qtyTon) => updateEditForm({ qtyTon })} />
+              <label className="field">
+                <span>订单吨数</span>
+                <input required aria-label="订单吨数" type="number" min="0.001" max="999999999.999" step="0.001" value={editingOrder.form.qtyTon} onChange={(event) => updateEditForm({ qtyTon: event.target.value, boxQty: '' })} />
+              </label>
+              <label className="field">
+                <span>订单箱数</span>
+                <input aria-label="订单箱数" type="number" min="1" max="2147483647" step="1" value={editingOrder.form.boxQty} onChange={(event) => updateEditForm({ boxQty: event.target.value })} />
+              </label>
               <Field label="订单备注" value={editingOrder.form.remark} onChange={(remark) => updateEditForm({ remark })} />
               <FormActions>
                 <Button disabled={!canSaveEdit || busy} icon={<Save size={15} />} type="submit" variant="primary">保存订单</Button>
@@ -510,6 +565,7 @@ export function OutboundRegistrationPage({
             </FormGrid>
           ) : null}
         </Modal>
+        {historyTarget ? <OperationHistoryDialog target={historyTarget} onClose={() => setHistoryTarget(null)} /> : null}
         {confirmDialog}
         <SummaryStrip
           label="订单录入概览"
@@ -613,7 +669,7 @@ export function OutboundRegistrationPage({
               { key: 'warehouse', title: '港口大仓', render: (row) => editableWarehouse(row as unknown as OrderTableRow) },
               { key: 'product', title: 'SKU', render: (row) => editableProduct(row as unknown as OrderTableRow) },
               { key: 'qty', title: '订单吨数', render: (row) => editableQty(row as unknown as OrderTableRow) },
-              { key: 'boxes', title: '箱数', render: (row) => Number(row.boxQty ?? 0).toLocaleString('zh-CN') },
+              { key: 'boxes', title: '箱数', render: (row) => editableBoxQty(row as unknown as OrderTableRow) },
               { key: 'remark', title: '备注', render: (row) => editableRemark(row as unknown as OrderTableRow) },
               {
                 key: 'status',
@@ -640,6 +696,17 @@ export function OutboundRegistrationPage({
                   }
                   return (
                     <RowActions>
+                      <PermissionGate allowed={canReadOperationHistory}>
+                        <IconButton
+                          icon={<History size={14} />}
+                          label="查看订单历史"
+                          onClick={() => setHistoryTarget({
+                            objectType: 'customer_order',
+                            objectId: order.id,
+                            title: '客户订单操作历史',
+                          })}
+                        />
+                      </PermissionGate>
                       <IconButton icon={<Edit3 size={14} />} label="编辑订单" onClick={() => startEdit(order)} />
                       <IconButton disabled={busy} icon={<Trash2 size={14} />} label="删除订单" onClick={() => void deleteOrder(order.id)} />
                     </RowActions>

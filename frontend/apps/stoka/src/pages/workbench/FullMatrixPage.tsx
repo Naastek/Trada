@@ -6,7 +6,7 @@ import type { AppData } from '../../types'
 import { DrillDrawer } from '../../components/DrillDrawer'
 import { Button, ChoiceSelectField, DataSyncStatus, DataTable, Field, FormulaValue, MatrixTable, Page, PageActions, Panel, Section, SegmentedControl, Stack } from '../../components/Primitives'
 import { useFloatingLayerPosition } from '../../components/floatingLayer'
-import { EmptyState, ErrorState, Skeleton } from '../../components/states'
+import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
 import { useApi } from '../../hooks/useApi'
 import { DEFAULT_PLAN_MODEL, PLAN_MODEL_LABELS, type PlanModel } from '../../planModel'
@@ -793,7 +793,7 @@ export function FullMatrixPage({
           </Panel>
         </div>
 
-        {initialMatrixLoading ? <Skeleton label="全盘透视加载中" /> : null}
+        {initialMatrixLoading ? <LoadingState message="全盘透视加载中" /> : null}
         {error ? <ErrorState message={error} /> : null}
         {!loading && !error && !hasRows ? <EmptyState title="暂无可透视组合" /> : null}
 
@@ -992,7 +992,7 @@ export function FullMatrixPage({
                 <strong className="full-matrix-drawer-summary__runway">{runwayText(selected.cell.runwayDays)}</strong>
               </span>
             </div>
-            {detailLoading ? <Skeleton label="单元格明细加载中" /> : null}
+            {detailLoading ? <LoadingState message="单元格明细加载中" /> : null}
             {detailError ? <ErrorState message={detailError} /> : null}
             {detail ? (
               <Section className="full-matrix-source-stack" title="本期增减来源">

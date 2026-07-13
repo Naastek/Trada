@@ -1,9 +1,9 @@
-import { Router } from 'express'
+import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletion.js'
 import { getCustomerScope, requireAuth, requirePermission } from '../auth/permissions.js'
 import { getWarehouseInventoryHistory, getWarehouseInventoryOverview } from './warehouseInventoryService.js'
 
 export function createWarehouseInventoryRoutes() {
-  const router = Router()
+  const router = createMutationAwareRouter()
   const readWorkbench = requirePermission('workbench.full_matrix.read')
 
   router.get('/warehouse-inventory/overview', requireAuth, readWorkbench, async (request, response, next) => {

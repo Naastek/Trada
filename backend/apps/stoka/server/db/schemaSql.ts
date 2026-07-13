@@ -416,6 +416,20 @@ CREATE TABLE IF NOT EXISTS restore_jobs (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
+CREATE TABLE IF NOT EXISTS platform_session_reauth_blocks (
+  session_fingerprint text PRIMARY KEY,
+  platform_account_id text NOT NULL,
+  stoka_user_id text NOT NULL REFERENCES users(id),
+  restore_job_id text NOT NULL REFERENCES restore_jobs(id),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_platform_session_reauth_blocks_account
+  ON platform_session_reauth_blocks (platform_account_id, created_at);
+
+CREATE INDEX IF NOT EXISTS idx_platform_session_reauth_blocks_user
+  ON platform_session_reauth_blocks (stoka_user_id, created_at);
+
 CREATE INDEX IF NOT EXISTS idx_calculation_runs_created_at_desc
   ON calculation_runs (created_at DESC, id DESC);
 

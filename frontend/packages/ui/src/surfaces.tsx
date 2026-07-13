@@ -1,6 +1,7 @@
-import { useId, useState } from 'react'
-import type { ReactNode } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import type { HTMLAttributes, KeyboardEvent as ReactKeyboardEvent, ReactNode, RefObject } from 'react'
 import { ChevronDown, ChevronRight, Info, X } from 'lucide-react'
+import { Button, type ButtonVariant } from './controls'
 import { MotionSurface } from './motion'
 
 function classNames(values: Array<string | false | null | undefined>) {
@@ -196,6 +197,119 @@ function PanelTitleHelp({ titleHint }: { titleHint?: string }) {
   )
 }
 
+const MODAL_FOCUSABLE_SELECTOR = [
+  'a[href]',
+  'button:not([disabled])',
+  'input:not([disabled])',
+  'select:not([disabled])',
+  'textarea:not([disabled])',
+  '[tabindex]:not([tabindex="-1"])',
+].join(',')
+
+function modalFocusableElements(dialog: HTMLElement) {
+  return Array.from(dialog.querySelectorAll<HTMLElement>(MODAL_FOCUSABLE_SELECTOR)).filter(
+    (element) => element.tabIndex >= 0 && !element.hidden && element.getAttribute('aria-hidden') !== 'true',
+  )
+}
+
+export function useDialogFocusLifecycle<T extends HTMLElement>({
+  open,
+  onClose,
+  closeOnEscape = true,
+  initialFocusRef,
+}: {
+  open: boolean
+  onClose: () => void
+  closeOnEscape?: boolean
+  initialFocusRef?: RefObject<HTMLElement | null>
+}) {
+  const containerRef = useRef<T>(null)
+  const openerRef = useRef<HTMLElement | null>(null)
+
+  useEffect(() => {
+    if (!open) return undefined
+
+    openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const container = containerRef.current
+    const dialog = container?.matches('[role="dialog"]')
+      ? container
+      : container?.querySelector<HTMLElement>('[role="dialog"]')
+    const requestedInitialFocus = initialFocusRef?.current
+      ?? dialog?.querySelector<HTMLElement>('[data-modal-initial-focus="true"]:not([disabled])')
+    const firstFocusable = dialog ? modalFocusableElements(dialog)[0] : null
+
+    ;(requestedInitialFocus ?? firstFocusable ?? dialog)?.focus()
+
+    return () => {
+      const opener = openerRef.current
+      openerRef.current = null
+      if (opener?.isConnected) {
+        opener.focus()
+      }
+    }
+  }, [initialFocusRef, open])
+
+  const handleDialogKeyDown = useCallback((event: ReactKeyboardEvent<HTMLElement>) => {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      if (closeOnEscape) {
+        onClose()
+      }
+      return
+    }
+
+    if (event.key !== 'Tab') return
+
+    event.stopPropagation()
+
+    const dialog = event.currentTarget
+    const focusable = modalFocusableElements(dialog)
+    if (focusable.length === 0) {
+      event.preventDefault()
+      dialog.focus()
+      return
+    }
+
+    const first = focusable[0]
+    const last = focusable[focusable.length - 1]
+    const active = document.activeElement
+    const activeIndex = focusable.indexOf(active as HTMLElement)
+
+    if (focusable.length === 1 || activeIndex === -1) {
+      event.preventDefault()
+      ;(event.shiftKey ? last : first).focus()
+      return
+    }
+
+    if (event.shiftKey && active === first) {
+      event.preventDefault()
+      last.focus()
+    } else if (!event.shiftKey && active === last) {
+      event.preventDefault()
+      first.focus()
+    }
+  }, [closeOnEscape, onClose])
+
+  return { containerRef, handleDialogKeyDown }
+}
+
+export interface ModalProps {
+  title: string
+  open: boolean
+  onClose: () => void
+  children: ReactNode
+  className?: string
+  hideCloseButton?: boolean
+  closeOnEscape?: boolean
+  titleIcon?: ReactNode
+  initialFocusRef?: RefObject<HTMLElement | null>
+  backdropClassName?: string
+  backdropProps?: Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'className' | 'role'> & {
+    [attribute: `data-${string}`]: string | number | boolean | undefined
+  }
+}
+
 export function Modal({
   title,
   open,
@@ -203,25 +317,35 @@ export function Modal({
   children,
   className,
   hideCloseButton = false,
+  closeOnEscape = !hideCloseButton,
   titleIcon,
-}: {
-  title: string
-  open: boolean
-  onClose: () => void
-  children: ReactNode
-  className?: string
-  hideCloseButton?: boolean
-  titleIcon?: ReactNode
-}) {
+  initialFocusRef,
+  backdropClassName,
+  backdropProps,
+}: ModalProps) {
+  const { containerRef: backdropRef, handleDialogKeyDown } = useDialogFocusLifecycle<HTMLDivElement>({
+    open,
+    onClose,
+    closeOnEscape,
+    initialFocusRef,
+  })
+
   if (!open) return null
   return (
-    <div className="modal-backdrop" role="presentation">
+    <div
+      {...backdropProps}
+      className={classNames(['modal-backdrop', backdropClassName])}
+      ref={backdropRef}
+      role="presentation"
+    >
       <MotionSurface
         as="section"
         className={classNames(['modal-panel', className])}
         role="dialog"
         aria-modal="true"
         aria-label={title}
+        onKeyDown={handleDialogKeyDown}
+        tabIndex={-1}
         variant="dialog"
       >
         <div className="modal-heading">
@@ -239,6 +363,114 @@ export function Modal({
       </MotionSurface>
     </div>
   )
+}
+
+export interface ConfirmDialogOptions {
+  title: string
+  message: ReactNode
+  impact?: string[]
+  requiredText?: string
+  confirmLabel?: string
+  cancelLabel?: string
+  confirmVariant?: ButtonVariant
+}
+
+export function ConfirmDialog({
+  open,
+  title,
+  message,
+  impact,
+  requiredText,
+  confirmLabel = '确认',
+  cancelLabel = '取消',
+  confirmVariant = 'danger',
+  onConfirm,
+  onCancel,
+}: ConfirmDialogOptions & {
+  open: boolean
+  onConfirm: () => void
+  onCancel: () => void
+}) {
+  const [confirmationText, setConfirmationText] = useState('')
+
+  useEffect(() => {
+    if (open) setConfirmationText('')
+  }, [open])
+
+  const canConfirm = !requiredText || confirmationText === requiredText
+
+  return (
+    <Modal className="confirm-dialog" open={open} title={title} onClose={onCancel}>
+      <p className="confirm-dialog__message">{message}</p>
+      {impact?.length ? (
+        <ul className="confirm-dialog__impact">
+          {impact.map((item, index) => <li key={`${index}-${item}`}>{item}</li>)}
+        </ul>
+      ) : null}
+      {requiredText ? (
+        <label className="field confirm-dialog__field">
+          <span>输入“{requiredText}”后确认</span>
+          <input
+            data-modal-initial-focus="true"
+            value={confirmationText}
+            onChange={(event) => setConfirmationText(event.currentTarget.value)}
+          />
+        </label>
+      ) : null}
+      <ModalActions align="end">
+        <Button
+          data-modal-initial-focus={requiredText ? undefined : 'true'}
+          disabled={!canConfirm}
+          variant={confirmVariant}
+          onClick={onConfirm}
+        >
+          {confirmLabel}
+        </Button>
+        <Button onClick={onCancel}>{cancelLabel}</Button>
+      </ModalActions>
+    </Modal>
+  )
+}
+
+export function useConfirmDialog() {
+  const [dialog, setDialog] = useState<{
+    options: ConfirmDialogOptions
+    requestId: number
+  } | null>(null)
+  const requestIdRef = useRef(0)
+  const resolverRef = useRef<((confirmed: boolean) => void) | null>(null)
+
+  const finish = useCallback((confirmed: boolean) => {
+    resolverRef.current?.(confirmed)
+    resolverRef.current = null
+    setDialog(null)
+  }, [])
+
+  const confirm = useCallback((options: ConfirmDialogOptions) => {
+    resolverRef.current?.(false)
+    return new Promise<boolean>((resolve) => {
+      resolverRef.current = resolve
+      requestIdRef.current += 1
+      setDialog({ options, requestId: requestIdRef.current })
+    })
+  }, [])
+
+  useEffect(() => () => {
+    resolverRef.current?.(false)
+    resolverRef.current = null
+  }, [])
+
+  const confirmDialog = dialog ? (
+    <ConfirmDialog
+      {...dialog.options}
+      key={dialog.requestId}
+      open
+      onCancel={() => finish(false)}
+      onConfirm={() => finish(true)}
+    />
+  ) : null
+
+  return { confirm, confirmDialog }
 }
 
 export function ModalActions({

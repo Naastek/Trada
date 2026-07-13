@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, readFileSync, statSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+
+import { writeBackupIntegrityManifest, writeVerifiedStokaPostgresBackup } from './backup-integrity.mjs'
 
 const APPLY_CONFIRMATION = '完全删除'
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
@@ -303,6 +305,39 @@ export function purgeSealSqlite({ sqlitePath, authUserId, apply = false }) {
   }
 }
 
+export function purgeFapiaoRuleSqlite({ sqlitePath, authUserId, apply = false }) {
+  const normalized = normalizeAuthUserId(authUserId)
+  const pseudonym = pseudonymizedAuthUserId(normalized)
+  const db = openSqlite(sqlitePath)
+
+  try {
+    const summary = {
+      auditLogs: scalar(
+        db,
+        `select count(*) as value
+         from fapiaorule_audit_logs
+         where actor_auth_user_id = ?`,
+        [normalized],
+      ),
+    }
+
+    if (!apply) return summary
+
+    runTransaction(db, () => {
+      db.prepare(
+        `update fapiaorule_audit_logs
+         set actor_auth_user_id = ?,
+             actor_display_name = '已删除账号'
+         where actor_auth_user_id = ?`,
+      ).run(pseudonym, normalized)
+    })
+
+    return summary
+  } finally {
+    db.close()
+  }
+}
+
 export function buildStokaSummarySql(authUserId) {
   const authExpr = stokaAuthSqlExpression(authUserId)
   return `
@@ -326,6 +361,7 @@ union all select 'operation_logs_user_id', count(*)::bigint from operation_logs 
 union all select 'operation_logs_json', count(*)::bigint from operation_logs where old_value::text like '%' || ${authExpr} || '%' or new_value::text like '%' || ${authExpr} || '%' or coalesce(reason, '') like '%' || ${authExpr} || '%'
 union all select 'backup_files_created_by', count(*)::bigint from backup_files where created_by in (select id from target)
 union all select 'restore_jobs_requested_by', count(*)::bigint from restore_jobs where requested_by in (select id from target)
+union all select 'platform_session_reauth_blocks', count(*)::bigint from platform_session_reauth_blocks where stoka_user_id in (select id from target)
 order by 1;
 `
 }
@@ -438,6 +474,14 @@ updated as (
   returning 1
 )
 select 'restore_jobs_requested_by', count(*)::bigint from updated;
+
+with target as (select id from users where auth_user_id = current_setting('trada.auth_user_id')),
+deleted as (
+  delete from platform_session_reauth_blocks
+  where stoka_user_id in (select id from target)
+  returning 1
+)
+select 'platform_session_reauth_blocks', count(*)::bigint from deleted;
 
 do $purge_user_refs$
 declare
@@ -587,19 +631,51 @@ function runStokaPsql({ sql, authUserId, composeDir, envFile, dbUser, dbName, us
   return parseKeyValueRows(result.stdout)
 }
 
-export function backupSqliteDatabase(sqlitePath, backupPath) {
+export function backupSqliteDatabase(sqlitePath, backupPath, identity = undefined) {
   const db = openSqlite(sqlitePath)
   try {
     db.exec(`vacuum into ${sqliteLiteral(backupPath)}`)
   } finally {
     db.close()
   }
+  chmodSync(backupPath, 0o600)
+
+  const backup = new DatabaseSync(backupPath, { readOnly: true })
+  let quickCheck
+  try {
+    const result = backup.prepare('pragma quick_check').get()
+    quickCheck = String(Object.values(result ?? {})[0] ?? '')
+    if (identity) {
+      const table = backup
+        .prepare("select name from sqlite_master where type = 'table' and name = ?")
+        .get(identity.requiredTable)
+      if (table?.name !== identity.requiredTable) {
+        throw new Error(
+          `SQLite backup schema identity failed for ${identity.databaseIdentity}: expected ${identity.requiredTable}`,
+        )
+      }
+    }
+  } finally {
+    backup.close()
+  }
+
+  const sizeBytes = statSync(backupPath).size
+  if (sizeBytes <= 0 || quickCheck !== 'ok') {
+    throw new Error(`SQLite backup verification failed for ${backupPath}`)
+  }
+
+  return {
+    path: backupPath,
+    sizeBytes,
+    sha256: createHash('sha256').update(readFileSync(backupPath)).digest('hex'),
+    quickCheck,
+  }
 }
 
-function parseArgs(argv) {
+export function parseArgs(argv) {
   const [mode, ...rest] = argv
   if (!['dry-run', 'apply'].includes(mode)) {
-    throw new Error('Usage: node scripts/ops/delete-auth-user.mjs <dry-run|apply> --auth-user-id <auth-user-id> [--platform-sqlite path] [--formdesk-sqlite path] [--seal-sqlite path]')
+    throw new Error('Usage: node scripts/ops/delete-auth-user.mjs <dry-run|apply> --auth-user-id <auth-user-id> [--platform-sqlite path] [--formdesk-sqlite path] [--seal-sqlite path] [--fapiaorule-sqlite path]')
   }
 
   const options = {
@@ -616,6 +692,10 @@ function parseArgs(argv) {
     sealSqlite: defaultSqlitePath(
       'SEAL_SQLITE_PATH',
       'backend/apps/seal/data/seal.sqlite',
+    ),
+    fapiaoruleSqlite: defaultSqlitePath(
+      'FAPIAORULE_SQLITE_PATH',
+      'backend/apps/fapiaorule/data/fapiaorule.sqlite',
     ),
     backupDir: process.env.TRADA_BACKUP_DIR || path.join(repoRoot, '.codex-local/backups', `auth-user-delete-${nowStamp()}`),
     stokaMode: 'docker',
@@ -639,6 +719,7 @@ function parseArgs(argv) {
     else if (arg === '--platform-sqlite') options.platformSqlite = next()
     else if (arg === '--formdesk-sqlite') options.formdeskSqlite = next()
     else if (arg === '--seal-sqlite') options.sealSqlite = next()
+    else if (arg === '--fapiaorule-sqlite') options.fapiaoruleSqlite = next()
     else if (arg === '--backup-dir') options.backupDir = next()
     else if (arg === '--skip-stoka') options.stokaMode = 'none'
     else if (arg === '--stoka-compose-dir') options.stokaComposeDir = next()
@@ -658,20 +739,62 @@ function parseArgs(argv) {
   return options
 }
 
-function backupBeforeApply(options) {
-  mkdirSync(options.backupDir, { recursive: true })
+export function backupBeforeApply(options) {
+  mkdirSync(options.backupDir, { recursive: true, mode: 0o700 })
+  chmodSync(options.backupDir, 0o700)
   const stamp = nowStamp()
-  const backups = {
+  const paths = {
     platform: path.join(options.backupDir, `passauth-${stamp}.sqlite`),
     formdesk: path.join(options.backupDir, `formdesk-${stamp}.sqlite`),
     seal: path.join(options.backupDir, `seal-${stamp}.sqlite`),
+    fapiaorule: path.join(options.backupDir, `fapiaorule-${stamp}.sqlite`),
     stoka: options.stokaMode === 'docker' ? path.join(options.backupDir, `stoka-${stamp}.sql`) : null,
   }
 
-  backupSqliteDatabase(options.platformSqlite, backups.platform)
-  backupSqliteDatabase(options.formdeskSqlite, backups.formdesk)
-  backupSqliteDatabase(options.sealSqlite, backups.seal)
-  if (backups.stoka) {
+  const artifacts = {
+    platform: {
+      ...backupSqliteDatabase(options.platformSqlite, paths.platform, {
+        databaseIdentity: 'passauth',
+        requiredTable: 'shared_accounts',
+      }),
+      databaseIdentity: 'passauth',
+      format: 'sqlite3',
+      schemaIdentity: 'shared_accounts',
+      source: 'passauth-sqlite',
+    },
+    formdesk: {
+      ...backupSqliteDatabase(options.formdeskSqlite, paths.formdesk, {
+        databaseIdentity: 'formdesk',
+        requiredTable: 'users',
+      }),
+      databaseIdentity: 'formdesk',
+      format: 'sqlite3',
+      schemaIdentity: 'users',
+      source: 'formdesk-sqlite',
+    },
+    seal: {
+      ...backupSqliteDatabase(options.sealSqlite, paths.seal, {
+        databaseIdentity: 'seal',
+        requiredTable: 'seal_profiles',
+      }),
+      databaseIdentity: 'seal',
+      format: 'sqlite3',
+      schemaIdentity: 'seal_profiles',
+      source: 'seal-sqlite',
+    },
+    fapiaorule: {
+      ...backupSqliteDatabase(options.fapiaoruleSqlite, paths.fapiaorule, {
+        databaseIdentity: 'fapiaorule',
+        requiredTable: 'fapiaorule_audit_logs',
+      }),
+      databaseIdentity: 'fapiaorule',
+      format: 'sqlite3',
+      schemaIdentity: 'fapiaorule_audit_logs',
+      source: 'fapiaorule-sqlite',
+    },
+    stoka: null,
+  }
+  if (paths.stoka) {
     const dockerArgs = [
       'docker',
       'compose',
@@ -696,10 +819,20 @@ function backupBeforeApply(options) {
     if (result.status !== 0) {
       throw new Error(`Stoka pg_dump failed:\n${result.stderr}`)
     }
-    writeFileSync(backups.stoka, result.stdout)
+    artifacts.stoka = writeVerifiedStokaPostgresBackup(result.stdout, paths.stoka)
   }
 
-  return backups
+  for (const artifact of Object.values(artifacts)) {
+    if (artifact?.path) chmodSync(artifact.path, 0o600)
+  }
+
+  const manifest = writeBackupIntegrityManifest({
+    artifacts: Object.fromEntries(Object.entries(artifacts).filter(([, artifact]) => artifact !== null)),
+    directory: options.backupDir,
+    operation: 'delete-auth-user',
+  })
+  chmodSync(manifest.manifestPath, 0o600)
+  return { artifacts, manifestPath: manifest.manifestPath }
 }
 
 function runCli(options) {
@@ -720,6 +853,11 @@ function runCli(options) {
     }),
     seal: purgeSealSqlite({
       sqlitePath: options.sealSqlite,
+      authUserId: options.authUserId,
+      apply,
+    }),
+    fapiaorule: purgeFapiaoRuleSqlite({
+      sqlitePath: options.fapiaoruleSqlite,
       authUserId: options.authUserId,
       apply,
     }),

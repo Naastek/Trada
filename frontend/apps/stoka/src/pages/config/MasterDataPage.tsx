@@ -21,7 +21,8 @@ import {
   TextAction,
 } from '../../components/Primitives'
 import { Badge, SupplyBadge } from '../../components/Badge'
-import { useConfirmDialog } from '../../hooks/useConfirmDialog'
+import { useConfirmDialog } from '@trada/ui/surfaces'
+import { parseNumeric12Scale3Text, parseOptionalPositiveInt32Text } from '../../businessInputValidation'
 export function MasterDataPage({
   data,
   reload,
@@ -123,11 +124,24 @@ export function MasterDataPage({
     setMessage('')
     try {
       if (!product.productName.trim()) throw new Error('请填写产品名称')
-      if (!product.boxWeightKg || n(product.boxWeightKg) <= 0) throw new Error('请填写有效的单箱重量')
+      const boxWeight = parseNumeric12Scale3Text(product.boxWeightKg, '单箱重量', false)
+      if (!boxWeight.ok) throw new Error(boxWeight.message)
+      const shelfLife = parseOptionalPositiveInt32Text(product.shelfLifeDays, '保质期天数')
+      if (!shelfLife.ok) throw new Error(shelfLife.message)
+      const minProduction = product.minProductionQty
+        ? parseNumeric12Scale3Text(product.minProductionQty, '最小生产量', true)
+        : { ok: true as const, value: null }
+      if (!minProduction.ok) throw new Error(minProduction.message)
+      const payload = {
+        ...product,
+        boxWeightKg: boxWeight.value,
+        shelfLifeDays: shelfLife.value,
+        minProductionQty: minProduction.value,
+      }
       if (editingProductId) {
-        await patchJson(`/api/products/${editingProductId}`, product)
+        await patchJson(`/api/products/${editingProductId}`, payload)
       } else {
-        await postJson('/api/products', product)
+        await postJson('/api/products', payload)
       }
       await reload()
       setShowProductModal(false)
@@ -211,8 +225,14 @@ export function MasterDataPage({
               <Field label="产品名称" required value={product.productName} onChange={(productName) => setProduct({ ...product, productName })} />
               <Field label="产品系列" value={product.productFamily} onChange={(productFamily) => setProduct({ ...product, productFamily })} />
               <Field label="规格" value={product.specification} onChange={(specification) => setProduct({ ...product, specification })} placeholder="16kg/箱" />
-              <Field label="单箱重量 kg" required type="number" value={product.boxWeightKg} onChange={(boxWeightKg) => setProduct({ ...product, boxWeightKg })} />
-              <Field label="保质期天数" type="number" value={product.shelfLifeDays} onChange={(shelfLifeDays) => setProduct({ ...product, shelfLifeDays })} />
+              <label className="field">
+                <span>单箱重量 kg</span>
+                <input required aria-label="单箱重量 kg" type="number" min="0.001" max="999999999.999" step="0.001" value={product.boxWeightKg} onChange={(event) => setProduct({ ...product, boxWeightKg: event.target.value })} />
+              </label>
+              <label className="field">
+                <span>保质期天数</span>
+                <input aria-label="保质期天数" type="number" min="1" max="2147483647" step="1" value={product.shelfLifeDays} onChange={(event) => setProduct({ ...product, shelfLifeDays: event.target.value })} />
+              </label>
               <SelectField label="供应情况" value={product.status} onChange={(status) => setProduct({ ...product, status })} options={productSupplyStatusOptions} />
               <FormSummary>系统换算：<strong>{n(product.boxWeightKg) > 0 ? boxRate(1000 / n(product.boxWeightKg)) : '-'}</strong> 箱/吨</FormSummary>
               <FormActions>
@@ -256,11 +276,11 @@ export function MasterDataPage({
               <input className="table-input" value={product.specification} onChange={(event) => setProduct({ ...product, specification: event.target.value })} />
             ) : String(row.specification) },
             { key: 'weight', title: '单箱重量 kg', render: (row) => editingProductId === row.id ? (
-              <input className="table-input table-input--number" required type="number" value={product.boxWeightKg} onChange={(event) => setProduct({ ...product, boxWeightKg: event.target.value })} />
+              <input className="table-input table-input--number" required type="number" min="0.001" max="999999999.999" step="0.001" value={product.boxWeightKg} onChange={(event) => setProduct({ ...product, boxWeightKg: event.target.value })} />
             ) : kg(row.box_weight_kg) },
-            { key: 'rate', title: '箱/吨', render: (row) => editingProductId === row.id ? (n(product.boxWeightKg) > 0 ? boxRate(1000 / n(product.boxWeightKg)) : '-') : boxRate(row.box_conversion_rate) },
+            { key: 'rate', title: '箱/吨', render: (row) => editingProductId === row.id ? (n(product.boxWeightKg) > 0 ? boxRate(1000 / n(product.boxWeightKg)) : '-') : (n(row.box_weight_kg) > 0 ? boxRate(1000 / n(row.box_weight_kg)) : '-') },
             { key: 'shelf', title: '保质期', render: (row) => editingProductId === row.id ? (
-              <input className="table-input table-input--number" type="number" value={product.shelfLifeDays} onChange={(event) => setProduct({ ...product, shelfLifeDays: event.target.value })} />
+              <input className="table-input table-input--number" type="number" min="1" max="2147483647" step="1" value={product.shelfLifeDays} onChange={(event) => setProduct({ ...product, shelfLifeDays: event.target.value })} />
             ) : row.shelf_life_days ? `${row.shelf_life_days} 天` : '-' },
             { key: 'status', title: '供应情况', render: (row) => editingProductId === row.id ? (
               <ChoiceSelectControl

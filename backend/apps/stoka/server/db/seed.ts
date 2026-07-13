@@ -9,7 +9,6 @@ import type { Queryable } from '../shared/types.js'
 type SeedOptions = {
   adminPassword?: string
   compatibleUserPasswords?: Record<string, string>
-  nodeEnv?: string
   platformAuthMode?: PlatformAuthMode
 }
 
@@ -105,10 +104,6 @@ const defaultParameters = [
   ['demand_consumption_lookback_days', 30, '消耗速率回看天数', 'inventory'],
 ] as const
 
-function createInitialPassword(username: string): string {
-  return `hwsc${username}123321@#`
-}
-
 function parseCompatibleUserPasswords(raw: string | undefined): Record<string, string> {
   if (!raw) return {}
   let parsed: unknown
@@ -131,14 +126,13 @@ function parseCompatibleUserPasswords(raw: string | undefined): Record<string, s
 }
 
 async function ensureManagedStokaUsers(pool: Queryable, options: SeedOptions): Promise<void> {
-  const nodeEnv = options.nodeEnv ?? env.NODE_ENV
   const configuredPasswords =
     options.compatibleUserPasswords ?? parseCompatibleUserPasswords(env.COMPAT_USER_PASSWORDS_JSON)
 
   for (const user of managedStokaUsers) {
     const existingUser = await pool.query('select 1 from users where username = $1', [user[1]])
     if (existingUser.rowCount && existingUser.rowCount > 0) continue
-    const password = configuredPasswords[user[1]] ?? (nodeEnv === 'production' ? undefined : createInitialPassword(user[1]))
+    const password = configuredPasswords[user[1]]
     if (!password) continue
     const passwordHash = await hashPassword(password)
     await pool.query(
@@ -149,21 +143,11 @@ async function ensureManagedStokaUsers(pool: Queryable, options: SeedOptions): P
   }
 }
 
-async function alignManagedStokaUserRolesOnce(pool: Queryable): Promise<void> {
+async function markManagedStokaUserRolesMigrationComplete(pool: Queryable): Promise<void> {
   const migrationName = '2026-06-09-managed-stoka-user-roles'
   if (await hasSeedDataMigration(pool, migrationName)) return
-
-  for (const [, username, displayName, role] of managedStokaUsers) {
-    await pool.query(
-      `update users
-       set role = $2,
-           display_name = case when display_name = '' then $3 else display_name end,
-           updated_at = now()
-       where username = $1`,
-      [username, role, displayName],
-    )
-  }
-
+  // Existing profiles are operator-managed data. New accounts already receive
+  // the defaults above, so a rerunnable seed must only retire the old aligner.
   await markSeedDataMigration(pool, migrationName)
 }
 
@@ -243,7 +227,6 @@ async function seedWarehouses(pool: Queryable): Promise<void> {
 }
 
 async function seedParameters(pool: Queryable): Promise<void> {
-  await pool.query("delete from parameters where key in ('planning_horizon_days', 'safety_stock_days', 'shipment_delay_alert_days')")
   for (const parameter of defaultParameters) {
     // Seed only inserts defaults for missing keys and refreshes the cosmetic
     // label/category metadata. value_json must never be overwritten here: the
@@ -292,16 +275,14 @@ async function seedDefaultSplitTemplates(pool: Queryable): Promise<void> {
 
 export async function seedDatabase(pool: Queryable = createPool(), options: SeedOptions = {}): Promise<void> {
   await applySchema(pool)
-  const nodeEnv = options.nodeEnv ?? env.NODE_ENV
   const platformAuthMode = parsePlatformAuthMode(options.platformAuthMode ?? env.PLATFORM_AUTH_MODE)
   const shouldSeedLegacyAdmin = platformAuthMode !== 'required'
   await ensureSeedDataMigrationsTable(pool)
   const existingAdmin = await pool.query("select 1 from users where username = 'admin'")
   if (shouldSeedLegacyAdmin && existingAdmin.rowCount === 0) {
-    const initialPassword =
-      options.adminPassword ?? env.INITIAL_ADMIN_PASSWORD ?? (nodeEnv === 'production' ? undefined : 'Admin123!')
+    const initialPassword = options.adminPassword ?? env.INITIAL_ADMIN_PASSWORD
     if (!initialPassword) {
-      throw new Error('INITIAL_ADMIN_PASSWORD is required for first production seed')
+      throw new Error('INITIAL_ADMIN_PASSWORD is required for first bridge-mode seed')
     }
     const passwordHash = await hashPassword(initialPassword)
     await pool.query(
@@ -311,7 +292,7 @@ export async function seedDatabase(pool: Queryable = createPool(), options: Seed
     )
   }
   await ensureManagedStokaUsers(pool, options)
-  await alignManagedStokaUserRolesOnce(pool)
+  await markManagedStokaUserRolesMigrationComplete(pool)
   await seedProducts(pool)
   await seedCustomers(pool)
   await seedWarehouses(pool)

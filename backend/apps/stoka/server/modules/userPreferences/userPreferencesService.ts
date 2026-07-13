@@ -1,6 +1,7 @@
 import { badRequest, forbidden, notFound, unauthorized } from '../../shared/errors.js'
 import { createId } from '../../shared/ids.js'
-import type { CurrentUser, Queryable, TransactionCapable } from '../../shared/types.js'
+import { isTransactionCapablePool } from '../../shared/transactions.js'
+import type { CurrentUser, Queryable } from '../../shared/types.js'
 import { assertCanAccessCustomer, getEffectivePermissionKeys } from '../auth/permissions.js'
 import { PLAN_MODELS, parsePlanModel, type PlanModel } from '../customerPlan/customerPlanService.js'
 import { logOperation } from '../operationLog/operationLogService.js'
@@ -17,12 +18,8 @@ type UserPreferenceRow = {
 
 type DefaultManagedCustomerRow = PreferenceCustomerRow
 
-function canConnect(pool: Queryable): pool is Queryable & TransactionCapable {
-  return typeof (pool as Partial<TransactionCapable>).connect === 'function'
-}
-
 async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => Promise<T>) {
-  if (!canConnect(pool)) return work(pool)
+  if (!isTransactionCapablePool(pool)) return work(pool)
   const client = await pool.connect()
   try {
     await client.query('begin')

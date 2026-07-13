@@ -616,3 +616,24 @@ export const restoreJobs = pgTable('restore_jobs', {
   message: text('message'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
+
+export const platformSessionReauthBlocks = pgTable(
+  'platform_session_reauth_blocks',
+  {
+    sessionFingerprint: text('session_fingerprint').primaryKey(),
+    platformAccountId: text('platform_account_id').notNull(),
+    stokaUserId: text('stoka_user_id')
+      .notNull()
+      .references(() => users.id),
+    restoreJobId: text('restore_job_id')
+      .notNull()
+      .references(() => restoreJobs.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('idx_platform_session_reauth_blocks_account')
+      .on(table.platformAccountId, table.createdAt),
+    index('idx_platform_session_reauth_blocks_user')
+      .on(table.stokaUserId, table.createdAt),
+  ],
+)

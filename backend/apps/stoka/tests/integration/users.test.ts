@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
 import request from 'supertest'
 import { describe, it } from 'vitest'
 import { createApp } from '../../server/createApp'
@@ -9,7 +10,7 @@ describe('users', () => {
   it('retires local account lifecycle APIs for every Stoka role', async () => {
     const { app } = await createSeededTestApp()
     const admin = request.agent(app)
-    await admin.post('/api/auth/login').send({ username: 'admin', password: 'Admin123!' }).expect(200)
+    await admin.post('/api/auth/login').send({ username: 'admin', password: TEST_ONLY_PASSWORDS.admin }).expect(200)
 
     await admin.get('/api/users').expect(404, { message: '接口不存在' })
     await admin
@@ -24,7 +25,7 @@ describe('users', () => {
     await admin.delete('/api/users/USER-JESSIE').expect(404, { message: '接口不存在' })
 
     const nonAdmin = request.agent(app)
-    await nonAdmin.post('/api/auth/login').send({ username: 'jessie', password: 'hwscjessie123321@#' }).expect(200)
+    await nonAdmin.post('/api/auth/login').send({ username: 'jessie', password: TEST_ONLY_PASSWORDS.compatibleUser }).expect(200)
     await nonAdmin.get('/api/users').expect(404, { message: '接口不存在' })
   })
 

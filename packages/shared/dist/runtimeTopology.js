@@ -1,7 +1,9 @@
+export const SHARED_TOOL_KEYS = ['fapiaorule'];
 export const TRADA_LOCAL_PORTS = {
     formdesk: 8791,
     stoka: 3000,
     seal: 8792,
+    fapiaorule: 8793,
     passauth: 5176,
 };
 export const TRADA_PUBLIC_ROOT_PATH = '/trada';
@@ -12,12 +14,14 @@ export const TRADA_DEPLOY_BASE_PATHS = {
     formdesk: `${TRADA_PUBLIC_ROOT_PATH}/formdesk/`,
     stoka: `${TRADA_PUBLIC_ROOT_PATH}/stoka/`,
     seal: `${TRADA_PUBLIC_ROOT_PATH}/seal/`,
+    fapiaorule: `${TRADA_PUBLIC_ROOT_PATH}/fapiaorule/`,
     passauth: `${TRADA_PUBLIC_ROOT_PATH}/passauth/`,
 };
 export const TRADA_API_BASE_PATHS = {
     formdesk: `${TRADA_PUBLIC_ROOT_PATH}/formdesk/api`,
     stoka: `${TRADA_PUBLIC_ROOT_PATH}/stoka/api`,
     seal: `${TRADA_PUBLIC_ROOT_PATH}/seal/api`,
+    fapiaorule: `${TRADA_PUBLIC_ROOT_PATH}/fapiaorule/api`,
     passauth: `${TRADA_PUBLIC_ROOT_PATH}/passauth/api`,
 };
 export function withoutTrailingSlash(path) {

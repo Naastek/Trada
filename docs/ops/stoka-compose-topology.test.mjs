@@ -18,3 +18,24 @@ test('Stoka production web build uses the canonical lowercase API prefix', () =>
   assert.doesNotMatch(dockerfile, /\/Trada\/stoka\/api/)
   assert.doesNotMatch(compose, /\/Trada\/stoka\/api/)
 })
+
+test('Stoka application container exposes a bounded API healthcheck', () => {
+  const appService = compose.match(/^  app:\n([\s\S]*?)(?=^  [a-z][\w-]*:|^volumes:)/m)?.[0] ?? ''
+
+  assert.match(appService, /healthcheck:/)
+  assert.match(appService, /127\.0\.0\.1:\$\{STOKA_PORT:-3000\}\/api\/health/)
+  assert.match(appService, /timeout:\s+5s/)
+  assert.match(appService, /retries:\s+\d+/)
+})
+
+test('Stoka production compose requires an explicit PassAuth mode and the template selects required mode', () => {
+  assert.match(compose, /PLATFORM_AUTH_MODE:\s+\$\{PLATFORM_AUTH_MODE:\?PLATFORM_AUTH_MODE is required\}/)
+  assert.doesNotMatch(compose, /PLATFORM_AUTH_MODE:\s+\$\{PLATFORM_AUTH_MODE:-bridge\}/)
+  assert.match(envExample, /^PLATFORM_AUTH_MODE=required$/m)
+})
+
+test('required-mode Stoka does not require a retained legacy admin password', () => {
+  assert.match(compose, /INITIAL_ADMIN_PASSWORD:\s+\$\{STOKA_INITIAL_ADMIN_PASSWORD:-\}/)
+  assert.doesNotMatch(compose, /STOKA_INITIAL_ADMIN_PASSWORD:\?STOKA_INITIAL_ADMIN_PASSWORD is required/)
+  assert.match(envExample, /^STOKA_INITIAL_ADMIN_PASSWORD=$/m)
+})

@@ -3,10 +3,13 @@ import '@testing-library/jest-dom/vitest'
 
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { useState } from 'react'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TRADA_LOGIN_PATH, TRADA_PUBLIC_ROOT_PATH } from '@trada/shared/runtimeTopology'
+import { Modal, useConfirmDialog } from '@trada/ui/surfaces'
+import { AppShell } from '@trada/ui/shell'
 
 import { App } from './App'
 import { ChangeOwnPasswordPanel } from './components/ChangeOwnPasswordPanel'
@@ -22,6 +25,117 @@ const idManagerSource = readFileSync(resolve(__dirname, 'routes/IdManager.tsx'),
 const accountTableSource = readFileSync(resolve(__dirname, 'components/AccountTable.tsx'), 'utf8')
 const moduleGrantPanelSource = readFileSync(resolve(__dirname, 'components/ModuleGrantPanel.tsx'), 'utf8')
 const permissionDebugSource = readFileSync(resolve(__dirname, 'routes/PermissionDebug.tsx'), 'utf8')
+
+function cssBlock(source: string, selector: string) {
+  const start = source.indexOf(`${selector} {`)
+  if (start < 0) throw new Error(`Missing CSS selector: ${selector}`)
+  const bodyStart = source.indexOf('{', start) + 1
+  const bodyEnd = source.indexOf('}', bodyStart)
+  return source.slice(bodyStart, bodyEnd)
+}
+
+function cssDeclaration(block: string, property: string) {
+  const match = block.match(new RegExp(`${property.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*:\\s*([^;]+);`))
+  if (!match) throw new Error(`Missing CSS declaration: ${property}`)
+  return match[1].trim()
+}
+
+function relativeLuminance(hexColor: string) {
+  const match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hexColor)
+  if (!match) throw new Error(`Expected six-digit hex color, received: ${hexColor}`)
+  const channels = match.slice(1).map((hex) => Number.parseInt(hex, 16) / 255)
+  const linear = channels.map((channel) => (
+    channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+  ))
+  return linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722
+}
+
+function contrastRatio(first: string, second: string) {
+  const firstLuminance = relativeLuminance(first)
+  const secondLuminance = relativeLuminance(second)
+  const lighter = Math.max(firstLuminance, secondLuminance)
+  const darker = Math.min(firstLuminance, secondLuminance)
+  return (lighter + 0.05) / (darker + 0.05)
+}
+
+function ConfirmDialogOverlapHarness({
+  onSettled,
+}: {
+  onSettled: (request: 'first' | 'second', confirmed: boolean) => void
+}) {
+  const { confirm, confirmDialog } = useConfirmDialog()
+
+  function start(
+    request: 'first' | 'second',
+    options: { title: string; requiredText: string },
+  ) {
+    void confirm({
+      ...options,
+      message: `${request} request`,
+      confirmLabel: '执行',
+    }).then((confirmed) => onSettled(request, confirmed))
+  }
+
+  return (
+    <>
+      <button type="button" onClick={() => start('first', { title: '第一个确认', requiredText: 'FIRST' })}>
+        打开第一个确认
+      </button>
+      <button type="button" onClick={() => start('second', { title: '第二个确认', requiredText: 'SECOND' })}>
+        打开第二个确认
+      </button>
+      {confirmDialog}
+    </>
+  )
+}
+
+function NestedModalHarness({
+  onInnerClose,
+  onInnerTabBubble = () => undefined,
+  onOuterClose,
+}: {
+  onInnerClose: () => void
+  onInnerTabBubble?: () => void
+  onOuterClose: () => void
+}) {
+  return (
+    <Modal open title="外层弹窗" onClose={onOuterClose}>
+      <div onKeyDown={(event) => event.key === 'Tab' && onInnerTabBubble()}>
+        <Modal closeOnEscape={false} hideCloseButton open title="不可关闭的内层弹窗" onClose={onInnerClose}>
+          <button type="button">内层操作</button>
+          <button type="button">内层末项</button>
+        </Modal>
+      </div>
+    </Modal>
+  )
+}
+
+function SharedMobileNavigationHarness() {
+  const [menuOpen, setMenuOpen] = useState(false)
+
+  return (
+    <AppShell
+      appSwitchOptions={[]}
+      brand={{ title: '测试应用', subtitle: '移动导航' }}
+      collapsed={false}
+      footer={<span>测试用户</span>}
+      mobile={{
+        menuOpen,
+        onToggleMenu: () => setMenuOpen((current) => !current),
+        menu: (
+          <>
+            <button type="button">第一个入口</button>
+            <button type="button">第二个入口</button>
+          </>
+        ),
+      }}
+      nav={<span>桌面导航</span>}
+      onToggleCollapsed={() => undefined}
+    >
+      <button type="button">页面操作</button>
+    </AppShell>
+  )
+}
 
 const adminAccount = {
   id: 'auth-user-admin',
@@ -769,8 +883,14 @@ function getAccountRow(username: string) {
   })
 }
 
+function getAccountSettingsButton(username: string) {
+  return within(getAccountRow(username)).getByRole('button', {
+    name: new RegExp(`编辑账号设置.*${username}`, 'i'),
+  })
+}
+
 async function openAccountDetail(user: ReturnType<typeof userEvent.setup>, username: string) {
-  await user.click(getAccountRow(username))
+  await user.click(getAccountSettingsButton(username))
   return screen.findByRole('dialog', { name: new RegExp(`账号设置.*${username}`, 'i') })
 }
 
@@ -829,7 +949,7 @@ describe('PassAuth UI', () => {
     expect(within(table).getByRole('columnheader', { name: '显示名' })).toBeInTheDocument()
     expect(within(table).getByRole('columnheader', { name: '用户名' })).toBeInTheDocument()
     expect(within(table).queryByRole('columnheader', { name: '平台管理员' })).not.toBeInTheDocument()
-    expect(within(table).queryByRole('button', { name: /查看/i })).not.toBeInTheDocument()
+    expect(within(table).getByRole('columnheader', { name: '账号设置' })).toBeInTheDocument()
 
     const rows = within(table).getAllByRole('row').slice(1)
     expect(rows[0]).toHaveTextContent('admin')
@@ -846,7 +966,9 @@ describe('PassAuth UI', () => {
     expect(within(disabledRow).getAllByLabelText('未开通')).toHaveLength(2)
     expect(within(table).queryByText(/已开通|未开通/)).not.toBeInTheDocument()
 
-    await user.click(operatorRow)
+    expect(operatorRow).not.toHaveAttribute('tabindex')
+    expect(operatorRow).not.toHaveAttribute('aria-selected')
+    await user.click(getAccountSettingsButton('operator'))
     const dialog = await screen.findByRole('dialog', { name: /账号设置.*运营账号.*operator/i })
     expect(within(dialog).getByLabelText(/^显示名$/i)).toHaveValue('运营账号')
 
@@ -923,16 +1045,25 @@ describe('PassAuth UI', () => {
       expect(await screen.findByRole('heading', { name: /我的账号/i })).toBeInTheDocument()
       expect(screen.queryByRole('dialog', { name: '登录已过期' })).not.toBeInTheDocument()
 
+      await act(async () => undefined)
       act(() => {
-        vi.advanceTimersByTime(60 * 60 * 1000)
+        vi.advanceTimersByTime(60 * 60 * 1000 + 1)
       })
 
       const dialog = await screen.findByRole('dialog', { name: '登录已过期' })
       expect(dialog).toHaveTextContent('超过 1 小时没有操作，账号已自动退出')
-      expect(within(dialog).getByRole('link', { name: '重新登录' })).toHaveAttribute(
+      const reloginLink = within(dialog).getByRole('link', { name: '重新登录' })
+      expect(reloginLink).toHaveAttribute(
         'href',
         '/trada/login?next=/trada/passauth/',
       )
+      expect(document.activeElement).toBe(reloginLink)
+
+      await user.tab()
+      expect(dialog).toContainElement(document.activeElement as HTMLElement)
+
+      await user.keyboard('{Escape}')
+      expect(screen.getByRole('dialog', { name: '登录已过期' })).toBeInTheDocument()
 
       await user.click(screen.getByRole('button', { name: /权限管理/i }))
 
@@ -997,11 +1128,12 @@ describe('PassAuth UI', () => {
 
     expect(stokaOption).toBeChecked()
     expect(stokaOption).toHaveAttribute('value', '/trada/stoka/?view=inventory')
-    expect(within(destinationGroup).getAllByRole('radio')).toHaveLength(3)
+    expect(within(destinationGroup).getAllByRole('radio')).toHaveLength(4)
     expect(within(destinationGroup).queryByRole('radio', { name: /Trada 平台.*总入口/i })).not.toBeInTheDocument()
     expect(within(destinationGroup).getByRole('radio', { name: /FormDesk.*制单/i })).toBeInTheDocument()
     expect(within(destinationGroup).getByRole('radio', { name: /Stoka.*计划/i })).toBeInTheDocument()
     expect(within(destinationGroup).getByRole('radio', { name: /Seal.*用印/i })).toBeInTheDocument()
+    expect(within(destinationGroup).getByRole('radio', { name: /FapiaoRule.*发票规则/i })).toBeInTheDocument()
     expect(within(destinationGroup).queryByRole('radio', { name: /PassAuth.*账号/i })).not.toBeInTheDocument()
     expect(within(destinationGroup).queryByText(/默认优先回到登录前页面/i)).not.toBeInTheDocument()
   })
@@ -1022,7 +1154,8 @@ describe('PassAuth UI', () => {
     const destinationGroup = await screen.findByRole('radiogroup', { name: /登录后打开/i })
 
     expect(within(destinationGroup).getByRole('radio', { name: /FormDesk.*制单/i })).toBeChecked()
-    expect(within(destinationGroup).getAllByRole('radio')).toHaveLength(3)
+    expect(within(destinationGroup).getAllByRole('radio')).toHaveLength(4)
+    expect(within(destinationGroup).getByRole('radio', { name: /FapiaoRule.*发票规则/i })).toBeInTheDocument()
   })
 
   it('uses the matching software shortcut directly instead of a duplicate return option', async () => {
@@ -1458,6 +1591,38 @@ describe('PassAuth UI', () => {
     expect(saveFooter).toHaveTextContent('确认保存')
   })
 
+  it('opens account settings through unique row actions and restores the action focus', async () => {
+    const user = userEvent.setup()
+    mockFetchForAdmin()
+
+    render(<App />)
+
+    await openPermissionManagement(user)
+    const operatorRow = getAccountRow('operator')
+    const operatorSettings = getAccountSettingsButton('operator')
+    expect(operatorRow).not.toHaveAttribute('tabindex')
+    expect(operatorRow).not.toHaveAttribute('aria-selected')
+    operatorSettings.focus()
+    await user.keyboard('{Enter}')
+    let dialog = await screen.findByRole('dialog', { name: /账号设置.*operator/i })
+
+    expect(dialog).toHaveAttribute('aria-modal', 'false')
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: '关闭账号详情' })).toHaveFocus())
+
+    const disabledRow = getAccountRow('disabled-user')
+    const disabledSettings = getAccountSettingsButton('disabled-user')
+    expect(disabledSettings).not.toHaveAccessibleName(operatorSettings.getAttribute('aria-label') ?? '')
+    await user.click(disabledSettings)
+    dialog = await screen.findByRole('dialog', { name: /账号设置.*disabled-user/i })
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: '关闭账号详情' })).toHaveFocus())
+
+    await user.keyboard('{Escape}')
+
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /账号设置/i })).not.toBeInTheDocument())
+    expect(disabledRow).not.toHaveFocus()
+    expect(disabledSettings).toHaveFocus()
+  })
+
   it('admin opens a dialog to bulk edit PassAuth and module sidebar role labels', async () => {
     const fetchMock = mockFetchForAdmin()
     const user = userEvent.setup()
@@ -1713,9 +1878,11 @@ describe('PassAuth UI', () => {
     await openPermissionManagement(user)
     const dialog = await openAccountDetail(user, 'operator')
     await user.click(within(dialog).getByRole('switch', { name: /stoka 模块访问/i }))
-    await user.click(getAccountRow('disabled-user'))
+    await user.click(getAccountSettingsButton('disabled-user'))
 
-    expect(confirmSpy).toHaveBeenCalledWith(expect.stringMatching(/是否保存/))
+    const confirmDialog = await screen.findByRole('dialog', { name: '保存未保存的修改？' })
+    expect(confirmSpy).not.toHaveBeenCalled()
+    await user.click(within(confirmDialog).getByRole('button', { name: '取消' }))
     expect(screen.getByRole('dialog', { name: /账号设置.*operator/i })).toBeInTheDocument()
   })
 
@@ -1731,9 +1898,11 @@ describe('PassAuth UI', () => {
 
     await screen.findByRole('heading', { name: /FormDesk 客户权限/i })
     await user.click(within(dialog).getByRole('checkbox', { name: /Customer B/i }))
-    await user.click(getAccountRow('disabled-user'))
+    await user.click(getAccountSettingsButton('disabled-user'))
 
-    expect(confirmSpy).toHaveBeenCalledWith(expect.stringMatching(/是否保存/))
+    const confirmDialog = await screen.findByRole('dialog', { name: '保存未保存的修改？' })
+    expect(confirmSpy).not.toHaveBeenCalled()
+    await user.click(within(confirmDialog).getByRole('button', { name: '取消' }))
     expect(screen.getByRole('dialog', { name: /账号设置.*operator/i })).toBeInTheDocument()
   })
 
@@ -1819,6 +1988,199 @@ describe('PassAuth UI', () => {
     expect(await within(operatorRow).findByText(/已复制/i)).toBeInTheDocument()
   })
 
+  it('does not select an account row when Enter activates its nested password action', async () => {
+    const user = userEvent.setup()
+    const fetchMock = mockFetchForAdmin()
+
+    render(<App />)
+
+    await openPermissionManagement(user)
+    const operatorRow = getAccountRow('operator')
+    const resetButton = within(operatorRow).getByRole('button', { name: /重置 operator 密码/i })
+    resetButton.focus()
+
+    await user.keyboard('{Enter}')
+
+    expect(fetchMock.mock.calls.filter(([input]) => input === '/api/passauth/accounts/auth-user-operator/temporary-password')).toHaveLength(1)
+    expect(screen.queryByRole('dialog', { name: /账号设置.*operator/i })).not.toBeInTheDocument()
+  })
+
+  it('treats shared mobile navigation as a disclosure with focus, Escape, and outside-click behavior', async () => {
+    const user = userEvent.setup()
+    render(<SharedMobileNavigationHarness />)
+
+    const toggle = screen.getByRole('button', { name: '打开手机菜单' })
+    await user.click(toggle)
+
+    const navigation = screen.getByRole('navigation', { name: '手机导航' })
+    expect(within(navigation).getByRole('button', { name: '第一个入口' })).toHaveFocus()
+    expect(within(navigation).queryByRole('menuitem')).not.toBeInTheDocument()
+
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('navigation', { name: '手机导航' })).not.toBeInTheDocument()
+    expect(toggle).toHaveFocus()
+
+    await user.click(toggle)
+    expect(screen.getByRole('navigation', { name: '手机导航' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '页面操作' }))
+    expect(screen.queryByRole('navigation', { name: '手机导航' })).not.toBeInTheDocument()
+  })
+
+  it('gives the Platform mobile disclosure the same focus and dismissal behavior', async () => {
+    const user = userEvent.setup()
+    mockFetchForAdmin()
+    render(<App />)
+
+    await screen.findByRole('heading', { name: /我的账号/i })
+    const toggle = screen.getByRole('button', { name: '打开手机菜单' })
+    await user.click(toggle)
+
+    const navigation = screen.getByRole('navigation', { name: '手机导航' })
+    expect(within(navigation).getByRole('button', { name: '我的账号' })).toHaveFocus()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('navigation', { name: '手机导航' })).not.toBeInTheDocument()
+    expect(toggle).toHaveFocus()
+  })
+
+  it('closes a shared Modal on Escape and restores focus to its opener', async () => {
+    const user = userEvent.setup()
+    mockFetchForAdmin()
+
+    render(<App />)
+
+    await openPermissionManagement(user)
+    const createButton = screen.getByRole('button', { name: /新增账号/i })
+    await user.click(createButton)
+    expect(await screen.findByRole('dialog', { name: '新增账号' })).toBeInTheDocument()
+
+    await user.keyboard('{Escape}')
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: '新增账号' })).not.toBeInTheDocument()
+    })
+    expect(createButton).toHaveFocus()
+  })
+
+  it('gives overlapping confirmation requests fresh text state, identity, focus, and settlement', async () => {
+    const user = userEvent.setup()
+    const onSettled = vi.fn()
+    const { unmount } = render(<ConfirmDialogOverlapHarness onSettled={onSettled} />)
+
+    await user.click(screen.getByRole('button', { name: '打开第一个确认' }))
+    const firstDialog = await screen.findByRole('dialog', { name: '第一个确认' })
+    const firstInput = within(firstDialog).getByRole('textbox')
+    await user.type(firstInput, 'FIRST')
+    expect(within(firstDialog).getByRole('button', { name: '执行' })).toBeEnabled()
+
+    await user.click(screen.getByRole('button', { name: '打开第二个确认' }))
+
+    await waitFor(() => expect(onSettled).toHaveBeenCalledWith('first', false))
+    const secondDialog = await screen.findByRole('dialog', { name: '第二个确认' })
+    const secondInput = within(secondDialog).getByRole('textbox')
+    expect(secondInput).not.toBe(firstInput)
+    expect(secondInput).toHaveValue('')
+    expect(within(secondDialog).getByRole('button', { name: '执行' })).toBeDisabled()
+    expect(secondInput).toHaveFocus()
+
+    unmount()
+    await waitFor(() => expect(onSettled).toHaveBeenCalledWith('second', false))
+  })
+
+  it('contains Escape at a non-dismissible nested Modal boundary', () => {
+    const onInnerClose = vi.fn()
+    const onOuterClose = vi.fn()
+    render(<NestedModalHarness onInnerClose={onInnerClose} onOuterClose={onOuterClose} />)
+
+    const innerControl = within(
+      screen.getByRole('dialog', { name: '不可关闭的内层弹窗' }),
+    ).getByRole('button', { name: '内层操作' })
+    innerControl.focus()
+    const escapeEvent = new KeyboardEvent('keydown', {
+      bubbles: true,
+      cancelable: true,
+      key: 'Escape',
+    })
+
+    act(() => {
+      innerControl.dispatchEvent(escapeEvent)
+    })
+
+    expect(escapeEvent.defaultPrevented).toBe(true)
+    expect(onInnerClose).not.toHaveBeenCalled()
+    expect(onOuterClose).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog', { name: '外层弹窗' })).toBeInTheDocument()
+  })
+
+  it('contains Tab at a nested Modal boundary so the outer dialog cannot handle it', async () => {
+    const user = userEvent.setup()
+    const onInnerTabBubble = vi.fn()
+    render(
+      <NestedModalHarness
+        onInnerClose={() => undefined}
+        onInnerTabBubble={onInnerTabBubble}
+        onOuterClose={() => undefined}
+      />,
+    )
+
+    const innerDialog = screen.getByRole('dialog', { name: '不可关闭的内层弹窗' })
+    within(innerDialog).getByRole('button', { name: '内层末项' }).focus()
+    await user.tab()
+
+    expect(within(innerDialog).getByRole('button', { name: '内层操作' })).toHaveFocus()
+    expect(onInnerTabBubble).not.toHaveBeenCalled()
+  })
+
+  it('suppresses a logout failure banner when the session-expired hard gate opens', async () => {
+    const fetchMock = mockFetchForAdmin()
+    const baseImplementation = fetchMock.getMockImplementation()!
+    const user = userEvent.setup()
+    fetchMock.mockImplementation(async (input, init) => {
+      if (input === '/api/auth/logout' && init?.method === 'POST') {
+        return jsonResponse({ message: 'logout unavailable' }, { status: 503 })
+      }
+      return baseImplementation(input, init)
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: /我的账号/i })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /退出登录/i }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/退出失败|请重试/)
+
+    act(() => window.dispatchEvent(new Event('passauth:session-expired')))
+
+    expect(await screen.findByRole('dialog', { name: '登录已过期' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+  })
+
+  it('hard-gates the forced temporary-password branch when its session expires', async () => {
+    const fetchMock = mockFetchForAdmin()
+    const baseImplementation = fetchMock.getMockImplementation()!
+    const user = userEvent.setup()
+    fetchMock.mockImplementation(async (input, init) => {
+      if (input === '/api/auth/me' && (!init?.method || init.method === 'GET')) {
+        return jsonResponse({ account: { ...adminAccount, mustChangePassword: true } })
+      }
+      if (input === '/api/auth/logout' && init?.method === 'POST') {
+        return jsonResponse({ message: 'logout unavailable' }, { status: 503 })
+      }
+      return baseImplementation(input, init)
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: /请先修改临时密码/i })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /^退出登录$/i }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/退出失败|请重试/)
+
+    act(() => window.dispatchEvent(new Event('passauth:session-expired')))
+
+    const dialog = await screen.findByRole('dialog', { name: '登录已过期' })
+    const reloginLink = within(dialog).getByRole('link', { name: '重新登录' })
+    await waitFor(() => expect(reloginLink).toHaveFocus())
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
   it('users can change their own password in PassAuth', async () => {
     const fetchMock = mockFetchForAdmin()
     const user = userEvent.setup()
@@ -1855,6 +2217,33 @@ describe('PassAuth UI', () => {
         method: 'POST',
       }),
     )
+    expect(await screen.findByRole('heading', { name: /^登录$/i })).toBeInTheDocument()
+  })
+
+  it('keeps the current account visible and offers retry when logout fails', async () => {
+    const fetchMock = mockFetchForAdmin()
+    const baseImplementation = fetchMock.getMockImplementation()!
+    const user = userEvent.setup()
+    let logoutAttempts = 0
+    fetchMock.mockImplementation(async (input, init) => {
+      if (input === '/api/auth/logout' && init?.method === 'POST') {
+        logoutAttempts += 1
+        if (logoutAttempts === 1) {
+          return jsonResponse({ message: 'logout unavailable' }, { status: 503 })
+        }
+      }
+      return baseImplementation(input, init)
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: /我的账号/i })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /退出登录/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/退出失败|请重试/)
+    expect(screen.getByRole('heading', { name: /我的账号/i })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /重试退出/i }))
     expect(await screen.findByRole('heading', { name: /^登录$/i })).toBeInTheDocument()
   })
 
@@ -2216,11 +2605,11 @@ describe('PassAuth UI', () => {
     render(<App />)
 
     await openPermissionManagement(user)
-    await openAccountDetail(user, 'admin')
+    const dialog = await openAccountDetail(user, 'admin')
 
-    expect(screen.getByText(/当前登录管理员不能在这里修改自己的账号状态/i)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /重置密码/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /停用账号/i })).not.toBeInTheDocument()
+    expect(within(dialog).getByText(/当前登录管理员不能在这里修改自己的账号状态/i)).toBeInTheDocument()
+    expect(within(dialog).queryByRole('button', { name: /^重置密码$/i })).not.toBeInTheDocument()
+    expect(within(dialog).queryByRole('button', { name: /^停用账号$/i })).not.toBeInTheDocument()
   })
 
   it('PassAuth business permission UI does not expose FormDesk profile fields or raw Stoka permission JSON', async () => {
@@ -2350,6 +2739,24 @@ describe('PassAuth UI', () => {
     expect(violations).toEqual([])
   })
 
+  it('renders real Platform loading, error, and empty states through shared state components', () => {
+    const platformStateSources = [
+      ['App.tsx', appSource],
+      ['routes/IdManager.tsx', idManagerSource],
+      ['routes/PermissionDebug.tsx', permissionDebugSource],
+      ['components/AccountTable.tsx', accountTableSource],
+    ] as const
+
+    for (const [file, source] of platformStateSources) {
+      expect(source, file).toMatch(/from '@trada\/ui\/states'/)
+      expect(source, file).not.toMatch(/<p className="(?:loading-state|error-message|empty-state)"/)
+    }
+
+    expect(appSource).toContain('<LoadingState message="正在加载 PassAuth..." />')
+    expect(appSource).toContain('<ErrorState message={error} />')
+    expect(accountTableSource).toContain('message="没有符合当前筛选条件的账号。"')
+  })
+
   it('uses theme surface tokens for the desktop software switch menu', async () => {
     expect(sharedShellStyles).toContain('.sidebar-app-switch__menu')
     expect(sharedShellStyles).toContain('background: var(--color-surface);')
@@ -2418,11 +2825,38 @@ describe('PassAuth UI', () => {
     expect(appStyles).toContain('.mobile-header')
     expect(appStyles).toContain('.passauth-sidebar {\n    display: none;')
 
-    await user.click(screen.getByRole('button', { name: '打开手机菜单' }))
+    const mobileToggle = screen.getByRole('button', { name: '打开手机菜单' })
+    expect(mobileToggle).not.toHaveClass('icon-button--light')
+    await user.click(mobileToggle)
 
-    expect(screen.getByRole('menuitem', { name: '我的账号' })).toBeInTheDocument()
-    expect(screen.getByRole('menuitem', { name: '权限管理' })).toBeInTheDocument()
-    expect(screen.getByRole('menuitem', { name: '权限调试' })).toBeInTheDocument()
-    expect(screen.getByRole('menuitem', { name: '退出' })).toBeInTheDocument()
+    const mobileNavigation = screen.getByRole('navigation', { name: '手机导航' })
+    expect(within(mobileNavigation).getByRole('button', { name: '我的账号' })).toBeInTheDocument()
+    expect(within(mobileNavigation).getByRole('button', { name: '权限管理' })).toBeInTheDocument()
+    expect(within(mobileNavigation).getByRole('button', { name: '权限调试' })).toBeInTheDocument()
+    expect(within(mobileNavigation).getByRole('button', { name: '退出' })).toBeInTheDocument()
+  })
+
+  it('resolves the Platform mobile toggle to a dark background with contrast-safe light foreground', async () => {
+    mockFetchForAdmin()
+    render(<App />)
+
+    await screen.findByRole('heading', { name: '我的账号' })
+    const mobileToggle = screen.getByRole('button', { name: '打开手机菜单' })
+    expect(mobileToggle).toHaveClass('mobile-menu-toggle')
+
+    const mobileMedia = appStyles.slice(appStyles.indexOf('@media (max-width: 1023px)'))
+    const toggleRule = cssBlock(mobileMedia, '.mobile-menu-toggle')
+    expect(cssDeclaration(toggleRule, 'background')).toBe('var(--color-brand-strong)')
+    expect(cssDeclaration(toggleRule, 'color')).toBe('var(--color-brand-contrast)')
+
+    for (const themeSelector of [':root', ":root[data-theme='blue']", ":root[data-theme='mono']"]) {
+      const themeBlock = cssBlock(appStyles, themeSelector)
+      const background = cssDeclaration(themeBlock, '--color-brand-strong')
+      const foreground = cssDeclaration(themeBlock, '--color-brand-contrast')
+
+      expect(relativeLuminance(background)).toBeLessThan(0.1)
+      expect(relativeLuminance(foreground)).toBeGreaterThan(0.85)
+      expect(contrastRatio(background, foreground)).toBeGreaterThanOrEqual(4.5)
+    }
   })
 })

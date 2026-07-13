@@ -99,7 +99,7 @@ const designAppData: AppData = {
       planEndDate: '2026-07-12',
       totalQtyTon: '360.000',
       totalBoxQty: 36000,
-      planningBufferPct: '10.000',
+      planningBufferPct: '120.00',
       totalBufferedQtyTon: '396.000',
       totalBufferExtraQtyTon: '36.000',
       source: 'manual',

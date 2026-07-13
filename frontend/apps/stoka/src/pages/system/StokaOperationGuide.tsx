@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { BookOpen, FileText, Search } from 'lucide-react'
+import { EmptyState } from '@trada/ui/states'
 import { Button, Modal, ModalActions, Panel } from '../../components/Primitives'
 
 type GuideBlock = {
@@ -577,10 +578,7 @@ function StokaOperationGuideModal({ open, onClose }: { open: boolean; onClose: (
               </div>
             </>
           ) : (
-            <div className="empty-state stoka-guide-empty">
-              <strong>没有匹配内容</strong>
-              <span>换一个关键词，例如“库存”“船期”“抽屉”“备选产品”。</span>
-            </div>
+            <EmptyState className="stoka-guide-empty" title="没有匹配内容" message="换一个关键词，例如“库存”“船期”“抽屉”“备选产品”。" />
           )}
         </article>
       </div>

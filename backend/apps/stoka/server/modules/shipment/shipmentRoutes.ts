@@ -1,7 +1,7 @@
-import { Router, type Response } from 'express'
+import type { Response } from 'express'
 import multer from 'multer'
 import { badRequest } from '../../shared/errors.js'
-import type { Queryable, TransactionCapable } from '../../shared/types.js'
+import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletion.js'
 import { requireAllPermissions, requireAuth, requirePermission } from '../auth/permissions.js'
 import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
 import {
@@ -29,30 +29,8 @@ function sendXlsx(response: Response, buffer: Buffer, filename: string) {
   response.end(buffer)
 }
 
-function canConnect(pool: Queryable): pool is Queryable & TransactionCapable {
-  return typeof (pool as Partial<TransactionCapable>).connect === 'function'
-}
-
-async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => Promise<T>) {
-  if (!canConnect(pool)) {
-    return work(pool)
-  }
-  const client = await pool.connect()
-  try {
-    await client.query('begin')
-    const result = await work(client)
-    await client.query('commit')
-    return result
-  } catch (error) {
-    await client.query('rollback')
-    throw error
-  } finally {
-    client.release()
-  }
-}
-
 export function createShipmentRoutes() {
-  const router = Router()
+  const router = createMutationAwareRouter()
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } })
   const readShipments = requirePermission('entry.shipments.read')
   const writeShipments = [requireAuth, requirePermission('entry.shipments.write')]
@@ -91,14 +69,19 @@ export function createShipmentRoutes() {
         response.status(400).json({ message: '请上传已填写船期安排数据文件' })
         return
       }
-      response.json(await withAutomaticCalculation(request, await confirmShipmentImport(request.pool, request.currentUser?.id, request.file.buffer)))
+      response.json(await withAutomaticCalculation(
+        request,
+        (client) => confirmShipmentImport(client, request.currentUser?.id, request.file!.buffer),
+      ))
     } catch (error) {
       next(error)
     }
   })
   router.post('/shipments', ...writeShipments, async (request, response, next) => {
     try {
-      response.status(201).json(await withAutomaticCalculation(request, { row: await createShipment(request.pool, request.currentUser?.id, request.body) }))
+      response.status(201).json(await withAutomaticCalculation(request, async (client) => ({
+        row: await createShipment(client, request.currentUser?.id, request.body),
+      })))
     } catch (error) {
       next(error)
     }
@@ -116,7 +99,7 @@ export function createShipmentRoutes() {
       if (lines.length === 0) {
         badRequest('请至少填写一个产品和数量')
       }
-      const rows = await withTransaction(request.pool, async (client) => {
+      response.status(201).json(await withAutomaticCalculation(request, async (client) => {
         const created = []
         for (const line of lines) {
           created.push(
@@ -128,9 +111,8 @@ export function createShipmentRoutes() {
             }),
           )
         }
-        return created
-      })
-      response.status(201).json(await withAutomaticCalculation(request, { rows }))
+        return { rows: created }
+      }))
     } catch (error) {
       next(error)
     }
@@ -141,7 +123,10 @@ export function createShipmentRoutes() {
         ? request.body.ids.map((id: unknown) => String(id ?? '').trim()).filter(Boolean)
         : []
       if (!ids.length) badRequest('请选择要删除的船期安排记录')
-      response.json(await withAutomaticCalculation(request, await deleteShipments(request.pool, request.currentUser?.id, ids)))
+      response.json(await withAutomaticCalculation(
+        request,
+        (client) => deleteShipments(client, request.currentUser?.id, ids),
+      ))
     } catch (error) {
       next(error)
     }
@@ -158,7 +143,7 @@ export function createShipmentRoutes() {
       const shipmentId = String(request.params.id)
       response.json(await withAutomaticCalculation(
         request,
-        await enterShipmentInventory(request.pool, request.currentUser?.id, shipmentId),
+        (client) => enterShipmentInventory(client, request.currentUser?.id, shipmentId),
       ))
     } catch (error) {
       next(error)
@@ -169,7 +154,7 @@ export function createShipmentRoutes() {
       const shipmentId = String(request.params.id)
       response.json(await withAutomaticCalculation(
         request,
-        await undoShipmentInventoryEntry(request.pool, request.currentUser?.id, shipmentId),
+        (client) => undoShipmentInventoryEntry(client, request.currentUser?.id, shipmentId),
       ))
     } catch (error) {
       next(error)
@@ -180,7 +165,7 @@ export function createShipmentRoutes() {
       const shipmentId = String(request.params.id)
       response.json(await withAutomaticCalculation(
         request,
-        { row: await removeShipmentFromHistory(request.pool, request.currentUser?.id, shipmentId) },
+        async (client) => ({ row: await removeShipmentFromHistory(client, request.currentUser?.id, shipmentId) }),
       ))
     } catch (error) {
       next(error)
@@ -188,14 +173,18 @@ export function createShipmentRoutes() {
   })
   router.patch('/shipments/:id', ...writeShipments, async (request, response, next) => {
     try {
-      response.json(await withAutomaticCalculation(request, { row: await updateShipment(request.pool, request.currentUser?.id, String(request.params.id), request.body) }))
+      response.json(await withAutomaticCalculation(request, async (client) => ({
+        row: await updateShipment(client, request.currentUser?.id, String(request.params.id), request.body),
+      })))
     } catch (error) {
       next(error)
     }
   })
   router.delete('/shipments/:id', ...writeShipments, async (request, response, next) => {
     try {
-      response.json(await withAutomaticCalculation(request, { row: await deleteShipment(request.pool, request.currentUser?.id, String(request.params.id)) }))
+      response.json(await withAutomaticCalculation(request, async (client) => ({
+        row: await deleteShipment(client, request.currentUser?.id, String(request.params.id)),
+      })))
     } catch (error) {
       next(error)
     }

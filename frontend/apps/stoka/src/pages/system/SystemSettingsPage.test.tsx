@@ -1,8 +1,8 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { emptyData, type AppData, type User } from '../../types'
 import { SystemSettingsPage } from './SystemSettingsPage'
 
@@ -46,10 +46,12 @@ const data: AppData = {
 
 function renderSettings({
   reload = vi.fn(async () => undefined),
+  onRestoreCompleted = vi.fn(async () => undefined),
   canManageBackups = true,
   canManageParameters = true,
 }: {
   reload?: () => Promise<void>
+  onRestoreCompleted?: () => Promise<void>
   canManageBackups?: boolean
   canManageParameters?: boolean
 } = {}) {
@@ -65,11 +67,27 @@ function renderSettings({
       onSidebarCollapsedChange={vi.fn()}
       canManageBackups={canManageBackups}
       canManageParameters={canManageParameters}
+      onRestoreCompleted={onRestoreCompleted}
     />,
   )
 }
 
 describe('SystemSettingsPage', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn(async (input) => {
+      if (String(input) === '/api/backups') {
+        return new Response(JSON.stringify({ rows: data.backups }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }))
+  })
+
   afterEach(() => {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
@@ -102,7 +120,7 @@ describe('SystemSettingsPage', () => {
   })
 
   it('wraps admin-only display sections in the shared PermissionGate without changing predicates', () => {
-    expect(settingsSource).toContain("import { PermissionGate } from '@trada/ui/states'")
+    expect(settingsSource).toMatch(/import \{[^}]*PermissionGate[^}]*\} from '@trada\/ui\/states'/s)
     expect(settingsSource).toContain('<PermissionGate allowed={canManageParameters}>')
     expect(settingsSource).toContain('<PermissionGate allowed={canManageBackups}>')
 
@@ -114,7 +132,9 @@ describe('SystemSettingsPage', () => {
 
   it('uses the shared app file control for backup imports', async () => {
     const user = userEvent.setup()
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true }), {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => new Response(JSON.stringify(
+      String(input) === '/api/backups' ? { rows: data.backups } : { ok: true },
+    ), {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
     }))
@@ -138,6 +158,174 @@ describe('SystemSettingsPage', () => {
     expect(reload).toHaveBeenCalledTimes(1)
   })
 
+  it('offers restore only for completed backups and explains failed or running rows', async () => {
+    const rows = [
+      data.backups[0],
+      {
+        ...data.backups[0],
+        id: 'BACKUP-FAILED',
+        file_name: 'failed-backup.json',
+        status: 'failed',
+        message: '校验失败：备份内容不完整',
+      },
+      {
+        ...data.backups[0],
+        id: 'BACKUP-RUNNING',
+        file_name: 'running-backup.json',
+        status: 'running',
+        completed_at: null,
+        message: '仍在生成中',
+      },
+    ]
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ rows }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    })))
+
+    renderSettings()
+
+    const failedFile = await screen.findByText('failed-backup.json')
+    const failedRow = failedFile.closest('tr') as HTMLElement
+    const runningRow = screen.getByText('running-backup.json').closest('tr') as HTMLElement
+
+    expect(screen.getAllByRole('button', { name: '恢复' })).toHaveLength(1)
+    expect(within(failedRow).queryByRole('button', { name: '恢复' })).not.toBeInTheDocument()
+    expect(within(failedRow).getByText('校验失败：备份内容不完整')).toBeInTheDocument()
+    expect(within(runningRow).queryByRole('button', { name: '恢复' })).not.toBeInTheDocument()
+    expect(within(runningRow).getByText('仍在生成中')).toBeInTheDocument()
+  })
+
+  it('requires the parent to complete ordered logout after a successful restore without showing fake success', async () => {
+    const user = userEvent.setup()
+    const reload = vi.fn(async () => undefined)
+    const onRestoreCompleted = vi.fn(async () => undefined)
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === '/api/backups/BACKUP-001/restore' && init?.method === 'POST') {
+        return new Response(JSON.stringify({ row: { id: 'RESTORE-001', status: 'completed' } }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response(JSON.stringify({ rows: data.backups }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }))
+    renderSettings({ reload, onRestoreCompleted })
+
+    await screen.findByText('stoka-backup.json')
+    await user.click(screen.getByRole('button', { name: '恢复' }))
+    const dialog = await screen.findByRole('dialog', { name: '确认恢复备份' })
+    await user.type(within(dialog).getByRole('textbox'), '确认恢复')
+    await user.click(within(dialog).getByRole('button', { name: '恢复备份' }))
+
+    await waitFor(() => expect(onRestoreCompleted).toHaveBeenCalledTimes(1))
+    expect(reload).not.toHaveBeenCalled()
+    expect(screen.queryByText('已从备份恢复')).not.toBeInTheDocument()
+  })
+
+  it('keeps the current session and reports the API error when restore fails', async () => {
+    const user = userEvent.setup()
+    const onRestoreCompleted = vi.fn(async () => undefined)
+    const toastMessages: string[] = []
+    const onToast = ((event: CustomEvent<{ message: string }>) => {
+      toastMessages.push(event.detail.message)
+    }) as EventListener
+    window.addEventListener('stoka:toast', onToast)
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === '/api/backups/BACKUP-001/restore' && init?.method === 'POST') {
+        return new Response(JSON.stringify({ message: '恢复事务已回滚' }), {
+          status: 500,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response(JSON.stringify({ rows: data.backups }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }))
+    renderSettings({ onRestoreCompleted })
+
+    await screen.findByText('stoka-backup.json')
+    await user.click(screen.getByRole('button', { name: '恢复' }))
+    const dialog = await screen.findByRole('dialog', { name: '确认恢复备份' })
+    await user.type(within(dialog).getByRole('textbox'), '确认恢复')
+    await user.click(within(dialog).getByRole('button', { name: '恢复备份' }))
+
+    await waitFor(() => expect(toastMessages).toContain('恢复事务已回滚'))
+    expect(onRestoreCompleted).not.toHaveBeenCalled()
+    expect(screen.queryByText('已从备份恢复')).not.toBeInTheDocument()
+    window.removeEventListener('stoka:toast', onToast)
+  })
+
+  it.each([
+    ['create', '/api/backups', '正在创建备份...'],
+    ['import', '/api/backups/import', '正在导入备份...'],
+    ['restore', '/api/backups/BACKUP-001/restore', '正在恢复备份...'],
+  ] as const)('locks all backup writes and does not continue the %s refresh chain after unmount', async (scenario, mutationPath, progressMessage) => {
+    const user = userEvent.setup()
+    let resolveMutation!: (response: Response) => void
+    const pendingMutation = new Promise<Response>((resolve) => {
+      resolveMutation = resolve
+    })
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      if (path === '/api/backups' && init?.method !== 'POST') {
+        return new Response(JSON.stringify({ rows: data.backups }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      if (path === mutationPath && init?.method === 'POST') {
+        return pendingMutation
+      }
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const reload = vi.fn(async () => undefined)
+    const view = renderSettings({ reload })
+
+    await screen.findByText('stoka-backup.json')
+    await user.upload(
+      screen.getByLabelText('备份文件'),
+      new File(['{}'], 'stoka-backup.json', { type: 'application/json' }),
+    )
+    if (scenario === 'create') {
+      await user.click(screen.getByRole('button', { name: '立即备份' }))
+    } else if (scenario === 'import') {
+      await user.click(screen.getByRole('button', { name: '导入备份' }))
+    } else {
+      await user.click(screen.getByRole('button', { name: '恢复' }))
+      const dialog = await screen.findByRole('dialog', { name: '确认恢复备份' })
+      await user.type(within(dialog).getByRole('textbox'), '确认恢复')
+      await user.click(within(dialog).getByRole('button', { name: '恢复备份' }))
+    }
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(mutationPath, expect.objectContaining({ method: 'POST' }))
+    })
+    expect(screen.getByRole('button', { name: '立即备份' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '导入备份' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '恢复' })).toBeDisabled()
+    expect(screen.getByRole('status')).toHaveTextContent(progressMessage)
+    view.unmount()
+
+    await act(async () => {
+      resolveMutation(new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }))
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(fetchMock.mock.calls.filter(([input, init]) => String(input) === '/api/backups' && init?.method !== 'POST')).toHaveLength(1)
+    expect(reload).not.toHaveBeenCalled()
+  })
+
   it('rejects blank parameter edits before PATCH and restores the prior planning value', async () => {
     const user = userEvent.setup()
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ row: data.parameters[0] }), {
@@ -151,9 +339,12 @@ describe('SystemSettingsPage', () => {
       toastMessages.push(event.detail.message)
     }) as EventListener)
 
-    renderSettings({ reload })
+    renderSettings({ reload, canManageBackups: false })
 
     const input = screen.getByLabelText('计划安全库存放大比例 当前值')
+    expect(input).toHaveAttribute('min', '100')
+    expect(input).toHaveAttribute('max', '9999.99')
+    expect(input).toHaveAttribute('step', '0.01')
     await user.clear(input)
     await user.type(input, '   ')
     await user.click(screen.getByRole('button', { name: '保存' }))

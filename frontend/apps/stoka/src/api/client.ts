@@ -1,4 +1,5 @@
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
+import type { BackupRow, OperationLogRow } from '../types'
 
 export const apiBasePath = (import.meta.env.VITE_API_BASE_PATH?.replace(/\/$/, '') || TRADA_API_BASE_PATHS.stoka)
 export function apiUrl(url: string): string {
@@ -6,6 +7,8 @@ export function apiUrl(url: string): string {
 }
 
 export const SESSION_EXPIRED_EVENT = 'stoka:session-expired'
+export const RESTORE_REAUTH_REQUIRED_EVENT = 'stoka:restore-reauth-required'
+export const RESTORE_REAUTH_ERROR_CODE = 'STOKA_REAUTH_REQUIRED_AFTER_RESTORE'
 export const STOKA_DATA_CHANGED_EVENT = 'stoka:data-changed'
 
 export type StokaDataChangedEventDetail = {
@@ -20,10 +23,16 @@ function notifySessionExpired(url: string) {
 
 export interface RequestError extends Error {
   status?: number
+  code?: string
+  reauthRequired?: boolean
 }
 
-export function createRequestError(message: string, status: number): RequestError {
-  return Object.assign(new Error(message), { status })
+export function createRequestError(
+  message: string,
+  status: number,
+  details: { code?: string; reauthRequired?: boolean } = {},
+): RequestError {
+  return Object.assign(new Error(message), { status, ...details })
 }
 
 export function requestErrorStatus(error: unknown): number | null {
@@ -83,9 +92,22 @@ export async function requestJson<T>(url: string, init?: RequestInit): Promise<T
     },
   })
   if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as {
+      code?: unknown
+      message?: unknown
+      reauthRequired?: unknown
+    } | null
+    const code = typeof body?.code === 'string' ? body.code : undefined
+    const reauthRequired = body?.reauthRequired === true
     if (response.status === 401) notifySessionExpired(url)
-    const body = (await response.json().catch(() => null)) as { message?: string } | null
-    throw createRequestError(body?.message ?? '请求失败', response.status)
+    if (code === RESTORE_REAUTH_ERROR_CODE && reauthRequired) {
+      window.dispatchEvent(new Event(RESTORE_REAUTH_REQUIRED_EVENT))
+    }
+    throw createRequestError(
+      typeof body?.message === 'string' ? body.message : '请求失败',
+      response.status,
+      { code, reauthRequired },
+    )
   }
   const payload = (await response.json()) as T
   const calculationRunId = calculationRunIdFromPayload(payload)
@@ -140,10 +162,15 @@ export async function downloadXlsx(url: string, filename: string): Promise<void>
 }
 
 export async function revokePassAuthSession(): Promise<void> {
-  await fetch(`${TRADA_API_BASE_PATHS.passauth}/auth/logout`, {
+  const response = await fetch(`${TRADA_API_BASE_PATHS.passauth}/auth/logout`, {
     method: 'POST',
     credentials: 'include',
-  }).catch(() => undefined)
+  })
+
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as { message?: string } | null
+    throw createRequestError(body?.message ?? 'PassAuth 退出失败', response.status)
+  }
 }
 
 export async function refreshPassAuthSession(signal?: AbortSignal): Promise<void> {
@@ -173,12 +200,25 @@ export async function rows<T>(url: string, init?: RequestInit): Promise<T[]> {
 export async function optionalRows<T>(url: string, init?: RequestInit): Promise<T[]> {
   return rows<T>(url, init).catch((error) => {
     const status = requestErrorStatus(error)
-    if (status === 401 || status === 403) {
-      throw error
-    }
-
-    return []
+    if (status === 404) return []
+    throw error
   })
+}
+
+export type OperationLogFilter = {
+  objectType: string
+  objectId: string
+}
+
+export function fetchOperationLogs(filter?: OperationLogFilter, signal?: AbortSignal): Promise<OperationLogRow[]> {
+  const search = filter
+    ? `?${new URLSearchParams({ objectType: filter.objectType, objectId: filter.objectId })}`
+    : ''
+  return rows<OperationLogRow>(`/api/operation-logs${search}`, signal ? { signal } : undefined)
+}
+
+export function fetchBackups(signal?: AbortSignal): Promise<BackupRow[]> {
+  return rows<BackupRow>('/api/backups', signal ? { signal } : undefined)
 }
 
 export function postJson<T>(url: string, payload: Record<string, unknown>): Promise<T> {

@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { readFile } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import { newDb } from 'pg-mem'
 import { describe, expect, it } from 'vitest'
 import { applySchema } from '../../server/db/migrate'
@@ -51,6 +51,7 @@ describe('schema', () => {
       'coverage_period_cells',
       'backup_files',
       'restore_jobs',
+      'platform_session_reauth_blocks',
     ]))
     expect(tableNames).not.toContain('customer_dcs')
     expect(tableNames).not.toContain('customer_dc_warehouse_routes')
@@ -254,7 +255,28 @@ describe('schema', () => {
       'public.actual_pickups',
       'public.coverage_period_cells',
       'public.user_default_managed_customers',
+      'public.platform_session_reauth_blocks',
     ]))
+  })
+
+  it('keeps every retained Drizzle snapshot id unique', async () => {
+    const metadataDirectory = new URL('../../drizzle/meta/', import.meta.url)
+    const snapshotFiles = (await readdir(metadataDirectory))
+      .filter((fileName) => /^\d{4}_snapshot\.json$/.test(fileName))
+      .sort()
+    const snapshots = await Promise.all(snapshotFiles.map(async (fileName) => ({
+      fileName,
+      snapshot: JSON.parse(await readFile(new URL(fileName, metadataDirectory), 'utf8')) as {
+        id?: string
+        prevId?: string
+      },
+    })))
+    const ids = snapshots.map(({ fileName, snapshot }) => {
+      expect(snapshot.id, `${fileName} must declare an id`).toEqual(expect.any(String))
+      return snapshot.id
+    })
+
+    expect(new Set(ids).size).toBe(ids.length)
   })
 
   it('records the stale unique constraint cleanup migration', async () => {

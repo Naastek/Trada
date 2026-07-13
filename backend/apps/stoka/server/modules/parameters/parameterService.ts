@@ -1,6 +1,7 @@
 import { badRequest } from '../../shared/errors.js'
 import type { Queryable } from '../../shared/types.js'
 import { logOperation } from '../operationLog/operationLogService.js'
+import { planningBufferPercent, supplyCycleDay } from '../shared/inputValidation.js'
 
 const integerDayParameterKeys = new Set([
   'arrival_delay_days',
@@ -20,22 +21,29 @@ const boundedDayParameterKeys = new Set([
   'demand_consumption_lookback_days',
 ])
 const riskLeadKeys = ['risk_lead_p0_days', 'risk_lead_p1_days', 'risk_lead_p2_days'] as const
-const nonNegativeNumberParameterKeys = new Set(['safety_stock_ratio', 'planning_buffer_pct'])
+const nonNegativeNumberParameterKeys = new Set(['safety_stock_ratio'])
 const booleanParameterKeys = new Set<string>()
+// Migrations retired these settings from the active UI, but seed must not
+// delete values that may have been recreated or retained by an operator.
+const retiredParameterKeys = [
+  'planning_horizon_days',
+  'safety_stock_days',
+  'shipment_delay_alert_days',
+] as const
 
 function validatedParameterValue(key: string, value: unknown) {
   const parsed = Number(value)
   if (integerDayParameterKeys.has(key)) {
-    if (!Number.isInteger(parsed) || parsed < 0) {
-      badRequest('周期参数必须是非负整数')
-    }
-    return parsed
+    return supplyCycleDay(value, '周期参数')
   }
   if (boundedDayParameterKeys.has(key)) {
     if (!Number.isInteger(parsed) || parsed < 1 || parsed > 365) {
       badRequest('周期参数必须是 1-365 的整数')
     }
     return parsed
+  }
+  if (key === 'planning_buffer_pct') {
+    return Number(planningBufferPercent(value, '计划放大比例'))
   }
   if (nonNegativeNumberParameterKeys.has(key)) {
     if (!Number.isFinite(parsed) || parsed < 0) {
@@ -92,6 +100,7 @@ export async function listParameters(pool: Queryable) {
   const result = await pool.query(`
     select *
     from parameters
+    where key not in ($1, $2, $3)
     order by
       case category
         when 'time' then 1
@@ -108,7 +117,7 @@ export async function listParameters(pool: Queryable) {
         else 100
       end,
       key
-  `)
+  `, [...retiredParameterKeys])
   return result.rows
 }
 

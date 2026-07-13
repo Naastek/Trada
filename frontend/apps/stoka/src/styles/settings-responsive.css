@@ -82,21 +82,9 @@
 }
 
 @media (max-width: 1023px) {
-  .app-shell,
-  .app-shell--collapsed {
-    grid-template-columns: 1fr;
-    grid-auto-rows: max-content;
-    align-content: start;
-  }
-
-  .sidebar {
-    display: none;
-  }
-
   .mobile-header {
     position: sticky;
     top: 0;
-    z-index: var(--trada-z-popover, 2147483000);
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;

@@ -85,7 +85,7 @@ describe('InventoryPage', () => {
     expect(within(table).queryByRole('columnheader', { name: '见底天数' })).not.toBeInTheDocument()
     expect(within(table).getByRole('columnheader', { name: '操作' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '矩阵' })).not.toBeInTheDocument()
-    expect(screen.getByRole('row', { name: /上海仓.*土维艺起酥油.*100.*20.*80/ })).toBeInTheDocument()
+    expect(screen.getByRole('row', { name: /上海仓.*土维艺起酥油.*100.*20.*65/ })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '100' })).not.toBeInTheDocument()
     expect(screen.queryByRole('dialog', { name: /库存记录/ })).not.toBeInTheDocument()
   })
@@ -141,7 +141,7 @@ describe('InventoryPage', () => {
 
     render(<InventoryPage data={data} reload={reload} />)
 
-    const row = screen.getByRole('row', { name: /上海仓.*土维艺起酥油.*100.*20.*80/ })
+    const row = screen.getByRole('row', { name: /上海仓.*土维艺起酥油.*100.*20.*65/ })
     await user.click(within(row).getByRole('button', { name: '手动对齐库存' }))
 
     const dialog = await screen.findByRole('dialog', { name: '手动对齐库存' })
@@ -169,7 +169,7 @@ describe('InventoryPage', () => {
             id: 'INV-001',
             warehouseId: 'WH-001',
             productId: 'SKU-001',
-            onHandQtyTon: '128',
+            onHandQtyTon: '128.000',
             balanceDate: todayLocalDate(),
             reason: '月末盘点对齐',
           }),
@@ -232,7 +232,7 @@ describe('InventoryPage', () => {
           body: JSON.stringify({
             warehouseId: 'WH-001',
             productId: 'SKU-002',
-            onHandQtyTon: '36',
+            onHandQtyTon: '36.000',
             balanceDate: todayLocalDate(),
             reason: '新增盘点记录',
           }),
@@ -326,7 +326,7 @@ describe('InventoryPage', () => {
   it('hides all write controls in read-only mode', () => {
     render(<InventoryPage data={data} reload={async () => undefined} canEdit={false} />)
 
-    expect(screen.getByRole('row', { name: /上海仓.*土维艺起酥油.*100.*20.*80/ })).toBeInTheDocument()
+    expect(screen.getByRole('row', { name: /上海仓.*土维艺起酥油.*100.*20.*65/ })).toBeInTheDocument()
     expect(screen.getByText('当前账号仅可查看库存，不能修改')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '下载库存模板' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '上传库存数据' })).not.toBeInTheDocument()

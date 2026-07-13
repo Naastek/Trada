@@ -9,18 +9,19 @@ ensurePlatformRuntimeDirectories(config)
 
 const repository = createRepository({ sqlitePath: config.sqlitePath })
 
-const existingInitialAdmin = repository.getAccountByUsername(config.initialAdminUsername)
-
-if (!existingInitialAdmin && config.initialAdminPassword) {
-  repository.createAccount({
+if (config.initialAdminPassword) {
+  const bootstrap = repository.bootstrapInitialAdmin({
     username: config.initialAdminUsername,
     passwordHash: hashPassword(config.initialAdminPassword),
-    status: 'active',
-    isPlatformAdmin: true,
   })
+
+  if (bootstrap.outcome === 'skipped_nonempty') {
+    console.warn('PassAuth initial-admin bootstrap skipped because the account database is not empty')
+  }
 }
 
 const app = createApp(repository, {
+  internalToken: config.internalToken,
   sessionCookieName: config.sessionCookieName,
   sessionCookiePath: config.sessionCookiePath,
   secureSessionCookie: config.secureSessionCookie,

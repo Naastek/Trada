@@ -59,12 +59,12 @@
   --panel-padding: 18px;
   --sidebar-width: 184px;
   --sidebar-collapsed-width: 72px;
-  /* Stacking layers. Modal sits above --trada-z-mobile-header (120) and normal
-     content, but BELOW --trada-z-popover so portal popovers (choice-select /
-     table-filter menus) opened inside a modal still render above the modal. */
+  /* Stacking layers. Normal modal content stays below body-ported popovers;
+     the non-dismissible expired-session gate is the only layer above them. */
   --trada-z-mobile-header: 120;
   --trada-z-modal: 1000;
   --trada-z-popover: 2147483000;
+  --trada-z-session-gate: 2147483600;
   --font-display: "Newsreader", "Songti SC", "Noto Serif SC", serif;
   --font-body: "Hanken Grotesk", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   --font-mono: "Spline Sans Mono", ui-monospace, "SFMono-Regular", monospace;
@@ -399,6 +399,21 @@ button {
 
 .file-input-field {
   cursor: pointer;
+}
+
+.file-input-native {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  clip-path: inset(50%) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
 }
 
 .file-input-control {

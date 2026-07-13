@@ -1,12 +1,15 @@
 // @vitest-environment node
+import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
 import ExcelJS from 'exceljs'
 import request from 'supertest'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { confirmShipmentImport } from '../../server/modules/shipment/shipmentXlsxService'
+import type { Queryable } from '../../server/shared/types'
 import { createSeededTestApp } from '../fixtures/testApp'
 
 async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
   const agent = request.agent(app)
-  await agent.post('/api/auth/login').send({ username: 'admin', password: 'Admin123!' }).expect(200)
+  await agent.post('/api/auth/login').send({ username: 'admin', password: TEST_ONLY_PASSWORDS.admin }).expect(200)
   return agent
 }
 
@@ -94,7 +97,54 @@ function shipmentWorkbookHeadersWithWeek() {
   ]
 }
 
+type TransactionClientLike = Queryable & { connect: () => Promise<never>; release: () => void }
+
+async function productionLikeClient(pool: Queryable) {
+  const connectable = pool as Queryable & { connect: () => Promise<Queryable & { release: () => void }> }
+  const nestedConnect = vi.fn(async (): Promise<never> => {
+    throw new Error('nested connect attempted')
+  })
+  const client = await connectable.connect()
+  return {
+    client: new Proxy(client, {
+      get(target, prop, receiver) {
+        if (prop === 'connect') return nestedConnect
+        const value = Reflect.get(target, prop, receiver)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    }) as TransactionClientLike,
+    nestedConnect,
+  }
+}
+
 describe('shipment xlsx import', () => {
+  it('does not reconnect a real pg-style transaction client while confirming shipment data', async () => {
+    const { pool } = await createSeededTestApp()
+    const productionLike = await productionLikeClient(pool)
+    const workbook = await shipmentWorkbook([[
+      '',
+      '上海',
+      '上海仓',
+      '土维艺起酥油',
+      16,
+      '20260903',
+      0,
+      0,
+      1,
+      1,
+      1,
+      '真实客户端导入',
+    ]])
+    await productionLike.client.query('begin')
+
+    const result = await confirmShipmentImport(productionLike.client, 'USER-ADMIN', workbook)
+    await productionLike.client.query('commit')
+    productionLike.client.release()
+
+    expect(result.summary).toMatchObject({ importRows: 1, errorRows: 0 })
+    expect(productionLike.nestedConnect).not.toHaveBeenCalled()
+  })
+
   it('downloads parseable xlsx templates with stable attachment headers', async () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)
@@ -333,6 +383,30 @@ describe('shipment xlsx import', () => {
     expect(rows.rows[1].customs_inspection_days).toBe(0)
     expect(rows.rows[1].customs_days).toBe(1)
     expect(rows.rows[1].remark).toBe('新增')
+  })
+
+  it('uses the same exact quantity and 0-365 day validation for shipment preview and confirm', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    const workbook = await shipmentWorkbook([
+      ['', '上海', '上海仓', '土维艺起酥油', '1.0001', '2026-08-10', 0, 0, 1, 1, 1, '小数超限'],
+      ['', '上海', '上海仓', '土维艺起酥油', '1000000000', '2026-08-11', 0, 0, 1, 1, 1, '整数超限'],
+      ['', '上海', '上海仓', '土维艺起酥油', '1.000', '2026-08-12', 366, 0, 1, 1, 1, '天数超限'],
+    ])
+
+    const preview = await agent.post('/api/shipments/import/preview').attach('file', workbook, 'shipments.xlsx').expect(200)
+    expect(preview.body.summary).toMatchObject({ importRows: 0, errorRows: 3 })
+    expect(preview.body.errors.map((row: { message: string }) => row.message)).toEqual([
+      '数量吨最多支持 3 位小数',
+      '数量吨不能超过 999999999.999',
+      '周期天数必须是 0-365 的整数',
+    ])
+
+    await agent.post('/api/shipments/import/confirm').attach('file', workbook, 'shipments.xlsx').expect(400)
+    const persisted = await pool.query<{ count: number }>(
+      "select count(*)::int as count from shipments where remark in ('小数超限', '整数超限', '天数超限')",
+    )
+    expect(persisted.rows[0]?.count).toBe(0)
   })
 
   it('imports ship schedule rows by arrival week and stores the ISO week Sunday as eta', async () => {

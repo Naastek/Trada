@@ -564,7 +564,18 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
 
   app.use((error: unknown, request: express.Request, response: express.Response, next: express.NextFunction) => {
     void next
-    const status = error instanceof HttpError ? error.status : 400
+    const status =
+      error instanceof HttpError
+        ? error.status
+        : typeof error === 'object' &&
+            error !== null &&
+            'status' in error &&
+            typeof error.status === 'number' &&
+            Number.isInteger(error.status) &&
+            error.status >= 400 &&
+            error.status <= 599
+          ? error.status
+          : 400
     if (shouldRecoverBrowserAuthNavigation(request, status)) {
       response.redirect(tradaAuthRecoveryPath('seal', status))
       return

@@ -26,7 +26,7 @@ const DEFAULT_GAP = 8
 const DEFAULT_MARGIN = 8
 const DEFAULT_WIDTH = 240
 const DEFAULT_HEIGHT = 120
-const TOP_LAYER_Z_INDEX = 'var(--trada-z-top-layer, 2147483000)'
+const POPOVER_LAYER_Z_INDEX = 'var(--trada-z-popover)'
 
 function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(value, max))
@@ -162,7 +162,7 @@ function computeFloatingLayerPosition(
       top: clamp(Math.round(top), margin, Math.max(margin, viewportHeight - height - margin)),
       visibility: options.hideWhenAnchorOutOfView && !anchorIsVisible(anchor, viewportWidth, viewportHeight) ? 'hidden' : undefined,
       width: options.matchAnchorWidth ? width : undefined,
-      zIndex: TOP_LAYER_Z_INDEX,
+      zIndex: POPOVER_LAYER_Z_INDEX,
     },
   }
 }
@@ -246,7 +246,7 @@ export function useFloatingLayerPosition(
       position: 'fixed' as const,
       top: 0,
       visibility: 'hidden' as const,
-      zIndex: TOP_LAYER_Z_INDEX,
+      zIndex: POPOVER_LAYER_Z_INDEX,
     },
     updatePosition,
   }

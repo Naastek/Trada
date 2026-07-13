@@ -1,14 +1,15 @@
 // @vitest-environment node
+import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
 import ExcelJS from 'exceljs'
 import request from 'supertest'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createSeededTestApp } from '../fixtures/testApp'
 import { confirmInventoryImport } from '../../server/modules/inventory/inventoryXlsxService'
 import type { Queryable } from '../../server/shared/types'
 
 async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
   const agent = request.agent(app)
-  await agent.post('/api/auth/login').send({ username: 'admin', password: 'Admin123!' }).expect(200)
+  await agent.post('/api/auth/login').send({ username: 'admin', password: TEST_ONLY_PASSWORDS.admin }).expect(200)
   return agent
 }
 
@@ -75,25 +76,27 @@ function visibleHeaders(sheet: ExcelJS.Worksheet) {
 type TransactionClientLike = Queryable & { connect: () => Promise<never>; release: () => void }
 type ProductionLikePool = Queryable & { connect: () => Promise<TransactionClientLike> }
 
-function productionLikePool(pool: Queryable): ProductionLikePool {
+function productionLikePool(pool: Queryable): {
+  nestedConnect: ReturnType<typeof vi.fn>
+  pool: ProductionLikePool
+} {
   const connectable = pool as Queryable & { connect: () => Promise<Queryable & { release: () => void }> }
-  return {
+  const nestedConnect = vi.fn(async () => {
+    throw new Error('nested connect attempted')
+  })
+  return { nestedConnect, pool: {
     query: connectable.query.bind(connectable),
     connect: async () => {
       const client = await connectable.connect()
       return new Proxy(client, {
         get(target, prop, receiver) {
-          if (prop === 'connect') {
-            return async () => {
-              throw new Error('nested connect attempted')
-            }
-          }
+          if (prop === 'connect') return nestedConnect
           const value = Reflect.get(target, prop, receiver)
           return typeof value === 'function' ? value.bind(target) : value
         },
       }) as TransactionClientLike
     },
-  }
+  } }
 }
 
 describe('inventory xlsx import', () => {
@@ -259,12 +262,18 @@ describe('inventory xlsx import', () => {
     const agent = await loginAdmin(app)
     const workbook = await completedInventoryTemplate(agent)
 
-    const result = await confirmInventoryImport(productionLikePool(pool), 'USER-ADMIN', workbook)
+    const productionLike = productionLikePool(pool)
+    const client = await productionLike.pool.connect()
+    await client.query('begin')
+    const result = await confirmInventoryImport(client, 'USER-ADMIN', workbook)
+    await client.query('commit')
+    client.release()
 
     expect(result.summary).toMatchObject({
       updateRows: 20,
       errorRows: 0,
     })
+    expect(productionLike.nestedConnect).not.toHaveBeenCalled()
   })
 
   it('rejects impossible balance dates during preview', async () => {
@@ -290,6 +299,31 @@ describe('inventory xlsx import', () => {
         }),
       ]),
     )
+  })
+
+  it('rejects precision and range overflow identically during inventory preview and confirm', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    const workbook = await completedInventoryTemplate(agent, (sheet) => {
+      findTemplateRow(sheet, '上海仓', '土维艺起酥油').getCell(3).value = '1.0001'
+      findTemplateRow(sheet, '上海仓', '紫维艺起酥油').getCell(3).value = '1000000000'
+    })
+
+    const preview = await agent
+      .post('/api/inventories/import/preview')
+      .attach('file', workbook, 'inventory.xlsx')
+      .expect(200)
+    expect(preview.body.summary.errorRows).toBe(2)
+    expect(preview.body.errors.map((row: { message: string }) => row.message)).toEqual([
+      '当前库存余量最多支持 3 位小数',
+      '当前库存余量不能超过 999999999.999',
+    ])
+
+    await agent.post('/api/inventories/import/confirm').attach('file', workbook, 'inventory.xlsx').expect(400)
+    const persisted = await pool.query<{ count: number }>(
+      "select count(*)::int as count from inventories where on_hand_qty_ton in (1.0001, 1000000000)",
+    )
+    expect(persisted.rows[0]?.count).toBe(0)
   })
 
   it('preserves existing expiry dates when importing stock balances', async () => {

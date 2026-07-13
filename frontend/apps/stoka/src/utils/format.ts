@@ -34,7 +34,7 @@ export function numberInputText(value: unknown) {
 }
 
 export function ton(value: unknown) {
-  return Math.round(n(value)).toLocaleString('zh-CN')
+  return n(value).toLocaleString('zh-CN', { maximumFractionDigits: 3 })
 }
 
 export function kg(value: unknown) {
@@ -51,12 +51,14 @@ export function ratio(value: unknown) {
 
 export function box(valueTon: unknown, product: Product | undefined) {
   if (!product) return '-'
-  return Math.round(n(valueTon) * n(product.box_conversion_rate)).toLocaleString('zh-CN')
+  const boxWeightKg = n(product.box_weight_kg)
+  return Math.round(boxWeightKg > 0 ? (n(valueTon) * 1000) / boxWeightKg : 0).toLocaleString('zh-CN')
 }
 
 export function productSpec(product: Product | undefined) {
   if (!product) return '-'
-  return `${product.specification}，${kg(product.box_weight_kg)} kg/箱，${boxRate(product.box_conversion_rate)} 箱/吨`
+  const boxWeightKg = n(product.box_weight_kg)
+  return `${product.specification}，${kg(boxWeightKg)} kg/箱，${boxRate(boxWeightKg > 0 ? 1000 / boxWeightKg : 0)} 箱/吨`
 }
 
 export function parameterLabel(row: ParameterRow | Record<string, unknown>) {

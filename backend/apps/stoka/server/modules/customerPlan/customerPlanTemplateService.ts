@@ -1,7 +1,8 @@
 import ExcelJS from 'exceljs'
 import { badRequest, badRequestWithDetails, notFound } from '../../shared/errors.js'
 import { createId } from '../../shared/ids.js'
-import type { Queryable, TransactionCapable } from '../../shared/types.js'
+import { isTransactionCapablePool } from '../../shared/transactions.js'
+import type { Queryable } from '../../shared/types.js'
 import { logOperation } from '../operationLog/operationLogService.js'
 
 const headers = ['模板名称', '仓库名称', '分摊比例%'] as const
@@ -46,7 +47,7 @@ type ParsedLine = {
   templateName: string
   customer: MasterCustomer
   warehouse: MasterWarehouse
-  ratioPct: number
+  ratioBasisPoints: number
 }
 
 type RowError = {
@@ -74,12 +75,8 @@ export type PlanSplitTemplateImportPreview = {
   }>
 }
 
-function canConnect(pool: Queryable): pool is Queryable & TransactionCapable {
-  return typeof (pool as Partial<TransactionCapable>).connect === 'function'
-}
-
 async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => Promise<T>) {
-  if (!canConnect(pool)) return work(pool)
+  if (!isTransactionCapablePool(pool)) return work(pool)
   const client = await pool.connect()
   try {
     await client.query('begin')
@@ -118,18 +115,39 @@ function isPercentFormatted(cell: ExcelJS.Cell): boolean {
   return typeof cell.numFmt === 'string' && cell.numFmt.includes('%')
 }
 
+function numericRatioBasisPoints(value: number, percentFormatted: boolean): number | 'invalid' {
+  if (!Number.isFinite(value) || value <= 0) return 'invalid'
+  const scaled = value * (percentFormatted ? 10_000 : 100)
+  const basisPoints = Math.round(scaled)
+  if (!Number.isSafeInteger(basisPoints) || basisPoints > 999_999 || Math.abs(scaled - basisPoints) > 1e-7) {
+    return 'invalid'
+  }
+  return basisPoints
+}
+
+function textRatioBasisPoints(value: string): number | 'invalid' {
+  const text = value.replace(/%$/, '')
+  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(text)
+  if (!match) return 'invalid'
+  const integer = match[1].replace(/^0+(?=\d)/, '')
+  if (integer.length > 4) return 'invalid'
+  const basisPoints = Number(integer) * 100 + Number((match[2] ?? '').padEnd(2, '0'))
+  return basisPoints > 0 ? basisPoints : 'invalid'
+}
+
+function formatRatioBasisPoints(basisPoints: number): string {
+  return `${Math.trunc(basisPoints / 100)}.${String(basisPoints % 100).padStart(2, '0')}`
+}
+
 function ratioValue(cell: ExcelJS.Cell): number | null | 'invalid' {
   const numericValue = numericCellValue(cell)
   if (numericValue !== null) {
-    if (!Number.isFinite(numericValue) || numericValue <= 0) return 'invalid'
-    return isPercentFormatted(cell) ? numericValue * 100 : numericValue
+    return numericRatioBasisPoints(numericValue, isPercentFormatted(cell))
   }
 
-  const text = cellText(cell).replace(/%$/, '').trim()
+  const text = cellText(cell)
   if (!text) return null
-  const parsed = Number(text)
-  if (!Number.isFinite(parsed) || parsed <= 0) return 'invalid'
-  return parsed
+  return textRatioBasisPoints(text)
 }
 
 function groupKey(customerId: string, templateName: string) {
@@ -335,15 +353,16 @@ async function parseWorkbook(pool: Queryable, customerId: string, buffer: Buffer
     const row = sheet.getRow(rowNumber)
     const templateName = cellText(row.getCell(headerMap.get('模板名称') ?? 1))
     const warehouseName = cellText(row.getCell(headerMap.get('仓库名称') ?? 2))
-    const ratioPct = ratioValue(row.getCell(headerMap.get('分摊比例%') ?? 3))
+    const ratioBasisPoints = ratioValue(row.getCell(headerMap.get('分摊比例%') ?? 3))
 
-    if (!templateName && !warehouseName && ratioPct === null) {
-      continue
-    }
-    if (ratioPct === null) {
+    if (!templateName && !warehouseName && ratioBasisPoints === null) {
       continue
     }
     totalRows += 1
+    if (ratioBasisPoints === null) {
+      errors.push({ rowNumber, message: '分摊比例必填' })
+      continue
+    }
     if (!templateName) {
       errors.push({ rowNumber, message: '模板名称必填' })
       continue
@@ -353,8 +372,8 @@ async function parseWorkbook(pool: Queryable, customerId: string, buffer: Buffer
       errors.push({ rowNumber, message: '仓库名称不属于系统启用大仓' })
       continue
     }
-    if (ratioPct === 'invalid') {
-      errors.push({ rowNumber, message: '分摊比例必须是大于 0 的数字' })
+    if (ratioBasisPoints === 'invalid') {
+      errors.push({ rowNumber, message: '分摊比例必须是大于 0 且最多 2 位小数的普通十进制数字' })
       continue
     }
     parsedLines.push({
@@ -362,12 +381,12 @@ async function parseWorkbook(pool: Queryable, customerId: string, buffer: Buffer
       templateName,
       customer,
       warehouse,
-      ratioPct,
+      ratioBasisPoints,
     })
   }
 
   const seenWarehouseByGroup = new Map<string, Set<string>>()
-  const groupTotals = new Map<string, { total: number; rowNumber: number; customerId: string; templateName: string }>()
+  const groupTotals = new Map<string, { totalBasisPoints: number; rowNumber: number; customerId: string; templateName: string }>()
   for (const line of parsedLines) {
     const key = groupKey(line.customer.id, line.templateName)
     const seen = seenWarehouseByGroup.get(key) ?? new Set<string>()
@@ -377,17 +396,17 @@ async function parseWorkbook(pool: Queryable, customerId: string, buffer: Buffer
     seen.add(line.warehouse.id)
     seenWarehouseByGroup.set(key, seen)
     const group = groupTotals.get(key) ?? {
-      total: 0,
+      totalBasisPoints: 0,
       rowNumber: line.rowNumber,
       customerId: line.customer.id,
       templateName: line.templateName,
     }
-    group.total += line.ratioPct
+    group.totalBasisPoints += line.ratioBasisPoints
     groupTotals.set(key, group)
   }
   for (const group of groupTotals.values()) {
-    if (Math.abs(group.total - 100) > 0.01) {
-      errors.push({ rowNumber: group.rowNumber, message: `同一模板的大仓比例合计必须等于 100%，当前为 ${group.total.toFixed(2)}%` })
+    if (group.totalBasisPoints !== 10_000) {
+      errors.push({ rowNumber: group.rowNumber, message: `同一模板的大仓比例合计必须等于 100%，当前为 ${formatRatioBasisPoints(group.totalBasisPoints)}%` })
     }
   }
 
@@ -425,7 +444,7 @@ export async function previewCustomerPlanSplitTemplateImport(
       templateName: line.templateName,
       customerName: line.customer.customer_name,
       warehouseName: line.warehouse.warehouse_name,
-      ratioPct: line.ratioPct.toFixed(2),
+      ratioPct: formatRatioBasisPoints(line.ratioBasisPoints),
     })),
   }
 }
@@ -455,7 +474,8 @@ export async function confirmCustomerPlanSplitTemplateImport(
          from customer_plan_split_templates
          where customer_id = $1
            and template_name = $2
-         order by season_label nulls first, updated_at desc, id`,
+         order by season_label nulls first, updated_at desc, id
+         for update`,
         [first.customer.id, first.templateName],
       )
       const templateId = existing.rows[0]?.id ?? createId('SPLIT-TPL')
@@ -489,7 +509,7 @@ export async function confirmCustomerPlanSplitTemplateImport(
           `insert into customer_plan_split_template_lines
             (id, template_id, customer_id, warehouse_id, split_ratio_pct)
            values ($1, $2, $3, $4, $5)`,
-          [createId('SPLIT-TPL-LINE'), templateId, line.customer.id, line.warehouse.id, line.ratioPct.toFixed(2)],
+          [createId('SPLIT-TPL-LINE'), templateId, line.customer.id, line.warehouse.id, formatRatioBasisPoints(line.ratioBasisPoints)],
         )
       }
       await logOperation(client, {
@@ -514,22 +534,22 @@ export async function confirmCustomerPlanSplitTemplateImport(
       templateName: line.templateName,
       customerName: line.customer.customer_name,
       warehouseName: line.warehouse.warehouse_name,
-      ratioPct: line.ratioPct.toFixed(2),
+      ratioPct: formatRatioBasisPoints(line.ratioBasisPoints),
     })),
   }
 }
 
 export async function deleteCustomerPlanSplitTemplate(pool: Queryable, userId: string | undefined, id: string) {
-  const existing = await pool.query<TemplateRow>(
-    `select *
-     from customer_plan_split_templates
-     where id = $1`,
-    [id],
-  )
-  const template = existing.rows[0]
-  if (!template) notFound('分摊模板不存在')
-
-  await withTransaction(pool, async (client) => {
+  return withTransaction(pool, async (client) => {
+    const existing = await client.query<TemplateRow>(
+      `select *
+       from customer_plan_split_templates
+       where id = $1
+       for update`,
+      [id],
+    )
+    const template = existing.rows[0]
+    if (!template) notFound('分摊模板不存在')
     await client.query('delete from customer_plan_split_templates where id = $1', [id])
     await logOperation(client, {
       userId,
@@ -543,7 +563,6 @@ export async function deleteCustomerPlanSplitTemplate(pool: Queryable, userId: s
       },
       newValue: { id, deleted: true },
     })
+    return { id, deleted: true }
   })
-
-  return { id, deleted: true }
 }

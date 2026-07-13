@@ -1,5 +1,106 @@
 export const MODULE_KEYS = ['formdesk', 'stoka', 'seal'];
 export const PLATFORM_AUTH_MODES = ['off', 'bridge', 'required'];
+export const DEFAULT_MODULE_HTTP_TIMEOUT_MS = 5_000;
+export const MIN_PRODUCTION_SECRET_BYTES = 32;
+/** Marks a 401 from session-identity as rejected internal credentials, not a user session denial. */
+export const PLATFORM_INTERNAL_AUTH_REJECTED_HEADER = 'x-trada-internal-auth-rejected';
+export function isProductionLikeEnvironment(nodeEnv) {
+    const normalized = nodeEnv?.trim().toLowerCase() ?? '';
+    return normalized !== '' && normalized !== 'development' && normalized !== 'test';
+}
+const KNOWN_SECRET_PLACEHOLDERS = new Set([
+    'change-me',
+    'changeme',
+    'default-internal-token',
+    'default-session-secret',
+    'dev-internal-token',
+    'dev-session-secret',
+    'example-secret',
+    'replace-before-first-seed',
+    'replace-me',
+    'replace-with-long-random-password',
+    'replace-with-long-random-secret',
+    'replace-with-password',
+    'replace-with-same-internal-token-as-passauth-and-formdesk',
+    'replace-with-same-secret-as-formdesk',
+    'replace-with-same-secret-as-stoka',
+    'secret',
+    'set-explicitly',
+    'test-secret',
+    'your-secret-here',
+]);
+export class PlatformModuleAccessError extends Error {
+    status;
+    constructor(status, message, options = {}) {
+        super(message, options);
+        this.name = 'PlatformModuleAccessError';
+        this.status = validErrorStatus(status) ?? 502;
+    }
+}
+export function assertStrongProductionSecret(name, value) {
+    const normalized = value?.trim() ?? '';
+    if (!normalized) {
+        throw new Error(`${name} is required in a production-like environment`);
+    }
+    if (KNOWN_SECRET_PLACEHOLDERS.has(normalized.toLowerCase())) {
+        throw new Error(`${name} must not use a known placeholder in a production-like environment`);
+    }
+    if (new TextEncoder().encode(normalized).byteLength < MIN_PRODUCTION_SECRET_BYTES) {
+        throw new Error(`${name} must contain at least ${MIN_PRODUCTION_SECRET_BYTES} UTF-8 bytes in a production-like environment`);
+    }
+    return normalized;
+}
+function validErrorStatus(status) {
+    return typeof status === 'number' &&
+        Number.isInteger(status) &&
+        status >= 400 &&
+        status <= 599
+        ? status
+        : null;
+}
+function statusFromError(error) {
+    if (typeof error === 'object' &&
+        error !== null &&
+        'status' in error) {
+        return validErrorStatus(error.status);
+    }
+    return null;
+}
+function isTimeoutError(error) {
+    return error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
+}
+function publicModuleAccessErrorMessage(status) {
+    if (status === 401)
+        return '请先登录 PassAuth';
+    if (status === 403)
+        return '当前账号无权访问该模块';
+    if (status === 504)
+        return 'PassAuth 模块访问校验超时';
+    return 'PassAuth 模块访问校验失败';
+}
+export function normalizePlatformModuleAccessError(error) {
+    const explicitStatus = statusFromError(error);
+    if (explicitStatus !== null) {
+        const message = publicModuleAccessErrorMessage(explicitStatus);
+        if (error instanceof PlatformModuleAccessError &&
+            error.status === explicitStatus &&
+            error.message === message) {
+            return error;
+        }
+        return new PlatformModuleAccessError(explicitStatus, message, { cause: error });
+    }
+    if (isTimeoutError(error)) {
+        return new PlatformModuleAccessError(504, publicModuleAccessErrorMessage(504), { cause: error });
+    }
+    return new PlatformModuleAccessError(502, publicModuleAccessErrorMessage(502), { cause: error });
+}
+function requestTimeout(value) {
+    const timeoutMs = value ?? DEFAULT_MODULE_HTTP_TIMEOUT_MS;
+    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+        throw new Error('Module HTTP request timeout must be a positive finite number');
+    }
+    return Math.ceil(timeoutMs);
+}
 export function parseModuleKey(value) {
     return MODULE_KEYS.includes(value) ? value : null;
 }
@@ -16,6 +117,25 @@ export function parsePlatformAuthMode(value, fallback = 'bridge') {
     }
     if (!PLATFORM_AUTH_MODES.includes(normalized)) {
         throw new Error(`Invalid PLATFORM_AUTH_MODE: ${value}`);
+    }
+    return normalized;
+}
+export function parsePlatformAuthVerifyUrl(value, platformAuthMode) {
+    const normalized = value?.trim();
+    if (!normalized) {
+        if (platformAuthMode === 'required') {
+            throw new Error('PLATFORM_AUTH_VERIFY_URL is required when PLATFORM_AUTH_MODE=required');
+        }
+        return undefined;
+    }
+    try {
+        const url = new URL(normalized);
+        if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+            throw new Error('unsupported protocol');
+        }
+    }
+    catch {
+        throw new Error('PLATFORM_AUTH_VERIFY_URL must be an absolute HTTP(S) URL');
     }
     return normalized;
 }
@@ -56,31 +176,45 @@ function parsePermissionDebugContext(value, moduleKey) {
         expiresAt: context.expiresAt,
     };
 }
-export function createPlatformModuleAccessVerifier({ endpointBaseUrl, sessionCookieName = 'passauth_session', }) {
+export function createPlatformModuleAccessVerifier({ endpointBaseUrl, requestTimeoutMs, sessionCookieName = 'passauth_session', }) {
     const normalizedBaseUrl = endpointBaseUrl.trim();
+    const timeoutMs = requestTimeout(requestTimeoutMs);
     return async ({ moduleKey, sessionToken, debugToken }) => {
         const url = new URL(`/internal/passauth/module-access/${moduleKey}`, normalizedBaseUrl);
         const cookies = [`${sessionCookieName}=${encodeURIComponent(sessionToken)}`];
         if (debugToken) {
             cookies.push(`${permissionDebugCookieName(moduleKey)}=${encodeURIComponent(debugToken)}`);
         }
-        const response = await fetch(url, {
-            headers: {
-                Cookie: cookies.join('; '),
-            },
-        });
-        if (!response.ok) {
-            const error = new Error('PassAuth module access denied');
-            Object.assign(error, { status: response.status });
-            throw error;
+        let response;
+        try {
+            response = await fetch(url, {
+                headers: {
+                    Cookie: cookies.join('; '),
+                },
+                signal: AbortSignal.timeout(timeoutMs),
+            });
         }
-        const body = await response.json();
+        catch (error) {
+            throw normalizePlatformModuleAccessError(error);
+        }
+        if (!response.ok) {
+            const status = validErrorStatus(response.status) ?? 502;
+            throw new PlatformModuleAccessError(status, publicModuleAccessErrorMessage(status));
+        }
+        let body;
+        try {
+            body = await response.json();
+        }
+        catch (error) {
+            throw normalizePlatformModuleAccessError(error);
+        }
         const access = body.access;
         const responseModuleKey = typeof access?.moduleKey === 'string' ? parseModuleKey(access.moduleKey) : null;
         if (typeof access?.accountId !== 'string' ||
             typeof access?.username !== 'string' ||
             responseModuleKey !== moduleKey) {
-            throw new Error('PassAuth module access response is invalid');
+            const cause = new Error('PassAuth module access response is invalid');
+            throw new PlatformModuleAccessError(502, publicModuleAccessErrorMessage(502), { cause });
         }
         return {
             accountId: access.accountId,
@@ -90,6 +224,67 @@ export function createPlatformModuleAccessVerifier({ endpointBaseUrl, sessionCoo
             isPlatformAdmin: access.isPlatformAdmin === true,
             moduleKey: responseModuleKey,
             permissionDebug: parsePermissionDebugContext(access.permissionDebug, responseModuleKey),
+        };
+    };
+}
+/** Verifies a PassAuth session for shared tools that do not have module grants. */
+export function createPlatformSessionVerifier({ endpointBaseUrl, internalToken, requestTimeoutMs, sessionCookieName = 'passauth_session', }) {
+    const normalizedBaseUrl = endpointBaseUrl.trim();
+    const normalizedInternalToken = internalToken.trim();
+    const timeoutMs = requestTimeout(requestTimeoutMs);
+    if (!normalizedInternalToken) {
+        throw new Error('PassAuth internal token is required for session verification');
+    }
+    return async ({ sessionToken }) => {
+        let response;
+        try {
+            response = await fetch(new URL('/internal/passauth/session-identity', normalizedBaseUrl), {
+                headers: {
+                    Cookie: `${sessionCookieName}=${encodeURIComponent(sessionToken)}`,
+                    'x-trada-internal-token': normalizedInternalToken,
+                },
+                signal: AbortSignal.timeout(timeoutMs),
+            });
+        }
+        catch (error) {
+            throw normalizePlatformModuleAccessError(error);
+        }
+        if (!response.ok) {
+            const status = validErrorStatus(response.status) ?? 502;
+            if (status === 401 && response.headers.get(PLATFORM_INTERNAL_AUTH_REJECTED_HEADER) === '1') {
+                throw new PlatformModuleAccessError(502, publicModuleAccessErrorMessage(502), {
+                    cause: new Error('PassAuth internal session verifier authentication failed'),
+                });
+            }
+            // session-identity is an authentication gate for shared tools. Its only
+            // authorization-style denial is a temporary-password session, which must
+            // force the caller back through the PassAuth login/password-change flow.
+            if (status === 403) {
+                throw new PlatformModuleAccessError(401, publicModuleAccessErrorMessage(401));
+            }
+            throw new PlatformModuleAccessError(status, publicModuleAccessErrorMessage(status));
+        }
+        let body;
+        try {
+            body = await response.json();
+        }
+        catch (error) {
+            throw normalizePlatformModuleAccessError(error);
+        }
+        const identity = body.identity;
+        if (typeof identity?.authUserId !== 'string' ||
+            typeof identity.username !== 'string' ||
+            identity.status !== 'active') {
+            throw new PlatformModuleAccessError(502, publicModuleAccessErrorMessage(502), {
+                cause: new Error('PassAuth session identity response is invalid'),
+            });
+        }
+        return {
+            authUserId: identity.authUserId,
+            username: identity.username,
+            displayName: optionalTrimmedString(identity.displayName),
+            isPlatformAdmin: identity.isPlatformAdmin === true,
+            status: 'active',
         };
     };
 }

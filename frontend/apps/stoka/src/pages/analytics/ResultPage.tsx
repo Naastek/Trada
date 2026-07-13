@@ -3,7 +3,7 @@ import { AlertTriangle, BarChart3, CalendarClock, PackageCheck, Pencil, Save, Sc
 import { PermissionGate } from '@trada/ui/states'
 import { patchJson, requestErrorMessage, requestJson } from '../../api/client'
 import { Button, DataSyncStatus, DataTable, DateInput, Field, FormGrid, FormSummary, Modal, ModalActions, Page, PageActions, Panel, SegmentedControl, Stack, SummaryStrip, TableControlSummary, TableFilterSelect, TextAction, type DataTableColumn, type TableFilterChip } from '../../components/Primitives'
-import { EmptyState, ErrorState, Skeleton } from '../../components/states'
+import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { dispatchToast } from '../../components/toastEvents'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
 import { useApi } from '../../hooks/useApi'
@@ -571,7 +571,7 @@ export function ResultPage({
             },
           ]}
         />
-        {initialWorklistLoading ? <Skeleton label="缺口清单加载中" /> : null}
+        {initialWorklistLoading ? <LoadingState message="缺口清单加载中" /> : null}
         {error ? <ErrorState message={error} /> : null}
         {!loading && !error && !hasWorklistRows ? <EmptyState title="当前筛选没有待补缺口；可清除筛选或返回全盘透视定位风险组合。" /> : null}
         {hasWorklistRows ? (
@@ -652,7 +652,7 @@ export function ResultPage({
               </div>
               <p className="muted">预计入仓日期必须不晚于 {displayDate(selected.demandDate)}；建议生产时间按当前页面提前期倒推，仅用于显示。{selected.reason} · {selected.suggestedAction}</p>
             </Panel>
-            {drillLoading ? <Skeleton label="解释区加载中" /> : null}
+            {drillLoading ? <LoadingState message="解释区加载中" /> : null}
             {drillError ? <ErrorState message={drillError} /> : null}
             {drill ? (
               <>

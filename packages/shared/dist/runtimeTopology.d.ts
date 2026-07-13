@@ -1,9 +1,12 @@
 import type { ModuleKey } from './moduleAccess';
-export type RuntimeAppKey = ModuleKey | 'passauth';
+export declare const SHARED_TOOL_KEYS: readonly ["fapiaorule"];
+export type SharedToolKey = (typeof SHARED_TOOL_KEYS)[number];
+export type RuntimeAppKey = ModuleKey | SharedToolKey | 'passauth';
 export declare const TRADA_LOCAL_PORTS: {
     readonly formdesk: 8791;
     readonly stoka: 3000;
     readonly seal: 8792;
+    readonly fapiaorule: 8793;
     readonly passauth: 5176;
 };
 export declare const TRADA_PUBLIC_ROOT_PATH = "/trada";
@@ -14,12 +17,14 @@ export declare const TRADA_DEPLOY_BASE_PATHS: {
     readonly formdesk: "/trada/formdesk/";
     readonly stoka: "/trada/stoka/";
     readonly seal: "/trada/seal/";
+    readonly fapiaorule: "/trada/fapiaorule/";
     readonly passauth: "/trada/passauth/";
 };
 export declare const TRADA_API_BASE_PATHS: {
     readonly formdesk: "/trada/formdesk/api";
     readonly stoka: "/trada/stoka/api";
     readonly seal: "/trada/seal/api";
+    readonly fapiaorule: "/trada/fapiaorule/api";
     readonly passauth: "/trada/passauth/api";
 };
 export declare function withoutTrailingSlash(path: string): string;

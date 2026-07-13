@@ -16,6 +16,8 @@ const sourceRoots = [
   'frontend/apps/seal/shared',
   'backend/apps/seal/server',
   'backend/apps/seal/shared',
+  'frontend/apps/fapiaorule/src',
+  'backend/apps/fapiaorule/server',
   'packages/contracts/src',
   'frontend/packages/ui/src',
   'packages/shared/src',
@@ -120,7 +122,7 @@ function isBackendRuntimeDependency(packageName) {
   return (
     backendOnlyRuntimeDependencies.some((forbiddenPackage) =>
       matchesPackageName(packageName, forbiddenPackage),
-    ) || /^@trada\/(?:formdesk|platform|stoka|seal)-api$/.test(packageName)
+    ) || /^@trada\/(?:formdesk|platform|stoka|seal|fapiaorule)-api$/.test(packageName)
   )
 }
 
@@ -130,7 +132,7 @@ function isFrontendRuntimeDependency(packageName) {
       matchesPackageName(packageName, forbiddenPackage),
     ) ||
     packageName.startsWith('@vitejs/') ||
-    /^@trada\/(?:formdesk|platform|stoka|seal)-web$/.test(packageName)
+    /^@trada\/(?:formdesk|platform|stoka|seal|fapiaorule)-web$/.test(packageName)
   )
 }
 

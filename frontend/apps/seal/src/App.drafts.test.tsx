@@ -82,7 +82,7 @@ describe('Seal draft workflow', () => {
       return jsonResponse({ message: 'unexpected request' }, 500)
     })
     vi.stubGlobal('fetch', fetchMock)
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
     render(<App />)
 
     expect(await screen.findByRole('heading', { level: 1, name: '工作台' })).toBeInTheDocument()
@@ -99,6 +99,9 @@ describe('Seal draft workflow', () => {
     expect(within(draftBox).getByText('6.8批次，鹰嘴豆奶(1)')).toBeInTheDocument()
 
     fireEvent.click(within(draftBox).getByRole('button', { name: '删除草稿 6.8批次，鹰嘴豆奶(1)' }))
+    const deleteDialog = await screen.findByRole('dialog', { name: '彻底删除草稿' })
+    expect(confirmSpy).not.toHaveBeenCalled()
+    fireEvent.click(within(deleteDialog).getByRole('button', { name: '删除草稿' }))
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(

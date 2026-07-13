@@ -42,6 +42,7 @@ test('all app page-header entry points import and render shared Page', async () 
   const entryPoints = [
     'frontend/apps/formdesk/src/App.tsx',
     'frontend/apps/seal/src/App.tsx',
+    'frontend/apps/fapiaorule/src/App.tsx',
     'frontend/apps/platform/src/App.tsx',
     'frontend/apps/platform/src/routes/IdManager.tsx',
     'frontend/apps/platform/src/routes/PermissionDebug.tsx',

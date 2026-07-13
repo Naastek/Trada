@@ -1,11 +1,14 @@
 import type { ModuleKey } from './moduleAccess'
 
-export type RuntimeAppKey = ModuleKey | 'passauth'
+export const SHARED_TOOL_KEYS = ['fapiaorule'] as const
+export type SharedToolKey = (typeof SHARED_TOOL_KEYS)[number]
+export type RuntimeAppKey = ModuleKey | SharedToolKey | 'passauth'
 
 export const TRADA_LOCAL_PORTS = {
   formdesk: 8791,
   stoka: 3000,
   seal: 8792,
+  fapiaorule: 8793,
   passauth: 5176,
 } as const satisfies Record<RuntimeAppKey, number>
 
@@ -19,6 +22,7 @@ export const TRADA_DEPLOY_BASE_PATHS = {
   formdesk: `${TRADA_PUBLIC_ROOT_PATH}/formdesk/`,
   stoka: `${TRADA_PUBLIC_ROOT_PATH}/stoka/`,
   seal: `${TRADA_PUBLIC_ROOT_PATH}/seal/`,
+  fapiaorule: `${TRADA_PUBLIC_ROOT_PATH}/fapiaorule/`,
   passauth: `${TRADA_PUBLIC_ROOT_PATH}/passauth/`,
 } as const satisfies Record<RuntimeAppKey, string>
 
@@ -26,6 +30,7 @@ export const TRADA_API_BASE_PATHS = {
   formdesk: `${TRADA_PUBLIC_ROOT_PATH}/formdesk/api`,
   stoka: `${TRADA_PUBLIC_ROOT_PATH}/stoka/api`,
   seal: `${TRADA_PUBLIC_ROOT_PATH}/seal/api`,
+  fapiaorule: `${TRADA_PUBLIC_ROOT_PATH}/fapiaorule/api`,
   passauth: `${TRADA_PUBLIC_ROOT_PATH}/passauth/api`,
 } as const satisfies Record<RuntimeAppKey, string>
 

@@ -1032,15 +1032,6 @@ label {
   background: #f9fbf8;
 }
 
-.account-table-row {
-  cursor: pointer;
-}
-
-.account-table-row:focus-visible {
-  outline: 2px solid #7cb294;
-  outline-offset: -2px;
-}
-
 .account-table tbody tr.is-selected {
   background: #edf4f0;
 }
@@ -1053,6 +1044,7 @@ label {
   color: #5a665f;
 }
 
+.account-settings-cell,
 .password-reset-cell {
   min-width: 220px;
 }
@@ -2188,6 +2180,7 @@ label {
   }
 
   .mobile-menu-toggle {
+    background: var(--color-brand-strong);
     color: var(--color-brand-contrast);
   }
 

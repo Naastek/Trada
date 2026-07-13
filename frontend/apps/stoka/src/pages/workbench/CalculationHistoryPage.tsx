@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { DataTable, FilterGrid, Page, Panel, Section, SelectField, Stack, StatGrid } from '../../components/Primitives'
-import { EmptyState, ErrorState, Skeleton } from '../../components/states'
+import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { useApi } from '../../hooks/useApi'
 import { compactDateTime, ton } from '../../utils/format'
 
@@ -75,7 +75,7 @@ export function CalculationHistoryPanel({ showHeading = false }: { showHeading?:
           { label: '最新预警', value: latest?.summary.openAlerts ?? 0, tone: Number(latest?.summary.openAlerts ?? 0) > 0 ? 'danger' : 'ok', onClick: () => scrollToSection('calculation-run-list') },
         ]}
       />
-      {history.loading ? <Skeleton label="计算历史加载中" /> : null}
+      {history.loading ? <LoadingState message="计算历史加载中" /> : null}
       {history.error ? <ErrorState message={history.error} /> : null}
       {!history.loading && !history.error && history.data.rows.length === 0 ? <EmptyState title="暂无计算历史" /> : null}
       {history.data.rows.length > 0 ? (
@@ -100,7 +100,7 @@ export function CalculationHistoryPanel({ showHeading = false }: { showHeading?:
                 <SelectField label="基准批次" value={effectiveBaseline} onChange={setBaselineId} options={options} />
                 <SelectField label="目标批次" value={effectiveTarget} onChange={setTargetId} options={options} />
               </FilterGrid>
-              {diff.loading ? <Skeleton label="批次变化加载中" /> : null}
+              {diff.loading ? <LoadingState message="批次变化加载中" /> : null}
               {diff.error ? <ErrorState message={diff.error} /> : null}
               {!diff.loading && !diff.error ? (
                 <DataTable

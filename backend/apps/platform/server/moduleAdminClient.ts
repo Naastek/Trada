@@ -1,4 +1,4 @@
-import type { ModuleKey } from '@trada/shared/moduleAccess'
+import { DEFAULT_MODULE_HTTP_TIMEOUT_MS, type ModuleKey } from '@trada/shared/moduleAccess'
 
 export interface FormDeskCustomerPermissionOption {
   id: string
@@ -277,21 +277,46 @@ interface CreateHttpModuleAdminClientOptions {
   stokaBaseUrl?: string
   sealBaseUrl?: string
   internalToken?: string
+  requestTimeoutMs?: number
 }
 
 export type ModuleConnectionDiagnosticsProvider = () => Promise<ModuleConnectionDiagnostic[]>
-
-interface ApiErrorBody {
-  message?: string
-}
 
 export class ModuleAdminHttpError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    options: { cause?: unknown } = {},
   ) {
-    super(message)
+    super(message, options)
+    this.name = 'ModuleAdminHttpError'
   }
+}
+
+function requestTimeout(value: number | undefined): number {
+  const timeoutMs = value ?? DEFAULT_MODULE_HTTP_TIMEOUT_MS
+
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+    throw new Error('Module HTTP request timeout must be a positive finite number')
+  }
+
+  return Math.ceil(timeoutMs)
+}
+
+function isTimeoutError(error: unknown): boolean {
+  return error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')
+}
+
+function moduleRequestError(error: unknown): ModuleAdminHttpError {
+  if (error instanceof ModuleAdminHttpError) {
+    return error
+  }
+
+  if (isTimeoutError(error)) {
+    return new ModuleAdminHttpError(504, '模块权限接口请求超时', { cause: error })
+  }
+
+  return new ModuleAdminHttpError(502, '模块权限接口连接失败', { cause: error })
 }
 
 function trimTrailingSlash(value: string): string {
@@ -575,35 +600,38 @@ function sealPermissionOverridePayload(input: PagePermissionOverrideUpdateInput)
   }
 }
 
-async function parseResponseMessage(response: Response): Promise<string> {
-  try {
-    const body = (await response.json()) as ApiErrorBody
-    return body.message ?? '模块权限接口请求失败'
-  } catch {
-    return '模块权限接口请求失败'
-  }
-}
-
-async function requestJson<T>(
+async function requestJsonWithTimeout<T>(
   baseUrl: string,
   internalToken: string,
   path: string,
+  timeoutMs: number,
   options: RequestInit = {},
 ): Promise<T> {
-  const response = await fetch(`${baseUrl}${path}`, {
-    ...options,
-    headers: {
-      ...(options.body ? { 'content-type': 'application/json' } : {}),
-      'x-trada-internal-token': internalToken,
-      ...options.headers,
-    },
-  })
+  let response: Response
 
-  if (!response.ok) {
-    throw new ModuleAdminHttpError(response.status, await parseResponseMessage(response))
+  try {
+    response = await fetch(`${baseUrl}${path}`, {
+      ...options,
+      headers: {
+        ...(options.body ? { 'content-type': 'application/json' } : {}),
+        'x-trada-internal-token': internalToken,
+        ...options.headers,
+      },
+      signal: options.signal ?? AbortSignal.timeout(timeoutMs),
+    })
+  } catch (error) {
+    throw moduleRequestError(error)
   }
 
-  return (await response.json()) as T
+  if (!response.ok) {
+    throw new ModuleAdminHttpError(response.status, '模块权限接口请求失败')
+  }
+
+  try {
+    return (await response.json()) as T
+  } catch (error) {
+    throw moduleRequestError(error)
+  }
 }
 
 async function nullableRequest<T>(request: () => Promise<T>): Promise<T | null> {
@@ -639,11 +667,13 @@ export function createModuleConnectionDiagnostics({
   stokaBaseUrl,
   sealBaseUrl,
   internalToken,
+  requestTimeoutMs,
 }: CreateHttpModuleAdminClientOptions): ModuleConnectionDiagnosticsProvider {
   const normalizedFormDeskBaseUrl = normalizeBaseUrl(formdeskBaseUrl)
   const normalizedStokaBaseUrl = normalizeBaseUrl(stokaBaseUrl)
   const normalizedSealBaseUrl = normalizeBaseUrl(sealBaseUrl)
   const normalizedInternalToken = internalToken?.trim()
+  const timeoutMs = requestTimeout(requestTimeoutMs)
 
   async function checkModule(moduleKey: ModuleKey, baseUrl: string | null): Promise<ModuleConnectionDiagnostic> {
     const label = moduleLabel(moduleKey)
@@ -679,6 +709,7 @@ export function createModuleConnectionDiagnostics({
     try {
       const response = await fetch(`${baseUrl}/health`, {
         headers: { 'x-trada-internal-token': normalizedInternalToken },
+        signal: AbortSignal.timeout(timeoutMs),
       })
 
       if (response.ok) {
@@ -731,11 +762,13 @@ export function createHttpModuleAdminClient({
   stokaBaseUrl,
   sealBaseUrl,
   internalToken,
+  requestTimeoutMs,
 }: CreateHttpModuleAdminClientOptions): ModuleAdminClient | null {
   const normalizedFormDeskBaseUrl = normalizeBaseUrl(formdeskBaseUrl)
   const normalizedStokaBaseUrl = normalizeBaseUrl(stokaBaseUrl)
   const normalizedSealBaseUrl = normalizeBaseUrl(sealBaseUrl)
   const normalizedInternalToken = internalToken?.trim()
+  const timeoutMs = requestTimeout(requestTimeoutMs)
 
   if (!normalizedInternalToken) {
     return null
@@ -744,6 +777,13 @@ export function createHttpModuleAdminClient({
   if (!normalizedFormDeskBaseUrl && !normalizedStokaBaseUrl && !normalizedSealBaseUrl) {
     return null
   }
+
+  const requestJson = <T>(
+    baseUrl: string,
+    token: string,
+    path: string,
+    options: RequestInit = {},
+  ) => requestJsonWithTimeout<T>(baseUrl, token, path, timeoutMs, options)
 
   function requireFormDeskBaseUrl() {
     if (!normalizedFormDeskBaseUrl) {

@@ -1140,7 +1140,7 @@
 .drill-drawer {
   position: fixed;
   inset: 0;
-  z-index: calc(var(--trada-z-top-layer, 2147483000) + 1);
+  z-index: var(--trada-z-modal);
 }
 
 .drill-drawer__scrim {
@@ -1198,32 +1198,11 @@
   background: var(--color-surface-subtle);
 }
 
-.state-box {
-  min-height: 96px;
-  display: grid;
-  place-items: center;
-  border: 1px solid var(--color-border-panel);
-  border-radius: 8px;
-  background: var(--color-surface);
-  color: var(--color-text-muted);
-}
-
-.state-box--skeleton {
-  background: linear-gradient(90deg, var(--color-surface-subtle), var(--color-surface), var(--color-surface-subtle));
-  background-size: 200% 100%;
-  animation: trada-motion-skeleton 1.2s ease-in-out infinite;
-}
-
-.state-box--error {
-  color: var(--color-danger);
-  background: var(--color-danger-soft);
-}
-
 .toast-container {
   position: fixed;
   top: 18px;
   right: 18px;
-  z-index: 120;
+  z-index: var(--trada-z-popover);
   display: grid;
   gap: 8px;
   max-width: min(420px, calc(100vw - 32px));
@@ -1265,10 +1244,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .state-box--skeleton {
-    animation: none !important;
-  }
-
   .drill-drawer__scrim,
   .drill-drawer__panel,
   .toast {

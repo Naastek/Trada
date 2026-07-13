@@ -1,11 +1,13 @@
 import ExcelJS from 'exceljs'
-import { badRequest, badRequestWithDetails } from '../../shared/errors.js'
+import { badRequest, badRequestWithDetails, HttpError } from '../../shared/errors.js'
 import { addDays, parseDateOnly } from '../../shared/dates.js'
 import { toFixedTon } from '../../shared/numbers.js'
-import { boxQtyToTon } from '../../shared/quantity.js'
-import type { Queryable, TransactionCapable } from '../../shared/types.js'
+import { isTransactionCapablePool } from '../../shared/transactions.js'
+import type { Queryable } from '../../shared/types.js'
 import { createCustomerOrder } from './actualPickupService.js'
 import { logOperation } from '../operationLog/operationLogService.js'
+import { positiveNumeric12Scale3Number } from '../shared/inputValidation.js'
+import { resolveProductQuantity } from '../shared/productQuantity.js'
 
 const headers = ['客户', '仓库名称', 'SKU 名称', '出库日期', '到货日期', '订单箱数', '订单吨数', '备注'] as const
 const importSource = 'xlsx_import'
@@ -28,7 +30,7 @@ type MasterRow = {
   product_id: string
   product_name: string
   product_code: string
-  box_conversion_rate: string
+  box_weight_kg: string
 }
 
 type ParsedRow = {
@@ -37,6 +39,7 @@ type ParsedRow = {
   master: MasterRow
   outboundDate: string
   qtyTon: number
+  boxQty: number
   remark: string
   overwriteCount: number
 }
@@ -69,12 +72,8 @@ export type ActualPickupImportPreview = {
   }>
 }
 
-function canConnect(pool: Queryable): pool is Queryable & TransactionCapable {
-  return typeof (pool as Partial<TransactionCapable>).connect === 'function'
-}
-
 async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => Promise<T>) {
-  if (!canConnect(pool)) return work(pool)
+  if (!isTransactionCapablePool(pool)) return work(pool)
   const client = await pool.connect()
   try {
     await client.query('begin')
@@ -140,6 +139,20 @@ function quantityValue(cell: ExcelJS.Cell): number | null | 'invalid' {
   return parsed
 }
 
+type ParsedTonQuantity = { value: number | null; error: string | null }
+
+function tonQuantityValue(cell: ExcelJS.Cell): ParsedTonQuantity {
+  const raw = resolvedCellValue(cell)
+  if (raw === undefined || raw === null || raw === '') return { value: null, error: null }
+  const text = cellText(cell)
+  if (!text) return { value: null, error: null }
+  try {
+    return { value: positiveNumeric12Scale3Number(text, '订单吨数'), error: null }
+  } catch (error) {
+    return { value: null, error: error instanceof HttpError ? error.message : '订单吨数必须是大于 0 的数字' }
+  }
+}
+
 function boxQtyValue(cell: ExcelJS.Cell): number | null | 'invalid' {
   const value = quantityValue(cell)
   if (value === null || value === 'invalid') return value
@@ -203,7 +216,7 @@ async function getMasterRows(pool: Queryable, customerId: string): Promise<Maste
             p.id as product_id,
             p.product_name,
             p.product_code,
-            p.box_conversion_rate
+            p.box_weight_kg
      from product_customer_bindings pcb
      join customers c on c.id = pcb.customer_id
      join products p on p.id = pcb.product_id and p.status = 'active'
@@ -234,7 +247,9 @@ export async function createActualPickupTemplateWorkbook(pool: Queryable, custom
         '',
       ])
       orderRow.getCell(4).value = { formula: `IF(E${orderRow.number}="","",E${orderRow.number}-1)` }
-      orderRow.getCell(7).value = { formula: `IF(F${orderRow.number}="","",F${orderRow.number}/${Number(row.box_conversion_rate) || 1})` }
+      orderRow.getCell(7).value = {
+        formula: `IF(F${orderRow.number}="","",ROUND(F${orderRow.number}*${Number(row.box_weight_kg)}/1000,3))`,
+      }
     }
   }
   sheet.columns.forEach((column) => {
@@ -337,6 +352,7 @@ async function parseWorkbook(pool: Queryable, customerId: string, buffer: Buffer
   const errors: RowError[] = []
   const parsedRows: ParsedRow[] = []
   const parsedRowsByKey = new Map<string, ParsedRow>()
+  const invalidKeys = new Set<string>()
   let totalRows = 0
   let skippedRows = 0
 
@@ -352,7 +368,10 @@ async function parseWorkbook(pool: Queryable, customerId: string, buffer: Buffer
     const arrivalDate = arrivalDateColumn ? dateValue(row.getCell(arrivalDateColumn)) : null
     const explicitOutboundDate = outboundDateColumn ? dateValue(row.getCell(outboundDateColumn)) : null
     const outboundDate = arrivalDate ? addDays(arrivalDate, -1) : explicitOutboundDate
-    const qtyTon = qtyTonColumn ? quantityValue(row.getCell(qtyTonColumn)) : null
+    const qtyTonResult = qtyTonColumn
+      ? tonQuantityValue(row.getCell(qtyTonColumn))
+      : { value: null, error: null }
+    const qtyTon = qtyTonResult.value
     const boxQty = boxQtyColumn ? boxQtyValue(row.getCell(boxQtyColumn)) : null
     const remark = headerMap.has('remark') ? cellText(row.getCell(headerMap.get('remark') ?? 5)) : ''
 
@@ -369,7 +388,7 @@ async function parseWorkbook(pool: Queryable, customerId: string, buffer: Buffer
       errors.push({ rowNumber, message: '客户与当前选择客户不匹配' })
       continue
     }
-    if ((customerText || warehouseName || productText) && !outboundDate && (qtyTon === null || qtyTon === 'invalid')) {
+    if ((customerText || warehouseName || productText) && !outboundDate && (qtyTon === null || qtyTonResult.error)) {
       skippedRows += 1
       continue
     }
@@ -389,37 +408,77 @@ async function parseWorkbook(pool: Queryable, customerId: string, buffer: Buffer
       errors.push({ rowNumber, message: '出货日期必填且格式必须正确' })
       continue
     }
-    if (qtyTon === null && boxQty === null) {
-      skippedRows += 1
+    if (qtyTonResult.error) {
+      errors.push({ rowNumber, message: qtyTonResult.error })
       continue
     }
-    if (qtyTon === 'invalid' && (boxQty === null || boxQty === 'invalid')) {
-      errors.push({ rowNumber, message: '订单吨数必须是大于 0 的数字' })
+    if (qtyTon === null && boxQty === null) {
+      skippedRows += 1
       continue
     }
     if (boxQty === 'invalid') {
       errors.push({ rowNumber, message: '订单箱数必须是大于 0 的整数' })
       continue
     }
-    let resolvedQtyTon: number
-    if (qtyTon !== null && qtyTon !== 'invalid') {
-      resolvedQtyTon = qtyTon
-    } else {
-      if (boxQty === null) {
-        skippedRows += 1
-        continue
+    let resolvedQuantity: ReturnType<typeof resolveProductQuantity>
+    try {
+      const product = { id: master.product_id, box_weight_kg: master.box_weight_kg }
+      if (qtyTon !== null && boxQty !== null) {
+        try {
+          // 精确箱重可能换算出需四舍五入到 3 位小数的吨数；两列一致时保留显式箱数作为权威值。
+          resolvedQuantity = resolveProductQuantity({ qtyTon, boxQty }, product, '订单吨数', '订单箱数')
+        } catch (quantityError) {
+          if (!(quantityError instanceof HttpError) || quantityError.message !== '订单吨数与箱数不一致') {
+            throw quantityError
+          }
+          // 兼容既有模板“吨数优先”的约定：辅助箱数过期时，仍按有效整箱吨数重新计算箱数。
+          resolvedQuantity = resolveProductQuantity({ qtyTon }, product, '订单吨数', '订单箱数')
+        }
+      } else {
+        resolvedQuantity = resolveProductQuantity(qtyTon !== null ? { qtyTon } : { boxQty }, product, '订单吨数', '订单箱数')
       }
-      resolvedQtyTon = boxQtyToTon(boxQty, { id: master.product_id, box_conversion_rate: master.box_conversion_rate })
+    } catch (error) {
+      errors.push({ rowNumber, message: error instanceof HttpError ? error.message : '订单数量格式不正确' })
+      continue
     }
 
     const key = rowKey(master, outboundDate)
+    if (invalidKeys.has(key)) {
+      errors.push({ rowNumber, message: '同一客户、仓库、SKU 和日期的订单合计超过 999999999.999 吨' })
+      continue
+    }
     const existingRow = parsedRowsByKey.get(key)
     if (existingRow) {
-      existingRow.qtyTon += resolvedQtyTon
+      try {
+        const combined = resolveProductQuantity(
+          { boxQty: existingRow.boxQty + resolvedQuantity.boxQty },
+          { id: master.product_id, box_weight_kg: master.box_weight_kg },
+          '订单吨数合计',
+          '订单箱数合计',
+        )
+        existingRow.qtyTon = Number(combined.qtyTon)
+        existingRow.boxQty = combined.boxQty
+      } catch (error) {
+        errors.push({ rowNumber, message: error instanceof HttpError ? error.message : '订单吨数合计超出允许范围' })
+        invalidKeys.add(key)
+        parsedRowsByKey.delete(key)
+        const index = parsedRows.indexOf(existingRow)
+        if (index >= 0) parsedRows.splice(index, 1)
+        continue
+      }
       existingRow.remark = mergeRemarks(existingRow.remark, remark)
       continue
     }
-    const parsedRow = { rowNumber, key, master, outboundDate, qtyTon: resolvedQtyTon, remark, overwriteCount: 0 }
+    const parsedRow = {
+      rowNumber,
+      key,
+      master,
+      outboundDate,
+      qtyTon: Number(resolvedQuantity.qtyTon),
+      boxQty: resolvedQuantity.boxQty,
+      remark,
+      overwriteCount: 0,
+    }
     parsedRowsByKey.set(key, parsedRow)
     parsedRows.push(parsedRow)
   }
@@ -482,6 +541,7 @@ export async function confirmActualPickupImport(pool: Queryable, userId: string 
         productId: row.master.product_id,
         outboundDate: row.outboundDate,
         qtyTon: row.qtyTon,
+        boxQty: row.boxQty,
         source: importSource,
         remark: row.remark,
       })

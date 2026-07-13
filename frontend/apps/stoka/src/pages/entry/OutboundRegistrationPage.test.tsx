@@ -2,7 +2,7 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { emptyData, type ActualPickupRow, type AppData } from '../../types'
+import { emptyData, type ActualPickupRow, type AppData, type User } from '../../types'
 import { downloadXlsx, requestJson } from '../../api/client'
 import { OutboundRegistrationPage } from './OutboundRegistrationPage'
 
@@ -104,6 +104,26 @@ const data: AppData = {
   bindings: [{ id: 'PCB-001', customer_id: 'CUST-001', product_id: 'SKU-001' }],
   warehouses: [{ id: 'WH-001', warehouse_code: 'WH-001', warehouse_name: '上海仓', port_name: '上海', region: '华东', warehouse_type: '星双耀港口大仓', status: 'active' }],
   actualPickups: [pickupRow],
+}
+
+const keyAccountWithHistory: User = {
+  id: 'USER-KA-HISTORY',
+  username: 'ka-history',
+  displayName: 'KA（可看历史）',
+  role: 'key_account',
+  modulePermissions: {
+    effectivePermissionKeys: ['entry.outbound_registration.read', 'entry.outbound_registration.write', 'system.operation_logs.read'],
+  },
+}
+
+const salesAssistantWithoutHistory: User = {
+  id: 'USER-SALES-NO-HISTORY',
+  username: 'sales-no-history',
+  displayName: '销售助理（不可看历史）',
+  role: 'sales_assistant',
+  modulePermissions: {
+    effectivePermissionKeys: ['entry.outbound_registration.read', 'entry.outbound_registration.write'],
+  },
 }
 
 async function settlePlanOrderComparison() {
@@ -230,7 +250,7 @@ describe('OutboundRegistrationPage', () => {
             warehouseId: 'WH-001',
             productId: 'SKU-001',
             outboundDate: '2026-05-12',
-            qtyTon: '16',
+            qtyTon: '16.000',
             remark: '临时调整',
           }),
         }),
@@ -274,7 +294,7 @@ describe('OutboundRegistrationPage', () => {
             warehouseId: 'WH-001',
             productId: 'SKU-001',
             outboundDate: '2026-05-18',
-            qtyTon: '8',
+            qtyTon: '8.000',
             remark: '临时加单',
           }),
         }),
@@ -291,6 +311,47 @@ describe('OutboundRegistrationPage', () => {
     expect(screen.getAllByText('上海仓').length).toBeGreaterThan(0)
     expect(screen.getByText('120')).toBeInTheDocument()
     expect(screen.getByText('已过期')).toBeInTheDocument()
+  })
+
+  it('opens object-scoped operation history from a customer order row', async () => {
+    const user = userEvent.setup()
+    const fetchMock = vi.fn(async (url: RequestInfo | URL) => {
+      const href = String(url)
+      if (href === '/api/operation-logs?objectType=customer_order&objectId=PICKUP-001') {
+        return jsonResponse({
+          rows: [{
+            id: 'LOG-ORDER-001',
+            username: 'planner',
+            display_name: '计划员',
+            action_type: 'update_customer_order',
+            object_type: 'customer_order',
+            object_id: 'PICKUP-001',
+            reason: '调整订单吨数',
+            created_at: '2026-06-18T08:00:00.000Z',
+          }],
+        })
+      }
+      return jsonResponse({ rows: [] })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(<OutboundRegistrationPage data={data} reload={async () => undefined} user={keyAccountWithHistory} />)
+    await settlePlanOrderComparison()
+    await user.click(screen.getByRole('button', { name: '查看订单历史' }))
+
+    const dialog = await screen.findByRole('dialog', { name: '客户订单操作历史' })
+    expect(within(dialog).getByText('调整订单吨数')).toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/operation-logs?objectType=customer_order&objectId=PICKUP-001',
+      expect.objectContaining({ credentials: 'include' }),
+    )
+  })
+
+  it('hides customer order history when a sales-assistant user lacks operation-log permission', async () => {
+    render(<OutboundRegistrationPage data={data} reload={async () => undefined} user={salesAssistantWithoutHistory} />)
+    await settlePlanOrderComparison()
+
+    expect(screen.queryByRole('button', { name: '查看订单历史' })).not.toBeInTheDocument()
   })
 
   it('shows order coverage risk for valid orders and skips expired ones', async () => {
@@ -409,7 +470,7 @@ describe('OutboundRegistrationPage', () => {
       return jsonResponse({ rows: [] })
     })
     vi.stubGlobal('fetch', fetchMock)
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
     const reload = vi.fn(async () => undefined)
     render(<OutboundRegistrationPage data={twoCustomerData} reload={reload} />)
 
@@ -431,6 +492,9 @@ describe('OutboundRegistrationPage', () => {
     expect(screen.getByText('没有到货日期和订单数量的模板预留行会被忽略，不参与同步和计算。')).toBeInTheDocument()
     expect(screen.getByText('同一客户、仓库、SKU 和出库日期的多行会合并为一条订单。')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '确认同步' }))
+    const confirmDialog = await screen.findByRole('dialog', { name: '确认同步客户订单' })
+    expect(confirmSpy).not.toHaveBeenCalled()
+    await user.click(within(confirmDialog).getByRole('button', { name: '同步订单' }))
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(

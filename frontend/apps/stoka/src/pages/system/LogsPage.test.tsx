@@ -1,5 +1,5 @@
 import { render, screen, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyData, type AppData } from '../../types'
 import { LogsPage } from './LogsPage'
 
@@ -35,15 +35,24 @@ const data: AppData = {
 }
 
 describe('LogsPage', () => {
-  it('renders operation logs with design-system action semantics and export affordance', () => {
-    const { container } = render(<LogsPage data={data} />)
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  it('renders operation logs with design-system action semantics and export affordance', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ rows: data.logs }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    })))
+    const { container } = render(<LogsPage />)
 
     expect(container.querySelector('.eyebrow')).not.toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '操作日志' })).toBeInTheDocument()
-    expect(screen.getAllByText(/最近 300 条/).length).toBeGreaterThan(0)
+    expect(await screen.findByRole('heading', { name: '操作日志' })).toBeInTheDocument()
+    expect(screen.getByText('当前账号可访问范围内最近 300 条')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '导出日志' })).toBeInTheDocument()
 
-    const table = screen.getByRole('table', { name: '操作日志' })
+    const table = await screen.findByRole('table', { name: '操作日志' })
     expect(within(table).getByRole('columnheader', { name: '动作' })).toBeInTheDocument()
     expect(within(table).getByText('新增')).toHaveClass('operation-action-chip', 'operation-action-chip--create')
     expect(within(table).getByText('恢复')).toHaveClass('operation-action-chip', 'operation-action-chip--restore')

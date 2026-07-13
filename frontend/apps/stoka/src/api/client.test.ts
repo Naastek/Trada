@@ -159,6 +159,36 @@ describe('requestJson data change events', () => {
 
     expect(events).toHaveLength(0)
   })
+
+  it('preserves the restore re-auth contract and emits its dedicated hard-gate event', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      code: 'STOKA_REAUTH_REQUIRED_AFTER_RESTORE',
+      message: '数据恢复后需要重新登录 PassAuth 才能继续修改',
+      reauthRequired: true,
+    }), {
+      status: 423,
+      headers: { 'Content-Type': 'application/json' },
+    })))
+    const reauthListener = vi.fn()
+    const {
+      requestJson,
+      RESTORE_REAUTH_REQUIRED_EVENT,
+    } = await import('./client')
+    window.addEventListener(RESTORE_REAUTH_REQUIRED_EVENT, reauthListener)
+
+    try {
+      await expect(requestJson('/api/backups', { method: 'POST' })).rejects.toMatchObject({
+        code: 'STOKA_REAUTH_REQUIRED_AFTER_RESTORE',
+        message: '数据恢复后需要重新登录 PassAuth 才能继续修改',
+        reauthRequired: true,
+        status: 423,
+      })
+    } finally {
+      window.removeEventListener(RESTORE_REAUTH_REQUIRED_EVENT, reauthListener)
+    }
+
+    expect(reauthListener).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('refreshPassAuthSession', () => {
@@ -227,5 +257,61 @@ describe('refreshPassAuthSession', () => {
 
     expect(sessionExpiredListener).not.toHaveBeenCalled()
     expect(warnSpy).toHaveBeenCalledWith('PassAuth session refresh failed with status 502; will retry.')
+  })
+})
+
+describe('owned operational reads and logout', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    vi.resetModules()
+  })
+
+  it('does not turn an optional 500 response into an empty successful list', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ message: '日志服务异常' }), {
+      status: 500,
+      headers: { 'Content-Type': 'application/json' },
+    })))
+    const { optionalRows } = await import('./client')
+
+    await expect(optionalRows('/api/operation-logs')).rejects.toMatchObject({
+      message: '日志服务异常',
+      status: 500,
+    })
+  })
+
+  it('encodes object-scoped operation-log filters together', async () => {
+    vi.stubEnv('VITE_API_BASE_PATH', '/api')
+    vi.resetModules()
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ rows: [] }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    const client = await import('./client')
+    const fetchOperationLogs = (client as typeof client & {
+      fetchOperationLogs?: (filter: { objectType: string; objectId: string }) => Promise<unknown[]>
+    }).fetchOperationLogs
+
+    expect(fetchOperationLogs).toEqual(expect.any(Function))
+    await fetchOperationLogs?.({ objectType: 'customer_order', objectId: 'ORDER / 001' })
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/operation-logs?objectType=customer_order&objectId=ORDER+%2F+001',
+      expect.objectContaining({ credentials: 'include' }),
+    )
+  })
+
+  it('rejects PassAuth logout failures instead of reporting success', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ message: 'PassAuth 退出失败' }), {
+      status: 503,
+      headers: { 'Content-Type': 'application/json' },
+    })))
+    const { revokePassAuthSession } = await import('./client')
+
+    await expect(revokePassAuthSession()).rejects.toMatchObject({
+      message: 'PassAuth 退出失败',
+      status: 503,
+    })
   })
 })

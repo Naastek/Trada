@@ -55,6 +55,12 @@ create table if not exists permission_debug_sessions (
   revoked_at text
 );
 
+create table if not exists platform_bootstrap_markers (
+  marker_key text primary key,
+  outcome text not null,
+  completed_at text not null
+);
+
 create index if not exists idx_permission_debug_sessions_actor_module
   on permission_debug_sessions(actor_account_id, module_key);
 `

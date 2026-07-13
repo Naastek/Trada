@@ -15,6 +15,9 @@ import { hashPassword, hashPasswordAsync, verifyPassword } from '../../server/au
 
 let tempDir = ''
 let repository: PlatformRepository
+const strongPlatformSessionSecret = 'platform-session-secret-32-bytes-minimum'
+const strongInternalToken = 'platform-internal-token-32-bytes-minimum'
+const strongInitialAdminPassword = 'platform-initial-admin-password-32-bytes-minimum'
 
 function cookieHeader(response: request.Response): string {
   const header = response.headers['set-cookie']
@@ -376,7 +379,7 @@ describe('PassAuth platform auth API', () => {
       loadPlatformConfig(
         {
           NODE_ENV: 'production',
-          PLATFORM_SESSION_SECRET: 'real-platform-session-secret',
+          PLATFORM_SESSION_SECRET: strongPlatformSessionSecret,
         },
         tempDir,
       ),
@@ -386,7 +389,7 @@ describe('PassAuth platform auth API', () => {
       loadPlatformConfig(
         {
           NODE_ENV: 'production',
-          PLATFORM_SESSION_SECRET: 'real-platform-session-secret',
+          PLATFORM_SESSION_SECRET: strongPlatformSessionSecret,
           TRADA_INTERNAL_TOKEN: 'dev-internal-token',
         },
         tempDir,
@@ -394,11 +397,76 @@ describe('PassAuth platform auth API', () => {
     ).toThrow(/TRADA_INTERNAL_TOKEN/)
   })
 
+  it('production env disables initial-admin bootstrap when only the username remains configured', () => {
+    const productionEnv = {
+      NODE_ENV: 'production',
+      PLATFORM_INITIAL_ADMIN_USERNAME: 'admin',
+      PLATFORM_SESSION_SECRET: strongPlatformSessionSecret,
+      TRADA_INTERNAL_TOKEN: strongInternalToken,
+    }
+
+    expect(loadPlatformConfig(productionEnv, tempDir)).toMatchObject({
+      initialAdminUsername: 'admin',
+      initialAdminPassword: null,
+    })
+    expect(loadPlatformConfig({
+      ...productionEnv,
+      PLATFORM_INITIAL_ADMIN_PASSWORD: '   ',
+    }, tempDir)).toMatchObject({
+      initialAdminUsername: 'admin',
+      initialAdminPassword: null,
+    })
+  })
+
+  it('production env rejects an explicitly blank initial-admin username when the password is configured', () => {
+    expect(() => loadPlatformConfig({
+      NODE_ENV: 'production',
+      PLATFORM_INITIAL_ADMIN_PASSWORD: strongInitialAdminPassword,
+      PLATFORM_INITIAL_ADMIN_USERNAME: '   ',
+      PLATFORM_SESSION_SECRET: strongPlatformSessionSecret,
+      TRADA_INTERNAL_TOKEN: strongInternalToken,
+    }, tempDir)).toThrow(/PLATFORM_INITIAL_ADMIN_USERNAME/)
+  })
+
+  it('production env rejects short and placeholder secrets using UTF-8 byte length', () => {
+    expect(() => loadPlatformConfig({
+      NODE_ENV: 'production',
+      PLATFORM_SESSION_SECRET: 'x',
+      TRADA_INTERNAL_TOKEN: strongInternalToken,
+    }, tempDir)).toThrow(/32/)
+
+    expect(() => loadPlatformConfig({
+      NODE_ENV: 'production',
+      PLATFORM_SESSION_SECRET: 'change-me',
+      TRADA_INTERNAL_TOKEN: strongInternalToken,
+    }, tempDir)).toThrow(/placeholder/i)
+
+    expect(() => loadPlatformConfig({
+      NODE_ENV: 'production',
+      PLATFORM_SESSION_SECRET: strongPlatformSessionSecret,
+      TRADA_INTERNAL_TOKEN: 'short-token',
+    }, tempDir)).toThrow(/32/)
+
+    expect(() => loadPlatformConfig({
+      NODE_ENV: 'production',
+      PLATFORM_INITIAL_ADMIN_PASSWORD: 'change-me',
+      PLATFORM_INITIAL_ADMIN_USERNAME: 'admin',
+      PLATFORM_SESSION_SECRET: strongPlatformSessionSecret,
+      TRADA_INTERNAL_TOKEN: strongInternalToken,
+    }, tempDir)).toThrow(/placeholder/i)
+
+    expect(loadPlatformConfig({
+      NODE_ENV: 'production',
+      PLATFORM_SESSION_SECRET: '密'.repeat(11),
+      TRADA_INTERNAL_TOKEN: strongInternalToken,
+    }, tempDir).sessionSecret).toBe('密'.repeat(11))
+  })
+
   it('production env refuses insecure cookie or disabled trust proxy overrides', () => {
     const productionEnv = {
       NODE_ENV: 'production',
-      PLATFORM_SESSION_SECRET: 'real-platform-session-secret',
-      TRADA_INTERNAL_TOKEN: 'real-internal-token',
+      PLATFORM_SESSION_SECRET: strongPlatformSessionSecret,
+      TRADA_INTERNAL_TOKEN: strongInternalToken,
     }
 
     expect(() =>
@@ -430,14 +498,39 @@ describe('PassAuth platform auth API', () => {
     ).toThrow(/PLATFORM_TRUST_PROXY/)
   })
 
+  it.each(['staging', 'qa'])(
+    'applies production secret, cookie, and proxy guards in %s',
+    (nodeEnv) => {
+      expect(() => loadPlatformConfig({ NODE_ENV: nodeEnv }, tempDir)).toThrow(/PLATFORM_SESSION_SECRET/)
+
+      const hardenedEnv = {
+        NODE_ENV: nodeEnv,
+        PLATFORM_SESSION_SECRET: strongPlatformSessionSecret,
+        TRADA_INTERNAL_TOKEN: strongInternalToken,
+      }
+      expect(loadPlatformConfig(hardenedEnv, tempDir)).toMatchObject({
+        secureSessionCookie: true,
+        trustProxy: 1,
+      })
+      expect(() => loadPlatformConfig({
+        ...hardenedEnv,
+        PLATFORM_SESSION_COOKIE_SECURE: 'false',
+      }, tempDir)).toThrow(/PLATFORM_SESSION_COOKIE_SECURE/)
+      expect(() => loadPlatformConfig({
+        ...hardenedEnv,
+        PLATFORM_TRUST_PROXY: 'false',
+      }, tempDir)).toThrow(/PLATFORM_TRUST_PROXY/)
+    },
+  )
+
   it('parses trusted proxy hop counts without trusting every forwarded address', () => {
     expect(loadPlatformConfig({ PLATFORM_TRUST_PROXY: '1' }, tempDir).trustProxy).toBe(1)
     expect(
       loadPlatformConfig(
         {
           NODE_ENV: 'production',
-          PLATFORM_SESSION_SECRET: 'real-platform-session-secret',
-          TRADA_INTERNAL_TOKEN: 'real-internal-token',
+          PLATFORM_SESSION_SECRET: strongPlatformSessionSecret,
+          TRADA_INTERNAL_TOKEN: strongInternalToken,
         },
         tempDir,
       ).trustProxy,

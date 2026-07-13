@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { ChoiceSelectField } from '@trada/ui/choiceSelect'
 
 describe('ChoiceSelectField', () => {
@@ -31,7 +31,8 @@ describe('ChoiceSelectField', () => {
     await user.click(screen.getByRole('button', { name: '选择客户' }))
 
     const menu = screen.getByRole('group', { name: '客户选项' })
-    expect(within(menu).getByRole('option', { name: '全部客户' })).toHaveAttribute('aria-selected', 'true')
+    expect(within(menu).getByRole('button', { name: '全部客户' })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(menu).queryByRole('option', { name: '全部客户' })).not.toBeInTheDocument()
     expect(within(menu).queryByRole('checkbox', { name: '选择客户 塔斯汀' })).not.toBeInTheDocument()
 
     const multiToggle = within(menu).getByRole('button', { name: '启用客户多选' })
@@ -44,6 +45,47 @@ describe('ChoiceSelectField', () => {
     await user.click(within(menu).getByRole('checkbox', { name: '选择客户 正新鸡排' }))
 
     expect(screen.getByRole('button', { name: '选择客户' })).toHaveTextContent('已选 2 项')
+  })
+
+  it('participates in native required validation and restores validity after selection', async () => {
+    const user = userEvent.setup()
+    const onSubmit = vi.fn((event: React.FormEvent) => event.preventDefault())
+
+    function Host() {
+      const [selectedValues, setSelectedValues] = useState<string[]>([])
+      return (
+        <form aria-label="必填选择表单" onSubmit={onSubmit}>
+          <ChoiceSelectField
+            label="目标仓库"
+            required
+            selectedValues={selectedValues}
+            onSelectedValuesChange={setSelectedValues}
+            options={[{ value: 'WH-001', label: '上海仓' }]}
+          />
+          <button type="submit">保存船期</button>
+        </form>
+      )
+    }
+
+    render(<Host />)
+
+    const form = screen.getByRole('form', { name: '必填选择表单' }) as HTMLFormElement
+    const trigger = screen.getByRole('button', { name: '选择目标仓库' })
+    expect(trigger).toHaveAttribute('aria-required', 'true')
+    expect(form.checkValidity()).toBe(false)
+
+    await user.click(screen.getByRole('button', { name: '保存船期' }))
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(trigger).toHaveFocus()
+    expect(trigger).toHaveAttribute('aria-invalid', 'true')
+
+    await user.click(trigger)
+    await user.click(screen.getByRole('option', { name: '上海仓' }))
+
+    expect(form.checkValidity()).toBe(true)
+    expect(trigger).not.toHaveAttribute('aria-invalid')
+    await user.click(screen.getByRole('button', { name: '保存船期' }))
+    expect(onSubmit).toHaveBeenCalledTimes(1)
   })
 
   it('renders the dropdown in the document layer so surrounding panels cannot clip it', async () => {

@@ -2,9 +2,19 @@ import assert from 'node:assert/strict'
 import { readdir, readFile } from 'node:fs/promises'
 import test from 'node:test'
 
+import {
+  collectCssRules,
+  escapeRegExp,
+  lineNumberAt,
+  selectorTargetsClass,
+  splitSelectorList,
+  stripCssComments,
+} from './css-test-utils.mjs'
+
 const repoRoot = new URL('../../../../', import.meta.url)
 const appSourceRoot = new URL('frontend/apps/', repoRoot)
 const sharedShellCssUrl = new URL('../src/styles/shell.css', import.meta.url)
+const sharedShellSourceUrl = new URL('../src/shell.tsx', import.meta.url)
 
 const shellSelectors = [
   '.brand-block',
@@ -73,47 +83,8 @@ function repoPath(fileUrl) {
   return fileUrl.pathname.replace(repoRoot.pathname, '')
 }
 
-function stripCssComments(source) {
-  return source.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, ''))
-}
-
 function countOccurrences(source, value) {
   return source.split(value).length - 1
-}
-
-function escapeRegExp(value) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
-function lineNumberAt(source, index) {
-  return source.slice(0, index).split('\n').length
-}
-
-function splitSelectorList(selectorPrelude) {
-  const selectors = []
-  let current = ''
-  let depth = 0
-
-  for (const character of selectorPrelude) {
-    if (character === '(' || character === '[') depth += 1
-    if ((character === ')' || character === ']') && depth > 0) depth -= 1
-
-    if (character === ',' && depth === 0) {
-      selectors.push(current.trim())
-      current = ''
-      continue
-    }
-
-    current += character
-  }
-
-  if (current.trim()) selectors.push(current.trim())
-  return selectors
-}
-
-function selectorTargetsClass(selector, classSelector) {
-  const className = classSelector.slice(1)
-  return new RegExp(`(^|[^\\w-])\\.${escapeRegExp(className)}(?![\\w-])`).test(selector)
 }
 
 function selectorTargetsAnyClass(selectorPrelude, classSelectors) {
@@ -134,50 +105,6 @@ function isSpacingDeclaration(property) {
     normalized === 'padding' ||
     normalized.startsWith('padding-')
   )
-}
-
-function collectCssRules(source) {
-  const css = stripCssComments(source)
-  const rules = []
-  const stack = []
-  let lastBoundary = 0
-
-  for (let index = 0; index < css.length; index += 1) {
-    const character = css[index]
-
-    if (character === '{') {
-      const rawPrelude = css.slice(lastBoundary, index)
-      const prelude = rawPrelude.trim()
-      const firstNonWhitespace = rawPrelude.search(/\S/)
-      const preludeStart = firstNonWhitespace >= 0 ? lastBoundary + firstNonWhitespace : index
-
-      stack.push({
-        bodyStart: index + 1,
-        isStyleRule: Boolean(prelude) && !prelude.startsWith('@'),
-        line: lineNumberAt(css, preludeStart),
-        selector: prelude,
-      })
-      lastBoundary = index + 1
-      continue
-    }
-
-    if (character === '}') {
-      const rule = stack.pop()
-
-      if (rule?.isStyleRule) {
-        rules.push({
-          body: css.slice(rule.bodyStart, index),
-          bodyStart: rule.bodyStart,
-          line: rule.line,
-          selector: rule.selector.replace(/\s+/g, ' '),
-        })
-      }
-
-      lastBoundary = index + 1
-    }
-  }
-
-  return rules
 }
 
 function collectRuleSpacingDeclarations(source, rule) {
@@ -361,6 +288,7 @@ test('AppShell-adopting apps use the shared shell skeleton via slots', async () 
   const appShellAdoptingApps = [
     'formdesk',
     'seal',
+    'fapiaorule',
     'stoka',
     // Platform/PassAuth is excluded by docs/ui/UI_UNIFICATION_STRATEGY.md "AppShell 采用与例外登记".
   ]
@@ -386,6 +314,204 @@ test('AppShell-adopting apps use the shared shell skeleton via slots', async () 
     violations,
     [],
     `Shell skeleton is owned by shared @trada/ui AppShell; apps must adopt it via nav/footer/mobile.menu slots (see UI_UNIFICATION_STRATEGY.md AppShell 采用与例外登记):${formatList(violations)}`,
+  )
+})
+
+test('app CSS does not re-own shared AppShell and sidebar structure', async () => {
+  const cssFiles = await collectAppSrcFiles((name) => /\.css$/.test(name))
+  const structuralProperties = new Set([
+    'position',
+    'top',
+    'height',
+    'min-height',
+    'display',
+    'grid-template-columns',
+    'flex-direction',
+    'gap',
+    'padding',
+    'overflow',
+    'overflow-x',
+    'overflow-y',
+    'overscroll-behavior',
+  ])
+  const violations = []
+
+  for (const fileUrl of cssFiles) {
+    const source = await readFile(fileUrl, 'utf8')
+    const path = repoPath(fileUrl)
+
+    for (const rule of collectCssRules(source)) {
+      const selectors = splitSelectorList(rule.selector)
+      if (!selectors.includes('.app-shell') && !selectors.includes('.sidebar')) continue
+
+      for (const match of rule.body.matchAll(/(^|[;\n])\s*([-\w]+)\s*:/g)) {
+        const property = match[2]
+        if (!structuralProperties.has(property)) continue
+        const propertyIndex = rule.bodyStart + match.index + match[0].lastIndexOf(property)
+        violations.push(`${path}:${lineNumberAt(source, propertyIndex)} ${rule.selector} { ${property} }`)
+      }
+    }
+  }
+
+  assert.deepEqual(
+    violations,
+    [],
+    `Shared shell.css owns AppShell/sidebar layout, scrolling and spacing across all four apps:${formatList(violations)}`,
+  )
+})
+
+test('AppShell chooses the visible mobile toggle contrast without changing IconButton defaults', async () => {
+  const shellSource = await readFile(sharedShellSourceUrl, 'utf8')
+
+  assert.match(
+    shellSource,
+    /light=\{mobile\.light \?\? false\}/,
+    'AppShell mobile toggles must opt into the dark-background icon contrast explicitly',
+  )
+})
+
+test('mobile navigation keeps native nav, link, and button semantics instead of incomplete ARIA menu roles', async () => {
+  const checkedFiles = [
+    sharedShellSourceUrl,
+    new URL('platform/src/App.tsx', appSourceRoot),
+    new URL('formdesk/src/App.tsx', appSourceRoot),
+    new URL('stoka/src/App.tsx', appSourceRoot),
+    new URL('seal/src/App.tsx', appSourceRoot),
+  ]
+  const violations = []
+
+  for (const fileUrl of checkedFiles) {
+    const source = await readFile(fileUrl, 'utf8')
+    for (const [index, line] of source.split('\n').entries()) {
+      if (/role=["']menu(?:item)?["']/.test(line)) {
+        violations.push(`${repoPath(fileUrl)}:${index + 1} ${line.trim()}`)
+      }
+    }
+  }
+
+  assert.deepEqual(
+    violations,
+    [],
+    `Mobile navigation is a disclosure-style nav; do not claim the ARIA menu keyboard model:${formatList(violations)}`,
+  )
+})
+
+test('Platform and FormDesk reserve native confirmation for FormDesk beforeunload only', async () => {
+  const checkedFiles = [
+    new URL('platform/src/', appSourceRoot),
+    new URL('formdesk/src/', appSourceRoot),
+  ]
+  const files = (
+    await Promise.all(checkedFiles.map((root) => collectFiles(
+      root,
+      (name) => /\.(ts|tsx)$/.test(name) && !/\.(test|spec)\./.test(name) && name !== 'designMode.ts',
+    )))
+  ).flat()
+  const formDeskAppPath = 'frontend/apps/formdesk/src/App.tsx'
+  const allowedBeforeUnloadAssignment = "event.returnValue = '你确认要离开吗？'"
+  const violations = []
+  let formDeskAppSource = ''
+
+  for (const fileUrl of files) {
+    const source = await readFile(fileUrl, 'utf8')
+    const lines = source.split('\n')
+    const path = repoPath(fileUrl)
+
+    if (path === formDeskAppPath) {
+      formDeskAppSource = source
+    }
+
+    for (const [index, line] of lines.entries()) {
+      if (line.includes('window.confirm(')) {
+        violations.push(`${path}:${index + 1} window.confirm`)
+      }
+      if (!line.includes('.returnValue =')) {
+        continue
+      }
+      if (path === formDeskAppPath && line.trim() === allowedBeforeUnloadAssignment) {
+        continue
+      }
+      violations.push(`${path}:${index + 1} returnValue`)
+    }
+  }
+
+  assert.deepEqual(
+    violations,
+    [],
+    `Common confirmations must use shared useConfirmDialog; only FormDesk beforeunload may request native confirmation:${formatList(violations)}`,
+  )
+  assert.match(
+    formDeskAppSource,
+    /function handleBeforeUnload\(event: BeforeUnloadEvent\) \{\s*event\.preventDefault\(\)\s*event\.returnValue = '你确认要离开吗？'\s*\}/,
+    'FormDesk native confirmation must stay tightly scoped to the registered beforeunload handler',
+  )
+})
+
+test('FormDesk does not override shared shell or simple Modal root selectors', async () => {
+  const formDeskCssUrl = new URL('formdesk/src/App.css', appSourceRoot)
+  const source = await readFile(formDeskCssUrl, 'utf8')
+  const sharedRootSelectors = new Set([
+    '.app-shell',
+    '.sidebar',
+    '.mobile-header',
+    '.mobile-menu',
+    '.modal-backdrop',
+    '.modal-panel',
+    '.modal-heading',
+    '.modal-heading__title',
+    '.session-expired-backdrop',
+    '.session-expired-modal',
+  ])
+  const violations = []
+
+  for (const rule of collectCssRules(source)) {
+    for (const selector of splitSelectorList(rule.selector)) {
+      if (sharedRootSelectors.has(selector)) {
+        violations.push(`frontend/apps/formdesk/src/App.css:${rule.line} ${selector}`)
+      }
+    }
+  }
+
+  assert.deepEqual(
+    violations,
+    [],
+    `FormDesk must inherit shared shell/mobile/Modal roots and keep only business-specific selectors:${formatList(violations)}`,
+  )
+})
+
+test('app CSS leaves ChoiceSelect popover positioning, stacking, and motion to shared UI', async () => {
+  const cssFiles = await collectAppSrcFiles((name) => /\.css$/.test(name))
+  const sharedOwnedProperties = new Set([
+    'position',
+    'z-index',
+    'animation',
+    'transform',
+    'transform-origin',
+    'transition',
+    'transition-duration',
+  ])
+  const violations = []
+
+  for (const fileUrl of cssFiles) {
+    const source = await readFile(fileUrl, 'utf8')
+    const path = repoPath(fileUrl)
+
+    for (const rule of collectCssRules(source)) {
+      if (!splitSelectorList(rule.selector).includes('.choice-select-popover')) continue
+
+      for (const match of rule.body.matchAll(/(^|[;\n])\s*([-\w]+)\s*:/g)) {
+        const property = match[2]
+        if (!sharedOwnedProperties.has(property)) continue
+        const propertyIndex = rule.bodyStart + match.index + match[0].lastIndexOf(property)
+        violations.push(`${path}:${lineNumberAt(source, propertyIndex)} .choice-select-popover { ${property} }`)
+      }
+    }
+  }
+
+  assert.deepEqual(
+    violations,
+    [],
+    `ChoiceSelect is body-ported and shared UI owns its fixed position, popover tier, and motion:${formatList(violations)}`,
   )
 })
 
@@ -648,6 +774,26 @@ test('shared modal z-index sits above the mobile header but below the popover la
 
   assert.ok(modal > mobileHeaderZ, `modal z (${modal}) must be > mobile header (${mobileHeaderZ})`)
   assert.ok(modal < popover, `modal z (${modal}) must be < popover (${popover}) so in-modal popovers stay on top`)
+})
+
+test('expired-session hard gate sits above every normal popover layer', async () => {
+  const foundation = await readFile(foundationCssUrl, 'utf8')
+  const components = await readFile(componentsCssUrl, 'utf8')
+
+  const popover = readTokenValue(foundation, '--trada-z-popover')
+  const sessionGate = readTokenValue(foundation, '--trada-z-session-gate')
+  assert.ok(popover, 'foundation.css must define --trada-z-popover')
+  assert.ok(sessionGate, 'foundation.css must define --trada-z-session-gate')
+  assert.ok(
+    sessionGate > popover,
+    `expired-session gate z (${sessionGate}) must be > every normal popover (${popover})`,
+  )
+  assert.ok(sessionGate <= 2147483647, 'expired-session gate must stay within the maximum portable z-index')
+  assert.match(
+    components,
+    /\.session-expired-backdrop\s*\{[^}]*z-index:\s*var\(--trada-z-session-gate\)/s,
+    '.session-expired-backdrop must use var(--trada-z-session-gate)',
+  )
 })
 
 test('shared expired-session dialog uses compact responsive sizing', async () => {

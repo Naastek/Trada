@@ -1,5 +1,9 @@
 import { addDays, dateOnly, daysBetween, endOfIsoWeek, getIsoWeek, isDateOnly, startOfIsoWeek, today as currentDate } from '../../shared/dates.js'
 import { badRequest } from '../../shared/errors.js'
+import {
+  enteredShipmentArrivalPredicate,
+  pendingShipmentArrivalPredicate,
+} from '../shared/shipmentArrival.js'
 import { toFixedTon, toNumber } from '../../shared/numbers.js'
 import type { Queryable } from '../../shared/types.js'
 import {
@@ -598,7 +602,7 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
        where ($1::text is null or s.product_id = $1)
          ${inboundScopeClause}
          and s.status not in ('cancelled', 'deleted')
-         and s.inventory_entered_at is null
+         and ${pendingShipmentArrivalPredicate('s')}
          and ($4::text is null or s.target_warehouse_id = $4)
        union all
        select s.id, s.shipment_code,
@@ -610,7 +614,7 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
        where ($1::text is null or s.product_id = $1)
          ${inboundScopeClause}
          and s.status not in ('cancelled', 'deleted')
-         and s.inventory_entered_at is not null
+         and ${enteredShipmentArrivalPredicate('s')}
          ${enteredShipmentDateClause}
          and ($4::text is null or s.target_warehouse_id = $4)
      )
@@ -675,12 +679,12 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
              and ship.status not in ('cancelled', 'deleted')
              and (
                (
-                 ship.inventory_entered_at is null
+                 ${pendingShipmentArrivalPredicate('ship')}
                  and coalesce(ship.expected_warehouse_date, ship.expected_available_date) >= $2
                  and coalesce(ship.expected_warehouse_date, ship.expected_available_date) < $3
                )
                or (
-                 ship.inventory_entered_at is not null
+                 ${enteredShipmentArrivalPredicate('ship')}
                  and coalesce(entry_snap.balance_date, ship.inventory_entered_at::date) >= $2
                  and coalesce(entry_snap.balance_date, ship.inventory_entered_at::date) < $3
                )
@@ -851,7 +855,7 @@ export async function getFullMatrixDetail(pool: Queryable, query: Record<string,
      where product_id = $1
        and target_warehouse_id = $2
        and status not in ('cancelled', 'deleted')
-       and inventory_entered_at is null
+       and ${pendingShipmentArrivalPredicate('shipments')}
        and coalesce(expected_warehouse_date, expected_available_date) >= $3
        and coalesce(expected_warehouse_date, expected_available_date) <= $4
      order by coalesce(expected_warehouse_date, expected_available_date), shipment_code, id`,
@@ -1043,7 +1047,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
      join products p on p.id = sh.product_id
      join warehouses w on w.id = sh.target_warehouse_id
      where sh.status not in ('cancelled', 'deleted')
-       and sh.inventory_entered_at is null
+       and ${pendingShipmentArrivalPredicate('sh')}
        and p.status = 'active'
        and w.status = 'active'
        and coalesce(sh.expected_warehouse_date, sh.expected_available_date) >= $1

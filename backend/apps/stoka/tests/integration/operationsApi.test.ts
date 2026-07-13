@@ -1,12 +1,53 @@
 // @vitest-environment node
+import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
+import express from 'express'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
+import { createOperationLogRoutes } from '../../server/modules/operationLog/operationLogRoutes'
+import type { Queryable } from '../../server/shared/types'
 import { createSeededTestApp } from '../fixtures/testApp'
+import { createTestPool } from '../fixtures/testDb'
 
 async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
   const agent = request.agent(app)
-  await agent.post('/api/auth/login').send({ username: 'admin', password: 'Admin123!' }).expect(200)
+  await agent.post('/api/auth/login').send({ username: 'admin', password: TEST_ONLY_PASSWORDS.admin }).expect(200)
   return agent
+}
+
+async function login(app: Parameters<typeof request.agent>[0], username: string, password: string) {
+  const agent = request.agent(app)
+  await agent.post('/api/auth/login').send({ username, password }).expect(200)
+  return agent
+}
+
+async function seedScopedOperationLogObjects(pool: Queryable) {
+  await pool.query(
+    `insert into user_customer_scopes (id, user_id, customer_id)
+     values ('UCS-LOG-LIANGPAN', 'USER-LIANGPAN', 'CUST-001')`,
+  )
+  await pool.query(
+    `insert into customer_plans
+      (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty,
+       total_buffered_qty_ton, total_buffer_extra_qty_ton)
+     values
+      ('PLAN-LOG-IN', 'CUST-001', 'SKU-001', '2026-06-01', '2026-06-30', 16, 1000, 19.2, 3.2),
+      ('PLAN-LOG-OUT', 'CUST-002', 'SKU-002', '2026-06-01', '2026-06-30', 16, 1000, 19.2, 3.2)`,
+  )
+  await pool.query(
+    `insert into actual_pickups
+      (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty)
+     values
+      ('ORDER-LOG-IN', 'CUST-001', 'WH-001', 'SKU-001', '2026-06-10', 1.6, 100),
+      ('ORDER-LOG-OUT', 'CUST-002', 'WH-001', 'SKU-002', '2026-06-10', 1.6, 100)`,
+  )
+  await pool.query(
+    `insert into operation_logs (id, action_type, object_type, object_id, new_value)
+     values
+      ('LOG-PLAN-IN', 'update', 'customer_plan', 'PLAN-LOG-IN', '{"customerId":"CUST-001"}'),
+      ('LOG-PLAN-OUT', 'update', 'customer_plan', 'PLAN-LOG-OUT', '{"customerId":"CUST-002"}'),
+      ('LOG-ORDER-IN', 'update', 'customer_order', 'ORDER-LOG-IN', '{"customerId":"CUST-001"}'),
+      ('LOG-ORDER-OUT', 'update', 'customer_order', 'ORDER-LOG-OUT', '{"customerId":"CUST-002"}')`,
+  )
 }
 
 function currentLocalDate() {
@@ -36,7 +77,153 @@ describe('operations api', () => {
     await agent.get('/api/quotas').expect(404, { message: '接口不存在' })
   })
 
-  it('uses parameter defaults for omitted ship schedule lead times', async () => {
+  it('filters operation logs by one validated object identity using bound parameters', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await pool.query(
+      `insert into customer_plans
+        (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty,
+         total_buffered_qty_ton, total_buffer_extra_qty_ton)
+       values
+        ('PLAN-FILTER-1', 'CUST-001', 'SKU-001', '2026-06-01', '2026-06-30', 16, 1000, 19.2, 3.2),
+        ('PLAN-FILTER-2', 'CUST-001', 'SKU-001', '2026-07-01', '2026-07-31', 16, 1000, 19.2, 3.2)`,
+    )
+    await pool.query(
+      `insert into actual_pickups
+        (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty)
+       values ('PLAN-FILTER-1', 'CUST-001', 'WH-001', 'SKU-001', '2026-06-10', 1.6, 100)`,
+    )
+    await pool.query(
+      `insert into operation_logs (id, action_type, object_type, object_id)
+       values
+         ('LOG-FILTER-PLAN', 'update', 'customer_plan', 'PLAN-FILTER-1'),
+         ('LOG-FILTER-OTHER', 'update', 'customer_plan', 'PLAN-FILTER-2'),
+         ('LOG-FILTER-ORDER', 'update', 'customer_order', 'PLAN-FILTER-1')`,
+    )
+
+    const filtered = await agent
+      .get('/api/operation-logs')
+      .query({ objectType: 'customer_plan', objectId: 'PLAN-FILTER-1' })
+      .expect(200)
+
+    expect(filtered.body.rows).toHaveLength(1)
+    expect(filtered.body.rows[0]).toMatchObject({
+      id: 'LOG-FILTER-PLAN',
+      object_type: 'customer_plan',
+      object_id: 'PLAN-FILTER-1',
+    })
+
+    await agent
+      .get('/api/operation-logs')
+      .query({ objectType: 'customer_plan' })
+      .expect(400, { message: 'objectType 和 objectId 必须同时提供' })
+
+    const injectionAttempt = await agent
+      .get('/api/operation-logs')
+      .query({ objectType: 'customer_plan', objectId: "PLAN-FILTER-1' or true --" })
+      .expect(404)
+
+    expect(injectionAttempt.body).toEqual({ message: '操作日志对象不存在' })
+  })
+
+  it('allows a scoped planner to read plan and order logs for an allowed customer', async () => {
+    const { app, pool } = await createSeededTestApp()
+    await seedScopedOperationLogObjects(pool)
+    const planner = await login(app, 'liangpan', TEST_ONLY_PASSWORDS.compatibleUser)
+
+    const plan = await planner
+      .get('/api/operation-logs')
+      .query({ objectType: 'customer_plan', objectId: 'PLAN-LOG-IN' })
+      .expect(200)
+    expect(plan.body.rows.map((row: { id: string }) => row.id)).toEqual(['LOG-PLAN-IN'])
+
+    const order = await planner
+      .get('/api/operation-logs')
+      .query({ objectType: 'customer_order', objectId: 'ORDER-LOG-IN' })
+      .expect(200)
+    expect(order.body.rows.map((row: { id: string }) => row.id)).toEqual(['LOG-ORDER-IN'])
+  })
+
+  it('limits the unfiltered operation-log feed to safely owned objects in the current customer scope', async () => {
+    const { app, pool } = await createSeededTestApp()
+    await seedScopedOperationLogObjects(pool)
+    await pool.query(
+      `insert into operation_logs (id, action_type, object_type, object_id, new_value)
+       values ('LOG-GLOBAL-SHIPMENT', 'update', 'shipment', 'SHIP-OUTSIDE-SCOPE', '{"quantityTon":"16.000"}')`,
+    )
+    const planner = await login(app, 'liangpan', TEST_ONLY_PASSWORDS.compatibleUser)
+
+    const feed = await planner.get('/api/operation-logs').expect(200)
+
+    expect(feed.body.rows.map((row: { id: string }) => row.id).sort()).toEqual([
+      'LOG-ORDER-IN',
+      'LOG-PLAN-IN',
+    ])
+  })
+
+  it('fails closed when a restricted operation-log feed resolves no customer ids', async () => {
+    const pool = await createTestPool(true)
+    await pool.query(
+      `insert into operation_logs (id, action_type, object_type, object_id)
+       values ('LOG-EMPTY-SCOPE', 'update', 'customer_plan', 'PLAN-EMPTY-SCOPE')`,
+    )
+    const app = express()
+    app.use((incoming, _response, next) => {
+      incoming.pool = pool
+      incoming.currentUser = {
+        id: 'USER-LIANGPAN',
+        username: 'liangpan',
+        displayName: '梁潘',
+        role: 'planner',
+      }
+      next()
+    })
+    app.use('/api', createOperationLogRoutes({
+      resolveCustomerScope: async () => ({ restricted: true, customerIds: [] }),
+    }))
+
+    const feed = await request(app).get('/api/operation-logs').expect(200)
+
+    expect(feed.body.rows).toEqual([])
+  })
+
+  it('returns the same 403 for out-of-scope and missing objects to scoped planners', async () => {
+    const { app, pool } = await createSeededTestApp()
+    await seedScopedOperationLogObjects(pool)
+    const planner = await login(app, 'liangpan', TEST_ONLY_PASSWORDS.compatibleUser)
+
+    await planner
+      .get('/api/operation-logs')
+      .query({ objectType: 'customer_plan', objectId: 'PLAN-LOG-OUT' })
+      .expect(403, { message: '无权访问该客户数据' })
+    await planner
+      .get('/api/operation-logs')
+      .query({ objectType: 'customer_plan', objectId: 'PLAN-LOG-MISSING' })
+      .expect(403, { message: '无权访问该客户数据' })
+  })
+
+  it('rejects unsupported operation-log drilldown object types', async () => {
+    const { app } = await createSeededTestApp()
+    const admin = await loginAdmin(app)
+
+    await admin
+      .get('/api/operation-logs')
+      .query({ objectType: 'backup', objectId: 'BACKUP-1' })
+      .expect(400, { message: 'objectType 仅支持 customer_plan 或 customer_order' })
+  })
+
+  it('returns 404 for a missing supported object to an unrestricted administrator', async () => {
+    const { app } = await createSeededTestApp()
+    const admin = await loginAdmin(app)
+
+    await admin
+      .get('/api/operation-logs')
+      .query({ objectType: 'customer_order', objectId: 'ORDER-LOG-MISSING' })
+      .expect(404, { message: '操作日志对象不存在' })
+  })
+
+  it('uses parameter defaults only for omitted ship schedule lead times', async () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -69,7 +256,7 @@ describe('operations api', () => {
     expect(shipment.body.row).not.toHaveProperty('oceanDays')
     expect(shipment.body.row.expectedAvailableDate).toBe('2026-06-22')
 
-    const blankTiming = await agent
+    await agent
       .post('/api/shipments')
       .send({
         id: 'SHIP-PARAM-BLANKS',
@@ -85,14 +272,7 @@ describe('operations api', () => {
         ciqDays: '',
         portToWarehouseDays: '',
       })
-      .expect(201)
-
-    expect(blankTiming.body.row.arrivalDelayDays).toBe(2)
-    expect(blankTiming.body.row.customsDays).toBe(8)
-    expect(blankTiming.body.row.customsInspectionDays).toBe(1)
-    expect(blankTiming.body.row.ciqDays).toBe(2)
-    expect(blankTiming.body.row).not.toHaveProperty('inspectionDelayDays')
-    expect(blankTiming.body.row.portToWarehouseDays).toBe(4)
+      .expect(400, { message: '供应周期天数必须是 0-365 的整数' })
 
     await agent
       .post('/api/shipments')
@@ -441,6 +621,14 @@ describe('operations api', () => {
     }
     await agent.post('/api/shipments').send({ ...basePayload, id: 'SHIP-NEGATIVE-QTY', quantityTon: -1 }).expect(400)
     await agent.post('/api/shipments').send({ ...basePayload, id: 'SHIP-TEXT-QTY', quantityTon: 'abc' }).expect(400)
+    await agent
+      .post('/api/shipments')
+      .send({ ...basePayload, id: 'SHIP-SCALE-QTY', quantityTon: 0.0004 })
+      .expect(400, { message: '船期安排数量最多支持 3 位小数' })
+    await agent
+      .post('/api/shipments')
+      .send({ ...basePayload, id: 'SHIP-OVERFLOW-QTY', quantityTon: 1_000_000_000 })
+      .expect(400, { message: '船期安排数量不能超过 999999999.999' })
     await agent.post('/api/shipments/bulk').send({
       ...basePayload,
       lines: [

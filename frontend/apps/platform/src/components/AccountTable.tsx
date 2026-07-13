@@ -1,6 +1,6 @@
-import type { KeyboardEvent, MouseEvent } from 'react'
 import type { ModuleKey } from '@trada/shared/moduleAccess'
 import { Button } from '@trada/ui/controls'
+import { EmptyState } from '@trada/ui/states'
 
 import type { AccountWithGrants, TemporaryPasswordCredential } from '../api'
 
@@ -68,17 +68,6 @@ export function AccountTable({
   onGenerateTemporaryPassword,
   onSelect,
 }: AccountTableProps) {
-  function handleRowKeyDown(event: KeyboardEvent<HTMLTableRowElement>, account: AccountWithGrants) {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault()
-      onSelect(account)
-    }
-  }
-
-  function stopRowSelection(event: MouseEvent<HTMLElement>) {
-    event.stopPropagation()
-  }
-
   return (
     <div className="table-wrap">
       <table className="account-table" aria-label="账号">
@@ -92,6 +81,7 @@ export function AccountTable({
             <th scope="col">Seal</th>
             <th scope="col">账户类型</th>
             <th scope="col">更新时间</th>
+            <th scope="col">账号设置</th>
             <th scope="col">密码</th>
           </tr>
         </thead>
@@ -104,11 +94,7 @@ export function AccountTable({
             return (
               <tr
                 key={account.id}
-                aria-selected={selectedAccountId === account.id}
                 className={`account-table-row ${selectedAccountId === account.id ? 'is-selected' : ''}`}
-                tabIndex={0}
-                onClick={() => onSelect(account)}
-                onKeyDown={(event) => handleRowKeyDown(event, account)}
               >
                 <td>
                   <span className="account-display-name">{accountDisplayName(account)}</span>
@@ -130,7 +116,16 @@ export function AccountTable({
                 </td>
                 <td>{account.isPlatformAdmin ? '平台管理员' : '普通账号'}</td>
                 <td>{formatDate(account.updatedAt)}</td>
-                <td className="password-reset-cell" onClick={stopRowSelection}>
+                <td className="account-settings-cell">
+                  <Button
+                    aria-label={`编辑账号设置：${accountDisplayName(account)}（${account.username}）`}
+                    className="table-action-button"
+                    onClick={() => onSelect(account)}
+                  >
+                    编辑设置
+                  </Button>
+                </td>
+                <td className="password-reset-cell">
                   {isCurrentAccount ? (
                     <span className="summary-copy">当前账号</span>
                   ) : (
@@ -162,7 +157,9 @@ export function AccountTable({
           })}
         </tbody>
       </table>
-      {accounts.length === 0 ? <p className="empty-state">没有符合当前筛选条件的账号。</p> : null}
+      {accounts.length === 0 ? (
+        <EmptyState title={null} message="没有符合当前筛选条件的账号。" />
+      ) : null}
     </div>
   )
 }

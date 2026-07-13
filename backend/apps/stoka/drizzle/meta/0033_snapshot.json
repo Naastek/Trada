@@ -1,6 +1,6 @@
 {
-  "id": "00b78b30-19f3-482c-ac11-eb1205be60ce",
-  "prevId": "c05964bd-c83f-4b7c-868b-c35035314dde",
+  "id": "5761921b-bd5d-4a02-b5fe-5174369c0167",
+  "prevId": "7c2a48a6-7d16-4208-8585-e0aeada0892e",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1678,6 +1678,28 @@
         }
       },
       "indexes": {
+        "idx_inventories_current_wh_product_unique": {
+          "name": "idx_inventories_current_wh_product_unique",
+          "columns": [
+            {
+              "expression": "warehouse_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "product_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"inventories\".\"status\" = 'normal'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "idx_inventories_normal_product_wh": {
           "name": "idx_inventories_normal_product_wh",
           "columns": [
@@ -1799,6 +1821,18 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "operator_id": {
+          "name": "operator_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -1822,6 +1856,19 @@
           "tableTo": "products",
           "columnsFrom": [
             "product_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "inventory_snapshots_operator_id_users_id_fk": {
+          "name": "inventory_snapshots_operator_id_users_id_fk",
+          "tableFrom": "inventory_snapshots",
+          "tableTo": "users",
+          "columnsFrom": [
+            "operator_id"
           ],
           "columnsTo": [
             "id"
@@ -1966,6 +2013,120 @@
       },
       "indexes": {},
       "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.platform_session_reauth_blocks": {
+      "name": "platform_session_reauth_blocks",
+      "schema": "",
+      "columns": {
+        "session_fingerprint": {
+          "name": "session_fingerprint",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "platform_account_id": {
+          "name": "platform_account_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "stoka_user_id": {
+          "name": "stoka_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "restore_job_id": {
+          "name": "restore_job_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_platform_session_reauth_blocks_account": {
+          "name": "idx_platform_session_reauth_blocks_account",
+          "columns": [
+            {
+              "expression": "platform_account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_platform_session_reauth_blocks_user": {
+          "name": "idx_platform_session_reauth_blocks_user",
+          "columns": [
+            {
+              "expression": "stoka_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "platform_session_reauth_blocks_stoka_user_id_users_id_fk": {
+          "name": "platform_session_reauth_blocks_stoka_user_id_users_id_fk",
+          "tableFrom": "platform_session_reauth_blocks",
+          "tableTo": "users",
+          "columnsFrom": [
+            "stoka_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "platform_session_reauth_blocks_restore_job_id_restore_jobs_id_fk": {
+          "name": "platform_session_reauth_blocks_restore_job_id_restore_jobs_id_fk",
+          "tableFrom": "platform_session_reauth_blocks",
+          "tableTo": "restore_jobs",
+          "columnsFrom": [
+            "restore_job_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
@@ -2596,6 +2757,24 @@
           "primaryKey": false,
           "notNull": false
         },
+        "inventory_entered_at": {
+          "name": "inventory_entered_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "inventory_entered_by": {
+          "name": "inventory_entered_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "inventory_entry_snapshot_id": {
+          "name": "inventory_entry_snapshot_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "status": {
           "name": "status",
           "type": "text",
@@ -2652,6 +2831,46 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "idx_shipments_unentered_expected_wh_product": {
+          "name": "idx_shipments_unentered_expected_wh_product",
+          "columns": [
+            {
+              "expression": "target_warehouse_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "product_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "expected_warehouse_date",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "expected_available_date",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"shipments\".\"status\" not in ('cancelled', 'deleted') and \"shipments\".\"inventory_entered_at\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -2687,6 +2906,32 @@
           "tableTo": "users",
           "columnsFrom": [
             "inventory_reminder_notified_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "shipments_inventory_entered_by_users_id_fk": {
+          "name": "shipments_inventory_entered_by_users_id_fk",
+          "tableFrom": "shipments",
+          "tableTo": "users",
+          "columnsFrom": [
+            "inventory_entered_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "shipments_inventory_entry_snapshot_id_inventory_snapshots_id_fk": {
+          "name": "shipments_inventory_entry_snapshot_id_inventory_snapshots_id_fk",
+          "tableFrom": "shipments",
+          "tableTo": "inventory_snapshots",
+          "columnsFrom": [
+            "inventory_entry_snapshot_id"
           ],
           "columnsTo": [
             "id"
@@ -3103,6 +3348,107 @@
       },
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.user_permission_overrides": {
+      "name": "user_permission_overrides",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "permission_key": {
+          "name": "permission_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "effect": {
+          "name": "effect",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_user_permission_overrides_user": {
+          "name": "idx_user_permission_overrides_user",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "permission_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "user_permission_overrides_user_id_users_id_fk": {
+          "name": "user_permission_overrides_user_id_users_id_fk",
+          "tableFrom": "user_permission_overrides",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "user_permission_overrides_user_id_permission_key_unique": {
+          "name": "user_permission_overrides_user_id_permission_key_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "user_id",
+            "permission_key"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "chk_user_permission_overrides_effect": {
+          "name": "chk_user_permission_overrides_effect",
+          "value": "\"user_permission_overrides\".\"effect\" in ('allow', 'deny')"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.user_preferences": {

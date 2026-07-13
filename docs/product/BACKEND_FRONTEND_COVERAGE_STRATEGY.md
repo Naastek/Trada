@@ -1,7 +1,7 @@
 # 后端能力 → 前端入口 覆盖治理策略
 
 > 归属：产品覆盖治理 / Phase 5
-> 最后更新：2026-06-30
+> 最后更新：2026-07-10
 > 依据：[BACKEND_FRONTEND_COVERAGE_AUDIT.md](BACKEND_FRONTEND_COVERAGE_AUDIT.md)
 
 ## 1. 目标
@@ -41,7 +41,7 @@
 ## 5. 当前结论（已复核）
 
 - **无 P0 缺口。** 四应用核心流程端到端可用。
-- 真实缺口集中在 Stoka 辅助流（补货队列项处置 P2、单对象历史下钻 P3、入仓提醒通知 P3）。
+- 当前无已确认的 Stoka 覆盖缺口：补货队列项处置、入仓提醒通知和计划/订单对象历史下钻均已复核为 Covered。
 - FormDesk/Seal/PassAuth 的初版「缺失」多为审计假阳性，已纠正为 Covered；剩余 Unknown 项需定点复核再决定，**禁止默认补建**。
 
 ## 6. Review / Regression Checklist（API-to-UI Coverage）

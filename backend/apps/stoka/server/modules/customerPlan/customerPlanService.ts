@@ -1,16 +1,9 @@
-import { addDays, dateOnly, daysBetween, endOfIsoWeek, isDateOnly, startOfIsoWeek, today as currentDate } from '../../shared/dates.js'
+import { addDays, dateOnly, daysBetween, endOfIsoWeek, startOfIsoWeek, today as currentDate } from '../../shared/dates.js'
 import { badRequest, notFound } from '../../shared/errors.js'
 import { createId } from '../../shared/ids.js'
 import { toFixedTon, toNumber } from '../../shared/numbers.js'
-import {
-  boxQtyToTon,
-  ceilBufferedBoxes,
-  nonNegativePercent,
-  positiveTon,
-  tonMillis,
-  tonToBoxQty,
-} from '../../shared/quantity.js'
-import type { Queryable, TransactionCapable } from '../../shared/types.js'
+import { isTransactionCapablePool } from '../../shared/transactions.js'
+import type { Queryable } from '../../shared/types.js'
 import { listOrderCoverageHorizons, orderCoverageBucketKey } from '../actualPickup/actualPickupService.js'
 import {
   assertCustomerProductBinding,
@@ -19,10 +12,14 @@ import {
 } from '../masterData/masterDataService.js'
 import { logOperation } from '../operationLog/operationLogService.js'
 import { getParameterNumber } from '../parameters/parameterService.js'
+import { nonNegativeNumeric12Scale3, planningBufferPercent, positiveNumeric12Scale3, requiredCalendarDate } from '../shared/inputValidation.js'
+import { allocateRoundedProductQuantities, resolveProductQuantity } from '../shared/productQuantity.js'
+
+const postgresInt32Maximum = 2_147_483_647
 
 type ProductRow = {
   id: string
-  box_conversion_rate: string
+  box_weight_kg: string
 }
 
 type CustomerPlanRow = {
@@ -93,6 +90,7 @@ type CustomerPlanDefaults = {
   planStartDate?: unknown
   planEndDate?: unknown
   totalQtyTon?: unknown
+  totalBoxQty?: unknown
   planningBufferPct?: unknown
   source?: string
   status?: string
@@ -131,12 +129,8 @@ export function planModelLabel(value: unknown) {
   return PLAN_MODEL_LABELS[parsePlanModel(value)]
 }
 
-function canConnect(pool: Queryable): pool is Queryable & TransactionCapable {
-  return typeof (pool as Partial<TransactionCapable>).connect === 'function'
-}
-
 async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => Promise<T>) {
-  if (!canConnect(pool)) return work(pool)
+  if (!isTransactionCapablePool(pool)) return work(pool)
   const client = await pool.connect()
   try {
     await client.query('begin')
@@ -151,17 +145,9 @@ async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => 
   }
 }
 
-function requiredDate(value: unknown, label: string) {
-  const text = dateOnly(value)
-  if (!isDateOnly(text)) {
-    badRequest(`${label}格式不正确`)
-  }
-  return text
-}
-
 async function getProduct(pool: Queryable, productId: string): Promise<ProductRow> {
   const result = await pool.query<ProductRow>(
-    "select id, box_conversion_rate from products where id = $1 and status = 'active'",
+    "select id, box_weight_kg from products where id = $1 and status = 'active'",
     [productId],
   )
   const product = result.rows[0]
@@ -169,6 +155,27 @@ async function getProduct(pool: Queryable, productId: string): Promise<ProductRo
     badRequest('产品已停用')
   }
   return product
+}
+
+function ceilBufferedBoxesExact(splitBoxQty: number, planningBufferPct: string): number {
+  const [integer, fraction = ''] = planningBufferPct.split('.')
+  const percentHundredths = BigInt(integer) * 100n + BigInt(fraction.padEnd(2, '0'))
+  const numerator = BigInt(splitBoxQty) * percentHundredths
+  const boxes = (numerator + 9_999n) / 10_000n
+  if (boxes > BigInt(postgresInt32Maximum)) {
+    badRequest(`放大后箱数不能超过 ${postgresInt32Maximum}`)
+  }
+  return Number(boxes)
+}
+
+function scale3FromMillis(value: number, label: string): string {
+  const normalized = `${Math.trunc(value / 1000)}.${String(value % 1000).padStart(3, '0')}`
+  return nonNegativeNumeric12Scale3(normalized, label)
+}
+
+function scale3Millis(value: string): number {
+  const [integer, fraction = ''] = value.split('.')
+  return Number(integer) * 1000 + Number(fraction.padEnd(3, '0'))
 }
 
 function splitInputRows(input: Record<string, unknown>): Array<Record<string, unknown>> {
@@ -187,8 +194,8 @@ async function prepareCustomerPlanInput(
   const id = String(input.id ?? defaults.id ?? createId('PLAN'))
   const customerId = String(input.customerId ?? defaults.customerId ?? '')
   const productId = String(input.productId ?? defaults.productId ?? '')
-  const planStartDate = requiredDate(input.planStartDate ?? defaults.planStartDate, '计划开始日期')
-  const planEndDate = requiredDate(input.planEndDate ?? defaults.planEndDate, '计划结束日期')
+  const planStartDate = requiredCalendarDate(input.planStartDate ?? defaults.planStartDate, '计划开始日期')
+  const planEndDate = requiredCalendarDate(input.planEndDate ?? defaults.planEndDate, '计划结束日期')
   if (daysBetween(planStartDate, planEndDate) < 0) {
     badRequest('计划结束日期不能早于开始日期')
   }
@@ -196,41 +203,87 @@ async function prepareCustomerPlanInput(
   await assertProductActive(pool, productId)
   await assertCustomerProductBinding(pool, customerId, productId)
   const product = await getProduct(pool, productId)
-  const totalQtyTon = positiveTon(input.totalQtyTon ?? defaults.totalQtyTon, '计划总量')
-  const totalBoxQty = tonToBoxQty(totalQtyTon, product, '计划总量')
-  const planningBufferPct = nonNegativePercent(
-    input.planningBufferPct ?? defaults.planningBufferPct,
-    await getParameterNumber(pool, 'planning_buffer_pct', 120),
-    '计划放大比例',
-  )
+  const totalQtyInput = input.totalBoxQty !== undefined && input.totalQtyTon === undefined
+    ? undefined
+    : input.totalQtyTon ?? defaults.totalQtyTon
+  const totalQuantity = resolveProductQuantity({
+    qtyTon: totalQtyInput,
+    boxQty: input.totalBoxQty ?? (input.totalQtyTon === undefined ? defaults.totalBoxQty : undefined),
+  }, product, '计划总量', '计划总箱数')
+  const planningBufferInput = input.planningBufferPct ?? defaults.planningBufferPct
+    ?? await getParameterNumber(pool, 'planning_buffer_pct', 120)
+  const planningBufferPct = planningBufferPercent(planningBufferInput, '计划放大比例')
 
   const splitInput = Array.isArray(input.splits) ? input : { ...input, splits: defaults.splits ?? [] }
-  const preparedSplits: PreparedCustomerPlanSplit[] = []
-  let splitMillis = 0
-  let totalBufferedQtyTon = 0
+  const splitDrafts: Array<{
+    id: string
+    customerId: string
+    warehouseId: string
+    productId: string
+    boxQty: number
+    requestedQtyTon: string | null
+  }> = []
   for (const split of splitInputRows(splitInput)) {
     const warehouseId = String(split.warehouseId ?? split.mappedWarehouseId ?? '')
     await assertWarehouseActive(pool, warehouseId)
-    const splitQtyTon = positiveTon(split.splitQtyTon, '大仓拆分量')
-    const splitBoxQty = tonToBoxQty(splitQtyTon, product, '大仓拆分量')
-    const bufferedBoxQty = ceilBufferedBoxes(splitBoxQty, planningBufferPct)
-    const bufferedQtyTon = boxQtyToTon(bufferedBoxQty, product)
-    const bufferExtraQtyTon = Number(toFixedTon(bufferedQtyTon - splitQtyTon))
-    splitMillis += tonMillis(splitQtyTon)
-    totalBufferedQtyTon += bufferedQtyTon
-    preparedSplits.push({
+    const requestedQtyTon = split.splitQtyTon === undefined || split.splitQtyTon === null || split.splitQtyTon === ''
+      ? null
+      : positiveNumeric12Scale3(split.splitQtyTon, '大仓拆分量')
+    const resolvedForBoxes = split.splitBoxQty === undefined || split.splitBoxQty === null || split.splitBoxQty === ''
+      ? resolveProductQuantity({ qtyTon: requestedQtyTon }, product, '大仓拆分量', '大仓拆分箱数')
+      : resolveProductQuantity({ boxQty: split.splitBoxQty }, product, '大仓拆分量', '大仓拆分箱数')
+    splitDrafts.push({
       id: String(split.id || createId('PLAN-SPLIT')),
       customerId,
       warehouseId,
       productId,
-      splitQtyTon: toFixedTon(splitQtyTon),
-      splitBoxQty,
-      bufferedQtyTon: toFixedTon(bufferedQtyTon),
-      bufferedBoxQty,
-      bufferExtraQtyTon: toFixedTon(bufferExtraQtyTon),
+      boxQty: resolvedForBoxes.boxQty,
+      requestedQtyTon,
     })
   }
-  if (splitMillis !== tonMillis(totalQtyTon)) {
+  const splitBoxTotal = splitDrafts.reduce((sum, split) => sum + split.boxQty, 0)
+  if (splitBoxTotal !== totalQuantity.boxQty) {
+    badRequest('计划总箱数必须等于大仓拆分箱数合计')
+  }
+  const splitQuantities = allocateRoundedProductQuantities(
+    splitDrafts.map((split) => split.boxQty),
+    product,
+    '大仓拆分量',
+    '大仓拆分箱数',
+  )
+  splitDrafts.forEach((split, index) => {
+    if (split.requestedQtyTon !== null && split.requestedQtyTon !== splitQuantities[index].qtyTon) {
+      badRequest('大仓拆分量与箱数分配结果不一致')
+    }
+  })
+  const bufferedBoxQuantities = splitQuantities.map((split) => ceilBufferedBoxesExact(split.boxQty, planningBufferPct))
+  const bufferedQuantities = allocateRoundedProductQuantities(
+    bufferedBoxQuantities,
+    product,
+    '放大后数量',
+    '放大后箱数',
+  )
+  const preparedSplits: PreparedCustomerPlanSplit[] = splitDrafts.map((split, index) => {
+    const splitQuantity = splitQuantities[index]
+    const bufferedQuantity = bufferedQuantities[index]
+    const splitQuantityMillis = scale3Millis(splitQuantity.qtyTon)
+    const bufferedQuantityMillis = scale3Millis(bufferedQuantity.qtyTon)
+    return {
+      id: split.id,
+      customerId: split.customerId,
+      warehouseId: split.warehouseId,
+      productId: split.productId,
+      splitQtyTon: splitQuantity.qtyTon,
+      splitBoxQty: splitQuantity.boxQty,
+      bufferedQtyTon: bufferedQuantity.qtyTon,
+      bufferedBoxQty: bufferedQuantity.boxQty,
+      bufferExtraQtyTon: scale3FromMillis(bufferedQuantityMillis - splitQuantityMillis, '放大增量'),
+    }
+  })
+  const splitMillis = splitQuantities.reduce((sum, split) => sum + scale3Millis(split.qtyTon), 0)
+  const totalBufferedMillis = bufferedQuantities.reduce((sum, split) => sum + scale3Millis(split.qtyTon), 0)
+  const totalMillis = scale3Millis(totalQuantity.qtyTon)
+  if (splitMillis !== totalMillis) {
     badRequest('大仓拆分总量必须完全等于计划总量')
   }
 
@@ -241,11 +294,11 @@ async function prepareCustomerPlanInput(
       productId,
       planStartDate,
       planEndDate,
-      totalQtyTon: toFixedTon(totalQtyTon),
-      totalBoxQty,
-      planningBufferPct: planningBufferPct.toFixed(2),
-      totalBufferedQtyTon: toFixedTon(totalBufferedQtyTon),
-      totalBufferExtraQtyTon: toFixedTon(totalBufferedQtyTon - totalQtyTon),
+      totalQtyTon: totalQuantity.qtyTon,
+      totalBoxQty: totalQuantity.boxQty,
+      planningBufferPct,
+      totalBufferedQtyTon: scale3FromMillis(totalBufferedMillis, '放大后总量'),
+      totalBufferExtraQtyTon: scale3FromMillis(totalBufferedMillis - totalMillis, '放大总增量'),
       source: String(input.source ?? defaults.source ?? 'manual'),
       status: String(input.status ?? defaults.status ?? 'active'),
     },
@@ -351,7 +404,7 @@ export async function createCustomerPlan(pool: Queryable, userId: string | undef
 export async function updateCustomerPlan(pool: Queryable, userId: string | undefined, id: string, input: Record<string, unknown>) {
   return withTransaction(pool, async (client) => {
     const currentResult = await client.query<CustomerPlanRow>(
-      "select * from customer_plans where id = $1 and status <> 'deleted'",
+      "select * from customer_plans where id = $1 and status <> 'deleted' for update",
       [id],
     )
     const current = currentResult.rows[0]
@@ -369,6 +422,7 @@ export async function updateCustomerPlan(pool: Queryable, userId: string | undef
       planStartDate: current.plan_start_date,
       planEndDate: current.plan_end_date,
       totalQtyTon: current.total_qty_ton,
+      totalBoxQty: current.total_box_qty,
       planningBufferPct: current.planning_buffer_pct,
       source: current.source,
       status: current.status,
@@ -376,6 +430,7 @@ export async function updateCustomerPlan(pool: Queryable, userId: string | undef
         id: split.id,
         warehouseId: split.warehouse_id,
         splitQtyTon: split.split_qty_ton,
+        splitBoxQty: split.split_box_qty,
       })),
     })
 
@@ -797,23 +852,25 @@ export function expandPlanSupplyWeeklyDemands(rows: PlanSupplyInputRow[]): PlanW
 }
 
 export async function deleteCustomerPlan(pool: Queryable, userId: string | undefined, id: string) {
-  const result = await pool.query<CustomerPlanRow>('select * from customer_plans where id = $1', [id])
-  const row = result.rows[0]
-  if (!row) notFound('客户计划不存在')
-  await pool.query(
-    `update customer_plans
-     set status = 'deleted',
-         updated_at = now()
-     where id = $1`,
-    [id],
-  )
-  await logOperation(pool, {
-    userId,
-    actionType: 'delete',
-    objectType: 'customer_plan',
-    objectId: id,
-    oldValue: row,
-    newValue: { id, deleted: true },
+  return withTransaction(pool, async (client) => {
+    const result = await client.query<CustomerPlanRow>('select * from customer_plans where id = $1 for update', [id])
+    const row = result.rows[0]
+    if (!row) notFound('客户计划不存在')
+    await client.query(
+      `update customer_plans
+       set status = 'deleted',
+           updated_at = now()
+       where id = $1`,
+      [id],
+    )
+    await logOperation(client, {
+      userId,
+      actionType: 'delete',
+      objectType: 'customer_plan',
+      objectId: id,
+      oldValue: row,
+      newValue: { id, deleted: true },
+    })
+    return { id, deleted: true }
   })
-  return { id, deleted: true }
 }

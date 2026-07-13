@@ -1,10 +1,9 @@
 import { useEffect } from 'react'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { ButtonLink } from './controls'
-import { MotionSurface } from './motion'
-import { ModalActions } from './surfaces'
+import { Modal, ModalActions } from './surfaces'
 
-export type TradaModule = 'formdesk' | 'stoka' | 'seal'
+export type TradaModule = 'formdesk' | 'stoka' | 'seal' | 'fapiaorule'
 
 interface ViteEnv {
   DEV?: boolean
@@ -23,7 +22,7 @@ function devPassAuthOrigin(): string | null {
     return configuredOrigin.replace(/\/$/, '')
   }
 
-  if (env.DEV && typeof window !== 'undefined' && ['5174', '5175', '5177'].includes(window.location.port)) {
+  if (env.DEV && typeof window !== 'undefined' && ['5174', '5175', '5177', '5178'].includes(window.location.port)) {
     return 'http://127.0.0.1:5173'
   }
 
@@ -107,31 +106,22 @@ export function SessionExpiredDialog({
   }
 
   return (
-    <div
-      className="modal-backdrop session-expired-backdrop trada-motion-backdrop"
-      data-session-expired-allow="true"
-      role="presentation"
+    <Modal
+      backdropClassName="session-expired-backdrop trada-motion-backdrop"
+      backdropProps={{ 'data-session-expired-allow': 'true' }}
+      className="session-expired-modal"
+      closeOnEscape={false}
+      hideCloseButton
+      open
+      title="登录已过期"
+      onClose={() => undefined}
     >
-      <MotionSurface
-        as="section"
-        className="modal-panel session-expired-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-label="登录已过期"
-        variant="dialog"
-      >
-        <div className="modal-heading">
-          <div className="modal-heading__title">
-            <h2>登录已过期</h2>
-          </div>
-        </div>
-        <p className="summary-copy">{message}</p>
-        <ModalActions align="center">
-          <ButtonLink variant="primary" href={loginHref}>
-            重新登录
-          </ButtonLink>
-        </ModalActions>
-      </MotionSurface>
-    </div>
+      <p className="summary-copy">{message}</p>
+      <ModalActions align="center">
+        <ButtonLink variant="primary" href={loginHref}>
+          重新登录
+        </ButtonLink>
+      </ModalActions>
+    </Modal>
   )
 }

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
 
@@ -253,7 +254,7 @@ describe('Stoka internal platform admin routes', () => {
     expect(response.body.profile.modulePermissions.effectivePermissionKeys).toContain('entry.inventory.write')
     expect(response.body.profile.modulePermissions.effectivePermissionKeys).not.toContain('entry.outbound_registration.write')
 
-    const jessie = await login(app, 'jessie', 'hwscjessie123321@#')
+    const jessie = await login(app, 'jessie', TEST_ONLY_PASSWORDS.compatibleUser)
     await jessie.get('/api/inventories/template').expect(200)
     await jessie.get('/api/customer-orders/template?customerId=CUST-001').expect(403)
 
@@ -282,6 +283,60 @@ describe('Stoka internal platform admin routes', () => {
       },
     })
     expect(JSON.stringify(logs.rows[0].new_value)).not.toMatch(/password|hash|token|secret/i)
+  })
+
+  it('rejects backup and parameter permission overrides without replacing existing overrides', async () => {
+    const pool = await createTestPool(true)
+    await pool.query("update users set auth_user_id = 'auth-user-jessie', role = 'sales_assistant' where username = 'jessie'")
+    await pool.query("update users set auth_user_id = 'auth-user-admin' where username = 'admin'")
+    const app = createApp({ pool, useMemorySession: true, internalPlatformToken: 'internal-secret' })
+
+    await request(app)
+      .put('/internal/platform/users/auth-user-jessie/permission-overrides')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .send({
+        allow: ['entry.inventory.write'],
+        actorAuthUserId: 'auth-user-admin',
+      })
+      .expect(200)
+
+    const rejected = await request(app)
+      .put('/internal/platform/users/auth-user-jessie/permission-overrides')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .send({
+        allow: ['system.backups.manage', 'system.parameters.manage'],
+        actorAuthUserId: 'auth-user-admin',
+      })
+      .expect(400)
+
+    expect(rejected.body.message).toBe('以下权限不支持用户 override：system.parameters.manage, system.backups.manage')
+    const overrides = await pool.query(
+      `select permission_key, effect
+       from user_permission_overrides
+       where user_id = (select id from users where username = 'jessie')
+       order by permission_key`,
+    )
+    expect(overrides.rows).toEqual([{ permission_key: 'entry.inventory.write', effect: 'allow' }])
+  })
+
+  it('keeps backup and parameter routes admin-only even when stale allow overrides exist', async () => {
+    const pool = await createTestPool(true)
+    await pool.query("update users set auth_user_id = 'auth-user-jessie', role = 'sales_assistant' where username = 'jessie'")
+    await pool.query(
+      `insert into user_permission_overrides (id, user_id, permission_key, effect)
+       select 'UPO-JESSIE-BACKUPS', id, 'system.backups.manage', 'allow'
+       from users where username = 'jessie'`,
+    )
+    await pool.query(
+      `insert into user_permission_overrides (id, user_id, permission_key, effect)
+       select 'UPO-JESSIE-PARAMETERS', id, 'system.parameters.manage', 'allow'
+       from users where username = 'jessie'`,
+    )
+    const app = createApp({ pool, useMemorySession: true, internalPlatformToken: 'internal-secret' })
+    const jessie = await login(app, 'jessie', TEST_ONLY_PASSWORDS.compatibleUser)
+
+    await jessie.get('/api/backups').expect(403)
+    await jessie.patch('/api/parameters/customs_days').send({ value: 1 }).expect(403)
   })
 
   it('ignores platform administrator markers when resolving Stoka-local permissions', async () => {
@@ -378,7 +433,7 @@ describe('Stoka internal platform admin routes', () => {
       customerIds: ['CUST-001'],
     })
 
-    const johnson = await login(app, 'johnson', 'hwscjohnson123321@#')
+    const johnson = await login(app, 'johnson', TEST_ONLY_PASSWORDS.compatibleUser)
     const customers = await johnson.get('/api/customers').expect(200)
     expect(customers.body.rows.map((row: { id: string }) => row.id)).toEqual(['CUST-001'])
 

@@ -1,0 +1,43 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import request from 'supertest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { createApp } from './createApp.js'
+
+describe('Stoka production-like SPA fallback', () => {
+  let distPath = ''
+
+  beforeEach(async () => {
+    distPath = await mkdtemp(join(tmpdir(), 'stoka-production-like-spa-'))
+    await writeFile(join(distPath, 'index.html'), '<!doctype html><title>staging deep link</title>', 'utf8')
+  })
+
+  afterEach(async () => {
+    await rm(distPath, { recursive: true, force: true })
+  })
+
+  it.each(['staging', 'qa'])(
+    'serves the SPA entry for a deep link in %s',
+    async (runtimeEnvironment) => {
+      const app = createApp({
+        frontendDistPath: distPath,
+        platformAuthMode: 'off',
+        pool: {
+          query: vi.fn(async () => ({ rows: [], rowCount: 0 })),
+        } as never,
+        runtimeEnvironment,
+        useMemorySession: true,
+      })
+
+      const response = await request(app)
+        .get('/workbench/deep-link')
+        .set('Accept', 'text/html')
+        .expect(200)
+
+      expect(response.text).toContain('staging deep link')
+    },
+  )
+})

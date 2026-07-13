@@ -1,9 +1,11 @@
 import ExcelJS from 'exceljs'
-import { badRequest, badRequestWithDetails } from '../../shared/errors.js'
+import { badRequest, badRequestWithDetails, HttpError } from '../../shared/errors.js'
 import { parseDateOnly } from '../../shared/dates.js'
-import type { Queryable, TransactionCapable } from '../../shared/types.js'
+import { isTransactionCapablePool } from '../../shared/transactions.js'
+import type { Queryable } from '../../shared/types.js'
 import { logOperation } from '../operationLog/operationLogService.js'
 import { findLatestInventoryForPair, lockInventoryBucket, upsertInventory } from './inventoryService.js'
+import { nonNegativeNumeric12Scale3Number } from '../shared/inputValidation.js'
 
 const headers = ['仓库名称', '产品名称', '当前库存余量', '余量日期', '备注'] as const
 const productIdHeader = '产品系统ID'
@@ -89,12 +91,8 @@ export type InventoryImportPreview = {
   }>
 }
 
-function canConnect(pool: Queryable): pool is Queryable & TransactionCapable {
-  return typeof (pool as Partial<TransactionCapable>).connect === 'function'
-}
-
 async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => Promise<T>) {
-  if (!canConnect(pool)) return work(pool)
+  if (!isTransactionCapablePool(pool)) return work(pool)
   const client = await pool.connect()
   try {
     await client.query('begin')
@@ -127,14 +125,21 @@ function cellText(cell: ExcelJS.Cell): string {
   return String(value).trim()
 }
 
-function quantityValue(cell: ExcelJS.Cell): number | null | 'invalid' {
+type ParsedQuantity = { value: number | null; error: string | null }
+
+function quantityValue(cell: ExcelJS.Cell): ParsedQuantity {
   const raw = cell.value
-  if (raw === undefined || raw === null || raw === '') return null
+  if (raw === undefined || raw === null || raw === '') return { value: null, error: null }
   const text = cellText(cell)
-  if (!text) return null
-  const parsed = Number(text)
-  if (!Number.isFinite(parsed) || parsed < 0) return 'invalid'
-  return parsed
+  if (!text) return { value: null, error: null }
+  try {
+    return { value: nonNegativeNumeric12Scale3Number(text, '当前库存余量'), error: null }
+  } catch (error) {
+    return {
+      value: null,
+      error: error instanceof HttpError ? error.message : '当前库存余量必须是大于等于 0 的数字',
+    }
+  }
 }
 
 function systemKey(warehouseId: string, productId: string): string {
@@ -283,7 +288,8 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
     const row = sheet.getRow(rowNumber)
     const warehouseName = cellText(row.getCell(headerMap.get('仓库名称') ?? 1))
     const productName = cellText(row.getCell(headerMap.get('产品名称') ?? 2))
-    const quantity = quantityValue(row.getCell(headerMap.get('当前库存余量') ?? 3))
+    const quantityResult = quantityValue(row.getCell(headerMap.get('当前库存余量') ?? 3))
+    const quantity = quantityResult.value
     const balanceDate = dateText(row.getCell(headerMap.get('余量日期') ?? 4).value)
     const remark = cellText(row.getCell(headerMap.get('备注') ?? 5))
     const productId = productIdColumn ? cellText(row.getCell(productIdColumn)) : ''
@@ -319,8 +325,8 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
     }
     seenTemplateKeys.add(rowKey)
 
-    if (quantity === 'invalid') {
-      errors.push({ rowNumber, message: '当前库存余量必须是大于等于 0 的数字' })
+    if (quantityResult.error) {
+      errors.push({ rowNumber, message: quantityResult.error })
       continue
     }
     if (quantity === null) {

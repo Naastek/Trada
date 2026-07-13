@@ -1,14 +1,15 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DatabaseBackup, RotateCcw, Save, Upload } from 'lucide-react'
-import { ThemeMode, AppData, User } from '../../types'
+import { ThemeMode, AppData, BackupRow, User } from '../../types'
 import { ThemeChoiceGroup } from '@trada/ui/shell'
-import { PermissionGate } from '@trada/ui/states'
-import { patchJson, putJson, requestJson } from '../../api/client'
-import { useConfirmDialog } from '../../hooks/useConfirmDialog'
+import { EmptyState, ErrorState, LoadingState, PermissionGate } from '@trada/ui/states'
+import { fetchBackups, patchJson, putJson, requestErrorMessage, requestJson } from '../../api/client'
+import { useConfirmDialog } from '@trada/ui/surfaces'
 import { n, parameterLabel, valueText } from '../../utils/format'
 import { Button, ChoiceSelectControl, DataTable, FileInput, Message, Page, Panel, Section, Stack, TableActions, TextAction } from '../../components/Primitives'
 import { Badge } from '../../components/Badge'
 import { StokaOperationGuideEntry } from './StokaOperationGuide'
+import { parsePlanningBufferPercentText, parseSupplyCycleDayText } from '../../businessInputValidation'
 
 const PARAMETER_CATEGORY_META: Record<string, { title: string; hint: string }> = {
   time: {
@@ -44,7 +45,7 @@ const BOUNDED_DAY_PARAMETER_KEYS = new Set([
   'demand_consumption_lookback_days',
 ])
 
-const NON_NEGATIVE_NUMBER_PARAMETER_KEYS = new Set(['safety_stock_ratio', 'planning_buffer_pct'])
+const NON_NEGATIVE_NUMBER_PARAMETER_KEYS = new Set(['safety_stock_ratio'])
 const BOOLEAN_PARAMETER_KEYS = new Set<string>()
 
 function parameterCategoryMeta(category: string) {
@@ -64,10 +65,7 @@ function parseParameterInputValue(key: string, rawValue: string): ParsedParamete
 
   const parsedNumber = Number(trimmed)
   if (INTEGER_DAY_PARAMETER_KEYS.has(key)) {
-    if (!Number.isInteger(parsedNumber) || parsedNumber < 0) {
-      return { ok: false, message: '必须是非负整数' }
-    }
-    return { ok: true, value: parsedNumber }
+    return parseSupplyCycleDayText(trimmed)
   }
 
   if (BOUNDED_DAY_PARAMETER_KEYS.has(key)) {
@@ -75,6 +73,10 @@ function parseParameterInputValue(key: string, rawValue: string): ParsedParamete
       return { ok: false, message: '必须是 1-365 的整数' }
     }
     return { ok: true, value: parsedNumber }
+  }
+
+  if (key === 'planning_buffer_pct') {
+    return parsePlanningBufferPercentText(trimmed)
   }
 
   if (NON_NEGATIVE_NUMBER_PARAMETER_KEYS.has(key)) {
@@ -106,6 +108,7 @@ export function SystemSettingsPage({
   onSidebarCollapsedChange,
   canManageBackups,
   canManageParameters,
+  onRestoreCompleted,
 }: {
   data: AppData
   reload: () => Promise<void>
@@ -117,6 +120,7 @@ export function SystemSettingsPage({
   onSidebarCollapsedChange: (collapsed: boolean) => void
   canManageBackups: boolean
   canManageParameters: boolean
+  onRestoreCompleted: () => Promise<void>
 }) {
   return (
     <Page title="系统设置">
@@ -148,7 +152,7 @@ export function SystemSettingsPage({
               </PermissionGate>
               <PermissionGate allowed={canManageBackups}>
                 <div className="settings-section settings-section--backup">
-                  <BackupManagementPanels data={data} reload={reload} />
+                  <BackupManagementPanels reload={reload} onRestoreCompleted={onRestoreCompleted} />
                 </div>
               </PermissionGate>
             </div>
@@ -424,6 +428,22 @@ function BusinessParameterSettings({ data, reload }: { data: AppData; reload: ()
                         <input
                           aria-label={`${parameterLabel(row)} 当前值`}
                           className="table-input settings-parameter-input"
+                          inputMode={INTEGER_DAY_PARAMETER_KEYS.has(String(row.key))
+                            ? 'numeric'
+                            : String(row.key) === 'planning_buffer_pct' ? 'decimal' : undefined}
+                          max={INTEGER_DAY_PARAMETER_KEYS.has(String(row.key))
+                            ? 365
+                            : String(row.key) === 'planning_buffer_pct' ? 9999.99 : undefined}
+                          min={INTEGER_DAY_PARAMETER_KEYS.has(String(row.key))
+                            ? 0
+                            : String(row.key) === 'planning_buffer_pct' ? 100 : undefined}
+                          step={INTEGER_DAY_PARAMETER_KEYS.has(String(row.key))
+                            ? 1
+                            : String(row.key) === 'planning_buffer_pct' ? 0.01 : undefined}
+                          title={INTEGER_DAY_PARAMETER_KEYS.has(String(row.key))
+                            ? '请输入 0-365 的整数'
+                            : String(row.key) === 'planning_buffer_pct' ? '请输入 100-9999.99，最多 2 位小数' : undefined}
+                          type={INTEGER_DAY_PARAMETER_KEYS.has(String(row.key)) ? 'number' : 'text'}
                           value={values[String(row.key)] ?? ''}
                           onChange={(event) => setValues((prev) => ({ ...prev, [String(row.key)]: event.target.value }))}
                         />
@@ -449,35 +469,113 @@ function BusinessParameterSettings({ data, reload }: { data: AppData; reload: ()
   )
 }
 
-export function BackupManagementPanels({ data, reload }: { data: AppData; reload: () => Promise<void> }) {
+export function BackupManagementPanels({
+  reload,
+  onRestoreCompleted,
+}: {
+  reload: () => Promise<void>
+  onRestoreCompleted: () => Promise<void>
+}) {
+  const [backups, setBackups] = useState<BackupRow[]>([])
+  const [backupsLoading, setBackupsLoading] = useState(true)
+  const [backupsError, setBackupsError] = useState('')
   const [message, setMessage] = useState('')
   const [file, setFile] = useState<File | null>(null)
+  const [busyAction, setBusyAction] = useState<'create' | 'import' | 'restore' | null>(null)
+  const controllerRef = useRef<AbortController | null>(null)
+  const ownerActiveRef = useRef(false)
+  const writeInProgressRef = useRef(false)
   const { confirm, confirmDialog } = useConfirmDialog()
+  const writeBusy = busyAction !== null
+  const progressMessage = busyAction === 'create'
+    ? '正在创建备份...'
+    : busyAction === 'import'
+      ? '正在导入备份...'
+      : busyAction === 'restore'
+        ? '正在恢复备份...'
+        : ''
+
+  function beginWrite(action: 'create' | 'import' | 'restore') {
+    if (!ownerActiveRef.current || writeInProgressRef.current) return false
+    writeInProgressRef.current = true
+    setBusyAction(action)
+    setMessage('')
+    return true
+  }
+
+  function finishWrite() {
+    writeInProgressRef.current = false
+    if (ownerActiveRef.current) setBusyAction(null)
+  }
+
+  const loadBackups = useCallback(async () => {
+    if (!ownerActiveRef.current) return
+    controllerRef.current?.abort()
+    const controller = new AbortController()
+    controllerRef.current = controller
+    setBackupsLoading(true)
+    setBackupsError('')
+    try {
+      const rows = await fetchBackups(controller.signal)
+      if (ownerActiveRef.current && !controller.signal.aborted) {
+        setBackups(rows)
+      }
+    } catch (loadError) {
+      if (ownerActiveRef.current && !controller.signal.aborted) {
+        setBackupsError(requestErrorMessage(loadError, '备份加载失败'))
+      }
+    } finally {
+      if (ownerActiveRef.current && !controller.signal.aborted) {
+        setBackupsLoading(false)
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    ownerActiveRef.current = true
+    void loadBackups()
+    return () => {
+      ownerActiveRef.current = false
+      controllerRef.current?.abort()
+    }
+  }, [loadBackups])
 
   async function createBackup() {
-    setMessage('')
+    if (!beginWrite('create')) return
     try {
       await requestJson('/api/backups', { method: 'POST', body: JSON.stringify({}) })
-      await reload()
+      if (!ownerActiveRef.current) return
+      await loadBackups()
+      if (!ownerActiveRef.current) return
       setMessage('备份已创建')
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : '备份失败')
+      if (ownerActiveRef.current) {
+        setMessage(error instanceof Error ? error.message : '备份失败')
+      }
+    } finally {
+      finishWrite()
     }
   }
 
   async function importBackup(event: React.FormEvent) {
     event.preventDefault()
     if (!file) return
-    setMessage('')
+    if (!beginWrite('import')) return
     const body = new FormData()
     body.append('file', file)
     try {
       await requestJson('/api/backups/import', { method: 'POST', body })
-      await reload()
+      if (!ownerActiveRef.current) return
+      await Promise.all([reload(), loadBackups()])
+      if (!ownerActiveRef.current) return
       setFile(null)
       setMessage('备份已导入')
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : '导入失败')
+      if (ownerActiveRef.current) {
+        setMessage(error instanceof Error ? error.message : '导入失败')
+      }
+    } finally {
+      finishWrite()
     }
   }
 
@@ -493,40 +591,65 @@ export function BackupManagementPanels({ data, reload }: { data: AppData; reload
       confirmLabel: '恢复备份',
     })
     if (!confirmed) {
-      setMessage('已取消恢复')
+      if (ownerActiveRef.current) {
+        setMessage('已取消恢复')
+      }
       return
     }
-    setMessage('')
+    if (!ownerActiveRef.current) return
+    if (!beginWrite('restore')) return
     try {
       await requestJson(`/api/backups/${id}/restore`, {
         method: 'POST',
         body: JSON.stringify({ confirmation: '确认恢复' }),
       })
-      await reload()
-      setMessage('已从备份恢复')
+      if (!ownerActiveRef.current) return
+      await onRestoreCompleted()
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : '恢复失败')
+      if (ownerActiveRef.current) {
+        setMessage(error instanceof Error ? error.message : '恢复失败')
+      }
+    } finally {
+      finishWrite()
     }
   }
 
   return (
-    <Panel title="备份管理" hint={<Message value={message} />}>
+    <Panel
+      title="备份管理"
+      hint={(
+        <>
+          <Message value={message} />
+          {progressMessage ? <span role="status" aria-live="polite">{progressMessage}</span> : null}
+        </>
+      )}
+    >
       <Stack compact>
         <div className="toolbar">
-          <Button icon={<DatabaseBackup size={15} />} variant="primary" onClick={() => void createBackup()}>立即备份</Button>
+          <Button disabled={writeBusy} icon={<DatabaseBackup size={15} />} variant="primary" onClick={() => void createBackup()}>立即备份</Button>
           <form className="inline-upload" onSubmit={(event) => void importBackup(event)}>
             <FileInput
               accept="application/json,.json"
               className="inline-upload__file"
+              disabled={writeBusy}
               file={file}
               label="备份文件"
               placeholder="请选择 JSON 备份文件"
               onFileSelect={setFile}
             />
-            <Button disabled={!file} icon={<Upload size={15} />} type="submit">导入备份</Button>
+            <Button disabled={writeBusy || !file} icon={<Upload size={15} />} type="submit">导入备份</Button>
           </form>
         </div>
-        <DataTable rows={data.backups as unknown as Record<string, unknown>[]} columns={[
+        {backupsLoading ? <LoadingState message="备份加载中..." /> : null}
+        {backupsError ? (
+          <ErrorState
+            title="备份加载失败"
+            message={backupsError}
+            action={<Button onClick={() => void loadBackups()}>重试加载备份</Button>}
+          />
+        ) : null}
+        {!backupsLoading && !backupsError && backups.length === 0 ? <EmptyState title="暂无备份" /> : null}
+        {!backupsLoading && !backupsError && backups.length > 0 ? <DataTable rows={backups as unknown as Record<string, unknown>[]} columns={[
           { key: 'file', title: '文件', render: (row) => String(row.file_name) },
           { key: 'type', title: '类型', render: (row) => String(row.backup_type) },
           { key: 'size', title: '大小', render: (row) => `${Math.round(n(row.file_size_bytes) / 1024)} KB` },
@@ -535,13 +658,22 @@ export function BackupManagementPanels({ data, reload }: { data: AppData; reload
           {
             key: 'action',
             title: '操作',
-            render: (row) => (
-              <TableActions>
-                <TextAction icon={<RotateCcw size={13} />} onClick={() => void restoreBackup(String(row.id))}>恢复</TextAction>
-              </TableActions>
-            ),
+            render: (row) => {
+              const status = String(row.status).toLowerCase()
+              const unavailableReason = String(row.message ?? '').trim()
+                || (status === 'failed' ? '备份失败，无法恢复' : '备份尚未完成，完成后可恢复')
+              return (
+                <TableActions>
+                  {status === 'completed' ? (
+                    <TextAction disabled={writeBusy} icon={<RotateCcw size={13} />} onClick={() => void restoreBackup(String(row.id))}>恢复</TextAction>
+                  ) : (
+                    <span>{unavailableReason}</span>
+                  )}
+                </TableActions>
+              )
+            },
           },
-        ]} />
+        ]} /> : null}
         {confirmDialog}
       </Stack>
     </Panel>

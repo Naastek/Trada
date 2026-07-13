@@ -25,6 +25,7 @@ function readCssWithImports(filePath: string, visited = new Set<string>()): stri
 
 const appStyles = readCssWithImports(resolve(__dirname, 'App.css'))
 const appSource = readFileSync(resolve(__dirname, 'App.tsx'), 'utf8')
+const operationGuideSource = readFileSync(resolve(__dirname, 'pages/system/StokaOperationGuide.tsx'), 'utf8')
 
 const adminUser = {
   id: 'USER-ADMIN',
@@ -224,6 +225,210 @@ describe('App account management', () => {
     )
   })
 
+  it('retains the workspace after PassAuth logout fails and retries PassAuth before local logout', async () => {
+    const logoutRequestOrder: string[] = []
+    let localLogoutAttempts = 0
+    let passAuthLogoutAttempts = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input)
+
+      if (url === '/api/me') {
+        return jsonResponse({ user: adminUser })
+      }
+
+      if (url === '/api/auth/logout' && init?.method === 'POST') {
+        localLogoutAttempts += 1
+        logoutRequestOrder.push('local')
+        return jsonResponse({ ok: true })
+      }
+
+      if (url === '/trada/passauth/api/auth/logout' && init?.method === 'POST') {
+        passAuthLogoutAttempts += 1
+        logoutRequestOrder.push('passauth')
+        return passAuthLogoutAttempts === 1
+          ? jsonResponse({ message: 'PassAuth 暂时不可用' }, 503)
+          : jsonResponse({ ok: true })
+      }
+
+      return rowsResponse()
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '退出' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('PassAuth 退出失败')
+    expect(alert).toHaveTextContent('PassAuth 暂时不可用')
+    expect(alert).toHaveTextContent('Stoka 工作区仍保留')
+    expect(screen.getByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
+    expect(logoutRequestOrder).toEqual(['passauth'])
+    expect(localLogoutAttempts).toBe(0)
+
+    await userEvent.click(within(alert).getByRole('button', { name: '重试退出' }))
+
+    expect(await screen.findByRole('heading', { name: 'PassAuth 登录' })).toBeInTheDocument()
+    expect(passAuthLogoutAttempts).toBe(2)
+    expect(localLogoutAttempts).toBe(1)
+    expect(logoutRequestOrder).toEqual(['passauth', 'passauth', 'local'])
+  })
+
+  it('retries only local logout after PassAuth succeeds and local logout fails', async () => {
+    let localLogoutAttempts = 0
+    let passAuthLogoutAttempts = 0
+    const logoutRequestOrder: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input)
+
+      if (url === '/api/me') {
+        return jsonResponse({ user: adminUser })
+      }
+
+      if (url === '/trada/passauth/api/auth/logout' && init?.method === 'POST') {
+        passAuthLogoutAttempts += 1
+        logoutRequestOrder.push('passauth')
+        return jsonResponse({ ok: true })
+      }
+
+      if (url === '/api/auth/logout' && init?.method === 'POST') {
+        localLogoutAttempts += 1
+        logoutRequestOrder.push('local')
+        return localLogoutAttempts === 1
+          ? jsonResponse({ message: 'Stoka 暂时不可用' }, 503)
+          : jsonResponse({ ok: true })
+      }
+
+      return rowsResponse()
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '退出' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('PassAuth 已退出')
+    expect(alert).toHaveTextContent('Stoka 退出失败')
+    expect(alert).toHaveTextContent('Stoka 会话仍可能有效')
+    expect(screen.getByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
+    expect(logoutRequestOrder).toEqual(['passauth', 'local'])
+
+    await userEvent.click(within(alert).getByRole('button', { name: '重试退出' }))
+
+    expect(await screen.findByRole('heading', { name: 'PassAuth 登录' })).toBeInTheDocument()
+    expect(passAuthLogoutAttempts).toBe(1)
+    expect(localLogoutAttempts).toBe(2)
+  })
+
+  it('loads operation logs and backups only after their owning views open', async () => {
+    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'inventory')
+    const requests: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+      requests.push(url)
+
+      if (url === '/api/me') {
+        return jsonResponse({ user: adminUser })
+      }
+
+      return rowsResponse()
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '库存录入' })).toBeInTheDocument()
+    expect(requests).not.toContain('/api/operation-logs')
+    expect(requests).not.toContain('/api/backups')
+
+    await userEvent.click(screen.getByRole('button', { name: '操作日志' }))
+    expect(await screen.findByRole('heading', { name: '操作日志' })).toBeInTheDocument()
+    await waitFor(() => expect(requests).toContain('/api/operation-logs'))
+    expect(requests).not.toContain('/api/backups')
+
+    await userEvent.click(screen.getByRole('button', { name: '系统设置' }))
+    expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
+    await waitFor(() => expect(requests).toContain('/api/backups'))
+  })
+
+  it('shows an operation-log network failure in the owning view and retries it', async () => {
+    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'logs')
+    let logAttempts = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+
+      if (url === '/api/me') {
+        return jsonResponse({ user: adminUser })
+      }
+
+      if (url === '/api/operation-logs') {
+        logAttempts += 1
+        if (logAttempts === 1) throw new Error('网络暂时中断')
+        return rowsResponse([{
+          id: 'LOG-RETRY',
+          username: 'admin',
+          display_name: '管理员',
+          action_type: 'update',
+          object_type: 'customer_plan',
+          object_id: 'PLAN-001',
+          reason: '重试成功',
+          created_at: '2026-06-18T08:00:00.000Z',
+        }])
+      }
+
+      return rowsResponse()
+    })
+
+    render(<App />)
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(/操作日志.*加载失败/)
+    expect(alert).toHaveTextContent('网络暂时中断')
+    await userEvent.click(within(alert).getByRole('button', { name: '重试加载操作日志' }))
+
+    expect(await screen.findByText('重试成功')).toBeInTheDocument()
+    expect(logAttempts).toBe(2)
+  })
+
+  it('shows a backup 500 response in system settings and retries it', async () => {
+    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'settings')
+    let backupAttempts = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+
+      if (url === '/api/me') {
+        return jsonResponse({ user: adminUser })
+      }
+
+      if (url === '/api/backups') {
+        backupAttempts += 1
+        if (backupAttempts === 1) return jsonResponse({ message: '备份服务不可用' }, 500)
+        return rowsResponse([{
+          id: 'BACKUP-RETRY',
+          file_name: 'stoka-retry.json',
+          file_size_bytes: '2048',
+          backup_type: 'manual',
+          status: 'completed',
+          created_at: '2026-06-18T08:00:00.000Z',
+          completed_at: '2026-06-18T08:00:01.000Z',
+          message: null,
+        }])
+      }
+
+      return rowsResponse()
+    })
+
+    render(<App />)
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(/备份.*加载失败/)
+    expect(alert).toHaveTextContent('备份服务不可用')
+    await userEvent.click(within(alert).getByRole('button', { name: '重试加载备份' }))
+
+    expect(await screen.findByText('stoka-retry.json')).toBeInTheDocument()
+    expect(backupAttempts).toBe(2)
+  })
+
   it('shows a floating PassAuth debug notice and exits back to the default account', async () => {
     const requests: Array<{ url: string; init?: RequestInit }> = []
     const debugUser = {
@@ -400,9 +605,10 @@ describe('App account management', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
 
-    expect(screen.getByRole('menuitem', { name: 'Stoka 计划' })).toHaveAttribute('href', '/trada/stoka/')
-    expect(screen.getByRole('menuitem', { name: 'FormDesk 制单' })).toHaveAttribute('href', '/trada/formdesk/')
-    expect(screen.getByRole('menuitem', { name: 'PassAuth 账号' })).toHaveAttribute('href', '/trada/passauth/')
+    const mobileNavigation = screen.getByRole('navigation', { name: '手机导航' })
+    expect(within(mobileNavigation).getByRole('link', { name: 'Stoka 计划' })).toHaveAttribute('href', '/trada/stoka/')
+    expect(within(mobileNavigation).getByRole('link', { name: 'FormDesk 制单' })).toHaveAttribute('href', '/trada/formdesk/')
+    expect(within(mobileNavigation).getByRole('link', { name: 'PassAuth 账号' })).toHaveAttribute('href', '/trada/passauth/')
   })
 
   it('ignores a retired dashboard view and opens the full matrix', async () => {
@@ -682,9 +888,10 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByText('数据加载失败')).toBeInTheDocument()
-    expect(screen.getByText('仅管理员或计划员可查看操作日志')).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: '操作日志' })).not.toBeInTheDocument()
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('操作日志加载失败')
+    expect(alert).toHaveTextContent('仅管理员或计划员可查看操作日志')
+    expect(screen.queryByText('暂无操作日志')).not.toBeInTheDocument()
   })
 
   it('shows PassAuth platform actor snapshots in operation logs when no Stoka user is linked', async () => {
@@ -727,7 +934,7 @@ describe('App account management', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '操作日志' })).toBeInTheDocument()
-    expect(screen.getByText('PassAuth 管理员')).toBeInTheDocument()
+    expect(await screen.findByText('PassAuth 管理员')).toBeInTheDocument()
   })
 
   it('merges business parameters into system settings and keeps operation logs separate', async () => {
@@ -854,6 +1061,14 @@ describe('App account management', () => {
 
     expect((await screen.findAllByText('客户级备选产品')).length).toBeGreaterThan(0)
     expect(await screen.findByText(/计算顺序是主要产品/)).toBeInTheDocument()
+  })
+
+  it('renders the operation-guide filtered empty result through shared EmptyState', () => {
+    expect(operationGuideSource).toContain("import { EmptyState } from '@trada/ui/states'")
+    expect(operationGuideSource).toContain(
+      '<EmptyState className="stoka-guide-empty" title="没有匹配内容" message="换一个关键词，例如“库存”“船期”“抽屉”“备选产品”。" />',
+    )
+    expect(operationGuideSource).not.toContain('<div className="empty-state stoka-guide-empty">')
   })
 
   it('lets upstream execution users enter system settings to read the guide only', async () => {
@@ -1041,7 +1256,7 @@ describe('App account management', () => {
     expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '备份管理' })).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '备份管理' })).toBeInTheDocument()
-    expect(screen.getByText('stoka-backup.json')).toBeInTheDocument()
+    expect(await screen.findByText('stoka-backup.json')).toBeInTheDocument()
 
     expect(screen.getByRole('button', { name: '系统设置' }).querySelector('svg')).toHaveClass('lucide-cog')
     expect(screen.getByRole('button', { name: '操作日志' }).querySelector('svg')).toHaveClass('lucide-file-clock')
@@ -2278,7 +2493,7 @@ describe('App account management', () => {
     expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
   })
 
-  it('requires the Stoka confirmation dialog before restoring a backup from settings', async () => {
+  it('requires confirmation then performs ordered logout and returns to PassAuth after restoring a backup', async () => {
     window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'settings')
     const user = userEvent.setup()
     const requests: Array<{ url: string; init?: RequestInit }> = []
@@ -2319,7 +2534,7 @@ describe('App account management', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '恢复' }))
+    await user.click(await screen.findByRole('button', { name: '恢复' }))
 
     expect(prompt).not.toHaveBeenCalled()
     const cancelDialog = await screen.findByRole('dialog', { name: '确认恢复备份' })
@@ -2329,7 +2544,7 @@ describe('App account management', () => {
 
     await user.click(screen.getByRole('button', { name: '恢复' }))
     const restoreDialog = await screen.findByRole('dialog', { name: '确认恢复备份' })
-    await user.type(within(restoreDialog).getByLabelText('输入"确认恢复"后确认'), '确认恢复')
+    await user.type(within(restoreDialog).getByRole('textbox'), '确认恢复')
     await user.click(within(restoreDialog).getByRole('button', { name: '恢复备份' }))
 
     await waitFor(() => {
@@ -2343,6 +2558,319 @@ describe('App account management', () => {
         }),
       )
     })
+    expect(await screen.findByRole('heading', { name: 'PassAuth 登录' })).toBeInTheDocument()
+    expect(requests
+      .filter(({ url }) => [
+        '/api/backups/BACKUP-1/restore',
+        '/trada/passauth/api/auth/logout',
+        '/api/auth/logout',
+      ].includes(url))
+      .map(({ url }) => url))
+      .toEqual([
+        '/api/backups/BACKUP-1/restore',
+        '/trada/passauth/api/auth/logout',
+        '/api/auth/logout',
+      ])
+  })
+
+  it('hard-gates the restored workspace when PassAuth logout fails and retries the full unfinished sequence', async () => {
+    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'settings')
+    const user = userEvent.setup()
+    const requests: Array<{ url: string; init?: RequestInit }> = []
+    let passAuthLogoutAttempts = 0
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input)
+      requests.push({ url, init })
+      if (url === '/api/me') return jsonResponse({ user: adminUser })
+      if (url === '/api/users') return rowsResponse(initialUsers)
+      if (url === '/api/backups') {
+        return rowsResponse([{
+          id: 'BACKUP-1',
+          file_name: 'stoka-backup.json',
+          file_size_bytes: '2048',
+          backup_type: 'manual',
+          status: 'completed',
+          created_at: '2026-05-01T08:00:00.000Z',
+        }])
+      }
+      if (url === '/api/backups/BACKUP-1/restore' && init?.method === 'POST') {
+        return jsonResponse({ row: { id: 'RESTORE-1', status: 'completed' } })
+      }
+      if (url === '/trada/passauth/api/auth/logout' && init?.method === 'POST') {
+        passAuthLogoutAttempts += 1
+        return passAuthLogoutAttempts === 1
+          ? jsonResponse({ message: 'PassAuth 暂时不可用' }, 503)
+          : jsonResponse({ ok: true })
+      }
+      if (url === '/api/auth/logout' && init?.method === 'POST') {
+        return jsonResponse({ ok: true })
+      }
+      return rowsResponse()
+    })
+
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
+    const detachedWriteButton = screen.getByRole('button', { name: '立即备份' })
+    await user.click(await screen.findByRole('button', { name: '恢复' }))
+    const dialog = await screen.findByRole('dialog', { name: '确认恢复备份' })
+    await user.type(within(dialog).getByRole('textbox'), '确认恢复')
+    await user.click(within(dialog).getByRole('button', { name: '恢复备份' }))
+
+    expect(await screen.findByRole('heading', { name: '恢复已完成，请重新登录' })).toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: '主导航' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '立即备份' })).not.toBeInTheDocument()
+    fireEvent.click(detachedWriteButton)
+    expect(requests.filter(({ url, init }) => url === '/api/backups' && init?.method === 'POST')).toEqual([])
+    expect(requests.filter(({ url }) => url === '/api/auth/logout')).toHaveLength(0)
+
+    await user.click(screen.getByRole('button', { name: '重试退出并重新登录' }))
+    expect(await screen.findByRole('heading', { name: 'PassAuth 登录' })).toBeInTheDocument()
+    expect(requests
+      .filter(({ url }) => ['/trada/passauth/api/auth/logout', '/api/auth/logout'].includes(url))
+      .map(({ url }) => url))
+      .toEqual([
+        '/trada/passauth/api/auth/logout',
+        '/trada/passauth/api/auth/logout',
+        '/api/auth/logout',
+      ])
+  })
+
+  it('enters the restore hard gate when the server rejects a write even without a browser marker', async () => {
+    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'settings')
+    const user = userEvent.setup()
+    const requestOrder: string[] = []
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url === '/api/me') return jsonResponse({ user: adminUser })
+      if (url === '/api/users') return rowsResponse(initialUsers)
+      if (url === '/api/backups' && init?.method === 'POST') {
+        requestOrder.push('blocked-write')
+        return jsonResponse({
+          code: 'STOKA_REAUTH_REQUIRED_AFTER_RESTORE',
+          message: '数据恢复后需要重新登录 PassAuth 才能继续修改',
+          reauthRequired: true,
+        }, 423)
+      }
+      if (url === '/api/backups') return rowsResponse([])
+      if (url === '/trada/passauth/api/auth/logout' && init?.method === 'POST') {
+        requestOrder.push('passauth-logout')
+        return jsonResponse({ message: 'PassAuth 暂时不可用' }, 503)
+      }
+      if (url === '/api/auth/logout' && init?.method === 'POST') {
+        requestOrder.push('local-logout')
+        return jsonResponse({ ok: true })
+      }
+      return rowsResponse()
+    })
+
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
+    expect(window.localStorage.getItem('stoka:restore-relogin-required:USER-ADMIN')).toBeNull()
+
+    await user.click(await screen.findByRole('button', { name: '立即备份' }))
+
+    expect(await screen.findByRole('heading', { name: '恢复已完成，请重新登录' })).toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: '主导航' })).not.toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('PassAuth 退出失败')
+    expect(requestOrder).toEqual(['blocked-write', 'passauth-logout'])
+    expect(window.localStorage.getItem('stoka:restore-relogin-required:USER-ADMIN'))
+      .toBe(JSON.stringify({ version: 2 }))
+  })
+
+  it('starts only one ordered logout when concurrent writes both receive the restore re-auth response', async () => {
+    let passAuthLogoutAttempts = 0
+    let resolvePassAuthLogout!: (response: Response) => void
+    const pendingPassAuthLogout = new Promise<Response>((resolve) => {
+      resolvePassAuthLogout = resolve
+    })
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url === '/api/me') return jsonResponse({ user: adminUser })
+      if (url === '/api/reauth-one' || url === '/api/reauth-two') {
+        return jsonResponse({
+          code: 'STOKA_REAUTH_REQUIRED_AFTER_RESTORE',
+          message: '数据恢复后需要重新登录 PassAuth 才能继续修改',
+          reauthRequired: true,
+        }, 423)
+      }
+      if (url === '/trada/passauth/api/auth/logout' && init?.method === 'POST') {
+        passAuthLogoutAttempts += 1
+        return pendingPassAuthLogout
+      }
+      return rowsResponse()
+    })
+
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
+
+    const writes = [
+      requestJson('/api/reauth-one', { method: 'POST' }).catch((error) => error),
+      requestJson('/api/reauth-two', { method: 'PATCH' }).catch((error) => error),
+    ]
+    await waitFor(() => expect(passAuthLogoutAttempts).toBe(1))
+
+    resolvePassAuthLogout(jsonResponse({ message: 'PassAuth 暂时不可用' }, 503))
+    await Promise.all(writes)
+    expect(await screen.findByRole('heading', { name: '恢复已完成，请重新登录' })).toBeInTheDocument()
+    expect(passAuthLogoutAttempts).toBe(1)
+  })
+
+  it('re-runs both logout phases after a remount instead of trusting persisted completion flags', async () => {
+    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'settings')
+    const user = userEvent.setup()
+    const logoutOrder: string[] = []
+    let localLogoutAttempts = 0
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url === '/api/me') return jsonResponse({ user: adminUser })
+      if (url === '/api/users') return rowsResponse(initialUsers)
+      if (url === '/api/backups') {
+        return rowsResponse([{
+          id: 'BACKUP-1',
+          file_name: 'stoka-backup.json',
+          file_size_bytes: '2048',
+          backup_type: 'manual',
+          status: 'completed',
+          created_at: '2026-05-01T08:00:00.000Z',
+        }])
+      }
+      if (url === '/api/backups/BACKUP-1/restore' && init?.method === 'POST') {
+        return jsonResponse({ row: { id: 'RESTORE-1', status: 'completed' } })
+      }
+      if (url === '/trada/passauth/api/auth/logout' && init?.method === 'POST') {
+        logoutOrder.push('passauth')
+        return jsonResponse({ ok: true })
+      }
+      if (url === '/api/auth/logout' && init?.method === 'POST') {
+        localLogoutAttempts += 1
+        logoutOrder.push('local')
+        return localLogoutAttempts === 1
+          ? jsonResponse({ message: 'Stoka 暂时不可用' }, 503)
+          : jsonResponse({ ok: true })
+      }
+      return rowsResponse()
+    })
+
+    const view = render(<App />)
+    expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: '恢复' }))
+    const dialog = await screen.findByRole('dialog', { name: '确认恢复备份' })
+    await user.type(within(dialog).getByRole('textbox'), '确认恢复')
+    await user.click(within(dialog).getByRole('button', { name: '恢复备份' }))
+
+    expect(await screen.findByRole('heading', { name: '恢复已完成，请重新登录' })).toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: '主导航' })).not.toBeInTheDocument()
+    expect(logoutOrder).toEqual(['passauth', 'local'])
+
+    view.unmount()
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: '恢复已完成，请重新登录' })).toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: '主导航' })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '重试退出并重新登录' }))
+    expect(await screen.findByRole('heading', { name: 'PassAuth 登录' })).toBeInTheDocument()
+    expect(logoutOrder).toEqual(['passauth', 'local', 'passauth', 'local'])
+  })
+
+  it('retries only the unfinished local logout phase within the same mounted session', async () => {
+    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'settings')
+    const user = userEvent.setup()
+    const logoutOrder: string[] = []
+    let localLogoutAttempts = 0
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url === '/api/me') return jsonResponse({ user: adminUser })
+      if (url === '/api/users') return rowsResponse(initialUsers)
+      if (url === '/api/backups') {
+        return rowsResponse([{
+          id: 'BACKUP-1',
+          file_name: 'stoka-backup.json',
+          file_size_bytes: '2048',
+          backup_type: 'manual',
+          status: 'completed',
+          created_at: '2026-05-01T08:00:00.000Z',
+        }])
+      }
+      if (url === '/api/backups/BACKUP-1/restore' && init?.method === 'POST') {
+        return jsonResponse({ row: { id: 'RESTORE-1', status: 'completed' } })
+      }
+      if (url === '/trada/passauth/api/auth/logout' && init?.method === 'POST') {
+        logoutOrder.push('passauth')
+        return jsonResponse({ ok: true })
+      }
+      if (url === '/api/auth/logout' && init?.method === 'POST') {
+        localLogoutAttempts += 1
+        logoutOrder.push('local')
+        return localLogoutAttempts === 1
+          ? jsonResponse({ message: 'Stoka 暂时不可用' }, 503)
+          : jsonResponse({ ok: true })
+      }
+      return rowsResponse()
+    })
+
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: '恢复' }))
+    const dialog = await screen.findByRole('dialog', { name: '确认恢复备份' })
+    await user.type(within(dialog).getByRole('textbox'), '确认恢复')
+    await user.click(within(dialog).getByRole('button', { name: '恢复备份' }))
+    expect(await screen.findByRole('heading', { name: '恢复已完成，请重新登录' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '重试退出并重新登录' }))
+    expect(await screen.findByRole('heading', { name: 'PassAuth 登录' })).toBeInTheDocument()
+    expect(logoutOrder).toEqual(['passauth', 'local', 'local'])
+  })
+
+  it.each([
+    ['legacy v1', { version: 1, passAuthRevoked: true, localRevoked: true }],
+    ['current v2 with client-edited flags', { version: 2, passAuthRevoked: true, localRevoked: true }],
+  ] as const)('treats %s persisted completed flags only as a hard-gate marker and calls both logout endpoints', async (_label, marker) => {
+    window.localStorage.setItem('stoka:restore-relogin-required:USER-ADMIN', JSON.stringify(marker))
+    const user = userEvent.setup()
+    const logoutOrder: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url === '/api/me') return jsonResponse({ user: adminUser })
+      if (url === '/trada/passauth/api/auth/logout' && init?.method === 'POST') {
+        logoutOrder.push('passauth')
+        return jsonResponse({ ok: true })
+      }
+      if (url === '/api/auth/logout' && init?.method === 'POST') {
+        logoutOrder.push('local')
+        return jsonResponse({ ok: true })
+      }
+      return rowsResponse()
+    })
+
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: '恢复已完成，请重新登录' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '重试退出并重新登录' }))
+
+    expect(await screen.findByRole('heading', { name: 'PassAuth 登录' })).toBeInTheDocument()
+    expect(logoutOrder).toEqual(['passauth', 'local'])
+  })
+
+  it('scopes a persisted restore hard gate to its owning user', async () => {
+    window.localStorage.setItem('stoka:restore-relogin-required:USER-A', JSON.stringify({ version: 2 }))
+    const otherAdmin = { ...adminUser, id: 'USER-B', username: 'other-admin' }
+    const logoutRequests: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url === '/api/me') return jsonResponse({ user: otherAdmin })
+      if (url.includes('/auth/logout') && init?.method === 'POST') logoutRequests.push(url)
+      return rowsResponse()
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '恢复已完成，请重新登录' })).not.toBeInTheDocument()
+    expect(logoutRequests).toEqual([])
   })
 
   it('shows customer supplied products without binding status or customer status clutter', async () => {

@@ -1,6 +1,27 @@
 import { z } from 'zod'
+import {
+  assertStrongProductionSecret,
+  isProductionLikeEnvironment,
+  parsePlatformAuthVerifyUrl,
+} from '@trada/shared/moduleAccess'
 
 const devSessionSecret = 'dev-session-secret'
+
+function assertStrongCompatibilityPasswords(name: string, raw: string | undefined): void {
+  if (!raw?.trim()) return
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    throw new Error(`${name} must be a JSON object in a production-like environment`)
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error(`${name} must be a JSON object in a production-like environment`)
+  }
+  for (const [username, password] of Object.entries(parsed)) {
+    assertStrongProductionSecret(`${name} password for ${username}`, typeof password === 'string' ? password : undefined)
+  }
+}
 
 function envBoolean(defaultValue: boolean) {
   return z.preprocess((value) => {
@@ -41,7 +62,7 @@ const envSchema = z.object({
   TRUST_PROXY: envBoolean(false),
   INITIAL_ADMIN_PASSWORD: z.string().optional(),
   BACKUP_DIR: z.string().default('./backups'),
-  BACKUP_RETENTION_DAYS: z.coerce.number().default(30),
+  BACKUP_RETENTION_DAYS: z.coerce.number().int().positive().default(30),
   BACKUP_CRON: z.string().default('0 2 * * *'),
   FRONTEND_DIST_PATH: z.string().optional(),
 })
@@ -50,24 +71,35 @@ const parsedEnv = envSchema.parse(process.env)
 const sessionSecret = process.env.SESSION_SECRET?.trim()
 const authBridgeSecret = process.env.AUTH_BRIDGE_SECRET?.trim()
 const internalToken = process.env.TRADA_INTERNAL_TOKEN?.trim()
+const initialAdminPassword = process.env.INITIAL_ADMIN_PASSWORD?.trim()
+const platformAuthMode = process.env.PLATFORM_AUTH_MODE?.trim()
 
-if (parsedEnv.NODE_ENV === 'production') {
-  if (!sessionSecret || sessionSecret === devSessionSecret) {
-    throw new Error('SESSION_SECRET is required in production and cannot use the development default')
+if (isProductionLikeEnvironment(parsedEnv.NODE_ENV)) {
+  assertStrongProductionSecret('SESSION_SECRET', sessionSecret)
+  assertStrongProductionSecret('AUTH_BRIDGE_SECRET', authBridgeSecret)
+  assertStrongProductionSecret('TRADA_INTERNAL_TOKEN', internalToken)
+
+  if (initialAdminPassword) {
+    assertStrongProductionSecret('INITIAL_ADMIN_PASSWORD', initialAdminPassword)
   }
-  if (!authBridgeSecret || authBridgeSecret === devSessionSecret) {
-    throw new Error('AUTH_BRIDGE_SECRET is required in production and cannot use the development default')
-  }
-  if (!internalToken || internalToken === devSessionSecret || internalToken === 'dev-internal-token') {
-    throw new Error('TRADA_INTERNAL_TOKEN is required in production and cannot use a development default')
+  assertStrongCompatibilityPasswords('COMPAT_USER_PASSWORDS_JSON', parsedEnv.COMPAT_USER_PASSWORDS_JSON)
+  assertStrongCompatibilityPasswords('STOKA_COMPAT_USER_PASSWORDS_JSON', parsedEnv.STOKA_COMPAT_USER_PASSWORDS_JSON)
+
+  if (!platformAuthMode) {
+    throw new Error('PLATFORM_AUTH_MODE must be set explicitly in a production-like environment')
   }
   if (!parsedEnv.SESSION_COOKIE_SECURE) {
-    throw new Error('SESSION_COOKIE_SECURE must be true in production')
+    throw new Error('SESSION_COOKIE_SECURE must be true in a production-like environment')
   }
   if (!parsedEnv.TRUST_PROXY) {
-    throw new Error('TRUST_PROXY must be true in production so secure cookies work behind TLS termination')
+    throw new Error('TRUST_PROXY must be true in a production-like environment so secure cookies work behind TLS termination')
   }
 }
+
+const platformAuthVerifyUrl = parsePlatformAuthVerifyUrl(
+  parsedEnv.PLATFORM_AUTH_VERIFY_URL,
+  parsedEnv.PLATFORM_AUTH_MODE,
+)
 
 const compatUserPasswordsJson =
   parsedEnv.COMPAT_USER_PASSWORDS_JSON?.trim() || parsedEnv.STOKA_COMPAT_USER_PASSWORDS_JSON?.trim() || undefined
@@ -76,5 +108,6 @@ export const env = {
   ...parsedEnv,
   AUTH_BRIDGE_SECRET: parsedEnv.AUTH_BRIDGE_SECRET?.trim() || parsedEnv.SESSION_SECRET,
   TRADA_INTERNAL_TOKEN: parsedEnv.TRADA_INTERNAL_TOKEN?.trim() || 'dev-internal-token',
+  PLATFORM_AUTH_VERIFY_URL: platformAuthVerifyUrl,
   COMPAT_USER_PASSWORDS_JSON: compatUserPasswordsJson,
 }

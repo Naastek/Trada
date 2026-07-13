@@ -31,12 +31,52 @@ import {
 import { filterAndSortShipmentRows, ShipmentSortField, ShipmentTableFilters, ShipmentTableSort } from '../../shipmentTable'
 import { createTableSortChips, moveTableSort, nextTableSort, removeTableSort, sameTableSortStack, tableSortLabelFromColumns } from '../../tableControls'
 import { pruneSelection, toggleAllSelection, toggleSelection } from '../../demandBulkSelection'
-import { useConfirmDialog } from '../../hooks/useConfirmDialog'
+import { useConfirmDialog } from '@trada/ui/surfaces'
 import { InlineBanner } from '../../components/InlineBanner'
 import { MilestoneBar, MilestoneHeader } from '../../components/ShipmentMilestones'
 import { ShipmentSummaryStrip, type ShipmentSummaryStripItem } from '../../components/ShipmentSummaryStrip'
 import { TableLegend } from '../../components/TableLegend'
 import { useFloatingLayerPosition } from '../../components/floatingLayer'
+import { parseNumeric12Scale3Text, parseSupplyCycleDayText } from '../../businessInputValidation'
+
+function ShipmentDayField({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+  return (
+    <label className="field">
+      <span>{label}</span>
+      <input
+        aria-label={label}
+        inputMode="numeric"
+        max={365}
+        min={0}
+        step={1}
+        type="number"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      <small className="field__description">0–365 的整数</small>
+    </label>
+  )
+}
+
+function ShipmentQuantityField({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+  return (
+    <label className="field">
+      <span>{label}</span>
+      <input
+        aria-label={label}
+        inputMode="decimal"
+        max={999999999.999}
+        min={0.001}
+        required
+        step={0.001}
+        type="number"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      <small className="field__description">最多 9 位整数、3 位小数</small>
+    </label>
+  )
+}
 
 function shipmentInboundDate(row: Pick<ShipmentRow, 'expected_warehouse_date' | 'expected_available_date'>): string {
   return dateOnly(row.expected_warehouse_date ?? row.expected_available_date)
@@ -575,14 +615,31 @@ export function ShipmentPage({
     event.preventDefault()
     setMessage('')
     try {
-      const validLines = shipmentLines.filter((line) => line.productId && line.quantityTon !== '')
+      const validLines = shipmentLines.filter((line) => line.productId || line.quantityTon !== '').map((line, index) => {
+        if (!line.productId) throw new Error(`产品 ${index + 1}：请选择产品`)
+        const quantity = parseNumeric12Scale3Text(line.quantityTon, '数量吨', false)
+        if (!quantity.ok) throw new Error(`产品 ${index + 1}：${quantity.message}`)
+        return { ...line, quantityTon: quantity.value }
+      })
       if (validLines.length === 0) {
         throw new Error('请至少填写一个产品和数量')
       }
+      const timingPayload = Object.fromEntries(([
+        ['arrivalDelayDays', '可能延迟到港天数'],
+        ['customsInspectionDays', '海关抽检查验天数'],
+        ['customsDays', '清关时间天数'],
+        ['ciqDays', 'CIQ 发证过程天数'],
+        ['portToWarehouseDays', '港口运输入仓天数'],
+      ] as const).map(([key, label]) => {
+        const parsed = parseSupplyCycleDayText(form[key])
+        if (!parsed.ok) throw new Error(`「${label}」${parsed.message}`)
+        return [key, parsed.value]
+      }))
+      const shipmentPayload = { ...form, ...timingPayload }
       if (editingId) {
-        await patchJson(`/api/shipments/${editingId}`, { ...form, ...validLines[0] })
+        await patchJson(`/api/shipments/${editingId}`, { ...shipmentPayload, ...validLines[0] })
       } else {
-        await postJson('/api/shipments/bulk', { ...form, lines: validLines })
+        await postJson('/api/shipments/bulk', { ...shipmentPayload, lines: validLines })
       }
       await reload()
       setShowModal(false)
@@ -1103,6 +1160,7 @@ export function ShipmentPage({
         ) : null}
         <Modal title={editingId ? '编辑船期安排' : '新增船期安排'} open={showModal} onClose={() => setShowModal(false)}>
           <FormGrid onSubmit={(event) => void submit(event)}>
+            <Message value={message} />
             <section className="shipment-modal-section">
               <h3>到港与入仓</h3>
               <div className="shipment-modal-grid">
@@ -1127,10 +1185,8 @@ export function ShipmentPage({
                       onChange={(productId) => updateShipmentLine(index, { productId })}
                       options={includeSelectedById(productOptions, data.products, line.productId).map((row) => ({ value: row.id, label: row.product_name }))}
                     />
-                    <Field
+                    <ShipmentQuantityField
                       label="数量吨"
-                      required
-                      type="number"
                       value={line.quantityTon}
                       onChange={(quantityTon) => updateShipmentLine(index, { quantityTon })}
                     />
@@ -1146,11 +1202,11 @@ export function ShipmentPage({
             <section className="shipment-modal-section">
               <h3>节点耗时</h3>
               <div className="shipment-modal-grid shipment-modal-grid--timing">
-                <Field label="可能延迟到港天数" type="number" value={form.arrivalDelayDays} onChange={(arrivalDelayDays) => setForm({ ...form, arrivalDelayDays })} />
-                <Field label="海关抽检查验天数" type="number" value={form.customsInspectionDays} onChange={(customsInspectionDays) => setForm({ ...form, customsInspectionDays })} />
-                <Field label="清关时间天数" type="number" value={form.customsDays} onChange={(customsDays) => setForm({ ...form, customsDays })} />
-                <Field label="CIQ 发证过程天数" type="number" value={form.ciqDays} onChange={(ciqDays) => setForm({ ...form, ciqDays })} />
-                <Field label="港口运输入仓天数" type="number" value={form.portToWarehouseDays} onChange={(portToWarehouseDays) => setForm({ ...form, portToWarehouseDays })} />
+                <ShipmentDayField label="可能延迟到港天数" value={form.arrivalDelayDays} onChange={(arrivalDelayDays) => setForm({ ...form, arrivalDelayDays })} />
+                <ShipmentDayField label="海关抽检查验天数" value={form.customsInspectionDays} onChange={(customsInspectionDays) => setForm({ ...form, customsInspectionDays })} />
+                <ShipmentDayField label="清关时间天数" value={form.customsDays} onChange={(customsDays) => setForm({ ...form, customsDays })} />
+                <ShipmentDayField label="CIQ 发证过程天数" value={form.ciqDays} onChange={(ciqDays) => setForm({ ...form, ciqDays })} />
+                <ShipmentDayField label="港口运输入仓天数" value={form.portToWarehouseDays} onChange={(portToWarehouseDays) => setForm({ ...form, portToWarehouseDays })} />
               </div>
             </section>
             <section className="shipment-modal-section">

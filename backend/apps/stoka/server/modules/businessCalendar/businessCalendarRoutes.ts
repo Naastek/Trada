@@ -1,10 +1,10 @@
-import { Router } from 'express'
+import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletion.js'
 import { requireAuth, requirePermission } from '../auth/permissions.js'
 import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
 import { listBusinessCalendarDays, upsertBusinessCalendarDay } from './businessCalendarService.js'
 
 export function createBusinessCalendarRoutes() {
-  const router = Router()
+  const router = createMutationAwareRouter()
   const manage = [requireAuth, requirePermission('system.business_calendar.manage')]
 
   router.get('/business-calendar', requireAuth, async (request, response, next) => {
@@ -23,9 +23,9 @@ export function createBusinessCalendarRoutes() {
 
   router.post('/business-calendar', ...manage, async (request, response, next) => {
     try {
-      response.status(201).json(await withAutomaticCalculation(request, {
-        row: await upsertBusinessCalendarDay(request.pool, request.currentUser?.id, request.body ?? {}),
-      }))
+      response.status(201).json(await withAutomaticCalculation(request, async (client) => ({
+        row: await upsertBusinessCalendarDay(client, request.currentUser?.id, request.body ?? {}),
+      })))
     } catch (error) {
       next(error)
     }

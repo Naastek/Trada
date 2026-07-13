@@ -230,7 +230,7 @@ describe('PlanOrderComparisonPanel', () => {
     })
 
     fireEvent.click(screen.getByRole('button', { name: '选择客户窗口' }))
-    fireEvent.click(screen.getByRole('option', { name: '全部客户' }))
+    fireEvent.click(screen.getByRole('button', { name: '全部客户' }))
 
     await waitFor(() => {
       expect(vi.mocked(requestJson)).toHaveBeenLastCalledWith(expect.not.stringContaining('customerId='))

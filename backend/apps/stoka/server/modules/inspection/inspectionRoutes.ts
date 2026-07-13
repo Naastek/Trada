@@ -1,4 +1,5 @@
-import { Router, type Request } from 'express'
+import type { Request } from 'express'
+import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletion.js'
 import { assertCanAccessCustomer, getCustomerScope, requireAuth, requirePermission } from '../auth/permissions.js'
 import { getFullMatrix, getFullMatrixDetail, getSkuTrend } from './inspectionService.js'
 
@@ -15,7 +16,7 @@ async function scopedQuery(request: Request) {
 }
 
 export function createInspectionRoutes() {
-  const router = Router()
+  const router = createMutationAwareRouter()
   const readWorkbench = requirePermission('workbench.full_matrix.read')
 
   router.get('/inspection/full-matrix', requireAuth, readWorkbench, async (request, response, next) => {

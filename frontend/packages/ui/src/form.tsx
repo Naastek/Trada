@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormHTMLAttributes, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronLeft, ChevronRight, Upload } from 'lucide-react'
 import { ChoiceSelectField } from './choiceSelect'
@@ -75,6 +75,34 @@ const DATE_INPUT_POPOVER_MARGIN = 8
 const DATE_INPUT_POPOVER_WIDTH = 276
 const DATE_INPUT_POPOVER_FALLBACK_HEIGHT = 318
 const WEEKDAY_LABELS = ['一', '二', '三', '四', '五', '六', '日']
+const DATE_INPUT_DOCUMENT_FOCUSABLE_SELECTOR = [
+  'a[href]',
+  'button:not([disabled])',
+  'input:not([disabled])',
+  'select:not([disabled])',
+  'textarea:not([disabled])',
+  '[tabindex]:not([tabindex="-1"])',
+].join(',')
+
+function focusAdjacentDateControl(anchor: HTMLElement, excluded: HTMLElement | null, backwards: boolean) {
+  const modalScope = anchor.closest<HTMLElement>('[role="dialog"][aria-modal="true"]')
+  const focusScope: ParentNode = modalScope ?? document
+  const focusable = Array.from(focusScope.querySelectorAll<HTMLElement>(DATE_INPUT_DOCUMENT_FOCUSABLE_SELECTOR)).filter(
+    (element) => (
+      element.tabIndex >= 0
+      && !element.hidden
+      && element.getAttribute('aria-hidden') !== 'true'
+      && !excluded?.contains(element)
+      && (!modalScope || element.closest('[role="dialog"][aria-modal="true"]') === modalScope)
+    ),
+  )
+  const anchorIndex = focusable.indexOf(anchor)
+  const adjacentIndex = modalScope && anchorIndex >= 0 && focusable.length > 0
+    ? (anchorIndex + (backwards ? -1 : 1) + focusable.length) % focusable.length
+    : anchorIndex + (backwards ? -1 : 1)
+  const adjacent = anchorIndex >= 0 ? focusable[adjacentIndex] : null
+  ;(adjacent ?? anchor).focus()
+}
 
 function padDatePart(value: number) {
   return String(value).padStart(2, '0')
@@ -100,8 +128,14 @@ function startOfMonth(date: Date) {
   return new Date(date.getFullYear(), date.getMonth(), 1)
 }
 
-function addMonths(date: Date, offset: number) {
-  return new Date(date.getFullYear(), date.getMonth() + offset, 1)
+function addMonthsClamped(date: Date, offset: number) {
+  const targetMonth = new Date(date.getFullYear(), date.getMonth() + offset, 1)
+  const lastTargetDay = new Date(targetMonth.getFullYear(), targetMonth.getMonth() + 1, 0).getDate()
+  return new Date(
+    targetMonth.getFullYear(),
+    targetMonth.getMonth(),
+    Math.min(date.getDate(), lastTargetDay),
+  )
 }
 
 function calendarCells(month: Date): CalendarCell[] {
@@ -171,12 +205,21 @@ export function DateInput({
   const selectedDate = useMemo(() => parseDateValue(value), [value])
   const selectedIso = selectedDate ? isoDate(selectedDate) : ''
   const inputRef = useRef<HTMLInputElement | null>(null)
+  const previousMonthButtonRef = useRef<HTMLButtonElement | null>(null)
+  const nextMonthButtonRef = useRef<HTMLButtonElement | null>(null)
   const popoverRef = useRef<HTMLDivElement | null>(null)
+  const focusCalendarOnOpenRef = useRef(false)
+  const pendingDayFocusRef = useRef<string | null>(null)
+  const suppressFocusOpenRef = useRef(false)
   const popoverId = useId()
   const [open, setOpen] = useState(false)
   const [viewMonth, setViewMonth] = useState(() => startOfMonth(selectedDate ?? new Date()))
+  const [calendarFocusIso, setCalendarFocusIso] = useState(() => isoDate(selectedDate ?? new Date()))
   const [popoverPosition, setPopoverPosition] = useState<DateInputPopoverPosition | null>(null)
   const cells = useMemo(() => calendarCells(viewMonth), [viewMonth])
+  const calendarTabStopIso = cells.some((cell) => cell.iso === calendarFocusIso)
+    ? calendarFocusIso
+    : cells.find((cell) => !cell.outside)?.iso ?? cells[0]?.iso ?? ''
   const monthLabel = `${viewMonth.getFullYear()} 年 ${viewMonth.getMonth() + 1} 月`
   const todayIso = isoDate(new Date())
   const label = ariaLabel ?? '日期'
@@ -186,16 +229,58 @@ export function DateInput({
     setPopoverPosition(dateInputPopoverPosition(inputRef.current, popoverRef.current))
   }, [])
 
-  const openCalendar = useCallback(() => {
+  const focusInitialCalendarDay = useCallback(() => {
+    if (!popoverRef.current) return
+    const selectedDay = popoverRef.current.querySelector<HTMLButtonElement>('.date-input-day[aria-pressed="true"]')
+    const firstCurrentMonthDay = popoverRef.current.querySelector<HTMLButtonElement>(
+      '.date-input-day:not(.date-input-day--outside)',
+    )
+    ;(selectedDay ?? firstCurrentMonthDay)?.focus()
+  }, [])
+
+  const openCalendar = useCallback((focusCalendar = false) => {
+    if (suppressFocusOpenRef.current) return
     if (disabled || readOnly) return
-    setViewMonth(startOfMonth(selectedDate ?? new Date()))
+    const requestedMonth = startOfMonth(selectedDate ?? new Date())
+    setCalendarFocusIso(isoDate(selectedDate ?? new Date()))
+    const monthWillChange = requestedMonth.getTime() !== viewMonth.getTime()
+    setViewMonth(requestedMonth)
     if (open) {
       updatePopoverPosition()
+      if (focusCalendar) {
+        if (monthWillChange) {
+          focusCalendarOnOpenRef.current = true
+        } else {
+          focusInitialCalendarDay()
+        }
+      }
       return
     }
+    focusCalendarOnOpenRef.current = focusCalendar
     setPopoverPosition(null)
     setOpen(true)
-  }, [disabled, open, readOnly, selectedDate, updatePopoverPosition])
+  }, [disabled, focusInitialCalendarDay, open, readOnly, selectedDate, updatePopoverPosition, viewMonth])
+
+  const closeCalendar = useCallback((restoreInputFocus = false) => {
+    setOpen(false)
+    setPopoverPosition(null)
+    focusCalendarOnOpenRef.current = false
+    pendingDayFocusRef.current = null
+    if (restoreInputFocus && inputRef.current) {
+      suppressFocusOpenRef.current = true
+      inputRef.current.focus()
+      queueMicrotask(() => {
+        suppressFocusOpenRef.current = false
+      })
+    }
+  }, [])
+
+  function changeCalendarMonth(offset: number) {
+    const focusDate = parseDateValue(calendarTabStopIso) ?? selectedDate ?? viewMonth
+    const nextDate = addMonthsClamped(focusDate, offset)
+    setCalendarFocusIso(isoDate(nextDate))
+    setViewMonth(startOfMonth(nextDate))
+  }
 
   useLayoutEffect(() => {
     if (!open || disabled || readOnly) {
@@ -229,6 +314,112 @@ export function DateInput({
     }
   }, [disabled, open, readOnly, updatePopoverPosition])
 
+  useEffect(() => {
+    if (!open || disabled || readOnly || !popoverRef.current) return
+    if (!focusCalendarOnOpenRef.current) return
+    focusCalendarOnOpenRef.current = false
+    focusInitialCalendarDay()
+  }, [cells, disabled, focusInitialCalendarDay, open, readOnly])
+
+  useEffect(() => {
+    const pendingIso = pendingDayFocusRef.current
+    if (!open || !pendingIso || !popoverRef.current) return
+    const pendingDay = Array.from(popoverRef.current.querySelectorAll<HTMLButtonElement>('.date-input-day'))
+      .find((element) => element.dataset.date === pendingIso)
+    if (pendingDay) {
+      pendingDayFocusRef.current = null
+      pendingDay.focus()
+    }
+  }, [cells, open])
+
+  function handleCalendarKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      closeCalendar(true)
+      return
+    }
+
+    if (event.key === 'Tab') {
+      event.preventDefault()
+      event.stopPropagation()
+      const eventTarget = event.target as HTMLElement
+      const activeDay = eventTarget.closest<HTMLButtonElement>('.date-input-day')
+      const previousMonthButton = previousMonthButtonRef.current
+      const nextMonthButton = nextMonthButtonRef.current
+      const tabStopDay = popoverRef.current?.querySelector<HTMLButtonElement>(
+        `.date-input-day[data-date="${calendarTabStopIso}"]`,
+      )
+      const internalTarget = event.shiftKey
+        ? activeDay
+          ? nextMonthButton
+          : eventTarget === nextMonthButton
+            ? previousMonthButton
+            : null
+        : eventTarget === previousMonthButton
+          ? nextMonthButton
+          : eventTarget === nextMonthButton
+            ? tabStopDay
+            : null
+
+      if (internalTarget) {
+        internalTarget.focus()
+        return
+      }
+
+      const input = inputRef.current
+      const popover = popoverRef.current
+      closeCalendar(false)
+      if (input) {
+        focusAdjacentDateControl(input, popover, event.shiftKey)
+      }
+      return
+    }
+
+    const activeDay = (event.target as HTMLElement).closest<HTMLButtonElement>('.date-input-day')
+    if (!activeDay) return
+
+    const activeDate = parseDateValue(activeDay.dataset.date ?? '')
+    if (!activeDate) return
+    const monthOffset = event.key === 'PageUp' ? -1 : event.key === 'PageDown' ? 1 : 0
+    if (monthOffset !== 0) {
+      event.preventDefault()
+      event.stopPropagation()
+      const nextDate = addMonthsClamped(activeDate, monthOffset)
+      const nextIso = isoDate(nextDate)
+      pendingDayFocusRef.current = nextIso
+      setCalendarFocusIso(nextIso)
+      setViewMonth(startOfMonth(nextDate))
+      return
+    }
+
+    const dayOffset = event.key === 'ArrowLeft'
+      ? -1
+      : event.key === 'ArrowRight'
+        ? 1
+        : event.key === 'ArrowUp'
+          ? -7
+          : event.key === 'ArrowDown'
+            ? 7
+            : 0
+    if (dayOffset === 0) return
+
+    event.preventDefault()
+    event.stopPropagation()
+    const nextDate = new Date(activeDate.getFullYear(), activeDate.getMonth(), activeDate.getDate() + dayOffset)
+    const nextIso = isoDate(nextDate)
+    setCalendarFocusIso(nextIso)
+    const nextMonth = startOfMonth(nextDate)
+    if (nextMonth.getTime() !== viewMonth.getTime()) {
+      pendingDayFocusRef.current = nextIso
+      setViewMonth(nextMonth)
+      return
+    }
+    const nextDay = Array.from(popoverRef.current?.querySelectorAll<HTMLButtonElement>('.date-input-day') ?? [])
+      .find((element) => element.dataset.date === nextIso)
+    nextDay?.focus()
+  }
+
   const popoverStyle: CSSProperties = popoverPosition
     ? {
       left: popoverPosition.left,
@@ -256,13 +447,26 @@ export function DateInput({
         ref={popoverRef}
         role="dialog"
         style={popoverStyle}
+        onKeyDown={handleCalendarKeyDown}
       >
         <div className="date-input-popover__header">
-          <button aria-label="上一月" type="button" onClick={() => setViewMonth((current) => addMonths(current, -1))}>
+          <button
+            aria-keyshortcuts="PageUp"
+            aria-label="上一月"
+            ref={previousMonthButtonRef}
+            type="button"
+            onClick={() => changeCalendarMonth(-1)}
+          >
             <ChevronLeft size={14} aria-hidden="true" />
           </button>
           <strong>{monthLabel}</strong>
-          <button aria-label="下一月" type="button" onClick={() => setViewMonth((current) => addMonths(current, 1))}>
+          <button
+            aria-keyshortcuts="PageDown"
+            aria-label="下一月"
+            ref={nextMonthButtonRef}
+            type="button"
+            onClick={() => changeCalendarMonth(1)}
+          >
             <ChevronRight size={14} aria-hidden="true" />
           </button>
         </div>
@@ -284,12 +488,14 @@ export function DateInput({
                 aria-label={`选择 ${cell.iso}`}
                 aria-pressed={isSelected}
                 className={dayClassName}
+                data-date={cell.iso}
                 key={cell.iso}
+                tabIndex={cell.iso === calendarTabStopIso ? 0 : -1}
                 type="button"
+                onFocus={() => setCalendarFocusIso(cell.iso)}
                 onClick={() => {
                   onChange(cell.iso)
-                  setOpen(false)
-                  setPopoverPosition(null)
+                  closeCalendar(true)
                 }}
               >
                 {cell.day}
@@ -320,16 +526,29 @@ export function DateInput({
         type="text"
         value={dateInputValue(value)}
         onChange={(event) => onChange(normalizeDateInputValue(event.target.value))}
-        onClick={openCalendar}
-        onFocus={openCalendar}
+        onClick={() => openCalendar(false)}
         onKeyDown={(event) => {
-          if (event.key === 'Escape') {
-            setOpen(false)
-            setPopoverPosition(null)
+          if (event.key === 'Escape' && open) {
+            event.preventDefault()
+            closeCalendar(true)
           }
           if (event.key === 'ArrowDown') {
             event.preventDefault()
-            openCalendar()
+            openCalendar(true)
+          }
+          if (event.key === 'Tab' && open) {
+            if (event.shiftKey) {
+              event.preventDefault()
+              closeCalendar(false)
+              if (inputRef.current) {
+                focusAdjacentDateControl(inputRef.current, popoverRef.current, true)
+              }
+            } else if (previousMonthButtonRef.current) {
+              event.preventDefault()
+              previousMonthButtonRef.current.focus()
+            } else {
+              closeCalendar(false)
+            }
           }
         }}
       />
@@ -565,7 +784,7 @@ export function FileInput({
       <input
         aria-label={typeof label === 'string' ? label : undefined}
         accept={accept}
-        className="sr-only"
+        className="sr-only file-input-native"
         disabled={disabled}
         ref={inputRef}
         type="file"

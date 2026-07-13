@@ -1,6 +1,14 @@
 import type express from 'express'
 
-import { createPlatformModuleAccessVerifier, parsePlatformAuthMode, permissionDebugCookieName, type PermissionDebugContext, type PlatformAuthMode, type VerifyPlatformModuleAccess } from '@trada/shared/moduleAccess'
+import {
+  createPlatformModuleAccessVerifier,
+  normalizePlatformModuleAccessError,
+  parsePlatformAuthMode,
+  permissionDebugCookieName,
+  type PermissionDebugContext,
+  type PlatformAuthMode,
+  type VerifyPlatformModuleAccess,
+} from '@trada/shared/moduleAccess'
 
 import { HttpError } from './httpError.js'
 import type { Repository, SealActor } from './repository.js'
@@ -51,15 +59,15 @@ export async function attachActor(
     return
   }
 
-  const platformAuthMode = parsePlatformAuthMode(options.platformAuthMode)
+  const platformAuthMode = parsePlatformAuthMode(options.platformAuthMode, 'required')
+  if (platformAuthMode !== 'required') {
+    throw new HttpError(503, 'Seal 仅支持 PassAuth required 模式')
+  }
   const cookies = parseCookies(request.headers.cookie)
   const platformSessionToken = cookies[options.platformSessionCookieName ?? 'passauth_session'] ?? ''
 
   if (!platformSessionToken) {
-    if (platformAuthMode === 'required') {
-      throw new HttpError(401, '请先登录 PassAuth')
-    }
-    throw new HttpError(401, '请先登录 Seal')
+    throw new HttpError(401, '请先登录 PassAuth')
   }
 
   const verifyPlatformAccess =
@@ -75,11 +83,16 @@ export async function attachActor(
     throw new HttpError(503, 'PassAuth 模块访问校验未配置')
   }
 
-  const access = await verifyPlatformAccess({
-    moduleKey: 'seal',
-    sessionToken: platformSessionToken,
-    debugToken: cookies[permissionDebugCookieName('seal')] ?? undefined,
-  })
+  let access
+  try {
+    access = await verifyPlatformAccess({
+      moduleKey: 'seal',
+      sessionToken: platformSessionToken,
+      debugToken: cookies[permissionDebugCookieName('seal')] ?? undefined,
+    })
+  } catch (error) {
+    throw normalizePlatformModuleAccessError(error)
+  }
   const profile = repository.getProfileByAuthUserId(access.accountId)
 
   if (!profile || profile.status !== 'active') {

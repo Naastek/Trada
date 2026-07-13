@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { requestErrorMessage, requestJson } from '../../api/client'
 import { DrillDrawer } from '../../components/DrillDrawer'
 import { DataSyncStatus, DataTable, Field, Page, Panel, SegmentedControl, Stack, StatGrid, TextAction } from '../../components/Primitives'
-import { EmptyState, ErrorState, Skeleton } from '../../components/states'
+import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
 import { useApi } from '../../hooks/useApi'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
@@ -501,7 +501,7 @@ export function CoverageBoardPage({
             ) : null}
           </div>
 
-          {initialOverviewLoading ? <Skeleton label="总览加载中" /> : null}
+          {initialOverviewLoading ? <LoadingState message="总览加载中" /> : null}
           {error ? <ErrorState message={error} /> : null}
           {!loading && !error && !hasOverviewRows ? <EmptyState title="暂无覆盖数据" /> : null}
 
@@ -545,7 +545,7 @@ export function CoverageBoardPage({
               <span>{`${summaryDrill.period.label}：${summaryDrill.period.start} 至 ${summaryDrill.period.end}`}</span>
               <p>{summaryCopy[summaryDrill.mode].description}</p>
             </div>
-            {periodDetailLoading ? <Skeleton label="周期明细加载中" /> : null}
+            {periodDetailLoading ? <LoadingState message="周期明细加载中" /> : null}
             {periodDetailError ? <ErrorState message={periodDetailError} /> : null}
             {periodDetail ? (
               <>

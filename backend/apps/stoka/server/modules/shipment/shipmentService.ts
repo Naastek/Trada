@@ -1,12 +1,15 @@
 import { addDays } from '../../shared/dates.js'
 import { badRequest, notFound } from '../../shared/errors.js'
 import { createId } from '../../shared/ids.js'
-import type { Queryable, TransactionCapable } from '../../shared/types.js'
+import { isTransactionCapablePool } from '../../shared/transactions.js'
+import type { Queryable } from '../../shared/types.js'
 import { addBusinessDays } from '../businessCalendar/businessCalendarService.js'
 import { logOperation } from '../operationLog/operationLogService.js'
 import { assertProductActive } from '../masterData/masterDataService.js'
 import { adjustInventoryOnHand, lockInventoryBucket } from '../inventory/inventoryService.js'
 import { getParameterNumber } from '../parameters/parameterService.js'
+import { optionalCalendarDate, positiveNumeric12Scale3, supplyCycleDay } from '../shared/inputValidation.js'
+import { isShipmentInventoryEntered } from '../shared/shipmentArrival.js'
 import {
   clearShipmentInventoryEntry,
   clearShipmentInventoryReminderNotification,
@@ -25,13 +28,8 @@ export async function listShipments(pool: Queryable) {
   return listActiveShipments(pool)
 }
 
-function canConnect(pool: Queryable): pool is Queryable & TransactionCapable {
-  const maybePool = pool as Partial<TransactionCapable> & { release?: unknown }
-  return typeof maybePool.connect === 'function' && typeof maybePool.release !== 'function'
-}
-
 async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => Promise<T>) {
-  if (!canConnect(pool)) return work(pool)
+  if (!isTransactionCapablePool(pool)) return work(pool)
   const client = await pool.connect()
   try {
     await client.query('begin')
@@ -55,23 +53,7 @@ async function getActiveWarehousePortName(pool: Queryable, warehouseId: string):
 }
 
 function optionalDateText(value: unknown, label: string): string | null {
-  if (value === undefined || value === null) return null
-  if (value instanceof Date) return value.toISOString().slice(0, 10)
-  const text = String(value).trim()
-  if (!text) return null
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) {
-    badRequest(`${label}格式不正确`)
-  }
-  const [year, month, day] = text.split('-').map(Number)
-  const parsed = new Date(Date.UTC(year, month - 1, day))
-  if (
-    parsed.getUTCFullYear() !== year ||
-    parsed.getUTCMonth() !== month - 1 ||
-    parsed.getUTCDate() !== day
-  ) {
-    badRequest(`${label}格式不正确`)
-  }
-  return text
+  return optionalCalendarDate(value, label)
 }
 
 function optionalText(value: unknown): string | null {
@@ -98,29 +80,20 @@ async function generateShipmentCode(pool: Queryable): Promise<string> {
   return `${prefix}${String(maxSequence + 1).padStart(3, '0')}`
 }
 
-function dayCount(value: unknown, fallback: number): number {
-  if (value === undefined || value === null || String(value).trim() === '') {
-    if (!Number.isInteger(fallback) || fallback < 0) {
-      badRequest('供应周期天数必须是非负整数')
-    }
-    return fallback
-  }
-  const parsed = Number(value)
-  if (!Number.isInteger(parsed) || parsed < 0) {
-    badRequest('供应周期天数必须是非负整数')
-  }
-  return parsed
+function hasOwn(input: Record<string, unknown>, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(input, key)
+}
+
+function dayCount(input: Record<string, unknown>, key: string, fallback: number): number {
+  return supplyCycleDay(hasOwn(input, key) ? input[key] : fallback, '供应周期天数')
+}
+
+function ownValueOrFallback(input: Record<string, unknown>, key: string, fallback: unknown): unknown {
+  return hasOwn(input, key) ? input[key] : fallback
 }
 
 function positiveQuantityTon(value: unknown): string {
-  if (value === undefined || value === null || String(value).trim() === '') {
-    badRequest('船期安排数量必须大于 0')
-  }
-  const parsed = Number(value)
-  if (!Number.isFinite(parsed) || parsed <= 0) {
-    badRequest('船期安排数量必须大于 0')
-  }
-  return String(value)
+  return positiveNumeric12Scale3(value, '船期安排数量')
 }
 
 function shipmentQty(row: Record<string, unknown>): number {
@@ -142,7 +115,7 @@ function shipmentCanChangeInventoryFields(oldValue: Record<string, unknown>, inp
 }
 
 function hasShipmentInventoryEntry(row: Record<string, unknown> | undefined) {
-  return Boolean(row?.inventory_entered_at || row?.inventory_entry_snapshot_id)
+  return isShipmentInventoryEntered(row)
 }
 
 function compactShipmentInventoryState(row: Record<string, unknown> | undefined) {
@@ -246,18 +219,16 @@ async function undoInventoryEntryForLockedShipment(
 
 async function resolveShipmentTiming(pool: Queryable, input: Record<string, unknown>) {
   return {
-    arrivalDelayDays: dayCount(input.arrivalDelayDays, await getParameterNumber(pool, 'arrival_delay_days', 0)),
-    customsInspectionDays: dayCount(input.customsInspectionDays, await getParameterNumber(pool, 'customs_inspection_days', 0)),
-    customsDays: dayCount(input.customsDays, await getParameterNumber(pool, 'customs_days', 7)),
-    ciqDays: dayCount(input.ciqDays, await getParameterNumber(pool, 'ciq_days', 0)),
-    portToWarehouseDays: dayCount(input.portToWarehouseDays, await getParameterNumber(pool, 'port_to_warehouse_days', 3)),
+    arrivalDelayDays: dayCount(input, 'arrivalDelayDays', await getParameterNumber(pool, 'arrival_delay_days', 0)),
+    customsInspectionDays: dayCount(input, 'customsInspectionDays', await getParameterNumber(pool, 'customs_inspection_days', 0)),
+    customsDays: dayCount(input, 'customsDays', await getParameterNumber(pool, 'customs_days', 7)),
+    ciqDays: dayCount(input, 'ciqDays', await getParameterNumber(pool, 'ciq_days', 0)),
+    portToWarehouseDays: dayCount(input, 'portToWarehouseDays', await getParameterNumber(pool, 'port_to_warehouse_days', 3)),
   }
 }
 
 function assertNonNegativeDays(timing: Record<string, number>) {
-  if (Object.values(timing).some((value) => !Number.isFinite(value) || value < 0)) {
-    badRequest('供应周期天数不能小于 0')
-  }
+  Object.values(timing).forEach((value) => supplyCycleDay(value, '供应周期天数'))
 }
 
 export async function calculateShipmentDates(pool: Queryable, input: Record<string, unknown>) {
@@ -344,11 +315,11 @@ export async function updateShipment(
       destinationPort: input.destinationPort ?? oldValue.destination_port,
       targetWarehouseId: input.targetWarehouseId ?? oldValue.target_warehouse_id,
       eta: input.eta === undefined ? oldValue.eta : input.eta,
-      arrivalDelayDays: input.arrivalDelayDays ?? oldValue.arrival_delay_days,
-      customsInspectionDays: input.customsInspectionDays ?? oldValue.customs_inspection_days,
-      customsDays: input.customsDays ?? oldValue.customs_days,
-      ciqDays: input.ciqDays ?? oldValue.ciq_days,
-      portToWarehouseDays: input.portToWarehouseDays ?? oldValue.port_to_warehouse_days,
+      arrivalDelayDays: ownValueOrFallback(input, 'arrivalDelayDays', oldValue.arrival_delay_days),
+      customsInspectionDays: ownValueOrFallback(input, 'customsInspectionDays', oldValue.customs_inspection_days),
+      customsDays: ownValueOrFallback(input, 'customsDays', oldValue.customs_days),
+      ciqDays: ownValueOrFallback(input, 'ciqDays', oldValue.ciq_days),
+      portToWarehouseDays: ownValueOrFallback(input, 'portToWarehouseDays', oldValue.port_to_warehouse_days),
       remark: input.remark === undefined ? oldValue.remark : input.remark,
     }
     const dates = await calculateShipmentDates(client, merged)

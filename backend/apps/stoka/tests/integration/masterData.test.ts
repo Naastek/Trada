@@ -1,15 +1,106 @@
 // @vitest-environment node
+import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
 import request from 'supertest'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { createApp } from '../../server/createApp'
+import type { Queryable, TransactionCapable, TransactionClient } from '../../server/shared/types'
+import { createTestPool } from '../fixtures/testDb'
 import { createSeededTestApp } from '../fixtures/testApp'
 
 async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
   const agent = request.agent(app)
-  await agent.post('/api/auth/login').send({ username: 'admin', password: 'Admin123!' }).expect(200)
+  await agent.post('/api/auth/login').send({ username: 'admin', password: TEST_ONLY_PASSWORDS.admin }).expect(200)
   return agent
 }
 
+function poolReturningPgStyleClient(pool: Queryable) {
+  const connectable = pool as Queryable & { connect: () => Promise<TransactionClient> }
+  const nestedConnect = vi.fn(async () => {
+    throw new Error('nested connect attempted')
+  })
+  const productionLikePool: TransactionCapable = {
+    query: connectable.query.bind(connectable),
+    connect: async () => {
+      const client = await connectable.connect()
+      return new Proxy(client, {
+        get(target, prop, receiver) {
+          if (prop === 'connect') return nestedConnect
+          const value = Reflect.get(target, prop, receiver)
+          return typeof value === 'function' ? value.bind(target) : value
+        },
+      })
+    },
+  }
+  return { nestedConnect, pool: productionLikePool }
+}
+
 describe('master data api', () => {
+  it('validates nullable shelf-life days as a positive int32 business value', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    for (const [suffix, value] of [
+      ['ZERO', 0], ['FRACTION', 1.5], ['OVERFLOW', 2_147_483_648], ['TEXT', '1e2'],
+    ] as const) {
+      await agent.post('/api/products').send({
+        id: `SKU-SHELF-${suffix}`,
+        productCode: `SKU-SHELF-${suffix}`,
+        productName: `保质期${suffix}`,
+        boxWeightKg: '12.000',
+        shelfLifeDays: value,
+      }).expect(400, { message: '保质期天数必须是 1-2147483647 的整数' })
+    }
+
+    await agent.post('/api/products').send({
+      id: 'SKU-SHELF-NULL', productCode: 'SKU-SHELF-NULL', productName: '空保质期',
+      boxWeightKg: '12.000', shelfLifeDays: null,
+    }).expect(201)
+    await agent.patch('/api/products/SKU-SHELF-NULL').send({ shelfLifeDays: 365 }).expect(200)
+    await agent.patch('/api/products/SKU-SHELF-NULL').send({ productName: '未改保质期' }).expect(200)
+    expect((await pool.query<{ shelf_life_days: number | null }>(
+      "select shelf_life_days from products where id = 'SKU-SHELF-NULL'",
+    )).rows[0]?.shelf_life_days).toBe(365)
+    await agent.patch('/api/products/SKU-SHELF-NULL').send({ shelfLifeDays: '' }).expect(200)
+    expect((await pool.query<{ shelf_life_days: number | null }>(
+      "select shelf_life_days from products where id = 'SKU-SHELF-NULL'",
+    )).rows[0]?.shelf_life_days).toBeNull()
+  })
+
+  it('rejects user-entered product numeric(12,3) values instead of rounding or overflowing them', async () => {
+    const { app } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await agent.post('/api/products').send({
+      id: 'SKU-WEIGHT-PRECISION', productCode: 'SKU-WEIGHT-PRECISION', productName: '精度超限', boxWeightKg: '16.0001',
+    }).expect(400)
+    await agent.post('/api/products').send({
+      id: 'SKU-MIN-OVERFLOW', productCode: 'SKU-MIN-OVERFLOW', productName: '最小生产量超限',
+      boxWeightKg: '16.000', minProductionQty: '1000000000',
+    }).expect(400)
+    await agent.post('/api/products').send({
+      id: 'SKU-MIN-NEGATIVE', productCode: 'SKU-MIN-NEGATIVE', productName: '最小生产量负数',
+      boxWeightKg: '16.000', minProductionQty: '-0.001',
+    }).expect(400)
+    await agent.post('/api/products').send({
+      id: 'SKU-ZERO-CONVERSION', productCode: 'SKU-ZERO-CONVERSION', productName: '换算率归零',
+      boxWeightKg: '3000000.000',
+    }).expect(400, { message: '箱规换算率必须大于 0' })
+  })
+
+  it('does not reconnect a real pg-style transaction client across master data and calculation', async () => {
+    const underlyingPool = await createTestPool()
+    const productionLike = poolReturningPgStyleClient(underlyingPool)
+    const app = createApp({ pool: productionLike.pool, useMemorySession: true })
+    const agent = await loginAdmin(app)
+
+    await agent
+      .post('/api/products')
+      .send({ id: 'SKU-PG-CLIENT', productCode: 'SKU-PG-CLIENT', productName: '真实客户端测试', boxWeightKg: 16 })
+      .expect(201)
+
+    expect(productionLike.nestedConnect).not.toHaveBeenCalled()
+  })
+
   it('creates product, customer, current supply relation and warehouse with logs', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
@@ -287,6 +378,23 @@ describe('master data api', () => {
         ],
       })
       .expect(400)
+
+    await agent
+      .post('/api/product-customer-bindings')
+      .send({
+        productId: 'SKU-DIRECT-B',
+        customerId: 'CUST-DIRECT-SUB',
+        substituteProductIds: ['SKU-DIRECT-OTHER'],
+      })
+      .expect(400)
+
+    const rejectedBinding = await pool.query(
+      `select id
+       from product_customer_bindings
+       where customer_id = 'CUST-DIRECT-SUB'
+         and product_id = 'SKU-DIRECT-B'`,
+    )
+    expect(rejectedBinding.rows).toEqual([])
   })
 
   it('auto-generates customer codes for guided customers when omitted', async () => {

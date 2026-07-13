@@ -1,8 +1,10 @@
-import { Router, type Response } from 'express'
+import type { Response } from 'express'
 import multer from 'multer'
 import { badRequest } from '../../shared/errors.js'
+import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletion.js'
 import { assertCanAccessCustomer, getCustomerScope, requireAuth, requirePermission } from '../auth/permissions.js'
 import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
+import type { Queryable } from '../../shared/types.js'
 import {
   createCustomerOrder,
   deleteCustomerOrder,
@@ -42,19 +44,26 @@ async function scopedFilters(request: Parameters<typeof withAutomaticCalculation
   return filters
 }
 
-async function assertCurrentOrderCustomerScope(request: Parameters<typeof withAutomaticCalculation>[0], orderId: string) {
-  const result = await request.pool.query<{ customer_id: string }>(
-    "select customer_id from actual_pickups where id = $1 and status <> 'deleted'",
+async function assertCurrentOrderCustomerScope(
+  request: Parameters<typeof withAutomaticCalculation>[0],
+  pool: Queryable,
+  orderId: string,
+) {
+  const result = await pool.query<{ customer_id: string }>(
+    `select customer_id
+     from actual_pickups
+     where id = $1 and status <> 'deleted'
+     for update`,
     [orderId],
   )
   const customerId = result.rows[0]?.customer_id
   if (customerId) {
-    await assertCanAccessCustomer(request.pool, request.currentUser, customerId)
+    await assertCanAccessCustomer(pool, request.currentUser, customerId)
   }
 }
 
 export function createActualPickupRoutes() {
-  const router = Router()
+  const router = createMutationAwareRouter()
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } })
   const readOrders = requirePermission('entry.outbound_registration.read')
   const writeOrders = [requireAuth, requirePermission('entry.outbound_registration.write')]
@@ -108,8 +117,18 @@ export function createActualPickupRoutes() {
         return
       }
       const customerId = queryCustomerId(request.query.customerId)
-      await assertCanAccessCustomer(request.pool, request.currentUser, customerId)
-      response.json(await withAutomaticCalculation(request, await confirmActualPickupImport(request.pool, request.currentUser?.id, customerId, request.file.buffer)))
+      response.json(await withAutomaticCalculation(
+        request,
+        async (client) => {
+          await assertCanAccessCustomer(client, request.currentUser, customerId)
+          return confirmActualPickupImport(
+            client,
+            request.currentUser?.id,
+            customerId,
+            request.file!.buffer,
+          )
+        },
+      ))
     } catch (error) {
       next(error)
     }
@@ -117,9 +136,9 @@ export function createActualPickupRoutes() {
 
   router.post('/customer-orders', ...writeOrders, async (request, response, next) => {
     try {
-      await assertCanAccessCustomer(request.pool, request.currentUser, String(request.body?.customerId ?? ''))
-      response.status(201).json(await withAutomaticCalculation(request, {
-        row: await createCustomerOrder(request.pool, request.currentUser?.id, request.body ?? {}),
+      response.status(201).json(await withAutomaticCalculation(request, async (client) => {
+        await assertCanAccessCustomer(client, request.currentUser, String(request.body?.customerId ?? ''))
+        return { row: await createCustomerOrder(client, request.currentUser?.id, request.body ?? {}) }
       }))
     } catch (error) {
       next(error)
@@ -128,12 +147,12 @@ export function createActualPickupRoutes() {
 
   router.patch('/customer-orders/:id', ...writeOrders, async (request, response, next) => {
     try {
-      await assertCurrentOrderCustomerScope(request, String(request.params.id))
-      if (request.body?.customerId) {
-        await assertCanAccessCustomer(request.pool, request.currentUser, String(request.body.customerId))
-      }
-      response.json(await withAutomaticCalculation(request, {
-        row: await updateCustomerOrder(request.pool, request.currentUser?.id, String(request.params.id), request.body ?? {}),
+      response.json(await withAutomaticCalculation(request, async (client) => {
+        await assertCurrentOrderCustomerScope(request, client, String(request.params.id))
+        if (request.body?.customerId) {
+          await assertCanAccessCustomer(client, request.currentUser, String(request.body.customerId))
+        }
+        return { row: await updateCustomerOrder(client, request.currentUser?.id, String(request.params.id), request.body ?? {}) }
       }))
     } catch (error) {
       next(error)
@@ -146,10 +165,15 @@ export function createActualPickupRoutes() {
         ? request.body.ids.map((id: unknown) => String(id ?? '').trim()).filter(Boolean)
         : []
       if (!ids.length) badRequest('请选择要删除的客户订单')
-      for (const id of ids) {
-        await assertCurrentOrderCustomerScope(request, id)
-      }
-      response.json(await withAutomaticCalculation(request, await deleteCustomerOrders(request.pool, request.currentUser?.id, ids)))
+      response.json(await withAutomaticCalculation(
+        request,
+        async (client) => {
+          for (const id of ids) {
+            await assertCurrentOrderCustomerScope(request, client, id)
+          }
+          return deleteCustomerOrders(client, request.currentUser?.id, ids)
+        },
+      ))
     } catch (error) {
       next(error)
     }
@@ -157,9 +181,9 @@ export function createActualPickupRoutes() {
 
   router.delete('/customer-orders/:id', ...writeOrders, async (request, response, next) => {
     try {
-      await assertCurrentOrderCustomerScope(request, String(request.params.id))
-      response.json(await withAutomaticCalculation(request, {
-        row: await deleteCustomerOrder(request.pool, request.currentUser?.id, String(request.params.id)),
+      response.json(await withAutomaticCalculation(request, async (client) => {
+        await assertCurrentOrderCustomerScope(request, client, String(request.params.id))
+        return { row: await deleteCustomerOrder(client, request.currentUser?.id, String(request.params.id)) }
       }))
     } catch (error) {
       next(error)

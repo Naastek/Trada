@@ -1,6 +1,6 @@
 import type { NextFunction, Request, Response } from 'express'
 import { forbidden, unauthorized } from '../../shared/errors.js'
-import type { CurrentUser, Queryable, Role } from '../../shared/types.js'
+import type { CurrentUser, PlatformAuthRequestContext, Queryable, Role } from '../../shared/types.js'
 
 export const CUSTOMER_OPERATION_ROLES: Role[] = ['admin', 'planner', 'sales_assistant', 'key_account']
 export const WORKBENCH_READ_ROLES: Role[] = [
@@ -56,6 +56,10 @@ export type PermissionOverrides = {
 const permissionCatalogByKey = new Map(permissionCatalog.map((item) => [item.key, item]))
 const permissionOrder = new Map(permissionCatalog.map((item, index) => [item.key, index]))
 const allPermissionKeys = permissionCatalog.map((item) => item.key)
+const protectedPermissionOverrideKeys = new Set<PermissionKey>([
+  'system.parameters.manage',
+  'system.backups.manage',
+])
 
 const roleDefaultPermissions: Record<Role, PermissionKey[]> = {
   admin: allPermissionKeys,
@@ -137,6 +141,10 @@ export function allStokaPermissionKeys(): PermissionKey[] {
   return [...allPermissionKeys]
 }
 
+export function isProtectedPermissionOverrideKey(key: PermissionKey): boolean {
+  return protectedPermissionOverrideKeys.has(key)
+}
+
 export function defaultPermissionKeysForRole(role: Role): PermissionKey[] {
   return [...roleDefaultPermissions[role]]
 }
@@ -152,9 +160,11 @@ export function resolveEffectivePermissionKeys(
 
   const effective = new Set(defaultPermissionKeysForRole(role))
   for (const key of overrides.allow) {
+    if (isProtectedPermissionOverrideKey(key)) continue
     effective.add(key)
   }
   for (const key of overrides.deny) {
+    if (isProtectedPermissionOverrideKey(key)) continue
     effective.delete(key)
   }
   return sortPermissionKeys(effective)
@@ -172,6 +182,7 @@ export async function getUserPermissionOverrides(pool: Queryable, userId: string
   const deny: PermissionKey[] = []
   for (const row of result.rows) {
     if (!isPermissionKey(row.permission_key)) continue
+    if (isProtectedPermissionOverrideKey(row.permission_key)) continue
     if (row.effect === 'allow') {
       allow.push(row.permission_key)
     } else if (row.effect === 'deny') {
@@ -198,6 +209,7 @@ declare global {
   namespace Express {
     interface Request {
       currentUser?: CurrentUser
+      platformAuth?: PlatformAuthRequestContext
       pool: Queryable
     }
   }

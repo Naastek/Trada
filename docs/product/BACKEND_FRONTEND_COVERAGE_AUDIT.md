@@ -1,8 +1,8 @@
 # 后端能力 → 前端入口 覆盖审计
 
 > 归属：产品覆盖治理 / Goal C
-> 状态：审计完成（已复核纠偏），动作交付 Codex 实施
-> 最后更新：2026-07-01
+> 状态：审计完成（已复核纠偏），已实施并验证
+> 最后更新：2026-07-10
 > 配套：[BACKEND_FRONTEND_COVERAGE_STRATEGY.md](BACKEND_FRONTEND_COVERAGE_STRATEGY.md)
 
 ## 0. 审计方法与可信度声明（重要）
@@ -23,15 +23,15 @@
 | Stoka「补货队列项处置/编辑 缺失(P2)」 | `ResultPage.tsx` 已调用 `PATCH /shortage-worklist/:id`，有负责人/状态编辑与成功/错误反馈 | 假阳性，已覆盖 |
 | Stoka「船期入仓提醒通知 缺失(P3)」 | `ShipmentPage.tsx` 已调用 `POST /shipments/:id/inventory-reminder/notify`，有提醒横幅、确认到货、暂不处理和结果反馈 | 假阳性，已覆盖 |
 
-→ 治理结论：**「后端有能力但前端没入口」的真实缺口远少于初版报告。** 真正高价值的工程是 UI 统一化（Goal A+B），不是补后端覆盖入口。2026-07-01 复核后，Stoka 补货队列处置和船期入仓提醒均已确认有前端入口；本轮实际修复的是 Stoka 备份恢复确认从 `window.prompt` 收敛到共享确认弹窗。
+→ 治理结论：**「后端有能力但前端没入口」的真实缺口远少于初版报告。** 真正高价值的工程是 UI 统一化（Goal A+B），不是补后端覆盖入口。2026-07-01 复核后，Stoka 补货队列处置和船期入仓提醒均已确认有前端入口；本轮实际修复包含 Stoka 备份恢复确认从 `window.prompt` 收敛到共享确认弹窗，以及计划/订单对象历史下钻。
 
 ## 1. 覆盖判断汇总
 
 | Status | 计数（已复核口径） | 说明 |
 |---|---:|---|
 | Covered | 绝大多数核心能力 | 四应用核心业务流均有可用前端入口 |
-| Partial | 少数（主要在 Stoka 审计下钻和历史追溯） | 入口存在但对象级聚合不完整 |
-| Missing | 极少（无 P0/P1） | 本轮未确认后端用户能力完全无入口 |
+| Partial | 0（当前已确认范围） | 计划/订单对象历史下钻已补齐并验证为 Covered |
+| Missing | 0（当前已确认范围） | 本轮未确认后端用户能力完全无入口 |
 | Unknown | 少量低置信项（仅初版 agent 声称，未独立确认） | 需 Codex Agent 6 定点复核，不得当作已确认缺口 |
 
 **没有 P0 覆盖缺口。** 四个应用的核心流程（FormDesk 制单→导出、Stoka 计划→订单→船期→库存→覆盖率、Seal 建案→上传→盖章→归档、PassAuth 登录→账号/权限管理）均端到端可用。
@@ -41,13 +41,13 @@
 | Rank | App | Backend Capability | Backend Evidence | Expected FE Entry | Actual FE | Coverage | Severity | User Impact | Needs Codex |
 |---|---|---|---|---|---|---|---|---|---|
 | 1 | Stoka | 备份恢复确认 | `backupRoutes.ts` `POST /backups/:id/restore` 要求 `confirmation === '确认恢复'` | 高风险恢复必须使用共享确认弹窗、typed confirmation、成功/失败反馈 | 修复前 `SystemSettingsPage.tsx` 使用 `window.prompt`；本轮已迁移到 `useConfirmDialog`，保留 typed confirmation 和后端确认文本 | Covered | P2 UX | 恢复覆盖业务数据，浏览器原生 prompt 与统一 UI/Modal 规则不一致 | 已修复 |
-| 2 | Stoka | 单条计划/订单的变更历史下钻 | `operationLogService` 全量记录；`operationLogRoutes.ts` `GET /operation-logs` | 行内「查看历史」下钻到该对象审计 | 仅全局 LogsPage（操作日志总表），无按行下钻 | Partial | P3 | 审计需在总表里翻找，效率低 | 可选 |
+| 2 | Stoka | 单条计划/订单的变更历史下钻 | `operationLogRoutes.ts` 支持成对校验的 `objectType` / `objectId` 过滤 | 行内「查看历史」下钻到该对象审计 | 客户计划和客户订单行均提供对象级历史 Modal，使用绑定参数的过滤接口 | Covered | P3 已修复 | 不再需要在全局总表翻找 | 已修复 |
 
 > 说明：`POST /inventories/align`、`/customer-orders/feasibility`、`/shipments/bulk`、`/shipments/calculate-dates`、`/calculation/run?today=`、`/internal/*`、`/health` 等属**内部/辅助/服务间**能力，按设计无需独立前端入口（详见 §4），不计为缺口。
 
 ## 3. 分应用覆盖结论
 
-- **Stoka**（深度审计）：核心覆盖 ~90%+。导入(模板→预检→确认)、批量删除、角色/客户范围过滤、计算引擎(手动+自动)、备份/恢复(含共享确认弹窗)、操作日志、计算历史 diff、补货队列处置、船期入仓提醒均已覆盖。剩余可选缺口见 §2（P3）。
+- **Stoka**（深度审计）：导入(模板→预检→确认)、批量删除、角色/客户范围过滤、计算引擎(手动+自动)、备份/恢复(含共享确认弹窗)、操作日志、计划/订单对象历史下钻、计算历史 diff、补货队列处置、船期入仓提醒均已覆盖。
 - **FormDesk**：复核后核心与配置面板（签章预设、客户分配、主数据 CRUD、双面 PDF 导出）均有入口。初版报告的 P1 缺口为假阳性。剩余 Unknown 项需定点复核而非默认补建。
 - **Seal**：建案、文件上传(审批截图/合同)、PDF 预览盖章、图层保存、归档校验、资产/文件夹 CRUD 均有入口。初版 P0/P1 缺口为假阳性。
 - **PassAuth/platform**：登录、账号 CRUD、状态启停、密码重置/临时密码、模块授权、业务权限转发(FormDesk 客户权限 / Stoka 角色与默认客户)、登录记录、系统连接、权限调试均在 IdManager/相关组件实现。
@@ -69,7 +69,7 @@
 | 任务 | 范围 | 优先级 | 前置 |
 |---|---|---|---|
 | 定点复核 Unknown 项（Codex Agent 6） | formdesk/seal/platform | 治理 | 用 file:line 确认是真缺口再决定是否补建，禁止默认补建 |
-| 单对象审计历史下钻（可选） | Stoka 计划/订单行 | P3 | 复用 operation-logs 查询 |
+| 单对象审计历史下钻 | Stoka 计划/订单行 | P3 已完成 | 使用成对校验的 `objectType` / `objectId` 过滤并复用操作日志表格 |
 
 ## 6. 防回归（写入治理文档）
 

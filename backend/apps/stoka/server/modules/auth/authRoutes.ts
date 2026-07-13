@@ -1,8 +1,9 @@
-import { Router, type Request } from 'express'
+import type { Request } from 'express'
 import { z } from 'zod'
 import { permissionDebugCookieName, type PlatformAuthMode } from '@trada/shared/moduleAccess'
 import { TRADA_DEPLOY_BASE_PATHS, withoutTrailingSlash } from '@trada/shared/runtimeTopology'
 import { unauthorized } from '../../shared/errors.js'
+import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletion.js'
 import { getUserCustomerPreferences } from '../userPreferences/userPreferencesService.js'
 import { authenticateUser, findActiveUserByUsername } from './authService.js'
 import { createAuthBridgeToken, verifyAuthBridgeToken } from './authBridge.js'
@@ -37,8 +38,18 @@ async function modulePermissionsForCurrentUser(
   }
 }
 
-export function createAuthRoutes(authBridgeSecret: string, platformAuthMode: PlatformAuthMode = 'bridge') {
-  const router = Router()
+export function createAuthRoutes(
+  authBridgeSecret: string,
+  platformAuthMode: PlatformAuthMode = 'bridge',
+  {
+    sessionCookieName = 'stoka_session',
+    sessionCookiePath = '/',
+  }: {
+    sessionCookieName?: string
+    sessionCookiePath?: string
+  } = {},
+) {
+  const router = createMutationAwareRouter()
 
   router.post('/auth/login', async (request, response, next) => {
     try {
@@ -115,14 +126,22 @@ export function createAuthRoutes(authBridgeSecret: string, platformAuthMode: Pla
     }
   })
 
-  router.post('/auth/logout', (request, response, next) => {
-    request.session.destroy((error) => {
-      if (error) {
-        next(error)
-        return
-      }
+  router.post('/auth/logout', async (request, response, next) => {
+    try {
+      await new Promise<void>((resolve, reject) => {
+        request.session.destroy((error) => {
+          if (error) {
+            reject(error)
+            return
+          }
+          resolve()
+        })
+      })
+      response.clearCookie(sessionCookieName, { path: sessionCookiePath })
       response.json({ ok: true })
-    })
+    } catch (error) {
+      next(error)
+    }
   })
 
   router.delete('/auth/permission-debug', (_request, response) => {

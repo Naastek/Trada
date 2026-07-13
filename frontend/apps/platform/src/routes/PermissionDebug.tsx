@@ -3,6 +3,7 @@ import { ExternalLink, ShieldCheck } from 'lucide-react'
 import type { ModuleKey } from '@trada/shared/moduleAccess'
 import { Button } from '@trada/ui/controls'
 import { Page } from '@trada/ui/surfaces'
+import { EmptyState, ErrorState, LoadingState, SuccessState } from '@trada/ui/states'
 
 import {
   createPermissionDebugLaunch,
@@ -75,6 +76,12 @@ function moduleErrorMessage<T>(result: ModulePermissionResult<T> | undefined) {
   return result && !result.ok ? result.error.message : ''
 }
 
+function PermissionModuleUnavailableState({ error, message }: { error?: string; message: string }) {
+  return error
+    ? <ErrorState message={error} />
+    : <EmptyState title={null} message={message} />
+}
+
 function moduleAccessStatusDescription(status: ModuleAccessStatus | undefined) {
   if (!status) return '模块未返回入口状态'
   if (status.canOpen) return '共享访问和模块资料已满足'
@@ -121,7 +128,7 @@ function PagePermissionDebugResult({
     return (
       <section className="permission-debug-page-permissions" aria-label={`${moduleLabel} 有效页面权限`}>
         <h3>{moduleLabel} 有效页面权限</h3>
-        <p className="summary-copy">模块暂未返回页面权限结果。</p>
+        <EmptyState title={null} message="模块暂未返回页面权限结果。" />
       </section>
     )
   }
@@ -169,14 +176,16 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
   const [isLoadingAccounts, setIsLoadingAccounts] = useState(true)
   const [isLoadingPermissions, setIsLoadingPermissions] = useState(false)
   const [launchingModule, setLaunchingModule] = useState<ModuleKey | null>(null)
-  const [message, setMessage] = useState('')
+  const [errorMessage, setErrorMessage] = useState('')
+  const [statusMessage, setStatusMessage] = useState('')
 
   useEffect(() => {
     let isCurrent = true
 
     async function loadAccounts() {
       setIsLoadingAccounts(true)
-      setMessage('')
+      setErrorMessage('')
+      setStatusMessage('')
 
       try {
         const response = await listAccounts()
@@ -192,7 +201,7 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
         })
       } catch (error) {
         if (!isCurrent) return
-        setMessage(error instanceof Error ? error.message : '无法加载账号列表')
+        setErrorMessage(error instanceof Error ? error.message : '无法加载账号列表')
       } finally {
         if (isCurrent) {
           setIsLoadingAccounts(false)
@@ -224,7 +233,8 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
 
     async function loadPermissionSnapshot() {
       setIsLoadingPermissions(true)
-      setMessage('')
+      setErrorMessage('')
+      setStatusMessage('')
       setPermissions(null)
       setModuleAccessStatus(null)
 
@@ -239,7 +249,7 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
         setPermissions(permissionsResponse)
       } catch (error) {
         if (!isCurrent) return
-        setMessage(error instanceof Error ? error.message : '无法加载权限调试视角')
+        setErrorMessage(error instanceof Error ? error.message : '无法加载权限调试视角')
       } finally {
         if (isCurrent) {
           setIsLoadingPermissions(false)
@@ -269,14 +279,15 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
     if (!selectedAccount) return
 
     setLaunchingModule(moduleKey)
-    setMessage('')
+    setErrorMessage('')
+    setStatusMessage('')
 
     try {
       const response = await createPermissionDebugLaunch(selectedAccount.id, moduleKey)
-      setMessage(`${moduleLabel(moduleKey)} 调试入口已生成，正在打开目标账号界面...`)
+      setStatusMessage(`${moduleLabel(moduleKey)} 调试入口已生成，正在打开目标账号界面...`)
       window.open(response.debug.launchUrl, '_self', 'noopener')
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : '无法启动权限调试')
+      setErrorMessage(error instanceof Error ? error.message : '无法启动权限调试')
     } finally {
       setLaunchingModule(null)
     }
@@ -323,8 +334,9 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
         </label>
       </section>
 
-      {message ? <p className="error-message">{message}</p> : null}
-      {isLoadingAccounts ? <p className="loading-state">正在加载账号...</p> : null}
+      {errorMessage ? <ErrorState message={errorMessage} /> : null}
+      {statusMessage ? <SuccessState message={statusMessage} /> : null}
+      {isLoadingAccounts ? <LoadingState message="正在加载账号..." /> : null}
 
       {selectedAccount ? (
         <div className="permission-debug-layout">
@@ -364,7 +376,7 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
           </section>
 
           <div className="permission-debug-result">
-            {isLoadingPermissions ? <p className="loading-state">正在加载调试视角...</p> : null}
+            {isLoadingPermissions ? <LoadingState message="正在加载调试视角..." /> : null}
 
             <section className="module-entry-status" aria-labelledby="permission-debug-entry-title">
               <h2 id="permission-debug-entry-title">模块可进入状态</h2>
@@ -397,9 +409,9 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
                     )
                   })}
                 </div>
-              ) : (
-                <p className="summary-copy">请选择账号后查看模块入口状态。</p>
-              )}
+              ) : !isLoadingPermissions ? (
+                <EmptyState title={null} message="请选择账号后查看模块入口状态。" />
+              ) : null}
             </section>
 
             <div className="permission-debug-grid">
@@ -430,7 +442,7 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
                           </div>
                         ))
                       ) : (
-                        <p className="summary-copy">未分配客户权限。</p>
+                        <EmptyState title={null} message="未分配客户权限。" />
                       )}
                     </div>
                     <PagePermissionDebugResult
@@ -439,9 +451,10 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
                     />
                   </>
                 ) : (
-                  <p className="summary-copy">
-                    {moduleErrorMessage(permissions?.formdesk) || '这个账号的 FormDesk 模块资料正在初始化或未返回。'}
-                  </p>
+                  <PermissionModuleUnavailableState
+                    error={moduleErrorMessage(permissions?.formdesk)}
+                    message="这个账号的 FormDesk 模块资料正在初始化或未返回。"
+                  />
                 )}
               </section>
 
@@ -472,7 +485,7 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
                           </div>
                         ))
                       ) : (
-                        <p className="summary-copy">Stoka 暂未返回这个角色的权限明细。</p>
+                        <EmptyState title={null} message="Stoka 暂未返回这个角色的权限明细。" />
                       )}
                     </div>
                     <div className="module-permission-form">
@@ -491,7 +504,7 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
                             </label>
                           ))
                         ) : (
-                          <p className="summary-copy">Stoka 暂未返回客户清单。</p>
+                          <EmptyState title={null} message="Stoka 暂未返回客户清单。" />
                         )}
                       </div>
                     </div>
@@ -501,9 +514,10 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
                     />
                   </>
                 ) : (
-                  <p className="summary-copy">
-                    {moduleErrorMessage(permissions?.stoka) || '这个账号的 Stoka 模块资料正在初始化或未返回。'}
-                  </p>
+                  <PermissionModuleUnavailableState
+                    error={moduleErrorMessage(permissions?.stoka)}
+                    message="这个账号的 Stoka 模块资料正在初始化或未返回。"
+                  />
                 )}
               </section>
 
@@ -534,16 +548,17 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
                     />
                   </>
                 ) : (
-                  <p className="summary-copy">
-                    {moduleErrorMessage(permissions?.seal) || '这个账号的 Seal 模块资料正在初始化或未返回。'}
-                  </p>
+                  <PermissionModuleUnavailableState
+                    error={moduleErrorMessage(permissions?.seal)}
+                    message="这个账号的 Seal 模块资料正在初始化或未返回。"
+                  />
                 )}
               </section>
             </div>
           </div>
         </div>
       ) : !isLoadingAccounts ? (
-        <p className="empty-state">暂无可调试账号。</p>
+        <EmptyState title={null} message="暂无可调试账号。" />
       ) : null}
     </Page>
   )

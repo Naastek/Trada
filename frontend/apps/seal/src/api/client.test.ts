@@ -98,4 +98,18 @@ describe('Seal API client URLs', () => {
     expect(sessionExpiredListener).not.toHaveBeenCalled()
     expect(warnSpy).toHaveBeenCalledWith('PassAuth session refresh failed with status 502; will retry.')
   })
+
+  it('rejects non-2xx PassAuth logout responses', async () => {
+    vi.resetModules()
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ message: 'PassAuth 退出失败' }), {
+      status: 503,
+      headers: { 'Content-Type': 'application/json' },
+    })))
+    const { revokePassAuthSession } = await import('./client')
+
+    await expect(revokePassAuthSession()).rejects.toMatchObject({
+      message: 'PassAuth 退出失败',
+      status: 503,
+    })
+  })
 })

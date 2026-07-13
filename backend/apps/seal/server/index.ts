@@ -8,7 +8,7 @@ const config = loadRuntimeConfig()
 ensureRuntimeDirectories(config)
 
 const repository = createRepository({ sqlitePath: config.sqlitePath, storageDir: config.storageDir })
-await ensureDefaultSealAssets(repository)
+await ensureDefaultSealAssets(repository, config.seedDemoAssets)
 const app = createApp(repository, {
   internalPlatformToken: config.internalPlatformToken,
   pdfConverter: createPdfConverter(config.libreOfficeBin),

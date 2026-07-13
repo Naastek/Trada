@@ -1,0 +1,70 @@
+@import '@trada/ui/styles/foundation.css';
+@import '@trada/ui/styles/shell.css';
+@import '@trada/ui/styles/components.css';
+
+:root {
+  --color-brand: #1c4a3f;
+  --color-brand-strong: #15241f;
+  --color-brand-soft: #e6efe9;
+  --color-brand-contrast: #f1f5ec;
+  --color-app-bg: #e8e4db;
+  --color-surface: #fbf9f4;
+  --color-surface-subtle: #f5f1e8;
+  --color-surface-alt: #f3eee3;
+  --color-surface-muted: #ece8df;
+  --color-sidebar-bg: #15241f;
+  --color-sidebar-text: #f1f5ec;
+  --color-sidebar-muted: rgba(225, 235, 222, .58);
+  --color-sidebar-hover: rgba(205, 231, 196, .16);
+  --color-sidebar-active-bar: #cde7c4;
+  --color-sidebar-active-text: #dcefce;
+  --color-text: #1c2a25;
+  --color-heading: #1c2a25;
+  --color-text-secondary: #565f59;
+  --color-text-muted: #7a8079;
+  --color-border-panel: rgba(28, 42, 37, .1);
+  --color-border-medium: rgba(28, 42, 37, .16);
+  --color-divider: rgba(28, 42, 37, .1);
+  --shadow-panel: 0 18px 40px rgba(20, 31, 26, .1);
+  --sidebar-width: 184px;
+  --sidebar-collapsed-width: 72px;
+  font-family: "Hanken Grotesk", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  color: var(--color-text);
+  background: var(--color-app-bg);
+}
+
+* { box-sizing: border-box; }
+html, body, #root { min-height: 100%; margin: 0; }
+button, input, select, textarea { font: inherit; }
+button { cursor: pointer; }
+.loading-screen { min-height: 100vh; display: grid; place-items: center; background: var(--color-app-bg); }
+.sidebar-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.nav-list { display: grid; gap: 6px; }
+.nav-item { width: 100%; display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; color: color-mix(in srgb, var(--color-sidebar-text) 78%, transparent); text-align: left; }
+.nav-item--active { background: var(--color-sidebar-hover); color: var(--color-sidebar-active-text); }
+.app-shell--sidebar-collapsed .brand-block, .app-shell--sidebar-collapsed .nav-item__label, .app-shell--sidebar-collapsed .sidebar-footer div { display: none; }
+
+.rule-toolbar { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { padding: 9px 10px; border-bottom: 1px solid var(--color-divider); text-align: left; vertical-align: top; }
+th { color: var(--color-text-secondary); font-size: 12px; font-weight: 650; white-space: nowrap; }
+tbody tr:hover { background: var(--color-surface-subtle); }
+.row-link { padding: 0; border: 0; color: var(--color-brand); background: transparent; font-weight: 650; text-align: left; }
+.row-actions { display: flex; gap: 8px; white-space: nowrap; }
+.badge { display: inline-flex; padding: 2px 6px; border-radius: 999px; background: var(--color-brand-soft); color: var(--color-brand); font-size: 11px; font-weight: 700; }
+.badge--custom { background: #efe7cf; color: #755719; }
+.rule-editor-modal { width: min(680px, calc(100vw - 32px)); }
+.result-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; }
+.result-grid div { padding: 10px; border-right: 1px solid var(--color-divider); border-bottom: 1px solid var(--color-divider); }
+.result-grid div:nth-child(3n) { border-right: 0; }
+.result-grid dt { color: var(--color-text-muted); font-size: 12px; }
+.result-grid dd { margin: 5px 0 0; line-height: 1.55; }
+.reference-tables { display: grid; gap: 16px; }
+caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left; font-weight: 650; }
+
+@media (max-width: 720px) {
+  .rule-toolbar { justify-content: flex-start; }
+  .result-grid { grid-template-columns: 1fr; }
+  .result-grid div { border-right: 0; }
+}

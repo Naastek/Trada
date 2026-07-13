@@ -5,6 +5,11 @@ import { join } from 'node:path'
 const stylesDir = join(process.cwd(), 'src/styles')
 const colorLiteralPattern = /#[0-9a-fA-F]{3,8}\b|rgba?\(/g
 
+function cssRule(source: string, selector: string) {
+  const escapedSelector = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return source.match(new RegExp(`${escapedSelector}\\s*\\{[^}]*\\}`, 's'))?.[0] ?? ''
+}
+
 function stripComments(source: string) {
   return source.replace(/\/\*[\s\S]*?\*\//g, '')
 }
@@ -32,5 +37,40 @@ describe('Stoka design token guardrails', () => {
       .flatMap((filename) => forbiddenColorLiterals(filename))
 
     expect(violations).toEqual([])
+  })
+
+  it('leaves mobile-header layering to the shared shell at the 120 layer', () => {
+    const responsiveStyles = readFileSync(join(stylesDir, 'settings-responsive.css'), 'utf8')
+    const appMobileHeaderRule = responsiveStyles.match(/\.mobile-header\s*\{[^}]*\}/s)?.[0] ?? ''
+    const sharedShellStyles = readFileSync(
+      join(process.cwd(), '../../packages/ui/src/styles/shell.css'),
+      'utf8',
+    )
+
+    expect(appMobileHeaderRule).not.toMatch(/z-index\s*:/)
+    expect(sharedShellStyles).toMatch(
+      /\.mobile-header\s*\{[^}]*z-index:\s*var\(--trada-z-mobile-header,\s*120\)\s*;/s,
+    )
+  })
+
+  it('keeps drawers and transient overlays on the shared z-index ladder', () => {
+    const workbenchStyles = readFileSync(join(stylesDir, 'workbench.css'), 'utf8')
+    const tableStyles = readFileSync(join(stylesDir, 'tables.css'), 'utf8')
+    const redesignStyles = readFileSync(join(stylesDir, 'trada-redesign.css'), 'utf8')
+    const floatingLayerSource = readFileSync(join(process.cwd(), 'src/components/floatingLayer.ts'), 'utf8')
+
+    expect(cssRule(workbenchStyles, '.drill-drawer')).toMatch(
+      /z-index:\s*var\(--trada-z-modal\)\s*;/,
+    )
+    expect(cssRule(workbenchStyles, '.toast-container')).toMatch(
+      /z-index:\s*var\(--trada-z-popover\)\s*;/,
+    )
+    expect(cssRule(tableStyles, '.table-sort-chip-drag-preview')).not.toMatch(/z-index\s*:/)
+    expect(redesignStyles).not.toMatch(/--trada-z-(?:top-layer|popover)\s*:/)
+    expect(redesignStyles).not.toMatch(
+      /\.drill-drawer\s*\{[^}]*z-index\s*:/s,
+    )
+    expect(floatingLayerSource).not.toContain('--trada-z-top-layer')
+    expect(floatingLayerSource).toContain('var(--trada-z-popover)')
   })
 })

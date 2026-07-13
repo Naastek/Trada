@@ -28,11 +28,8 @@ import {
 import { filterAndSortInventoryRows, InventorySortField, InventoryTableFilters, InventoryTableSort } from '../../inventoryTable'
 import { createTableSortChips, moveTableSort, nextTableSort, removeTableSort, sameTableSortStack, tableSortLabelFromColumns } from '../../tableControls'
 import { Badge } from '../../components/Badge'
-import { useConfirmDialog } from '../../hooks/useConfirmDialog'
-
-function displayUnallocated(row: Pick<InventoryRow, 'on_hand_qty_ton' | 'allocated_qty_ton'>) {
-  return n(row.on_hand_qty_ton) - n(row.allocated_qty_ton)
-}
+import { useConfirmDialog } from '@trada/ui/surfaces'
+import { parseNumeric12Scale3Text } from '../../businessInputValidation'
 
 function scrollToSection(id: string) {
   document.getElementById(id)?.scrollIntoView?.({ block: 'start' })
@@ -97,7 +94,7 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
       warehouse_name: warehouse ? formatWarehouseName(warehouse) : String(existing.warehouse_name ?? existing.warehouse_id),
       product_name: product?.product_name ?? String(existing.product_name ?? existing.product_id),
       on_hand_qty_ton: existing.on_hand_qty_ton,
-      available_qty_ton: String(displayUnallocated(existing)),
+      available_qty_ton: String(existing.available_qty_ton),
       allocated_qty_ton: existing.allocated_qty_ton,
       update_time: existing.update_time,
       status: existing.status,
@@ -232,9 +229,14 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
       setMessage('请填写手动对齐原因')
       return
     }
+    const parsedOnHandQty = parseNumeric12Scale3Text(editingOnHandQtyTon, '库存余量', true)
+    if (!parsedOnHandQty.ok) {
+      setMessage(parsedOnHandQty.message)
+      return
+    }
     const confirmed = await confirm({
       title: '确认手动对齐库存',
-      message: `确认将 ${editingRow.warehouse_name} / ${editingRow.product_name} 库存手动对齐为 ${ton(editingOnHandQtyTon)} 吨？`,
+      message: `确认将 ${editingRow.warehouse_name} / ${editingRow.product_name} 库存手动对齐为 ${ton(parsedOnHandQty.value)} 吨？`,
       impact: [
         `原因：${reason}`,
         '保存后会写入库存快照并触发相关计算刷新。',
@@ -252,7 +254,7 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
           ...(editingRow.hasRecord ? { id: editingRow.id } : {}),
           warehouseId: editingRow.warehouse_id,
           productId: editingRow.product_id,
-          onHandQtyTon: editingOnHandQtyTon,
+          onHandQtyTon: parsedOnHandQty.value,
           balanceDate,
           reason,
         }),
@@ -441,6 +443,7 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
                   required
                   type="number"
                   min="0"
+                  max="999999999.999"
                   step="0.001"
                   value={editingOnHandQtyTon}
                   onChange={(event) => setEditingOnHandQtyTon(event.target.value)}

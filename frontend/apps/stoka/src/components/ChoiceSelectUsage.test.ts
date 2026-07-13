@@ -29,4 +29,12 @@ describe('ChoiceSelect usage', () => {
 
     expect(nativeSelects).toEqual([])
   })
+
+  it('keeps Shipment required SelectField dependencies covered by native form validation', () => {
+    const shipmentPageSource = readFileSync(path.join(sourceRoot, 'pages/entry/ShipmentPage.tsx'), 'utf8')
+
+    expect(shipmentPageSource).toMatch(/<SelectField label="到港港口" required/)
+    expect(shipmentPageSource).toMatch(/<SelectField label="目标仓库" required/)
+    expect(shipmentPageSource).toMatch(/<SelectField\s+label=\{`产品 \$\{index \+ 1\}`\}\s+required/)
+  })
 })

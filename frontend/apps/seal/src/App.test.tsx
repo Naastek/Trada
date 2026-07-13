@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -67,6 +68,7 @@ import type { BootstrapPayload } from './api/client'
 const appSource = readFileSync(resolve(__dirname, 'App.tsx'), 'utf8')
 const appStyles = readFileSync(resolve(__dirname, 'App.css'), 'utf8')
 const pdfWorkspaceSource = readFileSync(resolve(__dirname, 'components/PdfWorkspace.tsx'), 'utf8')
+const viteConfigSource = readFileSync(resolve(__dirname, '../vite.config.ts'), 'utf8')
 
 const bootstrap: BootstrapPayload = {
   currentUser: {
@@ -198,6 +200,56 @@ describe('Seal workspace', () => {
     expect(pdfWorkspaceSource).toContain('className="pdf-empty-state"')
   })
 
+  it('removes the desktop app switcher from focus order while the sidebar is collapsed', async () => {
+    const user = userEvent.setup()
+    const { container } = render(<App />)
+
+    await screen.findByRole('heading', { name: '工作台' })
+    expect(container.querySelector('.sidebar-app-switch')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '收起导航' }))
+
+    expect(container.querySelector('.sidebar-app-switch')).not.toBeInTheDocument()
+    expect(screen.queryByText('切换软件')).not.toBeInTheDocument()
+  })
+
+  it('uses shared confirmation and z-index layers and splits the heavy PDF vendor path', () => {
+    expect(appSource).toContain('useConfirmDialog')
+    expect(appSource).not.toContain('window.confirm(')
+    expect(appSource).toContain('<Modal className="asset-modal"')
+    expect(appSource).not.toContain('asset-modal-backdrop')
+    expect(appStyles).not.toContain('.asset-modal-backdrop')
+    expect(viteConfigSource).toContain('pdfjs-dist')
+  })
+
+  it('uses the shared Modal focus lifecycle for both asset editors', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+
+    await screen.findByRole('heading', { name: '工作台' })
+    await user.click(screen.getByRole('button', { name: '印章库' }))
+
+    const folderOpener = screen.getByRole('button', { name: '新增文件夹' })
+    await user.click(folderOpener)
+    const folderDialog = screen.getByRole('dialog', { name: '新增文件夹' })
+    expect(within(folderDialog).getByLabelText('文件夹名称')).toHaveFocus()
+    const createFolder = within(folderDialog).getByRole('button', { name: '创建文件夹' })
+    createFolder.focus()
+    await user.tab()
+    expect(within(folderDialog).getByRole('button', { name: '关闭弹窗' })).toHaveFocus()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog', { name: '新增文件夹' })).not.toBeInTheDocument()
+    expect(folderOpener).toHaveFocus()
+
+    const stampOpener = screen.getByRole('button', { name: '新增印章' })
+    await user.click(stampOpener)
+    const stampDialog = screen.getByRole('dialog', { name: '新增印章' })
+    expect(within(stampDialog).getByLabelText('印章名称')).toHaveFocus()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog', { name: '新增印章' })).not.toBeInTheDocument()
+    expect(stampOpener).toHaveFocus()
+  })
+
   it('keeps PDF preview controls in a narrow floating right-side tool rail and reserves stable preview height', () => {
     expect(appStyles).toContain('.pdf-panel {\n  min-width: 0;\n  min-height: 0;\n  display: grid;')
     expect(appStyles).toContain('grid-template-rows: auto auto minmax(0, 1fr);')
@@ -312,9 +364,10 @@ describe('Seal workspace', () => {
       render(<App />)
 
       expect(await screen.findByRole('heading', { name: '工作台' })).toBeInTheDocument()
+      await act(async () => undefined)
 
       act(() => {
-        vi.advanceTimersByTime(60 * 60 * 1000)
+        vi.advanceTimersByTime(60 * 60 * 1000 + 1)
       })
 
       const dialog = await screen.findByRole('dialog', { name: '登录已过期' })
@@ -367,6 +420,9 @@ describe('Seal workspace', () => {
         fetchMock.mock.calls.filter(([input]) => String(input) === '/trada/passauth/api/auth/me').length
       const initialModuleKeepAliveCalls = moduleKeepAliveCalls()
 
+      act(() => {
+        vi.advanceTimersByTime(1)
+      })
       fireEvent.pointerDown(window)
       act(() => {
         vi.advanceTimersByTime(10 * 60 * 1000)
@@ -463,6 +519,7 @@ describe('Seal workspace', () => {
     fireEvent.click(await screen.findByRole('button', { name: '用印记录' }))
 
     expect(await screen.findByText('正式归档合同用印')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /正式提交并归档/ })).not.toBeInTheDocument()
     const archiveTable = screen.getByRole('table')
     expect(within(archiveTable).queryByRole('columnheader', { name: '标题' })).not.toBeInTheDocument()
     expect(within(archiveTable).queryByRole('columnheader', { name: '状态' })).not.toBeInTheDocument()
@@ -482,9 +539,15 @@ describe('Seal workspace', () => {
     expect(screen.queryByText('oa-approval.png')).not.toBeInTheDocument()
     expect(screen.queryByText('正式归档合同')).not.toBeInTheDocument()
     expect(screen.queryByText('客户年度采购协议')).not.toBeInTheDocument()
+    expect(within(archiveTable).getByText(/2026\/06\/18/)).toBeInTheDocument()
+    expect(within(archiveTable).queryByText('2026-06-18T01:00:00.000Z')).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '草稿箱' }))
     expect(await screen.findByRole('button', { name: '继续编辑 客户年度采购协议' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /正式提交并归档/ })).not.toBeInTheDocument()
+    const draftTable = screen.getByRole('table')
+    expect(within(draftTable).getByText(/2026\/06\/18/)).toBeInTheDocument()
+    expect(within(draftTable).queryByText('2026-06-18T00:00:00.000Z')).not.toBeInTheDocument()
     expect(screen.queryByText('正式归档合同')).not.toBeInTheDocument()
   })
 
@@ -587,6 +650,110 @@ describe('Seal workspace', () => {
     )
     expect(await screen.findByRole('heading', { name: '草稿箱' })).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: '继续编辑 本地合同草稿' })).toBeInTheDocument()
+  })
+
+  it('reuses a newly created draft case without discarding non-empty layers when a dependent save is retried', async () => {
+    const createdCase = {
+      ...bootstrap.cases[0],
+      id: 'case-retry',
+      title: '重试草稿',
+      sealReason: '重试草稿\n审批通过后盖章',
+      approvalProofFileName: '',
+      sourceFileName: '',
+      layers: [],
+    }
+    let createAttempts = 0
+    let layerSaveAttempts = 0
+    const layerSaveBodies: string[] = []
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      if (path.endsWith('/api/bootstrap')) {
+        return jsonResponse({ ...bootstrap, cases: [] })
+      }
+      if (path.endsWith('/api/cases') && init?.method === 'POST') {
+        createAttempts += 1
+        return jsonResponse({ case: createdCase }, 201)
+      }
+      if (path.endsWith('/api/cases/case-retry/layers') && init?.method === 'PUT') {
+        layerSaveAttempts += 1
+        layerSaveBodies.push(String(init.body))
+        return layerSaveAttempts === 1
+          ? jsonResponse({ message: '图层保存失败' }, 500)
+          : jsonResponse({ case: createdCase })
+      }
+
+      return jsonResponse({ message: 'unexpected request' }, 500)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    render(<App />)
+
+    await screen.findByRole('heading', { name: '工作台' })
+    fireEvent.change(screen.getByLabelText('用印标题与事由'), {
+      target: { value: '重试草稿\n审批通过后盖章' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '普通盖章' }))
+    expect(screen.getByLabelText('图层数量')).toHaveTextContent('1')
+    fireEvent.click(screen.getByRole('button', { name: '草稿箱' }))
+    const leaveDialog = await screen.findByRole('dialog', { name: '离开前保存草稿？' })
+    fireEvent.click(within(leaveDialog).getByRole('button', { name: '保存并离开' }))
+
+    expect(await screen.findByText('图层保存失败')).toBeInTheDocument()
+    fireEvent.click(within(leaveDialog).getByRole('button', { name: '保存并离开' }))
+
+    expect(await screen.findByRole('heading', { name: '草稿箱' })).toBeInTheDocument()
+    expect(createAttempts).toBe(1)
+    expect(layerSaveAttempts).toBe(2)
+    expect(JSON.parse(layerSaveBodies[0] ?? '{"layers":[]}').layers).toHaveLength(1)
+    expect(layerSaveBodies[1]).toBe(layerSaveBodies[0])
+  })
+
+  it('promotes a newly created case to a visible draft when a later save fails and the operator leaves', async () => {
+    const createdCase = {
+      ...bootstrap.cases[0],
+      id: 'case-visible-after-failure',
+      title: '失败后可见草稿',
+      sealReason: '失败后可见草稿\n审批通过后盖章',
+      approvalProofFileName: '',
+      sourceFileName: '',
+      layers: [],
+    }
+    let createAttempts = 0
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      if (path.endsWith('/api/bootstrap')) {
+        return jsonResponse({ ...bootstrap, cases: [] })
+      }
+      if (path.endsWith('/api/cases') && init?.method === 'POST') {
+        createAttempts += 1
+        return jsonResponse({ case: createdCase }, 201)
+      }
+      if (path.endsWith('/api/cases/case-visible-after-failure/layers') && init?.method === 'PUT') {
+        return jsonResponse({ message: '图层保存失败' }, 500)
+      }
+      return jsonResponse({ message: 'unexpected request' }, 500)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    render(<App />)
+
+    await screen.findByRole('heading', { name: '工作台' })
+    fireEvent.change(screen.getByLabelText('用印标题与事由'), {
+      target: { value: '失败后可见草稿\n审批通过后盖章' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '普通盖章' }))
+    fireEvent.click(screen.getByRole('button', { name: '草稿箱' }))
+    const leaveDialog = await screen.findByRole('dialog', { name: '离开前保存草稿？' })
+    fireEvent.click(within(leaveDialog).getByRole('button', { name: '保存并离开' }))
+
+    expect(await screen.findByText('图层保存失败')).toBeInTheDocument()
+    expect(within(leaveDialog).getByText(/服务器已创建可见草稿/)).toBeInTheDocument()
+    fireEvent.click(within(leaveDialog).getByRole('button', { name: '保留已创建草稿并离开' }))
+
+    expect(await screen.findByRole('heading', { name: '草稿箱' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '继续编辑 失败后可见草稿' }))
+    expect(await screen.findByRole('heading', { name: '工作台' })).toBeInTheDocument()
+    expect(screen.getByText('未上传合同')).toBeInTheDocument()
+    expect(screen.queryByLabelText('图层数量')).not.toBeInTheDocument()
+    expect(createAttempts).toBe(1)
   })
 
   it('does not keep a new uploaded draft when the operator leaves without saving', async () => {
@@ -858,6 +1025,38 @@ describe('Seal workspace', () => {
     )
   })
 
+  it('keeps the signed-in Seal workspace and offers retry when logout fails', async () => {
+    let logoutAttempts = 0
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input)
+      if (path.endsWith('/api/bootstrap')) {
+        return jsonResponse(bootstrap)
+      }
+      if (path === '/trada/passauth/api/auth/logout') {
+        logoutAttempts += 1
+        if (logoutAttempts === 1) {
+          return jsonResponse({ message: 'PassAuth 暂时不可用' }, 503)
+        }
+        return new Promise<Response>(() => undefined)
+      }
+
+      return jsonResponse({ message: 'unexpected request' }, 500)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '工作台' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '退出到登录页' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('退出失败')
+    expect(alert).toHaveTextContent('PassAuth 暂时不可用')
+    expect(screen.getByRole('heading', { name: '工作台' })).toBeInTheDocument()
+
+    fireEvent.click(within(alert).getByRole('button', { name: '重试退出' }))
+    await waitFor(() => expect(logoutAttempts).toBe(2))
+  })
+
   it('clears OA proof and contract uploads from the current case', async () => {
     const caseWithUploads = {
       ...bootstrap.cases[0],
@@ -974,7 +1173,7 @@ describe('Seal workspace', () => {
       return jsonResponse({ message: 'unexpected request' }, 500)
     })
     vi.stubGlobal('fetch', fetchMock)
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
     render(<App />)
 
     await screen.findByRole('heading', { name: '工作台' })
@@ -1049,6 +1248,9 @@ describe('Seal workspace', () => {
     expect(await screen.findByText('合同专用章')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '删除 合同专用章' }))
+    const deleteDialog = await screen.findByRole('dialog', { name: '彻底删除印章' })
+    expect(confirmSpy).not.toHaveBeenCalled()
+    fireEvent.click(within(deleteDialog).getByRole('button', { name: '删除印章' }))
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
         '/trada/seal/api/assets/asset-version-stamp',

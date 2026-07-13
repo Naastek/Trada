@@ -3,6 +3,12 @@ import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { URL } from 'node:url'
 
+import {
+  collectCssRules,
+  selectorTargetsClass,
+  splitSelectorList,
+} from '../../../packages/ui/test/css-test-utils.mjs'
+
 const html = await readFile(new URL('./index.html', import.meta.url), 'utf8')
 const formDeskApp = await readFile(new URL('../../formdesk/src/App.tsx', import.meta.url), 'utf8')
 const sealApp = await readFile(new URL('../../seal/src/App.tsx', import.meta.url), 'utf8')
@@ -16,7 +22,22 @@ const uiAppSwitch = await readFile(new URL('../../../packages/ui/src/appSwitch.t
 const uiTheme = await readFile(new URL('../../../packages/ui/src/theme.ts', import.meta.url), 'utf8')
 const uiAuthScreens = await readFile(new URL('../../../packages/ui/src/authScreens.tsx', import.meta.url), 'utf8')
 const uiShell = await readFile(new URL('../../../packages/ui/src/shell.tsx', import.meta.url), 'utf8')
+const uiShellStyles = await readFile(new URL('../../../packages/ui/src/styles/shell.css', import.meta.url), 'utf8')
 const designSystem = await readFile(new URL('../../../../docs/ui/trada-ui-design-system.md', import.meta.url), 'utf8')
+
+function mobileSidebarRules(source) {
+  return collectCssRules(source).filter(
+    (rule) =>
+      rule.atRules.includes('@media (max-width: 1023px)') &&
+      splitSelectorList(rule.selector).includes('.sidebar'),
+  )
+}
+
+function rulesTargetingClass(source, classSelector) {
+  return collectCssRules(source).filter((rule) =>
+    splitSelectorList(rule.selector).some((selector) => selectorTargetsClass(selector, classSelector)),
+  )
+}
 
 test('root page shows an authenticated app switcher and keeps the login fallback for guests', () => {
   assert.match(html, /Trada/)
@@ -28,6 +49,7 @@ test('root page shows an authenticated app switcher and keeps the login fallback
   assert.match(html, /href="\/trada\/formdesk\/"[\s\S]*FormDesk[\s\S]*制单/)
   assert.match(html, /href="\/trada\/stoka\/"[\s\S]*Stoka[\s\S]*计划/)
   assert.match(html, /href="\/trada\/seal\/"[\s\S]*Seal[\s\S]*用印/)
+  assert.match(html, /href="\/trada\/fapiaorule\/"[\s\S]*FapiaoRule[\s\S]*发票规则/)
   assert.match(html, /href="\/trada\/passauth\/"[\s\S]*PassAuth[\s\S]*账号/)
   assert.match(html, /href="\/trada\/login\?next=\/trada\/"/)
   assert.doesNotMatch(html, /window\.location\.replace\('\/trada\/login\?next=\/trada\/'\)/)
@@ -145,12 +167,12 @@ test('mobile menus keep app switching available when desktop sidebars are hidden
   // FormDesk supplies the mobile menu content (incl. app switching) via the shared AppShell mobile.menu slot.
   assert.match(
     formDeskApp,
-    /APP_SWITCH_OPTIONS\.map\(\(option\) => \([\s\S]*href=\{option\.href\}[\s\S]*role="menuitem"[\s\S]*\{option\.label\}[\s\S]*\{option\.description\}/,
+    /APP_SWITCH_OPTIONS\.map\(\(option\) => \([\s\S]*className="mobile-menu__item"[\s\S]*href=\{option\.href\}[\s\S]*\{option\.label\}[\s\S]*\{option\.description\}/,
   )
   assert.match(stokaNavigation, /const APP_SWITCH_OPTIONS = appSwitchOptionsFor\('stoka'\)/)
   assert.match(
     stokaApp,
-    /menu: \([\s\S]*visibleNavGroups\.flatMap\(\(group\) =>[\s\S]*className=\{activeNavView === item\.id \? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'\}[\s\S]*APP_SWITCH_OPTIONS\.map\(\(option\) => \([\s\S]*href=\{option\.href\}[\s\S]*role="menuitem"[\s\S]*\{option\.label\}[\s\S]*\{option\.description\}/,
+    /menu: \([\s\S]*visibleNavGroups\.flatMap\(\(group\) =>[\s\S]*className=\{activeNavView === item\.id \? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'\}[\s\S]*APP_SWITCH_OPTIONS\.map\(\(option\) => \([\s\S]*className="mobile-menu__item"[\s\S]*href=\{option\.href\}[\s\S]*\{option\.label\}[\s\S]*\{option\.description\}/,
   )
   // Seal's mobile header + mobile-nav wrapper are rendered by the shared AppShell; Seal supplies the
   // mobile menu content (incl. app switching) via the AppShell `mobile.menu` slot.
@@ -159,14 +181,31 @@ test('mobile menus keep app switching available when desktop sidebars are hidden
   assert.match(sealApp, /<AppShell/)
   assert.match(
     sealApp,
-    /menu: \([\s\S]*APP_SWITCH_OPTIONS\.map\(\(option\) => \([\s\S]*href=\{option\.href\}[\s\S]*role="menuitem"[\s\S]*\{option\.label\}[\s\S]*\{option\.description\}/,
+    /menu: \([\s\S]*APP_SWITCH_OPTIONS\.map\(\(option\) => \([\s\S]*className="mobile-menu__item"[\s\S]*href=\{option\.href\}[\s\S]*\{option\.label\}[\s\S]*\{option\.description\}/,
   )
-  assert.match(sealStyles, /@media \(max-width: 1023px\)[\s\S]*\.sidebar\s*\{[\s\S]*display: none;/)
-  assert.doesNotMatch(sealStyles, /@media \(max-width: 1023px\)[\s\S]*\.sidebar\s*\{[^}]*flex-direction: row;/)
+  const sharedMobileSidebarRules = mobileSidebarRules(uiShellStyles)
+  assert.equal(sharedMobileSidebarRules.length, 1)
+  assert.match(sharedMobileSidebarRules[0].body, /(?:^|[;\n])\s*display\s*:\s*none\s*(?:;|$)/)
+
+  assert.deepEqual(rulesTargetingClass(sealStyles, '.sidebar'), [])
   assert.match(
     platformApp,
     /<nav aria-label="手机导航"[\s\S]*href=\{option\.href\}[\s\S]*\{option\.label\}[\s\S]*\{option\.description\}/,
   )
+})
+
+test('mobile sidebar CSS guard keeps media and selector ownership boundaries exact', () => {
+  const misplacedRule = `
+    @media (max-width: 1023px) {}
+    .sidebar { display: none; }
+  `
+  const combinedLocalRule = `
+    .seal-shell,
+      .sidebar { color: red; }
+  `
+
+  assert.deepEqual(mobileSidebarRules(misplacedRule), [])
+  assert.equal(rulesTargetingClass(combinedLocalRule, '.sidebar').length, 1)
 })
 
 test('PassAuth implements the unified account-scoped theme model', () => {

@@ -23,18 +23,24 @@ async function createTestRepository() {
 
 async function createAccount(
   username: string,
-  options: { status?: 'active' | 'disabled'; isPlatformAdmin?: boolean } = {},
+  options: {
+    password?: string
+    status?: 'active' | 'disabled'
+    isPlatformAdmin?: boolean
+    mustChangePassword?: boolean
+  } = {},
 ) {
   return repository.createAccount({
     username,
-    passwordHash: hashPassword('correct-password'),
+    passwordHash: hashPassword(options.password ?? 'correct-password'),
     status: options.status ?? 'active',
     isPlatformAdmin: options.isPlatformAdmin ?? false,
+    mustChangePassword: options.mustChangePassword ?? false,
   })
 }
 
-async function login(agent: request.Agent, username: string) {
-  await agent.post('/api/auth/login').send({ username, password: 'correct-password' }).expect(200)
+async function login(agent: request.Agent, username: string, password = 'correct-password') {
+  await agent.post('/api/auth/login').send({ username, password }).expect(200)
 }
 
 function disableAccount(accountId: string) {
@@ -321,6 +327,78 @@ describe('PassAuth module grants', () => {
     disableAccount(target.id)
 
     await operator.get('/internal/passauth/module-access/formdesk').expect(401)
+  })
+
+  it.each([
+    ['standard account', false],
+    ['platform admin', true],
+  ] as const)('forces a %s to change its temporary password before any module access', async (_label, isPlatformAdmin) => {
+    const username = isPlatformAdmin ? 'temporary-admin' : 'temporary-operator'
+    const account = await createAccount(username, {
+      password: 'temporary-password',
+      isPlatformAdmin,
+      mustChangePassword: true,
+    })
+    const debugTarget = await createAccount('debug-target')
+    for (const moduleKey of ['formdesk', 'stoka', 'seal'] as const) {
+      repository.setModuleGrant(account.id, moduleKey, true)
+    }
+    repository.setModuleGrant(debugTarget.id, 'stoka', true)
+    const existingDebug = repository.createPermissionDebugSession({
+      actorAccountId: account.id,
+      targetAccountId: debugTarget.id,
+      moduleKey: 'stoka',
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    })
+    const app = createTestApp()
+    const temporarySession = request.agent(app)
+
+    const loginResponse = await temporarySession
+      .post('/api/auth/login')
+      .send({ username, password: 'temporary-password' })
+      .expect(200)
+    expect(loginResponse.body.account).toEqual(expect.objectContaining({ mustChangePassword: true }))
+    const currentAccount = await temporarySession.get('/api/auth/me').expect(200)
+    expect(currentAccount.body.account).toEqual(expect.objectContaining({
+      id: account.id,
+      mustChangePassword: true,
+    }))
+
+    for (const moduleKey of ['formdesk', 'stoka', 'seal'] as const) {
+      const response = await temporarySession
+        .get(`/internal/passauth/module-access/${moduleKey}`)
+        .expect(403)
+      expect(response.body).toEqual({ message: '请先修改临时密码' })
+      expect(response.body.access).toBeUndefined()
+    }
+
+    const debugResponse = await temporarySession
+      .get('/internal/passauth/module-access/stoka')
+      .set('Cookie', `passauth_debug_stoka=${existingDebug.token}`)
+      .expect(403)
+    expect(debugResponse.body).toEqual({ message: '请先修改临时密码' })
+    expect(debugResponse.body.access).toBeUndefined()
+
+    await temporarySession.post('/api/auth/logout').send({}).expect(200, { ok: true })
+    await login(temporarySession, username, 'temporary-password')
+    await temporarySession
+      .post('/api/auth/password')
+      .send({ currentPassword: 'temporary-password', newPassword: 'permanent-password' })
+      .expect(200, { ok: true })
+
+    await request(app)
+      .post('/api/auth/login')
+      .send({ username, password: 'temporary-password' })
+      .expect(401)
+    const permanentSession = request.agent(app)
+    const permanentLogin = await permanentSession
+      .post('/api/auth/login')
+      .send({ username, password: 'permanent-password' })
+      .expect(200)
+    expect(permanentLogin.body.account).toEqual(expect.objectContaining({ mustChangePassword: false }))
+    for (const moduleKey of ['formdesk', 'stoka', 'seal'] as const) {
+      await permanentSession.get(`/internal/passauth/module-access/${moduleKey}`).expect(200)
+    }
   })
 
   it('allows a platform admin to open a module as a debuggable target account', async () => {

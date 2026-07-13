@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
 import { createSeededTestApp } from '../fixtures/testApp'
@@ -12,8 +13,8 @@ async function login(app: Parameters<typeof request.agent>[0], username: string,
 describe('user customer preferences', () => {
   it('lets admins assign scoped customers and users choose a default customer', async () => {
     const { app } = await createSeededTestApp()
-    const admin = await login(app, 'admin', 'Admin123!')
-    const planner = await login(app, 'jessie', 'hwscjessie123321@#')
+    const admin = await login(app, 'admin', TEST_ONLY_PASSWORDS.admin)
+    const planner = await login(app, 'jessie', TEST_ONLY_PASSWORDS.compatibleUser)
 
     const scope = await admin
       .put('/api/user-preferences/customer-scope')
@@ -40,7 +41,7 @@ describe('user customer preferences', () => {
 
   it('does not let planners manage another user customer scope by default', async () => {
     const { app } = await createSeededTestApp()
-    const planner = await login(app, 'jessie', 'hwscjessie123321@#')
+    const planner = await login(app, 'jessie', TEST_ONLY_PASSWORDS.compatibleUser)
 
     await planner
       .put('/api/user-preferences/customer-scope')
@@ -55,7 +56,7 @@ describe('user customer preferences', () => {
 
   it('lets users save a default plan display model', async () => {
     const { app } = await createSeededTestApp()
-    const planner = await login(app, 'jessie', 'hwscjessie123321@#')
+    const planner = await login(app, 'jessie', TEST_ONLY_PASSWORDS.compatibleUser)
 
     const saved = await planner
       .put('/api/user-preferences/default-plan-model')
@@ -80,7 +81,7 @@ describe('user customer preferences', () => {
 
   it('lets users save default managed customers for page filters', async () => {
     const { app } = await createSeededTestApp()
-    const planner = await login(app, 'jessie', 'hwscjessie123321@#')
+    const planner = await login(app, 'jessie', TEST_ONLY_PASSWORDS.compatibleUser)
 
     const saved = await planner
       .put('/api/user-preferences/default-managed-customers')
@@ -114,7 +115,7 @@ describe('user customer preferences', () => {
 
   it('filters scoped user customer data and rejects out-of-scope writes', async () => {
     const { app, pool } = await createSeededTestApp()
-    const admin = await login(app, 'admin', 'Admin123!')
+    const admin = await login(app, 'admin', TEST_ONLY_PASSWORDS.admin)
 
     await admin
       .put('/api/user-preferences/customer-scope')
@@ -153,7 +154,7 @@ describe('user customer preferences', () => {
        values ('ALERT-SCOPE-GENERIC-SKU-001', 'inventory_runway', 'P2', 'WH-001', 'SKU-001', 8, '2026-06-20', '产品级库存告警', '安排入仓', 'open')`,
     )
 
-    const planner = await login(app, 'jessie', 'hwscjessie123321@#')
+    const planner = await login(app, 'jessie', TEST_ONLY_PASSWORDS.compatibleUser)
     const customers = await planner.get('/api/customers').expect(200)
     expect(customers.body.rows.map((row: { id: string }) => row.id)).toEqual(['CUST-001'])
 

@@ -1,9 +1,12 @@
-import { dateOnly, isDateOnly, today } from '../../shared/dates.js'
+import { dateOnly, today } from '../../shared/dates.js'
 import { badRequest, notFound } from '../../shared/errors.js'
 import { createId } from '../../shared/ids.js'
 import { toFixedTon, toNumber } from '../../shared/numbers.js'
-import { positiveTon, tonToBoxQty } from '../../shared/quantity.js'
-import type { Queryable, TransactionCapable } from '../../shared/types.js'
+import { isTransactionCapablePool } from '../../shared/transactions.js'
+import { requiredCalendarDate } from '../shared/inputValidation.js'
+import { resolveProductQuantity } from '../shared/productQuantity.js'
+import { pendingShipmentArrivalPredicate } from '../shared/shipmentArrival.js'
+import type { Queryable } from '../../shared/types.js'
 import {
   assertCustomerProductBinding,
   assertProductActive,
@@ -11,10 +14,11 @@ import {
 } from '../masterData/masterDataService.js'
 import { parsePlanModel } from '../customerPlan/customerPlanService.js'
 import { logOperation } from '../operationLog/operationLogService.js'
+import { isExplicitUnsupportedAdvisoryLockError } from '../shared/advisoryLocks.js'
 
 type ProductRow = {
   id: string
-  box_conversion_rate: string
+  box_weight_kg: string
 }
 
 type ActualPickupRow = {
@@ -44,13 +48,8 @@ type ResolvedPickupInput = {
   boxQty: number
 }
 
-function canConnect(pool: Queryable): pool is Queryable & TransactionCapable {
-  const maybePool = pool as Partial<TransactionCapable> & { release?: unknown }
-  return typeof maybePool.connect === 'function' && typeof maybePool.release !== 'function'
-}
-
 async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => Promise<T>) {
-  if (!canConnect(pool)) return work(pool)
+  if (!isTransactionCapablePool(pool)) return work(pool)
   const client = await pool.connect()
   try {
     await client.query('begin')
@@ -66,11 +65,7 @@ async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => 
 }
 
 function requiredDate(value: unknown, label: string) {
-  const text = dateOnly(value)
-  if (!isDateOnly(text)) {
-    badRequest(`${label}格式不正确`)
-  }
-  return text
+  return requiredCalendarDate(value, label)
 }
 
 function optionalText(value: unknown) {
@@ -80,7 +75,7 @@ function optionalText(value: unknown) {
 
 async function getProduct(pool: Queryable, productId: string): Promise<ProductRow> {
   const result = await pool.query<ProductRow>(
-    "select id, box_conversion_rate from products where id = $1 and status = 'active'",
+    "select id, box_weight_kg from products where id = $1 and status = 'active'",
     [productId],
   )
   const product = result.rows[0]
@@ -121,19 +116,23 @@ async function resolvePickupInput(pool: Queryable, input: Record<string, unknown
   const warehouseId = String(input.warehouseId ?? input.mappedWarehouseId ?? '')
   const productId = String(input.productId ?? '')
   const outboundDate = requiredDate(input.outboundDate ?? input.pickupDate ?? input.occurredOn, '出货日期')
-  const qtyTon = positiveTon(input.qtyTon ?? input.quantityTon, '订单吨数')
   await assertWarehouseActive(pool, warehouseId)
   await assertCustomerProductBinding(pool, customerId, productId)
   await assertProductActive(pool, productId)
   const product = await getProduct(pool, productId)
-  const boxQty = tonToBoxQty(qtyTon, product, '订单吨数')
+  const quantity = resolveProductQuantity(
+    { qtyTon: input.qtyTon ?? input.quantityTon, boxQty: input.boxQty },
+    product,
+    '订单吨数',
+    '订单箱数',
+  )
   return {
     customerId,
     productId,
     warehouseId,
     outboundDate,
-    qtyTon,
-    boxQty,
+    qtyTon: Number(quantity.qtyTon),
+    boxQty: quantity.boxQty,
   }
 }
 
@@ -144,8 +143,7 @@ async function lockPickupBucket(pool: Queryable, resolved: ResolvedPickupInput) 
       'actual_pickup_stream',
     ])
   } catch (error) {
-    const message = error instanceof Error ? error.message : ''
-    if (!message.includes('pg_advisory_xact_lock') && !message.includes('hashtext')) {
+    if (!isExplicitUnsupportedAdvisoryLockError(error)) {
       throw error
     }
   }
@@ -166,7 +164,7 @@ async function getActualPickupFeasibilityForResolved(pool: Queryable, resolved: 
      where target_warehouse_id = $1
        and product_id = $2
        and status not in ('cancelled', 'deleted')
-       and inventory_entered_at is null
+       and ${pendingShipmentArrivalPredicate('shipments')}
        and coalesce(expected_warehouse_date, expected_available_date) <= $3`,
     [resolved.warehouseId, resolved.productId, resolved.outboundDate],
   )
@@ -359,18 +357,23 @@ export async function updateCustomerOrder(
 ) {
   return withTransaction(pool, async (client) => {
     const currentResult = await client.query<ActualPickupRow>(
-      "select * from actual_pickups where id = $1 and status <> 'deleted'",
+      "select * from actual_pickups where id = $1 and status <> 'deleted' for update",
       [id],
     )
     const current = currentResult.rows[0]
     if (!current) notFound('客户订单不存在')
 
+    const hasUpdatedTonQuantity = input.qtyTon !== undefined || input.quantityTon !== undefined
+    const hasUpdatedBoxQuantity = input.boxQty !== undefined
     const resolved = await resolvePickupInput(client, {
       customerId: input.customerId ?? current.customer_id,
       warehouseId: input.warehouseId ?? current.warehouse_id,
       productId: input.productId ?? current.product_id,
       outboundDate: input.outboundDate ?? current.outbound_date,
-      qtyTon: input.qtyTon ?? current.qty_ton,
+      qtyTon: hasUpdatedBoxQuantity && !hasUpdatedTonQuantity
+        ? undefined
+        : input.qtyTon ?? input.quantityTon ?? current.qty_ton,
+      boxQty: input.boxQty ?? (hasUpdatedTonQuantity ? undefined : current.box_qty),
     })
     await lockPickupBucket(client, resolved)
 
@@ -415,7 +418,7 @@ export async function updateCustomerOrder(
 export async function deleteCustomerOrder(pool: Queryable, userId: string | undefined, id: string) {
   return withTransaction(pool, async (client) => {
     const currentResult = await client.query<ActualPickupRow>(
-      "select * from actual_pickups where id = $1 and status <> 'deleted'",
+      "select * from actual_pickups where id = $1 and status <> 'deleted' for update",
       [id],
     )
     const current = currentResult.rows[0]

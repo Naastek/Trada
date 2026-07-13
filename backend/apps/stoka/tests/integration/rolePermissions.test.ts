@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
 import { defaultPermissionKeysForRole } from '../../server/modules/auth/permissions'
@@ -21,7 +22,7 @@ describe('Stoka role permissions', () => {
 
   it('allows inventory writes only for admins, inventory updaters and sales assistants', async () => {
     const { app, pool } = await createSeededTestApp()
-    const jessie = await login(app, 'jessie', 'hwscjessie123321@#')
+    const jessie = await login(app, 'jessie', TEST_ONLY_PASSWORDS.compatibleUser)
 
     await pool.query("update users set role = 'upstream_china' where username = 'jessie'")
     await jessie.get('/api/inventories/template').expect(200)
@@ -38,7 +39,7 @@ describe('Stoka role permissions', () => {
 
   it('allows shipment writes only for admins, shipment planners and sales assistants', async () => {
     const { app, pool } = await createSeededTestApp()
-    const jessie = await login(app, 'jessie', 'hwscjessie123321@#')
+    const jessie = await login(app, 'jessie', TEST_ONLY_PASSWORDS.compatibleUser)
 
     await pool.query("update users set role = 'upstream_singapore' where username = 'jessie'")
     await jessie.get('/api/shipments/template').expect(200)
@@ -55,8 +56,8 @@ describe('Stoka role permissions', () => {
 
   it('keeps shipment inventory entry under inventory write roles instead of shipment planner roles', async () => {
     const { app, pool } = await createSeededTestApp()
-    const admin = await login(app, 'admin', 'Admin123!')
-    const jessie = await login(app, 'jessie', 'hwscjessie123321@#')
+    const admin = await login(app, 'admin', TEST_ONLY_PASSWORDS.admin)
+    const jessie = await login(app, 'jessie', TEST_ONLY_PASSWORDS.compatibleUser)
 
     await admin
       .post('/api/inventories')
@@ -153,7 +154,7 @@ describe('Stoka role permissions', () => {
 
   it('lets planners, sales assistants and KA write customer plans without granting upstream accounts access', async () => {
     const { app, pool } = await createSeededTestApp()
-    const jessie = await login(app, 'jessie', 'hwscjessie123321@#')
+    const jessie = await login(app, 'jessie', TEST_ONLY_PASSWORDS.compatibleUser)
 
     for (const role of ['planner', 'sales_assistant', 'key_account']) {
       await pool.query('update users set role = $1 where username = $2', [role, 'jessie'])
@@ -168,7 +169,7 @@ describe('Stoka role permissions', () => {
 
   it('keeps parameter writes admin-only', async () => {
     const { app, pool } = await createSeededTestApp()
-    const jessie = await login(app, 'jessie', 'hwscjessie123321@#')
+    const jessie = await login(app, 'jessie', TEST_ONLY_PASSWORDS.compatibleUser)
 
     await pool.query("update users set role = 'admin' where username = 'jessie'")
     await jessie.patch('/api/parameters/planning_buffer_pct').send({ value: 110 }).expect(200)
@@ -181,7 +182,7 @@ describe('Stoka role permissions', () => {
 
   it('gives KA read access to inventories and shipments without write access', async () => {
     const { app, pool } = await createSeededTestApp()
-    const jessie = await login(app, 'jessie', 'hwscjessie123321@#')
+    const jessie = await login(app, 'jessie', TEST_ONLY_PASSWORDS.compatibleUser)
 
     await pool.query("update users set role = 'key_account' where username = 'jessie'")
     await jessie.get('/api/inventories').expect(200)
@@ -192,7 +193,7 @@ describe('Stoka role permissions', () => {
 
   it('blocks upstream execution accounts from reading non-owned modules and workbench APIs', async () => {
     const { app, pool } = await createSeededTestApp()
-    const jessie = await login(app, 'jessie', 'hwscjessie123321@#')
+    const jessie = await login(app, 'jessie', TEST_ONLY_PASSWORDS.compatibleUser)
 
     await pool.query("update users set role = 'upstream_china' where username = 'jessie'")
     await jessie.get('/api/products').expect(200)

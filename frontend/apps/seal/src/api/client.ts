@@ -101,10 +101,21 @@ export function fetchBootstrap(signal?: AbortSignal) {
 }
 
 export async function revokePassAuthSession(): Promise<void> {
-  await fetch(`${TRADA_API_BASE_PATHS.passauth}/auth/logout`, {
+  const response = await fetch(`${TRADA_API_BASE_PATHS.passauth}/auth/logout`, {
     method: 'POST',
     credentials: 'include',
-  }).catch(() => undefined)
+  })
+
+  if (!response.ok) {
+    let message = 'PassAuth 退出失败'
+    try {
+      const body = (await response.json()) as { message?: string }
+      message = body.message ?? message
+    } catch {
+      // Keep fallback message.
+    }
+    throw createRequestError(message, response.status)
+  }
 }
 
 export async function refreshPassAuthSession(signal?: AbortSignal): Promise<void> {

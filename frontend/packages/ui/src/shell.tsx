@@ -1,10 +1,61 @@
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { ArrowLeftRight, ChevronDown, ChevronLeft, ChevronRight, LogOut, Menu, X } from 'lucide-react'
 import type { TradaAppSwitchOption } from './appSwitch'
 import { TRADA_THEME_OPTIONS, type ThemeMode } from './theme'
 import { Button, IconButton } from './controls'
 
 export type AppSwitchMenuOption = TradaAppSwitchOption & { current: boolean }
+
+const MOBILE_NAVIGATION_FOCUSABLE_SELECTOR = 'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])'
+
+export function useMobileNavigationDisclosure({
+  open,
+  onClose,
+}: {
+  open: boolean
+  onClose: () => void
+}) {
+  const headerRef = useRef<HTMLElement>(null)
+  const menuRef = useRef<HTMLElement>(null)
+  const onCloseRef = useRef(onClose)
+  const wasOpenRef = useRef(false)
+  onCloseRef.current = onClose
+
+  useEffect(() => {
+    if (!open) {
+      if (wasOpenRef.current) {
+        headerRef.current?.querySelector<HTMLElement>('.mobile-menu-toggle')?.focus()
+      }
+      wasOpenRef.current = false
+      return undefined
+    }
+
+    wasOpenRef.current = true
+    menuRef.current?.querySelector<HTMLElement>(MOBILE_NAVIGATION_FOCUSABLE_SELECTOR)?.focus()
+
+    function handlePointerDown(event: PointerEvent) {
+      const target = event.target
+      if (target instanceof Node && !headerRef.current?.contains(target)) {
+        onCloseRef.current()
+      }
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      event.preventDefault()
+      onCloseRef.current()
+    }
+
+    document.addEventListener('pointerdown', handlePointerDown)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [open])
+
+  return { headerRef, menuRef }
+}
 
 /** 侧栏折叠按钮：所有桌面软件共用同一套 chevron 图标、class 和可访问标签。 */
 export function SidebarCollapseButton({
@@ -47,8 +98,12 @@ export function AppSwitchMenu({
   collapsed?: boolean
   label?: string
 }) {
+  if (collapsed) {
+    return null
+  }
+
   return (
-    <details aria-hidden={collapsed ? 'true' : undefined} className="sidebar-app-switch">
+    <details className="sidebar-app-switch">
       <summary className="sidebar-app-switch__summary">
         <span aria-hidden="true" className="sidebar-app-switch__icon">
           <ArrowLeftRight size={15} />
@@ -88,7 +143,7 @@ export interface AppShellMobileConfig {
   subtitle?: ReactNode
   /** Mobile brand title. Falls back to brand.title. */
   title?: ReactNode
-  /** Mobile menu toggle light variant. Defaults to IconButton's default when omitted. */
+  /** Mobile menu toggle light variant. Defaults to false for the shared dark toggle background. */
   light?: boolean
   navLabel?: string
   openLabel?: string
@@ -152,9 +207,13 @@ export function AppShell({
 }) {
   const mobileTitle = mobile.title ?? brand.title
   const mobileSubtitle = mobile.subtitle ?? brand.subtitle
+  const { headerRef: mobileHeaderRef, menuRef: mobileMenuRef } = useMobileNavigationDisclosure({
+    open: mobile.menuOpen,
+    onClose: mobile.onToggleMenu,
+  })
   return (
     <div className={collapsed ? `app-shell ${collapsedModifier}` : 'app-shell'}>
-      <header className="mobile-header">
+      <header className="mobile-header" ref={mobileHeaderRef}>
         <div className="mobile-header__brand">
           <strong>{mobileTitle}</strong>
           {mobileSubtitle != null ? <span>{mobileSubtitle}</span> : null}
@@ -164,11 +223,11 @@ export function AppShell({
           className="mobile-menu-toggle"
           icon={mobile.menuOpen ? <X aria-hidden="true" size={18} /> : <Menu aria-hidden="true" size={18} />}
           label={mobile.menuOpen ? mobile.closeLabel ?? '关闭手机菜单' : mobile.openLabel ?? '打开手机菜单'}
-          light={mobile.light}
+          light={mobile.light ?? false}
           onClick={mobile.onToggleMenu}
         />
         {mobile.menuOpen ? (
-          <nav aria-label={mobile.navLabel ?? '手机导航'} className="mobile-menu" role="menu">
+          <nav aria-label={mobile.navLabel ?? '手机导航'} className="mobile-menu" ref={mobileMenuRef}>
             {mobile.menu}
           </nav>
         ) : null}

@@ -1,8 +1,29 @@
 // @vitest-environment node
+import { readdir, readFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { createTestPool } from '../fixtures/testDb'
+import {
+  TEST_ONLY_ADMIN_PASSWORD,
+  TEST_ONLY_COMPATIBLE_USER_PASSWORD,
+} from '../fixtures/testCredentials'
 import { seedDatabase } from '../../server/db/seed'
 import { hashPassword, verifyPassword } from '../../server/modules/auth/password'
+
+async function listTypeScriptFiles(directoryUrl: URL): Promise<string[]> {
+  const directory = fileURLToPath(directoryUrl)
+  const entries = await readdir(directory, { withFileTypes: true })
+  const files: string[] = []
+  for (const entry of entries) {
+    const child = new URL(`${entry.name}${entry.isDirectory() ? '/' : ''}`, directoryUrl)
+    if (entry.isDirectory()) {
+      files.push(...await listTypeScriptFiles(child))
+    } else if (entry.isFile() && entry.name.endsWith('.ts')) {
+      files.push(fileURLToPath(child))
+    }
+  }
+  return files
+}
 
 describe('seed data', () => {
   it('creates warehouse-first master data, split templates and admin user without DC tables', async () => {
@@ -170,6 +191,30 @@ describe('seed data', () => {
     expect(Number(preserved.rows[0].value_json)).toBe(15)
   })
 
+  it('preserves user-created retired parameter keys on later seed runs', async () => {
+    const pool = await createTestPool()
+    await pool.query(
+      `insert into parameters (key, value_json, label, category)
+       values ('planning_horizon_days', '93', '用户保留的旧参数', 'custom')`,
+    )
+
+    await seedDatabase(pool)
+
+    const retained = await pool.query(
+      `select key, value_json, label, category
+       from parameters
+       where key = 'planning_horizon_days'`,
+    )
+    expect(retained.rows).toEqual([
+      {
+        key: 'planning_horizon_days',
+        value_json: 93,
+        label: '用户保留的旧参数',
+        category: 'custom',
+      },
+    ])
+  })
+
   it('does not recreate deleted seeded bindings or split templates when seed runs again', async () => {
     const pool = await createTestPool()
 
@@ -198,10 +243,10 @@ describe('seed data', () => {
     ])
 
     expect(await verifyPassword(changedPassword, result.rows[0].password_hash)).toBe(true)
-    expect(await verifyPassword('hwscjunyu123321@#', result.rows[0].password_hash)).toBe(false)
+    expect(await verifyPassword(TEST_ONLY_COMPATIBLE_USER_PASSWORD, result.rows[0].password_hash)).toBe(false)
   })
 
-  it('seeds and aligns the requested Stoka account roles once', async () => {
+  it('seeds the requested Stoka account roles and preserves later edits', async () => {
     const pool = await createTestPool()
 
     const users = await pool.query<{ username: string; role: string }>(
@@ -229,10 +274,81 @@ describe('seed data', () => {
     expect(johnson.rows[0].role).toBe('planner')
   })
 
-  it('skips predictable compatible account creation in production without explicit passwords', async () => {
+  it('preserves an existing managed user when the historical alignment marker is missing', async () => {
+    const pool = await createTestPool(false)
+    const passwordHash = await hashPassword('TestOnly-Existing-Managed-User')
+    await pool.query(
+      `insert into users (id, username, display_name, role, password_hash, status)
+       values ('USER-EXISTING-JOHNSON', 'johnson', '用户维护显示名', 'planner', $1, 'active')`,
+      [passwordHash],
+    )
+
+    await seedDatabase(pool, { compatibleUserPasswords: {}, platformAuthMode: 'required' })
+
+    const user = await pool.query(
+      `select display_name, role, password_hash
+       from users
+       where username = 'johnson'`,
+    )
+    expect(user.rows[0]).toEqual({
+      display_name: '用户维护显示名',
+      role: 'planner',
+      password_hash: passwordHash,
+    })
+  })
+
+  it('does not create compatible users without explicit passwords outside the test fixture', async () => {
     const pool = await createTestPool(false)
 
-    await seedDatabase(pool, { adminPassword: 'ProdAdmin123!', nodeEnv: 'production' })
+    await seedDatabase(pool, { compatibleUserPasswords: {}, platformAuthMode: 'required' })
+
+    const users = await pool.query('select username from users order by username')
+    expect(users.rows).toEqual([])
+  })
+
+  it('fails closed in bridge mode when the initial admin password is not explicit', async () => {
+    const pool = await createTestPool(false)
+
+    await expect(seedDatabase(pool, {
+      adminPassword: '',
+      compatibleUserPasswords: {},
+      platformAuthMode: 'bridge',
+    }))
+      .rejects.toThrow('INITIAL_ADMIN_PASSWORD is required for first bridge-mode seed')
+
+    const users = await pool.query('select username from users order by username')
+    expect(users.rows).toEqual([])
+  })
+
+  it('keeps legacy predictable password patterns out of Stoka server and test sources', async () => {
+    const files = [
+      ...await listTypeScriptFiles(new URL('../../server/', import.meta.url)),
+      ...await listTypeScriptFiles(new URL('../', import.meta.url)),
+    ]
+    const managedPattern = new RegExp(
+      `${['h', 'w', 's', 'c'].join('')}[a-z0-9_-]+${['123', '321'].join('')}`,
+      'i',
+    )
+    const adminPattern = new RegExp(['Admin', '123', '!'].join(''), 'i')
+    const violations: string[] = []
+    for (const file of files) {
+      const source = await readFile(file, 'utf8')
+      if (managedPattern.test(source) || adminPattern.test(source)) {
+        violations.push(file)
+      }
+    }
+
+    expect(violations).toEqual([])
+  })
+
+  it('skips compatible account creation without explicit passwords', async () => {
+    const pool = await createTestPool(false)
+
+    await seedDatabase(pool, {
+      adminPassword: TEST_ONLY_ADMIN_PASSWORD,
+      compatibleUserPasswords: {},
+      platformAuthMode: 'bridge',
+    })
 
     const compatibleUsers = await pool.query(
       "select username from users where username in ('junyu', 'AAstar', 'KPNSG', 'jessie', 'lizizhao', 'liangpan', 'johnson', 'wenjing') order by username",
@@ -240,14 +356,13 @@ describe('seed data', () => {
     const admin = await pool.query<{ password_hash: string }>("select password_hash from users where username = 'admin'")
 
     expect(compatibleUsers.rows).toEqual([])
-    expect(await verifyPassword('ProdAdmin123!', admin.rows[0].password_hash)).toBe(true)
+    expect(await verifyPassword(TEST_ONLY_ADMIN_PASSWORD, admin.rows[0].password_hash)).toBe(true)
   })
 
   it('does not seed the legacy local admin when PassAuth is required', async () => {
     const pool = await createTestPool(false)
     const options = {
-      adminPassword: 'ProdAdmin123!',
-      nodeEnv: 'production',
+      compatibleUserPasswords: {},
       platformAuthMode: 'required',
     } as const
 
@@ -262,13 +377,13 @@ describe('seed data', () => {
     const pool = await createTestPool(false)
 
     await seedDatabase(pool, {
-      adminPassword: 'ProdAdmin123!',
+      adminPassword: TEST_ONLY_ADMIN_PASSWORD,
       compatibleUserPasswords: {
-        junyu: 'ConfiguredJunyu123!',
-        jessie: 'ConfiguredJessie123!',
-        wenjing: 'ConfiguredWenjing123!',
+        junyu: TEST_ONLY_COMPATIBLE_USER_PASSWORD,
+        jessie: TEST_ONLY_COMPATIBLE_USER_PASSWORD,
+        wenjing: TEST_ONLY_COMPATIBLE_USER_PASSWORD,
       },
-      nodeEnv: 'production',
+      platformAuthMode: 'bridge',
     })
 
     const compatibleUsers = await pool.query<{ username: string; password_hash: string }>(
@@ -277,9 +392,8 @@ describe('seed data', () => {
     const passwords = Object.fromEntries(compatibleUsers.rows.map((row) => [row.username, row.password_hash]))
 
     expect(compatibleUsers.rows.map((row) => row.username)).toEqual(['jessie', 'junyu', 'wenjing'])
-    expect(await verifyPassword('ConfiguredJunyu123!', passwords.junyu)).toBe(true)
-    expect(await verifyPassword('ConfiguredJessie123!', passwords.jessie)).toBe(true)
-    expect(await verifyPassword('ConfiguredWenjing123!', passwords.wenjing)).toBe(true)
-    expect(await verifyPassword('hwscjunyu123321@#', passwords.junyu)).toBe(false)
+    expect(await verifyPassword(TEST_ONLY_COMPATIBLE_USER_PASSWORD, passwords.junyu)).toBe(true)
+    expect(await verifyPassword(TEST_ONLY_COMPATIBLE_USER_PASSWORD, passwords.jessie)).toBe(true)
+    expect(await verifyPassword(TEST_ONLY_COMPATIBLE_USER_PASSWORD, passwords.wenjing)).toBe(true)
   })
 })

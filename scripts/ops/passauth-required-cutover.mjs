@@ -1,19 +1,52 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createHash, randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { pathToFileURL } from 'node:url'
 
 import { createRequiredCutoverPlan } from '../../backend/apps/platform/dist-server/server/migration/requiredCutover.js'
+import {
+  assertDistinctStableRegularFiles,
+  pathEntryExistsNoFollow,
+  readPrivateRegularFileStable,
+  securePrivateDirectory,
+  securePrivateRegularFile,
+  verifyStokaPostgresPlainDumpFile,
+  withStablePrivateRegularFile,
+  writePrivateFileAtomic,
+} from './backup-integrity.mjs'
 
 const CONFIRMATION_TEXT = '确认迁移'
 const CHECKPOINT_FILE = 'passauth-required-cutover-checkpoints.json'
+const CHECKPOINT_SCHEMA_VERSION = 2
+const BACKUP_MANIFEST_FILE = 'backup-manifest.json'
+const BACKUP_MANIFEST_SCHEMA_VERSION = 2
+const BACKUP_ARTIFACT_SPECS = {
+  passauth: {
+    databaseIdentity: 'passauth',
+    filename: 'passauth.sqlite',
+    requiredTable: 'shared_accounts',
+    source: 'passauth-sqlite',
+  },
+  formdesk: {
+    databaseIdentity: 'formdesk',
+    filename: 'formdesk.sqlite',
+    requiredTable: 'users',
+    source: 'formdesk-sqlite',
+  },
+  stoka: {
+    databaseIdentity: 'stoka',
+    filename: 'stoka.sql',
+    source: 'stoka-postgres',
+  },
+}
 
 function usage() {
   console.error(`Usage:
   node scripts/ops/passauth-required-cutover.mjs dry-run
+  node scripts/ops/passauth-required-cutover.mjs manifest --backup-dir <backup-dir>
   node scripts/ops/passauth-required-cutover.mjs apply --confirmation 确认迁移 --backup-dir <backup-dir>
 
 Environment:
@@ -50,7 +83,7 @@ function parseArgs(argv) {
     options[key.slice(2)] = value
   }
 
-  if (mode !== 'dry-run' && mode !== 'apply') {
+  if (!['dry-run', 'manifest', 'apply'].includes(mode)) {
     usage()
     process.exit(2)
   }
@@ -94,7 +127,7 @@ function readStokaUsers(composeDir) {
   const sql = `
 select coalesce(json_agg(row_to_json(source_rows)), '[]'::json)
 from (
-  select id, username, password_hash as "passwordHash", status
+  select id, username, password_hash as "passwordHash", status, auth_user_id as "authUserId"
   from users
   order by username
 ) source_rows;
@@ -119,28 +152,264 @@ function summarizePlan(plan) {
   }
 }
 
-function assertBackupInputs(options) {
-  const backupDir = options['backup-dir']?.trim()
+function sha256Buffer(buffer) {
+  return createHash('sha256').update(buffer).digest('hex')
+}
 
-  if (!backupDir || !existsSync(backupDir)) {
-    throw new Error('--backup-dir must point to an existing backup directory')
+function canonicalJson(value) {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') {
+    return JSON.stringify(value)
   }
 
-  const requiredFiles = ['formdesk.sqlite', 'stoka.sql', 'passauth.sqlite']
-  const missing = requiredFiles.filter((file) => !existsSync(`${backupDir}/${file}`))
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) {
+      throw new Error('Cannot digest non-finite JSON numbers')
+    }
+    return JSON.stringify(value)
+  }
 
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => canonicalJson(item)).join(',')}]`
+  }
+
+  if (value && typeof value === 'object') {
+    return `{${Object.keys(value)
+      .sort((left, right) => left.localeCompare(right))
+      .map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`)
+      .join(',')}}`
+  }
+
+  throw new Error('Cannot digest a non-JSON cutover value')
+}
+
+function digestJson(context, value) {
+  return sha256Buffer(Buffer.from(`${context}\0${canonicalJson(value)}`, 'utf8'))
+}
+
+function verifySqliteBackup(filePath, label, databaseIdentity, requiredTable) {
+  return withStablePrivateRegularFile(filePath, ({ descriptor, identity }) => {
+    const contents = readFileSync(descriptor)
+    const sizeBytes = Number(identity.size)
+    if (sizeBytes <= 0 || contents.length !== sizeBytes) {
+      throw new Error(`${label} backup is empty or invalid`)
+    }
+
+    let db
+    let quickCheck
+    try {
+      db = new DatabaseSync(filePath, { readOnly: true })
+      const result = db.prepare('pragma quick_check').get()
+      quickCheck = String(Object.values(result ?? {})[0] ?? '')
+      const identityTable = db
+        .prepare("select name from sqlite_master where type = 'table' and name = ?")
+        .get(requiredTable)
+      if (identityTable?.name !== requiredTable) {
+        throw new Error(`expected ${databaseIdentity} schema table ${requiredTable}`)
+      }
+    } catch (error) {
+      throw new Error(`${label} backup is invalid: ${error instanceof Error ? error.message : String(error)}`)
+    } finally {
+      db?.close()
+    }
+
+    if (quickCheck !== 'ok') {
+      throw new Error(`${label} backup failed SQLite quick_check: ${quickCheck || 'unknown'}`)
+    }
+
+    return {
+      databaseIdentity,
+      format: 'sqlite3',
+      path: filePath,
+      schemaIdentity: requiredTable,
+      sizeBytes,
+      sha256: sha256Buffer(contents),
+      quickCheck,
+    }
+  }, { label: `${label} backup` })
+}
+
+function verifyStokaBackup(filePath) {
+  return verifyStokaPostgresPlainDumpFile(filePath)
+}
+
+function normalizeBackupDir(backupDirInput, { secureFiles = true } = {}) {
+  const backupDir = backupDirInput?.trim()
+  if (!backupDir || !pathEntryExistsNoFollow(backupDir)) {
+    throw new Error('--backup-dir must point to an existing backup directory')
+  }
+  securePrivateDirectory(backupDir, { label: 'Backup directory' })
+  if (secureFiles) {
+    for (const filename of [
+      ...Object.values(BACKUP_ARTIFACT_SPECS).map((spec) => spec.filename),
+      BACKUP_MANIFEST_FILE,
+      CHECKPOINT_FILE,
+    ]) {
+      const filePath = path.join(backupDir, filename)
+      if (pathEntryExistsNoFollow(filePath)) {
+        securePrivateRegularFile(filePath, { label: `Backup file ${filename}` })
+      }
+    }
+  }
+  return backupDir
+}
+
+function inspectCutoverBackups(backupDir) {
+  const paths = Object.fromEntries(
+    Object.entries(BACKUP_ARTIFACT_SPECS).map(([key, spec]) => [key, path.join(backupDir, spec.filename)]),
+  )
+  const missing = Object.values(paths)
+    .filter((file) => !pathEntryExistsNoFollow(file))
+    .map((file) => path.basename(file))
   if (missing.length > 0) {
     throw new Error(`Backup directory is missing: ${missing.join(', ')}`)
   }
+
+  return {
+    passauth: verifySqliteBackup(
+      paths.passauth,
+      BACKUP_ARTIFACT_SPECS.passauth.filename,
+      BACKUP_ARTIFACT_SPECS.passauth.databaseIdentity,
+      BACKUP_ARTIFACT_SPECS.passauth.requiredTable,
+    ),
+    formdesk: verifySqliteBackup(
+      paths.formdesk,
+      BACKUP_ARTIFACT_SPECS.formdesk.filename,
+      BACKUP_ARTIFACT_SPECS.formdesk.databaseIdentity,
+      BACKUP_ARTIFACT_SPECS.formdesk.requiredTable,
+    ),
+    stoka: verifyStokaBackup(paths.stoka),
+  }
+}
+
+export function createCutoverBackupManifest(backupDirInput) {
+  const backupDir = normalizeBackupDir(backupDirInput)
+  const verification = inspectCutoverBackups(backupDir)
+  const manifest = {
+    schemaVersion: BACKUP_MANIFEST_SCHEMA_VERSION,
+    artifacts: Object.fromEntries(
+      Object.entries(BACKUP_ARTIFACT_SPECS).map(([key, spec]) => [
+        key,
+        {
+          databaseIdentity: spec.databaseIdentity,
+          filename: spec.filename,
+          format: verification[key].format,
+          sha256: verification[key].sha256,
+          schemaIdentity: verification[key].schemaIdentity,
+          sizeBytes: verification[key].sizeBytes,
+          source: spec.source,
+          ...(key === 'stoka'
+            ? {
+                copyBlockCount: verification[key].copyBlockCount,
+                criticalTables: verification[key].criticalTables,
+                dumpedFromVersion: verification[key].dumpedFromVersion,
+                pgDumpVersion: verification[key].pgDumpVersion,
+              }
+            : {}),
+        },
+      ]),
+    ),
+  }
+
+  writePrivateFileAtomic(
+    path.join(backupDir, BACKUP_MANIFEST_FILE),
+    `${JSON.stringify(manifest, null, 2)}\n`,
+    { overwrite: true },
+  )
+  return manifest
+}
+
+function readBackupManifest(manifestPath) {
+  try {
+    return JSON.parse(readPrivateRegularFileStable(
+      manifestPath,
+      { label: 'Backup manifest' },
+    ).toString('utf8'))
+  } catch (error) {
+    throw new Error(`Backup manifest is invalid: ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
+function assertManifestMatchesVerification(manifest, verification) {
+  if (manifest?.schemaVersion !== BACKUP_MANIFEST_SCHEMA_VERSION) {
+    throw new Error(`Backup manifest schemaVersion must be ${BACKUP_MANIFEST_SCHEMA_VERSION}`)
+  }
+
+  for (const [key, spec] of Object.entries(BACKUP_ARTIFACT_SPECS)) {
+    const entry = manifest?.artifacts?.[key]
+    if (!entry || typeof entry !== 'object') {
+      throw new Error(`Backup manifest is missing the ${key} artifact entry`)
+    }
+    if (entry.filename !== spec.filename) {
+      throw new Error(`Backup manifest filename mismatch for ${key}`)
+    }
+    if (entry.source !== spec.source || entry.databaseIdentity !== spec.databaseIdentity) {
+      throw new Error(`Backup manifest database identity mismatch for ${key}`)
+    }
+    if (entry.format !== verification[key].format || entry.schemaIdentity !== verification[key].schemaIdentity) {
+      throw new Error(`Backup manifest format or schema identity mismatch for ${key}`)
+    }
+    if (entry.sizeBytes !== verification[key].sizeBytes) {
+      throw new Error(`Backup manifest size mismatch for ${key}`)
+    }
+    if (entry.sha256 !== verification[key].sha256) {
+      throw new Error(`Backup manifest SHA-256 mismatch for ${key}`)
+    }
+    if (key === 'stoka') {
+      if (
+        entry.dumpedFromVersion !== verification[key].dumpedFromVersion
+        || entry.pgDumpVersion !== verification[key].pgDumpVersion
+        || entry.copyBlockCount !== verification[key].copyBlockCount
+        || JSON.stringify(entry.criticalTables) !== JSON.stringify(verification[key].criticalTables)
+      ) {
+        throw new Error('Backup manifest Stoka schema metadata mismatch')
+      }
+    }
+  }
+}
+
+export function validateCutoverBackups(backupDirInput) {
+  const backupDir = normalizeBackupDir(backupDirInput)
+
+  const manifestPath = path.join(backupDir, BACKUP_MANIFEST_FILE)
+  if (!pathEntryExistsNoFollow(manifestPath)) {
+    throw new Error(`Backup directory is missing ${BACKUP_MANIFEST_FILE}`)
+  }
+  const manifest = readBackupManifest(manifestPath)
+  const verification = inspectCutoverBackups(backupDir)
+  assertManifestMatchesVerification(manifest, verification)
+  return verification
+}
+
+function readValidatedBackupManifest(backupDirInput) {
+  const backupDir = normalizeBackupDir(backupDirInput)
+  const manifestPath = path.join(backupDir, BACKUP_MANIFEST_FILE)
+
+  if (!pathEntryExistsNoFollow(manifestPath)) {
+    throw new Error(`Backup directory is missing ${BACKUP_MANIFEST_FILE}`)
+  }
+
+  const manifest = readBackupManifest(manifestPath)
+  const verification = inspectCutoverBackups(backupDir)
+  assertManifestMatchesVerification(manifest, verification)
+  return manifest
 }
 
 function cutoverCheckpointPath(backupDir) {
   return path.join(backupDir, CHECKPOINT_FILE)
 }
 
-function emptyCheckpoint() {
+function checkpointIdentity(plan, backupManifest) {
   return {
-    schemaVersion: 1,
+    planDigest: digestJson('trada-passauth-required-cutover-plan-v1', plan),
+    backupManifestSchemaVersion: backupManifest.schemaVersion,
+    backupManifestDigest: digestJson('trada-passauth-required-cutover-backup-manifest-v1', backupManifest),
+  }
+}
+
+function emptyCheckpoint(identity) {
+  return {
+    schemaVersion: CHECKPOINT_SCHEMA_VERSION,
+    ...identity,
     phases: {
       platform: false,
       formdesk: false,
@@ -149,27 +418,88 @@ function emptyCheckpoint() {
   }
 }
 
-function readCutoverCheckpoint(backupDir) {
-  const checkpointPath = cutoverCheckpointPath(backupDir)
-
-  if (!existsSync(checkpointPath)) {
-    return emptyCheckpoint()
+function assertExactObjectKeys(value, expectedKeys, label) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error(`${label} must be an object`)
   }
 
-  const parsed = JSON.parse(readFileSync(checkpointPath, 'utf8'))
-  return {
-    schemaVersion: 1,
-    phases: {
-      platform: parsed?.phases?.platform === true,
-      formdesk: parsed?.phases?.formdesk === true,
-      stoka: parsed?.phases?.stoka === true,
-    },
+  const actualKeys = Object.keys(value).sort()
+  const sortedExpectedKeys = [...expectedKeys].sort()
+  if (JSON.stringify(actualKeys) !== JSON.stringify(sortedExpectedKeys)) {
+    throw new Error(`${label} has an incompatible shape`)
   }
 }
 
-function writeCutoverCheckpoint(backupDir, checkpoint) {
-  mkdirSync(backupDir, { recursive: true })
-  writeFileSync(cutoverCheckpointPath(backupDir), `${JSON.stringify(checkpoint, null, 2)}\n`)
+function readCutoverCheckpoint(backupDir, identity) {
+  const checkpointPath = cutoverCheckpointPath(backupDir)
+
+  if (!pathEntryExistsNoFollow(checkpointPath)) {
+    return emptyCheckpoint(identity)
+  }
+
+  let parsed
+  try {
+    parsed = JSON.parse(readPrivateRegularFileStable(
+      checkpointPath,
+      { label: 'Cutover checkpoint' },
+    ).toString('utf8'))
+  } catch (error) {
+    throw new Error(`Cutover checkpoint is invalid: ${error instanceof Error ? error.message : String(error)}`)
+  }
+
+  if (parsed?.schemaVersion !== CHECKPOINT_SCHEMA_VERSION) {
+    throw new Error(
+      `Cutover checkpoint is legacy or incompatible; schemaVersion must be ${CHECKPOINT_SCHEMA_VERSION}`,
+    )
+  }
+
+  assertExactObjectKeys(
+    parsed,
+    ['schemaVersion', 'planDigest', 'backupManifestSchemaVersion', 'backupManifestDigest', 'phases'],
+    'Cutover checkpoint',
+  )
+  assertExactObjectKeys(parsed.phases, ['platform', 'formdesk', 'stoka'], 'Cutover checkpoint phases')
+
+  const digestPattern = /^[a-f0-9]{64}$/
+  if (!digestPattern.test(parsed.planDigest) || !digestPattern.test(parsed.backupManifestDigest)) {
+    throw new Error('Cutover checkpoint digests are invalid')
+  }
+  if (
+    typeof parsed.phases.platform !== 'boolean'
+    || typeof parsed.phases.formdesk !== 'boolean'
+    || typeof parsed.phases.stoka !== 'boolean'
+  ) {
+    throw new Error('Cutover checkpoint phase values must be booleans')
+  }
+  if (parsed.phases.formdesk && !parsed.phases.platform) {
+    throw new Error('Cutover checkpoint phases are incompatible: FormDesk requires Platform')
+  }
+  if (parsed.phases.stoka && (!parsed.phases.platform || !parsed.phases.formdesk)) {
+    throw new Error('Cutover checkpoint phases are incompatible: Stoka requires Platform and FormDesk')
+  }
+  if (parsed.planDigest !== identity.planDigest) {
+    throw new Error('Cutover checkpoint does not match the validated cutover plan')
+  }
+  if (
+    parsed.backupManifestSchemaVersion !== identity.backupManifestSchemaVersion
+    || parsed.backupManifestDigest !== identity.backupManifestDigest
+  ) {
+    throw new Error('Cutover checkpoint does not match the validated backup manifest')
+  }
+
+  return parsed
+}
+
+export function writeCutoverCheckpointAtomic(
+  backupDir,
+  checkpoint,
+  { renameSyncFn, fsyncDirectoryFn } = {},
+) {
+  return writePrivateFileAtomic(
+    cutoverCheckpointPath(backupDir),
+    `${JSON.stringify(checkpoint, null, 2)}\n`,
+    { overwrite: true, renameSyncFn, fsyncDirectoryFn },
+  )
 }
 
 function markCutoverPhase(backupDir, checkpoint, phase) {
@@ -180,7 +510,7 @@ function markCutoverPhase(backupDir, checkpoint, phase) {
       [phase]: true,
     },
   }
-  writeCutoverCheckpoint(backupDir, next)
+  writeCutoverCheckpointAtomic(backupDir, next)
   return next
 }
 
@@ -217,41 +547,177 @@ function assertLinkedProfilesExist(plan, formdeskUsers, stokaUsers) {
       if (!user || user.username !== link.username) {
         throw new Error(`Stoka profile missing before cutover apply: ${link.username}`)
       }
+      if (user.status != null && user.status !== 'active') {
+        throw new Error(`Stoka profile is not active before cutover apply: ${link.username}`)
+      }
     }
   }
 }
 
-function readPlatformAccountIds(plan, platformSqlitePath) {
-  const usernames = [
-    ...new Set([
-      ...plan.accountsToUpsert.map((account) => account.username),
-      ...plan.moduleGrants.map((grant) => grant.username),
-      ...plan.profileLinks.map((link) => link.username),
-    ]),
-  ]
+function assertActivePlatformAdmin(db, message) {
+  const activeAdmins = db
+    .prepare("select count(*) as count from shared_accounts where status = 'active' and is_platform_admin = 1")
+    .get().count
+
+  if (Number(activeAdmins) < 1) {
+    throw new Error(message)
+  }
+}
+
+function assertPlatformPhasePostconditions(plan, platformSqlitePath) {
   const db = new DatabaseSync(platformSqlitePath, { readOnly: true })
   const usernameToAccountId = new Map()
 
   try {
-    for (const username of usernames) {
-      const row = db.prepare('select id from shared_accounts where username = ?').get(username)
-      if (row?.id) {
-        usernameToAccountId.set(username, row.id)
+    for (const account of plan.accountsToUpsert) {
+      const row = db.prepare(
+        `select id,
+                password_hash as passwordHash,
+                status,
+                is_platform_admin as isPlatformAdmin
+         from shared_accounts
+         where username = ?`,
+      ).get(account.username)
+
+      if (!row?.id) {
+        throw new Error(`Platform checkpoint drift: intended account is missing for ${account.username}`)
+      }
+      if (row.passwordHash !== account.passwordHash) {
+        throw new Error(`Platform checkpoint drift: password hash changed for ${account.username}`)
+      }
+      if (row.status !== account.status) {
+        throw new Error(`Platform checkpoint drift: status changed for ${account.username}`)
+      }
+      if (Number(row.isPlatformAdmin) !== (account.isPlatformAdmin ? 1 : 0)) {
+        throw new Error(`Platform checkpoint drift: administrator flag changed for ${account.username}`)
+      }
+
+      usernameToAccountId.set(account.username, row.id)
+    }
+
+    for (const username of plan.platformAccountsToDisable) {
+      const row = db.prepare(
+        `select id, status, is_platform_admin as isPlatformAdmin
+         from shared_accounts
+         where username = ?`,
+      ).get(username)
+
+      if (!row?.id) {
+        throw new Error(`Platform checkpoint drift: disabled account is missing for ${username}`)
+      }
+      if (row.status !== 'disabled' || Number(row.isPlatformAdmin) !== 0) {
+        throw new Error(`Platform checkpoint drift: disabled account state changed for ${username}`)
+      }
+
+      const unrevokedSessions = db
+        .prepare('select count(*) as count from shared_sessions where account_id = ? and revoked_at is null')
+        .get(row.id).count
+      if (Number(unrevokedSessions) !== 0) {
+        throw new Error(`Platform checkpoint drift: disabled account has unrevoked sessions for ${username}`)
+      }
+    }
+
+    for (const grant of plan.moduleGrants) {
+      const accountId = usernameToAccountId.get(grant.username)
+      if (!accountId) {
+        throw new Error(`Platform checkpoint drift: grant account is missing for ${grant.username}`)
+      }
+
+      const row = db.prepare(
+        'select enabled from module_grants where account_id = ? and module_key = ?',
+      ).get(accountId, grant.moduleKey)
+      if (!row || Number(row.enabled) !== (grant.enabled ? 1 : 0)) {
+        throw new Error(
+          `Platform checkpoint drift: ${grant.moduleKey} grant changed for ${grant.username}`,
+        )
+      }
+    }
+
+    assertActivePlatformAdmin(
+      db,
+      'Platform checkpoint drift: PassAuth has no active platform admin',
+    )
+  } finally {
+    db.close()
+  }
+
+  return usernameToAccountId
+}
+
+function assertFormDeskPhasePostconditions(plan, usernameToAccountId, formdeskSqlitePath) {
+  const db = new DatabaseSync(formdeskSqlitePath, { readOnly: true })
+  const links = plan.profileLinks.filter((link) => link.module === 'formdesk')
+  const expectedProfileIdsByAccountId = new Map()
+
+  try {
+    for (const link of links) {
+      const accountId = usernameToAccountId.get(link.username)
+      if (!accountId) {
+        throw new Error(`FormDesk checkpoint drift: Platform account is missing for ${link.username}`)
+      }
+
+      const row = db.prepare(
+        'select id, username, auth_user_id as authUserId from users where id = ?',
+      ).get(link.profileId)
+      if (row?.username !== link.username || row?.authUserId !== accountId) {
+        throw new Error(`FormDesk checkpoint drift: profile link changed for ${link.username}`)
+      }
+
+      const expectedIds = expectedProfileIdsByAccountId.get(accountId) ?? []
+      expectedIds.push(link.profileId)
+      expectedProfileIdsByAccountId.set(accountId, expectedIds)
+    }
+
+    for (const [accountId, expectedIds] of expectedProfileIdsByAccountId) {
+      const actualIds = db
+        .prepare('select id from users where auth_user_id = ? order by id')
+        .all(accountId)
+        .map((row) => row.id)
+      const sortedExpectedIds = [...expectedIds].sort((left, right) => left.localeCompare(right))
+      if (JSON.stringify(actualIds) !== JSON.stringify(sortedExpectedIds)) {
+        throw new Error('FormDesk checkpoint drift: an auth account is linked to unexpected profiles')
       }
     }
   } finally {
     db.close()
   }
+}
 
-  const missing = plan.accountsToUpsert
-    .map((account) => account.username)
-    .filter((username) => !usernameToAccountId.has(username))
+function assertStokaPhasePostconditions(plan, usernameToAccountId, stokaUsers) {
+  const usersById = new Map(stokaUsers.map((user) => [user.id, user]))
+  const links = plan.profileLinks.filter((link) => link.module === 'stoka')
+  const expectedProfileIdsByAccountId = new Map()
 
-  if (missing.length > 0) {
-    throw new Error(`Checkpoint says Platform applied, but accounts are missing: ${missing.join(', ')}`)
+  for (const link of links) {
+    const accountId = usernameToAccountId.get(link.username)
+    if (!accountId) {
+      throw new Error(`Stoka checkpoint drift: Platform account is missing for ${link.username}`)
+    }
+
+    const user = usersById.get(link.profileId)
+    if (
+      user?.username !== link.username
+      || user?.status !== 'active'
+      || user?.authUserId !== accountId
+    ) {
+      throw new Error(`Stoka checkpoint drift: profile link or status changed for ${link.username}`)
+    }
+
+    const expectedIds = expectedProfileIdsByAccountId.get(accountId) ?? []
+    expectedIds.push(link.profileId)
+    expectedProfileIdsByAccountId.set(accountId, expectedIds)
   }
 
-  return usernameToAccountId
+  for (const [accountId, expectedIds] of expectedProfileIdsByAccountId) {
+    const actualIds = stokaUsers
+      .filter((user) => user.authUserId === accountId)
+      .map((user) => user.id)
+      .sort((left, right) => left.localeCompare(right))
+    const sortedExpectedIds = [...expectedIds].sort((left, right) => left.localeCompare(right))
+    if (JSON.stringify(actualIds) !== JSON.stringify(sortedExpectedIds)) {
+      throw new Error('Stoka checkpoint drift: an auth account is linked to unexpected profiles')
+    }
+  }
 }
 
 function applyPlatform(plan, platformSqlitePath) {
@@ -328,13 +794,7 @@ function applyPlatform(plan, platformSqlitePath) {
       ).run(accountId, grant.moduleKey, grant.enabled ? 1 : 0, timestamp, timestamp)
     }
 
-    const activeAdmins = db
-      .prepare("select count(*) as count from shared_accounts where status = 'active' and is_platform_admin = 1")
-      .get().count
-
-    if (activeAdmins < 1) {
-      throw new Error('Cutover would leave PassAuth without an active platform admin')
-    }
+    assertActivePlatformAdmin(db, 'Cutover would leave PassAuth without an active platform admin')
 
     db.exec('commit')
     return usernameToAccountId
@@ -419,29 +879,55 @@ export function applyRequiredCutoverPlan({
   backupDir,
   stokaUsers,
   applyStokaLinksFn = applyStokaLinks,
+  readStokaUsersFn,
 }) {
   assertPlanPreconditions(plan)
+  const stableBackupDir = normalizeBackupDir(backupDir, { secureFiles: false })
+  assertDistinctStableRegularFiles(
+    platformSqlitePath,
+    path.join(stableBackupDir, BACKUP_ARTIFACT_SPECS.passauth.filename),
+    { firstLabel: 'PassAuth live SQLite', secondLabel: 'PassAuth backup SQLite' },
+  )
+  assertDistinctStableRegularFiles(
+    formdeskSqlitePath,
+    path.join(stableBackupDir, BACKUP_ARTIFACT_SPECS.formdesk.filename),
+    { firstLabel: 'FormDesk live SQLite', secondLabel: 'FormDesk backup SQLite' },
+  )
+  const backupManifest = readValidatedBackupManifest(backupDir)
+  const identity = checkpointIdentity(plan, backupManifest)
+  const loadCurrentStokaUsers = readStokaUsersFn
+    ?? (applyStokaLinksFn === applyStokaLinks
+      ? () => readStokaUsers(stokaComposeDir)
+      : () => stokaUsers ?? readStokaUsers(stokaComposeDir))
   const formdeskUsers = readFormdeskUserRefs(formdeskSqlitePath)
-  const resolvedStokaUsers = stokaUsers ?? readStokaUsers(stokaComposeDir)
+  const resolvedStokaUsers = stokaUsers ?? loadCurrentStokaUsers()
   assertLinkedProfilesExist(plan, formdeskUsers, resolvedStokaUsers)
 
-  let checkpoint = readCutoverCheckpoint(backupDir)
+  let checkpoint = readCutoverCheckpoint(backupDir, identity)
   const resumedFromCheckpoint = Object.values(checkpoint.phases).some(Boolean)
-  const usernameToAccountId = checkpoint.phases.platform
-    ? readPlatformAccountIds(plan, platformSqlitePath)
-    : applyPlatform(plan, platformSqlitePath)
+  let usernameToAccountId
 
-  if (!checkpoint.phases.platform) {
+  if (checkpoint.phases.platform) {
+    usernameToAccountId = assertPlatformPhasePostconditions(plan, platformSqlitePath)
+  } else {
+    applyPlatform(plan, platformSqlitePath)
+    usernameToAccountId = assertPlatformPhasePostconditions(plan, platformSqlitePath)
     checkpoint = markCutoverPhase(backupDir, checkpoint, 'platform')
   }
 
-  if (!checkpoint.phases.formdesk) {
+  if (checkpoint.phases.formdesk) {
+    assertFormDeskPhasePostconditions(plan, usernameToAccountId, formdeskSqlitePath)
+  } else {
     applyFormDeskLinks(plan, usernameToAccountId, formdeskSqlitePath)
+    assertFormDeskPhasePostconditions(plan, usernameToAccountId, formdeskSqlitePath)
     checkpoint = markCutoverPhase(backupDir, checkpoint, 'formdesk')
   }
 
-  if (!checkpoint.phases.stoka) {
+  if (checkpoint.phases.stoka) {
+    assertStokaPhasePostconditions(plan, usernameToAccountId, loadCurrentStokaUsers())
+  } else {
     applyStokaLinksFn(plan, usernameToAccountId, stokaComposeDir)
+    assertStokaPhasePostconditions(plan, usernameToAccountId, loadCurrentStokaUsers())
     checkpoint = markCutoverPhase(backupDir, checkpoint, 'stoka')
   }
 
@@ -455,6 +941,13 @@ export function applyRequiredCutoverPlan({
 
 function main() {
   const { mode, options } = parseArgs(process.argv.slice(2))
+
+  if (mode === 'manifest') {
+    const manifest = createCutoverBackupManifest(options['backup-dir'])
+    console.log(JSON.stringify({ mode, manifest }, null, 2))
+    return
+  }
+
   const platformSqlitePath = requiredEnv('PLATFORM_SQLITE_PATH')
   const formdeskSqlitePath = requiredEnv('FORMDESK_SQLITE_PATH')
   const stokaComposeDir = requiredEnv('STOKA_COMPOSE_DIR')
@@ -486,8 +979,6 @@ function main() {
   if (options.confirmation !== CONFIRMATION_TEXT) {
     throw new Error(`--confirmation must be exactly ${CONFIRMATION_TEXT}`)
   }
-
-  assertBackupInputs(options)
 
   const applyResult = applyRequiredCutoverPlan({
     plan,

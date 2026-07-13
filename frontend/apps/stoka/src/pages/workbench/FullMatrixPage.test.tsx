@@ -345,10 +345,11 @@ describe('FullMatrixPage', () => {
     expect(boardRule).toContain('gap: 0;')
   })
 
-  it('keeps the drill drawer above floating plan controls', () => {
-    const drawerRule = lastCssRule('.drill-drawer')
+  it('keeps the drill drawer on the shared modal layer below floating plan controls', () => {
+    const drawerRule = appCssRuleContaining('.drill-drawer', 'z-index:')
 
-    expect(drawerRule).toContain('z-index: calc(var(--trada-z-top-layer, 2147483000) + 1);')
+    expect(drawerRule).toContain('z-index: var(--trada-z-modal);')
+    expect(appStyles).not.toContain('--trada-z-top-layer')
   })
 
   it('renders the matrix identity column with warehouse as the primary label', () => {
@@ -785,7 +786,7 @@ describe('FullMatrixPage', () => {
     await user.click(within(filterGrid as HTMLElement).getByRole('button', { name: '选择产品' }))
 
     const menu = screen.getByRole('group', { name: '产品选项' })
-    expect(within(menu).getByRole('option', { name: '全部产品' })).toHaveAttribute('aria-selected', 'true')
+    expect(within(menu).getByRole('button', { name: '全部产品' })).toHaveAttribute('aria-pressed', 'true')
     expect(within(menu).getByRole('button', { name: '启用产品多选' })).toHaveTextContent('多选')
     expect(within(menu).queryByRole('checkbox', { name: '选择产品 起酥油' })).not.toBeInTheDocument()
   })
