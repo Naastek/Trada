@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { chmod, link, lstat, mkdir, mkdtemp, readFile, readdir, readlink, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { chmod, link, lstat, mkdir, mkdtemp, readFile, readdir, readlink, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { DatabaseSync } from 'node:sqlite'
 import os from 'node:os'
 import path from 'node:path'
@@ -1498,6 +1498,7 @@ exit 0
   await executable(path.join(bin, 'curl'), `#!/usr/bin/env bash
 url="\${!#}"
 case "$url" in
+  *\/trada\/fapiaorule) printf '%s' "\${TRADA_TEST_FAPIAO_GENERATION_STATUS:-308}" ;;
   *\/trada\/*) if [[ -e "$TRADA_TEST_STATE/maintenance-active" ]]; then printf 503; else printf 200; fi ;;
   *127.0.0.1:8791*|*127.0.0.1:8792*) printf 401 ;;
   *) printf 200 ;;
@@ -2162,11 +2163,14 @@ test('remote deployment captures and rolls back every live surface on late failu
 test('success commits the release only after internal, edge and normal-TLS checks', async () => {
   const remote = await readFile(remoteUrl, 'utf8')
   const internalHealth = remote.lastIndexOf('127.0.0.1:3000/api/health')
+  const finalNginx = remote.lastIndexOf('run_with_stoka_lock_watchdog install_final_nginx')
+  const nginxGenerationHealth = remote.lastIndexOf('fapiaorule-route-generation')
   const edgeHealth = remote.lastIndexOf('https://127.0.0.1/trada/fapiaorule/')
   const publicHealth = remote.lastIndexOf('public-fapiaorule')
   const commitRelease = remote.indexOf('commit_current_release')
 
   assert.ok(internalHealth >= 0 && internalHealth < commitRelease)
+  assert.ok(finalNginx >= 0 && finalNginx < nginxGenerationHealth && nginxGenerationHealth < edgeHealth)
   assert.ok(edgeHealth >= 0 && edgeHealth < commitRelease)
   assert.ok(publicHealth >= 0 && publicHealth < commitRelease)
   assert.match(remote, /STOKA_INITIAL_ADMIN_PASSWORD/)
@@ -2181,6 +2185,22 @@ test('success commits the release only after internal, edge and normal-TLS check
   assert.match(fapiaoruleUnit, /PLATFORM_AUTH_MODE=required/)
   assert.match(fapiaoruleUnit, /PORT=8793/)
   assert.doesNotMatch(fapiaoruleUnit, /SESSION_COOKIE_PATH/)
+})
+
+test('FapiaoRule Nginx generation-gate failure rolls back and does not commit current release', async () => {
+  const fixture = await deployFixture()
+  try {
+    const before = await liveSnapshot(fixture)
+    const currentPath = path.join(fixture.remoteRoot, '.trada-deploy/current')
+    const currentBefore = await realpath(currentPath)
+    const result = runRemote(fixture, '', { TRADA_TEST_FAPIAO_GENERATION_STATUS: '404' })
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /fapiaorule-route-generation/)
+    assert.deepEqual(await liveSnapshot(fixture), before)
+    assert.equal(await realpath(currentPath), currentBefore)
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
 })
 
 test('mocked build failure performs zero live mutation', async () => {

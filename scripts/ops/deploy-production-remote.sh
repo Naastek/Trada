@@ -1206,6 +1206,7 @@ assert_stoka_deploy_locks_held
 maintenance_active=0
 run_with_stoka_lock_watchdog install_final_nginx
 checkpoint maintenance-released
+run_with_stoka_lock_watchdog wait_for_http_status fapiaorule-route-generation https://127.0.0.1/trada/fapiaorule '308' insecure
 run_with_stoka_lock_watchdog wait_for_http_status trada-selector https://127.0.0.1/trada/ '200' insecure
 run_with_stoka_lock_watchdog wait_for_http_status passauth-edge https://127.0.0.1/trada/passauth/ '200' insecure
 run_with_stoka_lock_watchdog wait_for_http_status formdesk-edge https://127.0.0.1/trada/formdesk/ '200' insecure
