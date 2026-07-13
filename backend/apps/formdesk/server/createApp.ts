@@ -3,6 +3,7 @@ import express from 'express'
 import { isBrowserHtmlNavigationRequest } from '@trada/shared/httpNavigation'
 import {
   createPlatformModuleAccessVerifier,
+  normalizePlatformModuleAccessError,
   parsePlatformAuthMode,
   permissionDebugCookieName,
   type PermissionDebugContext,
@@ -64,21 +65,13 @@ function parseCookies(cookieHeader: string | undefined): Record<string, string> 
       .filter(Boolean)
       .map((part) => {
         const [name, ...valueParts] = part.split('=')
-        return [name, decodeURIComponent(valueParts.join('='))]
+        try {
+          return [name, decodeURIComponent(valueParts.join('='))]
+        } catch {
+          return [name, '']
+        }
       }),
   )
-}
-
-function statusFromError(error: unknown): number {
-  if (error instanceof HttpError) {
-    return error.status
-  }
-
-  if (typeof error === 'object' && error !== null && 'status' in error && typeof error.status === 'number') {
-    return error.status
-  }
-
-  return 401
 }
 
 function bridgeAuthErrorStatus(error: unknown): number | null {
@@ -316,10 +309,12 @@ function sideFromParam(value: string): ExportDocumentSide {
   throw new HttpError(400, '不支持的导出单据类型')
 }
 
-function filenamePart(value: string | null | undefined, fallback: string): string {
+function filenamePart(value: string | null | undefined, fallback: string, maxLength?: number): string {
   const normalized = (value ?? '').trim().replace(/[\\/:*?"<>|]+/g, '_')
 
-  return normalized || fallback
+  const part = normalized || fallback
+
+  return maxLength === undefined ? part : Array.from(part).slice(0, maxLength).join('')
 }
 
 function buildDocumentExportFilename(
@@ -327,6 +322,7 @@ function buildDocumentExportFilename(
   masterData: Pick<MasterDataSet, 'serviceCompanies'>,
   side: ExportDocumentSide,
   deliveryDocument?: ResolvedDeliveryDocument,
+  deliveryIndex?: number | null,
 ): string {
   const documentType = side === 'pickup' ? '提货单' : '送货单'
   const serviceCompanyId =
@@ -341,11 +337,18 @@ function buildDocumentExportFilename(
     side === 'delivery' ? deliveryDocument?.destinationName || draft.destinationName : draft.destinationName
   const locationName = side === 'pickup' ? draft.originName : destinationName
   const locationFallback = side === 'pickup' ? '未填起点' : '未填终点'
+  const vehicleLabel =
+    side === 'delivery' && deliveryIndex !== null && deliveryIndex !== undefined
+      ? deliveryDocument?.vehicleNumber && deliveryDocument.vehicleNumber !== '/'
+        ? `车${deliveryIndex + 1}-${filenamePart(deliveryDocument.vehicleNumber, `车${deliveryIndex + 1}`, 24)}`
+        : `车${deliveryIndex + 1}`
+      : null
 
   return [
     documentType,
     filenamePart(serviceCompanyName, '未填抬头'),
     filenamePart(locationName, locationFallback),
+    ...(vehicleLabel ? [vehicleLabel] : []),
     filenamePart(date, '未填日期'),
   ].join('-') + '.pdf'
 }
@@ -406,6 +409,11 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         return
       }
 
+      if (request.method === 'POST' && request.path === '/auth/logout') {
+        next()
+        return
+      }
+
       if (request.path === '/auth/permission-debug') {
         next()
         return
@@ -452,12 +460,13 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       authRequest.permissionDebug = access.permissionDebug ?? null
       next()
     } catch (error) {
+      const verifierError = error instanceof HttpError ? error : normalizePlatformModuleAccessError(error)
       const bridgeStatus =
         platformAuthMode === 'bridge' && !isLocalAuthCompatibilityPath(request.path)
-          ? bridgeAuthErrorStatus(error)
+          ? bridgeAuthErrorStatus(verifierError)
           : null
       if (bridgeStatus) {
-        next(new HttpError(bridgeStatus, error instanceof Error ? error.message : 'PassAuth 校验失败'))
+        next(new HttpError(bridgeStatus, verifierError.message))
         return
       }
 
@@ -465,7 +474,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         next()
         return
       }
-      next(new HttpError(statusFromError(error), error instanceof Error ? error.message : 'PassAuth 校验失败'))
+      next(new HttpError(verifierError.status, verifierError.message))
     }
   })
 
@@ -815,9 +824,13 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         bootstrap.masterData,
         side,
         side === 'delivery' ? deliveryDocument : undefined,
+        deliveryIndex,
       )
 
       response.setHeader('Content-Type', 'application/pdf')
+      if (deliveryIndex !== null) {
+        response.setHeader('X-Formdesk-Delivery-Index', String(deliveryIndex))
+      }
       response.setHeader(
         'Content-Disposition',
         `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,

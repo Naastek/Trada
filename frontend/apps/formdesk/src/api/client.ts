@@ -6,6 +6,8 @@ export const SESSION_EXPIRED_EVENT = 'formdesk:session-expired'
 const apiBasePath = (import.meta.env.VITE_API_BASE_PATH?.replace(/\/$/, '') || TRADA_API_BASE_PATHS.formdesk)
 const BOOTSTRAP_CACHE_STORAGE_KEY = 'formdesk:bootstrap-cache'
 const LEGACY_BRIDGE_BOOTSTRAP_STORAGE_KEY = 'formdesk:bridge-bootstrap'
+const MULTI_VEHICLE_DELIVERY_EXPORT_UNSUPPORTED_MESSAGE =
+  '服务端版本过旧或不支持多车送货单导出，已中止导出，请联系管理员更新后重试'
 
 type DocumentSide = 'pickup' | 'delivery'
 
@@ -79,10 +81,15 @@ export async function requestJson<T>(url: string, init?: RequestInit): Promise<T
 }
 
 export async function revokePassAuthSession(): Promise<void> {
-  await fetch(`${TRADA_API_BASE_PATHS.passauth}/auth/logout`, {
+  const response = await fetch(`${TRADA_API_BASE_PATHS.passauth}/auth/logout`, {
     method: 'POST',
     credentials: 'include',
-  }).catch(() => undefined)
+  })
+
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as { message?: string } | null
+    throw createRequestError(body?.message ?? 'PassAuth 退出失败', response.status)
+  }
 }
 
 export async function refreshPassAuthSession(signal?: AbortSignal): Promise<void> {
@@ -235,6 +242,10 @@ export async function downloadDocumentPdf({
     }
     const body = (await response.json().catch(() => null)) as { message?: string } | null
     throw new Error(body?.message ?? 'PDF 导出失败')
+  }
+
+  if (deliveryIndex !== undefined && response.headers.get('X-Formdesk-Delivery-Index') !== String(deliveryIndex)) {
+    throw new Error(MULTI_VEHICLE_DELIVERY_EXPORT_UNSUPPORTED_MESSAGE)
   }
 
   const blob = await response.blob()

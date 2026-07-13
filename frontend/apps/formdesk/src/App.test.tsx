@@ -17,6 +17,7 @@ const appSource = readFileSync(resolve(__dirname, 'App.tsx'), 'utf8')
 const documentPreviewSource = readFileSync(resolve(__dirname, 'components/DocumentPreview.tsx'), 'utf8')
 const sharedShellStyles = readFileSync(resolve(__dirname, '../../../packages/ui/src/styles/shell.css'), 'utf8')
 const sharedComponentStyles = readFileSync(resolve(__dirname, '../../../packages/ui/src/styles/components.css'), 'utf8')
+const sharedFoundationStyles = readFileSync(resolve(__dirname, '../../../packages/ui/src/styles/foundation.css'), 'utf8')
 
 const bootstrap: BootstrapPayload = {
   currentUser: {
@@ -441,6 +442,15 @@ describe('App', () => {
         return new Response(JSON.stringify({ id, ...body }), { status: 200 })
       }
 
+      if (url.includes('/api/document-export/pdf/')) {
+        const deliveryIndex = JSON.parse(String(init?.body)).deliveryIndex
+
+        return new Response('{}', {
+          status: 200,
+          headers: typeof deliveryIndex === 'number' ? { 'X-Formdesk-Delivery-Index': String(deliveryIndex) } : {},
+        })
+      }
+
       return new Response('{}', { status: 200 })
     }))
   })
@@ -534,19 +544,21 @@ describe('App', () => {
   })
 
   it('uses shared motion for dropdowns and the shared modal shell', () => {
-    expect(appStyles).toContain('.choice-select-popover {')
-    expect(appStyles).toContain('animation: trada-motion-popover-enter var(--trada-motion-duration-fast)')
+    expect(sharedFoundationStyles).toContain('.choice-select-popover {')
+    expect(sharedFoundationStyles).toContain('animation: trada-motion-popover-enter var(--trada-motion-duration-fast)')
+    expect(appStyles).not.toMatch(/\.choice-select-popover\s*\{[^}]*animation:/s)
+    expect(appStyles).not.toMatch(/\.choice-select-popover\s*\{[^}]*transform(?:-origin)?:/s)
     expect(sharedComponentStyles).toContain('.modal-backdrop')
     expect(sharedComponentStyles).toContain('.modal-panel')
-    expect(appStyles).toContain('animation: trada-motion-backdrop-enter var(--trada-motion-duration-panel)')
-    expect(appStyles).toContain('animation: trada-motion-dialog-enter var(--trada-motion-duration-panel)')
+    expect(sharedComponentStyles).toContain('animation: trada-motion-backdrop-enter var(--trada-motion-duration-panel)')
+    expect(sharedComponentStyles).toContain('animation: trada-motion-dialog-enter var(--trada-motion-duration-panel)')
     expect(appStyles).not.toContain('.unrecognized-info-backdrop')
   })
 
   it('renders generic FormDesk action controls through shared control components', () => {
     expect(appSource).toContain("import { Button, IconButton } from '@trada/ui/controls'")
     expect(appSource).toContain('SessionExpiredDialog')
-    expect(documentPreviewSource).toContain("import { Button } from '@trada/ui/controls'")
+    expect(documentPreviewSource).toContain("import { Button, IconButton } from '@trada/ui/controls'")
 
     for (const [fileName, source] of [
       ['App.tsx', appSource],
@@ -557,7 +569,7 @@ describe('App', () => {
   })
 
   it('uses shared state components for compact FormDesk loading and empty displays', () => {
-    expect(appSource).toContain("import { EmptyState, LoadingState } from '@trada/ui/states'")
+    expect(appSource).toContain("import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'")
     expect(appSource).toContain('<LoadingState message="正在准备制单台。" />')
     expect(appSource).toContain('<EmptyState className="muted signing-empty-state" title={null} message="暂无签章图层。" />')
     expect(appSource).toContain('<EmptyState className="muted account-signature-empty" title={null} message="未配置签名图片。" />')
@@ -629,11 +641,14 @@ describe('App', () => {
 
     expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
+    const mobileToggle = screen.getByRole('button', { name: '打开手机菜单' })
+    expect(mobileToggle).not.toHaveClass('icon-button--light')
+    await userEvent.click(mobileToggle)
 
-    expect(screen.getByRole('menuitem', { name: 'FormDesk 制单' })).toHaveAttribute('href', '/trada/formdesk/')
-    expect(screen.getByRole('menuitem', { name: 'Stoka 计划' })).toHaveAttribute('href', '/trada/stoka/')
-    expect(screen.getByRole('menuitem', { name: 'PassAuth 账号' })).toHaveAttribute('href', '/trada/passauth/')
+    const mobileNavigation = screen.getByRole('navigation', { name: '手机导航' })
+    expect(within(mobileNavigation).getByRole('link', { name: 'FormDesk 制单' })).toHaveAttribute('href', '/trada/formdesk/')
+    expect(within(mobileNavigation).getByRole('link', { name: 'Stoka 计划' })).toHaveAttribute('href', '/trada/stoka/')
+    expect(within(mobileNavigation).getByRole('link', { name: 'PassAuth 账号' })).toHaveAttribute('href', '/trada/passauth/')
   })
 
   it('shows the session expired dialog with a relogin link when a request returns 401', async () => {
@@ -649,7 +664,12 @@ describe('App', () => {
 
     const dialog = await screen.findByRole('dialog', { name: '登录已过期' })
     expect(within(dialog).getByText('登录已过期')).toBeInTheDocument()
-    expect(within(dialog).getByRole('link', { name: '重新登录' })).toHaveAttribute('href', '/trada/login?next=/trada/formdesk/')
+    const reloginLink = within(dialog).getByRole('link', { name: '重新登录' })
+    expect(reloginLink).toHaveAttribute('href', '/trada/login?next=/trada/formdesk/')
+    expect(reloginLink).toHaveFocus()
+
+    await userEvent.tab()
+    expect(dialog).toContainElement(document.activeElement as HTMLElement)
   })
 
   it('locks cached FormDesk pages after 1 hour idle and blocks page actions', async () => {
@@ -691,14 +711,14 @@ describe('App', () => {
         vi.mocked(fetch).mock.calls.filter(([input]) => String(input) === '/trada/passauth/api/auth/me').length
 
       act(() => {
-        vi.advanceTimersByTime(10 * 60 * 1000)
+        vi.advanceTimersByTime(10 * 60 * 1000 + 1)
       })
       expect(moduleKeepAliveCalls()).toBe(0)
       expect(passAuthKeepAliveCalls()).toBe(0)
 
       fireEvent.pointerDown(window)
       act(() => {
-        vi.advanceTimersByTime(10 * 60 * 1000)
+        vi.advanceTimersByTime(10 * 60 * 1000 + 1)
       })
       expect(moduleKeepAliveCalls()).toBe(1)
       expect(passAuthKeepAliveCalls()).toBe(1)
@@ -708,7 +728,7 @@ describe('App', () => {
       )
 
       act(() => {
-        vi.advanceTimersByTime(10 * 60 * 1000)
+        vi.advanceTimersByTime(10 * 60 * 1000 + 1)
       })
       expect(moduleKeepAliveCalls()).toBe(1)
       expect(passAuthKeepAliveCalls()).toBe(1)
@@ -716,7 +736,7 @@ describe('App', () => {
       unmount()
       fireEvent.pointerDown(window)
       act(() => {
-        vi.advanceTimersByTime(10 * 60 * 1000)
+        vi.advanceTimersByTime(10 * 60 * 1000 + 1)
       })
       expect(moduleKeepAliveCalls()).toBe(1)
       expect(passAuthKeepAliveCalls()).toBe(1)
@@ -762,9 +782,15 @@ describe('App', () => {
       const passAuthKeepAliveCalls = () =>
         vi.mocked(fetch).mock.calls.filter(([input]) => String(input) === '/trada/passauth/api/auth/me').length
 
+      act(() => {
+        vi.advanceTimersByTime(10 * 60 * 1000 + 1)
+      })
+      expect(moduleKeepAliveCalls()).toBe(0)
+      expect(passAuthKeepAliveCalls()).toBe(0)
+
       fireEvent.pointerDown(window)
       act(() => {
-        vi.advanceTimersByTime(10 * 60 * 1000)
+        vi.advanceTimersByTime(10 * 60 * 1000 + 1)
       })
       expect(moduleKeepAliveCalls()).toBe(1)
       expect(passAuthKeepAliveCalls()).toBe(1)
@@ -775,7 +801,7 @@ describe('App', () => {
 
       fireEvent.pointerDown(window)
       act(() => {
-        vi.advanceTimersByTime(10 * 60 * 1000)
+        vi.advanceTimersByTime(10 * 60 * 1000 + 1)
       })
       expect(moduleKeepAliveCalls()).toBe(1)
       expect(passAuthKeepAliveCalls()).toBe(1)
@@ -802,6 +828,263 @@ describe('App', () => {
       '/trada/passauth/api/auth/logout',
       expect.objectContaining({ credentials: 'include', method: 'POST' }),
     )
+  })
+
+  it('revokes PassAuth before finishing the FormDesk logout', async () => {
+    const fetchMock = vi.mocked(fetch)
+    const baseImplementation = fetchMock.getMockImplementation()!
+    const logoutEvents: string[] = []
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input)
+
+      if (url === '/trada/passauth/api/auth/logout' && init?.method === 'POST') {
+        logoutEvents.push('passauth:start')
+        await Promise.resolve()
+        logoutEvents.push('passauth:complete')
+        return new Response(JSON.stringify({ ok: true }), { status: 200 })
+      }
+
+      if (url === '/trada/formdesk/api/auth/logout' && init?.method === 'POST') {
+        logoutEvents.push('formdesk')
+        return new Response(null, { status: 204 })
+      }
+
+      return baseImplementation(input, init)
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '退出登录' }))
+
+    expect(await screen.findByRole('heading', { name: 'PassAuth 登录' })).toBeInTheDocument()
+    expect(logoutEvents).toEqual(['passauth:start', 'passauth:complete', 'formdesk'])
+  })
+
+  it('awaits the shared unsaved-draft confirmation before logout', async () => {
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('提货仓'), '青岛')
+    await userEvent.click(screen.getByRole('button', { name: '退出登录' }))
+
+    const dialog = await screen.findByRole('dialog', { name: '放弃未保存的制单内容？' })
+    expect(window.confirm).not.toHaveBeenCalled()
+    expect(
+      vi.mocked(fetch).mock.calls.some(([input, init]) => (
+        String(input).endsWith('/api/auth/logout') && init?.method === 'POST'
+      )),
+    ).toBe(false)
+
+    await userEvent.click(within(dialog).getByRole('button', { name: '放弃并继续' }))
+
+    expect(await screen.findByRole('heading', { name: 'PassAuth 登录' })).toBeInTheDocument()
+  })
+
+  it('keeps FormDesk visible when PassAuth logout fails and retries only unfinished phases', async () => {
+    const fetchMock = vi.mocked(fetch)
+    const baseImplementation = fetchMock.getMockImplementation()!
+    const logoutRequestOrder: string[] = []
+    let formDeskLogoutAttempts = 0
+    let passAuthLogoutAttempts = 0
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input)
+
+      if (url === '/trada/formdesk/api/auth/logout' && init?.method === 'POST') {
+        formDeskLogoutAttempts += 1
+        logoutRequestOrder.push('formdesk')
+        return new Response(null, { status: 204 })
+      }
+
+      if (url === '/trada/passauth/api/auth/logout' && init?.method === 'POST') {
+        passAuthLogoutAttempts += 1
+        logoutRequestOrder.push('passauth')
+        if (passAuthLogoutAttempts === 1) {
+          return new Response(JSON.stringify({ message: 'PassAuth 退出服务暂不可用' }), { status: 503 })
+        }
+      }
+
+      return baseImplementation(input, init)
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '退出登录' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('PassAuth 退出失败')
+    expect(alert).toHaveTextContent('PassAuth 退出服务暂不可用')
+    expect(alert).toHaveTextContent('FormDesk 工作区仍保留')
+    expect(screen.getByRole('heading', { name: '制单台' })).toBeInTheDocument()
+    expect(formDeskLogoutAttempts).toBe(0)
+    expect(logoutRequestOrder).toEqual(['passauth'])
+
+    await userEvent.click(within(alert).getByRole('button', { name: '重试退出' }))
+    expect(await screen.findByRole('heading', { name: 'PassAuth 登录' })).toBeInTheDocument()
+    expect(passAuthLogoutAttempts).toBe(2)
+    expect(formDeskLogoutAttempts).toBe(1)
+    expect(logoutRequestOrder).toEqual(['passauth', 'passauth', 'formdesk'])
+  })
+
+  it('reconfirms unsaved draft changes made after a failed logout attempt', async () => {
+    const fetchMock = vi.mocked(fetch)
+    const baseImplementation = fetchMock.getMockImplementation()!
+    let passAuthLogoutAttempts = 0
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input)
+
+      if (url === '/trada/passauth/api/auth/logout' && init?.method === 'POST') {
+        passAuthLogoutAttempts += 1
+        if (passAuthLogoutAttempts === 1) {
+          return new Response(JSON.stringify({ message: 'PassAuth 退出服务暂不可用' }), { status: 503 })
+        }
+        return new Response(JSON.stringify({ ok: true }), { status: 200 })
+      }
+
+      return baseImplementation(input, init)
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
+    const warehouseInput = screen.getByLabelText('提货仓')
+    await userEvent.type(warehouseInput, '青岛')
+    await userEvent.click(screen.getByRole('button', { name: '退出登录' }))
+    await userEvent.click(within(
+      await screen.findByRole('dialog', { name: '放弃未保存的制单内容？' }),
+    ).getByRole('button', { name: '放弃并继续' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('PassAuth 退出失败')
+    await userEvent.type(warehouseInput, '港')
+    await userEvent.click(within(alert).getByRole('button', { name: '重试退出' }))
+
+    const retryDialog = await screen.findByRole('dialog', { name: '放弃未保存的制单内容？' })
+    expect(passAuthLogoutAttempts).toBe(1)
+    await userEvent.click(within(retryDialog).getByRole('button', { name: '放弃并继续' }))
+
+    expect(await screen.findByRole('heading', { name: 'PassAuth 登录' })).toBeInTheDocument()
+    expect(passAuthLogoutAttempts).toBe(2)
+  })
+
+  it('retries only FormDesk logout after PassAuth succeeds and the local phase fails', async () => {
+    const fetchMock = vi.mocked(fetch)
+    const baseImplementation = fetchMock.getMockImplementation()!
+    const logoutRequestOrder: string[] = []
+    let resolveRetriedFormDeskLogout!: (response: Response) => void
+    const pendingRetriedFormDeskLogout = new Promise<Response>((resolve) => {
+      resolveRetriedFormDeskLogout = resolve
+    })
+    let formDeskLogoutAttempts = 0
+    let passAuthLogoutAttempts = 0
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input)
+
+      if (url === '/trada/formdesk/api/auth/logout' && init?.method === 'POST') {
+        formDeskLogoutAttempts += 1
+        logoutRequestOrder.push('formdesk')
+        return formDeskLogoutAttempts === 1
+          ? new Response(JSON.stringify({ message: 'FormDesk 退出服务暂不可用' }), { status: 503 })
+          : pendingRetriedFormDeskLogout
+      }
+
+      if (url === '/trada/passauth/api/auth/logout' && init?.method === 'POST') {
+        passAuthLogoutAttempts += 1
+        logoutRequestOrder.push('passauth')
+        return new Response(JSON.stringify({ ok: true }), { status: 200 })
+      }
+
+      return baseImplementation(input, init)
+    })
+
+    const { container } = render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '退出登录' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('PassAuth 已退出')
+    expect(alert).toHaveTextContent('FormDesk 退出失败')
+    expect(alert).toHaveTextContent('FormDesk 会话仍可能有效')
+    expect(screen.getByRole('heading', { name: '制单台' })).toBeInTheDocument()
+    expect(formDeskLogoutAttempts).toBe(1)
+    expect(passAuthLogoutAttempts).toBe(1)
+    expect(logoutRequestOrder).toEqual(['passauth', 'formdesk'])
+
+    await userEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
+    const retryLogout = within(alert).getByRole('button', { name: '重试退出' })
+    const desktopLogout = container.querySelector<HTMLButtonElement>('.sidebar-footer button[aria-label="退出登录"]')
+    const mobileLogout = within(screen.getByRole('navigation', { name: '手机导航' })).getByRole('button', { name: '退出登录' })
+
+    fireEvent.click(retryLogout)
+    await waitFor(() => expect(formDeskLogoutAttempts).toBe(2))
+
+    expect(retryLogout).toBeDisabled()
+    expect(desktopLogout).toBeDisabled()
+    expect(mobileLogout).toBeDisabled()
+    fireEvent.click(retryLogout)
+    fireEvent.click(desktopLogout!)
+    fireEvent.click(mobileLogout)
+    expect(formDeskLogoutAttempts).toBe(2)
+    expect(passAuthLogoutAttempts).toBe(1)
+
+    resolveRetriedFormDeskLogout(new Response(null, { status: 204 }))
+    expect(await screen.findByRole('heading', { name: 'PassAuth 登录' })).toBeInTheDocument()
+    expect(formDeskLogoutAttempts).toBe(2)
+    expect(passAuthLogoutAttempts).toBe(1)
+    expect(logoutRequestOrder).toEqual(['passauth', 'formdesk', 'formdesk'])
+  })
+
+  it('blocks desktop and mobile logout re-entry while a logout phase is running', async () => {
+    const fetchMock = vi.mocked(fetch)
+    const baseImplementation = fetchMock.getMockImplementation()!
+    let resolvePassAuthLogout!: (response: Response) => void
+    const pendingPassAuthLogout = new Promise<Response>((resolve) => {
+      resolvePassAuthLogout = resolve
+    })
+    let passAuthLogoutAttempts = 0
+    let formDeskLogoutAttempts = 0
+
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input)
+
+      if (url === '/trada/passauth/api/auth/logout' && init?.method === 'POST') {
+        passAuthLogoutAttempts += 1
+        return pendingPassAuthLogout
+      }
+
+      if (url === '/trada/formdesk/api/auth/logout' && init?.method === 'POST') {
+        formDeskLogoutAttempts += 1
+        return new Response(null, { status: 204 })
+      }
+
+      return baseImplementation(input, init)
+    })
+
+    const { container } = render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
+
+    const desktopLogout = container.querySelector<HTMLButtonElement>('.sidebar-footer button[aria-label="退出登录"]')
+    const mobileLogout = within(screen.getByRole('navigation', { name: '手机导航' })).getByRole('button', { name: '退出登录' })
+    expect(desktopLogout).not.toBeNull()
+
+    fireEvent.click(desktopLogout!)
+    await waitFor(() => expect(passAuthLogoutAttempts).toBe(1))
+
+    expect(desktopLogout).toBeDisabled()
+    expect(mobileLogout).toBeDisabled()
+    fireEvent.click(desktopLogout!)
+    fireEvent.click(mobileLogout)
+    expect(passAuthLogoutAttempts).toBe(1)
+    expect(formDeskLogoutAttempts).toBe(0)
+
+    resolvePassAuthLogout(new Response(JSON.stringify({ ok: true }), { status: 200 }))
+    expect(await screen.findByRole('heading', { name: 'PassAuth 登录' })).toBeInTheDocument()
+    expect(passAuthLogoutAttempts).toBe(1)
+    expect(formDeskLogoutAttempts).toBe(1)
   })
 
   it('shows a floating PassAuth debug notice and exits back to the default account', async () => {
@@ -851,7 +1134,18 @@ describe('App', () => {
     expect(await screen.findByText(/正在模拟：运营账号/i)).toBeInTheDocument()
     expect(screen.getByText(/默认账号：管理员/i)).toBeInTheDocument()
 
+    await userEvent.type(screen.getByLabelText('提货仓'), '青岛')
+
     await userEvent.click(screen.getByRole('button', { name: /退出模拟并回到默认账号/i }))
+
+    const dialog = await screen.findByRole('dialog', { name: '放弃未保存的制单内容？' })
+    expect(window.confirm).not.toHaveBeenCalled()
+    expect(fetch).not.toHaveBeenCalledWith(
+      expect.stringContaining('/api/auth/permission-debug'),
+      expect.objectContaining({ method: 'DELETE' }),
+    )
+
+    await userEvent.click(within(dialog).getByRole('button', { name: '放弃并继续' }))
 
     expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/auth/permission-debug'), expect.objectContaining({
       method: 'DELETE',
@@ -989,22 +1283,30 @@ describe('App', () => {
     expect(appStyles).toContain('animation: toast-slide-up')
   })
 
-  it('confirms before leaving the draft workbench with unsaved input', async () => {
-    const confirm = vi.fn(() => false)
-    vi.stubGlobal('confirm', confirm)
+  it('uses shared async confirmation for internal navigation and reserves native confirmation for beforeunload', async () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
 
     await userEvent.type(screen.getByLabelText('提货仓'), '青岛')
+
+    const beforeUnloadEvent = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(beforeUnloadEvent)
+    expect(beforeUnloadEvent.defaultPrevented).toBe(true)
+    expect(window.confirm).not.toHaveBeenCalled()
+
     await userEvent.click(screen.getByRole('button', { name: '客户' }))
 
-    expect(confirm).toHaveBeenCalledWith('你确认要离开吗？')
+    const firstDialog = await screen.findByRole('dialog', { name: '放弃未保存的制单内容？' })
+    expect(window.confirm).not.toHaveBeenCalled()
+    await userEvent.click(within(firstDialog).getByRole('button', { name: '取消' }))
     expect(screen.getByRole('heading', { name: '制单台' })).toBeInTheDocument()
 
-    confirm.mockReturnValue(true)
     await userEvent.click(screen.getByRole('button', { name: '客户' }))
+    const secondDialog = await screen.findByRole('dialog', { name: '放弃未保存的制单内容？' })
+    await userEvent.click(within(secondDialog).getByRole('button', { name: '放弃并继续' }))
 
-    expect(screen.getByRole('heading', { name: '客户' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '客户' })).toBeInTheDocument()
+    expect(window.confirm).not.toHaveBeenCalled()
   })
 
   it('uses the compact layout with collapsible sidebar and bottom preview', async () => {
@@ -1016,7 +1318,7 @@ describe('App', () => {
     expect(screen.queryByText('固定 4 行')).not.toBeInTheDocument()
     expect(appStyles).toContain('--sidebar-width: 184px;')
     expect(appStyles).toContain('--sidebar-collapsed-width: 72px;')
-    expect(appStyles).toContain('grid-template-columns: var(--sidebar-width) minmax(0, 1fr);')
+    expect(sharedShellStyles).toContain('grid-template-columns: var(--sidebar-width) minmax(0, 1fr);')
     expect(container.querySelector('.draft-info-panel .form-grid')).toHaveClass('form-grid--document')
     expect(container.querySelector('.draft-top')).toContainElement(
       screen.getByRole('heading', { name: '自动识别' }),
@@ -1142,20 +1444,23 @@ describe('App', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
 
-    expect(screen.getByRole('menuitem', { name: '客户' })).toBeInTheDocument()
-    expect(screen.getByRole('menuitem', { name: '签章' })).toBeInTheDocument()
-    expect(screen.getByRole('menuitem', { name: '账号' })).toBeInTheDocument()
+    const mobileNavigation = screen.getByRole('navigation', { name: '手机导航' })
+    expect(within(mobileNavigation).getByRole('button', { name: '客户' })).toBeInTheDocument()
+    expect(within(mobileNavigation).getByRole('button', { name: '签章' })).toBeInTheDocument()
+    expect(within(mobileNavigation).getByRole('button', { name: '账号' })).toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('menuitem', { name: '客户' }))
+    await userEvent.click(within(mobileNavigation).getByRole('button', { name: '客户' }))
 
     expect(screen.getByRole('heading', { name: '客户' })).toBeInTheDocument()
-    expect(screen.queryByRole('menuitem', { name: '客户' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: '手机导航' })).not.toBeInTheDocument()
   })
 
   it('defines mobile-safe layout rules for headers, tables and signing settings', () => {
-    expect(appStyles).toContain('grid-auto-rows: max-content;')
-    expect(appStyles).toContain('align-content: start;')
-    expect(appStyles).toContain('max-height: calc(100dvh - 82px);')
+    expect(sharedShellStyles).toContain('grid-auto-rows: max-content;')
+    expect(sharedShellStyles).toContain('align-content: start;')
+    expect(sharedShellStyles).toContain('max-height: calc(100dvh - 82px);')
+    expect(appStyles).not.toMatch(/\.mobile-header\s*\{[^}]*z-index:/s)
+    expect(appStyles).not.toMatch(/\.modal-backdrop\s*\{[^}]*z-index:/s)
     expect(appStyles).toContain('.settings-form-panel--signing')
     expect(appStyles).toContain('max-height: none;')
     expect(appStyles).toContain('.data-table__actions .table-action')
@@ -1319,6 +1624,112 @@ describe('App', () => {
     expect(screen.getByRole('button', { name: '关闭放大预览' })).toBeInTheDocument()
   })
 
+  it('opens enlarged review from a dedicated keyboard button without making the sheet a composite button', async () => {
+    const user = userEvent.setup()
+    const { container } = render(
+      <DocumentPreview
+        draft={createPreviewFixture().resolved}
+        editableField={null}
+        fieldOptions={{}}
+        fieldValues={{} as PreviewFieldValues}
+        zoom="fit"
+        onActivateField={() => undefined}
+        onChangeField={() => undefined}
+      />,
+    )
+    const pickupSheet = container.querySelector('.paper-sheet.pickup-sheet') as HTMLElement
+
+    expect(pickupSheet).not.toHaveAttribute('tabindex')
+    expect(pickupSheet).not.toHaveAttribute('role', 'button')
+    const pickupOpenButton = screen.getByRole('button', { name: '放大提货单预览' })
+    expect(screen.getByRole('button', { name: '放大送货单预览' })).toBeInTheDocument()
+
+    pickupOpenButton.focus()
+    await user.keyboard('{Enter}')
+
+    expect(screen.getByRole('dialog', { name: '提货单放大审阅' })).toBeInTheDocument()
+  })
+
+  it('keeps enlarged preview focus inside the modal and restores the previous control on Escape', async () => {
+    const user = userEvent.setup()
+    render(
+      <DocumentPreview
+        draft={createPreviewFixture().resolved}
+        editableField={null}
+        fieldOptions={{}}
+        fieldValues={{} as PreviewFieldValues}
+        zoom="fit"
+        onActivateField={() => undefined}
+        onChangeField={() => undefined}
+      />,
+    )
+    const opener = screen.getByRole('button', { name: '放大提货单预览' })
+
+    await user.click(opener)
+
+    const dialog = screen.getByRole('dialog', { name: '提货单放大审阅' })
+    const closeButton = within(dialog).getByRole('button', { name: '关闭放大预览' })
+    expect(dialog).toHaveAttribute('aria-modal', 'true')
+    await waitFor(() => expect(closeButton).toHaveFocus())
+
+    await user.tab({ shift: true })
+    expect(dialog).toContainElement(document.activeElement as HTMLElement)
+
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog', { name: '提货单放大审阅' })).not.toBeInTheDocument()
+    expect(opener).toHaveFocus()
+  })
+
+  it('gives each multi-delivery preview button and dialog a unique destination context', async () => {
+    const user = userEvent.setup()
+    const resolved = createPreviewFixture().resolved
+    const firstDelivery = {
+      ...resolved.deliveryDocument,
+      destinationName: '徐州',
+      receiverWarehouseName: '徐州仓',
+    }
+    const secondDelivery = {
+      ...resolved.deliveryDocument,
+      destinationName: '苏州',
+      receiverWarehouseName: '苏州仓',
+    }
+
+    render(
+      <DocumentPreview
+        draft={{
+          ...resolved,
+          deliveryDocument: firstDelivery,
+          deliveryDocuments: [firstDelivery, secondDelivery],
+        }}
+        editableField={null}
+        fieldOptions={{}}
+        fieldValues={{} as PreviewFieldValues}
+        zoom="fit"
+        onActivateField={() => undefined}
+        onChangeField={() => undefined}
+      />,
+    )
+
+    const firstOpener = screen.getByRole('button', { name: '放大送货单预览：第1份 · 徐州仓' })
+    const secondOpener = screen.getByRole('button', { name: '放大送货单预览：第2份 · 苏州仓' })
+    expect(firstOpener).toBeInTheDocument()
+
+    secondOpener.focus()
+    await user.keyboard('{Enter}')
+
+    expect(screen.getByRole('dialog', { name: '送货单放大审阅：第2份 · 苏州仓' })).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    expect(secondOpener).toHaveFocus()
+  })
+
+  it('layers enlarged previews on the shared modal tier above the mobile header', () => {
+    expect(appStyles).toMatch(/\.document-preview-modal\s*\{[^}]*z-index:\s*var\(--trada-z-modal\)/s)
+    expect(appStyles).not.toMatch(/\.document-preview-modal\s*\{[^}]*z-index:\s*\d+/s)
+    expect(sharedShellStyles).toMatch(
+      /\.mobile-header\s*\{[^}]*z-index:\s*var\(--trada-z-mobile-header(?:,\s*120)?\)/s,
+    )
+  })
+
   it('closes the enlarged paper review mode from empty modal space', async () => {
     const { container } = render(<DocumentPreview
       draft={createPreviewFixture().resolved}
@@ -1439,6 +1850,80 @@ describe('App', () => {
       }),
     )
     expect(await screen.findByText('客户权限已更新。')).toBeInTheDocument()
+  })
+
+  it('uses the shared confirmation Modal and preserves master data when deletion fails', async () => {
+    const fetchMock = vi.mocked(fetch)
+    const baseImplementation = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (input, init) => {
+      if (
+        String(input).endsWith('/api/master-data/customers/customer-tastient') &&
+        init?.method === 'DELETE'
+      ) {
+        return new Response(JSON.stringify({ message: '客户删除失败：仍被引用' }), { status: 409 })
+      }
+      return baseImplementation(input, init)
+    })
+
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+    await userEvent.click(screen.getByRole('button', { name: '客户' }))
+    await userEvent.click(screen.getByRole('button', { name: '删除客户 塔斯汀餐饮管理有限公司' }))
+
+    const dialog = await screen.findByRole('dialog', { name: '确认删除客户' })
+    expect(window.confirm).not.toHaveBeenCalled()
+    await userEvent.click(within(dialog).getByRole('button', { name: '删除' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('客户删除失败：仍被引用')
+    expect(screen.getByRole('button', { name: '删除客户 塔斯汀餐饮管理有限公司' })).toBeInTheDocument()
+    expect(screen.queryByText('资料已删除。')).not.toBeInTheDocument()
+  })
+
+  it('uses the shared confirmation Modal and preserves signing assets when deletion fails', async () => {
+    const fetchMock = vi.mocked(fetch)
+    const baseImplementation = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input).endsWith('/api/signing-presets/preset-stamp') && init?.method === 'DELETE') {
+        return new Response(JSON.stringify({ message: '签章删除失败：素材正在使用' }), { status: 409 })
+      }
+      return baseImplementation(input, init)
+    })
+
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+    await userEvent.click(screen.getByRole('button', { name: '签章' }))
+    await userEvent.click(screen.getByRole('button', { name: '删除签章素材 默认图章' }))
+
+    const dialog = await screen.findByRole('dialog', { name: '确认删除签章素材' })
+    expect(window.confirm).not.toHaveBeenCalled()
+    await userEvent.click(within(dialog).getByRole('button', { name: '删除' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('签章删除失败：素材正在使用')
+    expect(screen.getByRole('button', { name: '删除签章素材 默认图章' })).toBeInTheDocument()
+    expect(screen.queryByText('签章素材已删除。')).not.toBeInTheDocument()
+  })
+
+  it('keeps the signing form intact and reports rejected signing saves', async () => {
+    const fetchMock = vi.mocked(fetch)
+    const baseImplementation = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input).endsWith('/api/signing-presets/preset-stamp') && init?.method === 'PUT') {
+        return new Response(JSON.stringify({ message: '签章保存失败：后端拒绝' }), { status: 422 })
+      }
+      return baseImplementation(input, init)
+    })
+
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+    await userEvent.click(screen.getByRole('button', { name: '签章' }))
+    await userEvent.click(screen.getByRole('button', { name: '编辑签章素材 默认图章' }))
+    await userEvent.clear(screen.getByLabelText('素材名称'))
+    await userEvent.type(screen.getByLabelText('素材名称'), '未保存的新名称')
+    await userEvent.click(screen.getByRole('button', { name: '保存签章' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('签章保存失败：后端拒绝')
+    expect(screen.getByLabelText('素材名称')).toHaveValue('未保存的新名称')
+    expect(screen.queryByText('签章素材已保存。')).not.toBeInTheDocument()
   })
 
   it('keeps dense desktop tables from squeezing phone and action columns', async () => {
@@ -2057,7 +2542,10 @@ describe('App', () => {
     })
 
     await userEvent.click(screen.getByRole('button', { name: '合同' }))
-    expect(screen.getByRole('button', { name: '删除合同 UP-2026-NEW' })).toBeInTheDocument()
+    const leaveDialog = await screen.findByRole('dialog', { name: '放弃未保存的制单内容？' })
+    await userEvent.click(within(leaveDialog).getByRole('button', { name: '放弃并继续' }))
+
+    expect(await screen.findByRole('button', { name: '删除合同 UP-2026-NEW' })).toBeInTheDocument()
     expect(screen.getByText(todayInputValue().replaceAll('-', '/'))).toBeInTheDocument()
   })
 
@@ -2307,6 +2795,94 @@ describe('App', () => {
 
     expect(pickupCalls).toHaveLength(1)
     expect(deliveryBodies.map((body) => body.deliveryIndex)).toEqual([0, 1])
+  })
+
+  it('stops multi-vehicle export and preserves the draft when a delivery response lacks its compatibility header', async () => {
+    const { container } = render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+
+    await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
+    await userEvent.selectOptions(screen.getByLabelText('客户'), 'customer-tastient')
+    await userEvent.selectOptions(screen.getByLabelText('产品'), 'product-butter')
+    await userEvent.selectOptions(screen.getByLabelText('合同编号'), 'UP-2026-001')
+    await userEvent.clear(screen.getByLabelText('提货仓'))
+    await userEvent.type(screen.getByLabelText('提货仓'), '天津')
+
+    fireEvent.change(screen.getByLabelText('第1车原文识别'), {
+      target: {
+        value: `提货日期：4月2日
+起止地：天津-徐州
+车号：鲁BH3059
+车型：12.5米箱车
+装运数量：1000件
+司机姓名：李德彬
+电话：15376122555
+身份证：372926198610073915
+铅封号：(1个)`,
+      },
+    })
+    fireEvent.change(screen.getByLabelText('第2车原文识别'), {
+      target: {
+        value: `提货日期：4月2日
+起止地：天津-苏州
+车号：鲁BH3060
+车型：13米箱车
+装运数量：875件
+司机姓名：王强
+电话：18663574696
+身份证：371522198510295117
+铅封号：(2个)`,
+      },
+    })
+    fireEvent.change(screen.getByLabelText('第3车原文识别'), {
+      target: {
+        value: `提货日期：4月2日
+起止地：天津-南京
+车号：鲁BH3061
+车型：9.6米箱车
+装运数量：600件
+司机姓名：张伟
+电话：13800000003
+身份证：320102199001011234
+铅封号：(3个)`,
+      },
+    })
+    await userEvent.click(screen.getByRole('button', { name: '识别填入' }))
+
+    await waitFor(() => {
+      expect(container.querySelectorAll('.paper-sheet.delivery-sheet')).toHaveLength(3)
+    })
+
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (String(url).endsWith('/api/document-export/pdf/delivery')) {
+        const { deliveryIndex } = JSON.parse(String(init?.body)) as { deliveryIndex: number }
+
+        return new Response('{}', {
+          status: 200,
+          headers: deliveryIndex === 0 ? { 'X-Formdesk-Delivery-Index': '0' } : {},
+        })
+      }
+
+      return new Response('{}', { status: 200 })
+    })
+
+    await userEvent.click(screen.getByRole('button', { name: '制单导出' }))
+
+    await waitFor(() => {
+      expect(screen.getByText('服务端版本过旧或不支持多车送货单导出，已中止导出，请联系管理员更新后重试')).toBeInTheDocument()
+    })
+
+    const deliveryCalls = vi
+      .mocked(fetch)
+      .mock.calls.filter(([url]) => String(url).endsWith('/api/document-export/pdf/delivery'))
+    const deliveryBodies = deliveryCalls.map(([, init]) => JSON.parse(String(init?.body)))
+
+    expect(deliveryBodies.map((body) => body.deliveryIndex)).toEqual([0, 1])
+    expect(screen.getByLabelText('客户')).toHaveValue('customer-tastient')
+    expect(screen.getByLabelText('产品')).toHaveValue('product-butter')
+    expect(screen.getByLabelText('提货仓')).toHaveValue('天津')
+    expect(screen.getByRole('button', { name: '制单导出' })).toBeEnabled()
+    expect(screen.queryByText(/份 PDF 已导出，制单台已清空。/)).not.toBeInTheDocument()
   })
 
   it('splits shared-delivery multi-vehicle details into separate delivery previews', async () => {

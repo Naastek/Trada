@@ -16,10 +16,14 @@ let tempDir = ''
 let repository: Repository
 const adminUsername = 'junyu'
 const guestUsername = 'guest'
-const guestPassword = 'hwscguest111'
+const guestPassword = initialPasswordFor(guestUsername)
 
 function initialPasswordFor(username: string): string {
-  return `hwsc${username}123321@#`
+  return `TestOnly-${username}-InitialPassword!`
+}
+
+function createTestRepository(sqlitePath: string): Repository {
+  return createRepository({ sqlitePath, initialPasswordProvider: initialPasswordFor })
 }
 
 function legacyPasswordHash(password: string): string {
@@ -96,7 +100,7 @@ function buildExportDraft(overrides: Partial<DraftFormValues> = {}): DraftFormVa
 
 beforeEach(async () => {
   tempDir = await mkdtemp(join(tmpdir(), 'formdesk-'))
-  repository = createRepository({ sqlitePath: join(tempDir, 'test.sqlite') })
+  repository = createTestRepository(join(tempDir, 'test.sqlite'))
 })
 
 afterEach(async () => {
@@ -229,7 +233,7 @@ describe('createApp', () => {
 
     const response = await request(app).get('/api/bootstrap').set('Cookie', 'passauth_test=denied-session').expect(403)
 
-    expect(response.body.message).toBe('FormDesk access is not enabled')
+    expect(response.body.message).toBe('当前账号无权访问该模块')
   })
 
   it('bridge platform auth mode denies a PassAuth session without a linked local FormDesk profile', async () => {
@@ -260,6 +264,80 @@ describe('createApp', () => {
     })
 
     await request(app).get('/api/bootstrap').set('Cookie', 'passauth_test=denied-session').expect(403)
+  })
+
+  it('required platform auth mode always clears the local session after PassAuth logs out first', async () => {
+    const verifyPlatformAccess = vi.fn(async () => {
+      throw Object.assign(new Error('stale PassAuth session'), { status: 401 })
+    })
+    const app = createApp(repository, {
+      platformAuthMode: 'required',
+      sessionCookieName: 'test_session',
+      platformSessionCookieName: 'passauth_test',
+      verifyPlatformAccess,
+    })
+    const admin = repository.getUserByUsername(adminUsername)
+
+    expect(admin).not.toBeNull()
+
+    const sessionWithoutPassAuth = repository.createSession(admin!.id)
+    await request(app)
+      .post('/api/auth/logout')
+      .set('Cookie', `test_session=${sessionWithoutPassAuth}`)
+      .expect(204)
+    expect(repository.getUserBySessionToken(sessionWithoutPassAuth)).toBeNull()
+
+    const sessionWithInvalidPassAuth = repository.createSession(admin!.id)
+    await request(app)
+      .post('/api/auth/logout')
+      .set('Cookie', `test_session=${sessionWithInvalidPassAuth}; passauth_test=invalid-session`)
+      .expect(204)
+    expect(repository.getUserBySessionToken(sessionWithInvalidPassAuth)).toBeNull()
+    expect(verifyPlatformAccess).not.toHaveBeenCalled()
+  })
+
+  it('treats malformed percent-encoded session cookies as absent instead of returning 500', async () => {
+    const verifyPlatformAccess = vi.fn()
+    const app = createApp(repository, {
+      platformAuthMode: 'required',
+      sessionCookieName: 'test_session',
+      platformSessionCookieName: 'passauth_test',
+      verifyPlatformAccess,
+    })
+
+    await request(app)
+      .get('/api/bootstrap')
+      .set('Cookie', 'test_session=%E0%A4%A; passauth_test=%E0%A4%A')
+      .expect(401, { message: '请先登录 PassAuth' })
+    expect(verifyPlatformAccess).not.toHaveBeenCalled()
+  })
+
+  it('maps PassAuth verifier network and timeout failures to gateway statuses', async () => {
+    const networkApp = createApp(repository, {
+      platformAuthMode: 'required',
+      platformSessionCookieName: 'passauth_test',
+      verifyPlatformAccess: async () => {
+        throw new Error('upstream unavailable')
+      },
+    })
+
+    await request(networkApp)
+      .get('/api/bootstrap')
+      .set('Cookie', 'passauth_test=session-token')
+      .expect(502)
+
+    const timeoutApp = createApp(repository, {
+      platformAuthMode: 'required',
+      platformSessionCookieName: 'passauth_test',
+      verifyPlatformAccess: async () => {
+        throw Object.assign(new Error('timed out'), { name: 'TimeoutError' })
+      },
+    })
+
+    await request(timeoutApp)
+      .get('/api/bootstrap')
+      .set('Cookie', 'passauth_test=session-token')
+      .expect(504)
   })
 
   it('recovers browser document navigation to protected FormDesk APIs through login', async () => {
@@ -706,7 +784,7 @@ describe('createApp', () => {
     )
   })
 
-  it('changes bootstrap ETag when repository initialization repairs bootstrap-visible seed data', async () => {
+  it('changes bootstrap ETag when startup detects externally modified bootstrap data without rewriting it', async () => {
     const sqlitePath = join(tempDir, 'test.sqlite')
     const app = createApp(repository, { sessionCookieName: 'test_session' })
     const agent = request.agent(app)
@@ -732,13 +810,13 @@ describe('createApp', () => {
     ).run(String(beforeRepairVersion))
     db.close()
 
-    repository = createRepository({ sqlitePath })
+    repository = createTestRepository(sqlitePath)
 
     expect(repository.getDataVersion()).toBeGreaterThan(beforeRepairVersion)
     expect(repository.listMasterData().customers).toContainEqual(
       expect.objectContaining({
         id: 'customer-tastient',
-        name: '塔斯汀餐饮管理有限公司',
+        name: '塔斯汀',
         shortName: '塔斯汀',
       }),
     )
@@ -766,7 +844,7 @@ describe('createApp', () => {
     const firstEtag = firstBootstrap.headers.etag
 
     repository.close()
-    repository = createRepository({ sqlitePath })
+    repository = createTestRepository(sqlitePath)
 
     const restartedApp = createApp(repository, { sessionCookieName: 'test_session' })
     const restartedAgent = request.agent(restartedApp)
@@ -802,7 +880,7 @@ describe('createApp', () => {
     ).run('contract-legacy-orphan', '', 'LEGACY-ORPHAN-001', 'general', '', '缺客户归属的历史合同')
     db.close()
 
-    repository = createRepository({ sqlitePath })
+    repository = createTestRepository(sqlitePath)
 
     const inspected = new DatabaseSync(sqlitePath)
     const preserved = inspected
@@ -830,7 +908,7 @@ describe('createApp', () => {
     expect(repairFlag).toEqual({ value: JSON.stringify(['contract-legacy-orphan']) })
   })
 
-  it('refreshes seeded customers when old data stored the short name as the full name', () => {
+  it('preserves a seeded customer whose maintained full name equals its short name', () => {
     const sqlitePath = join(tempDir, 'test.sqlite')
     repository.close()
 
@@ -838,12 +916,12 @@ describe('createApp', () => {
     db.prepare("update customers set name = '塔斯汀', short_name = '塔斯汀' where id = 'customer-tastient'").run()
     db.close()
 
-    repository = createRepository({ sqlitePath })
+    repository = createTestRepository(sqlitePath)
 
     expect(repository.listMasterData().customers).toContainEqual(
       expect.objectContaining({
         id: 'customer-tastient',
-        name: '塔斯汀餐饮管理有限公司',
+        name: '塔斯汀',
         shortName: '塔斯汀',
       }),
     )
@@ -873,7 +951,7 @@ describe('createApp', () => {
     )
     db.close()
 
-    repository = createRepository({ sqlitePath })
+    repository = createTestRepository(sqlitePath)
 
     const operatorA = repository.createUser({
       username: 'legacy-a',
@@ -903,7 +981,7 @@ describe('createApp', () => {
     expect(repository.listMasterData(repository.getUserByUsername('legacy-b') ?? undefined).customers).toEqual([])
   })
 
-  it('keeps the default admin username disabled while the canonical admin remains junyu', async () => {
+  it('preserves the reserved admin username while rotating its legacy weak password', async () => {
     const sqlitePath = join(tempDir, 'test.sqlite')
     repository.close()
 
@@ -918,9 +996,11 @@ describe('createApp', () => {
     ).run(oldInitialPasswordHash, oldInitialPasswordHash)
     db.close()
 
-    repository = createRepository({ sqlitePath })
+    repository = createTestRepository(sqlitePath)
     const app = createApp(repository, { sessionCookieName: 'test_session' })
 
+    expect(repository.getUserByUsername('admin')).toMatchObject({ id: 'user-admin', username: 'admin' })
+    expect(repository.getUserByUsername(adminUsername)).toBeNull()
     await request(app).post('/api/auth/login').send({ username: 'admin', password: 'admin123' }).expect(401)
     await request(app)
       .post('/api/auth/login')
@@ -929,7 +1009,16 @@ describe('createApp', () => {
     await request(app)
       .post('/api/auth/login')
       .send({ username: adminUsername, password: initialPasswordFor(adminUsername) })
-      .expect(200)
+      .expect(401)
+
+    const inspected = new DatabaseSync(sqlitePath)
+    const rotated = inspected
+      .prepare('select password_hash as passwordHash, initial_password_hash as initialPasswordHash from users where id = ?')
+      .get('user-admin') as { passwordHash: string; initialPasswordHash: string | null }
+    inspected.close()
+
+    expect(rotated.passwordHash).not.toBe(oldInitialPasswordHash)
+    expect(rotated.initialPasswordHash).toBe(rotated.passwordHash)
   })
 
   it('migrates every seeded account still using the previous shared initial password', async () => {
@@ -946,7 +1035,7 @@ describe('createApp', () => {
     ).run(oldInitialPasswordHash)
     db.close()
 
-    repository = createRepository({ sqlitePath })
+    repository = createTestRepository(sqlitePath)
     const app = createApp(repository, { sessionCookieName: 'test_session' })
 
     for (const username of [adminUsername, 'jessie', 'lizizhao']) {
@@ -1618,7 +1707,7 @@ describe('createApp', () => {
     )
   })
 
-  it('replaces legacy placeholder account signatures with configured PNG previews', async () => {
+  it('preserves existing placeholder account signatures during seed startup', async () => {
     const sqlitePath = join(tempDir, 'test.sqlite')
     const placeholderSignature = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
       '<svg xmlns="http://www.w3.org/2000/svg"><text>负责人签名</text></svg>',
@@ -1630,7 +1719,7 @@ describe('createApp', () => {
       placeholderSignature,
     )
     db.close()
-    repository = createRepository({ sqlitePath })
+    repository = createTestRepository(sqlitePath)
 
     const app = createApp(repository, { sessionCookieName: 'test_session' })
     const jessie = request.agent(app)
@@ -1638,8 +1727,7 @@ describe('createApp', () => {
 
     const bootstrap = await jessie.get('/api/bootstrap')
 
-    expect(bootstrap.body.currentUser.signatureImage).toMatch(/^data:image\/png;base64,/)
-    expect(bootstrap.body.currentUser.signatureImage).not.toContain('负责人签名')
+    expect(bootstrap.body.currentUser.signatureImage).toBe(placeholderSignature)
   })
 
   it('retires public local account lifecycle APIs while keeping own signature editable', async () => {
@@ -1706,11 +1794,11 @@ describe('createApp', () => {
 
     await firstGuestDevice
       .post('/api/auth/login')
-      .send({ username: 'guest', password: 'hwscguest111' })
+      .send({ username: guestUsername, password: guestPassword })
       .expect(200)
     await secondGuestDevice
       .post('/api/auth/login')
-      .send({ username: 'guest', password: 'hwscguest111' })
+      .send({ username: guestUsername, password: guestPassword })
       .expect(200)
 
     await firstGuestDevice.get('/api/bootstrap').expect(200)
@@ -2018,14 +2106,13 @@ describe('createApp', () => {
     expect(attachmentFilename(response)).toBe('送货单-恒伟实创-武汉-2026-04-28.pdf')
   })
 
-  it('exports a selected multi-destination delivery PDF by delivery index', async () => {
+  it('exports same-destination delivery PDFs with distinct indexed vehicle filenames', async () => {
     const renderPdf = vi.fn(async () => Buffer.from('%PDF-1.4 fake'))
     const app = createApp(repository, { renderPdf, sessionCookieName: 'test_session' })
     const agent = request.agent(app)
     await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) })
 
-    const response = await agent.post('/api/document-export/pdf/delivery').send({
-      deliveryIndex: 1,
+    const payload = {
       draft: buildExportDraft({
         pickupServiceCompanyId: 'service-nanjing-hengwei',
         deliveryServiceCompanyId: 'service-hengwei-shichuang',
@@ -2044,16 +2131,16 @@ describe('createApp', () => {
             shipmentQuantity: '1000',
             sealNumber: '一号封',
             pickupNotes: '',
-            destinationName: '徐州',
-            receiverWarehouseName: '徐州冷链仓',
-            receiverName: '徐州收货人',
+            destinationName: '苏州',
+            receiverWarehouseName: '苏州冷链仓',
+            receiverName: '苏州收货人',
             receiverPhone: '13900000001',
-            receiverAddress: '徐州市冷链园',
+            receiverAddress: '苏州市冷链园',
             customerReceivingTime: '上午收货',
           } as DraftFormValues['lineItems'][number],
           {
             productId: 'product-sample',
-            vehicleNumber: '沪A54321',
+            vehicleNumber: '沪A12345',
             vehicleType: '冷藏车',
             driverName: '王强',
             driverPhone: '13700000001',
@@ -2074,10 +2161,17 @@ describe('createApp', () => {
           } as DraftFormValues['lineItems'][number],
         ],
       }),
-    })
+    }
+    const firstResponse = await agent.post('/api/document-export/pdf/delivery').send({ ...payload, deliveryIndex: 0 })
+    const secondResponse = await agent.post('/api/document-export/pdf/delivery').send({ ...payload, deliveryIndex: 1 })
 
-    expect(response.status).toBe(200)
-    expect(attachmentFilename(response)).toBe('送货单-恒伟实创-苏州-2026-04-28.pdf')
+    expect(firstResponse.status).toBe(200)
+    expect(secondResponse.status).toBe(200)
+    expect(firstResponse.headers['x-formdesk-delivery-index']).toBe('0')
+    expect(secondResponse.headers['x-formdesk-delivery-index']).toBe('1')
+    expect(attachmentFilename(firstResponse)).toBe('送货单-恒伟实创-苏州-车1-沪A12345-2026-04-28.pdf')
+    expect(attachmentFilename(secondResponse)).toBe('送货单-恒伟实创-苏州-车2-沪A12345-2026-04-28.pdf')
+    expect(attachmentFilename(firstResponse)).not.toBe(attachmentFilename(secondResponse))
     expect(renderPdf).toHaveBeenCalledWith(
       expect.objectContaining({
         deliveryDocument: expect.objectContaining({
@@ -2088,6 +2182,53 @@ describe('createApp', () => {
       }),
       'delivery',
     )
+  })
+
+  it('bounds and sanitizes an indexed delivery vehicle segment in the export filename', async () => {
+    const renderPdf = vi.fn(async () => Buffer.from('%PDF-1.4 fake'))
+    const app = createApp(repository, { renderPdf, sessionCookieName: 'test_session' })
+    const agent = request.agent(app)
+    await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) })
+
+    const response = await agent.post('/api/document-export/pdf/delivery').send({
+      deliveryIndex: 0,
+      draft: buildExportDraft({
+        pickupServiceCompanyId: 'service-nanjing-hengwei',
+        deliveryServiceCompanyId: 'service-hengwei-shichuang',
+        lineItems: [
+          {
+            productId: 'product-sample',
+            vehicleNumber: '沪A/?:*?"<>|'.repeat(10),
+            vehicleType: '冷藏车',
+            driverName: '李强',
+            driverPhone: '13700000000',
+            driverIdCard: '310101199001011234',
+            pickupTonnage: '30吨',
+            deliveryTonnage: '30吨',
+            pickupQuantity: '1000',
+            deliveryQuantity: '1000',
+            shipmentQuantity: '1000',
+            sealNumber: '一号封',
+            pickupNotes: '',
+            destinationName: '苏州',
+            receiverWarehouseName: '苏州冷链仓',
+            receiverName: '苏州收货人',
+            receiverPhone: '13900000001',
+            receiverAddress: '苏州市冷链园',
+            customerReceivingTime: '上午收货',
+          },
+        ],
+      }),
+    })
+
+    const filename = attachmentFilename(response)
+    const vehicleSegment = filename.split('-')[4]
+
+    expect(response.status).toBe(200)
+    expect(vehicleSegment).toBe('沪A_沪A_沪A_沪A_沪A_沪A_沪A_沪A_')
+    expect(Array.from(vehicleSegment)).toHaveLength(24)
+    expect(filename).not.toMatch(/[\\/:*?"<>|]/)
+    expect(response.headers['content-disposition'].length).toBeLessThan(400)
   })
 
   it('sanitizes export PDF filename parts and uses fallbacks for missing parts', async () => {
