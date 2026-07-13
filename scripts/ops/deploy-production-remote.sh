@@ -721,6 +721,7 @@ cleanup_failed_release() {
     [[ -z "$path" ]] && continue
     sudo rm -rf -- "$path" || cleanup_status=1
   done
+  [[ -z "${systemd_unit_stage_dir:-}" ]] || sudo rm -rf -- "$systemd_unit_stage_dir" || cleanup_status=1
   rm -rf -- "$deployment_backup_stage" || cleanup_status=1
   rm -rf -- "$incoming_release" "$release_root" "$rollback_root" || cleanup_status=1
   if [[ "$stoka_candidate_image_built" == 1 ]] &&
@@ -745,6 +746,7 @@ cleanup_success_artifacts() {
     "$systemd_unit_dir/.fapiaorule.service.trada-old-$release_id"; do
     sudo rm -rf -- "$path" || cleanup_status=1
   done
+  [[ -z "${systemd_unit_stage_dir:-}" ]] || sudo rm -rf -- "$systemd_unit_stage_dir" || cleanup_status=1
   rm -rf -- "$rollback_root" || cleanup_status=1
   sudo docker image rm "$stoka_candidate_image" >/dev/null 2>&1 || cleanup_status=1
   [[ "$stoka_rollback_tag_created" != 1 ]] || sudo docker image rm "$stoka_rollback_image" >/dev/null 2>&1 || cleanup_status=1
@@ -974,10 +976,12 @@ seal_storage_dir_unit="$(systemd_escape "$seal_storage_dir")"
 seal_auth_bridge_env_file_unit="$(systemd_escape "$seal_auth_bridge_env_file")"
 fapiaorule_sqlite_path_unit="$(systemd_escape "$fapiaorule_sqlite_path")"
 sudo install -d -- "$systemd_unit_dir"
-passauth_unit_stage="$systemd_unit_dir/.passauth.service.trada-stage-$release_id"
-formdesk_unit_stage="$systemd_unit_dir/.formdesk.service.trada-stage-$release_id"
-seal_unit_stage="$systemd_unit_dir/.seal.service.trada-stage-$release_id"
-fapiaorule_unit_stage="$systemd_unit_dir/.fapiaorule.service.trada-stage-$release_id"
+systemd_unit_stage_dir="$systemd_unit_dir/.trada-stage-$release_id"
+sudo install -d -m 700 -- "$systemd_unit_stage_dir"
+passauth_unit_stage="$systemd_unit_stage_dir/passauth.service"
+formdesk_unit_stage="$systemd_unit_stage_dir/formdesk.service"
+seal_unit_stage="$systemd_unit_stage_dir/seal.service"
+fapiaorule_unit_stage="$systemd_unit_stage_dir/fapiaorule.service"
 
 # Final atomic target: sudo tee /etc/systemd/system/passauth.service
 sudo tee "$passauth_unit_stage" >/dev/null <<PASSAUTH_UNIT
