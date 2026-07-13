@@ -141,6 +141,20 @@ function isTradaManagedLocation(headerTokens) {
     : managedLiteralPath(specification)
 }
 
+function isTradaPublicLocation(headerTokens) {
+  if (headerTokens[0] !== 'location') return false
+  const modifier = ['=', '^~', '~', '~*'].includes(headerTokens[1]) ? headerTokens[1] : ''
+  const specification = stripMatchingQuotes(headerTokens.slice(modifier ? 2 : 1).join(' ')).toLowerCase()
+  if (!specification) return false
+  if (modifier === '~' || modifier === '~*') {
+    if (!specification.startsWith('^/trada')) return false
+    const remainder = specification.slice('^/trada'.length)
+    return remainder === '' || remainder.startsWith('/') || remainder.startsWith('$') ||
+      /^\(\?(?:(?:<[^>]+>)|:)?\//.test(remainder) || /^\(\//.test(remainder)
+  }
+  return specification === '/trada' || specification.startsWith('/trada/')
+}
+
 function headerKey(node) {
   return node.headerTokens.join('\u001f')
 }
@@ -212,10 +226,10 @@ function isExactMaintenanceGate(node) {
       arraysEqual(child.headerTokens, maintenanceGateBody[index]))
 }
 
-function containsManagedLocation(nodes) {
+function containsTradaPublicLocation(nodes) {
   return nodes.some((node) => (
-    (node.headerTokens[0] === 'location' && isTradaManagedLocation(node.headerTokens)) ||
-    (node.children && containsManagedLocation(node.children))
+    (node.headerTokens[0] === 'location' && isTradaPublicLocation(node.headerTokens)) ||
+    (node.children && containsTradaPublicLocation(node.children))
   ))
 }
 
@@ -225,7 +239,7 @@ function removeVerifiedMaintenanceGates(root) {
     const children = server.children ?? []
     const gateIndexes = children.flatMap((node, index) => isMaintenanceGateHeader(node) ? [index] : [])
     const nonGateChildren = children.filter((_, index) => !gateIndexes.includes(index))
-    const managesTrada = containsManagedLocation(nonGateChildren)
+    const managesTrada = containsTradaPublicLocation(nonGateChildren)
     if (!managesTrada && gateIndexes.length > 0) {
       throw new Error('maintenance gate appears in a server that has no Trada location')
     }

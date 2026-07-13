@@ -434,6 +434,12 @@ test('maintenance candidate gates every Trada route while preserving ACME, inter
   }
   location ~ ^/trada/(?:stoka|seal)/ { proxy_pass http://apps; }
 }
+server {
+  listen 80;
+  server_name shared.example.invalid;
+  location /internal/passauth/ { proxy_pass http://passauth-internal; }
+  location / { return 308 https://$host$request_uri; }
+}
 `
 
   try {
@@ -496,6 +502,7 @@ test('maintenance candidate gates every Trada route while preserving ACME, inter
       'location /hwsc/ { proxy_pass http://hwsc; }',
       'location /cogentia/ { proxy_pass http://cogentia; }',
       'location = /internal/passauth/verify { proxy_pass http://passauth; }',
+      'location /internal/passauth/ { proxy_pass http://passauth-internal; }',
       genericRegex,
     ]) {
       assert.ok(candidate.includes(preserved), preserved)
