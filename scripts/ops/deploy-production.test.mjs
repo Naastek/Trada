@@ -1564,8 +1564,14 @@ if [[ "$1" == compose ]]; then
         printf '%s\n' '-- PostgreSQL database dump' '-- PostgreSQL database dump complete'
       else
         printf 'lock-session-start\n' >> "$state/log"
+        if [[ "\${TRADA_TEST_LOCK_EXIT_ALWAYS:-}" == 1 ]] ||
+           [[ "\${TRADA_TEST_LOCK_EXIT_ONCE:-}" == 1 && ! -e "$state/lock-session-exited-once" ]]; then
+          : > "$state/lock-session-exited-once"
+          printf 'transient lock session startup failure\n'
+          exit 91
+        fi
         if [[ "\${TRADA_TEST_LOCK_CONFLICT:-}" == 1 ]]; then
-          printf 'Stoka deployment lock conflict\n' >&2
+          printf 'TRADA_DEPLOY_LOCK_CONFLICT\n' >&2
           exit 75
         fi
         if [[ "\${TRADA_TEST_RUNNING_JOB_CONFLICT:-}" == 1 ]]; then
@@ -2080,6 +2086,35 @@ test('deployment lock watchdog heartbeats throughout a long backup phase', async
   }
 })
 
+test('deployment retries one transient Stoka lock-session startup failure before live mutation', async () => {
+  const fixture = await deployFixture()
+  try {
+    const result = runRemote(fixture, '', { TRADA_TEST_LOCK_EXIT_ONCE: '1' })
+    assert.equal(result.status, 0, result.stderr)
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    assert.equal(log.match(/lock-session-start/g)?.length, 2, log)
+    assert.match(result.stderr, /retrying Stoka deployment lock session/i)
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('deployment stops after two unexplained Stoka lock-session startup exits without live mutation', async () => {
+  const fixture = await deployFixture()
+  try {
+    const before = await liveSnapshot(fixture)
+    const result = runRemote(fixture, '', { TRADA_TEST_LOCK_EXIT_ALWAYS: '1' })
+    assert.notEqual(result.status, 0)
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    assert.equal(log.match(/lock-session-start/g)?.length, 2, log)
+    assert.deepEqual(await liveSnapshot(fixture), before)
+    assert.doesNotMatch(log, /systemctl:(restart|enable|daemon-reload)/)
+    assert.doesNotMatch(log, /docker:.*\bup\b/)
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
 test('deployment fails closed when the background lock heartbeat loses its PostgreSQL session', async () => {
   const fixture = await deployFixture()
   try {
@@ -2319,6 +2354,9 @@ test('Stoka deployment-lock contention and schema uncertainty fail before any li
       }
       assert.deepEqual(await liveSnapshot(fixture), before, name)
       const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+      if (name === 'lock' || name === 'running-job') {
+        assert.equal(log.match(/lock-session-start/g)?.length, 1, `${name}: ${log}`)
+      }
       assert.doesNotMatch(log, /systemctl:(restart|enable|daemon-reload)/, name)
       assert.doesNotMatch(log, /docker:.*\bup\b/, name)
     } finally {

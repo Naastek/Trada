@@ -126,6 +126,7 @@ wait_for_lock_marker() {
       return 0
     fi
     if [[ -n "$stoka_lock_pid" ]] && ! kill -0 "$stoka_lock_pid" 2>/dev/null; then
+      [[ ! -s "$stoka_lock_output" ]] || sed 's/^/Stoka lock stdout: /' "$stoka_lock_output" >&2
       [[ ! -s "$stoka_lock_error" ]] || cat "$stoka_lock_error" >&2
       if grep -Fq 'TRADA_DEPLOY_RUNNING_JOB_CONFLICT' "$stoka_lock_output" "$stoka_lock_error" 2>/dev/null; then
         echo 'Stoka has a running restore or backup record; retry after it finishes or explicitly reconcile the interrupted job before deployment.' >&2
@@ -139,7 +140,7 @@ wait_for_lock_marker() {
   done
   [[ ! -s "$stoka_lock_error" ]] || cat "$stoka_lock_error" >&2
   echo "Timed out waiting for Stoka deployment lock marker: $marker" >&2
-  return 1
+  return 2
 }
 
 stop_stoka_lock_watchdog() {
@@ -254,7 +255,9 @@ run_with_stoka_lock_watchdog() {
 }
 
 release_stoka_deploy_locks() {
+  local allow_exited_session_status="${1:-0}"
   local status=0
+  local session_was_alive=0
   stop_stoka_lock_watchdog
   if [[ -n "$stoka_lock_input_fd" ]]; then
     exec 8>&- || status=1
@@ -262,6 +265,7 @@ release_stoka_deploy_locks() {
   fi
 
   if [[ -n "$stoka_lock_pid" ]]; then
+    kill -0 "$stoka_lock_pid" 2>/dev/null && session_was_alive=1
     for ((attempt = 1; attempt <= 50; attempt += 1)); do
       kill -0 "$stoka_lock_pid" 2>/dev/null || break
       sleep 0.1
@@ -277,7 +281,9 @@ release_stoka_deploy_locks() {
       kill -KILL "$stoka_lock_pid" 2>/dev/null || true
       status=1
     fi
-    wait "$stoka_lock_pid" 2>/dev/null || status=1
+    if ! wait "$stoka_lock_pid" 2>/dev/null; then
+      [[ "$allow_exited_session_status" == 1 && "$session_was_alive" == 0 ]] || status=1
+    fi
     stoka_lock_pid=""
   fi
 
@@ -291,6 +297,11 @@ release_stoka_deploy_locks() {
 }
 
 acquire_stoka_deploy_locks() {
+  local lock_attempt=1
+  local marker_status=0
+  local lock_conflict=0
+  local write_status=0
+  while ((lock_attempt <= 2)); do
   rm -rf -- "$stoka_lock_root"
   install -d -m 700 -- "$stoka_lock_root"
   : > "$stoka_lock_output"
@@ -307,7 +318,9 @@ acquire_stoka_deploy_locks() {
   exec 8>"$stoka_lock_fifo"
   stoka_lock_input_fd=8
 
-  printf '%s\n' \
+  if (
+    trap '' PIPE
+    printf '%s\n' \
     "set application_name = 'trada-deploy-$release_id';" \
     "set statement_timeout = '30s';" \
     "set lock_timeout = '5s';" \
@@ -344,16 +357,43 @@ acquire_stoka_deploy_locks() {
     '\else' \
     '  \warn TRADA_DEPLOY_LOCK_CONFLICT' \
     '  \quit 75' \
-    '\endif' \
-    >&"$stoka_lock_input_fd"
-
-  if ! wait_for_lock_marker TRADA_DEPLOY_LOCK_READY; then
-    release_stoka_deploy_locks || true
-    echo 'Stoka restore/backup/deployment locks are unavailable; refusing production cutover.' >&2
-    return 1
+      '\endif' \
+      >&"$stoka_lock_input_fd"
+  ); then
+    write_status=0
+  else
+    write_status=$?
   fi
-  stoka_locks_acquired=1
-  start_stoka_lock_watchdog
+
+  if [[ "$write_status" == 0 ]]; then
+    if wait_for_lock_marker TRADA_DEPLOY_LOCK_READY; then
+      stoka_locks_acquired=1
+      start_stoka_lock_watchdog
+      return 0
+    else
+      marker_status=$?
+    fi
+  else
+    marker_status=1
+    [[ ! -s "$stoka_lock_output" ]] || sed 's/^/Stoka lock stdout: /' "$stoka_lock_output" >&2
+    [[ ! -s "$stoka_lock_error" ]] || cat "$stoka_lock_error" >&2
+    echo 'Stoka deployment lock session closed while its lock request was being written.' >&2
+  fi
+  lock_conflict=0
+  if grep -Eq 'TRADA_DEPLOY_(RUNNING_JOB_)?LOCK_CONFLICT|TRADA_DEPLOY_RUNNING_JOB_CONFLICT' \
+    "$stoka_lock_output" "$stoka_lock_error" 2>/dev/null; then
+    lock_conflict=1
+  fi
+  release_stoka_deploy_locks 1 || true
+  if [[ "$marker_status" == 1 && "$lock_conflict" == 0 && "$lock_attempt" == 1 ]]; then
+    echo 'Retrying Stoka deployment lock session once after an unexplained startup exit.' >&2
+    lock_attempt=$((lock_attempt + 1))
+    sleep 1
+    continue
+  fi
+  echo 'Stoka restore/backup/deployment locks are unavailable; refusing production cutover.' >&2
+  return 1
+  done
 }
 
 assert_stoka_deploy_locks_held() {
