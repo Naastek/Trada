@@ -1368,6 +1368,7 @@ async function deployFixture() {
   const nginx = path.join(root, 'nginx.conf')
   const nginxBak = path.join(root, 'nginx.conf.bak')
   const passauthEnv = path.join(root, 'passauth.env')
+  const formdeskBridge = path.join(root, 'formdesk-bridge.env')
   const sealBridge = path.join(root, 'seal-bridge.env')
   const paths = [
     incoming, bin, state, units,
@@ -1407,6 +1408,12 @@ async function deployFixture() {
   await writeFile(passauthEnv, [
     'NODE_ENV=production',
     `PLATFORM_SQLITE_PATH=${path.join(root, 'passauth-data/platform.sqlite')}`,
+    '',
+  ].join('\n'))
+  await writeFile(formdeskBridge, [
+    'AUTH_BRIDGE_SECRET=test-only',
+    'TRADA_INTERNAL_TOKEN=test-only',
+    'PLATFORM_AUTH_MODE=required',
     '',
   ].join('\n'))
   await writeFile(sealBridge, 'TRADA_INTERNAL_TOKEN=test-only\n')
@@ -1503,6 +1510,9 @@ case "$url" in
   *127.0.0.1:8791*|*127.0.0.1:8792*) printf 401 ;;
   *) printf 200 ;;
 esac
+`)
+  await executable(path.join(bin, 'systemd-analyze'), `#!/usr/bin/env bash
+[[ "\${TRADA_TEST_UNIT_VERIFY_FAIL:-}" != 1 ]]
 `)
   await executable(path.join(bin, 'systemctl'), `#!/usr/bin/env bash
 set -euo pipefail
@@ -1639,13 +1649,13 @@ exec /bin/rm "$@"
   const values = [
     remoteRoot, web.passauth, web.selector, web.formdesk, web.seal, web.fapiaorule,
     passauthEnv, path.join(root, 'passauth-data'), path.join(root, 'formdesk-data/formdesk.sqlite'),
-    path.join(root, 'formdesk-bridge.env'), path.join(root, 'formdesk-data'),
+    formdeskBridge, path.join(root, 'formdesk-data'),
     path.join(root, 'seal-data/seal.sqlite'), path.join(root, 'seal-data/uploads'), sealBridge,
     path.join(root, 'fapiaorule-data/fapiaorule.sqlite'),
     nginx, nginxBak, '1', token, 'https://public.example.invalid',
   ]
   const args = values.map((value) => Buffer.from(value).toString('base64'))
-  return { root, remoteRoot, bin, state, units, web, nginx, args }
+  return { root, remoteRoot, bin, state, units, web, nginx, formdeskBridge, args }
 }
 
 function runRemote(fixture, failAt = '', extraEnv = {}) {
@@ -2025,6 +2035,23 @@ test('maintenance activation failure stops before any application stack mutation
   }
 })
 
+test('missing FormDesk auth bridge env fails before any live mutation', async () => {
+  const fixture = await deployFixture()
+  try {
+    const before = await liveSnapshot(fixture)
+    await rm(fixture.formdeskBridge)
+    const result = runRemote(fixture)
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /FormDesk auth bridge env must exist/)
+    assert.deepEqual(await liveSnapshot(fixture), before)
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    assert.doesNotMatch(log, /systemctl:(restart|enable|daemon-reload)/)
+    assert.doesNotMatch(log, /docker:.*\bup\b/)
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
 test('rollback state is armed before the first web-root and systemd-unit move side effect', async () => {
   for (const scenario of ['web', 'unit']) {
     const fixture = await deployFixture()
@@ -2180,6 +2207,9 @@ test('success commits the release only after internal, edge and normal-TLS check
   assert.match(remote, /systemctl enable seal/)
   assert.match(remote, /systemctl enable fapiaorule/)
   assert.match(remote, /install-nginx-config\.sh[\s\S]*--allow-managed-location-additions/)
+  assert.match(remote, /systemd-analyze verify[\s\S]*passauth_unit_stage[\s\S]*fapiaorule_unit_stage/)
+  assert.doesNotMatch(remote, /WorkingDirectory="/)
+  assert.doesNotMatch(remote, /EnvironmentFile="/)
 
   const sealUnit = remote.match(/SEAL_UNIT_CONTENT[\s\S]*?SEAL_UNIT_CONTENT_END/)?.[0] ?? remote
   assert.doesNotMatch(sealUnit, /SESSION_COOKIE_PATH/)
@@ -2360,11 +2390,12 @@ test('successful release reports cleanup failure with a warning and nonzero stat
   }
 })
 
-test('Stoka deployment-lock contention and schema uncertainty fail before any live mutation', async () => {
+test('deployment lock, schema, and systemd-unit uncertainty fail before any live mutation', async () => {
   for (const [name, env] of [
     ['lock', { TRADA_TEST_LOCK_CONFLICT: '1' }],
     ['running-job', { TRADA_TEST_RUNNING_JOB_CONFLICT: '1' }],
     ['schema', { TRADA_TEST_SCHEMA_CONFLICT: '1' }],
+    ['systemd-unit', { TRADA_TEST_UNIT_VERIFY_FAIL: '1' }],
   ]) {
     const fixture = await deployFixture()
     try {

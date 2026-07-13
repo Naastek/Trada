@@ -47,6 +47,19 @@ release_root="$releases_root/$release_id"
 rollback_root="$deploy_root/rollbacks/$release_id"
 current_release_link="$deploy_root/current"
 systemd_unit_dir="${TRADA_SYSTEMD_UNIT_DIR:-/etc/systemd/system}"
+
+require_systemd_unquoted_path() {
+  local name="$1" value="$2"
+  if [[ "$value" =~ [[:space:]%] ]]; then
+    echo "$name cannot contain whitespace or percent characters because it is emitted as an unquoted systemd path" >&2
+    exit 2
+  fi
+}
+require_systemd_unquoted_path TRADA_DEPLOY_REMOTE_ROOT "$release_root"
+require_systemd_unquoted_path TRADA_PASSAUTH_ENV_FILE "$passauth_env_file"
+require_systemd_unquoted_path TRADA_FORMDESK_AUTH_BRIDGE_ENV_FILE "$formdesk_auth_bridge_env_file"
+require_systemd_unquoted_path TRADA_SEAL_AUTH_BRIDGE_ENV_FILE "$seal_auth_bridge_env_file"
+
 stoka_env_file="$remote_root/backend/apps/stoka/.env"
 stoka_project="${TRADA_STOKA_COMPOSE_PROJECT:-stoka}"
 stoka_lock_max_seconds="${TRADA_DEPLOY_DB_LOCK_MAX_SECONDS:-900}"
@@ -941,6 +954,7 @@ NODE
 
 preflight_passauth_production_env
 command -v soffice >/dev/null 2>&1 || { echo 'LibreOffice soffice is required before deployment' >&2; exit 1; }
+sudo test -s "$formdesk_auth_bridge_env_file" || { echo 'FormDesk auth bridge env must exist before deployment' >&2; exit 1; }
 sudo test -s "$seal_auth_bridge_env_file" || { echo 'Seal auth bridge env must exist before deployment' >&2; exit 1; }
 
 stage_web_root "$release_root/frontend/apps/platform/dist" "$passauth_web_root" passauth
@@ -974,8 +988,8 @@ After=network.target
 Type=simple
 User=ubuntu
 Group=ubuntu
-WorkingDirectory="$release_root_unit"
-EnvironmentFile="$passauth_env_file_unit"
+WorkingDirectory=$release_root_unit
+EnvironmentFile=$passauth_env_file_unit
 Environment=NODE_ENV=production
 ExecStart=/usr/bin/npm --workspace ./backend/apps/platform run start
 Restart=always
@@ -998,7 +1012,7 @@ Wants=passauth.service
 Type=simple
 User=ubuntu
 Group=ubuntu
-WorkingDirectory="$release_root_unit"
+WorkingDirectory=$release_root_unit
 Environment=NODE_ENV=production
 Environment=HOST=127.0.0.1
 Environment=PORT=8791
@@ -1007,7 +1021,7 @@ Environment=SESSION_COOKIE_NAME=formdesk_session
 Environment=SESSION_COOKIE_PATH=/
 Environment=SESSION_COOKIE_SECURE=true
 Environment=CHROME_BIN=/usr/bin/google-chrome
-EnvironmentFile="-$formdesk_auth_bridge_env_file_unit"
+EnvironmentFile=-$formdesk_auth_bridge_env_file_unit
 ExecStart=/usr/bin/npm --workspace ./backend/apps/formdesk run start
 Restart=always
 RestartSec=5
@@ -1029,7 +1043,7 @@ Wants=passauth.service
 Type=simple
 User=ubuntu
 Group=ubuntu
-WorkingDirectory="$release_root_unit"
+WorkingDirectory=$release_root_unit
 Environment=NODE_ENV=production
 Environment=HOST=127.0.0.1
 Environment=PORT=8792
@@ -1039,7 +1053,7 @@ Environment=PLATFORM_AUTH_MODE=required
 Environment=PLATFORM_AUTH_VERIFY_URL=http://127.0.0.1:5176
 Environment=PLATFORM_SESSION_COOKIE_NAME=passauth_session
 Environment=LIBREOFFICE_BIN=/usr/bin/soffice
-EnvironmentFile="-$seal_auth_bridge_env_file_unit"
+EnvironmentFile=-$seal_auth_bridge_env_file_unit
 ExecStart=/usr/bin/npm --workspace ./backend/apps/seal run start
 Restart=always
 RestartSec=5
@@ -1062,7 +1076,7 @@ Wants=passauth.service
 Type=simple
 User=ubuntu
 Group=ubuntu
-WorkingDirectory="$release_root_unit"
+WorkingDirectory=$release_root_unit
 Environment=NODE_ENV=production
 Environment=HOST=127.0.0.1
 Environment=PORT=8793
@@ -1070,7 +1084,7 @@ Environment="SQLITE_PATH=$fapiaorule_sqlite_path_unit"
 Environment=PLATFORM_AUTH_MODE=required
 Environment=PLATFORM_AUTH_VERIFY_URL=http://127.0.0.1:5176
 Environment=PLATFORM_SESSION_COOKIE_NAME=passauth_session
-EnvironmentFile="-$seal_auth_bridge_env_file_unit"
+EnvironmentFile=-$seal_auth_bridge_env_file_unit
 ExecStart=/usr/bin/npm --workspace ./backend/apps/fapiaorule run start
 Restart=always
 RestartSec=5
@@ -1082,6 +1096,9 @@ ReadWritePaths="$(systemd_escape "$(dirname "$fapiaorule_sqlite_path")")" /tmp
 WantedBy=multi-user.target
 FAPIAORULE_UNIT
 # FAPIAORULE_UNIT_CONTENT_END
+
+sudo systemd-analyze verify \
+  "$passauth_unit_stage" "$formdesk_unit_stage" "$seal_unit_stage" "$fapiaorule_unit_stage"
 
 for service in passauth formdesk seal fapiaorule; do capture_service_state "$service"; done
 previous_seal_enabled_state="$(sed -n '1p' "$rollback_root/seal.state")"
