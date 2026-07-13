@@ -1984,7 +1984,7 @@ describe('createApp', () => {
     expect(history.status).toBe(404)
   })
 
-  it('names pickup PDF exports with document type, service company short name, route, and pickup date', async () => {
+  it('names pickup PDF exports with document type, service company short name, origin, and pickup date', async () => {
     const renderPdf = vi.fn(async () => Buffer.from('%PDF-1.4 fake'))
     const app = createApp(repository, { renderPdf, sessionCookieName: 'test_session' })
     const agent = request.agent(app)
@@ -1998,10 +1998,10 @@ describe('createApp', () => {
     })
 
     expect(response.status).toBe(200)
-    expect(attachmentFilename(response)).toBe('提货单-南京恒伟-天津至武汉-2026-04-27.pdf')
+    expect(attachmentFilename(response)).toBe('提货单-南京恒伟-天津-2026-04-27.pdf')
   })
 
-  it('names delivery PDF exports with document type, service company short name, route, and arrival date', async () => {
+  it('names delivery PDF exports with document type, service company short name, destination, and arrival date', async () => {
     const renderPdf = vi.fn(async () => Buffer.from('%PDF-1.4 fake'))
     const app = createApp(repository, { renderPdf, sessionCookieName: 'test_session' })
     const agent = request.agent(app)
@@ -2015,7 +2015,7 @@ describe('createApp', () => {
     })
 
     expect(response.status).toBe(200)
-    expect(attachmentFilename(response)).toBe('送货单-恒伟实创-天津至武汉-2026-04-28.pdf')
+    expect(attachmentFilename(response)).toBe('送货单-恒伟实创-武汉-2026-04-28.pdf')
   })
 
   it('exports a selected multi-destination delivery PDF by delivery index', async () => {
@@ -2077,7 +2077,7 @@ describe('createApp', () => {
     })
 
     expect(response.status).toBe(200)
-    expect(attachmentFilename(response)).toBe('送货单-恒伟实创-天津至苏州-2026-04-28.pdf')
+    expect(attachmentFilename(response)).toBe('送货单-恒伟实创-苏州-2026-04-28.pdf')
     expect(renderPdf).toHaveBeenCalledWith(
       expect.objectContaining({
         deliveryDocument: expect.objectContaining({
@@ -2107,7 +2107,7 @@ describe('createApp', () => {
     })
 
     expect(response.status).toBe(200)
-    expect(attachmentFilename(response)).toBe('提货单-未填抬头-天_津_港至未填终点-未填日期.pdf')
+    expect(attachmentFilename(response)).toBe('提货单-未填抬头-天_津_港-未填日期.pdf')
   })
 
   it('applies service-company linked stamp presets during temporary PDF export', async () => {

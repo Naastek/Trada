@@ -339,11 +339,13 @@ function buildDocumentExportFilename(
   const date = side === 'pickup' ? draft.pickupDate : draft.arrivalDate
   const destinationName =
     side === 'delivery' ? deliveryDocument?.destinationName || draft.destinationName : draft.destinationName
+  const locationName = side === 'pickup' ? draft.originName : destinationName
+  const locationFallback = side === 'pickup' ? '未填起点' : '未填终点'
 
   return [
     documentType,
     filenamePart(serviceCompanyName, '未填抬头'),
-    `${filenamePart(draft.originName, '未填起点')}至${filenamePart(destinationName, '未填终点')}`,
+    filenamePart(locationName, locationFallback),
     filenamePart(date, '未填日期'),
   ].join('-') + '.pdf'
 }
