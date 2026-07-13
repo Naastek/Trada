@@ -305,9 +305,9 @@ encoded_remote_values=()
 for value in "${remote_values[@]}"; do
   encoded_remote_values+=("$(encode_arg "$value")")
 done
-remote_command="bash -s -- ${encoded_remote_values[*]}"
+remote_command="incoming=\$(printf %s $incoming_root_encoded | base64 -d); exec bash \"\$incoming/scripts/ops/deploy-production-remote.sh\" ${encoded_remote_values[*]}"
 
-if ssh "${ssh_args[@]}" "$remote" "$remote_command" < "$archived_controller"; then
+if ssh "${ssh_args[@]}" "$remote" "$remote_command" < /dev/null; then
   :
 else
   controller_status=$?
