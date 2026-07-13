@@ -119,6 +119,7 @@ seal_unit_swapped=0
 fapiaorule_unit_swapped=0
 stoka_env_had_legacy=0
 stoka_sanitized_env=""
+fapiaorule_data_dir_created=0
 maintenance_candidate="$rollback_root/nginx.trada-maintenance.conf"
 maintenance_live_backup="$rollback_root/nginx.maintenance-live"
 maintenance_rollback_backup="$rollback_root/nginx.pre-rollback-final"
@@ -723,6 +724,9 @@ cleanup_failed_release() {
   done
   [[ -z "${systemd_unit_stage_dir:-}" ]] || sudo rm -rf -- "$systemd_unit_stage_dir" || cleanup_status=1
   rm -rf -- "$deployment_backup_stage" || cleanup_status=1
+  if [[ "$fapiaorule_data_dir_created" == 1 ]]; then
+    sudo rmdir -- "$fapiaorule_data_dir" 2>/dev/null || true
+  fi
   rm -rf -- "$incoming_release" "$release_root" "$rollback_root" || cleanup_status=1
   if [[ "$stoka_candidate_image_built" == 1 ]] &&
     ! sudo docker image rm "$stoka_candidate_image" >/dev/null 2>&1; then
@@ -1151,6 +1155,20 @@ passauth_sqlite_path="$(read_passauth_sqlite_path)"
 acquire_stoka_deploy_locks
 run_with_stoka_lock_watchdog create_deployment_backups "$passauth_sqlite_path"
 assert_stoka_deploy_locks_held
+
+# The first FapiaoRule rollout has no database (and may not have a data
+# directory) yet. systemd resolves ReadWritePaths before ExecStart, so the
+# sandbox cannot create this directory on behalf of the application.
+fapiaorule_data_dir="$(dirname "$fapiaorule_sqlite_path")"
+if ! sudo test -d "$fapiaorule_data_dir"; then
+  fapiaorule_data_dir_created=1
+  sudo install -d -o ubuntu -g ubuntu -m 700 -- "$fapiaorule_data_dir"
+fi
+sudo -u ubuntu test -w "$fapiaorule_data_dir" || {
+  echo "FapiaoRule data directory must be writable by ubuntu: $fapiaorule_data_dir" >&2
+  exit 1
+}
+
 checkpoint preflight-complete
 prepare_trada_maintenance
 

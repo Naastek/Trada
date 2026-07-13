@@ -1455,7 +1455,24 @@ fi
   await mkdir(deployRoot, { recursive: true })
   await symlink(remoteRoot, path.join(deployRoot, 'current'))
 
-  await executable(path.join(bin, 'sudo'), '#!/usr/bin/env bash\nexec "$@"\n')
+  await executable(path.join(bin, 'sudo'), `#!/usr/bin/env bash
+if [[ "\${1:-}" == -u ]]; then
+  [[ "\${TRADA_TEST_FAPIAORULE_DIR_NOT_WRITABLE:-}" != 1 ]] || exit 87
+  shift 2
+fi
+exec "$@"
+`)
+  await executable(path.join(bin, 'install'), `#!/usr/bin/env bash
+printf 'install:%s\n' "$*" >> "$TRADA_TEST_STATE/log"
+args=()
+while (( $# > 0 )); do
+  case "$1" in
+    -o|-g) shift 2 ;;
+    *) args+=("$1"); shift ;;
+  esac
+done
+exec /usr/bin/install "\${args[@]}"
+`)
   await executable(path.join(bin, 'npm'), `#!/usr/bin/env bash\nprintf 'npm:%s\\n' "$*" >> "$TRADA_TEST_STATE/log"\nexit 0\n`)
   await executable(path.join(bin, 'node'), `#!/usr/bin/env bash
 set -euo pipefail
@@ -1974,18 +1991,44 @@ test('first FapiaoRule rollout skips the uninitialized SQLite backup and complet
   const fixture = await deployFixture()
   try {
     const fapiaoruleSqlite = path.join(fixture.root, 'fapiaorule-data/fapiaorule.sqlite')
+    await rm(path.dirname(fapiaoruleSqlite), { recursive: true, force: true })
     await assert.rejects(stat(fapiaoruleSqlite), /ENOENT/)
 
     const result = runRemote(fixture)
     assert.equal(result.status, 0, result.stderr)
     assert.match(result.stdout, /Skipping FapiaoRule deployment backup: database is not initialized yet/)
+    const fapiaoruleData = await stat(path.dirname(fapiaoruleSqlite))
+    assert.equal(fapiaoruleData.isDirectory(), true)
+    assert.equal(fapiaoruleData.mode & 0o777, 0o700)
     const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    const dataInstall = log.indexOf(`install:-d -o ubuntu -g ubuntu -m 700 -- ${path.dirname(fapiaoruleSqlite)}`)
+    const serviceRestart = log.indexOf('systemctl:restart passauth formdesk seal fapiaorule')
+    assert.ok(dataInstall >= 0 && serviceRestart > dataInstall, log)
     assert.doesNotMatch(log, /--database-identity fapiaorule/)
     assert.match(log, /--optional-database-identities fapiaorule/)
     await assert.rejects(
       stat(path.join(fixture.remoteRoot, '.trada-deploy/backups/test-release/fapiaorule.sqlite')),
       /ENOENT/,
     )
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('first FapiaoRule rollout fails before live mutation when ubuntu cannot write the data directory', async () => {
+  const fixture = await deployFixture()
+  try {
+    const fapiaoruleData = path.join(fixture.root, 'fapiaorule-data')
+    await rm(fapiaoruleData, { recursive: true, force: true })
+    const before = await liveSnapshot(fixture)
+
+    const result = runRemote(fixture, '', { TRADA_TEST_FAPIAORULE_DIR_NOT_WRITABLE: '1' })
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /must be writable by ubuntu/)
+    assert.deepEqual(await liveSnapshot(fixture), before)
+    await assert.rejects(stat(fapiaoruleData), /ENOENT/)
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    assert.doesNotMatch(log, /nginx-install:maintenance|systemctl:restart/)
   } finally {
     await rm(fixture.root, { recursive: true, force: true })
   }

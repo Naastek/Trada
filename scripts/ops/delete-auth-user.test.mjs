@@ -1720,7 +1720,7 @@ test('required cutover secures backup artifacts and manifest under umask 022', a
   }
 })
 
-test('deploy production PassAuth preflight keeps the ESM import out of fragile SSH inline quoting', async () => {
+test('deploy production executes the uploaded controller instead of an inline SSH script', async () => {
   const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-deploy-preflight-'))
   const binDir = path.join(tmpdir, 'bin')
   const capturePath = path.join(tmpdir, 'ssh-command.txt')
@@ -1751,7 +1751,7 @@ test('deploy production PassAuth preflight keeps the ESM import out of fragile S
     const sshArgs = (await readFile(capturePath)).toString('utf8').split('\0').filter(Boolean)
     assert.equal(sshArgs.length, 6)
     const sshCommand = sshArgs.at(-1) ?? ''
-    assert.match(sshCommand, /^bash -s -- (?:[A-Za-z0-9+/=]+ ?)+$/)
+    assert.match(sshCommand, /^incoming=\$\(printf %s [A-Za-z0-9+/=]+ \| base64 -d\); exec bash "\$incoming\/scripts\/ops\/deploy-production-remote\.sh" (?:[A-Za-z0-9+/=]+ ?)+$/)
     const remoteScript = await readFile(new URL('./deploy-production-remote.sh', import.meta.url), 'utf8')
     assert.doesNotMatch(remoteScript, /from \.\/backend\/apps\/platform\/dist-server\/server\/env\.js/)
     assert.doesNotMatch(remoteScript, /node --input-type=module <<NODE/)
@@ -1766,7 +1766,7 @@ test('deploy production PassAuth preflight keeps the ESM import out of fragile S
   }
 })
 
-test('deploy uses real rsync for a remote root with spaces, apostrophes, and a leading hyphen', async () => {
+test('deploy uses real rsync for special-character paths accepted by the systemd path contract', async () => {
   const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-deploy-quoting-'))
   const binDir = path.join(tmpdir, 'bin')
   const keyDir = path.join(tmpdir, "keys O'Hare")
@@ -1776,9 +1776,8 @@ test('deploy uses real rsync for a remote root with spaces, apostrophes, and a l
   const rsyncSshCapturePath = path.join(tmpdir, 'rsync-ssh-args.bin')
   const remoteRsyncCommandCapturePath = path.join(tmpdir, 'remote-rsync-command.txt')
   const remoteRsyncProtocolCapturePath = path.join(tmpdir, 'remote-rsync-protocol.bin')
-  const remoteScriptCapturePath = path.join(tmpdir, 'remote-script.sh')
   const rsyncRelayPath = path.join(tmpdir, 'rsync-relay.mjs')
-  const remoteRoot = path.join(tmpdir, "-Trada O'Hare;exit 91")
+  const remoteRoot = path.join(tmpdir, "-Trada-O'Hare;exit91")
   const remoteValues = [
     remoteRoot,
     "/var/www/-PassAuth O'Hare",
@@ -1786,14 +1785,14 @@ test('deploy uses real rsync for a remote root with spaces, apostrophes, and a l
     "/var/www/FormDesk O'Hare",
     "/var/www/Seal O'Hare",
     "/var/www/FapiaoRule O'Hare",
-    "/etc/PassAuth O'Hare/passauth.env",
+    "/etc/PassAuth-O'Hare/passauth.env",
     "/var/lib/PassAuth O'Hare",
     "/var/lib/FormDesk O'Hare/formdesk.sqlite",
-    "/etc/FormDesk O'Hare/auth-bridge.env",
+    "/etc/FormDesk-O'Hare/auth-bridge.env",
     "/var/lib/FormDesk O'Hare",
     "/var/lib/Seal O'Hare/seal.sqlite",
     "/var/lib/Seal O'Hare/uploads",
-    "/etc/Seal O'Hare/auth-bridge.env",
+    "/etc/Seal-O'Hare/auth-bridge.env",
     "/var/lib/FapiaoRule O'Hare/fapiaorule.sqlite",
     "/etc/nginx/sites-available/Trada O'Hare",
     "/etc/nginx/sites-available/Trada O'Hare.bak",
@@ -1855,9 +1854,8 @@ index=$((index + 1))
 command_parts=("\${args[@]:$index}")
 remote_command="\${command_parts[*]}"
 
-if [[ "\${remote_command:0:10}" == "bash -s --" ]]; then
+if [[ "$remote_command" == *deploy-production-remote.sh* ]]; then
   for arg in "$@"; do printf '%s\\0' "$arg"; done > ${shellSingleQuote(sshCapturePath)}
-  tee ${shellSingleQuote(remoteScriptCapturePath)} >/dev/null
   exit 0
 fi
 
@@ -1907,15 +1905,11 @@ exec ${shellSingleQuote(process.execPath)} ${shellSingleQuote(rsyncRelayPath)} $
     assert.equal(result.status, 0, `${result.stderr}\nremote rsync command: ${remoteRsyncCommand}`)
     const sshArgs = (await readFile(sshCapturePath)).toString('utf8').split('\0').filter(Boolean)
     const remoteCommand = sshArgs.at(-1) ?? ''
-    const encodedArgs = remoteCommand.match(/^bash -s -- ([A-Za-z0-9+/= ]+)$/)?.[1].split(' ') ?? []
+    const encodedArgs = remoteCommand.match(/deploy-production-remote\.sh" ([A-Za-z0-9+/= ]+)$/)?.[1].split(' ') ?? []
     const decodedArgs = encodedArgs.map((value) => Buffer.from(value, 'base64').toString('utf8'))
     assert.deepEqual(decodedArgs.slice(0, 18), remoteValues)
     assert.match(decodedArgs[18], /^[a-f0-9]+-[0-9]{8}T[0-9]{6}Z-[0-9]+$/)
     assert.equal(decodedArgs[19], 'https://public.example.invalid')
-
-    const remoteScript = await readFile(remoteScriptCapturePath, 'utf8')
-    const syntax = spawnSync('bash', ['-n'], { encoding: 'utf8', input: remoteScript })
-    assert.equal(syntax.status, 0, syntax.stderr)
 
     const rsyncSshArgs = (await readFile(rsyncSshCapturePath)).toString('utf8').split('\0').filter(Boolean)
     assert.deepEqual(rsyncSshArgs.slice(0, 5), ['-i', keyPath, '-p', '2222', 'deploy@example.invalid'])
