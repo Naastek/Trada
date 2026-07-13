@@ -1758,6 +1758,8 @@ test('deployment uploads into an isolated incoming tree and validates the full r
   assert.match(launcher, /cmp -s .*deploy-production-remote\.sh/)
   assert.match(launcher, /controller_status=\$\?[\s\S]*cleanup_partial_incoming/)
   assert.match(remote, /flock -n 9/)
+  assert.match(remote, /sudo cat -- "\$rollback_root\/nginx\.site" > "\$nginx_readable_snapshot"/)
+  assert.match(remote, /create-trada-maintenance-nginx\.mjs" \\\n+    "\$nginx_readable_snapshot"/)
 
   const install = remote.indexOf('npm ci')
   const sharedBuild = remote.indexOf('npm run build:packages')

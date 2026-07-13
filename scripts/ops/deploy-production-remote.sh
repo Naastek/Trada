@@ -121,6 +121,7 @@ stoka_env_had_legacy=0
 stoka_sanitized_env=""
 fapiaorule_data_dir_created=0
 maintenance_candidate="$rollback_root/nginx.trada-maintenance.conf"
+nginx_readable_snapshot="$rollback_root/nginx.site.readable"
 maintenance_live_backup="$rollback_root/nginx.maintenance-live"
 maintenance_rollback_backup="$rollback_root/nginx.pre-rollback-final"
 
@@ -637,10 +638,13 @@ prepare_trada_maintenance() {
     echo 'Live Nginx site is required to build the bounded Trada maintenance gate.' >&2
     return 1
   }
+  # Preserve the privileged snapshot and expose only a private, deploy-user
+  # copy to the Node verifiers. The live Nginx file may be root-only.
+  (umask 077; sudo cat -- "$rollback_root/nginx.site" > "$nginx_readable_snapshot")
   node "$release_root/scripts/ops/create-trada-maintenance-nginx.mjs" \
-    "$rollback_root/nginx.site" "$maintenance_candidate"
+    "$nginx_readable_snapshot" "$maintenance_candidate"
   node "$release_root/scripts/ops/verify-preserved-nginx-locations.mjs" \
-    "$rollback_root/nginx.site" "$maintenance_candidate" --allow-maintenance-gate
+    "$nginx_readable_snapshot" "$maintenance_candidate" --allow-maintenance-gate
 }
 
 activate_trada_maintenance() {
