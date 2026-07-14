@@ -196,8 +196,9 @@ describe('buildDocumentHtml', () => {
     expect(html).toContain('发货方盖章')
   })
 
-  it('prints delivery detail rows with product, transport, seal and remark columns', () => {
+  it('omits driver, vehicle and remark fields from the exported delivery document', () => {
     const html = buildDocumentHtml(resolveDocument(bootstrap, draft), 'delivery')
+    const deliverySheetHtml = html.match(/<article class="paper-sheet delivery-sheet">([\s\S]*?)<\/article>/)?.[1] ?? ''
     const detailHtml = html.slice(html.lastIndexOf('<section class="delivery-sheet__detail-wrap">'))
     const headerHtml = detailHtml.match(/<thead>\s*<tr>([\s\S]*?)<\/tr>\s*<\/thead>/)?.[1] ?? ''
     const firstDetailRow = detailHtml.match(/<tr>\s*<td>1<\/td>([\s\S]*?)<\/tr>/)?.[1] ?? ''
@@ -209,21 +210,22 @@ describe('buildDocumentHtml', () => {
     expect(headerHtml).toContain('<th>单位</th>')
     expect(headerHtml).toContain('<th>送货吨数</th>')
     expect(headerHtml).toContain('<th>送货件数</th>')
-    expect(headerHtml).toContain('<th>司机</th>')
-    expect(headerHtml).toContain('<th>车型</th>')
-    expect(headerHtml).toContain('<th>车号</th>')
-    expect(headerHtml).toContain('<th>司机电话</th>')
     expect(headerHtml).toContain('<th>铅封号</th>')
-    expect(headerHtml).toContain('<th>备注</th>')
+    expect(headerHtml).not.toContain('<th>司机</th>')
+    expect(headerHtml).not.toContain('<th>车型</th>')
+    expect(headerHtml).not.toContain('<th>车号</th>')
+    expect(headerHtml).not.toContain('<th>司机电话</th>')
+    expect(headerHtml).not.toContain('<th>备注</th>')
     expect(headerHtml).not.toContain('<th>身份证</th>')
     expect(detailRows).toHaveLength(5)
     expect(detailHtml).not.toMatch(/<tr>\s*<td>6<\/td>/)
-    expect(firstDetailRow).toContain('李强')
-    expect(firstDetailRow).toContain('冷藏车')
-    expect(firstDetailRow).toContain('沪A12345')
-    expect(firstDetailRow).toContain('13700000000')
     expect(firstDetailRow).toContain('1个')
-    expect(firstDetailRow).toContain('注意温控')
+    expect(deliverySheetHtml).not.toContain('李强')
+    expect(deliverySheetHtml).not.toContain('冷藏车')
+    expect(deliverySheetHtml).not.toContain('沪A12345')
+    expect(deliverySheetHtml).not.toContain('13700000000')
+    expect(deliverySheetHtml).not.toContain('注意温控')
+    expect(deliverySheetHtml).not.toContain('到仓联系接收人')
     expect(firstDetailRow).not.toContain('310101199001011234')
   })
 
@@ -262,7 +264,7 @@ describe('buildDocumentHtml', () => {
     expect(deliveryDetail).not.toContain('1875')
   })
 
-  it('prints per-line seal numbers and remarks in delivery PDF detail rows', () => {
+  it('keeps per-line seal numbers but omits remarks from split multi-vehicle delivery documents', () => {
     const resolved = resolveDocument(bootstrap, {
       ...draft,
       sealNumber: '全局封号',
@@ -300,12 +302,16 @@ describe('buildDocumentHtml', () => {
     const secondDetailRow = secondDetailHtml.match(/<tr>\s*<td>1<\/td>([\s\S]*?)<\/tr>/)?.[1] ?? ''
 
     expect(firstDetailRow).toContain('一号封')
-    expect(firstDetailRow).toContain('第一车备注')
     expect(firstDetailRow).not.toContain('全局封号')
+    expect(firstDeliveryHtml).not.toContain('第一车备注')
     expect(firstDetailRow).not.toContain('全局备注')
+    expect(firstDeliveryHtml).not.toContain('李强')
+    expect(firstDeliveryHtml).not.toContain('沪A12345')
     expect(firstSheetSecondDetailRow).not.toContain('二号封')
     expect(secondDetailRow).toContain('二号封')
-    expect(secondDetailRow).toContain('第二车备注')
+    expect(secondDeliveryHtml).not.toContain('第二车备注')
+    expect(secondDeliveryHtml).not.toContain('王强')
+    expect(secondDeliveryHtml).not.toContain('沪A54321')
   })
 
   it('prints driver ID card numbers in pickup PDF HTML only', () => {
