@@ -9,6 +9,22 @@ describe('Fapiao rule repository', () => {
   let directory = ''; let repository: Repository | undefined
   afterEach(async () => { repository?.close(); repository = undefined; if (directory) await rm(directory, { force: true, recursive: true }); directory = '' })
 
+  it('adds reimbursement metadata columns to an existing batch item table without losing rows', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'fapiaorule-repository-'))
+    const sqlitePath = join(directory, 'rules.sqlite')
+    const db = new DatabaseSync(sqlitePath)
+    db.exec(`
+      create table fapiaorule_batches (id text primary key, owner_auth_user_id text not null, title text not null, status text not null, created_at text not null, updated_at text not null);
+      create table fapiaorule_batch_items (id text primary key, batch_id text not null, kind text not null, original_filename text not null, stored_path text not null, extracted_text_excerpt text not null, classification_category text, classification_status text not null, paired_item_id text, sort_order integer not null, created_at text not null, updated_at text not null);
+      insert into fapiaorule_batches values ('batch-1', 'user-1', '历史批次', 'draft', '2026-01-01', '2026-01-01');
+      insert into fapiaorule_batch_items values ('item-1', 'batch-1', 'invoice', '历史发票.pdf', '/tmp/legacy.pdf', '', '办公费', 'confirmed', null, 0, '2026-01-01', '2026-01-01');
+    `)
+    db.close()
+
+    repository = createRepository({ sqlitePath })
+    expect(repository.getBatchDetail('batch-1', 'user-1')?.items[0]).toMatchObject({ id: 'item-1', amount_cents: null, reimbursement_person: '', note: '' })
+  })
+
   it('migrates legacy category keywords once even when the resulting item type is renamed or deleted later', async () => {
     directory = await mkdtemp(join(tmpdir(), 'fapiaorule-repository-'))
     const sqlitePath = join(directory, 'rules.sqlite')

@@ -13,10 +13,10 @@ export interface StatePayload {
 }
 export interface AuditEntry { id: string; action: string; categoryName: string | null; summary: string; when: string; who: { authUserId: string; displayName: string } }
 export interface TestResult { category: string; status: string; confidence: string; matched_keywords: string[]; candidates: string[]; reason: string }
-export interface PassAuthAccount { id: string }
+export interface PassAuthAccount { id: string; username?: string; displayName?: string }
 export interface Batch { id: string; owner_auth_user_id: string; title: string; status: string; created_at: string; updated_at: string }
 export interface BatchSummary extends Batch { item_count: number }
-export interface BatchItem { id: string; batch_id: string; kind: 'invoice' | 'itinerary'; original_filename: string; extracted_text_excerpt: string; classification_category: string | null; classification_status: 'auto' | 'confirmed' | 'exception'; paired_item_id: string | null; sort_order: number; created_at: string; updated_at: string }
+export interface BatchItem { id: string; batch_id: string; kind: 'invoice' | 'itinerary'; original_filename: string; extracted_text_excerpt: string; classification_category: string | null; classification_status: 'auto' | 'confirmed' | 'exception'; amount_cents?: number | null; reimbursement_person?: string; note?: string; paired_item_id: string | null; sort_order: number; created_at: string; updated_at: string }
 export interface ItemTypeCandidate { key: string; default_category: string }
 export interface Exception { id: string; batch_id: string; batch_item_id: string; reason: string; candidates: string[]; matched_keywords: string[]; item_type_candidates: ItemTypeCandidate[]; status: 'open' | 'resolved' | 'dismissed'; resolved_category: string | null; resolved_by: string | null; resolved_at: string | null; created_at: string }
 export interface ReclassifyItemResponse { item: BatchItem; resolvedException: Exception | null }
@@ -58,7 +58,9 @@ export const fetchBatches = () => requestJson<{ batches: BatchSummary[] }>('/api
 export const deleteBatch = (batchId: string) => requestJson<{ deleted: string }>(`/api/batches/${encodeURIComponent(batchId)}`, { method: 'DELETE' })
 export const uploadBatchItems = (batchId: string, files: File[]) => { const form = new FormData(); files.forEach((file) => form.append('files', file)); return requestJson<{ items: BatchItem[]; exceptions: Exception[] }>(`/api/batches/${encodeURIComponent(batchId)}/items`, { method: 'POST', body: form }) }
 export const fetchBatch = (batchId: string) => requestJson<{ batch: Batch; items: BatchItem[]; exceptions: Exception[] }>(`/api/batches/${encodeURIComponent(batchId)}`)
-export const reclassifyItem = (batchId: string, itemId: string, category: string) => requestJson<ReclassifyItemResponse>(`/api/batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(itemId)}`, { method: 'PATCH', body: JSON.stringify({ classification_category: category }) })
+export const updateBatchItem = (batchId: string, itemId: string, input: { classification_category?: string; amount?: number | null; reimbursement_person?: string; note?: string }) => requestJson<ReclassifyItemResponse>(`/api/batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(itemId)}`, { method: 'PATCH', body: JSON.stringify(input) })
+export const reclassifyItem = (batchId: string, itemId: string, category: string) => updateBatchItem(batchId, itemId, { classification_category: category })
+export const batchItemFileUrl = (batchId: string, itemId: string) => apiUrl(`/api/batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(itemId)}/file`)
 export const reorderItems = (batchId: string, order: string[]) => requestJson<{ items: BatchItem[] }>(`/api/batches/${encodeURIComponent(batchId)}/items/reorder`, { method: 'PATCH', body: JSON.stringify({ order }) })
 export const resolveException = (batchId: string, exceptionId: string, input: { category?: string; pairWithItemId?: string; applyAsDefault?: boolean; itemTypeKey?: string }) => requestJson<{ exception: Exception; item: BatchItem }>(`/api/batches/${encodeURIComponent(batchId)}/exceptions/${encodeURIComponent(exceptionId)}/resolve`, { method: 'POST', body: JSON.stringify(input) })
 

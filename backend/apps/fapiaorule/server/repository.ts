@@ -9,14 +9,14 @@ export interface AuditEntry { id: string; actorAuthUserId: string; actorDisplayN
 export interface Batch { id: string; owner_auth_user_id: string; title: string; status: string; created_at: string; updated_at: string }
 export interface BatchSummary extends Batch { item_count: number }
 export interface BatchDeletion { storedPaths: string[] }
-export interface BatchItem { id: string; batch_id: string; kind: 'invoice' | 'itinerary'; original_filename: string; stored_size_bytes: number; extracted_text_excerpt: string; classification_category: string | null; classification_status: 'auto' | 'confirmed' | 'exception'; paired_item_id: string | null; sort_order: number; created_at: string; updated_at: string }
+export interface BatchItem { id: string; batch_id: string; kind: 'invoice' | 'itinerary'; original_filename: string; stored_size_bytes: number; extracted_text_excerpt: string; classification_category: string | null; classification_status: 'auto' | 'confirmed' | 'exception'; amount_cents: number | null; reimbursement_person: string; note: string; paired_item_id: string | null; sort_order: number; created_at: string; updated_at: string }
 /** Internal-only item shape for reading stored PDFs during server-side export. */
 export interface BatchItemForExport extends BatchItem { stored_path: string }
 export interface BatchException { id: string; batch_id: string; batch_item_id: string; reason: string; candidates: string[]; matched_keywords: string[]; item_type_candidates: Array<{ key: string; default_category: string }>; status: 'open' | 'resolved' | 'dismissed'; resolved_category: string | null; apply_as_default: boolean | null; resolved_by: string | null; resolved_at: string | null; created_at: string }
-export interface UploadBatchItem { id: string; kind: 'invoice' | 'itinerary'; originalFilename: string; storedPath: string; storedSizeBytes: number; extractedTextExcerpt: string; matchedItemTypeKeys?: string[]; classificationCategory: string; classificationStatus: 'auto' | 'exception'; exception?: { reason: string; candidates: string[]; matchedKeywords: string[] } }
+export interface UploadBatchItem { id: string; kind: 'invoice' | 'itinerary'; originalFilename: string; storedPath: string; storedSizeBytes: number; extractedTextExcerpt: string; matchedItemTypeKeys?: string[]; classificationCategory: string; classificationStatus: 'auto' | 'exception'; amountCents?: number | null; reimbursementPerson: string; exception?: { reason: string; candidates: string[]; matchedKeywords: string[] } }
 export interface Repository {
   close(): void; checkHealth(): void; customCategories(): CustomCategory[]; itemTypes(): CustomItemType[]; effectiveRules(): RuleSet; effectiveItemTypes(): RuleSet['item_types']; saveCategory(input: unknown, actor: AuditActor): CustomCategory; deleteCategory(name: string, actor: AuditActor): void; resetBuiltInOverride(name: string, actor: AuditActor): void; replaceCustomRules(input: unknown, actor: AuditActor): { categories: CustomCategory[]; item_types: CustomItemType[] }; saveItemType(input: unknown, actor: AuditActor): CustomItemType; moveItemTypeCategory(key: string, defaultCategory: string, actor: AuditActor): CustomItemType; deleteItemType(key: string, actor: AuditActor): void; resetItemTypeOverride(key: string, actor: AuditActor): void; listAudit(actions?: ReadonlySet<string>): AuditEntry[]
-  createBatch(title: unknown, actor: AuditActor): Batch; listBatches(ownerAuthUserId: string): BatchSummary[]; getBatch(id: string, ownerAuthUserId: string): Batch | undefined; getBatchDetail(id: string, ownerAuthUserId: string): { batch: Batch; items: BatchItem[]; exceptions: BatchException[] } | undefined; getBatchExportDetail(id: string, ownerAuthUserId: string): { batch: Batch; items: BatchItemForExport[]; exceptions: BatchException[] } | undefined; beginBatchDeletion(batchId: string, actor: AuditActor): BatchDeletion; deleteMarkedBatch(batchId: string, actor: AuditActor): void; deleteBatch(batchId: string, actor: AuditActor): { storedPaths: string[] }; addBatchItems(batchId: string, ownerAuthUserId: string, items: UploadBatchItem[], actor: AuditActor): { items: BatchItem[]; exceptions: BatchException[] }; reclassifyBatchItem(batchId: string, itemId: string, category: unknown, actor: AuditActor): { item: BatchItem; resolvedException: BatchException | null }; reorderBatchItems(batchId: string, order: unknown, actor: AuditActor): BatchItem[]; resolveBatchException(batchId: string, exceptionId: string, input: unknown, actor: AuditActor): { item: BatchItem; exception: BatchException }; recordBatchExport(batchId: string, ownerAuthUserId: string, type: 'xlsx' | 'pdf', actor: AuditActor): void
+  createBatch(title: unknown, actor: AuditActor): Batch; listBatches(ownerAuthUserId: string): BatchSummary[]; getBatch(id: string, ownerAuthUserId: string): Batch | undefined; getBatchDetail(id: string, ownerAuthUserId: string): { batch: Batch; items: BatchItem[]; exceptions: BatchException[] } | undefined; getBatchExportDetail(id: string, ownerAuthUserId: string): { batch: Batch; items: BatchItemForExport[]; exceptions: BatchException[] } | undefined; beginBatchDeletion(batchId: string, actor: AuditActor): BatchDeletion; deleteMarkedBatch(batchId: string, actor: AuditActor): void; deleteBatch(batchId: string, actor: AuditActor): { storedPaths: string[] }; addBatchItems(batchId: string, ownerAuthUserId: string, items: UploadBatchItem[], actor: AuditActor): { items: BatchItem[]; exceptions: BatchException[] }; updateBatchItem(batchId: string, itemId: string, input: unknown, actor: AuditActor): { item: BatchItem; resolvedException: BatchException | null }; reorderBatchItems(batchId: string, order: unknown, actor: AuditActor): BatchItem[]; resolveBatchException(batchId: string, exceptionId: string, input: unknown, actor: AuditActor): { item: BatchItem; exception: BatchException }; recordBatchExport(batchId: string, ownerAuthUserId: string, type: 'xlsx' | 'pdf', actor: AuditActor): void
 }
 
 interface CustomCategoryRow { name: string; original_name: string | null; form: string; keywords_json: string; required_attachments_json: string; note: string; updated_at: string }
@@ -78,6 +78,9 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
   ensureColumn(db, 'custom_item_types', 'context_categories_json', "context_categories_json text not null default '[]'")
   ensureColumn(db, 'fapiaorule_batch_items', 'stored_size_bytes', 'stored_size_bytes integer not null default 0')
   ensureColumn(db, 'fapiaorule_batch_items', 'matched_item_type_keys_json', "matched_item_type_keys_json text not null default '[]'")
+  ensureColumn(db, 'fapiaorule_batch_items', 'amount_cents', 'amount_cents integer')
+  ensureColumn(db, 'fapiaorule_batch_items', 'reimbursement_person', "reimbursement_person text not null default ''")
+  ensureColumn(db, 'fapiaorule_batch_items', 'note', "note text not null default ''")
   const readCustom = () => (db.prepare('select * from custom_rule_categories order by rowid').all() as unknown as CustomCategoryRow[]).map(rowToCustom)
   const readItemTypes = () => (db.prepare('select * from custom_item_types order by rowid').all() as unknown as CustomItemTypeRow[]).map(rowToCustomItemType)
   const writeAudit = (actor: AuditActor, action: string, categoryName: string | null, summary: string) => db.prepare('insert into fapiaorule_audit_logs (id, actor_auth_user_id, actor_display_name, action, category_name, summary, created_at) values (?, ?, ?, ?, ?, ?, ?)').run(randomUUID(), actor.authUserId, actor.displayName, action, categoryName, summary, now())
@@ -496,10 +499,10 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         if (totalStoredBytes > MAX_BATCH_STORED_BYTES) throw new HttpError(400, `该报销批次文件总大小不能超过 ${Math.floor(MAX_BATCH_STORED_BYTES / 1024 / 1024)} MiB，请新建批次或分拆报销材料。`)
         const userStoredBytes = (db.prepare('select coalesce(sum(i.stored_size_bytes), 0) as total_stored_bytes from fapiaorule_batch_items i join fapiaorule_batches b on b.id = i.batch_id where b.owner_auth_user_id = ?').get(ownerAuthUserId) as { total_stored_bytes: number }).total_stored_bytes
         if (userStoredBytes + uploadItems.reduce((total, item) => total + item.storedSizeBytes, 0) > MAX_USER_STORED_BYTES) throw new HttpError(400, `当前账号的报销文件总大小不能超过 ${Math.floor(MAX_USER_STORED_BYTES / 1024 / 1024)} MiB，请联系管理员清理历史批次后再上传。`)
-        const insertItem = db.prepare('insert into fapiaorule_batch_items (id, batch_id, kind, original_filename, stored_path, stored_size_bytes, extracted_text_excerpt, matched_item_type_keys_json, classification_category, classification_status, paired_item_id, sort_order, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        const insertItem = db.prepare('insert into fapiaorule_batch_items (id, batch_id, kind, original_filename, stored_path, stored_size_bytes, extracted_text_excerpt, matched_item_type_keys_json, classification_category, classification_status, amount_cents, reimbursement_person, note, paired_item_id, sort_order, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
         const createdAt = now()
         for (const [offset, item] of uploadItems.entries()) {
-          insertItem.run(item.id, batchId, item.kind, item.originalFilename, item.storedPath, item.storedSizeBytes, item.extractedTextExcerpt, JSON.stringify(item.matchedItemTypeKeys ?? []), item.classificationCategory, item.classificationStatus, null, existing.length + offset, createdAt, createdAt)
+          insertItem.run(item.id, batchId, item.kind, item.originalFilename, item.storedPath, item.storedSizeBytes, item.extractedTextExcerpt, JSON.stringify(item.matchedItemTypeKeys ?? []), item.classificationCategory, item.classificationStatus, item.amountCents ?? null, item.reimbursementPerson?.trim() || actor.displayName, '', null, existing.length + offset, createdAt, createdAt)
         }
         const allItems = readBatchItems(batchId)
         const invoicesByName = new Map<string, BatchItemRow[]>()
@@ -552,21 +555,51 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
       const uploadedIds = new Set(uploadItems.map((item) => item.id))
       return { items: detail.items.filter((item) => uploadedIds.has(item.id)), exceptions: detail.exceptions.filter((exception) => uploadedIds.has(exception.batch_item_id)) }
     },
-    reclassifyBatchItem(batchId, itemId, categoryInput, actor) {
-      let category = ''
+    updateBatchItem(batchId, itemId, input, actor) {
       let resolvedException: BatchException | null = null
       db.exec('begin immediate')
       try {
         requireMutableBatch(batchId, actor.authUserId)
-        category = validateCategoryName(categoryInput)
+        if (!plainObject(input)) throw new HttpError(400, '发票信息无效')
         const item = db.prepare('select * from fapiaorule_batch_items where id = ? and batch_id = ?').get(itemId, batchId) as unknown as BatchItemRow | undefined
         if (!item) throw new HttpError(404, '未找到该批次项目')
+        const changes: string[] = []
+        const params: Array<string | number | null> = []
+        let category: string | undefined
+        if (input.classification_category !== undefined) {
+          category = validateCategoryName(input.classification_category)
+          changes.push("classification_category = ?", "classification_status = 'confirmed'")
+          params.push(category)
+        }
+        if (input.amount !== undefined) {
+          if (input.amount !== null && (typeof input.amount !== 'number' || !Number.isFinite(input.amount) || input.amount < 0 || input.amount > 100_000_000)) throw new HttpError(400, '金额必须是 0 到 100000000 之间的数字')
+          if (input.amount !== null && Math.abs(input.amount * 100 - Math.round(input.amount * 100)) > 1e-8) throw new HttpError(400, '金额最多只能保留两位小数')
+          changes.push('amount_cents = ?')
+          params.push(input.amount === null ? null : Math.round(input.amount * 100))
+        }
+        if (input.reimbursement_person !== undefined) {
+          if (typeof input.reimbursement_person !== 'string' || !input.reimbursement_person.trim() || input.reimbursement_person.trim().length > 80) throw new HttpError(400, '报销人不能为空且不能超过 80 字')
+          changes.push('reimbursement_person = ?')
+          params.push(input.reimbursement_person.trim())
+        }
+        if (input.note !== undefined) {
+          if (typeof input.note !== 'string' || input.note.trim().length > 500) throw new HttpError(400, '备注不能超过 500 字')
+          changes.push('note = ?')
+          params.push(input.note.trim())
+        }
+        if (!changes.length) throw new HttpError(400, '请至少提供一项要更新的发票信息')
         const updatedAt = now()
-        db.prepare("update fapiaorule_batch_items set classification_category = ?, classification_status = 'confirmed', updated_at = ? where id = ? and batch_id = ?").run(category, updatedAt, itemId, batchId)
-        const exception = db.prepare("select * from fapiaorule_exceptions where batch_id = ? and batch_item_id = ? and status = 'open' order by created_at limit 1").get(batchId, itemId) as unknown as BatchExceptionRow | undefined
-        if (exception) resolvedException = rowToBatchException(saveExceptionResolution(exception, category, false, actor), item)
+        changes.push('updated_at = ?')
+        params.push(updatedAt, itemId, batchId)
+        db.prepare(`update fapiaorule_batch_items set ${changes.join(', ')} where id = ? and batch_id = ?`).run(...params)
+        if (category) {
+          const exception = db.prepare("select * from fapiaorule_exceptions where batch_id = ? and batch_item_id = ? and status = 'open' order by created_at limit 1").get(batchId, itemId) as unknown as BatchExceptionRow | undefined
+          if (exception) resolvedException = rowToBatchException(saveExceptionResolution(exception, category, false, actor), item)
+        }
         touchBatch(batchId)
-        writeAudit(actor, 'batch_item_reclassified', category, `手动调整报销项目分类：${item.id} → ${category}`)
+        const inputKeys = Object.keys(input).sort()
+        if (inputKeys.length === 1 && inputKeys[0] === 'classification_category' && category) writeAudit(actor, 'batch_item_reclassified', category, `手动调整报销项目分类：${item.id} → ${category}`)
+        else writeAudit(actor, 'batch_item_updated', category ?? item.classification_category, `更新报销项目：${item.id}（字段：${inputKeys.join('、')}）`)
         db.exec('commit')
       } catch (error) { db.exec('rollback'); throw error }
       return { item: rowToBatchItem(db.prepare('select * from fapiaorule_batch_items where id = ?').get(itemId) as unknown as BatchItemRow), resolvedException }

@@ -18,8 +18,8 @@ function response(body: unknown, status = 200) { return new Response(JSON.string
 
 describe('Fapiao app', () => {
   const storage = new Map<string, string>()
-  let currentAccount: { id: string } | null
-  beforeEach(() => { storage.clear(); currentAccount = { id: 'u-1' }; Object.defineProperty(window, 'localStorage', { configurable: true, value: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) } }); vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+  let currentAccount: { id: string; displayName?: string } | null
+  beforeEach(() => { storage.clear(); currentAccount = { id: 'u-1', displayName: '王小明' }; Object.defineProperty(window, 'localStorage', { configurable: true, value: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) } }); vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input)
     if (url.endsWith('/auth/me')) return response({ account: currentAccount })
     if (url.endsWith('/batches')) return response({ batches: [persistedBatch] })
@@ -35,6 +35,7 @@ describe('Fapiao app', () => {
   it('renders navigation and loads effective rules', async () => {
     render(<App />)
     expect(await screen.findByRole('heading', { name: '1. 上传发票与行程单' })).toBeInTheDocument()
+    expect(screen.getByText('王小明')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '报销工作台' })).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: '规则维护' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '规则维护' }))

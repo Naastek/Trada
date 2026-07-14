@@ -5,9 +5,10 @@ import { DatabaseSync } from 'node:sqlite'
 import ExcelJS from 'exceljs'
 import express from 'express'
 import { PDFDocument, StandardFonts } from 'pdf-lib'
+import { PDFParse } from 'pdf-parse'
 import request from 'supertest'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { assertBatchUploadTotalSize, createApp, createBatchUpload, MAX_REQUEST_UPLOAD_BYTES } from './createApp.js'
+import { assertBatchUploadTotalSize, createApp, createBatchUpload, extractInvoiceAmountCents, MAX_REQUEST_UPLOAD_BYTES } from './createApp.js'
 import { createRepository, type Repository } from './repository.js'
 
 describe('Fapiao API', () => {
@@ -33,6 +34,12 @@ describe('Fapiao API', () => {
     }
     return Buffer.from(await document.save())
   }
+
+  it('extracts the payable amount from common invoice text', () => {
+    expect(extractInvoiceAmountCents('金额 99.00 税额 5.00 价税合计（小写）￥104.00')).toBe(10400)
+    expect(extractInvoiceAmountCents('总额: 1,234.56')).toBe(123456)
+    expect(extractInvoiceAmountCents('没有金额字段')).toBeNull()
+  })
 
   it('requires PassAuth and recovers browser navigation', async () => {
     await request(createApp(repository, { platformAuthMode: 'required' })).get('/api/rules/state').expect(401, { message: '请先登录 PassAuth' })
@@ -96,7 +103,7 @@ describe('Fapiao API', () => {
     await api.put('/api/rules/categories').send({ name: '待人工确认' }).expect(400)
     await api.put('/api/rules/categories').send({ name: 'bad/name' }).expect(400)
     await api.put('/api/rules/categories').send({ name: '培训费', original_name: '培训费', form: '付款申请' }).expect(200)
-    await api.delete('/api/rules/categories/培训费').expect(400)
+    await api.delete(`/api/rules/categories/${encodeURIComponent('培训费')}`).expect(400)
     const custom = await api.get('/api/rules/export/custom').expect(200)
     expect(custom.headers['content-disposition']).toContain('attachment')
     expect(JSON.parse(custom.text)).toMatchObject({ categories: expect.arrayContaining([expect.objectContaining({ name: '自定义费用' })]), item_types: [] })
@@ -666,6 +673,8 @@ describe('Fapiao API', () => {
     const detail = await api.get(`/api/batches/${batchId}`).expect(200)
     expect(detail.body.items.filter((item: { paired_item_id: string | null }) => !item.paired_item_id)).toHaveLength(3)
     await request(app('a-2')).get(`/api/batches/${batchId}`).expect(404, { message: '未找到该批次' })
+    await api.get(`/api/batches/${batchId}/items/${invoice.id}/file`).expect(200).expect('content-type', /application\/pdf/)
+    await request(app('a-2')).get(`/api/batches/${batchId}/items/${invoice.id}/file`).expect(404, { message: '未找到该发票文件' })
     await request(app('a-2')).get(`/api/batches/${batchId}/export.xlsx`).expect(404, { message: '未找到该批次' })
     await request(app('a-2')).get(`/api/batches/${batchId}/export.pdf`).expect(404, { message: '未找到该批次' })
     await request(app('a-2')).patch(`/api/batches/${batchId}/items/${unreadable.id}`).send({ classification_category: '快递费' }).expect(404, { message: '未找到该批次' })
@@ -673,7 +682,8 @@ describe('Fapiao API', () => {
     await request(app('a-2')).post(`/api/batches/${batchId}/exceptions/${orphanException.id}/resolve`).send({ pairWithItemId: invoice.id }).expect(404, { message: '未找到该批次' })
 
     await api.post(`/api/batches/${batchId}/exceptions/${orphanException.id}/resolve`).send({ pairWithItemId: invoice.id }).expect(200)
-    await api.patch(`/api/batches/${batchId}/items/${unreadable.id}`).send({ classification_category: '快递费' }).expect(200)
+    await api.patch(`/api/batches/${batchId}/items/${unreadable.id}`).send({ amount: 0.009 }).expect(400, { message: '金额最多只能保留两位小数' })
+    await api.patch(`/api/batches/${batchId}/items/${unreadable.id}`).send({ classification_category: '快递费', amount: 321.45, reimbursement_person: '王小明', note: '客户资料寄送' }).expect(200)
     const reordered = [unreadable.id, invoice.id, itinerary.id, orphan.id]
     await api.patch(`/api/batches/${batchId}/items/reorder`).send({ order: reordered }).expect(200)
     const afterReorder = await api.get(`/api/batches/${batchId}`).expect(200)
@@ -686,7 +696,10 @@ describe('Fapiao API', () => {
     }).expect(200)
     const workbook = new ExcelJS.Workbook()
     await workbook.xlsx.load(xlsx.body)
-    const rows = workbook.getWorksheet('报销台账')!.getColumn(3).values.slice(2)
+    const sheet = workbook.getWorksheet('报销台账')!
+    expect(sheet.getRow(1).values).toEqual([undefined, '序号', '发票名称', '归属的报销类目', '金额', '备注', '报销人'])
+    expect(sheet.getRow(2).values).toEqual([undefined, 1, 'scan.pdf', '快递费', 321.45, '客户资料寄送', '王小明'])
+    const rows = sheet.getColumn(2).values.slice(2)
     expect(rows).toEqual(['scan.pdf', 'taxi.pdf'])
     const exportedPdf = await api.get(`/api/batches/${batchId}/export.pdf`).buffer(true).parse((response, callback) => {
       const chunks: Buffer[] = []
@@ -694,6 +707,13 @@ describe('Fapiao API', () => {
       response.on('end', () => callback(null, Buffer.concat(chunks)))
     }).expect(200)
     expect((await PDFDocument.load(exportedPdf.body)).getPageCount()).toBe(5)
+    const exportedParser = new PDFParse({ data: exportedPdf.body })
+    const exportedText = (await exportedParser.getText()).text
+    await exportedParser.destroy()
+    expect(exportedText).toMatch(/序号\s+1/u)
+    expect(exportedText).toContain('用户 王小明')
+    expect(exportedText).toContain('类目 快递费')
+    expect(exportedText).toContain('金额 ¥321.45')
 
     await api.put('/api/rules/item-types').send({ key: 'Defaultable test item', default_category: '快递费', keywords: ['TARGET'] }).expect(200)
     await api.put('/api/rules/item-types').send({ key: 'Competing test item', default_category: '交通费', keywords: ['OTHERR'] }).expect(200)
