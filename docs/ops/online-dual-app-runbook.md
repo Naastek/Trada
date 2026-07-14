@@ -108,7 +108,7 @@ loopback edge checks finish, the script checks the selector and all five shells
 through this origin with normal TLS validation; it never uses `-k` for public
 checks. Certificate, connection, or non-200 responses make deployment fail.
 
-FormDesk, Stoka, Seal, and FapiaoRule use `PLATFORM_AUTH_MODE=required` in the production
+FormDesk, Stoka, Seal, and Fapiao use `PLATFORM_AUTH_MODE=required` in the production
 steady state. `bridge` is a deliberate migration-only setting: use it only after
 dry-run and verified backups, then switch back to `required` after apply and
 manual login checks. Production configuration must not silently default to
@@ -158,7 +158,7 @@ retain locks indefinitely.
 While those locks are held, deploy creates a release-bound evidence set under
 `.trada-deploy/backups/<release-id>/`. The directory is mode `0700`; the four
 SQLite artifacts, PostgreSQL dump, and manifest are mode `0600` from creation.
-PassAuth, FormDesk, Seal, and FapiaoRule require Node.js `>=22.16.0`, use SQLite's online
+PassAuth, FormDesk, Seal, and Fapiao require Node.js `>=22.16.0`, use SQLite's online
 backup API, and must pass
 `quick_check`, database-identity, size, and SHA-256 verification. Stoka uses a
 plain `pg_dump` with a consistent serializable-deferrable snapshot and must pass

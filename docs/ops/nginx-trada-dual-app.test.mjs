@@ -149,10 +149,11 @@ test('Seal hashed assets use immutable caching from /path/to/trada-web-roots', (
   assert.match(block, /try_files\s+\$uri\s+=404;/)
 })
 
-test('FapiaoRule routes proxy the API and serve the static SPA with scoped cookies', () => {
+test('Fapiao routes proxy the API and serve the static SPA with scoped cookies', () => {
   assert.match(locationBlock('/trada/fapiaorule'), /return\s+308\s+\/trada\/fapiaorule\/\$is_args\$args;/)
 
   const api = locationBlock('/trada/fapiaorule/api/')
+  assert.match(api, /client_max_body_size\s+82m;/)
   assert.match(api, /proxy_pass\s+http:\/\/127\.0\.0\.1:8793\/api\//)
   const preservePrefixedPath = api.indexOf('proxy_cookie_path /fapiaorule /trada/fapiaorule;')
   const rewriteRootPath = api.indexOf('proxy_cookie_path / /trada/fapiaorule;')

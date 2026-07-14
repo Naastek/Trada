@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-if [[ "$#" -ne 20 ]]; then
-  echo "deploy-production-remote.sh expected 20 encoded arguments, received $#" >&2
+if [[ "$#" -ne 21 ]]; then
+  echo "deploy-production-remote.sh expected 21 encoded arguments, received $#" >&2
   exit 2
 fi
 
@@ -29,11 +29,14 @@ seal_sqlite_path="$(decode_arg "${12}")"
 seal_storage_dir="$(decode_arg "${13}")"
 seal_auth_bridge_env_file="$(decode_arg "${14}")"
 fapiaorule_sqlite_path="$(decode_arg "${15}")"
-nginx_site="$(decode_arg "${16}")"
-nginx_site_bak="$(decode_arg "${17}")"
-health_attempts="$(decode_arg "${18}")"
-release_token="$(decode_arg "${19}")"
-public_origin="$(decode_arg "${20}")"
+fapiaorule_data_dir="$(dirname "$fapiaorule_sqlite_path")"
+fapiaorule_storage_dir="$(decode_arg "${16}")"
+fapiaorule_storage_dir="${fapiaorule_storage_dir:-$fapiaorule_data_dir/uploads}"
+nginx_site="$(decode_arg "${17}")"
+nginx_site_bak="$(decode_arg "${18}")"
+health_attempts="$(decode_arg "${19}")"
+release_token="$(decode_arg "${20}")"
+public_origin="$(decode_arg "${21}")"
 
 [[ "$release_token" =~ ^[A-Za-z0-9._-]+$ ]] || { echo 'Invalid deployment release token' >&2; exit 2; }
 [[ "$public_origin" == https://* ]] || { echo 'Release public origin must use https://' >&2; exit 2; }
@@ -120,6 +123,7 @@ fapiaorule_unit_swapped=0
 stoka_env_had_legacy=0
 stoka_sanitized_env=""
 fapiaorule_data_dir_created=0
+fapiaorule_storage_dir_created=0
 maintenance_candidate="$rollback_root/nginx.trada-maintenance.conf"
 nginx_readable_snapshot="$rollback_root/nginx.site.readable"
 maintenance_live_backup="$rollback_root/nginx.maintenance-live"
@@ -477,7 +481,7 @@ env_file="$1"
 url="$2"
 set -a; source "$env_file"; set +a
 token="${TRADA_INTERNAL_TOKEN:-}"
-[[ -n "$token" ]] || { echo "TRADA_INTERNAL_TOKEN is required for FapiaoRule health check" >&2; exit 1; }
+[[ -n "$token" ]] || { echo "TRADA_INTERNAL_TOKEN is required for Fapiao health check" >&2; exit 1; }
 curl -sS -o /dev/null -w "%{http_code}" --connect-timeout 2 --max-time 5 -H "x-trada-internal-token: $token" "$url"
 ' bash "$seal_auth_bridge_env_file" "$url")"; then
       curl_status=0
@@ -728,9 +732,8 @@ cleanup_failed_release() {
   done
   [[ -z "${systemd_unit_stage_dir:-}" ]] || sudo rm -rf -- "$systemd_unit_stage_dir" || cleanup_status=1
   rm -rf -- "$deployment_backup_stage" || cleanup_status=1
-  if [[ "$fapiaorule_data_dir_created" == 1 ]]; then
-    sudo rmdir -- "$fapiaorule_data_dir" 2>/dev/null || true
-  fi
+  [[ "$fapiaorule_storage_dir_created" == 1 ]] && sudo rmdir -- "$fapiaorule_storage_dir" 2>/dev/null || true
+  [[ "$fapiaorule_data_dir_created" == 1 ]] && sudo rmdir -- "$fapiaorule_data_dir" 2>/dev/null || true
   rm -rf -- "$incoming_release" "$release_root" "$rollback_root" || cleanup_status=1
   if [[ "$stoka_candidate_image_built" == 1 ]] &&
     ! sudo docker image rm "$stoka_candidate_image" >/dev/null 2>&1; then
@@ -904,7 +907,7 @@ create_deployment_backups() {
     --database-identity seal \
     --required-table seal_cases
   if [[ ! -e "$fapiaorule_sqlite_path" ]]; then
-    echo "Skipping FapiaoRule deployment backup: database is not initialized yet ($fapiaorule_sqlite_path)"
+    echo "Skipping Fapiao deployment backup: database is not initialized yet ($fapiaorule_sqlite_path)"
     fapiaorule_backup_created=0
   elif node --input-type=module - "$fapiaorule_sqlite_path" <<'NODE'
 import { DatabaseSync } from 'node:sqlite'
@@ -928,10 +931,10 @@ NODE
   else
     fapiaorule_backup_status=$?
     if [[ "$fapiaorule_backup_status" -eq 2 ]]; then
-      echo "Skipping FapiaoRule deployment backup: custom_rule_categories is not initialized yet ($fapiaorule_sqlite_path)"
+      echo "Skipping Fapiao deployment backup: custom_rule_categories is not initialized yet ($fapiaorule_sqlite_path)"
       fapiaorule_backup_created=0
     else
-      echo "Unable to inspect FapiaoRule database before deployment backup: $fapiaorule_sqlite_path" >&2
+      echo "Unable to inspect Fapiao database before deployment backup: $fapiaorule_sqlite_path" >&2
       return "$fapiaorule_backup_status"
     fi
   fi
@@ -983,6 +986,7 @@ seal_sqlite_path_unit="$(systemd_escape "$seal_sqlite_path")"
 seal_storage_dir_unit="$(systemd_escape "$seal_storage_dir")"
 seal_auth_bridge_env_file_unit="$(systemd_escape "$seal_auth_bridge_env_file")"
 fapiaorule_sqlite_path_unit="$(systemd_escape "$fapiaorule_sqlite_path")"
+fapiaorule_storage_dir_unit="$(systemd_escape "$fapiaorule_storage_dir")"
 sudo install -d -- "$systemd_unit_dir"
 systemd_unit_stage_dir="$systemd_unit_dir/.trada-stage-$release_id"
 sudo install -d -m 700 -- "$systemd_unit_stage_dir"
@@ -1081,7 +1085,7 @@ SEAL_UNIT
 # FAPIAORULE_UNIT_CONTENT
 sudo tee "$fapiaorule_unit_stage" >/dev/null <<FAPIAORULE_UNIT
 [Unit]
-Description=FapiaoRule API
+Description=Fapiao API
 After=network.target passauth.service
 Wants=passauth.service
 [Service]
@@ -1093,6 +1097,7 @@ Environment=NODE_ENV=production
 Environment=HOST=127.0.0.1
 Environment=PORT=8793
 Environment="SQLITE_PATH=$fapiaorule_sqlite_path_unit"
+Environment="FAPIAORULE_STORAGE_DIR=$fapiaorule_storage_dir_unit"
 Environment=PLATFORM_AUTH_MODE=required
 Environment=PLATFORM_AUTH_VERIFY_URL=http://127.0.0.1:5176
 Environment=PLATFORM_SESSION_COOKIE_NAME=passauth_session
@@ -1103,7 +1108,7 @@ RestartSec=5
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=full
-ReadWritePaths="$(systemd_escape "$(dirname "$fapiaorule_sqlite_path")")" /tmp
+ReadWritePaths="$(systemd_escape "$(dirname "$fapiaorule_sqlite_path")")" "$fapiaorule_storage_dir_unit" /tmp
 [Install]
 WantedBy=multi-user.target
 FAPIAORULE_UNIT
@@ -1142,7 +1147,7 @@ wait_for_http_status baseline-seal http://127.0.0.1:8792/api/bootstrap '401'
 if sudo systemctl is-active --quiet fapiaorule; then
   wait_for_fapiaorule_health baseline-fapiaorule http://127.0.0.1:8793/internal/platform/health
 elif sudo test -e "$systemd_unit_dir/fapiaorule.service"; then
-  echo 'Existing FapiaoRule unit is inactive; refusing deployment.' >&2
+  echo 'Existing Fapiao unit is inactive; refusing deployment.' >&2
   exit 1
 fi
 wait_for_http_status baseline-stoka http://127.0.0.1:3000/api/health '200'
@@ -1160,16 +1165,24 @@ acquire_stoka_deploy_locks
 run_with_stoka_lock_watchdog create_deployment_backups "$passauth_sqlite_path"
 assert_stoka_deploy_locks_held
 
-# The first FapiaoRule rollout has no database (and may not have a data
+# The first Fapiao rollout has no database (and may not have a data
 # directory) yet. systemd resolves ReadWritePaths before ExecStart, so the
 # sandbox cannot create this directory on behalf of the application.
-fapiaorule_data_dir="$(dirname "$fapiaorule_sqlite_path")"
+[[ "$fapiaorule_storage_dir" == /* ]] || { echo "Fapiao storage directory must be absolute: $fapiaorule_storage_dir" >&2; exit 2; }
 if ! sudo test -d "$fapiaorule_data_dir"; then
   fapiaorule_data_dir_created=1
   sudo install -d -o ubuntu -g ubuntu -m 700 -- "$fapiaorule_data_dir"
 fi
 sudo -u ubuntu test -w "$fapiaorule_data_dir" || {
-  echo "FapiaoRule data directory must be writable by ubuntu: $fapiaorule_data_dir" >&2
+  echo "Fapiao data directory must be writable by ubuntu: $fapiaorule_data_dir" >&2
+  exit 1
+}
+if ! sudo test -d "$fapiaorule_storage_dir"; then
+  fapiaorule_storage_dir_created=1
+  sudo install -d -o ubuntu -g ubuntu -m 700 -- "$fapiaorule_storage_dir"
+fi
+sudo -u ubuntu test -w "$fapiaorule_storage_dir" || {
+  echo "Fapiao storage directory must be writable by ubuntu: $fapiaorule_storage_dir" >&2
   exit 1
 }
 

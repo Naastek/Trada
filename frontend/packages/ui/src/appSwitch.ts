@@ -13,7 +13,7 @@ export const TRADA_APP_SWITCH_OPTIONS: readonly TradaAppSwitchOption[] = [
   { key: 'formdesk', href: TRADA_DEPLOY_BASE_PATHS.formdesk, label: 'FormDesk', description: '制单' },
   { key: 'stoka', href: TRADA_DEPLOY_BASE_PATHS.stoka, label: 'Stoka', description: '计划' },
   { key: 'seal', href: TRADA_DEPLOY_BASE_PATHS.seal, label: 'Seal', description: '用印' },
-  { key: 'fapiaorule', href: TRADA_DEPLOY_BASE_PATHS.fapiaorule, label: 'FapiaoRule', description: '发票规则' },
+  { key: 'fapiaorule', href: TRADA_DEPLOY_BASE_PATHS.fapiaorule, label: 'Fapiao', description: '发票' },
   { key: 'passauth', href: TRADA_DEPLOY_BASE_PATHS.passauth, label: 'PassAuth', description: '账号' },
 ]
 

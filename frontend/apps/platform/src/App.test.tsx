@@ -1133,7 +1133,7 @@ describe('PassAuth UI', () => {
     expect(within(destinationGroup).getByRole('radio', { name: /FormDesk.*制单/i })).toBeInTheDocument()
     expect(within(destinationGroup).getByRole('radio', { name: /Stoka.*计划/i })).toBeInTheDocument()
     expect(within(destinationGroup).getByRole('radio', { name: /Seal.*用印/i })).toBeInTheDocument()
-    expect(within(destinationGroup).getByRole('radio', { name: /FapiaoRule.*发票规则/i })).toBeInTheDocument()
+    expect(within(destinationGroup).getByRole('radio', { name: /Fapiao.*发票/i })).toBeInTheDocument()
     expect(within(destinationGroup).queryByRole('radio', { name: /PassAuth.*账号/i })).not.toBeInTheDocument()
     expect(within(destinationGroup).queryByText(/默认优先回到登录前页面/i)).not.toBeInTheDocument()
   })
@@ -1155,7 +1155,7 @@ describe('PassAuth UI', () => {
 
     expect(within(destinationGroup).getByRole('radio', { name: /FormDesk.*制单/i })).toBeChecked()
     expect(within(destinationGroup).getAllByRole('radio')).toHaveLength(4)
-    expect(within(destinationGroup).getByRole('radio', { name: /FapiaoRule.*发票规则/i })).toBeInTheDocument()
+    expect(within(destinationGroup).getByRole('radio', { name: /Fapiao.*发票/i })).toBeInTheDocument()
   })
 
   it('uses the matching software shortcut directly instead of a duplicate return option', async () => {

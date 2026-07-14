@@ -1,61 +1,156 @@
+import builtInItemTypes from './data/itemTypes.json' with { type: 'json' }
 import builtInRules from './data/rules.json' with { type: 'json' }
 
-export interface RuleCategory { name: string; form: string; keywords: string[]; required_attachments: string[]; note?: string }
+export interface RuleCategory { name: string; form: string; required_attachments: string[]; note?: string }
 export interface CustomCategory extends RuleCategory { original_name?: string }
-export interface RuleSet { policy: Record<string, unknown>; categories: RuleCategory[]; ambiguous_item_rules: AmbiguousRule[]; context_resolvers: ContextResolver[] }
-interface AmbiguousRule { keywords: string[]; candidates: string[]; reason: string }
+export interface ItemType { key: string; default_category: string; context_sensitive: boolean; context_categories?: string[]; keywords: string[]; note?: string }
+export interface CustomItemType extends ItemType { original_key?: string }
+export interface RuleSet { policy: Record<string, unknown>; categories: RuleCategory[]; item_types: ItemType[]; context_resolvers: ContextResolver[] }
 interface ContextResolver { keywords: string[]; category: string }
 export interface ClassificationResult { source: string; filename: string; category: string; status: string; confidence: string; matched_keywords: string[]; candidates: string[]; reason: string; text_chars: number }
 
 export const REVIEW_DIR = '待人工确认'
 export const UNREADABLE_DIR = '无法读取-待处理'
 export const RESERVED_CATEGORY_NAMES = new Set([REVIEW_DIR, '重复票据-不上传', UNREADABLE_DIR, '报销工作台'])
+/** Keep request-time classification bounded without affecting persisted excerpts. */
+export const MAX_CLASSIFICATION_TEXT_CHARS = 64 * 1024
+const MAX_KEYWORD_OCCURRENCES = 64
 
 function clone<T>(value: T): T { return JSON.parse(JSON.stringify(value)) as T }
-export function builtInRuleSet(): RuleSet { return clone(builtInRules) as RuleSet }
+export function builtInItemTypeSet(): ItemType[] { return clone(builtInItemTypes.item_types) as ItemType[] }
+export function builtInRuleSet(): RuleSet { return { ...(clone(builtInRules) as Omit<RuleSet, 'item_types'>), item_types: builtInItemTypeSet() } }
 export function normalizeText(text: string): string { return text.replace(/\s+/g, ' ').trim() }
 
 /** Matches LocalApp.effective_rules: only category rows are overrideable. */
 export function effectiveRules(customCategories: CustomCategory[]): RuleSet {
   const rules = builtInRuleSet()
   const byName = new Map(rules.categories.map((item) => [item.name, item]))
+  const renamedCategories = new Map<string, string>()
   for (const custom of customCategories) {
     const original = custom.original_name || custom.name
     const target = byName.get(original)
-    const clean: RuleCategory = { name: custom.name, form: custom.form || '费用报销', keywords: custom.keywords || [], required_attachments: custom.required_attachments || [], note: custom.note || '' }
+    const clean: RuleCategory = { name: custom.name, form: custom.form || '费用报销', required_attachments: custom.required_attachments || [], note: custom.note || '' }
     if (target) {
       Object.assign(target, clean)
-      if (clean.name !== original) { byName.delete(original); byName.set(clean.name, target) }
+      if (clean.name !== original) { byName.delete(original); byName.set(clean.name, target); renamedCategories.set(original, clean.name) }
     } else { rules.categories.push(clean); byName.set(clean.name, clean) }
   }
+  rules.item_types = rules.item_types.map((itemType) => ({ ...itemType, default_category: renamedCategories.get(itemType.default_category) ?? itemType.default_category, ...(itemType.context_categories ? { context_categories: itemType.context_categories.map((category) => renamedCategories.get(category) ?? category) } : {}) }))
+  rules.context_resolvers = rules.context_resolvers.map((resolver) => ({ ...resolver, category: renamedCategories.get(resolver.category) ?? resolver.category }))
   return rules
 }
 
+export function effectiveItemTypes(customItemTypes: CustomItemType[]): ItemType[] {
+  const itemTypes = builtInItemTypeSet()
+  const byKey = new Map(itemTypes.map((item) => [item.key, item]))
+  for (const custom of customItemTypes) {
+    const original = custom.original_key || custom.key
+    const target = byKey.get(original)
+    const contextCategories = custom.context_categories ?? target?.context_categories
+    const clean: ItemType = { key: custom.key, default_category: custom.default_category, context_sensitive: custom.context_sensitive, ...(contextCategories ? { context_categories: contextCategories } : {}), keywords: custom.keywords || [], note: custom.note || '' }
+    if (target) {
+      Object.assign(target, clean)
+      if (clean.key !== original) { byKey.delete(original); byKey.set(clean.key, target) }
+    } else { itemTypes.push(clean); byKey.set(clean.key, clean) }
+  }
+  return itemTypes
+}
+
+/**
+ * A shorter keyword should not count when every occurrence of it is wholly
+ * contained in a longer matched keyword.  Keep it when it also occurs on its
+ * own elsewhere in the document: that occurrence is a real signal.
+ */
+function matchedKeywords(text: string, keywords: string[]) {
+  type Hit = { keyword: string; start: number; end: number }
+  type Interval = { start: number; end: number }
+  const hitsByLength = new Map<number, Hit[]>()
+  for (const keyword of new Set(keywords)) {
+    let occurrenceCount = 0
+    for (let start = text.indexOf(keyword); start >= 0 && occurrenceCount < MAX_KEYWORD_OCCURRENCES; start = text.indexOf(keyword, start + 1)) {
+      const hits = hitsByLength.get(keyword.length) ?? []
+      hits.push({ keyword, start, end: start + keyword.length })
+      hitsByLength.set(keyword.length, hits)
+      occurrenceCount += 1
+    }
+  }
+  const mergeIntervals = (existing: Interval[], additions: readonly Hit[]): Interval[] => {
+    const intervals = [...existing, ...additions].sort((left, right) => left.start - right.start || right.end - left.end)
+    const merged: Interval[] = []
+    for (const interval of intervals) {
+      const previous = merged.at(-1)
+      if (previous && interval.start <= previous.end) previous.end = Math.max(previous.end, interval.end)
+      else merged.push({ start: interval.start, end: interval.end })
+    }
+    return merged
+  }
+  const isCovered = (intervals: readonly Interval[], hit: Hit) => {
+    let low = 0; let high = intervals.length - 1
+    while (low <= high) {
+      const middle = Math.floor((low + high) / 2)
+      const interval = intervals[middle]!
+      if (interval.start > hit.start) high = middle - 1
+      else if (interval.end >= hit.end) return true
+      else low = middle + 1
+    }
+    return false
+  }
+  let longerKeywordIntervals: Interval[] = []
+  const independentHits: Hit[] = []
+  for (const length of [...hitsByLength.keys()].sort((left, right) => right - left)) {
+    const hits = hitsByLength.get(length)!
+    independentHits.push(...hits.filter((hit) => !isCovered(longerKeywordIntervals, hit)))
+    longerKeywordIntervals = mergeIntervals(longerKeywordIntervals, hits)
+  }
+  return {
+    keywords: [...new Set(independentHits.map((hit) => hit.keyword))].sort(),
+    independentlyMatchedKeywords: new Set(independentHits.map((hit) => hit.keyword)),
+  }
+}
+
 export function classify(text: string, filename: string, source: string, rules: RuleSet): ClassificationResult {
-  const joined = normalizeText(`${filename} ${text}`)
+  const classificationText = text.slice(0, MAX_CLASSIFICATION_TEXT_CHARS)
+  const classificationFilename = filename.slice(0, MAX_CLASSIFICATION_TEXT_CHARS)
+  const joined = normalizeText(`${classificationFilename} ${classificationText}`)
   const result = (category: string, status: string, confidence: string, matched_keywords: string[], candidates: string[], reason: string): ClassificationResult => ({ source, filename, category, status, confidence, matched_keywords, candidates, reason, text_chars: text.length })
   if (joined.includes('行程单')) return result(REVIEW_DIR, '待确认', '低', ['行程单'], ['差旅费（境内）'], '新制度未规定行程单一律不上传；请确认它是有效航空运输凭证还是仅作佐证')
   if (!text) return result(UNREADABLE_DIR, '待确认', '无', [], [], '未提取到票面文本（扫描件/OFD 需 OCR 或转换）；文件名线索不足以自动分类')
-  const contextHits: Array<[string, string[]]> = []
-  for (const resolver of rules.context_resolvers) {
-    const hits = resolver.keywords.filter((word) => text.includes(word))
-    if (hits.length) contextHits.push([resolver.category, hits])
-  }
-  for (const ambiguous of rules.ambiguous_item_rules) {
-    const itemHits = ambiguous.keywords.filter((word) => joined.includes(word))
-    if (!itemHits.length) continue
-    const resolved = contextHits.filter(([category]) => ambiguous.candidates.includes(category))
-    if (new Set(resolved.map(([category]) => category)).size === 1) {
-      const category = resolved[0][0]
-      const contextWords = [...new Set(resolved.flatMap(([, hits]) => hits))].sort()
-      return result(category, '已分类', '高', [...new Set([...itemHits, ...contextWords])].sort(), [category], `业务用途关键词已消除歧义：${ambiguous.reason}`)
-    }
-    return result(REVIEW_DIR, '待确认', '低', [...new Set(itemHits)].sort(), ambiguous.candidates, ambiguous.reason)
-  }
-  const scores = rules.categories.map((category) => ({ score: new Set(category.keywords.filter((word) => joined.includes(word))).size, name: category.name, hits: [...new Set(category.keywords.filter((word) => joined.includes(word)))].sort() })).filter((entry) => entry.score > 0).sort((left, right) => right.score - left.score || (left.name < right.name ? -1 : left.name > right.name ? 1 : 0))
-  if (!scores.length) return result(REVIEW_DIR, '待确认', '无', [], [], '未命中新制度分类关键词')
+  const resolverHits = rules.context_resolvers.map((resolver) => ({ category: resolver.category, keywords: resolver.keywords.filter((word) => classificationText.includes(word)) })).filter((resolver) => resolver.keywords.length)
+  const keywordMatches = matchedKeywords(joined, rules.item_types.flatMap((itemType) => itemType.keywords))
+  const matches = rules.item_types.map((itemType) => {
+    const itemKeywords = itemType.keywords.filter((word) => keywordMatches.keywords.includes(word))
+    const resolved = itemType.context_sensitive ? resolverHits.filter((resolver) => itemType.context_categories?.includes(resolver.category)) : []
+    const categories = [...new Set(resolved.map((resolver) => resolver.category))]
+    const override = categories.length === 1 && categories[0] !== itemType.default_category ? categories[0] : ''
+    return { itemType, keywords: itemKeywords, category: override || itemType.default_category, override, contextCategories: categories, resolverKeywords: [...new Set(resolved.flatMap((resolver) => resolver.keywords))].sort() }
+  }).filter((entry) => entry.keywords.length)
+  if (!matches.length) return result(REVIEW_DIR, '待确认', '无', [], [], '未命中任何开票项目关键词')
+  const contextConflicts = matches.filter((entry) => entry.contextCategories.length > 1)
+  if (contextConflicts.length) return result(
+    REVIEW_DIR,
+    '待确认',
+    '低',
+    [...new Set(contextConflicts.flatMap((entry) => [...entry.keywords, ...entry.resolverKeywords]))].sort(),
+    [...new Set(contextConflicts.flatMap((entry) => entry.contextCategories))].sort(),
+    '业务用途关键词命中多个允许分类，需要人工确认',
+  )
+  const scores = [...new Set(matches.map((entry) => entry.category))].map((category) => {
+    const entries = matches.filter((entry) => entry.category === category)
+    const keywords = [...new Set(entries.flatMap((entry) => entry.keywords))].sort()
+    return { category, entries, score: keywords.length, keywords }
+  }).sort((left, right) => right.score - left.score || (left.category < right.category ? -1 : left.category > right.category ? 1 : 0))
   const tied = scores.filter((entry) => entry.score === scores[0].score)
-  if (tied.length > 1) return result(REVIEW_DIR, '待确认', '低', [...new Set(tied.flatMap((entry) => entry.hits))].sort(), tied.map((entry) => entry.name), '多个费用类别得分相同，需要结合业务用途确认')
-  const winner = scores[0]
-  return result(winner.name, '已分类', winner.score >= 2 ? '高' : '中', winner.hits, [winner.name], '命中新制度费用类别关键词')
+  const hasStandaloneNestedTie = tied.some((entry) => entry.keywords.some((keyword) => keywordMatches.independentlyMatchedKeywords.has(keyword) && tied.some((other) => other !== entry && other.keywords.some((otherKeyword) => otherKeyword.length > keyword.length && otherKeyword.includes(keyword)))))
+  if (tied.length > 1 && hasStandaloneNestedTie) return result(REVIEW_DIR, '待确认', '低', [...new Set(tied.flatMap((entry) => entry.keywords))].sort(), tied.map((entry) => entry.category).sort(), '多个费用类别得分相同，需要结合业务用途确认')
+  // A longer keyword only breaks a tie when it contains a keyword from another
+  // tied category.  For example, “机动车保险 出差” retains the automotive result
+  // because “机动车保险” contains the travel keyword “动车”, which was suppressed
+  // as a nested-only hit.  Length alone is not classification evidence: unrelated
+  // ties such as “培训费 快递服务” must remain in manual review.
+  const nestedOverlapWinners = tied.filter((entry) => entry.keywords.some((keyword) => tied.some((other) => other !== entry && other.entries.some((otherEntry) => otherEntry.itemType.keywords.some((otherKeyword) => otherKeyword.length < keyword.length && keyword.includes(otherKeyword) && joined.includes(otherKeyword))))))
+  if (tied.length > 1 && nestedOverlapWinners.length !== 1) return result(REVIEW_DIR, '待确认', '低', [...new Set(tied.flatMap((entry) => entry.keywords))].sort(), tied.map((entry) => entry.category).sort(), '多个费用类别得分相同，需要结合业务用途确认')
+  const winner = nestedOverlapWinners[0] || scores[0]
+  const overrides = winner.entries.filter((entry) => entry.override)
+  const resolverKeywords = [...new Set(overrides.flatMap((entry) => entry.resolverKeywords))].sort()
+  return result(winner.category, '已分类', winner.score >= 2 ? '高' : '中', winner.keywords, [winner.category], overrides.length ? `业务用途关键词已确定分类：${resolverKeywords.join('、')}` : '命中开票项目默认规则')
 }

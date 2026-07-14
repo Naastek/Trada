@@ -1,15 +1,15 @@
 # Trada UI 设计规范与新软件接入规范
 
-本文档约束 Trada 平台下已有 UI 软件和未来新增软件。当前适用范围包括 PassAuth、FormDesk、Stoka、Seal、FapiaoRule，以及未来平行于 `frontend/apps/*` 和 `backend/apps/*` 的新应用。
+本文档约束 Trada 平台下已有 UI 软件和未来新增软件。当前适用范围包括 PassAuth、FormDesk、Stoka、Seal、Fapiao，以及未来平行于 `frontend/apps/*` 和 `backend/apps/*` 的新应用。
 
 > 当前 Stoka 工作台默认进入全盘透视主驾驶舱；总览和仓库产品池是全盘透视内的二级视角；SKU 时间线保留库存走势图表能力，作为矩阵、补货队列和仓库产品池的下钻视角；补货队列是每日待办和处置清单，相关 token 与组件规范以本文为准。
 
 ## 设计目标
 
 - UI 统一：同一平台内的壳层、导航、控件、状态反馈和权限展示使用同一套视觉语言。
-- 边界清晰：共享平台只展示和转发模块权限，不持久化 FormDesk、Stoka、Seal 或 FapiaoRule 的业务数据与业务权限。
+- 边界清晰：共享平台只展示和转发模块权限，不持久化 FormDesk、Stoka、Seal 或 Fapiao 的业务数据与业务权限。
 - 工具优先：这是内部运营软件，不做营销页、大 Hero、装饰性插画或低密度展示。
-- 新软件可接入：新应用按本文档创建页面后，应能和 FormDesk、Stoka、Seal、FapiaoRule、PassAuth 保持一致的 UX、视觉和模块边界。
+- 新软件可接入：新应用按本文档创建页面后，应能和 FormDesk、Stoka、Seal、Fapiao、PassAuth 保持一致的 UX、视觉和模块边界。
 
 ## 当前软件定义
 
@@ -88,13 +88,14 @@ Seal 是用印归档系统，承担合同上传、PDF 预览内用印编辑、�
 - Stoka 角色、库存、需求、船期、备份和操作日志。
 - PassAuth 共享账号创建、密码重置或模块授权管理入口。
 
-### FapiaoRule
+### Fapiao
 
-FapiaoRule 是发票规则定义共享工具，所有活跃 PassAuth 账号可用。
+Fapiao 是发票定义共享工具，所有活跃 PassAuth 账号可用。
 
 应显示：
 
-- 发票规则定义、规则覆盖和规则变更审计。
+- 发票定义、规则覆盖和规则变更审计。
+- 报销工作台：发票批量上传、分类审核、异常处理、行程单关联、导出 Excel/合并 PDF。
 - 软件切换入口和账号退出入口。
 
 不应显示：
@@ -107,7 +108,7 @@ FapiaoRule 是发票规则定义共享工具，所有活跃 PassAuth 账号可�
 - 每个软件首屏是实际工作界面，不是营销落地页。
 - 主导航按业务域分组，避免重复入口。设置类页面归入系统设置；Stoka 业务参数作为系统设置中的“业务参数”分区，不单独占用侧栏入口。
 - 同一动作只保留一个主要入口。重复的页脚主题切换、重复备份入口、重复权限文本都应删除。
-- 顶部或侧栏的软件切换入口只显示软件名称和短动作，例如 `FormDesk / 制单`、`Stoka / 计划`、`Seal / 用印`、`FapiaoRule / 发票规则`、`PassAuth / 账号`。
+- 顶部或侧栏的软件切换入口只显示软件名称和短动作，例如 `FormDesk / 制单`、`Stoka / 计划`、`Seal / 用印`、`Fapiao / 发票`、`PassAuth / 账号`。
 - 删除、停用、恢复、重置密码等危险操作必须有明确文案和确认门槛。
 
 ## Shell 与侧边栏
@@ -131,7 +132,7 @@ FapiaoRule 是发票规则定义共享工具，所有活跃 PassAuth 账号可�
 - `AppSwitchMenu` 的 summary、浮层菜单、菜单选项、当前项样式由 `@trada/ui/styles/shell.css` 统一控制；各应用只允许用本地样式调整它在侧栏里的布局位置，例如 `margin-top: auto`，不要复制 `.sidebar-app-switch__menu` 等内部视觉规则。
 - 小屏断点统一使用 `1023px`。小屏隐藏桌面侧栏，使用顶部移动菜单。
 - 移动菜单为顶部 sticky header，不把完整侧栏改成页面顶部全宽列表。
-- 移动菜单必须提供软件切换入口；桌面侧栏隐藏后，FormDesk、Stoka、Seal、FapiaoRule、PassAuth 仍必须可从小屏界面互相跳转。
+- 移动菜单必须提供软件切换入口；桌面侧栏隐藏后，FormDesk、Stoka、Seal、Fapiao、PassAuth 仍必须可从小屏界面互相跳转。
 
 ## 视觉规范
 
@@ -208,7 +209,7 @@ Stoka 标准业务表格统一使用 `frontend/apps/stoka/src/components/TableSy
 
 ### 共享组件库 `@trada/ui`
 
-平台 UI 基元统一收口到 `@trada/ui`，**PassAuth、FormDesk、Stoka、Seal、FapiaoRule 五个应用都必须共用同一份实现**，未来新软件也从这里取用，不在各应用内重复造同名组件或同名 CSS。（历史上仅 FormDesk 和 Stoka 较完整采用，PassAuth/Seal 存在大量手写壳层、页头、弹窗、状态、权限 UI，属待收敛的技术债，见 [UI_AUDIT_REPORT.md](UI_AUDIT_REPORT.md) 与 [UI_UNIFICATION_STRATEGY.md](UI_UNIFICATION_STRATEGY.md)。）
+平台 UI 基元统一收口到 `@trada/ui`，**PassAuth、FormDesk、Stoka、Seal、Fapiao 五个应用都必须共用同一份实现**，未来新软件也从这里取用，不在各应用内重复造同名组件或同名 CSS。（历史上仅 FormDesk 和 Stoka 较完整采用，PassAuth/Seal 存在大量手写壳层、页头、弹窗、状态、权限 UI，属待收敛的技术债，见 [UI_AUDIT_REPORT.md](UI_AUDIT_REPORT.md) 与 [UI_UNIFICATION_STRATEGY.md](UI_UNIFICATION_STRATEGY.md)。）
 
 边界：
 
@@ -364,7 +365,7 @@ Stoka 用户客户范围属于 Stoka 本地业务权限。它可以显示在 Sto
 
 - 桌面默认侧栏是 `184px`，折叠是 `72px`，且有可访问的折叠/展开按钮。
 - 小屏 `1023px` 以下隐藏桌面侧栏，并显示顶部移动菜单。
-- 小屏移动菜单中仍可切换 `FormDesk / 制单`、`Stoka / 计划`、`Seal / 用印`、`FapiaoRule / 发票规则`、`PassAuth / 账号`。
+- 小屏移动菜单中仍可切换 `FormDesk / 制单`、`Stoka / 计划`、`Seal / 用印`、`Fapiao / 发票`、`PassAuth / 账号`。
 - 页面没有重复入口、重复主题切换或无必要页脚控件。
 - 主题只有 `sage`、`blue`、`mono`，且按账号保存。
 - 圆角符合 `8px` 面板、`6px` 控件的规则。

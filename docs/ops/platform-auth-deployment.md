@@ -2,7 +2,7 @@
 
 PassAuth is the shared account authority for Trada. It owns shared usernames,
 password hashes, account status, sessions, module grants, and platform audit
-entries only. FormDesk, Stoka, Seal, and FapiaoRule keep their own business profiles,
+entries only. FormDesk, Stoka, Seal, and Fapiao keep their own business profiles,
 permissions, data, assets, and audit logs.
 
 Deployment and online SQLite backup tooling requires Node.js `>=22.16.0`.
@@ -43,7 +43,7 @@ The detailed production deployment note that used to live here has been moved to
 
 These module-prefixed API routes are the current Trada deployment contract. Root
 `/api/*` is retired and is not present in the Trada template; do not use it for
-PassAuth, FormDesk, Stoka, Seal, FapiaoRule, compatibility routing, or future module APIs.
+PassAuth, FormDesk, Stoka, Seal, Fapiao, compatibility routing, or future module APIs.
 Legacy root-level Trada routes such as `/login`, `/formdesk/`, `/stoka/`,
 `/seal/`, `/fapiaorule/`, and `/passauth/api/*` are also not public Trada routes on the shared
 server.
@@ -103,7 +103,7 @@ SEAL_STORAGE_DIR=<seal-storage-dir>
 LIBREOFFICE_BIN=<soffice-bin-path>
 ```
 
-FapiaoRule:
+Fapiao:
 
 ```env
 TRADA_INTERNAL_TOKEN=<same-internal-token>
@@ -113,7 +113,7 @@ PLATFORM_SESSION_COOKIE_NAME=passauth_session
 SQLITE_PATH=<fapiaorule-sqlite-path>
 ```
 
-FapiaoRule is a session-only shared tool: every active PassAuth account can use
+Fapiao is a session-only shared tool: every active PassAuth account can use
 it, and it does not use `module_grants`, business roles, or account-center
 management. Its systemd unit reads `TRADA_INTERNAL_TOKEN` from the same shared
 auth environment file as Seal; the required-mode verifier URL and cookie name
@@ -129,7 +129,7 @@ by itself and bootstrap stays disabled. Configuring a non-empty password with a
 missing or blank username is invalid in every production-like environment.
 
 `NODE_ENV` follows one fail-closed rule across PassAuth, FormDesk, Stoka, Seal,
-and FapiaoRule: an empty value, `development`, and `test` are non-production; every other
+and Fapiao: an empty value, `development`, and `test` are non-production; every other
 non-empty value is production-like, including `production`, `staging`, and
 `qa`. Production-like environments enforce the existing strong-secret,
 non-placeholder, explicit auth-mode, secure-cookie, and trusted-proxy guards.
@@ -155,8 +155,8 @@ non-retryable and reports `committed: true`.
 3. Build shared code and apps.
 4. Copy frontend build outputs to the host paths recorded in the shared server
    information directory.
-5. Install or update service units for PassAuth, FormDesk, Seal, and FapiaoRule.
-6. Restart PassAuth, FormDesk, Seal, FapiaoRule, and the Stoka compose service.
+5. Install or update service units for PassAuth, FormDesk, Seal, and Fapiao.
+6. Restart PassAuth, FormDesk, Seal, Fapiao, and the Stoka compose service.
 7. Install the production Nginx config from the shared server information
    directory, run `nginx -t`, and reload Nginx only after the test succeeds.
 8. Require `TRADA_PUBLIC_ORIGIN=<https-origin>` in the private deployment env;

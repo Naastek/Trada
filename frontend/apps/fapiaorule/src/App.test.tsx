@@ -5,21 +5,28 @@ import App from './App'
 const state = {
   policy: { name: '费用报销管理办法' },
   categories: [
-    { name: '交通费', form: '费用报销', keywords: ['出租车', '地铁'], required_attachments: [], note: '日常外出', is_custom: false, overridden: true },
-    { name: '办公费', form: '费用报销', keywords: ['文具'], required_attachments: [], note: '', is_custom: false, overridden: false },
+    { name: '交通费', form: '费用报销', required_attachments: [], note: '日常外出', is_custom: false, overridden: true },
+    { name: '办公费', form: '费用报销', required_attachments: [], note: '', is_custom: false, overridden: false },
   ],
-  ambiguous_item_rules: [{ keywords: ['出租车'], candidates: ['差旅费（境内）', '交通费'], reason: '需结合用途' }],
+  item_types: [{ key: '出租车', default_category: '交通费', keywords: ['出租车', '网约车'], context_sensitive: true, context_categories: [], note: '需结合用途', is_custom: false, overridden: false }],
   context_resolvers: [{ keywords: ['外出单'], category: '交通费' }],
 }
 const audit = { audit: [{ id: 'audit-1', when: '2026-07-13T08:00:00.000Z', who: { authUserId: 'u-1', displayName: '操作员' }, action: 'category_saved', categoryName: '交通费', summary: '保存规则分类：交通费' }] }
+const persistedBatch = { id: 'batch-1', owner_auth_user_id: 'u-1', title: '七月报销', status: 'open', created_at: '2026-07-13T00:00:00.000Z', updated_at: '2026-07-13T01:00:00.000Z', item_count: 1 }
+const persistedBatchDetail = { batch: persistedBatch, items: [{ id: 'item-1', batch_id: persistedBatch.id, kind: 'invoice', original_filename: '七月交通发票.pdf', extracted_text_excerpt: '出租车', classification_category: '交通费', classification_status: 'confirmed', paired_item_id: null, sort_order: 0, created_at: persistedBatch.created_at, updated_at: persistedBatch.updated_at }], exceptions: [] }
 function response(body: unknown, status = 200) { return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }) }
 
-describe('FapiaoRule app', () => {
-  beforeEach(() => { vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+describe('Fapiao app', () => {
+  const storage = new Map<string, string>()
+  let currentAccount: { id: string } | null
+  beforeEach(() => { storage.clear(); currentAccount = { id: 'u-1' }; Object.defineProperty(window, 'localStorage', { configurable: true, value: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) } }); vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input)
+    if (url.endsWith('/auth/me')) return response({ account: currentAccount })
+    if (url.endsWith('/batches')) return response({ batches: [persistedBatch] })
+    if (url.endsWith(`/batches/${persistedBatch.id}`)) return response(persistedBatchDetail)
     if (url.includes('/rules/state')) return response(state)
     if (url.includes('/audit')) return response(audit)
-    if (url.includes('/rules/categories') && init?.method === 'PUT') return response({ message: '请至少填写一个分类关键词。' }, 400)
+    if (url.includes('/rules/categories') && init?.method === 'PUT') return response({ message: '请填写分类名称。' }, 400)
     if (url.includes('/auth/logout')) return response({})
     return response({})
   })) })
@@ -27,25 +34,98 @@ describe('FapiaoRule app', () => {
 
   it('renders navigation and loads effective rules', async () => {
     render(<App />)
+    expect(await screen.findByRole('heading', { name: '1. 上传发票与行程单' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '报销工作台' })).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: '规则维护' })).toBeInTheDocument()
-    expect(screen.getByText('交通费')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '规则维护' }))
+    expect(screen.getByRole('button', { name: '交通费' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '规则测试' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '变更记录' })).toBeInTheDocument()
   })
 
+  it('keeps a reopened batch selected across view switches and reloads', async () => {
+    const first = render(<App />)
+    const reopen = await screen.findByRole('button', { name: /打开：七月报销/ })
+    fireEvent.click(reopen)
+    expect(await screen.findByRole('button', { name: '拖动 七月交通发票.pdf 以调整分类' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '规则维护' }))
+    fireEvent.click(screen.getByRole('button', { name: '报销工作台' }))
+    expect(await screen.findByRole('button', { name: '拖动 七月交通发票.pdf 以调整分类' })).toBeInTheDocument()
+
+    first.unmount()
+    render(<App />)
+    expect(await screen.findByRole('button', { name: '拖动 七月交通发票.pdf 以调整分类' })).toBeInTheDocument()
+  })
+
+  it('retries the full bootstrap to restore the account-specific active batch', async () => {
+    storage.set('fapiaorule:active-batch-id:u-1', persistedBatch.id)
+    let accountRequests = 0
+    vi.mocked(fetch).mockImplementation(async (input: string | URL | Request) => {
+      const url = String(input)
+      if (url.endsWith('/auth/me')) {
+        accountRequests += 1
+        return accountRequests === 1
+          ? response({ message: 'PassAuth 暂不可用' }, 503)
+          : response({ account: currentAccount })
+      }
+      if (url.endsWith('/batches')) return response({ batches: [persistedBatch] })
+      if (url.endsWith(`/batches/${persistedBatch.id}`)) return response(persistedBatchDetail)
+      if (url.includes('/rules/state')) return response(state)
+      return response({})
+    })
+
+    render(<App />)
+    expect(await screen.findByText('PassAuth 暂不可用')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+
+    expect(await screen.findByRole('button', { name: '拖动 七月交通发票.pdf 以调整分类' })).toBeInTheDocument()
+    expect(accountRequests).toBe(2)
+    expect(storage.get('fapiaorule:active-batch-id:u-1')).toBe(persistedBatch.id)
+
+    fireEvent.click(screen.getByRole('button', { name: '新建批次' }))
+    expect(storage.has('fapiaorule:active-batch-id:u-1')).toBe(false)
+  })
+
+  it('clears the persisted active batch when starting a new batch', async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: /打开：七月报销/ }))
+    await screen.findByRole('button', { name: '拖动 七月交通发票.pdf 以调整分类' })
+    expect(storage.get('fapiaorule:active-batch-id:u-1')).toBe(persistedBatch.id)
+
+    fireEvent.click(screen.getByRole('button', { name: '新建批次' }))
+
+    expect(storage.has('fapiaorule:active-batch-id:u-1')).toBe(false)
+    expect(screen.getByRole('button', { name: '创建批次并上传' })).toBeInTheDocument()
+  })
+
+  it('ignores a batch selection saved by a different account', async () => {
+    currentAccount = { id: 'u-2' }
+    storage.set('fapiaorule:active-batch-id:u-1', persistedBatch.id)
+    storage.set('fapiaorule:active-batch-id', persistedBatch.id)
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '1. 上传发票与行程单' })).toBeInTheDocument()
+    expect(screen.queryByText(/未找到该批次/)).not.toBeInTheDocument()
+    expect(vi.mocked(fetch).mock.calls.some(([input]) => String(input).endsWith(`/batches/${persistedBatch.id}`))).toBe(false)
+    expect(storage.has('fapiaorule:active-batch-id')).toBe(false)
+  })
+
   it('surfaces category save validation errors beside the editor form', async () => {
     render(<App />)
-    await screen.findByText('交通费')
+    fireEvent.click(await screen.findByRole('button', { name: '规则维护' }))
+    await screen.findByRole('button', { name: '交通费' })
     fireEvent.click(screen.getByRole('button', { name: '新建自定义分类' }))
     fireEvent.change(screen.getByLabelText('分类名称'), { target: { value: '测试分类' } })
     fireEvent.click(screen.getByRole('button', { name: '保存规则' }))
-    expect(await screen.findByText('请至少填写一个分类关键词。')).toBeInTheDocument()
+    expect(await screen.findByText('请填写分类名称。')).toBeInTheDocument()
   })
 
   it('renders audit entries newest first', async () => {
     render(<App />)
-    await screen.findByText('交通费')
-    fireEvent.click(screen.getByRole('button', { name: '变更记录' }))
+    fireEvent.click(await screen.findByRole('button', { name: '变更记录' }))
     await waitFor(() => expect(screen.getByText('保存规则分类：交通费')).toBeInTheDocument())
     expect(screen.getByText('操作员')).toBeInTheDocument()
   })
@@ -53,14 +133,14 @@ describe('FapiaoRule app', () => {
   it('shows an honest audit error with retry instead of an empty result', async () => {
     vi.mocked(fetch).mockImplementation(async (input: string | URL | Request) => {
       const url = String(input)
+      if (url.endsWith('/auth/me')) return response({ account: currentAccount })
       if (url.includes('/rules/state')) return response(state)
       if (url.includes('/audit')) return response({ message: '审计服务暂不可用' }, 503)
       return response({})
     })
 
     render(<App />)
-    await screen.findByText('交通费')
-    fireEvent.click(screen.getByRole('button', { name: '变更记录' }))
+    fireEvent.click(await screen.findByRole('button', { name: '变更记录' }))
 
     expect(await screen.findByText('审计服务暂不可用')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument()
@@ -69,7 +149,8 @@ describe('FapiaoRule app', () => {
 
   it('clears an imported file so the same named file can be selected again', async () => {
     render(<App />)
-    await screen.findByText('交通费')
+    fireEvent.click(await screen.findByRole('button', { name: '规则维护' }))
+    await screen.findByRole('button', { name: '交通费' })
     const input = screen.getByLabelText('导入自定义规则') as HTMLInputElement
     const file = new File(['{"categories":[]}'], 'rules.json', { type: 'application/json' })
 
@@ -89,7 +170,8 @@ describe('FapiaoRule app', () => {
 
   it('offers reset only for overridden built-ins and calls the reset API after confirmation', async () => {
     render(<App />)
-    await screen.findByText('交通费')
+    fireEvent.click(await screen.findByRole('button', { name: '规则维护' }))
+    await screen.findByRole('button', { name: '交通费' })
     expect(screen.getByRole('button', { name: '恢复制度默认' })).toBeInTheDocument()
     expect(screen.queryAllByRole('button', { name: '恢复制度默认' })).toHaveLength(1)
 

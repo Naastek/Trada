@@ -1,0 +1,160 @@
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { afterEach, describe, expect, it } from 'vitest'
+import { createRepository, MAX_BATCH_ITEM_COUNT, MAX_BATCH_STORED_BYTES, MAX_USER_STORED_BYTES, type Repository, type UploadBatchItem } from './repository.js'
+
+describe('Fapiao rule repository', () => {
+  let directory = ''; let repository: Repository | undefined
+  afterEach(async () => { repository?.close(); repository = undefined; if (directory) await rm(directory, { force: true, recursive: true }); directory = '' })
+
+  it('migrates legacy category keywords once even when the resulting item type is renamed or deleted later', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'fapiaorule-repository-'))
+    const sqlitePath = join(directory, 'rules.sqlite')
+    const db = new DatabaseSync(sqlitePath)
+    db.exec('create table custom_rule_categories (name text primary key, original_name text, form text not null, keywords_json text not null, required_attachments_json text not null, note text not null, updated_at text not null)')
+    db.prepare('insert into custom_rule_categories (name, original_name, form, keywords_json, required_attachments_json, note, updated_at) values (?, ?, ?, ?, ?, ?, ?)').run('历史分类', null, '费用报销', JSON.stringify(['历史关键词']), '[]', '', '2026-07-13T00:00:00.000Z')
+    db.close()
+
+    repository = createRepository({ sqlitePath })
+    expect(repository.itemTypes()).toContainEqual(expect.objectContaining({ key: '历史分类', default_category: '历史分类', keywords: ['历史关键词'] }))
+    repository.close(); repository = undefined
+
+    const edited = new DatabaseSync(sqlitePath)
+    edited.prepare('update custom_item_types set key = ?, keywords_json = ? where key = ?').run('已改名项目', JSON.stringify(['用户编辑']), '历史分类')
+    edited.close()
+    repository = createRepository({ sqlitePath })
+    expect(repository.itemTypes()).toEqual([expect.objectContaining({ key: '已改名项目', keywords: ['用户编辑'] })])
+    repository.close(); repository = undefined
+
+    const deleted = new DatabaseSync(sqlitePath)
+    deleted.prepare('delete from custom_item_types where key = ?').run('已改名项目')
+    deleted.close()
+    repository = createRepository({ sqlitePath })
+    expect(repository.itemTypes()).toEqual([])
+    repository.close(); repository = undefined
+
+    const ledger = new DatabaseSync(sqlitePath)
+    expect(ledger.prepare('select category_name, item_type_key from fapiaorule_category_keyword_backfills where category_name = ?').all('历史分类')).toEqual([{ category_name: '历史分类', item_type_key: '历史分类' }])
+    ledger.close()
+  })
+
+  it('preserves legacy built-in category keyword replacement by suppressing bundled item types', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'fapiaorule-repository-'))
+    const sqlitePath = join(directory, 'rules.sqlite')
+    const db = new DatabaseSync(sqlitePath)
+    db.exec('create table custom_rule_categories (name text primary key, original_name text, form text not null, keywords_json text not null, required_attachments_json text not null, note text not null, updated_at text not null)')
+    db.prepare('insert into custom_rule_categories (name, original_name, form, keywords_json, required_attachments_json, note, updated_at) values (?, ?, ?, ?, ?, ?, ?)').run('培训费', '培训费', '费用报销', JSON.stringify(['内部培训专用']), '[]', '', '2026-07-13T00:00:00.000Z')
+    db.close()
+
+    repository = createRepository({ sqlitePath })
+    const effective = repository.effectiveRules()
+    expect(effective.item_types).toContainEqual(expect.objectContaining({ key: '培训服务', keywords: [] }))
+    expect(effective.item_types).toContainEqual(expect.objectContaining({ key: '培训费', default_category: '培训费', keywords: ['内部培训专用'] }))
+  })
+
+  it('does not recreate a legacy suppression after the user restores its bundled item type', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'fapiaorule-repository-'))
+    const sqlitePath = join(directory, 'rules.sqlite')
+    const db = new DatabaseSync(sqlitePath)
+    db.exec('create table custom_rule_categories (name text primary key, original_name text, form text not null, keywords_json text not null, required_attachments_json text not null, note text not null, updated_at text not null)')
+    db.prepare('insert into custom_rule_categories (name, original_name, form, keywords_json, required_attachments_json, note, updated_at) values (?, ?, ?, ?, ?, ?, ?)').run('培训费', '培训费', '费用报销', JSON.stringify(['内部培训专用']), '[]', '', '2026-07-13T00:00:00.000Z')
+    db.close()
+
+    repository = createRepository({ sqlitePath })
+    repository.resetItemTypeOverride('培训服务', { authUserId: 'operator-1', displayName: 'Operator' })
+    repository.close(); repository = undefined
+
+    repository = createRepository({ sqlitePath })
+    expect(repository.effectiveItemTypes()).toContainEqual(expect.objectContaining({ key: '培训服务', keywords: expect.arrayContaining(['培训服务']) }))
+    const ledger = new DatabaseSync(sqlitePath)
+    expect(ledger.prepare('select item_type_key from fapiaorule_item_type_suppression_backfills where item_type_key = ?').all('培训服务')).toEqual([{ item_type_key: '培训服务' }])
+    ledger.close()
+  })
+
+  it('suppresses bundled item types during legacy imports before the next restart', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'fapiaorule-repository-'))
+    repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') })
+    repository.replaceCustomRules({
+      categories: [{ name: '培训费', original_name: '培训费', form: '费用报销', keywords: ['内部培训专用'], required_attachments: [] }],
+    }, { authUserId: 'operator-1', displayName: 'Operator' })
+
+    const effective = repository.effectiveRules()
+    expect(effective.item_types).toContainEqual(expect.objectContaining({ key: '培训服务', keywords: [] }))
+    expect(effective.item_types).toContainEqual(expect.objectContaining({ key: '培训费', default_category: '培训费', keywords: ['内部培训专用'] }))
+  })
+
+  it('caps cumulative item count and stored bytes for each reimbursement batch', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'fapiaorule-repository-'))
+    repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') })
+    const actor = { authUserId: 'operator-1', displayName: 'Operator' }
+    const makeItem = (id: string, storedSizeBytes: number): UploadBatchItem => ({
+      id,
+      kind: 'invoice',
+      originalFilename: `${id}.pdf`,
+      storedPath: `/tmp/${id}.pdf`,
+      storedSizeBytes,
+      extractedTextExcerpt: '',
+      classificationCategory: '快递费',
+      classificationStatus: 'auto',
+    })
+
+    const countBatch = repository.createBatch('数量上限', actor)
+    repository.addBatchItems(countBatch.id, actor.authUserId, Array.from({ length: MAX_BATCH_ITEM_COUNT }, (_, index) => makeItem(`count-${index}`, 0)), actor)
+    expect(() => repository.addBatchItems(countBatch.id, actor.authUserId, [makeItem('count-overflow', 0)], actor)).toThrow(`该报销批次最多只能保存 ${MAX_BATCH_ITEM_COUNT} 个文件`)
+
+    const sizeBatch = repository.createBatch('大小上限', actor)
+    repository.addBatchItems(sizeBatch.id, actor.authUserId, [makeItem('size-first', MAX_BATCH_STORED_BYTES - 1)], actor)
+    expect(() => repository.addBatchItems(sizeBatch.id, actor.authUserId, [makeItem('size-overflow', 2)], actor)).toThrow('该报销批次文件总大小不能超过 80 MiB')
+    expect(repository.getBatchDetail(sizeBatch.id, actor.authUserId)?.items).toHaveLength(1)
+    expect(repository.getBatchDetail(sizeBatch.id, actor.authUserId)?.items[0]).not.toHaveProperty('stored_path')
+  })
+
+  it('caps total stored reimbursement files across all batches owned by one account', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'fapiaorule-repository-'))
+    repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') })
+    const actor = { authUserId: 'operator-1', displayName: 'Operator' }
+    const makeItem = (id: string, storedSizeBytes: number): UploadBatchItem => ({
+      id,
+      kind: 'invoice',
+      originalFilename: `${id}.pdf`,
+      storedPath: `/tmp/${id}.pdf`,
+      storedSizeBytes,
+      extractedTextExcerpt: '',
+      classificationCategory: '快递费',
+      classificationStatus: 'auto',
+    })
+
+    for (let index = 0; index < MAX_USER_STORED_BYTES / MAX_BATCH_STORED_BYTES; index += 1) {
+      const batch = repository.createBatch(`批次 ${index}`, actor)
+      repository.addBatchItems(batch.id, actor.authUserId, [makeItem(`item-${index}`, MAX_BATCH_STORED_BYTES)], actor)
+    }
+    const overflowBatch = repository.createBatch('超额批次', actor)
+    expect(() => repository.addBatchItems(overflowBatch.id, actor.authUserId, [makeItem('overflow', 1)], actor)).toThrow(`当前账号的报销文件总大小不能超过 ${Math.floor(MAX_USER_STORED_BYTES / 1024 / 1024)} MiB`)
+
+    const otherActor = { authUserId: 'operator-2', displayName: 'Other operator' }
+    const otherBatch = repository.createBatch('其他账号批次', otherActor)
+    expect(() => repository.addBatchItems(otherBatch.id, otherActor.authUserId, [makeItem('other-account', MAX_BATCH_STORED_BYTES)], otherActor)).not.toThrow()
+  })
+
+  it('frees an account lifetime quota when its owner deletes a batch', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'fapiaorule-repository-'))
+    repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') })
+    const actor = { authUserId: 'operator-1', displayName: 'Operator' }
+    const makeItem = (id: string, storedSizeBytes: number): UploadBatchItem => ({
+      id, kind: 'invoice', originalFilename: `${id}.pdf`, storedPath: `/tmp/${id}.pdf`, storedSizeBytes, extractedTextExcerpt: '', classificationCategory: '快递费', classificationStatus: 'auto',
+    })
+    const fullBatches = Array.from({ length: MAX_USER_STORED_BYTES / MAX_BATCH_STORED_BYTES }, (_, index) => {
+      const batch = repository!.createBatch(`批次 ${index}`, actor)
+      repository!.addBatchItems(batch.id, actor.authUserId, [makeItem(`item-${index}`, MAX_BATCH_STORED_BYTES)], actor)
+      return batch
+    })
+    const overflow = repository.createBatch('超额批次', actor)
+    expect(() => repository!.addBatchItems(overflow.id, actor.authUserId, [makeItem('overflow', 1)], actor)).toThrow('当前账号的报销文件总大小不能超过 400 MiB')
+
+    expect(repository.deleteBatch(fullBatches[0]!.id, actor)).toEqual({ storedPaths: ['/tmp/item-0.pdf'] })
+    expect(repository.getBatch(fullBatches[0]!.id, actor.authUserId)).toBeUndefined()
+    expect(() => repository!.addBatchItems(overflow.id, actor.authUserId, [makeItem('overflow', 1)], actor)).not.toThrow()
+  })
+})

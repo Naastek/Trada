@@ -3,15 +3,23 @@ import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
 const apiBasePath = import.meta.env.VITE_API_BASE_PATH?.replace(/\/$/, '') || TRADA_API_BASE_PATHS.fapiaorule
 export const SESSION_EXPIRED_EVENT = 'fapiaorule:session-expired'
 
-export interface RuleCategory { name: string; form: string; keywords: string[]; required_attachments: string[]; note?: string; is_custom: boolean; overridden?: boolean }
+export interface RuleCategory { name: string; form: string; required_attachments: string[]; note: string; is_custom: boolean; overridden: boolean }
+export interface ItemType { key: string; default_category: string; keywords: string[]; context_sensitive: boolean; context_categories?: string[]; note: string; is_custom: boolean; overridden: boolean }
 export interface StatePayload {
   policy: Record<string, unknown>
   categories: RuleCategory[]
-  ambiguous_item_rules: Array<{ keywords: string[]; candidates: string[]; reason: string }>
+  item_types: ItemType[]
   context_resolvers: Array<{ keywords: string[]; category: string }>
 }
 export interface AuditEntry { id: string; action: string; categoryName: string | null; summary: string; when: string; who: { authUserId: string; displayName: string } }
 export interface TestResult { category: string; status: string; confidence: string; matched_keywords: string[]; candidates: string[]; reason: string }
+export interface PassAuthAccount { id: string }
+export interface Batch { id: string; owner_auth_user_id: string; title: string; status: string; created_at: string; updated_at: string }
+export interface BatchSummary extends Batch { item_count: number }
+export interface BatchItem { id: string; batch_id: string; kind: 'invoice' | 'itinerary'; original_filename: string; extracted_text_excerpt: string; classification_category: string | null; classification_status: 'auto' | 'confirmed' | 'exception'; paired_item_id: string | null; sort_order: number; created_at: string; updated_at: string }
+export interface ItemTypeCandidate { key: string; default_category: string }
+export interface Exception { id: string; batch_id: string; batch_item_id: string; reason: string; candidates: string[]; matched_keywords: string[]; item_type_candidates: ItemTypeCandidate[]; status: 'open' | 'resolved' | 'dismissed'; resolved_category: string | null; resolved_by: string | null; resolved_at: string | null; created_at: string }
+export interface ReclassifyItemResponse { item: BatchItem; resolvedException: Exception | null }
 
 interface RequestError extends Error { status?: number }
 function error(message: string, status: number): RequestError { return Object.assign(new Error(message), { status }) }
@@ -34,16 +42,36 @@ export async function requestJson<T>(path: string, init?: RequestInit): Promise<
 }
 
 export const fetchState = (signal?: AbortSignal) => requestJson<StatePayload>('/api/rules/state', { signal })
+export const fetchPassAuthAccount = (signal?: AbortSignal) => requestJson<{ account: PassAuthAccount | null }>(`${TRADA_API_BASE_PATHS.passauth}/auth/me`, { signal })
 export const fetchAudit = () => requestJson<{ audit: AuditEntry[] }>('/api/audit')
-export const saveCategory = (input: { name: string; original_name?: string; form: string; keywords: string; note: string }) => requestJson<{ category: RuleCategory }>('/api/rules/categories', { method: 'PUT', body: JSON.stringify(input) })
+export const saveCategory = (input: { name: string; original_name?: string; form: string; note: string }) => requestJson<{ category: RuleCategory }>('/api/rules/categories', { method: 'PUT', body: JSON.stringify(input) })
 export const deleteCategory = (name: string) => requestJson<{ deleted: string }>(`/api/rules/categories/${encodeURIComponent(name)}`, { method: 'DELETE' })
 export const resetBuiltInOverride = (name: string) => requestJson<StatePayload>(`/api/rules/categories/${encodeURIComponent(name)}/reset`, { method: 'POST' })
+export const saveItemType = (input: { key: string; original_key?: string; default_category: string; keywords: string | string[]; context_sensitive?: boolean; context_categories?: string[]; note?: string }) => requestJson<{ item_type: Omit<ItemType, 'is_custom' | 'overridden'> }>('/api/rules/item-types', { method: 'PUT', body: JSON.stringify(input) })
+export const moveItemType = (key: string, defaultCategory: string) => requestJson<{ item_type: Omit<ItemType, 'is_custom' | 'overridden'> }>(`/api/rules/item-types/${encodeURIComponent(key)}/category`, { method: 'PATCH', body: JSON.stringify({ default_category: defaultCategory }) })
+export const deleteItemType = (key: string) => requestJson<{ deleted: string }>(`/api/rules/item-types/${encodeURIComponent(key)}`, { method: 'DELETE' })
+export const resetItemTypeOverride = (key: string) => requestJson<StatePayload>(`/api/rules/item-types/${encodeURIComponent(key)}/reset`, { method: 'POST' })
 export const testRules = (input: { filename: string; text: string }) => requestJson<{ result: TestResult }>('/api/rules/test', { method: 'POST', body: JSON.stringify(input) })
-export const importRules = (file: File) => { const form = new FormData(); form.append('file', file); return requestJson<{ categories: RuleCategory[] }>('/api/rules/import', { method: 'POST', body: form }) }
+export const importRules = (file: File) => { const form = new FormData(); form.append('file', file); return requestJson<{ categories: RuleCategory[]; item_types: ItemType[] }>('/api/rules/import', { method: 'POST', body: form }) }
+export const createBatch = (title?: string) => requestJson<{ batch: Batch }>('/api/batches', { method: 'POST', body: JSON.stringify(title ? { title } : {}) })
+export const fetchBatches = () => requestJson<{ batches: BatchSummary[] }>('/api/batches')
+export const deleteBatch = (batchId: string) => requestJson<{ deleted: string }>(`/api/batches/${encodeURIComponent(batchId)}`, { method: 'DELETE' })
+export const uploadBatchItems = (batchId: string, files: File[]) => { const form = new FormData(); files.forEach((file) => form.append('files', file)); return requestJson<{ items: BatchItem[]; exceptions: Exception[] }>(`/api/batches/${encodeURIComponent(batchId)}/items`, { method: 'POST', body: form }) }
+export const fetchBatch = (batchId: string) => requestJson<{ batch: Batch; items: BatchItem[]; exceptions: Exception[] }>(`/api/batches/${encodeURIComponent(batchId)}`)
+export const reclassifyItem = (batchId: string, itemId: string, category: string) => requestJson<ReclassifyItemResponse>(`/api/batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(itemId)}`, { method: 'PATCH', body: JSON.stringify({ classification_category: category }) })
+export const reorderItems = (batchId: string, order: string[]) => requestJson<{ items: BatchItem[] }>(`/api/batches/${encodeURIComponent(batchId)}/items/reorder`, { method: 'PATCH', body: JSON.stringify({ order }) })
+export const resolveException = (batchId: string, exceptionId: string, input: { category?: string; pairWithItemId?: string; applyAsDefault?: boolean; itemTypeKey?: string }) => requestJson<{ exception: Exception; item: BatchItem }>(`/api/batches/${encodeURIComponent(batchId)}/exceptions/${encodeURIComponent(exceptionId)}/resolve`, { method: 'POST', body: JSON.stringify(input) })
 
 export async function downloadRules(kind: 'custom' | 'effective') {
   const response = await fetch(apiUrl(`/api/rules/export/${kind}`), { credentials: 'include', headers: { Accept: 'application/json' } })
   if (!response.ok) { if (response.status === 401) expired(`/api/rules/export/${kind}`); const body = await response.json().catch(() => null) as { message?: string } | null; throw error(body?.message ?? '下载失败', response.status) }
+  return response.blob()
+}
+
+export async function downloadBatchExport(batchId: string, kind: 'xlsx' | 'pdf') {
+  const path = `/api/batches/${encodeURIComponent(batchId)}/export.${kind}`
+  const response = await fetch(apiUrl(path), { credentials: 'include', headers: { Accept: 'application/json' } })
+  if (!response.ok) { if (response.status === 401) expired(path); const body = await response.json().catch(() => null) as { message?: string } | null; throw error(body?.message ?? '下载失败', response.status) }
   return response.blob()
 }
 

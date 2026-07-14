@@ -284,7 +284,7 @@ test('deployment backup manifest verifies all database identities and keeps ever
   }
 })
 
-test('deployment backup manifest permits only an explicitly optional uninitialized FapiaoRule database', async () => {
+test('deployment backup manifest permits only an explicitly optional uninitialized Fapiao database', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'trada-deploy-first-fapiaorule-manifest-'))
   const sourceRoot = path.join(root, 'sources')
   const backupRoot = path.join(root, 'backups')
@@ -1668,7 +1668,7 @@ exec /bin/rm "$@"
     passauthEnv, path.join(root, 'passauth-data'), path.join(root, 'formdesk-data/formdesk.sqlite'),
     formdeskBridge, path.join(root, 'formdesk-data'),
     path.join(root, 'seal-data/seal.sqlite'), path.join(root, 'seal-data/uploads'), sealBridge,
-    path.join(root, 'fapiaorule-data/fapiaorule.sqlite'),
+    path.join(root, 'fapiaorule-data/fapiaorule.sqlite'), path.join(root, 'fapiaorule-data/uploads'),
     nginx, nginxBak, '1', token, 'https://public.example.invalid',
   ]
   const args = values.map((value) => Buffer.from(value).toString('base64'))
@@ -1907,6 +1907,7 @@ if [[ -r "$TRADA_TEST_SSH_COUNT" ]]; then count="$(cat "$TRADA_TEST_SSH_COUNT")"
 count=$((count + 1))
 printf '%s\n' "$count" > "$TRADA_TEST_SSH_COUNT"
 if [[ "$count" == 1 ]]; then
+  printf 'controller-command:%s\n' "$*" >> "$TRADA_TEST_LAUNCHER_LOG"
   cat >/dev/null
   printf 'controller-failed\n' >> "$TRADA_TEST_LAUNCHER_LOG"
   exit 42
@@ -1933,6 +1934,7 @@ exit 0
         TRADA_FORMDESK_SQLITE_PATH: '/srv/trada-data/formdesk/formdesk.sqlite',
         TRADA_FORMDESK_WEB_ROOT: '/srv/www/formdesk',
         TRADA_FAPIAORULE_SQLITE_PATH: '/srv/trada-data/fapiaorule/fapiaorule.sqlite',
+        TRADA_FAPIAORULE_STORAGE_DIR: '/srv/trada-data/fapiaorule/custom-uploads',
         TRADA_FAPIAORULE_WEB_ROOT: '/srv/www/fapiaorule',
         TRADA_NGINX_SITE: '/etc/nginx/sites-enabled/trada.conf',
         TRADA_PASSAUTH_DATA_DIR: '/srv/trada-data/passauth',
@@ -1953,6 +1955,7 @@ exit 0
     const events = await readFile(log, 'utf8')
     assert.match(events, /rsync-transfer-complete/)
     assert.match(events, /controller-failed/)
+    assert.match(events, new RegExp(Buffer.from('/srv/trada-data/fapiaorule/custom-uploads').toString('base64')))
     assert.match(events, /cleanup-command:/)
     assert.match(events, /flock -n/)
     assert.match(events, /rm -rf/)
@@ -1989,7 +1992,7 @@ test('deployment keeps only Trada behind maintenance until every new API is heal
   }
 })
 
-test('first FapiaoRule rollout skips the uninitialized SQLite backup and completes deployment', async () => {
+test('first Fapiao rollout skips the uninitialized SQLite backup and completes deployment', async () => {
   const fixture = await deployFixture()
   try {
     const fapiaoruleSqlite = path.join(fixture.root, 'fapiaorule-data/fapiaorule.sqlite')
@@ -1998,14 +2001,18 @@ test('first FapiaoRule rollout skips the uninitialized SQLite backup and complet
 
     const result = runRemote(fixture)
     assert.equal(result.status, 0, result.stderr)
-    assert.match(result.stdout, /Skipping FapiaoRule deployment backup: database is not initialized yet/)
+    assert.match(result.stdout, /Skipping Fapiao deployment backup: database is not initialized yet/)
     const fapiaoruleData = await stat(path.dirname(fapiaoruleSqlite))
     assert.equal(fapiaoruleData.isDirectory(), true)
     assert.equal(fapiaoruleData.mode & 0o777, 0o700)
+    const fapiaoruleStorage = path.join(path.dirname(fapiaoruleSqlite), 'uploads')
+    assert.equal((await stat(fapiaoruleStorage)).isDirectory(), true)
+    assert.equal((await stat(fapiaoruleStorage)).mode & 0o777, 0o700)
     const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
     const dataInstall = log.indexOf(`install:-d -o ubuntu -g ubuntu -m 700 -- ${path.dirname(fapiaoruleSqlite)}`)
+    const storageInstall = log.indexOf(`install:-d -o ubuntu -g ubuntu -m 700 -- ${fapiaoruleStorage}`)
     const serviceRestart = log.indexOf('systemctl:restart passauth formdesk seal fapiaorule')
-    assert.ok(dataInstall >= 0 && serviceRestart > dataInstall, log)
+    assert.ok(dataInstall >= 0 && storageInstall > dataInstall && serviceRestart > storageInstall, log)
     assert.doesNotMatch(log, /--database-identity fapiaorule/)
     assert.match(log, /--optional-database-identities fapiaorule/)
     await assert.rejects(
@@ -2017,7 +2024,23 @@ test('first FapiaoRule rollout skips the uninitialized SQLite backup and complet
   }
 })
 
-test('first FapiaoRule rollout fails before live mutation when ubuntu cannot write the data directory', async () => {
+test('remote deployment uses the encoded Fapiao storage directory argument', async () => {
+  const fixture = await deployFixture()
+  const storageDir = path.join(fixture.root, 'fapiaorule-external-uploads')
+  try {
+    fixture.args[15] = Buffer.from(storageDir).toString('base64')
+    const result = runRemote(fixture)
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal((await stat(storageDir)).isDirectory(), true)
+    const unit = await readFile(path.join(fixture.units, 'fapiaorule.service'), 'utf8')
+    assert.match(unit, new RegExp(`FAPIAORULE_STORAGE_DIR=${storageDir}`))
+    assert.match(unit, new RegExp(`ReadWritePaths=.*${storageDir}`))
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('first Fapiao rollout fails before live mutation when ubuntu cannot write the data directory', async () => {
   const fixture = await deployFixture()
   try {
     const fapiaoruleData = path.join(fixture.root, 'fapiaorule-data')
@@ -2036,7 +2059,7 @@ test('first FapiaoRule rollout fails before live mutation when ubuntu cannot wri
   }
 })
 
-test('FapiaoRule rollout skips a database whose runtime schema is not initialized yet', async () => {
+test('Fapiao rollout skips a database whose runtime schema is not initialized yet', async () => {
   const fixture = await deployFixture()
   try {
     const fapiaoruleSqlite = path.join(fixture.root, 'fapiaorule-data/fapiaorule.sqlite')
@@ -2045,7 +2068,7 @@ test('FapiaoRule rollout skips a database whose runtime schema is not initialize
     database.close()
     const result = runRemote(fixture, '', { TRADA_TEST_FAPIAORULE_TABLE_MISSING: '1' })
     assert.equal(result.status, 0, result.stderr)
-    assert.match(result.stdout, /Skipping FapiaoRule deployment backup: custom_rule_categories is not initialized yet/)
+    assert.match(result.stdout, /Skipping Fapiao deployment backup: custom_rule_categories is not initialized yet/)
     const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
     assert.doesNotMatch(log, /--database-identity fapiaorule/)
     assert.match(log, /--optional-database-identities fapiaorule/)
@@ -2261,10 +2284,13 @@ test('success commits the release only after internal, edge and normal-TLS check
   const fapiaoruleUnit = remote.match(/FAPIAORULE_UNIT_CONTENT[\s\S]*?FAPIAORULE_UNIT_CONTENT_END/)?.[0] ?? remote
   assert.match(fapiaoruleUnit, /PLATFORM_AUTH_MODE=required/)
   assert.match(fapiaoruleUnit, /PORT=8793/)
+  assert.match(remote, /fapiaorule_storage_dir="\$\(decode_arg "\$\{16\}"\)"[\s\S]*fapiaorule_storage_dir="\$\{fapiaorule_storage_dir:-\$fapiaorule_data_dir\/uploads\}"/)
+  assert.match(fapiaoruleUnit, /Environment="FAPIAORULE_STORAGE_DIR=\$fapiaorule_storage_dir_unit"/)
+  assert.match(fapiaoruleUnit, /ReadWritePaths=.*"\$fapiaorule_storage_dir_unit"/)
   assert.doesNotMatch(fapiaoruleUnit, /SESSION_COOKIE_PATH/)
 })
 
-test('FapiaoRule Nginx generation-gate failure rolls back and does not commit current release', async () => {
+test('Fapiao Nginx generation-gate failure rolls back and does not commit current release', async () => {
   const fixture = await deployFixture()
   try {
     const before = await liveSnapshot(fixture)

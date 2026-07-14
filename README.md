@@ -1,13 +1,13 @@
 # Trada
 
-Trada 是 FormDesk、Stoka、Seal、FapiaoRule 和 PassAuth 共享 platform/auth host 的统一 Codex 工作区。仓库当前是 npm workspaces monorepo，并已有 Git 提交历史。
+Trada 是 FormDesk、Stoka、Seal、Fapiao 和 PassAuth 共享 platform/auth host 的统一 Codex 工作区。仓库当前是 npm workspaces monorepo，并已有 Git 提交历史。
 
 ## 应用组成
 
 - `frontend/apps/formdesk/`、`backend/apps/formdesk/`：FormDesk 制单台。负责新单录入、资料维护、双 A4 预览、提货单/送货单 PDF 导出，以及当前账号的 FormDesk 签名维护。
 - `frontend/apps/stoka/`、`backend/apps/stoka/`：Stoka 供应链需求与库存匹配应用。工作台默认进入全盘透视主驾驶舱，内部二级视角包含总览、矩阵和仓库产品池；SKU 时间线保留库存走势图表能力，作为矩阵、补货队列和仓库产品池的下钻视角；补货队列承载每日待办和处置清单；数据录入覆盖库存录入、计划录入、订单录入和船期安排；配置系统包含客户管理（含同系列备选产品链）、产品与仓库、系统设置（原参数页已并入）和操作日志；另有角色权限、备份和恢复。
 - `frontend/apps/seal/`、`backend/apps/seal/`：Seal 用印归档系统。负责 OA 审批截图留档、Word/PDF 合同上传、PDF 预览内盖章/签名/日期/骑缝章编辑、正式归档、搜索和 PDF 导出。
-- `frontend/apps/fapiaorule/`、`backend/apps/fapiaorule/`：FapiaoRule 发票规则定义工具。所有活跃 PassAuth 账号可用，不使用模块授权或业务角色。
+- `frontend/apps/fapiaorule/`、`backend/apps/fapiaorule/`：Fapiao 发票报销规则与工作台工具，支持规则维护、批量上传分类和文件导出。所有活跃 PassAuth 账号可用，不使用模块授权或业务角色。
 - `frontend/apps/platform/`、`backend/apps/platform/`：PassAuth 共享登录、会话加载、模块切换和账号中心壳层。
 - `packages/shared/`：跨应用安全共享的代码（模块授权模型、运行时端口拓扑等）。
 - `frontend/packages/ui/`：跨应用共享的 UI 约定（应用切换入口、主题模式定义）。
@@ -18,7 +18,7 @@ Trada 是 FormDesk、Stoka、Seal、FapiaoRule 和 PassAuth 共享 platform/auth
 - `docs/architecture/auth-boundaries.md`：统一认证、账号中心、账号迁移和跨模块身份边界。
 - `docs/domain/stoka-rules.md`：Stoka 业务、计算、权限、备份和 UI 规则。
 - `docs/user/stoka-user-guide.md`：Stoka 面向使用者的操作说明书。
-- `docs/ui/trada-ui-design-system.md`：PassAuth、FormDesk、Stoka、Seal、FapiaoRule 和未来新软件的统一 UI 设计规范与接入规范。
+- `docs/ui/trada-ui-design-system.md`：PassAuth、FormDesk、Stoka、Seal、Fapiao 和未来新软件的统一 UI 设计规范与接入规范。
 - `docs/ui/UI_AUDIT_REPORT.md`、`docs/ui/STOKA_HEADER_DESCRIPTION_RCA.md`、`docs/ui/UI_UNIFICATION_STRATEGY.md`：UI 一致性审计、页头单一来源 RCA 与统一化策略。
 - `docs/ui/POST_CX_UI_VISUAL_VERIFICATION.md`、`docs/ui/FINAL_UI_UNIFICATION_EXECUTION_LEDGER.md`：CX2–CX10 上线后核验与本轮 UI 统一执行记录（任务/commit/部署/风险/回滚）。
 - `docs/product/BACKEND_FRONTEND_COVERAGE_AUDIT.md`、`docs/product/BACKEND_FRONTEND_COVERAGE_STRATEGY.md`：后端能力→前端入口覆盖审计与治理策略。
@@ -74,16 +74,16 @@ npm run dev:seal
 - 前端：http://127.0.0.1:5177
 - 后端：http://127.0.0.1:8792
 
-运行 FapiaoRule：
+运行 Fapiao：
 
 ```bash
 npm run dev:fapiaorule
 ```
 
-- 前端：按 FapiaoRule Vite 开发服务输出
+- 前端：按 Fapiao Vite 开发服务输出
 - 后端：http://127.0.0.1:8793
 
-`frontend/apps/platform/static/` 保留线上 `/trada/` 应用切换器；它会检查 PassAuth 会话，已登录时展示 FormDesk、Stoka、Seal、FapiaoRule 和 PassAuth 入口，未登录时进入统一登录页。FapiaoRule 是 session-only 共享工具，不进入 module grants 或账号中心管理。PassAuth 登录、账号中心和模块授权管理分别位于 `frontend/apps/platform/src/` 与 `backend/apps/platform/server/`。
+`frontend/apps/platform/static/` 保留线上 `/trada/` 应用切换器；它会检查 PassAuth 会话，已登录时展示 FormDesk、Stoka、Seal、Fapiao 和 PassAuth 入口，未登录时进入统一登录页。Fapiao 是 session-only 共享工具，不进入 module grants 或账号中心管理。PassAuth 登录、账号中心和模块授权管理分别位于 `frontend/apps/platform/src/` 与 `backend/apps/platform/server/`。
 
 ## 常用命令
 
@@ -114,7 +114,7 @@ npm run db:seed
 
 ## 边界规则
 
-FormDesk、Stoka、Seal 和 FapiaoRule 的业务数据必须隔离。客户、产品、仓库、单据、库存、发运、操作日志、签章、用印记录、合同文件、印章库、签名库、归档 PDF、发票规则与审计记录、备份和应用内权限都属于各自应用，不能混进共享 platform 或 `packages/shared/`。
+FormDesk、Stoka、Seal 和 Fapiao 的业务数据必须隔离。客户、产品、仓库、单据、库存、发运、操作日志、签章、用印记录、合同文件、印章库、签名库、归档 PDF、发票与审计记录、备份和应用内权限都属于各自应用，不能混进共享 platform 或 `packages/shared/`。
 
 共享 platform/auth 只能持久化账号用户名、显示名、密码哈希、账号状态、平台管理员标记、模块访问授权和登录会话状态。账号创建、显示名、账号类型、账号状态、密码修改或重置统一在 PassAuth 完成。PassAuth 可以作为管理员统一入口调用 FormDesk/Stoka/Seal 的内部管理 API 来查询和初始化模块 profile；FormDesk/Stoka 的业务权限转发仍由各自应用存储、校验和审计，Seal 的用印权限、资产、归档和搜索也只属于 Seal。
 
@@ -146,7 +146,7 @@ npm run lint
 npm run build
 ```
 
-认证、账号中心或模块切换改动还需要验证登录、切换 FormDesk/Stoka/Seal/FapiaoRule、普通用户权限、账号禁用和退出流程。
+认证、账号中心或模块切换改动还需要验证登录、切换 FormDesk/Stoka/Seal/Fapiao、普通用户权限、账号禁用和退出流程。
 
 ## 配置和安全
 

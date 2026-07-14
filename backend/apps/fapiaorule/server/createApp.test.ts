@@ -1,16 +1,38 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readdir, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import ExcelJS from 'exceljs'
+import express from 'express'
+import { PDFDocument, StandardFonts } from 'pdf-lib'
 import request from 'supertest'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createApp } from './createApp.js'
+import { assertBatchUploadTotalSize, createApp, createBatchUpload, MAX_REQUEST_UPLOAD_BYTES } from './createApp.js'
 import { createRepository, type Repository } from './repository.js'
 
-describe('FapiaoRule API', () => {
+describe('Fapiao API', () => {
   let directory = ''; let repository: Repository
   beforeEach(async () => { directory = await mkdtemp(join(tmpdir(), 'fapiaorule-')); repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') }) })
   afterEach(async () => { vi.restoreAllMocks(); vi.unstubAllGlobals(); repository.close(); await rm(directory, { force: true, recursive: true }) })
-  const app = () => createApp(repository, { authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false } })
+  const app = (authUserId = 'a-1') => createApp(repository, { storageDir: join(directory, 'uploads'), authOverride: { authUserId, username: 'operator', displayName: 'Operator', isPlatformAdmin: false } })
+  async function pdf(text = '', pages = 1) {
+    const document = await PDFDocument.create()
+    const font = text ? await document.embedFont(StandardFonts.Helvetica) : undefined
+    for (let index = 0; index < pages; index += 1) {
+      const page = document.addPage()
+      if (text) page.drawText(text, { x: 30, y: 700, font })
+    }
+    return Buffer.from(await document.save())
+  }
+  async function pdfPages(texts: string[]) {
+    const document = await PDFDocument.create()
+    const font = await document.embedFont(StandardFonts.Helvetica)
+    for (const text of texts) {
+      const page = document.addPage()
+      page.drawText(text, { x: 30, y: 700, font })
+    }
+    return Buffer.from(await document.save())
+  }
 
   it('requires PassAuth and recovers browser navigation', async () => {
     await request(createApp(repository, { platformAuthMode: 'required' })).get('/api/rules/state').expect(401, { message: '请先登录 PassAuth' })
@@ -64,25 +86,65 @@ describe('FapiaoRule API', () => {
     expect(log).toHaveBeenCalledWith(expect.stringContaining('fapiaorule.passauth_session_verification_failed'))
   })
 
-  it('saves, validates, exports/imports, tests, and audits custom rules', async () => {
+  it('saves keyword-free categories, validates, exports/imports, tests, and audits custom rules', async () => {
     const api = request(app())
-    await api.put('/api/rules/categories').send({ name: '自定义费用', form: '费用报销', keywords: '甲，乙、甲\n 丙', note: 'note' }).expect(200)
+    await api.put('/api/rules/categories').send({ name: '自定义费用', form: '费用报销', note: 'note' }).expect(200)
     const state = await api.get('/api/rules/state').expect(200)
-    expect(state.body.categories).toContainEqual(expect.objectContaining({ name: '自定义费用', keywords: ['甲', '乙', '丙'], is_custom: true }))
-    await api.put('/api/rules/categories').send({ name: '待人工确认', keywords: ['x'] }).expect(400)
-    await api.put('/api/rules/categories').send({ name: 'bad/name', keywords: ['x'] }).expect(400)
-    await api.put('/api/rules/categories').send({ name: '培训费', original_name: '培训费', keywords: [] }).expect(400)
-    await api.put('/api/rules/categories').send({ name: '培训的新名', original_name: '培训费', keywords: ['x'] }).expect(400)
+    expect(state.body.categories).toContainEqual(expect.objectContaining({ name: '自定义费用', is_custom: true }))
+    expect(state.body.categories.find((category: { name: string }) => category.name === '自定义费用')).not.toHaveProperty('keywords')
+    expect(state.body).not.toHaveProperty('ambiguous_item_rules')
+    await api.put('/api/rules/categories').send({ name: '待人工确认' }).expect(400)
+    await api.put('/api/rules/categories').send({ name: 'bad/name' }).expect(400)
+    await api.put('/api/rules/categories').send({ name: '培训费', original_name: '培训费', form: '付款申请' }).expect(200)
     await api.delete('/api/rules/categories/培训费').expect(400)
     const custom = await api.get('/api/rules/export/custom').expect(200)
     expect(custom.headers['content-disposition']).toContain('attachment')
-    expect(JSON.parse(custom.text).categories[0].name).toBe('自定义费用')
+    expect(JSON.parse(custom.text)).toMatchObject({ categories: expect.arrayContaining([expect.objectContaining({ name: '自定义费用' })]), item_types: [] })
     await api.post('/api/rules/import').send(JSON.parse(custom.text)).expect(200)
-    const result = await api.post('/api/rules/test').send({ text: '乙', filename: 'x.pdf' }).expect(200)
-    expect(result.body.result.category).toBe('自定义费用')
+    const result = await api.post('/api/rules/test').send({ text: '快递服务', filename: 'x.pdf' }).expect(200)
+    expect(result.body.result.category).toBe('快递费')
     const audit = await api.get('/api/audit').expect(200)
     expect(audit.body.audit).toEqual(expect.arrayContaining([expect.objectContaining({ action: 'category_saved', actorAuthUserId: 'a-1' }), expect.objectContaining({ action: 'custom_rules_imported' })]))
     await api.delete('/api/rules/categories/自定义费用').expect(200)
+  })
+
+  it('imports legacy category keywords as custom item types', async () => {
+    const api = request(app())
+    await api.post('/api/rules/import').send({
+      categories: [{ name: '旧版分类', form: '费用报销', keywords: ['旧版关键词'], required_attachments: [] }],
+    }).expect(200)
+    expect((await api.get('/api/rules/state').expect(200)).body.item_types).toContainEqual(expect.objectContaining({
+      key: '旧版分类', default_category: '旧版分类', keywords: ['旧版关键词'],
+    }))
+  })
+
+  it('round-trips exported bundled keyword-suppression overrides', async () => {
+    const api = request(app())
+    await api.post('/api/rules/import').send({
+      categories: [{ name: '培训费', original_name: '培训费', form: '费用报销', keywords: ['内部培训专用'], required_attachments: [] }],
+    }).expect(200)
+    const exported = JSON.parse((await api.get('/api/rules/export/custom').expect(200)).text)
+    expect(exported.item_types).toContainEqual(expect.objectContaining({ key: '培训服务', original_key: '培训服务', keywords: [] }))
+
+    await api.post('/api/rules/import').send(exported).expect(200)
+    expect((await api.get('/api/rules/state').expect(200)).body.item_types).toContainEqual(expect.objectContaining({ key: '培训服务', keywords: [] }))
+  })
+
+  it('never exposes stored PDF paths in batch API responses', async () => {
+    const api = request(app())
+    const batchId = (await api.post('/api/batches').send({ title: '路径隔离' }).expect(201)).body.batch.id as string
+    const uploaded = await api.post(`/api/batches/${batchId}/items`).attach('files', await pdf('courier'), 'courier.pdf').expect(201)
+    const itemId = uploaded.body.items[0].id as string
+    expect(uploaded.body.items[0]).not.toHaveProperty('stored_path')
+
+    const detail = await api.get(`/api/batches/${batchId}`).expect(200)
+    expect(detail.body.items[0]).not.toHaveProperty('stored_path')
+
+    const reclassified = await api.patch(`/api/batches/${batchId}/items/${itemId}`).send({ classification_category: '快递费' }).expect(200)
+    expect(reclassified.body.item).not.toHaveProperty('stored_path')
+
+    const reordered = await api.patch(`/api/batches/${batchId}/items/reorder`).send({ order: [itemId] }).expect(200)
+    expect(reordered.body.items[0]).not.toHaveProperty('stored_path')
   })
 
   it('resets a built-in override to its bundled rule and audits the reset', async () => {
@@ -94,18 +156,16 @@ describe('FapiaoRule API', () => {
       name: '培训费',
       original_name: '培训费',
       form: '付款申请',
-      keywords: ['覆盖关键词'],
       note: '临时覆盖',
     }).expect(200)
     expect((await api.get('/api/rules/state').expect(200)).body.categories).toContainEqual(
-      expect.objectContaining({ name: '培训费', keywords: ['覆盖关键词'], overridden: true }),
+      expect.objectContaining({ name: '培训费', overridden: true }),
     )
 
     const reset = await api.post('/api/rules/categories/培训费/reset').expect(200)
     expect(reset.body.categories).toContainEqual(expect.objectContaining({
       name: '培训费',
       form: bundled.form,
-      keywords: bundled.keywords,
       required_attachments: bundled.required_attachments,
       overridden: false,
     }))
@@ -119,12 +179,546 @@ describe('FapiaoRule API', () => {
     await api.post('/api/rules/categories/培训费/reset').expect(400, { message: '该制度基础分类没有可恢复的覆盖。' })
   })
 
+  it('creates, moves, deletes, protects, and resets item types', async () => {
+    const api = request(app())
+    const created = await api.put('/api/rules/item-types').send({ key: '自定义开票项目', default_category: '培训费', keywords: '甲，乙、甲\n 丙', context_sensitive: true, note: 'note' }).expect(200)
+    expect(created.body.item_type).toMatchObject({ key: '自定义开票项目', default_category: '培训费', keywords: ['甲', '乙', '丙'], context_sensitive: true })
+    expect((await api.get('/api/rules/state').expect(200)).body.item_types).toContainEqual(expect.objectContaining({ key: '自定义开票项目', is_custom: true, overridden: false }))
+
+    const moved = await api.patch(`/api/rules/item-types/${encodeURIComponent('快递费')}/category`).send({ default_category: '交通费' }).expect(200)
+    expect(moved.body.item_type).toMatchObject({ key: '快递费', default_category: '交通费' })
+    expect((await api.get('/api/rules/state').expect(200)).body.item_types).toContainEqual(expect.objectContaining({ key: '快递费', default_category: '交通费', overridden: true }))
+
+    await api.delete(`/api/rules/item-types/${encodeURIComponent('自定义开票项目')}`).expect(200, { deleted: '自定义开票项目' })
+    await api.delete(`/api/rules/item-types/${encodeURIComponent('快递费')}`).expect(400, { message: '公司制度基础开票项目不能删除。' })
+
+    const reset = await api.post(`/api/rules/item-types/${encodeURIComponent('快递费')}/reset`).expect(200)
+    expect(reset.body.item_types).toContainEqual(expect.objectContaining({ key: '快递费', default_category: '快递费', overridden: false }))
+    expect((await api.get('/api/audit').expect(200)).body.audit).toEqual(expect.arrayContaining([
+      expect.objectContaining({ action: 'item_type_saved', categoryName: '自定义开票项目' }),
+      expect.objectContaining({ action: 'item_type_moved', categoryName: '快递费' }),
+      expect.objectContaining({ action: 'item_type_deleted', categoryName: '自定义开票项目' }),
+      expect.objectContaining({ action: 'item_type_override_reset', categoryName: '快递费' }),
+    ]))
+  })
+
+  it('edits and re-imports a bundled item type whose key contains a slash', async () => {
+    const api = request(app())
+    const key = '市内出行/网约车'
+    const bundled = (await api.get('/api/rules/state').expect(200)).body.item_types.find((itemType: { key: string }) => itemType.key === key)
+    expect(bundled).toBeDefined()
+
+    await api.put('/api/rules/item-types').send({
+      original_key: key,
+      key,
+      default_category: bundled.default_category,
+      keywords: ['用户网约车关键词'],
+      context_sensitive: bundled.context_sensitive,
+      context_categories: bundled.context_categories,
+      note: '用户覆盖',
+    }).expect(200)
+
+    const exported = JSON.parse((await api.get('/api/rules/export/custom').expect(200)).text)
+    expect(exported.item_types).toContainEqual(expect.objectContaining({ original_key: key, key, keywords: ['用户网约车关键词'] }))
+    await api.post('/api/rules/import').send(exported).expect(200)
+    expect((await api.get('/api/rules/state').expect(200)).body.item_types).toContainEqual(expect.objectContaining({ key, keywords: ['用户网约车关键词'], overridden: true }))
+  })
+
   it.each(['100%费用', 'A%20B'])('deletes a custom category containing literal percent text: %s', async (name) => {
     const api = request(app())
-    await api.put('/api/rules/categories').send({ name, form: '费用报销', keywords: ['keyword'] }).expect(200)
+    await api.put('/api/rules/categories').send({ name, form: '费用报销' }).expect(200)
     await api.delete(`/api/rules/categories/${encodeURIComponent(name)}`).expect(200, { deleted: name })
     const state = await api.get('/api/rules/state').expect(200)
     expect(state.body.categories).not.toContainEqual(expect.objectContaining({ name }))
+  })
+
+  it('blocks category deletion while effective item types still use it', async () => {
+    const api = request(app())
+    await api.put('/api/rules/categories').send({ name: '待删分类', form: '费用报销' }).expect(200)
+    await api.put('/api/rules/item-types').send({ key: '待删项目', default_category: '待删分类', keywords: ['待删关键词'] }).expect(200)
+    await api.delete(`/api/rules/categories/${encodeURIComponent('待删分类')}`).expect(400, { message: '该分类下还有 1 个开票项目，请先将它们拖到其他分类后再删除。' })
+  })
+
+  it('cascades category renames to custom and built-in item types', async () => {
+    const api = request(app())
+    await api.put('/api/rules/categories').send({ name: '旧分类', form: '费用报销' }).expect(200)
+    await api.put('/api/rules/item-types').send({ key: '自定义项目', default_category: '旧分类', keywords: ['自定义关键词'] }).expect(200)
+    await api.patch(`/api/rules/item-types/${encodeURIComponent('快递费')}/category`).send({ default_category: '旧分类' }).expect(200)
+    await api.put('/api/rules/categories').send({ original_name: '旧分类', name: '新分类', form: '费用报销' }).expect(200)
+    await api.put('/api/rules/categories').send({ original_name: '旧分类', name: '再新分类', form: '费用报销' }).expect(200)
+    const state = await api.get('/api/rules/state').expect(200)
+    expect(state.body.item_types).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: '自定义项目', default_category: '再新分类' }),
+      expect.objectContaining({ key: '快递费', default_category: '再新分类', overridden: true }),
+    ]))
+  })
+
+  it('creates a built-in item type override when directly renaming its built-in category', async () => {
+    const api = request(app())
+    await api.put('/api/rules/categories').send({ original_name: '快递费', name: '物流费', form: '费用报销' }).expect(200)
+    const state = await api.get('/api/rules/state').expect(200)
+    expect(state.body.categories).toContainEqual(expect.objectContaining({ name: '物流费', is_custom: false, overridden: true }))
+    expect(state.body.item_types).toContainEqual(expect.objectContaining({ key: '快递费', default_category: '物流费', overridden: true }))
+    const itemTypeReset = await api.post(`/api/rules/item-types/${encodeURIComponent('快递费')}/reset`).expect(200)
+    expect(itemTypeReset.body.item_types).toContainEqual(expect.objectContaining({ key: '快递费', default_category: '物流费', overridden: false }))
+    const reset = await api.post(`/api/rules/categories/${encodeURIComponent('物流费')}/reset`).expect(200)
+    expect(reset.body.categories).toContainEqual(expect.objectContaining({ name: '快递费', overridden: false }))
+    expect(reset.body.item_types).toContainEqual(expect.objectContaining({ key: '快递费', default_category: '快递费', overridden: false }))
+    expect(JSON.parse((await api.get('/api/rules/export/custom').expect(200)).text).item_types).not.toContainEqual(expect.objectContaining({ key: '快递费' }))
+  })
+
+  it('removes rename-only item type overrides when restoring a category but keeps edited item types', async () => {
+    const api = request(app())
+    await api.put('/api/rules/categories').send({ original_name: '接待费', name: '业务接待', form: '费用报销' }).expect(200)
+    await api.put('/api/rules/item-types').send({
+      original_key: '餐饮',
+      key: '餐饮',
+      default_category: '业务接待',
+      keywords: ['用户餐饮关键词'],
+      context_sensitive: true,
+      context_categories: ['差旅费（境内）', '团建费用'],
+    }).expect(200)
+
+    const reset = await api.post(`/api/rules/categories/${encodeURIComponent('业务接待')}/reset`).expect(200)
+    expect(reset.body.item_types).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: '餐饮', default_category: '接待费', keywords: ['用户餐饮关键词'], overridden: true }),
+      expect.objectContaining({ key: '礼品', default_category: '接待费', overridden: false }),
+      expect.objectContaining({ key: '接待/招待通用', default_category: '接待费', overridden: false }),
+      expect.objectContaining({ key: '活动/娱乐服务', default_category: '接待费', overridden: false }),
+    ]))
+    const custom = JSON.parse((await api.get('/api/rules/export/custom').expect(200)).text)
+    expect(custom.item_types).toEqual([expect.objectContaining({ key: '餐饮', default_category: '接待费', keywords: ['用户餐饮关键词'] })])
+  })
+
+  it('exports one legacy-migrated item type after two renames and repository restarts', async () => {
+    repository.close()
+    const sqlitePath = join(directory, 'rules.sqlite')
+    const legacy = new DatabaseSync(sqlitePath)
+    legacy.prepare('insert into custom_rule_categories (name, original_name, form, keywords_json, required_attachments_json, note, updated_at) values (?, ?, ?, ?, ?, ?, ?)').run('历史分类', null, '费用报销', JSON.stringify(['历史关键词']), '[]', '', '2026-07-13T00:00:00.000Z')
+    legacy.close()
+    repository = createRepository({ sqlitePath })
+
+    let api = request(app())
+    await api.put('/api/rules/item-types').send({ original_key: '历史分类', key: '第一次改名', default_category: '历史分类', keywords: ['历史关键词'] }).expect(200)
+    repository.close(); repository = createRepository({ sqlitePath })
+
+    api = request(app())
+    await api.put('/api/rules/item-types').send({ original_key: '第一次改名', key: '第二次改名', default_category: '历史分类', keywords: ['历史关键词'] }).expect(200)
+    repository.close(); repository = createRepository({ sqlitePath })
+
+    api = request(app())
+    const custom = JSON.parse((await api.get('/api/rules/export/custom').expect(200)).text)
+    const effective = JSON.parse((await api.get('/api/rules/export/effective').expect(200)).text)
+    expect(custom.item_types).toEqual([expect.objectContaining({ key: '第二次改名', default_category: '历史分类' })])
+    expect(effective.item_types.filter((itemType: { key: string }) => itemType.key === '第二次改名')).toHaveLength(1)
+  })
+
+  it('rejects an import that would orphan an item type and round-trips custom item types', async () => {
+    const api = request(app())
+    await api.put('/api/rules/categories').send({ name: '导入分类', form: '费用报销' }).expect(200)
+    await api.put('/api/rules/item-types').send({ key: '导入项目', default_category: '导入分类', keywords: ['导入关键词'], note: '备份' }).expect(200)
+    await api.post('/api/rules/import').send({ categories: [], item_types: [{ key: '导入项目', default_category: '导入分类', keywords: ['导入关键词'], context_sensitive: false, note: '备份' }] }).expect(400, { message: '导入后以下开票项目没有有效默认分类：导入项目（导入分类）' })
+
+    const custom = JSON.parse((await api.get('/api/rules/export/custom').expect(200)).text)
+    expect(custom.item_types).toEqual([expect.objectContaining({ key: '导入项目', default_category: '导入分类' })])
+    const effective = JSON.parse((await api.get('/api/rules/export/effective').expect(200)).text)
+    expect(effective.item_types).toEqual(expect.arrayContaining([expect.objectContaining({ key: '导入项目', default_category: '导入分类' })]))
+    await api.patch(`/api/rules/item-types/${encodeURIComponent('导入项目')}/category`).send({ default_category: '培训费' }).expect(200)
+    await api.post('/api/rules/import').send(custom).expect(200)
+    expect((await api.get('/api/rules/state').expect(200)).body.item_types).toEqual(expect.arrayContaining([expect.objectContaining({ key: '导入项目', default_category: '导入分类' })]))
+  })
+
+  it('persists validated context targets for custom item types, including updates and category renames', async () => {
+    const api = request(app())
+    const saved = await api.put('/api/rules/item-types').send({
+      key: '自定义用途项目',
+      default_category: '接待费',
+      keywords: ['自定义用途关键词'],
+      context_sensitive: true,
+      context_categories: ['市场费用'],
+    }).expect(200)
+    expect(saved.body.item_type).toMatchObject({ context_sensitive: true, context_categories: ['市场费用'] })
+    await api.put('/api/rules/item-types').send({
+      key: '无效用途项目',
+      default_category: '接待费',
+      keywords: ['无效用途关键词'],
+      context_sensitive: true,
+      context_categories: ['不存在的分类'],
+    }).expect(400, { message: 'context_categories 只能包含当前有效费用类别。' })
+    expect((await api.post('/api/rules/test').send({ text: '自定义用途关键词 市场' }).expect(200)).body.result.category).toBe('市场费用')
+
+    const updated = await api.put('/api/rules/item-types').send({
+      original_key: '自定义用途项目',
+      key: '自定义用途项目',
+      default_category: '接待费',
+      keywords: ['自定义用途关键词'],
+      context_sensitive: true,
+      context_categories: ['团建费用'],
+    }).expect(200)
+    expect(updated.body.item_type).toMatchObject({ context_categories: ['团建费用'] })
+    expect((await api.post('/api/rules/test').send({ text: '自定义用途关键词 员工活动' }).expect(200)).body.result.category).toBe('团建费用')
+
+    await api.put('/api/rules/categories').send({ original_name: '团建费用', name: '员工活动支出', form: '费用报销' }).expect(200)
+    expect((await api.get('/api/rules/state').expect(200)).body.item_types).toContainEqual(expect.objectContaining({ key: '自定义用途项目', context_categories: ['员工活动支出'] }))
+    expect((await api.post('/api/rules/test').send({ text: '自定义用途关键词 员工活动' }).expect(200)).body.result.category).toBe('员工活动支出')
+  })
+
+  it('keeps batch audit entries out of the shared audit history for every actor', async () => {
+    const firstActor = request(app('a-1'))
+    const secondActor = request(app('a-2'))
+    await firstActor.put('/api/rules/categories').send({ name: '共享规则分类', form: '费用报销' }).expect(200)
+    await firstActor.post('/api/batches').send({ title: '甲方私有批次' }).expect(201)
+    await secondActor.post('/api/batches').send({ title: '乙方私有批次' }).expect(201)
+
+    for (const api of [firstActor, secondActor]) {
+      const audit = await api.get('/api/audit').expect(200)
+      expect(audit.body.audit).toEqual(expect.arrayContaining([expect.objectContaining({ action: 'category_saved', categoryName: '共享规则分类' })]))
+      expect(audit.body.audit.every((entry: { action: string }) => !entry.action.startsWith('batch_'))).toBe(true)
+      expect(JSON.stringify(audit.body.audit)).not.toContain('甲方私有批次')
+      expect(JSON.stringify(audit.body.audit)).not.toContain('乙方私有批次')
+    }
+  })
+
+  it('applies the shared audit action filter before its row limit', async () => {
+    const api = request(app())
+    await api.put('/api/rules/categories').send({ name: '不会被批次淹没的规则', form: '费用报销' }).expect(200)
+    for (let index = 0; index < 205; index += 1) repository.createBatch(`批次 ${index}`, { authUserId: 'a-1', displayName: 'Operator' })
+    expect((await api.get('/api/audit').expect(200)).body.audit).toContainEqual(expect.objectContaining({ action: 'category_saved', categoryName: '不会被批次淹没的规则' }))
+  })
+
+  it('rejects a request whose aggregate upload size exceeds 48 MiB even when every file is individually allowed', () => {
+    const allowedIndividualFileSize = 15 * 1024 * 1024
+    expect(() => assertBatchUploadTotalSize(Array.from({ length: 4 }, () => ({ size: allowedIndividualFileSize })))).toThrow('本次上传总大小超过 48 MiB，请拆分为多次上传。')
+    expect(() => assertBatchUploadTotalSize([{ size: MAX_REQUEST_UPLOAD_BYTES }])).not.toThrow()
+  })
+
+  it('rejects an oversized batch file without leaving a disk-upload temporary file', async () => {
+    const api = request(app())
+    const batchId = (await api.post('/api/batches').send({ title: '超大文件' }).expect(201)).body.batch.id as string
+
+    await api.post(`/api/batches/${batchId}/items`)
+      .attach('files', Buffer.alloc(15 * 1024 * 1024 + 1), 'too-large.pdf')
+      .expect(400, { message: '上传文件超过限制或格式无效' })
+
+    expect((await api.get(`/api/batches/${batchId}`).expect(200)).body.items).toEqual([])
+    expect(await readdir(join(directory, 'uploads', batchId, '.incoming'))).toEqual([])
+  })
+
+  it('stops aggregate-limit streams before all bytes are persisted', async () => {
+    const upload = createBatchUpload(join(directory, 'streaming'), 1024)
+    const streamingApp = express()
+    streamingApp.post('/api/batches/:id/items', (request, response, next) => upload.array('files', 100)(request, response, (error) => error ? next(error) : response.status(201).end()))
+    streamingApp.use((error: unknown, _request: express.Request, response: express.Response, next: express.NextFunction) => { void next; response.status(error instanceof Error ? 400 : 500).json({ message: error instanceof Error ? error.message : '失败' }) })
+
+    await request(streamingApp).post('/api/batches/test/items')
+      .attach('files', Buffer.alloc(700), 'first.pdf')
+      .attach('files', Buffer.alloc(700), 'second.pdf')
+      .expect(400, { message: '本次上传总大小超过 48 MiB，请拆分为多次上传。' })
+
+    const incoming = join(directory, 'streaming', 'test', '.incoming')
+    const persistedBytes = (await Promise.all((await readdir(incoming)).map(async (name) => (await stat(join(incoming, name))).size))).reduce((total, size) => total + size, 0)
+    expect(persistedBytes).toBeLessThan(1_400)
+  })
+
+  it('rejects invalid PDFs before persisting batch items', async () => {
+    const api = request(app())
+    const batchId = (await api.post('/api/batches').send({ title: '无效 PDF' }).expect(201)).body.batch.id as string
+    await api.post(`/api/batches/${batchId}/items`).attach('files', Buffer.from('not a pdf'), 'broken.pdf').expect(400, { message: '文件不是有效 PDF：broken.pdf' })
+    expect((await api.get(`/api/batches/${batchId}`).expect(200)).body).toMatchObject({ items: [], exceptions: [] })
+    expect(await readdir(join(directory, 'uploads', batchId, '.incoming'))).toEqual([])
+  })
+
+  it('lists only the caller-owned batch summaries and returns their full detail', async () => {
+    const first = request(app('a-1'))
+    const second = request(app('a-2'))
+    const batchId = (await first.post('/api/batches').send({ title: '我的批次' }).expect(201)).body.batch.id as string
+    const listed = await first.get('/api/batches').expect(200)
+    expect(listed.body).toEqual({ batches: [expect.objectContaining({ id: batchId, title: '我的批次', status: 'draft', item_count: 0 })] })
+    expect((await first.get(`/api/batches/${batchId}`).expect(200)).body).toMatchObject({ batch: { id: batchId, title: '我的批次' }, items: [], exceptions: [] })
+    await second.get('/api/batches').expect(200, { batches: [] })
+    await second.get(`/api/batches/${batchId}`).expect(404, { message: '未找到该批次' })
+  })
+
+  it('lets only the owner delete a batch, removes its stored files, and records a redacted audit entry', async () => {
+    const owner = request(app('a-1'))
+    const other = request(app('a-2'))
+    const batchId = (await owner.post('/api/batches').send({ title: '敏感批次名称' }).expect(201)).body.batch.id as string
+    await owner.post(`/api/batches/${batchId}/items`).attach('files', await pdf('courier'), 'courier.pdf').expect(201)
+    const batchDir = join(directory, 'uploads', batchId)
+    expect((await readdir(batchDir)).some((name) => name.endsWith('.pdf'))).toBe(true)
+
+    await other.delete(`/api/batches/${batchId}`).expect(404, { message: '未找到该批次' })
+    await owner.delete(`/api/batches/${batchId}`).expect(200, { deleted: batchId })
+    await owner.get(`/api/batches/${batchId}`).expect(404, { message: '未找到该批次' })
+    expect((await readdir(batchDir)).some((name) => name.endsWith('.pdf'))).toBe(false)
+    expect(repository.listAudit().find((entry) => entry.action === 'batch_deleted')).toMatchObject({ actorAuthUserId: 'a-1', categoryName: null, summary: `删除报销批次：${batchId}` })
+  })
+
+  it('keeps a failed deletion locked, rejects mutations, and resumes it after a partial cleanup failure', async () => {
+    const api = request(app())
+    const batchId = (await api.post('/api/batches').send({ title: '待重试删除' }).expect(201)).body.batch.id as string
+    const uploaded = await api.post(`/api/batches/${batchId}/items`).attach('files', await pdf('courier'), 'retry.pdf').expect(201)
+    const failingApp = createApp(repository, {
+      storageDir: join(directory, 'uploads'),
+      authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
+      removeStoredBatchFiles: async (paths) => {
+        await rm(paths[0]!, { force: true })
+        throw new Error('disk unavailable')
+      },
+    })
+
+    await request(failingApp).delete(`/api/batches/${batchId}`).expect(500, { message: '服务器内部错误' })
+
+    expect((await api.get(`/api/batches/${batchId}`).expect(200)).body).toMatchObject({ batch: { status: 'deleting' }, items: [expect.objectContaining({ id: uploaded.body.items[0].id })] })
+    await api.patch(`/api/batches/${batchId}/items/${uploaded.body.items[0].id}`).send({ classification_category: '快递费' }).expect(409, { message: '该报销批次正在删除，请稍后重试。' })
+    await api.delete(`/api/batches/${batchId}`).expect(200, { deleted: batchId })
+  })
+
+  it('keeps a batch resumably locked when an existing PDF is outside the current storage root', async () => {
+    const originalStorageDir = join(directory, 'uploads')
+    const api = request(app())
+    const batchId = (await api.post('/api/batches').send({ title: '旧存储目录' }).expect(201)).body.batch.id as string
+    await api.post(`/api/batches/${batchId}/items`).attach('files', await pdf('courier'), 'legacy.pdf').expect(201)
+
+    const movedStorageApp = request(createApp(repository, {
+      storageDir: join(directory, 'new-uploads'),
+      authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
+    }))
+    await movedStorageApp.delete(`/api/batches/${batchId}`).expect(409, { message: '该报销批次包含当前存储目录外的文件，无法安全删除；请恢复原存储目录后重试。' })
+    expect((await api.get(`/api/batches/${batchId}`).expect(200)).body).toMatchObject({ batch: { status: 'deleting' }, items: [expect.objectContaining({ original_filename: 'legacy.pdf' })] })
+    expect((await readdir(join(originalStorageDir, batchId))).some((name) => name.endsWith('legacy.pdf'))).toBe(true)
+
+    await api.delete(`/api/batches/${batchId}`).expect(200, { deleted: batchId })
+  })
+
+  it('rejects an upload racing a persisted batch-deletion lock without leaving an orphan PDF', async () => {
+    const owner = request(app())
+    const batchId = (await owner.post('/api/batches').send({ title: '并发删除' }).expect(201)).body.batch.id as string
+    await owner.post(`/api/batches/${batchId}/items`).attach('files', await pdf('courier'), 'existing.pdf').expect(201)
+    const batchDir = join(directory, 'uploads', batchId)
+    let beginCleanup!: () => void
+    let releaseCleanup!: () => void
+    const cleanupStarted = new Promise<void>((resolve) => { beginCleanup = resolve })
+    const cleanupReleased = new Promise<void>((resolve) => { releaseCleanup = resolve })
+    const deletingApp = createApp(repository, {
+      storageDir: join(directory, 'uploads'),
+      authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
+      removeStoredBatchFiles: async (paths) => {
+        beginCleanup()
+        await cleanupReleased
+        await Promise.all(paths.map((path) => rm(path, { force: true })))
+      },
+    })
+
+    const deletion = request(deletingApp).delete(`/api/batches/${batchId}`).then((response) => response)
+    await cleanupStarted
+    await owner.post(`/api/batches/${batchId}/items`).attach('files', await pdf('courier'), 'racing.pdf').expect(409, { message: '该报销批次正在删除，请稍后重试。' })
+    const storedFilesWhileDeleting = (await readdir(batchDir)).filter((name) => name.endsWith('.pdf'))
+    expect(storedFilesWhileDeleting).toHaveLength(1)
+    expect(storedFilesWhileDeleting[0]).toContain('existing.pdf')
+
+    releaseCleanup()
+    await deletion.then((response) => expect(response).toMatchObject({ status: 200, body: { deleted: batchId } }))
+    expect((await readdir(batchDir)).some((name) => name.endsWith('.pdf'))).toBe(false)
+  })
+
+  it('records batch audit summaries using IDs instead of user-controlled titles or filenames', async () => {
+    const api = request(app())
+    const title = '客户甲七月发票'
+    const filename = '客户甲-专票-123456.pdf'
+    const batchId = (await api.post('/api/batches').send({ title }).expect(201)).body.batch.id as string
+    const uploaded = await api.post(`/api/batches/${batchId}/items`).attach('files', await pdf('courier'), filename).expect(201)
+    const itemId = uploaded.body.items[0].id as string
+    await api.patch(`/api/batches/${batchId}/items/${itemId}`).send({ classification_category: '快递费' }).expect(200)
+    await api.get(`/api/batches/${batchId}/export.xlsx`).expect(200)
+
+    const batchAudit = repository.listAudit().filter((entry) => entry.action.startsWith('batch_'))
+    expect(JSON.stringify(batchAudit)).not.toContain(title)
+    expect(JSON.stringify(batchAudit)).not.toContain(filename)
+    expect(batchAudit).toEqual(expect.arrayContaining([
+      expect.objectContaining({ action: 'batch_created', summary: `创建报销批次：${batchId}` }),
+      expect.objectContaining({ action: 'batch_items_uploaded', summary: `向报销批次 ${batchId} 上传 1 个文件` }),
+      expect.objectContaining({ action: 'batch_item_reclassified', summary: `手动调整报销项目分类：${itemId} → 快递费` }),
+      expect.objectContaining({ action: 'batch_exported_xlsx', summary: `导出报销批次XLSX：${batchId}` }),
+    ]))
+  })
+
+  it('truncates only the stored PDF filename component, preserving the original filename in the batch item', async () => {
+    const api = request(app())
+    const batchId = (await api.post('/api/batches').send({ title: '超长文件名' }).expect(201)).body.batch.id as string
+    const originalFilename = `${'测'.repeat(100)}.pdf`
+    const upload = await api.post(`/api/batches/${batchId}/items`).attach('files', await pdf('courier'), originalFilename).expect(201)
+    expect(upload.body.items[0]).toMatchObject({ original_filename: originalFilename })
+    const storedName = (await readdir(join(directory, 'uploads', batchId))).find((name) => name.endsWith('.pdf'))
+    expect(storedName).toBeDefined()
+    expect(Buffer.byteLength(storedName!)).toBeLessThan(255)
+    expect(storedName!.endsWith('.pdf')).toBe(true)
+  })
+
+  it('does not auto-pair an itinerary when multiple invoices have the same normalized filename', async () => {
+    const api = request(app())
+    await api.put('/api/rules/item-types').send({ key: 'Taxi duplicate test', default_category: '交通费', keywords: ['TAXI'] }).expect(200)
+    const batchId = (await api.post('/api/batches').send({ title: '重名发票' }).expect(201)).body.batch.id as string
+    const uploaded = await api.post(`/api/batches/${batchId}/items`)
+      .attach('files', await pdf('TAXI'), 'same.pdf')
+      .attach('files', await pdf('TAXI'), 'same.pdf')
+      .attach('files', await pdf(), 'same-行程单.pdf')
+      .expect(201)
+    const itinerary = uploaded.body.items.find((item: { kind: string }) => item.kind === 'itinerary')
+    expect(itinerary).toMatchObject({ paired_item_id: null })
+    expect(uploaded.body.exceptions).toContainEqual(expect.objectContaining({ batch_item_id: itinerary.id, reason: '找不到唯一匹配的发票，请手动关联', status: 'open' }))
+  })
+
+  it('reopens an existing itinerary pair when a later duplicate invoice makes its match ambiguous', async () => {
+    const api = request(app())
+    await api.put('/api/rules/item-types').send({ key: 'Taxi recheck test', default_category: '交通费', keywords: ['RECHECK_TAXI'] }).expect(200)
+    const batchId = (await api.post('/api/batches').send({ title: '补传重名发票' }).expect(201)).body.batch.id as string
+    const initial = await api.post(`/api/batches/${batchId}/items`)
+      .attach('files', await pdf('RECHECK_TAXI'), 'same.pdf')
+      .attach('files', await pdf(), 'same-行程单.pdf')
+      .expect(201)
+    const itinerary = initial.body.items.find((item: { kind: string }) => item.kind === 'itinerary')
+    expect(itinerary).toMatchObject({ paired_item_id: expect.any(String), classification_status: 'auto' })
+
+    await api.post(`/api/batches/${batchId}/items`).attach('files', await pdf('RECHECK_TAXI'), 'same.pdf').expect(201)
+
+    const detail = await api.get(`/api/batches/${batchId}`).expect(200)
+    expect(detail.body.items).toContainEqual(expect.objectContaining({ id: itinerary.id, paired_item_id: null, classification_category: '待人工确认', classification_status: 'exception' }))
+    expect(detail.body.exceptions).toContainEqual(expect.objectContaining({ batch_item_id: itinerary.id, reason: '找不到唯一匹配的发票，请手动关联', status: 'open' }))
+  })
+
+  it('retains full-text item-type evidence for exception defaults beyond the stored text excerpt', async () => {
+    const api = request(app())
+    await api.put('/api/rules/item-types').send({ key: 'Late evidence A', default_category: '快递费', keywords: ['LATE_EVIDENCE_A'] }).expect(200)
+    await api.put('/api/rules/item-types').send({ key: 'Late evidence B', default_category: '交通费', keywords: ['LATE_EVIDENCE_B'] }).expect(200)
+    const batchId = (await api.post('/api/batches').send({ title: '长文本开票项目' }).expect(201)).body.batch.id as string
+    const uploaded = await api.post(`/api/batches/${batchId}/items`).attach('files', await pdfPages([...Array.from({ length: 30 }, () => 'f'.repeat(80)), 'LATE_EVIDENCE_A LATE_EVIDENCE_B']), 'long.pdf').expect(201)
+    const exception = uploaded.body.exceptions[0]
+    expect(exception.item_type_candidates).toEqual(expect.arrayContaining([
+      { key: 'Late evidence A', default_category: '快递费' },
+      { key: 'Late evidence B', default_category: '交通费' },
+    ]))
+
+    await api.post(`/api/batches/${batchId}/exceptions/${exception.id}/resolve`).send({ category: '交通费', applyAsDefault: true, itemTypeKey: 'Late evidence A' }).expect(200)
+    expect((await api.get('/api/rules/state').expect(200)).body.item_types).toContainEqual(expect.objectContaining({ key: 'Late evidence A', default_category: '交通费' }))
+  })
+
+  it('blocks exports with open exceptions and returns the exception resolved by manual reclassification', async () => {
+    const api = request(app())
+    const batchId = (await api.post('/api/batches').send({ title: '待审核导出' }).expect(201)).body.batch.id as string
+    const uploaded = await api.post(`/api/batches/${batchId}/items`).attach('files', await pdf(), 'unreadable.pdf').expect(201)
+    const item = uploaded.body.items[0]
+    const exception = uploaded.body.exceptions[0]
+    const exportError = { message: '还有 1 项未处理，请先在分类审核中处理完所有异常再导出。' }
+    await api.get(`/api/batches/${batchId}/export.xlsx`).expect(400, exportError)
+    await api.get(`/api/batches/${batchId}/export.pdf`).expect(400, exportError)
+
+    const reclassified = await api.patch(`/api/batches/${batchId}/items/${item.id}`).send({ classification_category: '快递费' }).expect(200)
+    expect(reclassified.body).toMatchObject({ item: { id: item.id, classification_status: 'confirmed' }, resolvedException: { id: exception.id, status: 'resolved', batch_item_id: item.id, resolved_category: '快递费' } })
+    expect((await api.patch(`/api/batches/${batchId}/items/${item.id}`).send({ classification_category: '快递费' }).expect(200)).body.resolvedException).toBeNull()
+  })
+
+  it('rejects pairing an invoice exception so the invoice remains present for export', async () => {
+    const api = request(app())
+    await api.put('/api/rules/item-types').send({ key: 'Taxi pairing test', default_category: '交通费', keywords: ['TAXI'] }).expect(200)
+    const batchId = (await api.post('/api/batches').send({ title: '发票不可配对' }).expect(201)).body.batch.id as string
+    const uploaded = await api.post(`/api/batches/${batchId}/items`)
+      .attach('files', await pdf(), 'unreadable.pdf')
+      .attach('files', await pdf('TAXI'), 'taxi.pdf')
+      .expect(201)
+    const unreadable = uploaded.body.items.find((item: { original_filename: string }) => item.original_filename === 'unreadable.pdf')
+    const invoice = uploaded.body.items.find((item: { original_filename: string }) => item.original_filename === 'taxi.pdf')
+    const exception = uploaded.body.exceptions.find((entry: { batch_item_id: string }) => entry.batch_item_id === unreadable.id)
+    await api.post(`/api/batches/${batchId}/exceptions/${exception.id}/resolve`).send({ pairWithItemId: invoice.id }).expect(400, { message: '只有行程单才能通过关联发票的方式处理，请为该发票选择正确的分类。' })
+
+    const detail = await api.get(`/api/batches/${batchId}`).expect(200)
+    expect(detail.body.items).toContainEqual(expect.objectContaining({ id: unreadable.id, kind: 'invoice', paired_item_id: null }))
+    expect(detail.body.exceptions).toContainEqual(expect.objectContaining({ id: exception.id, status: 'open' }))
+  })
+
+  it('runs the reimbursement workbench upload, exception, pairing, resolution, reorder, export, and ownership flows', async () => {
+    const api = request(app())
+    await api.put('/api/rules/item-types').send({ key: 'Taxi test item', default_category: '交通费', keywords: ['TAXI'] }).expect(200)
+    const created = await api.post('/api/batches').send({ title: '七月报销' }).expect(201)
+    const batchId = created.body.batch.id as string
+    const pairedUpload = await api.post(`/api/batches/${batchId}/items`)
+      .attach('files', await pdf('TAXI', 2), 'taxi.pdf')
+      .attach('files', await pdf('', 1), 'taxi-行程单.pdf')
+      .expect(201)
+    const invoice = pairedUpload.body.items.find((item: { kind: string }) => item.kind === 'invoice')
+    const itinerary = pairedUpload.body.items.find((item: { kind: string }) => item.kind === 'itinerary')
+    expect(invoice).toMatchObject({ classification_category: '交通费', classification_status: 'auto' })
+    expect(itinerary).toMatchObject({ paired_item_id: invoice.id, classification_category: '交通费', classification_status: 'auto' })
+    expect(pairedUpload.body.exceptions).toEqual([])
+
+    const unreadableUpload = await api.post(`/api/batches/${batchId}/items`).attach('files', await pdf(), 'scan.pdf').expect(201)
+    const unreadable = unreadableUpload.body.items[0]
+    const unreadableException = unreadableUpload.body.exceptions[0]
+    expect(unreadable).toMatchObject({ classification_status: 'exception', classification_category: '无法读取-待处理' })
+    expect(unreadableException).toMatchObject({ batch_item_id: unreadable.id, status: 'open' })
+
+    const orphanUpload = await api.post(`/api/batches/${batchId}/items`).attach('files', await pdf(), 'orphan-行程单.pdf').expect(201)
+    const orphan = orphanUpload.body.items[0]
+    const orphanException = orphanUpload.body.exceptions[0]
+    expect(orphan).toMatchObject({ kind: 'itinerary', classification_status: 'exception', paired_item_id: null })
+    expect(orphanException).toMatchObject({ reason: '找不到同名发票，请手动关联', candidates: [], status: 'open' })
+
+    const detail = await api.get(`/api/batches/${batchId}`).expect(200)
+    expect(detail.body.items.filter((item: { paired_item_id: string | null }) => !item.paired_item_id)).toHaveLength(3)
+    await request(app('a-2')).get(`/api/batches/${batchId}`).expect(404, { message: '未找到该批次' })
+    await request(app('a-2')).get(`/api/batches/${batchId}/export.xlsx`).expect(404, { message: '未找到该批次' })
+    await request(app('a-2')).get(`/api/batches/${batchId}/export.pdf`).expect(404, { message: '未找到该批次' })
+    await request(app('a-2')).patch(`/api/batches/${batchId}/items/${unreadable.id}`).send({ classification_category: '快递费' }).expect(404, { message: '未找到该批次' })
+    await request(app('a-2')).patch(`/api/batches/${batchId}/items/reorder`).send({ order: detail.body.items.map((item: { id: string }) => item.id) }).expect(404, { message: '未找到该批次' })
+    await request(app('a-2')).post(`/api/batches/${batchId}/exceptions/${orphanException.id}/resolve`).send({ pairWithItemId: invoice.id }).expect(404, { message: '未找到该批次' })
+
+    await api.post(`/api/batches/${batchId}/exceptions/${orphanException.id}/resolve`).send({ pairWithItemId: invoice.id }).expect(200)
+    await api.patch(`/api/batches/${batchId}/items/${unreadable.id}`).send({ classification_category: '快递费' }).expect(200)
+    const reordered = [unreadable.id, invoice.id, itinerary.id, orphan.id]
+    await api.patch(`/api/batches/${batchId}/items/reorder`).send({ order: reordered }).expect(200)
+    const afterReorder = await api.get(`/api/batches/${batchId}`).expect(200)
+    expect(afterReorder.body.items.map((item: { id: string }) => item.id)).toEqual(reordered)
+
+    const xlsx = await api.get(`/api/batches/${batchId}/export.xlsx`).buffer(true).parse((response, callback) => {
+      const chunks: Buffer[] = []
+      response.on('data', (chunk: Buffer) => chunks.push(chunk))
+      response.on('end', () => callback(null, Buffer.concat(chunks)))
+    }).expect(200)
+    const workbook = new ExcelJS.Workbook()
+    await workbook.xlsx.load(xlsx.body)
+    const rows = workbook.getWorksheet('报销台账')!.getColumn(3).values.slice(2)
+    expect(rows).toEqual(['scan.pdf', 'taxi.pdf'])
+    const exportedPdf = await api.get(`/api/batches/${batchId}/export.pdf`).buffer(true).parse((response, callback) => {
+      const chunks: Buffer[] = []
+      response.on('data', (chunk: Buffer) => chunks.push(chunk))
+      response.on('end', () => callback(null, Buffer.concat(chunks)))
+    }).expect(200)
+    expect((await PDFDocument.load(exportedPdf.body)).getPageCount()).toBe(5)
+
+    await api.put('/api/rules/item-types').send({ key: 'Defaultable test item', default_category: '快递费', keywords: ['TARGET'] }).expect(200)
+    await api.put('/api/rules/item-types').send({ key: 'Competing test item', default_category: '交通费', keywords: ['OTHERR'] }).expect(200)
+    const defaultsBatch = (await api.post('/api/batches').send({ title: '默认分类' }).expect(201)).body.batch.id as string
+    const defaultsUpload = await api.post(`/api/batches/${defaultsBatch}/items`).attach('files', await pdf('TARGET OTHERR'), 'default.pdf').expect(201)
+    const defaultsException = defaultsUpload.body.exceptions[0]
+    expect(defaultsException.item_type_candidates).toEqual(expect.arrayContaining([
+      { key: 'Defaultable test item', default_category: '快递费' },
+      { key: 'Competing test item', default_category: '交通费' },
+    ]))
+    const defaultsDetail = await api.get(`/api/batches/${defaultsBatch}`).expect(200)
+    expect(defaultsDetail.body.exceptions[0].item_type_candidates).toEqual(expect.arrayContaining([
+      { key: 'Defaultable test item', default_category: '快递费' },
+      { key: 'Competing test item', default_category: '交通费' },
+    ]))
+    await api.post(`/api/batches/${defaultsBatch}/exceptions/${defaultsException.id}/resolve`).send({ category: '交通费', applyAsDefault: true }).expect(400, { message: '该票据同时命中多个开票项目，请明确指定 itemTypeKey 后再设为默认分类。' })
+    expect((await api.get('/api/rules/state').expect(200)).body.item_types).toContainEqual(expect.objectContaining({ key: 'Defaultable test item', default_category: '快递费' }))
+    await api.post(`/api/batches/${defaultsBatch}/exceptions/${defaultsException.id}/resolve`).send({ category: '交通费', applyAsDefault: false }).expect(200)
+
+    const explicitBatch = (await api.post('/api/batches').send({ title: '明确项目默认分类' }).expect(201)).body.batch.id as string
+    const explicitUpload = await api.post(`/api/batches/${explicitBatch}/items`).attach('files', await pdf('TARGET OTHERR'), 'explicit.pdf').expect(201)
+    const explicitException = explicitUpload.body.exceptions[0]
+    await api.post(`/api/batches/${explicitBatch}/exceptions/${explicitException.id}/resolve`).send({ category: '交通费', applyAsDefault: true, itemTypeKey: 'Defaultable test item' }).expect(200)
+    expect((await api.get('/api/rules/state').expect(200)).body.item_types).toContainEqual(expect.objectContaining({ key: 'Defaultable test item', default_category: '交通费' }))
+    expect((await api.get('/api/audit').expect(200)).body.audit).toContainEqual(expect.objectContaining({ action: 'item_type_moved', categoryName: 'Defaultable test item', summary: '异常处理设为默认分类：Defaultable test item → 交通费' }))
   })
 
   it('protects its internal health endpoint', async () => {

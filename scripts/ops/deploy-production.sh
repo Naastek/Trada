@@ -38,6 +38,7 @@ seal_sqlite_path="${TRADA_SEAL_SQLITE_PATH:-}"
 seal_storage_dir="${TRADA_SEAL_STORAGE_DIR:-}"
 seal_auth_bridge_env_file="${TRADA_SEAL_AUTH_BRIDGE_ENV_FILE:-}"
 fapiaorule_sqlite_path="${TRADA_FAPIAORULE_SQLITE_PATH:-}"
+fapiaorule_storage_dir="${TRADA_FAPIAORULE_STORAGE_DIR:-$(dirname "$fapiaorule_sqlite_path")/uploads}"
 nginx_site="${TRADA_NGINX_SITE:-}"
 nginx_site_bak="${nginx_site}.bak"
 public_origin="${TRADA_PUBLIC_ORIGIN:-}"
@@ -134,6 +135,7 @@ for remote_path_entry in \
   "TRADA_SEAL_STORAGE_DIR:$seal_storage_dir" \
   "TRADA_SEAL_AUTH_BRIDGE_ENV_FILE:$seal_auth_bridge_env_file" \
   "TRADA_FAPIAORULE_SQLITE_PATH:$fapiaorule_sqlite_path" \
+  "TRADA_FAPIAORULE_STORAGE_DIR:$fapiaorule_storage_dir" \
   "TRADA_NGINX_SITE:$nginx_site"; do
   require_absolute_remote_path "${remote_path_entry%%:*}" "${remote_path_entry#*:}"
 done
@@ -295,6 +297,7 @@ remote_values=(
   "$seal_storage_dir"
   "$seal_auth_bridge_env_file"
   "$fapiaorule_sqlite_path"
+  "$fapiaorule_storage_dir"
   "$nginx_site"
   "$nginx_site_bak"
   "$health_attempts"

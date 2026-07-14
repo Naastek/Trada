@@ -3,9 +3,9 @@ import { createPlatformSessionVerifier, normalizePlatformModuleAccessError, pars
 
 import { HttpError } from './httpError.js'
 
-export interface FapiaoRuleActor { authUserId: string; username: string; displayName: string; isPlatformAdmin: boolean }
-export interface AuthenticatedRequest extends express.Request { actor?: FapiaoRuleActor }
-export interface AuthOptions { authOverride?: FapiaoRuleActor; platformAuthMode?: PlatformAuthMode; platformAuthVerifyUrl?: string; platformSessionCookieName?: string; internalPlatformToken?: string; verifyPlatformSession?: VerifyPlatformSessionIdentity }
+export interface FapiaoActor { authUserId: string; username: string; displayName: string; isPlatformAdmin: boolean }
+export interface AuthenticatedRequest extends express.Request { actor?: FapiaoActor }
+export interface AuthOptions { authOverride?: FapiaoActor; platformAuthMode?: PlatformAuthMode; platformAuthVerifyUrl?: string; platformSessionCookieName?: string; internalPlatformToken?: string; verifyPlatformSession?: VerifyPlatformSessionIdentity }
 
 export function parseCookies(header: string | undefined): Record<string, string> {
   if (!header) return {}
@@ -29,7 +29,7 @@ function logVerifierInfrastructureFailure(status: number) {
 
 export async function attachActor(request: AuthenticatedRequest, options: AuthOptions) {
   if (options.authOverride) { request.actor = options.authOverride; return }
-  if (parsePlatformAuthMode(options.platformAuthMode, 'required') !== 'required') throw new HttpError(503, 'FapiaoRule 仅支持 PassAuth required 模式')
+  if (parsePlatformAuthMode(options.platformAuthMode, 'required') !== 'required') throw new HttpError(503, 'Fapiao 仅支持 PassAuth required 模式')
   const cookieName = options.platformSessionCookieName ?? 'passauth_session'
   const token = parseCookies(request.headers.cookie)[cookieName] ?? ''
   if (!token) throw new HttpError(401, '请先登录 PassAuth')
@@ -47,7 +47,7 @@ export async function attachActor(request: AuthenticatedRequest, options: AuthOp
   }
 }
 
-export function requireActor(request: AuthenticatedRequest): FapiaoRuleActor {
+export function requireActor(request: AuthenticatedRequest): FapiaoActor {
   if (!request.actor) throw new HttpError(401, '请先登录 PassAuth')
   return request.actor
 }

@@ -1,17 +1,35 @@
-import { timingSafeEqual } from 'node:crypto'
+import { randomUUID, timingSafeEqual } from 'node:crypto'
+import { createWriteStream } from 'node:fs'
+import { lstat, mkdir, readFile, realpath, rename, rm } from 'node:fs/promises'
+import { basename, isAbsolute, join, relative, resolve } from 'node:path'
+import ExcelJS from 'exceljs'
 import express from 'express'
 import multer from 'multer'
+import { PDFDocument } from 'pdf-lib'
+import { PDFParse } from 'pdf-parse'
 
 import { isBrowserHtmlNavigationRequest } from '@trada/shared/httpNavigation'
 import { TRADA_INTERNAL_PLATFORM_PATH, tradaAuthRecoveryPath } from '@trada/shared/runtimeTopology'
 
 import { attachActor, requireActor, type AuthOptions, type AuthenticatedRequest } from './auth.js'
 import { HttpError } from './httpError.js'
-import { builtInRuleSet, classify } from './ruleEngine.js'
-import type { Repository } from './repository.js'
+import { builtInItemTypeSet, builtInRuleSet, classify, REVIEW_DIR, UNREADABLE_DIR } from './ruleEngine.js'
+import type { BatchException, BatchItem, BatchItemForExport, Repository, UploadBatchItem } from './repository.js'
 
-export interface CreateAppOptions extends AuthOptions { internalPlatformToken?: string }
+export interface CreateAppOptions extends AuthOptions { internalPlatformToken?: string; storageDir?: string; removeStoredBatchFiles?: (paths: string[], storageDir: string) => Promise<void> }
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 1024 * 1024 } })
+/** Keep below the deployed 50m proxy limit, including multipart framing. */
+export const MAX_REQUEST_UPLOAD_BYTES = 48 * 1024 * 1024
+const sharedAuditActions = new Set([
+  'category_saved',
+  'category_deleted',
+  'category_override_reset',
+  'item_type_saved',
+  'item_type_moved',
+  'item_type_deleted',
+  'item_type_override_reset',
+  'custom_rules_imported',
+])
 
 function constantTimeEqual(left: string, right: string) { const a = Buffer.from(left); const b = Buffer.from(right); return a.length === b.length && timingSafeEqual(a, b) }
 function requireInternalToken(request: express.Request, token: string) { if (!token || !constantTimeEqual(request.get('x-trada-internal-token') ?? '', token)) throw new HttpError(401, '内部接口认证失败') }
@@ -19,40 +37,165 @@ function stringParam(request: express.Request, key: string) { const value = requ
 function isPlainObject(value: unknown): value is Record<string, unknown> { return Boolean(value) && typeof value === 'object' && !Array.isArray(value) }
 function shouldRecover(request: express.Request, status: number) { return (status === 401 || status === 403) && isBrowserHtmlNavigationRequest({ method: request.method, accept: request.get('accept'), secFetchDest: request.get('sec-fetch-dest'), requestedWith: request.get('x-requested-with') }) }
 function download(response: express.Response, filename: string, payload: unknown) { response.type('application/json; charset=utf-8'); response.attachment(filename); response.send(`${JSON.stringify(payload, null, 2)}\n`) }
+function sanitizeFilename(filename: string) {
+  const decoded = Buffer.from(filename, 'latin1').toString('utf8')
+  const clean = basename((decoded.includes('�') ? filename : decoded).replace(/[\\/\0]/g, '')).trim()
+  return clean || 'upload.pdf'
+}
+const MAX_STORED_FILENAME_BYTES = 200
+function truncateUtf8(value: string, maxBytes: number) {
+  let result = ''
+  for (const character of value) {
+    if (Buffer.byteLength(result + character) > maxBytes) break
+    result += character
+  }
+  return result
+}
+export function storedFilename(filename: string) {
+  if (Buffer.byteLength(filename) <= MAX_STORED_FILENAME_BYTES) return filename
+  const dot = filename.lastIndexOf('.')
+  const extension = dot > 0 ? filename.slice(dot) : ''
+  const safeExtension = Buffer.byteLength(extension) < MAX_STORED_FILENAME_BYTES ? extension : truncateUtf8(extension, Math.floor(MAX_STORED_FILENAME_BYTES / 2))
+  return `${truncateUtf8(dot > 0 ? filename.slice(0, dot) : filename, MAX_STORED_FILENAME_BYTES - Buffer.byteLength(safeExtension))}${safeExtension}` || 'upload.pdf'
+}
+function isPathInside(root: string, target: string) {
+  const path = relative(root, target)
+  return Boolean(path) && !path.startsWith('..') && !isAbsolute(path)
+}
+async function removeStoredBatchFiles(paths: string[], storageDir: string) {
+  const root = resolve(storageDir)
+  const resolvedRoot = await realpath(root).catch(() => root)
+  const files = await Promise.all(paths.map(async (storedPath) => {
+    const target = resolve(storedPath)
+    const info = await lstat(target).catch(() => undefined)
+    if (!info) return undefined
+    if (!isPathInside(root, target)) throw new HttpError(409, '该报销批次包含当前存储目录外的文件，无法安全删除；请恢复原存储目录后重试。')
+    const parent = await realpath(resolve(target, '..')).catch(() => undefined)
+    if (!parent || !isPathInside(resolvedRoot, parent)) throw new HttpError(409, '该报销批次包含当前存储目录外的文件，无法安全删除；请恢复原存储目录后重试。')
+    return { target, info }
+  }))
+  await Promise.all(files.flatMap((file) => file && (file.info.isFile() || file.info.isSymbolicLink()) ? [rm(file.target, { force: true })] : []))
+}
+function isItineraryResult(result: { matched_keywords: string[] }) { return result.matched_keywords.includes('行程单') }
+export function assertBatchUploadTotalSize(files: ReadonlyArray<{ size: number }>) {
+  if (files.reduce((total, file) => total + file.size, 0) > MAX_REQUEST_UPLOAD_BYTES) throw new HttpError(400, '本次上传总大小超过 48 MiB，请拆分为多次上传。')
+}
+function batchUploadFiles(request: express.Request): Express.Multer.File[] { return Array.isArray(request.files) ? request.files : [] }
+async function removeBatchUploadFiles(files: ReadonlyArray<Express.Multer.File | { path: string }>) { await Promise.all(files.map((file) => rm(file.path, { force: true }))) }
+export function createBatchUpload(storageDir: string, maxTotalBytes = MAX_REQUEST_UPLOAD_BYTES) {
+  return multer({
+    storage: {
+      _handleFile(request, file, callback) {
+        const incomingDir = join(storageDir, stringParam(request, 'id'), '.incoming')
+        mkdir(incomingDir, { recursive: true }).then(
+          () => {
+            const path = join(incomingDir, randomUUID())
+            const output = createWriteStream(path, { flags: 'wx' })
+            let complete = false
+            let size = 0
+            const fail = (error: Error) => {
+              if (complete) return
+              complete = true
+              file.stream.unpipe(output)
+              output.destroy()
+              rm(path, { force: true }).finally(() => callback(error))
+            }
+            output.on('error', (error) => fail(error))
+            output.on('finish', () => {
+              if (complete) return
+              complete = true
+              callback(null, { destination: incomingDir, filename: basename(path), path, size })
+            })
+            file.stream.on('data', (chunk: Buffer) => {
+              size += chunk.length
+              const total = ((request as express.Request & { fapiaoruleUploadBytes?: number }).fapiaoruleUploadBytes ?? 0) + chunk.length
+              ;(request as express.Request & { fapiaoruleUploadBytes?: number }).fapiaoruleUploadBytes = total
+              if (total > maxTotalBytes) {
+                const error = new HttpError(400, '本次上传总大小超过 48 MiB，请拆分为多次上传。')
+                file.stream.destroy(error)
+                fail(error)
+              }
+            })
+            file.stream.on('error', (error) => { if (!complete) fail(error) })
+            file.stream.pipe(output)
+          },
+          (error: unknown) => callback(error instanceof Error ? error : new Error('无法创建上传临时目录')),
+        )
+      },
+      _removeFile(_request, file, callback) { rm(file.path, { force: true }).then(() => callback(null), callback) },
+    },
+    limits: { fileSize: 15 * 1024 * 1024, files: 100 },
+  })
+}
+async function assertValidPdf(path: string, filename: string) {
+  try { await PDFDocument.load(await readFile(path)) } catch { throw new HttpError(400, `文件不是有效 PDF：${filename}`) }
+}
+async function extractPdfText(path: string): Promise<string> {
+  let parser: PDFParse | undefined
+  try {
+    parser = new PDFParse({ data: await readFile(path) })
+    return (await parser.getText()).pages.map((page) => page.text).join('\n')
+  } catch {
+    return ''
+  } finally {
+    await parser?.destroy().catch(() => undefined)
+  }
+}
+function exportRows<T extends BatchItem>(items: T[]) { return items.filter((item) => !item.paired_item_id) }
+function assertNoOpenBatchExceptions(exceptions: BatchException[]) {
+  const openExceptionCount = exceptions.filter((exception) => exception.status === 'open').length
+  if (openExceptionCount) throw new HttpError(400, `还有 ${openExceptionCount} 项未处理，请先在分类审核中处理完所有异常再导出。`)
+}
 
 export function createApp(repository: Repository, options: CreateAppOptions = {}) {
   const app = express()
   const internalToken = options.internalPlatformToken ?? 'dev-internal-token'
+  const storageDir = options.storageDir ?? resolve(process.cwd(), 'data/uploads')
+  const batchUpload = createBatchUpload(storageDir)
+  const deleteStoredBatchFiles = options.removeStoredBatchFiles ?? removeStoredBatchFiles
   app.use(express.json({ limit: '1mb' }))
   app.get(`${TRADA_INTERNAL_PLATFORM_PATH}/health`, (request, response) => { requireInternalToken(request, internalToken); repository.checkHealth(); response.json({ ok: true }) })
   app.use('/api', async (request, _response, next) => { try { await attachActor(request as AuthenticatedRequest, options); next() } catch (error) { next(error) } })
 
+  const ruleState = () => {
+    const customCategories = repository.customCategories()
+    const categories = repository.effectiveRules()
+    const customItemTypes = repository.itemTypes()
+    const itemTypes = categories.item_types
+    const baseNames = new Set(builtInRuleSet().categories.map((category) => category.name))
+    const baseKeys = new Set(builtInItemTypeSet().map((itemType) => itemType.key))
+    const overriddenNames = new Set(customCategories.filter((entry) => Boolean(entry.original_name && baseNames.has(entry.original_name))).map((entry) => entry.name))
+    const overriddenKeys = new Set(customItemTypes.map((entry) => entry.original_key || entry.key).filter((key) => baseKeys.has(key)))
+    return { policy: categories.policy, categories: categories.categories.map((category) => ({ ...category, is_custom: !baseNames.has(category.name) && !overriddenNames.has(category.name), overridden: overriddenNames.has(category.name) })), item_types: itemTypes.map((itemType) => ({ ...itemType, is_custom: !baseKeys.has(itemType.key), overridden: overriddenKeys.has(itemType.key) })), context_resolvers: categories.context_resolvers }
+  }
+
   app.get('/api/rules/state', (request, response) => {
     requireActor(request as AuthenticatedRequest)
-    const custom = repository.customCategories()
-    const effective = repository.effectiveRules()
-    const baseNames = new Set(builtInRuleSet().categories.map((category) => category.name))
-    const overriddenNames = new Set(custom.map((entry) => entry.original_name || entry.name).filter((name) => baseNames.has(name)))
-    response.json({ policy: effective.policy, categories: effective.categories.map((category) => ({ ...category, is_custom: !baseNames.has(category.name), overridden: overriddenNames.has(category.name) })), ambiguous_item_rules: effective.ambiguous_item_rules, context_resolvers: effective.context_resolvers })
+    response.json(ruleState())
   })
   app.put('/api/rules/categories', (request, response) => { const actor = requireActor(request as AuthenticatedRequest); response.json({ category: repository.saveCategory(request.body, actor) }) })
   app.delete('/api/rules/categories/:name', (request, response) => { const actor = requireActor(request as AuthenticatedRequest); const name = stringParam(request, 'name'); repository.deleteCategory(name, actor); response.json({ deleted: name }) })
   app.post('/api/rules/categories/:name/reset', (request, response) => {
     const actor = requireActor(request as AuthenticatedRequest)
     repository.resetBuiltInOverride(stringParam(request, 'name'), actor)
-    const custom = repository.customCategories()
-    const effective = repository.effectiveRules()
-    const baseNames = new Set(builtInRuleSet().categories.map((category) => category.name))
-    const overriddenNames = new Set(custom.map((entry) => entry.original_name || entry.name).filter((name) => baseNames.has(name)))
-    response.json({ policy: effective.policy, categories: effective.categories.map((category) => ({ ...category, is_custom: !baseNames.has(category.name), overridden: overriddenNames.has(category.name) })), ambiguous_item_rules: effective.ambiguous_item_rules, context_resolvers: effective.context_resolvers })
+    response.json(ruleState())
   })
-  app.get('/api/rules/export/custom', (request, response) => { requireActor(request as AuthenticatedRequest); download(response, '自定义规则.json', { categories: repository.customCategories() }) })
+  app.put('/api/rules/item-types', (request, response) => { const actor = requireActor(request as AuthenticatedRequest); response.json({ item_type: repository.saveItemType(request.body, actor) }) })
+  app.patch('/api/rules/item-types/:key/category', (request, response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    const payload = isPlainObject(request.body) ? request.body : {}
+    if (typeof payload.default_category !== 'string') throw new HttpError(400, 'default_category 必须是文本')
+    response.json({ item_type: repository.moveItemTypeCategory(stringParam(request, 'key'), payload.default_category, actor) })
+  })
+  app.delete('/api/rules/item-types/:key', (request, response) => { const actor = requireActor(request as AuthenticatedRequest); const key = stringParam(request, 'key'); repository.deleteItemType(key, actor); response.json({ deleted: key }) })
+  app.post('/api/rules/item-types/:key/reset', (request, response) => { const actor = requireActor(request as AuthenticatedRequest); repository.resetItemTypeOverride(stringParam(request, 'key'), actor); response.json(ruleState()) })
+  app.get('/api/rules/export/custom', (request, response) => { requireActor(request as AuthenticatedRequest); download(response, '自定义规则.json', { categories: repository.customCategories(), item_types: repository.itemTypes() }) })
   app.get('/api/rules/export/effective', (request, response) => { requireActor(request as AuthenticatedRequest); download(response, '当前有效规则.json', repository.effectiveRules()) })
   app.post('/api/rules/import', upload.single('file'), (request, response) => {
     const actor = requireActor(request as AuthenticatedRequest)
     let payload: unknown = request.body
     if (request.file) { try { payload = JSON.parse(request.file.buffer.toString('utf8')) } catch { throw new HttpError(400, '自定义规则.json 不是有效 JSON') } }
-    response.json({ categories: repository.replaceCustomCategories(payload, actor) })
+    response.json(repository.replaceCustomRules(payload, actor))
   })
   app.post('/api/rules/test', (request, response) => {
     requireActor(request as AuthenticatedRequest)
@@ -63,10 +206,159 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   })
   app.get('/api/audit', (request, response) => {
     requireActor(request as AuthenticatedRequest)
-    response.json({ audit: repository.listAudit().map((entry) => ({ ...entry, who: { authUserId: entry.actorAuthUserId, displayName: entry.actorDisplayName }, when: entry.createdAt })) })
+    response.json({ audit: repository.listAudit(sharedAuditActions).map((entry) => ({ ...entry, who: { authUserId: entry.actorAuthUserId, displayName: entry.actorDisplayName }, when: entry.createdAt })) })
+  })
+  app.post('/api/batches', (request, response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    const payload = isPlainObject(request.body) ? request.body : {}
+    response.status(201).json({ batch: repository.createBatch(payload.title, actor) })
+  })
+  app.get('/api/batches', (request, response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    response.json({ batches: repository.listBatches(actor.authUserId) })
+  })
+  app.post('/api/batches/:id/items', (request, _response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      if (!repository.getBatch(stringParam(request, 'id'), actor.authUserId)) throw new HttpError(404, '未找到该批次')
+      next()
+    } catch (error) { next(error) }
+  }, (request, response, next) => {
+    batchUpload.array('files', 100)(request, response, (error) => {
+      if (!error) { next(); return }
+      removeBatchUploadFiles(batchUploadFiles(request)).then(() => next(error), next)
+    })
+  }, async (request, response, next) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    const batchId = stringParam(request, 'id')
+    const files = batchUploadFiles(request)
+    const writtenPaths: string[] = []
+    try {
+      if (!files.length) throw new HttpError(400, '请至少上传一个 PDF 文件')
+      assertBatchUploadTotalSize(files)
+      const batch = repository.getBatch(batchId, actor.authUserId)
+      if (!batch) throw new HttpError(404, '未找到该批次')
+      const batchDir = join(storageDir, batchId)
+      await mkdir(batchDir, { recursive: true })
+      const prepared: UploadBatchItem[] = []
+      for (const file of files) {
+        const id = randomUUID()
+        const originalFilename = sanitizeFilename(file.originalname)
+        await assertValidPdf(file.path, originalFilename)
+        const storedPath = join(batchDir, `${id}-${storedFilename(originalFilename)}`)
+        await rename(file.path, storedPath)
+        writtenPaths.push(storedPath)
+        const text = await extractPdfText(storedPath)
+        const result = classify(text, originalFilename, originalFilename, repository.effectiveRules())
+        const isException = result.category === REVIEW_DIR || result.category === UNREADABLE_DIR
+        const matchedItemTypeKeys = repository.effectiveItemTypes().filter((itemType) => itemType.keywords.some((keyword) => result.matched_keywords.includes(keyword))).map((itemType) => itemType.key)
+        prepared.push({
+          id,
+          kind: isItineraryResult(result) ? 'itinerary' : 'invoice',
+          originalFilename,
+          storedPath,
+          storedSizeBytes: file.size,
+          extractedTextExcerpt: text.trim().slice(0, 2_000),
+          matchedItemTypeKeys,
+          classificationCategory: result.category,
+          classificationStatus: isException ? 'exception' : 'auto',
+          ...(isException ? { exception: { reason: result.reason, candidates: result.candidates, matchedKeywords: result.matched_keywords } } : {}),
+        })
+      }
+      response.status(201).json(repository.addBatchItems(batchId, actor.authUserId, prepared, actor))
+    } catch (error) {
+      await Promise.all([removeBatchUploadFiles(files), ...writtenPaths.map((path) => rm(path, { force: true }))])
+      next(error)
+    }
+  })
+  app.get('/api/batches/:id', (request, response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    const detail = repository.getBatchDetail(stringParam(request, 'id'), actor.authUserId)
+    if (!detail) throw new HttpError(404, '未找到该批次')
+    response.json(detail)
+  })
+  app.delete('/api/batches/:id', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const batchId = stringParam(request, 'id')
+      // Persist the deletion lock before snapshotting paths.  Concurrent uploads and
+      // other batch mutations then fail instead of committing after this snapshot.
+      const deletion = repository.beginBatchDeletion(batchId, actor)
+      // A failed cleanup deliberately leaves the persisted deletion lock in place.
+      // Retrying this endpoint reuses the same metadata and idempotently finishes it.
+      await deleteStoredBatchFiles(deletion.storedPaths, storageDir)
+      repository.deleteMarkedBatch(batchId, actor)
+      response.json({ deleted: batchId })
+    } catch (error) { next(error) }
+  })
+  app.patch('/api/batches/:id/items/reorder', (request, response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    const payload = isPlainObject(request.body) ? request.body : {}
+    response.json({ items: repository.reorderBatchItems(stringParam(request, 'id'), payload.order, actor) })
+  })
+  app.patch('/api/batches/:id/items/:itemId', (request, response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    const payload = isPlainObject(request.body) ? request.body : {}
+    response.json(repository.reclassifyBatchItem(stringParam(request, 'id'), stringParam(request, 'itemId'), payload.classification_category, actor))
+  })
+  app.post('/api/batches/:id/exceptions/:exceptionId/resolve', (request, response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    response.json(repository.resolveBatchException(stringParam(request, 'id'), stringParam(request, 'exceptionId'), request.body, actor))
+  })
+  app.get('/api/batches/:id/export.xlsx', async (request, response, next) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    try {
+      const batchId = stringParam(request, 'id')
+      const detail = repository.getBatchDetail(batchId, actor.authUserId)
+      if (!detail) throw new HttpError(404, '未找到该批次')
+      assertNoOpenBatchExceptions(detail.exceptions)
+      const workbook = new ExcelJS.Workbook()
+      const sheet = workbook.addWorksheet('报销台账')
+      sheet.columns = [
+        { header: '序号', key: 'number', width: 10 },
+        { header: '分类', key: 'category', width: 22 },
+        { header: '文件名', key: 'filename', width: 42 },
+        { header: '提取文本摘要', key: 'excerpt', width: 80 },
+      ]
+      exportRows(detail.items).forEach((item, index) => sheet.addRow({ number: index + 1, category: item.classification_category ?? '', filename: item.original_filename, excerpt: item.extracted_text_excerpt }))
+      sheet.getRow(1).font = { bold: true }
+      repository.recordBatchExport(batchId, actor.authUserId, 'xlsx', actor)
+      response.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      response.attachment('报销台账.xlsx')
+      response.send(Buffer.from(await workbook.xlsx.writeBuffer()))
+    } catch (error) { next(error) }
+  })
+  app.get('/api/batches/:id/export.pdf', async (request, response, next) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    try {
+      const batchId = stringParam(request, 'id')
+      const detail = repository.getBatchExportDetail(batchId, actor.authUserId)
+      if (!detail) throw new HttpError(404, '未找到该批次')
+      assertNoOpenBatchExceptions(detail.exceptions)
+      const output = await PDFDocument.create()
+      const pairedItineraries = new Map<string, BatchItemForExport[]>()
+      for (const itinerary of detail.items.filter((item) => item.paired_item_id)) {
+        const entries = pairedItineraries.get(itinerary.paired_item_id!) ?? []
+        entries.push(itinerary)
+        pairedItineraries.set(itinerary.paired_item_id!, entries)
+      }
+      for (const item of exportRows(detail.items)) {
+        const sourceItems = [item, ...(pairedItineraries.get(item.id) ?? [])]
+        for (const source of sourceItems) {
+          let pdf: PDFDocument
+          try { pdf = await PDFDocument.load(await readFile(source.stored_path)) } catch { throw new HttpError(400, `文件不是有效 PDF：${source.original_filename}`) }
+          for (const page of await output.copyPages(pdf, pdf.getPageIndices())) output.addPage(page)
+        }
+      }
+      repository.recordBatchExport(batchId, actor.authUserId, 'pdf', actor)
+      response.type('application/pdf')
+      response.attachment('报销材料合并.pdf')
+      response.send(Buffer.from(await output.save()))
+    } catch (error) { next(error) }
   })
   app.use((error: unknown, request: express.Request, response: express.Response, next: express.NextFunction) => {
     if (response.headersSent) { next(error); return }
+    if (error instanceof multer.MulterError) { response.status(400).json({ message: '上传文件超过限制或格式无效' }); return }
     if (error instanceof HttpError) { if (shouldRecover(request, error.status)) { response.redirect(tradaAuthRecoveryPath('fapiaorule', error.status)); return }; response.status(error.status).json({ message: error.message }); return }
     response.status(500).json({ message: '服务器内部错误' })
   })

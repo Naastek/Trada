@@ -4,7 +4,7 @@
 
 ## 目标
 
-FormDesk、Stoka、Seal、FapiaoRule 和 platform host 共用一套登录入口，同时保持业务数据、业务权限、操作日志、备份和模块配置隔离。
+FormDesk、Stoka、Seal、Fapiao 和 platform host 共用一套登录入口，同时保持业务数据、业务权限、操作日志、备份和模块配置隔离。
 
 共享认证只解决“这个人是谁、账号是否可用、是否已经登录”。业务模块自己决定“这个人在本模块能做什么”。PassAuth 可以作为管理员统一入口，通过模块内部管理 API 查询和设置模块业务权限，但权限数据、校验和操作日志仍归模块自己。
 
@@ -21,7 +21,7 @@ FormDesk、Stoka、Seal、FapiaoRule 和 platform host 共用一套登录入口�
 - 必要的账号创建/更新时间
 - 模块访问授权，例如账号是否可以打开 FormDesk、Stoka 或 Seal
 
-`authUserId` 是 FormDesk、Stoka、Seal 和 FapiaoRule 之间唯一稳定的身份桥。
+`authUserId` 是 FormDesk、Stoka、Seal 和 Fapiao 之间唯一稳定的身份桥。
 
 ## 共享 Auth 禁止拥有的数据
 
@@ -30,7 +30,7 @@ FormDesk、Stoka、Seal、FapiaoRule 和 platform host 共用一套登录入口�
 - FormDesk 电话、签章、客户权限、客户资料、主体、上游、产品、合同、仓库、PDF/export 数据和 FormDesk 备份策略。
 - Stoka 角色、模块权限、客户、港口大仓、产品、客户计划、客户订单、库存、船期安排、计算结果、操作日志、备份和业务表。
 - Seal 用印记录、OA 审批截图、上传原件、规范 PDF、归档 PDF、印章/签名资产版本、全文搜索索引、OCR/摘要结果、Seal 审计日志和用印权限。
-- FapiaoRule 自定义规则覆盖和审计记录。
+- Fapiao 自定义规则覆盖和审计记录。
 - 跨模块业务权限的持久化副本。PassAuth 可以转发管理员操作给模块内部 API，但不能在共享 auth 表中保存这些业务权限。
 - 跨模块业务操作日志。
 
@@ -63,25 +63,25 @@ Seal 本地 profile 可以保存：
 - 印章库、签名库和用印权限归属
 - 审计日志归属
 
-FapiaoRule 不创建模块 profile 或业务角色；它自己的 SQLite 仅保存规则覆盖和审计记录，并将审计归属关联到已验证的 `authUserId`。
+Fapiao 不创建模块 profile 或业务角色；它自己的 SQLite 仅保存规则覆盖和审计记录，并将审计归属关联到已验证的 `authUserId`。
 
 ## 当前部署路由
 
 当前代码和部署文档采用 `/trada/` 下的模块前缀路由，避免和同服务器其它项目冲突：
 
-- `/trada/`：应用切换器。它检查 PassAuth 会话，已登录时展示 FormDesk、Stoka、Seal、FapiaoRule 和 PassAuth 入口，未登录时进入统一登录页。
+- `/trada/`：应用切换器。它检查 PassAuth 会话，已登录时展示 FormDesk、Stoka、Seal、Fapiao 和 PassAuth 入口，未登录时进入统一登录页。
 - `/trada/login`：共享登录页。
 - `/trada/formdesk`：FormDesk 模块。
 - `/trada/stoka`：Stoka 模块。
 - `/trada/seal`：Seal 用印归档模块。
-- `/trada/fapiaorule`：FapiaoRule 发票规则共享工具。
+- `/trada/fapiaorule`：Fapiao 发票共享工具。
 - `/trada/account-center`：共享账号中心。
 - `/trada/passauth/api/auth/*`：共享登录、退出、当前账号、密码和账号状态 API。
 - `/trada/passauth/api/passauth/*`：PassAuth 账号中心和模块授权 API。
 - `/trada/formdesk/api/*`：FormDesk API。
 - `/trada/stoka/api/*`：Stoka API。
 - `/trada/seal/api/*`：Seal API。
-- `/trada/fapiaorule/api/*`：FapiaoRule API。
+- `/trada/fapiaorule/api/*`：Fapiao API。
 
 共享服务器上的非 Trada 项目、保留公网前缀、本机端口、部署目录和证书路径只记录在 `/Users/junyu/DevProjects/SC Server Info/tencent cloud 1/server-access.md` 及同目录相关文件中。Trada 的新模块、兼容路由、Nginx 模板整理和端口调整不能占用、删除或改写这些资源；如确需调整，必须先按共享服务器信息目录中的归属说明处理。
 
@@ -89,9 +89,9 @@ FapiaoRule 不创建模块 profile 或业务角色；它自己的 SQLite 仅保�
 
 ## 共享工具：仅会话访问
 
-FapiaoRule 属于共享工具而非模块授权应用：所有 `active` PassAuth 账号只要持有有效共享会话即可使用；它不读取或写入 `module_grants`，不需要本地 profile 或业务角色，账号中心也不显示管理入口。禁用账号、失效会话和 `mustChangePassword=true` 的会话仍必须被拒绝。
+Fapiao 属于共享工具而非模块授权应用：所有 `active` PassAuth 账号只要持有有效共享会话即可使用；它不读取或写入 `module_grants`，不需要本地 profile 或业务角色，账号中心也不显示管理入口。禁用账号、失效会话和 `mustChangePassword=true` 的会话仍必须被拒绝。
 
-模块和共享工具都通过仅限受信内网调用的 PassAuth `/internal/passauth/session-identity` 校验会话身份。该端点返回最小身份（包括 `authUserId`、展示名和账号活动状态），不返回业务权限、模块 grant 或 session token；调用方必须独立执行自身的业务边界校验。FapiaoRule 只接受该端点确认的有效活动会话。
+模块和共享工具都通过仅限受信内网调用的 PassAuth `/internal/passauth/session-identity` 校验会话身份。该端点返回最小身份（包括 `authUserId`、展示名和账号活动状态），不返回业务权限、模块 grant 或 session token；调用方必须独立执行自身的业务边界校验。Fapiao 只接受该端点确认的有效活动会话。
 
 ## 模块进入条件
 

@@ -1,30 +1,99 @@
 import { describe, expect, it } from 'vitest'
-import { builtInRuleSet, classify, REVIEW_DIR } from './ruleEngine.js'
+import { builtInRuleSet, classify, effectiveItemTypes, effectiveRules, MAX_CLASSIFICATION_TEXT_CHARS, REVIEW_DIR, UNREADABLE_DIR } from './ruleEngine.js'
 
 const rules = builtInRuleSet()
 const testClassify = (text: string, filename = 'invoice.pdf') => classify(text, filename, filename, rules)
 
 describe('invoice classification engine', () => {
-  it('ports the reference classifier fixtures', () => {
-    expect(testClassify('*教育服务*企业培训费').category).toBe('培训费')
-    expect(testClassify('*现代服务*管理咨询服务 咨询费').category).toBe('聘请中介机构费用')
-    expect(testClassify('客运服务费 滴滴出行 网约车').category).toBe(REVIEW_DIR)
-    expect(testClassify('出差申请 客运服务费 滴滴出行').category).toBe('差旅费（境内）')
-    expect(testClassify('外出单 客运服务费 滴滴出行').category).toBe('交通费')
-    expect(testClassify('出差申请 住宿服务 酒店客房').category).toBe('差旅费（境内）')
-    expect(testClassify('住宿服务 酒店客房').category).toBe(REVIEW_DIR)
-    expect(testClassify('餐饮服务 餐费').candidates).toHaveLength(3)
-    expect(testClassify('客户接待 餐饮服务').category).toBe('接待费')
-    expect(testClassify('员工团建 活动服务').category).toBe('团建费用')
-    expect(testClassify('车辆维修 汽车保养').category).toBe('汽车费用')
-    expect(testClassify('购买笔记本电脑').category).toBe(REVIEW_DIR)
-    expect(testClassify('航空运输电子客票行程单').category).toBe(REVIEW_DIR)
-    expect(classify('餐饮服务', 'invoice.pdf', '客户资料/invoice.pdf', rules).category).toBe(REVIEW_DIR)
+  it('classifies a non-context-sensitive item type to its default category', () => {
+    const result = testClassify('快递服务')
+    expect(result).toMatchObject({ category: '快递费', status: '已分类', confidence: '中', matched_keywords: ['快递服务'], candidates: ['快递费'], reason: '命中开票项目默认规则' })
   })
 
-  it('keeps whitespace normalization, case sensitivity, score confidence, and empty behavior exact', () => {
-    expect(testClassify('  培训服务\n培训费 ').confidence).toBe('高')
-    expect(testClassify('TRAINING SERVICE').category).toBe(REVIEW_DIR)
-    expect(testClassify('').category).toBe('无法读取-待处理')
+  it('uses a context-sensitive item type default when no resolver matches', () => {
+    expect(testClassify('住宿').category).toBe('差旅费（境内）')
+  })
+
+  it('uses one matching business-purpose resolver to override a context-sensitive item type', () => {
+    const result = testClassify('客户接待 住宿')
+    expect(result.category).toBe('接待费')
+    expect(result.reason).toBe('业务用途关键词已确定分类：客户、接待')
+  })
+
+  it('applies only the context categories allowed by the matched item type', () => {
+    expect(testClassify('餐饮服务 外出单')).toMatchObject({ category: '接待费', reason: '命中开票项目默认规则' })
+    expect(testClassify('餐饮服务 出差')).toMatchObject({ category: '差旅费（境内）', reason: '业务用途关键词已确定分类：出差' })
+  })
+
+  it('sends a multi-match context override to review instead of falling back to the default category', () => {
+    expect(testClassify('活动费 市场 员工活动')).toMatchObject({
+      category: REVIEW_DIR,
+      status: '待确认',
+      confidence: '低',
+      candidates: expect.arrayContaining(['市场费用', '团建费用']),
+      reason: '业务用途关键词命中多个允许分类，需要人工确认',
+    })
+  })
+
+  it('uses explicit context targets saved on a custom item type', () => {
+    const customRules = { ...rules, item_types: effectiveItemTypes([{
+      key: '自定义上下文项目',
+      default_category: '接待费',
+      context_sensitive: true,
+      context_categories: ['市场费用'],
+      keywords: ['自定义上下文关键词'],
+    }]) }
+    expect(classify('自定义上下文关键词 市场', 'invoice.pdf', 'invoice.pdf', customRules)).toMatchObject({
+      category: '市场费用',
+      reason: '业务用途关键词已确定分类：市场',
+    })
+  })
+
+  it('remaps context resolver categories through built-in category renames', () => {
+    const renamedRules = effectiveRules([{ original_name: '接待费', name: '商务接待', form: '费用报销', required_attachments: [] }])
+    expect(classify('客户接待 住宿', 'invoice.pdf', 'invoice.pdf', renamedRules)).toMatchObject({ category: '商务接待' })
+  })
+
+  it('requires review when item types tie across effective categories', () => {
+    const result = testClassify('培训费 快递费')
+    expect(result).toMatchObject({ category: REVIEW_DIR, status: '待确认', confidence: '低', matched_keywords: ['培训费', '快递费'], candidates: ['培训费', '快递费'], reason: '多个费用类别得分相同，需要结合业务用途确认' })
+  })
+
+  it('keeps unrelated equal-score keywords in manual review regardless of keyword length', () => {
+    expect(testClassify('培训费 快递服务')).toMatchObject({
+      category: REVIEW_DIR,
+      status: '待确认',
+      confidence: '低',
+      matched_keywords: ['培训费', '快递服务'],
+      candidates: ['培训费', '快递费'],
+      reason: '多个费用类别得分相同，需要结合业务用途确认',
+    })
+  })
+
+  it('suppresses nested keyword hits before scoring while retaining standalone shorter hits', () => {
+    expect(testClassify('机动车保险 出差')).toMatchObject({ category: '汽车费用', status: '已分类', matched_keywords: ['机动车保险'], candidates: ['汽车费用'] })
+    expect(testClassify('机动车保险 动车')).toMatchObject({ category: REVIEW_DIR, status: '待确认', matched_keywords: ['动车', '机动车保险'], candidates: ['差旅费（境内）', '汽车费用'] })
+    expect(testClassify('机动车保险 动车 出差')).toMatchObject({ category: '差旅费（境内）', status: '已分类', matched_keywords: ['出差', '动车'], candidates: ['差旅费（境内）'] })
+  })
+
+  it('bounds repeated-keyword classification while preserving its result', () => {
+    const text = '快递服务'.repeat(262_144)
+    const startedAt = performance.now()
+    const result = testClassify(text)
+    expect(performance.now() - startedAt).toBeLessThan(2_000)
+    expect(result).toMatchObject({ category: '快递费', status: '已分类', matched_keywords: ['快递服务'], text_chars: text.length })
+    expect(text.length).toBeGreaterThan(MAX_CLASSIFICATION_TEXT_CHARS)
+  })
+
+  it('classifies bare travel wording through the traffic-ticket item type', () => {
+    expect(testClassify('出差')).toMatchObject({ category: '差旅费（境内）', status: '已分类', matched_keywords: ['出差'] })
+  })
+
+  it('keeps the itinerary special case unchanged', () => {
+    expect(testClassify('航空运输电子客票行程单')).toMatchObject({ category: REVIEW_DIR, status: '待确认', confidence: '低', matched_keywords: ['行程单'], candidates: ['差旅费（境内）'], reason: '新制度未规定行程单一律不上传；请确认它是有效航空运输凭证还是仅作佐证' })
+  })
+
+  it('keeps the unreadable empty-text branch unchanged', () => {
+    expect(testClassify('')).toMatchObject({ category: UNREADABLE_DIR, status: '待确认', confidence: '无', matched_keywords: [], candidates: [], reason: '未提取到票面文本（扫描件/OFD 需 OCR 或转换）；文件名线索不足以自动分类' })
   })
 })

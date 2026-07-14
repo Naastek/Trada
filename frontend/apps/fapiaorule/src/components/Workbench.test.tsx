@@ -1,0 +1,323 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import type { ComponentProps } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { Workbench } from './Workbench'
+import { applyReclassificationResponse, persistBatchItemReclassification } from './workbenchMove'
+import type { Batch, BatchItem, Exception } from '../api/client'
+
+const api = vi.hoisted(() => ({ createBatch: vi.fn(), deleteBatch: vi.fn(), downloadBatchExport: vi.fn(), fetchBatch: vi.fn(), fetchBatches: vi.fn(), reclassifyItem: vi.fn(), reorderItems: vi.fn(), resolveException: vi.fn(), uploadBatchItems: vi.fn() }))
+vi.mock('../api/client', () => api)
+
+const batch: Batch = { id: 'batch-1', owner_auth_user_id: 'user-1', title: '', status: 'open', created_at: '2026-07-13T00:00:00.000Z', updated_at: '2026-07-13T00:00:00.000Z' }
+const autoItem: BatchItem = { id: 'item-auto', batch_id: batch.id, kind: 'invoice', original_filename: '交通发票.pdf', extracted_text_excerpt: '出租车', classification_category: '交通费', classification_status: 'auto', paired_item_id: null, sort_order: 0, created_at: batch.created_at, updated_at: batch.updated_at }
+const exceptionItem: BatchItem = { id: 'item-exception', batch_id: batch.id, kind: 'invoice', original_filename: '未知发票.pdf', extracted_text_excerpt: '待确认', classification_category: '待人工确认', classification_status: 'exception', paired_item_id: null, sort_order: 1, created_at: batch.created_at, updated_at: batch.updated_at }
+const itinerary: BatchItem = { id: 'item-itinerary', batch_id: batch.id, kind: 'itinerary', original_filename: '行程单.pdf', extracted_text_excerpt: '', classification_category: '交通费', classification_status: 'confirmed', paired_item_id: autoItem.id, sort_order: 2, created_at: batch.created_at, updated_at: batch.updated_at }
+const exception: Exception = { id: 'exception-1', batch_id: batch.id, batch_item_id: exceptionItem.id, reason: '无法确定分类', candidates: ['交通费'], matched_keywords: ['出租车'], item_type_candidates: [{ key: '交通服务', default_category: '交通费' }], status: 'open', resolved_category: null, resolved_by: null, resolved_at: null, created_at: batch.created_at }
+
+function renderLoaded(payload = { batch, items: [autoItem, exceptionItem, itinerary], exceptions: [exception] }, props: Partial<ComponentProps<typeof Workbench>> = {}) {
+  api.createBatch.mockResolvedValue({ batch })
+  api.uploadBatchItems.mockResolvedValue({ items: payload.items, exceptions: payload.exceptions })
+  api.fetchBatch.mockResolvedValue(payload)
+  return render(<Workbench categories={['交通费', '办公费']} {...props} />)
+}
+async function uploadFile() {
+  const input = screen.getByLabelText('选择报销文件')
+  fireEvent.change(input, { target: { files: [new File(['invoice'], 'invoice.pdf', { type: 'application/pdf' })] } })
+  fireEvent.click(screen.getByRole('button', { name: '创建批次并上传' }))
+  await screen.findByText(/已添加 \d+ 个文件。/)
+}
+
+describe('Workbench', () => {
+  beforeEach(() => { vi.clearAllMocks(); api.fetchBatches.mockResolvedValue({ batches: [] }); vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:workbench'), revokeObjectURL: vi.fn() }); vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {}) })
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
+
+  it('creates a batch then uploads all selected files', async () => {
+    renderLoaded()
+    await uploadFile()
+    expect(api.createBatch).toHaveBeenCalledWith(expect.stringMatching(/^报销批次 \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/))
+    expect(api.uploadBatchItems).toHaveBeenCalledWith('batch-1', [expect.objectContaining({ name: 'invoice.pdf' })])
+    expect(api.fetchBatch).toHaveBeenCalledWith('batch-1')
+  })
+
+  it('clears the active batch before creating and uploading to a fresh batch', async () => {
+    const nextBatch: Batch = { ...batch, id: 'batch-2', title: '八月报销' }
+    const onActiveBatchChange = vi.fn()
+    renderLoaded(undefined, { onActiveBatchChange })
+    api.createBatch.mockResolvedValueOnce({ batch }).mockResolvedValueOnce({ batch: nextBatch })
+
+    await uploadFile()
+    fireEvent.click(screen.getByRole('button', { name: '新建批次' }))
+    expect(onActiveBatchChange).toHaveBeenLastCalledWith(null)
+    expect(screen.getByRole('button', { name: '创建批次并上传' })).toBeInTheDocument()
+
+    const input = screen.getByLabelText('选择报销文件')
+    fireEvent.change(input, { target: { files: [new File(['next invoice'], 'next-invoice.pdf', { type: 'application/pdf' })] } })
+    fireEvent.click(screen.getByRole('button', { name: '创建批次并上传' }))
+
+    await waitFor(() => expect(api.uploadBatchItems).toHaveBeenLastCalledWith('batch-2', [expect.objectContaining({ name: 'next-invoice.pdf' })]))
+    expect(api.createBatch).toHaveBeenCalledTimes(2)
+  })
+
+  it('clears the native picker after upload and when starting a new batch so the same file can be selected again', async () => {
+    const file = new File(['invoice'], 'invoice.pdf', { type: 'application/pdf' })
+    renderLoaded()
+    const input = screen.getByLabelText('选择报销文件')
+
+    Object.defineProperty(input, 'value', { configurable: true, writable: true, value: 'C:\\fakepath\\invoice.pdf' })
+    fireEvent.change(input, { target: { files: [file] } })
+    fireEvent.click(screen.getByRole('button', { name: '创建批次并上传' }))
+    await screen.findByText(/已添加 \d+ 个文件。/)
+    expect(input).toHaveValue('')
+
+    Object.defineProperty(input, 'value', { configurable: true, writable: true, value: 'C:\\fakepath\\invoice.pdf' })
+    fireEvent.change(input, { target: { files: [file] } })
+    fireEvent.click(screen.getByRole('button', { name: '新建批次' }))
+    expect(input).toHaveValue('')
+
+    fireEvent.change(input, { target: { files: [file] } })
+    fireEvent.click(screen.getByRole('button', { name: '创建批次并上传' }))
+    await waitFor(() => expect(api.uploadBatchItems).toHaveBeenCalledTimes(2))
+  })
+
+  it('reopens the selected persisted batch from the recent-batch list', async () => {
+    const onActiveBatchChange = vi.fn()
+    api.fetchBatches.mockResolvedValue({ batches: [{ ...batch, item_count: 3 }] })
+    api.fetchBatch.mockResolvedValue({ batch, items: [autoItem], exceptions: [] })
+    render(<Workbench activeBatchId={batch.id} categories={['交通费']} onActiveBatchChange={onActiveBatchChange} />)
+
+    expect(await screen.findByRole('button', { name: '拖动 交通发票.pdf 以调整分类' })).toBeInTheDocument()
+    expect(screen.getByText(/当前：未命名批次/)).toBeInTheDocument()
+    expect(api.fetchBatch).toHaveBeenCalledWith(batch.id)
+    expect(onActiveBatchChange).not.toHaveBeenCalledWith(null)
+  })
+
+  it('clears the previous batch and locks mutations while opening another batch', async () => {
+    const nextBatch: Batch = { ...batch, id: 'batch-2', title: '八月报销', created_at: '2026-08-01T01:00:00.000Z', updated_at: '2026-08-02T02:00:00.000Z' }
+    const nextPayload = { batch: nextBatch, items: [{ ...autoItem, id: 'item-next', batch_id: nextBatch.id, original_filename: '八月交通发票.pdf' }], exceptions: [] }
+    let resolveNextBatch: ((value: typeof nextPayload) => void) | undefined
+    api.fetchBatches.mockResolvedValue({ batches: [{ ...batch, item_count: 3 }, { ...nextBatch, item_count: 1 }] })
+    api.fetchBatch.mockImplementation((batchId: string) => batchId === nextBatch.id ? new Promise((resolve) => { resolveNextBatch = resolve }) : Promise.resolve({ batch, items: [autoItem], exceptions: [] }))
+    const rendered = render(<Workbench activeBatchId={batch.id} categories={['交通费']} onActiveBatchChange={vi.fn()} />)
+
+    expect(await screen.findByRole('button', { name: '拖动 交通发票.pdf 以调整分类' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /打开：八月报销/ }))
+
+    expect(screen.queryByRole('button', { name: '拖动 交通发票.pdf 以调整分类' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '创建批次并上传' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: '上移' })).not.toBeInTheDocument()
+
+    rendered.rerender(<Workbench activeBatchId={nextBatch.id} categories={['交通费']} onActiveBatchChange={vi.fn()} />)
+    await waitFor(() => expect(api.fetchBatch).toHaveBeenCalledWith(nextBatch.id))
+    resolveNextBatch?.(nextPayload)
+    expect(await screen.findByRole('button', { name: '拖动 八月交通发票.pdf 以调整分类' })).toBeInTheDocument()
+  })
+
+  it('shows timestamps for every recent batch', async () => {
+    api.fetchBatches.mockResolvedValue({ batches: [{ ...batch, title: '七月报销', item_count: 3 }] })
+    render(<Workbench categories={['交通费']} />)
+
+    expect(await screen.findByText(/创建 .*，更新 /)).toBeInTheDocument()
+  })
+
+  it('deletes an active batch after confirmation and clears its selection', async () => {
+    const onActiveBatchChange = vi.fn()
+    api.fetchBatches.mockResolvedValue({ batches: [{ ...batch, item_count: 3 }] })
+    api.fetchBatch.mockResolvedValue({ batch, items: [autoItem], exceptions: [] })
+    api.deleteBatch.mockResolvedValue({ deleted: batch.id })
+    render(<Workbench activeBatchId={batch.id} categories={['交通费']} onActiveBatchChange={onActiveBatchChange} />)
+
+    await screen.findByRole('button', { name: '拖动 交通发票.pdf 以调整分类' })
+    fireEvent.click(screen.getByRole('button', { name: /删除批次：未命名批次/ }))
+    expect(await screen.findByRole('heading', { name: '删除报销批次' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '删除批次' }))
+
+    await waitFor(() => expect(api.deleteBatch).toHaveBeenCalledWith(batch.id))
+    expect(onActiveBatchChange).toHaveBeenLastCalledWith(null)
+    expect(screen.queryByRole('button', { name: '拖动 交通发票.pdf 以调整分类' })).not.toBeInTheDocument()
+    expect(screen.getByText('批次已删除，已释放对应的文件存储空间。')).toBeInTheDocument()
+  })
+
+  it('groups sentinel-category exceptions as pending and never as droppable categories', async () => {
+    renderLoaded()
+    await uploadFile()
+    const pending = screen.getByRole('region', { name: '待处理 分类' })
+    const travel = screen.getByRole('region', { name: '交通费 分类' })
+    expect(within(pending).getByText('未知发票.pdf')).toBeInTheDocument()
+    expect(within(travel).getByText('交通发票.pdf')).toBeInTheDocument()
+    expect(within(travel).getByText(/已合并行程单：行程单.pdf/)).toBeInTheDocument()
+    expect(screen.getByText('还有 1 项未处理')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: '待人工确认 分类' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: '无法读取-待处理 分类' })).not.toBeInTheDocument()
+  })
+
+  it('optimistically reclassifies on drag and calls the batch item API', async () => {
+    let items = [autoItem]
+    const onChange = (update: (current: BatchItem[]) => BatchItem[]) => { items = update(items) }
+    const request = vi.fn(async () => ({ item: { ...autoItem, classification_category: '办公费' }, resolvedException: null }))
+    await expect(persistBatchItemReclassification({ batchId: batch.id, itemId: autoItem.id, previousItem: autoItem, category: '办公费', onChange, onError: vi.fn(), request })).resolves.toBe(true)
+    expect(request).toHaveBeenCalledWith(batch.id, autoItem.id, '办公费')
+    expect(items[0].classification_category).toBe('办公费')
+  })
+
+  it('restores the complete exception classification after a failed optimistic reclassify', async () => {
+    let items = [exceptionItem]
+    const onChange = (update: (current: BatchItem[]) => BatchItem[]) => { items = update(items) }
+    await expect(persistBatchItemReclassification({ batchId: batch.id, itemId: exceptionItem.id, previousItem: exceptionItem, category: '交通费', onChange, onError: vi.fn(), request: vi.fn(async () => { throw new Error('网络失败') }) })).resolves.toBe(false)
+    expect(items[0]).toMatchObject({ classification_category: '待人工确认', classification_status: 'exception' })
+  })
+
+  it('removes the server-resolved exception from local state after drag reclassification', () => {
+    const next = applyReclassificationResponse({ batch, items: [autoItem, exceptionItem], exceptions: [exception] }, { item: { ...exceptionItem, classification_category: '交通费', classification_status: 'confirmed' }, resolvedException: { ...exception, status: 'resolved', resolved_category: '交通费' } })
+    expect(next.items.find((item) => item.id === exceptionItem.id)).toMatchObject({ classification_category: '交通费', classification_status: 'confirmed' })
+    expect(next.exceptions).toEqual([])
+  })
+
+  it('keeps export disabled and shows uploaded exceptions when the authoritative refresh fails', async () => {
+    api.createBatch.mockResolvedValue({ batch })
+    api.uploadBatchItems.mockResolvedValue({ items: [autoItem, exceptionItem], exceptions: [exception] })
+    api.fetchBatch.mockRejectedValue(new Error('刷新失败'))
+    render(<Workbench categories={['交通费', '办公费']} />)
+    const input = screen.getByLabelText('选择报销文件')
+    fireEvent.change(input, { target: { files: [new File(['invoice'], 'invoice.pdf', { type: 'application/pdf' })] } })
+    fireEvent.click(screen.getByRole('button', { name: '创建批次并上传' }))
+    await screen.findByText(/刷新失败；文件已上传，导出保持禁用。/)
+    expect(within(screen.getByRole('region', { name: '待处理 分类' })).getByText('未知发票.pdf')).toBeInTheDocument()
+    expect(screen.getByText('还有 1 项未处理')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '导出 Excel' })).toBeDisabled()
+  })
+
+  it('resolves a single-candidate exception by sending its item type with the default setting', async () => {
+    api.resolveException.mockResolvedValue({ exception: { ...exception, status: 'resolved', resolved_category: '交通费' }, item: { ...exceptionItem, classification_category: '交通费', classification_status: 'confirmed' } })
+    const onRefresh = vi.fn(async () => {})
+    renderLoaded(undefined, { onRefresh })
+    await uploadFile()
+    expect(screen.getByRole('button', { name: '导出 Excel' })).toBeDisabled()
+    fireEvent.click(screen.getByLabelText('设为以后默认'))
+    fireEvent.click(screen.getByRole('button', { name: '解决异常' }))
+    await waitFor(() => expect(api.resolveException).toHaveBeenCalledWith(batch.id, exception.id, { category: '交通费', applyAsDefault: true, itemTypeKey: '交通服务' }))
+    expect(onRefresh).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('button', { name: '导出 Excel' })).toBeEnabled()
+  })
+
+  it('lets the reviewer choose which item type receives a new default when several matched', async () => {
+    const multiCandidateException: Exception = { ...exception, item_type_candidates: [{ key: '餐饮服务', default_category: '业务招待费' }, { key: '住宿服务', default_category: '差旅费' }] }
+    const payload = { batch, items: [autoItem, exceptionItem], exceptions: [multiCandidateException] }
+    api.resolveException.mockResolvedValue({ exception: { ...multiCandidateException, status: 'resolved', resolved_category: '交通费' }, item: { ...exceptionItem, classification_category: '交通费', classification_status: 'confirmed' } })
+    renderLoaded(payload)
+    await uploadFile()
+
+    fireEvent.click(screen.getByLabelText('设为以后默认'))
+    const itemTypeSelect = screen.getByLabelText('为以后默认选择开票项目')
+    expect(itemTypeSelect).toHaveValue('餐饮服务')
+    fireEvent.change(itemTypeSelect, { target: { value: '住宿服务' } })
+    fireEvent.click(screen.getByRole('button', { name: '解决异常' }))
+
+    await waitFor(() => expect(api.resolveException).toHaveBeenCalledWith(batch.id, multiCandidateException.id, { category: '交通费', applyAsDefault: true, itemTypeKey: '住宿服务' }))
+  })
+
+  it('does not offer a default setting when no item type matched the invoice', async () => {
+    const noCandidateException: Exception = { ...exception, item_type_candidates: [] }
+    renderLoaded({ batch, items: [autoItem, exceptionItem], exceptions: [noCandidateException] })
+    await uploadFile()
+
+    expect(screen.queryByLabelText('设为以后默认')).not.toBeInTheDocument()
+  })
+
+  it('does not offer or submit a default setting while pairing an itinerary', async () => {
+    const itineraryExceptionItem: BatchItem = { ...itinerary, paired_item_id: null, classification_status: 'exception', classification_category: '待人工确认' }
+    const itineraryException: Exception = { ...exception, id: 'exception-itinerary', batch_item_id: itineraryExceptionItem.id }
+    const payload = { batch, items: [autoItem, itineraryExceptionItem], exceptions: [itineraryException] }
+    api.resolveException.mockResolvedValue({ exception: { ...itineraryException, status: 'resolved' }, item: { ...itineraryExceptionItem, paired_item_id: autoItem.id, classification_status: 'confirmed', classification_category: autoItem.classification_category } })
+    renderLoaded(payload)
+    await uploadFile()
+
+    expect(screen.queryByLabelText('设为以后默认')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '解决异常' }))
+    await waitFor(() => expect(api.resolveException).toHaveBeenCalledWith(batch.id, itineraryException.id, { pairWithItemId: autoItem.id }))
+  })
+
+  it('saves a changed export order and downloads both final files', async () => {
+    const payload: { batch: Batch; items: BatchItem[]; exceptions: Exception[] } = { batch, items: [autoItem, { ...exceptionItem, classification_category: '办公费', classification_status: 'confirmed' }], exceptions: [] }
+    api.reorderItems.mockResolvedValue({ items: [{ ...exceptionItem, classification_category: '办公费', classification_status: 'confirmed', sort_order: 0 }, { ...autoItem, sort_order: 1 }] })
+    api.downloadBatchExport.mockResolvedValue(new Blob(['export']))
+    renderLoaded(payload)
+    await uploadFile()
+    fireEvent.click(screen.getAllByRole('button', { name: '下移' }).find((button) => !button.hasAttribute('disabled'))!)
+    await waitFor(() => expect(api.reorderItems).toHaveBeenCalledWith(batch.id, ['item-exception', 'item-auto']))
+    fireEvent.click(screen.getByRole('button', { name: '导出 Excel' }))
+    await waitFor(() => expect(api.downloadBatchExport).toHaveBeenCalledWith(batch.id, 'xlsx'))
+    await waitFor(() => expect(screen.getByRole('button', { name: '导出合并 PDF' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: '导出合并 PDF' }))
+    await waitFor(() => expect(api.downloadBatchExport).toHaveBeenCalledWith(batch.id, 'pdf'))
+    expect(api.downloadBatchExport).toHaveBeenCalledWith(batch.id, 'pdf')
+  })
+
+  it('keeps export disabled until a pending reorder is committed', async () => {
+    const payload: { batch: Batch; items: BatchItem[]; exceptions: Exception[] } = { batch, items: [autoItem, { ...exceptionItem, classification_category: '办公费', classification_status: 'confirmed' }], exceptions: [] }
+    let resolveReorder: ((value: { items: BatchItem[] }) => void) | undefined
+    api.reorderItems.mockImplementation(() => new Promise((resolve) => { resolveReorder = resolve }))
+    renderLoaded(payload)
+    await uploadFile()
+
+    fireEvent.click(screen.getAllByRole('button', { name: '下移' }).find((button) => !button.hasAttribute('disabled'))!)
+    await waitFor(() => expect(api.reorderItems).toHaveBeenCalledWith(batch.id, ['item-exception', 'item-auto']))
+    expect(screen.getByRole('button', { name: '导出 Excel' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '导出合并 PDF' })).toBeDisabled()
+
+    resolveReorder?.({ items: [{ ...exceptionItem, classification_category: '办公费', classification_status: 'confirmed', sort_order: 0 }, { ...autoItem, sort_order: 1 }] })
+    await waitFor(() => expect(screen.getByRole('button', { name: '导出 Excel' })).toBeEnabled())
+  })
+
+  it('drops a reorder response when another batch has become active', async () => {
+    const nextBatch: Batch = { ...batch, id: 'batch-2', title: '八月报销' }
+    const initialPayload: { batch: Batch; items: BatchItem[]; exceptions: Exception[] } = { batch, items: [autoItem, { ...exceptionItem, classification_category: '办公费', classification_status: 'confirmed' }], exceptions: [] }
+    const nextPayload: { batch: Batch; items: BatchItem[]; exceptions: Exception[] } = { batch: nextBatch, items: [{ ...autoItem, id: 'item-next', batch_id: nextBatch.id, original_filename: '八月交通发票.pdf' }], exceptions: [] }
+    let resolveReorder: ((value: { items: BatchItem[] }) => void) | undefined
+    const onActiveBatchChange = vi.fn()
+    api.fetchBatches.mockResolvedValue({ batches: [{ ...batch, item_count: 2 }, { ...nextBatch, item_count: 1 }] })
+    api.fetchBatch.mockImplementation((batchId: string) => Promise.resolve(batchId === nextBatch.id ? nextPayload : initialPayload))
+    api.reorderItems.mockImplementation(() => new Promise((resolve) => { resolveReorder = resolve }))
+    const rendered = render(<Workbench activeBatchId={batch.id} categories={['交通费', '办公费']} onActiveBatchChange={onActiveBatchChange} />)
+
+    await screen.findAllByRole('button', { name: '下移' })
+    fireEvent.click(screen.getAllByRole('button', { name: '下移' }).find((button) => !button.hasAttribute('disabled'))!)
+    await waitFor(() => expect(api.reorderItems).toHaveBeenCalledWith(batch.id, ['item-exception', 'item-auto']))
+    fireEvent.click(screen.getByRole('button', { name: /打开：八月报销/ }))
+    expect(onActiveBatchChange).toHaveBeenCalledWith(nextBatch.id)
+    rendered.rerender(<Workbench activeBatchId={nextBatch.id} categories={['交通费', '办公费']} onActiveBatchChange={onActiveBatchChange} />)
+    expect((await screen.findAllByText('八月交通发票.pdf')).length).toBeGreaterThan(0)
+
+    resolveReorder?.({ items: [{ ...exceptionItem, classification_category: '办公费', classification_status: 'confirmed', sort_order: 0 }, { ...autoItem, sort_order: 1 }] })
+    await waitFor(() => expect(screen.getAllByText('八月交通发票.pdf').length).toBeGreaterThan(0))
+    expect(screen.queryByText('未知发票.pdf')).not.toBeInTheDocument()
+  })
+
+  it('drops an upload response after switching to another batch', async () => {
+    const nextBatch: Batch = { ...batch, id: 'batch-2', title: '八月报销' }
+    const initialPayload = { batch, items: [autoItem], exceptions: [] }
+    const nextPayload = { batch: nextBatch, items: [{ ...autoItem, id: 'item-next', batch_id: nextBatch.id, original_filename: '八月交通发票.pdf' }], exceptions: [] }
+    let resolveUpload: ((value: { items: BatchItem[]; exceptions: Exception[] }) => void) | undefined
+    const onActiveBatchChange = vi.fn()
+    api.fetchBatches.mockResolvedValue({ batches: [{ ...batch, item_count: 1 }, { ...nextBatch, item_count: 1 }] })
+    api.fetchBatch.mockImplementation((batchId: string) => Promise.resolve(batchId === nextBatch.id ? nextPayload : initialPayload))
+    api.uploadBatchItems.mockImplementation(() => new Promise((resolve) => { resolveUpload = resolve }))
+    const rendered = render(<Workbench activeBatchId={batch.id} categories={['交通费']} onActiveBatchChange={onActiveBatchChange} />)
+
+    await screen.findByRole('button', { name: '添加文件' })
+    fireEvent.change(screen.getByLabelText('选择报销文件'), { target: { files: [new File(['stale upload'], 'stale-upload.pdf', { type: 'application/pdf' })] } })
+    fireEvent.click(screen.getByRole('button', { name: '添加文件' }))
+    await waitFor(() => expect(api.uploadBatchItems).toHaveBeenCalledWith(batch.id, [expect.objectContaining({ name: 'stale-upload.pdf' })]))
+
+    fireEvent.click(screen.getByRole('button', { name: /打开：八月报销/ }))
+    rendered.rerender(<Workbench activeBatchId={nextBatch.id} categories={['交通费']} onActiveBatchChange={onActiveBatchChange} />)
+    expect((await screen.findAllByText('八月交通发票.pdf')).length).toBeGreaterThan(0)
+    const fetchBatchCallCount = api.fetchBatch.mock.calls.length
+
+    resolveUpload?.({ items: [{ ...autoItem, id: 'item-stale', original_filename: 'stale-upload.pdf' }], exceptions: [] })
+    await waitFor(() => expect(screen.getByRole('button', { name: '添加文件' })).toBeEnabled())
+
+    expect(screen.getAllByText('八月交通发票.pdf').length).toBeGreaterThan(0)
+    expect(screen.queryByText('stale-upload.pdf')).not.toBeInTheDocument()
+    expect(api.fetchBatch).toHaveBeenCalledTimes(fetchBatchCallCount)
+  })
+})
