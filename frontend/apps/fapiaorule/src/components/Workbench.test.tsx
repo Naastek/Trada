@@ -221,6 +221,71 @@ describe('Workbench', () => {
     expect(screen.queryByRole('region', { name: '无法读取-待处理 分类' })).not.toBeInTheDocument()
   })
 
+  it('keeps empty categories visible as immediate drop targets', async () => {
+    renderLoaded({ batch, items: [autoItem], exceptions: [] })
+    await uploadFile()
+
+    const emptyCategories = screen.getByRole('region', { name: '可直接拖入的空类别（1）' })
+    expect(within(emptyCategories).getByText('办公费')).toBeInTheDocument()
+    expect(within(emptyCategories).getByText('可直接拖入')).toBeInTheDocument()
+    expect(screen.queryByText(/拖到其他类目/)).not.toBeInTheDocument()
+  })
+
+  it('moves an invoice from the application context menu', async () => {
+    api.reclassifyItem.mockResolvedValue({ item: { ...autoItem, classification_category: '办公费', classification_status: 'confirmed' }, resolvedException: null })
+    renderLoaded({ batch, items: [autoItem], exceptions: [] })
+    await uploadFile()
+
+    const card = within(screen.getByRole('region', { name: '交通费 分类' })).getByText(autoItem.original_filename).closest('article')!
+    fireEvent.contextMenu(card, { clientX: 180, clientY: 220 })
+    const menu = screen.getByRole('menu', { name: `移动“${autoItem.original_filename}”到分类` })
+    expect(within(menu).getByRole('menuitemradio', { name: /交通费.*当前/ })).toBeDisabled()
+    fireEvent.click(within(menu).getByRole('menuitemradio', { name: '办公费' }))
+
+    await waitFor(() => expect(api.reclassifyItem).toHaveBeenCalledWith(batch.id, autoItem.id, '办公费'))
+    expect(screen.queryByRole('menu', { name: `移动“${autoItem.original_filename}”到分类` })).not.toBeInTheDocument()
+    await waitFor(() => expect(within(screen.getByRole('region', { name: '办公费 分类' })).getByText(autoItem.original_filename).closest('button')).toHaveFocus())
+  })
+
+  it('opens and closes the category menu from the keyboard', async () => {
+    renderLoaded({ batch, items: [autoItem], exceptions: [] }, { categories: ['交通费', '办公费', '快递费'] })
+    await uploadFile()
+
+    const cardButton = within(screen.getByRole('region', { name: '交通费 分类' })).getByText(autoItem.original_filename).closest('button')!
+    cardButton.focus()
+    fireEvent.keyDown(cardButton, { key: 'F10', shiftKey: true })
+    const menu = screen.getByRole('menu', { name: `移动“${autoItem.original_filename}”到分类` })
+    const office = within(menu).getByRole('menuitemradio', { name: '办公费' })
+    const delivery = within(menu).getByRole('menuitemradio', { name: '快递费' })
+    expect(office).toHaveFocus()
+    fireEvent.keyDown(office, { key: 'ArrowDown' })
+    expect(delivery).toHaveFocus()
+    fireEvent.keyDown(delivery, { key: 'Home' })
+    expect(office).toHaveFocus()
+
+    fireEvent.keyDown(office, { key: 'Escape' })
+    expect(screen.queryByRole('menu', { name: `移动“${autoItem.original_filename}”到分类` })).not.toBeInTheDocument()
+    await waitFor(() => expect(cardButton).toHaveFocus())
+  })
+
+  it('renders a pointer-following overlay while a keyboard drag is active', async () => {
+    renderLoaded({ batch, items: [autoItem], exceptions: [] })
+    await uploadFile()
+
+    const handle = screen.getByRole('button', { name: `拖动 ${autoItem.original_filename} 以调整分类` })
+    fireEvent.keyDown(handle, { key: ' ', code: 'Space' })
+    expect(screen.getByText('移动分类')).toBeInTheDocument()
+  })
+
+  it('keeps a large category list in the direct-drop region', async () => {
+    const categories = ['交通费', ...Array.from({ length: 200 }, (_, index) => `自定义类别 ${index + 1}`)]
+    renderLoaded({ batch, items: [autoItem], exceptions: [] }, { categories })
+    await uploadFile()
+
+    const emptyCategories = screen.getByRole('region', { name: '可直接拖入的空类别（200）' })
+    expect(within(emptyCategories).getByText('自定义类别 200')).toBeInTheDocument()
+  })
+
   it('optimistically reclassifies on drag and calls the batch item API', async () => {
     let items = [autoItem]
     const onChange = (update: (current: BatchItem[]) => BatchItem[]) => { items = update(items) }

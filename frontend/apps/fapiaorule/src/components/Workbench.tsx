@@ -1,6 +1,7 @@
-import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
-import { CheckCircle2, Download, FilePlus2, FileText, FolderInput, GripVertical, Link, RotateCw, Trash2, Upload } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from 'react'
+import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, closestCenter, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core'
+import { Check, CheckCircle2, Download, FilePlus2, FileText, FolderInput, GripVertical, Link, RotateCw, Trash2, Upload } from 'lucide-react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type SetStateAction } from 'react'
+import { createPortal } from 'react-dom'
 import { Button, TextAction } from '@trada/ui/controls'
 import { useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
@@ -32,22 +33,62 @@ function defaultBatchTitle(date = new Date()) { const pad = (value: number) => S
 function formatAmount(cents?: number | null) { return cents == null ? '待补充' : new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' }).format(cents / 100) }
 function totalAmount(items: BatchItem[]) { return visibleItems(items).reduce((total, item) => total + (item.amount_cents ?? 0), 0) }
 
-function ReviewItemCard({ item, items, moving, disabled, order, selected, onSelect }: { item: BatchItem; items: BatchItem[]; moving: boolean; disabled: boolean; order: number; selected: boolean; onSelect: (itemId: string) => void }) {
+function ReviewItemContent({ item, order, overlay = false }: { item: BatchItem; order: number; overlay?: boolean }) {
+  const pending = item.classification_status === 'exception' || item.classification_status === 'deleting'
+  return <><span className="workbench-item__number">{order}</span><span className="workbench-item__name"><strong>{item.original_filename}</strong><small>{item.reimbursement_person || '未填写报销人'}</small></span><strong className="workbench-item__amount">{formatAmount(item.amount_cents)}</strong><span className={pending ? 'workbench-status workbench-status--pending' : 'workbench-status'}>{item.classification_status === 'deleting' ? '删除待重试' : item.classification_status === 'exception' ? '待确认' : overlay ? '移动分类' : '已分类'}</span></>
+}
+
+function ReviewItemCard({ item, items, moving, disabled, order, selected, onSelect, onOpenCategoryMenu }: { item: BatchItem; items: BatchItem[]; moving: boolean; disabled: boolean; order: number; selected: boolean; onSelect: (itemId: string) => void; onOpenCategoryMenu: (item: BatchItem, point: { x: number; y: number }, trigger: HTMLButtonElement) => void }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: itemDragId(item.id), data: { itemId: item.id }, disabled: moving || disabled || item.classification_status === 'deleting' })
   const itineraries = pairedItineraries(item, items)
   const className = ['workbench-item', isDragging ? 'workbench-item--dragging' : '', moving ? 'workbench-item--moving' : '', selected ? 'workbench-item--selected' : ''].filter(Boolean).join(' ')
-  const pending = item.classification_status === 'exception' || item.classification_status === 'deleting'
-  return <article ref={setNodeRef} aria-busy={moving || item.classification_status === 'deleting' || undefined} className={className}><button className="workbench-item__select" type="button" onClick={() => onSelect(item.id)}><span className="workbench-item__number">{order}</span><span className="workbench-item__name"><strong>{item.original_filename}</strong><small>{item.reimbursement_person || '未填写报销人'}</small></span><strong className="workbench-item__amount">{formatAmount(item.amount_cents)}</strong><span className={pending ? 'workbench-status workbench-status--pending' : 'workbench-status'}>{item.classification_status === 'deleting' ? '删除待重试' : item.classification_status === 'exception' ? '待确认' : '已分类'}</span></button><button className="workbench-item__handle" {...attributes} {...listeners} disabled={disabled || item.classification_status === 'deleting'} type="button" aria-label={moving ? `${item.original_filename} 正在保存分类` : `拖动 ${item.original_filename} 以调整分类`}><GripVertical aria-hidden="true" size={15} /></button>{item.note ? <p className="workbench-item__note">{item.note}</p> : null}{itineraries.length > 0 ? <div className="workbench-item__paired"><Link aria-hidden="true" size={13} />已合并行程单：{itineraries.map((itinerary) => itinerary.original_filename).join('、')}</div> : null}</article>
+  function openFromKeyboard(event: ReactKeyboardEvent<HTMLButtonElement>) {
+    if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
+    event.preventDefault()
+    const bounds = event.currentTarget.getBoundingClientRect()
+    onOpenCategoryMenu(item, { x: bounds.left + 20, y: bounds.top + 28 }, event.currentTarget)
+  }
+  return <article ref={setNodeRef} aria-busy={moving || item.classification_status === 'deleting' || undefined} className={className} onContextMenu={(event) => { const trigger = event.currentTarget.querySelector<HTMLButtonElement>('.workbench-item__select'); if (disabled || item.classification_status === 'deleting' || !trigger) return; event.preventDefault(); onOpenCategoryMenu(item, { x: event.clientX, y: event.clientY }, trigger) }}><button aria-haspopup="menu" className="workbench-item__select" data-workbench-item-id={item.id} type="button" onClick={() => onSelect(item.id)} onKeyDown={openFromKeyboard}><ReviewItemContent item={item} order={order} /></button><button className="workbench-item__handle" {...attributes} {...listeners} disabled={disabled || item.classification_status === 'deleting'} type="button" aria-label={moving ? `${item.original_filename} 正在保存分类` : `拖动 ${item.original_filename} 以调整分类`}><GripVertical aria-hidden="true" size={15} /></button>{item.note ? <p className="workbench-item__note">{item.note}</p> : null}{itineraries.length > 0 ? <div className="workbench-item__paired"><Link aria-hidden="true" size={13} />已合并行程单：{itineraries.map((itinerary) => itinerary.original_filename).join('、')}</div> : null}</article>
 }
 
-function CategoryGroup({ category, items, allItems, movingIds, selectedItemId, onSelect, disabled, pending = false }: { category: string; items: BatchItem[]; allItems: BatchItem[]; movingIds: Set<string>; selectedItemId: string | null; onSelect: (itemId: string) => void; disabled: boolean; pending?: boolean }) {
+function CategoryGroup({ category, items, allItems, movingIds, selectedItemId, onSelect, onOpenCategoryMenu, disabled, pending = false }: { category: string; items: BatchItem[]; allItems: BatchItem[]; movingIds: Set<string>; selectedItemId: string | null; onSelect: (itemId: string) => void; onOpenCategoryMenu: (item: BatchItem, point: { x: number; y: number }, trigger: HTMLButtonElement) => void; disabled: boolean; pending?: boolean }) {
   const { setNodeRef, isOver } = useDroppable({ id: categoryDropId(category), data: { category }, disabled: pending || disabled })
-  return <section ref={setNodeRef} aria-label={`${category} 分类`} className={isOver ? 'workbench-category workbench-category--over' : pending ? 'workbench-category workbench-category--pending' : 'workbench-category'}><header><strong>{category}</strong><span>{items.length} 张 · {formatAmount(totalAmount(items))}</span></header><div className="workbench-category__items">{items.map((item) => <ReviewItemCard disabled={disabled} item={item} items={allItems} key={item.id} moving={movingIds.has(item.id)} onSelect={onSelect} order={visibleItems(allItems).findIndex((entry) => entry.id === item.id) + 1} selected={selectedItemId === item.id} />)}{items.length === 0 ? <span className="workbench-category__empty">{pending ? '暂无待处理项目' : '拖到此处调整分类'}</span> : null}</div></section>
+  return <section ref={setNodeRef} aria-label={`${category} 分类`} className={isOver ? 'workbench-category workbench-category--over' : pending ? 'workbench-category workbench-category--pending' : 'workbench-category'}><header><strong>{category}</strong><span>{items.length} 张 · {formatAmount(totalAmount(items))}</span></header><div className="workbench-category__items">{items.map((item) => <ReviewItemCard disabled={disabled} item={item} items={allItems} key={item.id} moving={movingIds.has(item.id)} onOpenCategoryMenu={onOpenCategoryMenu} onSelect={onSelect} order={visibleItems(allItems).findIndex((entry) => entry.id === item.id) + 1} selected={selectedItemId === item.id} />)}{items.length === 0 ? <span className="workbench-category__empty">{pending ? '暂无待处理项目' : '拖到此处调整分类'}</span> : null}</div></section>
 }
 
 function CategoryDropChip({ category, disabled }: { category: string; disabled: boolean }) {
   const { setNodeRef, isOver } = useDroppable({ id: categoryDropId(category), data: { category }, disabled })
   return <span ref={setNodeRef} className={isOver ? 'workbench-category-chip workbench-category-chip--over' : 'workbench-category-chip'}>{category}</span>
+}
+
+function CategoryContextMenu({ item, categories, point, moving, onSelect, onClose }: { item: BatchItem; categories: string[]; point: { x: number; y: number }; moving: boolean; onSelect: (category: string) => void; onClose: (restoreFocus?: boolean) => void }) {
+  const menuRef = useRef<HTMLDivElement>(null)
+  const [position, setPosition] = useState({ left: point.x, top: point.y })
+  useLayoutEffect(() => {
+    const bounds = menuRef.current?.getBoundingClientRect()
+    if (!bounds) return
+    setPosition({ left: Math.max(8, Math.min(point.x, window.innerWidth - bounds.width - 8)), top: Math.max(8, Math.min(point.y, window.innerHeight - bounds.height - 8)) })
+  }, [point])
+  useEffect(() => {
+    menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitemradio"]:not(:disabled)')?.focus()
+    function closeOnPointer(event: PointerEvent) { if (!menuRef.current?.contains(event.target as Node)) onClose() }
+    function closeWithoutFocus() { onClose() }
+    window.addEventListener('pointerdown', closeOnPointer)
+    window.addEventListener('resize', closeWithoutFocus)
+    window.addEventListener('scroll', closeWithoutFocus, true)
+    return () => { window.removeEventListener('pointerdown', closeOnPointer); window.removeEventListener('resize', closeWithoutFocus); window.removeEventListener('scroll', closeWithoutFocus, true) }
+  }, [onClose])
+  function onMenuKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (event.key === 'Escape') { event.preventDefault(); onClose(true); return }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+    const options = [...(menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]:not(:disabled)') ?? [])]
+    if (!options.length) return
+    event.preventDefault()
+    const currentIndex = options.indexOf(document.activeElement as HTMLButtonElement)
+    const nextIndex = event.key === 'Home' ? 0 : event.key === 'End' ? options.length - 1 : event.key === 'ArrowDown' ? (currentIndex + 1 + options.length) % options.length : (currentIndex - 1 + options.length) % options.length
+    options[nextIndex]?.focus()
+  }
+  return createPortal(<div aria-label={`移动“${item.original_filename}”到分类`} className="workbench-context-menu" onKeyDown={onMenuKeyDown} ref={menuRef} role="menu" style={position}><header><FolderInput aria-hidden="true" size={15} /><span><strong>移动到分类</strong><small>{item.original_filename}</small></span></header><div>{categories.map((category) => { const current = category === item.classification_category; return <button aria-checked={current} disabled={moving || current} key={category} role="menuitemradio" type="button" onClick={() => onSelect(category)}><span>{category}</span>{current ? <><Check aria-hidden="true" size={14} /><small>当前</small></> : null}</button> })}</div><footer>也可以拖动卡片调整分类</footer></div>, document.body)
 }
 
 function ExceptionResolver({ exception, item, invoices, categories, onResolve, resolving }: { exception: Exception; item: BatchItem | undefined; invoices: BatchItem[]; categories: string[]; onResolve: (exception: Exception, input: { category?: string; pairWithItemId?: string; applyAsDefault?: boolean; itemTypeKey?: string }) => void; resolving: boolean }) {
@@ -75,6 +116,9 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
   const [uploadResult, setUploadResult] = useState('')
   const [movingIds, setMovingIds] = useState<Set<string>>(new Set())
   const movingIdsRef = useRef(new Set<string>())
+  const [activeDragItemId, setActiveDragItemId] = useState<string | null>(null)
+  const [categoryMenu, setCategoryMenu] = useState<{ itemId: string; point: { x: number; y: number } } | null>(null)
+  const categoryMenuTriggerRef = useRef<{ itemId: string; element: HTMLButtonElement } | null>(null)
   const [resolvingId, setResolvingId] = useState('')
   const [reordering, setReordering] = useState(false)
   const [downloading, setDownloading] = useState<'xlsx' | 'pdf' | null>(null)
@@ -101,10 +145,13 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
   const emptyCategoryNames = categoryNames.filter((category) => !occupiedCategoryNames.includes(category))
   const exportItems = useMemo(() => visibleItems(items), [items])
   const selectedItem = exportItems.find((item) => item.id === selectedItemId) ?? exportItems[0] ?? null
+  const activeDragItem = activeDragItemId ? items.find((item) => item.id === activeDragItemId) ?? null : null
+  const categoryMenuItem = categoryMenu ? items.find((item) => item.id === categoryMenu.itemId) ?? null : null
   const hasPersistedDeletion = items.some((item) => item.classification_status === 'deleting')
-  const batchMutationsBlocked = Boolean(data) && (!batchAuthoritative || loading || hasPersistedDeletion || downloading !== null)
+  const movingCurrentBatch = items.some((item) => movingIds.has(item.id))
+  const batchMutationsBlocked = Boolean(data) && (!batchAuthoritative || loading || hasPersistedDeletion || downloading !== null || movingCurrentBatch)
   const selectedItemDeleting = selectedItem?.classification_status === 'deleting'
-  const exportBlocked = batchMutationsBlocked || uploading || reordering || movingIds.size > 0 || Boolean(resolvingId) || Boolean(deletingItemId) || pendingItems.length > 0 || openExceptions.length > 0 || downloading !== null || exportItems.length === 0
+  const exportBlocked = batchMutationsBlocked || uploading || reordering || Boolean(resolvingId) || Boolean(deletingItemId) || pendingItems.length > 0 || openExceptions.length > 0 || downloading !== null || exportItems.length === 0
 
   function setItems(update: SetStateAction<BatchItem[]>) { setData((current) => current ? { ...current, items: typeof update === 'function' ? update(current.items) : update } : current) }
   function clearFiles() { setFiles([]); if (fileInputRef.current) fileInputRef.current.value = '' }
@@ -149,6 +196,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     if (data?.batch.id !== activeBatchId) void refreshBatch(activeBatchId)
   }, [activeBatchId, batches, batchesError, batchesLoaded, data?.batch.id, onActiveBatchChange, refreshBatch])
   function openBatch(batchId: string) {
+    if (movingCurrentBatch) return
     setError(''); setUploadResult('')
     if (batchId === activeBatchId && data?.batch.id === batchId) { void refreshBatch(batchId); return }
     activeBatchIdRef.current = batchId
@@ -161,6 +209,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     onActiveBatchChange(batchId)
   }
   function startNewBatch() {
+    if (movingCurrentBatch) return
     activeBatchIdRef.current = null
     refreshSequence.current += 1
     setData(null)
@@ -211,13 +260,36 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     } catch (cause) { if (!batch || activeBatchIdRef.current === batch.id) setError(errorMessage(cause, '上传文件失败')) }
     finally { setUploading(false) }
   }
-  function onReviewDragEnd(event: DragEndEvent) {
-    const itemId = event.active.data.current?.itemId
-    const category = event.over?.data.current?.category
-    const item = typeof itemId === 'string' ? items.find((candidate) => candidate.id === itemId) : undefined
+  const closeCategoryMenu = useCallback((restoreFocus = false) => {
+    const trigger = categoryMenuTriggerRef.current
+    setCategoryMenu(null)
+    if (restoreFocus) queueMicrotask(() => {
+      const currentTrigger = trigger?.element.isConnected ? trigger.element : [...document.querySelectorAll<HTMLButtonElement>('[data-workbench-item-id]')].find((button) => button.dataset.workbenchItemId === trigger?.itemId)
+      currentTrigger?.focus()
+    })
+  }, [])
+  function moveItemToCategory(item: BatchItem | undefined, category: unknown) {
     if (batchMutationsBlocked || !data || !item || typeof category !== 'string' || item.classification_category === category || movingIdsRef.current.has(item.id)) return
+    const batchId = data.batch.id
+    if (categoryMenu) closeCategoryMenu(true)
     movingIdsRef.current.add(item.id); setMovingIds(new Set(movingIdsRef.current))
-    void persistBatchItemReclassification({ batchId: data.batch.id, itemId: item.id, previousItem: item, category, onChange: setItems, onError: setError, onSuccess: (response) => setData((current) => current ? applyReclassificationResponse(current, response) : current) }).finally(() => { movingIdsRef.current.delete(item.id); setMovingIds(new Set(movingIdsRef.current)) })
+    void persistBatchItemReclassification({ batchId, itemId: item.id, previousItem: item, category, onChange: (update) => setData((current) => current?.batch.id === batchId ? { ...current, items: update(current.items) } : current), onError: (message) => { if (activeBatchIdRef.current === batchId) setError(message) }, onSuccess: (response) => setData((current) => current?.batch.id === batchId ? applyReclassificationResponse(current, response) : current) }).finally(() => { movingIdsRef.current.delete(item.id); setMovingIds(new Set(movingIdsRef.current)) })
+  }
+  function onReviewDragStart(event: DragStartEvent) {
+    const itemId = event.active.data.current?.itemId
+    setActiveDragItemId(typeof itemId === 'string' ? itemId : null)
+    setCategoryMenu(null)
+  }
+  function onReviewDragEnd(event: DragEndEvent) {
+    setActiveDragItemId(null)
+    const itemId = event.active.data.current?.itemId
+    moveItemToCategory(typeof itemId === 'string' ? items.find((candidate) => candidate.id === itemId) : undefined, event.over?.data.current?.category)
+  }
+  function openCategoryMenu(item: BatchItem, point: { x: number; y: number }, trigger: HTMLButtonElement) {
+    if (batchMutationsBlocked || movingIdsRef.current.has(item.id) || item.classification_status === 'deleting') return
+    setSelectedItemId(item.id)
+    categoryMenuTriggerRef.current = { itemId: item.id, element: trigger }
+    setCategoryMenu({ itemId: item.id, point })
   }
   async function onResolve(exception: Exception, input: { category?: string; pairWithItemId?: string; applyAsDefault?: boolean; itemTypeKey?: string }) {
     if (batchMutationsBlocked || !data) return
@@ -319,13 +391,13 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
         <p className="workbench-queue__status">{data ? '每次导入都会追加在这里，并自动进入右侧分类。' : '导入后，全部文件会集中显示在这里。'}</p>
         <div className="workbench-queue__list">{exportItems.map((item, index) => <button className={selectedItem?.id === item.id ? 'workbench-queue__item workbench-queue__item--active' : 'workbench-queue__item'} key={item.id} type="button" onClick={() => setSelectedItemId(item.id)}><CheckCircle2 aria-hidden="true" size={14} /><span>{index + 1}</span><strong>{item.original_filename}</strong><b>{formatAmount(item.amount_cents)}</b></button>)}{!data ? <EmptyState message="请先上传发票或行程单文件。" /> : null}</div>
         {data ? <button className="workbench-queue__add" disabled={loading || uploading || batchMutationsBlocked} type="button" onClick={() => fileInputRef.current?.click()}><Upload aria-hidden="true" size={18} /><span><strong>再添加一批文件</strong><small>支持混合类型，也可以单独补充某一类发票</small></span></button> : null}
-        {batchesLoading ? <LoadingState message="正在加载已有批次..." /> : batchesError ? <ErrorState message={batchesError} action={<Button onClick={() => void loadBatches()}>重试</Button>} /> : batches.length ? <details className="workbench-batches"><summary>切换报销批次（{batches.length}）</summary><div>{batches.map((batch) => <span className="workbench-batch" key={batch.id}><TextAction disabled={loading || Boolean(deletingBatchId)} onClick={() => openBatch(batch.id)}>{batch.id === activeBatchId ? `当前：${batchLabel(batch)}` : `打开：${batchLabel(batch)}`}（{batch.item_count} 个文件；{batchTimes(batch)}）</TextAction><TextAction aria-label={`删除批次：${batchLabel(batch)}`} danger disabled={loading || Boolean(deletingBatchId) || (batch.id === data?.batch.id && batchMutationsBlocked)} onClick={() => void removeBatch(batch)}>{deletingBatchId === batch.id ? '正在删除…' : '删除'}</TextAction></span>)}</div></details> : null}
-        {data ? <TextAction aria-label="新建批次" disabled={loading || uploading} onClick={startNewBatch}>结束当前操作，开始新批次</TextAction> : null}
+        {batchesLoading ? <LoadingState message="正在加载已有批次..." /> : batchesError ? <ErrorState message={batchesError} action={<Button onClick={() => void loadBatches()}>重试</Button>} /> : batches.length ? <details className="workbench-batches"><summary>切换报销批次（{batches.length}）</summary><div>{batches.map((batch) => <span className="workbench-batch" key={batch.id}><TextAction disabled={loading || movingCurrentBatch || Boolean(deletingBatchId)} onClick={() => openBatch(batch.id)}>{batch.id === activeBatchId ? `当前：${batchLabel(batch)}` : `打开：${batchLabel(batch)}`}（{batch.item_count} 个文件；{batchTimes(batch)}）</TextAction><TextAction aria-label={`删除批次：${batchLabel(batch)}`} danger disabled={loading || Boolean(deletingBatchId) || (batch.id === data?.batch.id && batchMutationsBlocked)} onClick={() => void removeBatch(batch)}>{deletingBatchId === batch.id ? '正在删除…' : '删除'}</TextAction></span>)}</div></details> : null}
+        {data ? <TextAction aria-label="新建批次" disabled={loading || uploading || movingCurrentBatch} onClick={startNewBatch}>结束当前操作，开始新批次</TextAction> : null}
       </aside>
       <section className="workbench-review">
-        <header><div><h3>分类审核看板</h3><p>拖动发票到目标类目；也可在右侧下拉选择。</p></div><Button icon={<RotateCw size={14} />} disabled={!data || loading} onClick={() => data && void refreshBatch(data.batch.id)}>刷新</Button></header>
+        <header><div><h3>分类审核看板</h3><p>拖动到目标类目，或右键卡片直接选择分类。</p></div><Button icon={<RotateCw size={14} />} disabled={!data || loading} onClick={() => data && void refreshBatch(data.batch.id)}>刷新</Button></header>
         {openExceptions.length ? <div className="workbench-exceptions"><strong>还有 {openExceptions.length} 项未处理</strong>{openExceptions.map((exception) => <ExceptionResolver categories={categoryNames} exception={exception} invoices={items.filter((item) => item.kind === 'invoice')} item={items.find((item) => item.id === exception.batch_item_id)} key={exception.id} resolving={batchMutationsBlocked || resolvingId === exception.id} onResolve={onResolve} />)}</div> : data ? <p className="workbench-success">所有异常已处理，可以导出。</p> : null}
-        {!data ? <EmptyState message="上传后，系统会按默认规则和用户创建的分类文件夹自动归类。" /> : <DndContext accessibility={{ screenReaderInstructions: { draggable: '按空格键拾取文件，再用方向键选择目标分类，按空格键放下。' } }} collisionDetection={closestCenter} sensors={sensors} onDragEnd={onReviewDragEnd}><div className="workbench-board">{pendingItems.length ? <CategoryGroup allItems={items} category="待处理" disabled={batchMutationsBlocked} items={pendingItems} movingIds={movingIds} onSelect={setSelectedItemId} pending selectedItemId={selectedItem?.id ?? null} /> : null}{occupiedCategoryNames.map((category) => <CategoryGroup allItems={items} category={category} disabled={batchMutationsBlocked} items={reviewItems.filter((item) => item.classification_status !== 'exception' && item.classification_category === category)} key={category} movingIds={movingIds} onSelect={setSelectedItemId} selectedItemId={selectedItem?.id ?? null} />)}{emptyCategoryNames.length ? <details className="workbench-empty-categories"><summary>拖到其他类目（{emptyCategoryNames.length}）</summary><div>{emptyCategoryNames.map((category) => <CategoryDropChip category={category} disabled={batchMutationsBlocked} key={category} />)}</div></details> : null}</div></DndContext>}
+        {!data ? <EmptyState message="上传后，系统会按默认规则和用户创建的分类文件夹自动归类。" /> : <DndContext accessibility={{ screenReaderInstructions: { draggable: '按空格键拾取文件，再用方向键选择目标分类，按空格键放下。也可以聚焦卡片后按 Shift 加 F10 打开分类菜单。' } }} collisionDetection={closestCenter} sensors={sensors} onDragCancel={() => setActiveDragItemId(null)} onDragEnd={onReviewDragEnd} onDragStart={onReviewDragStart}><div className="workbench-board">{pendingItems.length ? <CategoryGroup allItems={items} category="待处理" disabled={batchMutationsBlocked} items={pendingItems} movingIds={movingIds} onOpenCategoryMenu={openCategoryMenu} onSelect={setSelectedItemId} pending selectedItemId={selectedItem?.id ?? null} /> : null}{occupiedCategoryNames.map((category) => <CategoryGroup allItems={items} category={category} disabled={batchMutationsBlocked} items={reviewItems.filter((item) => item.classification_status !== 'exception' && item.classification_category === category)} key={category} movingIds={movingIds} onOpenCategoryMenu={openCategoryMenu} onSelect={setSelectedItemId} selectedItemId={selectedItem?.id ?? null} />)}{emptyCategoryNames.length ? <section aria-label={`可直接拖入的空类别（${emptyCategoryNames.length}）`} className="workbench-empty-categories"><header><strong>其他类别</strong><span>可直接拖入</span></header><div>{emptyCategoryNames.map((category) => <CategoryDropChip category={category} disabled={batchMutationsBlocked} key={category} />)}</div></section> : null}</div><DragOverlay adjustScale={false} dropAnimation={null}>{activeDragItem ? <article className="workbench-item workbench-item--overlay"><div className="workbench-item__select"><ReviewItemContent item={activeDragItem} order={visibleItems(items).findIndex((item) => item.id === activeDragItem.id) + 1} overlay /></div></article> : null}</DragOverlay></DndContext>}
       </section>
       <aside className="workbench-detail" aria-label="发票详情">
         <header><div><h3>发票详情</h3>{selectedItem ? <span>{exportItems.findIndex((item) => item.id === selectedItem.id) + 1} / {exportItems.length}</span> : null}</div>{selectedItem ? <div className="row-actions"><TextAction aria-label="上移" disabled={batchMutationsBlocked || reordering || Boolean(deletingItemId) || exportItems[0]?.id === selectedItem.id} onClick={() => void moveExportItem(selectedItem.id, -1)}>上一序号</TextAction><TextAction aria-label="下移" disabled={batchMutationsBlocked || reordering || Boolean(deletingItemId) || exportItems.at(-1)?.id === selectedItem.id} onClick={() => void moveExportItem(selectedItem.id, 1)}>下一序号</TextAction><TextAction aria-label={`删除文件：${selectedItem.original_filename}`} danger disabled={Boolean(deletingItemId) || (batchMutationsBlocked && !selectedItemDeleting)} onClick={() => void removeItem(selectedItem)}>{deletingItemId === selectedItem.id ? '正在删除…' : <><Trash2 aria-hidden="true" size={12} />{selectedItemDeleting ? '重试删除' : '删除'}</>}</TextAction></div> : null}</header>
@@ -337,6 +409,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
         </>}
       </aside>
     </div>
+    {categoryMenu && categoryMenuItem ? <CategoryContextMenu categories={categoryNames} item={categoryMenuItem} moving={movingIds.has(categoryMenuItem.id)} point={categoryMenu.point} onClose={closeCategoryMenu} onSelect={(category) => moveItemToCategory(categoryMenuItem, category)} /> : null}
     {confirmDialog}
   </div>
 }
