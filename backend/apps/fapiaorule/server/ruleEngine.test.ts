@@ -81,6 +81,14 @@ describe('invoice classification engine', () => {
     })
   })
 
+  it('never uses a misleading filename as invoice classification evidence', () => {
+    expect(classify('增值税电子普通发票', '餐饮服务.pdf', '餐饮服务.pdf', rules)).toMatchObject({
+      category: REVIEW_DIR,
+      status: '待确认',
+      matched_keywords: [],
+    })
+  })
+
   it('does not let short or generic folder names override stronger invoice rules', () => {
     expect(classify('增值税电子普通发票 餐饮服务', 'invoice.pdf', 'invoice.pdf', rules, ['发票'])).toMatchObject({ category: '接待费' })
     expect(classify('交通银行 手续费', 'invoice.pdf', 'invoice.pdf', rules, ['交通费'])).not.toMatchObject({ category: '交通费', status: '已分类' })

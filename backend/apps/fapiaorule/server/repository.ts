@@ -9,14 +9,15 @@ export interface AuditEntry { id: string; actorAuthUserId: string; actorDisplayN
 export interface Batch { id: string; owner_auth_user_id: string; title: string; status: string; created_at: string; updated_at: string }
 export interface BatchSummary extends Batch { item_count: number }
 export interface BatchDeletion { storedPaths: string[] }
-export interface BatchItem { id: string; batch_id: string; kind: 'invoice' | 'itinerary'; original_filename: string; stored_size_bytes: number; extracted_text_excerpt: string; classification_category: string | null; classification_status: 'auto' | 'confirmed' | 'exception'; amount_cents: number | null; reimbursement_person: string; note: string; paired_item_id: string | null; sort_order: number; created_at: string; updated_at: string }
+export interface BatchItemDeletion { storedPaths: string[] }
+export interface BatchItem { id: string; batch_id: string; kind: 'invoice' | 'itinerary'; original_filename: string; stored_size_bytes: number; extracted_text_excerpt: string; classification_category: string | null; classification_status: 'auto' | 'confirmed' | 'exception' | 'deleting'; amount_cents: number | null; reimbursement_person: string; note: string; paired_item_id: string | null; sort_order: number; created_at: string; updated_at: string }
 /** Internal-only item shape for reading stored PDFs during server-side export. */
 export interface BatchItemForExport extends BatchItem { stored_path: string }
 export interface BatchException { id: string; batch_id: string; batch_item_id: string; reason: string; candidates: string[]; matched_keywords: string[]; item_type_candidates: Array<{ key: string; default_category: string }>; status: 'open' | 'resolved' | 'dismissed'; resolved_category: string | null; apply_as_default: boolean | null; resolved_by: string | null; resolved_at: string | null; created_at: string }
 export interface UploadBatchItem { id: string; kind: 'invoice' | 'itinerary'; originalFilename: string; storedPath: string; storedSizeBytes: number; extractedTextExcerpt: string; matchedItemTypeKeys?: string[]; classificationCategory: string; classificationStatus: 'auto' | 'exception'; amountCents?: number | null; reimbursementPerson: string; exception?: { reason: string; candidates: string[]; matchedKeywords: string[] } }
 export interface Repository {
   close(): void; checkHealth(): void; customCategories(): CustomCategory[]; itemTypes(): CustomItemType[]; effectiveRules(): RuleSet; effectiveItemTypes(): RuleSet['item_types']; saveCategory(input: unknown, actor: AuditActor): CustomCategory; deleteCategory(name: string, actor: AuditActor): void; resetBuiltInOverride(name: string, actor: AuditActor): void; replaceCustomRules(input: unknown, actor: AuditActor): { categories: CustomCategory[]; item_types: CustomItemType[] }; saveItemType(input: unknown, actor: AuditActor): CustomItemType; moveItemTypeCategory(key: string, defaultCategory: string, actor: AuditActor): CustomItemType; deleteItemType(key: string, actor: AuditActor): void; resetItemTypeOverride(key: string, actor: AuditActor): void; listAudit(actions?: ReadonlySet<string>): AuditEntry[]
-  createBatch(title: unknown, actor: AuditActor): Batch; listBatches(ownerAuthUserId: string): BatchSummary[]; getBatch(id: string, ownerAuthUserId: string): Batch | undefined; getBatchDetail(id: string, ownerAuthUserId: string): { batch: Batch; items: BatchItem[]; exceptions: BatchException[] } | undefined; getBatchExportDetail(id: string, ownerAuthUserId: string): { batch: Batch; items: BatchItemForExport[]; exceptions: BatchException[] } | undefined; beginBatchDeletion(batchId: string, actor: AuditActor): BatchDeletion; deleteMarkedBatch(batchId: string, actor: AuditActor): void; deleteBatch(batchId: string, actor: AuditActor): { storedPaths: string[] }; addBatchItems(batchId: string, ownerAuthUserId: string, items: UploadBatchItem[], actor: AuditActor): { items: BatchItem[]; exceptions: BatchException[] }; updateBatchItem(batchId: string, itemId: string, input: unknown, actor: AuditActor): { item: BatchItem; resolvedException: BatchException | null }; reorderBatchItems(batchId: string, order: unknown, actor: AuditActor): BatchItem[]; resolveBatchException(batchId: string, exceptionId: string, input: unknown, actor: AuditActor): { item: BatchItem; exception: BatchException }; recordBatchExport(batchId: string, ownerAuthUserId: string, type: 'xlsx' | 'pdf', actor: AuditActor): void
+  createBatch(title: unknown, actor: AuditActor): Batch; listBatches(ownerAuthUserId: string): BatchSummary[]; getBatch(id: string, ownerAuthUserId: string): Batch | undefined; getBatchDetail(id: string, ownerAuthUserId: string): { batch: Batch; items: BatchItem[]; exceptions: BatchException[] } | undefined; getBatchExportDetail(id: string, ownerAuthUserId: string): { batch: Batch; items: BatchItemForExport[]; exceptions: BatchException[] } | undefined; beginBatchExport(batchId: string, ownerAuthUserId: string): { batch: Batch; items: BatchItemForExport[]; exceptions: BatchException[] }; releaseBatchExport(batchId: string, ownerAuthUserId: string): void; beginBatchDeletion(batchId: string, actor: AuditActor): BatchDeletion; deleteMarkedBatch(batchId: string, actor: AuditActor): void; deleteBatch(batchId: string, actor: AuditActor): { storedPaths: string[] }; beginBatchItemDeletion(batchId: string, itemId: string, actor: AuditActor): BatchItemDeletion; deleteMarkedBatchItem(batchId: string, itemId: string, actor: AuditActor): void; addBatchItems(batchId: string, ownerAuthUserId: string, items: UploadBatchItem[], actor: AuditActor): { items: BatchItem[]; exceptions: BatchException[] }; updateBatchItem(batchId: string, itemId: string, input: unknown, actor: AuditActor): { item: BatchItem; resolvedException: BatchException | null }; reorderBatchItems(batchId: string, order: unknown, actor: AuditActor): BatchItem[]; resolveBatchException(batchId: string, exceptionId: string, input: unknown, actor: AuditActor): { item: BatchItem; exception: BatchException }; recordBatchExport(batchId: string, ownerAuthUserId: string, type: 'xlsx' | 'pdf', actor: AuditActor): void
 }
 
 interface CustomCategoryRow { name: string; original_name: string | null; form: string; keywords_json: string; required_attachments_json: string; note: string; updated_at: string }
@@ -82,6 +83,9 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
   ensureColumn(db, 'fapiaorule_batch_items', 'amount_cents', 'amount_cents integer')
   ensureColumn(db, 'fapiaorule_batch_items', 'reimbursement_person', "reimbursement_person text not null default ''")
   ensureColumn(db, 'fapiaorule_batch_items', 'note', "note text not null default ''")
+  // An interrupted process cannot still be serving an export. Release any reservation
+  // left by a crash before accepting new requests.
+  db.prepare("update fapiaorule_batches set status = 'draft' where status = 'exporting'").run()
   const readCustom = () => (db.prepare('select * from custom_rule_categories order by rowid').all() as unknown as CustomCategoryRow[]).map(rowToCustom)
   const readItemTypes = () => (db.prepare('select * from custom_item_types order by rowid').all() as unknown as CustomItemTypeRow[]).map(rowToCustomItemType)
   const writeAudit = (actor: AuditActor, action: string, categoryName: string | null, summary: string) => db.prepare('insert into fapiaorule_audit_logs (id, actor_auth_user_id, actor_display_name, action, category_name, summary, created_at) values (?, ?, ?, ?, ?, ?, ?)').run(randomUUID(), actor.authUserId, actor.displayName, action, categoryName, summary, now())
@@ -228,6 +232,9 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
   function requireMutableBatch(batchId: string, ownerAuthUserId: string): BatchRow {
     const batch = requireOwnedBatch(batchId, ownerAuthUserId)
     if (batch.status === 'deleting') throw new HttpError(409, '该报销批次正在删除，请稍后重试。')
+    if (batch.status === 'exporting') throw new HttpError(409, '该报销批次正在导出，请稍后重试。')
+    const deletingItem = db.prepare("select id from fapiaorule_batch_items where batch_id = ? and classification_status = 'deleting' limit 1").get(batchId)
+    if (deletingItem) throw new HttpError(409, '该报销批次有发票正在删除，请稍后重试。')
     return batch
   }
   function touchBatch(batchId: string) { db.prepare('update fapiaorule_batches set updated_at = ? where id = ?').run(now(), batchId) }
@@ -452,11 +459,28 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
       const byId = new Map(items.map((item) => [item.id, item]))
       return { batch: rowToBatch(batch), items, exceptions: readBatchExceptions(id).map((exception) => rowToBatchException(exception, byId.get(exception.batch_item_id))) }
     },
+    beginBatchExport(batchId, ownerAuthUserId) {
+      let detail!: { batch: Batch; items: BatchItemForExport[]; exceptions: BatchException[] }
+      db.exec('begin immediate')
+      try {
+        const batch = requireMutableBatch(batchId, ownerAuthUserId)
+        const items = readBatchItems(batchId)
+        const byId = new Map(items.map((item) => [item.id, item]))
+        db.prepare("update fapiaorule_batches set status = 'exporting' where id = ? and owner_auth_user_id = ?").run(batchId, ownerAuthUserId)
+        detail = { batch: rowToBatch({ ...batch, status: 'exporting' }), items, exceptions: readBatchExceptions(batchId).map((exception) => rowToBatchException(exception, byId.get(exception.batch_item_id))) }
+        db.exec('commit')
+      } catch (error) { db.exec('rollback'); throw error }
+      return detail
+    },
+    releaseBatchExport(batchId, ownerAuthUserId) {
+      db.prepare("update fapiaorule_batches set status = 'draft' where id = ? and owner_auth_user_id = ? and status = 'exporting'").run(batchId, ownerAuthUserId)
+    },
     beginBatchDeletion(batchId, actor) {
       let deletion!: BatchDeletion
       db.exec('begin immediate')
       try {
         const batch = requireOwnedBatch(batchId, actor.authUserId)
+        if (batch.status === 'exporting') throw new HttpError(409, '该报销批次正在导出，请稍后重试。')
         if (batch.status !== 'deleting') db.prepare("update fapiaorule_batches set status = 'deleting', updated_at = ? where id = ? and owner_auth_user_id = ?").run(now(), batchId, actor.authUserId)
         deletion = { storedPaths: readBatchItems(batchId).map((item) => item.stored_path) }
         db.exec('commit')
@@ -488,6 +512,61 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         db.exec('commit')
       } catch (error) { db.exec('rollback'); throw error }
       return { storedPaths }
+    },
+    beginBatchItemDeletion(batchId, itemId, actor) {
+      let deletion!: BatchItemDeletion
+      db.exec('begin immediate')
+      try {
+        const batch = requireOwnedBatch(batchId, actor.authUserId)
+        if (batch.status === 'deleting') throw new HttpError(409, '该报销批次正在删除，请稍后重试。')
+        if (batch.status === 'exporting') throw new HttpError(409, '该报销批次正在导出，请稍后重试。')
+        const item = db.prepare('select * from fapiaorule_batch_items where id = ? and batch_id = ?').get(itemId, batchId) as unknown as BatchItemRow | undefined
+        if (!item) throw new HttpError(404, '未找到该发票')
+        if (item.classification_status !== 'deleting') {
+          const anotherDeletion = db.prepare("select id from fapiaorule_batch_items where batch_id = ? and classification_status = 'deleting' and id <> ? limit 1").get(batchId, itemId)
+          if (anotherDeletion) throw new HttpError(409, '该报销批次有其他发票正在删除，请稍后重试。')
+          db.prepare("update fapiaorule_batch_items set classification_status = 'deleting', updated_at = ? where id = ? and batch_id = ?").run(now(), itemId, batchId)
+        }
+        deletion = { storedPaths: [item.stored_path] }
+        db.exec('commit')
+      } catch (error) { db.exec('rollback'); throw error }
+      return deletion
+    },
+    deleteMarkedBatchItem(batchId, itemId, actor) {
+      db.exec('begin immediate')
+      try {
+        requireOwnedBatch(batchId, actor.authUserId)
+        const item = db.prepare('select * from fapiaorule_batch_items where id = ? and batch_id = ?').get(itemId, batchId) as unknown as BatchItemRow | undefined
+        if (!item) throw new HttpError(404, '未找到该发票')
+        if (item.classification_status !== 'deleting') throw new HttpError(409, '该发票未处于删除状态。')
+        const updatedAt = now()
+        const affectedFilename = item.kind === 'invoice' ? normalizeBatchFilename(item.original_filename) : null
+        db.prepare('delete from fapiaorule_exceptions where batch_id = ? and batch_item_id = ?').run(batchId, itemId)
+        if (affectedFilename) db.prepare('update fapiaorule_batch_items set paired_item_id = null, updated_at = ? where batch_id = ? and paired_item_id = ?').run(updatedAt, batchId, itemId)
+        db.prepare('delete from fapiaorule_batch_items where id = ? and batch_id = ?').run(itemId, batchId)
+        if (affectedFilename) {
+          const allItems = readBatchItems(batchId)
+          const matches = allItems.filter((entry) => entry.kind === 'invoice' && normalizeBatchFilename(entry.original_filename) === affectedFilename)
+          const itineraries = allItems.filter((entry) => entry.kind === 'itinerary' && normalizeBatchFilename(entry.original_filename) === affectedFilename)
+          const insertException = db.prepare('insert into fapiaorule_exceptions (id, batch_id, batch_item_id, reason, candidates_json, matched_keywords_json, status, created_at) values (?, ?, ?, ?, ?, ?, ?, ?)')
+          for (const itinerary of itineraries) {
+            db.prepare("update fapiaorule_exceptions set status = 'dismissed' where batch_id = ? and batch_item_id = ? and status = 'open'").run(batchId, itinerary.id)
+            if (matches.length === 1) {
+              const invoice = matches[0]!
+              db.prepare('update fapiaorule_batch_items set paired_item_id = ?, classification_category = ?, classification_status = ?, updated_at = ? where id = ? and batch_id = ?').run(invoice.id, invoice.classification_category, invoice.classification_status, updatedAt, itinerary.id, batchId)
+            } else {
+              db.prepare("update fapiaorule_batch_items set paired_item_id = null, classification_category = ?, classification_status = 'exception', updated_at = ? where id = ? and batch_id = ?").run(REVIEW_DIR, updatedAt, itinerary.id, batchId)
+              insertException.run(randomUUID(), batchId, itinerary.id, matches.length > 1 ? '找不到唯一匹配的发票，请手动关联' : '关联发票已删除，请重新关联', '[]', '[]', 'open', updatedAt)
+            }
+          }
+        }
+        const remaining = readBatchItems(batchId)
+        const reorder = db.prepare('update fapiaorule_batch_items set sort_order = ?, updated_at = ? where id = ? and batch_id = ?')
+        remaining.forEach((entry, index) => reorder.run(index, updatedAt, entry.id, batchId))
+        touchBatch(batchId)
+        writeAudit(actor, 'batch_item_deleted', null, `删除报销项目：${itemId}`)
+        db.exec('commit')
+      } catch (error) { db.exec('rollback'); throw error }
     },
     addBatchItems(batchId, ownerAuthUserId, uploadItems, actor) {
       if (!uploadItems.length || uploadItems.length > MAX_BATCH_ITEM_COUNT) throw new HttpError(400, `请上传 1 到 ${MAX_BATCH_ITEM_COUNT} 个文件`)
@@ -672,7 +751,8 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
     recordBatchExport(batchId, ownerAuthUserId, type, actor) {
       db.exec('begin immediate')
       try {
-        requireMutableBatch(batchId, ownerAuthUserId)
+        const batch = requireOwnedBatch(batchId, ownerAuthUserId)
+        if (batch.status !== 'exporting') throw new HttpError(409, '该报销批次未处于导出状态。')
         writeAudit(actor, `batch_exported_${type}`, null, `导出报销批次${type.toUpperCase()}：${batchId}`)
         db.exec('commit')
       } catch (error) { db.exec('rollback'); throw error }

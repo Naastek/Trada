@@ -1,7 +1,8 @@
-import { mkdtemp, readdir, rm, stat } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import fontkit from '@pdf-lib/fontkit'
 import ExcelJS from 'exceljs'
 import express from 'express'
 import { PDFDocument, StandardFonts } from 'pdf-lib'
@@ -15,7 +16,7 @@ describe('Fapiao API', () => {
   let directory = ''; let repository: Repository
   beforeEach(async () => { directory = await mkdtemp(join(tmpdir(), 'fapiaorule-')); repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') }) })
   afterEach(async () => { vi.restoreAllMocks(); vi.unstubAllGlobals(); repository.close(); await rm(directory, { force: true, recursive: true }) })
-  const app = (authUserId = 'a-1') => createApp(repository, { storageDir: join(directory, 'uploads'), authOverride: { authUserId, username: 'operator', displayName: 'Operator', isPlatformAdmin: false } })
+  const app = (authUserId = 'a-1') => createApp(repository, { storageDir: join(directory, 'uploads'), authOverride: { authUserId, username: 'operator', displayName: 'Operator', isPlatformAdmin: false }, ocrPage: async () => '' })
   async function pdf(text = '', pages = 1) {
     const document = await PDFDocument.create()
     const font = text ? await document.embedFont(StandardFonts.Helvetica) : undefined
@@ -32,6 +33,13 @@ describe('Fapiao API', () => {
       const page = document.addPage()
       page.drawText(text, { x: 30, y: 700, font })
     }
+    return Buffer.from(await document.save())
+  }
+  async function chinesePdf(text: string) {
+    const document = await PDFDocument.create()
+    document.registerFontkit(fontkit)
+    const font = await document.embedFont(await readFile(join(import.meta.dirname, 'assets/NotoSansCJKsc-Regular.otf')), { subset: true })
+    document.addPage().drawText(text, { x: 30, y: 700, font })
     return Buffer.from(await document.save())
   }
 
@@ -108,23 +116,80 @@ describe('Fapiao API', () => {
     expect(custom.headers['content-disposition']).toContain('attachment')
     expect(JSON.parse(custom.text)).toMatchObject({ categories: expect.arrayContaining([expect.objectContaining({ name: '自定义费用' })]), item_types: [] })
     await api.post('/api/rules/import').send(JSON.parse(custom.text)).expect(200)
-    const result = await api.post('/api/rules/test').send({ text: '快递服务', filename: 'x.pdf' }).expect(200)
+    const result = await api.post('/api/rules/test').attach('file', await chinesePdf('快递服务'), 'x.pdf').expect(200)
     expect(result.body.result.category).toBe('快递费')
     const audit = await api.get('/api/audit').expect(200)
     expect(audit.body.audit).toEqual(expect.arrayContaining([expect.objectContaining({ action: 'category_saved', actorAuthUserId: 'a-1' }), expect.objectContaining({ action: 'custom_rules_imported' })]))
     await api.delete('/api/rules/categories/自定义费用').expect(200)
   })
 
+  it('tests rules from PDF contents instead of trusting the uploaded filename', async () => {
+    const api = request(app())
+    const tested = await api.post('/api/rules/test')
+      .attach('file', await chinesePdf('电子发票 项目名称 餐饮服务'), '乱码_9f0a7b.pdf')
+      .expect(200)
+
+    expect(tested.body).toMatchObject({
+      extraction: { method: 'pdf_text' },
+      result: { category: '接待费', matched_keywords: ['餐饮服务'] },
+    })
+    expect(tested.body.extracted_text_preview).toContain('餐饮服务')
+  })
+
+  it('falls back to OCR for an image-only PDF in both rule testing and batch upload', async () => {
+    const ocrPage = vi.fn(async () => '电子发票 项目名称 餐饮服务')
+    const ocrApp = createApp(repository, {
+      storageDir: join(directory, 'uploads'),
+      authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
+      ocrPage,
+    })
+    const api = request(ocrApp)
+    const imageOnlyPdf = await pdf()
+
+    const tested = await api.post('/api/rules/test').attach('file', imageOnlyPdf, '随机乱码.pdf').expect(200)
+    expect(tested.body).toMatchObject({ extraction: { method: 'ocr' }, result: { category: '接待费' } })
+
+    const truncatedTest = await api.post('/api/rules/test').attach('file', await pdf('', 4), '多页扫描.pdf').expect(200)
+    expect(truncatedTest.body).toMatchObject({
+      extraction: { method: 'ocr', pages_processed: 3, pages_total: 4, truncated: true },
+      result: { category: '待人工确认', status: '待确认', confidence: '低', candidates: ['接待费'], reason: '扫描 PDF 共 4 页，仅识别前 3 页，需要人工确认' },
+    })
+
+    const batchId = (await api.post('/api/batches').send({ title: 'OCR 回退' }).expect(201)).body.batch.id as string
+    const uploaded = await api.post(`/api/batches/${batchId}/items`).attach('files', imageOnlyPdf, '随机乱码.pdf').expect(201)
+    expect(uploaded.body.items[0]).toMatchObject({ classification_category: '接待费', classification_status: 'auto' })
+
+    const truncated = await api.post(`/api/batches/${batchId}/items`).attach('files', await pdf('', 4), '多页扫描.pdf').expect(201)
+    expect(truncated.body.items[0]).toMatchObject({ classification_category: '待人工确认', classification_status: 'exception' })
+    expect(truncated.body.exceptions[0].reason).toBe('扫描 PDF 共 4 页，仅识别前 3 页，需要人工确认')
+    expect(ocrPage).toHaveBeenCalled()
+  })
+
+  it('validates rule-test PDF uploads and reports OCR service failures honestly', async () => {
+    const api = request(app())
+    await api.post('/api/rules/test').expect(400, { message: '请选择一个 PDF 文件' })
+    await api.post('/api/rules/test').attach('file', Buffer.from('not a pdf'), 'bad.pdf').expect(400, { message: '文件不是有效 PDF：bad.pdf' })
+    await api.post('/api/rules/test').attach('file', await pdf('invoice text'), 'one.pdf').attach('file', await pdf('invoice text'), 'two.pdf').expect(400, { message: '上传文件超过限制或格式无效' })
+    await api.post('/api/rules/test').attach('file', Buffer.alloc(15 * 1024 * 1024 + 1), 'large.pdf').expect(400, { message: '上传文件超过限制或格式无效' })
+
+    const failingApi = request(createApp(repository, {
+      storageDir: join(directory, 'uploads'),
+      authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
+      ocrPage: async () => { throw new Error('worker failed') },
+    }))
+    await failingApi.post('/api/rules/test').attach('file', await pdf(), 'scan.pdf').expect(503, { message: 'OCR 服务暂时不可用，请稍后重试。' })
+  })
+
   it('automatically classifies into a user-created category folder', async () => {
     const api = request(app())
     await api.put('/api/rules/categories').send({ name: '招待费', form: '费用报销' }).expect(200)
 
-    const tested = await api.post('/api/rules/test').send({ text: '客户接待 住宿', filename: 'hotel.pdf' }).expect(200)
+    const tested = await api.post('/api/rules/test').attach('file', await chinesePdf('客户接待 住宿'), 'hotel.pdf').expect(200)
     expect(tested.body.result).toMatchObject({ category: '招待费', reason: '匹配用户创建的分类文件夹：招待费' })
 
     await api.put('/api/rules/categories').send({ name: 'hospitality', form: '费用报销' }).expect(200)
     const batchId = (await api.post('/api/batches').send({ title: '自动文件夹分类' }).expect(201)).body.batch.id as string
-    const uploaded = await api.post(`/api/batches/${batchId}/items`).attach('files', await pdf('ordinary invoice'), 'hospitality.pdf').expect(201)
+    const uploaded = await api.post(`/api/batches/${batchId}/items`).attach('files', await pdf('hospitality invoice'), 'random.pdf').expect(201)
     expect(uploaded.body.items[0]).toMatchObject({ classification_category: 'hospitality', classification_status: 'auto' })
   })
 
@@ -132,7 +197,7 @@ describe('Fapiao API', () => {
     const api = request(app())
     await api.put('/api/rules/categories').send({ original_name: '接待费', name: '业务接待', form: '费用报销' }).expect(200)
 
-    const tested = await api.post('/api/rules/test').send({ text: '客户接待 住宿', filename: 'hotel.pdf' }).expect(200)
+    const tested = await api.post('/api/rules/test').attach('file', await chinesePdf('客户接待 住宿'), 'hotel.pdf').expect(200)
     expect(tested.body.result).toMatchObject({ category: '业务接待', reason: '业务用途关键词已确定分类：客户、接待' })
   })
 
@@ -378,7 +443,7 @@ describe('Fapiao API', () => {
       context_sensitive: true,
       context_categories: ['不存在的分类'],
     }).expect(400, { message: 'context_categories 只能包含当前有效费用类别。' })
-    expect((await api.post('/api/rules/test').send({ text: '自定义用途关键词 市场' }).expect(200)).body.result.category).toBe('市场费用')
+    expect((await api.post('/api/rules/test').attach('file', await chinesePdf('自定义用途关键词 市场'), 'test.pdf').expect(200)).body.result.category).toBe('市场费用')
 
     const updated = await api.put('/api/rules/item-types').send({
       original_key: '自定义用途项目',
@@ -389,11 +454,11 @@ describe('Fapiao API', () => {
       context_categories: ['团建费用'],
     }).expect(200)
     expect(updated.body.item_type).toMatchObject({ context_categories: ['团建费用'] })
-    expect((await api.post('/api/rules/test').send({ text: '自定义用途关键词 员工活动' }).expect(200)).body.result.category).toBe('团建费用')
+    expect((await api.post('/api/rules/test').attach('file', await chinesePdf('自定义用途关键词 员工活动'), 'test.pdf').expect(200)).body.result.category).toBe('团建费用')
 
     await api.put('/api/rules/categories').send({ original_name: '团建费用', name: '员工活动支出', form: '费用报销' }).expect(200)
     expect((await api.get('/api/rules/state').expect(200)).body.item_types).toContainEqual(expect.objectContaining({ key: '自定义用途项目', context_categories: ['员工活动支出'] }))
-    expect((await api.post('/api/rules/test').send({ text: '自定义用途关键词 员工活动' }).expect(200)).body.result.category).toBe('员工活动支出')
+    expect((await api.post('/api/rules/test').attach('file', await chinesePdf('自定义用途关键词 员工活动'), 'test.pdf').expect(200)).body.result.category).toBe('员工活动支出')
   })
 
   it('keeps batch audit entries out of the shared audit history for every actor', async () => {
@@ -487,6 +552,50 @@ describe('Fapiao API', () => {
     expect(repository.listAudit().find((entry) => entry.action === 'batch_deleted')).toMatchObject({ actorAuthUserId: 'a-1', categoryName: null, summary: `删除报销批次：${batchId}` })
   })
 
+  it('deletes one owned invoice, removes its PDF, and reopens dependent itineraries for review', async () => {
+    const owner = request(app('a-1'))
+    const other = request(app('a-2'))
+    await owner.put('/api/rules/item-types').send({ key: 'Delete invoice taxi', default_category: '交通费', keywords: ['DELETE_TAXI'] }).expect(200)
+    const batchId = (await owner.post('/api/batches').send({ title: '单票删除' }).expect(201)).body.batch.id as string
+    const uploaded = await owner.post(`/api/batches/${batchId}/items`)
+      .attach('files', await pdf('DELETE_TAXI'), 'same.pdf')
+      .attach('files', await chinesePdf('航空运输电子客票行程单'), 'same-行程单.pdf')
+      .expect(201)
+    const invoice = uploaded.body.items.find((item: { kind: string }) => item.kind === 'invoice')
+    const itinerary = uploaded.body.items.find((item: { kind: string }) => item.kind === 'itinerary')
+    expect(itinerary).toMatchObject({ paired_item_id: invoice.id })
+
+    await other.delete(`/api/batches/${batchId}/items/${invoice.id}`).expect(404, { message: '未找到该批次' })
+    await owner.delete(`/api/batches/${batchId}/items/${invoice.id}`).expect(200, { deleted: invoice.id })
+    await owner.get(`/api/batches/${batchId}/items/${invoice.id}/file`).expect(404, { message: '未找到该发票文件' })
+
+    const detail = await owner.get(`/api/batches/${batchId}`).expect(200)
+    expect(detail.body.items).toEqual([expect.objectContaining({ id: itinerary.id, paired_item_id: null, classification_category: '待人工确认', classification_status: 'exception', sort_order: 0 })])
+    expect(detail.body.exceptions).toContainEqual(expect.objectContaining({ batch_item_id: itinerary.id, reason: '关联发票已删除，请重新关联', status: 'open' }))
+    expect((await readdir(join(directory, 'uploads', batchId))).filter((name) => name.endsWith('.pdf'))).toHaveLength(1)
+    expect(repository.listAudit().find((entry) => entry.action === 'batch_item_deleted')).toMatchObject({ actorAuthUserId: 'a-1', categoryName: null, summary: `删除报销项目：${invoice.id}` })
+  })
+
+  it('keeps a failed item deletion retryable and blocks concurrent batch mutations', async () => {
+    const api = request(app())
+    const batchId = (await api.post('/api/batches').send({ title: '单票删除重试' }).expect(201)).body.batch.id as string
+    const uploaded = await api.post(`/api/batches/${batchId}/items`).attach('files', await pdf('courier'), 'retry-item.pdf').expect(201)
+    const itemId = uploaded.body.items[0].id as string
+    const failingApp = createApp(repository, {
+      storageDir: join(directory, 'uploads'),
+      authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
+      removeStoredBatchFiles: async () => { throw new Error('disk unavailable') },
+    })
+
+    await request(failingApp).delete(`/api/batches/${batchId}/items/${itemId}`).expect(500, { message: '服务器内部错误' })
+    expect((await api.get(`/api/batches/${batchId}`).expect(200)).body.items).toContainEqual(expect.objectContaining({ id: itemId, classification_status: 'deleting' }))
+    await api.patch(`/api/batches/${batchId}/items/${itemId}`).send({ classification_category: '快递费' }).expect(409, { message: '该报销批次有发票正在删除，请稍后重试。' })
+    await api.post(`/api/batches/${batchId}/items`).attach('files', await pdf('courier'), 'racing.pdf').expect(409, { message: '该报销批次有发票正在删除，请稍后重试。' })
+    await api.get(`/api/batches/${batchId}/export.pdf`).expect(409, { message: '该报销批次有发票正在删除，请稍后重试。' })
+    await api.delete(`/api/batches/${batchId}/items/${itemId}`).expect(200, { deleted: itemId })
+    expect((await api.get(`/api/batches/${batchId}`).expect(200)).body.items).toEqual([])
+  })
+
   it('keeps a failed deletion locked, rejects mutations, and resumes it after a partial cleanup failure', async () => {
     const api = request(app())
     const batchId = (await api.post('/api/batches').send({ title: '待重试删除' }).expect(201)).body.batch.id as string
@@ -576,6 +685,33 @@ describe('Fapiao API', () => {
     ]))
   })
 
+  it('holds an export reservation until the PDF response finishes so deletion cannot race its snapshot', async () => {
+    const api = request(app())
+    const batchId = (await api.post('/api/batches').send({ title: '导出删除互斥' }).expect(201)).body.batch.id as string
+    const uploaded = await api.post(`/api/batches/${batchId}/items`).attach('files', await pdf('courier'), 'export-race.pdf').expect(201)
+    const itemId = uploaded.body.items[0].id as string
+    await api.patch(`/api/batches/${batchId}/items/${itemId}`).send({ classification_category: '快递费' }).expect(200)
+    let markSourceRead!: () => void
+    let releaseSourceRead!: () => void
+    const sourceRead = new Promise<void>((resolve) => { markSourceRead = resolve })
+    const sourceReleased = new Promise<void>((resolve) => { releaseSourceRead = resolve })
+    const racingApp = createApp(repository, {
+      storageDir: join(directory, 'uploads'),
+      authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
+      readPdfFile: async (path) => {
+        if (path.endsWith('export-race.pdf')) { markSourceRead(); await sourceReleased }
+        return readFile(path)
+      },
+    })
+
+    const exporting = request(racingApp).get(`/api/batches/${batchId}/export.pdf`).then((response) => response)
+    await sourceRead
+    await api.delete(`/api/batches/${batchId}/items/${itemId}`).expect(409, { message: '该报销批次正在导出，请稍后重试。' })
+    releaseSourceRead()
+    expect((await exporting).status).toBe(200)
+    await api.delete(`/api/batches/${batchId}/items/${itemId}`).expect(200, { deleted: itemId })
+  })
+
   it('truncates only the stored PDF filename component, preserving the original filename in the batch item', async () => {
     const api = request(app())
     const batchId = (await api.post('/api/batches').send({ title: '超长文件名' }).expect(201)).body.batch.id as string
@@ -595,7 +731,7 @@ describe('Fapiao API', () => {
     const uploaded = await api.post(`/api/batches/${batchId}/items`)
       .attach('files', await pdf('TAXI'), 'same.pdf')
       .attach('files', await pdf('TAXI'), 'same.pdf')
-      .attach('files', await pdf(), 'same-行程单.pdf')
+      .attach('files', await chinesePdf('航空运输电子客票行程单'), 'same-行程单.pdf')
       .expect(201)
     const itinerary = uploaded.body.items.find((item: { kind: string }) => item.kind === 'itinerary')
     expect(itinerary).toMatchObject({ paired_item_id: null })
@@ -608,7 +744,7 @@ describe('Fapiao API', () => {
     const batchId = (await api.post('/api/batches').send({ title: '补传重名发票' }).expect(201)).body.batch.id as string
     const initial = await api.post(`/api/batches/${batchId}/items`)
       .attach('files', await pdf('RECHECK_TAXI'), 'same.pdf')
-      .attach('files', await pdf(), 'same-行程单.pdf')
+      .attach('files', await chinesePdf('航空运输电子客票行程单'), 'same-行程单.pdf')
       .expect(201)
     const itinerary = initial.body.items.find((item: { kind: string }) => item.kind === 'itinerary')
     expect(itinerary).toMatchObject({ paired_item_id: expect.any(String), classification_status: 'auto' })
@@ -618,6 +754,26 @@ describe('Fapiao API', () => {
     const detail = await api.get(`/api/batches/${batchId}`).expect(200)
     expect(detail.body.items).toContainEqual(expect.objectContaining({ id: itinerary.id, paired_item_id: null, classification_category: '待人工确认', classification_status: 'exception' }))
     expect(detail.body.exceptions).toContainEqual(expect.objectContaining({ batch_item_id: itinerary.id, reason: '找不到唯一匹配的发票，请手动关联', status: 'open' }))
+  })
+
+  it('re-pairs an ambiguous itinerary when deleting a duplicate leaves one matching invoice', async () => {
+    const api = request(app())
+    await api.put('/api/rules/item-types').send({ key: 'Taxi delete duplicate test', default_category: '交通费', keywords: ['DELETE_DUPLICATE_TAXI'] }).expect(200)
+    const batchId = (await api.post('/api/batches').send({ title: '删除重名发票' }).expect(201)).body.batch.id as string
+    const uploaded = await api.post(`/api/batches/${batchId}/items`)
+      .attach('files', await pdf('DELETE_DUPLICATE_TAXI'), 'same.pdf')
+      .attach('files', await pdf('DELETE_DUPLICATE_TAXI'), 'same.pdf')
+      .attach('files', await chinesePdf('航空运输电子客票行程单'), 'same-行程单.pdf')
+      .expect(201)
+    const invoices = uploaded.body.items.filter((item: { kind: string }) => item.kind === 'invoice')
+    const itinerary = uploaded.body.items.find((item: { kind: string }) => item.kind === 'itinerary')
+    expect(itinerary).toMatchObject({ paired_item_id: null, classification_status: 'exception' })
+
+    await api.delete(`/api/batches/${batchId}/items/${invoices[1].id}`).expect(200)
+
+    const detail = await api.get(`/api/batches/${batchId}`).expect(200)
+    expect(detail.body.items).toContainEqual(expect.objectContaining({ id: itinerary.id, paired_item_id: invoices[0].id, classification_category: '交通费', classification_status: 'auto' }))
+    expect(detail.body.exceptions).not.toContainEqual(expect.objectContaining({ batch_item_id: itinerary.id, status: 'open' }))
   })
 
   it('retains full-text item-type evidence for exception defaults beyond the stored text excerpt', async () => {
@@ -676,7 +832,7 @@ describe('Fapiao API', () => {
     const batchId = created.body.batch.id as string
     const pairedUpload = await api.post(`/api/batches/${batchId}/items`)
       .attach('files', await pdf('TAXI', 2), 'taxi.pdf')
-      .attach('files', await pdf('', 1), 'taxi-行程单.pdf')
+      .attach('files', await chinesePdf('航空运输电子客票行程单'), 'taxi-行程单.pdf')
       .expect(201)
     const invoice = pairedUpload.body.items.find((item: { kind: string }) => item.kind === 'invoice')
     const itinerary = pairedUpload.body.items.find((item: { kind: string }) => item.kind === 'itinerary')
@@ -690,7 +846,7 @@ describe('Fapiao API', () => {
     expect(unreadable).toMatchObject({ classification_status: 'exception', classification_category: '无法读取-待处理' })
     expect(unreadableException).toMatchObject({ batch_item_id: unreadable.id, status: 'open' })
 
-    const orphanUpload = await api.post(`/api/batches/${batchId}/items`).attach('files', await pdf(), 'orphan-行程单.pdf').expect(201)
+    const orphanUpload = await api.post(`/api/batches/${batchId}/items`).attach('files', await chinesePdf('航空运输电子客票行程单'), 'orphan-行程单.pdf').expect(201)
     const orphan = orphanUpload.body.items[0]
     const orphanException = orphanUpload.body.exceptions[0]
     expect(orphan).toMatchObject({ kind: 'itinerary', classification_status: 'exception', paired_item_id: null })

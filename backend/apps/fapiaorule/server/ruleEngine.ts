@@ -132,8 +132,7 @@ function matchedKeywords(text: string, keywords: string[]) {
 
 export function classify(text: string, filename: string, source: string, rules: RuleSet, userCategoryFolders: string[] = []): ClassificationResult {
   const classificationText = text.slice(0, MAX_CLASSIFICATION_TEXT_CHARS)
-  const classificationFilename = filename.slice(0, MAX_CLASSIFICATION_TEXT_CHARS)
-  const joined = normalizeText(`${classificationFilename} ${classificationText}`)
+  const joined = normalizeText(classificationText)
   const result = (category: string, status: string, confidence: string, matched_keywords: string[], candidates: string[], reason: string): ClassificationResult => ({ source, filename, category, status, confidence, matched_keywords, candidates, reason, text_chars: text.length })
   if (joined.includes('行程单')) return result(REVIEW_DIR, '待确认', '低', ['行程单'], ['差旅费（境内）'], '新制度未规定行程单一律不上传；请确认它是有效航空运输凭证还是仅作佐证')
   if (!text) return result(UNREADABLE_DIR, '待确认', '无', [], [], '未提取到票面文本（扫描件/OFD 需 OCR 或转换）；文件名线索不足以自动分类')

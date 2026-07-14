@@ -7,17 +7,17 @@ import ExcelJS from 'exceljs'
 import express from 'express'
 import multer from 'multer'
 import { PDFDocument, rgb, type PDFFont, type PDFPage } from 'pdf-lib'
-import { PDFParse } from 'pdf-parse'
 
 import { isBrowserHtmlNavigationRequest } from '@trada/shared/httpNavigation'
 import { TRADA_INTERNAL_PLATFORM_PATH, tradaAuthRecoveryPath } from '@trada/shared/runtimeTopology'
 
 import { attachActor, requireActor, type AuthOptions, type AuthenticatedRequest } from './auth.js'
 import { HttpError } from './httpError.js'
-import { builtInItemTypeSet, builtInRuleSet, classify, REVIEW_DIR, UNREADABLE_DIR } from './ruleEngine.js'
+import { extractPdfText, InvalidPdfError, PdfOcrError, type OcrPage } from './pdfTextExtractor.js'
+import { builtInItemTypeSet, builtInRuleSet, classify, REVIEW_DIR, UNREADABLE_DIR, type ClassificationResult } from './ruleEngine.js'
 import type { BatchException, BatchItem, BatchItemForExport, Repository, UploadBatchItem } from './repository.js'
 
-export interface CreateAppOptions extends AuthOptions { internalPlatformToken?: string; storageDir?: string; pdfFontPath?: string; removeStoredBatchFiles?: (paths: string[], storageDir: string) => Promise<void> }
+export interface CreateAppOptions extends AuthOptions { internalPlatformToken?: string; storageDir?: string; pdfFontPath?: string; removeStoredBatchFiles?: (paths: string[], storageDir: string) => Promise<void>; readPdfFile?: (path: string) => Promise<Buffer>; ocrPage?: OcrPage }
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 1024 * 1024 } })
 /** Keep below the deployed 50m proxy limit, including multipart framing. */
 export const MAX_REQUEST_UPLOAD_BYTES = 48 * 1024 * 1024
@@ -42,6 +42,10 @@ function sanitizeFilename(filename: string) {
   const decoded = Buffer.from(filename, 'latin1').toString('utf8')
   const clean = basename((decoded.includes('�') ? filename : decoded).replace(/[\\/\0]/g, '')).trim()
   return clean || 'upload.pdf'
+}
+function requireReviewForTruncatedScan(classified: ClassificationResult, extraction: { truncated: boolean; pagesTotal: number; pagesProcessed: number }) {
+  if (!extraction.truncated) return classified
+  return { ...classified, category: REVIEW_DIR, status: '待确认', confidence: '低', candidates: [...new Set([...classified.candidates, classified.category].filter((category) => category !== REVIEW_DIR && category !== UNREADABLE_DIR))], reason: `扫描 PDF 共 ${extraction.pagesTotal} 页，仅识别前 ${extraction.pagesProcessed} 页，需要人工确认` }
 }
 const MAX_STORED_FILENAME_BYTES = 200
 function truncateUtf8(value: string, maxBytes: number) {
@@ -128,20 +132,6 @@ export function createBatchUpload(storageDir: string, maxTotalBytes = MAX_REQUES
     limits: { fileSize: 15 * 1024 * 1024, files: 100 },
   })
 }
-async function assertValidPdf(path: string, filename: string) {
-  try { await PDFDocument.load(await readFile(path)) } catch { throw new HttpError(400, `文件不是有效 PDF：${filename}`) }
-}
-async function extractPdfText(path: string): Promise<string> {
-  let parser: PDFParse | undefined
-  try {
-    parser = new PDFParse({ data: await readFile(path) })
-    return (await parser.getText()).pages.map((page) => page.text).join('\n')
-  } catch {
-    return ''
-  } finally {
-    await parser?.destroy().catch(() => undefined)
-  }
-}
 export function extractInvoiceAmountCents(text: string): number | null {
   const normalized = text.replace(/[,，]/g, '').replace(/\s+/g, ' ')
   const patterns = [
@@ -182,7 +172,9 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   const storageDir = options.storageDir ?? resolve(process.cwd(), 'data/uploads')
   const pdfFontPath = options.pdfFontPath ?? resolve(process.cwd(), 'server/assets/NotoSansCJKsc-Regular.otf')
   const batchUpload = createBatchUpload(storageDir)
+  const ruleTestUpload = multer({ dest: join(storageDir, '.rule-tests'), limits: { fileSize: 15 * 1024 * 1024, files: 1 } })
   const deleteStoredBatchFiles = options.removeStoredBatchFiles ?? removeStoredBatchFiles
+  const readPdfFile = options.readPdfFile ?? readFile
   app.use(express.json({ limit: '1mb' }))
   app.get(`${TRADA_INTERNAL_PLATFORM_PATH}/health`, (request, response) => { requireInternalToken(request, internalToken); repository.checkHealth(); response.json({ ok: true }) })
   app.use('/api', async (request, _response, next) => { try { await attachActor(request as AuthenticatedRequest, options); next() } catch (error) { next(error) } })
@@ -231,12 +223,19 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     if (request.file) { try { payload = JSON.parse(request.file.buffer.toString('utf8')) } catch { throw new HttpError(400, '自定义规则.json 不是有效 JSON') } }
     response.json(repository.replaceCustomRules(payload, actor))
   })
-  app.post('/api/rules/test', (request, response) => {
+  app.post('/api/rules/test', ruleTestUpload.single('file'), async (request, response) => {
     requireActor(request as AuthenticatedRequest)
-    const payload = isPlainObject(request.body) ? request.body : {}
-    if (typeof payload.text !== 'string') throw new HttpError(400, 'text 必须是文本')
-    const filename = typeof payload.filename === 'string' ? payload.filename : ''
-    response.json({ result: classify(payload.text, filename, filename, repository.effectiveRules(), userCategoryFolders()) })
+    if (!request.file) throw new HttpError(400, '请选择一个 PDF 文件')
+    const filename = sanitizeFilename(request.file.originalname)
+    try {
+      const extraction = await extractPdfText(request.file.path, options.ocrPage, filename)
+      const classified = classify(extraction.text, filename, filename, repository.effectiveRules(), userCategoryFolders())
+      response.json({
+        extraction: { method: extraction.method, text_chars: extraction.text.length, pages_processed: extraction.pagesProcessed, pages_total: extraction.pagesTotal, truncated: extraction.truncated },
+        extracted_text_preview: extraction.text.slice(0, 2_000),
+        result: requireReviewForTruncatedScan(classified, extraction),
+      })
+    } finally { await rm(request.file.path, { force: true }) }
   })
   app.get('/api/audit', (request, response) => {
     requireActor(request as AuthenticatedRequest)
@@ -280,12 +279,13 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       for (const file of files) {
         const id = randomUUID()
         const originalFilename = sanitizeFilename(file.originalname)
-        await assertValidPdf(file.path, originalFilename)
         const storedPath = join(batchDir, `${id}-${storedFilename(originalFilename)}`)
         await rename(file.path, storedPath)
         writtenPaths.push(storedPath)
-        const text = await extractPdfText(storedPath)
-        const result = classify(text, originalFilename, originalFilename, effectiveRules, categoryFolders)
+        const extraction = await extractPdfText(storedPath, options.ocrPage, originalFilename)
+        const text = extraction.text
+        const classified = classify(text, originalFilename, originalFilename, effectiveRules, categoryFolders)
+        const result = requireReviewForTruncatedScan(classified, extraction)
         const isException = result.category === REVIEW_DIR || result.category === UNREADABLE_DIR
         const matchedItemTypeKeys = repository.effectiveItemTypes().filter((itemType) => itemType.keywords.some((keyword) => result.matched_keywords.includes(keyword))).map((itemType) => itemType.key)
         prepared.push({
@@ -314,6 +314,19 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     const detail = repository.getBatchDetail(stringParam(request, 'id'), actor.authUserId)
     if (!detail) throw new HttpError(404, '未找到该批次')
     response.json(detail)
+  })
+  app.delete('/api/batches/:id/items/:itemId', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const batchId = stringParam(request, 'id')
+      const itemId = stringParam(request, 'itemId')
+      // Mark first so uploads, reclassification, reorder, and export cannot race the
+      // file cleanup. A failed cleanup remains safely retryable through this route.
+      const deletion = repository.beginBatchItemDeletion(batchId, itemId, actor)
+      await deleteStoredBatchFiles(deletion.storedPaths, storageDir)
+      repository.deleteMarkedBatchItem(batchId, itemId, actor)
+      response.json({ deleted: itemId })
+    } catch (error) { next(error) }
   })
   app.get('/api/batches/:id/items/:itemId/file', (request, response, next) => {
     try {
@@ -355,10 +368,14 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   })
   app.get('/api/batches/:id/export.xlsx', async (request, response, next) => {
     const actor = requireActor(request as AuthenticatedRequest)
+    const batchId = stringParam(request, 'id')
+    let releaseExport: (() => void) | undefined
     try {
-      const batchId = stringParam(request, 'id')
-      const detail = repository.getBatchDetail(batchId, actor.authUserId)
-      if (!detail) throw new HttpError(404, '未找到该批次')
+      const detail = repository.beginBatchExport(batchId, actor.authUserId)
+      let released = false
+      releaseExport = () => { if (released) return; released = true; repository.releaseBatchExport(batchId, actor.authUserId) }
+      response.once('finish', releaseExport)
+      response.once('close', releaseExport)
       assertNoOpenBatchExceptions(detail.exceptions)
       const workbook = new ExcelJS.Workbook()
       const sheet = workbook.addWorksheet('报销台账')
@@ -378,19 +395,23 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       response.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
       response.attachment('报销台账.xlsx')
       response.send(Buffer.from(await workbook.xlsx.writeBuffer()))
-    } catch (error) { next(error) }
+    } catch (error) { releaseExport?.(); next(error) }
   })
   app.get('/api/batches/:id/export.pdf', async (request, response, next) => {
     const actor = requireActor(request as AuthenticatedRequest)
+    const batchId = stringParam(request, 'id')
+    let releaseExport: (() => void) | undefined
     try {
-      const batchId = stringParam(request, 'id')
-      const detail = repository.getBatchExportDetail(batchId, actor.authUserId)
-      if (!detail) throw new HttpError(404, '未找到该批次')
+      const detail = repository.beginBatchExport(batchId, actor.authUserId)
+      let released = false
+      releaseExport = () => { if (released) return; released = true; repository.releaseBatchExport(batchId, actor.authUserId) }
+      response.once('finish', releaseExport)
+      response.once('close', releaseExport)
       assertNoOpenBatchExceptions(detail.exceptions)
       const output = await PDFDocument.create()
       output.registerFontkit(fontkit)
       let annotationFont: PDFFont
-      try { annotationFont = await output.embedFont(await readFile(pdfFontPath), { subset: false }) }
+      try { annotationFont = await output.embedFont(await readPdfFile(pdfFontPath), { subset: false }) }
       catch { throw new HttpError(503, 'PDF 中文标注字体不可用，请检查 Fapiao 字体资源。') }
       const pairedItineraries = new Map<string, BatchItemForExport[]>()
       for (const itinerary of detail.items.filter((item) => item.paired_item_id)) {
@@ -402,7 +423,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         const sourceItems = [item, ...(pairedItineraries.get(item.id) ?? [])]
         for (const source of sourceItems) {
           let pdf: PDFDocument
-          try { pdf = await PDFDocument.load(await readFile(source.stored_path)) } catch { throw new HttpError(400, `文件不是有效 PDF：${source.original_filename}`) }
+          try { pdf = await PDFDocument.load(await readPdfFile(source.stored_path)) } catch { throw new HttpError(400, `文件不是有效 PDF：${source.original_filename}`) }
           for (const page of await output.copyPages(pdf, pdf.getPageIndices())) {
             drawCornerLabel(page, annotationFont, `序号 ${index + 1}`, 'top-left')
             drawCornerLabel(page, annotationFont, `用户 ${compactLabel(item.reimbursement_person)}`, 'top-right')
@@ -416,11 +437,13 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       response.type('application/pdf')
       response.attachment('报销材料合并.pdf')
       response.send(Buffer.from(await output.save()))
-    } catch (error) { next(error) }
+    } catch (error) { releaseExport?.(); next(error) }
   })
   app.use((error: unknown, request: express.Request, response: express.Response, next: express.NextFunction) => {
     if (response.headersSent) { next(error); return }
     if (error instanceof multer.MulterError) { response.status(400).json({ message: '上传文件超过限制或格式无效' }); return }
+    if (error instanceof InvalidPdfError) { response.status(400).json({ message: error.message }); return }
+    if (error instanceof PdfOcrError) { response.status(503).json({ message: error.message }); return }
     if (error instanceof HttpError) { if (shouldRecover(request, error.status)) { response.redirect(tradaAuthRecoveryPath('fapiaorule', error.status)); return }; response.status(error.status).json({ message: error.message }); return }
     response.status(500).json({ message: '服务器内部错误' })
   })

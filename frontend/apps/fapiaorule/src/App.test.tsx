@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 
@@ -26,6 +26,7 @@ describe('Fapiao app', () => {
     if (url.endsWith(`/batches/${persistedBatch.id}`)) return response(persistedBatchDetail)
     if (url.includes('/rules/state')) return response(state)
     if (url.includes('/audit')) return response(audit)
+    if (url.includes('/rules/test') && init?.method === 'POST') return response({ result: { category: '接待费', status: '已分类', confidence: '中', matched_keywords: ['餐饮服务'], candidates: ['接待费'], reason: '命中开票项目默认规则' }, extraction: { method: 'pdf_text', text_chars: 24, pages_processed: 1, pages_total: 1, truncated: false }, extracted_text_preview: '项目名称 餐饮服务' })
     if (url.includes('/rules/categories') && init?.method === 'PUT') return response({ message: '请填写分类名称。' }, 400)
     if (url.includes('/auth/logout')) return response({})
     return response({})
@@ -98,7 +99,7 @@ describe('Fapiao app', () => {
     fireEvent.click(screen.getByRole('button', { name: '新建批次' }))
 
     expect(storage.has('fapiaorule:active-batch-id:u-1')).toBe(false)
-    expect(screen.getByRole('button', { name: '创建批次并上传' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '创建批次并自动分类' })).toBeInTheDocument()
   })
 
   it('ignores a batch selection saved by a different account', async () => {
@@ -189,5 +190,65 @@ describe('Fapiao app', () => {
       expect.stringContaining('/rules/categories/%E4%BA%A4%E9%80%9A%E8%B4%B9/reset'),
       expect.objectContaining({ method: 'POST' }),
     ))
+  })
+
+  it('tests rules by uploading the actual PDF instead of asking for filename or pasted text', async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: '规则测试' }))
+
+    expect(screen.getByRole('heading', { name: '用真实发票验证分类结果' })).toBeInTheDocument()
+    expect(screen.getByText('PDF 发票')).toBeInTheDocument()
+    expect(screen.queryByText('文件名（可选）')).not.toBeInTheDocument()
+    expect(screen.queryByText('发票文本')).not.toBeInTheDocument()
+
+    const file = new File(['pdf'], '乱码.pdf', { type: 'application/pdf' })
+    fireEvent.change(screen.getByLabelText('PDF 发票'), { target: { files: [file] } })
+    fireEvent.click(screen.getByRole('button', { name: '识别并测试规则' }))
+
+    expect(await screen.findByText('建议归类')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '接待费' })).toBeInTheDocument()
+    expect(screen.getAllByText('PDF 原文')).toHaveLength(2)
+    expect(screen.getByText('项目名称 餐饮服务')).toBeInTheDocument()
+    expect(screen.getByRole('status')).not.toHaveTextContent('项目名称 餐饮服务')
+    expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/rules/test'), expect.objectContaining({ method: 'POST', body: expect.any(FormData) }))
+  })
+
+  it('locks file selection while a rule test is in flight', async () => {
+    const baseFetch = vi.mocked(fetch).getMockImplementation()!
+    let resolveTest!: (value: Response) => void
+    const pendingTest = new Promise<Response>((resolve) => { resolveTest = resolve })
+    vi.mocked(fetch).mockImplementation(async (input: string | URL | Request, init?: RequestInit) => {
+      if (String(input).includes('/rules/test') && init?.method === 'POST') return pendingTest
+      return baseFetch(input, init)
+    })
+
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: '规则测试' }))
+    fireEvent.change(screen.getByLabelText('PDF 发票'), { target: { files: [new File(['pdf'], '第一张.pdf', { type: 'application/pdf' })] } })
+    fireEvent.click(screen.getByRole('button', { name: '识别并测试规则' }))
+
+    expect(screen.getByLabelText('PDF 发票')).toBeDisabled()
+    expect(screen.getByRole('button', { name: '正在识别票面…' })).toBeDisabled()
+
+    await act(async () => { resolveTest(response({ result: { category: '接待费', status: '已分类', confidence: '中', matched_keywords: ['餐饮服务'], candidates: ['接待费'], reason: '命中规则' }, extraction: { method: 'pdf_text', text_chars: 8, pages_processed: 1, pages_total: 1, truncated: false }, extracted_text_preview: '餐饮服务' })) })
+    expect(await screen.findByRole('heading', { name: '接待费' })).toBeInTheDocument()
+    expect(screen.getByLabelText('PDF 发票')).toBeEnabled()
+  })
+
+  it('renders truncated OCR results as attention instead of success', async () => {
+    const baseFetch = vi.mocked(fetch).getMockImplementation()!
+    vi.mocked(fetch).mockImplementation(async (input: string | URL | Request, init?: RequestInit) => {
+      if (String(input).includes('/rules/test') && init?.method === 'POST') return response({ result: { category: '待人工确认', status: '待确认', confidence: '低', matched_keywords: ['餐饮服务'], candidates: ['接待费'], reason: '扫描 PDF 共 4 页，仅识别前 3 页，需要人工确认' }, extraction: { method: 'ocr', text_chars: 8, pages_processed: 3, pages_total: 4, truncated: true }, extracted_text_preview: '餐饮服务' })
+      return baseFetch(input, init)
+    })
+
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: '规则测试' }))
+    fireEvent.change(screen.getByLabelText('PDF 发票'), { target: { files: [new File(['pdf'], '多页扫描.pdf', { type: 'application/pdf' })] } })
+    fireEvent.click(screen.getByRole('button', { name: '识别并测试规则' }))
+
+    expect(await screen.findByText('需要人工核对')).toBeInTheDocument()
+    expect(screen.getByRole('status').closest('article')).toHaveClass('rule-test-result--attention')
+    expect(screen.getByText('3/4 页 · 8 字（仅处理前 3 页）')).toBeInTheDocument()
   })
 })

@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Download, FileJson, FileSearch, History, Inbox, LogOut, Plus, Save } from 'lucide-react'
+import { CheckCircle2, Download, FileCheck2, FileJson, FileSearch, FileUp, FolderCheck, History, Inbox, LogOut, Plus, ScanText, Save, TriangleAlert } from 'lucide-react'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { PassAuthRedirectScreen, SessionExpiredDialog } from '@trada/ui/authScreens'
 import { Button, IconButton } from '@trada/ui/controls'
-import { Field, FileInput, FormActions, FormGrid, NativeSelectField, TextAreaField } from '@trada/ui/form'
+import { Field, FileInput, FormGrid, NativeSelectField } from '@trada/ui/form'
 import { AppShell } from '@trada/ui/shell'
 import { useIdleSessionGuard } from '@trada/ui/sessionGuard'
 import { Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
-import { deleteCategory, downloadRules, fetchAudit, fetchPassAuthAccount, fetchState, importRules, refreshPassAuthSession, resetBuiltInOverride, revokePassAuthSession, saveCategory, SESSION_EXPIRED_EVENT, testRules, type AuditEntry, type RuleCategory, type StatePayload, type TestResult } from './api/client'
+import { deleteCategory, downloadRules, fetchAudit, fetchPassAuthAccount, fetchState, importRules, refreshPassAuthSession, resetBuiltInOverride, revokePassAuthSession, saveCategory, SESSION_EXPIRED_EVENT, testRules, type AuditEntry, type RuleCategory, type RuleTestResponse, type StatePayload } from './api/client'
 import { RuleWorkspace } from './components/RuleWorkspace'
 import { Workbench } from './components/Workbench'
 
@@ -47,9 +47,9 @@ export default function App() {
   const [loggingOut, setLoggingOut] = useState(false)
   const [ruleTransferOpen, setRuleTransferOpen] = useState(false)
   const [importFile, setImportFile] = useState<File | null>(null)
-  const [filename, setFilename] = useState('')
-  const [testText, setTestText] = useState('')
-  const [testResult, setTestResult] = useState<TestResult | null>(null)
+  const [testFile, setTestFile] = useState<File | null>(null)
+  const [testResponse, setTestResponse] = useState<RuleTestResponse | null>(null)
+  const [testingRules, setTestingRules] = useState(false)
   const [testError, setTestError] = useState('')
   const { confirm, confirmDialog } = useConfirmDialog()
 
@@ -123,7 +123,11 @@ export default function App() {
   async function exportRules(kind: 'custom' | 'effective') {
     try { const blob = await downloadRules(kind); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = kind === 'custom' ? '自定义规则.json' : '当前有效规则.json'; link.click(); URL.revokeObjectURL(url) } catch (cause) { setError(errorMessage(cause, '导出规则失败')) }
   }
-  async function runTest() { setTestError(''); setTestResult(null); try { setTestResult((await testRules({ filename, text: testText })).result) } catch (cause) { setTestError(errorMessage(cause, '规则测试失败')) } }
+  async function runTest() {
+    if (!testFile) return
+    setTestingRules(true); setTestError(''); setTestResponse(null)
+    try { setTestResponse(await testRules(testFile)) } catch (cause) { setTestError(errorMessage(cause, '规则测试失败')) } finally { setTestingRules(false) }
+  }
   async function logout() { setLoggingOut(true); setLogoutError(''); try { await revokePassAuthSession(); window.location.assign(`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.fapiaorule}`) } catch (cause) { setLogoutError(`退出失败：${errorMessage(cause, '请重试。')}`) } finally { setLoggingOut(false) } }
 
   if (needsLogin) return <PassAuthRedirectScreen eyebrow="发票" module="fapiaorule" />
@@ -146,7 +150,7 @@ export default function App() {
       {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
       {view === 'workbench' ? <Workbench activeBatchId={activeBatchId} categories={categories.map((category) => category.name)} currentUserName={currentUserName} onActiveBatchChange={selectActiveBatch} onRefresh={loadState} /> : null}
       {view === 'rules' ? <RuleWorkspace categories={categories} itemTypes={state.item_types} onCreateCategory={() => openEditor()} onDeleteCategory={(category) => void removeCategory(category)} onEditCategory={openEditor} onRefresh={loadState} onResetCategory={(category) => void resetCategoryOverride(category)} /> : null}
-      {view === 'test' ? <div className="stack"><Panel title="规则测试"><FormGrid variant="default"><Field label="文件名（可选）" value={filename} onChange={setFilename} placeholder="例如：出租车发票.pdf" /><TextAreaField label="发票文本" value={testText} onChange={setTestText} rows={7} placeholder="粘贴 OCR 或发票文本" /></FormGrid><FormActions><Button icon={<FileSearch size={15} />} variant="primary" onClick={() => void runTest()}>开始测试</Button></FormActions>{testError ? <ErrorState message={testError} /> : null}</Panel>{testResult ? <Panel title="分类结果"><dl className="result-grid"><div><dt>分类结果</dt><dd>{testResult.category}</dd></div><div><dt>状态</dt><dd>{testResult.status}</dd></div><div><dt>置信度</dt><dd>{testResult.confidence}</dd></div><div><dt>命中关键词</dt><dd>{testResult.matched_keywords.join('、') || '-'}</dd></div><div><dt>候选分类</dt><dd>{testResult.candidates.join('、') || '-'}</dd></div><div><dt>原因</dt><dd>{testResult.reason}</dd></div></dl></Panel> : null}<Panel title="高级规则详情"><ReferenceTables state={state} /></Panel></div> : null}
+      {view === 'test' ? <RuleTestWorkspace error={testError} file={testFile} response={testResponse} state={state} testing={testingRules} onFileSelect={(file) => { setTestFile(file); setTestResponse(null); setTestError('') }} onRun={() => void runTest()} /> : null}
       {view === 'audit' ? <Panel title="变更记录" hint="最多显示最近 200 条">{auditLoading ? <LoadingState message="变更记录正在加载..." /> : auditError ? <ErrorState message={auditError} action={<Button onClick={() => void loadAudit()}>重试</Button>} /> : <><div className="table-wrap"><table><thead><tr><th>时间</th><th>操作人</th><th>动作</th><th>分类</th><th>摘要</th></tr></thead><tbody>{audit.map((entry) => <tr key={entry.id}><td>{formatTime(entry.when)}</td><td>{entry.who.displayName || entry.who.authUserId}</td><td>{entry.action}</td><td>{entry.categoryName ?? '-'}</td><td>{entry.summary}</td></tr>)}</tbody></table></div>{audit.length === 0 ? <EmptyState message="暂无变更记录。" /> : null}</>}</Panel> : null}
     </Page>
     <Modal className="rule-transfer-modal" open={ruleTransferOpen} title="导入/导出规则" onClose={() => { setRuleTransferOpen(false); setImportFile(null) }}>
@@ -169,3 +173,37 @@ export default function App() {
 }
 
 function ReferenceTables({ state }: { state: StatePayload }) { return <details className="advanced-rule-details"><summary>查看系统识别规则</summary><div className="reference-tables"><table><caption>开票项目识别规则</caption><thead><tr><th>项目类型</th><th>默认分类</th><th>识别关键词</th><th>业务用途调整</th></tr></thead><tbody>{state.item_types.map((itemType) => <tr key={itemType.key}><td>{itemType.key}</td><td>{itemType.default_category}</td><td>{itemType.keywords.join('、') || '-'}</td><td>{itemType.context_sensitive ? '会根据出差、接待等用途调整' : '不调整'}</td></tr>)}</tbody></table><table><caption>业务用途关键词</caption><thead><tr><th>用途关键词</th><th>调整到分类</th></tr></thead><tbody>{state.context_resolvers.map((rule) => <tr key={rule.category}><td>{rule.keywords.join('、')}</td><td>{rule.category}</td></tr>)}</tbody></table></div></details> }
+
+function RuleTestWorkspace({ state, file, response, error, testing, onFileSelect, onRun }: { state: StatePayload; file: File | null; response: RuleTestResponse | null; error: string; testing: boolean; onFileSelect: (file: File | null) => void; onRun: () => void }) {
+  const method = response?.extraction.method === 'pdf_text' ? 'PDF 原文' : response?.extraction.method === 'ocr' ? 'OCR 识别' : '未识别到文字'
+  const needsReview = Boolean(response && (response.extraction.truncated || response.result.category === '待人工确认' || response.result.category === '无法读取-待处理' || response.result.status.includes('待')))
+  return <div className="rule-test-workspace">
+    <header className="rule-test-intro">
+      <div><span className="rule-test-eyebrow">规则校验</span><h2>用真实发票验证分类结果</h2><p>上传一张 PDF，系统会读取票面内容，并按当前有效规则给出分类与判断依据。</p></div>
+      <ol className="rule-test-steps" aria-label="规则测试流程"><li><span>1</span><strong>选择 PDF</strong></li><li><span>2</span><strong>识别票面</strong></li><li><span>3</span><strong>核对分类</strong></li></ol>
+    </header>
+
+    <div className="rule-test-entry">
+      <section className="rule-test-upload" aria-labelledby="rule-test-upload-title">
+        <div className="rule-test-section-heading"><span className="rule-test-section-icon"><FileUp aria-hidden="true" size={18} /></span><div><h3 id="rule-test-upload-title">上传测试发票</h3><p>支持文字型或扫描型 PDF，单个文件最大 15 MiB。</p></div></div>
+        <FileInput accept="application/pdf,.pdf" buttonLabel="选择 PDF" className="rule-test-file-input" disabled={testing} file={file} label="PDF 发票" placeholder="拖入或选择一张需要验证的发票" onFileSelect={onFileSelect} />
+        <div className="rule-test-upload-footer"><span>{file ? <>已选择 <strong>{file.name}</strong></> : '选择文件后即可开始测试'}</span><Button disabled={!file || testing} icon={<FileSearch size={15} />} variant="primary" onClick={onRun}>{testing ? '正在识别票面…' : '识别并测试规则'}</Button></div>
+      </section>
+
+      <aside className="rule-test-guidance" aria-label="测试说明"><h3>本次测试会检查</h3><ul><li><ScanText aria-hidden="true" size={16} /><span><strong>票面文字</strong><small>优先读取 PDF 原文，无有效文字时自动 OCR</small></span></li><li><FolderCheck aria-hidden="true" size={16} /><span><strong>当前分类规则</strong><small>包含制度规则和用户创建的分类文件夹</small></span></li><li><FileCheck2 aria-hidden="true" size={16} /><span><strong>分类依据</strong><small>展示命中关键词、置信度和候选分类</small></span></li></ul><p>文件名仅用于展示，不参与分类判断。</p></aside>
+    </div>
+
+    {error ? <ErrorState message={error} /> : null}
+    {testing ? <div className="rule-test-processing" aria-live="polite"><ScanText aria-hidden="true" size={18} /><div><strong>正在读取票面并匹配规则</strong><span>文字型 PDF 通常很快；扫描件需要更多识别时间。</span></div></div> : null}
+
+    {response ? <article className={needsReview ? 'rule-test-result rule-test-result--attention' : 'rule-test-result'}>
+      <header aria-live="polite" role="status"><span className="rule-test-result-icon">{needsReview ? <TriangleAlert aria-hidden="true" size={20} /> : <CheckCircle2 aria-hidden="true" size={20} />}</span><div><span>{needsReview ? '需要人工核对' : '建议归类'}</span><h3>{response.result.category}</h3><p>{response.result.reason}</p></div><div className="rule-test-result-status"><strong>{response.result.status}</strong><span>{response.result.confidence}置信度</span></div></header>
+      <div className="rule-test-result-body">
+        <section><h4>识别依据</h4><dl className="rule-test-facts"><div><dt>命中关键词</dt><dd>{response.result.matched_keywords.join('、') || '未命中'}</dd></div><div><dt>候选分类</dt><dd>{response.result.candidates.join('、') || '无'}</dd></div><div><dt>识别方式</dt><dd>{method}</dd></div><div><dt>识别范围</dt><dd>{response.extraction.pages_processed}/{response.extraction.pages_total} 页 · {response.extraction.text_chars} 字{response.extraction.truncated ? '（仅处理前 3 页）' : ''}</dd></div></dl></section>
+        <section className="rule-test-source"><div><h4>票面文字预览</h4><span>{method}</span></div><pre>{response.extracted_text_preview || '未识别到票面文字'}</pre></section>
+      </div>
+    </article> : null}
+
+    <section className="rule-test-reference"><div><h3>想确认具体规则？</h3><p>仅在需要排查关键词或用途调整时展开，不影响上方测试。</p></div><ReferenceTables state={state} /></section>
+  </div>
+}

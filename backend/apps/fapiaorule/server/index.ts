@@ -1,4 +1,5 @@
 import { createApp } from './createApp.js'
+import { terminatePdfOcrWorker } from './pdfTextExtractor.js'
 import { createRepository } from './repository.js'
 import { ensureRuntimeDirectories, loadRuntimeConfig } from './runtimeConfig.js'
 
@@ -8,6 +9,6 @@ const repository = createRepository({ sqlitePath: config.sqlitePath })
 const app = createApp(repository, { internalPlatformToken: config.internalPlatformToken, platformAuthMode: config.platformAuthMode, platformAuthVerifyUrl: config.platformAuthVerifyUrl, platformSessionCookieName: config.platformSessionCookieName, storageDir: config.storageDir })
 const server = app.listen(config.port, config.host, () => console.log(`Fapiao API listening on http://${config.host}:${config.port}`))
 let shuttingDown = false
-function shutdown() { if (shuttingDown) return; shuttingDown = true; server.close(() => { repository.close(); process.exit(0) }) }
+function shutdown() { if (shuttingDown) return; shuttingDown = true; server.close(() => { void terminatePdfOcrWorker().catch(() => undefined).finally(() => { repository.close(); process.exit(0) }) }) }
 process.on('SIGTERM', shutdown)
 process.on('SIGINT', shutdown)
