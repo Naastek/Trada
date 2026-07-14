@@ -405,6 +405,14 @@ function mapCase(row: CaseRow): SealCaseRecord {
   }
 }
 
+function mapCases(rows: CaseRow[]): SealCaseRecord[] {
+  const records: SealCaseRecord[] = []
+  for (const row of rows) {
+    records.push(mapCase(row))
+  }
+  return records
+}
+
 function mapAsset(row: AssetRow): SealAssetVersion {
   return {
     id: row.id,
@@ -831,27 +839,6 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
     return record
   }
 
-  function caseListAccessSql(tableName: string, actor?: SealActor) {
-    if (!actor || hasGlobalCaseReadAccess(actor)) {
-      return { params: [] as string[], sql: '' }
-    }
-
-    return {
-      params: [actor.authUserId, actor.authUserId],
-      sql: `and (
-        ${tableName}.status = 'archived'
-        or ${tableName}.operator_auth_user_id = ?
-        or exists (
-          select 1
-          from seal_case_grants
-          where seal_case_grants.case_id = ${tableName}.id
-            and seal_case_grants.grantee_auth_user_id = ?
-            and (seal_case_grants.can_read = 1 or seal_case_grants.can_write = 1)
-        )
-      )`,
-    }
-  }
-
   function recordAuditLog(caseId: string, actor: PermissionAuditActor, action: string, detail: Record<string, unknown> = {}) {
     const actorUsername = actor.username?.trim() ?? ''
     const actorDisplayName = actor.displayName?.trim() || actorUsername || actor.authUserId
@@ -1149,8 +1136,24 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
     listCases(input = {}, actor) {
       const status = input.status?.trim()
       const query = input.query?.trim()
-      const access = caseListAccessSql('seal_cases', actor)
+      const unrestricted = !actor || hasGlobalCaseReadAccess(actor)
       if (query) {
+        const ftsQuery = `${query.replaceAll('"', '""')}*`
+        if (unrestricted) {
+          const rows = db
+            .prepare(
+              `select seal_cases.*
+               from seal_cases_fts
+               join seal_cases on seal_cases.id = seal_cases_fts.case_id
+               where seal_cases_fts match ?
+                 and (? = '' or seal_cases.status = ?)
+               order by seal_cases.updated_at desc`,
+            )
+            .all(ftsQuery, status ?? '', status ?? '') as unknown as CaseRow[]
+
+          return mapCases(rows)
+        }
+
         const rows = db
           .prepare(
             `select seal_cases.*
@@ -1158,12 +1161,35 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
              join seal_cases on seal_cases.id = seal_cases_fts.case_id
              where seal_cases_fts match ?
                and (? = '' or seal_cases.status = ?)
-               ${access.sql}
+               and (
+                 seal_cases.status = 'archived'
+                 or seal_cases.operator_auth_user_id = ?
+                 or exists (
+                   select 1
+                   from seal_case_grants
+                   where seal_case_grants.case_id = seal_cases.id
+                     and seal_case_grants.grantee_auth_user_id = ?
+                     and (seal_case_grants.can_read = 1 or seal_case_grants.can_write = 1)
+                 )
+               )
              order by seal_cases.updated_at desc`,
           )
-          .all(`${query.replaceAll('"', '""')}*`, status ?? '', status ?? '', ...access.params) as unknown as CaseRow[]
+          .all(ftsQuery, status ?? '', status ?? '', actor.authUserId, actor.authUserId) as unknown as CaseRow[]
 
-        return rows.map(mapCase)
+        return mapCases(rows)
+      }
+
+      if (unrestricted) {
+        const rows = db
+          .prepare(
+            `select *
+             from seal_cases
+             where (? = '' or status = ?)
+             order by updated_at desc`,
+          )
+          .all(status ?? '', status ?? '') as unknown as CaseRow[]
+
+        return mapCases(rows)
       }
 
       const rows = db
@@ -1171,12 +1197,22 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
           `select *
            from seal_cases
            where (? = '' or status = ?)
-           ${access.sql}
+             and (
+               status = 'archived'
+               or operator_auth_user_id = ?
+               or exists (
+                 select 1
+                 from seal_case_grants
+                 where seal_case_grants.case_id = seal_cases.id
+                   and seal_case_grants.grantee_auth_user_id = ?
+                   and (seal_case_grants.can_read = 1 or seal_case_grants.can_write = 1)
+               )
+             )
            order by updated_at desc`,
         )
-        .all(status ?? '', status ?? '', ...access.params) as unknown as CaseRow[]
+        .all(status ?? '', status ?? '', actor.authUserId, actor.authUserId) as unknown as CaseRow[]
 
-      return rows.map(mapCase)
+      return mapCases(rows)
     },
     getCase,
     requireCaseForActor,
