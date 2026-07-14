@@ -2652,18 +2652,13 @@ button {
 .delivery-sheet__col--compact { width: 14%; }
 .delivery-sheet__col--receiver-title { width: 10%; }
 .delivery-sheet__col--mid { width: 18%; }
-.delivery-sheet__col--seq { width: 3.5%; }
-.delivery-sheet__col--product { width: 15%; }
-.delivery-sheet__col--spec { width: 8%; }
-.delivery-sheet__col--unit { width: 4.5%; }
-.delivery-sheet__col--tonnage { width: 7%; }
-.delivery-sheet__col--quantity { width: 7%; }
-.delivery-sheet__col--driver { width: 6%; }
-.delivery-sheet__col--vehicle-type { width: 6.5%; }
-.delivery-sheet__col--vehicle-number { width: 7.5%; }
-.delivery-sheet__col--driver-phone { width: 9%; }
-.delivery-sheet__col--seal { width: 8%; }
-.delivery-sheet__col--notes { width: 18%; }
+.delivery-sheet__col--seq { width: 5%; }
+.delivery-sheet__col--product { width: 28%; }
+.delivery-sheet__col--spec { width: 16%; }
+.delivery-sheet__col--unit { width: 8%; }
+.delivery-sheet__col--tonnage { width: 14%; }
+.delivery-sheet__col--quantity { width: 14%; }
+.delivery-sheet__col--seal { width: 15%; }
 
 .delivery-sheet__detail td[colspan='5'] {
   font-size: 0.72rem;
