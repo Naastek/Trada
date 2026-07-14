@@ -1557,7 +1557,7 @@ describe('App', () => {
     expect(screen.getByRole('button', { name: '提货单第1行产品：点击选择' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '提货单第2行车牌号：点击填写' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '提货单第5行车牌号：点击填写' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '送货单第2行备注：点击填写' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '送货单第2行备注：点击填写' })).not.toBeInTheDocument()
     const lineEditor = container.querySelector('.draft-lines-panel') as HTMLElement
     const lineEditorScope = within(lineEditor)
     expect(lineEditorScope.getByRole('heading', { name: '产品和运输信息' })).toBeInTheDocument()
@@ -1579,12 +1579,12 @@ describe('App', () => {
     expect(container.querySelectorAll('.delivery-sheet__detail tbody tr:not(.delivery-sheet__total-row)')).toHaveLength(5)
     expect(deliveryDetailHeader).toContain('送货吨数')
     expect(deliveryDetailHeader).toContain('送货件数')
-    expect(deliveryDetailHeader).toContain('司机')
-    expect(deliveryDetailHeader).toContain('车型')
-    expect(deliveryDetailHeader).toContain('车号')
-    expect(deliveryDetailHeader).toContain('司机电话')
     expect(deliveryDetailHeader).toContain('铅封号')
-    expect(deliveryDetailHeader).toContain('备注')
+    expect(deliveryDetailHeader).not.toContain('司机')
+    expect(deliveryDetailHeader).not.toContain('车型')
+    expect(deliveryDetailHeader).not.toContain('车号')
+    expect(deliveryDetailHeader).not.toContain('司机电话')
+    expect(deliveryDetailHeader).not.toContain('备注')
     expect(deliveryDetailHeader).not.toContain('身份证')
     expect(screen.getByText('发运信息')).toBeInTheDocument()
     expect(container.querySelector('.delivery-sheet__meta--transport')).not.toBeInTheDocument()
@@ -2910,6 +2910,7 @@ describe('App', () => {
 装运数量：1500件
 司机姓名：温永杰
 电话：13514729809
+铅封号：(1个)
 备注：随货coa`,
       },
     })
@@ -2921,6 +2922,7 @@ describe('App', () => {
 装运数量：700件
 司机姓名：崔斯睿
 电话：15503919013
+铅封号：(2个)
 备注：随货coa`,
       },
     })
@@ -2932,11 +2934,16 @@ describe('App', () => {
 
     const deliverySheets = Array.from(container.querySelectorAll('.paper-sheet.delivery-sheet'))
 
-    expect(deliverySheets[0]).toHaveTextContent('陕B3217挂')
     expect(deliverySheets[0]).toHaveTextContent('1500')
-    expect(deliverySheets[0]).not.toHaveTextContent('豫K02272')
-    expect(deliverySheets[1]).toHaveTextContent('豫K02272')
+    expect(deliverySheets[0]).toHaveTextContent('铅封号')
+    expect(deliverySheets[0]).toHaveTextContent('一个')
+    expect(deliverySheets[0]).not.toHaveTextContent('两个')
+    expect(deliverySheets[0]).not.toHaveTextContent(/陕B3217挂|13米高栏|温永杰|13514729809|随货coa/)
     expect(deliverySheets[1]).toHaveTextContent('700')
+    expect(deliverySheets[1]).toHaveTextContent('铅封号')
+    expect(deliverySheets[1]).toHaveTextContent('两个')
+    expect(deliverySheets[1]).not.toHaveTextContent('一个')
+    expect(deliverySheets[1]).not.toHaveTextContent(/豫K02272|6.8米高栏|崔斯睿|15503919013|随货coa/)
   })
 
   it('adjusts arrival date from the pickup date offset controls and reverse-syncs manual edits', async () => {
