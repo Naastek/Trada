@@ -152,7 +152,9 @@ describe('Fapiao app', () => {
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: '规则维护' }))
     await screen.findByRole('button', { name: '交通费' })
-    const input = screen.getByLabelText('导入自定义规则') as HTMLInputElement
+    expect(screen.queryByText('导入自定义规则')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '导入/导出' }))
+    const input = screen.getByLabelText('规则文件') as HTMLInputElement
     const file = new File(['{"categories":[]}'], 'rules.json', { type: 'application/json' })
 
     fireEvent.change(input, { target: { files: [file] } })
@@ -161,10 +163,13 @@ describe('Fapiao app', () => {
     await screen.findByRole('heading', { name: '导入自定义规则' })
     fireEvent.click(screen.getAllByRole('button', { name: '确认导入' }).at(-1)!)
 
-    await waitFor(() => expect(screen.getByText('尚未选择 JSON 文件')).toBeInTheDocument())
-    expect(input.value).toBe('')
+    await waitFor(() => expect(screen.queryByRole('heading', { name: '导入/导出规则' })).not.toBeInTheDocument())
 
-    fireEvent.change(input, { target: { files: [file] } })
+    fireEvent.click(screen.getByRole('button', { name: '导入/导出' }))
+    const nextInput = screen.getByLabelText('规则文件') as HTMLInputElement
+    expect(screen.getByText('尚未选择文件')).toBeInTheDocument()
+    expect(nextInput.value).toBe('')
+    fireEvent.change(nextInput, { target: { files: [file] } })
     expect(screen.getByText('rules.json')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '确认导入' })).toBeEnabled()
   })

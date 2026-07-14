@@ -55,6 +55,13 @@ tbody tr:hover { background: var(--color-surface-subtle); }
 .badge { display: inline-flex; padding: 2px 6px; border-radius: 999px; background: var(--color-brand-soft); color: var(--color-brand); font-size: 11px; font-weight: 700; }
 .badge--custom { background: #efe7cf; color: #755719; }
 .rule-editor-modal { width: min(680px, calc(100vw - 32px)); }
+.rule-transfer-modal { width: min(620px, calc(100vw - 32px)); }
+.rule-transfer-sections { display: grid; gap: 12px; }
+.rule-transfer-sections > section { display: grid; gap: 12px; padding: 14px; border: 1px solid var(--color-border-panel); border-radius: 8px; background: var(--color-surface-subtle); }
+.rule-transfer-sections > section > div:first-child { display: grid; gap: 3px; }
+.rule-transfer-sections strong { font-size: 13px; }
+.rule-transfer-sections span { color: var(--color-text-secondary); font-size: 12px; line-height: 1.5; }
+.rule-transfer-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .result-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; }
 .result-grid div { padding: 10px; border-right: 1px solid var(--color-divider); border-bottom: 1px solid var(--color-divider); }
 .result-grid div:nth-child(3n) { border-right: 0; }

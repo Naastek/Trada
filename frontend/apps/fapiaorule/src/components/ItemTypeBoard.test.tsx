@@ -64,7 +64,7 @@ describe('ItemTypeBoard', () => {
     fireEvent.click(within(screen.getByRole('region', { name: '差旅费 默认分类' })).getByRole('button', { name: '新建' }))
     fireEvent.change(screen.getByLabelText('项目名称'), { target: { value: '市内出行' } })
     fireEvent.change(screen.getByLabelText('关键词'), { target: { value: '网约车\n出租车' } })
-    fireEvent.click(screen.getByLabelText('需要结合上下文判断'))
+    fireEvent.click(screen.getByLabelText('根据业务用途调整分类'))
     fireEvent.click(screen.getByRole('checkbox', { name: '差旅费' }))
     fireEvent.change(screen.getByLabelText('备注'), { target: { value: '市内交通' } })
     fireEvent.click(screen.getByRole('button', { name: '保存开票项目' }))
@@ -93,11 +93,11 @@ describe('ItemTypeBoard', () => {
     render(<ItemTypeBoard categories={categories} itemTypes={itemTypes} onItemTypesChange={vi.fn()} onRefresh={vi.fn(async () => {})} />)
 
     fireEvent.click(within(screen.getByRole('region', { name: '差旅费 默认分类' })).getByRole('button', { name: '编辑' }))
-    fireEvent.click(screen.getByLabelText('需要结合上下文判断'))
+    fireEvent.click(screen.getByLabelText('根据业务用途调整分类'))
     expect(screen.getByRole('checkbox', { name: '差旅费' })).not.toBeChecked()
     expect(screen.getByRole('checkbox', { name: '接待费' })).not.toBeChecked()
     fireEvent.click(screen.getByRole('button', { name: '保存开票项目' }))
-    expect(await screen.findByText('请至少选择一个上下文适用分类。')).toBeInTheDocument()
+    expect(await screen.findByText('请至少选择一个业务用途对应分类。')).toBeInTheDocument()
     expect(fetchMock).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByRole('checkbox', { name: '接待费' }))
@@ -111,9 +111,9 @@ describe('ItemTypeBoard', () => {
     render(<ItemTypeBoard categories={categories} itemTypes={[bundledItemType]} onItemTypesChange={vi.fn()} onRefresh={vi.fn(async () => {})} />)
 
     fireEvent.click(within(screen.getByRole('region', { name: '差旅费 默认分类' })).getByRole('button', { name: '编辑' }))
-    fireEvent.click(screen.getByLabelText('需要结合上下文判断'))
+    fireEvent.click(screen.getByLabelText('根据业务用途调整分类'))
 
-    expect(screen.getByRole('group', { name: '上下文适用分类' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: '业务用途对应分类' })).toBeInTheDocument()
     expect(screen.getByRole('checkbox', { name: '差旅费' })).not.toBeChecked()
   })
 

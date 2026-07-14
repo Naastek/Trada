@@ -45,6 +45,7 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [logoutError, setLogoutError] = useState('')
   const [loggingOut, setLoggingOut] = useState(false)
+  const [ruleTransferOpen, setRuleTransferOpen] = useState(false)
   const [importFile, setImportFile] = useState<File | null>(null)
   const [filename, setFilename] = useState('')
   const [testText, setTestText] = useState('')
@@ -117,7 +118,7 @@ export default function App() {
   async function startImport() {
     if (!importFile || !(await confirm({ title: '导入自定义规则', message: '导入将替换当前全部自定义规则；制度基础规则不会被修改。', impact: ['请确认文件来源和内容无误。'], confirmLabel: '确认导入' }))) return
     setSaving(true); setError('')
-    try { await importRules(importFile); setImportFile(null); await loadState() } catch (cause) { setError(errorMessage(cause, '导入规则失败')) } finally { setSaving(false) }
+    try { await importRules(importFile); setImportFile(null); setRuleTransferOpen(false); await loadState() } catch (cause) { setError(errorMessage(cause, '导入规则失败')) } finally { setSaving(false) }
   }
   async function exportRules(kind: 'custom' | 'effective') {
     try { const blob = await downloadRules(kind); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = kind === 'custom' ? '自定义规则.json' : '当前有效规则.json'; link.click(); URL.revokeObjectURL(url) } catch (cause) { setError(errorMessage(cause, '导出规则失败')) }
@@ -141,17 +142,30 @@ export default function App() {
       <SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.fapiaorule}`} />
     </>}
   >
-    <Page title={viewTitle(view)} action={view === 'rules' ? <div className="rule-toolbar"><Button icon={<Download size={15} />} onClick={() => void exportRules('custom')}>导出自定义规则</Button><Button icon={<Download size={15} />} onClick={() => void exportRules('effective')}>导出当前有效规则</Button><FileInput accept="application/json,.json" buttonLabel="选择规则文件" file={importFile} label="导入自定义规则" placeholder="尚未选择 JSON 文件" onFileSelect={setImportFile} /><Button disabled={!importFile || saving} onClick={() => void startImport()}>确认导入</Button><Button icon={<Plus size={15} />} variant="primary" onClick={() => openEditor()}>新建自定义分类</Button></div> : undefined}>
+    <Page title={viewTitle(view)} action={view === 'rules' ? <div className="rule-toolbar"><Button icon={<FileJson size={15} />} onClick={() => setRuleTransferOpen(true)}>导入/导出</Button><Button icon={<Plus size={15} />} variant="primary" onClick={() => openEditor()}>新建自定义分类</Button></div> : undefined}>
       {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
       {view === 'workbench' ? <Workbench activeBatchId={activeBatchId} categories={categories.map((category) => category.name)} currentUserName={currentUserName} onActiveBatchChange={selectActiveBatch} onRefresh={loadState} /> : null}
       {view === 'rules' ? <RuleWorkspace categories={categories} itemTypes={state.item_types} onCreateCategory={() => openEditor()} onDeleteCategory={(category) => void removeCategory(category)} onEditCategory={openEditor} onRefresh={loadState} onResetCategory={(category) => void resetCategoryOverride(category)} /> : null}
       {view === 'test' ? <div className="stack"><Panel title="规则测试"><FormGrid variant="default"><Field label="文件名（可选）" value={filename} onChange={setFilename} placeholder="例如：出租车发票.pdf" /><TextAreaField label="发票文本" value={testText} onChange={setTestText} rows={7} placeholder="粘贴 OCR 或发票文本" /></FormGrid><FormActions><Button icon={<FileSearch size={15} />} variant="primary" onClick={() => void runTest()}>开始测试</Button></FormActions>{testError ? <ErrorState message={testError} /> : null}</Panel>{testResult ? <Panel title="分类结果"><dl className="result-grid"><div><dt>分类结果</dt><dd>{testResult.category}</dd></div><div><dt>状态</dt><dd>{testResult.status}</dd></div><div><dt>置信度</dt><dd>{testResult.confidence}</dd></div><div><dt>命中关键词</dt><dd>{testResult.matched_keywords.join('、') || '-'}</dd></div><div><dt>候选分类</dt><dd>{testResult.candidates.join('、') || '-'}</dd></div><div><dt>原因</dt><dd>{testResult.reason}</dd></div></dl></Panel> : null}<Panel title="高级规则详情"><ReferenceTables state={state} /></Panel></div> : null}
       {view === 'audit' ? <Panel title="变更记录" hint="最多显示最近 200 条">{auditLoading ? <LoadingState message="变更记录正在加载..." /> : auditError ? <ErrorState message={auditError} action={<Button onClick={() => void loadAudit()}>重试</Button>} /> : <><div className="table-wrap"><table><thead><tr><th>时间</th><th>操作人</th><th>动作</th><th>分类</th><th>摘要</th></tr></thead><tbody>{audit.map((entry) => <tr key={entry.id}><td>{formatTime(entry.when)}</td><td>{entry.who.displayName || entry.who.authUserId}</td><td>{entry.action}</td><td>{entry.categoryName ?? '-'}</td><td>{entry.summary}</td></tr>)}</tbody></table></div>{audit.length === 0 ? <EmptyState message="暂无变更记录。" /> : null}</>}</Panel> : null}
     </Page>
+    <Modal className="rule-transfer-modal" open={ruleTransferOpen} title="导入/导出规则" onClose={() => { setRuleTransferOpen(false); setImportFile(null) }}>
+      <div className="rule-transfer-sections">
+        <section>
+          <div><strong>导出规则</strong><span>下载 JSON 文件，用于备份或迁移规则。</span></div>
+          <div className="rule-transfer-actions"><Button icon={<Download size={15} />} onClick={() => void exportRules('custom')}>仅导出自定义规则</Button><Button icon={<Download size={15} />} onClick={() => void exportRules('effective')}>导出全部有效规则</Button></div>
+        </section>
+        <section>
+          <div><strong>从文件导入</strong><span>导入会替换现有自定义规则，不会修改制度基础规则。</span></div>
+          <FileInput accept="application/json,.json" buttonLabel="选择 JSON 文件" file={importFile} label="规则文件" placeholder="尚未选择文件" onFileSelect={setImportFile} />
+        </section>
+      </div>
+      <ModalActions align="end"><Button disabled={!importFile || saving} variant="primary" onClick={() => void startImport()}>确认导入</Button><Button onClick={() => { setRuleTransferOpen(false); setImportFile(null) }}>取消</Button></ModalActions>
+    </Modal>
     <Modal className="rule-editor-modal" open={Boolean(editor)} title={editor?.category ? `编辑规则：${editor.category.name}` : '新建自定义分类'} onClose={() => setEditor(null)}>
       {editor ? <>{editorError ? <ErrorState message={editorError} /> : null}<FormGrid variant="default"><Field id="rule-name" label="分类名称" readOnly={Boolean(editor.category && !editor.category.is_custom)} value={editor.name} onChange={(value) => setEditor({ ...editor, name: value })} /><NativeSelectField label="报销单据 form" options={FORM_OPTIONS} value={editor.form} onChange={(value) => setEditor({ ...editor, form: value })} /><Field label="备注" value={editor.note} onChange={(value) => setEditor({ ...editor, note: value })} /></FormGrid><ModalActions align="end"><Button disabled={saving} icon={<Save size={15} />} variant="primary" onClick={() => void saveEditor()}>保存规则</Button><Button onClick={() => setEditor(null)}>取消</Button></ModalActions></> : null}
     </Modal>
   </AppShell>
 }
 
-function ReferenceTables({ state }: { state: StatePayload }) { return <details className="advanced-rule-details"><summary>查看项目类型和上下文规则</summary><div className="reference-tables"><table><caption>item_types</caption><thead><tr><th>项目类型</th><th>默认分类</th><th>关键词</th><th>上下文判断</th></tr></thead><tbody>{state.item_types.map((itemType) => <tr key={itemType.key}><td>{itemType.key}</td><td>{itemType.default_category}</td><td>{itemType.keywords.join('、') || '-'}</td><td>{itemType.context_sensitive ? '需要' : '不需要'}</td></tr>)}</tbody></table><table><caption>context_resolvers</caption><thead><tr><th>关键词</th><th>分类</th></tr></thead><tbody>{state.context_resolvers.map((rule) => <tr key={rule.category}><td>{rule.keywords.join('、')}</td><td>{rule.category}</td></tr>)}</tbody></table></div></details> }
+function ReferenceTables({ state }: { state: StatePayload }) { return <details className="advanced-rule-details"><summary>查看系统识别规则</summary><div className="reference-tables"><table><caption>开票项目识别规则</caption><thead><tr><th>项目类型</th><th>默认分类</th><th>识别关键词</th><th>业务用途调整</th></tr></thead><tbody>{state.item_types.map((itemType) => <tr key={itemType.key}><td>{itemType.key}</td><td>{itemType.default_category}</td><td>{itemType.keywords.join('、') || '-'}</td><td>{itemType.context_sensitive ? '会根据出差、接待等用途调整' : '不调整'}</td></tr>)}</tbody></table><table><caption>业务用途关键词</caption><thead><tr><th>用途关键词</th><th>调整到分类</th></tr></thead><tbody>{state.context_resolvers.map((rule) => <tr key={rule.category}><td>{rule.keywords.join('、')}</td><td>{rule.category}</td></tr>)}</tbody></table></div></details> }
