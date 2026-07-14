@@ -115,6 +115,27 @@ describe('Fapiao API', () => {
     await api.delete('/api/rules/categories/自定义费用').expect(200)
   })
 
+  it('automatically classifies into a user-created category folder', async () => {
+    const api = request(app())
+    await api.put('/api/rules/categories').send({ name: '招待费', form: '费用报销' }).expect(200)
+
+    const tested = await api.post('/api/rules/test').send({ text: '客户接待 住宿', filename: 'hotel.pdf' }).expect(200)
+    expect(tested.body.result).toMatchObject({ category: '招待费', reason: '匹配用户创建的分类文件夹：招待费' })
+
+    await api.put('/api/rules/categories').send({ name: 'hospitality', form: '费用报销' }).expect(200)
+    const batchId = (await api.post('/api/batches').send({ title: '自动文件夹分类' }).expect(201)).body.batch.id as string
+    const uploaded = await api.post(`/api/batches/${batchId}/items`).attach('files', await pdf('ordinary invoice'), 'hospitality.pdf').expect(201)
+    expect(uploaded.body.items[0]).toMatchObject({ classification_category: 'hospitality', classification_status: 'auto' })
+  })
+
+  it('keeps a renamed built-in category in the existing rule flow instead of treating it as a user folder', async () => {
+    const api = request(app())
+    await api.put('/api/rules/categories').send({ original_name: '接待费', name: '业务接待', form: '费用报销' }).expect(200)
+
+    const tested = await api.post('/api/rules/test').send({ text: '客户接待 住宿', filename: 'hotel.pdf' }).expect(200)
+    expect(tested.body.result).toMatchObject({ category: '业务接待', reason: '业务用途关键词已确定分类：客户、接待' })
+  })
+
   it('imports legacy category keywords as custom item types', async () => {
     const api = request(app())
     await api.post('/api/rules/import').send({
@@ -123,6 +144,11 @@ describe('Fapiao API', () => {
     expect((await api.get('/api/rules/state').expect(200)).body.item_types).toContainEqual(expect.objectContaining({
       key: '旧版分类', default_category: '旧版分类', keywords: ['旧版关键词'],
     }))
+  })
+
+  it('rejects imports with an excessive number of custom category folders', async () => {
+    const categories = Array.from({ length: 501 }, (_, index) => ({ name: `自定义分类-${index}`, form: '费用报销' }))
+    await request(app()).post('/api/rules/import').send({ categories }).expect(400, { message: '自定义分类最多 500 个。' })
   })
 
   it('round-trips exported bundled keyword-suppression overrides', async () => {

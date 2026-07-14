@@ -118,7 +118,7 @@ describe('Fapiao app', () => {
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: '规则维护' }))
     await screen.findByRole('button', { name: '交通费' })
-    fireEvent.click(screen.getByRole('button', { name: '新建自定义分类' }))
+    fireEvent.click(screen.getByRole('button', { name: '新建分类文件夹' }))
     fireEvent.change(screen.getByLabelText('分类名称'), { target: { value: '测试分类' } })
     fireEvent.click(screen.getByRole('button', { name: '保存规则' }))
     expect(await screen.findByText('请填写分类名称。')).toBeInTheDocument()

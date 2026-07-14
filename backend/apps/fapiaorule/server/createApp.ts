@@ -198,6 +198,10 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     const overriddenKeys = new Set(customItemTypes.map((entry) => entry.original_key || entry.key).filter((key) => baseKeys.has(key)))
     return { policy: categories.policy, categories: categories.categories.map((category) => ({ ...category, is_custom: !baseNames.has(category.name) && !overriddenNames.has(category.name), overridden: overriddenNames.has(category.name) })), item_types: itemTypes.map((itemType) => ({ ...itemType, is_custom: !baseKeys.has(itemType.key), overridden: overriddenKeys.has(itemType.key) })), context_resolvers: categories.context_resolvers }
   }
+  const userCategoryFolders = () => {
+    const baseNames = new Set(builtInRuleSet().categories.map((category) => category.name))
+    return repository.customCategories().filter((category) => !baseNames.has(category.original_name ?? category.name)).map((category) => category.name)
+  }
 
   app.get('/api/rules/state', (request, response) => {
     requireActor(request as AuthenticatedRequest)
@@ -232,7 +236,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     const payload = isPlainObject(request.body) ? request.body : {}
     if (typeof payload.text !== 'string') throw new HttpError(400, 'text 必须是文本')
     const filename = typeof payload.filename === 'string' ? payload.filename : ''
-    response.json({ result: classify(payload.text, filename, filename, repository.effectiveRules()) })
+    response.json({ result: classify(payload.text, filename, filename, repository.effectiveRules(), userCategoryFolders()) })
   })
   app.get('/api/audit', (request, response) => {
     requireActor(request as AuthenticatedRequest)
@@ -271,6 +275,8 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       const batchDir = join(storageDir, batchId)
       await mkdir(batchDir, { recursive: true })
       const prepared: UploadBatchItem[] = []
+      const effectiveRules = repository.effectiveRules()
+      const categoryFolders = userCategoryFolders()
       for (const file of files) {
         const id = randomUUID()
         const originalFilename = sanitizeFilename(file.originalname)
@@ -279,7 +285,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         await rename(file.path, storedPath)
         writtenPaths.push(storedPath)
         const text = await extractPdfText(storedPath)
-        const result = classify(text, originalFilename, originalFilename, repository.effectiveRules())
+        const result = classify(text, originalFilename, originalFilename, effectiveRules, categoryFolders)
         const isException = result.category === REVIEW_DIR || result.category === UNREADABLE_DIR
         const matchedItemTypeKeys = repository.effectiveItemTypes().filter((itemType) => itemType.keywords.some((keyword) => result.matched_keywords.includes(keyword))).map((itemType) => itemType.key)
         prepared.push({

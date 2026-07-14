@@ -108,7 +108,7 @@ export default function App() {
     finally { setSaving(false) }
   }
   async function removeCategory(category: RuleCategory) {
-    if (!(await confirm({ title: '删除自定义分类', message: `确定删除“${category.name}”吗？此操作不可恢复。`, confirmLabel: '删除' }))) return
+    if (!(await confirm({ title: '删除分类文件夹', message: `确定删除“${category.name}”吗？此操作不可恢复。`, confirmLabel: '删除' }))) return
     try { await deleteCategory(category.name); await loadState() } catch (cause) { setError(errorMessage(cause, '删除规则失败')) }
   }
   async function resetCategoryOverride(category: RuleCategory) {
@@ -142,7 +142,7 @@ export default function App() {
       <SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.fapiaorule}`} />
     </>}
   >
-    <Page title={viewTitle(view)} action={view === 'rules' ? <div className="rule-toolbar"><Button icon={<FileJson size={15} />} onClick={() => setRuleTransferOpen(true)}>导入/导出</Button><Button icon={<Plus size={15} />} variant="primary" onClick={() => openEditor()}>新建自定义分类</Button></div> : undefined}>
+    <Page title={viewTitle(view)} action={view === 'rules' ? <div className="rule-toolbar"><Button icon={<FileJson size={15} />} onClick={() => setRuleTransferOpen(true)}>导入/导出</Button><Button icon={<Plus size={15} />} variant="primary" onClick={() => openEditor()}>新建分类文件夹</Button></div> : undefined}>
       {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
       {view === 'workbench' ? <Workbench activeBatchId={activeBatchId} categories={categories.map((category) => category.name)} currentUserName={currentUserName} onActiveBatchChange={selectActiveBatch} onRefresh={loadState} /> : null}
       {view === 'rules' ? <RuleWorkspace categories={categories} itemTypes={state.item_types} onCreateCategory={() => openEditor()} onDeleteCategory={(category) => void removeCategory(category)} onEditCategory={openEditor} onRefresh={loadState} onResetCategory={(category) => void resetCategoryOverride(category)} /> : null}
@@ -162,7 +162,7 @@ export default function App() {
       </div>
       <ModalActions align="end"><Button disabled={!importFile || saving} variant="primary" onClick={() => void startImport()}>确认导入</Button><Button onClick={() => { setRuleTransferOpen(false); setImportFile(null) }}>取消</Button></ModalActions>
     </Modal>
-    <Modal className="rule-editor-modal" open={Boolean(editor)} title={editor?.category ? `编辑规则：${editor.category.name}` : '新建自定义分类'} onClose={() => setEditor(null)}>
+    <Modal className="rule-editor-modal" open={Boolean(editor)} title={editor?.category ? `编辑规则：${editor.category.name}` : '新建分类文件夹'} onClose={() => setEditor(null)}>
       {editor ? <>{editorError ? <ErrorState message={editorError} /> : null}<FormGrid variant="default"><Field id="rule-name" label="分类名称" readOnly={Boolean(editor.category && !editor.category.is_custom)} value={editor.name} onChange={(value) => setEditor({ ...editor, name: value })} /><NativeSelectField label="报销单据 form" options={FORM_OPTIONS} value={editor.form} onChange={(value) => setEditor({ ...editor, form: value })} /><Field label="备注" value={editor.note} onChange={(value) => setEditor({ ...editor, note: value })} /></FormGrid><ModalActions align="end"><Button disabled={saving} icon={<Save size={15} />} variant="primary" onClick={() => void saveEditor()}>保存规则</Button><Button onClick={() => setEditor(null)}>取消</Button></ModalActions></> : null}
     </Modal>
   </AppShell>

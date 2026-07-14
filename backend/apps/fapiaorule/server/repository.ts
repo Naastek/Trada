@@ -33,6 +33,7 @@ const baseItemTypes = builtInItemTypeSet()
 const baseItemTypeByKey = new Map(baseItemTypes.map((itemType) => [itemType.key, itemType]))
 export const MAX_BATCH_ITEM_COUNT = 100
 export const MAX_BATCH_STORED_BYTES = 80 * 1024 * 1024
+export const MAX_CUSTOM_CATEGORY_COUNT = 500
 export const MAX_USER_STORED_BYTES = MAX_BATCH_STORED_BYTES * 5
 
 function now() { return new Date().toISOString() }
@@ -266,6 +267,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
       db.exec('begin immediate')
       try {
         const currentRow = db.prepare('select * from custom_rule_categories where name = ? or original_name = ? order by case when name = ? then 0 else 1 end limit 1').get(matchKey, matchKey, matchKey) as unknown as CustomCategoryRow | undefined
+        if (!currentRow && current.length >= MAX_CUSTOM_CATEGORY_COUNT) throw new HttpError(400, `自定义分类最多 ${MAX_CUSTOM_CATEGORY_COUNT} 个。`)
         const oldName = currentRow?.name ?? matchKey
         const savedEntry = { ...entry }
         if (currentRow?.original_name) savedEntry.original_name = currentRow.original_name
@@ -316,6 +318,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
     },
     replaceCustomRules(input, actor) {
       if (!plainObject(input) || !Array.isArray(input.categories) || (input.item_types !== undefined && !Array.isArray(input.item_types))) throw new HttpError(400, '自定义规则.json 必须包含 categories 数组，item_types 必须是数组')
+      if (input.categories.length > MAX_CUSTOM_CATEGORY_COUNT) throw new HttpError(400, `自定义分类最多 ${MAX_CUSTOM_CATEGORY_COUNT} 个。`)
       const entries: CustomCategory[] = []
       for (const item of input.categories) entries.push(validateCategory(item, entries, true))
       const names = entries.map((entry) => entry.name)

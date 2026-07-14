@@ -21,6 +21,28 @@ export function builtInItemTypeSet(): ItemType[] { return clone(builtInItemTypes
 export function builtInRuleSet(): RuleSet { return { ...(clone(builtInRules) as Omit<RuleSet, 'item_types'>), item_types: builtInItemTypeSet() } }
 export function normalizeText(text: string): string { return text.replace(/\s+/g, ' ').trim() }
 
+function normalizeFolderSignal(value: string) {
+  return value
+    .normalize('NFKC')
+    .toLocaleLowerCase()
+    .replace(/[（(][^）)]*[）)]/gu, '')
+    .replace(/招待/gu, '接待')
+    .replace(/(?:费用|费|支出|报销|分类)+$/gu, '')
+    .replace(/[^\p{L}\p{N}]+/gu, '')
+}
+
+function folderNameMatches(folderName: string, joined: string, normalizedJoined: string) {
+  const signal = normalizeFolderSignal(folderName)
+  if (!signal || signal.length < 3) return false
+  if (/\p{Script=Han}/u.test(signal)) return normalizedJoined.includes(signal)
+  const escaped = folderName.normalize('NFKC').toLocaleLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(`(?:^|[^\\p{L}\\p{N}])${escaped}(?:$|[^\\p{L}\\p{N}])`, 'u').test(joined.normalize('NFKC').toLocaleLowerCase())
+}
+
+function sortedFolderNames(names: string[]) {
+  return [...new Set(names.map((name) => name.trim()).filter(Boolean))].sort()
+}
+
 /** Matches LocalApp.effective_rules: only category rows are overrideable. */
 export function effectiveRules(customCategories: CustomCategory[]): RuleSet {
   const rules = builtInRuleSet()
@@ -108,13 +130,26 @@ function matchedKeywords(text: string, keywords: string[]) {
   }
 }
 
-export function classify(text: string, filename: string, source: string, rules: RuleSet): ClassificationResult {
+export function classify(text: string, filename: string, source: string, rules: RuleSet, userCategoryFolders: string[] = []): ClassificationResult {
   const classificationText = text.slice(0, MAX_CLASSIFICATION_TEXT_CHARS)
   const classificationFilename = filename.slice(0, MAX_CLASSIFICATION_TEXT_CHARS)
   const joined = normalizeText(`${classificationFilename} ${classificationText}`)
   const result = (category: string, status: string, confidence: string, matched_keywords: string[], candidates: string[], reason: string): ClassificationResult => ({ source, filename, category, status, confidence, matched_keywords, candidates, reason, text_chars: text.length })
   if (joined.includes('行程单')) return result(REVIEW_DIR, '待确认', '低', ['行程单'], ['差旅费（境内）'], '新制度未规定行程单一律不上传；请确认它是有效航空运输凭证还是仅作佐证')
   if (!text) return result(UNREADABLE_DIR, '待确认', '无', [], [], '未提取到票面文本（扫描件/OFD 需 OCR 或转换）；文件名线索不足以自动分类')
+  const folderNames = sortedFolderNames(userCategoryFolders).filter((name) => !RESERVED_CATEGORY_NAMES.has(name))
+  const normalizedJoined = normalizeFolderSignal(joined)
+  const matchingFolders = folderNames.filter((name) => folderNameMatches(name, joined, normalizedJoined))
+  const applyFolderRouting = (base: ClassificationResult) => {
+    const equivalentFolders = base.status === '已分类' ? folderNames.filter((name) => normalizeFolderSignal(name) === normalizeFolderSignal(base.category)) : []
+    const folderCandidates = sortedFolderNames([...matchingFolders, ...equivalentFolders])
+    if (!folderCandidates.length) return base
+    if (folderCandidates.length > 1) return result(REVIEW_DIR, '待确认', '低', sortedFolderNames([...base.matched_keywords, ...matchingFolders]), folderCandidates, '多个用户分类文件夹同时匹配，需要人工确认')
+    const folder = folderCandidates[0]!
+    if (base.status === '已分类' && equivalentFolders.includes(folder)) return result(folder, '已分类', base.confidence, base.matched_keywords, [folder], `匹配用户创建的分类文件夹：${folder}`)
+    if (base.status !== '已分类' && base.candidates.length === 0) return result(folder, '已分类', '中', [folder], [folder], `匹配用户创建的分类文件夹：${folder}`)
+    return result(REVIEW_DIR, '待确认', '低', sortedFolderNames([...base.matched_keywords, folder]), sortedFolderNames([...base.candidates, base.category, folder].filter((name) => !RESERVED_CATEGORY_NAMES.has(name))), '用户分类文件夹与制度规则结果不一致，需要人工确认')
+  }
   const resolverHits = rules.context_resolvers.map((resolver) => ({ category: resolver.category, keywords: resolver.keywords.filter((word) => classificationText.includes(word)) })).filter((resolver) => resolver.keywords.length)
   const keywordMatches = matchedKeywords(joined, rules.item_types.flatMap((itemType) => itemType.keywords))
   const matches = rules.item_types.map((itemType) => {
@@ -124,16 +159,16 @@ export function classify(text: string, filename: string, source: string, rules: 
     const override = categories.length === 1 && categories[0] !== itemType.default_category ? categories[0] : ''
     return { itemType, keywords: itemKeywords, category: override || itemType.default_category, override, contextCategories: categories, resolverKeywords: [...new Set(resolved.flatMap((resolver) => resolver.keywords))].sort() }
   }).filter((entry) => entry.keywords.length)
-  if (!matches.length) return result(REVIEW_DIR, '待确认', '无', [], [], '未命中任何开票项目关键词')
+  if (!matches.length) return applyFolderRouting(result(REVIEW_DIR, '待确认', '无', [], [], '未命中任何开票项目关键词'))
   const contextConflicts = matches.filter((entry) => entry.contextCategories.length > 1)
-  if (contextConflicts.length) return result(
+  if (contextConflicts.length) return applyFolderRouting(result(
     REVIEW_DIR,
     '待确认',
     '低',
     [...new Set(contextConflicts.flatMap((entry) => [...entry.keywords, ...entry.resolverKeywords]))].sort(),
     [...new Set(contextConflicts.flatMap((entry) => entry.contextCategories))].sort(),
     '业务用途关键词命中多个允许分类，需要人工确认',
-  )
+  ))
   const scores = [...new Set(matches.map((entry) => entry.category))].map((category) => {
     const entries = matches.filter((entry) => entry.category === category)
     const keywords = [...new Set(entries.flatMap((entry) => entry.keywords))].sort()
@@ -141,16 +176,16 @@ export function classify(text: string, filename: string, source: string, rules: 
   }).sort((left, right) => right.score - left.score || (left.category < right.category ? -1 : left.category > right.category ? 1 : 0))
   const tied = scores.filter((entry) => entry.score === scores[0].score)
   const hasStandaloneNestedTie = tied.some((entry) => entry.keywords.some((keyword) => keywordMatches.independentlyMatchedKeywords.has(keyword) && tied.some((other) => other !== entry && other.keywords.some((otherKeyword) => otherKeyword.length > keyword.length && otherKeyword.includes(keyword)))))
-  if (tied.length > 1 && hasStandaloneNestedTie) return result(REVIEW_DIR, '待确认', '低', [...new Set(tied.flatMap((entry) => entry.keywords))].sort(), tied.map((entry) => entry.category).sort(), '多个费用类别得分相同，需要结合业务用途确认')
+  if (tied.length > 1 && hasStandaloneNestedTie) return applyFolderRouting(result(REVIEW_DIR, '待确认', '低', [...new Set(tied.flatMap((entry) => entry.keywords))].sort(), tied.map((entry) => entry.category).sort(), '多个费用类别得分相同，需要结合业务用途确认'))
   // A longer keyword only breaks a tie when it contains a keyword from another
   // tied category.  For example, “机动车保险 出差” retains the automotive result
   // because “机动车保险” contains the travel keyword “动车”, which was suppressed
   // as a nested-only hit.  Length alone is not classification evidence: unrelated
   // ties such as “培训费 快递服务” must remain in manual review.
   const nestedOverlapWinners = tied.filter((entry) => entry.keywords.some((keyword) => tied.some((other) => other !== entry && other.entries.some((otherEntry) => otherEntry.itemType.keywords.some((otherKeyword) => otherKeyword.length < keyword.length && keyword.includes(otherKeyword) && joined.includes(otherKeyword))))))
-  if (tied.length > 1 && nestedOverlapWinners.length !== 1) return result(REVIEW_DIR, '待确认', '低', [...new Set(tied.flatMap((entry) => entry.keywords))].sort(), tied.map((entry) => entry.category).sort(), '多个费用类别得分相同，需要结合业务用途确认')
+  if (tied.length > 1 && nestedOverlapWinners.length !== 1) return applyFolderRouting(result(REVIEW_DIR, '待确认', '低', [...new Set(tied.flatMap((entry) => entry.keywords))].sort(), tied.map((entry) => entry.category).sort(), '多个费用类别得分相同，需要结合业务用途确认'))
   const winner = nestedOverlapWinners[0] || scores[0]
   const overrides = winner.entries.filter((entry) => entry.override)
   const resolverKeywords = [...new Set(overrides.flatMap((entry) => entry.resolverKeywords))].sort()
-  return result(winner.category, '已分类', winner.score >= 2 ? '高' : '中', winner.keywords, [winner.category], overrides.length ? `业务用途关键词已确定分类：${resolverKeywords.join('、')}` : '命中开票项目默认规则')
+  return applyFolderRouting(result(winner.category, '已分类', winner.score >= 2 ? '高' : '中', winner.keywords, [winner.category], overrides.length ? `业务用途关键词已确定分类：${resolverKeywords.join('、')}` : '命中开票项目默认规则'))
 }

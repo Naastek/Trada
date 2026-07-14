@@ -54,6 +54,49 @@ describe('invoice classification engine', () => {
     expect(classify('客户接待 住宿', 'invoice.pdf', 'invoice.pdf', renamedRules)).toMatchObject({ category: '商务接待' })
   })
 
+  it('routes an equivalent built-in result into a user-created category folder', () => {
+    expect(classify('客户接待 住宿', 'invoice.pdf', 'invoice.pdf', rules, ['招待费'])).toMatchObject({
+      category: '招待费',
+      status: '已分类',
+      candidates: ['招待费'],
+      reason: '匹配用户创建的分类文件夹：招待费',
+    })
+  })
+
+  it('uses a user-created category folder name as a direct classification signal', () => {
+    expect(classify('云服务费', 'invoice.pdf', 'invoice.pdf', rules, ['云服务费'])).toMatchObject({
+      category: '云服务费',
+      status: '已分类',
+      matched_keywords: ['云服务费'],
+      candidates: ['云服务费'],
+      reason: '匹配用户创建的分类文件夹：云服务费',
+    })
+  })
+
+  it('does not classify an unreadable invoice from its filename alone', () => {
+    expect(classify('', 'hospitality.pdf', 'hospitality.pdf', rules, ['hospitality'])).toMatchObject({
+      category: UNREADABLE_DIR,
+      status: '待确认',
+      confidence: '无',
+    })
+  })
+
+  it('does not let short or generic folder names override stronger invoice rules', () => {
+    expect(classify('增值税电子普通发票 餐饮服务', 'invoice.pdf', 'invoice.pdf', rules, ['发票'])).toMatchObject({ category: '接待费' })
+    expect(classify('交通银行 手续费', 'invoice.pdf', 'invoice.pdf', rules, ['交通费'])).not.toMatchObject({ category: '交通费', status: '已分类' })
+    expect(classify('增值税电子普通发票', 'invoice.pdf', 'invoice.pdf', rules, ['税费'])).not.toMatchObject({ category: '税费', status: '已分类' })
+  })
+
+  it('requires review when multiple user-created category folders match', () => {
+    expect(classify('客户接待 住宿', 'invoice.pdf', 'invoice.pdf', rules, ['招待费', '客户招待费'])).toMatchObject({
+      category: REVIEW_DIR,
+      status: '待确认',
+      confidence: '低',
+      candidates: ['客户招待费', '招待费'],
+      reason: '多个用户分类文件夹同时匹配，需要人工确认',
+    })
+  })
+
   it('requires review when item types tie across effective categories', () => {
     const result = testClassify('培训费 快递费')
     expect(result).toMatchObject({ category: REVIEW_DIR, status: '待确认', confidence: '低', matched_keywords: ['培训费', '快递费'], candidates: ['培训费', '快递费'], reason: '多个费用类别得分相同，需要结合业务用途确认' })
