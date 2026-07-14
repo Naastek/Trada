@@ -1,6 +1,11 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+
 import { describe, expect, it } from 'vitest'
 
-import { loadRuntimeConfig } from './runtimeConfig.js'
+import { ensureRuntimeDirectories, loadRuntimeConfig } from './runtimeConfig.js'
 
 describe('loadRuntimeConfig', () => {
   const strongInternalToken = 'seal-internal-token-32-bytes-minimum'
@@ -12,6 +17,35 @@ describe('loadRuntimeConfig', () => {
 
   it('disables demo asset seeding by default', () => {
     expect(loadRuntimeConfig({}, '/tmp/seal').seedDemoAssets).toBe(false)
+  })
+
+  it('refuses to create a new empty SQLite database in production-like environments', () => {
+    const runtimeDir = mkdtempSync(join(os.tmpdir(), 'seal-runtime-guard-'))
+    const sqlitePath = join(runtimeDir, 'data', 'seal.sqlite')
+    const storageDir = join(runtimeDir, 'files')
+
+    expect(() => ensureRuntimeDirectories({
+      protectExistingData: true,
+      sqlitePath,
+      storageDir,
+    })).toThrow(/Seal SQLite.*不存在/)
+
+    mkdirSync(join(runtimeDir, 'data'))
+    writeFileSync(sqlitePath, '')
+    expect(() => ensureRuntimeDirectories({
+      protectExistingData: true,
+      sqlitePath,
+      storageDir,
+    })).toThrow(/Seal SQLite.*非空普通文件/)
+
+    const database = new DatabaseSync(sqlitePath)
+    database.exec('create table seal_cases (id text primary key)')
+    database.close()
+    expect(() => ensureRuntimeDirectories({
+      protectExistingData: true,
+      sqlitePath,
+      storageDir,
+    })).not.toThrow()
   })
 
   it('allows demo asset seeding only when explicitly enabled in development or test', () => {

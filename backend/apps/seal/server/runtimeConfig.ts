@@ -1,5 +1,6 @@
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, statSync } from 'node:fs'
 import { dirname, isAbsolute, resolve } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 
 import {
   assertStrongProductionSecret,
@@ -18,6 +19,7 @@ export interface RuntimeConfig {
   platformAuthVerifyUrl?: string
   platformSessionCookieName: string
   port: number
+  protectExistingData: boolean
   seedDemoAssets: boolean
   sqlitePath: string
   storageDir: string
@@ -94,13 +96,42 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env, cwd = pr
     platformAuthVerifyUrl,
     platformSessionCookieName: env.PLATFORM_SESSION_COOKIE_NAME?.trim() || 'passauth_session',
     port,
+    protectExistingData: isProductionLike,
     seedDemoAssets,
     sqlitePath: resolveRuntimePath(cwd, env.SQLITE_PATH?.trim() || 'data/seal.sqlite'),
     storageDir: resolveRuntimePath(cwd, env.SEAL_STORAGE_DIR?.trim() || 'data/files'),
   }
 }
 
-export function ensureRuntimeDirectories(config: Pick<RuntimeConfig, 'sqlitePath' | 'storageDir'>) {
+export function ensureRuntimeDirectories(config: Pick<RuntimeConfig, 'protectExistingData' | 'sqlitePath' | 'storageDir'>) {
+  if (config.protectExistingData) {
+    let sqliteStat
+    try {
+      sqliteStat = statSync(config.sqlitePath)
+    } catch (error) {
+      throw new Error(`Seal SQLite 数据库不存在，拒绝在生产环境创建新空库: ${config.sqlitePath}`, { cause: error })
+    }
+    if (!sqliteStat.isFile() || sqliteStat.size === 0) {
+      throw new Error(`Seal SQLite 数据库不是非空普通文件，拒绝启动: ${config.sqlitePath}`)
+    }
+
+    const database = new DatabaseSync(config.sqlitePath, { readOnly: true })
+    try {
+      const identity = database
+        .prepare("select name from sqlite_master where type = 'table' and name = 'seal_cases'")
+        .get() as { name?: string } | undefined
+      const quickCheck = database.prepare('pragma quick_check').get() as Record<string, unknown> | undefined
+      if (identity?.name !== 'seal_cases') {
+        throw new Error(`Seal SQLite 数据库缺少 seal_cases 表，拒绝启动: ${config.sqlitePath}`)
+      }
+      if (String(Object.values(quickCheck ?? {})[0] ?? '') !== 'ok') {
+        throw new Error(`Seal SQLite 数据库完整性检查失败，拒绝启动: ${config.sqlitePath}`)
+      }
+    } finally {
+      database.close()
+    }
+  }
+
   mkdirSync(dirname(config.sqlitePath), { recursive: true })
   mkdirSync(config.storageDir, { recursive: true })
 }

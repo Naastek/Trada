@@ -440,7 +440,7 @@ describe('Seal API', () => {
     )
   })
 
-  it('denies non-owner Seal users from case and private asset routes', async () => {
+  it('denies non-owner Seal users from draft writes and private asset routes', async () => {
     repository.provisionPlatformUserProfile('auth-user-2', {
       username: 'other',
       displayName: 'Other',
@@ -572,7 +572,114 @@ describe('Seal API', () => {
       })
       .expect(200)
     await owner.post(`/api/cases/${caseId}/finalize`).send().expect(200)
-    await other.get(`/api/cases/${caseId}/sealed-pdf`).expect(403, { message: '无权访问该用印记录' })
+    await other.get(`/api/cases/${caseId}/sealed-pdf`).expect(200)
+  })
+
+  it('allows a Seal-local admin to see cases owned by another user', async () => {
+    repository.provisionPlatformUserProfile('auth-admin', {
+      username: 'seal-admin',
+      displayName: 'Seal Admin',
+    })
+    repository.setSealRole('auth-admin', {
+      role: 'admin',
+      actor: { authUserId: 'platform-admin', username: 'platform-admin', displayName: 'Platform Admin' },
+    })
+
+    const owner = request.agent(createApp(repository, {
+      authOverride: { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' },
+    }))
+    const admin = request.agent(createApp(repository, {
+      authOverride: { authUserId: 'auth-admin', username: 'seal-admin', displayName: 'Seal Admin' },
+    }))
+
+    const created = await owner
+      .post('/api/cases')
+      .send({ title: '历史用印记录', sealReason: '验证管理员全局查看' })
+      .expect(201)
+
+    const listed = await admin.get('/api/cases').expect(200)
+    expect(listed.body.cases).toEqual([
+      expect.objectContaining({ id: created.body.case.id, title: '历史用印记录' }),
+    ])
+
+    const bootstrap = await admin.get('/api/bootstrap').expect(200)
+    expect(bootstrap.body.cases).toEqual([
+      expect.objectContaining({ id: created.body.case.id, title: '历史用印记录' }),
+    ])
+
+    await admin
+      .patch(`/api/cases/${created.body.case.id}`)
+      .send({ title: '管理员越权改名', sealReason: '仍应拒绝跨用户写入' })
+      .expect(403, { message: '无权访问该用印记录' })
+    await admin
+      .delete(`/api/cases/${created.body.case.id}`)
+      .expect(403, { message: '无权访问该用印记录' })
+  })
+
+  it('shows archived records to other Seal readers without exposing drafts or cross-user writes', async () => {
+    repository.provisionPlatformUserProfile('auth-user-2', {
+      username: 'reader',
+      displayName: 'Reader',
+    })
+    const pdf = await PDFDocument.create()
+    pdf.addPage([595.28, 841.89])
+    const pdfBytes = Buffer.from(await pdf.save())
+    const owner = request.agent(createApp(repository, {
+      authOverride: { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' },
+      pdfConverter: async (input) => input,
+      pdfRenderer: async () => Buffer.from('%PDF-1.4 sealed'),
+    }))
+    const reader = request.agent(createApp(repository, {
+      authOverride: { authUserId: 'auth-user-2', username: 'reader', displayName: 'Reader' },
+    }))
+
+    const archived = await owner
+      .post('/api/cases')
+      .send({ title: '已归档用印记录', sealReason: '公司正式用印台账' })
+      .expect(201)
+    const draft = await owner
+      .post('/api/cases')
+      .send({ title: '他人草稿', sealReason: '未归档不应全局可见' })
+      .expect(201)
+
+    await owner
+      .post(`/api/cases/${archived.body.case.id}/approval-proof`)
+      .attach('file', Buffer.from('fake-png'), { contentType: 'image/png', filename: 'oa.png' })
+      .expect(200)
+    await owner
+      .post(`/api/cases/${archived.body.case.id}/source-file`)
+      .attach('file', pdfBytes, { contentType: 'application/pdf', filename: 'contract.pdf' })
+      .expect(200)
+    await owner
+      .put(`/api/cases/${archived.body.case.id}/layers`)
+      .send({
+        layers: [{
+          id: 'archive-date',
+          type: 'date',
+          pageIndex: 0,
+          text: '2026/07/14',
+          xRatio: 0.66,
+          yRatio: 0.78,
+          widthRatio: 0.18,
+          heightRatio: 0.04,
+          rotation: 0,
+        }],
+      })
+      .expect(200)
+    await owner.post(`/api/cases/${archived.body.case.id}/finalize`).send().expect(200)
+
+    const listed = await reader.get('/api/cases').expect(200)
+    expect(listed.body.cases.map((record: { id: string }) => record.id)).toEqual([archived.body.case.id])
+    const bootstrap = await reader.get('/api/bootstrap').expect(200)
+    expect(bootstrap.body.cases.map((record: { id: string }) => record.id)).toEqual([archived.body.case.id])
+
+    await reader
+      .patch(`/api/cases/${draft.body.case.id}`)
+      .send({ title: '越权改名', sealReason: '不允许跨用户写入' })
+      .expect(403, { message: '无权访问该用印记录' })
+    await reader
+      .delete(`/api/cases/${draft.body.case.id}`)
+      .expect(403, { message: '无权访问该用印记录' })
   })
 
   it('rejects layer assets that are missing, mismatched, disabled, or outside the actor scope', async () => {

@@ -812,8 +812,13 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
   }
 
   function canAccessCase(record: SealCaseRecord, actor: SealActor, action: SealCaseAction) {
-    return record.operatorAuthUserId === actor.authUserId ||
+    return ((hasGlobalCaseReadAccess(actor) || record.status === 'archived') && (action === 'read' || action === 'download')) ||
+      record.operatorAuthUserId === actor.authUserId ||
       hasExplicitCaseGrant(record.id, actor, action)
+  }
+
+  function hasGlobalCaseReadAccess(actor: SealActor) {
+    return getProfileByAuthUserId(actor.authUserId)?.role === 'admin'
   }
 
   function requireCaseForActor(caseId: string, actor: SealActor, action: SealCaseAction) {
@@ -827,14 +832,15 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
   }
 
   function caseListAccessSql(tableName: string, actor?: SealActor) {
-    if (!actor) {
+    if (!actor || hasGlobalCaseReadAccess(actor)) {
       return { params: [] as string[], sql: '' }
     }
 
     return {
       params: [actor.authUserId, actor.authUserId],
       sql: `and (
-        ${tableName}.operator_auth_user_id = ?
+        ${tableName}.status = 'archived'
+        or ${tableName}.operator_auth_user_id = ?
         or exists (
           select 1
           from seal_case_grants
